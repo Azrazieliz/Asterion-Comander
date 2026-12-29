@@ -7,6 +7,7 @@
 //! The original independently executed predicate remains the authority.
 use super::*;
 #[path="source_predicate_affine_invention.rs"] mod affine_invention;
+#[path="source_predicate_dynamic_matrix_invention.rs"] mod dynamic_matrix_invention;
 #[path="source_predicate_collection_invention.rs"] mod collection_invention;
 #[path="source_predicate_conditional_invention.rs"] mod conditional_invention;
 pub(super) fn isolate_unit_integer_equation(eq:&Value,path:&str)->Option<Value>{affine_invention::isolate_unit(eq,path)}
@@ -298,16 +299,26 @@ pub(super) fn construct(post:&Value,output_shape:&Value,b:&mut Budget,c:&AtomicB
  let mut eq=equations(&symbolic,true,b,c)?;let (linear,linear_proof)=match b.investigation_slice(3){Ok(mut child)=>{let actual=affine_invention::eliminate(&symbolic,output_shape,&mut child,c);b.settle_investigation(&child)?;match actual{Ok(v)=>v,Err(e)if e.starts_with("E_CANCELLED")||e.starts_with("E_INTEGRITY")=>return Err(e),Err(e)=>(Equations::default(),json!({"actualOriginalCoupledAffineConstraintConstructionUnresolved":e}))}},Err(e)=>(Equations::default(),json!({"actualOriginalCoupledAffineConstraintConstructionUnresolved":e}))};eq.merge(linear);let (collections,collection_proof)=match b.investigation_slice(3){Ok(mut child)=>{let actual=collection_invention::derive(&symbolic,output_shape,&mut child,c);b.settle_investigation(&child)?;match actual{Ok(v)=>v,Err(e)if e.starts_with("E_CANCELLED")||e.starts_with("E_INTEGRITY")=>return Err(e),Err(e)=>(Equations::default(),json!({"actualOriginalQuantifiedCollectionConstructionUnresolved":e}))}},Err(e)=>(Equations::default(),json!({"actualOriginalQuantifiedCollectionConstructionUnresolved":e}))};eq.merge(collections);
  let direct=materialize_equations(&eq,output_shape,b,c)?;
  let mut actual_functions=functions.iter().map(|(k,v)|(k.clone(),v.clone())).collect::<BTreeMap<_,_>>();
- let (body,provenance,conditional_proof)=if let Some((body,proof))=direct{(body,proof,Value::Null)}else{
-  let conditional=match b.investigation_slice(2){Ok(mut child)=>{let actual=conditional_invention::construct(&symbolic,output_shape,&mut child,c);b.settle_investigation(&child)?;match actual{Ok(v)=>v,Err(e)if e.starts_with("E_CANCELLED")||e.starts_with("E_INTEGRITY")=>return Err(e),Err(_)=>None}},Err(_)=>None};
-  let Some((body,new_functions,proof))=conditional else{return Ok(None);};
-  for(name,value)in new_functions{if actual_functions.insert(name,value).is_some(){return Err("E_INTEGRITY: new original conditional callable namespace collision".into());}}
-  (body,Value::Null,proof)
+ let (body,provenance,conditional_proof,dynamic_matrix_proof)=if let Some((body,proof))=direct{(body,proof,Value::Null,Value::Null)}else{
+  // Coefficients computed from original input can invalidate every static
+  // pivot. Construct a new runtime solver instead of expanding a lookup
+  // table or requiring explicit finite output examples. The old conditional
+  // and finite-source relation mechanisms remain independent alternatives.
+  let dynamic=match b.investigation_slice(3){Ok(mut child)=>{let actual=dynamic_matrix_invention::construct(&symbolic,output_shape,&mut child,c);b.settle_investigation(&child)?;match actual{Ok(v)=>v,Err(e)if e.starts_with("E_CANCELLED")||e.starts_with("E_INTEGRITY")=>return Err(e),Err(_)=>None}},Err(_)=>None};
+  if let Some((body,new_functions,proof))=dynamic{
+   for(name,value)in new_functions{if actual_functions.insert(name,value).is_some(){return Err("E_INTEGRITY: new original dynamic matrix callable namespace collision".into());}}
+   (body,Value::Null,Value::Null,proof)
+  }else{
+   let conditional=match b.investigation_slice(2){Ok(mut child)=>{let actual=conditional_invention::construct(&symbolic,output_shape,&mut child,c);b.settle_investigation(&child)?;match actual{Ok(v)=>v,Err(e)if e.starts_with("E_CANCELLED")||e.starts_with("E_INTEGRITY")=>return Err(e),Err(_)=>None}},Err(_)=>None};
+   let Some((body,new_functions,proof))=conditional else{return Ok(None);};
+   for(name,value)in new_functions{if actual_functions.insert(name,value).is_some(){return Err("E_INTEGRITY: new original conditional callable namespace collision".into());}}
+   (body,Value::Null,proof,Value::Null)
+  }
  };
  let p=program(body,&actual_functions);
  analysis::pure_closed(&p)?;
  b.memory(&p)?;
- let proof=json!({"actualOriginalLinkedPostconditionDigest":digest("control.source-predicate-constructive-postcondition",post)?,"actualOriginalSymbolicPredicate":symbolic,"actualExplicitSourceOutputEquationGraph":provenance,"actualOriginalCoupledAffineConstraintConstruction":linear_proof,"actualOriginalQuantifiedCollectionConstruction":collection_proof,"actualOriginalConditionalAlgorithmConstruction":conditional_proof,"actualGeneratedConstructiveProgramDigest":digest("control.source-predicate-constructive-core",&p)?,"actualAllOutputRolesConstructed":true,"actualOriginalPostconditionStillRequiresExecution":true,"actualIndependentAuthoredOuterObjectiveEvidenceEstablished":false,"actualDevelopmentLabelSearchUsed":false});
+ let proof=json!({"actualOriginalLinkedPostconditionDigest":digest("control.source-predicate-constructive-postcondition",post)?,"actualOriginalSymbolicPredicate":symbolic,"actualExplicitSourceOutputEquationGraph":provenance,"actualOriginalCoupledAffineConstraintConstruction":linear_proof,"actualOriginalQuantifiedCollectionConstruction":collection_proof,"actualOriginalConditionalAlgorithmConstruction":conditional_proof,"actualOriginalInputDependentMatrixAlgorithmConstruction":dynamic_matrix_proof,"actualGeneratedConstructiveProgramDigest":digest("control.source-predicate-constructive-core",&p)?,"actualAllOutputRolesConstructed":true,"actualOriginalPostconditionStillRequiresExecution":true,"actualIndependentAuthoredOuterObjectiveEvidenceEstablished":false,"actualDevelopmentLabelSearchUsed":false});
  b.memory(&proof)?;
  Ok(Some((p,proof)))
 }

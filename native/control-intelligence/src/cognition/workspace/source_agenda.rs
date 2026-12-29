@@ -108,7 +108,12 @@ impl Current{
 /// semantic type/role topology and source-family signatures; the source
 /// dependency ledger controls the retention of derived observations.
 #[derive(Clone,Debug,Serialize,Deserialize,Default)]
-pub(super) struct ProfileStats{attempts:u64,candidates:u64,fulfilled:u64,unfulfilled:u64,elapsed_micros:u64,#[serde(default)] attributed_useful:u64}
+pub(super) struct ProfileStats{
+ attempts:u64,candidates:u64,fulfilled:u64,unfulfilled:u64,elapsed_micros:u64,#[serde(default)] attributed_useful:u64,
+ // A local proof is not the final answer or the entire owner objective.
+ #[serde(default)] local_surface_delivered:u64,#[serde(default)] local_surface_incomplete:u64,
+ #[serde(default)] whole_fulfilled:u64,#[serde(default)] whole_partial:u64,#[serde(default)] whole_unresolved:u64,
+}
 fn shape_features(s:&Interaction,current:&Current)->BTreeSet<String>{
     let mut features=BTreeSet::from(["global".to_owned(),format!("source-family:{}:{}:{}:{}",current.visual,current.document,current.observed,current.retained)]);
     let add=|features:&mut BTreeSet<String>,domain:&str,v:Value|{if let Ok(id)=digest(domain,&v){features.insert(id);}};
@@ -140,9 +145,25 @@ pub(super) fn record_observation(s:&mut Interaction,id:&str,features:&BTreeSet<S
     let elapsed=(elapsed_ms.max(0.)*1000.).min(u64::MAX as f64)as u64;
     for key in features{let stats=e.source_agenda_profiles.entry(key.clone()).or_default();stats.attempts=stats.attempts.saturating_add(1);stats.elapsed_micros=stats.elapsed_micros.saturating_add(elapsed);if produced{stats.candidates=stats.candidates.saturating_add(1);}}
 }
-pub(super) fn record_goal_outcome(s:&mut Interaction,id:&str,features:&Value,complete:bool,attributed:bool){
+pub(super) fn record_goal_outcome(s:&mut Interaction,id:&str,features:&Value,complete:bool,attributed:bool,delivered:bool){
     let Some(e)=s.experiences.get_mut(id)else{return;};
-    for key in features.as_array().into_iter().flatten().filter_map(Value::as_str){if let Some(stats)=e.source_agenda_profiles.get_mut(key){if complete{stats.fulfilled=stats.fulfilled.saturating_add(1);}else if attributed{stats.attributed_useful=stats.attributed_useful.saturating_add(1);}else{stats.unfulfilled=stats.unfulfilled.saturating_add(1);}}}
+    for key in features.as_array().into_iter().flatten().filter_map(Value::as_str){if let Some(stats)=e.source_agenda_profiles.get_mut(key){
+      if complete{
+        stats.fulfilled=stats.fulfilled.saturating_add(1);
+        if delivered{stats.local_surface_delivered=stats.local_surface_delivered.saturating_add(1);}else{stats.local_surface_incomplete=stats.local_surface_incomplete.saturating_add(1);}
+      }else if attributed{stats.attributed_useful=stats.attributed_useful.saturating_add(1);}else{stats.unfulfilled=stats.unfulfilled.saturating_add(1);}
+    }}
+}
+/// Only an isolated original-root result can teach the expected whole
+/// objective yield of one mechanism. A cooperative multi-source answer
+/// does not assign all success or another specialist's failure to it.
+pub(super) fn record_whole_outcome(s:&mut Interaction,id:&str,features:&Value,complete:bool,useful:bool){
+    let Some(e)=s.experiences.get_mut(id)else{return;};
+    for key in features.as_array().into_iter().flatten().filter_map(Value::as_str){if let Some(stats)=e.source_agenda_profiles.get_mut(key){
+       if complete{stats.whole_fulfilled=stats.whole_fulfilled.saturating_add(1);}
+       else if useful{stats.whole_partial=stats.whole_partial.saturating_add(1);}
+       else{stats.whole_unresolved=stats.whole_unresolved.saturating_add(1);}
+    }}
 }
 pub(super) fn record_execution_cost(s:&mut Interaction,id:&str,features:&Value,elapsed_micros:u64){
     let Some(e)=s.experiences.get_mut(id)else{return;};
@@ -163,8 +184,18 @@ fn preference(s:&Interaction,m:&Mechanism,features:&BTreeSet<String>,cold_tier:u
         // it does not increment the qualified-result numerator.
         let applicability=(r.candidates as f64+2.*prior)/(r.attempts as f64+2.);
         let proof=(r.fulfilled as f64+0.45*r.attributed_useful as f64+4.*prior)/(outcomes as f64+4.);
+        let surfaces=r.local_surface_delivered.saturating_add(r.local_surface_incomplete);
+        let surface=(r.local_surface_delivered as f64+2.)/(surfaces as f64+2.);
+        let local=proof*surface;
+        let whole=r.whole_fulfilled.saturating_add(r.whole_partial).saturating_add(r.whole_unresolved);
+        let terminal=(r.whole_fulfilled as f64+0.35*r.whole_partial as f64+4.*local)/(whole as f64+4.);
+        // Whole-objective evidence adjusts local utility only where actual
+        // isolated outcomes have been observed. The incumbent's legacy
+        // useful source proofs remain available during this acquisition.
+        let terminal_weight=whole as f64/(whole as f64+4.);
+        let achieved=(1.-terminal_weight)*local+terminal_weight*terminal;
         let mean_ms=r.elapsed_micros as f64/r.attempts.max(1)as f64/1000.;
-        let gain=applicability.sqrt()*proof/(1.+(mean_ms/1000.).ln_1p());
+        let gain=applicability.sqrt()*achieved/(1.+(mean_ms/1000.).ln_1p());
         let confidence=(outcomes as f64/(outcomes as f64+4.)).max(r.attempts as f64/(r.attempts as f64+16.));
         (gain,confidence)
     };

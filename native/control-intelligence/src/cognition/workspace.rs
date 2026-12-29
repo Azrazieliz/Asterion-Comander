@@ -177,19 +177,52 @@ pub(super) fn serialized_extent<T:Serialize>(value:&T)->Result<u64,String>{
     }
     let mut counter=Counter(0);serde_json::to_writer(&mut counter,value).map_err(|e|e.to_string())?;Ok(counter.0)
 }
+/// JSON Values already have their full in-memory typed representation.
+/// Count their compact wire extent without invoking a serializer for every
+/// string, punctuation mark and repeated proof node. Traversal stores one
+/// iterator per nesting level (not each child of a large source array).
+fn json_string_extent(text:&str)->u64{
+ let extra=text.as_bytes().iter().map(|b|match *b{b'"'|b'\\'|8|9|10|12|13=>1u64,0..=31=>5,_=>0}).fold(0u64,u64::saturating_add);
+ (text.len()as u64).saturating_add(2).saturating_add(extra)
+}
+pub(super) fn json_wire_extent(value:&Value)->u64{
+ enum Frame<'a>{Value(&'a Value),Array(std::slice::Iter<'a,Value>),Object(serde_json::map::Iter<'a>)}
+ let mut total=0u64;let mut agenda=vec![Frame::Value(value)];
+ let digits=|n:u64|if n==0{1}else{u64::from(n.ilog10())+1};
+ while let Some(frame)=agenda.pop(){
+    match frame{
+      Frame::Value(Value::Null)=>total=total.saturating_add(4),
+      Frame::Value(Value::Bool(v))=>total=total.saturating_add(if *v{4}else{5}),
+      Frame::Value(Value::Number(n))=>{let extent=if let Some(v)=n.as_i64(){digits(v.unsigned_abs())+u64::from(v<0)}else if let Some(v)=n.as_u64(){digits(v)}else{n.to_string().len()as u64};total=total.saturating_add(extent);},
+      Frame::Value(Value::String(v))=>total=total.saturating_add(json_string_extent(v)),
+      Frame::Value(Value::Array(v))=>{total=total.saturating_add(2).saturating_add(v.len().saturating_sub(1)as u64);agenda.push(Frame::Array(v.iter()));},
+      Frame::Value(Value::Object(v))=>{total=total.saturating_add(2).saturating_add(v.len().saturating_sub(1)as u64).saturating_add(v.len()as u64);agenda.push(Frame::Object(v.iter()));},
+      Frame::Array(mut v)=>if let Some(next)=v.next(){agenda.push(Frame::Array(v));agenda.push(Frame::Value(next));},
+      Frame::Object(mut v)=>if let Some((key,next))=v.next(){total=total.saturating_add(json_string_extent(key));agenda.push(Frame::Object(v));agenda.push(Frame::Value(next));},
+    }
+ }
+ total
+}
+pub(super) fn json_rows_wire_extent(rows:&[Value])->u64{
+ rows.iter().map(json_wire_extent).fold(2u64.saturating_add(rows.len().saturating_sub(1)as u64),u64::saturating_add)
+}
 /// Repeated native phase admission measures immutable model/source/proof
 /// state only when that actual state changes. The remaining small mutable
 /// fields retain exact streamed byte accounting. Accounting sums each
 /// serialized field and a conservative UTF-8 property-name/object envelope;
 /// counting omitted/default fields overestimates the actual wire extent.
 pub(super) fn interaction_admission_extent(s:&Interaction)->Result<u64,String>{
-    let model=if let Some(bytes)=s.model_wire_extent.get(){*bytes}else{let bytes=serialized_extent(&s.model)?;let _=s.model_wire_extent.set(bytes);bytes};
+    let model=if let Some(bytes)=s.model_wire_extent.get(){*bytes}else{let bytes=json_wire_extent(&s.model);let _=s.model_wire_extent.set(bytes);bytes};
     let mut total=model.saturating_add(s.knowledge.exact_wire_extent()?).saturating_add(s.evidence.admission_extent()?).saturating_add(4096);
     macro_rules! field{($($x:ident),+)=>{$(total=total.saturating_add(serialized_extent(&s.$x)?);)+};}
-    field!(schema,id,text,language,source,operators,phase,discourse,source_text_origin_offset,executive,project_intent_continuity,project_competence_catalog,compound,
-        learning,context_feedback_parent,context_learning_receipt,paraphrase_receipt,paraphrase_parent,objective_catalog,integration_catalog,objective_analysis_authorized,
-        objective_analysis,objective_parent,pending,meaning,interpretations,answers,response_meanings,response_index,responses,plan,capability_plans,blocker,turn,total_work,
-        experiences,input_bindings,time,revision_receipt,context_revisions,latest_context_revision,image_projection,document_semantic_cursor,document_query_proof,document_preliminary_scope_attempted);
+    macro_rules! value_field{($($x:ident),+)=>{$(total=total.saturating_add(json_wire_extent(&s.$x));)+};}
+    field!(schema,id,text,language,source,operators,phase,source_text_origin_offset,learning,context_feedback_parent,paraphrase_parent,objective_analysis_authorized,
+      objective_parent,response_index,turn,total_work,experiences,input_bindings,time,context_revisions,latest_context_revision,image_projection,document_query_proof,document_preliminary_scope_attempted);
+    value_field!(discourse,project_intent_continuity,project_competence_catalog,compound,context_learning_receipt,paraphrase_receipt,objective_catalog,integration_catalog,
+      objective_analysis,meaning,interpretations,answers,plan,capability_plans,blocker,revision_receipt);
+    for value in [&s.pending,&s.document_semantic_cursor]{total=total.saturating_add(value.as_ref().map(json_wire_extent).unwrap_or(4));}
+    total=total.saturating_add(json_rows_wire_extent(&s.response_meanings)).saturating_add(json_rows_wire_extent(&s.responses));
+    total=total.saturating_add(match &s.executive{Some(v)=>v.admission_extent()?,None=>4});
     Ok(total)
 }
 fn encode<T:Serialize>(v:&T)->Result<Value,String>{serde_json::to_value(v).map_err(|e|e.to_string())}

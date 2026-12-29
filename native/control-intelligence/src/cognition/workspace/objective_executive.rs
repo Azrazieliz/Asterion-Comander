@@ -49,6 +49,30 @@ fn obligation(source:&str,text:&str,span:[usize;2],kind:&str,required:bool,meani
     Ok(Obligation{id,original_span:span,original_clause_sha256:pin,kind:kind.into(),required,meaning,state:"unresolved".into(),evidence_digests:vec![]})
 }
 impl Executive{
+    /// Conservative exact-content accounting over the common executive.
+    /// Source-derived JSON proof contributions are counted directly without
+    /// serializing the same large retained graphs on every cognitive phase.
+    pub(super) fn admission_extent(&self)->Result<u64,String>{
+        let mut bytes=4096u64;
+        macro_rules! fields{($($f:ident),+)=>{$(bytes=bytes.saturating_add(super::serialized_extent(&self.$f)?);)+};}
+        fields!(original_source,original_text,original_text_sha256,original_offset,original_language,structural_contract_digest,
+            selected_mechanism,source_tried,read_alternative_active,source_gap_signatures,common_source_parse_attempted,common_parse_started,common_parse_finished,
+            terminal_observed,terminal_content_observers_ran,independent_scope_attempted,deferred_source_scopes,active_scope,ordinary_reconsideration_attempted);
+        for rows in [&self.source_segments,&self.attempts,&self.source_alternative_contributions,&self.contributions]{bytes=bytes.saturating_add(super::json_rows_wire_extent(rows));}
+        for v in [&self.common_parse_result,&self.common_source_parse_checkpoint,&self.original_contribution]{bytes=bytes.saturating_add(v.as_ref().map(super::json_wire_extent).unwrap_or(4));}
+        for (key,value) in &self.source_mechanism_work{bytes=bytes.saturating_add(super::serialized_extent(key)?).saturating_add(super::json_wire_extent(value)).saturating_add(2);}
+        bytes=bytes.saturating_add(2);
+        for o in &self.obligations{
+            // Exact small scalar fields plus JSON meaning and a conservative
+            // object/property-name envelope. No proof evidence is omitted.
+            bytes=bytes.saturating_add(256).saturating_add(super::serialized_extent(&o.id)?)
+              .saturating_add(super::serialized_extent(&o.original_span)?).saturating_add(super::serialized_extent(&o.original_clause_sha256)?)
+              .saturating_add(super::serialized_extent(&o.kind)?).saturating_add(super::serialized_extent(&o.required)?)
+              .saturating_add(super::json_wire_extent(&o.meaning)).saturating_add(super::serialized_extent(&o.state)?)
+              .saturating_add(super::serialized_extent(&o.evidence_digests)?);
+        }
+        Ok(bytes)
+    }
     fn new(s:&Interaction)->Result<Self,String>{
         let text=s.compound["originalText"].as_str().unwrap_or(&s.text);let offset=s.compound["originalOffset"].as_u64().unwrap_or(s.source_text_origin_offset);let span=[0,text.len()];let root=obligation(&s.source,text,span,"whole-objective",true,Value::Null)?;
         Ok(Self{original_source:s.source.clone(),original_text:text.to_owned(),original_text_sha256:sha(text),original_offset:offset,original_language:s.language.clone(),structural_contract_digest:None,obligations:vec![root],source_segments:vec![],selected_mechanism:None,attempts:vec![],source_tried:BTreeSet::new(),source_mechanism_work:BTreeMap::new(),read_alternative_active:false,source_alternative_contributions:vec![],source_gap_signatures:BTreeSet::new(),common_parse_result:None,common_source_parse_attempted:false,common_source_parse_checkpoint:None,common_parse_started:false,common_parse_finished:false,terminal_observed:false,terminal_content_observers_ran:false,independent_scope_attempted:false,deferred_source_scopes:vec![],active_scope:None,contributions:vec![],original_contribution:None,ordinary_reconsideration_attempted:false})
@@ -227,15 +251,27 @@ pub(super) fn local_partial_experience(s:&Interaction,gap:Value)->Value{
 /// independently pinned obligation ledgers instead.
 struct QueryProofIndex<'a>{beliefs:BTreeMap<&'a str,&'a semantic::Belief>,grounded:BTreeSet<String>}
 impl<'a> QueryProofIndex<'a>{
-    fn new(s:&'a Interaction)->Self{
-        let beliefs=s.knowledge.beliefs.iter().flatten().filter(|b|b.valid.contains(s.time)&&!b.epistemic.conditional()).map(|b|(b.id.as_str(),b)).collect::<BTreeMap<_,_>>();
+    fn for_queries(s:&'a Interaction,queries:&[Atom])->Self{
+        // The reasoner already owns exact predicate/scalar indexes and
+        // includes both polarities. Reopen precisely the candidate postings
+        // necessary for this original query rather than hashing every belief
+        // in a project's entire durable graph on each response validation.
+        let mut slots=BTreeSet::new();let mut unique=BTreeSet::new();
+        for atom in queries{
+            let key=atom.key();if !unique.insert(key){continue;}
+            let mut next=0;while let Some(slot)=s.knowledge.next_query_candidate(atom,next){
+                next=slot.saturating_add(1);slots.insert(slot);
+            }
+        }
+        let beliefs=slots.into_iter().filter_map(|slot|s.knowledge.beliefs.get(slot).and_then(Option::as_ref))
+            .filter(|b|b.valid.contains(s.time)&&!b.epistemic.conditional()).map(|b|(b.id.as_str(),b)).collect::<BTreeMap<_,_>>();
         let grounded=beliefs.values().map(|b|b.atom.key()).collect();
         Self{beliefs,grounded}
     }
 }
 fn closed_query_proof(s:&Interaction,status:&str)->bool{
     let Ok(queries)=super::atoms(&s.meaning)else{return false;};
-    let index=QueryProofIndex::new(s);
+    let index=QueryProofIndex::for_queries(s,&queries);
     closed_query_witness(s,&index,&queries,s.meaning["act"].as_str().unwrap_or(""),&s.answers,s.meaning.get("excludedBinding"),status)
 }
 fn closed_query_witness(s:&Interaction,index:&QueryProofIndex<'_>,queries:&[Atom],act:&str,a:&Value,excluded:Option<&Value>,status:&str)->bool{
@@ -305,7 +341,7 @@ fn factorized_qualified_components(s:&Interaction)->Option<Vec<FactorizedScopePr
     if seen.len()!=all.len(){return None;}
     let responses=s.responses.iter().filter_map(|r|r["text"].as_str()).collect::<Vec<_>>().join("\n");
     if responses.trim().is_empty(){return None;}
-    let proof_index=QueryProofIndex::new(s);
+    let proof_index=QueryProofIndex::for_queries(s,&all);
     let native=factor["actualNativeRealizations"].as_array();
     let receipt=&a["actualResumableProofDiscourseProgram"];let program=&receipt["program"];
     let mut proven=Vec::new();
@@ -820,9 +856,19 @@ pub(super) fn outcome(s:&mut Interaction,answer:&str,processing:&str)->Result<Va
     let answer_state=if useful{if complete{"meaningful"}else{"partial"}}else if surface_available{"partial"}else{"none"};
     let terminal=if !e.terminal_observed&&e.active_scope.is_none()&&matches!(s.phase.as_str(),"done"|"blocked"|"awaiting-action"){
         e.terminal_observed=true;
-        e.selected_mechanism.clone().map(|m|{let features=e.attempts.iter().rev().find(|r|r["mechanism"]==m&&r["actualSourceCandidateProduced"]==true&&r["scope"].is_null()).map(|r|r["actualSourceAgendaFeatures"].clone()).unwrap_or_default();(m,features)})
+        e.selected_mechanism.clone().map(|m|{
+           let root_attempts=e.attempts.iter().filter(|r|r["actualSourceCandidateProduced"]==true&&r["scope"].is_null()).collect::<Vec<_>>();
+           let features=root_attempts.iter().rev().find(|r|r["mechanism"]==m).map(|r|r["actualSourceAgendaFeatures"].clone()).unwrap_or_default();
+           let isolated=root_attempts.len()==1&&root_attempts[0]["mechanism"]==m&&e.contributions.is_empty()&&
+               s.answers["actualOriginalScopedContributions"].as_array().is_none_or(Vec::is_empty)&&s.answers["actualPriorObjectiveContribution"].is_null()&&
+               s.answers["actualPriorOriginalSourceContributions"].as_array().is_none_or(Vec::is_empty);
+           (m,features,isolated)
+        })
     }else{None};
-    if let Some((mechanism,features))=terminal{let record=s.experiences.entry(mechanism.clone()).or_default();if complete{record.objective_fulfilled=record.objective_fulfilled.saturating_add(1);}else{record.objective_not_fulfilled=record.objective_not_fulfilled.saturating_add(1);}let _=features;}
+    if let Some((mechanism,features,isolated))=terminal{
+        let record=s.experiences.entry(mechanism.clone()).or_default();if complete{record.objective_fulfilled=record.objective_fulfilled.saturating_add(1);}else{record.objective_not_fulfilled=record.objective_not_fulfilled.saturating_add(1);}
+        if isolated{super::source_agenda::record_whole_outcome(s,&mechanism,&features,complete,useful);}
+    }
     let gap=gap_report(s,s.executive.as_ref().unwrap());
     let e=s.executive.as_ref().unwrap();
     Ok(json!({"schema":OUTCOME,"objectiveId":s.id,"originalSource":e.original_source,"originalTextSha256":e.original_text_sha256,"phase":s.phase,
@@ -1121,8 +1167,10 @@ fn record_local_source_outcome(s:&mut Interaction,proof:bool)->Result<(),String>
     let Some(e)=s.executive.as_ref()else{return Ok(());};let Some(id)=e.selected_mechanism.clone()else{return Ok(());};
     let Some(index)=e.attempts.iter().rposition(|r|r["mechanism"]==id&&r["scope"]==json!(e.active_scope)&&r["actualSourceCandidateProduced"]==true&&r["actualLocalOutcomeRecorded"]!=true)else{return Ok(());};
     let attributed=!proof&&independently_projected_research_answer(s)?;
-    let row=&mut s.executive.as_mut().unwrap().attempts[index];let features=row["actualSourceAgendaFeatures"].clone();row["actualLocalOutcomeRecorded"]=json!(true);row["actualLocalObligationComplete"]=json!(proof);row["actualLocalAttributedEvidenceDelivered"]=json!(attributed);
-    super::source_agenda::record_goal_outcome(s,&id,&features,proof,attributed);Ok(())
+    let text=s.responses.iter().filter_map(|r|r["text"].as_str()).collect::<Vec<_>>().join("\n");
+    let delivered=proof&&!text.trim().is_empty()&&verified_semantic_plan_delivery(s,&text);
+    let row=&mut s.executive.as_mut().unwrap().attempts[index];let features=row["actualSourceAgendaFeatures"].clone();row["actualLocalOutcomeRecorded"]=json!(true);row["actualLocalObligationComplete"]=json!(proof);row["actualLocalAttributedEvidenceDelivered"]=json!(attributed);row["actualCurrentLocalProofSurfaceComplete"]=json!(delivered);
+    super::source_agenda::record_goal_outcome(s,&id,&features,proof,attributed,delivered);Ok(())
 }
 pub(super) fn record_source_attempt(s:&mut Interaction,identity:&str,produced:bool,elapsed_ms:f64,features:&BTreeSet<String>){
     if let Some(e)=s.executive.as_mut(){e.source_tried.insert(identity.into());e.attempts.push(json!({"mechanism":identity,"scope":e.active_scope,"actualSourceCandidateProduced":produced,"actualElapsedMs":elapsed_ms,"actualSourceAgendaFeatures":features,"actualSelectionNotWholeObjectiveProof":true}));}
