@@ -76,7 +76,7 @@ impl Expert{
     }
     pub(super) fn base_pin(&self)->&str{&self.base_checkpoint}
 }
-pub(super) fn construct(m:&Checkpoint,rows:&[Example],pin:&str,memory:u64,mut work:u64,latent_grant:u64,c:&AtomicBool)->Result<(Expert,Value),String>{
+pub(super) fn construct(m:&Checkpoint,rows:&[Example],pin:&str,memory:u64,mut work:u64,latent_grant:u64,c:&AtomicBool)->Result<(Expert,Value)>{
     if m.fit_cursor.is_some()||m.updates==0||m.tokens==0||m.context_expert.is_some(){return Err("E_SCOPE: exact fully fitted numerical predecessor without a sparse context expert required".into());}
     let source_bytes=source_resident_bytes(rows);let model_bytes=(m.parameter_count()as u64).saturating_mul(4).saturating_add(mixed_precision::inventory_bytes(m));let ledger_bytes=(rows.len()as u64).saturating_mul(1024);let reserve=source_bytes.saturating_add(model_bytes).saturating_add(ledger_bytes);let available=memory.checked_sub(reserve).ok_or("E_RESOURCE: native source and numerical predecessor leave no sparse context workspace")?;
     take_work(&mut work,source_bytes.saturating_add(ledger_bytes))?;let components=complete_fit_components(m,rows)?;if components.iter().copied().collect::<BTreeSet<_>>().len()<2{return Err("E_SCOPE: independent original fit components required".into());}
