@@ -404,8 +404,32 @@ fn discover(facts:&[Fact],fit:&[&Outcome<'_>],held:&[&Outcome<'_>],polarity:bool
  rule.identity=rule_identity(&rule)?;if !structural_rule(&rule){return Ok(None);}
  Ok(Some(rule))
 }
-fn demanded_signatures(graph:&MeaningGraph,queries:&BTreeSet<String>,facts:&[Fact],bank:&Bank,project:&Option<String>,budget:&mut Budget<'_>)->Result<BTreeSet<Signature>,String>{
- let mut demand=queries.iter().filter_map(|id|atom_row(graph,id).map(|(signature,_,_)|signature)).collect::<BTreeSet<_>>();
+/// A query pattern is a typed source-grounded expression with free native
+/// variable terms. Only independently admitted constant source identity
+/// and exact repeated-variable equality constrain its projected tuples.
+struct SourceProjection{signature:Signature,terms:Vec<String>,variables:BTreeSet<String>,negative:bool}
+impl SourceProjection{
+ fn parse(graph:&MeaningGraph,id:&str,kinds:&[String])->Option<Self>{
+  let node=graph.expressions.get(id)?;let Expression::Atom{atom,predicate_term,argument_terms}=&node.expression else{return None;};
+  atom.validate(false).ok()?;if kinds.len()!=argument_terms.len()||kinds.iter().any(|k|k.is_empty()||k=="*"){return None;}
+  let TermKind::Concept{namespace,identity}=&graph.terms.get(predicate_term)?.term else{return None;};if identity!=&atom.predicate{return None;}
+  let mut variables=BTreeSet::new();let mut variable_kinds=BTreeMap::new();
+  for((term,arg),kind)in argument_terms.iter().zip(&atom.arguments).zip(kinds){
+   if let TermKind::Variable{name,binder}=&graph.terms.get(term)?.term{
+    if super::super::terms::variable(arg)!=Some(name.as_str())||node.scope.binding_scope.as_ref()!=Some(binder)||variable_kinds.insert(term,kind).is_some_and(|prior|prior!=kind){return None;}variables.insert(term.clone());
+   }else if term_kind(graph,term).as_ref()!=Some(kind)||super::super::terms::variable(arg).is_some(){return None;}
+  }
+  if variables.is_empty(){return None;}Some(Self{signature:Signature{predicate:format!("{namespace}:{identity}"),roles:kinds.to_vec()},terms:argument_terms.clone(),variables,negative:atom.negative})
+ }
+ fn matches(&self,g:&Ground)->bool{
+  if self.signature!=g.signature||self.terms.len()!=g.terms.len(){return false;}
+  let mut bound=BTreeMap::new();for(template,actual)in self.terms.iter().zip(&g.terms){
+   if self.variables.contains(template){if bound.insert(template,actual).is_some_and(|prior|prior!=actual){return false;}}else if template!=actual{return false;}
+  }true
+ }
+}
+fn demanded_signatures(graph:&MeaningGraph,queries:&BTreeSet<String>,projections:&BTreeMap<String,SourceProjection>,facts:&[Fact],bank:&Bank,project:&Option<String>,budget:&mut Budget<'_>)->Result<BTreeSet<Signature>,String>{
+ let mut demand=queries.iter().filter_map(|id|atom_row(graph,id).map(|(signature,_,_)|signature)).chain(projections.values().map(|p|p.signature.clone())).collect::<BTreeSet<_>>();
  let mut by_term=BTreeMap::<(Lineage,String),BTreeSet<Signature>>::new();let mut by_signature=BTreeMap::<Signature,BTreeSet<(Lineage,String)>>::new();
  for fact in facts.iter().filter(|f|&f.project==project){for term in &fact.terms{if !budget.charge(1)?{return Ok(BTreeSet::new());}let key=(fact.lineage.clone(),term.clone());by_term.entry(key.clone()).or_default().insert(fact.signature.clone());by_signature.entry(fact.signature.clone()).or_default().insert(key);}}
  let mut agenda=demand.iter().cloned().collect::<Vec<_>>();
@@ -499,14 +523,21 @@ pub(super) fn infer_many(graph:&MeaningGraph,queries:&BTreeSet<String>,current:&
  infer_branch(graph,queries,current,target_pins,knowledge,time,work,cancel,prior,max_bank_bytes,None)
 }
 pub(super) fn infer_branch(graph:&MeaningGraph,queries:&BTreeSet<String>,current:&BTreeSet<String>,target_pins:&BTreeSet<String>,knowledge:Option<&ReasonState>,time:Option<i64>,work:&mut u64,cancel:&AtomicBool,prior:&Value,max_bank_bytes:u64,branch:Option<(&BTreeSet<String>,&BTreeSet<String>,bool)>)->Result<(BTreeMap<String,Value>,Value),String>{
+ infer_scoped(graph,queries,&BTreeMap::new(),current,target_pins,knowledge,time,work,cancel,prior,max_bank_bytes,branch)
+}
+pub(super) fn infer_projected(graph:&MeaningGraph,queries:&BTreeSet<String>,projection_kinds:&BTreeMap<String,Vec<String>>,current:&BTreeSet<String>,target_pins:&BTreeSet<String>,knowledge:Option<&ReasonState>,time:Option<i64>,work:&mut u64,cancel:&AtomicBool,prior:&Value,max_bank_bytes:u64)->Result<(BTreeMap<String,Value>,Value),String>{
+ infer_scoped(graph,queries,projection_kinds,current,target_pins,knowledge,time,work,cancel,prior,max_bank_bytes,None)
+}
+fn infer_scoped(graph:&MeaningGraph,queries:&BTreeSet<String>,projection_kinds:&BTreeMap<String,Vec<String>>,current:&BTreeSet<String>,target_pins:&BTreeSet<String>,knowledge:Option<&ReasonState>,time:Option<i64>,work:&mut u64,cancel:&AtomicBool,prior:&Value,max_bank_bytes:u64,branch:Option<(&BTreeSet<String>,&BTreeSet<String>,bool)>)->Result<(BTreeMap<String,Value>,Value),String>{
  let mut bank=decode_bank(prior)?;
- let Some(query_node)=queries.iter().next().and_then(|query|graph.expressions.get(query))else{return Ok((BTreeMap::new(),prior.clone()));};
+ let Some(query_node)=queries.iter().next().or_else(||projection_kinds.keys().next()).and_then(|query|graph.expressions.get(query))else{return Ok((BTreeMap::new(),prior.clone()));};
+ let projections=projection_kinds.iter().filter_map(|(id,kinds)|{let node=graph.expressions.get(id)?;if node.scope.project_identity!=query_node.scope.project_identity||!node.source_pins.is_subset(target_pins){return None;}Some((id.clone(),SourceProjection::parse(graph,id,kinds)?))}).collect::<BTreeMap<_,_>>();
  if target_pins.is_empty()||!target_pins.is_subset(current){return Ok((BTreeMap::new(),prior.clone()));}
  let mut target= BTreeSet::new();for pin in target_pins{let Some(source)=graph.sources.get(pin)else{return Ok((BTreeMap::new(),prior.clone()));};if let Some(sha)=source.sha256.as_ref(){target.insert(Lineage{root:source.root.clone(),sha:sha.clone(),modality:source.modality});}else if source.modality!=Modality::NativeKnowledge||source.receipt_digest.as_ref().is_none_or(|sha|!hex64(sha)){return Ok((BTreeMap::new(),prior.clone()));}}
  if target.is_empty(){return Ok((BTreeMap::new(),prior.clone()));}
  let mut budget=Budget{work,cancel,exhausted:false};let facts=extract(graph,current,knowledge,time,&mut budget)?;
  if budget.exhausted{return Ok((BTreeMap::new(),prior.clone()));}
- let mut demand=demanded_signatures(graph,queries,&facts,&bank,&query_node.scope.project_identity,&mut budget)?;
+ let mut demand=demanded_signatures(graph,queries,&projections,&facts,&bank,&query_node.scope.project_identity,&mut budget)?;
  if demand.is_empty()||budget.exhausted{return Ok((BTreeMap::new(),prior.clone()));}
  let target_roots=target.iter().map(|l|l.root.clone()).collect::<BTreeSet<_>>();
  let declarations=source_declared_operator::acquire(graph,current,knowledge,time,&mut budget)?.into_iter().filter(|r|r.current_for(&target_roots,target_pins,&query_node.scope.project_identity)).collect::<Vec<_>>();
@@ -550,15 +581,12 @@ pub(super) fn infer_branch(graph:&MeaningGraph,queries:&BTreeSet<String>,current
   }}
  }
  if budget.exhausted{return Ok((BTreeMap::new(),retained));}
- let mut results=BTreeMap::new();
- for query in queries{
-  if !graph.expressions.get(query).is_some_and(|node|node.scope.project_identity==query_node.scope.project_identity){continue;}
-  let Some((signature,terms,negative))=atom_row(graph,query)else{continue;};
- let requested=Ground{signature:signature.clone(),terms:terms.clone(),negative};let opposite=Ground{negative:!negative,..requested.clone()};
+ let render_requested=|query:&str,signature:Signature,terms:Vec<String>,negative:bool|->Option<Value>{
+ let requested=Ground{signature:signature.clone(),terms,negative};let opposite=Ground{negative:!negative,..requested.clone()};
  let positive=closure.get(&requested);let contrary=closure.get(&opposite);
  let constraints=declared.iter().filter(|r|r.is_necessary_only()&&r.head_predicates().any(|p|p==requested.signature.predicate)).map(|r|r.receipt()).collect::<Vec<_>>();
  let induction=bank.slots.iter().filter(|s|s.project==query_node.scope.project_identity&&s.signature==signature&&s.induction_disposition.is_object()).map(|s|&s.induction_disposition).collect::<Vec<_>>();
- if branch.is_none()&&!positive.is_some_and(|p|p.depth>0)&&!contrary.is_some_and(|p|p.depth>0)&&constraints.is_empty()&&induction.is_empty(){continue;}
+ if branch.is_none()&&!positive.is_some_and(|p|p.depth>0)&&!contrary.is_some_and(|p|p.depth>0)&&constraints.is_empty()&&induction.is_empty(){return None;}
  let used=positive.into_iter().chain(contrary).flat_map(|w|w.rules.iter().cloned()).collect::<BTreeSet<_>>();
  let render=|w:&Derivation|{let opposing=w.premises.iter().filter_map(|p|{let opposite=Ground{negative:!p.negative,..p.clone()};closure.get(&opposite).map(|other|json!({"actualOpposedPremise":p,"actualContraryPremiseExpressions":other.expressions,"actualContraryPremisePins":other.pins}))}).collect::<Vec<_>>();json!({"actualOriginalCurrentPremiseExpressionIds":w.expressions,"actualOriginalCurrentSourcePinIds":w.pins,"actualAppliedRuleIds":w.rules,"actualDerivationDepth":w.depth,"actualExactConflictingPremiseAlternatives":opposing,"actualModelAssumptionDependencies":w.premises.intersection(&hypothetical_keys).collect::<Vec<_>>()})};
  let applied=rules.iter().filter(|r|used.contains(&r.identity)).map(|r|{
@@ -571,7 +599,35 @@ pub(super) fn infer_branch(graph:&MeaningGraph,queries:&BTreeSet<String>,current
   "actualCurrentTargetPreviouslyObservedNotFreshQualification":r.cumulative_protected.iter().any(|case|target.iter().any(|l|!independent(&case.lineage,l))),
   "actualFitOutcomeCount":r.fit_count,"actualIndependentQualificationOutcomeCount":r.qualification_count,"actualCrossModalities":r.modality_set,"actualCrossModalQualificationEstablished":r.modality_set.len()>1,"actualResidualOperatorEvolution":r.residual_evolution,"actualIndependentlyConstructedDisjunctiveRule":r.induction_evidence,"actualLearnedRecurrentRelationalAutomaton":r.body.recurrence.is_some()})
  }).collect::<Vec<_>>();
- results.insert(query.clone(),json!({"actualRequestedTypedAtom":query,"actualSourceInferenceState":match(positive.is_some(),contrary.is_some()){(true,true)=>"contested",(true,false)=>"conditionally-supported",(false,true)=>"conditionally-contrary",_=>"unknown"},"actualPositiveDerivation":positive.map(render),"actualContraryDerivation":contrary.map(render),"actualAppliedIndependentlyQualifiedRules":applied,"actualSourceInductionDispositions":induction,"actualAppliedOriginalSourceDeclaredOperators":declared.iter().filter(|r|used.contains(r.identity())).map(|r|r.receipt()).collect::<Vec<_>>(),"actualOriginalNecessarySourceConditions":constraints,"actualHypotheticalSourceBranch":branch.is_some(),"actualExplicitSourceBasePremiseRetractions":retracted,"actualIndependentDerivationMayReestablishRetractedPremise":true,"actualSourceHypothesisNotObservation":branch.is_some(),"exactSourceTermIdentityPreserved":true,"originalSourceToWorldTruthPromotion":false,"externalEffectsAuthorized":false}));
+ Some(json!({"actualRequestedTypedAtom":query,"actualSourceInferenceState":match(positive.is_some(),contrary.is_some()){(true,true)=>"contested",(true,false)=>"conditionally-supported",(false,true)=>"conditionally-contrary",_=>"unknown"},"actualPositiveDerivation":positive.map(render),"actualContraryDerivation":contrary.map(render),"actualAppliedIndependentlyQualifiedRules":applied,"actualSourceInductionDispositions":induction,"actualAppliedOriginalSourceDeclaredOperators":declared.iter().filter(|r|used.contains(r.identity())).map(|r|r.receipt()).collect::<Vec<_>>(),"actualOriginalNecessarySourceConditions":constraints,"actualHypotheticalSourceBranch":branch.is_some(),"actualExplicitSourceBasePremiseRetractions":retracted,"actualIndependentDerivationMayReestablishRetractedPremise":true,"actualSourceHypothesisNotObservation":branch.is_some(),"exactSourceTermIdentityPreserved":true,"originalSourceToWorldTruthPromotion":false,"externalEffectsAuthorized":false}))
+ };
+ let mut results=BTreeMap::new();
+ for query in queries{
+  if !graph.expressions.get(query).is_some_and(|node|node.scope.project_identity==query_node.scope.project_identity){continue;}
+  let Some((signature,terms,negative))=atom_row(graph,query)else{continue;};
+  if let Some(result)=render_requested(query,signature,terms,negative){results.insert(query.clone(),result);}
+ }
+ // Project only tuples that actually exist in the completed current
+ // derivation closure. No typed Cartesian product, false-by-absence, or
+ // preselected answer value may enter the native proof agenda.
+ let mut projection_bytes=0u64;let projection_limit=max_bank_bytes.saturating_mul(8);
+ for(id,p)in &projections{
+  let mut terms=BTreeSet::new();let mut tuple_bytes=0u64;let mut complete=true;
+  let lower=Ground{signature:p.signature.clone(),terms:vec![],negative:false};
+  for(g,_)in closure.range(lower..).take_while(|(g,_)|g.signature==p.signature){
+   if !budget.charge(1)?{complete=false;break;}if !p.matches(g)||terms.contains(&g.terms){continue;}
+   tuple_bytes=tuple_bytes.saturating_add((g.terms.iter().map(|t|t.len()as u64+64).sum::<u64>()+128).saturating_mul(2));
+   if tuple_bytes.saturating_add(projection_bytes)>projection_limit{complete=false;break;}terms.insert(g.terms.clone());
+  }
+  let mut rows=Vec::new();
+  for tuple in terms{if !complete{break;}if !budget.charge(1)?{complete=false;break;}
+   if let Some(mut value)=render_requested(id,p.signature.clone(),tuple.clone(),p.negative){
+    value["actualProjectedSourceTermIds"]=json!(tuple);let bytes=extent(&value)?.saturating_mul(3);if projection_bytes.saturating_add(bytes)>projection_limit{complete=false;break;}projection_bytes=projection_bytes.saturating_add(bytes);rows.push(value);
+   }
+  }
+  // An incomplete projection is never exposed as a complete candidate
+  // inventory; ordinary direct observations remain available separately.
+  results.insert(id.clone(),json!({"actualProjectedSourceConditionalTuples":if complete{rows}else{vec![]},"actualProjectionComplete":complete,"actualProjectedOnlyFromCurrentClosure":true,"externalEffectsAuthorized":false}));
  }
  Ok((results,retained))
 }

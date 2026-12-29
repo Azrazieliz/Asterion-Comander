@@ -611,6 +611,12 @@ impl MeaningGraph{
  pub fn infer_source_rules_retained(&self,queries:&BTreeSet<String>,current_pins:&BTreeSet<String>,target_pins:&BTreeSet<String>,knowledge:&ReasonState,time:Option<i64>,work:&mut u64,cancel:&AtomicBool,prior:&Value,bank_bytes:u64)->Result<(BTreeMap<String,Value>,Value),String>{
   source_rule_discovery::infer_many(self,queries,current_pins,target_pins,Some(knowledge),time,work,cancel,prior,bank_bytes)
  }
+ /// Evaluate typed open source queries against the same independently
+ /// learned, declared and exact source-grounded closure as ground queries.
+ /// Every projected tuple binds actual canonical source term identities.
+ pub fn infer_source_rule_projections_retained(&self,queries:&BTreeSet<String>,projection_kinds:&BTreeMap<String,Vec<String>>,current_pins:&BTreeSet<String>,target_pins:&BTreeSet<String>,knowledge:&ReasonState,time:Option<i64>,work:&mut u64,cancel:&AtomicBool,prior:&Value,bank_bytes:u64)->Result<(BTreeMap<String,Value>,Value),String>{
+  source_rule_discovery::infer_projected(self,queries,projection_kinds,current_pins,target_pins,Some(knowledge),time,work,cancel,prior,bank_bytes)
+ }
  pub fn validate_source_rule_bank(bank:&Value)->Result<(),String>{source_rule_discovery::validate_bank(bank)}
  pub fn surviving_source_rule_bank(bank:&Value,removed:&BTreeSet<String>)->Result<Value,String>{source_rule_discovery::surviving_bank(bank,removed)}
  pub fn source_qualified_proof_with_live_knowledge(&self,expression:&str,current_pins:&BTreeSet<String>,knowledge:&ReasonState,time:Option<i64>)->Option<Value>{

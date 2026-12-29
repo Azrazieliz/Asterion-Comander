@@ -58,6 +58,61 @@ fn query_candidates(graph:&mut MeaningGraph,query:&Atom,predicates:&[Predicate],
  let mut seen=BTreeSet::new();out.retain(|candidate|seen.insert(candidate.expression.clone()));
  Ok(out)
 }
+/// Admit the original open query once per actual typed source predicate.
+ /// Variables remain variables until independently derived source tuples
+ /// exist. A label that ambiguously names several constant occurrences
+ /// cannot take advantage of a learned proof to choose its own identity.
+fn query_projections(graph:&mut MeaningGraph,query:&Atom,predicates:&[Predicate],roles:&BTreeMap<String,Role>,scope:&ContextScope,work:&mut u64,c:&AtomicBool)->Result<BTreeMap<String,Vec<String>>,String>{
+ let mut out=BTreeMap::new();if !query.arguments.iter().any(|arg|arg["var"].is_string()){return Ok(out);}
+ for p in predicates.iter().filter(|p|applies(query,p)&&p.kinds.iter().all(|k|k!="*")){
+  stop(c)?;let mut constants=Vec::new();let mut kinds=BTreeMap::new();let mut valid=true;
+  for(arg,kind)in query.arguments.iter().zip(&p.kinds){
+   if let Some(name)=arg["var"].as_str(){if kinds.insert(name,kind).is_some_and(|prior|prior!=kind){valid=false;break;}constants.push(None);continue;}
+   let mut matching=None;for role in roles.values(){stop(c)?;if *work==0{return Ok(BTreeMap::new());}*work-=1;if &role.kind!=kind||!role_matches(role,arg){continue;}if matching.is_some(){valid=false;break;}matching=Some(role.id.clone());}
+   if matching.is_none(){valid=false;break;}constants.push(matching);
+  }
+  if !valid||constants.len()!=query.arguments.len(){continue;}
+  let mut local=scope.clone();local.identity=digest("control.meaning.projected-open-original-source-rule-query",&json!([scope.identity,query,p.namespace,p.identity,p.kinds,constants]))?;local.binding_scope=Some(local.identity.clone());
+  let mut terms=Vec::new();let mut arguments=Vec::new();let mut pins=BTreeSet::new();
+  for((constant,arg),kind)in constants.into_iter().zip(&query.arguments).zip(&p.kinds){
+   if let Some(id)=constant{let role=&roles[&id];pins.extend(role.pins.iter().cloned());arguments.push(role.value.clone());terms.push(id);}
+   else{let Some(name)=arg["var"].as_str()else{valid=false;break;};let id=graph.add_term(&local,TermKind::Variable{name:name.into(),binder:local.identity.clone()})?;terms.push(id);arguments.push(arg.clone());
+    // Free roles remain open; only source pin scope, not a combination of
+    // potential role values, is admitted. No candidate tuple is allocated.
+    for role in roles.values().filter(|role|&role.kind==kind){pins.extend(role.pins.iter().cloned());}
+   }
+  }
+  if !valid||pins.is_empty(){continue;}
+  let pred=graph.add_term(&local,TermKind::Concept{namespace:p.namespace.clone(),identity:p.identity.clone()})?;
+  let atom=Atom{predicate:p.atom.predicate.clone(),arguments,negative:query.negative};
+  let expr=graph.add_expression(&local,Expression::Atom{atom,predicate_term:pred,argument_terms:terms},Qualification::CompetingInterpretation,pins)?;
+  out.insert(expr,p.kinds.clone());
+ }Ok(out)
+}
+fn projected_candidate(graph:&mut MeaningGraph,query:&Atom,pattern:&str,proof:&Value,roles:&BTreeMap<String,Role>,scope:&ContextScope)->Result<Option<Candidate>,String>{
+ let Ok(terms)=decode::<Vec<String>>(&proof["actualProjectedSourceTermIds"],"current derived source tuple")else{return Ok(None);};
+ let Some(node)=graph.expressions.get(pattern)else{return Ok(None);};let Expression::Atom{atom,predicate_term,argument_terms}=&node.expression else{return Ok(None);};
+ if proof["actualRequestedTypedAtom"]!=pattern||terms.len()!=query.arguments.len()||terms.len()!=argument_terms.len(){return Ok(None);}
+ let pred=predicate_term.clone();let pattern_atom=atom.clone();let template=argument_terms.clone();
+ let mut bindings=BTreeMap::new();let mut labels=BTreeMap::new();let mut values=Vec::new();let mut pins=BTreeSet::new();
+ for((id,arg),template_term)in terms.iter().zip(&query.arguments).zip(&template){
+  let Some(role)=roles.get(id)else{return Ok(None);};pins.extend(role.pins.iter().cloned());values.push(role.value.clone());
+  if let Some(name)=arg["var"].as_str(){if opaque_role(&role.label)||bindings.get(name).is_some_and(|old|old!=id){return Ok(None);}bindings.insert(name.to_owned(),id.clone());labels.insert(name.to_owned(),role.label.clone());}
+  else if id!=template_term||!role_matches(role,arg){return Ok(None);}
+ }
+ if pins.is_empty(){return Ok(None);}
+ let ground=Atom{predicate:pattern_atom.predicate,arguments:values,negative:query.negative};if ground.validate(true).is_err(){return Ok(None);}
+ let mut local=scope.clone();local.identity=digest("control.meaning.projected-original-source-rule-query",&json!([scope.identity,&ground,&terms,&pred]))?;local.binding_scope=Some(local.identity.clone());
+ let expression=graph.add_expression(&local,Expression::Atom{atom:ground,predicate_term:pred,argument_terms:terms.clone()},Qualification::CompetingInterpretation,pins)?;
+ let grounded=Atom{predicate:query.predicate.clone(),arguments:terms.iter().zip(&query.arguments).map(|(id,arg)|if arg["var"].is_string(){roles[id].label.clone()}else{arg.clone()}).collect(),negative:query.negative};
+ let role_witnesses=binding_witnesses(query,&terms,roles);
+ Ok(Some(Candidate{expression,query:query.clone(),grounded,terms,bindings,labels,role_witnesses}))
+}
+fn same_current_tuple(graph:&MeaningGraph,a:&Candidate,b:&Candidate)->bool{
+ if a.terms!=b.terms{return false;}
+ let predicate=|id:&str|{let node=graph.expressions.get(id)?;let Expression::Atom{predicate_term,..}=&node.expression else{return None;};graph.terms.get(predicate_term).map(|t|t.term.clone())};
+ predicate(&a.expression).zip(predicate(&b.expression)).is_some_and(|(x,y)|x==y)
+}
 /// Direct source observations already supply their complete typed argument
 /// tuple. Join those tuples rather than expanding every possible entity
 /// combination and then looking for a reason to answer.
@@ -214,20 +269,21 @@ fn resolve_inference(s:&Interaction,queries:&[Atom],explain:bool,grant:&Value,co
   for role in roles.values_mut(){let names=role.aliases.iter().filter_map(|(l,_)|l.as_str()).collect::<BTreeSet<_>>();if names.len()==1{role.label=json!(names.first().unwrap());}}
   let Some(mut scope)=scope else{continue;};if scope.project_identity!=super::meaning_context::project_identity(s){continue;}scope.mode=ScopeMode::SourceAttributed;scope.original_source=Some(root.clone());
   let target=available.iter().filter(|id|graph.sources.get(*id).is_some_and(|pin|pin.root==root)).cloned().collect::<BTreeSet<_>>();if target.is_empty(){continue;}
-  let mut clauses=Vec::new();for query in queries{
+  let mut clauses=Vec::new();let mut projection_kinds=BTreeMap::new();let mut owners=BTreeMap::<String,Vec<usize>>::new();
+  for(i,query)in queries.iter().enumerate(){
    let direct=direct_candidates(&graph,query,&known,&roles,&local,work,c)?;
-   // Keep exact direct tuples even if no qualified learned pattern is
-   // applicable. Search new combinations only when direct evidence did
-   // not ground this original query, and only from independent corpus.
-   let candidates=if !direct.is_empty(){direct}else if learning_possible{
+   let open=query.arguments.iter().any(|a|a["var"].is_string());
+   if open&&learning_possible{
+    match query_projections(graph,query,&known,&roles,&scope,work,c){Ok(patterns)=>for(id,kinds)in patterns{owners.entry(id.clone()).or_default().push(i);projection_kinds.insert(id,kinds);},Err(e)if e.starts_with("E_RESOURCE")=>{},Err(e)=>return Err(e)}
+   }
+   let candidates=if !direct.is_empty(){direct}else if learning_possible&&!open{
     match query_candidates(graph,query,&known,&roles,&scope,work,c){Ok(v)=>v,Err(e)if e.starts_with("E_RESOURCE")=>vec![],Err(e)=>return Err(e)}
    }else{vec![]};clauses.push(candidates);
   }
-  if clauses.len()!=queries.len()||clauses.iter().any(Vec::is_empty){continue;}
-  // A direct observation does not suppress independently acquired
-  // contrary evidence.  Project the exact requested sign onto each
-  // already selected tuple, so a negative original assertion cannot
-  // invert the meaning of the inference result.
+  if clauses.iter().enumerate().any(|(i,c)|c.is_empty()&&!owners.values().any(|v|v.contains(&i))){continue;}
+  // Exact ground queries and typed open queries share one source-scoped
+  // inference closure. Independent current derived alternatives augment,
+  // rather than suppress or replace, direct observation tuples.
   let mut requested=BTreeSet::new();
   if learning_possible&&*work>0{
    for candidate in clauses.iter_mut().flatten(){
@@ -242,7 +298,25 @@ fn resolve_inference(s:&Interaction,queries:&[Atom],explain:bool,grant:&Value,co
     }
    }
   }
-  let inferred=if !requested.is_empty(){let mut learning_work=*work/2;let initial=learning_work;let(result,next_bank)=graph.infer_source_rules_retained(&requested,&available,&target,&s.knowledge,s.time,&mut learning_work,c,&bank,max_bank)?;*work=work.saturating_sub(initial.saturating_sub(learning_work));*bank=next_bank;result}else{BTreeMap::new()};
+  let mut inferred=if !requested.is_empty()||!projection_kinds.is_empty(){let mut learning_work=*work/2;let initial=learning_work;let(result,next_bank)=graph.infer_source_rule_projections_retained(&requested,&projection_kinds,&available,&target,&s.knowledge,s.time,&mut learning_work,c,&bank,max_bank)?;*work=work.saturating_sub(initial.saturating_sub(learning_work));*bank=next_bank;result}else{BTreeMap::new()};
+  for(pattern,indices)in owners{
+   let Some(projected)=inferred.remove(&pattern)else{continue;};if projected["actualProjectionComplete"]!=true||projected["actualProjectedOnlyFromCurrentClosure"]!=true{continue;}
+   // Reopen the whole projected inventory before admitting any new
+   // derived rows. Exhausted resources cannot silently select just one
+   // among several genuine source-relative bindings.
+   let mut pending=Vec::new();let mut complete=true;
+   'tuples:for proof in projected["actualProjectedSourceConditionalTuples"].as_array().into_iter().flatten(){for &i in &indices{
+    stop(c)?;if *work==0{complete=false;break 'tuples;}*work-=1;
+    let candidate=match projected_candidate(graph,&queries[i],&pattern,proof,&roles,&scope){Ok(Some(v))=>v,Ok(None)=>continue,Err(e)if e.starts_with("E_RESOURCE")=>{complete=false;break 'tuples;},Err(e)=>return Err(e)};
+    pending.push((i,candidate,proof));
+   }}
+   if !complete{continue;}
+   for(i,candidate,proof)in pending{
+    let expression=if let Some(existing)=clauses[i].iter().find(|existing|same_current_tuple(graph,existing,&candidate)){existing.expression.clone()}else{let id=candidate.expression.clone();clauses[i].push(candidate);id};
+    let mut receipt=proof.clone();receipt["actualOriginalOpenSourceQueryExpression"]=json!(pattern);receipt["actualRequestedTypedAtom"]=json!(expression);inferred.insert(expression,receipt);
+   }
+  }
+  if clauses.iter().any(Vec::is_empty){continue;}
   let mut joint=vec![(BTreeMap::<String,String>::new(),BTreeMap::<String,Value>::new(),Vec::<Value>::new(),false)];
   for candidates in &clauses{
    let mut next=Vec::new();for(bindings,labels,proofs,learned)in joint{for candidate in candidates{stop(c)?;if *work==0{break;}*work-=1;
