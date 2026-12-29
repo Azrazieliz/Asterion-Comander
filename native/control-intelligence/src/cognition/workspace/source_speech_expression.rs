@@ -146,7 +146,9 @@ fn current_delivery_cadence(s:&Interaction,delivery:&Value)->Option<Value>{
 /// trailing material here; noncontiguous prose requires an independently
 /// projected span map, never language inferred from output glyphs.
 fn acoustic_clarification_suffix<'a>(s:&'a Interaction,answer:&'a str)->Option<(&'a str,&'a str,&'a Value)>{
- let r=&s.answers["actualNativeConditionalAcousticClarification"];if r["schema"]!="asterion.control.native-same-acoustic-path-meaning-clarification/1"||r["actualOriginalUtteranceSource"]!=s.source||r["actualFinalAnswerSha256"]!=hash(answer)||r["actualPriorAcceptedTranscriptAnswerPreserved"]!=true||r["otherCandidateAdmittedAsOwnerIntent"]!=false||r["newCaptureOrExternalExecutionAuthorized"]!=false{return None;}
+ let primary=&s.answers["actualNativeConditionalAcousticClarification"];let cross=&s.answers["actualNativeCrossLanguageAcousticMeaningClarification"];
+ let r=if primary["schema"]=="asterion.control.native-same-acoustic-path-meaning-clarification/1"{primary}else if cross["schema"]=="asterion.control.native-cross-language-acoustic-meaning-clarification/1"&&cross["actualCurrentOwnerMustRestateOrType"]==true{cross}else{return None;};
+ if r["actualOriginalUtteranceSource"]!=s.source||r["actualFinalAnswerSha256"]!=hash(answer)||r["actualPriorAcceptedTranscriptAnswerPreserved"]!=true||r["otherCandidateAdmittedAsOwnerIntent"]!=false||r["newCaptureOrExternalExecutionAuthorized"]!=false{return None;}
  let (core,suffix)=answer.rsplit_once("\n\n")?;
  if r["actualOriginalCoreAnswerSha256"]!=hash(core)||r["actualClarificationTextSha256"]!=hash(suffix)||r["actualClarificationLanguage"]!=s.language||suffix.trim().is_empty(){return None;}Some((core,suffix,r))
 }
@@ -170,8 +172,14 @@ fn canonical_speech_languages(s:&Interaction,answer:&str,text:&str)->Option<Valu
   let mut suffix_pin=Value::Null;
   if original.len()!=answer.len(){
    let Some((core,suffix,proof))=clarification else{continue;};
-   if core!=original{continue;}let start=answer.len().saturating_sub(suffix.len()).max(*origin);let stop=answer.len().min(end);
-   if start<stop{let Some(part)=answer.get(start..stop)else{continue;};units.push(json!({"sourceStartByte":start-*origin,"sourceEndByte":stop-*origin,"language":proof["actualClarificationLanguage"],"actualExactSourceSpanSha256":hash(part)}));}
+   if core!=original{continue;}let base=answer.len().saturating_sub(suffix.len());
+   if proof["schema"]=="asterion.control.native-cross-language-acoustic-meaning-clarification/1"{
+    let Some(rows)=proof["actualClarificationExactLanguageUnits"].as_array()else{continue;};let mut at=0;let mut valid=true;
+    for row in rows{let(Some(a),Some(b),Some(locale))=(row["sourceStartByte"].as_u64().and_then(|v|usize::try_from(v).ok()),row["sourceEndByte"].as_u64().and_then(|v|usize::try_from(v).ok()),row["language"].as_str().filter(|v|matches!(*v,"en"|"fr"|"de"|"ja")))else{valid=false;break;};
+     if a!=at||a>=b||suffix.get(a..b).is_none_or(|part|row["actualExactSourceSpanSha256"]!=hash(part)){valid=false;break;}at=b;
+     let start=(base+a).max(*origin);let stop=(base+b).min(end);if start<stop{let Some(part)=answer.get(start..stop)else{valid=false;break;};units.push(json!({"sourceStartByte":start-*origin,"sourceEndByte":stop-*origin,"language":locale,"actualExactSourceSpanSha256":hash(part)}));}
+    }if !valid||at!=suffix.len(){continue;}
+   }else{let start=base.max(*origin);let stop=answer.len().min(end);if start<stop{let Some(part)=answer.get(start..stop)else{continue;};units.push(json!({"sourceStartByte":start-*origin,"sourceEndByte":stop-*origin,"language":proof["actualClarificationLanguage"],"actualExactSourceSpanSha256":hash(part)}));}}
    suffix_pin=json!(hash(&proof.to_string()));
   }
   if units.is_empty(){continue;}

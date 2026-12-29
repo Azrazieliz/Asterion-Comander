@@ -169,7 +169,7 @@ pub(super) fn plan(s:&mut Interaction,answer:&mut String,grant:&Value,c:&AtomicB
  // Revisit only when actual source occurrence or evidence state changes;
  // repeated unanswered suggestion alone does not increase importance.
  needs.retain(|n|!prior_proposals.contains(n.key.as_str()));needs.sort_by_key(|r|std::cmp::Reverse(r.score));
- let acoustic_repair=s.answers["actualNativeConditionalAcousticClarification"]["actualFinalAnswerSha256"]==exact_hash(answer);
+ let acoustic_repair=s.answers["actualNativeConditionalAcousticClarification"]["actualFinalAnswerSha256"]==exact_hash(answer)||s.answers["actualNativeCrossLanguageAcousticMeaningClarification"]["actualFinalAnswerSha256"]==exact_hash(answer);
  // A real semantic clarification is the current conversation move; keep
  // other needs pending instead of interrupting it with an extra suggestion.
  let selected=needs.first().filter(|n|n.score>=6&&!acoustic_repair);

@@ -243,9 +243,10 @@ impl Registry{
 struct Lease{instance:Arc<()>,generation:u64,id:String,artifact_sha256:String}
 /// A result is authorized only at finalization and must be rechecked immediately
 /// before use (including after a host queue or async handoff).
-pub struct AcceptedRecognition{lease:Lease,text:String,conditional_alignment:Value}
+pub struct AcceptedRecognition{lease:Lease,text:String,conditional_alignment:Value,conditional_language_review:Value}
 impl AcceptedRecognition{
     pub(crate) fn conditional_alignment(&self)->&Value{&self.conditional_alignment}
+    pub(crate) fn conditional_language_review(&self)->&Value{&self.conditional_language_review}
     pub fn authorize_use<'a>(&'a self,registry:&mut Registry)->Result<&'a str,String>{registry.check(&self.lease)?;Ok(&self.text)}
     pub fn acceptance_id(&self)->&str{&self.lease.id}
     pub fn artifact_sha256(&self)->&str{&self.lease.artifact_sha256}
@@ -304,7 +305,7 @@ impl AcceptedSession{
         if stopped.load(Ordering::Acquire){return Err("E_CANCELLED: accepted session retired".into());}
         let Some(text)=result.get("finalHypothesis").and_then(Value::as_str).filter(|s|!s.trim().is_empty())else{return Ok((None,Some(clock),lexical));};
         let conditional_alignment=super::source_acoustic_constituent_lattice::bind_source_clock(result["actualNativeFinalLexicalConstituents"].clone(),&clock).unwrap_or(Value::Null);
-        Ok((Some(AcceptedRecognition{lease:self.lease,text:text.to_owned(),conditional_alignment}),Some(clock),lexical))
+        Ok((Some(AcceptedRecognition{lease:self.lease,text:text.to_owned(),conditional_alignment,conditional_language_review:result["actualConditionalSelectedLanguageReviewPriority"].clone()}),Some(clock),lexical))
     }
 }
 pub fn inspect()->Value{json!({"signedAcceptanceSchema":ACCEPTANCE,"revocationSchema":REVOCATIONS,

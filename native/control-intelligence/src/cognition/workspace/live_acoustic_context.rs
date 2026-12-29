@@ -105,7 +105,13 @@ pub(super) fn projection_context(s:&Interaction,memory:u64,c:&AtomicBool)->Resul
 pub(super) fn contextual(s:&Interaction,text:&str,work:u64,memory:u64,c:&AtomicBool)->Result<Value,String>{
  let context=projection_context(s,memory,c)?;contextual_with_projection(s,text,work,memory,&context,c)
 }
-pub(super) fn contextual_with_projection(s:&Interaction,text:&str,work:u64,memory:u64,context:&ProjectionContext,c:&AtomicBool)->Result<Value,String>{
+pub(super) fn contextual_with_projection(s:&Interaction,text:&str,work:u64,memory:u64,context:&ProjectionContext,c:&AtomicBool)->Result<Value,String>{contextual_with_projection_language(s,text,work,memory,context,None,c)}
+/// A selected alternate acoustic model supplies a conditional language
+/// hypothesis about its exact candidate, not an instruction from the owner.
+/// The same isolated contextual/direct native role parser can examine that
+/// hypothesis without changing the original interaction's language.
+pub(super) fn contextual_with_projection_language(s:&Interaction,text:&str,work:u64,memory:u64,context:&ProjectionContext,locale:Option<&str>,c:&AtomicBool)->Result<Value,String>{
+ let language=locale.filter(|v|matches!(*v,"en"|"fr"|"de"|"ja")).map(str::to_owned).unwrap_or_else(||original_comparison_language(s));
  if work==0||text.trim().is_empty(){return Ok(json!({"actualWork":0,"complete":false,"signatures":[]}));}
  if c.load(Ordering::Acquire){return Err("E_CANCELLED: acoustic contextual reading".into());}
  let mut remaining=work;let mut meanings=BTreeSet::<String>::new();let mut complete=false;let mut contextual_complete=false;let mut context_deferred=context.deferred;let root_count=context.roots.len();
@@ -113,7 +119,7 @@ pub(super) fn contextual_with_projection(s:&Interaction,text:&str,work:u64,memor
  // linguistic meaning. Its exact source-context extent/roots are evaluated
  // once per actual final source, not for each acoustic alternative.
  if !context.roots.is_empty(){
-  let mut temp=preview(s,text,memory,context.roots.clone(),None)?;
+  let mut temp=preview(s,text,memory,context.roots.clone(),None)?;temp.language=language.clone();
   let contextual_grant=remaining/2;let grant=json!({"work":contextual_grant,"memoryBytes":memory/2});
   match dialogue::contextual_template_first(&mut temp,&grant,c){
    Err(e) if e.starts_with("E_CANCELLED")=>return Err(e),
@@ -129,14 +135,14 @@ pub(super) fn contextual_with_projection(s:&Interaction,text:&str,work:u64,memor
   remaining-=contextual_grant;
  }
  if !complete&&remaining>0{
-  let q=json!({"model":s.model,"text":text,"language":original_comparison_language(s),"grant":{"work":remaining,"memoryBytes":memory/2},"compoundComprehension":false});
+  let q=json!({"model":s.model,"text":text,"language":language,"grant":{"work":remaining,"memoryBytes":memory/2},"compoundComprehension":false});
   match language::parse(&q,c){Ok(parsed)=>{
    let actual=parsed["progress"]["grantWork"].as_u64().unwrap_or(0);if actual>remaining{return Err("E_RESOURCE: acoustic alternative parse grant".into());}remaining-=actual;
    let readings=parsed["interpretations"].as_array().map(Vec::as_slice).unwrap_or(&[]);complete=parsed["completeSearch"]==true&&!readings.is_empty();
    for row in readings{if row["surfaceReplayed"]==true{if let Some(v)=signature(&row["meaning"]){meanings.insert(v.to_string());continue;}}complete=false;}
   },Err(e) if e.starts_with("E_CANCELLED")=>return Err(e),Err(_)=>{}}
  }
- Ok(json!({"complete":complete&&!meanings.is_empty()&&!context_deferred,"signatures":meanings.into_iter().filter_map(|v|serde_json::from_str::<Value>(&v).ok()).collect::<Vec<_>>(),"actualWork":work-remaining,"actualCurrentContextRoots":root_count,"actualContextRoleMeaningComplete":contextual_complete,"actualContextComparisonDeferred":context_deferred,"actualReadOnlySemanticProjectionWithoutCurrentRasterOrWorkClone":true,"candidateTextRetained":false}))
+ Ok(json!({"complete":complete&&!meanings.is_empty()&&!context_deferred,"signatures":meanings.into_iter().filter_map(|v|serde_json::from_str::<Value>(&v).ok()).collect::<Vec<_>>(),"actualWork":work-remaining,"actualCurrentContextRoots":root_count,"actualContextRoleMeaningComplete":contextual_complete,"actualContextComparisonDeferred":context_deferred,"actualReadOnlySemanticProjectionWithoutCurrentRasterOrWorkClone":true,"actualConditionalCandidateLanguageHypothesis":locale,"ownerLanguageInstructionEstablished":false,"candidateTextRetained":false}))
 }
 /// Reacquire an interrupted original candidate against the exact earlier
 /// source-meaning context, using the ordinary native contextual role reader.

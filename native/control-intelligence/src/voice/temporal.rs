@@ -584,6 +584,17 @@ impl Stream{
             "abstention":refusal,"spans":spans,"spanAuthority":"best surviving acoustic alignment, not gold timing",
             "alternatives":obs.alternatives.iter().map(|a|json!({"text":text(&a.tokens),"logMass":a.log_mass})).collect::<Vec<_>>()});
         if refusal.is_none(){if let Some(projection)=super::source_acoustic_constituent_lattice::final_projection(best,&self.model.spec.vocabulary,phonetic,&self.model.spec.lexical_prior,&text(&best.tokens)){result["actualNativeFinalLexicalConstituents"]=projection;}}
+        // Acceptance within one evaluated model is not a calibrated
+        // comparison between input languages. A genuine narrow gate margin
+        // with distinct surviving lexical text can justify checking other
+        // independently selected same-source language models, not replacing
+        // the accepted candidate or activating another recognizer globally.
+        if refusal.is_none(){if let(Some(f),Some(g))=(&decision,&self.model.spec.confidence_gate){
+            let distinct=obs.alternatives.iter().take(6).map(|a|text(&a.tokens)).filter(|t|!t.trim().is_empty()).collect::<std::collections::BTreeSet<_>>();
+            let margin_distance=(f.sequence_margin-g.minimum_sequence_margin).max(0.);let entropy_distance=(g.maximum_mean_posterior_entropy-f.mean_posterior_entropy).max(0.);
+            let near_margin=margin_distance<=(g.minimum_sequence_margin.abs()*0.20).max(0.10);let near_entropy=entropy_distance<=(g.maximum_mean_posterior_entropy*0.12).max(0.02);
+            if distinct.len()>1&&(near_margin||near_entropy){result["actualConditionalSelectedLanguageReviewPriority"]=json!({"actualObservedDistinctSurvivingLexicalTextCount":distinct.len(),"actualAcceptedGateSequenceMarginDistance":margin_distance,"actualAcceptedGateEntropyDistance":entropy_distance,"actualSourceModelGateNotLanguageProbability":true,"actualPrimaryModelAcceptancePreserved":true,"conditionalAlternateReviewOnly":true});}
+        }}
         if let Some(d)=best_decoded{result["sourceAcousticLexicalDecoding"]=d.evidence;result["acousticLabelUnit"]=json!("source-phonetic-or-grapheme");result["candidateEligible"]=json!(decision.is_some()&&lexical_refusal.is_none());}
         Ok(result)
     }

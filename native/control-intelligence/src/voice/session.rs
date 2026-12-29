@@ -39,6 +39,7 @@ struct State {
     accepted: Option<AcceptedSession>,
     accepted_binding: Option<(String,String,Profile)>,
     alternate_language_source:Option<super::source_multilingual_recovery::OriginalLanguageRecovery>,
+    final_language_alternatives:Value,
     accepted_clock: Option<Clock>,
     pending_recognition: Option<AcceptedRecognition>,
     confirmed_recognition: Option<AcceptedRecognition>,
@@ -181,6 +182,19 @@ pub(crate) fn live_final_source(q:&Value,text:&str,pcm:&Value,recognition:&Value
         return Err("E_ACCEPTANCE_SCOPE: original accepted acoustic source or confirmed text differs".into());
     }
     Ok(s.live_prefix_semantics.values().cloned().collect())
+}
+/// Reopen alternate-language candidate text only from the actual current
+/// confirmed acoustic slot. Raw original PCM was already released before
+/// the first native dialogue request; this conditional inventory can never
+/// survive the audio host's original source retirement.
+#[cfg(feature="full-runtime")]
+pub(crate) fn live_selected_language_alternatives(q:&Value,text:&str,pcm:&Value,recognition:&Value)->Result<Value,String>{
+ live_final_source(q,text,pcm,recognition)?;let(_,slot)=lookup(q)?;let s=slot.state.lock().map_err(|_|"E_INTERNAL: voice state")?;check(&slot)?;let value=&s.final_language_alternatives;
+ if value.is_null(){return Ok(Value::Null);}
+ if value["actualOriginalPrimaryAcceptedAcousticSource"]!=s.final_source_identity||value["actualPrimaryAcceptedRecognitionConditionalReview"]["actualPrimaryModelAcceptancePreserved"]!=true||value["rawAudioRetained"]!=false{return Err("E_ACCEPTANCE_SCOPE: alternate conditional original source changed".into());}
+ let current=temporal_admission::with_host_registry(|r|r.selected_language_bindings())?;if current["generation"]!=value["actualSelectedBindingGeneration"]{return Err("E_ACCEPTANCE_STALE: alternate selected input language set changed".into());}
+ if !value["actualConditionalLanguageCandidates"].as_array().is_some_and(|rows|rows.iter().all(|c|current["bindings"].as_array().into_iter().flatten().any(|b|b["language"]==c["actualAlternateSelectedLanguage"]&&b["acceptanceId"]==c["actualAlternateAcceptanceId"]&&b["artifactSha256"]==c["actualAlternateArtifactSha256"]&&b["audioProfile"]==value["actualOriginalEquivalentAudioProfile"]))){return Err("E_ACCEPTANCE_STALE: alternate conditional selected binding changed".into());}
+ Ok(value.clone())
 }
 /// Access to the final acoustic lattice and compact comparison is conditional on
 /// reopening the actual still-confirmed microphone lease for every read/write.
@@ -336,7 +350,7 @@ pub(super) fn execute(q:&Value)->Result<Value,String>{
             let mut active=registry().lock().map_err(|_|"E_INTERNAL: voice registry")?;
             if active.len()>=MAX_SESSIONS{return Err("E_RESOURCE: close inactive native voice sessions before opening more".into());}
             let id=NEXT_ID.fetch_update(Ordering::AcqRel,Ordering::Acquire,|n|n.checked_add(1)).map_err(|_|"E_RESOURCE: voice session identifiers exhausted")?;
-            let slot=Arc::new(Slot{epoch:id,stopped:AtomicBool::new(false),state:Mutex::new(State{input,spectral,scorer,accepted,accepted_binding,alternate_language_source,accepted_clock:None,pending_recognition:None,confirmed_recognition:None,first_partial_us:None,prefix_observations:vec![],prefix_lexical_sources:BTreeMap::new(),prefix_last_source_frames:0,live_prefix_semantics:BTreeMap::new(),confirmed_revision_sha256:None,final_source_identity:Value::Null,final_lexical_source:None,final_context_semantics:None,turn_timing:super::source_turn_timing::TurnTiming::new(source_rate).with_prior_turn_gaps(prior_pacing),pacing_scope,final_turn_timing:Value::Null,source_rate,source_channels,resampler,synth:None,
+            let slot=Arc::new(Slot{epoch:id,stopped:AtomicBool::new(false),state:Mutex::new(State{input,spectral,scorer,accepted,accepted_binding,alternate_language_source,final_language_alternatives:Value::Null,accepted_clock:None,pending_recognition:None,confirmed_recognition:None,first_partial_us:None,prefix_observations:vec![],prefix_lexical_sources:BTreeMap::new(),prefix_last_source_frames:0,live_prefix_semantics:BTreeMap::new(),confirmed_revision_sha256:None,final_source_identity:Value::Null,final_lexical_source:None,final_context_semantics:None,turn_timing:super::source_turn_timing::TurnTiming::new(source_rate).with_prior_turn_gaps(prior_pacing),pacing_scope,final_turn_timing:Value::Null,source_rate,source_channels,resampler,synth:None,
                 output_format:"pcm16",wav:None,wav_header_pending:false,wav_bytes:0,wav_complete:false,
                 phase:"input_ready",language,created:Instant::now(),first_input_us:None,synthesis_started:None,
                 first_audio_us:None,generated_samples:0,stop_reason:None})});
@@ -355,7 +369,7 @@ pub(super) fn execute(q:&Value)->Result<Value,String>{
             // handoff for a successor using the same private scope and epoch.
             if !close&&!matches!(q["reason"].as_str(),Some("completed"|"owner_interruption")){if let Some(scope)=s.pacing_scope.as_ref(){retire_pacing(scope,slot.epoch);}}
             s.input.cancel();if let Some(r)=&mut s.resampler{r.cancel();}s.synth=None;
-            if let Some(session)=&mut s.accepted{session.cancel();}s.accepted=None;s.alternate_language_source=None;s.pending_recognition=None;s.confirmed_recognition=None;s.prefix_observations.clear();s.prefix_lexical_sources.clear();s.live_prefix_semantics.clear();s.confirmed_revision_sha256=None;s.final_source_identity=Value::Null;s.final_lexical_source=None;s.final_context_semantics=None;s.final_turn_timing=Value::Null;
+            if let Some(session)=&mut s.accepted{session.cancel();}s.accepted=None;s.alternate_language_source=None;s.final_language_alternatives=Value::Null;s.pending_recognition=None;s.confirmed_recognition=None;s.prefix_observations.clear();s.prefix_lexical_sources.clear();s.live_prefix_semantics.clear();s.confirmed_revision_sha256=None;s.final_source_identity=Value::Null;s.final_lexical_source=None;s.final_context_semantics=None;s.final_turn_timing=Value::Null;
             if let Some(scorer)=&mut s.scorer{scorer.invalidate("cancelled");}
             if let Some(writer)=&mut s.wav{writer.cancel();}s.wav=None;s.wav_header_pending=false;s.wav_complete=false;
             s.phase=if q["reason"]=="interrupted"{"interrupted"}else{"stopped"};
@@ -429,8 +443,12 @@ pub(super) fn execute(q:&Value)->Result<Value,String>{
                 let (recognition,clock,lexical)=temporal_admission::with_host_registry(|registry|accepted.finish_with_lexical_clock(registry,truncated,&slot.stopped))?;
                 s.pending_recognition=recognition;s.accepted_clock=clock;s.final_lexical_source=lexical;
             }
+            let accepted_review=s.pending_recognition.as_ref().map(|r|r.conditional_language_review().clone()).unwrap_or(Value::Null);
             let alternate_recovery=if let Some(source)=s.alternate_language_source.take(){
-                if !truncated&&s.pending_recognition.is_none(){source.finish(&s.final_source_identity,&slot.stopped)?}else{Value::Null}
+                if !truncated&&(s.pending_recognition.is_none()||accepted_review.is_object()){
+                    let mut recovery=source.finish(&s.final_source_identity,&slot.stopped)?;
+                    if accepted_review.is_object()&&recovery.is_object(){recovery["actualPrimaryAcceptedRecognitionConditionalReview"]=accepted_review;s.final_language_alternatives=recovery;Value::Null}else{recovery}
+                }else{Value::Null}
             }else{Value::Null};
             check(&slot)?;let mut out=summary(handle,&slot,&s);out["audio"]=audio;
             if !alternate_recovery.is_null(){out["actualConditionalSelectedLanguageRecovery"]=alternate_recovery;}

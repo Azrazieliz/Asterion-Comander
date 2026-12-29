@@ -62,25 +62,46 @@ pub(super) fn admit(s:&Interaction,q:&Value)->Result<Value,String>{
 fn install_final_context(s:&mut Interaction,mut result:Value){
  let contrasts=result.as_object_mut().and_then(|v|v.remove("actualEphemeralSamePathLexicalContrasts")).unwrap_or(Value::Null);
  s.live_acoustic_source["actualEphemeralSamePathLexicalContrasts"]=contrasts;
+ let cross=result.as_object_mut().and_then(|v|v.remove("actualEphemeralCrossLanguageCandidates")).unwrap_or(Value::Null);
+ s.live_acoustic_source["actualEphemeralCrossLanguageCandidates"]=cross;
  s.live_acoustic_source["actualFinalContextualAcousticAlternatives"]=result;
 }
 fn comparison_context(s:&Interaction)->Result<String,String>{
- digest("control.live-final-acoustic-exact-meaning-scope",&json!([s.knowledge.revision,s.discourse["sourceNativeSemanticMeaningContext"]["digest"],s.input_bindings.get("discourse"),s.model["revision"],super::live_acoustic_context::original_comparison_language(s),s.time,meaning_context::project_identity(s)]))
+ // The ordinary observer appends the current accepted utterance before
+ // terminal expression/clarification. That is not another owner's context
+ // revision. Reopen the exact graph with this source and dependent nodes
+ // withdrawn; a genuinely changed earlier graph still invalidates the
+ // conditional comparison, while merely admitting this utterance does not.
+ let original=&s.discourse["sourceNativeSemanticMeaningContext"]["graph"];
+ let prior=if original["alternatives"].as_array().is_none_or(Vec::is_empty){Value::Null}
+ else if original["sources"].as_object().is_some_and(|rows|rows.values().any(|r|r["root"]==s.source)){
+  let graph=meaning_context::retained(s)?.ok_or("E_SCOPE: native acoustic comparison prior graph withdrawn")?.surviving(&BTreeSet::from([s.source.clone()]))?;
+  if graph.alternatives.is_empty(){Value::Null}else{json!(digest("control.live-final-acoustic-prior-graph",&serde_json::to_value(graph).map_err(|e|e.to_string())?)?)}
+ }else{json!(digest("control.live-final-acoustic-prior-graph",original)?)};
+ digest("control.live-final-acoustic-exact-meaning-scope",&json!([s.knowledge.revision,prior,s.input_bindings.get("discourse"),s.model["revision"],super::live_acoustic_context::original_comparison_language(s),s.time,meaning_context::project_identity(s)]))
 }
 pub(super) fn acquire_final(s:&mut Interaction,q:&Value,work:u64,memory:u64,c:&AtomicBool)->Result<(),String>{
  if work<4{return Ok(());}let live=&q["nativeLiveAcousticSource"];let source=&live["source"];let pcm=&source["actualForegroundPcmCaptureReceipt"];let recognition=&source["actualNativeSpeechRecognitionCandidateReceipt"];
  let key=digest("control.live-final-acoustic-context",&json!([s.id,s.source,s.input_bindings,live["actualInvocation"],source["actualForegroundSourceLease"]]))?;
  let context=comparison_context(s)?;
  let (snapshot,cache)=match crate::voice::live_final_lexical(live,&s.text,pcm,recognition,&key,&context,work,memory){Ok(v)=>v,Err(e) if e.starts_with("E_STALE")||e.starts_with("E_ACCEPTANCE_STALE")||e.starts_with("E_CANCELLED")=>{s.live_acoustic_source=Value::Null;return Ok(());},Err(e)=>return Err(e)};
- let Some(snapshot)=snapshot else{if let Some(mut v)=cache{v["actualComparisonContextStillIdentical"]=json!(v["actualComparisonContextDigest"]==context);install_final_context(s,v);}return Ok(());};
+ let cross_source=match crate::voice::live_selected_language_alternatives(live,&s.text,pcm,recognition){Ok(v)=>v,Err(e)if e.starts_with("E_STALE")||e.starts_with("E_ACCEPTANCE_STALE")||e.starts_with("E_CANCELLED")=>Value::Null,Err(e)=>return Err(e)};
+ if snapshot.is_none(){if let Some(mut v)=cache.clone(){v["actualComparisonContextStillIdentical"]=json!(v["actualComparisonContextDigest"]==context);if cross_source.is_null(){if let Some(obj)=v.as_object_mut(){obj.remove("actualEphemeralCrossLanguageCandidates");obj.insert("actualIndependentlySelectedCrossLanguageCompleteReadingCount".into(),json!(0));}}install_final_context(s,v);return Ok(());}if cross_source.is_null(){return Ok(());}}
  let mut prior=cache.unwrap_or(Value::Null);
  if prior["actualComparisonContextDigest"]!=context{prior=Value::Null;}
  let old_work=prior["actualLargestAttemptedWorkGrant"].as_u64().unwrap_or(0);
  let old_memory=prior["actualLargestAttemptedMemoryGrant"].as_u64().unwrap_or(0);
  let enlarged=work>old_work||memory>old_memory;
- let lattice=snapshot.compose(true,work/2,memory/4,c)?;let charged=lattice["actualWork"].as_u64().unwrap_or(0);if charged>work/2{return Err("E_RESOURCE: final acoustic lattice work".into());}
+ let lattice=if let Some(snapshot)=snapshot{snapshot.compose(true,work/2,memory/4,c)?}else{Value::Null};let charged=lattice["actualWork"].as_u64().unwrap_or(0);if charged>work/2{return Err("E_RESOURCE: final acoustic lattice work".into());}
  let mut remaining=work-charged;
- let (alternatives,contrasts)=source_native_acoustic_contrast::agenda(&lattice,&s.text,memory,c)?;
+ let (mut alternatives,contrasts)=if !lattice.is_null(){source_native_acoustic_contrast::agenda(&lattice,&s.text,memory,c)?}else{(vec![source_native_acoustic_contrast::Candidate{pin:asterion_store::persistence::hash(s.text.as_bytes()),text:s.text.clone(),priority:0}],vec![])};
+ let same_path_inventory=alternatives.iter().map(|a|a.pin.clone()).collect::<BTreeSet<_>>();let mut cross_by_pin=BTreeMap::<String,Value>::new();
+ if cross_source["actualOriginalAcceptedPcmSha256"]==pcm["actualPcm16LittleEndianSha256"]&&cross_source["actualPrimaryAcceptedRecognitionConditionalReview"]["actualPrimaryModelAcceptancePreserved"]==true&&cross_source["automaticDialogueDispatchAuthorized"]==false{
+  for candidate in cross_source["actualConditionalLanguageCandidates"].as_array().into_iter().flatten(){let(Some(text),Some(pin),Some(locale))=(candidate["actualConditionalCandidateText"].as_str(),candidate["actualConditionalCandidateSha256"].as_str(),candidate["actualAlternateSelectedLanguage"].as_str())else{continue;};
+   if text==s.text||pin!=asterion_store::persistence::hash(text.as_bytes())||candidate["speechRecognitionAcquired"]!=false||candidate["ownerIntentEstablished"]!=false||candidate["automaticDialogueDispatchAuthorized"]!=false||!matches!(locale,"en"|"fr"|"de"|"ja"){continue;}
+   cross_by_pin.insert(pin.into(),candidate.clone());if !alternatives.iter().any(|a|a.pin==pin){alternatives.push(source_native_acoustic_contrast::Candidate{pin:pin.into(),text:text.into(),priority:1});}
+  }
+ }
  let inventory=alternatives.iter().map(|r|r.pin.clone()).collect::<BTreeSet<_>>();
  let mut rows=prior["actualExaminedAlternativeMeanings"].as_array().into_iter().flatten().filter_map(|r|Some((r["candidateSha256"].as_str()?.to_owned(),r.clone()))).collect::<BTreeMap<_,_>>();
  let mut contrasts_by_pin=prior["actualEphemeralSamePathLexicalContrasts"].as_array().into_iter().flatten().chain(contrasts.iter()).filter_map(|r|Some((r["actualOtherConditionalCandidateSha256"].as_str()?.to_owned(),r.clone()))).collect::<BTreeMap<_,_>>();
@@ -101,10 +122,18 @@ pub(super) fn acquire_final(s:&mut Interaction,q:&Value,work:u64,memory:u64,c:&A
   let left=(pending_count-i)as u64;
   let share=if left==1{remaining}else if first_relevant{(remaining/2).max(4).min(remaining)}else{(remaining/left).max(4).min(remaining)};
   let projection=context_projection.as_ref().ok_or("E_STATE: actual acoustic contextual projection absent")?;
-  let v=super::live_acoustic_context::contextual_with_projection(s,&candidate.text,share,memory,projection,c)?;
+  let v=if let Some(language)=cross_by_pin.get(&candidate.pin).and_then(|r|r["actualAlternateSelectedLanguage"].as_str()){
+   if same_path_inventory.contains(&candidate.pin){
+    let direct=super::live_acoustic_context::contextual_with_projection(s,&candidate.text,share/2,memory,projection,c)?;
+    let used=direct["actualWork"].as_u64().unwrap_or(0);if used>share/2{return Err("E_RESOURCE: cross-language source comparison grant".into());}
+    let mut scoped=super::live_acoustic_context::contextual_with_projection_language(s,&candidate.text,share-used,memory,projection,Some(language),c)?;
+    let mut meanings=direct["signatures"].as_array().cloned().unwrap_or_default();for m in scoped["signatures"].as_array().into_iter().flatten(){if !meanings.contains(m){meanings.push(m.clone());}}
+    scoped["signatures"]=json!(meanings);scoped["complete"]=json!(scoped["complete"]==true&&direct["complete"]==true);scoped["actualWork"]=json!(scoped["actualWork"].as_u64().unwrap_or(0).saturating_add(used));scoped
+   }else{super::live_acoustic_context::contextual_with_projection_language(s,&candidate.text,share,memory,projection,Some(language),c)?}
+  }else{super::live_acoustic_context::contextual_with_projection(s,&candidate.text,share,memory,projection,c)?};
   let used=v["actualWork"].as_u64().unwrap_or(0);if used>share{return Err("E_RESOURCE: final acoustic contextual grant".into());}
   remaining-=used;attempted+=1;
-  let row=json!({"candidateSha256":candidate.pin,"complete":v["complete"],"actualStructuralMeaningSignatures":v["signatures"],"actualContextRootCount":v["actualCurrentContextRoots"],"actualContextRoleMeaningComplete":v["actualContextRoleMeaningComplete"],"actualLexicalMeaningComparisonPriority":candidate.priority,"actualWorkGrantUsedForReading":share,"actualMemoryGrantUsedForReading":memory});
+  let row=json!({"candidateSha256":candidate.pin,"complete":v["complete"],"actualStructuralMeaningSignatures":v["signatures"],"actualContextRootCount":v["actualCurrentContextRoots"],"actualContextRoleMeaningComplete":v["actualContextRoleMeaningComplete"],"actualLexicalMeaningComparisonPriority":candidate.priority,"actualIndependentlySelectedAlternateLanguageEvidence":cross_by_pin.get(&candidate.pin).map(|r|json!({"languageCandidate":r["actualAlternateSelectedLanguage"],"acceptanceId":r["actualAlternateAcceptanceId"],"artifactSha256":r["actualAlternateArtifactSha256"],"actualOriginalSamePcmSource":cross_source["actualOriginalAcceptedPcmSha256"],"newOwnerLanguageInstructionEstablished":false})),"actualWorkGrantUsedForReading":share,"actualMemoryGrantUsedForReading":memory});
   let previous_extent=rows.get(&candidate.pin).map(crate::cognition::engineering::resident_bytes).transpose()?.unwrap_or(0).saturating_mul(2);
   let cost=crate::cognition::engineering::resident_bytes(&row)?.saturating_mul(2);
   let next_extent=extent.saturating_sub(previous_extent).saturating_add(cost);
@@ -127,12 +156,13 @@ pub(super) fn acquire_final(s:&mut Interaction,q:&Value,work:u64,memory:u64,c:&A
  contrasts_by_pin.retain(|_,p|qualified(&p["actualAcceptedCandidateSha256"])&&qualified(&p["actualOtherConditionalCandidateSha256"]));
  let this_work=work-remaining;
  s.total_work=s.total_work.saturating_add(this_work);
+ let cross_readings=cross_by_pin.into_iter().filter_map(|(pin,mut candidate)|{let row=rows.get(&pin)?;if row["complete"]!=true||row["actualStructuralMeaningSignatures"].as_array().is_none_or(|v|v.len()!=1){return None;}candidate["actualCompleteConditionalNativeReading"]=json!(true);candidate["actualStructuralMeaningSignature"]=row["actualStructuralMeaningSignatures"][0].clone();Some(candidate)}).collect::<Vec<_>>();
  let preserved=rows.into_values().collect::<Vec<_>>();let contrasts=contrasts_by_pin.into_values().collect::<Vec<_>>();
  let result=json!({"schema":"asterion.control.live-final-native-acoustic-meaning-comparison/2","actualComparisonContextDigest":context,"actualComparisonContextStillIdentical":true,
   "actualFinalClosedAlternativeCount":count,"actualExaminedAlternativeMeanings":preserved,"actualCurrentUnresolvedCandidateCount":unresolved,
   "actualPendingUnexaminedCandidateCount":pending_unexamined,"actualResourceDeferredCandidateCount":unexamined.saturating_sub(pending_unexamined),
   "actualLargestAttemptedWorkGrant":old_work.max(work),"actualLargestAttemptedMemoryGrant":old_memory.max(memory),
-  "actualSameAcousticPathSemanticContrastCandidateCount":contrasts.len(),"actualEphemeralSamePathLexicalContrasts":contrasts,
+  "actualSameAcousticPathSemanticContrastCandidateCount":contrasts.len(),"actualEphemeralSamePathLexicalContrasts":contrasts,"actualIndependentlySelectedCrossLanguageCompleteReadingCount":cross_readings.len(),"actualEphemeralCrossLanguageCandidates":cross_readings,
   "complete":complete,"actualWork":prior["actualWork"].as_u64().unwrap_or(0).saturating_add(this_work),"actualWorkThisGrant":this_work,
   "conditionalOnly":true,"candidateTextRetained":false,"actualBoundedLexicalContrastOnlyInCurrentHostVoiceSlot":true,"externalEffectsAuthorized":false});
  if let Err(e)=crate::voice::retain_final_context(live,&s.text,pcm,recognition,&key,&result){if e.starts_with("E_STALE")||e.starts_with("E_ACCEPTANCE_STALE")||e.starts_with("E_CANCELLED"){s.live_acoustic_source=Value::Null;return Ok(());}return Err(e);}
@@ -146,27 +176,54 @@ fn final_signature(s:&Interaction)->Option<Value>{
  if !exact{return None;}
  super::live_acoustic_context::final_signature(m)
 }
+/// Independently selected models can disagree about a language even when
+/// the first model passed its own gate. Never use a candidate as intent or
+/// authorize a new effect; ask the owner to supply their intended wording.
+fn cross_language_clarification(s:&Interaction,signature:Option<&Value>,answer:&str)->Option<(String,Value)>{
+ if s.evidence.source_packet_lease().is_none()||!s.source.starts_with("transient:")||s.plan["kind"].is_string()||answer.trim().is_empty(){return None;}
+ let comparison=&s.live_acoustic_source["actualFinalContextualAcousticAlternatives"];if comparison["actualComparisonContextStillIdentical"]!=true{return None;}
+ let mut candidates=Vec::new();let mut seen=BTreeSet::new();for row in s.live_acoustic_source["actualEphemeralCrossLanguageCandidates"].as_array().into_iter().flatten(){let text=row["actualConditionalCandidateText"].as_str()?;let pin=row["actualConditionalCandidateSha256"].as_str()?;let meaning=&row["actualStructuralMeaningSignature"];
+  if row["actualCompleteConditionalNativeReading"]!=true||row["ownerIntentEstablished"]!=false||row["automaticDialogueDispatchAuthorized"]!=false||text.len()>512||pin!=asterion_store::persistence::hash(text.as_bytes())||signature==Some(meaning)||!seen.insert(pin){continue;}
+  candidates.push((text,row));
+ }
+ if candidates.is_empty(){return None;}let(prefix,suffix)=match (s.language.as_str(),signature.is_some()){
+  ("fr",true)=>("Un autre modèle linguistique sélectionné a donné un sens différent pour le même son : « "," ». Peux-tu reformuler ou saisir ce que tu voulais dire ?"),
+  ("de",true)=>("Ein anderes ausgewähltes Sprachmodell ergab für dieselbe Aufnahme eine andere Bedeutung: „","“. Kannst du bitte wiederholen oder eingeben, was du gemeint hast?"),
+  ("ja",true)=>("同じ音声に対して、別の選択済み言語モデルは異なる意味「","」を示しました。意図した言葉をもう一度話すか入力してください。"),
+  ("en",true)=>("Another selected language model yielded a different meaning from the same audio: “","”. Could you repeat or type what you meant?"),
+  ("fr",false)=>("Le sens du premier texte reste incertain. Un autre modèle linguistique sélectionné propose « "," » pour le même son. Peux-tu reformuler ou saisir ton intention ?"),
+  ("de",false)=>("Die Bedeutung der ersten Erkennung ist noch unklar. Ein anderes ausgewähltes Sprachmodell schlägt für dieselbe Aufnahme „","“ vor. Kannst du bitte wiederholen oder eingeben, was du meinst?"),
+  ("ja",false)=>("最初の認識の意味はまだ不明確です。同じ音声から別の選択済み言語モデルは「","」を候補として示しました。意図した言葉をもう一度話すか入力してください。"),
+  ("en",false)=>("The first reading is still unclear. Another selected language model proposed “","” from the same audio. Could you repeat or type what you meant?"),_=>return None};
+ let mut prompt=prefix.to_owned();let mut quoted=Vec::new();for(i,(text,row))in candidates.iter().enumerate(){if i>0{prompt.push_str(" / ");}let start=prompt.len();prompt.push_str(text);quoted.push((start,prompt.len(),row["actualAlternateSelectedLanguage"].as_str()?));}prompt.push_str(suffix);
+ let final_answer=format!("{answer}\n\n{prompt}");let hash=|v:&str|asterion_store::persistence::hash(v.as_bytes());
+ let mut at=0;let mut language_units=Vec::new();let mut sow=|a:usize,b:usize,locale:&str|{if a<b{language_units.push(json!({"sourceStartByte":a,"sourceEndByte":b,"language":locale,"actualExactSourceSpanSha256":hash(&prompt[a..b])}));}};
+ for(a,b,locale)in quoted{if a<at{return None;}sow(at,a,&s.language);sow(a,b,locale);at=b;}sow(at,prompt.len(),&s.language);
+ let receipt=json!({"schema":"asterion.control.native-cross-language-acoustic-meaning-clarification/1","actualOriginalUtteranceSource":s.source,"actualOriginalCoreAnswerSha256":hash(answer),"actualClarificationTextSha256":hash(&prompt),"actualClarificationLanguage":s.language,"actualClarificationExactLanguageUnits":language_units,"actualFinalAnswerSha256":hash(&final_answer),"actualPriorAcceptedTranscriptAnswerPreserved":true,"actualOriginalPcmSha256":s.live_acoustic_source["actualOriginalPcmSha256"],"actualSourceComparedConditionalLanguageAlternatives":candidates.iter().map(|(_,r)|json!({"actualAlternateLanguage":r["actualAlternateSelectedLanguage"],"actualConditionalCandidateSha256":r["actualConditionalCandidateSha256"],"actualStructuralMeaningSignature":r["actualStructuralMeaningSignature"]})).collect::<Vec<_>>(),"actualCurrentOwnerMustRestateOrType":true,"otherCandidateAdmittedAsOwnerIntent":false,"newCaptureOrExternalExecutionAuthorized":false});Some((prompt,receipt))
+}
 /// Actual native communication repair. The original verified result is
 /// preserved; an acoustic alternative can only request a genuinely new
 /// owner clarification. It can never become current intent by ranking.
 pub(super) fn clarify_final(s:&mut Interaction,answer:&mut String,c:&AtomicBool)->Result<(),String>{
- if !s.answers.is_object()||s.answers["actualNativeConditionalAcousticClarification"].is_object(){return Ok(());}
+ if !s.answers.is_object()||s.answers["actualNativeConditionalAcousticClarification"].is_object()||s.answers["actualNativeCrossLanguageAcousticMeaningClarification"].is_object(){return Ok(());}
  if c.load(Ordering::Acquire){return Err("E_CANCELLED: native acoustic meaning clarification".into());}
- let Some(signature)=final_signature(s)else{return Ok(());};
+ let signature=final_signature(s);
  if s.live_acoustic_source["actualFinalContextualAcousticAlternatives"].is_object(){
   let current=comparison_context(s)?;
   let identical=s.live_acoustic_source["actualFinalContextualAcousticAlternatives"]["actualComparisonContextDigest"]==current;
   s.live_acoustic_source["actualFinalContextualAcousticAlternatives"]["actualComparisonContextStillIdentical"]=json!(identical);
  }
- if let Some((prompt,receipt))=source_native_acoustic_contrast::clarify(s,&signature,answer,c){
+ if let Some((prompt,receipt))=signature.as_ref().and_then(|signature|source_native_acoustic_contrast::clarify(s,signature,answer,c)){
   answer.push_str("\n\n");answer.push_str(&prompt);
   s.answers["actualNativeConditionalAcousticClarification"]=receipt;
+ }else if let Some((prompt,receipt))=cross_language_clarification(s,signature.as_ref(),answer){
+  answer.push_str("\n\n");answer.push_str(&prompt);s.answers["actualNativeCrossLanguageAcousticMeaningClarification"]=receipt;
  }
  Ok(())
 }
 pub(super) fn delivery(s:&Interaction)->Value{
     let mut result=s.live_acoustic_source.clone();if result.is_null(){return result;}
-    if let Some(row)=result.as_object_mut(){row.remove("actualEphemeralSamePathLexicalContrasts");}
+    if let Some(row)=result.as_object_mut(){row.remove("actualEphemeralSamePathLexicalContrasts");row.remove("actualEphemeralCrossLanguageCandidates");}
     if result["actualFinalContextualAcousticAlternatives"].is_object(){
      let identical=comparison_context(s).ok().is_some_and(|pin|result["actualFinalContextualAcousticAlternatives"]["actualComparisonContextDigest"]==pin);
      result["actualFinalContextualAcousticAlternatives"]["actualComparisonContextStillIdentical"]=json!(identical);
