@@ -116,7 +116,7 @@ fn original_scope_lexical_intent_with_quantities(s:&Interaction,prepared:&Value,
 /// structure and an exact prior/current temporal reference must agree in
 /// the same original clause. No source effect is requested or authorized.
 pub(super) fn original_audio_duration_scope(s:&Interaction,prepared:&Value,spans:&[[usize;2]],grant:&Value,c:&AtomicBool)->Result<Option<Value>,String>{
- if spans.is_empty()||s.evidence.original_voice_facts().next().is_none(){return Ok(None);}
+ if spans.is_empty()||s.evidence.original_voice_facts().next().is_none()&&s.evidence.original_untranscribed_acoustic_facts().next().is_none(){return Ok(None);}
  let proof=original_scope_lexical_intent_with_quantities(s,prepared,grant,c,true)?;
  if proof["actualNativeReadQuestionOrDirective"]!=true||proof["actualResourceDeferredOriginalRoleCount"].as_u64()!=Some(0){return Ok(None);}
  let witnesses=&proof["actualOriginalNativeSourceRoleConceptWitnesses"];
@@ -152,17 +152,42 @@ pub(super) fn original_audio_duration_scope(s:&Interaction,prepared:&Value,spans
 /// is performed by the same foreground context authority as other live
 /// observations; missing prior or conflicting source directions never
 /// substitutes the current microphone window.
+/// A recording quantity names observed PCM, not a recognized sentence.
+/// Select the immediately preceding original capture by actual same-lease
+/// closure order, including independently admitted no-transcript sources.
+/// For a typed follow-up, all admitted source receipts precede that owner's
+/// request by the host-reviewed current packet. A voice request instead
+/// requires previous closure no later than its actual capture opening.
+fn previous_recording_source(s:&Interaction,c:&AtomicBool)->Result<Option<Value>,String>{
+ let Some((anchor,opened))=s.evidence.foreground_conversation_anchor(s.time)else{return Ok(None);};let Some(t)=opened["actualForegroundConversationOpenedElapsedMs"].as_u64()else{return Ok(None);};
+ let mut current_open=None;for(root,fs)in s.evidence.original_voice_facts(){if c.load(Ordering::Acquire){return Err("E_CANCELLED: current recording source boundary".into());}if fs.iter().any(|f|valid(f,root,s)&&f.atom.predicate=="preview_reviewed_native_speech_candidate_receipt"&&f.atom.arguments[1]["actualNativeUtteranceSource"]==s.source&&f.atom.arguments[1]["actualRecognitionCandidateText"]==s.text){
+  let Some(p)=fs.iter().find(|f|valid(f,root,s)&&f.epistemic==Epistemic::Observed&&f.atom.predicate=="preview_reviewed_foreground_pcm_capture_receipt")else{continue;};let body=&p.atom.arguments[1];if body["actualForegroundConversationSourceRoot"]!=anchor||body["actualForegroundConversationOpenedElapsedMs"]!=t{continue;}let Some(open)=body["actualForegroundPcmCaptureReceipt"]["actualCaptureOpenedElapsedMs"].as_u64()else{continue;};if current_open.replace(open).is_some(){return Ok(None);}
+ }}
+ let mut candidates=Vec::new();for(root,fs)in s.evidence.original_voice_facts().chain(s.evidence.original_untranscribed_acoustic_facts()){
+  if c.load(Ordering::Acquire){return Err("E_CANCELLED: prior original recording source inventory".into());}
+  let Some(f)=fs.iter().find(|f|valid(f,root,s)&&f.epistemic==Epistemic::Observed&&matches!(f.atom.predicate.as_str(),"preview_reviewed_foreground_pcm_capture_receipt"|"elysium_actual_untranscribed_foreground_acoustic_observation"))else{continue;};let b=&f.atom.arguments[1];let p=&b["actualForegroundPcmCaptureReceipt"];
+  if b["actualForegroundConversationSourceRoot"]!=anchor||b["actualForegroundConversationOpenedElapsedMs"]!=t{continue;}
+  let(Some(open),Some(closed),Some(pin))=(p["actualCaptureOpenedElapsedMs"].as_u64(),p["actualCaptureClosedElapsedMs"].as_u64(),p["actualPcm16LittleEndianSha256"].as_str())else{continue;};if closed<open||current_open.is_some_and(|x|closed>x){continue;}
+  let mut roots=BTreeSet::from([anchor.to_owned(),root.to_owned()]);
+  if let Some(a)=b["actualReviewedVisualAttachmentSourceRoot"].as_str(){if !s.evidence.roots().any(|r|r==a){continue;}roots.insert(a.into());}
+  let recognition=fs.iter().find(|f|valid(f,root,s)&&f.atom.predicate=="preview_reviewed_native_speech_candidate_receipt");if recognition.is_some_and(|f|f.atom.arguments[1]["actualNativeUtteranceSource"]==s.source){continue;}
+  candidates.push((closed,json!({"actualSelectedOriginalVoiceSourceRoot":root,"actualOriginalPcmSourceWitnessFactId":f.id,"actualOriginalRecognitionWitnessFactId":recognition.map(|r|&r.id),"actualOriginalAcceptedPcmSha256":pin,"actualSourceRoots":roots,"actualSelectedOriginalAcousticSourceHasNoTranscript":root.starts_with("reviewed-elysium-acoustic:"),"actualPreviousRecordingSelectionByOriginalSameLeaseClosure":true})));
+ }
+ candidates.sort_by_key(|r|std::cmp::Reverse(r.0));if candidates.get(0).zip(candidates.get(1)).is_some_and(|(a,b)|a.0==b.0){return Ok(None);}Ok(candidates.into_iter().next().map(|(_,v)|v))
+}
 pub(super) fn bind_audio_duration_scope(s:&Interaction,read:&Value,grant:&Value,c:&AtomicBool)->Result<Value,String>{
  let mut out=read.clone();
  if read["schema"]!="asterion.control.native-original-audio-duration-read-scope/1"||read["actualOriginalObjectiveSource"]!=s.source||read["actualOriginalObjectiveSha256"]!=asterion_store::persistence::hash(s.text.as_bytes()){return Ok(out);}
- let mut selections=BTreeMap::<bool,Value>::new();let mut roots=BTreeSet::<String>::new();let mut rows=Vec::new();
+ let mut selections=BTreeMap::<(bool,bool),Value>::new();let mut roots=BTreeSet::<String>::new();let mut rows=Vec::new();
  for r in read["actualOriginalAudioDurationScopes"].as_array().into_iter().flatten(){
   if c.load(Ordering::Acquire){return Err("E_CANCELLED: original audio duration source binding".into());}
   let mut row=r.clone();
   if r["actualUniqueTimeReferenceDirection"]==true{
-   let prior=r["actualEarlierSourceRequested"]==true;
-   if !selections.contains_key(&prior){let mut selection=Value::Null;if let Some(chosen)=analyze_selected(s,grant,c,prior,false)?{if chosen["selectedEarlierRetainedVoiceTurnRatherThanCurrent"]==prior&&chosen["actualVoiceSourceRoot"].is_string(){selection=json!({"actualSelectedOriginalVoiceSourceRoot":chosen["actualVoiceSourceRoot"],"actualOriginalPcmSourceWitnessFactId":chosen["actualPcmSourceWitnessFactId"],"actualOriginalRecognitionWitnessFactId":chosen["actualUnverifiedRecognitionWitnessFactId"],"actualOriginalAcceptedPcmSha256":chosen["actualForegroundPcmCaptureReceipt"]["actualPcm16LittleEndianSha256"],"actualSourceRoots":chosen["actualSourceRoots"]});}}selections.insert(prior,selection);}
-   let selection=&selections[&prior];
+   let prior=r["actualEarlierSourceRequested"]==true;let recording=r["actualExplicitAudioRecordingQuantityRequested"]==true;let key=(prior,recording);
+   if !selections.contains_key(&key){let mut selection=Value::Null;
+    if prior&&recording{selection=previous_recording_source(s,c)?.unwrap_or(Value::Null);}
+    else if let Some(chosen)=analyze_selected(s,grant,c,prior,false)?{if chosen["selectedEarlierRetainedVoiceTurnRatherThanCurrent"]==prior&&chosen["actualVoiceSourceRoot"].is_string(){selection=json!({"actualSelectedOriginalVoiceSourceRoot":chosen["actualVoiceSourceRoot"],"actualOriginalPcmSourceWitnessFactId":chosen["actualPcmSourceWitnessFactId"],"actualOriginalRecognitionWitnessFactId":chosen["actualUnverifiedRecognitionWitnessFactId"],"actualOriginalAcceptedPcmSha256":chosen["actualForegroundPcmCaptureReceipt"]["actualPcm16LittleEndianSha256"],"actualSourceRoots":chosen["actualSourceRoots"]});}}selections.insert(key,selection);}
+   let selection=&selections[&key];
    if selection.is_object(){row["actualOriginalDurationSourceSelection"]=selection.clone();roots.extend(selection["actualSourceRoots"].as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_owned));if out["actualSelectedOriginalVoiceSourceRoot"].is_null(){out["actualSelectedOriginalVoiceSourceRoot"]=selection["actualSelectedOriginalVoiceSourceRoot"].clone();}}
   }
   rows.push(row);

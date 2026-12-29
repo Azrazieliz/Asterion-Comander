@@ -18,11 +18,42 @@ fn make(scene:&mut Scene,root:&str,node:&str,scope:Scope,kind:&str,interval:Opti
  scene.observe(Occurrence{id:String::new(),source_root:root.into(),source_node:node.into(),scope,observation_kind:kind.into(),source_facts:refs,normalized_bounds:None,source_interval:interval,source_attributes:vec![attributes],source_cues:cues});
  scene.by_node.get(node).and_then(|v|v.last()).cloned()
 }
+/// The same measured signal observer for accepted-language and independent
+/// no-transcript foreground sources. Descriptor provenance is checked by
+/// the exact evidence admission before this projection.
+fn admit_acoustic_structure(scene:&mut Scene,root:&str,pin:&str,rate:u64,frames:u64,pcm_clock:&str,envelope_id:&str,structure:&Value,factid:&str,rr:&[SourceRef],work:&mut u64,deferred:&mut usize,source_bytes:&mut u64,source_memory:u64,c:&AtomicBool)->Result<(),String>{
+       let mut prior_span:Option<(String,Value)>=None;
+       let receipt_pin=fingerprint(structure);
+       for row in structure["actualOriginalAcousticStructureSpans"].as_array().into_iter().flatten(){
+        stop(c)?;if *work==0{*deferred+=1;prior_span=None;continue;}*work-=1;
+        let (Some(a),Some(b))=(row["actualFirstOriginalAcceptedPcmFrame"].as_u64().and_then(|v|i64::try_from(v).ok()),row["actualEndExclusiveOriginalAcceptedPcmFrame"].as_u64().and_then(|v|i64::try_from(v).ok()))else{continue;};
+        let attrs=json!({"actualOriginalPcmSha256":pin,"actualSourceTemporalCoordinateDigest":pcm_clock,"actualSampleRateHz":rate,"actualAcceptedPcmFrameCount":frames,"actualOriginalAcousticStructureReceiptSha256":receipt_pin,"actualOriginalAcousticStructureFactId":factid,"actualOriginalFrequencyBandEdgesHz":structure["actualOriginalFrequencyBandEdgesHz"],"actualOriginalAcousticStructureSpan":row,"actualOriginalNativeSignalDescriptorNotPhysicalSoundEventOrSpeakerIdentity":true});
+        let size=crate::cognition::engineering::resident_bytes(&attrs)?.saturating_mul(2);if source_bytes.saturating_add(size)>source_memory{*deferred+=1;prior_span=None;continue;}*source_bytes+=size;
+        if let Some(id)=make(scene,root,&format!("{root}:native-original-acoustic-structure-span:{a}:{b}"),Scope::Clock{clock:pcm_clock.to_owned(),units:"accepted-pcm-frame".into()},"reviewed-native-pcm-acoustic-structure-span",Some(Interval{start:a,end:b,guard:0}),rr.to_vec(),attrs,vec![]){
+         scene.relation(envelope_id,&id,RelationKind::SourcePart,"original accepted PCM spectral and temporal signal descriptor, no speech or environmental identity",Status::Conditional,rr.to_vec(),vec![]);
+         if let Some((prior,prior_row))=prior_span.as_ref(){if prior_row["actualEndExclusiveOriginalAcceptedPcmFrame"].as_i64()==Some(a){
+          let (Some(x),Some(y))=(prior_row["actualTotalSpectralPowerSumNanounits"].as_u64(),row["actualTotalSpectralPowerSumNanounits"].as_u64())else{continue;};
+          if x>0&&y>0{
+           let p=prior_row["actualPerBandSpectralPowerSumNanounits"].as_array().into_iter().flatten().filter_map(Value::as_u64).collect::<Vec<_>>();let q=row["actualPerBandSpectralPowerSumNanounits"].as_array().into_iter().flatten().filter_map(Value::as_u64).collect::<Vec<_>>();
+           if p.len()==q.len()&&!p.is_empty(){
+            let denominator=x as u128*y as u128;let numerator=p.iter().zip(&q).map(|(a,b)|(*a as u128*y as u128).abs_diff(*b as u128*x as u128)).sum::<u128>();
+            let difference=(numerator*1_000_000/denominator)as u64;
+            if let Some(link)=scene.relation(prior,&id,RelationKind::Other,"successive original acoustic signal spectral distribution difference, independently distinct sound identity unresolved",Status::Conditional,rr.to_vec(),vec![]){if let Some(rel)=scene.relations.get_mut(&link){rel.source_attributes.push(json!({"actualOriginalAcousticStructureReceiptSha256":receipt_pin,"actualOriginalAcousticStructureSpanPair":[prior_row,row],"actualSourceSpectralDistributionDifferenceExactNumerator":numerator.to_string(),"actualSourceSpectralDistributionDifferenceExactDenominator":denominator.to_string(),"actualSourceSpectralDistributionL1DistancePpmRoundedDown":difference,"actualPhysicalSoundCauseOrSpeakerIdentityEstablished":false}));}}
+           }
+          }
+         }}
+         prior_span=Some((id,row.clone()));
+        }
+       }
+ Ok(())
+}
 struct Voice{root:String,clock:String,dialogue_clock:String,pcm:String,envelope:String,refs:Vec<SourceRef>}
 pub(super) fn admit(scene:&mut Scene,s:&Interaction,goal:&Value,grant:&Value,c:&AtomicBool)->Result<Value,String>{
  let facts=Facts::new(s);let mut work=grant["work"].as_u64().unwrap_or(10000)/4;let association_reserve=work/2;work=work.saturating_sub(association_reserve);let mut deferred=0usize;let mut source_bytes=0u64;let source_memory=grant["memoryBytes"].as_u64().unwrap_or(64<<20)/12;let av=&goal["actualSameLeaseVoiceAndVisualSourceContext"];let timeline=&av["actualSameLeaseAudioVisualEnergyEventTimeline"];
  let mut voices=Vec::<Voice>::new();let mut explicit_interruptions=Vec::<(String,String,Value,Vec<SourceRef>)>::new();let mut visual_clocks=BTreeMap::<String,String>::new();let mut events=BTreeMap::<(String,u64,u64),String>::new();let mut cross=Vec::new();
- let mut sources=s.evidence.original_perceptual_facts().collect::<Vec<_>>();let selected=av["actualSourceRoots"].as_array().into_iter().flatten().filter_map(Value::as_str).collect::<BTreeSet<_>>();sources.sort_by_key(|(root,fs)|std::cmp::Reverse((av["actualVoiceSourceRoot"]==*root,fs.iter().any(|f|f.atom.predicate=="preview_reviewed_native_speech_candidate_receipt"&&f.atom.arguments.get(1).is_some_and(|r|r["actualNativeUtteranceSource"]==s.source)),selected.contains(*root))));for(root,fs)in sources{stop(c)?;let roots=BTreeSet::from([root.to_owned()]);
+ let mut sources=s.evidence.original_perceptual_facts().collect::<Vec<_>>();let selected=av["actualSourceRoots"].as_array().into_iter().flatten().filter_map(Value::as_str).collect::<BTreeSet<_>>();
+ let latest_untranscribed=s.evidence.original_untranscribed_acoustic_facts().filter_map(|(root,fs)|fs.iter().find(|f|valid(f,root,s)&&f.atom.predicate=="elysium_actual_untranscribed_foreground_acoustic_observation").and_then(|f|f.atom.arguments[1]["actualForegroundPcmCaptureReceipt"]["actualCaptureClosedElapsedMs"].as_u64()).map(|t|(t,root))).max().map(|(_,r)|r);
+ sources.sort_by_key(|(root,fs)|std::cmp::Reverse((av["actualVoiceSourceRoot"]==*root,fs.iter().any(|f|f.atom.predicate=="preview_reviewed_native_speech_candidate_receipt"&&f.atom.arguments.get(1).is_some_and(|r|r["actualNativeUtteranceSource"]==s.source)),selected.contains(*root),latest_untranscribed==Some(*root))));for(root,fs)in sources{stop(c)?;let roots=BTreeSet::from([root.to_owned()]);
   if root.starts_with("reviewed-elysium-voice:"){
    for f in fs.iter().filter(|f|valid(f,root,s)&&f.epistemic==Epistemic::Observed&&f.atom.predicate=="preview_reviewed_foreground_pcm_capture_receipt"){
     let voice=&f.atom.arguments[1];let visual_clock=lease(voice,"actualCaptureGeneration");
@@ -75,29 +106,7 @@ pub(super) fn admit(scene:&mut Scene,s:&Interaction,goal:&Value,grant:&Value,c:&
       // remain available by original evidence reference, not reprocessed.
       let structure=&revision["actualOriginalAcousticStructureReceipt"];
       if !acoustic_refs.is_empty()&&(av["actualVoiceSourceRoot"]==root||r["actualNativeUtteranceSource"]==s.source)&&structure["schema"]=="asterion.control.native-original-pcm-acoustic-structure/1"{
-       let mut prior_span:Option<(String,Value)>=None;
-       let receipt_pin=fingerprint(structure);
-       for row in structure["actualOriginalAcousticStructureSpans"].as_array().into_iter().flatten(){
-        stop(c)?;if work==0{deferred+=1;prior_span=None;continue;}work-=1;
-        let (Some(a),Some(b))=(row["actualFirstOriginalAcceptedPcmFrame"].as_u64().and_then(|v|i64::try_from(v).ok()),row["actualEndExclusiveOriginalAcceptedPcmFrame"].as_u64().and_then(|v|i64::try_from(v).ok()))else{continue;};
-        let attrs=json!({"actualOriginalPcmSha256":pin,"actualSourceTemporalCoordinateDigest":pcm_clock,"actualSampleRateHz":rate,"actualAcceptedPcmFrameCount":frames,"actualOriginalAcousticStructureReceiptSha256":receipt_pin,"actualOriginalAcousticStructureFactId":recognition.id,"actualOriginalFrequencyBandEdgesHz":structure["actualOriginalFrequencyBandEdgesHz"],"actualOriginalAcousticStructureSpan":row,"actualOriginalNativeSignalDescriptorNotPhysicalSoundEventOrSpeakerIdentity":true});
-        let size=crate::cognition::engineering::resident_bytes(&attrs)?.saturating_mul(2);if source_bytes.saturating_add(size)>source_memory{deferred+=1;prior_span=None;continue;}source_bytes+=size;
-        if let Some(id)=make(scene,root,&format!("{root}:native-original-acoustic-structure-span:{a}:{b}"),Scope::Clock{clock:pcm_clock.clone(),units:"accepted-pcm-frame".into()},"reviewed-native-pcm-acoustic-structure-span",Some(Interval{start:a,end:b,guard:0}),rr.clone(),attrs,vec![]){
-         scene.relation(&envelope_id,&id,RelationKind::SourcePart,"original accepted PCM spectral and temporal signal descriptor, no speech or environmental identity",Status::Conditional,rr.clone(),vec![]);
-         if let Some((prior,prior_row))=prior_span.as_ref(){if prior_row["actualEndExclusiveOriginalAcceptedPcmFrame"].as_i64()==Some(a){
-          let (Some(x),Some(y))=(prior_row["actualTotalSpectralPowerSumNanounits"].as_u64(),row["actualTotalSpectralPowerSumNanounits"].as_u64())else{continue;};
-          if x>0&&y>0{
-           let p=prior_row["actualPerBandSpectralPowerSumNanounits"].as_array().into_iter().flatten().filter_map(Value::as_u64).collect::<Vec<_>>();let q=row["actualPerBandSpectralPowerSumNanounits"].as_array().into_iter().flatten().filter_map(Value::as_u64).collect::<Vec<_>>();
-           if p.len()==q.len()&&!p.is_empty(){
-            let denominator=x as u128*y as u128;let numerator=p.iter().zip(&q).map(|(a,b)|(*a as u128*y as u128).abs_diff(*b as u128*x as u128)).sum::<u128>();
-            let difference=(numerator*1_000_000/denominator)as u64;
-            if let Some(link)=scene.relation(prior,&id,RelationKind::Other,"successive original acoustic signal spectral distribution difference, independently distinct sound identity unresolved",Status::Conditional,rr.clone(),vec![]){if let Some(rel)=scene.relations.get_mut(&link){rel.source_attributes.push(json!({"actualOriginalAcousticStructureReceiptSha256":receipt_pin,"actualOriginalAcousticStructureSpanPair":[prior_row,row],"actualSourceSpectralDistributionDifferenceExactNumerator":numerator.to_string(),"actualSourceSpectralDistributionDifferenceExactDenominator":denominator.to_string(),"actualSourceSpectralDistributionL1DistancePpmRoundedDown":difference,"actualPhysicalSoundCauseOrSpeakerIdentityEstablished":false}));}}
-           }
-          }
-         }}
-         prior_span=Some((id,row.clone()));
-        }
-       }
+       admit_acoustic_structure(scene,root,pin,rate,frames,&pcm_clock,&envelope_id,structure,&recognition.id,&rr,&mut work,&mut deferred,&mut source_bytes,source_memory,c)?;
       }
       let timing=&revision["actualNativeTurnTakingReceipt"];if super::super::super::source_native_voice_revision::turn_timing_valid(timing,pcm){
        for e in timing["actualNativeAcousticActivityEndCandidates"].as_array().into_iter().flatten(){if work==0{deferred+=1;continue;}work-=1;let(Some(a),Some(b))=(e["actualNativeActivityStartSourceFrame"].as_u64().and_then(|v|i64::try_from(v).ok()),e["actualNativeLastActiveEndSourceFrame"].as_u64().and_then(|v|i64::try_from(v).ok()))else{continue;};if a>=b{continue;}
@@ -118,6 +127,27 @@ pub(super) fn admit(scene:&mut Scene,s:&Interaction,goal:&Value,grant:&Value,c:&
      }
     }
     voices.push(Voice{root:root.into(),clock,dialogue_clock,pcm:pin.into(),envelope:envelope_id,refs});
+   }
+  }else if root.starts_with("reviewed-elysium-acoustic:"){
+   // An original microphone observation remains available even when native
+   // speech recognition abstained. It is not a Voice/utterance candidate
+   // and supplies no lexical association or source execution authority.
+   let Some(f)=fs.iter().find(|f|valid(f,root,s)&&f.epistemic==Epistemic::Observed&&f.atom.predicate=="elysium_actual_untranscribed_foreground_acoustic_observation")else{continue;};
+   let b=&f.atom.arguments[1];let pcm=&b["actualForegroundPcmCaptureReceipt"];let observation=&b["actualOriginalUntranscribedAcousticObservation"];
+   let Some((anchor,opened))=s.evidence.foreground_conversation_anchor(s.time)else{continue;};let Some(t)=opened["actualForegroundConversationOpenedElapsedMs"].as_u64()else{continue;};
+   if b["actualForegroundConversationSourceRoot"]!=anchor||b["actualForegroundConversationOpenedElapsedMs"]!=t||observation["schema"]!="asterion.control.native-untranscribed-acoustic-observation/1"{continue;}
+   let Some((_,_,_,_,anchor_facts))=s.evidence.original_elysium_presence_sources().find(|(r,..)|*r==anchor)else{continue;};let Some(af)=anchor_facts.iter().find(|f|valid(f,anchor,s)&&f.epistemic==Epistemic::Observed&&f.atom.predicate=="elysium_actual_owner_opened_foreground_conversation")else{continue;};
+   let mut refs=facts.refs([f.id.clone()],&roots);let anchor_refs=facts.refs([af.id.clone()],&BTreeSet::from([anchor.to_owned()]));if refs.is_empty()||anchor_refs.is_empty(){continue;}refs.extend(anchor_refs);
+   let (Some(pin),Some(open),Some(closed),Some(rate),Some(frames))=(pcm["actualPcm16LittleEndianSha256"].as_str().filter(|v|valid_pin(v)),pcm["actualCaptureOpenedElapsedMs"].as_u64(),pcm["actualCaptureClosedElapsedMs"].as_u64(),pcm["actualSampleRateHz"].as_u64(),pcm["actualAcceptedPcmFrameCount"].as_u64())else{continue;};
+   if !(8000..=96000).contains(&rate)||frames==0{continue;}let Some(envelope)=interval_ms(open,closed)else{continue;};let clock=fingerprint(&("actual-anchored-foreground-host-elapsed-clock/1",anchor,t));let pcm_clock=fingerprint(&("actual-accepted-pcm-relative-frame-domain/1",root,pin,rate,frames));
+   let attrs=json!({"actualOriginalPcmSha256":pin,"actualSourceTemporalCoordinateDigest":clock,"actualOriginalDialogueHostClockIdentity":clock,"actualSampleRateHz":rate,"actualAcceptedPcmFrameCount":frames,"actualForegroundHostCaptureEnvelopeMs":[open,closed],"hostCaptureEnvelopeNotSpeechTiming":true,"actualOriginalUntranscribedAcousticObservation":true,"ownerUtteranceOrExternalExecutionAuthorized":false});
+   let Some(envelope_id)=make(scene,root,&format!("{root}:native-accepted-foreground-envelope"),clock_scope(&clock),"reviewed-foreground-accepted-audio-envelope",Some(envelope),refs.clone(),attrs,vec![])else{continue;};
+   if let Ok(end)=i64::try_from(frames){let attrs=json!({"actualOriginalPcmSha256":pin,"actualSourceTemporalCoordinateDigest":pcm_clock,"actualSampleRateHz":rate,"actualAcceptedPcmFrameCount":frames,"actualWholeAcceptedPcmSourceExtent":true,"speechOrSpeakerIdentityEstablished":false});
+    if let Some(record)=make(scene,root,&format!("{root}:native-accepted-original-pcm-span"),Scope::Clock{clock:pcm_clock.clone(),units:"accepted-pcm-frame".into()},"reviewed-accepted-original-pcm-span",Some(Interval{start:0,end,guard:0}),refs.clone(),attrs,vec![]){scene.relation(&envelope_id,&record,RelationKind::SourcePart,"whole accepted PCM recording belongs to reviewed microphone capture, no transcript",Status::Measured,refs.clone(),vec![]);}
+   }
+   if av["actualVoiceSourceRoot"]==root||selected.contains(root)||latest_untranscribed==Some(root){
+    let structure=&observation["actualOriginalAcousticStructureReceipt"];
+    if structure["schema"]=="asterion.control.native-original-pcm-acoustic-structure/1"{admit_acoustic_structure(scene,root,pin,rate,frames,&pcm_clock,&envelope_id,structure,&f.id,&refs,&mut work,&mut deferred,&mut source_bytes,source_memory,c)?;}
    }
   }else if root.starts_with("reviewed-preview:"){
    let Some(f)=fs.iter().find(|f|valid(f,root,s)&&f.epistemic==Epistemic::Observed&&f.atom.predicate=="preview_original_same_lease_clock_receipt")else{continue;};let v=&f.atom.arguments[1];

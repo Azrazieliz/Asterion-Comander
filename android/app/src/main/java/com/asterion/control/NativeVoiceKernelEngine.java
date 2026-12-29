@@ -264,7 +264,12 @@ final class NativeVoiceKernelEngine implements NativeVoiceRuntime.Engine {
                 JSONObject combined=candidateReceipt==null?new JSONObject().put("lattice",new JSONObject().put("conditionalLexicalAlternatives",new JSONArray())):new JSONObject(candidateReceipt);
                 candidateReceipt=combined.put("actualConditionalSelectedLanguageRecovery",languageRecovery).toString();
             }}catch(Exception revoked){/* a withdrawn alternate never changes the original abstention */}
-            return new NativeVoiceRuntime.Recognition(null,acceptedBinding.language(),false,false,result.optString("recognitionStatus","accepted_model_abstained"),null,id,candidateReceipt);
+            JSONObject acoustic=result.optJSONObject("actualOriginalUntranscribedAcousticObservation");String acousticReceipt=null;
+            if(!truncated&&acoustic!=null&&"asterion.control.native-untranscribed-acoustic-observation/1".equals(acoustic.optString("schema"))&&Boolean.FALSE.equals(acoustic.opt("recognitionAcquired"))&&Boolean.FALSE.equals(acoustic.opt("ownerUtteranceOrExternalExecutionAuthorized"))&&Boolean.FALSE.equals(acoustic.opt("rawAudioRetained"))){
+                JSONObject source=acoustic.optJSONObject("actualFinalSourceIdentity");JSONObject structure=acoustic.optJSONObject("actualOriginalAcousticStructureReceipt");
+                if(source!=null&&structure!=null&&source.optLong("actualNativeSessionEpoch",-1)==id.epoch()&&acceptedBinding.id().equals(source.optString("actualSpeechAcceptanceId"))&&acceptedBinding.artifact().equals(source.optString("actualAcceptedModelArtifactSha256"))&&source.optString("actualOriginalAcceptedPcmSha256").matches("[a-f0-9]{64}")&&source.optString("actualOriginalAcceptedPcmSha256").equals(structure.optString("actualOriginalAcceptedPcmSha256"))&&acoustic.toString().length()<=256000)acousticReceipt=acoustic.toString();
+            }
+            return new NativeVoiceRuntime.Recognition(null,acceptedBinding.language(),false,false,result.optString("recognitionStatus","accepted_model_abstained"),null,id,candidateReceipt,acousticReceipt);
         }
         if (truncated || !"accepted_recognition_pending_confirmation".equals(result.getString("recognitionStatus")))
             throw new IllegalStateException("E_PROTOCOL: truncated or invalid pending recognition");

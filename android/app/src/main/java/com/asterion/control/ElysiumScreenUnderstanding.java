@@ -53,6 +53,8 @@ final class ElysiumScreenUnderstanding {
     }
 
 
+    private static final java.util.concurrent.ConcurrentHashMap<String,java.util.Set<String>> CURRENT_UNTRANSCRIBED_ACOUSTIC_OBSERVATIONS=new java.util.concurrent.ConcurrentHashMap<>();
+    static boolean untranscribedAcousticObservationCurrent(String conversation,String root){Set<String> observed=CURRENT_UNTRANSCRIBED_ACOUSTIC_OBSERVATIONS.get(conversation);return observed!=null&&observed.contains(root);}
     private static final java.util.concurrent.ConcurrentHashMap<String,java.util.Set<String>> CURRENT_PRESENCE_RECEIPTS=new java.util.concurrent.ConcurrentHashMap<>();
     /** Exact source ownership of the adaptive frontier's successive prompts.
      * Each subsequent presentation depends on the earlier reviewed display
@@ -222,7 +224,7 @@ final class ElysiumScreenUnderstanding {
             JSONArray current=new JSONArray();if(foregroundAnchor!=null)current.put(foregroundAnchor);if(reviewed!=null)current.put(reviewed);for(JSONObject a:visualAttachmentReceipts.values())current.put(a);
             for(JSONObject v:nativeVisualSources.values())current.put(v);for(JSONObject v:temporalSources.values())current.put(v);for(JSONObject v:semanticPairSources.values())current.put(v);for(JSONObject v:trackingSources.values())current.put(v);
             if(characterKnowledge!=null)current.put(characterKnowledge);if(characterRepresentation!=null)current.put(characterRepresentation);
-            for(JSONObject v:voiceSources.values())current.put(v);for(JSONObject v:presenceReceipts.values())current.put(v);if(initiativePreference!=null)current.put(initiativePreference);return current;
+            for(JSONObject v:voiceSources.values())current.put(v);for(JSONObject v:untranscribedAcousticSources.values())current.put(v);for(JSONObject v:presenceReceipts.values())current.put(v);if(initiativePreference!=null)current.put(initiativePreference);return current;
         }
 
         private String conversation(){return "elysium-screen:"+frameIdentity;}
@@ -336,6 +338,7 @@ final class ElysiumScreenUnderstanding {
         private final LinkedHashMap<String,JSONObject> semanticPairSources=new LinkedHashMap<>();
         private final LinkedHashMap<String,JSONObject> trackingSources=new LinkedHashMap<>();
         private final LinkedHashMap<String,JSONObject> voiceSources=new LinkedHashMap<>();
+        private final LinkedHashMap<String,JSONObject> untranscribedAcousticSources=new LinkedHashMap<>();
         // A final admitted acoustic candidate, observed before native
         // interpretation finishes. Never durable or replayed as a command.
         private record VoiceScope(String root,long frozen,long generation,int width,int height,String foreground,long foregroundOpened,String attachment){
@@ -502,12 +505,12 @@ final class ElysiumScreenUnderstanding {
             activeAttachment=null;ACTIVE_VISUAL_ATTACHMENT.remove(conversation());capture=null;captureSession=-1;generation=-1;frozenElapsed=foregroundOpened;originalWidth=originalHeight=expectedWidth=expectedHeight=0;
             String before=sourceCacheScope;retireSourceRoots(retiring);
             if(before!=null&&sourceCacheScope==null){ // Native lease had to fail closed; do not carry old graph into a new lease.
-                discourse=null;lastCommittedUtteranceSource=null;utteranceSources.clear();voiceSources.clear();presenceReceipts.clear();CURRENT_PRESENCE_RECEIPTS.remove(conversation());visualAttachmentReceipts.clear();CURRENT_VISUAL_ATTACHMENT_RECEIPTS.remove(conversation());formingVoice=null;interruptedVoice=null;interruptedNativeFrontier=null;
+                discourse=null;lastCommittedUtteranceSource=null;utteranceSources.clear();voiceSources.clear();retireUntranscribedAcousticSources();presenceReceipts.clear();CURRENT_PRESENCE_RECEIPTS.remove(conversation());visualAttachmentReceipts.clear();CURRENT_VISUAL_ATTACHMENT_RECEIPTS.remove(conversation());formingVoice=null;interruptedVoice=null;interruptedNativeFrontier=null;
             }
             try{prunePresenceReceipts();}catch(Exception unavailable){/* native exact retirement remains authoritative */}
         }
         @Override public synchronized void close(){
-            if(closed)return;closed=true;selectedForegroundInputLanguage=null;if(foregroundOnly!=null){CURRENT_NO_SCREEN_FOREGROUND.remove(conversation());CURRENT_VISUAL_ATTACHMENT_RECEIPTS.remove(conversation());ACTIVE_VISUAL_ATTACHMENT.remove(conversation());visualAttachmentReceipts.clear();activeAttachment=null;foregroundAnchor=null;}cancelActiveTurn();retireSourceCache();retireCharacterKnowledge();CURRENT_PRESENCE_RECEIPTS.remove(conversation());presenceReceipts.clear();CURRENT_INITIATIVE_PREFERENCE.remove(conversation());initiativePreference=null;ElysiumSourceSelectionActivity.retire(sourceSelection);sourceSelection=null;
+            if(closed)return;closed=true;retireUntranscribedAcousticSources();selectedForegroundInputLanguage=null;if(foregroundOnly!=null){CURRENT_NO_SCREEN_FOREGROUND.remove(conversation());CURRENT_VISUAL_ATTACHMENT_RECEIPTS.remove(conversation());ACTIVE_VISUAL_ATTACHMENT.remove(conversation());visualAttachmentReceipts.clear();activeAttachment=null;foregroundAnchor=null;}cancelActiveTurn();retireSourceCache();retireCharacterKnowledge();CURRENT_PRESENCE_RECEIPTS.remove(conversation());presenceReceipts.clear();CURRENT_INITIATIVE_PREFERENCE.remove(conversation());initiativePreference=null;ElysiumSourceSelectionActivity.retire(sourceSelection);sourceSelection=null;
             if(encoded!=null){Arrays.fill(encoded,(byte)0);encoded=null;}if(decodedRaster!=null){Arrays.fill(decodedRaster,(byte)0);decodedRaster=null;}decodedRasterPin=null;retireReviewedEndpoint();reviewed=null;discourse=null;lastCommittedUtteranceSource=null;temporalSources.clear();nativeVisualSources.clear();utteranceSources.clear();acquiredAnalyses.clear();activeTurnAnalyses.clear();retiredSourceRoots.clear();lastSemanticPreviewElapsed=-1;semanticPairSources.clear();pairProjectionRoots.clear();trackingSources.clear();voiceSources.clear();formingVoice=null;interruptedVoice=null;interruptedNativeFrontier=null;samplingVoicePreview=null;acceptedVoicePreview=null;acceptedVoicePreviewInvocation=null;trackingScope=null;previousNativeVisualContext=null;
         }
         private void check(BooleanSupplier cancelled)throws InterruptedException{
@@ -668,6 +671,28 @@ final class ElysiumScreenUnderstanding {
                 if(retained&&"asterion.control.elysium-native-completed-voice-delivery/1".equals(body.optString("schema")))retained=sourcePacketLeaseCurrent(conversation(),body.optString("actualOriginalSourcePacketLease"));
                 for(int i=0;retained&&i<deps.length();i++)retained=current.contains(deps.getString(i))&&!retiredSourceRoots.contains(deps.getString(i));if(!retained){String root=row.getKey();it.remove();current.remove(root);retired.add(root);changed=true;}}}while(changed);
             retireSourceRoots(retired);CURRENT_PRESENCE_RECEIPTS.put(conversation(),Set.copyOf(presenceReceipts.keySet()));
+        }
+        /** The already owner-opened conversation has one independent
+         * acoustic source inventory. An abstention does not create an
+         * owner turn, launch cognition, or authorize another capture. */
+        synchronized boolean recordUntranscribedAcousticObservation(NativeVoiceMicrophone.AcceptedPcmReceipt pcm,String nativeObservation){
+            if(closed||!current()||!anchoredForeground()||foregroundAnchor==null||pcm==null||nativeObservation==null)return false;
+            try{
+                JSONObject source=ElysiumReviewedVoiceSource.untranscribedSource(pcm,nativeObservation,foregroundAnchor.getString("sourceRoot"),foregroundOpened);
+                if(source==null||pcm.closedElapsedMs()>android.os.SystemClock.elapsedRealtime())return false;
+                String root=source.getString("sourceRoot");
+                if(retiredSourceRoots.contains(root)||leaseRetiredSourceRoots.contains(root))return false;
+                if(untranscribedAcousticSources.containsKey(root))return true;
+                for(JSONObject old:untranscribedAcousticSources.values()){JSONObject p=new JSONObject(old.getString("text")).getJSONObject("actualForegroundPcmCaptureReceipt");if(p.optLong("actualNativeVoiceTurnEpoch")==pcm.epoch()&&pcm.pcm16LeSha256().equals(p.optString("actualPcm16LittleEndianSha256")))return false;}
+                for(JSONObject old:voiceSources.values()){JSONObject p=new JSONObject(old.getString("text")).getJSONObject("actualForegroundPcmCaptureReceipt");if(p.optLong("actualNativeVoiceTurnEpoch")==pcm.epoch()&&pcm.pcm16LeSha256().equals(p.optString("actualPcm16LittleEndianSha256")))return false;}
+                long incoming=sourceBytes(source),used=0;for(JSONObject v:untranscribedAcousticSources.values())used+=sourceBytes(v);long budget=additionalSourceBudget()/8;
+                while(!untranscribedAcousticSources.isEmpty()&&used+incoming>budget){String old=untranscribedAcousticSources.keySet().iterator().next();JSONObject removed=untranscribedAcousticSources.remove(old);used-=sourceBytes(removed);retireSource(old);}
+                if(used+incoming>budget){CURRENT_UNTRANSCRIBED_ACOUSTIC_OBSERVATIONS.put(conversation(),Set.copyOf(untranscribedAcousticSources.keySet()));return false;}
+                untranscribedAcousticSources.put(root,source);CURRENT_UNTRANSCRIBED_ACOUSTIC_OBSERVATIONS.put(conversation(),Set.copyOf(untranscribedAcousticSources.keySet()));return true;
+            }catch(Exception|OutOfMemoryError unavailable){return false;}
+        }
+        private void retireUntranscribedAcousticSources(){
+            CURRENT_UNTRANSCRIBED_ACOUSTIC_OBSERVATIONS.remove(conversation());if(!untranscribedAcousticSources.isEmpty())retireSources(untranscribedAcousticSources);
         }
         private void trimVoiceSources(long incoming){Set<String> retired=new HashSet<>();while(!voiceSources.isEmpty()&&incoming>additionalSourceBudget()){String root=voiceSources.keySet().iterator().next();voiceSources.remove(root);retired.add(root);}retireSourceRoots(retired);}
         private String nativeObjectiveKey(String question)throws Exception{return "native-visual:"+NexusLibraryProtocol.hash(question.getBytes(java.nio.charset.StandardCharsets.UTF_8));}
@@ -847,7 +872,7 @@ final class ElysiumScreenUnderstanding {
             // Keep the accepted, delivered language discourse in this
             // still-current screen lease. Audio source evidence is revoked,
             // not reinterpreted as a reason to erase all previous text.
-            if(!voiceSources.isEmpty())retireSources(voiceSources);
+            if(!voiceSources.isEmpty())retireSources(voiceSources);retireUntranscribedAcousticSources();
         }
         JSONObject ask(String question,BooleanSupplier cancelled,Engine engine)throws Exception{return askInternal(question,null,null,null,cancelled,engine,null);}
         JSONObject ask(String question,BooleanSupplier cancelled,Engine engine,java.util.function.Consumer<ProgressPresentation> progress)throws Exception{return askInternal(question,null,null,null,cancelled,engine,progress);}
@@ -958,6 +983,7 @@ final class ElysiumScreenUnderstanding {
                 }
                 VoiceScope scope=voiceScope();JSONObject voice=scope.source(voicePcm,question,ControlNativeCognition.transientSourceIdentity(request),nativeRevision,interruption,presentDemand);if(voice==null)throw new SecurityException("elysium_exact_accepted_acoustic_source_unavailable");trimVoiceSources(sourceBytes(voice));if(sourceBytes(voice)>additionalSourceBudget())throw new ProjectSourceText.ResourceLimit("accepted acoustic source exceeds current memory admission");voiceSources.put(voice.getString("sourceRoot"),voice);}if(foregroundAnchor!=null)sources.put(foregroundAnchor);if(reviewed!=null)sources.put(reviewed);for(JSONObject a:visualAttachmentReceipts.values())sources.put(a);for(JSONObject v:nativeVisualSources.values())sources.put(v);for(JSONObject v:temporalSources.values())sources.put(v);for(JSONObject v:semanticPairSources.values())sources.put(v);for(JSONObject v:trackingSources.values())sources.put(v);if(characterKnowledge!=null)sources.put(characterKnowledge);if(characterRepresentation!=null)sources.put(characterRepresentation);
                 String currentTurn=ControlNativeCognition.transientSourceIdentity(request);var keep=voiceSources.entrySet().iterator();while(keep.hasNext()){var entry=keep.next();JSONObject body=new JSONObject(entry.getValue().getString("text"));String utterance=body.getJSONObject("actualNativeSpeechRecognitionCandidateReceipt").getString("actualNativeUtteranceSource");if(!utterance.equals(currentTurn)&&!utteranceSources.contains(utterance)){retireSource(entry.getKey());keep.remove();continue;}sources.put(entry.getValue());}
+                for(JSONObject audioObservation:untranscribedAcousticSources.values())sources.put(audioObservation);
                 prunePresenceReceipts();for(JSONObject receipt:presenceReceipts.values())sources.put(receipt);if(initiativePreference!=null)sources.put(initiativePreference);prior=discourse;priorTurns=Set.copyOf(utteranceSources);if(prior!=null&&!retiredSourceRoots.isEmpty()){JSONArray deps=prior.optJSONArray("sourceDependencies"),retired=new JSONArray();for(int i=0;deps!=null&&i<deps.length();i++){String dep=deps.optString(i);boolean active=false;for(int j=0;j<sources.length();j++)if(dep.equals(sources.getJSONObject(j).optString("sourceRoot"))){active=true;break;}if(!active&&retiredSourceRoots.contains(dep))retired.put(dep);}if(retired.length()>0)request.put("retiredElysiumSourceRoots",retired);}activeTracking=trackingSources.isEmpty()?null:trackingScope;}
             request.put("reviewedSources",sources);if(voicePcm!=null||retainSpeechExpression)request.put("nativeSpeechExpressionRequested",true);
             request.put("actualLiveObservationScopeRequested",hasVisualObservation()&&(latestRequested||trackingObjective(question))).put("actualLiveObservationScopeReviewedThroughElapsedMs",lastSemanticPreviewElapsed);if(anchoredForeground()){request.put("actualAnchoredForegroundConversation",true);if(!hasVisualObservation())request.put("actualForegroundConversationWithoutVisualCapture",true);else if(activeAttachment!=null)request.put("actualActiveVisualAttachmentSourceRoot",activeAttachment.getString("sourceRoot"));}

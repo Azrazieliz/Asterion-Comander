@@ -17,7 +17,8 @@ public final class NativeVoiceRuntime implements AutoCloseable {
     public record NativeId(long handle, long epoch) {}
     public record Format(int sampleRate, int channels,String exactPhraseClock) {public Format(int sampleRate,int channels){this(sampleRate,channels,null);}}
     public record Recognition(String transcript, String language, boolean acquired,
-                              boolean finalSegment, String status,String acousticRevisionReceipt,NativeId nativeSource,String unacceptedFinalLexicalReceipt) {
+                              boolean finalSegment, String status,String acousticRevisionReceipt,NativeId nativeSource,String unacceptedFinalLexicalReceipt,String untranscribedAcousticObservationReceipt) {
+        public Recognition(String transcript,String language,boolean acquired,boolean finalSegment,String status,String acousticRevisionReceipt,NativeId nativeSource,String unacceptedFinalLexicalReceipt){this(transcript,language,acquired,finalSegment,status,acousticRevisionReceipt,nativeSource,unacceptedFinalLexicalReceipt,null);}
         public Recognition(String transcript,String language,boolean acquired,boolean finalSegment,String status,String acousticRevisionReceipt,NativeId nativeSource){this(transcript,language,acquired,finalSegment,status,acousticRevisionReceipt,nativeSource,null);}
         public Recognition(String transcript,String language,boolean acquired,boolean finalSegment,String status,String acousticRevisionReceipt){this(transcript,language,acquired,finalSegment,status,acousticRevisionReceipt,null);}
         public Recognition(String transcript,String language,boolean acquired,boolean finalSegment,String status){this(transcript,language,acquired,finalSegment,status,null);}
@@ -433,6 +434,8 @@ public final class NativeVoiceRuntime implements AutoCloseable {
         if ((!result.acquired() && (result.transcript() != null || result.finalSegment()))
                 || (result.finalSegment() && (result.transcript() == null || result.transcript().isBlank())))
             throw new IllegalStateException("E_PROTOCOL: recognition acquisition and finality disagree");
+        if(result.untranscribedAcousticObservationReceipt()!=null&&(truncated||result.acquired()||result.finalSegment()||result.transcript()!=null||result.nativeSource()==null||result.untranscribedAcousticObservationReceipt().length()>256000))
+            throw new IllegalStateException("E_PROTOCOL: untranscribed acoustic observation changed its non-dispatch authority");
         if (result.transcript() != null && (result.transcript().length() > 16384
                 || result.transcript().indexOf('\0') >= 0))
             throw new IllegalStateException("E_PROTOCOL: invalid transcript extent");

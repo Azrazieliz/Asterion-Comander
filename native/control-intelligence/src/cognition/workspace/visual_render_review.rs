@@ -181,7 +181,7 @@ pub(super) fn answer_interrupted_original_read(s:&mut Interaction,grant:&Value,c
 fn answer_prioritized_original_read_inner(s:&mut Interaction,grant:&Value,c:&AtomicBool,interrupted:bool)->Result<bool,String>{
  if !s.meaning.is_null(){return Ok(false);}
  let actual_selected=s.evidence.original_visual_facts().any(|(root,_)|!root.starts_with("reviewed-elysium-voice:"))||s.evidence.selected_only_vector_documents()||s.evidence.explanatory_document_refs()?.iter().any(|(_,_,_,text)|{let t=text.trim_start();t.starts_with("<svg")||t.starts_with("<?xml")&&t.contains("<svg")});
- if !actual_selected&&s.evidence.original_voice_facts().next().is_none(){return Ok(false);}
+ if !actual_selected&&s.evidence.original_voice_facts().next().is_none()&&s.evidence.original_untranscribed_acoustic_facts().next().is_none(){return Ok(false);}
  let Some((proof,independently_directed))=original_source_read_routing(s,grant,c)?else{return Ok(false);};
  let accepted=answer_selected_vector_inner(s,grant,c,true,independently_directed,interrupted)?;
  if accepted&&s.answers.is_object(){s.answers["actualPrimaryOriginalSourceReadRoutingProof"]=proof;}
@@ -214,7 +214,7 @@ fn answer_selected_vector_inner(s:&mut Interaction,grant:&Value,c:&AtomicBool,pr
  let mixed_vector=s.evidence.explanatory_document_refs()?.iter().any(|(_,_,_,text)|{let t=text.trim_start();t.starts_with("<svg")||t.starts_with("<?xml")&&t.contains("<svg")});
  let reviewed_material=s.evidence.original_visual_facts().any(|(root,_)|!root.starts_with("reviewed-elysium-voice:"));
  let legacy_reviewed_voice=s.evidence.original_visual_facts().any(|(root,_)|root.starts_with("reviewed-elysium-voice:"));
- let reviewed_voice=s.evidence.original_voice_facts().next().is_some()||legacy_reviewed_voice;
+ let reviewed_voice=s.evidence.original_voice_facts().next().is_some()||s.evidence.original_untranscribed_acoustic_facts().next().is_some()||legacy_reviewed_voice;
  let original_selected=vector_only||mixed_vector||reviewed_material||reviewed_voice;
  if !original_selected{return Ok(false);}
  let q=words(&s.text);let create=native_english&&q.iter().take(3).any(|w|matches!(w.as_str(),"create"|"draw"|"make"|"generate"|"edit"|"fix"|"repair"|"design"));

@@ -22,7 +22,7 @@ pub(crate) fn from_source(root:&str,observation:&str,scope:&Value,interval:&Valu
  let mut calibration=Value::Null;
  let denominator=match units{
   "same-lease-elapsed-us"|"presentation-us"|"original-pcm-relative-us" if valid_pin(clock)=>Some(1_000_000),
-  "accepted-pcm-frame" if root.starts_with("reviewed-elysium-voice:")=>{
+  "accepted-pcm-frame" if root.starts_with("reviewed-elysium-voice:")||root.starts_with("reviewed-elysium-acoustic:")=>{
    // Reconstruct the native producer's actual PCM source coordinate identity.
    // An unsigned sample-rate attribute alone is not a clock calibration.
    let mut candidates=std::collections::BTreeSet::new();

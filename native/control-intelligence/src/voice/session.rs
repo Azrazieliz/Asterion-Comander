@@ -465,6 +465,12 @@ pub(super) fn execute(q:&Value)->Result<Value,String>{
                 out["recognitionStatus"]=json!("accepted_recognition_pending_confirmation");
             }else{out["recognitionStatus"]=json!(if s.accepted_binding.is_some(){"accepted_model_abstained"}else if s.scorer.is_some(){"acoustic_candidate_unqualified"}
                 else if s.input.stats().activity_segments>0{"acoustic_scoring_not_acquired"}else{"no_acoustic_activity"});
+                // Accepted PCM does not cease to be observed merely because
+                // the language model abstains. This is a separate inert
+                // source receipt; it cannot supply an owner utterance.
+                if !truncated&&s.final_acoustic_structure.is_object()&&s.final_source_identity.is_object(){
+                    out["actualOriginalUntranscribedAcousticObservation"]=json!({"schema":"asterion.control.native-untranscribed-acoustic-observation/1","actualFinalSourceIdentity":s.final_source_identity,"actualOriginalAcousticStructureReceipt":s.final_acoustic_structure,"actualNativeTurnTakingReceipt":s.final_turn_timing,"recognitionAcquired":false,"ownerUtteranceOrExternalExecutionAuthorized":false,"rawAudioRetained":false});
+                }
                 if let Some(lexical)=s.final_lexical_source.take(){
                     let original=s.final_source_identity.clone();drop(s);
                     // Final audio is already closed. An additional exact source
