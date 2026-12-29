@@ -38,7 +38,7 @@ fn negative_scope(model:&control_language_structure::StructureModel,nodes:&[Valu
 fn owner_subject(model:&control_language_structure::StructureModel,nodes:&[Value],r:u64,memory:u64)->Result<Option<Value>,String>{
  let subjects=children(nodes,r).filter(|n|role(n)=="nsubj"&&pos(n)=="PRON").collect::<Vec<_>>();let [n]=subjects.as_slice()else{return Ok(None);};
  if tag(n).contains("Person=1")&&!tag(n).contains("Number=Plur"){return Ok(Some(json!({"actualOriginalOwnerSubject":n,"actualFirstPersonSourceMorphology":tag(n)})));}
- if model.language=="fr"{if let Some(pack)=control_language_structure::multilingual_pack::get("fr",memory)?{if let Some(profile)=control_language_structure::source_morphosyntax::token_profiles(pack,&graph_token(n),memory/8)?{
+ if model.language!="en"{if let Some(pack)=control_language_structure::multilingual_pack::get(&model.language,memory)?{if let Some(profile)=control_language_structure::source_morphosyntax::token_profiles(pack,&graph_token(n),memory/8)?{
   if control_language_structure::source_morphosyntax::unique_feature(&profile,"Person").as_deref()==Some("1")&&control_language_structure::source_morphosyntax::unique_feature(&profile,"Number").as_deref()!=Some("Plur"){return Ok(Some(json!({"actualOriginalOwnerSubject":n,"actualIndependentSourceMorphology":profile})));}}}}
  Ok(None)
 }
@@ -47,6 +47,16 @@ impl Lexicon{
  fn new(memory:u64)->Self{Self{english:control_language_structure::lexical_knowledge::Bank::new(memory/3),inter:control_language_structure::interlingual_bank::Bank::new(memory/3),anchors:BTreeMap::new(),forms:BTreeMap::new()}}
  fn senses(&mut self,language:&str,form:&str,part:&str,c:&AtomicBool)->Result<BTreeSet<String>,String>{let key=(language.into(),form.into(),part.into());if let Some(r)=self.forms.get(&key){return Ok(r.clone());}
   let ids:BTreeSet<String>=if language=="en"{self.english.original_candidates(form,part,c)?.into_keys().collect()}else{let pos=match part{"v"=>"VERB","a"=>"ADJ","r"=>"ADV",_=>"NOUN"};self.inter.english_senses(language,form,Some(pos),c)?.iter().filter_map(|r|r["englishSourceSynset"].as_str().map(str::to_owned)).collect()};self.forms.insert(key,ids.clone());Ok(ids)}
+ // The original source sense inventory is not only the cross-lingual
+ // mapping subset. Especially in foreign reports, omitted/unmapped
+ // senses are a genuine residual meaning, not proof of unambiguous affect.
+ fn inventory(&mut self,language:&str,form:&str,part:&str,c:&AtomicBool)->Result<Value,String>{
+  let ids=self.senses(language,form,part,c)?;
+  if language=="en"{return Ok(json!({"actualOriginalConceptIds":ids,"actualOriginalSourceSenseInventoryComplete":true,"actualOriginalSourceLexicalInventory":Value::Null}));}
+  let pos=match part{"v"=>"VERB","a"=>"ADJ","r"=>"ADV",_=>"NOUN"};
+  let source=self.inter.source_lemma_evidence(language,form,Some(pos),c)?;let complete=source["originalSourceLemmaAttested"]==true&&source["originalUnmappedSourceSenseRows"].as_array().is_some_and(Vec::is_empty);
+  Ok(json!({"actualOriginalConceptIds":ids,"actualOriginalSourceSenseInventoryComplete":complete,"actualOriginalSourceLexicalInventory":source}))
+ }
  fn category(&mut self,model:&control_language_structure::StructureModel,node:&Value,part:&str,classes:&[(&str,&[&str])],memory:u64,c:&AtomicBool)->Result<BTreeMap<String,Value>,String>{
   let forms=super::source_lexical_forms::token_forms(model,node,memory)?;let mut inventories=BTreeMap::<String,Value>::new();for(lemma,witness)in &forms{let ids=self.senses(&model.language,lemma,part,c)?;if !ids.is_empty(){inventories.insert(lemma.clone(),json!({"actualOriginalSenseIds":ids,"actualSourceFormWitness":witness}));}}
   let mut result=BTreeMap::new();
@@ -125,15 +135,28 @@ fn report(model:&control_language_structure::StructureModel,nodes:&[Value],root:
  if let Some(v)=operand(owner_token,"explicit-owner-speaker",owner.clone()){operands.push(v);}
  for n in children(nodes,rid){if matches!(role(n),"cop"|"aux")&&pos(n)=="AUX"{covered.insert(id(n).unwrap_or(0));}}
  for did in descriptors.iter().copied(){let Some(n)=get(nodes,did)else{return Ok(None);};let categories=lex.category(model,n,"a",&classes,memory,c)?;
-  let raw_forms=super::source_lexical_forms::token_forms(model,n,memory)?;let mut original=vec![];for(form,form_evidence)in &raw_forms{let ids=lex.senses(&model.language,form,"a",c)?;if !ids.is_empty(){original.push(json!({"actualOriginalSourceLemma":form,"actualOriginalConceptIds":ids,"actualOriginalFormEvidence":form_evidence}));}}
-  if categories.is_empty()&&(report_operator.is_null()||original.is_empty()){return Ok(None);}
-  let Some((descriptor_negative,markers))=negative_scope(model,nodes,did,memory)?else{return Ok(None);};covered.extend(markers.iter().filter_map(id_node));if did!=rid&&root_negative&&descriptor_negative{return Ok(None);}let negative=root_negative||descriptor_negative;let chosen=if categories.len()==1{categories.keys().next().cloned()}else{None};
-  let evidence=json!({"actualOriginalDescriptorConcepts":original,"actualCompetingAffectCategories":categories,"actualSelectedAffectCategory":chosen,"actualNoInferredPrivateState":true});
+  let raw_forms=super::source_lexical_forms::token_forms(model,n,memory)?;let mut original=vec![];for(form,form_evidence)in &raw_forms{
+   let mut inventory=lex.inventory(&model.language,form,"a",c)?;let attested=inventory["actualOriginalSourceLexicalInventory"]["originalSourceLemmaAttested"]==true;
+   if inventory["actualOriginalConceptIds"].as_array().is_some_and(|v|!v.is_empty())||attested{inventory["actualOriginalSourceLemma"]=json!(form);inventory["actualOriginalFormEvidence"]=form_evidence.clone();original.push(inventory);}
+  }
+  // An explicit first-person sensation/report can retain any actual source
+  // property inventory, including meanings outside a predefined affect
+  // category. Ordinary unqualified copular facts still use common
+  // cognition, not an emotion-specific interception.
+  if original.is_empty()||categories.is_empty()&&report_operator.is_null(){return Ok(None);}
+  let Some((descriptor_negative,markers))=negative_scope(model,nodes,did,memory)?else{return Ok(None);};covered.extend(markers.iter().filter_map(id_node));if did!=rid&&root_negative&&descriptor_negative{return Ok(None);}let negative=root_negative||descriptor_negative;
+  let all=original.iter().flat_map(|v|v["actualOriginalConceptIds"].as_array().into_iter().flatten().filter_map(Value::as_str)).collect::<BTreeSet<_>>();let source_complete=original.iter().all(|v|v["actualOriginalSourceSenseInventoryComplete"]==true);
+  let chosen=if source_complete&&!all.is_empty()&&categories.len()==1{let (name,category)=categories.iter().next().unwrap();let mapped=category["actualOriginalConceptEvidence"].as_array().into_iter().flatten().flat_map(|v|v["actualSharedOriginalConceptIds"].as_array().into_iter().flatten().filter_map(Value::as_str)).collect::<BTreeSet<_>>();all.is_subset(&mapped).then(||name.clone())}else{None};
+  let evidence=json!({"actualOriginalDescriptorConcepts":original,"actualOriginalCompleteDescriptorInventory":source_complete,"actualCompetingAffectCategories":categories,"actualSelectedAffectCategory":chosen,"actualCategoryNeverSubstitutesForOriginalSourceProperty":true,"actualNoInferredPrivateState":true});
   let row=json!({"sourceDescriptor":text(n),"sourceDescriptorSpan":span(n),"negativeReport":negative,"affectCategory":chosen,"descriptorLexicalEvidence":evidence});properties.push(row);if let Some(v)=operand(n,"owner-reported-state-property",evidence){operands.push(v);}
  }
  let mut scope_heads=BTreeSet::from([rid]);scope_heads.extend(descriptors.iter().copied());
  for id in scope_heads{for n in children(nodes,id){let Some(i)=id_node(n)else{continue;};if covered.contains(&i){continue;}if matches!(role(n),"cop"|"aux")&&pos(n)=="AUX"{covered.insert(i);continue;}
   if !matches!(role(n),"obl"|"advmod"|"advcl"){continue;}let Some(ids)=subtree(nodes,i)else{return Ok(None);};let Some(mut q)=phrase(nodes,&ids,original)else{return Ok(None);};q["actualQualifierAttachmentRole"]=json!(role(n));
+  // Preserve the actual matrix/descriptor attachment; identical qualifier
+  // wording on another coordinated property is not the same scope.
+  q["actualQualifierAttachmentScope"]=json!(if id==rid&&descriptors.contains(&rid)&&descriptors.len()>1{"matrix-or-root-property-unresolved"}else if descriptors.contains(&id){"exact-source-property"}else{"matrix-report"});
+  q["actualQualifierPropertySpan"]=if descriptors.contains(&id){json!(get(nodes,id).and_then(span))}else{Value::Null};
   if role(n)=="advcl"{let Some(edge)=contract["originalStructuralScopeGraph"]["scopeEdges"].as_array().into_iter().flatten().find(|r|r["childClauseTokenId"].as_u64()==Some(i))else{return Ok(None);};let operators=edge["originalOperatorMarkers"].as_array().into_iter().flatten().flat_map(|r|r["candidateOperatorMeanings"].as_array().into_iter().flatten()).filter_map(Value::as_str).collect::<BTreeSet<_>>();if operators.is_empty()||operators.iter().any(|v|v.contains("unclassified")||v.contains("unresolved")){return Ok(None);}conditional|=operators.iter().any(|v|v.contains("condition")||v.contains("hypothetical"));q["actualSourceQualifierScopeRelation"]=edge.clone();q["actualSourceOperatorMeaningAlternatives"]=json!(operators);}
   if q["actualOriginalSourceTokens"].as_array().into_iter().flatten().any(|t|matches!(text(t),"?"|"？")||tag(t).contains("Mood=Imp")||tag(t).contains("PronType=Int")){return Ok(None);}
   operands.push(json!({"role":"explicit-owner-source-qualifier","originalText":q["text"],"originalSpan":q["originalSpan"],"actualOriginalSourceRoleConcept":q}));qualifiers.push(q);covered.extend(ids);
