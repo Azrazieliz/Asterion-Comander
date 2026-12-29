@@ -1451,7 +1451,7 @@ pub(super) fn portfolio_observe(s:&mut Interaction,grant:&Value,budget:u64,cance
 mod general_hypothesis;
 pub(super) fn general_hypothesis_first(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<bool,String>{general_hypothesis::begin(s,grant,cancel)}
 pub(super) fn general_hypothesis_finish(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<(),String>{general_hypothesis::finish(s,grant,cancel)}
-pub(super) fn general_hypothesis_observe(s:&mut Interaction,budget:u64,cancel:&AtomicBool){if let Err(detail)=general_hypothesis::observe(s,budget/2,cancel).and_then(|_|general_hypothesis::task_suggestions(s,budget/2,cancel)){if s.answers.is_object(){s.answers["generalHypothesisObservationError"]=json!({"detail":detail,"ordinaryAnswerPreserved":true});}}}
+pub(super) fn general_hypothesis_observe(s:&mut Interaction,grant:&Value,budget:u64,cancel:&AtomicBool){let observation_budget=if s.meaning["act"]=="assert"{budget}else{0};if let Err(detail)=general_hypothesis::observe(s,grant,observation_budget,cancel).and_then(|_|general_hypothesis::task_suggestions(s,grant,budget.saturating_sub(observation_budget),cancel)){if s.answers.is_object(){s.answers["generalHypothesisObservationError"]=json!({"detail":detail,"ordinaryAnswerPreserved":true});}}}
 pub(super) fn pattern_feedback(s:&mut Interaction,budget:usize,cancel:&AtomicBool){
  if let Err(detail)=pattern_feedback::observe(s,budget,cancel){if s.answers.is_object(){s.answers["patternLearningFeedbackError"]=json!({"detail":detail,"ordinaryAnswerPreserved":true});}}
 }

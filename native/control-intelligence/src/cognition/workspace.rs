@@ -2601,7 +2601,7 @@ pub fn execute_cancelable(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
     let task_budget=limit.saturating_sub(s.total_work-before).min(8192);dialogue::task_continuity_observe(&mut s,&grant,task_budget,cancel);
     dialogue::author_adaptation_observe(&mut s);
     let synthesis_budget=limit.saturating_sub(s.total_work-before).min(8192);dialogue::long_form_observe(&mut s,synthesis_budget,cancel);
-    let hypothesis_budget=limit.saturating_sub(s.total_work-before).min(8192);dialogue::general_hypothesis_observe(&mut s,hypothesis_budget,cancel);
+    let hypothesis_budget=limit.saturating_sub(s.total_work-before).min(8192);dialogue::general_hypothesis_observe(&mut s,&grant,hypothesis_budget,cancel);
     let portfolio_budget=limit.saturating_sub(s.total_work-before).min(32768);dialogue::portfolio_observe(&mut s,&grant,portfolio_budget,cancel);
     dialogue::conversation_graph_observe(&mut s);
     meaning_context::observe(&mut s,&grant,cancel);
@@ -2626,7 +2626,7 @@ pub fn execute_cancelable(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
     let observer_wall_ms=observer_started.elapsed().as_secs_f64()*1000.;
     let mut answer=s.responses.iter().filter_map(|r|r["text"].as_str()).collect::<Vec<_>>().join("\n");
     if let Some(text)=s.answers["sourceConversationalTurnPlan"]["compositionalDirectAnswer"]["text"].as_str().filter(|v|!v.is_empty()&&!(s.meaning["act"]=="source-knowledge-change-review"&&s.answers["actualNativeSourceRevisionImplications"]["actualCompleteReachabilityOfCurrentProofGraph"]==true)){
-        let supplemental=s.responses.iter().filter(|r|r["basis"].as_str().is_some_and(|b|matches!(b,"source-task-continuity"|"grounded-conversation-purpose-reassessment"|"source-deliberation-portfolio"|"native-typed-next-inquiry"|"source-partial-turn-clarification"|"earlier-competing-intent-reassessment"|"frozen-source-hypothesis-evaluation"|"native-adaptive-source-rhetorical-plan"))).filter_map(|r|r["text"].as_str()).collect::<Vec<_>>().join("\n");
+        let supplemental=s.responses.iter().filter(|r|r["basis"].as_str().is_some_and(|b|matches!(b,"source-task-continuity"|"grounded-conversation-purpose-reassessment"|"source-deliberation-portfolio"|"native-typed-next-inquiry"|"source-partial-turn-clarification"|"earlier-competing-intent-reassessment"|"frozen-source-hypothesis-evaluation"|"source-qualified-hypothesis-transfer"|"native-adaptive-source-rhetorical-plan"))).filter_map(|r|r["text"].as_str()).collect::<Vec<_>>().join("\n");
         answer=if supplemental.is_empty(){text.to_owned()}else{format!("{text}\n{supplemental}")};
     }
     if s.meaning["explain"]==true||s.meaning["purposeExplanation"].is_object()||s.meaning["conversationIntent"]["explanatoryPurpose"]==true||s.answers["status"]=="causal-model-evaluated"{if let Some(text)=s.answers["argumentDiscourse"]["text"].as_str().filter(|v|!v.is_empty()){answer=text.to_owned();}}
@@ -2635,6 +2635,13 @@ pub fn execute_cancelable(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
             let note=if s.answers["purposeExplanation"]["allWitnessesSelected"]==false{" The following proof shows a bounded selection of the available witnesses."}else{""};
             answer=if answer.is_empty(){format!("{summary}{note}")}else{format!("{summary}{note}\n{answer}")};
         }
+    }
+    // A native conditional mechanism transfer is supplemental to the
+    // independently established original proof. An argument or direct
+    // response renderer may replace the main answer, but must not silently
+    // discard this explicitly unverified conditional evidence.
+    if let Some(text)=s.responses.iter().find(|r|r["basis"]=="source-qualified-hypothesis-transfer").and_then(|r|r["text"].as_str()).filter(|v|!v.is_empty()&&!answer.contains(v)){
+        if !answer.is_empty(){answer.push('\n');}answer.push_str(text);
     }
     if !answer.is_empty()&&s.answers["reviewedSourceQuery"].is_object(){
         let contrary=s.answers["conditionalSolutions"].as_array().into_iter().flatten().any(|row|

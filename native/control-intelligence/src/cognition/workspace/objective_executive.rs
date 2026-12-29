@@ -786,11 +786,22 @@ fn consider_source_alternative(s:&mut Interaction,grant:&Value,candidate_proof:b
     // context mechanisms merely because its first route was not a specialist.
     let read_alternative=actual_read_objective(s)&&s.plan.is_null()&&s.capability_plans.is_null()&&
         s.executive.as_ref().is_some_and(|e|e.selected_mechanism.is_some()||e.common_parse_finished||ledger(&s.answers).is_some());
-    if !matches!(s.phase.as_str(),"done"|"blocked")||(!read_alternative&&ledger(&s.answers).is_none())||candidate_proof||!super::source_agenda::remaining(s){return Ok(false);}
+    if !matches!(s.phase.as_str(),"done"|"blocked")||(!read_alternative&&ledger(&s.answers).is_none())||!super::source_agenda::remaining(s){return Ok(false);}
     if matches!(s.blocker["kind"].as_str(),Some("resource"|"memory"|"renewable-work-grant"|"interrupted")){return Ok(false);}
     let a=s.executive.as_ref().and_then(|e|e.active_scope).map_or(0,|scope|scope[0]);
     let e=s.executive.as_mut().unwrap();
-    apply_ledger(e,&s.answers,a)?;
+    apply_ledger(e,&s.answers,a)?;apply_compound(e,&s.answers)?;
+    // A native mechanism may have proven its computation while another
+    // requested scope or constraint remains unaddressed. Only a genuinely
+    // single-scope proof or the exact already-covered objective may stop
+    // considering other admitted original meaning mechanisms.
+    if candidate_proof{
+        let [start,end]=e.active_scope.unwrap_or([0,e.original_text.len()]);
+        let local=e.obligations.iter().filter(|o|o.required&&start<=o.original_span[0]&&o.original_span[1]<=end).collect::<Vec<_>>();
+        let single=local.len()==1&&local[0].kind!="constraint"&&local[0].state!="conflicting"&&
+            (local[0].kind!="uninterpreted-question-scope"||local[0].original_span==[start,end]);
+        if single||!local.is_empty()&&local.iter().all(|o|o.state=="fulfilled"){return Ok(false);}
+    }
     if e.active_scope.is_none()&&!question_scopes(e).is_empty(){return Ok(false);}
     let gaps=e.obligations.iter().filter(|o|o.required&&o.state!="fulfilled").map(|o|json!([o.id,o.state,o.evidence_digests])).collect::<Vec<_>>();
     if gaps.is_empty(){return Ok(false);}
@@ -803,7 +814,7 @@ fn consider_source_alternative(s:&mut Interaction,grant:&Value,candidate_proof:b
     if super::interaction_admission_extent(s)?.saturating_mul(8)>memory.saturating_sub(memory/8){return Ok(false);}
     s.executive.as_mut().unwrap().source_gap_signatures.insert(signature);
     let scope=s.executive.as_ref().and_then(|e|e.active_scope);
-    let prior=contribution(s,scope,false);
+    let prior=contribution(s,scope,candidate_proof);
     // Keep an exact compositional read candidate available as a shared
     // hypothesis. Later source mechanisms may extend or refute it; no
     // owner meaning, constraints or known reference is discarded.
@@ -865,7 +876,8 @@ fn settle_source_alternatives(s:&mut Interaction,current_proof:bool)->Result<(),
     if e.source_alternative_contributions.is_empty(){return Ok(());}
     let offset=e.active_scope.map_or(0,|scope|scope[0]);apply_ledger(e,&s.answers,offset)?;
     if current_proof{let [start,end]=e.active_scope.unwrap_or([0,e.original_text.len()]);let targets=e.obligations.iter().enumerate().filter(|(_,o)|o.required&&start<=o.original_span[0]&&o.original_span[1]<=end).map(|(i,_)|i).collect::<Vec<_>>();
-        if targets.len()==1{let pin=digest("control.actual-source-alternative-proof",&json!([s.source,s.text,s.meaning,s.answers]))?;let o=&mut e.obligations[targets[0]];if o.state!="conflicting"{o.state="fulfilled".into();if !o.evidence_digests.contains(&pin){o.evidence_digests.push(pin);}}}}
+        if targets.len()==1{let pin=digest("control.actual-source-alternative-proof",&json!([s.source,s.text,s.meaning,s.answers]))?;let o=&mut e.obligations[targets[0]];if o.state!="conflicting"&&o.kind!="constraint"&&
+            (o.kind!="uninterpreted-question-scope"||o.original_span==[start,end]){o.state="fulfilled".into();if !o.evidence_digests.contains(&pin){o.evidence_digests.push(pin);}}}}
     let mut prior=std::mem::take(&mut e.source_alternative_contributions);
     let scope=e.active_scope;let unresolved_conflict=e.obligations.iter().any(|o|o.required&&o.state=="conflicting");
     e.read_alternative_active=false;

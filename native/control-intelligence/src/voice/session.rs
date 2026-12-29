@@ -162,9 +162,20 @@ pub(crate) fn live_final_source(q:&Value,text:&str,pcm:&Value,recognition:&Value
 /// Access to the final acoustic lattice and compact comparison is conditional on
 /// reopening the actual still-confirmed microphone lease for every read/write.
 #[cfg(feature="full-runtime")]
-pub(crate) fn live_final_lexical(q:&Value,text:&str,pcm:&Value,recognition:&Value,key:&str)->Result<(Option<super::source_live_lexical_lattice::Snapshot>,Option<Value>),String>{
+pub(crate) fn live_final_lexical(q:&Value,text:&str,pcm:&Value,recognition:&Value,key:&str,context:&str,work:u64,memory:u64)->Result<(Option<super::source_live_lexical_lattice::Snapshot>,Option<Value>),String>{
  live_final_source(q,text,pcm,recognition)?;let(_,slot)=lookup(q)?;let s=slot.state.lock().map_err(|_|"E_INTERNAL: voice state")?;check(&slot)?;
- if let Some((id,v))=&s.final_context_semantics{if id==key{return Ok((None,Some(v.clone())));}return Err("E_STALE: final acoustic context changed".into());}
+ if let Some((id,v))=&s.final_context_semantics{
+  if id!=key{return Err("E_STALE: final acoustic context changed".into());}
+  // A partial comparison is not a permanent completed cache entry. Only
+  // reopen the original acoustic lattice for unexamined readings or a
+  // genuinely larger resource grant within the identical semantic context.
+  // Never mix a new knowledge/project scope with the frozen earlier proof.
+  let can_advance=v["schema"]=="asterion.control.live-final-native-acoustic-meaning-comparison/2"&&
+      v["actualComparisonContextDigest"]==context&&v["complete"]==false&&memory>=v["actualLargestAttemptedMemoryGrant"].as_u64().unwrap_or(0)&&
+      (v["actualPendingUnexaminedCandidateCount"].as_u64().unwrap_or(0)>0||
+       work>v["actualLargestAttemptedWorkGrant"].as_u64().unwrap_or(0)||memory>v["actualLargestAttemptedMemoryGrant"].as_u64().unwrap_or(0));
+  return Ok((if can_advance{s.final_lexical_source.clone()}else{None},Some(v.clone())));
+ }
  Ok((s.final_lexical_source.clone(),None))
 }
 #[cfg(feature="full-runtime")]

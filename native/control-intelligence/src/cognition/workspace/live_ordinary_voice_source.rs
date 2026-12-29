@@ -2,6 +2,7 @@
 //! document, not a raster, not a retained source dependency. It is re-opened
 //! at each authenticated quantum from the actual live confirmed voice slot.
 use super::*;
+#[path="source_native_acoustic_contrast.rs"] mod source_native_acoustic_contrast;
 
 fn pin(v:&Value)->bool{v.as_str().is_some_and(|s|s.len()==64&&s.bytes().all(|b|b.is_ascii_hexdigit()))}
 fn root(value:&str)->bool{value.strip_prefix("utterance:").or_else(||value.strip_prefix("transient:")).is_some_and(|s|s.len()==64&&s.bytes().all(|b|b.is_ascii_hexdigit()))}
@@ -43,35 +44,128 @@ pub(super) fn admit(s:&Interaction,q:&Value)->Result<Value,String>{
 /// acoustic hypotheses cannot silently become the final user's intention.
 /// Final closed alternatives, including ones never present in a streaming
 /// prefix, are interpreted against the actual original native context once.
-/// Store only structural hashes, never any of the unconfirmed text or audio.
+/// The exact native host slot retains the compact semantic comparison and
+/// a bounded current lexical difference for actual clarification only. The
+/// latter never enters serializable Interaction, receipts or durable memory.
+fn install_final_context(s:&mut Interaction,mut result:Value){
+ let contrasts=result.as_object_mut().and_then(|v|v.remove("actualEphemeralSamePathLexicalContrasts")).unwrap_or(Value::Null);
+ s.live_acoustic_source["actualEphemeralSamePathLexicalContrasts"]=contrasts;
+ s.live_acoustic_source["actualFinalContextualAcousticAlternatives"]=result;
+}
+fn comparison_context(s:&Interaction)->Result<String,String>{
+ digest("control.live-final-acoustic-exact-meaning-scope",&json!([s.knowledge.revision,s.discourse["sourceNativeSemanticMeaningContext"]["digest"],s.input_bindings.get("discourse"),s.model["revision"],s.language,s.time,meaning_context::project_identity(s)]))
+}
 pub(super) fn acquire_final(s:&mut Interaction,q:&Value,work:u64,memory:u64,c:&AtomicBool)->Result<(),String>{
  if work<4{return Ok(());}let live=&q["nativeLiveAcousticSource"];let source=&live["source"];let pcm=&source["actualForegroundPcmCaptureReceipt"];let recognition=&source["actualNativeSpeechRecognitionCandidateReceipt"];
  let key=digest("control.live-final-acoustic-context",&json!([s.id,s.source,s.input_bindings,live["actualInvocation"],source["actualForegroundSourceLease"]]))?;
- let (snapshot,cache)=match crate::voice::live_final_lexical(live,&s.text,pcm,recognition,&key){Ok(v)=>v,Err(e) if e.starts_with("E_STALE")||e.starts_with("E_ACCEPTANCE_STALE")||e.starts_with("E_CANCELLED")=>{s.live_acoustic_source=Value::Null;return Ok(());},Err(e)=>return Err(e)};
- if let Some(v)=cache{s.live_acoustic_source["actualFinalContextualAcousticAlternatives"]=v;return Ok(());}
- let Some(snapshot)=snapshot else{return Ok(());};
+ let context=comparison_context(s)?;
+ let (snapshot,cache)=match crate::voice::live_final_lexical(live,&s.text,pcm,recognition,&key,&context,work,memory){Ok(v)=>v,Err(e) if e.starts_with("E_STALE")||e.starts_with("E_ACCEPTANCE_STALE")||e.starts_with("E_CANCELLED")=>{s.live_acoustic_source=Value::Null;return Ok(());},Err(e)=>return Err(e)};
+ let Some(snapshot)=snapshot else{if let Some(mut v)=cache{v["actualComparisonContextStillIdentical"]=json!(v["actualComparisonContextDigest"]==context);install_final_context(s,v);}return Ok(());};
+ let mut prior=cache.unwrap_or(Value::Null);
+ if prior["actualComparisonContextDigest"]!=context{prior=Value::Null;}
+ let old_work=prior["actualLargestAttemptedWorkGrant"].as_u64().unwrap_or(0);
+ let old_memory=prior["actualLargestAttemptedMemoryGrant"].as_u64().unwrap_or(0);
+ let enlarged=work>old_work||memory>old_memory;
  let lattice=snapshot.compose(true,work/2,memory/4,c)?;let charged=lattice["actualWork"].as_u64().unwrap_or(0);if charged>work/2{return Err("E_RESOURCE: final acoustic lattice work".into());}
- let mut remaining=work-charged;let mut alternatives=BTreeMap::<String,String>::new();for row in lattice["conditionalLexicalAlternatives"].as_array().into_iter().flatten(){if let Some(text)=row["conditionalExactSourceLexicalCandidate"].as_str().filter(|v|!v.is_empty()){alternatives.entry(asterion_store::persistence::hash(text.as_bytes())).or_insert_with(||text.into());}}
- let mut rows=Vec::new();let count=alternatives.len();let mut complete=lattice["completeSourceSearch"]==true;
- for (i,(pin,text)) in alternatives.into_iter().enumerate(){if c.load(Ordering::Acquire){return Err("E_CANCELLED: final contextual acoustic alternatives".into());}let share=remaining/(count-i)as u64;if share<4{complete=false;break;}
-  let v=super::live_acoustic_context::contextual(s,&text,share,memory,c)?;let used=v["actualWork"].as_u64().unwrap_or(0);if used>share{return Err("E_RESOURCE: final acoustic contextual grant".into());}remaining-=used;complete&=v["complete"]==true;rows.push(json!({"candidateSha256":pin,"complete":v["complete"],"actualStructuralMeaningSignatures":v["signatures"],"actualContextRootCount":v["actualCurrentContextRoots"]}));
+ let mut remaining=work-charged;
+ let (alternatives,contrasts)=source_native_acoustic_contrast::agenda(&lattice,&s.text,memory,c)?;
+ let inventory=alternatives.iter().map(|r|r.pin.clone()).collect::<BTreeSet<_>>();
+ let mut rows=prior["actualExaminedAlternativeMeanings"].as_array().into_iter().flatten().filter_map(|r|Some((r["candidateSha256"].as_str()?.to_owned(),r.clone()))).collect::<BTreeMap<_,_>>();
+ let mut contrasts_by_pin=prior["actualEphemeralSamePathLexicalContrasts"].as_array().into_iter().flatten().chain(contrasts.iter()).filter_map(|r|Some((r["actualOtherConditionalCandidateSha256"].as_str()?.to_owned(),r.clone()))).collect::<BTreeMap<_,_>>();
+ // Reuse every completed reading from the identical original acoustic,
+ // lexical and semantic context. Unexamined alternatives receive work
+ // before a prior incomplete reading is retried at the same extent.
+ let previous_unexamined=inventory.iter().filter(|pin|!rows.contains_key(*pin)).count();
+ let mut pending=alternatives.into_iter().filter(|r|rows.get(&r.pin).is_none_or(|old|old["complete"]!=true&&enlarged)).collect::<Vec<_>>();
+ pending.sort_by_key(|r|(r.priority,rows.contains_key(&r.pin)));
+ let count=inventory.len();let pending_count=pending.len();let mut attempted=0usize;let mut contrast_started=false;
+ let mut extent=0u64;for row in rows.values(){extent=extent.saturating_add(crate::cognition::engineering::resident_bytes(row)?.saturating_mul(2));}
+ let context_projection=if pending_count==0{None}else{Some(super::live_acoustic_context::projection_context(s,memory,c)?)};
+ for (i,candidate) in pending.into_iter().enumerate(){
+  if c.load(Ordering::Acquire){return Err("E_CANCELLED: final contextual acoustic alternatives".into());}
+  if remaining<4{break;}
+  let first_relevant=candidate.priority==0||candidate.priority==1&&!contrast_started;
+  if candidate.priority==1{contrast_started=true;}
+  let left=(pending_count-i)as u64;
+  let share=if left==1{remaining}else if first_relevant{(remaining/2).max(4).min(remaining)}else{(remaining/left).max(4).min(remaining)};
+  let projection=context_projection.as_ref().ok_or("E_STATE: actual acoustic contextual projection absent")?;
+  let v=super::live_acoustic_context::contextual_with_projection(s,&candidate.text,share,memory,projection,c)?;
+  let used=v["actualWork"].as_u64().unwrap_or(0);if used>share{return Err("E_RESOURCE: final acoustic contextual grant".into());}
+  remaining-=used;attempted+=1;
+  let row=json!({"candidateSha256":candidate.pin,"complete":v["complete"],"actualStructuralMeaningSignatures":v["signatures"],"actualContextRootCount":v["actualCurrentContextRoots"],"actualContextRoleMeaningComplete":v["actualContextRoleMeaningComplete"],"actualLexicalMeaningComparisonPriority":candidate.priority,"actualWorkGrantUsedForReading":share,"actualMemoryGrantUsedForReading":memory});
+  let previous_extent=rows.get(&candidate.pin).map(crate::cognition::engineering::resident_bytes).transpose()?.unwrap_or(0).saturating_mul(2);
+  let cost=crate::cognition::engineering::resident_bytes(&row)?.saturating_mul(2);
+  let next_extent=extent.saturating_sub(previous_extent).saturating_add(cost);
+  if next_extent>memory/12{continue;}
+  // Never overwrite a completed represented interpretation; this branch
+  // receives only fresh/unresolved readings. Prefer a completed new result
+  // or preserve the stronger earlier partial signature inventory.
+  if rows.get(&candidate.pin).is_none_or(|old|row["complete"]==true||row["actualStructuralMeaningSignatures"].as_array().map_or(0,Vec::len)>=old["actualStructuralMeaningSignatures"].as_array().map_or(0,Vec::len)){
+   extent=next_extent;rows.insert(candidate.pin.clone(),row);
+  }
  }
- s.total_work=s.total_work.saturating_add(work-remaining);
- let result=json!({"actualFinalClosedAlternativeCount":count,"actualExaminedAlternativeMeanings":rows,"complete":complete&&count>0,"actualWork":work-remaining,"conditionalOnly":true,"candidateTextRetained":false,"externalEffectsAuthorized":false});
+ // Continue the full original lattice only while new candidates remain
+ // unexamined. If a candidate could not be retained because the memory
+ // budget was full, require a larger grant rather than re-running it forever.
+ let unexamined=inventory.iter().filter(|pin|!rows.contains_key(*pin)).count();
+ let unresolved=inventory.iter().filter(|pin|rows.get(*pin).is_none_or(|r|r["complete"]!=true)).count();
+ let pending_unexamined=if unexamined>0&&(attempted>=pending_count||previous_unexamined==unexamined){0}else{unexamined};
+ let complete=lattice["completeSourceSearch"]==true&&count>0&&unresolved==0;
+ let qualified=|pin:&Value|pin.as_str().and_then(|id|rows.get(id)).is_some_and(|r|r["complete"]==true&&r["actualStructuralMeaningSignatures"].as_array().is_some_and(|x|x.len()==1));
+ contrasts_by_pin.retain(|_,p|qualified(&p["actualAcceptedCandidateSha256"])&&qualified(&p["actualOtherConditionalCandidateSha256"]));
+ let this_work=work-remaining;
+ s.total_work=s.total_work.saturating_add(this_work);
+ let preserved=rows.into_values().collect::<Vec<_>>();let contrasts=contrasts_by_pin.into_values().collect::<Vec<_>>();
+ let result=json!({"schema":"asterion.control.live-final-native-acoustic-meaning-comparison/2","actualComparisonContextDigest":context,"actualComparisonContextStillIdentical":true,
+  "actualFinalClosedAlternativeCount":count,"actualExaminedAlternativeMeanings":preserved,"actualCurrentUnresolvedCandidateCount":unresolved,
+  "actualPendingUnexaminedCandidateCount":pending_unexamined,"actualResourceDeferredCandidateCount":unexamined.saturating_sub(pending_unexamined),
+  "actualLargestAttemptedWorkGrant":old_work.max(work),"actualLargestAttemptedMemoryGrant":old_memory.max(memory),
+  "actualSameAcousticPathSemanticContrastCandidateCount":contrasts.len(),"actualEphemeralSamePathLexicalContrasts":contrasts,
+  "complete":complete,"actualWork":prior["actualWork"].as_u64().unwrap_or(0).saturating_add(this_work),"actualWorkThisGrant":this_work,
+  "conditionalOnly":true,"candidateTextRetained":false,"actualBoundedLexicalContrastOnlyInCurrentHostVoiceSlot":true,"externalEffectsAuthorized":false});
  if let Err(e)=crate::voice::retain_final_context(live,&s.text,pcm,recognition,&key,&result){if e.starts_with("E_STALE")||e.starts_with("E_ACCEPTANCE_STALE")||e.starts_with("E_CANCELLED"){s.live_acoustic_source=Value::Null;return Ok(());}return Err(e);}
- s.live_acoustic_source["actualFinalContextualAcousticAlternatives"]=result;Ok(())
+ install_final_context(s,result);Ok(())
+}
+fn final_signature(s:&Interaction)->Option<Value>{
+ let m=&s.meaning;
+ let exact=m["utteranceSource"]==s.source||m["originalUtteranceSource"]==s.source||
+   s.interpretations.as_array().is_some_and(|a|a.iter().any(|r|r["surfaceReplayed"]==true&&r["meaning"]==*m))||
+   m["actualCompleteCurrentSourceFragmentAndInheritedMeaningQualified"]==true&&m["clarifiedBy"]["source"]==s.source;
+ if !exact{return None;}
+ super::live_acoustic_context::final_signature(m)
+}
+/// Actual native communication repair. The original verified result is
+/// preserved; an acoustic alternative can only request a genuinely new
+/// owner clarification. It can never become current intent by ranking.
+pub(super) fn clarify_final(s:&mut Interaction,answer:&mut String,c:&AtomicBool)->Result<(),String>{
+ if !s.answers.is_object()||s.answers["actualNativeConditionalAcousticClarification"].is_object(){return Ok(());}
+ if c.load(Ordering::Acquire){return Err("E_CANCELLED: native acoustic meaning clarification".into());}
+ let Some(signature)=final_signature(s)else{return Ok(());};
+ if s.live_acoustic_source["actualFinalContextualAcousticAlternatives"].is_object(){
+  let current=comparison_context(s)?;
+  let identical=s.live_acoustic_source["actualFinalContextualAcousticAlternatives"]["actualComparisonContextDigest"]==current;
+  s.live_acoustic_source["actualFinalContextualAcousticAlternatives"]["actualComparisonContextStillIdentical"]=json!(identical);
+ }
+ if let Some((prompt,receipt))=source_native_acoustic_contrast::clarify(s,&signature,answer,c){
+  answer.push_str("\n\n");answer.push_str(&prompt);
+  s.answers["actualNativeConditionalAcousticClarification"]=receipt;
+ }
+ Ok(())
 }
 pub(super) fn delivery(s:&Interaction)->Value{
     let mut result=s.live_acoustic_source.clone();if result.is_null(){return result;}
+    if let Some(row)=result.as_object_mut(){row.remove("actualEphemeralSamePathLexicalContrasts");}
+    if result["actualFinalContextualAcousticAlternatives"].is_object(){
+     let identical=comparison_context(s).ok().is_some_and(|pin|result["actualFinalContextualAcousticAlternatives"]["actualComparisonContextDigest"]==pin);
+     result["actualFinalContextualAcousticAlternatives"]["actualComparisonContextStillIdentical"]=json!(identical);
+    }
     let previous=result.as_object_mut().and_then(|v|v.remove("actualPriorConditionalNativeMeaningObservations")).unwrap_or(Value::Null);
     let final_meaning=&s.meaning;
     let final_atoms=final_meaning["atoms"].as_array().into_iter().flatten().map(|a|(asterion_store::persistence::hash(a.to_string().as_bytes()),a.clone())).collect::<BTreeMap<_,_>>();
     let final_qualified=final_meaning["act"].is_string()&&!final_atoms.is_empty()&&(final_meaning["utteranceSource"]==s.source||final_meaning["originalUtteranceSource"]==s.source||s.interpretations.as_array().is_some_and(|a|a.iter().any(|r|r["surfaceReplayed"]==true&&r["meaning"]==*final_meaning)));
-    if final_qualified||final_meaning["actualCompleteCurrentSourceFragmentAndInheritedMeaningQualified"]==true&&final_meaning["clarifiedBy"]["source"]==s.source{
-    if let Some(accepted)=super::live_acoustic_context::final_signature(final_meaning){
-        let mut comparisons=Vec::new();for row in result["actualFinalContextualAcousticAlternatives"]["actualExaminedAlternativeMeanings"].as_array().into_iter().flatten(){let signatures=row["actualStructuralMeaningSignatures"].as_array();comparisons.push(json!({"candidateSha256":row["candidateSha256"],"actualNativeMeaningEquivalent":signatures.is_some_and(|xs|xs.contains(&accepted)),"actualDistinctConditionalMeanings":signatures.map_or(0,|xs|xs.iter().filter(|x|*x!=&accepted).count()),"complete":row["complete"]}));}
+    if let Some(accepted)=final_signature(s){
+        let mut comparisons=Vec::new();for row in result["actualFinalContextualAcousticAlternatives"]["actualExaminedAlternativeMeanings"].as_array().into_iter().flatten(){let signatures=row["actualStructuralMeaningSignatures"].as_array();comparisons.push(json!({"candidateSha256":row["candidateSha256"],"actualNativeMeaningEquivalent":signatures.is_some_and(|xs|xs.contains(&accepted)),"actualDistinctConditionalMeanings":signatures.map_or(0,|xs|xs.iter().filter(|x|*x!=&accepted).count()),"actualContextRootCount":row["actualContextRootCount"],"complete":row["complete"]}));}
         result["actualFinalAcousticMeaningComparison"]=json!(comparisons);
-    }
     }
     let mut revisions=Vec::new();
     for prior in previous.as_array().into_iter().flatten(){
@@ -81,5 +175,5 @@ pub(super) fn delivery(s:&Interaction)->Value{
         let revised=if final_qualified{old.keys().filter(|k|!final_atoms.contains_key(*k)).cloned().collect::<Vec<_>>()}else{vec![]};
         revisions.push(json!({"actualPrefixObservationSha256":prior["actualPrefixObservationSha256"],"actualSourceFrames":prior["actualSourceFrames"],"actualConditionalSharedAtomCount":old.len(),"actualExactNativeFinalAtomComparisonAvailable":final_qualified,"actualRetainedConditionalAtomDigests":kept,"actualConditionalAtomsNotRetainedByFinalMeaningDigests":revised,"ownerCorrectionOrSpeechTruthEstablished":false}));
     }
-    result["actualNativeConditionalSemanticRevisionComparison"]=json!(revisions);result["actualFinalNativeMeaningCompared"]=json!(final_qualified);result
+    result["actualNativeConditionalSemanticRevisionComparison"]=json!(revisions);result["actualFinalNativeMeaningCompared"]=json!(result["actualFinalAcousticMeaningComparison"].as_array().is_some_and(|rows|!rows.is_empty()));result
 }

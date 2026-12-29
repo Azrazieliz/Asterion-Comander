@@ -105,7 +105,13 @@ fn appraisal(s:&Interaction,scene:&Value,prior:&[Value])->Value{
  let open=scene["objectiveInterpretation"]["actualCompetingRoleMeaningGroups"].as_array().map_or(0,Vec::len);
  let alternatives=s.interpretations.as_array().map_or(0,Vec::len);
  let scope_proof=scene["actualCanonicalMeaningGraphProof"]["actualSelectedSourceRelationProofs"].as_array().map_or(0,Vec::len);
- let uncertainty=if proved{0.14}else if !complete{0.92}else if scope_proof>0{(0.35+0.07*(unresolved+counter+open)as f64).min(0.90)}else if alternatives>1{0.82}else{0.55};
+ let uncertainty: f64=if proved{0.14}else if !complete{0.92}else if scope_proof>0{(0.35+0.07*(unresolved+counter+open)as f64).min(0.90)}else if alternatives>1{0.82}else{0.55};
+ let acoustic=&s.answers["actualNativeConditionalAcousticClarification"];
+ let competing_acoustic_meanings=if acoustic["actualCompleteSemanticReadingsCompared"]==true&&acoustic["actualOriginalUtteranceSource"]==s.source{acoustic["actualObservedDistinctAlternativeMeaningCount"].as_u64().unwrap_or(0)}else{0};
+ // An answer proof for the accepted transcript is not evidence that the
+ // sound had only that meaning. Distinct actual readings affect reserve,
+ // without altering the original proof or inventing owner affect.
+ let uncertainty=uncertainty.max(competing_acoustic_meanings as f64/(1.+competing_acoustic_meanings as f64));
  let progress=if proved{0.85}else if !complete{0.10}else if scope_proof>0{0.62}else{0.42};
  let revision=scene["actualPerceptualWorkingMemoryRevision"]["actualNewlyAdmittedOccurrenceCount"].as_u64().unwrap_or(0);
  let count=scene["actualPerceptualWorkingMemoryRevision"]["actualCurrentOccurrenceCount"].as_u64().unwrap_or(0);
@@ -113,13 +119,17 @@ fn appraisal(s:&Interaction,scene:&Value,prior:&[Value])->Value{
  let interest=(0.20+0.45*novelty+0.35*uncertainty).clamp(0.,1.);
  let concentration=(0.30+0.04*(unresolved+counter+open).min(10)as f64+0.22*uncertainty).clamp(0.,1.);
  let prior_mean=|key:&str,current:f64|{let v=prior.iter().filter_map(|r|r["actualCognitiveAppraisal"][key].as_f64().filter(|v|v.is_finite())).collect::<Vec<_>>();if v.is_empty(){current}else{(v.iter().sum::<f64>()+current)/(v.len()+1)as f64}};
- json!({"evidenceBackedProgress":progress,"sourceUncertainty":uncertainty,"sourceNovelty":novelty,"evidenceSeekingEngagement":interest,"cognitiveAttention":concentration,"continuityEngagement":prior_mean("evidenceSeekingEngagement",interest),"continuityPrecision":prior_mean("sourceUncertainty",uncertainty),"actualSourceCompetingDecisionCount":unresolved+open,"actualSourceCounterevidenceCount":counter,"actualMeaningProofGroupEstablished":proved,"actualSourceRelationProofCount":scope_proof,"ownerEmotionOrSubjectiveFeelingInferred":false})
+ json!({"evidenceBackedProgress":progress,"sourceUncertainty":uncertainty,"sourceNovelty":novelty,"evidenceSeekingEngagement":interest,"cognitiveAttention":concentration,"continuityEngagement":prior_mean("evidenceSeekingEngagement",interest),"continuityPrecision":prior_mean("sourceUncertainty",uncertainty),"actualSourceCompetingDecisionCount":unresolved+open,"actualSourceCounterevidenceCount":counter,"actualMeaningProofGroupEstablished":proved,"actualSourceRelationProofCount":scope_proof,"actualDistinctConditionalAcousticMeaningCount":competing_acoustic_meanings,"ownerEmotionOrSubjectiveFeelingInferred":false})
 }
 /// Actual ordinary pre-delivery transition: update the native answer
 /// itself, then share its exact source-qualified context with presence.
 pub(super) fn revise_interrupted_ordinary_response(s:&mut Interaction,answer:&mut String,grant:&Value,c:&AtomicBool)->Result<(),String>{
  let transition=super::source_speech_expression::revise_interrupted_ordinary_response(s,answer,grant,c)?;
  if transition.is_object(){s.answers["actualNativeRealtimeFormingResponseTransition"]=transition;}
+ // A positively qualified lexical contrast is a repair to the current
+ // conversation, not an optional initiative. It remains source-bound to
+ // the exact accepted voice lease and preserves the original core proof.
+ stop(c)?;super::live_ordinary_voice_source::clarify_final(s,answer,c)?;
  Ok(())
 }
 pub(super) fn plan(s:&mut Interaction,answer:&mut String,grant:&Value,c:&AtomicBool)->Result<Value,String>{
@@ -139,7 +149,11 @@ pub(super) fn plan(s:&mut Interaction,answer:&mut String,grant:&Value,c:&AtomicB
 
  // Revisit only when actual source occurrence or evidence state changes;
  // repeated unanswered suggestion alone does not increase importance.
- needs.retain(|n|!prior_proposals.contains(n.key.as_str()));needs.sort_by_key(|r|std::cmp::Reverse(r.score));let selected=needs.first().filter(|n|n.score>=6);
+ needs.retain(|n|!prior_proposals.contains(n.key.as_str()));needs.sort_by_key(|r|std::cmp::Reverse(r.score));
+ let acoustic_repair=s.answers["actualNativeConditionalAcousticClarification"]["actualFinalAnswerSha256"]==exact_hash(answer);
+ // A real semantic clarification is the current conversation move; keep
+ // other needs pending instead of interrupting it with an extra suggestion.
+ let selected=needs.first().filter(|n|n.score>=6&&!acoustic_repair);
  let preference=source_presence_evolution::spoken_initiative_preference(s);
  // The current accepted speech input is independently present in the
  // reviewed evidence. Do not speak a proposal on a text-only turn or

@@ -4,6 +4,7 @@
 //! replay the generalized variable bindings against unseen actual evidence,
 //! and retain discriminating observations without asserting candidate laws.
 use super::*;
+#[path="general_hypothesis/transfer.rs"]mod transfer;
 const FIELD:&str="sourceGeneralHypotheses";
 const SCHEMA:&str="asterion.control.general-source-hypothesis/1";
 const MAX_FACTS:usize=768;const MAX_HEADS:usize=384;const MAX_MOTIFS:usize=96;const MAX_RULES:usize=256;const MAX_VALIDATE:usize=32;const MAX_JOIN:usize=512;
@@ -109,9 +110,39 @@ fn validate_row(c:&mut Cursor,key:&str,row:&MatchRow)->Result<(),String>{
 fn reset_match(c:&mut Cursor){c.premise=0;c.row=0;c.fact=0;c.result_pos=0;c.matches=vec![MatchRow{bindings:Bindings::new(),facts:vec![]}];c.next.clear();}
 fn pin(v:&Value)->Result<String,String>{let mut r=v.clone();if let Some(o)=r.as_object_mut(){o.remove("digest");}digest("control.source-general-hypothesis",&r)}
 fn seal(mut v:Value)->Result<Value,String>{v["digest"]=json!(pin(&v)?);Ok(v)}
-fn valid(v:&Value)->bool{v["schema"]==SCHEMA&&v["digest"].as_str()==pin(v).ok().as_deref()&&v["ruleActivated"]==false&&v["externalEffectsAuthorized"]==false&&v["originalSource"].as_str().is_some_and(registered_utterance)&&serde_json::to_vec(v).is_ok_and(|v|v.len()<=96<<10)}
-fn retained(s:&Interaction)->Vec<Value>{s.discourse[FIELD].as_array().into_iter().flatten().filter(|v|valid(v)).take(24).cloned().collect()}
-fn retain(s:&mut Interaction,mut new:Vec<Value>){let mut old=retained(s);old.retain(|v|!new.iter().any(|r|r["hypothesisIdentity"]==v["hypothesisIdentity"]));new.extend(old);new.truncate(24);if !s.discourse.is_object(){s.discourse=json!({});}s.discourse[FIELD]=json!(new);}
+fn valid(v:&Value)->bool{v["schema"]==SCHEMA&&v["digest"].as_str()==pin(v).ok().as_deref()&&v["ruleActivated"]==false&&v["externalEffectsAuthorized"]==false&&v["originalSource"].as_str().is_some_and(registered_utterance)}
+fn retained(s:&Interaction)->Vec<Value>{s.discourse[FIELD].as_array().into_iter().flatten().filter(|v|valid(v)).cloned().collect()}
+/// A rediscovered identical native mechanism competes by actual retained
+/// independent evidence, not by recency of the latest induction request.
+/// Preserve the original frozen fit and previously observed contrary cases;
+/// later held observations may extend the incumbent only when source-disjoint.
+fn compete(old:&Value,new:&Value)->Value{
+ if old["originalSource"]==new["originalSource"]{return new.clone();}
+ let mut result=old.clone();let mut fit=actual_roots_in(&old["fitExamples"]);let mut other=actual_roots_in(&old["heldoutExamples"]);other.extend(actual_roots_in(&old["actualFreshGeneralizationEvaluations"]));
+ if old["fitExamples"].as_array().map_or(0,Vec::len)<2&&new["fitExamples"].as_array().map_or(0,Vec::len)>=2{
+  // The earlier fit really became inadequate. Keep only the fresh frozen
+  // fit and its independent held evidence, while preserving observed
+  // counterevidence which the candidate must not learn around.
+  result=new.clone();fit=actual_roots_in(&new["fitExamples"]);other=actual_roots_in(&new["heldoutExamples"]);
+ }
+ let mut seen=result["fitExamples"].as_array().into_iter().flatten().chain(result["heldoutExamples"].as_array().into_iter().flatten()).map(|r|r["head"].to_string()).collect::<BTreeSet<_>>();
+ for row in old["heldoutExamples"].as_array().into_iter().flatten().chain(new["heldoutExamples"].as_array().into_iter().flatten()){
+  let roots=actual_roots_in(row);if roots.is_empty()||!roots.is_disjoint(&fit)||!roots.is_disjoint(&other)||!seen.insert(row["head"].to_string()){continue;}
+  if !result["heldoutExamples"].is_array(){result["heldoutExamples"]=json!([]);}result["heldoutExamples"].as_array_mut().unwrap().push(row.clone());other.extend(roots);
+ }
+ for field in ["explicitContraryEvidence","proposedObservationCases","newIndependentObservationEvaluation","actualFreshGeneralizationEvaluations"]{let mut rows=result[field].as_array().cloned().unwrap_or_default();for row in old[field].as_array().into_iter().flatten().chain(new[field].as_array().into_iter().flatten()){if !rows.contains(row){rows.push(row.clone());}}if !rows.is_empty(){result[field]=json!(rows);}}
+ result["fitObservationRoots"]=json!(actual_roots_in(&result["fitExamples"]));result["heldoutObservationRoots"]=json!(actual_roots_in(&result["heldoutExamples"]));result["status"]=json!(current_receipt_status(&result));seal(result).unwrap_or_else(|_|old.clone())
+}
+fn retain(s:&mut Interaction,new:Vec<Value>)->BTreeSet<String>{
+ let mut old=retained(s);let allowance=if s.meaning_memory_grant==0{64<<20}else{s.meaning_memory_grant};let budget=allowance/8;
+ let extent=|v:&Value|crate::cognition::workspace::serialized_extent(v).unwrap_or(u64::MAX).saturating_mul(8);
+ let mut bytes=old.iter().fold(0u64,|sum,row|sum.saturating_add(extent(row)));let mut admitted=BTreeSet::new();let mut deferred=0usize;
+ for r in new.into_iter().filter(valid){let key=r["hypothesisIdentity"].as_str().unwrap_or("").to_owned();if key.is_empty(){continue;}
+  if let Some(i)=old.iter().position(|v|v["hypothesisIdentity"]==r["hypothesisIdentity"]){let candidate=compete(&old[i],&r);let prior=extent(&old[i]);let after=extent(&candidate);let resident=bytes.saturating_sub(prior).saturating_add(after);if after<=prior||resident<=budget{old[i]=candidate;bytes=resident;admitted.insert(key);}else{deferred+=1;}}
+  else{let cost=extent(&r);if bytes.saturating_add(cost)<=budget{bytes=bytes.saturating_add(cost);old.push(r);admitted.insert(key);}else{deferred+=1;}}
+ }
+ if !s.discourse.is_object(){s.discourse=json!({});}s.discourse[FIELD]=json!(old);s.discourse["sourceGeneralHypothesisRetention"]=json!({"actualRetainedMechanismCount":old.len(),"actualNewOrUpdatedMechanismExtentDeferred":deferred,"actualRetainedSourceResidentExtent":bytes,"actualAdmissionMemoryBytes":budget,"actualNoFixedRecordCountCeiling":true,"actualPriorRecordsNotEvictedToMakeRoom":true});admitted
+}
 fn status(c:&Candidate)->&'static str{if !c.contrary.is_empty(){"refuted"}else if !c.heldout.is_empty(){"source-disjoint-validated-hypothesis"}else{"hypothesis-awaiting-independent-evidence"}}
 fn suggestion_text(s:&Interaction,a:&Atom,grant:&Value,cancel:&AtomicBool)->Result<String,String>{
  if matches!(s.language.as_str(),"fr"|"de"){
@@ -182,7 +213,7 @@ pub(super) fn finish(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result
    },_=>return Err("E_STATE: general hypothesis stage".into())
   }
  }
- experience(s,"semantic.general-source-mechanism-induction",c.work-start,(c.stage=="complete").then_some(true),Value::Null);
+ experience(s,"semantic.general-source-mechanism-induction",c.work-start,None,Value::Null);
  if c.stage!="complete"{s.pending=Some(encode(&c)?);s.blocker=json!({"kind":"primitive-grant","workCompleted":c.work-start});return Ok(());}
  let mut records=vec![];
  for key in &c.ordered{let r=&c.candidates[key];let id=digest("control.general-hypothesis-pattern",&json!(r.pattern))?;
@@ -201,47 +232,27 @@ pub(super) fn finish(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result
  let mut text=if s.language=="fr"{format!("J’ai formulé {} hypothèses à partir des relations observées. {} disposent d’exemples indépendants; aucune n’est une loi établie.",records.len(),validated)}else if s.language=="de"{format!("Ich habe {} Hypothesen aus beobachteten Beziehungen abgeleitet. {} besitzen unabhängige Beispiele; keine ist ein gesichertes Gesetz.",records.len(),validated)}else{format!("I formed {} connected relationship hypotheses from actual observations; {} have independent held-out support. None has been installed as an established rule.",records.len(),validated)};
  for r in records.iter().take(4){let predicates=r["premises"].as_array().into_iter().flatten().map(|a|format!("{}{}",if a["negative"]==true{"not "}else{""},a["predicate"].as_str().unwrap_or("?"))).collect::<Vec<_>>();text.push_str(&format!("\n{} ⇒ {} ({}).",predicates.join(" + "),r["conclusion"]["predicate"].as_str().unwrap_or("?"),r["status"].as_str().unwrap_or("hypothesis")));}
  for p in suggestions.iter().take(3){let atom=decode::<Atom>(&p["atom"],"proposed source observation")?;text.push_str(&format!("\n{} {}",if s.language=="fr"{"Une observation à vérifier :"}else if s.language=="de"{"Eine zu prüfende Beobachtung:"}else{"A useful independent observation to investigate:"},suggestion_text(s,&atom,grant,cancel)?));}
- retain(s,records.clone());s.answers=json!({"status":"source-general-hypotheses-formed","originalSourceObligationContract":s.meaning["sourceObligationContract"],"sourceCoverageNotIndependentFulfillment":true,"hypotheses":records,"proposedObservationCases":suggestions,"distinctConnectedMechanismsSearched":c.candidates.len(),"originalObservationsExamined":c.obs.len(),"boundedSearchOmissions":c.omitted,"heldoutNotUsedForCandidateFormation":true,"unknownIsNotFalse":true,"hypothesesAreFacts":false,"externalEffectsAuthorized":false});s.responses.push(json!({"text":text}));s.pending=None;s.phase="done".into();s.blocker=Value::Null;Ok(())
+ let admitted=retain(s,records.clone());s.answers=json!({"status":"source-general-hypotheses-formed","actualRetainedHypothesisIdentities":admitted,"actualSourceHypothesisRetention":s.discourse["sourceGeneralHypothesisRetention"],"originalSourceObligationContract":s.meaning["sourceObligationContract"],"sourceCoverageNotIndependentFulfillment":true,"hypotheses":records,"proposedObservationCases":suggestions,"distinctConnectedMechanismsSearched":c.candidates.len(),"originalObservationsExamined":c.obs.len(),"boundedSearchOmissions":c.omitted,"heldoutNotUsedForCandidateFormation":true,"unknownIsNotFalse":true,"hypothesesAreFacts":false,"externalEffectsAuthorized":false});s.responses.push(json!({"text":text}));s.pending=None;s.phase="done".into();s.blocker=Value::Null;Ok(())
 }
-/// New actual owner evidence tests frozen predictions rather than refitting
-/// them around the result. Preserve their original source proofs and scope.
-pub(super) fn observe(s:&mut Interaction,budget:u64,cancel:&AtomicBool)->Result<(),String>{
- if s.phase!="done"||!s.knowledge.complete()||s.meaning["act"]!="assert"||!registered_utterance(&s.source){return Ok(());}
- let mut records=retained(s);let new=s.knowledge.bases.iter().filter(|f|f.sources.contains(&s.source)&&!f.epistemic.conditional()).filter_map(|f|observation(s,f)).collect::<Vec<_>>();
- let mut updates=vec![];let mut remaining=budget;let scan=s.knowledge.beliefs.len().max(1)as u64;
- let mut superseded=s.revision_receipt["supersededFacts"].as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_owned).collect::<BTreeSet<_>>();superseded.extend(s.revision_receipt["supersededFact"].as_str().map(str::to_owned));
- for r in &mut records{if cancel.load(Ordering::Acquire)||remaining<scan{break;}
-  for id in &superseded{
-   let old_fit=r["fitExamples"].as_array().map(Vec::len).unwrap_or(0);let old_held=r["heldoutExamples"].as_array().map(Vec::len).unwrap_or(0);
-   for key in ["fitExamples","heldoutExamples","explicitContraryEvidence"]{if let Some(rows)=r[key].as_array_mut(){rows.retain(|v|!v["witnesses"].as_array().into_iter().flatten().any(|w|w["actualFactId"]==*id));}}
-   if let Some(rows)=r["proposedObservationCases"].as_array_mut(){rows.retain(|v|!v["actualPremiseWitnesses"].as_array().into_iter().flatten().any(|w|w["actualFactId"]==*id));}
-   let fit_count=r["fitExamples"].as_array().map(Vec::len).unwrap_or(0);let held_count=r["heldoutExamples"].as_array().map(Vec::len).unwrap_or(0);
-   if fit_count!=old_fit||held_count!=old_held{
-    r["status"]=json!(if fit_count<2{"hypothesis-requires-refit"}else{"hypothesis-awaiting-independent-evidence"});r["invalidatedOriginalObservation"]=json!(id);
-    r["fitObservationRoots"]=json!(actual_roots_in(&r["fitExamples"]));r["heldoutObservationRoots"]=json!(actual_roots_in(&r["heldoutExamples"]));
-    if let Ok(updated)=seal(r.clone()){*r=updated;updates.push(json!({"hypothesisIdentity":r["hypothesisIdentity"],"status":r["status"],"invalidatedOriginalObservation":id,"ruleActivated":false}));}
-   }
-  }
-  if r["status"]=="hypothesis-requires-refit"{continue;}
-
-  let mut fit=actual_roots_in(&r["newIndependentObservationEvaluation"]);fit.extend(r["fitObservationRoots"].as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_owned));fit.extend(r["heldoutObservationRoots"].as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_owned));
-  let mut observations=vec![];
-  for p in r["proposedObservationCases"].as_array().into_iter().flatten(){
-   let Ok(atom)=decode::<Atom>(&p["atom"],"frozen prediction")else{continue;};
-   for actual in new.iter().filter(|a|a.atom==atom||a.atom==atom.opposite()){
-    if actual.roots.iter().any(|v|fit.contains(v)){continue;}
-    let premises=p["actualPremiseWitnesses"].as_array().cloned().unwrap_or_default();let mut verified=true;
-    for premise in premises{if remaining<scan{verified=false;break;}let Ok(a)=decode::<Atom>(&premise["atom"],"frozen predicted premise")else{verified=false;break;};let proof=s.knowledge.query(&a,s.time)?;remaining-=scan;if proof["status"]!="supported"{verified=false;break;}}
-    if !verified{continue;}observations.push(json!({"prediction":atom,"actualObservation":evidence(actual),"supportsPrediction":actual.atom==atom,"frozenPremisesReverified":true,"newSource":s.source}));
-   }
-  }
-  if observations.is_empty(){continue;}
-  if observations.iter().any(|v|v["supportsPrediction"]==false){r["status"]=json!("refuted");}
-  else if r["status"]!="refuted"{r["status"]=json!("new-independent-prediction-supported");}
-  let mut history=r["newIndependentObservationEvaluation"].as_array().cloned().unwrap_or_default();history.extend(observations.clone());if history.len()>24{history.drain(0..history.len()-24);}r["newIndependentObservationEvaluation"]=json!(history);if let Ok(updated)=seal(r.clone()){*r=updated;updates.push(json!({"hypothesisIdentity":r["hypothesisIdentity"],"status":r["status"],"actualObservationEvaluation":observations,"ruleActivated":false}));}
- }
- if !updates.is_empty(){retain(s,records);s.answers["generalHypothesisObservationUpdates"]=json!(updates);s.responses.push(json!({"text":"That also tests an earlier independently formed hypothesis. I retained the observed result without turning the hypothesis into a world fact.","basis":"frozen-source-hypothesis-evaluation"}));}
- if remaining<budget{experience(s,"semantic.revalidate-source-hypothesis",budget-remaining,Some(true),Value::Null);}Ok(())
+/// Retain all original independent evidence only while its exact source
+/// occurrence remains admitted. Superseding a premise removes affected
+/// predictions/refutations as well as positive fit and held evidence.
+fn contains_fact(value:&Value,id:&str)->bool{match value{Value::Object(m)=>m.iter().any(|(k,v)|k=="actualFactId"&&v.as_str()==Some(id)||contains_fact(v,id)),Value::Array(a)=>a.iter().any(|v|contains_fact(v,id)),_=>false}}
+const EVIDENCE_FIELDS:&[&str]=&["fitExamples","heldoutExamples","explicitContraryEvidence","proposedObservationCases","newIndependentObservationEvaluation","actualFreshGeneralizationEvaluations"];
+fn current_receipt_status(r:&Value)->&'static str{
+ if r["explicitContraryEvidence"].as_array().is_some_and(|a|!a.is_empty())||["newIndependentObservationEvaluation","actualFreshGeneralizationEvaluations"].iter().any(|key|r[*key].as_array().into_iter().flatten().any(|v|v["supportsPrediction"]==false)){return "refuted";}
+ if r["fitExamples"].as_array().map_or(0,Vec::len)<2{return "hypothesis-requires-refit";}
+ if r["actualFreshGeneralizationEvaluations"].as_array().into_iter().flatten().any(|v|v["supportsPrediction"]==true)||r["newIndependentObservationEvaluation"].as_array().into_iter().flatten().any(|v|v["supportsPrediction"]==true){return "new-independent-prediction-supported";}
+ if r["heldoutExamples"].as_array().is_some_and(|a|!a.is_empty()){return "source-disjoint-validated-hypothesis";}
+ "hypothesis-awaiting-independent-evidence"
+}
+pub(super) fn observe(s:&mut Interaction,grant:&Value,budget:u64,cancel:&AtomicBool)->Result<(),String>{
+ if s.phase!="done"||!registered_utterance(&s.source){return Ok(());}
+ let superseded=s.revision_receipt["supersededFacts"].as_array().into_iter().flatten().filter_map(Value::as_str).chain(s.revision_receipt["supersededFact"].as_str()).map(str::to_owned).collect::<BTreeSet<_>>();
+ if !superseded.is_empty(){let mut records=retained(s);let mut updates=vec![];for r in &mut records{let mut removed=BTreeSet::new();for key in EVIDENCE_FIELDS{if let Some(rows)=r[*key].as_array_mut(){rows.retain(|v|{let matched=superseded.iter().filter(|id|contains_fact(v,id)).cloned().collect::<Vec<_>>();removed.extend(matched.iter().cloned());matched.is_empty()});}}
+  if removed.is_empty(){continue;}let predictions=r["proposedObservationCases"].as_array().cloned().unwrap_or_default();if let Some(rows)=r["newIndependentObservationEvaluation"].as_array_mut(){rows.retain(|v|predictions.iter().any(|p|p["atom"]==v["prediction"]));}r["fitObservationRoots"]=json!(actual_roots_in(&r["fitExamples"]));r["heldoutObservationRoots"]=json!(actual_roots_in(&r["heldoutExamples"]));r["status"]=json!(current_receipt_status(r));r["invalidatedOriginalObservationIds"]=json!(removed);*r=seal(r.clone())?;updates.push(json!({"hypothesisIdentity":r["hypothesisIdentity"],"status":r["status"],"actualInvalidatedOriginalObservationIds":removed,"ruleActivated":false}));}
+  if !updates.is_empty(){retain(s,records);s.answers["generalHypothesisObservationUpdates"]=json!(updates);}}
+ transfer::observe_new(s,grant,budget,cancel)
 }
 fn actual_roots_in(v:&Value)->BTreeSet<String>{
  fn walk(v:&Value,o:&mut BTreeSet<String>){match v{Value::Object(m)=>for(k,v)in m{if k=="actualObservationRoots"{o.extend(v.as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_owned));}else if k!="fixedRoleMappingRoots"{walk(v,o)}},Value::Array(a)=>for v in a{walk(v,o)},_=>{}}}
@@ -254,12 +265,10 @@ pub(super) fn surviving(s:&Interaction,removed:&BTreeSet<String>)->Value{
  for mut r in retained(s){
   if r["originalSource"].as_str().is_some_and(|id|removed.contains(id)){continue;}
   if !roots_in(&r).is_disjoint(removed){
-   let old_fit=r["fitExamples"].as_array().map(Vec::len).unwrap_or(0);let old_held=r["heldoutExamples"].as_array().map(Vec::len).unwrap_or(0);
-   for key in ["fitExamples","heldoutExamples","explicitContraryEvidence","proposedObservationCases","newIndependentObservationEvaluation"]{if let Some(rows)=r[key].as_array_mut(){rows.retain(|v|roots_in(v).is_disjoint(removed));}}
-   let fits=r["fitExamples"].as_array().map(Vec::len).unwrap_or(0);let held=r["heldoutExamples"].as_array().map(Vec::len).unwrap_or(0);
+   for key in EVIDENCE_FIELDS{if let Some(rows)=r[*key].as_array_mut(){rows.retain(|v|roots_in(v).is_disjoint(removed));}}
+   let predictions=r["proposedObservationCases"].as_array().cloned().unwrap_or_default();if let Some(rows)=r["newIndependentObservationEvaluation"].as_array_mut(){rows.retain(|v|predictions.iter().any(|p|p["atom"]==v["prediction"]));}
    r["fitObservationRoots"]=json!(actual_roots_in(&r["fitExamples"]));r["heldoutObservationRoots"]=json!(actual_roots_in(&r["heldoutExamples"]));
-   if fits<2{r["status"]=json!("hypothesis-requires-refit");}
-   else if fits!=old_fit||held!=old_held||r["status"]=="refuted"&&r["explicitContraryEvidence"].as_array().is_none_or(Vec::is_empty){r["status"]=json!("hypothesis-awaiting-independent-evidence");}
+   r["status"]=json!(current_receipt_status(&r));
    r["sourceWithdrawalRequiresFreshEvaluation"]=json!(true);
   }
   if let Ok(r)=seal(r){if valid(&r){out.push(r);}}
@@ -271,28 +280,6 @@ pub(super) fn relevant(s:&Interaction,topics:&BTreeSet<String>,predicates:&BTree
  retained(s).into_iter().filter(|r|matches!(r["status"].as_str(),Some("source-disjoint-validated-hypothesis"|"hypothesis-awaiting-independent-evidence"|"new-independent-prediction-supported"))&&(r["conclusion"]["predicate"].as_str().is_some_and(|v|predicates.contains(v))||r["proposedObservationCases"].as_array().into_iter().flatten().filter_map(|p|decode::<Atom>(&p["atom"],"retained prediction").ok()).any(|a|entities(&a).any(|x|topics.contains(x))))).take(4).collect()
 }
 
-/// Propose a relevant independent observation to a task or unresolved goal
-/// only when its original structured condition matches a frozen prediction
-/// and every predicted premise remains actually supported now.
-pub(super) fn task_suggestions(s:&mut Interaction,budget:u64,cancel:&AtomicBool)->Result<(),String>{
- if !matches!(s.phase.as_str(),"done"|"awaiting-action")||!s.knowledge.complete()||budget==0{return Ok(());}
- let mut targets=BTreeSet::new();
- if matches!(s.meaning["act"].as_str(),Some("query"|"goal"|"goal-deliberation")){for a in atoms(&s.meaning).unwrap_or_default(){if a.validate(true).is_ok(){targets.insert(a.key());}}}
- if let Some(task)=s.discourse["sourceSemanticTaskContinuity"].as_array().into_iter().flatten().find(|r|r["taskSource"]==s.source){for c in task["conditions"].as_array().into_iter().flatten(){
-  if let Ok(a)=decode::<Atom>(c.get("qualifiedCanonicalReading").and_then(|v|v.get("atom")).filter(|v|!v.is_null()).unwrap_or(&c["atom"]),"actual task condition"){if a.validate(true).is_ok(){targets.insert(a.key());}}
- }}
- if targets.is_empty(){return Ok(());}
- let scan=s.knowledge.beliefs.len().max(1)as u64;let mut remaining=budget;let mut suggestions=vec![];
- for r in retained(s).into_iter().filter(|r|matches!(r["status"].as_str(),Some("source-disjoint-validated-hypothesis"|"new-independent-prediction-supported"|"hypothesis-awaiting-independent-evidence"))){
-  for p in r["proposedObservationCases"].as_array().into_iter().flatten(){
-   if remaining<scan||suggestions.len()>=4||cancel.load(Ordering::Acquire){break;}
-   let Ok(atom)=decode::<Atom>(&p["atom"],"actual task prediction target")else{continue;};if !targets.contains(&atom.key()){continue;}
-   let proof=s.knowledge.query(&atom,s.time)?;remaining-=scan;if proof["status"]!="unknown"{continue;}
-   let mut conditions=vec![];let mut valid=true;
-   for v in p["actualPremiseWitnesses"].as_array().into_iter().flatten(){if remaining<scan{valid=false;break;}let Ok(a)=decode::<Atom>(&v["atom"],"predicted original premise")else{valid=false;break;};let proof=s.knowledge.query(&a,s.time)?;remaining-=scan;if proof["status"]!="supported"{valid=false;break;}conditions.push(proof);}
-   if valid&&!conditions.is_empty(){suggestions.push(json!({"hypothesisIdentity":r["hypothesisIdentity"],"hypothesisQualification":r["status"],"actualTaskCondition":atom,"independentCurrentPremiseProofs":conditions,"suggestedObservationNotExecution":true,"worldFactsAsserted":false,"externalEffectsAuthorized":false}));}
-  }
- }
- if !suggestions.is_empty(){s.answers["sourceQualifiedHypothesisSuggestions"]=json!(suggestions);}
- if remaining<budget{experience(s,"semantic.source-hypothesis-task-transfer",budget-remaining,Some(true),Value::Null);}Ok(())
-}
+/// Transfer the learned source relationship into a fresh exact inquiry or
+/// task condition without mutating its incumbent answer or action authority.
+pub(super) fn task_suggestions(s:&mut Interaction,grant:&Value,budget:u64,cancel:&AtomicBool)->Result<(),String>{transfer::answer(s,grant,budget,cancel)}
