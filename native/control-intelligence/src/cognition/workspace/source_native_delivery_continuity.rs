@@ -344,7 +344,7 @@ pub(super) fn surviving_after_retraction(s:&Interaction,removed:&BTreeSet<String
 pub(super) fn roots(s:&Interaction)->BTreeSet<String>{
     if s.discourse[KEY].is_null(){return BTreeSet::new();}
     let mut roots=retained(s).into_iter().flat_map(|r|strings(&sanitize(s,r)["actualOriginalSourceRoots"])).collect::<BTreeSet<_>>();
-    for r in pending_rows(s){for reference in r["body"]["originalVoiceReceiptReferences"].as_array().into_iter().flatten(){if let Some(root)=reference["sourceRoot"].as_str(){roots.insert(root.to_owned());}}}roots
+    for r in pending_rows(s){for reference in r["body"]["originalVoiceReceiptReferences"].as_array().into_iter().flatten(){if let Some(root)=reference["sourceRoot"].as_str(){roots.insert(root.to_owned());}}if let Some(root)=r["body"]["delivery"]["actualCurrentOrdinaryTextSource"].as_str(){roots.insert(root.to_owned());}}roots
 }
 /// Exact current reviewed host interruption + immutable speech expression
 /// identity determines what rendering was complete, partial, or remaining.
@@ -371,7 +371,9 @@ fn interrupted_from_delivery(s:&Interaction,delivery:&Value)->Value{
         if b<=boundary{row["actualSemanticDeliveryDisposition"]=json!("prior-native-claim-within-completed-planned-phrase-byte-extent-not-confirmed-heard");rendered.push(row);}
         else{row["actualSemanticDeliveryDisposition"]=json!(if a<boundary{"interrupted-native-claim-requires-complete-realization"}else{"native-claim-not-yet-rendered"});pending.push(row);}
     }
-    let body=json!({"actualPriorNativeExpressionReceiptSha256":old["actualNativeExpressionReceiptSha256"],
+    let mut original_roots=strings(&old["actualOriginalSourceRoots"]);
+    for key in ["actualCurrentHostInterruptionSourceRoot","actualCurrentOrdinaryTextSource"]{if let Some(root)=delivery[key].as_str(){original_roots.insert(root.to_owned());}}
+    let mut body=json!({"actualPriorNativeExpressionReceiptSha256":old["actualNativeExpressionReceiptSha256"],
         "actualOriginalInterruptedGoalSource":old["actualOriginalUtteranceSource"],
         "actualPreviousReviewedVoiceSourceRoot":old["actualReviewedVoiceSourceRoot"],
         "actualCurrentReviewedVoiceSourceRoot":delivery["actualVoiceSourceRoot"],
@@ -379,8 +381,9 @@ fn interrupted_from_delivery(s:&Interaction,delivery:&Value)->Value{
         "actualPreviousRenderedSourceByteBoundary":boundary,
         "actualPriorRenderedNativeClaimUnits":rendered,"actualPriorPendingNativeClaimUnits":pending,
          "actualAllNativeDeliveryScopesMapped":old["actualAllNativeDeliveryScopesMapped"],"actualAllNativeProofDeliveryUnitsMapped":old["actualAllNativeProofDeliveryUnitsMapped"],
-        "actualOriginalSourceRoots":old["actualOriginalSourceRoots"],
+        "actualOriginalSourceRoots":original_roots,
         "previouslyRenderedNotAssumedHeard":true,"newCaptureOrExternalExecutionAuthorized":false});
+    if delivery["actualCurrentHostInterruptionSourceRoot"].is_string(){for key in ["actualCurrentHostInterruptionSourceRoot","actualCurrentOrdinaryTextSource","actualCurrentOrdinaryTextSha256"]{body[key]=delivery[key].clone();}}
     let mut out=body;out["actualInterruptedNativeSemanticFrontierDigest"]=json!(digest(&out));out
 }
 /// A genuine spoken interruption is still relevant after an unrelated
@@ -424,7 +427,12 @@ fn pending_rows(s:&Interaction)->Vec<Value>{
  state["rows"].as_array().into_iter().flatten().filter(|row|{
   let body=&row["body"];let delivery=&body["delivery"];let refs=&body["originalVoiceReceiptReferences"];
   if delivery["actualPriorReplyInterruption"]["actualNativeSemanticExpressionDelivery"]["actualNativeExpressionReceiptSha256"].as_str().zip(delivery["actualPriorReplyInterruption"]["actualPreviousReviewedVoiceSourceRoot"].as_str()).is_some_and(|(pin,voice)|completed.contains(&(pin.into(),voice.into()))){return false;}
-  if row["digest"]!=digest(body)||body["lease"]!=lease||body["project"]!=json!(meaning_context::project_identity(s))||body["nativeModelRevision"]!=s.model["revision"]||body["rawAudioOrPriorAnswerRetained"]!=false||refs.as_array().is_none_or(|v|v.len()!=4||v.iter().any(|r|!original_reference_live(s,r))){return false;}
+  if row["digest"]!=digest(body)||body["lease"]!=lease||body["project"]!=json!(meaning_context::project_identity(s))||body["nativeModelRevision"]!=s.model["revision"]||body["rawAudioOrPriorAnswerRetained"]!=false{return false;}
+  if let Some(root)=delivery["actualCurrentHostInterruptionSourceRoot"].as_str(){
+   let Some(h)=super::source_host_interruption_observation::reopen(s,root)else{return false;};let event=&h["actualHostInterruptionBody"];
+   return delivery["actualVoiceSourceRoot"].is_null()&&event["actualOwnerInterruption"]==delivery["actualPriorReplyInterruption"]&&event["actualTargetOrdinaryTextSource"]==delivery["actualCurrentOrdinaryTextSource"]&&event["actualTargetOrdinaryTextSha256"]==delivery["actualCurrentOrdinaryTextSha256"]&&h["actualOriginalSourceFactReferences"]==*refs;
+  }
+  if refs.as_array().is_none_or(|v|v.len()!=4||v.iter().any(|r|!original_reference_live(s,r))){return false;}
   let previous=delivery["actualPriorReplyInterruption"]["actualPreviousReviewedVoiceSourceRoot"].as_str();let current=delivery["actualVoiceSourceRoot"].as_str();
   previous.is_some()&&current.is_some()&&previous!=current&&retained_receipt_matches(s,delivery,previous.unwrap(),current.unwrap())&&[previous.unwrap(),current.unwrap()].iter().all(|root|refs.as_array().unwrap().iter().filter(|r|r["sourceRoot"]==*root).count()==2)
  }).cloned().collect()
@@ -446,7 +454,7 @@ fn live_voice_references(s:&Interaction,roots:[&str;2])->Option<Vec<Value>>{
   }
  }Some(out)
 }
-pub(super) fn immediate(s:&Interaction)->Value{meaning_context::current_voice_delivery(s).ok().map(|v|interrupted_from_delivery(s,&v)).unwrap_or(Value::Null)}
+pub(super) fn immediate(s:&Interaction)->Value{interrupted_from_delivery(s,&super::source_host_interruption_observation::current_delivery(s))}
 pub(super) fn pending_contexts(s:&Interaction)->Vec<Value>{
  let mut contexts=pending_rows(s).into_iter().map(|r|interrupted_from_delivery(s,&r["body"]["delivery"])).filter(|v|v.is_object()&&v["actualPriorPendingNativeClaimUnits"].as_array().is_some_and(|a|!a.is_empty())).collect::<Vec<_>>();
  // When an actual resumed expression is itself interrupted, its exact
@@ -467,14 +475,15 @@ pub(super) fn retain_interruption(s:&mut Interaction,grant:&Value)->Result<(),St
  let mut rows=pending_rows(s);
  // Generating an answer is not device delivery. Keep its interrupted
  // agenda until an independently observed completed continuation.
- let delivery=meaning_context::current_voice_delivery(s)?;let direct=interrupted_from_delivery(s,&delivery);
+ let delivery=super::source_host_interruption_observation::current_delivery(s);let direct=interrupted_from_delivery(s,&delivery);
  if direct.is_object()&&direct["actualPriorPendingNativeClaimUnits"].as_array().is_some_and(|v|!v.is_empty()){
-  if let Some((previous,current))=direct["actualPreviousReviewedVoiceSourceRoot"].as_str().zip(direct["actualCurrentReviewedVoiceSourceRoot"].as_str()){
-   if let Some(refs)=live_voice_references(s,[previous,current]){
-    let minimal=json!({"actualVoiceSourceRoot":current,"actualPriorReplyInterruption":delivery["actualPriorReplyInterruption"]});
-    let body=json!({"lease":lease,"project":meaning_context::project_identity(s),"nativeModelRevision":s.model["revision"],"delivery":minimal,"originalVoiceReceiptReferences":refs,"rawAudioOrPriorAnswerRetained":false});
-    let key=digest(&body);if !rows.iter().any(|r|r["digest"]==key){rows.push(json!({"body":body,"digest":key}));}
-   }
+  let refs=if let Some(root)=delivery["actualCurrentHostInterruptionSourceRoot"].as_str(){
+   super::source_host_interruption_observation::reopen(s,root).and_then(|h|h["actualOriginalSourceFactReferences"].as_array().cloned())
+  }else if let Some((previous,current))=direct["actualPreviousReviewedVoiceSourceRoot"].as_str().zip(direct["actualCurrentReviewedVoiceSourceRoot"].as_str()){live_voice_references(s,[previous,current])}else{None};
+  if let Some(refs)=refs{
+   let mut minimal=json!({"actualVoiceSourceRoot":delivery["actualVoiceSourceRoot"],"actualPriorReplyInterruption":delivery["actualPriorReplyInterruption"]});if delivery["actualCurrentHostInterruptionSourceRoot"].is_string(){for key in ["actualCurrentHostInterruptionSourceRoot","actualCurrentOrdinaryTextSource","actualCurrentOrdinaryTextSha256"]{minimal[key]=delivery[key].clone();}}
+   let body=json!({"lease":lease,"project":meaning_context::project_identity(s),"nativeModelRevision":s.model["revision"],"delivery":minimal,"originalVoiceReceiptReferences":refs,"rawAudioOrPriorAnswerRetained":false});
+   let key=digest(&body);if !rows.iter().any(|r|r["digest"]==key||r["body"]["delivery"]["actualPriorReplyInterruption"]==minimal["actualPriorReplyInterruption"]){rows.push(json!({"body":body,"digest":key}));}
   }
  }
  let reserve=grant["memoryBytes"].as_u64().unwrap_or(64<<20)/128;

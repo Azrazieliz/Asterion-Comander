@@ -4,13 +4,14 @@
 //! not acquired speaker emotion, voice fidelity, or intelligibility.
 use super::*;
 use semantic::meaning_graph::{Expression,MeaningGraph,ContextLinkKind};
+#[path="source_host_interruption_observation.rs"] mod source_host_interruption_observation;
 #[path="source_native_delivery_continuity.rs"] mod source_native_delivery_continuity;
 #[path="source_native_realtime_voice_transition.rs"] mod source_native_realtime_voice_transition;
 pub(super) fn interrupted_native_delivery_context(s:&Interaction)->Value{
  // A new physical owner interruption outranks remembered pending work. If
  // its exact former meaning cannot be recovered, do not silently substitute
  // an older independent interruption.
- let delivered=meaning_context::current_voice_delivery(s).unwrap_or(Value::Null);
+ let delivered=source_host_interruption_observation::current_delivery(s);
  if delivered["actualPriorReplyInterruption"].is_object(){
   if delivered["actualPriorReplyInterruption"]["actualNativeInterruptedHostStage"]=="forming-response"{return source_native_realtime_voice_transition::current_context(s);}
   return source_native_delivery_continuity::immediate(s);

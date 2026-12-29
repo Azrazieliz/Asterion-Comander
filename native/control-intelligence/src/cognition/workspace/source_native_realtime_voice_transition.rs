@@ -26,8 +26,25 @@ fn accepted_frontier(s:&Interaction,interruption:&Value,prior:&Value)->Option<Va
 /// Exact original accepted candidate pair and host clock, distinct from
 /// the inferred meaning. The current recognition remains the only input
 /// accepted for ordinary dispatch, and the previous candidate only context.
+fn current_text_context(s:&Interaction,host:&Value)->Value{
+ let body=&host["actualHostInterruptionBody"];let prior=&host["actualPriorAcceptedRecognition"];let pcm=&host["actualPriorReviewedPcm"];let tap=&body["actualOwnerInterruption"];
+ if tap["actualNativeInterruptedHostStage"]!="forming-response"{return Value::Null;}
+ let frontier=accepted_frontier(s,tap,prior);let mut normalized=tap.clone();if frontier.is_none()&&tap["actualInterruptedNativeSemanticFrontier"].is_object(){if let Some(row)=normalized.as_object_mut(){row.remove("actualInterruptedNativeSemanticFrontier");row.insert("actualPriorNativeSelectedFrontierNotCarried".into(),json!(true));}}
+ let mut roots=body["actualSourceRoots"].as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_owned).collect::<BTreeSet<_>>();
+ if let Some(root)=host["actualHostInterruptionSourceRoot"].as_str(){roots.insert(root.to_owned());}
+ if let Some(f)=&frontier{roots.extend(f["actualEarlierNativeSourceDependencies"].as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_owned));}
+ let mut out=json!({"schema":SCHEMA,"actualOriginalInterruptedGoalSource":prior["actualNativeUtteranceSource"],"actualPreviousReviewedVoiceSourceRoot":body["actualOriginalReviewedVoiceSourceRoot"],"actualCurrentReviewedVoiceSourceRoot":Value::Null,
+  "actualCurrentHostInterruptionSourceRoot":host["actualHostInterruptionSourceRoot"],"actualCurrentOrdinaryTextSource":body["actualTargetOrdinaryTextSource"],"actualCurrentOrdinaryTextSha256":body["actualTargetOrdinaryTextSha256"],
+  "actualExactPreviousRecognitionCandidateSha256":prior["actualRecognitionCandidateTextSha256"],"actualExactCurrentRecognitionCandidateSha256":Value::Null,
+  "actualCurrentForegroundInterruptionReceipt":normalized,"actualAuthenticatedInterruptedNativeSemanticFrontier":frontier,"actualOriginalAcceptedCandidateMeaningNotAcquired":tap.get("actualInterruptedNativeSemanticFrontier").is_none()&&tap["actualPriorNativeSelectedFrontierNotCarried"]!=true,"actualEarlierCandidateReadOnlyQualifiedAtRetention":frontier.as_ref().is_some_and(|f|f["actualCompleteEarlierReadOnlyObjectiveCandidate"]==true),
+  "actualOriginalSourceFactReferences":host["actualOriginalSourceFactReferences"],"actualOriginalSourceRoots":roots,"actualRelevantReviewedVisualEndpointTransitions":[],"actualOriginalSameLeaseHostEventOrderMs":[pcm["actualCaptureClosedElapsedMs"],tap["actualOwnerInterruptionElapsedMs"]],
+  "actualTypedContinuationNotAnAcousticObservation":true,"actualInterruptedPriorInterpretationOrAnswerCompletionEstablished":false,"actualInterruptingPersonOrSpokenWordsEstablished":false,"newCaptureOrExternalExecutionAuthorized":false});
+ out["actualInterruptedNativeSemanticFrontierDigest"]=json!(digest(&out));out
+}
 pub(super) fn current_context(s:&Interaction)->Value{
- let Ok(delivery)=meaning_context::current_voice_delivery(s)else{return Value::Null;};let interruption=&delivery["actualPriorReplyInterruption"];
+ let delivery=super::source_host_interruption_observation::current_delivery(s);
+ if let Some(root)=delivery["actualCurrentHostInterruptionSourceRoot"].as_str(){return super::source_host_interruption_observation::reopen(s,root).map(|host|current_text_context(s,&host)).unwrap_or(Value::Null);}
+ let interruption=&delivery["actualPriorReplyInterruption"];
  if interruption["actualNativeInterruptedHostStage"]!="forming-response"{return Value::Null;}
  let(Some(a),Some(b),Some(at))=(interruption["actualPreviousReviewedVoiceSourceRoot"].as_str(),delivery["actualVoiceSourceRoot"].as_str(),interruption["actualOwnerInterruptionElapsedMs"].as_u64())else{return Value::Null;};
  if a==b{return Value::Null;}
@@ -85,7 +102,7 @@ fn retained_scope(w:&Value)->(bool,bool,bool){
 }
 fn surviving_record(row:&Value,removed:&BTreeSet<String>,model:&Value)->Option<Value>{
  let mut body=row["body"].clone();let mut w=body["context"].clone();
- if w["actualOriginalSourceFactReferences"].as_array().is_none_or(|rows|rows.len()!=4||rows.iter().any(|r|r["sourceRoot"].as_str().is_none_or(|v|removed.contains(v))))||w["actualOriginalInterruptedGoalSource"].as_str().is_none_or(|v|removed.contains(v)){return None;}
+ if w["actualOriginalSourceFactReferences"].as_array().is_none_or(|rows|rows.len()!=(if w["actualCurrentHostInterruptionSourceRoot"].is_string(){3}else{4})||rows.iter().any(|r|r["sourceRoot"].as_str().is_none_or(|v|removed.contains(v))))||w["actualOriginalInterruptedGoalSource"].as_str().is_none_or(|v|removed.contains(v))||w["actualCurrentOrdinaryTextSource"].as_str().is_some_and(|v|removed.contains(v)){return None;}
  let receipt=&w["actualCurrentForegroundInterruptionReceipt"];let frontier=&w["actualAuthenticatedInterruptedNativeSemanticFrontier"];
  let stale_frontier=(frontier.is_object()||receipt["actualInterruptedNativeSemanticFrontier"].is_object())&&(!super::super::source_presence_state::value_disjoint(frontier,removed)||!super::super::source_presence_state::value_disjoint(&receipt["actualInterruptedNativeSemanticFrontier"],removed)||body["actualOriginalNativeModelRevision"]!=model["revision"]);
  let stale_context=receipt["actualInterruptedOriginalContextPin"].is_object()&&!super::super::source_presence_state::value_disjoint(&receipt["actualInterruptedOriginalContextPin"],removed);
@@ -93,6 +110,8 @@ fn surviving_record(row:&Value,removed:&BTreeSet<String>,model:&Value)->Option<V
  if stale_context{if let Some(r)=w["actualCurrentForegroundInterruptionReceipt"].as_object_mut(){r.remove("actualInterruptedOriginalContextPin");r.insert("actualPriorOriginalContextPinRetired".into(),json!(true));}w["actualOriginalAcceptedCandidateMeaningNotAcquired"]=json!(false);}
  if let Some(rows)=w["actualRelevantReviewedVisualEndpointTransitions"].as_array_mut(){rows.retain(|v|super::super::source_presence_state::value_disjoint(v,removed));}
  let mut roots=w["actualOriginalSourceFactReferences"].as_array()?.iter().filter_map(|r|r["sourceRoot"].as_str()).map(str::to_owned).collect::<BTreeSet<_>>();
+ if let Some(target)=w["actualCurrentOrdinaryTextSource"].as_str(){roots.insert(target.to_owned());}
+ if let Some(owner)=w["actualOriginalInterruptedGoalSource"].as_str().filter(|_|w["actualCurrentHostInterruptionSourceRoot"].is_string()){roots.insert(owner.to_owned());}
  roots.extend(w["actualRelevantReviewedVisualEndpointTransitions"].as_array().into_iter().flatten().filter_map(|r|r["actualReviewedVisualSourceRoot"].as_str()).map(str::to_owned));
  roots.extend(w["actualAuthenticatedInterruptedNativeSemanticFrontier"]["actualEarlierNativeSourceDependencies"].as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_owned));
  w["actualOriginalSourceRoots"]=json!(roots);if let Some(o)=w.as_object_mut(){o.remove("actualInterruptedNativeSemanticFrontierDigest");}w["actualInterruptedNativeSemanticFrontierDigest"]=json!(digest(&w));
@@ -110,8 +129,15 @@ fn retained_records(s:&Interaction)->Vec<Value>{
   // Earlier interrupted input may never have reached the common graph;
   // only its actual independently accepted source receipt can supply that
   // source identity, not caller-provided historical text.
-  let mut current_roots=live.clone();let Some(references)=w["actualOriginalSourceFactReferences"].as_array().filter(|v|v.len()==4)else{continue;};let mut valid=true;
-  for r in references{let Some(root)=r["sourceRoot"].as_str()else{valid=false;break;};let Some((_,facts))=s.evidence.original_voice_facts().find(|(k,_)|*k==root)else{valid=false;break;};let Some(f)=facts.iter().find(|f|row_live(f,root,s)&&reference(root,f).as_ref()==Some(r))else{valid=false;break;};
+  let mut current_roots=live.clone();let host=if let Some(root)=w["actualCurrentHostInterruptionSourceRoot"].as_str(){
+   let Some(h)=super::source_host_interruption_observation::reopen(s,root)else{continue;};let b=&h["actualHostInterruptionBody"];
+   let saved=&w["actualCurrentForegroundInterruptionReceipt"];let original=&b["actualOwnerInterruption"];
+   if w["actualCurrentOrdinaryTextSource"]!=b["actualTargetOrdinaryTextSource"]||w["actualCurrentOrdinaryTextSha256"]!=b["actualTargetOrdinaryTextSha256"]||w["actualOriginalInterruptedGoalSource"]!=b["actualOriginalUtteranceSource"]||w["actualPreviousReviewedVoiceSourceRoot"]!=b["actualOriginalReviewedVoiceSourceRoot"]||
+    saved["actualPreviousHostVoiceTurnEpoch"]!=original["actualPreviousHostVoiceTurnEpoch"]||saved["actualOwnerInterruptionElapsedMs"]!=original["actualOwnerInterruptionElapsedMs"]||w["actualOriginalSourceFactReferences"]!=h["actualOriginalSourceFactReferences"]{continue;}
+   current_roots.extend(b["actualSourceRoots"].as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_owned));Some(h)
+  }else{None};
+  let Some(references)=w["actualOriginalSourceFactReferences"].as_array().filter(|v|v.len()==(if host.is_some(){3}else{4}))else{continue;};let mut valid=true;
+  for r in references{let Some(root)=r["sourceRoot"].as_str()else{valid=false;break;};if host.as_ref().is_some_and(|h|h["actualHostInterruptionSourceRoot"]==root){continue;}let Some((_,facts))=s.evidence.original_voice_facts().find(|(k,_)|*k==root)else{valid=false;break;};let Some(f)=facts.iter().find(|f|row_live(f,root,s)&&reference(root,f).as_ref()==Some(r))else{valid=false;break;};
    if f.atom.predicate=="preview_reviewed_native_speech_candidate_receipt"{let rec=&f.atom.arguments[1];if let Some(source)=rec["actualNativeUtteranceSource"].as_str().filter(|v|v.starts_with("transient:")&&rec["actualAcceptedNativeRecognitionDispatch"]==true){current_roots.insert(source.to_owned());}}
   }
   if !valid||w["actualOriginalSourceRoots"].as_array().is_none_or(|v|v.is_empty()||v.iter().any(|r|r.as_str().is_none())){continue;}

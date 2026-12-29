@@ -71,9 +71,9 @@ fn original_context_pin_valid(pin_value:&Value,interruption:&Value)->bool{
  let (Some(graph),Some(proofs),Some(allowed))=(roots("actualOriginalGraphSourceRoots"),roots("actualOriginalGraphProofSourceRoots"),roots("actualOriginalAllowedContextSourceRoots"))else{return false;};
  pin_value["schema"]=="asterion.control.elysium-original-interrupted-context-pin/1"&&pin_value["actualOriginalSourcePacketLease"].as_str().is_some_and(|r|r.starts_with("elysium-screen:")&&r.len()==51)&&pin_value["actualOriginalSourcePacketGeneration"].as_u64().is_some_and(|g|g>0)&&pin_value["actualOriginalInterruptedCandidateSha256"]==interruption["actualInterruptedPriorCandidateInputSha256"]&&pin(&pin_value["actualOriginalNativeGraphSha256"])&&pin_value["actualOriginalContextLastSemanticTurnPosition"].as_u64().is_some_and(|v|v>0)&&!graph.is_empty()&&graph.is_subset(&allowed)&&proofs.is_subset(&allowed)&&pin_value["actualPriorContextOnlyNotSelectedMeaning"]==true&&pin_value["externalEffectsAuthorized"]==false
 }
-pub(super) fn interruption_valid(v:&Value,p:&Value)->bool{
+pub(super) fn interruption_observation_valid(v:&Value)->bool{
  let root=v["actualPreviousReviewedVoiceSourceRoot"].as_str().and_then(|v|v.strip_prefix("reviewed-elysium-voice:")).is_some_and(|p|p.len()==64&&p.bytes().all(|b|b.is_ascii_hexdigit()));
- let(Some(before),Some(current),Some(at),Some(open),Some(_frames),Some(_rate))=(v["actualPreviousHostVoiceTurnEpoch"].as_u64(),p["actualNativeVoiceTurnEpoch"].as_u64(),v["actualOwnerInterruptionElapsedMs"].as_u64(),p["actualCaptureOpenedElapsedMs"].as_u64(),v["actualPlayedFramesAtOwnerInterruption"].as_u64(),v["actualPlaybackSampleRateHz"].as_u64())else{return false;};
+ let(Some(before),Some(_at),Some(_frames),Some(_rate))=(v["actualPreviousHostVoiceTurnEpoch"].as_u64(),v["actualOwnerInterruptionElapsedMs"].as_u64(),v["actualPlayedFramesAtOwnerInterruption"].as_u64(),v["actualPlaybackSampleRateHz"].as_u64())else{return false;};
  if v.get("actualNativeInterruptedHostStage").is_some_and(|x|!x.is_string()){return false;}let stage=v["actualNativeInterruptedHostStage"].as_str().unwrap_or("speaking");
  if !matches!(stage,"speaking"|"forming-response")||stage=="forming-response"&&(v.get("actualNativeSemanticExpressionDelivery").is_some()||_frames!=0||_rate!=0||!pin(&v["actualInterruptedPriorCandidateInputSha256"])){return false;}
  if let Some(p)=v.get("actualInterruptedOriginalContextPin"){if stage!="forming-response"||!original_context_pin_valid(p,v){return false;}}
@@ -82,7 +82,15 @@ pub(super) fn interruption_valid(v:&Value,p:&Value)->bool{
   if stage!="forming-response"||f["schema"]!="asterion.control.interrupted-native-semantic-frontier/1"||f.to_string().len()>32768||f["actualOriginalSource"].as_str().is_none_or(|r|!r.starts_with("transient:"))||f["actualOriginalInvocation"].as_str().is_none_or(str::is_empty)||f["actualOriginalInvocation"]!=f["actualOriginalObjective"]||f["actualOriginalInputSha256"]!=v["actualInterruptedPriorCandidateInputSha256"]||!pin(&f["actualOriginalNativeCheckpointDigest"])||!pin(&f["actualSelectedNativeMeaningSha256"])||f["actualOriginalNativeModelRevision"].as_str().is_none_or(str::is_empty)||f["actualOriginalSourcePacketLease"].as_str().is_none_or(|r|!r.starts_with("elysium-screen:"))||f["actualOriginalSourceDependencies"].as_array().is_none_or(Vec::is_empty)||f["actualConditionalTypedNativeMeaning"]["atoms"].as_array().is_none_or(Vec::is_empty)||f["actualNativeMeaningWitnessedInCheckpoint"]!=true||f["actualPriorAnswerCompletedOrAuthorized"]!=false||f["newCaptureOrExternalExecutionAuthorized"]!=false{return false;}
  }
  let expression=v.get("actualNativeSemanticExpressionDelivery").is_none_or(|x|pin(&x["actualNativeExpressionReceiptSha256"])&&pin(&x["actualSpeakableTextSha256"])&&x["actualPlaybackFramePosition"].as_u64().is_some()&&x["actualCompletePlannedPhraseFrameCount"].as_u64().is_some_and(|v|v<=96)&&x["actualRenderedSourceByteBoundary"].as_u64().is_some_and(|v|v<=16384)&&x["heardWordsOrUnderstandingEstablished"]==false);
- root&&before>0&&before<current&&at<=open&&v["actualForegroundOwnerInterruptionTap"]==true&&v["actualPreviousReplyFullyHeardEstablished"]==false&&v["wordLevelPlaybackTimingEstablished"]==false&&expression
+ root&&before>0&&v["actualForegroundOwnerInterruptionTap"]==true&&v["actualPreviousReplyFullyHeardEstablished"]==false&&v["wordLevelPlaybackTimingEstablished"]==false&&expression
+}
+
+/// The independently observed interruption and the subsequent acoustic
+/// capture are separate events; a typed continuation has no capture clock.
+pub(super) fn interruption_valid(v:&Value,p:&Value)->bool{
+ if !interruption_observation_valid(v){return false;}
+ let(Some(before),Some(current),Some(at),Some(open))=(v["actualPreviousHostVoiceTurnEpoch"].as_u64(),p["actualNativeVoiceTurnEpoch"].as_u64(),v["actualOwnerInterruptionElapsedMs"].as_u64(),p["actualCaptureOpenedElapsedMs"].as_u64())else{return false;};
+ before<current&&at<=open
 }
 
 pub(super) fn turn_timing_valid(t:&Value,p:&Value)->bool{
