@@ -468,6 +468,23 @@ pub(super) fn lexical_context_with_tokens(atom:&Atom,text:&str,scope:Option<(&[V
 /// Actual original participant and native role morphology domains shared by
 /// the immediate and renewable multilingual realizers. The latter preserves
 /// unknown grammatical number as a candidate domain, not an asserted fact.
+/// A fixed participant in the actual independently interpreted requested
+/// language question carries its own source expression and morphology.
+/// Reuse those exact bytes as a generation candidate instead of silently
+/// rendering a prior-language display alias. The generated full sentence
+/// still has to reparse to the identical original canonical roles.
+fn current_original_response_participant(s:&Interaction,canonical:&Atom,entity:&str,slot:usize,pack:&control_language_structure::multilingual_pack::Pack)->Vec<(String,Option<String>)>{
+ let original=&s.meaning["actualOriginalRoleQueryMeaning"];let reading=if original.is_object(){original}else{&s.meaning};if reading["act"]!="query"{return vec![];}let proof=&reading["foreignRoleShape"];
+ if proof["completeSourceCoverage"]!=true||proof["language"]!=pack.model.language||proof["nativeModelRevision"]!=pack.model.revision||proof["sourceFitSha256"]!=pack.surface["fitSha256"]||slot>1{return vec![];}
+ let text=if let Some(source)=s.meaning["openOriginalText"].as_str(){let cert=&s.meaning["actualOwnerSelectedOriginalSenseContinuation"];if cert["schema"]!="asterion.control.owner-confirmed-exact-source-sense-replay/1"||cert["actualOriginalSourceSha256"]!=asterion_store::persistence::hash(source.as_bytes())||s.meaning["actualOriginalReadOnlyScopeReopened"]!=true{return vec![];}source}else{&s.text};
+ let actual=|span:&Value|span[0].as_u64().zip(span[1].as_u64()).and_then(|(a,b)|text.get(a as usize..b as usize));if actual(&proof["sourcePredicateSpan"]).is_none_or(|raw|proof["sourceObservedForm"].as_str()!=Some(raw.to_lowercase().as_str())){return vec![];}
+ let Ok(queries)=decode::<Vec<Atom>>(&reading["atoms"],"actual original source response participant query")else{return vec![];};let matched=queries.iter().any(|q|{if q.predicate!=canonical.predicate||q.arguments.len()!=canonical.arguments.len()||q.arguments.get(slot).and_then(Value::as_str)!=Some(entity){return false;}let pattern=if q.negative==canonical.negative{q.clone()}else{q.opposite()};semantic::unify_atom(&pattern,canonical,&mut Bindings::new()).unwrap_or(false)});if !matched{return vec![];}
+ let role=if slot==0{"subject"}else{"object"};let expected=if slot==0{&proof["sourceSubjectSpan"]}else{&proof["sourceObjectSpan"]};let mut labels=BTreeSet::<(String,Option<String>)>::new();
+ for witness in reading["sourceRoleParticipants"].as_array().into_iter().flatten(){if witness["entity"]!=entity||witness["role"]!=role||witness["originalSourceSpan"]!=*expected||witness["grammaticalRoleNotWorldFact"]!=true{continue;}let tag=witness["sourceHeadTag"].as_str().unwrap_or("");if tag.contains("PronType=")||witness["actualSourceMorphologicalFeatures"]["actualSourcePartOfSpeech"]=="PRON"{continue;}let Some(label)=actual(expected).filter(|v|!v.trim().is_empty())else{continue;};let Some(head)=witness["sourceHeadSurface"].as_str()else{continue;};if head.is_empty()||!label.to_lowercase().contains(&head.to_lowercase()){continue;}
+  let morphology=&witness["actualSourceMorphologicalFeatures"];let number=if morphology["actualSourceProfileSetComplete"]==true&&morphology["actualExactSourceDependencyRelation"]==true{control_language_structure::source_morphosyntax::unique_feature(morphology,"Number")}else{None};labels.insert((label.to_owned(),number));
+ }
+ labels.into_iter().collect()
+}
 fn surface_domains(s:&Interaction,atom:&Atom,canonical:Option<&Atom>,pack:&control_language_structure::multilingual_pack::Pack,case:Option<&str>,memory:u64,broaden:bool)->Option<(Vec<(String,String,String)>,Vec<(String,String,String)>)>{
  let language=&pack.model.language;let (Some(a),Some(b))=(atom.arguments.first().and_then(Value::as_str),atom.arguments.get(1).and_then(Value::as_str))else{return None;};
  let roles=role_discourse::live_roles(s);
@@ -475,8 +492,14 @@ fn surface_domains(s:&Interaction,atom:&Atom,canonical:Option<&Atom>,pack:&contr
   let original=canonical.and_then(|a|a.arguments.get(slot)).and_then(Value::as_str).unwrap_or(entity);
   let profile=match entity{"i"=>Some(("1","Sing")),"we"=>Some(("1","Plur")),"you"=>Some(("2","Sing")),_=>None};
   let Some((person,default_number))=profile else{
-   let numbers=roles.iter().filter(|r|r["participant"]["entity"]==original&&r["originalSourceLanguage"]==language.as_str()).filter_map(|r|multilingual_references::retained_role_morphology(s,&r["participant"],language.as_str())).filter_map(|r|control_language_structure::source_morphosyntax::unique_feature(&r,"Number")).collect::<BTreeSet<_>>();
-   if broaden{let values=if numbers.is_empty(){vec!["Sing".into(),"Plur".into()]}else{numbers.into_iter().collect::<Vec<_>>()};return values.into_iter().map(|number|(scoped_subject_label(s,entity),"3".into(),number)).collect();}if numbers.len()>1{return vec![];}let number=numbers.into_iter().next().unwrap_or_else(||"Sing".into());return vec![(scoped_subject_label(s,entity),"3".into(),number)];
+   let source_candidates=current_original_response_participant(s,canonical.unwrap_or(atom),original,slot,pack);
+   let mut numbers=roles.iter().filter(|r|r["participant"]["entity"]==original&&r["originalSourceLanguage"]==language.as_str()).filter_map(|r|multilingual_references::retained_role_morphology(s,&r["participant"],language.as_str())).filter_map(|r|control_language_structure::source_morphosyntax::unique_feature(&r,"Number")).collect::<BTreeSet<_>>();
+   let source_numbers=source_candidates.iter().filter_map(|(_,n)|n.clone()).collect::<BTreeSet<_>>();if !source_numbers.is_empty(){numbers=source_numbers;}
+   let mut result=Vec::new();for(label,number)in source_candidates{let values=if let Some(number)=number{vec![number]}else if !numbers.is_empty(){numbers.iter().cloned().collect()}else if broaden{vec!["Sing".into(),"Plur".into()]}else{vec!["Sing".into()]};for number in values{let candidate=(label.clone(),"3".into(),number);if !result.contains(&candidate){result.push(candidate);}}}
+   // Exact original requested-language source surface is tried before a
+   // previously retained display name. Either can only survive the actual
+   // independent complete native role/polarity replay later.
+   let historic=scoped_subject_label(s,entity);if broaden{let values=if numbers.is_empty(){vec!["Sing".into(),"Plur".into()]}else{numbers.into_iter().collect::<Vec<_>>()};for number in values{let candidate=(historic.clone(),"3".into(),number);if !result.contains(&candidate){result.push(candidate);}}return result;}if numbers.len()>1{return result;}let number=numbers.into_iter().next().unwrap_or_else(||"Sing".into());let candidate=(historic,"3".into(),number);if !result.contains(&candidate){result.push(candidate);}return result;
   };
   // Morphology is drawn from the actual original participant before the
   // response perspective swap, never from another participant's form.
