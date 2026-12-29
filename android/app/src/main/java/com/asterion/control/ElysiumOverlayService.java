@@ -698,7 +698,8 @@ public final class ElysiumOverlayService extends Service {
         spokenInitiative.setOnClickListener(v->{boolean requested=spokenInitiative.isChecked();if(session.active()||!lease.setInitiativeSpeech(requested)){spokenInitiative.setChecked(lease.initiativeSpeechEnabled());state.setText("Stop the current voice session before changing this foreground preference.");}});
         start.setOnClickListener(v->session.start());finish.setOnClickListener(v->session.finish());resumeAnalysis.setOnClickListener(v->session.resumePrevious());interrupt.setOnClickListener(v->session.interruptReplyAndContinue());stop.setOnClickListener(v->{session.stop();state.setText(lease.hasVisualObservation()?"Stopped. The selected screen remains available for a text or voice follow-up.":"Stopped. The foreground conversation remains available for a text or voice follow-up.");});
         sourceOptions.setOnClickListener(v->{
-            session.stop();java.util.ArrayList<String> labels=new java.util.ArrayList<>();java.util.ArrayList<Runnable> actions=new java.util.ArrayList<>();
+            session.pauseForSourceChange();java.util.ArrayList<String> labels=new java.util.ArrayList<>();java.util.ArrayList<Runnable> actions=new java.util.ArrayList<>();
+            if(lease.anchoredForeground()){if(lease.hasVisualObservation()){labels.add("Remove current screen observation");actions.add(()->{lease.detachVisualObservation();state.setText("Screen observation removed. The same foreground conversation remains available.");});}else{labels.add("Attach current authorized screen preview");actions.add(()->attachVisualToForeground(ticket,lease,session,state::setText));}}
             labels.add(session.sourceCandidateCurrent()?"Replace source-fitted generic voice candidate":"Select source-fitted generic voice candidate");
             actions.add(()->{
                 java.util.function.BooleanSupplier valid=()->ticket==screenTranslationEpoch.get()&&screenVisualLease==lease&&screenVisualVoice==session&&lease.current()&&translationVisible();
@@ -989,8 +990,21 @@ public final class ElysiumOverlayService extends Service {
         ElysiumScreenUnderstanding.Lease lease=ElysiumScreenUnderstanding.foregroundConversation(this,()->ticket==screenTranslationEpoch.get()&&!passive&&translationVisible());
         if(lease==null)return;selectScreenUnderstanding(java.util.List.of(),ticket,null,lease,null);
     }
+    private void attachVisualToForeground(long ticket,ElysiumScreenUnderstanding.Lease lease,ElysiumVisualVoiceSession session,java.util.function.Consumer<String> status){
+        if(!translationVisible()||ticket!=screenTranslationEpoch.get()||screenVisualLease!=lease||!lease.anchoredForeground()||!lease.current())return;
+        if(lease.hasVisualObservation()){status.accept("This foreground conversation already has a reviewed screen. Ask about it or remove it first.");return;}
+        if(session!=null)session.pauseForSourceChange();screenVisualTurnEpoch.incrementAndGet();
+        java.util.concurrent.Future<?> old=screenTranslationFuture;screenTranslationFuture=null;if(old!=null)old.cancel(true);
+        java.util.function.BooleanSupplier retired=()->ticket!=screenTranslationEpoch.get()||screenVisualLease!=lease||!translationVisible();
+        status.accept("Reviewing the explicitly selected existing screen preview. The microphone remains closed.");
+        try{screenTranslationFuture=screenTranslationWork.submit(()->{boolean attached=false;try{attached=lease.attachVisualObservation(retired);}catch(Exception|LinkageError|OutOfMemoryError unavailable){}boolean ready=attached;
+            ui.post(()->{if(retired.getAsBoolean())return;screenTranslationFuture=null;status.accept(ready?"Screen attached to this same conversation. Continue with text or Start talking.":"A current independently authorized preview could not be attached. The foreground conversation is still available.");});
+        });}catch(java.util.concurrent.RejectedExecutionException unavailable){status.accept("The screen review worker is unavailable. The foreground conversation is unchanged.");}
+    }
     private void observeScreen(){
         if(runtime==null||!alive||retiring||!registered||!screenOn||!displayReady())return;
+        ElysiumScreenUnderstanding.Lease active=screenVisualLease;
+        if(active!=null&&active.anchoredForeground()&&active.current()&&!passive){attachVisualToForeground(screenTranslationEpoch.get(),active,screenVisualVoice,text->Toast.makeText(this,text,Toast.LENGTH_LONG).show());return;}
         retireScreenTranslation();long ticket=screenTranslationEpoch.get();
         java.util.concurrent.atomic.AtomicReference<ControlScreenTranslation.Pin> pin=new java.util.concurrent.atomic.AtomicReference<>();
         observation.request(reads,ui::post,()->{

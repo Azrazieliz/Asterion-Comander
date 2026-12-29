@@ -99,7 +99,7 @@ final class ElysiumVisualVoiceSession implements AutoCloseable {
     }
     private boolean visible(){
         ElysiumVoiceCandidate selected=synthesisCandidate;
-        if(closed||!lease.current()||!ownerVisible.getAsBoolean()||selected!=null&&!selected.current()||dialogueReadingPin!=null&&!dialogueReadingPin.equals(ControlCognitionRuntime.selectedReadingPin(app)))return false;
+        if(closed||!lease.current()||lease.sourceChangeInProgress()||!ownerVisible.getAsBoolean()||selected!=null&&!selected.current()||dialogueReadingPin!=null&&!dialogueReadingPin.equals(ControlCognitionRuntime.selectedReadingPin(app)))return false;
         try{
             android.os.PowerManager power=app.getSystemService(android.os.PowerManager.class);
             android.app.KeyguardManager keys=app.getSystemService(android.app.KeyguardManager.class);
@@ -303,9 +303,15 @@ final class ElysiumVisualVoiceSession implements AutoCloseable {
             if(!exact.ownerInterruption(turn,true,true)){ownerInterruptedEpoch=0;previousPlaybackInterruption=null;lease.unmarkInterruptedVoiceInput(turn);}
         }catch(Exception unavailable){ownerInterruptedEpoch=0;previousPlaybackInterruption=null;lease.unmarkInterruptedVoiceInput(turn);}
     }
-    void stop(){
+    void stop(){stopInternal(true);}
+    /** An explicit source selection closes the active microphone and
+     * synthesis, but this same foreground conversation retains its already
+     * reviewed accepted source receipts and shared native meaning. */
+    void pauseForSourceChange(){stopInternal(false);}
+    private void stopInternal(boolean retireReviewedSpeech){
         prefixUnderstanding.reset();ui.removeCallbacks(monitor);view.presencePlan(null);continuity.stop();cancelPending();retireArticulation();
-        NativeVoiceRuntime old=runtime;runtime=null;NativeVoiceMicrophone.TurnCapture oldCapture=capture;capture=null;epoch=0;acceptedAcousticRevision=null;acceptedAcousticRecognition=null;ownerInterruptedEpoch=0;continuationDeliveryEpoch=0;recoverableAcousticAbstentionEpoch=0;acousticRetryUsed=false;previousPlaybackInterruption=null;if(oldCapture!=null)oldCapture.retireSourceReceipt();lease.retireSpeechSources();
+        NativeVoiceRuntime old=runtime;runtime=null;NativeVoiceMicrophone.TurnCapture oldCapture=capture;capture=null;epoch=0;acceptedAcousticRevision=null;acceptedAcousticRecognition=null;ownerInterruptedEpoch=0;continuationDeliveryEpoch=0;recoverableAcousticAbstentionEpoch=0;acousticRetryUsed=false;previousPlaybackInterruption=null;if(oldCapture!=null)oldCapture.retireSourceReceipt();
+        if(retireReviewedSpeech)lease.retireSpeechSources();else lease.discardPendingSpeechInputRetainingReviewedSources();
         if(old!=null)old.close();if(oldCapture!=null)oldCapture.retireSourceReceipt();
     }
     @Override public void close(){

@@ -57,3 +57,63 @@ fn source_property_context(scene:&mut Scene,map:&BTreeMap<String,Vec<Mapping>>,r
 pub(super) fn analyze(scene:&mut Scene,objective:&str,grant:&Value,c:&AtomicBool)->Result<Value,String>{let map=mappings(scene);let index=if map.is_empty(){BTreeMap::new()}else{build_links(scene)};let q=terms0(objective);let work=grant["work"].as_u64().unwrap_or(10000);let mut remaining=work/6;let mut property_remaining=remaining/3;remaining-=property_remaining;let memory=grant["memoryBytes"].as_u64().unwrap_or(64<<20)/12;let mut claims=scene.relations.values().filter_map(|r|claim(r,scene)).filter(|r|r.attributed||map.contains_key(&r.from)&&map.contains_key(&r.to)).collect::<Vec<_>>();claims.sort_by_key(|r|std::cmp::Reverse((terms0(&r.spec.predicate.replace('_'," ")).intersection(&q).count(),r.attributed,map.contains_key(&r.from)&&map.contains_key(&r.to))));let mut receipts=vec![];let mut pending=vec![];let mut attributed=vec![];let mut bytes=0u64;for cl in claims{stop(c)?;let source_scope=scene.occurrences[&cl.from].scope.clone();let origin_root=scene.occurrences[&cl.from].source_root.clone();if cl.attributed&&!cl.modal{let id=hypothesis(scene,vec![cl.from.clone(),cl.to.clone()],&cl.spec.predicate,cl.negative,Status::Attributed,cl.refs.clone(),vec![],vec![],vec![],format!("native-text-claim:{}",cl.relation));attributed.push(json!({"actualOriginalSourceClaimRelationId":cl.relation,"actualAttributedNativeSemanticHypothesisId":id,"sourceStatementNotWorldTruth":true}));}
  let(Some(xs),Some(ys))=(map.get(&cl.from),map.get(&cl.to))else{continue;};for x in xs{for y in ys{stop(c)?;if x.to==y.to||x.from==y.from{continue;}let target_scope=scene.occurrences[&x.to].scope.clone();if target_scope!=scene.occurrences[&y.to].scope||target_scope==source_scope||scene.occurrences[&x.to].source_root==origin_root{continue;}let pair=[x.to.clone(),y.to.clone()];let deps=vec![x.relation.clone(),y.relation.clone()];if remaining==0{pending.push(json!({"actualOriginalSourceClaimRelationId":cl.relation,"actualTargetScope":target_scope,"actualTargetRoleOccurrences":pair,"actualRequiredSourceReferenceRelationIds":deps}));continue;}remaining-=1;let(a,b)=canonical_pair(&pair[0],&pair[1],&cl.spec);let cmp=compare(&index,&target_scope,&a,&b,&cl.spec,cl.negative,&mut remaining,c)?;let mut refs=cl.refs.clone();refs.extend(x.refs.clone());refs.extend(y.refs.clone());add_refs(scene,cmp.support.iter().chain(&cmp.counter).chain(&cmp.unresolved_direction).cloned(),&mut refs);refs.sort();refs.dedup();let result=if !cmp.support.is_empty()&&!cmp.counter.is_empty(){"independent-source-agreement-and-opposition"}else if !cmp.support.is_empty(){"conditional-source-relationship-agreement"}else if !cmp.counter.is_empty(){"conditional-source-relationship-opposition"}else if !cmp.complete{"resource-deferred-target-proof"}else if !cmp.unresolved_direction.is_empty(){"source-direction-unresolved"}else{"no-independent-source-proof-established"};let group=format!("cross-media-current-source:{}",fingerprint(&(&cl.relation,&target_scope)));let mut receipt=json!({"actualOriginalSourceClaimRelationId":cl.relation,"actualOriginalSourceClaimRoot":origin_root,"actualOriginalSourceClaimScope":source_scope,"actualOriginalSourceRoleOccurrences":[cl.from,cl.to],"actualSourcePredicate":cl.spec.predicate,"actualSourceClaimNegativePolarity":cl.negative,"actualOriginalSourceClaimAttributed":cl.attributed,"actualSourceClaimConditionalOrModal":cl.modal,"actualTargetOriginalSourceScope":target_scope,"actualConditionalTargetRoleOccurrences":pair,"actualRequiredSourceReferenceRelationIds":deps,"actualMappedRoleStructuralCorroboration":[x.structurally_corroborated,y.structurally_corroborated],"actualIndependentTargetSupportingRelationIds":cmp.support,"actualIndependentTargetCounterRelationIds":cmp.counter,"actualTargetDirectionUnresolvedRelationIds":cmp.unresolved_direction,"actualRepresentativeTargetSourcePath":cmp.representative_path,"actualPendingTargetSourcePathFrontier":cmp.path_frontier,"actualTargetScopeProofSearchCompleteForRequestedRelation":cmp.complete,"actualOriginalSourceFactReferences":refs,"conditionalSourceRelationComparisonState":result,"physicalIdentitySourceClaimTruthOrCausationEstablished":false});let size=crate::cognition::engineering::resident_bytes(&receipt)?.saturating_mul(2);if bytes.saturating_add(size)>memory{pending.push(json!({"actualOriginalSourceClaimRelationId":cl.relation,"actualTargetScope":target_scope,"actualTargetRoleOccurrences":pair,"reason":"cross-source-proof-receipt-memory"}));continue;}bytes+=size;let contextual_attribution=cl.attributed&&x.structurally_corroborated&&y.structurally_corroborated;receipt["actualAttributedSourceClaimContextMayInformTargetInterpretation"]=json!(contextual_attribution);receipt["actualIndependentTargetRelationConfirmationEstablished"]=json!(!cmp.support.is_empty()&&cmp.complete);if !cl.modal&&(!cmp.support.is_empty()||!cmp.counter.is_empty()||contextual_attribution){let status=if contextual_attribution{Status::Attributed}else{Status::Conditional};let id=hypothesis(scene,pair.to_vec(),&cl.spec.predicate,cl.negative,status,refs.clone(),cmp.support.clone(),cmp.counter.clone(),deps.clone(),group);receipt["actualConditionalMappedNativeSemanticHypothesisId"]=json!(id);receipt["mappedOriginalSourceAttributionNotIndependentlyObservedTargetFact"]=json!(contextual_attribution);if contextual_attribution{if let Some(link)=scene.relation(&pair[0],&pair[1],RelationKind::SemanticProposition,"conditional-original-document-attributed-proposition-via-independent-role-reference",Status::Conditional,refs,vec![]){if let Some(r)=scene.relations.get_mut(&link){r.source_attributes.push(receipt.clone());}receipt["actualConditionalSourceAttributionContextRelationId"]=json!(link);}}}receipts.push(receipt);}}}
  let property_context=source_property_context(scene,&map,&mut property_remaining,memory/4,c)?;let pending_count=pending.len();let mut kept=vec![];let mut used=0u64;for r in pending{let size=crate::cognition::engineering::resident_bytes(&r).unwrap_or(u64::MAX);if used.saturating_add(size)<=memory/4{used+=size;kept.push(r);}}Ok(json!({"schema":"asterion.control.native-cross-media-relational-proof/1","actualSourceAttributedNativePropositions":attributed,"actualSourceAttributedNativePropertyContexts":property_context,"actualCrossSourceConditionalRelationProofs":receipts,"actualCrossSourceTargetRelationshipIndexActivated":!map.is_empty(),"actualResourceDeferredCrossSourceProofCount":pending_count,"actualDeferredSourceProofReferencesWithinGrant":kept,"actualCrossSourceProofWorkRemaining":remaining,"requiredRoleMappingsAreConditionalJointDependencies":true,"absenceOfSourceProofNotNegativeObservation":true,"physicalIdentityOrIndependentWorldTruthEstablished":false,"newCaptureOrExecutionAuthorized":false}))}
+
+/// Shared actual target-structure constraint index for whole native
+/// event-frame grounding. Unlike the contextual cross-media claim index,
+/// this contains only separately revalidated original structural
+/// observations, never a repeated attributed statement or model label.
+pub(super) struct IndependentTargetConstraints{
+ scope:Scope,
+ index:BTreeMap<(Scope,Family,String),Vec<Link>>,
+ refs:BTreeMap<String,Vec<SourceRef>>,
+ witnesses:BTreeMap<String,Value>,
+ complete:bool
+}
+impl IndependentTargetConstraints{
+ pub(super) fn acquire(scene:&Scene,scope:&Scope,blocked:&BTreeSet<String>,work:&mut u64,memory:u64,c:&AtomicBool)->Result<Self,String>{
+  let mut out=Self{scope:scope.clone(),index:BTreeMap::new(),refs:BTreeMap::new(),witnesses:BTreeMap::new(),complete:true};let mut bytes=0u64;
+  let charge=|w:&mut u64|{if *w==0{false}else{*w-=1;true}};
+  for r in scene.relations.values().filter(|r|!blocked.contains(&r.id)&&scene.occurrences.get(&r.from).zip(scene.occurrences.get(&r.to)).is_some_and(|(a,b)|a.scope==*scope&&b.scope==*scope)){
+   stop(c)?;if !charge(work){out.complete=false;break;}
+   let Some(mut authority)=source_unified_scene_reasoning::structural_role_context_authority(scene,r)else{continue;};
+   let mut fs=r.source_facts.clone();let mut specs=vec![];
+   if let Some(mut s)=visual_spec(r){
+    if s.family==Family::Connection{
+     let Some((direct,refs,direction))=source_native_topological_roles::original_connector_support(scene,r)else{continue;};
+     s.directional=direct;fs.extend(refs);authority["actualIndependentOriginalConnectorDirectionProof"]=direction;
+    }
+    specs.push(s);
+   }
+   if let Some(m)=observed_relation_meaning(scene,r).filter(|m|!m.cross_scope){
+    let p=spec(m.predicate);specs.push(Spec{family:Family::Native(token(&m.predicate.replace('_'," ")).join(" ")),reverse:false,directional:!m.symmetric,transitive:false,predicate:p.predicate});
+    if !m.symmetric{specs.push(Spec{family:Family::Native(token(&m.inverse.replace('_'," ")).join(" ")),reverse:true,directional:true,transitive:false,predicate:m.inverse.into()});}
+   }
+   if specs.is_empty(){continue;}
+   fs.sort();fs.dedup();let bytes_row=crate::cognition::engineering::resident_bytes(&json!([r.id,&fs,&authority,&specs]))?.saturating_mul(3);
+   if bytes.saturating_add(bytes_row)>memory{out.complete=false;continue;}bytes+=bytes_row;
+   out.refs.insert(r.id.clone(),fs);out.witnesses.insert(r.id.clone(),authority);
+   for s in specs{
+    let (a,b)=canonical_pair(&r.from,&r.to,&s);let l=Link{from:a.clone(),to:b.clone(),family:s.family.clone(),negative:false,directional:s.directional,relation:r.id.clone(),status:r.status};
+    out.index.entry((scope.clone(),s.family.clone(),a.clone())).or_default().push(l.clone());
+    if !s.directional{let mut rev=l;rev.from=b.clone();rev.to=a;out.index.entry((scope.clone(),s.family,b)).or_default().push(rev);}
+   }
+  }Ok(out)
+ }
+ /// The input relation is an actual source-attributed condition, not an
+ /// arbitrarily selected lexical score. Missing target evidence remains
+ /// unknown. Only an independently observed opposing source relation may
+ /// oppose a candidate assignment. Closure is separately work-accounted.
+ pub(super) fn compare(&self,predicate:&str,negative:bool,first:&str,second:&str,work:&mut u64,c:&AtomicBool)->Result<Value,String>{
+  let mut s=spec(predicate);let(a,b)=canonical_pair(first,second,&s);s.reverse=false;
+  let r=compare(&self.index,&self.scope,&a,&b,&s,negative,work,c)?;
+  let mut refs=vec![];let mut proof=vec![];let mut ids=BTreeSet::new();
+  for id in r.support.iter().chain(&r.counter).chain(&r.unresolved_direction){if !ids.insert(id.clone()){continue;}if let(Some(fs),Some(w))=(self.refs.get(id),self.witnesses.get(id)){refs.extend(fs.clone());proof.push(w.clone());}}
+  refs.sort();refs.dedup();
+  let complete=self.complete&&r.complete;
+  Ok(json!({"actualOriginalAttributedConstraintPredicate":predicate,"actualOriginalAttributedConstraintNegative":negative,
+   "actualOriginalTargetRoleOperands":[first,second],"actualOriginalTargetSupportingRelationIds":r.support,
+   "actualOriginalTargetOpposingRelationIds":r.counter,"actualDirectionUnresolvedOriginalTargetRelationIds":r.unresolved_direction,
+   "actualIndependentTargetConstraintSearchComplete":complete,"actualIndependentTargetOriginalMeasurementWitnesses":proof,
+   "actualIndependentTargetRelationSupportNotPhysicalTruth":true,"actualOriginalTargetConstraintFactReferences":refs}))
+ }
+}

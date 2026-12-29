@@ -3047,7 +3047,7 @@ public final class ControlCognitionActivity extends Activity {
             addAction(row,"Export exact isolated compiler plan",()->exportOriginalProjectCompiler(compiler,sheet));
             addAction(row,"Continue from actual compiler evidence…",()->continueOriginalProjectCompiler(compiler,sheet));
         }
-        if(sheet!=null&&value instanceof JSONObject compilerSearch&&"native-compiler-repair-alternative-search-suspended".equals(compilerSearch.opt("state"))&&compilerSearch.optJSONObject("compilerRepairSearchCheckpoint")!=null)
+        if(sheet!=null&&value instanceof JSONObject compilerSearch&&ControlProjectCompilerContinuation.hasResumeCheckpoint(compilerSearch))
             addAction(row,"Continue source repair alternative search…",()->resumeOriginalProjectCompilerSearch(compilerSearch,sheet));
         if(sheet!=null&&value instanceof JSONObject procedure&&procedure.optJSONObject("retainedExecutedProcedureCandidate")!=null&&"reported-actual-candidate-compilation-and-original-behavior-qualified".equals(procedure.opt("state"))&&Boolean.TRUE.equals(procedure.opt("actualPairedWorkerReceiptSourceMatched")))
             addAction(row,"Compose executed source procedures…",()->composeExecutedSourceProcedures(procedure,sheet));

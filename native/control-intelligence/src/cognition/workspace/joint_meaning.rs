@@ -76,7 +76,7 @@ fn confirmed_predicates(s:&Interaction,surface:&str)->BTreeMap<String,BTreeSet<S
         for role in observation["hypothesis"]["resolvedRoles"].as_array().into_iter().flatten(){
             if !role["pointer"].as_str().is_some_and(|p|p.starts_with("/atoms/")&&p.ends_with("/predicate")){continue;}
             let (Some(prior),Some(value))=(role["originalSurface"].as_str(),role["value"].as_str())else{continue;};
-            if prior.to_lowercase()!=form&&value.to_lowercase()!=form{continue;}
+            if prior.to_lowercase()!=form||role["sourceSpan"][0].as_u64().zip(role["sourceSpan"][1].as_u64()).and_then(|(a,b)|original.get(a as usize..b as usize))!=Some(prior){continue;}
             result.entry(value.to_owned()).or_default().extend([source.to_owned(),confirmation.to_owned()]);
         }
     }result
@@ -141,7 +141,7 @@ pub(super) fn source_aliases(s:&Interaction,model:&control_language_structure::S
     let labels=s.knowledge.bases.iter().filter(|fact|fact.atom.predicate=="alias_of"&&!fact.atom.negative&&!fact.epistemic.conditional()&&fact.valid.contains(s.time))
         .filter_map(|fact|fact.atom.arguments.first().and_then(Value::as_str)).map(str::to_lowercase).collect::<BTreeSet<_>>();
     let max=labels.iter().map(|label|label.len()).max().unwrap_or(0);
-    let mut aliases=vec![];
+    let mut aliases=vec![];let mut lexical_proposal_extent=0u64;
     let mut lexical_bank=control_language_structure::lexical_knowledge::Bank::new(memory/4);
     let mut contextual_bank=control_language_structure::contextual_sense::Bank::new(memory/4);
     let words=nodes.iter().map(|n|n["surface"].as_str().unwrap_or("").to_owned()).collect::<Vec<_>>();
@@ -150,55 +150,68 @@ pub(super) fn source_aliases(s:&Interaction,model:&control_language_structure::S
         if let Some(id)=entry["id"].as_str(){for meaning in s.model["lexicalMeanings"][id].as_array().into_iter().flatten(){
             if let Some(value)=meaning["value"].as_str(){owned.insert(value.to_owned());}}}
     }
+    let mut learned=BTreeSet::new();for row in s.learning.source_semantic.observations.values(){if row["ownerMeaningConfirmed"]!=true||row["languageModelRevision"]!=s.model["revision"]{continue;}for role in row["hypothesis"]["resolvedRoles"].as_array().into_iter().flatten(){if role["pointer"].as_str().is_some_and(|p|p.starts_with("/atoms/")&&p.ends_with("/predicate")){if let Some(value)=role["value"].as_str(){learned.insert(value.to_owned());}}}}
+    owned.extend(learned.iter().cloned());
+    let predicate_heads=graph["frames"].as_array().into_iter().flatten().filter_map(|r|r["head"].as_u64()).collect::<BTreeSet<_>>();
     for node in nodes{if cancel.load(Ordering::Acquire){return Err("E_CANCELLED: current lexical predicate proposals".into());}
-        if node["partOfSpeech"]!="VERB"||node["relation"]!="root"{continue;}
+        let pos=node["partOfSpeech"].as_str().unwrap_or("");let token_id=node["id"].as_u64().unwrap_or(0);
+        // Any actual clause predicate occurrence can carry an acquired
+        // concept. Nominal/adjectival predicates remain predicates, never
+        // guesses that similarly named entities have the same identity.
+        if !matches!(pos,"VERB"|"NOUN"|"ADJ"|"ADV")||node["relation"]!="root"&&!predicate_heads.contains(&token_id){continue;}
         let(Some(a),Some(b),Some(token))=(node["byteSpan"][0].as_u64().and_then(|v|usize::try_from(v).ok()),node["byteSpan"][1].as_u64().and_then(|v|usize::try_from(v).ok()),node["id"].as_u64())else{continue;};
         let Some(surface)=text.get(a..b).filter(|v|!v.is_empty()&&v.chars().all(char::is_alphabetic))else{continue;};
         let Some(target_index)=nodes.iter().position(|row|row["id"].as_u64()==Some(token))else{continue;};
         let confirmed=confirmed_predicates(s,surface);
-        if !confirmed.is_empty(){for(value,roots)in confirmed{aliases.push(json!({"kind":"owner-confirmed-predicate","surface":surface,"sourceSpan":[a,b],"sourceTokens":[token],"meaning":value,"sourceRoots":roots}));}}
-        else if let Some(space)=&model.semantic{
+        if !confirmed.is_empty(){for(value,roots)in confirmed{aliases.push(json!({"kind":"owner-confirmed-predicate","surface":surface,"sourceSpan":[a,b],"sourceTokens":[token],"meaning":value,"sourceRoots":roots,"actualPriorOwnerFormNotCurrentSenseAuthority":true}));}}
+        if let Some(space)=&model.semantic{
             let mut candidates=space.lemmas(surface).into_iter().collect::<BTreeSet<_>>();
             // An unobserved inflection may still be a corpus-supported edit
             // of a predicate actually acquired from the owner's original
             // lexical confirmation. It is not accepted as a new form until
             // the owner confirms the reading (or separately assessed edit).
-            let mut learned=BTreeSet::new();for row in s.learning.source_semantic.observations.values(){
-                for role in row["hypothesis"]["resolvedRoles"].as_array().into_iter().flatten(){if role["pointer"].as_str().is_some_and(|p|p.ends_with("/predicate")){if let Some(value)=role["value"].as_str(){learned.insert(value.to_owned());}}}}
             if !learned.is_empty(){let morphology=control_language_structure::morphology::owned(space,cancel)?;
                 for(lemma,_,_)in morphology.infer(surface,&learned,cancel)?{candidates.insert(lemma);}}
-            for lemma in &candidates{if !lemma.is_empty()&&lemma.chars().all(char::is_alphabetic){aliases.push(json!({"kind":"source-predicate-hypothesis","surface":surface,"sourceSpan":[a,b],"sourceTokens":[token],"meaning":lemma,"sourceRoots":[s.source],"lexicalMeaningAcquired":false}));}}
+            for lemma in &candidates{if pos=="VERB"&&!lemma.is_empty()&&lemma.chars().all(char::is_alphabetic){aliases.push(json!({"kind":"source-predicate-hypothesis","surface":surface,"sourceSpan":[a,b],"sourceTokens":[token],"meaning":lemma,"sourceRoots":[s.source],"lexicalMeaningAcquired":false}));}}
             // Author-owned lexical values may be related to an unfamiliar
             // original verb through an exact human-authored synset. This
             // broadens the hypotheses presented for review but does NOT
             // treat disambiguation or synonymy as an established binding.
-            candidates.insert(surface.to_lowercase());let mut proposed=BTreeSet::new();
+            candidates.insert(surface.to_lowercase());let mut proposed=BTreeMap::<String,Vec<Value>>::new();let mut original_inventory=BTreeMap::<String,BTreeSet<String>>::new();let mut contextual_inventory_complete=true;let mut source_inventory_complete=true;
             for lemma in candidates{
-                if owned.contains(&lemma){continue;}
-                let lookup=match lexical_bank.lookup(&lemma,Some("VERB"),text,cancel){Ok(v)=>v,Err(e)if e.starts_with("E_RESOURCE")=>continue,Err(e)=>return Err(e)};
+                let lookup=match lexical_bank.lookup(&lemma,Some(pos),text,cancel){Ok(v)=>v,Err(e)if e.starts_with("E_RESOURCE")=>{source_inventory_complete=false;continue;},Err(e)=>return Err(e)};
                 let mut senses=lookup["senses"].as_array().cloned().unwrap_or_default();
-                let ranking=match contextual_bank.rank(&lemma,"VERB",&words,target_index,cancel){
-                    Ok(v)=>v,Err(e)if e.starts_with("E_RESOURCE")=>Value::Null,Err(e)=>return Err(e)};
-                // Original lexical senses remain available. Contextual
-                // ranking orders the corresponding explanations only, never
-                // discards other senses or certifies this source's meaning.
+                let ranking=match contextual_bank.rank(&lemma,pos,&words,target_index,cancel){
+                    Ok(v)=>v,Err(e)if e.starts_with("E_RESOURCE")=>{contextual_inventory_complete=false;Value::Null},Err(e)=>return Err(e)};
+                let ids=senses.iter().filter_map(|r|r["lexicalSense"]["synset"].as_str()).map(str::to_owned).collect::<BTreeSet<_>>();if !ids.is_empty(){original_inventory.insert(lemma.clone(),ids);}
                 let ranked=ranking["rankings"].as_array().into_iter().flatten().enumerate().filter_map(|(i,r)|r["synset"].as_str().map(|id|(id,i))).collect::<BTreeMap<_,_>>();
                 senses.sort_by_key(|row|row["lexicalSense"]["synset"].as_str().and_then(|id|ranked.get(id).copied()).unwrap_or(usize::MAX));
                 for sense in &senses{
                     let (Some(original_lemma),Some(synset))=(sense["lexicalSense"]["lemma"].as_str(),sense["lexicalSense"]["synset"].as_str())else{continue;};
                     for member in sense["originalSynset"]["members"].as_array().into_iter().flatten().filter_map(Value::as_str){
-                        let member=member.to_lowercase();if member==lemma||!owned.contains(&member)||!member.chars().all(char::is_alphabetic)||!proposed.insert(member.clone()){continue;}
-                        let mut proof=json!({"schema":"asterion.control.original-lexical-synset-hypothesis/1","originalSurface":surface,"lemma":original_lemma,"member":member,"synset":synset,
+                        let member=member.to_lowercase();if !owned.contains(&member)||!member.chars().all(char::is_alphabetic){continue;}
+                        let mut proof=json!({"schema":"asterion.control.original-lexical-synset-hypothesis/1","originalSurface":surface,"lemma":original_lemma,"member":member,"synset":synset,"actualSourcePredicatePartOfSpeech":pos,
                             "sourceRoot":control_language_structure::lexical_knowledge::SOURCE_ROOT,"originalArchiveSha256":control_language_structure::lexical_knowledge::ORIGINAL_SHA256,
                             "originalLexicalFileSha256":sense["originalLexicalFileSha256"],"originalSynsetFileSha256":sense["originalSynsetFileSha256"],
                             "contextScore":sense["contextScore"],"contextualMeaningEstablished":false});
                         if let Some(position)=ranked.get(synset){proof["sourceContextualSense"]=json!({"sourceRoot":ranking["sourceRoot"],"modelSourceSha256":ranking["modelSourceSha256"],"assessmentSha256":ranking["assessmentSha256"],"sourceExpansionAssessmentSha256":ranking["sourceExpansionAssessmentSha256"],
                             "rank":position+1,"originalSenseCount":ranking["rankings"].as_array().map_or(0,Vec::len),"candidate":ranking["rankings"][*position],
                             "independentAggregateImprovement":true,"contextualMeaningEstablished":false});}
-                        aliases.push(json!({"kind":"source-predicate-synset-hypothesis","surface":surface,"sourceSpan":[a,b],"sourceTokens":[token],"meaning":member,"sourceRoots":[s.source],
-                            "sourceLexicalRelationEvidence":proof,"lexicalMeaningAcquired":false}));
+                        let rows=proposed.entry(member).or_default();if !rows.iter().any(|r|r["lemma"]==proof["lemma"]&&r["synset"]==proof["synset"]){rows.push(proof);}
                     }
                 }
+            }
+            let complete_senses=original_inventory.values().flatten().cloned().collect::<BTreeSet<_>>();
+            let represented=proposed.values().flatten().filter_map(|r|r["synset"].as_str()).map(str::to_owned).collect::<BTreeSet<_>>();
+            let unrepresented=complete_senses.difference(&represented).cloned().collect::<BTreeSet<_>>();
+            for (member,mut proofs)in proposed{
+                // Independent contextual scores order only the original
+                // source sense proposals. Retain every original synset
+                // with this member and all residual unrepresented senses.
+                proofs.sort_by_key(|r|(r["sourceContextualSense"]["rank"].as_u64().unwrap_or(u64::MAX),std::cmp::Reverse(r["contextScore"].as_u64().unwrap_or(0))));
+                let Some(mut proof)=proofs.first().cloned()else{continue;};proof["actualAlternativeOriginalSenseProofs"]=json!(proofs);proof["actualCompleteOriginalSourceSenseInventory"]=json!(original_inventory);proof["actualUnrepresentedOriginalSourceSenseIds"]=json!(unrepresented);proof["actualContextualRankingAvailableForAllOriginalLemmas"]=json!(contextual_inventory_complete);proof["actualSourceSenseInventoryComplete"]=json!(source_inventory_complete);
+                aliases.push(json!({"kind":"source-predicate-synset-hypothesis","surface":surface,"sourceSpan":[a,b],"sourceTokens":[token],"meaning":member,"sourceRoots":[s.source],"sourceLexicalRelationEvidence":proof,"lexicalMeaningAcquired":false}));
+                lexical_proposal_extent=lexical_proposal_extent.saturating_add(crate::cognition::engineering::resident_bytes(aliases.last().expect("proposal appended"))?.saturating_mul(4));if lexical_proposal_extent>memory/2{return Err("E_RESOURCE: complete original source predicate concept alternatives".into());}
             }
         }
     }
@@ -261,6 +274,46 @@ fn independent_role_morphology(s:&Interaction,role:&Value)->Option<Value>{
 /// word-form in a new structural context. This is not exact utterance replay:
 /// the current independent frame must bind every role and every constraint,
 /// and a conflicting prior confirmation leaves the new form unresolved.
+/// Reuse an independently owner-confirmed semantic role across a new
+/// source form through its exact original concept identity, not common
+/// spelling or ranking. Distinct original source and confirmation pairs
+/// must have agreed on this canonical operation in compatible roles;
+/// a genuinely ambiguous source inventory remains a proposal.
+fn independent_source_concept_role(s:&Interaction,role:&Value)->Option<Value>{
+ let proof=&role["sourceLexicalRelationEvidence"];if proof["actualSourceSenseInventoryComplete"]!=true||!lexical_relation_valid(role){return None;}
+ let inventory=proof["actualCompleteOriginalSourceSenseInventory"].as_object()?;if inventory.is_empty()||!proof["actualUnrepresentedOriginalSourceSenseIds"].as_array().is_some_and(Vec::is_empty){return None;}
+ let sense=proof["synset"].as_str()?;let current=role["originalSurface"].as_str()?;let value=role["value"].as_str()?;let pos=proof["actualSourcePredicatePartOfSpeech"].as_str()?;let lexical_pos=match pos{"VERB"=>"v","NOUN"=>"n","ADJ"=>"a","ADV"=>"r",_=>return None};
+ if !matches!(pos,"VERB"|"NOUN"|"ADJ"|"ADV")||role["actualSourceRolePartOfSpeech"]!=pos||role["actualSourceRoleCategory"]!="utterance"||!role["pointer"].as_str().is_some_and(|p|p.starts_with("/atoms/")&&p.ends_with("/predicate")){return None;}
+ let memory=control_language_structure::lexical_knowledge::minimum_verification_memory().ok()?;let cancel=AtomicBool::new(false);let mut bank=control_language_structure::lexical_knowledge::Bank::new(memory);
+ // Independently reopen the actual lexical source inventories and actual
+ // acquired original word forms. The contextual ranking is a proposal,
+ // never the reason a different source concept disappears.
+ let model=control_language_structure::embedded::model(control_language_structure::embedded::required_memory()).ok()?;let mut expected=BTreeSet::from([current.to_lowercase()]);if let Some(space)=&model.semantic{expected.extend(space.lemmas(current));}
+ let mut all=BTreeSet::new();for original in expected{let actual=bank.original_candidates(&original,lexical_pos,&cancel).ok()?.into_keys().collect::<BTreeSet<_>>();if actual.is_empty(){continue;}if inventory.get(&original).is_none_or(|v|*v!=json!(actual)){return None;}all.extend(actual);}
+ for (form,recorded) in inventory{let actual=bank.original_candidates(form,lexical_pos,&cancel).ok()?.into_keys().collect::<BTreeSet<_>>();if *recorded!=json!(actual){return None;}all.extend(actual);}
+ if all!=BTreeSet::from([sense.to_owned()]){return None;}
+ let mut donors=Vec::new();let mut forms=BTreeSet::new();let mut author_sources=BTreeSet::from([s.source.clone()]);
+ for row in s.learning.source_semantic.observations.values(){
+  if row["ownerMeaningConfirmed"]!=true||row["languageModelRevision"]!=s.model["revision"]||row["meaning"]["act"]!="query"{continue;}
+  let(Some(original),Some(source),Some(confirmation))=(row["originalText"].as_str(),row["originalSource"].as_str(),row["confirmationSource"].as_str())else{continue;};
+  if source==confirmation||!registered_utterance(source)||!registered_utterance(confirmation)||author_sources.contains(source)||author_sources.contains(confirmation)||row["originalSha256"]!=asterion_store::persistence::hash(original.as_bytes()){continue;}
+  for prior in row["hypothesis"]["resolvedRoles"].as_array().into_iter().flatten(){
+   if prior["pointer"]!=role["pointer"]||prior["observedDependencyPath"]!=role["observedDependencyPath"]||prior["expectedDependencyPath"]!=role["expectedDependencyPath"]{continue;}
+   let Some(form)=prior["originalSurface"].as_str()else{continue;};let Some((a,b))=prior["sourceSpan"][0].as_u64().zip(prior["sourceSpan"][1].as_u64())else{continue;};if original.get(a as usize..b as usize)!=Some(form)||form.eq_ignore_ascii_case(current){continue;}
+   let prior_proof=&prior["sourceLexicalRelationEvidence"];
+   // A previous meaning proved from the original synset (or an exact
+   // unambiguous original form in that same concept) is a donor.
+   let prior_pos=prior["actualSourceRolePartOfSpeech"].as_str().unwrap_or(pos);if prior_pos!=pos{continue;}
+   let same_concept=prior_proof["synset"]==sense&&lexical_relation_valid(prior)||bank.original_candidates(form,lexical_pos,&cancel).ok().is_some_and(|v|v.len()==1&&v.contains_key(sense));
+   if !same_concept{continue;}if prior["value"]!=value{return None;}
+   if !forms.insert(form.to_lowercase()){continue;}author_sources.extend([source.to_owned(),confirmation.to_owned()]);donors.push(json!({"originalSource":source,"confirmationSource":confirmation,"originalForm":form,"actualOriginalFormSpan":[a,b],"actualOriginalSense":sense,"actualConfirmedLexicalValue":value,"actualConfirmedRole":prior["pointer"]}));break;
+  }
+ }
+ if donors.len()<2{return None;}Some(json!({"basis":"source-disjoint-original-concept-role-transfer/1","actualOriginalSense":sense,"actualOriginalCurrentLexicalRole":role,"actualIndependentlyOwnerConfirmedDonors":donors,"actualOriginalLearnedConceptRoleSharedByDistinctForms":true,"actualOriginalCurrentSourceNotFitted":true,"contextualRankingNotAuthority":true,"globalLexicalRuleEstablished":false,"independentGeneralLanguageQualified":false}))
+}
+fn complete_semantic_scope(row:&Value)->bool{
+ row["unrepresentedConstraints"].as_array().is_some_and(Vec::is_empty)&&row["resolvedRoles"].as_array().is_some_and(|roles|!roles.is_empty()&&roles.iter().all(|role|role["expectedDependencyPath"]==role["observedDependencyPath"]))
+}
 fn confirmed_lexical_roles(s:&Interaction,proof:&Value)->Option<Vec<Value>>{
     if proof["ownerConfirmable"]==true{return Some(vec![]);}
     if proof["ownerReviewablePartial"]!=true||!proof["unrepresentedConstraints"].as_array().is_some_and(Vec::is_empty){return None;}
@@ -268,7 +321,8 @@ fn confirmed_lexical_roles(s:&Interaction,proof:&Value)->Option<Vec<Value>>{
     for role in proof["resolvedRoles"].as_array()?{
         match role["basis"].as_str(){
             Some("original-acquired-form"|"original-acquired-lemma"|"reviewed-source-alias")=>continue,
-            Some("learned-lemma-hypothesis"|"learned-morphology-hypothesis")=>{},_=>return None,
+            Some("source-predicate-synset-hypothesis")=>{evidence.push(independent_source_concept_role(s,role)?);continue;}
+            Some("learned-lemma-hypothesis"|"learned-morphology-hypothesis"|"owner-confirmed-predicate")=>{},_=>return None,
         }
         let mut found=vec![];
         for row in s.learning.source_semantic.observations.values(){
@@ -276,7 +330,7 @@ fn confirmed_lexical_roles(s:&Interaction,proof:&Value)->Option<Vec<Value>>{
             let original=row["originalText"].as_str()?;let source=row["originalSource"].as_str()?;let confirmation=row["confirmationSource"].as_str()?;
             if source==confirmation||!registered_utterance(source)||!registered_utterance(confirmation)||row["originalSha256"]!=asterion_store::persistence::hash(original.as_bytes()){continue;}
             for previous in row["hypothesis"]["resolvedRoles"].as_array().into_iter().flatten(){
-                if previous["originalSurface"]!=role["originalSurface"]||previous["pointer"]!=role["pointer"]||previous["observedDependencyPath"]!=role["observedDependencyPath"]{continue;}
+                if previous["originalSurface"]!=role["originalSurface"]||previous["pointer"]!=role["pointer"]||previous["observedDependencyPath"]!=role["observedDependencyPath"]||previous["sourceSpan"][0].as_u64().zip(previous["sourceSpan"][1].as_u64()).and_then(|(a,b)|original.get(a as usize..b as usize))!=previous["originalSurface"].as_str(){continue;}
                 if previous["value"]!=role["value"]{return None;}
                 found.push(json!({"originalSource":source,"confirmationSource":confirmation,"originalSurface":role["originalSurface"],"semanticRole":role["pointer"],"lexicalValue":role["value"],"originalRoleConfirmed":true,"morphologyGeneralizationEstablished":false}));
             }
@@ -292,7 +346,7 @@ fn independently_assessed_query(s:&Interaction,proof:&Value)->Option<Vec<Value>>
         bank.frames.iter().any(|frame|proof["frame"]==frame.id&&frame.source_roots.iter().any(|root|admitted.contains(root)))
     });
     let exact=proof["resolvedRoles"].as_array().is_some_and(|roles|!roles.is_empty()&&roles.iter().all(|role|role["expectedDependencyPath"]==role["observedDependencyPath"]));
-    if !learned||!exact||meaning["act"]!="query"||!admissible(proof)||!evidence_valid(s,proof){return None;}
+    if !learned||!exact||!matches!(meaning["act"].as_str(),Some("query"|"count-query"|"alternative-query"))||!admissible(proof)||!evidence_valid(s,proof){return None;}
     confirmed_lexical_roles(s,proof)
 }
 /// A learned construction can be reused for a separate, exact original
@@ -304,7 +358,7 @@ pub(super) fn independent_read_only_clause(s:&Interaction,original:&str,hypothes
     let Some(rows)=hypotheses["jointHypotheses"].as_array()else{return Ok(None);};let mut meanings=BTreeSet::new();let mut qualified=None;
     for reading in rows.iter().filter(|row|admissible(row)&&evidence_valid(s,row)){
         let evidence=independently_assessed_query(s,reading);
-        if evidence.is_some()||reading["ownerConfirmable"]==true{meanings.insert(digest("control.source-semantic-choice-meaning",&reading["meaningHypothesis"])?);}
+        if evidence.is_some()||complete_semantic_scope(reading)||reading["ownerConfirmable"]==true{meanings.insert(digest("control.source-semantic-choice-meaning",&reading["meaningHypothesis"])?);}
         if let Some(evidence)=evidence{qualified=Some((reading,evidence));}
     }
     if meanings.len()!=1{return Ok(None);}let Some((proof,lexical_evidence))=qualified else{return Ok(None);};
@@ -319,8 +373,8 @@ pub(super) fn offer_review_only(s:&mut Interaction,hypotheses:&Value)->Result<bo
 pub(super) fn offer_review_with_invariance(s:&mut Interaction,hypotheses:&Value,grant:&Value,cancel:&AtomicBool)->Result<bool,String>{
  let mut rows=vec![];let mut ambiguous=Value::Null;
  if hypotheses["schema"]=="asterion.control.dependency-semantic-hypotheses/1"&&valid_frame_revision(s,&hypotheses["frameRevision"])&&hypotheses["originalSha256"]==asterion_store::persistence::hash(s.text.as_bytes())&&hypotheses["meaningEstablished"]==false{
-  let complete=hypotheses["jointHypotheses"].as_array().into_iter().flatten().filter(|r|r["ownerConfirmable"]==true&&admissible(r)&&evidence_valid(s,r)).collect::<Vec<_>>();
-  if (2..=16).contains(&complete.len()){
+  let complete=hypotheses["jointHypotheses"].as_array().into_iter().flatten().filter(|r|complete_semantic_scope(r)&&admissible(r)&&evidence_valid(s,r)).collect::<Vec<_>>();
+  if complete.len()>=2{
    for proof in complete{let Some(evidence)=independently_assessed_query(s,proof)else{rows.clear();break;};rows.push(json!({"meaning":proof["meaningHypothesis"],"independentlyAssessedFrame":true,"sourceSemanticHypothesis":proof,"ownerConfirmedLexicalRoleEvidence":evidence,"surfaceReplayed":false}));}
    if rows.len()>=2{if let Some(mut assessment)=semantic_choice::assess_acquired_read_only(s,&rows,grant,cancel)?{if assessment["invariantAnswerDelivered"]==true{return Ok(true);}ambiguous=std::mem::take(&mut assessment);}}
   }
@@ -337,9 +391,9 @@ fn offer_with_admission(s:&mut Interaction,hypotheses:&Value,allow_independent_a
         hypotheses["originalSha256"]!=asterion_store::persistence::hash(s.text.as_bytes())||hypotheses["meaningEstablished"]!=false{return Ok(false);}
     let Some(readings)=hypotheses["jointHypotheses"].as_array()else{return Ok(false);};
     let mut meanings=BTreeSet::new();let mut choices=vec![];let mut sources=BTreeSet::from([s.source.clone()]);
-    let complete=readings.iter().any(|row|row["ownerConfirmable"]==true&&admissible(row)&&evidence_valid(s,row));
+    let complete=readings.iter().any(|row|complete_semantic_scope(row)&&admissible(row)&&evidence_valid(s,row));
     let best_partial=readings.iter().filter(|row|admissible(row)&&evidence_valid(s,row)).filter_map(|row|row["jointScore"].as_i64()).max();
-    for reading in readings.iter().filter(|row|admissible(row)&&evidence_valid(s,row)&&(if complete{row["ownerConfirmable"]==true}else{row["jointScore"].as_i64()==best_partial})){
+    for reading in readings.iter().filter(|row|admissible(row)&&evidence_valid(s,row)&&(if complete{complete_semantic_scope(row)}else{row["jointScore"].as_i64()==best_partial})){
         let meaning=&reading["meaningHypothesis"];let pin=digest("control.source-semantic-choice-meaning",meaning)?;
         if !meanings.insert(pin.clone()){continue;}
         sources.extend(reading["sourceRoots"].as_array().into_iter().flatten().chain(reading["sourceWorks"].as_array().into_iter().flatten()).filter_map(Value::as_str).map(str::to_owned));

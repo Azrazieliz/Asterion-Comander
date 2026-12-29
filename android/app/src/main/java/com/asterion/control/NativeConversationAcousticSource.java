@@ -35,7 +35,15 @@ final class NativeConversationAcousticSource {
                     .put("actualForegroundSourceLease",lease).put("actualCanonicalConversationScopeSha256",scope)
                     .put("actualForegroundPcmCaptureReceipt",capture).put("actualNativeSpeechRecognitionCandidateReceipt",candidate)
                     .put("newMicrophoneOrScreenCaptureAuthorized",false).put("durableAudioOrConversationRetentionAuthorized",false);
-                if(visual){String raster=original.getJSONArray("reviewedSources").getJSONObject(0).getString("sourceRoot");String packet=original.getString("sourcePacketLease");if(!raster.startsWith("reviewed-image:")||!ElysiumScreenUnderstanding.sourcePacketLeaseCurrent(original.getString("conversation_id"),packet))return;body.put("actualVisualSourcePacketLease",packet).put("actualOriginalVisualRasterRoot",raster);}
+                if(visual){
+                    String packet=original.getString("sourcePacketLease"),conversation=original.getString("conversation_id");if(!ElysiumScreenUnderstanding.sourcePacketLeaseCurrent(conversation,packet))return;
+                    boolean noScreen=original.optBoolean("actualForegroundConversationWithoutVisualCapture"),anchored=original.optBoolean("actualAnchoredForegroundConversation")||noScreen;org.json.JSONArray sources=original.getJSONArray("reviewedSources");
+                    if(anchored){JSONObject anchor=sources.getJSONObject(0);if(!ElysiumScreenUnderstanding.foregroundConversationCurrent(conversation,anchor))return;
+                        body.put("actualAnchoredForegroundSourcePacketLease",packet).put("actualOriginalForegroundConversationSourceRoot",anchor.getString("sourceRoot"));}
+                    if(!noScreen){String raster=sources.getJSONObject(anchored?1:0).getString("sourceRoot");if(!raster.startsWith("reviewed-image:"))return;
+                        body.put("actualVisualSourcePacketLease",packet).put("actualOriginalVisualRasterRoot",raster);}
+                    else if(!ElysiumScreenUnderstanding.noActiveVisualAttachment(conversation))return;
+                }
                 JSONObject result=new JSONObject().put("actualOriginalSource",root).put("actualOriginalObjective",goal)
                     .put("actualInvocation",id).put("handle",recognition.nativeSource().handle()).put("epoch",recognition.nativeSource().epoch()).put("source",body);
                 invocation=id;source=root;objective=goal;envelope=result;

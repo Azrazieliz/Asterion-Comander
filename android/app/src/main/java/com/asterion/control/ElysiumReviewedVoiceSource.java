@@ -9,7 +9,7 @@ import java.util.Set;
  * turn. PCM is never retained here. The accepted local model's text is a
  * recognition candidate, not an independent transcription of what was said. */
 final class ElysiumReviewedVoiceSource {
-    private static final String SCHEMA="asterion.control.elysium-reviewed-live-voice-source/1", VOICE_ONLY="asterion.control.elysium-reviewed-foreground-voice-source/2";
+    private static final String SCHEMA="asterion.control.elysium-reviewed-live-voice-source/1", VOICE_ONLY="asterion.control.elysium-reviewed-foreground-voice-source/2", ATTACHED="asterion.control.elysium-reviewed-attached-voice-source/3";
     private ElysiumReviewedVoiceSource(){}
     private static String hash(String text)throws Exception{return NexusLibraryProtocol.hash(text.getBytes(StandardCharsets.UTF_8));}
     private static boolean pin(String value){return value!=null&&value.matches("[a-f0-9]{64}");}
@@ -19,16 +19,22 @@ final class ElysiumReviewedVoiceSource {
     static JSONObject source(NativeVoiceMicrophone.AcceptedPcmReceipt r,String text,String utteranceRoot,String originalRoot,long frozenElapsed,long generation,int width,int height,String nativeRevision)throws Exception{return source(r,text,utteranceRoot,originalRoot,frozenElapsed,generation,width,height,nativeRevision,null);}
     static JSONObject source(NativeVoiceMicrophone.AcceptedPcmReceipt r,String text,String utteranceRoot,String originalRoot,long frozenElapsed,long generation,int width,int height,String nativeRevision,JSONObject previousInterruption)throws Exception{return source(r,text,utteranceRoot,originalRoot,frozenElapsed,generation,width,height,nativeRevision,previousInterruption,null);}
     static JSONObject source(NativeVoiceMicrophone.AcceptedPcmReceipt r,String text,String utteranceRoot,String originalRoot,long frozenElapsed,long generation,int width,int height,String nativeRevision,JSONObject previousInterruption,JSONObject presentDemand)throws Exception{
+        return source(r,text,utteranceRoot,originalRoot,frozenElapsed,generation,width,height,nativeRevision,previousInterruption,presentDemand,null,-1,null);
+    }
+    static JSONObject source(NativeVoiceMicrophone.AcceptedPcmReceipt r,String text,String utteranceRoot,String originalRoot,long frozenElapsed,long generation,int width,int height,String nativeRevision,JSONObject previousInterruption,JSONObject presentDemand,String foregroundRoot,long foregroundOpened,String attachmentRoot)throws Exception{
         if(r==null||text==null||text.isBlank())return null;
         JSONObject pcm=pcmReceipt(r),recognition=recognitionReceipt(r,text,utteranceRoot,nativeRevision,pcm);
         if(previousInterruption!=null&&validInterruption(previousInterruption,pcm))recognition.put("actualPreviousReplyDeliveryInterruption",previousInterruption);
-        boolean noScreen=originalRoot!=null&&originalRoot.matches("reviewed-elysium-presence:[a-f0-9]{64}");
+        boolean noScreen=originalRoot!=null&&originalRoot.matches("reviewed-elysium-presence:[a-f0-9]{64}"),attached=!noScreen&&foregroundRoot!=null&&attachmentRoot!=null;
         if(!noScreen&&presentDemand!=null&&validPresentDemand(presentDemand,pcm,recognition))recognition.put("actualNativePresentPerceptionObserverDemand",presentDemand);
-        JSONObject body=new JSONObject().put("schema",noScreen?VOICE_ONLY:SCHEMA).put("actualForegroundPcmCaptureReceipt",pcm).put("actualNativeSpeechRecognitionCandidateReceipt",recognition).put("newMicrophoneOrScreenCaptureAuthorized",false).put("durableAudioOrConversationRetentionAuthorized",false);
+        JSONObject body=new JSONObject().put("schema",noScreen?VOICE_ONLY:attached?ATTACHED:SCHEMA).put("actualForegroundPcmCaptureReceipt",pcm).put("actualNativeSpeechRecognitionCandidateReceipt",recognition).put("newMicrophoneOrScreenCaptureAuthorized",false).put("durableAudioOrConversationRetentionAuthorized",false);
         if(noScreen)body.put("actualForegroundConversationSourceRoot",originalRoot).put("actualForegroundConversationOpenedElapsedMs",frozenElapsed).put("actualNoScreenObservationSelected",true);
-        else body.put("reviewedFrozenOriginalRasterRoot",originalRoot).put("actualFrozenPreviewElapsedMs",frozenElapsed).put("actualCaptureGeneration",generation).put("actualNativeWidth",width).put("actualNativeHeight",height);
+        else{
+            body.put("reviewedFrozenOriginalRasterRoot",originalRoot).put("actualFrozenPreviewElapsedMs",frozenElapsed).put("actualCaptureGeneration",generation).put("actualNativeWidth",width).put("actualNativeHeight",height);
+            if(attached)body.put("actualForegroundConversationSourceRoot",foregroundRoot).put("actualForegroundConversationOpenedElapsedMs",foregroundOpened).put("actualReviewedVisualAttachmentSourceRoot",attachmentRoot).put("actualNoScreenObservationSelected",false);
+        }
         String serialized=body.toString(),digest=hash(serialized),root="reviewed-elysium-voice:"+digest;
-        JSONObject result=new JSONObject().put("sourceRoot",root).put("sourceRevision",digest).put("sourceSha256",digest).put("kind",noScreen?"local-voice-measurement":"local-preview-temporal-measurement").put("text",serialized).put("facts",new JSONArray().put(fact(root,"actual-pcm-source","preview_reviewed_foreground_pcm_capture_receipt",observedOnly(body),false)).put(fact(root,"conditional-recognition","preview_reviewed_native_speech_candidate_receipt",recognition,true)));
+        JSONObject result=new JSONObject().put("sourceRoot",root).put("sourceRevision",digest).put("sourceSha256",digest).put("kind",noScreen||attached?"local-voice-measurement":"local-preview-temporal-measurement").put("text",serialized).put("facts",new JSONArray().put(fact(root,"actual-pcm-source","preview_reviewed_foreground_pcm_capture_receipt",observedOnly(body),false)).put(fact(root,"conditional-recognition","preview_reviewed_native_speech_candidate_receipt",recognition,true)));
         if(!valid(result,originalRoot,Set.of(),utteranceRoot,text))throw new SecurityException("elysium_reviewed_voice_source_scope");return result;
     }
     static JSONObject pcmReceipt(NativeVoiceMicrophone.AcceptedPcmReceipt r)throws Exception{
@@ -97,8 +103,10 @@ final class ElysiumReviewedVoiceSource {
             if(!"local-voice-measurement".equals(source.optString("kind"))||!originalRoot.matches("reviewed-elysium-presence:[a-f0-9]{64}")||!originalRoot.equals(b.optString("actualForegroundConversationSourceRoot"))||!Boolean.TRUE.equals(b.opt("actualNoScreenObservationSelected"))||b.has("reviewedFrozenOriginalRasterRoot")||b.has("actualFrozenPreviewElapsedMs")||b.has("actualCaptureGeneration")||b.has("actualNativeWidth")||b.has("actualNativeHeight"))return false;
             scopeOpened=b.optLong("actualForegroundConversationOpenedElapsedMs",-1);if(b.getJSONObject("actualNativeSpeechRecognitionCandidateReceipt").has("actualNativePresentPerceptionObserverDemand"))return false;
         }else{
-            if(!"local-preview-temporal-measurement".equals(source.optString("kind"))||!SCHEMA.equals(b.optString("schema"))||!originalRoot.equals(b.optString("reviewedFrozenOriginalRasterRoot"))||b.optLong("actualCaptureGeneration",-1)<0||b.optInt("actualNativeWidth",0)<1||b.optInt("actualNativeHeight",0)<1)return false;
+            boolean attached=ATTACHED.equals(b.optString("schema"));
+            if(!(attached?"local-voice-measurement".equals(source.optString("kind")):"local-preview-temporal-measurement".equals(source.optString("kind"))&&SCHEMA.equals(b.optString("schema")))||!originalRoot.equals(b.optString("reviewedFrozenOriginalRasterRoot"))||b.optLong("actualCaptureGeneration",-1)<0||b.optInt("actualNativeWidth",0)<1||b.optInt("actualNativeHeight",0)<1)return false;
             scopeOpened=b.optLong("actualFrozenPreviewElapsedMs",-1);
+            if(attached&&(!b.optString("actualForegroundConversationSourceRoot").matches("reviewed-elysium-presence:[a-f0-9]{64}")||!b.optString("actualReviewedVisualAttachmentSourceRoot").matches("reviewed-elysium-presence:[a-f0-9]{64}")||b.optLong("actualForegroundConversationOpenedElapsedMs",-1)<0||b.optLong("actualForegroundConversationOpenedElapsedMs")>scopeOpened||!Boolean.FALSE.equals(b.opt("actualNoScreenObservationSelected"))))return false;
         }
         if(scopeOpened<0||!Boolean.FALSE.equals(b.opt("newMicrophoneOrScreenCaptureAuthorized"))||!Boolean.FALSE.equals(b.opt("durableAudioOrConversationRetentionAuthorized")))return false;
         JSONObject p=b.getJSONObject("actualForegroundPcmCaptureReceipt"),r=b.getJSONObject("actualNativeSpeechRecognitionCandidateReceipt");long frames=p.optLong("actualAcceptedPcmFrameCount",0),opened=p.optLong("actualCaptureOpenedElapsedMs",-1),first=p.optLong("actualFirstAcceptedChunkElapsedMs",-1),last=p.optLong("actualLastAcceptedChunkElapsedMs",-1),closed=p.optLong("actualCaptureClosedElapsedMs",-1),clockWitnesses=p.optLong("actualDeviceMonotonicClockWitnessCount",-1);

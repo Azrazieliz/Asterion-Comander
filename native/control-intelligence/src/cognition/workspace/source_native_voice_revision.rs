@@ -5,9 +5,11 @@ use super::*;
 /// Compare two exact foreground acoustic sources without inventing image
 /// identities for a conversation which never selected a screen.
 pub(super) fn same_foreground_scope(a:&Value,b:&Value)->bool{
- let schema="asterion.control.elysium-reviewed-foreground-voice-source/2";
- if a["schema"]==schema||b["schema"]==schema{
-  return a["schema"]==schema&&b["schema"]==schema&&a["actualNoScreenObservationSelected"]==true&&b["actualNoScreenObservationSelected"]==true&&["actualForegroundConversationSourceRoot","actualForegroundConversationOpenedElapsedMs"].iter().all(|k|!a[*k].is_null()&&a[*k]==b[*k]);
+ let anchored=|v:&Value|matches!(v["schema"].as_str(),Some("asterion.control.elysium-reviewed-foreground-voice-source/2"|"asterion.control.elysium-reviewed-attached-voice-source/3"));
+ if anchored(a)||anchored(b){
+  // Dialogue continuity crosses an explicitly changed visual attachment;
+  // this never establishes a same visual-source or physical-world scope.
+  return anchored(a)&&anchored(b)&&["actualForegroundConversationSourceRoot","actualForegroundConversationOpenedElapsedMs"].iter().all(|k|!a[*k].is_null()&&a[*k]==b[*k]);
  }
  ["actualCaptureGeneration","reviewedFrozenOriginalRasterRoot","actualFrozenPreviewElapsedMs","actualNativeWidth","actualNativeHeight"].iter().all(|k|!a[*k].is_null()&&a[*k]==b[*k])
 }

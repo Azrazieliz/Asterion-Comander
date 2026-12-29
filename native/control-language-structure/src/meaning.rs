@@ -194,12 +194,22 @@ fn bindings(model:&StructureModel,inventory:&LexicalIndex,slot:&Slot,original:&s
             let basis=match alias["kind"].as_str(){Some("source-predicate-hypothesis")=>"source-predicate-lemma-hypothesis",Some("source-predicate-synset-hypothesis")=>"source-predicate-synset-hypothesis",Some("owner-confirmed-predicate")=>"owner-confirmed-predicate",_=>continue};
             let Some((a,b))=span(&alias["sourceSpan"])else{continue;};let Some(surface)=original.get(a..b).filter(|v|alias["surface"]==*v)else{continue;};
             let Some(ids)=alias["sourceTokens"].as_array().filter(|v|v.len()==1)else{continue;};let Some(head)=ids[0].as_u64().map(|n|n as usize)else{continue;};
-            if token(nodes,head).is_none_or(|row|row["partOfSpeech"]!="VERB"||span(&row["byteSpan"])!=Some((a,b)))||alias["meaning"].as_str().is_none()||alias["sourceRoots"].as_array().is_none_or(Vec::is_empty){continue;}
-            // Never replace an actual acquired lexical binding with a new
-            // guess for the same source token.
-            if matches!(basis,"source-predicate-lemma-hypothesis"|"source-predicate-synset-hypothesis")&&result.values().any(|binding|binding.ids==vec![head]&&!matches!(binding.basis,"source-predicate-lemma-hypothesis"|"source-predicate-synset-hypothesis")){continue;}
+            if token(nodes,head).is_none_or(|row|coarse(row)!=slot.observed_pos||!matches!(row["partOfSpeech"].as_str(),Some("VERB"|"NOUN"|"ADJ"|"ADV"))||span(&row["byteSpan"])!=Some((a,b)))||alias["meaning"].as_str().is_none()||alias["sourceRoots"].as_array().is_none_or(Vec::is_empty){continue;}
+            // An exact acquired binding remains strongest for its own
+            // semantic value. A different original sense is a competing
+            // hypothesis, not a replacement of that known binding.
             let key=serde_json::to_string(&json!([alias["meaning"],[head]])).map_err(|e|e.to_string())?;
-            result.entry(key).or_insert(Binding{value:alias["meaning"].clone(),ids:vec![head],head,surface:surface.into(),span:(a,b),evidence:alias["sourceRoots"].clone(),basis,alias_fact_ids:vec![],morphology_evidence:Value::Null,lexical_relation_evidence:alias["sourceLexicalRelationEvidence"].clone()});
+            let proof=alias["sourceLexicalRelationEvidence"].clone();
+            let candidate=Binding{value:alias["meaning"].clone(),ids:vec![head],head,surface:surface.into(),span:(a,b),evidence:alias["sourceRoots"].clone(),basis,alias_fact_ids:vec![],morphology_evidence:Value::Null,lexical_relation_evidence:proof.clone()};
+            match result.entry(key){std::collections::btree_map::Entry::Vacant(slot)=>{slot.insert(candidate);},std::collections::btree_map::Entry::Occupied(mut old)=>{
+                if !proof.is_null(){
+                    // A sense proof is more informative than a bare
+                    // proposed lemma but cannot upgrade known surface
+                    // evidence to automatic contextual selection.
+                    if old.get().basis=="source-predicate-lemma-hypothesis"{old.insert(candidate);}
+                    else if old.get().lexical_relation_evidence.is_null(){old.get_mut().lexical_relation_evidence=proof;}
+                }
+            }}
         }
     }
     Ok(result.into_values().collect())
@@ -262,9 +272,9 @@ fn joint_hypotheses(model:&StructureModel,bank:&Bank,language_model:&Value,origi
             let mut meaning=frame.template.clone();let mut resolved=vec![];let mut all_exact=true;let mut all_source_grounded=true;
             for (slot_index,&choice)in state.choices.iter().enumerate(){let slot=&frame.slots[slot_index];let binding=&lists[slot_index][choice];
                 let destination=meaning.pointer_mut(&slot.pointer).ok_or("E_SEMANTIC_FRAME: joint template changed")?;*destination=binding.value.clone();
-                all_exact&=binding.basis=="original-acquired-form";all_source_grounded&=matches!(binding.basis,"original-acquired-form"|"original-acquired-lemma"|"reviewed-source-alias"|"owner-confirmed-predicate");
+                all_exact&=binding.basis=="original-acquired-form";all_source_grounded&=matches!(binding.basis,"original-acquired-form"|"original-acquired-lemma"|"reviewed-source-alias");
                 let observed=path(nodes,state.predicate,binding.head).unwrap_or_default();
-                let mut role=json!({"pointer":slot.pointer,"sourceTokens":binding.ids,"sourceSpan":[binding.span.0,binding.span.1],"originalSurface":binding.surface,"value":binding.value,"basis":binding.basis,"lexicalEvidence":binding.evidence,"aliasFactIds":binding.alias_fact_ids,"morphologyEvidence":binding.morphology_evidence,"expectedDependencyPath":slot.path,"observedDependencyPath":observed});
+                let mut role=json!({"pointer":slot.pointer,"sourceTokens":binding.ids,"sourceSpan":[binding.span.0,binding.span.1],"originalSurface":binding.surface,"value":binding.value,"basis":binding.basis,"lexicalEvidence":binding.evidence,"aliasFactIds":binding.alias_fact_ids,"morphologyEvidence":binding.morphology_evidence,"expectedDependencyPath":slot.path,"observedDependencyPath":observed,"actualSourceRoleCategory":slot.category,"actualSourceRolePartOfSpeech":slot.observed_pos});
                 if !binding.lexical_relation_evidence.is_null(){role["sourceLexicalRelationEvidence"]=binding.lexical_relation_evidence.clone();}resolved.push(role);
             }
             // Functional words must have actual original witnesses. In
@@ -279,12 +289,18 @@ fn joint_hypotheses(model:&StructureModel,bank:&Bank,language_model:&Value,origi
                 if current!=required{continue;}
             }
             let owner_confirmable=all_source_grounded&&unrepresented.is_empty();
-            let candidate=json!({"frame":frame.id,"meaningHypothesis":meaning,"resolvedRoles":resolved,"unrepresentedConstraints":unrepresented,
+            let contextual=resolved.iter().filter_map(|r|{let proof=&r["sourceLexicalRelationEvidence"];if proof["actualContextualRankingAvailableForAllOriginalLemmas"]!=true{return None;}let rank=proof["sourceContextualSense"]["rank"].as_u64()?;let count=proof["sourceContextualSense"]["originalSenseCount"].as_u64()?;if rank==0||count==0||rank>count{return None;}Some(json!({"sourceTokens":r["sourceTokens"],"candidateSynset":proof["synset"],"originalWithinLexemeRank":rank,"originalInventoryCount":count,"actualContextRankPenalty":rank.saturating_sub(1).saturating_mul(1024)/count,"actualOrderingOnly":true}))}).collect::<Vec<_>>();
+            let penalty=if contextual.is_empty(){u64::MAX}else{contextual.iter().filter_map(|r|r["actualContextRankPenalty"].as_u64()).sum::<u64>()/contextual.len()as u64};
+            let candidate=json!({"actualContextualSourceRoleOrdering":contextual,"actualContextualSourceRoleOrderingPenalty":penalty,"actualContextualOrderingNotSemanticQualification":true,"frame":frame.id,"meaningHypothesis":meaning,"resolvedRoles":resolved,"unrepresentedConstraints":unrepresented,
                 "jointScore":state.score,"allRolesBound":true,"actualFitDerivedComposedRoleFrame":composed,"actualComposedFrameIndependentlyQualifiedInBank":composed&&bank.independent_selection["independentTransferPassed"]==true,"originalLexicalFormsExact":all_exact,"allLexicalValuesSourceGrounded":all_source_grounded,"ownerConfirmable":owner_confirmable,"ownerReviewablePartial":true,"independentOriginalSurfaceReplay":false,
                 "sourceWorks":frame.source_works,"sourceRoots":frame.source_roots,"semanticMeaningEstablished":false,"worldFactsAsserted":false,"externalEffectsAuthorized":false});
-            let key=serde_json::to_string(&candidate["meaningHypothesis"]).map_err(|e|e.to_string())?;
+            // Equal normalized atoms do not erase different source role
+            // occurrences or negation/context coverage. Compact only
+            // equivalent original structural bindings, not all meanings.
+            let scope= candidate["resolvedRoles"].as_array().into_iter().flatten().map(|r|json!([r["pointer"],r["sourceTokens"],r["sourceSpan"],r["value"],r["observedDependencyPath"],r["expectedDependencyPath"]])).collect::<Vec<_>>();
+            let key=serde_json::to_string(&json!([candidate["meaningHypothesis"],scope,candidate["unrepresentedConstraints"]])).map_err(|e|e.to_string())?;
             if out.get(&key).is_none_or(|old|candidate["ownerConfirmable"]==true&&old["ownerConfirmable"]!=true||
-                candidate["ownerConfirmable"]==old["ownerConfirmable"]&&candidate["jointScore"].as_i64()>old["jointScore"].as_i64()){
+                candidate["ownerConfirmable"]==old["ownerConfirmable"]&&(candidate["jointScore"].as_i64()>old["jointScore"].as_i64()||candidate["jointScore"]==old["jointScore"]&&candidate["actualContextualSourceRoleOrderingPenalty"].as_u64()<old["actualContextualSourceRoleOrderingPenalty"].as_u64())){
                 let bytes=(serde_json::to_vec(&candidate).map_err(|e|e.to_string())?.len()as u64).saturating_mul(4);
                 let old=out.get(&key).map(|value|serde_json::to_vec(value).map(|v|(v.len()as u64).saturating_mul(4))).transpose().map_err(|e|e.to_string())?.unwrap_or(0);
                 result_bytes=result_bytes.saturating_sub(old).saturating_add(bytes);
@@ -294,7 +310,7 @@ fn joint_hypotheses(model:&StructureModel,bank:&Bank,language_model:&Value,origi
         }
     }
     let mut result=out.into_values().collect::<Vec<_>>();
-    result.sort_by(|a,b|b["ownerConfirmable"].as_bool().cmp(&a["ownerConfirmable"].as_bool()).then(b["jointScore"].as_i64().cmp(&a["jointScore"].as_i64())));Ok(result)
+    result.sort_by(|a,b|b["ownerConfirmable"].as_bool().cmp(&a["ownerConfirmable"].as_bool()).then(b["jointScore"].as_i64().cmp(&a["jointScore"].as_i64())).then(a["actualContextualSourceRoleOrderingPenalty"].as_u64().cmp(&b["actualContextualSourceRoleOrderingPenalty"].as_u64())));Ok(result)
 }
 /// Fit arbitrary original meaning graphs and independently compare held
 /// semantic readings. Failed transfer remains a hypothesis, never activation.
