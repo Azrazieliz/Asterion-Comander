@@ -829,7 +829,7 @@ fn document_open_reading_inner(text:&str,source:&str,model:&Value,knowledge:Opti
   if temporary.phase!="interpret"||m["act"]!="rule"||m["openSourceAdmission"]["completeSourceCoverage"]!=true||m["openSourceAdmission"]["rangeRestricted"]!=true{return Ok(None);}
   let premises:Vec<Atom>=decode(&m["premises"],"original document conditional premises")?;let conclusion:Atom=decode(&m["conclusion"],"original document conditional conclusion")?;
   if premises.is_empty(){return Ok(None);}
-  return Ok(Some(json!({"meaning":{"act":"rule","premises":premises,"conclusion":conclusion},"sourceRoleEvidence":temporary.interpretations,"actualSource":source,"sharedStructuralInterpreter":true,"externalEffectsAuthorized":false,"sourceTruthIndependentlyEstablished":false})));
+  return Ok(Some(json!({"meaning":{"act":"rule","premises":premises,"conclusion":conclusion},"sourceRoleEvidence":temporary.interpretations,"actualSource":source,"sharedStructuralInterpreter":true,"actualCompleteOriginalSourceConditionalRuleCoverage":true,"actualOriginalSourceConditionalRuleRangeRestricted":true,"actualOriginalConditionalSourceTextSha256":asterion_store::persistence::hash(text.as_bytes()),"actualOriginalConditionalNativeModelIdentity":asterion_store::persistence::hash(model.to_string().as_bytes()),"actualOriginalConditionalStructuralAdmission":m["openSourceAdmission"],"externalEffectsAuthorized":false,"sourceTruthIndependentlyEstablished":false})));
  }
  if !want_query{if let Some(mut reading)=dialogue::document_grounded_statement(&temporary,text,cancel)?{reading["actualSource"]=json!(source);return Ok(Some(reading));}}
  let structure=control_language_structure::embedded::model(memory)?;
@@ -2687,6 +2687,8 @@ pub fn execute_cancelable(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
     let hypothesis_budget=limit.saturating_sub(s.total_work-before).min(8192);dialogue::general_hypothesis_observe(&mut s,&grant,hypothesis_budget,cancel);
     let portfolio_budget=limit.saturating_sub(s.total_work-before).min(32768);dialogue::portfolio_observe(&mut s,&grant,portfolio_budget,cancel);
     dialogue::conversation_graph_observe(&mut s);
+    let mut audio_context_grant=grant.clone();audio_context_grant["work"]=json!(limit.saturating_sub(s.total_work-before));
+    if let Err(error)=source_elysium_av_context::retain_ordinary_foreground_audio_context(&mut s,&audio_context_grant,cancel){if error.starts_with("E_CANCELLED"){return Err(error);}}
     meaning_context::observe(&mut s,&grant,cancel);
     let investigation_budget=limit.saturating_sub(s.total_work-before).min(8192);let _=autonomous_goal_dialogue::observe_conceptual_investigation(&mut s,cancel,investigation_budget);
     dialogue::source_revision_observe(&mut s);

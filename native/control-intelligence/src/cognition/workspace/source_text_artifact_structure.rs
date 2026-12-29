@@ -86,7 +86,12 @@ pub(super) fn project(root:&str,sha:&str,digest:&str,source:&str,out:&mut Record
  let cached=if let Some(atoms)=retained_by_span.get(&(lo,hi)){Some(Some(json!({"meaning":{"act":"assert","atoms":atoms},"actualExactCurrentSourceQualifiedPartialRoleReadReused":true})))}else{crate::cognition::workspace::cached_original_document_reading(text,root,model,memory)};
  let reading=if let Some(row)=cached{reused+=1;row}else if memory>=control_language_structure::embedded::required_memory()&&work>=estimate{work-=estimate;parsed+=1;match crate::cognition::workspace::document_open_reading(text,root,model,None,false,memory,c){Ok(v)=>v,Err(e)if e.starts_with("E_CANCELLED")=>return Err(e),Err(_)=>None}}else{None};
  // A source rule must not become an unconditional two-entity claim.
- if reading.as_ref().is_some_and(|r|r["meaning"]["act"]=="rule"){pending.push(json!({"actualOriginalSourceByteSpan":proof(source,lo,hi),"actualNativeConditionalSourceReading":true,"visualUnconditionalRelationNotAsserted":true}));continue;}
+ if let Some(r)=reading.as_ref().filter(|r|r["meaning"]["act"]=="rule"){
+  let qualified=r["actualCompleteOriginalSourceConditionalRuleCoverage"]==true&&r["actualOriginalSourceConditionalRuleRangeRestricted"]==true&&r["actualOriginalConditionalSourceTextSha256"].as_str()==Some(hash(text).as_str())&&r["actualOriginalConditionalNativeModelIdentity"].as_str()==Some(hash(&model.to_string()).as_str())&&r["actualSource"].as_str()==Some(root)&&r["actualOriginalConditionalStructuralAdmission"]["completeSourceCoverage"]==true&&r["actualOriginalConditionalStructuralAdmission"]["rangeRestricted"]==true;
+  if qualified{let mut a=base.clone();a["actualSourceByteSpanWitness"]=proof(source,lo,hi);a["actualOriginalNativeConditionalSourceRuleReceipt"]=r.clone();a["actualSourceConditionalRuleNotAssertedAsObservedTruth"]=json!(true);out.observation(root,&format!("{root}:native-prose-conditional-clause:{lo}:{hi}"),&scope,None,&[],"exact-selected-original-prose-conditional-clause",None,Some(text),a);attributed+=1;}
+  else{pending.push(json!({"actualOriginalSourceByteSpan":proof(source,lo,hi),"actualNativeConditionalSourceReading":true,"actualSourceConditionalRangeScopeUnresolved":true,"visualUnconditionalRelationNotAsserted":true}));}
+  continue;
+ }
  let mut stable=reading.as_ref().map(|r|role_atoms(&r["meaning"]).into_iter().collect::<BTreeSet<_>>()).unwrap_or_default();
  let shared_reading=!stable.is_empty();
  // A complete n-ary native event is projected as its own exact source

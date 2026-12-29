@@ -110,6 +110,8 @@ pub(super) fn retained_visual_experience_roots(s:&Interaction)->BTreeSet<String>
 pub(super) fn surviving_visual_experience(s:&Interaction,removed:&BTreeSet<String>)->Vec<(&'static str,Value)>{source_unified_scene::surviving_visual_experience(s,removed)}
 
 pub(super) fn owner_role_concept_anchors(s:&Interaction)->Vec<Value>{source_unified_scene::owner_role_concept_anchors(s)}
+pub(super) fn foreground_audio_scene(s:&Interaction,root:&str,grant:&Value,c:&AtomicBool)->Result<Value,String>{source_unified_scene::foreground_audio_scene(s,root,grant,c)}
+pub(super) fn remember_foreground_audio(s:&mut Interaction,state:&Value){source_unified_scene::remember_foreground_audio(s,state)}
 pub(super) fn remember_unified_scene(s:&mut Interaction,state:&Value){source_open_perceptual_concept::remember(s,&state["actualSharedOriginalSourceOpenConceptContext"]);source_perceptual_semantic_propositions::remember(s,&state["actualSharedOriginalSourceNativeSemanticPropositionContext"]);source_unlabeled_event_relations::remember(s,&state["actualSharedOriginalSourceUnlabeledEventRelations"]);source_unified_scene::remember(s,state)}
 /// Same scene cognition for a reviewed live/ordinary source without
 /// rerunning all independent long-form observer interpretations.

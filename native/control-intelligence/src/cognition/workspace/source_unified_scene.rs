@@ -411,6 +411,28 @@ pub(super) fn analyze(s:&Interaction,g:&Graph,goal:&Value,objective:&str,grant:&
  let mut state=source_scene_state_resource::fit(state,grant["memoryBytes"].as_u64().unwrap_or(64<<20),c)?;
  state["actualCanonicalMeaningGraphProof"]=if state["actualOriginalSourceSceneResourceProjectionIncomplete"]==true{json!({"status":"original-source-scope-resource-deferred","actualOriginalPartialProjectedEvidenceRetained":true,"actualWholeSceneProofCompletenessEstablished":false,"physicalWorldTruthEstablished":false})}else{super::super::meaning_context::canonical_scene_proof(s,&state).unwrap_or_else(|_|json!({"status":"source-graph-proof-unresolved","physicalWorldTruthEstablished":false}))};Ok(state)
 }
+/// Ordinary accepted foreground audio needs the same perceptual evidence
+/// graph even when the owner deliberately selected no image. Admit actual
+/// microphone capture/clock and native conditional revision evidence using
+/// the common scene machinery, without running unrelated visual solvers or
+/// interpreting an audio envelope as a picture, word timestamp or speaker.
+pub(super) fn foreground_audio_scene(s:&Interaction,current:&str,grant:&Value,c:&AtomicBool)->Result<Value,String>{
+ if s.evidence.original_image_facts().next().is_some()||s.evidence.foreground_conversation_without_screen(s.time).is_none(){return Ok(Value::Null);}
+ stop(c)?;let mut scene=Scene::new(grant);let goal=json!({"actualSameLeaseVoiceAndVisualSourceContext":{"actualVoiceSourceRoot":current}});let multimodal=source_unified_multimodal::admit(&mut scene,s,&goal,grant,c)?;
+ let Some(envelope)=scene.occurrences.values().find(|o|o.source_root==current&&o.observation_kind=="reviewed-foreground-accepted-audio-envelope").map(|o|o.id.clone())else{return Ok(Value::Null);};
+ let voice_revision=source_voice_semantic_revision::analyze(&mut scene,s,grant,c)?;
+ let mut selected=BTreeSet::from([envelope.clone()]);let mut relevant=BTreeSet::new();for id in multimodal["actualExplicitOwnerReplyInterruptionRelationIds"].as_array().into_iter().flatten().filter_map(Value::as_str).chain(multimodal["actualSuccessiveForegroundCaptureContexts"].as_array().into_iter().flatten().filter_map(|r|r["actualSourceRelationId"].as_str())){
+  let Some(relation)=scene.relations.get(id)else{continue;};if relation.from==envelope||relation.to==envelope{selected.insert(relation.from.clone());selected.insert(relation.to.clone());relevant.insert(id.to_owned());}
+ }
+ // Include the actual current accepted energy span witnesses as source
+ // parts, not speech segmentation. Their immutable original audio and the
+ // owner-selected foreground clock both survive as proof dependencies.
+ for(id,relation)in &scene.relations{if relation.from==envelope&&relation.relation==RelationKind::SourcePart{selected.insert(relation.to.clone());relevant.insert(id.clone());}}
+ let mut roots=scene.occurrences.values().map(|o|o.source_root.clone()).collect::<BTreeSet<_>>();for r in scene.occurrences.values().flat_map(|o|o.source_facts.iter()).chain(scene.relations.values().flat_map(|r|r.source_facts.iter())){match r{SourceRef::OriginalFact{source_root,..}|SourceRef::SelectedArtifactSpan{source_root,..}=>{roots.insert(source_root.clone());}}}
+ let state=json!({"schema":"asterion.control.native-unified-perceptual-scene/1","actualSourceRoots":roots,"occurrences":scene.occurrences,"relations":scene.relations,"conceptCandidates":scene.concepts,"semanticHypotheses":scene.hypotheses,"actualMultimodalSourceUpdate":multimodal,"actualSourceScopedVoiceSemanticRevision":voice_revision,"actualDeferredSourceRelationCount":scene.deferred_relation_count,"actualDeferredSourceRoleConceptCount":scene.deferred_concept_count,"objectiveInterpretation":{"selectedOccurrenceIds":selected,"actualRelevantRelationIds":relevant,"actualCurrentAcceptedVoiceOccurrenceId":envelope,"actualOriginalAudioContextNotIndependentObjectiveProof":true},"actualNativeCanonicalSourceStageAgenda":{"actualAudioOnlyForegroundProjection":true,"unrelatedVisualAnalysisNotActivated":true},"actualOrdinarySharedPerceptualSourceAcquisition":{"actualReviewedVisualSourcePresent":false,"actualReviewedForegroundAudioSourcePresent":true,"actualOriginalForegroundAudioSourceRoot":current,"actualOrdinaryMeaningRetainedWithoutVisualInference":true},"physicalWorldTruthEstablished":false,"newCaptureOrExecutionAuthorized":false});drop(scene);
+ source_scene_state_resource::fit(state,grant["memoryBytes"].as_u64().unwrap_or(64<<20),c)
+}
+pub(super) fn remember_foreground_audio(s:&mut Interaction,state:&Value){if state["schema"]=="asterion.control.native-unified-perceptual-scene/1"&&state["actualNativeCanonicalSourceStageAgenda"]["actualAudioOnlyForegroundProjection"]==true&&state["actualOriginalSourceSceneResourceProjectionIncomplete"]!=true{source_voice_semantic_revision::remember(s,state);}}
 /// Ephemeral canonical scene from current native observer candidate projections.
 /// The same source geometry, role hypotheses, relation proof and joint solver
 /// are used; no Interaction, host evidence admission, persistent memory, or

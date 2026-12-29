@@ -151,6 +151,17 @@ pub(super) fn statements(result:&Value,include_acoustic:bool)->Vec<String>{
  if let Some(r)=result["actualCandidateSpokenAndVisualOcrReferentAgreements"].as_array().and_then(|r|r.first()){if let Some(t)=text_candidate(&r["actualVisualOcrCandidate"]){let matches=r["exactCandidateLexicalOverlapWithNativeRecognition"].as_array().into_iter().flatten().filter_map(Value::as_str).collect::<Vec<_>>().join(", ");text.push(format!("The native recognition candidate and an actual sampled screen OCR candidate ‘{t}’ share {matches}. That makes it a plausible reference, not verified speech or a confirmed control identity."));}}
  if result["actualResourceDeferredOriginalPreviewContextCount"].as_u64().unwrap_or(0)+result["actualResourceDeferredOriginalAggregateIntervalCount"].as_u64().unwrap_or(0)+result["actualResourceDeferredOriginalOcrRoleComparisons"].as_u64().unwrap_or(0)>0{text.push("Additional same-lease source context remains resource-deferred; this does not establish that no other relevant observation exists.".into());}text
 }
+/// Ordinary spoken interaction always admits its actual accepted acoustic
+/// context into the common working scene, even with no selected image. This
+/// is a selective terminal context refinement, not a specialist response or
+/// a new objective. The exact original ordinary meaning remains unchanged.
+pub(super) fn retain_ordinary_foreground_audio_context(s:&mut Interaction,grant:&Value,c:&AtomicBool)->Result<(),String>{
+ if !matches!(s.phase.as_str(),"done"|"blocked")||!s.answers.is_object()||s.answers["actualNativeUnifiedVisualScene"].is_object()||s.answers["sharedVisualGoalEvidence"]["actualNativeUnifiedVisualScene"].is_object()||s.evidence.foreground_conversation_without_screen(s.time).is_none(){return Ok(());}
+ let delivery=meaning_context::current_voice_delivery(s)?;let Some(root)=delivery["actualVoiceSourceRoot"].as_str()else{return Ok(());};let root=root.to_owned();
+ let memory=grant["memoryBytes"].as_u64().unwrap_or(64<<20);let work=grant["work"].as_u64().unwrap_or(0)/8;if work<64||memory<1<<20{return Ok(());}let local=json!({"memoryBytes":memory/4,"work":work});
+ let result=super::visual_context_graph::foreground_audio_scene(s,&root,&local,c);s.total_work=s.total_work.saturating_add(work);let state=result?;if state.is_object(){super::visual_context_graph::remember_foreground_audio(s,&state);s.answers["actualNativeUnifiedVisualScene"]=state;}
+ Ok(())
+}
 const PENDING_VISUAL:&str="actualPendingForegroundPerceptualObjective";
 fn pending_seal(mut v:Value)->Result<Value,String>{v["digest"]=json!(digest("control.foreground-unavailable-visual-objective",&v)?);Ok(v)}
 fn pending_original(s:&Interaction)->Option<Value>{

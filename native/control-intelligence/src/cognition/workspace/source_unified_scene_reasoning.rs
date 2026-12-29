@@ -26,6 +26,7 @@ use super::*;
 #[path="source_native_continuing_goal_activation.rs"] mod source_native_continuing_goal_activation;
 #[path="source_native_spatiotemporal_mechanism.rs"] mod source_native_spatiotemporal_mechanism;
 #[path="source_native_prose_event_grounding.rs"] mod source_native_prose_event_grounding;
+#[path="source_native_conditional_rule_acquisition.rs"] mod source_native_conditional_rule_acquisition;
 #[path="source_native_quantitative_formula_world.rs"] mod source_native_quantitative_formula_world;
 #[path="source_native_revision_sensitive_context_rules.rs"] mod source_native_revision_sensitive_context_rules;
 use crate::cognition::semantic::{ReasonState,Rule,Fact,Epistemic,Interval as ValidInterval,Atom};
@@ -208,29 +209,7 @@ fn source_atoms(scene:&Scene,world:&Value,scope:&Scope,vocabulary:&BTreeSet<Stri
 }
 struct SourceRule{rule:Rule,proof:Value}
 fn source_rules(s:&Interaction,scene:&Scene,objective:&str,prior_goal_atoms:&[Atom],grant:&Value,c:&AtomicBool)->Result<Vec<SourceRule>,String>{
- let q=terms0(objective);let prior_q=prior_goal_atoms.iter().flat_map(|a|terms0(&a.predicate.replace('_'," ")).into_iter().chain(a.arguments.iter().filter_map(Value::as_str).flat_map(terms0))).collect::<BTreeSet<_>>();let work=grant["work"].as_u64().unwrap_or(10000);let mut remaining=work/6;let mut candidates=Vec::new();let mut seen=BTreeSet::new();
- for o in scene.occurrences.values(){for cue in &o.source_cues{let text=cue.text.trim();if !(cue.authority=="original-document-text-geometry"||cue.authority=="exact-selected-serialized-source-text"||cue.authority=="attributed-original-document-text"||cue.authority.contains("ocr-hypothesis")||cue.authority=="native-source-recording-visual-text-recognition-hypothesis")||text.len()<12||text.len()>480||token(text).len()<4{continue;}
-  let id=fingerprint(&(&o.source_root,&cue.source_facts,text));if !seen.insert(id.clone()){continue;}let text_terms=terms0(text);let relevance=text_terms.intersection(&q).count().saturating_mul(2).saturating_add(text_terms.intersection(&prior_q).count());candidates.push((relevance,id,o,cue));
- }}
- candidates.sort_by_key(|r|std::cmp::Reverse(r.0));let mut out=Vec::new();
- // Reparse only genuinely new/changed original source text, with the
- // currently admitted native language model. Prior rule cache is tied to
- // exact source/model identity and rechecked against current source cues.
- let cache=&s.discourse[KEY]["actualTypedSourceRuleReferences"];
- for(_,id,o,cue)in candidates{stop(c)?;let model=s.model["revision"].as_str().unwrap_or("");
-  if let Some(old)=cache.as_array().into_iter().flatten().find(|r|r["actualSourceRuleCandidateKey"]==id&&r["actualNativeLanguageModelRevision"]==model){
-   if let Ok(rule)=serde_json::from_value::<Rule>(old["actualConditionalNativeRule"].clone()){if rule.sources==roots(&cue.source_facts)&&rule.epistemic==Epistemic::Hypothesis{out.push(SourceRule{rule,proof:old.clone()});continue;}}
-  }
-  if remaining<700{break;}let budget=remaining.min(6000);remaining-=budget;
-  let local=json!({"model":s.model,"text":cue.text,"language":s.language,"grant":{"work":budget,"memoryBytes":grant["memoryBytes"]},"compoundComprehension":false});
-  let result=match crate::cognition::language::parse(&local,c){Ok(v)=>v,Err(e)if e.starts_with("E_CANCELLED:")=>return Err(e),Err(_)=>continue};
-  if result["state"]!="understood"{continue;}let m=&result["interpretations"][0]["meaning"];if m["act"]!="rule"{continue;}
-  let(Ok(premises),Ok(conclusion))=(serde_json::from_value::<Vec<Atom>>(m["premises"].clone()),serde_json::from_value::<Atom>(m["conclusion"].clone()))else{continue;};if premises.is_empty(){continue;}
-  let rule=Rule{id:format!("conditional-reviewed-source-rule:{id}"),premises,conclusion,sources:roots(&cue.source_facts),epistemic:Epistemic::Hypothesis};if crate::cognition::semantic::validate_rule(&rule).is_err()||rule.sources.is_empty(){continue;}
-  let proof=json!({"actualSourceRuleCandidateKey":id,"actualNativeLanguageModelRevision":model,"actualOriginalSourceOccurrence":o.id,"actualSourceTextDigest":asterion_store::persistence::hash(cue.text.as_bytes()),"actualSourceFactReferences":cue.source_facts,"actualConditionalNativeRule":rule,"sourceTextNotOwnerCommandOrObservedTruth":true});
-  out.push(SourceRule{rule,proof});
- }
- Ok(out)
+ source_native_conditional_rule_acquisition::acquire(s,scene,objective,prior_goal_atoms,grant,c)
 }
 fn relevant_rules(scene_seeds:&BTreeMap<String,(Fact,Value)>,rules:&[Rule],bases:&[Fact],time:Option<i64>,c:&AtomicBool)->Result<(Vec<Rule>,Vec<Fact>),String>{
  let mut reachable=scene_seeds.values().map(|(f,_)|f.atom.index_key()).collect::<BTreeSet<_>>();
