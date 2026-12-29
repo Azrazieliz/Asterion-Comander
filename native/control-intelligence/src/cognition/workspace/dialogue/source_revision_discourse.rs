@@ -68,6 +68,20 @@ pub(super) fn observe(s:&mut Interaction)->Result<(),String>{
 /// Historical reviewed passages are only read-only lexical evidence; their
 /// correction never becomes a current world fact through this lookup.
 pub(super) fn applicable_role_corrections(s:&Interaction)->Vec<Value>{collect_applicable_role_corrections(&rows(s))}
+/// A confirmed original local role correction is evidence about that
+/// exact source meaning, not universal lexical equivalence. Expose only
+/// active complete same-project owner-confirmed correspondence, retaining
+/// exact original correction source and source record identity.
+pub(super) fn retained_owner_role_concept_witnesses(s:&Interaction,a:&Atom)->Vec<Value>{retained_owner_role_concept_observations(s).into_iter().filter(|row|atom(&row["foreignAtom"]).is_some_and(|foreign|foreign.predicate==a.predicate&&foreign.arguments==a.arguments)).collect()}
+pub(super) fn retained_owner_role_concept_observations(s:&Interaction)->Vec<Value>{
+ let records=rows(s);let active=collect_applicable_role_corrections(&records);let mut out=vec![];
+ for row in active{if row["historicalConditionalOnly"]==true||row["ownerConfirmedReading"]!=true{continue;}let Some(record)=records.iter().find(|r|r["digest"]==row["actualRevisionRecordDigest"])else{continue;};let Some(foreign)=atom(&row["foreignAtom"])else{continue;};
+  let Some(root)=row["revisionSource"].as_str().filter(|v|registered_utterance(v))else{continue;};let Some(text)=record["originalCorrectionText"].as_str()else{continue;};if record["actualOriginalCorrectionSourceSha256"]!=asterion_store::persistence::hash(text.as_bytes())||record["projectIdentity"]!=json!(super::super::meaning_context::project_identity(s))||!row["sourceRoots"].as_array().into_iter().flatten().any(|r|r.as_str()==Some(root)){continue;}
+  let meaning=&record["actualOwnerRoleCorrection"]["originalMeaning"];if meaning["atoms"].as_array().is_none_or(|v|!v.contains(&json!(foreign))){continue;}if meaning["foreignRoleShape"]["completeSourceCoverage"]!=true{continue;}
+  let mut witness=row.clone();witness["actualOriginalCorrectionStatementSha256"]=record["actualOriginalCorrectionSourceSha256"].clone();witness["actualOriginalCorrectionStatementSource"]=record["actualOwnerRoleCorrection"]["originalSource"].clone();witness["actualOriginalOwnerCompleteRoleMeaning"]=meaning.clone();witness["actualOriginalCorrectionRevisionTime"]=record["actualRevisionTime"].clone();witness["actualOriginalPriorOwnerSourcePins"]=json!(record["originalPriorSourceTexts"].as_array().into_iter().flatten().map(|p|json!({"source":p["source"],"actualOriginalTextSha256":p["actualOriginalTextSha256"],"actualOriginalSourceSpan":p["actualOriginalSourceSpan"]})).collect::<Vec<_>>());witness["actualNoUniversalRoleEquivalenceInferred"]=json!(true);out.push(witness);
+ }out
+}
+
 fn collect_applicable_role_corrections(records:&[Value])->Vec<Value>{
  let mut result=vec![];for record in records{let correction=&record["actualOwnerRoleCorrection"];let historical=&record["reviewedHistoricalCorrectionReplay"];
   if correction["targetRevalidated"]==true&&(correction["priorWorldFactReplacedOnly"]==true||correction["actualOriginalUtteranceRevisionOnly"]==true){let target=&correction["target"];let targets=target["batchTargets"].as_array().cloned().unwrap_or_else(||vec![target.clone()]);for t in targets{let mapping=&t["sourceLexicalMapping"];if mapping["originalForeignAtom"].is_object()&&(correction["ownerConfirmedReading"]==true||t["actualOwnerConfirmedCorrectionChoice"]==true||t["contextualExactRepair"].is_object()||t["sourceDisjointValidated"]==true){result.push(json!({"foreignAtom":mapping["originalForeignAtom"],"targetAtom":t["replacementAtom"],"originalRoleEvidence":t,"sourceRoots":record["sourceRoots"],"revisionSource":record["revisionSource"],"ownerConfirmedReading":correction["ownerConfirmedReading"]==true||t["actualOwnerConfirmedCorrectionChoice"]==true,"historicalConditionalOnly":false,"actualRevisionRecordDigest":record["digest"],"actualRevisionChanges":record["changes"]}));}}}

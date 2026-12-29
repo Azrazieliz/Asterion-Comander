@@ -246,7 +246,7 @@ fn add_role_transfers(s:&Interaction,g:&mut MeaningGraph,roots:&[String],owner:&
   if mapping["sourceDisjointValidated"]!=true||mapping["worldFactsAsserted"]!=false{continue;}
   let(Ok(original),Ok(projected))=(decode::<Atom>(&mapping["originalAtom"],"actual original role mapping"),decode::<Atom>(&mapping["transformedAtom"],"actual projected role mapping"))else{continue;};
   let mut sources=mapping["fitSources"].as_array().into_iter().flatten().chain(mapping["heldoutSources"].as_array().into_iter().flatten()).filter_map(Value::as_str).map(str::to_owned).collect::<BTreeSet<_>>();
-  for edge in mapping["mappingPath"].as_array().into_iter().flatten(){sources.extend(edge["fitSources"].as_array().into_iter().flatten().chain(edge["heldoutSources"].as_array().into_iter().flatten()).filter_map(Value::as_str).map(str::to_owned));}
+  for edge in mapping["mappingPath"].as_array().into_iter().flatten(){sources.extend(edge["fitSources"].as_array().into_iter().flatten().chain(edge["heldoutSources"].as_array().into_iter().flatten()).chain(edge["actualOriginalContextSenseSources"].as_array().into_iter().flatten()).filter_map(Value::as_str).map(str::to_owned));}
   if sources.len()<3||sources.iter().any(|v|!registered_utterance(v)){continue;}
   let digest=digest("control.meaning.independently-qualified-role-transfer",mapping)?;let mut pins=BTreeSet::from([owner.into()]);
   for source in sources{pins.insert(g.add_source(SourcePin{root:source,modality:Modality::LearnedSource,sha256:None,sha256_kind:None,scope_digest:None,original_byte_span:None,original_time_interval_us:None,model_revision:s.model["revision"].as_str().map(str::to_owned),receipt_digest:Some(digest.clone())})?);}

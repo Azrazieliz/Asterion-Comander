@@ -109,4 +109,37 @@ pub(in crate::cognition) fn reviewed_curriculum(q:&Value)->R<Value>{let chosen=&
 /// the identical source mechanism graph, exact input tuple and the still
 /// available separately selected original error record, not a coarse scope
 /// feature or a prior negative opinion about the mechanism.
-pub(super) fn same_observed_error(s:&Interaction,goal:&Value)->R<bool>{let memory=super::continual_memory::snapshot(s);let b=&goal["body"];let Some(nodes)=b["nodes"].as_array()else{return Ok(false);};let bindings=b["inputBindings"].as_array().map(Vec::as_slice).unwrap_or(&[]);let mut roles=Vec::new();let mut values=BTreeMap::new();for binding in bindings{let Some(node)=nodes.iter().find(|n|n["id"]==binding["node"])else{return Ok(false);};let Some(path)=binding["inputPath"].as_str()else{return Ok(false);};let Some(value)=node["inputs"].pointer(path)else{return Ok(false);};let role=if binding["kind"]=="exact-observed-source-field"{leaf(binding["source"]["originalPointer"].as_str().filter(|p|!p.is_empty()).unwrap_or(path))}else if binding["kind"]=="explicit-owner-input"{leaf(binding["inputKey"].as_str().unwrap_or(path))}else{return Ok(false);};if values.insert(role.clone(),sha(value)).is_some(){return Ok(false);}roles.push(json!({"node":binding["node"],"inputPath":path,"logicalRole":role}));}let recipe=json!({"nodes":nodes.iter().map(|n|json!({"id":n["id"],"capsuleDigest":n["capabilityDigest"]})).collect::<Vec<_>>(),"links":b["links"],"inputRoles":roles,"selectedNode":b["selectedGoal"]["node"],"selectedOutputPath":b["selectedGoal"]["outputPath"]});let Some(identity)=topology_identity(&recipe)else{return Ok(false);};let(observations,_)=super::autonomous_goal_dialogue::actual_original_observations(s)?;for w in memory["body"]["witnesses"].as_array().into_iter().flatten(){let e=&w["originalEvidenceReceipt"];if w["kind"]!="native-ordinary-source-procedure-observation"||!matches!(w["epistemicState"].as_str(),Some("ordinary-source-procedure-counterexample"|"ordinary-source-procedure-blocked"))||e["actualOrdinaryRecipeTopologyIdentity"]!=identity||e["actualComparisonUsesSeparateOriginalSourceOnly"]!=true{continue;}for row in e["actualOriginalObservedOutcomeComparisons"].as_array().into_iter().flatten().filter(|r|r["actualOutcomeMatched"]==false){let prior=row["actualOriginalInputRolePointers"].as_array().into_iter().flatten().filter_map(|r|Some((r["logicalRole"].as_str()?.to_owned(),r["actualInputValueDigest"].as_str()?.to_owned()))).collect::<BTreeMap<_,_>>();if !prior.is_empty()&&prior==values&&observations.as_array().into_iter().flatten().any(|src|original_record(src,row)){return Ok(true);}}}Ok(false)}
+pub(super) fn same_observed_error(s:&Interaction,goal:&Value)->R<bool>{
+ let memory=super::continual_memory::snapshot(s);let b=&goal["body"];let Some(nodes)=b["nodes"].as_array()else{return Ok(false);};let bindings=b["inputBindings"].as_array().map(Vec::as_slice).unwrap_or(&[]);
+ let selected=b["selectedOriginalGoalScopes"].as_array().filter(|v|!v.is_empty()).map(|v|v.iter().collect::<Vec<_>>()).unwrap_or_else(||vec![&b["selectedGoal"]]);
+ let(observations,_)=super::autonomous_goal_dialogue::actual_original_observations(s)?;
+ for target in selected{
+    let Some(output_node)=target["node"].as_str()else{continue;};
+    let mut relevant=BTreeSet::<String>::new();let mut pending=vec![output_node.to_owned()];let mut valid=true;
+    while let Some(node)=pending.pop(){if !relevant.insert(node.clone()){continue;}
+       let Some(original)=nodes.iter().find(|r|r["id"]==node)else{valid=false;break;};
+       for link in b["links"].as_array().into_iter().flatten().filter(|r|r["toNode"]==node){if let Some(from)=link["fromNode"].as_str(){pending.push(from.into());}else{valid=false;break;}}
+       for after in original["after"].as_array().into_iter().flatten().filter_map(Value::as_str){pending.push(after.into());}
+    }
+    if !valid{continue;}
+    let selected_nodes=nodes.iter().filter(|n|n["id"].as_str().is_some_and(|id|relevant.contains(id))).collect::<Vec<_>>();
+    let selected_links=b["links"].as_array().into_iter().flatten().filter(|r|r["fromNode"].as_str().is_some_and(|id|relevant.contains(id))&&r["toNode"].as_str().is_some_and(|id|relevant.contains(id))).cloned().collect::<Vec<_>>();
+    let mut roles=Vec::new();let mut values=BTreeMap::new();
+    for binding in bindings.iter().filter(|r|r["node"].as_str().is_some_and(|id|relevant.contains(id))){
+       let Some(node)=selected_nodes.iter().find(|n|n["id"]==binding["node"])else{valid=false;break;};let Some(path)=binding["inputPath"].as_str()else{valid=false;break;};let Some(value)=node["inputs"].pointer(path)else{valid=false;break;};
+       let role=if binding["kind"]=="exact-observed-source-field"{leaf(binding["source"]["originalPointer"].as_str().filter(|p|!p.is_empty()).unwrap_or(path))}else if binding["kind"]=="explicit-owner-input"{leaf(binding["inputKey"].as_str().unwrap_or(path))}else{valid=false;break;};
+       if values.insert(role.clone(),sha(value)).is_some(){valid=false;break;}roles.push(json!({"node":binding["node"],"inputPath":path,"logicalRole":role}));
+    }
+    if !valid||values.is_empty(){continue;}
+    let recipe=json!({"nodes":selected_nodes.iter().map(|n|json!({"id":n["id"],"capsuleDigest":n["capabilityDigest"]})).collect::<Vec<_>>(),"links":selected_links,"inputRoles":roles,"selectedNode":target["node"],"selectedOutputPath":target["outputPath"]});
+    let Some(identity)=topology_identity(&recipe)else{continue;};
+    for w in memory["body"]["witnesses"].as_array().into_iter().flatten(){
+       let e=&w["originalEvidenceReceipt"];if w["kind"]!="native-ordinary-source-procedure-observation"||!matches!(w["epistemicState"].as_str(),Some("ordinary-source-procedure-counterexample"|"ordinary-source-procedure-blocked"))||e["actualOrdinaryRecipeTopologyIdentity"]!=identity||e["actualComparisonUsesSeparateOriginalSourceOnly"]!=true{continue;}
+       for row in e["actualOriginalObservedOutcomeComparisons"].as_array().into_iter().flatten().filter(|r|r["actualOutcomeMatched"]==false){
+          let prior=row["actualOriginalInputRolePointers"].as_array().into_iter().flatten().filter_map(|r|Some((r["logicalRole"].as_str()?.to_owned(),r["actualInputValueDigest"].as_str()?.to_owned()))).collect::<BTreeMap<_,_>>();
+          if !prior.is_empty()&&prior==values&&observations.as_array().into_iter().flatten().any(|src|original_record(src,row)){return Ok(true);}
+       }
+    }
+ }
+ Ok(false)
+}

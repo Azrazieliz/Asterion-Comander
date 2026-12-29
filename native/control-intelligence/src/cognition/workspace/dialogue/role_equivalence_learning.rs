@@ -114,15 +114,35 @@ fn reversed_pair(mut pair:Value)->Value{
   if let Some(projected)=transformed(&a,&mapping(&a,&b,&roles)){pair["sourceAtom"]=json!(a);pair["targetAtom"]=json!(projected);pair["actualParticipantRoleAlignment"]["actualParticipantRoleWitnesses"]=json!(witnesses);pair["actualParticipantRoleAlignment"]["originalSourceLanguage"]=source_language;pair["actualParticipantRoleAlignment"]["originalTargetLanguage"]=target_language;}
  }pair
 }
+/// Keep actual concept-pair identity distinct from the spelling and role
+/// permutation. A polysemous source word can have more than one legitimate
+/// mapping, and new evidence for a different source sense is not a
+/// contradiction of a previously validated concept-specific transform.
+fn pair_concept_scope(pair:&Value)->Option<Value>{
+ let source=qualified_contextual_sense(&pair["sourceCorpusSenseEvidence"])?;let target=qualified_contextual_sense(&pair["targetCorpusSenseEvidence"])?;
+ Some(json!({"source":source,"target":target}))
+}
+fn observed_concept_scope(entry:&Value)->Option<Value>{
+ let mut scope=None::<Value>;for pair in ["fit","heldout"].into_iter().flat_map(|k|entry[k].as_array().into_iter().flatten()){let next=pair_concept_scope(pair)?;if scope.as_ref().is_some_and(|v|v!=&next){return None;}scope=Some(next);}scope
+}
+fn explicit_concept_scope(entry:&Value)->Option<Value>{
+ let explicit=&entry["actualOriginalConceptScope"];if !explicit.is_object(){return None;}observed_concept_scope(entry).filter(|v|v==explicit)
+}
+fn scoped_variant(family:&Value,map:&Value,scope:Option<&Value>)->String{
+ if let Some(variants)=family["variants"].as_object(){if let Some((id,_))=variants.iter().find(|(_,row)|row["mapping"]==*map&&observed_concept_scope(row).as_ref()==scope){return id.clone();}}
+ let legacy=map.to_string();if scope.is_none()&&family["variants"].get(&legacy).is_none(){legacy}else{json!([map,scope]).to_string()}
+}
 fn install_inverse(catalog:&mut Value,entry_key:&str,variant_key:&str,entry:&Value){
  if entry["status"]!="source-disjoint-validated-role-equivalence"||entry["mapping"]["sourcePredicate"]==entry["mapping"]["targetPredicate"]{return;}
  let Some(map)=inverse_mapping(&entry["mapping"])else{return;};
- let inverse_key=json!([map["sourcePredicate"],map["arity"]]).to_string();let variant=map.to_string();
+ let inverse_key=json!([map["sourcePredicate"],map["arity"]]).to_string();let scope=explicit_concept_scope(entry).map(|p|json!({"source":p["target"],"target":p["source"]}));
  let mut family=catalog["entries"][&inverse_key].clone();if !family.is_object(){family=json!({"sourcePredicate":map["sourcePredicate"],"arity":map["arity"],"variants":{}});}
- if family["variants"][&variant]["status"]=="source-disjoint-validated-role-equivalence"{return;}
+ let variant=scoped_variant(&family,&map,scope.as_ref());if family["variants"][&variant]["status"]=="source-disjoint-validated-role-equivalence"{
+  if scope.is_some()&&family["variants"][&variant]["actualOriginalConceptScope"].is_null(){family["variants"][&variant]["actualOriginalConceptScope"]=json!(scope);catalog["entries"][&inverse_key]=family;}return;
+ }
  let fit=entry["fit"].as_array().into_iter().flatten().cloned().map(reversed_pair).collect::<Vec<_>>();
  let heldout=entry["heldout"].as_array().into_iter().flatten().cloned().map(reversed_pair).collect::<Vec<_>>();
- family["variants"][&variant]=json!({"mapping":map,"fit":fit,"heldout":heldout,"contrary":[],"status":"source-disjoint-validated-role-equivalence","inverseOf":{"family":entry_key,"variant":variant_key},"explicitBidirectionalRoleReplay":true});
+ family["variants"][&variant]=json!({"mapping":map,"fit":fit,"heldout":heldout,"contrary":[],"status":"source-disjoint-validated-role-equivalence","inverseOf":{"family":entry_key,"variant":variant_key},"explicitBidirectionalRoleReplay":true,"actualOriginalConceptScope":scope});
  catalog["entries"][&inverse_key]=family;
 }
 fn original_language(e:&Value)->Option<&str>{let langs=e["actualIndependentNativeReadings"].as_array()?.iter().filter_map(|r|r["actualSourceLanguage"].as_str()).collect::<BTreeSet<_>>();if langs.len()==1{langs.first().copied()}else{None}}
@@ -145,11 +165,12 @@ pub(super) fn teach(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<
  if catalog["schema"]!=SCHEMA{catalog=json!({"schema":SCHEMA,"entries":{},"retained":true});}
  let mut family=catalog["entries"][&entry_key].clone();
  if !family.is_object(){family=json!({"sourcePredicate":a.predicate,"arity":a.arguments.len(),"variants":{}});}
- let variant_key=map.to_string();let mut entry=family["variants"][&variant_key].clone();
- if !entry.is_object(){entry=json!({"mapping":map,"fit":[],"heldout":[],"contrary":[],"status":"fitting-owner-equivalence"});}
  let memory=grant["memoryBytes"].as_u64().unwrap_or(64<<20);
  let ac=contextual(s,&a,left,memory,cancel)?;let bc=contextual(s,&original_target,right,memory,cancel)?;
  let pair=json!({"source":s.source,"actualOriginalSourceSha256":asterion_store::persistence::hash(s.text.as_bytes()),"sourceAtom":a,"targetAtom":b,"actualOriginalSourceAtom":a,"actualOriginalTargetAtom":original_target,"actualParticipantRoleAlignment":alignment,"actualMetalinguisticSourceScope":original.evidence,"sourceSpan":[original.left.start,original.left.end],"targetSpan":[original.right.start,original.right.end],"nativeSourceEvidence":ae,"nativeTargetEvidence":be,"sourceCorpusSenseEvidence":ac,"targetCorpusSenseEvidence":bc,"ownerExplicitEquivalence":true});
+ let scope=pair_concept_scope(&pair);let variant_key=scoped_variant(&family,&map,scope.as_ref());let mut entry=family["variants"][&variant_key].clone();
+ if !entry.is_object(){entry=json!({"mapping":map,"fit":[],"heldout":[],"contrary":[],"status":"fitting-owner-equivalence"});}
+ if scope.is_some(){entry["actualOriginalConceptScope"]=json!(scope);}
  let mut fit=entry["fit"].as_array().cloned().unwrap_or_default();let mut heldout=entry["heldout"].as_array().cloned().unwrap_or_default();let mut contrary=entry["contrary"].as_array().cloned().unwrap_or_default();
  let distinct=!fit.iter().chain(&heldout).chain(&contrary).any(|p|p["source"]==s.source||p["actualOriginalSourceSha256"]==pair["actualOriginalSourceSha256"]||p["sourceAtom"]["arguments"]==json!(a.arguments));
  if entry["mapping"]!=map{
@@ -170,15 +191,28 @@ pub(super) fn teach(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<
  // previously generalized transform. Keep the new candidate independently.
  if let Some(variants)=family["variants"].as_object_mut(){
   for (candidate,other) in variants.iter_mut(){
-   if candidate==&variant_key||other["mapping"]["targetPredicate"]!=map["targetPredicate"]{continue;}
+   if candidate==&variant_key||other["mapping"]["targetPredicate"]!=map["targetPredicate"]||other["mapping"]==map{continue;}
    if transformed(&a,&other["mapping"]).as_ref().is_some_and(|prediction|prediction!=&b){
+    let other_scope=explicit_concept_scope(other).or_else(||observed_concept_scope(other));
+    if let (Some(a_scope),Some(b_scope))=(&scope,&other_scope){if a_scope!=b_scope{
+     // If the previous lexical mapping did not record its now-known
+     // original concept, narrow its activation instead of deleting its
+     // independently demonstrated source pair competence.
+     if other["actualOriginalConceptScope"].is_null(){other["actualOriginalConceptScope"]=b_scope.clone();}
+     other["actualRetainedCompetingOriginalConceptScope"]=json!(true);entry["actualRetainedCompetingOriginalConceptScope"]=json!(true);continue;
+    }}
+    if scope.is_none()&&other_scope.is_some(){
+     if other["actualOriginalConceptScope"].is_null(){other["actualOriginalConceptScope"]=json!(other_scope);}
+     entry["status"]=json!("unqualified-lexical-scope-conflicts-with-earlier-concept");
+     entry["actualCompetingQualifiedConceptScope"]=other["actualOriginalConceptScope"].clone();continue;
+    }
     let mut negative=other["contrary"].as_array().cloned().unwrap_or_default();
     if !negative.iter().any(|r|r["source"]==s.source){negative.push(pair.clone());}
     other["contrary"]=json!(negative);other["status"]=json!("refuted-by-explicit-owner-equivalence");
    }
   }
  }
- family["variants"][&variant_key]=entry.clone();catalog["entries"][&entry_key]=family;install_inverse(&mut catalog,&entry_key,&variant_key,&entry);if crate::cognition::workspace::serialized_extent(&catalog)?.saturating_mul(8)>memory{return Ok(false);}s.discourse[FIELD]=catalog;
+ family["variants"][&variant_key]=entry.clone();let qualified=family["variants"].as_object().into_iter().flat_map(|m|m.iter()).filter(|(_,r)|r["status"]=="source-disjoint-validated-role-equivalence").map(|(id,r)|(id.clone(),r.clone())).collect::<Vec<_>>();catalog["entries"][&entry_key]=family;for (id,row) in qualified{install_inverse(&mut catalog,&entry_key,&id,&row);}if crate::cognition::workspace::serialized_extent(&catalog)?.saturating_mul(8)>memory{return Ok(false);}s.discourse[FIELD]=catalog;
  // A changed mapping catalog cannot leave canonical derived knowledge from
  // its previous qualification active while a different task is running.
  invalidate_projection_rules(s)?;
@@ -202,6 +236,7 @@ fn contextual_top(evidence:&Value)->Option<&str>{
 /// inventory establishes one sense or independently acquired context
 /// explicitly qualifies it; otherwise retain competing source senses.
 fn qualified_contextual_sense(evidence:&Value)->Option<&str>{
+ if let Some(id)=evidence["actualOriginalOwnerCorrectionConcept"]["actualOriginalOwnerConfirmedLocalConcept"].as_str().filter(|_|evidence["actualOriginalOwnerCorrectionConcept"]["actualRoleOccurrenceNotUniversalEquivalence"]==true){return Some(id);}
  if let Some(id)=evidence["actualOwnerSourceConceptIdentity"].as_str().filter(|v|v.starts_with("owner-lexeme:")&&evidence["actualRetainedOriginalOwnerRoleOrigin"]["semanticPredicate"]==*v&&evidence["actualOriginalOwnerLexicalIdentityNotDefinition"]==true){return Some(id);}
  if let Some(id)=evidence["actualIndependentOriginalCanonicalSense"]["actualUniqueOriginalCanonicalConcept"].as_str(){return Some(id);}
  let inventory=evidence["originalSenseInventory"].as_object();if let Some(rows)=inventory.filter(|r|r.len()==1){return rows.keys().next().map(String::as_str);}
@@ -223,10 +258,49 @@ fn live_pair_origins(s:&Interaction,pair:&Value)->bool{
  [("sourceAtom","sourceCorpusSenseEvidence"),("targetAtom","targetCorpusSenseEvidence")].into_iter().all(|(a,e)|{let predicate=pair[a]["predicate"].as_str().unwrap_or("");if !predicate.starts_with("owner-lexeme:"){return true;}let origin=&pair[e]["actualRetainedOriginalOwnerRoleOrigin"];origin["semanticPredicate"]==predicate&&super::source_lexeme_context::retained_role_origin(s,origin)})
 }
 fn live_entry_origins(s:&Interaction,entry:&Value)->bool{["fit","heldout"].into_iter().flat_map(|key|entry[key].as_array().into_iter().flatten()).all(|pair|live_pair_origins(s,pair))}
+fn exact_predicate_inventory(s:&Interaction,a:&Atom,english:&mut control_language_structure::lexical_knowledge::Bank,foreign:&mut control_language_structure::interlingual_bank::Bank,c:&AtomicBool)->Result<Option<(BTreeSet<String>,Value)>,String>{
+ if let Some(owner)=original_owner_sense(s,a){let ids=BTreeSet::from([owner]);return Ok(Some((ids,json!({"actualRetainedSourceOwnerConcept":super::source_lexeme_context::visible_role_origin(s,&a.predicate)}))));}
+ if let Some((language,lemma))=a.predicate.split_once(':').filter(|(l,_)|matches!(*l,"fr"|"de"|"ja")){
+  if lemma.contains(':'){return Ok(None);}let inv=foreign.source_lemma_evidence(language,lemma,Some("VERB"),c)?;if inv["originalUnmappedSourceSenseRows"].as_array().is_none_or(|v|!v.is_empty()){return Ok(None);}
+  let observed=inv["mappedOriginalSourceSenseRows"].as_array().into_iter().flatten().flat_map(|r|r["englishSourceSynsets"].as_array().into_iter().flatten().filter_map(Value::as_str)).map(str::to_owned).collect::<BTreeSet<_>>();
+  let entries=foreign.english_senses(language,lemma,Some("VERB"),c)?;let ids=entries.iter().filter_map(|r|r["englishSourceSynset"].as_str()).map(str::to_owned).collect::<BTreeSet<_>>();if ids!=observed||ids.is_empty(){return Ok(None);}
+  return Ok(Some((ids,json!({"actualCompleteOriginalForeignSenseInventory":inv,"actualOriginalInterlingualSenseReceipts":entries}))));
+ }
+ if a.predicate.contains(':'){return Ok(None);}let senses=english.original_candidates(&a.predicate,"v",c)?;if senses.is_empty(){return Ok(None);}Ok(Some((senses.keys().cloned().collect(),json!({"actualOriginalEnglishSenseInventory":senses}))))
+}
+/// Qualify recurring exact local meaning only from an independently
+/// confirmed correction whose target has one original lexical concept,
+/// whose source inventory contains that concept, and whose original
+/// predicate-role witness agrees. Other possible senses remain unresolved.
+fn correction_concept_witness(s:&Interaction,a:&Atom,memory:u64,c:&AtomicBool)->Result<Option<Value>,String>{
+ if a.arguments.iter().any(|v|!v.is_string()){return Ok(None);}
+ let observations=super::source_revision_discourse::retained_owner_role_concept_witnesses(s,a);if observations.is_empty(){return Ok(None);}
+ let mut english=control_language_structure::lexical_knowledge::Bank::new(memory/4);let mut foreign=control_language_structure::interlingual_bank::Bank::new(memory/3);
+ let Some((source_inventory,source_proof))=exact_predicate_inventory(s,a,&mut english,&mut foreign,c)?else{return Ok(None);};let mut scoped=BTreeMap::<String,Vec<Value>>::new();let mut unresolved=false;
+ for observation in observations{if c.load(Ordering::Acquire){return Err("E_CANCELLED: original owner correction concept evidence".into());}let Ok(target)=decode::<Atom>(&observation["targetAtom"],"actual owner confirmed correction target")else{unresolved=true;continue;};let Some((target_ids,target_receipt))=exact_predicate_inventory(s,&target,&mut english,&mut foreign,c)?else{unresolved=true;continue;};let Some(concept)=target_ids.first().filter(|v|target_ids.len()==1&&source_inventory.contains(*v))else{unresolved=true;continue;};
+  let lexical=&observation["originalRoleEvidence"]["sourceLexicalMapping"];let roles=lexical["predicateWitnesses"].as_array().into_iter().flatten().filter(|w|w["originalForeignSense"]["englishSourceSynset"]==*concept&&w["canonicalRoleWitness"].is_object()).cloned().collect::<Vec<_>>();if roles.is_empty(){unresolved=true;continue;}
+  let alignment=role_alignment(a,&target,a.predicate.split_once(':').map(|(l,_)|l).unwrap_or("en"),target.predicate.split_once(':').map(|(l,_)|l).unwrap_or("en"),memory,c)?;let Some((_,role_proof))=alignment else{unresolved=true;continue;};
+  scoped.entry(concept.clone()).or_default().push(json!({"actualOriginalOwnerCorrection":observation,"actualIndependentTargetSenseInventory":target_receipt,"actualOriginalPredicateRoleWitnesses":roles,"actualIndependentExactParticipantAlignment":role_proof}));
+ }
+ // A competing or unqualified local correction cannot silently select
+ // the convenient concept. Require agreement in the complete retained
+ // local correction set.
+ if unresolved||scoped.len()!=1{return Ok(None);}let (sense,witnesses)=scoped.into_iter().next().unwrap();let roots=witnesses.iter().flat_map(|w|w["actualOriginalOwnerCorrection"]["sourceRoots"].as_array().into_iter().flatten().filter_map(Value::as_str)).map(str::to_owned).collect::<BTreeSet<_>>();
+ Ok(Some(json!({"actualOriginalOwnerConfirmedLocalConcept":sense,"actualQualifiedOriginalRoleTuple":a.arguments,"actualOriginalSourceSenseInventory":source_proof,"actualExactLocalCorrectionConceptWitnesses":witnesses,"actualOriginalContextSenseSources":roots,"actualRoleOccurrenceNotUniversalEquivalence":true,"worldFactsAsserted":false})))
+}
+fn independently_qualified_fact_context(s:&Interaction,f:&Fact,memory:u64,c:&AtomicBool)->Result<Value,String>{
+ let mut english=control_language_structure::lexical_knowledge::Bank::new(memory/4);let mut foreign=control_language_structure::interlingual_bank::Bank::new(memory/3);
+ if let Some((ids,proof))=exact_predicate_inventory(s,&f.atom,&mut english,&mut foreign,c)?{if ids.len()==1{return Ok(json!({"actualIndependentlyQualifiedFactConcept":ids.first(),"actualOriginalSourceLexicalInventory":proof,"actualOriginalFactConceptSourceRoots":f.sources}));}}
+ // Do not impose a local role correction on a different occurrence of
+ // the same words. Source-bound fact evidence must originate in the
+ // actual correction evidence itself.
+ if let Some(w)=correction_concept_witness(s,&f.atom,memory,c)?{let roots=w["actualOriginalContextSenseSources"].as_array().into_iter().flatten().filter_map(Value::as_str).collect::<BTreeSet<_>>();if f.sources.iter().any(|v|roots.contains(v.as_str())){return Ok(json!({"actualIndependentlyQualifiedFactConcept":w["actualOriginalOwnerConfirmedLocalConcept"],"actualOriginalOwnerCorrectionConcept":w,"actualOriginalFactConceptSourceRoots":roots}));}}
+ Ok(Value::Null)
+}
 fn original_owner_sense(s:&Interaction,a:&Atom)->Option<String>{a.predicate.starts_with("owner-lexeme:").then(||super::source_lexeme_context::visible_role_origin(s,&a.predicate)).flatten().map(|_|a.predicate.clone())}
 fn validated_entry(catalog:&Value,entry:&Value)->bool{
- if entry["status"]!="source-disjoint-validated-role-equivalence"{return false;}
- if let Some(parent)=entry["inverseOf"].as_object(){let Some(f)=parent.get("family").and_then(Value::as_str)else{return false;};let Some(v)=parent.get("variant").and_then(Value::as_str)else{return false;};if catalog["entries"][f]["variants"][v]["status"]!="source-disjoint-validated-role-equivalence"{return false;}}
+ if entry["status"]!="source-disjoint-validated-role-equivalence"||entry["actualOriginalConceptScope"].is_object()&&explicit_concept_scope(entry).is_none(){return false;}
+ if let Some(parent)=entry["inverseOf"].as_object(){let Some(f)=parent.get("family").and_then(Value::as_str)else{return false;};let Some(v)=parent.get("variant").and_then(Value::as_str)else{return false;};let original=&catalog["entries"][f]["variants"][v];if original["status"]!="source-disjoint-validated-role-equivalence"{return false;}if let Some(scope)=explicit_concept_scope(original){if explicit_concept_scope(entry)!=Some(json!({"source":scope["target"],"target":scope["source"]})){return false;}}}
  let Some(fit)=entry["fit"].as_array().filter(|v|v.len()>=2)else{return false;};let Some(held)=entry["heldout"].as_array().filter(|v|!v.is_empty())else{return false;};if ["sourcePredicate","targetPredicate"].into_iter().any(|k|entry["mapping"][k].as_str().is_some_and(|p|p.starts_with("owner-lexeme:"))){let hashes=fit.iter().chain(held).filter_map(|row|row["actualOriginalSourceSha256"].as_str().filter(|v|v.len()==64&&v.bytes().all(|b|b.is_ascii_hexdigit()))).collect::<BTreeSet<_>>();let tuples=fit.iter().chain(held).map(|row|row["sourceAtom"]["arguments"].to_string()).collect::<BTreeSet<_>>();if hashes.len()!=fit.len()+held.len()||tuples.len()!=fit.len()+held.len(){return false;}}let roots=fit.iter().chain(held).filter_map(|r|r["source"].as_str().filter(|v|registered_utterance(v))).collect::<BTreeSet<_>>();roots.len()==fit.len()+held.len()&&fit.iter().chain(held).all(|p|original_pair_replays(p,&entry["mapping"]))
 }
 /// Compose independently validated semantic-role mappings as a bounded graph.
@@ -284,7 +358,7 @@ const PROJECTION_PREFIX:&str="source-role-projection:";
 const PROJECTION_STATE:&str="sourceRoleProjectionState";
 pub(super) fn invalidate_projection_rules(s:&mut Interaction)->Result<(),String>{let stale=s.knowledge.rules.iter().filter(|r|r.id.starts_with(PROJECTION_PREFIX)).map(|r|r.id.clone()).collect::<BTreeSet<_>>();if !stale.is_empty(){s.knowledge.revise(&BTreeSet::new(),&stale,vec![],vec![])?;}s.discourse.as_object_mut().map(|m|m.remove(PROJECTION_STATE));clear_transfer_cursors(s);Ok(())}
 fn mapping_path_still_admitted(s:&Interaction,path:&Value)->bool{
- let Some(rows)=path.as_array().filter(|v|!v.is_empty())else{return false;};rows.iter().all(|edge|{let map=&edge["mapping"];let(Some(predicate),Some(arity))=(map["sourcePredicate"].as_str(),map["arity"].as_u64())else{return false;};let key=json!([predicate,arity]).to_string();let variant=map.to_string();let entry=&s.discourse[FIELD]["entries"][&key]["variants"][&variant];validated_entry(&s.discourse[FIELD],entry)&&live_entry_origins(s,entry)&&[("fitSources","fit"),("heldoutSources","heldout")].into_iter().all(|(from,to)|edge[from].as_array().is_some_and(|roots|!roots.is_empty()&&roots.iter().all(|r|entry[to].as_array().into_iter().flatten().any(|pair|pair["source"]==*r))))})
+ let Some(rows)=path.as_array().filter(|v|!v.is_empty())else{return false;};rows.iter().all(|edge|{let map=&edge["mapping"];let(Some(predicate),Some(arity))=(map["sourcePredicate"].as_str(),map["arity"].as_u64())else{return false;};let key=json!([predicate,arity]).to_string();s.discourse[FIELD]["entries"][&key]["variants"].as_object().into_iter().flat_map(|m|m.values()).any(|entry|entry["mapping"]==*map&&validated_entry(&s.discourse[FIELD],entry)&&live_entry_origins(s,entry)&&explicit_concept_scope(entry).is_none_or(|scope|edge["actualSourceSenseConstraint"]==scope["source"]&&edge["actualTargetSenseConstraint"]==scope["target"])&&[("fitSources","fit"),("heldoutSources","heldout")].into_iter().all(|(from,to)|edge[from].as_array().is_some_and(|roots|!roots.is_empty()&&roots.iter().all(|r|entry[to].as_array().into_iter().flatten().any(|pair|pair["source"]==*r)))))})
 }
 
 /// Recover the actual original proposition used by a live learned
@@ -302,7 +376,7 @@ pub(super) fn live_equivalent_source_propositions(s:&Interaction,a:&Atom,belief_
  result.into_values().collect()
 }
 fn projected_belief(b:&semantic::Belief)->bool{b.rules_used.iter().any(|id|id.starts_with(PROJECTION_PREFIX))}
-fn path_roots(path:&Value)->BTreeSet<String>{let mut out=BTreeSet::new();for row in path.as_array().into_iter().flatten(){for key in ["fitSources","heldoutSources","actualOriginalLexicalOriginSources"]{out.extend(row[key].as_array().into_iter().flatten().filter_map(Value::as_str).filter(|v|registered_utterance(v)).map(str::to_owned));}}out}
+fn path_roots(path:&Value)->BTreeSet<String>{let mut out=BTreeSet::new();for row in path.as_array().into_iter().flatten(){for key in ["fitSources","heldoutSources","actualOriginalLexicalOriginSources","actualOriginalContextSenseSources"]{out.extend(row[key].as_array().into_iter().flatten().filter_map(Value::as_str).filter(|v|registered_utterance(v)).map(str::to_owned));}}out}
 /// Make original, independently attributed foreign propositions available to
 /// the shared native closure via grounded proof rules. This preserves the
 /// original assertion and all mapping witnesses, never fabricates a base
@@ -332,6 +406,7 @@ pub(super) fn retained_after_retraction(s:&Interaction,removed:&BTreeSet<String>
 }
 
 mod closure;
+mod correction_acquisition;
 
 mod query_transfer;
 pub(super) fn transfer_cursor_roots(s:&Interaction)->BTreeSet<String>{query_transfer::roots(s)}
