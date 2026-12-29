@@ -411,6 +411,20 @@ final class ControlReviewedEvidence {
         if(reopened.size()!=pins.length()||!ControlAssistantPreferences.reuseHistory(app))throw new SecurityException("ordinary_comparison_original_source_extent_changed");
         return java.util.List.copyOf(reopened);
     }
+    /** Reopen exactly the archived original project lease, not an arbitrary
+     * current document with a matching title. This yields only identity
+     * verification and cannot authorize historical source text as input. */
+    static boolean contextRepresentationProjectPinCurrent(Context app,String project,JSONObject row,String expectedSourceSha)throws Exception{
+        if(!ControlAssistantPreferences.reuseHistory(app)||!project.equals(row.opt("project"))||BrowserResearchText.PROJECT.equals(project))return false;
+        String id=row.getString("id"),revision=row.getString("sha256"),root=row.getString("sourceRoot");Pin pin;String content;
+        if(row.has("ordinal")){int ordinal=row.getInt("ordinal");if(ordinal<0||row.length()!=9)return false;
+            pin=new Pin(project,id,revision,ordinal,row.getInt("start"),row.getInt("end"),row.getString("passageDigest"));content=pin.passageDigest();
+        }else{if(row.length()!=4)return false;pin=new Pin(project,id,revision);content=revision;}
+        if(!root.equals(pin.root())||(expectedSourceSha!=null&&!expectedSourceSha.equals(content))||!ControlCognitiveTasks.requestSha256(row).equals(ControlCognitiveTasks.requestSha256(pin.receipt()))||!pin.current(app))return false;
+        String actual;if(pin.automatic()){ControlAssistantMemory.ProjectPassage part=ControlAssistantMemory.readPinnedProjectPassage(app,project,id,revision,pin.ordinal(),pin.start(),pin.end(),pin.passageDigest());if(part==null)return false;actual=sha(part.text());}
+        else actual=sha(ControlAssistantMemory.readProjectSource(app,project,id));
+        return content.equals(actual)&&ControlAssistantPreferences.reuseHistory(app);
+    }
     static boolean ordinaryComparisonSourcesCurrent(Context app,String project,JSONObject archive)throws Exception{return !ordinaryComparisonPins(app,project,archive).isEmpty();}
     ControlCognitionRuntime.AutomaticWorkRecall automaticWork(String project,String conversation,ControlCognitionRuntime.AutomaticWorkRecall recalled,BooleanSupplier cancelled)throws Exception{
         if(recalled==null)return new ControlCognitionRuntime.AutomaticWorkRecall(java.util.List.of(),false);

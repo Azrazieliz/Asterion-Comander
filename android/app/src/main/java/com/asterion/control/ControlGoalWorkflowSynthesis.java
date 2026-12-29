@@ -456,31 +456,33 @@ final class ControlGoalWorkflowSynthesis {
      * context whose original sources were already validated by reviewedContext.
      * Retain its exact qualification witness, not raw historical values.
      */
-    private static void collectCurrentContextRepresentations(Context app,JSONObject context,java.util.TreeMap<String,JSONObject> out,LinkedHashSet<String> roots)throws Exception{
-        if(context==null||!ControlAssistantPreferences.reuseHistory(app)||!context.has("reviewedCanonicalRecord"))return;
-        JSONObject discourse=context.optJSONObject("discourse"),memory=discourse==null?null:discourse.optJSONObject("sourceUnifiedContinualExperience"),mb=memory==null?null:memory.optJSONObject("body");
-        JSONArray witnesses=mb==null?null:mb.optJSONArray("witnesses"),states=discourse==null?null:discourse.optJSONArray("sourceRelationalPrincipleCredibility");
-        if(witnesses==null||states==null)return;
-        java.util.HashSet<String> allowed=new java.util.HashSet<>();JSONArray deps=context.optJSONArray("sourceDependencies");for(int i=0;deps!=null&&i<deps.length();i++)allowed.add(deps.getString(i));
-        for(int i=0;i<witnesses.length();i++){
-            JSONObject w=witnesses.optJSONObject(i),e=w==null?null:w.optJSONObject("originalEvidenceReceipt"),q=e==null?null:e.optJSONObject("actualOriginalRepresentationQualification");
-            if(q==null||!"native-context-representation-evolution".equals(w.opt("kind"))||!"independently-qualified-conditional-context-representation".equals(w.opt("epistemicState"))||!Boolean.TRUE.equals(w.opt("independentQualificationEstablished"))||!Boolean.FALSE.equals(w.opt("externalEffectsAuthorized"))||!"activeQualifiedCandidateDigest".equals(e.opt("actualRetentionRole"))||!Boolean.TRUE.equals(q.opt("qualified"))||!w.optString("artifactIdentity").equals(q.opt("candidateDigest"))||q.optJSONArray("actualPortableContextComputationInputPins")==null||q.optLong("actualOriginalBaseCoordinateCount",0)<=0)continue;
-            JSONArray sourceRoots=w.optJSONArray("sourceDependencies");if(sourceRoots==null||sourceRoots.length()==0)continue;java.util.TreeSet<String> exactRoots=new java.util.TreeSet<>();boolean admissible=true;
-            for(int j=0;j<sourceRoots.length();j++){String root=sourceRoots.getString(j);if(!allowed.contains(root)){admissible=false;break;}exactRoots.add(root);}if(!admissible)continue;
-            JSONObject active=null;for(int j=0;j<states.length();j++){JSONObject state=states.optJSONObject(j),b=state==null?null:state.optJSONObject("body");if(b!=null&&"asterion.control.native-representation-evolution-state/1".equals(b.opt("schema"))&&e.optString("actualRetainedRepresentationStateDigest").equals(state.opt("digest"))&&w.optString("artifactIdentity").equals(b.opt("activeQualifiedCandidateDigest"))){if(active!=null){active=null;break;}active=b;}}
-            if(active==null)continue;JSONArray frozen=active.optJSONArray("frozenRepresentations"),held=active.optJSONArray("heldObservations"),fitting=active.optJSONArray("fitObservations");boolean found=false;
-            for(int j=0;frozen!=null&&j<frozen.length();j++){JSONObject row=frozen.getJSONObject(j);if(q.optString("actualFrozenRepresentationDigest").equals(row.opt("digest"))&&w.optString("artifactIdentity").equals(row.getJSONObject("body").opt("candidateDigest")))found=true;}
-            if(!found||!containsOriginalReceipts(fitting,q.optJSONArray("fitOutcomeWitnessDigests"))||!containsOriginalReceipts(held,q.optJSONArray("independentHeldOutcomeWitnessDigests")))continue;
-            out.put(w.getString("witnessDigest"),w);roots.addAll(exactRoots);
+    private static boolean collectCurrentAndArchivedContextRepresentations(Context app,String project,String conversation,String objective,JSONObject context,java.util.TreeMap<String,JSONObject> out,LinkedHashSet<String> roots,LinkedHashSet<String> work)throws Exception{
+        if(!ControlAssistantPreferences.reuseHistory(app))return true;
+        java.util.TreeMap<String,ControlNativeContextRepresentationArchive.Slot> live=new java.util.TreeMap<>();java.util.HashSet<String> liveQualified=new java.util.HashSet<>();
+        if(context!=null&&context.has("reviewedCanonicalRecord"))for(var slot:ControlNativeContextRepresentationArchive.slots(context)){
+            String key=slot.rule()+":"+slot.role();live.put(key,slot);JSONObject w=slot.witness();if(w==null)continue;liveQualified.add(key);out.put(w.getString("witnessDigest"),w);roots.addAll(ControlNativeContextRepresentationArchive.strings(w.getJSONArray("sourceDependencies")));
         }
-    }
-    private static boolean containsOriginalReceipts(JSONArray rows,JSONArray required)throws Exception{
-        if(rows==null||required==null||required.length()==0)return false;java.util.HashSet<String> actual=new java.util.HashSet<>();for(int i=0;i<rows.length();i++)actual.add(rows.getJSONObject(i).getString("digest"));for(int i=0;i<required.length();i++)if(!actual.contains(required.getString(i)))return false;return true;
+        // Independent source archives survive unrelated continuation loss.
+        // Their current original source pins are reopened before the native
+        // Work receives any value-free mechanism; archive recall is paged.
+        java.util.HashSet<String> seen=new java.util.HashSet<>();var sourceValidation=new ControlNativeContextRepresentationArchive.ValidationCache();JSONObject cursor=null;long cap=ProjectSourceText.availableHeap()/64L,used=0,generation=-1;String lastCursor="";long deadline=android.os.SystemClock.elapsedRealtime()+Math.max(100L,cap/1024L);boolean complete=false;
+        while(used<cap&&android.os.SystemClock.elapsedRealtime()<deadline){
+            JSONObject page=ControlAssistantMemory.contextRepresentationArchivePage(app,project,conversation,objective,null,cursor,cap-used,()->Thread.currentThread().isInterrupted());JSONArray rows=page.getJSONArray("records");
+            for(int i=0;i<rows.length();i++){if(Thread.currentThread().isInterrupted())throw new InterruptedException("context representation source reopening cancelled");JSONObject saved=rows.getJSONObject(i);String id=saved.getString("recordId");if(!seen.add(id))continue;long extent=saved.toString().getBytes(StandardCharsets.UTF_8).length;if(extent>cap-used)continue;used+=extent;
+                String slotKey=saved.optString("representationRuleDigest")+":"+saved.optString("retentionRole");if(liveQualified.contains(slotKey))continue;var current=live.get(slotKey);if(current!=null&&!ControlNativeContextRepresentationArchive.preserves(current,saved))continue;
+                JSONObject exact=ControlAssistantMemory.currentContextRepresentationArchive(app,project,conversation,id);if(exact==null||!pin(saved).equals(pin(exact)))continue;
+                try{var reopened=ControlNativeContextRepresentationArchive.reopen(app,project,conversation,exact,sourceValidation);if(reopened==null)continue;JSONObject latest=ControlAssistantMemory.currentContextRepresentationArchive(app,project,conversation,id);if(latest==null||!pin(latest).equals(pin(exact)))continue;
+                    out.put(reopened.witness().getString("witnessDigest"),reopened.witness());roots.addAll(reopened.roots());work.addAll(reopened.workIds());
+                }catch(InterruptedException stopped){throw stopped;}catch(SecurityException|IllegalArgumentException|IllegalStateException unavailable){/* Exact authorizing source was withdrawn or unavailable. */}
+            }
+            complete=page.getBoolean("complete");if(complete)break;JSONObject next=page.optJSONObject("nextCursor");long nextGeneration=page.optLong("indexGeneration",-1);String nextPin=next==null?"":next.toString();if(generation==nextGeneration&&lastCursor.equals(nextPin))break;generation=nextGeneration;lastCursor=nextPin;cursor=next;
+        }
+        return complete;
     }
     private static RelationalExperience reopenRelationalExperience(Context app,String project,String conversation,String objective,boolean structured,JSONObject skills,JSONObject reviewedContext)throws Exception{
         java.util.TreeMap<String,JSONObject> witnesses=new java.util.TreeMap<>(),studies=new java.util.TreeMap<>();LinkedHashSet<String> work=new LinkedHashSet<>(),roots=new LinkedHashSet<>();
         if(!structured)return new RelationalExperience(new JSONArray(),work,roots,new JSONArray(),true);
-        collectCurrentContextRepresentations(app,reviewedContext,witnesses,roots);
+        boolean representationRecallComplete=collectCurrentAndArchivedContextRepresentations(app,project,conversation,objective,reviewedContext,witnesses,roots,work);
         java.util.Set<String> artifacts=new java.util.TreeSet<>(),macroContent=new java.util.TreeSet<>();for(var it=skills.keys();it.hasNext();){JSONObject cap=skills.optJSONObject(it.next());if(cap==null||!cap.optString("digest").matches("[a-f0-9]{64}"))continue;artifacts.add(cap.getString("digest"));
             JSONObject body=cap.getJSONObject("body");JSONArray inherited=body.optJSONArray("originalSourceContentPins");for(int k=0;inherited!=null&&k<inherited.length();k++){String p=inherited.optString(k);if(p.matches("[a-f0-9]{64}"))macroContent.add(p);}
             JSONArray stages=body.optJSONArray("stages");for(int k=0;stages!=null&&k<stages.length();k++){JSONObject stage=stages.getJSONObject(k);JSONArray support=stage.optJSONArray("originalEvidenceSources");for(int j=0;support!=null&&j<support.length();j++){JSONObject r=support.getJSONObject(j);String p=r.optString("sourceSha256");if(p.matches("[a-f0-9]{64}"))macroContent.add(p);JSONArray upstream=r.optJSONArray("originalIndependentWitnessSha256s");for(int z=0;upstream!=null&&z<upstream.length();z++){String x=upstream.optString(z);if(x.matches("[a-f0-9]{64}"))macroContent.add(x);}}
@@ -489,7 +491,7 @@ final class ControlGoalWorkflowSynthesis {
             }
         }
         JSONObject durablePage=ControlAssistantMemory.continualExperienceWork(app,project,conversation,objective,java.util.Set.of("current-original-structured-observation"),null,ProjectSourceText.availableHeap()/64L);JSONArray durable=durablePage.getJSONArray("records");
-        JSONObject executable=ControlAssistantMemory.continualExecutableOutcomeIndexes(app,project,conversation,artifacts,macroContent,ProjectSourceText.availableHeap()/64L);boolean coverage=executable.getBoolean("complete")&&durablePage.getBoolean("complete");
+        JSONObject executable=ControlAssistantMemory.continualExecutableOutcomeIndexes(app,project,conversation,artifacts,macroContent,ProjectSourceText.availableHeap()/64L);boolean coverage=executable.getBoolean("complete")&&durablePage.getBoolean("complete")&&representationRecallComplete;
         java.util.LinkedHashMap<String,JSONArray> groups=new java.util.LinkedHashMap<>();java.util.HashSet<String> ids=new java.util.HashSet<>();java.util.HashSet<String> executableIds=new java.util.HashSet<>();
         for(int i=0;i<durable.length();i++){JSONObject saved=durable.getJSONObject(i);if(!eligibleRelationalMechanism(saved.getJSONObject("witness")))continue;String task=saved.getJSONObject("originalWorkPin").getString("taskId"),id=saved.getString("recordId");if(ids.add(id))groups.computeIfAbsent(task+":relations",k->new JSONArray()).put(id);}
         JSONArray indexes=executable.getJSONArray("indexes");for(int i=0;i<indexes.length();i++){JSONObject saved=indexes.getJSONObject(i),w=saved.getJSONObject("witness");String task=saved.getJSONObject("originalWorkPin").getString("taskId"),id=saved.getString("recordId"),study=w.getJSONObject("originalEvidenceReceipt").optString("nativeOutcomeDigest");if("native-abstract-production-carrier-outcome".equals(w.opt("kind")))artifacts.add(w.getString("artifactIdentity"));executableIds.add(id);if(ids.add(id))groups.computeIfAbsent(task+":"+study,k->new JSONArray()).put(id);}
@@ -769,7 +771,7 @@ final class ControlGoalWorkflowSynthesis {
         }catch(Exception virtualOrUnavailable){}
         RelationalExperience relational=reopenRelationalExperience(app,project,conversation,objective,originals.observations.length()>0,skills,context);
         JSONArray reopened=relational.witnesses;works.addAll(relational.workIds);roots.addAll(relational.roots);
-        for(int i=0;i<reopened.length();i++){JSONObject witness=reopened.getJSONObject(i),e=witness.getJSONObject("originalEvidenceReceipt");JSONArray deps=e.optJSONArray("originalSourceDependencies");if(deps!=null)for(int j=0;j<deps.length();j++)historicalRoots.add(deps.getString(j));JSONArray content=witness.optJSONArray("originalEvidenceContentPins");if(content!=null)for(int j=0;j<content.length();j++)historicalContentPins.add(content.getString(j));}
+        for(int i=0;i<reopened.length();i++){JSONObject witness=reopened.getJSONObject(i),e=witness.getJSONObject("originalEvidenceReceipt");JSONArray deps=e.optJSONArray("originalSourceDependencies");if(deps!=null)for(int j=0;j<deps.length();j++)historicalRoots.add(deps.getString(j));JSONArray content=witness.optJSONArray("originalEvidenceContentPins");if(content!=null)for(int j=0;j<content.length();j++)historicalContentPins.add(content.getString(j));if(ControlNativeContextRepresentationArchive.KIND.equals(witness.opt("kind"))){historicalRoots.addAll(ControlNativeContextRepresentationArchive.strings(witness.optJSONArray("sourceDependencies")));JSONObject qualification=ControlNativeContextRepresentationArchive.qualification(witness);historicalContentPins.addAll(ControlNativeContextRepresentationArchive.strings(qualification.optJSONArray("actualOriginalPredecessorContentPins")));}}
         java.util.HashMap<String,JSONObject> byId=new java.util.HashMap<>();
         for(JSONArray source:new JSONArray[]{originals.observations,originals.explanatoryDocuments})for(int i=0;i<source.length();i++){
             JSONObject row=source.getJSONObject(i);if(byId.put(row.getString("sourceId"),row)!=null)throw new SecurityException("Duplicate exact original study source identity.");

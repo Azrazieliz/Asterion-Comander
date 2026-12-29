@@ -19,6 +19,7 @@ import java.util.Comparator;
 import java.util.HashSet;
 import java.util.Locale;
 import java.util.Set;
+import java.util.TreeSet;
 import java.util.UUID;
 import javax.crypto.Cipher;
 import javax.crypto.KeyGenerator;
@@ -669,7 +670,7 @@ final class ControlAssistantMemory {
     private static boolean qualifiedWitness(JSONObject w){
         if(w==null||!Boolean.TRUE.equals(w.opt("independentQualificationEstablished"))||!Boolean.FALSE.equals(w.opt("historicalValuesRetained"))||!Boolean.FALSE.equals(w.opt("externalEffectsAuthorized"))||
             !w.optString("experienceId").matches("[a-f0-9]{64}")||!w.optString("witnessDigest").matches("[a-f0-9]{64}"))return false;
-        return java.util.Set.of("native-executable-outcome","native-abstract-production-carrier-outcome","native-inductive-rule-outcome","native-qualified-observed-principle","native-qualified-document-explanation","native-attributed-explanation-mechanism","native-acquired-relational-concept-bridge").contains(w.optString("kind"));
+        return ControlNativeContextRepresentationArchive.eligible(w)||java.util.Set.of("native-executable-outcome","native-abstract-production-carrier-outcome","native-inductive-rule-outcome","native-qualified-observed-principle","native-qualified-document-explanation","native-attributed-explanation-mechanism","native-acquired-relational-concept-bridge").contains(w.optString("kind"));
     }
     private static boolean executableOutcomeKind(JSONObject w){return w!=null&&("native-executable-outcome".equals(w.opt("kind"))||"native-abstract-production-carrier-outcome".equals(w.opt("kind")));}
     private static boolean executableCaseShard(JSONObject w){
@@ -703,6 +704,7 @@ final class ControlAssistantMemory {
         java.util.ArrayList<JSONObject> ordered=new java.util.ArrayList<>();for(int i=0;witnesses!=null&&i<witnesses.length();i++){JSONObject w=witnesses.optJSONObject(i);if(qualifiedWitness(w))ordered.add(w);}
         ordered.sort(java.util.Comparator.comparingInt(w->executableOutcomeIndex(w)?0:executableCaseShard(w)?2:1));java.util.HashSet<String> savedExecutableIndexes=new java.util.HashSet<>();
         for(JSONObject row:ordered){
+            if(ControlNativeContextRepresentationArchive.KIND.equals(row.opt("kind")))continue;
             String caseKey=executableStudyKey(row);if(caseKey!=null&&executableCaseShard(row)&&savedExecutableIndexes.contains(caseKey))continue;
             JSONArray roots=row.optJSONArray("sourceDependencies");if(roots==null||roots.length()!=1)continue;String root=roots.getString(0);if(!root.startsWith("reviewed-work:"))continue;
             JSONObject own=null;for(int j=0;j<work.length();j++){JSONObject p=work.getJSONObject(j);if(root.equals(p.opt("sourceRoot"))&&!p.optBoolean("automatic")){own=p;break;}}
@@ -735,6 +737,45 @@ final class ControlAssistantMemory {
         // history. Only exact semantic redundancy (above) may remove it;
         // source revocation and owner conversation deletion still apply.
 
+    }
+    /** Replace a representation's exact active/predecessor archive slots
+     * only when a delivered native state establishes a current disposition.
+     * Encrypted witness rows share all existing dependency-revocation and
+     * conversation deletion semantics; no second store contains raw data. */
+    private static void saveContextRepresentationArchives(SQLiteDatabase db,AssistantConversation owner,JSONObject continuation)throws Exception{
+        for(ControlNativeContextRepresentationArchive.Slot slot:ControlNativeContextRepresentationArchive.slots(continuation.getJSONObject("context"))){
+            String id=continuationDependency("native-context-representation-slot:"+owner.id+":"+slot.rule()+":"+slot.role());JSONObject old=null;long previousExtent=0;
+            try(Cursor c=db.rawQuery("SELECT length(payload) FROM continual_experience WHERE id=? AND project=? AND conversation=?",new String[]{id,owner.project,owner.id})){if(c.moveToFirst())previousExtent=c.getLong(0);}
+            if(previousExtent>0&&previousExtent<=ProjectSourceText.availableHeap()/64L)old=ControlExperienceIndex.openExact(db,id,owner.project,owner.id,previousExtent,()->false,c->openContextRepresentationArchive(c,owner.project,owner.id));
+            JSONObject retained=ControlNativeContextRepresentationArchive.prepare(owner.project,owner.id,continuation,slot);
+            if(retained==null){if(previousExtent>0&&!ControlNativeContextRepresentationArchive.preserves(slot,old))clearContinualExperience(db,id);continue;}
+            // Same exact witness need not be encrypted and indexed on every
+            // unrelated turn. A supersession or fresh qualification does.
+            if(old!=null&&retained.getJSONObject("witness").optString("witnessDigest").equals(old.getJSONObject("witness").opt("witnessDigest"))&&
+                retained.getJSONArray("originalProjectSourcePins").toString().equals(old.getJSONArray("originalProjectSourcePins").toString())&&retained.getJSONArray("originalWorkSourcePins").toString().equals(old.getJSONArray("originalWorkSourcePins").toString()))continue;
+            long extent=retained.toString().getBytes(StandardCharsets.UTF_8).length;if(extent>ProjectSourceText.availableHeap()/64L){if(previousExtent>0&&!ControlNativeContextRepresentationArchive.preserves(slot,old))clearContinualExperience(db,id);continue;}
+            boolean revoked=false;TreeSet<String> hashes=new TreeSet<>();JSONArray deps=retained.getJSONArray("sourceDependencies");for(int i=0;i<deps.length();i++){String hash=continuationDependency(deps.getString(i));try(Cursor fence=db.rawQuery("SELECT 1 FROM reviewed_continuation_revoked WHERE dependency=?",new String[]{hash})){if(fence.moveToFirst()){revoked=true;break;}}hashes.add(hash);}
+            if(revoked){if(previousExtent>0&&!ControlNativeContextRepresentationArchive.preserves(slot,old))clearContinualExperience(db,id);continue;}
+            clearContinualExperience(db,id);ContentValues row=new ContentValues();row.put("id",id);row.put("project",owner.project);row.put("conversation",owner.id);row.put("updated_ms",System.currentTimeMillis());
+            sealSource(row,key(),"continual-experience:"+id+":"+owner.project+":"+owner.id,retained.toString());db.insertOrThrow("continual_experience",null,row);
+            try{ControlExperienceIndex.index(db,id,retained.getJSONObject("witness"));}catch(java.security.GeneralSecurityException unavailable){/* Encrypted exact witness can be reindexed later. */}
+            for(String hash:hashes){ContentValues pin=new ContentValues();pin.put("id",id);pin.put("dependency",hash);db.insertOrThrow("continual_experience_dependency",null,pin);}
+        }
+    }
+    private static JSONObject openContextRepresentationArchive(Cursor row,String project,String conversation)throws Exception{
+        JSONObject value=openAnyContinualExperience(row,project,conversation);return value!=null&&ControlNativeContextRepresentationArchive.SCHEMA.equals(value.opt("schema"))?value:null;
+    }
+    static JSONObject currentContextRepresentationArchive(Context app,String project,String conversation,String id)throws Exception{
+        if(!ControlAssistantPreferences.reuseHistory(app))return null;synchronized(LOCK){Database helper=new Database(app.getApplicationContext());try(SQLiteDatabase db=helper.getReadableDatabase()){
+            long extent;try(Cursor metadata=db.rawQuery("SELECT length(payload) FROM continual_experience WHERE id=? AND project=? AND conversation=?",new String[]{id,project,conversation})){if(!metadata.moveToFirst())return null;extent=metadata.getLong(0);}
+            if(extent>ProjectSourceText.availableHeap()/64L)return null;return ControlExperienceIndex.openExact(db,id,project,conversation,extent,()->Thread.currentThread().isInterrupted(),row->openContextRepresentationArchive(row,project,conversation));
+        }finally{helper.close();}}
+    }
+    static JSONObject contextRepresentationArchivePage(Context app,String project,String conversation,String query,JSONObject typedContext,JSONObject cursor,long transportBytes,java.util.function.BooleanSupplier cancelled)throws Exception{
+        if(!ControlAssistantPreferences.reuseHistory(app))return new JSONObject().put("records",new JSONArray()).put("complete",true);
+        synchronized(LOCK){Database helper=new Database(app.getApplicationContext());try(SQLiteDatabase db=helper.getWritableDatabase()){
+            long physical=Math.min(Math.max(0L,transportBytes),ProjectSourceText.availableHeap()/64L);return ControlExperienceIndex.contextRepresentationPage(db,project,conversation,query,Set.of(),typedContext,cursor,physical,cancelled,row->openContextRepresentationArchive(row,project,conversation),row->openAnyContinualExperience(row,project,conversation));
+        }finally{helper.close();}}
     }
     /** The comparison itself did not originate in the immutable Work.
      * Keep a separate encrypted envelope indexed by the exact original
@@ -817,7 +858,8 @@ final class ControlAssistantMemory {
         if(!project.equals(value.opt("project"))||!conversation.equals(value.opt("conversation"))||!qualifiedWitness(w))return null;
         boolean work="asterion.control.durable-qualified-experience-witness/1".equals(value.opt("schema"))&&value.optJSONObject("originalWorkPin")!=null;
         boolean ordinary="asterion.control.durable-ordinary-native-comparison/1".equals(value.opt("schema"))&&value.optJSONArray("originalProjectSourcePins")!=null&&value.optJSONObject("historicalWorkLeasePin")!=null&&value.optJSONObject("originalWorkPin")==null;
-        return work||ordinary?value.put("recordId",id):null;
+        boolean representation=ControlNativeContextRepresentationArchive.SCHEMA.equals(value.opt("schema"))&&value.optJSONArray("originalProjectSourcePins")!=null&&value.optJSONArray("originalWorkSourcePins")!=null&&Boolean.FALSE.equals(value.opt("externalEffectsAuthorized"))&&value.optJSONObject("originalWorkPin")==null&&ControlNativeContextRepresentationArchive.eligible(w);
+        return work||ordinary||representation?value.put("recordId",id):null;
     }
     private static boolean relevantExperience(JSONObject w,String query,java.util.Set<String> artifacts){
         if(artifacts.contains(w.optString("artifactIdentity")))return true;
@@ -948,6 +990,7 @@ final class ControlAssistantMemory {
         JSONObject body=record.optJSONObject("body");
         if(body==null||ControlReviewedContinuation.validate(record,owner.project,owner.id,body.optString("replyId"))==null){clearReviewedContinuation(db,owner.id);return;}
         saveContinualExperience(db,owner,body);
+        saveContextRepresentationArchives(db,owner,body);
         try(Cursor existing=db.rawQuery("SELECT digest FROM reviewed_continuation WHERE id=?",new String[]{owner.id})){
             if(existing.moveToFirst()&&digest.equals(existing.getString(0)))return;
         }

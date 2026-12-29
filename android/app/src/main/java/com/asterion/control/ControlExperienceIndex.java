@@ -54,6 +54,7 @@ final class ControlExperienceIndex {
     private static Set<String> witnessTerms(JSONObject w)throws JSONException{
         TreeSet<String> out=new TreeSet<>();String artifact=w.optString("artifactIdentity"),family=w.optString("familyDigest"),kind=w.optString("kind"),state=w.optString("epistemicState");out.add("artifact:"+artifact);out.add("family:"+family);out.add("witness-kind:"+kind);out.add("state:"+state);
         if(state.contains("counterexample")||state.contains("contradict"))out.add("counterevidence");
+        if(ControlNativeContextRepresentationArchive.KIND.equals(kind))out.add("native-context-representation-archive");
         if(Set.of("independently-observed-native-relational-application-comparison","independently-observed-native-relational-application-counterexample").contains(state))out.add("ordinary-native-comparison");
         if(Set.of("native-qualified-observed-principle","native-inductive-rule-outcome","native-qualified-document-explanation","native-attributed-explanation-mechanism","native-acquired-relational-concept-bridge").contains(kind))out.add("transferable");
         typed(out,w.optJSONObject("typedFamily"));typed(out,w.optJSONObject("typedRole"));JSONArray sources=w.optJSONArray("originalEvidenceContentPins");for(int i=0;sources!=null&&i<sources.length();i++)out.add("content:"+sources.optString(i));JSONObject evidence=w.optJSONObject("originalEvidenceReceipt");JSONArray macro=evidence==null?null:evidence.optJSONArray("actualOriginalMacroSourceContentPins");for(int i=0;macro!=null&&i<macro.length();i++)out.add("content:"+macro.optString(i));
@@ -100,7 +101,7 @@ final class ControlExperienceIndex {
     private record Backfill(String after,long deferred,boolean exhausted) {
         boolean complete(){return exhausted&&deferred==0;}
     }
-    private static JSONObject openExact(SQLiteDatabase db,String id,String project,String conversation,long expectedBytes,BooleanSupplier cancelled,Opener opener)throws Exception{
+    static JSONObject openExact(SQLiteDatabase db,String id,String project,String conversation,long expectedBytes,BooleanSupplier cancelled,Opener opener)throws Exception{
         // CursorWindow is only a transport window, not a witness-size
         // limit. Reassemble the exact encrypted envelope in a grant-admitted
         // byte array on demand; the existing authenticated opener remains
@@ -161,7 +162,14 @@ final class ControlExperienceIndex {
         if((typedContext==null||!typedContext.optBoolean("actualExperienceExecutableIndexesOnly"))&&(!query.isBlank()||typedContext!=null||artifacts.contains("current-original-structured-observation")))add(q,"transferable",1);return q;
     }
     static JSONObject page(SQLiteDatabase db,String project,String conversation,String query,Set<String> artifacts,JSONObject typedContext,JSONObject cursor,long budget,BooleanSupplier cancelled,Opener opener,Opener indexOpener,boolean ordinaryOnly)throws Exception{
-        JSONArray out=new JSONArray();long deadline=android.os.SystemClock.elapsedRealtime()+Math.max(30L,Math.min(700L,budget/4096L));Mac mac=mac();ensureEpoch(db,mac);String scope=scope(project,conversation);Map<String,Integer> queryTerms=queryTerms(query,artifacts,typedContext);String queryPin=pin(mac,scope,new JSONObject(queryTerms).toString()+":"+ordinaryOnly);
+        return pageCategory(db,project,conversation,query,artifacts,typedContext,cursor,budget,cancelled,opener,indexOpener,ordinaryOnly?"ordinary":"work");
+    }
+    static JSONObject contextRepresentationPage(SQLiteDatabase db,String project,String conversation,String query,Set<String> artifacts,JSONObject typedContext,JSONObject cursor,long budget,BooleanSupplier cancelled,Opener opener,Opener indexOpener)throws Exception{
+        return pageCategory(db,project,conversation,query,artifacts,typedContext,cursor,budget,cancelled,opener,indexOpener,"context-representation");
+    }
+    private static JSONObject pageCategory(SQLiteDatabase db,String project,String conversation,String query,Set<String> artifacts,JSONObject typedContext,JSONObject cursor,long budget,BooleanSupplier cancelled,Opener opener,Opener indexOpener,String category)throws Exception{
+        boolean ordinaryOnly="ordinary".equals(category),contextOnly="context-representation".equals(category);
+        JSONArray out=new JSONArray();long deadline=android.os.SystemClock.elapsedRealtime()+Math.max(30L,Math.min(700L,budget/4096L));Mac mac=mac();ensureEpoch(db,mac);String scope=scope(project,conversation);Map<String,Integer> queryTerms=queryTerms(query,artifacts,typedContext);if(contextOnly)add(queryTerms,"native-context-representation-archive",1);String queryPin=pin(mac,scope,new JSONObject(queryTerms).toString()+":"+(contextOnly?category:Boolean.toString(ordinaryOnly)));
         long now=android.os.SystemClock.elapsedRealtime();long indexDeadline=now+Math.max(1L,(deadline-now)/3L);long beforeGeneration=generation(db);
         boolean sameCursor=cursor!=null&&queryPin.equals(cursor.optString("queryPin"))&&beforeGeneration==cursor.optLong("generation",-1);
         boolean resumeIndex=sameCursor&&cursor.has("backfillAfter")&&!(cursor.optLong("backfillDeferred",0L)>0&&budget>cursor.optLong("originalWitnessBudget",budget));
@@ -174,8 +182,11 @@ final class ControlExperienceIndex {
             boolean exactCohort=typedContext!=null&&typedContext.optBoolean("actualExactExperienceCohortOnly");
             if(exactCohort){db.execSQL("CREATE TEMP TABLE IF NOT EXISTS continual_experience_cohort(token TEXT PRIMARY KEY)");db.execSQL("DELETE FROM continual_experience_cohort");for(String token:queryTerms.keySet())if(token.startsWith("artifact:")||token.startsWith("family:")){if(cancelled.getAsBoolean())throw new InterruptedException("experience_cohort_cancelled");ContentValues v=new ContentValues();v.put("token",pin(mac,scope,token));db.insertOrThrow("continual_experience_cohort",null,v);}}
             for(var t:queryTerms.entrySet()){if(cancelled.getAsBoolean())throw new InterruptedException("experience_query_postings_cancelled");ContentValues v=new ContentValues();v.put("token",pin(mac,scope,t.getKey()));v.put("weight",t.getValue());db.insertOrThrow("continual_experience_query",null,v);}
-            String sql="SELECT e.id,length(e.payload),m.score FROM (SELECT p.id,SUM(q.weight) score FROM continual_experience_posting p JOIN continual_experience_query q ON q.token=p.token GROUP BY p.id) m JOIN continual_experience e ON e.id=m.id WHERE e.project=? AND e.conversation=? AND "+(ordinaryOnly?"":"NOT ")+"EXISTS(SELECT 1 FROM continual_experience_posting k WHERE k.id=e.id AND k.token=?) AND (m.score<? OR (m.score=? AND e.id>?))"+(exactCohort?" AND EXISTS(SELECT 1 FROM continual_experience_posting p JOIN continual_experience_cohort f ON f.token=p.token WHERE p.id=e.id)":"")+" ORDER BY m.score DESC,e.id";
-            long used=0;boolean exhausted=true;try(Cursor c=db.rawQuery(sql,new String[]{project,conversation,pin(mac,scope,"ordinary-native-comparison"),Long.toString(score),Long.toString(score),after})){
+            String ordinaryGate="EXISTS(SELECT 1 FROM continual_experience_posting k WHERE k.id=e.id AND k.token=?)",representationGate="EXISTS(SELECT 1 FROM continual_experience_posting r WHERE r.id=e.id AND r.token=?)";
+            String gate=contextOnly?representationGate:ordinaryOnly?ordinaryGate:"NOT "+ordinaryGate+" AND NOT "+representationGate;
+            ArrayList<String> parameters=new ArrayList<>(List.of(project,conversation));if(!contextOnly)parameters.add(pin(mac,scope,"ordinary-native-comparison"));if(contextOnly||!ordinaryOnly)parameters.add(pin(mac,scope,"native-context-representation-archive"));parameters.add(Long.toString(score));parameters.add(Long.toString(score));parameters.add(after);
+            String sql="SELECT e.id,length(e.payload),m.score FROM (SELECT p.id,SUM(q.weight) score FROM continual_experience_posting p JOIN continual_experience_query q ON q.token=p.token GROUP BY p.id) m JOIN continual_experience e ON e.id=m.id WHERE e.project=? AND e.conversation=? AND "+gate+" AND (m.score<? OR (m.score=? AND e.id>?))"+(exactCohort?" AND EXISTS(SELECT 1 FROM continual_experience_posting p JOIN continual_experience_cohort f ON f.token=p.token WHERE p.id=e.id)":"")+" ORDER BY m.score DESC,e.id";
+            long used=0;boolean exhausted=true;try(Cursor c=db.rawQuery(sql,parameters.toArray(new String[0]))){
                 while(c.moveToNext()){
                     if(cancelled.getAsBoolean())throw new InterruptedException("experience_retrieval_cancelled");
                     if(android.os.SystemClock.elapsedRealtime()>=deadline){exhausted=false;break;}
