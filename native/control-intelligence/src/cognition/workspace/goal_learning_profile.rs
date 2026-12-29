@@ -39,7 +39,7 @@ pub(super) fn candidate(s:&Interaction,goal:&Value,objective:&str,root:&str,obse
   }
  }
  let payload=json!({"schema":"asterion.control.original-goal-execution-role-profile-candidate/1","originalObjective":objective,"originalSource":root,
-  "originalObjectiveSha256":sha(objective),"originalGoalDraftDigest":goal["digest"],"selectedCapabilityDigest":digest,"selectedOutputRole":selected["outputPath"],"selectedOutputShape":selected["shape"],
+  "originalObjectiveSha256":sha(objective),"originalGoalDraftDigest":goal["digest"],"originalExactCandidateClosureDigest":selected["exactCandidateClosureDigest"],"actualPriorFailedClosureDigests":b["actualUnchangedFailedClosureExclusions"],"selectedCapabilityDigest":digest,"selectedOutputRole":selected["outputPath"],"selectedOutputShape":selected["shape"],
   "actualGraphCapabilityDigests":ids.values().copied().collect::<BTreeSet<_>>(),"typedGoalDependencyRoles":links,"actualCapabilityContracts":contracts,"actualStageRoles":nodes.iter().map(|n|json!({"nodeId":n["id"],"capabilityDigest":n["capabilityDigest"]})).collect::<Vec<_>>(),"originalSelectedNode":selected["node"],"originalTypedStageLinks":b["links"],"actualOriginalInputBindingReceipts":b["inputBindings"],"originalSourceContentPins":original_pins,
   "sourceDependencies":roots,"historicalInputOrOutputValuesRetained":false,"actualExecutionEstablished":false,"externalEffectsAuthorized":false});
  Ok(json!({"body":payload,"digest":sha(&payload.to_string())}))
@@ -56,6 +56,9 @@ pub(super) fn revise_after_pure_recovery(s:&mut Interaction,recovery:&Value,cap:
     recovery["replacementCapsuleDigest"]!=cap["digest"]||source_pin["artifactDigest"]!=cap["digest"]{return Err("E_INTEGRITY: original native recovery profile identity changed".into());}
  let old=recovery["failedCapsuleDigest"].as_str().ok_or("E_SCOPE: original blocked native capability")?;
  let new=cap["digest"].as_str().ok_or("E_SCOPE: current qualified recovery capability")?;
+ // This execution now has a revised suffix; the original planner recipe
+ // digest cannot identify the exact recovered candidate.
+ b["originalExactCandidateClosureDigest"]=Value::Null;
  let changed=recovery["recoveredRemainingNodeIds"].as_array().ok_or("E_SCOPE: original recovered graph roles")?.iter().filter_map(Value::as_str).collect::<BTreeSet<_>>();
  let mut nodes=BTreeMap::new();let mut covered=BTreeSet::new();
  for stage in b["actualStageRoles"].as_array_mut().ok_or("E_SCOPE: original native recovery stage roles")?{

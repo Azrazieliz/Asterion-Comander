@@ -228,6 +228,8 @@ pub(super) fn advance(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Resul
     }
    }
    let remembered=autonomous_goal_dialogue::remember_observed_outcome_error(s).unwrap_or(false)||autonomous_goal_dialogue::remember_actual_blocked_goal(s,&child).is_ok();
+   let remaining=work.saturating_sub(failed_work);
+   if remembered&&remaining>0&&autonomous_goal_dialogue::retry_original_pure(s,&json!({"memoryBytes":available,"work":remaining,"steps":remaining}),cancel)?{return Ok(());}
    s.answers["status"]=json!("project-competence-native-goal-blocked");s.answers["actualNativeGraphExecution"]=child;s.answers["actualOriginalGoalRecoveryRetained"]=json!(remembered);
    s.responses.push(json!({"text":if remembered{"The retained project computation could not complete with these inputs. I kept its actual blocker and original objective. Add corrected evidence or an independently qualified replacement and say ‘continue the objective’; I will replan rather than repeat the same failed inputs."}else{"The retained project computation could not complete with these inputs. Its actual blocker is available; provide the corrected original input or independently qualified replacement before trying again."}}));
    s.phase="done".into();s.pending=None;s.blocker=Value::Null;

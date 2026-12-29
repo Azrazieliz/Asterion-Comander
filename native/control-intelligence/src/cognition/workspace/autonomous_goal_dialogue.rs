@@ -109,6 +109,14 @@ fn plan(s:&mut Interaction,objective:&str,root:&str,analysis:Option<&Value>,conf
  // underlying planner independently checks current source/capability and
  // acquired mapping pins before reopening any cached computation.
  let retained=&s.discourse[KEY];let old=&retained["body"];let cursor_draft=&old["activeNativeDependencySearchDraft"];
+ let actual_recovery=&old["actualBlockedRecovery"];
+ if old["originalObjective"]==objective&&old["originalSource"]==root&&old["originalObjectiveSha256"]==sha(objective)&&old["historicalValuesRetained"]==false&&old["externalEffectsAuthorized"]==false&&retained["digest"].as_str()==Some(sha(&old.to_string()).as_str())&&actual_recovery["sameFailedInputsMayNotBeReplayed"]==true{
+  let current=recovery_scope_stamp(s)?;
+  if actual_recovery["originalUnchangedRecoveryScopeDigest"]==sha(&current.to_string()){
+   q["actualUnchangedPureGoalFailureExclusions"]=actual_recovery["actualFailedExactClosureDigests"].clone();
+  }
+ }
+
  if old["originalObjective"]==objective&&old["originalSource"]==root&&old["originalObjectiveSha256"]==sha(objective)&&old["historicalValuesRetained"]==false&&old["externalEffectsAuthorized"]==false&&retained["digest"].as_str()==Some(sha(&old.to_string()).as_str())&&cursor_draft["digest"].as_str()==Some(sha(&cursor_draft["body"].to_string()).as_str())&&cursor_draft["body"]["actualRenewableDependencySearchCursor"]["historicalValuesRetained"]==false{q["priorDraft"]=cursor_draft.clone();}
  let discovery=match analysis{
   Some(a)=>goal_workflow_adapter::discover_from_understood_objective(&q,a,&profiles,c)?,
@@ -240,13 +248,16 @@ pub(super) fn remember_actual_blocked_goal(s:&mut Interaction,actual:&Value)->R<
  let objective=b["originalObjective"].as_str().ok_or("E_SCOPE: original blocked objective")?;
  let root=b["originalSource"].as_str().ok_or("E_SCOPE: original blocked objective source")?;
  let stamp=recovery_scope_stamp(s)?;
+ let mut failed=b["actualPriorFailedClosureDigests"].as_array().into_iter().flatten().filter_map(Value::as_str).filter(|v|v.len()==64&&v.bytes().all(|b|b.is_ascii_hexdigit())).map(str::to_owned).collect::<BTreeSet<_>>();
+ let exact=b["originalExactCandidateClosureDigest"].as_str().filter(|v|v.len()==64&&v.bytes().all(|b|b.is_ascii_hexdigit()));
+ if let Some(pin)=exact{failed.insert(pin.to_owned());}
  let mut roots=b["sourceDependencies"].as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_owned).collect::<BTreeSet<_>>();
  roots.extend(stamp["currentOriginalSourcePins"].as_array().into_iter().flatten().filter_map(|r|r["sourceId"].as_str()).map(str::to_owned));roots.insert(root.to_owned());
  let body=json!({"originalObjective":objective,"originalSource":root,"originalObjectiveSha256":sha(objective),
   "currentGoalDraftDigest":b["originalGoalDraftDigest"],"sourceDependencies":roots,
   "selectedOriginalSourcePins":stamp["currentOriginalSourcePins"],"originalObjectiveAnalysis":if s.objective_analysis["originalObjective"]==objective{s.objective_analysis.clone()}else{Value::Null},
   "actualBlockedRecovery":{"actualBlockedReceiptDigest":sha(&actual.to_string()),"actualBlockedNode":actual["node"],"actualFailedCapabilityDigest":actual["actualNativeBlocker"]["skillDigest"],
-   "actualCompletedPrefixReceiptDigest":sha(&actual["completedReceipts"].to_string()),"originalUnchangedRecoveryScopeDigest":sha(&stamp.to_string()),"sameFailedInputsMayNotBeReplayed":true},
+   "actualCompletedPrefixReceiptDigest":sha(&actual["completedReceipts"].to_string()),"originalUnchangedRecoveryScopeDigest":sha(&stamp.to_string()),"actualFailedExactClosureDigests":failed,"actualExactBlockedClosureAvailable":exact.is_some(),"sameFailedInputsMayNotBeReplayed":true},
   "historicalValuesRetained":false,"externalEffectsAuthorized":false});
  if !s.discourse.is_object(){s.discourse=json!({});}s.discourse[KEY]=json!({"body":body,"digest":sha(&body.to_string())});Ok(())
 }
@@ -263,7 +274,7 @@ pub(super) fn resume(s:&mut Interaction,grant:&Value,c:&AtomicBool)->R<bool>{
  if confirm&&b["exactPureSourceCandidateDigest"].is_null(){return Ok(false);}
  if b["actualBlockedRecovery"].is_object()&&b["actualPriorOrdinarySourceOutcomeErrorWitnessDigest"].is_null(){
   let current=recovery_scope_stamp(s)?;
-  if b["actualBlockedRecovery"]["originalUnchangedRecoveryScopeDigest"].as_str()==Some(sha(&current.to_string()).as_str()){
+  if b["actualBlockedRecovery"]["originalUnchangedRecoveryScopeDigest"].as_str()==Some(sha(&current.to_string()).as_str())&&b["actualBlockedRecovery"]["actualExactBlockedClosureAvailable"]!=true{
    s.meaning=json!({"act":"source-grounded-objective-discovery","composition":"actual-blocked-source-goal-unchanged-recovery/1","utteranceSource":s.source,"originalGoalSource":root,"operandSources":b["sourceDependencies"]});
    s.answers=json!({"status":"source-grounded-original-goal-unchanged-blocker","actualPriorBlockedRecovery":b["actualBlockedRecovery"],"unchangedFailedInputsReplayed":false,"externalEffectsAuthorized":false});
    s.responses.push(json!({"text":"The original source and retained capability identities are unchanged since the actual failed computation. I have not repeated it. Supply the corrected original input or a newly qualified mechanism, and I can reconsider the objective."}));
@@ -272,6 +283,24 @@ pub(super) fn resume(s:&mut Interaction,grant:&Value,c:&AtomicBool)->R<bool>{
  }
  let original_analysis=b.get("originalObjectiveAnalysis").filter(|r|r.is_object());
  plan(s,&objective,&root,original_analysis,if confirm{Some(b)}else{None},grant,c)
+}
+
+/// The original, already admitted pure native objective may try a
+/// different exact dependency closure after a genuine failure. The failed
+/// recipe itself is excluded under the unchanged source/capability stamp.
+/// This does not authorize effects or run a newly proposed/ambiguous goal.
+pub(super) fn retry_original_pure(s:&mut Interaction,grant:&Value,c:&AtomicBool)->R<bool>{
+ if c.load(Ordering::Acquire)||!s.objective_analysis_authorized||s.meaning["act"]!="source-grounded-native-goal"||grant["work"].as_u64().unwrap_or(0)==0{return Ok(false);}
+ let record=s.discourse[KEY].clone();let b=&record["body"];let recovery=&b["actualBlockedRecovery"];
+ if b["originalSource"]!=s.source||b["originalObjectiveSha256"]!=sha(&s.text)||b["historicalValuesRetained"]!=false||b["externalEffectsAuthorized"]!=false||record["digest"].as_str()!=Some(sha(&b.to_string()).as_str())||recovery["actualExactBlockedClosureAvailable"]!=true||recovery["actualFailedExactClosureDigests"].as_array().is_none_or(|v|v.is_empty()){return Ok(false);}
+ let Some(original)=b["originalObjective"].as_str()else{return Ok(false);};let root=s.source.clone();
+ if recovery["originalUnchangedRecoveryScopeDigest"]!=sha(&recovery_scope_stamp(s)?.to_string()){return Ok(false);}
+ let available=grant["memoryBytes"].as_u64().unwrap_or(64<<20);if super::interaction_admission_extent(s)?.saturating_mul(8)>available/2{return Ok(false);}
+ let analysis=b.get("originalObjectiveAnalysis").filter(|a|a.is_object());
+ if plan(s,original,&root,analysis,None,grant,c)?{
+  if s.answers.is_object(){s.answers["actualPriorPureFailureRecovery"]=recovery.clone();}return Ok(true)
+ }
+ Ok(false)
 }
 
 /// Ordinary unresolved native questions use the same conceptual

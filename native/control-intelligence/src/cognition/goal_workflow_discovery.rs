@@ -158,6 +158,9 @@ fn plan_identity(p:&Plan,additional_inputs:&Value)->String{
  let ordered=|rows:&[Value]|{let mut pins=rows.iter().map(Value::to_string).collect::<Vec<_>>();pins.sort();pins};
  sha(&json!({"nodes":p.nodes,"links":ordered(&p.links),"bindings":ordered(&p.bindings),"missing":ordered(&p.missing),"currentInputs":additional_inputs}).to_string())
 }
+fn exact_goal_closure(cap:&Capability,port:&Port,p:&Plan)->String{
+ sha(&json!([cap.digest,port.path,plan_identity(p,&Value::Null)]).to_string())
+}
 fn trim_joint_states(states:&mut Vec<(Plan,Value)>,memory:usize)->bool{
  let mut seen=BTreeSet::new();states.retain(|(plan,input)|seen.insert(plan_identity(plan,input)));
  states.sort_by_cached_key(|(plan,input)|(plan.missing.len(),plan.nodes.len(),plan_identity(plan,input)));
@@ -461,6 +464,13 @@ pub(super) fn synthesize(q:&Value,caps:&[Capability],c:&AtomicBool)->R<Value>{
             old["body"]["externalEffectsAuthorized"]!=false{return Err("E_SCOPE: prior goal draft changed".into());}
     }
     let observed=evidence(q,c)?;let inputs=explicit_inputs(q,objective)?;
+    // Only the ordinary authenticated owner-context continuation may
+    // submit actual prior failure exclusions. They identify a complete
+    // current source recipe and exact desired output, not a global ban on
+    // the mechanism or an inferred failure of other inputs.
+    let excluded=q["actualUnchangedPureGoalFailureExclusions"].as_array().into_iter().flatten().filter_map(Value::as_str).filter(|v|hex(v)).map(str::to_owned).collect::<BTreeSet<_>>();
+    let excluded=if q["actualOwnerContextSearchContinuationVerified"]==true{excluded}else{BTreeSet::new()};
+
     let mut targets=target_scores(objective,caps,&q["nativeObjectiveAnalysis"]);
     let mut prior_links=BTreeSet::new();let mut prior_targets=BTreeSet::new();let mut prior_digests=Vec::new();
     for p in q["priorGoalExecutionProfiles"].as_array().into_iter().flatten(){
@@ -507,7 +517,7 @@ pub(super) fn synthesize(q:&Value,caps:&[Capability],c:&AtomicBool)->R<Value>{
     // exact current objective/role choices. Unrelated new conversational
     // facts and recency changes cannot invalidate a still-live subproblem.
     let target_identity=targets.iter().map(|(score,ix,p,w)|json!([score,ix,p.path,w])).collect::<Vec<_>>();
-    let scope=sha(&json!({"objective":objective,"capabilities":caps.iter().map(|x|(&x.id,&x.digest)).collect::<Vec<_>>(),"originalObservedRoles":observed.iter().map(ev_ref).collect::<Vec<_>>(),"ownerInputDigest":sha(&inputs.to_string()),"originalScopes":q["sourceScopes"],"sourceContract":q["nativeObjectiveAnalysis"]["sourceObligationContract"],"targetOrdering":target_identity,"readMechanisms":q["readMechanisms"],"projectPins":q["actualCurrentRetainedProjectCapabilityPins"],"sourceRoleMappingWitnesses":role_knowledge.search_identity(),"priorLinks":prior_links,"strategyPriority":strategy_priority,"experiencePriority":experience_priority,"proceduralPriorDigests":procedural_model_digests}).to_string());
+    let scope=sha(&json!({"objective":objective,"capabilities":caps.iter().map(|x|(&x.id,&x.digest)).collect::<Vec<_>>(),"originalObservedRoles":observed.iter().map(ev_ref).collect::<Vec<_>>(),"ownerInputDigest":sha(&inputs.to_string()),"originalScopes":q["sourceScopes"],"sourceContract":q["nativeObjectiveAnalysis"]["sourceObligationContract"],"targetOrdering":target_identity,"readMechanisms":q["readMechanisms"],"projectPins":q["actualCurrentRetainedProjectCapabilityPins"],"sourceRoleMappingWitnesses":role_knowledge.search_identity(),"priorLinks":prior_links,"strategyPriority":strategy_priority,"experiencePriority":experience_priority,"proceduralPriorDigests":procedural_model_digests,"actualUnchangedPureGoalFailureExclusions":excluded}).to_string());
     let old_cursor=&q["priorDraft"]["body"]["actualRenewableDependencySearchCursor"];let valid_cursor=q["actualOwnerContextSearchContinuationVerified"]==true&&old_cursor["scopeDigest"]==scope;
     let mut memo:BTreeMap<String,Vec<Plan>>=BTreeMap::new();if valid_cursor{let raw:BTreeMap<String,Vec<Plan>>=serde_json::from_value(old_cursor["completedSubproblems"].clone()).map_err(|_|"E_INTEGRITY: renewable completed subproblems")?;for(key,plans)in raw{let restored=plans.into_iter().map(|p|reopen_plan(p,caps,&observed,&inputs)).collect::<R<Vec<_>>>()?;memo.insert(key,restored);}}
     let mut memo_bytes=serde_json::to_vec(&memo).map_or(usize::MAX,|x|x.len()).saturating_mul(2);if memo_bytes>memory/3{memo.clear();memo_bytes=0;}
@@ -527,16 +537,19 @@ pub(super) fn synthesize(q:&Value,caps:&[Capability],c:&AtomicBool)->R<Value>{
     let cursor=if next<top_targets{json!({"scopeDigest":scope,"nextTarget":next,"completeTargetClosures":complete.iter().map(|(i,p)|(*i,portable_plan(p))).collect::<Vec<_>>(),"completedSubproblems":search.memo.iter().map(|(k,rows)|(k.clone(),rows.iter().map(portable_plan).collect::<Vec<_>>())).collect::<BTreeMap<_,_>>(),"actualCurrentSourceDependencies":search.role_knowledge.source_dependencies(),"actualNeedsRenewedReservation":needs_renewal,"actualLastReservation":{"memoryBytes":memory,"steps":grant},"actualLastReservationMemoryLimited":search.memory_limited,"historicalValuesRetained":false,"exactOriginalInputsRehydratedBeforeSearchReuse":true,"actualPriorSubproblemsReused":valid_cursor,"actualGrantStepsConsumed":grant.saturating_sub(search.budget)})}else{Value::Null};
     let mut alternatives=complete.into_iter().map(|(i,p)|{let(score,ix,port,witness)=&targets[i];(*score,*ix,port.clone(),witness.clone(),p)}).collect::<Vec<_>>();
     let mut seen=BTreeSet::new();alternatives.retain(|(_,ix,port,_,p)|seen.insert((*ix,port.path.clone(),plan_identity(p,&Value::Null))));
+    let mut rejected_failures=BTreeSet::new();
+    alternatives.retain(|(_,ix,port,_,p)|{let pin=exact_goal_closure(&caps[*ix],port,p);if excluded.contains(&pin){rejected_failures.insert(pin);false}else{true}});
+
     // A lower semantic score must not silently win because it is easier to
     // execute. Resolve the intended output first, then compare real closure.
     alternatives.sort_by_cached_key(|a|(std::cmp::Reverse(a.0),a.4.missing.len(),a.4.nodes.len(),std::cmp::Reverse(search.ordinary_scope_preference(&a.4,a.1,&a.2.path)["actualScopedComparativePreference"].as_i64().unwrap_or(0)),std::cmp::Reverse(search.learned_closure_order(&a.4,a.1)),std::cmp::Reverse(prior_targets.contains(&(caps[a.1].digest.clone(),a.2.path.clone())))));
     let choices:Vec<_>=alternatives.iter().map(|(s,i,p,w,plan)|json!({"capabilityId":caps[*i].id,"outputPath":p.path,"intentScore":s,
-        "selectionWitness":w,"missingEvidenceCount":plan.missing.len(),"nodeCount":plan.nodes.len(),"exactCandidateClosureDigest":plan_identity(plan,&Value::Null),"candidateDependencyLinks":plan.links,"actualAcquiredRoleTransferAlternatives":plan.decisions.iter().filter_map(|r|r.get("actualCompleteAcquiredRoleTransfer")).collect::<Vec<_>>(),"actualSourceQualifiedProceduralContextSearchPreference":search.learned_closure_order(plan,*i),"actualScopedOrdinaryObjectiveOutcomeEvidence":search.ordinary_scope_preference(plan,*i,&p.path),"candidateNodeIdentities":plan.nodes.values().map(|n|json!({"id":n["id"],"capabilityId":n["capabilityId"],"capabilityDigest":n["capabilityDigest"]})).collect::<Vec<_>>(),"priorActualExecutionRoleSeen":prior_targets.contains(&(caps[*i].digest.clone(),p.path.clone()))})).collect();
+        "selectionWitness":w,"missingEvidenceCount":plan.missing.len(),"nodeCount":plan.nodes.len(),"exactCandidateClosureDigest":exact_goal_closure(&caps[*i],p,plan),"candidateDependencyLinks":plan.links,"actualAcquiredRoleTransferAlternatives":plan.decisions.iter().filter_map(|r|r.get("actualCompleteAcquiredRoleTransfer")).collect::<Vec<_>>(),"actualSourceQualifiedProceduralContextSearchPreference":search.learned_closure_order(plan,*i),"actualScopedOrdinaryObjectiveOutcomeEvidence":search.ordinary_scope_preference(plan,*i,&p.path),"candidateNodeIdentities":plan.nodes.values().map(|n|json!({"id":n["id"],"capabilityId":n["capabilityId"],"capabilityDigest":n["capabilityDigest"]})).collect::<Vec<_>>(),"priorActualExecutionRoleSeen":prior_targets.contains(&(caps[*i].digest.clone(),p.path.clone()))})).collect();
     let unique=!search.search_incomplete&&alternatives.first().is_some_and(|a|alternatives.get(1).is_none_or(|b|(a.0,a.4.missing.len(),a.4.nodes.len())!=(b.0,b.4.missing.len(),b.4.nodes.len())));
     let mut target=Value::Null;let mut nodes=Vec::new();let mut links=Vec::new();let mut missing=Vec::new();let mut bindings=Vec::new();let mut decisions=Vec::new();let mut evaluation=Vec::new();
     let status=if unique{
         let(_,ix,port,witness,p)=alternatives.remove(0);
-        target=json!({"node":search.node_id(ix),"capabilityId":caps[ix].id,"outputPath":port.path,"shape":port.shape,"selectionWitness":witness});
+        target=json!({"node":search.node_id(ix),"capabilityId":caps[ix].id,"outputPath":port.path,"shape":port.shape,"selectionWitness":witness,"exactCandidateClosureDigest":exact_goal_closure(&caps[ix],&port,&p)});
         nodes=p.order.iter().map(|n|p.nodes[n].clone()).collect();links=p.links;missing=p.missing;bindings=p.bindings;decisions=p.decisions;
         evaluation.push(json!({"obligation":"actual-requested-output-produced","node":target["node"],"outputPath":target["outputPath"],"requiredShape":target["shape"],"passEstablished":false}));
         evaluation.push(json!({"obligation":"independent-original-objective-evaluation","originalObjective":objective,
@@ -560,7 +573,7 @@ pub(super) fn synthesize(q:&Value,caps:&[Capability],c:&AtomicBool)->R<Value>{
     }else{json!({"state":"source-obligation-inventory-unavailable","actualObjectiveFulfillmentEstablished":false,"independentOutcomeEvidenceRequired":true})};
     let learned_role_transfers=decisions.iter().filter_map(|r|r.get("actualCompleteAcquiredRoleTransfer")).cloned().collect::<Vec<_>>();
     let mut body=json!({"schema":"asterion.control.goal-backward-workflow-draft/1","originalObjective":objective,"status":status,
-        "selectedGoal":target,"alternativeGoals":choices,"nodes":nodes,"links":links,"actualRenewableDependencySearchCursor":cursor,"actualSearchMemoryReservationLimited":search.memory_limited,"actualSearchProgressRequiresRenewedComputationalReservation":needs_renewal,"actualJointDependencyClosureSearchComplete":!search.search_incomplete,"actualJointDependencyClosureAlternativeCount":alternatives.len()+usize::from(unique),"lowerSemanticTargetCandidatesNotExecuted":targets.iter().skip(top_targets).map(|(score,ix,port,_)|json!({"capabilityId":caps[*ix].id,"outputPath":port.path,"intentScore":score})).collect::<Vec<_>>(),
+         "actualRejectedUnchangedFailedClosures":rejected_failures,"actualUnchangedFailedClosureExclusions":excluded,"selectedGoal":target,"alternativeGoals":choices,"nodes":nodes,"links":links,"actualRenewableDependencySearchCursor":cursor,"actualSearchMemoryReservationLimited":search.memory_limited,"actualSearchProgressRequiresRenewedComputationalReservation":needs_renewal,"actualJointDependencyClosureSearchComplete":!search.search_incomplete,"actualJointDependencyClosureAlternativeCount":alternatives.len()+usize::from(unique),"lowerSemanticTargetCandidatesNotExecuted":targets.iter().skip(top_targets).map(|(score,ix,port,_)|json!({"capabilityId":caps[*ix].id,"outputPath":port.path,"intentScore":score})).collect::<Vec<_>>(),
         "inputBindings":bindings,"dependencySelectionWitnesses":decisions,"missingEvidence":missing,"actualCompleteAcquiredRoleTransfers":learned_role_transfers,"actualAcquiredRoleTransferMeaningReviewRequired":!learned_role_transfers.is_empty(),
         "missingCompetence":if status=="workflow-competence-unresolved"{json!({"desiredOutcome":objective,"reason":"no actual available skill establishes requested output role","requiresNewSourceDerivedCapability":true})}else{Value::Null},
         "evaluationPlan":evaluation,"revision":revision,"actualPriorExecutionStructureTransfer":{"profileDigests":prior_digests,
