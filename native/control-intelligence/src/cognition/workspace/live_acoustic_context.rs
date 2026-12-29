@@ -78,11 +78,11 @@ pub(super) fn original_comparison_language(s:&Interaction)->String{
 /// lexical alternatives before discarding them. The original state already
 /// passed host validation, so retain its exact knowledge/discourse/model
 /// inputs without repeating a second serialized host admission.
-fn preview(s:&Interaction,text:&str,memory:u64,roots:BTreeSet<String>)->Result<Interaction,String>{
+fn preview(s:&Interaction,text:&str,memory:u64,roots:BTreeSet<String>,projected_discourse:Option<Value>)->Result<Interaction,String>{
  let source=format!("acoustic-preview:{}",digest("control.live-conditional-acoustic-candidate",&json!([s.source,text]))?);
  let id=digest("control.live-conditional-acoustic-objective",&json!([source,s.id]))?;
  Ok(Interaction{schema:SCHEMA.into(),id,text:text.into(),language:original_comparison_language(s),source,model:s.model.clone(),
-  knowledge:s.knowledge.clone(),operators:vec![],phase:"parse-native".into(),discourse:s.discourse.clone(),source_text_origin_offset:0,executive:None,
+  knowledge:s.knowledge.clone(),operators:vec![],phase:"parse-native".into(),discourse:projected_discourse.unwrap_or_else(||s.discourse.clone()),source_text_origin_offset:0,executive:None,
   project_intent_continuity:Value::Null,project_competence_catalog:Value::Null,compound:Value::Null,learning:adaptation::Learning::default(),
   context_feedback_parent:None,context_learning_receipt:Value::Null,paraphrase_receipt:Value::Null,paraphrase_parent:None,
   objective_catalog:Value::Null,integration_catalog:Value::Null,objective_analysis_authorized:false,objective_analysis:Value::Null,objective_parent:None,
@@ -113,7 +113,7 @@ pub(super) fn contextual_with_projection(s:&Interaction,text:&str,work:u64,memor
  // linguistic meaning. Its exact source-context extent/roots are evaluated
  // once per actual final source, not for each acoustic alternative.
  if !context.roots.is_empty(){
-  let mut temp=preview(s,text,memory,context.roots.clone())?;
+  let mut temp=preview(s,text,memory,context.roots.clone(),None)?;
   let contextual_grant=remaining/2;let grant=json!({"work":contextual_grant,"memoryBytes":memory/2});
   match dialogue::contextual_template_first(&mut temp,&grant,c){
    Err(e) if e.starts_with("E_CANCELLED")=>return Err(e),
@@ -137,6 +137,46 @@ pub(super) fn contextual_with_projection(s:&Interaction,text:&str,work:u64,memor
   },Err(e) if e.starts_with("E_CANCELLED")=>return Err(e),Err(_)=>{}}
  }
  Ok(json!({"complete":complete&&!meanings.is_empty()&&!context_deferred,"signatures":meanings.into_iter().filter_map(|v|serde_json::from_str::<Value>(&v).ok()).collect::<Vec<_>>(),"actualWork":work-remaining,"actualCurrentContextRoots":root_count,"actualContextRoleMeaningComplete":contextual_complete,"actualContextComparisonDeferred":context_deferred,"actualReadOnlySemanticProjectionWithoutCurrentRasterOrWorkClone":true,"candidateTextRetained":false}))
+}
+/// Reacquire an interrupted original candidate against the exact earlier
+/// source-meaning context, using the ordinary native contextual role reader.
+/// Unlike a preview of the current incoming speech, later unrelated turns
+/// are excluded. This isolated projection never performs an action, writes
+/// knowledge or substitutes a previously unaccepted transcript.
+pub(super) fn interrupted_original_contextual_reading(s:&Interaction,text:&str,pin:&Value,work:u64,memory:u64,c:&AtomicBool)->Result<Option<Value>,String>{
+ if work==0||c.load(Ordering::Acquire){return if c.load(Ordering::Acquire){Err("E_CANCELLED: native interrupted original contextual understanding".into())}else{Ok(None)};}
+ let Some((graph,roots))=meaning_context::project_interrupted_original_context(s,pin,memory)?else{return Ok(None);};
+ let extent=serialized_extent(&s.model)?.saturating_add(serialized_extent(&s.knowledge)?).saturating_add(serialized_extent(&graph)?).saturating_mul(8);
+ if extent>memory/2{return Ok(None);}
+ let allowed=pin["actualOriginalAllowedContextSourceRoots"].as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_owned).collect::<BTreeSet<_>>();
+ if !roots.is_subset(&allowed){return Ok(None);}
+ let mut temp=preview(s,text,memory,roots.clone(),Some(json!({"sourceNativeSemanticMeaningContext":graph})))?;
+ temp.language="auto".into();
+ // The earlier graph determines referent scope. Do not recover a later
+ // owner assertion from today's knowledge as though it was available then.
+ let removed=temp.knowledge.bases.iter().flat_map(|f|f.sources.iter()).chain(temp.knowledge.rules.iter().flat_map(|r|r.sources.iter())).filter(|r|!allowed.contains(*r)).cloned().collect::<BTreeSet<_>>();
+ if !removed.is_empty(){temp.knowledge.revise(&removed,&BTreeSet::new(),vec![],vec![])?;}
+ let local=json!({"work":work,"memoryBytes":memory/2});let understood=match dialogue::contextual_template_first(&mut temp,&local,c){Ok(v)=>v,Err(e)if e.starts_with("E_CANCELLED")=>return Err(e),Err(_)=>false};
+ if !understood||temp.total_work>work||temp.phase!="interpret"||temp.meaning["actualCompleteCurrentSourceFragmentAndInheritedMeaningQualified"]!=true||!compound::is_read_only(&temp.meaning){return Ok(None);}
+ let refs=temp.meaning["clarifiedBy"]["referenceSources"].as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_owned).collect::<BTreeSet<_>>();if refs.is_empty()||!refs.is_subset(&roots){return Ok(None);}
+ Ok(Some(json!({"actualCompleteOriginalContextRoleReading":temp.meaning,"actualOriginalContextGraphSha256":pin["actualOriginalNativeGraphSha256"],"actualReopenedOriginalContextSourceRoots":refs,"actualOriginalContextReadingNotNewOwnerAssertion":true,"actualReadOnlySourceMeaningProjection":true,"actualContextualWorkGrant":work})))
+}
+/// A bounded read-only child of the *actual* accepted interrupted source.
+/// The common source interpreter sees only the independently reopened
+/// original reviewed source subset, with no copied pending Work, actions,
+/// experience, owner assertions or later visual facts.
+pub(super) fn interrupted_original_visual_child(s:&Interaction,text:&str,source:&str,roots:&BTreeSet<String>,context_pin:&Value,memory:u64)->Result<Option<Interaction>,String>{
+ if !source.strip_prefix("transient:").is_some_and(|p|p.len()==64&&p.bytes().all(|b|b.is_ascii_hexdigit())){return Ok(None);}
+ let Some(evidence)=s.evidence.conversational_original_source_projection(roots,memory/2)?else{return Ok(None);};
+ let projected=if context_pin.is_object(){meaning_context::project_interrupted_original_context(s,context_pin,memory)?}else{None};
+ let (discourse,context_roots)=if let Some((graph,roots))=projected{(json!({"sourceNativeSemanticMeaningContext":graph}),roots)}else{(json!({}),BTreeSet::new())};
+ let extent=serialized_extent(&s.model)?.saturating_add(serialized_extent(&s.knowledge)?).saturating_add(serialized_extent(&discourse)?).saturating_mul(8);
+ if extent>memory/2{return Ok(None);}
+ let mut child=preview(s,text,memory,context_roots,Some(discourse))?;child.source=source.into();child.language="auto".into();child.evidence=evidence;child.acoustic_context_preview_roots.clear();
+ let allowed=context_pin["actualOriginalAllowedContextSourceRoots"].as_array().into_iter().flatten().filter_map(Value::as_str).collect::<BTreeSet<_>>();
+ let retired_visual=child.knowledge.bases.iter().flat_map(|f|f.sources.iter()).chain(child.knowledge.rules.iter().flat_map(|r|r.sources.iter())).filter(|v|v.starts_with("reviewed-")&&!roots.contains(*v)||(v.starts_with("transient:")||v.starts_with("acoustic-preview:"))&&!allowed.contains(v.as_str())).cloned().collect::<BTreeSet<_>>();
+ if !retired_visual.is_empty(){child.knowledge.revise(&retired_visual,&BTreeSet::new(),vec![],vec![])?;}
+ Ok(Some(child))
 }
 /// Host supplies the same current validated conversation context, not a
 /// synthetic history reconstructed from the candidate. This never runs step().

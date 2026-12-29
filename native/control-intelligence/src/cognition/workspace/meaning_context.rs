@@ -48,8 +48,17 @@ fn record_scope_current(s:&Interaction,row:&Value)->bool{
  // import a persistent conversation into an Elysium foreground lease.
  ephemeral_elysium_context(s).is_none()&&!owners.iter().any(|r|transient_owner(r))
 }
+fn exact_context_graph_hash(v:&Value)->Result<String,String>{
+ use sha2::{Digest,Sha256};struct Sink(Sha256);impl std::io::Write for Sink{fn write(&mut self,bytes:&[u8])->std::io::Result<usize>{self.0.update(bytes);Ok(bytes.len())}fn flush(&mut self)->std::io::Result<()>{Ok(())}}
+ let mut sink=Sink(Sha256::new());serde_json::to_writer(&mut sink,v).map_err(|e|e.to_string())?;Ok(format!("{:x}",sink.0.finalize()))
+}
 fn seal_context(s:&Interaction,mut row:Value)->Result<Value,String>{
- if let Some(lease)=ephemeral_elysium_context(s){row["actualEphemeralElysiumSourcePacketLease"]=json!(lease);row["actualEphemeralElysiumContextOnly"]=json!(true);}
+ if let Some(lease)=ephemeral_elysium_context(s){
+  row["actualEphemeralElysiumSourcePacketLease"]=json!(lease);row["actualEphemeralElysiumContextOnly"]=json!(true);
+  // The host may bind the exact pre-interruption original context without
+  // copying a second graph or inferring the earlier utterance's meaning.
+  if row["schema"]==RETAINED_SCHEMA{row["actualExactNativeRetainedGraphSha256"]=json!(exact_context_graph_hash(&row["graph"])?);}
+ }
  seal(row)
 }
 fn semantic_position(s:&Interaction)->u64{
@@ -1113,6 +1122,27 @@ fn add_engineering_graph(s:&Interaction,g:&mut MeaningGraph,owner:&str,graph:&Va
 }
 pub(super) fn retained(s:&Interaction)->Result<Option<MeaningGraph>,String>{
  let row=&s.discourse[CONTEXT];if !valid(row,RETAINED_SCHEMA)||!record_scope_current(s,row){return Ok(None);}let graph:MeaningGraph=decode(&row["graph"],"retained native semantic meaning context")?;graph.validate()?;Ok(Some(graph))
+}
+/// Reconstruct only the exact previously observed semantic graph for a
+/// conditional interrupted-source interpretation. Subsequent owner turns
+/// are not silently substituted as the earlier referent context. A lost
+/// source, different graph digest or revised proof leaves this unavailable.
+pub(super) fn project_interrupted_original_context(s:&Interaction,pin:&Value,memory:u64)->Result<Option<(Value,BTreeSet<String>)>,String>{
+ let Some(lease)=ephemeral_elysium_context(s)else{return Ok(None);};let Some(generation)=s.evidence.source_packet_generation()else{return Ok(None);};
+ if pin["schema"]!="asterion.control.elysium-original-interrupted-context-pin/1"||pin["actualOriginalSourcePacketLease"]!=lease||pin["actualOriginalSourcePacketGeneration"].as_u64().is_none_or(|v|v==0||v>generation)||pin["actualPriorContextOnlyNotSelectedMeaning"]!=true||pin["externalEffectsAuthorized"]!=false{return Ok(None);}
+ if serialized_extent(&s.discourse[CONTEXT])?.saturating_mul(8)>memory/3{return Ok(None);}
+ let Some(graph)=retained(s)?else{return Ok(None);};let roots=pin["actualOriginalGraphSourceRoots"].as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_owned).collect::<BTreeSet<_>>();
+ if roots.is_empty()||roots.iter().any(|r|!evidence::packet_source_allowed(lease,generation,r)){return Ok(None);}
+ let available=graph.sources.values().map(|p|p.root.clone()).collect::<BTreeSet<_>>();if !roots.is_subset(&available){return Ok(None);}
+ let removed=available.difference(&roots).cloned().collect::<BTreeSet<_>>();let graph=if removed.is_empty(){graph}else{graph.surviving(&removed)?};
+ let value=serde_json::to_value(&graph).map_err(|e|e.to_string())?;
+ if pin["actualOriginalNativeGraphSha256"]!=exact_context_graph_hash(&value)?{return Ok(None);}
+ let prior_proof_roots=pin["actualOriginalGraphProofSourceRoots"].as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_owned).collect::<BTreeSet<_>>();
+ let actual_proof_roots=graph.expressions.values().flat_map(|node|node.proof_references.iter().flat_map(|r|r.source_roots.iter().cloned())).collect::<BTreeSet<_>>();
+ if actual_proof_roots!=prior_proof_roots||actual_proof_roots.iter().any(|r|!evidence::packet_source_allowed(lease,generation,r)||!available.contains(r)&&!s.evidence.roots().any(|v|v==r)){return Ok(None);}
+ let last=pin["actualOriginalContextLastSemanticTurnPosition"].as_u64().filter(|v|*v>0);if last!=graph.alternatives.iter().map(|a|a.turn_position).max(){return Ok(None);}
+ let row=seal_context(s,json!({"schema":RETAINED_SCHEMA,"graph":value,"lastOriginalOwnerSource":pin["actualOriginalContextLastOwnerSource"],"lastSemanticTurnPosition":last,"actualKnowledgeRevisionAtObservation":pin["actualOriginalContextKnowledgeRevision"],"actualOriginalInterruptedContextProjection":true,"externalEffectsAuthorized":false}))?;
+ let mut access=roots;access.extend(actual_proof_roots);Ok(Some((row,access)))
 }
 fn link_owner_definition_revision(s:&Interaction,g:&mut MeaningGraph)->Result<(),String>{
  let record=&s.meaning["ownerLexicalMeaning"];if !dialogue::validated_owner_definition(s,record){return Ok(());}

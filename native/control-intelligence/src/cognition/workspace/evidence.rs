@@ -1035,6 +1035,30 @@ impl Evidence{
     /// query-specific work; do not reacquire facts or duplicate reviewed
     /// transitions already present in the parent's native state.
     pub(super) fn conversational_child_scope(&self)->Option<Self>{if self.is_empty(){return Some(Self::default());}if !self.valid_cursor()||self.cursor!=self.sources.len()||self.pending.is_some()||!self.historical_replay.is_null(){return None;}Some(Self{sources:self.sources.clone(),cursor:self.cursor,pending:None,receipts:self.receipts.clone(),source_packet_lease:self.source_packet_lease.clone(),source_packet_generation:self.source_packet_generation,link_cursor:0,cross_candidates:0,visual_cursor:0,supplemental:vec![],historical_replay:Value::Null,comparison:None,source_wire_extent:self.source_wire_extent.clone(),current_document_identity:std::sync::OnceLock::new(),ordinary_comparison_cache:self.ordinary_comparison_cache.clone(),ordinary_comparison_work_proofs:self.ordinary_comparison_work_proofs.clone(),original_visual_proofs:self.original_visual_proofs.clone()})}
+    /// Read-only replay of one actual original source objective. Reuse only
+    /// the exact currently admitted immutable sources explicitly selected
+    /// for that original scope. A later source or retired peer is not
+    /// supplied by the wider foreground packet or by its cache.
+    /// Exact compact pin over the currently admitted source subset and all
+    /// original fact/rule identities. Revalidation reuses immutable source
+    /// proof digests, not previously computed visual answers.
+    pub(super) fn original_source_projection_identity(&self,roots:&BTreeSet<String>)->Result<Option<Value>,String>{
+        use sha2::{Digest,Sha256};let(Some(lease),Some(generation))=(self.source_packet_lease(),self.source_packet_generation())else{return Ok(None);};
+        let mut rows=Vec::new();let mut admitted=BTreeSet::new();for(i,source)in self.sources.iter().enumerate(){if !roots.contains(&source.source_root){continue;}if !source_packet_cache::source_allowed(lease,generation,&source.source_root){return Ok(None);}
+            let mut digests=Sha256::new();digests.update(b"control.current-original-source-fact-inventory/1\0");for(j,f)in source.facts.iter().enumerate(){let Some(pin)=self.original_visual_proofs.digest((i,j),f)else{return Ok(None);};digests.update(pin.as_bytes());}for r in &source.rules{let pin=digest("control.current-original-source-rule-identity",&json!(r))?;digests.update(pin.as_bytes());}
+            rows.push(json!({"sourceRoot":source.source_root,"sourceRevision":source.source_revision,"sourceSha256":source.source_sha256,"actualOriginalSourceFactCount":source.facts.len(),"actualOriginalSourceRuleCount":source.rules.len(),"actualOriginalSourceFactAndRuleInventorySha256":format!("{:x}",digests.finalize())}));admitted.insert(source.source_root.clone());
+        }
+        if roots.is_empty()||&admitted!=roots||!source_packet_cache::generation_current(lease,generation){return Ok(None);}Ok(Some(json!(rows)))
+    }
+    pub(super) fn conversational_original_source_projection(&self,roots:&BTreeSet<String>,memory:u64)->Result<Option<Self>,String>{
+        let (Some(lease),Some(generation))=(self.source_packet_lease(),self.source_packet_generation())else{return Ok(None);};
+        if roots.is_empty()||!self.valid_cursor()||self.cursor!=self.sources.len()||self.pending.is_some()||!self.historical_replay.is_null(){return Ok(None);}
+        let mut projected=Vec::new();let mut receipts=Vec::new();let mut mapping=BTreeMap::new();let mut admitted=BTreeSet::new();
+        for (old,source) in self.sources.iter().enumerate(){if !roots.contains(&source.source_root){continue;}if !source_packet_cache::source_allowed(lease,generation,&source.source_root){return Ok(None);}mapping.insert(old,projected.len());projected.push(source.clone());receipts.push(self.receipts[old].clone());admitted.insert(source.source_root.clone());}
+        if &admitted!=roots||!source_packet_cache::generation_current(lease,generation){return Ok(None);}validate_current_original_visual_peer_lineage(&projected)?;
+        let cursor=projected.len();let proofs=Arc::new(self.original_visual_proofs.remapped(&mapping,memory));
+        Ok(Some(Self{sources:Arc::new(projected),cursor,pending:None,receipts,source_packet_lease:Some(lease.to_owned()),source_packet_generation:Some(generation),original_visual_proofs:proofs,..Self::default()}))
+    }
     pub(super) fn valid_cursor(&self)->bool{self.source_packet_generation_current()&&self.cursor<=self.sources.len()&&self.receipts.len()==self.cursor&&self.visual_cursor<=self.visual_text_rows().len()&&self.comparison.as_ref().is_none_or(|cursor|cursor.valid())&&(self.historical_replay.is_null()||self.cursor==self.sources.len()&&self.historical_replay["schema"]=="asterion.control.reviewed-historical-correction-cursor/1"&&self.historical_replay["nextPair"].as_u64().zip(self.historical_replay["pairCount"].as_u64()).is_some_and(|(next,total)|next<total)&&self.historical_replay["sourceBinding"].is_string()&&self.historical_replay["knowledgeRevision"].is_string())}
     pub(super) fn progress(&self)->Value{
         let mut report=json!({"sourcesTotal":self.sources.len(),"sourcesIntegrated":self.cursor,"sourceReceipts":self.receipts,

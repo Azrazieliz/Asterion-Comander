@@ -16,6 +16,7 @@ struct Edge {
     original_hypothesis_id: Option<String>,
     ordered_source_roles: Vec<String>,
     directed: bool,
+    original_direction_witness: Value,
     source_facts: Vec<SourceRef>,
 }
 #[derive(Clone, Debug, Serialize)]
@@ -41,6 +42,7 @@ struct Component {
     original_source_edges:Vec<Edge>,
     articulation_roles:Vec<Articulation>,
     mutually_direction_reachable_role_groups:Vec<Cycle>,
+    directed_source_structure:Value,
     source_facts:Vec<SourceRef>,
     complete_for_admitted_network:bool,
     original_source_relation_admission_incomplete:bool,
@@ -59,15 +61,62 @@ fn explicit_direction(r:&Relation)->bool {
     (r.source_relation.contains("directed-source")||r.source_relation.contains("directed-connection")
         ||r.source_attributes.iter().any(|a|matches!(a["conditionalEffectiveSourceDirection"].as_str(),Some("first"|"second"))))
 }
+fn exact_vector_span(root:&str,pin:&str,digest:&str,w:&Value)->Option<SourceRef>{
+ let span:[u64;2]=serde_json::from_value(w["actualOriginalByteSpan"].clone()).ok()?;
+ let fragment=w["actualOriginalSourceFragmentSha256"].as_str().filter(|x|valid_pin(x))?;
+ (span[0]<span[1]&&valid_pin(pin)&&valid_pin(digest)).then(||SourceRef::SelectedArtifactSpan{source_root:root.into(),source_artifact_sha256:pin.into(),source_byte_span_digest:fragment.into(),source_byte_span:span,source_selected_scope_digest:digest.into()})
+}
+/// Original serialized vector relations have different evidence from a
+/// raster stroke observer. Verify exact source span, uniquely admitted
+/// endpoints and retained authored-marker or independently measured shape
+/// direction without pretending the SVG was rendered.
+fn serialized_connector_direction(r:&Relation,first:&Occurrence,second:&Occurrence)->Option<(bool,Vec<SourceRef>,Value)>{
+ let Scope::Artifact{root,pin,..}=&first.scope else{return None;};
+ if first.scope!=second.scope||first.source_root!=*root||second.source_root!=*root||first.observation_kind!="exact-serialized-vector-region"||second.observation_kind!="exact-serialized-vector-region"{return None;}
+ let prefix=format!("{root}:native-vector-region:");let a=first.source_node.strip_prefix(&prefix)?;let b=second.source_node.strip_prefix(&prefix)?;
+ if a==b{return None;}
+ for w in &r.source_attributes{
+    if w["actualExactSelectedOriginalArtifactSha256"]!=*pin||w["actualOriginalConnectorUniqueEndpointPair"]!=true||w["conditionalLeadingAssignment"]!=true||w["actualSerializedSourceGeometryNotRenderedPixels"]!=true||w["actualOriginalConnectorPhysicalCausalRelationEstablished"]!=false{continue;}
+    let Some(digest)=w["actualSelectedSourceScopeDigest"].as_str()else{continue;};
+    let Some(shaft)=exact_vector_span(root,pin,digest,&w["actualSourceByteSpanWitness"])else{continue;};if !r.source_facts.contains(&shaft){continue;}
+    let e=&w["actualOriginalEndpointAssignmentEvidence"];let (Some(x),Some(y))=(e["firstRegion"].as_str(),e["secondRegion"].as_str())else{continue;};
+    if x==y||!((a==x&&b==y)||(a==y&&b==x))||!e["firstEndpointBoundaryDistance"].as_f64().is_some_and(|n|n.is_finite()&&n>=0.)||!e["secondEndpointBoundaryDistance"].as_f64().is_some_and(|n|n.is_finite()&&n>=0.)||!w["actualOriginalSerializedConnectorEndpoints"].as_array().is_some_and(|v|v.len()==2&&v.iter().all(|p|p.as_array().is_some_and(|p|p.len()==2&&p.iter().all(|n|n.as_f64().is_some_and(f64::is_finite))))){continue;}
+    let Some(direction)=w["conditionalEffectiveSourceDirection"].as_str()else{continue;};let basis=w["actualOriginalConnectorDirectionBasis"].as_str().unwrap_or("");
+    let authored=|v:&Value|v.as_str().is_some_and(|t|!t.trim().is_empty()&&t!="none");
+    let marker=match(authored(&w["actualOriginalConnectorMarkerStartAttribute"]),authored(&w["actualOriginalConnectorMarkerEndAttribute"])){(true,true)=>"both",(true,false)=>"first",(false,true)=>"second",_=>"none"};
+    let mut refs=vec![shaft.clone()];
+    let directed=match direction{
+        "first"|"second"|"both"=>{
+            if r.source_relation!="source-conditional-directed-connection"||direction=="first"&&!(a==y&&b==x)||direction=="second"&&!(a==x&&b==y){continue;}
+            if basis=="authored-marker-attribute-only-no-independent-terminal-shape"{let original_marker=match marker{"first"=>"start-source-marker-attribute","second"=>"end-source-marker-attribute","both"=>"both-source-marker-attributes",_=>"no-explicit-source-marker-attribute"};if marker!=direction||w["actualOriginalConnectorAuthoredMarkerDirection"]!=original_marker{continue;}}
+            else if basis=="independent-measured-source-terminal-geometry"{
+                let d=&w["actualDirectionEvidence"];let expected=match direction{"first"=>"toward-first-terminal-shape-evidence","second"=>"toward-second-terminal-shape-evidence",_=>"bidirectional-shape-evidence"};
+                if d["schema"]!="asterion.control.independent-source-terminal-direction-geometry/1"||d["actualConditionalTerminalDirection"]!=expected||d["actualOriginalShaftWitness"]!=w["actualSourceByteSpanWitness"]||d["actualMeasuredSourceShaftEndpoints"]!=w["actualOriginalSerializedConnectorEndpoints"]||d["domainDirectionOrPhysicalFlowEstablished"]!=false||marker!="none"&&marker!=direction{continue;}
+                let targets=if direction=="both"{vec![0u64,1]}else if direction=="first"{vec![0]}else{vec![1]};let mut qualified=true;
+                for terminal in targets{
+                    let Some(t)=d["actualCompetingTerminalGeometry"].as_array().into_iter().flatten().find(|t|t["terminal"].as_u64()==Some(terminal)&&t["conditionalUniqueMeasuredArrowheadAttachment"]==true&&t["actualCompetingOtherShaftAttachments"].as_array().is_some_and(Vec::is_empty))else{qualified=false;break;};
+                    let Some(shape)=t["actualArrowheadAlternatives"].as_array().and_then(|a|a.first()).and_then(|a|a["actualArrowheadContourWitnesses"].as_array()).filter(|a|!a.is_empty())else{qualified=false;break;};
+                    for shape in shape{let Some(p)=exact_vector_span(root,pin,digest,shape)else{qualified=false;break;};refs.push(p);}
+                }if !qualified{continue;}
+            }else{continue;}true
+        },
+        "unresolved" if r.source_relation=="source-conditional-undirected-connection"=>false,_=>continue
+    };
+    return Some((directed,source_facts(refs),json!({"actualOriginalSerializedConnectorSpanWitness":w["actualSourceByteSpanWitness"],"actualOriginalSourceDirectionAttributeDigest":fingerprint(&r.source_attributes),"actualOriginalSourceRelationId":r.id,"actualOriginalSerializedDirectionBasis":basis,"actualExactNativeSourceEndpointPairRevalidated":true,"actualOriginalDirectionConditionalNotPhysicalFlow":true})))
+ }None
+}
 fn edge_from_relation(scene:&Scene,r:&Relation)->Option<(Key,Edge)>{
     if r.relation!=RelationKind::SourceConnection||r.from==r.to||r.source_facts.is_empty(){return None;}
     let a=scene.occurrences.get(&r.from)?;let b=scene.occurrences.get(&r.to)?;
     if a.scope!=b.scope||a.source_root!=b.source_root||a.source_facts.is_empty()||b.source_facts.is_empty(){return None;}
-    let direct=if r.status==Status::Conditional{super::super::source_direct_pixel_projection::original_connector_direction(&json!(r),&json!(a),&json!(b))?}else if matches!(r.status,Status::Measured|Status::Attributed){explicit_direction(r)}else{return None;};
-    let facts=source_facts(r.source_facts.iter().chain(&a.source_facts).chain(&b.source_facts).cloned().collect());
+    let (direct,extra,witness)=if r.status==Status::Conditional{
+        if let Some((direct,extra,witness))=serialized_connector_direction(r,a,b){(direct,extra,witness)}
+        else{let direct=super::super::source_direct_pixel_projection::original_connector_direction(&json!(r),&json!(a),&json!(b))?;(direct,vec![],json!({"actualOriginalSourceRelationId":r.id,"actualOriginalSourceDirectionAttributeDigest":fingerprint(&r.source_attributes),"actualOriginalConnectorDirectionConditionalNotPhysicalFlow":true}))}
+    }else if matches!(r.status,Status::Measured|Status::Attributed){(explicit_direction(r),vec![],json!({"actualOriginalSourceRelationId":r.id,"actualOriginalSourceDirectionAttributeDigest":fingerprint(&r.source_attributes),"actualOriginalConnectorDirectionConditionalNotPhysicalFlow":true}))}else{return None;};
+    let facts=source_facts(r.source_facts.iter().chain(&a.source_facts).chain(&b.source_facts).chain(&extra).cloned().collect());
     Some(((a.source_root.clone(),a.scope.clone(),"original-depicted-connections".into(),None),Edge{
         source_relation_ids:BTreeSet::from([r.id.clone()]),original_hypothesis_id:None,
-        ordered_source_roles:vec![r.from.clone(),r.to.clone()],directed:direct,source_facts:facts,
+        ordered_source_roles:vec![r.from.clone(),r.to.clone()],directed:direct,original_direction_witness:witness,source_facts:facts,
     }))
 }
 fn semantic_edge(scene:&Scene,h:&SemanticHypothesis)->Option<(String,Scope,Edge)>{
@@ -85,7 +134,7 @@ fn semantic_edge(scene:&Scene,h:&SemanticHypothesis)->Option<(String,Scope,Edge)
     if h.status==Status::Conditional&&relation_ids.is_empty(){return None;}
     Some((first.source_root.clone(),first.scope.clone(),Edge{
         source_relation_ids:relation_ids,original_hypothesis_id:Some(h.id.clone()),
-        ordered_source_roles:h.subjects.clone(),directed:false,source_facts:source_facts(facts),
+        ordered_source_roles:h.subjects.clone(),directed:false,original_direction_witness:Value::Null,source_facts:source_facts(facts),
     }))
 }
 fn selected_worlds(joint:&Value)->BTreeMap<String,BTreeSet<String>> {
@@ -167,11 +216,30 @@ fn cycles(g:&Graph,c:&AtomicBool)->Result<Vec<(Vec<usize>,BTreeSet<usize>)>,Stri
         if nodes.len()<2{continue;}nodes.sort_unstable();let inside=nodes.iter().copied().collect::<BTreeSet<_>>();let edges=nodes.iter().flat_map(|v|g.directed[*v].iter()).filter(|(w,_)|inside.contains(w)).map(|(_,i)|*i).collect::<BTreeSet<_>>();if !edges.is_empty(){result.push((nodes,edges));}
     }Ok(result)
 }
+/// Describe the strongly connected role groups and the independent
+/// structural entry/exit candidates of the known directed projection.
+/// Unknown-direction connectors remain separate potential paths.
+fn directed_structure(roles:&[String],edges:&[Edge],cycles:&[Cycle])->Value{
+ let mut groups=cycles.iter().map(|c|c.original_source_roles.iter().cloned().collect::<BTreeSet<_>>()).collect::<Vec<_>>();let mut assigned=groups.iter().flatten().cloned().collect::<BTreeSet<_>>();
+ for id in roles{if assigned.insert(id.clone()){groups.push(BTreeSet::from([id.clone()]));}}
+ let mut membership=BTreeMap::<String,usize>::new();for(i,g)in groups.iter().enumerate(){for id in g{membership.insert(id.clone(),i);}}
+ let mut incoming=vec![BTreeSet::<usize>::new();groups.len()];let mut outgoing=incoming.clone();let mut supported=BTreeSet::<usize>::new();let mut ambiguous=vec![];let mut directed=0usize;
+ for e in edges{if e.ordered_source_roles.len()!=2{continue;}let a=&e.ordered_source_roles[0];let b=&e.ordered_source_roles[1];let(Some(x),Some(y))=(membership.get(a).copied(),membership.get(b).copied())else{continue;};
+    if !e.directed{ambiguous.push(json!({"actualOriginalSourceConnectionRelationIds":e.source_relation_ids,"actualDirectionUnresolvedSourceRolePair":[a,b]}));continue;}
+    supported.extend([x,y]);directed+=1;if x!=y{outgoing[x].insert(y);incoming[y].insert(x);}
+ }
+ let entry=supported.iter().filter(|i|incoming[**i].is_empty()&&!outgoing[**i].is_empty()).map(|i|groups[*i].clone()).collect::<Vec<_>>();
+ let exit=supported.iter().filter(|i|outgoing[**i].is_empty()&&!incoming[**i].is_empty()).map(|i|groups[*i].clone()).collect::<Vec<_>>();
+ let closed=supported.iter().filter(|i|incoming[**i].is_empty()&&outgoing[**i].is_empty()).map(|i|groups[*i].clone()).collect::<Vec<_>>();
+ json!({"schema":"asterion.control.native-original-directed-source-network/1","actualOriginalStronglyConnectedSourceRoleGroups":groups,"actualKnownDirectedSourceConnectorCount":directed,
+    "actualStructuralEntrySourceRoleGroupCandidates":entry,"actualStructuralExitSourceRoleGroupCandidates":exit,"actualDirectionallyClosedSourceGroupCandidates":closed,"actualDirectionUnresolvedOriginalConnectorEdges":ambiguous,
+    "actualStructuralEntryExitCandidatesNotEstablishedFunctionalInputsOrOutputs":true,"actualOriginalDirectionNotPhysicalCausalFlow":true})
+}
 pub(super) fn analyze(scene:&Scene,joint:&Value,objective:&str,grant:&Value,c:&AtomicBool)->Result<Topology,String>{
     let mut work=grant["work"].as_u64().unwrap_or(10000)/6;let memory=grant["memoryBytes"].as_u64().unwrap_or(64<<20)/12;
-    let mut graphs=BTreeMap::<Key,Vec<Edge>>::new();let mut original=BTreeMap::<(String,Scope),Vec<Edge>>::new();let mut deferred=0usize;let mut consumed=0u64;let mut admission_complete=true;
+    let mut graphs=BTreeMap::<Key,Vec<Edge>>::new();let mut unresolved_connections=BTreeMap::<(String,Scope),usize>::new();let mut original=BTreeMap::<(String,Scope),Vec<Edge>>::new();let mut deferred=0usize;let mut consumed=0u64;let mut admission_complete=true;
     for r in scene.relations.values(){stop(c)?;if r.relation!=RelationKind::SourceConnection{continue;}if work==0{admission_complete=false;break;}work-=1;
-        if let Some((key,e))=edge_from_relation(scene,r){let charge=crate::cognition::engineering::resident_bytes(&json!(e))?.saturating_mul(2);if consumed.saturating_add(charge)>memory/2 {admission_complete=false;break;}consumed+=charge;graphs.entry(key).or_default().push(e);}
+        if let Some((key,e))=edge_from_relation(scene,r){let charge=crate::cognition::engineering::resident_bytes(&json!(e))?.saturating_mul(2);if consumed.saturating_add(charge)>memory/2 {admission_complete=false;break;}consumed+=charge;graphs.entry(key).or_default().push(e);}else if let Some(o)=scene.occurrences.get(&r.from){*unresolved_connections.entry((o.source_root.clone(),o.scope.clone())).or_default()+=1;}
     }
     if !admission_complete{deferred=deferred.saturating_add(graphs.len().max(1));graphs.clear();consumed=0;}
     // An exhausted proposition graph must not erase a separately complete
@@ -207,7 +275,9 @@ pub(super) fn analyze(scene:&Scene,joint:&Value,objective:&str,grant:&Value,c:&A
             let loops=directed_cycles.iter().filter(|(nodes,_)|nodes.iter().all(|i|region.roles.binary_search(i).is_ok())).map(|(nodes,ids)|Cycle{original_source_roles:nodes.iter().map(|i|g.role_ids[*i].clone()).collect(),directed_original_relation_ids:ids.iter().flat_map(|i|edges[*i].source_relation_ids.iter().cloned()).collect()}).collect::<Vec<_>>();
             let facts=source_facts(originals.iter().flat_map(|e|e.source_facts.iter().cloned()).collect());if facts.is_empty(){continue;}
             let id=fingerprint(&(&root,&scope,&family,&conditional_world,&role_ids,&originals));
-            let row=Component{id,source_root:root.clone(),source_scope:scope.clone(),network_family:family.clone(),conditional_scene_world:conditional_world.clone(),original_source_roles:role_ids,original_source_edges:originals,articulation_roles:art,mutually_direction_reachable_role_groups:loops,source_facts:facts,complete_for_admitted_network:true,original_source_relation_admission_incomplete:scene.deferred_relation_count>0};
+            let directed=if family=="original-depicted-connections"{directed_structure(&role_ids,&originals,&loops)}else{Value::Null};
+            let unresolved_original=unresolved_connections.get(&(root.clone(),scope.clone())).copied().unwrap_or(0)>0||scene.occurrences.values().any(|o|o.source_root==root&&o.scope==scope&&o.observation_kind=="exact-serialized-vector-connector-geometry"&&o.source_attributes.iter().any(|w|w["actualOriginalConnectorUniqueEndpointPair"]==false));
+            let row=Component{id,source_root:root.clone(),source_scope:scope.clone(),network_family:family.clone(),conditional_scene_world:conditional_world.clone(),original_source_roles:role_ids,original_source_edges:originals,articulation_roles:art,mutually_direction_reachable_role_groups:loops,directed_source_structure:directed,source_facts:facts,complete_for_admitted_network:true,original_source_relation_admission_incomplete:scene.deferred_relation_count>0||unresolved_original};
             let charge=crate::cognition::engineering::resident_bytes(&json!(row))?.saturating_mul(2);if bytes.saturating_add(charge)>memory/2{deferred+=1;continue;}bytes+=charge;components.push(row);
         }
     }

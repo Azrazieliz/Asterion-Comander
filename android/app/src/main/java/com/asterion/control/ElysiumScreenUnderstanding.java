@@ -285,7 +285,7 @@ final class ElysiumScreenUnderstanding {
         private final LinkedHashMap<String,JSONObject> voiceSources=new LinkedHashMap<>();
         // A final admitted acoustic candidate, observed before native
         // interpretation finishes. Never durable or replayed as a command.
-        private record FormingVoice(String invocation,String text,NativeVoiceMicrophone.AcceptedPcmReceipt pcm,String revision,JSONObject interruption){}
+        private record FormingVoice(String invocation,String text,NativeVoiceMicrophone.AcceptedPcmReceipt pcm,String revision,JSONObject interruption,JSONObject originalContextPin){}
         private FormingVoice formingVoice,interruptedVoice;
         private record VoicePreviewWindow(long epoch,CaptureService.Frame first,CaptureService.Frame last){}
         private VoicePreviewWindow samplingVoicePreview,acceptedVoicePreview;
@@ -314,9 +314,29 @@ final class ElysiumScreenUnderstanding {
             VoicePreviewWindow chosen=acceptedVoicePreview;boolean exact=pcm!=null&&chosen!=null&&chosen.epoch()==pcm.epoch()&&invocation.equals(acceptedVoicePreviewInvocation);acceptedVoicePreview=null;acceptedVoicePreviewInvocation=null;return exact?chosen:null;
         }
         private JSONObject interruptedNativeFrontier;
+        /** Preserve only compact native graph identity at the moment the
+         * actual earlier accepted utterance was submitted, not a second
+         * copy of conversation or a newly interpreted owner intention. */
+        private JSONObject formingContextPin(String text){
+            if(discourse==null||!retiredSourceRoots.isEmpty()||!sourceCacheRegistered||sourceCacheScope==null||sourceCacheGeneration<=0)return null;
+            try{JSONObject d=discourse.optJSONObject("discourse"),record=d==null?null:d.optJSONObject("sourceNativeSemanticMeaningContext"),graph=record==null?null:record.optJSONObject("graph");
+                if(graph==null||!sourceCacheScope.equals(record.optString("actualEphemeralElysiumSourcePacketLease"))||!Boolean.TRUE.equals(record.opt("actualEphemeralElysiumContextOnly"))||!record.optString("actualExactNativeRetainedGraphSha256").matches("[a-f0-9]{64}"))return null;
+                JSONObject sourcePins=graph.getJSONObject("sources"),expressions=graph.getJSONObject("expressions");java.util.TreeSet<String> roots=new java.util.TreeSet<>(),proofRoots=new java.util.TreeSet<>(),allowed=new java.util.TreeSet<>();
+                for(var it=sourcePins.keys();it.hasNext();){roots.add(sourcePins.getJSONObject(it.next()).getString("root"));}
+                for(var it=expressions.keys();it.hasNext();){JSONArray refs=expressions.getJSONObject(it.next()).optJSONArray("proofReferences");for(int i=0;refs!=null&&i<refs.length();i++){JSONArray r=refs.getJSONObject(i).optJSONArray("sourceRoots");for(int j=0;r!=null&&j<r.length();j++)proofRoots.add(r.getString(j));}}
+                JSONArray dependencies=discourse.getJSONArray("sourceDependencies");for(int i=0;i<dependencies.length();i++)allowed.add(dependencies.getString(i));if(roots.isEmpty()||!allowed.containsAll(roots)||!allowed.containsAll(proofRoots))return null;
+                JSONObject pin=new JSONObject().put("schema","asterion.control.elysium-original-interrupted-context-pin/1").put("actualOriginalSourcePacketLease",sourceCacheScope).put("actualOriginalSourcePacketGeneration",sourceCacheGeneration)
+                    .put("actualOriginalInterruptedCandidateSha256",NexusLibraryProtocol.hash(text.getBytes(java.nio.charset.StandardCharsets.UTF_8))).put("actualOriginalNativeGraphSha256",record.getString("actualExactNativeRetainedGraphSha256"))
+                    .put("actualOriginalGraphSourceRoots",new JSONArray(roots)).put("actualOriginalGraphProofSourceRoots",new JSONArray(proofRoots)).put("actualOriginalAllowedContextSourceRoots",new JSONArray(allowed))
+                    .put("actualOriginalContextLastOwnerSource",record.opt("lastOriginalOwnerSource")).put("actualOriginalContextLastSemanticTurnPosition",record.getLong("lastSemanticTurnPosition"))
+                    .put("actualOriginalContextKnowledgeRevision",record.opt("actualKnowledgeRevisionAtObservation")).put("actualPriorContextOnlyNotSelectedMeaning",true).put("externalEffectsAuthorized",false);
+                JSONObject visual=currentNativeVisualContext();if(visual!=null)pin.put("actualOriginalPriorNativeVisualContext",visual);
+                return sourceBytes(pin)<=additionalSourceBudget()/8?pin:null;
+            }catch(Exception|OutOfMemoryError unavailable){return null;}
+        }
         synchronized void prepareVoiceInput(String text,NativeVoiceMicrophone.AcceptedPcmReceipt pcm,String revision,JSONObject interruption){
             if(closed||pcm==null||text==null||text.isBlank())return;
-            formingVoice=new FormingVoice("elysium-screen-"+UUID.randomUUID(),text,pcm,revision,interruption);acceptedVoicePreview=acceptVoicePreview(pcm);acceptedVoicePreviewInvocation=formingVoice.invocation();
+            formingVoice=new FormingVoice("elysium-screen-"+UUID.randomUUID(),text,pcm,revision,interruption,formingContextPin(text));acceptedVoicePreview=acceptVoicePreview(pcm);acceptedVoicePreviewInvocation=formingVoice.invocation();
         }
         synchronized String markInterruptedVoiceInput(long epoch)throws Exception{
             if(!current()||formingVoice==null||formingVoice.pcm().epoch()!=epoch)return null;
@@ -335,6 +355,7 @@ final class ElysiumScreenUnderstanding {
             for(JSONObject old:voiceSources.values()){JSONObject b=new JSONObject(old.getString("text"));if(utterance.equals(b.getJSONObject("actualNativeSpeechRecognitionCandidateReceipt").optString("actualNativeUtteranceSource"))){source=old;break;}}
             if(source==null)source=ElysiumReviewedVoiceSource.source(prior.pcm(),prior.text(),utterance,reviewed.getString("sourceRoot"),frozenElapsed,generation,originalWidth,originalHeight,prior.revision());
             if(source!=null){voiceSources.put(source.getString("sourceRoot"),source);utteranceSources.add(utterance);}
+            if(prior.originalContextPin()!=null&&sourcePacketLeaseCurrent(conversation(),prior.originalContextPin().optString("actualOriginalSourcePacketLease"))){previousInterruption.put("actualInterruptedOriginalContextPin",prior.originalContextPin());}
             if(interruptedNativeFrontier!=null&&source!=null&&utterance.equals(interruptedNativeFrontier.optString("actualOriginalSource"))&&sourcePacketLeaseCurrent(conversation(),interruptedNativeFrontier.optString("actualOriginalSourcePacketLease"))){
                 // Current source packet validation will independently reject
                 // a retired original source dependency. Only the compact
@@ -342,6 +363,7 @@ final class ElysiumScreenUnderstanding {
                 Set<String> live=new HashSet<>(utteranceSources);JSONArray active=currentReviewedSources();for(int i=0;i<active.length();i++)live.add(active.getJSONObject(i).getString("sourceRoot"));JSONArray dependencies=interruptedNativeFrontier.getJSONArray("actualOriginalSourceDependencies");boolean allowed=true;for(int i=0;i<dependencies.length();i++)if(!live.contains(dependencies.getString(i))||retiredSourceRoots.contains(dependencies.getString(i))){allowed=false;break;}
                 if(allowed)previousInterruption.put("actualInterruptedNativeSemanticFrontier",interruptedNativeFrontier);
             }
+            if(interruptedNativeFrontier!=null&&!previousInterruption.has("actualInterruptedNativeSemanticFrontier"))previousInterruption.put("actualPriorNativeSelectedFrontierNotCarried",true);
             interruptedNativeFrontier=null;interruptedVoice=null;
         }
         private Object trackingScope;
