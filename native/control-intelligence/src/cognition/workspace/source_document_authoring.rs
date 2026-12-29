@@ -20,7 +20,7 @@ fn contains_term(norm:&str,term:&str)->bool{
 }
 fn scope_ontology()->Value{
  let mut anchors=["create","compose","write","produce","draft","prepare","author","generate"].into_iter().map(|lemma|json!({"lemma":lemma,"partOfSpeech":"v","sourceRole":"predicate"})).collect::<Vec<_>>();
- anchors.extend(["document","report","manual","handbook","guide","article","essay","memorandum","proposal","letter"].into_iter().map(|lemma|json!({"lemma":lemma,"partOfSpeech":"n","sourceRole":"argument"})));
+ anchors.extend(["document","report","manual","handbook","guide","article","essay","memorandum","proposal","letter","spreadsheet","workbook","presentation","slideshow"].into_iter().map(|lemma|json!({"lemma":lemma,"partOfSpeech":"n","sourceRole":"argument"})));
  json!([{"operationId":"compose-editable-source-document","requiresOriginalArgumentRole":true,"anchorConcepts":anchors}])
 }
 fn intent(s:&mut Interaction,grant:&Value,c:&AtomicBool)->Result<Option<Value>,String>{
@@ -35,6 +35,9 @@ fn intent(s:&mut Interaction,grant:&Value,c:&AtomicBool)->Result<Option<Value>,S
  let Some(candidate)=scope["candidateOperations"].as_array().into_iter().flatten().find(|r|r["operationId"]==request["actualRequestedNativeOperation"])else{return Ok(None);};
  let artifact=candidate["originalAcquiredRoleWitnesses"].as_array().into_iter().flatten().filter(|w|w["actualSourceRole"]!="predicate"&&w["nativeOntologyPartOfSpeech"]=="n"&&w["actualSourceRole"]!="modifier").filter_map(|w|bounds(&s.text,&w["actualOriginalRoleSpan"]).map(|span|(span,w))).collect::<Vec<_>>();
  if artifact.is_empty(){return Ok(None);}
+ // Exact acquired noun roles, not an incidental mention elsewhere in
+ // the objective, select additional editable conventional representations.
+ let mut formats=BTreeSet::<String>::new();for(_,witness)in &artifact{if witness["sharedOriginalLexicalConceptIds"].as_array().is_none_or(|v|v.is_empty()){continue;}match witness["nativeOntologyConcept"].as_str(){Some("spreadsheet"|"workbook")=>{formats.insert("xlsx".into());},Some("presentation"|"slideshow")=>{formats.insert("pptx".into());},_=>{}}}
  let Some(clause)=contract["candidateObligations"].as_array().into_iter().flatten().find(|r|r["clauseId"]==scope["originalClauseId"])else{return Ok(None);};
  let mut topics=BTreeMap::<(usize,usize),Value>::new();
  for role in clause["originalArgumentRoles"].as_array().into_iter().flatten().filter(|r|r["role"].as_str().is_some_and(|p|p!="subject"&&!p.starts_with("nsubj"))){
@@ -48,7 +51,7 @@ fn intent(s:&mut Interaction,grant:&Value,c:&AtomicBool)->Result<Option<Value>,S
   }
  }
  Ok(Some(json!({"actualOriginalRequestContract":contract,"actualAuthoringOperation":request,"actualOriginalArtifactRoles":artifact.iter().map(|(span,row)|json!({"span":[span.0,span.1],"witness":row})).collect::<Vec<_>>(),
- "actualCandidateContentRoles":topics.into_values().collect::<Vec<_>>(),"actualOriginalModifierObligations":scope["actualOriginalModifierObligations"],"actualResponseLanguage":language,"actualSourceScopeOnly":true,"externalEffectsAuthorized":false})))
+ "actualRequestedEditableOfficeFormats":formats,"actualCandidateContentRoles":topics.into_values().collect::<Vec<_>>(),"actualOriginalModifierObligations":scope["actualOriginalModifierObligations"],"actualResponseLanguage":language,"actualSourceScopeOnly":true,"externalEffectsAuthorized":false})))
 }
 #[derive(Clone)]struct Paragraph{begin:usize,end:usize,heading:Option<(String,usize,usize)>,role_phrases:BTreeSet<String>,witnesses:Vec<Value>,topic_matches:Vec<usize>}
 fn paragraphs(text:&str)->Vec<Paragraph>{
@@ -184,11 +187,17 @@ pub(super) fn attempt(s:&mut Interaction,grant:&Value,c:&AtomicBool)->Result<boo
  let document=&plan["body"]["document"];let blocks=document["blocks"].as_array().ok_or("E_INTEGRITY: actual document block model")?;
  let (text_bytes,paragraph_count,xml_extent)=super::super::integration_report::block_extent(blocks);
  let memory=grant["memoryBytes"].as_u64().unwrap_or(64<<20);let work=grant["primitiveWork"].as_u64().or_else(||grant["work"].as_u64()).unwrap_or(0);
- let required=text_bytes.saturating_mul(2).saturating_add(xml_extent.saturating_mul(12)).saturating_add(blocks.len()as u64);
- let resident=super::interaction_admission_extent(s)?.saturating_mul(8).saturating_add(super::json_wire_extent(&plan).saturating_mul(8));
- if resident.saturating_add(xml_extent.saturating_mul(12))>memory{
+ let mut required=text_bytes.saturating_mul(2).saturating_add(xml_extent.saturating_mul(12)).saturating_add(blocks.len()as u64);
+ let mut resident=super::interaction_admission_extent(s)?.saturating_mul(8).saturating_add(super::json_wire_extent(&plan).saturating_mul(8));
+ let formats=original["actualRequestedEditableOfficeFormats"].as_array().into_iter().flatten().filter_map(Value::as_str).filter(|v|matches!(*v,"xlsx"|"pptx")).map(str::to_owned).collect::<BTreeSet<_>>();
+ let mut office_projection=Value::Null;let mut office=None;let mut office_scratch=0u64;
+ if !formats.is_empty(){match super::super::integration_office::prepare_document(&plan,&formats,memory.saturating_sub(resident),c){
+  Ok((prepared,projection))=>{required=required.saturating_add(prepared.required_work);resident=resident.saturating_add(prepared.retained_bytes.saturating_mul(2)).saturating_add(super::json_wire_extent(&projection).saturating_mul(8));office_scratch=prepared.retained_bytes.saturating_mul(3);office_projection=projection;office=Some(prepared);},
+  Err(e) if e.starts_with("E_RESOURCE")=>{s.answers=json!({"status":"original-native-document-resource-suspended","actualSourceDocumentAuthoringIntent":original,"externalEffectsAuthorized":false});s.pending=Some(plan);s.phase="integration-document-report".into();s.blocker=json!({"kind":"memory-grant","detail":e,"minimumMemoryBytes":memory.saturating_mul(2),"actualVerifiedNativeCompositionRetained":true});return Ok(true);},Err(e)=>return Err(e)
+ }}
+ let minimum_memory=resident.saturating_add(xml_extent.saturating_mul(12)).saturating_add(office_scratch);if minimum_memory>memory{
     s.answers=json!({"status":"original-native-document-resource-suspended","actualSourceDocumentAuthoringIntent":original,"externalEffectsAuthorized":false});
-    s.phase="integration-document-report".into();s.blocker=json!({"kind":"memory-grant","minimumMemoryBytes":resident.saturating_add(xml_extent.saturating_mul(12))});return Ok(true);
+    s.pending=Some(plan);s.phase="integration-document-report".into();s.blocker=json!({"kind":"memory-grant","minimumMemoryBytes":minimum_memory});return Ok(true);
  }
  if work<required{
     s.answers=json!({"status":"original-native-document-resource-suspended","actualSourceDocumentAuthoringIntent":original,"externalEffectsAuthorized":false});
@@ -197,16 +206,20 @@ pub(super) fn attempt(s:&mut Interaction,grant:&Value,c:&AtomicBool)->Result<boo
  let program=json!({"schema":"asterion.codec/1","format":"docx","input":"document","maximumTextBytes":text_bytes.max(1),"maximumParagraphs":paragraph_count.max(1),"maximumOutputBytes":xml_extent.max(1)});
  let mut budget=asterion_store::owned_inference::Budget::new(memory.saturating_sub(resident),work);
  let encoded=asterion_store::owned_codec::encode(&program,&json!({"document":document}),&mut budget,c).map_err(|e|e.to_string())?;
- let md=markdown(blocks);let candidate=json!({"schema":"asterion.control.source-evidence-document/1","state":"native-document-created","originalObjective":s.text,"sourceRoot":s.source,"document":document,"actualOriginalAuthoringPlan":plan,
- "actualConventionalDocumentEncoded":true,"actualEditableOfficeArtifactsEncoded":false,"sourceReceiptDigests":docs.iter().map(|r|r.1).collect::<Vec<_>>(),
- "generatedArtifacts":[{"filename":"source-document.docx","mime":encoded["mime"],"sha256":encoded["sha256"],"bytes":encoded["bytes"]["nativeBytes"]},{"filename":"source-document.md","mime":"text/markdown","sha256":sha(&md),"source":md}],
+ let md=markdown(blocks);let mut artifacts=vec![json!({"filename":"source-document.docx","mime":encoded["mime"],"sha256":encoded["sha256"],"bytes":encoded["bytes"]["nativeBytes"]}),json!({"filename":"source-document.md","mime":"text/markdown","sha256":sha(&md),"source":md})];
+ if let Some(prepared)=office{artifacts.extend(super::super::integration_office::encode_prepared(prepared,&mut budget,c)?);}
+ let office_receipt=if formats.is_empty(){Value::Null}else{let body=json!({"actualOriginalDocumentPlanSha256":plan["digest"],"actualRequestedFormats":formats,"actualOriginalOfficeProjection":office_projection,"actualEncodedArtifactDigests":artifacts.iter().skip(2).map(|a|json!([a["filename"],a["sha256"]])).collect::<Vec<_>>(),"actualRenderedArtifactInspected":false,"publicationAuthorized":false,"externalEffectsAuthorized":false});json!({"body":body,"digest":digest("control.source-original-office-projection",&body)?})};
+ let candidate=json!({"schema":"asterion.control.source-evidence-document/1","state":"native-document-created","originalObjective":s.text,"sourceRoot":s.source,"document":document,"actualOriginalAuthoringPlan":plan,
+ "actualConventionalDocumentEncoded":true,"actualEditableOfficeArtifactsEncoded":!formats.is_empty(),"actualOriginalSourceOfficeProjection":office_receipt,"sourceReceiptDigests":docs.iter().map(|r|r.1).collect::<Vec<_>>(),
+ "generatedArtifacts":artifacts,
  "actualCompleteOriginalObjectiveFulfillmentEstablished":false,"independentProfessionalQualityEstablished":false,"publicationAuthorized":false,"externalEffectsAuthorized":false});
  let count=plan["body"]["actualSelectedOriginalPassages"].as_array().map_or(0,Vec::len);let missing=plan["body"]["actualUnresolvedRequestedContentRoles"].as_array().map_or(0,Vec::len);
  let language=original["actualResponseLanguage"].as_str().unwrap_or("en").to_owned();
- let response=match language.as_str(){ "fr"=>format!("J’ai créé un document Word modifiable et une version Markdown à partir de {count} passages originaux cités. {missing} rôles de contenu restent non établis. Le document reste un brouillon non publié."),
+ let mut response=match language.as_str(){ "fr"=>format!("J’ai créé un document Word modifiable et une version Markdown à partir de {count} passages originaux cités. {missing} rôles de contenu restent non établis. Le document reste un brouillon non publié."),
  "de"=>format!("Ein bearbeitbarer Word-Entwurf und eine Markdown-Version enthalten {count} zitierte Originalabschnitte. {missing} Inhaltsrollen sind nicht belegt. Der Entwurf wurde nicht veröffentlicht."),
  "ja"=>format!("原資料の{count}箇所を引用した編集可能なWord文書とMarkdown文書を作成しました。未確認の内容範囲は{missing}件です。公開していません。"),
  _=>format!("I created an editable Word draft and Markdown version from {count} cited original passages. {missing} requested content roles remain unestablished. The draft has not been published.")};
+ if !formats.is_empty(){let names=formats.iter().map(|v|if v=="xlsx"{"XLSX"}else{"PPTX"}).collect::<Vec<_>>().join(", ");response.push_str(&match language.as_str(){"fr"=>format!(" Versions modifiables créées : {names}. La mise en page n’a pas été inspectée."),"de"=>format!(" Bearbeitbare Ausgabeformate erstellt: {names}. Das Layout wurde nicht geprüft."),"ja"=>format!(" 編集可能な形式 {names} も作成しました。レイアウトは検査していません。"),_=>format!(" I also created editable {names} output from the exact selected material. I haven't inspected the rendered layout.")});}
  s.language=language;s.meaning=json!({"act":"construct-original-native-document","composition":"original-source-document-composition/1","utteranceSource":s.source,"actualOriginalAuthoringIntent":original,"operandSources":docs.iter().map(|r|r.0).collect::<Vec<_>>(),"externalEffectsAuthorized":false});
  s.answers=json!({"status":"original-native-document-created","candidate":candidate,"actualOriginalObjectiveFulfillmentEstablished":false,"publicationAuthorized":false,"externalEffectsAuthorized":false});
  s.responses.push(json!({"text":response,"basis":"actual-original-source-document-office-codec"}));s.pending=None;s.blocker=Value::Null;s.phase="done".into();
@@ -222,10 +235,14 @@ pub(super) fn verified_candidate(s:&Interaction)->bool{
  let Ok(docs)=s.evidence.explanatory_prose_document_refs()else{return false;};let plan=&v["actualOriginalAuthoringPlan"];
  if !validate(s,plan,&docs).unwrap_or(false)||v["document"]!=plan["body"]["document"]{return false;}
  let Some(blocks)=v["document"]["blocks"].as_array()else{return false;};let Some(artifacts)=v["generatedArtifacts"].as_array()else{return false;};
- let [doc,md]=artifacts.as_slice()else{return false;};if doc["filename"]!="source-document.docx"||md["filename"]!="source-document.md"||doc["mime"]!="application/vnd.openxmlformats-officedocument.wordprocessingml.document"||md["mime"]!="text/markdown"{return false;}
+ let [doc,md,extra @ ..]=artifacts.as_slice()else{return false;};if doc["filename"]!="source-document.docx"||md["filename"]!="source-document.md"||doc["mime"]!="application/vnd.openxmlformats-officedocument.wordprocessingml.document"||md["mime"]!="text/markdown"{return false;}
  let text=markdown(blocks);if md["source"]!=text||md["sha256"]!=sha(&text){return false;}
- let Some(bytes)=doc["bytes"].as_array().filter(|v|v.len()>=4)else{return false;};
- if bytes[0]!=80||bytes[1]!=75||bytes[2]!=3||bytes[3]!=4{return false;}
- use sha2::{Digest,Sha256};let mut hash=Sha256::new();for b in bytes{let Some(byte)=b.as_u64().and_then(|v|u8::try_from(v).ok())else{return false;};hash.update([byte]);}
- doc["sha256"]==format!("{:x}",hash.finalize())
+ fn zip_pin(artifact:&Value)->bool{let Some(bytes)=artifact["bytes"].as_array().filter(|v|v.len()>=4)else{return false;};if bytes[0]!=80||bytes[1]!=75||bytes[2]!=3||bytes[3]!=4{return false;}use sha2::{Digest,Sha256};let mut hash=Sha256::new();for b in bytes{let Some(byte)=b.as_u64().and_then(|v|u8::try_from(v).ok())else{return false;};hash.update([byte]);}artifact["sha256"]==format!("{:x}",hash.finalize())}
+ if !zip_pin(doc){return false;}let formats=plan["body"]["originalRequest"]["actualRequestedEditableOfficeFormats"].as_array().into_iter().flatten().filter_map(Value::as_str).collect::<BTreeSet<_>>();
+ if formats.is_empty(){return extra.is_empty();}if extra.len()!=formats.len()||v["actualEditableOfficeArtifactsEncoded"]!=true{return false;}
+ let receipt=&v["actualOriginalSourceOfficeProjection"];let b=&receipt["body"];if receipt["digest"].as_str()!=digest("control.source-original-office-projection",b).ok().as_deref()||b["actualOriginalDocumentPlanSha256"]!=plan["digest"]||b["actualRequestedFormats"]!=json!(formats)||b["actualEncodedArtifactDigests"]!=json!(extra.iter().map(|a|json!([a["filename"],a["sha256"]])).collect::<Vec<_>>())||b["externalEffectsAuthorized"]!=false||b["publicationAuthorized"]!=false{return false;}
+ let mut seen=BTreeSet::new();for a in extra{let format=match(a["filename"].as_str(),a["mime"].as_str()){(Some("source-workbook.xlsx"),Some("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"))=>"xlsx",(Some("source-presentation.pptx"),Some("application/vnd.openxmlformats-officedocument.presentationml.presentation"))=>"pptx",_=>return false};if !formats.contains(format)||!seen.insert(format)||!zip_pin(a){return false;}}
+ if formats.contains("xlsx")&&b["actualOriginalOfficeProjection"]["xlsx"]["actualExactOriginalDocumentBlockCount"]!=json!(blocks.len()){return false;}
+ if formats.contains("pptx"){let layout=&b["actualOriginalOfficeProjection"]["pptx"];let Some(rows)=layout["actualSourceBlockFragments"].as_array()else{return false;};let mut ends=vec![0usize;blocks.len()];for row in rows{let Some(i)=row["blockIndex"].as_u64().and_then(|n|usize::try_from(n).ok()).filter(|i|*i<blocks.len())else{return false;};let text=blocks[i]["text"].as_str().unwrap_or("");let Some((a,z))=bounds(text,&row["byteSpan"])else{return false;};if a!=ends[i]||row["originalTextSha256"]!=sha(&text[a..z]){return false;}ends[i]=z;}if blocks.iter().zip(ends).any(|(block,end)|block["text"].as_str().is_none_or(|text|text.len()!=end)){return false;}}
+ seen==formats
 }

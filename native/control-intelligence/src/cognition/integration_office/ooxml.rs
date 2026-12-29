@@ -63,6 +63,45 @@ fn chart_slide(table:&Table)->Option<String>{
 pub(super) fn presentation(objective:&str,tables:&[Table])->Result<Parts,String>{
  let mut slides=vec![slide(&(shape(2,"Editable title",500000,600000,10900000,1200000,"234A80","Evidence brief",4400,"FFFFFF")+&shape(3,"Original objective",500000,2000000,10900000,2200000,"FFFFFF",&short(objective,500),2200,"192D4A")+&shape(4,"Evidence scope",500000,4600000,10900000,700000,"",&format!("{} observed source/index tables. Editable text and evidence charts; not independent source truth.",tables.len()),1800,"536782")))];
  for table in tables{slides.push(table_slide(table));if let Some(chart)=chart_slide(table){slides.push(chart);}}
+ package_presentation(slides)
+}
+/// A source document's section and paragraph blocks are an editable
+/// presentation layout, not a table preview. Stream exact text across
+/// pages according to typography and geometric extent; no selected body
+/// paragraph or source label is truncated to a demonstration inventory.
+pub(super) fn document_presentation(blocks:&[Value],memory:u64,cancel:&AtomicBool)->Result<(Parts,Value),String>{
+ use std::sync::atomic::Ordering;
+ const TOP:i64=620000;const BOTTOM:i64=6400000;const WIDTH:i64=10900000;
+ let mut pages=Vec::<String>::new();let mut current=String::new();let mut y=TOP;let mut next_shape=3usize;let mut pieces=Vec::new();let mut retained=0u64;
+ let new_page=|pages:&mut Vec<String>,current:&mut String,y:&mut i64,next_shape:&mut usize|{
+  if !current.is_empty(){let page=pages.len()+1;let header=shape(2,"Source presentation page",500000,150000,10900000,330000,"",&format!("SOURCE DOCUMENT · {page}"),1300,"536782");pages.push(slide(&(header+current.as_str())));current.clear();}*y=TOP;*next_shape=3;
+ };
+ let charge=|used:&mut u64,text:&str|->Result<(),String>{*used=used.saturating_add((text.len()as u64).saturating_mul(8).saturating_add(2048));if *used>memory{return Err(format!("E_RESOURCE: native document slide layout needs {used} bytes"));}Ok(())};
+ fn scalar_units(c:char)->usize{if matches!(c as u32,0x2e80..=0x9fff|0xac00..=0xd7af|0x1f300..=0x1faff){2}else{1}}
+ fn split_at_layout(text:&str,width:usize,lines:usize)->(usize,usize){
+  let mut count=1usize;let mut line=0usize;let mut end=0usize;let mut last_break=None;
+  for(i,ch)in text.char_indices(){let units=scalar_units(ch);if ch=='\n'{if count>=lines{end=i+ch.len_utf8();break;}count+=1;line=0;}else if line+units>width{if count>=lines{break;}count+=1;line=units;}else{line+=units;}end=i+ch.len_utf8();if ch.is_whitespace(){last_break=Some((end,count));}}
+  if end<text.len(){if let Some((b,n))=last_break.filter(|(b,_)|*b>=end.saturating_mul(3)/4&&*b>0){return (b,n);}}
+  (end,count)
+ }
+ for(i,block)in blocks.iter().enumerate(){if cancel.load(Ordering::Acquire){return Err("E_CANCELLED: native source presentation".into());}
+  let Some(text)=block["text"].as_str()else{return Err("E_UNSUPPORTED: structured presentation block requires explicit layout".into());};
+  if text.chars().any(|c|!matches!(c,'\t'|'\r'|'\n')&&(c<' '||c=='\u{fffe}'||c=='\u{ffff}')){return Err("E_ENCODING: original presentation text contains a non-XML scalar".into());}
+  let kind=block["kind"].as_str().unwrap_or("paragraph");let (font,line_height,chars,color,fill)=match kind{"title"=>(3600,610000,38,"FFFFFF","234A80"),"heading"=>(2700,460000,52,"192D4A",""),"subtitle"=>(1800,350000,74,"536782",""),"quote"=>(1900,350000,70,"192D4A","FFFFFF"),"code"=>(1600,320000,82,"192D4A","FFFFFF"),_=>(2000,370000,66,"192D4A","")};
+  if matches!(kind,"title"|"heading")&&y>TOP+1600000{new_page(&mut pages,&mut current,&mut y,&mut next_shape);}
+  let mut at=0usize;while at<text.len(){if cancel.load(Ordering::Acquire){return Err("E_CANCELLED: native source presentation flow".into());}
+   let available=(BOTTOM-y-150000)/line_height;if available<1{new_page(&mut pages,&mut current,&mut y,&mut next_shape);continue;}
+   let (len,lines)=split_at_layout(&text[at..],chars,available as usize);if len==0{return Err("E_INTEGRITY: presentation pagination made no source progress".into());}let end=at+len;let exact=&text[at..end];charge(&mut retained,exact)?;
+   let height=(lines as i64*line_height+160000).min(BOTTOM-y);let page=pages.len()+1;let ordinal=next_shape;
+   current.push_str(&shape(ordinal,&format!("Original block {} bytes {at}–{end}",i+1),500000,y,WIDTH,height,fill,exact,font,color));
+   pieces.push(serde_json::json!({"blockIndex":i,"byteSpan":[at,end],"originalTextSha256":asterion_store::persistence::hash(exact.as_bytes()),"slideIndex":page,"editableShapeId":ordinal}));
+   y+=height+80000;next_shape+=1;at=end;if at<text.len(){new_page(&mut pages,&mut current,&mut y,&mut next_shape);}
+  }
+ }
+ new_page(&mut pages,&mut current,&mut y,&mut next_shape);if pages.is_empty(){return Err("E_TYPE: no presentation content".into());}
+ let page_count=pages.len();let parts=package_presentation(pages)?;let receipt=serde_json::json!({"actualSourceBlockFragments":pieces,"actualSlideCount":page_count,"actualEveryNonemptyOriginalBlockPaginated":true,"actualEditableTextShapesCreated":true,"actualRenderedLayoutInspected":false,"independentProfessionalQualityEstablished":false});Ok((parts,receipt))
+}
+fn package_presentation(slides:Vec<String>)->Result<Parts,String>{
  let mut parts=vec![];let mut declarations=vec![("ppt/presentation.xml".into(),"application/vnd.openxmlformats-officedocument.presentationml.presentation.main+xml".into()),("ppt/slideMasters/slideMaster1.xml".into(),"application/vnd.openxmlformats-officedocument.presentationml.slideMaster+xml".into()),("ppt/slideLayouts/slideLayout1.xml".into(),"application/vnd.openxmlformats-officedocument.presentationml.slideLayout+xml".into()),("ppt/theme/theme1.xml".into(),"application/vnd.openxmlformats-officedocument.theme+xml".into())];let mut pres=format!(r#"<p:presentation xmlns:p="{P}" xmlns:a="{A}" xmlns:r="{OFFICE}"><p:sldMasterIdLst><p:sldMasterId id="2147483648" r:id="master"/></p:sldMasterIdLst><p:sldIdLst>"#);
  let mut rels=vec![("master".into(),"slideMaster".into(),"slideMasters/slideMaster1.xml".into())];
  for(i,body)in slides.into_iter().enumerate(){let n=i+1;let name=format!("ppt/slides/slide{n}.xml");declarations.push((name.clone(),"application/vnd.openxmlformats-officedocument.presentationml.slide+xml".into()));rels.push((format!("slide{n}"),"slide".into(),format!("slides/slide{n}.xml")));pres.push_str(&format!(r#"<p:sldId id="{}" r:id="slide{n}"/>"#,256+i));part(&mut parts,name,body);part(&mut parts,format!("ppt/slides/_rels/slide{n}.xml.rels"),relationships(&[("layout".into(),"slideLayout".into(),"../slideLayouts/slideLayout1.xml".into())]));}
