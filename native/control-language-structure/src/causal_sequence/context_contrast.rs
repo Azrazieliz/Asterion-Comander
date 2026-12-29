@@ -164,16 +164,29 @@ pub(super) fn acquire_fit(m:&Checkpoint,rows:&[Example],source:&str,encoder:&ind
  plan.entries.sort_by_key(|e|(e.row,e.position));plan.original_groups=groups.len();plan.evidence_digest=format!("{:x}",evidence.finalize());*work=work.saturating_sub(initial-extra);
  if !plan.valid(source,m.pieces.len()){return Err("E_INTEGRITY: native original contextual divergence fitting plan".into());}Ok(plan)
 }
-pub(super) fn fit_work(m:&Checkpoint,rows:&[Vec<Rival>])->u64{
+/// Account the actual additional output clusters which contextual margin
+/// derivatives can touch, including an independently found rival cluster.
+pub(super) fn gradient_steps(rows:&[Vec<Rival>],head:bool)->usize{
+ if !head{return rows.len();}rows.iter().filter(|r|r.first().is_some_and(|x|x.shared_original_history>0)).map(|r|r.len().saturating_add(1)).fold(rows.len(),usize::saturating_add)
+}
+pub(super) fn additional_gradient_memory(m:&Checkpoint,rows:&[Vec<Rival>],head:bool)->u64{
+ let n=m.parameter_count();let v=m.pieces.len();let d=m.config.width;let factored=m.config.factored_output;
+ gradient_storage::gradient_extent(n,v,d,gradient_steps(rows,head),factored).saturating_sub(gradient_storage::gradient_extent(n,v,d,rows.len(),factored))
+}
+pub(super) fn fit_work(m:&Checkpoint,rows:&[Vec<Rival>],head:bool)->u64{
  let output=if m.config.factored_output{super::factored_output::group_extent(m.pieces.len())}else{m.pieces.len()};
  let per=(output as u64).saturating_mul(m.config.width as u64).saturating_mul(10).saturating_add(m.config.width as u64*8);
- rows.iter().map(|r|{
+ let n=m.parameter_count();let v=m.pieces.len();let d=m.config.width;let factored=m.config.factored_output;
+ let extra_update=gradient_storage::update_extent(n,v,d,gradient_steps(rows,head),factored).saturating_sub(gradient_storage::update_extent(n,v,d,rows.len(),factored));
+ let derivative_work=rows.iter().map(|r|{
   let history=r.first().map_or(0,|x|x.shared_original_history);
   let paired=if history>0{attention_cache::Cache::consume_cost(m).saturating_mul(history as u64+1)
    .saturating_add(attention_cache::Cache::predict_cost(m,(history+1).min(m.config.context)))
    .saturating_add(per.saturating_mul(r.len()as u64+2))}else{0};
-  (r.len()as u64).saturating_mul(per).saturating_add(paired)
- }).fold(0u64,u64::saturating_add)
+  let head_work=if head&&history>0{per.saturating_mul(4).saturating_mul(r.len()as u64)}else{0};
+  (r.len()as u64).saturating_mul(per).saturating_add(paired).saturating_add(head_work)
+ }).fold(0u64,u64::saturating_add);
+ derivative_work.saturating_add(extra_update.saturating_mul(if m.config.adaptive_optimizer{16}else{4}))
 }
 
 pub(super) fn ablated_resident(m:&Checkpoint)->u64{

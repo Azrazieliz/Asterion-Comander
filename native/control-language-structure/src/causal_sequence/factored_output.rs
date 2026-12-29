@@ -34,6 +34,24 @@ impl Checkpoint{
    for(i,&e)in output.tokens.iter().enumerate(){let token=output.start+i;grad.add(bias+token,e);let row=token*d;numerics::axpy(grad.range_mut(row,d),h,e);numerics::axpy(&mut dy,&self.weights[row..row+d],e);}
    dy
  }
+ /// Exact decoder derivative for a scalar-weighted negative log target
+ /// probability. The contextual objective can change the difference
+ /// between full-history and lexical-ablation log odds, rather than
+ /// forcing all new competence through the already learned hidden map.
+ fn weighted_head_derivative<G:Sink+?Sized>(&self,h:&[f32],target:usize,weight:f32,grad:&mut G){
+   let mut output=self.exact_target_raw(h,target);let d=self.config.width;let bias=self.bias();
+   if let Some((g,mut groups))=output.group.take(){groups[g]-=1.;let start=self.factor_offset();let n=groups.len();for(i,&e)in groups.iter().enumerate(){let e=e*weight;if e==0.{continue;}grad.add(start+n*d+i,e);numerics::axpy(grad.range_mut(start+i*d,d),h,e);}}
+   output.tokens[target-output.start]-=1.;for(i,&e)in output.tokens.iter().enumerate(){let e=e*weight;if e==0.{continue;}let token=output.start+i;grad.add(bias+token,e);numerics::axpy(grad.range_mut(token*d,d),h,e);}
+ }
+ /// Gradient of the observed full-context log-odds advantage over the
+ /// same exact shared source suffix. Both decoder terms are differentiated
+ /// at frozen current hidden vectors. An invariant lexical bias cancels
+ /// in the difference; the ablated recurrent state is not trained toward
+ /// a fabricated contrary label. This shares the actual native decoder.
+ pub(super) fn context_margin_head_backward<G:Sink+?Sized>(&self,full:&[f32],ablated:&[f32],target:usize,rival:usize,weight:f32,grad:&mut G){
+   self.weighted_head_derivative(full,target,weight,grad);self.weighted_head_derivative(full,rival,-weight,grad);
+   self.weighted_head_derivative(ablated,target,-weight,grad);self.weighted_head_derivative(ablated,rival,weight,grad);
+ }
  pub(super) fn target_hidden_gradient_raw(&self,h:&[f32],target:usize)->(f32,Vec<f32>){let mut output=self.exact_target_raw(h,target);let confidence=output.confidence;let d=self.config.width;let mut dy=vec![0.;d];if let Some((g,mut groups))=output.group.take(){groups[g]-=1.;let start=self.factor_offset();for(i,&e)in groups.iter().enumerate(){let row=start+i*d;numerics::axpy(&mut dy,&self.weights[row..row+d],e);}}output.tokens[target-output.start]-=1.;for(i,&e)in output.tokens.iter().enumerate(){let row=(output.start+i)*d;numerics::axpy(&mut dy,&self.weights[row..row+d],e);} (confidence,dy)}
  /// Complete distribution for legacy diagnostic consumers; the operational
  /// fit/generate/assessment paths use the exact targeted methods below.
