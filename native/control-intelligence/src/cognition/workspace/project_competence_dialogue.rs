@@ -89,6 +89,11 @@ fn relevant(text:&str,caps:&Value)->Result<bool,String>{
  let input=words(text).into_iter().collect::<BTreeSet<_>>();
  for(id,cap)in caps.as_object().into_iter().flatten(){
   let c=goal_workflow_discovery::capability(id,cap)?;
+  // Retrieval from the retained native executable's independently
+  // observed source vocabulary is only a reason to consider the common
+  // objective planner; actual original role and constraint meanings are
+  // reconstructed and reviewed there before any pure computation.
+  for role in goal_workflow_discovery::acquired_role_transfer::retained_behavioral_output_role_candidates(cap){let label=words(&role).into_iter().filter(|w|w.len()>1&&!matches!(w.as_str(),"value"|"result"|"output")).collect::<BTreeSet<_>>();if !label.is_empty()&&label.is_subset(&input){return Ok(true);}}
   let title=words(&c.title).into_iter().collect::<BTreeSet<_>>();
   if title.iter().filter(|w|w.len()>2).any(|w|input.contains(w)){return Ok(true);}
   let purpose=words(&c.purpose).into_iter().filter(|w|w.len()>3&&!matches!(w.as_str(),"source"|"original"|"actual"|"native"|"project"|"workflow"|"create"|"build"|"derive"|"result"|"using"|"from"|"with"|"that"|"this")).collect::<BTreeSet<_>>();

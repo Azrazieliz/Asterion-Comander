@@ -7,6 +7,7 @@ use super::{Capability,Port,Evidence,accepts,compatible,leaf,parts,esc,ev_ref,sh
 use serde_json::{json,Value};
 use std::collections::{BTreeMap,BTreeSet};
 use std::sync::atomic::{AtomicBool,Ordering};
+#[path="goal_behavioral_role_projection.rs"] mod behavioral_projection;
 fn pin(v:&Value)->String{sha(&v.to_string())}
 fn hex(s:&str)->bool{s.len()==64&&s.bytes().all(|b|b.is_ascii_hexdigit())}
 fn pins(v:&Value)->BTreeSet<String>{v.as_array().into_iter().flatten().filter_map(Value::as_str).filter(|s|hex(s)).map(str::to_owned).collect()}
@@ -80,6 +81,12 @@ pub(super) struct Mapping{pub native_path:String,pub foreign:String,pub shape:Va
 pub(super) struct Adapter{pub roles:Vec<Mapping>,pub proof:Value}
 #[derive(Default)]
 pub(super) struct Knowledge{priors:Vec<Prior>}
+/// A retained behavioral carrier contributes a separate source-relative
+/// role proposal, not a forged ordinary role-map qualification receipt.
+pub(super) fn role_map(proof:&Value)->&Value{if proof["schema"]=="asterion.control.current-contextual-behavioral-role-projection/1"{&proof["actualBehavioralSourceRoleCorrespondence"]["body"]}else{&proof["actualIndependentSourceRoleMap"]["body"]}}
+pub(super) fn structural_projection(proof:&Value)->bool{behavioral_projection::projected(proof)}
+pub(super) fn adapter_source_dependencies(adapter:&Adapter)->BTreeSet<String>{adapter.proof["body"]["actualSourceDisjointOriginalSupportWitnesses"].as_array().into_iter().flatten().flat_map(|w|w["sourceDependencies"].as_array().into_iter().flatten().filter_map(Value::as_str)).map(str::to_owned).collect()}
+pub(in crate::cognition) fn retained_behavioral_output_role_candidates(capsule:&Value)->Vec<String>{behavioral_projection::output_labels(capsule)}
 fn memory_rows(q:&Value)->Vec<&Value>{let mem=&q["actualContinualExperienceMemory"];let mut out=Vec::new();if sealed(mem)&&mem["body"]["schema"]=="asterion.control.source-unified-continual-experience/1"&&mem["body"]["externalEffectsAuthorized"]==false{out.extend(mem["body"]["witnesses"].as_array().into_iter().flatten());}
  out.extend(q["actualHostRevalidatedDurableExperienceWitnesses"].as_array().into_iter().flatten());out
 }
@@ -106,11 +113,12 @@ impl Knowledge{
  /// actual originally assessed body, not by shape alone. A differently
  /// named but type-compatible independent capability is not thereby equal.
  pub(super) fn adapters(&self,cap:&Capability,q:&Value)->Vec<Adapter>{
-  let capsule=&q["skills"][&cap.id];let Some(stages)=capsule["body"]["stages"].as_array().filter(|a|a.len()==1)else{return vec![];};
-  let stage=&stages[0];let Some(id)=stage["id"].as_str()else{return vec![];};let mut unwrapped=stage["program"].clone();
-  let Some(outputs)=unwrapped["body"]["fields"].as_object().filter(|m|m.len()==1)else{return vec![];};
-  let Some((output_role,inner))=outputs.iter().next()else{return vec![];};let output_role=output_role.clone();let inner=inner.clone();if unwrapped["body"]["op"]!="record"{return vec![];}unwrapped["body"]=inner;
-  let Ok(program)=super::super::engineering::digest("control.engineering.source",&unwrapped)else{return vec![];};
+  let projected=behavioral_projection::adapters(cap,q);
+  let capsule=&q["skills"][&cap.id];let Some(stages)=capsule["body"]["stages"].as_array().filter(|a|a.len()==1)else{return projected;};
+  let stage=&stages[0];let Some(id)=stage["id"].as_str()else{return projected;};let mut unwrapped=stage["program"].clone();
+  let Some(outputs)=unwrapped["body"]["fields"].as_object().filter(|m|m.len()==1)else{return projected;};
+  let Some((output_role,inner))=outputs.iter().next()else{return projected;};let output_role=output_role.clone();let inner=inner.clone();if unwrapped["body"]["op"]!="record"{return projected;}unwrapped["body"]=inner;
+  let Ok(program)=super::super::engineering::digest("control.engineering.source",&unwrapped)else{return projected;};
   let structure=exact_structural_roles(&unwrapped);
   let live_qualified=stage["actualIndependentObservedInterfaceExpansion"].is_object()&&super::super::native_skill::validate_capsule(capsule).is_ok();
   let mut live_content=pins(&capsule["body"]["originalSourceContentPins"]);for source in stage["originalEvidenceSources"].as_array().into_iter().flatten(){live_content.extend(source["sourceSha256"].as_str().filter(|s|hex(s)).map(str::to_owned));live_content.extend(pins(&source["originalIndependentWitnessSha256s"]));}
@@ -171,7 +179,7 @@ impl Knowledge{
    }}
    if vocabularies.len()<2{structural_support.clear();}else{disjoint=structural_support.iter().map(|r|r["witness"].clone()).collect();}
    out.push(Adapter{roles:roles.clone(),proof:seal(json!({"schema":"asterion.control.current-contextual-source-procedure-adapter/1","actualCurrentCapabilityDigest":cap.digest,"actualUnchangedEvaluatedProgramDigest":if *literal{json!(program)}else{Value::Null},"actualCurrentNativeProgramDigest":program,"actualCurrentNativeOutputRole":output_role,"actualExactStructuralExternalRoleEquivalence":!literal,"actualCurrentStructuralProgramIdentity":structure.as_ref().map(|(sig,_)|sig),"actualRetainedMappingIdentity":mapping_digest,"actualIndependentSourceRoleMap":first.proof,"actualSourceDisjointOriginalSupportWitnesses":disjoint,"actualIndependentWholeTypedVocabularyTransferWitnesses":structural_support,"actualUnfamiliarVocabularyIsHypothesisOnly":true,"historicalValuesReused":false,"currentRoleInterpretationRequiresReview":true,"actualCurrentOutcomeEstablished":false,"externalEffectsAuthorized":false}))});
-  }out
+  }for proposal in projected{if !out.iter().any(|a|a.proof==proposal.proof){out.push(proposal);}}out
  }
 }
 /// Current source contexts retain all fields under the same exact original
@@ -181,7 +189,7 @@ impl Knowledge{
 pub(super) struct SourceBundle{pub adapter:Adapter,pub bindings:Vec<(Mapping,Evidence)>}
 pub(super) fn sources(adapters:&[Adapter],evidence:&[Evidence],c:&AtomicBool)->R<Vec<SourceBundle>>{
  let mut groups=BTreeMap::<(String,String),Vec<&Evidence>>::new();for e in evidence{if e.path.is_empty(){continue;}let parent=e.path.rsplit_once('/').map(|(p,_)|p).unwrap_or("");groups.entry((e.source.clone(),parent.into())).or_default().push(e);}
- let mut out=vec![];for adapter in adapters{for rows in groups.values(){
+ let mut out=behavioral_projection::source_bundles(adapters,evidence,c)?;for adapter in adapters.iter().filter(|a|!behavioral_projection::projected(&a.proof)){for rows in groups.values(){
   if c.load(Ordering::Acquire){return Err("E_CANCELLED: current acquired interface role transfer".into());}
   let mut bound=Vec::new();let mut seen=BTreeSet::new();
   for r in &adapter.roles{let found=rows.iter().copied().filter(|e|leaf(&e.path)==r.foreign&&accepts(&e.value,&r.shape,0)).collect::<Vec<_>>();let [e]=found.as_slice()else{break;};
@@ -263,10 +271,10 @@ pub(super) fn producer_bundles(adapters:&[Adapter],producer:&Capability,producer
  let Some((qualification,producer_content))=producer_qualification(producer,q)else{return Ok(vec![]);};
  let mut groups=BTreeMap::<String,Vec<&Port>>::new();
  for p in &producer.outputs{if let Some((parent,_))=p.path.rsplit_once('/'){groups.entry(parent.into()).or_default().push(p);}}
- let mut out=Vec::new();
- for adapter in adapters{
+ let mut out=behavioral_projection::producer_bundles(adapters,producer,&qualification,&producer_content,c)?;
+ for adapter in adapters.iter().filter(|a|!behavioral_projection::projected(&a.proof)){
   if c.load(Ordering::Acquire){return Err("E_CANCELLED: native acquired inter-procedure role transfer".into());}
-  let original=&adapter.proof["body"]["actualIndependentSourceRoleMap"]["body"];
+  let original=role_map(&adapter.proof["body"]);
   let mut prior=pins(&original["originalConstructionContentPins"]);prior.extend(pins(&original["originalIndependentContentPins"]));
   for w in adapter.proof["body"]["actualSourceDisjointOriginalSupportWitnesses"].as_array().into_iter().flatten(){prior.extend(pins(&w["originalEvidenceContentPins"]));}
   if prior.is_empty()||!prior.is_disjoint(&producer_content){continue;}
@@ -282,7 +290,7 @@ pub(super) fn producer_bundles(adapters:&[Adapter],producer:&Capability,producer
      // independently observed foreign role. Compose the TWO whole role
      // proofs, not a textual synonym or a same-shape guess.
      let mut witnesses=Vec::new();for candidate in producer_adapters{
-      let proof=&candidate.proof["body"];let mapped=&proof["actualIndependentSourceRoleMap"]["body"];
+      let proof=&candidate.proof["body"];let mapped=role_map(proof);
       if proof["actualCurrentCapabilityDigest"]!=producer.digest||proof["actualCurrentNativeOutputRole"].as_str().or_else(||mapped["actualNativeOutputRole"].as_str())!=Some(leaf(&port.path).as_str())||
        mapped["actualIndependentOutputRole"].as_str()!=Some(role.foreign.as_str())||!compatible(&port.shape,&mapped["actualIndependentOutputShape"],0){continue;}
       let mut content=pins(&mapped["originalConstructionContentPins"]);content.extend(pins(&mapped["originalIndependentContentPins"]));
@@ -339,7 +347,7 @@ pub(crate) fn validate_current(q:&Value,draft:&Value,c:&AtomicBool)->R<()>{
     let goal=super::terms(role_text.split(" with {").next().unwrap_or(role_text));let mut union=BTreeSet::new();let fresh=prior.adapters(&cap,q);
     for association in witness["actualAcquiredOutputRoleAssociations"].as_array().into_iter().flatten(){
       if !sealed(association)||!fresh.iter().any(|a|a.proof==*association){return Err("E_SCOPE: independently qualified original output role correspondence unavailable or opposed".into());}
-      let b=&association["body"];let mapped=&b["actualIndependentSourceRoleMap"]["body"];
+      let b=&association["body"];let mapped=role_map(b);
       if b["actualCurrentCapabilityDigest"]!=cap.digest||b["actualCurrentNativeOutputRole"]!=leaf(&port.path)||!compatible(&port.shape,&mapped["actualIndependentOutputShape"],0){return Err("E_INTEGRITY: acquired output role source changed".into());}
       let role=mapped["actualIndependentOutputRole"].as_str().ok_or("E_SCOPE: exact acquired original output vocabulary")?;let words=super::terms(role);if words.is_empty()||!words.is_subset(&goal){return Err("E_SCOPE: original requested output role changed".into());}union.extend(words);
     }

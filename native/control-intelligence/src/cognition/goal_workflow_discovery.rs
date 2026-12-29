@@ -359,7 +359,7 @@ impl<'a> Search<'a>{
             for bundle in bundles{
                 if bundle.bindings.iter().any(|(role,_)|
                     self.inputs.as_object().into_iter().flatten().any(|(k,_)|k==&role.native_path||canon(k)==canon(&leaf(&role.native_path)))||
-                    self.ev.iter().any(|e|accepts(&e.value,&role.shape,0)&&(named_role(e.root_array_role.as_deref().unwrap_or(&e.path),&role.native_path)||leaf(&e.path)==role.foreign)&&self.original_source_for_port(&Port{path:role.native_path.clone(),shape:role.shape.clone()}).is_none_or(|(source,scope,_)|e.source==source&&e.scope==scope))){continue;}
+                    self.ev.iter().any(|e|accepts(&e.value,&role.shape,0)&&(named_role(e.root_array_role.as_deref().unwrap_or(&e.path),&role.native_path)||leaf(&e.path)==role.foreign||role.foreign.starts_with('/')&&e.path.ends_with(&role.foreign))&&self.original_source_for_port(&Port{path:role.native_path.clone(),shape:role.shape.clone()}).is_none_or(|(source,scope,_)|e.source==source&&e.scope==scope))){continue;}
                 if self.budget==0{self.search_incomplete=true;break;}self.budget-=1;
                 let proof=acquired_role_transfer::producer_proof(&bundle);
                 for mut plan in self.resolve(producer_index,p.clone(),&mut active.clone())?{
@@ -393,10 +393,14 @@ impl<'a> Search<'a>{
             let prior=&self.prior_links;
             candidates.sort_by_cached_key(|(j,o)|(std::cmp::Reverse(prior.contains(&(self.caps[*j].digest.clone(),o.path.clone(),cap.digest.clone(),port.path.clone()))),std::cmp::Reverse(self.learned_edge_order(*j,o,ix,port)),std::cmp::Reverse(*self.experience_links.get(&(self.caps[*j].digest.clone(),o.path.clone(),cap.digest.clone(),port.path.clone())).unwrap_or(&0)),std::cmp::Reverse(*self.strategy_priority.get(&self.caps[*j].digest).unwrap_or(&0)),std::cmp::Reverse(*self.experience_priority.get(&self.caps[*j].digest).unwrap_or(&0))));
             for(mut plan,mut inputs)in states{
-                if plan.bindings.iter().any(|b|b["node"]==self.node_id(ix)&&b["actualCompleteAcquiredRoleTransferDigest"].is_string()&&b["inputPath"].as_str().is_some_and(|p|p==port.path||parent_of(p,&port.path)))||
-                    plan.links.iter().any(|b|b["toNode"]==self.node_id(ix)&&b["actualCompleteAcquiredRoleTransferDigest"].is_string()&&b["toPath"].as_str().is_some_and(|p|p==port.path||parent_of(p,&port.path))){
-                    next_states.push((plan,inputs));continue;
-                }
+                // A source-qualified structural cut can bind the children
+                // of a record that the ordinary exact-name branch binds as
+                // one object. Keep these alternate complete closures
+                // separate; never add a whole parent over acquired leaves.
+                let covers=|path:&str|plan.bindings.iter().any(|b|b["node"]==self.node_id(ix)&&b["actualCompleteAcquiredRoleTransferDigest"].is_string()&&b["inputPath"].as_str().is_some_and(|p|p==path||parent_of(p,path)))||plan.links.iter().any(|b|b["toNode"]==self.node_id(ix)&&b["actualCompleteAcquiredRoleTransferDigest"].is_string()&&b["toPath"].as_str().is_some_and(|p|p==path||parent_of(p,path)));
+                let descendants=cap.inputs.iter().filter(|r|parent_of(&port.path,&r.path)).collect::<Vec<_>>();
+                if covers(&port.path)||!descendants.is_empty()&&descendants.iter().all(|r|covers(&r.path)){next_states.push((plan,inputs));continue;}
+                if descendants.iter().any(|r|covers(&r.path)){plan.missing.push(self.missing(ix,port,"alternate source structural cut does not completely cover this original record; do not overwrite its independently bound child roles",vec![]));next_states.push((plan,inputs));continue;}
                 if bad||conflict{
                     let reason=if bad{"explicit named owner input does not conform to the original typed role"}else{"ambiguous or conflicting exact named inputs"};
                     plan.missing.push(self.missing(ix,port,reason,observed.iter().map(|e|ev_ref(e)).collect()));next_states.push((plan,inputs));continue;
@@ -467,7 +471,7 @@ fn target_scores_with_roles(objective:&str,caps:&[Capability],analysis:&Value,ad
     let semantic=analysis["hypotheses"].as_array().into_iter().flatten().find(|h|h["capability"]==cap.id&&h["readyForReview"]==true&&h["executionAuthorized"]==false);
     for port in &cap.outputs{
       let mut matches=Vec::new();let mut names=BTreeSet::new();let mut role_terms=BTreeSet::new();
-      for adapter in adapters.get(&i).into_iter().flatten(){let proof=&adapter.proof["body"];let mapped=&proof["actualIndependentSourceRoleMap"]["body"];
+      for adapter in adapters.get(&i).into_iter().flatten(){let proof=&adapter.proof["body"];let mapped=acquired_role_transfer::role_map(proof);
         let Some(role)=mapped["actualIndependentOutputRole"].as_str()else{continue;};let label=terms(role);
         if proof["actualCurrentCapabilityDigest"]!=cap.digest||proof["actualCurrentNativeOutputRole"]!=leaf(&port.path)||label.is_empty()||!label.is_subset(&goal)||!compatible(&port.shape,&mapped["actualIndependentOutputShape"],0){continue;}
         names.insert(role.to_owned());role_terms.extend(label);matches.push(adapter.proof.clone());
@@ -678,7 +682,10 @@ pub(super) fn synthesize(q:&Value,caps:&[Capability],c:&AtomicBool)->R<Value>{
     // exact current objective/role choices. Unrelated new conversational
     // facts and recency changes cannot invalidate a still-live subproblem.
     let target_identity=targets.iter().map(|(score,ix,p,w)|json!([score,ix,p.path,w])).collect::<Vec<_>>();
-    let scope=sha(&json!({"objective":objective,"capabilities":caps.iter().map(|x|(&x.id,&x.digest)).collect::<Vec<_>>(),"originalObservedRoles":observed.iter().map(ev_ref).collect::<Vec<_>>(),"ownerInputDigest":sha(&inputs.to_string()),"originalScopes":q["sourceScopes"],"sourceContract":q["nativeObjectiveAnalysis"]["sourceObligationContract"],"targetOrdering":target_identity,"readMechanisms":q["readMechanisms"],"projectPins":q["actualCurrentRetainedProjectCapabilityPins"],"sourceRoleMappingWitnesses":role_knowledge.search_identity(),"priorLinks":prior_links,"strategyPriority":strategy_priority,"experiencePriority":experience_priority,"actualCurrentTypedProducerLinkOrdering":experience_links.iter().map(|(key,value)|json!([key,value])).collect::<Vec<_>>(),"proceduralPriorDigests":procedural_model_digests,"actualUnchangedPureGoalFailureExclusions":excluded}).to_string());
+    let mut scope_body=json!({"objective":objective,"capabilities":caps.iter().map(|x|(&x.id,&x.digest)).collect::<Vec<_>>(),"originalObservedRoles":observed.iter().map(ev_ref).collect::<Vec<_>>(),"ownerInputDigest":sha(&inputs.to_string()),"originalScopes":q["sourceScopes"],"sourceContract":q["nativeObjectiveAnalysis"]["sourceObligationContract"],"targetOrdering":target_identity,"readMechanisms":q["readMechanisms"],"projectPins":q["actualCurrentRetainedProjectCapabilityPins"],"sourceRoleMappingWitnesses":role_knowledge.search_identity(),"priorLinks":prior_links,"strategyPriority":strategy_priority,"experiencePriority":experience_priority,"actualCurrentTypedProducerLinkOrdering":experience_links.iter().map(|(key,value)|json!([key,value])).collect::<Vec<_>>(),"proceduralPriorDigests":procedural_model_digests,"actualUnchangedPureGoalFailureExclusions":excluded});
+    let structural_bank=role_adapters.values().flatten().filter(|a|acquired_role_transfer::structural_projection(&a.proof)).collect::<Vec<_>>();
+    let structural_roots=structural_bank.iter().flat_map(|a|acquired_role_transfer::adapter_source_dependencies(a)).collect::<BTreeSet<_>>();if !structural_bank.is_empty(){scope_body["actualBehavioralProjectionAdapterPins"]=json!(structural_bank.iter().map(|a|&a.proof["digest"]).collect::<Vec<_>>());}
+    let scope=sha(&scope_body.to_string());
     let old_cursor=&q["priorDraft"]["body"]["actualRenewableDependencySearchCursor"];let valid_cursor=q["actualOwnerContextSearchContinuationVerified"]==true&&old_cursor["scopeDigest"]==scope;
     let mut memo:BTreeMap<String,Vec<Plan>>=BTreeMap::new();if valid_cursor{let raw:BTreeMap<String,Vec<Plan>>=serde_json::from_value(old_cursor["completedSubproblems"].clone()).map_err(|_|"E_INTEGRITY: renewable completed subproblems")?;for(key,plans)in raw{let restored=plans.into_iter().map(|p|reopen_plan(p,caps,&observed,&inputs)).collect::<R<Vec<_>>>()?;memo.insert(key,restored);}}
     let search_memory=memory.saturating_sub(adapter_bytes);
@@ -697,7 +704,7 @@ pub(super) fn synthesize(q:&Value,caps:&[Capability],c:&AtomicBool)->R<Value>{
     }
     let progressed=!valid_cursor||next>old_cursor["nextTarget"].as_u64().unwrap_or(0)as usize||search.memo.len()>old_cursor["completedSubproblems"].as_object().map_or(0,|m|m.len());
     let needs_renewal=next<top_targets&&(search.memory_limited||!progressed||previous_reservation_block);
-    let cursor=if next<top_targets{json!({"scopeDigest":scope,"nextTarget":next,"completeTargetClosures":complete.iter().map(|(i,p)|(*i,portable_plan(p))).collect::<Vec<_>>(),"completedSubproblems":search.memo.iter().map(|(k,rows)|(k.clone(),rows.iter().map(portable_plan).collect::<Vec<_>>())).collect::<BTreeMap<_,_>>(),"actualCurrentSourceDependencies":search.role_knowledge.source_dependencies(),"actualNeedsRenewedReservation":needs_renewal,"actualLastReservation":{"memoryBytes":memory,"steps":grant},"actualLastReservationMemoryLimited":search.memory_limited,"historicalValuesRetained":false,"exactOriginalInputsRehydratedBeforeSearchReuse":true,"actualPriorSubproblemsReused":valid_cursor,"actualGrantStepsConsumed":grant.saturating_sub(search.budget)})}else{Value::Null};
+    let cursor=if next<top_targets{json!({"scopeDigest":scope,"nextTarget":next,"completeTargetClosures":complete.iter().map(|(i,p)|(*i,portable_plan(p))).collect::<Vec<_>>(),"completedSubproblems":search.memo.iter().map(|(k,rows)|(k.clone(),rows.iter().map(portable_plan).collect::<Vec<_>>())).collect::<BTreeMap<_,_>>(),"actualCurrentSourceDependencies":search.role_knowledge.source_dependencies().union(&structural_roots).cloned().collect::<BTreeSet<_>>(),"actualNeedsRenewedReservation":needs_renewal,"actualLastReservation":{"memoryBytes":memory,"steps":grant},"actualLastReservationMemoryLimited":search.memory_limited,"historicalValuesRetained":false,"exactOriginalInputsRehydratedBeforeSearchReuse":true,"actualPriorSubproblemsReused":valid_cursor,"actualGrantStepsConsumed":grant.saturating_sub(search.budget)})}else{Value::Null};
     let mut alternatives=complete.into_iter().map(|(i,p)|{let(score,ix,port,witness)=&targets[i];(*score,*ix,port.clone(),witness.clone(),p)}).collect::<Vec<_>>();
     let mut seen=BTreeSet::new();alternatives.retain(|(_,ix,port,w,p)|seen.insert((*ix,port.path.clone(),plan_identity(p,&Value::Null),w["actualIndependentOriginalGoalScope"]["scopeId"].as_str().unwrap_or("").to_owned())));
     let mut rejected_failures=BTreeSet::new();

@@ -92,6 +92,11 @@ pub(super) fn project_binding(s:&Interaction,goal:&Value)->Value{
 
  deps.extend(goal["body"]["actualCompleteAcquiredRoleTransfers"].as_array().into_iter().flatten().flat_map(|r|r["body"]["actualReviewedHistoricalInterfaceHypothesis"]["body"]["actualSourceDisjointOriginalSupportWitnesses"].as_array().into_iter().flatten()).flat_map(|w|w["sourceDependencies"].as_array().into_iter().flatten().filter_map(Value::as_str)));
  deps.extend(goal["body"]["actualCompleteAcquiredRoleTransfers"].as_array().into_iter().flatten().flat_map(|r|r["body"]["actualAllProducerAndAdapterSourceDependencies"].as_array().into_iter().flatten().filter_map(Value::as_str)));
+ // A learned output interpretation may be the only alternate role in a
+ // graph with otherwise exact current inputs. Its original evidence is a
+ // dependency of the reviewed meaning too, not just of input adapters.
+ let output_targets=goal["body"]["selectedOriginalGoalScopes"].as_array().filter(|rows|!rows.is_empty()).map(|r|r.iter().collect::<Vec<_>>()).unwrap_or_else(||vec![&goal["body"]["selectedGoal"]]);
+ deps.extend(output_targets.into_iter().flat_map(|r|r["selectionWitness"]["actualAcquiredOutputRoleAssociations"].as_array().into_iter().flatten()).flat_map(|p|p["body"]["actualSourceDisjointOriginalSupportWitnesses"].as_array().into_iter().flatten()).flat_map(|w|w["sourceDependencies"].as_array().into_iter().flatten().filter_map(Value::as_str)));
  json!({"selectedProjectCapsulePins":pins,"selectedLocalNativeCapsulePins":local_pins,"sourceDependencies":deps,"historicalValuesReused":false,"externalEffectsAuthorized":false})
 }
 fn plan(s:&mut Interaction,objective:&str,root:&str,analysis:Option<&Value>,confirmed:Option<&Value>,grant:&Value,c:&AtomicBool)->R<bool>{
