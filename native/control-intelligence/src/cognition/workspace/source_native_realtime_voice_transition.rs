@@ -56,6 +56,7 @@ fn current_text_context(s:&Interaction,host:&Value)->Value{
 }
 pub(super) fn current_context(s:&Interaction)->Value{
  let delivery=super::source_host_interruption_observation::current_delivery(s);
+ if delivery["actualPriorReplyInterruption"]["actualNativeInterruptedHostStage"]=="forming-with-progressive-delivery"&&super::source_native_delivery_continuity::immediate(s).is_object(){return Value::Null;}
  if let Some(root)=delivery["actualCurrentHostInterruptionSourceRoot"].as_str(){return super::source_host_interruption_observation::reopen(s,root).map(|host|current_text_context(s,&host)).unwrap_or(Value::Null);}
  let interruption=&delivery["actualPriorReplyInterruption"];
  if !matches!(interruption["actualNativeInterruptedHostStage"].as_str(),Some("forming-response"|"forming-with-progressive-delivery")){return Value::Null;}
