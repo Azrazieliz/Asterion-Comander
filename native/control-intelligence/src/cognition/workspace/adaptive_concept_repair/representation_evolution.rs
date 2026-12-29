@@ -194,19 +194,26 @@ fn refresh_active(state:&mut Value){
 fn preferred(state:&Value,src:&Source)->Option<(Value,Value)>{
  for key in ["activeQualifiedCandidateDigest","recoverablePredecessorCandidateDigest"]{let id=&state[key];if id.is_null(){continue;}if let Some(candidate)=state["frozenRepresentations"].as_array().into_iter().flatten().find(|r|r["body"]["candidateDigest"]==*id){if let Some(mut q)=qualification(state,candidate,Some(src)){q["actualCurrentCommonCumulativeCompetitionDigest"]=state["actualCommonContextRepresentationCompetition"]["digest"].clone();q["actualMostRecentCommonCumulativeSuccessorComparison"]=state["actualMostRecentCommonCumulativeSuccessorComparison"].clone();return Some((candidate.clone(),q));}}}None
 }
-fn advance_computed_state(src:&Source,step:&Step,state:&mut Value,partition:Option<bool>,cursors:&mut serde_json::Map<String,Value>,work:&mut u64,memory:u64,reports:&mut Vec<Value>,diagnostics:&mut Vec<Value>,c:&AtomicBool)->Result<bool,String>{
+fn advance_computed_state(src:&Source,step:&Step,state:&mut Value,partition:Option<bool>,donors:&[Value],cursors:&mut serde_json::Map<String,Value>,work:&mut u64,memory:u64,reports:&mut Vec<Value>,diagnostics:&mut Vec<Value>,c:&AtomicBool)->Result<bool,String>{
  let key=hash(&json!([source_key(src),step.rule]).to_string());let prior=cursors.get(&key).cloned().unwrap_or(Value::Null);if *work==0&&prior["done"]!=true{return Ok(false);}
- let fresh_source_to_all=!state["heldObservations"].as_array().into_iter().flatten().any(|r|overlap(r,src));let found=computed_relation::advance(src,step,&mut state["computedRelationEvolution"],partition,fresh_source_to_all,&prior,work,memory,c)?;if found.report.is_object(){reports.push(found.report);}diagnostics.push(json!({"sourceId":src.id,"originalSourceIdentity":source_key(src),"predecessorRuleDigest":step.rule,"actualComputedPeerRelationDiscovery":found.diagnostics}));cursors.insert(key,found.cursor);Ok(found.complete)
+ let fresh_source_to_all=!state["heldObservations"].as_array().into_iter().flatten().any(|r|overlap(r,src));let found=computed_relation::advance(src,step,&mut state["computedRelationEvolution"],partition,fresh_source_to_all,donors,&prior,work,memory,c)?;if found.report.is_object(){reports.push(found.report);}diagnostics.push(json!({"sourceId":src.id,"originalSourceIdentity":source_key(src),"predecessorRuleDigest":step.rule,"actualComputedPeerRelationDiscovery":found.diagnostics}));cursors.insert(key,found.cursor);Ok(found.complete)
+}
+/// Shared retained executable inventory is consulted only when an original
+/// fitting source has exposed an actual representational deficiency.
+fn composition_operands(s:&Interaction,history:&[Value],work: &mut Option<Vec<Value>>)->Result<Vec<Value>,String>{
+ if work.is_none(){let mut found=computed_relation::retained_work_operands(&s.discourse["nativeComputationSkillCatalog"])?;found.extend(computed_relation::retained_work_operands(&s.project_competence_catalog["capsules"])?);*work=Some(found);}
+ let mut found=work.as_ref().unwrap().clone();found.extend(computed_relation::retained_peer_operands(history.iter().filter(|h|valid(h,STATE)).filter_map(|h|h["body"].get("computedRelationEvolution")))?);Ok(found)
 }
 pub(super) fn evaluate(s:&mut Interaction,sources:&BTreeMap<String,(Source,Vec<Step>)>,history:&mut Vec<Value>,prior_computed:&Value,grant:&Value,c:&AtomicBool)->Result<(Vec<Value>,Vec<Value>,bool,Value),String>{
  let allocation=grant["work"].as_u64().unwrap_or(10000)/3;let mut work=allocation;let mut computed_work=allocation;let memory=grant["memoryBytes"].as_u64().unwrap_or(64<<20)/4;let mut reports=Vec::new();let mut diagnostics=Vec::new();let mut complete=true;
  // Owned executable learning frontiers belong to the exact current objective
  // continuation, never to durable value-free representation evidence.
- let mut computed_cursors=prior_computed.as_object().cloned().unwrap_or_default();
+ let mut computed_cursors=prior_computed.as_object().cloned().unwrap_or_default();let mut work_operands:Option<Vec<Value>>=None;
  for (src,steps) in sources.values(){for step in steps.iter().filter(|r|r.relation=="minimal-joint-context-determines-role"){
   stop(c)?;if steps.iter().filter(|r|r.rule==step.rule).count()!=1{continue;}
   let mut state=state_for(history,step);let partition=fresh_partition(src,&state);let existing_computed=!state["computedRelationEvolution"].is_null();
-  if existing_computed&&!advance_computed_state(src,step,&mut state,partition,&mut computed_cursors,&mut computed_work,memory,&mut reports,&mut diagnostics,c)?{complete=false;}
+  let mut donors=Vec::new();if existing_computed&&partition==Some(false){donors=composition_operands(s,history,&mut work_operands)?;}
+  if existing_computed&&!advance_computed_state(src,step,&mut state,partition,&donors,&mut computed_cursors,&mut computed_work,memory,&mut reports,&mut diagnostics,c)?{complete=false;}
   if work==0{complete=false;persist(history,state);continue;}
   let construct=partition==Some(false)&&!state["fitObservations"].as_array().into_iter().flatten().any(|r|valid(r,FIT)&&same(r,src));
   let problem=match search::problem(src,step,&mut work,memory,construct,c){Ok(problem)=>problem,Err(e)if e.starts_with("E_RESOURCE")=>{complete=false;diagnostics.push(json!({"originalSourceIdentity":source_key(src),"sourceId":src.id,"predecessorRuleDigest":step.rule,"actualGapClassification":"original-context-representation-analysis-resource-deferred","actualResourceBlocker":e,"externalEffectsAuthorized":false}));persist(history,state);continue;},Err(e)=>return Err(e)};
@@ -218,7 +225,8 @@ pub(super) fn evaluate(s:&mut Interaction,sources:&BTreeMap<String,(Source,Vec<S
   // fresh source evaluation. Never replace a successful literal mechanism
   // solely because a deeper program happens to exist.
   if !existing_computed&&partition==Some(false)&&problem.conflict_groups>=2&&(problem.indistinguishable||problem.clauses.is_empty()){
-   if !advance_computed_state(src,step,&mut state,partition,&mut computed_cursors,&mut computed_work,memory,&mut reports,&mut diagnostics,c)?{complete=false;}
+   donors=composition_operands(s,history,&mut work_operands)?;
+   if !advance_computed_state(src,step,&mut state,partition,&donors,&mut computed_cursors,&mut computed_work,memory,&mut reports,&mut diagnostics,c)?{complete=false;}
   }
   if let Some(held)=partition{if held{
    if !held_compare(&mut state,src,step,&problem,&mut work,memory,c)?{complete=false;}
