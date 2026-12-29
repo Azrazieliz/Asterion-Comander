@@ -952,12 +952,13 @@ pub(super) fn document_foreign_reading(s:&Interaction,text:&str,language:&str,id
  let grant=json!({"memoryBytes":memory});
  let Some(row)=foreign_roles::read(s,text,language,&grant,cancel)?else{return Ok(None);};
  let meaning=&row["meaning"];let evidence=&row["sourceEvidence"];
- if meaning["act"]!=if want_query{"query"}else{"assert"}{return Ok(None);}
- if evidence["completeSourceCoverage"]!=true||row["actualIndependentTypedForeignReadings"].is_array()||meaning["sourceTypedAnswerConstraints"].is_array()||meaning["multilingualDiscourseReferences"].as_array().is_some_and(|v|!v.is_empty())||evidence["sourceAdditiveFocusAmbiguous"]==true{return Ok(None);}
+ if !(if want_query{matches!(meaning["act"].as_str(),Some("query"|"count-query"))}else{meaning["act"]=="assert"}){return Ok(None);}
+ if evidence["completeSourceCoverage"]!=true||row["actualIndependentTypedForeignReadings"].is_array()||meaning["sourceTypedAnswerConstraints"].is_array()||meaning["classConstraints"].as_array().is_some_and(|v|!v.is_empty())||meaning["queryClassConstraints"].as_array().is_some_and(|v|!v.is_empty())||meaning["multilingualDiscourseReferences"].as_array().is_some_and(|v|!v.is_empty())||evidence["sourceAdditiveFocusAmbiguous"]==true{return Ok(None);}
  let Some(atoms)=meaning["atoms"].as_array()else{return Ok(None);};
  if atoms.is_empty(){return Ok(None);}
  for a in atoms{let atom:Atom=decode(a,"native original multilingual document proposition")?;atom.validate(!want_query)?;}
- Ok(Some(json!({"meaning":{"act":meaning["act"],"atoms":atoms},"sourceRoleEvidence":{"basis":"native-source-multilingual-complete-original-role-coverage/1","actualOriginalMultilingualSourceEvidence":evidence,"actualOriginalSourceLanguageWitness":identity,"actualOriginalRoleParticipants":meaning["sourceRoleParticipants"]},"actualSource":root,"actualOriginalSourceLanguage":language,"sharedStructuralInterpreter":true,"externalEffectsAuthorized":false,"sourceTruthIndependentlyEstablished":false})))
+ let mut projected=json!({"act":meaning["act"],"atoms":atoms});if want_query{if let Some(excluded)=meaning.get("excludedBinding"){projected["excludedBinding"]=excluded.clone();}}
+ Ok(Some(json!({"meaning":projected,"actualCompleteOriginalSourceReading":true,"sourceRoleEvidence":{"basis":"native-source-multilingual-complete-original-role-coverage/1","actualOriginalMultilingualSourceEvidence":evidence,"actualOriginalSourceLanguageWitness":identity,"actualOriginalRoleParticipants":meaning["sourceRoleParticipants"]},"actualSource":root,"actualOriginalSourceLanguage":language,"sharedStructuralInterpreter":true,"externalEffectsAuthorized":false,"sourceTruthIndependentlyEstablished":false})))
 }
 /// Admit an attributed temporal/causal description through the same
 /// native event grammar, with an isolated original document source identity.

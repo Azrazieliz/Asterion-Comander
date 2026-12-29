@@ -759,11 +759,19 @@ fn document_open_reading_inner(text:&str,source:&str,model:&Value,knowledge:Opti
  let lattice=control_language_structure::joint_structure::analyze_hypotheses(structure,text,6,8,memory/4,cancel)?;
  let recovered=open_dialogue::recover(&mut temporary,structure,&graph,&lattice,memory,cancel)?;
  *completed=temporary.pending.is_none()&&temporary.blocker.is_null();
- if !recovered||temporary.phase!="interpret"||temporary.meaning["openSourceAdmission"]["uniqueInterpretableProposition"]!=true||temporary.meaning["act"]!=if want_query{"query"}else{"assert"}{if !want_query&&knowledge.is_none(){if let Some(exact)=source_document_native_relation::acquire(text,source,structure,&graph,&lattice,cancel)?{return Ok(Some(exact));}return source_document_attributed_scope::acquire(text,source,structure,&graph,&lattice,memory/4,cancel);}return Ok(None);}
+ let act=temporary.meaning["act"].as_str().unwrap_or("");
+ let appropriate=if want_query{matches!(act,"query"|"count-query")}else{act=="assert"};
+ if !recovered||temporary.phase!="interpret"||temporary.meaning["openSourceAdmission"]["uniqueInterpretableProposition"]!=true||!appropriate{if !want_query&&knowledge.is_none(){if let Some(exact)=source_document_native_relation::acquire(text,source,structure,&graph,&lattice,cancel)?{return Ok(Some(exact));}return source_document_attributed_scope::acquire(text,source,structure,&graph,&lattice,memory/4,cancel);}return Ok(None);}
  let atoms=temporary.meaning["atoms"].as_array().ok_or("E_DOCUMENT: recovered source atoms")?;
  if atoms.is_empty(){return Ok(None);}
  for row in atoms{let atom:Atom=decode(row,"conditional document claim")?;atom.validate(!want_query)?;}
- Ok(Some(json!({"meaning":{"act":if want_query{"query"}else{"assert"},"atoms":atoms},"sourceRoleEvidence":temporary.interpretations,"actualSource":source,"sharedStructuralInterpreter":true,"externalEffectsAuthorized":false,"sourceTruthIndependentlyEstablished":false})))
+ // The source-specific read cannot erase independently represented
+ // exclusion or query projection when passing atoms to the native solver.
+ // Uncompiled typed constraints remain unresolved, not dropped from proof.
+ if want_query&&["sourceTypedAnswerConstraints","classConstraints","queryClassConstraints","multilingualDiscourseReferences"].iter().any(|k|temporary.meaning[*k].as_array().is_some_and(|v|!v.is_empty())){return Ok(None);}
+ let mut meaning=json!({"act":act,"atoms":atoms});
+ if want_query{if let Some(excluded)=temporary.meaning.get("excludedBinding"){meaning["excludedBinding"]=excluded.clone();}}
+ Ok(Some(json!({"meaning":meaning,"actualCompleteOriginalSourceReading":temporary.meaning["openSourceAdmission"]["completeSourceCoverage"]==true,"sourceRoleEvidence":temporary.interpretations,"actualSource":source,"actualOriginalSourceLanguage":language,"sharedStructuralInterpreter":true,"externalEffectsAuthorized":false,"sourceTruthIndependentlyEstablished":false})))
 }
 
 fn context_command(text:&str)->Option<&'static str>{
