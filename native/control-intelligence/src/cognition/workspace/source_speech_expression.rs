@@ -316,6 +316,8 @@ pub(super) fn plan(s:&mut Interaction,answer:&str,grant:&Value,c:&AtomicBool)->R
  let appraisal=if presence["ownerEmotionOrSubjectiveFeelingInferred"]==false{
   measured("evidenceBackedProgress").zip(measured("sourceNovelty")).zip(measured("evidenceSeekingEngagement")).zip(measured("continuityEngagement")).zip(measured("cognitiveAttention")).zip(measured("continuityPrecision")).map(|(((((progress,novelty),interest),continuity),attention),precision)|(progress,novelty,(interest+continuity)/2.0,(attention+precision+attentive_reserve)/3.0))
  }else{None};
+ let contextual_reorientation=presence["actualCurrentRevisionRequiresExpressiveReorientation"]==true;
+ let continuing_context=presence["actualContextLinkedExperienceMass"].as_f64().is_some_and(|v|v>0.)&&!contextual_reorientation;
  let appraisal_digest=hash(&presence.to_string());
  let speech_preferences=super::dialogue::pragmatic_speech_preferences(s);let speech_preference_digest=hash(&speech_preferences.to_string());
  let mut segments=Vec::new();let mut previous_kind=String::new();let mut previous_group=String::new();let mut register=1.025f64;
@@ -323,15 +325,15 @@ pub(super) fn plan(s:&mut Interaction,answer:&str,grant:&Value,c:&AtomicBool)->R
  for(i,(a,b,boundary))in groups.into_iter().enumerate(){
   if c.load(Ordering::Acquire){return Err("E_CANCELLED: native phrase expression".into());}let local=accents.iter().filter(|r|r["sourceStartByte"].as_u64().is_some_and(|n|n>=a as u64)&&r["sourceEndByte"].as_u64().is_some_and(|n|n<=b as u64)).collect::<Vec<_>>();
   let kinds=local.iter().filter_map(|r|r["actualSemanticRole"].as_str()).collect::<BTreeSet<_>>();let uncertain=kinds.iter().any(|x|matches!(*x,"modal"|"conditional"|"hypothetical"|"attributed"|"alternatives"));let contrast=kinds.contains("contrast");let dense=words(&text[a..b]).len()>22;
-  let contour=if i==0&&interruption{"reorientation"}else if boundary=="question"{"open-question"}else if uncertain{"held-conditional"}else if contrast{"contrast-reset"}else if matches!(boundary,"continuation"|"clause"|"breath"){"continuing"}else{"completed"};
-  let relationship=if i==0&&interruption{"restart-after-actual-owner-interruption"}else if i==0{"initial-source-utterance"}else if contour=="contrast-reset"{ "semantic-contrast"}else if previous_kind=="held-conditional"||uncertain{"conditional-continuation"}else if boundary=="breath"{"same-source-breath-group"}else{"ordinary-compositional-continuation"};
+  let contour=if i==0&&(interruption||contextual_reorientation){"reorientation"}else if boundary=="question"{"open-question"}else if uncertain{"held-conditional"}else if contrast{"contrast-reset"}else if matches!(boundary,"continuation"|"clause"|"breath"){"continuing"}else{"completed"};
+  let relationship=if i==0&&interruption{"restart-after-actual-owner-interruption"}else if i==0&&contextual_reorientation{"reorientation-after-actual-semantic-correction"}else if i==0&&continuing_context{"continuing-independently-linked-context"}else if i==0{"initial-source-utterance"}else if contour=="contrast-reset"{ "semantic-contrast"}else if previous_kind=="held-conditional"||uncertain{"conditional-continuation"}else if boundary=="breath"{"same-source-breath-group"}else{"ordinary-compositional-continuation"};
   let count=words(&text[a..b]).len();let focus_count=local.len();
   let region=regions.iter().filter(|r|{let x=r["sourceStartByte"].as_u64().unwrap_or(0)as usize;let y=r["sourceEndByte"].as_u64().unwrap_or(0)as usize;r["actualRegionKind"]!="complete-actual-reply-fallback"&&b.min(y).saturating_sub(a.max(x))*2>=b-a}).min_by_key(|r|r["sourceEndByte"].as_u64().unwrap_or(0).saturating_sub(r["sourceStartByte"].as_u64().unwrap_or(0))).or_else(||regions.last());
   let region_id=region.and_then(|r|r["actualSemanticDiscourseRegionId"].as_str()).unwrap_or("");let same_group=i>0&&previous_group==region_id;
   // Progressive register within one discourse scope, resetting modestly
   // only at a real semantic change/contrast/owner interruption. The renderer
   // realizes this trajectory on actual phrase sample extents, not byte time.
-  let register_start=if i==0{if interruption{1.035}else{1.025}}else if !same_group||contrast{(register+0.026).clamp(1.015,1.075)}else{register};
+  let register_start=if i==0{if interruption||contextual_reorientation{1.035}else if continuing_context{1.0}else{1.025}}else if !same_group||contrast{(register+0.026).clamp(1.015,1.075)}else{register};
   let decline=if contour=="open-question"||uncertain{0.003}else if boundary=="breath"||boundary=="continuation"{0.008}else{0.014};
   let register_end=if i+1==group_count&&!uncertain&&contour!="open-question"{(register_start-decline-0.007).max(0.94)}else{(register_start-decline).max(0.94)};
   register=register_end;previous_group=region_id.into();
@@ -343,7 +345,7 @@ pub(super) fn plan(s:&mut Interaction,answer:&str,grant:&Value,c:&AtomicBool)->R
    (cadence,json!({"actualSourceAppraisalSha256":appraisal_digest,"relativePitchExcursionScale":pitch,"relativeGainScale":gain,"relativeAirScale":air,"subjectiveEmotionOrSpeakerIdentityInferred":false}),
     1.0+0.24*(attentive_reserve-0.5)+0.10*(precision-0.5))
   }else{(0.,Value::Null,1.)};
-  let duration=(1.0+if uncertain{0.06}else{0.0}+if dense{0.045}else{0.0}+if i==0&&interruption{0.05}else{0.0}+if uncertain{0.03*attentive_reserve}else{0.0}+((focus_count as f64/count.max(1)as f64).min(0.25))*0.12+base_cadence).clamp(0.90,1.15);
+  let duration=(1.0+if uncertain{0.06}else{0.0}+if dense{0.045}else{0.0}+if i==0&&(interruption||contextual_reorientation){0.05}else{0.0}+if uncertain{0.03*attentive_reserve}else{0.0}+((focus_count as f64/count.max(1)as f64).min(0.25))*0.12+base_cadence).clamp(0.90,1.15);
   previous_kind=contour.into();let native_boundary=if !same_group&&i>0{1.10}else if same_group&&matches!(boundary,"continuation"|"breath"){0.94}else{1.};let pause=(match boundary{"paragraph"=>230.0,"breath"=>125.0,"sentence"|"question"|"exclamation"=>150.0,"clause"=>110.0,_=>70.0}*boundary_scale*source_boundary_scale*native_boundary).round().clamp(40.,260.)as u64;
   segments.push(json!({"sourceStartByte":a,"sourceEndByte":b,"phraseOrdinal":i,"surfaceBoundary":boundary,"semanticPhraseContour":contour,"conditionalDiscoursePhraseRelationship":relationship,"actualSourceTokenCount":count,"actualAlignedMeaningExpressionIds":local.iter().filter_map(|r|r["actualMeaningExpressionId"].as_str()).collect::<Vec<_>>(),"conditionalDurationScale":duration,"conditionalBoundaryPauseMs":pause,"actualSourceCognitiveProsodicControl":control,"actualSourceDiscourseRegister":{"actualSemanticDiscourseRegionId":region_id,"actualSourceSemanticDiscourseRegionsSha256":regions_digest,"actualOriginalAcousticCadenceSha256":cadence_digest,"relativeRegisterStart":register_start,"relativeRegisterEnd":register_end,"samePriorSemanticDiscourseRegion":same_group,"wordingOrVoiceIdentityChanged":false},"actualSemanticConstraintNotEmotionClassification":true}));
  }
