@@ -160,6 +160,10 @@ fn compare_packages(s:&mut Interaction,packages:&[(String,Value)],grant:&Value,c
 #[path="source_visual_composition_semantics.rs"] mod source_visual_composition_semantics;
 #[path="source_visual_multi_obligation.rs"]
 mod source_visual_multi_obligation;
+/// Preserve only independently surviving original visual-reference
+/// alternatives within the same active foreground source lease.
+pub(super) fn surviving_reference_continuity(s:&Interaction,removed:&BTreeSet<String>)->Option<Value>{source_visual_multi_obligation::surviving_reference_continuity(s,removed)}
+
 #[path="source_candidate_visual_composition.rs"]
 mod source_candidate_visual_composition;
 pub(super) fn explain_candidate_unified_scene(scene:&Value,objective:&str,grant:&Value,c:&AtomicBool)->Result<Option<(Value,String)>,String>{source_candidate_visual_composition::explain(scene,objective,grant,c)}

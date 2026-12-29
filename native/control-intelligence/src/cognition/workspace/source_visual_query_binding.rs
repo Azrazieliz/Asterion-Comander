@@ -139,6 +139,18 @@ fn crossmodal_query_references(s:&Interaction,scene:&Value,meaning:&Value,mentio
  }
  Ok(json!({"actualConditionalOriginalCrossModalQueryReferenceCount":added.len(),"actualConditionalSourceQueryReferenceAlternatives":added,"actualResourceDeferredOriginalCrossModalQueryReferences":deferred,"actualIncompatibleOriginalCrossModalQueryReferenceWitnesses":rejected,"actualNewObservedSourceLabelEstablished":false,"actualOriginalUnexaminedSourceNotRuledOut":true,"physicalWorldIdentityEstablished":false}))
 }
+/// The earlier common source-continuation executive may replace a native
+/// literal with an occurrence before conjunctive binding. Reuse exactly the
+/// same live source operand acquisition, returning conditional original
+/// mention domains rather than a detached name or newly selected identity.
+pub(super) fn crossmodal_early_mention_references(s:&Interaction,scene:&Value,meaning:&Value,span:[usize;2],grant:&Value,c:&AtomicBool)->Result<Value,String>{
+ if s.evidence.source_packet_lease().is_none()||!scene["occurrences"].as_object().into_iter().flatten().any(|(_,o)|o["sourceAttributes"].as_array().into_iter().flatten().any(|a|a["actualDistinctOriginalOcrOccurrenceIdentityPreserved"]==true)){return Ok(Value::Null);}
+ let queries=atoms(meaning);if queries.is_empty(){return Ok(Value::Null);}let(scopes,_)=mention_scopes(s,meaning,&queries,span);let mut refs=references(scene);qualify_reference_worlds(scene,&mut refs);
+ let live=super::source_elysium_av_context::current_present_scope(s,span,c)?;let admitted=live.as_ref().map(|x|endpoint_occurrences(scene,x));if let Some(ids)=admitted.as_ref(){endpoint_references(&mut refs,ids);}
+ let mut receipt=crossmodal_query_references(s,scene,meaning,&scopes,admitted.as_ref(),&mut refs,grant,c)?;
+ let mut rows=Vec::new();for(id,values)in refs{for(_,witness)in values.into_iter().filter(|(_,w)|w["actualOriginalCrossModalQueryMentionKey"].is_string()){rows.push(json!({"actualOriginalNativeMentionIdentity":witness["actualOriginalCrossModalQueryMentionKey"],"actualOriginalNativeMention":witness["actualOriginalQueryMention"],"actualCandidateSourceOccurrenceId":id,"actualExactNativeCrossModalReferenceWitness":witness}));}}
+ receipt["actualOriginalScopedCrossModalReferenceWitnesses"]=json!(rows);Ok(receipt)
+}
 fn native_reference_literals(queries:&[Atom])->BTreeSet<String>{let mut out=BTreeSet::new();for q in queries{let mut stack=q.arguments.iter().enumerate().filter(|(i,v)|!typed_event_literal(&q.predicate,*i)&&!(native_event_identity_slot(&q.predicate,*i)&&local_event_name(v))&&!(*i==1&&matches!(q.predicate.as_str(),"instance_of"|"type"|"is_a"|"class"|"role"|"label"|"name"|"source_label"|"be"))).map(|(_,v)|v).collect::<Vec<_>>();while let Some(v)=stack.pop(){if variable(v).is_some(){continue;}match v{Value::String(text)if !text.trim().is_empty()=>{out.insert(text.clone());},Value::Array(a)=>stack.extend(a.iter()),Value::Object(o)=>stack.extend(o.values()),_=>{}}}}out}
 /// Demand-sized exact original glyph lattice inspection. Actual source
 /// labels and current native goal relevance decide priority, not a fixed

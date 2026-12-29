@@ -28,18 +28,33 @@ fn collect_values(scene:&Value,v:&Value,out:&mut BTreeSet<String>){
 /// Materialize exact original source identities in the canonical proof
 /// demand, including tuple roles whose identity is never a text label.
 pub(super) fn binding_identity_selection(scene:&Value,row:&Value,occ:&mut BTreeSet<String>,rels:&mut BTreeSet<String>){
+ fn selected_reference_dependencies(scene:&Value,w:&Value,occ:&mut BTreeSet<String>,rels:&mut BTreeSet<String>){
+  let mut stack=vec![w];while let Some(v)=stack.pop(){match v{Value::Object(m)=>{
+   for key in ["actualOriginalSourceOccurrenceId","actualSelectedOriginalSourceOccurrenceId","actualOriginalOcrSourceOccurrenceId"]{if let Some(id)=m.get(key).and_then(Value::as_str).filter(|id|occurrence(scene,id)){occ.insert(id.into());}}
+   for key in ["actualOriginalSourceOccurrenceIds","actualSourceOccurrenceIds","actualRequiredOriginalSourceOccurrenceIds"]{for id in m.get(key).and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str).filter(|id|occurrence(scene,id)){occ.insert(id.into());}}
+   for key in ["actualOriginalSourceRelationId","actualSceneRelationId","actualOriginalSceneRelationId","actualOriginalCrossModalSourceRelationId"]{if let Some(id)=m.get(key).and_then(Value::as_str).filter(|id|relation(scene,id)){rels.insert(id.into());}}
+   for key in ["actualOriginalSourceRelationIds","actualSourceRelationIds","actualRequiredOriginalSourceRelationIds","actualSupportingOriginalRelationIds"]{for id in m.get(key).and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str).filter(|id|relation(scene,id)){rels.insert(id.into());}}
+   stack.extend(m.values());},Value::Array(a)=>stack.extend(a),_=>{}}}
+ }
  for p in row["actualSourceBindingProofAlternatives"].as_array().into_iter().flatten(){
   collect_values(scene,&p["actualConsistentOriginalConstantSourceBindings"],occ);collect_values(scene,&p["actualOriginalConstantSourceMentionBindings"],occ);
   for x in p["actualJointSourceVariableBindings"].as_array().into_iter().flatten(){collect_values(scene,&x["actualSourceBinding"],occ);}
   for x in p["actualOriginalJointSourceAtomWitnesses"].as_array().into_iter().flatten(){collect_values(scene,&x["actualConditionalBoundSourceAtom"]["arguments"],occ);
-   let w=&x["actualOriginalSourceProof"];let mut stack=vec![w];while let Some(v)=stack.pop(){match v{Value::Object(m)=>{
-     for key in ["actualOriginalSourceRelationId","actualSceneRelationId","actualOriginalSceneRelationId"]{if let Some(id)=m.get(key).and_then(Value::as_str).filter(|id|relation(scene,id)){rels.insert(id.into());}}
-     for key in ["actualOriginalSourceRelationIds","actualSourceRelationIds","actualRequiredOriginalSourceRelationIds","actualSupportingOriginalRelationIds"]{for id in m.get(key).and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str).filter(|id|relation(scene,id)){rels.insert(id.into());}}
-     stack.extend(m.values());},Value::Array(a)=>stack.extend(a),_=>{}}}
+   selected_reference_dependencies(scene,&x["actualOriginalSourceProof"],occ,rels);
+   // The original native constant's occurrence can be conditional on a
+   // separate exact source-role/attachment witness. An atom's relational
+   // proof alone cannot qualify that source-reference substitution.
+   selected_reference_dependencies(scene,&x["actualOriginalConstantSourceReferenceBindings"],occ,rels);
   }
  }
+ // Earlier native reference resolution may have substituted occurrences
+ // before atom binding. Retain the witnesses for THIS conditional tuple,
+ // never the entire unrelated competing mention-domain inventory.
+ let continuation=&row["actualOriginalNativeReferenceContinuation"]["actualOriginalSourceContinuationEvidence"];
+ selected_reference_dependencies(scene,&continuation["actualSelectedOriginalNativeMentionReferenceWitnesses"],occ,rels);
  for id in rels.clone(){let r=&scene["relations"][&id];for k in ["from","to"]{if let Some(v)=r[k].as_str().filter(|v|occurrence(scene,v)){occ.insert(v.into());}}}
 }
+
 fn identity(scene:&Value,id:&str,live:&BTreeSet<String>)->Option<Value>{
  if !occurrence(scene,id){return None;}let o=&scene["occurrences"][id];let root=o["sourceRoot"].as_str()?;if !live.contains(root){return None;}
  let refs=o["sourceFacts"].as_array()?;if refs.is_empty()||refs.iter().any(|r|!r["sourceRoot"].as_str().is_some_and(|v|live.contains(v))||!(valid_digest(&r["sourceFactDigest"])&&r["sourceFactId"].is_string()||valid_digest(&r["sourceArtifactSha256"])&&valid_digest(&r["sourceByteSpanDigest"])&&r["sourceByteSpan"].is_array())){return None;}

@@ -501,6 +501,7 @@ fn retract(s:&mut Interaction,q:&Value)->Result<(),String>{
     let learned_reasoning=dialogue::learned_reasoning_retained(s,&removed);
     let meaning_retained=meaning_context::surviving(s,&removed);
     let presence_retained=if rules.is_empty(){source_presence_state::surviving_after_retraction(s,&removed)}else{BTreeMap::new()};
+    let source_reference_retained=if rules.is_empty(){visual_render_review::surviving_reference_continuity(s,&removed)}else{None};
     let delivery_retained=if rules.is_empty(){source_speech_expression::surviving_after_retraction(s,&removed)}else{BTreeMap::new()};
     let visual_experience_retained=visual_context_graph::surviving_visual_experience(s,&removed);
     let retained_project_records=["hybridWorkflowCatalog","hybridWorkflowContinuations","hybridWorkflowPendingObjective","hybridReviewedDrafts","registeredNativeSkillContinuations","nativeComputationSkillCatalog","originalConstructionProjectCatalog","lastOriginalSourceProgram","originalConstructionAcquisition","sourceGoalExecutionProfiles","sourceRelationalPrincipleProfiles","sourceRelationalPrincipleCredibility","sourceNativeGoalStrategyExperience","sourceNativeGoalStrategyOutcomeWitnesses","sourceVisualMechanismCompetence","sourceUnifiedContinualExperience","sourceOrdinaryConceptBridgeContinuations"].iter().filter_map(|&key|s.discourse.get(key).cloned().map(|value|(key,value))).collect::<Vec<_>>();
@@ -512,6 +513,7 @@ fn retract(s:&mut Interaction,q:&Value)->Result<(),String>{
     if let Some(fields)=learned_reasoning.as_object(){for(key,value)in fields{s.discourse[key]=value.clone();}}
     meaning_context::restore_surviving(s,meaning_retained);
     for (key,value) in presence_retained.into_iter().chain(delivery_retained){s.discourse[key]=value;}
+    if let Some(reference)=source_reference_retained{s.discourse["nativeVisualSourceQuestionContinuity"]=reference;}
     if let Some(latest)=latest_conversation{s.discourse["actualLatestNativeConversationSource"]=latest;}
     for (key,value) in retained_integrations{s.discourse[key]=value;}
     for (key,value) in visual_experience_retained{s.discourse[key]=value;}
