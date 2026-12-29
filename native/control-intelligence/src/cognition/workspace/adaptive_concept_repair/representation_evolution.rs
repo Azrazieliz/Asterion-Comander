@@ -10,6 +10,7 @@ use std::sync::atomic::{AtomicBool,Ordering};
 #[path="representation_evolution/search.rs"]mod search;
 
 #[path="representation_evolution/archive_binding.rs"]mod archive_binding;
+#[path="representation_evolution/computed_relation.rs"]mod computed_relation;
 pub(super) fn archived_current_source_bindings(s:&mut Interaction,obs:&Value,history:&[Value],prior:&Value,grant:&Value,c:&AtomicBool)->Result<(Vec<Value>,Value,Value,bool),String>{
  let proofs=s.evidence.reopened_context_representation_archives()?;let mut admitted=Vec::new();for p in proofs{let q=&p["actualIndependentQualification"];let current=history.iter().rev().find(|r|valid(r,STATE)&&r["body"]["predecessorRuleDigest"]==q["recoverablePredecessorRuleDigest"]);
   if current.is_some_and(|state|state["body"]["heldObservations"].as_array().into_iter().flatten().any(|r|valid(r,HELD)&&r["body"]["candidateDigest"]==q["candidateDigest"]&&r["body"]["actualIndependentObservedRepresentationOutcome"]=="counterexample")){continue;}
@@ -50,8 +51,9 @@ fn valid(record:&Value,schema:&str)->bool{sealed(record)&&record["body"]["schema
 fn same(record:&Value,src:&Source)->bool{record["body"]["originalSourceIdentity"]==source_key(src)}
 fn overlap(record:&Value,src:&Source)->bool{record["body"]["originalSourceId"]==src.id||!pins(record).is_disjoint(&src.pins)}
 fn fresh_partition(src:&Source,state:&Value)->Option<bool>{
- let old_fit=state["fitObservations"].as_array().into_iter().flatten().chain(state["fitFrontiers"].as_array().into_iter().flatten()).any(|r|overlap(r,src));
- let old_held=state["heldObservations"].as_array().into_iter().flatten().any(|r|overlap(r,src));
+ let (computed_fit,computed_held)=computed_relation::partitions(&state["computedRelationEvolution"],src);
+ let old_fit=computed_fit||state["fitObservations"].as_array().into_iter().flatten().chain(state["fitFrontiers"].as_array().into_iter().flatten()).any(|r|overlap(r,src));
+ let old_held=computed_held||state["heldObservations"].as_array().into_iter().flatten().any(|r|overlap(r,src));
  if old_fit&&old_held{return None;}if old_fit{return Some(false);}if old_held{return Some(true);}
  let pin=source_pin(src)?;Some(pin.bytes().next().and_then(|b|(b as char).to_digit(16)).is_some_and(|x|x%3==0))
 }
@@ -59,7 +61,7 @@ fn state_for(history:&[Value],step:&Step)->Value{
  history.iter().rev().find(|r|valid(r,STATE)&&r["body"]["predecessorRuleDigest"]==step.rule).map(|r|r["body"].clone()).unwrap_or_else(||json!({"schema":STATE,"predecessorRuleDigest":step.rule,"fitObservations":[],"fitFrontiers":[],"frozenRepresentations":[],"heldObservations":[],"activeQualifiedCandidateDigest":null,"recoverablePredecessorCandidateDigest":null,"retainedUnchangedOriginalRule":true,"historicalValuesRetained":false,"externalEffectsAuthorized":false,"activationAuthorized":false}))
 }
 fn dependencies(state:&Value)->BTreeSet<String>{
- ["fitObservations","fitFrontiers","frozenRepresentations","heldObservations"].into_iter().flat_map(|key|state[key].as_array().into_iter().flatten()).flat_map(roots).collect()
+ ["fitObservations","fitFrontiers","frozenRepresentations","heldObservations"].into_iter().flat_map(|key|state[key].as_array().into_iter().flatten()).flat_map(roots).chain(computed_relation::dependencies(&state["computedRelationEvolution"])).collect()
 }
 fn persist(history:&mut Vec<Value>,mut state:Value){
  history.retain(|r|!(valid(r,STATE)&&r["body"]["predecessorRuleDigest"]==state["predecessorRuleDigest"]));
@@ -192,14 +194,32 @@ fn refresh_active(state:&mut Value){
 fn preferred(state:&Value,src:&Source)->Option<(Value,Value)>{
  for key in ["activeQualifiedCandidateDigest","recoverablePredecessorCandidateDigest"]{let id=&state[key];if id.is_null(){continue;}if let Some(candidate)=state["frozenRepresentations"].as_array().into_iter().flatten().find(|r|r["body"]["candidateDigest"]==*id){if let Some(mut q)=qualification(state,candidate,Some(src)){q["actualCurrentCommonCumulativeCompetitionDigest"]=state["actualCommonContextRepresentationCompetition"]["digest"].clone();q["actualMostRecentCommonCumulativeSuccessorComparison"]=state["actualMostRecentCommonCumulativeSuccessorComparison"].clone();return Some((candidate.clone(),q));}}}None
 }
-pub(super) fn evaluate(s:&mut Interaction,sources:&BTreeMap<String,(Source,Vec<Step>)>,history:&mut Vec<Value>,grant:&Value,c:&AtomicBool)->Result<(Vec<Value>,Vec<Value>,bool),String>{
- let allocation=grant["work"].as_u64().unwrap_or(10000)/3;let mut work=allocation;let memory=grant["memoryBytes"].as_u64().unwrap_or(64<<20)/4;let mut reports=Vec::new();let mut diagnostics=Vec::new();let mut complete=true;
+fn advance_computed_state(src:&Source,step:&Step,state:&mut Value,partition:Option<bool>,cursors:&mut serde_json::Map<String,Value>,work:&mut u64,memory:u64,reports:&mut Vec<Value>,diagnostics:&mut Vec<Value>,c:&AtomicBool)->Result<bool,String>{
+ let key=hash(&json!([source_key(src),step.rule]).to_string());let prior=cursors.get(&key).cloned().unwrap_or(Value::Null);if *work==0&&prior["done"]!=true{return Ok(false);}
+ let fresh_source_to_all=!state["heldObservations"].as_array().into_iter().flatten().any(|r|overlap(r,src));let found=computed_relation::advance(src,step,&mut state["computedRelationEvolution"],partition,fresh_source_to_all,&prior,work,memory,c)?;if found.report.is_object(){reports.push(found.report);}diagnostics.push(json!({"sourceId":src.id,"originalSourceIdentity":source_key(src),"predecessorRuleDigest":step.rule,"actualComputedPeerRelationDiscovery":found.diagnostics}));cursors.insert(key,found.cursor);Ok(found.complete)
+}
+pub(super) fn evaluate(s:&mut Interaction,sources:&BTreeMap<String,(Source,Vec<Step>)>,history:&mut Vec<Value>,prior_computed:&Value,grant:&Value,c:&AtomicBool)->Result<(Vec<Value>,Vec<Value>,bool,Value),String>{
+ let allocation=grant["work"].as_u64().unwrap_or(10000)/3;let mut work=allocation;let mut computed_work=allocation;let memory=grant["memoryBytes"].as_u64().unwrap_or(64<<20)/4;let mut reports=Vec::new();let mut diagnostics=Vec::new();let mut complete=true;
+ // Owned executable learning frontiers belong to the exact current objective
+ // continuation, never to durable value-free representation evidence.
+ let mut computed_cursors=prior_computed.as_object().cloned().unwrap_or_default();
  for (src,steps) in sources.values(){for step in steps.iter().filter(|r|r.relation=="minimal-joint-context-determines-role"){
-  stop(c)?;if work==0{complete=false;break;}if steps.iter().filter(|r|r.rule==step.rule).count()!=1{continue;}
-  let mut state=state_for(history,step);let partition=fresh_partition(src,&state);let construct=partition==Some(false)&&!state["fitObservations"].as_array().into_iter().flatten().any(|r|valid(r,FIT)&&same(r,src));
-  let problem=match search::problem(src,step,&mut work,memory,construct,c){Ok(problem)=>problem,Err(e)if e.starts_with("E_RESOURCE")=>{complete=false;diagnostics.push(json!({"originalSourceIdentity":source_key(src),"sourceId":src.id,"predecessorRuleDigest":step.rule,"actualGapClassification":"original-context-representation-analysis-resource-deferred","actualResourceBlocker":e,"externalEffectsAuthorized":false}));break;},Err(e)=>return Err(e)};
+  stop(c)?;if steps.iter().filter(|r|r.rule==step.rule).count()!=1{continue;}
+  let mut state=state_for(history,step);let partition=fresh_partition(src,&state);let existing_computed=!state["computedRelationEvolution"].is_null();
+  if existing_computed&&!advance_computed_state(src,step,&mut state,partition,&mut computed_cursors,&mut computed_work,memory,&mut reports,&mut diagnostics,c)?{complete=false;}
+  if work==0{complete=false;persist(history,state);continue;}
+  let construct=partition==Some(false)&&!state["fitObservations"].as_array().into_iter().flatten().any(|r|valid(r,FIT)&&same(r,src));
+  let problem=match search::problem(src,step,&mut work,memory,construct,c){Ok(problem)=>problem,Err(e)if e.starts_with("E_RESOURCE")=>{complete=false;diagnostics.push(json!({"originalSourceIdentity":source_key(src),"sourceId":src.id,"predecessorRuleDigest":step.rule,"actualGapClassification":"original-context-representation-analysis-resource-deferred","actualResourceBlocker":e,"externalEffectsAuthorized":false}));persist(history,state);continue;},Err(e)=>return Err(e)};
   let category=if partition==Some(true)&&problem.conflict_groups>0{"held-source-context-representation-comparison-not-construction"}else if problem.indistinguishable{"indistinguishable-observed-outcomes-require-new-information"}else if problem.conflict_groups>0&&!problem.clauses.is_empty(){"missing-distinguishing-representation-coordinates"}else if problem.observation_gap||problem.missing>0{"missing-original-observation-not-representation-failure"}else if !construct&&problem.conflict_groups>0{"previously-observed-representation-conflict"}else{"no-demonstrated-incumbent-representation-conflict"};
   diagnostics.push(gap(src,step,&problem,category));
+  // Literal context keys and a genuinely computed peer relation are
+  // complementary. A productive relation enters only on a real missing
+  // representation gap, or when an existing computed candidate warrants
+  // fresh source evaluation. Never replace a successful literal mechanism
+  // solely because a deeper program happens to exist.
+  if !existing_computed&&partition==Some(false)&&problem.conflict_groups>=2&&(problem.indistinguishable||problem.clauses.is_empty()){
+   if !advance_computed_state(src,step,&mut state,partition,&mut computed_cursors,&mut computed_work,memory,&mut reports,&mut diagnostics,c)?{complete=false;}
+  }
   if let Some(held)=partition{if held{
    if !held_compare(&mut state,src,step,&problem,&mut work,memory,c)?{complete=false;}
   }else if problem.conflict_groups>=2&&!problem.indistinguishable&&!state["fitObservations"].as_array().into_iter().flatten().any(|r|valid(r,FIT)&&same(r,src)){
@@ -230,15 +250,16 @@ pub(super) fn evaluate(s:&mut Interaction,sources:&BTreeMap<String,(Source,Vec<S
    }
   }
   persist(history,state);
- }if !complete&&work==0{break;}}
- s.total_work=s.total_work.saturating_add(allocation.saturating_sub(work));Ok((reports,diagnostics,complete))
+ }if !complete&&work==0&&computed_work==0{break;}}
+ reports.retain(|r|r["actualComputedContextPeerRelation"]!=true||history.iter().any(|h|valid(h,STATE)&&h["body"]["predecessorRuleDigest"]==r["actualIndependentPredecessorRuleDigest"]&&computed_relation::still_qualified(&h["body"]["computedRelationEvolution"],&r["candidateQualification"]["candidateDigest"])));
+ s.total_work=s.total_work.saturating_add(allocation.saturating_sub(work)).saturating_add(allocation.saturating_sub(computed_work));Ok((reports,diagnostics,complete,json!(computed_cursors)))
 }
 /// Source withdrawal selectively removes dependent fitting, comparison
 /// and frozen records, retaining source-disjoint predecessors and study
 /// evidence. No withdrawn source can remain a qualification anchor.
 pub(in crate::cognition::workspace) fn retract_history(history:&mut Vec<Value>,removed:&BTreeSet<String>){
  if removed.is_empty(){return;}let old=history.iter().filter(|r|valid(r,STATE)&&!roots(r).is_disjoint(removed)).cloned().collect::<Vec<_>>();
- for state in old{let mut b=state["body"].clone();for key in ["fitObservations","fitFrontiers","frozenRepresentations","heldObservations"]{if let Some(rows)=b[key].as_array_mut(){rows.retain(|r|roots(r).is_disjoint(removed));}}
+ for state in old{let mut b=state["body"].clone();computed_relation::retract(&mut b["computedRelationEvolution"],removed);for key in ["fitObservations","fitFrontiers","frozenRepresentations","heldObservations"]{if let Some(rows)=b[key].as_array_mut(){rows.retain(|r|roots(r).is_disjoint(removed));}}
   let still=b["frozenRepresentations"].as_array().into_iter().flatten().map(|r|r["body"]["candidateDigest"].as_str().unwrap_or("").to_owned()).collect::<BTreeSet<_>>();
   b["heldObservations"].as_array_mut().unwrap().retain(|r|r["body"]["candidateDigest"].as_str().is_some_and(|id|still.contains(id)));
   for key in ["activeQualifiedCandidateDigest","recoverablePredecessorCandidateDigest"]{if b[key].as_str().is_none_or(|id|!still.contains(id)){b[key]=Value::Null;}}
@@ -248,7 +269,7 @@ pub(in crate::cognition::workspace) fn retract_history(history:&mut Vec<Value>,r
 }
 
 pub(in crate::cognition::workspace) fn retained_qualified_profiles(record:&Value)->Vec<Value>{
- if !valid(record,STATE){return vec![];}let b=&record["body"];let mut result=Vec::new();for key in ["activeQualifiedCandidateDigest","recoverablePredecessorCandidateDigest"]{
+ if !valid(record,STATE){return vec![];}let b=&record["body"];let mut result=Vec::new();for mut profile in computed_relation::retained(&b["computedRelationEvolution"]){profile["actualRetainedRepresentationStateDigest"]=record["digest"].clone();profile["actualRetentionRole"]=json!(if profile["actualRetentionRole"]=="active"{"activeComputedPeerRelation"}else{"recoverableComputedPeerRelationPredecessor"});result.push(profile);}for key in ["activeQualifiedCandidateDigest","recoverablePredecessorCandidateDigest"]{
   let id=&b[key];if id.is_null(){continue;}if let Some(candidate)=b["frozenRepresentations"].as_array().into_iter().flatten().find(|r|r["body"]["candidateDigest"]==*id){
    if let Some(q)=qualification(b,candidate,None){result.push(json!({"actualRetainedRepresentationStateDigest":record["digest"],"actualQualifiedRepresentation":q,"actualRetentionRole":key}));}
   }
