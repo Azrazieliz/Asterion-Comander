@@ -181,7 +181,7 @@ pub(super) fn answer_interrupted_original_read(s:&mut Interaction,grant:&Value,c
 fn answer_prioritized_original_read_inner(s:&mut Interaction,grant:&Value,c:&AtomicBool,interrupted:bool)->Result<bool,String>{
  if !s.meaning.is_null(){return Ok(false);}
  let actual_selected=s.evidence.original_visual_facts().any(|(root,_)|!root.starts_with("reviewed-elysium-voice:"))||s.evidence.selected_only_vector_documents()||s.evidence.explanatory_document_refs()?.iter().any(|(_,_,_,text)|{let t=text.trim_start();t.starts_with("<svg")||t.starts_with("<?xml")&&t.contains("<svg")});
- if !actual_selected{return Ok(false);}
+ if !actual_selected&&s.evidence.original_voice_facts().next().is_none(){return Ok(false);}
  let Some((proof,independently_directed))=original_source_read_routing(s,grant,c)?else{return Ok(false);};
  let accepted=answer_selected_vector_inner(s,grant,c,true,independently_directed,interrupted)?;
  if accepted&&s.answers.is_object(){s.answers["actualPrimaryOriginalSourceReadRoutingProof"]=proof;}
@@ -213,7 +213,8 @@ fn answer_selected_vector_inner(s:&mut Interaction,grant:&Value,c:&AtomicBool,pr
  let vector_only=s.evidence.selected_only_vector_documents();
  let mixed_vector=s.evidence.explanatory_document_refs()?.iter().any(|(_,_,_,text)|{let t=text.trim_start();t.starts_with("<svg")||t.starts_with("<?xml")&&t.contains("<svg")});
  let reviewed_material=s.evidence.original_visual_facts().any(|(root,_)|!root.starts_with("reviewed-elysium-voice:"));
- let reviewed_voice=s.evidence.original_visual_facts().any(|(root,_)|root.starts_with("reviewed-elysium-voice:"));
+ let legacy_reviewed_voice=s.evidence.original_visual_facts().any(|(root,_)|root.starts_with("reviewed-elysium-voice:"));
+ let reviewed_voice=s.evidence.original_voice_facts().next().is_some()||legacy_reviewed_voice;
  let original_selected=vector_only||mixed_vector||reviewed_material||reviewed_voice;
  if !original_selected{return Ok(false);}
  let q=words(&s.text);let create=native_english&&q.iter().take(3).any(|w|matches!(w.as_str(),"create"|"draw"|"make"|"generate"|"edit"|"fix"|"repair"|"design"));
@@ -224,24 +225,31 @@ fn answer_selected_vector_inner(s:&mut Interaction,grant:&Value,c:&AtomicBool,pr
  // An ordinary voice capture is transport, not a request to interpret
  // that audio. Require actually selected non-voice media or explicit
  // perceptual query/context; otherwise ordinary conversation continues.
- if reviewed_voice&&!reviewed_material&&!vector_only&&!mixed_vector&&!explicit&&!live{return Ok(false);}
+ let only_voice=reviewed_voice&&!reviewed_material&&!vector_only&&!mixed_vector;
+ // A typed source-read intent, not ordinary voice transport, can acquire
+ // original audio duration; live source agenda excludes non-read turns.
  let p=source_visual_multi_obligation::prepare(s,grant,c)?;
+ let mut native_scopes=source_visual_multi_obligation::native_goal_scopes(&p,s);
+ let audio_scope=if reviewed_voice{let spans=source_visual_multi_obligation::native_duration_scopes(&p,s);super::source_elysium_av_context::original_audio_duration_scope(s,&native_scopes,&spans,grant,c)?}else{None};
+ let exact_audio_duration=audio_scope.is_some();
+ if only_voice&&!exact_audio_duration&&!(legacy_reviewed_voice&&(explicit||live)){return Ok(false);}
+ if let Some(proof)=audio_scope{native_scopes["actualQualifiedOriginalAudioDurationReadScope"]=proof;}
  let original_interrupted_read=interrupted&&source_visual_multi_obligation::all_interrupted_original_read_scopes(&p,s,c)?;if interrupted&&!original_interrupted_read{return Ok(false);}
  let native_read=source_visual_multi_obligation::native_review_intent(&p)||original_interrupted_read;
  let explicit_surface_route=native_english&&query&&(vector_only||mixed_vector||explicit);
- let native_source_route=native_read&&(vector_only||mixed_vector||reviewed_material||explicit||live);
+ let native_source_route=native_read&&(vector_only||mixed_vector||reviewed_material||explicit||live||exact_audio_duration);
  if priority&&!native_read&&!independently_directed{return Ok(false);}if !native_source_route&&!explicit_surface_route&&!independently_directed{return Ok(false);}
- let native_scopes=source_visual_multi_obligation::native_goal_scopes(&p,s);let mut prepared=Some(p);
+ let mut prepared=Some(p);
  let mut scene=super::visual_context_graph::unified_artifact_scene_with_intent(s,&s.text,&native_scopes,grant,c)?;
  if scene.is_object(){
-  let interpreted=source_visual_multi_obligation::answer(s,&scene,grant,c,prepared.take())?.filter(|(r,_)|explicit_surface_route||independently_directed||r["actualSelectedSourceOccurrenceIds"].as_array().is_some_and(|x|!x.is_empty())||r["actualIndependentSourceObligationAnswers"].as_array().into_iter().flatten().any(|a|a["actualSourceObligationState"]=="unresolved-reference-alternatives"));
+  let interpreted=source_visual_multi_obligation::answer(s,&scene,grant,c,prepared.take())? .filter(|(r,_)|exact_audio_duration||explicit_surface_route||independently_directed||r["actualSelectedSourceOccurrenceIds"].as_array().is_some_and(|x|!x.is_empty())||r["actualIndependentSourceObligationAnswers"].as_array().into_iter().flatten().any(|a|a["actualSourceObligationState"]=="unresolved-reference-alternatives"));
   let empty=Value::Null;
   let common=super::source_rule_dialogue::for_prepared_source_clauses(s,&scene,&native_scopes,interpreted.as_ref().map(|(r,_)|r).unwrap_or(&empty),grant,c)?;
   if let Some((r,text))=interpreted{
    // A selected original source relation, not the presence of a topic
    // keyword, licenses priority over the narrower specialist readers.
    let supported=r["actualIndependentSourceObligationAnswers"].as_array().into_iter().flatten().any(|row|matches!(row["actualSourceObligationState"].as_str(),Some("source-qualified"|"conditional-source-joint-binding"|"unresolved-reference-alternatives"))||row["actualOriginalSourceWitnesses"].as_array().is_some_and(|a|!a.is_empty()));
-   if !priority||supported||common.is_some()||independently_directed||vector_only||live||explicit_surface_route&&native_read{
+   if !priority||supported||common.is_some()||independently_directed||vector_only||live||exact_audio_duration||explicit_surface_route&&native_read{
     return finish_native_unified_source(s,scene,r,text,"source-unified-scene-multi-obligation-reasoning",None,common,grant,c);
    }
   }else if common.is_some(){

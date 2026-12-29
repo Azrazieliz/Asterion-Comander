@@ -7,6 +7,7 @@
 //! No product family, recurrence equation, or domain-specific solver is
 //! selected. Initial values and work boundaries remain explicit.
 use super::*;
+#[path="requirement_graph_least_fixed_point.rs"] mod least_fixed_point;
 type R<T>=Result<T,String>;
 type Fit=super::super::super::repository_system_invention::Example;
 fn cn(v:Value)->Value{json!({"op":"const","value":v})}
@@ -22,14 +23,14 @@ fn eq(a:Value,z:Value)->Value{json!({"op":"compare","operator":"eq","args":[a,z]
 fn abort(b:&mut Budget,c:&AtomicBool)->R<()>{if c.load(Ordering::Acquire){Err("E_CANCELLED: native recurrent requirement graph".into())}else{b.spend(1,1)}}
 
 #[derive(Clone)]
-struct Control{span:(usize,usize),maximum:Option<u64>,initial_requested:bool,report_status:bool}
+struct Control{span:(usize,usize),maximum:Option<u64>,initial_requested:bool,report_status:bool,extremum:Option<bool>}
 fn control(objective:&str)->Option<Control>{
  // A typed graph cycle alone does not establish a recurrence. Preserve
  // the exact original fixed-point connective rather than invent a loop.
  let prose=objective.split('{').next().unwrap_or(objective);
  let lower=prose.to_ascii_lowercase();
- let markers=["until stable","until unchanged","until no changes","until no change","until no further changes","fixed point","fixed-point","until convergence","until convergence is reached","until converged","until it converges","until they converge","iterate to convergence"];
- let (a,z)=markers.iter().filter_map(|s|lower.find(s).map(|p|(p,p+s.len()))).min_by_key(|r|r.0)?;
+ let markers=["least fixed point","least fixed-point","greatest fixed point","greatest fixed-point","until stable","until unchanged","until no changes","until no change","until no further changes","fixed point","fixed-point","until convergence","until convergence is reached","until converged","until it converges","until they converge","iterate to convergence"];
+ let (mut a,mut z)=markers.iter().filter_map(|s|lower.find(s).map(|p|(p,p+s.len()))).min_by_key(|r|r.0)?;
  // Numeric fixed-point representation is not a request for iterative
  // fixed-point convergence unless the original text establishes it.
  if matches!(&lower[a..z],"fixed point"|"fixed-point")&&["arithmetic","precision","fractional bits","decimal representation"].iter().any(|w|lower.contains(*w))&&!["converg","iterate","until stable","repeat"].iter().any(|w|lower.contains(*w)){return None;}
@@ -47,7 +48,7 @@ fn control(objective:&str)->Option<Control>{
  if bounds.len()>1{return None;}
  let initial_requested=tokens.iter().any(|x|matches!(*x,"initial"|"initially"|"initialize"|"initialise"|"seed"|"seeds"|"starting"|"start"));
  let report_status=lower.contains("convergence status")||lower.contains("convergence flag")||lower.contains("report convergence");
- Some(Control{span:(a,z),maximum:bounds.pop_first(),initial_requested,report_status})
+ let mut extrema=BTreeMap::<bool,(usize,usize)>::new();for(phrase,least)in [("least fixed point",true),("least fixed-point",true),("greatest fixed point",false),("greatest fixed-point",false)]{for(i,_)in lower.match_indices(phrase){let prefix=lower[..i].split(|x:char|!x.is_alphanumeric()).filter(|x|!x.is_empty()).rev().take(3).collect::<Vec<_>>();if prefix.iter().any(|w|matches!(*w,"not"|"never"|"no")){return None;}extrema.entry(least).or_insert((i,i+phrase.len()));}}if extrema.len()>1{return None;}let extremum=extrema.first_key_value().map(|(least,span)|{(a,z)=*span;*least});Some(Control{span:(a,z),maximum:bounds.pop_first(),initial_requested,report_status,extremum})
 }
 pub(super) fn requested(objective:&str)->bool{control(objective).is_some()}
 #[derive(Clone)]
@@ -78,7 +79,10 @@ fn formals(nodes:&[Node],selected:&Selection,relations:&BTreeSet<(u64,u64)>,fit:
    abort(b,c)?;
    if source_projection::record_field_optional(&m.input,name){return Err("E_SCOPE: original optional feedback parameter semantics unresolved".into());}
    let mut alternatives=vec![];
-   if let Some((j,expression,source))=source_role_closure_invention::pinned_binding(nodes,selected,relations,i,name,shape,false)?{
+   if let Some(pin)=m.source["actualPinnedObjectiveSourceRolePublicInputs"].get(name){
+    if pin["publicRole"]!=*name||pin["originalDeclaredShape"]!=*shape||pin["actualOriginalSourceRoleHypothesis"]["role"]!=*name||m.source["actualPinnedJointRoleInputOrigins"].get(name).is_some(){return Err("E_INTEGRITY: original feedback public role source pin changed".into());}
+    add_option(&mut alternatives,Binding::Public(name.clone()))?;
+   }else if let Some((j,expression,source))=source_role_closure_invention::pinned_binding(nodes,selected,relations,i,name,shape,false)?{
     add_option(&mut alternatives,Binding::Invented{expression,dependencies:BTreeSet::from([j]),source})?;
    }else if fit.len()>=3&&project_evidence::public_input(fit,name,shape){
     add_option(&mut alternatives,Binding::Public(name.clone()))?;
@@ -183,7 +187,7 @@ fn connected_graph(edges:&BTreeMap<usize,BTreeSet<usize>>)->bool{
 
 fn shape_implies(a:&Value,z:&Value)->bool{control_source_compiler::value_projection::implies(a,z).unwrap_or(false)}
 #[derive(Clone)]
-struct Seeds{fields:BTreeMap<usize,Value>,public:BTreeMap<String,Value>,max:Value}
+struct Seeds{fields:BTreeMap<usize,Value>,public:BTreeMap<String,Value>,max:Value,lattice_shapes:BTreeMap<usize,Value>,proof:Value,extremum:Option<bool>,exact_rounds:Option<u128>}
 #[derive(Clone)]struct SeedPort{role:BTreeSet<String>,shape:Value,expression:Value}
 fn seeded_roles(name:&str)->BTreeSet<String>{let mut out=words(name);for k in ["initial","initially","seed","seeds","feedback","starting","start","values","value","state"]{out.remove(k);}out}
 fn seed_ports(shape:&Value,path:&str,name:&str,out:&mut Vec<SeedPort>){
@@ -206,7 +210,11 @@ fn seed_record(shape:&Value,role:&BTreeSet<String>,ports:&[SeedPort])->Option<Va
  if fs.keys().any(|k|source_projection::record_field_optional(shape,k)){return None;}
  Some(rec(fs.iter().map(|(k,t)|Some((k.clone(),seed_record(t,&seeded_roles(k),ports)?))).collect::<Option<BTreeMap<_,_>>>()?))
 }
-fn seeds(control:&Control,selected:&Selection,regions:&[Vec<usize>],assignment:&Assignment,fit:&[Fit])->R<Seeds>{
+fn seeds(control:&Control,selected:&Selection,regions:&[Vec<usize>],assignment:&Assignment,fit:&[Fit],b:&mut Budget,c:&AtomicBool)->R<Seeds>{
+ if control.extremum.is_some(){
+  if control.initial_requested||assignment.public.keys().any(|k|words(k).iter().any(|w|matches!(w.as_str(),"initial"|"seed"))){return Err("Original extremal fixed-point and independently supplied initial-state meanings require reconciliation".into());}
+  return least_fixed_point::derive(control,selected,regions,assignment,b,c);
+ }
  let mut public=assignment.public.clone();let mut fields=BTreeMap::new();
  let feedback=regions.iter().filter(|g|recursive(g,&assignment.edges)).flatten().copied().collect::<Vec<_>>();
  if feedback.is_empty(){return Err("No original typed recurrent source region discovered".into());}
@@ -253,7 +261,7 @@ fn seeds(control:&Control,selected:&Selection,regions:&[Vec<usize>],assignment:&
   public.entry(key.clone()).or_insert(ty);
   inp(&format!("/{}",esc(&key)))
  };
- Ok(Seeds{fields,public,max})
+ Ok(Seeds{fields,public,max,lattice_shapes:BTreeMap::new(),proof:Value::Null,extremum:None,exact_rounds:None})
 }
 fn remap(v:&Value,region:&BTreeSet<usize>,state:&str)->R<Value>{
  if v["op"]=="const"{return Ok(v.clone());}
@@ -289,8 +297,13 @@ fn compile(control:&Control,nodes:&[Node],selected:&Selection,assignment:Assignm
   let state=format!("feedback_region_state_{r}");let index=format!("feedback_region_iteration_{r}");let next=format!("feedback_region_next_{r}");let iteration=format!("feedback_region_result_{r}");
   let initial=rec(region.iter().map(|i|(member(*i),seed.fields[i].clone())).collect());
   let candidate=rec(region.iter().map(|i|Ok((member(*i),call_stage(*i,&assignment.arguments[*i],&members,&state)?))).collect::<R<BTreeMap<_,_>>>()?);
-  let body=json!({"op":"let","bindings":[{"name":next,"value":candidate}],"body":{"op":"record","fields":{"values":var(&next),"converged":eq(var(&next),get(var(&state),"/values"))}}});
-  let iter=json!({"op":"iterate","stateName":state,"indexName":index,"initial":{"op":"record","fields":{"values":initial,"converged":cn(json!(false))}},"maximum":seed.max,"condition":{"op":"not","value":get(var(&state),"/converged")},"body":body});
+  let next_record=json!({"op":"record","fields":{"values":var(&next),"converged":eq(var(&next),get(var(&state),"/values"))}});
+  let guarded=if seed.lattice_shapes.is_empty(){next_record}else{
+   let checks=region.iter().map(|i|{let path=format!("/{}",esc(&member(*i)));least_fixed_point::guard(&seed.lattice_shapes[i],get(get(var(&state),"/values"),&path),get(var(&next),&path),0,seed.extremum.unwrap_or(true))}).collect::<R<Vec<_>>>()?;
+   json!({"op":"assert","condition":{"op":"and","items":checks},"code":"E_ORIGINAL_SOURCE_EXTREMAL_FIXED_POINT_DOMAIN_OR_MONOTONICITY_VIOLATION","value":next_record})
+  };
+  let body=json!({"op":"let","bindings":[{"name":next,"value":candidate}],"body":guarded});
+  let iter=json!({"op":"iterate","stateName":state,"indexName":index,"initial":{"op":"record","fields":{"values":initial,"converged":cn(json!(false))}},"maximum":seed.max,"condition":{"op":"not","value":get(var(&state),"/converged")},"body":body});let iter=if let Some(rounds)=seed.exact_rounds{least_fixed_point::quantized_iteration(iter,rounds,r)?}else{iter};
   bindings.push(json!({"name":iteration,"value":iter}));
   let complete=get(var(&iteration),"/complete");convergence_flags.push(complete.clone());
   let state_value=get(get(var(&iteration),"/state"),"/values");
@@ -333,10 +346,13 @@ fn compile(control:&Control,nodes:&[Node],selected:&Selection,assignment:Assignm
   out_shape.insert("converged".into(),json!({"kind":"boolean"}));out.insert("converged".into(),json!({"op":"and","items":convergence_flags}));
  }
  let p=program(json!({"op":"let","bindings":bindings,"body":rec(out)}),&functions);analysis::pure_closed(&p)?;
- let architecture=json!({"actualOriginalTypedFeedbackEdges":assignment.edges,"actualSourceStronglyConnectedRegionOrder":regions,"actualNativeRecursiveSourceRegions":feedback_report,"actualOriginalSourceBindings":selected.choices.iter().enumerate().map(|(i,m)|json!({"actualOriginalRequirement":nodes[i].id,"actualSourceComponent":module(i),"actualOriginalSourceMechanism":m.as_ref().map(|p|&p.source),"actualSourceFormalRoles":assignment.arguments[i].iter().map(|(k,v)|(k,binding_report(v))).collect::<BTreeMap<_,_>>() })).collect::<Vec<_>>(),"actualOriginalPublicOutputBindings":outputs,"actualOriginalFixedPointConnectiveByteSpan":control.span,"actualNoPredeterminedProductRecurrenceUsed":true});
+ let architecture=json!({"actualOriginalTypedFeedbackEdges":assignment.edges,"actualSourceStronglyConnectedRegionOrder":regions,"actualNativeRecursiveSourceRegions":feedback_report,"actualOriginalSourceBindings":selected.choices.iter().enumerate().map(|(i,m)|json!({"actualOriginalRequirement":nodes[i].id,"actualSourceComponent":module(i),"actualOriginalSourceMechanism":m.as_ref().map(|p|&p.source),"actualSourceFormalRoles":assignment.arguments[i].iter().map(|(k,v)|(k,binding_report(v))).collect::<BTreeMap<_,_>>() })).collect::<Vec<_>>(),"actualOriginalPublicOutputBindings":outputs,"actualOriginalFixedPointConnectiveByteSpan":control.span,"actualOriginalExtremalFixedPointConstructionProof":seed.proof,"actualNoPredeterminedProductRecurrenceUsed":true});
  Ok(Compiled{program:p,input:object(seed.public.clone()),output:object(out_shape),architecture,regions,assignment,seeds:seed,outputs,status:control.report_status})
 }
 
+fn record_sample(samples:&mut BTreeMap<usize,Vec<(Value,Value)>>,i:usize,argument:Value,actual:Value)->R<()>{
+ let rows=samples.entry(i).or_default();if let Some((_,prior))=rows.iter().find(|(input,_)|input==&argument){if prior!=&actual{return Err("E_INTEGRITY: exact original pure source feedback argument changed outcome".into());}}else{rows.push((argument,actual));}Ok(())
+}
 struct Replay{output:Option<Value>,converged:bool,trace:Vec<Value>,samples:BTreeMap<usize,Vec<(Value,Value)>>}
 fn observe_stage(selected:&Selection,assignment:&Assignment,i:usize,input:&Value,values:&BTreeMap<usize,Value>,b:&mut Budget,c:&AtomicBool)->R<Option<(Value,Value,Value)>>{
  let m=selected.choices[i].as_ref().ok_or("E_INTEGRITY: original feedback component unavailable")?;
@@ -364,14 +380,14 @@ fn observe_stage(selected:&Selection,assignment:&Assignment,i:usize,input:&Value
 /// new coordinator's actual execution semantics, not owner intent.
 fn separate(compiled:&Compiled,selected:&Selection,input:&Value,b:&mut Budget,c:&AtomicBool)->R<Replay>{
  let mut values=BTreeMap::<usize,Value>::new();let mut trace=vec![];let mut samples=BTreeMap::<usize,Vec<(Value,Value)>>::new();
- let maximum=latent_representation_search::evaluate_binding(&compiled.seeds.max,input,&values,b,c)?.as_u64().ok_or("E_TYPE: original explicit feedback iteration bound")?;
+ let maximum=if let Some(n)=compiled.seeds.exact_rounds{n}else{latent_representation_search::evaluate_binding(&compiled.seeds.max,input,&values,b,c)?.as_u64().ok_or("E_TYPE: original explicit feedback iteration bound")? as u128};
  let mut all_converged=true;
  for region in &compiled.regions{
   abort(b,c)?;
   if !recursive(region,&compiled.assignment.edges){
    let i=region[0];
    let Some((argument,actual,receipt))=observe_stage(selected,&compiled.assignment,i,input,&values,b,c)?else{return Ok(Replay{output:None,converged:false,trace,samples});};
-   samples.entry(i).or_default().push((argument.clone(),actual.clone()));
+   record_sample(&mut samples,i,argument.clone(),actual.clone())?;
    trace.push(json!({"actualAcyclicSourceStage":i,"actualOriginalSourceInput":argument,"actualOriginalSourceOutput":actual,"actualOriginalSourceReceipt":receipt}));
    values.insert(i,actual);continue;
   }
@@ -388,12 +404,13 @@ fn separate(compiled:&Compiled,selected:&Selection,input:&Value,b:&mut Budget,c:
    let mut next=BTreeMap::new();let mut receipts=vec![];
    for &i in region{
     let Some((argument,actual,receipt))=observe_stage(selected,&compiled.assignment,i,input,&prior,b,c)?else{return Ok(Replay{output:None,converged:false,trace,samples});};
-    samples.entry(i).or_default().push((argument.clone(),actual.clone()));
+    record_sample(&mut samples,i,argument.clone(),actual.clone())?;
     receipts.push(json!({"actualSourceStage":i,"actualOriginalSourceInput":argument,"actualOriginalSourceOutput":actual,"actualOriginalSourceReceipt":receipt}));
     next.insert(i,actual);
    }
+   if !compiled.seeds.lattice_shapes.is_empty()&&region.iter().any(|i|!least_fixed_point::progress(&compiled.seeds.lattice_shapes[i],&state[i],&next[i],compiled.seeds.extremum.unwrap_or(true))){return Ok(Replay{output:None,converged:false,trace,samples});}
    converged=next==state;
-   rounds.push(json!({"actualIteration":round+1,"actualPriorFeedbackState":state,"actualNextFeedbackState":next,"actualOriginalComponentExecutions":receipts,"converged":converged}));
+   rounds.push(json!({"actualIteration":u64::try_from(round+1).map(|v|json!(v)).unwrap_or_else(|_|json!((round+1).to_string())),"actualPriorFeedbackState":state,"actualNextFeedbackState":next,"actualOriginalComponentExecutions":receipts,"converged":converged}));
    b.memory(&json!(rounds))?;
    state=next;
    if converged{break;}
@@ -432,7 +449,7 @@ fn development(q:&Value,compiled:&Compiled,selected:&Selection,fit:&[Fit],b:&mut
   if !matched{return Err("E_INTEGRITY: compiled feedback architecture differs from independent original source recurrence".into());}
   if expected.as_ref().is_some_and(|e|independent.output.as_ref()!=Some(e)){return Ok(None);}
   converged+=usize::from(independent.converged&&independent.output.is_some());
-  for (i,v) in independent.samples{samples.entry(i).or_default().extend(v);}
+  for (i,v) in independent.samples{for(argument,actual)in v{record_sample(&mut samples,i,argument,actual)?;}}
   let actual_success=independent.output.is_some()&&candidate.is_some();
   rows.push(json!({"input":input,"actualSeparatelyExecutedOriginalSourceRecurrence":independent.trace,"actualOriginalSourceConverged":independent.converged,"actualExpectedFromActualSourceRecurrence":independent.output,"actualNativeComposedFeedbackOutput":candidate.as_ref().map(|r|r["output"].clone()),"actualComposedNativeExecutionReceipt":candidate.as_ref().map(|r|r["receipt"].clone()),"actualOriginalDevelopmentWholeOutput":expected,"actualMatchedOriginalSourceRecurrence":actual_success,"actualBothSourceAndCandidateRejected":!actual_success,"actualExactRejectionMeaningEstablished":false,"actualIndependentOwnerOutcomeEstablished":false}));
  }
@@ -465,8 +482,8 @@ pub(super) fn construct(q:&Value,objective:&str,root:&str,nodes:&[Node],assignme
     }
     let assignment=match resolve_assignment(&fields,&choices,nodes.len(),fit){Ok(v)=>v,Err(_)=>continue};
     let regions=components(&assignment.edges,&mut child,c)?;
-    if !regions.iter().any(|r|r.len()>1){continue;}if fit.is_empty()&&!connected_graph(&assignment.edges){continue;}
-    let seed=match seeds(&control,selected,&regions,&assignment,fit){Ok(v)=>v,Err(e)=>{reports.push(json!({"assignmentRank":assignment_index,"actualFeedbackSeedRoleUnresolved":e,"actualTypedFeedbackRegions":regions}));continue;}};
+    if !regions.iter().any(|r|recursive(r,&assignment.edges)){continue;}if fit.is_empty()&&control.extremum.is_none()&&!connected_graph(&assignment.edges){continue;}
+    let seed=match seeds(&control,selected,&regions,&assignment,fit,&mut child,c){Ok(v)=>v,Err(e)if e.starts_with("E_CANCELLED")||e.starts_with("E_RESOURCE")=>return Err(e),Err(e)=>{reports.push(json!({"assignmentRank":assignment_index,"actualFeedbackSeedRoleUnresolved":e,"actualTypedFeedbackRegions":regions}));continue;}};
     let candidate=match compile(&control,nodes,selected,assignment,regions,seed,fit){Ok(v)=>v,Err(e)if e.starts_with("E_INTEGRITY")=>return Err(e),Err(e)=>{reports.push(json!({"assignmentRank":assignment_index,"actualFeedbackSourceProgramUnresolved":e}));continue;}};
     let pin=digest("control.original-source-feedback-architecture",&candidate.program)?;
     if !generated.insert(pin.clone()){continue;}

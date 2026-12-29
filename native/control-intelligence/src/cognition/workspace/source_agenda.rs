@@ -5,7 +5,7 @@
 use super::*;
 type Produce=fn(&mut Interaction,&Value,&AtomicBool)->Result<bool,String>;
 #[derive(Clone,Copy)]
-enum EvidenceNeed{LivePerception,Visual,Document,Any,VisualOrRetained,Observed,AnyOrObserved,ReadObjective,RetainedReadObjective,ForeignReadObjective,SkillReadObjective}
+enum EvidenceNeed{LivePerception,Visual,Document,Any,VisualOrRetained,VisualOrRetainedReadLive,Observed,AnyOrObserved,ReadObjective,RetainedReadObjective,ForeignReadObjective,SkillReadObjective}
 struct Mechanism{identity:&'static str,need:EvidenceNeed,priority:u8,produce:Produce}
 fn run_visual_transfer(s:&mut Interaction,grant:&Value,c:&AtomicBool)->Result<bool,String>{
     let _=source_visual_proof_transfer::acquire(s,grant,c)?;source_visual_proof_transfer::answer(s,grant,c)
@@ -18,7 +18,7 @@ fn mechanisms()->Vec<Mechanism>{
     use EvidenceNeed::*;
     macro_rules! m{($id:literal,$need:expr,$priority:expr,$f:path)=>{Mechanism{identity:$id,need:$need,priority:$priority,produce:$f}};}
     vec![
-        m!("original-visual-objective-proof",VisualOrRetained,0,visual_render_review::answer_prioritized_original_read),
+        m!("original-visual-objective-proof",VisualOrRetainedReadLive,0,visual_render_review::answer_prioritized_original_read),
         m!("shared-context-proposition-proof",RetainedReadObjective,0,dialogue::proposition_context_first),
         m!("shared-context-meaning-template",RetainedReadObjective,0,dialogue::contextual_template_first),
         m!("shared-foreign-factorized-semantic-proof",ForeignReadObjective,0,dialogue::foreign_factorized_first),
@@ -101,7 +101,7 @@ impl Current{
         let skills=s.discourse["nativeComputationSkillCatalog"].as_object().is_some_and(|v|!v.is_empty())||s.project_competence_catalog["capsules"].as_object().is_some_and(|v|!v.is_empty());
         Self{visual,live_perception,document,source:!s.evidence.is_empty(),retained,observed,read,meaning_context,foreign,skills}
     }
-    fn admits(&self,need:EvidenceNeed)->bool{match need{EvidenceNeed::LivePerception=>self.live_perception,EvidenceNeed::Visual=>self.visual,EvidenceNeed::Document=>self.document,EvidenceNeed::Any=>self.source,EvidenceNeed::VisualOrRetained=>self.visual||self.retained,EvidenceNeed::Observed=>self.observed,EvidenceNeed::AnyOrObserved=>self.source||self.observed,EvidenceNeed::ReadObjective=>self.read,EvidenceNeed::RetainedReadObjective=>self.read&&self.meaning_context,EvidenceNeed::ForeignReadObjective=>self.read&&self.foreign,EvidenceNeed::SkillReadObjective=>self.read&&self.skills}}
+    fn admits(&self,need:EvidenceNeed)->bool{match need{EvidenceNeed::LivePerception=>self.live_perception,EvidenceNeed::Visual=>self.visual,EvidenceNeed::Document=>self.document,EvidenceNeed::Any=>self.source,EvidenceNeed::VisualOrRetained=>self.visual||self.retained,EvidenceNeed::VisualOrRetainedReadLive=>self.visual||self.retained||self.live_perception&&self.read,EvidenceNeed::Observed=>self.observed,EvidenceNeed::AnyOrObserved=>self.source||self.observed,EvidenceNeed::ReadObjective=>self.read,EvidenceNeed::RetainedReadObjective=>self.read&&self.meaning_context,EvidenceNeed::ForeignReadObjective=>self.read&&self.foreign,EvidenceNeed::SkillReadObjective=>self.read&&self.skills}}
 }
 /// Online mechanism selection learns from structural objective contexts,
 /// not a manually assigned catalogue of task words. Profiles contain only
@@ -222,7 +222,7 @@ pub(super) fn run(s:&mut Interaction,grant:&Value,c:&AtomicBool)->Result<bool,St
     if s.pending.is_some(){return Ok(false);}
     let start=s.total_work;super::objective_executive::prepare_common_source_parse(s,grant,c)?;
     let current=Current::from(s);let features=shape_features(s,&current);let mut candidates=mechanisms().into_iter().filter(|m|current.admits(m.need)&&!objective_executive::source_tried(s,m.identity)).collect::<Vec<_>>();
-    let tier=|m:&Mechanism|m.priority+if current.document&&!current.visual&&matches!(m.need,EvidenceNeed::VisualOrRetained){2}else{0};
+    let tier=|m:&Mechanism|m.priority+if current.document&&!current.visual&&matches!(m.need,EvidenceNeed::VisualOrRetained|EvidenceNeed::VisualOrRetainedReadLive){2}else{0};
     // Exact prerequisite admission above is still mandatory. Once admitted,
     // no permanent specialist priority overrides the learned native choice.
     let ranks=candidates.iter().map(|m|(m.identity,preference(s,m,&features,tier(m)))).collect::<BTreeMap<_,_>>();

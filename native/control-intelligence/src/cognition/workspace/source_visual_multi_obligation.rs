@@ -218,6 +218,7 @@ fn native_open_scene_intent(cl:&Clause,contract:&Value)->bool{
  let semantic_open=cl.native["atoms"].as_array().into_iter().flatten().any(|a|a["arguments"].as_array().into_iter().flatten().any(|v|crate::cognition::semantic::variable(v).is_some()));
  (media||deictic||nouns==0&&native_query&&semantic_open)&&(!personal||media||deictic)
 }
+pub(super) fn native_duration_scopes(p:&Prepared,s:&Interaction)->Vec<[usize;2]>{let required=required_original_scopes(s,&p.contract);p.clauses.iter().filter(|cl|required_clause(cl,&required)&&!cl.negative&&source_visual_measurement::requests_duration(cl)).map(|cl|[cl.start,cl.end]).collect()}
 pub(super) fn native_review_intent(p:&Prepared)->bool{let kinds=p.clauses.iter().filter(|c|!c.negative).flat_map(|c|c.qualified.keys().copied()).collect::<BTreeSet<_>>();let native_read=p.clauses.iter().any(|c|!c.negative&&matches!(c.native["act"].as_str(),Some("query"|"count-query"|"alternative-query"|"compare-query"|"comparison-query"|"counterfactual-query")));let source_read=p.contract["actualSharedOriginalOperationGrounding"]["actualNativeOperationReadings"].as_array().into_iter().flatten().any(|r|r["uniquePredicateOperationReading"].as_str().and_then(need_for).is_some()&&r["actualOriginalDirectiveMorphology"]==true&&r["actualOriginalNegativeDirective"]!=true);native_read||source_read&&!kinds.is_empty()||p.clauses.iter().any(|cl|native_open_scene_intent(cl,&p.contract))}
 /// Replaying an interrupted original observation may use the common
 /// analyzer only when every required original clause has a qualified
