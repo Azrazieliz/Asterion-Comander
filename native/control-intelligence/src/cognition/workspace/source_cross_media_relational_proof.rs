@@ -10,6 +10,9 @@ use std::collections::VecDeque;
 #[derive(Clone)]struct Link{from:String,to:String,family:Family,negative:bool,directional:bool,relation:String,status:Status}
 #[derive(Clone)]struct Claim{from:String,to:String,relation:String,spec:Spec,negative:bool,refs:Vec<SourceRef>,attributed:bool,modal:bool}
 #[derive(Clone)]struct Mapping{from:String,to:String,relation:String,refs:Vec<SourceRef>,structurally_corroborated:bool}
+pub(super) fn qualified_event_role_mappings(scene:&Scene)->BTreeMap<String,Vec<(String,String,Vec<SourceRef>)>>{
+ mappings(scene).into_iter().map(|(id,rows)|(id,rows.into_iter().filter(|r|r.structurally_corroborated).map(|r|(r.to,r.relation,r.refs)).collect())).collect()
+}
 fn pin(s:&Scope)->Option<&str>{match s{Scope::Raster{pin,..}|Scope::Artifact{pin,..}=>Some(pin),_=>None}}
 fn roots(refs:&[SourceRef])->BTreeSet<String>{refs.iter().map(|r|match r{SourceRef::OriginalFact{source_root,..}|SourceRef::SelectedArtifactSpan{source_root,..}=>source_root.clone()}).collect()}
 fn spec(p:&str)->Spec{let key=token(&p.replace('_'," ")).join(" ");let(family,reverse,directional,transitive)=match key.as_str(){

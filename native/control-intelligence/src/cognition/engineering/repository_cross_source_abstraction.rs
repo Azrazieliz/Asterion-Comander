@@ -15,7 +15,7 @@ fn pins(v:&Value,out:&mut BTreeSet<String>,depth:usize){if depth>12{return;}matc
 fn collect_pins(v:&Value,out:&mut BTreeSet<String>,d:usize){if d>8{return;}match v{Value::String(s)if hex(s)=>{out.insert(s.clone());},Value::Array(a)=>for v in a{collect_pins(v,out,d+1)},Value::Object(o)=>for v in o.values(){collect_pins(v,out,d+1)},_=>{}}}
 fn identity(d:&Donor)->Value{let mut p=BTreeSet::new();pins(&d.source_binding,&mut p,0);json!({"actualOriginalSourceRoot":d.root,"actualOriginalSourcePort":d.symbol,"actualOriginalLanguage":d.language,"actualOriginalProgramDigest":d.pin,"actualOriginalSourceContentPins":p})}
 fn disjoint(a:&Donor,z:&Donor)->bool{if a.root==z.root||a.pin==z.pin{return false;}let (xr,xp)=lineage(a);let (yr,yp)=lineage(z);let x=xp.into_iter().collect::<BTreeSet<_>>();let y=yp.into_iter().collect::<BTreeSet<_>>();!x.is_empty()&&!y.is_empty()&&x.is_disjoint(&y)&&xr.into_iter().collect::<BTreeSet<_>>().is_disjoint(&yr.into_iter().collect())}
-fn shape_intersection(a:&Value,b:&Value,depth:usize)->Option<Value>{source_shapes::intersection(a,b,depth)}
+pub(super) fn shape_intersection(a:&Value,b:&Value,depth:usize)->Option<Value>{source_shapes::intersection(a,b,depth)}
 fn common_output(a:&Value,b:&Value,depth:usize)->Option<Value>{source_shapes::output(a,b,depth)}
 #[derive(Clone)]struct Alignment{fields:Vec<(String,String,String,Value)>,score:usize}
 /// Renewable depth-first search over type-compatible bijections. Exact-name

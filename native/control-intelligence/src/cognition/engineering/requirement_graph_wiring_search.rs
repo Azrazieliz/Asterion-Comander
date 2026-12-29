@@ -23,7 +23,7 @@ fn binding_options(i:usize,name:&str,shape:&Value,nodes:&[Node],selected:&Select
 /// alternatives that may be silently overwritten by an intermediate role.
 pub(super) fn discover(nodes:&[Node],selected:&Selection,relations:&BTreeSet<(u64,u64)>,learned:&BTreeMap<(String,String,String),Value>,joint:&joint_observed::JointAdapters,fit:&[super::super::super::repository_system_invention::Example],anchored:bool,source_order:bool,b:&mut Budget,c:&AtomicBool)->Result<(Vec<Wiring>,Value),String>{
  let mut slots=vec![];let mut fixed=BTreeMap::<usize,BTreeSet<usize>>::new();for(i,m)in selected.choices.iter().enumerate(){let Some(m)=m else{continue;};fixed.entry(i).or_default();for(name,shape)in root_input(&m.input).ok_or("E_SCOPE: original typed graph wiring formal inventory")?{if c.load(Ordering::Acquire){return Err("E_CANCELLED: source graph wiring inventory".into());}b.spend(1,1)?;
-   if m.source["actualPinnedOriginalPublicInputRoles"].get(name).is_some(){continue;}
+   if m.source["actualPinnedOriginalPublicInputRoles"].get(name).is_some()||m.source["actualPinnedObjectiveSourceRolePublicInputs"].get(name).is_some(){continue;}
    if let Some((j,_,_))=source_role_closure_invention::pinned_binding(nodes,selected,relations,i,name,shape,source_order)?{fixed.entry(i).or_default().insert(j);continue;}
    if anchored&&project_evidence::public_input(fit,name,shape){continue;}
    let options=binding_options(i,name,shape,nodes,selected,relations,learned,joint,source_order,b,c)?;
