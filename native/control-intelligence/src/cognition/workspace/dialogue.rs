@@ -1603,6 +1603,11 @@ pub(super) fn author_adaptation_first(s:&mut Interaction,grant:&Value,cancel:&At
 pub(super) fn author_adaptation_observe(s:&mut Interaction){if let Err(detail)=author_adaptation::observe_product(s).and_then(|_|author_adaptation::attach_task_context(s)){if s.answers.is_object(){s.answers["authorDecisionObservationError"]=json!({"detail":detail,"ordinaryAnswerPreserved":true});}}}
 pub(super) fn task_continuity_observe(s:&mut Interaction,grant:&Value,budget:u64,cancel:&AtomicBool){if let Err(detail)=task_continuity::observe(s,grant,budget,cancel){if s.answers.is_object(){s.answers["semanticTaskContinuityError"]=json!({"detail":detail,"ordinaryAnswerPreserved":true});}}}
 mod cross_context_correction;
+/// Shared original whole-nominal alignment for source field/property
+/// consumers. Structural agreement remains a lexical candidate, not an
+/// authorization or physical referent identity.
+pub(super) fn measured_source_nominal_alignment(source_language:&str,target_language:&str,source:&str,target:&str,inter:&mut control_language_structure::interlingual_bank::Bank,english:&mut control_language_structure::lexical_knowledge::Bank,work:&mut u64,cancel:&AtomicBool)->Result<Option<Value>,String>{cross_context_correction::nominal_equivalence_between_measured(source_language,target_language,source,target,inter,english,work,cancel)}
+pub(super) fn exact_source_nominal_alignment_live(receipt:&Value,source:&str,target:&str,source_language:&str,target_language:&str)->bool{cross_context_correction::exact_nominal_alignment_receipt_live(receipt,source,target,source_language,target_language)}
 pub(super) fn cross_context_correction_first(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<bool,String>{cross_context_correction::begin(s,grant,cancel)}
 pub(super) fn scoped_correction_choice_first(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<bool,String>{scoped_predication::scoped_correction_choice_first(s,grant,cancel)}
 pub(super) fn advance_cross_context_correction(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<(),String>{cross_context_correction::advance(s,grant,cancel)}
@@ -1692,6 +1697,7 @@ pub(super) fn advance_proof_discourse(s:&mut Interaction,grant:&Value,c:&AtomicB
 pub(super) fn advance_source_morphological_realization(s:&mut Interaction,grant:&Value,c:&AtomicBool)->Result<(),String>{class_surface::advance(s,grant,c)}
 pub(super) fn clear_proof_discourse(s:&mut Interaction){proof_discourse_program::clear(s);class_surface::clear(s);}
 pub(super) fn resolve_original_pronoun_scoped(s:&Interaction,node:&Value,slot:usize,anchors:&Value)->Option<Result<Value,Value>>{role_discourse::resolve_original_occurrence_scoped(s,node,slot,anchors)}
+pub(super) fn qualify_original_pronoun_clause_anchors(s:&Interaction,model:&control_language_structure::StructureModel,nodes:&[Value],target:u64,text:&str,anchors:&Value,memory:u64,c:&AtomicBool)->Value{referent_context::role_context::qualify(s,model,nodes,target,text,anchors,memory,Some(c))}
 pub(super) fn mixed_source_language_candidates(s:&Interaction,grant:&Value)->Result<(Vec<String>,bool,Value),String>{let selected=automatic_language::candidates(s,grant)?;let mut langs=selected.languages;if !selected.explicit&&matches!(s.language.as_str(),"en"|"auto")&&(langs.is_empty()||selected.evidence["bestCandidate"]=="en"||selected.evidence["actualCompetingCurrentSourceLanguageProposals"].as_array().into_iter().flatten().any(|r|r["language"]=="en"))&&!langs.iter().any(|v|v=="en"){langs.push("en".into());}Ok((langs,selected.explicit,selected.evidence))}
 
 pub(super) fn retain_mixed_operation_history(s:&mut Interaction){let mut delta=json!({});retain_history(s,&mut delta);if let Some(rows)=delta.as_object(){for(k,v)in rows{s.discourse[k]=v.clone();}}}

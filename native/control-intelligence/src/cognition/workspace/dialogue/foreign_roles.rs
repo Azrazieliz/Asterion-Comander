@@ -38,9 +38,10 @@ fn current_role_anchors(s:&Interaction,nodes:&[Value],target:u64,text:&str,inven
   rows.push(json!({"entity":entity,"actualOriginalNominal":raw,"actualOriginalSpan":span,"actualOriginalRole":head["relation"],"actualOriginalHead":head,"actualSourceTokens":ids,"actualNotAnswerSelected":true}));
  }
  if let Some(language)=inventory["language"].as_str().filter(|v|control_language_structure::multilingual_pack::loaded(v)){
-  if let Ok(Some(pack))=control_language_structure::multilingual_pack::get(language,s.meaning_memory_grant){if pack.surface["revision"]==inventory["revision"]{if let Some(relation)=super::referent_context::predicate_anchor(s,&pack.model,nodes,target,text,s.meaning_memory_grant,cancel){rows.push(relation);}}}
+  if let Ok(Some(pack))=control_language_structure::multilingual_pack::get(language,s.meaning_memory_grant){if pack.surface["revision"]==inventory["revision"]{return super::referent_context::role_context::qualify(s,&pack.model,nodes,target,text,&json!(rows),s.meaning_memory_grant,cancel);}}
  }
- json!(rows)
+ // An unlocalized cross-clause nominal is not a current role anchor.
+ Value::Null
 }
 pub(super) fn term(s:&Interaction,nodes:&[Value],id:u64,text:&str,excluded:&BTreeSet<u64>,ask:bool,slot:usize,inventory:&Value)->Option<(Value,Value,BTreeSet<u64>,Value)>{term_mode(s,nodes,id,text,excluded,ask,slot,inventory,false,None)}
 pub(super) fn term_cancelable(s:&Interaction,nodes:&[Value],id:u64,text:&str,excluded:&BTreeSet<u64>,ask:bool,slot:usize,inventory:&Value,c:&AtomicBool)->Option<(Value,Value,BTreeSet<u64>,Value)>{term_mode(s,nodes,id,text,excluded,ask,slot,inventory,false,Some(c))}

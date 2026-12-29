@@ -60,7 +60,7 @@ impl Composer<'_>{
   let key=digest("control.scoped-native-request-local-reference",&json!([self.s.source,self.s.source_text_origin_offset,asterion_store::persistence::hash(self.text.as_bytes()),self.s.knowledge.revision,self.model.revision,super::super::meaning_context::project_identity(self.s),node,raw,slot,self.ask,pronoun,anchors,node["head"].as_u64().and_then(|i|self.node(i))]))?;
   if let Some(cache)=&self.reference_memo{let mut cache=cache.borrow_mut();if let Some(row)=cache.rows.get(&key).cloned(){cache.hits=cache.hits.saturating_add(1);return Ok(row);}}
 
-  if pronoun{if let Some(target)=id(node){if let Some(relation)=super::referent_context::predicate_anchor(self.s,self.model,self.nodes,target,self.text,self.memory,Some(self.c)){if let Some(rows)=anchors.as_array_mut(){rows.push(relation);}}}}
+  if pronoun{if let Some(target)=id(node){anchors=super::referent_context::role_context::qualify(self.s,self.model,self.nodes,target,self.text,&anchors,self.memory,Some(self.c));}}
 
   let value=if pronoun{if self.model.language=="en"{role_discourse::resolve_original_occurrence_scoped(self.s,node,slot,&anchors).or_else(||role_discourse::pronoun_resolution(self.s,raw,slot,self.ask)).map(|r|r.map(|w|(w["entity"].clone(),w)))}else if let Some(pack)=self.pack{multilingual_references::resolve_in_source_scoped(self.s,node,&pack.surface,slot,self.text,&anchors)}else{None}}
    else{role_discourse::nominal_resolution(self.s,raw,slot,self.ask).map(|r|r.map(|w|(w["entity"].clone(),w)))};
