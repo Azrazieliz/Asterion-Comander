@@ -5,36 +5,11 @@
 #[path="self_upgrade_differential.rs"] mod differential;
 #[path="self_source_development.rs"] mod whole_development;
 #[path="self_source_operator_synthesis.rs"] mod operator_synthesis;
-use super::{natural_source_project,nonempty,digest,repository_architecture_repair,compiler_diagnostic_adapter,compiler_source_repair,transfer_learning::Budget};
-use std::collections::BTreeMap;
+#[path="self_source_compiler_feedback.rs"] mod compiler_feedback;
+use super::{natural_source_project,nonempty,digest,repository_architecture_repair,transfer_learning::Budget};
 use serde_json::{json,Value};
 use std::sync::atomic::AtomicBool;
 
-fn actual_compiler_revision(q:&Value,snapshot:&Value,c:&AtomicBool)->Result<Option<Value>,String>{
- let Some(observation)=q.get("actualOwnedCompilerFailureObservation")else{return Ok(None);};
- if observation["schema"]!="asterion.control.actual-owned-rust-compiler-failure-observation/1"||observation["exactPairedWorkerFailureRevalidated"]!=true||observation["externalEffectsAuthorized"]!=false||observation["actualBuiltSourceIdentity"]!=snapshot["revision"]||observation["priorCandidateTransport"]!=snapshot["priorCandidateTransport"]{return Err("E_INTEGRITY: previous actual owned compiler evidence identity changed".into());}
- let failures=observation["actualObservedFailures"].as_array().filter(|v|!v.is_empty()).ok_or("E_SCOPE: exact prior actual compiler failure observations")?;
- let mut raw=String::new();for row in failures{
-  let text=row["originalCandidateDiagnosticText"].as_str().ok_or("E_SCOPE: exact actual compiler transcript")?;
-  if row["verificationProfile"]!="reviewed-locked-offline-rust-integration-v1"||row["actualCandidateExitCode"].as_i64().is_none_or(|n|n==0)||row["diagnosticTextSha256"]!=compiler_diagnostic_adapter::sha(text){return Err("E_INTEGRITY: actual prior compiler transcript changed".into());}
-  raw.push_str(text);raw.push('\n');
- }
- let mut files=BTreeMap::new();for f in snapshot["files"].as_array().ok_or("E_SCOPE: exact current isolated own source candidate")?{
-    let path=nonempty(f,"path")?;let source=f["source"].as_str().ok_or("E_SCOPE: actual source bytes")?;
-    if f["sha256"]!=compiler_diagnostic_adapter::sha(source)||files.insert(path,source.to_owned()).is_some(){return Err("E_INTEGRITY: current own source compiler repair preimage changed".into());}
- }
- let mut budget=Budget::new(q)?;budget.memory(q)?;let compiler=json!({"compiler":"cargo","diagnosticText":raw,"diagnosticSha256":compiler_diagnostic_adapter::sha(&raw),"sourceManifest":compiler_diagnostic_adapter::manifest(&files),"exitCode":failures[0]["actualCandidateExitCode"],"diagnosticTranscriptComplete":false});
- let normalized=compiler_diagnostic_adapter::normalize(&compiler,&files,&mut budget,c)?;let repaired=compiler_source_repair::propose(&normalized,&files,&mut budget,c)?;
- let edits=repaired["actualSourceTransaction"].as_array().ok_or("E_SCOPE: actual isolated compiler source transaction")?;
- // A failed implementation may propose exact source corrections, not edit
- // an independent assessment, build configuration or authority catalogue.
- let mut admitted=Vec::new();for edit in edits{
-    let path=nonempty(edit,"path")?;if !(path.starts_with("native/control-")&&path.contains("/src/")&&path.ends_with(".rs")&&!path.ends_with("/independent_intelligence_suite.rs"))||path.split('/').any(|p|matches!(p,"test"|"tests"|"androidTest")){continue;}admitted.push(edit.clone());
- }
- if admitted.is_empty(){return Ok(None);}
- let tx=json!({"sourceEdits":admitted,"actualOriginalCompilerReceiptSha256":observation["actualWorkerReceiptSha256"],"actualPriorCandidateTransport":observation["priorCandidateTransport"],"independentAcceptanceSourcesModified":false});
- Ok(Some(json!({"schema":"asterion.control.actual-own-compiler-failure-source-candidate/1","state":"native-exact-prior-compiler-repair-source-candidate","isolatedSourceTransaction":tx,"actualCompilerSourceDiagnosis":normalized,"actualCompilerSourceRepairAlternatives":repaired["conflictingSourceRepairAlternatives"],"actualOwnedSourceConstructionRoute":"exact-actual-worker-compiler-diagnostic-source-repair","originalInstalledSourceIdentity":snapshot["revision"],"actualOriginalSourcePreimagesRevalidated":true,"actualCandidateCompilerExecutionEstablished":false,"independentOriginalBehaviorPreservationEstablished":false,"productionActivationAuthorized":false,"publicationAuthorized":false,"externalEffectsAuthorized":false,"complete":true,"objectiveComplete":false})))
-}
 fn actual_deficiency(q:&Value)->Result<Value,String>{let x=&q["actualUnifiedExperienceDeficiency"];if x.is_null(){return Ok(Value::Null);}let b=&x["body"];if q["hostOriginalUnifiedExperienceDeficiencyRevalidated"]!=true||x["digest"]!=asterion_store::persistence::hash(b.to_string().as_bytes())||b["schema"]!="asterion.control.actual-native-unfulfilled-competence-observation/1"||b["historicalValuesRetained"]!=false||b["stateWasHypotheticalSearchState"]!=true||b["actualWorldOutcomeEstablished"]!=false||b["externalEffectsAuthorized"]!=false||b["actualUnfulfilledTypedRoles"].as_array().is_none_or(|a|a.is_empty()){return Err("E_SCOPE: exact source-qualified unified native experience deficiency".into());}Ok(x.clone())}
 fn bind_deficiency(child:&mut Value,q:&Value,deficiency:&Value){if !deficiency.is_null(){child["actualUnifiedExperienceDeficiency"]=deficiency.clone();child["hostOriginalUnifiedExperienceDeficiencyRevalidated"]=json!(true);}if let Some(w)=q.get("actualNativeFailureComponentWitnesses"){child["actualNativeFailureComponentWitnesses"]=w.clone();}}
 pub(super) fn run(q:&Value,c:&AtomicBool)->Result<Value,String>{
@@ -64,8 +39,11 @@ pub(super) fn run(q:&Value,c:&AtomicBool)->Result<Value,String>{
  // before a generic re-interpretation of the repair objective. Repeated
  // unchanged source transports remain rejected by the host evolutionary
  // lineage and independently observed builds.
- if q["checkpoint"].is_null()&&(!prefer_alternative||previous_route!="exact-actual-worker-compiler-diagnostic-source-repair"){
-    match actual_compiler_revision(q,snapshot,c){Ok(Some(mut result))=>{result["actualEvolutionConstructionStrategy"]=strategy_receipt.clone();return Ok(result);},Ok(None)=>{},Err(e)if e.starts_with("E_CANCELLED")||e.starts_with("E_RESOURCE")=>return Err(e),Err(e)=>return Err(e)}
+ let compiler_cursor=q["checkpoint"]["body"]["schema"]==compiler_feedback::CURSOR;
+ if compiler_cursor||q["checkpoint"].is_null()&&q["actualCompilerFeedbackExhausted"]!=true{
+    match compiler_feedback::propose(q,snapshot,c){Ok(Some(mut result))=>{
+      if result["state"]=="native-exact-prior-compiler-repair-unresolved"{let mut fresh=q.clone();fresh.as_object_mut().ok_or("E_SCOPE: exact self-development source request")?.remove("checkpoint");fresh["actualCompilerFeedbackExhausted"]=json!(true);let mut alternative=run(&fresh,c)?;alternative["actualUnresolvedPriorCompilerSourceFeedback"]=result["actualCompilerFeedback"].clone();return Ok(alternative);}
+      result["actualEvolutionConstructionStrategy"]=strategy_receipt.clone();return Ok(result);},Ok(None)=>{if compiler_cursor{let mut fresh=q.clone();fresh.as_object_mut().ok_or("E_SCOPE: exact self-development source request")?.remove("checkpoint");fresh["actualCompilerFeedbackExhausted"]=json!(true);return run(&fresh,c);}},Err(e)=>return Err(e)}
  }
  let operator_cursor=q["checkpoint"]["body"]["schema"]=="asterion.control.self-source-operator-search-cursor/1";
  if operator_cursor||q["checkpoint"].is_null()&&q["actualOperatorSearchExhausted"]!=true{

@@ -4,8 +4,21 @@
 use super::{digest,nonempty,transfer_learning::Budget};
 use serde_json::{json,Value};use std::{collections::{BTreeMap,BTreeSet},sync::atomic::{AtomicBool,Ordering}};
 pub(super) fn sha(s:&str)->String{asterion_store::persistence::hash(s.as_bytes())}
-pub(super) fn sources(rows:&Value)->Result<BTreeMap<String,String>,String>{let a=rows.as_array().filter(|x|!x.is_empty()&&x.len()<=256).ok_or("E_SCOPE: exact source manifest rows")?;let mut f=BTreeMap::new();for row in a{let path=nonempty(row,"path")?;let source=row["source"].as_str().ok_or("E_SCOPE: exact source bytes")?;
- if path.starts_with('/')||path.contains('\\')||path.split('/').any(|p|p.is_empty()||p=="."||p=="..")||row["sha256"]!=sha(source)||f.insert(path,source.to_owned()).is_some(){return Err("E_INTEGRITY: source path or byte digest changed".into());}}Ok(f)}
+fn source_path_ok(path:&str)->bool{!path.is_empty()&&!path.starts_with('/')&&!path.contains('\\')&&!path.chars().any(char::is_control)&&!path.split('/').any(|p|matches!(p,""|"."|".."))}
+fn source_cost(path:&str,source:&str)->u64{(path.len()as u64).saturating_mul(2).saturating_add(source.len()as u64).saturating_add(384)}
+fn account_source(resident:&mut u64,path:&str,source:&str,b:&mut Budget,c:&AtomicBool)->Result<(),String>{if c.load(Ordering::Acquire){return Err("E_CANCELLED: exact compiler source inventory acquisition".into());}if !source_path_ok(path){return Err("E_INTEGRITY: original compiler source path not canonical".into());}*resident=resident.saturating_add(source_cost(path,source));if resident.saturating_mul(4)>b.memory_limit(){return Err("E_RESOURCE: exact compiler source inventory exceeds admitted resident memory; renew source grant".into());}b.spend(1,(source.len()as u64/64).saturating_add(1))}
+/// Source extent is governed by actual admitted bytes and renewable native
+/// work, not the number of source files. Source paths and existing hashes
+/// remain exact; missing generated hashes are admitted only when explicitly
+/// reconstructing a reviewed source inventory prior to its first freeze.
+pub(super) fn sources_admitted(rows:&Value,b:&mut Budget,c:&AtomicBool,allow_missing_pins:bool)->Result<BTreeMap<String,String>,String>{
+ let a=rows.as_array().filter(|x|!x.is_empty()).ok_or("E_SCOPE: exact source manifest rows")?;let mut f=BTreeMap::new();let mut resident=0u64;for row in a{let path=row["path"].as_str().ok_or("E_SCOPE: exact original source path")?;let source=row["source"].as_str().ok_or("E_SCOPE: exact source bytes")?;account_source(&mut resident,path,source,b,c)?;
+  if !(allow_missing_pins&&row.get("sha256").is_none())&&row["sha256"]!=sha(source)||f.insert(path.to_owned(),source.to_owned()).is_some(){return Err("E_INTEGRITY: source path or byte digest changed".into());}
+ }Ok(f)
+}
+/// The exact source map is already hash-checked. Recheck total added source
+/// memory after applying a reviewed transaction, without packing/cloning it.
+pub(super) fn verify_admitted_source_map(files:&BTreeMap<String,String>,b:&mut Budget,c:&AtomicBool)->Result<(),String>{if files.is_empty(){return Err("E_SCOPE: exact admitted compiler source map empty".into());}let mut resident=0;for(path,source)in files{account_source(&mut resident,path,source,b,c)?;}Ok(())}
 pub(super) fn manifest(f:&BTreeMap<String,String>)->BTreeMap<String,String>{f.iter().map(|(k,s)|(k.clone(),sha(s))).collect()}
 pub(super) fn pack(f:&BTreeMap<String,String>)->Value{json!(f.iter().map(|(k,s)|json!({"path":k,"source":s,"sha256":sha(s)})).collect::<Vec<_>>())}
 fn resolve(path:&str,f:&BTreeMap<String,String>)->Option<String>{

@@ -63,7 +63,7 @@ pub(super) fn candidates(f:&BTreeMap<String,String>,d:&Value,c:&AtomicBool)->Res
  if !path.ends_with(".rs")||!production_source(&path){return Ok(vec![]);}
  let (Some(a),Some(z),Some(token))=(d["startByte"].as_u64(),d["endByte"].as_u64(),d["exactToken"].as_str())else{return Ok(vec![]);};let(a,z)=(a as usize,z as usize);
  if d["sourceSha256"]!=adapter::sha(source)||source.get(a..z)!=Some(token){return Err("E_INTEGRITY: original aggregate diagnostic byte evidence changed".into());}
- let modules=rust_owned_modules(f);let Some(owner)=modules.get(&path)else{return Ok(vec![]);};let Ok(ast)=syn::parse_file(source)else{return Ok(vec![]);};
+ let modules=rust_owned_modules(f,&path,c);if c.load(Ordering::Acquire){return Err("E_CANCELLED: exact original aggregate module ownership".into());}let Some(owner)=modules.get(&path)else{return Ok(vec![]);};let Ok(ast)=syn::parse_file(source)else{return Ok(vec![]);};
  let mut target=Target{a,z,found:vec![]};target.visit_file(&ast);
  // The narrowest constructor owns the exact primary source extent.
  target.found.sort_by_key(|row|{let(a,z)=span(row.expr.span());z-a});let Some(row)=target.found.first()else{return Ok(vec![]);};if row.expr.rest.is_some()||!row.expr.attrs.is_empty(){return Ok(vec![]);}
