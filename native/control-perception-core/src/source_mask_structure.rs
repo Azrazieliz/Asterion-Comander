@@ -8,6 +8,37 @@ use std::{collections::BTreeMap, sync::atomic::{AtomicBool, Ordering}};
 type R<T> = Result<T, String>;
 type Span = (usize, usize);
 const SCHEMA: &str = "asterion.control.original-membership-invariant-structure/1";
+const SHARED_SCHEMA:&str="asterion.control.exact-original-shared-membership-run-algebra/1";
+pub(super) fn shared_state(counts:[u64;4],outside:[u64;2])->&'static str{
+ let [both,first,second,_]=counts;let union=both.saturating_add(first).saturating_add(second);let a=both.saturating_add(first);let b=both.saturating_add(second);if union==0||a==0||b==0{return "competing-source-membership-extents-unresolved";}
+ let iou=both as f64/union as f64;let contained=[both as f64/a as f64,both as f64/b as f64];let coverage=[a as f64/a.saturating_add(outside[0]) as f64,b as f64/b.saturating_add(outside[1]) as f64];
+ // Compare every available original membership pixel, not the sampled
+ // landmark lattice. Shared support alone cannot identify large unseen
+ // portions of a source role; require actual observed member coverage.
+ if iou>=0.62&&coverage.iter().all(|v|*v>=0.65){"recurring-source-membership-overlap"}
+ else if contained[0]>=0.82&&contained[1]<0.65&&coverage[0]>=0.82{"first-observed-membership-partly-contained-by-second"}
+ else if contained[1]>=0.82&&contained[0]<0.65&&coverage[1]>=0.82{"second-observed-membership-partly-contained-by-first"}
+ else if iou<0.06&&first>0&&second>0&&coverage.iter().all(|v|*v>=0.5){"distinct-observed-source-memberships"}
+ else{"competing-source-membership-extents-unresolved"}
+}
+pub(super) fn shared_receipt_digest(v:&Value)->String{use sha2::{Digest,Sha256};format!("{:x}",Sha256::digest(serde_json::to_vec(v).unwrap_or_default()))}
+fn pin(v:&Value)->bool{v.as_str().is_some_and(|x|x.len()==64&&x.bytes().all(|b|b.is_ascii_hexdigit()))}
+fn rect(v:&Value,w:u64,h:u64)->Option<[u64;4]>{let b:[u64;4]=serde_json::from_value(v.clone()).ok()?;(b[0]<b[2]&&b[1]<b[3]&&b[2]<=w&&b[3]<=h).then_some(b)}
+/// Revalidate the exact shared run algebra carried by an original source
+/// comparison. This receipt is geometry of two observed masks, not a
+/// declaration of physical identity or the unobserved out-of-tile region.
+pub fn exact_shared_membership_state(comparison:&Value)->Option<&'static str>{
+ let v=&comparison["actualExactOriginalSharedMembershipAlgebra"];if v["schema"]!=SHARED_SCHEMA||v["actualAllSharedOriginalMembershipPixelsCompared"]!=true||v["actualUnobservedCounterpartMembershipNotInferred"]!=true||v["physicalObjectIdentityOrCompleteExtentEstablished"]!=false||!pin(&v["actualExactOriginalSharedMembershipAlgebraSha256"]){return None;}
+ let mut payload=v.clone();let sha=payload.as_object_mut()?.remove("actualExactOriginalSharedMembershipAlgebraSha256")?;if sha.as_str()!=Some(shared_receipt_digest(&payload).as_str()){return None;}
+ let extent:[u64;2]=serde_json::from_value(v["actualOriginalRasterExtent"].clone()).ok()?;let(w,h)=(extent[0],extent[1]);let b=rect(&v["actualExactSharedObservedOriginalPixelBounds"],w,h)?;if comparison["actualSharedObservedOriginalPixelBounds"]!=json!(b)||comparison["conditionalMembershipObserverScope"]!="exact-shared-original-pixel-observer-scope"{return None;}
+ let source=v["actualOriginalSourceRasterSha256"].as_str()?;if !pin(&v["actualOriginalSourceRasterSha256"]){return None;}
+ let mut total_members=[0u64;2];for(i,observer)in [&comparison["actualFirstSourceMembershipObserverReceipt"],&comparison["actualSecondSourceMembershipObserverReceipt"]].into_iter().enumerate(){if observer["sourceMembershipAuthority"]!="exact-original-source-tile-membership"||observer["projectedCoarseMembershipNotOriginalPixelMask"]!=false||observer["actualSourceMembershipObserverRasterSha256"].as_str()!=Some(source)||observer["actualOriginalRasterExtent"]!=json!(extent)||observer["actualSourceMembershipMaskSha256"]!=v["actualOriginalSourceMaskDigests"][i]||!pin(&v["actualOriginalSourceMaskDigests"][i]){return None;}let origin=rect(&observer["actualSourceMembershipOriginalCoordinateBounds"],w,h)?;let local:[u64;2]=serde_json::from_value(observer["actualSourceMembershipObserverExtent"].clone()).ok()?;if local!=[origin[2]-origin[0],origin[3]-origin[1]]||b[0]<origin[0]||b[1]<origin[1]||b[2]>origin[2]||b[3]>origin[3]{return None;}total_members[i]=observer["actualMembershipObserverPixelCount"].as_u64()?;if total_members[i]==0||total_members[i]>local[0].checked_mul(local[1])?{return None;}}
+ if v["actualOriginalMaskObservedMemberCounts"]!=json!(total_members)||!pin(&v["actualFitOriginalMembershipRunDigest"])||!pin(&v["actualHeldOriginalMembershipRunDigest"]){return None;}
+ let fit:[u64;4]=serde_json::from_value(v["actualExactFitOriginalMembershipCounts"].clone()).ok()?;let held:[u64;4]=serde_json::from_value(v["actualExactHeldOriginalMembershipCounts"].clone()).ok()?;let mut combined=[0u64;4];for i in 0..4{combined[i]=fit[i].checked_add(held[i])?;}
+ let area=(b[2]-b[0]).checked_mul(b[3]-b[1])?;let first_partition=area/2+u64::from(area%2==1&&((b[0]&1)^(b[1]&1))==0);let ftotal=fit.iter().try_fold(0u64,|sum,n|sum.checked_add(*n))?;let htotal=held.iter().try_fold(0u64,|sum,n|sum.checked_add(*n))?;if ftotal!=first_partition||htotal!=area-first_partition||v["actualExactSharedOriginalMembershipCounts"]!=json!(combined){return None;}
+ let used=[combined[0].checked_add(combined[1])?,combined[0].checked_add(combined[2])?];let outside=[total_members[0].checked_sub(used[0])?,total_members[1].checked_sub(used[1])?];if v["actualKnownOriginalMaskMembershipOutsideSharedObservationCounts"]!=json!(outside){return None;}
+ let state=shared_state(combined,outside);(v["actualExactSharedMembershipRelationship"].as_str()==Some(state)&&comparison["conditionalSourceMembershipRelationship"].as_str()==Some(state)).then_some(state)
+}
 fn check(c: &AtomicBool) -> R<()> {
     if c.load(Ordering::Acquire) { Err("E_CANCELLED: original membership structure".into()) } else { Ok(()) }
 }
