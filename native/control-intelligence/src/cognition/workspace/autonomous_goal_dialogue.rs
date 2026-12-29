@@ -73,16 +73,24 @@ pub(super) fn semantic_pure_candidate(goal:&Value)->bool{
  (goal["body"]["actualAcquiredRoleTransferMeaningReviewRequired"]==true&&source_relevant(goal)||witness["matchedIntentTerms"].as_array().is_some_and(|v|!v.is_empty()))
 }
 fn confirmation(text:&str)->bool{matches!(text.trim().trim_end_matches(['.','!','?']).to_ascii_lowercase().as_str(),"confirm objective"|"confirm the computation"|"run the proposed computation")}
-fn project_binding(s:&Interaction,goal:&Value)->Value{
+pub(super) fn project_binding(s:&Interaction,goal:&Value)->Value{
  let used=goal["body"]["nodes"].as_array().into_iter().flatten().filter_map(|n|n["capabilityDigest"].as_str()).collect::<BTreeSet<_>>();
  let pins=s.project_competence_catalog["capsulePins"].as_array().into_iter().flatten()
     .filter(|p|p["artifactDigest"].as_str().is_some_and(|d|used.contains(d))).cloned().collect::<Vec<_>>();
  let mut deps=pins.iter().flat_map(|p|p["sourceDependencies"].as_array().into_iter().flatten()).filter_map(Value::as_str).collect::<BTreeSet<_>>();
+ let mut local_pins=Vec::new();
+ for (name,cap)in s.discourse["nativeComputationSkillCatalog"].as_object().into_iter().flatten(){
+   if !cap["digest"].as_str().is_some_and(|id|used.contains(id)){continue;}let b=&cap["body"];
+   let roots=b["stages"].as_array().into_iter().flatten().filter_map(|r|r["sourceRoot"].as_str()).chain(b["creationSource"].as_str()).chain(b["derivedSkillSources"].as_array().into_iter().flatten().filter_map(Value::as_str)).collect::<BTreeSet<_>>();
+   deps.extend(roots.iter().copied());local_pins.push(json!({"localSkillName":name,"capsuleDigest":cap["digest"],"sourceDependencies":roots,"reviewedWorkAuthorityGranted":false}));
+ }
+
  deps.extend(goal["body"]["actualCompleteAcquiredRoleTransfers"].as_array().into_iter().flatten().flat_map(|r|r["body"]["actualReviewedHistoricalInterfaceHypothesis"]["body"]["actualSourceDisjointOriginalSupportWitnesses"].as_array().into_iter().flatten()).flat_map(|w|w["sourceDependencies"].as_array().into_iter().flatten().filter_map(Value::as_str)));
  deps.extend(goal["body"]["actualCompleteAcquiredRoleTransfers"].as_array().into_iter().flatten().flat_map(|r|r["body"]["actualAllProducerAndAdapterSourceDependencies"].as_array().into_iter().flatten().filter_map(Value::as_str)));
- json!({"selectedProjectCapsulePins":pins,"sourceDependencies":deps,"historicalValuesReused":false,"externalEffectsAuthorized":false})
+ json!({"selectedProjectCapsulePins":pins,"selectedLocalNativeCapsulePins":local_pins,"sourceDependencies":deps,"historicalValuesReused":false,"externalEffectsAuthorized":false})
 }
 fn plan(s:&mut Interaction,objective:&str,root:&str,analysis:Option<&Value>,confirmed:Option<&Value>,grant:&Value,c:&AtomicBool)->R<bool>{
+ let read_seed=compound::is_read_only(&s.meaning).then(||s.meaning.clone());
  let (observations,scopes)=actual_original_observations(s)?;let documents=s.evidence.explanatory_documents()?;
  let skills=project_competence_dialogue::skills(s);
  let has_sources=scopes.as_array().is_some_and(|a|!a.is_empty())||documents.as_array().is_some_and(|a|!a.is_empty());
@@ -127,7 +135,12 @@ fn plan(s:&mut Interaction,objective:&str,root:&str,analysis:Option<&Value>,conf
  let goal=&discovery["draft"];if !goal["body"].is_object(){return Ok(false);}
  let strong=source_relevant(goal);
  let directive=analysis.is_some_and(original_directive)||root!=s.source;
- let semantic=semantic_pure_candidate(goal);
+ let audit=&goal["body"]["independentOriginalObjectiveCoverageReview"];
+ let exact_read_role=read_seed.is_none()||strong&&goal["body"]["selectedGoal"]["selectionWitness"]["sharedLanguageCapabilityWitness"].as_array().is_some_and(|v|!v.is_empty())&&
+   audit["candidateKeptExactOriginalObjective"]==true&&audit["candidateUnrepresentedModifierSignals"].as_array().is_some_and(Vec::is_empty)&&
+   audit["obligationCoverage"].as_array().is_some_and(|rows|!rows.is_empty()&&rows.iter().all(|r|r["candidateTracePreservesPredicate"]==true&&r["candidateUnrepresentedArgumentSpans"].as_array().is_some_and(Vec::is_empty)));
+ let read_review=read_seed.is_some()&&!exact_read_role&&exact_pure_candidate(goal);
+ let semantic=semantic_pure_candidate(goal)||read_review;
  if goal["body"]["status"]!="review-source-derived-workflow"&&adaptive_concept_repair::answer(s,objective,root,analysis,&adaptive_repairs)?{if s.discourse[KEY]["body"]["originalObjective"]==objective&&s.discourse[KEY]["body"]["originalSource"]==root{clear(s);}return Ok(true);}
  if goal["body"]["status"]!="review-source-derived-workflow"&&principle_proof_plans::answer(s,objective,root,analysis,&composed_proofs)?{if s.discourse[KEY]["body"]["originalObjective"]==objective&&s.discourse[KEY]["body"]["originalSource"]==root{clear(s);}return Ok(true);}
  if goal["body"]["status"]!="review-source-derived-workflow"&&principle_inference_dialogue::answer(s,objective,root,analysis,&principle_checks,&observations)?{if s.discourse[KEY]["body"]["originalObjective"]==objective&&s.discourse[KEY]["body"]["originalSource"]==root{clear(s);}return Ok(true);}
@@ -153,14 +166,14 @@ fn plan(s:&mut Interaction,objective:&str,root:&str,analysis:Option<&Value>,conf
  // simply earns a new focused review.
  let repeated_observed_error=super::ordinary_goal_outcome::same_observed_error(s,goal)?;
  let recurrence=&goal["body"]["originalObservedTransitionRecurrence"];
- if !repeated_observed_error&&semantic&&(!strong||recurrence["requiresExactMeaningConfirmation"]==true||goal["body"]["actualAcquiredRoleTransferMeaningReviewRequired"]==true||multiple_scope_review_required(goal))&&!reviewed{
+ if !repeated_observed_error&&semantic&&(!strong||recurrence["requiresExactMeaningConfirmation"]==true||goal["body"]["actualAcquiredRoleTransferMeaningReviewRequired"]==true||multiple_scope_review_required(goal)||read_review)&&!reviewed{
    let binding=project_binding(s,goal);let mut roots=scopes.as_array().into_iter().flatten().filter_map(|r|r["sourceId"].as_str()).map(str::to_owned).collect::<BTreeSet<_>>();
    roots.extend(binding["sourceDependencies"].as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_owned));
    let body=json!({"originalObjective":objective,"originalSource":root,"originalObjectiveSha256":sha(objective),"exactPureSourceCandidateDigest":goal["digest"],"exactPureProjectCapsulePins":binding["selectedProjectCapsulePins"],"selectedOriginalSourcePins":source_review_pins,"sourceDependencies":roots,"originalObjectiveAnalysis":analysis,"historicalValuesRetained":false,"externalEffectsAuthorized":false});
    if !s.discourse.is_object(){s.discourse=json!({});}s.discourse[KEY]=json!({"body":body,"digest":sha(&body.to_string())});
    let role=goal["body"]["selectedGoal"]["outputPath"].as_str().unwrap_or("original result").rsplit('/').next().unwrap_or("original result").replace('~',"");
    s.meaning=json!({"act":"source-grounded-objective-discovery","composition":"ordinary-source-goal-meaning-review/1","utteranceSource":s.source,"operandSources":roots,"originalGoalSource":root});
-   s.answers=json!({"status":"source-grounded-original-computation-confirmation-required","actualNativeGoalPlan":discovery,"projectCompetenceBinding":binding,"exactSourceCandidateDigest":goal["digest"],"currentSourceScopeValidated":true,"externalEffectsAuthorized":false});
+   s.answers=json!({"status":"source-grounded-original-computation-confirmation-required","actualNativeGoalPlan":discovery,"actualOriginalAcceptedReadMeaning":read_seed,"projectCompetenceBinding":binding,"exactSourceCandidateDigest":goal["digest"],"currentSourceScopeValidated":true,"externalEffectsAuthorized":false});
    let reply=if multiple_scope_review_required(goal){
     let scopes=goal["body"]["selectedOriginalGoalScopes"].as_array().into_iter().flatten().map(|r|format!("{} → {}",r["actualOriginalScope"]["originalClause"].as_str().unwrap_or("original requirement"),r["outputPath"].as_str().unwrap_or("native result"))).collect::<Vec<_>>().join("; ");
     format!("I derived separate closed computations for your original objectives: {scopes}. Is that the intended set of results? Say ‘confirm the computation’ to run only this local graph.")
@@ -176,7 +189,7 @@ fn plan(s:&mut Interaction,objective:&str,root:&str,analysis:Option<&Value>,conf
  // Existing original-source authority is sufficient for a completely bound
  // local pure computation, not a signature, external read, mutation or new
  // interpretation of an unresolved constraint.
- if !repeated_observed_error&&(strong&&original_permitted_pure_plan(goal)||semantic&&reviewed&&exact_pure_candidate(goal))&&confirmed.is_none_or(|_|reviewed){
+ if !repeated_observed_error&&(strong&&original_permitted_pure_plan(goal)&&exact_read_role||semantic&&reviewed&&exact_pure_candidate(goal))&&confirmed.is_none_or(|_|reviewed){
   if reviewed{q["reviewedDraftDigest"]=goal["digest"].clone();}
   let compiled=goal_workflow_adapter::compile_reviewed_goal(&q,goal,c)?;
   let def=&compiled["definition"];
@@ -188,7 +201,7 @@ fn plan(s:&mut Interaction,objective:&str,root:&str,analysis:Option<&Value>,conf
    operands.insert(root.to_owned());
    s.meaning=json!({"act":"source-grounded-native-goal","composition":"ordinary-original-source-pure-goal/1","utteranceSource":s.source,"operandSources":operands});
    let profile=goal_learning_profile::candidate(s,goal,objective,root,&observations)?;
-   s.answers=json!({"status":"source-grounded-native-goal-running","selectedGoal":selected,"selectedOriginalGoalScopes":goal["body"]["selectedOriginalGoalScopes"],"actualMultiGoalOriginalInterpretationEstablished":goal["body"]["actualMultiGoalOriginalInterpretationEstablished"],"projectCompetenceBinding":binding,"actualGoalDraftDigest":goal["digest"],
+   s.answers=json!({"status":"source-grounded-native-goal-running","selectedGoal":selected,"selectedOriginalGoalScopes":goal["body"]["selectedOriginalGoalScopes"],"actualOriginalAcceptedReadMeaning":read_seed,"actualOriginalReadRoleInterpretationEstablished":exact_read_role||reviewed,"actualMultiGoalOriginalInterpretationEstablished":goal["body"]["actualMultiGoalOriginalInterpretationEstablished"],"projectCompetenceBinding":binding,"actualGoalDraftDigest":goal["digest"],
      "actualOriginalObjective":objective,"actualExactSemanticIntentConfirmation":reviewed,"originalFreshInputWitnesses":literal_witnesses,"valueFreeGoalProfileCandidate":profile,"sourcePrinciplePlanningChecks":principle_checks,"currentUnifiedNativeExperience":unified_experience,"sourceComposedPrincipleProofPlans":composed_proofs,"sourceAdaptiveConceptRepairs":adaptive_repairs,"retainedPrincipleCredibility":principle_credibility,"sourceStrategyPlanningChecks":strategy_checks,"externalEffectsAuthorized":false});
    clear(s);s.pending=Some(start["checkpoint"].clone());s.phase="project-competence-workflow".into();s.blocker=Value::Null;return Ok(true);
   }

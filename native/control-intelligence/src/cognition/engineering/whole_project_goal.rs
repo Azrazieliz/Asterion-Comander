@@ -77,7 +77,12 @@ pub(super) fn derive_original_requirement_graph(objective:&str,memory:u64,c:&Ato
 pub(super) fn direct_original_source_architecture(q:&Value,objective:&str,obligations:&Value,b:&mut Budget,c:&AtomicBool)->Result<Option<Value>,String>{
  if !super::original_source_architecture_dag::requested(q,objective){return Ok(None);}
  let(catalog,_)=source_catalog(q,b,c)?;
- super::original_source_architecture_dag::run(q,objective,obligations,&catalog.iter().map(|o|&o.port).collect::<Vec<_>>(),b,c)
+ original_source_architecture_with_opaque(q,objective,obligations,&catalog,b,c)
+}
+fn original_source_architecture_with_opaque(q:&Value,objective:&str,obligations:&Value,catalog:&[Owned],b:&mut Budget,c:&AtomicBool)->Result<Option<Value>,String>{
+ let actual=super::original_source_architecture_dag::run(q,objective,obligations,&catalog.iter().map(|o|&o.port).collect::<Vec<_>>(),b,c)?;
+ if actual.as_ref().is_some_and(|v|v["generatedFiles"].as_array().is_some_and(|f|!f.is_empty())){return Ok(actual);}
+ match super::original_source_architecture_dag::run_owned_source_opaque(q,objective,obligations,b,c){Ok(Some(mut candidate))=>{candidate["actualPriorNativeSourceArchitectureInvestigation"]=json!(actual);Ok(Some(candidate))},Ok(None)=>Ok(actual),Err(e)if e.starts_with("E_CANCELLED")||e.starts_with("E_INTEGRITY")=>Err(e),Err(_)=>Ok(actual)}
 }
 pub(super) fn direct_background_source_project(q:&Value,objective:&str,obligations:&Value,b:&mut Budget,c:&AtomicBool)->Result<Option<Value>,String>{
  if !super::plain_source_task_project::requested(q,objective){return Ok(None);}
@@ -285,7 +290,7 @@ pub(super) fn run(q:&Value,c:&AtomicBool)->Result<Value,String>{
  else if let Some(project)=if let Some(d)=&discovered_interaction{interaction_contract_discovery::synthesize(q,&objective,d,c)?}else{None}{if project["generatedFiles"].as_array().is_some_and(|a|!a.is_empty()){route_results.push(json!({"route":"discovered-original-interaction-constraints-native-program-invention","result":project}));}else{route_results.push(json!({"route":"discovered-original-interaction-constraints-native-program-invention","unresolved":project}));}}
  else if let Some(project)=executed_procedure_composition::run(q,&objective,&root,&requirement_graph["body"],&catalog,&mut budget,c)?{if project["generatedFiles"].as_array().is_some_and(|f|!f.is_empty()){route_results.push(json!({"route":"source-carrying-executed-procedure-composition","result":project}));}else{route_results.push(json!({"route":"source-carrying-executed-procedure-composition","unresolved":project}));}}
  else if let Some(project)=super::typed_program_source_lifting::run(q,&objective,&contract,&catalog.iter().map(|o|&o.port).collect::<Vec<_>>(),&mut budget,c)?{route_results.push(json!({"route":"actual-original-source-type-directed-language-transfer","result":project}));}
- else if let Some(project)=super::original_source_architecture_dag::run(q,&objective,&contract,&catalog.iter().map(|o|&o.port).collect::<Vec<_>>(),&mut budget,c)?{route_results.push(json!({"route":"original-source-backward-architectural-project","result":project}));}
+ else if let Some(project)=original_source_architecture_with_opaque(q,&objective,&contract,&catalog,&mut budget,c)?{route_results.push(json!({"route":"original-source-backward-architectural-project","result":project}));}
  else if let Some(project)=super::plain_source_task_project::run(q,&objective,&contract,&catalog.iter().map(|o|&o.port).collect::<Vec<_>>(),&mut budget,c)?{route_results.push(json!({"route":"original-source-background-task-project","result":project}));}
  else if let Some(project)=super::multi_resource_source_architecture::run(q,&objective,&contract,&mut budget,c)?{route_results.push(json!({"route":"plain-original-goal-direct-multi-resource-source-project","result":project}));}
  else if direct{let mut task=q.clone();task["operation"]=json!("cognition.engineering.project.construct_ordinary_source");match super::natural_source_project::run(&task,c){Ok(r)=>route_results.push(json!({"route":"direct-ordinary-source","result":r})),Err(e)if e.starts_with("E_RESOURCE")||e.starts_with("E_CANCELLED")=>return Err(e),Err(e)=>route_results.push(json!({"route":"direct-ordinary-source","unresolved":e}))}}

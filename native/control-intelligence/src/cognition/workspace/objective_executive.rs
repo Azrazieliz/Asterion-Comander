@@ -208,6 +208,21 @@ pub(super) fn local_proof_complete(s:&Interaction)->bool{
     // real completion witnesses, independent of frontier qualification.
     if s.meaning["act"]=="source-social-act"{let r=&a["socialAct"];return r["schema"]=="asterion.control.source-backed-social-act/1"&&r["originalUtterance"]==s.text&&r["sourceCoverage"]=="whole original phrase"&&!r["sourceEvidence"].is_null()&&r["externalEffectsAuthorized"]==false&&!s.responses.is_empty();}
     if s.meaning["act"]=="run-native-computation-skill"{let r=&a["execution"];return r["schema"]=="asterion.control.native-computation-skill-execution/1"&&r["state"]=="completed"&&r["executionEstablished"]==true&&r["stageReceipts"].as_array().is_some_and(|v|!v.is_empty())&&!r["results"].is_null()&&r["externalEffectsAuthorized"]==false;}
+    // A qualified original read can be fulfilled by an actual pure native
+    // computation selected through the shared acquired-skill agenda. Replay
+    // its exact result binding and source-scoped intent rather than trusting
+    // a generic computation-completed marker.
+    if matches!(s.meaning["act"].as_str(),Some("source-grounded-native-goal"|"project-learned-competence-goal"))&&a["actualOriginalAcceptedReadMeaning"].is_object(){
+        let execution=&a["actualNativeGraphExecution"];let selected=&a["selectedGoal"];let profile=&a["valueFreeGoalProfileCandidate"];let original=&profile["body"];
+        if !matches!(status,"source-grounded-native-goal-completed"|"project-competence-native-goal-completed")||!compound::is_read_only(&a["actualOriginalAcceptedReadMeaning"])||a["actualOriginalReadRoleInterpretationEstablished"]!=true||
+            a["actualObjectiveFulfillmentEstablished"]==false||execution["state"]!="completed"||execution["externalEffectsAuthorized"]!=false||profile["digest"]!=sha(&original.to_string())||
+            original["originalSource"]!=s.source||original["originalObjectiveSha256"]!=sha(&s.text)||original["originalGoalDraftDigest"]!=a["actualGoalDraftDigest"]||original["originalSelectedNode"]!=selected["node"]||original["selectedOutputRole"]!=selected["outputPath"]||original["selectedOutputShape"]!=selected["shape"]{return false;}
+        let(Some(node),Some(path))=(selected["node"].as_str(),selected["outputPath"].as_str())else{return false;};
+        let Some(node_output)=execution["outputs"].get(node)else{return false;};let Some(output)=node_output.pointer(path)else{return false;};
+        let receipts=execution["receipts"].as_array().into_iter().flatten().filter(|r|r["node"]==node&&r["kind"]=="native").collect::<Vec<_>>();
+        let [receipt]=receipts.as_slice()else{return false;};
+        return a["actualRequestedOutput"]==*output&&digest("control.hybrid-workflow.node-output",node_output).is_ok_and(|pin|receipt["outputDigest"]==pin)&&crate::cognition::native_skill::validate_observed_value(output,&selected["shape"],path).is_ok();
+    }
     if status=="attributed-rule-retained"{
         return s.meaning["act"]=="rule"&&a["source"]==s.source&&s.knowledge.rules.iter().any(|r|r.sources.contains(&s.source)&&json!(r.premises)==s.meaning["premises"]&&json!(r.conclusion)==s.meaning["conclusion"]);
     }
@@ -292,7 +307,8 @@ fn substantive_evidence(a:&Value)->bool{
         if actual_research_source_evidence(a)||nonempty(&a["actualOriginalPassages"])||nonempty(&a["conditionalSolutions"])||nonempty(&a["solutions"])||
             a["actualOriginalSourceObligationOutcomeLedger"]["actualOriginalSourceObligationOutcomes"].as_array().into_iter().flatten().any(|r|r["originalEvidenceDigests"].as_array().is_some_and(|p|!p.is_empty()))||
             nonempty(&a["execution"]["stageReceipts"])&&nonempty(&a["execution"]["results"])||
-            nonempty(&a["candidate"]["source"])||nonempty(&a["candidate"]["files"]){return true;}
+            nonempty(&a["candidate"]["source"])||nonempty(&a["candidate"]["files"])||
+            a["actualNativeGraphExecution"]["state"]=="completed"&&a["actualNativeGraphExecution"]["externalEffectsAuthorized"]==false&&nonempty(&a["actualNativeGraphExecution"]["receipts"])&&!a["actualRequestedOutput"].is_null(){return true;}
         for field in ["actualOriginalScopedContributions","actualPriorOriginalSourceContributions"]{
             for r in a[field].as_array().into_iter().flatten(){
                 if r["actualLocalProofComplete"]==true{return true;}if r["answers"].is_object(){pending.push(&r["answers"]);}

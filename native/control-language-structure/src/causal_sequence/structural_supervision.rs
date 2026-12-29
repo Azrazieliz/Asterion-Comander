@@ -7,6 +7,47 @@ use super::*;
 impl StructuralRoleTarget{pub(super) fn size(&self)->usize{self.original_text.len()+self.role.len()+32}}
 pub(super) fn validate_row(row:&Example)->Result<()> {let mut last=0;for r in &row.structural_roles{if r.byte_start<last||r.byte_start>=r.byte_end||row.text.get(r.byte_start..r.byte_end)!=Some(r.original_text.as_str())||r.role.is_empty()||r.role.len()>160{return Err("E_INTEGRITY: original structural role source span or identity".into());}last=r.byte_end;}Ok(())}
 pub(super) fn vocabulary(rows:&[Example],classes:usize)->Result<Vec<String>>{let mut labels=BTreeSet::new();for row in rows{validate_row(row)?;for r in &row.structural_roles{labels.insert(r.role.clone());}}if classes==0{return Ok(vec![]);}if labels.len()!=classes{return Err("E_INPUT: exact original fitting structural role class inventory differs from reviewed architecture".into());}Ok(labels.into_iter().collect())}
+ /// A new original fitting cohort may introduce roles never seen by the
+ /// incumbent. Preserve the union, even if the new cohort contains no
+ /// examples of a rare prior role. The exact approved extent remains a
+ /// physical resource condition, not a predefined semantic vocabulary.
+ pub(super) fn expanded_vocabulary(m:&Checkpoint,rows:&[Example],classes:usize)->Result<Vec<String>>{
+  let mut labels=m.role_labels.iter().cloned().collect::<BTreeSet<_>>();
+  for row in rows{validate_row(row)?;labels.extend(row.structural_roles.iter().map(|r|r.role.clone()));}
+  if labels.len()!=classes{return Err("E_INPUT: requested structural role extent must cover the exact incumbent and original fitting role union".into());}
+  Ok(labels.into_iter().collect())
+ }
+ pub(super) fn grow(m:&mut Checkpoint,labels:Vec<String>,memory:u64,work:&mut u64,c:&AtomicBool)->Result<Value>{
+  cancelled(c)?;let old_classes=m.role_labels.len();
+  if m.context_adapter.is_some()||m.context_expert.is_some()||m.quantized.is_some()||m.fit_cursor.is_some()||m.updates==0||labels.len()<=old_classes||labels.windows(2).any(|x|x[0]>=x[1])||labels.iter().any(|r|r.is_empty()||r.len()>160)||m.role_labels.iter().any(|r|labels.binary_search(r).is_err()){
+   return Err("E_SCOPE: complete exact numerical predecessor and strictly expanded original role union required".into());
+  }
+  m.valid(memory,*work,false)?;
+  let old_n=m.parameter_count();let d=m.config.width;let start=m.structural_role_offset();let old_bias=m.bias();
+  let mut config=m.config.clone();config.structural_role_classes=labels.len();let new_n=config.parameters(m.pieces.len())?;
+  let old_resident=(old_n as u64).saturating_mul(4).saturating_add(if m.config.adaptive_optimizer{adaptive_optimizer::extent(old_n)}else{0});
+  let new_memory=memory.checked_sub(old_resident).ok_or("E_RESOURCE: preserve complete native predecessor during structural expansion")?;
+  config.check_adaptive_fit(m.pieces.len(),new_memory,*work,0)?;
+  take_work(work,(old_n as u64).saturating_add(new_n as u64).saturating_mul(2))?;
+  let mut weights=vec![0.;new_n];let new_bias=new_n-m.pieces.len();
+  let mut segments=vec![(0,0,start)];
+  let mut retained_rows=0usize;
+  for (old_index,role) in m.role_labels.iter().enumerate(){cancelled(c)?;let new_index=labels.binary_search(role).map_err(|_|"E_INTEGRITY: rare predecessor role lost")?;
+   segments.push((start+old_index*d,start+new_index*d,d));
+   segments.push((start+old_classes*d+old_index,start+labels.len()*d+new_index,1));
+   retained_rows+=1;
+  }
+  segments.push((old_bias,new_bias,m.pieces.len()));segments.sort_by_key(|s|s.1);
+  let mut merged=Vec::<(usize,usize,usize)>::new();
+  for part in segments{if part.2==0{continue;}if let Some(last)=merged.last_mut(){if last.0+last.2==part.0&&last.1+last.2==part.1{last.2+=part.2;continue;}}merged.push(part);}
+  if merged.iter().map(|s|s.2).sum::<usize>()!=old_n{return Err("E_INTEGRITY: expanded structural mapping omitted incumbent coefficients".into());}
+  for &(old,new,count) in &merged{cancelled(c)?;weights[new..new+count].copy_from_slice(&m.weights[old..old+count]);}
+  let optimizer=m.optimizer_state.as_ref().map(|state|state.remap_whole_blocks(old_n,new_n,&merged));
+  let retained_blocks=optimizer.as_ref().map(AdaptiveOptimizerState::active_block_count).unwrap_or(0);
+  m.config=config;m.weights=weights;m.role_labels=labels;m.optimizer_state=optimizer;
+  m.valid(memory,*work,true)?;
+  Ok(json!({"state":"predecessor-preserving-structural-role-candidate","originalLearnedCoefficientsPreserved":old_n,"newStructuralCoefficients":new_n-old_n,"actualPriorStructuralRoleRowsPreserved":retained_rows,"actualNewUntrainedStructuralRoles":m.role_labels.len()-old_classes,"actualExactOptimizerHistoryBlocksRetained":retained_blocks,"sharedRepresentation":true,"actualNewRoleLearningEstablished":false,"independentAssessmentRequired":true,"priorValidatedRevisionUnchanged":true,"candidateActivated":false}))
+ }
 /// Exact byte-piece alignment. A role is supervised only at the actual final
 /// byte of its original token. If a merge spans a token boundary the unseen
 /// internal role stays unresolved rather than inventing a target position.

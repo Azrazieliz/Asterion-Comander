@@ -149,7 +149,7 @@ fn lexical_answer(s:&mut Interaction,intent:Value,bank:&mut control_language_str
 /// Read conceptual content only when the actual acquired structural speech
 /// force and nominal scope agree across independent source hypotheses.
 pub(super) fn conceptual(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<bool,String>{
- if !registered_utterance(&s.source)||!s.meaning.is_null()||!matches!(s.language.as_str(),"en"|"auto")||s.text.len()>1024{return Ok(false);}
+ if !live_expression_source(s,&s.source)||!s.meaning.is_null()||!matches!(s.language.as_str(),"en"|"auto")||s.text.len()>1024{return Ok(false);}
  let memory=grant["memoryBytes"].as_u64().unwrap_or(64<<20);if memory/2<control_language_structure::lexical_knowledge::minimum_verification_memory()?{return Ok(false);}
  let model=match control_language_structure::embedded::model(memory){Ok(m)=>m,Err(e)if e.starts_with("E_RESOURCE")=>return Ok(false),Err(e)=>return Err(e)};
  let graph=control_language_structure::analyze(model,&s.text,memory,cancel)?;let mut bank=control_language_structure::lexical_knowledge::Bank::new(memory/2);

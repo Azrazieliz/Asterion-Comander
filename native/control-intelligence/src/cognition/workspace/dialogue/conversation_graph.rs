@@ -169,7 +169,7 @@ fn foreign_read(s:&Interaction,language:&str,pack:&control_language_structure::m
  }Ok(result)
 }
 pub(super) fn begin_foreign(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<bool,String>{
- if !registered_utterance(&s.source)||!s.meaning.is_null(){return Ok(false);}
+ if !super::turn_synthesis::live_expression_source(s,&s.source)||!s.meaning.is_null(){return Ok(false);}
  let selection=automatic_language::candidates(s,grant)?;if selection.languages.is_empty(){return Ok(false);}
  let memory=grant["memoryBytes"].as_u64().unwrap_or(64<<20);if memory/4<control_language_structure::lexical_knowledge::minimum_verification_memory()?{return Ok(false);}
  let mut readings=BTreeMap::new();
@@ -187,12 +187,18 @@ pub(super) fn begin_foreign(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)-
    }
   }
  }
- if readings.len()!=1||automatic_language::english_source_conflict(s,&selection,grant,cancel)?{return Ok(false);}
+ if readings.is_empty()||automatic_language::english_source_conflict(s,&selection,grant,cancel)?{return Ok(false);}
+ if readings.len()>1{
+  let languages=readings.values().filter_map(|r|r["sourceLanguage"].as_str()).collect::<BTreeSet<_>>();
+  if languages.len()!=1{return Ok(false);}
+  let language=languages.into_iter().next().unwrap().to_owned();
+  return retain_ambiguity(s,readings.into_values().collect(),&language);
+ }
  let row=readings.into_values().next().unwrap();let language=row["sourceLanguage"].as_str().unwrap_or("en").to_owned();
  s.meaning=row["meaning"].clone();s.interpretations=json!([{"meaning":s.meaning,"sourceConversationWitness":row,"originalUtteranceSource":s.source}]);s.pending=None;s.phase="interpret".into();s.blocker=Value::Null;s.language=language;experience(s,"language.native-multilingual-matrix-content",1,Some(true),Value::Null);Ok(true)
 }
 pub(super) fn begin(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<bool,String>{
- if !registered_utterance(&s.source)||!s.meaning.is_null()||!matches!(s.language.as_str(),"en"|"auto"){return Ok(false);}
+ if !super::turn_synthesis::live_expression_source(s,&s.source)||!s.meaning.is_null()||!matches!(s.language.as_str(),"en"|"auto"){return Ok(false);}
  // Existing bare queries and ordinary assertions do not need a second
  // structure decode. Multi-clause/indirect speech has at least four tokens.
  if s.text.split_whitespace().count()<4{return Ok(false);}
@@ -216,13 +222,23 @@ pub(super) fn begin(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<
  // Distinct complete semantic queries are genuine ambiguity, not a
  // license to choose the highest-ranked dependency tree arbitrarily.
  if queries.len()>1{
-  let rows=queries.into_values().collect::<Vec<_>>();s.discourse["pendingConversationIntent"]=seal(json!({"source":s.source,"originalText":s.text,"alternatives":rows}))?;
-  let options=rows.iter().enumerate().map(|(i,r)|format!("{}. {}",i+1,r["meaning"]["atoms"])).collect::<Vec<_>>().join("\n");
-  s.meaning=json!({"act":"source-conversation-clarification","originalUtteranceSource":s.source,"originalScopePreserved":true});
-  s.responses.push(json!({"text":format!("I can read the subject of your question in more than one way. Which relationship did you mean?\n{options}")}));
-  reject(s,"source-conversation-intent-ambiguity",json!({"alternatives":rows,"originalScopePreserved":true}));return Ok(true);
+  return retain_ambiguity(s,queries.into_values().collect(),"en");
  }
  Ok(false)
+}
+/// Keep the original read-only content alternatives in their exact live
+/// lease as well as in ordinary retained conversation. A response number
+/// selects an actual original query, never a new assertion or action.
+fn retain_ambiguity(s:&mut Interaction,rows:Vec<Value>,language:&str)->Result<bool,String>{
+ if rows.len()<2||rows.iter().any(|r|r["meaning"]["act"]!="query"||r["meaning"]["originalUtteranceSource"]!=s.source){return Ok(false);}
+ let lease=s.evidence.source_packet_lease().map(str::to_owned);
+ if s.source.starts_with("transient:")&&lease.is_none(){return Ok(false);}
+ let options=rows.iter().enumerate().map(|(i,r)|format!("{}. {}",i+1,r["meaning"]["atoms"])).collect::<Vec<_>>().join("\n");
+ s.discourse["pendingConversationIntent"]=seal(json!({"source":s.source,"originalText":s.text,"originalTextSha256":asterion_store::persistence::hash(s.text.as_bytes()),"originalSourceLanguage":language,"liveSourcePacketLease":lease,"projectIdentity":super::super::meaning_context::project_identity(s),"alternatives":rows}))?;
+ let question=match language{"fr"=>"Je comprends votre question de plusieurs façons. Quelle relation voulez-vous dire ?","de"=>"Ich kann Ihre Frage auf mehrere Arten verstehen. Welche Beziehung meinen Sie?","ja"=>"質問には複数の解釈があります。どの関係を指していますか？",_=>"I can read your question in more than one way. Which relationship did you mean?"};
+ s.language=language.into();s.meaning=json!({"act":"source-conversation-clarification","originalUtteranceSource":s.source,"originalScopePreserved":true});
+ s.responses.push(json!({"text":format!("{question}\n{options}")}));
+ reject(s,"source-conversation-intent-ambiguity",json!({"alternatives":rows,"originalScopePreserved":true}));Ok(true)
 }
 /// Ordinary embedded explanation uses the same verified query witnesses and
 /// dependency nodes as other source reasoning, not a canned response.
@@ -234,11 +250,19 @@ pub(super) fn reply(s:&Interaction,grant:&Value,cancel:&AtomicBool)->Result<Opti
  for row in s.answers["solutions"].as_array().into_iter().flatten().take(6){for ev in row["evidence"].as_array().into_iter().flatten(){if let Some(id)=ev["belief"].as_str(){if let Some(slot)=s.knowledge.beliefs.iter().position(|b|b.as_ref().is_some_and(|b|b.id==id)){pending.push(slot);}}}}
  let mut support=vec![];while let Some(slot)=pending.pop(){if support.len()>=8||seen.len()>=32||cancel.load(Ordering::Acquire){break;}if !seen.insert(slot){continue;}let Some(b)=s.knowledge.beliefs.get(slot).and_then(Option::as_ref)else{continue;};if b.epistemic.conditional()||!b.valid.contains(s.time){continue;}
   pending.extend(b.parents.iter().copied());if targets.contains(&b.atom)||targets.iter().any(|a|a.opposite()==b.atom){continue;}
-  if let Some(text)=realize_scoped_leaf(s,&json!(b.atom),grant,cancel)?{support.push(json!({"text":text,"atom":b.atom,"sources":b.sources,"epistemic":b.epistemic}));}
+  let text=if matches!(s.language.as_str(),"fr"|"de"|"ja"){
+   surface_graph::realize_multilingual(s,&b.atom,grant,cancel)?.and_then(|row|row["text"].as_str().map(str::to_owned))
+  }else{realize_scoped_leaf(s,&json!(b.atom),grant,cancel)?};
+  if let Some(text)=text{support.push(json!({"text":text,"atom":b.atom,"sources":b.sources,"epistemic":b.epistemic}));}
  }
- if support.is_empty(){return Ok(Some(format!("{base} The current evidence supplies the relationship itself, but does not establish a separate underlying cause.")));}
- let combined=compositional_response::realize(s,&support,grant,cancel)?.map(|(text,_)|text).unwrap_or_else(||support.iter().filter_map(|r|r["text"].as_str()).collect::<Vec<_>>().join(" "));
- Ok(Some(format!("{base} Here is the supporting information: {combined} This establishes the source reasoning, not necessarily a causal mechanism.")))
+ let (unknown,intro,caveat)=match s.language.as_str(){
+  "fr"=>("Les éléments actuels établissent la relation elle-même, mais pas une cause distincte.","Voici les éléments qui étayent cette conclusion :","Ces éléments justifient le raisonnement, sans nécessairement établir un mécanisme causal."),
+  "de"=>("Die vorliegenden Belege stützen die Beziehung selbst, aber keine eigenständige Ursache.","Diese Informationen stützen die Schlussfolgerung:","Sie begründen die Schlussfolgerung, aber nicht unbedingt einen Kausalmechanismus."),
+  "ja"=>("現在の証拠は関係そのものを裏付けますが、別の原因までは特定できません。","この結論を裏付ける情報です。","これらは推論の根拠ですが、因果の仕組みを確定するとは限りません。"),
+  _=>("The current evidence supplies the relationship itself, but does not establish a separate underlying cause.","Here is the supporting information:","This establishes the source reasoning, not necessarily a causal mechanism.")};
+ if support.is_empty(){return Ok(Some(format!("{base} {unknown}")));}
+ let combined=if s.language=="en"{compositional_response::realize(s,&support,grant,cancel)?.map(|(text,_)|text)}else{None}.unwrap_or_else(||support.iter().filter_map(|r|r["text"].as_str()).collect::<Vec<_>>().join(" "));
+ Ok(Some(format!("{base} {intro} {combined} {caveat}")))
 }
 fn root_set(v:&Value)->BTreeSet<String>{
  let mut out=BTreeSet::new();let mut pending=vec![v];while let Some(v)=pending.pop(){match v{
@@ -270,12 +294,19 @@ pub(super) fn retained_proposition_groups(s:&Interaction)->Vec<Value>{let rows=e
  if row["actualAdmittedAct"].as_str().is_some_and(|v|v!="conversation-sequence"&&v!="source-proposition-discourse-query")&&id!=s.source{break;}}}selected}
 pub(super) fn retained_source_order(s:&Interaction)->Vec<String>{let mut seen=BTreeSet::new();entries(s).into_iter().filter_map(|r|r["originalSource"].as_str().map(str::to_owned)).filter(|source|seen.insert(source.clone())).collect()}
 pub(super) fn choose(s:&mut Interaction)->Result<bool,String>{
- let pending=s.discourse["pendingConversationIntent"].clone();if pending["digest"].as_str()!=pin(&pending).ok().as_deref(){return Ok(false);}let Some(source)=pending["source"].as_str().filter(|v|registered_utterance(v))else{return Ok(false);};let Some(rows)=pending["alternatives"].as_array()else{return Ok(false);};
+ let pending=s.discourse["pendingConversationIntent"].clone();if pending["digest"].as_str()!=pin(&pending).ok().as_deref(){return Ok(false);}
+ let Some(source)=pending["source"].as_str()else{return Ok(false);};
+ if !registered_utterance(source){
+  let Some(lease)=s.evidence.source_packet_lease()else{return Ok(false);};
+  let Some(original)=pending["originalText"].as_str()else{return Ok(false);};
+  if !super::turn_synthesis::live_expression_source(s,&s.source)||!source.starts_with("transient:")||!s.source.starts_with("transient:")||pending["liveSourcePacketLease"]!=lease||pending["projectIdentity"]!=json!(super::super::meaning_context::project_identity(s))||pending["originalTextSha256"]!=asterion_store::persistence::hash(original.as_bytes())||!entries(s).iter().any(|r|r["originalSource"]==source&&r["originalText"]==original){return Ok(false);}
+ }
+ let Some(rows)=pending["alternatives"].as_array()else{return Ok(false);};
  let raw=normalized(&s.text);if !raw.starts_with("option ")&&entries(s).first().is_none_or(|r|r["originalSource"]!=source){return Ok(false);}let n=raw.strip_prefix("option ").unwrap_or(&raw).parse::<usize>().ok().and_then(|n|n.checked_sub(1));let Some(row)=n.and_then(|n|rows.get(n))else{return Ok(false);};
  let mut meaning=row["meaning"].clone();let atoms=decode::<Vec<Atom>>(&meaning["atoms"],"selected conversational semantic content")?;for a in atoms{a.validate(false)?;}
  if meaning["act"]!="query"||meaning["originalUtteranceSource"]!=source{return Ok(false);}
  meaning["clarifiedBy"]=json!({"source":source,"choiceSource":s.source,"referenceSources":[source,s.source],"originalSourceText":pending["originalText"],"selectedAlternative":n});
- s.meaning=meaning;s.interpretations=json!([{"meaning":s.meaning,"sourceConversationWitness":row,"originalUtteranceSource":source}]);s.discourse.as_object_mut().map(|o|o.remove("pendingConversationIntent"));s.phase="interpret".into();s.pending=None;s.blocker=Value::Null;s.language="en".into();Ok(true)
+ s.meaning=meaning;s.interpretations=json!([{"meaning":s.meaning,"sourceConversationWitness":row,"originalUtteranceSource":source}]);s.discourse.as_object_mut().map(|o|o.remove("pendingConversationIntent"));s.phase="interpret".into();s.pending=None;s.blocker=Value::Null;let selected_language=pending["originalSourceLanguage"].as_str().filter(|v|matches!(*v,"en"|"fr"|"de"|"ja")).unwrap_or("en");if s.language=="auto"{s.language=selected_language.into();}Ok(true)
 }
 /// Keep actual source meaning even when complete downstream proofs are too
 /// large for a durable discourse row. A compact view retains exact original

@@ -12,6 +12,18 @@ pub(super) fn work_extent(n:usize,visited:u64)->u64{visited.saturating_mul(10).s
 impl AdaptiveOptimizerState{
  pub(super) fn new(n:usize)->Self{Self{mean_square:vec![0.;blocks(n)],active_updates:vec![0;blocks(n)]}}
  pub(super) fn valid(&self,n:usize)->bool{self.mean_square.len()==blocks(n)&&self.active_updates.len()==blocks(n)&&self.mean_square.iter().zip(&self.active_updates).all(|(&v,&k)|v.is_finite()&&v>=0.&&(k>0||v==0.))}
+ /// Transfer only exact whole blocks with identical coefficient membership.
+ /// A relocated, split, or newly introduced block has no comparable EMA.
+ pub(super) fn remap_whole_blocks(&self,old_n:usize,new_n:usize,segments:&[(usize,usize,usize)])->Self{
+  let mut out=Self::new(new_n);let mut segment=0usize;
+  for block in 0..blocks(new_n){let start=block*BLOCK_WIDTH;let len=BLOCK_WIDTH.min(new_n-start);
+   while segment<segments.len()&&segments[segment].1.saturating_add(segments[segment].2)<=start{segment+=1;}
+   let Some(&(old,new,count))=segments.get(segment)else{break;};
+   if start<new||start.saturating_add(len)>new.saturating_add(count){continue;}
+   let source=old+(start-new);if source%BLOCK_WIDTH!=0||source>=old_n||BLOCK_WIDTH.min(old_n-source)!=len{continue;}
+   let prior=source/BLOCK_WIDTH;out.mean_square[block]=self.mean_square[prior];out.active_updates[block]=self.active_updates[prior];
+  }out
+ }
  pub(super) fn active_block_count(&self)->usize{self.active_updates.iter().filter(|&&v|v>0).count()}
 }
 /// Compute an effective per-block update scale from the actual normalized

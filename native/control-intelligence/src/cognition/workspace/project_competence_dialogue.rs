@@ -76,7 +76,13 @@ pub(super) fn named_literals(text:&str,caps:&Value)->Result<(Value,Vec<Value>),S
 }
 pub(super) fn skills(s:&Interaction)->Value{
  let mut result=s.discourse["nativeComputationSkillCatalog"].as_object().cloned().unwrap_or_default();
- for(k,v)in s.project_competence_catalog["capsules"].as_object().into_iter().flatten(){result.insert(k.clone(),v.clone());}
+ for(k,v)in s.project_competence_catalog["capsules"].as_object().into_iter().flatten(){
+    if let Some(old)=result.get(k){if old["digest"]==v["digest"]{continue;}if let Some(pin)=v["digest"].as_str().filter(|v|v.len()==64&&v.bytes().all(|b|b.is_ascii_hexdigit())){
+        // A newly reviewed project mechanism never silently replaces a
+        // locally acquired mechanism just because its human name matches.
+        let alias=format!("project:{k}:{pin}");result.insert(alias,v.clone());
+    }}else{result.insert(k.clone(),v.clone());}
+ }
  Value::Object(result)
 }
 fn relevant(text:&str,caps:&Value)->Result<bool,String>{
@@ -94,11 +100,19 @@ fn relevant(text:&str,caps:&Value)->Result<bool,String>{
  }
  Ok(false)
 }
+/// Reconsider a genuine already interpreted read objective through the
+/// same local executable competence planner, even when its vocabulary does
+/// not match a hand-authored skill name. Pure source execution still needs
+/// complete typed original meaning or an explicit exact review.
+pub(super) fn read_objective(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<bool,String>{
+ if !s.objective_analysis_authorized||!s.plan.is_null()||!compound::is_read_only(&s.meaning)&&!super::objective_executive::actual_read_objective(s){return Ok(false);}
+ if skills(s).as_object().is_none_or(|v|v.is_empty()){return Ok(false);}
+ autonomous_goal_dialogue::review_current_ununderstood(s,grant,cancel)
+}
 pub(super) fn begin(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<bool,String>{
  if !s.meaning.is_null()||!s.objective_analysis_authorized{return Ok(false);}
- let project=&s.project_competence_catalog["capsules"];
- if project.as_object().is_none_or(|m|m.is_empty())||!relevant(&s.text,project)?{return Ok(false);}
  let all=skills(s);
+ if all.as_object().is_none_or(|m|m.is_empty())||!relevant(&s.text,&all)?{return Ok(false);}
  let (values,witnesses)=named_literals(&s.text,&all)?;
  let (observations,source_scopes)=autonomous_goal_dialogue::actual_original_observations(s)?;
  let profiles=goal_learning_profile::priors(s,&s.text,&observations,&all);
@@ -124,9 +138,9 @@ pub(super) fn begin(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<
  }
  if result["state"]!="hybrid-workflow-constructed"&&autonomous_goal_dialogue::semantic_pure_candidate(&draft)&&autonomous_goal_dialogue::review_current_ununderstood(s,grant,cancel)?{return Ok(true);}
  let selected=body["selectedGoal"].clone();
- let binding=json!({"project":s.project_competence_catalog["project"],"selectedProjectCapsulePins":s.project_competence_catalog["capsulePins"],
-     "sourceDependencies":s.project_competence_catalog["sourceDependencies"],"originalFreshInputWitnesses":witnesses,
-     "actualPriorCompetenceQualificationReused":true,"historicalValuesReused":false,"externalEffectsAuthorized":false});
+ let mut binding=autonomous_goal_dialogue::project_binding(s,&draft);
+ binding["project"]=s.project_competence_catalog["project"].clone();binding["originalFreshInputWitnesses"]=json!(witnesses);
+ binding["actualPriorCompetenceQualificationReused"]=json!(true);
  let mut operands=body["inputBindings"].as_array().into_iter().flatten().filter_map(|b|b["source"]["sourceId"].as_str()).map(str::to_owned).collect::<BTreeSet<_>>();
  operands.extend(binding["sourceDependencies"].as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_owned));operands.insert(s.source.clone());
  s.meaning=json!({"act":"project-learned-competence-goal","composition":"source-qualified-native-project-goal/1","utteranceSource":s.source,

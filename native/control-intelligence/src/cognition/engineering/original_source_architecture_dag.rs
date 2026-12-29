@@ -191,3 +191,78 @@ pub(super) fn run(q:&Value,objective:&str,obligations:&Value,ports:&[&Port],b:&m
  }}
  result["state"]=json!("native-original-source-backward-architecture-project-generated-runtime-unverified");result["actualChosenTypedSourceArchitecture"]=plan_value(&p);if source_modules["actualLinkedTypedArchitectureProgram"].is_object(){result["program"]=source_modules["actualLinkedTypedArchitectureProgram"].clone();result["derivedPublicInputInterface"]=source_modules["actualDerivedPublicInputInterface"].clone();result["derivedPublicOutputInterface"]=source_modules["actualDerivedPublicOutputInterface"].clone();result["actualOrdinaryTargetEntry"]=source_modules["actualOrdinaryTargetEntry"].clone();result["actualDirectSourceModules"]=source_modules["actualOriginalSourceRoleBindings"].clone();result["actualDerivedOrdinaryTargetSourceComposition"]=source_modules;}else{result["actualDirectSourceModules"]=source_modules;}result["actualDerivedIndependentTopologicalLevels"]=json!(layers);result["actualDurableLocalWorkerArchitecture"]=json!(intent.durable);result["actualConcurrentIndependentBranchesEmitted"]=json!(intent.concurrent&&layers.iter().any(|l|l.len()>1));result["generatedFiles"]=json!(files);result["frozenCandidateDigest"]=json!(frozen);result["targetLanguage"]=json!(target);result["nativeIndependentOriginalSourceArchitectureObservations"]=json!(observations);result["actualGeneratedSourceRuntimeObserved"]=json!(false);result["receipt"]=b.receipt();Ok(Some(result))
 }
+
+/// Original typed declarations can establish dependency/ABI hypotheses even
+/// when their implementation cannot be interpreted internally. Compose a
+/// directly importable source project without claiming the behavior, purity,
+/// effect authority or runtime binding of these original opaque mechanisms.
+/// This path preserves the entire exact reviewed source inventory and emits
+/// an actual new source coordinator, not a simulator of unknown bodies.
+pub(super) fn run_owned_source_opaque(q:&Value,objective:&str,obligations:&Value,b:&mut Budget,c:&AtomicBool)->Result<Option<Value>,String>{
+ if !requested(q,objective){return Ok(None);}
+ let target=q["targetLanguage"].as_str().unwrap_or("python");if !matches!(target,"python"|"java"){return Ok(None);}
+ let Some(repos)=q["reviewedSourceRepositories"].as_array()else{return Ok(None);};
+ let mut candidates=Vec::<Port>::new();let mut originals=BTreeMap::<String,Value>::new();let mut source_membership=BTreeMap::<String,String>::new();
+ for repo in repos{
+  let root=nonempty(repo,"sourceRoot")?;let snapshot=&repo["snapshot"];
+  let (rows,_,snapshot_pin)=super::repository::snapshot_index_identity(snapshot,c)?;
+  for(path,row)in rows{let source=row["source"].as_str().ok_or("E_INTEGRITY: exact reviewed opaque source bytes")?;let sha=hash(source);if originals.get(&path).is_some_and(|prior|prior["sha256"]!=sha){return Ok(None);}
+   originals.entry(path.clone()).or_insert_with(||json!({"path":path,"source":source,"sha256":sha}));source_membership.insert(path,root.clone());}
+  let declarations=match super::source_port_inventory::declarations(snapshot,&q["grant"],b,c){Ok(v)=>v,Err(e)if e.starts_with("E_CANCELLED")||e.starts_with("E_INTEGRITY")=>return Err(e),Err(_)=>continue};
+  for d in declarations.into_iter().filter(|d|d.language==target){
+   if c.load(Ordering::Acquire){return Err("E_CANCELLED: original opaque source declaration architecture".into());}
+   if d.indexed["declaredValueSignature"]["schema"]=="asterion.control.python-source-inferred-value-signature/1"{continue;}
+   let Some(signature)=super::source_port_inventory::declared_from_source(snapshot,&d,&q["grant"],b,c)?else{continue;};
+   let path=nonempty(&d.entry,"path")?;let original=originals.get(&path).ok_or("E_INTEGRITY: original opaque source ownership missing")?;
+   let symbol=nonempty(&d.entry,"symbol")?;
+   let valid_name=|s:&str|{let mut chars=s.chars();chars.next().is_some_and(|v|v=='_'||v.is_ascii_alphabetic())&&chars.all(|v|v=='_'||v.is_ascii_alphanumeric())};
+   if !valid_name(&symbol){continue;}
+   if target=="python"{
+    let Some(module)=d.entry["module"].as_str().filter(|s|s.split('.').all(valid_name))else{continue;};
+    let canonical=module.replace('.',"/");if path!=format!("{canonical}.py")&&path!=format!("{canonical}/__init__.py"){continue;}
+   }else{
+    let Some(owner)=d.entry["type"].as_str().filter(|s|s.split('.').all(valid_name))else{continue;};
+    let source=original["source"].as_str().unwrap_or("");let Some(start)=d.indexed["sourceSpan"][0].as_u64().and_then(|v|usize::try_from(v).ok())else{continue;};let Some(before)=source.get(..start)else{continue;};
+    // Java source metadata admits exactly static typed methods. Access
+    // remains unresolved unless the original declaration expressly exposes
+    // this role; do not generate reflection or access-modifier changes.
+    let prefix=before.rsplit(['{','}',';']).next().unwrap_or("");
+    let tail=source.get(start..).unwrap_or("").split('(').next().unwrap_or("");
+    let declaration=format!("{prefix} {tail}");if !declaration.split_whitespace().any(|w|w=="public")||owner.is_empty(){continue;}
+   }
+   let shape=&signature["inputProjection"]["shape"];let Some(fields)=shape["fields"].as_object()else{continue;};
+   let Some(params)=d.indexed["declaredValueSignature"]["parameters"].as_array().and_then(|rows|rows.iter().map(|r|r["name"].as_str().or_else(||r.as_str()).map(str::to_owned)).collect::<Option<Vec<_>>>())else{continue;};
+   if params.len()!=fields.len()||params.iter().collect::<BTreeSet<_>>().len()!=params.len()||params.iter().any(|k|!fields.contains_key(k)){continue;}
+   let identity=digest("control.exact-typed-original-opaque-source-role",&json!({"root":root,"snapshot":snapshot_pin,"entry":d.entry,"signature":signature,"sourceSha256":original["sha256"]}))?;
+   candidates.push(Port{declaration:d,signature,program:Value::Null,program_digest:identity,actual_source_binding:json!({"originalSourceRoot":root,"originalSourceSnapshotDigest":snapshot_pin,"actualOriginalSourceSha256":original["sha256"],"originalEntryBinding":{"parameters":params},"actualOriginalSourceBodyNotLowered":true,"actualOriginalSourceEffectSemanticsUnresolved":true})});
+  }
+ }
+ if candidates.len()<2{return Ok(None);}
+ let ports=candidates.iter().collect::<Vec<_>>();let Ok(intent)=infer_intent(objective,&ports)else{return Ok(None);};
+ if intent.concurrent||intent.durable{return Ok(None);}
+ let cap=q["grant"]["maxArchitectureSearchSteps"].as_u64().unwrap_or(8192).clamp(128,32768)as usize;
+ let mut planner=Planner{ports:&ports,intent:&intent,b,c,work:0,max:cap,truncated:false};let mut plans=planner.search()?;let truncated=planner.truncated;drop(planner);
+ if truncated||plans.len()!=1{return Ok(Some(json!({"schema":"asterion.control.original-opaque-source-architecture/1","originalObjective":objective,"state":"native-original-opaque-source-architecture-unresolved","counterfactualTypedArchitectures":plans.iter().map(plan_value).collect::<Vec<_>>(),"actualOriginalArchitectureSearchTruncated":truncated,"actualWholeOriginalObjectiveFulfillmentEstablished":false,"externalEffectsAuthorized":false,"publicationAuthorized":false}))); }
+ let plan=plans.pop().unwrap();if plan.nodes.len()<2{return Ok(None);}let layers=levels(&plan)?;
+ let mut source=String::new();let mut evidence=Vec::new();
+ if target=="python"{source.push_str("import json\n");for i in plan.nodes.keys(){let p=ports[*i];source.push_str(&format!("from {} import {} as source_{i}\n",nonempty(&p.declaration.entry,"module")?,nonempty(&p.declaration.entry,"symbol")?));}source.push_str("\ndef run(payload):\n");}
+ else{source.push_str("import java.util.*;\npublic final class OriginalSourceArchitecture {\n public static Map<String,Object> run(Map<String,Object> payload) {\n");}
+ for layer in &layers{for i in layer{let p=ports[*i];let parameters=p.actual_source_binding["originalEntryBinding"]["parameters"].as_array().ok_or("E_INTEGRITY: exact original opaque source parameter order")?;
+  let arguments=parameters.iter().map(|name|{let key=name.as_str().ok_or("E_INTEGRITY: original parameter identity")?;let from=plan.nodes[i].get(key).ok_or("E_INTEGRITY: original parameter connection")?;
+   if target=="python"{Ok(match from{From::Public(k)=>format!("payload[{}]",py(k)),From::Source(j,k)=>if k.is_empty(){format!("stage_{j}")}else{format!("stage_{j}[{}]",py(k))}})}
+   else{let ty=p.declaration.indexed["declaredValueSignature"]["parameters"].as_array().into_iter().flatten().find(|r|r["name"]==key).and_then(|r|r["type"].as_str()).ok_or("E_TYPE: original Java parameter type")?;
+    let expression=match from{From::Public(k)=>{let item=format!("payload.get({})",py(k));match ty{"int"=>format!("((Integer){item}).intValue()"),"boolean"=>format!("((Boolean){item}).booleanValue()"),"String"=>format!("(String){item}"),_=>return Err("E_UNSUPPORTED: opaque Java parameter ABI".into())}},From::Source(j,k)if k.is_empty()=>format!("stage_{j}"),_=>return Err("E_UNSUPPORTED: opaque Java aggregate projection ABI".into())};Ok(expression)}
+  }).collect::<Result<Vec<_>,String>>()?.join(", ");
+  if target=="python"{source.push_str(&format!("    stage_{i} = source_{i}({arguments})\n"));}
+  else{let ty=p.declaration.indexed["declaredValueSignature"]["returnType"].as_str().filter(|s|matches!(*s,"int"|"boolean"|"String")).ok_or("E_UNSUPPORTED: opaque Java result ABI")?;source.push_str(&format!("  {ty} stage_{i} = {}.{}({arguments});\n",nonempty(&p.declaration.entry,"type")?,nonempty(&p.declaration.entry,"symbol")?));}
+  evidence.push(json!({"actualOriginalSourceRoleIndex":i,"exactOriginalTypedDeclaration":p.declaration.entry,"actualOriginalSignature":p.signature,"actualOriginalSourceIdentity":p.actual_source_binding,"actualDerivedDependencyBindings":plan.nodes[i].iter().map(|(key,value)|(key,binding(value))).collect::<BTreeMap<_,_>>() }));
+ }}
+ if target=="python"{let outputs=plan.outputs.iter().map(|(name,from)|match from{From::Source(i,k)=>Ok(format!("{}: {}",py(name),if k.is_empty(){format!("stage_{i}")}else{format!("stage_{i}[{}]",py(k))})),_=>Err("E_INTEGRITY: original opaque result requires source producer".to_owned())}).collect::<Result<Vec<_>,String>>()?.join(", ");source.push_str(&format!("    return {{{outputs}}}\n"));}
+ else{source.push_str("  Map<String,Object> result = new LinkedHashMap<>();\n");for(name,from)in &plan.outputs{let From::Source(i,k)=from else{return Err("E_INTEGRITY: opaque Java output producer".into());};if !k.is_empty(){return Ok(None);}source.push_str(&format!("  result.put({}, stage_{i});\n",py(name)));}source.push_str("  return result;\n }\n}\n");}
+ let generated_path=if target=="python"{"original_source_architecture.py"}else{"OriginalSourceArchitecture.java"};if originals.contains_key(generated_path){return Ok(None);}
+ let source_hash=hash(&source);originals.insert(generated_path.into(),json!({"path":generated_path,"source":source,"sha256":source_hash}));
+ let files=originals.into_values().collect::<Vec<_>>();let input=json!({"kind":"record","fields":plan.public,"additional":false});let output=json!({"kind":"record","fields":plan.outputs.iter().map(|(name,v)|Ok((name.clone(),source_shape(&ports,v)?))).collect::<Result<BTreeMap<_,_>,String>>()?,"additional":false});
+ let frozen=digest("control.original-opaque-native-source-architecture",&json!({"objective":objective,"sourceRoles":evidence,"sourceManifest":files.iter().map(|f|json!({"path":f["path"],"sha256":f["sha256"]})).collect::<Vec<_>>() }))?;
+ let result=json!({"schema":"asterion.control.original-opaque-source-architecture/1","state":"native-original-opaque-source-architecture-candidate-unverified","originalObjective":objective,"originalObligationContract":obligations,"targetLanguage":target,"actualChosenTypedSourceArchitecture":plan_value(&plan),"actualOriginalOpaqueSourceRoleBindings":evidence,"actualSelectedOriginalSourceMembership":source_membership,"actualGeneratedCoordinatorPath":generated_path,"generatedFiles":files,"derivedPublicInputInterface":input,"derivedPublicOutputInterface":output,"frozenCandidateDigest":frozen,"actualOriginalSourceBodiesRetainedUnchanged":true,"actualNativeInterpreterRequiredForSourceComposition":false,"actualOriginalRuntimeBehaviorAndEffectsUnresolved":true,"actualOriginalOpaqueSourceEffectReviewRequiredBeforeExecution":true,"actualHostCompilationEstablished":false,"actualIndependentOriginalBehaviorEstablished":false,"actualWholeOriginalObjectiveFulfillmentEstablished":false,"productionActivationAuthorized":false,"publicationAuthorized":false,"externalEffectsAuthorized":false});
+ b.memory(&result)?;Ok(Some(result))
+}

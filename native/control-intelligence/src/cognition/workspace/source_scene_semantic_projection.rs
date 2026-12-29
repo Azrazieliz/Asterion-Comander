@@ -345,6 +345,29 @@ fn semantic_claims(scene:&Value,names:&BTreeMap<String,NamedRole>,roots:&BTreeSe
         add(all,Claim{class,atom:projected,role_ids:participants,relations,worlds:compatible,refs:dedup(refs),original,counter:!contrary.is_empty(),strength});
     }Ok(())
 }
+/// A directly observed conditional native proposition can answer any
+/// precisely bound original native goal, without requiring a second
+/// specialist caption or a fabricated derived rule. Revalidate exact
+/// clause, argument structure, role occurrence and observed-source proof.
+fn exact_goal_matches(relevance:&Value,cl:&Clause)->Vec<Value>{
+ relevance["actualConditionalGoalArgumentMatches"].as_array().into_iter().flatten().filter(|r|{
+  let goal=&r["actualOriginalNativeGoalClauseWitness"];
+  goal["actualOriginalNativeGoalClauseSpan"]==json!([cl.start,cl.end])&&cl.native["atoms"].as_array().into_iter().flatten().any(|a|a==&goal["actualOriginalNativeGoalClauseAtom"])&&r["actualNativeGoalPredicateArityMatch"]==true&&r["actualIncompatibleNativeArgumentCount"]==0&&r["actualUnresolvedSourceGoalReferentCount"]==0&&r["actualCurrentGoalProofPriority"].as_u64().unwrap_or(0)>=1000
+ }).cloned().collect()
+}
+fn direct_goal_claims(scene:&Value,cl:&Clause,roots:&BTreeSet<String>,all_roots:&BTreeSet<String>,all:&mut BTreeMap<String,Claim>,c:&AtomicBool)->Result<(),String>{
+ for w in scene["actualSourceConditionedHigherOrderReasoning"]["actualConditionalSourceWorldProofs"].as_array().into_iter().flatten(){let Some(wid)=w["actualConditionalSceneInterpretationId"].as_str()else{continue;};
+  for p in w["actualCurrentGoalConditionedNativePremiseProofs"].as_array().into_iter().flatten(){stopped(c)?;if p["actualOriginalCurrentGoalNativePremise"]!=true||p["actualGoalConditionedPremiseNotNativeRuleConclusionOrWorldFact"]!=true{continue;}let a=&p["actualConditionalInferredAtom"];let Some(pred)=a["predicate"].as_str().filter(|p|safe(p))else{continue};if pred.starts_with("event_"){continue;}
+   let matches=exact_goal_matches(&p["actualExactOriginalGoalProofActivation"],cl);if matches.is_empty(){continue;}
+   let mut actual=BTreeSet::new();ids_from(&a["arguments"],scene,roots,&mut actual);if actual.is_empty()||actual!=strings(&p["actualBoundSourceOccurrenceIds"]){continue;}
+   let witness=&p["actualOriginalSourceConditionedPremiseWitness"];let refs=&witness["actualSourceFactReferences"];if witness["notAdmittedWorldFact"]!=true||!supports(refs,all_roots){continue;}
+   let proof_roots=strings(&p["actualOriginalProofSourceRoots"]);if proof_roots.is_empty()||!proof_roots.is_subset(all_roots){continue;}
+   let mut relations=BTreeSet::new();let canonical=&witness["actualCanonicalSceneWitness"];for k in ["actualSceneRelationId","actualOriginalSourceRelationId"]{if let Some(id)=canonical[k].as_str().filter(|id|scene["relations"][*id].is_object()){relations.insert(id.to_owned());}}if !relations_valid(&relations,scene,roots){continue;}
+   let original=vec![json!({"actualOriginalNativeSourcePremiseBeliefId":p["actualConditionalNativeProofBeliefId"],"actualOriginalSourcePremiseDigest":hash(p),"actualOriginalNativeGoalExactStructuralMatches":matches,"actualOriginalProofSourceRoots":proof_roots,"actualCanonicalSceneWitness":canonical})];
+   add(all,Claim{class:"native-goal-bound-observed-source-premise",atom:a.clone(),role_ids:actual,relations,worlds:BTreeSet::from([wid.into()]),refs:source_refs(refs,all_roots),original,counter:false,strength:10});
+  }
+ }Ok(())
+}
 fn infer_claims(scene:&Value,roots:&BTreeSet<String>,all_roots:&BTreeSet<String>,all:&mut BTreeMap<String,Claim>,c:&AtomicBool)->Result<(),String>{
     for w in scene["actualSourceConditionedHigherOrderReasoning"]["actualConditionalSourceWorldProofs"].as_array().into_iter().flatten(){let Some(wid)=w["actualConditionalSceneInterpretationId"].as_str()else{continue;};
         for proof in w["actualConditionalHigherOrderConclusions"].as_array().into_iter().flatten(){stopped(c)?;let atom=&proof["actualConditionalInferredAtom"];let Some(pred)=atom["predicate"].as_str().filter(|v|safe(v))else{continue;};
@@ -632,7 +655,7 @@ fn visual_group_claims(scene:&Value,names:&BTreeMap<String,NamedRole>,roots:&BTr
  }Ok(())
 }
 fn mention_atom(v:&Value,scene:&Value,names:&BTreeMap<String,NamedRole>,worlds:&BTreeSet<String>)->Option<String>{
-    match v{Value::String(s)=>{if names.contains_key(s){Some(reference(scene,names,s,worlds))}else if safe(s){Some(surface_name(s))}else{None}},Value::Number(n)=>Some(n.to_string()),Value::Bool(b)=>Some(b.to_string()),Value::Array(a)=>a.iter().map(|x|mention_atom(x,scene,names,worlds)).collect::<Option<Vec<_>>>().map(|v|v.join(", ")),_=>None}
+    match v{Value::String(s)=>{if names.contains_key(s){Some(reference(scene,names,s,worlds))}else if safe(s){Some(surface_name(s))}else{None}},Value::Number(n)=>Some(n.to_string()),Value::Bool(b)=>Some(b.to_string()),Value::Array(a)=>a.iter().map(|x|mention_atom(x,scene,names,worlds)).collect::<Option<Vec<_>>>().map(|v|v.join(", ")),Value::Object(o)=>o.iter().map(|(k,x)|Some(format!("{}: {}",surface_name(k),mention_atom(x,scene,names,worlds)?))).collect::<Option<Vec<_>>>().map(|v|v.join("; ")),_=>None}
 }
 fn render_atom(a:&Value,scene:&Value,names:&BTreeMap<String,NamedRole>,worlds:&BTreeSet<String>)->Option<String>{
     let p=surface_name(a["predicate"].as_str()?);let args=a["arguments"].as_array()?.iter().map(|v|mention_atom(v,scene,names,worlds)).collect::<Option<Vec<_>>>()?;
@@ -705,6 +728,7 @@ fn render_claim(q:&Claim,scene:&Value,names:&BTreeMap<String,NamedRole>,worlds:&
             "unresolved-source-semantic-alternative"=>"A source-derived but unresolved possibility is",
             "acquired-native-source-inference"=>"Conditional on the source reading, independently acquired knowledge supports",
             "source-structural-inference"=>"The admitted source structure conditionally supports",
+            "native-goal-bound-observed-source-premise"=>"The original source directly supports the conditional reading",
             "learned-source-property"=>"An independently acquired source-property model conditionally supports",
             _=>return None};let mut t=format!("{intro} {body}.");
             if explain&&class=="acquired-native-source-inference"{let premises=q.original.iter().filter_map(|p|render_atom(&p["actualOriginalPremiseAtom"],scene,names,world)).filter(|v|v!=&body).take(2).collect::<Vec<_>>();if !premises.is_empty(){t.push_str(&format!(" This inference uses {}.",premises.join("; ")));}}
@@ -742,7 +766,7 @@ fn redundant_local(q:&Claim,prior:&[&Claim],scene:&Value)->bool{
     prior.iter().any(|x|x.class==q.class&&x.atom["arguments"][1]==q.atom["arguments"][1]&&x.role_ids.first().is_some_and(|r|near(&scene["occurrences"][r],&scene["occurrences"][id])))
 }
 fn native_goal_hits(q:&Claim,cl:&Clause)->usize{
-    let predicate=normalized(q.predicate());let families=if matches!(q.class,"source-temporal-role-state-comparison"|"source-hierarchical-context-recurrence"){q.atom["arguments"][0].as_str().into_iter().collect::<Vec<_>>()}else if q.class=="source-multirole-configuration-transition"{q.atom["arguments"][1].as_array().into_iter().flatten().filter_map(|r|r[0].as_str()).collect()}else{vec![]};let contained=families.iter().flat_map(|v|std::iter::once(normalized(v)).chain(crate::cognition::workspace::visual_context_graph::source_observation_relation_semantics::state_predicates(v).iter().map(|p|normalized(p)))).collect::<BTreeSet<_>>();cl.native["atoms"].as_array().into_iter().flatten().filter(|a|a["predicate"].as_str().is_some_and(|v|{let v=normalized(v);v==predicate||contained.contains(&v)})).count()+usize::from(matches!(q.class,"source-temporal-role-state-comparison"|"source-multirole-configuration-transition"|"source-hierarchical-context-recurrence"|"source-comparative-visual-organization-style"|"source-goal-conditioned-visual-organization")&&cl.qualified.contains_key(&Need::Compare))
+    let exact=q.original.iter().flat_map(|r|r["actualOriginalNativeGoalExactStructuralMatches"].as_array().into_iter().flatten()).filter(|r|r["actualOriginalNativeGoalClauseWitness"]["actualOriginalNativeGoalClauseSpan"]==json!([cl.start,cl.end])).count();if exact>0{return exact.saturating_add(2);}let predicate=normalized(q.predicate());let families=if matches!(q.class,"source-temporal-role-state-comparison"|"source-hierarchical-context-recurrence"){q.atom["arguments"][0].as_str().into_iter().collect::<Vec<_>>()}else if q.class=="source-multirole-configuration-transition"{q.atom["arguments"][1].as_array().into_iter().flatten().filter_map(|r|r[0].as_str()).collect()}else{vec![]};let contained=families.iter().flat_map(|v|std::iter::once(normalized(v)).chain(crate::cognition::workspace::visual_context_graph::source_observation_relation_semantics::state_predicates(v).iter().map(|p|normalized(p)))).collect::<BTreeSet<_>>();cl.native["atoms"].as_array().into_iter().flatten().filter(|a|a["predicate"].as_str().is_some_and(|v|{let v=normalized(v);v==predicate||contained.contains(&v)})).count()+usize::from(matches!(q.class,"source-temporal-role-state-comparison"|"source-multirole-configuration-transition"|"source-hierarchical-context-recurrence"|"source-comparative-visual-organization-style"|"source-goal-conditioned-visual-organization")&&cl.qualified.contains_key(&Need::Compare))
 }
 fn coverage_score(q:&Claim,cl:&Clause,scene:&Value,names:&BTreeMap<String,NamedRole>,focus:&BTreeSet<String>,relevant:&BTreeSet<String>,covered:&BTreeSet<String>,classes:&BTreeSet<&str>,scopes:&BTreeSet<String>)->(usize,usize,usize,usize,usize){
     let goal=native_goal_hits(q,cl);let matches=q.role_ids.intersection(focus).count();let linked=q.role_ids.intersection(relevant).count();let fresh=q.role_ids.difference(covered).count();
@@ -756,7 +780,7 @@ fn coverage_score(q:&Claim,cl:&Clause,scene:&Value,names:&BTreeMap<String,NamedR
 pub(super) fn answer(s:&Interaction,scene:&Value,cl:&Clause,roots:&BTreeSet<String>,all_roots:&BTreeSet<String>,focus:&BTreeSet<String>,relevant:&BTreeSet<String>,grant:&Value,c:&AtomicBool)->Result<Option<(Value,String)>,String>{
     let (names,worlds)=name_index(scene,roots,all_roots,c)?;if names.is_empty(){return Ok(None);}
     let mut all=BTreeMap::<String,Claim>::new();
-    event_claims(scene,roots,all_roots,&mut all,c)?;semantic_claims(scene,&names,roots,&mut all,c)?;infer_claims(scene,roots,all_roots,&mut all,c)?;
+    event_claims(scene,roots,all_roots,&mut all,c)?;direct_goal_claims(scene,cl,roots,all_roots,&mut all,c)?;semantic_claims(scene,&names,roots,&mut all,c)?;infer_claims(scene,roots,all_roots,&mut all,c)?;
     composed_paths(scene,&names,roots,&mut all,c)?;visual_group_claims(scene,&names,roots,&mut all,c)?;hierarchical_claims(scene,&names,roots,&mut all,c)?;topology_claims(scene,&names,roots,&mut all,c)?;unlocalized_context_claims(scene,&names,roots,&mut all,c)?;contextual_claims(scene,&names,roots,&mut all,c)?;attachment_claims(scene,&names,roots,&mut all,c)?;local_claims(scene,&names,roots,all_roots,&mut all,focus,c)?;compositional_role_claims(scene,&names,all_roots,&mut all,grant,c)?;goal_organization_claims(scene,cl,&names,roots,all_roots,&mut all,focus,grant,c)?;relation_claims(scene,&names,roots,&mut all,focus,c)?;observer_relation_claims(scene,&names,roots,&mut all,c)?;trajectory_claims(scene,&names,roots,&mut all,grant,c)?;observed_role_context_claims(scene,&names,roots,&mut all,focus,grant,c)?;
     // The occurrence lexicon contains actual admissible role/region
     // observations. A proof mentioning only an original prose statement
@@ -776,7 +800,7 @@ pub(super) fn answer(s:&Interaction,scene:&Value,cl:&Clause,roots:&BTreeSet<Stri
     let explain=cl.qualified.contains_key(&Need::Semantics)||cl.qualified.contains_key(&Need::Consequence);
     // An explicitly referred source participant must not be replaced by
     // another region just because the model assigns the same noun to it.
-    let mut frontier=all.values().filter(|q|focus.is_empty()||!q.role_ids.is_disjoint(focus)||!q.role_ids.is_disjoint(relevant)||matches!(q.class,"whole-source-contextual-concept"|"source-unlocalized-observation-context"|"source-unlocalized-event-context")&&q.role_ids.iter().any(|id|focus.iter().any(|r|scene["occurrences"][id]["scope"]==scene["occurrences"][r]["scope"]||scene["occurrences"][id]["sourceRoot"]==scene["occurrences"][r]["sourceRoot"]))).collect::<Vec<_>>();
+    let mut frontier=all.values().filter(|q|q.class=="native-goal-bound-observed-source-premise"||focus.is_empty()||!q.role_ids.is_disjoint(focus)||!q.role_ids.is_disjoint(relevant)||matches!(q.class,"whole-source-contextual-concept"|"source-unlocalized-observation-context"|"source-unlocalized-event-context")&&q.role_ids.iter().any(|id|focus.iter().any(|r|scene["occurrences"][id]["scope"]==scene["occurrences"][r]["scope"]||scene["occurrences"][id]["sourceRoot"]==scene["occurrences"][r]["sourceRoot"]))).collect::<Vec<_>>();
     let capacity=usize::try_from((work/6).max(1)).unwrap_or(usize::MAX);if frontier.len()>capacity{frontier.sort_by_key(|q|std::cmp::Reverse(coverage_score(q,cl,scene,&names,focus,relevant,&covered,&classes,&scopes)));frontier.truncate(capacity);}
     while !frontier.is_empty()&&work>0&&chars<char_budget{stopped(c)?;
         let charge=frontier.len()as u64;if charge>work{break;}work-=charge;

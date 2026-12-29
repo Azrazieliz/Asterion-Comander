@@ -41,6 +41,33 @@ fn reduce(node:&Value,input:&Value,env:&BTreeMap<String,Value>,functions:&Value,
     // from a language's operators. Leave these unresolved here.
     _=>None};value.map(|n|json!(n))
   },
+  Some("range")=>{
+   let (Some(a),Some(z))=(child!(&node["start"])?.and_then(|v|v.as_i64()),child!(&node["end"])?.and_then(|v|v.as_i64()))else{return Ok(None);};
+   if z<a||node.get("step").is_some(){return Ok(None);}
+   let mut out=Vec::new();for n in a..z{b.spend(1,1)?;out.push(json!(n));}Some(json!(out))
+  },
+  Some("map"|"filter"|"fold")=>{
+   let Some(values)=child!(&node["value"])?else{return Ok(None);};let Some(items)=values.as_array()else{return Ok(None);};
+   let op=node["op"].as_str().unwrap();let item=node["itemName"].as_str().unwrap_or("item");let index=node["indexName"].as_str().unwrap_or("index");let accum=node["accumulatorName"].as_str().unwrap_or("acc");
+   if item==index||op=="fold"&&(accum==item||accum==index){return Ok(None);}
+   let mut result=if op=="fold"{let Some(initial)=child!(&node["initial"])?else{return Ok(None);};initial}else{json!([])};
+   for(i,value)in items.iter().enumerate(){b.spend(1,1)?;let mut local=env.clone();local.insert(item.into(),value.clone());local.insert(index.into(),json!(i));
+    if op=="fold"{local.insert(accum.into(),result.clone());}
+    let Some(next_value)=reduce(&node["body"],input,&local,functions,b,c,next)?else{return Ok(None);};
+    if op=="fold"{result=next_value;}else if op=="filter"{let Some(keep)=next_value.as_bool()else{return Ok(None);};if keep{result.as_array_mut().unwrap().push(value.clone());}}else{result.as_array_mut().unwrap().push(next_value);}
+   }Some(result)
+  },
+  Some("iterate")=>{
+   let (Some(mut state),Some(maximum))=(child!(&node["initial"])?,child!(&node["maximum"])?.and_then(|v|v.as_i64()))else{return Ok(None);};
+   if maximum<0{return Ok(None);}let state_name=node["stateName"].as_str().unwrap_or("state");let index_name=node["indexName"].as_str().unwrap_or("iteration");if state_name==index_name{return Ok(None);}
+   let mut round=0i64;let complete=loop{b.spend(1,1)?;let mut local=env.clone();local.insert(state_name.into(),state.clone());local.insert(index_name.into(),json!(round));let Some(condition)=reduce(&node["condition"],input,&local,functions,b,c,next)?.and_then(|v|v.as_bool())else{return Ok(None);};if !condition{break true;}if round==maximum{break false;}let Some(value)=reduce(&node["body"],input,&local,functions,b,c,next)?else{return Ok(None);};state=value;round=round.checked_add(1).ok_or("E_RESOURCE: original static recurrence index overflow")?;};
+   Some(json!({"state":state,"iterations":round,"complete":complete}))
+  },
+  Some("concat")=>{
+   let Some(args)=node["args"].as_array()else{return Ok(None);};let mut values=Vec::new();for arg in args{let Some(v)=child!(arg)?else{return Ok(None);};values.push(v);}
+   if !values.is_empty()&&values.iter().all(Value::is_array){let result=values.into_iter().flat_map(|v|v.as_array().cloned().unwrap()).collect::<Vec<_>>();Some(json!(result))}
+   else if !values.is_empty()&&values.iter().all(|v|v.as_str().is_some_and(str::is_ascii)){Some(json!(values.iter().map(|v|v.as_str().unwrap()).collect::<String>()))}else{None}
+  },
   Some("compare")=>{let Some(args)=node["args"].as_array().filter(|a|a.len()==2)else{return Ok(None);};let (Some(a),Some(z))=(child!(&args[0])?,child!(&args[1])?)else{return Ok(None);};
    match node["operator"].as_str(){Some("eq"|"ne")if exact_scalar_comparable(&a,&z)=>Some(json!(if node["operator"]=="eq"{a==z}else{a!=z})),Some("lt"|"le"|"gt"|"ge")=>{let(Some(a),Some(z))=(a.as_i64(),z.as_i64())else{return Ok(None);};Some(json!(match node["operator"].as_str().unwrap(){"lt"=>a<z,"le"=>a<=z,"gt"=>a>z,_=>a>=z}))},_=>None}
   },
@@ -48,7 +75,7 @@ fn reduce(node:&Value,input:&Value,env:&BTreeMap<String,Value>,functions:&Value,
   Some("at")=>{let (Some(v),Some(key))=(child!(&node["value"])?,child!(&node["key"])?)else{return Ok(None);};if let Some(k)=key.as_str(){v.get(k).cloned()}else if let Some(k)=key.as_u64().and_then(|n|usize::try_from(n).ok()){v.get(k).cloned()}else{None}},
   _=>None
  };
- Ok(result)
+ if let Some(value)=&result{b.memory(value)?;}Ok(result)
 }
 fn same_represented_value(a:&Value,z:&Value)->Option<bool>{
  // Do not assume native canonical Unicode comparison or float rounding.

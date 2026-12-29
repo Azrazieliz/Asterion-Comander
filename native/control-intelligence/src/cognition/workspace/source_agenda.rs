@@ -5,7 +5,7 @@
 use super::*;
 type Produce=fn(&mut Interaction,&Value,&AtomicBool)->Result<bool,String>;
 #[derive(Clone,Copy)]
-enum EvidenceNeed{Visual,Document,Any,VisualOrRetained,Observed,AnyOrObserved,ReadObjective,RetainedReadObjective,ForeignReadObjective}
+enum EvidenceNeed{Visual,Document,Any,VisualOrRetained,Observed,AnyOrObserved,ReadObjective,RetainedReadObjective,ForeignReadObjective,SkillReadObjective}
 struct Mechanism{identity:&'static str,need:EvidenceNeed,priority:u8,produce:Produce}
 fn run_visual_transfer(s:&mut Interaction,grant:&Value,c:&AtomicBool)->Result<bool,String>{
     let _=source_visual_proof_transfer::acquire(s,grant,c)?;source_visual_proof_transfer::answer(s,grant,c)
@@ -29,6 +29,7 @@ fn mechanisms()->Vec<Mechanism>{
         m!("shared-retained-concept-context",RetainedReadObjective,2,dialogue::concept_context_first),
         m!("shared-structural-analogy",ReadObjective,2,dialogue::structural_analogy_first),
         m!("shared-original-hypothesis",ReadObjective,2,dialogue::general_hypothesis_first),
+        m!("shared-acquired-native-skill-objective",SkillReadObjective,1,project_competence_dialogue::read_objective),
         m!("original-document-role-proof",Document,0,document),
         m!("source-observed-relational-proof",AnyOrObserved,0,observed_relational_dialogue::answer),
         m!("source-observed-field-proof",Observed,0,integration_dialogue::recall),
@@ -81,7 +82,7 @@ fn mechanisms()->Vec<Mechanism>{
         m!("source-scene",Visual,2,visual_scene_dialogue::answer),
     ]
 }
-struct Current{visual:bool,document:bool,source:bool,retained:bool,observed:bool,read:bool,meaning_context:bool,foreign:bool}
+struct Current{visual:bool,document:bool,source:bool,retained:bool,observed:bool,read:bool,meaning_context:bool,foreign:bool,skills:bool}
 impl Current{
     fn from(s:&Interaction)->Self{
         let visual=s.evidence.original_visual_facts().next().is_some();
@@ -97,9 +98,10 @@ impl Current{
         let meaning_context=s.discourse["sourceNativeSemanticMeaningContext"]["schema"]=="asterion.control.retained-native-meaning/1"||s.discourse["focus"].is_array()||s.discourse["sourceConversationIntentGraph"].is_array();
         let candidate=&s.discourse["actualNativeCurrentRequestLanguageSelection"];let foreign=matches!(s.language.split(['-','_']).next(),Some("fr"|"de"|"ja"))||
             candidate["actualOriginalRequestSource"]==s.source&&candidate["actualOriginalRequestSha256"]==asterion_store::persistence::hash(s.text.as_bytes())&&matches!(candidate["actualCandidateSourceLanguage"].as_str(),Some("fr"|"de"|"ja"));
-        Self{visual,document,source:!s.evidence.is_empty(),retained,observed,read,meaning_context,foreign}
+        let skills=s.discourse["nativeComputationSkillCatalog"].as_object().is_some_and(|v|!v.is_empty())||s.project_competence_catalog["capsules"].as_object().is_some_and(|v|!v.is_empty());
+        Self{visual,document,source:!s.evidence.is_empty(),retained,observed,read,meaning_context,foreign,skills}
     }
-    fn admits(&self,need:EvidenceNeed)->bool{match need{EvidenceNeed::Visual=>self.visual,EvidenceNeed::Document=>self.document,EvidenceNeed::Any=>self.source,EvidenceNeed::VisualOrRetained=>self.visual||self.retained,EvidenceNeed::Observed=>self.observed,EvidenceNeed::AnyOrObserved=>self.source||self.observed,EvidenceNeed::ReadObjective=>self.read,EvidenceNeed::RetainedReadObjective=>self.read&&self.meaning_context,EvidenceNeed::ForeignReadObjective=>self.read&&self.foreign}}
+    fn admits(&self,need:EvidenceNeed)->bool{match need{EvidenceNeed::Visual=>self.visual,EvidenceNeed::Document=>self.document,EvidenceNeed::Any=>self.source,EvidenceNeed::VisualOrRetained=>self.visual||self.retained,EvidenceNeed::Observed=>self.observed,EvidenceNeed::AnyOrObserved=>self.source||self.observed,EvidenceNeed::ReadObjective=>self.read,EvidenceNeed::RetainedReadObjective=>self.read&&self.meaning_context,EvidenceNeed::ForeignReadObjective=>self.read&&self.foreign,EvidenceNeed::SkillReadObjective=>self.read&&self.skills}}
 }
 /// Online mechanism selection learns from structural objective contexts,
 /// not a manually assigned catalogue of task words. Profiles contain only
