@@ -441,14 +441,30 @@ pub(super) fn begin(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<
  s.meaning=row["meaning"].clone();s.meaning["sourceLanguageIdentification"]=witness;s.interpretations=json!([{"meaning":s.meaning,"originalForeignStructure":row,"originalUtteranceSource":s.source,"externalEffectsAuthorized":false}]);
  s.pending=None;s.phase="interpret".into();s.blocker=Value::Null;s.language=selected;experience(s,"language.native-multilingual-role-composition",1,Some(true),Value::Null);Ok(true)
 }
-pub(super) fn lexical_context(atom:&Atom,text:&str,memory:u64,cancel:&AtomicBool)->Result<Value,String>{
- let Some((language,rest))=atom.predicate.split_once(':').filter(|(l,_)|matches!(*l,"fr"|"de"))else{return Ok(Value::Null);};let lemma=if let Some(v)=rest.strip_prefix("preposition:"){v.split(':').next().unwrap_or(v)}else{rest};
+pub(super) fn lexical_context(atom:&Atom,text:&str,memory:u64,cancel:&AtomicBool)->Result<Value,String>{lexical_context_with_tokens(atom,text,None,memory,memory/2048,cancel)}
+/// Obtain contextual evidence for the actual original native role, not
+/// a guessed English translation. An already acquired exact factor scope
+/// takes precedence over constructing a second source parse.
+pub(super) fn lexical_context_with_tokens(atom:&Atom,text:&str,scope:Option<(&[Value],usize)>,memory:u64,work:u64,cancel:&AtomicBool)->Result<Value,String>{
+ let Some((language,rest))=atom.predicate.split_once(':').filter(|(l,_)|matches!(*l,"fr"|"de"|"ja"))else{return Ok(Value::Null);};let lemma=if let Some(v)=rest.strip_prefix("preposition:"){v.split(':').next().unwrap_or(v)}else{rest};
  let pack=match control_language_structure::multilingual_pack::get(language,memory){Ok(Some(p))=>p,Ok(None)=>return Ok(Value::Null),Err(e)if e.starts_with("E_RESOURCE")=>return Ok(Value::Null),Err(e)=>return Err(e)};
- let Some(space)=&pack.model.semantic else{return Ok(Value::Null);};
- let forms=pack.surface["finiteVerbForms"][lemma].clone();let rep=space.representation(lemma);
+ let Some(space)=&pack.model.semantic else{return Ok(Value::Null);};let forms=pack.surface["finiteVerbForms"][lemma].clone();let rep=space.representation(lemma);
  let form=text.split(|c:char|!c.is_alphabetic()).find(|w|super::source_lexical_forms::surface_forms(&pack.model,w,memory).ok().is_some_and(|forms|forms.contains_key(lemma)));if cancel.load(Ordering::Acquire){return Err("E_CANCELLED: multilingual lexical context".into());}
- Ok(json!({"language":language,"lexicalLemma":lemma,"observedSourceForm":form,"originalFiniteFormProfiles":forms,"nativeModelRevision":pack.model.revision,"sourceFitSha256":pack.surface["fitSha256"],"sourceRepresentationRevision":space.revision,"distributionalRepresentation":rep,"sourceCorpusEvidenceNotBilingualTruth":true,"parallelOriginalSourceCorrespondences":control_language_structure::parallel_lexical_bank::lookup(language,"en",lemma,Some("VERB")).unwrap_or(Value::Null),"externalModel":false}))
+ let mut receipt=json!({"language":language,"lexicalLemma":lemma,"observedSourceForm":form,"originalFiniteFormProfiles":forms,"nativeModelRevision":pack.model.revision,"sourceFitSha256":pack.surface["fitSha256"],"sourceRepresentationRevision":space.revision,"distributionalRepresentation":rep,"sourceCorpusEvidenceNotBilingualTruth":true,"parallelOriginalSourceCorrespondences":control_language_structure::parallel_lexical_bank::lookup(language,"en",lemma,Some("VERB")).unwrap_or(Value::Null),"externalModel":false});
+ let mut owned_graph=Value::Null;let target_scope=if let Some((nodes,target))=scope{Some((nodes,target))}else{
+  owned_graph=control_language_structure::analyze(&pack.model,text,memory,cancel)?;let nodes=owned_graph["tokens"].as_array().map(Vec::as_slice).unwrap_or(&[]);let matching=nodes.iter().enumerate().filter(|(_,n)|n["head"]==0&&n["partOfSpeech"]=="VERB"&&n["surface"].as_str().is_some_and(|surface|super::source_lexical_forms::surface_forms(&pack.model,surface,memory).ok().is_some_and(|v|v.contains_key(lemma)))).map(|(i,_)|i).collect::<Vec<_>>();
+  if let [target]=matching.as_slice(){Some((nodes,*target))}else{None}
+ };
+ if let Some((nodes,target))=target_scope{if work>0&&nodes.get(target).is_some_and(|n|n["partOfSpeech"]=="VERB"){
+  match control_language_structure::contextual_sense::rank_foreign(&pack.model,nodes,target,lemma,text,memory,work,cancel){
+   Ok(r)if r.is_object()=>{receipt["actualOriginalForeignSenseInventory"]=r["actualOriginalTargetSenseInventory"].clone();receipt["actualContextRanking"]=r;receipt["actualExactContextualForeignPredicateSpan"]=nodes[target]["byteSpan"].clone();},
+   Err(e)if e.starts_with("E_RESOURCE")=>{receipt["actualForeignContextTransportDeferred"]=json!({"actualSourceMeaningNotQualified":true,"detail":e});},
+   Err(e)=>return Err(e),_=>{}
+  }
+ }}
+ Ok(receipt)
 }
+
 /// Actual original participant and native role morphology domains shared by
 /// the immediate and renewable multilingual realizers. The latter preserves
 /// unknown grammatical number as a candidate domain, not an asserted fact.

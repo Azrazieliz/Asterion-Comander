@@ -132,7 +132,7 @@ fn describe_inquiry(s:&Interaction,model:&control_language_structure::StructureM
  // A why/when interrogative adverb asks about one actual occurrence.
  let wh=children(nodes,mid).filter(|n|rel(n)=="advmod"&&n["tag"].as_str().is_some_and(|t|t.contains("PronType=Int"))&&matches!(word(n).to_ascii_lowercase().as_str(),"why"|"when")).collect::<Vec<_>>();
  if let [w]=wh.as_slice(){let Some(wid)=id(w)else{return Ok(vec![]);};let excluded=BTreeSet::from([wid]);let g2=projected(g,mid,&all,&excluded);
-  for d in event_descriptions(s,model,&g2,rank,memory/2,cancel)?{result.push(json!({"eventInquiry":if word(w).eq_ignore_ascii_case("why"){"reported-explanation"}else{"temporal-context"},"description":descriptor(&d,&g2,&s.text),"originalQuestionOperator":{"sourceText":word(w),"sourceSpan":w["byteSpan"],"acquiredInterrogativeRole":w["tag"]},"originalSourceObligationContract":control_language_structure::objective::source_contract_from_graph(model,&s.text,g,&Value::Null).unwrap_or(Value::Null)}));}
+  for d in event_descriptions(s,model,&g2,rank,memory/2,cancel)?{result.push(json!({"eventInquiry":if word(w).eq_ignore_ascii_case("why"){"reported-explanation"}else{"temporal-context"},"description":descriptor(&d,&g2,&s.text),"originalQuestionOperator":{"sourceText":word(w),"sourceSpan":w["byteSpan"],"acquiredInterrogativeRole":w["tag"]},"originalDependencyGraph":g,"originalSourceObligationContract":control_language_structure::objective::source_contract_from_graph(model,&s.text,g,&Value::Null).unwrap_or(Value::Null)}));}
  }
  // An explicitly interrogative event subject asks for an occurrence related
  // to the subordinate described event, not an imaginary predicate answer.
@@ -146,7 +146,7 @@ fn describe_inquiry(s:&Interaction,model:&control_language_structure::StructureM
    let g2=projected(g,sid,&subids,&BTreeSet::from([mark_id]));
    for d in event_descriptions(s,model,&g2,rank,memory/2,cancel)?{
     let general=nodes.iter().filter(|n|id(n).is_some_and(|i|main_ids.contains(&i))).any(|n|matches!(word(n).to_ascii_lowercase().as_str(),"usually"|"typically"|"normally"));
-    result.push(json!({"eventInquiry":direction,"description":descriptor(&d,&g2,&s.text),"originalQuestionOperator":{"sourceText":word(mark),"sourceSpan":mark["byteSpan"],"generalizationRequested":general},"originalSourceObligationContract":control_language_structure::objective::source_contract_from_graph(model,&s.text,g,&Value::Null).unwrap_or(Value::Null)}));
+    result.push(json!({"eventInquiry":direction,"description":descriptor(&d,&g2,&s.text),"originalQuestionOperator":{"sourceText":word(mark),"sourceSpan":mark["byteSpan"],"generalizationRequested":general},"originalDependencyGraph":g,"originalSourceObligationContract":control_language_structure::objective::source_contract_from_graph(model,&s.text,g,&Value::Null).unwrap_or(Value::Null)}));
    }
   }
  }

@@ -1,0 +1,67 @@
+//! Transport the existing source-trained contextual sense representation
+//! across exact multilingual concept identities without inventing a
+//! translated sentence. Original foreign sense and word-form alternatives
+//! remain separate. Only a weighted lexical-feature expectation is
+//! computed; it is a proposal, not independent multilingual qualification.
+use super::*;
+type Alternatives=BTreeMap<String,f64>;
+type WeightedFeatures=BTreeMap<u64,f64>;
+fn spend(work:&mut u64,c:&AtomicBool)->Result<()> {if c.load(Ordering::Acquire){return Err("E_CANCELLED: native contextual concept transport".into());}if *work==0{return Err("E_RESOURCE: native contextual concept transport remaining work".into());}*work-=1;Ok(())}
+fn pos(raw:&str)->Option<&'static str>{match raw{"NOUN"|"PROPN"=>Some("n"),"VERB"=>Some("v"),"ADJ"=>Some("a"),"ADV"=>Some("r"),_=>None}}
+fn words(senses:&[Value])->Vec<(String,BTreeSet<String>,Value)>{senses.iter().filter_map(|s|{let id=s["englishSourceSynset"].as_str()?.to_owned();let members=s["englishOriginalConcept"]["originalSynset"]["members"].as_array().into_iter().flatten().filter_map(Value::as_str).map(normalize).filter(|v|!v.is_empty()).collect::<BTreeSet<_>>();Some((id,members,json!({"actualSharedOriginalIli":s["ili"],"actualOriginalForeignSenseRows":s["foreignSourceRows"],"actualOriginalEnglishSynset":s["englishSourceSynset"],"actualOriginalEnglishLexicalMembers":s["englishOriginalConcept"]["originalSynset"]["members"],"actualSourcePartOfSpeech":s["partOfSpeech"]}))) }).collect()}
+struct Projected{alternatives:Alternatives,receipt:Value}
+struct ContextBank<'a>{language:&'a str,model:&'a crate::StructureModel,bank:crate::interlingual_bank::Bank,cache:BTreeMap<(String,String),Value>,memory:u64}
+impl ContextBank<'_>{
+ fn inventory(&mut self,lemma:&str,part:&str,work:&mut u64,c:&AtomicBool)->Result<Value>{let key=(lemma.to_owned(),part.to_owned());if let Some(v)=self.cache.get(&key){return Ok(v.clone());}spend(work,c)?;let original=self.bank.source_lemma_evidence(self.language,lemma,Some(part),c)?;let senses=self.bank.english_senses(self.language,lemma,Some(part),c)?;let projected=words(&senses);let result=json!({"actualOriginalForeignLemmaInventory":original,"actualOriginalInterlingualMembers":projected.iter().map(|(_,_,v)|v).collect::<Vec<_>>(),"actualOriginalForeignLemma":lemma,"actualSourcePartOfSpeech":part});let estimate=serde_json::to_vec(&result).map_err(|e|e.to_string())?.len()as u64*8;
+  if estimate<=self.memory/8{let resident=serde_json::to_vec(&self.cache.values().collect::<Vec<_>>()).map_err(|e|e.to_string())?.len()as u64*8;if resident.saturating_add(estimate)>self.memory/8{self.cache.clear();}self.cache.insert(key,result.clone());}Ok(result)
+ }
+ fn project(&mut self,token:&Value,target:Option<&str>,work:&mut u64,c:&AtomicBool)->Result<Projected>{
+  spend(work,c)?;let Some(surface)=token["surface"].as_str().filter(|v|!v.is_empty())else{return Err("E_SOURCE: original contextual token spelling".into());};
+  let Some(part)=pos(token["partOfSpeech"].as_str().unwrap_or(""))else{return Ok(Projected{alternatives:BTreeMap::new(),receipt:json!({"actualOriginalToken":token,"actualSourceLexicalFeatureUnavailable":true})});};
+  let mut lemmas=BTreeSet::from([normalize(surface)]);if let Some(semantic)=&self.model.semantic{lemmas.extend(semantic.lemmas(surface));}if let Some(lemma)=target{lemmas=BTreeSet::from([normalize(lemma)]);}
+  let mut inventories=vec![];for lemma in lemmas{let proof=self.inventory(&lemma,part,work,c)?;if proof["actualOriginalForeignLemmaInventory"]["originalSourceLemmaAttested"]==true{inventories.push(proof);}}
+  let mut alternatives=BTreeMap::<String,f64>::new();let mut unresolved=0.0;let lemma_mass=1.0/inventories.len().max(1)as f64;
+  for proof in &inventories{let members=proof["actualOriginalInterlingualMembers"].as_array().map(Vec::as_slice).unwrap_or(&[]);let source=&proof["actualOriginalForeignLemmaInventory"];let unmapped=source["originalUnmappedSourceSenseRows"].as_array().map(Vec::len);let missing=unmapped.unwrap_or(1);let count=members.len().saturating_add(missing).max(1);let mass=lemma_mass/count as f64;
+   unresolved+=mass*missing as f64;if members.is_empty(){unresolved+=if missing==0{lemma_mass}else{0.0};}
+   for sense in members{let variants=sense["actualOriginalEnglishLexicalMembers"].as_array().into_iter().flatten().filter_map(Value::as_str).map(normalize).filter(|v|!v.is_empty()).collect::<BTreeSet<_>>();if variants.is_empty(){unresolved+=mass;continue;}let weight=mass/variants.len()as f64;for member in variants{spend(work,c)?;*alternatives.entry(member).or_default()+=weight;}}
+  }
+  if inventories.is_empty(){unresolved=1.0;}
+  Ok(Projected{alternatives:alternatives.clone(),receipt:json!({"actualOriginalToken":token,"actualExactSourceLemmaAlternatives":inventories,"actualExpectedOriginalLexicalMemberWeights":alternatives,"actualUnresolvedSourceSenseMass":unresolved.min(1.0),"actualUniformAlternativeWeightsAreNotLearnedProbabilities":true,"actualOriginalSourceMeaningNotSelected":true})})
+ }
+}
+fn add(features:&mut WeightedFeatures,id:u64,weight:f64){if !weight.is_finite()||weight<=0.0{return;}let old=features.entry(id).or_default();*old=1.0-(1.0-*old)*(1.0-weight.min(1.0));}
+fn weighted_features(context:&[Projected],target:usize,work:&mut u64,memory:u64,c:&AtomicBool)->Result<WeightedFeatures>{
+ let mut out=BTreeMap::new();let start=target.saturating_sub(6);let end=context.len().min(target.saturating_add(7));for i in start..end{if i==target{continue;}for(member,&weight)in &context[i].alternatives{spend(work,c)?;if member.chars().any(char::is_alphabetic){add(&mut out,feature(&["bag",member]),weight);}let delta=i as isize-target as isize;if delta.abs()<=2{add(&mut out,feature(&["relative",&delta.to_string(),member]),weight);}if (out.len()as u64).saturating_mul(64)>memory/8{return Err("E_RESOURCE: native weighted contextual feature extent".into());}}}
+ let pairs=[(target.checked_sub(2).zip(target.checked_sub(1)),"left-pair"),((target+2<context.len()).then_some((target+1,target+2)),"right-pair"),(target.checked_sub(1).filter(|_|target+1<context.len()).map(|i|(i,target+1)),"around")];
+ for (pair,kind) in pairs{if let Some((a,b))=pair{for(x,p)in &context[a].alternatives{for(y,q)in &context[b].alternatives{spend(work,c)?;add(&mut out,feature(&[kind,x,y]),p*q);if (out.len()as u64).saturating_mul(64)>memory/8{return Err("E_RESOURCE: native weighted contextual feature extent".into());}}}}
+ Ok(out)
+}
+impl Bank{
+ fn weighted_member(&mut self,lemma:&str,part:&str,synset:&str,features:&WeightedFeatures,work:&mut u64,c:&AtomicBool)->Result<Option<Value>>{
+  spend(work,c)?;let source=self.lexical.original_candidates(lemma,part,c)?;if !source.contains_key(synset){return Ok(None);}let key=format!("{}\u{001f}{part}",normalize(lemma));let idx=manifest()?;let expanded=expanded_assessment()?;let alpha=idx["chosen"]["alpha"].as_f64().ok_or("E_INTEGRITY: native original contextual alpha")?;let beta=idx["chosen"]["beta"].as_f64().ok_or("E_INTEGRITY: native original contextual beta")?;let lambda=expanded["chosen"]["lambda"].as_f64().filter(|n|*n>0.0).ok_or("E_INTEGRITY: native original source-prior calibration")?;
+  let Some(lex)=self.shard(&key,c)?.get(&key)else{return Ok(None);};let Some(local)=lex.senses.get(synset)else{return Ok(None);};if local.count==0{return Ok(None);}
+  let ids=source.keys().chain(lex.senses.keys()).cloned().collect::<BTreeSet<_>>();let source_mass=ids.iter().map(|id|1.0/(source.get(id).copied().unwrap_or(ids.len())as f64+1.0)).sum::<f64>();let local_total=ids.iter().map(|id|lex.senses.get(id).map_or(0,|s|s.count)as u64).sum::<u64>()as f64;
+  let source_prior=(1.0/(source.get(synset).copied().unwrap_or(ids.len())as f64+1.0))/source_mass;let prior=(local.count as f64+lambda*source_prior)/(local_total+lambda);let mut lift=0.0;let mut matched=0.0;let mut contributions=0u64;
+  for(fid,&weight)in features{spend(work,c)?;if let Some(&total)=lex.feature_totals.get(fid){let own=local.features.get(fid).copied().unwrap_or(0)as f64;let conditional=(own+prior*beta)/(total as f64+beta);lift+=weight*alpha*(conditional/prior).ln();matched+=weight;contributions+=1;}}
+  if matched<=0.0{return Ok(None);}Ok(Some(json!({"actualOriginalEnglishMember":lemma,"actualOriginalEnglishSynset":synset,"actualExpectedMatchedContextFeatureMass":matched,"actualMatchedOriginalContextFeatureCount":contributions,"actualContextLogLiftAboveOwnLexemePrior":lift,"actualSourceFittingAnnotationCount":local.count,"actualDifferentLexemePriorsNotCompared":true})))
+ }
+}
+/// Use the actual original token graph and its selected predicate slot.
+/// All foreign source senses survive, even when no original English
+/// annotation supports their contextual features.
+pub fn rank_foreign(model:&crate::StructureModel,tokens:&[Value],target:usize,lemma:&str,text:&str,memory:u64,work:u64,c:&AtomicBool)->Result<Value>{
+ if !matches!(model.language.as_str(),"fr"|"de"|"ja")||target>=tokens.len()||lemma.is_empty(){return Err("E_SOURCE: exact foreign contextual target required".into());}let mut remaining=work;
+ for token in tokens{spend(&mut remaining,c)?;let Some((a,b))=token["byteSpan"][0].as_u64().zip(token["byteSpan"][1].as_u64())else{return Err("E_SOURCE: original contextual byte spans".into());};if text.get(a as usize..b as usize)!=token["surface"].as_str(){return Err("E_INTEGRITY: original multilingual contextual spelling changed".into());}}
+ let Some(part)=pos(tokens[target]["partOfSpeech"].as_str().unwrap_or(""))else{return Ok(Value::Null);};let mut projector=ContextBank{language:&model.language,model,bank:crate::interlingual_bank::Bank::new(memory/2),cache:BTreeMap::new(),memory:memory/2};let mut context=vec![];let mut extent=0u64;
+ // The original model's learned window determines which features are
+ // available; no translated sequence or guessed connective enters it.
+ let start=target.saturating_sub(6);let end=tokens.len().min(target.saturating_add(7));for (i,token)in tokens.iter().enumerate(){if i<start||i>=end{context.push(Projected{alternatives:BTreeMap::new(),receipt:Value::Null});continue;}let row=projector.project(token,(i==target).then_some(lemma),&mut remaining,c)?;extent=extent.saturating_add(serde_json::to_vec(&row.receipt).map_err(|e|e.to_string())?.len()as u64*8);if extent>memory/4{return Err("E_RESOURCE: exact foreign contextual sense evidence memory".into());}context.push(row);}
+ let weights=weighted_features(&context,target,&mut remaining,memory,c)?;let inventory=context[target].receipt["actualExactSourceLemmaAlternatives"].as_array().and_then(|v|v.first()).cloned().unwrap_or(Value::Null);let original=&inventory["actualOriginalForeignLemmaInventory"];let source_senses=inventory["actualOriginalInterlingualMembers"].as_array().cloned().unwrap_or_default();drop(projector);
+ let mut bank=Bank::new(memory.saturating_sub(extent).max(1)/2);let mut ranked=vec![];
+ for sense in source_senses{spend(&mut remaining,c)?;let Some(id)=sense["actualOriginalEnglishSynset"].as_str()else{continue;};let members=sense["actualOriginalEnglishLexicalMembers"].as_array().into_iter().flatten().filter_map(Value::as_str).map(normalize).collect::<BTreeSet<_>>();let mut witnesses=vec![];let mut sum=0.0;let mut evidence_mass=0.0;
+  for member in members{if let Some(r)=bank.weighted_member(&member,part,id,&weights,&mut remaining,c)?{let weight=r["actualExpectedMatchedContextFeatureMass"].as_f64().unwrap_or(0.0);sum+=r["actualContextLogLiftAboveOwnLexemePrior"].as_f64().unwrap_or(0.0)*weight;evidence_mass+=weight;witnesses.push(r);}}
+  ranked.push(json!({"synset":id,"actualOriginalSharedSourceConcept":sense,"actualQualifiedEnglishMemberContextEvidence":witnesses,"actualTransferredContextLogLift":if evidence_mass>0.0{Some(sum/evidence_mass)}else{None},"actualTransferredContextEvidenceMass":evidence_mass,"actualForeignSenseEstablished":false}));
+ }
+ ranked.sort_by(|a,b|match(a["actualTransferredContextLogLift"].as_f64(),b["actualTransferredContextLogLift"].as_f64()){(Some(x),Some(y))=>y.total_cmp(&x).then_with(||a["synset"].to_string().cmp(&b["synset"].to_string())),(Some(_),None)=>std::cmp::Ordering::Less,(None,Some(_))=>std::cmp::Ordering::Greater,_=>a["synset"].to_string().cmp(&b["synset"].to_string())});
+ let idx=manifest()?;Ok(json!({"schema":"asterion.control.native-multilingual-contextual-feature-transport/1","sourceRoot":SOURCE_ROOT,"modelSourceSha256":idx["modelSourceSha256"],"assessmentSha256":idx["assessmentSha256"],"sourceExpansionAssessmentSha256":hash(EXPANDED_ASSESSMENT.as_bytes()),"actualOriginalForeignLanguage":model.language,"actualSourceStructureRevision":model.revision,"actualOriginalSourceSha256":hash(text.as_bytes()),"actualOriginalTargetToken":tokens[target],"actualOriginalTargetLemma":lemma,"actualOriginalTargetSenseInventory":original,"actualOriginalUnmappedSenseRows":original["originalUnmappedSourceSenseRows"],"actualAllMappedSenseCandidatesRetained":true,"actualProjectedOriginalContext":context.into_iter().filter(|r|!r.receipt.is_null()).map(|r|r.receipt).collect::<Vec<_>>(),"actualExpectedContextFeatureCount":weights.len(),"actualWorkConsumed":work.saturating_sub(remaining),"rankings":ranked,"actualNoSyntheticTranslatedUtterance":true,"actualEnglishHeldAssessmentNotForeignQualification":true,"actualCrossLanguageContextRankingIsProposal":true,"contextualMeaningEstablished":false,"foreignContextCompetenceQualified":false,"worldFactsAsserted":false,"externalModel":false}))
+}
