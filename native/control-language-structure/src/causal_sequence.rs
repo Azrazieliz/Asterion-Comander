@@ -468,9 +468,23 @@ pub fn execute(q:&Value,c:&AtomicBool)->Result<Value>{
   let rows:Vec<Example>=serde_json::from_value(q["rows"].clone()).map_err(|_|"E_INPUT: exact original fitting rows")?;
   let pin=q["checkpointSha256"].as_str().ok_or("E_INPUT: exact numerical predecessor identity")?;if m.quantized.is_some()||q["checkpointPacked"].as_str().is_none(){return Err("E_SCOPE: exact packed original FP32 numerical predecessor required".into());}take_work(&mut work,(m.parameter_count()as u64).saturating_mul(4))?;if packed::numerical_without_expert_pin(&m,c)?!=pin{return Err("E_INTEGRITY: sparse expert original packed numerical predecessor differs".into());}
   let available=memory.saturating_sub(q["checkpointPacked"].as_str().map(|s|s.len()as u64).unwrap_or(0));
-  let(expert,mut result)=context_expert::construct(&m,&rows,pin,available,work,c)?;let mut candidate=m;candidate.context_expert=Some(expert);
-  candidate.valid(available,work,false)?;let (packed,sha)=pack_response(&candidate,false,available.saturating_sub(source_resident_bytes(&rows)),c)?;
+  let(expert,mut result)=context_expert::construct(&m,&rows,pin,available,work,q["additionalLatentContextWork"].as_u64().unwrap_or(0),c)?;let mut candidate=m;candidate.context_expert=Some(expert);
+  let transport_memory=available.saturating_sub(source_resident_bytes(&rows));
+  let paired=candidate.valid(available,work,false).and_then(|_|pack_response(&candidate,false,transport_memory,c));
+  let (packed,sha)=match paired{Ok(v)=>v,Err(error)if error.starts_with("E_RESOURCE")&&candidate.context_expert.as_ref().is_some_and(|e|e.has_latent())=>{
+   // Optional state abstraction must not prevent the exact source suffix
+   // mechanism from surviving a physical transport boundary.
+   candidate.context_expert.as_mut().unwrap().discard_latent();result["actualLatentContextCandidateAdmitted"]=json!(false);result["actualLatentContextResourceBoundary"]=json!(error);result["actualNativeResidentBytes"]=json!(candidate.expert_resident());
+   candidate.valid(available,work,false)?;pack_response(&candidate,false,transport_memory,c)?
+  },Err(error)=>return Err(error)};
   result["checkpointPacked"]=json!(packed);result["checkpointSha256"]=json!(sha);result["checkpointFormat"]=json!(checkpoint_format(&candidate,false));return Ok(result);
+ }
+ if op.ends_with(".discard_latent_context_expert"){
+  let mut candidate=m;let expert=candidate.context_expert.as_mut().ok_or("E_SCOPE: exact source-derived context candidate required")?;
+  if !expert.discard_latent(){return Err("E_SCOPE: no fitted latent context alternative".into());}
+  let (transport,sha)=pack_response(&candidate,false,memory.saturating_sub(q["checkpointPacked"].as_str().map(|s|s.len()as u64).unwrap_or(0)),c)?;
+  if q["exactSelectedSuffixCheckpointSha256"].as_str()!=Some(sha.as_str()){return Err("E_INTEGRITY: exact selected suffix-only candidate identity changed".into());}
+  return Ok(json!({"state":"exact-original-suffix-component-without-latent","checkpointPacked":transport,"checkpointSha256":sha,"checkpointFormat":checkpoint_format(&candidate,false),"candidateActivated":false}));
  }
  if op.ends_with(".discard_context_expert"){
   let mut candidate=m;let expert=candidate.context_expert.take().ok_or("E_SCOPE: exact sparse context candidate required")?;
@@ -508,7 +522,7 @@ pub mod packed {
  // source vocabulary, retained context and optimizer for each continuation.
  #[derive(Serialize)]struct HeaderRef<'a>{
   #[serde(skip_serializing_if="Option::is_none")]context_adapter:Option<&'a context_adapter::Adapter>,
-  #[serde(skip_serializing_if="Option::is_none")]context_expert:Option<&'a context_expert::Expert>,
+  #[serde(skip_serializing_if="Option::is_none")]context_expert:Option<context_expert::ExpertRef<'a>>,
   config:&'a Config,pieces:&'a Vec<Vec<u8>>,merges:&'a Vec<(usize,usize)>,updates:u64,tokens:u64,
   source_digest:&'a String,training_loss:f64,source_ids:&'a BTreeSet<String>,source_text_digests:&'a BTreeSet<String>,
   source_inventory_complete:bool,#[serde(skip_serializing_if="Option::is_none")]fit_cursor:Option<&'a FitCursor>,
@@ -521,8 +535,8 @@ pub mod packed {
   #[serde(skip_serializing_if="Option::is_none")]source_initialization_receipt:Option<&'a Value>,
   #[serde(skip_serializing_if="Option::is_none")]training_carry_evidence:Option<&'a consistent_prefix::Evidence>
  }
- fn header(m:&Checkpoint,quantize:bool,include_expert:bool)->HeaderRef<'_>{HeaderRef{
-  context_adapter:m.context_adapter.as_ref(),context_expert:if include_expert{m.context_expert.as_ref()}else{None},config:&m.config,pieces:&m.pieces,merges:&m.merges,
+ fn header(m:&Checkpoint,quantize:bool,include_expert:bool,include_latent:bool)->HeaderRef<'_>{HeaderRef{
+  context_adapter:m.context_adapter.as_ref(),context_expert:if include_expert{m.context_expert.as_ref().map(|e|e.view(include_latent))}else{None},config:&m.config,pieces:&m.pieces,merges:&m.merges,
   updates:m.updates,tokens:m.tokens,source_digest:&m.source_digest,training_loss:m.training_loss,
   source_ids:&m.source_ids,source_text_digests:&m.source_text_digests,source_inventory_complete:m.source_inventory_complete,
   fit_cursor:m.fit_cursor.as_ref(),optimizer_state:if quantize||m.quantized.is_some(){None}else{m.optimizer_state.as_ref()},
@@ -531,20 +545,21 @@ pub mod packed {
  }}
  struct Count<'a>{extent:u64,cancel:&'a AtomicBool}
  impl Write for Count<'_>{fn write(&mut self,bytes:&[u8])->std::io::Result<usize>{if self.cancel.load(std::sync::atomic::Ordering::Relaxed){return Err(std::io::Error::new(std::io::ErrorKind::Other,"cancelled"));}self.extent=self.extent.checked_add(bytes.len()as u64).ok_or_else(||std::io::Error::other("checkpoint metadata extent overflow"))?;Ok(bytes.len())}fn flush(&mut self)->std::io::Result<()>{Ok(())}}
- pub(super) fn metadata_extent(m:&Checkpoint,quantize:bool,c:&AtomicBool)->Result<u64>{metadata_extent_view(m,quantize,true,c)}
- fn metadata_extent_view(m:&Checkpoint,quantize:bool,include_expert:bool,c:&AtomicBool)->Result<u64>{let mut count=Count{extent:0,cancel:c};serde_json::to_writer(&mut count,&header(m,quantize,include_expert)).map_err(|e|e.to_string())?;Ok(count.extent)}
+ pub(super) fn metadata_extent(m:&Checkpoint,quantize:bool,c:&AtomicBool)->Result<u64>{metadata_extent_view(m,quantize,true,true,c)}
+ fn metadata_extent_view(m:&Checkpoint,quantize:bool,include_expert:bool,include_latent:bool,c:&AtomicBool)->Result<u64>{let mut count=Count{extent:0,cancel:c};serde_json::to_writer(&mut count,&header(m,quantize,include_expert,include_latent)).map_err(|e|e.to_string())?;Ok(count.extent)}
  struct DigestWriter<'a,W>{out:&'a mut W,hash:&'a mut Sha256}
  impl<W:Write> Write for DigestWriter<'_,W>{fn write(&mut self,bytes:&[u8])->std::io::Result<usize>{let n=self.out.write(bytes)?;self.hash.update(&bytes[..n]);Ok(n)}fn flush(&mut self)->std::io::Result<()>{self.out.flush()}}
  fn io(e:std::io::Error)->String{format!("E_IO: sequence checkpoint: {e}")}
  fn write(w:&mut impl Write,h:&mut Sha256,b:&[u8])->Result<()>{w.write_all(b).map_err(io)?;h.update(b);Ok(())}
  fn read(r:&mut impl Read,h:&mut Sha256,b:&mut[u8])->Result<()>{r.read_exact(b).map_err(io)?;h.update(&*b);Ok(())}
- pub fn write_checkpoint(m:&Checkpoint,out:impl Write,quantize:bool,c:&AtomicBool)->Result<String>{write_checkpoint_view(m,out,quantize,true,c)}
+ pub fn write_checkpoint(m:&Checkpoint,out:impl Write,quantize:bool,c:&AtomicBool)->Result<String>{write_checkpoint_view(m,out,quantize,true,true,c)}
  /// The paired numerical distribution may be a newer adapted or quantized
  /// model. Its exact packed identity is computed without a model copy, not
  /// mislabeled as the original FP32 expert construction predecessor.
- pub(super) fn numerical_without_expert_pin(m:&Checkpoint,c:&AtomicBool)->Result<String>{write_checkpoint_view(m,std::io::sink(),m.quantized.is_some(),false,c)}
- fn write_checkpoint_view(m:&Checkpoint,mut out:impl Write,quantize:bool,include_expert:bool,c:&AtomicBool)->Result<String>{
-  let quantize=quantize||m.quantized.is_some();let mixed=m.quantized.as_ref().is_some_and(|q|!q.exact_blocks.is_empty());let n=m.parameter_count();let meta_len=metadata_extent_view(m,quantize,include_expert,c)?;let mut h=Sha256::new();write(&mut out,&mut h,MAGIC)?;write(&mut out,&mut h,&[(if mixed{2}else if quantize{1}else{0})+(if m.context_adapter.is_some(){3}else{0})+(if include_expert&&m.context_expert.is_some(){6}else{0})])?;write(&mut out,&mut h,&meta_len.to_le_bytes())?;write(&mut out,&mut h,&(n as u64).to_le_bytes())?;serde_json::to_writer(DigestWriter{out:&mut out,hash:&mut h},&header(m,quantize,include_expert)).map_err(|e|e.to_string())?;if mixed{let q=m.quantized.as_ref().unwrap();if !mixed_precision::valid_exact_blocks(q,n){return Err("E_INTEGRITY: exact mixed native precision blocks".into());}write(&mut out,&mut h,&(q.exact_blocks.len()as u64).to_le_bytes())?;}
+ pub(super) fn numerical_without_expert_pin(m:&Checkpoint,c:&AtomicBool)->Result<String>{write_checkpoint_view(m,std::io::sink(),m.quantized.is_some(),false,false,c)}
+ pub(super) fn exact_suffix_without_latent_pin(m:&Checkpoint,c:&AtomicBool)->Result<String>{write_checkpoint_view(m,std::io::sink(),m.quantized.is_some(),true,false,c)}
+ fn write_checkpoint_view(m:&Checkpoint,mut out:impl Write,quantize:bool,include_expert:bool,include_latent:bool,c:&AtomicBool)->Result<String>{
+  let quantize=quantize||m.quantized.is_some();let mixed=m.quantized.as_ref().is_some_and(|q|!q.exact_blocks.is_empty());let n=m.parameter_count();let meta_len=metadata_extent_view(m,quantize,include_expert,include_latent,c)?;let mut h=Sha256::new();write(&mut out,&mut h,MAGIC)?;write(&mut out,&mut h,&[(if mixed{2}else if quantize{1}else{0})+(if m.context_adapter.is_some(){3}else{0})+(if include_expert&&m.context_expert.is_some(){6}else{0})])?;write(&mut out,&mut h,&meta_len.to_le_bytes())?;write(&mut out,&mut h,&(n as u64).to_le_bytes())?;serde_json::to_writer(DigestWriter{out:&mut out,hash:&mut h},&header(m,quantize,include_expert,include_latent)).map_err(|e|e.to_string())?;if mixed{let q=m.quantized.as_ref().unwrap();if !mixed_precision::valid_exact_blocks(q,n){return Err("E_INTEGRITY: exact mixed native precision blocks".into());}write(&mut out,&mut h,&(q.exact_blocks.len()as u64).to_le_bytes())?;}
   if quantize{for start in (0..n).step_by(BLOCK){cancelled(c)?;let end=(start+BLOCK).min(n);let mut bytes=[0u8;BLOCK];let scale=if let Some(q)=&m.quantized{for(i,&v)in q.values[start..end].iter().enumerate(){bytes[i]=v as u8;}q.scales[start/BLOCK]}else{let block=&m.weights[start..end];let scale=(block.iter().map(|w|w.abs()).fold(0.,f32::max)/127.).max(f32::MIN_POSITIVE);for(i,&v)in block.iter().enumerate(){bytes[i]=(v/scale).round().clamp(-127.,127.)as i8 as u8;}scale};write(&mut out,&mut h,&scale.to_le_bytes())?;write(&mut out,&mut h,&bytes[..end-start])?;}}
   else{let mut buf=[0u8;4096];for block in m.weights.chunks(1024){cancelled(c)?;for(i,v)in block.iter().enumerate(){buf[4*i..4*i+4].copy_from_slice(&v.to_le_bytes());}write(&mut out,&mut h,&buf[..block.len()*4])?;}}
   if mixed{for(&index,weights)in &m.quantized.as_ref().unwrap().exact_blocks{cancelled(c)?;write(&mut out,&mut h,&(index as u64).to_le_bytes())?;for weight in weights{write(&mut out,&mut h,&weight.to_le_bytes())?;}}}

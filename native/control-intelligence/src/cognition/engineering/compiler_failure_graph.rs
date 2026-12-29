@@ -30,9 +30,27 @@ pub(super) fn diagnose(body:&Value,checks:&[Value],normalized:&Value,files:&BTre
  // Actual worker labels are only consistency/development observations, not
  // an invented oracle or a reason to require native runtime reproduction.
  let documentary=match b.investigation_slice(3){Ok(mut child)=>{let actual=runtime_documentary_repair::propose(body,checks,&i,files,192<<20,&mut child,c);b.settle_investigation(&child)?;match actual{Ok(v)=>v,Err(e)if e.starts_with("E_CANCELLED")||e.starts_with("E_INTEGRITY")=>return Err(e),Err(e)=>json!({"actualOriginalStaticDocumentarySourceRepairUnresolved":e})}},Err(e)=>json!({"actualOriginalStaticDocumentarySourceRepairUnresolved":e})};
- let direct=documentary["actualStaticDocumentarySourceRepairAlternatives"].as_array().is_some_and(|rows|!rows.is_empty());result["actualNativeInterpreterIndependentDocumentarySourceRepair"]=documentary;if direct{result["state"]=json!("native-complete-original-documentary-static-source-repair-proposed");result["actualNativeInterpreterAlternativeNotRequiredForSourceCandidate"]=json!(true);result["actualBehavioralSourceCandidatesTried"]=json!(0);result["freshIndependentAcceptanceRequired"]=json!(true);return Ok(result);}
+ let observed_failed=checks.iter().filter(|r|r["actualWorkerObservationPresent"]==true&&r["matched"]!=true).filter_map(|r|r["probeId"].as_str()).map(str::to_owned).collect::<BTreeSet<_>>();
+ let covered=documentary["actualStaticDocumentarySourceRepairAlternatives"].as_array().into_iter().flatten().flat_map(|r|r["actualOriginalIndependentObservedCaseConsistency"].as_array().into_iter().flatten())
+    .filter(|r|r["actualPriorOriginalBehaviorMatched"]==false&&r["actualOriginalDocumentaryRuleIds"].is_array())
+    .filter_map(|r|r["actualOriginalIndependentBehaviorProbe"].as_str()).map(str::to_owned).collect::<BTreeSet<_>>();
+ let direct=!observed_failed.is_empty()&&observed_failed.is_subset(&covered)&&checks.iter().all(|r|r["actualWorkerObservationPresent"]==true);
+ result["actualNativeInterpreterIndependentDocumentarySourceRepair"]=documentary;
+ result["actualOriginalDocumentaryRepairCoveredFailedProbeIdentities"]=json!(covered);
+ result["actualOriginalFailedProbeIdentitiesWithoutDocumentarySourceConstruction"]=json!(observed_failed.difference(&covered).cloned().collect::<Vec<_>>());
+ if direct{result["state"]=json!("native-complete-original-documentary-static-source-repair-proposed");result["actualNativeInterpreterAlternativeNotRequiredForSourceCandidate"]=json!(true);result["actualBehavioralSourceCandidatesTried"]=json!(0);result["freshIndependentAcceptanceRequired"]=json!(true);return Ok(result);}
+ // A partial documentary construction is not a reason to abandon other
+ // original failed roles. Isolate interpreter investigation so a native
+ // execution resource/representation limit cannot erase static candidates.
+ let mut uncovered_roles=BTreeSet::new();
+ for p in body["independentProbePlan"].as_array().into_iter().flatten(){
+    if p["id"].as_str().is_some_and(|id|observed_failed.contains(id)&&!covered.contains(id)){if let Some((id,_))=identify(&i,&p["body"]["entry"]){uncovered_roles.insert(id);}}
+ }
+ let mut child=match b.investigation_slice(2){Ok(v)=>v,Err(e)=>{result["actualNativeInterpreterAlternativeLimitations"]=json!([{"actualNativeInterpreterResourceRenewalRequired":e}]);result["state"]=json!("native-reviewed-static-source-candidates-retained");return Ok(result);}};
+ let interpreter_trial=(||->Result<(Vec<Value>,Vec<Value>,usize),String>{
+ let b=&mut child;
  let mut grouped=BTreeMap::<String,Vec<&Case>>::new();for case in &cases{grouped.entry(case.id.clone()).or_default().push(case);}let mut candidates=vec![];let mut seen=BTreeSet::new();let mut interpreter_unresolved=vec![];let mut tried=0usize;
- for rows in grouped.values().filter(|x|x.iter().any(|r|!r.passed)&&x.len()>=2){let entry=&rows[0].entry;let linked=match repository::import(&json!({"snapshot":original,"entry":entry,"grant":{"memoryBytes":96<<20}}),c){Ok(x)if x["state"]=="linked"=>x,Ok(x)=>{interpreter_unresolved.push(json!({"actualOriginalAffectedSourceEntry":entry,"nativeInterpreterAlternativeUnresolved":x["state"],"nativeOriginalSourceLinkBlocker":x["blocker"],"actualWorkerEvidenceRemainsAuthoritativeObservation":true}));continue;},Err(e)if e.starts_with("E_CANCELLED")=>return Err(e),Err(e)=>{interpreter_unresolved.push(json!({"actualOriginalAffectedSourceEntry":entry,"nativeInterpreterAlternativeUnresolved":e,"actualWorkerEvidenceRemainsAuthoritativeObservation":true}));continue;}};let baseline=&linked["program"];let mut reproducible=true;for row in rows{if run_value(baseline,&row.input,b,c)?.as_ref()!=Some(&row.actual){reproducible=false;break;}}if !reproducible{interpreter_unresolved.push(json!({"actualOriginalAffectedSourceEntry":entry,"nativeInterpreterAlternativeCannotReproduceActualWorkerSourceObservation":true,"actualWorkerEvidenceRemainsAuthoritativeObservation":true}));continue;}
+ for rows in grouped.values().filter(|x|x.iter().any(|r|!r.passed)&&x.len()>=2&&(covered.is_empty()||uncovered_roles.contains(&x[0].id))){let entry=&rows[0].entry;let linked=match repository::import(&json!({"snapshot":original,"entry":entry,"grant":{"memoryBytes":96<<20}}),c){Ok(x)if x["state"]=="linked"=>x,Ok(x)=>{interpreter_unresolved.push(json!({"actualOriginalAffectedSourceEntry":entry,"nativeInterpreterAlternativeUnresolved":x["state"],"nativeOriginalSourceLinkBlocker":x["blocker"],"actualWorkerEvidenceRemainsAuthoritativeObservation":true}));continue;},Err(e)if e.starts_with("E_CANCELLED")=>return Err(e),Err(e)=>{interpreter_unresolved.push(json!({"actualOriginalAffectedSourceEntry":entry,"nativeInterpreterAlternativeUnresolved":e,"actualWorkerEvidenceRemainsAuthoritativeObservation":true}));continue;}};let baseline=&linked["program"];let mut reproducible=true;for row in rows{if run_value(baseline,&row.input,b,c)?.as_ref()!=Some(&row.actual){reproducible=false;break;}}if !reproducible{interpreter_unresolved.push(json!({"actualOriginalAffectedSourceEntry":entry,"nativeInterpreterAlternativeCannotReproduceActualWorkerSourceObservation":true,"actualWorkerEvidenceRemainsAuthoritativeObservation":true}));continue;}
   let variants=repair::variants(baseline,&linked["originalEntryBinding"],c)?;let mut frontier=vec![];
   for mutation in variants.into_iter().take(128){frontier.push(vec![mutation]);}
   let mut partial=vec![];for depth in 1..=2{let mut next=vec![];for edits in frontier{if tried>=256||candidates.len()>=4{break;}tried+=1;let p=match repair::materialize(baseline,&json!(edits)){Ok(p)=>p,Err(_)=>continue};if analysis::pure_closed(&p).is_err(){continue;}let pin=digest("control.compiler.behavioral-repair",&p)?;if !seen.insert(pin){continue;}
@@ -45,6 +63,14 @@ pub(super) fn diagnose(body:&Value,checks:&[Value],normalized:&Value,files:&BTre
    if depth==1{partial.sort_by_key(|(matched,_,_)|std::cmp::Reverse(*matched));for (_,chain,p) in partial.drain(..).take(4){for m in repair::variants(&p,&linked["originalEntryBinding"],c)?.into_iter().take(24){let mut edits=chain.clone();edits.push(m);next.push(edits);}}}frontier=next;
   }
  }
+ Ok((candidates,interpreter_unresolved,tried))
+ })();
+ b.settle_investigation(&child)?;
+ let (candidates,interpreter_unresolved,tried)=match interpreter_trial{
+    Ok(v)=>v,
+    Err(e) if e.starts_with("E_CANCELLED")||e.starts_with("E_INTEGRITY")=>return Err(e),
+    Err(e)=>(vec![],vec![json!({"actualNativeInterpreterAlternativeUnresolved":e,"actualReviewedStaticSourceAlternativesPreserved":true})],0)
+ };
  result["actualBehavioralSourceCandidatesTried"]=json!(tried);result["actualNativeInterpreterAlternativeLimitations"]=json!(interpreter_unresolved);result["isolatedBehavioralRepairAlternatives"]=json!(candidates);result["state"]=json!(if candidates.is_empty(){"native-behavioral-source-diagnosis-unresolved"}else{"native-behavior-guided-source-repair-alternatives-proposed"});result["observedIndependentCasesNowDevelopmentEvidence"]=json!(true);result["freshIndependentAcceptanceRequired"]=json!(true);Ok(result)
 }
 #[cfg(test)]

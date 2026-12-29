@@ -1594,19 +1594,29 @@ pub(super) fn frontier_graph(s:&Interaction)->Result<Option<(MeaningGraph,Vec<St
 /// A local owner sense choice is a typed source-context revision with two
 /// original sources, not a new factual predicate or global lexical rule.
 pub(super) fn confirm_frontier(s:&mut Interaction,body:&Value,option:&Value)->Result<bool,String>{
- if !registered_utterance(&s.source)||body["originalSource"]==s.source||s.discourse[CONTEXT]["lastOriginalOwnerSource"]!=body["originalSource"]{return Ok(false);}
+ if !contextual_owner_source(s,&s.source)||body["originalSource"]==s.source{return Ok(false);}
+ let immediate=s.discourse[CONTEXT]["lastOriginalOwnerSource"]==body["originalSource"];
+ let displayed=if ephemeral_elysium_context(s).is_some(){
+  if !immediate&&option["definition"].as_str()!=Some(s.text.trim()){return Ok(false);}
+  let Some(pin)=super::meaning_frontier::reviewed_display(s,body)else{return Ok(false);};Some(pin)
+ }else{if !immediate||body["actualEphemeralElysiumContextOnly"]==true{return Ok(false);}None};
  let Some(mut graph)=retained(s)?else{return Ok(false);};graph.set_resource_budget(graph_budget(s))?;let Some(previous)=body["originalSource"].as_str()else{return Ok(false);};
  let Some(old_pin)=graph.sources.iter().find(|(_,p)|p.root==previous&&p.modality==Modality::OwnerUtterance&&p.sha256.as_deref()==body["originalUtteranceSha256"].as_str()).map(|(id,_)|id.clone())else{return Ok(false);};
  let Some(choice)=body["choiceExpression"].as_str()else{return Ok(false);};let Some(candidate)=option["candidateExpression"].as_str()else{return Ok(false);};
  let Some(n)=graph.expressions.get(choice)else{return Ok(false);};if n.scope.project_identity!=project_identity(s)||!matches!(&n.expression,Expression::Any{children}if children.iter().any(|v|v==candidate))||!n.source_pins.contains(&old_pin){return Ok(false);}
  let Some(n)=graph.expressions.get(candidate)else{return Ok(false);};let Expression::SourceRole{roles,..}=&n.expression else{return Ok(false);};let Some(form)=roles.iter().find(|r|r.role=="exact-source-form")else{return Ok(false);};let Some(concept)=roles.iter().find(|r|r.role=="source-lexical-sense-candidate")else{return Ok(false);};
  let Some(t)=graph.terms.get(&concept.term)else{return Ok(false);};if !matches!(&t.term,TermKind::Concept{namespace,identity}if namespace=="original-lexical-synset"&&Some(identity.as_str())==option["synset"].as_str())||json!(form.original_span)!=body["sourceSpan"]||!n.source_pins.contains(&old_pin){return Ok(false);}
- let original_roles=roles.clone();let mut pins=n.source_pins.clone();let owner=graph.add_source(owner_pin(s,original_span(s)))?;pins.insert(owner.clone());let binder=digest("control.meaning.owner-source-sense-choice",&json!([s.source,previous,candidate]))?;let sc=scope(s,ScopeMode::Reported,previous,&binder,&s.language,s.time)?;
+ let original_roles=roles.clone();let mut pins=n.source_pins.clone();let owner=graph.add_source(owner_pin(s,original_span(s)))?;pins.insert(owner.clone());if let Some(display)=displayed{pins.insert(graph.add_source(display)?);}let binder=digest("control.meaning.owner-source-sense-choice",&json!([s.source,previous,candidate]))?;let sc=scope(s,ScopeMode::Reported,previous,&binder,&s.language,s.time)?;
  let node=graph.add_expression(&sc,Expression::SourceRole{predicate:"owner-confirmed-original-concept-sense".into(),roles:original_roles,original_scope_digest:binder.clone()},Qualification::ExplicitOwnerStatement,pins.clone())?;
- if !graph.link(&node,candidate,ContextLinkKind::ExplicitCorrection,pins)?{return Ok(false);}
+ if !graph.link(&node,candidate,ContextLinkKind::ExplicitCorrection,pins.clone())?{return Ok(false);}
+ // Link the confirmed role to the actual original unresolved clauses.
+ // Keep the entire alternative set and full objective unresolved until
+ // the other source obligations have independent support.
+ let anchors=graph.context_links.iter().filter(|l|l.to==choice&&l.kind==ContextLinkKind::SupportingEvidence&&l.source_pins.contains(&old_pin)).filter_map(|l|graph.expressions.get(&l.from).filter(|n|n.scope.original_source.as_deref()==Some(previous)).map(|_|l.from.clone())).collect::<BTreeSet<_>>();
+ for anchor in anchors{graph.link(&anchor,&node,ContextLinkKind::SupportingEvidence,pins.clone())?;}
  let meaning=json!({"act":"source-local-concept-sense-choice","actualPriorOriginalSource":previous,"actualSelectedSense":option["synset"],"actualSelectedMeaningExpression":node,"actualOwnerChoiceSource":s.source,"sourceScopeOnly":true,"worldFactsAsserted":false,"externalEffectsAuthorized":false});let identity=digest("control.meaning.actual-native-input",&meaning)?;
  graph.admit_alternative(node.clone(),owner,identity.clone(),Admission::IndependentlyAdmitted,semantic_position(s),original_span(s))?;graph.validate()?;
- let record=seal(json!({"schema":CURRENT_SCHEMA,"originalUtteranceSource":s.source,"originalUtteranceSha256":hash(&s.text),"originalMeaningDigest":identity,"actualPrimaryRoots":[node],"graph":graph,"externalEffectsAuthorized":false}))?;
+ let record=seal_context(s,json!({"schema":CURRENT_SCHEMA,"originalUtteranceSource":s.source,"originalUtteranceSha256":hash(&s.text),"originalMeaningDigest":identity,"actualPrimaryRoots":[node],"graph":graph,"externalEffectsAuthorized":false}))?;
  if !serialized_extent(&record).is_ok_and(|n|n<=graph_budget(s)){return Ok(false);}s.meaning=meaning;s.discourse[CURRENT]=record;Ok(true)
 }
 

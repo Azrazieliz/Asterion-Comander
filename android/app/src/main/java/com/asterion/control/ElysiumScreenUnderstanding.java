@@ -64,6 +64,15 @@ final class ElysiumScreenUnderstanding {
             roots.length()==1&&root.equals(roots.optString(0))&&args.length()==2&&root.equals(args.optString(0))&&body.toString().equals(args.getJSONObject(1).toString());
         if(!exactCommon)return false;
         if("asterion.control.elysium-native-initiative-display/1".equals(body.opt("schema")))return "elysium_actual_native_initiative_displayed".equals(atom.opt("predicate"));
+        if("asterion.control.elysium-native-semantic-frontier-display/1".equals(body.opt("schema"))){
+            if(!"elysium_actual_native_semantic_frontier_displayed".equals(atom.opt("predicate"))||!Boolean.FALSE.equals(body.opt("actualOwnerSelectionEstablished"))||
+                !sourcePacketLeaseCurrent(conversation,body.optString("actualOriginalSourcePacketLease")))return false;
+            String encoded=body.getString("actualNativeFrontierRecordEncoded");JSONObject reviewed=new JSONObject(encoded);JSONArray dependencies=body.getJSONArray("actualSourceRoots");
+            return NexusLibraryProtocol.hash(encoded.getBytes(java.nio.charset.StandardCharsets.UTF_8)).equals(body.optString("actualNativeFrontierRecordSha256"))&&
+                "asterion.control.native-meaning-frontier-clarification/1".equals(reviewed.optString("schema"))&&Boolean.TRUE.equals(reviewed.opt("actualEphemeralElysiumContextOnly"))&&Boolean.FALSE.equals(reviewed.opt("externalEffectsAuthorized"))&&
+                body.optString("actualOriginalSourcePacketLease").equals(reviewed.optString("actualEphemeralElysiumSourcePacketLease"))&&body.optString("actualOriginalUtteranceSource").equals(reviewed.optString("originalSource"))&&
+                body.optString("actualPresentedPromptSha256").equals(reviewed.optString("actualClarificationTextSha256"))&&dependencies.length()==1&&body.optString("actualOriginalUtteranceSource").equals(dependencies.optString(0));
+        }
         if(!"asterion.control.elysium-native-acoustic-clarification-display/1".equals(body.opt("schema"))||
             !"elysium_actual_native_acoustic_clarification_displayed".equals(atom.opt("predicate"))||!Boolean.FALSE.equals(body.opt("actualOwnerSelectionEstablished")))return false;
         String encoded=body.getString("actualNativeClarificationEncoded");JSONObject reviewed=new JSONObject(encoded);
@@ -75,6 +84,21 @@ final class ElysiumScreenUnderstanding {
             !Boolean.TRUE.equals(reviewed.opt("actualCompleteSemanticReadingsCompared"))||!Boolean.FALSE.equals(reviewed.opt("otherCandidateAdmittedAsOwnerIntent"))||!Boolean.FALSE.equals(reviewed.opt("newCaptureOrExternalExecutionAuthorized")))return false;
         JSONArray dependencies=body.getJSONArray("actualSourceRoots");String voice=reviewed.optString("actualReviewedVoiceSourceRoot");
         return voice.startsWith("reviewed-elysium-voice:")&&dependencies.length()==2&&voice.equals(dependencies.optString(0))&&body.getString("actualOriginalUtteranceSource").equals(dependencies.optString(1));
+    }
+    /** A native source lexical frontier really asks for a choice. Retain the
+     * exact question in text/voice presentations even where a generic
+     * incomplete-answer label is also required. This is not completion. */
+    static JSONObject semanticFrontierPrompt(JSONObject result){
+        if(result==null)return null;
+        try{
+            JSONObject answers=result.optJSONObject("answers"),record=answers==null?null:answers.optJSONObject("actualSourceRoleClarification");
+            JSONObject blocker=result.optJSONObject("blocker");String text=result.optString("answer");
+            if(record==null||blocker==null||!"unresolved".equals(result.optString("state"))||!"blocked".equals(result.optString("phase"))||!"clarification".equals(answers.optString("status"))||
+                !"native-source-concept-clarification".equals(blocker.optString("kind"))||!"asterion.control.native-meaning-frontier-clarification/1".equals(record.optString("schema"))||
+                !Boolean.TRUE.equals(record.opt("actualEphemeralElysiumContextOnly"))||!Boolean.FALSE.equals(record.opt("externalEffectsAuthorized"))||text.isBlank()||
+                !NexusLibraryProtocol.hash(text.getBytes(java.nio.charset.StandardCharsets.UTF_8)).equals(record.optString("actualClarificationTextSha256")))return null;
+            return new JSONObject().put("record",record).put("exactPrompt",text);
+        }catch(Exception invalid){return null;}
     }
     private static final java.util.concurrent.ConcurrentHashMap<String,String> CURRENT_INITIATIVE_PREFERENCE=new java.util.concurrent.ConcurrentHashMap<>();
     static boolean initiativePreferenceCurrent(String conversation,JSONObject source)throws Exception{
@@ -376,12 +400,39 @@ final class ElysiumScreenUnderstanding {
                 presenceReceipts.put(root,displaySource);CURRENT_PRESENCE_RECEIPTS.put(conversation(),Set.copyOf(presenceReceipts.keySet()));
             }catch(Exception|OutOfMemoryError unavailable){/* displayed answer remains intact; no fabricated correction eligibility */}
         }
+        /** Admit presentation of the exact unresolved source-role question
+         * only after it appeared on this still-current foreground surface. */
+        synchronized void recordPresentedSemanticFrontier(JSONObject presentation,String displayed){
+            if(!current()||presentation==null||displayed==null||lastCommittedUtteranceSource==null)return;
+            try{
+                JSONObject record=presentation.getJSONObject("record");String prompt=presentation.getString("exactPrompt"),packet=record.getString("actualEphemeralElysiumSourcePacketLease");
+                String promptPin=NexusLibraryProtocol.hash(prompt.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+                if(prompt.isBlank()||!displayed.contains(prompt)||!lastCommittedUtteranceSource.equals(record.optString("originalSource"))||
+                    !utteranceSources.contains(lastCommittedUtteranceSource)||!sourcePacketLeaseCurrent(conversation(),packet)||!promptPin.equals(record.optString("actualClarificationTextSha256"))||
+                    !"asterion.control.native-meaning-frontier-clarification/1".equals(record.optString("schema"))||
+                    !Boolean.TRUE.equals(record.opt("actualEphemeralElysiumContextOnly"))||!Boolean.FALSE.equals(record.opt("externalEffectsAuthorized")))return;
+                String proof=record.toString();
+                JSONObject body=new JSONObject().put("schema","asterion.control.elysium-native-semantic-frontier-display/1")
+                    .put("actualOriginalUtteranceSource",lastCommittedUtteranceSource).put("actualOriginalSourcePacketLease",packet)
+                    .put("actualNativeFrontierRecordEncoded",proof).put("actualNativeFrontierRecordSha256",NexusLibraryProtocol.hash(proof.getBytes(java.nio.charset.StandardCharsets.UTF_8)))
+                    .put("actualPresentedPromptSha256",promptPin).put("actualSourceRoots",new JSONArray().put(lastCommittedUtteranceSource))
+                    .put("actualDisplayedInForeground",true).put("ownerReadOrUnderstoodEstablished",false).put("actualOwnerSelectionEstablished",false)
+                    .put("ownerApprovalOrNewExecutionEstablished",false).put("externalEffectsAuthorized",false);
+                String raw=body.toString(),pin=NexusLibraryProtocol.hash(raw.getBytes(java.nio.charset.StandardCharsets.UTF_8)),root="reviewed-elysium-presence:"+pin;
+                JSONObject atom=new JSONObject().put("predicate","elysium_actual_native_semantic_frontier_displayed").put("arguments",new JSONArray().put(root).put(body)).put("negative",false);
+                JSONObject fact=new JSONObject().put("id",root+":source:fact").put("epistemic","observed").put("sources",new JSONArray().put(root)).put("atom",atom);
+                JSONObject source=new JSONObject().put("sourceRoot",root).put("sourceRevision",pin).put("sourceSha256",pin).put("kind","typed-observation").put("text",raw).put("facts",new JSONArray().put(fact)).put("rules",new JSONArray());
+                if(presenceReceipts.containsKey(root)||sourceBytes(source)>additionalSourceBudget())return;
+                presenceReceipts.put(root,source);CURRENT_PRESENCE_RECEIPTS.put(conversation(),Set.copyOf(presenceReceipts.keySet()));
+            }catch(Exception|OutOfMemoryError unavailable){/* no actual source proof retained */}
+        }
         private void prunePresenceReceipts()throws Exception{
             Set<String> current=new HashSet<>(utteranceSources);JSONArray source=currentReviewedSources();for(int i=0;i<source.length();i++)current.add(source.getJSONObject(i).getString("sourceRoot"));
             // Iteratively retire any receipt whose original support is no
             // longer available, including a dependency on an earlier receipt.
             boolean changed;do{changed=false;var it=presenceReceipts.entrySet().iterator();while(it.hasNext()){var row=it.next();JSONObject body=new JSONObject(row.getValue().getString("text"));JSONArray deps=body.getJSONArray("actualSourceRoots");boolean retained=current.contains(body.getString("actualOriginalUtteranceSource"));
                 if(retained&&"asterion.control.elysium-native-acoustic-clarification-display/1".equals(body.optString("schema")))retained=sourcePacketLeaseCurrent(conversation(),new JSONObject(body.getString("actualNativeClarificationEncoded")).optString("actualOriginalSourcePacketLease"));
+                if(retained&&"asterion.control.elysium-native-semantic-frontier-display/1".equals(body.optString("schema")))retained=sourcePacketLeaseCurrent(conversation(),body.optString("actualOriginalSourcePacketLease"));
                 for(int i=0;retained&&i<deps.length();i++)retained=current.contains(deps.getString(i))&&!retiredSourceRoots.contains(deps.getString(i));if(!retained){String root=row.getKey();it.remove();current.remove(root);retireSource(root);changed=true;}}}while(changed);
             CURRENT_PRESENCE_RECEIPTS.put(conversation(),Set.copyOf(presenceReceipts.keySet()));
         }

@@ -15,13 +15,13 @@ impl Adapter{
  fn hidden(&self,h:&[f32])->Vec<f32>{self.down.chunks_exact(self.width).map(|w|numerics::dot(w,h).tanh()).collect()}
  fn apply(&self,h:&[f32])->Vec<f32>{let z=self.hidden(h);h.iter().zip(self.up.chunks_exact(self.rank)).map(|(&x,w)|x+numerics::dot(w,&z)).collect()}
  fn accumulate(&self,h:&[f32],dy:&[f32],du:&mut[f32],dv:&mut[f32]){let z=self.hidden(h);let mut dz=vec![0.;self.rank];for j in 0..self.width{for k in 0..self.rank{du[j*self.rank+k]+=dy[j]*z[k];dz[k]+=dy[j]*self.up[j*self.rank+k];}}for k in 0..self.rank{let delta=dz[k]*(1.-z[k]*z[k]);for j in 0..self.width{dv[k*self.width+j]+=delta*h[j];}}}
- fn update(&mut self,model:&Checkpoint,h:&[f32],ablated:&[f32],baseline_ablated:&[f32],target:usize,history:&[usize],rivals:&[context_contrast::Rival],lr:f32)->Result<()> {let conditional=self.apply(h);let(target_probability,original_gradient)=model.combined_target_hidden_gradient_raw(&conditional,history,target);let mut dy=original_gradient.clone();
+ fn update(&mut self,model:&Checkpoint,h:&[f32],ablated:&[f32],baseline_ablated:&[f32],target:usize,history:&[usize],rivals:&[context_contrast::Rival],lr:f32)->Result<()> {let conditional=self.apply(h);let(target_probability,original_gradient)=model.combined_target_hidden_gradient_raw(&conditional,h,history,target);let mut dy=original_gradient.clone();
     // Relative contrast: increase the currently observed target over a
     // competing continuation observed under an exact different original
     // contextual prefix. Unlike a fabricated negative label, the rival
     // retains its own source attribution and positive fitting observation.
     for rival in rivals{
-        let (p,other)=model.combined_target_hidden_gradient_raw(&conditional,history,rival.target);
+        let (p,other)=model.combined_target_hidden_gradient_raw(&conditional,h,history,rival.target);
         let relative=p/(p+target_probability).max(1e-20)*rival.weight;
         if !relative.is_finite(){return Err("E_NUMERIC: original context contrast probability".into());}
         for(j,v)in dy.iter_mut().enumerate(){*v+=relative*(original_gradient[j]-other[j]);}

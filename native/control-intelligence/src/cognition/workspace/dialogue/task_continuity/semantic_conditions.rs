@@ -6,10 +6,11 @@ use super::*;
 use crate::cognition::semantic::meaning_graph::{Expression,Qualification,ScopeMode,SpeechForce,Admission};
 #[derive(Clone,PartialEq,Eq,PartialOrd,Ord)]
 struct Context{role:String,anchor:String,qualified_component:bool,negative:bool}
-pub(super) fn acquire(s:&Interaction,task_kind:&str,grant:&Value,c:&AtomicBool)->Result<Vec<Value>,String>{
+pub(super) fn acquire(s:&Interaction,task_kind:&str,grant:&Value,c:&AtomicBool)->Result<(Vec<Value>,Value),String>{
  let memory=grant["memoryBytes"].as_u64().unwrap_or(64<<20);
- if crate::cognition::workspace::serialized_extent(s)?.saturating_mul(8)>memory{return Ok(vec![]);}
- let Some((graph,roots))=super::super::super::meaning_context::accepted_query_projection(s)?else{return Ok(vec![]);};
+ if crate::cognition::workspace::serialized_extent(s)?.saturating_mul(8)>memory{return Ok((vec![],Value::Null));}
+ let Some((graph,roots))=super::super::super::meaning_context::accepted_query_projection(s)?else{return Ok((vec![],Value::Null));};
+ let scope=super::scope_dag::acquire(s,&graph,&roots,grant,c)?;
  let mut pending=Vec::new();for root in roots{if graph.alternatives.iter().any(|a|a.expression==root&&a.admission==Admission::CompetingCompleteReading){continue;}pending.push((root.clone(),Context{role:if task_kind=="goal"{"desired-goal-condition".into()}else{"original-task-declaration".into()},anchor:root,qualified_component:false,negative:false}));}
  let mut visited=BTreeSet::new();let mut result=vec![];let mut extent=0u64;
  while let Some((id,context))=pending.pop(){
@@ -42,5 +43,5 @@ pub(super) fn acquire(s:&Interaction,task_kind:&str,grant:&Value,c:&AtomicBool)-
    // introduce new task conditions; they retain their separate graph scope.
    _=>{}
   }
- }Ok(result)
+ }Ok((result,scope))
 }

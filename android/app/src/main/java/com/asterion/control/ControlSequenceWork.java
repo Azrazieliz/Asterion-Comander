@@ -640,12 +640,18 @@ final class ControlSequenceWork {
             // selection or held outcome. No second neural fit is required.
             JSONArray fitRows=restorePartition(app,store,request,kernel,scope,checkpoint.getJSONObject("corpusPlan"),"train",memory);
             long bytes=0;for(int i=0;i<fitRows.length();i++){JSONObject row=fitRows.getJSONObject(i);bytes=plusSat(bytes,row.getString("text").getBytes(StandardCharsets.UTF_8).length+row.optString("prefix","").getBytes(StandardCharsets.UTF_8).length);}
-            long work=Math.max(adaptiveQuantum(scope.getJSONObject("configuration"),false),timesSat(Math.max(1,bytes),Math.max(32L,scope.getJSONObject("configuration").getLong("context"))));
+            long exactWork=Math.max(adaptiveQuantum(scope.getJSONObject("configuration"),false),timesSat(Math.max(1,bytes),Math.max(32L,scope.getJSONObject("configuration").getLong("context"))));
+            // One additional resource-bounded frozen representation replay,
+            // not a second neural fit. Its original fitting-source state
+            // observations are selected across independent components and
+            // do not consume the exact suffix construction grant.
+            long latentWork=timesSat(adaptiveQuantum(scope.getJSONObject("configuration"),false),2);
+            long work=plusSat(exactWork,latentWork);
             String priorPin=checkpoint.getString("checkpointSha256");JSONObject acquired;
             try{
-                acquired=call(kernel,request,new JSONObject().put("rows",fitRows).put("checkpointPacked",checkpoint.getString("checkpointPacked")).put("checkpointSha256",priorPin),"prepare_context_expert",memory,work);
+                acquired=call(kernel,request,new JSONObject().put("rows",fitRows).put("checkpointPacked",checkpoint.getString("checkpointPacked")).put("checkpointSha256",priorPin).put("additionalLatentContextWork",latentWork),"prepare_context_expert",memory,work);
                 if(!"frozen-sparse-context-expert-awaits-independent-competition".equals(acquired.optString("state"))||!priorPin.equals(acquired.optString("exactRecoverableNumericalPredecessorSha256"))||!acquired.optBoolean("actualCompleteOriginalFitLedgerRevalidated")||acquired.optBoolean("candidateActivated",true))throw new SecurityException("Native sparse language candidate changed the original fitting scope.");
-                checkpoint.put("checkpointPacked",acquired.getString("checkpointPacked")).put("checkpointSha256",acquired.getString("checkpointSha256")).put("checkpointFormat",acquired.getString("checkpointFormat")).put("sparseContextExpertCandidate",true);acquired.remove("checkpointPacked");
+                checkpoint.put("checkpointPacked",acquired.getString("checkpointPacked")).put("checkpointSha256",acquired.getString("checkpointSha256")).put("checkpointFormat",acquired.getString("checkpointFormat")).put("sparseContextExpertCandidate",true).put("latentContextExpertCandidate",acquired.optBoolean("actualLatentContextCandidateAdmitted",false));acquired.remove("checkpointPacked");
             }catch(IllegalStateException error){
                 String why=error.getMessage();if(why==null||!(why.contains("E_RESOURCE:")||why.contains("E_SCOPE:")))throw error;
                 acquired=new JSONObject().put("state","source-context-acquisition-not-admitted").put("reason",why).put("candidateActivated",false).put("exactRecoverableNumericalPredecessorSha256",priorPin);
@@ -653,13 +659,33 @@ final class ControlSequenceWork {
             verifySources(app,store,request);checkpoint.put("sparseContextExpertConstruction",acquired);envelope.put("nativeComputation",new JSONObject().put("checkpoint",checkpoint));execution.checkpointCompletedQuantum(envelope);execution.yieldNativeQuantum();
             return new JSONObject().put("objectiveComplete",false).put("continuationInTaskCheckpoint",true).put("state",acquired.optString("state")).put("candidateActivated",false);
         }
+        if(checkpoint.optBoolean("latentContextExpertCandidate")&&checkpoint.has("selectionAssessment")&&!checkpoint.has("latentContextExpertSelection")){
+            JSONObject competition=checkpoint.getJSONObject("selectionAssessment").getJSONObject("latentContextExpertCompetition");
+            boolean selected=competition.optBoolean("independentlyQualifiedForThisPartition");
+            if(!selected){
+                // Reopen the exact same suffix-only model measured in the
+                // paired original selection distribution, not a rival
+                // chosen with held outcomes and not another fit/build.
+                JSONObject prior=competition.getJSONObject("actualExactSuffixAssessment");
+                String suffixPin=competition.getString("actualExactSuffixCheckpointSha256");
+                JSONObject restored=call(kernel,request,new JSONObject().put("checkpointPacked",checkpoint.getString("checkpointPacked")).put("checkpointSha256",checkpoint.getString("checkpointSha256")).put("exactSelectedSuffixCheckpointSha256",suffixPin),"discard_latent_context_expert",memory,adaptiveQuantum(scope.getJSONObject("configuration"),false));
+                if(!"exact-original-suffix-component-without-latent".equals(restored.optString("state"))||!suffixPin.equals(restored.optString("checkpointSha256"))||!suffixPin.equals(prior.optString("checkpointSha256"))||restored.optBoolean("candidateActivated",true))throw new SecurityException("The exact independently measured suffix-only alternative was not recoverable.");
+                checkpoint.put("checkpointPacked",restored.getString("checkpointPacked")).put("checkpointSha256",restored.getString("checkpointSha256")).put("checkpointFormat",restored.getString("checkpointFormat")).put("selectionAssessment",prior).put("latentContextExpertCandidate",false);
+            }
+            verifySources(app,store,request);checkpoint.put("latentContextExpertSelection",new JSONObject().put("selected",selected).put("actualPairedSelectionEvidence",competition).put("heldOutcomesConsulted",false).put("candidateActivated",false));envelope.put("nativeComputation",new JSONObject().put("checkpoint",checkpoint));execution.checkpointCompletedQuantum(envelope);execution.yieldNativeQuantum();
+            return new JSONObject().put("objectiveComplete",false).put("continuationInTaskCheckpoint",true).put("state",selected?"source-latent-context-mixture-frozen-before-held":"exact-original-suffix-component-retained-from-selection").put("candidateActivated",false);
+        }
+        if(checkpoint.optBoolean("latentContextExpertCandidate")&&checkpoint.has("heldoutAssessment")){
+            JSONObject comparison=checkpoint.getJSONObject("heldoutAssessment").getJSONObject("latentContextExpertCompetition");
+            if(!comparison.optBoolean("independentlyQualifiedForThisPartition")){verifySources(app,store,request);return new JSONObject().put("objectiveComplete",true).put("state","frozen-source-latent-candidate-unqualified-on-independent-held").put("actualPairedHeldEvidence",comparison).put("exactRecoverableSuffixComponentSha256",comparison.getString("actualExactSuffixCheckpointSha256")).put("exactRecoverableNumericalPredecessorSha256",checkpoint.getJSONObject("heldoutAssessment").getJSONObject("sparseContextExpertCompetition").getString("exactNumericalPredecessorCheckpointSha256")).put("unqualifiedCandidatePreservedForReviewedRepair",true).put("candidateActivated",false).put("noRivalSelectedUsingHeldOutcomes",true).put("generalLanguageQualified",false).put("sourceDependencies",request.getJSONArray("sourceDependencies"));}
+        }
         if(checkpoint.optBoolean("sparseContextExpertCandidate")&&checkpoint.has("selectionAssessment")&&!checkpoint.has("sparseContextExpertSelection")){
             JSONObject competition=checkpoint.getJSONObject("selectionAssessment").getJSONObject("sparseContextExpertCompetition");boolean selected=competition.optBoolean("independentlyQualifiedForThisPartition");
             if(!selected){
                 JSONObject prior=competition.getJSONObject("actualNumericalPredecessorAssessment");
                 JSONObject restored=call(kernel,request,new JSONObject().put("checkpointPacked",checkpoint.getString("checkpointPacked")).put("checkpointSha256",checkpoint.getString("checkpointSha256")),"discard_context_expert",memory,adaptiveQuantum(scope.getJSONObject("configuration"),false));
                 if(!"exact-numerical-predecessor-restored".equals(restored.optString("state"))||!competition.getString("exactNumericalPredecessorCheckpointSha256").equals(restored.optString("checkpointSha256"))||!prior.getString("checkpointSha256").equals(restored.optString("checkpointSha256")))throw new SecurityException("Exact numerical alternative was not recoverable.");
-                checkpoint.put("checkpointPacked",restored.getString("checkpointPacked")).put("checkpointSha256",restored.getString("checkpointSha256")).put("checkpointFormat",restored.getString("checkpointFormat")).put("selectionAssessment",prior).put("sparseContextExpertCandidate",false);
+                checkpoint.put("checkpointPacked",restored.getString("checkpointPacked")).put("checkpointSha256",restored.getString("checkpointSha256")).put("checkpointFormat",restored.getString("checkpointFormat")).put("selectionAssessment",prior).put("sparseContextExpertCandidate",false).put("latentContextExpertCandidate",false);
             }
             verifySources(app,store,request);checkpoint.put("sparseContextExpertSelection",new JSONObject().put("selected",selected).put("actualPairedSelectionEvidence",competition).put("heldOutcomesConsulted",false).put("candidateActivated",false));envelope.put("nativeComputation",new JSONObject().put("checkpoint",checkpoint));execution.checkpointCompletedQuantum(envelope);execution.yieldNativeQuantum();
             return new JSONObject().put("objectiveComplete",false).put("continuationInTaskCheckpoint",true).put("state",selected?"source-context-mixture-frozen-before-held":"exact-numerical-component-retained-from-selection").put("candidateActivated",false);

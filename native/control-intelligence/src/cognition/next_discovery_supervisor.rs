@@ -22,7 +22,7 @@ fn exact<'a>(v:&'a Value,objective:&str,schemas:&[&str])->R<&'a Value>{
 }
 fn selected_work(q:&Value)->R<Vec<Value>>{
     let mut selected=Vec::new();let mut seen=BTreeSet::new();
-    for row in q["selectedSettledWork"].as_array().into_iter().flatten().take(32){
+    for row in q["selectedSettledWork"].as_array().into_iter().flatten(){
         let id=st(row,"taskId")?;let result=st(row,"resultPin")?;
         if !seen.insert(id)||!hex(result)||row["selectedOriginalWorkRevalidated"]!=true||row["externalEffectsAuthorized"]!=false{
             return Err("E_SCOPE: exact selected settled original Work evidence required".into());
@@ -52,15 +52,18 @@ fn downstream(body:&Value,start:&str)->usize{
     visited.len().max(1)
 }
 #[derive(Clone)]
-struct Proposal{body:Value,base:i64,impact:usize,novel:bool,readiness:i64,roles:BTreeSet<String>}
+struct Proposal{body:Value,base:i64,impact:usize,novel:bool,readiness:i64,roles:BTreeSet<String>,role_impacts:BTreeMap<String,usize>}
 fn offer(map:&mut BTreeMap<String,Proposal>,kind:&str,title:&str,scope:Value,role:&str,impact:usize,base:i64,ready:i64,novel:bool){
     // Identical mechanism and exact source scope can unblock multiple goals.
     // The merge key excludes presentation text, not the source identity.
     let id=sha(&json!([kind,scope]).to_string());
     let p=map.entry(id.clone()).or_insert_with(||Proposal{body:json!({"actionDigest":id,"kind":kind,"title":title,"exactScope":scope,
         "executionAuthorized":false,"externalEffectsAuthorized":false,"requiresSeparateScopeReview":true,
-        "independentOriginalOutcomeStillRequired":true}),base,impact:0,novel,readiness:ready,roles:BTreeSet::new()});
-    p.impact=p.impact.saturating_add(impact);p.roles.insert(role.to_owned());p.base=p.base.max(base);p.readiness=p.readiness.max(ready);p.novel|=novel;
+        "independentOriginalOutcomeStillRequired":true}),base,impact:0,novel,readiness:ready,roles:BTreeSet::new(),role_impacts:BTreeMap::new()});
+    // A repeatedly recalled proof of the same original role is not a new
+    // independent obligation. Only a genuinely new covered role (or larger
+    // observed dependency extent for that role) increases the priority.
+    let prior=p.role_impacts.entry(role.to_owned()).or_default();if impact>*prior{p.impact=p.impact.saturating_add(impact-*prior);*prior=impact;}p.roles.insert(role.to_owned());p.base=p.base.max(base);p.readiness=p.readiness.max(ready);p.novel|=novel;
 }
 fn acquisition_actions(map:&mut BTreeMap<String,Proposal>,m:&Value,draft_digest:&Value,impact:usize,research:bool)->R<()>{
     let role=st(m,"logicalRole")?;
@@ -174,14 +177,14 @@ fn work_actions(map:&mut BTreeMap<String,Proposal>,work:&[Value],goal_digest:&Va
                     "hostContinuation":"reviewProjectCompetenceFromWork","methodTruthQualified":false}),
                 "fresh original-source research method",2,77,4,true);
         }
-        for g in w["actualOriginalResearchGaps"].as_array().into_iter().flatten().take(12){
+        for g in w["actualOriginalResearchGaps"].as_array().into_iter().flatten(){
             let role=g["originalFacet"].as_str().unwrap_or("original research obligation");
             offer(map,"review-original-work-research-gap",&format!("Acquire original evidence for {role}"),json!({"taskId":id,"resultPin":pin,
                 "originalFacetId":g["facetId"],"originalAcquisitionObjective":g["nextOriginalResearchObjective"],"originalGapReason":g["reason"],
                 "sourceBasisDigest":w["sourceSynthesisBasisDigest"],"actualEvidenceStillRequired":true,"externalReadAuthorized":false}),
                 role,3,87,3,true);
         }
-        for f in w["actualOriginalFailureBasis"].as_array().into_iter().flatten().take(24){
+        for f in w["actualOriginalFailureBasis"].as_array().into_iter().flatten(){
             let role=f["originalBehaviorRole"].as_str().unwrap_or("actual original failure");
             offer(map,"review-actual-work-failure-repair",&format!("Diagnose and correct the original observed failure: {role}"),
                 json!({"taskId":id,"resultPin":pin,"actualFailureBasis":f,"failureBasisDigest":sha(&f.to_string()),
@@ -234,17 +237,121 @@ fn work_actions(map:&mut BTreeMap<String,Proposal>,work:&[Value],goal_digest:&Va
         }
     }
 }
-fn durable_principle_checks(q:&Value,c:&AtomicBool)->R<Vec<Value>>{
- let mut out=Vec::new();for row in q["actualHostRevalidatedDurableExperienceWitnesses"].as_array().into_iter().flatten().take(8){
-  stop(c)?;if row["kind"]!="native-qualified-observed-principle"||row["independentQualificationEstablished"]!=true||row["historicalValuesRetained"]!=false||row["externalEffectsAuthorized"]!=false{continue;}let mut body=row.clone();let Some(digest)=body.as_object_mut().and_then(|b|b.remove("witnessDigest"))else{continue;};if digest!=sha(&body.to_string()){continue;}
-  let profile=&row["originalEvidenceReceipt"]["qualifiedPrincipleStudyProfile"];let b=&profile["body"];if profile["digest"]!=sha(&b.to_string())||b["schema"]!="asterion.control.retained-original-principle-study-profile/1"||b["actualNativeStudyReplayed"]!=true||b["sourceDependencies"]!=row["sourceDependencies"]||b["externalEffectsAuthorized"]!=false{continue;}
-  let old=row["originalEvidenceContentPins"].as_array().into_iter().flatten().filter_map(Value::as_str).collect::<BTreeSet<_>>();
-  let eligible=q["sourceObservations"].as_array().into_iter().flatten().filter(|r|r["originalSourceSelected"]==true&&r["externalEffectsAuthorized"]==false&&r["providerReportedOnly"]!=true&&r["sourceSha256"].as_str().is_some_and(|p|!old.contains(p))&&r["originalIndependentWitnessSha256s"].as_array().into_iter().flatten().filter_map(Value::as_str).all(|p|!old.contains(p))).cloned().collect::<Vec<_>>();
-  let roots=eligible.iter().filter_map(|r|r["sourceId"].as_str()).map(str::to_owned).collect::<BTreeSet<_>>();if roots.is_empty(){continue;}
-  let checks=super::goal_learning_cycle::apply_principle_capsule(&b["portablePrincipleCapsule"],&json!({"sourceObservations":eligible}),&roots,c)?;
-  if checks["body"]["currentRoleChecks"].as_array().is_some_and(|r|r.iter().any(|a|a["state"]!="current-structural-observation-needed")){let body=json!({"schema":"asterion.control.current-goal-principle-planning-profile/1","retainedOriginalStudyProfileDigest":profile["digest"],"currentPrinciplePlanningChecks":checks,"actualDurableExperienceWitnessDigest":row["witnessDigest"],"actualReviewedWorkSourceDependencies":row["sourceDependencies"],"freshOutcomeEstablished":false,"externalEffectsAuthorized":false});out.push(json!({"digest":sha(&body.to_string()),"body":body}));}
- }
- Ok(out)
+/// Reopen every exact admitted durable principle before ranking by the
+/// actual currently disjoint sources. A shared current source inventory
+/// is scanned once per admitted rule page rather than independently for
+/// every retained study. This is a transient conditional reasoning view,
+/// not a newly qualified capsule or promotion of old conclusions.
+fn durable_principle_checks(q:&Value,c:&AtomicBool)->R<(Vec<Value>,Value)>{
+    struct CurrentStudy<'a>{witness:&'a Value,profile:&'a Value,cap:&'a Value}
+    let sources=q["sourceObservations"].as_array().map(Vec::as_slice).unwrap_or(&[]);
+    let mut groups=BTreeMap::<Vec<usize>,Vec<CurrentStudy<'_>>>::new();
+    let mut admitted_witnesses=0usize;let mut irrelevant=0usize;
+    for row in q["actualHostRevalidatedDurableExperienceWitnesses"].as_array().into_iter().flatten(){
+        stop(c)?;
+        if row["kind"]!="native-qualified-observed-principle"||row["independentQualificationEstablished"]!=true||row["historicalValuesRetained"]!=false||row["externalEffectsAuthorized"]!=false{continue;}
+        let mut body=row.clone();let Some(digest)=body.as_object_mut().and_then(|b|b.remove("witnessDigest"))else{continue;};if digest!=sha(&body.to_string()){continue;}
+        let profile=&row["originalEvidenceReceipt"]["qualifiedPrincipleStudyProfile"];let b=&profile["body"];
+        if profile["digest"]!=sha(&b.to_string())||b["schema"]!="asterion.control.retained-original-principle-study-profile/1"||b["actualNativeStudyReplayed"]!=true||b["sourceDependencies"]!=row["sourceDependencies"]||b["externalEffectsAuthorized"]!=false{continue;}
+        let cap=&b["portablePrincipleCapsule"];let cb=&cap["body"];
+        if cap["digest"]!=sha(&cb.to_string())||cb["schema"]!="asterion.control.portable-observed-principle-capsule/1"||
+            cb["historicalValuesRetained"]!=false||cb["activationAuthorized"]!=false||cb["externalEffectsAuthorized"]!=false{continue;}
+        // Validate every original independently qualified rule against its
+        // own original capsule before allowing any shared planning view.
+        let history=cb["sourceDependencies"].as_array().into_iter().flatten().filter_map(|row|row["sourceSha256"].as_str()).collect::<BTreeSet<_>>();
+        let historical_ids=cb["sourceDependencies"].as_array().into_iter().flatten().filter_map(|row|row["sourceId"].as_str()).collect::<BTreeSet<_>>();
+        let mut old=row["originalEvidenceContentPins"].as_array().into_iter().flatten().filter_map(Value::as_str).collect::<BTreeSet<_>>();
+        old.extend(history.iter().copied());
+        old.extend(cb["sourceDependencies"].as_array().into_iter().flatten().flat_map(|r|r["originalIndependentWitnessSha256s"].as_array().into_iter().flatten().filter_map(Value::as_str)));
+        if !cb["rules"].as_array().is_some_and(|rules|!rules.is_empty()&&rules.iter().all(|p|{
+            let rule=&p["body"];p["digest"]==sha(&rule.to_string())&&rule["qualifiedOnObservedSourceDisjointCases"]==true&&
+                rule["sourcePins"].as_array().is_some_and(|pins|pins.len()>=3&&pins.iter().all(|id|id.as_str().is_some_and(|id|history.contains(id))))
+        })){continue;}
+        let eligible=sources.iter().enumerate().filter(|(_,r)|r["originalSourceSelected"]==true&&r["externalEffectsAuthorized"]==false&&r["providerReportedOnly"]!=true&&r["sourceKind"]!="reviewed-partner-outcome-observation"&&
+            r["sourceId"].as_str().is_some_and(|id|!historical_ids.contains(id))&&r["sourceSha256"].as_str().is_some_and(|p|!old.contains(p))&&
+            r["originalIndependentWitnessSha256s"].as_array().into_iter().flatten().filter_map(Value::as_str).all(|p|!old.contains(p))).map(|(i,_)|i).collect::<Vec<_>>();
+        if eligible.is_empty(){irrelevant+=1;continue;}
+        groups.entry(eligible).or_default().push(CurrentStudy{witness:row,profile,cap});
+        admitted_witnesses+=1;
+    }
+    let memory=q["grant"]["memoryBytes"].as_u64().unwrap_or(64<<20);
+    let mut out=Vec::new();let mut deferred=Vec::new();let mut actual_pages=0usize;let mut retained=0u64;let mut total_rules=0usize;
+    let group_count=groups.len();
+    for(indices,studies)in groups{
+        stop(c)?;
+        let prior_retained=retained;let mut output_retained=0u64;
+        let eligible=indices.iter().map(|i|sources[*i].clone()).collect::<Vec<_>>();
+        let roots=eligible.iter().filter_map(|r|r["sourceId"].as_str().map(str::to_owned)).collect::<BTreeSet<_>>();
+        if roots.is_empty(){continue;}
+        let mut all_rules=BTreeMap::<String,&Value>::new();let mut dependencies=BTreeMap::<String,&Value>::new();
+        for study in &studies{
+            let original_capsule=study.cap;
+            for rule in original_capsule["body"]["rules"].as_array().into_iter().flatten(){if let Some(id)=rule["digest"].as_str(){all_rules.entry(id.into()).or_insert(rule);}}
+            for source in original_capsule["body"]["sourceDependencies"].as_array().into_iter().flatten(){dependencies.entry(sha(&source.to_string())).or_insert(source);}
+        }
+        total_rules=total_rules.saturating_add(all_rules.len());
+        let current=json!({"sourceObservations":eligible,"grant":q["grant"]});
+        let dependencies=dependencies.into_values().collect::<Vec<_>>();let ordered=all_rules.into_values().collect::<Vec<_>>();
+        let mut checks=BTreeMap::<String,Vec<Value>>::new();let mut compositions=Vec::new();let mut actual_merged_receipts=Vec::new();
+        // The current portable capsule wire reader accepts up to 256 rules
+        // per page. Page all original rules, preserving every receipt; that
+        // transport extent is not the ceiling of retained intelligence.
+        for page in ordered.chunks(256){
+            stop(c)?;
+            let aggregate=json!({"schema":"asterion.control.portable-observed-principle-capsule/1","rules":page,
+                "sourceDependencies":dependencies,"historicalValuesRetained":false,"activationAuthorized":false,"externalEffectsAuthorized":false,
+                "actualTransientSharedOriginalRuleView":true});
+            let cap=json!({"digest":sha(&aggregate.to_string()),"body":aggregate});
+            let page_cost=engineering::resident_bytes(&cap)?.saturating_mul(2).saturating_add(engineering::resident_bytes(&current)?.saturating_mul(2));
+            if page_cost.saturating_add(retained)>memory/2{
+                deferred.extend(page.iter().map(|r|r["digest"].clone()));continue;
+            }
+            let result=super::goal_learning_cycle::apply_principle_capsule(&cap,&current,&roots,c)?;
+            actual_pages+=1;actual_merged_receipts.push(result["digest"].clone());
+            for check in result["body"]["currentRoleChecks"].as_array().into_iter().flatten(){
+                let Some(id)=check["ruleDigest"].as_str()else{continue;};
+                if !page.iter().any(|r|r["digest"]==id){return Err("E_INTEGRITY: transient original principle check identity changed".into());}
+                let bytes=engineering::resident_bytes(check)?.saturating_mul(2);
+                if retained.saturating_add(bytes)>memory/4{deferred.push(json!(id));continue;}
+                retained+=bytes;checks.entry(id.into()).or_default().push(check.clone());
+            }
+            for composition in result["body"]["compositeChecks"].as_array().into_iter().flatten(){
+                let bytes=engineering::resident_bytes(composition)?.saturating_mul(2);
+                if retained.saturating_add(bytes)>memory/4{continue;}
+                retained+=bytes;compositions.push(composition.clone());
+            }
+        }
+        drop(ordered);drop(dependencies);
+        for study in studies{
+            stop(c)?;
+            let rules=study.cap["body"]["rules"].as_array().into_iter().flatten().filter_map(|r|r["digest"].as_str()).collect::<BTreeSet<_>>();
+            let current_checks=rules.iter().flat_map(|r|checks.get(*r).into_iter().flatten().cloned()).collect::<Vec<_>>();
+            if !current_checks.iter().any(|r|r["state"]!="current-structural-observation-needed"){continue;}
+            let composite=current_checks.iter().map(|r|r["ruleDigest"].as_str().unwrap_or("")).collect::<BTreeSet<_>>();
+            let own_compositions=compositions.iter().filter(|r|r["componentPrinciples"].as_array().is_some_and(|a|!a.is_empty()&&a.iter().all(|v|v.as_str().is_some_and(|id|rules.contains(id)&&composite.contains(id))))).cloned().collect::<Vec<_>>();
+            let cb=json!({"schema":"asterion.control.fresh-principle-planning-obligations/1","originalCapsuleDigest":study.cap["digest"],
+                "currentRoleChecks":current_checks,"compositeChecks":own_compositions,"actualSharedCurrentSourceEvaluationReceipts":actual_merged_receipts,
+                "actualOriginalCapsuleRulesNotMergedIntoNewQualification":true,"historicalValuesReused":false,"freshOutcomeEstablished":false,"externalEffectsAuthorized":false});
+            let current_checks=json!({"digest":sha(&cb.to_string()),"body":cb});
+            let body=json!({"schema":"asterion.control.current-goal-principle-planning-profile/1","retainedOriginalStudyProfileDigest":study.profile["digest"],
+                "currentPrinciplePlanningChecks":current_checks,"actualDurableExperienceWitnessDigest":study.witness["witnessDigest"],
+                "actualReviewedWorkSourceDependencies":study.witness["sourceDependencies"],"freshOutcomeEstablished":false,"externalEffectsAuthorized":false});
+            let bytes=engineering::resident_bytes(&body)?.saturating_mul(2);
+            if retained.saturating_add(bytes)>memory/3{deferred.extend(rules.iter().map(|d|json!(d)));continue;}
+            retained+=bytes;output_retained=output_retained.saturating_add(bytes);
+            out.push(json!({"digest":sha(&body.to_string()),"body":body}));
+        }
+        // Shared source mappings and transient rule checks from this group
+        // are released; they must not reserve memory again for every later
+        // independent original source inventory.
+        retained=prior_retained.saturating_add(output_retained);
+    }
+    deferred.sort_by_key(Value::to_string);deferred.dedup();
+    let report=json!({"actualAdmittedDurablePrincipleWitnesses":admitted_witnesses,"actualNoDisjointCurrentSourceWitnesses":irrelevant,
+        "actualDistinctCurrentSourceInventories":group_count,"actualUniqueOriginalRulesConsidered":total_rules,
+        "actualSharedSourceEvaluationPages":actual_pages,"actualResourceDeferredOriginalRuleDigests":deferred,
+        "actualRetainedCurrentPrincipleProfiles":out.len(),"actualNoNewQualificationOrActivation":true});
+    Ok((out,report))
 }
 pub(super) fn propose(q:&Value,c:&AtomicBool)->R<Value>{
     stop(c)?;let objective=st(q,"objective")?;
@@ -292,28 +399,65 @@ pub(super) fn propose(q:&Value,c:&AtomicBool)->R<Value>{
     // never to fabricate an answer or skip the original independent outcome.
     let mut relevant_terms=words(objective);
     for gap in gb["missingEvidence"].as_array().into_iter().flatten(){relevant_terms.extend(words(gap["logicalRole"].as_str().unwrap_or("")));}
-    let durable_principles=durable_principle_checks(q,c)?;
-    for profile in q["priorPrinciplePlanningChecks"].as_array().into_iter().flatten().chain(durable_principles.iter()).take(16){
+    let (durable_principles,durable_principle_extent)=durable_principle_checks(q,c)?;
+    for profile in q["priorPrinciplePlanningChecks"].as_array().into_iter().flatten().chain(durable_principles.iter()){
         stop(c)?;let b=&profile["body"];let checks=&b["currentPrinciplePlanningChecks"];let cb=&checks["body"];
         if profile["digest"]!=sha(&b.to_string())||checks["digest"]!=sha(&cb.to_string())||b["schema"]!="asterion.control.current-goal-principle-planning-profile/1"||cb["schema"]!="asterion.control.fresh-principle-planning-obligations/1"||b["freshOutcomeEstablished"]!=false||cb["historicalValuesReused"]!=false||cb["externalEffectsAuthorized"]!=false{continue;}
-        for r in cb["currentRoleChecks"].as_array().into_iter().flatten().take(128){
-            if r["freshRelationEstablished"]!=false||r["historicalValuesReused"]!=false||!matches!(r["state"].as_str(),Some("current-relation-check-proposed"|"current-role-disambiguation-needed")){continue;}
-            let mappings=r["currentRoleMappings"].as_array().filter(|v|!v.is_empty()&&v.len()<=16);
+        for r in cb["currentRoleChecks"].as_array().into_iter().flatten(){
+            if r["freshRelationEstablished"]!=false||r["historicalValuesReused"]!=false{continue;}
+            let state=r["state"].as_str().unwrap_or("");
+            let conditional=matches!(state,"current-conditional-applicability-inferred"|"current-conditional-context-revision-inferred"|"current-conditional-obligation-correspondence-inferred"|"current-conditional-role-quotient-inferred");
+            let opposed=state=="current-relation-contradicted"&&r["contradictingIndependentCurrentSources"].as_u64().unwrap_or(0)>0;
+            if !conditional&&!opposed&&!matches!(state,"current-relation-check-proposed"|"current-role-disambiguation-needed"){continue;}
+            let mappings=r["currentRoleMappings"].as_array().filter(|v|!v.is_empty());
             let Some(mappings)=mappings else{continue};
             let mut roles=BTreeSet::new();let mut valid=true;
-            for m in mappings{for n in m.as_array().into_iter().flatten(){
+            for m in mappings{let Some(nodes)=m.as_array().filter(|v|!v.is_empty())else{valid=false;break;};for n in nodes{
                 let Some(path)=n["currentRolePointer"].as_str() else{valid=false;break;};
                 if !q["sourceObservations"].as_array().into_iter().flatten().any(|a|a["sourceId"]==n["sourceId"]&&a["sourceScopeDigest"]==n["sourceScopeDigest"]&&a["sourceSha256"]==n["sourceSha256"]&&a["originalSourceSelected"]==true&&a["externalEffectsAuthorized"]==false){valid=false;break;}
                 roles.extend(words(path));
             }}
             let relevant=roles.intersection(&relevant_terms).cloned().collect::<Vec<_>>();
-            if !valid||relevant.is_empty(){continue;}
+            if !valid{continue;}
             let relation=r["relation"].as_str().unwrap_or("source relation");
+            // An independently observed current relation can expose a
+            // still-missing original outcome. Previously the general
+            // supervisor discarded these inferred states as irrelevant or
+            // already checked. Use the actual value-free learned procedure
+            // to formulate a fresh discriminating acquisition for that
+            // missing role, without substituting a predicted observation.
+            if conditional&&r["currentPredictionSearchComplete"]==true&&r["contradictingIndependentCurrentSources"].as_u64().unwrap_or(0)==0&&r["supportedIndependentCurrentSources"].as_u64().unwrap_or(0)>0{
+                for prediction in ["actualCurrentConditionalConsequenceInferences","actualCurrentConditionalContextRevisionInferences","actualCurrentConditionalObligationCorrespondenceInferences","actualCurrentConditionalRoleQuotientInferences"].iter().flat_map(|key|r[*key].as_array().into_iter().flatten()){
+                    stop(c)?;
+                    if prediction["historicalValuesReused"]!=false||prediction["externalEffectsAuthorized"]!=false||
+                        !(prediction["directOutcomeObserved"]==false||prediction["directCounterpartObserved"]==false){continue;}
+                    let Some(source)=q["sourceObservations"].as_array().into_iter().flatten().find(|v|v["sourceId"]==prediction["sourceId"]&&v["sourceSha256"]==prediction["sourceSha256"]&&v["sourceScopeDigest"]==prediction["sourceScopeDigest"]&&v["originalSourceSelected"]==true&&v["externalEffectsAuthorized"]==false)else{continue;};
+                    let Some(target)=prediction["missingOutcomeRolePointer"].as_str().or_else(||prediction["originalCounterpartRolePointer"].as_str())else{continue;};
+                    let prediction_value=["conditionalInferredConsequence","conditionalInferredContextValue","conditionalObligationCorrespondence","conditionalInferredCounterpartRoleValue"].iter().find_map(|k|prediction.get(*k));
+                    let target_terms=words(target);
+                    let exact_gap=gb["missingEvidence"].as_array().into_iter().flatten().any(|g|{
+                        let role=g["logicalRole"].as_str().unwrap_or("");let port=g["inputPath"].as_str().unwrap_or("");
+                        let matches=target==role||target==port||port.rsplit('/').next().is_some_and(|p|p==target);
+                        matches&&prediction_value.is_some_and(|v|super::native_skill::validate_observed_value(v,&g["requiredShape"],port).is_ok())
+                    });
+                    if relevant.is_empty()&&target_terms.is_disjoint(&relevant_terms)&&!exact_gap{continue;}
+                    offer(&mut proposals,"acquire-fresh-discriminating-observation",&format!("Obtain the original missing {target} outcome and test the learned {relation} implication"),json!({
+                        "originalGoalDraftDigest":goal["digest"],"sourceDraftDigest":goal["digest"],"actualOriginalRuleDigest":r["ruleDigest"],"actualCurrentConditionalPrediction":prediction,
+                        "actualCurrentSourcePin":{"sourceId":source["sourceId"],"sourceSha256":source["sourceSha256"],"sourceScopeDigest":source["sourceScopeDigest"]},
+                        "actualOriginalMissingRolePointer":target,"actualExactCurrentGoalRoleCandidate":exact_gap,
+                        "actualOutcomeAlreadyObserved":false,"freshIndependentOriginalOutcomeRequired":true,"historicalValuesReused":false,"externalReadAuthorized":false
+                    }),target,if exact_gap{5}else{2},if exact_gap{117}else{89},4,true);
+                }
+                // Do not separately re-request an already performed
+                // antecedent check; the new missing outcome is the gap.
+                continue;
+            }
+            if relevant.is_empty(){continue;}
             let contradicted=r["contradictingIndependentCurrentSources"].as_u64().unwrap_or(0);
             let supported=r["supportedIndependentCurrentSources"].as_u64().unwrap_or(0);
             if contradicted>0{
                 offer(&mut proposals,"review-current-source-principle-hypothesis",&format!("Distinguish why the learned {relation} relation fails on current {} evidence",relevant.join(", ")),
-                    json!({"currentPrincipleProfileDigest":profile["digest"],"ruleDigest":r["ruleDigest"],"currentRoleMappings":mappings,"relation":relation,"currentContradictingSourceCount":contradicted,"actualCounterexampleRevisionProposals":r["counterfactualRevisionProposals"],"currentSupportingSourceCount":supported,"freshRelationEstablished":false,"historicalValuesReused":false,"requiredIndependentOriginalObservation":true}),&relevant.join(" / "),relevant.len().max(2),109,6,true);continue;
+                    json!({"currentPrincipleProfileDigest":profile["digest"],"ruleDigest":r["ruleDigest"],"currentRoleMappings":mappings,"relation":relation,"currentContradictingSourceCount":contradicted,"actualCounterexampleRevisionProposals":r["counterfactualRevisionProposals"],"actualOriginalCurrentContraryObservationAssessments":r["currentRelationAssessments"],"currentSupportingSourceCount":supported,"freshRelationEstablished":false,"historicalValuesReused":false,"requiredIndependentOriginalObservation":true}),&relevant.join(" / "),relevant.len().max(2),109,6,true);continue;
             }
             if supported>0&&r["state"]!="current-role-disambiguation-needed"{continue;} // current observed check already performed
             let discriminators=r["informativeObservationProposals"].as_array().into_iter().flatten().filter(|p|p["digest"].as_str()==Some(sha(&p["body"].to_string()).as_str())).flat_map(|p|p["body"]["observationProposals"].as_array().into_iter().flatten()).filter(|p|p["relationOutcomeUsedToChooseMapping"]==false).max_by_key(|p|p["distinguishedHypothesisPairs"].as_u64().unwrap_or(0));
@@ -429,7 +573,7 @@ pub(super) fn propose(q:&Value,c:&AtomicBool)->R<Value>{
         if disposition["redundantAlreadyRetainedCapabilityReview"]==true||disposition["requiresFreshOriginalEvidenceBeforeRepeatedMechanismAcquisition"]==true{suppressed.push(json!({"actionDigest":p.body["actionDigest"],"kind":p.body["kind"],"disposition":disposition}));continue;}
         p.body["actualUnifiedAcquisitionDisposition"]=disposition.clone();
         let old=old_actions.contains(st(&p.body,"actionDigest")?);
-        let score=p.base+((p.impact.min(32) as f64).ln_1p()*15.) as i64+p.readiness+disposition["typedAcquisitionPriorityAdjustment"].as_i64().unwrap_or(0)+if p.novel{8}else{0}-if old{60}else{0};
+        let score=p.base+((p.impact as f64).ln_1p()*15.) as i64+p.readiness+disposition["typedAcquisitionPriorityAdjustment"].as_i64().unwrap_or(0)+if p.novel{8}else{0}-if old{60}else{0};
         p.body["priority"]=json!({"score":score,"actualGoalOrEvidenceDependenciesUnblocked":p.impact,
             "newCapabilityOrEvidenceRequested":p.novel,"reviewReadiness":p.readiness,
             "sameProposalAlreadyPresentedWithUnchangedEvidence":old,"priorityIsNotOutcomeQualification":true});
@@ -452,7 +596,7 @@ pub(super) fn propose(q:&Value,c:&AtomicBool)->R<Value>{
     let body=json!({"schema":"asterion.control.next-discovery-supervisor/1","originalObjective":objective,"actualUnifiedExperienceAcquisitionAgenda":acquisition,"actualSharedConceptualInvestigation":investigation,"actualUnifiedExperienceGraph":graph,"suppressedExperienceActions":suppressed,
         "goalDraftDigest":goal["digest"],"researchAgendaDigest":research["digest"],"evidenceRevision":current_revision,
         "originalSourceObligationContract":gb["sourceObligationContract"],"independentOriginalObjectiveCoverageReview":gb["independentOriginalObjectiveCoverageReview"],
-        "rankedActions":actions,"actualResourceDeferredActionDigests":deferred_actions,"candidateOriginalGoalStrategies":strategies,"recommendedNextDiscovery":next,"unchangedPreviouslyPresentedActionDigests":old_actions,"selectedSettledWorkPins":work.iter().map(|w|json!({"taskId":w["taskId"],"resultPin":w["resultPin"]})).collect::<Vec<_>>(),
+        "rankedActions":actions,"actualResourceDeferredActionDigests":deferred_actions,"actualDurablePrinciplePlanningExtent":durable_principle_extent,"candidateOriginalGoalStrategies":strategies,"recommendedNextDiscovery":next,"unchangedPreviouslyPresentedActionDigests":old_actions,"selectedSettledWorkPins":work.iter().map(|w|json!({"taskId":w["taskId"],"resultPin":w["resultPin"]})).collect::<Vec<_>>(),
         "producerCompletionClaimsUsedAsOutcomeEvidence":false,"actualObjectiveFulfillmentEstablished":false,
         "automaticExternalExecutionAuthorized":false,"externalEffectsAuthorized":false});
     Ok(json!({"state":"review-next-discovery-proposals","body":body,"digest":sha(&body.to_string()),"goalDraft":goal,"researchAgenda":research, "knowledgeRevision":current_knowledge,"currentOriginalEvidenceGraph":current_original_graph,"externalEffectsAuthorized":false}))

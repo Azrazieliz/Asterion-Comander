@@ -7,8 +7,10 @@
 use super::*;
 #[derive(Clone,Serialize,Deserialize,PartialEq,Eq)]
 struct Row{context:Vec<usize>,targets:Vec<(usize,u64)>,total:u64,independent_sources:u64}
+#[path="latent_context_expert.rs"] mod latent_context_expert;
 #[derive(Clone,Serialize,Deserialize,PartialEq,Eq)]
-pub struct Expert{schema:String,source_digest:String,vocabulary_digest:String,base_checkpoint:String,rows:Vec<Row>,orders:Vec<usize>,fit_targets:u64}
+pub struct Expert{schema:String,source_digest:String,vocabulary_digest:String,base_checkpoint:String,rows:Vec<Row>,orders:Vec<usize>,fit_targets:u64,#[serde(default,skip_serializing_if="Option::is_none")]latent:Option<latent_context_expert::Latent>}
+#[derive(Serialize)]pub(super) struct ExpertRef<'a>{schema:&'a str,source_digest:&'a str,vocabulary_digest:&'a str,base_checkpoint:&'a str,rows:&'a [Row],orders:&'a [usize],fit_targets:u64,#[serde(skip_serializing_if="Option::is_none")]latent:Option<&'a latent_context_expert::Latent>}
 #[derive(Default)]
 struct Count{targets:BTreeMap<usize,u64>,total:u64,last_source:Option<usize>,independent_sources:u64}
 impl Count{
@@ -30,17 +32,20 @@ fn complete_fit_components(m:&Checkpoint,rows:&[Example])->Result<Vec<usize>>{
     Ok((0..rows.len()).map(|i|root(&mut parent,i)).collect())
 }
 impl Expert{
-    pub(super) fn resident_bytes(&self)->u64{self.rows.iter().map(|r|128u64.saturating_add(r.context.capacity()as u64*8).saturating_add(r.targets.capacity()as u64*16)).fold(1024,u64::saturating_add)}
+    pub(super) fn resident_bytes(&self)->u64{self.rows.iter().map(|r|128u64.saturating_add(r.context.capacity()as u64*8).saturating_add(r.targets.capacity()as u64*16)).fold(1024,u64::saturating_add).saturating_add(self.latent.as_ref().map(latent_context_expert::Latent::resident_bytes).unwrap_or(0))}
+    pub(super) fn view(&self,include_latent:bool)->ExpertRef<'_>{ExpertRef{schema:&self.schema,source_digest:&self.source_digest,vocabulary_digest:&self.vocabulary_digest,base_checkpoint:&self.base_checkpoint,rows:&self.rows,orders:&self.orders,fit_targets:self.fit_targets,latent:if include_latent{self.latent.as_ref()}else{None}}}
+    pub(super) fn has_latent(&self)->bool{self.latent.is_some()}
+    pub(super) fn discard_latent(&mut self)->bool{self.latent.take().is_some()}
     pub(super) fn max_order(&self)->usize{self.orders.last().copied().unwrap_or(0)}
     pub(super) fn valid(&self,m:&Checkpoint)->bool{
         self.schema=="asterion.control.source-sparse-context-expert/1"&&self.source_digest==m.source_digest&&self.base_checkpoint.len()==64&&self.base_checkpoint.bytes().all(|b|b.is_ascii_hexdigit())&&
-        vocabulary_digest(m).is_ok_and(|d|d==self.vocabulary_digest)&&self.fit_targets>0&&self.orders.first()==Some(&0)&&self.orders.windows(2).all(|p|p[0]<p[1])&&self.max_order()<=m.config.context&&self.orders.len()>=2&&
+        vocabulary_digest(m).is_ok_and(|d|d==self.vocabulary_digest)&&self.latent.as_ref().is_none_or(|v|v.valid(m))&&self.fit_targets>0&&self.orders.first()==Some(&0)&&self.orders.windows(2).all(|p|p[0]<p[1])&&self.max_order()<=m.config.context&&self.orders.len()>=2&&
         self.rows.windows(2).all(|p|p[0].context<p[1].context)&&self.rows.iter().all(|r|self.orders.binary_search(&r.context.len()).is_ok()&&r.context.iter().all(|&id|id<m.pieces.len()&&id!=EOS)&&
             r.total>0&&r.independent_sources>0&&r.independent_sources<=r.total&&(r.context.is_empty()||r.independent_sources>=2)&&!r.targets.is_empty()&&r.targets.windows(2).all(|p|p[0].0<p[1].0)&&
             r.targets.iter().all(|&(i,n)|i<m.pieces.len()&&i!=BOS&&n>0)&&r.targets.iter().try_fold(0u64,|sum,(_,n)|sum.checked_add(*n))==Some(r.total))
     }
     fn row(&self,context:&[usize])->Option<&Row>{self.rows.binary_search_by(|row|row.context.as_slice().cmp(context)).ok().map(|i|&self.rows[i])}
-    pub(super) fn work_extent(&self,v:usize)->u64{(v as u64).saturating_mul(self.orders.len()as u64+3+v.max(1).ilog2()as u64).saturating_add((self.orders.len()as u64).saturating_mul((self.rows.len().max(1).ilog2()as u64+1).saturating_mul(self.max_order()as u64+2)))}
+    pub(super) fn work_extent(&self,v:usize)->u64{(v as u64).saturating_mul(self.orders.len()as u64+3+v.max(1).ilog2()as u64).saturating_add((self.orders.len()as u64).saturating_mul((self.rows.len().max(1).ilog2()as u64+1).saturating_mul(self.max_order()as u64+2))).saturating_add(self.latent.as_ref().map(|l|l.work_extent(v)).unwrap_or(0))}
     fn blend_with_weight(&self,history:&[usize],base:&[f32])->(Vec<f32>,f64){
         let mut sparse=vec![1./base.len()as f64;base.len()];let mut strongest=0.0f64;
         for &order in &self.orders{if order>history.len(){break;}let Some(row)=self.row(&history[history.len()-order..])else{continue;};
@@ -57,9 +62,21 @@ impl Expert{
         // numerical component; confidence comes from observed recurrence.
         (base.iter().zip(sparse).map(|(&neural,sparse)|((1.-strongest)*f64::from(neural)+strongest*sparse)as f32).collect(),strongest)
     }
+    fn integrated(&self,history:&[usize],context:&[f32],base:&[f32],comparison:bool)->(Vec<f32>,f64,Option<Vec<f32>>){
+        let(exact,exact_weight)=self.blend_with_weight(history,base);
+        let suffix=if comparison&&self.latent.is_some(){Some(exact.clone())}else{None};
+        // A latent match can add a conditional distribution only where
+        // exact original suffix evidence remains incomplete. The raw
+        // frozen numerical output supplies the independently learned
+        // state identity even if a separate output adapter evolves.
+        let Some((latent,strength))=self.latent.as_ref().and_then(|l|l.distribution(context,base.len()))else{return(exact,exact_weight,suffix);};
+        let weight=(1.-exact_weight)*strength;
+        let mixed=exact.iter().zip(latent).map(|(&prior,learned)|((1.-weight)*f64::from(prior)+weight*learned)as f32).collect();
+        (mixed,1.-(1.-exact_weight)*(1.-weight),suffix)
+    }
     pub(super) fn base_pin(&self)->&str{&self.base_checkpoint}
 }
-pub(super) fn construct(m:&Checkpoint,rows:&[Example],pin:&str,memory:u64,mut work:u64,c:&AtomicBool)->Result<(Expert,Value),String>{
+pub(super) fn construct(m:&Checkpoint,rows:&[Example],pin:&str,memory:u64,mut work:u64,latent_grant:u64,c:&AtomicBool)->Result<(Expert,Value),String>{
     if m.fit_cursor.is_some()||m.updates==0||m.tokens==0||m.context_expert.is_some(){return Err("E_SCOPE: exact fully fitted numerical predecessor without a sparse context expert required".into());}
     let source_bytes=source_resident_bytes(rows);let model_bytes=(m.parameter_count()as u64).saturating_mul(4).saturating_add(mixed_precision::inventory_bytes(m));let ledger_bytes=(rows.len()as u64).saturating_mul(1024);let reserve=source_bytes.saturating_add(model_bytes).saturating_add(ledger_bytes);let available=memory.checked_sub(reserve).ok_or("E_RESOURCE: native source and numerical predecessor leave no sparse context workspace")?;
     take_work(&mut work,source_bytes.saturating_add(ledger_bytes))?;let components=complete_fit_components(m,rows)?;if components.iter().copied().collect::<BTreeSet<_>>().len()<2{return Err("E_SCOPE: independent original fit components required".into());}
@@ -69,17 +86,21 @@ pub(super) fn construct(m:&Checkpoint,rows:&[Example],pin:&str,memory:u64,mut wo
         let prefix=encoder.encode(&r.prefix);let start=prefix.len();let ids=std::iter::once(BOS).chain(prefix).chain(encoder.encode(&r.text)).chain(r.target_end()).collect::<Vec<_>>();
         let count=ids.len().saturating_sub(start+1);target_count=target_count.saturating_add(count as u64);
         resident=resident.saturating_add(ids.capacity()as u64*8+128);if resident>available/2{return Err("E_RESOURCE: actual original token corpus exceeds native context acquisition workspace".into());}
-        encoded.push((component,start,ids));
+        encoded.push((component,start,ids,r.language.as_str()));
     }
     encoded.sort_by_key(|r|r.0);let max_context=m.config.context.min(encoded.iter().map(|r|r.2.len().saturating_sub(1)).max().unwrap_or(0));
     // Reserve room for the original model and compact exact expert checkpoint
     // transport at the same time. This is measured space, not a fixed order
     // or vocabulary ceiling. Incomplete higher orders are never retained.
-    let workspace=available.saturating_sub(resident);let retained_limit=workspace/5;let mut retained=0u64;let mut rows_out=Vec::new();let mut orders=Vec::new();
+    let workspace=available.saturating_sub(resident);let retained_limit=workspace/5;
+    // Dedicated additional fit-only work is optional. Do not steal the
+    // previously allocated exact-suffix acquisition budget.
+    let latent_work=latent_grant.min(work);work-=latent_work;
+    let mut retained=0u64;let mut rows_out=Vec::new();let mut orders=Vec::new();
     'orders:for order in 0..=max_context{
         cancelled(c)?;let cost=target_count.saturating_mul(order as u64+6);if cost>work{break;}
         let mut all=BTreeMap::<Vec<usize>,Count>::new();let mut allocation=0u64;
-        for(source,start,ids)in &encoded{cancelled(c)?;for t in (*start).max(order.saturating_sub(1))..ids.len()-1{
+        for(source,start,ids,_)in &encoded{cancelled(c)?;for t in (*start).max(order.saturating_sub(1))..ids.len()-1{
             work-=order as u64+6;let key=&ids[t+1-order..t+1];let target=ids[t+1];let extra=match all.get(key){None=>160u64.saturating_add(order as u64*8),Some(row) if !row.targets.contains_key(&target)=>48,_=>0};
             if retained.saturating_add(allocation).saturating_add(extra)>workspace.saturating_mul(3)/4{break 'orders;}allocation+=extra;
             if let Some(row)=all.get_mut(key){row.add(*source,target);}else{let mut row=Count::default();row.add(*source,target);all.insert(key.to_vec(),row);}
@@ -92,8 +113,14 @@ pub(super) fn construct(m:&Checkpoint,rows:&[Example],pin:&str,memory:u64,mut wo
         if admitted.is_empty(){break;}retained+=size;orders.push(order);rows_out.extend(admitted);
     }
     if orders.len()<2{return Err("E_RESOURCE: no complete independently supported source context order admitted".into());}
-    rows_out.sort_by(|a,b|a.context.cmp(&b.context));let expert=Expert{schema:"asterion.control.source-sparse-context-expert/1".into(),source_digest:m.source_digest.clone(),vocabulary_digest:vocabulary_digest(m)?,base_checkpoint:pin.into(),rows:rows_out,orders,fit_targets:target_count};
-    let report=json!({"state":"frozen-sparse-context-expert-awaits-independent-competition","exactRecoverableNumericalPredecessorSha256":pin,"actualCompleteOriginalFitLedgerRevalidated":true,"actualOriginalFitTargets":target_count,"actualSourceSupportedContextOrders":expert.orders,"actualRetainedConditionalContextCount":expert.rows.len(),"actualNativeResidentBytes":expert.resident_bytes(),"completeAdmittedOrdersOnly":true,"independentEvaluationSourceConsulted":false,"actualNumericalCoefficientsChanged":false,"candidateActivated":false,"remainingWork":work});
+    rows_out.sort_by(|a,b|a.context.cmp(&b.context));
+    let mut latent_remaining=latent_work.saturating_add(work);let latent_memory=workspace.saturating_sub(retained.saturating_mul(4)).min(workspace/5);
+    let(latent,latent_deferred)=match if latent_grant>0{latent_context_expert::construct(m,&encoded,latent_memory,&mut latent_remaining,c)}else{Ok(None)}{
+        Ok(value)=>(value,Value::Null),Err(error)if error.starts_with("E_RESOURCE")=>(None,json!(error)),Err(error)=>return Err(error)
+    };
+    work=latent_remaining;let latent_summary=latent.as_ref().map(latent_context_expert::Latent::summary);
+    let expert=Expert{schema:"asterion.control.source-sparse-context-expert/1".into(),source_digest:m.source_digest.clone(),vocabulary_digest:vocabulary_digest(m)?,base_checkpoint:pin.into(),rows:rows_out,orders,fit_targets:target_count,latent};
+    let report=json!({"state":"frozen-sparse-context-expert-awaits-independent-competition","exactRecoverableNumericalPredecessorSha256":pin,"actualCompleteOriginalFitLedgerRevalidated":true,"actualOriginalFitTargets":target_count,"actualSourceSupportedContextOrders":expert.orders,"actualRetainedConditionalContextCount":expert.rows.len(),"actualNativeResidentBytes":expert.resident_bytes(),"completeAdmittedOrdersOnly":true,"actualLatentContextCandidateAdmitted":expert.has_latent(),"actualLatentContextConstruction":latent_summary,"actualLatentContextResourceBoundary":latent_deferred,"independentEvaluationSourceConsulted":false,"actualNumericalCoefficientsChanged":false,"candidateActivated":false,"remainingWork":work});
     if !expert.valid(m){return Err("E_INTEGRITY: native learned context expert".into());}Ok((expert,report))
 }
 impl Checkpoint{
@@ -101,9 +128,12 @@ impl Checkpoint{
     pub(super) fn expert_resident(&self)->u64{self.context_expert.as_ref().map(Expert::resident_bytes).unwrap_or(0)}
     pub(super) fn expert_work(&self)->u64{self.context_expert.as_ref().map(|e|e.work_extent(self.pieces.len())).unwrap_or(0)}
     pub(super) fn contextual_probabilities(&self,h:&[f32],history:&[usize])->(Vec<f32>,Option<Vec<f32>>){
-        let base=self.output_probabilities(h);if let Some(expert)=&self.context_expert{let(mixed,_)=expert.blend_with_weight(history,&base);(mixed,Some(base))}else{(base,None)}
+        let base=self.output_probabilities(h);if let Some(expert)=&self.context_expert{let(mixed,_,_)=expert.integrated(history,h,&base,false);(mixed,Some(base))}else{(base,None)}
     }
-    pub(super) fn combined_target_hidden_gradient_raw(&self,h:&[f32],history:&[usize],target:usize)->(f32,Vec<f32>){let(base_confidence,mut gradient)=self.target_hidden_gradient_raw(h,target);let Some(expert)=&self.context_expert else{return(base_confidence,gradient);};let base=self.output_probabilities_raw(h);let(mixed,weight)=expert.blend_with_weight(history,&base);let confidence=mixed[target];let responsibility=((1.-weight)*f64::from(base_confidence)/f64::from(confidence.max(1e-20)))as f32;for g in &mut gradient{*g*=responsibility;} (confidence,gradient)}
+    pub(super) fn contextual_competition_distributions(&self,h:&[f32],history:&[usize])->(Vec<f32>,Option<Vec<f32>>,Option<Vec<f32>>){
+        let base=self.output_probabilities(h);if let Some(expert)=&self.context_expert{let(mixed,_,suffix)=expert.integrated(history,h,&base,true);(mixed,Some(base),suffix)}else{(base,None,None)}
+    }
+    pub(super) fn combined_target_hidden_gradient_raw(&self,h:&[f32],original_context:&[f32],history:&[usize],target:usize)->(f32,Vec<f32>){let(base_confidence,mut gradient)=self.target_hidden_gradient_raw(h,target);let Some(expert)=&self.context_expert else{return(base_confidence,gradient);};let base=self.output_probabilities_raw(h);let(mixed,weight,_)=expert.integrated(history,original_context,&base,false);let confidence=mixed[target];let responsibility=((1.-weight)*f64::from(base_confidence)/f64::from(confidence.max(1e-20)))as f32;for g in &mut gradient{*g*=responsibility;} (confidence,gradient)}
     pub(super) fn contextual_top_k(&self,h:&[f32],history:&[usize],k:usize,exclude_bos:bool)->(Vec<(usize,f32)>,usize){
         if self.context_expert.is_none(){return self.exact_top_k(h,k,exclude_bos);}
         let(mixed,_)=self.contextual_probabilities(h,history);let count=mixed.len();let mut rows=mixed.into_iter().enumerate().filter(|(i,_)|!exclude_bos||*i!=BOS).collect::<Vec<_>>();

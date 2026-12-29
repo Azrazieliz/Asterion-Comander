@@ -65,6 +65,21 @@ fn apply(f:&BTreeMap<String,String>,edits:&[Edit])->Result<(BTreeMap<String,Stri
  changes.push(json!({"path":path,"beforeSource":old,"beforeSha256":adapter::sha(old),"afterSource":new,"afterSha256":adapter::sha(&new)}));result.insert(path,new);}
  Ok((result,changes))
 }
+/// Shared exact primitive transaction admission for source-only hypotheses
+/// from the compiler, runtime, and original architecture mechanisms. The
+/// compiler worker remains the sole external compilation authority.
+pub(super) fn apply_exact_source_transaction(f:&BTreeMap<String,String>,rows:&[Value])->Result<(BTreeMap<String,String>,Vec<Value>),String>{
+ let mut edits=vec![];
+ for row in rows{let path=nonempty(row,"path")?;if !production_source(&path)||!f.contains_key(&path){return Err("E_SCOPE: original repair production source path".into());}
+    let start=usize::try_from(row["startByte"].as_u64().ok_or("E_SCOPE: exact source edit start")?).map_err(|_|"E_SCOPE: exact source edit start extent")?;
+    let end=usize::try_from(row["endByte"].as_u64().ok_or("E_SCOPE: exact source edit end")?).map_err(|_|"E_SCOPE: exact source edit end extent")?;
+    let before=row["exactBefore"].as_str().ok_or("E_SCOPE: exact source edit preimage")?;
+    let after=row["replacement"].as_str().ok_or("E_SCOPE: exact source edit replacement")?;
+    if f[&path].get(start..end)!=Some(before){return Err("E_INTEGRITY: exact shared source edit preimage changed".into());}
+    edits.push(Edit{path,start,end,before:before.into(),after:after.into(),basis:row["basis"].as_str().unwrap_or("original-reviewed-runtime-source-repair").into()});
+ }
+ apply(f,&edits)
+}
 pub(super) fn propose(normalized:&Value,f:&BTreeMap<String,String>,b:&mut Budget,c:&AtomicBool)->Result<Value,String>{
  let mut groups=vec![];let mut unresolved=normalized["unresolvedDiagnostics"].as_array().cloned().unwrap_or_default();
  for r in normalized["atomicMachineApplicableSuggestionGroups"].as_array().into_iter().flatten(){let group=machine_group(r,f)?;if !group.is_empty(){groups.push(group);}}

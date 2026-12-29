@@ -8,6 +8,7 @@ use serde_json::{json,Value};use std::{collections::{BTreeMap,BTreeSet},sync::at
 #[path="compiler_failure_graph.rs"] mod failure_graph;
 #[path="runtime_source_diagnostic_adapter.rs"] mod runtime_diagnostic;
 #[path="runtime_static_source_repair.rs"] mod runtime_static_repair;
+#[path="runtime_joint_source_repair.rs"] mod runtime_joint_repair;
 #[path="source_ui_review.rs"] mod source_ui_review;
 #[path="compiler_revision_experience.rs"] mod revision_experience;
 const PLAN:&str="asterion.control.reviewed-project-verification-plan/1";
@@ -141,20 +142,30 @@ fn portable_procedure(plan:&Value,body:&Value,observation:&Value,r:&Value)->Resu
 /// original independent source witness before this artifact is made available.
 pub(super) fn reopen_executed_procedure(artifact:&Value)->Result<Value,String>{let prior=&artifact["body"];if prior["schema"]!="asterion.control.source-carrying-executed-procedure/1"||artifact["digest"]!=digest("control.executed-source-procedure",prior)?{return Err("E_INTEGRITY: retained executed source procedure changed".into());}let plan=&prior["reviewedWorkerPlan"];let body=open(plan)?;let observation=&prior["actualWorkerObservation"];let r=receipt(&json!({"workerObservation":observation}),plan,&body)?;let rebuilt=portable_procedure(plan,&body,observation,&r)?.ok_or("E_EVIDENCE: original independently assessed source procedure not reopened")?;if rebuilt!=*artifact{return Err("E_INTEGRITY: retained source procedure differs from actual prior source/receipt".into());}Ok(prior.clone())}
 fn runtime_repair_review_artifact(candidate:&Value,current:&BTreeMap<String,String>,next:&BTreeMap<String,String>)->Result<Value,String>{
- if current.keys().ne(next.keys()){return Err("E_INTEGRITY: runtime source repair inventory changed".into());}
- let mut transaction=Vec::new();let mut edits=Vec::new();
- for (path,before) in current{let after=&next[path];if before==after{continue;}
-  let a=before.chars().zip(after.chars()).take_while(|(x,y)|x==y).map(|(x,_)|x.len_utf8()).sum::<usize>();
-  let suffix=before[a..].chars().rev().zip(after[a..].chars().rev()).take_while(|(x,y)|x==y).map(|(x,_)|x.len_utf8()).sum::<usize>();
-  let z=before.len()-suffix;let end=after.len()-suffix;
-  let exact=&before[a..z];let replacement=&after[a..end];
-  let mut rebuilt=before.clone();rebuilt.replace_range(a..z,replacement);if rebuilt!=*after{return Err("E_INTEGRITY: runtime repair exact original source span does not reproduce candidate".into());}
-  transaction.push(json!({"path":path,"beforeSource":before,"beforeSha256":adapter::sha(before),"afterSource":after,"afterSha256":adapter::sha(after)}));
-  edits.push(json!({"path":path,"startByte":a,"endByte":z,"exactBefore":exact,"replacement":replacement}));
+ let hunks=runtime_joint_repair::exact_candidate_hunks(candidate,current,next)?.ok_or("E_SCOPE: original runtime repair production source transaction missing")?;
+ let mut transaction=vec![];
+ for(path,before)in current{let after=&next[path];if before==after{continue;}
+    transaction.push(json!({"path":path,"beforeSource":before,"beforeSha256":adapter::sha(before),"afterSource":after,"afterSha256":adapter::sha(after)}));
  }
- if transaction.is_empty(){return Err("E_INTEGRITY: original runtime repair had no changed source".into());}
  let mut proof=candidate.clone();if let Some(row)=proof.as_object_mut(){row.remove("candidateSourceFiles");row.insert("actualMechanismSpecificSourceTransaction".into(),row.get("actualOriginalSourceTransaction").cloned().unwrap_or(Value::Null));}
- proof["originalSourceManifest"]=json!(adapter::manifest(current));proof["actualSourceTransaction"]=json!(transaction);proof["exactSourceExpressionEdits"]=json!(edits);proof["actualRepairEvidenceKind"]=json!("reviewed-runtime-source-diagnostics-or-documentary-countermodel");Ok(proof)
+ proof["originalSourceManifest"]=json!(adapter::manifest(current));proof["actualSourceTransaction"]=json!(transaction);
+ proof["exactSourceExpressionEdits"]=json!(runtime_joint_repair::rows(&hunks));
+ proof["actualRepairEvidenceKind"]=json!(if candidate["schema"]=="asterion.control.reviewed-original-joint-runtime-source-repair/1"{"reviewed-runtime-atomic-original-source-transaction-composition-unqualified"}else if candidate["actualContainsInterpreterBasedDevelopmentCandidate"]==true{"observed-runtime-native-interpreter-development-source-proposal-unqualified"}else{"reviewed-runtime-source-diagnostics-or-documentary-countermodel"});Ok(proof)
+}
+/// Distinct original mechanisms may derive exactly the same source
+/// transaction. Retain each cause/provenance receipt without repeatedly
+/// carrying a separate full source snapshot for an identical candidate.
+fn retain_runtime_candidate(candidates:&mut BTreeMap<String,Value>,mut candidate:Value,raw:&Value)->Result<(),String>{
+ let key=candidate["candidateSourceManifest"].to_string();
+ let receipt=json!({"actualOriginalCandidateDigest":candidate["frozenCandidateDigest"],"actualOriginalMechanismSchema":candidate["schema"],
+    "actualRawOriginalSourceMechanismEvidenceDigest":digest("control.original-runtime-mechanism-raw-evidence",raw)?,
+    "actualOriginalNativeInterpreterDevelopmentUsed":candidate["actualNativeInterpreterExecutionRequired"]==true});
+ if let Some(prior)=candidates.get_mut(&key){
+    let mut witnesses=prior["actualEquivalentOriginalSourceMechanismEvidence"].as_array().cloned().unwrap_or_default();
+    if !witnesses.contains(&receipt){witnesses.push(receipt);}prior["actualEquivalentOriginalSourceMechanismEvidence"]=json!(witnesses);
+ }else{
+    candidate["actualEquivalentOriginalSourceMechanismEvidence"]=json!([receipt]);candidates.insert(key,candidate);
+ }Ok(())
 }
 fn advance(q:&Value,b:&mut Budget,c:&AtomicBool)->Result<Value,String>{
  let plan=&q["plan"];let body=open(plan)?;let r=receipt(q,plan,&body)?;let generation=body["generation"].as_u64().ok_or("E_SCOPE: original repair generation")?;let current=adapter::sources(&body["candidateSourceFiles"])?;
@@ -183,17 +194,65 @@ fn advance(q:&Value,b:&mut Budget,c:&AtomicBool)->Result<Value,String>{
  if missing==0&&failed==0&&r["independentAcceptanceExitCode"]==0&&body["behaviorProbeRole"]=="development-regression"{result["state"]=json!("reported-actual-runtime-regression-restored-needs-fresh-original-assessment");result["actualPreviouslyObservedOriginalBehaviorRegressionRestored"]=json!(true);result["actualIndependentOriginalBehaviorEstablished"]=json!(false);result["freshIndependentOriginalBehaviorAssessmentRequired"]=json!(true);result["receipt"]=b.receipt();return Ok(result);}
  if missing==0&&failed==0&&r["independentAcceptanceExitCode"]==0{result["state"]=json!("reported-actual-candidate-compilation-and-original-behavior-qualified");result["compiledCandidateSourceManifest"]=body["candidateSourceManifest"].clone();if let Some(procedure)=portable_procedure(plan,&body,&q["workerObservation"],&r)?{result["retainedExecutedProcedureCandidate"]=procedure;}
  if let Some(experience)=revision_experience::qualified(plan,&body,&current,&history,&experience_witnesses,&matched,&r["independentAcceptanceExitCode"])?{result["actualQualifiedCompilerRevisionExperience"]=experience;}}else{result["state"]=json!("reported-build-complete-original-behavior-unresolved");
- let static_repair=if runtime["diagnostics"].as_array().is_some_and(|rows|!rows.is_empty()){match b.investigation_slice(3){Ok(mut child)=>{let actual=runtime_static_repair::propose(&runtime,&current,&body["originalObjectiveSha256"],q["grant"]["memoryBytes"].as_u64().unwrap_or(192<<20),&mut child,c);b.settle_investigation(&child)?;match actual{Ok(v)=>v,Err(e)if e.starts_with("E_CANCELLED")||e.starts_with("E_INTEGRITY")=>return Err(e),Err(e)=>json!({"actualRuntimeStaticSourceRepairUnresolved":e})}},Err(e)=>json!({"actualRuntimeStaticSourceRepairUnresolved":e})}}else{Value::Null};
- let diagnosis=failure_graph::diagnose(&body,&checks,&runtime,&current,b,c,true)?;let native_candidates=diagnosis.get("isolatedBehavioralSourceRepairAlternatives").or_else(||diagnosis.get("isolatedBehavioralRepairAlternatives")).and_then(Value::as_array).is_some_and(|x|!x.is_empty());
+ let resume_joint=q["runtimeJointRepairSearchCheckpoint"].is_object();
+ let static_repair=if !resume_joint&&runtime["diagnostics"].as_array().is_some_and(|rows|!rows.is_empty()){match b.investigation_slice(3){Ok(mut child)=>{let actual=runtime_static_repair::propose(&runtime,&current,&body["originalObjectiveSha256"],q["grant"]["memoryBytes"].as_u64().unwrap_or(192<<20),&mut child,c);b.settle_investigation(&child)?;match actual{Ok(v)=>v,Err(e)if e.starts_with("E_CANCELLED")||e.starts_with("E_INTEGRITY")=>return Err(e),Err(e)=>json!({"actualRuntimeStaticSourceRepairUnresolved":e})}},Err(e)=>json!({"actualRuntimeStaticSourceRepairUnresolved":e})}}else{Value::Null};
+ let diagnosis=if resume_joint{json!({"actualPriorExactReviewedRuntimeSourceDiagnosisRetainedInJointCursor":true,"actualOriginalRuntimeObservationRemainsSameReviewedReceipt":true})}else{failure_graph::diagnose(&body,&checks,&runtime,&current,b,c,true)?};let native_candidates=diagnosis.get("isolatedBehavioralSourceRepairAlternatives").or_else(||diagnosis.get("isolatedBehavioralRepairAlternatives")).and_then(Value::as_array).is_some_and(|x|!x.is_empty());
  if native_candidates{result["state"]=json!("native-worker-behavior-guided-source-repair-alternatives-proposed");result["freshIndependentAssessmentRequiredAfterBehavioralRepair"]=json!(true);}else{result["freshIndependentAssessmentRequiredBeforeBehavioralRepair"]=json!(true);}
- let mut static_candidates=BTreeMap::<String,Value>::new();for repair in static_repair["actualStaticSourceRepairAlternatives"].as_array().into_iter().flatten().chain(diagnosis["actualNativeInterpreterIndependentDocumentarySourceRepair"]["actualStaticDocumentarySourceRepairAlternatives"].as_array().into_iter().flatten()).chain(diagnosis["actualNativeInterpreterIndependentArchitectureSourceRepair"]["actualOriginalRuntimeArchitectureSourceRepairAlternatives"].as_array().into_iter().flatten()){if repair["candidateSourceManifest"].is_object()&&repair["candidateSourceFiles"].is_array(){static_candidates.entry(repair["candidateSourceManifest"].to_string()).or_insert_with(||repair.clone());}}
- result["actualIndependentOfNativeInterpreterRuntimeSourceRepair"]=static_repair;result["actualSourceFailureChainDiagnosis"]=diagnosis;result["actualDistinctInterpreterIndependentStaticSourceCandidateCount"]=json!(static_candidates.len());
+ let mut static_candidates=BTreeMap::<String,Value>::new();for repair in static_repair["actualStaticSourceRepairAlternatives"].as_array().into_iter().flatten().chain(diagnosis["actualNativeInterpreterIndependentDocumentarySourceRepair"]["actualStaticDocumentarySourceRepairAlternatives"].as_array().into_iter().flatten()).chain(diagnosis["actualNativeInterpreterIndependentArchitectureSourceRepair"]["actualOriginalRuntimeArchitectureSourceRepairAlternatives"].as_array().into_iter().flatten()){if repair["candidateSourceManifest"].is_object()&&repair["candidateSourceFiles"].is_array(){retain_runtime_candidate(&mut static_candidates,repair.clone(),repair)?;}}
+ let static_count=static_candidates.len();
+ for source in diagnosis["isolatedBehavioralRepairAlternatives"].as_array().into_iter().flatten().chain(diagnosis["isolatedBehavioralSourceRepairAlternatives"].as_array().into_iter().flatten()){
+    if !source["candidateSourceManifest"].is_object()||!source["candidateSourceFiles"].is_array()||source["freshIndependentAcceptanceRequired"]!=true{continue;}
+    let mut candidate=source.clone();
+    if candidate["frozenCandidateDigest"].as_str().is_none(){
+       candidate["frozenCandidateDigest"]=json!(digest("control.reviewed-runtime-native-behavior-source-candidate",&json!([body["candidateSourceManifest"],candidate["candidateSourceManifest"],q["workerObservation"]["receiptSha256"],source["sourceMutationDerivation"]]))?);
+    }
+    if candidate["schema"].is_null(){candidate["schema"]=json!("asterion.control.reviewed-native-development-runtime-source-repair/1");}
+    candidate["actualNativeInterpreterExecutionRequired"]=json!(true);candidate["actualContainsInterpreterBasedDevelopmentCandidate"]=json!(true);
+    candidate["actualIndependentOriginalBehaviorEstablished"]=json!(false);candidate["freshIndependentOriginalBehaviorAssessmentRequired"]=json!(true);
+    candidate["externalEffectsAuthorized"]=json!(false);candidate["productionActivationAuthorized"]=json!(false);candidate["publicationAuthorized"]=json!(false);
+    retain_runtime_candidate(&mut static_candidates,candidate,source)?;
+ }
+ let binding=json!({"actualOriginalObjectiveSha256":body["originalObjectiveSha256"],"actualOriginalReviewedPlanSha256":plan["planSha256"],"actualOriginalWorkerReceiptSha256":q["workerObservation"]["receiptSha256"],"actualOriginalWorkerProfileSha256":r["workerProfileSha256"],"actualOriginalGeneration":generation});
+ // Preserve every original atomic alternative. Additionally explore
+ // compatible joint source transactions across real observation routes,
+ // including changes in the very same file.
+ let mut rejected_runtime_candidates=vec![];
+ let mut admitted_candidates=BTreeMap::new();let mut validated_hunks=BTreeMap::new();
+ for (key,mut candidate) in static_candidates{
+    let exact=adapter::sources(&candidate["candidateSourceFiles"])?;
+    match runtime_joint_repair::exact_candidate_hunks(&candidate,&current,&exact){
+       Ok(Some(hunks))=>{candidate["actualExactOriginalSourceEdits"]=json!(runtime_joint_repair::rows(&hunks));validated_hunks.insert(key.clone(),hunks);admitted_candidates.insert(key,candidate);},
+       Ok(None)=>rejected_runtime_candidates.push(json!({"actualOriginalCandidate":candidate["frozenCandidateDigest"],"actualOriginalProductionTransactionUnresolved":true})),
+       Err(e)if e.starts_with("E_INTEGRITY")||e.starts_with("E_SCOPE")=>rejected_runtime_candidates.push(json!({"actualOriginalCandidate":candidate["frozenCandidateDigest"],"actualOriginalSourceTransactionIntegrityUnresolved":e})),
+       Err(e)=>return Err(e)
+    }
+ }
+ let mut static_candidates=admitted_candidates;
+ let atomic_count=static_candidates.len();
+ let joint_report=if generation<7&&(resume_joint||atomic_count>=2){
+    match b.investigation_slice(3){
+       Ok(mut child)=>{let actual=if resume_joint{runtime_joint_repair::resume_frontier(&current,&binding,&q["runtimeJointRepairSearchCheckpoint"],&q["grant"],&mut child,c)}else{runtime_joint_repair::frontier(&current,&static_candidates,&validated_hunks,&diagnosis,&binding,&Value::Null,&q["grant"],&mut child,c)};
+          b.settle_investigation(&child)?;
+          match actual{Ok(v)=>v,Err(e)if e.starts_with("E_CANCELLED")=>return Err(e),Err(e)=>json!({"complete":false,"actualOriginalJointSourceCompositionUnresolved":e,"runtimeJointRepairSearchCheckpoint":q["runtimeJointRepairSearchCheckpoint"]})}
+       },Err(e)=>json!({"complete":false,"actualOriginalJointSourceCompositionRenewalRequired":e,"runtimeJointRepairSearchCheckpoint":q["runtimeJointRepairSearchCheckpoint"]})
+    }
+ }else{json!({"complete":true,"actualDistinctJointCandidateAlternativesEmitted":0,"runtimeJointRepairSearchCheckpoint":Value::Null})};
+ for candidate in joint_report["actualCurrentFrozenJointRuntimeSourceAlternatives"].as_array().into_iter().flatten(){
+    static_candidates.entry(candidate["candidateSourceManifest"].to_string()).or_insert_with(||candidate.clone());
+ }
+ let joint_complete=joint_report["complete"]==true;
+ result["actualIndependentOfNativeInterpreterRuntimeSourceRepair"]=static_repair;result["actualSourceFailureChainDiagnosis"]=diagnosis;
+ result["actualDistinctInterpreterIndependentStaticSourceCandidateCount"]=json!(static_count);
+ result["actualDistinctOriginalAtomicRuntimeSourceCandidateCount"]=json!(atomic_count);result["actualPriorOriginalAtomicRuntimeSourcePortfolioResumed"]=json!(resume_joint);result["actualOriginalAtomicRuntimeSourceGroupCountInJointPortfolio"]=json!(joint_report["actualOriginalJointRepairSourceGroups"].as_array().map_or(0,Vec::len));
+ result["actualOriginalRuntimeSourceCandidateAdmissionUnresolved"]=json!(rejected_runtime_candidates);
+ result["actualRenewableJointRuntimeSourceRepair"]=joint_report.clone();
+ result["runtimeJointRepairSearchCheckpoint"]=joint_report["runtimeJointRepairSearchCheckpoint"].clone();
+ result["actualCompilerRepairAlternativeSearchComplete"]=json!(joint_complete);
  // A unique source-semantic repair can be frozen for the same exact
  // owner-reviewed worker profile without requiring internal interpreter
  // execution. Prior observed cases become regression development evidence,
  // never a fresh independent qualification of the changed source.
  if generation<7{
-  let binding=json!({"actualOriginalObjectiveSha256":body["originalObjectiveSha256"],"actualOriginalReviewedPlanSha256":plan["planSha256"],"actualOriginalWorkerReceiptSha256":q["workerObservation"]["receiptSha256"],"actualOriginalWorkerProfileSha256":r["workerProfileSha256"],"actualOriginalGeneration":generation});
   let mut plans=Vec::new();
   for candidate in static_candidates.values(){
    if candidate["candidateSourceManifest"]==body["candidateSourceManifest"]||history.iter().any(|r|r["sourceManifest"]==candidate["candidateSourceManifest"]){continue;}
@@ -207,15 +266,19 @@ fn advance(q:&Value,b:&mut Budget,c:&AtomicBool)->Result<Value,String>{
   }
   if !plans.is_empty(){
    result["freshIndependentOriginalBehaviorAssessmentRequired"]=json!(true);
-   if !native_candidates&&plans.len()==1&&static_candidates.len()==1{
+   if joint_complete&&!resume_joint&&!native_candidates&&plans.len()==1&&static_candidates.len()==1&&joint_report["actualDistinctJointCandidateAlternativesEmitted"].as_u64().unwrap_or(0)==0{
     result["state"]=json!("native-next-isolated-static-runtime-source-repair-awaits-exact-owner-worker-review");
     result["nextReviewedWorkerPlan"]=plans[0]["reviewedWorkerPlan"].clone();result["isolatedSourceRepair"]=plans[0]["actualExactOriginalCauseSourceRepair"].clone();
    }else{
     result["state"]=json!("native-compiler-repair-alternative-plans-await-exact-owner-choice-and-review");
    }
    result["actualReviewedCompilerRepairAlternativePlans"]=json!(plans);
-   result["actualCompilerRepairAlternativeSearchComplete"]=json!(true);
+   result["actualCompilerRepairAlternativeSearchComplete"]=json!(joint_complete);
    result["actualMultiplePlausibleCompilerCausesNotSilentlySelected"]=json!(true);
+  }else if !joint_complete{
+   result["state"]=json!("native-runtime-source-repair-composition-suspended");result["freshIndependentOriginalBehaviorAssessmentRequired"]=json!(true);
+  }else if resume_joint{
+   result["state"]=json!("native-runtime-source-repair-composition-complete-no-new-source-alternative");result["actualEarlierOriginalSourceAlternativesRemainForOwnerReview"]=json!(true);
   }
  }
  result["receipt"]=b.receipt();}
