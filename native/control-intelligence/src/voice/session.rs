@@ -55,6 +55,8 @@ struct State {
     turn_timing:super::source_turn_timing::TurnTiming,
     pacing_scope:Option<PacingScope>,
     final_turn_timing:Value,
+    acoustic_structure:Option<super::source_acoustic_structure::SourceStructure>,
+    final_acoustic_structure:Value,
     source_rate: u32,
     source_channels: u16,
     resampler: Option<RationalResampler>,
@@ -342,6 +344,7 @@ pub(super) fn execute(q:&Value)->Result<Value,String>{
                 if key.len()!=64||!key.bytes().all(|b|b.is_ascii_hexdigit()){return Err("E_ACCEPTANCE_SCOPE: invalid continuous timing scope".into());}
                 Some(PacingScope{key:key.into(),generation:u64_field(q,"acceptanceGeneration")?,acceptance:a.acceptance_id().into(),artifact:a.artifact_sha256().into(),language:language.clone(),profile:q["audioProfile"].as_str().ok_or("E_ACCEPTANCE_SCOPE: missing pacing profile")?.into()})
             }else{None};
+            let acoustic_structure=if pacing_scope.is_some(){super::source_acoustic_structure::SourceStructure::new(source_rate,source_channels)}else{None};
             let prior_pacing=pacing_scope.as_ref().map(|scope|take_pacing(scope,q["previousAcceptedTimingEpoch"].as_u64())).unwrap_or_default();
             let spectral=if q["includeFeatures"]==true || scorer.is_some() {Some(SpectralFrontend::new(SpectralConfig{
                 sample_rate:config.sample_rate,frame_samples,mel_bands:24.min(frame_samples/8).max(3),
@@ -350,7 +353,7 @@ pub(super) fn execute(q:&Value)->Result<Value,String>{
             let mut active=registry().lock().map_err(|_|"E_INTERNAL: voice registry")?;
             if active.len()>=MAX_SESSIONS{return Err("E_RESOURCE: close inactive native voice sessions before opening more".into());}
             let id=NEXT_ID.fetch_update(Ordering::AcqRel,Ordering::Acquire,|n|n.checked_add(1)).map_err(|_|"E_RESOURCE: voice session identifiers exhausted")?;
-            let slot=Arc::new(Slot{epoch:id,stopped:AtomicBool::new(false),state:Mutex::new(State{input,spectral,scorer,accepted,accepted_binding,alternate_language_source,final_language_alternatives:Value::Null,accepted_clock:None,pending_recognition:None,confirmed_recognition:None,first_partial_us:None,prefix_observations:vec![],prefix_lexical_sources:BTreeMap::new(),prefix_last_source_frames:0,live_prefix_semantics:BTreeMap::new(),confirmed_revision_sha256:None,final_source_identity:Value::Null,final_lexical_source:None,final_context_semantics:None,turn_timing:super::source_turn_timing::TurnTiming::new(source_rate).with_prior_turn_gaps(prior_pacing),pacing_scope,final_turn_timing:Value::Null,source_rate,source_channels,resampler,synth:None,
+            let slot=Arc::new(Slot{epoch:id,stopped:AtomicBool::new(false),state:Mutex::new(State{input,spectral,scorer,accepted,accepted_binding,alternate_language_source,final_language_alternatives:Value::Null,accepted_clock:None,pending_recognition:None,confirmed_recognition:None,first_partial_us:None,prefix_observations:vec![],prefix_lexical_sources:BTreeMap::new(),prefix_last_source_frames:0,live_prefix_semantics:BTreeMap::new(),confirmed_revision_sha256:None,final_source_identity:Value::Null,final_lexical_source:None,final_context_semantics:None,turn_timing:super::source_turn_timing::TurnTiming::new(source_rate).with_prior_turn_gaps(prior_pacing),pacing_scope,final_turn_timing:Value::Null,acoustic_structure,final_acoustic_structure:Value::Null,source_rate,source_channels,resampler,synth:None,
                 output_format:"pcm16",wav:None,wav_header_pending:false,wav_bytes:0,wav_complete:false,
                 phase:"input_ready",language,created:Instant::now(),first_input_us:None,synthesis_started:None,
                 first_audio_us:None,generated_samples:0,stop_reason:None})});
@@ -369,7 +372,7 @@ pub(super) fn execute(q:&Value)->Result<Value,String>{
             // handoff for a successor using the same private scope and epoch.
             if !close&&!matches!(q["reason"].as_str(),Some("completed"|"owner_interruption")){if let Some(scope)=s.pacing_scope.as_ref(){retire_pacing(scope,slot.epoch);}}
             s.input.cancel();if let Some(r)=&mut s.resampler{r.cancel();}s.synth=None;
-            if let Some(session)=&mut s.accepted{session.cancel();}s.accepted=None;s.alternate_language_source=None;s.final_language_alternatives=Value::Null;s.pending_recognition=None;s.confirmed_recognition=None;s.prefix_observations.clear();s.prefix_lexical_sources.clear();s.live_prefix_semantics.clear();s.confirmed_revision_sha256=None;s.final_source_identity=Value::Null;s.final_lexical_source=None;s.final_context_semantics=None;s.final_turn_timing=Value::Null;
+            if let Some(session)=&mut s.accepted{session.cancel();}s.accepted=None;s.alternate_language_source=None;s.final_language_alternatives=Value::Null;s.pending_recognition=None;s.confirmed_recognition=None;s.prefix_observations.clear();s.prefix_lexical_sources.clear();s.live_prefix_semantics.clear();s.confirmed_revision_sha256=None;s.final_source_identity=Value::Null;s.final_lexical_source=None;s.final_context_semantics=None;s.final_turn_timing=Value::Null;s.acoustic_structure=None;s.final_acoustic_structure=Value::Null;
             if let Some(scorer)=&mut s.scorer{scorer.invalidate("cancelled");}
             if let Some(writer)=&mut s.wav{writer.cancel();}s.wav=None;s.wav_header_pending=false;s.wav_complete=false;
             s.phase=if q["reason"]=="interrupted"{"interrupted"}else{"stopped"};
@@ -401,6 +404,7 @@ pub(super) fn execute(q:&Value)->Result<Value,String>{
                 if let Err(error)=result{slot.stopped.store(true,Ordering::Release);return Err(error);}
             }else if s.accepted_binding.is_some(){return Err("E_ACCEPTANCE_STALE: accepted input has been retired".into());}
             if let Some(alternate)=&mut s.alternate_language_source{alternate.push(first,&pcm);}
+            if s.accepted.is_some(){if let Some(observer)=&mut s.acoustic_structure{observer.push(first,&pcm,&slot.stopped);}}
             if !pcm.is_empty()&&s.first_input_us.is_none(){s.first_input_us=Some(micros(s.created));}
             check(&slot)?;
             let timing=if let Some(accepted)=&s.accepted{let frames=accepted.source_frames();let sha=accepted.original_prefix_sha256();s.turn_timing.observe(&batch);s.turn_timing.observation(frames,&sha,slot.epoch)}else{Value::Null};
@@ -440,6 +444,7 @@ pub(super) fn execute(q:&Value)->Result<Value,String>{
             if let Some(accepted)=s.accepted.take(){
                 s.final_turn_timing=s.turn_timing.final_receipt(accepted.source_frames(),&accepted.original_prefix_sha256());
                 s.final_source_identity=json!({"actualOriginalAcceptedPcmSha256":accepted.original_prefix_sha256(),"actualOriginalAcceptedPcmSourceFrames":accepted.source_frames(),"actualSpeechAcceptanceId":accepted.acceptance_id(),"actualAcceptedModelArtifactSha256":accepted.artifact_sha256(),"actualNativeSessionEpoch":slot.epoch});
+                if let Some(observer)=s.acoustic_structure.take(){s.final_acoustic_structure=observer.finish(&s.final_source_identity,truncated);}
                 let (recognition,clock,lexical)=temporal_admission::with_host_registry(|registry|accepted.finish_with_lexical_clock(registry,truncated,&slot.stopped))?;
                 s.pending_recognition=recognition;s.accepted_clock=clock;s.final_lexical_source=lexical;
             }
@@ -503,6 +508,10 @@ pub(super) fn execute(q:&Value)->Result<Value,String>{
                     let latest=revision["actualObservedPrefixHypotheses"].as_array().and_then(|v|v.last()).and_then(|v|v["actualRetainedBeamAlternatives"][0]["conditionalPartialText"].as_str()).unwrap_or("");
                     let common=latest.chars().zip(text.chars()).take_while(|(a,b)|a==b).count();revision["actualLastCandidateFinalCommonUnicodePrefixLength"]=json!(common);
                 }
+            }
+            if s.final_acoustic_structure.is_object()&&out["actualStreamingSourceRevisionReceipt"].is_object(){
+                let size=out["actualStreamingSourceRevisionReceipt"].to_string().len().saturating_add(s.final_acoustic_structure.to_string().len()).saturating_add(64);
+                if size<=244000{out["actualStreamingSourceRevisionReceipt"]["actualOriginalAcousticStructureReceipt"]=std::mem::replace(&mut s.final_acoustic_structure,Value::Null);}
             }
             // Only a genuinely authorized final recognition can teach
             // pacing for the next turn. The source clock and prior extent

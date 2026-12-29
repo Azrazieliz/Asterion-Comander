@@ -83,10 +83,39 @@ final class ElysiumReviewedVoiceSource {
             !f.optString("actualOriginalNativeModelRevision").isBlank()&&f.optString("actualOriginalSourcePacketLease").startsWith("elysium-screen:")&&f.getJSONArray("actualOriginalSourceDependencies").length()>0&&f.getJSONObject("actualConditionalTypedNativeMeaning").getJSONArray("atoms").length()>0&&
             Boolean.TRUE.equals(f.opt("actualNativeMeaningWitnessedInCheckpoint"))&&Boolean.FALSE.equals(f.opt("actualPriorAnswerCompletedOrAuthorized"))&&Boolean.FALSE.equals(f.opt("newCaptureOrExternalExecutionAuthorized"));}catch(Exception invalid){return false;}
     }
+    /** Validate the source-clock descriptor envelope before any native
+     * source facts are constructed. Native independently repeats exact
+     * integer arithmetic; neither validation replays discarded PCM. */
+    private static boolean validAcousticStructure(JSONObject a,JSONObject pcm,JSONObject f)throws Exception{
+        if(!"asterion.control.native-original-pcm-acoustic-structure/1".equals(a.optString("schema"))||
+           !pcm.getString("actualPcm16LittleEndianSha256").equals(a.optString("actualOriginalAcceptedPcmSha256"))||
+           !f.getString("actualOriginalAcceptedPcmSha256").equals(a.optString("actualOriginalAcceptedPcmSha256"))||
+           f.getLong("actualNativeSessionEpoch")!=a.optLong("actualNativeSessionEpoch")||
+           !Boolean.TRUE.equals(a.opt("actualDcRemovedChannelAverageHannSpectrum"))||
+           !Boolean.FALSE.equals(a.opt("rawAudioOrSourceWaveformRetained"))||
+           !Boolean.FALSE.equals(a.opt("speechOrSpeakerOrEnvironmentIdentityEstablished")))return false;
+        long rate=pcm.getLong("actualSampleRateHz"), frames=pcm.getLong("actualAcceptedPcmFrameCount"), window=a.getLong("actualAnalysisWindowSourceFrames"),covered=a.getLong("actualAnalyzedCompleteSourceFrames"),tail=a.getLong("actualUnanalyzedTrailingSourceFrames");
+        if(rate<8000||rate>96000||frames<1||frames>30*rate||a.optLong("actualOriginalAcceptedPcmSourceFrames")!=frames||a.optLong("actualSourceSampleRateHz")!=rate||a.optLong("actualOriginalInterleavedChannelCount")!=pcm.getLong("actualInterleavedChannelCount")||window!=rate/25||covered<=0||covered%window!=0||tail<0||tail>=window||covered+tail!=frames||a.optLong("actualAnalysisGroupCompleteWindows")!=5)return false;
+        long fft=1;while(fft<window)fft*=2;if(a.optLong("actualSpectralFftSize")!=fft)return false;
+        JSONArray edges=a.getJSONArray("actualOriginalFrequencyBandEdgesHz");int atEdge=0;if(edges.getLong(atEdge++)!=0)return false;for(int e:new int[]{125,250,500,1000,2000,4000,8000,16000,32000})if(e<rate/2&&edges.getLong(atEdge++)!=e)return false;
+        if(edges.getLong(atEdge++)!=rate/2||edges.length()!=atEdge)return false;int bands=edges.length()-1;
+        JSONArray rows=a.getJSONArray("actualOriginalAcousticStructureSpans");if(rows.length()<1||rows.length()>151)return false;long at=0;
+        for(int i=0;i<rows.length();i++){
+            JSONObject row=rows.getJSONObject(i);long begin=row.getLong("actualFirstOriginalAcceptedPcmFrame"),end=row.getLong("actualEndExclusiveOriginalAcceptedPcmFrame"),n=row.getLong("actualCompleteAnalysisWindowCount"),total=row.getLong("actualTotalSpectralPowerSumNanounits"),moment=row.getLong("actualSpectralPowerFrequencyMomentNanoMilliHz"),rms=row.getLong("actualDcRemovedMeanSquareSumNanounits"),flux=row.getLong("actualAdjacentSpectralDistributionDifferenceSumPpm"),fluxN=row.getLong("actualAdjacentAnalysisComparisonCount");
+            if(begin!=at||n<1||n>5||i+1<rows.length()&&n!=5||end!=begin+n*window||end>covered||total<0||total>4_000_000_000L*n||moment<0||moment>total*(rate*500)||rms<0||rms>1_000_000_001L*n||fluxN!=n-(i==0?1:0)||flux<0||flux>fluxN*(2_000_000L+bands))return false;
+            JSONArray powers=row.getJSONArray("actualPerBandSpectralPowerSumNanounits");if(powers.length()!=bands)return false;long sum=0,best=0;for(int j=0;j<bands;j++){long v=powers.getLong(j);if(v<0||v>total)return false;sum+=v;best=Math.max(best,v);}if(sum!=total)return false;
+            JSONArray range=row.getJSONArray("actualDcRemovedMeanSquareRangeNanounits");if(range.length()!=2)return false;long min=range.getLong(0),max=range.getLong(1);if(min<0||min>max||max>1_000_000_001L||rms<min*n||rms>max*n)return false;
+            JSONArray strongest=row.getJSONArray("actualStrongestMeasuredFrequencyBandIndices");int k=0;if(best>0)for(int j=0;j<bands;j++)if(powers.getLong(j)==best&&strongest.getInt(k++)!=j)return false;if(strongest.length()!=k)return false;
+            if(total==0){if(!row.isNull("actualSpectralCentroidMilliHz"))return false;}else if(row.getLong("actualSpectralCentroidMilliHz")!=moment/total)return false;
+            at=end;
+        }
+        return at==covered;
+    }
     private static boolean validRevision(JSONObject v,JSONObject pcm,JSONObject recognition)throws Exception{
         if(!"asterion.control.native-accepted-acoustic-revision/1".equals(v.optString("schema"))||!Boolean.TRUE.equals(v.opt("partialHypothesesNeverAuthorizedDispatch"))||!Boolean.FALSE.equals(v.opt("rawAudioRetained"))||!Boolean.FALSE.equals(v.opt("wordTimingOrSpeechTruthEstablished")))return false;
         JSONObject f=v.getJSONObject("actualFinalSourceIdentity");long frames=pcm.getLong("actualAcceptedPcmFrameCount");
         if(!pcm.getString("actualPcm16LittleEndianSha256").equals(f.optString("actualOriginalAcceptedPcmSha256"))||frames!=f.optLong("actualOriginalAcceptedPcmSourceFrames")||!recognition.getString("actualAcceptedModelBindingId").equals(f.optString("actualSpeechAcceptanceId"))||!recognition.getString("actualAcceptedModelArtifactSha256").equals(f.optString("actualAcceptedModelArtifactSha256"))||!recognition.getString("actualRecognitionCandidateTextSha256").equals(v.optString("actualConfirmedTranscriptSha256")))return false;
+        if(v.has("actualOriginalAcousticStructureReceipt")&&!validAcousticStructure(v.getJSONObject("actualOriginalAcousticStructureReceipt"),pcm,f))return false;
         JSONObject timing=v.optJSONObject("actualNativeTurnTakingReceipt");if(timing!=null){if(!"asterion.control.native-acoustic-turn-timing-receipt/1".equals(timing.optString("schema"))||!pcm.optString("actualPcm16LittleEndianSha256").equals(timing.optString("actualFinalOriginalAcceptedPcmSha256"))||frames!=timing.optLong("actualFinalOriginalAcceptedPcmSourceFrames")||pcm.optLong("actualSampleRateHz")!=timing.optLong("actualSourceSampleRateHz")||!Boolean.FALSE.equals(timing.opt("speechOnsetEndOrSemanticCompletionEstablished")))return false;
             JSONObject chosen=pcm.optJSONObject("actualSelectedNativeSourceTurnBoundary");if(chosen!=null){boolean found=false;JSONArray candidates=timing.getJSONArray("actualRecentSourceTurnBoundaryProposals");for(int i=0;i<candidates.length();i++)if(ControlCognitiveTasks.requestSha256(chosen).equals(ControlCognitiveTasks.requestSha256(candidates.getJSONObject(i)))){found=true;break;}if(!found)return false;}
         }else if(pcm.has("actualSelectedNativeSourceTurnBoundary"))return false;

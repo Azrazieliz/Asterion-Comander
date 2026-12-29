@@ -18,6 +18,7 @@ pub mod scorer;
 pub mod sequence;
 pub mod temporal;
 mod phonetic_units;
+pub(crate) mod source_acoustic_structure;
 mod source_acoustic_constituent_lattice;
 mod source_live_lexical_lattice;
 mod source_multilingual_recovery;
