@@ -19,13 +19,13 @@ fn measurement(o:&Occurrence,key:&str,v:Value,witness:Value,aliases:&[String])->
 /// source-clock acoustic properties, including dynamically enumerated
 /// frequency bands, without turning a measured sound into a label.
 fn acoustic_measurements(o:&Occurrence)->Vec<Measurement>{
- let mut out=Vec::new();if o.observation_kind!="reviewed-native-pcm-acoustic-structure-span"||o.source_facts.is_empty(){return out;}
+ let mut out=Vec::new();if !matches!(o.observation_kind.as_str(),"reviewed-native-pcm-acoustic-structure-span"|"conditional-native-acoustic-regime-episode")||o.source_facts.is_empty(){return out;}
  let Some(t)=o.source_interval.as_ref()else{return out;};
  for a in &o.source_attributes{
   if a["actualOriginalNativeSignalDescriptorNotPhysicalSoundEventOrSpeakerIdentity"]!=true||!a["actualOriginalAcousticStructureReceiptSha256"].as_str().is_some_and(valid_pin){continue;}
   let row=&a["actualOriginalAcousticStructureSpan"];let Some(n)=row["actualCompleteAnalysisWindowCount"].as_u64().filter(|x|*x>0)else{continue;};
   if row["actualFirstOriginalAcceptedPcmFrame"]!=t.start||row["actualEndExclusiveOriginalAcceptedPcmFrame"]!=t.end{continue;}
-  let witness=json!({"actualOriginalAcousticStructureReceiptSha256":a["actualOriginalAcousticStructureReceiptSha256"],"actualOriginalAcousticStructureFactId":a["actualOriginalAcousticStructureFactId"],"actualOriginalAcousticStructureSpan":row,"actualOriginalFrequencyBandEdgesHz":a["actualOriginalFrequencyBandEdgesHz"],"actualSourceCoordinatesNotSpeechOrEnvironmentalIdentity":true,"actualSourceDerivedDescriptorNotPhysicalSoundPressureLevel":true});
+  let witness=json!({"actualOriginalAcousticStructureReceiptSha256":a["actualOriginalAcousticStructureReceiptSha256"],"actualOriginalAcousticStructureFactId":a["actualOriginalAcousticStructureFactId"],"actualOriginalAcousticStructureSpan":row,"actualOriginalFrequencyBandEdgesHz":a["actualOriginalFrequencyBandEdgesHz"],"actualOriginalNativeSignalRegimePartition":a["actualOriginalNativeSignalRegimePartition"],"actualOriginalSignalRegimeMemberOccurrenceIds":a["actualOriginalSignalRegimeMemberOccurrenceIds"],"actualSourceCoordinatesNotSpeechOrEnvironmentalIdentity":true,"actualSourceDerivedDescriptorNotPhysicalSoundPressureLevel":true});
   let mut insert=|key:String,value:f64,aliases:&[String]|{if let Some(m)=measurement(o,&key,json!(value),witness.clone(),aliases){out.push(m);}};
   if let Some(v)=row["actualSpectralCentroidMilliHz"].as_u64(){insert("source_acoustic_spectral_centroid_hz".into(),v as f64/1000.,&["spectral_centroid_hz".into()]);}
   if let Some(v)=row["actualDcRemovedMeanSquareSumNanounits"].as_u64(){let power=v as f64/(n as f64*1e9);insert("source_acoustic_dc_removed_mean_square".into(),power,&["acoustic_mean_square".into()]);insert("source_acoustic_dc_removed_normalized_rms".into(),power.sqrt(),&["acoustic_normalized_rms".into()]);}

@@ -62,6 +62,8 @@ mod source_occlusion_scene_composition;
 mod source_temporal_scene_sequence;
 #[path="source_scene_semantic_arbitration.rs"]
 mod source_scene_semantic_arbitration;
+#[path="source_signal_episode.rs"]
+pub(super) mod source_signal_episode;
 #[path="source_interval_quantity.rs"]
 pub(super) mod source_interval_quantity;
 #[path="source_unified_scene.rs"]

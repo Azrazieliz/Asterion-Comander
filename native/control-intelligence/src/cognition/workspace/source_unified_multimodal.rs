@@ -22,6 +22,8 @@ fn make(scene:&mut Scene,root:&str,node:&str,scope:Scope,kind:&str,interval:Opti
 /// no-transcript foreground sources. Descriptor provenance is checked by
 /// the exact evidence admission before this projection.
 fn admit_acoustic_structure(scene:&mut Scene,root:&str,pin:&str,rate:u64,frames:u64,pcm_clock:&str,envelope_id:&str,structure:&Value,factid:&str,rr:&[SourceRef],work:&mut u64,deferred:&mut usize,source_bytes:&mut u64,source_memory:u64,c:&AtomicBool)->Result<(),String>{
+       let mut partition_work=*work/3;*work=work.saturating_sub(partition_work);
+       let mut trajectory=Vec::<(String,Value)>::new();
        let mut prior_span:Option<(String,Value)>=None;
        let receipt_pin=fingerprint(structure);
        for row in structure["actualOriginalAcousticStructureSpans"].as_array().into_iter().flatten(){
@@ -42,9 +44,60 @@ fn admit_acoustic_structure(scene:&mut Scene,root:&str,pin:&str,rate:u64,frames:
            }
           }
          }}
-         prior_span=Some((id,row.clone()));
+         trajectory.push((id.clone(),row.clone()));prior_span=Some((id,row.clone()));
         }
        }
+       admit_acoustic_regimes(scene,root,pin,rate,frames,pcm_clock,envelope_id,structure,factid,rr,&trajectory,&mut partition_work,deferred,source_bytes,source_memory,c)?;
+       *work=work.saturating_add(partition_work);
+ Ok(())
+}
+/// Native acoustic trajectories reuse the generic multivariate source
+/// partition. Scale source bands from their actual Hz coordinates; silence
+/// has no spectral-shape distribution, and gaps split independent runs.
+fn admit_acoustic_regimes(scene:&mut Scene,root:&str,pin:&str,rate:u64,frames:u64,clock:&str,envelope:&str,structure:&Value,factid:&str,refs:&[SourceRef],rows:&[(String,Value)],work:&mut u64,deferred:&mut usize,source_bytes:&mut u64,source_memory:u64,c:&AtomicBool)->Result<(),String>{
+ use super::super::source_signal_episode::{self as signal,Sample,Segment};
+ if rows.is_empty(){return Ok(());}
+ let band_edges=&structure["actualOriginalFrequencyBandEdgesHz"];let band_count=band_edges.as_array().map_or(0,|v|v.len().saturating_sub(1));let fft=structure["actualSpectralFftSize"].as_u64().unwrap_or(0);
+ if band_count==0||fft==0{return Ok(());}
+ let receipt_pin=fingerprint(structure);let mut runs=Vec::<(Vec<Sample>,Vec<&(String,Value)>,f64)>::new();
+ for row in rows{
+  stop(c)?;if *work==0{*deferred+=1;break;}*work-=1;
+  let v=&row.1;let(Some(start),Some(end),Some(n),Some(total),Some(rms))=(v["actualFirstOriginalAcceptedPcmFrame"].as_i64(),v["actualEndExclusiveOriginalAcceptedPcmFrame"].as_i64(),v["actualCompleteAnalysisWindowCount"].as_u64(),v["actualTotalSpectralPowerSumNanounits"].as_u64(),v["actualDcRemovedMeanSquareSumNanounits"].as_u64())else{continue;};
+  let powers=v["actualPerBandSpectralPowerSumNanounits"].as_array().into_iter().flatten().filter_map(Value::as_u64).collect::<Vec<_>>();if n==0||start>=end||powers.len()!=band_count||powers.iter().sum::<u64>()!=total{continue;}
+  // Use normalized Hellinger shape weighted by actual log spectral mass.
+  // An absent spectral distribution contributes zero shape confidence,
+  // not a fabricated uniform or identifiable silent source class.
+  let scale=(1.+total as f64/n as f64).ln()/(1.+4e9_f64).ln();
+  let mut coordinates=powers.iter().map(|p|if total==0{0.}else{(*p as f64/total as f64).sqrt()*scale}).collect::<Vec<_>>();
+  coordinates.push((1.+rms as f64/n as f64).ln()/(1.+1e9_f64).ln());
+  // Quantization residual floor derived from the exact per-bin
+  // nanounit rounding precision and actual number of FFT windows.
+  let error=0.5*(fft/2+1)as f64*n as f64;let uncertainty=(error/(total as f64+error)).min(1.)*scale;let quantum=(uncertainty.powi(2)+((0.5_f64/n as f64).ln_1p()/(1.+1e9_f64).ln()).powi(2)).max(f64::EPSILON);
+  if runs.last().is_none_or(|(samples,_,_)|samples.last().is_none_or(|p|p.end!=start)){runs.push((vec![],vec![],0.));}
+  let (samples,source,noise)=runs.last_mut().unwrap();samples.push(Sample{start,end,weight:n as f64,coordinates});source.push(row);*noise+=quantum;
+ }
+ let mut episodes=Vec::<(String,Segment,f64,f64)>::new();
+ for(samples,original,noise)in runs{
+  stop(c)?;if samples.is_empty(){continue;}
+  let quantum=noise/samples.len()as f64;let Some(result)=signal::segment(&samples,quantum,work,c)?else{*deferred+=samples.len();continue;};
+  *deferred+=samples.len().saturating_sub(result.processed);let receipt=result.receipt(samples.len());
+  for segment in result.segments{
+   stop(c)?;if *work==0{*deferred+=1;continue;}*work-=1;
+   let source=&original[segment.first..segment.end];let first=samples[segment.first].start;let last=samples[segment.end-1].end;let mut powers=vec![0u64;band_count];let(mut moment,mut rms,mut n,mut low,mut high)=(0u128,0u64,0u64,u64::MAX,0u64);
+   for (_,v)in source.iter().copied(){for(i,p)in v["actualPerBandSpectralPowerSumNanounits"].as_array().into_iter().flatten().filter_map(Value::as_u64).enumerate(){powers[i]+=p;}moment+=v["actualSpectralPowerFrequencyMomentNanoMilliHz"].as_u64().unwrap_or(0)as u128;rms+=v["actualDcRemovedMeanSquareSumNanounits"].as_u64().unwrap_or(0);n+=v["actualCompleteAnalysisWindowCount"].as_u64().unwrap_or(0);low=low.min(v["actualDcRemovedMeanSquareRangeNanounits"][0].as_u64().unwrap_or(0));high=high.max(v["actualDcRemovedMeanSquareRangeNanounits"][1].as_u64().unwrap_or(0));}
+   let total=powers.iter().sum::<u64>();let attrs=json!({"actualOriginalPcmSha256":pin,"actualSourceTemporalCoordinateDigest":clock,"actualSampleRateHz":rate,"actualAcceptedPcmFrameCount":frames,"actualOriginalAcousticStructureReceiptSha256":receipt_pin,"actualOriginalAcousticStructureFactId":factid,"actualOriginalFrequencyBandEdgesHz":band_edges,"actualOriginalAcousticStructureSpan":{"actualFirstOriginalAcceptedPcmFrame":first,"actualEndExclusiveOriginalAcceptedPcmFrame":last,"actualCompleteAnalysisWindowCount":n,"actualPerBandSpectralPowerSumNanounits":powers,"actualTotalSpectralPowerSumNanounits":total,"actualSpectralPowerFrequencyMomentNanoMilliHz":u64::try_from(moment).ok(),"actualExactSpectralPowerFrequencyMomentNanoMilliHz":moment.to_string(),"actualSpectralCentroidMilliHz":(total>0).then(||(moment/total as u128)as u64),"actualDcRemovedMeanSquareSumNanounits":rms,"actualDcRemovedMeanSquareRangeNanounits":[low,high]},"actualOriginalNativeSignalDescriptorNotPhysicalSoundEventOrSpeakerIdentity":true,"actualOriginalNativeSignalRegimePartition":receipt,"actualOriginalSignalRegimeMemberOccurrenceIds":source.iter().map(|r|&r.0).collect::<Vec<_>>(),"actualOriginalSignalRegimeFirstAndEndSampleIndices":[segment.first,segment.end],"actualOriginalSignalRegimeWeightedCoordinateMean":segment.mean,"actualOriginalSignalRegimeWeightedResidual":segment.residual,"actualOriginalSignalRegimeCompetingBoundaryMargin":segment.boundary_margin,"actualSignalCoordinateEmbedding":"actual log spectral mass times square-root normalized frequency-band energy, plus log time-domain mean-square; zero mass does not have a known spectral shape","actualSelectedSignalRegimeNotPhysicalSoundEvent":true});
+   let size=crate::cognition::engineering::resident_bytes(&attrs)?.saturating_mul(2);if source_bytes.saturating_add(size)>source_memory{*deferred+=1;continue;}*source_bytes+=size;
+   if let Some(id)=make(scene,root,&format!("{root}:native-source-signal-regime:{first}:{last}"),Scope::Clock{clock:clock.into(),units:"accepted-pcm-frame".into()},"conditional-native-acoustic-regime-episode",Some(Interval{start:first,end:last,guard:0}),refs.to_vec(),attrs,vec![]){
+    scene.relation(envelope,&id,RelationKind::SourcePart,"conditional stationary signal regime from actual contiguous accepted PCM descriptor trajectory",Status::Conditional,refs.to_vec(),vec![]);
+    for (member,_)in source.iter().copied(){if *work==0{*deferred+=1;continue;}*work-=1;scene.relation(&id,member,RelationKind::SourcePart,"actual original source-signal analysis group used by native regime partition",Status::Conditional,refs.to_vec(),vec![]);}
+    episodes.push((id,segment,result.empirical_adjacent_merge_noise,result.quantum));
+   }
+  }
+ }
+ for(i,(a,first,noise,q))in episodes.iter().enumerate(){for (b,second,other,oq)in episodes.iter().skip(i+1){stop(c)?;if *work==0{*deferred+=1;break;}*work-=1;
+  let Some(proof)=signal::recurrence(first,second,noise.max(*other),q.max(*oq))else{continue;};let matching=proof["actualCompatibleSignalRegimeRecurrenceCandidate"]==true;
+  if let Some(link)=scene.relation(a,b,RelationKind::Other,if matching{"conditional recurrence of comparable measured acoustic signal regimes"}else{"different measured acoustic signal regimes under original coordinate comparison"},Status::Conditional,refs.to_vec(),vec![]){if let Some(row)=scene.relations.get_mut(&link){row.source_attributes.push(proof);}}
+ }}
  Ok(())
 }
 struct Voice{root:String,clock:String,dialogue_clock:String,pcm:String,envelope:String,refs:Vec<SourceRef>}
