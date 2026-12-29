@@ -153,7 +153,7 @@ fn read_contract(model:&control_language_structure::StructureModel,contract:&Val
  found["sourceOwnerSpan"]=json!(span(&owner["actualOriginalOwnerSubject"]));found["actualOriginalOwnerSubjectEvidence"]=owner;found["nativeStructureModelRevision"]=json!(model.revision);found["actualNativePragmaticSourceLanguage"]=json!(model.language);found["originalStructuralRoleEvidence"]=json!(nodes);found["sourceObligationContract"]=contract.clone();Ok(Some(found))
 }
 pub(super) fn acquire(s:&mut Interaction,grant:&Value,c:&AtomicBool)->Result<Option<Value>,String>{
- if !registered_utterance(&s.source)||!s.meaning.is_null(){return Ok(None);}let memory=grant["memoryBytes"].as_u64().unwrap_or(64<<20);if memory/3<control_language_structure::lexical_knowledge::minimum_verification_memory()?{return Ok(None);}
+ if !super::turn_synthesis::live_expression_source(s,&s.source)||!s.meaning.is_null(){return Ok(None);}let memory=grant["memoryBytes"].as_u64().unwrap_or(64<<20);if memory/3<control_language_structure::lexical_knowledge::minimum_verification_memory()?{return Ok(None);}
  let selection=super::automatic_language::candidates(s,grant)?;let source_language=super::super::source_requested_operation::language_for_structure(s,grant)?;
  let mut languages=selection.languages.clone();if !languages.contains(&source_language){languages.push(source_language);}if selection.explicit{languages.retain(|l|l.as_str()==s.language.split(['-','_']).next().unwrap_or(""));}
  let mut readings=BTreeMap::<String,Vec<Value>>::new();let mut lex=Lexicon::new(memory);

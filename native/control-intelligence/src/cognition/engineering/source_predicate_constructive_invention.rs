@@ -6,6 +6,8 @@
 //! control flow and acquired source computations become a dependency DAG.
 //! The original independently executed predicate remains the authority.
 use super::*;
+#[path="source_predicate_affine_invention.rs"] mod affine_invention;
+pub(super) fn isolate_unit_integer_equation(eq:&Value,path:&str)->Option<Value>{affine_invention::isolate_unit(eq,path)}
 
 type R<T>=Result<T,String>;
 fn cn(value:Value)->Value{json!({"op":"const","value":value})}
@@ -214,8 +216,9 @@ fn equations(v:&Value,positive:bool,b:&mut Budget,c:&AtomicBool)->R<Equations>{
 fn shape_at<'a>(mut shape:&'a Value,path:&str)->Option<&'a Value>{
  let parts=split_path(path.strip_prefix("/output")?)?;
  for part in parts{
-  if shape["kind"]!="record"||source_projection::record_field_optional(shape,&part){return None;}
-  shape=shape["fields"].get(&part)?;
+  if shape["kind"]=="record"{if source_projection::record_field_optional(shape,&part){return None;}shape=shape["fields"].get(&part)?;}
+  else if shape["kind"]=="array"{let n=shape["length"].as_u64()?;let i=part.parse::<u64>().ok()?;if i>=n||i.to_string()!=part{return None;}shape=&shape["items"];}
+  else{return None;}
  }
  Some(shape)
 }
@@ -238,6 +241,7 @@ fn rewrite(v:&Value,known:&BTreeMap<String,String>)->Option<Value>{
 }
 fn result_value(path:&str,shape:&Value,known:&BTreeMap<String,String>)->Option<Value>{
  if let Some(value)=lookup(known,path){return Some(value);}
+ if shape["kind"]=="array"{let n=usize::try_from(shape["length"].as_u64()?).ok()?;return Some(json!({"op":"array","items":(0..n).map(|i|result_value(&format!("{path}/{i}"),&shape["items"],known)).collect::<Option<Vec<_>>>()?}));}
  if shape["kind"]!="record"{return None;}
  let fields=shape["fields"].as_object()?;
  if fields.keys().any(|k|source_projection::record_field_optional(shape,k)){return None;}
@@ -265,7 +269,7 @@ pub(super) fn construct(post:&Value,output_shape:&Value,b:&mut Budget,c:&AtomicB
   Ok(v)=>v,Err(e)if e.starts_with("E_CANCELLED")||e.starts_with("E_RESOURCE")=>return Err(e),Err(_)=>return Ok(None)
  };
  b.memory(&symbolic)?;
- let eq=equations(&symbolic,true,b,c)?;
+ let mut eq=equations(&symbolic,true,b,c)?;let (linear,linear_proof)=match b.investigation_slice(3){Ok(mut child)=>{let actual=affine_invention::eliminate(&symbolic,output_shape,&mut child,c);b.settle_investigation(&child)?;match actual{Ok(v)=>v,Err(e)if e.starts_with("E_CANCELLED")||e.starts_with("E_INTEGRITY")=>return Err(e),Err(e)=>(Equations::default(),json!({"actualOriginalCoupledAffineConstraintConstructionUnresolved":e}))}},Err(e)=>(Equations::default(),json!({"actualOriginalCoupledAffineConstraintConstructionUnresolved":e}))};eq.merge(linear);
  let mut known=BTreeMap::<String,String>::new();
  let mut binds=vec![];
  let mut provenance=vec![];
@@ -290,7 +294,7 @@ pub(super) fn construct(post:&Value,output_shape:&Value,b:&mut Budget,c:&AtomicB
  let p=program(json!({"op":"let","bindings":binds,"body":body}),&functions.iter().map(|(k,v)|(k.clone(),v.clone())).collect());
  analysis::pure_closed(&p)?;
  b.memory(&p)?;
- let proof=json!({"actualOriginalLinkedPostconditionDigest":digest("control.source-predicate-constructive-postcondition",post)?,"actualOriginalSymbolicPredicate":symbolic,"actualExplicitSourceOutputEquationGraph":provenance,"actualGeneratedConstructiveProgramDigest":digest("control.source-predicate-constructive-core",&p)?,"actualAllOutputRolesConstructed":true,"actualOriginalPostconditionStillRequiresExecution":true,"actualIndependentAuthoredOuterObjectiveEvidenceEstablished":false,"actualDevelopmentLabelSearchUsed":false});
+ let proof=json!({"actualOriginalLinkedPostconditionDigest":digest("control.source-predicate-constructive-postcondition",post)?,"actualOriginalSymbolicPredicate":symbolic,"actualExplicitSourceOutputEquationGraph":provenance,"actualOriginalCoupledAffineConstraintConstruction":linear_proof,"actualGeneratedConstructiveProgramDigest":digest("control.source-predicate-constructive-core",&p)?,"actualAllOutputRolesConstructed":true,"actualOriginalPostconditionStillRequiresExecution":true,"actualIndependentAuthoredOuterObjectiveEvidenceEstablished":false,"actualDevelopmentLabelSearchUsed":false});
  b.memory(&proof)?;
  Ok(Some((p,proof)))
 }

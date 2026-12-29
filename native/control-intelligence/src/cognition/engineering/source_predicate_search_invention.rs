@@ -80,7 +80,7 @@ fn combine(old:Value,new:Value,existential:bool)->Value{
 fn prefix_ready(deps:&[BTreeSet<usize>],assigned:&BTreeSet<usize>)->usize{deps.iter().take_while(|d|d.is_subset(assigned)).count()}
 fn exact_assignment(next:&Value,variable:&Variable,variables:&[Variable],assigned:&BTreeSet<usize>,packet:&Value)->Option<Value>{
  if next["op"]!="compare"||next["operator"]!="eq"{return None;}let args=next["args"].as_array().filter(|v|v.len()==2)?;
- for(left,right)in [(&args[0],&args[1]),(&args[1],&args[0])]{if left["op"]=="input"&&left["path"]==variable.path{if let Some(value)=lower_partial(right,variables,assigned,packet){return Some(value);}}}None
+ for(left,right)in [(&args[0],&args[1]),(&args[1],&args[0])]{if left["op"]=="input"&&left["path"]==variable.path{if let Some(value)=lower_partial(right,variables,assigned,packet){return Some(value);}}}if variable.shape["kind"]=="integer"{if let Some(expression)=source_predicate_constructive_invention::isolate_unit_integer_equation(next,&variable.path){return lower_partial(&expression,variables,assigned,packet);}}None
 }
 fn domain_admits(variable:&Variable,domain:Value,value:Value)->Value{match &variable.domain{Domain::Interval{lower,extent}=>{let upper=lower.checked_add(*extent-1).unwrap_or(i64::MAX);and(vec![g(json!({"op":"match","value":value.clone(),"pattern":{"$var":"constraint_integer_candidate","$type":"integer"}}),"/matched"),cmp("ge",value.clone(),cn(json!(lower))),cmp("le",value,cn(json!(upper)))])},_=>cmp("in",value,g(domain,"/items"))}}
 fn ordered_variables(variables:&[Variable],deps:&[BTreeSet<usize>])->Vec<usize>{

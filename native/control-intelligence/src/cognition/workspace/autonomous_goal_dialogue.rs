@@ -21,7 +21,8 @@ pub(super) fn roots(s:&Interaction)->impl Iterator<Item=&str>{
 /// Any original owner source, current evidence or supporting acquired
 /// mechanism dependency being retired invalidates the search and review.
 pub(super) fn after_retraction(s:&Interaction,removed:&BTreeSet<String>)->Option<Value>{let record=&s.discourse[KEY];let b=&record["body"];if b.is_null()||record["digest"].as_str()!=Some(sha(&b.to_string()).as_str())||b["historicalValuesRetained"]!=false||b["externalEffectsAuthorized"]!=false{return None;}if roots(s).any(|root|removed.contains(root)){return None;}Some(record.clone())}
-pub(super) fn clear(s:&mut Interaction){if let Some(d)=s.discourse.as_object_mut(){d.remove(KEY);}}
+const PREPARATION:&str="ordinary-native-goal-search-preparation";
+pub(super) fn clear(s:&mut Interaction){if let Some(d)=s.discourse.as_object_mut(){d.remove(KEY);}super::objective_executive::retain_source_work(s,PREPARATION,None);}
 pub(super) fn actual_original_observations(s:&Interaction)->R<(Value,Value)>{
  let (mut original,mut scopes)=s.evidence.goal_workflow_sources()?;
  // An earlier authorized connector read already admitted its exact payload
@@ -97,15 +98,29 @@ fn plan(s:&mut Interaction,objective:&str,root:&str,analysis:Option<&Value>,conf
  let has_skills=skills.as_object().is_some_and(|m|!m.is_empty());
  let has_methods=s.project_competence_catalog["methods"].as_object().is_some_and(|m|!m.is_empty());
  if !has_sources&&!has_skills&&!has_methods&&s.meaning.is_null(){return Ok(false);}
- let profiles=goal_learning_profile::priors(s,objective,&observations,&skills);
- let principle_checks=goal_learning_profile::principle_planning_priors(s,&observations,c)?;
- let principle_credibility=goal_learning_profile::record_principle_outcomes(s,&principle_checks,&observations)?;
- let composed_proofs=principle_proof_plans::evaluate(s,&principle_checks,&observations,grant,c)?;
- let adaptive_repairs=adaptive_concept_repair::evaluate(s,&principle_checks,&observations,c)?;
- let strategy_checks=goal_learning_profile::strategy_priors(s,&observations,&skills,grant,c);
- let unified_experience=goal_learning_profile::unified_experience(s,objective,root,&observations,&skills,&principle_checks,c)?;
+ let start_work=s.total_work;
+ let source_identity=|r:&Value|json!([r["sourceId"],r["sourceSha256"],r["sourceScopeDigest"],r["originalIndependentWitnessSha256s"]]);
+ let preparation_pin=digest("control.exact-current-native-goal-search-preparation",&json!([root,sha(objective),s.source,s.knowledge.revision,s.model["revision"],observations.as_array().into_iter().flatten().map(source_identity).collect::<Vec<_>>(),documents.as_array().into_iter().flatten().map(source_identity).collect::<Vec<_>>(),skills.as_object().into_iter().flatten().map(|(k,v)|json!([k,v["digest"]])).collect::<Vec<_>>(),s.project_competence_catalog["capsulePins"],analysis]))?;
+ let prepared=super::objective_executive::source_work(s,PREPARATION).filter(|r|r["body"]["actualExactCurrentSourcePreparationIdentity"]==preparation_pin&&r["body"]["actualOriginalGoalSource"]==root&&r["body"]["externalEffectsAuthorized"]==false&&digest("control.native-goal-current-preparation-receipt",&r["body"]).ok().as_deref()==r["digest"].as_str()).map(|r|r["body"].clone());
+ let prep=if let Some(existing)=prepared{existing}else{
+    let profiles=goal_learning_profile::priors(s,objective,&observations,&skills);
+    let principle_checks=goal_learning_profile::principle_planning_priors(s,&observations,c)?;
+    let principle_credibility=goal_learning_profile::record_principle_outcomes(s,&principle_checks,&observations)?;
+    let composed_proofs=principle_proof_plans::evaluate(s,&principle_checks,&observations,grant,c)?;
+    let adaptive_repairs=adaptive_concept_repair::evaluate(s,&principle_checks,&observations,c)?;
+    let strategy_checks=goal_learning_profile::strategy_priors(s,&observations,&skills,grant,c);
+    let unified_experience=goal_learning_profile::unified_experience(s,objective,root,&observations,&skills,&principle_checks,c)?;
+    let body=json!({"actualExactCurrentSourcePreparationIdentity":preparation_pin,"actualOriginalGoalSource":root,"profiles":profiles,"principleChecks":principle_checks,"principleCredibility":principle_credibility,"composedProofs":composed_proofs,"adaptiveRepairs":adaptive_repairs,"strategyChecks":strategy_checks,"unifiedExperience":unified_experience,"actualCurrentInteractionOnly":true,"externalEffectsAuthorized":false});
+    if super::serialized_extent(&body)?.saturating_mul(16)<=grant["memoryBytes"].as_u64().unwrap_or(64<<20){
+        let pin=digest("control.native-goal-current-preparation-receipt",&body)?;super::objective_executive::retain_source_work(s,PREPARATION,Some(json!({"body":body,"digest":pin})));
+    }
+    body
+ };
+ let profiles=&prep["profiles"];let principle_checks=&prep["principleChecks"];let principle_credibility=&prep["principleCredibility"];
+ let composed_proofs=&prep["composedProofs"];let adaptive_repairs=&prep["adaptiveRepairs"];let strategy_checks=&prep["strategyChecks"];let unified_experience=&prep["unifiedExperience"];
+ let mut planning_grant=grant.clone();let work=grant["work"].as_u64().unwrap_or(0).saturating_sub(s.total_work.saturating_sub(start_work));planning_grant["work"]=json!(work);planning_grant["steps"]=json!(work.min(grant["steps"].as_u64().unwrap_or(work)));
  let mut q=json!({"objective":objective,"skills":skills,"catalog":s.integration_catalog,"actualCurrentRetainedProjectCapabilityPins":s.project_competence_catalog["capsulePins"],"sourceObservations":observations,"sourceScopes":scopes,
-    "originalExplanatoryDocuments":documents,"grant":grant,"externalEffectsAuthorized":false,"priorStrategyPlanningChecks":strategy_checks,"priorUnifiedExperienceGraph":unified_experience,"acceptedMeaningExperienceProjection":unified_experience["body"]["acceptedMeaningExperienceProjection"],"actualContinualExperienceMemory":super::continual_memory::snapshot(s)});
+    "originalExplanatoryDocuments":documents,"grant":planning_grant,"externalEffectsAuthorized":false,"priorStrategyPlanningChecks":strategy_checks,"priorUnifiedExperienceGraph":unified_experience,"acceptedMeaningExperienceProjection":unified_experience["body"]["acceptedMeaningExperienceProjection"],"actualContinualExperienceMemory":super::continual_memory::snapshot(s)});
  // In a mixed source objective, exact user-declared literals and selected
  // current document/connector fields can both feed the same closed graph.
  // Parse the immutable original objective on continuation, not the words
@@ -129,10 +144,14 @@ fn plan(s:&mut Interaction,objective:&str,root:&str,analysis:Option<&Value>,conf
 
  if old["originalObjective"]==objective&&old["originalSource"]==root&&old["originalObjectiveSha256"]==sha(objective)&&old["historicalValuesRetained"]==false&&old["externalEffectsAuthorized"]==false&&retained["digest"].as_str()==Some(sha(&old.to_string()).as_str())&&cursor_draft["digest"].as_str()==Some(sha(&cursor_draft["body"].to_string()).as_str())&&cursor_draft["body"]["actualRenewableDependencySearchCursor"]["historicalValuesRetained"]==false{q["priorDraft"]=cursor_draft.clone();}
  let discovery=match analysis{
-  Some(a)=>goal_workflow_adapter::discover_from_understood_objective(&q,a,&profiles,c)?,
-  None=>goal_workflow_adapter::discover_with_source_profiles(&q,c,false,&profiles)?
+  Some(a)=>goal_workflow_adapter::discover_from_understood_objective(&q,a,profiles,c)?,
+  None=>goal_workflow_adapter::discover_with_source_profiles(&q,c,false,profiles)?
  };
  let goal=&discovery["draft"];if !goal["body"].is_object(){return Ok(false);}
+ let search_work=goal["body"]["actualNativeDependencySearchWorkConsumed"].as_u64().or_else(||goal["body"]["actualRenewableDependencySearchCursor"]["actualGrantStepsConsumed"].as_u64()).unwrap_or(0);
+ if search_work>work{return Err("E_RESOURCE: native original dependency search exceeded remaining work grant".into());}s.total_work=s.total_work.saturating_add(search_work);
+ let after_search=work.saturating_sub(search_work);q["grant"]["work"]=json!(after_search);q["grant"]["steps"]=json!(after_search);
+
  let strong=source_relevant(goal);
  let directive=analysis.is_some_and(original_directive)||root!=s.source;
  let audit=&goal["body"]["independentOriginalObjectiveCoverageReview"];
@@ -141,22 +160,31 @@ fn plan(s:&mut Interaction,objective:&str,root:&str,analysis:Option<&Value>,conf
    audit["obligationCoverage"].as_array().is_some_and(|rows|!rows.is_empty()&&rows.iter().all(|r|r["candidateTracePreservesPredicate"]==true&&r["candidateUnrepresentedArgumentSpans"].as_array().is_some_and(Vec::is_empty)));
  let read_review=read_seed.is_some()&&!exact_read_role&&exact_pure_candidate(goal);
  let semantic=semantic_pure_candidate(goal)||read_review;
- if goal["body"]["status"]!="review-source-derived-workflow"&&adaptive_concept_repair::answer(s,objective,root,analysis,&adaptive_repairs)?{if s.discourse[KEY]["body"]["originalObjective"]==objective&&s.discourse[KEY]["body"]["originalSource"]==root{clear(s);}return Ok(true);}
- if goal["body"]["status"]!="review-source-derived-workflow"&&principle_proof_plans::answer(s,objective,root,analysis,&composed_proofs)?{if s.discourse[KEY]["body"]["originalObjective"]==objective&&s.discourse[KEY]["body"]["originalSource"]==root{clear(s);}return Ok(true);}
- if goal["body"]["status"]!="review-source-derived-workflow"&&principle_inference_dialogue::answer(s,objective,root,analysis,&principle_checks,&observations)?{if s.discourse[KEY]["body"]["originalObjective"]==objective&&s.discourse[KEY]["body"]["originalSource"]==root{clear(s);}return Ok(true);}
+ if goal["body"]["status"]!="review-source-derived-workflow"&&adaptive_concept_repair::answer(s,objective,root,analysis,&adaptive_repairs)?{if s.discourse[KEY]["body"]["originalObjective"]==objective&&s.discourse[KEY]["body"]["originalSource"]==root{clear(s);}super::objective_executive::retain_source_work(s,PREPARATION,None);return Ok(true);}
+ if goal["body"]["status"]!="review-source-derived-workflow"&&principle_proof_plans::answer(s,objective,root,analysis,&composed_proofs)?{if s.discourse[KEY]["body"]["originalObjective"]==objective&&s.discourse[KEY]["body"]["originalSource"]==root{clear(s);}super::objective_executive::retain_source_work(s,PREPARATION,None);return Ok(true);}
+ if goal["body"]["status"]!="review-source-derived-workflow"&&principle_inference_dialogue::answer(s,objective,root,analysis,&principle_checks,&observations)?{if s.discourse[KEY]["body"]["originalObjective"]==objective&&s.discourse[KEY]["body"]["originalSource"]==root{clear(s);}super::objective_executive::retain_source_work(s,PREPARATION,None);return Ok(true);}
  let frontier=&goal["body"]["actualRenewableDependencySearchCursor"];
- if directive&&frontier.is_object()&&frontier["historicalValuesRetained"]==false&&frontier["exactOriginalInputsRehydratedBeforeSearchReuse"]==true{
+ if (directive||read_seed.is_some())&&frontier.is_object()&&frontier["historicalValuesRetained"]==false&&frontier["exactOriginalInputsRehydratedBeforeSearchReuse"]==true{
   let mut roots=BTreeSet::<String>::from([root.to_owned()]);roots.extend(scopes.as_array().into_iter().flatten().filter_map(|r|r["sourceId"].as_str()).map(str::to_owned));roots.extend(documents.as_array().into_iter().flatten().filter_map(|r|r["sourceId"].as_str()).map(str::to_owned));roots.extend(unified_experience["body"]["sourceDependencies"].as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_owned));roots.extend(frontier["actualCurrentSourceDependencies"].as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_owned));roots.extend(s.project_competence_catalog["capsulePins"].as_array().into_iter().flatten().flat_map(|p|p["sourceDependencies"].as_array().into_iter().flatten().filter_map(Value::as_str)).map(str::to_owned));
   let original_pins=observations.as_array().into_iter().flatten().chain(documents.as_array().into_iter().flatten()).map(|r|json!({"sourceId":r["sourceId"],"sourceSha256":r["sourceSha256"],"sourceScopeDigest":r["sourceScopeDigest"],"originalIndependentWitnessSha256s":r["originalIndependentWitnessSha256s"]})).collect::<Vec<_>>();
   let draft_body=json!({"schema":"asterion.control.goal-backward-workflow-draft/1","originalObjective":objective,"status":"workflow-architecture-search-incomplete","actualRenewableDependencySearchCursor":frontier,"missingEvidence":[],"externalEffectsAuthorized":false,"historicalValuesRetained":false});let active=json!({"body":draft_body,"digest":sha(&draft_body.to_string())});
-  let body=json!({"originalObjective":objective,"originalSource":root,"originalObjectiveSha256":sha(objective),"currentGoalDraftDigest":goal["digest"],"selectedOriginalSourcePins":original_pins,"sourceDependencies":roots,"originalObjectiveAnalysis":analysis,"activeNativeDependencySearchDraft":active,"actualNativeSearchStillInProgress":true,"historicalValuesRetained":false,"externalEffectsAuthorized":false});
+  let body=json!({"originalObjective":objective,"originalSource":root,"originalObjectiveSha256":sha(objective),"currentGoalDraftDigest":goal["digest"],"selectedOriginalSourcePins":original_pins,"sourceDependencies":roots,"originalObjectiveAnalysis":analysis,"activeNativeDependencySearchDraft":active,"actualNativeSearchStillInProgress":true,"actualOriginalAcceptedReadMeaning":read_seed,"actualContinuationOwnerSource":s.source,"actualContinuationUtteranceSha256":sha(&s.text),"historicalValuesRetained":false,"externalEffectsAuthorized":false});
   if !s.discourse.is_object(){s.discourse=json!({});}s.discourse[KEY]=json!({"body":body,"digest":sha(&body.to_string())});
   s.meaning=json!({"act":"source-grounded-objective-discovery","composition":"ordinary-source-goal-discovery/1","utteranceSource":s.source,"operandSources":roots,"originalGoalSource":root});
   s.answers=json!({"status":"ordinary-original-source-goal-search-suspended","actualNativeGoalPlan":discovery,"actualExactSourceSearchContinuationRetained":true,"actualObjectiveFulfillmentEstablished":false,"externalEffectsAuthorized":false});
-  let text=if frontier["actualNeedsRenewedReservation"]==true{"I have preserved the completed native search work. The current computational reservation is insufficient to distinguish the remaining alternatives; a larger reservation or changed source evidence is needed before resuming."}else{"I am still comparing the possible native dependency graphs for your original objective. I have retained the completed search work and its exact original-source references, without reusing any previous input values. Continue the objective to resume; changed sources or capabilities will be reconsidered."};s.responses.push(json!({"text":text}));s.phase="done".into();s.blocker=Value::Null;s.pending=None;return Ok(true);
+  // This is the same already-authorized pure original objective and
+  // a computational continuation, not a new task requiring another owner
+  // utterance. Preserve the exact source cursor and request only the
+  // actual renewable physical reservation; no external action is dispatched.
+  let previous_work=frontier["actualLastReservation"]["steps"].as_u64().unwrap_or(work).max(1);let previous_memory=frontier["actualLastReservation"]["memoryBytes"].as_u64().unwrap_or(grant["memoryBytes"].as_u64().unwrap_or(64<<20));
+  let memory_limited=frontier["actualLastReservationMemoryLimited"]==true;
+  s.phase="source-goal-dependency-search".into();s.pending=None;s.blocker=json!({"kind":if memory_limited{"memory"}else{"renewable-work-grant"},
+    "minimumMemoryBytes":if memory_limited{Some(previous_memory.saturating_add(previous_memory/4).saturating_add(1))}else{None},
+    "minimumWork":if frontier["actualNeedsRenewedReservation"]==true&&!memory_limited{previous_work.saturating_add(previous_work/2).saturating_add(1)}else{1},
+    "actualOriginalDependencySearchContinuationRetained":true,"actualOwnerReconfirmationNeededForPhysicalWork":false,"externalEffectsAuthorized":false});return Ok(true);
  }
  if directive&&(goal["body"]["actualSearchProgressRequiresRenewedComputationalReservation"]==true||goal["body"]["actualSearchMemoryReservationLimited"]==true){clear(s);s.meaning=json!({"act":"source-grounded-objective-discovery","composition":"ordinary-source-goal-discovery/1","utteranceSource":s.source,"originalGoalSource":root});s.answers=json!({"status":"ordinary-original-source-goal-search-resource-unresolved","actualNativeGoalPlan":discovery,"actualObjectiveFulfillmentEstablished":false,"externalEffectsAuthorized":false});s.responses.push(json!({"text":"The current computational reservation was insufficient to finish comparing the dependency alternatives. I cannot yet identify an unambiguous complete solution."}));s.phase="done".into();s.blocker=Value::Null;s.pending=None;return Ok(true);}
- if !directive&&!strong&&!semantic{return Ok(false);}
+ if !directive&&!strong&&!semantic{super::objective_executive::retain_source_work(s,PREPARATION,None);return Ok(false);}
  let source_review_pins=observations.as_array().into_iter().flatten().map(|r|json!({"sourceId":r["sourceId"],"sourceSha256":r["sourceSha256"],"sourceScopeDigest":r["sourceScopeDigest"],"originalIndependentWitnessSha256s":r["originalIndependentWitnessSha256s"]}))
  .chain(documents.as_array().into_iter().flatten().map(|r|json!({"sourceId":r["sourceId"],"sourceSha256":r["sourceSha256"],"sourceScopeDigest":r["sourceScopeDigest"]}))).collect::<Vec<_>>();
  let reviewed=confirmed.is_some_and(|p|p["exactPureSourceCandidateDigest"]==goal["digest"]&&p["selectedOriginalSourcePins"]==json!(source_review_pins)&&p["exactPureProjectCapsulePins"]==project_binding(s,goal)["selectedProjectCapsulePins"]);
@@ -183,7 +211,7 @@ fn plan(s:&mut Interaction,objective:&str,root:&str,analysis:Option<&Value>,conf
    }else if recurrence["requiresExactMeaningConfirmation"]==true{
     format!("I can apply the independently assessed transition to all {} selected {} items in their original order, passing each actual state result into the next step. Is the final {role} the intended result? Say ‘confirm the computation’ to run only this local sequence.",recurrence["originalSequenceCount"].as_u64().unwrap_or(0),recurrence["originalSequenceRole"].as_str().unwrap_or("source"))
    }else{format!("I can compute the {role} result using the selected original evidence and retained native computation. Is that the result you mean? Say ‘confirm the computation’ to run only this closed local computation.")};
-   s.responses.push(json!({"text":reply}));
+   s.responses.push(json!({"text":reply}));super::objective_executive::retain_source_work(s,PREPARATION,None);
    s.phase="done".into();s.blocker=Value::Null;s.pending=None;return Ok(true);
  }
  // Existing original-source authority is sufficient for a completely bound
@@ -195,7 +223,7 @@ fn plan(s:&mut Interaction,objective:&str,root:&str,analysis:Option<&Value>,conf
   let def=&compiled["definition"];
   if def["body"]["nodes"].as_array().is_some_and(|ns|!ns.is_empty()&&ns.iter().all(|n|n["kind"]=="native")){
    let request=format!("source-goal-{}",&sha(&json!([root,s.source,def["digest"]]).to_string())[..32]);
-   let start=hybrid_workflow::start(&json!({"definition":def,"requestId":request,"grant":grant}),c)?;
+   let start=hybrid_workflow::start(&json!({"definition":def,"requestId":request,"grant":q["grant"]}),c)?;
    let mut binding=project_binding(s,goal);binding["originalFreshInputWitnesses"]=Value::Array(literal_witnesses.clone());let selected=&goal["body"]["selectedGoal"];
    let mut operands=scopes.as_array().into_iter().flatten().filter_map(|r|r["sourceId"].as_str()).map(str::to_owned).collect::<BTreeSet<_>>();
    operands.insert(root.to_owned());
@@ -235,9 +263,27 @@ fn plan(s:&mut Interaction,objective:&str,root:&str,analysis:Option<&Value>,conf
  s.meaning=json!({"act":"source-grounded-objective-discovery","composition":"ordinary-source-goal-discovery/1","utteranceSource":s.source,"operandSources":roots,"originalGoalSource":root});
  s.answers=json!({"status":"ordinary-original-source-goal-discovery","actualNativeGoalPlan":discovery,
   "candidateNextDiscovery":next,"sourcePrinciplePlanningChecks":principle_checks,"currentUnifiedNativeExperience":unified_experience,"sourceComposedPrincipleProofPlans":composed_proofs,"sourceAdaptiveConceptRepairs":adaptive_repairs,"retainedPrincipleCredibility":principle_credibility,"sourceStrategyPlanningChecks":strategy_checks,"sameCurrentProposalIsNotOutcome":same,"projectCompetenceBinding":project_binding(s,goal),"externalEffectsAuthorized":false});
- s.responses.push(json!({"text":text}));s.phase="done".into();s.blocker=Value::Null;s.pending=None;
+ s.responses.push(json!({"text":text}));super::objective_executive::retain_source_work(s,PREPARATION,None);s.phase="done".into();s.blocker=Value::Null;s.pending=None;
  Ok(true)
 }
+pub(super) fn advance_search(s:&mut Interaction,grant:&Value,c:&AtomicBool)->R<()>{
+ if c.load(Ordering::Acquire){return Err("E_CANCELLED: current original dependency search".into());}
+ let record=s.discourse[KEY].clone();let b=&record["body"];
+ if b["actualNativeSearchStillInProgress"]!=true||b["actualContinuationOwnerSource"]!=s.source||b["actualContinuationUtteranceSha256"]!=sha(&s.text)||b["historicalValuesRetained"]!=false||b["externalEffectsAuthorized"]!=false||record["digest"].as_str()!=Some(sha(&b.to_string()).as_str()){
+    return Err("E_REVISION: original pure native dependency search continuation changed".into());
+ }
+ let objective=b["originalObjective"].as_str().ok_or("E_INTEGRITY: exact continued original objective")?;
+ let root=b["originalSource"].as_str().ok_or("E_INTEGRITY: exact continued original source")?;
+ if b["originalObjectiveSha256"]!=sha(objective){return Err("E_INTEGRITY: continued original owner objective changed".into());}
+ if compound::is_read_only(&b["actualOriginalAcceptedReadMeaning"]){s.meaning=b["actualOriginalAcceptedReadMeaning"].clone();}else{s.meaning=Value::Null;}
+ let analysis=b.get("originalObjectiveAnalysis").filter(|v|v.is_object());
+ if !plan(s,objective,root,analysis,None,grant,c)?{
+    s.answers=json!({"status":"source-grounded-native-dependency-search-unresolved","actualOriginalObjectiveSource":root,"actualOriginalObjectiveSha256":sha(objective),"actualCurrentExactSourceSearchRetained":true,"externalEffectsAuthorized":false});
+    s.responses.push(json!({"text":"No complete native dependency closure is established for the original objective with the currently admitted evidence."}));super::objective_executive::retain_source_work(s,PREPARATION,None);s.phase="done".into();s.blocker=Value::Null;s.pending=None;
+ }
+ Ok(())
+}
+
 pub(super) fn review_current_ununderstood(s:&mut Interaction,grant:&Value,c:&AtomicBool)->R<bool>{
  let objective=s.text.clone();let root=s.source.clone();plan(s,&objective,&root,None,None,grant,c)
 }

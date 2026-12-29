@@ -5,8 +5,8 @@
 //! time. Cross-language identity requires original lexical concept proof.
 use super::*;
 fn normalized(v:&str)->String{v.split_whitespace().map(str::to_lowercase).collect::<Vec<_>>().join(" ")}
-fn source_pin(record:&Value,text_key:&str,hash_key:&str,offset_key:&str,source_key:&str)->Option<Value>{
- let source=record[source_key].as_str().filter(|v|registered_utterance(v))?;let text=record[text_key].as_str().filter(|v|!v.is_empty())?;let sha=record[hash_key].as_str()?;if sha!=asterion_store::persistence::hash(text.as_bytes()){return None;}let offset=record[offset_key].as_u64()?;
+fn source_pin(s:&Interaction,record:&Value,text_key:&str,hash_key:&str,offset_key:&str,source_key:&str)->Option<Value>{
+ let source=record[source_key].as_str().filter(|v|registered_utterance(v)||super::pragmatic_dialogue::live_record_current(s,record))?;let text=record[text_key].as_str().filter(|v|!v.is_empty())?;let sha=record[hash_key].as_str()?;if sha!=asterion_store::persistence::hash(text.as_bytes()){return None;}let offset=record[offset_key].as_u64()?;
  Some(json!({"actualOriginalOwnerSource":source,"actualOriginalOwnerSourceSha256":sha,"actualOriginalOwnerSourceSpan":[offset,offset.checked_add(text.len()as u64)?],"actualOriginalOwnerSourceText":text,"actualOriginalProjectIdentity":record["projectIdentity"],"actualOriginalLanguage":record["originalLanguage"]}))
 }
 fn properties(p:&Value)->(BTreeSet<String>,BTreeSet<String>){
@@ -28,7 +28,7 @@ fn same_property(current:&Value,prior:&Value,current_language:&str,prior_languag
 pub(super) fn report_transition(s:&Interaction,current:&Value,prior:&Value)->Option<Value>{
  if current["actualReportedStateConditional"]==true||current["actualOriginalReportedTemporalScope"]!="present-source-state"||prior["actualSourceConditionalReport"]==true||prior["actualOriginalSourceReportTemporalScope"]!="present-source-state"{return None;}
  let project=json!(super::super::meaning_context::project_identity(s));if prior.get("projectIdentity")!=Some(&project){return None;}
- let pin=source_pin(prior,"actualOriginalSourceText","actualOriginalSourceSha256","actualOriginalSourceOffset","source")?;let source=pin["actualOriginalOwnerSource"].as_str()?;
+ let pin=source_pin(s,prior,"actualOriginalSourceText","actualOriginalSourceSha256","actualOriginalSourceOffset","source")?;let source=pin["actualOriginalOwnerSource"].as_str()?;
  if source==s.source&&pin["actualOriginalOwnerSourceSpan"][1].as_u64().is_none_or(|b|b>s.source_text_origin_offset){return None;}
  let current_language=current["actualNativePragmaticSourceLanguage"].as_str()?;let prior_language=prior["originalLanguage"].as_str()?;
  let cq=qualifiers(&current["qualifiers"]);let pq=qualifiers(&prior["qualifiers"]);
@@ -48,7 +48,7 @@ pub(super) fn preference_transitions(s:&Interaction,history:&[Value],current:&[V
  for row in current{
   if row["actualPreferenceLifetime"]!="standing-source-preference"||row["projectIdentity"]!=project{continue;}
   let Some(previous)=history.iter().rev().find(|r|r["scope"]==row["scope"]&&r["dimension"]==row["dimension"]&&r["projectIdentity"]==project&&r["actualPreferenceLifetime"]=="standing-source-preference")else{continue;};
-  let Some(pin)=source_pin(previous,"originalText","originalSourceTextSha256","originalSourceOffset","source")else{continue;};
+  let Some(pin)=source_pin(s,previous,"originalText","originalSourceTextSha256","originalSourceOffset","source")else{continue;};
   if previous["value"]==row["value"]&&previous["negativePreference"]==row["negativePreference"]&&previous["actualPreferenceForce"]==row["actualPreferenceForce"]{continue;}
   let Some(root)=pin["actualOriginalOwnerSource"].as_str()else{continue;};if root==s.source&&pin["actualOriginalOwnerSourceSpan"][1].as_u64().is_none_or(|b|b>s.source_text_origin_offset){continue;}
   out.push(json!({"actualPriorOwnerSourcePin":pin,"actualPreviousCommunicationPreference":previous,"actualCurrentCommunicationPreference":row,"actualSameOriginalPreferenceDimension":row["dimension"],"actualSameOriginalCommunicationScope":row["scope"],"actualCurrentOwnerPreferenceSource":s.source,"actualCurrentEffectivePreferenceRoleChanged":true,"originalEarlierPreferenceRetainedAsHistory":true,"actualNoOppositePreferenceInferredFromNegation":true,"otherIndependentPreferenceDimensionsUnchanged":true,"sourceRoots":[root,s.source],"externalEffectsAuthorized":false}));

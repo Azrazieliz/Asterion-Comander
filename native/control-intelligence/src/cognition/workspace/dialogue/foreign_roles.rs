@@ -347,7 +347,7 @@ fn ordinary_language_reading(row:&Value)->bool{
 }
 fn reading_roots(meaning:&Value)->BTreeSet<String>{
  let mut roots=super::discourse_history::reference_sources(meaning);roots.extend(multilingual_references::roots(meaning));roots.extend(super::source_lexeme_context::meaning_roots(meaning));
- if let Some(source)=meaning["actualNativeRoleConditionedGrammarProposal"]["sourceRoot"].as_str(){roots.insert(source.into());}roots.extend(meaning["actualNativeRoleConditionedGrammarProposal"]["actualOriginalContextSourcePins"].as_array().into_iter().flatten().filter_map(|r|r["sourceRoot"].as_str()).map(str::to_owned));roots
+ if let Some(source)=meaning["actualNativeRoleConditionedGrammarProposal"]["sourceRoot"].as_str(){roots.insert(source.into());}roots.extend(meaning["actualNativeRoleConditionedGrammarProposal"]["actualContributingRoleSources"].as_array().into_iter().flatten().filter_map(|r|r["sourceRoot"].as_str()).map(str::to_owned));roots.extend(meaning["actualNativeRoleConditionedGrammarProposal"]["actualOriginalContextSourcePins"].as_array().into_iter().flatten().filter_map(|r|r["sourceRoot"].as_str()).map(str::to_owned));roots
 }
 fn portfolio_label(language:&str,row:&Value)->Result<String,String>{
  let clauses=atoms(&row["meaning"])?;let mut labels=vec![];for a in clauses{let name=a.predicate.split_once(':').map(|(_,v)|v).unwrap_or(&a.predicate);let arguments=a.arguments.iter().map(|arg|arg.as_str().map(str::to_owned).unwrap_or_else(||arg.to_string())).collect::<Vec<_>>();labels.push(format!("{}{} ({})",if a.negative{"¬ "}else{""},name,arguments.join(", ")));}
