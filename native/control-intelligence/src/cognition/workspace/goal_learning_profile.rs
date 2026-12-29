@@ -112,7 +112,7 @@ pub(super) fn roots(s:&Interaction)->impl Iterator<Item=&str>{
 pub(super) fn trim_credibility(history:&mut Vec<Value>){scope_consolidation::trim(history,512);}
 pub(super) fn retract(s:&mut Interaction,removed:&BTreeSet<String>){
  for key in [KEY,PRINCIPLES,CREDIBILITY,STRATEGIES,STRATEGY_WITNESSES,"sourceComposedPrincipleGraphMemory"]{if let Some(history)=s.discourse[key].as_array_mut(){
-  if key==CREDIBILITY{scope_consolidation::retract_history(history,removed);}
+  if key==CREDIBILITY{scope_consolidation::retract_history(history,removed);super::autonomous_goal_dialogue::adaptive_concept_repair::retract_representation_history(history,removed);}
   history.retain(|p|!p["body"]["sourceDependencies"].as_array().into_iter().flatten().filter_map(Value::as_str).any(|r|removed.contains(r)));
  }}
  if !removed.is_empty(){if let Some(discourse)=s.discourse.as_object_mut(){discourse.remove(PROCEDURAL_LEARNING);discourse.remove("sourceComposedPrincipleCurrentGraphFrontier");}}

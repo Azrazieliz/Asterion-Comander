@@ -540,3 +540,17 @@ pub(super) fn quantified_reassessment_surface(answer:&Value,language:&str)->Opti
 }
 pub(super) fn typed_question_occurrence(s:&Interaction,text:&str,absolute:[u64;2],query:&Value,time:&Value)->Result<Option<Value>,String>{if query["exactTypedNativeQueryScopeVerified"]!=true{return Ok(None);}let key=source_question_identity(s,text,absolute,query,time)?;Ok(entries(s).into_iter().find(|r|r["queryIdentity"]==key&&r["query"]==*query&&r["originalSource"]==s.source&&r["originalText"]==text&&absolute_question_span(r)==Some(absolute)&&r["originalTime"]==*time&&r["queryIntentSupersededBy"].is_null()))}
 pub(super) fn query_identity(s:&Interaction,identity:&str)->Option<Value>{entries(s).into_iter().find(|r|r["queryIdentity"]==identity)}
+/// Lease-local read-only context for an original prior inquiry. This never
+/// copies durable purposes into live Elysium and never restores a superseded
+/// semantic request. Exact current context and source dependencies are
+/// checked by the same native inquiry mechanism that retained them.
+pub(super) fn live_contextual_inquiry_projection(s:&Interaction)->Vec<Value>{
+ let Some(lease)=super::super::meaning_context::ephemeral_elysium_context(s)else{return vec![];};let project=json!(super::super::meaning_context::project_identity(s));let retained=entries(s);let mut out=vec![];
+ for r in &retained{if r["actualEphemeralElysiumInquiryPacketLease"]!=lease||r["actualOriginalProjectIdentity"]!=project||!r["queryIntentSupersededBy"].is_null()||retained.iter().any(|other|!other["queryIntentSupersededBy"].is_null()&&same_question_occurrence(other,r))||!original_query_references_live(s,&r["query"]){continue;}
+  let Some(source)=r["originalSource"].as_str()else{continue;};let Some(text)=r["originalText"].as_str()else{continue;};let Some(atoms)=read_atoms(r)else{continue;};if r["actualOriginalQuestionSha256"]!=asterion_store::persistence::hash(text.as_bytes()){continue;}
+  if registered_utterance(source)||!turn_synthesis::live_expression_source(s,source){continue;}
+  let mut roots=evidence_roots(&r["query"]);roots.extend(r["meaningRoots"].as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_owned));roots.insert(source.into());
+  out.push(json!({"kind":"question","identity":r["queryIdentity"],"originalSource":source,"originalText":text,"originalTextSha256":r["actualOriginalQuestionSha256"],"originalSourceLanguage":r["originalLanguage"],"actualOriginalProjectIdentity":project,"actualRetainedInquiryDigest":r["digest"],"actualLiveInquiryLease":lease,"actualCurrentPurpose":r["queryIdentity"]==s.discourse[FOCUS],"sourceRoots":roots,"conditions":atoms.into_iter().map(|a|json!({"atom":a,"kind":"read-only-question-occurrence","worldFactAsserted":false})).collect::<Vec<_>>(),"actualVolatileSourceInquiryProjectionOnly":true,"externalEffectsAuthorized":false}));
+ }
+ out
+}

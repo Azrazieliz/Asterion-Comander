@@ -41,6 +41,12 @@ pub(super) fn valid_record(s:&Interaction,r:&Value)->bool{
  let Some(atoms)=collect_atoms(s,components)else{return false;};json!(atoms)==r["goals"]
 }
 pub(super) fn has_entries(s:&Interaction)->bool{!entries(s).is_empty()}
+/// Exact read-only projection of an independently retained goal, not a
+/// new action. Scope and source identity must both be currently valid.
+pub(super) fn guarded_record(s:&Interaction,source:&str,id:&Value)->Option<Value>{
+ let project=json!(super::super::super::meaning_context::project_identity(s));entries(s).into_iter().find(|r|r["goalSource"]==source&&identity(r)==id&&if live_scope(s){r["actualLiveGoalProject"]==project&&r["actualLiveGoalLease"]==json!(s.evidence.source_packet_lease())&&r["goalComponents"].as_array().is_some_and(|parts|parts.iter().all(|p|p["source"].as_str().is_some_and(|source|!registered_utterance(source)&&super::super::turn_synthesis::live_expression_source(s,source))))}else{r.get("actualOriginalProjectIdentity").map_or(project.is_null(),|p|p==&project)})
+}
+
 /// The common scene reasoner may inspect the exact current session's native
 /// desired conditions. This is a read-only working projection, not a durable
 /// shared-intent record, world-fact write or capability activation.
@@ -56,8 +62,8 @@ pub(super) fn live_projection(s:&Interaction)->Vec<Value>{
    if let Some(atoms)=goal_atoms(&route["unobservedPrerequisites"]){for atom in atoms{if seen.insert((atom.key(),"provisional-route-prerequisite")){conditions.push(json!({"atom":atom,"kind":"provisional-route-prerequisite"}));}}}
   }
   let roots=parts.iter().filter_map(|p|p["source"].as_str()).chain(std::iter::once(source.as_str())).collect::<BTreeSet<_>>();
-  if roots.iter().any(|r|!goal_owner_source(s,r)){return None;}
-  Some(json!({"kind":"goal","identity":id,"originalSource":source,"originalText":text,"originalTextSha256":asterion_store::persistence::hash(text.as_bytes()),"conditions":conditions,"liveOriginalGoalComponentSources":roots,"actualLiveGoalLease":row["actualLiveGoalLease"],"actualLiveGoalProject":row["actualLiveGoalProject"],"actualVolatileSourceGoalProjectionOnly":true,"externalEffectsAuthorized":false}))
+  if roots.iter().any(|r|registered_utterance(r)||!super::super::turn_synthesis::live_expression_source(s,r)){return None;}
+  Some(json!({"kind":"goal","identity":id,"originalSource":source,"originalText":text,"originalTextSha256":asterion_store::persistence::hash(text.as_bytes()),"conditions":conditions,"liveOriginalGoalComponentSources":roots,"actualLiveGoalLease":row["actualLiveGoalLease"],"actualLiveGoalProject":row["actualLiveGoalProject"],"actualOriginalProjectIdentity":row["actualLiveGoalProject"],"originalSourceLanguage":row["originalLanguage"],"sourceRoots":roots,"actualCurrentPurpose":identity(&s.discourse[active_field(s)])==&json!(id),"actualVolatileSourceGoalProjectionOnly":true,"externalEffectsAuthorized":false}))
  }).collect()
 }
 fn entries(s:&Interaction)->Vec<Value>{
@@ -212,6 +218,11 @@ pub(super) fn select(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result
 /// Retain all independent intents; revisions replace just their own lineage.
 pub(super) fn retain_finished(s:&mut Interaction,record:&mut Value){
  record["agendaSchema"]=json!(VERSION);record["agendaIdentitySource"]=s.meaning["agendaIdentitySource"].clone();record["agendaIdentity"]=identity(&s.meaning).clone();record["goalComponents"]=s.meaning["goalComponents"].clone();
+ // A goal revision does not relabel an unpinned predecessor as a new
+ // project-local source. A fresh exact source or an already scoped goal
+ // lineage supplies the project binding.
+ let project=json!(super::super::super::meaning_context::project_identity(s));let prior=entries(s).into_iter().find(|r|identity(r)==identity(record));if live_scope(s)||record["agendaIdentitySource"]==s.source&&record["goalComponents"].as_array().is_some_and(|parts|parts.iter().all(|p|p["source"]==s.source))||prior.as_ref().is_some_and(|r|r.get("actualOriginalProjectIdentity")==Some(&project)){record["actualOriginalProjectIdentity"]=project;}
+
  if live_scope(s){record["actualLiveGoalLease"]=json!(s.evidence.source_packet_lease());record["actualLiveGoalProject"]=json!(super::super::super::meaning_context::project_identity(s));}
  if !valid_record(s,record){return;}
  let mut rows=entries(s);rows.retain(|r|identity(r)!=identity(record));rows.insert(0,record.clone());

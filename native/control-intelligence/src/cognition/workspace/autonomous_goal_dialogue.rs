@@ -8,7 +8,7 @@ use crate::cognition::{goal_workflow_adapter,hybrid_workflow,next_discovery_supe
 type R<T>=Result<T,String>;
 #[path="principle_inference_dialogue.rs"] mod principle_inference_dialogue;
 #[path="principle_proof_plans.rs"] mod principle_proof_plans;
-#[path="adaptive_concept_repair.rs"] mod adaptive_concept_repair;
+#[path="adaptive_concept_repair.rs"] pub(super) mod adaptive_concept_repair;
 const KEY:&str="pendingAutonomousSourceGoal";
 fn sha(s:&str)->String{asterion_store::persistence::hash(s.as_bytes())}
 fn cue(text:&str)->bool{matches!(text.trim().trim_end_matches(['.','!','?']).to_ascii_lowercase().as_str(),
@@ -111,13 +111,22 @@ fn plan(s:&mut Interaction,objective:&str,root:&str,analysis:Option<&Value>,conf
  let source_identity=|r:&Value|json!([r["sourceId"],r["sourceSha256"],r["sourceScopeDigest"],r["originalIndependentWitnessSha256s"]]);
  let preparation_pin=digest("control.exact-current-native-goal-search-preparation",&json!([root,sha(objective),s.source,s.knowledge.revision,s.model["revision"],observations.as_array().into_iter().flatten().map(source_identity).collect::<Vec<_>>(),documents.as_array().into_iter().flatten().map(source_identity).collect::<Vec<_>>(),skills.as_object().into_iter().flatten().map(|(k,v)|json!([k,v["digest"]])).collect::<Vec<_>>(),s.project_competence_catalog["capsulePins"],analysis]))?;
  let prepared=super::objective_executive::source_work(s,PREPARATION).filter(|r|r["body"]["actualExactCurrentSourcePreparationIdentity"]==preparation_pin&&r["body"]["actualOriginalGoalSource"]==root&&r["body"]["externalEffectsAuthorized"]==false&&digest("control.native-goal-current-preparation-receipt",&r["body"]).ok().as_deref()==r["digest"].as_str()).map(|r|r["body"].clone());
- let prep=if let Some(existing)=prepared{existing}else{
+ let prep=if let Some(mut existing)=prepared{
+    if existing["adaptiveRepairs"]["body"]["actualRepresentationEvolutionSearchComplete"]==false{
+        let mut adaptive_grant=grant.clone();adaptive_grant["work"]=json!(grant["work"].as_u64().unwrap_or(0).saturating_sub(s.total_work.saturating_sub(start_work)));
+        let repairs=adaptive_concept_repair::resume_representation_only(s,&existing["principleChecks"],&observations,&adaptive_grant,&existing["adaptiveRepairs"],c)?;
+        existing["adaptiveRepairs"]=repairs;existing["unifiedExperience"]=goal_learning_profile::unified_experience(s,objective,root,&observations,&skills,&existing["principleChecks"],c)?;
+        if super::serialized_extent(&existing)?.saturating_mul(16)<=grant["memoryBytes"].as_u64().unwrap_or(64<<20){let pin=digest("control.native-goal-current-preparation-receipt",&existing)?;super::objective_executive::retain_source_work(s,PREPARATION,Some(json!({"body":existing,"digest":pin})));}
+    }
+    existing
+ }else{
     let profiles=goal_learning_profile::priors(s,objective,&observations,&skills);
     let mut principle_checks=goal_learning_profile::principle_planning_priors(s,&observations,c)?;
     let principle_credibility=goal_learning_profile::record_principle_outcomes(s,&principle_checks,&observations,grant,c)?;
     if principle_credibility.as_array().is_some_and(|rows|!rows.is_empty()){goal_learning_profile::rebind_current_principle_scopes(s,&mut principle_checks,&observations)?;}
     let composed_proofs=principle_proof_plans::evaluate(s,&principle_checks,&observations,grant,c)?;
-    let adaptive_repairs=adaptive_concept_repair::evaluate(s,&principle_checks,&observations,c)?;
+    let mut adaptive_grant=grant.clone();adaptive_grant["work"]=json!(grant["work"].as_u64().unwrap_or(0).saturating_sub(s.total_work.saturating_sub(start_work)));
+    let adaptive_repairs=adaptive_concept_repair::evaluate(s,&principle_checks,&observations,&adaptive_grant,c)?;
     let strategy_checks=goal_learning_profile::strategy_priors(s,&observations,&skills,grant,c);
     let unified_experience=goal_learning_profile::unified_experience(s,objective,root,&observations,&skills,&principle_checks,c)?;
     let body=json!({"actualExactCurrentSourcePreparationIdentity":preparation_pin,"actualOriginalGoalSource":root,"profiles":profiles,"principleChecks":principle_checks,"principleCredibility":principle_credibility,"composedProofs":composed_proofs,"adaptiveRepairs":adaptive_repairs,"strategyChecks":strategy_checks,"unifiedExperience":unified_experience,"actualCurrentInteractionOnly":true,"externalEffectsAuthorized":false});
