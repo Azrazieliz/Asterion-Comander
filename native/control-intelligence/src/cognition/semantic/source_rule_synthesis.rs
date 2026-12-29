@@ -60,9 +60,9 @@ fn disposition(s:&State,complete:bool,reason:&str)->Value{
 fn pending(s:&State,memory:u64,reason:&str)->Result<Discovery,String>{let cp=seal(s)?;let bytes=extent(&cp)?.saturating_mul(2);let required=extent(s)?.saturating_mul(3).max(bytes);let mut report=disposition(s,false,reason);report["actualMinimumFrontierMemoryBytes"]=json!(required);report["actualRenewableFrontierRetained"]=json!(bytes<=memory);Ok(Discovery{body:None,checkpoint:if bytes<=memory{cp}else{Value::Null},disposition:report})}
 fn cost(branches:&[Branch],selected:&[usize])->(usize,usize){(selected.iter().map(|i|branches[*i].body.body.len()).sum::<usize>(),selected.len())}
 fn combined(branches:&[Branch],chosen:&[usize])->Option<RuleBody>{
- let first=branches.get(*chosen.first()?)?;let mut all=chosen.iter().map(|i|branches[*i].body.body.clone()).collect::<Vec<_>>();all.sort();all.dedup();let body=all.remove(0);Some(RuleBody{head:first.body.head.clone(),body,alternatives:all})
+ let first=branches.get(*chosen.first()?)?;let mut all=chosen.iter().map(|i|branches[*i].body.body.clone()).collect::<Vec<_>>();all.sort();all.dedup();let body=all.remove(0);Some(RuleBody{head:first.body.head.clone(),body,alternatives:all,recurrence:None})
 }
-pub(super) fn derive(facts:&[Fact],fit:&[&Outcome<'_>],polarity:bool,prior:&Value,memory:u64,budget:&mut Budget<'_>)->Result<Discovery,String>{
+fn derive_finite(facts:&[Fact],fit:&[&Outcome<'_>],polarity:bool,prior:&Value,memory:u64,budget:&mut Budget<'_>)->Result<Discovery,String>{
  let positive=fit.iter().enumerate().filter(|(_,r)|r.fact.negative==polarity).map(|(i,_)|i).collect::<BTreeSet<_>>();
  let seeds=positive.iter().copied().collect::<Vec<_>>();let basis=key("control.meaning.source-disjunctive-fit-basis",&json!([polarity,seals(fit)?]))?;
  let mut s=open(prior,&basis)?.unwrap_or_else(||start(basis));let mut work_since_memory=0usize;
@@ -115,6 +115,20 @@ pub(super) fn derive(facts:&[Fact],fit:&[&Outcome<'_>],polarity:bool,prior:&Valu
    }
   }s.covers.push_front(cover);
  }
+}
+/// A productive motif discovered on distinct original fit extents is a
+/// variable-length executable alternative to source-size-bound conjunction
+/// enumeration. If no unique such fit law exists, preserve the existing
+/// general finite induction agenda. Held labels never choose between them.
+pub(super) fn derive(facts:&[Fact],fit:&[&Outcome<'_>],polarity:bool,prior:&Value,memory:u64,budget:&mut Budget<'_>)->Result<Discovery,String>{
+ if prior.is_null()||source_rule_recurrence::pending_schema(prior){
+  let r=source_rule_recurrence::derive(fit,polarity,prior,memory,budget)?;
+  if r.body.is_some()||!r.complete{return Ok(Discovery{body:r.body,checkpoint:r.checkpoint,disposition:r.disposition});}
+  if budget.exhausted{return Ok(Discovery{body:None,checkpoint:json!({"schema":source_rule_recurrence::FINITE_FALLBACK}),disposition:json!({"actualSearchComplete":false,"actualDiscoveryDisposition":"continuing-finite-source-induction","actualRecurrentFitDiscovery":r.disposition})});}
+  let mut result=derive_finite(facts,fit,polarity,&Value::Null,memory,budget)?;result.disposition["actualRecurrentFitDiscovery"]=r.disposition;return Ok(result);
+ }
+ if prior["schema"]==source_rule_recurrence::FINITE_FALLBACK{return derive_finite(facts,fit,polarity,&Value::Null,memory,budget);}
+ derive_finite(facts,fit,polarity,prior,memory,budget)
 }
 /// Independent original outcomes challenge the already frozen candidate.
 /// Each novel branch needs its own positive held applicability context,
