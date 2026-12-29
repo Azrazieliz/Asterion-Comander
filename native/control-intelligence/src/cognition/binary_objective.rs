@@ -16,7 +16,7 @@ struct GraphBudget{remaining_work:u64,remaining_bytes:u64,deferred_nodes:u64,def
 #[derive(Default)]
 struct Graph{nodes:BTreeMap<String,Node>,edges:BTreeMap<String,BTreeSet<(String,String)>>,witnesses:BTreeMap<(String,String,String),Vec<Value>>,resource:Option<GraphBudget>}
 #[path="binary_goal_graph.rs"] mod binary_goal_graph;
-pub(super) use binary_goal_graph::evidence_with_grant;
+pub(super) use binary_goal_graph::{evidence_with_grant,actual_effects};
 pub(super) fn static_goal_grant()->Value{json!({"work":50000,"memoryBytes":64u64<<20})}
 impl GraphBudget{fn reserve(&mut self,work:u64,bytes:u64)->bool{if work>self.remaining_work||bytes>self.remaining_bytes{return false;}self.remaining_work-=work;self.remaining_bytes-=bytes;true}}
 

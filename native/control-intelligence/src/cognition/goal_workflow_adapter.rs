@@ -40,6 +40,26 @@ fn materialize(draft:&Value,skills:&BTreeMap<String,Value>)->R<Value>{
     }
     Ok(json!({"nodes":nodes,"links":draft["body"]["links"]}))
 }
+fn validate_multi_outputs(draft:&Value,graph:&Value,skills:&BTreeMap<String,Value>)->R<bool>{
+    let body=&draft["body"];
+    let owners=body["actualOriginalRequiredIndependentGoalScopes"].as_array();
+    let outputs=body["selectedOriginalGoalScopes"].as_array();
+    if owners.is_none_or(Vec::is_empty){return Ok(false);}
+    let owners=owners.unwrap();let chosen=outputs.filter(|v|v.len()==owners.len()&&v.len()>1).ok_or("E_SCOPE: every independent original output must have its exact closure")?;
+    let objective=st(body,"originalObjective")?;let mut seen=std::collections::BTreeSet::new();
+    for output in chosen{
+        let scope=&output["actualOriginalScope"];let id=st(scope,"scopeId")?;
+        if !seen.insert(id)||!owners.iter().any(|r|r==scope){return Err("E_INTEGRITY: original independent output scope changed".into());}
+        let a=scope["originalSpan"][0].as_u64().and_then(|n|usize::try_from(n).ok()).ok_or("E_INTEGRITY: original output scope span")?;
+        let b=scope["originalSpan"][1].as_u64().and_then(|n|usize::try_from(n).ok()).ok_or("E_INTEGRITY: original output scope extent")?;
+        let raw=objective.get(a..b).filter(|v|!v.is_empty()).ok_or("E_INTEGRITY: exact original output source")?;
+        if scope["originalClause"]!=raw||scope["originalClauseSha256"]!=sha(raw){return Err("E_INTEGRITY: original output clause changed".into());}
+        let name=st(output,"capabilityId")?;let cap=skills.get(name).ok_or("E_SCOPE: selected output native capability retired")?;
+        let node=st(output,"node")?;let n=graph["nodes"].as_array().into_iter().flatten().find(|r|r["id"]==node).ok_or("E_INTEGRITY: original output node absent")?;
+        if n["capsule"]["digest"]!=cap["digest"]||!discovery::capability(name,cap)?.outputs.iter().any(|p|output["outputPath"]==p.path&&output["shape"]==p.shape){return Err("E_INTEGRITY: independently selected native output declaration changed".into());}
+    }
+    Ok(true)
+}
 /// Compile an explicitly reviewed sealed source-derived draft without parsing
 /// the original language again. Reconfirm exact data values from current
 /// source bytes, retained skill identities and all typed dependency edges.
@@ -66,6 +86,10 @@ pub(super) fn compile_reviewed_goal(q:&Value,draft:&Value,c:&AtomicBool)->R<Valu
         native_skill::validate_capsule(cap)?;skills.insert(name.clone(),cap.clone());
     }
     let graph=materialize(draft,&skills)?;
+    let multi=validate_multi_outputs(draft,&graph,&skills)?;
+    if multi&&body["actualMultiGoalOriginalInterpretationEstablished"]!=true&&q["reviewedDraftDigest"]!=draft["digest"]{
+        return Ok(json!({"state":"workflow-original-multiple-scope-meaning-review-required","draft":draft,"externalEffectsAuthorized":false}));
+    }
     let explicit=if q["publicInputsDeclared"]==true&&q["publicInputs"].is_object(){q["publicInputs"].clone()}
         else if let Some((_,tail))=objective.rsplit_once(" with "){serde_json::from_str::<Value>(tail.trim()).unwrap_or(json!({}))}
         else{json!({})};
@@ -164,13 +188,14 @@ fn discover_inner(q:&Value,c:&AtomicBool,allow_local_compile:bool,existing:Optio
     super::goal_source_discovery::attach(&input,&mut draft,c)?;
     let graph=materialize(&draft,&skills)?;
     let ready=draft["state"]=="review-source-derived-workflow";
+    let multi=if ready{validate_multi_outputs(&draft,&graph,&skills)?}else{false};
     let reviewed=q["reviewedDraftDigest"].as_str()==draft["digest"].as_str();
     let actual_sources=q["sourceObservations"].as_array().is_some_and(|o|!o.is_empty());
     let literal_review=&draft["body"]["independentOriginalObjectiveCoverageReview"];
     let unrepresented_hard_modifiers=literal_review["candidateUnrepresentedModifierSignals"].as_array().into_iter().flatten()
         .any(|m|m["negativePolaritySignal"]==true||m["quantitySignal"]==true);
     let unresolved_constraints=input["nativeObjectiveAnalysis"]["constraintClauses"].as_array().is_some_and(|a|!a.is_empty())||unrepresented_hard_modifiers;
-    if ready&&(reviewed||allow_local_compile&&!actual_sources&&!unresolved_constraints&&draft["body"]["originalObservedTransitionRecurrence"].is_null()&&draft["body"]["actualAcquiredRoleTransferMeaningReviewRequired"]!=true){
+    if ready&&(!multi||draft["body"]["actualMultiGoalOriginalInterpretationEstablished"]==true||reviewed)&&(reviewed||allow_local_compile&&!actual_sources&&!unresolved_constraints&&draft["body"]["originalObservedTransitionRecurrence"].is_null()&&draft["body"]["actualAcquiredRoleTransferMeaningReviewRequired"]!=true){
         discovery::acquired_role_transfer::validate_current(&input,&draft,c)?;
         if unresolved_constraints&&q["originalObjectiveConstraintsReviewed"]!=true{
             return Ok(json!({"state":"workflow-original-constraints-review-required","draft":draft,"partialGraph":graph,

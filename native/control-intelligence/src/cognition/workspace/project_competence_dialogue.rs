@@ -144,10 +144,53 @@ pub(super) fn begin(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<
  let request=format!("project-competence-{}",&digest("control.project-competence.goal-run",&json!([s.source,def["digest"]]))?[..32]);
  let start=hybrid_workflow::start(&json!({"definition":def,"requestId":request,"grant":grant}),cancel)?;
  let profile=goal_learning_profile::candidate(s,&draft,&s.text,&s.source,&observations)?;
- s.answers=json!({"status":"project-competence-native-goal-running","selectedGoal":selected,"projectCompetenceBinding":binding,
+ s.answers=json!({"status":"project-competence-native-goal-running","selectedGoal":selected,"selectedOriginalGoalScopes":body["selectedOriginalGoalScopes"],"actualMultiGoalOriginalInterpretationEstablished":body["actualMultiGoalOriginalInterpretationEstablished"],"projectCompetenceBinding":binding,
    "actualGoalDraftDigest":draft["digest"],"valueFreeGoalProfileCandidate":profile,"externalEffectsAuthorized":false});
  s.pending=Some(start["checkpoint"].clone());s.phase="project-competence-workflow".into();s.blocker=Value::Null;Ok(true)
 }
+/// A native closed graph with several original requested outputs must
+/// deliver and retain each separately. Runtime completion of the graph is
+/// not independent qualification or proof of a missed/ambiguous objective.
+fn complete_original_goal_scopes(s:&mut Interaction,child:&Value)->Result<bool,String>{
+ let Some(scopes)=s.answers["selectedOriginalGoalScopes"].as_array().filter(|v|v.len()>1).cloned()else{return Ok(false);};
+ let profile=&s.answers["valueFreeGoalProfileCandidate"]["body"];
+ let original=profile["originalObjective"].as_str().ok_or("E_INTEGRITY: original multi-goal objective")?.to_owned();
+ let source=profile["originalSource"].as_str().ok_or("E_INTEGRITY: original multi-goal source")?.to_owned();
+ let qualified=s.answers["actualMultiGoalOriginalInterpretationEstablished"]==true||s.answers["actualExactSemanticIntentConfirmation"]==true;
+ let mut rows=Vec::new();let mut outputs=Vec::new();let mut responses=Vec::new();let mut seen=BTreeSet::new();
+ for selected in scopes{
+    let scope=&selected["actualOriginalScope"];let id=scope["scopeId"].as_str().ok_or("E_INTEGRITY: original goal scope identity")?;
+    if !seen.insert(id.to_owned()){return Err("E_INTEGRITY: duplicate original goal scope".into());}
+    let a=scope["originalSpan"][0].as_u64().and_then(|n|usize::try_from(n).ok()).ok_or("E_INTEGRITY: original multi-goal start")?;
+    let b=scope["originalSpan"][1].as_u64().and_then(|n|usize::try_from(n).ok()).ok_or("E_INTEGRITY: original multi-goal end")?;
+    let raw=original.get(a..b).filter(|v|!v.is_empty()).ok_or("E_INTEGRITY: exact original goal scope text")?;
+    let clause_pin=asterion_store::persistence::hash(raw.as_bytes());
+    if scope["originalClause"]!=raw||scope["originalClauseSha256"]!=clause_pin{return Err("E_INTEGRITY: original multi-goal source changed".into());}
+    let node=selected["node"].as_str().ok_or("E_INTEGRITY: original goal node")?;let path=selected["outputPath"].as_str().ok_or("E_INTEGRITY: original goal output path")?;
+    let observed=child["outputs"].get(node);
+    let output=observed.and_then(|v|v.pointer(path));
+    let receipts=child["receipts"].as_array().into_iter().flatten().filter(|r|r["node"]==node&&r["kind"]=="native").collect::<Vec<_>>();
+    let exact=match(observed,output,receipts.as_slice()){
+       (Some(value),Some(output),[receipt])=>receipt["outputDigest"]==digest("control.hybrid-workflow.node-output",value)?&&crate::cognition::native_skill::validate_observed_value(output,&selected["shape"],path).is_ok(),
+       _=>false
+    };
+    let pins=if exact{vec![digest("control.actual-original-multi-goal-output",&json!([scope,selected,receipts[0],output,child["workflowDigest"]]))?]}else{vec![]};
+    let state=if exact&&qualified{"fulfilled"}else if exact{"conditional"}else{"unresolved"};
+    rows.push(json!({"originalSpan":[a,b],"originalClauseSha256":clause_pin,"nativeMeaningDigest":digest("control.original-multi-goal-scope-meaning",&json!([scope,selected["selectionWitness"]]))?,"state":state,"originalEvidenceDigests":pins,"actualExactNativeOutputObserved":exact,"actualOriginalScopeMeaningEstablished":qualified}));
+    if exact{let value=output.unwrap();outputs.push(json!({"originalScope":scope,"node":node,"outputPath":path,"actualTypedOutput":value,"actualSourceRelativeComputation":true}));
+        responses.push(json!({"text":format!("{raw}: {value}"),"basis":"exact-original-native-goal-scope-output"}));
+    }else{responses.push(json!({"text":format!("The requested result for {raw} is not established by the actual native graph output."),"basis":"unresolved-original-native-goal-output"}));}
+ }
+ let complete=!rows.is_empty()&&rows.iter().all(|r|r["state"]=="fulfilled");
+ let ledger=json!({"schema":"asterion.control.native-original-source-obligation-outcomes/1","actualOriginalObjectiveSource":source,"actualOriginalObjectiveSha256":asterion_store::persistence::hash(original.as_bytes()),"actualOriginalSourceObligationOutcomes":rows,"actualAllOriginalSourceObligationsFulfilled":complete,"actualIndependentObjectiveQualificationEstablished":false,"externalEffectsAuthorized":false});
+ s.answers["status"]=json!(if complete{"project-competence-native-multiple-goal-outputs-completed"}else{"project-competence-native-multiple-goal-outputs-partial"});
+ s.answers["actualRequestedOutput"]=json!(outputs);s.answers["actualNativeGraphExecution"]=child.clone();
+ if source==s.source&&original==s.text{s.answers["actualOriginalSourceObligationOutcomeLedger"]=ledger;}else{s.answers["actualRetainedOriginalMultiGoalOutcomeLedger"]=ledger;}
+ s.answers["actualIndependentWholeGoalComparisonRequired"]=json!(true);
+ match goal_learning_profile::record_strategy(s,child){Ok(profile)if !profile.is_null()=>s.answers["actualValueFreeStrategyExperience"]=profile,Err(error)=>s.answers["strategyExperienceLearningDeferred"]=json!({"actualDiagnostic":error,"profileRetained":false}),_=>{}}
+ s.responses.extend(responses);s.phase="done".into();s.pending=None;s.blocker=Value::Null;Ok(true)
+}
+
 /// A source-scoped owner-retained successor can replace the exact failed
 /// incumbent only where its independently assessed improvement is the
 /// actual one recorded by the live host catalog. Shape similarity alone
@@ -201,6 +244,7 @@ pub(super) fn advance(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Resul
    let used=child["totalNativeWork"].as_u64().unwrap_or(before).saturating_sub(before);
    if used>work{return Err("E_RESOURCE: project learned graph exceeded original work grant".into());}
    experience(s,"integration.project-competence-goal",used,Some(true),Value::Null);
+   if complete_original_goal_scopes(s,&child)?{return Ok(());}
    let target=&s.answers["selectedGoal"];let node=target["node"].as_str().ok_or("E_INTEGRITY: original selected project output node")?;
    let ptr=target["outputPath"].as_str().ok_or("E_INTEGRITY: original selected project output path")?;
    let output=child["outputs"].get(node).and_then(|v|v.pointer(ptr)).ok_or("E_EVIDENCE: actual desired project computation output absent")?.clone();

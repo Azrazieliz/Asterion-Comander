@@ -402,6 +402,55 @@ fn target_scores(objective:&str,caps:&[Capability],analysis:&Value)->Vec<(usize,
     }
     out.sort_by(|a,b|b.0.cmp(&a.0).then_with(||caps[a.1].id.cmp(&caps[b.1].id)).then_with(||a.2.path.cmp(&b.2.path)));out
 }
+/// Extract independently requested original primary clauses. Every
+/// separately stated outcome must remain represented; a selected output
+/// for the first clause cannot replace all later owner goals.
+fn independent_goal_scopes(objective:&str,analysis:&Value,caps:&[Capability])->Option<(Vec<Value>,Vec<(usize,usize,Port,Value)>)>{
+ let contract=&analysis["sourceObligationContract"];
+ if contract["originalObjective"]!=objective||contract["originalSha256"]!=sha(objective){return None;}
+ let rows=contract["candidateObligations"].as_array()?;
+ let requested=control_language_structure::discourse::requested_content_clauses(contract);
+ let primary=|r:&Value|{let mut current=r;let mut seen=BTreeSet::new();loop{
+    if current["predictedParent"].as_u64()==Some(0)||current["parentRelation"]=="root"{return true;}
+    if !matches!(current["parentRelation"].as_str(),Some("conj"|"parataxis")){return false;}
+    let Some(parent)=current["predictedParent"].as_u64()else{return false;};if !seen.insert(parent){return false;}
+    let Some(next)=rows.iter().find(|r|r["clauseId"].as_u64()==Some(parent)&&r["sentence"]==current["sentence"])else{return false;};current=next;
+ }};
+ let original=requested.iter().filter(|r|primary(r)&&r["negativeDirectiveSignal"]!=true).collect::<Vec<_>>();
+ if original.len()<2{return None;}
+ let mut scopes=vec![];let mut targets=vec![];
+ for row in original{
+    let id=sha(&json!([objective,row["clauseId"],row["sentence"],row["predicateSpan"]]).to_string());
+    let bounds=|v:&Value|->Option<[usize;2]>{let a=usize::try_from(v[0].as_u64()?).ok()?;let b=usize::try_from(v[1].as_u64()?).ok()?;(a<b&&objective.get(a..b).is_some()).then_some([a,b])};
+    let mut spans=row["sourceSpans"].as_array().into_iter().flatten().filter_map(|v|bounds(v)).collect::<Vec<_>>();if let Some(span)=bounds(&row["predicateSpan"]){spans.push(span);}
+    let exact=spans.iter().map(|p|p[0]).min().zip(spans.iter().map(|p|p[1]).max()).and_then(|(a,b)|objective.get(a..b).map(|text|([a,b],text)));
+    let Some((span,raw))=exact else{scopes.push(json!({"scopeId":id,"originalClauseId":row["clauseId"],"actualExactOriginalScopeUnavailable":true}));continue;};
+    let mut options=target_scores(raw,caps,analysis);options.retain(|(_,_,p,w)|{
+       let output=terms(&leaf(&p.path));w["literalOutputRoleEstablished"]==true&&!output.is_empty()&&row["originalArgumentRoles"].as_array().into_iter().flatten().filter(|r|r["role"].as_str().is_some_and(|v|matches!(v,"obj"|"iobj"|"object"|"nsubj:pass"|"obl"|"xcomp"|"ccomp"))).any(|r|output.is_subset(&terms(r["originalText"].as_str().unwrap_or(""))))
+    });
+    let best=options.first().map(|r|r.0);let count=options.iter().take_while(|r|Some(r.0)==best).count();
+    let scope=json!({"scopeId":id,"originalClauseId":row["clauseId"],"originalSpan":span,"originalClause":raw,"originalClauseSha256":sha(raw),"actualExactOutputTargetAlternatives":count,"actualOriginalScopeRequested":true});
+    for(score,ix,port,mut witness)in options.into_iter().take(count){
+        let matching=witness["sharedLanguageCapabilityWitness"].as_array().into_iter().flatten().filter(|w|w["clause"]==row["clauseId"]).cloned().collect::<Vec<_>>();
+        let qualified=!matching.is_empty()&&row["directiveMorphology"]==true;
+        witness["sharedLanguageCapabilityWitness"]=json!(matching);witness["actualIndependentOriginalGoalScope"]=scope.clone();witness["actualOriginalScopeIntentScore"]=json!(score);
+        witness["actualOriginalScopePredicateAndOutputQualified"]=json!(qualified);
+        // All top targets belong to independent required scopes; one
+        // clause's higher score cannot suppress another clause's output.
+        targets.push((1,ix,port,witness));
+    }
+    scopes.push(scope);
+ }
+ let spans=scopes.iter().filter_map(|r|Some([r["originalSpan"][0].as_u64()?,r["originalSpan"][1].as_u64()?])).collect::<Vec<_>>();
+ if spans.len()!=scopes.len()||spans.iter().enumerate().any(|(i,a)|spans.iter().skip(i+1).any(|b|a[0]<b[1]&&b[0]<a[1])){
+    for scope in &mut scopes{scope["actualOriginalScopeSeparationUnresolved"]=json!(true);}
+    targets.clear();
+ }
+ Some((scopes,targets))
+}
+fn remap_workflow_row(mut row:Value,prefix:&str)->Value{
+ if let Some(fields)=row.as_object_mut(){for key in ["id","node","targetNode","fromNode","toNode"]{if let Some(value)=fields.get_mut(key){if let Some(id)=value.as_str(){*value=json!(format!("{prefix}{id}"));}}}}row
+}
 fn explicit_inputs(q:&Value,objective:&str)->R<Value>{
     if let Some(v)=q.get("publicInputs"){
         if q["publicInputsDeclared"]!=true||!v.is_object(){return Err("E_SCOPE: explicit owner input record required".into());}
@@ -472,7 +521,8 @@ pub(super) fn synthesize(q:&Value,caps:&[Capability],c:&AtomicBool)->R<Value>{
     let excluded=q["actualUnchangedPureGoalFailureExclusions"].as_array().into_iter().flatten().filter_map(Value::as_str).filter(|v|hex(v)).map(str::to_owned).collect::<BTreeSet<_>>();
     let excluded=if q["actualOwnerContextSearchContinuationVerified"]==true{excluded}else{BTreeSet::new()};
 
-    let mut targets=target_scores(objective,caps,&q["nativeObjectiveAnalysis"]);
+    let multi=independent_goal_scopes(objective,&q["nativeObjectiveAnalysis"],caps);
+    let mut targets=multi.as_ref().map(|(_,targets)|targets.clone()).unwrap_or_else(||target_scores(objective,caps,&q["nativeObjectiveAnalysis"]));
     let mut prior_links=BTreeSet::new();let mut prior_targets=BTreeSet::new();let mut prior_digests=Vec::new();
     for p in q["priorGoalExecutionProfiles"].as_array().into_iter().flatten(){
         let b=&p["body"];if p["digest"].as_str()!=Some(sha(&b.to_string()).as_str())||b["schema"]!="asterion.control.actual-native-goal-execution-role-profile/1"||
@@ -537,7 +587,7 @@ pub(super) fn synthesize(q:&Value,caps:&[Capability],c:&AtomicBool)->R<Value>{
     let needs_renewal=next<top_targets&&(search.memory_limited||!progressed||previous_reservation_block);
     let cursor=if next<top_targets{json!({"scopeDigest":scope,"nextTarget":next,"completeTargetClosures":complete.iter().map(|(i,p)|(*i,portable_plan(p))).collect::<Vec<_>>(),"completedSubproblems":search.memo.iter().map(|(k,rows)|(k.clone(),rows.iter().map(portable_plan).collect::<Vec<_>>())).collect::<BTreeMap<_,_>>(),"actualCurrentSourceDependencies":search.role_knowledge.source_dependencies(),"actualNeedsRenewedReservation":needs_renewal,"actualLastReservation":{"memoryBytes":memory,"steps":grant},"actualLastReservationMemoryLimited":search.memory_limited,"historicalValuesRetained":false,"exactOriginalInputsRehydratedBeforeSearchReuse":true,"actualPriorSubproblemsReused":valid_cursor,"actualGrantStepsConsumed":grant.saturating_sub(search.budget)})}else{Value::Null};
     let mut alternatives=complete.into_iter().map(|(i,p)|{let(score,ix,port,witness)=&targets[i];(*score,*ix,port.clone(),witness.clone(),p)}).collect::<Vec<_>>();
-    let mut seen=BTreeSet::new();alternatives.retain(|(_,ix,port,_,p)|seen.insert((*ix,port.path.clone(),plan_identity(p,&Value::Null))));
+    let mut seen=BTreeSet::new();alternatives.retain(|(_,ix,port,w,p)|seen.insert((*ix,port.path.clone(),plan_identity(p,&Value::Null),w["actualIndependentOriginalGoalScope"]["scopeId"].as_str().unwrap_or("").to_owned())));
     let mut rejected_failures=BTreeSet::new();
     alternatives.retain(|(_,ix,port,_,p)|{let pin=exact_goal_closure(&caps[*ix],port,p);if excluded.contains(&pin){rejected_failures.insert(pin);false}else{true}});
 
@@ -559,7 +609,46 @@ pub(super) fn synthesize(q:&Value,caps:&[Capability],c:&AtomicBool)->R<Value>{
     });
     let unique=unique_by_original_roles||uniquely_supported_equivalent_strategy;
     let mut target=Value::Null;let mut nodes=Vec::new();let mut links=Vec::new();let mut missing=Vec::new();let mut bindings=Vec::new();let mut decisions=Vec::new();let mut evaluation=Vec::new();
-    let status=if unique{
+    let mut selected_scopes=Vec::new();let mut multi_qualified=false;
+    let status=if let Some((scopes,_))=&multi{
+        if search.search_incomplete{"workflow-architecture-search-incomplete"}else{
+            // Resolve every required scope separately using its original
+            // exact output role and complete candidate dependency closure.
+            // Repeated mechanisms acquire separate invocation identities;
+            // two source requests never share a mutable input by accident.
+            let mut selected=Vec::new();
+            for(i,scope)in scopes.iter().enumerate(){
+                let id=&scope["scopeId"];
+                let choices=alternatives.iter().filter(|a|a.3["actualIndependentOriginalGoalScope"]["scopeId"]==*id).collect::<Vec<_>>();
+                let best=choices.first().copied();let tied=best.map(|a|choices.iter().skip(1).take_while(|b|(a.4.missing.len(),a.4.nodes.len())==(b.4.missing.len(),b.4.nodes.len())).map(|b|&bound_scope[&scope_key(b.1,&b.2,&b.4)]).collect::<Vec<_>>()).unwrap_or_default();
+                if let Some(a)=best.filter(|a|a.4.missing.is_empty()&&(tied.is_empty()||executable_scope_selection::distinct_equivalent_strategy(&bound_scope[&scope_key(a.1,&a.2,&a.4)],&tied))){selected.push((i,scope,a));}
+                else{missing.push(json!({"actualOriginalRequiredScope":scope,"reason":if best.is_none(){"no exact qualified output role for original scope"}else{"multiple viable closures or incomplete typed source dependencies"},"acquisitionObjective":format!("Resolve the original required outcome: {}",scope["originalClause"].as_str().unwrap_or("unresolved original scope"))}));}
+            }
+            if selected.len()==scopes.len()&&!scopes.is_empty(){
+                let mut closure_pins=Vec::new();multi_qualified=true;
+                for(i,scope,a)in selected{
+                    let(_,ix,port,witness,plan)=a;let prefix=format!("scope-{}-",i+1);
+                    let sub_pin=exact_goal_closure(&caps[*ix],port,plan);closure_pins.push(json!([scope["scopeId"],sub_pin]));
+                    multi_qualified&=witness["actualOriginalScopePredicateAndOutputQualified"]==true;
+                    let output=json!({"node":format!("{prefix}{}",search.node_id(*ix)),"capabilityId":caps[*ix].id,"outputPath":port.path,"shape":port.shape,"selectionWitness":witness,"actualOriginalScope":scope,"exactSubClosureDigest":sub_pin});
+                    nodes.extend(plan.order.iter().map(|n|remap_workflow_row(plan.nodes[n].clone(),&prefix)));
+                    links.extend(plan.links.iter().cloned().map(|v|remap_workflow_row(v,&prefix)));
+                    bindings.extend(plan.bindings.iter().cloned().map(|v|remap_workflow_row(v,&prefix)));
+                    decisions.extend(plan.decisions.iter().cloned().map(|v|remap_workflow_row(v,&prefix)));
+                    evaluation.push(json!({"obligation":"actual-requested-output-produced","node":output["node"],"outputPath":output["outputPath"],"requiredShape":output["shape"],"actualOriginalScope":scope,"passEstablished":false}));
+                    selected_scopes.push(output);
+                }
+                let identity=sha(&json!([objective,closure_pins]).to_string());
+                if excluded.contains(&identity){rejected_failures.insert(identity);nodes.clear();links.clear();bindings.clear();decisions.clear();evaluation.clear();selected_scopes.clear();missing.push(json!({"reason":"the exact original combined workflow already failed with unchanged sources","acquisitionObjective":"Derive a different complete native closure or acquire the missing mechanism"}));"workflow-competence-unresolved"}
+                else{target=selected_scopes[0].clone();target["exactCandidateClosureDigest"]=json!(identity);
+                    for b in &bindings{evaluation.push(json!({"obligation":"revalidate-exact-input-origin","binding":b,"passEstablished":false}));}
+                    for e in &links{evaluation.push(json!({"obligation":"execute-and-check-typed-dependency","link":e,"passEstablished":false}));}
+                    evaluation.push(json!({"obligation":"independent-original-objective-evaluation","originalObjective":objective,"expectedAnswerInvented":false,"passEstablished":false}));
+                    "review-source-derived-workflow"
+                }
+            }else{"workflow-evidence-unresolved"}
+        }
+    }else if unique{
         let(_,ix,port,witness,p)=alternatives.remove(0);
         target=json!({"node":search.node_id(ix),"capabilityId":caps[ix].id,"outputPath":port.path,"shape":port.shape,"selectionWitness":witness,"exactCandidateClosureDigest":exact_goal_closure(&caps[ix],&port,&p)});
         let learned=&bound_scope[&scope_key(ix,&port,&p)];
@@ -580,24 +669,37 @@ pub(super) fn synthesize(q:&Value,caps:&[Capability],c:&AtomicBool)->R<Value>{
             "oldApprovalCarriedForward":false,"recomputedFromCurrentEvidenceAndContracts":true})
     }else{Value::Null};
     let contract=&q["nativeObjectiveAnalysis"]["sourceObligationContract"];
-    let trace=source_trace(contract,&target,&bindings,&links);
+    let trace=if selected_scopes.is_empty(){source_trace(contract,&target,&bindings,&links)}else{
+        let mut witnessed=BTreeMap::new();for scope in &selected_scopes{
+            let a=scope["actualOriginalScope"]["originalSpan"][0].as_u64().unwrap_or(0);let b=scope["actualOriginalScope"]["originalSpan"][1].as_u64().unwrap_or(0);
+            let prefix=scope["node"].as_str().and_then(|v|v.split_once("-discovered-").map(|(p,_)|format!("{p}-"))).unwrap_or_default();
+            let local_bindings=bindings.iter().filter(|v|v["node"].as_str().is_some_and(|n|n.starts_with(prefix.as_str()))).cloned().collect::<Vec<_>>();
+            let local_links=links.iter().filter(|v|v["toNode"].as_str().is_some_and(|n|n.starts_with(prefix.as_str()))).cloned().collect::<Vec<_>>();
+            for row in source_trace(contract,scope,&local_bindings,&local_links){if row["originalSpan"][0].as_u64().zip(row["originalSpan"][1].as_u64()).is_some_and(|(x,y)|a<=x&&y<=b){witnessed.insert(row["originalSpan"].to_string(),row);}}
+        }witnessed.into_values().collect()
+    };
     let review=if contract.is_object(){
         super::objective_audit::review_contract(&json!({"originalObjective":objective,"originalSha256":sha(objective),
             "candidateOriginalObjective":objective,"candidateTrace":trace,"producerClaimsObjectiveComplete":false}),contract,c)?
     }else{json!({"state":"source-obligation-inventory-unavailable","actualObjectiveFulfillmentEstablished":false,"independentOutcomeEvidenceRequired":true})};
+    if !selected_scopes.is_empty(){
+        multi_qualified&=review["candidateKeptExactOriginalObjective"]==true&&review["invalidCandidateSourceTraceIndices"].as_array().is_some_and(Vec::is_empty)&&review["candidateUnrepresentedModifierSignals"].as_array().is_some_and(Vec::is_empty)&&selected_scopes.iter().all(|scope|{
+            let clause=&scope["actualOriginalScope"]["originalClauseId"];review["obligationCoverage"].as_array().into_iter().flatten().filter(|r|r["clauseId"]==*clause).any(|r|r["candidateTracePreservesPredicate"]==true&&r["candidateUnrepresentedArgumentSpans"].as_array().is_some_and(Vec::is_empty))
+        });
+    }
     let learned_role_transfers=decisions.iter().filter_map(|r|r.get("actualCompleteAcquiredRoleTransfer")).cloned().collect::<Vec<_>>();
     let mut body=json!({"schema":"asterion.control.goal-backward-workflow-draft/1","originalObjective":objective,"status":status,
-         "actualRejectedUnchangedFailedClosures":rejected_failures,"actualUnchangedFailedClosureExclusions":excluded,"selectedGoal":target,"alternativeGoals":choices,"nodes":nodes,"links":links,"actualRenewableDependencySearchCursor":cursor,"actualSearchMemoryReservationLimited":search.memory_limited,"actualSearchProgressRequiresRenewedComputationalReservation":needs_renewal,"actualJointDependencyClosureSearchComplete":!search.search_incomplete,"actualJointDependencyClosureAlternativeCount":alternatives.len()+usize::from(unique),"lowerSemanticTargetCandidatesNotExecuted":targets.iter().skip(top_targets).map(|(score,ix,port,_)|json!({"capabilityId":caps[*ix].id,"outputPath":port.path,"intentScore":score})).collect::<Vec<_>>(),
+         "actualRejectedUnchangedFailedClosures":rejected_failures,"actualUnchangedFailedClosureExclusions":excluded, "selectedGoal":target,"selectedOriginalGoalScopes":selected_scopes,"actualOriginalRequiredIndependentGoalScopes":multi.as_ref().map(|(scopes,_)|scopes),"actualMultiGoalOriginalInterpretationEstablished":multi_qualified,"actualDistinctPureInvocationIdentitiesDerived":!selected_scopes.is_empty(),"alternativeGoals":choices,"nodes":nodes,"links":links,"actualRenewableDependencySearchCursor":cursor,"actualSearchMemoryReservationLimited":search.memory_limited,"actualSearchProgressRequiresRenewedComputationalReservation":needs_renewal,"actualJointDependencyClosureSearchComplete":!search.search_incomplete,"actualJointDependencyClosureAlternativeCount":alternatives.len()+usize::from(unique),"lowerSemanticTargetCandidatesNotExecuted":targets.iter().skip(top_targets).map(|(score,ix,port,_)|json!({"capabilityId":caps[*ix].id,"outputPath":port.path,"intentScore":score})).collect::<Vec<_>>(),
         "inputBindings":bindings,"dependencySelectionWitnesses":decisions,"missingEvidence":missing,"actualCompleteAcquiredRoleTransfers":learned_role_transfers,"actualAcquiredRoleTransferMeaningReviewRequired":!learned_role_transfers.is_empty(),
         "missingCompetence":if status=="workflow-competence-unresolved"{json!({"desiredOutcome":objective,"reason":"no actual available skill establishes requested output role","requiresNewSourceDerivedCapability":true})}else{Value::Null},
         "evaluationPlan":evaluation,"revision":revision,"actualPriorExecutionStructureTransfer":{"profileDigests":prior_digests,
-          "currentTypedRoleAndOriginalObjectiveStillRequired":true,"historicalValuesOrAuthorityTransferred":false,"ambiguityResolvedByPriorOnly":false},"actualSourceDisjointExecutableScopeStrategySelection":{"qualifiedScopeModelDigests":executable_scope.digests,"actualChosenEquivalentPureStrategyFromScopeEvidence":uniquely_supported_equivalent_strategy,"actualUnqualifiedSemanticAlternativesRemainAmbiguous":true,"actualCurrentObjectiveFulfillmentEstablished":false,"externalEffectsAuthorized":false},"actualSourceDisjointProceduralContextSearchPrior":{"qualifiedModelDigests":procedural_model_digests,"currentLearningQualificationStatus":procedural_learning_status,"independentBehaviorAndExecutionReliabilitySeparated":true,"typedEdgeAndCompleteClosureOrderingOnly":true,"actualCurrentObjectiveFulfillmentEstablished":false,"actualAmbiguityResolvedByPriorOnly":false},"actualSourceDisjointStrategySearchPrior":{"profileDigests":strategy_digests,"boundedCapabilitySearchOrder":strategy_priority,"semanticAndTypedRoleStillRequired":true,"causalProofOrOutcomeEstablished":false,"ambiguousAlternativesRetained":true},
+          "currentTypedRoleAndOriginalObjectiveStillRequired":true,"historicalValuesOrAuthorityTransferred":false,"ambiguityResolvedByPriorOnly":false},"actualSourceDisjointExecutableScopeStrategySelection":{"qualifiedScopeModelDigests":executable_scope.digests,"actualChosenEquivalentPureStrategyFromScopeEvidence":multi.is_none()&&uniquely_supported_equivalent_strategy,"actualUnqualifiedSemanticAlternativesRemainAmbiguous":true,"actualCurrentObjectiveFulfillmentEstablished":false,"externalEffectsAuthorized":false},"actualSourceDisjointProceduralContextSearchPrior":{"qualifiedModelDigests":procedural_model_digests,"currentLearningQualificationStatus":procedural_learning_status,"independentBehaviorAndExecutionReliabilitySeparated":true,"typedEdgeAndCompleteClosureOrderingOnly":true,"actualCurrentObjectiveFulfillmentEstablished":false,"actualAmbiguityResolvedByPriorOnly":false},"actualSourceDisjointStrategySearchPrior":{"profileDigests":strategy_digests,"boundedCapabilitySearchOrder":strategy_priority,"semanticAndTypedRoleStillRequired":true,"causalProofOrOutcomeEstablished":false,"ambiguousAlternativesRetained":true},
         "sourceObligationContract":contract,"originalSourceTrace":trace,"independentOriginalObjectiveCoverageReview":review,
         "sharedObjectiveAnalysis":{"primaryClauses":q["nativeObjectiveAnalysis"]["primaryClauses"],"constraintClauses":q["nativeObjectiveAnalysis"]["constraintClauses"],"modelRevision":q["nativeObjectiveAnalysis"]["modelRevision"]},
         "userSuppliedGraph":false,"noValuesInvented":true,
         "objectiveSemanticEquivalenceIndependentlyEstablished":false,"actualExecutionEstablished":false,"externalEffectsAuthorized":false,"ownerReviewRequired":true});
     if q["priorUnifiedExperienceGraph"].is_object(){body["actualUnifiedExperienceSearchPrior"]=json!({"experienceGraphDigest":q["priorUnifiedExperienceGraph"]["digest"],"boundedTypedClosureOrder":experience_priority,"currentSemanticBindingAndSourceEvidenceStillRequired":true,"alternativesPrunedByPrior":false});if q["priorUnifiedExperienceGraph"]["body"]["actualCausalGapAcquisitionObligations"].as_array().is_some_and(|a|!a.is_empty()){body["actualUnifiedExperienceAcquisitionObligations"]=q["priorUnifiedExperienceGraph"]["body"]["actualCausalGapAcquisitionObligations"].clone();}}
-    if status!="review-source-derived-workflow"{
+    if status!="review-source-derived-workflow"&&multi.is_none(){
         if let Some(recurrent)=recurrence::propose(q,caps,&observed,&inputs,&body,c)?{
             return Ok(json!({"state":"review-source-derived-workflow","body":recurrent,"digest":sha(&recurrent.to_string()),"externalEffectsAuthorized":false}));
         }

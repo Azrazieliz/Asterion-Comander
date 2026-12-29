@@ -8,7 +8,7 @@ use std::sync::atomic::{AtomicBool,Ordering};
 type R<T>=Result<T,String>;
 fn stopped(c:&AtomicBool)->R<()>{if c.load(Ordering::Acquire){Err("E_CANCELLED: native static source objective graph".into())}else{Ok(())}}
 fn stop_budget(work:&mut u64,n:u64)->bool{if *work<n{return false;}*work-=n;true}
-fn actual_effects(source:&Value)->Vec<&'static str>{
+pub(in crate::cognition) fn actual_effects(source:&Value)->Vec<&'static str>{
  let mut effects=vec![];
  for(k,effect)in [("observedScalarReads","observed-local-scalar-read"),("observedScalarWrites","observed-local-scalar-write"),("observedBackwardBranches","observed-local-backward-control-transfer"),("actualLocalFrameEventWitnesses","observed-local-frame-dataflow")]{
   if source[k].as_u64().unwrap_or(0)>0{effects.push(effect);}

@@ -30,8 +30,8 @@ fn nested_shas(report:&Value,root:&str,out:&mut BTreeSet<String>,_depth:usize){l
 /// Build source relations for the current actual objective, not the earlier
 /// analysis's lexical ranking. The source bytes are not re-executed or
 /// re-fetched, and the complete original artifact receipt remains pinned.
-pub(super) fn project(s:&Interaction,grant:Option<&Value>)->Result<Vec<Projection>,String>{project_metered(s,grant,&AtomicBool::new(false)).map(|(rows,_)|rows)}
-fn project_metered(s:&Interaction,grant:Option<&Value>,c:&AtomicBool)->Result<(Vec<Projection>,u64),String>{
+pub(super) fn project(s:&Interaction,grant:Option<&Value>)->Result<Vec<Projection>,String>{project_metered(s,grant,&AtomicBool::new(false)).map(|(rows,_,_)|rows)}
+fn project_metered(s:&Interaction,grant:Option<&Value>,c:&AtomicBool)->Result<(Vec<Projection>,u64,usize),String>{
  let mut rows=Vec::new();let mut retained=0u64;let mut deferred=0usize;let host_memory=grant.and_then(|v|v["memoryBytes"].as_u64()).unwrap_or(s.meaning_memory_grant.max(1));let host_work=grant.and_then(|v|v["work"].as_u64()).unwrap_or(host_memory/512);let mut remaining_work=host_work;for (root,revision,source_digest,v) in s.evidence.reviewed_static_artifacts()?{
   if c.load(Ordering::Acquire){return Err("E_CANCELLED: reviewed original artifact projection".into());}
   let original_sha=v["actualOriginalArtifactSha256"].as_str().ok_or("E_EVIDENCE: exact original artifact pin")?;
@@ -47,7 +47,7 @@ fn project_metered(s:&Interaction,grant:Option<&Value>,c:&AtomicBool)->Result<(V
   if !graph.sources.values().all(|p|p.modality==Modality::StructuredWork&&p.sha256.as_ref().is_some_and(|sha|shas.contains(sha)&&p.root==format!("artifact-sha256:{sha}"))&&p.scope_digest.as_deref()==Some(original_sha))||graph.expressions.values().any(|r|r.scope.mode!=ScopeMode::SourceAttributed||r.qualification!=Qualification::SourceAttributed||!r.proof_references.is_empty()){continue;}
   let projection=Projection{root,artifact_sha:original_sha.into(),revision,source_digest,graph,original_goal:goal};let bytes=super::super::engineering::resident_bytes(&projection.original_goal)?.saturating_mul(2);if retained.saturating_add(bytes)>host_memory/4{deferred+=1;continue;}retained+=bytes;binary_source_projection_cache::remember(key,&projection);rows.push(projection);
  }
- if deferred>0{for row in &mut rows{row.original_goal["actualAdditionalReviewedArtifactRootsDeferred"]=json!(deferred);}}Ok((rows,host_work.saturating_sub(remaining_work)))
+ if deferred>0{for row in &mut rows{row.original_goal["actualAdditionalReviewedArtifactRootsDeferred"]=json!(deferred);}}Ok((rows,host_work.saturating_sub(remaining_work),deferred))
 }
 /// Actual selected source graph expression IDs, scoped to the current
 /// authenticated project receipt and original/nested artifact byte pin.
@@ -130,6 +130,8 @@ fn effect_arms(s:&Interaction,p:&Projection,q:&Atom,entities:&BTreeMap<String,So
     if *work==0{complete=false;break;}*work-=1;
     if effect["actualProgramExecutionEstablished"]!=false||effect["actualRuntimeEffectEstablished"]!=false{continue;}
     let(Some(anchor),Some(label),Some(source))=(effect["originalFunctionOrMethod"].as_str(),effect["actualReachableOriginalEffect"].as_str(),effect["actualOriginalEffectSourceRole"].as_str())else{continue;};
+    if !crate::cognition::binary_objective::actual_effects(&effect["actualOriginalEffectEvidence"]).contains(&label){continue;}
+
     let(Some(from),Some(origin))=(entities.get(anchor),entities.get(source))else{continue;};
     if !matches!(from.kind.as_str(),"function"|"declared-method"){continue;}
     let mut bindings=BTreeMap::new();if !bind_role(&q.arguments[0],anchor,entities,&mut bindings,first_ref.as_ref()){continue;}
@@ -158,8 +160,9 @@ pub(super) fn answer(s:&mut Interaction,grant:&Value,c:&AtomicBool)->Result<bool
  let excluded=s.meaning.get("excludedBinding").filter(|v|!v.is_null());if super::query::validate_exclusion(&queries,excluded).is_err(){return Ok(false);}
  let initial=grant["work"].as_u64().unwrap_or(0);if initial==0{return Ok(false);}let memory=grant["memoryBytes"].as_u64().unwrap_or(64<<20)/4;
  let mut projection_grant=grant.clone();projection_grant["work"]=json!(initial/2);
- let(projections,used)=project_metered(s,Some(&projection_grant),c)?;let mut work=initial.saturating_sub(used);
- let mut all=Vec::new();let mut text=BTreeSet::new();let mut deferred=false;let mut retained=0u64;
+ if let Some(row)=s.discourse.as_object_mut(){row.remove("actualStaticArtifactRoleSearchGap");}
+ let(projections,used,deferred_roots)=project_metered(s,Some(&projection_grant),c)?;let mut work=initial.saturating_sub(used);
+ let mut all=Vec::new();let mut text=BTreeSet::new();let mut deferred=deferred_roots>0;let mut retained=0u64;
  for p in projections{
     if c.load(Ordering::Acquire){return Err("E_CANCELLED: native source artifact meaning".into());}
     if work==0{deferred=true;break;}
@@ -225,13 +228,43 @@ pub(super) fn answer(s:&mut Interaction,grant:&Value,c:&AtomicBool)->Result<bool
  s.answers=json!({"status":"source-attributed-static-artifact-query","actualReviewedArtifactMeaning":receipt,"closureComplete":false,"sourceTruthIndependentlyEstablished":false});s.responses.push(json!({"text":summary,"basis":"exact-reviewed-native-static-source-role-query"}));s.phase="done".into();s.pending=None;s.blocker=Value::Null;Ok(true)
 }
 
+/// Reopen the exact structural effect evidence in the common source graph.
+/// The effect class is a source-attributed derived relation; every function
+/// role and transfer dependency must remain admitted under the same exact
+/// original artifact receipt. It never becomes a runtime/world belief.
+fn retain_effect_atom(g:&mut MeaningGraph,row:&Value,artifact:&str,pins:&BTreeSet<String>)->Result<Option<String>,String>{
+ let proof=&row["actualNativeSourceProof"];
+ let(Some(anchor),Some(origin),Some(label))=(proof["originalFunctionOrMethod"].as_str(),proof["actualOriginalEffectSourceRole"].as_str(),proof["actualReachableOriginalEffect"].as_str())else{return Ok(None);};
+ if row["actualFrom"]["id"]!=anchor||proof["actualRuntimeEffectEstablished"]!=false||proof["actualProgramExecutionEstablished"]!=false||!crate::cognition::binary_objective::actual_effects(&proof["actualOriginalEffectEvidence"]).contains(&label){return Ok(None);}
+ let effect_id=format!("source-effect:{}",digest("control.binary.original-effect-class",&json!([artifact,label]))?);
+ if row["actualTo"]["id"]!=effect_id{return Ok(None);}
+ let role=|g:&MeaningGraph,id:&str|g.expressions.iter().find(|(_,n)|n.qualification==Qualification::SourceAttributed&&n.source_pins.is_subset(pins)&&matches!(&n.expression,Expression::Atom{atom,..}if atom.predicate=="binary-source:original-role"&&atom.arguments.first().and_then(Value::as_str)==Some(id))).map(|(id,n)|(id.clone(),n.scope.clone()));
+ let(Some((anchor_id,scope)),Some((origin_id,_)))=(role(g,anchor),role(g,origin))else{return Ok(None);};
+ let mut dependencies=BTreeSet::from([anchor_id,origin_id]);let Some(path)=proof["actualDirectedSourcePath"].as_array()else{return Ok(None);};
+ if anchor==origin&&!path.is_empty()||anchor!=origin&&path.is_empty(){return Ok(None);}
+ let mut at=anchor;
+ for step in path{
+    if step["actualOriginalFrom"]["entityId"]!=at||step["actualOriginalTransferWitnesses"].as_array().is_none_or(|v|v.is_empty()){return Ok(None);}
+    let(Some(next),Some(relation))=(step["actualOriginalTo"]["entityId"].as_str(),step["actualSourceRelation"].as_str())else{return Ok(None);};
+    if !matches!(relation,"observed-direct-call-target"|"observed-static-invoke-reference"){return Ok(None);}
+    let expected=Atom{predicate:format!("binary-source:{relation}"),arguments:vec![json!(at),json!(next)],negative:false};
+    let Some((id,_))=g.expressions.iter().find(|(_,n)|n.qualification==Qualification::SourceAttributed&&n.source_pins.is_subset(pins)&&matches!(&n.expression,Expression::Atom{atom,..}if *atom==expected))else{return Ok(None);};
+    dependencies.insert(id.clone());at=next;
+ }
+ if at!=origin{return Ok(None);}let Some(pin)=pins.iter().next()else{return Ok(None);};
+ let atom=Atom{predicate:"binary-source:static-source-effect".into(),arguments:vec![json!(anchor),json!(effect_id)],negative:false};let id=g.add_atom(&scope,&atom,pin,Qualification::SourceAttributed)?;
+ g.require_source_dependencies(&id,pins)?;
+ for dependency in dependencies{g.link(&id,&dependency,semantic::meaning_graph::ContextLinkKind::DerivedFrom,pins.clone())?;}
+ Ok(Some(id))
+}
+
 /// The exact source answer is a scoped proposition group linked to the
 /// owner's current original query. It is not a ReasonState belief and is
 /// intentionally not exposed among native factual answer witnesses.
 pub(super) fn retain_source_answer(s:&Interaction,g:&mut MeaningGraph,roots:&[String])->Result<(),String>{
  let [query]=roots else{return Ok(());};let receipt=&s.answers["actualReviewedArtifactMeaning"];if receipt["schema"]!="asterion.control.native-reviewed-artifact-relational-query/1"||receipt["worldFactsAsserted"]!=false||receipt["actualProgramExecutionEstablished"]!=false{return Ok(());}
  let allowed=s.evidence.roots().collect::<BTreeSet<_>>();for group in receipt["actualSourceScopedAnswerBindings"].as_array().into_iter().flatten(){let Some(root)=group["actualReviewedSourceRoot"].as_str().filter(|r|allowed.contains(r))else{continue;};let Some(sha)=group["actualOriginalArtifactSha256"].as_str()else{continue;};let Some((_,pin))=g.sources.iter().find(|(_,p)|p.root==root&&p.sha256.as_deref()==Some(sha)&&p.receipt_digest.as_deref()==group["actualOriginalReviewReceiptSha256"].as_str())else{continue;};let source_pin=pin.clone();let pins=g.sources.iter().filter(|(_,p)|p.root==root&&p.scope_digest==source_pin.scope_digest&&p.receipt_digest==source_pin.receipt_digest).map(|(id,_)|id.clone()).collect::<BTreeSet<_>>();
-  let mut ids=Vec::new();for row in group["actualCompleteDirectedSourceProofs"].as_array().into_iter().flatten(){let Some(rel)=row["actualOriginalStaticRelation"].as_str()else{continue;};let Some(from)=row["actualFrom"]["id"].as_str()else{continue;};let Some(to)=row["actualTo"]["id"].as_str()else{continue;};let a=Atom{predicate:format!("binary-source:{rel}"),arguments:vec![json!(from),json!(to)],negative:false};
+  let mut ids=Vec::new();for row in group["actualCompleteDirectedSourceProofs"].as_array().into_iter().flatten(){let Some(rel)=row["actualOriginalStaticRelation"].as_str()else{continue;};if rel=="static-source-effect"{if let Some(id)=retain_effect_atom(g,row,sha,&pins)?{ids.push(id);}continue;}let Some(from)=row["actualFrom"]["id"].as_str()else{continue;};let Some(to)=row["actualTo"]["id"].as_str()else{continue;};let a=Atom{predicate:format!("binary-source:{rel}"),arguments:vec![json!(from),json!(to)],negative:false};
    if let Some((id,_))=g.expressions.iter().find(|(_,n)|n.qualification==Qualification::SourceAttributed&&n.source_pins.is_subset(&pins)&&matches!(&n.expression,Expression::Atom{atom,..}if *atom==a)){ids.push(id.clone());}
   }
   let count=group["actualCompleteDirectedSourceProofs"].as_array().map_or(0,Vec::len);if ids.is_empty()||ids.len()!=count{continue;}
