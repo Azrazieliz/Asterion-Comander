@@ -220,18 +220,7 @@ fn local_event_name(v:&Value)->bool{v.as_str().is_some_and(|s|s.strip_prefix("ev
 /// frame proof route. Do not equate original query-local event identities
 /// with occurrence labels or union roles from different attributed frames.
 fn event_route_ids(p:&Candidate,event:&str)->BTreeSet<String>{
- let direct=&p.proof["actualOriginalCurrentGoalNativePremise"];let derived=&p.proof["actualOriginalNativeSourceConditionedProof"];
- let referenced=|v:&Value|v["actualConditionalBoundSourceSemanticEventIds"].as_array().is_some_and(|rows|rows.iter().any(|id|id.as_str()==Some(event)));
- let valid_route=|r:&Value|r["actualOriginalSourceSemanticEventId"].as_str()==Some(event)&&r["actualRoleAssignmentsNotMergedAcrossSourceProofRoutes"]==true&&r["actualOriginalSourceEventFramePremiseIds"].as_array().is_some_and(|rows|!rows.is_empty())&&r["actualOriginalSourceEventPredicatePremiseIds"].as_array().is_some_and(|rows|!rows.is_empty())&&r["actualOriginalSourceEventArgumentPremiseIds"].as_array().is_some_and(|rows|!rows.is_empty());
- let mut rows=Vec::new();
- if referenced(direct){if matches!(p.atom.predicate.as_str(),"event_relation"|"event_argument"){
-   let r=&direct["actualOriginalSourceEventFrameProofRoute"];let id=&direct["actualConditionalNativeProofBeliefId"];if valid_route(r)&&r["actualOriginalSourceEventFramePremiseIds"].as_array().is_some_and(|a|a.contains(id)){rows.push(r);}
-  }else{rows.extend(direct["actualOriginalCompetingEventProofRouteReferences"].as_array().into_iter().flatten().filter(|r|valid_route(r)));}
- }
- if referenced(derived){let actual=derived["actualOriginalSourceConditionedPremises"].as_array().into_iter().flatten().filter_map(|r|r["actualConditionalScenePremiseId"].as_str()).collect::<BTreeSet<_>>();
-  rows.extend(derived["actualOriginalBoundEventProofRoutes"].as_array().into_iter().flatten().filter(|r|valid_route(r)&&r["actualOriginalSourceEventFramePremiseIds"].as_array().is_some_and(|a|a.iter().any(|id|id.as_str().is_some_and(|id|actual.contains(id))))));
- }
- rows.into_iter().filter_map(|r|r["actualOriginalEventFrameProofRouteId"].as_str()).filter(|id|!id.is_empty()).map(str::to_owned).collect()
+ super::source_native_event_route_receipt::routes_from_candidate(&p.proof,event).into_iter().map(|r|r.id).collect()
 }
 fn merge_event_routes(n:&mut Binding,event:&str,routes:&BTreeSet<String>)->bool{if routes.is_empty(){return false;}let selected=if let Some(old)=n.event_routes.get(event){old.intersection(routes).cloned().collect::<BTreeSet<_>>()}else{routes.clone()};if selected.is_empty(){return false;}n.event_routes.insert(event.into(),selected);true}
 /// Exact structural unification of native source terms. Nested variables,
@@ -381,16 +370,29 @@ fn endpoint_references(refs:&mut BTreeMap<String,Vec<(String,Value)>>,admitted:&
   let text=&w["actualSourceTextOccurrenceWitness"];!historical&&text["actualOriginalSourceOccurrenceId"].as_str().is_none_or(|x|admitted.contains(x))
  });!rows.is_empty()});
 }
+fn event_answer_surfaces(scene:&Value,proof:&Value,event:&str,work:&mut u64)->(Vec<String>,bool){
+ let allowed=proof["actualJointCompatibleSourceEventProofRoutes"][event].as_array().into_iter().flatten().filter_map(Value::as_str).collect::<BTreeSet<_>>();if allowed.is_empty(){return(vec![],false);}
+ let mut routes=BTreeMap::new();let mut complete=true;for row in proof["actualOriginalJointSourceAtomWitnesses"].as_array().into_iter().flatten(){if *work==0{complete=false;break;}*work-=1;
+  for r in super::source_native_event_route_receipt::routes_from_candidate(&row["actualOriginalSourceProof"],event){if !allowed.contains(r.id.as_str()){continue;}let key=r.id.clone();if routes.get(&key).is_some_and(|old|old!=&r){complete=false;continue;}routes.insert(key,r);}
+ }
+ if routes.len()!=allowed.len(){complete=false;}
+ let mut surfaces=BTreeSet::new();for r in routes.into_values(){let mut names=BTreeMap::<String,String>::new();for(_,id,_)in &r.bindings{if *work==0{complete=false;break;}*work-=1;if !checked(&scene["occurrences"][id]){complete=false;break;}let source=&scene["occurrences"][id];let exact=source["sourceCues"].as_array().into_iter().flatten().filter(|cue|crate::cognition::workspace::visual_context_graph::source_identity_cue_can_name(source,cue)&&cue["authority"].as_str().is_some_and(|a|!["hypothesis","conditional","candidate","model"].iter().any(|k|a.contains(k)))&&cue["sourceFacts"].as_array().is_some_and(|a|!a.is_empty())).filter_map(|cue|cue["text"].as_str()).collect::<BTreeSet<_>>();let name=if exact.len()==1{exact.first().unwrap().to_string()}else{format!("original source observation {}",id.chars().take(12).collect::<String>())};names.insert(id.clone(),name);}
+  if r.bindings.iter().any(|(_,id,_)|!names.contains_key(id)){complete=false;continue;}
+  let mut roles=Vec::new();for(role,id,negative)in &r.bindings{let name=&names[id];let distinct=names.values().filter(|n|*n==name).count()>1;roles.push(format!("{}: {}{}{}",role.replace('_'," "),if *negative{"not "}else{""},name,if distinct{format!(" (source reference {})",id.chars().take(12).collect::<String>())}else{String::new()}));}
+  let meaning=r.predicates.iter().map(|(p,negative)|format!("{}‘{}’",if *negative{"not "}else{""},p.replace('_'," "))).collect::<Vec<_>>().join(" / ");surfaces.insert(format!("source-attributed event {meaning} with {} (not an independently confirmed physical action)",roles.join("; ")));
+ }(surfaces.into_iter().collect(),complete)
+}
 /// Preserve each joint answer as a tuple, rather than combining the
 /// independent marginal labels of several competing source bindings.
 fn source_tuple_answer_text(scene:&Value,proofs:&[Value],grant:&Value,c:&AtomicBool)->Result<(String,bool),String>{
  let mut lines=BTreeSet::<String>::new();let mut used=0u64;let memory=grant["memoryBytes"].as_u64().unwrap_or(64<<20)/12;let mut work=grant["work"].as_u64().unwrap_or(10000)/6;let mut complete=true;
  for p in proofs{
     if c.load(Ordering::Acquire){return Err("E_CANCELLED: source-bound answer tuple presentation".into());}if work==0{complete=false;break;}work-=1;
-    let mut operands=Vec::<String>::new();
+    let mut operands=Vec::<String>::new();let mut presented_events=BTreeSet::<String>::new();
     for r in p["actualJointSourceVariableBindings"].as_array().into_iter().flatten(){
         let var=r["actualNativeVariable"].as_str().unwrap_or("source role");let value=&r["actualSourceBinding"];
-        if let Some(id)=value.as_str().filter(|id|checked(&scene["occurrences"][*id])){
+        if r["actualConditionalSourceEventBinding"]==true{if let Some(id)=value.as_str(){let(surfaces,covered)=event_answer_surfaces(scene,p,id,&mut work);complete&=covered;presented_events.insert(id.into());if surfaces.is_empty(){operands.push(format!("{var} = source-attributed event with unresolved complete role meaning"));}else{operands.push(format!("{var} = {}",surfaces.join("; competing source interpretation: ")));}}}
+        else if let Some(id)=value.as_str().filter(|id|checked(&scene["occurrences"][*id])){
             // Source names are not globally unique. A stable short source
             // observation handle and original projected position retain
             // distinguishable identity even for identical labels.
@@ -402,9 +404,9 @@ fn source_tuple_answer_text(scene:&Value,proofs:&[Value],grant:&Value,c:&AtomicB
             }
             let observations=original_ids.iter().map(|id|{let short=id.chars().take(12).collect::<String>();let pos=coord(&scene["occurrences"][id]).map(|b|format!(", position [{:.3}, {:.3}] in its own source",(b[0]+b[2])/2.,(b[1]+b[3])/2.)).unwrap_or_default();format!("{short}{pos}")}).collect::<Vec<_>>().join(" / ");
             operands.push(format!("{var} = {name} (original source observation(s): {observations})"));
-        }else if r["actualConditionalSourceEventBinding"]==true{operands.push(format!("{var} = source-attributed event {}",value.as_str().unwrap_or("unresolved")));
         }else{operands.push(format!("{var} = {value}"));}
     }
+    for event in p["actualOriginalNativeEventReferenceBindings"].as_array().into_iter().flatten().filter_map(|r|r["actualConditionalCanonicalSourceEventIdentity"].as_str()){if !presented_events.insert(event.into()){continue;}let(surfaces,covered)=event_answer_surfaces(scene,p,event,&mut work);complete&=covered;if !surfaces.is_empty(){operands.push(surfaces.join("; competing source interpretation: "));}}
     let cross=p["actualOriginalJointSourceAtomWitnesses"].as_array().into_iter().flatten().any(|w|w["actualOriginalSourceProof"]["actualCurrentSourceRoleJoinUsesCrossSourceContext"]==true);
     let joined=p["actualOriginalJointSourceAtomWitnesses"].as_array().into_iter().flatten().any(|w|w["actualOriginalSourceProof"]["actualCurrentSourceRoleJoinCanonicalKeys"].is_object());
     let qualifier=if cross{"; dependent on the selected original cross-source role correspondence, not same physical object or coordinate scope"}else if joined{"; independently revalidated same-projection aliases in this source interpretation"}else{""};

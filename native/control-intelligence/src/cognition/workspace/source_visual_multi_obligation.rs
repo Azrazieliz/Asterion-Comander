@@ -29,6 +29,8 @@ mod source_visual_counterfactual;
 mod source_visual_explanatory_context;
 #[path="source_visual_query_binding.rs"]
 mod source_visual_query_binding;
+#[path="source_native_event_route_receipt.rs"]
+mod source_native_event_route_receipt;
 #[derive(Clone,Copy,Debug,Eq,PartialEq,Ord,PartialOrd)]enum Need{Hierarchy,Outside,Compare,Count,Direction,Consequence,Semantics,Overview,Measure}
 fn words(s:&str)->Vec<String>{s.to_lowercase().split(|c:char|!c.is_alphanumeric()).filter(|x|!x.is_empty()).map(str::to_owned).collect()}
 fn stem(s:&str)->String{if s.len()>4&&s.ends_with("ies"){format!("{}y",&s[..s.len()-3])}else if s.len()>3&&s.ends_with('s')&&!s.ends_with("ss"){s[..s.len()-1].into()}else{s.into()}}
