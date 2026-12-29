@@ -445,7 +445,11 @@ pub fn fit_confirmed_continual(model:&StructureModel,base:&Bank,incumbent:Option
     // Freeze precisely one fit-selected structurally novel competitor.
     // All participating roles, law evidence, and transformed frame are
     // constructed before the independent original objective is opened.
-    let proposed=role_composition::propose(&direct,memory,c)?;
+    let (proposed,composition_deferred)=match role_composition::propose(&direct,memory,c){
+        Ok(v)=>(v,Value::Null),
+        Err(e) if e.starts_with("E_RESOURCE")=>(None,json!({"state":"source-role-composition-deferred","detail":e,"constructionUsedHeldOutcomes":false})),
+        Err(e)=>return Err(e),
+    };
     let mut composed=None;let mut composition_proof=Value::Null;
     if let Some((frame,proof))=proposed{let mut competitor=direct.clone();composition_proof=serde_json::to_value(&proof).map_err(|e|e.to_string())?;competitor.frames.push(frame);competitor.frames.sort_by(|a,b|a.id.cmp(&b.id));competitor.role_compositions.push(proof);competitor=sealed(competitor)?;validate_bank(model,&competitor)?;composed=Some(competitor);}
     let assess=|row:&Value,bank:&Bank,admitted:&BTreeSet<String>|->Result<(bool,Option<String>)>{cancelled(c)?;let(_,_,original)=confirmed_identity(row,model)?;let graph=analyze(model,&original,memory,c)?;
@@ -461,7 +465,7 @@ pub fn fit_confirmed_continual(model:&StructureModel,base:&Bank,incumbent:Option
     let mut regressions=vec![];let mut previous=vec![];
     for id in &protected{let(before,_)=assess(all[id],parent,&prior_roots)?;let(after,_)=assess(all[id],&candidate,&sources)?;if !after{regressions.push(id.clone());}previous.push(json!({"source":id,"predecessorExact":before,"candidateExact":after}));}
     let passed=(additions>0||actual_composition_transfer)&&revised_exact&&!baseline_exact&&regressions.is_empty();protected.insert(latest.to_owned());
-    let assessment=json!({"predecessorRevision":parent.revision,"fitConfirmedCount":fit.len(),"fitSources":sources,"heldSource":last["originalSource"],"heldConfirmationSource":last["confirmationSource"],"protectedHeldSources":protected,"priorIndependentAssessment":previous,"regressions":regressions,"baselineExact":baseline_exact,"directWholeFrameOnlyCandidateExact":direct_exact,"candidateExact":revised_exact,"newFrames":additions,"actualFitFrozenCrossFamilyRoleCompositionProof":composition_proof,"actualWholeUnseenMeaningImprovementFromDerivedRoleComposition":actual_composition_transfer&&passed,"actualComposedCandidateExact":composed_exact,"actualComposedIndependentFrameIdentity":composed_frame,"candidateHeldParametersUpdated":false,"heldSemanticHypothesisTransferOnly":true,"independentOriginalSurfaceReplay":false,"priorFramesPreserved":true,"independentTransferPassed":passed,"generalUnderstandingQualified":false,"canonicalWrite":false});
+    let assessment=json!({"predecessorRevision":parent.revision,"fitConfirmedCount":fit.len(),"fitSources":sources,"heldSource":last["originalSource"],"heldConfirmationSource":last["confirmationSource"],"protectedHeldSources":protected,"priorIndependentAssessment":previous,"regressions":regressions,"baselineExact":baseline_exact,"directWholeFrameOnlyCandidateExact":direct_exact,"candidateExact":revised_exact,"newFrames":additions,"actualFitFrozenCrossFamilyRoleCompositionProof":composition_proof,"actualDeferredOptionalRoleComposition":composition_deferred,"actualWholeUnseenMeaningImprovementFromDerivedRoleComposition":actual_composition_transfer&&passed,"actualComposedCandidateExact":composed_exact,"actualComposedIndependentFrameIdentity":composed_frame,"candidateHeldParametersUpdated":false,"heldSemanticHypothesisTransferOnly":true,"independentOriginalSurfaceReplay":false,"priorFramesPreserved":true,"independentTransferPassed":passed,"generalUnderstandingQualified":false,"canonicalWrite":false});
     if passed{candidate.independent_selection=assessment.clone();candidate=sealed(candidate)?;}
     Ok(json!({"state":if passed{"local-candidate-assessed"}else{"retained-prior"},"assessment":assessment,"candidate":if passed{json!(candidate)}else{Value::Null},"canonicalWrite":false,"candidateActivationAuthorized":false,"externalEffectsAuthorized":false}))
 }

@@ -49,15 +49,112 @@ pub(super) fn analyze(scene:&mut Scene,objective:&str,grant:&Value,c:&AtomicBool
  // activate the broader candidate inventory. Scope uniqueness requires
  // full admitted motif coverage, never a partially inspected domain.
  let transfer_possible=grouped.values().any(|ids|ids.iter().any(|i|ids.iter().any(|j|j>i&&distinct(&anchors[*i],&anchors[*j]))));let mut transfer_scopes_complete=BTreeSet::<Scope>::new();if transfer_possible{let mut domains=BTreeMap::<Scope,Vec<String>>::new();for o in scene.occurrences.values().filter(|o|admissible_scope(o)&&category(o)!="source-text"){domains.entry(o.scope.clone()).or_default().push(o.id.clone());}let mut domains=domains.into_iter().collect::<Vec<_>>();domains.sort_by_key(|(scope,ids)|std::cmp::Reverse((anchors.iter().filter(|a|&a.scope==scope).count(),ids.iter().filter(|id|scene.occurrences[*id].source_cues.iter().any(|c|terms0(&c.text).intersection(&q).next().is_some())).count())));for(scope,ids)in domains{stop(c)?;let mut complete=true;for id in ids{if known_motifs.contains(&id){continue;}let cost=1u64.saturating_add(index.get(&id).map_or(0,Vec::len)as u64);if remaining<cost{complete=false;deferred_motif_scopes.insert(scope.clone());break;}remaining-=cost;if let Some(row)=motif(scene,&id,&index){let size=crate::cognition::engineering::resident_bytes(&json!(row))?.saturating_mul(2);if motif_bytes.saturating_add(size)>memory/8{complete=false;deferred_motif_scopes.insert(scope.clone());break;}motif_bytes+=size;by_signature.entry(row.0.clone()).or_default().push(id.clone());motifs.insert(id.clone(),row);}known_motifs.insert(id);motif_count+=1;}if complete{transfer_scopes_complete.insert(scope);}}}
- let is_unique=|a:&Anchor|transfer_scopes_complete.contains(&a.scope)&&by_signature.get(&a.motif).is_some_and(|ids|ids.iter().filter(|id|scene.occurrences[*id].scope==a.scope).count()==1);
- for ((label,signature),ids)in grouped{stop(c)?;let mut qualifying=Vec::new();let mut conflicting=Vec::new();for i in &ids{if remaining==0{break;}remaining-=1;let a=&anchors[*i];if !is_unique(a){continue;}for j in &ids{if *j<=*i{continue;}if remaining==0{break;}remaining-=1;let b=&anchors[*j];if distinct(a,b)&&is_unique(b){qualifying.push((*i,*j));}}}
-  if qualifying.is_empty(){continue;}for a in &anchors{if a.motif==signature&&a.label!=label{conflicting.push(a.target.clone());}}if !conflicting.is_empty(){learned.push(json!({"conditionalStructuralLabel":label,"actualStructuralMotifDigest":signature,"actualCompetingDistinctSourceLabelOccurrences":conflicting,"conditionalStructuralLabelTransferQualified":false}));continue;}
-  let proof=fingerprint(&(label.as_str(),signature.as_str(),qualifying.iter().map(|(i,j)|(&anchors[*i].origin,&anchors[*j].origin,&anchors[*i].refs,&anchors[*j].refs)).collect::<Vec<_>>()));let mut evidence=Vec::new();for (i,j)in &qualifying{evidence.extend(anchors[*i].refs.clone());evidence.extend(anchors[*j].refs.clone());}evidence.sort();evidence.dedup();let mut transferred=Vec::new();
-  for target in by_signature.get(&signature).into_iter().flatten(){if remaining==0{break;}remaining-=1;let o=&scene.occurrences[target];if anchors.iter().any(|a|a.target==*target)||!evidence.iter().all(|r|!roots(std::slice::from_ref(r)).contains(&o.source_root))||qualifying.iter().any(|(i,j)|[*i,*j].iter().any(|k|match(&anchors[*k].scope,&o.scope){(Scope::Raster{pin:x,..},Scope::Raster{pin:y,..})|(Scope::Artifact{pin:x,..},Scope::Artifact{pin:y,..})=>x==y,_=>false})){continue;}let unique=transfer_scopes_complete.contains(&o.scope)&&by_signature[&signature].iter().filter(|id|scene.occurrences[*id].scope==o.scope).count()==1;if !unique{continue;}let (_,refs,_)=&motifs[target];let mut all=refs.clone();all.extend(evidence.clone());all.sort();all.dedup();proposals.push((target.clone(),label.clone(),all,Some(proof.clone())));transferred.push(target.clone());}
-  learned.push(json!({"conditionalStructuralLabel":label,"actualStructuralMotifDigest":signature,"actualSourceDisjointStructuralLabelProofId":proof,"actualIndependentSourceLabelPairs":qualifying.iter().map(|(i,j)|json!({"actualSourceLabelOccurrences":[anchors[*i].origin,anchors[*j].origin],"actualStructuralTargetOccurrences":[anchors[*i].target,anchors[*j].target],"actualSourceStructuralRelationIds":[anchors[*i].links,anchors[*j].links],"actualSourceFactReferences":[anchors[*i].refs,anchors[*j].refs]})).collect::<Vec<_>>(),"actualConditionalNewSourceRoleOccurrences":transferred,"conditionalStructuralLabelTransferQualified":true,"physicalClassIdentityNotEstablished":true}));
+ // The former one-motif-per-scope precondition conflated identifying
+ // an original location with learning a reusable role. Preserve singleton
+ // support, but learn a genuinely repeatable role when independently
+ // attributed source cohorts establish it on multiple separated original
+ // projections, with complete motif-domain coverage in each donor scope.
+ #[derive(Clone)]struct Cohort{scope:Scope,members:Vec<String>,anchors:Vec<usize>,refs:Vec<SourceRef>,separated:Option<[String;2]>}
+ fn artifact_pin(scope:&Scope)->Option<&str>{match scope{Scope::Raster{pin,..}|Scope::Artifact{pin,..}=>Some(pin),_=>None}}
+ fn independent(a:&Cohort,b:&Cohort)->bool{a.scope!=b.scope&&artifact_pin(&a.scope).zip(artifact_pin(&b.scope)).is_some_and(|(x,y)|x!=y)&&roots(&a.refs).is_disjoint(&roots(&b.refs))}
+ fn separate(a:&Occurrence,b:&Occurrence)->bool{if let(Some(a),Some(b))=(a.normalized_bounds,b.normalized_bounds){a[2]<=b[0]||b[2]<=a[0]||a[3]<=b[1]||b[3]<=a[1]}else{false}}
+ let mut deferred_label_scopes=deferred.iter().filter_map(|id|scene.occurrences.get(id)).map(|o|o.scope.clone()).collect::<BTreeSet<_>>();
+ for row in &ambiguous{if let Some(o)=row["actualOriginalSourceLabelOccurrence"].as_str().and_then(|id|scene.occurrences.get(id)){deferred_label_scopes.insert(o.scope.clone());}}
+ let mut groups=grouped.into_iter().collect::<Vec<_>>();groups.sort_by_key(|((label,_),_)|std::cmp::Reverse(terms0(label).intersection(&q).count()));
+ let mut structural_transfer_bytes=0u64;let mut deferred_cohorts=0usize;
+ for ((label,signature),ids) in groups{
+  stop(c)?;
+  let all=by_signature.get(&signature).map(Vec::as_slice).unwrap_or(&[]);
+  if all.is_empty(){continue;}
+  // Distinct exact labels over the same structural motif are original
+  // counterevidence. Do not ignore the offending source to obtain a
+  // preferred role or convert its absence into negative class truth.
+  let conflicting=anchors.iter().filter(|a|a.motif==signature&&a.label!=label).map(|a|a.target.clone()).collect::<BTreeSet<_>>();
+  if !conflicting.is_empty(){let row=json!({"conditionalStructuralLabel":label,"actualStructuralMotifDigest":signature,"actualCompetingDistinctSourceLabelOccurrences":conflicting,"conditionalStructuralLabelTransferQualified":false});let size=crate::cognition::engineering::resident_bytes(&row)?.saturating_mul(2);if structural_transfer_bytes.saturating_add(size)<=memory/12{structural_transfer_bytes+=size;learned.push(row);}else{deferred_cohorts+=1;}continue;}
+  let mut by_scope=BTreeMap::<Scope,Vec<String>>::new();for id in all{by_scope.entry(scene.occurrences[id].scope.clone()).or_default().push(id.clone());}
+  let mut attributed=BTreeMap::<String,Vec<usize>>::new();for &i in &ids{attributed.entry(anchors[i].target.clone()).or_default().push(i);}
+  let mut cohorts=Vec::<Cohort>::new();
+  for (scope,members) in &by_scope{
+   stop(c)?;
+   if !transfer_scopes_complete.contains(scope)||deferred_label_scopes.contains(scope){continue;}
+   if remaining<(members.len() as u64){deferred_cohorts+=1;continue;}remaining-=members.len() as u64;
+   // Every matching original projected occurrence in this donor domain
+   // has its own exact same-label original attribution. An unlabeled
+   // repeated motif, even if geometrically identical, is not a class
+   // negative and cannot be omitted from the qualification denominator.
+   if members.iter().any(|id|!attributed.contains_key(id)){continue;}
+   let mut source_refs=Vec::new();let mut support=BTreeSet::<usize>::new();for id in members{support.extend(attributed[id].iter().copied());source_refs.extend(motifs[id].1.clone());}
+   for &i in &support{source_refs.extend(anchors[i].refs.clone());}source_refs.sort();source_refs.dedup();
+   if source_refs.is_empty(){continue;}
+   let mut separated=None;let mut complete=true;
+   'pairs:for (i,a) in members.iter().enumerate(){for b in members.iter().skip(i+1){stop(c)?;if remaining==0{complete=false;break 'pairs;}remaining-=1;if separate(&scene.occurrences[a],&scene.occurrences[b]){separated=Some([a.clone(),b.clone()]);break 'pairs;}}}
+   if !complete{deferred_cohorts+=1;continue;}
+   // Repeated coordinates alone never prove independent projected
+   // occurrences. Keep a multi-member donor only with an actual
+   // nonintersecting source projection pair (not physical identity).
+   if members.len()>1&&separated.is_none(){continue;}
+   cohorts.push(Cohort{scope:scope.clone(),members:members.clone(),anchors:support.into_iter().collect(),refs:source_refs,separated});
+  }
+  let mut qualifying=Vec::new();let mut repeated=Vec::new();let mut pair_complete=true;
+  'pair_search:for (i,a) in cohorts.iter().enumerate(){for (j,b) in cohorts.iter().enumerate().skip(i+1){stop(c)?;if remaining==0{pair_complete=false;break 'pair_search;}remaining-=1;
+      if !independent(a,b){continue;}
+      qualifying.push((i,j));
+      if a.separated.is_some()&&b.separated.is_some(){repeated.push((i,j));}
+  }}
+  if !pair_complete{deferred_cohorts+=1;continue;}
+  if qualifying.is_empty(){continue;}
+  let mut transferred=Vec::new();let mut donor_receipts=Vec::new();let mut group_proposals=Vec::new();let mut group_transfer_bytes=0u64;
+  for (scope,targets) in &by_scope{
+   stop(c)?;
+   if !transfer_scopes_complete.contains(scope)||deferred_label_scopes.contains(scope){continue;}
+   let possible=if targets.len()>1{&repeated}else{&qualifying};
+   // Re-open live independent source donors for this particular target
+   // scope. A previously learned role may be present in several original
+   // inputs; matching a donor cannot itself qualify a fresh transfer.
+   let current_roots=targets.iter().flat_map(|id|roots(&motifs[id].1)).collect::<BTreeSet<_>>();
+   let mut selected_pairs=Vec::new();
+   for &(i,j) in possible{
+    if remaining==0{deferred_cohorts+=1;break;}remaining-=1;
+    let a=&cohorts[i];let b=&cohorts[j];
+    if scope==&a.scope||scope==&b.scope||artifact_pin(scope).is_none_or(|pin|artifact_pin(&a.scope)==Some(pin)||artifact_pin(&b.scope)==Some(pin)){continue;}
+    if current_roots.is_disjoint(&roots(&a.refs))&&current_roots.is_disjoint(&roots(&b.refs)){selected_pairs.push((i,j));}
+   }
+   if selected_pairs.is_empty()||remaining==0{continue;}
+   let donors=selected_pairs.iter().flat_map(|(i,j)|[*i,*j]).collect::<BTreeSet<_>>();
+   let mut evidence=donors.iter().flat_map(|&i|cohorts[i].refs.clone()).collect::<Vec<_>>();evidence.sort();evidence.dedup();
+   let donor_digest=fingerprint(&(label.as_str(),signature.as_str(),donors.iter().map(|&i|(&cohorts[i].scope,&cohorts[i].members,&cohorts[i].refs,&cohorts[i].separated)).collect::<Vec<_>>()));
+   let mut accepted=Vec::new();
+   for id in targets{
+    if remaining==0{deferred_cohorts+=1;break;}remaining-=1;
+    if anchors.iter().any(|a|a.target==*id){continue;}
+    let (_,refs,_)=&motifs[id];let mut refs=refs.clone();refs.extend(evidence.clone());refs.sort();refs.dedup();
+    let row=json!({"actualCurrentOriginalSourceOccurrence":id,"actualOriginalSourceFactReferences":refs});
+    let size=crate::cognition::engineering::resident_bytes(&row)?.saturating_mul(2);
+    if structural_transfer_bytes.saturating_add(group_transfer_bytes).saturating_add(size)>memory/12{deferred_cohorts+=1;continue;}group_transfer_bytes+=size;
+    group_proposals.push((id.clone(),label.clone(),refs,Some(donor_digest.clone())));accepted.push(id.clone());transferred.push(id.clone());
+   }
+   if !accepted.is_empty(){donor_receipts.push(json!({"actualCurrentOriginalSourceScope":scope,"actualOriginalTargetMotifOccurrences":targets,"actualConditionallyAdmittedCurrentOriginalOccurrences":accepted,
+      "actualTransferSourceCohortDigest":donor_digest,"actualIndependentSourceCohorts":donors.iter().map(|&i|{let a=&cohorts[i];json!({"actualOriginalSourceScope":a.scope,"actualCompletelyAttributedSameMotifOriginalOccurrences":a.members,"actualOriginalSeparatedProjectionWitness":a.separated,"actualOriginalSourceLabelOccurrences":a.anchors.iter().map(|&j|&anchors[j].origin).collect::<Vec<_>>(),"actualOriginalSourceFactReferences":a.refs})}).collect::<Vec<_>>(),
+      "actualRepeatedMotifTransferRequiresIndependentRepeatedSourceCohorts":targets.len()>1,"actualProjectedOccurrencesNotPhysicalObjectCount":true}));}
+  }
+  let proof=fingerprint(&(label.as_str(),signature.as_str(),qualifying.iter().map(|(i,j)|(&cohorts[*i].scope,&cohorts[*j].scope,&cohorts[*i].members,&cohorts[*j].members,&cohorts[*i].refs,&cohorts[*j].refs)).collect::<Vec<_>>()));
+  let row=json!({"conditionalStructuralLabel":label,"actualStructuralMotifDigest":signature,"actualSourceDisjointStructuralLabelProofId":proof,
+     // Keep the original label-pair receipt contract for older readers and
+     // give the full cohort proof a separate exact source identity.
+     "actualIndependentSourceLabelPairs":qualifying.iter().map(|(i,j)|{let a=&anchors[cohorts[*i].anchors[0]];let b=&anchors[cohorts[*j].anchors[0]];json!({"actualSourceLabelOccurrences":[a.origin,b.origin],"actualStructuralTargetOccurrences":[a.target,b.target],"actualSourceStructuralRelationIds":[a.links,b.links],"actualSourceFactReferences":[a.refs,b.refs]})}).collect::<Vec<_>>(),
+     "actualIndependentRoleCohortOrdinals":qualifying,"actualIndependentRoleCohortInventory":cohorts.iter().map(|a|json!({"actualOriginalSourceScope":a.scope,"actualCompletelyAttributedSameMotifOriginalOccurrences":a.members,"actualOriginalSeparatedProjectionWitness":a.separated,"actualOriginalSourceLabelOccurrences":a.anchors.iter().map(|&j|&anchors[j].origin).collect::<Vec<_>>(),"actualOriginalSourceFactReferences":a.refs})).collect::<Vec<_>>(),
+     "actualIndependentRepeatedMotifSourcePairCount":repeated.len(),"actualCurrentSourceLabelCohortTransferReceipts":donor_receipts,"actualConditionalNewSourceRoleOccurrences":transferred,"conditionalStructuralLabelTransferQualified":true,"physicalClassIdentityNotEstablished":true});
+  let size=crate::cognition::engineering::resident_bytes(&row)?.saturating_mul(2);if structural_transfer_bytes.saturating_add(group_transfer_bytes).saturating_add(size)>memory/12{deferred_cohorts+=1;continue;}
+  structural_transfer_bytes+=group_transfer_bytes+size;learned.push(row);proposals.extend(group_proposals);
  }
- let direct=anchors.iter().map(|a|json!({"conditionalSourceLabel":a.label,"actualOriginalTextOccurrence":a.origin,"actualConditionalStructuralTargetOccurrence":a.target,"actualSourceStructuralRelationIds":a.links,"actualOriginalSourceFactReferences":a.refs,"actualStructuralMotifDigest":a.motif})).collect::<Vec<_>>();let state=json!({"schema":"asterion.control.source-unified-structural-role-associations/1","actualConditionalSourceLabelRoleBindings":direct,"actualCompetingSourceLabelBindings":ambiguous,"actualSourceDisjointStructuralRoleAssessments":learned,"actualResourceDeferredOriginalLabelOccurrences":deferred,"actualSourceStructuralWorkRemaining":remaining,"actualSourceStageActivationState":"actual-current-structured-label-operands","actualSelectiveOriginalStructuralMotifCount":motif_count,"actualSourceDisjointTransferInventoryActivated":transfer_possible,"actualFullyComparedSourceTransferScopes":transfer_scopes_complete,"actualResourceDeferredSourceMotifScopes":deferred_motif_scopes,"physicalClassOrIdentityEstablished":false,"newCaptureOrExecutionAuthorized":false});
- if crate::cognition::engineering::resident_bytes(&state)?.saturating_mul(2)>memory/8{return Ok(json!({"schema":"asterion.control.source-unified-structural-role-associations/1","state":"resource-deferred","newCaptureOrExecutionAuthorized":false}));}
+ let direct=anchors.iter().map(|a|json!({"conditionalSourceLabel":a.label,"actualOriginalTextOccurrence":a.origin,"actualConditionalStructuralTargetOccurrence":a.target,"actualSourceStructuralRelationIds":a.links,"actualOriginalSourceFactReferences":a.refs,"actualStructuralMotifDigest":a.motif})).collect::<Vec<_>>();let state=json!({"schema":"asterion.control.source-unified-structural-role-associations/1","actualConditionalSourceLabelRoleBindings":direct,"actualCompetingSourceLabelBindings":ambiguous,"actualSourceDisjointStructuralRoleAssessments":learned,"actualResourceDeferredOriginalLabelOccurrences":deferred,"actualSourceStructuralWorkRemaining":remaining,"actualSourceStageActivationState":"actual-current-structured-label-operands","actualResourceDeferredOriginalRoleCohorts":deferred_cohorts,"actualSelectiveOriginalStructuralMotifCount":motif_count,"actualSourceDisjointTransferInventoryActivated":transfer_possible,"actualFullyComparedSourceTransferScopes":transfer_scopes_complete,"actualResourceDeferredSourceMotifScopes":deferred_motif_scopes,"physicalClassOrIdentityEstablished":false,"newCaptureOrExecutionAuthorized":false});
+ let mut state=state;
+ if crate::cognition::engineering::resident_bytes(&state)?.saturating_mul(2)>memory/8{
+  // Optional transfer evidence must not erase the already complete exact
+  // original label inventory or leave a proposal without its receipt.
+  let extra=state["actualSourceDisjointStructuralRoleAssessments"].as_array().map_or(0,Vec::len);state["actualSourceDisjointStructuralRoleAssessments"]=json!([]);state["actualResourceDeferredOriginalRoleCohorts"]=json!(deferred_cohorts.saturating_add(extra));proposals.retain(|(_,_,_,prior)|prior.is_none());
+  if crate::cognition::engineering::resident_bytes(&state)?.saturating_mul(2)>memory/8{return Ok(json!({"schema":"asterion.control.source-unified-structural-role-associations/1","state":"resource-deferred","newCaptureOrExecutionAuthorized":false}));}
+ }
  for(id,label,refs,prior)in proposals{scene.concept(&id,&label,if prior.is_some(){"conditionally-source-disjoint-validated-structural-role"}else{"conditional-original-text-and-structural-region-association"},refs,prior);}
  Ok(state)
 }

@@ -11,6 +11,34 @@ fn row_scope(r:&Value)->Option<Value>{
  Some(json!({"source":r["source"],"sourceSpan":r["sourceSpan"],"originalSpan":text,"originalSpanSha256":r["originalSpanSha256"],"candidateObjectiveFacets":r["candidateObjectiveFacets"],"sourceAuthorshipNotVerifiedTruth":true}))
 }
 fn atom(v:&Value,ground:bool)->Option<Atom>{decode::<Atom>(v,"original source argument atom").ok().filter(|a|a.validate(ground).is_ok())}
+/// Same original native question admission for reading selection and final
+/// proof replay. No uncompiled quantifier, event or typed constraint is
+/// silently substituted by a simpler lexical query.
+/// A foreign original question does not require the unrelated English
+/// structural resident allocation merely to enter its native read path.
+pub(super) fn original_query_memory(request:&Value,available:u64)->R<u64>{
+    let original=request["objective"].as_str().unwrap_or("");
+    let hint=request["objectiveLanguage"].as_str().filter(|v|matches!(*v,"en"|"fr"|"de"|"ja"));
+    let minimum=control_language_structure::language_id_runtime::minimum_memory()?;
+    let identifier_memory=if minimum<=available/2{(available/4).max(minimum)}else{available/4};
+    let observed=match control_language_structure::language_id_runtime::identify(original,identifier_memory){Ok(v)=>v,Err(e)if e.starts_with("E_RESOURCE")=>Value::Null,Err(e)=>return Err(e)};
+    let language=observed["language"].as_str().filter(|v|matches!(*v,"en"|"fr"|"de"|"ja")&&observed["relativeSourceEvidenceQualified"]==true&&observed["sourceEvidenceQualified"]==true).or(hint).unwrap_or("en");
+    if language!="en"{
+        return Ok(control_language_structure::multilingual_pack::required_memory(language)?.ok_or("E_SCOPE: original research language structure")?.saturating_mul(2));
+    }
+    Ok(control_language_structure::embedded::required_memory())
+}
+pub(super) fn original_query_atoms(reading:&Value,source:&Value)->Vec<Atom>{
+    let meaning=&reading["meaning"];
+    let queries=decode::<Vec<Atom>>(&meaning["atoms"],"exact research question").unwrap_or_default();
+    let admitted=reading["actualSource"]==*source&&reading["sharedStructuralInterpreter"]==true&&reading["actualCompleteOriginalSourceReading"]==true&&reading["externalEffectsAuthorized"]==false&&meaning["act"]=="query"&&
+        meaning["coordination"].as_str().is_none_or(|v|v=="conjunction")&&
+        !meaning["sourceTypedAnswerConstraint"].is_object()&&!meaning["sourceTypedAnswerConstraints"].is_array()&&
+        !queries.is_empty()&&queries.iter().all(|q|q.validate(false).is_ok()&&!q.predicate.starts_with("event_")&&!q.arguments.iter().any(|a|a.get("proposition").is_some()))&&
+        super::super::query::validate_exclusion(&queries,meaning.get("excludedBinding")).is_ok();
+    if admitted{queries}else{vec![]}
+}
+
 fn render_atom(a:&Atom,memory:u64,c:&AtomicBool,budget:&mut usize)->R<String>{
  if *budget>0&&a.validate(true).is_ok()&&(1..=2).contains(&a.arguments.len())&&!a.predicate.contains(':')&&!a.predicate.starts_with("event_"){
   *budget-=1;let model=match control_language_structure::embedded::model(memory){Ok(m)=>Some(m),Err(e)if e.starts_with("E_CANCELLED")=>return Err(e),Err(_)=>None};
@@ -243,6 +271,9 @@ fn reading_pin(readings:&[Value])->R<String>{
 }
 impl Cursor{
     pub(super) fn new(readings:&[Value])->R<Self>{Ok(Self{schema:"asterion.control.original-source-argument-cursor/1".into(),original_reading_pin:reading_pin(readings)?,state:None,origins:BTreeMap::new(),row:0,atom:0,facts:vec![],rules:vec![],retained_bytes:0,closure_ready:false,verification:None,proof_receipt:None,original_query_reading:None,original_query_checkpoint:None,original_query_projection:None,original_query_answer:None,projection:ProjectionCursor::default()})}
+    pub(super) fn retain_original_query_reading(&mut self,reading:Value){
+        if self.original_query_reading.is_none(){self.original_query_reading=Some(reading);}
+    }
     pub(super) fn validate(&self,readings:&[Value])->R<()>{
         if self.schema!="asterion.control.original-source-argument-cursor/1"||self.original_reading_pin!=reading_pin(readings)?||self.row>readings.len(){return Err("E_REVISION: original argument proof source changed".into());}
         if let Some(state)=&self.state{state.validate_resume()?;}
@@ -322,7 +353,7 @@ pub(super) fn advance(cursor:&mut Cursor,readings:&[Value],request:&Value,memory
             // question: use the same native semantic interpretation as an
             // ordinary document interaction, once per current original.
             let charge=(objective.chars().count()as u64).saturating_mul(64).max(64);
-            let need=control_language_structure::embedded::required_memory();
+            let need=original_query_memory(request,available)?;
             if *work<charge||available<need{return Ok((None,Some(json!({"kind":if available<need{"memory"}else{"renewable-work-grant"},"minimumMemoryBytes":held.saturating_add(need),"minimumWork":charge,"actualOriginalVerifiedArgumentClosureRetained":true}))));}
             *work-=charge;
             let bootstrap=super::super::super::language::execute_cancelable(&json!({"operation":"cognition.language.bootstrap"}),c)?;
@@ -339,13 +370,8 @@ pub(super) fn advance(cursor:&mut Cursor,readings:&[Value],request:&Value,memory
     // Only the native query engine's explicit conjunction and exclusion
     // semantics are projected here. Uncompiled operators stay unresolved.
     let meaning=&reading["meaning"];
-    let queries=decode::<Vec<Atom>>(&meaning["atoms"],"exact research question").unwrap_or_default();
-    let admitted=reading["actualSource"]==request["objectiveSource"]&&reading["sharedStructuralInterpreter"]==true&&reading["actualCompleteOriginalSourceReading"]==true&&reading["externalEffectsAuthorized"]==false&&meaning["act"]=="query"&&
-        meaning["coordination"].as_str().is_none_or(|v|v=="conjunction")&&
-        !meaning["sourceTypedAnswerConstraint"].is_object()&&!meaning["sourceTypedAnswerConstraints"].is_array()&&
-        !queries.is_empty()&&queries.iter().all(|q|q.validate(false).is_ok()&&!q.predicate.starts_with("event_")&&!q.arguments.iter().any(|a|a.get("proposition").is_some()))&&
-        super::super::query::validate_exclusion(&queries,meaning.get("excludedBinding")).is_ok();
-    if admitted{
+    let queries=original_query_atoms(reading,&request["objectiveSource"]);
+    if !queries.is_empty(){
         let query_memory=available.saturating_sub(super::super::serialized_extent(reading)?.saturating_mul(8));
         if query_memory==0||*work==0{return Ok((None,Some(json!({"kind":if query_memory==0{"memory"}else{"renewable-work-grant"},"minimumMemoryBytes":memory.saturating_mul(2),"minimumWork":1,"actualOriginalQueryReadingRetained":true}))));}
         if cursor.original_query_answer.is_none(){
