@@ -164,22 +164,82 @@ fn derive(s:&Interaction,grant:&Value,budget:u64,c:&AtomicBool,blocker:&mut Valu
 /// Native authored source sections are directly copied from actual
 /// source-bound response evidence when no independently synthesized long
 /// form already exists. This creates a draft, not a new factual assertion.
+fn publication_evidence(a:&Value)->bool{
+ super::objective_executive::actual_research_source_evidence(a)||a["actualOriginalDocumentNativeQueryProof"]["actualAttributedQueryProofEstablished"]==true||
+ a["actualOriginalSourceObligationOutcomeLedger"]["actualOriginalSourceObligationOutcomes"].as_array().is_some_and(|r|r.iter().any(|o|o["originalEvidenceDigests"].as_array().is_some_and(|v|!v.is_empty())))||
+ a["actualOriginalPassages"].as_array().is_some_and(|v|!v.is_empty())||a["argumentPlan"]["claims"].as_array().is_some_and(|v|!v.is_empty())||a["formalEntailment"].is_object()
+}
+fn publication_span(text:&str,v:&Value)->Option<[usize;2]>{let a=usize::try_from(v[0].as_u64()?).ok()?;let b=usize::try_from(v[1].as_u64()?).ok()?;(a<b&&text.get(a..b).is_some()).then_some([a,b])}
+/// Layout follows the actual separately interpreted and evidenced source
+/// objectives rather than a single heading containing the owner's prompt.
+/// Every paragraph remains the exact native surface of its original scope.
+/// This is a draft organization, not independent validation of its claims.
+fn scoped_publication_content(s:&Interaction)->Result<(Vec<Value>,Vec<Value>),String>{
+ let hash=|v:&str|asterion_store::persistence::hash(v.as_bytes());
+ type Group=Vec<(String,Value)>;
+ let mut groups=BTreeMap::<[usize;2],Group>::new();
+ let mut pending=vec![(&s.answers,[0,s.text.len()])];
+ while let Some((a,[base,end]))=pending.pop(){
+    let Some(local)=s.text.get(base..end)else{continue;};
+    let ledger=&a["actualOriginalSourceObligationOutcomeLedger"];
+    let rows=&a["actualNativeUnifiedSceneOrdinaryReasoning"]["actualIndependentSourceObligationAnswers"];
+    if ledger["schema"]=="asterion.control.native-original-source-obligation-outcomes/1"&&ledger["actualOriginalObjectiveSource"]==s.source&&ledger["actualOriginalObjectiveSha256"]==hash(local){
+        for o in ledger["actualOriginalSourceObligationOutcomes"].as_array().into_iter().flatten(){
+            if !matches!(o["state"].as_str(),Some("fulfilled"|"conditional"))||o["originalEvidenceDigests"].as_array().is_none_or(|v|v.is_empty()){continue;}
+            let Some([start,stop])=publication_span(local,&o["originalSpan"])else{continue;};let raw=&local[start..stop];
+            if o["originalClauseSha256"]!=hash(raw){continue;}
+            for index in o["proofRowIndices"].as_array().into_iter().flatten().filter_map(Value::as_u64).filter_map(|n|usize::try_from(n).ok()){
+                let Some(row)=rows.as_array().and_then(|r|r.get(index))else{continue;};
+                if publication_span(local,&row["actualOriginalObjectiveSpan"])!=Some([start,stop])||row["actualOriginalObjectiveClause"]!=raw||row["actualOriginalObjectiveClauseSha256"]!=hash(raw)||!matches!(row["actualSourceObligationState"].as_str(),Some("source-qualified"|"conditional-source-joint-binding"|"conditional-source-contextual-explanation"|"conditional-source-counterfactual"|"conditional-common-native-source-proof")){continue;}
+                let Some(text)=row["answerText"].as_str().filter(|v|!v.trim().is_empty())else{continue;};
+                groups.entry([base+start,base+stop]).or_default().push((text.to_owned(),json!({"actualOriginalScope":[base+start,base+stop],"actualOriginalClauseSha256":hash(raw),"actualExactNativeParagraphSha256":hash(text),"actualSourceOutcomeState":o["state"],"actualOriginalEvidenceDigests":o["originalEvidenceDigests"],"actualOriginalProducerRowDigest":digest("control.publication.native-source-row",row)?,"sourceTruthIndependentlyEstablished":false})));
+            }
+        }
+    }
+    for field in ["actualOriginalScopedContributions","actualPriorOriginalSourceContributions","originalWholeObjectiveContribution","actualPriorObjectiveContribution"]{
+        let value=&a[field];let branches:Vec<&Value>=if let Some(v)=value.as_array(){v.iter().collect()}else if value.is_object(){vec![value]}else{vec![]};
+        for branch in branches{
+            let scope=if branch["originalScope"].is_null(){Some([0,s.text.len()])}else{publication_span(&s.text,&branch["originalScope"])};
+            let Some([start,stop])=scope else{continue;};let raw=&s.text[start..stop];
+            if branch["actualOriginalSource"]!=s.source||branch["actualOriginalScopeSha256"]!=hash(raw)||!branch["answers"].is_object(){continue;}
+            pending.push((&branch["answers"],[start,stop]));
+            if [start,stop]==[0,s.text.len()]||branch["actualLocalProofComplete"]!=true&&!publication_evidence(&branch["answers"]){continue;}
+            for (i,response) in branch["responses"].as_array().into_iter().flatten().enumerate(){
+                let Some(text)=response["text"].as_str().filter(|v|!v.trim().is_empty())else{continue;};let pin=digest("control.publication.original-scoped-result",&branch["answers"])?;
+                groups.entry([start,stop]).or_default().push((text.to_owned(),json!({"actualOriginalScope":[start,stop],"actualOriginalClauseSha256":hash(raw),"actualExactNativeParagraphSha256":hash(text),"actualNativeResponseOrdinal":i,"actualOriginalScopeResultDigest":pin,"actualSourceOutcomeState":if branch["actualLocalProofComplete"]==true{"fulfilled-source-scope"}else{"conditional-source-scope"}})));
+            }
+        }
+    }
+ let mut sections=Vec::new();let mut trace=Vec::new();let mut seen=BTreeSet::new();
+ for ([start,end],rows) in groups{
+    let raw=&s.text[start..end];let mut paragraphs=Vec::new();let mut items=Vec::new();
+    for (text,proof) in rows{if seen.insert(([start,end],hash(&text))){paragraphs.push(json!(text));items.push(proof);}}
+    if !paragraphs.is_empty(){let index=sections.len();sections.push(json!({"title":raw,"paragraphs":paragraphs}));trace.push(json!({"sectionOrdinal":index,"actualOriginalTitleScope":[start,end],"actualOriginalTitleSha256":hash(raw),"actualOriginalParagraphWitnesses":items}));}
+ }
+ Ok((sections,trace))
+}
 fn prepare_source_content(s:&mut Interaction)->Result<bool,String>{
     if s.answers["sections"].as_array().is_some_and(|v|!v.is_empty())&&s.answers["actualEvidenceClosureVerified"]==true{return Ok(true);}
-    let actual=super::objective_executive::evidence_contributions(s).into_iter().any(|a|
-        super::objective_executive::actual_research_source_evidence(a)||a["actualOriginalDocumentNativeQueryProof"]["actualAttributedQueryProofEstablished"]==true||
-        a["actualOriginalSourceObligationOutcomeLedger"]["actualOriginalSourceObligationOutcomes"].as_array().is_some_and(|r|r.iter().any(|o|o["originalEvidenceDigests"].as_array().is_some_and(|v|!v.is_empty())))||
-        a["actualOriginalPassages"].as_array().is_some_and(|v|!v.is_empty())||
-        a["argumentPlan"]["claims"].as_array().is_some_and(|v|!v.is_empty())||
-        a["formalEntailment"].is_object());
+    let actual=super::objective_executive::local_proof_complete(s)||super::objective_executive::evidence_contributions(s).into_iter().any(publication_evidence);
     if !actual{return Ok(false);}
-    let mut paragraphs=Vec::new();let mut original=Vec::new();
-    for (i,row)in s.responses.iter().enumerate(){if let Some(text)=row["text"].as_str().filter(|v|!v.trim().is_empty()){paragraphs.push(json!(text));original.push(json!({"responseOrdinal":i,"exactTextSha256":asterion_store::persistence::hash(text.as_bytes()),"actualOriginalText":text,"originalNativeResponseBasis":row["basis"]}));}}
-    if paragraphs.is_empty(){return Ok(false);}
-    let section=json!({"title":s.text,"paragraphs":paragraphs});let proof=digest("control.publication-original-native-content-evidence",&s.answers)?;
-    let report=digest("control.publication-exact-original-draft-content",&json!([s.source,s.text,section,proof]))?;
-    s.answers["sections"]=json!([section]);s.answers["reportDigest"]=json!(report);
-    s.answers["actualPublicationContentBasis"]=json!({"actualOriginalNativeAnswerEvidenceDigest":proof,"originalNativeResponseTraceVerified":true,"exactOriginalResponseTrace":original,"actualDraftScopeNotIndependentObjectiveFulfillment":true,"externalEffectsAuthorized":false});
+    let(mut sections,mut scope_trace)=scoped_publication_content(s)?;
+    let mut paragraphs=Vec::new();let mut original=Vec::new();let already=sections.iter().flat_map(|r|r["paragraphs"].as_array().into_iter().flatten().filter_map(Value::as_str)).map(str::to_owned).collect::<BTreeSet<_>>();
+    for (i,row)in s.responses.iter().enumerate(){if let Some(text)=row["text"].as_str().filter(|v|!v.trim().is_empty()){
+        original.push(json!({"responseOrdinal":i,"exactTextSha256":asterion_store::persistence::hash(text.as_bytes()),"actualOriginalText":text,"originalNativeResponseBasis":row["basis"]}));
+        if sections.is_empty()||!already.contains(text){paragraphs.push(json!(text));}
+    }}
+    let mut complete=Vec::new();
+    if !paragraphs.is_empty(){
+        let heading=match s.language.as_str(){"fr"=>"Synthèse et contexte des sources","de"=>"Zusammenfassung und Quellenkontext","ja"=>"概要と情報源の背景",_=>"Summary and source context"};
+        complete.push(json!({"title":heading,"paragraphs":paragraphs}));
+        for row in &mut scope_trace{if let Some(index)=row["sectionOrdinal"].as_u64(){row["sectionOrdinal"]=json!(index.saturating_add(1));}}
+    }
+    complete.append(&mut sections);
+    if complete.is_empty(){return Ok(false);}
+    let proof=digest("control.publication-original-native-content-evidence",&s.answers)?;
+    let report=digest("control.publication-exact-original-draft-content",&json!([s.source,s.text,complete,proof,scope_trace]))?;
+    s.answers["sections"]=json!(complete);s.answers["reportDigest"]=json!(report);
+    s.answers["actualPublicationContentBasis"]=json!({"actualOriginalNativeAnswerEvidenceDigest":proof,"originalNativeResponseTraceVerified":true,"exactOriginalResponseTrace":original,"actualOriginalScopeSectionWitnesses":scope_trace,"actualOriginalScopeSectionsFromNativeProofRatherThanPromptTemplate":!scope_trace.is_empty(),"actualDraftScopeNotIndependentObjectiveFulfillment":true,"externalEffectsAuthorized":false});
     Ok(true)
 }
 fn extent(sections:&[Value])->Option<(u64,u64)>{
