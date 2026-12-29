@@ -817,7 +817,7 @@ fn document_open_reading_inner(text:&str,source:&str,model:&Value,knowledge:Opti
  if language!="en"{
    let reading=dialogue::document_foreign_reading(&temporary,text,language,&identity,source,want_query,memory,cancel)?;
    if reading.is_some(){*completed=true;return Ok(reading);}
-   if !want_query&&knowledge.is_none(){if let Some(pack)=control_language_structure::multilingual_pack::get(language,memory/2)?{let graph=control_language_structure::analyze(&pack.model,text,memory,cancel)?;let lattice=control_language_structure::joint_structure::analyze_hypotheses(&pack.model,text,6,8,memory/4,cancel)?;let reading=source_document_attributed_scope::acquire(text,source,&pack.model,&graph,&lattice,memory/4,cancel)?;*completed=reading.is_some();return Ok(reading);}}
+   if !want_query&&knowledge.is_none(){if let Some(pack)=control_language_structure::multilingual_pack::get(language,memory/2)?{let graph=control_language_structure::analyze(&pack.model,text,memory,cancel)?;let lattice=control_language_structure::joint_structure::analyze_hypotheses(&pack.model,text,6,8,memory/4,cancel)?;if let Some(frame)=source_document_native_relation::acquire_nary(text,source,&pack.model,&graph,&lattice,cancel)?{*completed=frame["actualCompleteOriginalSourceReading"]==true;return Ok(Some(frame));}let reading=source_document_attributed_scope::acquire(text,source,&pack.model,&graph,&lattice,memory/4,cancel)?;*completed=reading.is_some();return Ok(reading);}}
    return Ok(None);
  }
  // In a document a conditional is attributed source evidence, never a
@@ -835,6 +835,7 @@ fn document_open_reading_inner(text:&str,source:&str,model:&Value,knowledge:Opti
  let structure=control_language_structure::embedded::model(memory)?;
  let graph=control_language_structure::analyze(structure,text,memory,cancel)?;
  let lattice=control_language_structure::joint_structure::analyze_hypotheses(structure,text,6,8,memory/4,cancel)?;
+ if !want_query&&knowledge.is_none(){if let Some(frame)=source_document_native_relation::acquire_nary(text,source,structure,&graph,&lattice,cancel)?{if frame["actualCompleteOriginalSourceReading"]==true{*completed=true;return Ok(Some(frame));}}}
  let recovered=open_dialogue::recover(&mut temporary,structure,&graph,&lattice,memory,cancel)?;
  *completed=temporary.pending.is_none()&&temporary.blocker.is_null();
  let act=temporary.meaning["act"].as_str().unwrap_or("");

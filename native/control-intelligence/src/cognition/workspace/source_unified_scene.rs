@@ -328,18 +328,25 @@ fn admitted_scene(s:&Interaction,g:&Graph,goal:&Value,objective:&str,grant:&Valu
  Ok((scene,revision,multimodal,auditory))
 }
 fn same_raster(o:&Occurrence,pin:&str,scope:&str)->bool{matches!(&o.scope,Scope::Raster{pin:p,coordinates:k} if p==pin&&k==scope)}
+fn original_source_statement_group(st:&Value,pin:&str,scope:&str,pred:&str)->String{
+ let digest=fingerprint(&(pin,scope,pred,&st["actualExactOriginalSourceStatementAcquisitionPin"],&st["actualOriginalSourceStatement"],&st["nativeSourceSubject"],&st["nativeSourceObject"]));
+ if st["actualBinarySourceLocalizationOfOriginalEventFrameOnly"]==true{
+  format!("native-source-event-localization-{}:{digest}",if st["actualOriginalTextIsRecognitionCandidate"]==true{"candidate"}else{"anchor"})
+ }else{format!("native-original-source-statement:{digest}")}
+}
 fn semantic_constraints(scene:&mut Scene,s:&Interaction,goal:&Value,c:&AtomicBool)->Result<(),String>{
  let facts=Facts::new(s);let context=&goal["actualPerceptualNativeSemanticPropositionContext"];
  let mut proposals=Vec::new();
  for r in context["actualConditionalNativeSourcePropositionRoleBindings"].as_array().into_iter().flatten(){let p=&r["actualConditionallyBoundSourceParticipantRoleRelationWitness"];let st=&r["actualOriginalSourceNativeStatement"];
   let(Some(a),Some(b),Some(pin),Some(scope),Some(pred),Some(root),Some(fact))=(p["actualFirstSourceRoleNode"].as_str(),p["actualSecondSourceRoleNode"].as_str(),p["actualSharedOriginalRasterSha256"].as_str(),p["actualSharedSourceCoordinateScope"].as_str(),st["nativeSourcePredicate"].as_str(),st["actualOriginalSourceRoot"].as_str(),st["actualOriginalSourceWitnessFactId"].as_str())else{continue;};
   let refs=facts.refs([fact.into()],&BTreeSet::from([root.into()]));if refs.is_empty(){continue;}
-  proposals.push((a,b,pin,scope,pred,st["nativeSourceNegativePolarity"]==true,refs,None,if st["actualOriginalTextIsRecognitionCandidate"]==true{Status::Conditional}else{Status::Attributed}));
+  let group=original_source_statement_group(st,pin,scope,pred);
+  proposals.push((a,b,pin,scope,pred,st["nativeSourceNegativePolarity"]==true,refs,None,if st["actualOriginalTextIsRecognitionCandidate"]==true||st["actualBinarySourceLocalizationOfOriginalEventFrameOnly"]==true{Status::Conditional}else{Status::Attributed},Some(group)));
  }
  for r in context["conditionalPreviouslyQualifiedNativeSourceRelationTransfer"].as_array().into_iter().flatten(){if r["actualPriorSourceReferencesRevalidated"]!=true{continue;}let(Some(pin),Some(scope),Some(pred),Some(id))=(r["actualCurrentOriginalSourceRasterSha256"].as_str(),r["actualCurrentSourceCoordinateScope"].as_str(),r["nativeSourcePredicate"].as_str(),r["actualPriorQualifiedSourceRelationHypothesisId"].as_str())else{continue;};
-  for a in r["conditionalNativeSourcePropositionRoleBindings"].as_array().into_iter().flatten().take(6){let(Some(x),Some(y))=(a["conditionalSubjectSourceRoleNode"].as_str(),a["conditionalObjectSourceRoleNode"].as_str())else{continue;};proposals.push((x,y,pin,scope,pred,false,vec![],Some(id.to_owned()),Status::Conditional));}
+  for a in r["conditionalNativeSourcePropositionRoleBindings"].as_array().into_iter().flatten().take(6){let(Some(x),Some(y))=(a["conditionalSubjectSourceRoleNode"].as_str(),a["conditionalObjectSourceRoleNode"].as_str())else{continue;};proposals.push((x,y,pin,scope,pred,false,vec![],Some(id.to_owned()),Status::Conditional,None));}
  }
- for (a,b,pin,scope,pred,negative,mut refs,prior,status)in proposals{stop(c)?;let ids=scene.by_node.get(a).cloned().unwrap_or_default();let js=scene.by_node.get(b).cloned().unwrap_or_default();
+ for (a,b,pin,scope,pred,negative,mut refs,prior,status,source_group)in proposals{stop(c)?;let ids=scene.by_node.get(a).cloned().unwrap_or_default();let js=scene.by_node.get(b).cloned().unwrap_or_default();
   for i in ids.iter().take(4){for j in js.iter().take(4){let x=&scene.occurrences[i];let y=&scene.occurrences[j];if !same_raster(x,pin,scope)||!same_raster(y,pin,scope)||i==j{continue;}let mut rr=refs.clone();rr.extend(x.source_facts.clone());rr.extend(y.source_facts.clone());rr.sort();rr.dedup();
    // Only exact semantic spatial predicates can be checked against a
    // source-plane relation; arbitrary action predicates remain hypotheses.
@@ -348,7 +355,7 @@ fn semantic_constraints(scene:&mut Scene,s:&Interaction,goal:&Value,c:&AtomicBoo
    for rel in scene.relations.values().filter(|z|z.status==Status::Measured&&((z.from==*u&&z.to==*v)||(z.from==*v&&z.to==*u))){let Some(k)=expected else{continue;};let match_direction=rel.from==*u&&rel.to==*v||matches!(k,RelationKind::Overlaps|RelationKind::Disjoint);let agrees=rel.relation==k&&match_direction;let contradicts=(rel.relation==k&&!match_direction)||(k==RelationKind::Overlaps&&rel.relation==RelationKind::Disjoint)||(k==RelationKind::Disjoint&&rel.relation==RelationKind::Overlaps);
     if (agrees&&!negative)||(contradicts&&negative){support.push(rel.id.clone());}else if (contradicts&&!negative)||(agrees&&negative){counter.push(rel.id.clone());}
    }
-   let group=fingerprint(&(pin,scope,pred));let id=fingerprint(&(i,j,pred,negative,&rr,&prior));scene.hypotheses.push(SemanticHypothesis{id,subjects:vec![i.clone(),j.clone()],predicate:pred.into(),negative,status,source_facts:rr,support_relations:support,counter_relations:counter,conditional_reference_relations:vec![],model_source_evidence_relations:vec![],alternative_group:group,prior_transfer_id:prior.clone()});
+   let group=source_group.clone().unwrap_or_else(||fingerprint(&(pin,scope,pred,&prior)));let id=fingerprint(&(i,j,pred,negative,&rr,&prior,&group));scene.hypotheses.push(SemanticHypothesis{id,subjects:vec![i.clone(),j.clone()],predicate:pred.into(),negative,status,source_facts:rr,support_relations:support,counter_relations:counter,conditional_reference_relations:vec![],model_source_evidence_relations:vec![],alternative_group:group,prior_transfer_id:prior.clone()});
   }}
   refs.clear();
  }
