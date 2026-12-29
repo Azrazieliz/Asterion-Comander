@@ -198,15 +198,31 @@ impl Synthesizer {
     /// then apply exact semantic clause pacing and relative focus. The same
     /// synthesis sample clock remains continuous across all phrases.
     pub(super) fn with_dialogue_expression(mut plan:PronunciationPlan,rate:u32,expression:&super::source_dialogue_expression::ExpressionPlan)->Result<Self,String>{
-        // Only a source-token boundary identified by the joint semantic
-        // planner can introduce a breath pause. Preserve every lexical
-        // phone and its original source span (including multilingual ones).
-        for p in expression.phrases.iter().filter(|p|p.breath_boundary).rev(){
-            let at=p.b;let Some(i)=plan.units.iter().position(|u|u.source_start_byte>=at)else{continue;};if i==0{continue;}
-            if plan.units[i-1].source_end_byte>at||plan.units[i].source_start_byte<at{continue;}
-            if plan.units[i-1].phone==Phone::Pause{plan.units[i-1].duration_ms=plan.units[i-1].duration_ms.max(p.pause);}else if plan.units[i].phone==Phone::Pause{plan.units[i].duration_ms=plan.units[i].duration_ms.max(p.pause);}else{
-                let language=plan.units[i-1].language;plan.units.insert(i,super::pronunciation::SpeechUnit{phone:Phone::Pause,duration_ms:p.pause,pitch_scale:1.,end_pitch_scale:1.,source_start_byte:at,source_end_byte:at,language});
+        // Boundary silence belongs to an exact existing source pause, not
+        // to lexical phonemes. A previous max(existing,target) made source
+        // cadence unable to shorten the generic 240 ms punctuation pause;
+        // repeated punctuation could impose several complete pauses. Allocate
+        // one native phrase silence across the exact trailing punctuation
+        // cluster while retaining each original token's source extent.
+        let punctuation=plan.tokens.iter().filter(|t|t.punctuation).map(|t|(t.source_start_byte,t.source_end_byte)).collect::<std::collections::BTreeSet<_>>();
+        for p in expression.phrases.iter().rev(){
+            let at=p.b;let end=plan.units.partition_point(|u|u.source_start_byte<at);let mut first=end;
+            while first>0{let u=&plan.units[first-1];if u.phone!=Phone::Pause||u.source_start_byte<p.a||u.source_end_byte>at||!punctuation.contains(&(u.source_start_byte,u.source_end_byte)){break;}first-=1;}
+            if first<end{
+                let last=plan.units[end-1].source_end_byte;if plan.original_text.get(last..at).is_none_or(|t|!t.chars().all(char::is_whitespace)){continue;}
+                // Keep a minimum clear prosodic boundary. The original
+                // punctuation extents and all lexical/word pauses survive;
+                // only the punctuation-cluster silence is redistributed.
+                let count=(end-first)as u32;let floor=if p.boundary=="continuation"{40}else{70};let total=p.pause.max(floor).max(count);
+                for (i,u) in plan.units[first..end].iter_mut().enumerate(){u.duration_ms=if i+1==count as usize{1+total.saturating_sub(count)}else{1};}
+                continue;
             }
+            // Breath and paragraph boundaries without corresponding source
+            // punctuation may insert silence only between actual source
+            // tokens. Never split one language's lexical phone sequence.
+            if !matches!(p.boundary.as_str(),"breath"|"paragraph")||end==0||end==plan.units.len(){continue;}
+            if plan.units[end-1].source_end_byte>at||plan.units[end].source_start_byte<at{continue;}
+            let language=plan.units[end-1].language;plan.units.insert(end,super::pronunciation::SpeechUnit{phone:Phone::Pause,duration_ms:p.pause,pitch_scale:1.,end_pitch_scale:1.,source_start_byte:at,source_end_byte:at,language});
         }
         for u in &mut plan.units{
             let a=u.source_start_byte;let b=u.source_end_byte;let mut emphasis=expression.accent(a,b);
@@ -215,11 +231,7 @@ impl Synthesizer {
                 // discourse focus, not a reason to stress every phoneme.
                 if let Some(index)=expression.accent_index(a,b){let q=&expression.accents[index];let ratio=(q.b-q.a)as f64/(p.b-p.a).max(1)as f64;emphasis*=1.-0.65*ratio.min(1.);}
 
-                if u.phone==Phone::Pause{
-                    // Respect pronunciation-provided separation, lengthen
-                    // only an already admitted phrase-ending silence.
-                    if b>=p.b.saturating_sub(1){u.duration_ms=u.duration_ms.max(p.pause).min(300);}
-                }else{u.duration_ms=((u.duration_ms as f64)*p.duration*(1.+emphasis*0.65)).round().clamp(1.,10000.)as u32;}
+                if u.phone!=Phone::Pause{u.duration_ms=((u.duration_ms as f64)*p.duration*(1.+emphasis*0.65)).round().clamp(1.,10000.)as u32;}
             }
         }
         let mut synth=Self::new(plan,rate)?;
@@ -249,7 +261,7 @@ impl Synthesizer {
                 }else{(0.,0.)}
             }else{(0.,0.)};
             let t=&mut synth.trajectories[i];
-            let pitch=|base:f64,pos:f64,accent:f64|{let relative=1.+(base-1.)*p.pitch_range;(relative*(1.+p.pitch_range*(contour(pos)+accent))).clamp(0.70,1.42)};
+            let pitch=|base:f64,pos:f64,accent:f64|{let relative=1.+(base-1.)*p.pitch_range;let register=p.register[0]+(p.register[1]-p.register[0])*pos;(relative*register*(1.+p.pitch_range*(contour(pos)+accent))).clamp(0.70,1.42)};
             t.pitch[0]=pitch(t.pitch[0],x,a);t.pitch[1]=pitch(t.pitch[1],y,b);
             t.gain[0]=(t.gain[0]*p.gain_scale*(1.+a*0.65)).clamp(0.45,1.25);t.gain[1]=(t.gain[1]*p.gain_scale*(1.+b*0.65)).clamp(0.45,1.25);
             t.air[0]=(t.air[0]*p.air_scale).clamp(0.005,0.12);t.air[1]=(t.air[1]*p.air_scale).clamp(0.005,0.12);
@@ -268,15 +280,20 @@ impl Synthesizer {
         }
     }
     pub(super) fn dialogue_expression_timing(&self,expression:&super::source_dialogue_expression::ExpressionPlan)->serde_json::Value{
-        let mut phrases=vec![None::<(u64,u64)>;expression.phrases.len()];let mut accents=vec![None::<(u64,u64)>;expression.accents.len()];
+        let mut phrases=vec![None::<(u64,u64)>;expression.phrases.len()];let mut accents=vec![None::<(u64,u64)>;expression.accents.len()];let mut boundary_silence=vec![0u64;expression.phrases.len()];
+        let punctuation=self.plan.tokens.iter().filter(|t|t.punctuation).map(|t|(t.source_start_byte,t.source_end_byte)).collect::<std::collections::BTreeSet<_>>();
         let merge=|extent:&mut Option<(u64,u64)>,sample:(u64,u64)|{*extent=Some((*extent).map_or(sample,|(a,b)|(a.min(sample.0),b.max(sample.1))));};
-        for(i,u)in self.plan.units.iter().enumerate(){if u.phone==Phone::Pause{continue;}
+        for(i,u)in self.plan.units.iter().enumerate(){if u.phone==Phone::Pause{
+            let a=u.source_start_byte;let b=u.source_end_byte;let frames=self.extents[i].1-self.extents[i].0;
+            let j=if a==b{expression.phrases.iter().position(|p|p.b==a&&matches!(p.boundary.as_str(),"breath"|"paragraph"))}else if punctuation.contains(&(a,b)){expression.phrase_index(a,b)}else{None};
+            if let Some(j)=j{let p=&expression.phrases[j];if a==b||self.plan.original_text.get(b..p.b).is_some_and(|t|t.chars().all(|c|c.is_whitespace()||!c.is_alphanumeric())){boundary_silence[j]=boundary_silence[j].saturating_add(frames);}}
+            continue;}
             if let Some(j)=expression.phrase_index(u.source_start_byte,u.source_end_byte){merge(&mut phrases[j],self.extents[i]);}
             if let Some(j)=expression.accent_index(u.source_start_byte,u.source_end_byte){merge(&mut accents[j],self.extents[i]);}
         }
         let mut rows=Vec::new();let mut appraisal=0usize;let mut preference=0usize;
-        for(p,extent)in expression.phrases.iter().zip(phrases){if let Some((a,b))=extent{
-            appraisal+=usize::from(p.appraisal_applied);preference+=usize::from(p.owner_speech_preference_applied);rows.push(serde_json::json!({"actualSourceStartByte":p.a,"actualSourceEndByte":p.b,"actualPlannedFirstPcmFrame":a,"actualPlannedEndExclusivePcmFrame":b,"conditionalSemanticPhraseContour":p.contour,"actualSourceCognitiveAppraisalApplied":p.appraisal_applied,"actualSourceSpeechPreferenceApplied":p.owner_speech_preference_applied,"actualPlannedRelativeDurationScale":p.duration,"actualPlannedRelativeGainScale":p.gain_scale,"actualPlannedRelativePitchExcursionScale":p.pitch_range}));
+        for(i,(p,extent))in expression.phrases.iter().zip(phrases).enumerate(){if let Some((a,b))=extent{
+            appraisal+=usize::from(p.appraisal_applied);preference+=usize::from(p.owner_speech_preference_applied);rows.push(serde_json::json!({"actualSourceStartByte":p.a,"actualSourceEndByte":p.b,"actualPlannedFirstPcmFrame":a,"actualPlannedEndExclusivePcmFrame":b,"conditionalSemanticPhraseContour":p.contour,"actualSourceCognitiveAppraisalApplied":p.appraisal_applied,"actualSourceDiscourseRegisterApplied":p.discourse_register_applied,"actualSourceDiscourseRegister":p.register,"actualSourceSpeechPreferenceApplied":p.owner_speech_preference_applied,"actualPlannedBoundarySilenceFrames":boundary_silence[i],"actualSemanticBoundarySilenceTargetMs":p.pause,"actualPlannedRelativeDurationScale":p.duration,"actualPlannedRelativeGainScale":p.gain_scale,"actualPlannedRelativePitchExcursionScale":p.pitch_range}));
         }}
         let mut focus=Vec::new();for(p,extent)in expression.accents.iter().zip(accents){if let Some((a,b))=extent{focus.push(serde_json::json!({"actualSourceStartByte":p.a,"actualSourceEndByte":p.b,"actualPlannedFirstPcmFrame":a,"actualPlannedEndExclusivePcmFrame":b}));}}
         serde_json::json!({"schema":"asterion.control.native-expression-phrase-clock/1","actualExpressionReceiptSha256":expression.receipt_sha,"actualSpeakableTextSha256":super::scorer::sha256(self.plan.original_text.as_bytes()),"actualOutputSampleRateHz":self.sample_rate(),"actualOutputTotalPcmFrames":self.total_samples(),"actualAppliedSemanticPhraseCount":rows.len(),"actualAppliedMeaningFocusCount":focus.len(),"actualSourceCognitiveAppraisalPhraseCount":appraisal,"actualSourceSpeechPreferenceAdjustedPhraseCount":preference,"actualPlannedPhrasePcmExtents":rows,"actualPlannedMeaningFocusPcmExtents":focus,"actualExpressionTrajectoryUsesSynthesizedSampleClock":true,"actualPlaybackOrSpeechComprehensionEstablished":false})

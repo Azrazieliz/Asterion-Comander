@@ -20,7 +20,7 @@ fn paths(value:&Value,p:&str,out:&mut BTreeSet<String>,work:&mut u64,c:&AtomicBo
 pub(super) struct Column{pub path:String,pub descriptor:String}
 pub(super) struct Problem{
  pub columns:Vec<Column>,pub clauses:Vec<BTreeSet<usize>>,pub conflict_groups:usize,pub known:usize,pub missing:usize,pub observation_gap:bool,pub indistinguishable:bool,pub identity:String,
- groups:BTreeMap<String,Vec<usize>>,
+ groups:BTreeMap<String,Vec<usize>>,base_roles:Vec<String>,
 }
 /// Input-side role descriptions capture how a variable behaves within the
 /// incumbent representation, independent of concrete values or field names.
@@ -50,23 +50,20 @@ pub(super) fn problem(src:&Source,step:&Step,work:&mut u64,memory:u64,construct:
  }}if conflict{conflict_groups+=1;}}
  let mut clauses=clauses.into_iter().collect::<Vec<_>>();clauses.sort_by_key(|r|(r.len(),r.clone()));let mut minimal=Vec::<BTreeSet<usize>>::new();for clause in clauses{if !minimal.iter().any(|old|old.is_subset(&clause)){minimal.push(clause);}}
  let identity=hash(&json!([src.key,src.scope,step.rule,step.input,step.output,columns.iter().map(|r|json!([r.path,r.descriptor])).collect::<Vec<_>>(),minimal,known,missing,conflict_groups,indistinguishable]).to_string());
- Ok(Problem{columns,clauses:minimal,conflict_groups,known,missing,observation_gap,indistinguishable,identity,groups})
+ Ok(Problem{columns,clauses:minimal,conflict_groups,known,missing,observation_gap,indistinguishable,identity,groups,base_roles:step.input.clone()})
 }
 /// A role-set descriptor is a value-free multiset plus an interaction
 /// topology. Pairwise asymmetry distinguishes coordinates that merely
 /// repeat the same variable from independently varying contextual roles.
 pub(super) fn specification(src:&Source,problem:&Problem,selected:&BTreeSet<usize>)->Option<Value>{
+ let extra=selected.iter().map(|i|problem.columns.get(*i).map(|p|p.path.clone())).collect::<Option<Vec<_>>>()?;
+ let rows=problem.groups.values().flatten().map(|i|&src.rows[*i]).collect::<Vec<_>>();
+ // Group identities already encode the incumbent's exact current input
+ // roles. Recover those from the original row grouping without choosing
+ // arbitrary lookalike fields, using the same shared productive descriptor.
+ let spec=crate::cognition::goal_competence_acquisition::native_context_coordinate_spec(&rows,&problem.base_roles,&extra)?;
  let mut members=selected.iter().map(|i|problem.columns.get(*i).map(|p|p.descriptor.clone())).collect::<Option<Vec<_>>>()?;members.sort();
- let mut relations=Vec::new();let rows=problem.groups.values().flatten().copied().collect::<Vec<_>>();
- for(i,a)in selected.iter().enumerate(){for b in selected.iter().skip(i+1){let x=&problem.columns[*a];let y=&problem.columns[*b];if overlap(&x.path,&y.path){return None;}
-  let mut xy=BTreeMap::<String,BTreeSet<String>>::new();let mut yx=BTreeMap::<String,BTreeSet<String>>::new();for ix in &rows{let u=cell(&src.rows[*ix],&x.path)?.to_string();let v=cell(&src.rows[*ix],&y.path)?.to_string();xy.entry(u.clone()).or_default().insert(v.clone());yx.entry(v).or_default().insert(u);}
-  let forwards=xy.values().all(|v|v.len()==1);let backwards=yx.values().all(|v|v.len()==1);
-  // Equivalent input coordinates cannot contribute two independent
-  // distinctions; retaining both is a redundant representation.
-  if forwards&&backwards{return None;}
-  let mut pair=[x.descriptor.clone(),y.descriptor.clone()];let (forward,backward)=if pair[0]>pair[1]{pair.swap(0,1);(backwards,forwards)}else if pair[0]==pair[1]{(forwards||backwards,forwards&&backwards)}else{(forwards,backwards)};
-  relations.push(json!({"coordinateKinds":pair,"firstDeterminesSecond":forward,"secondDeterminesFirst":backward}).to_string());
- }}relations.sort();Some(json!({"schema":"asterion.control.invented-context-coordinate-representation/1","contextCoordinateDescriptors":members,"actualPairwiseInputOnlyRelationTopology":relations,"outputRoleNotPartOfCoordinates":true,"historicalValuesRetained":false}))
+ (spec["contextCoordinateDescriptors"]==json!(members)).then_some(spec)
 }
 #[derive(serde::Serialize,serde::Deserialize)]
 struct Cursor{basis:String,pending:Vec<BTreeSet<usize>>,visited:BTreeSet<BTreeSet<usize>>,solutions:Vec<BTreeSet<usize>>,complete:bool}
@@ -119,12 +116,18 @@ pub(super) fn assessment(src:&Source,step:&Step,problem:&Problem,selected:&BTree
   let groups=if exact_candidate.is_some(){candidates.iter().map(|(value,rows)|json!({"actualPeerObservedOutcomeDigest":hash(value),"actualOriginalPeerRows":rows})).collect::<Vec<_>>()}else{Vec::new()};
   let resolved=if let [(v,rows)]=candidates.as_slice(){serde_json::from_str(v).ok().map(|value|(value,rows.clone()))}else{None};(resolved,groups)
  };
- let base=index(&step.input);let revised=index(&roles);let mut compared=0;let mut repaired=0;let mut preserved=0;let mut regressed=0;let mut unresolved=0;let mut variants=BTreeSet::new();let mut proof=Vec::new();let mut inferences=Vec::new();let mut exact_cases=Vec::new();
+ let base=index(&step.input);let revised=index(&roles);let mut compared=0;let mut repaired=0;let mut preserved=0;let mut regressed=0;let mut unresolved=0;let mut variants=BTreeSet::new();let mut proof=Vec::new();let mut inferences=Vec::new();let mut exact_cases=Vec::new();let mut portable_inputs=BTreeSet::new();
  let source=json!({"sourceRoot":src.id,"sourceSha256":super::source_pin(src),"sourceScopeDigest":src.scope,"originalIndependentContentPins":src.pins,"originalCollectionPointer":src.path});
  let baseline=crate::cognition::experience_kernel::representation_case_identity::baseline_artifact(&step.rule);
  let invented=exact_candidate;
  for(i,row)in src.rows.iter().enumerate(){let(Some(old_key),Some(new_key))=(key(row,&step.input),key(row,&roles))else{continue;};let (before,before_groups)=prediction(&base,&old_key,i);let (after,after_groups)=prediction(&revised,&new_key,i);
-  if let Some(expected)=cell(row,&step.output){compared+=1;let old=before.as_ref().is_some_and(|(v,_)|v==expected);let new=after.as_ref().is_some_and(|(v,_)|v==expected);match(old,new){(false,true)=>repaired+=1,(true,true)=>preserved+=1,(true,false)=>regressed+=1,(false,false)=>unresolved+=1,}if new{variants.insert(expected.to_string());}
+  if let Some(expected)=cell(row,&step.output){compared+=1;
+   // Fingerprint the actual computation's inputs, independent of source
+   // field spelling and unrelated rows; the target's observed output is
+   // excluded. A new wrapper cannot make this same input independent.
+   let peer_values=revised.get(&new_key).into_iter().flatten().flat_map(|(v,ids)|ids.iter().filter(move |n|**n!=i).map(move |_|v.clone())).collect::<Vec<_>>();
+   if let Some(coordinates)=roles.iter().map(|p|cell(row,p).map(Value::to_string)).collect::<Option<Vec<_>>>(){portable_inputs.insert(crate::cognition::goal_competence_acquisition::native_context_computation_input_pin(coordinates,peer_values));}
+let old=before.as_ref().is_some_and(|(v,_)|v==expected);let new=after.as_ref().is_some_and(|(v,_)|v==expected);match(old,new){(false,true)=>repaired+=1,(true,true)=>preserved+=1,(true,false)=>regressed+=1,(false,false)=>unresolved+=1,}if new{variants.insert(expected.to_string());}
    proof.push(json!({"targetOriginalRowOrdinal":i,"incumbentMatched":old,"candidateMatched":new,"actualExpectedOutcomeDigest":hash(&expected.to_string()),"candidatePeerRows":after.as_ref().map(|(_,rows)|rows),"maskedTargetExcluded":true}));
    if let Some(invented)=invented{if let Some(case)=crate::cognition::experience_kernel::representation_case_identity::original_case(&source,&step.rule,row,i,&step.output,expected){
     let before=crate::cognition::experience_kernel::representation_case_identity::behavior(&case,&baseline,&hash(&old_key),before_groups,before.as_ref().map(|(v,_)|v));
@@ -136,5 +139,5 @@ pub(super) fn assessment(src:&Source,step:&Step,problem:&Problem,selected:&BTree
  let exact=compared==problem.known&&compared>=4&&regressed==0&&unresolved==0&&variants.len()>=2&&(!exact_candidate.is_some()||exact_cases.len()==compared);
  let pass=exact&&problem.conflict_groups>=2&&repaired>=2;
  let contradictory=revised.values().any(|contexts|contexts.len()>1);
- json!({"actualIncumbentConflictingContextCount":problem.conflict_groups,"actualComparedRows":compared,"actualRepairedRows":repaired,"actualPreservedRows":preserved,"actualRegressedRows":regressed,"actualNeitherResolvedRows":unresolved,"candidateQualifiedOnCurrentOriginalSource":pass,"actualCurrentConditionalSourceRowsCompletelySupported":exact&&!contradictory,"actualAugmentedCoordinatesStillContradictory":contradictory,"actualMaskedOutcomeComparisonDigest":hash(&json!(proof).to_string()),"actualExactContextRepresentationCaseComparisons":exact_cases,"actualExactContextResolutionCaseCoverageComplete":exact_candidate.is_some()&&exact_cases.len()==compared,"actualOriginalIncumbentMechanismArtifactIdentity":baseline,"currentConditionalRepairedInferences":inferences,"predictionSearchComplete":true})
+ json!({"actualIncumbentConflictingContextCount":problem.conflict_groups,"actualComparedRows":compared,"actualRepairedRows":repaired,"actualPreservedRows":preserved,"actualRegressedRows":regressed,"actualNeitherResolvedRows":unresolved,"candidateQualifiedOnCurrentOriginalSource":pass,"actualCurrentConditionalSourceRowsCompletelySupported":exact&&!contradictory,"actualAugmentedCoordinatesStillContradictory":contradictory,"actualMaskedOutcomeComparisonDigest":hash(&json!(proof).to_string()),"actualPortableContextComputationInputPins":portable_inputs,"actualOriginalBaseCoordinateCount":step.input.len(),"actualExactContextRepresentationCaseComparisons":exact_cases,"actualExactContextResolutionCaseCoverageComplete":exact_candidate.is_some()&&exact_cases.len()==compared,"actualOriginalIncumbentMechanismArtifactIdentity":baseline,"currentConditionalRepairedInferences":inferences,"predictionSearchComplete":true})
 }

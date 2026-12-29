@@ -68,7 +68,7 @@ fn neutral_signature(d:&Declaration,binding:&Value)->Result<Value,String>{
 }
 pub(super) fn link(snapshot:&Value,d:&Declaration,grant:&Value,b:&mut Budget,c:&AtomicBool)->Result<Port,String>{let m=grant["memoryBytes"].as_u64().unwrap_or(128<<20);b.spend(1,1)?;
  let linked=if d.language=="rust"{rust_linker::import(snapshot,&nonempty(&d.entry,"path")?,&nonempty(&d.entry,"symbol")?,m/4,c)?}else{repository::import(&json!({"snapshot":snapshot,"entry":d.entry,"grant":{"memoryBytes":m/4}}),c)?};
- if linked["state"]!="linked"{return Err("E_SCOPE: original source closure did not link".into());}let binding=if d.language=="rust"{&linked["binding"]}else{&linked["originalEntryBinding"]};
+ if linked["state"]!="linked"{let state=linked["state"].as_str().unwrap_or("unresolved");let blocker=linked.get("blocker").or_else(||linked.get("reason")).cloned().unwrap_or(Value::Null);let reported=blocker.to_string();if matches!(state,"suspended"|"resource-exhausted")||reported.contains("E_RESOURCE"){return Err(format!("E_RESOURCE: original source closure needs renewed representation or work: {state}: {blocker}"));}return Err(format!("E_SCOPE: original source closure did not link: {state}: {blocker}"));}let binding=if d.language=="rust"{&linked["binding"]}else{&linked["originalEntryBinding"]};
  let sig=neutral_signature(d,binding)?;let p=linked["program"].clone();analysis::pure_closed(&p)?;
  // These linked mechanisms share the checked native reference semantics;
  // differing top-level numeric policies cannot silently be rebased.

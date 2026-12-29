@@ -110,6 +110,37 @@ fn articulation_groups(text:&str,accents:&[Value])->Vec<(usize,usize,&'static st
   out.push((left,b,terminal));
  }out
 }
+/// Joint source answer groups are discourse scopes, not lexical stress
+/// anchors. A factorized answer can carry many exact claims in one scope
+/// without pretending that each claim was independently pronounced.
+fn semantic_regions(s:&Interaction,text:&str)->Vec<Value>{
+ let mut candidates=Vec::<(usize,usize,String,String)>::new();
+ let mut add=|id:&str,kind:&str,phrase:&str|{if phrase.trim().is_empty(){return;}let positions=text.match_indices(phrase).map(|(i,_)|i).collect::<Vec<_>>();if let [a]=positions.as_slice(){candidates.push((*a,*a+phrase.len(),id.into(),kind.into()));}};
+ let program=&s.answers["actualMeaningCommunicativeProgram"];
+ if program["allCurrentAnswerBindingsRealized"]==true&&program["allOriginalQueryRelationsRealized"]==true&&program["externalEffectsAuthorized"]==false{
+  for group in program["actualAnswerGroups"].as_array().into_iter().flatten(){if let(Some(id),Some(phrase))=(group["answerExpression"].as_str(),group["actualSyntaxComposition"]["text"].as_str()){add(id,"joint-source-answer-scope",phrase);}}
+ }
+ for paragraph in s.answers["actualResumableProofDiscourseProgram"]["program"]["paragraphs"].as_array().into_iter().flatten(){if let Some(phrase)=paragraph["text"].as_str(){add(&hash(&paragraph.to_string()),"proof-discourse-paragraph",phrase);}}
+ candidates.sort_by_key(|(a,b,id,_)|(b-a,*a,id.clone()));let mut regions=Vec::new();let mut occupied=BTreeMap::<usize,usize>::new();
+ for(a,b,id,kind)in candidates{if occupied.range(..=a).next_back().is_some_and(|(_,v)|*v>a)||occupied.range(a..).next().is_some_and(|(v,_)|*v<b){continue;}occupied.insert(a,b);regions.push(json!({"actualSemanticDiscourseRegionId":hash(&json!([id,a,b,kind]).to_string()),"actualOriginalNativeGroupIdentity":id,"actualRegionKind":kind,"sourceStartByte":a,"sourceEndByte":b,"actualExactTextSha256":hash(&text[a..b]),"individualClaimReplayNotInferred":true}));}
+ // The complete actual reply is an independent fallback scope when the
+ // source parser did not expose a finer verified compositional region.
+ regions.sort_by_key(|r|r["sourceStartByte"].as_u64().unwrap_or(0));regions.push(json!({"actualSemanticDiscourseRegionId":hash(&json!(["actual-answer",hash(text)]).to_string()),"actualOriginalNativeGroupIdentity":hash(text),"actualRegionKind":"complete-actual-reply-fallback","sourceStartByte":0,"sourceEndByte":text.len(),"actualExactTextSha256":hash(text),"individualClaimReplayNotInferred":true}));regions
+}
+/// Adapt the relative pace to actual within-capture acoustic activity
+/// intervals in the current accepted utterance. This is measured activity
+/// timing, not word alignment, owner emotion, identity or imitation.
+fn current_delivery_cadence(s:&Interaction,delivery:&Value)->Option<Value>{
+ let root=delivery["actualVoiceSourceRoot"].as_str()?;let(_,facts)=s.evidence.original_voice_facts().find(|(r,_)|*r==root)?;
+ let capture=facts.iter().find(|f|delivery["actualAcceptedCaptureFactId"].as_str()==Some(f.id.as_str())&&f.epistemic==Epistemic::Observed&&!f.atom.negative&&f.valid.contains(s.time))?;let candidate=facts.iter().find(|f|delivery["actualFinalCandidateFactId"].as_str()==Some(f.id.as_str())&&f.epistemic==Epistemic::Hypothesis&&!f.atom.negative&&f.valid.contains(s.time))?;
+ let pcm=&capture.atom.arguments.get(1)?["actualForegroundPcmCaptureReceipt"];let rec=candidate.atom.arguments.get(1)?;let revision=&rec["actualNativeAcousticPrefixRevision"];let timing=&revision["actualNativeTurnTakingReceipt"];
+ if rec["actualNativeUtteranceSource"]!=s.source||pcm["actualPcm16LittleEndianSha256"]!=delivery["actualOriginalPcmSha256"]||!super::source_native_voice_revision::validated(revision,pcm,rec)||!super::source_native_voice_revision::turn_timing_valid(timing,pcm){return None;}
+ let rate=pcm["actualSampleRateHz"].as_u64()?;if rate==0{return None;}let mut intervals=BTreeMap::<u64,u64>::new();for row in timing["actualNativeAcousticActivityEndCandidates"].as_array()?{let(Some(a),Some(b))=(row["actualNativeActivityStartSourceFrame"].as_u64(),row["actualNativeLastActiveEndSourceFrame"].as_u64())else{continue;};if a<b{intervals.entry(a).and_modify(|end|*end=(*end).max(b)).or_insert(b);}}
+ let mut end=0;let mut gaps=Vec::new();for(a,b)in intervals{if end>0&&a>end{gaps.push(a.saturating_sub(end).saturating_mul(1000)/rate);}end=end.max(b);}
+ if gaps.len()<2{return None;}gaps.sort_unstable();let median=gaps[(gaps.len()-1)/2];let variability=gaps[gaps.len()*3/4].saturating_sub(gaps[gaps.len()/4]);
+ let proofs=s.evidence.original_visual_fact_proofs(&candidate.id,&BTreeSet::from([root.into()]),s.time);let [(r,pin)]=proofs.as_slice()else{return None;};
+ Some(json!({"schema":"asterion.control.native-current-acoustic-cadence/1","actualOriginalVoiceSourceRoot":r,"actualOriginalCandidateFactId":candidate.id,"actualOriginalCandidateFactDigest":pin,"actualOriginalPcmSha256":pcm["actualPcm16LittleEndianSha256"],"actualOriginalTurnTimingReceiptSha256":hash(&timing.to_string()),"actualSeparatedAcousticActivityGapCount":gaps.len(),"actualMedianConditionalAcousticGapMs":median,"actualInterquartileConditionalGapExtentMs":variability,"relativeBoundaryCadenceScale":(1.+((median as f64-180.)/1200.)).clamp(0.86,1.17),"actualAcousticActivityNotWordTimingOrOwnerIdentity":true,"newCaptureOrExecutionAuthorized":false}))
+}
 /// Preserve exact source-grounded language units already emitted by the
 /// canonical shared response. Text extraction may remove only leading or
 /// trailing material here; noncontiguous prose requires an independently
@@ -201,6 +232,9 @@ pub(super) fn plan(s:&mut Interaction,answer:&str,grant:&Value,c:&AtomicBool)->R
  for(_,span,v)in focus{if occupied.range(..=span[0]).next_back().is_some_and(|(_,b)|*b>span[0])||occupied.range(span[0]..).next().is_some_and(|(a,_)|*a<span[1]){continue;}occupied.insert(span[0],span[1]);accents.push(v);}
  accents.sort_by_key(|r|r["sourceStartByte"].as_u64().unwrap_or(0));
  let delivery=meaning_context::current_voice_delivery(s).unwrap_or(Value::Null);let interruption=delivery["actualPriorReplyInterruption"].is_object();
+ let regions=semantic_regions(s,&text);let regions_digest=hash(&json!(regions).to_string());let cadence=current_delivery_cadence(s,&delivery).unwrap_or(Value::Null);let cadence_digest=hash(&cadence.to_string());
+ let source_boundary_scale=cadence["relativeBoundaryCadenceScale"].as_f64().filter(|v|(0.86..=1.17).contains(v)).unwrap_or(1.);
+
  let presence=super::source_presence_state::speech_appraisal(s);let attentive_reserve=presence["sourceUncertainty"].as_f64().filter(|x|x.is_finite()).unwrap_or(0.5).clamp(0.,1.);
  let measured=|k:&str|presence[k].as_f64().filter(|x|(0.0..=1.0).contains(x));
  // Shared cognitive evidence and continuity, not an emotion detector or a
@@ -211,13 +245,23 @@ pub(super) fn plan(s:&mut Interaction,answer:&str,grant:&Value,c:&AtomicBool)->R
  }else{None};
  let appraisal_digest=hash(&presence.to_string());
  let speech_preferences=super::dialogue::pragmatic_speech_preferences(s);let speech_preference_digest=hash(&speech_preferences.to_string());
- let mut segments=Vec::new();let mut previous_kind=String::new();
- for(i,(a,b,boundary))in articulation_groups(&text,&accents).into_iter().enumerate(){
+ let mut segments=Vec::new();let mut previous_kind=String::new();let mut previous_group=String::new();let mut register=1.025f64;
+ let groups=articulation_groups(&text,&accents);let group_count=groups.len();
+ for(i,(a,b,boundary))in groups.into_iter().enumerate(){
   if c.load(Ordering::Acquire){return Err("E_CANCELLED: native phrase expression".into());}let local=accents.iter().filter(|r|r["sourceStartByte"].as_u64().is_some_and(|n|n>=a as u64)&&r["sourceEndByte"].as_u64().is_some_and(|n|n<=b as u64)).collect::<Vec<_>>();
   let kinds=local.iter().filter_map(|r|r["actualSemanticRole"].as_str()).collect::<BTreeSet<_>>();let uncertain=kinds.iter().any(|x|matches!(*x,"modal"|"conditional"|"hypothetical"|"attributed"|"alternatives"));let contrast=kinds.contains("contrast");let dense=words(&text[a..b]).len()>22;
   let contour=if i==0&&interruption{"reorientation"}else if boundary=="question"{"open-question"}else if uncertain{"held-conditional"}else if contrast{"contrast-reset"}else if matches!(boundary,"continuation"|"clause"|"breath"){"continuing"}else{"completed"};
   let relationship=if i==0&&interruption{"restart-after-actual-owner-interruption"}else if i==0{"initial-source-utterance"}else if contour=="contrast-reset"{ "semantic-contrast"}else if previous_kind=="held-conditional"||uncertain{"conditional-continuation"}else if boundary=="breath"{"same-source-breath-group"}else{"ordinary-compositional-continuation"};
   let count=words(&text[a..b]).len();let focus_count=local.len();
+  let region=regions.iter().filter(|r|{let x=r["sourceStartByte"].as_u64().unwrap_or(0)as usize;let y=r["sourceEndByte"].as_u64().unwrap_or(0)as usize;r["actualRegionKind"]!="complete-actual-reply-fallback"&&b.min(y).saturating_sub(a.max(x))*2>=b-a}).min_by_key(|r|r["sourceEndByte"].as_u64().unwrap_or(0).saturating_sub(r["sourceStartByte"].as_u64().unwrap_or(0))).or_else(||regions.last());
+  let region_id=region.and_then(|r|r["actualSemanticDiscourseRegionId"].as_str()).unwrap_or("");let same_group=i>0&&previous_group==region_id;
+  // Progressive register within one discourse scope, resetting modestly
+  // only at a real semantic change/contrast/owner interruption. The renderer
+  // realizes this trajectory on actual phrase sample extents, not byte time.
+  let register_start=if i==0{if interruption{1.035}else{1.025}}else if !same_group||contrast{(register+0.026).clamp(1.015,1.075)}else{register};
+  let decline=if contour=="open-question"||uncertain{0.003}else if boundary=="breath"||boundary=="continuation"{0.008}else{0.014};
+  let register_end=if i+1==group_count&&!uncertain&&contour!="open-question"{(register_start-decline-0.007).max(0.94)}else{(register_start-decline).max(0.94)};
+  register=register_end;previous_group=region_id.into();
   let(base_cadence,control,boundary_scale)=if let Some((progress,novelty,engagement,precision))=appraisal{
    let cadence=0.045*(precision-0.5)-0.04*(progress-0.5)+if uncertain{0.02*(attentive_reserve-0.5)}else{0.};
    let pitch=(1.0+0.22*(engagement-0.5)+0.12*(novelty-0.5)-0.10*(precision-0.5)+if contrast{0.06}else{0.}).clamp(0.8,1.25);
@@ -227,9 +271,9 @@ pub(super) fn plan(s:&mut Interaction,answer:&str,grant:&Value,c:&AtomicBool)->R
     1.0+0.24*(attentive_reserve-0.5)+0.10*(precision-0.5))
   }else{(0.,Value::Null,1.)};
   let duration=(1.0+if uncertain{0.06}else{0.0}+if dense{0.045}else{0.0}+if i==0&&interruption{0.05}else{0.0}+if uncertain{0.03*attentive_reserve}else{0.0}+((focus_count as f64/count.max(1)as f64).min(0.25))*0.12+base_cadence).clamp(0.90,1.15);
-  previous_kind=contour.into();let pause=(match boundary{"paragraph"=>230.0,"breath"=>125.0,"sentence"|"question"|"exclamation"=>150.0,"clause"=>110.0,_=>70.0}*boundary_scale).round().clamp(40.,260.)as u64;
-  segments.push(json!({"sourceStartByte":a,"sourceEndByte":b,"phraseOrdinal":i,"surfaceBoundary":boundary,"semanticPhraseContour":contour,"conditionalDiscoursePhraseRelationship":relationship,"actualSourceTokenCount":count,"actualAlignedMeaningExpressionIds":local.iter().filter_map(|r|r["actualMeaningExpressionId"].as_str()).collect::<Vec<_>>(),"conditionalDurationScale":duration,"conditionalBoundaryPauseMs":pause,"actualSourceCognitiveProsodicControl":control,"actualSemanticConstraintNotEmotionClassification":true}));
+  previous_kind=contour.into();let native_boundary=if !same_group&&i>0{1.10}else if same_group&&matches!(boundary,"continuation"|"breath"){0.94}else{1.};let pause=(match boundary{"paragraph"=>230.0,"breath"=>125.0,"sentence"|"question"|"exclamation"=>150.0,"clause"=>110.0,_=>70.0}*boundary_scale*source_boundary_scale*native_boundary).round().clamp(40.,260.)as u64;
+  segments.push(json!({"sourceStartByte":a,"sourceEndByte":b,"phraseOrdinal":i,"surfaceBoundary":boundary,"semanticPhraseContour":contour,"conditionalDiscoursePhraseRelationship":relationship,"actualSourceTokenCount":count,"actualAlignedMeaningExpressionIds":local.iter().filter_map(|r|r["actualMeaningExpressionId"].as_str()).collect::<Vec<_>>(),"conditionalDurationScale":duration,"conditionalBoundaryPauseMs":pause,"actualSourceCognitiveProsodicControl":control,"actualSourceDiscourseRegister":{"actualSemanticDiscourseRegionId":region_id,"actualSourceSemanticDiscourseRegionsSha256":regions_digest,"actualOriginalAcousticCadenceSha256":cadence_digest,"relativeRegisterStart":register_start,"relativeRegisterEnd":register_end,"samePriorSemanticDiscourseRegion":same_group,"wordingOrVoiceIdentityChanged":false},"actualSemanticConstraintNotEmotionClassification":true}));
  }
- let receipt=json!({"schema":"asterion.control.native-semantic-speech-expression/1","actualOriginalAnswerSha256":hash(answer),"actualSpeakableTextSha256":hash(&text),"actualAcceptedMeaningGraphDigest":graph_stamp,"actualCurrentRequestExpressionIds":request_ids,"actualResponseLanguage":s.language,"actualCanonicalSpeechLanguageProjection":exact_languages,"actualSourceSpeechDeliveryPreferenceBindings":speech_preferences,"actualSourceSpeechDeliveryPreferenceBindingsSha256":speech_preference_digest,"actualSourceSpeechDeliveryPreferenceChangesWordsOrVoiceIdentity":false,"sourceSpeechPhrases":segments,"actualPriorSourceDeliveryContext":if interruption{delivery["actualPriorReplyInterruption"].clone()}else{Value::Null},"actualFinalAcousticMeaningComparison":delivery["actualFinalAcousticMeaningComparison"].clone(),"previousReplyFullyHeardAssumed":false,"actualSharedNativePresenceAppraisal":presence,"actualMeaningAlignedFocusSpans":accents,"sourceTextUnchangedForExpression":true,"spokenContentOrEmotionalFidelityQualified":false,"externalEffectsAuthorized":false});
+ let receipt=json!({"schema":"asterion.control.native-semantic-speech-expression/1","actualOriginalAnswerSha256":hash(answer),"actualSpeakableTextSha256":hash(&text),"actualAcceptedMeaningGraphDigest":graph_stamp,"actualCurrentRequestExpressionIds":request_ids,"actualResponseLanguage":s.language,"actualCanonicalSpeechLanguageProjection":exact_languages,"actualSourceSpeechDeliveryPreferenceBindings":speech_preferences,"actualSourceSpeechDeliveryPreferenceBindingsSha256":speech_preference_digest,"actualSourceSpeechDeliveryPreferenceChangesWordsOrVoiceIdentity":false,"sourceSpeechPhrases":segments,"actualSourceSemanticDiscourseRegions":regions,"actualSourceSemanticDiscourseRegionsSha256":regions_digest,"actualCurrentOriginalAcousticCadence":cadence,"actualCurrentOriginalAcousticCadenceSha256":cadence_digest,"actualPriorSourceDeliveryContext":if interruption{delivery["actualPriorReplyInterruption"].clone()}else{Value::Null},"actualFinalAcousticMeaningComparison":delivery["actualFinalAcousticMeaningComparison"].clone(),"previousReplyFullyHeardAssumed":false,"actualSharedNativePresenceAppraisal":presence,"actualMeaningAlignedFocusSpans":accents,"sourceTextUnchangedForExpression":true,"spokenContentOrEmotionalFidelityQualified":false,"externalEffectsAuthorized":false});
  if crate::cognition::engineering::resident_bytes(&receipt)?.saturating_mul(2)>grant["memoryBytes"].as_u64().unwrap_or(64<<20)/12{return Ok(Value::Null);}source_native_delivery_continuity::remember(s,&receipt,&text,grant,c)?;Ok(receipt)
 }
