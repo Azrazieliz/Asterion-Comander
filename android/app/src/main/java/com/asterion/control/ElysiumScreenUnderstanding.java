@@ -335,7 +335,7 @@ final class ElysiumScreenUnderstanding {
             CURRENT_PRESENCE_RECEIPTS.put(conversation(),Set.copyOf(presenceReceipts.keySet()));
         }
         private void trimVoiceSources(long incoming){while(!voiceSources.isEmpty()&&incoming>additionalSourceBudget()){String root=voiceSources.keySet().iterator().next();voiceSources.remove(root);retireSource(root);}}
-        private String nativeObjectiveKey(String question){return "native-visual:"+question.strip().toLowerCase(java.util.Locale.ROOT);}
+        private String nativeObjectiveKey(String question)throws Exception{return "native-visual:"+NexusLibraryProtocol.hash(question.getBytes(java.nio.charset.StandardCharsets.UTF_8));}
         private void nativeVisual(JSONObject original,byte[] rgb,int w,int h,String shapedPin,String question,BooleanSupplier cancelled)throws Exception{
             String key=nativeObjectiveKey(question);
             final String lease,invocation;
@@ -389,7 +389,7 @@ final class ElysiumScreenUnderstanding {
         /** Acquire additional real measurements only when the new objective
          * needs a previously unobserved mechanism, using the original pixels. */
         private void enrich(String question,BooleanSupplier cancelled)throws Exception{
-            String pixelKey=ControlImageMeasurements.exactPixelObjective(question)?"pixel:"+question.strip().toLowerCase(java.util.Locale.ROOT):"";
+            String pixelKey=ControlImageMeasurements.exactPixelObjective(question)?"pixel:"+NexusLibraryProtocol.hash(question.getBytes(java.nio.charset.StandardCharsets.UTF_8)):"";
             boolean uiNeed=ControlVisualInterfaceEvidence.applicable(question),sceneNeed=ControlVisualSceneEvidence.applicable(null,question);
             JSONObject original;boolean pixel,ui,scene,nativeNeed;
             synchronized(this){check(cancelled);original=reviewed;pixel=!pixelKey.isEmpty()&&!acquiredAnalyses.contains(pixelKey);ui=uiNeed&&!acquiredAnalyses.contains("interface");scene=sceneNeed&&!acquiredAnalyses.contains("scene");nativeNeed=!acquiredAnalyses.contains(nativeObjectiveKey(question));}
@@ -618,7 +618,7 @@ final class ElysiumScreenUnderstanding {
                     // packet used by its earlier checkpoint is superseded.
                     // Keep independently live anterior evidence usable, but
                     // make the discarded cursor impossible to resume.
-                    pendingDialogue=null;sourceGeneration++;
+                    pendingDialogue=null;sourceGeneration++;activeTurnAnalyses.clear();
                 }
             }
             BooleanSupplier stop=()->cancelled.getAsBoolean()||!currentInvocation(invocation,generation)||!current()||selected.tracking()!=null&&!capture.trackingReviewCurrent(selected.tracking());

@@ -179,6 +179,18 @@ fn scoped_tuple_cohort(s:&Interaction,rows:&[Value],start:usize,stop:usize,maxim
 /// span beyond verification, preserve the displayed answer and mark that
 /// language presentation unresolved rather than guessing from the glyphs.
 fn speech_parts(unit:&Utterance,rows:&[Value])->(Vec<(usize,usize,String)>,bool){
+ // Synthesized multilingual cohorts emit exact spans while constructing
+ // their text. Do not locate them by repeated substring search or assign
+ // every independently realized clause the first clause's language.
+ if let Some(parts)=unit.evidence["actualExactCohortSpeechUnits"].as_array(){
+  if unit.evidence["actualCohortSpeechTextSha256"]!=asterion_store::persistence::hash(unit.text.as_bytes())||parts.is_empty(){return (vec![],false);}
+  let mut previous=0usize;let mut result=vec![];
+  for part in parts{let Some((a,b))=part["exactFinalAnswerUtf8Span"][0].as_u64().zip(part["exactFinalAnswerUtf8Span"][1].as_u64())else{return(vec![],false);};let(a,b)=(a as usize,b as usize);let Some(language)=part["language"].as_str().filter(|v|matches!(*v,"en"|"fr"|"de"|"ja"))else{return(vec![],false);};
+   if a<previous||b<=a||unit.text.get(a..b)!=part["text"].as_str()||unit.text.get(previous..a).is_none_or(|v|!v.trim().is_empty()){return(vec![],false);}result.push((a,b,language.into()));previous=b;
+  }
+  if unit.text.get(previous..).is_none_or(|v|!v.trim().is_empty()){return(vec![],false);}return(result,true);
+ }
+
  let omitted=unit.evidence["actualWholeTurnSupersessionLineage"].as_array().into_iter().flatten().filter_map(|r|r["actualEarlierClauseOrdinal"].as_u64().map(|v|v as usize)).collect::<BTreeSet<_>>();
  let mut spans=BTreeMap::<(usize,usize),String>::new();let mut mixed=false;let mut valid=true;
  for i in unit.indices.iter().filter(|&&i|!omitted.contains(&i)){let Some(row)=rows.get(*i)else{continue;};let answer=&row["answerReceipt"];let direct=&answer["actualNativeDiscourseSpeechPresentation"];let fallback=&answer["actualResumableProofDiscourseProgram"]["speechPresentation"];let presentation=[direct,fallback,&answer["coherentTurnRealization"]["speechPresentation"],&answer["actualSharedCompoundCommunication"]["speechPresentation"]].into_iter().find(|r|r["schema"]=="asterion.control.exact-native-discourse-speech-presentation/1"&&r["mixedLanguage"]==true).unwrap_or(direct);if presentation["mixedLanguage"]!=true{continue;}mixed=true;

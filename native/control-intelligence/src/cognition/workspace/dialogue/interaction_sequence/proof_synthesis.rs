@@ -95,11 +95,27 @@ pub(super) fn combine(s:&mut Interaction,arms:Vec<Arm>,grant:&Value,c:&AtomicBoo
  let mut claims=Vec::<Claim>::new();let mut index=BTreeMap::<String,usize>::new();let mut evidence=vec![];
  for arm in arms{evidence.push(arm.receipt);for claim in arm.claims{let key=claim.atom.key();if let Some(&i)=index.get(&key){claims[i].rows.insert(arm.ordinal);let old=claims[i].evidence["actualSharedOriginalArmWitnesses"].as_array_mut();if let Some(old)=old{old.push(claim.evidence);}else{claims[i].evidence["actualSharedOriginalArmWitnesses"]=json!([claim.evidence]);}}else{index.insert(key,claims.len());claims.push(claim);}}}
  let old_lang=std::mem::replace(&mut s.language,lang.clone());let result=(||->Result<(String,Value),String>{
-  let mut parts=vec![];let mut units=vec![];let mut i=0;
+  let mut parts=vec![];let mut units=vec![];let mut i=0;let mut failed_group_until=0usize;
   while i<claims.len(){if c.load(Ordering::Acquire){return Err("E_CANCELLED: native turn proof synthesis".into());}let l=&claims[i];let mut actual=None;
+   // Coordinate a whole contiguous semantic component, rather than a
+   // chain of isolated pairs. Reuse complete original source-replayed
+   // clause surfaces; only presentation is composed, never answer joins.
+   if i>=failed_group_until&&*budget>=1152&&l.atom.arguments.first().is_some_and(Value::is_string){
+    let mut width=1usize;let maximum_width=usize::try_from(*budget/384).unwrap_or(usize::MAX);
+    for claim in claims.iter().skip(i+1){if width>=maximum_width||claim.atom.arguments.first()!=l.atom.arguments.first()||claims[i..i+width].iter().any(|a|a.atom.opposite()==claim.atom)||claim.surface["actualSourceAttributedSurfaceNotGeneratedGrammar"]==true{break;}width+=1;}
+    if width>=3&&l.surface["actualSourceAttributedSurfaceNotGeneratedGrammar"]!=true{
+     let group=&claims[i..i+width];let surfaces=group.iter().map(|r|&r.surface).collect::<Vec<_>>();let witness=json!({"actualIndependentOriginalClauses":group.iter().map(|c|&c.rows).collect::<Vec<_>>(),"actualOrderedExactSourceClaims":group.iter().map(|c|&c.atom).collect::<Vec<_>>(),"actualAllIndependentOriginalProofs":group.iter().map(|c|&c.evidence).collect::<Vec<_>>(),"actualSharedCanonicalSubject":l.atom.arguments.first(),"actualSameLanguageSourceSurfaces":lang,"semanticJoining":false,"actualNoCrossClauseBindingJoin":true});
+     let mut local=grant.clone();local["work"]=json!(*budget);
+     let result=super::super::multilingual_discourse::compose_group(s,&surfaces,super::super::multilingual_discourse::Relation::All,&witness,&local,c)?;
+     *budget=budget.saturating_sub(result.work);
+     if let Some(surface)=result.surface.filter(|r|r["allOriginalSemanticClausesPreserved"]==true&&r["actualNoContraryCompleteRetainedReading"]==true&&r["actualOriginalCanonicalClaims"]==json!(group.iter().map(|c|&c.atom).collect::<Vec<_>>())){
+      let text=punctuation(surface["text"].as_str().unwrap_or(""),&lang);parts.push(text.clone());units.push(json!({"actualText":text,"actualGroundClaims":group.iter().map(|c|&c.atom).collect::<Vec<_>>(),"actualOriginalSourceClauseOrdinals":group.iter().map(|c|&c.rows).collect::<Vec<_>>(),"actualNativeWholeGroupComposition":surface,"actualIndependentAnswerScopeNotJoined":true}));i+=width;continue;
+     }else{failed_group_until=i+width;}
+    }
+   }
    if let Some(r)=claims.get(i+1).filter(|r|l.atom.arguments.first().is_some_and(|v|r.atom.arguments.first()==Some(v))&&l.atom.opposite()!=r.atom){
-    if *budget>=16{*budget-=16;let witness=json!({"actualIndependentOriginalClauses":[l.rows,r.rows],"exactSourceClaims":[l.atom,r.atom],"actualIndependentProofs":[l.evidence,r.evidence],"semanticJoining":false});
-     let composed=if lang=="en"{surface_graph::compose_proof_pair(s,&l.surface,&r.surface,false,&witness,grant,c)}else if matches!(lang.as_str(),"fr"|"de"){multilingual_discourse::compose(s,&l.surface,&r.surface,multilingual_discourse::Relation::All,&witness,grant,c)}else{Ok(None)};
+    if i>=failed_group_until&&*budget>=128{let pair_grant=(*budget).min(512);*budget-=pair_grant;let mut local=grant.clone();local["work"]=json!(pair_grant);let witness=json!({"actualIndependentOriginalClauses":[l.rows,r.rows],"exactSourceClaims":[l.atom,r.atom],"actualIndependentProofs":[l.evidence,r.evidence],"semanticJoining":false});
+     let composed=if lang=="en"{surface_graph::compose_proof_pair(s,&l.surface,&r.surface,false,&witness,&local,c)}else if matches!(lang.as_str(),"fr"|"de"){multilingual_discourse::compose(s,&l.surface,&r.surface,multilingual_discourse::Relation::All,&witness,&local,c)}else{Ok(None)};
      match composed{Ok(Some(v))if v["text"].is_string()=>actual=Some(v),Ok(_)=>{},Err(e)if e.starts_with("E_RESOURCE")=>{},Err(e)=>return Err(e)}
     }
    }

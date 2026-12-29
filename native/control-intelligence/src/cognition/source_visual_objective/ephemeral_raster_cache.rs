@@ -1,6 +1,7 @@
 //! Transport reuse of one exact, owner-reviewed frozen screen source. The
 //! original pixels are immutable authority, not a prior answer or inferred
-//! scene. Each new objective still runs the ordinary native perception path.
+//! scene. Exact pure source hierarchy computations may move between turns;
+//! each new objective still runs the ordinary native perception path.
 use super::{R,check};
 use serde_json::{json,Value};
 use sha2::{Digest,Sha256};
@@ -22,7 +23,9 @@ impl Pin{
  }
 }
 fn pin(p:&str)->bool{p.len()==64&&p.bytes().all(|b|b.is_ascii_digit()||matches!(b,b'a'..=b'f'))}
-struct Entry{identity:Pin,source:Arc<Value>,resident:u64,stored:Instant}
+type BoundaryCache=control_perception_core::original_scene_motion::SourceBoundaryCache;
+struct Entry{identity:Pin,source:Arc<Value>,resident:u64,boundary:Option<BoundaryCache>,stored:Instant}
+impl Entry{fn resident_total(&self)->u64{self.resident.saturating_add(self.boundary.as_ref().map_or(0,BoundaryCache::resident_bytes))}}
 static CACHE:OnceLock<Mutex<BTreeMap<String,Entry>>>=OnceLock::new();
 fn cache()->&'static Mutex<BTreeMap<String,Entry>>{CACHE.get_or_init(||Mutex::new(BTreeMap::new()))}
 fn current(scope:&str)->bool{super::super::workspace::source_packet_lease_current(scope)}
@@ -54,9 +57,24 @@ fn validate_source(source:&Value,c:&AtomicBool)->R<(Pin,u64)>{
 pub(super) struct Selection{scope:String,identity:Pin,source:Option<Arc<Value>>,resident:u64,hit:bool}
 impl Selection{
  pub(super) fn cached_source(&self)->Option<&Value>{self.source.as_deref()}
- pub(super) fn finish(self,input:&Value,source:&Value,c:&AtomicBool)->R<Value>{
-  check(c)?;let extent=capacity(input);let mut retained=if self.hit{cache().lock().ok().is_some_and(|c|c.get(&self.scope).is_some_and(|e|e.identity==self.identity&&self.source.as_ref().is_some_and(|s|Arc::ptr_eq(s,&e.source))))}else{false};
-  if !self.hit&&self.resident<=extent&&current(&self.scope){
+ /// Move one cache, rather than duplicate it. A concurrent request cannot
+ /// borrow the same mutable cache; loss/revocation simply recomputes from
+ /// original authorized pixels on the next admitted call.
+ pub(super) fn take_boundary(&self)->Option<BoundaryCache>{
+  if !self.hit||!current(&self.scope){return None;}let mut entries=cache().lock().ok()?;let entry=entries.get_mut(&self.scope)?;
+  if entry.identity!=self.identity||!self.source.as_ref().is_some_and(|s|Arc::ptr_eq(s,&entry.source)){return None;}entry.boundary.take()
+ }
+ pub(super) fn finish(self,input:&Value,source:&Value,mut boundary:BoundaryCache,c:&AtomicBool)->R<Value>{
+  check(c)?;let extent=capacity(input);boundary.restrict_capacity(extent.saturating_sub(self.resident));let boundary_bytes=boundary.resident_bytes();let mut retained=if self.hit{cache().lock().ok().is_some_and(|c|c.get(&self.scope).is_some_and(|e|e.identity==self.identity&&self.source.as_ref().is_some_and(|s|Arc::ptr_eq(s,&e.source))))}else{false};
+  if self.hit&&retained&&current(&self.scope){
+   let mut entries=cache().lock().map_err(|_|"E_INTERNAL: original frozen hierarchy cache")?;
+   if entries.get(&self.scope).is_some_and(|e|e.identity==self.identity&&self.source.as_ref().is_some_and(|s|Arc::ptr_eq(s,&e.source))&&e.boundary.is_none()){
+    while entries.values().fold(boundary_bytes,|total,e|total.saturating_add(e.resident_total()))>extent{
+     let Some(key)=entries.iter().filter(|(k,_)|*k!=&self.scope).min_by_key(|(_,e)|e.stored).map(|(k,_)|k.clone())else{break;};entries.remove(&key);
+    }
+    if let Some(entry)=entries.get_mut(&self.scope){entry.boundary=Some(boundary);entry.stored=Instant::now();}
+   }
+  }else if !self.hit&&self.resident<=extent&&current(&self.scope){
    // The input remains the exact original checked source. Keep a single
    // copy only inside the live host lease, and globally charge its actual
    // serialized/resident allocation with all other foreground raw caches.
@@ -64,14 +82,18 @@ impl Selection{
    let mut cache=cache().lock().map_err(|_|"E_INTERNAL: original frozen raster transport cache")?;
    if current(&self.scope){
     cache.remove(&self.scope);
-    while cache.values().fold(self.resident,|total,e|total.saturating_add(e.resident))>extent{
+    while cache.values().fold(self.resident.saturating_add(boundary_bytes),|total,e|total.saturating_add(e.resident_total()))>extent{
      let Some(key)=cache.iter().min_by_key(|(_,e)|e.stored).map(|(k,_)|k.clone())else{break;};cache.remove(&key);
     }
-    cache.insert(self.scope.clone(),Entry{identity:self.identity.clone(),source:original,resident:self.resident,stored:Instant::now()});retained=true;
+    cache.insert(self.scope.clone(),Entry{identity:self.identity.clone(),source:original,resident:self.resident,boundary:Some(boundary),stored:Instant::now()});retained=true;
    }
   }
   if !current(&self.scope){retire(&self.scope);retained=false;}
-  Ok(json!({"schema":"asterion.control.ephemeral-original-frozen-raster-transport/1","sourceVisualLease":self.scope,"originalSourceReference":self.identity.receipt(),"actualOriginalRasterTransportReused":self.hit,"exactOriginalSourceRetainedInCurrentLease":retained,"newCaptureAuthorized":false,"newSourceOrExternalEffectAuthorized":false}))
+  // Report only a still-resident exact current entry, not a local hierarchy
+  // that another concurrent invocation superseded or retained separately.
+  let actual=if retained{cache().lock().ok().and_then(|entries|entries.get(&self.scope).filter(|e|e.identity==self.identity).map(|e|e.boundary.as_ref().map_or(0,BoundaryCache::resident_bytes)))}else{None};
+  retained=actual.is_some();
+  Ok(json!({"schema":"asterion.control.ephemeral-original-frozen-raster-transport/1","sourceVisualLease":self.scope,"originalSourceReference":self.identity.receipt(),"actualOriginalRasterTransportReused":self.hit,"actualRetainedPureSourceHierarchyBytes":actual.unwrap_or(0),"actualPriorObjectiveAnswerRetained":false,"exactOriginalSourceRetainedInCurrentLease":retained,"newCaptureAuthorized":false,"newSourceOrExternalEffectAuthorized":false}))
  }
 }
 pub(super) fn select(input:&Value,c:&AtomicBool)->R<Option<Selection>>{

@@ -1220,9 +1220,9 @@ public final class ControlCognitiveTasks implements AutoCloseable {
             !ControlSequenceWork.numericalEvidence(result.optJSONObject("selectionAssessment"))||
             !ControlSequenceWork.numericalEvidence(result.optJSONObject("heldoutAssessment")))throw new SecurityException("sequence_predecessor_not_independently_qualified");
         if(scope.optBoolean("empiricalReferenceRequired")&&(result.optJSONObject("selectionEmpiricalReferenceComparison")==null||result.optJSONObject("heldoutEmpiricalReferenceComparison")==null||!result.getJSONObject("selectionEmpiricalReferenceComparison").optBoolean("referenceComparisonQualified")||!result.getJSONObject("heldoutEmpiricalReferenceComparison").optBoolean("referenceComparisonQualified")))throw new SecurityException("sequence_predecessor_not_independently_reference_qualified");
-        JSONObject cfg=scope.getJSONObject("configuration");
-        if(cfg.optBoolean("gated_memory",false)&&cfg.optBoolean("adaptive_optimizer",false))throw new SecurityException("sequence_predecessor_already_uses_current_native_architectures");
         JSONObject envelope=task.getJSONObject("checkpoint").getJSONObject("nativeComputation").getJSONObject("checkpoint");
+        JSONObject cfg=envelope.optJSONObject("actualOriginalStructuralRoleConfiguration");
+        if(cfg==null)cfg=scope.getJSONObject("configuration");
         requireEvidenceAvailable(envelope);
         String packed=envelope.optString("checkpointPacked",""),pin=envelope.optString("checkpointSha256","");
         if(packed.isEmpty()||!pin.matches("[a-f0-9]{64}")||!pin.equals(result.optString("checkpointSha256")))throw new SecurityException("sequence_predecessor_dense_checkpoint_changed");
@@ -1233,6 +1233,12 @@ public final class ControlCognitiveTasks implements AutoCloseable {
             .put("sourceDependencies",new JSONArray(request.getJSONArray("sourceDependencies").toString()))
             .put("selectionAssessmentPin",requestSha256(result.getJSONObject("selectionAssessment")))
             .put("heldoutAssessmentPin",requestSha256(result.getJSONObject("heldoutAssessment")));
+        JSONArray learnedRoles=envelope.optJSONArray("actualOriginalStructuralRoleInventory");
+        if(learnedRoles==null)learnedRoles=envelope.optJSONArray("actualOriginalFitStructuralRoleLabels");
+        if(learnedRoles==null)learnedRoles=new JSONArray();
+        if(learnedRoles.length()!=cfg.optInt("structural_role_classes",0))throw new SecurityException("exact native predecessor role inventory unavailable");
+        descriptor.put("actualOriginalStructuralRoleInventory",new JSONArray(learnedRoles.toString()))
+            .put("actualIndependentlyQualifiedStructuralRoles",ControlSequenceRoleCompetition.protectedRoles(result.optJSONObject("selectionAssessment"),result.optJSONObject("heldoutAssessment"),pin));
         if(includePacked)descriptor.put("checkpointPacked",packed);
         return descriptor;
     }
@@ -1242,7 +1248,7 @@ public final class ControlCognitiveTasks implements AutoCloseable {
     synchronized JSONObject reviewedSequenceRoleCandidate(String id,String digest,String project,String conversation,boolean includePacked)throws Exception{
         if(!reviewedResultCurrent(id,digest,project,conversation))throw new SecurityException("reviewed_structural_role_work_revoked");
         JSONObject task=requireTask(id),request=task.getJSONObject("request"),result=task.getJSONObject("result"),scope=request.optJSONObject("sequenceScope");
-        if(!"completed".equals(task.optString("status"))||!ControlSequenceWork.OP.equals(request.optString("operation"))||scope==null||!scope.optBoolean("originalStructuralRoleCapacityAdmitted")||!Boolean.FALSE.equals(scope.opt("activationAuthorized"))||!"native-candidate-study-complete".equals(result.optString("state"))||!result.optBoolean("candidateRetainedInPrivateWorkCheckpoint")||result.optBoolean("candidateActivated",true))throw new SecurityException("reviewed_structural_role_work_not_current");
+        if(!"completed".equals(task.optString("status"))||!ControlSequenceWork.OP.equals(request.optString("operation"))||scope==null||!scope.optBoolean("originalStructuralRoleCapacityAdmitted")||!Boolean.FALSE.equals(scope.opt("activationAuthorized"))||(!"native-candidate-study-complete".equals(result.optString("state"))&&!("native-structural-specialist-candidate-retained".equals(result.optString("state"))&&result.optBoolean("actualIncumbentRemainsSelected")&&result.optJSONObject("actualOriginalStructuralRoleCompetition")!=null&&result.getJSONObject("actualOriginalStructuralRoleCompetition").optBoolean("actualRoleSpecialistCanBeRetainedSeparately")))||!result.optBoolean("candidateRetainedInPrivateWorkCheckpoint")||result.optBoolean("candidateActivated",true))throw new SecurityException("reviewed_structural_role_work_not_current");
         JSONObject selection=result.getJSONObject("selectionAssessment").optJSONObject("actualOriginalRoleAssessment"),held=result.getJSONObject("heldoutAssessment").optJSONObject("actualOriginalRoleAssessment");
         if(selection==null||held==null||!"asterion.control.native-original-role-assessment/2".equals(selection.opt("schema"))||!"asterion.control.native-original-role-assessment/2".equals(held.opt("schema"))||!"selection".equals(selection.opt("originalPartition"))||!"heldout".equals(held.opt("originalPartition"))||selection.optBoolean("weightsUpdated",true)||held.optBoolean("weightsUpdated",true)||!selection.optBoolean("exactSourceAndTextDisjoint")||!held.optBoolean("exactSourceAndTextDisjoint"))throw new SecurityException("reviewed_structural_role_independent_receipts_missing");
         JSONObject envelope=task.getJSONObject("checkpoint").getJSONObject("nativeComputation").getJSONObject("checkpoint");requireEvidenceAvailable(envelope);

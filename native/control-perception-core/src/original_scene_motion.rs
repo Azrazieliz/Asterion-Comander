@@ -160,10 +160,14 @@ pub fn discover_motion_regions(q:&Value,c:&AtomicBool)->R<Value>{motion_regions:
 
 #[path="boundary_regions.rs"]mod boundary_regions;
 /// A short-lived exact original-source hierarchy cache owned by one native
-/// objective invocation. It is not serializable, is not caller-provided
+/// objective invocation or transferred exclusively inside a live source lease. It is not serializable, is not caller-provided
 /// proposal evidence, and never grants storage or capture authority.
 pub struct SourceBoundaryCache{entries:BTreeMap<String,(Value,u64,u64)>,capacity:u64,resident:u64,age:u64,hits:u64,computations:u64,evictions:u64}
 impl SourceBoundaryCache{pub fn new(capacity:u64)->Self{Self{entries:BTreeMap::new(),capacity,resident:0,age:0,hits:0,computations:0,evictions:0}}
+ pub fn resident_bytes(&self)->u64{self.resident}
+ /// Fit the current real memory grant before reusing a prior pure source
+ /// hierarchy. This is memory admission, never an observer capability limit.
+ pub fn restrict_capacity(&mut self,capacity:u64){self.capacity=capacity;while self.resident>capacity{let Some(old)=self.entries.iter().min_by_key(|(_,r)|r.2).map(|(k,_)|k.clone())else{break;};if let Some(row)=self.entries.remove(&old){self.resident=self.resident.saturating_sub(row.1);self.evictions=self.evictions.saturating_add(1);}}}
  pub fn statistics(&self)->Value{json!({"exactOriginalSourceHierarchyReuseCount":self.hits,"nativeOriginalHierarchyComputationCount":self.computations,"retainedEphemeralHierarchyCount":self.entries.len(),"estimatedResidentBytes":self.resident,"capacityBytes":self.capacity,"evictedSourceHierarchyCount":self.evictions,"persistentSourceStorageAuthorized":false})}
  fn get(&mut self,key:&str,memory:u64)->Option<Value>{self.age=self.age.saturating_add(1);if let Some(row)=self.entries.get_mut(key){if row.1>memory/2||row.0["actualSourceBoundaryInventoryResourceDeferred"]==true&&row.0["actualSourceBoundaryInventoryMemoryGrant"].as_u64().unwrap_or(0)<memory{return None;}row.2=self.age;self.hits+=1;Some(row.0.clone())}else{None}}
  fn store(&mut self,key:String,value:&Value)->R<()>{self.computations+=1;if self.capacity==0{return Ok(());}let bytes=crate::resource::resident_bytes(value)?.saturating_mul(2);if bytes>self.capacity{return Ok(());}if let Some(old)=self.entries.remove(&key){self.resident=self.resident.saturating_sub(old.1);}while self.resident.saturating_add(bytes)>self.capacity{let Some(old)=self.entries.iter().min_by_key(|(_,r)|r.2).map(|(k,_)|k.clone())else{break;};if let Some(row)=self.entries.remove(&old){self.resident=self.resident.saturating_sub(row.1);self.evictions+=1;}}self.age=self.age.saturating_add(1);self.resident=self.resident.saturating_add(bytes);self.entries.insert(key,(value.clone(),bytes,self.age));Ok(())}}

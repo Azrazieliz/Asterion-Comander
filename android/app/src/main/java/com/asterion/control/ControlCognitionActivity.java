@@ -2483,12 +2483,18 @@ public final class ControlCognitionActivity extends Activity {
                 if(annotated.length()>0&&!fitAnnotated){showNotice("A structural role candidate requires original annotated fitting sources; independent sources cannot supply fitting labels.");return;}if(fitAnnotated)config.put("structural_role_classes",Integer.parseInt(roleCapacity.getText().toString().strip()));config.put("ownerOriginalLanguageBySource",perSource).put("ownerOriginalAnnotatedSourceIds",annotated);dialog.dismiss();perform(()->new JSONObject().put("id",runtime.submitSequenceWork(project,code,fit,selection,heldout,config)),r->{select("Work");toast("Native candidate study queued");refresh();});
             }catch(Exception invalid){showNotice("Enter valid numeric configuration dimensions.");}});
             if(priorChoices.length()>0)dialog.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener(v->{
-                if(originalLanguages.values().stream().anyMatch(field->!field.getText().toString().strip().isBlank())||annotatedSources.values().stream().anyMatch(android.widget.CheckBox::isChecked)){showNotice("Queue the new explicitly typed source study instead; predecessor evolution keeps its original source interpretation policy.");return;}
                 String code=language.getText().toString().strip();if(code.isBlank()){showNotice("Enter the source language or und for mixed sources.");return;}
+                JSONObject sourceOptions=new JSONObject();
+                try{JSONObject perSource=new JSONObject();JSONArray annotated=new JSONArray();boolean fitAnnotated=false;
+                    for(java.util.Map.Entry<String,EditText> entry:originalLanguages.entrySet()){String selected=entry.getValue().getText().toString().strip();if(!selected.isBlank())perSource.put(entry.getKey(),selected);android.widget.CheckBox box=annotatedSources.get(entry.getKey());if(box!=null&&box.isChecked()){annotated.put(entry.getKey());fitAnnotated|=fit.contains(entry.getKey());}}
+                    if(annotated.length()>0&&!fitAnnotated){showNotice("Select an original annotated fitting source as well as independent annotated assessment sources.");return;}
+                    if(fitAnnotated)sourceOptions.put("structural_role_classes",Integer.parseInt(roleCapacity.getText().toString().strip()));
+                    sourceOptions.put("ownerOriginalLanguageBySource",perSource).put("ownerOriginalAnnotatedSourceIds",annotated);
+                }catch(Exception invalid){showNotice("Enter a valid reviewed structural role capacity.");return;}
                 String[] labels=new String[priorChoices.length()];
                 for(int i=0;i<labels.length;i++){JSONObject prior=priorChoices.optJSONObject(i);String pin=prior.optString("checkpointSha256","");JSONObject priorConfig=prior.optJSONObject("configuration");labels[i]="Reviewed checkpoint "+pin.substring(0,Math.min(12,pin.length()))+" · "+(priorConfig==null?"":priorConfig.optInt("width")+" × "+priorConfig.optInt("depth"));}
-                new AlertDialog.Builder(this).setTitle("Keep the exact predecessor and compare the gated-memory successor on these fresh source groups").setItems(labels,(choice,index)->{
-                    JSONObject prior=priorChoices.optJSONObject(index);dialog.dismiss();perform(()->new JSONObject().put("id",runtime.submitSequenceEvolutionWork(project,code,fit,selection,heldout,prior.getString("taskId"),prior.getString("resultDigest"))),r->{select("Work");toast("Predecessor-preserving architecture study queued");refresh();});
+                new AlertDialog.Builder(this).setTitle("Keep the exact predecessor and compare a successor on these fresh source groups").setItems(labels,(choice,index)->{
+                    JSONObject prior=priorChoices.optJSONObject(index);dialog.dismiss();perform(()->new JSONObject().put("id",runtime.submitSequenceEvolutionWork(project,code,fit,selection,heldout,prior.getString("taskId"),prior.getString("resultDigest"),sourceOptions)),r->{select("Work");toast("Predecessor-preserving architecture study queued");refresh();});
                 }).setNegativeButton("Cancel",null).show();
             });
         });dialog.show();

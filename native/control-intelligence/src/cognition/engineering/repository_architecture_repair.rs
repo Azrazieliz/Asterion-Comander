@@ -8,6 +8,9 @@
 mod feature_composition;
 #[path="repository_abstraction_invention.rs"]
 mod abstraction_invention;
+#[path="repository_rust_typed_dependency_repair.rs"]
+mod rust_typed_dependency_repair;
+pub(super) fn rust_original_typed_dependency_repair(snapshot:&Value,index:&Value,objective:&str,memory:u64,b:&mut Budget,c:&AtomicBool)->Result<Option<Value>,String>{rust_typed_dependency_repair::propose(snapshot,index,objective,memory,b,c)}
 #[path="repository_semantic_dependency_repair.rs"]
 mod semantic_dependency_repair;
 use super::{digest,nonempty,repository,repository_autodiscovery::words,repository_investigation,source_port_inventory,transfer_learning::Budget};

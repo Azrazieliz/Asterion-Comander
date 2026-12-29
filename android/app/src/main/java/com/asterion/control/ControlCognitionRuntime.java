@@ -395,7 +395,10 @@ public final class ControlCognitionRuntime {
     }
     JSONArray reviewedSequenceEvolutionChoices(String project)throws Exception{return tasks.reviewedSequencePredecessorChoices(project);}
     String submitSequenceEvolutionWork(String project,String language,java.util.List<String> fit,java.util.List<String> selection,java.util.List<String> heldout,String priorTask,String priorDigest)throws Exception{
-        JSONObject request=ControlSequenceWork.requestFromPredecessor(app,cognition,tasks,project,language,fit,selection,heldout,priorTask,priorDigest);
+        return submitSequenceEvolutionWork(project,language,fit,selection,heldout,priorTask,priorDigest,new JSONObject());
+    }
+    String submitSequenceEvolutionWork(String project,String language,java.util.List<String> fit,java.util.List<String> selection,java.util.List<String> heldout,String priorTask,String priorDigest,JSONObject reviewedSourceOptions)throws Exception{
+        JSONObject request=ControlSequenceWork.requestFromPredecessor(app,cognition,tasks,project,language,fit,selection,heldout,priorTask,priorDigest,reviewedSourceOptions);
         return submit(new JSONObject().put("objective","Evolve and independently compare a reviewed native communication predecessor").put("request",request),true);
     }
     String submitRetainedCorpus(String project,String language,java.util.List<String> fit,java.util.List<String> selection)throws Exception{
