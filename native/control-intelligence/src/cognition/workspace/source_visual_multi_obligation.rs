@@ -315,7 +315,7 @@ pub(super) fn answer(s:&mut Interaction,scene:&Value,grant:&Value,c:&AtomicBool,
   let functional_needed=source_visual_explanatory_context::functional_available(scene,cl);let network_consequence_needed=source_visual_explanatory_context::network_consequence_available(scene,cl);if exact_query&&!wants_explanation&&!compare&&!functional_needed&&!network_consequence_needed{continue;}
   let open_scene=native_open_scene_intent(cl,&contract)||wants_explanation;
   let scene_needed=open_scene||!exact_query&&native_query;
-  let episode_needed=source_visual_episode_discourse::relative_motion_available(scene,cl)||temporal&&(open_scene||!exact_query&&native_query);
+  let episode_needed=source_visual_episode_discourse::episode_available(scene,cl)||temporal&&(open_scene||!exact_query&&native_query);
   let continuity_needed=live_revision&&(compare||wants_explanation||!exact_query&&native_query);
   let panel_compare=compare;
   let interface_needed=live_preview&&(compare||wants_explanation||!exact_query&&native_query);

@@ -51,7 +51,7 @@ fs2 = "0.4"
 ed25519-dalek = "=2.2.0"
 control-python-syntax = { path = "../control-python-syntax", optional = true }
 unicode-normalization = { version = "=0.1.26", optional = true }
-syn = { version = "=2.0.119", default-features = false, features = ["full", "parsing", "printing", "visit", "visit-mut"], optional = true }
+syn = { version = "=2.0.119", default-features = false, features = ["full", "parsing", "printing", "visit", "visit-mut", "clone-impls"], optional = true }
 proc-macro2 = { version = "=1.0.107", features = ["span-locations"], optional = true }
 quote = { version = "=1.0.47", optional = true }
 zip = { version = "2.4", default-features = false, features = ["deflate"], optional = true }

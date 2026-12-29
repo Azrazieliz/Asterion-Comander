@@ -22,6 +22,8 @@ pub(crate) mod experience_kernel{
 pub(crate) mod native_skill{
  use serde_json::Value;use std::sync::atomic::AtomicBool;
  pub fn validate_capsule(cap:&Value)->Result<(),String>{(crate::shared_services::get()?.validate_capsule)(cap)}
+ // Keep the exact owned native type algebra across the engineering compilation boundary.
+ pub fn compatible(source:&Value,target:&Value)->bool{crate::shared_services::get().map(|services|(services.compatible_shapes)(source,target)).unwrap_or(false)}
  pub fn create(q:&Value,c:&AtomicBool)->Result<Value,String>{(crate::shared_services::get()?.create_capsule)(q,c)}
  pub fn expand_independently_observed_source_interface(cap:&Value,held:&[Value],source:&Value,memory:u64)->Result<Value,String>{(crate::shared_services::get()?.expand_capsule)(cap,held,source,memory)}
 }

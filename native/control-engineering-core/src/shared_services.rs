@@ -10,6 +10,7 @@ pub struct NativeSharedServices{
  pub goal_abstraction:fn(&Value,&Value,&AtomicBool)->R<(Value,Value)>,
  pub rank_skills:fn(&Value,&Value)->Vec<(String,Value)>,
  pub validate_capsule:fn(&Value)->R<()>,
+ pub compatible_shapes:fn(&Value,&Value)->bool,
  pub create_capsule:fn(&Value,&AtomicBool)->R<Value>,
  pub expand_capsule:fn(&Value,&[Value],&Value,u64)->R<Value>,
 }

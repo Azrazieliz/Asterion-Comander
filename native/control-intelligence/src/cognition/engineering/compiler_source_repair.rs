@@ -5,6 +5,7 @@ use super::{compiler_diagnostic_adapter as adapter,digest,nonempty,transfer_lear
 use serde_json::{json,Value};use std::{collections::{BTreeMap,BTreeSet},sync::atomic::{AtomicBool,Ordering}};
 #[path="compiler_static_symbol_repair.rs"]mod static_symbol;
 #[path="compiler_struct_contract_repair.rs"]mod struct_contract;
+#[path="compiler_callable_contract_repair.rs"]mod callable_contract;
 #[path="compiler_source_repair_frontier.rs"]mod frontier;
 pub(super) fn propose_frontier(normalized:&Value,f:&BTreeMap<String,String>,binding:&Value,checkpoint:&Value,grant:&Value,b:&mut Budget,c:&AtomicBool)->Result<Value,String>{frontier::run(normalized,f,binding,checkpoint,grant,b,c)}
 fn production_source(path:&str)->bool{!path.split('/').any(|p|matches!(p,"test"|"tests"|"fixtures"|"acceptance"|"assessment"))&&!path.rsplit('/').next().is_some_and(|p|p.starts_with("test_")||p.contains("_test.")||matches!(p,"self_assessment.py"|"conftest.py"))}
@@ -88,6 +89,7 @@ pub(super) fn propose(normalized:&Value,f:&BTreeMap<String,String>,b:&mut Budget
  if d["sourceSha256"]!=adapter::sha(source)||source.get(a as usize..z as usize)!=Some(name){return Err("E_INTEGRITY: original diagnostic source span changed".into());}
  if groups.iter().flatten().any(|e|e.path==path&&e.start<=z as usize&&e.end>=a as usize){continue;}
  let mut aggregate=struct_contract::candidates(f,d,c)?;if aggregate.len()==1{groups.push(vec![aggregate.pop().unwrap()]);continue;}
+ let call=match callable_contract::bounded_candidates(f,d,b,c){Ok(v)=>v,Err(e)if e.starts_with("E_RESOURCE")=>{unresolved.push(json!({"actualOriginalCallableContractRepairPending":e,"diagnostic":d}));vec![]},Err(e)=>return Err(e)};if !call.is_empty(){groups.extend(call.into_iter().map(|e|vec![e]));continue;}
  if d["kind"]=="unresolved-symbol"{if let Some(e)=owned_import(f,&path,name,c)?{groups.push(vec![e]);continue;}}unresolved.push(d.clone());}
  let mut import_insertions=BTreeMap::<(String,usize),Vec<Edit>>::new();let mut other=vec![];
  for g in groups{if g.len()==1&&g[0].start==g[0].end&&g[0].basis.starts_with("unique-original-"){let e=g.into_iter().next().unwrap();import_insertions.entry((e.path.clone(),e.start)).or_default().push(e);}else{other.push(g);}}

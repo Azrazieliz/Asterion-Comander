@@ -26,7 +26,7 @@ fn flatten(tree:&syn::UseTree,prefix:Vec<String>,out:&mut Vec<(String,Vec<String
  }
 }
 fn has_glob(tree:&syn::UseTree)->bool{match tree{syn::UseTree::Glob(_)=>true,syn::UseTree::Path(p)=>has_glob(&p.tree),syn::UseTree::Group(g)=>g.items.iter().any(has_glob),_=>false}}
-fn resolved_path(owner:&str,ast:&syn::File,path:&syn::Path)->Option<String>{
+pub(super) fn resolved_path(owner:&str,ast:&syn::File,path:&syn::Path)->Option<String>{
  let names=simple_path(path)?;let first=names.first()?.to_owned();
  if matches!(first.as_str(),"crate"|"self"|"super"){return qualify(owner,names);}
  let mut imports=vec![];for item in &ast.items{if let syn::Item::Use(u)=item{if has_glob(&u.tree){return None;}if u.leading_colon.is_none()&&u.attrs.is_empty(){flatten(&u.tree,vec![],&mut imports);}}}

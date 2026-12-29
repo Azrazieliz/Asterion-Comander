@@ -32,12 +32,16 @@ fn machine_spans(d:&Value,f:&BTreeMap<String,String>)->Vec<Value>{
  out.push(json!({"path":path,"sourceSha256":sha(source),"startByte":a,"endByte":z,"exactToken":before,"suggestedReplacement":replacement,"compilerApplicability":"MachineApplicable","compilerMessage":d["message"],"sourceOwned":true}));}
  out
 }
+fn related_rust_source_evidence(d:&Value,f:&BTreeMap<String,String>,out:&mut Vec<Value>){
+ for r in d["spans"].as_array().into_iter().flatten(){let message=d["message"].as_str().unwrap_or("");let label=r["label"].as_str().unwrap_or("");if ![message,label].iter().any(|s|s.contains("defined here")&&(s.contains("function")||s.contains("method"))){continue;}let Some(path)=r["file_name"].as_str().and_then(|s|resolve(s,f))else{continue;};let Some((a,z))=r["byte_start"].as_u64().zip(r["byte_end"].as_u64())else{continue;};let Some(before)=f[&path].get(a as usize..z as usize)else{continue;};let row=json!({"path":path,"sourceSha256":sha(&f[&path]),"startByte":a,"endByte":z,"exactToken":before,"isPrimary":r["is_primary"],"compilerSpanLabel":r["label"],"compilerRelatedMessage":d["message"],"compilerRelatedLevel":d["level"],"extentVerifiedFromExactSource":true});if !out.contains(&row){out.push(row);}}
+ for child in d["children"].as_array().into_iter().flatten(){related_rust_source_evidence(child,f,out);}
+}
 fn rust_record(d:&Value,f:&BTreeMap<String,String>,out:&mut Vec<Value>,suggestions:&mut Vec<Value>){
  if d["level"]!="error"&&d["level"]!="help"&&d["level"]!="note"{return;}
  let spans=machine_spans(d,f);if !spans.is_empty(){suggestions.push(json!({"diagnosticCode":d["code"]["code"],"compilerMessage":d["message"],"atomicMachineApplicableSourceEdits":spans}));}
  if d["level"]=="error"{let message=d["message"].as_str().unwrap_or("");let unresolved=d["code"]["code"]=="E0425"||d["code"]["code"]=="E0432"||d["code"]["code"]=="E0433"||message.contains("cannot find");
  for r in d["spans"].as_array().into_iter().flatten().filter(|r|r["is_primary"]==true){let Some(path)=r["file_name"].as_str().and_then(|s|resolve(s,f))else{continue;};let Some((a,z))=r["byte_start"].as_u64().zip(r["byte_end"].as_u64())else{continue;};let Some(before)=f[&path].get(a as usize..z as usize)else{continue;};
- out.push(json!({"path":path,"sourceSha256":sha(&f[&path]),"kind":if unresolved&&valid_ident(before){"unresolved-symbol"}else{"compiler-syntax-or-type-diagnostic"},"startByte":a,"endByte":z,"exactToken":before,"compilerMessage":message,"compilerCode":d["code"]["code"],"extentVerifiedFromExactSource":true}));}}
+ let mut row=json!({"path":path,"sourceSha256":sha(&f[&path]),"kind":if unresolved&&valid_ident(before){"unresolved-symbol"}else{"compiler-syntax-or-type-diagnostic"},"startByte":a,"endByte":z,"exactToken":before,"compilerMessage":message,"compilerCode":d["code"]["code"],"extentVerifiedFromExactSource":true});if matches!(d["code"]["code"].as_str(),Some("E0061"|"E0308")){let mut related=vec![];related_rust_source_evidence(d,f,&mut related);row["actualExactRelatedCompilerSourceEvidence"]=json!(related);}out.push(row);}}
  for child in d["children"].as_array().into_iter().flatten(){rust_record(child,f,out,suggestions);}
 }
 fn colon_location(text:&str,f:&BTreeMap<String,String>)->Option<(String,usize,Option<usize>,String)>{

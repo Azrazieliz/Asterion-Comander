@@ -22,7 +22,7 @@ getrandom = "=0.3.4"
 fs2 = "0.4"
 ed25519-dalek = "=2.2.0"
 unicode-normalization = "=0.1.26"
-syn = { version = "=2.0.119", default-features = false, features = ["full", "parsing", "printing", "visit", "visit-mut"] }
+syn = { version = "=2.0.119", default-features = false, features = ["full", "parsing", "printing", "visit", "visit-mut", "clone-impls"] }
 proc-macro2 = { version = "=1.0.107", features = ["span-locations"] }
 quote = { version = "=1.0.47", default-features = false }
 zip = { version = "2.4", default-features = false, features = ["deflate"] }

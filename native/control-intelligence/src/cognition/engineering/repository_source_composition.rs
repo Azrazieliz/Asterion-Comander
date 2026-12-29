@@ -1,7 +1,8 @@
 //! Compose independently derived original-repository changes in the original
 //! source coordinate system. A compatible source composition is a candidate,
 //! never evidence that its components' behavioral conclusions transfer.
-use super::{digest, repository, transfer_learning::Budget};
+use super::digest;
+use super::super::{repository,transfer_learning::Budget};
 use serde_json::{json, Value};
 use std::{collections::{BTreeMap, BTreeSet}, sync::atomic::{AtomicBool, Ordering}};
 

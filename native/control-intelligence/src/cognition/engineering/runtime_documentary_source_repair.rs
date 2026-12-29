@@ -4,6 +4,7 @@
 //! ownership and complete guard coverage determine the new body. Consulted
 //! independent worker labels only check consistency and select the affected
 //! original source roles; they never author the reconstructed computation.
+use std::sync::atomic::Ordering;
 use super::*;
 use super::super::super::{repository_probe_objective as meaning,source_port_inventory,source_projection,repository_semantic_search};
 #[derive(Clone)]struct Typed{declaration:source_port_inventory::Declaration,signature:Value}

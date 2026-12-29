@@ -140,7 +140,7 @@ impl IdentityLower<'_>{
   for handler in node["handlers"].as_array().ok_or("E_SCOPE: original shared source handlers")?{
    self.env=prior.clone();self.resource_paths=paths.clone();self.callables=calls.clone();self.mutable_locals=mutable.clone();
    let header=if handler["type"].is_null(){"except:".to_owned()}else{
-    let ty=text(self.source(),&handler["type"]).ok_or("E_SCOPE: original shared exception type bytes")?;
+    let ty=text(self.source(),&handler["type"]).ok_or("E_SCOPE: original shared exception type bytes")?.to_owned();
     if let Some(name)=handler["name"].as_str(){self.env.insert(name.into(),Role::Scalar);format!("except {ty} as {name}:")}else{format!("except {ty}:")}
    };
    Self::line(lines,depth,&header);self.block(&handler["body"],depth+1,lines)?;branches.push((self.env.clone(),self.resource_paths.clone(),self.callables.clone(),self.mutable_locals.clone()));

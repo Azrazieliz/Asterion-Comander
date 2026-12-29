@@ -164,7 +164,7 @@ fn return_reification(rule:&Value,class:&Class,m:&Method,module:&Module,rows:&[&
  }
  // (start,end,before,after,priority): preserve every original byte except
  // exact return expression replacements and independently necessary captures.
- let mut patches=vec::<(usize,usize,String,String,usize)>::new();
+ let mut patches=Vec::<(usize,usize,String,String,usize)>::new();
  if !entry.is_empty(){
   let first=body.first()?;let first=if m.docstring.is_some()&&k(first)=="Expr"{body.get(1)?}else{first};
   let at=span(&module.source,first)?.0;let indent=standalone_indent(&module.source,at)?;patches.push((at,at,String::new(),format!("{}\n{indent}",entry.join(&format!("\n{indent}"))),0));

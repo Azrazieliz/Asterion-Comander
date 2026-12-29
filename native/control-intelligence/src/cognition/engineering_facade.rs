@@ -13,6 +13,7 @@ pub(crate) fn initialize_native_shared_services(){
   goal_abstraction:super::goal_competence_acquisition::augment_shared_program_abstraction,
   rank_skills:super::experience_kernel::rank_skills,
   validate_capsule:super::native_skill::validate_capsule,
+  compatible_shapes:super::native_skill::compatible,
   create_capsule:super::native_skill::create,
   expand_capsule:super::native_skill::expand_independently_observed_source_interface,
  }));

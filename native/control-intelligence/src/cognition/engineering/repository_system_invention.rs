@@ -215,6 +215,8 @@ pub(super) fn integrate_compiled_lifecycle_package(files:&mut Vec<Value>,graph:V
 #[path="recursive_structure_invention.rs"] mod recursive_structure_invention;
 #[path="source_constraint_case_formulation.rs"] mod source_constraint_case_formulation;
 #[path="synthesized_module_graph.rs"] mod synthesized_module_graph;
+/// Lower a frozen original native callable graph without executing it.
+pub(super) fn lower_contract_source_only(p:&Value,modules:&[String],target:&str,objective:&str)->Result<(Vec<Value>,Value),String>{synthesized_module_graph::derive_contract(p,modules,target,objective)}
 #[path="polyglot_wire_backends.rs"] mod polyglot_wire_backends;
 #[path="polyglot_native_graph.rs"] mod polyglot_native_graph;
 /// The reviewed typed source architecture and original-example synthesis
