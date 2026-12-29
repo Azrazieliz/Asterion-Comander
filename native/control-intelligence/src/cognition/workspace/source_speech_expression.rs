@@ -171,11 +171,11 @@ pub(super) fn source_explanation_language_map(text:&str,fragments:&[Value],attri
  let context=|part:&str,pin:&Value|Route{language:"en".into(),verified:false,source:Some(hash(&json!([hash(part),pin]).to_string()))};
  // A retained response can have unsupported literal or mixed-language
  // parts. Its exact bytes are retained, but its source language is unknown.
- for row in attributed{let Some(raw)=row["text"].as_str()else{continue;};let route=context(raw,&row["origin"]);for(a,b)in locate(raw){positions[a..b].fill(route.clone());}}
+ for row in attributed{let Some(raw)=row["text"].as_str()else{continue;};let mut route=context(raw,&row["origin"]);if let Some(locale)=row["actualPronunciationContextLanguage"].as_str().filter(|v|matches!(*v,"en"|"fr"|"de"|"ja")){route.language=locale.into();}for(a,b)in locate(raw){positions[a..b].fill(route.clone());}}
  let mut assigned=vec![false;text.len()];
  for fragment in fragments{
   let Some(raw)=fragment["text"].as_str()else{continue;};if fragment["actualExactNativeGeneratedLanguageUnits"]!=true||fragment["actualExactNativeSourceSurfaceSha256"]!=hash(raw){continue;}
-  let trimmed=raw.trim_end_matches(['.','!','?']);if trimmed.is_empty(){continue;}
+  let trimmed=raw.trim_end_matches(['.','!','?','。','！','？']);if trimmed.is_empty(){continue;}
   let contains=fragment["actualFinalSourceSurfaceContainer"].as_str().map(locate);let restricted=|v:&str|{let mut spans=locate(v);if let Some(scopes)=&contains{spans.retain(|(a,b)|scopes.iter().any(|(lo,hi)|a>=lo&&b<=hi));}spans};let spans=restricted(raw);let (spans,extent)=if spans.is_empty(){(restricted(trimmed),trimmed.len())}else{(spans,raw.len())};
   let Some(units)=fragment["actualSpeechUnits"].as_array()else{continue;};let mut at=0usize;let mut local=vec![];let mut valid=true;
   for unit in units{let(Some(a),Some(b),Some(locale))=(unit["exactFinalAnswerUtf8Span"][0].as_u64().and_then(|n|usize::try_from(n).ok()),unit["exactFinalAnswerUtf8Span"][1].as_u64().and_then(|n|usize::try_from(n).ok()),unit["language"].as_str().filter(|l|matches!(*l,"en"|"fr"|"de"|"ja")))else{valid=false;break;};if a!=at||a>=b||raw.get(a..b)!=unit["text"].as_str(){valid=false;break;}at=b;let verified=unit["actualOriginalLanguageVerified"]!=false;let source=if verified{None}else{let Some(pin)=unit["actualSourceSurfaceOriginDigest"].as_str().filter(|v|v.len()==64&&v.bytes().all(|b|b.is_ascii_hexdigit()))else{valid=false;break;};if unit["actualSourceSurfacePronunciationContextOnly"]!=true{valid=false;break;}Some(pin.to_owned())};if a<extent{local.push((a,b.min(extent),Route{language:locale.into(),verified,source}));}}
@@ -203,12 +203,23 @@ pub(super) fn extend_source_explanation_map(map:&Value,original:&str,final_text:
  let mut r=map.clone();if original.len()<final_text.len(){let tail=final_text.get(original.len()..)?;r["exactSpeechUnits"].as_array_mut()?.push(json!({"exactFinalAnswerUtf8Span":[original.len(),final_text.len()],"text":tail,"language":"en","actualOriginalLanguageVerified":true,"actualExactSourceSpanSha256":hash(tail)}));if r["homogeneousLanguage"]!="en"{r["homogeneousLanguage"]=Value::Null;r["mixedLanguage"]=json!(true);}}
  r["finalAnswerSha256"]=json!(hash(final_text));Some(r)
 }
+fn project_exact_presentation_suffix(receipt:&Value,suffix:&str,offset:usize,origin:usize,end:usize,units:&mut Vec<Value>)->Option<()>{
+ if receipt["schema"]!="asterion.control.exact-native-discourse-speech-presentation/1"||receipt["finalAnswerSha256"]!=hash(suffix)||receipt["sharedConversationIdentityPreserved"]!=true||receipt["playbackAuthorized"]!=false||(receipt["actualAllSourceLanguageSpansVerified"]!=true&&receipt["actualExactLanguageOrExplicitPronunciationContextCoverage"]!=true){return None;}
+ let rows=receipt["exactSpeechUnits"].as_array()?;let mut at=0usize;for row in rows{
+  let a=usize::try_from(row["exactFinalAnswerUtf8Span"][0].as_u64()?).ok()?;let b=usize::try_from(row["exactFinalAnswerUtf8Span"][1].as_u64()?).ok()?;let part=suffix.get(a..b)?;let locale=row["language"].as_str().filter(|v|matches!(*v,"en"|"fr"|"de"|"ja"))?;
+  if a<at||a>=b||row["text"]!=part||!suffix.get(at..a)?.chars().all(char::is_whitespace){return None;}at=b;
+  let verified=row["actualOriginalLanguageVerified"]!=false&&(receipt["actualAllSourceLanguageSpansVerified"]==true||row["actualOriginalLanguageVerified"]==true);
+  if !verified&&(row["actualSourceSurfacePronunciationContextOnly"]!=true||row["actualSourceSurfaceOriginDigest"].as_str().is_none_or(|v|v.len()!=64||!v.bytes().all(|b|b.is_ascii_hexdigit()))||row["actualExactSourceSpanSha256"]!=hash(part)){return None;}
+  let lo=(offset+a).max(origin);let hi=(offset+b).min(end);if lo<hi{let part=suffix.get(lo-offset..hi-offset)?;units.push(json!({"sourceStartByte":lo-origin,"sourceEndByte":hi-origin,"language":locale,"actualExactSourceSpanSha256":hash(part),"actualOriginalLanguageVerified":verified,"actualSourceSurfacePronunciationContextOnly":!verified,"actualSourceSurfaceOriginDigest":row["actualSourceSurfaceOriginDigest"]}));}
+ }
+ if !suffix.get(at..)?.chars().all(char::is_whitespace){return None;}Some(())
+}
 fn canonical_speech_languages(s:&Interaction,answer:&str,text:&str)->Option<Value>{
  let a=&s.answers;let receipts=[&a["actualNativeDiscourseSpeechPresentation"],&a["actualResumableProofDiscourseProgram"]["speechPresentation"],&a["coherentTurnRealization"]["speechPresentation"],&a["actualSharedCompoundCommunication"]["speechPresentation"]];
  let positions=answer.match_indices(text).map(|(i,_)|i).collect::<Vec<_>>();let [origin]=positions.as_slice()else{return None;};let end=origin.checked_add(text.len())?;let mut candidates=BTreeMap::<String,Value>::new();
- let clarification=acoustic_clarification_suffix(s,answer);
+ let clarification=acoustic_clarification_suffix(s,answer);let initiative=super::source_presence_state::integrated_initiative_speech(s,answer);
  for r in receipts{
-  let original=if r["finalAnswerSha256"]==hash(answer){answer}else if let Some((core,_,_))=clarification{if r["finalAnswerSha256"]==hash(core){core}else{continue;}}else{continue;};
+  let original=if r["finalAnswerSha256"]==hash(answer){answer}else if let Some((core,_,_))=clarification{if r["finalAnswerSha256"]==hash(core){core}else{continue;}}else if let Some((core,_,_))=initiative{if r["finalAnswerSha256"]==hash(core){core}else{continue;}}else{continue;};
   if r["schema"]!="asterion.control.exact-native-discourse-speech-presentation/1"||(r["actualAllSourceLanguageSpansVerified"]!=true&&r["actualExactLanguageOrExplicitPronunciationContextCoverage"]!=true)||r["sharedConversationIdentityPreserved"]!=true||r["playbackAuthorized"]!=false{continue;}
   let Some(rows)=r["exactSpeechUnits"].as_array()else{continue;};let mut units=Vec::new();let mut at=0usize;let mut valid=true;
   for row in rows{
@@ -220,8 +231,10 @@ fn canonical_speech_languages(s:&Interaction,answer:&str,text:&str)->Option<Valu
   // The actual localized repair suffix has an independently sealed native
   // source/language projection. Extending the core map preserves every
   // earlier canonical multilingual span rather than guessing its language.
-  let mut suffix_pin=Value::Null;
-  if original.len()!=answer.len(){
+  let mut suffix_pin=Value::Null;let mut initiative_pin=Value::Null;
+  if original.len()!=answer.len()&&initiative.is_some(){
+   let Some((core,suffix,proof))=initiative else{continue;};if core!=original{continue;}let base=answer.len().saturating_sub(suffix.len());if project_exact_presentation_suffix(&proof["actualInitiativeSpeechPresentation"],suffix,base,*origin,end,&mut units).is_none(){continue;}initiative_pin=json!(hash(&proof.to_string()));
+  }else if original.len()!=answer.len(){
    let Some((core,suffix,proof))=clarification else{continue;};
    if core!=original{continue;}let base=answer.len().saturating_sub(suffix.len());
    if proof["schema"]=="asterion.control.native-cross-language-acoustic-meaning-clarification/1"{
@@ -236,7 +249,7 @@ fn canonical_speech_languages(s:&Interaction,answer:&str,text:&str)->Option<Valu
   if units.is_empty(){continue;}
   // Distinct independently emitted language maps may disagree; no ranked
   // choice by output language or lexical guesses is allowed.
-  let key=units.iter().map(|u|json!([u["sourceStartByte"],u["sourceEndByte"],u["language"],u["actualOriginalLanguageVerified"],u["actualSourceSurfaceOriginDigest"]])).collect::<Vec<_>>();let all_verified=units.iter().all(|v|v["actualOriginalLanguageVerified"]!=false);candidates.entry(json!(key).to_string()).or_insert_with(||json!({"schema":"asterion.control.canonical-speech-language-projection/1","actualFinalAnswerSha256":hash(answer),"actualSpeakableTextSha256":hash(text),"actualOriginalNativeSpeechPresentationSha256":hash(&r.to_string()),"actualQualifiedNativeAcousticClarificationSuffixSha256":suffix_pin,"actualOriginalSpeakableAnswerSpan":[origin,end],"actualExactLanguageUnits":units,"actualSourceLanguageSpansVerified":all_verified,"actualExactLanguageOrExplicitPronunciationContextCoverage":true,"sourceTextUnchangedForExpression":true,"newPlaybackOrExternalExecutionAuthorized":false}));
+  let key=units.iter().map(|u|json!([u["sourceStartByte"],u["sourceEndByte"],u["language"],u["actualOriginalLanguageVerified"],u["actualSourceSurfaceOriginDigest"]])).collect::<Vec<_>>();let all_verified=units.iter().all(|v|v["actualOriginalLanguageVerified"]!=false);candidates.entry(json!(key).to_string()).or_insert_with(||json!({"schema":"asterion.control.canonical-speech-language-projection/1","actualFinalAnswerSha256":hash(answer),"actualSpeakableTextSha256":hash(text),"actualOriginalNativeSpeechPresentationSha256":hash(&r.to_string()),"actualQualifiedNativeAcousticClarificationSuffixSha256":suffix_pin,"actualQualifiedNativePresenceInitiativeSuffixSha256":initiative_pin,"actualOriginalSpeakableAnswerSpan":[origin,end],"actualExactLanguageUnits":units,"actualSourceLanguageSpansVerified":all_verified,"actualExactLanguageOrExplicitPronunciationContextCoverage":true,"sourceTextUnchangedForExpression":true,"newPlaybackOrExternalExecutionAuthorized":false}));
  }
  if candidates.len()==1{candidates.into_values().next()}else{None}
 }

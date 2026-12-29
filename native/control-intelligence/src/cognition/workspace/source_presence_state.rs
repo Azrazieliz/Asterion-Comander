@@ -99,10 +99,10 @@ fn native_conversation_needs(s:&Interaction,answer:&str)->Vec<Need>{
 /// rather than ranking only completed work or visual/utterance cues. A missing
 /// premise is a useful proposed inquiry only if the original rule is still
 /// within the current source grant. It never becomes an asserted world fact.
-fn document_needs(s:&Interaction,live:&Live,grant:&Value,c:&AtomicBool,answer:&str)->Result<Vec<Need>,String>{
+fn document_needs(s:&Interaction,live:&Live,grant:&Value,c:&AtomicBool,answer:&str)->Result<(Vec<Need>,BTreeMap<String,Value>),String>{
  let composition=&s.answers["crossFormatOriginalDocumentRoleReading"]["actualSourceDiscourseComposition"];
- if composition.is_null(){return Ok(vec![]);}
- let docs=s.evidence.explanatory_document_refs()?;let mut result=Vec::new();let mut seen=BTreeSet::new();
+ if composition.is_null(){return Ok((vec![],BTreeMap::new()));}
+ let docs=s.evidence.explanatory_document_refs()?;let mut result=Vec::new();let mut speech=BTreeMap::new();let mut seen=BTreeSet::new();
  let mut work=grant["work"].as_u64().unwrap_or(4096)/32;
  for row in composition["unresolvedOriginalRulePremises"].as_array().into_iter().flatten(){
   stop(c)?;if work==0{break;}work-=1;
@@ -112,12 +112,14 @@ fn document_needs(s:&Interaction,live:&Live,grant:&Value,c:&AtomicBool,answer:&s
   for atom in row["unestablishedPremises"].as_array().into_iter().flatten(){
    stop(c)?;if work==0{break;}work-=1;
    let key=need_key("native-document-prerequisite",root,&json!([witness,atom]));if !seen.insert(key.clone()){continue;}
-   let Some(premise)=dialogue::realize_document_conclusion(s,atom,grant,c)?else{continue;};let premise=premise.trim().trim_end_matches(['.','。']);if premise.is_empty()||answer.contains(premise){continue;}
-   let text=match s.language.as_str(){"fr"=>format!("Une condition de la source reste à établir : {premise}. Il faudrait vérifier cette condition avant de conclure."),"de"=>format!("Eine Voraussetzung der Quelle bleibt ungeklärt: {premise}. Sie sollte vor der Schlussfolgerung geprüft werden."),"ja"=>format!("資料の未確認条件があります：{premise}。結論の前にこの条件を確認する必要があります。"),_=>format!("One prerequisite in the source is still unestablished: {premise}. Checking it would help settle the conclusion.")};
+   let Some(leaf)=dialogue::realize_document_conclusion_receipt(s,atom,grant,c)?else{continue;};let Some(premise)=leaf["text"].as_str()else{continue;};let premise=premise.trim().trim_end_matches(['.','。']);if premise.is_empty()||answer.contains(premise){continue;}
+   let(locale,prefix,suffix)=match s.language.as_str(){"fr"=>("fr","Une condition de la source reste à établir : ",". Il faudrait vérifier cette condition avant de conclure."),"de"=>("de","Eine Voraussetzung der Quelle bleibt ungeklärt: ",". Sie sollte vor der Schlussfolgerung geprüft werden."),"ja"=>("ja","資料の未確認条件があります：","。結論の前にこの条件を確認する必要があります。"),_=>("en","One prerequisite in the source is still unestablished: ",". Checking it would help settle the conclusion.")};
+   let text=format!("{prefix}{premise}{suffix}");let fragments=vec![super::source_speech_expression::generated_source_language_fragment(prefix,locale),leaf.clone(),super::source_speech_expression::generated_source_language_fragment(suffix,locale)];
+   if let Some(map)=super::source_speech_expression::source_explanation_language_map(&text,&fragments,&[json!({"text":premise,"origin":witness,"actualPronunciationContextLanguage":locale})],witness){speech.insert(key.clone(),map);}
    result.push(Need{key,source:root.into(),text,kind:"native-document-prerequisite".into(),roots:BTreeSet::from([root.into(),s.source.clone()]),refs:vec![],score:8});
   }
  }
- Ok(result)
+ Ok((result,speech))
 }
 fn appraisal(s:&Interaction,scene:&Value,prior:&[Value])->Value{
  let status=s.answers["status"].as_str().unwrap_or("");let proved=s.answers["closureComplete"]==true&&matches!(status,"supported"|"refuted")||s.answers["actualMeaningCommunicativeProgram"]["allCurrentAnswerBindingsRealized"]==true;
@@ -161,7 +163,7 @@ pub(super) fn plan(s:&mut Interaction,answer:&mut String,grant:&Value,c:&AtomicB
  metrics["continuityEngagement"]=expressive["actualExpressiveContinuityEngagement"].clone();metrics["continuityPrecision"]=expressive["actualExpressiveContinuityReserve"].clone();
  let displayed=source_presence_evolution::displayed(s,&live,&prior);
  let live_embodiment=s.evidence.source_packet_lease().is_some()&&s.source.starts_with("transient:");
- let(mut needs,deferred_attention)=scene_needs(s,&live,sc,answer,grant,c)?;needs.extend(native_conversation_needs(s,answer));needs.extend(document_needs(s,&live,grant,c,answer)?);needs.extend(source_presence_intent_needs::needs(s,&live,sc,grant,c,answer)?);let(goal_needs,goal_continuity)=source_native_presence_goal_continuity::advance(s,&live,sc,answer,grant,c)?;needs.extend(goal_needs);let(objective_needs,objective_context)=source_native_goal_evidence_context::advance(s,&live,sc,answer,grant,c)?;needs.extend(objective_needs);let frontier=match source_native_objective_frontier::advance(s,&live,sc,&objective_context,&goal_continuity,grant,c,answer){Ok((new_needs,state))=>{needs.extend(new_needs);state},Err(e)if e.starts_with("E_CANCELLED")=>return Err(e),Err(_)=>Value::Null};let mut procedure=match source_native_observed_procedure_planning::advance(s,&live,sc,&objective_context,grant,c,answer){Ok((new_needs,state))=>{needs.extend(new_needs);state},Err(e)if e.starts_with("E_CANCELLED")=>return Err(e),Err(_)=>Value::Null};
+ let(mut needs,deferred_attention)=scene_needs(s,&live,sc,answer,grant,c)?;needs.extend(native_conversation_needs(s,answer));let(document_needs,document_speech)=document_needs(s,&live,grant,c,answer)?;needs.extend(document_needs);needs.extend(source_presence_intent_needs::needs(s,&live,sc,grant,c,answer)?);let(goal_needs,goal_continuity)=source_native_presence_goal_continuity::advance(s,&live,sc,answer,grant,c)?;needs.extend(goal_needs);let(objective_needs,objective_context)=source_native_goal_evidence_context::advance(s,&live,sc,answer,grant,c)?;needs.extend(objective_needs);let frontier=match source_native_objective_frontier::advance(s,&live,sc,&objective_context,&goal_continuity,grant,c,answer){Ok((new_needs,state))=>{needs.extend(new_needs);state},Err(e)if e.starts_with("E_CANCELLED")=>return Err(e),Err(_)=>Value::Null};let mut procedure=match source_native_observed_procedure_planning::advance(s,&live,sc,&objective_context,grant,c,answer){Ok((new_needs,state))=>{needs.extend(new_needs);state},Err(e)if e.starts_with("E_CANCELLED")=>return Err(e),Err(_)=>Value::Null};
  let (memory_needs,memory_proofs)=if live_embodiment{match source_presence_memory_followup::needs(s,&live,&prior,grant,c,answer){Ok(v)=>v,Err(e)if e.starts_with("E_CANCELLED")=>return Err(e),Err(_)=>(vec![],BTreeMap::new())}}else{(vec![],BTreeMap::new())};needs.extend(memory_needs);
  let prior_proposals=if live_embodiment{displayed.iter().filter_map(|r|r["actualPresenceInitiativeIdentity"].as_str()).collect::<BTreeSet<_>>()}else{prior.iter().filter_map(|r|r["actualProposedInitiativeIdentity"].as_str()).collect::<BTreeSet<_>>()};
  let earlier_pending=prior.iter().flat_map(|r|r["actualPendingSourceEvidenceNeedKeys"].as_array().into_iter().flatten().filter_map(Value::as_str)).map(str::to_owned).collect::<BTreeSet<_>>();
@@ -189,6 +191,16 @@ pub(super) fn plan(s:&mut Interaction,answer:&mut String,grant:&Value,c:&AtomicB
    answer.push_str("\n\n");answer.push_str(&n.text);integrated=true;
   }
  }
+ let mut initiative_speech=Value::Null;
+ if integrated{if let Some(n)=selected{
+  let exact_context=json!({"actualPresenceInitiativeIdentity":n.key,"actualOriginalNeedSource":n.source,"actualSourceRoots":n.roots,"actualReviewedSourceFactReferences":n.refs});
+  let locale=if matches!(s.language.as_str(),"en"|"fr"|"de"|"ja"){s.language.as_str()}else{"en"};
+  let supplied=document_speech.get(&n.key).or_else(||memory_proofs.get(&n.key).and_then(|v|v.get("actualInitiativeSpeechPresentation"))).filter(|v|v["finalAnswerSha256"]==exact_hash(&n.text));
+  // An independently acquired producer language map wins. Otherwise only
+  // explicit context is available, with no assertion of its lexical language.
+  let presentation=supplied.cloned().or_else(||super::source_speech_expression::source_explanation_language_map(&n.text,&[],&[json!({"text":n.text,"origin":exact_context,"actualPronunciationContextLanguage":locale})],&exact_context)).unwrap_or(Value::Null);
+  if presentation.is_object(){initiative_speech=json!({"schema":"asterion.control.native-source-presence-initiative-speech/1","actualOriginalUtteranceSource":s.source,"actualActiveSourcePacketLease":s.evidence.source_packet_lease(),"actualPresenceInitiativeIdentity":n.key,"actualOriginalCoreAnswerSha256":core_answer_sha256,"actualFinalAnswerSha256":exact_hash(answer),"actualExactInitiativeTextSha256":exact_hash(&n.text),"actualOriginalSourceRoots":n.roots,"actualReviewedSourceFactReferences":n.refs,"actualInitiativeSpeechPresentation":presentation,"actualOptionalInitiativeNotUsedAsObjectiveProof":true,"newCaptureOrExternalExecutionAuthorized":false});}
+ }}
  let initiative=selected.map(|n|json!({"actualPresenceInitiativeIdentity":n.key,"actualOriginalNeedSource":n.source,"nativeInitiativeKind":n.kind,"actualGroundedPresentationText":n.text,"actualSourceRoots":n.roots,"actualReviewedSourceFactReferences":n.refs,"actualObjectiveRelevanceOrdering":n.score,"reviewOnly":true,"actualIntegratedInNativeAnswer":integrated,"actualOwnerSpokenInitiativePreferenceSource":if integrated{preference.as_ref()}else{None},"actualOriginalCoreAnswerSha256":core_answer_sha256,"actualOptionalInitiativeNotUsedAsObjectiveProof":true,"newCaptureOrExternalExecutionAuthorized":false})).unwrap_or(Value::Null);
  let roots=selected.map(|n|n.roots.clone()).unwrap_or_default();let mut refs=selected.map(|n|n.refs.clone()).unwrap_or_default();let mut dependencies=roots;dependencies.insert(s.source.clone());dependencies.extend(strings(&profile["actualReviewedCharacterSourceRoots"]));if integrated{if let Some(root)=&preference{dependencies.insert(root.clone());}}
  // The appraisal itself depends on the reviewed scene, not only the
@@ -208,6 +220,7 @@ pub(super) fn plan(s:&mut Interaction,answer:&mut String,grant:&Value,c:&AtomicB
  let pending=needs.iter().map(|n|json!({"actualPresenceInitiativeIdentity":n.key,"nativeInitiativeKind":n.kind,"actualObjectiveRelevanceOrdering":n.score,"actualOriginalNeedSource":n.source})).collect::<Vec<_>>();
  let mut state=json!({"schema":SCHEMA,"actualRetainedPresenceObservations":prior,"actualSourcePresenceObservationsNotRetainedUnderCurrentMemory":removed,"sourceReferenceStateOnly":true,"rawMediaOrSourceTextRetained":false,"externalEffectsAuthorized":false});state["digest"]=json!(hash(&state));
  drop(live);
+ if initiative_speech.is_object(){s.answers["actualIntegratedNativePresenceSpeechPresentation"]=initiative_speech;}
  if s.discourse.is_null(){s.discourse=json!({});}s.discourse[FIELD]=state;
  let goal_episode_count=goal_continuity["records"].as_array().map_or(0,Vec::len);
  let goal_episode_deferred=goal_continuity["actualSourceGoalEpisodesDeferredOrRetired"].clone();
@@ -227,4 +240,12 @@ pub(super) fn speech_appraisal(s:&Interaction)->Value{let live=Live::new(s);prio
 pub(super) fn integrated_initiative(s:&Interaction,answer:&str)->Option<(String,String)>{
  let live=Live::new(s);let row=prior_rows(s,&live).into_iter().rev().find(|r|r["originalUtteranceSource"]==s.source&&r["actualIntegratedSpokenInitiative"]==true&&r["actualOriginalAnswerSha256"]==exact_hash(answer))?;
  let (core,suffix)=answer.rsplit_once("\n\n")?;if row["actualOriginalCoreAnswerSha256"]!=exact_hash(core)||row["actualProposedInitiativeTextSha256"]!=exact_hash(suffix){return None;}Some((row["actualProposedInitiativeIdentity"].as_str()?.to_owned(),suffix.to_owned()))
+}
+/// Only the exact initiative actually integrated into this reply can extend
+/// its native speech route. No new capture, owner turn, durable raw text or
+/// effect authority follows from the optional communication.
+pub(super) fn integrated_initiative_speech<'a>(s:&'a Interaction,answer:&'a str)->Option<(&'a str,&'a str,&'a Value)>{
+ let (identity,_) = integrated_initiative(s,answer)?;let (core,suffix)=answer.rsplit_once("\n\n")?;let r=&s.answers["actualIntegratedNativePresenceSpeechPresentation"];
+ if r["schema"]!="asterion.control.native-source-presence-initiative-speech/1"||r["actualOriginalUtteranceSource"]!=s.source||r["actualActiveSourcePacketLease"].as_str()!=s.evidence.source_packet_lease()||r["actualPresenceInitiativeIdentity"]!=identity||r["actualOriginalCoreAnswerSha256"]!=exact_hash(core)||r["actualFinalAnswerSha256"]!=exact_hash(answer)||r["actualExactInitiativeTextSha256"]!=exact_hash(suffix)||r["actualOptionalInitiativeNotUsedAsObjectiveProof"]!=true||r["newCaptureOrExternalExecutionAuthorized"]!=false{return None;}
+ let live=Live::new(s);if !strings(&r["actualOriginalSourceRoots"]).is_subset(&live.roots)||!r["actualReviewedSourceFactReferences"].as_array()?.iter().all(|v|live.valid_ref(v)){return None;}Some((core,suffix,r))
 }

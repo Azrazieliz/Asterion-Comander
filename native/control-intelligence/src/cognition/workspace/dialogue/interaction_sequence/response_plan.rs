@@ -202,27 +202,35 @@ fn scoped_tuple_cohort(s:&Interaction,rows:&[Value],start:usize,stop:usize,maxim
 /// as the outer turn language. If later composition changes the original
 /// span beyond verification, preserve the displayed answer and mark that
 /// language presentation unresolved rather than guessing from the glyphs.
-fn speech_parts(unit:&Utterance,rows:&[Value])->(Vec<(usize,usize,String)>,bool){
- // Synthesized multilingual cohorts emit exact spans while constructing
- // their text. Do not locate them by repeated substring search or assign
- // every independently realized clause the first clause's language.
+#[derive(Clone,PartialEq,Eq)]
+struct SpeechPart{a:usize,b:usize,locale:String,verified:bool,source_surface:Option<String>}
+fn speech_part(part:&Value,original:&str,all_verified:bool)->Option<SpeechPart>{
+ let a=usize::try_from(part["exactFinalAnswerUtf8Span"][0].as_u64()?).ok()?;let b=usize::try_from(part["exactFinalAnswerUtf8Span"][1].as_u64()?).ok()?;let text=original.get(a..b).filter(|_|a<b)?;let locale=part["language"].as_str().filter(|v|matches!(*v,"en"|"fr"|"de"|"ja"))?;
+ if part["text"]!=text{return None;}let verified=part["actualOriginalLanguageVerified"]!=false&&(all_verified||part["actualOriginalLanguageVerified"]==true);
+ let surface=if verified{None}else{let pin=part["actualSourceSurfaceOriginDigest"].as_str().filter(|v|v.len()==64&&v.bytes().all(|b|b.is_ascii_hexdigit()))?;if part["actualSourceSurfacePronunciationContextOnly"]!=true||part["actualExactSourceSpanSha256"]!=asterion_store::persistence::hash(text.as_bytes()){return None;}Some(pin.to_owned())};
+ Some(SpeechPart{a,b,locale:locale.into(),verified,source_surface:surface})
+}
+fn complete_speech_parts(parts:&[Value],original:&str,all_verified:bool)->Option<Vec<SpeechPart>>{
+ let mut previous=0usize;let mut result=vec![];for part in parts{let p=speech_part(part,original,all_verified)?;if p.a<previous||!original.get(previous..p.a)?.trim().is_empty(){return None;}previous=p.b;result.push(p);}if result.is_empty()||!original.get(previous..)?.trim().is_empty(){return None;}Some(result)
+}
+fn speech_parts(unit:&Utterance,rows:&[Value])->(Vec<SpeechPart>,bool){
+ let generated=|a,b|SpeechPart{a,b,locale:unit.language.clone(),verified:true,source_surface:None};
+ // A synthesized cohort's independently generated exact spans already bind
+ // its whole surface. Retain each span's proof, never infer from glyphs.
  if let Some(parts)=unit.evidence["actualExactCohortSpeechUnits"].as_array(){
-  if unit.evidence["actualCohortSpeechTextSha256"]!=asterion_store::persistence::hash(unit.text.as_bytes())||parts.is_empty(){return (vec![],false);}
-  let mut previous=0usize;let mut result=vec![];
-  for part in parts{let Some((a,b))=part["exactFinalAnswerUtf8Span"][0].as_u64().zip(part["exactFinalAnswerUtf8Span"][1].as_u64())else{return(vec![],false);};let(a,b)=(a as usize,b as usize);let Some(language)=part["language"].as_str().filter(|v|matches!(*v,"en"|"fr"|"de"|"ja"))else{return(vec![],false);};
-   if a<previous||b<=a||unit.text.get(a..b)!=part["text"].as_str()||unit.text.get(previous..a).is_none_or(|v|!v.trim().is_empty()){return(vec![],false);}result.push((a,b,language.into()));previous=b;
-  }
-  if unit.text.get(previous..).is_none_or(|v|!v.trim().is_empty()){return(vec![],false);}return(result,true);
+  if unit.evidence["actualCohortSpeechTextSha256"]!=asterion_store::persistence::hash(unit.text.as_bytes()){return(vec![],false);}
+  return complete_speech_parts(parts,&unit.text,true).map(|p|(p,true)).unwrap_or((vec![],false));
  }
-
  let omitted=unit.evidence["actualWholeTurnSupersessionLineage"].as_array().into_iter().flatten().filter_map(|r|r["actualEarlierClauseOrdinal"].as_u64().map(|v|v as usize)).collect::<BTreeSet<_>>();
- let mut spans=BTreeMap::<(usize,usize),String>::new();let mut mixed=false;let mut valid=true;
- for i in unit.indices.iter().filter(|&&i|!omitted.contains(&i)){let Some(row)=rows.get(*i)else{continue;};let answer=&row["answerReceipt"];let direct=&answer["actualNativeDiscourseSpeechPresentation"];let fallback=&answer["actualResumableProofDiscourseProgram"]["speechPresentation"];let presentation=[direct,fallback,&answer["coherentTurnRealization"]["speechPresentation"],&answer["actualSharedCompoundCommunication"]["speechPresentation"]].into_iter().find(|r|r["schema"]=="asterion.control.exact-native-discourse-speech-presentation/1"&&r["mixedLanguage"]==true).unwrap_or(direct);if presentation["mixedLanguage"]!=true{continue;}mixed=true;
-  let Some(original)=row["answer"].as_str().filter(|v|!v.is_empty())else{valid=false;continue;};if presentation["schema"]!="asterion.control.exact-native-discourse-speech-presentation/1"||presentation["finalAnswerSha256"]!=asterion_store::persistence::hash(original.as_bytes())||presentation["actualAllSourceLanguageSpansVerified"]==false{valid=false;continue;}
-  let Some(parts)=presentation["exactSpeechUnits"].as_array().filter(|v|!v.is_empty())else{valid=false;continue;};let positions=unit.text.match_indices(original).map(|(i,_)|i).collect::<Vec<_>>();if positions.is_empty(){valid=false;continue;}
-  for offset in positions{for part in parts{let Some((a,b))=part["exactFinalAnswerUtf8Span"][0].as_u64().zip(part["exactFinalAnswerUtf8Span"][1].as_u64())else{valid=false;continue;};let(a,b)=(a as usize,b as usize);let Some(language)=part["language"].as_str().filter(|v|matches!(*v,"en"|"fr"|"de"|"ja"))else{valid=false;continue;};if a>=b||original.get(a..b)!=part["text"].as_str(){valid=false;continue;}if spans.insert((offset+a,offset+b),language.into()).is_some_and(|old|old!=language){valid=false;}}}
+ let mut spans=BTreeMap::<(usize,usize),SpeechPart>::new();let mut mixed=false;let mut valid=true;
+ for i in unit.indices.iter().filter(|&&i|!omitted.contains(&i)){let Some(row)=rows.get(*i)else{continue;};let answer=&row["answerReceipt"];let direct=&answer["actualNativeDiscourseSpeechPresentation"];let fallback=&answer["actualResumableProofDiscourseProgram"]["speechPresentation"];
+  let presentation=[direct,fallback,&answer["coherentTurnRealization"]["speechPresentation"],&answer["actualSharedCompoundCommunication"]["speechPresentation"]].into_iter().find(|r|r["schema"]=="asterion.control.exact-native-discourse-speech-presentation/1"&&(r["mixedLanguage"]==true||r["homogeneousLanguage"].as_str().is_some_and(|locale|locale!=unit.language))).unwrap_or(direct);
+  if presentation["mixedLanguage"]!=true&&!presentation["homogeneousLanguage"].as_str().is_some_and(|locale|locale!=unit.language){continue;}mixed=true;
+  let Some(original)=row["answer"].as_str().filter(|v|!v.is_empty())else{valid=false;continue;};if presentation["schema"]!="asterion.control.exact-native-discourse-speech-presentation/1"||presentation["finalAnswerSha256"]!=asterion_store::persistence::hash(original.as_bytes())||presentation["sharedConversationIdentityPreserved"]!=true||presentation["playbackAuthorized"]!=false||(presentation["actualAllSourceLanguageSpansVerified"]!=true&&presentation["actualExactLanguageOrExplicitPronunciationContextCoverage"]!=true){valid=false;continue;}
+  let Some(parts)=presentation["exactSpeechUnits"].as_array().and_then(|v|complete_speech_parts(v,original,presentation["actualAllSourceLanguageSpansVerified"]==true))else{valid=false;continue;};let positions=unit.text.match_indices(original).map(|(i,_)|i).collect::<Vec<_>>();if positions.is_empty(){valid=false;continue;}
+  for offset in positions{for p in &parts{let mut p=p.clone();p.a+=offset;p.b+=offset;if spans.insert((p.a,p.b),p.clone()).is_some_and(|old|old!=p){valid=false;}}}
  }
- if !mixed{return (vec![(0,unit.text.len(),unit.language.clone())],true);}if !valid{return (vec![],false);}let mut result=vec![];let mut position=0;for((a,b),language)in spans{if a<position||unit.text.get(a..b).is_none(){return (vec![],false);}if a>position{result.push((position,a,unit.language.clone()));}result.push((a,b,language));position=b;}if position<unit.text.len(){result.push((position,unit.text.len(),unit.language.clone()));}(result,true)
+ if !mixed{return (vec![generated(0,unit.text.len())],true);}if !valid{return(vec![],false);}let mut result=vec![];let mut position=0;for((a,b),part)in spans{if a<position||unit.text.get(a..b).is_none(){return(vec![],false);}if a>position{result.push(generated(position,a));}result.push(part);position=b;}if position<unit.text.len(){result.push(generated(position,unit.text.len()));}(result,true)
 }
 pub(super) fn compose(s:&mut Interaction,rows:&[Value],grant:&Value,cancel:&AtomicBool)->Result<(String,Value),String>{
  let lang=language(s,rows);let initial_work=s.total_work;let old_language=std::mem::replace(&mut s.language,lang.clone());let synthesis=super::subgoal_synthesis::compose(s,rows,grant,cancel);s.language=old_language;let synthesis=synthesis?;
@@ -323,12 +331,12 @@ pub(super) fn compose(s:&mut Interaction,rows:&[Value],grant:&Value,cancel:&Atom
   }else{false}}else{false}}else{false}
  }else{false}}else{false};if !paired{compact.push(next);}}
  let mut output=String::new();let mut plan=vec![];let mut speech=vec![];let mut paragraph=0usize;let mut previous:Option<(&str,String)>=None;
- let mut languages=BTreeSet::new();let mut speech_verified=true;
+ let mut languages=BTreeSet::new();let mut speech_verified=true;let mut speech_coverage=true;
  for u in compact{let continuation=matches!(u.category,"independent-answer"|"native-shared-proof-answer")&&previous.as_ref().is_some_and(|(cat,language)|matches!(*cat,"independent-answer"|"native-shared-proof-answer")&&language==&u.language);
   if !output.is_empty(){if continuation{if u.language!="ja"{output.push(' ');}}else{output.push_str("\n\n");paragraph+=1;}}
-  let start=output.len();output.push_str(&u.text);let(parts,verified)=speech_parts(&u,rows);speech_verified&=verified;let mut actual_languages=BTreeSet::new();for(a,b,language)in parts{if let Some(text)=u.text.get(a..b){languages.insert(language.clone());actual_languages.insert(language.clone());speech.push(json!({"exactFinalAnswerUtf8Span":[start+a,start+b],"text":text,"language":language,"communicativeFunction":u.category,"originalClauseIndices":u.indices,"newSpeechOrActionAuthority":false}));}else{speech_verified=false;}}
-  plan.push(json!({"originalClauseIndices":u.indices,"communicativeFunction":u.category,"actualText":u.text,"surfaceLanguage":u.language,"actualVerifiedSurfaceLanguages":actual_languages,"actualSourceLanguagePresentationVerified":verified,"sourceEvidence":u.evidence,"paragraphIndex":paragraph,"semanticJoining":false}));previous=Some((u.category,u.language));
+  let start=output.len();output.push_str(&u.text);let(parts,covered)=speech_parts(&u,rows);speech_coverage&=covered;let verified=covered&&parts.iter().all(|v|v.verified);speech_verified&=verified;let mut actual_languages=BTreeSet::new();let mut context_languages=BTreeSet::new();for part in parts{if let Some(text)=u.text.get(part.a..part.b){languages.insert(part.locale.clone());if part.verified{actual_languages.insert(part.locale.clone());}else{context_languages.insert(part.locale.clone());}speech.push(json!({"exactFinalAnswerUtf8Span":[start+part.a,start+part.b],"text":text,"language":part.locale,"actualOriginalLanguageVerified":part.verified,"actualSourceSurfacePronunciationContextOnly":!part.verified,"actualSourceSurfaceOriginDigest":part.source_surface,"actualExactSourceSpanSha256":asterion_store::persistence::hash(text.as_bytes()),"communicativeFunction":u.category,"originalClauseIndices":u.indices,"newSpeechOrActionAuthority":false}));}else{speech_verified=false;speech_coverage=false;}}
+  plan.push(json!({"originalClauseIndices":u.indices,"communicativeFunction":u.category,"actualText":u.text,"surfaceLanguage":u.language,"actualVerifiedSurfaceLanguages":actual_languages,"actualUnqualifiedSourcePronunciationContextLanguages":context_languages,"actualSourceLanguagePresentationVerified":verified,"actualExactLanguageOrExplicitPronunciationContextCoverage":covered,"sourceEvidence":u.evidence,"paragraphIndex":paragraph,"semanticJoining":false}));previous=Some((u.category,u.language));
  }
  let homogeneous=if speech_verified&&languages.len()==1{languages.iter().next().cloned()}else{None};
- Ok((output.clone(),json!({"schema":"asterion.control.independent-dialogue-turn-realization/1","originalClauseCoverage":rows.len(),"discourseUnits":plan,"actualWholeTurnSemanticSubgoalPlan":semantic_subgoals,"allOriginalAnswerReceiptsRetained":true,"actualCompleteSourceSupersessionLineageSearch":lineage.complete,"actualSupersededSourceClauseOrdinals":attached,"independentQuestionScopesPreserved":true,"speechPresentation":{"schema":"asterion.control.exact-native-discourse-speech-presentation/1","finalAnswerSha256":asterion_store::persistence::hash(output.as_bytes()),"exactSpeechUnits":speech,"homogeneousLanguage":homogeneous,"mixedLanguage":!speech_verified||languages.len()>1,"actualAllSourceLanguageSpansVerified":speech_verified,"sharedConversationIdentityPreserved":true,"playbackAuthorized":false},"externalEffectsAuthorized":false})))
+ Ok((output.clone(),json!({"schema":"asterion.control.independent-dialogue-turn-realization/1","originalClauseCoverage":rows.len(),"discourseUnits":plan,"actualWholeTurnSemanticSubgoalPlan":semantic_subgoals,"allOriginalAnswerReceiptsRetained":true,"actualCompleteSourceSupersessionLineageSearch":lineage.complete,"actualSupersededSourceClauseOrdinals":attached,"independentQuestionScopesPreserved":true,"speechPresentation":{"schema":"asterion.control.exact-native-discourse-speech-presentation/1","finalAnswerSha256":asterion_store::persistence::hash(output.as_bytes()),"exactSpeechUnits":speech,"homogeneousLanguage":homogeneous,"mixedLanguage":!speech_verified||languages.len()>1,"actualAllSourceLanguageSpansVerified":speech_verified,"actualExactLanguageOrExplicitPronunciationContextCoverage":speech_coverage,"sharedConversationIdentityPreserved":true,"playbackAuthorized":false},"externalEffectsAuthorized":false})))
 }
