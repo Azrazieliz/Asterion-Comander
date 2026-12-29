@@ -8,6 +8,8 @@ use std::{collections::BTreeMap, sync::atomic::{AtomicBool, Ordering}};
 type R<T> = Result<T, String>;
 type Span = (usize, usize);
 #[path="source_mask_scale_space.rs"] mod source_mask_scale_space;
+#[path="source_mask_contour.rs"] mod source_mask_contour;
+pub use source_mask_contour::ContourProfile;
 const SCHEMA: &str = "asterion.control.original-membership-invariant-structure/1";
 const SHARED_SCHEMA:&str="asterion.control.exact-original-shared-membership-run-algebra/1";
 pub(super) fn shared_state(counts:[u64;4],outside:[u64;2])->&'static str{
@@ -218,9 +220,11 @@ pub(super) fn measure(rows: &[Vec<Span>], extent: [usize;2], bbox: [usize;4], ar
 
 /// Extend the same exact closed membership measurement without invalidating
 /// its previously available topology when the scale-space work is deferred.
-pub(super) fn measure_with_scale_space(rows:&[Vec<Span>],extent:[usize;2],bbox:[usize;4],area:f64,center:[f64;2],source:&str,mask:&str,origin:[usize;4],budget:&mut u64,workspace:u64,cancel:&AtomicBool)->R<Map<String,Value>>{
+pub(super) fn measure_with_scale_space(rows:&[Vec<Span>],extent:[usize;2],bbox:[usize;4],area:f64,center:[f64;2],perimeter:usize,source:&str,mask:&str,origin:[usize;4],budget:&mut u64,workspace:u64,cancel:&AtomicBool)->R<Map<String,Value>>{
     let mut out=measure(rows,extent,bbox,area,center,cancel)?;
     out.insert("actualOriginalMembershipDistanceBinding".into(),json!({"originalRasterSha256":source,"exactMaskSha256":mask,"originalCoordinateBounds":origin}));
+    let contour=match source_mask_contour::observe(rows,extent,perimeter,&out["actualOriginalMembershipDistanceBinding"],budget,workspace,cancel){Ok(v)=>v,Err(e) if e.starts_with("E_RESOURCE")=>json!({"schema":"asterion.control.original-mask-observed-directed-contours/1","state":"resource-deferred-original-contour-allocation","actualCompleteObservedMaskBoundaryTraced":false,"unobservedBoundaryNotAbsenceOrClosure":true}),Err(e)=>return Err(e)};
+    out.insert("actualOriginalObservedDirectedContourStructure".into(),contour);
     let scale_space=if out["actualObserverMembershipTopologyClosedInObservedWindow"]==true {
         let components=out["actualObserverMembershipConnectedComponentCount"].as_u64().ok_or("E_INTEGRITY: original closed topology component count")? as usize;
         match source_mask_scale_space::measure_scale(rows,bbox,area as usize,components,&out["actualOriginalMembershipDistanceBinding"],budget,workspace,cancel){
