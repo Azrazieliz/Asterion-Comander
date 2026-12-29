@@ -902,6 +902,18 @@ impl Evidence{
         else{for(si,source)in self.sources.iter().enumerate().filter(|(_,s)|perceptual_proof_source(s)&&roots.contains(&s.source_root)){for(fi,f)in source.facts.iter().enumerate(){if f.id==id{lookup(si,fi);}}}}
         out
     }
+    /// Reopen an individual exact perceptual fact from the same immutable
+    /// index used by canonical scene proofs. Ambiguous IDs, retired roots
+    /// and stale source leases cannot become current presence evidence.
+    pub(super) fn original_perceptual_fact(&self,root:&str,id:&str,time:Option<i64>)->Option<&Fact>{
+        if !self.source_packet_generation_current(){return None;}
+        if let(Some(scope),Some(generation))=(self.source_packet_lease(),self.source_packet_generation()){if !source_packet_cache::source_allowed(scope,generation,root){return None;}}
+        let lookup=|si:usize,fi:usize|{let s=self.sources.get(si)?;let f=s.facts.get(fi)?;(s.source_root==root&&perceptual_proof_source(s)&&f.id==id&&!f.atom.negative&&f.valid.contains(time)&&f.sources.len()==1&&f.sources[0]==root).then_some(f)};
+        let mut found=None;
+        if let Some(index)=self.original_visual_proofs.index(&self.sources){for &(si,fi) in index.by_id.get(id).into_iter().flatten(){if let Some(f)=lookup(si,fi){if found.replace(f).is_some(){return None;}}}}
+        else{for(si,source)in self.sources.iter().enumerate().filter(|(_,s)|s.source_root==root&&perceptual_proof_source(s)){for(fi,f)in source.facts.iter().enumerate(){if f.id==id{if let Some(f)=lookup(si,fi){if found.replace(f).is_some(){return None;}}}}}}
+        found
+    }
     pub(super) fn screen_sample(&self)->Option<(&str,&str)>{
         let [source]=self.sources.as_slice() else{return None;};
         (source.kind==screen_scene::KIND).then_some((&source.source_root,&source.text))

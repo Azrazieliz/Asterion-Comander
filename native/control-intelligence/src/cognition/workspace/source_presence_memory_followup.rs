@@ -13,8 +13,8 @@ fn proof_refs(s:&Interaction,live:&Live,proof:&Value,old:&BTreeSet<String>,time:
    let Some(b)=s.knowledge.live_relation_beliefs(&atom.predicate,atom.arguments.len(),time).find(|b|b.id==id&&b.atom==atom&&b.sources==sources&&!b.epistemic.conditional())else{return Ok(None);};
    roots.extend(sources.iter().cloned());witness_ids.insert(id.to_owned());statements.entry(atom.key()).or_insert(atom);
    if sources.contains(&s.source){newly_relevant=true;}
-   for root in &sources{if !live.reviewed_roots.contains(root){continue;}for base in &b.bases{if *remaining==0{return Ok(None);}*remaining-=1;let key=(root.clone(),base.clone());let Some(f)=live.reviewed.get(&key)else{continue;};let digest=asterion_store::persistence::hash(&serde_json::to_vec(f).map_err(|e|e.to_string())?);let r=json!({"sourceRoot":root,"sourceFactId":base,"sourceFactDigest":digest});
-     if live.valid_ref(&r){if !old.contains(root){newly_relevant=true;}refs.insert(hash(&r),r);}
+   for root in &sources{if !live.reviewed_roots.contains(root){continue;}for base in &b.bases{if *remaining==0{return Ok(None);}*remaining-=1;let Some(r)=live.proof_ref(root,base)else{continue;};
+     if !old.contains(root){newly_relevant=true;}refs.insert(hash(&r),r);
    }}
   }
  }}

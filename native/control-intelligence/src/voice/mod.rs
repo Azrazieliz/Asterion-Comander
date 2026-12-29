@@ -20,6 +20,7 @@ pub mod temporal;
 mod phonetic_units;
 mod source_acoustic_constituent_lattice;
 mod source_live_lexical_lattice;
+mod source_multilingual_recovery;
 pub mod temporal_evidence;
 pub mod temporal_confidence;
 pub mod temporal_artifact;

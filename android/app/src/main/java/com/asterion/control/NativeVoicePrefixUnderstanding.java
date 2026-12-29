@@ -60,6 +60,16 @@ final class NativeVoicePrefixUnderstanding implements AutoCloseable {
     }
     synchronized void reset(){generation++;currentKey="";pending=null;if(running!=null)signal(running.invocation());}
     @Override public synchronized void close(){if(closed)return;reset();closed=true;worker.shutdownNow();ui.removeCallbacksAndMessages(null);}
+    record ReviewedLanguageCandidate(String language,String text,String textSha256,String sourceSha256,long sourceFrames,long generation,String acceptance,String artifact){}
+    static java.util.List<ReviewedLanguageCandidate> sameOriginalLanguageCandidates(NativeVoiceRuntime.Recognition recognition,NativeVoiceMicrophone.AcceptedPcmReceipt pcm){
+        if(recognition.acquired()||recognition.unacceptedFinalLexicalReceipt()==null||pcm==null)return java.util.List.of();
+        try{JSONObject receipt=new JSONObject(recognition.unacceptedFinalLexicalReceipt()).getJSONObject("actualConditionalSelectedLanguageRecovery"),source=receipt.getJSONObject("actualOriginalPrimaryAcceptedAcousticSource");
+            if(!pcm.pcm16LeSha256().equals(receipt.getString("actualOriginalAcceptedPcmSha256"))||pcm.frames()!=receipt.getLong("actualOriginalAcceptedPcmSourceFrames")||pcm.bindingGeneration()!=receipt.getLong("actualSelectedBindingGeneration")||!pcm.language().equals(receipt.optString("actualPrimaryLanguage"))||!pcm.acceptanceId().equals(source.optString("actualSpeechAcceptanceId"))||!pcm.artifactSha256().equals(source.optString("actualAcceptedModelArtifactSha256")))return java.util.List.of();
+            JSONArray rows=receipt.getJSONArray("actualConditionalLanguageCandidates");java.util.ArrayList<ReviewedLanguageCandidate> choices=new java.util.ArrayList<>();
+            for(int i=0;i<rows.length();i++){JSONObject row=rows.getJSONObject(i);String text=row.getString("actualConditionalCandidateText"),pin=row.getString("actualConditionalCandidateSha256");if(!text.isBlank()&&NexusLibraryProtocol.hash(text.getBytes(java.nio.charset.StandardCharsets.UTF_8)).equals(pin)&&Boolean.FALSE.equals(row.opt("speechRecognitionAcquired"))&&Boolean.FALSE.equals(row.opt("automaticDialogueDispatchAuthorized"))&&Boolean.FALSE.equals(row.opt("ownerIntentEstablished")))choices.add(new ReviewedLanguageCandidate(row.getString("actualAlternateSelectedLanguage"),text,pin,pcm.pcm16LeSha256(),pcm.frames(),pcm.bindingGeneration(),row.getString("actualAlternateAcceptanceId"),row.getString("actualAlternateArtifactSha256")));}
+            return java.util.List.copyOf(choices);
+        }catch(Exception unavailable){return java.util.List.of();}
+    }
     static String finalAlternatives(NativeVoiceRuntime.Recognition recognition){
         if(recognition.acquired()||recognition.unacceptedFinalLexicalReceipt()==null)return "";
         try{JSONObject receipt=new JSONObject(recognition.unacceptedFinalLexicalReceipt());

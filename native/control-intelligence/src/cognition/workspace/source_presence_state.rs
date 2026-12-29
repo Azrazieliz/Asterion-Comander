@@ -17,10 +17,18 @@ fn hash(v:&Value)->String{asterion_store::persistence::hash(v.to_string().as_byt
 fn exact_hash(s:&str)->String{asterion_store::persistence::hash(s.as_bytes())}
 fn strings(v:&Value)->BTreeSet<String>{v.as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_owned).collect()}
 fn source_terms(v:&str)->BTreeSet<String>{v.to_lowercase().split(|c:char|!c.is_alphanumeric()).filter(|x|x.len()>2&&!matches!(*x,"the"|"and"|"what"|"which"|"source"|"actual"|"current"|"region"|"meaning"|"evidence")).map(str::to_owned).collect()}
-struct Live<'a>{roots:BTreeSet<String>,reviewed_roots:BTreeSet<String>,reviewed:BTreeMap<(String,String),&'a Fact>,digests:std::cell::RefCell<BTreeMap<(String,String),String>>}
+struct Live<'a>{roots:BTreeSet<String>,reviewed_roots:BTreeSet<String>,evidence:&'a super::evidence::Evidence,time:Option<i64>}
 impl<'a> Live<'a>{
- fn new(s:&'a Interaction)->Self{let mut roots=meaning_context::roots(s);roots.insert(s.source.clone());let mut reviewed=BTreeMap::new();for(root,fs)in s.evidence.original_perceptual_facts(){roots.insert(root.into());for f in fs{if !f.atom.negative&&f.valid.contains(s.time)&&f.sources.len()==1&&f.sources[0]==root{reviewed.insert((root.into(),f.id.clone()),f);}}}let reviewed_roots=s.evidence.roots().map(str::to_owned).collect::<BTreeSet<_>>();roots.extend(reviewed_roots.iter().cloned());Self{roots,reviewed_roots,reviewed,digests:std::cell::RefCell::new(BTreeMap::new())}}
- fn valid_ref(&self,r:&Value)->bool{let(Some(root),Some(f),Some(d))=(r["sourceRoot"].as_str(),r["sourceFactId"].as_str(),r["sourceFactDigest"].as_str())else{return false;};let key=(root.to_owned(),f.to_owned());if let Some(v)=self.digests.borrow().get(&key){return v==d;}let Some(v)=self.reviewed.get(&key).and_then(|v|serde_json::to_vec(v).ok()).map(|v|asterion_store::persistence::hash(&v))else{return false;};let ok=v==d;self.digests.borrow_mut().insert(key,v);ok}
+ fn new(s:&'a Interaction)->Self{
+  let mut roots=meaning_context::roots(s);roots.insert(s.source.clone());let revoked=s.evidence.current_scope_revoked_roots();let reviewed_roots=if s.evidence.source_packet_generation_current(){s.evidence.roots().filter(|r|!revoked.contains(*r)).map(str::to_owned).collect::<BTreeSet<_>>()}else{BTreeSet::new()};
+  roots.extend(reviewed_roots.iter().cloned());roots.retain(|r|!revoked.contains(r));Self{roots,reviewed_roots,evidence:&s.evidence,time:s.time}
+ }
+ fn fact(&self,root:&str,id:&str)->Option<&Fact>{if !self.reviewed_roots.contains(root){return None;}self.evidence.original_perceptual_fact(root,id,self.time)}
+ fn proof_ref(&self,root:&str,id:&str)->Option<Value>{
+  self.fact(root,id)?;let proofs=self.evidence.original_visual_fact_proofs(id,&BTreeSet::from([root.to_owned()]),self.time);let [(source,digest)]=proofs.as_slice()else{return None;};
+  (source==root).then(||json!({"sourceRoot":source,"sourceFactId":id,"sourceFactDigest":digest}))
+ }
+ fn valid_ref(&self,r:&Value)->bool{let(Some(root),Some(f),Some(d))=(r["sourceRoot"].as_str(),r["sourceFactId"].as_str(),r["sourceFactDigest"].as_str())else{return false;};self.proof_ref(root,f).is_some_and(|p|p["sourceFactDigest"]==d)}
  fn valid(&self,v:&Value)->bool{let roots=strings(&v["actualSourceRoots"]);!roots.is_empty()&&roots.is_subset(&self.roots)&&strings(&v["actualReviewedPerceptualRoots"]).is_subset(&self.reviewed_roots)&&v["actualReviewedSourceFactReferences"].as_array().is_some_and(|r|r.iter().all(|x|self.valid_ref(x)))&&v["originalUtteranceSource"].as_str().is_some_and(|r|self.roots.contains(r))}
 }
 fn sealed(v:&Value)->bool{if v["schema"]!=SCHEMA{return false;}let mut body=v.clone();let Some(row)=body.as_object_mut()else{return false;};row.remove("digest");v["digest"].as_str()==Some(hash(&body).as_str())}

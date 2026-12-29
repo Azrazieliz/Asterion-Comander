@@ -68,6 +68,26 @@ pub(super) fn finish(s:&mut Interaction,grant:&Value,c:&AtomicBool)->Result<bool
  let Some(node)=g.expressions.get(root)else{return Ok(false);};let Expression::Speech{force,content,..}=&node.expression else{return Ok(false);};if !matches!(force,SpeechForce::Question|SpeechForce::Explain){return Ok(false);}
  let Some(queries)=g.native_atoms(content)else{return Ok(false);};if g.alternatives.iter().filter(|a|a.admission==Admission::CompetingCompleteReading&&a.expression!=*root).any(|a|g.exact_native_query(&a.expression).is_none_or(|(f,atoms)|f!=*force||atoms!=queries)){return Ok(false);}if queries.is_empty()||queries.iter().any(|a|a.predicate.starts_with("event_")){return Ok(false);}
  let memory=grant["memoryBytes"].as_u64().unwrap_or(64<<20);let Some(groups)=groups(&g,root,&queries,s,memory)?else{return Ok(false);};let explanation=matches!(force,SpeechForce::Explain)||s.meaning["conversationIntent"]["explanatoryPurpose"]==true;
+ // A multi-binding question can be answered directly from the exact
+ // proof-backed answer relation; no repeated generation of one sentence
+ // per grounded fact is needed. A rendered factor scope is collective,
+ // never a fabricated grammatical replay of each separate atom.
+ if !explanation&&groups.len()>1{
+  let checked=groups.iter().map(|group|json!({"actualOriginalBinding":group.bindings,"answerExpression":group.identity,"groundedOriginalClaims":group.units.iter().map(|unit|json!({"atom":unit.atom,"sourceMeaningExpression":unit.expression,"actualSourceWitnesses":[unit.witness]})).collect::<Vec<_>>(),"wholeConjunctionWitnessed":true,"distinctBindingMembershipPreserved":true})).collect::<Vec<_>>();
+  if let Some(mut factored)=binding_discourse::compose_checked(s,&queries,&checked,grant,c)?{
+   let body=factored["text"].as_str().unwrap_or("").to_owned();if !body.is_empty(){
+    let reported=groups.iter().flat_map(|group|group.units.iter()).any(|unit|unit.witness["sources"].as_array().into_iter().flatten().filter_map(Value::as_str).any(|root|!registered_utterance(root)));let text=body;factored["actualAnswerAttributedToAvailableEvidence"]=json!(true);factored["actualSomeProofSourcesReportedRatherThanOwnerAsserted"]=json!(reported);
+    factored["text"]=json!(text);factored["actualOutputTextSha256"]=json!(asterion_store::persistence::hash(text.as_bytes()));
+    let mut records=Vec::new();for group in &groups{let binding_key=json!(group.bindings).to_string();let Some(section)=factored["actualCompleteAnswerFactorization"]["actualOriginalSurfaceSections"].as_array().into_iter().flatten().find(|r|r["actualOriginalBindingKeysCovered"].as_array().is_some_and(|keys|keys.iter().any(|k|k.as_str()==Some(binding_key.as_str()))))else{return Ok(false);};let Some(scope_text)=section["text"].as_str()else{return Ok(false);};
+     records.push(json!({"answerExpression":group.identity,"actualBinding":group.bindings,"actualClaimRealizations":group.units.iter().map(|unit|json!({"atom":unit.atom,"sourceMeaningExpression":unit.expression,"exactLiveProof":unit.witness,"actualDeliveredThroughExactBindingFactorScope":true})).collect::<Vec<_>>(),"actualSyntaxComposition":{"text":scope_text,"actualExactBindingFactorScope":section,"actualCollectiveBindingProjectionNotIndividualPropositionReplay":true},"actualExplanation":[]}));
+    }
+    let delivery=super::super::meaning_context::current_voice_delivery(s)?;let result=json!({"schema":"asterion.control.meaning-driven-communicative-program/1","originalRequestExpression":root,"actualAnswerGroups":records,"actualKnowledgeRevision":s.knowledge.revision,"allCurrentAnswerBindingsRealized":true,"allOriginalQueryRelationsRealized":true,"actualExactBindingProjectionNotIndividualGrammaticalReplay":true,"actualCompleteAnswerFactorization":factored["actualCompleteAnswerFactorization"],"actualVoiceDeliveryContext":delivery,"priorDeliveryAssumed":false,"sourceTruthIndependentlyEstablished":false,"novelCausalRelationEstablished":false,"externalEffectsAuthorized":false});
+    if crate::cognition::workspace::serialized_extent(&result)?.saturating_mul(4).saturating_add(crate::cognition::workspace::serialized_extent(&factored)?.saturating_mul(4))<=memory/4{
+     s.total_work=s.total_work.saturating_add(factored["actualFactorizationWork"].as_u64().unwrap_or(0));s.answers["actualBindingFactorizationCommunication"]=factored;s.answers["actualMeaningCommunicativeProgram"]=result;s.responses.push(json!({"text":text,"basis":"exact-native-query-binding-relation-realization"}));s.phase="done".into();s.blocker=Value::Null;return Ok(true)
+    }
+   }
+  }
+ }
  let count=groups.iter().map(|g|g.units.len()).sum::<usize>();let distinct=groups.iter().flat_map(|g|g.units.iter().map(|u|u.atom.key())).collect::<BTreeSet<_>>().len();let work=grant["work"].as_u64().unwrap_or(0);if count==0||work<(distinct as u64).saturating_mul(16){return Ok(false);}
  let mut records=Vec::new();let mut paragraphs=Vec::new();let mut reported=false;let mut retained_bytes=0u64;let mut comp_remaining=if distinct>1&&work>=768{work/8}else{0};let mut group_count=groups.len();let mut cache=surface_cache::Cache::new(grant,work.saturating_sub(comp_remaining),if explanation{distinct.saturating_mul(2)}else{distinct});
  for group in groups{let group_share=comp_remaining/group_count.max(1)as u64;group_count=group_count.saturating_sub(1);let mut group_comp=group_share;

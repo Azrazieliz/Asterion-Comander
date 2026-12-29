@@ -178,7 +178,7 @@ final class NativeVoiceKernelEngine implements NativeVoiceRuntime.Engine {
                 throw new IllegalStateException("E_ACCEPTANCE_SCOPE: incompatible audio profile or language");
             request.put("acceptanceId", acceptedBinding.id()).put("artifactSha256", acceptedBinding.artifact()).put("audioProfile", acceptedBinding.audioProfile());
             if(acceptedBinding.generation()!=null)request.put("acceptanceGeneration",acceptedBinding.generation());
-            synchronized(this){if(continuousTimingScope!=null){request.put("foregroundContinuousTimingScope",continuousTimingScope);if(priorAcceptedTimingEpoch!=null)request.put("previousAcceptedTimingEpoch",priorAcceptedTimingEpoch);priorAcceptedTimingEpoch=null;}}
+            synchronized(this){if(continuousTimingScope!=null){request.put("foregroundContinuousTimingScope",continuousTimingScope).put("conditionalSelectedLanguageRecoveryOnAbstention",true);if(priorAcceptedTimingEpoch!=null)request.put("previousAcceptedTimingEpoch",priorAcceptedTimingEpoch);priorAcceptedTimingEpoch=null;}}
         }
         JSONObject result = call(request);
         NativeVoiceRuntime.NativeId id = new NativeVoiceRuntime.NativeId(unsignedInteger(result, "handle"), unsignedInteger(result, "epoch"));
@@ -230,6 +230,15 @@ final class NativeVoiceKernelEngine implements NativeVoiceRuntime.Engine {
         synchronized(this){if(!acceptedSessions.contains(id))return null;}
         return new NativeVoiceRuntime.ProvisionalHypothesis(text,unsignedInteger(v,"actualOriginalAcceptedPcmSourceFrames"),v.toString(),id);
     }
+    private boolean validLanguageRecovery(NativeVoiceRuntime.NativeId id,JSONObject receipt)throws Exception{
+        JSONObject source=receipt.getJSONObject("actualOriginalPrimaryAcceptedAcousticSource");
+        if(!"asterion.control.native-original-selected-language-recovery/1".equals(receipt.optString("schema"))||!acceptedBinding.language().equals(receipt.optString("actualPrimaryLanguage"))||acceptedBinding.generation()==null||receipt.getLong("actualSelectedBindingGeneration")!=acceptedBinding.generation()||!acceptedBinding.audioProfile().equals(receipt.optString("actualOriginalEquivalentAudioProfile"))||!acceptedBinding.id().equals(source.optString("actualSpeechAcceptanceId"))||!acceptedBinding.artifact().equals(source.optString("actualAcceptedModelArtifactSha256"))||source.getLong("actualNativeSessionEpoch")!=id.epoch()||!source.optString("actualOriginalAcceptedPcmSha256").matches("[a-f0-9]{64}")||!source.optString("actualOriginalAcceptedPcmSha256").equals(receipt.optString("actualOriginalAcceptedPcmSha256"))||source.getLong("actualOriginalAcceptedPcmSourceFrames")!=receipt.getLong("actualOriginalAcceptedPcmSourceFrames")||!exactBoolean(receipt,"ownerMustConfirmCandidateText")||!exactBoolean(receipt,"differentLanguageScoresNotCalibrated")||exactBoolean(receipt,"automaticDialogueDispatchAuthorized")||exactBoolean(receipt,"newCaptureOrExecutionAuthorized")||exactBoolean(receipt,"rawAudioRetained"))return false;
+        java.util.Map<String,ActiveBinding> bindings=new java.util.HashMap<>();for(ActiveBinding value:selectedLanguageBindings())bindings.put(value.language(),value);
+        JSONArray candidates=receipt.getJSONArray("actualConditionalLanguageCandidates");if(candidates.length()==0||candidates.length()>bindings.size())return false;java.util.Set<String> used=new java.util.HashSet<>();
+        for(int i=0;i<candidates.length();i++){JSONObject row=candidates.getJSONObject(i);String locale=row.getString("actualAlternateSelectedLanguage"),text=row.getString("actualConditionalCandidateText");ActiveBinding alternate=bindings.get(locale);
+            if(alternate==null||locale.equals(acceptedBinding.language())||!used.add(locale)||alternate.generation()!=acceptedBinding.generation()||!alternate.profile().equals(acceptedBinding.audioProfile())||!alternate.id().equals(row.optString("actualAlternateAcceptanceId"))||!alternate.artifact().equals(row.optString("actualAlternateArtifactSha256"))||text.isBlank()||!NexusLibraryProtocol.hash(text.getBytes(java.nio.charset.StandardCharsets.UTF_8)).equals(row.optString("actualConditionalCandidateSha256"))||!exactBoolean(row,"actualIndependentModelGateProducedCandidate")||exactBoolean(row,"speechRecognitionAcquired")||exactBoolean(row,"ownerIntentEstablished")||exactBoolean(row,"automaticDialogueDispatchAuthorized"))return false;
+        }return true;
+    }
     @Override public NativeVoiceRuntime.Recognition finish(NativeVoiceRuntime.NativeId id, boolean truncated) throws Exception {
         JSONObject result = call(request("voice.finish", id).put("truncated", truncated));
         observeCandidate(id, result);
@@ -250,6 +259,11 @@ final class NativeVoiceKernelEngine implements NativeVoiceRuntime.Engine {
             if(conditional!=null&&!truncated){JSONObject source=conditional.optJSONObject("actualFinalOriginalAcousticSource"),lattice=conditional.optJSONObject("lattice");
                 if(source!=null&&lattice!=null&&source.optLong("actualNativeSessionEpoch",-1)==id.epoch()&&acceptedBinding.id().equals(source.optString("actualSpeechAcceptanceId"))&&acceptedBinding.artifact().equals(source.optString("actualAcceptedModelArtifactSha256"))&&source.optString("actualOriginalAcceptedPcmSha256").matches("[a-f0-9]{64}")&&
                     "asterion.control.native-source-phonetic-lexical-lattice/1".equals(lattice.optString("schema"))&&Boolean.FALSE.equals(conditional.opt("recognitionAcquired"))&&Boolean.FALSE.equals(conditional.opt("automaticDialogueDispatchAuthorized"))&&Boolean.TRUE.equals(conditional.opt("ownerMustConfirmCandidateText")))candidateReceipt=conditional.toString();}
+            JSONObject languageRecovery=result.optJSONObject("actualConditionalSelectedLanguageRecovery");
+            if(!truncated&&languageRecovery!=null)try{if(validLanguageRecovery(id,languageRecovery)){
+                JSONObject combined=candidateReceipt==null?new JSONObject().put("lattice",new JSONObject().put("conditionalLexicalAlternatives",new JSONArray())):new JSONObject(candidateReceipt);
+                candidateReceipt=combined.put("actualConditionalSelectedLanguageRecovery",languageRecovery).toString();
+            }}catch(Exception revoked){/* a withdrawn alternate never changes the original abstention */}
             return new NativeVoiceRuntime.Recognition(null,acceptedBinding.language(),false,false,result.optString("recognitionStatus","accepted_model_abstained"),null,id,candidateReceipt);
         }
         if (truncated || !"accepted_recognition_pending_confirmation".equals(result.getString("recognitionStatus")))

@@ -668,6 +668,7 @@ public final class ElysiumOverlayService extends Service {
         android.widget.Button start=new android.widget.Button(content.getContext()),finish=new android.widget.Button(content.getContext()),stop=new android.widget.Button(content.getContext());
         start.setText("Start talking");finish.setText("Finish utterance");stop.setText("Stop microphone and speech");content.addView(start);content.addView(finish);content.addView(stop);android.widget.Button interrupt=new android.widget.Button(content.getContext());interrupt.setText("Interrupt reply and continue");content.addView(interrupt);
         android.widget.Button resumeAnalysis=new android.widget.Button(content.getContext());resumeAnalysis.setText("Resume original analysis");resumeAnalysis.setVisibility(View.GONE);content.addView(resumeAnalysis);
+        android.widget.Button languageAlternatives=new android.widget.Button(content.getContext());languageAlternatives.setText("Review alternate-language text");languageAlternatives.setVisibility(View.GONE);content.addView(languageAlternatives);
         android.widget.Button sourceOptions=new android.widget.Button(content.getContext());sourceOptions.setText("Dialogue sources…");content.addView(sourceOptions);
         android.widget.CheckBox spokenInitiative=new android.widget.CheckBox(content.getContext());spokenInitiative.setText("Speak relevant next-step suggestions in my voice conversation");spokenInitiative.setChecked(lease.initiativeSpeechEnabled());content.addView(spokenInitiative);
         android.widget.ScrollView scroll=new android.widget.ScrollView(content.getContext());scroll.addView(content);
@@ -683,6 +684,7 @@ public final class ElysiumOverlayService extends Service {
                 public void heard(String value){heard.setText(value);}
                 public void reply(String value){answer.setText(value);}
                 public void resumable(boolean available){resumeAnalysis.setVisibility(available?View.VISIBLE:View.GONE);}
+                public void languageAlternatives(boolean available){languageAlternatives.setVisibility(available?View.VISIBLE:View.GONE);}
                 public void presencePlan(JSONObject plan){
                     if(plan==null){if(presence!=null)presence.bindNativePresence(lease,null);return;}
                     if(ticket!=screenTranslationEpoch.get()||screenVisualLease!=lease||!lease.current()||!dialog.isShowing()||settings.getBoolean("quiet",false))return;
@@ -697,6 +699,13 @@ public final class ElysiumOverlayService extends Service {
         ElysiumVisualVoiceSession old=screenVisualVoice;screenVisualVoice=session;if(old!=null)old.close();
         spokenInitiative.setOnClickListener(v->{boolean requested=spokenInitiative.isChecked();if(session.active()||!lease.setInitiativeSpeech(requested)){spokenInitiative.setChecked(lease.initiativeSpeechEnabled());state.setText("Stop the current voice session before changing this foreground preference.");}});
         start.setOnClickListener(v->session.start());finish.setOnClickListener(v->session.finish());resumeAnalysis.setOnClickListener(v->session.resumePrevious());interrupt.setOnClickListener(v->session.interruptReplyAndContinue());stop.setOnClickListener(v->{session.stop();state.setText(lease.hasVisualObservation()?"Stopped. The selected screen remains available for a text or voice follow-up.":"Stopped. The foreground conversation remains available for a text or voice follow-up.");});
+        languageAlternatives.setOnClickListener(v->{
+            java.util.List<NativeVoicePrefixUnderstanding.ReviewedLanguageCandidate> choices=session.reviewedLanguageCandidates();if(choices.isEmpty()||session.active())return;String[] labels=new String[choices.size()];for(int i=0;i<choices.size();i++){var candidate=choices.get(i);labels[i]=java.util.Locale.forLanguageTag(candidate.language()).getDisplayName()+": "+candidate.text();}
+            android.app.AlertDialog chooser=translationDialog().setTitle("Alternative text · not accepted speech").setItems(labels,(d,i)->{
+                if(ticket!=screenTranslationEpoch.get()||screenVisualLease!=lease||screenVisualVoice!=session||!lease.current())return;String selected=session.consumeReviewedLanguageCandidate(choices.get(i));if(selected==null)return;
+                screenVisualVoice=null;session.closeForReviewedTextFollowup();questionVisualScreen(ticket,lease,selected);
+            }).setNegativeButton("Cancel",null).create();chooser.getWindow().setType(WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY);chooser.getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);chooser.show();
+        });
         sourceOptions.setOnClickListener(v->{
             session.pauseForSourceChange();java.util.ArrayList<String> labels=new java.util.ArrayList<>();java.util.ArrayList<Runnable> actions=new java.util.ArrayList<>();
             labels.add("Input language · "+java.util.Locale.forLanguageTag(session.selectedInputLanguage()).getDisplayName());actions.add(()->chooseForegroundInputLanguage(ticket,lease,session,state::setText));
@@ -752,8 +761,10 @@ public final class ElysiumOverlayService extends Service {
             });
         });}catch(RuntimeException unavailable){state.accept("Native input language selection is unavailable.");}
     }
-    private void questionVisualScreen(long ticket,ElysiumScreenUnderstanding.Lease lease){
+    private void questionVisualScreen(long ticket,ElysiumScreenUnderstanding.Lease lease){questionVisualScreen(ticket,lease,null);}
+    private void questionVisualScreen(long ticket,ElysiumScreenUnderstanding.Lease lease,String reviewedText){
         android.widget.EditText question=new android.widget.EditText(new android.view.ContextThemeWrapper(overlayContext,android.R.style.Theme_Material_Dialog_Alert));
+        if(reviewedText!=null){question.setText(reviewedText);question.setSelection(question.length());}
         question.setHint(lease.hasVisualObservation()?"What would you like to understand about this image?":"What would you like to discuss?");
         question.setInputType(android.text.InputType.TYPE_CLASS_TEXT|android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE);
         android.app.AlertDialog dialog=translationDialog().setTitle(lease.hasVisualObservation()?"Ask Elysium about the visual screen":"Talk with Elysium")
