@@ -123,8 +123,9 @@ final class ControlGoalWorkflowSynthesis {
                     if(!payload.getString("responseSha256").equals(sha(text)))throw new SecurityException("Original connector response bytes changed.");
                     String bound=pin(new JSONObject().put("taskId",id).put("resultPin",resultPin)
                         .put("receipt",receipt.getString("payloadSha256")).put("pointers",entry.getValue()));
-                    source(observations,scopes,"contract:"+id+":"+entry.getKey(),"reviewed-connector-observation",bound,
-                        definition.getJSONArray("steps").getJSONObject(entry.getKey()).getString("operationId"),text,entry.getValue());
+                    String role=definition.getJSONArray("steps").getJSONObject(entry.getKey()).getString("operationId");
+                    if(entry.getKey()==reads.length()-1&&output.optString("pointer","/").isEmpty()&&output.has("fieldName"))role=output.getString("fieldName");
+                    source(observations,scopes,"contract:"+id+":"+entry.getKey(),"reviewed-connector-observation",bound,role,text,entry.getValue());
                     extent+=text.length();
                 }
                 roots.add(selected.getString("sourceRoot"));JSONArray lineage=selected.getJSONArray("originalReadTasks");

@@ -13,6 +13,24 @@ const MAX_SESSIONS: usize = 32;
 const MAX_READ_SAMPLES: usize = 8192;
 static NEXT_ID: AtomicU64 = AtomicU64::new(1);
 static SESSIONS: OnceLock<Mutex<BTreeMap<u64, Arc<Slot>>>> = OnceLock::new();
+// One-shot ephemeral acoustic pacing handoff, scoped to a single explicit
+// continuous foreground engine and exact accepted registry generation.
+// This is not a recognition or speaker-identification memory.
+#[derive(Clone,PartialEq,Eq)]
+struct PacingScope{key:String,generation:u64,acceptance:String,artifact:String,language:String,profile:String}
+struct PacingCarry{scope:PacingScope,epoch:u64,gaps:Vec<u64>,created:Instant}
+static PACING:OnceLock<Mutex<BTreeMap<String,PacingCarry>>>=OnceLock::new();
+fn pacing()->&'static Mutex<BTreeMap<String,PacingCarry>>{PACING.get_or_init(Default::default)}
+fn take_pacing(scope:&PacingScope,prior:Option<u64>)->Vec<u64>{
+ let Ok(mut carries)=pacing().lock()else{return vec![];};carries.retain(|_,v|v.created.elapsed().as_secs()<600);
+ carries.remove(&scope.key).filter(|v|v.scope==*scope&&Some(v.epoch)==prior).map(|v|v.gaps).unwrap_or_default()
+}
+fn retain_pacing(scope:&PacingScope,epoch:u64,gaps:Vec<u64>)->bool{
+ if gaps.is_empty(){return false;}let Ok(mut carries)=pacing().lock()else{return false;};carries.retain(|_,v|v.created.elapsed().as_secs()<600);
+ if carries.len()>=MAX_SESSIONS&&!carries.contains_key(&scope.key){if let Some(key)=carries.iter().min_by_key(|(_,v)|v.created).map(|(k,_)|k.clone()){carries.remove(&key);}}
+ carries.insert(scope.key.clone(),PacingCarry{scope:scope.clone(),epoch,gaps,created:Instant::now()});true
+}
+fn retire_pacing(scope:&PacingScope,epoch:u64){if let Ok(mut carries)=pacing().lock(){if carries.get(&scope.key).is_some_and(|v|v.scope==*scope&&v.epoch==epoch){carries.remove(&scope.key);}}}
 struct Slot { epoch: u64, stopped: AtomicBool, state: Mutex<State> }
 struct State {
     input: PcmStream,
@@ -33,6 +51,7 @@ struct State {
     final_lexical_source:Option<super::source_live_lexical_lattice::Snapshot>,
     final_context_semantics:Option<(String,Value)>,
     turn_timing:super::source_turn_timing::TurnTiming,
+    pacing_scope:Option<PacingScope>,
     final_turn_timing:Value,
     source_rate: u32,
     source_channels: u16,
@@ -262,6 +281,12 @@ pub(super) fn execute(q:&Value)->Result<Value,String>{
                 })?)
             }else{None};
             let accepted_binding=accepted.as_ref().map(|session|(session.acceptance_id().to_owned(),session.artifact_sha256().to_owned(),session.profile()));
+            let pacing_scope=if let Some(key)=q["foregroundContinuousTimingScope"].as_str(){
+                let a=accepted.as_ref().ok_or("E_ACCEPTANCE_SCOPE: pacing requires exact accepted input")?;
+                if key.len()!=64||!key.bytes().all(|b|b.is_ascii_hexdigit()){return Err("E_ACCEPTANCE_SCOPE: invalid continuous timing scope".into());}
+                Some(PacingScope{key:key.into(),generation:u64_field(q,"acceptanceGeneration")?,acceptance:a.acceptance_id().into(),artifact:a.artifact_sha256().into(),language:language.clone(),profile:q["audioProfile"].as_str().ok_or("E_ACCEPTANCE_SCOPE: missing pacing profile")?.into()})
+            }else{None};
+            let prior_pacing=pacing_scope.as_ref().map(|scope|take_pacing(scope,q["previousAcceptedTimingEpoch"].as_u64())).unwrap_or_default();
             let spectral=if q["includeFeatures"]==true || scorer.is_some() {Some(SpectralFrontend::new(SpectralConfig{
                 sample_rate:config.sample_rate,frame_samples,mel_bands:24.min(frame_samples/8).max(3),
                 low_hz:80.0,high_hz:config.sample_rate as f64*0.475})?)}else{None};
@@ -269,7 +294,7 @@ pub(super) fn execute(q:&Value)->Result<Value,String>{
             let mut active=registry().lock().map_err(|_|"E_INTERNAL: voice registry")?;
             if active.len()>=MAX_SESSIONS{return Err("E_RESOURCE: close inactive native voice sessions before opening more".into());}
             let id=NEXT_ID.fetch_update(Ordering::AcqRel,Ordering::Acquire,|n|n.checked_add(1)).map_err(|_|"E_RESOURCE: voice session identifiers exhausted")?;
-            let slot=Arc::new(Slot{epoch:id,stopped:AtomicBool::new(false),state:Mutex::new(State{input,spectral,scorer,accepted,accepted_binding,accepted_clock:None,pending_recognition:None,confirmed_recognition:None,first_partial_us:None,prefix_observations:vec![],prefix_lexical_sources:BTreeMap::new(),prefix_last_source_frames:0,live_prefix_semantics:BTreeMap::new(),confirmed_revision_sha256:None,final_source_identity:Value::Null,final_lexical_source:None,final_context_semantics:None,turn_timing:super::source_turn_timing::TurnTiming::new(source_rate),final_turn_timing:Value::Null,source_rate,source_channels,resampler,synth:None,
+            let slot=Arc::new(Slot{epoch:id,stopped:AtomicBool::new(false),state:Mutex::new(State{input,spectral,scorer,accepted,accepted_binding,accepted_clock:None,pending_recognition:None,confirmed_recognition:None,first_partial_us:None,prefix_observations:vec![],prefix_lexical_sources:BTreeMap::new(),prefix_last_source_frames:0,live_prefix_semantics:BTreeMap::new(),confirmed_revision_sha256:None,final_source_identity:Value::Null,final_lexical_source:None,final_context_semantics:None,turn_timing:super::source_turn_timing::TurnTiming::new(source_rate).with_prior_turn_gaps(prior_pacing),pacing_scope,final_turn_timing:Value::Null,source_rate,source_channels,resampler,synth:None,
                 output_format:"pcm16",wav:None,wav_header_pending:false,wav_bytes:0,wav_complete:false,
                 phase:"input_ready",language,created:Instant::now(),first_input_us:None,synthesis_started:None,
                 first_audio_us:None,generated_samples:0,stop_reason:None})});
@@ -284,6 +309,9 @@ pub(super) fn execute(q:&Value)->Result<Value,String>{
             let close=q["operation"]=="voice.close";
             if close {registry().lock().map_err(|_|"E_INTERNAL: voice registry")?.remove(&handle);}
             let mut s=slot.state.lock().map_err(|_|"E_INTERNAL: voice state")?;
+            // close follows stop; keep only a deliberately settled pacing
+            // handoff for a successor using the same private scope and epoch.
+            if !close&&!matches!(q["reason"].as_str(),Some("completed"|"owner_interruption")){if let Some(scope)=s.pacing_scope.as_ref(){retire_pacing(scope,slot.epoch);}}
             s.input.cancel();if let Some(r)=&mut s.resampler{r.cancel();}s.synth=None;
             if let Some(session)=&mut s.accepted{session.cancel();}s.accepted=None;s.pending_recognition=None;s.confirmed_recognition=None;s.prefix_observations.clear();s.prefix_lexical_sources.clear();s.live_prefix_semantics.clear();s.confirmed_revision_sha256=None;s.final_source_identity=Value::Null;s.final_lexical_source=None;s.final_context_semantics=None;s.final_turn_timing=Value::Null;
             if let Some(scorer)=&mut s.scorer{scorer.invalidate("cancelled");}
@@ -411,6 +439,12 @@ pub(super) fn execute(q:&Value)->Result<Value,String>{
                     let common=latest.chars().zip(text.chars()).take_while(|(a,b)|a==b).count();revision["actualLastCandidateFinalCommonUnicodePrefixLength"]=json!(common);
                 }
             }
+            // Only a genuinely authorized final recognition can teach
+            // pacing for the next turn. The source clock and prior extent
+            // were observed by this actual native session.
+            if let Some(scope)=s.pacing_scope.as_ref(){if retain_pacing(scope,slot.epoch,s.turn_timing.continuation_gaps()){
+                out["actualContinuousTimingCarryEpoch"]=json!(slot.epoch);
+            }}
             let revision=&out["actualStreamingSourceRevisionReceipt"];
             s.confirmed_revision_sha256=(!revision.is_null()).then(||scorer::sha256(revision.to_string().as_bytes()));
             let retained=revision["actualObservedPrefixHypotheses"].as_array().into_iter().flatten().map(|v|scorer::sha256(v.to_string().as_bytes())).collect::<std::collections::BTreeSet<_>>();

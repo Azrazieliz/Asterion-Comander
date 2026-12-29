@@ -28,7 +28,7 @@ pub(crate) fn structured_original_selected(row:&Value)->bool{
  if row["originalSourceSelected"]!=true||row["externalEffectsAuthorized"]!=false{return false;}
  match row["sourceKind"].as_str(){
   Some("reviewed-original-document")=>true,
-  Some("reviewed-original-visual-observation"|"reviewed-repository-observation")=>row["selectedPointers"].as_array().is_some_and(|p|!p.is_empty()),
+  Some("reviewed-original-visual-observation"|"reviewed-repository-observation"|"reviewed-connector-observation")=>row["selectedPointers"].as_array().is_some_and(|p|!p.is_empty()),
   _=>false
  }
 }
@@ -39,7 +39,7 @@ fn observed_collections<'a>(source:&'a Source,facts:&[EvidenceFact])->Vec<Rows<'
   if !matches!(f.predicate.as_str(),"tool_observed_collection_count"|"office_observed_collection_count"|"original_json_observed_collection_count"){continue;}
   let Some(p)=f.arguments.get(1).and_then(Value::as_str)else{continue;};
   let Some(a)=source.payload.pointer(p).and_then(Value::as_array)else{continue;};
-  if f.arguments.get(2).and_then(Value::as_u64)!=Some(a.len() as u64)||a.is_empty()||!a.iter().all(Value::is_object){continue;}
+  if f.arguments.get(2).and_then(Value::as_u64)!=Some(a.len() as u64){continue;}
   collections.entry(p.into()).or_insert((a.as_slice(),BTreeSet::new()));
  }
  // Each observed field contributes only to its physically admitted parent
@@ -48,6 +48,7 @@ fn observed_collections<'a>(source:&'a Source,facts:&[EvidenceFact])->Vec<Rows<'
   if !matches!(f.predicate.as_str(),"tool_observed_field"|"office_observed_field"|"office_derived_formula_field"|"original_json_observed_field"){continue;}
   let Some(p)=f.arguments.get(1).and_then(Value::as_str)else{continue;};
   let Some((parent,field))=p.rsplit_once('/')else{continue;};
+  if let Some((rows,fields))=collections.get_mut(parent){if let Ok(i)=field.parse::<usize>(){if !rows.is_empty()&&rows.iter().all(Value::is_number)&&rows.get(i)==f.arguments.get(2){fields.insert(String::new());continue;}}}
   if field.is_empty(){continue;}
   let mut prefix=parent;
   while let Some((ancestor,segment))=prefix.rsplit_once('/'){
@@ -148,7 +149,14 @@ pub(crate) fn collection_query(question:&str,source:&Source,facts:&[EvidenceFact
  let filters=filters(&q,rows)?;if op=="count"&&filters.is_empty()&&q.contains(" are ")&&!q.contains(" are there"){return Err("E_INPUT: conditional count needs a uniquely established observed field/value predicate".into());}
  let (group,measure_phrase)=if let Some((a,b))=q.rsplit_once(" by "){(unique_field(b,rows.fields.iter().cloned()),a)}else{(None,q.as_str())};
  if q.contains(" by ")&&group.is_none(){return Ok(None);}
- let measure=if op=="count"{None}else{let numeric=rows.fields.iter().filter(|p|rows.rows.iter().all(|r|r.pointer(p).is_some_and(Value::is_number))).cloned();unique_field(measure_phrase,numeric)};
+ let measure=if op=="count"{None}else if rows.fields.len()==1&&rows.fields.contains("")&&rows.rows.iter().all(Value::is_number){
+    // The independently selected original collection can consist of
+    // numeric items rather than named record fields. Empty pointer is its
+    // exact item itself, not an invented column. An unrelated requested
+    // named quantity is still unresolved rather than inferred from type.
+    let requested=query_terms(measure_phrase);let label=terms(&format!("{} {}",rows.path,source.capability));
+    if requested.is_empty()||!requested.is_disjoint(&label){Some(String::new())}else{None}
+ }else{let numeric=rows.fields.iter().filter(|p|rows.rows.iter().all(|r|r.pointer(p).is_some_and(Value::is_number))).cloned();unique_field(measure_phrase,numeric)};
  if op!="count"&&measure.is_none(){return Ok(None);}
  execute_collection_role_plan(source,facts,op,&rows.path,&filters,group,measure)
 }
@@ -172,7 +180,7 @@ fn execute_collection_role_plan(source:&Source,facts:&[EvidenceFact],op:&str,col
   results.push(json!({"group":label,"rowCount":rows_out.len(),"value":result,"extremaRows":extrema}));
  }
  let filter_rows=filters.iter().map(|(p,v,op)|json!({"field":p,"comparisonValue":v,"operator":op})).collect::<Vec<_>>();
- let plan=json!({"operation":op,"collectionPath":rows.path,"originalCollectionCount":rows.rows.len(),"matchedRows":selected.len(),"filters":filter_rows,"groupBy":group,"measure":measure,"results":results});
+ let plan=json!({"operation":op,"collectionPath":rows.path,"originalCollectionCount":rows.rows.len(),"actualCollectionItemShape":if rows.rows.is_empty(){"empty-observed"}else if rows.rows.iter().all(Value::is_number){"numeric-scalar"}else if rows.rows.iter().all(Value::is_object){"record"}else{"mixed-observed"},"matchedRows":selected.len(),"filters":filter_rows,"groupBy":group,"measure":measure,"results":results});
  let mut answer=format!("From the actual {} observation: ",source.capability);if results.is_empty(){answer.push_str("no matching observed rows.");}else{for(i,result)in results.iter().enumerate(){if i>0{answer.push_str("; ");}if group.is_some(){answer.push_str(&format!("{}: ",result["group"].as_str().unwrap_or("")));}answer.push_str(&format!("{} {}",result["value"],if op=="count"{"matching rows"}else{op}));if let Some(extrema)=result["extremaRows"].as_array(){if !extrema.is_empty(){answer.push_str(&format!(" ({})",extrema.iter().map(|v|v.get("identity").map(group_key).unwrap_or_else(||v["rowPath"].as_str().unwrap_or("").into())).collect::<Vec<_>>().join(", ")));}}}answer.push('.');}
  Ok(Some((plan,answer,witnesses)))
 }
@@ -181,7 +189,7 @@ fn execute_collection_role_plan(source:&Source,facts:&[EvidenceFact],op:&str,col
 /// answer, row identity, or provider capability is carried into a new request.
 pub(crate) fn portable_role_contract(plan:&Value)->Option<Value>{
  let op=plan["operation"].as_str()?;if !matches!(op,"ratio"|"percentage"|"count"|"sum"|"mean"|"min"|"max"){return None;}
- let role=|kind:&str|plan[kind].as_str().map(|_|json!({"role":kind,"requiredType":match kind{"collectionPath"=>"record-collection","groupBy"=>"scalar",_=>"numeric"}}));
+ let role=|kind:&str|plan[kind].as_str().map(|_|json!({"role":kind,"requiredType":match kind{"collectionPath"=>if plan["actualCollectionItemShape"]=="numeric-scalar"{"numeric-scalar-collection"}else if plan["actualCollectionItemShape"]=="empty-observed"||plan["actualCollectionItemShape"]=="mixed-observed"{"observed-collection"}else{"record-collection"},"groupBy"=>"scalar",_=>"numeric"}}));
  let roles=["collectionPath","numeratorPath","denominatorPath","groupBy","measure"].iter().filter_map(|kind|role(kind)).collect::<Vec<_>>();
  let mut filters=plan["filters"].as_array().into_iter().flatten().map(|f|json!({"operator":f["operator"],"criterionRoleType":if f["comparisonValue"].is_number(){"numeric"}else if f["comparisonValue"].is_boolean(){"boolean"}else{"scalar"},"freshOriginalCriterionRequired":true})).collect::<Vec<_>>();filters.sort_by_key(Value::to_string);
  let body=json!({"schema":"asterion.control.portable-observed-relational-procedure/1","operation":op,"roles":roles,"criterionOperators":filters,
@@ -212,7 +220,8 @@ pub(crate) fn execute_portable_role_contract(question:&str,operation:&str,source
  // The inherited procedure does not resolve a negation, disjunction,
  // grouped predicate or comparative threshold that the fresh request did not.
  if tokens.iter().any(|w|matches!(w.as_str(),"not"|"except"|"unless"|"or"|"nein"|"nicht"|"sans"|"sauf"|"ou")){return Ok(None);}
- let mut candidates=observed_collections(source,facts);candidates.sort_by_key(|r|std::cmp::Reverse(row_field_score(&phrases("collectionPath"),r)));
+ let kind=body["roles"].as_array().into_iter().flatten().find(|r|r["role"]=="collectionPath").and_then(|r|r["requiredType"].as_str()).unwrap_or("record-collection");
+ let mut candidates=observed_collections(source,facts);candidates.retain(|r|match kind{"record-collection"=>!r.rows.is_empty()&&r.rows.iter().all(Value::is_object),"numeric-scalar-collection"=>!r.rows.is_empty()&&r.rows.iter().all(Value::is_number)&&r.fields.contains(""),"observed-collection"=>operation=="count",_=>false});candidates.sort_by_key(|r|std::cmp::Reverse(row_field_score(&phrases("collectionPath"),r)));
  if candidates.is_empty()||candidates.get(1).is_some_and(|r|row_field_score(&phrases("collectionPath"),r)==row_field_score(&phrases("collectionPath"),&candidates[0])){return Ok(None);}
  let rows=&candidates[0];let current_filters=filters(&q,rows)?;
  let mut observed_types=current_filters.iter().map(|(_,v,op)|json!({"operator":op,"criterionRoleType":if v.is_number(){"numeric"}else if v.is_boolean(){"boolean"}else{"scalar"},"freshOriginalCriterionRequired":true})).collect::<Vec<_>>();observed_types.sort_by_key(Value::to_string);
@@ -225,7 +234,9 @@ pub(crate) fn execute_portable_role_contract(question:&str,operation:&str,source
  let group=if grouped{let phrase=role_hints.get("groupBy").map(|_|phrases("groupBy")).or_else(||q.rsplit_once(" by ").map(|(_,b)|b.to_owned())).unwrap_or_default();let Some(p)=unique_field(&phrase,rows.fields.iter().cloned())else{return Ok(None);};Some(p)}else{None};
  let measure=if operation=="count"{if has("measure"){return Ok(None);}None}else{if !has("measure"){return Ok(None);}
   let measure_phrase=role_hints.get("measure").map(|_|phrases("measure")).unwrap_or_else(||q.rsplit_once(" by ").map(|(a,_)|a).unwrap_or(&q).to_owned());
-  let Some(p)=unique_field(&measure_phrase,rows.fields.iter().filter(|p|rows.rows.iter().all(|r|r.pointer(p).is_some_and(Value::is_number))).cloned())else{return Ok(None);};Some(p)};
+  if kind=="numeric-scalar-collection"{
+      let requested=query_terms(&measure_phrase);let label=terms(&format!("{} {}",rows.path,source.capability));if !requested.is_empty()&&requested.is_disjoint(&label){return Ok(None);}Some(String::new())
+  }else{let Some(p)=unique_field(&measure_phrase,rows.fields.iter().filter(|p|rows.rows.iter().all(|r|r.pointer(p).is_some_and(Value::is_number))).cloned())else{return Ok(None);};Some(p)}};
  execute_collection_role_plan(source,facts,operation,&rows.path,&current_filters,group,measure)
 }
 // Used only by the native exact-byte Office observer. Each projected scalar
@@ -253,6 +264,29 @@ pub(crate) fn analyze_office_projection(objective:&str,root:&str,sha:&str,payloa
 /// external truth. Produce scoped scalar and collection witnesses using only
 /// original pointers. Same relation operators can now process a source from
 /// a document, engineering result or connector without relabeling its origin.
+/// Shared physical-bounded projection of exact current JSON values. Source
+/// scope is enforced before traversing a child, not only after discovering
+/// every unrelated field. The original source identity and receipt remain
+/// separate from any derived local wrapper used in a reviewed document.
+pub(crate) fn collect_scoped_json_facts(payload:&Value,root:&str,id:&str,pin:&str,scope:&str,selected:Option<&Value>,memory:u64,c:Option<&AtomicBool>)->Result<Vec<EvidenceFact>,String>{
+ let selected=if let Some(paths)=selected{Some(paths.as_array().filter(|v|!v.is_empty()).ok_or("E_SCOPE: exact selected original JSON pointers")?.iter().map(|p|p.as_str().filter(|s|s.is_empty()||s.starts_with('/')).ok_or("E_SCOPE: exact selected original JSON pointer")).collect::<Result<Vec<_>,_>>()?)}else{None};
+ let selected_below=|path:&str|selected.as_ref().is_none_or(|ps|ps.iter().any(|p|path==*p||path.strip_prefix(*p).is_some_and(|s|s.starts_with('/'))));
+ let reachable=|path:&str|selected_below(path)||selected.as_ref().is_some_and(|ps|ps.iter().any(|p|p.strip_prefix(path).is_some_and(|s|s.starts_with('/'))));
+ let mut facts=Vec::new();let mut stack=vec![(payload,String::new())];let mut retained=0u64;let mut pending=32u64;
+ while let Some((v,path))=stack.pop(){
+    if c.is_some_and(|c|c.load(std::sync::atomic::Ordering::Acquire)){return Err("E_CANCELLED: scoped original JSON relational evidence".into());}
+    pending=pending.saturating_sub((path.len()as u64).saturating_add(32));if !reachable(&path){continue;}
+    let allowed=selected_below(&path);let observed=match v{Value::Array(a) if allowed=>Some(("original_json_observed_collection_count",json!(a.len()))),Value::Object(_)|Value::Array(_)=>None,_ if allowed=>Some(("original_json_observed_field",v.clone())),_=>None};
+    if let Some((predicate,value))=observed{let evidence=json!({"sourceRoot":root,"sourceSha256":pin,"sourceScopeDigest":scope,"originalPointer":path,"observedValue":value,"predicate":predicate});
+       let bytes=(evidence.to_string().len()as u64).saturating_mul(4).saturating_add(256);if retained.saturating_add(pending).saturating_add(bytes)>memory/4{return Err("E_RESOURCE: original JSON relational witness extent".into());}retained=retained.saturating_add(bytes);
+       let fact_id=asterion_store::operative::digest("control.exact-original-json-observation",&evidence).map_err(|e|e.to_string())?;facts.push(EvidenceFact{id:fact_id,predicate:predicate.into(),arguments:vec![json!(id),json!(path),value],sources:vec![root.into()]});
+    }
+    fn push<'a>(stack:&mut Vec<(&'a Value,String)>,child:&'a Value,path:String,pending:&mut u64,retained:u64,memory:u64,reachable:&impl Fn(&str)->bool)->Result<(),String>{
+       if !reachable(&path){return Ok(());}let bytes=(path.len()as u64).saturating_add(32);if retained.saturating_add(*pending).saturating_add(bytes)>memory/4{return Err("E_RESOURCE: original JSON relational traversal reservation".into());}*pending=pending.saturating_add(bytes);stack.push((child,path));Ok(())
+    }
+    match v{Value::Object(m)=>for(k,v)in m.iter().rev(){push(&mut stack,v,format!("{}/{}",path,esc(k)),&mut pending,retained,memory,&reachable)?;},Value::Array(a)=>for(i,v)in a.iter().enumerate().rev(){push(&mut stack,v,format!("{path}/{i}"),&mut pending,retained,memory,&reachable)?;},_=>{}}
+ }Ok(facts)
+}
 pub(crate) fn exact_json_source(row:&Value,memory:u64)->Result<Option<(Source,Vec<EvidenceFact>)>,String>{
  let kind=row["sourceKind"].as_str().unwrap_or("");
  if !structured_original_selected(row){return Ok(None);}
@@ -262,18 +296,7 @@ pub(crate) fn exact_json_source(row:&Value,memory:u64)->Result<Option<(Source,Ve
  let payload:Value=serde_json::from_str(raw).map_err(|_|"E_TYPE: selected structured original source")?;
  if !payload.is_object()&&!payload.is_array()||payload["openapi"].is_string()&&payload["paths"].is_object(){return Ok(None);}
  if row.get("selectedPointers").is_none()&&payload["schema"].as_str().is_some_and(|v|v.starts_with("asterion.control.")){return Ok(None);}
- let id=format!("original-json:{scope}");let mut facts=Vec::new();
- fn visit(v:&Value,path:&str,root:&str,id:&str,pin:&str,scope:&str,selected:Option<&Value>,depth:usize,facts:&mut Vec<EvidenceFact>,memory:u64)->Result<(),String>{
-  if (facts.len() as u64).saturating_mul(1024).saturating_add(path.len() as u64)>memory/4{return Err("E_RESOURCE: original JSON relational witness extent".into());}
-  let allowed=selected.is_none_or(|ps|ps.as_array().is_some_and(|a|a.iter().filter_map(Value::as_str).any(|p|path==p||path.strip_prefix(p).is_some_and(|s|s.starts_with('/')))));
-  let observed=match v{Value::Array(a) if allowed=>Some(("original_json_observed_collection_count",json!(a.len()))),Value::Object(_)|Value::Array(_)=>None,_ if allowed=>Some(("original_json_observed_field",v.clone())),_=>None};
-  if let Some((predicate,value))=observed{let evidence=json!({"sourceRoot":root,"sourceSha256":pin,"sourceScopeDigest":scope,"originalPointer":path,"observedValue":value,"predicate":predicate});
-   let fact_id=asterion_store::operative::digest("control.exact-original-json-observation",&evidence).map_err(|e|e.to_string())?;
-   facts.push(EvidenceFact{id:fact_id,predicate:predicate.into(),arguments:vec![json!(id),json!(path),value],sources:vec![root.into()]});}
-  match v{Value::Object(m)=>for(k,v)in m{visit(v,&format!("{path}/{}",esc(k)),root,id,pin,scope,selected,depth+1,facts,memory)?;},Value::Array(a)=>for(i,v)in a.iter().enumerate(){visit(v,&format!("{path}/{i}"),root,id,pin,scope,selected,depth+1,facts,memory)?;},_=>{}}
-  Ok(())
- }
- visit(&payload,"",root,&id,pin,scope,row.get("selectedPointers"),0,&mut facts,memory)?;
+ let id=format!("original-json:{scope}");let facts=collect_scoped_json_facts(&payload,root,&id,pin,scope,row.get("selectedPointers"),memory,None)?;
  if facts.is_empty(){return Ok(None);}
  Ok(Some((Source{root:root.into(),id,sha:pin.into(),capability:kind.into(),payload},facts)))
 }

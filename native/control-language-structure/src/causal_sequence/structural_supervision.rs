@@ -53,7 +53,7 @@ pub(super) fn vocabulary(rows:&[Example],classes:usize)->Result<Vec<String>>{let
 /// the actual contextual state and a distinct ordered subspan projection.
 /// Legacy checkpoints retain their original exact-end-only behavior.
 #[derive(Clone,Debug)]
-pub(super) struct AlignedRole{pub label:usize,pub subspan:Vec<u8>}
+pub(super) struct AlignedRole{pub label:usize,pub subspan:Vec<u8>,pub following:std::ops::Range<usize>}
 pub(super) fn align(m:&Checkpoint,row:&Example,ids:&[usize],prefix_targets:usize)->Result<Vec<Vec<AlignedRole>>>{
  let mut result=vec![Vec::new();ids.len().saturating_sub(1)];if m.config.structural_role_classes==0||row.structural_roles.is_empty(){return Ok(result);}validate_row(row)?;let mut offset=0usize;let mut next=0;
  for(i,&id)in ids.iter().enumerate().skip(prefix_targets+1){if id==EOS{break;}let piece=m.pieces.get(id).ok_or("E_INTEGRITY: learned byte piece")?;let end=offset.checked_add(piece.len()).ok_or("E_RESOURCE: source token alignment extent")?;
@@ -61,7 +61,7 @@ pub(super) fn align(m:&Checkpoint,row:&Example,ids:&[usize],prefix_targets:usize
    let target=&row.structural_roles[next];if target.byte_end>offset&&i<result.len()&&(target.byte_end==end||m.structural_subspan_features){if let Ok(label)=m.role_labels.binary_search(&target.role){
     // Complete-piece end roles retain exactly the old representation.
     // Separate interior roles read their exact own original span bytes.
-    let subspan=if target.byte_end==end{vec![]}else{target.original_text.as_bytes().to_vec()};result[i].push(AlignedRole{label,subspan});
+    let subspan=if target.byte_end==end{vec![]}else{target.original_text.as_bytes().to_vec()};let from=i+1;let end=if m.structural_context_features{from.saturating_add(m.config.context).min(ids.len()-1)}else{from};result[i].push(AlignedRole{label,subspan,following:from..end});
    }}next+=1;
   }offset=end;
  }
@@ -69,13 +69,27 @@ pub(super) fn align(m:&Checkpoint,row:&Example,ids:&[usize],prefix_targets:usize
 }
 fn subspan_weight(index:usize,length:usize)->f32{let n=length as f64;(0.5*(1.+index as f64/n)/(n+(n-1.)*0.5))as f32}
 pub(super) fn role_work(m:&Checkpoint,roles:&[Vec<AlignedRole>])->u64{
- if !m.structural_subspan_features{return 0;}
- roles.iter().flatten().filter(|r|!r.subspan.is_empty()).map(|r|(m.config.width as u64).saturating_mul((m.config.structural_role_classes as u64).saturating_mul(8).saturating_add((r.subspan.len()as u64).saturating_mul(24)).saturating_add(8))).fold(0u64,u64::saturating_add)
+ if !m.structural_subspan_features&&!m.structural_context_features{return 0;}
+ roles.iter().flatten().map(|r|{let subspan=if r.subspan.is_empty(){0}else{(m.config.structural_role_classes as u64).saturating_mul(8).saturating_add((r.subspan.len()as u64).saturating_mul(24)).saturating_add(8)};let context=if m.structural_context_features{(r.following.len()as u64).saturating_mul(12).saturating_add((m.config.structural_role_classes as u64).saturating_mul(24)).saturating_add(16)}else{0};(m.config.width as u64).saturating_mul(subspan.saturating_add(context))}).fold(0u64,u64::saturating_add)
 }
 impl Checkpoint{
- pub(super) fn exact_role_representation(&self,context:&[f32],subspan:&[u8])->Vec<f32>{
+ /// Recognition of an already observed original utterance may use its
+ /// following text. Keep this read-only directional projection separate
+ /// from the causal token output. It reuses acquired token embeddings,
+ /// with stop-gradient into suffix rows; the role classifier and causal
+ /// representation still receive the full learned role objective.
+ pub(super) fn exact_role_representation(&self,context:&[f32],subspan:&[u8],following:&[usize])->Vec<f32>{
   let mut out=context.to_vec();let d=self.config.width;
   for (i,&byte) in subspan.iter().enumerate(){let factor=subspan_weight(i,subspan.len());let at=usize::from(byte)*d;for j in 0..d{out[j]+=factor*self.weight(at+j);}}
+  if self.structural_context_features&&!following.is_empty(){
+   let n=following.len() as f32;let mass=(following.iter().enumerate().map(|(i,_)|1.0/((i+1)as f32).sqrt()).sum::<f32>()).max(1.0);
+   let gain=0.75*(n/(n+1.)).sqrt()/mass;
+   for(i,&id)in following.iter().enumerate(){let distance=i+1;let weight=gain/(distance as f32).sqrt();let shift=distance%d;let base=id*d;
+    // Signed direction-specific coordinate rotation distinguishes a later
+    // occurrence from the same lexical content in the causal prefix.
+    for j in 0..d{let sign=if (j+distance)%2==0{1.}else{-1.};out[j]+=sign*weight*self.weight(base+(j+shift)%d);}
+   }
+  }
   out
  }
  pub(super) fn role_subspan_backward<G:gradient_storage::Sink+?Sized>(&self,subspan:&[u8],gradient:&[f32],sink:&mut G){
@@ -83,7 +97,29 @@ impl Checkpoint{
  }
  pub(super) fn structural_role_offset(&self)->usize{self.bias()-self.config.structural_role_classes*(self.config.width+1)}
  pub(super) fn role_probabilities(&self,h:&[f32])->Vec<f32>{let d=self.config.width;let n=self.config.structural_role_classes;let start=self.structural_role_offset();let mut out=(0..n).map(|i|self.weight(start+n*d+i)+self.dot_weights(start+i*d,h)).collect::<Vec<_>>();let max=out.iter().copied().fold(f32::NEG_INFINITY,f32::max);let z=out.iter_mut().map(|v|{*v=(*v-max).exp();*v}).sum::<f32>();for v in &mut out{*v/=z;}out}
- pub(super) fn role_backward<G:gradient_storage::Sink+?Sized>(&self,h:&[f32],target:usize,mut p:Vec<f32>,grad:&mut G)->Vec<f32>{let d=self.config.width;let start=self.structural_role_offset();let n=p.len();p[target]-=1.;let mut dy=vec![0.;d];for(i,&e)in p.iter().enumerate(){let e=e*0.25;let row=start+i*d;grad.add(start+n*d+i,e);numerics::axpy(grad.range_mut(row,d),h,e);numerics::axpy(&mut dy,&self.weights[row..row+d],e);}dy}
+ pub(super) fn role_backward<G:gradient_storage::Sink+?Sized>(&self,h:&[f32],target:usize,mut p:Vec<f32>,grad:&mut G)->Vec<f32>{let d=self.config.width;let start=self.structural_role_offset();let n=p.len();
+  if self.structural_context_features{compositional_role_error(&self.role_labels,target,&mut p);}else{p[target]-=1.;}let mut dy=vec![0.;d];for(i,&e)in p.iter().enumerate(){let e=e*0.25;let row=start+i*d;grad.add(start+n*d+i,e);numerics::axpy(grad.range_mut(row,d),h,e);numerics::axpy(&mut dy,&self.weights[row..row+d],e);}dy}
+}
+
+// Differential objective over the exact observed compositional label and
+// its original annotation factors. The predicted class remains the joint
+// categorical distribution, so no unseen combination becomes a qualified
+// role merely because its components were observed independently.
+fn role_factors(label:&str)->Option<(&str,&str,&str)>{
+ let mut parts=label.splitn(3,':');let family=parts.next()?;let pos=parts.next()?;let relation=parts.next()?;
+ if family!="ud"||pos.is_empty()||relation.is_empty(){return None;}Some((family,pos,relation))
+}
+fn compositional_role_error(labels:&[String],target:usize,p:&mut[f32]){
+ let Some((family,pos,relation))=role_factors(&labels[target])else{p[target]-=1.;return;};
+ let mut pos_mass=0f32;let mut relation_mass=0f32;for (label,&prob)in labels.iter().zip(p.iter()){
+  if let Some((f,a,b))=role_factors(label){if f==family{if a==pos{pos_mass+=prob;}if b==relation{relation_mass+=prob;}}}
+ }
+ for(label,prob)in labels.iter().zip(p.iter_mut()){
+  let original=*prob;let factors=role_factors(label);let pos_match=factors.is_some_and(|(f,a,_)|f==family&&a==pos);let rel_match=factors.is_some_and(|(f,_,b)|f==family&&b==relation);
+  if pos_mass>1e-20{*prob+=0.25*(original-if pos_match{original/pos_mass}else{0.});}
+  if relation_mass>1e-20{*prob+=0.25*(original-if rel_match{original/relation_mass}else{0.});}
+ }
+ p[target]-=1.;
 }
 
 /// Independent evaluation on original held source groups, never on a model-generated label.
@@ -100,7 +136,7 @@ pub(super) fn assess(q:&Value,m:&Checkpoint,mut work:u64,memory:u64,c:&AtomicBoo
   let mut state=m.initial();let mut cache=attention_cache::Cache::new();
   for(i,&id)in ids[..ids.len()-1].iter().enumerate(){cancelled(c)?;take_work(&mut work,attention_cache::Cache::consume_cost(m))?;state=m.step(id,&state);let top=state.last().unwrap();cache.append(m,top);if targets[i].is_empty(){continue;}
    take_work(&mut work,attention_cache::Cache::predict_cost(m,cache.len()).saturating_add(role_work(m,&targets[i..=i])).saturating_add((m.config.width*m.config.structural_role_classes)as u64))?;let output=cache.output(m,top);
-   for role in &targets[i]{let represented=m.exact_role_representation(&output,&role.subspan);assessment.observe(m,r,role.label,&represented,role.subspan.is_empty())?;}
+   for role in &targets[i]{let represented=m.exact_role_representation(&output,&role.subspan,&ids[role.following.clone()]);assessment.observe(m,r,role.label,&represented,role.subspan.is_empty())?;}
   }
  }
  let pin=q["checkpointSha256"].as_str().ok_or("E_INPUT: exact structural assessment checkpoint")?;let part=q["originalPartition"].as_str().ok_or("E_INPUT: independent original structural partition")?;
@@ -188,7 +224,7 @@ pub(super) fn infer(q:&Value,m:&Checkpoint,mut work:u64,memory:u64,c:&AtomicBool
    Err(e)=>return Err(e)
   }
  }
- Ok(json!({"schema":"asterion.control.native-qualified-source-role-priors/1","exactCheckpointSha256":pin,"currentOriginalTextSha256":hash(text.as_bytes()),"currentOriginalPrefixSha256":if contextual||!prefix.is_empty(){prefix_pin}else{empty_pin},"sourceLanguage":language,"actualCurrentOriginalLanguageEvidence":identity,"actualQualifiedNativeRolePriors":rows,"actualSourceTokenSpanCount":spans.len(),"actualIndependentlyQualifiedRoleLabels":admitted,"actualOriginalNumericalContextBranches":branch_reports,"actualContextSpecificGeneralizationNotIndependentlyQualified":true,"selectionRoleAssessmentDigest":selection["actualRoleAssessmentDigest"],"heldoutRoleAssessmentDigest":held["actualRoleAssessmentDigest"],"candidateActivated":false,"worldFactsAsserted":false,"externalEffectsAuthorized":false,"generalUnderstandingQualified":false,"weightsUpdated":false,"remainingWork":work}))
+ Ok(json!({"schema":"asterion.control.native-qualified-source-role-priors/1","exactCheckpointSha256":pin,"currentOriginalTextSha256":hash(text.as_bytes()),"currentOriginalPrefixSha256":if contextual||!prefix.is_empty(){prefix_pin}else{empty_pin},"sourceLanguage":language,"actualCurrentOriginalLanguageEvidence":identity,"actualQualifiedNativeRolePriors":rows,"actualSourceTokenSpanCount":spans.len(),"actualIndependentlyQualifiedRoleLabels":admitted,"actualOriginalNumericalContextBranches":branch_reports,"actualOriginalObservedRoleRightContextRepresentation":m.structural_context_features,"roleOnlyRightContextExcludedFromCausalTokenPrediction":true,"actualContextSpecificGeneralizationNotIndependentlyQualified":true,"selectionRoleAssessmentDigest":selection["actualRoleAssessmentDigest"],"heldoutRoleAssessmentDigest":held["actualRoleAssessmentDigest"],"candidateActivated":false,"worldFactsAsserted":false,"externalEffectsAuthorized":false,"generalUnderstandingQualified":false,"weightsUpdated":false,"remainingWork":work}))
 }
 fn infer_branch(m:&Checkpoint,text:&str,prefix:&str,target:&BTreeMap<usize,usize>,admitted:&BTreeSet<String>,sa:&BTreeMap<String,Value>,sb:&BTreeMap<String,Value>,isa:&BTreeMap<String,Value>,isb:&BTreeMap<String,Value>,work:&mut u64,memory:u64,c:&AtomicBool)->Result<Vec<Value>>{
  let length=prefix.len().saturating_add(text.len());if (length as u64).saturating_mul(64)>memory/4{return Err("E_RESOURCE: native structural inference source extent".into());}let encoder=m.encoder(prefix.len().max(text.len()),memory,*work,false);take_work(work,encoder.work_extent(prefix.len()).saturating_add(encoder.work_extent(text.len())))?;
@@ -197,11 +233,11 @@ fn infer_branch(m:&Checkpoint,text:&str,prefix:&str,target:&BTreeMap<usize,usize
   let previous=offset;offset=offset.checked_add(m.pieces.get(id).ok_or("E_INTEGRITY: exact native source token")?.len()).ok_or("E_RESOURCE: original source span extent")?;
   let spans=target.range((std::ops::Bound::Excluded(previous),std::ops::Bound::Included(offset))).filter(|(end,_)|m.structural_subspan_features||**end==offset).collect::<Vec<_>>();if spans.is_empty(){continue;}
   take_work(work,attention_cache::Cache::predict_cost(m,cache.len()))?;let output=cache.output(m,top);
-  for (&end,&start) in spans{let subspan=if end==offset{&[][..]}else{&text.as_bytes()[start..end]};take_work(work,(m.config.width as u64).saturating_mul((m.config.structural_role_classes as u64).saturating_add(subspan.len()as u64*4)))?;let p=m.role_probabilities(&m.exact_role_representation(&output,subspan));let Some((best,&score))=p.iter().enumerate().max_by(|a,b|a.1.total_cmp(b.1).then(b.0.cmp(&a.0)))else{continue;};let label=&m.role_labels[best];let (selection_witness,held_witness)=if subspan.is_empty(){(sa.get(label),sb.get(label))}else{(isa.get(label),isb.get(label))};if !admitted.contains(label)||selection_witness.is_none()||held_witness.is_none(){continue;}
+  for (&end,&start) in spans{let subspan=if end==offset{&[][..]}else{&text.as_bytes()[start..end]};take_work(work,(m.config.width as u64).saturating_mul((m.config.structural_role_classes as u64).saturating_add(subspan.len()as u64*4)))?;let next=position-prior.len();let finish=next.saturating_add(m.config.context).min(targets.len());let following=if m.structural_context_features{&targets[next..finish]}else{&[]};take_work(work,(following.len()as u64).saturating_mul(m.config.width as u64).saturating_mul(12))?;let p=m.role_probabilities(&m.exact_role_representation(&output,subspan,following));let Some((best,&score))=p.iter().enumerate().max_by(|a,b|a.1.total_cmp(b.1).then(b.0.cmp(&a.0)))else{continue;};let label=&m.role_labels[best];let (selection_witness,held_witness)=if subspan.is_empty(){(sa.get(label),sb.get(label))}else{(isa.get(label),isb.get(label))};if !admitted.contains(label)||selection_witness.is_none()||held_witness.is_none(){continue;}
   // The held receipt qualified top-role precision only. Other numerical
   // scores may be useful uncertainty, but cannot be represented as equally
   // qualified roles merely by taking a top-k list.
-  let row=json!({"originalByteSpan":[start,end],"originalSurface":&text[start..end],"actualExactSubspanRepresentation":!subspan.is_empty(),"actualCanonicalPieceContextEndsAt":offset,"actualPredictedOriginalStructuralRole":label,"nativeRoleModelScore":score,"selectionIndependentRoleWitness":selection_witness,"heldoutIndependentRoleWitness":held_witness,"currentRoleTruthEstablished":false});extent=extent.saturating_add(serde_json::to_vec(&row).map_err(|e|e.to_string())?.len()as u64*4);if extent>memory/4{return Err("E_RESOURCE: native structural inference receipt extent".into());}result.push(row);
+  let row=json!({"originalByteSpan":[start,end],"originalSurface":&text[start..end],"actualExactSubspanRepresentation":!subspan.is_empty(),"actualCanonicalPieceContextEndsAt":offset,"actualObservedFollowingSourcePieces":following.len(),"actualOriginalRoleContextRepresentation":m.structural_context_features,"actualPredictedOriginalStructuralRole":label,"nativeRoleModelScore":score,"selectionIndependentRoleWitness":selection_witness,"heldoutIndependentRoleWitness":held_witness,"currentRoleTruthEstablished":false});extent=extent.saturating_add(serde_json::to_vec(&row).map_err(|e|e.to_string())?.len()as u64*4);if extent>memory/4{return Err("E_RESOURCE: native structural inference receipt extent".into());}result.push(row);
  }}
  if offset!=text.len(){return Err("E_INTEGRITY: original structural inference source bytes changed".into());}Ok(result)
 }

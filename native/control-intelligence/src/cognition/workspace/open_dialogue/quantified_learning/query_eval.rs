@@ -116,7 +116,9 @@ pub(super) fn execute(knowledge:&ReasonState,readings:&Value,time:Option<i64>,ch
  Ok(json!({"complete":complete,"state":if complete{"evaluated"}else{"suspended"},"status":status,"readings":cursor.completed,"allOriginalReadingsEvaluated":complete,"conclusionInvariantAcrossReadings":invariant,"absenceIsFalse":false,"worldFactsAsserted":false,"externalEffectsAuthorized":false,"checkpoint":cursor,"blocker":blocker,"progress":{"workThisGrant":cursor.work-start}}))
 }
 pub(super) fn finish(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<(),String>{
- let canonical=super::super::super::meaning_context::accepted_quantifier_readings(s)?.unwrap_or_else(||s.meaning["readings"].clone());let r=execute(&s.knowledge,&canonical,s.time,s.pending.as_ref(),grant,cancel)?;
+ let canonical=super::super::super::meaning_context::accepted_quantifier_readings(s)?.unwrap_or_else(||s.meaning["readings"].clone());
+ let contextual=s.pending.as_ref().is_some_and(|p|p["schema"]=="asterion.control.ordinary-native-contextual-quantifiers/1")||s.pending.is_none()&&super::super::super::dialogue::quantified_role_context_relevant(s,&canonical);
+ let r=if contextual{super::super::super::dialogue::evaluate_contextual_quantifier_readings(s,&canonical,s.pending.as_ref(),grant,cancel)?}else{execute(&s.knowledge,&canonical,s.time,s.pending.as_ref(),grant,cancel)?};
  experience(s,"semantic.scoped-native-quantifier",r["progress"]["workThisGrant"].as_u64().unwrap_or(0),(r["complete"]==true).then_some(true),Value::Null);
  if r["complete"]!=true{
   if r["state"]=="blocked"{reject(s,"scoped-quantifier-proof",r["blocker"].clone());}

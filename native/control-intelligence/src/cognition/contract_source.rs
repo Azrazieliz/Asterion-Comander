@@ -5,6 +5,11 @@ type R<T>=Result<T,String>;fn hash(s:&str)->String{asterion_store::persistence::
 use super::source_native_goal_role_relevance as contract_goal_role_semantics;
 fn st<'a>(v:&'a Value,k:&str)->R<&'a str>{v[k].as_str().filter(|x|!x.is_empty()).ok_or_else(||format!("E_INPUT: contract {k}"))}
 fn scalar(v:&Value,t:&str)->bool{match t{"string"=>v.as_str().is_some_and(|s|!s.is_empty()&&s.len()<=256&&s.chars().all(|c|!c.is_control())),"integer"=>v.is_i64()||v.is_u64(),"number"=>v.is_number(),"boolean"=>v.is_boolean(),_=>false}}
+/// The exact reviewed original response schema is revalidated before any
+/// output projection. A structured observation remains a JSON object or
+/// collection, rather than being reduced to one arbitrary scalar field.
+fn observed_type(v:&Value,t:&str)->bool{match t{"object"=>v.is_object(),"array"=>v.is_array(),"string"=>v.is_string(),_=>scalar(v,t)}}
+fn output_field(f:&Field)->Value{let mut result=json!({"pointer":f.path,"type":f.typ});if f.path.is_empty(){result["fieldName"]=json!(f.name);}result}
 fn schema_type(v:&Value)->Option<&str>{v["type"].as_str().filter(|t|matches!(*t,"string"|"integer"|"number"|"boolean"))}
 fn name(s:&str)->bool{!s.is_empty()&&s.len()<=96&&s.bytes().all(|b|b.is_ascii_alphanumeric()||b"_-.".contains(&b))&&s!="."&&s!=".."}
 fn part(s:&str)->String{s.replace('~',"~0").replace('/',"~1")}
@@ -28,10 +33,24 @@ fn fields(d:&Value,v:&Value,path:&str,key:&str,out:&mut Vec<Field>,budget:&mut R
  while let Some((v,path,key,mut active))=stack.pop(){if !budget.charge(1,path.len().saturating_add(32)as u64){return;}let Some((shape,reference))=resolve(d,v,budget)else{continue;};
   if !reference.is_empty()&&!active.insert(reference.clone()){continue;}
   if let Some(t)=schema_type(shape){if !path.is_empty(){let hint=shape["title"].as_str().unwrap_or("");if !budget.charge(1,(path.len()+key.len()+reference.len()+hint.len()+96)as u64){return;}out.push(Field{path,name:key,typ:t.into(),kind:reference,hint:hint.into()});}continue;}
+  if let Some(kind)=shape["type"].as_str().filter(|v|matches!(*v,"object"|"array")){
+    if !path.is_empty(){let hint=shape["title"].as_str().unwrap_or("");if !budget.charge(1,(path.len()+key.len()+reference.len()+hint.len()+96)as u64){return;}out.push(Field{path:path.clone(),name:key.clone(),typ:kind.into(),kind:reference,hint:hint.into()});}
+  }
   if shape["type"]!="object"{continue;}for(k,child)in shape["properties"].as_object().into_iter().flatten().rev(){stack.push((child,format!("{path}/{}",part(k)),k.clone(),active.clone()));}
  }
 }
-fn op(d:&Value,path:&str,item:&Value,budget:&mut ReadInventory,c:&AtomicBool)->Option<Get>{
+/// A simple record fast path remains available, but an original nested
+/// conjunctive/alternative type declaration must also reach the complete
+/// shared schema derivation. Local references are followed by identity;
+/// remote references never become implicit fetches.
+fn contains_composed_schema(doc:&Value,root:&Value,budget:&mut ReadInventory,c:&AtomicBool)->Option<bool>{
+ let mut stack=vec![root];let mut seen=BTreeSet::<String>::new();
+ while let Some(node)=stack.pop(){if c.load(Ordering::Acquire)||!budget.charge(1,0){return None;}if ["allOf","oneOf","anyOf"].iter().any(|k|node.get(*k).is_some())||node["type"].is_array(){return Some(true);}
+    if let Some(reference)=node["$ref"].as_str(){let Some(pointer)=reference.strip_prefix('#').filter(|v|v.starts_with('/'))else{return Some(true);};if seen.insert(reference.into()){if let Some(original)=doc.pointer(pointer){stack.push(original);}else{return Some(true);}}}
+    if let Some(children)=node["properties"].as_object(){stack.extend(children.values());}if let Some(item)=node.get("items"){if item.is_object(){stack.push(item);}else if item.is_array(){return Some(true);}}
+ }Some(false)
+}
+fn op(d:&Value,path:&str,item:&Value,public_inputs:&Value,budget:&mut ReadInventory,c:&AtomicBool)->Option<Get>{
  if c.load(Ordering::Acquire)||!budget.charge(1,path.len()as u64+64){return None;}
  if !path.starts_with('/')||path.contains("//")||path.ends_with('/')||path.len()>384||item.get("servers").is_some()||item.get("$ref").is_some(){return None}
  let g=item.get("get")?;let id=g.get("operationId")?.as_str()?;if !name(id)||g["deprecated"]==true||["servers","callbacks","requestBody","$ref"].iter().any(|k|g.get(*k).is_some())||g.get("security").or_else(||d.get("security")).is_some_and(|s|!s.as_array().is_some_and(Vec::is_empty)){return None}
@@ -43,18 +62,37 @@ fn op(d:&Value,path:&str,item:&Value,budget:&mut ReadInventory,c:&AtomicBool)->O
   for raw in obj["parameters"].as_array().into_iter().flatten(){let p=component(d,raw,"parameters",budget)?;let k=p["name"].as_str()?;let loc=p["in"].as_str()?;if !name(k)||!["path","query"].contains(&loc)||!unique.insert((k,loc))||p.get("style").is_some()||p.get("content").is_some()||p["allowReserved"]==true||p["allowEmptyValue"]==true{return None;}let identity=(k.to_owned(),loc.to_owned());if !declarations.contains_key(&identity){original_order.push(identity.clone());}declarations.insert(identity,p);}
  }
  let mut ports=Vec::new();for(k,loc)in original_order{let p=declarations.get(&(k.clone(),loc.clone())).copied()?;
-  if p["required"]!=true{if loc=="path"{return None;}continue;}
+  if p["required"]!=true{
+    if loc=="path"{return None;}
+    // Optional source parameters become current typed roles only when the
+    // owner supplied that exact named public input. No guessed defaults,
+    // silently disclosed filter, or implicit pagination read is introduced.
+    if public_inputs.get(&k).is_none(){continue;}
+  }
   let original=&p["schema"];let(kind,reference)=if let Some((s,r))=resolve(d,original,budget).and_then(|(s,r)|schema_type(s).map(|t|(t.to_owned(),r))){(s,r)}else{
    let grant=json!({"work":budget.work,"memoryBytes":budget.memory});let(t,used,retained)=match super::contract_schema::declared_scalar_kind(d,original,&grant,c){Ok(v)=>v,Err(e)if e.starts_with("E_RESOURCE")=>{budget.exhausted=true;return None;},Err(_)=>return None};if !budget.charge(used,retained){return None;}(t?,original["$ref"].as_str().unwrap_or("").to_owned())
   };if !budget.charge(1,super::engineering::resident_bytes(original).ok()?.saturating_mul(2)){return None;}ports.push(Port{key:k,loc,typ:kind,kind:reference,original_schema:original.clone()});
  }
  let mut names=BTreeSet::new();if ports.iter().any(|p|!names.insert(p.key.clone())){return None;}
  let mut used=BTreeSet::new();for v in path[1..].split('/'){if let Some(k)=v.strip_prefix('{').and_then(|v|v.strip_suffix('}')){if !ports.iter().any(|p|p.key==k&&p.loc=="path")||!used.insert(k){return None}}else if !name(v){return None}}if ports.iter().filter(|p|p.loc=="path").count()!=used.len(){return None}
- let res=component(d,&g["responses"]["200"],"responses",budget)?;let s=&res["content"]["application/json"]["schema"];let mut f=Vec::new();if resolve(d,s,budget).is_some_and(|(shape,_)|shape["type"]=="object"){fields(d,s,"","",&mut f,budget);}else{
- let grant=json!({"work":budget.work,"memoryBytes":budget.memory});match super::contract_schema::declared_response_projections(d,s,&grant,c){
- Ok((projections,used,retained))=>{if !budget.charge(used,retained){return None;}for p in projections{if p.body["op"]!="input"||p.path.is_empty()||!matches!(p.output_kind.as_str(),"string"|"integer"|"number"|"boolean"){continue;}let key=p.path.rsplit('/').next().unwrap_or("").replace("~1","/").replace("~0","~");let reference=if p.refs.len()==1{p.refs.into_iter().next().unwrap_or_default()}else{String::new()};f.push(Field{path:p.path,name:key,typ:p.output_kind,kind:reference,hint:String::new()});}},
- Err(e)if e.starts_with("E_RESOURCE")=>{budget.exhausted=true;return None;},Err(_)=>return None,
- }}if f.is_empty(){return None}
+ let res=component(d,&g["responses"]["200"],"responses",budget)?;let s=&res["content"]["application/json"]["schema"];let mut f=Vec::new();let direct=resolve(d,s,budget).filter(|(shape,_)|matches!(shape["type"].as_str(),Some("object"|"array")));
+ if let Some((shape,reference))=&direct{
+    // The empty JSON pointer is the exact original structured response,
+    // not a guessed wrapper. Its role comes from the original declaration.
+    let label=shape["title"].as_str().filter(|v|!v.is_empty()).unwrap_or(id);let hint=g["summary"].as_str().unwrap_or("");
+    if !budget.charge(1,(label.len()+hint.len()+reference.len()+96)as u64){return None;}f.push(Field{path:String::new(),name:label.into(),typ:shape["type"].as_str()?.into(),kind:reference.to_string(),hint:hint.into()});
+    if shape["type"]=="object"{fields(d,s,"","",&mut f,budget);}
+ }
+ if direct.is_none()||contains_composed_schema(d,s,budget,c)?{
+    let grant=json!({"work":budget.work,"memoryBytes":budget.memory});match super::contract_schema::declared_response_projections_with_root(d,s,&grant,c){
+       Ok((projections,used,retained))=>{if !budget.charge(used,retained){return None;}for p in projections{
+          if p.body["op"]!="input"||!matches!(p.output_kind.as_str(),"string"|"integer"|"number"|"boolean"|"object"|"array")||f.iter().any(|r|r.path==p.path&&r.typ==p.output_kind){continue;}
+          let (key,hint)=if p.path.is_empty(){(id.to_owned(),g["summary"].as_str().unwrap_or("").to_owned())}else{(p.path.rsplit('/').next().unwrap_or("").replace("~1","/").replace("~0","~"),String::new())};
+          let reference=if p.refs.len()==1{p.refs.into_iter().next().unwrap_or_default()}else{String::new()};f.push(Field{path:p.path,name:key,typ:p.output_kind,kind:reference,hint});
+       }},
+       Err(e)if e.starts_with("E_RESOURCE")=>{budget.exhausted=true;return None;},Err(_)=>return None,
+    }
+ }if f.is_empty(){return None}
  let mut links=Vec::new();for l in res["links"].as_object().into_iter().flat_map(|x|x.values()){if !budget.charge(1,64){return None;}if l.get("server").is_some()||l.get("requestBody").is_some(){continue}let Some(id)=l["operationId"].as_str().filter(|i|name(i))else{continue};for(k,v)in l["parameters"].as_object().into_iter().flatten(){if !budget.charge(1,32){return None;}if !name(k){continue}if let Some(p)=v.as_str().and_then(|v|v.strip_prefix("$response.body#")).filter(|p|f.iter().any(|x|x.path==*p)){links.push((id.into(),k.clone(),p.into()))}}}
  if !budget.charge(1,super::engineering::resident_bytes(s).ok()?.saturating_mul(2)){return None;}Some(Get{id:id.into(),path:path.into(),hint:g["summary"].as_str().unwrap_or("").chars().take(180).collect(),ports,fields:f,links,original_response_schema:s.clone()})
 }
@@ -70,7 +108,7 @@ fn inputs(q:&Value)->R<Inputs>{let raw=st(q,"originalContractJson")?;let goal=st
  if !d["openapi"].as_str().is_some_and(|s|s.starts_with("3.0.")||s.starts_with("3.1."))||d["paths"].as_object().is_none(){return Err("E_SCOPE: reviewed OpenAPI subset and origin".into());}
  let reviewed_server=(urls.len()>1).then_some(server);
  let scope=if let Some(server)=&reviewed_server{hash(&json!([q["sourceReviewPin"],q["contractSha256"],goal,seeds,origin,server]).to_string())}else{hash(&json!([q["sourceReviewPin"],q["contractSha256"],goal,seeds,origin]).to_string())};let contract_pin=hash(&d.to_string());let retained=super::engineering::resident_bytes(&d)?.saturating_add(super::engineering::resident_bytes(seeds)?).saturating_mul(2);let memory=memory.checked_sub(retained).ok_or("E_RESOURCE: original service source inventory does not fit memory")?;Ok(Inputs{base:base.into(),origin:origin.into(),reviewed_server,d,data:seeds.clone(),objective:goal.into(),scope,contract_pin,work,memory})}
-fn operations(input:&mut Inputs,c:&AtomicBool)->R<Vec<Get>>{let mut ops=Vec::new();let mut ids=BTreeSet::new();let inventory_memory=input.memory/4;let initial_work=input.work;let mut budget=ReadInventory{work:initial_work,memory:inventory_memory,exhausted:false};for(k,item)in input.d["paths"].as_object().ok_or("E_TYPE: original paths")?{if c.load(Ordering::Acquire){return Err("E_CANCELLED: original service operation inventory".into());}if let Some(g)=op(&input.d,k,item,&mut budget,c){if !ids.insert(g.id.clone()){return Err("E_TYPE: duplicate operation identity".into())}ops.push(g)}if budget.exhausted{return Err("E_RESOURCE: original service operation inventory requires a larger current source grant".into());}}input.work=budget.work;input.memory=input.memory.saturating_sub(inventory_memory.saturating_sub(budget.memory));Ok(ops)}
+fn operations(input:&mut Inputs,c:&AtomicBool)->R<Vec<Get>>{let mut ops=Vec::new();let mut ids=BTreeSet::new();let inventory_memory=input.memory/4;let initial_work=input.work;let mut budget=ReadInventory{work:initial_work,memory:inventory_memory,exhausted:false};for(k,item)in input.d["paths"].as_object().ok_or("E_TYPE: original paths")?{if c.load(Ordering::Acquire){return Err("E_CANCELLED: original service operation inventory".into());}if let Some(g)=op(&input.d,k,item,&input.data,&mut budget,c){if !ids.insert(g.id.clone()){return Err("E_TYPE: duplicate operation identity".into())}ops.push(g)}if budget.exhausted{return Err("E_RESOURCE: original service operation inventory requires a larger current source grant".into());}}input.work=budget.work;input.memory=input.memory.saturating_sub(inventory_memory.saturating_sub(budget.memory));Ok(ops)}
 // Work backwards from the requested output rather than walking a chain of reachable
 // endpoints. Every admitted operation must supply that output or a recursively
 // required input. Independent sources are joined through typed response links,
@@ -231,7 +269,7 @@ fn choices(x: &Inputs, ops: &[Get], c: &AtomicBool) -> R<Vec<Value>> {
             planner.charge(1,c)?;
             let score = ((if semantic.is_some(){6}else{10}) * *hit + 2 * oh) as i64 - steps.len() as i64;
             let mut definition = json!({"schema":"asterion.control.source-bound-public-get-definition/1",
-                "steps":steps,"output":{"pointer":f.path,"type":f.typ},
+                "steps":steps,"output":output_field(f),
                 "contractSha256":x.contract_pin.clone(),"origin":x.origin,
                 "externalEffectsAuthorized":false,"approvalCarriedForward":false});
             if let Some(witness)=semantic{definition["actualOriginalOutputRoleGrounding"]=witness.clone();}if let Some(server)=&x.reviewed_server{definition["reviewedServerUrl"]=json!(server);}definition["definitionDigest"] = json!(hash(&definition.to_string()));
@@ -245,7 +283,7 @@ fn choices(x: &Inputs, ops: &[Get], c: &AtomicBool) -> R<Vec<Value>> {
     for (ix, g) in ops.iter().enumerate() {
         planner.charge(g.fields.len()as u64+1,c)?;
         for f in &g.fields {
-            let ft = tokens(&f.name);
+            if !matches!(f.typ.as_str(),"string"|"integer"|"number"|"boolean"){continue;}let ft = tokens(&f.name);
             if !ft.is_empty() && ft.is_subset(&terms) {
                 named.entry(f.name.to_ascii_lowercase()).or_default().push((ix, f));
             }
@@ -325,7 +363,7 @@ fn selected_definition(x:&Inputs,ops:&[Get],selected:&Value,c:&AtomicBool)->R<Va
  let planner=Planner::new(x,ops,false,c)?;let terms=tokens(&x.objective);let output=&selected["output"];
  let mut semantic_witness=None;let (steps,output)=if output["kind"]=="observed-field-bundle"{
   let mut named=BTreeMap::<String,Vec<(usize,&Field)>>::new();
-  for(ix,g)in ops.iter().enumerate(){planner.charge(g.fields.len()as u64+1,c)?;for f in &g.fields{let ft=tokens(&f.name);if !ft.is_empty()&&ft.is_subset(&terms){named.entry(f.name.to_ascii_lowercase()).or_default().push((ix,f));}}}
+  for(ix,g)in ops.iter().enumerate(){planner.charge(g.fields.len()as u64+1,c)?;for f in &g.fields{if !matches!(f.typ.as_str(),"string"|"integer"|"number"|"boolean"){continue;}let ft=tokens(&f.name);if !ft.is_empty()&&ft.is_subset(&terms){named.entry(f.name.to_ascii_lowercase()).or_default().push((ix,f));}}}
   if named.len()<2||named.values().any(|rows|rows.len()!=1){return Err("E_SCOPE: original selected bundle no longer uniquely grounded".into());}
   let requested=named.into_values().map(|r|r[0]).collect::<Vec<_>>();let mut targets=requested.iter().map(|(i,_)|*i).collect::<Vec<_>>();targets.sort_unstable();targets.dedup();
   if targets.len()<2{return Err("E_SCOPE: original source bundle has no independent operation roles".into());}
@@ -342,7 +380,7 @@ fn selected_definition(x:&Inputs,ops:&[Get],selected:&Value,c:&AtomicBool)->R<Va
    semantic_witness=matcher.field(&field.name,&field.hint,c)?;planner.charge(matcher.used(),c)?;if semantic_witness.is_none(){return Err("E_SCOPE: original selected output lexical concept proof changed".into());}
   }
   let Some((steps,_))=planner.reviewed_steps_for(&[ix],&selected["steps"],c)?else{return Err("E_SCOPE: original selected dependencies no longer exact".into());};
-  (steps,json!({"pointer":field.path,"type":field.typ}))
+  (steps,output_field(field))
  };
  let mut definition=json!({"schema":"asterion.control.source-bound-public-get-definition/1","steps":steps,"output":output,"contractSha256":x.contract_pin,"origin":x.origin,"externalEffectsAuthorized":false,"approvalCarriedForward":false});
  if let Some(witness)=semantic_witness{definition["actualOriginalOutputRoleGrounding"]=witness;}if let Some(server)=&x.reviewed_server{definition["reviewedServerUrl"]=json!(server);}definition["definitionDigest"]=json!(hash(&definition.to_string()));
@@ -360,14 +398,14 @@ pub(crate) fn step(q:&Value,c:&AtomicBool)->R<Value>{let mut x=inputs(q)?;let op
          let ix = f["step"].as_u64().ok_or("E_INTEGRITY: output source step")? as usize;
          let pointer = st(f,"pointer")?;
          let name = st(f,"name")?;
-         let v = prev.get(ix).and_then(|p|p.pointer(pointer)).filter(|y|scalar(y,f["type"].as_str().unwrap_or("")))
+         let v = prev.get(ix).and_then(|p|p.pointer(pointer)).filter(|y|observed_type(y,f["type"].as_str().unwrap_or("")))
              .ok_or("E_EVIDENCE: required original typed output not observed")?;
          values.insert(name, v);
          evidence.insert(name, json!({"step":ix,"pointer":pointer,"sourceReceiptDigest":receipt_pins[ix]}));
      }
      (json!(values), json!(evidence))
  } else {
-     let val=prev.last().and_then(|p|p.pointer(out["pointer"].as_str()?)).filter(|y|scalar(y,out["type"].as_str().unwrap_or("")))
+     let val=prev.last().and_then(|p|p.pointer(out["pointer"].as_str()?)).filter(|y|observed_type(y,out["type"].as_str().unwrap_or("")))
          .ok_or("E_EVIDENCE: required original typed output not observed")?;
      (val.clone(),json!({"step":prev.len()-1,"pointer":out["pointer"],"sourceReceiptDigest":receipt_pins.last()}))
  };

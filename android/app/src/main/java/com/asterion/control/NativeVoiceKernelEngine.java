@@ -7,6 +7,15 @@ import org.json.JSONObject;
 final class NativeVoiceKernelEngine implements NativeVoiceRuntime.Engine {
     private final String candidateJson, candidateHash;
     private boolean allowApproximate;
+    // Only the explicit continuous foreground route enables this. It ties
+    // measured acoustic pause statistics to this engine, never to account,
+    // character identity, recognized text or a new microphone permission.
+    private String continuousTimingScope;
+    private Long priorAcceptedTimingEpoch;
+    NativeVoiceKernelEngine withForegroundContinuousTiming(){
+        if(acceptedBinding==null||acceptedBinding.generation()==null||continuousTimingScope!=null)throw new IllegalStateException("Exact accepted foreground voice required");
+        continuousTimingScope=java.util.UUID.randomUUID().toString().replace("-","")+java.util.UUID.randomUUID().toString().replace("-","");return this;
+    }
     // Only the two foreground consent surfaces enable this on their own engine.
     NativeVoiceKernelEngine withForegroundPronunciationConsent(){allowApproximate=true;return this;}
     interface ReadingSource { JSONObject project(String text)throws Exception;void validate()throws Exception; }
@@ -152,6 +161,7 @@ final class NativeVoiceKernelEngine implements NativeVoiceRuntime.Engine {
                 throw new IllegalStateException("E_ACCEPTANCE_SCOPE: incompatible audio profile or language");
             request.put("acceptanceId", acceptedBinding.id()).put("artifactSha256", acceptedBinding.artifact()).put("audioProfile", acceptedBinding.audioProfile());
             if(acceptedBinding.generation()!=null)request.put("acceptanceGeneration",acceptedBinding.generation());
+            synchronized(this){if(continuousTimingScope!=null){request.put("foregroundContinuousTimingScope",continuousTimingScope);if(priorAcceptedTimingEpoch!=null)request.put("previousAcceptedTimingEpoch",priorAcceptedTimingEpoch);priorAcceptedTimingEpoch=null;}}
         }
         JSONObject result = call(request);
         NativeVoiceRuntime.NativeId id = new NativeVoiceRuntime.NativeId(unsignedInteger(result, "handle"), unsignedInteger(result, "epoch"));
@@ -238,7 +248,9 @@ final class NativeVoiceKernelEngine implements NativeVoiceRuntime.Engine {
         String text = confirmed.getString("transcript");
         if (text.isBlank() || !textDigest(text).equals(confirmed.getString("transcriptSha256")))
             throw new IllegalStateException("E_PROTOCOL: confirmed transcript identity changed");
-        synchronized (this) { if (!acceptedSessions.remove(id)) throw new IllegalStateException("E_STALE: accepted turn retired"); }
+        synchronized (this) { if (!acceptedSessions.remove(id)) throw new IllegalStateException("E_STALE: accepted turn retired");
+            if(continuousTimingScope!=null&&confirmed.has("actualContinuousTimingCarryEpoch")&&unsignedInteger(confirmed,"actualContinuousTimingCarryEpoch")==id.epoch())priorAcceptedTimingEpoch=id.epoch();
+        }
         JSONObject revision=confirmed.optJSONObject("actualStreamingSourceRevisionReceipt");
         return new NativeVoiceRuntime.Recognition(text, acceptedBinding.language(), true, true, "accepted_recognition",revision==null?null:revision.toString(),id);
     }
@@ -340,7 +352,7 @@ final class NativeVoiceKernelEngine implements NativeVoiceRuntime.Engine {
         }
     }
     @Override public void stop(NativeVoiceRuntime.NativeId id, String reason) throws Exception {
-        synchronized (this) { candidates.remove(id); acceptedSessions.remove(id); }
+        synchronized (this) { candidates.remove(id); acceptedSessions.remove(id);if(priorAcceptedTimingEpoch!=null&&priorAcceptedTimingEpoch==id.epoch()&&!"completed".equals(reason)&&!"owner_interruption".equals(reason))priorAcceptedTimingEpoch=null; }
         call(request("voice.stop", id).put("reason", reason));
     }
     @Override public void close(NativeVoiceRuntime.NativeId id) throws Exception {

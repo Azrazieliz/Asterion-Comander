@@ -422,6 +422,7 @@ pub(super) fn retained_after_retraction(s:&Interaction,removed:&BTreeSet<String>
 
 mod closure;
 mod correction_acquisition;
+pub(in crate::cognition::workspace::dialogue) mod quantified_projection;
 
 mod query_transfer;
 pub(super) fn transfer_cursor_roots(s:&Interaction)->BTreeSet<String>{query_transfer::roots(s)}

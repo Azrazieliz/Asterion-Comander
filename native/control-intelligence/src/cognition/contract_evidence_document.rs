@@ -60,7 +60,7 @@ fn locate_field(
     Ok(Evidence { row, family })
 }
 fn evidence(q:&Value,c:&AtomicBool)->R<Vec<Evidence>> {
-    let runs=q["selectedRuns"].as_array().filter(|v|!v.is_empty()&&v.len()<=8).ok_or("E_SCOPE: select 1 to 8 settled original Work results")?;
+    let runs=q["selectedRuns"].as_array().filter(|v|!v.is_empty()).ok_or("E_SCOPE: select settled original Work results")?;
     let mut seen=BTreeSet::new();
     let mut out=Vec::new();
     for r in runs {
@@ -92,8 +92,8 @@ fn evidence(q:&Value,c:&AtomicBool)->R<Vec<Evidence>> {
                 out.push(locate_field(&result,history,def,step,pointer,name,value,st(field,"type")?,id,result_pin)?);
             }
         } else {
-            let pointer=st(output,"pointer")?;
-            let name=pointer.rsplit('/').next().filter(|v|!v.is_empty()).ok_or("E_INTEGRITY: output name")?;
+            let pointer=output["pointer"].as_str().ok_or("E_INTEGRITY: exact output pointer")?;
+            let name=if pointer.is_empty(){st(output,"fieldName")?}else{pointer.rsplit('/').next().filter(|v|!v.is_empty()).ok_or("E_INTEGRITY: output name")?};
             let step=history.len().checked_sub(1).ok_or("E_EVIDENCE: missing settled original reads")?;
             out.push(locate_field(&result,history,def,step,pointer,name,&result["selectedOriginalValue"],st(output,"type")?,id,result_pin)?);
         }
@@ -133,20 +133,48 @@ fn catalog(rows:&[Evidence],objective:&str)->Value {
 // relational interpreter used by Office and other actual observation sources.
 // Each field family is an isolated table so equal-looking names from unrelated
 // contracts cannot silently become one measured quantity.
-fn relational_answers(objective:&str,rows:&[Evidence],views:&[Value],aliases:&BTreeMap<String,Value>,c:&AtomicBool)->R<Vec<Value>> {
+/// A selected original structured response is not a single scalar reading.
+/// Compute within each separately reviewed original collection, retaining
+/// exact item/field pointers and receipt lineage. No implicit concatenation
+/// of pages, different requests, or time-separated observed datasets.
+fn structured_relational_answers(objective:&str,original:&[&Value],view:&Value,memory:u64,c:&AtomicBool)->R<Vec<Value>>{
+ use super::relational_observation::{collection_query,ratio_query,collect_scoped_json_facts,Source};
+ let mut answers=Vec::new();let mut retained=0u64;let family=st(view,"fieldFamilyDigest")?;let name=st(view,"fieldName")?;
+ for row in original{
+    cancelled(c)?;let value=&row["value"];if !value.is_object()&&!value.is_array(){continue;}
+    let pointer=row["originalPointer"].as_str().ok_or("E_EVIDENCE: exact structured selected field pointer")?;let original_row=st(row,"rowDigest")?;let receipt=st(row,"sourceReceiptDigest")?;
+    let wrapper=format!("/{}",name.replace('~',"~0").replace('/',"~1"));let payload=json!({(name):value});let projection=sha(&payload.to_string());let root=format!("derived-selected-structured-reading:{original_row}");let scope=sha(&json!([original_row,receipt,pointer]).to_string());
+    let current=memory.saturating_sub(retained);if current==0{return Err("E_RESOURCE: native structured connector report continuation".into())}
+    let selected=json!([wrapper]);let mut facts=collect_scoped_json_facts(&payload,&root,&root,&projection,&scope,Some(&selected),current,Some(c))?;
+    let mut lineage=BTreeMap::new();for fact in &mut facts{let path=fact.arguments.get(1).and_then(Value::as_str).ok_or("E_INTEGRITY: structured connector projection path")?;
+       let relative=path.strip_prefix(&wrapper).filter(|tail|tail.is_empty()||tail.starts_with('/')).ok_or("E_INTEGRITY: structured connector projection escaped the original selected field")?;
+       let original_pointer=format!("{pointer}{relative}");fact.sources=vec![receipt.to_owned()];lineage.insert(fact.id.clone(),json!({"actualOriginalSelectedReadingRowDigest":original_row,"actualOriginalServiceReceiptDigest":receipt,"actualOriginalResponseSha256":row["responseSha256"],"actualExactOriginalPointer":original_pointer,"actualOriginalTypedObservation":fact.arguments[2],"actualCollectionCountFromOriginalArray":fact.predicate.ends_with("collection_count"),"projectionNotIndependentNewSource":true,"externalTruthEstablished":false}));
+    }
+    let source=Source{root:root.clone(),id:root,sha:projection.clone(),capability:format!("selected original connector structured field {name}"),payload};
+    let result=ratio_query(objective,&source,&facts).and_then(|r|if r.is_some(){Ok(r)}else{collection_query(objective,&source,&facts)});
+    let(plan,text,mut witness)=match result{Ok(Some(v))=>v,Ok(None)=>continue,Err(e)if e.starts_with("E_INPUT:")=>continue,Err(e)=>return Err(e)};
+    for w in &mut witness{w["originalEvidence"]=lineage.get(st(w,"factId")?).cloned().ok_or("E_INTEGRITY: native structured result lost exact original item witness")?;}
+    let answer=json!({"fieldFamilyDigest":family,"fieldName":view["fieldName"],"state":"answered-from-selected-observations","answer":text,"sharedRelationalQuery":plan,"observationWitnesses":witness,"projectionSha256":projection,"actualOriginalSelectedReadingRowDigest":original_row,"calculationDomain":"within-one-exact-original-structured-field","actualCrossReceiptCollectionsMerged":false,"sourceTruthIndependentlyEstablished":false,"crossContextCausalMeaningEstablished":false});
+    retained=retained.saturating_add((answer.to_string().len()as u64).saturating_mul(8));if retained>memory/2{return Err("E_RESOURCE: structured connector answer extent".into());}answers.push(answer);
+ }Ok(answers)
+}
+fn relational_answers(objective:&str,rows:&[Evidence],views:&[Value],aliases:&BTreeMap<String,Value>,memory:u64,c:&AtomicBool)->R<Vec<Value>> {
     use super::relational_observation::{collection_query,EvidenceFact,Source};
     let mut answers=Vec::new();
     for view in views {
         cancelled(c)?;
         let family=st(view,"fieldFamilyDigest")?;
         let alias=aliases.get(family);
+        let original:Vec<_>=rows.iter().filter(|r|r.family==family).map(|r|&r.row).collect();
+        if alias.is_none()&&original.iter().any(|r|r["value"].is_object()||r["value"].is_array()){
+            let derived=structured_relational_answers(objective,&original,view,memory,c)?;answers.extend(derived);continue;
+        }
         if alias.is_none()&&!view["objectiveRelevance"]["matchedFieldTerms"].as_array().is_some_and(|v|!v.is_empty()) {continue;}
         // Preserve the acquired comparison-only role without inventing a new
         // operation. A mapped computational role must replay the original
         // intended calculation on fresh values using its logical port.
         if alias.is_some_and(|r|r["queryConstraint"].is_null()){continue;}
         let name=if let Some(role)=alias{st(role,"logicalFieldName")?}else{st(view,"fieldName")?};
-        let original:Vec<_>=rows.iter().filter(|r|r.family==family).map(|r|&r.row).collect();
         let data:Vec<_>=original.iter().map(|r|json!({(name):r["value"]})).collect();
         let payload=json!({"observations":data});
         let root=format!("derived-selected-original-readings:{family}");
@@ -193,7 +221,7 @@ fn relational_answers(objective:&str,rows:&[Evidence],views:&[Value],aliases:&BT
     }
     Ok(answers)
 }
-fn knowledge(objective:&str,rows:&[Evidence],views:&[Value],aliases:&BTreeMap<String,Value>,c:&AtomicBool)->R<Value> {
+fn knowledge(objective:&str,rows:&[Evidence],views:&[Value],aliases:&BTreeMap<String,Value>,memory:u64,c:&AtomicBool)->R<Value> {
     let mut comparisons=Vec::new();
     for v in views {
         let group:Vec<_>=rows.iter().filter(|r|r.family==v["fieldFamilyDigest"]).map(|r|&r.row).collect();
@@ -207,7 +235,7 @@ fn knowledge(objective:&str,rows:&[Evidence],views:&[Value],aliases:&BTreeMap<St
             "externalTruthEstablished":false,"causalExplanationEstablished":false}));
     }
     Ok(json!({"schema":"asterion.control.selected-original-service-knowledge/1","observations":rows.iter().map(|r|&r.row).collect::<Vec<_>>(),
-        "fieldComparisons":comparisons,"derivedAnswers":relational_answers(objective,rows,views,aliases,c)?,"sourceTruthIndependentlyEstablished":false,"externalEffectsAuthorized":false,
+        "fieldComparisons":comparisons,"derivedAnswers":relational_answers(objective,rows,views,aliases,memory,c)?,"sourceTruthIndependentlyEstablished":false,"externalEffectsAuthorized":false,
         "retentionAuthorityGranted":false,"publicationAuthorized":false}))
 }
 fn manifest_document(objective:&str, knowledge:&Value)->R<(Value,String)> {
@@ -254,10 +282,10 @@ fn freeze_source_execution(q:&Value,objective:&str,know:&Value,skill:&Value,tran
 pub(super) fn prepare(q:&Value,c:&AtomicBool)->R<Value> {
     cancelled(c)?;
     let objective=st(q,"objective")?;
-    if objective.len()>1024||q["externalEffectsAuthorized"]!=false||q["publicationAuthorized"]!=false {
+    if q["externalEffectsAuthorized"]!=false||q["publicationAuthorized"]!=false {
         return Err("E_SCOPE: local document purpose only".into());
     }
-    let memory=q["grant"]["memoryBytes"].as_u64().unwrap_or(128<<20).min(256<<20);
+    let memory=q["grant"]["memoryBytes"].as_u64().unwrap_or(128<<20);if objective.len()as u64>memory/64{return Err("E_RESOURCE: original source document objective exceeds current physical grant".into());}
     if let Some(cursor)=q.get("checkpoint").filter(|v|!v.is_null()){let b=&cursor["body"];if q["resumableSourceWorkExecution"]!=true||b["schema"]!="asterion.control.reviewed-source-execution-cursor/1"||cursor["digest"]!=sha(&b.to_string())||b["requestBasisDigest"]!=execution_basis(q)?||b["objective"]!=objective||b["scopeDigest"]!=q["scopeDigest"]||b["externalEffectsAuthorized"]!=false{return Err("E_INTEGRITY: exact current source execution cursor changed".into());}let transfer=if b["sourceWorkSkillTransfer"].is_null(){None}else{Some(b["sourceWorkSkillTransfer"].clone())};return finish_document(q,objective,&b["knowledge"],&b["sourceWorkSkill"],&transfer,st(b,"scopeDigest")?,&b["selectedViewDigests"],memory,c);}
     let extent=q.to_string().len() as u64;
     if extent.saturating_mul(16)>memory{return Err("E_RESOURCE: exact settled source extent".into());}
@@ -307,7 +335,7 @@ pub(super) fn prepare(q:&Value,c:&AtomicBool)->R<Value> {
     };
     let chosen:BTreeSet<_>=selected.iter().filter_map(|v|v["fieldFamilyDigest"].as_str()).collect();
     let chosen_rows:Vec<_>=rows.into_iter().filter(|r|chosen.contains(r.family.as_str())).collect();
-    let mut know=knowledge(objective,&chosen_rows,&selected,&aliases,c)?;
+    let mut know=knowledge(objective,&chosen_rows,&selected,&aliases,memory,c)?;
     if let Some(t)=&transfer{know["skillTransfer"]=t.clone();}
     let skill=if let Some(prior)=q.get("sourceSkill"){if let Some(t)=&transfer{source_work_skill::evolved(q,prior,&selected,&know,t,c)?}else{prior.clone()}}else{source_work_skill::acquire(q,&selected,&know,c)?};
     // Host revalidates the original report Work by replaying the source intent

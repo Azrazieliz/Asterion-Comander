@@ -115,9 +115,12 @@ pub(super) fn compile_reviewed_goal(q:&Value,draft:&Value,c:&AtomicBool)->R<Valu
             let doc:Value=serde_json::from_str(raw).map_err(|_|"E_TYPE: original observed workflow document")?;
             if ptr.is_empty(){
                 let role=st(proof,"exactRootArrayRole")?;
-                if !doc.is_array()||source.get("selectedPointers").is_some()||!discovery::named_role(role,path)||
+                let explicit=proof["actualExplicitlySelectedWholeOriginalRoot"]==true&&source["selectedPointers"].as_array().is_some_and(|v|v.iter().any(|p|p.as_str()==Some("")))&&(doc.is_array()||doc.is_object());
+                let legacy=proof["actualExplicitlySelectedWholeOriginalRoot"]!=true&&source.get("selectedPointers").is_none()&&doc.is_array();
+                let exact_role=discovery::named_role(role,path)||binding["actualCompleteAcquiredRoleTransferDigest"].is_string()&&binding["actualCurrentAcquiredFieldRole"]==role;
+                if !(explicit||legacy)||!exact_role||
                     q["sourceScopes"].as_array().into_iter().flatten().filter(|s|s["sourceId"]==proof["sourceId"]&&s["scopeDigest"]==proof["sourceScopeDigest"]&&s["sourceKind"]==proof["sourceKind"]&&s["name"]==role&&s["ownerSelected"]==true&&s["externalEffectsAuthorized"]==false).count()!=1{
-                    return Err("E_SCOPE: exact selected original root-array role changed".into());
+                    return Err("E_SCOPE: exact selected original structured-root role changed".into());
                 }
             }
             if doc.pointer(ptr)!=Some(actual)||sha(&actual.to_string())!=st(proof,"observedValueSha256")?{

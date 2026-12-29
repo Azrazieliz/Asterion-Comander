@@ -37,6 +37,8 @@ final class ElysiumVisualVoiceSession implements AutoCloseable {
     private String acceptedAcousticRevision;
     private NativeVoiceRuntime.Recognition acceptedAcousticRecognition;
     private long ownerInterruptedEpoch;
+    private long recoverableAcousticAbstentionEpoch;
+    private boolean acousticRetryUsed;
     private JSONObject previousPlaybackInterruption;
     private record PausedReply(long turn,long generation,NativeVoiceRuntime.Dialogue.Reply reply){}
     private PausedReply pausedReply;
@@ -116,6 +118,12 @@ final class ElysiumVisualVoiceSession implements AutoCloseable {
                         public void recognized(long turn,NativeVoiceRuntime.Recognition result){
                             if(closed||runtime==null||turn!=epoch)return;
                             prefixUnderstanding.reset();
+                            // A complete accepted transcript resets the repair
+                            // opportunity. A native abstention with exact
+                            // lexical evidence may request one fresh utterance,
+                            // but never send its candidate text to cognition.
+                            if(result.acquired()&&result.finalSegment())acousticRetryUsed=false;
+                            recoverableAcousticAbstentionEpoch=!result.acquired()&&!result.finalSegment()&&"accepted_model_abstained".equals(result.status())&&result.unacceptedFinalLexicalReceipt()!=null?turn:0;
                             acceptedAcousticRevision=result.acquired()&&result.finalSegment()?result.acousticRevisionReceipt():null;
                             acceptedAcousticRecognition=result.acquired()&&result.finalSegment()?result:null;
                             String alternatives=NativeVoicePrefixUnderstanding.finalAlternatives(result);view.heard(result.acquired()&&result.finalSegment()&&result.transcript()!=null?result.transcript():alternatives.isEmpty()?"No accepted complete transcript.":alternatives+"\nNo dialogue submitted.");
@@ -129,7 +137,7 @@ final class ElysiumVisualVoiceSession implements AutoCloseable {
                             return runDialogue(turn,token,reply,text,actualPcm,acousticRevision,interruption,accepted,false);
                         }
                         @Override public void cancel(long turn){if(turn==epoch)cancelPending();}
-                    },synthesisCandidate);
+                    },synthesisCandidate,true);
                     runtime.selectVoice(synthesisCandidate==null?"asterion.experimental.formant":synthesisCandidate.voice(),true);begin();
                 }catch(RuntimeException denied){stop();view.state("The exact local microphone or playback session could not open.");}
             });
@@ -215,7 +223,10 @@ final class ElysiumVisualVoiceSession implements AutoCloseable {
                 retireArticulation();
                 if(continuity.waiting())return;
                 boolean explicitInterrupted=status.state()==NativeVoiceRuntime.State.INTERRUPTED&&"owner_interruption".equals(status.reason())&&ownerInterruptedEpoch==epoch;ownerInterruptedEpoch=0;
-                long ticket=continuity.settled(status.state()==NativeVoiceRuntime.State.STOPPED&&"completed".equals(status.reason())||explicitInterrupted,
+                boolean retryAcoustics=status.state()==NativeVoiceRuntime.State.FAILED&&"accepted_model_abstained".equals(status.reason())&&recoverableAcousticAbstentionEpoch==epoch&&!acousticRetryUsed;
+                recoverableAcousticAbstentionEpoch=0;
+                if(retryAcoustics){acousticRetryUsed=true;if(capture!=null)capture.retireSourceReceipt();}
+                long ticket=continuity.settled(status.state()==NativeVoiceRuntime.State.STOPPED&&"completed".equals(status.reason())||explicitInterrupted||retryAcoustics,
                     !status.microphoneActive()&&!status.microphoneStateUncertain()&&microphone.canBegin(),visible());
                 if(ticket==0){String why=status.reason();stop();view.state(status.microphoneStateUncertain()?"Microphone closure unconfirmed. Review Android microphone access.":"Visual voice session ended: "+why);return;}
                 // Actual native openAccepted is the authoritative generation
@@ -225,7 +236,7 @@ final class ElysiumVisualVoiceSession implements AutoCloseable {
                 // miss the owner's first words after an explicit interruption.
                 // The preceding device teardown is already confirmed above.
                 if(!continuity.claim(ticket,lease,binding,visible()&&microphone.canBegin())||synthesisCandidate!=null&&!synthesisCandidate.current()){stop();view.state("The selected source or character voice changed. Microphone closed.");return;}
-                try{begin();}catch(RuntimeException changed){stop();view.state("The next local utterance could not open.");}
+                try{begin();if(retryAcoustics)view.heard("I didn’t catch that reliably. Please repeat it.");}catch(RuntimeException changed){stop();view.state("The next local utterance could not open.");}
             }
         }
     }
@@ -259,7 +270,7 @@ final class ElysiumVisualVoiceSession implements AutoCloseable {
     }
     void stop(){
         prefixUnderstanding.reset();ui.removeCallbacks(monitor);view.presencePlan(null);continuity.stop();cancelPending();retireArticulation();
-        NativeVoiceRuntime old=runtime;runtime=null;NativeVoiceMicrophone.TurnCapture oldCapture=capture;capture=null;epoch=0;acceptedAcousticRevision=null;acceptedAcousticRecognition=null;ownerInterruptedEpoch=0;previousPlaybackInterruption=null;if(oldCapture!=null)oldCapture.retireSourceReceipt();lease.retireSpeechSources();
+        NativeVoiceRuntime old=runtime;runtime=null;NativeVoiceMicrophone.TurnCapture oldCapture=capture;capture=null;epoch=0;acceptedAcousticRevision=null;acceptedAcousticRecognition=null;ownerInterruptedEpoch=0;recoverableAcousticAbstentionEpoch=0;acousticRetryUsed=false;previousPlaybackInterruption=null;if(oldCapture!=null)oldCapture.retireSourceReceipt();lease.retireSpeechSources();
         if(old!=null)old.close();if(oldCapture!=null)oldCapture.retireSourceReceipt();
     }
     @Override public void close(){

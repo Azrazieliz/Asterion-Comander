@@ -120,6 +120,18 @@ fn projections(s:&Shape,path:&str,out:&mut Vec<Projection>,budget:&mut SchemaBud
  }Ok(())
 }
 pub(super) fn declared_response_projections(doc:&Value,schema:&Value,grant:&Value,c:&AtomicBool)->R<(Vec<Projection>,u64,u64)>{let mut budget=SchemaBudget::new(grant);let s=derive(doc,schema,&mut budget,c)?;if budget.deferred>0{return Err("E_RESOURCE: original response schema acquisition incomplete under current grant".into());}let mut out=vec![];projections(&s,"",&mut out,&mut budget,c)?;Ok((out,budget.used,budget.retained))}
+/// The exact reviewed service response itself can be a declared structured
+/// role, including an array at the root of a composed original schema.
+/// Existing projection consumers retain their original nonempty-path API;
+/// the connector explicitly requests this additional original root role.
+pub(super) fn declared_response_projections_with_root(doc:&Value,schema:&Value,grant:&Value,c:&AtomicBool)->R<(Vec<Projection>,u64,u64)>{
+ let mut budget=SchemaBudget::new(grant);let s=derive(doc,schema,&mut budget,c)?;if budget.deferred>0{return Err("E_RESOURCE: original response schema acquisition incomplete under current grant".into());}
+ let mut out=vec![];
+ if !s.nullable&&!s.contradictory&&s.complete{if let Some(kind)=s.kind.as_deref().filter(|v|matches!(*v,"object"|"array")){
+    if !budget.reserve(1,shape_extent(&s).saturating_mul(2)){return Err("E_RESOURCE: exact declared original root projection extent".into());}
+    out.push(Projection{path:String::new(),input_kind:kind.into(),output_kind:kind.into(),body:json!({"op":"input","path":""}),refs:s.refs.clone(),declared_shape:view(&s,0)});
+ }}projections(&s,"",&mut out,&mut budget,c)?;Ok((out,budget.used,budget.retained))
+}
 /// Obtain a scalar parameter kind from all admitted original conjunctive
 /// and alternative declarations, not the first literal type token.
 pub(super) fn declared_scalar_kind(doc:&Value,schema:&Value,grant:&Value,c:&AtomicBool)->R<(Option<String>,u64,u64)>{

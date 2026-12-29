@@ -74,7 +74,7 @@ pub(super) fn capability(id:&str,capsule:&Value)->R<Capability>{
     Ok(Capability{id:id.into(),digest:digest.into(),title:body["name"].as_str().unwrap_or(id).to_owned(),purpose,inputs,input_records,outputs})
 }
 #[derive(Clone)]
-struct Evidence{source:String,kind:String,scope:String,sha:String,upstream:BTreeSet<String>,path:String,root_array_role:Option<String>,value:Value}
+struct Evidence{source:String,kind:String,scope:String,sha:String,upstream:BTreeSet<String>,path:String,root_array_role:Option<String>,explicit_root_selection:bool,value:Value}
 fn flatten(source:&Evidence,v:&Value,path:&str,out:&mut Vec<Evidence>,depth:u8,budget:&mut usize)->R<()>{
     if depth>120{return Err("E_RESOURCE: observed source field nesting".into());}
     if !path.is_empty(){let extent=v.to_string().len().saturating_add(path.len()).saturating_add(256).saturating_mul(2);if extent>*budget{return Err("E_RESOURCE: exact observed role projection requires renewed memory reservation".into());}*budget-=extent;let mut e=source.clone();e.path=path.into();e.value=v.clone();out.push(e);}
@@ -102,14 +102,18 @@ fn evidence(q:&Value,c:&AtomicBool)->R<Vec<Evidence>>{
         if doc["openapi"].is_string()&&doc["paths"].is_object(){continue;}
         let upstream=x["originalIndependentWitnessSha256s"].as_array().into_iter().flatten().map(|p|p.as_str().filter(|p|hex(p)).map(str::to_owned).ok_or("E_SCOPE: original goal source upstream witness pin")).collect::<Result<BTreeSet<_>,_>>()?;
         if kind=="reviewed-actual-source-experience"&&(x["actualPairedWorkerExecutionEvidenceRevalidated"]!=true||x["independentOutcomeEvidenceEstablished"]!=true||upstream.is_empty()){return Err("E_SCOPE: actual original source execution experience required".into());}
-        let source=Evidence{source:id.into(),kind:kind.into(),scope:scope.into(),sha:digest.into(),upstream,path:String::new(),root_array_role:None,value:Value::Null};
+        let source=Evidence{source:id.into(),kind:kind.into(),scope:scope.into(),sha:digest.into(),upstream,path:String::new(),root_array_role:None,explicit_root_selection:false,value:Value::Null};
         if let Some(paths)=x.get("selectedPointers"){
             let paths=paths.as_array().filter(|v|!v.is_empty()).ok_or("E_SCOPE: exact selected source field pointers")?;
             let mut selected=BTreeSet::new();
             for path in paths{
-                let p=path.as_str().filter(|p|p.starts_with('/')).ok_or("E_TYPE: selected source field pointer")?;
+                let p=path.as_str().filter(|p|p.is_empty()||p.starts_with('/')).ok_or("E_TYPE: selected source field pointer")?;
                 if !selected.insert(p){return Err("E_SCOPE: duplicate selected source field pointer".into());}
                 let value=doc.pointer(p).ok_or("E_EVIDENCE: selected field absent from original bytes")?;
+                if p.is_empty(){
+                    let labels=q["sourceScopes"].as_array().into_iter().flatten().filter(|s|s["sourceId"]==id&&s["scopeDigest"]==scope&&s["sourceKind"]==kind&&s["ownerSelected"]==true&&s["externalEffectsAuthorized"]==false).filter_map(|s|s["name"].as_str()).filter(|s|!canon(s).is_empty()).collect::<BTreeSet<_>>();
+                    if labels.len()==1{let extent=raw.len().saturating_mul(2);if extent>budget{return Err("E_RESOURCE: exact selected original root observation requires renewed memory reservation".into());}budget-=extent;let mut e=source.clone();e.value=value.clone();e.root_array_role=labels.first().map(|s|(*s).to_owned());e.explicit_root_selection=true;out.push(e);}
+                }
                 flatten(&source,value,p,&mut out,0,&mut budget)?;
             }
         }else if doc.is_array(){
@@ -134,8 +138,8 @@ fn set_path(v:&mut Value,path:&str,x:Value)->R<()>{
     if m.insert(p.last().unwrap().clone(),x).is_some(){return Err("E_SCOPE: duplicate input producer".into());}
     Ok(())
 }
-fn ev_ref(e:&Evidence)->Value{json!({"sourceId":e.source,"sourceKind":e.kind,"sourceScopeDigest":e.scope,
-    "sourceSha256":e.sha,"originalIndependentWitnessSha256s":e.upstream,"originalPointer":e.path,"exactRootArrayRole":e.root_array_role,"observedValueSha256":sha(&e.value.to_string()),"exactSourceBytesVerified":true,"externalTruthEstablished":false})}
+fn ev_ref(e:&Evidence)->Value{let mut reference=json!({"sourceId":e.source,"sourceKind":e.kind,"sourceScopeDigest":e.scope,
+    "sourceSha256":e.sha,"originalIndependentWitnessSha256s":e.upstream,"originalPointer":e.path,"exactRootArrayRole":e.root_array_role,"observedValueSha256":sha(&e.value.to_string()),"exactSourceBytesVerified":true,"externalTruthEstablished":false});if e.explicit_root_selection{reference["actualExplicitlySelectedWholeOriginalRoot"]=json!(true);}reference}
 #[derive(Clone,Default,serde::Serialize,serde::Deserialize)]
 struct Plan{nodes:BTreeMap<usize,Value>,order:Vec<usize>,links:Vec<Value>,bindings:Vec<Value>,missing:Vec<Value>,decisions:Vec<Value>}
 /// A live search checkpoint stores exact binding receipts and input digests,

@@ -101,6 +101,7 @@ public final class StateContractHost {
         Map<String,Object> job=StateContractValues.map("id",id,"sequence",Math.addExact(seq,1),"command",cmd,"selectedStatePin",pin,"status","pending","result",null,"error",null);
         jobs.put(id,job);save(db);return job;
     });}
+    public Object jobsSnapshot()throws Exception{return locked(()->new ArrayList<>(StateContractValues.record(required().get("jobs")).values()));}
     public Object observe(String id)throws Exception{return locked(()->StateContractValues.record(required().get("jobs")).get(id));}
     public Object retry(String id)throws Exception{return alter(id,"failed","pending");}
     public Object cancel(String id)throws Exception{return alter(id,"pending","cancelled");}

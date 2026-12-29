@@ -12,10 +12,17 @@ pub(super) struct TurnTiming{
  quiet_start:Option<u64>,last_native_end:Option<u64>,onsets:Vec<Value>,ends:Vec<Value>,
  recent_prefix:String,prefix_changed_through:u64,prefix_revision_count:u64,prefix_stable_count:u64,
  last_proposal:Option<Value>,proposals:Vec<Value>,superseded:u64,invalid:bool,
- earlier_quiet_gaps:Vec<u64>,lexical_revision_key:String,conditional_semantic_observation:Option<Value>
+ earlier_quiet_gaps:Vec<u64>,prior_turn_quiet_gaps:Vec<u64>,lexical_revision_key:String,conditional_semantic_observation:Option<Value>
 }
 impl TurnTiming{
  pub(super) fn new(rate:u32)->Self{Self{source_rate:rate as u64,..Self::default()}}
+ pub(super) fn with_prior_turn_gaps(mut self,gaps:Vec<u64>)->Self{self.prior_turn_quiet_gaps=gaps;self}
+ /// Retain only measured, bounded timing statistics. No prior audio, speech
+ /// candidates or speaker attribution enter the next turn. Clock-invalid
+ /// captures cannot modify the working pacing context.
+ pub(super) fn continuation_gaps(&self)->Vec<u64>{
+  if self.invalid{return vec![];}let mut out=self.prior_turn_quiet_gaps.clone();out.extend(self.earlier_quiet_gaps.iter().copied());if out.len()>48{out.drain(..out.len()-48);}out
+ }
  fn lexical_key(v:&Value)->String{
   let surfaces=v["actualRetainedBeamAlternatives"].as_array().into_iter().flatten().map(|a|(a["conditionalCompletedLexicalPrefixText"].as_str().unwrap_or(""),a["actualNativeClosedSourcePhoneTokenSequenceSha256"].as_str().unwrap_or(""))).collect::<std::collections::BTreeSet<_>>();
   serde_json::to_string(&surfaces).unwrap_or_default()
@@ -60,10 +67,13 @@ impl TurnTiming{
   // distribution. Preserve longer within-turn rhythms rather than using
   // only an invariant silence timeout. Current complete lexical meaning
   // ambiguity can extend, never independently authorize, a boundary.
-  let timing=adaptive_hold(self.source_rate,baseline_ms,&self.earlier_quiet_gaps,self.conditional_semantic_observation.as_ref());
+  // Current pauses outweigh prior pacing. Prior acoustic statistics
+  // provide only a continuation allowance, never evidence of speech.
+  let mut gaps=self.prior_turn_quiet_gaps.clone();gaps.extend(self.earlier_quiet_gaps.iter().copied());gaps.extend(self.earlier_quiet_gaps.iter().copied());
+  let timing=adaptive_hold(self.source_rate,baseline_ms,&gaps,self.conditional_semantic_observation.as_ref());
   let hold_ms=timing.0;let required=self.source_rate*hold_ms/1000;
   let eligible=!self.invalid&&self.active_start.is_some()&&self.last_native_end.is_some()&&quiet>=required&&self.last_native_end==Some(self.last_active_end);
-  let mut current=json!({"schema":"asterion.control.native-source-turn-timing/1","actualNativeSessionEpoch":epoch,"actualOriginalAcceptedPcmPrefixSha256":prefix_sha,"actualOriginalAcceptedPcmSourceFrames":source_frames,"actualCompleteNativeObservedSourceFrames":self.complete_through,"actualSourceSampleRateHz":self.source_rate,"actualNativeAcousticActivityStartFrame":self.active_start,"actualNativeLastActiveEndSourceFrame":self.last_active_end,"actualNativeAcousticEndCandidateFrame":self.last_native_end,"actualCurrentQuietSourceFrameCount":quiet,"conditionalRequiredContinuationPauseMs":hold_ms,"actualAdaptiveContinuationTiming":json!({"baselinePauseMs":baseline_ms,"actualEarlierWithinCaptureQuietGapFrames":self.earlier_quiet_gaps,"actualMeasuredQuietGapAllowanceMs":timing.1,"actualCurrentConditionalSemanticObservation":self.conditional_semantic_observation,"acousticPauseNotRecognizedSpeechOrOwnerIntent":true}),"actualObservedPrefixRevisionCount":self.prefix_revision_count,"actualConsecutiveUnchangedPrefixObservations":self.prefix_stable_count,"conditionalTurnBoundaryProposal":eligible,"acousticActivityOrQuietNotSpeechOrMeaningCompletion":true,"newCaptureOrExecutionAuthorized":false});
+  let mut current=json!({"schema":"asterion.control.native-source-turn-timing/1","actualNativeSessionEpoch":epoch,"actualOriginalAcceptedPcmPrefixSha256":prefix_sha,"actualOriginalAcceptedPcmSourceFrames":source_frames,"actualCompleteNativeObservedSourceFrames":self.complete_through,"actualSourceSampleRateHz":self.source_rate,"actualNativeAcousticActivityStartFrame":self.active_start,"actualNativeLastActiveEndSourceFrame":self.last_active_end,"actualNativeAcousticEndCandidateFrame":self.last_native_end,"actualCurrentQuietSourceFrameCount":quiet,"conditionalRequiredContinuationPauseMs":hold_ms,"actualAdaptiveContinuationTiming":json!({"baselinePauseMs":baseline_ms,"actualEarlierWithinCaptureQuietGapFrames":self.earlier_quiet_gaps,"actualSameSessionPriorAcceptedTurnQuietGapFrames":self.prior_turn_quiet_gaps,"actualMeasuredQuietGapAllowanceMs":timing.1,"actualCurrentConditionalSemanticObservation":self.conditional_semantic_observation,"acousticPauseNotRecognizedSpeechOrOwnerIntent":true}),"actualObservedPrefixRevisionCount":self.prefix_revision_count,"actualConsecutiveUnchangedPrefixObservations":self.prefix_stable_count,"conditionalTurnBoundaryProposal":eligible,"acousticActivityOrQuietNotSpeechOrMeaningCompletion":true,"newCaptureOrExecutionAuthorized":false});
   if eligible{
    let record=self.last_proposal.as_ref().and_then(|v|v["actualOriginalAcceptedPcmSourceFrames"].as_u64()).is_none_or(|a|source_frames.saturating_sub(a)>=self.source_rate/20);
    if record{self.last_proposal=Some(current.clone());if self.proposals.len()>=8{self.proposals.remove(0);}self.proposals.push(current.clone());}else{current["conditionalTurnBoundaryProposal"]=json!(false);}

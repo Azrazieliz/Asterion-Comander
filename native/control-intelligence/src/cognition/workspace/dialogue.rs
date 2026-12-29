@@ -1643,3 +1643,8 @@ pub(super) fn compose_evaluated_scopes(s:&mut Interaction,rows:&[Value],grant:&V
 /// Exact retained original inquiry record for source-dependent read-only
 /// continuation admission. The semantic graph revalidates its own operands.
 pub(super) fn prior_inquiry_for_continuation(s:&Interaction,id:&str)->Option<Value>{discourse_purpose::query_identity(s,id)}
+
+/// Shared source-qualified quantifier logic; the ordinary standalone
+/// interpreter and composed scopes consume the same native branch.
+pub(super) fn quantified_role_context_relevant(s:&Interaction,readings:&Value)->bool{composed_scope::quantified_role_context_relevant(s,readings)}
+pub(super) fn evaluate_contextual_quantifier_readings(s:&Interaction,readings:&Value,checkpoint:Option<&Value>,grant:&Value,c:&AtomicBool)->Result<Value,String>{composed_scope::evaluate_contextual_quantifier_readings(s,readings,checkpoint,grant,c)}

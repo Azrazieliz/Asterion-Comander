@@ -131,7 +131,9 @@ fn reopen_operand(q:&Value,explicit:&Value,proof:&Value)->R<Value>{
    let doc:Value=serde_json::from_str(raw).map_err(|_|"E_TYPE: original recurrence source body")?;
    if ptr.is_empty(){
     let role=st(e,"exactRootArrayRole")?;
-    if !doc.is_array()||row.get("selectedPointers").is_some()||q["sourceScopes"].as_array().into_iter().flatten().filter(|s|s["sourceId"]==e["sourceId"]&&s["scopeDigest"]==e["sourceScopeDigest"]&&s["sourceKind"]==e["sourceKind"]&&s["name"]==role&&s["ownerSelected"]==true&&s["externalEffectsAuthorized"]==false).count()!=1{return Err("E_SCOPE: original recurrence root collection role changed".into());}
+    let explicit=e["actualExplicitlySelectedWholeOriginalRoot"]==true&&row["selectedPointers"].as_array().is_some_and(|v|v.iter().any(|p|p.as_str()==Some("")));
+    let legacy=e["actualExplicitlySelectedWholeOriginalRoot"]!=true&&row.get("selectedPointers").is_none();
+    if !doc.is_array()||!(explicit||legacy)||q["sourceScopes"].as_array().into_iter().flatten().filter(|s|s["sourceId"]==e["sourceId"]&&s["scopeDigest"]==e["sourceScopeDigest"]&&s["sourceKind"]==e["sourceKind"]&&s["name"]==role&&s["ownerSelected"]==true&&s["externalEffectsAuthorized"]==false).count()!=1{return Err("E_SCOPE: original recurrence root collection role changed".into());}
    }
    (doc.pointer(ptr).ok_or("E_SCOPE: original recurrence source field missing")?.clone(),st(e,"observedValueSha256")?)
   },_=>return Err("E_SCOPE: unreviewed recurrence source operand".into())

@@ -42,9 +42,14 @@ final class NativeVoiceControl {
     }
     static NativeVoiceRuntime accepted(Context context,NativeVoiceKernelEngine.ActiveBinding binding,
             NativeVoiceRuntime.Capture capture,NativeVoiceRuntime.Listener listener,NativeVoiceRuntime.Dialogue dialogue,ElysiumVoiceCandidate source){
+        return accepted(context,binding,capture,listener,dialogue,source,false);
+    }
+    static NativeVoiceRuntime accepted(Context context,NativeVoiceKernelEngine.ActiveBinding binding,
+            NativeVoiceRuntime.Capture capture,NativeVoiceRuntime.Listener listener,NativeVoiceRuntime.Dialogue dialogue,ElysiumVoiceCandidate source,boolean continuous){
         Context owner=context.getApplicationContext();
         Handler main=new Handler(Looper.getMainLooper());
         NativeVoiceKernelEngine engine=NativeVoiceKernelEngine.forActiveBinding(binding).withForegroundPronunciationConsent();
+        if(continuous)engine.withForegroundContinuousTiming();
         if(source!=null)engine.withExplicitSynthesisCandidate(source);
         NativeVoiceRuntime runtime=new NativeVoiceRuntime(engine,
             dialogue,capture,(rate,channels,frames)->new NativeVoiceAudioTrack(rate,channels,frames,null),
@@ -59,7 +64,7 @@ final class NativeVoiceControl {
     static NativeVoiceRuntime acceptedContinuous(Context context,NativeVoiceKernelEngine.ActiveBinding binding,
             NativeVoiceRuntime.Capture capture,NativeVoiceRuntime.Listener listener,AssistantConversation expected,ElysiumVoiceCandidate selected){
         if(expected==null)throw new IllegalArgumentException("Continuous voice requires one exact canonical conversation");
-        return accepted(context,binding,capture,listener,new CanonicalDialogue(context.getApplicationContext(),expected,capture),selected);
+        return accepted(context,binding,capture,listener,new CanonicalDialogue(context.getApplicationContext(),expected,capture),selected,true);
     }
     static NativeVoiceRuntime acceptedWake(Context context,NativeVoiceKernelEngine.ActiveBinding binding,
             NativeVoiceRuntime.Capture capture,NativeVoiceRuntime.Listener listener,NativeWakeGate wake){
