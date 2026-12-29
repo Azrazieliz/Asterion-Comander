@@ -5,7 +5,7 @@
 //! compatible laws into a new exact semantic frame on a previously unseen
 //! graph family. One deterministic fit-selected composition enters the
 //! independent whole-meaning comparison; no held outcomes select rewrites.
-use super::{Bank,Edge,Frame,Slot};
+use super::{Bank,Edge,Frame,Slot,FunctionalOccurrence};
 use super::super::{Result,hash,cancelled};
 use serde::{Deserialize,Serialize};
 use serde_json::{json,Value};
@@ -19,8 +19,8 @@ impl Witness{
  fn valid(&self,f:&Frame)->Result<bool>{Ok(self.frame==f.id&&self.source!=self.confirmation&&hex(&self.content)&&self.family==family(f)?&&self.id==pin(&self.body())?&&f.source_roots.contains(&self.source)&&f.source_roots.contains(&self.confirmation)&&f.source_works.contains(&self.confirmation))}
 }
 pub(super) fn witness(frame:&Frame,row:&Value)->Result<Witness>{let mut w=Witness{id:String::new(),frame:frame.id.clone(),source:row["originalSource"].as_str().ok_or("E_SCOPE: original semantic source")?.into(),confirmation:row["confirmationSource"].as_str().ok_or("E_SCOPE: original semantic authority")?.into(),content:row["originalSha256"].as_str().ok_or("E_INTEGRITY: original semantic content pin")?.into(),family:family(frame)?};w.id=pin(&w.body())?;if !w.valid(frame)?{return Err("E_INTEGRITY: original independently authored semantic role witness".into());}Ok(w)}
-#[derive(Clone,Debug,Ord,PartialOrd,Eq,PartialEq,Serialize,Deserialize)]struct Context{root_pos:String,root_mood:String,question:bool,interrogative:bool,polarity:bool,functional:BTreeSet<(String,String)>}
-impl Context{fn from(f:&Frame)->Self{Self{root_pos:f.root_pos.clone(),root_mood:f.root_mood.clone(),question:f.question,interrogative:f.interrogative,polarity:f.polarity,functional:f.functional_witnesses.clone()}}}
+#[derive(Clone,Debug,Ord,PartialOrd,Eq,PartialEq,Serialize,Deserialize)]struct Context{root_pos:String,root_mood:String,question:bool,interrogative:bool,polarity:bool,functional:BTreeSet<(String,String)>,#[serde(default,skip_serializing_if="Option::is_none")]functional_scope:Option<Vec<FunctionalOccurrence>>}
+impl Context{fn from(f:&Frame)->Self{Self{root_pos:f.root_pos.clone(),root_mood:f.root_mood.clone(),question:f.question,interrogative:f.interrogative,polarity:f.polarity,functional:f.functional_witnesses.clone(),functional_scope:f.functional_scope.clone()}}}
 #[derive(Clone,Debug,Ord,PartialOrd,Eq,PartialEq,Serialize,Deserialize)]struct Role{pointer:String,category:String,value_type:String,path:Vec<Edge>,position:i8,observed_pos:String}
 impl Role{fn from(s:&Slot)->Self{Self{pointer:s.pointer.clone(),category:s.category.clone(),value_type:s.original_type.clone(),path:s.path.clone(),position:s.position,observed_pos:s.observed_pos.clone()}}fn same_semantic_role(&self,b:&Self)->bool{self.pointer==b.pointer&&self.category==b.category&&self.value_type==b.value_type}}
 /// A semantic slot's address is relative to an actual structurally
@@ -139,7 +139,7 @@ fn matching_targets(frame:&Frame,law:&Law)->Vec<String>{
  if Context::from(frame)!=law.key.context{return vec![];}
  frame.slots.iter().filter(|slot|matching_application(frame,law,slot).is_some()).map(|slot|slot.pointer.clone()).collect()
 }
-fn exact_frame_id(f:&Frame)->Result<String>{pin(&json!({"template":f.template,"slots":f.slots,"rootPos":f.root_pos,"rootMood":f.root_mood,"question":f.question,"interrogative":f.interrogative,"polarity":f.polarity,"functionalWitnesses":f.functional_witnesses}))}
+fn exact_frame_id(f:&Frame)->Result<String>{super::frame_id(f)}
 fn witness_sets(a:&Witness,b:&Witness)->(BTreeSet<String>,BTreeSet<String>){(BTreeSet::from([a.source.clone(),a.confirmation.clone(),b.source.clone(),b.confirmation.clone()]),BTreeSet::from([a.content.clone(),b.content.clone()]))}
 fn disjoint(a:&Witness,b:&Witness)->bool{let(s,p)=witness_sets(a,b);s.len()==4&&p.len()==2}
 fn by_id<'a>(frames:&BTreeMap<&str,&'a Frame>,id:&str)->Result<&'a Frame>{frames.get(id).copied().ok_or_else(||"E_INTEGRITY: original semantic frame unavailable".into())}

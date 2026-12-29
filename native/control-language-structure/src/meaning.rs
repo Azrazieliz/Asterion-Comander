@@ -11,9 +11,12 @@ pub struct Edge{pub direction:String,pub relation:String}
 #[derive(Clone,Debug,Serialize,Deserialize)]
 #[serde(rename_all="camelCase")]
 pub struct Slot{pub pointer:String,pub path:Vec<Edge>,pub category:String,pub original_type:String,pub position:i8,pub observed_pos:String}
+#[derive(Clone,Debug,Eq,PartialEq,Ord,PartialOrd,Serialize,Deserialize)]
+#[serde(rename_all="camelCase")]
+pub struct FunctionalOccurrence{pub surface:String,pub part_of_speech:String,pub path:Vec<Edge>,pub relation:String}
 #[derive(Clone,Debug,Serialize,Deserialize)]
 #[serde(rename_all="camelCase")]
-pub struct Frame{pub id:String,pub template:Value,pub slots:Vec<Slot>,pub root_pos:String,pub root_mood:String,pub question:bool,pub interrogative:bool,pub polarity:bool,pub functional_witnesses:BTreeSet<(String,String)>,pub source_works:BTreeSet<String>,pub source_roots:BTreeSet<String>}
+pub struct Frame{pub id:String,pub template:Value,pub slots:Vec<Slot>,pub root_pos:String,pub root_mood:String,pub question:bool,pub interrogative:bool,pub polarity:bool,pub functional_witnesses:BTreeSet<(String,String)>,pub source_works:BTreeSet<String>,pub source_roots:BTreeSet<String>,#[serde(default,skip_serializing_if="Option::is_none")]pub functional_scope:Option<Vec<FunctionalOccurrence>>}
 #[derive(Clone,Debug,Serialize,Deserialize)]
 #[serde(rename_all="camelCase")]
 pub struct Bank{pub schema:String,pub revision:String,pub structure_revision:String,pub frames:Vec<Frame>,pub fit_observations:usize,pub unresolved_observations:usize,pub independent_selection:Value,#[serde(default,skip_serializing_if="Vec::is_empty")]role_witnesses:Vec<role_composition::Witness>,#[serde(default,skip_serializing_if="Vec::is_empty")]role_compositions:Vec<role_composition::Composition>}
@@ -43,6 +46,55 @@ fn aligned_spans(node:&Value,offsets:&[usize],lexical:bool)->Option<Vec<(usize,u
     rows.into_iter().map(|row|{let(a,b)=span(row)?;Some((*offsets.get(a)?,*offsets.get(b)?))}).collect()
 }
 fn value_type(v:&Value)->String{match v{Value::String(_)=>"string",Value::Number(_)=>"number",Value::Bool(_)=>"boolean",Value::Object(_)=>"object",Value::Array(_)=>"array",Value::Null=>"null"}.into()}
+/// A source occurrence can participate in several semantic relationships.
+/// Keep its binding identity separate from the graph addresses it fills.
+/// The existing placeholder index encodes this without a bank format change.
+fn slot_layout(frame:&Frame)->Option<Vec<Vec<String>>>{
+    let mut layout=vec![Vec::<String>::new();frame.slots.len()];
+    let mut pending=vec![(String::new(),&frame.template)];
+    while let Some((pointer,node))=pending.pop(){
+        match node{
+            Value::Object(object)=>{
+                if let Some(role)=object.get("$structuralRole"){
+                    if object.len()!=1{return None;}
+                    let index=usize::try_from(role.as_u64()?).ok()?;
+                    layout.get_mut(index)?.push(pointer);
+                    continue;
+                }
+                for(key,value)in object{let escaped=key.replace('~',"~0").replace('/',"~1");pending.push((format!("{pointer}/{escaped}"),value));}
+            }
+            Value::Array(values)=>for(index,value)in values.iter().enumerate(){pending.push((format!("{pointer}/{index}"),value));},
+            _=>{}
+        }
+    }
+    for(slot,addresses)in frame.slots.iter().zip(&mut layout){
+        addresses.sort();
+        if !addresses.contains(&slot.pointer){return None;}
+    }
+    Some(layout)
+}
+fn fill_slot(meaning:&mut Value,addresses:&[String],value:&Value)->Result<()>{
+    for pointer in addresses{*meaning.pointer_mut(pointer).ok_or("E_SEMANTIC_FRAME: structural role address no longer present")?=value.clone();}Ok(())
+}
+fn shared_addresses(row:&mut Value,slot:&Slot,addresses:&[String]){
+    if addresses.len()>1{row["actualSharedSemanticCopyPointers"]=json!(addresses.iter().filter(|v|*v!=&slot.pointer).collect::<Vec<_>>());}
+}
+fn frame_id(frame:&Frame)->Result<String>{
+    let mut body=json!({"template":frame.template,"slots":frame.slots,"rootPos":frame.root_pos,"rootMood":frame.root_mood,"question":frame.question,"interrogative":frame.interrogative,"polarity":frame.polarity,"functionalWitnesses":frame.functional_witnesses});
+    if let Some(scope)=&frame.functional_scope{body["functionalScope"]=json!(scope);}
+    Ok(hash(&serde_json::to_vec(&body).map_err(|e|e.to_string())?))
+}
+fn functional_scope(nodes:&[Value],root:usize,covered:&BTreeSet<usize>)->Option<Vec<FunctionalOccurrence>>{
+    let mut scope=vec![];
+    for node in nodes{let index=id(node,"id")?;if covered.contains(&index)||node["partOfSpeech"]=="PUNCT"{continue;}
+        scope.push(FunctionalOccurrence{surface:node["surface"].as_str()?.to_lowercase(),part_of_speech:coarse(node),path:path(nodes,root,index)?,relation:node["relation"].as_str()?.to_owned()});
+    }
+    scope.sort();Some(scope)
+}
+fn original_placeholder_free(value:&Value)->bool{
+    let mut pending=vec![value];
+    while let Some(node)=pending.pop(){match node{Value::Object(o)=>{if o.contains_key("$structuralRole"){return false;}pending.extend(o.values());},Value::Array(a)=>pending.extend(a),_=>{}}}true
+}
 fn template(model:&StructureModel,observation:&Value,memory:u64,c:&AtomicBool)->Result<Option<Frame>>{
     let original=text(observation,"text")?;let analyzed=analyze(model,original,memory,c)?;let nodes=array(&analyzed,"tokens")?;
     let tree=&observation["tree"];let annotations=array(tree,"nodes")?;let Some(root)=annotations.iter().find(|row|row["id"]==tree["root"])else{return Ok(None);};
@@ -50,18 +102,21 @@ fn template(model:&StructureModel,observation:&Value,memory:u64,c:&AtomicBool)->
     if mapping.keys().any(|a|mapping.keys().any(|b|a!=b&&b.strip_prefix(a).is_some_and(|suffix|suffix.starts_with('/')))){return Ok(None);}
     let offsets=original.char_indices().map(|(i,_)|i).chain(std::iter::once(original.len())).collect::<Vec<_>>();
     let predicate=if root["lexeme"].is_string(){aligned_spans(root,&offsets,true).and_then(|spans|role_head(nodes,&spans))}else{id(&analyzed,"root")};
-    let Some(predicate)=predicate else{return Ok(None);};let Some(predicate_node)=token(nodes,predicate)else{return Ok(None);};let mut meaning=root["meaning"].clone();let mut slots=vec![];let mut original_covered=BTreeSet::new();
+    let Some(predicate)=predicate else{return Ok(None);};let Some(predicate_node)=token(nodes,predicate)else{return Ok(None);};let mut meaning=root["meaning"].clone();let mut slots=vec![];let mut original_covered=BTreeSet::new();let mut occurrences=BTreeMap::<String,usize>::new();if !original_placeholder_free(&meaning){return Ok(None);}
     for (pointer,role)in mapping{cancelled(c)?;let Some(role)=role.as_str()else{return Ok(None);};
         let source_node=if role=="$lexical"{root}else{let Some(edge)=root["children"].as_array().and_then(|rows|rows.iter().find(|edge|edge["role"]==role))else{return Ok(None);};let Some(child)=annotations.iter().find(|row|row["id"]==edge["id"])else{return Ok(None);};child};
         let spans=aligned_spans(source_node,&offsets,role=="$lexical"||source_node["lexeme"].is_string());let Some(head)=spans.as_ref().and_then(|spans|role_head(nodes,spans))else{return Ok(None);};
         if let Some(spans)=spans.as_ref(){for n in nodes{if span(&n["byteSpan"]).is_some_and(|(a,b)|spans.iter().any(|(x,y)|*x<=a&&b<=*y)){if let Some(token_id)=id(n,"id"){original_covered.insert(token_id);}}}}
         let Some(path)=path(nodes,predicate,head)else{return Ok(None);};let Some(value)=meaning.pointer_mut(pointer)else{return Ok(None);};let original_type=value_type(value);
-        slots.push(Slot{pointer:pointer.clone(),path,category:text(source_node,"category")?.into(),original_type,position:if head<predicate{-1}else if head>predicate{1}else{0},observed_pos:coarse(token(nodes,head).ok_or("E_SEMANTIC_FRAME: original role head")?)});*value=json!({"$structuralRole":slots.len()-1});
+        let category=text(source_node,"category")?.to_owned();
+        let occurrence=serde_json::to_string(&json!([source_node["id"],spans,head,category,value])).map_err(|e|e.to_string())?;
+        let index=if let Some(&known)=occurrences.get(&occurrence){known}else{let index=slots.len();slots.push(Slot{pointer:pointer.clone(),path,category,original_type,position:if head<predicate{-1}else if head>predicate{1}else{0},observed_pos:coarse(token(nodes,head).ok_or("E_SEMANTIC_FRAME: original role head")?)});occurrences.insert(occurrence,index);index};
+        *value=json!({"$structuralRole":index});
     }
     let functional_witnesses=nodes.iter().filter(|n|id(n,"id").is_some_and(|i|!original_covered.contains(&i))).filter_map(|n|Some((n["relation"].as_str()?.to_owned(),n["surface"].as_str()?.to_lowercase()))).collect::<BTreeSet<_>>();
     let body=json!({"template":meaning,"slots":slots,"rootPos":coarse(predicate_node),"rootMood":mood(predicate_node),"question":question(&analyzed),"interrogative":interrogative(nodes),"polarity":polarity(nodes),"functionalWitnesses":functional_witnesses});
     let source=text(observation,"sourceWork")?.to_owned();let roots=array(observation,"sourceRoots")?.iter().filter_map(Value::as_str).map(str::to_owned).collect::<BTreeSet<_>>();if roots.is_empty(){return Ok(None);}
-    Ok(Some(Frame{id:hash(&serde_json::to_vec(&body).map_err(|e|e.to_string())?),template:meaning,slots,root_pos:coarse(predicate_node),root_mood:mood(predicate_node),question:question(&analyzed),interrogative:interrogative(nodes),polarity:polarity(nodes),functional_witnesses,source_works:BTreeSet::from([source]),source_roots:roots}))
+    Ok(Some(Frame{id:hash(&serde_json::to_vec(&body).map_err(|e|e.to_string())?),template:meaning,slots,root_pos:coarse(predicate_node),root_mood:mood(predicate_node),question:question(&analyzed),interrogative:interrogative(nodes),polarity:polarity(nodes),functional_witnesses,source_works:BTreeSet::from([source]),source_roots:roots,functional_scope:None}))
 }
 fn traverse(nodes:&[Value],predicate:usize,path:&[Edge])->Option<usize>{let mut current=predicate;for edge in path{let node=token(nodes,current)?;
     if edge.direction=="up"{if node["relation"]!=edge.relation{return None;}current=id(node,"head")?;if current==0{return None;}}
@@ -90,8 +145,8 @@ fn candidates(model:&StructureModel,bank:&Bank,language_model:&Value,original:&s
         if bank.role_compositions.iter().any(|proof|proof.generated_frame_id==frame.id){continue;}
         if !frame.source_roots.iter().all(|v|evidence.contains(v.as_str())||admitted.contains(v))||!frame.source_works.iter().all(|v|works.contains(v.as_str())||admitted.contains(v)){continue;}
         if coarse(predicate_node)!=frame.root_pos||interrogative(nodes)!=frame.interrogative||(!frame.interrogative&&question(graph)!=frame.question)||polarity(nodes)!=frame.polarity||(!frame.root_mood.is_empty()&&mood(predicate_node)!=frame.root_mood){continue;}
-        let mut meaning=frame.template.clone();let mut resolved=vec![];let mut covered=BTreeSet::new();let mut unknown=vec![];
-        for slot in &frame.slots{cancelled(c)?;let Some(head)=traverse(nodes,predicate,&slot.path)else{unknown.push(json!({"pointer":slot.pointer,"reason":"unacquired-structural-role"}));continue;};let row=token(nodes,head).ok_or("E_SEMANTIC_FRAME: role head")?;
+        let Some(layout)=slot_layout(frame)else{continue;};let mut meaning=frame.template.clone();let mut resolved=vec![];let mut covered=BTreeSet::new();let mut unknown=vec![];
+        for (index,slot) in frame.slots.iter().enumerate(){cancelled(c)?;let Some(head)=traverse(nodes,predicate,&slot.path)else{unknown.push(json!({"pointer":slot.pointer,"reason":"unacquired-structural-role"}));continue;};let row=token(nodes,head).ok_or("E_SEMANTIC_FRAME: role head")?;
             let(a,b)=span(&row["byteSpan"]).ok_or("E_SEMANTIC_FRAME: original role span")?;let original_surface=original.get(a..b).ok_or("E_SEMANTIC_FRAME: exact source boundary")?;
             let nodes_for_form=|start:usize,end:usize|nodes.iter().filter(|n|span(&n["byteSpan"]).is_some_and(|(x,y)|start<=x&&y<=end)).filter_map(|n|id(n,"id")).collect::<Vec<_>>();
             // Multiword lexemes may bind only if actual original spans match,
@@ -108,9 +163,10 @@ fn candidates(model:&StructureModel,bank:&Bank,language_model:&Value,original:&s
                 }}
             }
             if options.is_empty(){if let(Some(space),Some(lemmas))=(&model.semantic,inventory.lemmas.get(&slot.category)){for lemma in space.lemmas(original_surface){if let Some(rows)=lemmas.get(&lemma){for lex in rows.iter().filter(|lex|value_type(&lex.meaning)==slot.original_type){let key=serde_json::to_string(&lex.meaning).map_err(|e|e.to_string())?;options.entry(key).or_insert((lex.meaning.clone(),vec![head],lex.sources.clone(),"learned-lemma-hypothesis".into()));}}}}}
-            if options.len()==1{let (_, (value,ids,sources,basis))=options.pop_first().unwrap();let target=meaning.pointer_mut(&slot.pointer).ok_or("E_SEMANTIC_FRAME: learned graph slot changed")?;*target=value.clone();covered.extend(ids.iter().copied());resolved.push(json!({"pointer":slot.pointer,"head":head,"originalSurface":original_surface,"value":value,"sourceTokens":ids,"basis":basis,"lexicalEvidence":sources}));}
-            else{let unresolved=json!({"kind":"unresolved-structure-role","pointer":slot.pointer,"head":head,"originalSurface":original_surface,"sourceSpan":[a,b],"alternatives":options.values().map(|v|v.0.clone()).collect::<Vec<_>>() });if let Some(target)=meaning.pointer_mut(&slot.pointer){*target=unresolved.clone();}unknown.push(unresolved);}
+            if options.len()==1{let (_, (value,ids,sources,basis))=options.pop_first().unwrap();fill_slot(&mut meaning,&layout[index],&value)?;covered.extend(ids.iter().copied());let mut role=json!({"pointer":slot.pointer,"head":head,"originalSurface":original_surface,"value":value,"sourceTokens":ids,"basis":basis,"lexicalEvidence":sources});shared_addresses(&mut role,slot,&layout[index]);resolved.push(role);}
+            else{let unresolved=json!({"kind":"unresolved-structure-role","pointer":slot.pointer,"head":head,"originalSurface":original_surface,"sourceSpan":[a,b],"alternatives":options.values().map(|v|v.0.clone()).collect::<Vec<_>>() });fill_slot(&mut meaning,&layout[index],&unresolved)?;unknown.push(unresolved);}
         }
+        if frame.functional_scope.as_ref().is_some_and(|required|functional_scope(nodes,predicate,&covered).as_ref()!=Some(required)){continue;}
         let unrepresented=nodes.iter().filter(|row|id(row,"id").is_some_and(|i|!covered.contains(&i))&&
             !frame.functional_witnesses.contains(&(row["relation"].as_str().unwrap_or("").to_owned(),row["surface"].as_str().unwrap_or("").to_lowercase()))&&
             (matches!(row["partOfSpeech"].as_str(),Some("NOUN"|"PROPN"|"VERB"|"ADJ"|"ADV"|"NUM"|"X"|"SCONJ"|"CCONJ"|"PART"|"ADP"))||matches!(row["relation"].as_str(),Some("advcl"|"advmod"|"mark"|"neg"|"cc"|"case")))&&
@@ -238,13 +294,14 @@ fn joint_hypotheses(model:&StructureModel,bank:&Bank,language_model:&Value,origi
         let composed=bank.role_compositions.iter().any(|proof|proof.generated_frame_id==frame.id);
         if !frame.source_roots.iter().all(|v|evidence.contains(v.as_str())||admitted.contains(v))||!frame.source_works.iter().all(|v|works.contains(v.as_str())||admitted.contains(v)){continue;}
         if frame.question!=question_evidence(graph,nodes,semantic)||frame.polarity!=polarity(nodes)||composed&&frame.interrogative!=interrogative(nodes){continue;}
+        let Some(layout)=slot_layout(frame)else{continue;};
         let Some(root_slot)=frame.slots.iter().position(|slot|slot.path.is_empty())else{continue;};
         let lists=frame.slots.iter().map(|slot|bindings(model,&inventory,slot,original,nodes,aliases,c)).collect::<Result<Vec<_>>>()?;
         if lists.iter().any(Vec::is_empty){continue;}
         let mut order=vec![root_slot];order.extend((0..lists.len()).filter(|i|*i!=root_slot));
         let mut states=vec![];
         for (i,binding)in lists[root_slot].iter().enumerate(){
-            if composed&&token(nodes,binding.head).is_none_or(|n|coarse(n)!=frame.root_pos||!frame.root_mood.is_empty()&&mood(n)!=frame.root_mood){continue;}
+            if (composed||frame.functional_scope.is_some())&&token(nodes,binding.head).is_none_or(|n|coarse(n)!=frame.root_pos||!frame.root_mood.is_empty()&&mood(n)!=frame.root_mood){continue;}
             let mut choices=vec![usize::MAX;lists.len()];choices[root_slot]=i;
             let score=if binding.basis=="original-acquired-form"{12}else{4}+if id(graph,"root")==Some(binding.head){4}else{0};
             states.push(Assignment{choices,score,covered:binding.ids.iter().copied().collect(),predicate:binding.head});
@@ -256,7 +313,7 @@ fn joint_hypotheses(model:&StructureModel,bank:&Bank,language_model:&Value,origi
                 let observed=path(nodes,prior.predicate,binding.head).unwrap_or_default();
                 let same_position=if binding.head<prior.predicate{-1}else if binding.head>prior.predicate{1}else{0}==slot.position;
                 let compatible_pos=token(nodes,binding.head).is_some_and(|n|coarse(n)==slot.observed_pos);
-                if composed&&(!same_position||!compatible_pos||observed!=slot.path){continue;}
+                if (composed||frame.functional_scope.is_some())&&(!same_position||!compatible_pos||observed!=slot.path){continue;}
                 let mut score=prior.score+if binding.basis=="original-acquired-form"{12}else{4};
                 score+=if same_position{4}else{-4};score+=if compatible_pos{3}else{-2};
                 score+=if observed==slot.path{8}else{-(distance(&observed,&slot.path)as i64)};
@@ -271,11 +328,11 @@ fn joint_hypotheses(model:&StructureModel,bank:&Bank,language_model:&Value,origi
         for state in states{cancelled(c)?;if state.choices.iter().any(|&v|v==usize::MAX){continue;}
             let mut meaning=frame.template.clone();let mut resolved=vec![];let mut all_exact=true;let mut all_source_grounded=true;
             for (slot_index,&choice)in state.choices.iter().enumerate(){let slot=&frame.slots[slot_index];let binding=&lists[slot_index][choice];
-                let destination=meaning.pointer_mut(&slot.pointer).ok_or("E_SEMANTIC_FRAME: joint template changed")?;*destination=binding.value.clone();
+                fill_slot(&mut meaning,&layout[slot_index],&binding.value)?;
                 all_exact&=binding.basis=="original-acquired-form";all_source_grounded&=matches!(binding.basis,"original-acquired-form"|"original-acquired-lemma"|"reviewed-source-alias");
                 let observed=path(nodes,state.predicate,binding.head).unwrap_or_default();
                 let mut role=json!({"pointer":slot.pointer,"sourceTokens":binding.ids,"sourceSpan":[binding.span.0,binding.span.1],"originalSurface":binding.surface,"value":binding.value,"basis":binding.basis,"lexicalEvidence":binding.evidence,"aliasFactIds":binding.alias_fact_ids,"morphologyEvidence":binding.morphology_evidence,"expectedDependencyPath":slot.path,"observedDependencyPath":observed,"actualSourceRoleCategory":slot.category,"actualSourceRolePartOfSpeech":slot.observed_pos});
-                if !binding.lexical_relation_evidence.is_null(){role["sourceLexicalRelationEvidence"]=binding.lexical_relation_evidence.clone();}resolved.push(role);
+                if !binding.lexical_relation_evidence.is_null(){role["sourceLexicalRelationEvidence"]=binding.lexical_relation_evidence.clone();}shared_addresses(&mut role,slot,&layout[slot_index]);resolved.push(role);
             }
             // Functional words must have actual original witnesses. In
             // particular, negation, modality, conditions, time and other
@@ -283,6 +340,7 @@ fn joint_hypotheses(model:&StructureModel,bank:&Bank,language_model:&Value,origi
             let unrepresented=nodes.iter().filter(|row|id(row,"id").is_some_and(|id|!state.covered.contains(&id))&&
                 row["partOfSpeech"]!="PUNCT"&&!frame.functional_witnesses.iter().any(|(relation,surface)|row["surface"].as_str().is_some_and(|v|v.to_lowercase()==*surface)&&(!composed||row["relation"]==*relation)))
                 .map(|row|json!({"surface":row["surface"],"sourceSpan":row["byteSpan"],"relation":row["relation"]})).collect::<Vec<_>>();
+            if frame.functional_scope.as_ref().is_some_and(|required|functional_scope(nodes,state.predicate,&state.covered).as_ref()!=Some(required)){continue;}
             if composed{
                 let current=nodes.iter().filter(|row|id(row,"id").is_some_and(|id|!state.covered.contains(&id))&&row["relation"]!="punct").filter_map(|row|Some((row["relation"].as_str()?.to_owned(),row["surface"].as_str()?.to_lowercase()))).collect::<BTreeSet<_>>();
                 let required=frame.functional_witnesses.iter().filter(|(relation,_)|relation!="punct").cloned().collect::<BTreeSet<_>>();
@@ -360,8 +418,8 @@ fn transported_event_frame(frame:&Frame,predicate:&Value,mapped_roles:&BTreeMap<
  // Simultaneous substitution: do not accidentally rewrite a newly
  // transported answer variable that happens to share a donor's name.
  fn substitute(v:&mut Value,bindings:&BTreeMap<String,Value>){match v{Value::Object(o)=>{if o.len()==1{if let Some(var)=o.get("var").and_then(Value::as_str){if let Some(value)=bindings.get(var){*v=value.clone();return;}}}for v in o.values_mut(){substitute(v,bindings);}},Value::Array(a)=>for v in a{substitute(v,bindings);},_=>{}}}
- let mut meaning=frame.template.clone();substitute(&mut meaning,&substitutions);let mut predicate_slots=0;
- for slot in &frame.slots{
+ let Some(layout)=slot_layout(frame)else{return Ok(None);};let mut meaning=frame.template.clone();substitute(&mut meaning,&substitutions);let mut predicate_slots=0;
+ for (index,slot) in frame.slots.iter().enumerate(){
   let (key,value)=if transported_event_predicate_slot(frame,slot){predicate_slots+=1;("$event-predicate".to_owned(),predicate.clone())}
    else{if slot.path.is_empty(){return Ok(None);}let key=if let Some(pointer)=slot.pointer.strip_prefix("/atoms/").and_then(|v|v.split_once('/')).filter(|(_,part)|*part=="arguments/2"){
       let Some(index)=pointer.0.parse::<usize>().ok()else{return Ok(None);};if atoms.get(index).is_some_and(|a|a["predicate"]=="event_argument"){
@@ -375,7 +433,7 @@ fn transported_event_frame(frame:&Frame,predicate:&Value,mapped_roles:&BTreeMap<
   // native event role in a read-only query, without inventing a type or
   // asserting a new value.
   let is_variable=value.as_object().is_some_and(|v|v.len()==1&&v.get("var").is_some_and(Value::is_string));
-  if value_type(&value)!=slot.original_type&&(!is_variable||key=="$event-predicate"){return Ok(None);}let Some(place)=meaning.pointer_mut(&slot.pointer)else{return Ok(None);};*place=value.clone();bindings.push(json!({"actualAcquiredSemanticPointer":slot.pointer,"actualExactTransportedRole":key,"actualTransportedRoleValue":value,"actualOriginalFrameDependencyPath":slot.path}));
+  if value_type(&value)!=slot.original_type&&(!is_variable||key=="$event-predicate"){return Ok(None);}fill_slot(&mut meaning,&layout[index],&value)?;let mut proof=json!({"actualAcquiredSemanticPointer":slot.pointer,"actualExactTransportedRole":key,"actualTransportedRoleValue":value,"actualOriginalFrameDependencyPath":slot.path});shared_addresses(&mut proof,slot,&layout[index]);bindings.push(proof);
  }
  if predicate_slots!=1||consumed.len()!=mapped_roles.len(){return Ok(None);}let Some(realized)=meaning["atoms"].as_array()else{return Ok(None);};
  let mut resolved_roles=BTreeMap::<String,Value>::new();let mut exact_relation=0;let mut exact_tense=0;
@@ -400,15 +458,16 @@ fn transported_event_frame(frame:&Frame,predicate:&Value,mapped_roles:&BTreeMap<
 /// mapping. This routine verifies only structural completeness, including
 /// original query operator and every literal/variable-bearing role.
 pub fn instantiate_transported_read_only_frame(frame:&Frame,predicate:&Value,mapped_roles:&BTreeMap<String,Value>,original_operator:&Value)->Result<Option<Value>>{
+ if frame.functional_scope.is_some(){return Ok(None);} // requires independently transported functional occurrences, not only lexical roles
  if original_operator["actualOriginalScopedEvent"].is_object(){return transported_event_frame(frame,predicate,mapped_roles,original_operator);}
  let act=original_operator["act"].as_str().unwrap_or("");if !matches!(act,"query"|"count-query"|"alternative-query")||frame.template["act"]!=act||!frame.question{return Ok(None);}
  if frame.polarity!=original_operator["negative"].as_bool().unwrap_or(false)||!frame.template.as_object().is_some_and(|o|o.keys().all(|k|matches!(k.as_str(),"act"|"atoms"|"coordination"|"excludedBinding"))){return Ok(None);}
  if !frame.template["coordination"].is_null()&&frame.template["coordination"]!="conjunction"||frame.template["excludedBinding"]!=original_operator["excludedBinding"]{return Ok(None);}
- let mut meaning=frame.template.clone();let mut consumed=BTreeSet::<String>::new();let mut bindings=Vec::<Value>::new();let mut predicate_slots=0;
- for slot in &frame.slots{
+ let Some(layout)=slot_layout(frame)else{return Ok(None);};let mut meaning=frame.template.clone();let mut consumed=BTreeSet::<String>::new();let mut bindings=Vec::<Value>::new();let mut predicate_slots=0;
+ for (index,slot) in frame.slots.iter().enumerate(){
   let (key,value)=if slot.path.is_empty(){if slot.category!="utterance"||!slot.pointer.starts_with("/atoms/")||!slot.pointer.ends_with("/predicate"){return Ok(None);}predicate_slots+=1;("$predicate".to_owned(),predicate.clone())}
    else{let key=if slot.path.len()==1&&slot.path[0].direction=="down"{slot.path[0].relation.clone()}else{slot.path.iter().map(|edge|format!("{}:{}",edge.direction,edge.relation)).collect::<Vec<_>>().join("/")};let Some(value)=mapped_roles.get(&key)else{return Ok(None);};if !consumed.insert(key.clone()){return Ok(None);} (key,value.clone())};
-  if value_type(&value)!=slot.original_type{return Ok(None);}let Some(place)=meaning.pointer_mut(&slot.pointer)else{return Ok(None);};*place=value.clone();bindings.push(json!({"actualAcquiredSemanticPointer":slot.pointer,"actualExactTransportedRole":key,"actualTransportedRoleValue":value,"actualOriginalFrameDependencyPath":slot.path}));
+  if value_type(&value)!=slot.original_type{return Ok(None);}fill_slot(&mut meaning,&layout[index],&value)?;let mut proof=json!({"actualAcquiredSemanticPointer":slot.pointer,"actualExactTransportedRole":key,"actualTransportedRoleValue":value,"actualOriginalFrameDependencyPath":slot.path});shared_addresses(&mut proof,slot,&layout[index]);bindings.push(proof);
  }
  if predicate_slots!=1{return Ok(None);}
  fn variables(v:&Value,out:&mut BTreeSet<String>){match v{Value::Object(o)=>{if o.len()==1&&o.get("var").and_then(Value::as_str).is_some(){if let Some(name)=o.get("var").and_then(Value::as_str){out.insert(name.into());}}else{for v in o.values(){variables(v,out);}}},Value::Array(a)=>for v in a{variables(v,out);},_=>{}}}
@@ -459,6 +518,58 @@ fn confirmed_identity(row:&Value,model:&StructureModel)->Result<(String,String,S
         row["meaning"].is_null(){return Err("E_SEMANTIC_FRAME: original confirmed observation identity".into());}
     Ok((source.into(),confirmation.into(),original.into()))
 }
+/// Independent constructive induction from a completely reviewed source
+/// meaning. Exact current vocabulary and graph observation establish each
+/// lexical attachment; the owner establishes the original semantic graph,
+/// not a made-up new general rule. Later held-out transfer is still required.
+fn induce_confirmed_graph(model:&StructureModel,inventory:&LexicalIndex,row:&Value,graph:&Value,source:&str,confirmation:&str,original:&str,c:&AtomicBool)->Result<Option<Frame>>{
+    let proof=&row["hypothesis"];let roles=array(proof,"resolvedRoles")?;
+    if roles.is_empty()||!proof["unrepresentedConstraints"].as_array().is_some_and(Vec::is_empty)||
+        !(proof["unresolvedRoles"].is_null()||proof["unresolvedRoles"].as_array().is_some_and(Vec::is_empty))||
+        !original_placeholder_free(&row["meaning"]){return Ok(None);}
+    let nodes=array(graph,"tokens")?;let Some(root)=id(graph,"root")else{return Ok(None);};let Some(root_node)=token(nodes,root)else{return Ok(None);};
+    let mut occurrences=BTreeMap::<String,(Slot,Binding,Vec<String>)>::new();let mut pointers=BTreeSet::<String>::new();
+    for role in roles{cancelled(c)?;
+        let Some(primary)=role["pointer"].as_str()else{return Ok(None);};
+        let Some(value)=row["meaning"].pointer(primary).filter(|v|**v==role["value"])else{return Ok(None);};
+        let Some(category)=role["actualSourceRoleCategory"].as_str().filter(|v|!v.is_empty())else{return Ok(None);};
+        let Some(range)=span(&role["sourceSpan"])else{return Ok(None);};
+        let Some(surface)=original.get(range.0..range.1).filter(|v|role["originalSurface"]==*v)else{return Ok(None);};
+        let Some(basis)=role["basis"].as_str().filter(|v|matches!(*v,"original-acquired-form"|"original-acquired-lemma"|"learned-lemma-hypothesis"|"learned-morphology-hypothesis"))else{return Ok(None);};
+        let mut slot=Slot{pointer:primary.into(),path:vec![],category:category.into(),original_type:value_type(value),position:0,observed_pos:String::new()};
+        // Recompute lexical meaning, exact source occurrence and head from
+        // the independently owned lexical bank. Similarity alone is not
+        // evidence for an invented role binding.
+        let mut reopened=bindings(model,inventory,&slot,original,nodes,&[],c)?.into_iter().filter(|binding|binding.span==range&&binding.value==*value&&binding.surface==surface&&binding.basis==basis&&json!(binding.ids)==role["sourceTokens"]&&binding.evidence==role["lexicalEvidence"]);
+        let Some(binding)=reopened.next()else{return Ok(None);};if reopened.next().is_some(){return Ok(None);}
+        let Some(observed)=path(nodes,root,binding.head)else{return Ok(None);};
+        if role["observedDependencyPath"]!=json!(observed){return Ok(None);}
+        let Some(head)=token(nodes,binding.head)else{return Ok(None);};
+        slot.path=observed;slot.position=if binding.head<root{-1}else if binding.head>root{1}else{0};slot.observed_pos=coarse(head);
+        let mut addresses=vec![primary.to_owned()];
+        if let Some(copies)=role["actualSharedSemanticCopyPointers"].as_array(){for copy in copies{let Some(address)=copy.as_str()else{return Ok(None);};if row["meaning"].pointer(address)!=Some(value){return Ok(None);}addresses.push(address.into());}}
+        for address in &addresses{if !pointers.insert(address.clone()){return Ok(None);}}
+        // Group only the very same independently reopened original
+        // occurrence. Two identical words at different source offsets
+        // remain two distinct variables, even when their values agree.
+        let key=serde_json::to_string(&json!([category,binding.ids,binding.span,binding.head,binding.value,slot.path])).map_err(|e|e.to_string())?;
+        if let Some((_,_,prior))=occurrences.get_mut(&key){prior.extend(addresses);}else{occurrences.insert(key,(slot,binding,addresses));}
+    }
+    if pointers.iter().any(|a|pointers.iter().any(|b|a!=b&&b.strip_prefix(a).is_some_and(|rest|rest.starts_with('/')))){return Ok(None);}
+    let mut covered=BTreeSet::new();let mut roles=occurrences.into_values().collect::<Vec<_>>();
+    for(_,binding,addresses)in &mut roles{if binding.ids.iter().any(|id|!covered.insert(*id)){return Ok(None);}addresses.sort();}
+    if roles.iter().filter(|(slot,_,_)|slot.path.is_empty()).count()!=1{return Ok(None);}
+    let Some(scope)=functional_scope(nodes,root,&covered)else{return Ok(None);};
+    // Unaligned content words cannot become memorized constants by
+    // accident. A real, separately observed grammar operator may remain
+    // fixed; a missing lexical role requires another source observation.
+    if scope.iter().any(|op|!matches!(op.part_of_speech.as_str(),"AUX"|"DET"|"ADP"|"PART"|"SCONJ"|"CCONJ"|"PRON"|"PUNCT")){return Ok(None);}
+    roles.sort_by(|a,b|a.2[0].cmp(&b.2[0]));let mut template=row["meaning"].clone();let mut slots=vec![];
+    for(mut slot,_,addresses)in roles{cancelled(c)?;slot.pointer=addresses[0].clone();fill_slot(&mut template,&addresses,&json!({"$structuralRole":slots.len()}))?;slots.push(slot);}
+    let functional_witnesses=nodes.iter().filter(|n|id(n,"id").is_some_and(|i|!covered.contains(&i))).filter_map(|n|Some((n["relation"].as_str()?.to_owned(),n["surface"].as_str()?.to_lowercase()))).collect::<BTreeSet<_>>();
+    let mut frame=Frame{id:String::new(),template,slots,root_pos:coarse(root_node),root_mood:mood(root_node),question:question_evidence(graph,nodes,&Value::Null),interrogative:interrogative(nodes),polarity:polarity(nodes),functional_witnesses,source_works:BTreeSet::from([confirmation.to_owned()]),source_roots:BTreeSet::from([source.to_owned(),confirmation.to_owned()]),functional_scope:Some(scope)};
+    if slot_layout(&frame).is_none(){return Ok(None);}frame.id=frame_id(&frame)?;Ok(Some(frame))
+}
 fn confirmed_frame(model:&StructureModel,base:&Bank,language_model:&Value,row:&Value,memory:u64,c:&AtomicBool)->Result<Option<Frame>>{
     let(source,confirmation,original)=confirmed_identity(row,model)?;
     let source_graph=analyze(model,&original,memory,c)?;
@@ -472,13 +583,14 @@ fn confirmed_frame(model:&StructureModel,base:&Bank,language_model:&Value,row:&V
     // newly confirmed construction can expand beyond the previous frame.
     for prior in &base.frames{cancelled(c)?;
         if prior.slots.len()!=roles.len(){continue;}
-        let mut reconstructed=prior.template.clone();
+        let Some(layout)=slot_layout(prior)else{continue;};let mut reconstructed=prior.template.clone();
         let mut valid=true;let mut selected=vec![];
-        for slot in &prior.slots{cancelled(c)?;
+        for (index,slot) in prior.slots.iter().enumerate(){cancelled(c)?;
             let Some(role)=roles.iter().find(|role|role["pointer"]==slot.pointer)else{valid=false;break;};
             let Some(target)=row["meaning"].pointer(&slot.pointer)else{valid=false;break;};
-            let Some(destination)=reconstructed.pointer_mut(&slot.pointer)else{valid=false;break;};
-            *destination=target.clone();
+            if layout[index].iter().any(|pointer|row["meaning"].pointer(pointer)!=Some(target)){valid=false;break;}
+            if layout[index].len()>1&&role["actualSharedSemanticCopyPointers"]!=json!(layout[index].iter().filter(|p|*p!=&slot.pointer).collect::<Vec<_>>()){valid=false;break;}
+            fill_slot(&mut reconstructed,&layout[index],target)?;
             if role["value"]!=*target||!matches!(role["basis"].as_str(),Some("original-acquired-form"|"original-acquired-lemma"|"learned-lemma-hypothesis"|"learned-morphology-hypothesis")){valid=false;break;}
             let Some(range)=span(&role["sourceSpan"])else{valid=false;break;};
             let options=bindings(model,&inventory,slot,&original,nodes,&[],c)?;
@@ -497,11 +609,15 @@ fn confirmed_frame(model:&StructureModel,base:&Bank,language_model:&Value,row:&V
         }
         if !valid{continue;}
         let functional_witnesses=nodes.iter().filter(|n|id(n,"id").is_some_and(|id|!covered.contains(&id))).filter_map(|n|Some((n["relation"].as_str()?.to_owned(),n["surface"].as_str()?.to_lowercase()))).collect::<BTreeSet<_>>();
-        let body=json!({"template":prior.template,"slots":slots,"rootPos":coarse(root_node),"rootMood":mood(root_node),"question":prior.question,"interrogative":interrogative(nodes),"polarity":polarity(nodes),"functionalWitnesses":functional_witnesses});
-        return Ok(Some(Frame{id:hash(&serde_json::to_vec(&body).map_err(|e|e.to_string())?),template:prior.template.clone(),slots,root_pos:coarse(root_node),root_mood:mood(root_node),question:prior.question,
-            interrogative:interrogative(nodes),polarity:polarity(nodes),functional_witnesses,source_works:BTreeSet::from([confirmation.clone()]),source_roots:BTreeSet::from([source,confirmation])}));
+        let new_scope=if prior.functional_scope.is_some(){let Some(scope)=functional_scope(nodes,predicate,&covered)else{continue;};Some(scope)}else{None};
+        let mut frame=Frame{id:String::new(),template:prior.template.clone(),slots,root_pos:coarse(root_node),root_mood:mood(root_node),question:prior.question,
+            interrogative:interrogative(nodes),polarity:polarity(nodes),functional_witnesses,source_works:BTreeSet::from([confirmation.clone()]),source_roots:BTreeSet::from([source.clone(),confirmation.clone()]),functional_scope:new_scope};
+        frame.id=frame_id(&frame)?;return Ok(Some(frame));
     }
-    Ok(None)
+    // A genuinely new confirmed meaning graph need not resemble any
+    // incumbent template. Reopen every original role, then induce the
+    // smallest reusable binding graph while preserving the operator scope.
+    induce_confirmed_graph(model,&inventory,row,&source_graph,&source,&confirmation,&original,c)
 }
 fn top_meaning(rows:&[Value])->Option<Value>{
     let eligible=|r:&&Value|r["allRolesBound"]==true&&r["ownerReviewablePartial"]==true&&r["unrepresentedConstraints"].as_array().is_some_and(Vec::is_empty);
