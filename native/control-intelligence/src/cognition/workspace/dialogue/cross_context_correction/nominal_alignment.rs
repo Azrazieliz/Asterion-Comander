@@ -5,7 +5,9 @@
 //! modifier onto a different parent or erase a meaningful connector.
 //! Unique lexical alignment never establishes individual/entity identity.
 use super::*;
-#[derive(Clone)]
+use serde::{Deserialize,Serialize};
+#[derive(Clone,Deserialize,Serialize)]
+#[serde(rename_all="camelCase",deny_unknown_fields)]
 struct Component{index:usize,token:u64,parent:Option<usize>,span:Value,surface:String,pos:String,role:String,head:bool,forms:BTreeSet<String>,qualified_structure:bool,operator_scope:Vec<Value>}
 fn role(n:&Value)->String{n["relation"].as_str().unwrap_or("").split(':').next().unwrap_or("").into()}
 fn part(pos:&str)->Option<&'static str>{match pos{"NOUN"|"PROPN"=>Some("n"),"ADJ"=>Some("a"),"ADV"=>Some("r"),"VERB"=>Some("v"),_=>None}}
@@ -47,6 +49,9 @@ fn compatible(a:&Component,b:&Component)->bool{
  a.role==b.role||matches!((a.role.as_str(),b.role.as_str()),("compound","nmod")|("nmod","compound")|("flat","compound")|("compound","flat"))
 }
 mod attachment_assignment;
+mod receipt_replay;
+pub(super) fn replay_exact_nominal(receipt:&Value,source:&str,target:&str,source_language:&str,target_language:&str)->bool{receipt_replay::checked(receipt,source,target,source_language,target_language)}
+pub(super) fn qualify_original_role_bijection(edges:&[Vec<usize>],memory:u64,c:&AtomicBool)->Result<Option<Vec<usize>>,String>{attachment_assignment::unique_flat(edges,memory,c)}
 /// Original meaning of a required grammatical connector must not be erased
 /// in a nominal equivalence. In the absence of independent cross-language
 /// operator transport, exact same-language attachment is the only proven
@@ -115,5 +120,5 @@ pub(super) fn project_between_measured(language:&str,target_language:&str,foreig
  }}
  let head_a=a.iter().filter(|x|x.head).map(|x|x.index).collect::<Vec<_>>();let head_b=b.iter().filter(|x|x.head).map(|x|x.index).collect::<Vec<_>>();
  let head=matches!((head_a.as_slice(),head_b.as_slice()),([x],[y]) if edges.get(x).is_some_and(|v|v.contains(y)));
- Ok(Some(json!({"foreign":foreign,"canonical":canonical,"actualSourceLanguage":language,"actualTargetSourceLanguage":target_language,"actualOriginalLexicalOverlap":evidence,"actualOriginalWholePhraseConceptAlternatives":whole,"foreignOriginalGrammaticalTokens":ff,"canonicalOriginalGrammaticalTokens":ef,"foreignContentTokenIndices":a.iter().map(|n|n.index).collect::<Vec<_>>(),"canonicalContentTokenIndices":b.iter().map(|n|n.index).collect::<Vec<_>>(),"actualOriginalForeignHeadTokenIndices":head_a,"actualOriginalCanonicalHeadTokenIndices":head_b,"actualSourceHeadsAligned":head,"actualOriginalRoleAssignment":solution,"actualParentPreservingRoleAssignment":assignment.as_ref().map(|v|&v.2),"actualWholeNominalDependencyHierarchyPreserved":solution.is_some(),"actualNoCrossLanguageHomographIdentityAssumed":true,"actualSemanticFunctionScopePreserved":solution.is_some(),"fullLexicalComponentCoverage":solution.is_some(),"uniqueComponentRoleAlignment":unique,"actualCompleteRoleAssignmentSearch":true,"compoundConceptOrderMayDiffer":true,"componentCoverageNotUniversalReferentIdentity":true,"ownerConfirmationRequired":true})))
+ Ok(Some(json!({"foreign":foreign,"canonical":canonical,"actualSourceLanguage":language,"actualTargetSourceLanguage":target_language,"actualOriginalLexicalOverlap":evidence,"actualOriginalWholePhraseConceptAlternatives":whole,"foreignOriginalGrammaticalTokens":ff,"canonicalOriginalGrammaticalTokens":ef,"foreignContentTokenIndices":a.iter().map(|n|n.index).collect::<Vec<_>>(),"canonicalContentTokenIndices":b.iter().map(|n|n.index).collect::<Vec<_>>(),"actualOriginalForeignHeadTokenIndices":head_a,"actualOriginalCanonicalHeadTokenIndices":head_b,"actualSourceHeadsAligned":head,"actualOriginalRoleAssignment":solution,"actualParentPreservingRoleAssignment":assignment.as_ref().map(|v|&v.2),"actualWholeNominalDependencyHierarchyPreserved":solution.is_some(),"actualNominalAttachmentProofInput":if solution.is_some(){json!({"schema":"asterion.control.original-nominal-attachment-replay/1","sourceTextSha256":asterion_store::persistence::hash(foreign.as_bytes()),"targetTextSha256":asterion_store::persistence::hash(canonical.as_bytes()),"sourceLanguage":language,"targetLanguage":target_language,"sourceModelRevision":fmodel.map(|m|m.revision.clone()),"targetModelRevision":emodel.map(|m|m.revision.clone()),"sourceOriginalTokens":fg.as_ref().map(|g|&g["tokens"]),"targetOriginalTokens":eg.as_ref().map(|g|&g["tokens"]),"sourceComponents":a,"targetComponents":b})}else{Value::Null},"actualNoCrossLanguageHomographIdentityAssumed":true,"actualSemanticFunctionScopePreserved":solution.is_some(),"fullLexicalComponentCoverage":solution.is_some(),"uniqueComponentRoleAlignment":unique,"actualCompleteRoleAssignmentSearch":true,"compoundConceptOrderMayDiffer":true,"componentCoverageNotUniversalReferentIdentity":true,"ownerConfirmationRequired":true})))
 }

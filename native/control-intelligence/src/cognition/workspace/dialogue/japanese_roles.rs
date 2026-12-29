@@ -112,6 +112,18 @@ pub(super) fn read(s:&Interaction,text:&str,grant:&Value,cancel:&AtomicBool)->Re
  let Some((question,_))=source_force(text,profile)else{return Ok(None);};rows.retain(|r|r["meaning"]["act"]==if question{"query"}else{"assert"});
  let mut seen=BTreeSet::new();rows.retain(|r|seen.insert(r["meaning"]["atoms"].to_string()));if rows.len()!=1{return Ok(None);}let mut row=rows.pop().unwrap();row["sourceEvidence"]["nativeModelRevision"]=json!(pack.model.revision);row["meaning"]["foreignRoleShape"]=row["sourceEvidence"].clone();Ok(Some(row))
 }
+/// Owner metalinguistic propositions are delimitated by an independently
+/// acquired equivalence operator. Missing punctuation is only a boundary
+/// representation deficit, not permission to invent a Japanese tense,
+/// negation, assertion, participant or clause content.
+pub(super) fn read_delimited_owner_clause(s:&Interaction,text:&str,grant:&Value,cancel:&AtomicBool)->Result<Option<Value>,String>{
+ if text.trim().is_empty()||text.trim_end().ends_with(['?','？','!','！']){return Ok(None);}
+ let raw=text.trim_end();let synthetic=!raw.ends_with(['。','.']);let source=if synthetic{format!("{raw}。")}else{raw.to_owned()};let Some(mut row)=read(s,&source,grant,cancel)?else{return Ok(None);};let proof=&row["sourceEvidence"];
+ if row["meaning"]["act"]!="assert"||proof["canonicalUnmarkedSourceFormOnly"]!=true||proof["completeSourceCoverage"]!=true||proof["sourceTemporalAndPolarityScopeQualified"]!=false{return Ok(None);}
+ for key in ["sourceSubjectSpan","sourceObjectSpan","sourcePredicateSpan","sourceSubjectCaseSpan","sourceObjectCaseSpan"]{let Some((a,b))=proof[key][0].as_u64().zip(proof[key][1].as_u64())else{return Ok(None);};if a>=b||raw.get(a as usize..b as usize).is_none(){return Ok(None);}}
+ if synthetic&&(proof["sourceSpeechForce"]["originalByteSpan"]!=json!([raw.len(),source.len()])||proof["sourceSpeechForce"]["originalMark"]!="。"){return Ok(None);}
+ let e=&mut row["sourceEvidence"];e["actualOriginalOwnerDelimitedClauseSha256"]=json!(asterion_store::persistence::hash(text.as_bytes()));e["actualOriginalOwnerDelimitedClauseSemanticCoverage"]=json!(true);e["actualSyntheticTerminalBoundaryOnly"]=json!(synthetic);e["actualOriginalOwnerPairedClauseDoesNotAssertWorldFact"]=json!(true);e["actualNoTenseOrPolarityInvented"]=json!(true);let adjusted=e.clone();row["meaning"]["foreignRoleShape"]=adjusted;Ok(Some(row))
+}
 pub(super) fn begin(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<bool,String>{
  if !registered_utterance(&s.source)||!s.meaning.is_null(){return Ok(false);}let sel=automatic_language::candidates(s,grant)?;if !sel.languages.iter().any(|l|l=="ja"){return Ok(false);}let Some(row)=read(s,&s.text,grant,cancel)?else{return Ok(false);};let lemma=row["sourceEvidence"]["sourceLemma"].as_str().unwrap_or("");let Some(witness)=automatic_language::lexical_witness(&sel,"ja",lemma,"VERB",grant,cancel)?else{return Ok(false);};if automatic_language::english_source_conflict(s,&sel,grant,cancel)?{return Ok(false);}
  s.meaning=row["meaning"].clone();s.meaning["sourceLanguageIdentification"]=witness;s.interpretations=json!([{"meaning":s.meaning,"originalCaseMarkedStructure":row,"originalUtteranceSource":s.source,"externalEffectsAuthorized":false}]);s.pending=None;s.phase="interpret".into();s.blocker=Value::Null;s.language="ja".into();experience(s,"language.native-case-marked-role-composition",1,Some(true),Value::Null);Ok(true)

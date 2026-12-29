@@ -44,3 +44,11 @@ pub(super) fn complete(a:&[Component],b:&[Component],edges:&BTreeMap<usize,BTree
  if mapping.len()!=a.len()||targets.len()!=b.len()||mapping.iter().any(|(l,r)|al[l].parent.map(|p|mapping.get(&p).copied()).flatten()!=bl[r].parent){return Err("E_INTEGRITY: original nominal dependency mapping failed independent coverage/parent check".into());}
  Ok(Some((mapping,one,json!({"actualOriginalRootPair":[aroot,broot],"actualOriginalMappedSubtreeOccurrences":witnesses,"actualOriginalSubtreeCandidatePairsEvaluated":evaluated,"actualIndependentCompleteAttachmentMapping":true,"actualAllSemanticOperatorScopesMatched":true,"actualUniqueAssignmentProvedByAlternatingCycleAbsence":one,"actualComponentIdentityDoesNotEstablishReferentIdentity":true}))))
 }
+
+/// The same iterative augmenting/alternating-cycle algorithm qualifies
+/// arbitrary original proposition role assignments; no recursive call
+/// stack or repeated exclusion search is required for many roles.
+pub(super) fn unique_flat(edges:&[Vec<usize>],memory:u64,c:&AtomicBool)->Result<Option<Vec<usize>>,String>{
+ let ids=(0..edges.len()).collect::<Vec<_>>();let mut map=BTreeMap::<usize,BTreeSet<usize>>::new();let mut extent=0u64;for(i,rows)in edges.iter().enumerate(){if c.load(Ordering::Acquire){return Err("E_CANCELLED: native source role assignment".into());}if rows.iter().any(|r|*r>=edges.len()){return Err("E_SCOPE: original role assignment target extent".into());}extent=extent.saturating_add(128+(rows.len()as u64).saturating_mul(64));if extent>memory/4{return Err("E_RESOURCE: native original role assignment memory".into());}map.insert(i,rows.iter().copied().collect());}
+ let mut work=memory/64;let Some(solution)=matching(&ids,&ids,&map,&mut work,c)?else{return Ok(None);};if !unique(&solution,&map,&mut work,c)?{return Ok(None);}Ok(Some(ids.iter().map(|i|solution[i]).collect()))
+}

@@ -83,7 +83,7 @@ fn source_span_for_content(nodes:&[Value],root:u64,text:&str,contract:&Value)->O
 fn owner_subject(nodes:&[Value],op:&Operator)->Option<Value>{let rows=children(nodes,op.root).filter(|n|role(n)=="nsubj"&&pos(n)=="PRON"&&tag(n).contains("Person=1")&&!tag(n).contains("Number=Plur")).collect::<Vec<_>>();let [n]=rows.as_slice()else{return None;};Some((*n).clone())}
 fn content_children(nodes:&[Value],op:&Operator)->Vec<u64>{children(nodes,op.content_parent).filter(|n|matches!(role(n),"ccomp"|"csubj"|"xcomp"|"obj")&&content_pos(n)&&children(nodes,token_id(n).unwrap_or(0)).any(|p|matches!(role(p),"nsubj"|"csubj"))).filter_map(token_id).collect()}
 fn clean_matrix(nodes:&[Value],content:&BTreeSet<u64>,operators:&BTreeSet<u64>,markers:&BTreeSet<u64>)->bool{
- nodes.iter().all(|n|{let Some(id)=token_id(n)else{return false;};if content.contains(&id)||operators.contains(&id)||markers.contains(&id){return true;}if surface(n)=="?"||tag(n).contains("Polarity=Neg")||tag(n).contains("Mood=Cnd")||tag(n).contains("VerbType=Mod")||role(n)=="neg"{return false;}
+ nodes.iter().all(|n|{let Some(id)=token_id(n)else{return false;};if content.contains(&id)||operators.contains(&id)||markers.contains(&id){return true;}if matches!(surface(n),"?"|"？")||tag(n).contains("Polarity=Neg")||tag(n).contains("Mood=Cnd")||tag(n).contains("VerbType=Mod")||role(n)=="neg"{return false;}
  pos(n)=="PUNCT"||pos(n)=="PRON"&&role(n)=="nsubj"&&tag(n).contains("Person=1")||matches!(role(n),"aux"|"cop"|"mark"|"case"|"cc"|"det")&&matches!(pos(n),"AUX"|"SCONJ"|"ADP"|"PART"|"CCONJ"|"DET")
  })
 }
@@ -120,11 +120,15 @@ fn pair_from_contract(model:&control_language_structure::StructureModel,contract
 }
 pub(super) fn acquire(s:&mut Interaction,grant:&Value,c:&AtomicBool)->Result<Option<Pair>,String>{
  let memory=grant["memoryBytes"].as_u64().unwrap_or(64<<20);if memory/4<control_language_structure::lexical_knowledge::minimum_verification_memory()?{return Ok(legacy_explicit_pair(&s.text));}
- let language=super::super::super::source_requested_operation::language_for_structure(s,grant)?;if !matches!(language.as_str(),"en"|"fr"|"de"){return Ok(None);}
+ let language=super::super::super::source_requested_operation::language_for_structure(s,grant)?;if !matches!(language.as_str(),"en"|"fr"|"de"|"ja"){return Ok(None);}
  let model=if language=="en"{match control_language_structure::embedded::model(memory){Ok(v)=>v,Err(e)if e.starts_with("E_RESOURCE")=>return Ok(None),Err(e)=>return Err(e)}}else{match control_language_structure::multilingual_pack::get(&language,memory){Ok(Some(v))=>&v.model,Ok(None)=>return Ok(None),Err(e)if e.starts_with("E_RESOURCE")=>return Ok(None),Err(e)=>return Err(e)}};
  let mut bank=control_language_structure::lexical_knowledge::Bank::new(memory/4);let mut dictionary=control_language_structure::interlingual_bank::Bank::new(memory/3);let vocab=vocabulary(&language,&mut bank,&mut dictionary,c)?;
  let potential=s.text.split(|ch:char|!ch.is_alphabetic()).filter(|w|!w.is_empty()).any(|w|super::super::source_lexical_forms::surface_forms(model,w,memory).ok().is_some_and(|rows|rows.keys().any(|l|vocab.contains(l)))||vocab.iter().any(|v|v.split_whitespace().next().is_some_and(|x|x.eq_ignore_ascii_case(w))));
- if !potential{return Ok(if language=="en"{legacy_explicit_pair(&s.text)}else{None});}let contract=super::super::super::source_requested_operation::request_contract(s,model,memory,c)?;
+ // Japanese and any source with native unspaced tokenization cannot
+ // be excluded by a whitespace-derived lexical activation shortcut.
+ // The actual original structural operator and complete source scope
+ // still decide the owner-equivalence authority below.
+ if !potential&&language!="ja"{return Ok(if language=="en"{legacy_explicit_pair(&s.text)}else{None});}let contract=super::super::super::source_requested_operation::request_contract(s,model,memory,c)?;
  if contract.is_null(){return Ok(None);}let mut rows=pair_from_contract(model,&contract,&s.text,memory,&mut bank,&mut dictionary,c)?;
  // Source boundary hypotheses are independent structure candidates. Only
  // the exact original single-sentence meta utterance needs alternatives.
