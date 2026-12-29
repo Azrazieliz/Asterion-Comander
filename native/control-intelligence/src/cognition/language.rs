@@ -305,7 +305,7 @@ pub fn translate(request: &Value, cancel: &AtomicBool) -> Result<Value, String> 
 }
 
 fn read_model(request: &Value) -> Result<LanguageModel, String> {
-    let model: LanguageModel = serde_json::from_value(request.get("model").cloned().ok_or("E_LANGUAGE_INPUT: model")?)
+    let model: LanguageModel = LanguageModel::deserialize(request.get("model").ok_or("E_LANGUAGE_INPUT: model")?)
         .map_err(|e| format!("E_LANGUAGE_MODEL: {e}"))?;
     if model.schema != "asterion.control.language/1" || model.grammar["schema"] != "asterion.synchronous-grammar/1" {
         return Err("E_LANGUAGE_MODEL: compatible Control/WP09 linguistic revision required".into());

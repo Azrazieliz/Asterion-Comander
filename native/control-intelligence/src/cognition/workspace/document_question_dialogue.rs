@@ -197,20 +197,21 @@ fn answer_mode(s:&mut Interaction,grant:&Value,c:&AtomicBool,require_normative:b
  if let Some(reading)=document_role_relevance::analyze(s,grant,c)?{if finish_roles(s,reading)?{return Ok(true);}}
  let documents=s.evidence.explanatory_prose_documents()?;if documents.as_array().is_none_or(Vec::is_empty){return Ok(false);}
  let memory=grant["memoryBytes"].as_u64().unwrap_or(128<<20);
- let mut excerpts=Vec::new();for doc in documents.as_array().into_iter().flatten(){
+ let mut excerpts=Vec::new();let mut deferred_excerpts=Vec::new();let mut excerpt_bytes=0u64;for doc in documents.as_array().into_iter().flatten(){
     let Some(source)=doc["originalText"].as_str()else{continue;};
     if doc["sourceSha256"]!=asterion_store::persistence::hash(source.as_bytes())||doc["originalSourceSelected"]!=true||doc["externalEffectsAuthorized"]!=false{continue;}
     if let Some(reading)=language::focused_original_document_excerpts(source,&s.text,memory,c)?{
-       for p in reading["actualOriginalPassages"].as_array().into_iter().flatten(){let mut p=p.clone();p["sourceRoot"]=doc["sourceId"].clone();p["sourceSha256"]=doc["sourceSha256"].clone();p["sourceScopeDigest"]=doc["sourceScopeDigest"].clone();excerpts.push(p);}
+       for p in reading["actualOriginalPassages"].as_array().into_iter().flatten(){let mut p=p.clone();p["sourceRoot"]=doc["sourceId"].clone();p["sourceSha256"]=doc["sourceSha256"].clone();p["sourceScopeDigest"]=doc["sourceScopeDigest"].clone();let bytes=super::json_wire_extent(&p).saturating_mul(4);if excerpt_bytes.saturating_add(bytes)<=memory/8{excerpt_bytes=excerpt_bytes.saturating_add(bytes);excerpts.push(p);}else{deferred_excerpts.push(json!({"sourceRoot":doc["sourceId"],"exactOriginalByteSpan":p["exactOriginalByteSpan"],"minimumAdditionalWorkingBytes":bytes}));}}
+       for p in reading["actualRelevantOriginalPassagesDeferred"].as_array().into_iter().flatten(){let mut p=p.clone();p["sourceRoot"]=doc["sourceId"].clone();deferred_excerpts.push(p);}
     }
  }
  if excerpts.is_empty(){return Ok(false);}
  excerpts.sort_by(|a,b|b["retrievalWitness"]["actualRetrievalScore"].as_f64().unwrap_or(0.).total_cmp(&a["retrievalWitness"]["actualRetrievalScore"].as_f64().unwrap_or(0.)));
- excerpts.truncate(3);let roots=excerpts.iter().filter_map(|r|r["sourceRoot"].as_str()).map(str::to_owned).collect::<BTreeSet<_>>();
+ let roots=excerpts.iter().filter_map(|r|r["sourceRoot"].as_str()).map(str::to_owned).collect::<BTreeSet<_>>();
  let terms=s.text.split(|c:char|!c.is_alphanumeric()).filter(|w|w.len()>2).map(str::to_lowercase).collect::<BTreeSet<_>>();remember_source_scope(s,&roots,&terms)?;
  let source_text=excerpts.iter().filter_map(|r|r["exactOriginalText"].as_str()).map(|v|format!("• {}",v)).collect::<Vec<_>>().join("\n");
  let reply=format!("The relevant passages in your selected source are:\n{}\nThese are the source's requirements or statements. I haven't established an independent implementation outcome from them.",source_text);
  s.meaning=json!({"act":"source-grounded-document-explanation","composition":"exact-relevant-original-document-passages/1","utteranceSource":s.source,"operandSources":roots,"sourceCoverageComplete":false,"externalEffectsAuthorized":false});
- s.answers=json!({"status":"source-grounded-original-document-excerpts","actualOriginalPassages":excerpts,"sourceTruthIndependentlyEstablished":false,"sourceCoverageComplete":false,"semanticProofEstablished":false,"externalEffectsAuthorized":false});
+ s.answers=json!({"status":"source-grounded-original-document-excerpts","actualOriginalPassages":excerpts,"actualRelevantOriginalPassagesDeferred":deferred_excerpts,"sourceTruthIndependentlyEstablished":false,"sourceCoverageComplete":false,"semanticProofEstablished":false,"externalEffectsAuthorized":false});
  s.responses.push(json!({"text":reply,"basis":"actual-original-source-passage-retrieval"}));s.phase="done".into();s.blocker=Value::Null;s.pending=None;Ok(true)
 }

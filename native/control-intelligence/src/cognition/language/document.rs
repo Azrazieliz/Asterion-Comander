@@ -5,7 +5,7 @@ use super::{bootstrap_model,cancelled,digest,parse,read_model,text};
 use crate::cognition::semantic::{Atom,Epistemic,Fact,Interval,ReasonState,Rule};
 use serde::{Deserialize,Serialize};
 use serde_json::{json,Value};
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap,BTreeSet};
 use std::sync::atomic::AtomicBool;
 
 #[path="document/question.rs"] pub(super) mod question;
@@ -15,11 +15,12 @@ use std::sync::atomic::AtomicBool;
 /// current truth or treats unread text as evidence of absence.
 pub(super) fn focused_excerpts(source:&str,question:&str,memory:u64,cancel:&AtomicBool)->Result<Option<Value>,String>{
     let all=split(source);let Some((_,scope))=focus::choose(source,&all,question,memory,cancel)?else{return Ok(None);};
-    let mut passages=Vec::new();for witness in scope["sourceRetrievalWitnesses"].as_array().into_iter().flatten().take(3){
+    let mut passages=Vec::new();let mut deferred=Vec::new();let mut used=0u64;for witness in scope["sourceRetrievalWitnesses"].as_array().into_iter().flatten(){
+        cancelled(cancel)?;
         let Some(i)=witness["originalSpanIndex"].as_u64().map(|x|x as usize)else{continue;};let Some(&(a,b))=all.get(i)else{continue;};
-        let raw=&source[a..b];if raw.len()>1200{continue;}passages.push(json!({"exactOriginalByteSpan":[a,b],"exactOriginalText":raw,"originalSpanSha256":asterion_store::persistence::hash(raw.as_bytes()),"retrievalWitness":witness}));
+        let raw=&source[a..b];let passage=json!({"exactOriginalByteSpan":[a,b],"exactOriginalText":raw,"originalSpanSha256":asterion_store::persistence::hash(raw.as_bytes()),"retrievalWitness":witness});let bytes=crate::cognition::workspace::json_wire_extent(&passage).saturating_mul(4);if used.saturating_add(bytes)>memory/16{deferred.push(json!({"originalSpanIndex":i,"exactOriginalByteSpan":[a,b],"minimumAdditionalWorkingBytes":bytes,"reason":"current-source-retrieval-memory-grant"}));continue;}used=used.saturating_add(bytes);passages.push(passage);
     }
-    if passages.is_empty(){return Ok(None);}Ok(Some(json!({"focusedScope":scope,"actualOriginalPassages":passages,"underlyingSourceMeaningProofEstablished":false,"externalEffectsAuthorized":false})))
+    if passages.is_empty(){return Ok(None);}Ok(Some(json!({"focusedScope":scope,"actualOriginalPassages":passages,"actualRelevantOriginalPassagesDeferred":deferred,"underlyingSourceMeaningProofEstablished":false,"externalEffectsAuthorized":false})))
 }
 
 
@@ -67,7 +68,7 @@ fn load(q:&Value,cancel:&AtomicBool)->Result<Document,String>{
         if cp["schema"]!=SCHEMA||cp["digest"]!=digest("control-document-checkpoint",&cp["state"])?{
             return Err("E_DOCUMENT_CHECKPOINT: invalid content pin".into());
         }
-        let s:Document=serde_json::from_value(cp["state"].clone()).map_err(|e|e.to_string())?;
+        let s:Document=Document::deserialize(&cp["state"]).map_err(|e|e.to_string())?;
         let full=split(&s.source_text);
         let scope_valid=if s.focused_original_scope.is_null(){s.spans==full}else{
             let f=&s.focused_original_scope;
@@ -102,7 +103,7 @@ fn load(q:&Value,cancel:&AtomicBool)->Result<Document,String>{
         records:vec![],facts:vec![],rules:vec![],work:0,focused_original_scope,prepared_structural_spans:std::collections::BTreeMap::new()})
 }
 fn typed<T:serde::de::DeserializeOwned>(v:&Value)->Result<T,String>{
-    serde_json::from_value(v.clone()).map_err(|e|format!("E_DOCUMENT_MEANING: {e}"))
+    T::deserialize(v).map_err(|e|format!("E_DOCUMENT_MEANING: {e}"))
 }
 fn claims(meaning:&Value,roots:&[String],span_id:&str)->Result<(Vec<Fact>,Vec<Rule>),String>{
     let mut facts=Vec::new();let mut rules=Vec::new();
@@ -144,7 +145,7 @@ fn prepared_scope_valid(s:&Document)->Result<bool,String>{
 // inputs in the focused reader. Prepare several under separately reserved
 // memory, then admit them in exact source order; completed work is retained
 // across grants, while resource-deferred clauses retry with the full grant.
-fn prepare_independent_spans(s:&mut Document,remaining:u64,available:u64,retained:&[Value],cancel:&AtomicBool)->Result<u64,String>{
+fn prepare_independent_spans(s:&mut Document,remaining:u64,available:u64,retained:&BTreeMap<&str,&Value>,cancel:&AtomicBool)->Result<u64,String>{
  if s.pending.is_some()||!s.focused_original_scope.is_object(){return Ok(0);}
  let selected=s.language.as_str().filter(|v|matches!(*v,"fr"|"de"|"ja"));let structure=if let Some(language)=selected{control_language_structure::multilingual_pack::required_memory(language)?.unwrap_or(128<<20)}else{control_language_structure::embedded::required_memory()};let minimum=structure.max(control_language_structure::lexical_knowledge::minimum_verification_memory()?.saturating_mul(2)).max(128<<20);
  let cpu=std::thread::available_parallelism().map(|n|n.get()).unwrap_or(1);
@@ -152,7 +153,7 @@ fn prepare_independent_spans(s:&mut Document,remaining:u64,available:u64,retaine
  if workers<2{return Ok(0);}
  let mut jobs=vec![];
  for &(a,b)in s.spans.iter().skip(s.cursor){if jobs.len()>=workers{break;}if s.source_text[a..b].split_whitespace().count()<=9&&s.source_text[a..b].chars().count()<=64{break;}
-  let id=original_span_identity(s,a,b)?;if s.prepared_structural_spans.contains_key(&id)||retained.iter().any(|r|r["record"]["id"]==id){continue;}jobs.push((a,b,id));
+  let id=original_span_identity(s,a,b)?;if s.prepared_structural_spans.contains_key(&id)||retained.contains_key(id.as_str()){continue;}jobs.push((a,b,id));
  }
  if jobs.len()<2{return Ok(0);}
  let per=available.saturating_mul(3)/4/jobs.len()as u64;
@@ -170,7 +171,7 @@ impl DocumentExtent{
  fn retained(&self)->u64{self.raw.saturating_mul(4)}
  fn refresh(&mut self,s:&Document)->Result<u64,String>{
   if self.records>s.records.len()||self.facts>s.facts.len()||self.rules>s.rules.len(){return Err("E_INTEGRITY: original document extent append invariant".into());}
-  for v in &s.records[self.records..]{self.raw=self.raw.saturating_add(Self::count(v)?.saturating_add(1));}
+  for v in &s.records[self.records..]{self.raw=self.raw.saturating_add(crate::cognition::workspace::json_wire_extent(v).saturating_add(1));}
   for v in &s.facts[self.facts..]{self.raw=self.raw.saturating_add(Self::count(v)?.saturating_add(1));}
   for v in &s.rules[self.rules..]{self.raw=self.raw.saturating_add(Self::count(v)?.saturating_add(1));}
   let pending=Self::count(&s.pending)?;self.raw=self.raw.saturating_sub(self.pending).saturating_add(pending);self.pending=pending;let prepared=Self::count(&s.prepared_structural_spans)?;self.raw=self.raw.saturating_sub(self.prepared).saturating_add(prepared);self.prepared=prepared;
@@ -187,6 +188,7 @@ pub(super) fn acquire_retained(q:&Value,retained_spans:&[Value],cancel:&AtomicBo
     let memory=q["grant"]["memoryBytes"].as_u64().unwrap_or(64<<20);
     let work=q["grant"]["work"].as_u64().unwrap_or(100000);
     let mut s=load(q,cancel)?;
+    let mut retained_index=BTreeMap::new();for row in retained_spans{if let Some(id)=row["record"]["id"].as_str(){retained_index.entry(id).or_insert(row);}}
     let mut extent=DocumentExtent::new(&s)?;
     let mut retained=extent.retained();
     let mut blocker=Value::Null;let mut boundary=Value::Null;let mut advanced=false;let mut used=0u64;
@@ -206,7 +208,7 @@ pub(super) fn acquire_retained(q:&Value,retained_spans:&[Value],cancel:&AtomicBo
             // source readings already revalidated against live conditional
             // knowledge and the exact native parser identity. Standalone
             // document acquisition does not accept a cache from its caller.
-            if s.pending.is_none(){if let Some(row)=retained_spans.iter().find(|r|r["record"]["id"]==span_id&&r["record"]["byteStart"]==a&&r["record"]["byteEnd"]==b){
+            if s.pending.is_none(){if let Some(row)=retained_index.get(span_id.as_str()).copied().filter(|r|r["record"]["byteStart"]==a&&r["record"]["byteEnd"]==b){
                 let mut record=row["record"].clone();let facts:Vec<Fact>=typed(&row["facts"])?;let rules:Vec<Rule>=typed(&row["rules"])?;
                 if matches!(record["state"].as_str(),Some("understood"|"source-attributed-partial"))&&record["sourceRoot"]==s.source_root&&record["sourceRevision"]==s.source_revision&&record["sourceSha256"]==s.source_sha256&&facts.iter().all(|f|f.epistemic==Epistemic::Hypothesis&&f.sources.contains(&s.source_root))&&rules.iter().all(|r|r.epistemic==Epistemic::Hypothesis&&r.sources.contains(&s.source_root))&&(!facts.is_empty()||!rules.is_empty()){
                     record["actualExactRetainedSemanticReadingReused"]=json!(true);record["newIndependentSourceObservation"]=json!(false);s.prepared_structural_spans.remove(&span_id);s.records.push(record);s.facts.extend(facts);s.rules.extend(rules);s.cursor+=1;s.work=s.work.saturating_add(1);used=used.saturating_add(1);advanced=true;retained=extent.refresh(&s)?;continue;
@@ -219,7 +221,7 @@ pub(super) fn acquire_retained(q:&Value,retained_spans:&[Value],cancel:&AtomicBo
             // or a subsequent full reading; they are never treated as false.
             if s.focused_original_scope.is_object()&&s.pending.is_none()&&(s.source_text[a..b].split_whitespace().count()>9||s.source_text[a..b].chars().count()>64){
                 if !s.prepared_structural_spans.contains_key(&span_id){
-                    let charged=prepare_independent_spans(&mut s,remaining,memory.saturating_sub(retained),retained_spans,cancel)?;
+                    let charged=prepare_independent_spans(&mut s,remaining,memory.saturating_sub(retained),&retained_index,cancel)?;
                     if charged>0{used=used.saturating_add(charged);s.work=s.work.saturating_add(charged);advanced=true;retained=extent.refresh(&s)?;}
                     if retained>=memory{blocker=json!({"kind":"memory","minimumMemoryBytes":retained.saturating_add(1)});break;}
                     if used>=work&&!s.prepared_structural_spans.contains_key(&span_id){blocker=json!({"kind":"work-grant"});break;}
