@@ -29,6 +29,8 @@ mod source_rule_recurrence;
 mod source_rule_residual;
 #[path="source_rule_synthesis.rs"]
 mod source_rule_synthesis;
+#[path="source_rule_analogy.rs"]
+mod source_rule_analogy;
 #[path="source_declared_operator.rs"]
 mod source_declared_operator;
 #[derive(Clone,Debug,Serialize,Deserialize,PartialEq,Eq,PartialOrd,Ord)]
@@ -215,10 +217,13 @@ fn rule_identity(rule:&Rule)->Result<String,String>{
  if !rule.cumulative_protected.is_empty(){basis.as_array_mut().unwrap().push(json!({"actualCumulativeHistoricalNonregressionCases":rule.cumulative_protected,"actualCumulativeOriginalDependencyPins":rule.cumulative_protected_pins}));}
  key("control.meaning.source-qualified-relational-rule/2",&basis)
 }
-fn construction_qualification_lineages(rule:&Rule)->BTreeSet<Lineage>{rule.fit.iter().chain(&rule.qualification).map(|r|r.lineage.clone()).collect()}
-fn case_lineages(rule:&Rule)->BTreeSet<Lineage>{rule.fit.iter().chain(&rule.qualification).chain(&rule.cumulative_protected).map(|r|r.lineage.clone()).collect()}
+fn construction_qualification_lineages(rule:&Rule)->BTreeSet<Lineage>{
+ let mut out=rule.fit.iter().chain(&rule.qualification).map(|r|r.lineage.clone()).collect::<BTreeSet<_>>();
+ if let Some(origin)=source_rule_analogy::origin(rule){out.extend(case_lineages(origin.donor()));}out
+}
+fn case_lineages(rule:&Rule)->BTreeSet<Lineage>{let mut out=construction_qualification_lineages(rule);out.extend(rule.cumulative_protected.iter().map(|r|r.lineage.clone()));out}
 fn structural_rule(rule:&Rule)->bool{
- if !source_rule_recurrence::structural(&rule.body)||!source_rule_recurrence::valid_evidence(rule){return false;}
+ if !source_rule_recurrence::structural(&rule.body)||!source_rule_recurrence::valid_evidence(rule)||!source_rule_analogy::validate_origin(rule){return false;}
  if rule.fit_count!=rule.fit.len()||rule.qualification_count!=rule.qualification.len()||rule.body.branches().any(|branch|branch.is_empty()||rule.body.head.slots.iter().any(|slot|!branch.iter().any(|p|p.slots.contains(slot))))||rule.modality_set.is_empty()||rule_identity(rule).ok().as_deref()!=Some(rule.identity.as_str()){return false;}
  let fit=rule.fit.iter().map(|r|&r.lineage).collect::<BTreeSet<_>>();let qualified=rule.qualification.iter().map(|r|&r.lineage).collect::<BTreeSet<_>>();
  if fit.iter().any(|a|qualified.iter().any(|b|!independent(a,b))){return false;}
@@ -364,7 +369,7 @@ fn choose_partition<'a>(rows:&'a[Outcome<'a>],polarity:bool,target:&BTreeSet<Lin
  let h=held.iter().flat_map(|i|groups[*i].iter().cloned()).collect::<BTreeSet<_>>();let f=groups.iter().enumerate().filter(|(i,_)|!held.contains(i)).flat_map(|(_,g)|g.iter().cloned()).collect::<BTreeSet<_>>();
  Ok(Some((rows.iter().filter(|r|f.contains(&r.fact.lineage)).collect(),rows.iter().filter(|r|h.contains(&r.fact.lineage)).collect())))
 }
-fn discover(facts:&[Fact],fit:&[&Outcome<'_>],held:&[&Outcome<'_>],polarity:bool,project:&Option<String>,prior:Option<&Rule>,checkpoint:&mut Value,disposition:&mut Value,memory:u64,budget:&mut Budget<'_>)->Result<Option<Rule>,String>{
+fn discover(facts:&[Fact],fit:&[&Outcome<'_>],held:&[&Outcome<'_>],polarity:bool,project:&Option<String>,prior:Option<&Rule>,donors:&[&Rule],current:&BTreeSet<String>,checkpoint:&mut Value,disposition:&mut Value,memory:u64,budget:&mut Budget<'_>)->Result<Option<Rule>,String>{
  let residual=if checkpoint.is_null(){if let Some(old)=prior.filter(|r|r.body.recurrence.is_none()){source_rule_residual::derive(&old.body,facts,fit,&old.identity,budget)?}else{None}}else{None};
  let mut induction_evidence=None;
  let (body,residual_evolution)=if let Some((body,proof))=residual{(body,Some(proof))}else{
@@ -374,12 +379,28 @@ fn discover(facts:&[Fact],fit:&[&Outcome<'_>],held:&[&Outcome<'_>],polarity:bool
     if checkpoint["digest"]!=key("control.meaning.frozen-disjunctive-source-candidate",&checkpoint["body"])?{return Err("E_INTEGRITY: frozen original disjunctive candidate changed".into());}
     *disposition=checkpoint["body"]["construction"].clone();serde_json::from_value::<RuleBody>(checkpoint["body"]["rule"].clone()).map_err(|e|e.to_string())?
    }else{
-    let result=source_rule_synthesis::derive(facts,fit,polarity,checkpoint,memory,budget)?;
-    *checkpoint=result.checkpoint;*disposition=result.disposition;
-    let Some(body)=result.body else{return Ok(None);};
+    let mut transferred=None;
+    if prior.is_none()&&!donors.is_empty()&&(checkpoint.is_null()||checkpoint["schema"]=="asterion.control.renewable-source-rule-analogy/1"){
+     let allowance=(*budget.work/3).max(1).min(*budget.work);let mut work=allowance;
+     let mut analog_budget=Budget{work:&mut work,cancel:budget.cancel,exhausted:false};let result=source_rule_analogy::derive(donors,fit,facts,current,checkpoint,memory,&mut analog_budget)?;
+     *budget.work=budget.work.saturating_sub(allowance.saturating_sub(work));
+     *checkpoint=result.checkpoint;*disposition=result.disposition;transferred=result.body;
+     if transferred.is_none()&&disposition["actualSearchComplete"]==false{return Ok(None);}
+    }
+    let body=if let Some(body)=transferred{body}else{
+     let result=source_rule_synthesis::derive(facts,fit,polarity,checkpoint,memory,budget)?;
+     *checkpoint=result.checkpoint;*disposition=result.disposition;
+     let Some(body)=result.body else{return Ok(None);};body
+    };
     let frozen=json!({"fitBasis":fit_basis,"rule":body,"construction":disposition});
     *checkpoint=json!({"schema":"asterion.control.frozen-disjunctive-source-candidate/1","digest":key("control.meaning.frozen-disjunctive-source-candidate",&frozen)?,"body":frozen});body
    };
+   // The original donor and exact role map must still reopen before any
+   // held destination outcome is read. A withdrawn or changed source
+   // mechanism may not seed a new active competence.
+   if !source_rule_analogy::reopen_frozen(disposition,&body,donors,facts,current,budget)?{
+    if !budget.exhausted{disposition["actualOriginalDonorBehaviorIndependentlyReopened"]=json!(false);disposition["actualDiscoveryDisposition"]=json!("original-donor-no-longer-reopened");*checkpoint=Value::Null;}return Ok(None);
+   }
    // Candidate remains identical during renewed qualification. An
    // independent outcome may reject, never select another fit candidate.
    let qualification=if body.recurrence.is_some(){
@@ -401,6 +422,9 @@ fn discover(facts:&[Fact],fit:&[&Outcome<'_>],held:&[&Outcome<'_>],polarity:bool
  let source_receipts=relevant.iter().map(|f|f.expression.clone()).collect::<BTreeSet<_>>();
  let fit=seals(fit)?;let qualification=seals(held)?;
  let mut rule=Rule{body,identity:String::new(),supporting_roots,supporting_pins,source_receipts,fit_count:fit.len(),qualification_count:qualification.len(),modality_set:all.iter().map(|r|r.fact.lineage.modality).collect(),project:project.clone(),fit,qualification,cumulative_protected:vec![],cumulative_protected_pins:BTreeMap::new(),residual_evolution,induction_evidence};
+ if let Some(origin)=source_rule_analogy::origin(&rule){
+  let donor=origin.donor();rule.supporting_roots.extend(donor.supporting_roots.iter().cloned());rule.supporting_pins.extend(donor.supporting_pins.iter().cloned());rule.source_receipts.extend(donor.source_receipts.iter().cloned());
+ }
  rule.identity=rule_identity(&rule)?;if !structural_rule(&rule){return Ok(None);}
  Ok(Some(rule))
 }
@@ -455,7 +479,14 @@ fn learn(facts:&[Fact],target:&BTreeSet<Lineage>,project:&Option<String>,demand:
    let prior=slot.incumbent.as_ref().map(case_lineages).unwrap_or_default();
    let mechanism=slot.incumbent.as_ref().map(mechanism_key).transpose()?;
    let previous_failures=slot.counterexamples.iter().filter(|f|mechanism.as_deref()==Some(f.mechanism.as_str())).cloned().collect::<Vec<_>>();
-   let attempt=key("control.meaning.source-rule-attempt",&json!([project,signature,polarity,source_extent,previous_failures]))?;
+   // Source cohorts are computed from actual exact source identity, never
+   // destination held outcomes. Donors that saw any destination component
+   // cannot acquire independent analogy credit from this objective.
+   let mut transport_exclusion=target.clone();transport_exclusion.extend(eligible.iter().map(|r|r.fact.lineage.clone()));
+   let transport_exclusion=lineage_cohorts(facts.iter().map(|f|f.lineage.clone()).chain(transport_exclusion.iter().cloned())).into_iter().filter(|g|!g.is_disjoint(&transport_exclusion)).flatten().collect::<BTreeSet<_>>();
+   let donors=if slot.incumbent.is_none(){source_rule_analogy::independent_donors(bank,project,&signature,polarity,&transport_exclusion)}else{vec![]};
+   let mut attempt_basis=json!([project,signature,polarity,source_extent,previous_failures]);if !donors.is_empty(){attempt_basis.as_array_mut().unwrap().push(json!(donors.iter().map(|r|&r.identity).collect::<Vec<_>>()));}
+   let attempt=key("control.meaning.source-rule-attempt",&attempt_basis)?;
    let incumbent=if let Some(old)=slot.incumbent.as_ref(){
     if construction_qualification_lineages(old).is_subset(&separated){replay_rows(old,&rows,facts,current,budget)?}else{None}
    }else{None};
@@ -473,7 +504,7 @@ fn learn(facts:&[Fact],target:&BTreeSet<Lineage>,project:&Option<String>,demand:
    }else if slot.last_attempt!=attempt&&!(slot.induction_disposition["actualDiscoveryDisposition"]=="memory-frontier"&&slot.induction_disposition["actualMinimumFrontierMemoryBytes"].as_u64().unwrap_or(0)>max_bytes/3){
     let mut prior_for_partition=prior.clone();prior_for_partition.extend(previous_failures.iter().map(|f|f.case.lineage.clone()));
     if let Some((fit,held))=choose_partition(&rows,polarity,target,&prior_for_partition,budget)?{
-     if let Some(mut candidate)=discover(facts,&fit,&held,polarity,project,slot.incumbent.as_ref(),&mut slot.induction_checkpoint,&mut slot.induction_disposition,max_bytes/3,budget)?{
+     if let Some(mut candidate)=discover(facts,&fit,&held,polarity,project,slot.incumbent.as_ref(),&donors,current,&mut slot.induction_checkpoint,&mut slot.induction_disposition,max_bytes/3,budget)?{
       let fresh=held.iter().copied().filter(|row|prior_for_partition.iter().all(|source|independent(source,&row.fact.lineage))).collect::<Vec<_>>();
       // Reconstruct previous negative observations from exact originals.
       // A failure not currently recoverable forbids claiming replacement.

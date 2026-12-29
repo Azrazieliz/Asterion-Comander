@@ -4,6 +4,7 @@
 //! not arbitrary viewpoint/scale change. The source can support conditional
 //! formation, convergence, separation and model change, not physical impact.
 use super::*;
+use control_perception_core::source_plane_map::{PlaneMap,projective_support};
 use super::role_dynamics::{self,Endpoint};
 
 const VERSION:&str="asterion.control.native-original-relational-kinematics/1";
@@ -100,14 +101,19 @@ fn registration(a:&Pair,b:&Pair,index:&BTreeMap<Endpoint,Vec<(&SourceNodeContext
     let Ok(size)=serde_json::from_value::<[f64;2]>(r["actualOriginalRasterExtent"].clone())else{continue;};if size.iter().any(|x|!x.is_finite()||*x<=0.){continue;}
     for m in r["conditionalOriginalSourceImagePlaneRegistrationContext"]["actualConditionalImagePlaneRegistrationAlternatives"].as_array().into_iter().flatten(){
         if m["conditionalDistributedImagePlaneRegistrationSupported"]!=true||m["reservedSourcePatchesNotUsedInModelFit"]!=true{continue;}stop(c)?;if !charge(work,1){complete=false;break;}
-        let Ok(map)=serde_json::from_value::<[f64;6]>(m["conditionalOriginalSourceAffinePixelMap"].clone())else{continue;};let Some(error)=m["actualReservedMedianResidualPixels"].as_f64().filter(|v|v.is_finite()&&*v>=0.)else{continue;};if map.iter().any(|x|!x.is_finite()){continue;}
-        let mut p=[f64::INFINITY,f64::INFINITY,f64::NEG_INFINITY,f64::NEG_INFINITY];for x in [a.relative[0],a.relative[2]]{for y in [a.relative[1],a.relative[3]]{
-            let v=[(map[0]*x*size[0]+map[1]*y*size[1])/size[0],(map[3]*x*size[0]+map[4]*y*size[1])/size[1]];
-            for k in 0..2{p[k]=p[k].min(v[k]);p[k+2]=p[k+2].max(v[k]);}
-        }}
+        let Some(map)=PlaneMap::from_receipt(m,size)else{continue;};let Some(error)=m["actualReservedMedianResidualPixels"].as_f64().filter(|v|v.is_finite()&&*v>=0.)else{continue;};
+        let support=projective_support(m,&map);let mut p=if let Some(affine)=map.affine_coefficients(){
+            // The common affine translation genuinely cancels.
+            let mut p=[f64::INFINITY,f64::INFINITY,f64::NEG_INFINITY,f64::NEG_INFINITY];for x in [a.relative[0],a.relative[2]]{for y in [a.relative[1],a.relative[3]]{let v=[(affine[0]*x*size[0]+affine[1]*y*size[1])/size[0],(affine[3]*x*size[0]+affine[4]*y*size[1])/size[1]];for k in 0..2{p[k]=p[k].min(v[k]);p[k+2]=p[k+2].max(v[k]);}}}p
+        }else{
+            // A projective transformation couples translation and position
+            // through its denominator. Map each absolute guarded member
+            // inside independent held support; only then form the interval.
+            let (Some(first),Some(second))=(map.normalized_bounds(a.a.center,size,support.as_deref()),map.normalized_bounds(a.b.center,size,support.as_deref()))else{out.push(json!({"actualOriginalSharedImagePlaneRegistrationSourceContextId":n.id,"actualOriginalRegistrationModelDigest":fingerprint(m),"actualOriginalProjectiveHeldInlierSourceSupportHull":support,"actualEarlierGuardedOriginalRoleEndpointsOutsideProjectiveHeldSupport":true,"actualLaterRelativeProjectionCompatibleWithSharedImagePlaneMapWithinObservedResidualGuard":Value::Null,"actualRegistrationResidualGuardNotCompletePhysicalCameraModel":true}));refs.extend(n.source_facts.clone());continue;};relative(first,second)
+        };
         // Two independently guarded role positions contribute uncertainty.
         for k in 0..2{let guard=(6.*error+4.)/size[k];p[k]-=guard;p[k+2]+=guard;}if p.iter().any(|x|!x.is_finite()){continue;}
-        out.push(json!({"actualOriginalSharedImagePlaneRegistrationSourceContextId":n.id,"actualOriginalRegistrationModelDigest":fingerprint(m),"actualOriginalRegistrationSourceFactReferences":n.source_facts,"actualIndependentlySupportedOriginalSourceAffineMap":map,"actualOriginalRegistrationReservedMedianResidualPixels":error,"actualRelativeVectorTranslationTermCancelled":true,"actualPossibleLaterRelativeProjectedGuardUnderSharedImagePlaneMap":p,"actualObservedLaterOriginalRelativeGuard":b.relative,"actualLaterRelativeProjectionCompatibleWithSharedImagePlaneMapWithinObservedResidualGuard":compatible(p,b.relative),"actualRegistrationResidualGuardNotCompletePhysicalCameraModel":true}));refs.extend(n.source_facts.clone());
+        out.push(json!({"actualOriginalSharedImagePlaneRegistrationSourceContextId":n.id,"actualOriginalRegistrationModelDigest":fingerprint(m),"actualOriginalRegistrationSourceFactReferences":n.source_facts,"actualIndependentlySupportedOriginalSourceAffineMap":map.affine_coefficients(),"actualIndependentlySupportedOriginalSourceProjectiveMap":map.projective_coefficients(),"actualOriginalProjectiveHeldInlierSourceSupportHull":support,"actualAbsoluteGuardedMemberEndpointsTransformedBeforeRelativeVector":map.is_projective(),"actualOriginalRegistrationReservedMedianResidualPixels":error,"actualRelativeVectorTranslationTermCancelled":!map.is_projective(),"actualPossibleLaterRelativeProjectedGuardUnderSharedImagePlaneMap":p,"actualObservedLaterOriginalRelativeGuard":b.relative,"actualLaterRelativeProjectionCompatibleWithSharedImagePlaneMapWithinObservedResidualGuard":compatible(p,b.relative),"actualRegistrationResidualGuardNotCompletePhysicalCameraModel":true}));refs.extend(n.source_facts.clone());
     }
  }Ok((out,proof(refs),complete))
 }
@@ -134,7 +140,7 @@ fn transition(scene:&Scene,a:&Pair,b:&Pair,models:Vec<Value>,maps:Vec<Value>,map
  let d_a=distance(relative(a.a.center,b.a.center));let d_b=distance(relative(a.b.center,b.b.center));let differential=distance(relative(a.relative,b.relative));
  let relation=if b.distance[1]<a.distance[0]{"guarded-projected-relative-separation-decreased"}else if b.distance[0]>a.distance[1]{"guarded-projected-relative-separation-increased"}else{"relative-projected-separation-change-unresolved-within-guards"};
  let co_move=differential[1]<d_a[0].min(d_b[0])&&d_a[0]>0.&&d_b[0]>0.;
- let change=if maps.is_empty(){"no-independently-supported-shared-image-plane-registration"}else if maps.iter().any(|m|m["actualLaterRelativeProjectionCompatibleWithSharedImagePlaneMapWithinObservedResidualGuard"]==true){"relative-change-compatible-with-at-least-one-retained-registration"}else if map_complete{"relative-change-not-explained-by-retained-registrations-within-observed-residual-guards"}else{"registration-comparison-resource-deferred"};
+ let change=if maps.is_empty(){"no-independently-supported-shared-image-plane-registration"}else if maps.iter().any(|m|m["actualLaterRelativeProjectionCompatibleWithSharedImagePlaneMapWithinObservedResidualGuard"]==true){"relative-change-compatible-with-at-least-one-retained-registration"}else if maps.iter().any(|m|m["actualLaterRelativeProjectionCompatibleWithSharedImagePlaneMapWithinObservedResidualGuard"].is_null()){"registration-comparison-outside-original-held-source-support"}else if map_complete{"relative-change-not-explained-by-retained-registrations-within-observed-residual-guards"}else{"registration-comparison-resource-deferred"};
  let predicted=models.iter().filter(|m|m["actualHeldOriginalRelativeSampleGuardCompatible"]==true).collect::<Vec<_>>();let regime_changed=!predicted.is_empty()&&predicted.iter().all(|m|m["actualObservedLaterRelativeSourceGuardCompatible"]==false);
  let mut refs=a.refs.clone();refs.extend(b.refs.clone());refs.extend(map_refs);refs.extend(history_refs);refs.extend(before_refs);refs.extend(after_refs);refs.extend(a.a.links.iter().chain(&a.b.links).filter_map(|id|scene.relations.get(id)).flat_map(|r|r.source_facts.iter().cloned()));let refs=proof(refs);
  let id=fingerprint(&(wid,&a.a.component,&a.b.component,a.frame.ordinal,b.frame.ordinal,&a.frame.pin,&b.frame.pin,&a.a.ids,&a.b.ids,&b.a.ids,&b.b.ids));

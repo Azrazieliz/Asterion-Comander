@@ -8,7 +8,7 @@ struct Path { members:Vec<usize>,next:usize,checked:bool,dominated:bool,#[serde(
 #[derive(Clone,Debug,Serialize,Deserialize)]
 struct MatchFrame{at:usize,next:usize,bindings:BTreeMap<usize,String>}
 #[derive(Clone,Debug,Serialize,Deserialize)]
-struct MatchCursor{order:Vec<usize>,agenda:Vec<MatchFrame>}
+pub(super) struct MatchCursor{order:Vec<usize>,agenda:Vec<MatchFrame>}
 #[derive(Clone,Debug,Serialize,Deserialize)]
 struct Trial{body:RuleBody,case_at:usize,coverage:BTreeSet<usize>,matching:Option<MatchCursor>}
 #[derive(Clone,Debug,Serialize,Deserialize)]
@@ -28,11 +28,11 @@ fn open(prior:&Value,basis:&str)->Result<Option<State>,String>{
  let s:State=serde_json::from_value(prior["body"].clone()).map_err(|e|e.to_string())?;if !matches!(s.phase.as_str(),"branches"|"cover"){return Err("E_INTEGRITY: native induction frontier phase".into());}Ok(Some(s))
 }
 fn start(basis:String)->State{State{basis,seed_at:0,seed_started:false,queue:VecDeque::new(),seen_paths:BTreeSet::new(),seen_patterns:BTreeSet::new(),tested:0,trial:None,branches:vec![],phase:"branches".into(),covers:VecDeque::new(),seen_covers:BTreeSet::new(),best_cost:None,best:vec![],optimal_count:0}}
-fn init_match(body:&RuleBody,row:&Outcome<'_>)->Option<MatchCursor>{
+pub(super) fn init_match(body:&RuleBody,row:&Outcome<'_>)->Option<MatchCursor>{
  let signed=Ground{negative:body.head.negative,..ground(row.fact)};let b=bind(&body.head,&signed,&BTreeMap::new())?;let mut order=(0..body.body.len()).collect::<Vec<_>>();order.sort_by_key(|i|row.index.get(&(body.body[*i].signature.clone(),body.body[*i].negative)).map_or(0,Vec::len));
  Some(MatchCursor{order,agenda:vec![MatchFrame{at:0,next:0,bindings:b}]})
 }
-fn next_match(body:&RuleBody,row:&Outcome<'_>,state:&mut MatchCursor,budget:&mut Budget<'_>)->Result<Option<bool>,String>{
+pub(super) fn next_match(body:&RuleBody,row:&Outcome<'_>,state:&mut MatchCursor,budget:&mut Budget<'_>)->Result<Option<bool>,String>{
  while let Some(mut f)=state.agenda.pop(){if !budget.charge(1)?{state.agenda.push(f);return Ok(None);}if f.at==state.order.len(){return Ok(Some(true));}
   let idx=*state.order.get(f.at).ok_or("E_INTEGRITY: source induction premise order")?;let p=body.body.get(idx).ok_or("E_INTEGRITY: source induction premise index")?;
   let Some(candidate)=row.index.get(&(p.signature.clone(),p.negative)).and_then(|v|v.get(f.next))else{continue;};
@@ -42,7 +42,7 @@ fn next_match(body:&RuleBody,row:&Outcome<'_>,state:&mut MatchCursor,budget:&mut
 /// Compare anonymous graph programs modulo internal variable names.
 /// Source-specific term-order/hash changes cannot manufacture a second
 /// competing explanation or hide a real structural ambiguity.
-fn alpha_branch(a:&RuleBody,b:&RuleBody,budget:&mut Budget<'_>)->Result<Option<bool>,String>{
+pub(super) fn alpha_branch(a:&RuleBody,b:&RuleBody,budget:&mut Budget<'_>)->Result<Option<bool>,String>{
  if a.head!=b.head||a.body.len()!=b.body.len(){return Ok(Some(false));}
  let head=a.head.slots.iter().copied().collect::<BTreeSet<_>>();let base=head.iter().map(|i|(*i,*i)).collect::<BTreeMap<_,_>>();
  let mut order=(0..a.body.len()).collect::<Vec<_>>();order.sort_by_key(|i|b.body.iter().filter(|p|p.signature==a.body[*i].signature&&p.negative==a.body[*i].negative).count());
