@@ -460,6 +460,9 @@ int shown=0;
         if((outcome.meaningful()||"partial".equals(outcome.answerState())&&!outcome.suspended())&&result.opt("answer") instanceof String answer&&!answer.isBlank()&&
                 !exactProposal&&"none".equals(outcome.effect())&&!"completed".equals(rendered.state())&&
                 !result.has("hostObjectiveOutcome"))text=inertAnswer(answer);
+        JSONObject combinedAnswers=result.optJSONObject("answers");
+        if(outcome.objectiveComplete()&&!exactProposal&&"none".equals(outcome.effect())&&combinedAnswers!=null&&combinedAnswers.optJSONObject("actualCombinedOriginalScopeAnswerProof")!=null&&result.opt("answer") instanceof String full&&!full.isBlank())
+            text=inertAnswer(full);
         if(outcome.partiallyAnswered()&&!exactProposal&&outcome.required()>0&&outcome.fulfilled()<outcome.required()&&
                 !outcome.suspended()&&!text.isBlank())
             text+="\n\n"+outcome.fulfilled()+" of "+outcome.required()+" required parts established; the original objective is incomplete.";

@@ -347,13 +347,13 @@ fn admits_reconsideration(s:&Interaction,e:&Executive)->bool{
 pub(super) fn outcome(s:&mut Interaction,answer:&str,processing:&str)->Result<Value,String>{
     if s.phase=="deleted"{return Ok(json!({"schema":OUTCOME,"objectiveId":s.id,"phase":"deleted","processingState":"deleted","answerState":"none","fulfillmentState":"deleted","objectiveComplete":false,"meaningfulAnswerDelivered":false,"answerSha256":Value::Null,"originalSource":"","originalTextSha256":sha(""),"obligations":[],"effectState":"none","verifiedExternalEffect":false,"qualificationState":"unqualified","independentlyDemonstratedCompetence":false,"successfulTransferEstablished":false,"ownerSatisfactionEstablished":false,"externalEffectsAuthorityChanged":false}));}
     ensure(s)?;refresh(s)?;
-    let proof=local_proof_complete(s);let partial=actual_partial(&s.answers);
+    let proof=local_proof_complete(s);let partial=actual_partial(&s.answers);let combined=combined_scope_proof_valid(s,answer);
     let a=&s.answers;
     let source_evidence=substantive_evidence(a);
     // A pure blocked diagnostic or generic uncertainty string is delivered
     // as such, not counted as a meaningful answer to the original objective.
     let surface_available=!answer.trim().is_empty()&&s.phase=="done"&&!s.meaning.is_null()&&a.as_object().is_some_and(|v|!v.is_empty());
-    let useful=!answer.trim().is_empty()&&(proof||source_evidence)&&s.phase!="deleted";
+    let useful=!answer.trim().is_empty()&&(proof||combined||source_evidence)&&s.phase!="deleted";
     {let e=s.executive.as_mut().unwrap();let offset=e.active_scope.map_or(0,|scope|scope[0]);let _=apply_ledger(e,&s.answers,offset)?;apply_compound(e,&s.answers)?;}
     let e=s.executive.as_mut().unwrap();
     let required=e.obligations.iter().filter(|o|o.required).count();
@@ -363,7 +363,7 @@ pub(super) fn outcome(s:&mut Interaction,answer:&str,processing:&str)->Result<Va
         let pin=digest("control.actual-original-objective-result",&json!([s.meaning,s.answers,s.responses]))?;
         for o in e.obligations.iter_mut().filter(|o|o.required&&o.state!="conflicting"&&o.kind!="constraint"){o.state="fulfilled".into();if !o.evidence_digests.contains(&pin){o.evidence_digests.push(pin.clone());}}
     }
-    let complete=s.phase=="done"&&!partial&&required>0&&e.obligations.iter().filter(|o|o.required).all(|o|o.state=="fulfilled")&&e.active_scope.is_none();
+    let complete=s.phase=="done"&&(!partial||combined)&&required>0&&e.obligations.iter().filter(|o|o.required).all(|o|o.state=="fulfilled")&&e.active_scope.is_none();
     let fulfillment=if s.phase=="deleted"{"deleted"}else if s.phase=="awaiting-action"{"awaiting-action"}else if !matches!(s.phase.as_str(),"done"|"blocked"){"in-progress"}else if complete{"complete"}else if useful||e.obligations.iter().any(|o|o.required&&o.state=="fulfilled"){"partial"}else{"unresolved"};
     let effect=if s.phase=="awaiting-action"||s.plan.is_object()&&s.plan["kind"].is_string(){"planned"}else{"none"};
     let answer_state=if useful{if complete{"meaningful"}else{"partial"}}else if surface_available{"partial"}else{"none"};
@@ -629,6 +629,54 @@ fn consider_source_alternative(s:&mut Interaction,grant:&Value)->Result<bool,Str
     s.phase="parse-native".into();s.pending=None;s.blocker=Value::Null;s.response_meanings.clear();s.response_index=0;
     Ok(true)
 }
+#[derive(Clone)]
+struct ScopeSurface{span:[usize;2],text:String,pins:BTreeSet<String>,producer_row_digest:String}
+/// Native source answers may contain several proof rows and an explanatory
+/// whole response. Isolate only exact qualified original role surfaces,
+/// never copy every sentence of a partial earlier candidate into a new one.
+fn exact_source_surfaces(a:&Value,text:&str,source:&str,responses:&[Value])->Vec<ScopeSurface>{
+    let Some(l)=ledger(a).filter(|l|l["actualOriginalObjectiveSource"]==source&&l["actualOriginalObjectiveSha256"]==sha(text))else{return vec![];};
+    let Some(outcomes)=l["actualOriginalSourceObligationOutcomes"].as_array()else{return vec![];};
+    let mut result=vec![];
+    let reading=&a["actualNativeUnifiedSceneOrdinaryReasoning"]["actualIndependentSourceObligationAnswers"];
+    for row in outcomes{
+        let Some([start,end])=bounds(text,&row["originalSpan"])else{continue;};let raw=&text[start..end];
+        if row["originalClauseSha256"]!=sha(raw)||row["state"]!="fulfilled"||outcomes.iter().any(|r|r["originalSpan"]==row["originalSpan"]&&r["state"]!="fulfilled"){continue;}
+        let pins=row["originalEvidenceDigests"].as_array().into_iter().flatten().filter_map(Value::as_str).filter(|v|v.len()==64&&v.bytes().all(|b|b.is_ascii_hexdigit())).map(str::to_owned).collect::<BTreeSet<_>>();
+        let Ok(producer_row_digest)=digest("control.combined-native-source-outcome-row",row)else{continue;};if pins.is_empty(){continue;}
+        let mut surfaces=BTreeSet::new();
+        for i in row["proofRowIndices"].as_array().into_iter().flatten().filter_map(Value::as_u64).filter_map(|v|usize::try_from(v).ok()){
+            let Some(proof)=reading.as_array().and_then(|r|r.get(i))else{continue;};
+            if bounds(text,&proof["actualOriginalObjectiveSpan"])!=Some([start,end])||proof["actualOriginalObjectiveClause"]!=raw||proof["actualOriginalObjectiveClauseSha256"]!=sha(raw)||!matches!(proof["actualSourceObligationState"].as_str(),Some("source-qualified"|"conditional-source-joint-binding")){continue;}
+            if let Some(surface)=proof["answerText"].as_str().filter(|v|!v.trim().is_empty()){surfaces.insert(surface.to_owned());}
+        }
+        let observed=&a["actualNativeObservedSourceFieldProof"];
+        if outcomes.len()==1&&[start,end]==[0,text.len()]&&observed["schema"]=="asterion.control.native-observed-source-field-proof/1"&&observed["originalQuestionSource"]==source&&observed["originalQuestionSha256"]==sha(text)&&observed["actualFullOriginalReadInterpretationEstablished"]==true&&digest("control.exact-observed-source-field-proof",observed).is_ok_and(|d|pins.contains(&d)){
+            for r in responses{if r["basis"]=="exact-native-observed-source-role-proof"{if let Some(v)=r["text"].as_str().filter(|v|!v.trim().is_empty()){surfaces.insert(v.to_owned());}}}
+        }
+        if !surfaces.is_empty(){result.push(ScopeSurface{span:[start,end],text:surfaces.into_iter().collect::<Vec<_>>().join("\n"),pins,producer_row_digest});}
+    }
+    result
+}
+fn response_surface(responses:&[Value],text:&str)->Option<Value>{
+    for(i,response)in responses.iter().enumerate(){if let Some(full)=response["text"].as_str(){if let Some(start)=full.find(text){return Some(json!({"responseOrdinal":i,"exactResponseByteSpan":[start,start+text.len()],"actualDeliveredSurfaceSha256":sha(text)}));}}}None
+}
+fn combined_scope_proof_valid(s:&Interaction,answer:&str)->bool{
+ if s.phase!="done"||!s.plan.is_null()||!s.capability_plans.is_null()||s.answers["nativePublicationWork"].is_object(){return false;}
+ let Some(e)=&s.executive else{return false;};let record=&s.answers["actualCombinedOriginalScopeAnswerProof"];let body=&record["body"];
+ if e.active_scope.is_some()||body["schema"]!="asterion.control.combined-original-source-answer-proof/1"||body["originalSource"]!=s.source||body["originalTextSha256"]!=sha(&s.text)||body["externalEffectsAuthorized"]!=false||digest("control.combined-original-source-answer-proof",body).ok().as_deref()!=record["digest"].as_str(){return false;}
+ let Some(rows)=body["fulfilledOriginalObligationSurfaces"].as_array()else{return false;};
+ let required=e.obligations.iter().filter(|r|r.required).collect::<Vec<_>>();if required.len()<2||rows.len()!=required.len(){return false;}
+ let inputs=evidence_contributions(s);let mut producer_digests=BTreeSet::new();
+ for input in inputs{if let Some(l)=ledger(input).filter(|l|l["actualOriginalObjectiveSource"]==s.source&&l["actualOriginalObjectiveSha256"]==sha(&s.text)){for row in l["actualOriginalSourceObligationOutcomes"].as_array().into_iter().flatten(){if row["state"]=="fulfilled"{if let Ok(pin)=digest("control.combined-native-source-outcome-row",row){producer_digests.insert(pin);}}}}}
+ required.iter().all(|o|{
+    let matching=rows.iter().filter(|r|r["obligationId"]==o.id).collect::<Vec<_>>();let [row]=matching.as_slice()else{return false;};
+    if o.state!="fulfilled"||row["originalSpan"]!=json!(o.original_span)||row["originalClauseSha256"]!=o.original_clause_sha256||row["nativeProducerRowDigest"].as_str().is_none_or(|v|!producer_digests.contains(v)){return false;}
+    let pins=row["originalEvidenceDigests"].as_array().into_iter().flatten().filter_map(Value::as_str).collect::<Vec<_>>();if pins.is_empty()||!pins.iter().all(|p|o.evidence_digests.iter().any(|v|v.as_str()==*p)){return false;}
+    let surface=&row["actualDeliveredSurface"];let Some(text)=surface["responseOrdinal"].as_u64().and_then(|v|usize::try_from(v).ok()).and_then(|i|s.responses.get(i)).and_then(|r|r["text"].as_str())else{return false;};
+    bounds(text,&surface["exactResponseByteSpan"]).and_then(|[start,end]|text.get(start..end)).is_some_and(|v|surface["actualDeliveredSurfaceSha256"]==sha(v)&&answer.contains(v))
+ })
+}
 fn settle_source_alternatives(s:&mut Interaction)->Result<(),String>{
     let current_proof=local_proof_complete(s);
     let Some(e)=s.executive.as_mut()else{return Ok(());};
@@ -652,19 +700,47 @@ fn settle_source_alternatives(s:&mut Interaction)->Result<(),String>{
     }
     let e=s.executive.as_mut().unwrap();
     let current_spans=ledger(&s.answers).filter(|l|l["actualOriginalObjectiveSource"]==s.source&&l["actualOriginalObjectiveSha256"]==sha(&s.text)).into_iter().flat_map(|l|l["actualOriginalSourceObligationOutcomes"].as_array().into_iter().flatten()).filter(|row|row["state"]=="fulfilled"&&row["originalEvidenceDigests"].as_array().is_some_and(|p|!p.is_empty())).filter_map(|row|bounds(&s.text,&row["originalSpan"])).collect::<Vec<_>>();
-    let mut seen=s.responses.iter().filter_map(|r|r["text"].as_str().map(str::to_owned)).collect::<BTreeSet<_>>();
-    let mut responses=Vec::new();
+    let mut surfaces=exact_source_surfaces(&s.answers,&s.text,&s.source,&s.responses);
+    let mut occupied=current_spans;let mut previous_exact=vec![];let mut fallback=vec![];
     for row in &prior{
+        if row["actualOriginalSource"]!=s.source||row["actualOriginalScopeSha256"]!=sha(&s.text){continue;}
         let earlier=&row["answers"];let supported=row["actualLocalProofComplete"]==true||substantive_evidence(earlier);if !supported{continue;}
-        // Preserve separate proven original roles. An earlier ungrounded
-        // answer, or one superseded for the same scope, belongs in the
-        // evidence record rather than a contradictory user-facing concatenation.
-        let disjoint=ledger(earlier).filter(|l|l["actualOriginalObjectiveSource"]==s.source&&l["actualOriginalObjectiveSha256"]==sha(&s.text)).into_iter().flat_map(|l|l["actualOriginalSourceObligationOutcomes"].as_array().into_iter().flatten()).filter(|r|r["state"]=="fulfilled"&&r["originalEvidenceDigests"].as_array().is_some_and(|p|!p.is_empty())).filter_map(|r|bounds(&s.text,&r["originalSpan"])).any(|[a,b]|!current_spans.is_empty()&&current_spans.iter().all(|[x,y]|b<=*x||*y<=a));
-        if current_supported&&!disjoint{continue;}
-        for response in row["responses"].as_array().into_iter().flatten(){if response["text"].as_str().is_some_and(|text|!text.trim().is_empty()&&seen.insert(text.into())){responses.push(response.clone());}}
+        let local_responses=row["responses"].as_array().map(Vec::as_slice).unwrap_or(&[]);
+        for surface in exact_source_surfaces(earlier,&s.text,&s.source,local_responses){
+            let[a,b]=surface.span;if occupied.iter().any(|[x,y]|a<*y&&*x<b){continue;}
+            occupied.push(surface.span);previous_exact.push(surface);
+        }
+        if !current_supported&&fallback.is_empty(){fallback.extend(local_responses.iter().filter(|r|r["text"].as_str().is_some_and(|v|!v.trim().is_empty())).cloned());}
     }
-    if current_supported||responses.is_empty()||s.phase=="awaiting-action"{responses.append(&mut s.responses);}
-    s.responses=responses;
+    if !current_supported&&s.responses.is_empty(){s.responses=fallback;}
+    surfaces.extend(previous_exact);surfaces.sort_by_key(|r|r.span);
+    for surface in &surfaces{
+        if response_surface(&s.responses,&surface.text).is_none(){s.responses.push(json!({"text":surface.text,"basis":"exact-original-source-obligation-surface-composition"}));}
+    }
+    // A genuinely combined source result requires an original proof row
+    // and an actual delivered surface for *every* distinct required role,
+    // not merely a flag from an earlier partially understood objective.
+    let mut combined=Value::Null;
+    if scope.is_none()&&!unresolved_conflict&&s.phase=="done"&&s.plan.is_null()&&s.capability_plans.is_null(){
+        let required=e.obligations.iter().filter(|o|o.required).collect::<Vec<_>>();
+        let mut delivered=Vec::new();
+        if required.len()>1{
+            for o in &required{
+                if o.state!="fulfilled"{continue;}
+                let Some(surface)=surfaces.iter().find(|r|{
+                    let[a,b]=r.span;let contained=a<=o.original_span[0]&&o.original_span[1]<=b;
+                    contained&&(r.span==o.original_span||required.iter().filter(|x|a<=x.original_span[0]&&x.original_span[1]<=b).count()==1)&&r.pins.iter().all(|p|o.evidence_digests.contains(p))
+                })else{continue;};
+                if let Some(actual)=response_surface(&s.responses,&surface.text){
+                    delivered.push(json!({"obligationId":o.id,"originalSpan":o.original_span,"originalClauseSha256":o.original_clause_sha256,"originalEvidenceDigests":surface.pins,"nativeProducerRowDigest":surface.producer_row_digest,"actualDeliveredSurface":actual}));
+                }
+            }
+            if delivered.len()==required.len(){
+                let body=json!({"schema":"asterion.control.combined-original-source-answer-proof/1","originalSource":s.source,"originalTextSha256":sha(&s.text),"fulfilledOriginalObligationSurfaces":delivered,"externalEffectsAuthorized":false});
+                combined=json!({"digest":digest("control.combined-original-source-answer-proof",&body)?,"body":body});
+            }
+        }
+    }
     // Keep every original local result distinct. A partially answered local
     // candidate cannot invalidate a separately qualified other obligation,
     // nor may it be silently promoted to a complete source interpretation.
@@ -675,6 +751,7 @@ fn settle_source_alternatives(s:&mut Interaction)->Result<(),String>{
     // normal downstream proof/presentation consumers, along with exact
     // earlier competing evidence and all unresolved original obligations.
     if !s.answers.is_object(){s.answers=json!({});}
+    if combined.is_object(){s.answers["actualCombinedOriginalScopeAnswerProof"]=combined;}
     s.answers["actualOriginalObjectiveSource"]=json!(e.original_source);
     s.answers["actualOriginalObjectiveSha256"]=json!(sha(&s.text));
     s.answers["actualPriorOriginalSourceContributions"]=json!(prior);
