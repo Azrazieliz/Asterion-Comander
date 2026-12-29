@@ -326,6 +326,73 @@ pub fn learn(model:&StructureModel,language_model:&Value,observations:&[Value],m
     }
     let exact=selected.iter().all(|row|row["exact"]==true);bank.independent_selection=json!({"results":selected,"exactWithinSuppliedObservations":exact,"selectionParametersUpdated":false,"generalUnderstandingQualified":false,"activationAuthorized":false});bank.revision=hash(&serde_json::to_vec(&bank).map_err(|e|e.to_string())?);Ok(bank)
 }
+/// A learned event template has explicit native event-role atoms; these
+/// are productive semantic bindings rather than a fixed argument-index
+/// convention. They can identify arbitrary original role variables,
+/// including several interrogatives, through a fully transported original
+/// structural role inventory. The original source event identity and
+/// independently witnessed tense remain part of the resulting query.
+pub fn transported_event_predicate_slot(frame:&Frame,slot:&Slot)->bool{
+ if !slot.path.is_empty()||slot.category!="utterance"{return false;}
+ let Some(pointer)=slot.pointer.strip_prefix("/atoms/")else{return false;};let Some((index,tail))=pointer.split_once('/')else{return false;};let Some(index)=index.parse::<usize>().ok()else{return false;};
+ tail=="arguments/1"&&frame.template["atoms"].get(index).is_some_and(|atom|atom["predicate"]=="event_relation")
+}
+fn transported_event_frame(frame:&Frame,predicate:&Value,mapped_roles:&BTreeMap<String,Value>,operator:&Value)->Result<Option<Value>>{
+ let event_scope=&operator["actualOriginalScopedEvent"];let role_names=&operator["actualNativeEventTargetRoles"];
+ if operator["act"]!="query"||frame.template["act"]!="query"||!frame.question||!event_scope.is_object()||!role_names.is_object()||frame.polarity!=operator["negative"].as_bool().unwrap_or(false)||!predicate.is_string()||!frame.template.as_object().is_some_and(|o|o.keys().all(|k|matches!(k.as_str(),"act"|"atoms"|"coordination"|"excludedBinding")))||!frame.template["coordination"].is_null()&&frame.template["coordination"]!="conjunction"||frame.template["excludedBinding"]!=operator["excludedBinding"]{return Ok(None);}
+ let roles=role_names.as_object().unwrap();if roles.len()!=mapped_roles.len()||roles.keys().any(|k|!mapped_roles.contains_key(k)){return Ok(None);}
+ let mut by_native=BTreeMap::<String,String>::new();for(key,role)in roles{let Some(role)=role.as_str().filter(|v|!v.is_empty())else{return Ok(None);};if by_native.insert(role.into(),key.clone()).is_some(){return Ok(None);}}
+ let Some(atoms)=frame.template["atoms"].as_array()else{return Ok(None);};let relation=atoms.iter().filter(|a|a["predicate"]=="event_relation").collect::<Vec<_>>();let [relation]=relation.as_slice()else{return Ok(None);};
+ let Some(event_var)=relation["arguments"][0]["var"].as_str().filter(|v|!v.is_empty())else{return Ok(None);};let original_event=&relation["arguments"][0];let target_event=&event_scope["event"];if target_event["var"].as_str().is_none_or(|v|v.is_empty())||relation["negative"]!=frame.polarity{return Ok(None);}
+ let requested_tense=event_scope["grammaticalTense"].as_str().unwrap_or("");if !matches!(requested_tense,"present"|"past"|"future"){return Ok(None);}let tense_atoms=atoms.iter().filter(|v|v["predicate"]=="event_grammatical_tense").collect::<Vec<_>>();let [tense]=tense_atoms.as_slice()else{return Ok(None);};if tense["arguments"][0]!=*original_event||tense["arguments"][1]!=requested_tense||tense["negative"]!=false{return Ok(None);}
+ let mut substitutions=BTreeMap::from([(event_var.to_owned(),target_event.clone())]);let mut event_roles=BTreeSet::<String>::new();let mut consumed=BTreeSet::<String>::new();let mut bindings=Vec::<Value>::new();
+ for atom in atoms.iter().filter(|a|a["predicate"]=="event_argument"){
+  if atom["arguments"][0]!=*original_event||atom["negative"]!=false{return Ok(None);}let Some(role)=atom["arguments"][1].as_str()else{return Ok(None);};let Some(key)=by_native.get(role)else{return Ok(None);};if !event_roles.insert(role.into()){return Ok(None);}let value=&mapped_roles[key];let actual=&atom["arguments"][2];
+  if actual.get("$structuralRole").is_some(){continue;}
+  if let Some(var)=actual["var"].as_str(){if var==event_var||substitutions.insert(var.into(),value.clone()).is_some_and(|old|old!=*value){return Ok(None);}consumed.insert(key.clone());bindings.push(json!({"actualAcquiredSemanticQueryVariable":var,"actualExactTransportedRole":key,"actualExplicitNativeEventRole":role,"actualTransportedRoleValue":value,"actualRoleVariableDerivation":"original-event-argument-slot"}));}
+  else if actual==value{consumed.insert(key.clone());}else{return Ok(None);}
+ }
+ if event_roles.len()!=by_native.len(){return Ok(None);}
+ fn variables(v:&Value,out:&mut BTreeSet<String>){match v{Value::Object(o)=>{if o.len()==1&&o.get("var").and_then(Value::as_str).is_some(){if let Some(name)=o.get("var").and_then(Value::as_str){out.insert(name.into());}}else{for v in o.values(){variables(v,out);}}},Value::Array(a)=>for v in a{variables(v,out);},_=>{}}}
+ let mut reserved=BTreeSet::new();for value in mapped_roles.values(){variables(value,&mut reserved);}if reserved.contains(target_event["var"].as_str().unwrap_or("")){return Ok(None);}variables(target_event,&mut reserved);
+ let mut donor_vars=BTreeSet::new();variables(&frame.template,&mut donor_vars);let mut latent=Vec::new();let mut next=0u64;
+ for var in donor_vars{if substitutions.contains_key(&var){continue;}let name=loop{let name=format!("__acquired_event_latent_{next}");next=next.checked_add(1).ok_or("E_RESOURCE: native event variable identity")?;if reserved.insert(name.clone()){break name;}};substitutions.insert(var.clone(),json!({"var":name}));latent.push(json!({"actualOriginalDonorVariable":var,"actualDistinctLatentQueryVariable":name,"actualNotOwnerAnswerVariable":true}));}
+ // Simultaneous substitution: do not accidentally rewrite a newly
+ // transported answer variable that happens to share a donor's name.
+ fn substitute(v:&mut Value,bindings:&BTreeMap<String,Value>){match v{Value::Object(o)=>{if o.len()==1{if let Some(var)=o.get("var").and_then(Value::as_str){if let Some(value)=bindings.get(var){*v=value.clone();return;}}}for v in o.values_mut(){substitute(v,bindings);}},Value::Array(a)=>for v in a{substitute(v,bindings);},_=>{}}}
+ let mut meaning=frame.template.clone();substitute(&mut meaning,&substitutions);let mut predicate_slots=0;
+ for slot in &frame.slots{
+  let (key,value)=if transported_event_predicate_slot(frame,slot){predicate_slots+=1;("$event-predicate".to_owned(),predicate.clone())}
+   else{if slot.path.is_empty(){return Ok(None);}let key=if let Some(pointer)=slot.pointer.strip_prefix("/atoms/").and_then(|v|v.split_once('/')).filter(|(_,part)|*part=="arguments/2"){
+      let Some(index)=pointer.0.parse::<usize>().ok()else{return Ok(None);};if atoms.get(index).is_some_and(|a|a["predicate"]=="event_argument"){
+       let Some(role)=atoms[index]["arguments"][1].as_str()else{return Ok(None);};let Some(key)=by_native.get(role)else{return Ok(None);};
+       let base=key.split('[').next().unwrap_or(key);if slot.path.len()!=1||slot.path[0].direction!="down"||slot.path[0].relation!=base{return Ok(None);}key.clone()
+      }else if slot.path.len()==1&&slot.path[0].direction=="down"{slot.path[0].relation.clone()}else{slot.path.iter().map(|edge|format!("{}:{}",edge.direction,edge.relation)).collect::<Vec<_>>().join("/")}
+     }else if slot.path.len()==1&&slot.path[0].direction=="down"{slot.path[0].relation.clone()}else{slot.path.iter().map(|edge|format!("{}:{}",edge.direction,edge.relation)).collect::<Vec<_>>().join("/")};
+     let Some(value)=mapped_roles.get(&key)else{return Ok(None);};consumed.insert(key.clone());(key,value.clone())};
+  // A queried role value is a logical variable, not a concrete value of a
+  // donor's observed lexical type. It may fill the exact transported
+  // native event role in a read-only query, without inventing a type or
+  // asserting a new value.
+  let is_variable=value.as_object().is_some_and(|v|v.len()==1&&v.get("var").is_some_and(Value::is_string));
+  if value_type(&value)!=slot.original_type&&(!is_variable||key=="$event-predicate"){return Ok(None);}let Some(place)=meaning.pointer_mut(&slot.pointer)else{return Ok(None);};*place=value.clone();bindings.push(json!({"actualAcquiredSemanticPointer":slot.pointer,"actualExactTransportedRole":key,"actualTransportedRoleValue":value,"actualOriginalFrameDependencyPath":slot.path}));
+ }
+ if predicate_slots!=1||consumed.len()!=mapped_roles.len(){return Ok(None);}let Some(realized)=meaning["atoms"].as_array()else{return Ok(None);};
+ let mut resolved_roles=BTreeMap::<String,Value>::new();let mut exact_relation=0;let mut exact_tense=0;
+ for atom in realized{
+  if !atom["predicate"].is_string()||!atom["arguments"].is_array(){return Ok(None);}
+  match atom["predicate"].as_str().unwrap_or(""){
+   "event_relation"=>{if atom["arguments"][0]!=*target_event||atom["arguments"][1]!=*predicate||atom["negative"]!=frame.polarity{return Ok(None);}exact_relation+=1;}
+   "event_grammatical_tense"=>{if atom["arguments"][0]!=*target_event||atom["arguments"][1]!=requested_tense||atom["negative"]!=false{return Ok(None);}exact_tense+=1;}
+   "event_argument"=>{let Some(role)=atom["arguments"][1].as_str()else{return Ok(None);};if atom["arguments"][0]!=*target_event||atom["negative"]!=false||resolved_roles.insert(role.into(),atom["arguments"][2].clone()).is_some(){return Ok(None);}}
+   "event_source_statement"=>return Ok(None), // no copying donor source testimony into another event
+   "event_grammatical_form"=>{if atom["arguments"][0]!=*target_event||atom["negative"]!=false||atom["arguments"][1]["kind"]!="simple-finite-indicative"{return Ok(None);}}
+   _=>{if atom["negative"]!=false{return Ok(None);}} // no fabricated distribution of source event negation
+  }
+ }
+ if exact_relation!=1||exact_tense!=1||resolved_roles.len()!=by_native.len()||by_native.iter().any(|(role,key)|resolved_roles.get(role)!=mapped_roles.get(key)){return Ok(None);}
+ Ok(Some(json!({"schema":"asterion.control.transported-acquired-semantic-frame/1","meaning":meaning,"actualAcquiredFrameIdentity":frame.id,"actualRoleBindings":bindings,"actualOriginalRoleInventoryCompletelyRepresented":true,"actualOriginalQueryOperatorPreserved":true,"actualNativeEventRoleInventory":resolved_roles,"actualOriginalEventIdentityPreserved":target_event,"actualOriginalGenericEventTensePreserved":requested_tense,"actualOriginalEventPolarityPreserved":frame.polarity,"actualEventInternalVariableNotOwnerAnswerRole":true,"actualAcquiredLatentVariableRenamings":latent,"actualSourceSpecificGrammaticalFormNotEquated":true,"actualSourceFrameRoots":frame.source_roots,"actualSourceFrameWorks":frame.source_works,"actualForeignOriginalSourceTextNotReconstructed":true,"actualSemanticIdentityIndependentlyEstablished":false,"externalEffectsAuthorized":false})))
+}
 /// Instantiate an acquired native read-only semantic construction from a
 /// completely transported grammatical role inventory. Original foreign role
 /// values remain original values, not substituted source text. The caller
@@ -333,6 +400,7 @@ pub fn learn(model:&StructureModel,language_model:&Value,observations:&[Value],m
 /// mapping. This routine verifies only structural completeness, including
 /// original query operator and every literal/variable-bearing role.
 pub fn instantiate_transported_read_only_frame(frame:&Frame,predicate:&Value,mapped_roles:&BTreeMap<String,Value>,original_operator:&Value)->Result<Option<Value>>{
+ if original_operator["actualOriginalScopedEvent"].is_object(){return transported_event_frame(frame,predicate,mapped_roles,original_operator);}
  let act=original_operator["act"].as_str().unwrap_or("");if !matches!(act,"query"|"count-query"|"alternative-query")||frame.template["act"]!=act||!frame.question{return Ok(None);}
  if frame.polarity!=original_operator["negative"].as_bool().unwrap_or(false)||!frame.template.as_object().is_some_and(|o|o.keys().all(|k|matches!(k.as_str(),"act"|"atoms"|"coordination"|"excludedBinding"))){return Ok(None);}
  if !frame.template["coordination"].is_null()&&frame.template["coordination"]!="conjunction"||frame.template["excludedBinding"]!=original_operator["excludedBinding"]{return Ok(None);}
