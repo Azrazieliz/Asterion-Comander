@@ -85,17 +85,20 @@ fn stop_or_affricate(phone:Phone)->bool{use Phone::*;matches!(phone,P|T|K|B|D|G|
 /// Recursive harmonics avoid a trigonometric call per partial. A
 /// differentiated, spectrally tilted pulse has a quieter opening and a
 /// stronger rapid closure rather than the old stationary sawtooth buzz.
-fn glottal_excitation(phase:f64,pitch:f64,sr:f64,open:f64)->f64{
+pub(super) fn glottal_excitation_pair(phase:f64,pitch:f64,sr:f64,open:f64,source:Option<super::source_articulatory::ExcitationGains>)->(f64,f64){
     let harmonics=((sr*0.43/pitch).floor()as usize).min(64);
     let(step_s,step_c)=(2.*PI*phase).sin_cos();let(delay_s,delay_c)=(2.*PI*open).sin_cos();
-    let(mut ss,mut cc)=(step_s,step_c);let(mut ds,mut dc)=(delay_s,delay_c);let mut sum=0.;
+    let(mut ss,mut cc)=(step_s,step_c);let(mut ds,mut dc)=(delay_s,delay_c);let mut sum=0.;let mut adjustment=0.;
     for h in 1..=harmonics {let f=h as f64;let frequency=f*pitch;
-        // Two phase-related flow changes with differentiated spectral decay.
+        // One new shared oscillator, not two waveform clocks or a replay.
+        // The independently selected phase-free source operator changes
+        // only measured relative harmonic amplitudes in the source branch.
         let open_wave=ss*dc-cc*ds;let tilt=(1.+(frequency/2900.).powi(2)).sqrt();
-        let weight=1./(f*tilt);sum+=(ss-0.42*open_wave)*weight;
+        let weight=1./(f*tilt);let contribution=(ss-0.42*open_wave)*weight;sum+=contribution;
+        if let Some(gain)=source.as_ref().and_then(|g|g.get(h-1)){adjustment+=contribution*(*gain-1.);}
         (ss,cc)=(ss*step_c+cc*step_s,cc*step_c-ss*step_s);
         (ds,dc)=(ds*delay_c+dc*delay_s,dc*delay_c-ds*delay_s);
-    }sum*0.88
+    }(sum*0.88,(sum+adjustment)*0.88)
 }
 #[derive(Debug)]
 pub struct Synthesizer {
@@ -282,7 +285,7 @@ impl Synthesizer {
         if self.position!=0||self.sample_rate()!=16000{return Err("E_SOURCE_ARTICULATION: original 16kHz spectral coordinates and initial speech clock required".into());}
         let (stream,receipt)=model.stream(&self.plan,memory)?;self.source_articulation=Some(stream);Ok(receipt)
     }
-    pub fn acoustic_mechanism_revision(&self)->&'static str{if self.source_articulation.is_some(){"native-source-acquired-articulatory-stream/1"}else{"native-articulatory-source-filter-phrase-continuity/2"}}
+    pub fn acoustic_mechanism_revision(&self)->&'static str{if self.source_articulation.as_ref().is_some_and(|stream|stream.has_excitation()){"native-source-acquired-articulatory-excitation-stream/2"}else if self.source_articulation.is_some(){"native-source-acquired-articulatory-stream/1"}else{"native-articulatory-source-filter-phrase-continuity/2"}}
     pub fn plan(&self)->&PronunciationPlan{&self.plan}
     pub fn total_samples(&self)->u64{self.total_samples}
     pub fn generated_samples(&self)->u64{self.position}
@@ -364,7 +367,7 @@ impl Synthesizer {
         let cycle_variation=1.+0.002*(2.*PI*self.position as f64/sr*2.7).sin();
         self.phase=(self.phase+pitch*cycle_variation/sr).fract();
         let emphasis=(unit.pitch_scale-0.99).clamp(-0.2,0.22);
-        let voiced=glottal_excitation(self.phase,pitch,sr,(0.62-0.20*emphasis).clamp(0.54,0.69));
+        let excitation_gains=self.source_articulation.as_ref().and_then(|stream|stream.excitation_gains(index,t));let(voiced,source_voiced)=glottal_excitation_pair(self.phase,pitch,sr,(0.62-0.20*emphasis).clamp(0.54,0.69),excitation_gains);
         self.noise^=self.noise<<13;self.noise^=self.noise>>7;self.noise^=self.noise<<17;
         let noise=(self.noise as u32 as f64/u32::MAX as f64)*2.0-1.0;
         let high_noise=noise-self.noise_previous;self.noise_previous=noise;
@@ -400,7 +403,7 @@ impl Synthesizer {
         // Soft limiting avoids discontinuous clipping when consonant bursts
         // overlap a decaying vowel formant.
         let neutral=((radiation*1.48+direct_noise)*self.options.amplitude*envelope).tanh();
-        if let Some(stream)=&mut self.source_articulation{stream.sample(index,t,offset,voiced,noise,neutral,envelope*self.options.amplitude)}else{neutral}
+        if let Some(stream)=&mut self.source_articulation{stream.sample(index,t,offset,source_voiced,noise,neutral,envelope*self.options.amplitude)}else{neutral}
     }
 }
 

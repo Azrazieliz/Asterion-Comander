@@ -187,8 +187,8 @@ fn replay(s:&mut Interaction,row:&Value,witness:&Value,grant:&Value,cancel:&Atom
  let mut roots=row["sourceRoots"].as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_owned).collect::<BTreeSet<_>>();roots.extend(projection_roots);
   s.time=decode(&question["originalTime"],"original hypothetical query time")?;
   s.meaning=json!({"act":"counterfactual-query","atoms":query_atoms,"assumptions":assumptions,"originalSourceAssumptions":original_assumptions,"qualifiedIsolatedAssumptionRoleProjections":projection_receipts,"retract":[],"replaceOpposites":true,"composition":"asterion.control.conversational-scenario/1","scenarioSource":s.source,"scenarioSourceEvidence":{"originalAssumptionEvidence":witness["conditional"],"querySourceEvidence":{"priorQuerySource":question["originalSource"],"priorQuestionText":question["originalText"],"queryIdentity":identity},"originalQueryPreserved":true},"queryExcluded":query["excludedBinding"],"selectedIntentIdentity":identity,"contextualResumeWitness":witness,"sourceRoots":roots,"factualContextUnmodified":true,"externalEffectsAuthorized":false});
-  let affected=discourse_purpose::hypothetical_purposes(s,&assumptions,&[]).into_iter().filter(|r|r["queryIdentity"]!=identity).take(5).collect::<Vec<_>>();
- if !affected.is_empty(){s.meaning["conversationPurposes"]=json!(affected);}
+  let mut coverage=discourse_purpose::hypothetical_purpose_plan(s,&assumptions,&[]);let affected=coverage["actualAffectedOriginalReadOnlyPurposes"].as_array().into_iter().flatten().filter(|r|r["queryIdentity"]!=identity).cloned().collect::<Vec<_>>();
+ if !affected.is_empty(){s.meaning["conversationPurposes"]=json!(affected);}coverage.as_object_mut().map(|r|r.remove("actualAffectedOriginalReadOnlyPurposes"));s.meaning["actualHypotheticalDependencyCoverage"]=coverage;
  if query["excludedBinding"].is_null(){s.meaning.as_object_mut().map(|m|m.remove("queryExcluded"));}
  s.interpretations=json!([{"meaning":s.meaning,"originalUtteranceSource":s.source,"priorQuestionReplayedUnderIsolatedAssumption":true}]);s.pending=None;s.phase="interpret".into();s.blocker=Value::Null;s.language=language.into();return Ok(true);
  }

@@ -21,12 +21,14 @@ struct PurposeQuery{
 }
 fn zero(v:&usize)->bool{*v==0}
 fn validate_purposes(rows:&[PurposeQuery])->Result<(),String>{
-    let mut keys=BTreeSet::new();let mut total=0usize;
-    if rows.len()>6{return Err("E_RESOURCE: conversation hypothetical purposes".into());}
-    for p in rows{total+=p.query.len();
-        if p.query_identity.is_empty()||p.query_identity.len()>128||!keys.insert(&p.query_identity)||p.original_text.is_empty()||p.original_text.len()>4096||
+    let mut keys=BTreeSet::new();
+    // The branch already meters the exact live serialized extent and
+    // resumes each independent query cursor. A fixed number of purposes,
+    // atoms or original text bytes is not a permanent capability limit.
+    for p in rows{
+        if p.query_identity.is_empty()||p.query_identity.len()>128||!keys.insert(&p.query_identity)||p.original_text.is_empty()||
             p.original_source.strip_prefix("utterance:").is_none_or(|s|s.len()!=64||!s.bytes().all(|b|b.is_ascii_hexdigit()))||
-            p.query.is_empty()||p.query.len()>8||total>24{return Err("E_SOURCE: conversation purpose query identity".into());}
+            p.query.is_empty(){return Err("E_SOURCE: conversation purpose query identity".into());}
         for a in &p.query{a.validate(false)?;}query::validate_exclusion(&p.query,p.excluded_binding.as_ref())?;
     }Ok(())
 }

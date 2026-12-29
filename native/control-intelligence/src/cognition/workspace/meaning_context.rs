@@ -1703,6 +1703,13 @@ pub(super) fn retain_frontier_choice_for_read(s:&mut Interaction,certificate:&Va
  let prior=&s.discourse[CONTEXT];let record=seal_context(s,json!({"schema":RETAINED_SCHEMA,"graph":graph,"lastOriginalOwnerSource":s.source,"lastSemanticTurnPosition":semantic_position(s),"actualKnowledgeRevisionAtObservation":s.knowledge.revision,"activeContextDeferredSources":prior["activeContextDeferredSources"],"activeContextDeferredTurnPositions":prior["activeContextDeferredTurnPositions"],"actualRetainedLexicalChoiceReadContinuationOnly":true,"externalEffectsAuthorized":false}))?;
  if !serialized_extent(&record).is_ok_and(|n|n<=graph_budget(s)){return Ok(false);}s.discourse[CONTEXT]=record;Ok(true)
 }
+
+/// The exact historical source-local owner choice can support the same
+/// retained inquiry after an unrelated turn, but never a new lexical
+/// assertion outside that original occurrence or the current lease.
+pub(super) fn retained_frontier_choice_still_live(s:&Interaction,certificate:&Value)->bool{
+ if certificate["schema"]!="asterion.control.owner-confirmed-exact-source-sense-replay/1"{return false;}let Some(graph)=retained(s).ok().flatten()else{return false;};frontier_choice_identity(s,&graph,certificate).ok().flatten().is_some_and(|(identity,_)|certificate["actualExactOwnerSourceChoiceGraphDigest"]==identity)
+}
 fn frontier_read_dependencies(s:&Interaction,certificate:&Value)->Result<Option<Vec<SourcePin>>,String>{
  if certificate["schema"]!="asterion.control.owner-confirmed-exact-source-sense-replay/1"||certificate["actualChoiceSource"]!=s.source||certificate["actualChoiceTextSha256"]!=hash(&s.text)||s.meaning["act"]!="query"{return Ok(None);}
  let Some(graph)=retained(s)?else{return Ok(None);};let Some((identity,pins))=frontier_choice_identity(s,&graph,certificate)?else{return Ok(None);};if certificate["actualExactOwnerSourceChoiceGraphDigest"]!=identity{return Ok(None);}

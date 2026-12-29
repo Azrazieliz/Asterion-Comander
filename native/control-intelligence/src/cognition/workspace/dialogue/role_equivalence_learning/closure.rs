@@ -132,6 +132,17 @@ pub(super) fn frontier_concept_path_live(s:&Interaction,original:&Atom,target:&A
  Ok(atom==*target)
 }
 
+/// Revalidate correction-derived current read role paths only against
+/// the actual retained source correction catalog and exact paired
+/// semantics. This is a linear proof replay, not an answer search.
+pub(super) fn retained_correction_role_path_live(s:&Interaction,original:&Atom,target:&Atom,path:&Value)->Result<bool,String>{
+ let Some(rows)=path.as_array().filter(|v|!v.is_empty())else{return Ok(false);};let memory=if s.meaning_memory_grant==0{64<<20}else{s.meaning_memory_grant};let c=AtomicBool::new(false);let mut requested=Vec::new();for row in rows{let Ok(a)=decode::<Atom>(&row["inputAtom"],"actual retained correction role input")else{return Ok(false);};requested.push(a);}let graph=match Graph::compile_query(s,&requested,memory,&c){Ok(g)=>g,Err(e)if e.starts_with("E_RESOURCE")=>return Ok(false),Err(e)=>return Err(e)};let mut atom=original.clone();
+ for row in rows{let Ok(next)=decode::<Atom>(&row["outputAtom"],"actual retained correction role output")else{return Ok(false);};if row["inputAtom"]!=json!(atom){return Ok(false);}let accepted=graph.edges(&atom).iter().any(|e|e.mapping==row["mapping"]&&transformed(&atom,&e.mapping)==Some(next.clone())&&json!(e.fit_sources)==row["fitSources"]&&json!(e.heldout_sources)==row["heldoutSources"]&&json!(e.required_source_concept)==row["actualRequiredSourceConcept"]&&json!(e.required_target_concept)==row["actualRequiredTargetConcept"]&&e.correction_evidence==row["actualOwnerConfirmedCorrectionTransferEvidence"]&&{
+  let pair=&row["actualIndependentlyPairedConceptTransition"];if pair.is_object(){e.paired_senses.iter().any(|p|json!(p)==*pair&&row["actualSourceSenseConstraint"]==p.source&&row["actualTargetSenseConstraint"]==p.target)}else{e.correction_evidence.is_null()}
+ });if !accepted{return Ok(false);}atom=next;
+ }Ok(atom==*target)
+}
+
 /// Existing callers use complete finite closure rather than enumerating
 /// every simple path. Cancellation cannot turn an incomplete search into
 /// a unique or qualified candidate set.

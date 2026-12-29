@@ -7,6 +7,9 @@ use serde::{Deserialize,Serialize};
 use serde_json::{json,Value};
 use std::collections::BTreeMap;
 #[path="source_contextual_articulation.rs"]mod contextual;
+#[path="source_excitation_profile.rs"]mod excitation;
+pub(super) const EXCITATION_HARMONICS:usize=8;
+pub(super) type ExcitationGains=[f64;EXCITATION_HARMONICS];
 const ORDER:usize=16;
 const HOP:usize=320;
 const RATE:u32=16_000;
@@ -17,9 +20,9 @@ impl Default for Phase{fn default()->Self{Self{frames:0,reflection:[0.;ORDER],pe
 struct PhoneAggregate{phases:[Phase;2],segments:u64}
 impl Default for PhoneAggregate{fn default()->Self{Self{phases:[Phase::default(),Phase::default()],segments:0}}}
 #[derive(Clone,Serialize,Deserialize)]
-pub struct Articulation{schema:String,pub fit_plan_sha256:String,pub acoustic_model_sha256:String,pub original_source_rows:u64,pub observed_frames:u64,phones:BTreeMap<String,PhoneAggregate>,#[serde(default,skip_serializing_if="contextual::Bank::is_empty")]contexts:contextual::Bank}
+pub struct Articulation{schema:String,pub fit_plan_sha256:String,pub acoustic_model_sha256:String,pub original_source_rows:u64,pub observed_frames:u64,phones:BTreeMap<String,PhoneAggregate>,#[serde(default,skip_serializing_if="contextual::Bank::is_empty")]contexts:contextual::Bank,#[serde(default,skip_serializing_if="excitation::Bank::is_empty")]excitation:excitation::Bank}
 fn pin(s:&str)->bool{s.len()==64&&s.bytes().all(|b|b.is_ascii_digit()||matches!(b,b'a'..=b'f'))}
-fn frame_stats(samples:&[i16],utterance_power:f64)->Option<([f64;ORDER],f64,f64)>{
+fn frame_stats(samples:&[i16],utterance_power:f64)->Option<excitation::Frame>{
  if samples.len()<ORDER*4{return None;}
  let mean=samples.iter().map(|v|*v as f64/32768.).sum::<f64>()/samples.len()as f64;
  let x=samples.iter().map(|v|*v as f64/32768.-mean).collect::<Vec<_>>();
@@ -38,14 +41,17 @@ fn frame_stats(samples:&[i16],utterance_power:f64)->Option<([f64;ORDER],f64,f64)
   let k=((corr[i+1]-(0..i).map(|j|a[j]*corr[i-j]).sum::<f64>())/residual.max(1e-10)).clamp(-0.94,0.94);
   let old=a;for j in 0..i{a[j]=old[j]-k*old[i-j-1];}a[i]=k;kappa[i]=k;residual*=1.-k*k;
  }
- let mut periodic:f64=0.;for lag in 40..=192.min(x.len()/2){let pairs=x[lag..].iter().zip(&x[..x.len()-lag]);let (dot,a,b)=pairs.fold((0.,0.,0.),|(d,a,b),(x,y)|(d+x*y,a+x*x,b+y*y));periodic=periodic.max((dot/(a*b).sqrt().max(1e-10)).clamp(0.,1.));}
- Some((kappa,periodic,(power/utterance_power.max(1e-8)).clamp(0.01,12.)))
+ let mut periodic:f64=0.;let limit=192.min(x.len()/2);let mut lags=[0.;193];for lag in 40..=limit{let pairs=x[lag..].iter().zip(&x[..x.len()-lag]);let (dot,a,b)=pairs.fold((0.,0.,0.),|(d,a,b),(x,y)|(d+x*y,a+x*x,b+y*y));lags[lag]=(dot/(a*b).sqrt().max(1e-10)).clamp(0.,1.);periodic=periodic.max(lags[lag]);}
+ // Reuse the already computed period evidence; a maximum at the edge,
+ // or ambiguous weak periodicity, cannot establish an excitation sample.
+ let period=if periodic>=0.63&&limit>41{(41..limit).find(|&lag|lags[lag]>=periodic*0.9&&lags[lag]>=lags[lag-1]&&lags[lag]>lags[lag+1])}else{None};
+ Some(((kappa,periodic,(power/utterance_power.max(1e-8)).clamp(0.01,12.)),period))
 }
 fn coefficients(reflection:[f64;ORDER])->[f64;ORDER]{let mut a=[0.;ORDER];for i in 0..ORDER{let k=reflection[i].clamp(-0.94,0.94);let old=a;for j in 0..i{a[j]=old[j]-k*old[i-j-1];}a[i]=k;}a}
 impl Articulation{
  pub fn acquire(plan_pin:String,model_pin:String)->Result<Self,String>{
   if !pin(&plan_pin)||!pin(&model_pin){return Err("E_SOURCE_ARTICULATION: exact original plan and acoustic candidate required".into());}
-  Ok(Self{schema:"asterion.control.source-articulation/1".into(),fit_plan_sha256:plan_pin,acoustic_model_sha256:model_pin,original_source_rows:0,observed_frames:0,phones:BTreeMap::new(),contexts:contextual::Bank::default()})
+  Ok(Self{schema:"asterion.control.source-articulation/1".into(),fit_plan_sha256:plan_pin,acoustic_model_sha256:model_pin,original_source_rows:0,observed_frames:0,phones:BTreeMap::new(),contexts:contextual::Bank::default(),excitation:excitation::Bank::default()})
  }
  pub fn observe(&mut self,model:&Model,pcm:&[i16],text:&str)->Result<(),String>{
   if self.contexts.consolidated()||model.fit_plan_sha256!=self.fit_plan_sha256||pcm.is_empty(){return Err("E_SOURCE_ARTICULATION: changed original acoustic cohort".into());}
@@ -53,7 +59,7 @@ impl Articulation{
   if labels.len()!=pcm.len().div_ceil(HOP){return Err("E_SOURCE_ARTICULATION: changed observed frame extent".into());}
   let mean=pcm.iter().map(|v|*v as f64/32768.).sum::<f64>()/pcm.len()as f64;
   let power=pcm.iter().map(|v|(*v as f64/32768.-mean).powi(2)).sum::<f64>()/pcm.len()as f64;
-  let stats=(0..labels.len()).map(|i|{let start=i*HOP;let end=(start+HOP).min(pcm.len());frame_stats(&pcm[start..end],power)}).collect::<Vec<_>>();self.contexts.observe(pcm,text,&labels,&stats);
+  let frames=(0..labels.len()).map(|i|{let start=i*HOP;let end=(start+HOP).min(pcm.len());frame_stats(&pcm[start..end],power)}).collect::<Vec<_>>();let stats=frames.iter().map(|f|f.map(|(stats,_)|stats)).collect::<Vec<_>>();if let Some((source,held))=self.contexts.observe(pcm,text,&labels,&stats){self.excitation.observe(pcm,&labels,&frames,&source,held);}
   let mut previous:Option<(String,usize)>=None;
   for (i,(phone,phase)) in labels.into_iter().enumerate(){
    let Some(p)=phone else{previous=None;continue;};
@@ -68,14 +74,14 @@ impl Articulation{
   }
   self.original_source_rows+=1;Ok(())
  }
- pub fn consolidate_contexts(&mut self)->Result<(),String>{self.contexts.consolidate();self.validate()}
+ pub fn consolidate_contexts(&mut self)->Result<(),String>{self.contexts.consolidate();self.excitation.consolidate(self.contexts.cohorts())?;self.validate()}
  pub fn validate(&self)->Result<(),String>{
   if self.schema!="asterion.control.source-articulation/1"||!pin(&self.fit_plan_sha256)||!pin(&self.acoustic_model_sha256)||self.phones.is_empty()||self.original_source_rows==0||self.observed_frames==0{return Err("E_SOURCE_ARTICULATION: exact nonempty source-articulation candidate required".into());}
   let mut total=0u64;for (phone,row) in &self.phones{if serde_json::from_value::<Phone>(json!(phone)).ok().is_none_or(|p|p==Phone::Pause)||row.segments==0{return Err("E_SOURCE_ARTICULATION: invalid phone aggregate".into());}
    for p in &row.phases{total=total.checked_add(p.frames).ok_or("E_RESOURCE: source-frame count overflow")?;if p.reflection.iter().any(|x|!x.is_finite()||x.abs()>0.940001)||!p.periodicity.is_finite()||!(0.0..=1.0).contains(&p.periodicity)||!p.relative_power.is_finite()||!(0.0..=12.0).contains(&p.relative_power){return Err("E_SOURCE_ARTICULATION: invalid aggregate".into());}}
-  }if total!=self.observed_frames{return Err("E_SOURCE_ARTICULATION: incomplete original frame accounting".into());}self.contexts.validate()?;Ok(())
+  }if total!=self.observed_frames{return Err("E_SOURCE_ARTICULATION: incomplete original frame accounting".into());}self.contexts.validate()?;self.excitation.validate(self.contexts.cohorts())?;Ok(())
  }
- pub fn summary(&self)->Value{json!({"sourcePhonePhases":self.phones.values().map(|v|v.phases.iter().filter(|x|x.frames>0).count()).sum::<usize>(),"sourcePhoneInventory":self.phones.len(),"actualOriginalSourceRows":self.original_source_rows,"actualObservedAcousticFrames":self.observed_frames,"actualSourceContextualArticulatoryBank":self.contexts.summary(),"rawWaveformsRetained":false,"speakerIdentityAcquired":false,"goldTimingAvailable":false,"speechIntelligibilityEstablished":false,"activationAuthorized":false})}
+ pub fn summary(&self)->Value{json!({"sourcePhonePhases":self.phones.values().map(|v|v.phases.iter().filter(|x|x.frames>0).count()).sum::<usize>(),"sourcePhoneInventory":self.phones.len(),"actualOriginalSourceRows":self.original_source_rows,"actualObservedAcousticFrames":self.observed_frames,"actualSourceContextualArticulatoryBank":self.contexts.summary(),"actualPhaseFreeSourceExcitationBank":self.excitation.summary(),"rawWaveformsRetained":false,"speakerIdentityAcquired":false,"goldTimingAvailable":false,"speechIntelligibilityEstablished":false,"activationAuthorized":false})}
  /// Render a new waveform from aggregate stable spectral envelopes. No
  /// original recording is available at rendering time. All phone spans
  /// use the original pronunciation plan's source positions.
@@ -95,7 +101,7 @@ impl Articulation{
    let ms=(0.65*observed+0.35*unit.duration_ms as f64).clamp(20.,400.);let n=(ms*16.).round()as usize;
    let start=clock;clock=clock.checked_add(n).filter(|v|*v<=RATE as usize*300).ok_or("E_RESOURCE: candidate audio duration")?;
    let ratio=(row.phases[0].frames as f64/row.phases.iter().map(|p|p.frames).sum::<u64>()as f64).clamp(0.15,0.85);
-   let mut local=[0.;ORDER];
+   let mut local=[0.;ORDER];let excitation_shape=self.excitation.for_phone(unit.phone);let excitation_gains=excitation_shape.as_ref().map(|(log,_)|log.map(f64::exp));
    for i in 0..n{
     let t=i as f64/n as f64;let(a,b,mix)=if let Some((profile,_))=&context{profile.interp(t)}else{(&row.phases[0],&row.phases[1],((t-ratio)*8.+0.5).clamp(0.,1.))};
     if i%64==0{let r=std::array::from_fn(|j|a.reflection[j]*(1.-mix)+b.reflection[j]*mix);local=coefficients(r);}
@@ -105,7 +111,7 @@ impl Articulation{
     // voiced mixture estimated from population periodicity. Not original PCM.
     let periodic=(a.periodicity*(1.-mix)+b.periodicity*mix).clamp(0.02,0.98);
     rng^=rng<<13;rng^=rng>>7;rng^=rng<<17;let noise=(rng as u32 as f64/u32::MAX as f64)*2.-1.;
-    let pulse=if phase_clock<0.44{(std::f64::consts::PI*phase_clock/0.44).sin()}else{0.};
+    let pulse=if excitation_gains.is_some(){super::synthesis::glottal_excitation_pair(phase_clock,pitch,RATE as f64,0.62,excitation_gains).1}else if phase_clock<0.44{(std::f64::consts::PI*phase_clock/0.44).sin()}else{0.};
     let gain=(a.relative_power*(1.-mix)+b.relative_power*mix).sqrt().clamp(0.1,2.4);
     let onset=if left=="boundary"{(i as f64/100.).min(1.)}else{1.};let release=if right=="boundary"{((n-i)as f64/100.).min(1.)}else{1.};let envelope=onset.min(release).max(0.);
     let excitation=(periodic*pulse+(1.-periodic)*noise)*gain*0.02*envelope;
@@ -114,7 +120,7 @@ impl Articulation{
     let y=predicted.clamp(-2.,2.);history.rotate_right(1);history[0]=y;inverse_emphasis=(y+0.92*inverse_emphasis).clamp(-4.,4.);
     result.push((inverse_emphasis.tanh()*0.72*32767.).round()as i16);
    }
-   manifest.push(json!({"phone":key,"sourceStartByte":unit.source_start_byte,"sourceEndByte":unit.source_end_byte,"nativeSampleStart":start,"nativeSampleEnd":clock,"aggregateOriginalPhaseFrames":[row.phases[0].frames,row.phases[1].frames],"estimatedOriginalDurationMs":observed,"actualIndependentlyQualifiedSourceContextualArticulation":context.as_ref().map(|(_,r)|r)}));
+   manifest.push(json!({"phone":key,"sourceStartByte":unit.source_start_byte,"sourceEndByte":unit.source_end_byte,"nativeSampleStart":start,"nativeSampleEnd":clock,"aggregateOriginalPhaseFrames":[row.phases[0].frames,row.phases[1].frames],"estimatedOriginalDurationMs":observed,"actualIndependentlyQualifiedSourceContextualArticulation":context.as_ref().map(|(_,r)|r),"actualSourceExcitationSelection":excitation_shape.as_ref().map(|(_,receipt)|receipt)}));
   }
   let bytes=result.iter().flat_map(|x|x.to_le_bytes()).collect::<Vec<_>>();
   Ok((result,json!({"schema":"asterion.control.native-source-articulation-render/1","originalTextSha256":scorer::sha256(plan.original_text.as_bytes()),"pcmSha256":scorer::sha256(&bytes),"sampleRate":RATE,"actualNativeSamples":clock,"genericPitchHz":pitch_hz,"sourcePlanSha256":self.fit_plan_sha256,"alignmentModelSha256":self.acoustic_model_sha256,"phoneSourceReceipts":manifest,"originalAudioReplayed":false,"externalModel":false,"speechIntelligibilityEstablished":false,"characterVoiceAccepted":false,"activationAuthorized":false})))
@@ -128,10 +134,20 @@ impl Articulation{
 const KNOTS:usize=8;
 #[derive(Debug)]struct UnitFilter{knots:[FilterKnot;KNOTS]}
 #[derive(Debug)]pub(super) struct StreamingArticulation{
- units:Vec<Option<UnitFilter>>,history:[f64;ORDER],inverse_emphasis:f64,coefficients:[f64;ORDER],
+ units:Vec<Option<UnitFilter>>,excitation:Option<Vec<Option<ExcitationGains>>>,history:[f64;ORDER],inverse_emphasis:f64,coefficients:[f64;ORDER],
  last_unit:Option<usize>,mix:f64,level:f64,
 }
 impl StreamingArticulation{
+ /// Phase-independent source residual weights on the current actual
+ /// pronunciation phone. Blend only the qualified replacement with its
+ /// neighboring supported or neutral excitations; no source waveform.
+ pub(super) fn excitation_gains(&self,i:usize,t:f64)->Option<ExcitationGains>{
+  let units=self.excitation.as_ref()?;let mut gains=units.get(i).copied().flatten()?;let edge=0.12;
+  if t<edge{let prior=i.checked_sub(1).and_then(|j|units.get(j)).copied().flatten().unwrap_or([1.;EXCITATION_HARMONICS]);let f=(t/edge).clamp(0.,1.);for k in 0..EXCITATION_HARMONICS{gains[k]=prior[k]*(1.-f)+gains[k]*f;}}
+  if t>1.-edge{let next=units.get(i+1).copied().flatten().unwrap_or([1.;EXCITATION_HARMONICS]);let f=((t-(1.-edge))/edge).clamp(0.,1.);for k in 0..EXCITATION_HARMONICS{gains[k]=gains[k]*(1.-f)+next[k]*f;}}
+  Some(gains)
+ }
+ pub(super) fn has_excitation(&self)->bool{self.excitation.as_ref().is_some_and(|units|units.iter().any(Option::is_some))}
  pub(super) fn retire(&mut self){self.history.fill(0.);self.inverse_emphasis=0.;self.coefficients.fill(0.);self.last_unit=None;self.mix=0.;self.level=0.;}
  pub(super) fn sample(&mut self,i:usize,t:f64,offset:u64,voiced:f64,noise:f64,neutral:f64,envelope:f64)->f64{
   let Some(Some(unit))=self.units.get(i)else{
@@ -214,11 +230,11 @@ impl Articulation{
  pub(super) fn stream(&self,plan:&PronunciationPlan,memory:u64)->Result<(StreamingArticulation,Value),String>{
   self.validate()?;let bytes=(plan.units.len()as u64).checked_mul((std::mem::size_of::<Option<UnitFilter>>()as u64).saturating_add(512)).ok_or("E_RESOURCE: source articulation stream size")?;
   if bytes>memory{return Err("E_RESOURCE: actual source articulation stream extent exceeds grant".into());}
-  let mut units=Vec::with_capacity(plan.units.len());let mut receipts=Vec::new();let mut unsupported=Vec::new();
+  let mut units=Vec::with_capacity(plan.units.len());let mut receipts=Vec::new();let mut unsupported=Vec::new();let mut excitation_receipts=BTreeMap::<String,Value>::new();let mut excitation_units=self.excitation.has_qualified().then(||Vec::<Option<ExcitationGains>>::with_capacity(plan.units.len()));let mut excitation_cache=BTreeMap::<&str,Option<(ExcitationGains,Value)>>::new();
   for(i,u)in plan.units.iter().enumerate(){
-   if u.phone==Phone::Pause{units.push(None);continue;}
+   if u.phone==Phone::Pause{units.push(None);if let Some(v)=&mut excitation_units{v.push(None);}continue;}
    let key=format!("{:?}",u.phone);
-   let Some(row)=self.phones.get(&key).filter(|r|r.phases.iter().all(|p|p.frames>=8))else{units.push(None);unsupported.push(json!({"phone":key,"sourceStartByte":u.source_start_byte,"sourceEndByte":u.source_end_byte}));continue;};
+   let Some(row)=self.phones.get(&key).filter(|r|r.phases.iter().all(|p|p.frames>=8))else{units.push(None);if let Some(v)=&mut excitation_units{v.push(None);}unsupported.push(json!({"phone":key,"sourceStartByte":u.source_start_byte,"sourceEndByte":u.source_end_byte}));continue;};
    let neighbor=|offset:Option<usize>|offset.and_then(|i|plan.units.get(i)).filter(|u|u.phone!=Phone::Pause).map(|u|format!("{:?}",u.phone)).unwrap_or_else(||"boundary".into());
    let left=neighbor(i.checked_sub(1));let right=neighbor(i.checked_add(1));let context=self.contexts.select(&key,&left,&right);
    let ratio=(row.phases[0].frames as f64/row.phases.iter().map(|p|p.frames).sum::<u64>()as f64).clamp(0.15,0.85);
@@ -226,11 +242,19 @@ impl Articulation{
     let t=j as f64/(KNOTS-1)as f64;let(a,b,f)=if let Some((profile,_))=&context{profile.interp(t)}else{(&row.phases[0],&row.phases[1],((t-ratio)*8.+0.5).clamp(0.,1.))};
     FilterKnot{reflection:std::array::from_fn(|k|a.reflection[k]*(1.-f)+b.reflection[k]*f),periodicity:a.periodicity*(1.-f)+b.periodicity*f,power:a.relative_power*(1.-f)+b.relative_power*f}
    });
-   units.push(Some(UnitFilter{knots}));receipts.push(json!({"phone":key,"sourceStartByte":u.source_start_byte,"sourceEndByte":u.source_end_byte,"sourceAggregatePhaseFrames":[row.phases[0].frames,row.phases[1].frames],"actualIndependentContextCalibration":context.as_ref().map(|(_,r)|r)}));
+   let selected=if excitation_units.is_some(){excitation::group(u.phone).and_then(|group|excitation_cache.entry(group).or_insert_with(||self.excitation.for_phone(u.phone).map(|(log,r)|{let identity=scorer::sha256(r.to_string().as_bytes());excitation_receipts.entry(identity.clone()).or_insert(r);(log.map(f64::exp),json!({"actualSourceExcitationGroup":group,"actualSourceExcitationSelectionSha256":identity}))})).as_ref().cloned())}else{None};
+   if let Some(v)=&mut excitation_units{v.push(selected.as_ref().map(|(gains,_)|*gains));}
+   units.push(Some(UnitFilter{knots}));receipts.push(json!({"phone":key,"sourceStartByte":u.source_start_byte,"sourceEndByte":u.source_end_byte,"sourceAggregatePhaseFrames":[row.phases[0].frames,row.phases[1].frames],"actualIndependentContextCalibration":context.as_ref().map(|(_,r)|r),"actualSourceExcitationSelection":selected.as_ref().map(|(_,pin)|pin)}));
   }
   if receipts.is_empty(){return Err("E_SOURCE_ARTICULATION: no actual original phone profile applies to this pronunciation".into());}
-  let receipt=json!({"schema":"asterion.control.native-streaming-source-articulation-candidate/1","originalTextSha256":scorer::sha256(plan.original_text.as_bytes()),"actualOriginalFitPlanSha256":self.fit_plan_sha256,"actualOriginalAlignmentModelSha256":self.acoustic_model_sha256,"actualSourceSupportedPhones":receipts,"actualUncoveredPhonesRetainGenericSynthesizer":unsupported,"actualSourceStreamResidentBytesEstimate":bytes,"actualSourceAudioReplayed":false,"actualSpeechIntelligibilityEstablished":false,"characterVoiceAccepted":false,"productActivationAuthorized":false});
-  Ok((StreamingArticulation{units,history:[0.;ORDER],inverse_emphasis:0.,coefficients:[0.;ORDER],last_unit:None,mix:0.,level:0.},receipt))
+  let mut receipt=json!({"schema":"asterion.control.native-streaming-source-articulation-candidate/1","originalTextSha256":scorer::sha256(plan.original_text.as_bytes()),"actualOriginalFitPlanSha256":self.fit_plan_sha256,"actualOriginalAlignmentModelSha256":self.acoustic_model_sha256,"actualSourceSupportedPhones":receipts,"actualUncoveredPhonesRetainGenericSynthesizer":unsupported,"actualSourceStreamResidentBytesEstimate":bytes,"actualSourceDisjointExcitationPhoneCount":receipts.iter().filter(|r|r["actualSourceExcitationSelection"].is_object()).count(),"actualSelectedPhaseFreeExcitationReceipts":excitation_receipts,"actualSourceAudioReplayed":false,"actualSpeechIntelligibilityEstablished":false,"characterVoiceAccepted":false,"productActivationAuthorized":false});
+  if excitation_units.as_ref().is_some_and(|v|!v.iter().any(Option::is_some)){excitation_units=None;}
+  if let Some(v)=&excitation_units{
+   let extra=(v.len()as u64).saturating_mul(std::mem::size_of::<Option<ExcitationGains>>()as u64).saturating_add((receipt["actualSelectedPhaseFreeExcitationReceipts"].to_string().len()as u64).saturating_mul(2)).saturating_add((v.len()as u64).saturating_mul(160));
+   if bytes.saturating_add(extra)>memory{excitation_units=None;receipt["actualSourceExcitationDeferredByCurrentResourceGrant"]=json!(true);receipt["actualSourceDisjointExcitationPhoneCount"]=json!(0);receipt["actualSelectedPhaseFreeExcitationReceipts"]=json!({});if let Some(rows)=receipt["actualSourceSupportedPhones"].as_array_mut(){for row in rows{row["actualSourceExcitationSelection"]=Value::Null;}}}
+   else{receipt["actualSourceStreamResidentBytesEstimate"]=json!(bytes.saturating_add(extra));}
+  }
+  Ok((StreamingArticulation{units,excitation:excitation_units,history:[0.;ORDER],inverse_emphasis:0.,coefficients:[0.;ORDER],last_unit:None,mix:0.,level:0.},receipt))
  }
 }
 pub(super) fn streaming_admission(q:&Value)->Result<(Articulation,String,u64),String>{

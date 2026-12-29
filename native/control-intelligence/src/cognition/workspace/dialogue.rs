@@ -1468,6 +1468,7 @@ pub(super) fn sequence_advance(s:&mut Interaction,grant:&Value,cancel:&AtomicBoo
 
 mod role_equivalence_learning;
 pub(super) fn frontier_foreign_original_reading(s:&Interaction,text:&str,language:&str,grant:&Value,c:&AtomicBool)->Result<Option<Value>,String>{foreign_roles::read(s,text,language,grant,c)}
+pub(super) fn retained_source_query_mapping_live(s:&Interaction,row:&Value)->bool{role_equivalence_learning::retained_query_mapping_live(s,row)}
 pub(super) fn frontier_confirmed_read_mapping_live(s:&Interaction,original:&Atom,target:&Atom,sense:&str,path:&Value)->Result<bool,String>{role_equivalence_learning::frontier_mapping_live(s,original,target,sense,path)}
 pub(super) fn frontier_confirmed_read_mapping(s:&Interaction,atom:&Atom,certificate:&Value,role_source:&Value,grant:&Value,c:&AtomicBool)->Result<Option<Value>,String>{role_equivalence_learning::frontier_read_mapping(s,atom,certificate,role_source,grant,c)}
 

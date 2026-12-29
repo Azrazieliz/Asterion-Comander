@@ -407,6 +407,12 @@ fn mapping_path_still_admitted(s:&Interaction,path:&Value)->bool{
 /// mapping source must be live; a target label alone is insufficient.
 pub(super) fn qualified_mapping_path_live(s:&Interaction,original:&Atom,target:&Atom,path:&Value)->bool{replays_mapping_path(original,target,path)&&mapping_path_still_admitted(s,path)}
 
+pub(super) fn retained_query_mapping_live(s:&Interaction,row:&Value)->bool{
+ if row["sourceDisjointValidated"]!=true||row["worldFactsAsserted"]!=false{return false;}let(Ok(original),Ok(target))=(decode::<Atom>(&row["originalAtom"],"retained original query role"),decode::<Atom>(&row["transformedAtom"],"retained mapped query role"))else{return false;};
+ let validate=|path:&Value|{if let Some(sense)=row["actualOriginalConfirmedConcept"].as_str(){return frontier_mapping_live(s,&original,&target,sense,path).unwrap_or(false);}if path.as_array().into_iter().flatten().any(|e|e["actualOwnerConfirmedCorrectionTransferEvidence"].is_object()){return closure::retained_correction_role_path_live(s,&original,&target,path).unwrap_or(false);}qualified_mapping_path_live(s,&original,&target,path)};
+ if !validate(&row["mappingPath"]){return false;}for branch in row["actualOriginalSourceSenseBranchProofs"].as_array().into_iter().flatten(){let path=&branch["actualExactSourceRoleMappingPath"];if let Some(sense)=row["actualOriginalConfirmedConcept"].as_str(){let Some(first)=path.as_array().and_then(|v|v.first())else{return false;};let Ok(source)=decode::<Atom>(&first["inputAtom"],"actual retained original lexical portfolio role")else{return false;};if branch["actualOriginalSourceSenseHypothesis"]!=sense||!frontier_mapping_live(s,&source,&target,sense,path).unwrap_or(false){return false;}}else if !validate(path){return false;}}true
+}
+
 /// Recover the actual original proposition used by a live learned
 /// lexical-proof rule, never an association selected by answer text.
 pub(super) fn live_equivalent_source_propositions(s:&Interaction,a:&Atom,belief_id:&str)->Vec<Atom>{

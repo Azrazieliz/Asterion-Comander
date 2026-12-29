@@ -87,12 +87,12 @@ pub(super) fn begin(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<
    };(retract,changed)}else{(vec![],Value::Null)};
   (assumptions,retract,query,json!({"originalAssumptionSpan":[premise_start,premise_start+new.len()],"querySpan":if carried{Value::Null}else{json!([source_offset+source.len()-query.len(),source_offset+source.len()])},"oldMentionSpan":old.and_then(|v|{let at=premise_start+premise.rfind(v)?;Some(json!([at,at+v.len()]))}),"assumptionSourceEvidence":premise_evidence,"exactReplacementEvidence":changed,"currentBaseRevision":s.knowledge.revision}),json!(s.source))
  };
- let mut extra_purposes=vec![];let mut primary_excluded=Value::Null;
+ let mut extra_purposes=vec![];let mut primary_excluded=Value::Null;let mut purpose_coverage=Value::Null;
  let (queries,query_evidence)=if carried{
-  let purposes=super::discourse_purpose::hypothetical_purposes(s,&assumptions,&retract);
+  purpose_coverage=super::discourse_purpose::hypothetical_purpose_plan(s,&assumptions,&retract);let purposes=purpose_coverage["actualAffectedOriginalReadOnlyPurposes"].as_array().cloned().unwrap_or_default();
   if let Some(primary)=purposes.first(){let rows=decode::<Vec<Atom>>(&primary["query"],"earlier original conversational purpose")?;primary_excluded=primary["excludedBinding"].clone();extra_purposes=purposes.iter().skip(1).cloned().collect();
    (rows,json!({"basis":"source-purpose-graph affected earlier read-only questions","priorQuerySource":primary["originalSource"],"priorQuestionText":primary["originalText"],"priorQueryAtoms":primary["query"],"queryIdentity":primary["queryIdentity"],"separateAffectedPurposeCount":purposes.len(),"notAssumingMostRecentTopic":true}))
-  }else{let prior=&s.discourse["meaning"];let prior_source=s.discourse["source"].as_str().filter(|v|registered_utterance(v));
+  }else{if purpose_coverage["actualDeferredOriginalPurposeScopes"].as_array().is_some_and(|v|!v.is_empty()){reject(s,"scenario-original-purpose-scope-deferred",json!({"actualAffectedOriginalPurposeScopes":purpose_coverage["actualDeferredOriginalPurposeScopes"],"actualOriginalAssumptionsPreserved":assumptions,"actualNoUnrelatedPriorQuestionSubstituted":true,"externalEffectsAuthorized":false}));return Ok(true);}let prior=&s.discourse["meaning"];let prior_source=s.discourse["source"].as_str().filter(|v|registered_utterance(v));
    if s.discourse["independentFocus"]!=true||prior["act"]!="query"||prior_source.is_none(){reject(s,"scenario-query-focus",json!({"detail":"No independently established prior question is available. State what you want to examine in this hypothetical."}));return Ok(true);}primary_excluded=prior["excludedBinding"].clone();
    (atoms(prior)?,json!({"basis":"exact prior query graph retained","priorQuerySource":prior_source,"priorQueryAtoms":prior["atoms"]}))}
  }else{
@@ -103,7 +103,7 @@ pub(super) fn begin(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<
  let mut evidence=evidence;evidence["querySourceEvidence"]=query_evidence;
  s.meaning=json!({"act":"counterfactual-query","atoms":queries,"assumptions":assumptions,"retract":retract,"replaceOpposites":true,"composition":SCHEMA,"scenarioSource":scenario_source,"scenarioSourceEvidence":evidence,"factualContextUnmodified":true,"externalEffectsAuthorized":false});
  if !primary_excluded.is_null(){s.meaning["queryExcluded"]=primary_excluded;}
- if !extra_purposes.is_empty(){s.meaning["conversationPurposes"]=json!(extra_purposes);}
+ if !extra_purposes.is_empty(){s.meaning["conversationPurposes"]=json!(extra_purposes);}if purpose_coverage.is_object(){purpose_coverage.as_object_mut().map(|r|r.remove("actualAffectedOriginalReadOnlyPurposes"));s.meaning["actualHypotheticalDependencyCoverage"]=purpose_coverage;}
  s.interpretations=json!([{"meaning":s.meaning,"originalUtteranceSource":s.source,"sourceScopePreserved":true,"externalEffectsAuthorized":false}]);
  s.pending=None;s.phase="interpret".into();s.blocker=Value::Null;s.language="en".into();experience(s,"language.hypothetical-scenario-composition",1,Some(true),Value::Null);Ok(true)
 }
@@ -117,13 +117,24 @@ fn branch_names(s:&Interaction,answer:&Value)->Vec<String>{
  }}names.into_iter().collect()
 }
 fn describe(s:&Interaction,branch:&Value)->String{
- let names=branch_names(s,branch);
- if !names.is_empty(){return names.join(", ");}
- match branch["status"].as_str().unwrap_or("unknown"){
-  "supported"|"conditional"=>"the relationship is supported".into(),
-  "refuted"=>"the relationship is explicitly refuted".into(),
-  "inconsistent"=>"the evidence conflicts".into(),
-  _=>"no matching relationship is established".into(),
+ let names=branch_names(s,branch);if !names.is_empty(){return names.join(", ");}
+ let status=branch["status"].as_str().unwrap_or("unknown");match(s.language.as_str(),status){
+  ("fr","supported"|"conditional")=>"la relation est étayée",("fr","refuted")=>"la relation est explicitement contredite",("fr","inconsistent")=>"les éléments se contredisent",("fr",_)=>"aucune relation correspondante n’est établie",
+  ("de","supported"|"conditional")=>"die Beziehung ist belegt",("de","refuted")=>"die Beziehung ist ausdrücklich widerlegt",("de","inconsistent")=>"die Belege widersprechen sich",("de",_)=>"keine entsprechende Beziehung ist belegt",
+  ("ja","supported"|"conditional")=>"関係が支持されています",("ja","refuted")=>"関係が明確に反証されています",("ja","inconsistent")=>"証拠が矛盾しています",("ja",_)=>"該当する関係は確定していません",
+  (_,"supported"|"conditional")=>"the relationship is supported",(_,"refuted")=>"the relationship is explicitly refuted",(_,"inconsistent")=>"the evidence conflicts",_=>"no matching relationship is established"
+ }.into()
+}
+fn branch_text(s:&Interaction,original:Option<&str>,factual:&Value,alternative:&Value)->String{
+ let (a,b)=(describe(s,factual),describe(s,alternative));match(s.language.as_str(),original){
+  ("fr",Some(q))=>format!("Pour votre question « {q} », contexte factuel : {a}. Sous la même hypothèse : {b}."),
+  ("fr",None)=>format!("Dans le contexte factuel : {a}. Sous l’hypothèse indiquée : {b}."),
+  ("de",Some(q))=>format!("Zu deiner Frage „{q}“: Tatsächlicher Kontext: {a}. Unter derselben Annahme: {b}."),
+  ("de",None)=>format!("Tatsächlicher Kontext: {a}. Unter der angegebenen Annahme: {b}."),
+  ("ja",Some(q))=>format!("以前の質問「{q}」について、実際の文脈：{a}。同じ仮定の下では：{b}。"),
+  ("ja",None)=>format!("実際の文脈：{a}。指定された仮定の下では：{b}。"),
+  (_,Some(q))=>format!("For your earlier question, “{q}”: factual context: {a}. Under the same hypothetical: {b}."),
+  (_,None)=>format!("In the factual context: {a}. Under the stated hypothetical: {b}.")
  }
 }
 pub(super) fn complete(s:&mut Interaction,result:&Value)->Option<String>{
@@ -132,9 +143,10 @@ pub(super) fn complete(s:&mut Interaction,result:&Value)->Option<String>{
  let original=if evidence["originalAssumptionEvidence"].is_object(){evidence["originalAssumptionEvidence"].clone()}else{json!({"originalAssumptionSpan":evidence["originalAssumptionSpan"],"oldMentionSpan":evidence["oldMentionSpan"],"assumptionSourceEvidence":evidence["assumptionSourceEvidence"],"exactReplacementEvidence":evidence["exactReplacementEvidence"],"baseRevision":evidence["currentBaseRevision"]})};
  let receipt=json!({"schema":SCHEMA,"scenarioSource":s.meaning["scenarioSource"],"assumptions":s.meaning["assumptions"],"retract":s.meaning["retract"],"originalAssumptionEvidence":original,"factualContextUnmodified":true});
  s.discourse["lastHypothetical"]=receipt;
- let mut text=if let Some(original)=evidence["querySourceEvidence"]["priorQuestionText"].as_str(){format!("For your earlier question, “{original}”: factual context: {}. Under the stated hypothetical: {}.",describe(s,&result["factual"]),describe(s,&result["alternative"]))}else{format!("In the factual context: {}. Under the stated hypothetical: {}.",describe(s,&result["factual"]),describe(s,&result["alternative"]))};
- for row in result["conversationPurposeComparisons"].as_array().into_iter().flatten(){let Some(original)=row["originalQuestionText"].as_str()else{continue;};text.push_str(&format!("\nFor “{original}”: factual context: {}. Under the same hypothetical: {}.",describe(s,&row["factual"]),describe(s,&row["alternative"])));}
- text.push_str(" These alternatives are conditional on your assumptions, not observed changes.");Some(text)
+ let mut text=branch_text(s,evidence["querySourceEvidence"]["priorQuestionText"].as_str(),&result["factual"],&result["alternative"]);
+ for row in result["conversationPurposeComparisons"].as_array().into_iter().flatten(){let Some(original)=row["originalQuestionText"].as_str()else{continue;};text.push('\n');text.push_str(&branch_text(s,Some(original),&row["factual"],&row["alternative"]));}
+ let coverage=&s.meaning["actualHypotheticalDependencyCoverage"];if coverage.is_object(){s.answers["actualHypotheticalDependencyCoverage"]=coverage.clone();if let Some(rows)=coverage["actualDeferredOriginalPurposeScopes"].as_array().filter(|v|!v.is_empty()){let n=rows.len();text.push_str(&match s.language.as_str(){"fr"=>format!(" {n} autres questions concernées nécessitent une portée indépendante ou un espace de travail supplémentaire."),"de"=>format!(" {n} weitere betroffene Fragen benötigen eine eigene Auswertung oder mehr Arbeitsspeicher."),"ja"=>format!(" 他の関連する質問{n}件には独立した評価または追加の作業領域が必要です。"),_=>format!(" {n} further affected questions require an independently qualified scope or more working memory.")});}}
+ text.push_str(match s.language.as_str(){"fr"=>" Ces alternatives dépendent de vos hypothèses et ne sont pas des changements observés.","de"=>" Diese Alternativen hängen von deinen Annahmen ab und sind keine beobachteten Änderungen.","ja"=>" これらは仮定に基づく結果であり、観測された変化ではありません。",_=>" These alternatives are conditional on your assumptions, not observed changes."});Some(text)
 }
 
 pub(super) fn read_context_assumption(s:&Interaction,text:&str,memory:u64,cancel:&AtomicBool)->Result<Option<(Vec<Atom>,Value)>,String>{reading(s,text,false,memory,cancel)}
