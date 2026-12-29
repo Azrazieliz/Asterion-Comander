@@ -184,10 +184,11 @@ pub(super) fn answer_prioritized_original_read(s:&mut Interaction,grant:&Value,c
 pub(super) fn answer_interrupted_original_read(s:&mut Interaction,grant:&Value,c:&AtomicBool)->Result<bool,String>{answer_prioritized_original_read_inner(s,grant,c,true)}
 fn answer_prioritized_original_read_inner(s:&mut Interaction,grant:&Value,c:&AtomicBool,interrupted:bool)->Result<bool,String>{
  if !s.meaning.is_null(){return Ok(false);}
- let actual_selected=s.evidence.original_visual_facts().any(|(root,_)|!root.starts_with("reviewed-elysium-voice:"))||s.evidence.selected_only_vector_documents()||s.evidence.explanatory_document_refs()?.iter().any(|(_,_,_,text)|{let t=text.trim_start();t.starts_with("<svg")||t.starts_with("<?xml")&&t.contains("<svg")});
+ let structured=super::document_question_dialogue::verified_structured_document_form_candidate(s)?;
+ let actual_selected=s.evidence.original_visual_facts().any(|(root,_)|!root.starts_with("reviewed-elysium-voice:"))||s.evidence.selected_only_vector_documents()||s.evidence.explanatory_document_refs()?.iter().any(|(_,_,_,text)|{let t=text.trim_start();t.starts_with("<svg")||t.starts_with("<?xml")&&t.contains("<svg")})||structured;
  if !actual_selected&&s.evidence.original_voice_facts().next().is_none()&&s.evidence.original_untranscribed_acoustic_facts().next().is_none(){return Ok(false);}
  let Some((proof,independently_directed))=original_source_read_routing(s,grant,c)?else{return Ok(false);};
- let accepted=answer_selected_vector_inner(s,grant,c,true,independently_directed,interrupted)?;
+ let accepted=answer_selected_vector_inner(s,grant,c,true,independently_directed,interrupted,structured)?;
  if accepted&&s.answers.is_object(){s.answers["actualPrimaryOriginalSourceReadRoutingProof"]=proof;}
  Ok(accepted)
 }
@@ -200,7 +201,7 @@ pub(super) fn original_source_read_routing(s:&mut Interaction,grant:&Value,c:&At
  let source_language=super::source_requested_operation::language_for_structure(s,grant)?;let model=if source_language=="en"{control_language_structure::embedded::model(memory/2).ok()}else{control_language_structure::multilingual_pack::get(&source_language,memory/2).ok().flatten().map(|p|&p.model)};
  let Some(model)=model else{return Ok(None);};
  let anchors=|names:&[&str]|names.iter().map(|lemma|json!({"lemma":lemma,"partOfSpeech":"v","sourceRole":"predicate"})).collect::<Vec<_>>();
- let ontology=json!([{"operationId":"ordinary-original-source-understanding","requiresOriginalArgumentRole":false,"anchorConcepts":anchors(&["explain","analyze","describe","interpret","inspect","compare","identify","examine","summarize","count","trace","observe","look","see","watch","view"])},{"operationId":"specialized-source-creation-or-acquisition","requiresOriginalArgumentRole":false,"anchorConcepts":anchors(&["learn","acquire","generate","create","construct","repair","edit","execute","hypothesize","generalize"])}]);
+ let ontology=json!([{"operationId":"ordinary-original-source-understanding","requiresOriginalArgumentRole":false,"anchorConcepts":anchors(&["explain","analyze","describe","interpret","inspect","compare","identify","examine","summarize","count","calculate","compute","trace","observe","look","see","watch","view"])},{"operationId":"specialized-source-creation-or-acquisition","requiresOriginalArgumentRole":false,"anchorConcepts":anchors(&["learn","acquire","generate","create","construct","repair","edit","execute","hypothesize","generalize"])}]);
  let proof=super::source_requested_operation::select(s,model,&ontology,grant,c)?;
  // Explicitly acquired creation/acquisition or another requested primary
  // directive belongs to its actual ordinary execution/acquisition route.
@@ -210,8 +211,8 @@ pub(super) fn original_source_read_routing(s:&mut Interaction,grant:&Value,c:&At
  let independently_directed=proof["actualOriginalOperationGroundingComplete"]==true&&!operations.is_empty()&&operations.iter().all(|r|r["actualRequestedNativeOperation"]=="ordinary-original-source-understanding");
  Ok(Some((proof,independently_directed)))
 }
-pub(super) fn answer_selected_vector(s:&mut Interaction,grant:&Value,c:&AtomicBool)->Result<bool,String>{answer_selected_vector_inner(s,grant,c,false,false,false)}
-fn answer_selected_vector_inner(s:&mut Interaction,grant:&Value,c:&AtomicBool,priority:bool,independently_directed:bool,interrupted:bool)->Result<bool,String>{
+pub(super) fn answer_selected_vector(s:&mut Interaction,grant:&Value,c:&AtomicBool)->Result<bool,String>{let structured=super::document_question_dialogue::verified_structured_document_form_candidate(s)?;answer_selected_vector_inner(s,grant,c,false,false,false,structured)}
+fn answer_selected_vector_inner(s:&mut Interaction,grant:&Value,c:&AtomicBool,priority:bool,independently_directed:bool,interrupted:bool,structured:bool)->Result<bool,String>{
  if !s.meaning.is_null(){return Ok(false);}
  let actual_language=super::source_requested_operation::language_for_structure(s,grant)?;let native_english=actual_language=="en";
  let vector_only=s.evidence.selected_only_vector_documents();
@@ -219,7 +220,8 @@ fn answer_selected_vector_inner(s:&mut Interaction,grant:&Value,c:&AtomicBool,pr
  let reviewed_material=s.evidence.original_visual_facts().any(|(root,_)|!root.starts_with("reviewed-elysium-voice:"));
  let legacy_reviewed_voice=s.evidence.original_visual_facts().any(|(root,_)|root.starts_with("reviewed-elysium-voice:"));
  let reviewed_voice=s.evidence.original_voice_facts().next().is_some()||s.evidence.original_untranscribed_acoustic_facts().next().is_some()||legacy_reviewed_voice;
- let original_selected=vector_only||mixed_vector||reviewed_material||reviewed_voice;
+ let original_selected=vector_only||mixed_vector||reviewed_material||reviewed_voice||structured;
+ let structured_only=structured&&!vector_only&&!mixed_vector&&!reviewed_material&&!reviewed_voice;
  if !original_selected{return Ok(false);}
  let q=words(&s.text);let create=native_english&&q.iter().take(3).any(|w|matches!(w.as_str(),"create"|"draw"|"make"|"generate"|"edit"|"fix"|"repair"|"design"));
  if create&&!independently_directed{return Ok(false);}
@@ -229,7 +231,7 @@ fn answer_selected_vector_inner(s:&mut Interaction,grant:&Value,c:&AtomicBool,pr
  // An ordinary voice capture is transport, not a request to interpret
  // that audio. Require actually selected non-voice media or explicit
  // perceptual query/context; otherwise ordinary conversation continues.
- let only_voice=reviewed_voice&&!reviewed_material&&!vector_only&&!mixed_vector;
+ let only_voice=reviewed_voice&&!reviewed_material&&!vector_only&&!mixed_vector&&!structured;
  // A typed source-read intent, not ordinary voice transport, can acquire
  // original audio duration; live source agenda excludes non-read turns.
  let p=source_visual_multi_obligation::prepare(s,grant,c)?;
@@ -240,12 +242,16 @@ fn answer_selected_vector_inner(s:&mut Interaction,grant:&Value,c:&AtomicBool,pr
  if let Some(proof)=audio_scope{native_scopes["actualQualifiedOriginalAudioReadScope"]=proof;}
  let original_interrupted_read=interrupted&&source_visual_multi_obligation::all_interrupted_original_read_scopes(&p,s,c)?;if interrupted&&!original_interrupted_read{return Ok(false);}
  let native_read=source_visual_multi_obligation::native_review_intent(&p)||original_interrupted_read||exact_audio_source_read;
- let explicit_surface_route=native_english&&query&&(vector_only||mixed_vector||explicit);
- let native_source_route=native_read&&(vector_only||mixed_vector||reviewed_material||explicit||live||exact_audio_source_read);
+ let explicit_surface_route=native_english&&query&&(vector_only||mixed_vector||explicit||structured);
+ let native_source_route=native_read&&(vector_only||mixed_vector||reviewed_material||explicit||live||exact_audio_source_read||structured);
  if priority&&!native_read&&!independently_directed{return Ok(false);}if !native_source_route&&!explicit_surface_route&&!independently_directed{return Ok(false);}
  let mut prepared=Some(p);
  let mut scene=super::visual_context_graph::unified_artifact_scene_with_intent(s,&s.text,&native_scopes,grant,c)?;
  if scene.is_object(){
+  // Source-form eligibility is never a proof. A standalone structured
+  // document must actually have original table cells admitted through the
+  // common source projection before this mechanism may offer an answer.
+  if structured_only&&!scene["occurrences"].as_object().is_some_and(|o|o.values().any(|r|r["observationKind"]=="exact-selected-original-structured-table-cell"&&r["sourceFacts"].as_array().is_some_and(|f|!f.is_empty()))){return Ok(false);}
   let interpreted=source_visual_multi_obligation::answer(s,&scene,grant,c,prepared.take())? .filter(|(r,_)|exact_audio_source_read||explicit_surface_route||independently_directed||r["actualSelectedSourceOccurrenceIds"].as_array().is_some_and(|x|!x.is_empty())||r["actualIndependentSourceObligationAnswers"].as_array().into_iter().flatten().any(|a|a["actualSourceObligationState"]=="unresolved-reference-alternatives"));
   let empty=Value::Null;
   let common=super::source_rule_dialogue::for_prepared_source_clauses(s,&scene,&native_scopes,interpreted.as_ref().map(|(r,_)|r).unwrap_or(&empty),grant,c)?;
@@ -253,6 +259,11 @@ fn answer_selected_vector_inner(s:&mut Interaction,grant:&Value,c:&AtomicBool,pr
    // A selected original source relation, not the presence of a topic
    // keyword, licenses priority over the narrower specialist readers.
    let supported=r["actualIndependentSourceObligationAnswers"].as_array().into_iter().flatten().any(|row|matches!(row["actualSourceObligationState"].as_str(),Some("source-qualified"|"conditional-source-joint-binding"|"unresolved-reference-alternatives"))||row["actualOriginalSourceWitnesses"].as_array().is_some_and(|a|!a.is_empty()));
+   // Keep literal document fallback available when the common reasoning
+   // arm only has a topic match or unresolved structured source reading.
+   // Any actual partial proof still uses the incumbent original objective
+   // obligation reconciliation and executive outcome contract below.
+   if structured_only&&common.as_ref().is_none_or(|(proof,_)|proof["actualIndependentlyResolvedOriginalNativeClauseProofs"].as_array().is_none_or(Vec::is_empty))&&!r["actualIndependentSourceObligationAnswers"].as_array().into_iter().flatten().any(|row|row["actualSourceObligationState"]=="source-qualified"&&row["actualOriginalSourceWitnesses"].as_array().is_some_and(|v|!v.is_empty())||row["actualSourceObligationState"]=="conditional-source-joint-binding"&&row["actualSourceBindingSearchComplete"]==true&&row["actualSourceBindingProofAlternatives"].as_array().is_some_and(|p|!p.is_empty())){return Ok(false);}
    if !priority||supported||common.is_some()||independently_directed||vector_only||live||exact_audio_source_read||explicit_surface_route&&native_read{
     return finish_native_unified_source(s,scene,r,text,"source-unified-scene-multi-obligation-reasoning",None,common,grant,c);
    }
@@ -262,14 +273,14 @@ fn answer_selected_vector_inner(s:&mut Interaction,grant:&Value,c:&AtomicBool,pr
   }
   // An unqualified priority request must continue to ordinary native
   // language rather than accepting a broad topic-matched scene inventory.
-  if interrupted||priority||!native_english&&!explicit_surface_route{return Ok(false);}
+  if interrupted||priority||structured_only||!native_english&&!explicit_surface_route{return Ok(false);}
   let interpreted=super::visual_chart::unified_scene_quantitative_reasoning(&scene,&s.text).map(|(r,t)|(r,t,"source-unified-scene-quantitative-reasoning"));
   let interpreted=if interpreted.is_some(){interpreted}else{source_unified_visual_relational_reasoning::answer(&scene,&s.text,c)?.map(|(r,t)|(r,t,"source-unified-scene-relational-reasoning"))};
   let interpreted=if interpreted.is_some(){interpreted}else{source_visual_composition_semantics::answer(&scene,&s.text,c)?.map(|(r,t)|(r,t,"source-unified-composition-interpretation"))};
   let interpreted=if interpreted.is_some(){interpreted}else{explain_unified_scene(&scene,&s.text,c)?.map(|(r,t)|(r,t,"source-unified-scene-interpretation-search"))};
   if let Some((r,text,act))=interpreted{return finish_native_unified_source(s,scene,r,text,act,None,None,grant,c);}
  }
- if priority||!native_english{return Ok(false);}
+ if priority||structured_only||!native_english{return Ok(false);}
  let answered=if super::visual_chart::answer_grouped_source(s,grant,c)?{true}else if visual_cross_source_abstraction::answer(s,grant,c)?{true}else if visual_cross_source_abstraction::answer_induction(s,grant,c)?{true}else if super::visual_chart::answer_generalized(s,grant,c)?{true}else{selected_vector_artifact(s,grant,c)?};
  if answered&&scene.is_object(){super::visual_context_graph::remember_unified_scene(s,&scene);s.answers["actualNativeUnifiedVisualScene"]=scene;}
  Ok(answered)

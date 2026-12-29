@@ -314,7 +314,7 @@ fn admit_graph_links(scene:&mut Scene,g:&Graph,facts:&Facts,grant:&Value,c:&Atom
 fn admitted_scene(s:&Interaction,g:&Graph,goal:&Value,objective:&str,grant:&Value,c:&AtomicBool)->Result<(Scene,source_unified_scene_memory::WorkingRevision,Value,Value),String>{
  let mut scene=Scene::new(grant);let mut revision=source_unified_scene_memory::WorkingRevision::from_interaction(s,grant);let facts=Facts::new(s);
  admit_graph_nodes(&mut scene,g,&facts,objective,grant,c)?;
- let documents=s.evidence.explanatory_document_refs()?;
+ let documents=s.evidence.verified_artifact_document_refs()?;
  // A preview-only graph does not imply that an independently selected
  // original document cannot be part of the current multimodal objective.
  if !documents.is_empty()||g.source_roots.is_empty()||g.source_roots.iter().any(|r|!r.starts_with("reviewed-preview:")){let adapter=super::source_unified_artifact_scene::observe(s,objective,grant,c)?;scene.admission["actualAdaptiveOriginalArtifactProjection"]=adapter["actualAdaptiveOriginalArtifactProjection"].clone();admit_artifacts(&mut scene,&documents,&facts,&adapter,c)?;}

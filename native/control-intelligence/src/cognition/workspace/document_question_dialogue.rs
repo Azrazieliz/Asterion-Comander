@@ -15,6 +15,8 @@ pub(super) fn scenario_surviving(s:&Interaction,removed:&BTreeSet<String>)->Valu
 #[path="document_structured_observation.rs"]mod document_structured_observation;
 #[path="visual_document_information_hierarchy.rs"]mod visual_document_information_hierarchy;
 pub(super) fn independent_structured_inventory(original:&str,c:&AtomicBool)->Result<Value,String>{document_structured_observation::inventory(original,c)}
+pub(super) fn original_structured_inventory_with_grant(original:&str,memory:u64,c:&AtomicBool)->Result<Value,String>{document_structured_observation::inventory_with_grant(original,memory,c)}
+pub(super) fn verified_structured_document_form_candidate(s:&Interaction)->Result<bool,String>{Ok(s.evidence.verified_artifact_document_refs()?.iter().any(|(_,_,_,text)|document_structured_observation::record_form_candidate(text)))}
 fn normative_question(text:&str)->bool{
  if !text.trim_end().ends_with(['?','？']){return false;}
  let terms=text.to_lowercase().split(|c:char|!c.is_alphanumeric()).filter(|w|!w.is_empty()).map(str::to_owned).collect::<BTreeSet<_>>();
@@ -155,6 +157,11 @@ pub(super) fn advance_deferred(s:&mut Interaction,grant:&Value,c:&AtomicBool)->R
 pub(super) fn deferred_source_scope(s:&mut Interaction,grant:&Value,c:&AtomicBool,allow_preliminary:bool)->Result<bool,String>{
  if document_scenario_context::correct_first(s,grant,c)?{return Ok(true);}
  if !s.meaning.is_null()||!s.text.trim_end().ends_with(['?','？'])||explicit_literal_excerpt(&s.text)||!(explicit_source_question(&s.text)||normative_question(&s.text)||contextual_source_focus(s)?.is_some()){return Ok(false);}
+ // A possible original record table is not ordinary prose. When its
+ // simple exact source reader did not answer the whole request, let the
+ // existing native objective/source proof agenda consider the actual
+ // structured row graph instead of committing to a prose-only plan.
+ if verified_structured_document_form_candidate(s)?{return Ok(false);}
  if allow_preliminary{
   if let Some(plan)=document_role_relevance::initial_literal_scope(s,c)?{
     s.document_preliminary_scope_attempted=true;provisional_scope_preview(s,&plan);

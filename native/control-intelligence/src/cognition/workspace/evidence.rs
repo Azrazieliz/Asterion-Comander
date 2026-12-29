@@ -721,6 +721,12 @@ impl Evidence{
     pub(super) fn explanatory_document_refs(&self)->Result<Vec<(&str,&str,String,&str)>,String>{
         Ok(self.verified_document_identities()?.iter().filter(|r|!r.structured_body).map(|r|{let s=&self.sources[r.source_index];(s.source_root.as_str(),s.source_sha256.as_str(),r.scope.clone(),s.text.as_str())}).collect())
     }
+    /// Exact selected original documents for artifact/table projection.
+    /// This does not broaden conversational prose or instruction sources:
+    /// structured JSON is made available only as reviewed artifact bytes.
+    pub(super) fn verified_artifact_document_refs(&self)->Result<Vec<(&str,&str,String,&str)>,String>{
+        Ok(self.verified_document_identities()?.iter().map(|r|{let s=&self.sources[r.source_index];(s.source_root.as_str(),s.source_sha256.as_str(),r.scope.clone(),s.text.as_str())}).collect())
+    }
     pub(super) fn exact_attributed_document_clause(&self,f:&Fact)->Result<Option<Value>,String>{
         let Some(root)=f.atom.arguments.first().and_then(Value::as_str)else{return Ok(None);};let Some(body)=f.atom.arguments.get(1)else{return Ok(None);};let Some(segment)=body["actualOriginalSentenceText"].as_str().filter(|v|!v.trim().is_empty())else{return Ok(None);};if body["schema"]!="asterion.control.original-attributed-clause-meaning/1"||body["actualOriginalSentenceSha256"]!=asterion_store::persistence::hash(segment.as_bytes())||!f.sources.iter().any(|s|s==root){return Ok(None);}
         let Some(source)=self.sources.iter().find(|s|s.kind=="document"&&s.source_root==root)else{return Ok(None);};for(start,_)in source.text.match_indices(segment){let end=start+segment.len();let identity=digest("control-document-span",&json!({"sourceRoot":source.source_root,"revision":source.source_revision,"sha256":source.source_sha256,"start":start,"end":end}))?;if f.id.strip_prefix(&(identity+":fact:")).is_some_and(|x|x.parse::<usize>().is_ok()){let a=body["actualOriginalClauseInterval"][0].as_u64().and_then(|v|usize::try_from(v).ok());let b=body["actualOriginalClauseInterval"][1].as_u64().and_then(|v|usize::try_from(v).ok());if let (Some(a),Some(b))=(a,b){if segment.get(a..b).is_some(){return Ok(Some(json!({"actualSourceRoot":root,"actualSourceRevision":source.source_revision,"actualOriginalDocumentSha256":source.source_sha256,"actualOriginalDocumentSegmentSpan":[start,end],"actualOriginalDocumentClauseSpan":[start+a,start+b],"actualOriginalFactId":f.id,"actualExactSourceClauseRevalidated":true})));}}}

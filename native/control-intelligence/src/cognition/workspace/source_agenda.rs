@@ -82,7 +82,7 @@ fn mechanisms()->Vec<Mechanism>{
         m!("source-scene",Visual,2,visual_scene_dialogue::answer),
     ]
 }
-struct Current{visual:bool,live_perception:bool,document:bool,source:bool,retained:bool,observed:bool,read:bool,meaning_context:bool,foreign:bool,skills:bool}
+struct Current{visual:bool,live_perception:bool,document:bool,structured_document:bool,source:bool,retained:bool,observed:bool,read:bool,meaning_context:bool,foreign:bool,skills:bool}
 impl Current{
     fn from(s:&Interaction)->Self{
         let visual=s.evidence.original_visual_facts().next().is_some();
@@ -99,9 +99,10 @@ impl Current{
         let candidate=&s.discourse["actualNativeCurrentRequestLanguageSelection"];let foreign=matches!(s.language.split(['-','_']).next(),Some("fr"|"de"|"ja"))||
             candidate["actualOriginalRequestSource"]==s.source&&candidate["actualOriginalRequestSha256"]==asterion_store::persistence::hash(s.text.as_bytes())&&matches!(candidate["actualCandidateSourceLanguage"].as_str(),Some("fr"|"de"|"ja"));
         let skills=s.discourse["nativeComputationSkillCatalog"].as_object().is_some_and(|v|!v.is_empty())||s.project_competence_catalog["capsules"].as_object().is_some_and(|v|!v.is_empty());
-        Self{visual,live_perception,document,source:!s.evidence.is_empty(),retained,observed,read,meaning_context,foreign,skills}
+        let structured_document=document&&read&&document_question_dialogue::verified_structured_document_form_candidate(s).unwrap_or(false);
+        Self{visual,live_perception,document,structured_document,source:!s.evidence.is_empty(),retained,observed,read,meaning_context,foreign,skills}
     }
-    fn admits(&self,need:EvidenceNeed)->bool{match need{EvidenceNeed::LivePerception=>self.live_perception,EvidenceNeed::Visual=>self.visual,EvidenceNeed::Document=>self.document,EvidenceNeed::Any=>self.source,EvidenceNeed::VisualOrRetained=>self.visual||self.retained,EvidenceNeed::VisualOrRetainedReadLive=>self.visual||self.retained||self.live_perception&&self.read,EvidenceNeed::Observed=>self.observed,EvidenceNeed::AnyOrObserved=>self.source||self.observed,EvidenceNeed::ReadObjective=>self.read,EvidenceNeed::RetainedReadObjective=>self.read&&self.meaning_context,EvidenceNeed::ForeignReadObjective=>self.read&&self.foreign,EvidenceNeed::SkillReadObjective=>self.read&&self.skills}}
+    fn admits(&self,need:EvidenceNeed)->bool{match need{EvidenceNeed::LivePerception=>self.live_perception,EvidenceNeed::Visual=>self.visual,EvidenceNeed::Document=>self.document,EvidenceNeed::Any=>self.source,EvidenceNeed::VisualOrRetained=>self.visual||self.retained,EvidenceNeed::VisualOrRetainedReadLive=>self.visual||self.retained||(self.live_perception||self.structured_document)&&self.read,EvidenceNeed::Observed=>self.observed,EvidenceNeed::AnyOrObserved=>self.source||self.observed,EvidenceNeed::ReadObjective=>self.read,EvidenceNeed::RetainedReadObjective=>self.read&&self.meaning_context,EvidenceNeed::ForeignReadObjective=>self.read&&self.foreign,EvidenceNeed::SkillReadObjective=>self.read&&self.skills}}
 }
 /// Online mechanism selection learns from structural objective contexts,
 /// not a manually assigned catalogue of task words. Profiles contain only
@@ -116,6 +117,7 @@ pub(super) struct ProfileStats{
 }
 fn shape_features(s:&Interaction,current:&Current)->BTreeSet<String>{
     let mut features=BTreeSet::from(["global".to_owned(),format!("source-family:{}:{}:{}:{}",current.visual,current.document,current.observed,current.retained)]);
+    if current.structured_document{features.insert("source-form:verified-structured-record-candidate".into());}
     if current.live_perception{features.insert("actual-live-perceptual-source".into());}
     let add=|features:&mut BTreeSet<String>,domain:&str,v:Value|{if let Ok(id)=digest(domain,&v){features.insert(id);}};
     if let Some(contract)=super::source_requested_operation::cached_current_contract(s){
@@ -222,7 +224,7 @@ pub(super) fn run(s:&mut Interaction,grant:&Value,c:&AtomicBool)->Result<bool,St
     if s.pending.is_some(){return Ok(false);}
     let start=s.total_work;super::objective_executive::prepare_common_source_parse(s,grant,c)?;
     let current=Current::from(s);let features=shape_features(s,&current);let mut candidates=mechanisms().into_iter().filter(|m|current.admits(m.need)&&!objective_executive::source_tried(s,m.identity)).collect::<Vec<_>>();
-    let tier=|m:&Mechanism|m.priority+if current.document&&!current.visual&&matches!(m.need,EvidenceNeed::VisualOrRetained|EvidenceNeed::VisualOrRetainedReadLive){2}else{0};
+    let tier=|m:&Mechanism|m.priority+if current.document&&!current.visual&&!(current.structured_document&&m.identity=="original-visual-objective-proof")&&matches!(m.need,EvidenceNeed::VisualOrRetained|EvidenceNeed::VisualOrRetainedReadLive){2}else{0};
     // Exact prerequisite admission above is still mandatory. Once admitted,
     // no permanent specialist priority overrides the learned native choice.
     let ranks=candidates.iter().map(|m|(m.identity,preference(s,m,&features,tier(m)))).collect::<BTreeMap<_,_>>();

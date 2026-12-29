@@ -15,7 +15,7 @@ fn charge(work:&mut u64,n:u64)->bool{if *work<n{*work=0;false}else{*work-=n;true
 fn source_symbol(s:&str)->bool{
  let mut c=s.chars();c.next().is_some_and(|x|x.is_alphabetic()||x=='_')&&c.all(|x|x.is_alphanumeric()||x=='_')
 }
-fn decimal(raw:&str,work:&mut u64,memory:u64,c:&AtomicBool)->Result<Option<Q>,String>{
+pub(super) fn decimal(raw:&str,work:&mut u64,memory:u64,c:&AtomicBool)->Result<Option<Q>,String>{
  let raw=raw.trim();if raw.is_empty()||!charge(work,raw.len()as u64+1){return Ok(None);}
  let (mantissa,exponent)=if let Some(i)=raw.find(['e','E']){let Some(e)=raw[i+1..].parse::<i32>().ok()else{return Ok(None);};(&raw[..i],e)}else{(raw,0)};
  let mantissa=mantissa.strip_prefix('+').unwrap_or(mantissa);let evaluated=match calculation::evaluate(mantissa,c,(mantissa.len()as u64).saturating_mul(2).max(16),memory){Ok(v)=>v,Err(e)if e.starts_with("E_CANCELLED")=>return Err(e),Err(_)=>return Ok(None)};
@@ -296,7 +296,7 @@ fn collect_measured_bindings(scene:&Scene,registry:&SourceFormulaUnitRegistry,ou
     let Some(header_text)=w["actualOriginalTableColumnHeaderWitness"]["text"].as_str()else{continue;};
     if !header.source_cues.iter().any(|q|q.text==header_text&&exact_original_cue(header,q)){continue;}
     let (header_label,header_unit)=if let Some((name,u))=header_text.trim().rsplit_once('('){(name.trim(),u.strip_suffix(')').map(str::trim))}else{(header_text.trim(),None)};
-    if unit=="1"{if let Some(u)=header_unit.filter(|u|!u.is_empty()){let u=u.split_whitespace().collect::<Vec<_>>().join("");let known=match registry.resolve(&u,(*work).min(256),memory,c){Ok(v)=>v.is_some(),Err(e)if e.starts_with("E_CANCELLED")=>return Err(e),Err(_)=>false};if !known{continue;}unit=u;}}
+    if let Some(u)=header_unit.filter(|u|!u.is_empty()){let u=u.split_whitespace().collect::<Vec<_>>().join("");if !charge(work,(u.len()as u64).max(1)){out.complete=false;break;}let heading=match registry.resolve(&u,(*work).min(256),memory,c){Ok(v)=>v,Err(e)if e.starts_with("E_CANCELLED")=>return Err(e),Err(_)=>None};if unit=="1"{if heading.is_none(){continue;}unit=u;}else if let Some(h)=heading{let actual=match registry.resolve(&unit,(*work).min(256),memory,c){Ok(v)=>v,Err(e)if e.starts_with("E_CANCELLED")=>return Err(e),Err(_)=>None};if actual.is_none_or(|a|a.dimension!=h.dimension){continue;}}}
     let mut names=BTreeSet::new();if source_symbol(row_text.trim()){names.insert(row_text.trim().to_owned());}if source_symbol(header_label){names.insert(header_label.to_owned());}
     for symbol in names{
       let mut source_refs=relation.source_facts.clone();source_refs.extend(header_edge.source_facts.clone());source_refs.extend(row.source_facts.clone());source_refs.extend(cell.source_facts.clone());source_refs.extend(header.source_facts.clone());
