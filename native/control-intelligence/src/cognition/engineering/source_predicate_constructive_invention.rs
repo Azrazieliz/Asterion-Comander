@@ -265,7 +265,7 @@ pub(super) fn normalize_original_source(program_value:&Value,b:&mut Budget,c:&At
 fn materialize_equations(eq:&Equations,output_shape:&Value,b:&mut Budget,c:&AtomicBool)->R<Option<(Value,Value)>>{
  let mut known=BTreeMap::<String,String>::new();
  let mut binds=vec![];
- let mut provenance=vec![];
+ let mut provenance=vec![];let mut shared_joint_rows=BTreeMap::<String,String>::new();
  loop{
   let mut changed=false;
   for(path,alternatives)in &eq.assignments{
@@ -273,7 +273,12 @@ fn materialize_equations(eq:&Equations,output_shape:&Value,b:&mut Budget,c:&Atom
    for rhs in alternatives{
     if c.load(Ordering::Acquire){return Err("E_CANCELLED: original output equation materialization".into());}b.spend(1,1)?;
     // A direct self-reference cannot bind an unknown output field.
-    let Some(expression)=rewrite(rhs,&known)else{continue;};
+    let Some(mut expression)=rewrite(rhs,&known)else{continue;};
+    if expression["op"]=="map"&&expression["itemName"]=="predicate_joint_column_projection"&&expression["indexName"]=="predicate_joint_column_projection_index"{
+     let stream=expression["value"].clone();let pin=digest("control.original-joint-collection-row-stream",&stream)?;
+     let shared=if let Some(name)=shared_joint_rows.get(&pin){name.clone()}else{let name=format!("predicate_constructed_joint_row_stream_{}",shared_joint_rows.len());b.memory(&stream)?;binds.push(json!({"name":name,"value":stream}));shared_joint_rows.insert(pin,name.clone());name};
+     expression["value"]=variable(&shared);
+    }
     let name=format!("predicate_constructed_output_{}",binds.len());
     binds.push(json!({"name":name,"value":expression}));
     provenance.push(json!({"actualOutputPath":path,"actualEntailedSourceEquationRhs":rhs,"actualSynthesizedExpression":expression,"actualDependencyBindingsBeforeConstruction":known}));

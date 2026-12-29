@@ -886,6 +886,13 @@ impl Evidence{
     }
     pub(super) fn original_voice_facts(&self)->impl Iterator<Item=(&str,&[Fact])>{self.sources.iter().filter(|s|s.source_root.starts_with("reviewed-elysium-voice:")&&matches!(s.kind.as_str(),"local-preview-temporal-measurement"|"local-voice-measurement")).map(|s|(s.source_root.as_str(),s.facts.as_slice()))}
     pub(super) fn original_perceptual_facts(&self)->impl Iterator<Item=(&str,&[Fact])>{self.sources.iter().filter(|s|visual_source_kind(&s.kind)||s.kind=="local-voice-measurement"&&s.source_root.starts_with("reviewed-elysium-voice:")).map(|s|(s.source_root.as_str(),s.facts.as_slice()))}
+    /// The common proof consumer includes exact acoustic/foreground-clock
+    /// facts without presenting them as image observations. The active
+    /// source-generation and tombstone are evaluated at every read.
+    pub(super) fn original_perceptual_proof_facts(&self)->impl Iterator<Item=(&str,&[Fact])>{
+        let current=self.source_packet_generation_current();let scope=self.source_packet_lease().zip(self.source_packet_generation());
+        self.sources.iter().filter(move |s|current&&perceptual_proof_source(s)&&scope.is_none_or(|(lease,generation)|source_packet_cache::source_allowed(lease,generation,&s.source_root))).map(|s|(s.source_root.as_str(),s.facts.as_slice()))
+    }
     pub(super) fn original_visual_facts(&self)->impl Iterator<Item=(&str,&[Fact])>{self.sources.iter().filter(|s|visual_source_kind(&s.kind)).map(|s|(s.source_root.as_str(),s.facts.as_slice()))}
     /// Exact time-qualified original source fact proofs. Cached positions
     /// and hashes are valid only for this immutable already-authorized

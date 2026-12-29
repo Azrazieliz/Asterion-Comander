@@ -853,12 +853,14 @@ fn add_document_plan(s:&Interaction,g:&mut MeaningGraph,owner:&str,role:&Value)-
  }
  let _=owner;Ok(())
 }
-struct VisualProofIndex<'a>{facts:BTreeMap<(String,String),&'a semantic::Fact>,digests:BTreeMap<(String,String),String>}
+struct VisualProofIndex<'a>{evidence:&'a super::evidence::Evidence,time:Option<i64>}
 impl<'a> VisualProofIndex<'a>{
- fn new(s:&'a Interaction)->Self{let mut facts=BTreeMap::new();for(root,rows)in s.evidence.original_visual_facts(){for f in rows{if f.valid.contains(s.time)&&f.sources.len()==1&&f.sources[0]==root{facts.insert((root.into(),f.id.clone()),f);}}}Self{facts,digests:BTreeMap::new()}}
- fn valid(&mut self,row:&Value)->bool{
-  if row["authority"]!="originalFact"{return false;}let(Some(root),Some(id),Some(digest))=(row["sourceRoot"].as_str(),row["sourceFactId"].as_str(),row["sourceFactDigest"].as_str())else{return false;};let key=(root.to_owned(),id.to_owned());
-  if let Some(value)=self.digests.get(&key){return value==digest;}let Some(f)=self.facts.get(&key)else{return false;};let actual=asterion_store::persistence::hash(&serde_json::to_vec(f).unwrap_or_default());self.digests.insert(key,actual.clone());actual==digest
+ fn new(s:&'a Interaction)->Self{Self{evidence:&s.evidence,time:s.time}}
+ fn for_root<'b>(&'b self,root:&'b str)->impl Iterator<Item=&'a semantic::Fact>+'b where 'a:'b{let evidence=self.evidence;let time=self.time;evidence.original_perceptual_proof_facts().filter(move |(r,_)|*r==root).flat_map(|(_,facts)|facts.iter()).filter(move |f|!f.atom.negative&&f.valid.contains(time)&&f.sources.len()==1&&f.sources[0]==root)}
+ fn valid(&self,row:&Value)->bool{
+  if row["authority"]!="originalFact"{return false;}let(Some(root),Some(id),Some(digest))=(row["sourceRoot"].as_str(),row["sourceFactId"].as_str(),row["sourceFactDigest"].as_str())else{return false;};
+  if self.evidence.original_perceptual_fact(root,id,self.time).is_none(){return false;}
+  let proofs=self.evidence.original_visual_fact_proofs(id,&BTreeSet::from([root.to_owned()]),self.time);matches!(proofs.as_slice(),[(r,p)] if r==root&&p==digest)
  }
 }
 /// Exact currently selected artifact source index. The prose acquisition
@@ -1343,8 +1345,7 @@ fn current_rule_source_pin(pin:&SourcePin,docs:&mut VisualArtifactIndex<'_>,fact
  }
  if pin.modality==Modality::NativeKnowledge{
   let(Some(scope),Some(receipt))=(&pin.scope_digest,&pin.receipt_digest)else{return false;};
-  let candidates=facts.facts.keys().filter(|(root,_)|root==&pin.root).cloned().collect::<Vec<_>>();
-  for (root,id) in candidates{let reference=json!({"authority":"originalFact","sourceRoot":root,"sourceFactId":id,"sourceFactDigest":receipt});if facts.valid(&reference)&&digest("control.meaning.exact-measured-source-fact",&reference).ok().as_ref()==Some(scope){return true;}}
+  for fact in facts.for_root(&pin.root){let reference=json!({"authority":"originalFact","sourceRoot":pin.root,"sourceFactId":fact.id,"sourceFactDigest":receipt});if facts.valid(&reference)&&digest("control.meaning.exact-measured-source-fact",&reference).ok().as_ref()==Some(scope){return true;}}
  }
  false
 }
@@ -1382,7 +1383,7 @@ pub(super) fn ordinary_rule_query_graph_with_scene(s:&Interaction,plan:Option<&V
     // original measurement Fact digests validated above. Require the
     // original media identity in the exact current measurement record.
     let Some(sha)=pin.sha256.as_deref()else{continue;};
-    let has_media=counterparts.iter().any(|k|graph.sources.get(*k).and_then(|p|p.receipt_digest.as_deref()).is_some_and(|receipt|facts.facts.iter().any(|((root,_),fact)|root==&pin.root&&asterion_store::persistence::hash(&serde_json::to_vec(fact).unwrap_or_default())==receipt&&contains_exact_media_identity(&json!(fact.atom.arguments),sha))));
+    let has_media=counterparts.iter().any(|k|graph.sources.get(*k).and_then(|p|p.receipt_digest.as_deref()).is_some_and(|receipt|facts.for_root(&pin.root).any(|fact|facts.valid(&json!({"authority":"originalFact","sourceRoot":pin.root,"sourceFactId":fact.id,"sourceFactDigest":receipt}))&&contains_exact_media_identity(&json!(fact.atom.arguments),sha))));
     if has_media{available.insert(id);}
    }
   }

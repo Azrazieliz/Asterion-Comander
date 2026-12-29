@@ -4,6 +4,7 @@
 //! mechanism. Derive a reusable runtime map over the actual input domain;
 //! no fixed sample length, application family or candidate output is used.
 use super::*;
+#[path="source_predicate_joint_collection_invention.rs"] mod joint_collections;
 
 fn conjunction(v:&Value,out:&mut Vec<Value>){if v["op"]=="and"{if let Some(items)=v["items"].as_array(){for i in items{conjunction(i,out);}return;}}out.push(v.clone());}
 fn var_name(v:&Value,name:&str)->bool{v["op"]=="var"&&v["name"]==name}
@@ -156,5 +157,5 @@ pub(super) fn derive(symbolic:&Value,output_shape:&Value,b:&mut Budget,c:&Atomic
   let mechanism=if recurrence{json!({"op":"fold","value":domain,"itemName":item_name,"indexName":index_name,"accumulatorName":prefix_name,"initial":{"op":"array","items":[]},"body":{"op":"concat","args":[variable(prefix_name),{"op":"array","items":[body]}]}})}else{json!({"op":"map","value":domain,"itemName":item_name,"indexName":index_name,"body":body})};
   b.memory(&mechanism)?;eq.add(path.clone(),mechanism.clone());reports.push(json!({"actualOriginalOutputCollectionPath":path,"actualExactOriginalCardinalityEquation":size_witness,"actualOriginalUniversalSourceRelations":originals,"actualOriginalDerivedItemContract":relation,"actualOriginalDerivedItemMechanism":proof,"actualNewSourceCollectionAlgorithm":mechanism,"actualOriginalCausalPrefixStateDependency":recurrence,"actualOriginalPriorOutputAccessRequiresProvenEarlierIndex":true,"actualOriginalConstructedRowsRetainedAsDynamicState":recurrence,"actualFixedFittingCollectionLengthUsed":false,"actualOriginalPostconditionStillRequiresVerification":true}));
  }
- let constructed=!eq.assignments.is_empty();Ok((eq,json!({"actualOriginalQuantifiedCollectionMechanisms":reports,"actualOriginalVariableLengthOutputConstruction":constructed,"actualOriginalSourceBehaviorIndependentlyQualified":false})))
+ let (joint,joint_proof)=match b.investigation_slice(2){Ok(mut child)=>{let actual=joint_collections::derive(symbolic,output_shape,&mut child,c);b.settle_investigation(&child)?;match actual{Ok(v)=>v,Err(e)if e.starts_with("E_CANCELLED")||e.starts_with("E_INTEGRITY")=>return Err(e),Err(e)=>(Equations::default(),json!({"actualOriginalJointCollectionConstructionUnresolved":e}))}},Err(e)=>(Equations::default(),json!({"actualOriginalJointCollectionConstructionUnresolved":e}))};eq.merge(joint);let constructed=!eq.assignments.is_empty();Ok((eq,json!({"actualOriginalQuantifiedCollectionMechanisms":reports,"actualOriginalVariableLengthOutputConstruction":constructed,"actualOriginalJointCollectionMechanisms":joint_proof,"actualOriginalSourceBehaviorIndependentlyQualified":false})))
 }
