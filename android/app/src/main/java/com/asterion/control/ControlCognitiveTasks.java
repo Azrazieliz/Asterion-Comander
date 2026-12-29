@@ -1254,8 +1254,46 @@ public final class ControlCognitiveTasks implements AutoCloseable {
         JSONObject envelope=task.getJSONObject("checkpoint").getJSONObject("nativeComputation").getJSONObject("checkpoint");requireEvidenceAvailable(envelope);
         String pin=envelope.getString("checkpointSha256");if(!pin.matches("[a-f0-9]{64}")||!pin.equals(result.optString("checkpointSha256"))||!pin.equals(selection.optString("exactCheckpointSha256"))||!pin.equals(held.optString("exactCheckpointSha256"))||!selection.optString("actualRoleAssessmentDigest").matches("[a-f0-9]{64}")||!held.optString("actualRoleAssessmentDigest").matches("[a-f0-9]{64}"))throw new SecurityException("reviewed_structural_role_checkpoint_changed");
         JSONObject out=new JSONObject().put("taskId",id).put("resultDigest",digest).put("checkpointSha256",pin).put("selectionRoleAssessmentDigest",selection.getString("actualRoleAssessmentDigest")).put("heldoutRoleAssessmentDigest",held.getString("actualRoleAssessmentDigest"));
+        JSONObject selectionAssessment=result.getJSONObject("selectionAssessment"),heldAssessment=result.getJSONObject("heldoutAssessment");
+        if(reviewedLatentPartition(selectionAssessment,pin)&&reviewedLatentPartition(heldAssessment,pin)&&
+            !selectionAssessment.getString("evaluationSourceDigest").equals(heldAssessment.getString("evaluationSourceDigest"))&&
+            reviewedLatentPartitionsDisjoint(selectionAssessment,heldAssessment)){
+            out.put("actualReviewedLatentContextQualification",new JSONObject()
+                .put("schema","asterion.control.reviewed-latent-context-qualification/1").put("exactCheckpointSha256",pin)
+                .put("selectionAssessmentDigest",requestSha256(selectionAssessment)).put("heldoutAssessmentDigest",requestSha256(heldAssessment))
+                .put("selectionEvaluationSourceDigest",selectionAssessment.getString("evaluationSourceDigest"))
+                .put("heldoutEvaluationSourceDigest",heldAssessment.getString("evaluationSourceDigest"))
+                .put("actualOriginalSelectionAndHeldQualified",true).put("candidateActivated",false).put("externalEffectsAuthorized",false));
+        }
         if(includePacked){String packed=envelope.optString("checkpointPacked","");if(packed.isEmpty())throw new SecurityException("reviewed_structural_role_checkpoint_absent");out.put("checkpointPacked",packed).put("selectionRoleAssessment",copy(selection)).put("heldoutRoleAssessment",copy(held)).put("configuration",copy(envelope.getJSONObject("actualOriginalStructuralRoleConfiguration"))).put("request",copy(request));}
         return out;
+    }
+    /** Reopen the original independent selection and reserved partition
+     * comparisons, never infer a latent qualification from a role result. */
+    private static boolean reviewedLatentPartition(JSONObject assessment,String pin){
+        if(!pin.equals(assessment.optString("checkpointSha256"))||!assessment.optBoolean("assessmentComplete")||
+            !assessment.optBoolean("exactSourceAndTextDisjoint")||!Boolean.FALSE.equals(assessment.opt("candidateActivated"))||
+            !Boolean.FALSE.equals(assessment.opt("weightsUpdated"))||
+            !assessment.optString("evaluationSourceDigest").matches("[a-f0-9]{64}"))return false;
+        JSONObject compared=assessment.optJSONObject("latentContextExpertCompetition");
+        if(compared==null||!compared.optBoolean("independentlyQualifiedForThisPartition")||
+            !compared.optBoolean("actualSameOriginalTokenAndContextComparisons")||
+            !Boolean.FALSE.equals(compared.opt("candidateActivated"))||compared.optLong("actualLatentContextualAppliedTargets")<=0||
+            !compared.optString("actualExactSuffixCheckpointSha256").matches("[a-f0-9]{64}")||
+            pin.equals(compared.optString("actualExactSuffixCheckpointSha256")))return false;
+        JSONArray groups=compared.optJSONArray("actualLatentAppliedIndependentSourceGroups");
+        if(groups==null||groups.length()<2)return false;
+        Set<String> seen=new java.util.HashSet<>();
+        for(int i=0;i<groups.length();i++){String group=groups.optString(i,"");if(!group.matches("[a-f0-9]{64}")||!seen.add(group))return false;}
+        return true;
+    }
+    private static boolean reviewedLatentPartitionsDisjoint(JSONObject selection,JSONObject held)throws Exception{
+        JSONObject a=selection.getJSONObject("latentContextExpertCompetition"),b=held.getJSONObject("latentContextExpertCompetition");
+        if(!a.getString("actualExactSuffixCheckpointSha256").equals(b.getString("actualExactSuffixCheckpointSha256")))return false;
+        Set<String> seen=new java.util.HashSet<>();JSONArray x=a.getJSONArray("actualLatentAppliedIndependentSourceGroups"),y=b.getJSONArray("actualLatentAppliedIndependentSourceGroups");
+        for(int i=0;i<x.length();i++)seen.add(x.getString(i));
+        for(int i=0;i<y.length();i++)if(seen.contains(y.getString(i)))return false;
+        return true;
     }
     synchronized JSONArray reviewedSequencePredecessorChoices(String project)throws Exception{
         JSONArray choices=new JSONArray();

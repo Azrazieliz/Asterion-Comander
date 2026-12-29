@@ -762,7 +762,22 @@ impl Evidence{
        if row["schema"]!="asterion.control.reviewed-native-role-context/1"||row["sourceRoot"]!=source.source_root||row["resultDigest"]!=source.source_revision||row["externalEffectsAuthorized"]!=false||source.source_sha256!=asterion_store::persistence::hash(source.text.as_bytes())||prior["schema"]!="asterion.control.native-qualified-source-role-priors/1"||prior["exactCheckpointSha256"]!=row["checkpointSha256"]||prior["selectionRoleAssessmentDigest"]!=row["selectionRoleAssessmentDigest"]||prior["heldoutRoleAssessmentDigest"]!=row["heldoutRoleAssessmentDigest"]||prior["candidateActivated"]!=false||prior["weightsUpdated"]!=false||prior["worldFactsAsserted"]!=false||prior["externalEffectsAuthorized"]!=false{continue;}
        if prior["currentOriginalTextSha256"]!=current{continue;}let Some(rows)=prior["actualQualifiedNativeRolePriors"].as_array()else{continue;};let Some(labels)=prior["actualIndependentlyQualifiedRoleLabels"].as_array()else{continue;};if prior["sourceLanguage"].as_str().is_none_or(str::is_empty){continue;}
        let exact=rows.iter().all(|r|{let a=r["originalByteSpan"][0].as_u64().and_then(|v|usize::try_from(v).ok());let b=r["originalByteSpan"][1].as_u64().and_then(|v|usize::try_from(v).ok());let valid=a.zip(b).is_some_and(|(a,b)|a<b&&text.get(a..b)==r["originalSurface"].as_str());let label=&r["actualPredictedOriginalStructuralRole"];valid&&label.as_str().is_some_and(|v|{let fields=v.split(':').collect::<Vec<_>>();if fields.len()!=3||fields[0]!="ud"||fields[1].is_empty()||fields[2].is_empty(){return false;}match(fields[1],fields[2]){("*","*")=>false,("*",_)=>r["actualRoleFactorScope"]=="dependency-relation"&&r["actualCompleteJointRolePredicted"]==false,(_,"*")=>r["actualRoleFactorScope"]=="part-of-speech"&&r["actualCompleteJointRolePredicted"]==false,_=>r["actualRoleFactorScope"].as_str().unwrap_or("joint")=="joint"}})&&labels.contains(label)&&r["currentRoleTruthEstablished"]==false&&r["selectionIndependentRoleWitness"]["actualIndependentPredictionSourceGroups"].as_u64().is_some_and(|n|n>=2)&&r["heldoutIndependentRoleWitness"]["actualIndependentPredictionSourceGroups"].as_u64().is_some_and(|n|n>=2)});
-       if exact&&!rows.is_empty(){out.push(json!({"sourceRoot":source.source_root,"sourceRevision":source.source_revision,"sourceSha256":source.source_sha256,"actualCurrentQualifiedNativeRoleProjection":prior}));}
+       if exact&&!rows.is_empty(){
+        // A latent projection is a distinct learned context association
+        // witness. It must reopen the exact reviewed Work qualification
+        // retained in the source receipt, rather than borrowing the
+        // structural role's independent qualification. If unavailable,
+        // preserve the previously admitted source role observations.
+        let mut projection=prior.clone();
+        let latent=&prior["actualReviewedLatentContextQualification"];
+        if !latent.is_null()&&latent!=&row["actualReviewedLatentContextQualification"]{
+         projection["actualReviewedLatentContextQualification"]=Value::Null;
+         if let Some(branches)=projection["actualOriginalNumericalContextBranches"].as_array_mut(){
+          for branch in branches{if let Some(body)=branch.as_object_mut(){body.remove("actualFrozenLatentCurrentTextEvidence");}}
+         }
+        }
+        out.push(json!({"sourceRoot":source.source_root,"sourceRevision":source.source_revision,"sourceSha256":source.source_sha256,"actualCurrentQualifiedNativeRoleProjection":projection}));
+       }
       }Ok(out)
     }
     /// Reopen only an exact live reviewed original multilingual source

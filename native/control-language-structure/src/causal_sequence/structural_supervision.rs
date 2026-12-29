@@ -203,6 +203,30 @@ fn eligible_cohort(parent:&Value,key:&str,pin:&str,part:&str,language:&str,group
  if &observed!=groups||cohort["originalRoleRowDigest"]!=parent["originalRoleRowDigest"]{return Err("E_SCOPE: exact original structural representation cohort changed".into());}
  eligible(cohort,language,groups)
 }
+/// Frozen latent continuation evidence can order exact original context
+/// hypotheses. It is not a meaning label, a generated answer or a reason
+/// to discard competing grammatical interpretations.
+#[derive(Default)]
+struct CurrentLatentSupport{targets:u64,changed:u64,suffix_loss:f64,combined_loss:f64,cohort:Vec<(usize,usize)>}
+impl CurrentLatentSupport{
+ fn observe(&mut self,expected:usize,offset:usize,combined:&[f32],suffix:&[f32])->Result<()>{
+  let(a,b)=(combined.get(expected).copied().unwrap_or(0.),suffix.get(expected).copied().unwrap_or(0.));
+  if !a.is_finite()||!b.is_finite()||a<0.||b<0.||a>1.||b>1.{return Err("E_NUMERIC: original latent current-context distribution".into());}
+  self.targets+=1;self.changed+=u64::from(combined!=suffix);self.suffix_loss-=f64::from(b.max(1e-20).ln());self.combined_loss-=f64::from(a.max(1e-20).ln());self.cohort.push((offset,expected));Ok(())
+ }
+ fn receipt(&self,text:&str,qualified:bool)->Value{
+  if !qualified||self.targets==0{return Value::Null;}
+  let gain=(self.suffix_loss-self.combined_loss)/self.targets as f64;
+  json!({"schema":"asterion.control.frozen-latent-original-context-association/1","actualCurrentOriginalTextSha256":hash(text.as_bytes()),"actualComparableOriginalTokenCohortDigest":hash(&serde_json::to_vec(&self.cohort).unwrap_or_default()),"actualCurrentOriginalTargetTokensRanked":self.targets,"actualLatentDistributionChangedTargets":self.changed,"actualExactSuffixMeanCrossEntropy":self.suffix_loss/self.targets as f64,"actualIntegratedMeanCrossEntropy":self.combined_loss/self.targets as f64,"actualLatentConditionalCrossEntropyGain":gain,"actualIndependentlyReviewedLatentCompetence":true,"actualOriginalObservedRoleBoundaryCohortNotWholeTextPrediction":true,"actualContextAssociationOnlyNotSemanticMeaning":true,"worldFactsAsserted":false,"externalEffectsAuthorized":false})
+ }
+}
+fn reviewed_latent_context(q:&Value,m:&Checkpoint,pin:&str)->bool{
+ if !m.context_expert.as_ref().is_some_and(|e|e.has_latent())||q["exactOwnerReviewedLatentQualificationRevalidated"]!=true{return false;}
+ let r=&q["actualReviewedLatentContextQualification"];
+ let hex=|v:&Value|v.as_str().is_some_and(|s|s.len()==64&&s.bytes().all(|b|b.is_ascii_hexdigit()));
+ r["schema"]=="asterion.control.reviewed-latent-context-qualification/1"&&r["exactCheckpointSha256"]==pin&&r["actualOriginalSelectionAndHeldQualified"]==true&&r["candidateActivated"]==false&&r["externalEffectsAuthorized"]==false&&
+ ["selectionAssessmentDigest","heldoutAssessmentDigest","selectionEvaluationSourceDigest","heldoutEvaluationSourceDigest"].iter().all(|k|hex(&r[*k]))&&r["selectionAssessmentDigest"]!=r["heldoutAssessmentDigest"]&&r["selectionEvaluationSourceDigest"]!=r["heldoutEvaluationSourceDigest"]
+}
 /// Native read-only projection of an independently qualified *source role*
 /// model on exact current original token spans. Only an authenticated host
 /// Work consumer may supply the two revalidated receipts for this exact
@@ -227,34 +251,44 @@ pub(super) fn infer(q:&Value,m:&Checkpoint,mut work:u64,memory:u64,c:&AtomicBool
   }
   replay.push_str("\n[owner-language]\n");if replay!=prefix{return Err("E_INTEGRITY: contextual role prefix differs from exact original sources".into());}
  }
- let prefix_pin=hash(prefix.as_bytes());let empty_pin=hash(b"");let mut rows=Vec::new();let mut branch_reports=Vec::new();
+ let prefix_pin=hash(prefix.as_bytes());let empty_pin=hash(b"");let mut rows=Vec::new();let mut branch_reports=Vec::new();let latent_qualified=reviewed_latent_context(q,m,pin);
  // An independently qualified top role is a proposal, not truth. Keep
  // both the current-only and contextual numerical readings. Disagreement
  // is information for the shared native grammar, never grounds to erase
  // one of the independently sourced competing interpretations.
  let modes=if contextual{vec![("current-original-only","",Vec::new()),("exact-context-conditioned",prefix,context_pins.clone())]}else if !prefix.is_empty(){vec![("caller-supplied-context",prefix,Vec::new())]}else{vec![("current-original-only","",Vec::new())]};
  for (branch,history,pins) in modes{
-  let before=work;match infer_branch(m,text,history,&target,&admitted,&sa,&sb,&isa,&isb,&mut work,memory,c){
-   Ok(mut found)=>{let branch_pin=hash(history.as_bytes());for row in &mut found{row["actualInferenceContextBranch"]=json!(branch);row["actualInferencePrefixSha256"]=json!(branch_pin);row["actualCurrentContextSpecificCompetenceNotIndependentlyEstablished"]=json!(true);}
-    branch_reports.push(json!({"branch":branch,"actualInferencePrefixSha256":branch_pin,"actualQualifiedRoleCount":found.len(),"actualOriginalContextSourcePins":pins,"actualWork":before.saturating_sub(work),"complete":true}));rows.extend(found);},
+  let before=work;match infer_branch(m,text,history,&target,&admitted,&sa,&sb,&isa,&isb,&mut work,memory,latent_qualified,c){
+   Ok((mut found,latent_support))=>{let branch_pin=hash(history.as_bytes());for row in &mut found{row["actualInferenceContextBranch"]=json!(branch);row["actualInferencePrefixSha256"]=json!(branch_pin);row["actualCurrentContextSpecificCompetenceNotIndependentlyEstablished"]=json!(true);}
+    branch_reports.push(json!({"branch":branch,"actualInferencePrefixSha256":branch_pin,"actualQualifiedRoleCount":found.len(),"actualOriginalContextSourcePins":pins,"actualFrozenLatentCurrentTextEvidence":latent_support.receipt(text,latent_qualified),"actualWork":before.saturating_sub(work),"complete":true}));rows.extend(found);},
    Err(e)if e.starts_with("E_RESOURCE")&&!branch_reports.is_empty()=>{branch_reports.push(json!({"branch":branch,"complete":false,"actualResourceBoundary":e,"actualWork":before.saturating_sub(work)}));},
    Err(e)=>return Err(e)
   }
  }
- Ok(json!({"schema":"asterion.control.native-qualified-source-role-priors/1","exactCheckpointSha256":pin,"currentOriginalTextSha256":hash(text.as_bytes()),"currentOriginalPrefixSha256":if contextual||!prefix.is_empty(){prefix_pin}else{empty_pin},"sourceLanguage":language,"actualCurrentOriginalLanguageEvidence":identity,"actualQualifiedNativeRolePriors":rows,"actualSourceTokenSpanCount":spans.len(),"actualIndependentlyQualifiedRoleLabels":admitted,"actualOriginalNumericalContextBranches":branch_reports,"actualOriginalObservedRoleRightContextRepresentation":m.structural_context_features,"roleOnlyRightContextExcludedFromCausalTokenPrediction":true,"actualContextSpecificGeneralizationNotIndependentlyQualified":true,"selectionRoleAssessmentDigest":selection["actualRoleAssessmentDigest"],"heldoutRoleAssessmentDigest":held["actualRoleAssessmentDigest"],"candidateActivated":false,"worldFactsAsserted":false,"externalEffectsAuthorized":false,"generalUnderstandingQualified":false,"weightsUpdated":false,"remainingWork":work}))
+ Ok(json!({"schema":"asterion.control.native-qualified-source-role-priors/1","exactCheckpointSha256":pin,"currentOriginalTextSha256":hash(text.as_bytes()),"currentOriginalPrefixSha256":if contextual||!prefix.is_empty(){prefix_pin}else{empty_pin},"sourceLanguage":language,"actualCurrentOriginalLanguageEvidence":identity,"actualQualifiedNativeRolePriors":rows,"actualSourceTokenSpanCount":spans.len(),"actualIndependentlyQualifiedRoleLabels":admitted,"actualOriginalNumericalContextBranches":branch_reports,"actualReviewedLatentContextQualification":if latent_qualified{q["actualReviewedLatentContextQualification"].clone()}else{Value::Null},"actualOriginalObservedRoleRightContextRepresentation":m.structural_context_features,"roleOnlyRightContextExcludedFromCausalTokenPrediction":true,"actualContextSpecificGeneralizationNotIndependentlyQualified":true,"selectionRoleAssessmentDigest":selection["actualRoleAssessmentDigest"],"heldoutRoleAssessmentDigest":held["actualRoleAssessmentDigest"],"candidateActivated":false,"worldFactsAsserted":false,"externalEffectsAuthorized":false,"generalUnderstandingQualified":false,"weightsUpdated":false,"remainingWork":work}))
 }
-fn infer_branch(m:&Checkpoint,text:&str,prefix:&str,target:&BTreeMap<usize,usize>,admitted:&BTreeSet<String>,sa:&BTreeMap<String,Value>,sb:&BTreeMap<String,Value>,isa:&BTreeMap<String,Value>,isb:&BTreeMap<String,Value>,work:&mut u64,memory:u64,c:&AtomicBool)->Result<Vec<Value>>{
+fn infer_branch(m:&Checkpoint,text:&str,prefix:&str,target:&BTreeMap<usize,usize>,admitted:&BTreeSet<String>,sa:&BTreeMap<String,Value>,sb:&BTreeMap<String,Value>,isa:&BTreeMap<String,Value>,isb:&BTreeMap<String,Value>,work:&mut u64,memory:u64,latent_qualified:bool,c:&AtomicBool)->Result<(Vec<Value>,CurrentLatentSupport)>{
  let length=prefix.len().saturating_add(text.len());if (length as u64).saturating_mul(64)>memory/4{return Err("E_RESOURCE: native structural inference source extent".into());}let encoder=m.encoder(prefix.len().max(text.len()),memory,*work,false);take_work(work,encoder.work_extent(prefix.len()).saturating_add(encoder.work_extent(text.len())))?;
- let prior=encoder.encode(prefix);let targets=encoder.encode(text);let mut state=m.initial();let mut cache=attention_cache::Cache::new();let mut result=Vec::new();let mut offset=0usize;let mut extent=0u64;
+ let prior=encoder.encode(prefix);let targets=encoder.encode(text);let mut state=m.initial();let mut cache=attention_cache::Cache::new();let mut result=Vec::new();let mut offset=0usize;let mut extent=0u64;let mut latent=CurrentLatentSupport::default();
  for (position,id) in std::iter::once(BOS).chain(prior.iter().copied()).chain(targets.iter().copied()).enumerate(){cancelled(c)?;take_work(work,attention_cache::Cache::consume_cost(m))?;state=m.step(id,&state);let top=state.last().unwrap();cache.append(m,top);if position<=prior.len(){continue;}
   let previous=offset;offset=offset.checked_add(m.pieces.get(id).ok_or("E_INTEGRITY: exact native source token")?.len()).ok_or("E_RESOURCE: original source span extent")?;
   let spans=target.range((std::ops::Bound::Excluded(previous),std::ops::Bound::Included(offset))).filter(|(end,_)|m.structural_subspan_features||**end==offset).collect::<Vec<_>>();if spans.is_empty(){continue;}
   take_work(work,attention_cache::Cache::predict_cost(m,cache.len()))?;let output=cache.output(m,top);
+  // Reuse the exact current causal attention output at an already
+  // admitted native role-bearing source boundary. Its ordinary predict
+  // cost covers the vocabulary distribution; no second model replay.
+  let next=position-prior.len();
+  if latent_qualified&&next<targets.len(){
+   let order=m.context_order();let current_take=next.min(order);let prefix_take=order-current_take;
+   let mut history=Vec::new();if prefix_take>0{if prefix_take>prior.len(){history.push(BOS);}history.extend_from_slice(&prior[prior.len().saturating_sub(prefix_take)..]);}history.extend_from_slice(&targets[next-current_take..next]);
+   let(combined,_,suffix)=m.contextual_competition_distributions(&output,&history);
+   if let Some(suffix)=suffix{latent.observe(targets[next],offset,&combined,&suffix)?;}
+  }
   for (&end,&start) in spans{let subspan=if end==offset{&[][..]}else{&text.as_bytes()[start..end]};take_work(work,(m.config.width as u64).saturating_mul((m.config.structural_role_classes as u64).saturating_add(subspan.len()as u64*4)))?;let next=position-prior.len();let finish=next.saturating_add(m.config.context).min(targets.len());let following=if m.structural_context_features{&targets[next..finish]}else{&[]};take_work(work,(following.len()as u64).saturating_mul(m.config.width as u64).saturating_mul(12))?;let p=m.role_probabilities(&m.exact_role_representation(&output,subspan,following));let Some((best,&score))=p.iter().enumerate().max_by(|a,b|a.1.total_cmp(b.1).then(b.0.cmp(&a.0)))else{continue;};let mut proposed=vec![(m.role_labels[best].clone(),score)];if m.structural_context_features{proposed.extend(role_component_predictions(&m.role_labels,&p));}for(label,score)in proposed{let (selection_witness,held_witness)=if subspan.is_empty(){(sa.get(&label),sb.get(&label))}else{(isa.get(&label),isb.get(&label))};if !admitted.contains(&label)||selection_witness.is_none()||held_witness.is_none(){continue;}
   // The held receipt qualified top-role precision only. Other numerical
   // scores may be useful uncertainty, but cannot be represented as equally
   // qualified roles merely by taking a top-k list.
   let row=json!({"originalByteSpan":[start,end],"originalSurface":&text[start..end],"actualExactSubspanRepresentation":!subspan.is_empty(),"actualCanonicalPieceContextEndsAt":offset,"actualObservedFollowingSourcePieces":following.len(),"actualOriginalRoleContextRepresentation":m.structural_context_features,"actualRoleFactorScope":role_component_scope(&label),"actualCompleteJointRolePredicted":role_component_scope(&label)=="joint","actualPredictedOriginalStructuralRole":label,"nativeRoleModelScore":score,"selectionIndependentRoleWitness":selection_witness,"heldoutIndependentRoleWitness":held_witness,"currentRoleTruthEstablished":false});extent=extent.saturating_add(serde_json::to_vec(&row).map_err(|e|e.to_string())?.len()as u64*4);if extent>memory/4{return Err("E_RESOURCE: native structural inference receipt extent".into());}result.push(row);}
  }}
- if offset!=text.len(){return Err("E_INTEGRITY: original structural inference source bytes changed".into());}Ok(result)
+ if offset!=text.len(){return Err("E_INTEGRITY: original structural inference source bytes changed".into());}Ok((result,latent))
 }

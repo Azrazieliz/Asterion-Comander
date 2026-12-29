@@ -53,19 +53,91 @@ fn downstream(body:&Value,start:&str)->usize{
 }
 #[derive(Clone)]
 struct Proposal{body:Value,base:i64,impact:usize,novel:bool,readiness:i64,roles:BTreeSet<String>,role_impacts:BTreeMap<String,usize>}
-fn offer(map:&mut BTreeMap<String,Proposal>,kind:&str,title:&str,scope:Value,role:&str,impact:usize,base:i64,ready:i64,novel:bool){
-    // Identical mechanism and exact source scope can unblock multiple goals.
-    // The merge key excludes presentation text, not the source identity.
-    let id=sha(&json!([kind,scope]).to_string());
-    let p=map.entry(id.clone()).or_insert_with(||Proposal{body:json!({"actionDigest":id,"kind":kind,"title":title,"exactScope":scope,
-        "executionAuthorized":false,"externalEffectsAuthorized":false,"requiresSeparateScopeReview":true,
-        "independentOriginalOutcomeStillRequired":true}),base,impact:0,novel,readiness:ready,roles:BTreeSet::new(),role_impacts:BTreeMap::new()});
-    // A repeatedly recalled proof of the same original role is not a new
-    // independent obligation. Only a genuinely new covered role (or larger
-    // observed dependency extent for that role) increases the priority.
-    let prior=p.role_impacts.entry(role.to_owned()).or_default();if impact>*prior{p.impact=p.impact.saturating_add(impact-*prior);*prior=impact;}p.roles.insert(role.to_owned());p.base=p.base.max(base);p.readiness=p.readiness.max(ready);p.novel|=novel;
+fn proposal_metadata_bytes(p:&Proposal)->u64{
+    p.roles.iter().map(|r|(r.len()as u64).saturating_mul(4).saturating_add(160)).sum::<u64>().saturating_add(256)
 }
-fn acquisition_actions(map:&mut BTreeMap<String,Proposal>,m:&Value,draft_digest:&Value,impact:usize,research:bool)->R<()>{
+fn proposal_extent(p:&Proposal)->u64{(p.body.to_string().len()as u64).saturating_mul(3).saturating_add(proposal_metadata_bytes(p))}
+/// A physical-grant frontier retains the exact most useful current
+/// proposals plus compact identities of deferred alternatives. Unchanged
+/// prior presentations and observed failure/retention evidence participate
+/// before allocating full source scopes, rather than only after a large
+/// unbounded proposal map has already been created.
+struct ProposalInventory<'a>{
+    entries:BTreeMap<String,(Proposal,u64,i64)>,priority:BTreeSet<(i64,String)>,
+    deferred:BTreeMap<String,Proposal>,compact_deferred:BTreeSet<String>,
+    used:u64,deferred_used:u64,budget:u64,deferred_budget:u64,omitted_deferred:usize,
+    previous:&'a BTreeSet<String>,acquisition:&'a Value,
+}
+impl<'a> ProposalInventory<'a>{
+    fn new(memory:u64,previous:&'a BTreeSet<String>,acquisition:&'a Value)->Self{
+        Self{entries:BTreeMap::new(),priority:BTreeSet::new(),deferred:BTreeMap::new(),compact_deferred:BTreeSet::new(),
+            used:0,deferred_used:0,budget:memory/3,deferred_budget:memory/12,omitted_deferred:0,previous,acquisition}
+    }
+    fn score(&self,id:&str,p:&Proposal)->i64{
+        let disposition=super::experience_acquisition::action_disposition(self.acquisition,&p.body,&p.roles);
+        let suppression=if disposition["redundantAlreadyRetainedCapabilityReview"]==true||disposition["requiresFreshOriginalEvidenceBeforeRepeatedMechanismAcquisition"]==true{1000}else{0};
+        p.base.saturating_add((p.impact as f64).ln_1p().mul_add(15.,0.)as i64).saturating_add(p.readiness)
+            .saturating_add(disposition["typedAcquisitionPriorityAdjustment"].as_i64().unwrap_or(0))
+            .saturating_add(if p.novel{8}else{0}).saturating_sub(if self.previous.contains(id){60}else{0}).saturating_sub(suppression)
+    }
+    fn defer(&mut self,id:String,mut proposal:Proposal){
+        // Keep only role/priority metadata, never a second full source
+        // snapshot. A future offer for the same exact scope can reconstruct
+        // the full value from the still-current original inputs.
+        proposal.body=Value::Null;
+        let extent=proposal_metadata_bytes(&proposal).saturating_add(id.len()as u64+64);
+        if self.deferred_used.saturating_add(extent)<=self.deferred_budget{
+            self.deferred_used=self.deferred_used.saturating_add(extent);self.deferred.insert(id,proposal);
+        }else if self.deferred_used.saturating_add(id.len()as u64+96)<=self.deferred_budget{
+            self.deferred_used=self.deferred_used.saturating_add(id.len()as u64+96);self.compact_deferred.insert(id);
+        }else{
+            // The count reports an actual unretained candidate extent. It
+            // is not a permanent exclusion or proof of absent competence.
+            self.omitted_deferred=self.omitted_deferred.saturating_add(1);
+        }
+    }
+    fn offer(&mut self,kind:&str,title:&str,scope:Value,role:&str,impact:usize,base:i64,ready:i64,novel:bool){
+        let id=sha(&json!([kind,scope]).to_string());
+        let body=||json!({"actionDigest":id,"kind":kind,"title":title,"exactScope":scope,
+            "executionAuthorized":false,"externalEffectsAuthorized":false,"requiresSeparateScopeReview":true,"independentOriginalOutcomeStillRequired":true});
+        let mut cached_rank=None;
+        let mut p=if let Some((p,extent,priority))=self.entries.remove(&id){
+            cached_rank=Some(priority);
+            self.used=self.used.saturating_sub(extent);self.priority.remove(&(priority,id.clone()));p
+        }else if let Some(mut p)=self.deferred.remove(&id){
+            self.deferred_used=self.deferred_used.saturating_sub(proposal_metadata_bytes(&p).saturating_add(id.len()as u64+64));p.body=body();p
+        }else{
+            if self.compact_deferred.remove(&id){self.deferred_used=self.deferred_used.saturating_sub(id.len()as u64+96);}
+            Proposal{body:body(),base,impact:0,novel,readiness:ready,roles:BTreeSet::new(),role_impacts:BTreeMap::new()}
+        };
+        let prior=p.role_impacts.entry(role.to_owned()).or_default();
+        let changed_impact=impact>*prior;
+        if changed_impact{p.impact=p.impact.saturating_add(impact-*prior);*prior=impact;}
+        let changed_role=p.roles.insert(role.to_owned());
+        let changed=changed_impact||changed_role||base>p.base||ready>p.readiness||novel&&!p.novel;
+        p.base=p.base.max(base);p.readiness=p.readiness.max(ready);p.novel|=novel;
+        let extent=proposal_extent(&p);
+        let rank=if changed{self.score(&id,&p)}else{cached_rank.unwrap_or_else(||self.score(&id,&p))};
+        if extent>self.budget{self.defer(id,p);return;}
+        if self.used.saturating_add(extent)>self.budget{
+            let mut freed=0u64;let mut evict=Vec::new();
+            for(low,other)in &self.priority{
+                if *low>rank||*low==rank&&other<=&id{break;}
+                if let Some((_,bytes,_))=self.entries.get(other){freed=freed.saturating_add(*bytes);evict.push(other.clone());}
+                if self.used.saturating_sub(freed).saturating_add(extent)<=self.budget{break;}
+            }
+            if self.used.saturating_sub(freed).saturating_add(extent)>self.budget{self.defer(id,p);return;}
+            for old in evict{if let Some((proposal,bytes,priority))=self.entries.remove(&old){
+                self.used=self.used.saturating_sub(bytes);self.priority.remove(&(priority,old.clone()));self.defer(old,proposal);
+            }}
+        }
+        self.used=self.used.saturating_add(extent);self.priority.insert((rank,id.clone()));self.entries.insert(id,(p,extent,rank));
+    }
+}
+fn offer(map:&mut ProposalInventory<'_>,kind:&str,title:&str,scope:Value,role:&str,impact:usize,base:i64,ready:i64,novel:bool){
+    map.offer(kind,title,scope,role,impact,base,ready,novel);
+}
+fn acquisition_actions(map:&mut ProposalInventory<'_>,m:&Value,draft_digest:&Value,impact:usize,research:bool)->R<()>{
     let role=st(m,"logicalRole")?;
     let objective=m["acquisitionObjective"].as_str().unwrap_or("Acquire exact original observation for the selected missing role.");
     let gap_scope=json!({"sourceDraftDigest":draft_digest,"node":m["node"],"inputPath":m["inputPath"],"logicalRole":role,
@@ -118,7 +190,7 @@ fn acquisition_actions(map:&mut BTreeMap<String,Proposal>,m:&Value,draft_digest:
     }
     Ok(())
 }
-fn obligations(map:&mut BTreeMap<String,Proposal>,goal:&Value,research:&Value,objective:&str){
+fn obligations(map:&mut ProposalInventory<'_>,goal:&Value,research:&Value,objective:&str){
     let audit=goal.get("independentOriginalObjectiveCoverageReview").or_else(||research.get("independentOriginalObjectiveCoverageReview"));
     if let Some(a)=audit{
         for clause in a["obligationCoverage"].as_array().into_iter().flatten(){
@@ -145,7 +217,7 @@ fn obligations(map:&mut BTreeMap<String,Proposal>,goal:&Value,research:&Value,ob
             "producerClaimUsedAsOutcomeEvidence":false,"expectedAnswerInvented":false}),
         "original independent outcome",1,63,0,true);
 }
-fn work_actions(map:&mut BTreeMap<String,Proposal>,work:&[Value],goal_digest:&Value,goal:&Value,q:&Value){
+fn work_actions(map:&mut ProposalInventory<'_>,work:&[Value],goal_digest:&Value,goal:&Value,q:&Value){
     for w in work{
         let id=w["taskId"].as_str().unwrap_or("");let pin=&w["resultPin"];
         if w["sourceWorkSkillDigest"].as_str().is_some_and(hex){
@@ -366,9 +438,17 @@ pub(super) fn propose(q:&Value,c:&AtomicBool)->R<Value>{
     let rb=if research.is_null(){&empty}else{exact(&research,objective,&["asterion.control.explanatory-research-agenda/1","asterion.control.pre-observation-research-agenda/1"])?};
     let work=selected_work(q)?;
     let current_revision=revision(q,&goal,&research,&work);
-    let mut proposals=BTreeMap::new();
-    obligations(&mut proposals,gb,rb,objective);
     let acquisition=super::experience_acquisition::study(q,&goal,&research,&work);
+    let mut old_actions=BTreeSet::new();
+    if let Some(p)=q.get("priorDiscovery"){
+        let body=exact(p,objective,&["asterion.control.next-discovery-supervisor/1"])?;
+        if body["evidenceRevision"]==current_revision{
+            if let Some(id)=body["recommendedNextDiscovery"]["actionDigest"].as_str(){old_actions.insert(id.to_owned());}
+            old_actions.extend(body["unchangedPreviouslyPresentedActionDigests"].as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_owned));
+        }
+    }
+    let mut proposals=ProposalInventory::new(q["grant"]["memoryBytes"].as_u64().unwrap_or(64<<20),&old_actions,&acquisition);
+    obligations(&mut proposals,gb,rb,objective);
     let investigation=super::research_investigation::derive(q,&goal,&research,c)?;
     for inquiry in investigation["body"]["actualUnansweredTypedInquiries"].as_array().into_iter().flatten(){
         let Some(role)=inquiry["logicalRole"].as_str()else{continue;};let question=inquiry["proposedOriginalResearchQuestion"].as_str().unwrap_or("");
@@ -553,22 +633,12 @@ pub(super) fn propose(q:&Value,c:&AtomicBool)->R<Value>{
         }
     }
     work_actions(&mut proposals,&work,&goal["digest"],gb,q);
-    // Previous proposals are not success evidence. Do not endlessly send the
-    // same discovery when no selected source, capability, or result changed.
-    let prior=q.get("priorDiscovery");
-    let mut old_actions=BTreeSet::new();
-    if let Some(p)=prior{
-        let body=exact(p,objective,&["asterion.control.next-discovery-supervisor/1"])?;
-        if body["evidenceRevision"]==current_revision{
-            // Suppress only the recommendation actually presented to the
-            // owner, plus prior unchanged presentations, not every unseen
-            // alternative in the ranked proposal catalog.
-            if let Some(id)=body["recommendedNextDiscovery"]["actionDigest"].as_str(){old_actions.insert(id.to_owned());}
-            old_actions.extend(body["unchangedPreviouslyPresentedActionDigests"].as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_owned));
-        }
-    }
+    let mut pre_deferred=proposals.deferred.keys().chain(proposals.compact_deferred.iter()).cloned().collect::<Vec<_>>();
+    pre_deferred.sort();pre_deferred.dedup();
+    let unretained_deferred=proposals.omitted_deferred;
+    let frontier_extent=proposals.used.saturating_add(proposals.deferred_used);
     let mut ranked=Vec::new();let mut suppressed=Vec::new();
-    for(_,mut p)in proposals{
+    for(_, (mut p,_,_))in proposals.entries{
         let disposition=super::experience_acquisition::action_disposition(&acquisition,&p.body,&p.roles);
         if disposition["redundantAlreadyRetainedCapabilityReview"]==true||disposition["requiresFreshOriginalEvidenceBeforeRepeatedMechanismAcquisition"]==true{suppressed.push(json!({"actionDigest":p.body["actionDigest"],"kind":p.body["kind"],"disposition":disposition}));continue;}
         p.body["actualUnifiedAcquisitionDisposition"]=disposition.clone();
@@ -581,7 +651,7 @@ pub(super) fn propose(q:&Value,c:&AtomicBool)->R<Value>{
         ranked.push((score,p.body));
     }
     ranked.sort_by(|a,b|b.0.cmp(&a.0).then_with(||a.1["actionDigest"].as_str().cmp(&b.1["actionDigest"].as_str())));
-    let action_budget=q["grant"]["memoryBytes"].as_u64().unwrap_or(64<<20)/4;let mut action_bytes=0u64;let mut actions=Vec::new();let mut deferred_actions=Vec::new();for(_,action)in ranked{let extent=action.to_string().len() as u64;if action_bytes.saturating_add(extent)>action_budget{deferred_actions.push(action["actionDigest"].clone());continue;}action_bytes+=extent;actions.push(action);}
+    let action_budget=q["grant"]["memoryBytes"].as_u64().unwrap_or(64<<20)/4;let mut action_bytes=0u64;let mut actions=Vec::new();let mut deferred_actions=pre_deferred.into_iter().map(Value::String).collect::<Vec<_>>();for(_,action)in ranked{let extent=action.to_string().len() as u64;if action_bytes.saturating_add(extent)>action_budget{deferred_actions.push(action["actionDigest"].clone());continue;}action_bytes+=extent;actions.push(action);}
     let strategies=super::discovery_strategy::strategies(gb,rb,&actions,&work,c)?;
     let strategic_first=strategies["candidateStrategyAlternatives"].as_array().and_then(|plans|plans.first())
         .and_then(|p|p["body"]["orderedConditionalReviewStages"].as_array()).and_then(|stages|stages.first())
@@ -596,7 +666,7 @@ pub(super) fn propose(q:&Value,c:&AtomicBool)->R<Value>{
     let body=json!({"schema":"asterion.control.next-discovery-supervisor/1","originalObjective":objective,"actualUnifiedExperienceAcquisitionAgenda":acquisition,"actualSharedConceptualInvestigation":investigation,"actualUnifiedExperienceGraph":graph,"suppressedExperienceActions":suppressed,
         "goalDraftDigest":goal["digest"],"researchAgendaDigest":research["digest"],"evidenceRevision":current_revision,
         "originalSourceObligationContract":gb["sourceObligationContract"],"independentOriginalObjectiveCoverageReview":gb["independentOriginalObjectiveCoverageReview"],
-        "rankedActions":actions,"actualResourceDeferredActionDigests":deferred_actions,"actualDurablePrinciplePlanningExtent":durable_principle_extent,"candidateOriginalGoalStrategies":strategies,"recommendedNextDiscovery":next,"unchangedPreviouslyPresentedActionDigests":old_actions,"selectedSettledWorkPins":work.iter().map(|w|json!({"taskId":w["taskId"],"resultPin":w["resultPin"]})).collect::<Vec<_>>(),
+        "rankedActions":actions,"actualResourceDeferredActionDigests":deferred_actions,"actualAdditionalResourceDeferredActionExtent":unretained_deferred,"actualLiveProposalFrontierBytes":frontier_extent,"actualDeferredScopeReconstructableFromCurrentSourceRevision":true,"actualDurablePrinciplePlanningExtent":durable_principle_extent,"candidateOriginalGoalStrategies":strategies,"recommendedNextDiscovery":next,"unchangedPreviouslyPresentedActionDigests":old_actions,"selectedSettledWorkPins":work.iter().map(|w|json!({"taskId":w["taskId"],"resultPin":w["resultPin"]})).collect::<Vec<_>>(),
         "producerCompletionClaimsUsedAsOutcomeEvidence":false,"actualObjectiveFulfillmentEstablished":false,
         "automaticExternalExecutionAuthorized":false,"externalEffectsAuthorized":false});
     Ok(json!({"state":"review-next-discovery-proposals","body":body,"digest":sha(&body.to_string()),"goalDraft":goal,"researchAgenda":research, "knowledgeRevision":current_knowledge,"currentOriginalEvidenceGraph":current_original_graph,"externalEffectsAuthorized":false}))

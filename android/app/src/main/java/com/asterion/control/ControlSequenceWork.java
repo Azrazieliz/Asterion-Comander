@@ -326,7 +326,18 @@ final class ControlSequenceWork {
         JSONObject request=candidate.getJSONObject("request");verifySources(app,store,request);long memory=physicalModelBudget(app,true);String packed=candidate.getString("checkpointPacked");
         if(memory<=0||packed.length()>(managedModelBudget()/4)||packed.length()>memory/4)return null;
         JSONObject cfg=candidate.getJSONObject("configuration");OriginalRoleContext originalContext=originalRoleContext(context,request);long work=adaptiveQuantum(cfg,false);if(!originalContext.prefix().isEmpty())work=work>Long.MAX_VALUE/2?Long.MAX_VALUE:work*2;JSONObject q=new JSONObject().put("operation",PREFIX+"infer_structural_roles").put("requestId","reviewed-role-"+java.util.UUID.randomUUID()).put("checkpointPacked",packed).put("checkpointSha256",candidate.getString("checkpointSha256")).put("selectionRoleAssessment",candidate.getJSONObject("selectionRoleAssessment")).put("heldoutRoleAssessment",candidate.getJSONObject("heldoutRoleAssessment")).put("exactOwnerReviewedStructuralQualificationRevalidated",true).put("activationAuthorized",false).put("externalEffectsAuthorized",false).put("language","auto").put("text",text).put("prefix",originalContext.prefix()).put("actualOriginalContextSourcePins",originalContext.pins()).put("actualExactOwnerContextPrefixRevalidated",!originalContext.prefix().isEmpty()).put("grant",new JSONObject().put("memoryBytes",memory).put("work",work)).put("memory_bytes",memory);
+        JSONObject latent=candidate.optJSONObject("actualReviewedLatentContextQualification");
+        if(latent!=null)q.put("actualReviewedLatentContextQualification",latent).put("exactOwnerReviewedLatentQualificationRevalidated",true);
         JSONObject result=kernel.call(q);if(!"asterion.control.native-qualified-source-role-priors/1".equals(result.optString("schema"))||!candidate.getString("checkpointSha256").equals(result.opt("exactCheckpointSha256"))||!hash(text).equals(result.opt("currentOriginalTextSha256"))||!hash(originalContext.prefix()).equals(result.opt("currentOriginalPrefixSha256"))||result.optBoolean("candidateActivated",true)||result.optBoolean("weightsUpdated",true)||result.optBoolean("worldFactsAsserted",true)||result.optBoolean("externalEffectsAuthorized",true))return null;
+        JSONObject projectedLatent=result.optJSONObject("actualReviewedLatentContextQualification");
+        if(projectedLatent!=null&&(latent==null||!ControlCognitiveTasks.requestSha256(latent).equals(ControlCognitiveTasks.requestSha256(projectedLatent)))){
+            // Competing structural role evidence remains useful even when
+            // this optional learned context claim cannot reopen its
+            // independently reviewed source receipt.
+            result.remove("actualReviewedLatentContextQualification");
+            JSONArray branches=result.optJSONArray("actualOriginalNumericalContextBranches");
+            if(branches!=null)for(int i=0;i<branches.length();i++){JSONObject branch=branches.optJSONObject(i);if(branch!=null)branch.remove("actualFrozenLatentCurrentTextEvidence");}
+        }
         JSONArray priors=result.optJSONArray("actualQualifiedNativeRolePriors");if(priors==null||priors.length()==0)return null;verifySources(app,store,request);return result;
     }
     private static JSONObject corpusSourceRequest(JSONObject scope,JSONArray sources)throws Exception{
