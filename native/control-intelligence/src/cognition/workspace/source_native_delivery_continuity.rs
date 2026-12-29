@@ -479,7 +479,13 @@ pub(super) fn retain_interruption(s:&mut Interaction,grant:&Value)->Result<(),St
  }
  let reserve=grant["memoryBytes"].as_u64().unwrap_or(64<<20)/128;
  while !rows.is_empty()&&crate::cognition::engineering::resident_bytes(&json!(rows))?.saturating_mul(2)>reserve{rows.remove(0);}
- write_pending(s,rows);Ok(())
+ let interruption=&delivery["actualPriorReplyInterruption"];
+ let prior_root=interruption["actualPreviousReviewedVoiceSourceRoot"].as_str();
+ let retained=direct.is_object()&&rows.iter().any(|r|r["body"]["delivery"]["actualPriorReplyInterruption"]==*interruption);
+ let no_remaining=direct["actualAllNativeProofDeliveryUnitsMapped"]==true&&direct["actualAllNativeDeliveryScopesMapped"]==true&&direct["actualPriorPendingNativeClaimUnits"].as_array().is_some_and(Vec::is_empty);
+ write_pending(s,rows);
+ if direct.is_object()&&prior_root.is_some(){s.answers["actualNativeInterruptedSpeechSourceConsumption"]=json!({"actualOriginalHostInterruptionReceiptConsumed":retained||no_remaining,"actualHostInterruptionSettledWithoutFurtherRetention":no_remaining,"actualConsumedPreviousHostVoiceTurnEpoch":interruption["actualPreviousHostVoiceTurnEpoch"],"actualConsumedOwnerInterruptionElapsedMs":interruption["actualOwnerInterruptionElapsedMs"],"actualConsumedPreviousReviewedVoiceSourceRoot":prior_root,"actualAlreadyRenderedNotAssumedHeard":true,"newCaptureOrExternalExecutionAuthorized":false});}
+ Ok(())
 }
 fn append(text:&mut String,clause:&str,language:&str){
     let body=clause.trim();if body.is_empty(){return;}

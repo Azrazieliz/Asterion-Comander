@@ -256,12 +256,20 @@ fn state_for(previous:&Atom,now:&[Atom])->(&'static str,Vec<Atom>){
 /// Current ordinary answer and initiative update. Compare signed native
 /// propositions rather than word overlap. A changed source never replays
 /// the canceled output, and unresolved earlier intent remains separate.
+fn mark_host_consumption(out:&mut Value,w:&Value,settled:bool,retained:bool){
+ let receipt=&w["actualCurrentForegroundInterruptionReceipt"];
+ out["actualOriginalHostInterruptionReceiptConsumed"]=json!(settled||retained);
+ out["actualHostInterruptionSettledWithoutFurtherRetention"]=json!(settled);
+ out["actualConsumedPreviousHostVoiceTurnEpoch"]=receipt["actualPreviousHostVoiceTurnEpoch"].clone();
+ out["actualConsumedOwnerInterruptionElapsedMs"]=receipt["actualOwnerInterruptionElapsedMs"].clone();
+ out["actualConsumedPreviousReviewedVoiceSourceRoot"]=w["actualPreviousReviewedVoiceSourceRoot"].clone();
+}
 pub(super) fn revise(s:&mut Interaction,answer:&mut String,grant:&Value,c:&AtomicBool)->Result<Value,String>{
  let immediate=current_context(s);let resumed=s.meaning["actualResumedInterruptedNativeSourceInput"].clone();let w=if resumed["actualOriginalInterruptedInputContext"].is_object(){resumed["actualOriginalInterruptedInputContext"].clone()}else if immediate.is_object(){immediate}else{return Ok(Value::Null);};if w.is_null()||w["schema"]!=SCHEMA{return Ok(Value::Null);}stopped(c)?;
  let mut out=w.clone();
  if resumed["actualOriginalInterruptedInputContext"]["actualInterruptedNativeSemanticFrontierDigest"]==w["actualInterruptedNativeSemanticFrontierDigest"]{
   let visual=s.meaning["act"]=="source-interrupted-original-visual-read";out["actualCurrentNativeTransitionDisposition"]=json!(if visual{"current-owner-continuation-reopened-earlier-reviewed-visual-scope"}else{"current-owner-continuation-reran-earlier-read-only-native-query"});out["actualCurrentNativeReadOnlyResultStatus"]=s.answers["status"].clone();
-  let settled=s.phase=="done"&&s.answers["closureComplete"]==true&&!objective_executive::actual_partial(&s.answers)&&(!visual||source_interrupted_original_visual::validated(s,true));if settled{forget_retained(s,&w);}else{store_retained(s,&w,grant)?;}out["actualInterruptedReadOnlyObjectiveRetiredAfterSettledProof"]=json!(settled);
+  let settled=s.phase=="done"&&s.answers["closureComplete"]==true&&!objective_executive::actual_partial(&s.answers)&&(!visual||source_interrupted_original_visual::validated(s,true));if settled{forget_retained(s,&w);}else{store_retained(s,&w,grant)?;}out["actualInterruptedReadOnlyObjectiveRetiredAfterSettledProof"]=json!(settled);let retained=retained_records(s).iter().any(|r|r["body"]["context"]["actualInterruptedNativeSemanticFrontierDigest"]==w["actualInterruptedNativeSemanticFrontierDigest"]);mark_host_consumption(&mut out,&w,settled,retained);
   if !answer.trim().is_empty(){let prefix=if visual{match s.language.as_str(){"fr"=>"Je reprends la question interrompue à partir de son observation originale vérifiée :","de"=>"Ich setze die unterbrochene Frage anhand ihrer ursprünglichen überprüften Beobachtung fort:","ja"=>"元の確認済み観測に基づいて、中断された質問に答えます：",_=>"Continuing the interrupted question using its original reviewed observation:"}}else{match s.language.as_str(){"fr"=>"Je reprends la question interrompue telle que la reconnaissance locale l'a interprétée :","de"=>"Ich beantworte die unterbrochene Frage entsprechend der lokalen Erkennung neu:","ja"=>"中断された質問について、ローカル認識の候補に基づいて改めて答えます：",_=>"Continuing the interrupted question as the local recognition interpreted it:"}};*answer=format!("{prefix} {answer}");}
   return Ok(out);
  }
@@ -283,7 +291,7 @@ pub(super) fn revise(s:&mut Interaction,answer:&mut String,grant:&Value,c:&Atomi
  if same_settled{forget_retained(s,&w);}else{store_retained(s,&w,grant)?;}
  // A different polarity alone is not an explicit correction or cancellation
  // of the earlier objective. Both original scopes remain attributed.
- let retained=retained_records(s);out["actualEarlierReadOnlyObjectiveRetainedForExplicitContinuation"]=json!(retained.iter().any(|r|r["body"]["actualReadOnlyScopeAlreadyIndependentlyQualified"]==true&&r["body"]["context"]["actualOriginalInterruptedGoalSource"]==w["actualOriginalInterruptedGoalSource"]));out["actualEarlierOriginalCandidateRetainedForExplicitUnderstanding"]=json!(retained.iter().any(|r|r["body"]["context"]["actualOriginalInterruptedGoalSource"]==w["actualOriginalInterruptedGoalSource"]));
+ let retained=retained_records(s);out["actualEarlierReadOnlyObjectiveRetainedForExplicitContinuation"]=json!(retained.iter().any(|r|r["body"]["actualReadOnlyScopeAlreadyIndependentlyQualified"]==true&&r["body"]["context"]["actualOriginalInterruptedGoalSource"]==w["actualOriginalInterruptedGoalSource"]));out["actualEarlierOriginalCandidateRetainedForExplicitUnderstanding"]=json!(retained.iter().any(|r|r["body"]["context"]["actualOriginalInterruptedGoalSource"]==w["actualOriginalInterruptedGoalSource"]));mark_host_consumption(&mut out,&w,same_settled,retained.iter().any(|r|r["body"]["context"]["actualInterruptedNativeSemanticFrontierDigest"]==w["actualInterruptedNativeSemanticFrontierDigest"]));
  // When a current response is otherwise blocked, communicate the exact
  // earlier decoded proposition via the same native realization grammar.
  // Never present it as a verified previous request or silently substitute.

@@ -52,7 +52,6 @@ final class ElysiumVisualVoiceSession implements AutoCloseable {
         catch(Exception|LinkageError revoked){retireReviewedLanguageCandidates();view.state("That alternate recognition source is no longer current.");return null;}
         String text=selected.text();retireReviewedLanguageCandidates();return text;
     }
-    private JSONObject previousPlaybackInterruption;
     private record PausedReply(long turn,long generation,NativeVoiceRuntime.Dialogue.Reply reply){}
     private PausedReply pausedReply;
 
@@ -180,7 +179,7 @@ final class ElysiumVisualVoiceSession implements AutoCloseable {
                     },new NativeVoiceRuntime.Dialogue(){
                         @Override public boolean submit(long turn,String text,String language,Reply reply){
                             if(!visible()||turn!=epoch)return false;
-                            long token=dialogueGeneration.incrementAndGet();NativeVoiceMicrophone.AcceptedPcmReceipt actualPcm=capture==null?null:capture.takeSourceReceipt(turn);String acousticRevision=acceptedAcousticRevision;acceptedAcousticRevision=null;JSONObject interruption=previousPlaybackInterruption;previousPlaybackInterruption=null;
+                            long token=dialogueGeneration.incrementAndGet();NativeVoiceMicrophone.AcceptedPcmReceipt actualPcm=capture==null?null:capture.takeSourceReceipt(turn);String acousticRevision=acceptedAcousticRevision;acceptedAcousticRevision=null;JSONObject interruption=lease.pendingOwnerInterruption(actualPcm);
                             NativeVoiceRuntime.Recognition accepted=acceptedAcousticRecognition;acceptedAcousticRecognition=null;
                             lease.prepareVoiceInput(text,actualPcm,acousticRevision,interruption);
                             return runDialogue(turn,token,reply,text,actualPcm,acousticRevision,interruption,accepted,false);
@@ -344,9 +343,9 @@ final class ElysiumVisualVoiceSession implements AutoCloseable {
                 String candidate=lease.markInterruptedVoiceInput(turn);if(candidate==null)return;
                 observed.put("actualNativeInterruptedHostStage","forming-response").put("actualInterruptedPriorCandidateInputSha256",candidate);
             }else{observed.put("actualNativeInterruptedHostStage","speaking");JSONObject delivery=exact.expressionDelivery(turn);if(delivery!=null)observed.put("actualNativeSemanticExpressionDelivery",delivery);}
-            previousPlaybackInterruption=observed;ownerInterruptedEpoch=turn;view.presencePlan(null);
-            if(!exact.ownerInterruption(turn,true,true)){ownerInterruptedEpoch=0;previousPlaybackInterruption=null;lease.unmarkInterruptedVoiceInput(turn);}
-        }catch(Exception unavailable){ownerInterruptedEpoch=0;previousPlaybackInterruption=null;lease.unmarkInterruptedVoiceInput(turn);}
+            lease.rememberOwnerInterruption(observed);ownerInterruptedEpoch=turn;view.presencePlan(null);
+            if(!exact.ownerInterruption(turn,true,true)){ownerInterruptedEpoch=0;lease.unmarkInterruptedVoiceInput(turn);}
+        }catch(Exception unavailable){ownerInterruptedEpoch=0;lease.unmarkInterruptedVoiceInput(turn);}
     }
     void stop(){retireReviewedLanguageCandidates();stopInternal(true);}
     /** An explicit source selection closes the active microphone and
@@ -355,7 +354,7 @@ final class ElysiumVisualVoiceSession implements AutoCloseable {
     void pauseForSourceChange(){stopInternal(false);}
     private void stopInternal(boolean retireReviewedSpeech){
         prefixUnderstanding.reset();ui.removeCallbacks(monitor);view.presencePlan(null);continuity.stop();cancelPending();retireArticulation();
-        NativeVoiceRuntime old=runtime;runtime=null;NativeVoiceMicrophone.TurnCapture oldCapture=capture;capture=null;epoch=0;acceptedAcousticRevision=null;acceptedAcousticRecognition=null;ownerInterruptedEpoch=0;continuationDeliveryEpoch=0;recoverableAcousticAbstentionEpoch=0;untranscribedObservationEpoch=0;acousticRetryUsed=false;previousPlaybackInterruption=null;if(oldCapture!=null)oldCapture.retireSourceReceipt();
+        NativeVoiceRuntime old=runtime;runtime=null;NativeVoiceMicrophone.TurnCapture oldCapture=capture;capture=null;epoch=0;acceptedAcousticRevision=null;acceptedAcousticRecognition=null;ownerInterruptedEpoch=0;continuationDeliveryEpoch=0;recoverableAcousticAbstentionEpoch=0;untranscribedObservationEpoch=0;acousticRetryUsed=false;if(oldCapture!=null)oldCapture.retireSourceReceipt();
         if(retireReviewedSpeech)lease.retireSpeechSources();else lease.discardPendingSpeechInputRetainingReviewedSources();
         if(old!=null)old.close();if(oldCapture!=null)oldCapture.retireSourceReceipt();
     }
