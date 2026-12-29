@@ -102,30 +102,65 @@ fn assign(root:&mut Value,path:&str,value:Value)->R<()>{
 }
 #[derive(Clone)]
 struct SourceField{root:String,scope:String,sha:String,path:String,value:Value}
-fn source_fields(q:&Value,c:&AtomicBool)->R<Vec<SourceField>>{
-    fn flatten(source:&SourceField,v:&Value,path:&str,out:&mut Vec<SourceField>,depth:u8)->R<()>{
-        if depth>8||out.len()>512{return Err("E_RESOURCE: typed action source fields".into());}
-        if !path.is_empty(){let mut f=source.clone();f.path=path.into();f.value=v.clone();out.push(f);}
-        if let Some(m)=v.as_object(){for(k,v)in m{if name(k){flatten(source,v,&format!("{path}/{k}"),out,depth+1)?;}}}
-        Ok(())
-    }
-    let mut out=Vec::new();
-    for r in q["sourceObservations"].as_array().into_iter().flatten().take(16){
+fn source_role(path:&str)->String{canon(&leaf(path).replace("~1","/").replace("~0","~"))}
+fn escaped(k:&str)->String{k.replace('~',"~0").replace('/',"~1")}
+/// Traverse all currently selected original records under actual renewable
+/// allocation. Store only fields relevant to the advertised native roles;
+/// silently truncating the first N sources could incorrectly turn an
+/// ambiguous outgoing argument into a unique one.
+fn source_fields(q:&Value,roles:&BTreeSet<String>,exact:&BTreeSet<String>,c:&AtomicBool)->R<Vec<SourceField>>{
+    if roles.is_empty()&&exact.is_empty(){return Ok(vec![]);}
+    let memory=q["grant"]["memoryBytes"].as_u64().unwrap_or(64<<20)/4;let mut resident=0u64;
+    let mut work=q["grant"]["work"].as_u64().or_else(||q["grant"]["steps"].as_u64()).unwrap_or(memory/256);
+    let mut out=Vec::new();let mut seen=BTreeSet::new();
+    for r in q["sourceObservations"].as_array().into_iter().flatten(){
         stop(c)?;let root=st(r,"sourceId")?;let scope=st(r,"sourceScopeDigest")?;let digest=st(r,"sourceSha256")?;let raw=st(r,"sourceJson")?;
-        if !hex(scope)||!hex(digest)||sha(raw)!=digest||raw.len()>512*1024||r["originalSourceSelected"]!=true||r["externalEffectsAuthorized"]!=false{
-            return Err("E_SCOPE: exact currently selected typed argument source".into());
-        }
+        let raw_resident=(raw.len()as u64).saturating_mul(8);
+        if raw_resident>memory.saturating_sub(resident){return Err("E_RESOURCE: original typed argument source requires renewed memory grant".into());}
+        if !hex(scope)||!hex(digest)||sha(raw)!=digest||r["originalSourceSelected"]!=true||r["externalEffectsAuthorized"]!=false{return Err("E_SCOPE: exact currently selected typed argument source".into());}
         let doc:Value=serde_json::from_str(raw).map_err(|_|"E_TYPE: typed original argument source")?;
         if doc["openapi"].is_string()&&doc["paths"].is_object(){continue;}
-        let f=SourceField{root:root.into(),scope:scope.into(),sha:digest.into(),path:String::new(),value:Value::Null};
+        let mut pending=Vec::new();
         if let Some(paths)=r.get("selectedPointers"){
             for p in paths.as_array().ok_or("E_SCOPE: selected typed argument pointers")?{
-                let p=p.as_str().ok_or("E_TYPE: selected typed source path")?;
-                flatten(&f,doc.pointer(p).ok_or("E_EVIDENCE: selected field missing")?,p,&mut out,0)?;
+                let p=p.as_str().ok_or("E_TYPE: selected typed source path")?;pending.push((p.to_owned(),doc.pointer(p).ok_or("E_EVIDENCE: selected field missing")?));
             }
-        }else{flatten(&f,&doc,"",&mut out,0)?;}
+        }else{pending.push((String::new(),&doc));}
+        while let Some((path,value))=pending.pop(){
+            stop(c)?;if work==0{return Err("E_RESOURCE: typed source role search requires renewed work grant".into());}work-=1;
+            if !path.is_empty()&&(roles.contains(&source_role(&path))||exact.contains(&path))&&seen.insert((root.to_owned(),scope.to_owned(),digest.to_owned(),path.clone())){
+                let extent=(value.to_string().len()as u64).saturating_mul(8).saturating_add((root.len()+scope.len()+digest.len()+path.len())as u64*4+256);
+                resident=resident.saturating_add(extent);if resident.saturating_add(raw_resident)>memory{return Err("E_RESOURCE: typed source role candidates require renewed memory grant".into());}
+                out.push(SourceField{root:root.into(),scope:scope.into(),sha:digest.into(),path:path.clone(),value:value.clone()});
+            }
+            if let Some(m)=value.as_object(){for(k,v)in m.iter().rev(){let next=format!("{path}/{}",escaped(k));if next.len()as u64>memory{return Err("E_RESOURCE: typed source pointer extent".into());}pending.push((next,v));}}
+            // An unselected array member is not an independent named
+            // object. Arrays remain exact typed values; a host may select
+            // particular members using their original JSON pointers.
+            if (pending.len()as u64).saturating_mul(128)>memory.saturating_sub(resident).saturating_sub(raw_resident){return Err("E_RESOURCE: typed source traversal frontier".into());}
+        }
     }
     Ok(out)
+}
+fn named_record_ports(s:&Value,p:&str,required:bool,out:&mut Vec<(String,Value,bool)>){
+ if s["type"]!="object"{return;}
+ if !p.is_empty(){out.push((p.into(),s.clone(),required));}
+ let need=s["required"].as_array().into_iter().flatten().filter_map(Value::as_str).collect::<BTreeSet<_>>();
+ for(k,v)in s["properties"].as_object().into_iter().flatten(){named_record_ports(v,&format!("{p}/{k}"),required&&need.contains(k.as_str()),out);}
+}
+fn role_path(path:&str)->Vec<String>{path.split('/').filter(|v|!v.is_empty()).map(|v|canon(&v.replace("~1","/").replace("~0","~"))).collect()}
+fn role_candidates<'a>(fields:&'a[SourceField],path:&str,s:&Value)->Vec<&'a SourceField>{
+ let target=role_path(path);let mut rows=fields.iter().filter(|f|source_role(&f.path)==canon(leaf(path))&&accepts(&f.value,s,0)).collect::<Vec<_>>();
+ // A complete nested original role correspondence takes precedence over
+ // mere equal last names. Distinct matching source records remain distinct.
+ let qualified=rows.iter().any(|f|role_path(&f.path).ends_with(&target));
+ if qualified{rows.retain(|f|role_path(&f.path).ends_with(&target));}rows
+}
+fn containing_record_root(source:&str,input:&str)->Option<(String,String)>{
+ let dest=input.strip_prefix('/')?.split('/').collect::<Vec<_>>();
+ if dest.len()<2{return None;}let original=source.strip_prefix('/')?.split('/').collect::<Vec<_>>();
+ if original.len()<dest.len(){return Some((format!("/{}",dest[0]),String::new()));}
+ let prefix=&original[..original.len()-dest.len()+1];Some((format!("/{}",dest[0]),format!("/{}",prefix.join("/"))))
 }
 fn source_witness(f:&SourceField)->Value{json!({"sourceId":f.root,"sourceScopeDigest":f.scope,"sourceSha256":f.sha,
     "originalPointer":f.path,"observedValueSha256":sha(&f.value.to_string()),"disclosureAuthorized":false})}
@@ -138,9 +173,19 @@ pub(super) fn prepare_payload(q:&Value,descriptor:&Value,objective:&str,explicit
         return Err("E_SCOPE: typed partner action still requires review".into());}
     let schema=&contract["input"];
     let mut payload=explicit.cloned().unwrap_or(json!({}));if !payload.is_object(){return Err("E_TYPE: explicitly supplied typed payload object".into());}
-    let mut fields=Vec::new();ports(schema,"",true,&mut fields);
-    let observed=source_fields(q,c)?;let mut witnesses=Vec::new();let mut missing=Vec::new();
+    let mut fields=Vec::new();ports(schema,"",true,&mut fields);let mut records=Vec::new();named_record_ports(schema,"",true,&mut records);
+    let roles=fields.iter().chain(&records).filter(|(p,_,required)|*required&&payload.pointer(p).is_none()).map(|(p,_,_)|canon(leaf(p))).collect::<BTreeSet<_>>();
+    let observed=source_fields(q,&roles,&BTreeSet::new(),c)?;let mut witnesses=Vec::new();let mut missing=Vec::new();let mut whole=Vec::<String>::new();
+    // Bind an exact whole declared source record when possible, keeping
+    // its original internal role identity and value correlation intact.
+    for(path,shape,required)in records{
+        if !required||payload.pointer(&path).is_some()||whole.iter().any(|p|path.strip_prefix(p.as_str()).is_some_and(|s|s.starts_with('/'))){continue;}
+        let options=role_candidates(&observed,&path,&shape);
+        if options.len()==1{let f=options[0];assign(&mut payload,&path,f.value.clone())?;witnesses.push(json!({"inputPath":path,"basis":"unique exact named current source record","source":source_witness(f),"requiresExplicitDisclosureReview":true,"actualOriginalRecordCorrelationPreserved":true}));whole.push(path);}
+        else if options.len()>1{missing.push(json!({"inputPath":path,"shape":shape,"reason":"competing whole original source records","candidateSources":options.iter().map(|f|source_witness(f)).collect::<Vec<_>>()}));whole.push(path);}
+    }
     for(path,s,required)in fields{
+        if whole.iter().any(|p|path.strip_prefix(p.as_str()).is_some_and(|s|s.starts_with('/'))){continue;}
         stop(c)?;
         if let Some(v)=payload.pointer(&path){
             if !accepts(v,&s,0){missing.push(json!({"inputPath":path,"shape":s,"reason":"explicit owner value does not conform to declared type"}));}
@@ -165,7 +210,7 @@ pub(super) fn prepare_payload(q:&Value,descriptor:&Value,objective:&str,explicit
             witnesses.push(json!({"inputPath":path,"basis":"explicit original named literal","valueSha256":sha(&literals[0].to_string())}));continue;
         }
         if !required{continue;}
-        let options:Vec<_>=observed.iter().filter(|f|canon(leaf(&f.path))==canon(leaf(&path))&&accepts(&f.value,&s,0)).collect();
+        let options=role_candidates(&observed,&path,&s);
         if literals.len()>1||options.len()>1{
             missing.push(json!({"inputPath":path,"shape":s,"reason":"ambiguous selected original argument role","candidateSources":options.iter().map(|f|source_witness(f)).collect::<Vec<_>>() }));continue;
         }
@@ -175,6 +220,15 @@ pub(super) fn prepare_payload(q:&Value,descriptor:&Value,objective:&str,explicit
         }else{missing.push(json!({"inputPath":path,"shape":s,"reason":"required original typed field not established",
             "acquisitionObjective":format!("Obtain the exact owner-authorized value for {} in the advertised partner input contract.",leaf(&path))}));}
     }
+    // Distinct selected records are not automatically one compound
+    // argument just because their leaf labels happen to match. The owner
+    // may explicitly resolve the intended fields; never synthesize a
+    // cross-record identity by merging unrelated source values.
+    let mut correlations=BTreeMap::<String,Vec<(String,String,String)>>::new();
+    for w in &witnesses{let src=&w["source"];let(Some(input),Some(path),Some(root),Some(scope))=(w["inputPath"].as_str(),src["originalPointer"].as_str(),src["sourceId"].as_str(),src["sourceScopeDigest"].as_str())else{continue;};
+        if let Some((dest,origin))=containing_record_root(path,input){correlations.entry(dest).or_default().push((root.into(),scope.into(),origin));}
+    }
+    for(dest,origins)in correlations{if origins.len()>1&&(origins.iter().any(|r|r.2.is_empty())||origins.iter().any(|v|v!=&origins[0])){missing.push(json!({"inputPath":dest,"reason":"correlation of distinct original source fields within this required record is unresolved","actualOriginalSelectedRecordScopes":origins,"requiresExplicitOwnerRecordMapping":true}));}}
     let valid=missing.is_empty()&&accepts(&payload,schema,0);
     if !valid&&missing.is_empty(){missing.push(json!({"reason":"extra or incomplete structured fields","inputShape":schema}));}
     let body=json!({"schema":"asterion.control.typed-partner-payload-proposal/1","originalObjective":objective,"capabilityId":descriptor["id"],
@@ -191,7 +245,8 @@ pub(super) fn revalidate_payload(q:&Value,proposal:&Value,c:&AtomicBool)->R<()>{
         b["externalEffectsAuthorized"]!=false||b["exactPayloadReadyForOwnerReview"]!=true{
         return Err("E_SCOPE: exact typed action payload proposal required".into());
     }
-    let sources=source_fields(q,c)?;
+    let exact=b["sourceBindings"].as_array().into_iter().flatten().filter_map(|w|w["source"]["originalPointer"].as_str()).map(str::to_owned).collect::<BTreeSet<_>>();
+    let sources=source_fields(q,&BTreeSet::new(),&exact,c)?;
     for witness in b["sourceBindings"].as_array().into_iter().flatten(){
         if let Some(p)=witness.get("source"){
             let found=sources.iter().find(|f|f.root==p["sourceId"]&&f.scope==p["sourceScopeDigest"]&&f.sha==p["sourceSha256"]&&f.path==p["originalPointer"])

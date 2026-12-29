@@ -745,6 +745,7 @@ public final class ElysiumOverlayService extends Service {
                 answer=shown==null?null:shown.exactActionProposal()?"The screen conversation cannot authorize this action. Review it separately in Control.":shown.text();
                 boolean suspended=result!=null&&"suspended".equals(result.optString("state"));
                 if(shown!=null&&!shown.objectiveComplete()&&!shown.completionLabel().isBlank())answer+="\n\n"+shown.completionLabel()+".";
+                if(result!=null&&result.optJSONObject("actualResumedLiveObservationRevision")!=null)answer+="\n\nI re-evaluated the original question using the newer authorized preview rather than replaying the old analysis.";
                 if(suspended&&lease.resumeAvailable())answer=(answer==null?"":answer+"\n\n")+"The exact current objective is paused; resume when resources are available.";
                 nativePresence=!suspended&&shown!=null&&shown.meaningful()&&!shown.exactActionProposal()?ControlAffect.nativePresencePlan(result):null;
             }catch(InterruptedException interrupted){

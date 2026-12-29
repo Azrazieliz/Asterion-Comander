@@ -1611,7 +1611,7 @@ pub(super) fn advance_proof_discourse(s:&mut Interaction,grant:&Value,c:&AtomicB
 pub(super) fn advance_source_morphological_realization(s:&mut Interaction,grant:&Value,c:&AtomicBool)->Result<(),String>{class_surface::advance(s,grant,c)}
 pub(super) fn clear_proof_discourse(s:&mut Interaction){proof_discourse_program::clear(s);class_surface::clear(s);}
 pub(super) fn resolve_original_pronoun_scoped(s:&Interaction,node:&Value,slot:usize,anchors:&Value)->Option<Result<Value,Value>>{role_discourse::resolve_original_occurrence_scoped(s,node,slot,anchors)}
-pub(super) fn mixed_source_language_candidates(s:&Interaction,grant:&Value)->Result<(Vec<String>,bool,Value),String>{let selected=automatic_language::candidates(s,grant)?;let mut langs=selected.languages;if langs.is_empty()&&matches!(s.language.as_str(),"en"|"auto"){langs.push("en".into());}Ok((langs,selected.explicit,selected.evidence))}
+pub(super) fn mixed_source_language_candidates(s:&Interaction,grant:&Value)->Result<(Vec<String>,bool,Value),String>{let selected=automatic_language::candidates(s,grant)?;let mut langs=selected.languages;if !selected.explicit&&matches!(s.language.as_str(),"en"|"auto")&&(langs.is_empty()||selected.evidence["bestCandidate"]=="en"||selected.evidence["actualCompetingCurrentSourceLanguageProposals"].as_array().into_iter().flatten().any(|r|r["language"]=="en"))&&!langs.iter().any(|v|v=="en"){langs.push("en".into());}Ok((langs,selected.explicit,selected.evidence))}
 
 pub(super) fn retain_mixed_operation_history(s:&mut Interaction){let mut delta=json!({});retain_history(s,&mut delta);if let Some(rows)=delta.as_object(){for(k,v)in rows{s.discourse[k]=v.clone();}}}
 

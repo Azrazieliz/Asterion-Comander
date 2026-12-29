@@ -138,7 +138,7 @@ final class ElysiumVisualVoiceSession implements AutoCloseable {
                 if(resume&&!binding.equals(NativeVoiceKernelEngine.activeBinding()))throw new SecurityException("accepted speech binding changed before source resume");
                 JSONObject result=resume?lease.resume(stop,engine,observer):lease.askVoice(input,actualPcm,acousticRevision,interruption,stop,engine,observer,accepted);
                 if(result!=null){
-                    ControlCognitivePresentation.Reply shown=ControlCognitivePresentation.interaction(result);objectiveState=shown.completionLabel();fulfilled=shown.objectiveComplete();if(AssistantNativeSpeech.distinctConditionalAcousticMeaning(result))objectiveState+=(objectiveState.isBlank()?"":" · ")+"Distinct conditional acoustic readings; answering the accepted transcript.";
+                    ControlCognitivePresentation.Reply shown=ControlCognitivePresentation.interaction(result);objectiveState=shown.completionLabel();fulfilled=shown.objectiveComplete();if(result.optJSONObject("actualResumedLiveObservationRevision")!=null)objectiveState+=(objectiveState.isBlank()?"":" · ")+"Re-evaluated the original question using the newer authorized preview.";if(AssistantNativeSpeech.distinctConditionalAcousticMeaning(result))objectiveState+=(objectiveState.isBlank()?"":" · ")+"Distinct conditional acoustic readings; answering the accepted transcript.";
                     waiting="suspended".equals(result.optString("state"));
                     if(waiting){
                         ElysiumScreenUnderstanding.ProgressPresentation actual=lease.pendingPresentation();

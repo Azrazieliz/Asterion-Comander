@@ -223,3 +223,22 @@ fn disposition_kind(models:&Value,artifact:&str,current:&[BTreeSet<String>],macr
  }
  let mut consensus=BTreeSet::new();for predictions in outcomes{if predictions.len()!=1{return None;}consensus.extend(predictions);}if consensus.len()==1{consensus.first().copied()}else{None}
 }
+/// For choosing between otherwise equivalent current algorithms require
+/// an actual independently corroborated directional law on the present
+/// input, not a closed-world complement of a positive classifier. A novel
+/// structure outside any learned region is unknown, not a proven failure.
+pub(in crate::cognition) fn strategy_disposition(models:&Value,artifact:&str,current:&BTreeSet<String>)->Option<bool>{
+ let predicted=disposition(models,artifact,&[current.clone()])?;
+ let mut supported=BTreeSet::new();
+ for model in models.as_array().into_iter().flatten(){
+  let b=&model["body"];if b["artifactIdentity"]!=artifact||model["digest"]!=hash(b)||b["schema"]!="asterion.control.independently-qualified-native-structural-applicability/1"||b["actualSourceAndExactInputDisjoint"]!=true||b["externalEffectsAuthorized"]!=false{continue;}
+  if b["actualAnonymousRelationalProjectionRequired"]==true&&!current.contains(&relational_marker()){continue;}
+  for law in b["actualQualifiedDirectionalLaws"].as_array().into_iter().flatten(){
+   if law["actualAllCoveredIndependentPredictionsMatched"]!=true||law["uncoveredCasesAreUnknown"]!=true||law["actualCoveredIndependentCasePins"].as_array().is_none_or(Vec::is_empty){continue;}
+   let Some(direction)=law["actualDirectionalOutcome"].as_bool()else{continue;};
+   let Ok(clause)=serde_json::from_value::<Clause>(law["actualAnonymousSufficientCondition"].clone())else{continue;};
+   if !clause.is_empty()&&satisfies(current,&clause){supported.insert(direction);}
+  }
+ }
+ (supported.len()==1&&supported.contains(&predicted)).then_some(predicted)
+}

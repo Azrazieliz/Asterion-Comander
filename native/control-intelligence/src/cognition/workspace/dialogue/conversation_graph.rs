@@ -253,7 +253,13 @@ pub(super) fn entries(s:&Interaction)->Vec<Value>{s.discourse[FIELD].as_array().
 /// Actual conversation insertion order, not event chronology or source-id sort.
 /// A source may have multiple independently retained clauses; keep its single
 /// conversational position, never derive temporal order from a hash.
-fn utterance_language(s:&Interaction)->&str{s.meaning["contextualResumeWitness"]["sourceLanguage"].as_str().or_else(||s.meaning["requestedResponseLanguage"].as_str()).or_else(||s.meaning["conversationIntent"]["sourceLanguage"].as_str()).filter(|v|matches!(*v,"en"|"fr"|"de"|"ja")).unwrap_or(&s.language)}
+fn utterance_language(s:&Interaction)->&str{
+ // A response preference or a resumed project's original language is
+ // not the language of this actual current owner source occurrence.
+ let meaning=&s.meaning;let current=&s.discourse["actualNativeCurrentRequestLanguageSelection"];
+ let native_current=(current["actualOriginalRequestSource"]==s.source&&current["actualOriginalRequestSha256"]==asterion_store::persistence::hash(s.text.as_bytes())&&current["actualNativeSourceLanguageEvidence"]["sourceEvidenceQualified"]==true).then(||current["actualNativeSourceLanguageEvidence"]["language"].as_str()).flatten();
+ meaning["foreignRoleShape"]["language"].as_str().or_else(||meaning["actualSourceScopedPredication"]["actualOriginalCanonicalScopedAtom"]["arguments"][0]["language"].as_str()).or_else(||meaning["conversationIntent"]["sourceLanguage"].as_str()).or(native_current).filter(|v|matches!(*v,"en"|"fr"|"de"|"ja")).unwrap_or(&s.language)
+}
 pub(super) fn retained_source_language(s:&Interaction,source:&str)->Option<String>{if s.source==source&&utterance_language(s)!="auto"{return Some(utterance_language(s).to_owned());}entries(s).into_iter().find(|r|r["originalSource"]==source).and_then(|r|r["originalLanguage"].as_str().filter(|v|matches!(*v,"en"|"fr"|"de"|"ja")).map(str::to_owned))}
 /// Retain the latest actual proposition discourse, excluding future spans
 /// and the current original clause. Multiple same-turn scopes are not one

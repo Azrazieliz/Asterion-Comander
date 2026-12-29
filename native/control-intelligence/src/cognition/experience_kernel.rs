@@ -94,6 +94,12 @@ fn relational_topology(historical:&Value,current:&Value)->bool{
  if old.len()!=now.len()||old.is_empty()||historical["extentComplete"]==false||historical["negative"].is_boolean()&&historical["negative"]!=current["explicitNegation"]{return false;}
  let mut equality=BTreeMap::<u64,u64>::new();for(a,b)in old.iter().zip(now){let Some(h)=a["kind"].as_str()else{return false;};let Some(n)=b["structuralType"]["kind"].as_str()else{return false;};if !(h=="variable"||n=="unbound-source-variable"||h==n||h=="string"&&n=="entity-or-string"||h=="number"&&n=="integer"||h=="collection"&&n=="ordered-collection"){return false;}if let(Some(i),Some(j))=(a["equalityRole"].as_u64(),b["sameRoleIdentityClass"].as_u64()){if equality.insert(i,j).is_some_and(|known|known!=j){return false;}}}true
 }
+/// Reuse scope-learning computation only for the identical admitted
+/// witness inventory; independent source withdrawal or a new genuine
+/// comparison changes this identity automatically.
+pub(super) fn structural_scope_inventory_pin(q:&Value)->String{
+ hash(&json!([q["actualContinualExperienceMemory"]["digest"],q["actualHostRevalidatedDurableExperienceWitnesses"].as_array().into_iter().flatten().map(|w|&w["witnessDigest"]).collect::<Vec<_>>(),q["actualHostRevalidatedNativeOutcomeStudies"].as_array().into_iter().flatten().map(|r|json!([r["taskId"],r["resultDigest"],r["nativeOutcome"]["digest"],r["selectedArtifactIdentities"]])).collect::<Vec<_>>(),q["actualHostNativeCaseCoverageTransportComplete"]]).to_string())
+}
 fn memory_retrieval(g:&mut Graph,q:&Value,current:&BTreeSet<String>,history:&mut BTreeMap<String,(usize,usize)>,c:&AtomicBool)->R<Value>{
  let p=&q["actualContinualExperienceMemory"];let b=&p["body"];let valid=sealed(p)&&b["schema"]=="asterion.control.source-unified-continual-experience/1"&&b["historicalValuesRetained"]==false&&b["externalEffectsAuthorized"]==false;
  let mut witnesses=if valid{b["witnesses"].as_array().cloned().unwrap_or_default()}else{vec![]};let mut seen=witnesses.iter().filter_map(|r|r["experienceId"].as_str().map(str::to_owned)).collect::<BTreeSet<_>>();
@@ -116,7 +122,7 @@ fn memory_retrieval(g:&mut Graph,q:&Value,current:&BTreeSet<String>,history:&mut
  // The current-experience ledger can carry the same actual receipts. Use
  // the maximum, not the sum, to avoid duplicate independent support.
  for(id,(_,_,yes,no))in independent{let old=history.entry(id).or_default();old.0=old.0.max(yes);old.1=old.1.max(no);}
- Ok(json!({"actualRetainedContinualMemoryDigest":p["digest"],"actualHostDurableExperienceWitnessDigests":q["actualHostRevalidatedDurableExperienceWitnesses"].as_array().into_iter().flatten().map(|r|r["witnessDigest"].clone()).collect::<Vec<_>>(),"reopenedRelevantHistoricalWitnesses":relevant,"actualAbstractProductionCarrierScopeAssociations":ledger["body"]["actualAbstractProductionCarrierScopeAssociations"],"currentRoleBindingOrOutcomeEstablished":false,"historicalValuesReused":false,"externalEffectsAuthorized":false}))
+ Ok(json!({"actualRetainedContinualMemoryDigest":p["digest"],"actualHostDurableExperienceWitnessDigests":q["actualHostRevalidatedDurableExperienceWitnesses"].as_array().into_iter().flatten().map(|r|r["witnessDigest"].clone()).collect::<Vec<_>>(),"reopenedRelevantHistoricalWitnesses":relevant,"actualAbstractProductionCarrierScopeAssociations":ledger["body"]["actualAbstractProductionCarrierScopeAssociations"],"actualExecutableStructuralScopeModels":ledger["body"]["actualExecutableStructuralScopeModels"],"actualStructuralScopeWitnessInventoryDigest":structural_scope_inventory_pin(q),"actualStructuralScopeCoverageIncomplete":ledger["body"]["actualCoverageTransportIncomplete"]==true||b["actualSelectiveMechanismCompetition"]["body"]["actualCoverageTransportIncomplete"]==true,"currentRoleBindingOrOutcomeEstablished":false,"historicalValuesReused":false,"externalEffectsAuthorized":false}))
 }
 /// Compute anonymous typed closure using only current source roles and
 /// truly available native mechanism ports. Every inferred port retains its

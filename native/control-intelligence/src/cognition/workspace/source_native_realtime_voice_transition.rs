@@ -10,6 +10,17 @@ fn exact(v:&str)->String{asterion_store::persistence::hash(v.as_bytes())}
 fn stopped(c:&AtomicBool)->Result<(),String>{if c.load(Ordering::Acquire){Err("E_CANCELLED: native forming-response transition".into())}else{Ok(())}}
 fn row_live(f:&Fact,root:&str,s:&Interaction)->bool{!f.atom.negative&&f.valid.contains(s.time)&&f.sources.len()==1&&f.sources[0]==root&&f.atom.arguments.len()==2&&f.atom.arguments[0]==root}
 fn reference(root:&str,f:&Fact)->Option<Value>{Some(json!({"sourceRoot":root,"sourceFactId":f.id,"sourceFactDigest":asterion_store::persistence::hash(&serde_json::to_vec(f).ok()?)}))}
+/// The host projects only a selected, source-bound native meaning from its
+/// already validated volatile checkpoint. Reopen all original dependencies
+/// and the exact still-active source/model scope before treating this as a
+/// conditional earlier meaning. No prior computation or answer is complete.
+fn accepted_frontier(s:&Interaction,interruption:&Value,prior:&Value)->Option<Value>{
+ let f=&interruption["actualInterruptedNativeSemanticFrontier"];if f["schema"]!="asterion.control.interrupted-native-semantic-frontier/1"||f["actualOriginalSource"]!=prior["actualNativeUtteranceSource"]||f["actualOriginalInputSha256"]!=prior["actualRecognitionCandidateTextSha256"]||f["actualOriginalNativeModelRevision"]!=s.model["revision"]||f["actualOriginalSourcePacketLease"].as_str()!=s.evidence.source_packet_lease()||f["actualNativeMeaningWitnessedInCheckpoint"]!=true||f["actualPriorAnswerCompletedOrAuthorized"]!=false||f["newCaptureOrExternalExecutionAuthorized"]!=false{return None;}
+ let mut roots=meaning_context::roots(s);roots.extend(s.evidence.roots().map(str::to_owned));roots.insert(prior["actualNativeUtteranceSource"].as_str()?.into());
+ let dependencies=f["actualOriginalSourceDependencies"].as_array()?;if dependencies.is_empty()||dependencies.iter().any(|r|r.as_str().is_none_or(|r|!roots.contains(r))){return None;}
+ let meaning=&f["actualConditionalTypedNativeMeaning"];let atoms:Vec<Atom>=serde_json::from_value(meaning["atoms"].clone()).ok()?;if atoms.is_empty()||!meaning["act"].is_string()||atoms.iter().any(|a|a.validate(false).is_err()){return None;}
+ Some(json!({"actualEarlierNativeCheckpointDigest":f["actualOriginalNativeCheckpointDigest"],"actualEarlierNativeSelectedMeaningSha256":f["actualSelectedNativeMeaningSha256"],"actualEarlierNativeSourceDependencies":dependencies,"actualEarlierNativeModelRevision":f["actualOriginalNativeModelRevision"],"actualConditionalTypedNativeMeaning":meaning,"actualCompleteEarlierReadOnlyObjectiveCandidate":f["actualCompleteEarlierReadOnlyObjectiveCandidate"],"actualHostProjectedPreviouslySelectedMeaningNotReparsedTranscript":true,"priorAnswerOrExecutionEstablished":false}))
+}
 /// Exact original accepted candidate pair and host clock, distinct from
 /// the inferred meaning. The current recognition remains the only input
 /// accepted for ordinary dispatch, and the previous candidate only context.
@@ -51,9 +62,10 @@ pub(super) fn context(s:&Interaction)->Value{
    "actualEndpointRasterPinChanged":x!=y,"actualInterruptionWithinObservedEndpointInterval":lo<=at&&at<=hi,
    "physicalEventCauseIdentityOrChangeInstantEstablished":false}));
  }
+ let native_frontier=accepted_frontier(s,interruption,ar);if let Some(f)=&native_frontier{roots.extend(f["actualEarlierNativeSourceDependencies"].as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_owned));}
  let mut out=json!({"schema":SCHEMA,"actualOriginalInterruptedGoalSource":ar["actualNativeUtteranceSource"],"actualPreviousReviewedVoiceSourceRoot":a,"actualCurrentReviewedVoiceSourceRoot":b,
   "actualExactPreviousRecognitionCandidateSha256":ar["actualRecognitionCandidateTextSha256"],"actualExactCurrentRecognitionCandidateSha256":br["actualRecognitionCandidateTextSha256"],
-  "actualCurrentForegroundInterruptionReceipt":interruption,"actualOriginalSourceFactReferences":[arp,arr,brp,brr],
+  "actualCurrentForegroundInterruptionReceipt":interruption,"actualAuthenticatedInterruptedNativeSemanticFrontier":native_frontier,"actualOriginalSourceFactReferences":[arp,arr,brp,brr],
   "actualOriginalSourceRoots":roots,"actualRelevantReviewedVisualEndpointTransitions":visual,"actualOriginalSameLeaseHostEventOrderMs":[ac["actualCaptureClosedElapsedMs"],at,bc["actualCaptureOpenedElapsedMs"]],
   "actualInterruptedPriorInterpretationOrAnswerCompletionEstablished":false,"actualInterruptingPersonOrSpokenWordsEstablished":false,"newCaptureOrExternalExecutionAuthorized":false});
  out["actualInterruptedNativeSemanticFrontierDigest"]=json!(digest(&out));out
@@ -74,11 +86,17 @@ fn canonical(m:&Value)->Option<Value>{
  // Preserve every ordinary query-shaping field actually recognized by
  // this native grammar, never the source-local role spans of an earlier
  // candidate as if they were spans in the current request.
- let mut q=json!({"act":act,"atoms":atoms});for k in ["excludedBinding","queryExcluded","queryProjection","aggregate","countVariable","countDistinct","alternatives","projection","requestedBindings","queryScope","scopedQuantifier","quantifier","choice"]{if let Some(v)=m.get(k).filter(|v|!v.is_null()){q[k]=v.clone();}}
+ let mut q=json!({"act":act,"atoms":atoms});for k in ["explain","excludedBinding","queryExcluded","queryProjection","aggregate","countVariable","countDistinct","alternatives","projection","requestedBindings","queryScope","scopedQuantifier","quantifier","choice"]{if let Some(v)=m.get(k).filter(|v|!v.is_null()){q[k]=v.clone();}}
  Some(q)
 }
 fn parse_prior(s:&Interaction,w:&Value,grant:&Value,c:&AtomicBool)->Result<Vec<Value>,String>{
- stopped(c)?;let Some((text,lang))=prior_text(s,w)else{return Ok(vec![]);};let work=grant["work"].as_u64().unwrap_or(0)/8;if work<512{return Ok(vec![]);}
+ stopped(c)?;
+ if let Some(meaning)=w["actualAuthenticatedInterruptedNativeSemanticFrontier"].get("actualConditionalTypedNativeMeaning").filter(|v|v.is_object()){return Ok(vec![meaning.clone()]);}
+ // A formerly selected frontier that no longer has current original
+ // dependencies must not silently degrade into a new grammar-selected
+ // reading of only part of the old objective.
+ if w["actualCurrentForegroundInterruptionReceipt"]["actualInterruptedNativeSemanticFrontier"].is_object(){return Ok(vec![]);}
+ let Some((text,lang))=prior_text(s,w)else{return Ok(vec![]);};let work=grant["work"].as_u64().unwrap_or(0)/8;if work<512{return Ok(vec![]);}
  // Selective activation: exactly one earlier source implicated by the
  // actual interruption; no corpus scans or per-frame reparsing.
  let q=json!({"model":s.model,"text":text,"language":lang,"grant":{"work":work,"memoryBytes":grant["memoryBytes"]},"compoundComprehension":false});
@@ -96,6 +114,7 @@ pub(super) fn resume(s:&mut Interaction,witness:&Value,grant:&Value,c:&AtomicBoo
    !matches!(witness["temporalReferenceScope"].as_str(),Some("unspecified"|"current"))||
    witness["sourceNominalSpans"].as_array().into_iter().flatten().any(|v|v["genericContextReference"]!=true&&!v["actualNominalContentLabel"].as_str().unwrap_or("").is_empty()){return Ok(false);}
  let w=context(s);if w.is_null()||witness["actualInterruptedNativeSemanticDelivery"]["actualInterruptedNativeSemanticFrontierDigest"]!=w["actualInterruptedNativeSemanticFrontierDigest"]{return Ok(false);}
+ if w["actualAuthenticatedInterruptedNativeSemanticFrontier"].is_object()&&w["actualAuthenticatedInterruptedNativeSemanticFrontier"]["actualCompleteEarlierReadOnlyObjectiveCandidate"]!=true{return Ok(false);}
  let meanings=parse_prior(s,&w,grant,c)?;if meanings.is_empty(){return Ok(false);}
  let mut candidates=BTreeMap::new();for m in &meanings{let Some(q)=canonical(m)else{return Ok(false);};candidates.entry(digest(&q)).or_insert(q);}
  if candidates.len()!=1{return Ok(false);}
@@ -107,7 +126,7 @@ pub(super) fn resume(s:&mut Interaction,witness:&Value,grant:&Value,c:&AtomicBoo
  // source/knowledge. The earlier hypothesis is identified as the target
  // of the current explicit continuation, not a verified transcript.
  q["sourceRoots"]=json!(roots);q["requestedResponseLanguage"]=json!(requested);q["contextualResumeWitness"]=witness.clone();
- let exact_query=q.clone();q["actualResumedInterruptedNativeSourceInput"]=json!({"actualOriginalInterruptedInputContext":w,"actualUniqueEarlierReadOnlyNativeCandidateQuery":exact_query,"actualCurrentContinuationSource":s.source,"actualCurrentContinuationRequestedNewInference":true,"earlierNativeRecognitionCandidateNotVerifiedTranscript":true,"newExternalExecutionAuthorized":false});
+ let exact_query=q.clone();q["actualResumedInterruptedNativeSourceInput"]=json!({"actualOriginalInterruptedInputContext":w,"actualUniqueEarlierReadOnlyNativeCandidateQuery":exact_query,"actualCurrentContinuationSource":s.source,"actualCurrentContinuationRequestedNewInference":true,"earlierNativeRecognitionCandidateNotVerifiedTranscript":true,"actualEarlierNativeCheckpointMeaningReused":w["actualAuthenticatedInterruptedNativeSemanticFrontier"].is_object(),"newExternalExecutionAuthorized":false});
  s.language=requested;s.meaning=q;s.interpretations=json!([{"meaning":s.meaning,"originalUtteranceSource":s.source,"retainedOriginalInterruptedCandidateGoalSource":w["actualOriginalInterruptedGoalSource"],"sourceMeaningReevaluated":true}]);s.pending=None;s.phase="interpret".into();s.blocker=Value::Null;Ok(true)
 }
 fn atoms(m:&Value)->Vec<Atom>{m["atoms"].as_array().into_iter().flatten().filter_map(|a|serde_json::from_value::<Atom>(a.clone()).ok()).collect()}
@@ -143,7 +162,7 @@ pub(super) fn revise(s:&mut Interaction,answer:&mut String,grant:&Value,c:&Atomi
  }
  let any_opposite=transitions.iter().any(|r|r["actualCandidateTransition"]=="opposite-current-candidate-proposition");
  let any_retained=transitions.iter().any(|r|r["actualCandidateTransition"]=="unchanged-current-candidate-proposition");
- out["actualEarlierUnderstoodNativeCandidateReadings"]=json!(earlier.len());out["actualSelectiveSignedNativePropositionTransitions"]=json!(transitions);out["actualEarlierUnsettledNativeCandidatePropositions"]=json!(unresolved);
+ out["actualEarlierUnderstoodNativeCandidateReadings"]=json!(earlier.len());out["actualEarlierSelectedNativeCheckpointMeaningReused"]=json!(w["actualAuthenticatedInterruptedNativeSemanticFrontier"].is_object());out["actualSelectiveSignedNativePropositionTransitions"]=json!(transitions);out["actualEarlierUnsettledNativeCandidatePropositions"]=json!(unresolved);
  out["actualCurrentNativeTransitionDisposition"]=json!(if any_opposite{"current-candidate-opposes-earlier-candidate-no-canceled-output-replay"}else if any_retained{"current-candidate-retains-native-proposition"}else{"earlier-and-current-candidate-goals-remain-separate"});
  // When a current response is otherwise blocked, communicate the exact
  // earlier decoded proposition via the same native realization grammar.

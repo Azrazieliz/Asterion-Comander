@@ -980,6 +980,32 @@ final class ControlNativeCognition {
      * may keep the latest cursor and explicitly resume it. */
     record EphemeralProgress(String requestId,String objectiveId,String sourceId,String originalTextSha256,String sourcePacketLease,String reviewedModelDigest,String checkpointDigest,
                              JSONObject result,JSONObject grant,long reservation,boolean resourcePaused,boolean resumable,String preview,String label){
+        /** Bounded projection of the native-selected semantic frontier at an
+         * actual owner interruption. No answer, checkpoint body, knowledge,
+         * model, speculative text, work or executable plan is transported. */
+        JSONObject interruptedMeaning(JSONObject original)throws Exception{
+            if(!matches(original))return null;
+            JSONObject checkpoint=result.optJSONObject("checkpoint"),value=checkpoint==null?null:checkpoint.optJSONObject("value"),context=result.optJSONObject("context");
+            if(value==null||context==null||!"asterion.control.interaction/1".equals(value.optString("schema"))||!sourceId.equals(value.optString("source"))||!objectiveId.equals(value.optString("id"))||!original.getString("text").equals(value.optString("text")))return null;
+            String phase=value.optString("phase");JSONObject meaning=value.optJSONObject("meaning"),model=value.optJSONObject("model");JSONArray readings=value.optJSONArray("interpretations"),atoms=meaning==null?null:meaning.optJSONArray("atoms");
+            if(meaning==null||model==null||atoms==null||atoms.length()==0||readings==null||!value.isNull("pending")||meaning.optBoolean("actualNoNativeMeaningSelected")||!meaning.toString().equals(result.getJSONObject("meaning").toString()))return null;
+            String act=meaning.optString("act"),revision=model.optString("revision");if(act.isBlank()||revision.isBlank()||!revision.equals(context.optString("modelRevision")))return null;
+            String meaningPin=ControlCognitiveTasks.requestSha256(meaning);boolean witnessed=false;int competing=0;
+            for(int i=0;i<readings.length();i++){JSONObject row=readings.optJSONObject(i),candidate=row==null?null:row.optJSONObject("meaning");if(candidate==null)continue;if(meaningPin.equals(ControlCognitiveTasks.requestSha256(candidate))&&!Boolean.FALSE.equals(row.opt("surfaceReplayed")))witnessed=true;else competing++;}
+            if(!witnessed||competing!=0)return null;
+            // Preserve all query-shaping fields already represented by the
+            // common native reader. Unknown scope-bearing fields cannot
+            // establish an independently resumable complete objective.
+            JSONObject projected=new JSONObject().put("act",act).put("atoms",new JSONArray(atoms.toString()));
+            for(String key:new String[]{"explain","excludedBinding","queryExcluded","queryProjection","aggregate","countVariable","countDistinct","alternatives","projection","requestedBindings","queryScope","scopedQuantifier","quantifier","choice"})if(meaning.has(key)&&!meaning.isNull(key))projected.put(key,meaning.get(key));
+            Object unresolved=meaning.opt("unresolvedReferences");boolean unresolvedEmpty=unresolved==null||unresolved==JSONObject.NULL||unresolved instanceof JSONArray a&&a.length()==0||unresolved instanceof JSONObject o&&o.length()==0;
+            JSONObject executive=value.optJSONObject("executive");JSONArray obligations=executive==null?null:executive.optJSONArray("obligations");int required=0;for(int i=0;obligations!=null&&i<obligations.length();i++)if(obligations.getJSONObject(i).optBoolean("required"))required++;
+            boolean completeReadOnly=Set.of("query","count-query","alternative-query").contains(act)&&required==1&&value.isNull("compound")&&!Set.of("parse","parse-native","evidence-acquire","document-semantic-pending","joint-discourse-acquire","mixed-source-acquire").contains(phase)&&unresolvedEmpty&&(meaning.isNull("actualSourceContextTemplate")||meaning.optBoolean("actualCompleteCurrentSourceFragmentAndInheritedMeaningQualified"))&&meaning.isNull("reviewedSourceQuery")&&meaning.isNull("actualNativeMixedSourceObjective");
+            JSONArray roots=context.optJSONArray("sourceDependencies");if(roots==null||roots.length()==0)return null;
+            JSONObject receipt=new JSONObject().put("schema","asterion.control.interrupted-native-semantic-frontier/1").put("actualOriginalSource",sourceId).put("actualOriginalObjective",objectiveId).put("actualOriginalInvocation",requestId).put("actualOriginalInputSha256",originalTextSha256).put("actualOriginalNativeCheckpointDigest",checkpointDigest).put("actualOriginalNativeModelRevision",revision).put("actualOriginalSourcePacketLease",sourcePacketLease).put("actualOriginalNativePhase",phase).put("actualOriginalSourceDependencies",new JSONArray(roots.toString())).put("actualSelectedNativeMeaningSha256",meaningPin).put("actualConditionalTypedNativeMeaning",projected).put("actualCompleteEarlierReadOnlyObjectiveCandidate",completeReadOnly).put("actualNativeMeaningWitnessedInCheckpoint",true).put("actualPriorAnswerCompletedOrAuthorized",false).put("newCaptureOrExternalExecutionAuthorized",false);
+            if(receipt.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8).length>Math.min(32_768L,Math.max(0,ProjectSourceText.availableHeap()/64)))return null;
+            return receipt;
+        }
         boolean matches(JSONObject original)throws Exception{
             return requestId.equals(original.getString("requestId"))&&objectiveId.equals(original.getString("objectiveId"))&&sourceId.equals(transientSourceIdentity(original))&&
                 originalTextSha256.equals(NexusLibraryProtocol.hash(original.getString("text").getBytes(java.nio.charset.StandardCharsets.UTF_8)))&&sourcePacketLease.equals(original.optString("sourcePacketLease"))&&
