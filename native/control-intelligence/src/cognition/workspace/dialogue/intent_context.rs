@@ -32,25 +32,14 @@ fn entities(conditions:&[Value])->BTreeSet<String>{let mut e=BTreeSet::new();let
   if a.predicate=="source_scoped_predication"{if let Some(roles)=a.arguments.get(1).and_then(|v|v["roles"].as_array()){for r in roles{let operand=&r["operand"];if matches!(operand["mode"].as_str(),Some("named-entity"|"source-resolved-entity"|"source-literal"|"exact-entity")){if let Some(v)=actual(&operand["term"]){e.insert(v);}}}}continue;}
   for(i,v)in a.arguments.iter().enumerate(){if a.predicate=="be"&&i>0||a.predicate=="event_argument"&&i!=2||matches!(a.predicate.as_str(),"event_relation"|"event_grammatical_tense"|"event_source_statement"){continue;}if let Some(v)=actual(v){e.insert(v);}}
  }}e}
-/// Retain exact original nominal role occurrences, not only the normalized
-/// atoms' entity strings. A topic can be an original document participant
-/// even when no world predicate was admitted. No reference identity follows.
-fn original_nominal_mentions(text:&str,contract:&Value)->Vec<Value>{
- let mut out=vec![];let mut seen=BTreeSet::new();
- let contracts=std::iter::once(contract).chain(contract["sourceComponentContracts"].as_array().into_iter().flatten());
- for scope in contracts{for role in scope["candidateObligations"].as_array().into_iter().flatten().flat_map(|o|o["originalArgumentRoles"].as_array().into_iter().flatten()){
-  let Some((a,b))=role["originalSpan"][0].as_u64().zip(role["originalSpan"][1].as_u64())else{continue;};let Some(raw)=text.get(a as usize..b as usize)else{continue;};if role["originalText"].as_str()!=Some(raw)||raw.is_empty(){continue;}
-  let mut content=vec![];for token in scope["sourceTokens"].as_array().into_iter().flatten(){let Some((x,y))=token["originalSpan"][0].as_u64().zip(token["originalSpan"][1].as_u64())else{continue;};if x<a||y>b||text.get(x as usize..y as usize)!=token["originalText"].as_str(){continue;}let tag=token["observedStructuralTag"].as_str().unwrap_or("");let omitted=matches!(token["partOfSpeech"].as_str(),Some("DET"|"PUNCT"))&&!tag.contains("PronType=Tot")&&!tag.contains("PronType=Neg")&&!tag.contains("Poss=Yes")||token["dependentRole"]=="case";if !omitted{if let Some(v)=token["originalText"].as_str(){content.push((x,v));}}}
-  content.sort_by_key(|r|r.0);let label=normalize(&content.iter().map(|r|r.1).collect::<Vec<_>>().join(" "));if label.is_empty(){continue;}let key=json!([a,b,role["role"],label]).to_string();if !seen.insert(key){continue;}
-  out.push(json!({"exactOriginalText":raw,"exactOriginalSpan":[a,b],"originalRole":role["role"],"normalizedContentLabel":label,"originalSourceTextVerified":true,"roleIdentityNotEstablished":true,"actualOriginalNominalOccurrenceIdentity":json!([a,b,role["role"]])}));
- }}out
-}
+mod source_components;
+fn original_nominal_mentions(s:&Interaction,row:&Value)->Vec<Value>{source_components::nominals(s,row)}
 fn ingest(out:&mut BTreeMap<String,Value>,old:&[Value],kind:&str,source:&str,identity:&str,text:&str,conditions:Vec<Value>,contract:&Value,mut dependencies:BTreeSet<String>,origin:Value)->Result<(),String>{
  if !registered_utterance(source)||identity.is_empty()||text.is_empty(){return Ok(());}dependencies.insert(source.into());
  let prior=old.iter().find(|r|r["identity"]==identity&&r["kind"]==kind);
  let mut conditions=conditions;
  if let Some(prior)=prior{for c in &mut conditions{if let Some(previous)=prior["conditions"].as_array().into_iter().flatten().find(|r|r["atom"]==c["atom"]&&r["kind"]==c["kind"]&&r["qualifiedCanonicalReading"]==c["qualifiedCanonicalReading"]){if c["actualStatus"]=="unassessed"{c["actualStatus"]=previous["actualStatus"].clone();c["lastObservedProofRoots"]=previous["lastObservedProofRoots"].clone();c["lastAssessedRevision"]=previous["lastAssessedRevision"].clone();}if c["actualReassessmentPending"].is_null(){c["actualReassessmentPending"]=previous["actualReassessmentPending"].clone();}}}}
- let row=seal(json!({"schema":SCHEMA,"identity":identity,"kind":kind,"originalSource":source,"originalText":text,"originalTextSha256":asterion_store::persistence::hash(text.as_bytes()),"originalSourceObligationContract":compact_contract(contract),"actualOriginalNominalRoleMentions":original_nominal_mentions(text,contract),"originalSourceLanguage":origin["originalSourceLanguage"].as_str().or_else(||prior.and_then(|r|r["originalSourceLanguage"].as_str())),"sourceRoots":dependencies,"conditions":conditions,"entities":entities(&conditions),"actualOrigin":origin,"lastReassessment":prior.map(|r|r["lastReassessment"].clone()).unwrap_or_default(),"worldFactsAsserted":false,"externalEffectsAuthorized":false}))?;
+ let row=seal(json!({"schema":SCHEMA,"identity":identity,"kind":kind,"originalSource":source,"originalText":text,"originalTextSha256":asterion_store::persistence::hash(text.as_bytes()),"originalSourceObligationContract":compact_contract(contract),"originalSourceLanguage":origin["originalSourceLanguage"].as_str().or_else(||prior.and_then(|r|r["originalSourceLanguage"].as_str())),"sourceRoots":dependencies,"conditions":conditions,"entities":entities(&conditions),"actualOrigin":origin,"lastReassessment":prior.map(|r|r["lastReassessment"].clone()).unwrap_or_default(),"worldFactsAsserted":false,"externalEffectsAuthorized":false}))?;
  if valid(&row){out.insert(format!("{kind}:{identity}"),row);}Ok(())
 }
 fn rebuild(s:&Interaction,old:&[Value])->Result<Vec<Value>,String>{
@@ -64,13 +53,7 @@ fn rebuild(s:&Interaction,old:&[Value])->Result<Vec<Value>,String>{
   let(Some(src),Some(id))=(r["goalSource"].as_str(),r["agendaIdentity"].as_str().or(r["agendaIdentitySource"].as_str()))else{continue;};let text=r["goalComponents"].as_array().into_iter().flatten().filter_map(|v|v["text"].as_str()).collect::<Vec<_>>().join(" + ");
   let mut c=vec![];for a in r["goals"].as_array().into_iter().flatten().filter_map(atom){add_condition(&mut c,a,"desired-goal-condition",json!({"goalSource":src,"originalGoalComponents":r["goalComponents"]}));}
   for route in r["alternatives"].as_array().into_iter().flatten().filter(|v|v["sourceProofGraph"]["independentProofVerified"]==true){for a in route["unobservedPrerequisites"].as_array().into_iter().flatten().filter_map(atom){add_condition(&mut c,a,"provisional-route-prerequisite",json!({"goalSource":src,"sourceRoots":route["sourceRoots"],"conditionalRoute":true}));}}
-  let mut source_components=vec![];for v in r["goalComponents"].as_array().into_iter().flatten(){let evidence=&v["originalStructuralEvidence"];let mut contract=evidence["sourceObligationContract"].clone();if !contract.is_object(){continue;}
-   contract["actualComponentOriginalSource"]=v["source"].clone();contract["actualComponentOriginalLanguage"]=evidence["actualOriginalSourceLanguage"].as_str().map(str::to_owned).or_else(||v["source"].as_str().and_then(|source|conversation_graph::retained_source_language(s,source))).map(Value::String).unwrap_or_default();
-   let active=v["atoms"].as_array().cloned().unwrap_or_default();let active_spans=evidence["roles"].as_array().into_iter().flatten().filter(|w|active.contains(&w["goal"])).map(|w|w["predicateSourceSpan"].clone()).collect::<Vec<_>>();
-   contract["actualActiveOriginalGoalAtoms"]=json!(active);contract["actualActiveGoalPredicateSpans"]=json!(active_spans);contract["actualSourceGoalComponentWasPartiallyRevised"]=json!(evidence["actualRetiredGoalRoleAtoms"].as_array().is_some_and(|v|!v.is_empty()));
-   source_components.push(contract);
-  }
-  let contract=json!({"sourceComponentContracts":source_components,"actualExpectedOriginalGoalComponentCount":r["goalComponents"].as_array().map(Vec::len).unwrap_or(0),"coverageNotFulfillment":true});
+  let contract=source_components::goal_contract(s,r);
   ingest(&mut out,old,"goal",src,id,&text,c,&contract,roots(r),json!({"originalSourceLanguage":r["originalLanguage"],"goalState":r["state"],"agendaIdentitySource":r["agendaIdentitySource"],"agendaIdentity":id,"lastObservedGoalProgress":r["observedGoalProgress"]}))?;
  }
  for r in s.discourse["sourceDialoguePurposes"].as_array().into_iter().flatten(){
@@ -91,7 +74,7 @@ fn rebuild(s:&Interaction,old:&[Value])->Result<Vec<Value>,String>{
   let(Some(src),Some(text))=(r["originalSource"].as_str(),r["originalText"].as_str())else{continue;};let reading=&r["conditionalGoalReading"];let mut c=vec![];
   for a in reading["desiredContent"]["atoms"].as_array().into_iter().flatten().filter_map(atom){add_condition(&mut c,a,"conditional-desired-goal-content",json!({"originalSource":src,"originalVolitionalScope":reading["originalVolitionalMatrix"],"matrixNegated":reading["matrixNegated"]}));}
   for guard in reading["scopedGuards"].as_array().into_iter().flatten(){for a in guard["content"]["atoms"].as_array().into_iter().flatten().filter_map(atom){add_condition(&mut c,a,"original-conditional-goal-guard",json!({"originalSource":src,"originalScopeEdge":guard["originalScopeEdge"],"guardNotExecutionAuthority":true}));}}
-  let id=r["conditionalGoalIdentity"].as_str().unwrap_or(src);ingest(&mut out,old,"conditional-goal",id,src,text,c,&reading["originalSourceObligationContract"],roots(&r),json!({"conditionalGoalIdentity":id,"originalSourceLanguage":r["originalLanguage"],"originalConditionalGoal":reading,"currentConditionalGoalAssessment":r["currentAssessment"],"actualGoalOrExecutionNotEstablished":true}))?;
+  let id=r["conditionalGoalIdentity"].as_str().unwrap_or(src);ingest(&mut out,old,"conditional-goal",src,id,text,c,&reading["originalSourceObligationContract"],roots(&r),json!({"conditionalGoalIdentity":id,"originalSourceLanguage":r["originalLanguage"],"originalConditionalGoal":reading,"currentConditionalGoalAssessment":r["currentAssessment"],"actualGoalOrExecutionNotEstablished":true}))?;
  }
  // Explicit counterfactual assumptions are scoped to their original scenario,
  // never inserted into ordinary knowledge or merely guessed from wording.
@@ -113,7 +96,7 @@ fn rebuild(s:&Interaction,old:&[Value])->Result<Vec<Value>,String>{
  // Retain original scenarios and unresolved readings even after an unrelated
  // topic. Task and goal identities are independently rebuilt from live records.
  for r in old.iter().filter(|r|matches!(r["kind"].as_str(),Some("scenario"|"competing-interpretations"|"document-question"))){let key=format!("{}:{}",r["kind"].as_str().unwrap_or(""),r["identity"].as_str().unwrap_or(""));out.entry(key).or_insert(r.clone());}
- let mut all=out.into_values().collect::<Vec<_>>();for row in &mut all{if row["originalSourceLanguage"].as_str().is_none_or(|v|!matches!(v,"en"|"fr"|"de"|"ja")){if let Some(language)=row["originalSource"].as_str().and_then(|source|conversation_graph::retained_source_language(s,source)){row["originalSourceLanguage"]=json!(language);*row=seal(row.clone())?;}}}let chronology=conversation_graph::retained_source_order(s);all.sort_by_key(|r|(r["originalSource"]!=s.source,if r["kind"]=="task"||r["kind"]=="goal"{0}else if r["kind"]=="scenario"{1}else{2},r["originalSource"].as_str().and_then(|id|chronology.iter().position(|v|v==id)).unwrap_or(usize::MAX)));Ok(all)
+ let mut all=out.into_values().collect::<Vec<_>>();for row in &mut all{if row["originalSourceLanguage"].as_str().is_none_or(|v|!matches!(v,"en"|"fr"|"de"|"ja")){if let Some(language)=row["originalSource"].as_str().and_then(|source|conversation_graph::retained_source_language(s,source)){row["originalSourceLanguage"]=json!(language);*row=seal(row.clone())?;}}let mentions=original_nominal_mentions(s,row);row["actualOriginalNominalRoleMentions"]=json!(mentions);*row=seal(row.clone())?;}let chronology=conversation_graph::retained_source_order(s);all.sort_by_key(|r|(r["originalSource"]!=s.source,if r["kind"]=="task"||r["kind"]=="goal"{0}else if r["kind"]=="scenario"{1}else{2},r["originalSource"].as_str().and_then(|id|chronology.iter().position(|v|v==id)).unwrap_or(usize::MAX)));Ok(all)
 }
 fn relation_key(a:&Atom)->(String,usize){(a.predicate.clone(),a.arguments.len())}
 fn changed(s:&Interaction)->BTreeSet<(String,usize)>{

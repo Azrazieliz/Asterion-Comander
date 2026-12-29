@@ -110,11 +110,18 @@ fn source_reading(s:&Interaction,language:&str,model:&control_language_structure
  Ok(Some(json!({"operation":op,"sourceLanguage":language,"acquiredOperationWitnesses":operators,"sourceReferenceTokens":reference_tokens,"sourceDeicticReference":deictic,"explicitPriorReference":explicit_previous,"temporalReferenceScope":temporal,"acquiredTemporalReferenceWitnesses":temporal_qualifiers,"sourceNominalSpans":nominal_spans,"conditional":conditional,"originalStructure":g,"originalSourceObligationContract":contract,"actualPropositionalReferenceContent":target_content,"actualMatrixTokenScopeComplete":true,"actualOriginalMatrixTokenIds":matrix_ids,"actualMatrixNegated":matrix_negated,"actualMatrixNegationScopeUnresolved":matrix_negation_scope_unresolved,"actualOriginalMatrixPolarityWitnesses":polarity,"actualPositiveMatrixOperation":positive_op,"actualImplicitConditionalReference":implicit_conditional_reference, "sourceReferentialFragment":referential_fragment,"actualInterruptedNativeSemanticDelivery":if delivery_reference{interrupted_delivery.clone()}else{Value::Null},"wholeOriginalMeaningNotAssumed":true})))
 }
 pub(super) fn eligibility(op:&str,row:&Value)->bool{if matches!(op,"withhold-context-operation"|"clarify-negated-context-operation"){return matches!(row["kind"].as_str(),Some("question"|"goal"|"task"|"conditional-goal"|"document-question"));}if row["kind"]=="document-question"{return matches!(op,"explain"|"reconsider"|"continue");}if row["kind"]=="conditional-goal"{return matches!(op,"explain"|"reconsider"|"continue"|"compare");}match op{"explain"|"hypothetical-reconsideration"=>row["kind"]=="question"||row["kind"]=="goal","compare"=>matches!(row["kind"].as_str(),Some("question"|"goal"|"task"|"scenario")),_=>matches!(row["kind"].as_str(),Some("question"|"goal"|"task"))}}
-fn contextual_rows(s:&Interaction)->Vec<Value>{
+pub(super) fn contextual_rows(s:&Interaction)->Vec<Value>{
  if registered_utterance(&s.source){return rows(s);}
  if super::super::super::meaning_context::ephemeral_elysium_context(s).is_none(){return vec![];}
  let mut projected=discourse_purpose::live_contextual_inquiry_projection(s);projected.extend(goal_deliberation::live_goal_projection(s));
- for row in &mut projected{row["entities"]=json!(entities(row["conditions"].as_array().map(Vec::as_slice).unwrap_or(&[])));}
+ for row in &mut projected{
+  row["entities"]=json!(entities(row["conditions"].as_array().map(Vec::as_slice).unwrap_or(&[])));
+  if row["kind"]=="goal"{if let Some(source)=row["originalSource"].as_str(){if let Some(goal)=goal_deliberation::guarded_goal_record(s,source,&row["identity"]){row["originalSourceObligationContract"]=super::source_components::goal_contract(s,&goal);}}}
+  else if row["kind"]=="question"{if let Some(q)=row["identity"].as_str().and_then(|id|discourse_purpose::query_identity(s,id)).filter(|q|q["digest"]==row["actualRetainedInquiryDigest"]&&q["originalSource"]==row["originalSource"]){row["originalSourceObligationContract"]=q["query"]["sourceObligationContract"].clone();}}
+  // Only for the current volatile cursor. No durable intent record,
+  // membership, or independent qualification is established.
+  if let Ok(pin)=digest("control.source-live-intent-read-only-projection",row){row["digest"]=json!(pin);}
+ }
  projected
 }
 type NominalPair=(String,String,String,String);
@@ -144,7 +151,7 @@ fn candidates(s:&Interaction,witness:&Value,english:&mut control_language_struct
   if cancel.load(Ordering::Acquire){return Err("E_CANCELLED: original contextual nominal reference inventory".into());}let target_language=row["originalSourceLanguage"].as_str().unwrap_or("");let same_language=source_language==target_language&&!target_language.is_empty();
   let entities=row["entities"].as_array().into_iter().flatten().filter_map(Value::as_str).map(normalize).filter(|v|!v.is_empty()).collect::<Vec<_>>();
   let overlap=entities.iter().filter(|name|same_language&&{let words=name.split_whitespace().collect::<Vec<_>>();!words.is_empty()&&tokens.windows(words.len()).any(|w|w==words.as_slice())}).cloned().collect::<Vec<_>>();
-  let label=normalize(row["originalText"].as_str().unwrap_or(""));let label_words=label.split_whitespace().collect::<Vec<_>>();let named=same_language&&!label_words.is_empty()&&tokens.windows(label_words.len()).any(|w|w==label_words.as_slice());
+  let label=normalize(row["originalText"].as_str().unwrap_or(""));let label_words=label.split_whitespace().collect::<Vec<_>>();let named=row["originalSourceObligationContract"]["sourceComponentContracts"].is_null()&&same_language&&!label_words.is_empty()&&tokens.windows(label_words.len()).any(|w|w==label_words.as_slice());
   let current=active.iter().any(|v|v==&row["identity"]);let position=row["originalSource"].as_str().and_then(|src|chronology.iter().position(|v|v==src));
   // Earlier/later is relative to verified conversational source order. If
   // the retained graph no longer contains an ordering witness, do not infer
@@ -152,8 +159,11 @@ fn candidates(s:&Interaction,witness:&Value,english:&mut control_language_struct
   let eligible_time=match temporal{"current"=>current,"prior"|"previous"=>!current&&position.is_some_and(|p|anchor.is_some_and(|a|p>a)),"latest"=>position.is_some(),_=>true};if !eligible_time{continue;}
   let topic=stack.iter().any(|v|v["identity"]==row["identity"]);
   let mut new_nominal=vec![];let mut lexical_matches=vec![];let mut exact_document_topics=vec![];
-  let original_mentions=row["actualOriginalNominalRoleMentions"].as_array().cloned().unwrap_or_else(||original_nominal_mentions(row["originalText"].as_str().unwrap_or(""),&row["originalSourceObligationContract"]));
-  let mut retained_labels=entities.iter().map(|e|(e.clone(),e.clone(),json!({"retainedSemanticParticipant":e}))).collect::<Vec<_>>();for m in original_mentions{if let Some(value)=m["normalizedContentLabel"].as_str().filter(|v|!v.is_empty()){let exact=m["exactOriginalSpan"][0].as_u64().zip(m["exactOriginalSpan"][1].as_u64()).and_then(|(a,b)|row["originalText"].as_str()?.get(a as usize..b as usize)).filter(|t|m["exactOriginalText"].as_str()==Some(*t));if let Some(raw)=exact{retained_labels.push((value.to_owned(),raw.to_owned(),m));}}}
+  // Reopen actual component source pins instead of treating synthesized
+  // multi-turn headings as original bytes in a single language.
+  let original_mentions=original_nominal_mentions(s,&row);
+  let mut retained_labels=entities.iter().map(|e|(e.clone(),e.clone(),target_language.to_owned(),json!({"retainedSemanticParticipant":e,"canonicalLabelNotOriginalSourceSurface":true}))).collect::<Vec<_>>();
+  for m in original_mentions{if let Some(((value,raw),language))=m["normalizedContentLabel"].as_str().filter(|v|!v.is_empty()).zip(m["exactOriginalText"].as_str()).zip(m["actualOriginalNominalSourceLanguage"].as_str()){retained_labels.push((value.to_owned(),raw.to_owned(),language.to_owned(),m));}}
   for n in witness["sourceNominalSpans"].as_array().into_iter().flatten().filter(|n|n["genericContextReference"]!=true){
    let phrase=normalize(n["actualNominalContentLabel"].as_str().unwrap_or(""));if phrase.is_empty(){continue;}let Some(original_phrase)=original_context_nominal(s,witness,n)else{new_nominal.push(n.clone());continue;};
    // A new hypothetical clause is represented separately, not silently
@@ -161,13 +171,13 @@ fn candidates(s:&Interaction,witness:&Value,english:&mut control_language_struct
 
    let original_label=normalize(&original_phrase);let words=original_label.split_whitespace().collect::<Vec<_>>();let source_words=label.split_whitespace().collect::<Vec<_>>();let exact_span=!words.is_empty()&&source_words.windows(words.len()).any(|w|w==words.as_slice());
    let exact_language=same_language;
-   let exact_nominals=retained_labels.iter().filter(|(label,raw,_)|exact_language&&label==&phrase&&normalize(raw)==normalize(&original_phrase)).map(|(_,raw,target)|json!({"originalReference":n,"actualRetainedFullNominalRole":target,"actualOriginalWholeNominalSurface":raw,"exactWholeNominalLabel":phrase,"notEntityIdentity":true})).collect::<Vec<_>>();if !exact_nominals.is_empty(){exact_document_topics.extend(exact_nominals);continue;}
+   let exact_nominals=retained_labels.iter().filter(|(label,raw,language,_)|source_language==language.as_str()&&label==&phrase&&normalize(raw)==normalize(&original_phrase)).map(|(_,raw,language,target)|json!({"originalReference":n,"actualRetainedFullNominalRole":target,"actualOriginalWholeNominalSurface":raw,"actualOriginalNominalSourceLanguage":language,"exactWholeNominalLabel":phrase,"notEntityIdentity":true})).collect::<Vec<_>>();if !exact_nominals.is_empty(){exact_document_topics.extend(exact_nominals);continue;}
    // Legacy document questions may not retain a grammar contract. The
    // entire normalized content phrase, not just its head, must occur in
    // the original question bytes. This is topic evidence only.
    if exact_span&&exact_language&&row["kind"]=="document-question"{exact_document_topics.push(json!({"originalReference":n,"exactPriorOriginalQuestionWholePhrase":phrase,"notEntityIdentity":true}));continue;}
-   let mut mapped=vec![];if !matches!(source_language,"en"|"fr"|"de"|"ja")||!matches!(target_language,"en"|"fr"|"de"|"ja"){new_nominal.push(n.clone());continue;}
-   for (target,target_raw,target_origin) in &retained_labels{if cancel.load(Ordering::Acquire){return Err("E_CANCELLED: original contextual multilingual nominal alignment".into());}let key=(source_language.to_owned(),original_phrase.clone(),target_language.to_owned(),target_raw.clone());
+   let mut mapped=vec![];if !matches!(source_language,"en"|"fr"|"de"|"ja"){new_nominal.push(n.clone());continue;}
+   for (target,target_raw,component_language,target_origin) in &retained_labels{if !matches!(component_language.as_str(),"en"|"fr"|"de"|"ja"){continue;}let target_language=component_language.as_str();if cancel.load(Ordering::Acquire){return Err("E_CANCELLED: original contextual multilingual nominal alignment".into());}let key=(source_language.to_owned(),original_phrase.clone(),target_language.to_owned(),target_raw.clone());
     if !lexical_memo.contains_key(&key){if *work==0{return Err("E_RESOURCE: contextual nominal pair work incomplete".into());}*work-=1;
      // Exact same-language labels were handled above. Cross-language
      // and newly phrased references use the one actual dependency
@@ -189,9 +199,16 @@ fn candidates(s:&Interaction,witness:&Value,english:&mut control_language_struct
  // goal's actual native transition route when the requested operation is
  // deliberation, rather than inventing a duplicate project.
  result.sort_by_key(|r|(r["record"]["kind"]!="goal",r["record"]["originalSource"].to_string(),r["record"]["identity"].to_string()));
- // Sibling questions in one utterance have independent semantic scope;
- // only duplicate task/goal views of the same original command coalesce.
- result.dedup_by(|a,b|a["record"]["identity"]==b["record"]["identity"]||a["record"]["originalSource"]==b["record"]["originalSource"]&&[&a["record"]["kind"],&b["record"]["kind"]].into_iter().all(|k|matches!(k.as_str(),Some("task"|"goal"))));Ok(result)
+ // A shared utterance ID alone is not shared objective identity. Only
+ // coalesce task/goal views that reproduce the same exact original text
+ // and actual condition inventory, never distinct same-source siblings.
+ let equivalent=|a:&Value,b:&Value|{
+  if a["identity"]==b["identity"]&&a["kind"]==b["kind"]&&a["originalSource"]==b["originalSource"]{return true;}
+  if a["originalSource"]!=b["originalSource"]||a["originalText"]!=b["originalText"]||![&a["kind"],&b["kind"]].into_iter().all(|k|matches!(k.as_str(),Some("task"|"goal")))||a["kind"]==b["kind"]{return false;}
+  let exact=|r:&Value|r["conditions"].as_array().into_iter().flatten().filter(|v|matches!(v["kind"].as_str(),Some("desired-goal-condition"|"original-task-condition"))).filter_map(|v|atom(&v["atom"])).map(|a|a.key()).collect::<BTreeSet<_>>();
+  let x=exact(a);!x.is_empty()&&x==exact(b)&&[a,b].iter().all(|r|r["originalSourceObligationContract"]["sourceComponentContracts"].as_array().is_none_or(|v|v.len()==1))
+ };
+ let mut distinct:Vec<Value>=Vec::new();for row in result{if !distinct.iter().any(|old|equivalent(&old["record"],&row["record"])){distinct.push(row);}}Ok(distinct)
 }
 /// A foreign assumption can affect a prior objective in another language
 /// only through one independently qualified role mapping to a relevant
@@ -303,6 +320,12 @@ pub(super) fn begin_document_reference(s:&mut Interaction,grant:&Value,cancel:&A
  }
  if !contextual{return Ok(false);}begin_mode(s,grant,cancel,true)
 }
+fn clarify_live(s:&mut Interaction,witness:Value,choices:Vec<Value>,language:String)->Result<bool,String>{
+  // Ambiguous volatile references are clarified using actual selected
+  // source text. They are not written into the durable selection index,
+  // and a later explicit contextual request must establish its own scope.
+  let labels=choices.iter().filter_map(|r|r["record"]["originalText"].as_str()).collect::<Vec<_>>();let response=match language.as_str(){"fr"=>"À quel sujet précédent veux-tu appliquer ces hypothèses ?","de"=>"Auf welches frühere Thema möchtest du diese Annahmen anwenden?","ja"=>"この仮定を以前のどの話題に適用しますか？",_=>"Which earlier question or goal should I apply those assumptions to?"};let text=format!("{}\n{}",response,labels.join("\n"));s.meaning=json!({"act":"source-conversation-clarification","actualLiveContextualTargetOptions":choices,"actualOriginalContextOperation":witness,"actualNoDurableSelectionCreated":true,"externalEffectsAuthorized":false});s.answers=json!({"status":"clarification","actualLiveContextualTargetsUnresolved":true,"actualNoPriorActionOrMeaningSelected":true,"externalEffectsAuthorized":false});s.responses.push(json!({"text":text,"basis":"exact-live-owner-contextual-target-ambiguity"}));s.language=language;s.phase="done".into();s.pending=None;s.blocker=Value::Null;Ok(true)
+ }
 fn resolve_propositional(s:&mut Interaction,witness:Value,grant:&Value,cancel:&AtomicBool)->Result<bool,String>{
  let result=super::proposition_alignment::resolve(s,&witness,grant,cancel)?;
  match result{
@@ -313,6 +336,7 @@ fn resolve_propositional(s:&mut Interaction,witness:Value,grant:&Value,cancel:&A
    if choices.len()==1&&choices[0]["actualNativePropositionalReferenceAlignment"]["actualSourceContextQualifiedReference"]==true{
     let mut admitted=witness;admitted["actualNativePropositionalReferenceAlignment"]=choices[0]["actualNativePropositionalReferenceAlignment"].clone();admitted["actualUniqueCompleteOriginalPropositionalIntentReference"]=json!(true);return replay(s,&choices[0]["record"],&admitted,grant,cancel);
    }
+   if !registered_utterance(&s.source){let language=witness["sourceLanguage"].as_str().unwrap_or("en").to_owned();return clarify_live(s,witness,choices,language);}
    offer(s,witness,choices)
   }
  }
@@ -320,7 +344,7 @@ fn resolve_propositional(s:&mut Interaction,witness:Value,grant:&Value,cancel:&A
 fn begin_mode(s:&mut Interaction,grant:&Value,cancel:&AtomicBool,document_only:bool)->Result<bool,String>{
  let live=!registered_utterance(&s.source);
  if !s.meaning.is_null()||live&&(document_only||!super::super::turn_synthesis::live_expression_source(s,&s.source)){return Ok(false);}
- if !document_only&&!live{if let Some(witness)=super::proposition_alignment::pending_witness(s){return resolve_propositional(s,witness,grant,cancel);}else{super::proposition_alignment::clear(s);}}
+ if !document_only{if let Some(witness)=super::proposition_alignment::pending_witness(s){return resolve_propositional(s,witness,grant,cancel);}else{super::proposition_alignment::clear(s);}}
  let interrupted_delivery=if document_only{Value::Null}else{crate::cognition::workspace::source_speech_expression::interrupted_native_delivery_context(s)};
  // A volatile Elysium turn can resume only the already verified interrupted
  // read-only native delivery/query. No ordinary stored action or project
@@ -335,15 +359,10 @@ fn begin_mode(s:&mut Interaction,grant:&Value,cancel:&AtomicBool,document_only:b
  let key=|v:&Value|json!([v["operation"],v["conditional"]["actualGuardSemanticKeys"],v["actualMatrixNegated"],v["temporalReferenceScope"],super::proposition_alignment::reading_key(&v["actualPropositionalReferenceContent"]),v["sourceNominalSpans"].as_array().into_iter().flatten().filter(|r|r["genericContextReference"]!=true).map(|r|&r["sourceSpan"]).collect::<Vec<_>>()]).to_string();let mut readings=BTreeMap::new();let initial=parser_work;
  for candidate in std::iter::once(&graph).chain(lattice["hypotheses"].as_array().into_iter().flatten().map(|r|&r["graph"])){if cancel.load(Ordering::Acquire){return Ok(false);}let result=source_reading(s,&language,model,candidate,&interrupted_delivery,&mut cache,&mut english,&mut dictionary,memory,parser_work,cancel);match result{Ok(Some(r))=>{parser_work=parser_work.saturating_sub(r["conditional"]["actualGuardWorkConsumed"].as_u64().unwrap_or(0)as usize);readings.entry(key(&r)).or_insert(r);},Ok(None)=>{},Err(e)if e.starts_with("E_RESOURCE")=>{s.blocker=json!({"kind":"renewable-work-grant","actualOriginalContextOperationScopeRetained":true,"actualCompleteContextualScopeComparisonDeferred":true,"detail":e,"minimumWork":work.saturating_mul(2)});return Ok(true);},Err(e)=>return Err(e)}}
  s.total_work=s.total_work.saturating_add(initial.saturating_sub(parser_work)as u64);
- if readings.len()!=1{if readings.len()>1&&readings.values().all(|r|r["conditional"].is_object()||r["actualMatrixNegated"]==true){let alternatives=readings.into_values().collect::<Vec<_>>();s.meaning=json!({"act":"source-conversation-clarification","actualCompetingOriginalContextualReadings":alternatives,"actualNoPriorActionOrMeaningSelected":true,"externalEffectsAuthorized":false});s.answers=json!({"status":"source-context-pragmatic-scope-ambiguous","actualCompetingOriginalContextualReadings":alternatives,"worldFactsAsserted":false,"externalEffectsAuthorized":false});s.responses.push(json!({"text":match language.as_str(){"fr"=>"Le lien entre les conditions et le sujet précédent admet plusieurs lectures. Peux-tu préciser la portée voulue ?","de"=>"Die Bedingungen und der Bezug zum früheren Thema lassen mehrere Lesarten zu. Welche meinst du?","ja"=>"条件と以前の話題の結び付きには複数の解釈があります。どの意味を意図していますか？",_=>"There is more than one possible scope for the conditions and the earlier topic. Which meaning did you intend?"}}));s.language=language;reject(s,"source-context-pragmatic-scope-ambiguous",json!({"actualOriginalScopeAlternativesRetained":true,"externalEffectsAuthorized":false}));return Ok(true);}return Ok(false);}let witness=readings.into_values().next().unwrap();if attached_visual{let mut remaining=grant.clone();remaining["work"]=json!(work.saturating_sub(initial.saturating_sub(parser_work)as u64));if crate::cognition::workspace::source_elysium_av_context::resume_attached_visual(s,&witness,&remaining,cancel)?{return Ok(true);}}if witness["actualPropositionalReferenceContent"].is_object(){if document_only||live{return Ok(false);}return resolve_propositional(s,witness,grant,cancel);}if !document_only&&crate::cognition::workspace::source_speech_expression::resume_interrupted_native_delivery(s,&witness,grant,cancel)?{return Ok(true);}if live&&witness["operation"]!="hypothetical-reconsideration"{return Ok(false);}let mut nominal_frontier=open_candidate_frontier(s,&witness)?;let initial_available=work.saturating_sub(initial.saturating_sub(parser_work)as u64);let mut available=initial_available;let result=candidates(s,&witness,&mut english,&mut dictionary,&mut nominal_frontier,&mut available,memory,cancel);s.total_work=s.total_work.saturating_add(initial_available.saturating_sub(available));let choices=match result{Ok(v)=>v,Err(e)if e.starts_with("E_RESOURCE")=>{save_candidate_frontier(s,&witness,&nominal_frontier)?;s.blocker=if e.contains("memory")||e.contains("extent")||e.contains("grammar"){json!({"kind":"memory","minimumMemoryBytes":memory.saturating_mul(2),"detail":e,"actualOriginalContextualNominalCandidatesRetained":true})}else{json!({"kind":"renewable-work-grant","minimumWork":work.saturating_mul(2),"detail":e,"actualOriginalContextualNominalCandidatesRetained":true})};return Ok(true);},Err(e)=>return Err(e)};s.answers.as_object_mut().map(|r|r.remove("actualContextualNominalCandidateFrontier"));if choices.is_empty()||document_only&&choices.iter().any(|r|r["record"]["kind"]!="document-question"){return Ok(false);}
+ if readings.len()!=1{if readings.len()>1&&readings.values().all(|r|r["conditional"].is_object()||r["actualMatrixNegated"]==true){let alternatives=readings.into_values().collect::<Vec<_>>();s.meaning=json!({"act":"source-conversation-clarification","actualCompetingOriginalContextualReadings":alternatives,"actualNoPriorActionOrMeaningSelected":true,"externalEffectsAuthorized":false});s.answers=json!({"status":"source-context-pragmatic-scope-ambiguous","actualCompetingOriginalContextualReadings":alternatives,"worldFactsAsserted":false,"externalEffectsAuthorized":false});s.responses.push(json!({"text":match language.as_str(){"fr"=>"Le lien entre les conditions et le sujet précédent admet plusieurs lectures. Peux-tu préciser la portée voulue ?","de"=>"Die Bedingungen und der Bezug zum früheren Thema lassen mehrere Lesarten zu. Welche meinst du?","ja"=>"条件と以前の話題の結び付きには複数の解釈があります。どの意味を意図していますか？",_=>"There is more than one possible scope for the conditions and the earlier topic. Which meaning did you intend?"}}));s.language=language;reject(s,"source-context-pragmatic-scope-ambiguous",json!({"actualOriginalScopeAlternativesRetained":true,"externalEffectsAuthorized":false}));return Ok(true);}return Ok(false);}let witness=readings.into_values().next().unwrap();if attached_visual{let mut remaining=grant.clone();remaining["work"]=json!(work.saturating_sub(initial.saturating_sub(parser_work)as u64));if crate::cognition::workspace::source_elysium_av_context::resume_attached_visual(s,&witness,&remaining,cancel)?{return Ok(true);}}if witness["actualPropositionalReferenceContent"].is_object(){if document_only||live&&witness["operation"]!="hypothetical-reconsideration"{return Ok(false);}return resolve_propositional(s,witness,grant,cancel);}if !document_only&&crate::cognition::workspace::source_speech_expression::resume_interrupted_native_delivery(s,&witness,grant,cancel)?{return Ok(true);}if live&&witness["operation"]!="hypothetical-reconsideration"{return Ok(false);}let mut nominal_frontier=open_candidate_frontier(s,&witness)?;let initial_available=work.saturating_sub(initial.saturating_sub(parser_work)as u64);let mut available=initial_available;let result=candidates(s,&witness,&mut english,&mut dictionary,&mut nominal_frontier,&mut available,memory,cancel);s.total_work=s.total_work.saturating_add(initial_available.saturating_sub(available));let choices=match result{Ok(v)=>v,Err(e)if e.starts_with("E_RESOURCE")=>{save_candidate_frontier(s,&witness,&nominal_frontier)?;s.blocker=if e.contains("memory")||e.contains("extent")||e.contains("grammar"){json!({"kind":"memory","minimumMemoryBytes":memory.saturating_mul(2),"detail":e,"actualOriginalContextualNominalCandidatesRetained":true})}else{json!({"kind":"renewable-work-grant","minimumWork":work.saturating_mul(2),"detail":e,"actualOriginalContextualNominalCandidatesRetained":true})};return Ok(true);},Err(e)=>return Err(e)};s.answers.as_object_mut().map(|r|r.remove("actualContextualNominalCandidateFrontier"));if choices.is_empty()||document_only&&choices.iter().any(|r|r["record"]["kind"]!="document-question"){return Ok(false);}
  if witness["operation"]=="compare"&&choices.len()==2&&choices.iter().all(|r|r["sourceLexicalTopicProposals"].as_array().is_none_or(Vec::is_empty)){return compare(s,&choices.iter().map(|r|r["record"].clone()).collect::<Vec<_>>(),&witness,grant,cancel);}
  if choices.len()==1&&choices[0]["sourceLexicalTopicProposals"].as_array().is_none_or(|v|v.is_empty()){return replay(s,&choices[0]["record"],&witness,grant,cancel);}
- if live{
-  // Ambiguous volatile references are clarified using actual selected
-  // source text. They are not written into the durable selection index,
-  // and a later explicit contextual request must establish its own scope.
-  let labels=choices.iter().filter_map(|r|r["record"]["originalText"].as_str()).collect::<Vec<_>>();let response=match language.as_str(){"fr"=>"À quel sujet précédent veux-tu appliquer ces hypothèses ?","de"=>"Auf welches frühere Thema möchtest du diese Annahmen anwenden?","ja"=>"この仮定を以前のどの話題に適用しますか？",_=>"Which earlier question or goal should I apply those assumptions to?"};let text=format!("{}\n{}",response,labels.join("\n"));s.meaning=json!({"act":"source-conversation-clarification","actualLiveContextualTargetOptions":choices,"actualOriginalContextOperation":witness,"actualNoDurableSelectionCreated":true,"externalEffectsAuthorized":false});s.answers=json!({"status":"clarification","actualLiveContextualTargetsUnresolved":true,"actualNoPriorActionOrMeaningSelected":true,"externalEffectsAuthorized":false});s.responses.push(json!({"text":text,"basis":"exact-live-owner-contextual-target-ambiguity"}));s.language=language;s.phase="done".into();s.pending=None;s.blocker=Value::Null;return Ok(true);
- }
+ if live{return clarify_live(s,witness,choices,language);}
  offer(s,witness,choices)
 }
 pub(super) fn roots_pending(s:&Interaction)->BTreeSet<String>{let mut out=roots(&s.discourse[PENDING]);out.extend(super::proposition_alignment::roots_pending(s));out}

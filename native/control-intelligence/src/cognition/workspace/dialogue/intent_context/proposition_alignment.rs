@@ -202,28 +202,23 @@ fn outer_constraints_match(row:&Value,w:&Value)->bool{
 }
 fn record_rows(s:&Interaction,w:&Value)->Vec<Value>{
  let op=w["operation"].as_str().unwrap_or("");let chronology=super::super::conversation_graph::retained_source_order(s);
- let active=s.discourse[super::FIELD]["currentIntentIdentities"].as_array().cloned().unwrap_or_default();
- let anchor=rows(s).iter().filter(|r|active.contains(&r["identity"])).filter_map(|r|r["originalSource"].as_str().and_then(|v|chronology.iter().position(|p|p==v))).min().or_else(||(!chronology.is_empty()).then_some(0));
+ let records=super::context_resume::contextual_rows(s);let live=!registered_utterance(&s.source);if live&&op!="hypothetical-reconsideration"{return vec![];}
+ let active=if live{records.iter().filter(|r|r["actualCurrentPurpose"]==true).map(|r|r["identity"].clone()).collect::<Vec<_>>()}else{s.discourse[super::FIELD]["currentIntentIdentities"].as_array().cloned().unwrap_or_default()};
+ let anchor=records.iter().filter(|r|active.contains(&r["identity"])).filter_map(|r|r["originalSource"].as_str().and_then(|v|chronology.iter().position(|p|p==v))).min().or_else(||(!chronology.is_empty()).then_some(0));
  let temporal=w["temporalReferenceScope"].as_str().unwrap_or("unspecified");
- rows(s).into_iter().filter(|r|super::context_resume::eligibility(op,r)&&r["originalSource"]!=s.source&&outer_constraints_match(r,w)).filter(|r|{
+ records.into_iter().filter(|r|super::context_resume::eligibility(op,r)&&r["originalSource"]!=s.source&&outer_constraints_match(r,w)).filter(|r|{
   let current=active.contains(&r["identity"]);let position=r["originalSource"].as_str().and_then(|v|chronology.iter().position(|p|p==v));
   match temporal{"current"=>current,"prior"|"previous"=>!current&&position.is_some_and(|p|anchor.is_some_and(|a|p>a)),"latest"=>position.is_some(),_=>true}
  }).collect()
 }
-fn binding(s:&Interaction,witness:&Value,rows:&[(String,String)])->Result<String,String>{digest("control.source-intent-propositional-alignment-current",&json!([s.source,s.source_text_origin_offset,asterion_store::persistence::hash(s.text.as_bytes()),super::super::super::meaning_context::project_identity(s),s.knowledge.revision,witness,rows]))}
+fn binding(s:&Interaction,witness:&Value,rows:&[(String,String)])->Result<String,String>{digest("control.source-intent-propositional-alignment-current",&json!([s.source,s.source_text_origin_offset,asterion_store::persistence::hash(s.text.as_bytes()),super::super::super::meaning_context::project_identity(s),super::super::super::meaning_context::ephemeral_elysium_context(s),s.knowledge.revision,witness,rows]))}
 fn seal(p:&Cursor)->Result<Value,String>{let body=json!(p);Ok(json!({"body":body,"digest":digest("control.source-intent-propositional-alignment-state",&body)?}))}
 fn current_cursor(s:&Interaction)->Option<Cursor>{let value=&s.discourse[FIELD];if value["digest"].as_str()!=digest("control.source-intent-propositional-alignment-state",&value["body"]).ok().as_deref(){return None;}let p=decode::<Cursor>(&value["body"],"source intent proposition reference continuation").ok()?;let current=record_rows(s,&p.witness).iter().map(|r|(record_key(r),r["digest"].as_str().unwrap_or("").to_owned())).collect::<Vec<_>>();if p.schema!=SCHEMA||p.source_rows!=current||p.binding!=binding(s,&p.witness,&current).ok()?||p.index>p.source_rows.len(){return None;}Some(p)}
 pub(super) fn pending_witness(s:&Interaction)->Option<Value>{current_cursor(s).map(|p|p.witness)}
 pub(super) fn retain(s:&mut Interaction,value:Value){s.discourse[FIELD]=value;}
 pub(super) fn clear(s:&mut Interaction){s.discourse.as_object_mut().map(|m|m.remove(FIELD));}
-pub(super) fn roots_pending(s:&Interaction)->BTreeSet<String>{let mut out=BTreeSet::new();if let Some(cursor)=current_cursor(s){out.insert(s.source.clone());let selected=cursor.source_rows.iter().map(|(key,_)|key.clone()).collect::<BTreeSet<_>>();for row in rows(s){if selected.contains(&record_key(&row)){out.extend(row["sourceRoots"].as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_owned));}}}out}
+pub(super) fn roots_pending(s:&Interaction)->BTreeSet<String>{let mut out=BTreeSet::new();if let Some(cursor)=current_cursor(s){out.insert(s.source.clone());let selected=cursor.source_rows.iter().map(|(key,_)|key.clone()).collect::<BTreeSet<_>>();for row in super::context_resume::contextual_rows(s){if selected.contains(&record_key(&row)){out.extend(row["sourceRoots"].as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_owned));}}}out}
 pub(super) fn surviving(s:&Interaction,removed:&BTreeSet<String>)->Value{if current_cursor(s).is_some()&&roots_pending(s).is_disjoint(removed){s.discourse[FIELD].clone()}else{Value::Null}}
-fn original_component_authorized(s:&Interaction,row:&Value,contract:&Value)->bool{
- let Some(text)=contract["originalObjective"].as_str().filter(|v|!v.is_empty())else{return false;};if contract["originalSha256"]!=asterion_store::persistence::hash(text.as_bytes()){return false;}
- if row["originalText"].as_str().is_some_and(|v|row["originalTextSha256"]==asterion_store::persistence::hash(v.as_bytes())&&(v==text||v.match_indices(text).count()==1)){return true;}
- let Some(source)=contract["actualComponentOriginalSource"].as_str().or_else(||row["originalSource"].as_str()).filter(|v|registered_utterance(v)&&row["sourceRoots"].as_array().is_some_and(|roots|roots.iter().any(|r|r==*v)))else{return false;};
- super::super::conversation_graph::entries(s).into_iter().any(|entry|entry["originalSource"]==source&&entry["originalText"].as_str().is_some_and(|v|v==text||v.match_indices(text).count()==1))
-}
 fn desired_predicates(row:&Value)->BTreeSet<String>{
  row["conditions"].as_array().into_iter().flatten().filter(|r|matches!(r["kind"].as_str(),Some("desired-goal-condition"|"conditional-desired-goal-content"|"question-content"|"original-task-condition"))).filter_map(|r|decode::<Atom>(&r["atom"],"actual retained original desired relation").ok()).filter_map(|a|{
   if a.predicate=="source_scoped_predication"{a.arguments.first()?.get("lemma")?.as_str().map(str::to_owned)}
@@ -248,21 +243,26 @@ fn roots_for_record(e:&mut Engine<'_>,row:&Value,contract:&Value,language:&str)-
  }).collect()};Ok(chosen)
 }
 fn prior_frames(s:&Interaction,row:&Value,e:&mut Engine<'_>)->Result<PriorFrames,String>{
- let Some(default_language)=row["originalSourceLanguage"].as_str().filter(|v|matches!(*v,"en"|"fr"|"de"|"ja"))else{return Ok(PriorFrames{frames:vec![],complete:false});};let original=&row["originalSourceObligationContract"];let mut contracts=vec![];let mut complete=true;
+ let default_language=row["originalSourceLanguage"].as_str().filter(|v|matches!(*v,"en"|"fr"|"de"|"ja"));let original=&row["originalSourceObligationContract"];let mut contracts=vec![];let mut complete=true;
  let component_count=original["actualExpectedOriginalGoalComponentCount"].as_u64();let received=original["sourceComponentContracts"].as_array().map(Vec::len).unwrap_or(0);
  if component_count.is_some_and(|v|v>received as u64){complete=false;}
  for contract in std::iter::once(original).chain(original["sourceComponentContracts"].as_array().into_iter().flatten()){
-  let language=contract["actualComponentOriginalLanguage"].as_str().filter(|v|matches!(*v,"en"|"fr"|"de"|"ja")).unwrap_or(default_language);
-  if !original_component_authorized(s,row,contract){if contract["originalObjective"].is_string(){complete=false;}continue;}
-  let Some(m)=model(language,e.memory)?else{complete=false;continue;};if contract["sourceStructureRevision"]==m.revision&&source_tokens(contract).is_some(){contracts.push((language.to_owned(),contract.clone()));}
+  let Some(pin)=super::source_components::scope(s,row,contract)else{if contract["originalObjective"].is_string(){complete=false;}continue;};
+  let Some(language)=pin["actualOriginalScopeLanguage"].as_str()else{complete=false;continue;};let Some(m)=model(language,e.memory)?else{complete=false;continue;};
+  if contract["sourceStructureRevision"]==m.revision&&source_tokens(contract).is_some(){contracts.push((language.to_owned(),contract.clone(),pin));}
   else if let Some(text)=contract["originalObjective"].as_str(){e.charge(32)?;let graph=control_language_structure::analyze(m,text,e.memory,e.cancel)?;let mut current=control_language_structure::objective::source_contract_from_graph(m,text,&graph,&Value::Null)?;
-   for key in ["actualComponentOriginalSource","actualComponentOriginalLanguage","actualActiveOriginalGoalAtoms","actualActiveGoalPredicateSpans","actualSourceGoalComponentWasPartiallyRevised"]{if let Some(v)=contract.get(key){current[key]=v.clone();}}contracts.push((language.to_owned(),current));}
+   for key in ["actualComponentOriginalSource","actualComponentOriginalLanguage","actualComponentOriginalText","actualComponentOriginalByteSpan","actualActiveOriginalGoalAtoms","actualActiveGoalPredicateSpans","actualSourceGoalComponentWasPartiallyRevised"]{if let Some(v)=contract.get(key){current[key]=v.clone();}}contracts.push((language.to_owned(),current,pin));}
  }
- if contracts.is_empty(){if component_count.is_some_and(|v|v>1){return Ok(PriorFrames{frames:vec![],complete:false});}let Some(text)=row["originalText"].as_str().filter(|v|!v.is_empty()&&row["originalTextSha256"]==asterion_store::persistence::hash(v.as_bytes()))else{return Ok(PriorFrames{frames:vec![],complete:false});};
-  let Some(m)=model(default_language,e.memory)?else{return Ok(PriorFrames{frames:vec![],complete:false});};e.charge(32)?;let graph=control_language_structure::analyze(m,text,e.memory,e.cancel)?;contracts.push((default_language.to_owned(),control_language_structure::objective::source_contract_from_graph(m,text,&graph,&Value::Null)?));
+ if contracts.is_empty(){
+  // No freshly parsed composite heading can stand in for several actual
+  // source scopes, nor restore a component whose original source is missing.
+  if original["sourceComponentContracts"].is_array(){return Ok(PriorFrames{frames:vec![],complete:false});}
+  let Some(text)=row["originalText"].as_str().filter(|v|!v.is_empty()&&row["originalTextSha256"]==asterion_store::persistence::hash(v.as_bytes()))else{return Ok(PriorFrames{frames:vec![],complete:false});};let Some(default_language)=default_language else{return Ok(PriorFrames{frames:vec![],complete:false});};
+  let Some(m)=model(default_language,e.memory)?else{return Ok(PriorFrames{frames:vec![],complete:false});};e.charge(32)?;let graph=control_language_structure::analyze(m,text,e.memory,e.cancel)?;let contract=control_language_structure::objective::source_contract_from_graph(m,text,&graph,&Value::Null)?;
+  let Some(pin)=super::source_components::scope(s,row,&contract)else{return Ok(PriorFrames{frames:vec![],complete:false});};contracts.push((default_language.to_owned(),contract,pin));
  }
- let mut frames=vec![];let mut seen=BTreeSet::new();for(language,contract)in &contracts{let roots=roots_for_record(e,row,contract,language)?;if roots.is_empty(){complete=false;continue;}let Some(mut current)=frame_roots(contract,language,&roots)else{complete=false;continue;};
-  for f in current.drain(..){let key=json!([f.source_hash,f.original_scope["actualOriginalClauseRootTokenId"]]).to_string();if seen.insert(key){frames.push(f);}}
+ let mut frames=vec![];let mut seen=BTreeSet::new();for(language,contract,pin)in &contracts{let roots=roots_for_record(e,row,contract,language)?;if roots.is_empty(){complete=false;continue;}let Some(mut current)=frame_roots(contract,language,&roots)else{complete=false;continue;};
+  for mut f in current.drain(..){f.original_scope["actualOriginalIntentComponentSource"]=pin.clone();let key=json!([pin,f.source_hash,f.original_scope["actualOriginalClauseRootTokenId"]]).to_string();if seen.insert(key){frames.push(f);}}
  }Ok(PriorFrames{complete:complete&&!frames.is_empty(),frames})
 }
 fn match_frames(e:&mut Engine<'_>,source:&[Frame],target:&[Frame],target_complete:bool)->Result<Option<Value>,String>{

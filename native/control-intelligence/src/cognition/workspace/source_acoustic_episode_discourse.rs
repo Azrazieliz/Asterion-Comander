@@ -86,6 +86,29 @@ pub(super) fn answer(scene:&Value,cl:&Clause,grant:&Value,c:&AtomicBool)->Result
  if !complete_observation||!complete_partition{text.push_str(" The complete measured trajectory or its regime partition remains incompletely admitted.");}
  let explicitly_structure=role["actualOriginalSignalStructureRoleWitnesses"].as_array().is_some_and(|a|!a.is_empty())&&exclusive_audio_scope(scene,cl);
  let full=exact.is_object()&&explicitly_structure&&complete_observation&&complete_partition&&work>0&&cl.modifiers.is_empty()&&original_ops.len()==1&&matches!(kind,"source-overview"|"source-meaning-and-uncertainty");
+ // Exact owner source-role attributions and source-disjoint conditional
+ // acoustic association are genuine shared context, not verification of
+ // the sound's physical identity. They do not complete a causal query.
+ if !full{
+  let mut labels=BTreeSet::<String>::new();let mut negatives=BTreeSet::<String>::new();let mut candidates=BTreeSet::<String>::new();let mut transfer_support=BTreeSet::<String>::new();
+  for a in scene["occurrences"][record]["sourceAttributes"].as_array().into_iter().flatten(){
+   if work==0{break;}work-=1;
+   let correction=&a["actualOwnerAttributedSourceRoleCorrection"];
+   if correction["actualOriginalSourceOccurrenceId"]==record.as_str()&&correction["actualOriginalSourceOccurrenceRoot"]==root&&correction["actualEphemeralSourceRoleAttributionOnly"]==true&&correction["actualOriginalSourceRoleAttributionNotPhysicalClassTruth"]==true{
+    if let Some(role)=correction["actualOwnerAttributedRolePhrase"].as_str(){if correction["actualOwnerAttributedRoleNegativePolarity"]==true{negatives.insert(role.into());}else{labels.insert(role.into());}witnesses.push(json!({"actualOriginalSourceOccurrenceId":record,"actualExactOwnerAttributedAcousticRole":correction,"actualOwnerIdentificationNotObservedSoundClass":true}));}
+   }
+   let transfer=&a["actualEphemeralAcousticRolePatternTransferCandidate"];
+   if transfer["schema"]=="asterion.control.native-lease-local-acoustic-role-pattern-transfer/1"&&transfer["actualCandidateOriginalAcousticSource"]["actualOriginalSourceOccurrenceId"]==record.as_str()&&transfer["actualCandidateOriginalAcousticSource"]["actualOriginalAcceptedPcmSha256"]==pin&&transfer["actualOriginalSourceEvidenceConditionalRoleAssociation"]==true&&transfer["physicalSoundClassOrSpeakerIdentityEstablished"]==false&&transfer["durableKnowledgeOrTrainingAuthorized"]==false{
+    let support=transfer["actualIndependentPositiveOwnerAttributions"].as_array().into_iter().flatten().chain(transfer["actualIndependentExplicitNegativeOwnerAttributions"].as_array().into_iter().flatten()).filter_map(|e|e["actualAcousticSourceDescriptor"]["actualOriginalSourceOccurrenceId"].as_str()).collect::<BTreeSet<_>>();
+    if support.is_empty()||support.iter().any(|id|!valid(&scene["occurrences"][*id])){continue;}
+    transfer_support.extend(support.into_iter().map(str::to_owned));candidates.extend(transfer["actualOwnerAttributedRolePhraseAlternatives"].as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_owned));witnesses.push(json!({"actualOriginalSourceOccurrenceId":record,"actualConditionalIndependentOwnerAttributedAcousticPatternAssociation":transfer,"actualPhysicalSoundIdentityNotEstablished":true}));
+   }
+  }
+  if !labels.is_empty(){text.push_str(&format!(" Your earlier identification of this exact recording was {}.",labels.iter().map(|v|format!("‘{v}’")).collect::<Vec<_>>().join(" or ")));}
+  if !negatives.is_empty(){text.push_str(&format!(" You also explicitly excluded {}.",negatives.iter().map(|v|format!("‘{v}’")).collect::<Vec<_>>().join(" or ")));}
+  if !candidates.is_empty(){text.push_str(&format!(" From independently owner-labelled earlier recordings and explicit opposing examples, similar measured source patterns suggest {} as a possible association. This is not an independently verified sound classification.",candidates.iter().map(|v|format!("‘{v}’")).collect::<Vec<_>>().join(" or ")));}
+  row["actualOwnerAttributedAcousticPatternTransferSupportOccurrenceIds"]=json!(transfer_support);selected.extend(transfer_support);
+ }
  if !full{text.push_str(" These are actual signal observations. I cannot establish the physical sound cause, speaker, identity, or any unobserved event from them.");}
  row["actualSelectedSourceOccurrenceIds"]=json!(selected);row["actualSelectedSourceRelationIds"]=json!(rels);row["actualOriginalSourceWitnesses"]=json!(witnesses);row["actualCompleteOriginalAcousticDescriptorCoverage"]=json!(complete_observation);row["actualCompleteConditionalRegimePartitionEvidence"]=json!(complete_partition);row["actualSourceObligationState"]=json!(if full{"source-qualified"}else{"unresolved"});
  if full{if let Some((_,w))=cl.qualified.iter().find(|(n,_)|super::kind(**n)==kind){row["actualIntentAdmissionQualification"]=json!("source-structural-lexical-operation-candidate");row["actualOriginalOperationConceptEvidence"]=json!(w);}else{row["actualSourceObligationState"]=json!("unresolved");}}
