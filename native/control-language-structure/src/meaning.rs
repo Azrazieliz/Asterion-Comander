@@ -518,6 +518,54 @@ fn confirmed_identity(row:&Value,model:&StructureModel)->Result<(String,String,S
         row["meaning"].is_null(){return Err("E_SEMANTIC_FRAME: original confirmed observation identity".into());}
     Ok((source.into(),confirmation.into(),original.into()))
 }
+/// Build the source-side witness for a novel meaning graph proposed by
+/// another independently source-covered ordinary reader. This does not
+/// accept the meaning, invent an alignment, or depend on an incumbent
+/// graph. It independently reopens each proposed original role binding.
+pub fn propose_original_graph_roles(model:&StructureModel,language_model:&Value,original:&str,graph:&Value,meaning:&Value,alignments:&Value,memory:u64,c:&AtomicBool)->Result<Option<Value>>{
+    if graph["modelRevision"]!=model.revision||graph["originalSha256"]!=hash(original.as_bytes())||!original_placeholder_free(meaning){return Ok(None);}
+    let nodes=array(graph,"tokens")?;let Some(root)=id(graph,"root")else{return Ok(None);};
+    let Some(alignments)=alignments.as_array().filter(|v|!v.is_empty())else{return Ok(None);};
+    let inventory=lexical_inventory(model,language_model,true,c)?;let mut cached=BTreeMap::<(String,String),Vec<Binding>>::new();let mut resident=0u64;
+    let mut resolved=vec![];let mut seen=BTreeSet::<String>::new();let mut covered=BTreeSet::<usize>::new();let mut operators=vec![];
+    for alignment in alignments{cancelled(c)?;
+        let Some(pointer)=alignment["pointer"].as_str()else{return Ok(None);};
+        if !seen.insert(pointer.to_owned()){return Ok(None);}
+        let Some(value)=meaning.pointer(pointer)else{return Ok(None);};
+        let Some(range)=span(&alignment["sourceSpan"])else{return Ok(None);};
+        let Some(surface)=original.get(range.0..range.1)else{return Ok(None);};
+        let ids=nodes.iter().filter(|n|span(&n["byteSpan"]).is_some_and(|(a,b)|range.0<=a&&b<=range.1)).filter_map(|n|id(n,"id")).collect::<Vec<_>>();
+        let Some(head)=role_head(nodes,&[range])else{return Ok(None);};let Some(observed)=path(nodes,root,head)else{return Ok(None);};
+        // An explicitly asked source operator can remain a logical
+        // variable rather than being mislearned as a lexical entity. It
+        // must independently be observed as an original WH occurrence.
+        if value.as_object().is_some_and(|m|m.len()==1&&m.get("var").is_some_and(Value::is_string)){
+            if !question_evidence(graph,nodes,&Value::Null)||ids.len()!=1||!token(nodes,head).and_then(|n|n["tag"].as_str()).is_some_and(|tag|tag.contains("PronType=Int")){return Ok(None);}
+            operators.push(json!({"pointer":pointer,"sourceSpan":[range.0,range.1],"sourceTokens":ids,"originalSurface":surface,"value":value,"actualOriginalInterrogativeDependencyPath":observed}));continue;
+        }
+        let kind=value_type(value);let mut alternatives=vec![];
+        for category in inventory.maximum.keys(){cancelled(c)?;
+            let key=(category.clone(),kind.clone());if !cached.contains_key(&key){
+                let slot=Slot{pointer:pointer.into(),path:vec![],category:category.clone(),original_type:kind.clone(),position:0,observed_pos:String::new()};
+                let rows=bindings(model,&inventory,&slot,original,nodes,&[],c)?;
+                for binding in &rows{resident=resident.saturating_add((serde_json::to_vec(&json!([binding.value,binding.evidence,binding.surface,binding.ids])).map_err(|e|e.to_string())?.len()as u64).saturating_mul(4)).saturating_add(256);}
+                if resident>memory/3{return Err("E_RESOURCE: original graph lexical alignment frontier".into());}cached.insert(key.clone(),rows);
+            }
+            if let Some(rows)=cached.get(&key){for binding in rows.iter().filter(|b|b.span==range&&b.value==*value&&b.surface==surface&&b.head==head&&b.ids==ids&&matches!(b.basis,"original-acquired-form"|"original-acquired-lemma"|"learned-lemma-hypothesis"|"learned-morphology-hypothesis")){
+                alternatives.push((category.clone(),binding.clone()));
+            }}
+        }
+        // A category ambiguity is a real unresolved role, not permission
+        // to make the new template whichever category was listed first.
+        let [(category,binding)]=alternatives.as_slice()else{return Ok(None);};
+        covered.extend(ids);let Some(head_node)=token(nodes,head)else{return Ok(None);};
+        resolved.push(json!({"pointer":pointer,"sourceTokens":binding.ids,"sourceSpan":[range.0,range.1],"originalSurface":surface,"value":value,"basis":binding.basis,"lexicalEvidence":binding.evidence,"expectedDependencyPath":observed,"observedDependencyPath":observed,"actualSourceRoleCategory":category,"actualSourceRolePartOfSpeech":coarse(head_node)}));
+    }
+    if resolved.is_empty()||seen.iter().any(|a|seen.iter().any(|b|a!=b&&b.strip_prefix(a).is_some_and(|rest|rest.starts_with('/')))){return Ok(None);}
+    let Some(scope)=functional_scope(nodes,root,&covered)else{return Ok(None);};
+    if scope.iter().any(|op|!matches!(op.part_of_speech.as_str(),"AUX"|"DET"|"ADP"|"PART"|"SCONJ"|"CCONJ"|"PRON"|"PUNCT")){return Ok(None);}
+    Ok(Some(json!({"schema":"asterion.control.original-graph-role-induction-proposal/1","meaningHypothesis":meaning,"resolvedRoles":resolved,"actualOriginalOperatorBindings":operators,"actualOriginalRoleGraphSha256":hash(&serde_json::to_vec(graph).map_err(|e|e.to_string())?),"actualOriginalStructureRevision":model.revision,"actualOriginalSourceSha256":hash(original.as_bytes()),"unrepresentedConstraints":[],"unresolvedRoles":[],"allRolesBound":true,"ownerConfirmable":true,"ownerReviewablePartial":true,"independentOriginalSurfaceReplay":false,"semanticMeaningEstablished":false,"worldFactsAsserted":false,"externalEffectsAuthorized":false})))
+}
 /// Independent constructive induction from a completely reviewed source
 /// meaning. Exact current vocabulary and graph observation establish each
 /// lexical attachment; the owner establishes the original semantic graph,
@@ -528,6 +576,13 @@ fn induce_confirmed_graph(model:&StructureModel,inventory:&LexicalIndex,row:&Val
         !(proof["unresolvedRoles"].is_null()||proof["unresolvedRoles"].as_array().is_some_and(Vec::is_empty))||
         !original_placeholder_free(&row["meaning"]){return Ok(None);}
     let nodes=array(graph,"tokens")?;let Some(root)=id(graph,"root")else{return Ok(None);};let Some(root_node)=token(nodes,root)else{return Ok(None);};
+    if proof["schema"]=="asterion.control.original-graph-role-induction-proposal/1"{
+        if proof["actualOriginalRoleGraphSha256"]!=hash(&serde_json::to_vec(graph).map_err(|e|e.to_string())?)||proof["actualOriginalStructureRevision"]!=model.revision||proof["actualOriginalSourceSha256"]!=hash(original.as_bytes()){return Ok(None);}
+        let Some(operators)=proof["actualOriginalOperatorBindings"].as_array()else{return Ok(None);};
+        for op in operators{cancelled(c)?;let Some(pointer)=op["pointer"].as_str()else{return Ok(None);};let Some(value)=row["meaning"].pointer(pointer)else{return Ok(None);};let Some(range)=span(&op["sourceSpan"])else{return Ok(None);};let Some(head)=role_head(nodes,&[range])else{return Ok(None);};let Some(dependency)=path(nodes,root,head)else{return Ok(None);};let Some(node)=token(nodes,head)else{return Ok(None);};
+            if !question_evidence(graph,nodes,&Value::Null)||node["byteSpan"]!=op["sourceSpan"]||op["sourceTokens"]!=json!([head])||original.get(range.0..range.1)!=op["originalSurface"].as_str()||op["actualOriginalInterrogativeDependencyPath"]!=json!(dependency)||value!=&op["value"]||!value.as_object().is_some_and(|m|m.len()==1&&m.get("var").is_some_and(Value::is_string))||!node["tag"].as_str().is_some_and(|v|v.contains("PronType=Int")){return Ok(None);}
+        }
+    }
     let mut occurrences=BTreeMap::<String,(Slot,Binding,Vec<String>)>::new();let mut pointers=BTreeSet::<String>::new();
     for role in roles{cancelled(c)?;
         let Some(primary)=role["pointer"].as_str()else{return Ok(None);};

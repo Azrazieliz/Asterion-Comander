@@ -22,10 +22,11 @@ pub(super) struct Feedback{
     #[serde(default,skip_serializing_if="Value::is_null")] assessment:Value,
     #[serde(default)] assessed_distinct:usize,
     #[serde(default)] pending_source_fit:bool,
+    #[serde(default,skip_serializing_if="BTreeMap::is_empty")] deferred_open_graphs:BTreeMap<String,Value>,
 }
 impl Feedback{
-    pub(super) fn is_empty(&self)->bool{self.observations.is_empty()}
-    pub(super) fn admitted(&self)->BTreeSet<String>{self.sources().collect()}
+    pub(super) fn is_empty(&self)->bool{self.observations.is_empty()&&self.deferred_open_graphs.is_empty()}
+    pub(super) fn admitted(&self)->BTreeSet<String>{self.observations.values().flat_map(|row|[&row["originalSource"],&row["confirmationSource"],&row["context"]["source"]]).filter_map(Value::as_str).filter(|id|registered_utterance(id)).map(str::to_owned).collect()}
     pub(super) fn active_independent_bank(&self,revision:&Value)->bool{self.active_bank(revision).is_some()}
     fn active_bank(&self,revision:&Value)->Option<&control_language_structure::meaning::Bank>{
         self.candidate.as_ref().filter(|bank|revision.as_str()==Some(self.candidate_model_revision.as_str())&&bank.independent_selection["independentTransferPassed"]==true)
@@ -41,6 +42,7 @@ impl Feedback{
     }
     pub(super) fn sources(&self)->impl Iterator<Item=String>+'_{
         self.observations.values().flat_map(|row|[&row["originalSource"],&row["confirmationSource"],&row["context"]["source"]])
+        .chain(self.deferred_open_graphs.values().flat_map(|row|[&row["body"]["originalSource"],&row["body"]["confirmationSource"]].into_iter().chain(row["body"]["actualOriginalSourceDependencies"].as_array().into_iter().flatten())))
         .filter_map(Value::as_str).filter(|id|registered_utterance(id)).map(str::to_owned)
     }
     /// A frame's proof includes lexical and construction evidence, not just
@@ -49,6 +51,7 @@ impl Feedback{
         let mut roots=self.sources().collect::<BTreeSet<_>>();
         for row in self.observations.values(){
             let proof=&row["hypothesis"];
+            roots.extend(row["actualOwnerReviewedIndependentOpenGraph"]["actualOriginalSourceDependencies"].as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_owned));
             roots.extend(["sourceRoots","sourceWorks"].into_iter().flat_map(|key|proof[key].as_array().into_iter().flatten()).filter_map(Value::as_str).map(str::to_owned));
             for role in proof["resolvedRoles"].as_array().into_iter().flatten(){
                 roots.extend(role["lexicalEvidence"].as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_owned));
@@ -566,6 +569,47 @@ fn remember_feedback(s:&mut Interaction,body:&Value,choice:&Value,proof:&Value,m
     }
     if s.phase=="interpret"&&s.learning.source_semantic.pending_source_fit{s.phase="joint-source-adapt".into();}Ok(())
 }
+/// Keep the independently reviewed source graph on its own acquisition
+/// frontier until original lexical/source evidence has actually reopened.
+fn reopen_open_graph(s:&mut Interaction,key:&str,grant:&Value,c:&AtomicBool)->Result<bool,String>{
+    let Some(retained)=s.learning.source_semantic.deferred_open_graphs.get(key).cloned()else{return Ok(false);};
+    let body=&retained["body"];
+    if retained["digest"]!=digest("control.reviewed-open-source-graph",body)?{return Err("E_EVIDENCE: reviewed original open graph changed".into());}
+    if let Some(record)=s.learning.source_semantic.deferred_open_graphs.get_mut(key){record["actualAcquisitionAttempts"]=json!(retained["actualAcquisitionAttempts"].as_u64().unwrap_or(0).saturating_add(1));}
+    let mut work=0u64;
+    let prepared=super::open_dialogue::source_induction::prepare(s,body,grant,c,&mut work);
+    s.total_work=s.total_work.saturating_add(work);
+    match prepared{
+        Ok(Some(observation))=>{
+            let feedback=&mut s.learning.source_semantic;
+            feedback.deferred_open_graphs.remove(key);
+            if !feedback.observations.contains_key(key){feedback.observations.insert(key.into(),observation);}
+            let distinct=feedback.eligible(&s.model["revision"]).len();if distinct>=3&&distinct>feedback.assessed_distinct{feedback.pending_source_fit=true;}
+            feedback_receipt(s,json!({"state":"retained-independently-reopened-original-graph-evidence","actualNovelSemanticGraphAcquisitionObservation":true,"actualOriginalOwnerReviewedSource":key,"sourceSemanticEvidenceRetained":true,"contextModelFitted":false,"actualIndependentTransferNotYetEstablished":true,"actualWorkAdmissionConsumed":work}));
+            Ok(true)
+        }
+        Ok(None)=>{
+            if let Some(record)=s.learning.source_semantic.deferred_open_graphs.get_mut(key){record["state"]=json!("unresolved-exact-original-role-alignment");}
+            feedback_receipt(s,json!({"state":"retained-original-graph-awaiting-competence","actualOriginalOwnerReviewedSource":key,"sourceSemanticEvidenceRetained":true,"actualIndependentAlignmentEstablished":false,"contextModelFitted":false,"actualWorkAdmissionConsumed":work}));Ok(false)
+        }
+        Err(error)=>{
+            if let Some(record)=s.learning.source_semantic.deferred_open_graphs.get_mut(key){record["state"]=json!(if error.starts_with("E_RESOURCE")||error.starts_with("E_CANCELLED"){"deferred-source-acquisition"}else{"unresolved-exact-original-role-alignment"});record["actualAcquisitionDiagnostic"]=json!(error);}
+            feedback_receipt(s,json!({"state":"retained-original-graph-acquisition-deferred","actualOriginalOwnerReviewedSource":key,"sourceSemanticEvidenceRetained":true,"contextModelFitted":false,"actualIndependentAlignmentEstablished":false,"actualWorkAdmissionConsumed":work}));Ok(false)
+        }
+    }
+}
+pub(super) fn remember_open_graph(s:&mut Interaction,source:Value,grant:&Value,c:&AtomicBool)->Result<(),String>{
+    let Some(key)=source["originalSource"].as_str().filter(|v|registered_utterance(v)).map(str::to_owned)else{return Ok(());};
+    if source["confirmationSource"]!=s.source||!registered_utterance(&s.source)||key==s.source||s.learning.source_semantic.observations.contains_key(&key)||s.learning.source_semantic.deferred_open_graphs.contains_key(&key){return Ok(());}
+    let pin=digest("control.reviewed-open-source-graph",&source)?;
+    let feedback=&mut s.learning.source_semantic;
+    if !feedback.order.contains(&key){feedback.order.push(key.clone());}
+    feedback.deferred_open_graphs.insert(key.clone(),json!({"body":source,"digest":pin,"state":"deferred-source-acquisition"}));
+    // Keep normal owner-confirmed interpretation available even when
+    // acquisition has to wait for a later explicitly admitted grant.
+    if reopen_open_graph(s,&key,grant,c)?&&s.learning.source_semantic.pending_source_fit{s.phase="joint-source-adapt".into();}
+    Ok(())
+}
 pub(super) fn advance_learning(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<(),String>{
     let receipt=s.learning.contextual.advance(grant["work"].as_u64().unwrap_or(10000),cancel)?;
     let used=receipt["workThisGrant"].as_u64().unwrap_or(0);s.total_work=s.total_work.saturating_add(used);
@@ -578,6 +622,15 @@ pub(super) fn advance_learning(s:&mut Interaction,grant:&Value,cancel:&AtomicBoo
 /// groups. If physical admission is insufficient, keep the evidence and
 /// the earlier candidate; the ordinary question remains answerable.
 pub(super) fn advance_source_learning(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<(),String>{
+    let next=s.learning.source_semantic.order.iter().filter_map(|key|s.learning.source_semantic.deferred_open_graphs.get(key).filter(|row|row["state"]=="deferred-source-acquisition"&&row["body"]["languageModelRevision"]==s.model["revision"]).map(|row|(row["actualAcquisitionAttempts"].as_u64().unwrap_or(0),key))).min_by_key(|(attempts,_)|*attempts).map(|(_,key)|key.clone());
+    if let Some(key)=next{
+        let before=s.total_work;
+        let opened=reopen_open_graph(s,&key,grant,cancel)?;
+        if cancel.load(Ordering::Acquire){s.blocker=json!({"kind":"interrupted"});return Ok(());}
+        // Never fit a second candidate from a grant whose actual source
+        // acquisition was just admitted. Re-enter with a new grant.
+        if opened||s.total_work>before{return Ok(());}
+    }
     let rows=s.learning.source_semantic.eligible(&s.model["revision"]);
     if rows.len()<3||!s.learning.source_semantic.pending_source_fit{s.phase="interpret".into();s.blocker=Value::Null;return Ok(());}
     let reserve=crate::cognition::engineering::resident_bytes(&encode(s)?)?.saturating_mul(2);

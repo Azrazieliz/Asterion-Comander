@@ -1352,7 +1352,7 @@ fn step(s:&mut Interaction,grant:&Value,time:Option<i64>,cancel:&AtomicBool)->Re
             if s.pending.is_none()&&objective_understanding::choose(s,grant,cancel)?{objective_executive::selected(s,"objective_understanding::choose");return Ok(());}
             if s.pending.is_none()&&semantic_choice::choose(s,grant)?{objective_executive::selected(s,"semantic_choice::choose");return Ok(());}
             if s.pending.is_none()&&open_dialogue::choose_joint_reference(s,grant,cancel)?{objective_executive::selected(s,"open_dialogue::choose_joint_reference");return Ok(());}
-            if s.pending.is_none()&&open_dialogue::choose(s)?{objective_executive::selected(s,"open_dialogue::choose");return Ok(());}
+            if s.pending.is_none()&&open_dialogue::choose(s,grant,cancel)?{objective_executive::selected(s,"open_dialogue::choose");return Ok(());}
             if s.pending.is_none()&&dialogue::conversation_graph_choose(s)?{objective_executive::selected(s,"dialogue::conversation_graph_choose");return Ok(());}
             if s.pending.is_none()&&dialogue::role_transfer_choose(s,grant,cancel)?{objective_executive::selected(s,"dialogue::role_transfer_choose");return Ok(());}
             if s.pending.is_none()&&dialogue::foreign_event_continuation_choose(s,grant,cancel)?{objective_executive::selected(s,"dialogue::foreign_event_continuation_choose");return Ok(());}

@@ -4,6 +4,7 @@
 //! uncertain alternatives receive owner review. It shares the existing
 //! fact, proof, discourse and correction runtime and grants no host effects.
 use super::*;
+pub(super) mod source_induction;
 const PENDING:&str="pendingOpenDialogueFrame";
 const SCHEMA:&str="asterion.control.open-dialogue-frame/1";
 pub(super) fn correction_requested(s:&Interaction)->bool{
@@ -778,7 +779,7 @@ pub(super) fn recover_with_grant(s:&mut Interaction,model:&control_language_stru
   s.meaning=known[0]["meaning"].clone();s.interpretations=json!([{"meaning":s.meaning,"sourceOpenFrame":known[0],"ownerReviewedPriorPredicate":true,"externalEffectsAuthorized":false}]);s.pending=None;s.phase="interpret".into();s.blocker=Value::Null;return Ok(true);
  }
  let rows=proposals.iter().map(|p|{let a=&p["meaning"]["atoms"][0];let arg=|v:&Value|if v.is_object(){"?".to_owned()}else{v.as_str().unwrap_or("").to_owned()};let show=|a:&Value|format!("{} — {}{} — {}",arg(&a["arguments"][0]),if a["negative"]==true{"not "}else{""},a["predicate"].as_str().unwrap_or(""),arg(&a["arguments"][1]));let label=if let Some(roles)=p["meaning"]["openEventFrame"]["roles"].as_array(){let frame=&p["meaning"]["openEventFrame"];format!("{}: {}",frame["predicate"].as_str().unwrap_or("event"),roles.iter().map(|r|format!("{} = {}",r["role"].as_str().unwrap_or(""),arg(&r["value"]))).collect::<Vec<_>>().join("; "))}else if p["meaning"]["openCorrectionPrior"].is_object(){format!("Replace {} with {}",show(&p["meaning"]["openCorrectionPrior"]),show(a))}else{p["meaning"]["atoms"].as_array().into_iter().flatten().map(show).collect::<Vec<_>>().join(" AND ")};json!({"label":label,"candidate":p})}).collect::<Vec<_>>();
- let body=json!({"schema":SCHEMA,"source":s.source,"text":s.text,"textSha256":asterion_store::persistence::hash(s.text.as_bytes()),"modelRevision":model.revision,"choices":rows});let pin=digest("control.open-dialogue-pending",&body)?;
+ let body=json!({"schema":SCHEMA,"source":s.source,"text":s.text,"textSha256":asterion_store::persistence::hash(s.text.as_bytes()),"modelRevision":model.revision,"actualOwnerLanguageModelRevision":s.model["revision"],"actualWholeOriginalForGraphInduction":s.source_text_origin_offset==0&&s.objective_analysis_authorized,"choices":rows});let pin=digest("control.open-dialogue-pending",&body)?;
  if !s.discourse.is_object(){s.discourse=json!({});}s.discourse[PENDING]=json!({"body":body,"digest":pin});
  let mut response=String::from("Did I understand the relationship correctly?");for (i,row) in rows.iter().enumerate(){response.push_str(&format!("\n{}. {}",i+1,row["label"].as_str().unwrap_or("")));}
  s.responses.clear();s.response_meanings.clear();s.response_index=0;s.answers=json!({"status":"open-dialogue-clarification","options":rows.iter().map(|r|r["label"].clone()).collect::<Vec<_>>(),"meaningEstablished":false,"externalEffectsAuthorized":false});if conditional_meaning_cases.is_object(){let mut cases=Vec::new();for c in conditional_meaning_cases["conditionalCases"].as_array().into_iter().flatten(){if let Some(row)=rows.iter().find(|r|digest("control.acquired-choice-meaning",&r["candidate"]["meaning"]).ok().as_deref()==c["meaningDigest"].as_str()){if let(Some(label),Some(content))=(row["label"].as_str(),c["content"].as_str()){cases.push(format!("{label} — {content}"));}}}if !cases.is_empty(){response=format!("The evidence gives different possible results:\n{}\n\n{response}",cases.join("\n"));s.answers["actualConditionalMeaningProofs"]=conditional_meaning_cases;}}s.responses.push(json!({"text":response}));reject(s,"open-dialogue-clarification",json!({"originalMeaningPreserved":true,"externalEffectsAuthorized":false}));Ok(true)
@@ -792,7 +793,7 @@ pub(super) fn frontier_complete_original_readings(s:&Interaction)->Result<Option
  let Some(rows)=body["choices"].as_array()else{return Ok(None);};if rows.is_empty(){return Ok(None);}let mut candidates=Vec::new();for row in rows{let r=&row["candidate"];if !structurally_admitted(r)||r["meaning"]["act"]!="query"||!super::compound::is_read_only(&r["meaning"])||r["unresolvedReference"].is_object()||r["unresolvedReferences"].as_array().is_some_and(|v|!v.is_empty())||!r["meaning"]["supersedesFact"].is_null()||!r["meaning"]["supersedesFacts"].is_null(){return Ok(None);}candidates.push(json!({"meaning":r["meaning"],"sourceOpenFrame":r,"actualCompleteIndependentOriginalSourceReading":true,"externalEffectsAuthorized":false}));}Ok(Some(candidates))
 }
 
-pub(super) fn choose(s:&mut Interaction)->Result<bool,String>{
+pub(super) fn choose(s:&mut Interaction,grant:&Value,c:&AtomicBool)->Result<bool,String>{
  let Some(record)=s.discourse.get(PENDING).cloned()else{return Ok(false);};let body=&record["body"];
  let rows=body["choices"].as_array().ok_or("E_EVIDENCE: original open dialogue alternatives")?;let labels=rows.iter().map(|p|p["label"].clone()).collect::<Vec<_>>();
  let yes=rows.len()==1&&s.text.trim().trim_end_matches(['.','!']).eq_ignore_ascii_case("yes");let Some(i)=(if yes{Some(0)}else{dialogue::select_option(&s.text,&labels)})else{clear(s);return Ok(false);};
@@ -804,7 +805,13 @@ pub(super) fn choose(s:&mut Interaction)->Result<bool,String>{
  }
  if let Some(prior)=row["meaning"]["supersedesFact"].as_str(){if !s.knowledge.bases.iter().any(|f|f.id==prior&&json!(f.atom)==row["meaning"]["openCorrectionPrior"]){clear(s);reject(s,"open-correction-source-changed",json!({"originalKept":true}));return Ok(true);}}
  s.meaning=row["meaning"].clone();s.meaning["openOriginalText"]=body["text"].clone();s.meaning["clarifiedBy"]=json!({"source":body["source"],"referenceSources":[body["source"],s.source],"originalTextSha256":body["textSha256"],"schema":SCHEMA});
- s.interpretations=json!([{"meaning":s.meaning,"sourceOpenFrame":row,"ownerConfirmed":true}]);s.pending=None;s.phase="interpret".into();s.answers=Value::Null;s.blocker=Value::Null;clear(s);Ok(true)
+ s.interpretations=json!([{"meaning":s.meaning,"sourceOpenFrame":row,"ownerConfirmed":true}]);s.pending=None;s.phase="interpret".into();s.answers=Value::Null;s.blocker=Value::Null;
+ // Owner selection remains usable even if the transferable graph cannot
+ // yet be independently reopened within this grant. Retain its exact
+ // original acquisition source for deferred work instead of making a
+ // canonical vocabulary rule or replacing the current answer.
+ if let Some(source)=source_induction::selected_source(s,body,&rows[i])?{joint_meaning::remember_open_graph(s,source,grant,c)?;}
+ clear(s);Ok(true)
 }
 pub(super) fn reply(s:&Interaction)->Option<String>{
  if s.meaning["actualFactorizedJointDiscourse"].is_object()&&s.meaning["actualFactorizedJointDiscourse"]["actualDistinctQueryOccurrenceVariables"].as_array().is_some_and(|v|v.len()>1){return None;}
