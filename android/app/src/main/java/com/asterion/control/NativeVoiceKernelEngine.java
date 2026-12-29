@@ -326,7 +326,7 @@ final class NativeVoiceKernelEngine implements NativeVoiceRuntime.Engine {
             // canonical Japanese language spans, verified again by native.
             boolean han=text.codePoints().anyMatch(cp->Character.UnicodeScript.of(cp)==Character.UnicodeScript.HAN);
             JSONObject map=expressionPlan==null?null:expressionPlan.optJSONObject("actualCanonicalSpeechLanguageProjection");
-            boolean exactMixed=map!=null&&Boolean.TRUE.equals(map.opt("actualSourceLanguageSpansVerified"));
+            boolean exactMixed=map!=null&&(Boolean.TRUE.equals(map.opt("actualSourceLanguageSpansVerified"))||Boolean.TRUE.equals(map.opt("actualExactLanguageOrExplicitPronunciationContextCoverage")));
             if(!foregroundDialogueReadings||han&&("ja".equals(language)||exactMixed)){
                 JSONObject projection=null;
                 try{projection=readingSource.project(text);}catch(Exception unavailable){

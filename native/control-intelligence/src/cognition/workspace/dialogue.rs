@@ -1188,6 +1188,37 @@ pub(super) fn realize_document_conclusion(s:&Interaction,atom:&Value,grant:&Valu
  if s.language=="ja"{return Ok(japanese_roles::render_original_atom(s,&a,grant,cancel)?.and_then(|v|v["text"].as_str().map(str::to_owned)));}
  realize_scoped_leaf(s,atom,grant,cancel)
 }
+/// Preserve the actual native source/target language of a source-proof
+/// leaf. Existing callers retaining only a String keep their prior meaning;
+/// source discourse uses this exact receipt rather than assuming output
+/// language from the owner's input or visible characters.
+pub(super) fn realize_document_conclusion_receipt(s:&Interaction,atom:&Value,grant:&Value,cancel:&AtomicBool)->Result<Option<Value>,String>{
+ let Ok(a)=decode::<Atom>(atom,"attributed source conclusion with language")else{return Ok(None);};
+ let requested=if s.language=="auto"{"en"}else{s.language.as_str()};if !matches!(requested,"en"|"fr"|"de"|"ja"){return Ok(None);}
+ // Preserve previously successful target-language realizations, including
+ // native source-scoped grammar; broaden only when exact ordinary production
+ // could not realize the proposition.
+ let legacy=if a.predicate=="source_scoped_predication"{None}else{realize_document_conclusion(s,atom,grant,cancel)?.map(|text|json!({"text":text,"actualSurfaceOutputLanguage":requested,"actualExistingNativeSourceConclusionRealizer":true}))};
+ let surface=if legacy.is_some(){legacy}else if a.predicate=="source_scoped_predication"{surface_graph::realize_source_scoped(s,&a,grant,cancel)?}else{
+  let mut cursor=Value::Null;match surface_graph::search_flat(s,&a,false,&mut cursor,grant,cancel)?{surface_graph::FlatSurfaceSearch::Realized(v,_)=>Some(v),_=>None}
+ };
+ let Some(mut out)=surface else{return Ok(None);};let Some(text)=out["text"].as_str().filter(|v|!v.is_empty()).map(str::to_owned)else{return Ok(None);};
+ if out["actualSourceLanguageFallback"]==true||out["actualSourceAttributedSurfaceNotGeneratedGrammar"]==true||out["actualSourceAttributedSurfaceNotRequestedGrammar"]==true{
+  if !out["actualSpeechUnits"].is_array()&&out["actualSourceAttributedSurfaceNotGeneratedGrammar"]==true&&a.predicate=="source_scoped_predication"{
+   let Some(raw)=a.arguments.get(1).and_then(|v|v["actualOriginalSourceClauseDisplay"].as_str()).filter(|v|!v.is_empty())else{return Ok(None);};let Some(locale)=out["actualOriginalSourceLanguage"].as_str().filter(|v|matches!(*v,"en"|"fr"|"de"|"ja")).map(str::to_owned)else{return Ok(None);};
+   let hits=text.match_indices(raw).map(|(i,_)|i).collect::<Vec<_>>();let [start]=hits.as_slice()else{return Ok(None);};let end=*start+raw.len();
+   let source_pin=asterion_store::persistence::hash(&serde_json::to_vec(&json!({"source":out["actualOriginalSourceRoots"],"fact":out["actualOriginalOwnerStatementFactId"],"exactOriginal":raw})).map_err(|e|e.to_string())?);let mut units=Vec::new();
+   if *start>0{units.push(json!({"exactFinalAnswerUtf8Span":[0,start],"text":text.get(..*start),"language":requested}));}
+   units.push(json!({"exactFinalAnswerUtf8Span":[start,end],"text":raw,"language":locale,"actualOriginalLanguageVerified":false,"actualSourceSurfacePronunciationContextOnly":true,"actualSourceSurfaceOriginDigest":source_pin}));
+   if end<text.len(){units.push(json!({"exactFinalAnswerUtf8Span":[end,text.len()],"text":text.get(end..),"language":requested}));}out["actualSpeechUnits"]=json!(units);
+  }
+  let Some(rows)=out["actualSpeechUnits"].as_array()else{return Ok(None);};let mut at=0;for row in rows{let(Some(a),Some(b),Some(locale))=(row["exactFinalAnswerUtf8Span"][0].as_u64().and_then(|v|usize::try_from(v).ok()),row["exactFinalAnswerUtf8Span"][1].as_u64().and_then(|v|usize::try_from(v).ok()),row["language"].as_str())else{return Ok(None);};if a!=at||a>=b||!matches!(locale,"en"|"fr"|"de"|"ja")||text.get(a..b)!=row["text"].as_str(){return Ok(None);}at=b;}if at!=text.len(){return Ok(None);}
+ }else{
+  let locale=out["actualSurfaceOutputLanguage"].as_str().filter(|v|matches!(*v,"en"|"fr"|"de"|"ja")).unwrap_or(requested).to_owned();
+  out["actualSpeechUnits"]=json!([{"exactFinalAnswerUtf8Span":[0,text.len()],"text":text,"language":locale,"communicativeFunction":"native-source-qualified-proposition"}]);
+ }
+ out["actualExactNativeSourceSurfaceAtom"]=json!(a);out["actualExactNativeSourceSurfaceSha256"]=json!(asterion_store::persistence::hash(text.as_bytes()));out["actualExactNativeGeneratedLanguageUnits"]=json!(true);out["physicalWorldTruthEstablished"]=json!(false);Ok(Some(out))
+}
 pub(super) fn realize_ambiguity_query(s:&Interaction,atom:&Atom,grant:&Value,cancel:&AtomicBool)->Result<Option<Value>,String>{surface_graph::realize_read_only_query(s,atom,grant,cancel)}
 pub(super) fn scoped_subject_label(s:&Interaction,name:&str)->String{let label=addressed(s,name);let mut chars=label.chars();chars.next().map(|c|format!("{}{}",c.to_uppercase(),chars.as_str())).unwrap_or_default()}
 pub(super) fn render_open(s:&Interaction,grant:&Value,cancel:&AtomicBool)->Result<Option<Value>,String>{

@@ -95,16 +95,21 @@ fn render(s:&Interaction,atom:&Atom,grant:&Value,c:&AtomicBool)->Result<String,S
  let args=atom.arguments.iter().map(|v|v.as_str().map(str::to_owned).unwrap_or_else(||v.to_string())).collect::<Vec<_>>().join(", ");
  Ok(format!("{}{}({})",if atom.negative{"not "}else{""},atom.predicate,args))
 }
-fn native_proof_statement(graph:&MeaningGraph,id:&str,roles:&BTreeMap<String,Role>,s:&Interaction,grant:&Value,c:&AtomicBool)->Result<Option<String>,String>{
+fn render_proof_leaf(s:&Interaction,atom:&Atom,grant:&Value,c:&AtomicBool,fragments:&mut Vec<Value>)->Result<String,String>{
+ if let Some(v)=dialogue::realize_document_conclusion_receipt(s,&json!(atom),grant,c)?{if let Some(text)=v["text"].as_str(){let text=text.to_owned();fragments.push(v);return Ok(text);}}
+ let args=atom.arguments.iter().map(|v|v.as_str().map(str::to_owned).unwrap_or_else(||v.to_string())).collect::<Vec<_>>().join(", ");
+ Ok(format!("{}{}({})",if atom.negative{"not "}else{""},atom.predicate,args))
+}
+fn native_proof_statement(graph:&MeaningGraph,id:&str,roles:&BTreeMap<String,Role>,s:&Interaction,grant:&Value,c:&AtomicBool,fragments:&mut Vec<Value>)->Result<Option<String>,String>{
  let Some(n)=graph.expressions.get(id)else{return Ok(None);};
  if let Expression::Atom{atom,argument_terms,..}=&n.expression{
   let mut display=atom.clone();display.predicate=display.predicate.strip_prefix("source-perceptual:").or_else(||display.predicate.strip_prefix("binary-source:")).unwrap_or(&display.predicate).to_owned();
   for(a,t)in display.arguments.iter_mut().zip(argument_terms){if let Some(role)=roles.get(t){*a=role.label.clone();}}
-  return render(s,&display,grant,c).map(Some);
+  return render_proof_leaf(s,&display,grant,c,fragments).map(Some);
  }
  Ok(None)
 }
-fn explanation(graph:&MeaningGraph,p:&Value,roles:&BTreeMap<String,Role>,s:&Interaction,grant:&Value,c:&AtomicBool)->Result<Vec<String>,String>{
+fn explanation(graph:&MeaningGraph,p:&Value,roles:&BTreeMap<String,Role>,s:&Interaction,grant:&Value,c:&AtomicBool,fragments:&mut Vec<Value>)->Result<Vec<String>,String>{
  let mut out=Vec::new();let mut premise_ids=BTreeSet::<String>::new();let mut pins=BTreeSet::<String>::new();
  for row in p["actualDirectPositiveSourceExpressions"].as_array().into_iter().flatten().chain(p["actualDirectContrarySourceExpressions"].as_array().into_iter().flatten()){
   let proof=&row["actualOriginalSourceProof"];
@@ -131,7 +136,7 @@ fn explanation(graph:&MeaningGraph,p:&Value,roles:&BTreeMap<String,Role>,s:&Inte
   match &n.expression{
    Expression::SourceObservation{content:Some(content),..}|Expression::Attributed{content,..}=>todo.push(content.clone()),
    Expression::All{children}=>todo.extend(children.iter().cloned()),
-   Expression::Atom{..}=>if let Some(v)=native_proof_statement(graph,&id,roles,s,grant,c)?{if !out.contains(&v){out.push(v);}},
+   Expression::Atom{..}=>if let Some(v)=native_proof_statement(graph,&id,roles,s,grant,c,fragments)?{if !out.contains(&v){out.push(v);}},
    _=>{},
   }
  }
@@ -143,8 +148,8 @@ fn explanation(graph:&MeaningGraph,p:&Value,roles:&BTreeMap<String,Role>,s:&Inte
    if !raw.trim().is_empty(){quotes.insert(raw.to_owned());}
   }
  }
- let mut lines=Vec::new();if !declarations.is_empty(){let prefix=match s.language.as_str(){"fr"=>"Déclaration conditionnelle originale :","de"=>"Ursprüngliche bedingte Festlegung:",_=>"Original source specification:"};lines.push(format!("{prefix} {}.",declarations.join("; ")));}if !out.is_empty(){let prefix=match s.language.as_str(){"fr"=>"Prémisses de la preuve :","de"=>"Prämissen des Belegs:","ja"=>"根拠となる命題：",_=>"The proof relies on these source relationships:"};lines.push(format!("{prefix} {}",out.join("; ")));}
- if !quotes.is_empty(){let prefix=match s.language.as_str(){"fr"=>"Passages exacts de la source :","de"=>"Genaue Originalstellen:","ja"=>"元の資料の該当箇所：",_=>"Exact original source passages:"};lines.push(format!("{prefix} {}",quotes.into_iter().map(|t|format!("“{t}”")).collect::<Vec<_>>().join("; ")));}
+ let mut lines=Vec::new();if !declarations.is_empty(){let prefix=match s.language.as_str(){"fr"=>"Déclaration conditionnelle originale :","de"=>"Ursprüngliche bedingte Festlegung:",_=>"Original source specification:"};fragments.push(super::source_speech_expression::generated_source_language_fragment(prefix,if matches!(s.language.as_str(),"fr"|"de"){&s.language}else{"en"}));lines.push(format!("{prefix} {}.",declarations.join("; ")));}if !out.is_empty(){let prefix=match s.language.as_str(){"fr"=>"Prémisses de la preuve :","de"=>"Prämissen des Belegs:","ja"=>"根拠となる命題：",_=>"The proof relies on these source relationships:"};fragments.push(super::source_speech_expression::generated_source_language_fragment(prefix,if matches!(s.language.as_str(),"fr"|"de"|"ja"){&s.language}else{"en"}));lines.push(format!("{prefix} {}",out.join("; ")));}
+ if !quotes.is_empty(){let prefix=match s.language.as_str(){"fr"=>"Passages exacts de la source :","de"=>"Genaue Originalstellen:","ja"=>"元の資料の該当箇所：",_=>"Exact original source passages:"};fragments.push(super::source_speech_expression::generated_source_language_fragment(prefix,if matches!(s.language.as_str(),"fr"|"de"|"ja"){&s.language}else{"en"}));lines.push(format!("{prefix} {}",quotes.into_iter().map(|t|format!("“{t}”")).collect::<Vec<_>>().join("; ")));}
  if p["actualDirectContrarySourceExpressions"].as_array().is_some_and(|rows|!rows.is_empty())&&p["actualDirectPositiveSourceExpressions"].as_array().is_some_and(|rows|!rows.is_empty()){
   lines.push(match s.language.as_str(){"fr"=>"Les sources portent des affirmations opposées; aucune n’est effacée par la preuve.","de"=>"Die Quellen machen gegensätzliche Aussagen; keine wird durch den Beleg unterdrückt.",_=>"The original source includes opposing assertions; the proof does not erase either."}.into());
  }
@@ -156,7 +161,7 @@ pub(super) fn answer(s:&mut Interaction,grant:&Value,c:&AtomicBool)->Result<bool
  if !matches!(force,semantic::meaning_graph::SpeechForce::Question|semantic::meaning_graph::SpeechForce::Explain)||queries.is_empty()||queries.iter().any(|q|q.validate(false).is_err()||q.predicate.starts_with("event_")||q.arguments.iter().any(|a|a.get("proposition").is_some())){return Ok(false);}
  let expected=atoms(&s.meaning)?;if queries!=expected{return Ok(false);}
  let explain=s.meaning["explain"]==true;let Some((receipt,text))=infer(s,&queries,None,explain,grant,c)?else{return Ok(false);};
- s.answers=json!({"status":"source-qualified-native-relation-answer","actualOrdinaryNativeSourceRuleAnswer":receipt,"closureComplete":false,"worldTruthEstablished":false,"externalEffectsAuthorized":false});
+ let speech=receipt["actualNativeSourceDiscourseSpeechPresentation"].clone();s.answers=json!({"status":"source-qualified-native-relation-answer","actualOrdinaryNativeSourceRuleAnswer":receipt,"actualNativeDiscourseSpeechPresentation":speech,"closureComplete":false,"worldTruthEstablished":false,"externalEffectsAuthorized":false});
  s.responses.push(json!({"text":text,"basis":"exact-source-role-binding-native-proof-execution"}));s.phase="done".into();s.pending=None;s.blocker=Value::Null;Ok(true)
 }
 struct SharedInference{
@@ -250,18 +255,24 @@ fn resolve_inference(s:&Interaction,queries:&[Atom],explain:bool,grant:&Value,co
    }}joint=next;if joint.is_empty(){break;}
   }
   for(bindings,labels,proofs,learned)in joint{if proofs.len()!=queries.len(){continue;}
-   let mut statements=Vec::new();for proof in &proofs{let mut atom=decode::<Atom>(&proof["actualExactSourceGroundedQuery"],"source grounded query")?;let state=proof["sourceSupport"].as_str().unwrap_or("unknown");if state=="conditionally-contrary"{atom.negative=!atom.negative;}let proposition=render(s,&atom,grant,c)?;let inferred=&proof["actualIndependentConditionalSourceRuleProof"];let disputed=inferred["actualPositiveDerivation"]["actualExactConflictingPremiseAlternatives"].as_array().is_some_and(|a|!a.is_empty())||inferred["actualContraryDerivation"]["actualExactConflictingPremiseAlternatives"].as_array().is_some_and(|a|!a.is_empty());statements.push(if state=="contested"{format!("The source-conditioned evidence conflicts: {proposition}")}else if disputed{format!("Conditionally, if the disputed original premise is accepted: {proposition}")}else{proposition});}
-   if explain{for p in &proofs{statements.extend(explanation(&graph,p,&roles,s,grant,c)?);}}
-   let surface=statements.join("; ");if !text.contains(&surface){text.push(surface.clone());}answers.push(json!({"actualOrdinaryNativeSourceAnswerSurface":surface,"actualCurrentlyReviewedOriginalSourceRoot":root,"actualJointSourceOccurrenceBindings":bindings,"actualSourceLabels":labels,"actualCompleteConditionalSourceRuleProofs":proofs,"actualLearnedRuleContributed":learned,"worldTruthEstablished":false,"actualProgramExecutionEstablished":false}));
+   let mut statements=Vec::new();let mut fragments=Vec::new();for proof in &proofs{let mut atom=decode::<Atom>(&proof["actualExactSourceGroundedQuery"],"source grounded query")?;let state=proof["sourceSupport"].as_str().unwrap_or("unknown");if state=="conditionally-contrary"{atom.negative=!atom.negative;}let proposition=render_proof_leaf(s,&atom,grant,c,&mut fragments)?;let inferred=&proof["actualIndependentConditionalSourceRuleProof"];let disputed=inferred["actualPositiveDerivation"]["actualExactConflictingPremiseAlternatives"].as_array().is_some_and(|a|!a.is_empty())||inferred["actualContraryDerivation"]["actualExactConflictingPremiseAlternatives"].as_array().is_some_and(|a|!a.is_empty());statements.push(if state=="contested"{format!("The source-conditioned evidence conflicts: {proposition}")}else if disputed{format!("Conditionally, if the disputed original premise is accepted: {proposition}")}else{proposition});}
+   if explain{for p in &proofs{statements.extend(explanation(&graph,p,&roles,s,grant,c,&mut fragments)?);}}
+   let surface=statements.join("; ");if !text.contains(&surface){text.push(surface.clone());}answers.push(json!({"actualOrdinaryNativeSourceAnswerSurface":surface,"actualNativeSourceAnswerLanguageFragments":fragments,"actualCurrentlyReviewedOriginalSourceRoot":root,"actualJointSourceOccurrenceBindings":bindings,"actualSourceLabels":labels,"actualCompleteConditionalSourceRuleProofs":proofs,"actualLearnedRuleContributed":learned,"worldTruthEstablished":false,"actualProgramExecutionEstablished":false}));
   }
  }
 
  if answers.is_empty()||text.is_empty(){return Ok(None);}
- let receipt=json!({"schema":"asterion.control.ordinary-source-rule-dialogue/1","actualOriginalNativeQueries":queries,"actualIndependentConditionalSourceAnswers":answers,"sourceCoverageComplete":false,"worldTruthEstablished":false,"externalEffectsAuthorized":false});
+ let mut receipt=json!({"schema":"asterion.control.ordinary-source-rule-dialogue/1","actualOriginalNativeQueries":queries,"actualIndependentConditionalSourceAnswers":answers,"sourceCoverageComplete":false,"worldTruthEstablished":false,"externalEffectsAuthorized":false});
  if serialized_extent(&receipt)?.saturating_mul(4)>grant["memoryBytes"].as_u64().unwrap_or(64<<20)/4{return Ok(None);}
  let lead=match s.language.as_str(){"fr"=>"Les preuves des sources originales étayent cette interprétation :","de"=>"Die Belege der Originalquellen stützen diese Interpretation:","ja"=>"元の資料の証拠は、次の解釈を裏付けています：",_=>"The original source evidence supports this interpretation:"};
  let caveat=match s.language.as_str(){"fr"=>"Ce n’est ni une observation directe ni une preuve de vérité dans le monde.","de"=>"Dies ist weder eine direkte Beobachtung noch ein Beweis für tatsächliches Verhalten.","ja"=>"これは直接観測や現実の動作を証明するものではありません。",_=>"This is source-conditioned inference, not a new observation, verified runtime behavior, or established world truth."};
- Ok(Some((receipt,format!("{lead}\n{}\n{caveat}",text.join("\n")))))
+ let final_text=format!("{lead}\n{}\n{caveat}",text.join("\n"));
+ let locale=if matches!(s.language.as_str(),"fr"|"de"|"ja"){s.language.as_str()}else{"en"};
+ let mut fragments=vec![super::source_speech_expression::generated_source_language_fragment(lead,locale),super::source_speech_expression::generated_source_language_fragment(caveat,locale)];let mut attributed=Vec::new();
+ for row in receipt["actualIndependentConditionalSourceAnswers"].as_array().into_iter().flatten(){let surface=&row["actualOrdinaryNativeSourceAnswerSurface"];attributed.push(json!({"text":surface,"origin":row["actualCurrentlyReviewedOriginalSourceRoot"]}));fragments.extend(row["actualNativeSourceAnswerLanguageFragments"].as_array().into_iter().flatten().cloned().map(|mut v|{v["actualFinalSourceSurfaceContainer"]=surface.clone();v}));}
+ receipt["actualNativeSourceDiscourseSpeechPresentation"]=super::source_speech_expression::source_explanation_language_map(&final_text,&fragments,&attributed,&json!({"actualOriginalObjectiveSource":s.source})).unwrap_or(Value::Null);
+ if serialized_extent(&receipt)?.saturating_mul(4)>grant["memoryBytes"].as_u64().unwrap_or(64<<20)/4{if let Some(obj)=receipt.as_object_mut(){obj.remove("actualNativeSourceDiscourseSpeechPresentation");}}
+ Ok(Some((receipt,final_text)))
 }
 /// Reuse one canonical source graph and one exact proof index for all
 /// independently acquired original native clause scopes. A specialized
