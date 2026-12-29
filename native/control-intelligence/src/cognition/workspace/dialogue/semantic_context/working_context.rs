@@ -18,12 +18,17 @@ impl Drop for Scope{fn drop(&mut self){CONTEXT.with(|c|{let mut c=c.borrow_mut()
 pub(super) fn request_scope()->Scope{CONTEXT.with(|c|{let mut c=c.borrow_mut();if c.depth==0{c.index=None;c.key.clear();}c.depth+=1;});Scope}
 fn scope_key(s:&Interaction)->Option<String>{
  let sealed_rows=|field:&str|s.discourse[field].as_array().into_iter().flatten().map(|r|json!([r["digest"],r["originalSource"],r["revisionSource"],r["actualOriginalSourceSpan"]])).collect::<Vec<_>>();
- digest("control.request-local-conversation-context",&json!([s.source,s.source_text_origin_offset,s.time,s.knowledge.revision,super::super::super::meaning_context::project_identity(s),s.discourse["sourceNativeSemanticMeaningContext"]["digest"],sealed_rows("sourceConversationIntentGraph"),sealed_rows("sourceKnowledgeRevisionDiscourse"),sealed_rows("sourceVariableFactMemory"),s.evidence.roots().collect::<Vec<_>>()])).ok()
+ digest("control.request-local-conversation-context",&json!([s.source,s.source_text_origin_offset,s.time,s.knowledge.revision,s.evidence.source_packet_lease(),s.evidence.declared_source_packet_lease(),super::super::super::meaning_context::project_identity(s),s.discourse["sourceNativeSemanticMeaningContext"]["digest"],sealed_rows("sourceConversationIntentGraph"),sealed_rows("sourceKnowledgeRevisionDiscourse"),sealed_rows("sourceVariableFactMemory"),s.evidence.roots().collect::<Vec<_>>()])).ok()
 }
 fn build(s:&Interaction)->WorkingContext{
- let groups=super::all_proposition_groups(s);let mut order=super::super::super::meaning_context::source_order(s);let mut seen=order.iter().cloned().collect::<BTreeSet<_>>();
- for row in super::super::conversation_graph::entries(s){if let Some(source)=row["originalSource"].as_str().filter(|v|registered_utterance(v)){if seen.insert(source.into()){order.push(source.into());}}}
- for group in &groups{if let Some(source)=group["actualOriginalSource"].as_str().filter(|v|registered_utterance(v)){if seen.insert(source.into()){order.push(source.into());}}}
+ let groups=super::all_proposition_groups(s);let mut order=Vec::<String>::new();let mut seen=BTreeSet::<String>::new();let rows=super::super::conversation_graph::entries(s);
+ // The actual live conversational index carries even unresolved or
+ // non-propositional owner turns. Do not silently skip an intervening live
+ // topic in favour of an older durable proposition when the owner says it.
+ if s.source.starts_with("transient:")&&s.evidence.source_packet_lease().is_some(){for row in &rows{if let Some(source)=row["originalSource"].as_str().filter(|v|v.starts_with("transient:")&&super::super::conversation_graph::live_row_current(s,row)){if seen.insert(source.into()){order.push(source.into());}}}}
+ for root in super::super::super::meaning_context::source_order(s){if super::contextual_root_available(s,&root)&&seen.insert(root.clone()){order.push(root);}}
+ for row in rows{if let Some(source)=row["originalSource"].as_str().filter(|v|registered_utterance(v)||v.starts_with("transient:")&&super::contextual_root_available(s,v)){if seen.insert(source.into()){order.push(source.into());}}}
+ for group in &groups{if let Some(source)=group["actualOriginalSource"].as_str().filter(|v|registered_utterance(v)||v.starts_with("transient:")&&super::contextual_root_available(s,v)){if seen.insert(source.into()){order.push(source.into());}}}
  let mut by_source=BTreeMap::<String,Vec<usize>>::new();let mut by_mention=BTreeMap::<String,BTreeSet<usize>>::new();let mut atom_slots=BTreeMap::<String,Vec<usize>>::new();
  for(i,g)in groups.iter().enumerate(){if let Some(source)=g["actualOriginalSource"].as_str(){by_source.entry(source.into()).or_default().push(i);}
   for name in super::participants(g){let name=super::normalized(&name);if !name.is_empty(){by_mention.entry(name).or_default().insert(i);}}

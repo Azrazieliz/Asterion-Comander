@@ -11,6 +11,7 @@ pub(super) fn live_expression_source(s:&Interaction,source:&str)->bool{
  if registered_utterance(source){return true;}
  if s.evidence.source_packet_lease().is_none()||!s.source.starts_with("transient:")||source.strip_prefix("transient:").is_none_or(|v|v.len()!=64||!v.bytes().all(|b|b.is_ascii_hexdigit())){return false;}
  if source==s.source{return true;}
+ if !super::conversation_graph::live_source_is_current(s,source){return false;}
  let Ok(Some(graph))=super::super::meaning_context::retained(s)else{return false;};
  graph.alternatives.iter().any(|a|graph.sources.get(&a.original_source_pin).is_some_and(|p|p.root==source&&p.modality==crate::cognition::semantic::meaning_graph::Modality::OwnerUtterance)&&graph.expressions.get(&a.expression).is_some_and(|n|n.scope.project_identity==super::super::meaning_context::project_identity(s)))
 }

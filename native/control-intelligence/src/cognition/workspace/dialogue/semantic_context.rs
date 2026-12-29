@@ -31,12 +31,22 @@ fn participants(group:&Value)->BTreeSet<String>{
  }).collect()
 }
 fn group_key(g:&Value)->String{let atoms=g["actualGroundedPropositions"].as_array().into_iter().flatten().map(|r|r["atom"].to_string()).collect::<BTreeSet<_>>();let typed=g["actualOriginalTypedScope"].as_array().cloned().unwrap_or_else(||if g["actualOriginalTypedScope"].is_object(){vec![g["actualOriginalTypedScope"].clone()]}else{vec![]});json!([g["actualOriginalSource"],g["actualOriginalSourceSpan"],g["actualOriginalAnswerBindings"],g["originalQuestionTime"],typed,atoms]).to_string()}
+/// Transient source identities are only contextual evidence inside the
+/// same live reviewed source lease; ordinary durable/reviewed roots retain
+/// their preexisting semantics. A stale live component cannot be revived by
+/// an explicit noun mention or by a retained compact proposition row.
+pub(super) fn contextual_root_available(s:&Interaction,root:&str)->bool{
+ !root.starts_with("transient:")||super::turn_synthesis::live_expression_source(s,root)
+}
+pub(super) fn contextual_group_available(s:&Interaction,group:&Value)->bool{
+ group["actualOriginalSource"].as_str().is_some_and(|root|contextual_root_available(s,root))&&group["actualGroundedPropositions"].as_array().into_iter().flatten().flat_map(|claim|claim["sourceRoots"].as_array().into_iter().flatten().filter_map(Value::as_str)).all(|root|contextual_root_available(s,root))
+}
 fn all_proposition_groups(s:&Interaction)->Vec<Value>{
- let mut rows=super::super::meaning_context::proposition_groups(s);let mut seen=rows.iter().map(group_key).collect::<BTreeSet<_>>();
- for row in conversation_graph::entries(s){for group in row["actualPropositionFocus"].as_array().into_iter().flatten(){if seen.insert(group_key(group)){rows.push(group.clone());}}}for group in super::variable_fact_memory::proposition_groups(s){let key=group_key(&group);if seen.insert(key.clone()){rows.push(group);}else if let Some(old)=rows.iter_mut().find(|r|group_key(r)==key){old["actualRetainedVariableMembershipTuple"]=group["actualRetainedVariableMembershipTuple"].clone();old["actualWholeJoinedMembershipRevalidated"]=json!(true);old["actualOriginalMembersPresentedAsAnswer"]=group["actualOriginalMembersPresentedAsAnswer"].clone();}}rows
+ let mut rows=super::super::meaning_context::proposition_groups(s);rows.retain(|g|contextual_group_available(s,g));let mut seen=rows.iter().map(group_key).collect::<BTreeSet<_>>();
+ for row in conversation_graph::entries(s){for group in row["actualPropositionFocus"].as_array().into_iter().flatten(){if contextual_group_available(s,group)&&seen.insert(group_key(group)){rows.push(group.clone());}}}for group in super::variable_fact_memory::proposition_groups(s){if !contextual_group_available(s,&group){continue;}let key=group_key(&group);if seen.insert(key.clone()){rows.push(group);}else if let Some(old)=rows.iter_mut().find(|r|group_key(r)==key){old["actualRetainedVariableMembershipTuple"]=group["actualRetainedVariableMembershipTuple"].clone();old["actualWholeJoinedMembershipRevalidated"]=json!(true);old["actualOriginalMembersPresentedAsAnswer"]=group["actualOriginalMembersPresentedAsAnswer"].clone();}}rows
 }
 fn latest_groups(s:&Interaction)->Vec<Value>{
- let index=working_context::acquire(s);if let Some(source)=index.order.first(){index.source_groups(source)}else{conversation_graph::retained_proposition_groups(s)}
+ let index=working_context::acquire(s);if let Some(source)=index.order.first(){index.source_groups(source)}else{conversation_graph::retained_proposition_groups(s).into_iter().filter(|g|contextual_group_available(s,g)).collect()}
 }
 /// Exact source mention identity is only a constraint on contextual
 /// alternatives. A shared noun, goal, or proposition does not establish

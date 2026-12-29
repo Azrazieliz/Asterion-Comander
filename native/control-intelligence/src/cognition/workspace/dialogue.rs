@@ -1503,6 +1503,7 @@ pub(super) fn pragmatic_first(s:&mut Interaction,grant:&Value,cancel:&AtomicBool
 pub(super) fn pragmatic_finalize(s:&mut Interaction,grant:&Value,cancel:&AtomicBool){if let Err(detail)=pragmatic_dialogue::finalize(s,grant,cancel){if s.answers.is_object(){s.answers["nativePragmaticPlanError"]=json!({"detail":detail,"ordinaryAnswerPreserved":true});}}}
 pub(super) fn pragmatic_retained(s:&Interaction,removed:&BTreeSet<String>)->Value{pragmatic_dialogue::retained_after_retraction(s,removed)}
 pub(super) fn pragmatic_roots(s:&Interaction)->BTreeSet<String>{pragmatic_dialogue::roots(s)}
+pub(super) fn pragmatic_prefers_brief(s:&Interaction)->bool{pragmatic_dialogue::prefers_brief(s)}
 
 mod judgment_dialogue;
 pub(super) fn retain_priority_question(s:&Interaction,d:&mut Value){judgment_dialogue::retain_priority(s,d)}

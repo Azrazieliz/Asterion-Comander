@@ -34,6 +34,44 @@ fn proof(state:&ReasonState,index:usize,origins:&BTreeMap<String,Value>)->Option
  Some(json!({"rootBeliefSlot":index,"actualVerifiedCanonicalProofRoot":true,"actualOriginalPassageWitnessIds":sources,"sourceRoots":b.sources,"candidateObjectiveFacets":facets,
     "allActualSourcePremisesConditional":true,"causalIdentificationEstablished":false}))
 }
+/// Project an exact query over the already certified original-source closure.
+/// A binding spanning unrelated source scopes is retained as a proposal,
+/// not as a verified identity of similarly named entities.
+fn project_original_query(state:&ReasonState,origins:&BTreeMap<String,Value>,reading:&Value,queries:&[Atom],answer:&Value,request:&Value)->R<Value>{
+ let by_id=state.beliefs.iter().enumerate().filter_map(|(i,b)|b.as_ref().map(|b|(b.id.as_str(),i))).collect::<BTreeMap<_,_>>();
+ let witness=|e:&Value|->Option<(Value,BTreeSet<String>)>{
+    let index=*by_id.get(e["belief"].as_str()?)?;let b=state.beliefs[index].as_ref()?;
+    if e["atom"]!=json!(b.atom)||e["sources"]!=json!(b.sources)||b.bases.is_empty(){return None;}
+    let mut scopes=BTreeSet::new();for key in b.bases.iter().chain(&b.rules_used){let source=&origins.get(key)?["source"];
+       let id=source["sourceId"].as_str().filter(|v|!v.is_empty())?;let pin=source["sourceSha256"].as_str().filter(|v|v.len()==64)?;let scope=source["sourceScopeDigest"].as_str().filter(|v|!v.is_empty())?;
+       scopes.insert(json!([id,pin,scope]).to_string());
+    }Some((proof(state,index,origins)?,scopes))
+ };
+ let mut scoped=Vec::new();let mut independent_context_unresolved=Vec::new();let mut invalid=0usize;
+ for row in answer["conditionalSolutions"].as_array().into_iter().flatten(){
+    let Ok(bindings)=decode::<Bindings>(&row["bindings"],"exact original research bindings")else{invalid+=1;continue;};
+    let Some(evidence)=row["evidence"].as_array().filter(|v|v.len()==queries.len())else{invalid+=1;continue;};
+    let mut scopes=BTreeSet::new();let mut routes=vec![];let mut propositions=vec![];let mut valid=true;
+    for(q,e)in queries.iter().zip(evidence){let wanted=semantic::substitute_atom(q,&bindings)?;
+       if wanted.validate(true).is_err()||e["atom"]!=json!(wanted){valid=false;break;}
+       let Some((route,sc))=witness(e)else{valid=false;break;};scopes.extend(sc);routes.push(route);propositions.push(wanted);
+    }
+    let mut contrary=vec![];for e in row["contraryEvidence"].as_array().into_iter().flatten(){let Some((route,sc))=witness(e)else{valid=false;break;};contrary.push(json!({"actualOppositeAtom":e["atom"],"actualOriginalProofRoute":route,"exactSourceScopes":sc}));}
+    if !valid||scopes.is_empty(){invalid+=1;continue;}
+    let projected=json!({"actualExactBindings":bindings,"actualGroundedPropositions":propositions,"actualOriginalProofRoutes":routes,"exactSourceScopes":scopes,"actualContrarySourceProofs":contrary,"actualAllProofWitnessesWithinOneExactScope":scopes.len()==1,"sourceEntityIdentityIndependentlyEstablished":false,"sourceTruthIndependentlyEstablished":false});
+    if scopes.len()==1{scoped.push(projected);}else{independent_context_unresolved.push(projected);}
+ }
+ // An explicitly opposing ground proposition answers a source-relative
+ // polar question. Open-variable opposites never refute an existential.
+ let mut opposite=vec![];
+ for(q,summary)in queries.iter().zip(answer["conjuncts"].as_array().into_iter().flatten()){
+    if q.arguments.iter().any(|a|!semantic::variables(a).is_empty()){continue;}
+    for e in summary["conditional"].as_array().into_iter().flatten().filter(|e|e["supportsRequestedPolarity"]==false){if e["atom"]!=json!(q.opposite()){invalid+=1;continue;}if let Some((route,scopes))=witness(e){opposite.push(json!({"actualOppositeAtom":e["atom"],"actualOriginalProofRoute":route,"exactSourceScopes":scopes}));}else{invalid+=1;}}
+ }
+ let has_scoped=!scoped.is_empty();let has_unresolved=!independent_context_unresolved.is_empty();
+ let exact=answer["closureComplete"]==true&&invalid==0&&has_scoped&&!has_unresolved&&opposite.is_empty()&&scoped.iter().all(|r|r["actualContrarySourceProofs"].as_array().is_some_and(Vec::is_empty));
+ Ok(json!({"schema":"asterion.control.original-research-query-projection/1","actualOriginalObjectiveSource":request["objectiveSource"],"actualOriginalObjectiveSha256":sha(request["objective"].as_str().unwrap_or("")),"actualOriginalNativeQuestionReading":reading,"actualOriginalQuestionAtoms":queries,"actualScopedOriginalQueryResults":scoped,"actualCrossScopeIdentityUnresolved":independent_context_unresolved,"actualExplicitGroundOpposition":opposite,"actualInvalidOriginalQueryWitnesses":invalid,"actualExactSourceRelativeResult":exact,"actualQueryClosureComplete":answer["closureComplete"],"actualSourceTruthIndependentlyEstablished":false,"actualObjectiveFulfillmentEstablished":false,"externalEffectsAuthorized":false}))
+}
 fn candidate_env(state:&ReasonState,rule:&Rule,memory:u64,work:&mut u64,c:&AtomicBool)->R<(Vec<Bindings>,bool)>{
  let mut bindings=vec![Bindings::new()];
  for premise in &rule.premises{
@@ -81,12 +119,16 @@ pub(super) struct Cursor{
     schema:String,original_reading_pin:String,state:Option<ReasonState>,origins:BTreeMap<String,Value>,
     row:usize,atom:usize,facts:Vec<Fact>,rules:Vec<Rule>,retained_bytes:u64,
     closure_ready:bool,verification:Option<Value>,proof_receipt:Option<Value>,
+    #[serde(default)] original_query_reading:Option<Value>,
+    #[serde(default)] original_query_checkpoint:Option<Value>,
+    #[serde(default)] original_query_projection:Option<Value>,
+    #[serde(default)] original_query_answer:Option<Value>,
 }
 fn reading_pin(readings:&[Value])->R<String>{
     asterion_store::operative::digest_serialized_array_pair("control.original-research-argument-readings","readings",readings,"scope",&[] as &[Value]).map_err(|e|e.to_string())
 }
 impl Cursor{
-    pub(super) fn new(readings:&[Value])->R<Self>{Ok(Self{schema:"asterion.control.original-source-argument-cursor/1".into(),original_reading_pin:reading_pin(readings)?,state:None,origins:BTreeMap::new(),row:0,atom:0,facts:vec![],rules:vec![],retained_bytes:0,closure_ready:false,verification:None,proof_receipt:None})}
+    pub(super) fn new(readings:&[Value])->R<Self>{Ok(Self{schema:"asterion.control.original-source-argument-cursor/1".into(),original_reading_pin:reading_pin(readings)?,state:None,origins:BTreeMap::new(),row:0,atom:0,facts:vec![],rules:vec![],retained_bytes:0,closure_ready:false,verification:None,proof_receipt:None,original_query_reading:None,original_query_checkpoint:None,original_query_projection:None,original_query_answer:None})}
     pub(super) fn validate(&self,readings:&[Value])->R<()>{
         if self.schema!="asterion.control.original-source-argument-cursor/1"||self.original_reading_pin!=reading_pin(readings)?||self.row>readings.len(){return Err("E_REVISION: original argument proof source changed".into());}
         if let Some(state)=&self.state{state.validate_resume()?;}
@@ -96,7 +138,7 @@ impl Cursor{
 /// Source premises, closure, and independent certificate replay are each
 /// renewable. The working inventory uses physical memory, not fixed counts
 /// of facts, rules, beliefs or original proof depth.
-pub(super) fn advance(cursor:&mut Cursor,readings:&[Value],memory:u64,work:&mut u64,c:&AtomicBool)->R<(Option<Value>,Option<Value>)>{
+pub(super) fn advance(cursor:&mut Cursor,readings:&[Value],request:&Value,memory:u64,work:&mut u64,c:&AtomicBool)->R<(Option<Value>,Option<Value>)>{
  cursor.validate(readings)?;
  while cursor.row<readings.len(){
   stop(c)?;if *work==0{return Ok((None,Some(json!({"kind":"renewable-work-grant","actualOriginalArgumentAdmissionRetained":true}))));}*work-=1;
@@ -153,8 +195,64 @@ pub(super) fn advance(cursor:&mut Cursor,readings:&[Value],memory:u64,work:&mut 
     }
     cursor.verification=None;cursor.proof_receipt=Some(json!({"verified":true,"complete":result["complete"],"state":result["state"],"beliefs":result["beliefs"],"derived":result["derived"],"progress":result["progress"],"scope":result["scope"],"sourceTruthIndependentlyEstablished":false,"actualCertificateInputRevision":state.revision}));
  }
+ // Reuse the independently replayed closure for the original question.
+ // General argument enumeration is not a substitute for answering it.
+ if cursor.original_query_projection.is_none(){
+    let held=state.exact_wire_extent()?.saturating_mul(8).saturating_add(cursor.retained_bytes);
+    let available=memory.saturating_sub(held);
+    if cursor.original_query_reading.is_none(){
+        let source=request["objectiveSource"].as_str().filter(|v|!v.is_empty());
+        let objective=request["objective"].as_str().filter(|v|!v.is_empty());
+        if let (Some(source),Some(objective))=(source,objective){
+            // No punctuation or domain vocabulary decides whether this is a
+            // question: use the same native semantic interpretation as an
+            // ordinary document interaction, once per current original.
+            let charge=(objective.chars().count()as u64).saturating_mul(64).max(64);
+            let need=control_language_structure::embedded::required_memory();
+            if *work<charge||available<need{return Ok((None,Some(json!({"kind":if available<need{"memory"}else{"renewable-work-grant"},"minimumMemoryBytes":held.saturating_add(need),"minimumWork":charge,"actualOriginalVerifiedArgumentClosureRetained":true}))));}
+            *work-=charge;
+            let bootstrap=super::super::super::language::execute_cancelable(&json!({"operation":"cognition.language.bootstrap"}),c)?;
+            let read=super::super::document_open_reading_in_language(objective,source,&bootstrap["model"],None,true,request["objectiveLanguage"].as_str(),available,c);
+            match read{
+                Ok(Some(r))=>cursor.original_query_reading=Some(r),
+                Ok(None)=>cursor.original_query_reading=Some(Value::Null),
+                Err(e)if e.starts_with("E_RESOURCE")=>return Ok((None,Some(json!({"kind":"memory","minimumMemoryBytes":memory.saturating_mul(2),"actualOriginalVerifiedArgumentClosureRetained":true})))),
+                Err(e)=>return Err(e),
+            }
+        }else{cursor.original_query_reading=Some(Value::Null);}
+    }
+    let reading=cursor.original_query_reading.as_ref().unwrap();
+    // Only the native query engine's explicit conjunction and exclusion
+    // semantics are projected here. Uncompiled operators stay unresolved.
+    let meaning=&reading["meaning"];
+    let queries=decode::<Vec<Atom>>(&meaning["atoms"],"exact research question").unwrap_or_default();
+    let admitted=reading["actualSource"]==request["objectiveSource"]&&reading["sharedStructuralInterpreter"]==true&&reading["actualCompleteOriginalSourceReading"]==true&&reading["externalEffectsAuthorized"]==false&&meaning["act"]=="query"&&
+        meaning["coordination"].as_str().is_none_or(|v|v=="conjunction")&&
+        !meaning["sourceTypedAnswerConstraint"].is_object()&&!meaning["sourceTypedAnswerConstraints"].is_array()&&
+        !queries.is_empty()&&queries.iter().all(|q|q.validate(false).is_ok()&&!q.predicate.starts_with("event_")&&!q.arguments.iter().any(|a|a.get("proposition").is_some()))&&
+        super::super::query::validate_exclusion(&queries,meaning.get("excludedBinding")).is_ok();
+    if admitted{
+        let query_memory=available.saturating_sub(super::super::serialized_extent(reading)?.saturating_mul(8));
+        if query_memory==0||*work==0{return Ok((None,Some(json!({"kind":if query_memory==0{"memory"}else{"renewable-work-grant"},"minimumMemoryBytes":memory.saturating_mul(2),"minimumWork":1,"actualOriginalQueryReadingRetained":true}))));}
+        if cursor.original_query_answer.is_none(){
+        let result=super::super::query::execute(state,&queries,None,cursor.original_query_checkpoint.as_ref(),&json!({"work":*work,"memoryBytes":query_memory}),super::super::query::Projection::SourceConditional,meaning.get("excludedBinding"),c)?;
+        *work=work.saturating_sub(result["progress"]["workThisGrant"].as_u64().unwrap_or(0));
+        if result["complete"]!=true{
+            stop(c)?;cursor.original_query_checkpoint=Some(result["checkpoint"].clone());let mut blocker=result["blocker"].clone();if !blocker.is_object(){blocker=json!({"kind":"renewable-work-grant"});}
+            if let Some(n)=blocker["minimumMemoryBytes"].as_u64(){blocker["minimumMemoryBytes"]=json!(held.saturating_add(n));}return Ok((None,Some(blocker)));
+        }
+        cursor.original_query_checkpoint=None;cursor.original_query_answer=Some(result["answer"].clone());
+        }
+        let answer=cursor.original_query_answer.as_ref().unwrap();
+        let rows=answer["conditionalSolutions"].as_array().into_iter().flatten().map(|r|r["evidence"].as_array().map_or(0,Vec::len)+r["contraryEvidence"].as_array().map_or(0,Vec::len)).sum::<usize>();
+        let cost=(state.beliefs.len().saturating_add(rows).saturating_add(queries.len())as u64).saturating_mul(4).max(1);
+        let required=super::super::serialized_extent(answer)?.saturating_mul(16);
+        if *work<cost||query_memory<required{return Ok((None,Some(json!({"kind":if query_memory<required{"memory"}else{"renewable-work-grant"},"minimumMemoryBytes":held.saturating_add(required).saturating_add(super::super::serialized_extent(reading)?.saturating_mul(8)),"minimumWork":cost,"actualCompletedNativeQueryRetained":true}))));}
+        *work-=cost;cursor.original_query_projection=Some(project_original_query(state,&cursor.origins,reading,&queries,answer,request)?);cursor.original_query_answer=None;
+    }else{cursor.original_query_projection=Some(json!({"state":"unresolved-native-original-query-representation","actualOriginalQueryReading":reading,"worldTruthEstablished":false,"externalEffectsAuthorized":false}));}
+ }
  let proof_receipt=cursor.proof_receipt.as_ref().unwrap();
- let final_inventory_extent=state.exact_wire_extent()?.saturating_mul(8).saturating_add(cursor.retained_bytes);
+ let final_inventory_extent=state.exact_wire_extent()?.saturating_mul(8).saturating_add(cursor.retained_bytes).saturating_add(super::super::serialized_extent(&cursor.original_query_projection)?.saturating_mul(8));
  if final_inventory_extent.saturating_mul(2)>memory{return Ok((None,Some(json!({"kind":"memory","minimumMemoryBytes":final_inventory_extent.saturating_mul(2),"actualOriginalVerifiedArgumentClosureRetained":true}))));}
  let origins=&cursor.origins;
  let mut consequences=vec![];let mut contradictions=vec![];let mut all=BTreeMap::<String,Vec<usize>>::new();
@@ -194,6 +292,6 @@ pub(super) fn advance(cursor:&mut Cursor,readings:&[Value],memory:u64,work:&mut 
         "minimumWork":if memory_deferred{None}else{Some(minimum_work)},
         "actualOriginalVerifiedArgumentClosureRetained":true,"actualOpenPremiseOrProjectionWorkIncomplete":true}))));
  }
- if consequences.is_empty()&&contradictions.is_empty()&&gaps.is_empty(){return Ok((Some(Value::Null),None));}
- Ok((Some(json!({"schema":"asterion.control.original-document-argument-network/1","originalConditionalFactCount":state.bases.len(),"originalConditionalRuleCount":state.rules.len(),"independentNativeCertificateReplay":proof_receipt,"actualRuleClosureComplete":state.complete(),"boundedSourceClosure":{"actualClosureWork":state.work,"beliefCount":state.beliefs.len(),"omittedOriginalRows":0},"actualCanonicalProofNodeInventory":state.beliefs,"actualOriginalPassageWitnessInventory":origins,"actualAllConditionalConsequencesProjected":projection_complete,"actualMissingPremiseSearchComplete":missing_complete,"actualProjectionPhysicallyDeferred":!projection_complete||!missing_complete,"actualConditionalConsequences":consequences,"actualContradictoryArgumentRoutes":contradictions,"sourcePremiseInvestigationCandidates":gaps,"paragraphs":paragraphs,"sourceClaimsNotWorldFacts":true,"originalSourceObjectiveFacetTraceNotFulfillment":true,"externalEffectsAuthorized":false})),None))
+ if consequences.is_empty()&&contradictions.is_empty()&&gaps.is_empty()&&cursor.original_query_projection.as_ref().is_none_or(|p|p["actualScopedOriginalQueryResults"].as_array().is_none_or(Vec::is_empty)&&p["actualExplicitGroundOpposition"].as_array().is_none_or(Vec::is_empty)&&p["actualCrossScopeIdentityUnresolved"].as_array().is_none_or(Vec::is_empty)){return Ok((Some(Value::Null),None));}
+ Ok((Some(json!({"schema":"asterion.control.original-document-argument-network/1","originalConditionalFactCount":state.bases.len(),"originalConditionalRuleCount":state.rules.len(),"independentNativeCertificateReplay":proof_receipt,"actualRuleClosureComplete":state.complete(),"boundedSourceClosure":{"actualClosureWork":state.work,"beliefCount":state.beliefs.len(),"omittedOriginalRows":0},"actualCanonicalProofNodeInventory":state.beliefs,"actualOriginalQuestionProjection":cursor.original_query_projection,"actualOriginalPassageWitnessInventory":origins,"actualAllConditionalConsequencesProjected":projection_complete,"actualMissingPremiseSearchComplete":missing_complete,"actualProjectionPhysicallyDeferred":!projection_complete||!missing_complete,"actualConditionalConsequences":consequences,"actualContradictoryArgumentRoutes":contradictions,"sourcePremiseInvestigationCandidates":gaps,"paragraphs":paragraphs,"sourceClaimsNotWorldFacts":true,"originalSourceObjectiveFacetTraceNotFulfillment":true,"externalEffectsAuthorized":false})),None))
 }

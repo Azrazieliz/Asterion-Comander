@@ -104,6 +104,12 @@ fn preference<'a>(s:&'a Interaction,scope:&str,dimension:&str)->Option<&'a Value
  if let Some(row)=s.discourse[LIVE_PREFS].as_array().into_iter().flatten().rev().find(|r|live_record_current(s,r)&&(relevant(r)||scope=="explanation"&&r["scope"]=="answer"&&r["dimension"]==dimension)){return Some(row);}
  let rows=s.discourse[PREFS].as_array()?;rows.iter().rev().find(|r|relevant(r)).or_else(||rows.iter().rev().find(|row|scope=="explanation"&&row["scope"]=="answer"&&row["dimension"]==dimension&&row.get("projectIdentity").is_none_or(|p|p==&json!(super::super::meaning_context::project_identity(s)))))
 }
+/// The same effective pragmatic scope guides optional non-core initiative.
+/// The result is a preference, not permission to suppress original obligations.
+pub(super) fn prefers_brief(s:&Interaction)->bool{
+ let scope=if s.meaning["explain"]==true{"explanation"}else{"answer"};
+ preference(s,scope,"verbosity").is_some_and(|p|p["value"]=="brief"&&p["negativePreference"]!=true)
+}
 /// Supporting detail is a real premise of the current native answer's
 /// derivation. A different surface rendering of the same answer is not
 /// additional evidence. Keep independent proof groups and source roots.

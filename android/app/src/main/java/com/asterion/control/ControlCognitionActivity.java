@@ -3585,21 +3585,31 @@ StringBuilder digest=new StringBuilder(64);
         if(!alive||!started||!evidenceDialogs.containsValue(sheet))return;
         try{
             WorkOwner selected=sheet.exportOwner(state);if(selected==null)return;WorkOwner owner=selected.exactResult(ControlCognitiveTasks.requestSha256(result));if(!owner.current(state))return;
-            perform(()->new JSONObject().put("choices",runtime.projectCompilerAssessmentChoices(owner.id(),owner.exactResultDigest())),v->{try{
+            perform(()->new JSONObject().put("candidates",runtime.projectCompilerCandidateChoices(owner.id(),owner.exactResultDigest())),v->{try{
                 if(!owner.current(state)||!evidenceDialogs.containsValue(sheet))return;
-                JSONArray choices=v.getJSONArray("choices");if(choices.length()==0){showNotice("Retain a separately authored original acceptance document, not a document used to construct this source candidate.");return;}
-                String[] labels=new String[choices.length()];for(int i=0;i<labels.length;i++)labels[i]=choices.getJSONObject(i).getString("name");
-                track(new AlertDialog.Builder(this).setTitle("Choose the original independent behavior evidence").setItems(labels,(d,k)->{
-                    if(!owner.current(state))return;try{
-                        JSONObject doc=choices.getJSONObject(k);track(new AlertDialog.Builder(this).setTitle("Freeze this source and acceptance evidence?")
-                            .setMessage("Control will derive a precise compiler and original-behavior verification plan. No compiler, original repository modification, installation or publication runs from this action.")
-                            .setNegativeButton("Cancel",null).setPositiveButton("Prepare plan",(d2,k2)->{
-                                if(owner.current(state))perform(()->new JSONObject().put("id",runtime.submitProjectCompilerContinuation(runtime.reviewProjectCompilerPrepare(owner.id(),owner.exactResultDigest(),doc))),r->toast("Exact isolated compiler plan queued in Work."));
-                            }).create(),sheet);
-                    }catch(Exception changed){showNotice("The original independent assessment changed.");}
-                }).setNegativeButton("Cancel",null).create(),sheet);
-            }catch(Exception changed){showNotice("Original independent acceptance evidence unavailable.");}});
+                JSONArray alternatives=v.getJSONArray("candidates");if(alternatives.length()==0){showNotice("No exact original source candidate is available.");return;}
+                if(alternatives.length()==1){prepareCompilerEvidence(owner,sheet,alternatives.getJSONObject(0).optString("selector",""));return;}
+                String[] labels=new String[alternatives.length()];for(int i=0;i<labels.length;i++){JSONObject row=alternatives.getJSONObject(i);String pin=row.getString("selector");labels[i]=row.getString("name")+" · "+pin.substring(0,12);}
+                track(new AlertDialog.Builder(this).setTitle("Choose the exact original generated source candidate").setItems(labels,(d,k)->{try{if(owner.current(state))prepareCompilerEvidence(owner,sheet,alternatives.getJSONObject(k).getString("selector"));}catch(Exception changed){showNotice("The original source candidate changed.");}}).setNegativeButton("Cancel",null).create(),sheet);
+            }catch(Exception changed){showNotice("Exact original source candidates unavailable.");}});
         }catch(Exception changed){showNotice("Reopen the original settled software candidate.");}
+    }
+    private void prepareCompilerEvidence(WorkOwner owner,WorkEvidence sheet,String selector){
+        if(!owner.current(state)||!evidenceDialogs.containsValue(sheet))return;
+        perform(()->new JSONObject().put("choices",runtime.projectCompilerAssessmentChoices(owner.id(),owner.exactResultDigest())),v->{try{
+            if(!owner.current(state)||!evidenceDialogs.containsValue(sheet))return;
+            JSONArray choices=v.getJSONArray("choices");String[] labels=new String[choices.length()+1];
+            labels[0]="Compile-only diagnostic (no behavioral qualification)";
+            for(int i=0;i<choices.length();i++)labels[i+1]=choices.getJSONObject(i).getString("name");
+            track(new AlertDialog.Builder(this).setTitle("Choose source verification evidence").setItems(labels,(d,k)->{
+                if(!owner.current(state))return;try{
+                    if(k==0){track(new AlertDialog.Builder(this).setTitle("Freeze this source candidate for compiler diagnosis?").setMessage("Prepare a separately reviewed isolated compile-only plan for the exact generated source. No compiler runs now. No existing tests or acceptance documents are required; compilation cannot qualify intended behavior.")
+                        .setNegativeButton("Cancel",null).setPositiveButton("Prepare diagnostic plan",(d2,k2)->{if(owner.current(state))perform(()->new JSONObject().put("id",runtime.submitProjectCompilerContinuation(runtime.reviewProjectCompilerCandidateDiagnostics(owner.id(),owner.exactResultDigest(),selector))),r->toast("Exact source candidate diagnostic plan queued in Work."));}).create(),sheet);return;}
+                    JSONObject doc=choices.getJSONObject(k-1);track(new AlertDialog.Builder(this).setTitle("Freeze this isolated project verification plan?").setMessage("Control will derive a precise compiler and original-behavior verification plan. No compiler, original repository modification, installation or publication runs from this action.")
+                        .setNegativeButton("Cancel",null).setPositiveButton("Prepare plan",(d2,k2)->{if(owner.current(state))perform(()->new JSONObject().put("id",runtime.submitProjectCompilerContinuation(runtime.reviewProjectCompilerPrepare(owner.id(),owner.exactResultDigest(),doc,selector))),r->toast("Exact isolated compiler plan queued in Work."));}).create(),sheet);
+                }catch(Exception changed){showNotice("The original independent assessment changed.");}
+            }).setNegativeButton("Cancel",null).create(),sheet);
+        }catch(Exception changed){showNotice("Original source verification evidence unavailable.");}});
     }
     private void chooseCompilerAlternative(JSONObject result,WorkEvidence sheet,java.util.function.Consumer<String> selected){
         try{

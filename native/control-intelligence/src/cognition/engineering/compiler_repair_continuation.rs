@@ -13,7 +13,7 @@ use serde_json::{json,Value};use std::{collections::{BTreeMap,BTreeSet},sync::at
 const PLAN:&str="asterion.control.reviewed-project-verification-plan/1";
 fn select_artifact(a:&Value,reviewed:&Value)->Result<Value,String>{
  if a["schema"]=="asterion.control.whole-project-original-goal/1"{let rows=a["nativeEngineeringRouteResults"].as_array().into_iter().flatten().filter_map(|r|r.get("result")).filter(|r|r["generatedFiles"].as_array().is_some_and(|x|!x.is_empty())||r["candidateSnapshot"]["files"].as_array().is_some_and(|x|!x.is_empty())||r["actualSourceTransaction"]["sourceEdits"].as_array().is_some_and(|x|!x.is_empty())).collect::<Vec<_>>();
- if let Some(identity)=reviewed.as_str(){let mut matching=Vec::new();for row in &rows{if digest("control.original-engineering-candidate-review",row)?==identity&&!matching.contains(row){matching.push(*row);}}if matching.len()!=1{return Err("E_INTEGRITY: reviewed original source candidate absent or ambiguous".into());}return Ok(matching[0].clone());}if rows.len()!=1{return Err("E_SCOPE: original whole-project result requires explicit exact candidate review among competing source alternatives".into());}return Ok(rows[0].clone());}
+ if let Some(identity)=reviewed.as_str().filter(|v|!v.is_empty()){let mut matching=Vec::new();for row in &rows{if digest("control.original-engineering-candidate-review",row)?==identity&&!matching.contains(row){matching.push(*row);}}if matching.len()!=1{return Err("E_INTEGRITY: reviewed original source candidate absent or ambiguous".into());}return Ok(matching[0].clone());}if rows.len()!=1{return Err("E_SCOPE: original whole-project result requires explicit exact candidate review among competing source alternatives".into());}return Ok(rows[0].clone());}
  Ok(a.clone())
 }
 fn snapshot(q:&Value,a:&Value)->Result<BTreeMap<String,String>,String>{
@@ -82,6 +82,21 @@ pub(super) fn original_diagnostic_plan(snapshot:&Value,objective:&str,obligation
  let selected=target.as_str().filter(|s|!s.is_empty());let profile=match target_profile(&json!({"targetLanguage":selected}),&f){Ok(v)=>v,Err(e)if selected.is_none()=>{let languages=f.keys().filter_map(|p|{let ext=p.rsplit_once('.')?.1;match ext{"py"=>Some("python"),"rs"=>Some("rust"),"js"|"mjs"|"cjs"=>Some("javascript"),"ts"|"tsx"|"mts"=>Some("typescript"),"java"=>Some("java"),"kt"|"kts"=>Some("kotlin"),"c"=>Some("c"),"cc"|"cpp"|"cxx"=>Some("cpp"),_=>None}}).collect::<BTreeSet<_>>();if languages.len()!=1{return Err(e);}target_profile(&json!({"targetLanguage":languages.first()}),&f)?},Err(e)=>return Err(e)};
  let original_identity=json!({"repositoryId":snapshot["repositoryId"],"revision":snapshot["revision"],"sourceManifest":manifest});let source_digest=digest("control.original-repository-diagnostic-source-identity",&original_identity)?;let body=json!({"schema":PLAN,"originalObjective":objective,"originalObjectiveSha256":adapter::sha(objective),"originalObligationContract":obligations,"candidateArtifactDigest":source_digest,"originalDiagnosticRepositoryIdentity":original_identity,"originalDiagnosticSourceManifest":manifest,"diagnosticMode":DIAGNOSTIC_MODE,"independentBehaviorQualificationPermitted":false,"generation":0,"candidateSourceManifest":manifest,"candidateSourceManifestSha256":adapter::sha(&json!(manifest).to_string()),"candidateSourceFiles":adapter::pack(&f),"independentProbePlan":[],"requiredWorkerProfileKind":profile,"priorCompilerAndBehaviorReceipts":[],"previouslyMatchedOriginalProbeIds":[],"ownerApprovalRequired":true,"newBuildAuthorized":false,"productionActivationAuthorized":false,"externalEffectsAuthorized":false,"publicationAuthorized":false});seal(&body)
 }
+/// A reviewed generated source candidate can enter exact compile-only
+/// diagnosis even before independent acceptance exists. The original source
+/// objective and source bytes are frozen; compiler observations cannot
+/// masquerade as behavior or authorize deployment.
+fn candidate_diagnostic_plan(q:&Value)->Result<Value,String>{
+ let a=select_artifact(&q["candidateArtifact"],&q["reviewedOriginalSourceCandidateDigest"])?;
+ let objective=a["originalObjective"].as_str().or_else(||q["candidateArtifact"]["originalObjective"].as_str()).filter(|x|!x.is_empty()).ok_or("E_SCOPE: exact original candidate diagnostic objective required")?;
+ if a["productionActivationAuthorized"]==true||a["externalEffectsAuthorized"]==true||a["publicationAuthorized"]==true{return Err("E_SCOPE: isolated original candidate required".into());}
+ let f=snapshot(q,&a)?;let manifest=adapter::manifest(&f);
+ let profile=match target_profile(&a,&f){Ok(v)=>v,Err(e)if a["targetLanguage"].is_null()&&a["targetLanguageSelection"]["selectedLanguage"].is_null()=>{let languages=f.keys().filter_map(|p|match p.rsplit_once('.')?.1{"py"=>Some("python"),"rs"=>Some("rust"),"js"|"mjs"|"cjs"=>Some("javascript"),"ts"|"tsx"|"mts"=>Some("typescript"),"java"=>Some("java"),"kt"|"kts"=>Some("kotlin"),"c"=>Some("c"),"cc"|"cpp"|"cxx"=>Some("cpp"),_=>None}).collect::<BTreeSet<_>>();if languages.len()!=1{return Err(e);}target_profile(&json!({"targetLanguage":languages.first()}),&f)?},Err(e)=>return Err(e)};
+ let identity=digest("control.worker.original-source-candidate",&a)?;
+ let original_identity=json!({"actualOriginalCandidateArtifactDigest":identity,"actualReviewedCandidateSelector":q["reviewedOriginalSourceCandidateDigest"],"sourceManifest":manifest});
+ let body=json!({"schema":PLAN,"originalObjective":objective,"originalObjectiveSha256":adapter::sha(objective),"originalObligationContract":if a["originalObligationContract"].is_null(){q["candidateArtifact"]["originalObligationContract"].clone()}else{a["originalObligationContract"].clone()},"candidateArtifactDigest":identity,"originalDiagnosticRepositoryIdentity":original_identity,"originalDiagnosticSourceManifest":manifest,"diagnosticMode":DIAGNOSTIC_MODE,"actualGeneratedCandidateDiagnosticOnly":true,"independentBehaviorQualificationPermitted":false,"generation":0,"candidateSourceManifest":manifest,"candidateSourceManifestSha256":adapter::sha(&json!(manifest).to_string()),"candidateSourceFiles":adapter::pack(&f),"independentProbePlan":[],"requiredWorkerProfileKind":profile,"priorCompilerAndBehaviorReceipts":[],"previouslyMatchedOriginalProbeIds":[],"ownerApprovalRequired":true,"newBuildAuthorized":false,"productionActivationAuthorized":false,"externalEffectsAuthorized":false,"publicationAuthorized":false});
+ seal(&body)
+}
 fn prepare(q:&Value)->Result<Value,String>{let a=select_artifact(&q["candidateArtifact"],&q["reviewedOriginalSourceCandidateDigest"])?;let objective=a["originalObjective"].as_str().or_else(||q["candidateArtifact"]["originalObjective"].as_str()).filter(|x|!x.is_empty()).ok_or("E_SCOPE: exact original candidate objective required")?;
  if a["productionActivationAuthorized"]==true||a["externalEffectsAuthorized"]==true||a["publicationAuthorized"]==true{return Err("E_SCOPE: isolated source candidate required".into());}
  let f=snapshot(q,&a)?;let probes=acceptance(q,&a,objective)?;let profile=target_profile(&a,&f)?;
@@ -125,6 +140,22 @@ fn portable_procedure(plan:&Value,body:&Value,observation:&Value,r:&Value)->Resu
 /// Host admission separately revalidates the paired worker receipt and every
 /// original independent source witness before this artifact is made available.
 pub(super) fn reopen_executed_procedure(artifact:&Value)->Result<Value,String>{let prior=&artifact["body"];if prior["schema"]!="asterion.control.source-carrying-executed-procedure/1"||artifact["digest"]!=digest("control.executed-source-procedure",prior)?{return Err("E_INTEGRITY: retained executed source procedure changed".into());}let plan=&prior["reviewedWorkerPlan"];let body=open(plan)?;let observation=&prior["actualWorkerObservation"];let r=receipt(&json!({"workerObservation":observation}),plan,&body)?;let rebuilt=portable_procedure(plan,&body,observation,&r)?.ok_or("E_EVIDENCE: original independently assessed source procedure not reopened")?;if rebuilt!=*artifact{return Err("E_INTEGRITY: retained source procedure differs from actual prior source/receipt".into());}Ok(prior.clone())}
+fn runtime_repair_review_artifact(candidate:&Value,current:&BTreeMap<String,String>,next:&BTreeMap<String,String>)->Result<Value,String>{
+ if current.keys().ne(next.keys()){return Err("E_INTEGRITY: runtime source repair inventory changed".into());}
+ let mut transaction=Vec::new();let mut edits=Vec::new();
+ for (path,before) in current{let after=&next[path];if before==after{continue;}
+  let a=before.chars().zip(after.chars()).take_while(|(x,y)|x==y).map(|(x,_)|x.len_utf8()).sum::<usize>();
+  let suffix=before[a..].chars().rev().zip(after[a..].chars().rev()).take_while(|(x,y)|x==y).map(|(x,_)|x.len_utf8()).sum::<usize>();
+  let z=before.len()-suffix;let end=after.len()-suffix;
+  let exact=&before[a..z];let replacement=&after[a..end];
+  let mut rebuilt=before.clone();rebuilt.replace_range(a..z,replacement);if rebuilt!=*after{return Err("E_INTEGRITY: runtime repair exact original source span does not reproduce candidate".into());}
+  transaction.push(json!({"path":path,"beforeSource":before,"beforeSha256":adapter::sha(before),"afterSource":after,"afterSha256":adapter::sha(after)}));
+  edits.push(json!({"path":path,"startByte":a,"endByte":z,"exactBefore":exact,"replacement":replacement}));
+ }
+ if transaction.is_empty(){return Err("E_INTEGRITY: original runtime repair had no changed source".into());}
+ let mut proof=candidate.clone();if let Some(row)=proof.as_object_mut(){row.remove("candidateSourceFiles");row.insert("actualMechanismSpecificSourceTransaction".into(),row.get("actualOriginalSourceTransaction").cloned().unwrap_or(Value::Null));}
+ proof["originalSourceManifest"]=json!(adapter::manifest(current));proof["actualSourceTransaction"]=json!(transaction);proof["exactSourceExpressionEdits"]=json!(edits);proof["actualRepairEvidenceKind"]=json!("reviewed-runtime-source-diagnostics-or-documentary-countermodel");Ok(proof)
+}
 fn advance(q:&Value,b:&mut Budget,c:&AtomicBool)->Result<Value,String>{
  let plan=&q["plan"];let body=open(plan)?;let r=receipt(q,plan,&body)?;let generation=body["generation"].as_u64().ok_or("E_SCOPE: original repair generation")?;let current=adapter::sources(&body["candidateSourceFiles"])?;
  let mut history=body["priorCompilerAndBehaviorReceipts"].as_array().cloned().ok_or("E_SCOPE: original compiler receipt lineage")?;
@@ -171,14 +202,14 @@ fn advance(q:&Value,b:&mut Budget,c:&AtomicBool)->Result<Value,String>{
    let mut next=body.clone();next["behaviorProbeRole"]=json!("development-regression");next["freshIndependentOriginalBehaviorAssessmentRequired"]=json!(true);next["pendingActualCompilerRevisionEdge"]=Value::Null;next["previousWorkerProfileSha256"]=r["workerProfileSha256"].clone();next["generation"]=json!(generation+1);next["candidateSourceManifest"]=candidate["candidateSourceManifest"].clone();next["candidateSourceManifestSha256"]=json!(adapter::sha(&next["candidateSourceManifest"].to_string()));next["candidateSourceFiles"]=candidate["candidateSourceFiles"].clone();next["priorCompilerAndBehaviorReceipts"]=json!(history);next["previouslyMatchedOriginalProbeIds"]=json!(previously);next["previousReviewedPlanSha256"]=plan["planSha256"].clone();next["sourceRepairDigest"]=candidate["frozenCandidateDigest"].clone();
    if let Some(d)=next.get("candidateDerivedSelfAssessment"){if next["candidateSourceManifest"][d["scenarioPath"].as_str().unwrap_or("")]!=d["scenarioSha256"]||next["candidateSourceManifest"][d["runnerPath"].as_str().unwrap_or("")]!=d["runnerSha256"]{continue;}}
    let sealed=seal(&next)?;
-   let mut proof=candidate.clone();if let Some(row)=proof.as_object_mut(){row.remove("candidateSourceFiles");}
+   let proof=runtime_repair_review_artifact(candidate,&current,&exact)?;
    plans.push(json!({"alternativeId":candidate["frozenCandidateDigest"],"actualExactOriginalCauseSourceRepair":proof,"reviewedWorkerPlan":sealed,"actualPriorWorkerObservationBoundToSourceCandidate":binding,"requiresSeparateExistingOwnerWorkerReview":true,"actualCompilerOrRuntimeExecuted":false,"actualOriginalBehaviorQualified":false}));
   }
   if !plans.is_empty(){
    result["freshIndependentOriginalBehaviorAssessmentRequired"]=json!(true);
    if !native_candidates&&plans.len()==1&&static_candidates.len()==1{
     result["state"]=json!("native-next-isolated-static-runtime-source-repair-awaits-exact-owner-worker-review");
-    result["nextReviewedWorkerPlan"]=plans[0]["reviewedWorkerPlan"].clone();
+    result["nextReviewedWorkerPlan"]=plans[0]["reviewedWorkerPlan"].clone();result["isolatedSourceRepair"]=plans[0]["actualExactOriginalCauseSourceRepair"].clone();
    }else{
     result["state"]=json!("native-compiler-repair-alternative-plans-await-exact-owner-choice-and-review");
    }
@@ -219,4 +250,4 @@ fn advance(q:&Value,b:&mut Budget,c:&AtomicBool)->Result<Value,String>{
  result["actualReviewedCompilerRepairAlternativePlans"]=json!(plans);result["actualCompilerRepairAlternativeSearchComplete"]=json!(complete);result["compilerRepairSearchCheckpoint"]=frontier["compilerRepairSearchCheckpoint"].clone();result["actualCompilerRepairCycleAlternativesRejected"]=json!(cycle_rejections);let mut report=frontier;report.as_object_mut().ok_or("E_INTEGRITY: original compiler alternative report")?.remove("actualFrozenCandidateAlternatives");result["actualCompilerRepairAlternativeSearch"]=report;result["actualMultiplePlausibleCompilerCausesNotSilentlySelected"]=json!(true);result["receipt"]=b.receipt();Ok(result)
 
 }
-pub(super) fn run(q:&Value,c:&AtomicBool)->Result<Value,String>{let mut b=Budget::new(q)?;b.memory(q)?;match q["stage"].as_str(){Some("prepare")=>prepare(q),Some("prepare-original-diagnostics")=>original_diagnostic_plan(&q["snapshot"],&nonempty(q,"objective")?,&q["originalObligationContract"],&q["targetLanguage"]),Some("advance")=>advance(q,&mut b,c),_=>Err("E_SCOPE: original project compiler continuation stage required".into())}}
+pub(super) fn run(q:&Value,c:&AtomicBool)->Result<Value,String>{let mut b=Budget::new(q)?;b.memory(q)?;match q["stage"].as_str(){Some("prepare")=>prepare(q),Some("prepare-candidate-diagnostics")=>candidate_diagnostic_plan(q),Some("prepare-original-diagnostics")=>original_diagnostic_plan(&q["snapshot"],&nonempty(q,"objective")?,&q["originalObligationContract"],&q["targetLanguage"]),Some("advance")=>advance(q,&mut b,c),_=>Err("E_SCOPE: original project compiler continuation stage required".into())}}

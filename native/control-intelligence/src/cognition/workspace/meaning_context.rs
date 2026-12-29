@@ -85,6 +85,13 @@ fn composed(g:&mut MeaningGraph,sc:&ContextScope,v:&Value,pin:&str,q:Qualificati
   Some("quantified")=>return quantified(g,sc,&v["reading"],pin,q),
   Some("event")=>return actual_atoms(&v["atoms"]).map(|a|atoms_expression(g,sc,&a,q,pin)).transpose(),
   Some("all"|"any")=>{let mut children=vec![];for child in v["children"].as_array().into_iter().flatten(){let Some(id)=composed(g,sc,child,pin,q.clone(),depth+1)?else{return Ok(None);};children.push(id);}if children.is_empty(){return Ok(None);}if v["kind"]=="all"{Expression::All{children}}else{Expression::Any{children}}},
+  Some("unresolved")=>{
+   let root=unresolved(g,sc,v,pin,"original composite operator or dependency meaning remains unresolved")?;
+   // Keep independently understood constituents as source-attributed
+   // meaning dependencies, not asserted facts or a guessed conjunction.
+   for child in v["children"].as_array().into_iter().flatten(){let child_id=match composed(g,sc,child,pin,Qualification::SourceAttributed,depth+1)?{Some(id)=>id,None=>unresolved(g,sc,child,pin,"original composite constituent scope unresolved")?};g.link(&root,&child_id,ContextLinkKind::SourceDependency,BTreeSet::from([pin.into()]))?;}
+   return Ok(Some(root));
+  },
   Some("not")=>{let Some(child)=composed(g,sc,&v["child"],pin,q.clone(),depth+1)?else{return Ok(None);};Expression::Not{child}},
   Some("given")=>{let Some(guard)=composed(g,sc,&v["guard"],pin,Qualification::Hypothetical,depth+1)?else{return Ok(None);};let Some(consequence)=composed(g,sc,&v["then"],pin,q.clone(),depth+1)?else{return Ok(None);};Expression::Conditional{guard,consequence,source_operator:Some("explicit-hypothetical-guard".into()),necessary_only:false}},
   _=>return Ok(None),
