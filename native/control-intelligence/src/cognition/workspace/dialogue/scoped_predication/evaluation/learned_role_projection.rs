@@ -28,12 +28,12 @@ fn requalify(p:&Value,concept:&str,memory:u64,c:&AtomicBool)->Result<Option<Valu
 fn vars()->Vec<Value>{vec![json!({"var":"source_role_subject"}),json!({"var":"source_role_object"})]}
 pub(super) fn advance(s:&Interaction,q:&Atom,p:&mut Agenda,grant:&Value,c:&AtomicBool)->Result<(u64,Value),String>{
  if p.complete{return Ok((0,Value::Null));}let Some((concept,_,_))=core(q)else{p.complete=true;return Ok((0,Value::Null));};let Some((name,sense))=predicate(concept)else{p.complete=true;return Ok((0,Value::Null));};
- if !super::super::super::role_equivalence_learning::has_original_role_mapping(s,&name,2){p.complete=true;return Ok((0,Value::Null));}
+ if !super::super::super::role_equivalence_learning::has_scoped_contextual_role_evidence(s,&name,2){p.complete=true;return Ok((0,Value::Null));}
  let maximum=grant["work"].as_u64().unwrap_or(0);if maximum==0{return Ok((0,json!({"kind":"renewable-work-grant","actualScopedRoleCompositionRetained":true})));}let memory=grant["memoryBytes"].as_u64().unwrap_or(64<<20);let mut work=0u64;
  if p.source_receipt.is_null(){let Some(source)=requalify(concept,&sense,memory,c)?else{p.complete=true;return Ok((1,Value::Null));};p.source_receipt=source;work=1;}
  let mut local=grant.clone();local["work"]=json!(maximum.saturating_sub(work));
  let original=Atom{predicate:name,arguments:vars(),negative:q.negative};
- let outcome=super::super::super::role_equivalence_learning::contextual_projection_with_sense(s,&original,&s.language,Some(sense),&mut p.pending,&local,c)?;work=work.saturating_add(outcome["workThisGrant"].as_u64().unwrap_or(0));
+ let outcome=super::super::super::role_equivalence_learning::scoped_readonly_projection_with_sense(s,&original,concept["language"].as_str().unwrap_or(&s.language),sense,&mut p.pending,&local,c)?;work=work.saturating_add(outcome["workThisGrant"].as_u64().unwrap_or(0));
  if outcome["state"]!="complete"{return Ok((work,outcome["blocker"].clone()));}
  p.rows=outcome["actualSourceQualifiedConceptCandidates"].as_array().cloned().unwrap_or_default();p.competing=outcome["candidates"].as_array().into_iter().flatten().map(|r|r["atom"].clone()).collect();p.complete=true;Ok((work,Value::Null))
 }

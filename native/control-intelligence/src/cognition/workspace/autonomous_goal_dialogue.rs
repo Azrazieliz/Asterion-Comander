@@ -57,6 +57,10 @@ fn source_relevant(goal:&Value)->bool{
  goal["body"]["selectedGoal"].is_object()&&goal["body"]["selectedGoal"]["selectionWitness"]["literalOutputRoleEstablished"]==true&&
  goal["body"]["selectedGoal"]["selectionWitness"]["matchedOutputTerms"].as_array().is_some_and(|a|!a.is_empty())
 }
+fn acquired_output_relevant(goal:&Value)->bool{
+ let witness=&goal["body"]["selectedGoal"]["selectionWitness"];
+ goal["body"]["actualAcquiredRoleTransferMeaningReviewRequired"]==true&&witness["actualOriginalOutputMeaningReviewRequired"]==true&&witness["actualAcquiredOutputRoleAssociations"].as_array().is_some_and(|v|!v.is_empty())&&witness["actualAcquiredOriginalOutputRoleTerms"].as_array().is_some_and(|v|!v.is_empty())
+}
 fn exact_pure_candidate(goal:&Value)->bool{
  let b=&goal["body"];
  b["status"]=="review-source-derived-workflow"&&b["selectedGoal"].is_object()&&b["sourceObligationContract"].is_object()&&
@@ -68,10 +72,10 @@ fn multiple_scope_review_required(goal:&Value)->bool{goal["body"]["selectedOrigi
 pub(super) fn original_permitted_pure_plan(goal:&Value)->bool{source_relevant(goal)&&exact_pure_candidate(goal)&&!multiple_scope_review_required(goal)&&goal["body"]["originalObservedTransitionRecurrence"].is_null()&&goal["body"]["actualAcquiredRoleTransferMeaningReviewRequired"]!=true}
 pub(super) fn semantic_pure_candidate(goal:&Value)->bool{
  let witness=&goal["body"]["selectedGoal"]["selectionWitness"];
- if multiple_scope_review_required(goal){return exact_pure_candidate(goal)&&source_relevant(goal);}
- exact_pure_candidate(goal)&&(goal["body"]["actualAcquiredRoleTransferMeaningReviewRequired"]==true&&source_relevant(goal)||witness["sharedLanguageCapabilityWitness"].as_array().is_some_and(|v|!v.is_empty())||
+ if multiple_scope_review_required(goal){return exact_pure_candidate(goal)&&(source_relevant(goal)||acquired_output_relevant(goal));}
+ exact_pure_candidate(goal)&&(goal["body"]["actualAcquiredRoleTransferMeaningReviewRequired"]==true&&(source_relevant(goal)||acquired_output_relevant(goal))||witness["sharedLanguageCapabilityWitness"].as_array().is_some_and(|v|!v.is_empty())||
    goal["body"]["originalObservedTransitionRecurrence"]["requiresExactMeaningConfirmation"]==true&&source_relevant(goal))&&
- (goal["body"]["actualAcquiredRoleTransferMeaningReviewRequired"]==true&&source_relevant(goal)||witness["matchedIntentTerms"].as_array().is_some_and(|v|!v.is_empty()))
+ (goal["body"]["actualAcquiredRoleTransferMeaningReviewRequired"]==true&&(source_relevant(goal)||acquired_output_relevant(goal))||witness["matchedIntentTerms"].as_array().is_some_and(|v|!v.is_empty()))
 }
 fn confirmation(text:&str)->bool{matches!(text.trim().trim_end_matches(['.','!','?']).to_ascii_lowercase().as_str(),"confirm objective"|"confirm the computation"|"run the proposed computation")}
 pub(super) fn project_binding(s:&Interaction,goal:&Value)->Value{
@@ -205,6 +209,9 @@ fn plan(s:&mut Interaction,objective:&str,root:&str,analysis:Option<&Value>,conf
    let reply=if multiple_scope_review_required(goal){
     let scopes=goal["body"]["selectedOriginalGoalScopes"].as_array().into_iter().flatten().map(|r|format!("{} → {}",r["actualOriginalScope"]["originalClause"].as_str().unwrap_or("original requirement"),r["outputPath"].as_str().unwrap_or("native result"))).collect::<Vec<_>>().join("; ");
     format!("I derived separate closed computations for your original objectives: {scopes}. Is that the intended set of results? Say ‘confirm the computation’ to run only this local graph.")
+   }else if acquired_output_relevant(goal){
+    let roles=goal["body"]["selectedGoal"]["selectionWitness"]["actualCompetingAcquiredOutputRoleLabels"].as_array().into_iter().flatten().filter_map(Value::as_str).collect::<Vec<_>>().join(" / ");
+    format!("An independently assessed retained computation associates its native output {role} with {roles} in original source contexts. I propose this current interpretation, rather than assuming the terms always mean the same thing. Is that your intended result? Say ‘confirm the computation’ to run only this closed local computation.")
    }else if goal["body"]["actualAcquiredRoleTransferMeaningReviewRequired"]==true{
     let bindings=goal["body"]["actualCompleteAcquiredRoleTransfers"].as_array().into_iter().flatten().flat_map(|r|r["body"]["actualCompleteCurrentSourceRoleBindings"].as_array().into_iter().flatten()).filter_map(|r|Some(format!("{} as {}",r["currentOriginalFieldRole"].as_str()?,r["nativeInputPath"].as_str()?.rsplit('/').next()?))).collect::<Vec<_>>().join(", ");
     format!("The retained computation previously succeeded with an alternate source interface. For these current records I propose interpreting {bindings}, to compute {role}. Is that the intended interpretation? Say ‘confirm the computation’ to run this local computation.")

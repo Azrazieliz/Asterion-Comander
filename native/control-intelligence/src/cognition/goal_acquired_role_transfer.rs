@@ -322,9 +322,31 @@ pub(super) fn producer_proof(bundle:&ProducerBundle)->Value{
 pub(crate) fn validate_current(q:&Value,draft:&Value,c:&AtomicBool)->R<()>{
  let body=&draft["body"];let declared=body["actualCompleteAcquiredRoleTransfers"].as_array().cloned().unwrap_or_default();
  let invoked=body["inputBindings"].as_array().into_iter().flatten().chain(body["links"].as_array().into_iter().flatten()).filter_map(|b|b["actualCompleteAcquiredRoleTransferDigest"].as_str()).collect::<BTreeSet<_>>();
- if declared.is_empty()&&invoked.is_empty(){return Ok(());}
+ let targets=body["selectedOriginalGoalScopes"].as_array().filter(|v|!v.is_empty()).map(|v|v.iter().collect::<Vec<_>>()).unwrap_or_else(||vec![&body["selectedGoal"]]);
+ let acquired_outputs=targets.into_iter().filter(|r|r["selectionWitness"]["actualAcquiredOutputRoleAssociations"].as_array().is_some_and(|v|!v.is_empty())).collect::<Vec<_>>();
+ if declared.is_empty()&&invoked.is_empty()&&acquired_outputs.is_empty(){return Ok(());}
  if body["actualAcquiredRoleTransferMeaningReviewRequired"]!=true||q["reviewedDraftDigest"]!=draft["digest"]{return Err("E_SCOPE: exact proposed current source role interpretation must be reviewed".into());}
- let prior=Knowledge::from(q);let evidence=super::evidence(q,c)?;let mut verified=BTreeSet::new();
+ let prior=Knowledge::from(q);
+ for target in acquired_outputs{
+    if c.load(Ordering::Acquire){return Err("E_CANCELLED: current acquired output role verification".into());}
+    let witness=&target["selectionWitness"];if witness["actualOriginalOutputMeaningReviewRequired"]!=true||witness["literalOutputRoleEstablished"]!=false{return Err("E_SCOPE: original acquired output interpretation review changed".into());}
+    let node=body["nodes"].as_array().into_iter().flatten().find(|r|r["id"]==target["node"]).ok_or("E_SCOPE: exact current acquired output node absent")?;
+    let name=node["capabilityId"].as_str().ok_or("E_SCOPE: acquired output capability identity")?;let capsule=&q["skills"][name];super::super::native_skill::validate_capsule(capsule)?;let cap=super::capability(name,capsule)?;
+    if node["capabilityDigest"]!=cap.digest||target["capabilityId"]!=cap.id{return Err("E_INTEGRITY: exact acquired output capability changed".into());}
+    let port=cap.outputs.iter().find(|r|target["outputPath"]==r.path&&target["shape"]==r.shape).ok_or("E_SCOPE: exact current acquired output typed role")?;
+    let original=q["objective"].as_str().ok_or("E_SCOPE: exact original goal objective")?;
+    let role_text=if target["actualOriginalScope"].is_object(){let scope=&target["actualOriginalScope"];let a=usize::try_from(scope["originalSpan"][0].as_u64().ok_or("E_SCOPE: acquired output clause span")?).map_err(|_|"E_SCOPE: acquired output clause span")?;let b=usize::try_from(scope["originalSpan"][1].as_u64().ok_or("E_SCOPE: acquired output clause span")?).map_err(|_|"E_SCOPE: acquired output clause span")?;let raw=original.get(a..b).filter(|v|scope["originalClause"]==*v&&scope["originalClauseSha256"]==sha(v)).ok_or("E_SCOPE: original acquired output clause changed")?;raw}else{original};
+    let goal=super::terms(role_text.split(" with {").next().unwrap_or(role_text));let mut union=BTreeSet::new();let fresh=prior.adapters(&cap,q);
+    for association in witness["actualAcquiredOutputRoleAssociations"].as_array().into_iter().flatten(){
+      if !sealed(association)||!fresh.iter().any(|a|a.proof==*association){return Err("E_SCOPE: independently qualified original output role correspondence unavailable or opposed".into());}
+      let b=&association["body"];let mapped=&b["actualIndependentSourceRoleMap"]["body"];
+      if b["actualCurrentCapabilityDigest"]!=cap.digest||b["actualCurrentNativeOutputRole"]!=leaf(&port.path)||!compatible(&port.shape,&mapped["actualIndependentOutputShape"],0){return Err("E_INTEGRITY: acquired output role source changed".into());}
+      let role=mapped["actualIndependentOutputRole"].as_str().ok_or("E_SCOPE: exact acquired original output vocabulary")?;let words=super::terms(role);if words.is_empty()||!words.is_subset(&goal){return Err("E_SCOPE: original requested output role changed".into());}union.extend(words);
+    }
+    let recorded=witness["actualAcquiredOriginalOutputRoleTerms"].as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_owned).collect::<BTreeSet<_>>();if recorded!=union{return Err("E_INTEGRITY: acquired output original role inventory changed".into());}
+ }
+ if declared.is_empty()&&invoked.is_empty(){return Ok(());}
+ let evidence=super::evidence(q,c)?;let mut verified=BTreeSet::new();
  for row in &declared{
   if !sealed(row){return Err("E_INTEGRITY: current acquired interface binding changed".into());}
   let id=row["digest"].as_str().ok_or("E_INTEGRITY: acquired interface transfer identity")?;

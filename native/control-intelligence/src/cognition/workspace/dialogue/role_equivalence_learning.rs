@@ -335,12 +335,27 @@ pub(super) fn reply(s:&Interaction)->Option<String>{
 /// source closure as ordinary query transfer, under renewable physical
 /// work. Never select one target relation from a partially searched graph.
 pub(super) fn has_original_role_mapping(s:&Interaction,predicate:&str,arity:usize)->bool{let key=json!([predicate,arity]).to_string();s.discourse[FIELD]["entries"][&key]["variants"].as_object().is_some_and(|v|v.values().any(|e|validated_entry(&s.discourse[FIELD],e)&&live_entry_origins(s,e)))}
+/// A read-only native scoped proposition can consume a source-disjoint
+/// correction-derived map, without promoting it into the canonical
+/// equivalence/fact-projection catalog or correction authority path.
+pub(super) fn has_scoped_contextual_role_evidence(s:&Interaction,predicate:&str,arity:usize)->bool{
+ has_original_role_mapping(s,predicate,arity)||super::source_revision_discourse::retained_owner_role_concept_observations(s).iter().any(|r|r["foreignAtom"]["predicate"]==predicate&&r["foreignAtom"]["arguments"].as_array().is_some_and(|v|v.len()==arity))
+}
 pub(super) fn contextual_projection(s:&Interaction,original:&Atom,language:&str,cursor:&mut Value,grant:&Value,c:&AtomicBool)->Result<Value,String>{contextual_projection_with_sense(s,original,language,None,cursor,grant,c)}
 pub(super) fn contextual_projection_with_sense(s:&Interaction,original:&Atom,language:&str,sense:Option<String>,cursor:&mut Value,grant:&Value,c:&AtomicBool)->Result<Value,String>{
+ contextual_projection_inner(s,original,language,sense,cursor,grant,c,false)
+}
+pub(super) fn scoped_readonly_projection_with_sense(s:&Interaction,original:&Atom,language:&str,sense:String,cursor:&mut Value,grant:&Value,c:&AtomicBool)->Result<Value,String>{
+ contextual_projection_inner(s,original,language,Some(sense),cursor,grant,c,true)
+}
+fn contextual_projection_inner(s:&Interaction,original:&Atom,language:&str,sense:Option<String>,cursor:&mut Value,grant:&Value,c:&AtomicBool,read_only_scoped:bool)->Result<Value,String>{
  const SCHEMA:&str="asterion.control.renewable-contextual-role-projection/1";
- let memory=grant["memoryBytes"].as_u64().unwrap_or(64<<20);let work=grant["work"].as_u64().unwrap_or(0);let (graph,extent)=match closure::Graph::compile_reachable(s,original,memory,c){Ok(v)=>v,Err(e)if e.starts_with("E_RESOURCE")||e.starts_with("E_CANCELLED")=>return Ok(json!({"state":"suspended","workThisGrant":0,"blocker":{"kind":if e.starts_with("E_CANCELLED"){"interrupted"}else{"native-concept-resource"},"detail":e,"actualQualifiedRoleCatalogRetained":true}})),Err(e)=>return Err(e)};
+ let memory=grant["memoryBytes"].as_u64().unwrap_or(64<<20);let work=grant["work"].as_u64().unwrap_or(0);
+ let source_correction_candidate=read_only_scoped&&super::source_revision_discourse::retained_owner_role_concept_observations(s).iter().any(|r|r["foreignAtom"]["predicate"]==original.predicate&&r["foreignAtom"]["arguments"].as_array().is_some_and(|v|v.len()==original.arguments.len()));
+ let compiled=if source_correction_candidate{closure::Graph::compile_query(s,std::slice::from_ref(original),memory,c).and_then(|g|{let extent=g.actual_extent()?;if extent>memory/2{return Err(format!("E_RESOURCE: contextual correction role graph needs {} bytes",extent.saturating_mul(2)));}Ok((g,extent))})}else{closure::Graph::compile_reachable(s,original,memory,c)};
+ let (graph,extent)=match compiled{Ok(v)=>v,Err(e)if e.starts_with("E_RESOURCE")||e.starts_with("E_CANCELLED")=>return Ok(json!({"state":"suspended","workThisGrant":0,"blocker":{"kind":if e.starts_with("E_CANCELLED"){"interrupted"}else{"native-concept-resource"},"detail":e,"actualQualifiedRoleCatalogRetained":true}})),Err(e)=>return Err(e)};
  if !graph.has(original){if !cursor.is_null(){return Err("E_CONTINUATION: original contextual role source qualification was withdrawn".into());}*cursor=Value::Null;return Ok(json!({"state":"complete","workThisGrant":0,"candidates":[],"actualCompleteSourceRoleStates":true}));}
- let binding=digest("control.contextual-source-role-projection",&json!([s.source,s.source_text_origin_offset,s.knowledge.revision,s.time,original,language,sense,graph.identity,super::super::meaning_context::project_identity(s)]))?;
+ let binding=digest("control.contextual-source-role-projection",&json!([s.source,s.source_text_origin_offset,s.knowledge.revision,s.time,original,language,sense,graph.identity,read_only_scoped,super::super::meaning_context::project_identity(s)]))?;
  let mut search=if cursor.is_null(){closure::Search::new(&graph,original,sense.or_else(||original_owner_sense(s,original)))}else{if cursor["schema"]!=SCHEMA||cursor["binding"]!=binding||cursor["digest"]!=digest("control.contextual-role-search-cursor",&cursor["search"])?{return Err("E_CONTINUATION: original contextual role projection changed".into());}decode::<closure::Search>(&cursor["search"],"renewable contextual source role closure")?};
  let before=search.work();let blocker=search.advance(&graph,work,memory.saturating_sub(extent),c)?;let used=search.work().saturating_sub(before);if !search.complete(){let state=json!(search);*cursor=json!({"schema":SCHEMA,"binding":binding,"search":state,"digest":digest("control.contextual-role-search-cursor",&state)?});return Ok(json!({"state":"suspended","workThisGrant":used,"blocker":blocker}));}
  let candidates=search.candidates(&graph)?;let concepts=search.concept_candidates(&graph)?;*cursor=Value::Null;Ok(json!({"state":"complete","workThisGrant":used,"candidates":candidates,"actualSourceQualifiedConceptCandidates":concepts,"actualCompleteSourceRoleStates":true}))

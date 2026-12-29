@@ -311,10 +311,23 @@ impl Evaluator<'_>{
    if result["complete"]!=true{let mut blocker=result["blocker"].clone();if let Some(bytes)=blocker["minimumMemoryBytes"].as_u64(){blocker["minimumMemoryBytes"]=json!(bytes.saturating_add(self.resident));}self.blocker=if blocker.is_null(){json!({"kind":"renewable-work-grant"})}else{blocker.clone()};self.memo.insert(base_key,json!({"complete":false,"checkpoint":result["checkpoint"],"blocker":blocker}));return Ok((Support::default(),json!({"atom":a,"status":"unknown","boundedIncomplete":true,"actualOriginalScopedRoleFrontierRetained":true}))); }
    let p=result["actualScopedBranchProof"].clone();self.memo.insert(base_key,json!({"complete":true,"proof":p}));p
   };let mut support=Support::from_status(&proof["status"]);
+  if proof["actualIncompatibleOriginalSemanticAssumptions"].as_array().is_some_and(|rows|!rows.is_empty()){
+   // The locally projected source assumptions conflict. Do not recover
+   // apparent support from an independently scheduled exact rule path
+   // that did not have this semantic conflict in its source boundary.
+   self.memo.insert(key,json!({"complete":true,"proof":proof.clone()}));return Ok((Support::default(),proof));
+  }
   // An independently proven exact native rule conclusion can coexist
   // with operand entailment. It is not substituted for an unknown role.
   let exact=if source_rules::normalize(a).is_none(){None}else if let Some(ctx)=ctx{ctx.proof["actualScopedGroundProofs"].as_array().into_iter().flatten().find(|r|r["actualOriginalGroundTarget"]==json!(a)&&r["actualIsolatedSourceProof"]["closureComplete"]==true).map(|r|json!({"status":r["actualScopedBranchStatus"],"proof":r}))}else if source_rules::relevant_for(self.s,a){let Some(branch)=self.ground_branch(&[],std::slice::from_ref(a))?else{return Ok((Support::default(),json!({"atom":a,"status":"unknown","boundedIncomplete":true,"actualOriginalConditionalRuleClosurePending":true})));};branch["actualScopedGroundProofs"].as_array().and_then(|v|v.first()).map(|r|json!({"status":r["actualScopedBranchStatus"],"proof":r}))}else{let r=self.s.knowledge.query(a,self.s.time)?;(r["closureComplete"]==true).then_some(json!({"status":r["status"],"proof":r}))};
-  if let Some(exact)=exact{let v=Support::from_status(&exact["status"]);support.yes|=v.yes;support.no|=v.no;proof["actualIndependentExactNativeRuleProof"]=exact;}
+  if let Some(exact)=exact{
+   let compatible=ctx.is_none()||proof["actualWithheldQualifiedEquivalentOppositeSourceFacts"].as_object().is_none_or(|rows|rows.keys().all(|id|ctx.is_some_and(|c|c.proof["actualWithheldQualifiedEquivalentOppositeSourceFacts"].get(id).is_some())));
+   if !compatible{
+    // Ground and scoped paths must agree that exact learned opposite
+    // source dependencies have been withheld before merging truth.
+    proof["actualExactNativeRuleProofAwaitingCounterfactualSourceCompatibility"]=exact;
+   }else{let v=Support::from_status(&exact["status"]);support.yes|=v.yes;support.no|=v.no;proof["actualIndependentExactNativeRuleProof"]=exact;}
+  }
   proof["status"]=json!(support.status());proof["actualExactEvaluatedScopeClosureComplete"]=json!(true);proof["hypotheticalOnly"]=json!(ctx.is_some());self.memo.insert(key,json!({"complete":true,"proof":proof}));Ok((support,proof))
  }
  fn atom(&mut self,a:&Atom,ctx:Option<&Context>)->Result<(Support,Value),String>{

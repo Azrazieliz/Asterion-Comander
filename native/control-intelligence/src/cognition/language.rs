@@ -200,10 +200,10 @@ pub fn execute_cancelable(request: &Value, cancel: &AtomicBool) -> Result<Value,
         "cognition.language.acquire_parallel_lexicon"=>{
             let left=text(request,"sourceConllu")?;let right=text(request,"targetConllu")?;let source=text(request,"sourceLanguage")?;let target=text(request,"targetLanguage")?;
             let extent=left.len().saturating_add(right.len())as u64;let memory=request["grant"]["memoryBytes"].as_u64().unwrap_or(64<<20);
-            let method=request["method"].as_str().unwrap_or("structural-role");let reserve=if method=="distributional"{96<<20}else{16<<20};
+            let method=request["method"].as_str().unwrap_or("structural-role");let reserve=if matches!(method,"distributional"|"argument-relations"){96<<20}else{16<<20};
             if extent>16<<20||extent.saturating_mul(16).saturating_add(reserve)>memory{return Err("E_RESOURCE: native parallel acquisition original corpus/workspace extent".into());}
             if request["provenance"].as_object().is_none(){return Err("E_PROVENANCE: original parallel source provenance required".into());}
-            match method{"structural-role"=>control_language_structure::parallel_role_acquisition::acquire(left,right,source,target,request["provenance"].clone(),cancel),"distributional"=>control_language_structure::parallel_distributional::acquire(left,right,source,target,request["provenance"].clone(),cancel),_=>Err("E_LANGUAGE: unknown source-native parallel acquisition method".into())}
+            match method{"structural-role"=>control_language_structure::parallel_role_acquisition::acquire(left,right,source,target,request["provenance"].clone(),cancel),"distributional"=>control_language_structure::parallel_distributional::acquire(left,right,source,target,request["provenance"].clone(),cancel),"argument-relations" if target=="en"=>control_language_structure::parallel_argument_acquisition::acquire(source,left,right,&request["provenance"],memory,cancel),_=>Err("E_LANGUAGE: unknown source-native parallel acquisition method".into())}
         },
         "cognition.language.native_japanese_case_role_status"=>control_language_structure::case_role_runtime::status(),
         "cognition.language.native_source_language_id_status"=>control_language_structure::language_id_runtime::status(),

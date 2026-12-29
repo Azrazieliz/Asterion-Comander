@@ -66,6 +66,7 @@ impl Graph{
  pub fn requires_source_concept(&self,atom:&Atom)->bool{self.edges(atom).iter().any(|e|e.required_source_concept.is_some())}
  fn edges(&self,atom:&Atom)->&[Edge]{self.edges.get(&key(atom)).map(Vec::as_slice).unwrap_or(&[])}
  pub fn empty(&self)->bool{self.edges.is_empty()}
+ pub fn actual_extent(&self)->Result<u64,String>{Ok(crate::cognition::workspace::serialized_extent(&self.edges)?.saturating_mul(8))}
 }
 #[derive(Clone,Serialize,Deserialize)]
 #[serde(rename_all="camelCase")]

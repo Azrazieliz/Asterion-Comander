@@ -40,7 +40,8 @@ fn eligible(o:&Occurrence)->bool {
 }
 fn feature_family(k:&str)->Option<&'static str>{
  if k.starts_with("appearance:"){return Some("appearance");}
- if k.starts_with("composition:source-observed-role-"){return Some("context");}
+ if k.starts_with("composition:source-observed-role-")||k.starts_with("composition:canonical-hierarchy-attributed-relation:")||k.starts_with("composition:canonical-hierarchy-descendant-observed:"){return Some("context");}
+ if k.starts_with("composition:canonical-hierarchy-"){return Some("composition");}
  // Absolute image coordinates, registration guards and estimated track
  // extent do not characterize a transferable source role.
  if k=="geometry:projected-aspect-log"||k.starts_with("composition:observed-mask-")&&!k.contains("-axis-")||k.starts_with("composition:original-mask-"){return Some("shape");}

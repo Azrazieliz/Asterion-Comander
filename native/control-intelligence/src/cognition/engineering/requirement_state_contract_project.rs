@@ -13,6 +13,7 @@ use ir::{c as val,v,g,cmp,and,iff,rec,call,bind,len};
 use control_source_compiler::value_projection::implies;
 #[path="state_contract_project_host.rs"] mod host;
 #[path="state_contract_interaction_architecture.rs"] mod interaction_architecture;
+#[path="state_contract_source_composition.rs"] mod source_composition;
 #[derive(Clone)]struct Clause{span:(usize,usize),name:String,source_call:Option<String>}
 struct Acquired{clause:Clause,mechanism:ConstructiveOperation}
 struct Operation{acquired:Acquired,reads:BTreeMap<String,String>,writes:BTreeMap<String,String>,arguments:Value,module:String}
@@ -42,7 +43,7 @@ fn clauses(objective:&str,graph:&Value)->Result<(Vec<Clause>,Vec<Value>),String>
  Ok((out,unresolved))
 }
 fn acquired(cl:Clause,objective:&str,catalog:&[Owned],b:&mut Budget,c:&AtomicBool)->Result<Result<Acquired,Value>,String>{
- if let Some(symbol)=cl.source_call.clone(){let candidates=catalog.iter().filter(|o|source_name(o)==symbol&&analysis::pure_closed(&o.port.program).is_ok()).collect::<Vec<_>>();if candidates.len()!=1{return Ok(Err(json!({"exactOriginalOperationSpan":cl.span,"actualOriginalOwnedSourceCallableAlternatives":candidates.iter().map(|o|owned_row(o)).collect::<Vec<_>>(),"actualOriginalExplicitSourceCallUnresolved":symbol})));}
+ if let Some(symbol)=cl.source_call.clone(){if let Some(composed)=source_composition::acquire(&cl,objective,&symbol,catalog,b,c)?{return Ok(composed.map(|mechanism|Acquired{clause:cl,mechanism}));}let candidates=catalog.iter().filter(|o|source_name(o)==symbol&&analysis::pure_closed(&o.port.program).is_ok()).collect::<Vec<_>>();if candidates.len()!=1{return Ok(Err(json!({"exactOriginalOperationSpan":cl.span,"actualOriginalOwnedSourceCallableAlternatives":candidates.iter().map(|o|owned_row(o)).collect::<Vec<_>>(),"actualOriginalExplicitSourceCallUnresolved":symbol})));}
  let o=candidates[0];let input=o.port.signature["inputProjection"]["shape"].clone();let output=o.port.signature["returnProjection"]["shape"].clone();if input["kind"]!="record"||output["kind"]!="record"{return Ok(Err(json!({"actualOriginalTypedSourceOperationRequiresNamedInputAndOutput":o.port.declaration.entry})));}
  let guard=program(val(json!(true)),&BTreeMap::new());let evidence=json!({"actualOriginalExplicitSourceMechanism":owned_row(o),"actualOriginalUnchangedOperationClause":&objective[cl.span.0..cl.span.1],"actualOriginalSourceBehaviorNotReconstructedByTemplate":true,"actualOriginalSourceMeaningIndependentAssessmentRequired":true});
  return Ok(Ok(Acquired{clause:cl,mechanism:ConstructiveOperation{input_shape:input,output_shape:output,checked:o.port.program.clone(),original_precondition:guard.clone(),original_postcondition:guard,evidence}}));}

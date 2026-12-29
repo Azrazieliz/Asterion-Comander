@@ -776,6 +776,15 @@ impl Evidence{
        out.push(row);
       }Ok(out)
     }
+    /// Reopen original structural role programs through the same exact
+    /// currently reviewed Work lease, independently of lexical sense truth.
+    pub(super) fn reviewed_compositional_role_programs(&self)->Result<Vec<Value>,String>{
+      let mut out=Vec::new();for source in self.sources.iter(){if source.kind!="typed-observation"||!source.source_root.starts_with("reviewed-work:")||!source.text.contains("asterion.control.reviewed-native-compositional-role-programs/1"){continue;}let row:Value=serde_json::from_str(&source.text).map_err(|_|"E_INTEGRITY: reviewed original compositional role source")?;
+       let id=row["taskId"].as_str().filter(|v|!v.is_empty()).ok_or("E_SCOPE: original role Work identity")?;let digest=row["resultDigest"].as_str().filter(|v|v.len()==64&&v.bytes().all(|b|b.is_ascii_hexdigit())).ok_or("E_SCOPE: original role Work result pin")?;
+       let expected=format!("reviewed-work:{}",asterion_store::persistence::hash(json!({"id":id,"digest":digest}).to_string().as_bytes()));
+       if row["schema"]!="asterion.control.reviewed-native-compositional-role-programs/1"||source.source_root!=expected||row["sourceRoot"]!=expected||source.source_revision!=digest||source.source_sha256!=asterion_store::persistence::hash(source.text.as_bytes())||row["hostOriginalParallelCorpusBytesRevalidated"]!=true||row["roleLabelsWereNotIdentityAnchors"]!=true||row["predicateMeaningOrWorldIdentityEstablished"]!=false||row["externalEffectsAuthorized"]!=false||!source.facts.is_empty()||!source.rules.is_empty()||!["sourceOriginalSha256","targetOriginalSha256"].iter().all(|name|row[*name].as_str().is_some_and(|pin|pin.len()==64&&pin.bytes().all(|b|b.is_ascii_hexdigit())))||row["sourceOriginalSha256"]==row["targetOriginalSha256"]{return Err("E_INTEGRITY: reviewed original compositional role evidence changed".into());}out.push(row);
+      }Ok(out)
+    }
     pub(super) fn original_source_snapshot(&self)->OriginalSourceSnapshot{OriginalSourceSnapshot(self.sources.clone())}
     pub(super) fn source_packet_lease(&self)->Option<&str>{self.source_packet_lease.as_deref().filter(|scope|source_packet_cache::scope_current(scope))}
     pub(super) fn declared_source_packet_lease(&self)->Option<&str>{self.source_packet_lease.as_deref()}

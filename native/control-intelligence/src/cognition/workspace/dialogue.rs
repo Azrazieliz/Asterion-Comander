@@ -1504,6 +1504,12 @@ pub(super) fn pragmatic_finalize(s:&mut Interaction,grant:&Value,cancel:&AtomicB
 pub(super) fn pragmatic_retained(s:&Interaction,removed:&BTreeSet<String>)->Value{pragmatic_dialogue::retained_after_retraction(s,removed)}
 pub(super) fn pragmatic_roots(s:&Interaction)->BTreeSet<String>{pragmatic_dialogue::roots(s)}
 pub(super) fn pragmatic_prefers_brief(s:&Interaction)->bool{pragmatic_dialogue::prefers_brief(s)}
+/// Actual admitted original live question receipts; a different foreground
+/// lease or expired context cannot become an autonomous inquiry target.
+pub(super) fn live_question_receipts(s:&Interaction)->Vec<Value>{
+ if !s.source.starts_with("transient:")||s.evidence.source_packet_lease().is_none(){return vec![];}
+ conversation_graph::entries(s).into_iter().filter(|r|r["actualAdmittedAct"]=="query"&&r["originalSource"].as_str().is_some_and(|root|root!=s.source&&root.starts_with("transient:")&&conversation_graph::live_row_current(s,r))).collect()
+}
 
 mod judgment_dialogue;
 pub(super) fn retain_priority_question(s:&Interaction,d:&mut Value){judgment_dialogue::retain_priority(s,d)}

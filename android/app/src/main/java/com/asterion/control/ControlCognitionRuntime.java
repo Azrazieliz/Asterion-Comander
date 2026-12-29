@@ -795,7 +795,7 @@ public final class ControlCognitionRuntime {
             try{JSONObject role=tasks.reviewedSequenceRoleCandidate(task,digest,project,conversation,false);JSONObject row=new JSONObject(admission.evidence().toString());String root=row.getString("sourceRoot");role.put("schema","asterion.control.reviewed-native-role-candidate/1").put("sourceRoot",root).put("externalEffectsAuthorized",false);String body=role.toString();row.put("text",body).put("sourceSha256",sha256(body));return new ControlWorkEvidence.Admission(admission.lease(),row);}catch(SecurityException unavailable){return admission;}
         }
         if("cognition.language.acquire_parallel_lexicon".equals(admission.lease().request().optString("operation"))){
-            JSONObject learned=ControlOriginalRelationStudySources.parallelContextAttachment(tasks,admission.lease());
+            JSONObject learned="argument-relations".equals(admission.lease().request().optString("method"))?ControlOriginalRelationStudySources.parallelRoleProgramAttachment(tasks,admission.lease()):ControlOriginalRelationStudySources.parallelContextAttachment(tasks,admission.lease());
             if(learned!=null){JSONObject row=new JSONObject(admission.evidence().toString());learned.put("sourceRoot",row.getString("sourceRoot"));String text=learned.toString();row.put("text",text).put("sourceSha256",sha256(text)).put("facts",new JSONArray());return new ControlWorkEvidence.Admission(admission.lease(),row);}
         }
         JSONObject attachment=ControlGoalLearningCycleWork.reviewedPrincipleAttachment(app,tasks,cognition,nativeCognition,admission.lease(),this::cognitiveQuantum);
