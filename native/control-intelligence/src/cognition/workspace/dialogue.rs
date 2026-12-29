@@ -7,7 +7,7 @@ mod surface_graph;
 mod assertion_discourse;
 mod elliptical_context;
 pub(super) fn contextual_template_first(s:&mut Interaction,grant:&Value,c:&AtomicBool)->Result<bool,String>{elliptical_context::begin(s,grant,c)}
-pub(super) fn contextual_template_resume(s:&mut Interaction,grant:&Value,c:&AtomicBool)->Result<bool,String>{elliptical_context::resume(s,grant,c)}
+pub(super) fn contextual_template_resume(s:&mut Interaction,grant:&Value,c:&AtomicBool)->Result<bool,String>{if super::live_ordinary_voice_source::select_displayed_correction(s,grant,c)?{return Ok(true);}elliptical_context::resume(s,grant,c)}
 pub(super) fn contextual_template_choose(s:&mut Interaction)->Result<bool,String>{elliptical_context::choose(s)}
 pub(super) fn contextual_template_dependencies(s:&Interaction,g:&crate::cognition::semantic::meaning_graph::MeaningGraph)->Result<Option<(String,BTreeSet<String>)>,String>{elliptical_context::validated_selected(s,g)}
 

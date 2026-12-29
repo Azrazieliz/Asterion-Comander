@@ -3,6 +3,9 @@
 //! at each authenticated quantum from the actual live confirmed voice slot.
 use super::*;
 #[path="source_native_acoustic_contrast.rs"] mod source_native_acoustic_contrast;
+#[path="source_native_acoustic_correction.rs"] mod source_native_acoustic_correction;
+pub(super) fn select_displayed_correction(s:&mut Interaction,grant:&Value,c:&AtomicBool)->Result<bool,String>{source_native_acoustic_correction::begin(s,grant,c)}
+pub(super) fn validated_displayed_correction(s:&Interaction,g:&semantic::meaning_graph::MeaningGraph)->Result<Option<(String,Vec<semantic::meaning_graph::SourcePin>)>,String>{source_native_acoustic_correction::validated(s,g)}
 
 fn pin(v:&Value)->bool{v.as_str().is_some_and(|s|s.len()==64&&s.bytes().all(|b|b.is_ascii_hexdigit()))}
 fn root(value:&str)->bool{value.strip_prefix("utterance:").or_else(||value.strip_prefix("transient:")).is_some_and(|s|s.len()==64&&s.bytes().all(|b|b.is_ascii_hexdigit()))}
@@ -53,7 +56,7 @@ fn install_final_context(s:&mut Interaction,mut result:Value){
  s.live_acoustic_source["actualFinalContextualAcousticAlternatives"]=result;
 }
 fn comparison_context(s:&Interaction)->Result<String,String>{
- digest("control.live-final-acoustic-exact-meaning-scope",&json!([s.knowledge.revision,s.discourse["sourceNativeSemanticMeaningContext"]["digest"],s.input_bindings.get("discourse"),s.model["revision"],s.language,s.time,meaning_context::project_identity(s)]))
+ digest("control.live-final-acoustic-exact-meaning-scope",&json!([s.knowledge.revision,s.discourse["sourceNativeSemanticMeaningContext"]["digest"],s.input_bindings.get("discourse"),s.model["revision"],super::live_acoustic_context::original_comparison_language(s),s.time,meaning_context::project_identity(s)]))
 }
 pub(super) fn acquire_final(s:&mut Interaction,q:&Value,work:u64,memory:u64,c:&AtomicBool)->Result<(),String>{
  if work<4{return Ok(());}let live=&q["nativeLiveAcousticSource"];let source=&live["source"];let pcm=&source["actualForegroundPcmCaptureReceipt"];let recognition=&source["actualNativeSpeechRecognitionCandidateReceipt"];

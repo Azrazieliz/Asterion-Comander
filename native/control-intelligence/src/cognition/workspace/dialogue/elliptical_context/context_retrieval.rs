@@ -20,8 +20,8 @@ pub(super) fn original_roots(s:&Interaction,g:&MeaningGraph)->Vec<OriginalRoot>{
  }
  let mut out=roots.into_values().collect::<Vec<_>>();out.sort_by_key(|r|(std::cmp::Reverse(r.position),std::cmp::Reverse(r.span.map(|v|v[1]).unwrap_or(0)),r.expression.clone()));out
 }
-fn anchors(fragments:&BTreeMap<String,Value>)->Vec<Anchor>{
- fragments.iter().filter_map(|(id,f)|{if f["actualCompleteOriginalFragmentCoverage"]!=true{return None;}let op=&f["actualOriginalFragmentOperand"];let mode=op["mode"].as_str()?;let roots=f["actualOriginalReferencedSourceRoots"].as_array().into_iter().flatten().filter_map(Value::as_str).filter(|r|registered_utterance(r)).map(str::to_owned).collect::<BTreeSet<_>>();
+fn anchors(s:&Interaction,fragments:&BTreeMap<String,Value>)->Vec<Anchor>{
+ fragments.iter().filter_map(|(id,f)|{if f["actualCompleteOriginalFragmentCoverage"]!=true{return None;}let op=&f["actualOriginalFragmentOperand"];let mode=op["mode"].as_str()?;let roots=f["actualOriginalReferencedSourceRoots"].as_array().into_iter().flatten().filter_map(Value::as_str).filter(|r|super::super::super::meaning_context::contextual_owner_source(s,r)||s.acoustic_context_preview_roots.contains(*r)).map(str::to_owned).collect::<BTreeSet<_>>();
   let entity=matches!(mode,"named-entity"|"source-resolved-entity"|"exact-entity").then(||op["term"].clone()).filter(|v|v.as_str().is_some_and(|x|!x.is_empty()&&!matches!(x,"i"|"me"|"you"|"we"|"us")));
   let literal=(mode=="source-literal").then(||op["term"].clone()).filter(|v|!v.is_null());
   let lexical=if matches!(mode,"definite-description"|"source-bare-description"|"existential-description"|"source-description"){f["actualOriginalHeadLexicalIdentity"].clone()}else{Value::Null};let part=op["actualNominalHeadPartOfSpeech"].as_str().unwrap_or("").to_owned();
@@ -43,7 +43,7 @@ fn lexical_concept(identity:&Value,part:&str,memory:u64,c:&AtomicBool)->Result<O
  Ok(Some(json!({"actualUniqueCompleteOriginalLexicalConcept":unique,"actualCompleteOriginalLexicalConceptAlternatives":concepts,"actualOriginalLexicalEvidence":receipts,"actualConceptNotWorldEntityIdentity":true,"actualOriginalConceptAmbiguityPreserved":true})))
 }
 impl Scan{
- pub(super) fn initialize(&mut self,s:&Interaction,g:&MeaningGraph,fragments:&BTreeMap<String,Value>,nearest:&[OriginalRoot]){if self.initialized{return;}self.initialized=true;self.anchors=anchors(fragments);if self.anchors.is_empty(){self.complete=true;return;}let _=nearest;self.roots=original_roots(s,g);}
+ pub(super) fn initialize(&mut self,s:&Interaction,g:&MeaningGraph,fragments:&BTreeMap<String,Value>,nearest:&[OriginalRoot]){if self.initialized{return;}self.initialized=true;self.anchors=anchors(s,fragments);if self.anchors.is_empty(){self.complete=true;return;}let _=nearest;self.roots=original_roots(s,g);}
  fn lexical(&mut self,identity:&Value,part:&str,memory:u64,c:&AtomicBool)->Result<Value,String>{let key=lexical_key(identity,part);if let Some(row)=self.lexical.get(&key){return Ok(row.clone());}let result=match lexical_concept(identity,part,memory,c){Ok(v)=>v.unwrap_or(Value::Null),Err(e)if e.starts_with("E_SOURCE")||e.starts_with("E_LANGUAGE")=>Value::Null,Err(e)=>return Err(e)};self.growth=self.growth.saturating_add(crate::cognition::workspace::serialized_extent(&result)?.saturating_mul(8)).saturating_add(key.len()as u64*8+128);self.lexical.insert(key,result.clone());Ok(result)}
  fn term_match(&mut self,g:&MeaningGraph,id:&str,memory:u64,c:&AtomicBool)->Result<Vec<Value>,String>{
   let Some(term)=g.terms.get(id)else{return Ok(vec![]);};let mut matches=vec![];for anchor in self.anchors.clone(){

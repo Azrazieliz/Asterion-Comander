@@ -4,7 +4,8 @@
 //! source-bound cross-component repair objectives and independent replay
 //! obligations. Static relevance is not proof of a defect.
 use serde_json::{json,Value};
-use std::collections::{BTreeMap,BTreeSet,VecDeque};
+use std::collections::{BTreeMap,BTreeSet,BinaryHeap};
+use std::cmp::Reverse;
 use std::sync::atomic::{AtomicBool,Ordering};
 use syn::{visit::{self,Visit},ExprCall,ExprMethodCall,LitStr,Item,ItemFn,ImplItem};
 type R<T>=Result<T,String>;
@@ -14,6 +15,16 @@ fn st<'a>(v:&'a Value,k:&str)->R<&'a str>{v[k].as_str().filter(|s|!s.is_empty())
 fn stop(c:&AtomicBool)->R<()>{if c.load(Ordering::Acquire){Err("E_CANCELLED: original cognition failure diagnosis".into())}else{Ok(())}}
 fn words(s:&str)->BTreeSet<String>{let mut a=String::new();let mut lower=false;for c in s.chars(){if lower&&c.is_uppercase(){a.push(' ');}a.push(if c.is_alphanumeric(){c.to_lowercase().next().unwrap_or(c)}else{' '});lower=c.is_lowercase();}a.split_whitespace().filter(|w|w.len()>2&&!matches!(*w,"the"|"and"|"for"|"with"|"that"|"from"|"this"|"was"|"has"|"are")).map(str::to_owned).collect()}
 fn objective(text:&str,memory:u64,c:&AtomicBool)->R<Value>{
+    // Original multilingual failure and correction scopes use their actual
+    // qualified local structure, not the English grammar as a surrogate.
+    let observed=match control_language_structure::language_id_runtime::identify(text,memory/4){Ok(v)=>v,Err(e)if e.starts_with("E_RESOURCE")=>Value::Null,Err(e)=>return Err(e)};
+    if let Some(language)=observed["language"].as_str().filter(|v|matches!(*v,"fr"|"de"|"ja")&&observed["relativeSourceEvidenceQualified"]==true&&observed["sourceEvidenceQualified"]==true){
+        if let Some(pack)=control_language_structure::multilingual_pack::get(language,memory/2)?{
+            let boundary=control_language_structure::embedded_boundary::model(memory/4).ok();
+            let mut result=control_language_structure::objective::formulate_document(&pack.model,None,boundary,text,&[],memory/2,c)?;
+            result["actualOriginalSourceLanguage"]=json!(language);result["actualForeignSourceNotEnglishSubstitution"]=json!(true);return Ok(result);
+        }
+    }
     let model=control_language_structure::embedded::model(memory)?;
     let semantic=control_language_structure::embedded_semantic::model(model,memory)?;
     let boundary=control_language_structure::embedded_boundary::model(memory)?;
@@ -29,16 +40,16 @@ impl<'ast> Visit<'ast> for Calls{
     fn visit_expr_method_call(&mut self,n:&'ast ExprMethodCall){
         self.calls.insert(n.method.to_string());visit::visit_expr_method_call(self,n);
     }
-    fn visit_lit_str(&mut self,n:&'ast LitStr){let x=n.value();if x.len()<=256&&self.literals.len()<256{self.literals.insert(x);}}
+    fn visit_lit_str(&mut self,n:&'ast LitStr){let x=n.value();self.literals.insert(x);}
 }
 #[derive(Clone)]
-struct Node{key:String,root:String,path:String,manifest:String,file_sha:String,name:String,qualified:String,calls:BTreeSet<String>,literals:BTreeSet<String>}
+struct Node{key:String,root:String,path:String,manifest:String,file_sha:String,name:String,qualified:String,calls:BTreeSet<String>,literals:BTreeSet<String>,language:String,indexed_symbol:Option<String>,exact_indexed_targets:BTreeSet<String>,span:Option<[u64;2]>}
 fn append_fn(out:&mut Vec<Node>,root:&str,manifest:&str,path:&str,file_sha:&str,prefix:&str,name:&str,body:&syn::Block,c:&AtomicBool)->R<()>{
     stop(c)?;let mut scan=Calls::default();scan.visit_block(body);
     let qualified=if prefix.is_empty(){name.into()}else{format!("{prefix}::{name}")};
     let key=sha(&json!([root,path,qualified,file_sha]).to_string());
-    out.push(Node{key,root:root.into(),path:path.into(),manifest:manifest.into(),file_sha:file_sha.into(),name:name.into(),qualified,calls:scan.calls,literals:scan.literals});
-    if out.len()>4096{return Err("E_RESOURCE: narrow reviewed cognition source declaration scope".into());}Ok(())
+    out.push(Node{key,root:root.into(),path:path.into(),manifest:manifest.into(),file_sha:file_sha.into(),name:name.into(),qualified,calls:scan.calls,literals:scan.literals,language:"rust".into(),indexed_symbol:None,exact_indexed_targets:BTreeSet::new(),span:None});
+    Ok(())
 }
 fn declarations(items:&[Item],root:&str,manifest:&str,path:&str,file_sha:&str,prefix:&str,out:&mut Vec<Node>,c:&AtomicBool)->R<()>{
     for item in items{
@@ -62,66 +73,177 @@ fn declarations(items:&[Item],root:&str,manifest:&str,path:&str,file_sha:&str,pr
 fn unified_deficiency<'a>(q:&'a Value,observation:&Value)->R<Option<&'a Value>>{let record=&q["actualUnifiedExperienceDeficiency"];if record.is_null(){return Ok(None);}let b=&record["body"];
  if q["hostOriginalUnifiedExperienceDeficiencyRevalidated"]!=true||record["digest"]!=sha(&b.to_string())||b["schema"]!="asterion.control.actual-native-unfulfilled-competence-observation/1"||b["originalObjectiveDigest"]!=observation["body"]["originalObjectiveSha256"]||b["stateWasHypotheticalSearchState"]!=true||b["historicalValuesRetained"]!=false||b["actualWorldOutcomeEstablished"]!=false||b["externalEffectsAuthorized"]!=false||b["sourceDependencies"].as_array().is_none_or(|a|a.is_empty())||b["originalIndependentSourcePins"].as_array().is_none_or(|a|a.is_empty())||b["actualUnfulfilledTypedRoles"].as_array().is_none_or(|a|a.is_empty()||a.len()>64){return Err("E_SCOPE: exact source-bound unified native experience deficiency required".into());}Ok(Some(record))}
 fn deficiency_symbols(record:&Value)->BTreeSet<String>{let mut out=BTreeSet::new();for row in record["body"]["actualUnfulfilledTypedRoles"].as_array().into_iter().flatten(){if let Some(p)=row["unfulfilledObjectiveRole"]["actualPredicateSymbol"].as_str().filter(|s|!s.is_empty()&&s.len()<=192){out.insert(p.into());}for p in row["candidateProducers"].as_array().into_iter().flatten(){if let Some(s)=p["actualOriginalCandidateOperator"].as_str().filter(|s|!s.is_empty()&&s.len()<=192){out.insert(s.into());}for need in p["missingPrerequisiteRoles"].as_array().into_iter().flatten(){if let Some(s)=need["role"]["actualPredicateSymbol"].as_str().filter(|s|!s.is_empty()&&s.len()<=192){out.insert(s.into());}}}}out}
-fn source_nodes(q:&Value,c:&AtomicBool)->R<Vec<Node>>{
-    let mut out=Vec::new();let mut roots=BTreeSet::new();
+fn source_language(path:&str)->Option<&'static str>{
+    match path.rsplit('.').next()?{"rs"=>Some("rust"),"java"=>Some("java"),"kt"|"kts"=>Some("kotlin"),
+        "py"=>Some("python"),"js"|"mjs"=>Some("javascript"),"ts"|"tsx"=>Some("typescript"),
+        "c"|"h"=>Some("c"),"cpp"|"cc"|"hpp"=>Some("cpp"),"cs"=>Some("csharp"),_=>None}
+}
+/// Original quoted source occurrences are only static relevance evidence.
+/// A lexical scan never converts their presence to actual runtime reachability.
+fn quoted_source_terms(text:&str,c:&AtomicBool)->R<BTreeSet<String>>{
+    let mut result=BTreeSet::new();let mut chars=text.chars().peekable();
+    while let Some(ch)=chars.next(){
+        stop(c)?;
+        if ch=='/'&&chars.peek()==Some(&'/'){while chars.next().is_some_and(|v|v!='\n'){}continue;}
+        if ch=='/'&&chars.peek()==Some(&'*'){chars.next();let mut prev=' ';for v in chars.by_ref(){if prev=='*'&&v=='/'{break;}prev=v;}continue;}
+        if ch!='"'{continue;}
+        let mut raw=String::new();let mut escape=false;let mut closed=false;
+        for v in chars.by_ref(){
+            if escape{raw.push('\\');raw.push(v);escape=false;continue;}
+            if v=='\\'{escape=true;continue;}
+            if v=='"'{closed=true;break;}
+            raw.push(v);
+        }
+        if closed&&!raw.is_empty(){result.insert(raw);}
+    }Ok(result)
+}
+fn indexed_declarations(root:&str,manifest:&str,path:&str,source:&str,language:&str,memory:u64,c:&AtomicBool)->R<Vec<Node>>{
+    let result=crate::reasoning::execute_cancelable(&json!({"operation":"reasoning.analyze_source","files":[{"path":path,"source":source,"language":language,"revision":manifest}],"memory_bytes":memory}),c)?;
+    let file=&result["files"][0];let file_sha=sha(source);
+    if file["path"]!=path||file["source_sha256"]!=file_sha{return Err("E_INTEGRITY: original native source index bytes changed".into());}
+    let rows=file["symbols"].as_array().ok_or("E_SOURCE: native source declaration index")?;
+    let ids=rows.iter().filter_map(|r|r["id"].as_str().map(|id|(id,r))).collect::<BTreeMap<_,_>>();
+    let mut calls=BTreeMap::<String,Vec<&Value>>::new();
+    for row in result["calls"].as_array().into_iter().flatten(){
+        if let Some(caller)=row["caller"].as_str(){calls.entry(caller.into()).or_default().push(row);}
+    }
+    let mut nodes=Vec::new();
+    for row in rows{
+        stop(c)?;
+        if row["kind"]!="function"||row["has_body"]!=true{continue;}
+        let(Some(id),Some(name),Some(start),Some(end))=(row["id"].as_str(),row["name"].as_str(),row["byte_start"].as_u64(),row["byte_end"].as_u64())else{continue;};
+        let a=usize::try_from(start).map_err(|_|"E_RESOURCE: source span")?;let b=usize::try_from(end).map_err(|_|"E_RESOURCE: source span")?;let raw=source.get(a..b).ok_or("E_INTEGRITY: native declaration span")?;
+        let mut segments=vec![name.to_owned()];let mut parent=row["parent"].as_str();let mut seen=BTreeSet::new();
+        while let Some(p)=parent{if !seen.insert(p){return Err("E_INTEGRITY: cyclic original declaration ownership".into());}
+            let Some(owner)=ids.get(p)else{break;};if let Some(n)=owner["name"].as_str(){segments.push(n.into());}parent=owner["parent"].as_str();}
+        segments.reverse();
+        let qualified=if let Some(owner)=row["javaOwner"].as_str(){format!("{}::{}",owner.replace('.', "::"),name)}else{format!("{}::{}",path.rsplit_once('.').map_or(path,|(p,_)|p).replace('/',"::"),segments.join("::"))};
+        let mut invocations=BTreeSet::new();let mut exact_targets=BTreeSet::new();
+        for call in calls.get(id).into_iter().flatten(){
+            let Some(target)=call["target"].as_str()else{continue;};
+            if ids.contains_key(target)&&call["resolution"].as_str().is_some_and(|v|v!="unresolved"){exact_targets.insert(target.into());continue;}
+            let method=call["method"].as_str().unwrap_or(target);
+            if let Some(qualifier)=call["qualifier"].as_str().filter(|v|!v.is_empty()){
+                invocations.insert(format!("{}::{}",qualifier.replace('.', "::"),method));
+            }else{invocations.insert(method.into());}
+        }
+        let literals=quoted_source_terms(raw,c)?;
+        let key=sha(&json!([root,path,qualified,file_sha,id,start,end]).to_string());
+        nodes.push(Node{key,root:root.into(),path:path.into(),manifest:manifest.into(),file_sha:file_sha.clone(),
+            name:name.into(),qualified,calls:invocations,literals,language:language.into(),indexed_symbol:Some(id.into()),exact_indexed_targets:exact_targets,span:Some([start,end])});
+    }
+    Ok(nodes)
+}
+fn node_extent(n:&Node)->u64{
+    (n.key.len()+n.root.len()+n.path.len()+n.manifest.len()+n.file_sha.len()+n.name.len()+n.qualified.len()+n.language.len())as u64*3+
+        n.calls.iter().chain(&n.literals).chain(&n.exact_indexed_targets).map(|v|v.len()as u64*3+120).sum::<u64>()+512
+}
+fn source_nodes(q:&Value,c:&AtomicBool)->R<(Vec<Node>,Value)>{
+    let mut out=Vec::new();let mut roots=BTreeSet::new();let mut deferred=Vec::new();let mut unresolved=Vec::new();let mut inspected=0usize;let mut eligible=0usize;
+    let memory=q["grant"]["memoryBytes"].as_u64().unwrap_or(128<<20);
+    let admitted_input=super::engineering::resident_bytes(q)?.saturating_mul(2);
+    let available=memory.saturating_sub(admitted_input);
+    let retained_budget=available/3;let mut retained=0u64;
     let failure=&q["failureObservation"]["body"];
     let mut terms=words(&format!("{} {}",failure["originalObjective"],failure["selectedOriginalCorrection"]));
-    let typed_symbols=deficiency_symbols(&q["actualUnifiedExperienceDeficiency"]);let mut routes=BTreeSet::new();if let Some(r)=failure["actualWorkOperation"].as_str(){routes.insert(r.to_owned());}for row in q["additionalOriginalFailureObservations"].as_array().into_iter().flatten().take(7){let b=&row["failureObservation"]["body"];terms.extend(words(&format!("{} {}",b["originalObjective"],b["selectedOriginalCorrection"])));if let Some(r)=b["actualWorkOperation"].as_str(){routes.insert(r.to_owned());}}
+    let typed_symbols=deficiency_symbols(&q["actualUnifiedExperienceDeficiency"]);
+    let mut routes=BTreeSet::new();if let Some(r)=failure["actualWorkOperation"].as_str(){routes.insert(r.to_owned());}
+    // Actual reproduced boundary gates guide source admission before keyword
+    // ranking. Relevant Android/JVM and native source can meet in the same
+    // graph; no fixed top-file count permanently hides the other components.
+    let mut gates=replay_gates(reviewed_replay(q,&q["failureObservation"])?).0;
+    for row in q["additionalOriginalFailureObservations"].as_array().into_iter().flatten(){
+        let b=&row["failureObservation"]["body"];terms.extend(words(&format!("{} {}",b["originalObjective"],b["selectedOriginalCorrection"])));
+        if let Some(r)=b["actualWorkOperation"].as_str(){routes.insert(r.to_owned());}
+        if q["hostAllSelectedOriginalFailureScopesRevalidated"]==true&&row["actualReplayBoundaryEvidence"].is_object(){
+            let checked=json!({"actualReplayBoundaryEvidence":row["actualReplayBoundaryEvidence"],"actualReplayKernelSourcePin":q["actualReplayKernelSourcePin"],"hostOriginalReplayScopeRevalidated":q["hostOriginalReplayScopeRevalidated"]});
+            gates.extend(replay_gates(reviewed_replay(&checked,&row["failureObservation"])?).0);
+        }
+    }
+    // Rank globally across independently reviewed repositories, not each
+    // arbitrary first 96 files. Exact full manifest identity is established
+    // from original bytes before any language parser is invoked.
+    let mut ranked=Vec::<(usize,&str,String,&str,&str,&str)>::new();
     for row in q["reviewedSourceRepositories"].as_array().into_iter().flatten(){
         stop(c)?;let root=st(row,"sourceRoot")?;
         if !roots.insert(root){return Err("E_SCOPE: duplicate selected original cognition repository".into());}
         let files=row["snapshot"]["files"].as_array().ok_or("E_SCOPE: exact selected source repository snapshot required")?;
-        let mut hashes=BTreeMap::new();let mut count=0usize;
+        let mut hashes=BTreeMap::new();
         for f in files{
-            let path=st(f,"path")?;let source=f["source"].as_str().ok_or("E_SCOPE: original source text")?;let digest=sha(source);
+            stop(c)?;let path=st(f,"path")?;let source=f["source"].as_str().ok_or("E_SCOPE: original source text")?;let digest=sha(source);
             if f.get("sha256").is_some_and(|p|p!=&json!(digest))||hashes.insert(path,digest).is_some(){return Err("E_INTEGRITY: original native cognition repository source changed".into());}
-            count=count.saturating_add(source.len());if count>96*1024*1024{return Err("E_RESOURCE: narrow original cognition repository source scope".into());}
         }
         let manifest=sha(&json!(hashes).to_string());
-        // A whole Control archive may contain thousands of source
-        // declarations. Rank files from the actual original route and
-        // obligation words before static call inspection; disclose extent.
-        let mut ranked=Vec::new();
         for f in files{
-            stop(c)?;let path=st(f,"path")?;if !path.ends_with(".rs"){continue;}
-            let source=f["source"].as_str().ok_or("E_SCOPE: original source text")?;
+            stop(c)?;let path=st(f,"path")?;let Some(language)=source_language(path)else{continue;};let source=f["source"].as_str().ok_or("E_SCOPE: original source text")?;
+            eligible=eligible.saturating_add(1);
             let named=terms.intersection(&words(path)).count();
             let text_terms=terms.iter().filter(|w|source.contains(w.as_str())).count();
-            let score=if routes.iter().any(|route|!route.is_empty()&&source.contains(route.as_str())){10000}else{0}+typed_symbols.iter().filter(|s|source.contains(s.as_str())).count()*500+named*50+text_terms;
-            ranked.push((score,path,source));
-        }
-        ranked.sort_by(|a,b|b.0.cmp(&a.0).then(a.1.cmp(b.1)));
-        for(_,path,source)in ranked.into_iter().take(96){
-            stop(c)?;if out.len()>3600{break;}
-            let ast=match syn::parse_file(source){Ok(a)=>a,Err(_)=>continue};
-            let module=path.trim_end_matches(".rs").replace('/',"::");
-            declarations(&ast.items,root,&manifest,path,&sha(source),&module,&mut out,c)?;
+            let gate_score=gates.iter().filter(|g|source.contains(format!("\"{g}\"").as_str())).count();
+            let score=if routes.iter().any(|r|!r.is_empty()&&source.contains(r.as_str())){10000usize}else{0};
+            let score=score.saturating_add(gate_score.saturating_mul(2000)).saturating_add(typed_symbols.iter().filter(|s|source.contains(s.as_str())).count()*500)
+                .saturating_add(named*50).saturating_add(text_terms);
+            ranked.push((score,root,manifest.clone(),path,source,language));
         }
     }
-    Ok(out)
+    ranked.sort_by(|a,b|b.0.cmp(&a.0).then(a.1.cmp(b.1)).then(a.3.cmp(b.3)));
+    for(_,root,manifest,path,source,language)in ranked{
+        stop(c)?;
+        let working=available.saturating_sub(retained);
+        let parse_need=(source.len()as u64).saturating_mul(64);
+        if parse_need>working||retained>=retained_budget{
+            deferred.push(json!({"sourceRoot":root,"originalFilePath":path,"actualSourceLanguage":language,"minimumAdditionalSourceAnalysisBytes":parse_need,"reason":"actual-physical-source-graph-grant"}));continue;
+        }
+        let mut candidate=Vec::new();
+        let result=if language=="rust"{
+            match syn::parse_file(source){Ok(ast)=>{let module=path.trim_end_matches(".rs").replace('/',"::");
+                declarations(&ast.items,root,&manifest,path,&sha(source),&module,&mut candidate,c)},Err(e)=>Err(format!("E_SOURCE: original Rust syntax: {e}"))}
+        }else{indexed_declarations(root,&manifest,path,source,language,working,c).map(|nodes|{candidate=nodes;})};
+        match result{
+            Ok(())=>{},
+            Err(e)if e.starts_with("E_CANCELLED")=>return Err(e),
+            Err(e)if e.starts_with("E_RESOURCE")=>{deferred.push(json!({"sourceRoot":root,"originalFilePath":path,"actualSourceLanguage":language,"reason":e}));continue;},
+            Err(e)if e.starts_with("E_INTEGRITY")=>return Err(e),
+            Err(e)=>{unresolved.push(json!({"sourceRoot":root,"originalFilePath":path,"actualSourceLanguage":language,"actualSourceAnalysisGap":e}));continue;}
+        }
+        let extent=candidate.iter().map(node_extent).sum::<u64>();
+        if retained.saturating_add(extent)>retained_budget{
+            deferred.push(json!({"sourceRoot":root,"originalFilePath":path,"actualSourceLanguage":language,"minimumAdditionalSourceAnalysisBytes":extent,"reason":"actual-retained-source-declaration-grant"}));continue;
+        }
+        retained=retained.saturating_add(extent);inspected+=1;out.extend(candidate);
+    }
+    let report=json!({"actualEligibleOriginalSourceFiles":eligible,"actualInspectedOriginalSourceFiles":inspected,
+        "actualOriginalSourceFilesDeferred":deferred,"actualOriginalSourceFilesWithUnresolvedSyntax":unresolved,
+        "actualOriginalSourceInventoryComplete":eligible==inspected,"actualRetainedDeclarationExtent":retained,
+        "actualOriginalSourceGraphPhysicalGrant":retained_budget,"actualSourceSelectionByReproducedNativeGates":gates,"actualOriginalRuntimeDefectEstablished":false});
+    Ok((out,report))
 }
 fn call_graph(nodes:&[Node])->Vec<(usize,usize,String)>{
-    let mut by:BTreeMap<&str,Vec<usize>>=BTreeMap::new();
-    for(i,n)in nodes.iter().enumerate(){by.entry(&n.name).or_default().push(i);}
-    let mut edges=Vec::new();
+    let mut by:BTreeMap<(&str,&str),Vec<usize>>=BTreeMap::new();let mut ids=BTreeMap::new();
+    for(i,n)in nodes.iter().enumerate(){by.entry((&n.root,&n.name)).or_default().push(i);if let Some(id)=&n.indexed_symbol{ids.insert((n.root.as_str(),id.as_str()),i);}}
+    let mut edges=BTreeSet::new();
     for(i,n)in nodes.iter().enumerate(){
+        for id in &n.exact_indexed_targets{
+            if let Some(&j)=ids.get(&(n.root.as_str(),id.as_str())){if i!=j{edges.insert((i,j,format!("exact-source-index:{}",nodes[j].qualified)));}}
+        }
         for called in &n.calls{
             let suffix=called.rsplit("::").next().unwrap_or(called);
-            let Some(matches)=by.get(suffix)else{continue;};
-            let local=matches.iter().copied().filter(|j|nodes[*j].root==n.root&&nodes[*j].path==n.path).collect::<Vec<_>>();
-            // Only unique exact or unique same-file declarations. Ambiguous
-            // method calls are intentionally not invented as dependencies.
+            let Some(matches)=by.get(&(n.root.as_str(),suffix))else{continue;};
+            let local=matches.iter().copied().filter(|j|nodes[*j].path==n.path).collect::<Vec<_>>();
+            // Match only the same actual repository identity. An unresolved
+            // call is a static candidate; unrelated reviewed repositories
+            // cannot be silently bridged by a shared short method name.
             let target=if called.contains("::"){
                 let candidates=matches.iter().copied().filter(|j|nodes[*j].qualified.ends_with(called)).collect::<Vec<_>>();
                 if candidates.len()==1{Some(candidates[0])}else if local.len()==1{Some(local[0])}else{None}
             }else if local.len()==1{Some(local[0])}else if matches.len()==1{Some(matches[0])}else{None};
-            if let Some(j)=target.filter(|j|*j!=i){edges.push((i,j,called.clone()));}
+            if let Some(j)=target.filter(|j|*j!=i){edges.insert((i,j,called.clone()));}
         }
-    }
-    edges
+    }edges.into_iter().collect()
 }
 fn node_ref(n:&Node)->Value{json!({"sourceRoot":n.root,"sourceManifestDigest":n.manifest,"originalFilePath":n.path,
-    "originalFileSha256":n.file_sha,"originalSymbol":n.qualified,"declarationDigest":n.key})}
+    "originalFileSha256":n.file_sha,"originalSymbol":n.qualified,"declarationDigest":n.key,"actualOriginalSourceLanguage":n.language,
+    "actualOriginalIndexedDeclarationSpan":n.span,"actualOriginalIndexedDeclarationIdentity":n.indexed_symbol})}
 fn gate(v:&Value)->Option<&str>{v.as_str().filter(|s|!s.is_empty()&&s.len()<=192&&s.chars().all(|c|c.is_ascii_alphanumeric()||matches!(c,'-'|'_'|'.'|':'|'/')))}
 fn compact_replay_witness(failure:&Value,state:&Value)->R<Value>{
  let receipts=state["receipts"].as_array().ok_or("E_EVIDENCE: actual isolated replay receipts")?;
@@ -146,10 +268,19 @@ fn replay_gates(replay:Option<&Value>)->(BTreeSet<String>,bool){
  let Some(last)=rows.last()else{return(BTreeSet::new(),false);};
  let terms=["actualNativeState","actualNativePhase","actualNativeMeaningAct","actualNativeMeaningComposition","actualNativeAnswerStatus","actualNativeBlockerKind"].iter().filter_map(|k|gate(&last[*k])).filter(|s|!matches!(*s,"done"|"completed"|"running"|"ok"|"failed"|"blocked"|"unresolved")).map(str::to_owned).collect();(terms,reproduced)
 }
-fn source_diagnosis(nodes:&[Node],edges:&[(usize,usize,String)],observation:&Value,objective:&str,correction:&str,replay:Option<&Value>,c:&AtomicBool)->R<Vec<Value>>{
+#[derive(Clone)]
+struct DiagnosisPath{seed:usize,node:usize,class:u8,score:usize,depth:usize,parent:Option<(usize,usize,bool)>}
+/// Propagate exact static route/gate relevance through the indexed source
+/// graph. Persistent parent links replace cloned full call paths at each
+/// edge; the already admitted graph can reach distant underlying machinery
+/// without an artificial three-hop cutoff. Each distinct evidence class
+/// retains its strongest actual path; the remainder is explicitly partial.
+fn source_diagnosis(nodes:&[Node],edges:&[(usize,usize,String)],observation:&Value,objective:&str,correction:&str,replay:Option<&Value>,memory:u64,work:u64,c:&AtomicBool)->R<(Vec<Value>,Value)>{
     let route=observation["actualWorkOperation"].as_str().unwrap_or("");
     let terms=words(&format!("{objective} {correction}"));let(gates,reproduced)=replay_gates(replay);
-    let mut seeds=Vec::new();
+    let mut adjacency=vec![Vec::<(usize,usize,bool)>::new();nodes.len()];
+    for (i,(a,b,_))in edges.iter().enumerate(){stop(c)?;if *a<nodes.len()&&*b<nodes.len(){adjacency[*a].push((*b,i,true));adjacency[*b].push((*a,i,false));}}
+    let mut seeds=Vec::<(usize,usize,u8,bool,BTreeSet<String>)>::new();
     for(i,n)in nodes.iter().enumerate(){
         stop(c)?;
         let route_match=!route.is_empty()&&n.literals.contains(route);
@@ -157,31 +288,72 @@ fn source_diagnosis(nodes:&[Node],edges:&[(usize,usize,String)],observation:&Val
         let overlap=terms.intersection(&role_words).count();
         let literal_overlap=n.literals.iter().map(|l|terms.intersection(&words(l)).count()).max().unwrap_or(0);
         let gate_matches=gates.intersection(&n.literals).cloned().collect::<BTreeSet<_>>();
-        let score=(if route_match{120}else{0})+overlap*10+literal_overlap.min(4)*3+gate_matches.len().min(3)*if reproduced{90}else{30};
-        if score>0{seeds.push((score,i,route_match,gate_matches));}
+        let score=(if route_match{120usize}else{0})+overlap*10+literal_overlap*3+gate_matches.len()*if reproduced{90}else{30};
+        if !gate_matches.is_empty(){seeds.push((score,i,0,route_match,gate_matches.clone()));}
+        if route_match{seeds.push((score,i,1,true,gate_matches.clone()));}
+        if score>0&&overlap+literal_overlap>0{seeds.push((score,i,2,route_match,gate_matches));}
     }
-    seeds.sort_by(|a,b|b.0.cmp(&a.0));seeds.truncate(16);
-    let mut scores=BTreeMap::<usize,(usize,Vec<Value>)>::new();
-    for(score,seed,route,gate_matches) in seeds{
-        let mut queue=VecDeque::from([(seed,0usize,Vec::<Value>::new())]);let mut seen=BTreeSet::new();
-        while let Some((i,d,path))=queue.pop_front(){
-            stop(c)?;if d>3||!seen.insert(i){continue;}
-            let rank=score/(d+1);
-            let e=scores.entry(i).or_insert((0,vec![]));e.0=e.0.max(rank);
-            if e.1.len()<8{e.1.push(json!({"seed":node_ref(&nodes[seed]),"exactOriginalWorkOperationLiteralMatched":route,
-                "actualReplayBoundaryLiteralMatches":gate_matches,"selectedOriginalRepliesReproducedInIsolatedReplay":reproduced,"actualReplayEvidenceDigest":replay.map(|r|&r["digest"]),
-                "actualCallPath":path,"staticRelevanceOnly":true,"runtimeCallPathEstablished":false}));}
-            for(a,b,call) in edges{
-                let next=if *a==i{Some((*b,"callee"))}else if *b==i{Some((*a,"caller"))}else{None};
-                if let Some((j,dir))=next{if seen.contains(&j){continue;}let mut p=path.clone();p.push(json!({"direction":dir,"actualCall":call,
-                    "from":node_ref(&nodes[*a]),"to":node_ref(&nodes[*b])}));queue.push_back((j,d+1,p));}
-            }
-            if queue.len()>256{queue.truncate(256);}
+    seeds.sort_by_key(|r|(Reverse(r.0),r.2,r.1));
+    let physical=memory/6;let mut spent=0u64;let mut deferred=0usize;
+    let base=(nodes.len()as u64).saturating_mul(96).saturating_add((edges.len()as u64).saturating_mul(64));
+    let mut arena=Vec::<DiagnosisPath>::new();let mut queue=BinaryHeap::<(usize,Reverse<usize>,usize)>::new();
+    let mut best=BTreeMap::<(usize,u8),usize>::new();
+    let rank=|p:&DiagnosisPath|(p.score/(p.depth+1)).max(1);
+    let add=|p:DiagnosisPath,arena:&mut Vec<DiagnosisPath>,queue:&mut BinaryHeap<(usize,Reverse<usize>,usize)>,best:&mut BTreeMap<(usize,u8),usize>|{
+        let key=(p.node,p.class);let score=rank(&p);
+        if best.get(&key).is_some_and(|id|rank(&arena[*id])>score||rank(&arena[*id])==score&&arena[*id].depth<=p.depth){return true;}
+        if base.saturating_add((arena.len()as u64).saturating_mul(144)).saturating_add((best.len()as u64).saturating_mul(64)).saturating_add(208)>physical{return false;}
+        let id=arena.len();let depth=p.depth;arena.push(p);best.insert(key,id);queue.push((score,Reverse(depth),id));true
+    };
+    for(seed,(score,node,class,_,_))in seeds.iter().enumerate(){
+        if !add(DiagnosisPath{seed,node:*node,class:*class,score:*score,depth:0,parent:None},&mut arena,&mut queue,&mut best){deferred+=1;}
+    }
+    while let Some((_,_,index))=queue.pop(){
+        stop(c)?;
+        let path=arena[index].clone();if best.get(&(path.node,path.class))!=Some(&index){continue;}
+        if spent>=work{deferred=deferred.saturating_add(1+queue.len());break;}
+        for &(next,edge,forward) in &adjacency[path.node]{
+            stop(c)?;
+            if spent>=work{deferred=deferred.saturating_add(1);break;}spent=spent.saturating_add(1);
+            // Stronger ranked evidence replaces weaker paths; cycles cannot
+            // improve the same evidence class at a greater path depth.
+            if !add(DiagnosisPath{seed:path.seed,node:next,class:path.class,score:path.score,depth:path.depth.saturating_add(1),parent:Some((index,edge,forward))},&mut arena,&mut queue,&mut best){deferred+=1;}
         }
     }
-    let mut ranked=scores.into_iter().map(|(i,(rank,witness))|json!({"component":node_ref(&nodes[i]),"rank":rank,"relevanceWitnesses":witness,
-        "actualRuntimeDefectEstablished":false,"requiresOriginalBehaviorReplay":true})).collect::<Vec<_>>();
-    ranked.sort_by(|a,b|b["rank"].as_u64().cmp(&a["rank"].as_u64()));ranked.truncate(24);Ok(ranked)
+    let mut ranked=BTreeMap::<usize,Vec<usize>>::new();
+    for((node,_),index)in best{ranked.entry(node).or_default().push(index);}
+    let mut ranked=ranked.into_iter().collect::<Vec<_>>();
+    ranked.sort_by_key(|(node,paths)|(Reverse(paths.iter().map(|i|rank(&arena[*i])).max().unwrap_or(0)),*node));
+    let reached=ranked.len();let mut retained=0u64;let output_budget=memory/10;let mut out=Vec::new();
+    for (node,paths) in ranked{
+        stop(c)?;
+        let max_rank=paths.iter().map(|id|rank(&arena[*id])).max().unwrap_or(0);
+        let mut witnesses=Vec::new();
+        for path_id in paths{
+            let path=&arena[path_id];let (_,seed_index,_,route_match,gate_matches)=&seeds[path.seed];
+            let mut cursor=path_id;let mut hops=Vec::new();
+            while let Some((previous,edge,forward))=arena[cursor].parent{
+                let(a,b,call)=&edges[edge];hops.push(json!({"direction":if forward{"callee"}else{"caller"},"actualCall":call,"from":node_ref(&nodes[*a]),"to":node_ref(&nodes[*b])}));cursor=previous;
+                stop(c)?;
+            }
+            hops.reverse();
+            witnesses.push(json!({"seed":node_ref(&nodes[*seed_index]),"exactOriginalWorkOperationLiteralMatched":route_match,
+                "actualReplayBoundaryLiteralMatches":gate_matches,"selectedOriginalRepliesReproducedInIsolatedReplay":reproduced,
+                "actualReplayEvidenceDigest":replay.map(|r|&r["digest"]),"actualCallPath":hops,"actualStaticEvidenceClass":path.class,
+                "actualPathDepth":path.depth,"staticRelevanceOnly":true,"runtimeCallPathEstablished":false}));
+        }
+        let score=witnesses.iter().map(|r|r["actualPathDepth"].as_u64().unwrap_or(0)).min().unwrap_or(0);
+        let row=json!({"component":node_ref(&nodes[node]),"rank":max_rank,"actualShortestRetainedWitnessDepth":score,"relevanceWitnesses":witnesses,
+            "actualRuntimeDefectEstablished":false,"requiresOriginalBehaviorReplay":true});
+        let extent=super::engineering::resident_bytes(&row)?.saturating_mul(2);
+        if retained.saturating_add(extent)>output_budget{deferred+=1;continue;}
+        retained=retained.saturating_add(extent);out.push(row);
+    }
+    let report=json!({"actualOriginalGateOrRoleSeeds":seeds.len(),"actualReachedSourceDeclarations":reached,
+        "actualRetainedSourceDiagnosisDeclarations":out.len(),"actualTraversedStaticSourceEdges":spent,
+        "actualDeferredSourceProofPaths":deferred,"actualSourceDependencySearchCompleteWithinIndexedSource":deferred==0,
+        "actualSourceGraphPathAlternativesNotIndependentlyRuntimeQualified":true,"actualNoFixedSourcePathDepthBoundary":true});
+    Ok((out,report))
 }
 pub(super) fn discover(q:&Value,c:&AtomicBool)->R<Value>{
     stop(c)?;let observation=&q["failureObservation"];let body=&observation["body"];
@@ -209,8 +381,8 @@ pub(super) fn discover(q:&Value,c:&AtomicBool)->R<Value>{
     let audit=if contract.is_object(){super::objective_audit::review_contract(&json!({"originalObjective":original,"originalSha256":sha(original),
         "candidateOriginalObjective":original,"candidateTrace":traces,"producerClaimsObjectiveComplete":false}),contract,c)?}else{Value::Null};
     let replay=reviewed_replay(q,observation)?;let(replay_tokens,reproduced)=replay_gates(replay);let deficiency=unified_deficiency(q,observation)?;
-    let nodes=source_nodes(q,c)?;let edges=call_graph(&nodes);
-    let diagnosis=source_diagnosis(&nodes,&edges,body,original,correction,replay,c)?;
+    let (nodes,source_inventory)=source_nodes(q,c)?;let edges=call_graph(&nodes);
+    let (diagnosis,source_traversal)=source_diagnosis(&nodes,&edges,body,original,correction,replay,memory,q["grant"]["steps"].as_u64().unwrap_or(100000),c)?;
     let mut by_root:BTreeMap<String,Vec<Value>>=BTreeMap::new();
     for row in &diagnosis{let r=st(&row["component"],"sourceRoot")?;by_root.entry(r.to_owned()).or_default().push(row.clone());}
     let mut repair_goals=Vec::new();
@@ -239,13 +411,13 @@ pub(super) fn discover(q:&Value,c:&AtomicBool)->R<Value>{
             if let Some(d)=associated{let mut role=d.clone();role["actualExactTypedDeficiencySymbols"]=json!(exact);matched.entry(n.root.clone()).or_default().push(role);}
         }
         for r in record["body"]["actualUnfulfilledTypedRoles"].as_array().into_iter().flatten(){let missing=r["missingAcquiredProducer"]==true;typed_acquisition.push(json!({"actualUnfulfilledTypedRole":r["unfulfilledObjectiveRole"],"actualCandidateProducerPrerequisites":r["candidateProducers"],"requiredObservationOrCompetenceOutcomeShape":r["requiredObservationOrCompetenceOutcomeShape"],"nextAcquisitionKind":if missing{"acquire-or-synthesize-missing-typed-transition-producer"}else{"resolve-missing-original-observation-or-binding-before-repair"},"actualOriginalDeficiencyDigest":record["digest"],"freshOriginalSourceAndIndependentOutcomeRequired":true,"hypotheticalStateIsObservation":false,"externalEffectsAuthorized":false}));}
-        for(root,mut components)in matched{components.sort_by(|a,b|b["rank"].as_u64().cmp(&a["rank"].as_u64()));components.truncate(12);let missing=record["body"]["actualUnfulfilledTypedRoles"].as_array().into_iter().flatten().filter(|r|r["missingAcquiredProducer"]==true).map(|r|r["unfulfilledObjectiveRole"].to_string()).collect::<Vec<_>>();if missing.is_empty()||!reproduced{continue;}
+        for(root,mut components)in matched{components.sort_by(|a,b|b["rank"].as_u64().cmp(&a["rank"].as_u64()));let missing=record["body"]["actualUnfulfilledTypedRoles"].as_array().into_iter().flatten().filter(|r|r["missingAcquiredProducer"]==true).map(|r|r["unfulfilledObjectiveRole"].to_string()).collect::<Vec<_>>();if missing.is_empty()||!reproduced{continue;}
             let repair=format!("Repair the source mechanism underlying the independently retained ordinary cognition deficiency, not the hypothetical state. The original objective was {original}. Preserve the actual observed source constraints and independently authored behavior. Derive a reusable typed mechanism for the following actual unfulfilled relational roles and missing producers: {}. Reconcile any unresolved prerequisites using original sources; compare an isolated candidate to the unchanged incumbent without copying held outcomes.",missing.join("; "));
             let mut candidate=json!({"sourceRoot":root,"candidateAffectedNativeComponents":components,"originalFailureObservationDigest":observation["digest"],"actualUnifiedExperienceDeficiencyDigest":record["digest"],"repairObjective":repair,"independentOriginalReplayObligations":typed_acquisition,"requiresActualSourceDiagnosisBeforeChange":true,"requiresActualWholeWorkflowRegressionBeforeActivation":true,"productionKernelActivationAuthorized":false,"externalEffectsAuthorized":false});
             candidate["repairProposalDigest"]=json!(sha(&candidate.to_string()));repair_goals.push(candidate);
         }
     }
-    let convergences=cognition_failure_convergence::converge(q,observation,&nodes,&edges,c)?;
+    let (convergences,convergence_extent)=cognition_failure_convergence::converge(q,observation,&nodes,&edges,c)?;
     for witness in &convergences{let b=&witness["body"];let component=&b["sharedOriginalSourceDeclaration"];let root=st(component,"sourceRoot")?;let cases=b["actualIndependentFailureWitnesses"].as_array().ok_or("E_SCOPE: exact independent original failures")?;
         let behavior=cases.iter().map(|w|format!("Original objective: {}. Selected original correction: {}.",w["originalObjective"].as_str().unwrap_or(""),w["selectedOriginalCorrection"].as_str().unwrap_or(""))).collect::<Vec<_>>().join("\n");
         let objective=format!("Independently diagnose and repair the shared native mechanism in {} at {} which is reached by distinct reproduced retained failures. Derive a reusable typed representation or algorithm that preserves all original obligations across their domains, not request-specific responses. Compare an isolated candidate to the unchanged incumbent on independently authored native behavior. Original construction evidence:\n{}",component["originalFilePath"].as_str().unwrap_or(""),component["originalSymbol"].as_str().unwrap_or(""),behavior);
@@ -255,9 +427,11 @@ pub(super) fn discover(q:&Value,c:&AtomicBool)->R<Value>{
     let mut result=json!({"schema":"asterion.control.ordinary-cognition-failure-evolution-agenda/1","originalObjective":original,
         "failureObservationDigest":observation["digest"],"originalSourceObligationContract":contract,"actualDeliveredLiteralCoverageReview":audit,
         "selectedCorrectionMeaning":correction_semantics,"actualIsolatedReplayBoundaryEvidence":replay,"actualSelectedOriginalReplyBytesReproducedInReplay":reproduced,"actualReplayNativeGateLiterals":replay_tokens,"sourceDiagnosisCandidates":diagnosis,"actualSourceCallEdgeCount":edges.len(),"actualInspectedNativeDeclarations":nodes.len(),
-        "sourceInspectionIsRelevanceBoundedAndNotWholeRepositoryClosure":true,
+        "sourceInspectionIsRelevanceBoundedAndNotWholeRepositoryClosure":source_inventory["actualOriginalSourceInventoryComplete"]!=true||source_traversal["actualSourceDependencySearchCompleteWithinIndexedSource"]!=true,
+        "actualOriginalSourceInventory":source_inventory,"actualOriginalSourceTraversal":source_traversal,
         "candidateCrossComponentRepairObjectives":repair_goals,"actualBaselineFailureReproduced":false,
         "independentOriginalOutcomeEvidenceStillRequired":true,"productionKernelActivationAuthorized":false,"externalEffectsAuthorized":false});
+    result["actualCrossDomainFailureConvergenceSourceExtent"]=convergence_extent;
     if !convergences.is_empty(){result["actualCrossDomainFailureConvergences"]=json!(convergences);}
     if let Some(record)=deficiency{result["actualUnifiedExperienceDeficiencyDigest"]=record["digest"].clone();result["actualUnifiedExperienceAcquisitionNeeds"]=json!(typed_acquisition);}
     Ok(json!({"state":"review-source-bound-ordinary-cognition-evolution-agenda","body":result,"digest":sha(&result.to_string()),"externalEffectsAuthorized":false}))

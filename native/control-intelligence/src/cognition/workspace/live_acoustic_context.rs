@@ -65,6 +65,13 @@ fn signature(m:&Value)->Option<Value>{
  Some(json!({"act":act,"atomDigests":pins,"quantifiedReadingDigests":quantified,"nativeScopeDigest":asterion_store::persistence::hash(Value::Object(scope).to_string().as_bytes()),"explain":m["explain"].as_bool().unwrap_or(false)}))
 }
 pub(super) fn final_signature(m:&Value)->Option<Value>{signature(m)}
+/// Keep the *original* native language input across all renewable audio
+/// comparison grants. Resolving an auto-language request in the ordinary
+/// controller is not a new owner instruction or a changed context.
+pub(super) fn original_comparison_language(s:&Interaction)->String{
+ if input_hash(&json!("auto")).ok().is_some_and(|pin|s.input_bindings.get("language")==Some(&pin)){return "auto".into();}
+ s.language.clone()
+}
 /// Prepare only the native semantic inputs required by the ordinary
 /// contextual composer. Copying the entire current Interaction duplicated
 /// the raster evidence, open engineering Work, answers, and session-local
@@ -74,7 +81,7 @@ pub(super) fn final_signature(m:&Value)->Option<Value>{signature(m)}
 fn preview(s:&Interaction,text:&str,memory:u64,roots:BTreeSet<String>)->Result<Interaction,String>{
  let source=format!("acoustic-preview:{}",digest("control.live-conditional-acoustic-candidate",&json!([s.source,text]))?);
  let id=digest("control.live-conditional-acoustic-objective",&json!([source,s.id]))?;
- Ok(Interaction{schema:SCHEMA.into(),id,text:text.into(),language:s.language.clone(),source,model:s.model.clone(),
+ Ok(Interaction{schema:SCHEMA.into(),id,text:text.into(),language:original_comparison_language(s),source,model:s.model.clone(),
   knowledge:s.knowledge.clone(),operators:vec![],phase:"parse-native".into(),discourse:s.discourse.clone(),source_text_origin_offset:0,executive:None,
   project_intent_continuity:Value::Null,project_competence_catalog:Value::Null,compound:Value::Null,learning:adaptation::Learning::default(),
   context_feedback_parent:None,context_learning_receipt:Value::Null,paraphrase_receipt:Value::Null,paraphrase_parent:None,
@@ -122,7 +129,7 @@ pub(super) fn contextual_with_projection(s:&Interaction,text:&str,work:u64,memor
   remaining-=contextual_grant;
  }
  if !complete&&remaining>0{
-  let q=json!({"model":s.model,"text":text,"language":s.language,"grant":{"work":remaining,"memoryBytes":memory/2},"compoundComprehension":false});
+  let q=json!({"model":s.model,"text":text,"language":original_comparison_language(s),"grant":{"work":remaining,"memoryBytes":memory/2},"compoundComprehension":false});
   match language::parse(&q,c){Ok(parsed)=>{
    let actual=parsed["progress"]["grantWork"].as_u64().unwrap_or(0);if actual>remaining{return Err("E_RESOURCE: acoustic alternative parse grant".into());}remaining-=actual;
    let readings=parsed["interpretations"].as_array().map(Vec::as_slice).unwrap_or(&[]);complete=parsed["completeSearch"]==true&&!readings.is_empty();

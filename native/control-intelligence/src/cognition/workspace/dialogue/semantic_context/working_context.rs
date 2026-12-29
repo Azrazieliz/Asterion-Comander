@@ -7,7 +7,7 @@ use super::*;
 use std::{cell::RefCell,sync::Arc};
 #[derive(Clone)]
 pub(in crate::cognition::workspace::dialogue) struct WorkingContext{
- pub groups:Vec<Value>,pub order:Vec<String>,
+ pub groups:Vec<Value>,pub order:Vec<String>,pub original_mentions:super::super::referent_context::source_occurrences::Occurrences,
  by_source:BTreeMap<String,Vec<usize>>,by_mention:BTreeMap<String,BTreeSet<usize>>,
  alias_by_group:BTreeMap<usize,Vec<Value>>,alias_by_atom:BTreeMap<String,Vec<Value>>,scoped_alias_by_spelling:BTreeMap<String,Vec<Value>>,scoped_alias_complete:bool,scoped_alias_receipt:Value,
 }
@@ -21,12 +21,12 @@ fn scope_key(s:&Interaction)->Option<String>{
  digest("control.request-local-conversation-context",&json!([s.source,s.source_text_origin_offset,s.time,s.knowledge.revision,s.evidence.source_packet_lease(),s.evidence.declared_source_packet_lease(),super::super::super::meaning_context::project_identity(s),s.discourse["sourceNativeSemanticMeaningContext"]["digest"],sealed_rows("sourceConversationIntentGraph"),sealed_rows("sourceKnowledgeRevisionDiscourse"),sealed_rows("sourceVariableFactMemory"),s.evidence.roots().collect::<Vec<_>>()])).ok()
 }
 fn build(s:&Interaction)->WorkingContext{
- let groups=super::all_proposition_groups(s);let mut order=Vec::<String>::new();let mut seen=BTreeSet::<String>::new();let rows=super::super::conversation_graph::entries(s);
+ let graph=super::super::super::meaning_context::retained(s).ok().flatten();let rows=super::super::conversation_graph::entries(s);let groups=super::all_proposition_groups_from_graph(s,graph.as_ref(),&rows);let mut order=Vec::<String>::new();let mut seen=BTreeSet::<String>::new();let original_mentions=graph.as_ref().map(|g|super::super::referent_context::source_occurrences::build(s,g,&rows)).unwrap_or_default();
  // The actual live conversational index carries even unresolved or
  // non-propositional owner turns. Do not silently skip an intervening live
  // topic in favour of an older durable proposition when the owner says it.
  if s.source.starts_with("transient:")&&s.evidence.source_packet_lease().is_some(){for row in &rows{if let Some(source)=row["originalSource"].as_str().filter(|v|v.starts_with("transient:")&&super::super::conversation_graph::live_row_current(s,row)){if seen.insert(source.into()){order.push(source.into());}}}}
- for root in super::super::super::meaning_context::source_order(s){if super::contextual_root_available(s,&root)&&seen.insert(root.clone()){order.push(root);}}
+ for root in graph.as_ref().map(super::super::super::meaning_context::source_order_from_graph).unwrap_or_default(){if super::contextual_root_available(s,&root)&&seen.insert(root.clone()){order.push(root);}}drop(graph);
  for row in rows{if let Some(source)=row["originalSource"].as_str().filter(|v|registered_utterance(v)||v.starts_with("transient:")&&super::contextual_root_available(s,v)){if seen.insert(source.into()){order.push(source.into());}}}
  for group in &groups{if let Some(source)=group["actualOriginalSource"].as_str().filter(|v|registered_utterance(v)||v.starts_with("transient:")&&super::contextual_root_available(s,v)){if seen.insert(source.into()){order.push(source.into());}}}
  let mut by_source=BTreeMap::<String,Vec<usize>>::new();let mut by_mention=BTreeMap::<String,BTreeSet<usize>>::new();let mut atom_slots=BTreeMap::<String,Vec<usize>>::new();
@@ -53,17 +53,25 @@ fn build(s:&Interaction)->WorkingContext{
   }
  }
  if scoped_alias_complete{for witness in scoped_aliases{let Some(key)=witness["actualCanonicalScopedAtomKey"].as_str()else{continue;};let Some(spelling)=witness["actualOriginalOwnerRoleSpelling"].as_str()else{continue;};let name=super::normalized(spelling);if name.is_empty(){continue;}alias_by_atom.entry(key.to_owned()).or_default().push(witness.clone());if let Some(indices)=atom_slots.get(key){for &i in indices{alias_by_group.entry(i).or_default().push(witness.clone());by_mention.entry(name.clone()).or_default().insert(i);}}scoped_alias_by_spelling.entry(name).or_default().push(witness);}}
- WorkingContext{groups,order,by_source,by_mention,alias_by_group,alias_by_atom,scoped_alias_by_spelling,scoped_alias_complete,scoped_alias_receipt}
+ WorkingContext{groups,order,original_mentions,by_source,by_mention,alias_by_group,alias_by_atom,scoped_alias_by_spelling,scoped_alias_complete,scoped_alias_receipt}
 }
 pub(super) fn acquire(s:&Interaction)->Arc<WorkingContext>{
  let key=scope_key(s);if let Some(key)=key.as_ref(){if let Some(index)=CONTEXT.with(|c|{let c=c.borrow();if c.depth>0&&&c.key==key{c.index.clone()}else{None}}){return index;}}
  let index=Arc::new(build(s));if let Some(key)=key{
   // Only an actual physical grant may retain a duplicate source index.
-  let size=crate::cognition::workspace::serialized_extent(&index.groups).unwrap_or(u64::MAX).saturating_add(crate::cognition::workspace::serialized_extent(&index.alias_by_atom).unwrap_or(u64::MAX)).saturating_add(crate::cognition::workspace::serialized_extent(&index.alias_by_group).unwrap_or(u64::MAX)).saturating_add(crate::cognition::workspace::serialized_extent(&index.by_mention).unwrap_or(u64::MAX)).saturating_add(crate::cognition::workspace::serialized_extent(&index.scoped_alias_by_spelling).unwrap_or(u64::MAX)).saturating_mul(8);
+  let size=crate::cognition::workspace::serialized_extent(&index.groups).unwrap_or(u64::MAX).saturating_add(crate::cognition::workspace::serialized_extent(&index.alias_by_atom).unwrap_or(u64::MAX)).saturating_add(crate::cognition::workspace::serialized_extent(&index.alias_by_group).unwrap_or(u64::MAX)).saturating_add(crate::cognition::workspace::serialized_extent(&index.by_mention).unwrap_or(u64::MAX)).saturating_add(crate::cognition::workspace::serialized_extent(&index.scoped_alias_by_spelling).unwrap_or(u64::MAX)).saturating_add(crate::cognition::workspace::serialized_extent(&index.original_mentions.by_source).unwrap_or(u64::MAX)).saturating_add(crate::cognition::workspace::serialized_extent(&index.original_mentions.unresolved).unwrap_or(u64::MAX)).saturating_add(crate::cognition::workspace::serialized_extent(&index.original_mentions.actual_resource_deferred_sources).unwrap_or(u64::MAX)).saturating_mul(8);
   if size<=s.meaning_memory_grant/4{CONTEXT.with(|c|{let mut c=c.borrow_mut();if c.depth>0{c.key=key;c.index=Some(index.clone());}});}
  }index
 }
 impl WorkingContext{
+ pub fn original_mention_available(&self,row:&Value)->bool{
+  let Some(source)=row["actualOriginalSource"].as_str()else{return false;};let Some(key)=row["actualSourceRoleOccurrenceIdentity"].as_str()else{return false;};self.original_mentions.by_source.get(source).is_some_and(|rows|rows.iter().any(|r|{
+   r["actualSourceRoleOccurrenceIdentity"]==key&&["entity","slot","actualOriginalRoleSpan","actualOriginalRoleOccurrence","actualOriginalOwnerSemanticSourcePin","actualOriginalMeaningDigest","actualOriginalMeaningExpression"].iter().all(|field|r[*field]==row[*field])&&
+   row["sourceRoots"].as_array().is_some_and(|roots|roots.iter().all(|root|r["sourceRoots"].as_array().is_some_and(|v|v.contains(root))))&&
+   (row["actualOriginalIndependentAdmittedMeaningOccurrence"]!=true||r["actualOriginalIndependentAdmittedMeaningOccurrence"]==true)&&
+   (row["actualReferenceRoleOccurrenceInvariantAcrossCompleteReadings"]!=true||r["actualReferenceRoleOccurrenceInvariantAcrossCompleteReadings"]==true)
+  }))
+ }
  pub fn has_source_groups(&self,source:&str)->bool{self.by_source.get(source).is_some_and(|v|!v.is_empty())}
  pub fn source_groups(&self,source:&str)->Vec<Value>{self.by_source.get(source).into_iter().flatten().map(|&i|self.groups[i].clone()).collect()}
  pub fn iter_source_groups(&self,source:&str)->impl Iterator<Item=&Value>{self.by_source.get(source).into_iter().flatten().map(|&i|&self.groups[i])}

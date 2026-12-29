@@ -79,8 +79,33 @@ pub(super) fn agenda(lattice:&Value,accepted:&str,memory:u64,c:&AtomicBool)->Res
  Ok((ordered,proofs))
 }
 
+/// Exact original accepted Elysium voice fact pair. Its accepted text is
+/// an attributed acoustic candidate, not an independently proven transcript.
+/// The source is re-opened on the later explicit owner correction.
+pub(super) fn reviewed_voice(s:&Interaction,source:&str,pcm:&str,text_sha:&str)->Option<(String,String,Vec<Value>)>{
+ let mut matches=Vec::new();
+ for(root,facts)in s.evidence.original_visual_facts(){
+  if !root.starts_with("reviewed-elysium-voice:")||!s.evidence.roots().any(|r|r==root)||facts.len()!=2{continue;}
+  let mut observation=None;let mut recognition=None;
+  for f in facts{
+   if f.atom.negative||!f.valid.contains(s.time)||f.sources.as_slice()!=[root]||f.atom.arguments.len()!=2||f.atom.arguments[0]!=root{continue;}
+   let body=&f.atom.arguments[1];
+   if f.atom.predicate=="preview_reviewed_foreground_pcm_capture_receipt"&&f.epistemic==Epistemic::Observed&&
+      body["actualForegroundPcmCaptureReceipt"]["actualPcm16LittleEndianSha256"]==pcm&&body["actualForegroundPcmCaptureReceipt"]["microphoneClosureConfirmed"]==true&&body["durableAudioOrConversationRetentionAuthorized"]==false{observation=Some(f);}
+   if f.atom.predicate=="preview_reviewed_native_speech_candidate_receipt"&&f.epistemic==Epistemic::Hypothesis&&
+      body["actualNativeUtteranceSource"]==source&&body["actualRecognitionCandidateTextSha256"]==text_sha&&body["actualRecognitionCandidateText"].as_str().is_some_and(|t|hash(t)==text_sha)&&
+      body["actualAcceptedNativeRecognitionDispatch"]==true&&body["speechRecognitionTruthOrGeneralCompetenceEstablished"]==false&&body["additionalExecutionAuthorized"]==false{recognition=Some(f);}
+  }
+  if let (Some(a),Some(b))=(observation,recognition){
+   let refs=[a,b].into_iter().map(|f|Some(json!({"sourceRoot":root,"sourceFactId":f.id,"sourceFactDigest":asterion_store::persistence::hash(&serde_json::to_vec(f).ok()?)}))).collect::<Option<Vec<_>>>()?;
+   matches.push((root.to_owned(),b.atom.arguments[1]["actualRecognitionCandidateText"].as_str()?.to_owned(),refs));
+  }
+ }
+ if matches.len()==1{matches.pop()}else{None}
+}
+
 fn one_signature<'a>(rows:&'a Value,pin:&str,context_current:bool)->Option<&'a Value>{
- let row=rows.as_array()?.iter().find(|r|r["candidateSha256"]==pin&&r["complete"]==true&&(context_current||r["actualContextRootCount"]==0&&r["actualContextRoleMeaningComplete"]==false))?;
+ let row=rows.as_array()?.iter().find(|r|r["candidateSha256"]==pin&&r["complete"]==true&&(context_current||r["actualContextRoleMeaningComplete"]==false))?;
  let [only]=row["actualStructuralMeaningSignatures"].as_array()?.as_slice()else{return None;};Some(only)
 }
 fn material(a:&Value,b:&Value)->bool{
@@ -98,6 +123,8 @@ pub(super) fn clarify(s:&Interaction,signature:&Value,answer:&str,c:&AtomicBool)
  if live["actualOrdinaryAcousticSourceEphemeral"]!=true||live["actualCurrentOriginalSource"]!=s.source||
     live["actualFinalRecognitionCandidateSha256"]!=hash(&s.text)||live["actualRecognitionLocaleCandidate"]!=s.language||!hex(&live["actualOriginalPcmSha256"]){return None;}
  let accepted=live["actualFinalRecognitionCandidateSha256"].as_str()?;
+ let (voice_root,voice_text,voice_refs)=reviewed_voice(s,&s.source,live["actualOriginalPcmSha256"].as_str()?,accepted)?;
+ if voice_text!=s.text{return None;}
  let comparison=&live["actualFinalContextualAcousticAlternatives"];let same_context=comparison["actualComparisonContextStillIdentical"]==true;
  let rows=&comparison["actualExaminedAlternativeMeanings"];
  if one_signature(rows,accepted,same_context)?!=signature{return None;}
@@ -126,9 +153,10 @@ pub(super) fn clarify(s:&Interaction,signature:&Value,answer:&str,c:&AtomicBool)
  let original_answer=hash(answer);let final_answer=hash(&format!("{answer}\n\n{prompt}"));
  let receipt=json!({"schema":"asterion.control.native-same-acoustic-path-meaning-clarification/1","actualOriginalUtteranceSource":s.source,
   "actualOriginalPcmSha256":live["actualOriginalPcmSha256"],"actualAcceptedCandidateSha256":accepted,"actualOtherConditionalCandidateSha256":proof["actualOtherConditionalCandidateSha256"],
+  "actualReviewedVoiceSourceRoot":voice_root,"actualExactReviewedVoiceSourceFactReferences":voice_refs,"actualOriginalSourcePacketLease":s.evidence.source_packet_lease(),"actualOriginalNativeModelRevision":s.model["revision"],"actualOriginalLanguageInput":super::super::live_acoustic_context::original_comparison_language(s),"actualOriginalAcceptedUtteranceByteLength":s.text.len(),
   "actualSameOriginalRetainedAcousticAlternativeIndex":proof["actualSameOriginalRetainedAcousticAlternativeIndex"],"actualCommonOriginalTokenOrdinalInterval":proof["actualCommonOriginalTokenOrdinalInterval"],"actualCommonConditionalAnalysisSampleInterval":proof["actualCommonConditionalAnalysisSampleInterval"],
   "actualAcceptedMeaningSignature":signature,"actualOtherConditionalMeaningSignature":alternative,"actualObservedDistinctAlternativeMeaningCount":alternative_meanings.len(),
-  "actualAcceptedDifferenceSha256":proof["actualAcceptedDifferenceSha256"],"actualOtherDifferenceSha256":proof["actualOtherDifferenceSha256"],
+  "actualAcceptedDifferenceSpan":proof["actualAcceptedDifferenceSpan"],"actualOtherDifferenceSpan":proof["actualOtherDifferenceSpan"],"actualAcceptedDifferenceSha256":proof["actualAcceptedDifferenceSha256"],"actualOtherDifferenceSha256":proof["actualOtherDifferenceSha256"],
   "actualOriginalCoreAnswerSha256":original_answer,"actualClarificationTextSha256":hash(&prompt),"actualFinalAnswerSha256":final_answer,
   "actualClarificationLanguage":s.language,"actualCompleteSemanticReadingsCompared":true,"actualExactComparisonContextStillIdentical":same_context,"actualExhaustiveAcousticAlternativesEstablished":false,
   "actualPriorAcceptedTranscriptAnswerPreserved":true,"otherCandidateAdmittedAsOwnerIntent":false,"actualOwnerCorrectionRequiredForDifferentMeaning":true,"newCaptureOrExternalExecutionAuthorized":false});

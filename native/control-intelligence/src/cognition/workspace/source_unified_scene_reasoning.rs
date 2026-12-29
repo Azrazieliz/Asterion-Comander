@@ -31,8 +31,17 @@ const VERSION:&str="asterion.control.native-source-scene-reasoning-cursor/1";
 
 fn norm(v:&str)->String{token(v).join("_")}
 fn source_base_semantic_dependency_index(seeds:&BTreeMap<String,(Fact,Value)>)->Value{
- json!(seeds.iter().filter_map(|(id,(fact,w))|{let c=&w["actualCanonicalSceneWitness"];let h=c["actualSourceSemanticHypothesisId"].as_str();let parent=c["actualOriginalConditionalSourcePremiseId"].as_str().filter(|_|c["actualExactOriginalSourceProjectionAliasPremise"]==true);if h.is_none()&&parent.is_none(){return None;}let all=&c["actualRequiredSelectedCurrentSemanticCompositionPremises"];let any=&c["actualConditionalIndependentSourceSchemaPrediction"]["actualCurrentSourceAnchoringSemanticHypothesisAlternatives"];
-  Some(json!({"actualExactConditionalSourceBaseId":id,"actualExactNativeSourceBaseAtom":fact.atom,"actualOriginalSemanticHypothesisId":h,"actualExactSameProjectionOriginalBaseId":parent,"actualRequiredAllOriginalSemanticPremises":all.as_array().cloned().unwrap_or_default(),"actualRequiredAnyOriginalSemanticAnchor":any.as_array().cloned().unwrap_or_default(),"actualOriginalSourceSeedProofDigest":fingerprint(w)}))
+ json!(seeds.iter().filter_map(|(id,(fact,w))|{let c=&w["actualCanonicalSceneWitness"];let h=c["actualSourceSemanticHypothesisId"].as_str();let parent=c["actualOriginalConditionalSourcePremiseId"].as_str().filter(|_|c["actualExactOriginalSourceProjectionAliasPremise"]==true);
+  // A separately acquired conditional context-rule base depends on its
+  // *current* original antecedent atoms and selected source hypotheses,
+  // not on the raw learned class/predicate label. Cross-scope proof
+  // witnesses preserve the same exact nested rule contract.
+  let context=c.get("actualOriginalSourceRevisionSensitiveContextRule").unwrap_or(c);
+  let atoms=if context["conditionalNativeRelationConceptPremiseQualified"]==true{context["actualCurrentSourceContextRuleRequiredAtoms"].as_array().into_iter().flatten().filter_map(|v|serde_json::from_value::<Atom>(v.clone()).ok()).filter(|a|a.validate(true).is_ok()).collect::<Vec<_>>()}else{vec![]};
+  let required=if context["conditionalNativeRelationConceptPremiseQualified"]==true{context["actualCurrentSourceContextRuleSemanticHypothesisIds"].as_array().into_iter().flatten().filter_map(Value::as_str).collect::<Vec<_>>()}else{vec![]};
+  if h.is_none()&&parent.is_none()&&atoms.is_empty()&&required.is_empty(){return None;}let all=&c["actualRequiredSelectedCurrentSemanticCompositionPremises"];let any=&c["actualConditionalIndependentSourceSchemaPrediction"]["actualCurrentSourceAnchoringSemanticHypothesisAlternatives"];
+  Some(json!({"actualExactConditionalSourceBaseId":id,"actualExactNativeSourceBaseAtom":fact.atom,"actualOriginalSemanticHypothesisId":h,"actualExactSameProjectionOriginalBaseId":parent,"actualRequiredAllOriginalSemanticPremises":all.as_array().cloned().unwrap_or_default(),"actualRequiredAnyOriginalSemanticAnchor":any.as_array().cloned().unwrap_or_default(),
+  "actualRequiredCurrentOriginalSourceRuleAntecedentAtoms":atoms,"actualRequiredCurrentOriginalSourceRuleSemanticHypothesisIds":required,"actualOriginalSourceSeedProofDigest":fingerprint(w)}))
  }).collect::<Vec<_>>())
 }
 fn roots(refs:&[SourceRef])->Vec<String>{refs.iter().map(|r|match r{SourceRef::OriginalFact{source_root,..}|SourceRef::SelectedArtifactSpan{source_root,..}=>source_root.clone()}).collect::<BTreeSet<_>>().into_iter().collect()}

@@ -16,6 +16,38 @@ fn hash(text:&str)->String{asterion_store::persistence::hash(text.as_bytes())}
 fn seal_digest(v:&Value)->Result<String,String>{let mut body=v.clone();if let Some(row)=body.as_object_mut(){row.remove("digest");}digest("control.workspace.meaning-context",&body)}
 fn seal(mut v:Value)->Result<Value,String>{v["digest"]=json!(seal_digest(&v)?);Ok(v)}
 fn valid(v:&Value,schema:&str)->bool{v["schema"]==schema&&v["digest"].as_str()==seal_digest(v).ok().as_deref()}
+fn transient_owner(source:&str)->bool{source.strip_prefix("transient:").is_some_and(|id|id.len()==64&&id.bytes().all(|c|c.is_ascii_hexdigit()))}
+/// Same common semantic graph, but only inside the actual authenticated
+/// foreground Elysium packet lease. Never change registered_utterance:
+/// durable learning, owner authority and persistent memory remain separate.
+pub(super) fn ephemeral_elysium_context(s:&Interaction)->Option<&str>{
+ if !transient_owner(&s.source){return None;}
+ s.evidence.source_packet_lease().filter(|v|v.starts_with("elysium-screen:"))
+}
+/// For independently validated original owner graph pins only. A transient
+/// reference is eligible exclusively within the currently active graph lease.
+pub(super) fn contextual_owner_source(s:&Interaction,source:&str)->bool{
+ if ephemeral_elysium_context(s).is_some(){transient_owner(source)}else{registered_utterance(source)}
+}
+fn record_scope_current(s:&Interaction,row:&Value)->bool{
+ let graph=&row["graph"];let owners=graph["sources"].as_object().into_iter().flatten().filter(|(_,r)|r["modality"]=="owner-utterance").filter_map(|(_,r)|r["root"].as_str()).collect::<Vec<_>>();
+ if let Some(lease)=row["actualEphemeralElysiumSourcePacketLease"].as_str(){
+  if row["actualEphemeralElysiumContextOnly"]!=true||!lease.starts_with("elysium-screen:")||!evidence::packet_scope_current(lease)||owners.iter().any(|r|!transient_owner(r)){return false;}
+  if ephemeral_elysium_context(s)==Some(lease){return true;}
+  // Prefix observers can read the original graph only while the host's
+  // exact allowed source roots and original native packet lease remain live.
+  // This route is an isolated, read-only acoustic projection, not admission.
+  return s.source.starts_with("acoustic-preview:")&&!s.acoustic_context_preview_roots.is_empty()&&
+   graph["sources"].as_object().into_iter().flatten().filter_map(|(_,r)|r["root"].as_str()).all(|r|s.acoustic_context_preview_roots.contains(r));
+ }
+ // Never admit a lease-local owner graph to the durable context path, or
+ // import a persistent conversation into an Elysium foreground lease.
+ ephemeral_elysium_context(s).is_none()&&!owners.iter().any(|r|transient_owner(r))
+}
+fn seal_context(s:&Interaction,mut row:Value)->Result<Value,String>{
+ if let Some(lease)=ephemeral_elysium_context(s){row["actualEphemeralElysiumSourcePacketLease"]=json!(lease);row["actualEphemeralElysiumContextOnly"]=json!(true);}
+ seal(row)
+}
 fn semantic_position(s:&Interaction)->u64{
  let row=&s.discourse[CONTEXT];let prior=row["lastSemanticTurnPosition"].as_u64().unwrap_or(0);
  if row["lastOriginalOwnerSource"]==s.source&&prior>0{prior}else{prior.saturating_add(1)}
@@ -418,6 +450,17 @@ fn build_current(s:&Interaction)->Result<(MeaningGraph,Vec<String>),String>{
  }
  let admission=if structural_only{Admission::StructuralAlternative}else if roots.len()>1{Admission::CompetingCompleteReading}else{Admission::IndependentlyAdmitted};
  for r in &roots{graph.admit_alternative(r.clone(),pin.clone(),input_digest.clone(),admission.clone(),semantic_position(s),original_span(s))?;}
+ // Explicit selection of an actually displayed acoustic contrast is an
+ // ordinary inherited read-only meaning, not a new independent full
+ // utterance. Preserve all exact owner, acoustic and display dependencies.
+ if s.meaning["actualNativeAcousticCorrection"].is_object(){
+  let prior=retained(s)?.ok_or("E_SOURCE: displayed acoustic question no longer retained")?;
+  let (_,original_pins)=super::live_ordinary_voice_source::validated_displayed_correction(s,&prior)?.ok_or("E_SCOPE: displayed acoustic correction not validated")?;
+  let mut dependencies=original_pins.into_iter().map(|p|graph.add_source(p)).collect::<Result<BTreeSet<_>,_>>()?;
+  dependencies.insert(pin.clone());
+  for root in &roots{graph.require_source_dependencies(root,&dependencies)?;}
+ }
+
  // Independent parser readings remain distinct alternatives; only actual
  // acquired compositional meanings enter, not scored token hypotheses.
  let mut alternatives=BTreeMap::<String,Value>::new();for row in s.interpretations.as_array().into_iter().flatten(){
@@ -435,20 +478,20 @@ fn build_current(s:&Interaction)->Result<(MeaningGraph,Vec<String>),String>{
  graph.validate()?;Ok((graph,roots))
 }
 fn validate_current_context_template(s:&Interaction)->Result<(),String>{
- if s.meaning["actualSourceContextTemplate"]["schema"]=="asterion.control.exact-contextual-meaning-template/1"{let prior=retained(s)?.ok_or("E_SOURCE: inherited contextual meaning graph not retained")?;if dialogue::contextual_template_dependencies(s,&prior)?.is_none(){return Err("E_SOURCE: exact inherited contextual meaning not validated".into());}}Ok(())
+ if s.meaning["actualSourceContextTemplate"]["schema"]=="asterion.control.exact-contextual-meaning-template/1"{let prior=retained(s)?.ok_or("E_SOURCE: inherited contextual meaning graph not retained")?;if dialogue::contextual_template_dependencies(s,&prior)?.is_none(){return Err("E_SOURCE: exact inherited contextual meaning not validated".into());}}if s.meaning["actualNativeAcousticCorrection"].is_object(){let prior=retained(s)?.ok_or("E_SOURCE: original displayed acoustic question not retained")?;if super::live_ordinary_voice_source::validated_displayed_correction(s,&prior)?.is_none(){return Err("E_SOURCE: exact explicit acoustic correction not validated".into());}}Ok(())
 }
 pub(super) fn admit(s:&mut Interaction)->Result<bool,String>{
  validate_current_context_template(s)?;
- if !registered_utterance(&s.source)||s.meaning.is_null()&&(s.objective_analysis["originalObjective"]!=s.text||s.objective_analysis["meaningEstablished"]!=false){return Ok(false);}
+ if !contextual_owner_source(s,&s.source)||s.meaning.is_null()&&(s.objective_analysis["originalObjective"]!=s.text||s.objective_analysis["meaningEstablished"]!=false){return Ok(false);}
  let identity=meaning_digest(s)?;let current=&s.discourse[CURRENT];
- if valid(current,CURRENT_SCHEMA)&&current["originalUtteranceSource"]==s.source&&current["originalMeaningDigest"]==identity{return Ok(true);}
+ if valid(current,CURRENT_SCHEMA)&&record_scope_current(s,current)&&current["originalUtteranceSource"]==s.source&&current["originalMeaningDigest"]==identity{return Ok(true);}
  let (graph,roots)=match build_current(s){Ok(v)=>v,Err(e)if e.starts_with("E_RESOURCE")=>{s.discourse["nativeMeaningResourceDeferred"]=json!({"originalSource":s.source,"originalMeaningDigest":identity,"serializedGraphGrant":graph_budget(s),"detail":e,"renewableResourceBudget":true});return Ok(false);},Err(e)=>return Err(e)};
- if roots.is_empty(){return Ok(false);}let record=seal(json!({"schema":CURRENT_SCHEMA,"originalUtteranceSource":s.source,"originalUtteranceSha256":hash(&s.text),"originalMeaningDigest":identity,"actualPrimaryRoots":roots,"graph":graph,"externalEffectsAuthorized":false}))?;
+ if roots.is_empty(){return Ok(false);}let record=seal_context(s,json!({"schema":CURRENT_SCHEMA,"originalUtteranceSource":s.source,"originalUtteranceSha256":hash(&s.text),"originalMeaningDigest":identity,"actualPrimaryRoots":roots,"graph":graph,"externalEffectsAuthorized":false}))?;
  if !serialized_extent(&record).is_ok_and(|n|n<=graph_budget(s)){s.discourse["nativeMeaningResourceDeferred"]=json!({"originalSource":s.source,"originalMeaningDigest":identity,"serializedGraphGrant":graph_budget(s),"detail":"complete current semantic receipt requires larger allocation","renewableResourceBudget":true});return Ok(false);}
- if let Some(d)=s.discourse.as_object_mut(){d.remove("nativeMeaningResourceDeferred");}s.discourse[CURRENT]=record;let _=super::goal_learning_profile::retain_current_accepted_meaning(s)?;Ok(true)
+ if let Some(d)=s.discourse.as_object_mut(){d.remove("nativeMeaningResourceDeferred");}s.discourse[CURRENT]=record;if registered_utterance(&s.source){let _=super::goal_learning_profile::retain_current_accepted_meaning(s)?;}Ok(true)
 }
 fn current(s:&Interaction)->Result<Option<(MeaningGraph,Vec<String>)>,String>{
- let row=&s.discourse[CURRENT];if !valid(row,CURRENT_SCHEMA)||row["originalUtteranceSource"]!=s.source||row["originalUtteranceSha256"]!=hash(&s.text)||row["originalMeaningDigest"]!=meaning_digest(s)?{return Ok(None);}
+ let row=&s.discourse[CURRENT];if !valid(row,CURRENT_SCHEMA)||!record_scope_current(s,row)||row["originalUtteranceSource"]!=s.source||row["originalUtteranceSha256"]!=hash(&s.text)||row["originalMeaningDigest"]!=meaning_digest(s)?{return Ok(None);}
  let mut graph:MeaningGraph=decode(&row["graph"],"current native typed meaning graph")?;graph.validate()?;graph.set_resource_budget(graph_budget(s))?;let roots=decode::<Vec<String>>(&row["actualPrimaryRoots"],"native current meaning roots")?;
  if roots.is_empty()||roots.iter().any(|r|!graph.expressions.contains_key(r)){return Ok(None);}Ok(Some((graph,roots)))
 }
@@ -1064,7 +1107,7 @@ fn add_engineering_graph(s:&Interaction,g:&mut MeaningGraph,owner:&str,graph:&Va
  Ok(())
 }
 pub(super) fn retained(s:&Interaction)->Result<Option<MeaningGraph>,String>{
- let row=&s.discourse[CONTEXT];if !valid(row,RETAINED_SCHEMA){return Ok(None);}let graph:MeaningGraph=decode(&row["graph"],"retained native semantic meaning context")?;graph.validate()?;Ok(Some(graph))
+ let row=&s.discourse[CONTEXT];if !valid(row,RETAINED_SCHEMA)||!record_scope_current(s,row){return Ok(None);}let graph:MeaningGraph=decode(&row["graph"],"retained native semantic meaning context")?;graph.validate()?;Ok(Some(graph))
 }
 fn link_owner_definition_revision(s:&Interaction,g:&mut MeaningGraph)->Result<(),String>{
  let record=&s.meaning["ownerLexicalMeaning"];if !dialogue::validated_owner_definition(s,record){return Ok(());}
@@ -1093,18 +1136,30 @@ fn link_native_context_template(s:&Interaction,g:&mut MeaningGraph,current_roots
  }
  Ok(())
 }
+/// Retain the explicit owner correction as an actual common graph relation
+/// to the prior question, qualified by both original owner utterances and
+/// the exact observed clarification. It is not a correction of a world fact.
+fn link_native_acoustic_correction(s:&Interaction,g:&mut MeaningGraph,current_roots:&BTreeSet<String>)->Result<(),String>{
+ if !s.meaning["actualNativeAcousticCorrection"].is_object(){return Ok(());}
+ let (prior,original_pins)=super::live_ordinary_voice_source::validated_displayed_correction(s,g)?.ok_or("E_SOURCE: exact original displayed acoustic clarification withdrawn")?;
+ let mut dependencies=original_pins.into_iter().map(|p|g.add_source(p)).collect::<Result<BTreeSet<_>,_>>()?;
+ let owner_roots=current_roots.iter().filter_map(|root|{let row=g.expressions.get(root)?;if !matches!(row.expression,Expression::Speech{..}){return None;}let pin=row.source_pins.iter().find(|p|g.sources.get(*p).is_some_and(|p|p.modality==Modality::OwnerUtterance&&p.root==s.source))?;Some((root.clone(),pin.clone()))}).collect::<Vec<_>>();
+ if owner_roots.is_empty(){return Err("E_SOURCE: explicit current owner selected acoustic question not retained".into());}
+ for(root,owner)in owner_roots{dependencies.insert(owner);g.require_source_dependencies(&root,&dependencies)?;g.link(&root,&prior,ContextLinkKind::ExplicitCorrection,dependencies.clone())?;}
+ Ok(())
+}
 fn next_context(s:&Interaction,current:MeaningGraph)->Result<(MeaningGraph,Vec<Value>,BTreeSet<String>),String>{
  let mut graph=retained(s)?.unwrap_or_default();let mut current_roots=current.alternatives.iter().map(|r|r.expression.clone()).collect::<BTreeSet<_>>();
- let evicted=graph.merge_resource_scoped(&current,graph_budget(s).saturating_sub(4096))?;match link_native_context_template(s,&mut graph,&current_roots){Ok(())=>{},Err(e)if e.starts_with("E_SOURCE")&&!evicted.is_empty()&&s.meaning["actualSourceContextTemplate"]["schema"]=="asterion.control.exact-contextual-meaning-template/1"=>return Err("E_RESOURCE: inherited contextual source dependency could not be retained within the current meaning graph grant".into()),Err(e)=>return Err(e)}match link_owner_definition_revision(s,&mut graph){Ok(())=>{},Err(e)if e.starts_with("E_RESOURCE")=>{},Err(e)=>return Err(e)}current_roots.extend(s.discourse[CONTEXT]["optionalAdjacencyDeferredRoots"].as_array().into_iter().flatten().filter_map(Value::as_str).filter(|v|graph.expressions.contains_key(*v)).map(str::to_owned));let deferred=graph.relate_current(&current_roots)?;graph.validate()?;Ok((graph,evicted,deferred))
+ let evicted=graph.merge_resource_scoped(&current,graph_budget(s).saturating_sub(4096))?;match link_native_context_template(s,&mut graph,&current_roots){Ok(())=>{},Err(e)if e.starts_with("E_SOURCE")&&!evicted.is_empty()&&s.meaning["actualSourceContextTemplate"]["schema"]=="asterion.control.exact-contextual-meaning-template/1"=>return Err("E_RESOURCE: inherited contextual source dependency could not be retained within the current meaning graph grant".into()),Err(e)=>return Err(e)}match link_native_acoustic_correction(s,&mut graph,&current_roots){Ok(())=>{},Err(e)if e.starts_with("E_SOURCE")&&!evicted.is_empty()=>return Err("E_RESOURCE: original displayed acoustic clarification dependency could not be retained within the current meaning graph grant".into()),Err(e)=>return Err(e)}match link_owner_definition_revision(s,&mut graph){Ok(())=>{},Err(e)if e.starts_with("E_RESOURCE")=>{},Err(e)=>return Err(e)}current_roots.extend(s.discourse[CONTEXT]["optionalAdjacencyDeferredRoots"].as_array().into_iter().flatten().filter_map(Value::as_str).filter(|v|graph.expressions.contains_key(*v)).map(str::to_owned));let deferred=graph.relate_current(&current_roots)?;graph.validate()?;Ok((graph,evicted,deferred))
 }
 /// Terminal acquisition includes actual native answer proof, original
 /// document semantic receipts and exact measured/perceptual source terms.
 /// No observer recomputes the original parse or proof; missing semantics
 /// remain original scope alternatives.
 pub(super) fn observe(s:&mut Interaction,grant:&Value,c:&AtomicBool){
- if !matches!(s.phase.as_str(),"done"|"blocked"|"awaiting-action")||!registered_utterance(&s.source){return;}
+ if !matches!(s.phase.as_str(),"done"|"blocked"|"awaiting-action")||!contextual_owner_source(s,&s.source){return;}
  let rule_cursor=&s.answers["actualNativeUnifiedVisualScene"]["actualCanonicalMeaningGraphProof"]["actualNativeSourceRuleRetentionCursor"];
- if !c.load(Ordering::Acquire)&&valid(rule_cursor,"asterion.control.source-rule-bank-observation/1")&&rule_cursor["originalSource"]==s.source&&rule_cursor["originalUtteranceSha256"]==hash(&s.text)&&rule_cursor["previousBankDigest"]==s.discourse[SOURCE_RULE_BANK]["digest"]&&rule_cursor["externalEffectsAuthorized"]==false&&MeaningGraph::validate_source_rule_bank(&rule_cursor["bank"]).is_ok()&&serialized_extent(&rule_cursor["bank"]).is_ok_and(|bytes|bytes.saturating_mul(2)<=graph_budget(s)/4){
+ if registered_utterance(&s.source)&&!c.load(Ordering::Acquire)&&valid(rule_cursor,"asterion.control.source-rule-bank-observation/1")&&rule_cursor["originalSource"]==s.source&&rule_cursor["originalUtteranceSha256"]==hash(&s.text)&&rule_cursor["previousBankDigest"]==s.discourse[SOURCE_RULE_BANK]["digest"]&&rule_cursor["externalEffectsAuthorized"]==false&&MeaningGraph::validate_source_rule_bank(&rule_cursor["bank"]).is_ok()&&serialized_extent(&rule_cursor["bank"]).is_ok_and(|bytes|bytes.saturating_mul(2)<=graph_budget(s)/4){
   s.discourse[SOURCE_RULE_BANK]=rule_cursor["bank"].clone();
  }
  let result=(||->Result<Option<Value>,String>{
@@ -1132,16 +1187,16 @@ pub(super) fn observe(s:&mut Interaction,grant:&Value,c:&AtomicBool){
   let(graph,evicted,deferred)=next_context(s,current)?;let mut pending=s.discourse[CONTEXT]["activeContextDeferredSources"].as_array().cloned().unwrap_or_default();for row in evicted{if !pending.contains(&row){pending.push(row);}}
   let live_roots=graph.sources.values().map(|p|p.root.as_str()).collect::<BTreeSet<_>>();pending.retain(|r|!r["originalSource"]["root"].as_str().is_some_and(|x|live_roots.contains(x)));
   let deferred_turns=pending.iter().filter_map(|r|r["turnPosition"].as_u64()).collect::<BTreeSet<_>>();
-  let record=seal(json!({"schema":RETAINED_SCHEMA,"graph":graph,"activeContextDeferredTurnPositions":deferred_turns,"activeContextDeferredSources":pending,"optionalAdjacencyDeferred":deferred.len(),"optionalAdjacencyDeferredRoots":deferred,"optionalSourceAcquisitionDeferred":deferred_modalities,"renewableResourceBudget":true,"lastOriginalOwnerSource":s.source,"lastSemanticTurnPosition":semantic_position(s),"actualKnowledgeRevisionAtObservation":s.knowledge.revision,"externalEffectsAuthorized":false}))?;
+  let record=seal_context(s,json!({"schema":RETAINED_SCHEMA,"graph":graph,"activeContextDeferredTurnPositions":deferred_turns,"activeContextDeferredSources":pending,"optionalAdjacencyDeferred":deferred.len(),"optionalAdjacencyDeferredRoots":deferred,"optionalSourceAcquisitionDeferred":deferred_modalities,"renewableResourceBudget":true,"lastOriginalOwnerSource":s.source,"lastSemanticTurnPosition":semantic_position(s),"actualKnowledgeRevisionAtObservation":s.knowledge.revision,"externalEffectsAuthorized":false}))?;
   if !serialized_extent(&record).is_ok_and(|n|n<=graph_budget(s)&&n.saturating_mul(8)<=memory){return Ok(None);}
   Ok(Some(record))
  })();
  match result{Ok(Some(record))=>{let graph=&record["graph"];if s.answers.is_object(){s.answers["nativeMeaningContextReceipt"]=json!({"actualRetainedMeaningGraphDigest":record["digest"],"actualTermCount":graph["terms"].as_object().map_or(0,|v|v.len()),"actualScopedExpressionCount":graph["expressions"].as_object().map_or(0,|v|v.len()),"actualOriginalAlternativeCount":graph["alternatives"].as_array().map_or(0,Vec::len),"activeContextDeferredTurnPositions":record["activeContextDeferredTurnPositions"],"optionalAdjacencyDeferred":record["optionalAdjacencyDeferred"],"optionalSourceAcquisitionDeferred":record["optionalSourceAcquisitionDeferred"],"nativeProofEnginePreserved":true,"externalEffectsAuthorized":false});}s.discourse[CONTEXT]=record;},Ok(None)=>{},Err(detail)=>{if s.answers.is_object(){s.answers["nativeMeaningContextAdmissionGap"]=json!({"detail":detail,"ordinaryNativeAnswerPreserved":true});}}}
- let _=super::goal_learning_profile::retain_current_accepted_meaning(s);
+ if registered_utterance(&s.source){let _=super::goal_learning_profile::retain_current_accepted_meaning(s);}
  if let Some(o)=s.discourse.as_object_mut(){o.remove(CURRENT);}
 }
-pub(super) fn roots(s:&Interaction)->BTreeSet<String>{let mut out=BTreeSet::new();for field in [CONTEXT,CURRENT]{out.extend(s.discourse[field]["activeContextDeferredSources"].as_array().into_iter().flatten().filter_map(|v|v["originalSource"]["root"].as_str().map(str::to_owned)));let graph=&s.discourse[field]["graph"];out.extend(graph["sources"].as_object().into_iter().flatten().filter_map(|(_,p)|p["root"].as_str().map(str::to_owned)));for (_,node) in graph["expressions"].as_object().into_iter().flatten(){out.extend(node["proofReferences"].as_array().into_iter().flatten().flat_map(|r|r["sourceRoots"].as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_owned)));}}out}
-fn surviving_graph(s:&Interaction,removed:&BTreeSet<String>)->Value{let Some(graph)=retained(s).ok().flatten()else{return Value::Null;};let Ok(graph)=graph.surviving(removed)else{return Value::Null;};if graph.alternatives.is_empty(){return Value::Null;}let deferred=s.discourse[CONTEXT]["activeContextDeferredSources"].as_array().into_iter().flatten().filter(|r|!r["originalSource"]["root"].as_str().is_some_and(|v|removed.contains(v))).cloned().collect::<Vec<_>>();let position=graph.alternatives.iter().map(|a|a.turn_position).max().unwrap_or(0);let source=graph.alternatives.iter().filter(|a|a.turn_position==position).filter_map(|a|graph.sources.get(&a.original_source_pin)).find(|p|p.modality==Modality::OwnerUtterance).map(|p|p.root.clone());seal(json!({"schema":RETAINED_SCHEMA,"graph":graph,"lastOriginalOwnerSource":source,"lastSemanticTurnPosition":position,"actualKnowledgeRevisionAtObservation":s.knowledge.revision,"originalSourceRetractionApplied":true,"activeContextDeferredSources":deferred,"externalEffectsAuthorized":false})).unwrap_or_default()}
+pub(super) fn roots(s:&Interaction)->BTreeSet<String>{let mut out=BTreeSet::new();for field in [CONTEXT,CURRENT]{let row=&s.discourse[field];if !record_scope_current(s,row){continue;}out.extend(s.discourse[field]["activeContextDeferredSources"].as_array().into_iter().flatten().filter_map(|v|v["originalSource"]["root"].as_str().map(str::to_owned)));let graph=&s.discourse[field]["graph"];out.extend(graph["sources"].as_object().into_iter().flatten().filter_map(|(_,p)|p["root"].as_str().map(str::to_owned)));for (_,node) in graph["expressions"].as_object().into_iter().flatten(){out.extend(node["proofReferences"].as_array().into_iter().flatten().flat_map(|r|r["sourceRoots"].as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_owned)));}}out}
+fn surviving_graph(s:&Interaction,removed:&BTreeSet<String>)->Value{let Some(graph)=retained(s).ok().flatten()else{return Value::Null;};let Ok(graph)=graph.surviving(removed)else{return Value::Null;};if graph.alternatives.is_empty(){return Value::Null;}let deferred=s.discourse[CONTEXT]["activeContextDeferredSources"].as_array().into_iter().flatten().filter(|r|!r["originalSource"]["root"].as_str().is_some_and(|v|removed.contains(v))).cloned().collect::<Vec<_>>();let position=graph.alternatives.iter().map(|a|a.turn_position).max().unwrap_or(0);let source=graph.alternatives.iter().filter(|a|a.turn_position==position).filter_map(|a|graph.sources.get(&a.original_source_pin)).find(|p|p.modality==Modality::OwnerUtterance).map(|p|p.root.clone());seal_context(s,json!({"schema":RETAINED_SCHEMA,"graph":graph,"lastOriginalOwnerSource":source,"lastSemanticTurnPosition":position,"actualKnowledgeRevisionAtObservation":s.knowledge.revision,"originalSourceRetractionApplied":true,"activeContextDeferredSources":deferred,"externalEffectsAuthorized":false})).unwrap_or_default()}
 
 pub(super) fn surviving(s:&Interaction,removed:&BTreeSet<String>)->Value{
  let graph=surviving_graph(s,removed);
@@ -1176,8 +1231,9 @@ pub(super) fn typed_query(s:&Interaction,m:&Value)->Result<Option<(Vec<Atom>,Vec
 /// and proposition reference resolution. Source attribution and original
 /// time survive even if later evidence changes; the new question rechecks
 /// the actual live belief rather than repeating the historical answer.
-pub(super) fn proposition_groups(s:&Interaction)->Vec<Value>{
- let Some(graph)=retained(s).ok().flatten()else{return vec![];};let mut rows=vec![];
+pub(super) fn proposition_groups(s:&Interaction)->Vec<Value>{let Some(graph)=retained(s).ok().flatten()else{return vec![];};proposition_groups_from_graph(s,&graph)}
+pub(super) fn proposition_groups_from_graph(s:&Interaction,graph:&MeaningGraph)->Vec<Value>{
+ let mut rows=vec![];
  let mut alternatives=graph.alternatives.iter().filter(|a|graph.sources.get(&a.original_source_pin).is_some_and(|p|p.modality==Modality::OwnerUtterance)).collect::<Vec<_>>();alternatives.sort_by_key(|a|std::cmp::Reverse(a.turn_position));
  for alternative in alternatives{
   let Some(pin)=graph.sources.get(&alternative.original_source_pin)else{continue;};let Some([a,b])=pin.original_byte_span else{continue;};
@@ -1202,7 +1258,8 @@ pub(super) fn proposition_groups(s:&Interaction)->Vec<Value>{
  rows
 }
 pub(super) fn proposition_group_available(s:&Interaction,group:&Value)->bool{proposition_groups(s).contains(group)}
-pub(super) fn source_order(s:&Interaction)->Vec<String>{let Some(graph)=retained(s).ok().flatten()else{return vec![];};let mut rows=graph.alternatives.iter().filter_map(|a|{let p=graph.sources.get(&a.original_source_pin)?;(p.modality==Modality::OwnerUtterance).then_some((a.turn_position,p.root.clone()))}).collect::<Vec<_>>();rows.sort_by_key(|(i,_)|std::cmp::Reverse(*i));let mut seen=BTreeSet::new();rows.into_iter().filter_map(|(_,r)|if seen.insert(r.clone()){Some(r)}else{None}).collect()}
+pub(super) fn source_order(s:&Interaction)->Vec<String>{let Some(graph)=retained(s).ok().flatten()else{return vec![];};source_order_from_graph(&graph)}
+pub(super) fn source_order_from_graph(graph:&MeaningGraph)->Vec<String>{let mut rows=graph.alternatives.iter().filter_map(|a|{let p=graph.sources.get(&a.original_source_pin)?;(p.modality==Modality::OwnerUtterance).then_some((a.turn_position,p.root.clone()))}).collect::<Vec<_>>();rows.sort_by_key(|(i,_)|std::cmp::Reverse(*i));let mut seen=BTreeSet::new();rows.into_iter().filter_map(|(_,r)|if seen.insert(r.clone()){Some(r)}else{None}).collect()}
 pub(super) fn accepted_hypothetical(s:&mut Interaction)->Result<Option<Value>,String>{
  let Some((g,roots))=ensure_current(s)?else{return Ok(None);};let [root]=roots.as_slice()else{return Ok(None);};let Some(n)=g.expressions.get(root)else{return Ok(None);};let Expression::Speech{content,..}=&n.expression else{return Ok(None);};let Some(n)=g.expressions.get(content)else{return Ok(None);};
  let Expression::Hypothetical{assumptions,retract,query,replace_opposites,query_excluded,..}=&n.expression else{return Ok(None);};
