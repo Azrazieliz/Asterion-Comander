@@ -326,6 +326,41 @@ pub fn learn(model:&StructureModel,language_model:&Value,observations:&[Value],m
     }
     let exact=selected.iter().all(|row|row["exact"]==true);bank.independent_selection=json!({"results":selected,"exactWithinSuppliedObservations":exact,"selectionParametersUpdated":false,"generalUnderstandingQualified":false,"activationAuthorized":false});bank.revision=hash(&serde_json::to_vec(&bank).map_err(|e|e.to_string())?);Ok(bank)
 }
+/// Instantiate an acquired native read-only semantic construction from a
+/// completely transported grammatical role inventory. Original foreign role
+/// values remain original values, not substituted source text. The caller
+/// must independently establish lexical meaning and review the exact role
+/// mapping. This routine verifies only structural completeness, including
+/// original query operator and every literal/variable-bearing role.
+pub fn instantiate_transported_read_only_frame(frame:&Frame,predicate:&Value,mapped_roles:&BTreeMap<String,Value>,original_operator:&Value)->Result<Option<Value>>{
+ let act=original_operator["act"].as_str().unwrap_or("");if !matches!(act,"query"|"count-query"|"alternative-query")||frame.template["act"]!=act||!frame.question{return Ok(None);}
+ if frame.polarity!=original_operator["negative"].as_bool().unwrap_or(false)||!frame.template.as_object().is_some_and(|o|o.keys().all(|k|matches!(k.as_str(),"act"|"atoms"|"coordination"|"excludedBinding"))){return Ok(None);}
+ if !frame.template["coordination"].is_null()&&frame.template["coordination"]!="conjunction"||frame.template["excludedBinding"]!=original_operator["excludedBinding"]{return Ok(None);}
+ let mut meaning=frame.template.clone();let mut consumed=BTreeSet::<String>::new();let mut bindings=Vec::<Value>::new();let mut predicate_slots=0;
+ for slot in &frame.slots{
+  let (key,value)=if slot.path.is_empty(){if slot.category!="utterance"||!slot.pointer.starts_with("/atoms/")||!slot.pointer.ends_with("/predicate"){return Ok(None);}predicate_slots+=1;("$predicate".to_owned(),predicate.clone())}
+   else{let key=if slot.path.len()==1&&slot.path[0].direction=="down"{slot.path[0].relation.clone()}else{slot.path.iter().map(|edge|format!("{}:{}",edge.direction,edge.relation)).collect::<Vec<_>>().join("/")};let Some(value)=mapped_roles.get(&key)else{return Ok(None);};if !consumed.insert(key.clone()){return Ok(None);} (key,value.clone())};
+  if value_type(&value)!=slot.original_type{return Ok(None);}let Some(place)=meaning.pointer_mut(&slot.pointer)else{return Ok(None);};*place=value.clone();bindings.push(json!({"actualAcquiredSemanticPointer":slot.pointer,"actualExactTransportedRole":key,"actualTransportedRoleValue":value,"actualOriginalFrameDependencyPath":slot.path}));
+ }
+ if predicate_slots!=1{return Ok(None);}
+ fn variables(v:&Value,out:&mut BTreeSet<String>){match v{Value::Object(o)=>{if o.len()==1&&o.get("var").and_then(Value::as_str).is_some(){if let Some(name)=o.get("var").and_then(Value::as_str){out.insert(name.into());}}else{for v in o.values(){variables(v,out);}}},Value::Array(a)=>for v in a{variables(v,out);},_=>{}}}
+ fn substitute(v:&mut Value,old:&str,new:&Value){match v{Value::Object(o)=>{if o.len()==1&&o.get("var").and_then(Value::as_str)==Some(old){*v=new.clone();}else{for v in o.values_mut(){substitute(v,old,new);}}},Value::Array(a)=>for v in a{substitute(v,old,new);},_=>{}}}
+ let residual=mapped_roles.iter().filter(|(k,_)|!consumed.contains(*k)).collect::<Vec<_>>();let mut acquired_vars=BTreeSet::new();variables(&meaning,&mut acquired_vars);
+ if !residual.is_empty(){
+  // Literal interrogative variables are semantic operators rather than
+  // ordinary lexical slots. An independent one-to-one mapping can bind
+  // the single unfilled role. Multiple unaligned operator identities
+  // must be learned, never matched by convenient array order.
+  let [entry]=residual.as_slice()else{return Ok(None);};let (key,value)=*entry;let Some(var)=acquired_vars.iter().next().filter(|_|acquired_vars.len()==1)else{return Ok(None);};if value.as_object().is_none_or(|o|o.len()!=1||!o.get("var").is_some_and(Value::is_string))||!frame.functional_witnesses.iter().any(|(relation,_)|relation==key){return Ok(None);}substitute(&mut meaning,var,value);consumed.insert((*key).clone());bindings.push(json!({"actualAcquiredSemanticQueryVariable":var,"actualExactTransportedRole":key,"actualTransportedRoleValue":value}));
+ }else if !acquired_vars.is_empty(){return Ok(None);}
+ if consumed.len()!=mapped_roles.len(){return Ok(None);}let Some(atoms)=meaning["atoms"].as_array().filter(|v|!v.is_empty())else{return Ok(None);};
+ // One original Boolean negation cannot be distributed across a newly
+ // invented conjunction without a source scope proof.
+ if frame.polarity&&atoms.len()!=1{return Ok(None);}
+ if atoms.iter().any(|a|!a["predicate"].is_string()||!a["arguments"].is_array()||a["negative"]!=frame.polarity){return Ok(None);}
+ Ok(Some(json!({"schema":"asterion.control.transported-acquired-semantic-frame/1","meaning":meaning,"actualAcquiredFrameIdentity":frame.id,"actualRoleBindings":bindings,"actualOriginalRoleInventoryCompletelyRepresented":true,"actualOriginalQueryOperatorPreserved":true,"actualSourceFrameRoots":frame.source_roots,"actualSourceFrameWorks":frame.source_works,"actualForeignOriginalSourceTextNotReconstructed":true,"actualSemanticIdentityIndependentlyEstablished":false,"externalEffectsAuthorized":false})))
+}
+
 pub fn validate_bank(model:&StructureModel,bank:&Bank)->Result<()>{
     if bank.schema!="asterion.control.dependency-semantic-frame-bank/1"||bank.structure_revision!=model.revision{return Err("E_SCOPE: structural semantic model changed".into());}
     let mut unsealed=bank.clone();unsealed.revision.clear();let actual=hash(&serde_json::to_vec(&unsealed).map_err(|e|e.to_string())?);

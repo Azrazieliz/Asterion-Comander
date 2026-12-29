@@ -7,6 +7,7 @@
 #[path="goal_relational_application_contract.rs"] pub(in crate::cognition) mod relational_application_contract;
 #[path="selective_competence.rs"]pub(in crate::cognition) mod selective_competence;
 #[path="executable_case_identity.rs"]pub(in crate::cognition) mod executable_case_identity;
+#[path="representation_case_identity.rs"]pub(in crate::cognition) mod representation_case_identity;
 #[path="executable_scope_learning.rs"]pub(in crate::cognition) mod executable_scope_learning;
 #[path="executable_experience.rs"]pub(in crate::cognition) mod executable_experience;
 #[path="experience_role_transfer.rs"]pub(in crate::cognition) mod experience_role_transfer;

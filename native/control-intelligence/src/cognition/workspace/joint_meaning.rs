@@ -3,6 +3,8 @@
 //! Never represent confirmation as independent original surface replay,
 //! acquired competence, or new fact authority.
 use super::*;
+mod transported_frame;
+pub(super) fn transported_frame_proposals(s:&Interaction,source:&BTreeMap<String,Value>,program:&Value,target_lemma:&str,lexical:&Value,operator:&Value,grant:&Value,c:&AtomicBool)->Result<Vec<Value>,String>{transported_frame::proposals(s,source,program,target_lemma,lexical,operator,grant,c)}
 const FIELD:&str="pendingSourceSemanticHypothesis";
 const SCHEMA:&str="asterion.control.source-semantic-clarification/1";
 /// Retain owner-authored source and distinct confirmation as source

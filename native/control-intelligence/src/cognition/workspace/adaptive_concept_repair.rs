@@ -6,6 +6,7 @@ use super::principle_proof_plans::{Source,Step,cell,collect,hash,sealed,words,le
 #[path="adaptive_concept_repair/representation_evolution.rs"]mod representation_evolution;
 pub(in crate::cognition::workspace) fn retract_representation_history(history:&mut Vec<Value>,removed:&BTreeSet<String>){representation_evolution::retract_history(history,removed)}
 pub(in crate::cognition::workspace) fn retained_representation_profiles(record:&Value)->Vec<Value>{representation_evolution::retained_qualified_profiles(record)}
+pub(in crate::cognition::workspace) fn retained_representation_case_witnesses(record:&Value)->Vec<Value>{representation_evolution::retained_exact_case_witnesses(record)}
 const SCHEMA:&str="asterion.control.actual-concept-repair-witness/1";
 fn category(v:&Value)->&'static str{match v{Value::String(_)=>"string",Value::Number(_)=>"number",Value::Bool(_)=>"boolean",Value::Object(_)=>"record",Value::Array(_)=>"collection",_=>"null"}}
 fn overlap(a:&str,b:&str)->bool{a==b||a.strip_prefix(b).is_some_and(|s|s.starts_with('/'))||b.strip_prefix(a).is_some_and(|s|s.starts_with('/'))}

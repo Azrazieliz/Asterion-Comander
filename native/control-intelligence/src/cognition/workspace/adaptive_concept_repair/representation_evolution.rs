@@ -56,8 +56,8 @@ fn primary_scope(src:&Source,step:&Step)->Value{let mut b=source_scope(src,step)
 fn gap(src:&Source,step:&Step,p:&search::Problem,state:&str)->Value{
  json!({"originalSourceIdentity":source_key(src),"sourceId":src.id,"sourceScopeDigest":src.scope,"predecessorRuleDigest":step.rule,"actualIncumbentConflictingContextGroups":p.conflict_groups,"actualOriginalObservedOutcomeRows":p.known,"actualMissingOriginalOutcomeRows":p.missing,"actualMissingIncumbentCoordinateObservation":p.observation_gap,"actualIndistinguishableContradictoryOriginalRows":p.indistinguishable,"actualGapClassification":state,"originalSourcePins":src.pins,"actualWorldOutcomeEstablished":false,"externalEffectsAuthorized":false})
 }
-fn compact(assessment:&Value)->Value{
- let mut v=assessment.clone();v.as_object_mut().unwrap().remove("currentConditionalRepairedInferences");v
+fn compact(assessment:&Value,include_exact_cases:bool)->Value{
+ let mut v=assessment.clone();let object=v.as_object_mut().unwrap();object.remove("currentConditionalRepairedInferences");if !include_exact_cases{object.remove("actualExactContextRepresentationCaseComparisons");}v
 }
 fn candidate_id(step:&Step,spec:&Value)->String{hash(&json!([step.rule,spec]).to_string())}
 /// The exact independent fitting cohort selects one representation from
@@ -88,12 +88,23 @@ fn held_class(e:&Value)->&'static str{if e["candidateQualifiedOnCurrentOriginalS
 fn held_compare(state:&mut Value,src:&Source,step:&Step,problem:&search::Problem,work:&mut u64,memory:u64,c:&AtomicBool)->Result<bool,String>{
  let frozen=state["frozenRepresentations"].as_array().cloned().unwrap_or_default();let earlier=state["heldObservations"].as_array().cloned().unwrap_or_default();let mut all_done=true;
  for(i,candidate)in frozen.iter().enumerate(){stop(c)?;if *work==0{all_done=false;break;}if !valid(candidate,FROZEN){continue;}let b=&candidate["body"];let fit_pins=strings(&b["actualFitSourceContentPins"]);let fit_roots=strings(&b["actualFitSourceRoots"]);
-  if !fit_pins.is_disjoint(&src.pins)||fit_roots.contains(&src.id)||earlier.iter().any(|w|same(w,src)&&w["body"]["candidateDigest"]==b["candidateDigest"]){continue;}
+  if !fit_pins.is_disjoint(&src.pins)||fit_roots.contains(&src.id)||earlier.iter().any(|w|same(w,src)&&w["body"]["candidateDigest"]==b["candidateDigest"]&&w["body"]["actualCurrentComparison"]["actualExactContextResolutionCaseCoverageComplete"]==true&&w["body"]["actualCurrentComparison"]["actualExactContextRepresentationCaseComparisons"].is_array()){continue;}
   let selected=match search::instantiate(src,problem,&b["specification"],work,memory,c){Ok(Some(v))=>v,Ok(None)=>continue,Err(e)if e.starts_with("E_RESOURCE")=>{all_done=false;break;},Err(e)=>return Err(e)};
-  let assessment_work=(src.rows.len()as u64).saturating_mul((step.input.len()+selected.len()+1)as u64).saturating_mul(4);if assessment_work>*work{all_done=false;break;}*work-=assessment_work;
-  let assessment=search::assessment(src,step,problem,&selected);
+  let assessment_work=(src.rows.len()as u64).saturating_mul((step.input.len()+selected.len()+1)as u64).saturating_mul(4).saturating_add((src.rows.len()as u64).saturating_mul(src.rows.len()as u64).saturating_mul(2));if assessment_work>*work{all_done=false;break;}*work-=assessment_work;
+  let assessment=search::assessment(src,step,problem,&selected,b["candidateDigest"].as_str());
   let historical=earlier.iter().any(|r|overlap(r,src)&&frozen[..i].iter().any(|prior|prior["body"]["candidateDigest"]==r["body"]["candidateDigest"]));
-  let mut body=primary_scope(src,step);body["schema"]=json!(HELD);body["candidateDigest"]=b["candidateDigest"].clone();body["actualFrozenRepresentationDigest"]=candidate["digest"].clone();body["actualIndependentHeldComparisonMode"]=json!(if historical{"historical-regression-only"}else{"fresh-source-disjoint"});body["actualCurrentComparison"]=compact(&assessment);body["actualIndependentObservedRepresentationOutcome"]=json!(held_class(&assessment));body["actualRoleInstantiationUsedOutcomeLabels"]=json!(false);body["actualFrozenSpecificationUnchanged"]=json!(true);
+  let old_mode=earlier.iter().find(|r|same(r,src)&&r["body"]["candidateDigest"]==b["candidateDigest"]).and_then(|r|r["body"]["actualIndependentHeldComparisonMode"].as_str());
+  let mode=old_mode.unwrap_or(if historical{"historical-regression-only"}else{"fresh-source-disjoint"});
+  let historical_receipts=if mode=="historical-regression-only"{state["heldObservations"].as_array().into_iter().flatten().filter(|r|same(r,src)&&r["body"]["candidateDigest"]!=b["candidateDigest"]&&frozen[..i].iter().any(|prior|prior["body"]["candidateDigest"]==r["body"]["candidateDigest"])).map(|r|r["digest"].clone()).collect::<Vec<_>>()}else{Vec::new()};
+  let old_observation=earlier.iter().find(|r|same(r,src)&&r["body"]["candidateDigest"]==b["candidateDigest"]);
+  let mut prior_candidate_pins=fit_pins.clone();let mut prior_candidate_roots=fit_roots.clone();let mut prior_baseline_pins=step.history.clone();let mut prior_baseline_roots=step.roots.clone();
+  for old in earlier.iter().filter(|r|!same(r,src)){let old_pins=pins(old);prior_baseline_pins.extend(old_pins.iter().cloned());if let Some(root)=old["body"]["originalSourceId"].as_str(){prior_baseline_roots.insert(root.into());}
+   if old["body"]["candidateDigest"]==b["candidateDigest"]{prior_candidate_pins.extend(old_pins);if let Some(root)=old["body"]["originalSourceId"].as_str(){prior_candidate_roots.insert(root.into());}}
+  }
+  if let Some(old)=old_observation.filter(|r|r["body"]["actualPriorCandidateAssessmentContentPins"].is_array()&&r["body"]["actualPriorBaselineAssessmentContentPins"].is_array()){
+   prior_candidate_pins=strings(&old["body"]["actualPriorCandidateAssessmentContentPins"]);prior_candidate_roots=strings(&old["body"]["actualPriorCandidateAssessmentSourceRoots"]);prior_baseline_pins=strings(&old["body"]["actualPriorBaselineAssessmentContentPins"]);prior_baseline_roots=strings(&old["body"]["actualPriorBaselineAssessmentSourceRoots"]);
+  }
+  let mut body=primary_scope(src,step);body["schema"]=json!(HELD);body["candidateDigest"]=b["candidateDigest"].clone();body["actualFrozenRepresentationDigest"]=candidate["digest"].clone();body["actualIndependentHeldComparisonMode"]=json!(mode);body["actualHistoricalPriorSourceComparisonDigests"]=json!(historical_receipts);body["actualPriorCandidateAssessmentContentPins"]=json!(prior_candidate_pins);body["actualPriorCandidateAssessmentSourceRoots"]=json!(prior_candidate_roots);body["actualPriorBaselineAssessmentContentPins"]=json!(prior_baseline_pins);body["actualPriorBaselineAssessmentSourceRoots"]=json!(prior_baseline_roots);body["actualOriginalIncumbentMechanismArtifactIdentity"]=json!(crate::cognition::experience_kernel::representation_case_identity::baseline_artifact(&step.rule));body["actualOriginalIncumbentSourcePins"]=json!(step.history);body["actualCurrentComparison"]=compact(&assessment,true);body["actualIndependentObservedRepresentationOutcome"]=json!(held_class(&assessment));body["actualRoleInstantiationUsedOutcomeLabels"]=json!(false);body["actualFrozenSpecificationUnchanged"]=json!(true);
   put_source_record(state,"heldObservations",seal(body));
  }
  Ok(all_done)
@@ -119,19 +130,44 @@ fn qualification(state:&Value,candidate:&Value,exclude:Option<&Source>)->Option<
 fn refresh_active(state:&mut Value){
  let candidates=state["frozenRepresentations"].as_array().cloned().unwrap_or_default();
  let old_id=state["activeQualifiedCandidateDigest"].as_str().map(str::to_owned);
+ let basis=hash(&json!([candidates.iter().map(|r|&r["digest"]).collect::<Vec<_>>(),state["heldObservations"].as_array().into_iter().flatten().map(|r|&r["digest"]).collect::<Vec<_>>()]).to_string());
+ let cached=&state["actualCommonContextRepresentationCompetition"];
+ if !sealed(cached)||cached["body"]["actualExactRepresentationComparisonInventoryDigest"]!=basis{
+  let current=seal(state.clone());let rows=retained_exact_case_witnesses(&current);
+  let graph=crate::cognition::experience_kernel::selective_competence::context_representation_competition(&rows);
+  let body=json!({"schema":"asterion.control.common-representation-cumulative-competition/1","actualExactRepresentationComparisonInventoryDigest":basis,"actualCommonCumulativeGraphDigest":hash(&graph.to_string()),"actualIndependentlyEstablishedDominanceComparisons":graph["actualPairedCrossContextComparisons"].as_array().into_iter().flatten().filter(|r|r["actualObservedCrossContextBehavioralDominance"]==true&&r["actualFullPreviouslyValidatedSuccessCoveragePreserved"]==true).cloned().collect::<Vec<_>>(),"actualRecoverablePredecessorProposals":graph["actualRecoverablePredecessorProposals"],"actualGlobalReplacementAuthorityGranted":false,"historicalValuesRetained":false,"externalEffectsAuthorized":false});
+  state["actualCommonContextRepresentationCompetition"]=seal(body);
+ }
+ let common=state["actualCommonContextRepresentationCompetition"]["body"]["actualIndependentlyEstablishedDominanceComparisons"].as_array().cloned().unwrap_or_default();
+ if state["actualMostRecentCommonCumulativeSuccessorComparison"].is_object()&&!common.iter().any(|r|r==&state["actualMostRecentCommonCumulativeSuccessorComparison"]){state["actualMostRecentCommonCumulativeSuccessorComparison"]=Value::Null;}
  if let Some(old)=old_id{
   let Some(prior)=candidates.iter().find(|r|r["body"]["candidateDigest"]==old)else{return;};let prior_held=state["heldObservations"].as_array().into_iter().flatten().filter(|r|valid(r,HELD)&&r["body"]["candidateDigest"]==old).collect::<Vec<_>>();
   let old_success=prior_held.iter().filter(|r|r["body"]["actualIndependentObservedRepresentationOutcome"]=="pass").map(|r|r["body"]["originalSourceIdentity"].as_str().unwrap_or("")).collect::<BTreeSet<_>>();
-  let challenger=candidates.iter().rev().filter(|r|r["body"]["candidateDigest"]!=old).find(|r|qualification(state,r,None).is_some()&&valid(r,FROZEN)&&r["body"]["actualFrozenFitWitnesses"].as_array().into_iter().flatten().any(|w|!strings(&w["originalSourceContentPins"]).is_subset(&strings(&prior["body"]["actualFitSourceContentPins"]))));
-  if let Some(challenger)=challenger{let id=&challenger["body"]["candidateDigest"];let now=state["heldObservations"].as_array().into_iter().flatten().filter(|r|valid(r,HELD)&&r["body"]["candidateDigest"]==*id).collect::<Vec<_>>();
+  let mut successors=Vec::new();
+  for challenger in candidates.iter().filter(|r|r["body"]["candidateDigest"]!=old){
+   if qualification(state,challenger,None).is_none()||!valid(challenger,FROZEN){continue;}
+   let id=&challenger["body"]["candidateDigest"];let now=state["heldObservations"].as_array().into_iter().flatten().filter(|r|valid(r,HELD)&&r["body"]["candidateDigest"]==*id).collect::<Vec<_>>();
+   // Older aggregate success scopes remain protected until their exact
+   // original case witnesses have been reopened; the shared graph may
+   // never silently discard earlier known success because it is legacy.
    let preserved=old_success.iter().all(|scope|now.iter().any(|r|r["body"]["originalSourceIdentity"]==*scope&&r["body"]["actualIndependentObservedRepresentationOutcome"]=="pass"));
-   let gain=prior_held.iter().filter(|r|r["body"]["actualIndependentObservedRepresentationOutcome"]=="counterexample").any(|old|now.iter().any(|r|r["body"]["originalSourceIdentity"]==old["body"]["originalSourceIdentity"]&&r["body"]["actualIndependentObservedRepresentationOutcome"]=="pass"&&r["body"]["actualIndependentHeldComparisonMode"]=="fresh-source-disjoint"));
-   if preserved&&gain{state["recoverablePredecessorCandidateDigest"]=json!(old);state["activeQualifiedCandidateDigest"]=id.clone();}
+   let comparison=common.iter().find(|r|r["candidateArtifact"]==*id&&r["incumbentArtifact"]==old&&r["actualNewIndependentSourceGainCasePins"].as_array().is_some_and(|a|!a.is_empty()));
+   let new_fit=challenger["body"]["actualFrozenFitWitnesses"].as_array().into_iter().flatten().any(|w|!strings(&w["originalSourceContentPins"]).is_subset(&strings(&prior["body"]["actualFitSourceContentPins"])));
+   if preserved&&new_fit{if let Some(comparison)=comparison{successors.push((id.clone(),comparison.clone()));}}
   }
- }else if let Some(first)=candidates.iter().find(|r|qualification(state,r,None).is_some()){state["activeQualifiedCandidateDigest"]=first["body"]["candidateDigest"].clone();}
+  let maximal=successors.iter().filter(|(candidate,_)|!successors.iter().any(|(other,_)|other!=candidate&&common.iter().any(|r|r["candidateArtifact"]==*other&&r["incumbentArtifact"]==*candidate))).collect::<Vec<_>>();
+  if let [(id,comparison)]=maximal.as_slice(){state["recoverablePredecessorCandidateDigest"]=json!(old);state["activeQualifiedCandidateDigest"]=id.clone();state["actualMostRecentCommonCumulativeSuccessorComparison"]=comparison.clone();}
+ }else{
+  let qualified=candidates.iter().filter(|r|qualification(state,r,None).is_some()).collect::<Vec<_>>();
+  // Without an incumbent, a source-qualified original candidate can be
+  // used. Do not rank incomparable independently useful representations
+  // by a lexical tie or by raw evidence volume.
+  let undominated=qualified.iter().filter(|r|!qualified.iter().any(|other|other["body"]["candidateDigest"]!=r["body"]["candidateDigest"]&&common.iter().any(|c|c["candidateArtifact"]==other["body"]["candidateDigest"]&&c["incumbentArtifact"]==r["body"]["candidateDigest"]))).collect::<Vec<_>>();
+  if let [first]=undominated.as_slice(){state["activeQualifiedCandidateDigest"]=first["body"]["candidateDigest"].clone();}
+ }
 }
 fn preferred(state:&Value,src:&Source)->Option<(Value,Value)>{
- for key in ["activeQualifiedCandidateDigest","recoverablePredecessorCandidateDigest"]{let id=&state[key];if id.is_null(){continue;}if let Some(candidate)=state["frozenRepresentations"].as_array().into_iter().flatten().find(|r|r["body"]["candidateDigest"]==*id){if let Some(q)=qualification(state,candidate,Some(src)){return Some((candidate.clone(),q));}}}None
+ for key in ["activeQualifiedCandidateDigest","recoverablePredecessorCandidateDigest"]{let id=&state[key];if id.is_null(){continue;}if let Some(candidate)=state["frozenRepresentations"].as_array().into_iter().flatten().find(|r|r["body"]["candidateDigest"]==*id){if let Some(mut q)=qualification(state,candidate,Some(src)){q["actualCurrentCommonCumulativeCompetitionDigest"]=state["actualCommonContextRepresentationCompetition"]["digest"].clone();q["actualMostRecentCommonCumulativeSuccessorComparison"]=state["actualMostRecentCommonCumulativeSuccessorComparison"].clone();return Some((candidate.clone(),q));}}}None
 }
 pub(super) fn evaluate(s:&mut Interaction,sources:&BTreeMap<String,(Source,Vec<Step>)>,history:&mut Vec<Value>,grant:&Value,c:&AtomicBool)->Result<(Vec<Value>,Vec<Value>,bool),String>{
  let allocation=grant["work"].as_u64().unwrap_or(10000)/3;let mut work=allocation;let memory=grant["memoryBytes"].as_u64().unwrap_or(64<<20)/4;let mut reports=Vec::new();let mut diagnostics=Vec::new();let mut complete=true;
@@ -155,8 +191,8 @@ pub(super) fn evaluate(s:&mut Interaction,sources:&BTreeMap<String,(Source,Vec<S
      let Some(spec)=search::specification(src,&problem,selected)else{work-=cost;at+=1;continue;};let mut remaining=work.saturating_sub(cost);
      let unique=match search::instantiate(src,&problem,&spec,&mut remaining,memory,c){Ok(Some(v))=>v==*selected,Ok(None)=>false,Err(e)if e.starts_with("E_RESOURCE")=>{work=remaining;break;},Err(e)=>return Err(e)};
      work=remaining;at+=1;if !unique{continue;}
-     let assessment=search::assessment(src,step,&problem,selected);
-     if assessment["candidateQualifiedOnCurrentOriginalSource"]==true{candidates.push(json!({"candidateDigest":candidate_id(step,&spec),"specification":spec,"actualFitComparison":compact(&assessment)}));}
+     let assessment=search::assessment(src,step,&problem,selected,None);
+     if assessment["candidateQualifiedOnCurrentOriginalSource"]==true{candidates.push(json!({"candidateDigest":candidate_id(step,&spec),"specification":spec,"actualFitComparison":compact(&assessment,false)}));}
     }
     if at==found.solutions.len(){candidates.sort_by_key(Value::to_string);candidates.dedup();let mut body=primary_scope(src,step);body["schema"]=json!(FIT);body["actualFitConflictSearchComplete"]=json!(true);body["actualFitInventedRepresentations"]=json!(candidates);body["actualOriginalConflictGroupCount"]=json!(problem.conflict_groups);put_source_record(&mut state,"fitObservations",seal(body));state["fitFrontiers"].as_array_mut().unwrap().retain(|r|!same(r,src));freeze_candidate(&mut state,step);}else{complete=false;pending["actualFitAssessmentAt"]=json!(at);pending["actualCompletedFitCandidateComparisons"]=json!(candidates);put_source_record(&mut state,"fitFrontiers",seal(pending));}
    }else{complete=false;pending["actualResourceBlocker"]=found.blocker;put_source_record(&mut state,"fitFrontiers",seal(pending));}
@@ -164,7 +200,7 @@ pub(super) fn evaluate(s:&mut Interaction,sources:&BTreeMap<String,(Source,Vec<S
   refresh_active(&mut state);
   if let Some((candidate,qualification))=preferred(&state,src){
    match search::instantiate(src,&problem,&candidate["body"]["specification"],&mut work,memory,c){
-    Ok(Some(selected))=>{let cost=(src.rows.len()as u64).saturating_mul((selected.len()+step.input.len()+1)as u64).saturating_mul(4);if cost<=work{work-=cost;let current=search::assessment(src,step,&problem,&selected);if current["actualCurrentConditionalSourceRowsCompletelySupported"]==true{
+    Ok(Some(selected))=>{let cost=(src.rows.len()as u64).saturating_mul((selected.len()+step.input.len()+1)as u64).saturating_mul(4);if cost<=work{work-=cost;let current=search::assessment(src,step,&problem,&selected,None);if current["actualCurrentConditionalSourceRowsCompletelySupported"]==true{
      reports.push(json!({"sourceId":src.id,"sourceScopeDigest":src.scope,"currentSourceCollectionPointer":src.path,"originalCurrentSourcePins":src.pins,"candidateQualification":qualification,"currentCandidateComparison":current,"uniquelyPreferredOnFitEvidence":true,"actualInventedMultiCoordinateRepresentation":true,"actualCurrentSourceExcludedFromPriorQualification":true}));
     }}else{complete=false;}},
     Ok(None)=>{},Err(e)if e.starts_with("E_RESOURCE")=>complete=false,Err(e)=>return Err(e),
@@ -202,4 +238,41 @@ pub(in crate::cognition::workspace) fn retained_qualified_profiles(record:&Value
   result.push(json!({"actualRetainedRepresentationStateDigest":record["digest"],"actualContraryRepresentationComparison":row,"candidateDigest":candidate["body"]["candidateDigest"],"actualInventedRepresentation":candidate["body"]["specification"],"recoverablePredecessorRuleDigest":candidate["body"]["predecessorRuleDigest"],"actualAllQualificationContentPins":content,"sourceDependencies":deps}));
  }
  result
+}
+
+/// Expose exact original native comparisons from both the invented and
+/// original context-resolution mechanisms. These use the same masked
+/// original case identity and retain independent vs historical replay
+/// dispositions separately; source values never enter the common ledger.
+pub(in crate::cognition::workspace) fn retained_exact_case_profiles(record:&Value)->Vec<Value>{
+ use crate::cognition::experience_kernel::representation_case_identity as identity;
+ if !valid(record,STATE){return vec![];}let b=&record["body"];let mut result=Vec::new();
+ for row in b["heldObservations"].as_array().into_iter().flatten().filter(|r|valid(r,HELD)){
+  let rb=&row["body"];let Some(candidate)=b["frozenRepresentations"].as_array().into_iter().flatten().find(|r|valid(r,FROZEN)&&r["body"]["candidateDigest"]==rb["candidateDigest"]&&r["digest"]==rb["actualFrozenRepresentationDigest"])else{continue;};
+  let c=&candidate["body"];let held=pins(row);if held.is_empty(){continue;}
+  let historical=rb["actualIndependentHeldComparisonMode"]=="historical-regression-only";if !historical&&rb["actualIndependentHeldComparisonMode"]!="fresh-source-disjoint"{continue;}
+  let Some(cases)=rb["actualCurrentComparison"]["actualExactContextRepresentationCaseComparisons"].as_array().filter(|r|!r.is_empty())else{continue;};
+  let baseline=identity::baseline_artifact(c["predecessorRuleDigest"].as_str().unwrap_or(""));
+  if rb["actualOriginalIncumbentMechanismArtifactIdentity"]!=baseline{continue;}
+  for (artifact,field,fit,role) in [(c["candidateDigest"].as_str().unwrap_or(""),"actualInventedContextResolutionBehavior",strings(&c["actualFitSourceContentPins"]),"invented-context-representation"),(baseline.as_str(),"actualIncumbentContextResolutionBehavior",strings(&rb["actualOriginalIncumbentSourcePins"]),"original-context-resolution-procedure")]{
+   if fit.is_empty()||!fit.is_disjoint(&held){continue;}let mut exact=Vec::new();for case in cases{let row=json!({"actualExactContextRepresentationCase":case["actualExactContextRepresentationCase"],"actualContextResolutionBehavior":case[field]});
+    if identity::verified_pin(&row,artifact,&fit,&held).is_some(){exact.push(row);}
+   }
+   if exact.is_empty(){continue;}
+   let mut deps=roots(row);if role=="invented-context-representation"{deps.extend(roots(candidate));}let content=fit.union(&held).cloned().collect::<BTreeSet<_>>();
+   let (prior_content,prior_roots)=if role=="invented-context-representation"{(&rb["actualPriorCandidateAssessmentContentPins"],&rb["actualPriorCandidateAssessmentSourceRoots"])}else{(&rb["actualPriorBaselineAssessmentContentPins"],&rb["actualPriorBaselineAssessmentSourceRoots"])};
+   let prior_pins=strings(prior_content);let prior_source_roots=strings(prior_roots);let cohort_fresh=!historical&&fit.is_subset(&prior_pins)&&!prior_source_roots.is_empty()&&prior_pins.is_disjoint(&held)&&rb["originalSourceId"].as_str().is_some_and(|root|!prior_source_roots.contains(root));
+   let mut shards=Vec::<Vec<Value>>::new();let mut shard=Vec::new();let mut bytes=0usize;for comparison in exact{let cost=comparison.to_string().len();if !shard.is_empty()&&bytes.saturating_add(cost)>32*1024{shards.push(std::mem::take(&mut shard));bytes=0;}bytes=bytes.saturating_add(cost);shard.push(comparison);}if !shard.is_empty(){shards.push(shard);}
+   for (ordinal,exact) in shards.into_iter().enumerate(){let receipt_body=json!({"schema":"asterion.control.actual-native-context-representation-case-receipt/1","actualOriginalRepresentationHeldObservationDigest":row["digest"],"actualExactFrozenRepresentationDigest":candidate["digest"],"actualOriginalRepresentationContract":c["predecessorRuleDigest"],"actualMechanismArtifactIdentity":artifact,"actualMechanismRole":role,"constructionContentPins":fit,"independentHeldContentPins":held,"actualIndependentHeldComparisonMode":rb["actualIndependentHeldComparisonMode"],"actualHistoricalCoverageComparisonOnly":historical,"actualHistoricalRetentionIsIndependentGain":false,"actualHistoricalPriorSourceComparisonDigests":rb["actualHistoricalPriorSourceComparisonDigests"],"actualCompactIndependentContextRepresentationCases":exact,"actualSourceComparisonShardOrdinal":ordinal,"actualCurrentSourceCohortIdentity":rb["originalSourceIdentity"],"actualPriorMechanismAssessmentContentPins":prior_content,"actualPriorMechanismAssessmentSourceRoots":prior_roots,"actualCurrentSourceCohortWasFreshToMechanism":cohort_fresh,"actualRoleInstantiationUsedOutcomeLabels":false,"actualOriginalComparisonReceiptIsCandidateSelfReport":false,"historicalValuesRetained":false,"externalEffectsAuthorized":false});
+   let receipt=seal(receipt_body);result.push(json!({"artifactIdentity":artifact,"actualOriginalRepresentationContract":c["predecessorRuleDigest"],"actualMechanismRole":role,"actualMechanismComparisonReceipt":receipt,"actualComparisonDigest":receipt["digest"],"constructionContentPins":fit,"independentHeldContentPins":held,"actualAllQualificationContentPins":content,"sourceDependencies":deps,"actualHistoricalCoverageComparisonOnly":historical,"actualIndependentHeldComparisonMode":rb["actualIndependentHeldComparisonMode"],"actualHistoricalPriorSourceComparisonDigests":rb["actualHistoricalPriorSourceComparisonDigests"],"actualOriginalRepresentationHeldObservationDigest":row["digest"],"actualOriginalComparisonReceiptIsCandidateSelfReport":false,"actualRoleInstantiationUsedOutcomeLabels":false,"actualHistoricalRetentionIsIndependentGain":false}));}
+  }
+ }
+ result
+}
+
+pub(in crate::cognition::workspace) fn retained_exact_case_witnesses(record:&Value)->Vec<Value>{
+ let mut out=Vec::new();for profile in retained_exact_case_profiles(record){let Some(id)=profile["artifactIdentity"].as_str().filter(|v|v.len()==64&&v.bytes().all(|b|b.is_ascii_hexdigit()))else{continue;};
+  let family=json!({"kind":"native-context-representation","predecessorRuleDigest":profile["actualOriginalRepresentationContract"]});let source_roots=strings(&profile["sourceDependencies"]);let content=strings(&profile["actualAllQualificationContentPins"]);let historical=profile["actualHistoricalCoverageComparisonOnly"]==true;
+  if let Some(w)=crate::cognition::experience_kernel::source_experience_witness(&family,id,&family,&source_roots,&content,&profile,if historical{"historically-replayed-context-representation-case-coverage"}else{"independently-compared-context-representation-cases"},!historical,"native-context-representation-case-comparison"){out.push(w);}
+ }out
 }

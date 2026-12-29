@@ -110,19 +110,31 @@ pub(super) fn instantiate(src:&Source,problem:&Problem,spec:&Value,work:&mut u64
 /// Execute the invented equality-key representation over original current
 /// source rows. It is an executable relation, not a stored answer: every
 /// target observation is excluded from its own peer set.
-pub(super) fn assessment(src:&Source,step:&Step,problem:&Problem,selected:&BTreeSet<usize>)->Value{
+pub(super) fn assessment(src:&Source,step:&Step,problem:&Problem,selected:&BTreeSet<usize>,exact_candidate:Option<&str>)->Value{
  let mut roles=step.input.clone();roles.extend(selected.iter().map(|i|problem.columns[*i].path.clone()));
  type Peers=BTreeMap<String,BTreeMap<String,Vec<usize>>>;
  let index=|paths:&[String]|->Peers{let mut result=Peers::new();for(i,row)in src.rows.iter().enumerate(){let(Some(key),Some(value))=(key(row,paths),cell(row,&step.output))else{continue;};result.entry(key).or_default().entry(value.to_string()).or_default().push(i);}result};
- let prediction=|index:&Peers,key:&str,i:usize|->Option<(Value,Vec<usize>)>{let candidates=index.get(key)?.iter().filter_map(|(v,ids)|{let rows=ids.iter().copied().filter(|n|*n!=i).collect::<Vec<_>>();(!rows.is_empty()).then_some((v,rows))}).collect::<Vec<_>>();let [(v,rows)]=candidates.as_slice()else{return None;};Some((serde_json::from_str(v).ok()?,rows.clone()))};
- let base=index(&step.input);let revised=index(&roles);let mut compared=0;let mut repaired=0;let mut preserved=0;let mut regressed=0;let mut unresolved=0;let mut variants=BTreeSet::new();let mut proof=Vec::new();let mut inferences=Vec::new();
- for(i,row)in src.rows.iter().enumerate(){let(Some(old),Some(new))=(key(row,&step.input),key(row,&roles))else{continue;};let before=prediction(&base,&old,i);let after=prediction(&revised,&new,i);
+ let prediction=|index:&Peers,key:&str,i:usize|->(Option<(Value,Vec<usize>)>,Vec<Value>){
+  let candidates=index.get(key).into_iter().flatten().filter_map(|(v,ids)|{let rows=ids.iter().copied().filter(|n|*n!=i).collect::<Vec<_>>();(!rows.is_empty()).then_some((v,rows))}).collect::<Vec<_>>();
+  let groups=if exact_candidate.is_some(){candidates.iter().map(|(value,rows)|json!({"actualPeerObservedOutcomeDigest":hash(value),"actualOriginalPeerRows":rows})).collect::<Vec<_>>()}else{Vec::new()};
+  let resolved=if let [(v,rows)]=candidates.as_slice(){serde_json::from_str(v).ok().map(|value|(value,rows.clone()))}else{None};(resolved,groups)
+ };
+ let base=index(&step.input);let revised=index(&roles);let mut compared=0;let mut repaired=0;let mut preserved=0;let mut regressed=0;let mut unresolved=0;let mut variants=BTreeSet::new();let mut proof=Vec::new();let mut inferences=Vec::new();let mut exact_cases=Vec::new();
+ let source=json!({"sourceRoot":src.id,"sourceSha256":super::source_pin(src),"sourceScopeDigest":src.scope,"originalIndependentContentPins":src.pins,"originalCollectionPointer":src.path});
+ let baseline=crate::cognition::experience_kernel::representation_case_identity::baseline_artifact(&step.rule);
+ let invented=exact_candidate;
+ for(i,row)in src.rows.iter().enumerate(){let(Some(old_key),Some(new_key))=(key(row,&step.input),key(row,&roles))else{continue;};let (before,before_groups)=prediction(&base,&old_key,i);let (after,after_groups)=prediction(&revised,&new_key,i);
   if let Some(expected)=cell(row,&step.output){compared+=1;let old=before.as_ref().is_some_and(|(v,_)|v==expected);let new=after.as_ref().is_some_and(|(v,_)|v==expected);match(old,new){(false,true)=>repaired+=1,(true,true)=>preserved+=1,(true,false)=>regressed+=1,(false,false)=>unresolved+=1,}if new{variants.insert(expected.to_string());}
    proof.push(json!({"targetOriginalRowOrdinal":i,"incumbentMatched":old,"candidateMatched":new,"actualExpectedOutcomeDigest":hash(&expected.to_string()),"candidatePeerRows":after.as_ref().map(|(_,rows)|rows),"maskedTargetExcluded":true}));
+   if let Some(invented)=invented{if let Some(case)=crate::cognition::experience_kernel::representation_case_identity::original_case(&source,&step.rule,row,i,&step.output,expected){
+    let before=crate::cognition::experience_kernel::representation_case_identity::behavior(&case,&baseline,&hash(&old_key),before_groups,before.as_ref().map(|(v,_)|v));
+    let after=crate::cognition::experience_kernel::representation_case_identity::behavior(&case,invented,&hash(&new_key),after_groups,after.as_ref().map(|(v,_)|v));
+    if let(Some(before),Some(after))=(before,after){exact_cases.push(json!({"actualExactContextRepresentationCase":case,"actualIncumbentContextResolutionBehavior":before,"actualInventedContextResolutionBehavior":after}));}
+   }}
   }else if let Some((value,rows))=after.filter(|(_,rows)|rows.len()>=2){inferences.push(json!({"targetOriginalRowOrdinal":i,"currentContextValues":roles.iter().filter_map(|p|cell(row,p)).collect::<Vec<_>>(),"currentContextRolePointers":roles,"inferredMissingOutcomeRolePointer":step.output,"conditionalInferredOutcomeValue":value,"actualIndependentCurrentPeerRows":rows,"directOutcomeObserved":false}));}
  }
- let exact=compared==problem.known&&compared>=4&&regressed==0&&unresolved==0&&variants.len()>=2;
+ let exact=compared==problem.known&&compared>=4&&regressed==0&&unresolved==0&&variants.len()>=2&&(!exact_candidate.is_some()||exact_cases.len()==compared);
  let pass=exact&&problem.conflict_groups>=2&&repaired>=2;
  let contradictory=revised.values().any(|contexts|contexts.len()>1);
- json!({"actualIncumbentConflictingContextCount":problem.conflict_groups,"actualComparedRows":compared,"actualRepairedRows":repaired,"actualPreservedRows":preserved,"actualRegressedRows":regressed,"actualNeitherResolvedRows":unresolved,"candidateQualifiedOnCurrentOriginalSource":pass,"actualCurrentConditionalSourceRowsCompletelySupported":exact&&!contradictory,"actualAugmentedCoordinatesStillContradictory":contradictory,"actualMaskedOutcomeComparisonDigest":hash(&json!(proof).to_string()),"currentConditionalRepairedInferences":inferences,"predictionSearchComplete":true})
+ json!({"actualIncumbentConflictingContextCount":problem.conflict_groups,"actualComparedRows":compared,"actualRepairedRows":repaired,"actualPreservedRows":preserved,"actualRegressedRows":regressed,"actualNeitherResolvedRows":unresolved,"candidateQualifiedOnCurrentOriginalSource":pass,"actualCurrentConditionalSourceRowsCompletelySupported":exact&&!contradictory,"actualAugmentedCoordinatesStillContradictory":contradictory,"actualMaskedOutcomeComparisonDigest":hash(&json!(proof).to_string()),"actualExactContextRepresentationCaseComparisons":exact_cases,"actualExactContextResolutionCaseCoverageComplete":exact_candidate.is_some()&&exact_cases.len()==compared,"actualOriginalIncumbentMechanismArtifactIdentity":baseline,"currentConditionalRepairedInferences":inferences,"predictionSearchComplete":true})
 }
