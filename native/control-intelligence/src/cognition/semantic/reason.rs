@@ -480,7 +480,7 @@ fn reason_extent(state:&ReasonState)->Result<u64,String>{
  let mut count=Count(0);serde_json::to_writer(&mut count,state).map_err(|e|e.to_string())?;let _=state.wire_extent.set(count.0);Ok(count.0)
 }
 impl ReasonState{
- pub(in crate::cognition) fn exact_wire_extent(&self)->Result<u64,String>{reason_extent(self)}
+ pub fn exact_wire_extent(&self)->Result<u64,String>{reason_extent(self)}
  /// Internal working cognition advances the already admitted exact state
  /// directly. Derived term/dependency indexes survive between ordinary
  /// interaction transitions, rather than being rebuilt after a JSON copy.

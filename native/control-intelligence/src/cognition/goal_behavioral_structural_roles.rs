@@ -30,10 +30,10 @@ struct State{pending:Vec<String>,slots:BTreeMap<String,String>,score:u64}
 #[derive(serde::Serialize,serde::Deserialize)]
 struct Cursor{basis:String,agenda:Vec<State>,complete:bool}
 pub(super) struct Batch{pub assignment:Option<(BTreeMap<String,String>,u64)>,pub cursor:Value,pub complete:bool,pub used:u64,pub blocker:Value}
-pub(super) fn next_assignment(stage:&Value,mapping:&Value,restrict:Option<&BTreeSet<String>>,prior:&Value,work:u64,memory:u64,c:&AtomicBool)->R<Batch>{
- let Some(fields)=stage["inputShape"]["fields"].as_object().filter(|f|!f.is_empty()&&f.values().all(|v|v["optional"]!=true))else{return Ok(Batch{assignment:None,cursor:Value::Null,complete:true,used:0,blocker:Value::Null});};
+pub(super) fn next_assignment(source_shape:&Value,mapping:&Value,restrict:Option<&BTreeSet<String>>,prior:&Value,work:u64,memory:u64,c:&AtomicBool)->R<Batch>{
+ let Some(fields)=source_shape["fields"].as_object().filter(|f|!f.is_empty()&&f.values().all(|v|v["optional"]!=true))else{return Ok(Batch{assignment:None,cursor:Value::Null,complete:true,used:0,blocker:Value::Null});};
  let available=projected_fields(mapping).into_iter().filter(|(p,_)|restrict.is_none_or(|r|r.contains(p))).collect::<Vec<_>>();if available.is_empty(){return Ok(Batch{assignment:None,cursor:Value::Null,complete:true,used:0,blocker:Value::Null});}
- let basis=super::sha(&json!([stage["inputShape"],mapping["inputRoles"],restrict]).to_string());let paths=fields.keys().map(|k|format!("/{}",esc(k))).collect::<Vec<_>>();
+ let basis=super::sha(&json!([source_shape,mapping["inputRoles"],restrict]).to_string());let paths=fields.keys().map(|k|format!("/{}",esc(k))).collect::<Vec<_>>();
  let mut state=if prior.is_null(){Cursor{basis:basis.clone(),agenda:vec![State{pending:paths,slots:BTreeMap::new(),score:0}],complete:false}}else{serde_json::from_value::<Cursor>(prior.clone()).map_err(|_|"E_INTEGRITY: structural source role cut continuation".to_owned())?};
  if state.basis!=basis{return Err("E_INTEGRITY: structural source role cut immutable shape changed".into());}
  let extent=|s:&State|->u64{(s.pending.iter().map(|p|p.len()+64).sum::<usize>()+s.slots.iter().map(|(a,b)|a.len()+b.len()+96).sum::<usize>()+128)as u64*3};
@@ -42,7 +42,7 @@ pub(super) fn next_assignment(stage:&Value,mapping:&Value,restrict:Option<&BTree
   if item.pending.is_empty(){if restrict.is_none_or(|r|item.slots.keys().cloned().collect::<BTreeSet<_>>()==*r){result=Some((item.slots,item.score));break;}continue;}
   // Reopen only actual original required paths from the current immutable
   // source shape. No reconstructed sample or previously selected values.
-  let mut shapes=BTreeMap::new();for path in &item.pending{let Some(shape)=observed_shape(&stage["inputShape"],path)else{return Err("E_INTEGRITY: structural source role path no longer resolves".into());};shapes.insert(path.clone(),shape);}
+  let mut shapes=BTreeMap::new();for path in &item.pending{let Some(shape)=observed_shape(source_shape,path)else{return Err("E_INTEGRITY: structural source role path no longer resolves".into());};shapes.insert(path.clone(),shape);}
   item.pending.sort_by_key(|p|{let s=&shapes[p];(available.iter().filter(|(candidate,shape)|!item.slots.keys().any(|key|overlaps(key,candidate))&&possible(shape,s)).count()+usize::from(children(p,s).is_some()),p.clone())});
   let path=item.pending.remove(0);let shape=&shapes[&path];let mut next=Vec::<State>::new();
   if let Some(extra)=children(&path,shape){let mut pending=item.pending.clone();pending.extend(extra.into_iter().map(|(path,_)|path));if restrict.is_none_or(|r|pending.len().saturating_add(item.slots.len())<=r.len()){next.push(State{pending,slots:item.slots.clone(),score:item.score});}}
@@ -79,3 +79,13 @@ pub(super) fn bind_original(original:&Value,slots:&BTreeMap<String,String>)->R<V
  let result=engineering::program(json!({"op":"call","name":entry,"args":[argument]}),&functions);engineering::validate_owned_execution(&result)?;Ok(result)}
 pub(super) fn observed_shape(shape:&Value,path:&str)->Option<Value>{native_skill::total_port_shape(shape,&decode(path)?)}
 pub(super) fn valid_map(map:&BTreeMap<String,String>)->bool{!map.is_empty()&&map.iter().all(|(a,b)|decode(a).is_some()&&decode(b).is_some())&&map.keys().enumerate().all(|(i,a)|map.keys().skip(i+1).all(|b|!overlaps(a,b)))&&map.values().enumerate().all(|(i,a)|map.values().skip(i+1).all(|b|!overlaps(a,b)))}
+
+/// Validate the exact immutable structural role cut against a whole or
+/// dependency-reduced input shape. The cut may select a total ancestor
+/// or all of its children, never omit a mandatory branch.
+pub(super) fn cut_covers(shape:&Value,paths:&BTreeSet<String>)->bool{
+ if paths.is_empty()||paths.iter().any(|p|observed_shape(shape,p).is_none()){return false;}
+ let Some(fields)=shape["fields"].as_object()else{return false;};let mut pending=fields.iter().map(|(name,s)|(format!("/{}",esc(name)),s)).collect::<Vec<_>>();let mut reached=BTreeSet::new();
+ while let Some((path,node))=pending.pop(){if paths.contains(&path){reached.insert(path);continue;}let Some(next)=children(&path,node)else{return false;};pending.extend(next);}
+ reached==*paths
+}

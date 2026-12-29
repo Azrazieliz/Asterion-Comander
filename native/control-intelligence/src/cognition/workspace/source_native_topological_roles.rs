@@ -119,6 +119,9 @@ fn edge_from_relation(scene:&Scene,r:&Relation)->Option<(Key,Edge)>{
         ordered_source_roles:vec![r.from.clone(),r.to.clone()],directed:direct,original_direction_witness:witness,source_facts:facts,
     }))
 }
+/// Reuse the same exact raster/vector connector authority in the native
+/// relational concept learner, without importing topology conclusions.
+pub(super) fn original_connector_support(scene:&Scene,r:&Relation)->Option<(bool,Vec<SourceRef>,Value)>{let (_,edge)=edge_from_relation(scene,r)?;Some((edge.directed,edge.source_facts,edge.original_direction_witness))}
 fn semantic_edge(scene:&Scene,h:&SemanticHypothesis)->Option<(String,Scope,Edge)>{
     if h.negative||h.status==Status::Derived||h.status==Status::Measured||h.prior_transfer_id.is_some()||h.subjects.len()<2||!h.counter_relations.is_empty()||h.source_facts.is_empty(){return None;}
     let first=scene.occurrences.get(&h.subjects[0])?;

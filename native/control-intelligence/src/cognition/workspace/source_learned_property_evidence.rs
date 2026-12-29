@@ -39,6 +39,36 @@ fn acquire(id:&str,root:&str,scope:&Value,attrs:&[Value],bounds:Option<[f64;4]>,
   let Some(mut refs)=r["actualOriginalSourceFactReferences"].as_array().and_then(|a|a.iter().map(|x|serde_json::from_value::<SourceRef>(x.clone()).ok()).collect::<Option<Vec<_>>>())else{continue;};if refs.is_empty()||!refs.iter().all(valid_source_ref)||!original_refs.iter().all(|x|refs.contains(x))||!refs.iter().any(|x|ref_root(x)!=root){continue;}refs.sort();refs.dedup();let mut args=vec![json!(id)];if arity==2{args.push(json!(literal));}let atom=Atom{predicate:predicate.into(),arguments:args,negative:sign=="negative"};if atom.validate(true).is_err(){continue;}let key=fingerprint(&(&atom,model,pin,features));if !seen.insert(key){continue;}
   let class_literal=if arity==2&&matches!(predicate,"instance_of"|"type"){Some(literal.into())}else if arity==2&&predicate=="be"&&(literal.starts_with("a ")||literal.starts_with("an ")||literal.contains(":class:")){Some(literal.into())}else{None};let nominal_property_literal=if arity==1{Some(predicate.into())}else if predicate=="be"&&class_literal.is_none(){Some(literal.into())}else{None};let mut owner_sources=BTreeSet::new();let mut owner_ok=true;for x in r["actualOriginalOwnerUtteranceSourceDependencies"].as_array().into_iter().flatten(){let Some(v)=x.as_str().filter(|v|registered_utterance(v))else{owner_ok=false;break;};owner_sources.insert(v.into());}if !owner_ok{continue;}out.push(Property{atom,class_literal,nominal_property_literal,source_facts:refs,owner_sources,receipt:r.clone()});
  }
+ // Rooted relational concept induction is a different representation
+ // from numerical feature scoring. Every graph variable and arc has an
+ // exact current original source witness, and held explicit contrast
+ // assessment remains independent of the pattern search.
+ for r in attrs.iter().filter_map(|a|a.get("actualConditionalNativeSourceRelationalConceptEvidence")){
+  if r["actualCurrentSourceOccurrenceId"]!=id||r["actualCurrentSourceRoleScope"]!=*scope||r["actualIndependentOriginalGraphFitHeldAndCurrentSourceDisjoint"]!=true||r["actualSourceExplicitCurrentOpposingOriginalAttribution"]!=false||r["actualIndependentMeasuredOriginalSourceOpposesStructuralConcept"]!=false||r["actualCurrentExactSourceVariableGraphMatchNotPhysicalObjectClassOrCause"]!=true||r["actualMissingGraphPatternNeverNegativeByItself"]!=true{continue;}
+  let target=&r["actualOriginalSourceRelationalConceptTarget"];
+  let(Some(model),Some(predicate),Some(literal),Some(arity),Some(negative),Some(pin))=(r["actualNativeOriginalRootedRelationalConceptModelId"].as_str(),target["predicate"].as_str(),target["literal"].as_str(),target["arity"].as_u64(),r["conditionalSourceRelationalConceptNegative"].as_bool(),r["actualCurrentOriginalSourceRasterOrArtifactPin"].as_str())else{continue;};
+  if target["kind"]!="property"||!valid_pin(model)||!valid_pin(pin)||scope["pin"]!=pin||!matches!(arity,1|2)||predicate.is_empty()||literal.is_empty(){continue;}
+  let(Some(fit),Some(held))=(pins(&r["actualIndependentOriginalGraphFitClaimIds"]),pins(&r["actualIndependentOriginalGraphHeldClaimIds"]))else{continue;};
+  let q=&r["actualOriginalSourceRelationalGraphHeldQuality"];let accepted=if negative{q["acceptedNegative"].as_u64().unwrap_or(0)>0&&r["actualHeldPositiveContrastRejections"].as_u64().unwrap_or(0)>0}else{q["acceptedPositive"].as_u64().unwrap_or(0)>0&&r["actualHeldNegativeContrastRejections"].as_u64().unwrap_or(0)>0};
+  if !fit.is_disjoint(&held)||!accepted||q["actualPositive"].as_u64().unwrap_or(0)==0||q["actualNegative"].as_u64().unwrap_or(0)==0||q["incorrectPositive"].as_u64()!=Some(0)||q["incorrectNegative"].as_u64()!=Some(0){continue;}
+  let pattern=&r["actualOriginalLearnedRootedSourceGraphPattern"];let variables=pattern["variables"].as_u64().and_then(|n|usize::try_from(n).ok()).unwrap_or(0);
+  let Some(bound)=r["actualCurrentRootedSourceGraphVariableBindings"].as_array().and_then(|a|a.iter().map(Value::as_str).collect::<Option<Vec<_>>>())else{continue;};
+  if variables<2||bound.len()!=variables||bound.first().copied()!=Some(id)||bound.iter().copied().collect::<BTreeSet<_>>().len()!=variables{continue;}
+  let Some(arcs)=pattern["arcs"].as_array().filter(|a|!a.is_empty())else{continue;};let Some(witnesses)=r["actualCurrentRootedSourceGraphOriginalRelationWitnesses"].as_array().filter(|a|a.len()==arcs.len())else{continue;};
+  let Ok(mut refs)=serde_json::from_value::<Vec<SourceRef>>(r["actualOriginalSourceFactReferences"].clone())else{continue;};
+  if refs.is_empty()||!refs.iter().all(valid_source_ref)||!original_refs.iter().all(|x|refs.contains(x))||!refs.iter().any(|x|ref_root(x)!=root){continue;}
+  let complete=arcs.iter().all(|arc|{
+    let(Some(a),Some(b))=(arc["from"].as_u64().and_then(|n|usize::try_from(n).ok()),arc["to"].as_u64().and_then(|n|usize::try_from(n).ok()))else{return false;};if a==b||a>=bound.len()||b>=bound.len()||arc["predicate"].as_str().is_none_or(str::is_empty){return false;}
+    witnesses.iter().any(|w|w["actualOriginalLearnedVariableArc"]==*arc&&w["actualSourceOccurrenceIds"]==json!([bound[a],bound[b]])&&w["actualOriginalSourceRelationId"].as_str().is_some_and(|s|!s.is_empty())&&w["actualOriginalSourceStructuralAuthority"].is_object()&&serde_json::from_value::<Vec<SourceRef>>(w["actualOriginalSourceFactReferences"].clone()).ok().is_some_and(|p|!p.is_empty()&&p.iter().all(|r|refs.contains(r))))
+  });
+  let Ok(current_scope)=serde_json::from_value::<Scope>(scope.clone())else{continue;};
+  if !complete||r["actualExactRootedSourceGraphMatchDigest"]!=fingerprint(&json!([model,pattern,bound,witnesses,current_scope,pin])){continue;}
+  refs.sort();refs.dedup();let mut args=vec![json!(id)];if arity==2{args.push(json!(literal));}let atom=Atom{predicate:predicate.into(),arguments:args,negative};if atom.validate(true).is_err(){continue;}let key=fingerprint(&(&atom,model,pin));if !seen.insert(key){continue;}
+  let class_literal=if arity==2&&matches!(predicate,"instance_of"|"type"){Some(literal.into())}else if arity==2&&predicate=="be"&&(literal.starts_with("a ")||literal.starts_with("an ")||literal.contains(":class:")){Some(literal.into())}else{None};
+  let nominal_property_literal=if arity==1{Some(predicate.into())}else if predicate=="be"&&class_literal.is_none(){Some(literal.into())}else{None};
+  let mut owner_sources=BTreeSet::new();let mut owner_ok=true;for x in r["actualOriginalOwnerUtteranceSourceDependencies"].as_array().into_iter().flatten(){let Some(v)=x.as_str().filter(|v|registered_utterance(v))else{owner_ok=false;break;};owner_sources.insert(v.into());}if !owner_ok{continue;}
+  out.push(Property{atom,class_literal,nominal_property_literal,source_facts:refs,owner_sources,receipt:r.clone()});
+ }
  // Whole-composition properties previously remained an annotation used by
  // one concept-graph specialist. Admit the same independently held native
  // source property to ordinary typed query/rule reasoning without

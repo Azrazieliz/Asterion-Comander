@@ -11,6 +11,7 @@ use std::collections::{BTreeMap,BTreeSet};
 use std::sync::atomic::{AtomicBool,Ordering};
 #[path="goal_behavioral_structural_roles.rs"] mod structural_roles;
 #[path="goal_behavioral_output_projection.rs"] mod output_projection;
+#[path="goal_behavioral_dependency_slice.rs"] mod dependency_slice;
 fn stop(c:&AtomicBool)->R<()>{if c.load(Ordering::Acquire){Err("E_CANCELLED: cross-family behavioral abstraction".into())}else{Ok(())}}
 fn input(path:&str)->Value{json!({"op":"input","path":path})}
 fn unesc(s:&str)->String{s.replace("~1","/").replace("~0","~")}
@@ -61,19 +62,40 @@ fn inventory(q:&Value,mapping:&Value,corpus:&Value,c:&AtomicBool)->R<Vec<Value>>
 }
 
 struct StructuralSource<'a>{stage:&'a Value,basis:Value,content:BTreeSet<String>,roots:BTreeSet<String>,family:String,program:String}
-fn structural_sources<'a>(q:&'a Value,mapping:&Value,corpus:&Value,c:&AtomicBool,include_result_projection:bool)->R<Vec<StructuralSource<'a>>>{
+impl StructuralSource<'_>{fn role_shape(&self)->&Value{let reduced=&self.basis["actualOriginalSourceResultDependencyClosure"]["body"]["actualReducedOriginalInputShape"];if reduced.is_object(){reduced}else{&self.stage["inputShape"]}}}
+fn structural_sources<'a>(q:&'a Value,mapping:&Value,corpus:&Value,c:&AtomicBool,mode:u8)->R<Vec<StructuralSource<'a>>>{
  let current_tables=super::mapping_tables(mapping,false);let current_content=current_tables.iter().flat_map(|r|super::witness_pins(r)).collect::<BTreeSet<_>>();let current_roots=current_tables.iter().filter_map(|r|r["sourceId"].as_str()).collect::<BTreeSet<_>>();let mut result=Vec::new();
  if current_content.is_empty(){return Ok(result);}
  for(name,cap)in q["skills"].as_object().into_iter().flatten(){stop(c)?;if !name.starts_with("project:")&&!name.starts_with("transient-study:"){continue;}
   let legacy=eligible(cap).filter(|(stage,output)|possible(&stage["outputShape"]["fields"][*output],&mapping["outputShape"]));
-  let projected=if include_result_projection{output_projection::qualified_stage(cap).filter(|stage|output_projection::available(stage,&mapping["outputShape"]))}else{None};
+  let projected=if mode>0{output_projection::qualified_stage(cap).filter(|stage|output_projection::available(stage,&mapping["outputShape"])||mode==2&&legacy.is_some())}else{None};
   let Some(stage)=legacy.map(|(stage,_)|stage).or(projected)else{continue;};
   let source=format!("acquired-skill:{name}:{}:{}",cap["digest"],stage["id"]);let Some(admitted)=corpus.as_array().into_iter().flatten().find(|r|r["sourceRoot"]==source&&r["program"]==stage["program"])else{continue;};native_skill::validate_capsule(cap)?;
   let pins=assessment_pins(stage);let family=sha(&stage["sourceObjective"].to_string());let program=stage["programDigest"].as_str().unwrap_or("").to_owned();let content=admitted["sourceContentLineage"].as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_owned).collect::<BTreeSet<_>>();let roots=admitted["sourceLineage"].as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_owned).collect::<BTreeSet<_>>();
   if content.is_empty()||roots.is_empty()||!pins.is_subset(&content)||!content.is_disjoint(&current_content)||roots.iter().any(|r|current_roots.contains(r.as_str())){continue;}
   let common=json!({"capabilityId":name,"capsuleDigest":cap["digest"],"stageProgramDigest":program,"actualSourceInventoryDigest":sha(&admitted.to_string()),"originalSourceExampleDigest":sha(&stage["sourceExamples"].to_string()),"actualIndependentOutcomeContentPins":pins,"actualOriginalSourceFamily":family,"actualCompleteOriginalSourceContentPins":content,"actualCompleteOriginalSourceRoots":roots});
   if let Some((_,output))=legacy{let mut basis=common.clone();basis["originalOutputRole"]=json!(output);result.push(StructuralSource{stage,basis,content:content.clone(),roots:roots.clone(),family:family.clone(),program:program.clone()});}
-  if projected.is_some(){for proof in output_projection::candidates(stage,&mapping["outputShape"],c)?{let Some(top)=output_projection::top_role(&proof)else{continue;};let mut basis=common.clone();basis["originalOutputRole"]=json!(top);basis["actualOriginalQualifiedOutputRoleProjection"]=proof;output_projection::validate_basis(&basis["actualOriginalQualifiedOutputRoleProjection"],&basis)?;result.push(StructuralSource{stage,basis,content:content.clone(),roots:roots.clone(),family:family.clone(),program:program.clone()});}}
+  if projected.is_some(){let projections=if mode==2{output_projection::candidates_for_slice(stage,&mapping["outputShape"],c)?}else{output_projection::candidates(stage,&mapping["outputShape"],c)?};for proof in projections{
+   let Some(top)=output_projection::top_role(&proof)else{continue;};let mut basis=common.clone();basis["originalOutputRole"]=json!(top);basis["actualOriginalQualifiedOutputRoleProjection"]=proof;output_projection::validate_basis(&basis["actualOriginalQualifiedOutputRoleProjection"],&basis)?;
+   let path=basis["actualOriginalQualifiedOutputRoleProjection"]["body"]["actualOriginalOutputRolePath"].as_str().unwrap_or("");
+   let legacy_whole=legacy.is_some_and(|(_,role)|path==format!("/{}",esc(role)));
+   if !legacy_whole{result.push(StructuralSource{stage,basis:basis.clone(),content:content.clone(),roots:roots.clone(),family:family.clone(),program:program.clone()});}
+   if mode==2{basis["actualPendingSourceDependencyClosureProjection"]=json!(true);result.push(StructuralSource{stage,basis,content:content.clone(),roots:roots.clone(),family:family.clone(),program:program.clone()});}
+  }}
+ }Ok(result)
+}
+/// Reopen the exact frozen source-slice inventory without repeating
+/// static analysis of every unrelated program on each small search grant.
+fn cached_structural_sources<'a>(q:&'a Value,corpus:&Value,rows:&Value)->R<Vec<StructuralSource<'a>>>{
+ let mut result=Vec::new();for basis in rows.as_array().ok_or("E_INTEGRITY: frozen native dependency source inventory")?{
+  let id=st(basis,"capabilityId")?;let cap=&q["skills"][id];let [stage]=cap["body"]["stages"].as_array().ok_or("E_SCOPE: original frozen dependency carrier unavailable")?.as_slice()else{return Err("E_SCOPE: frozen source carrier stage changed".into());};
+  let root=format!("acquired-skill:{id}:{}:{}",cap["digest"],stage["id"]);let admitted=corpus.as_array().into_iter().flatten().find(|r|r["sourceRoot"]==root&&r["program"]==stage["program"]).ok_or("E_SCOPE: original dependency carrier no longer admitted")?;
+  if basis["capsuleDigest"]!=cap["digest"]||basis["stageProgramDigest"]!=stage["programDigest"]||basis["actualSourceInventoryDigest"]!=sha(&admitted.to_string()){return Err("E_INTEGRITY: original frozen dependency carrier source changed".into());}
+  let content=admitted["sourceContentLineage"].as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_owned).collect::<BTreeSet<_>>();let roots=admitted["sourceLineage"].as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_owned).collect::<BTreeSet<_>>();
+  if basis["actualCompleteOriginalSourceContentPins"]!=json!(content)||basis["actualCompleteOriginalSourceRoots"]!=json!(roots){return Err("E_INTEGRITY: frozen dependency source exact lineage changed".into());}
+  if basis["actualOriginalQualifiedOutputRoleProjection"].is_object(){output_projection::validate_basis(&basis["actualOriginalQualifiedOutputRoleProjection"],basis)?;}
+  if basis["actualOriginalSourceResultDependencyClosure"].is_object(){dependency_slice::validate_basis(&basis["actualOriginalSourceResultDependencyClosure"],basis)?;}
+  result.push(StructuralSource{stage,basis:basis.clone(),content,roots,family:st(basis,"actualOriginalSourceFamily")?.to_owned(),program:st(basis,"stageProgramDigest")?.to_owned()});
  }Ok(result)
 }
 struct StructuralPlanBatch{plan:Option<Value>,frontier:Value,complete:bool,blocker:Value}
@@ -81,23 +103,54 @@ struct StructuralPlanBatch{plan:Option<Value>,frontier:Value,complete:bool,block
 /// first actual role cut constrains the second cut's current slot set.
 /// Preserve both live assignment frontiers across Work grants instead of
 /// allocating or re-enumerating the Cartesian product of every donor map.
-fn structural_next_plan(q:&Value,mapping:&Value,corpus:&Value,prior:&Value,grant:&Value,c:&AtomicBool,include_result_projection:bool)->R<StructuralPlanBatch>{
- let sources=structural_sources(q,mapping,corpus,c,include_result_projection)?;let basis=sha(&json!([mapping["mappingDigest"],sources.iter().map(|s|&s.basis).collect::<Vec<_>>()]).to_string());
- let mut s=if prior.is_null(){json!({"basis":basis,"first":0,"second":1,"firstCursor":null,"firstCut":null,"firstCutDone":false,"secondCursor":null,"secondCutDone":false,"complete":false})}else{prior.clone()};if s["basis"]!=basis{return Err("E_INTEGRITY: original structural behavioral source inventory changed".into());}
- let mut work=grant["steps"].as_u64().unwrap_or(4096).max(1);let memory=grant["memoryBytes"].as_u64().unwrap_or(64<<20);let source_resident=sources.iter().map(|row|engineering::resident_bytes(&row.basis).map(|n|n.saturating_mul(2))).collect::<R<Vec<_>>>()?.into_iter().fold(0u64,u64::saturating_add);let mut plan=None;let mut blocker=Value::Null;
+/// Actual dependency slicing work proceeds source by source under a
+/// renewable physical grant. Completed source analyses survive a later
+/// expensive carrier instead of repeatedly rebuilding the entire catalog.
+fn build_dependency_inventory(q:&Value,mapping:&Value,corpus:&Value,prior:&Value,grant:&Value,scope:&Value,c:&AtomicBool)->R<StructuralPlanBatch>{
+ let mut draft=if prior.is_null(){
+  let candidates=structural_sources(q,mapping,corpus,c,2)?;let mut pending=Vec::new();let mut accepted=Vec::new();for row in candidates{if row.basis["actualPendingSourceDependencyClosureProjection"]==true{pending.push(row.basis);}else{accepted.push(row.basis);}}
+  json!({"actualFrozenDependencySourceInventoryScope":scope,"actualPendingSourceDependencyCandidates":pending,"actualAcceptedSourceDependencyCandidates":accepted,"actualDependencyCandidateAt":0})
+ }else{prior.clone()};
+ if draft["actualFrozenDependencySourceInventoryScope"]!=*scope{return Err("E_SCOPE: original pending dependency carrier inventory changed".into());}
+ let memory=grant["memoryBytes"].as_u64().unwrap_or(64<<20);let mut work=grant["steps"].as_u64().unwrap_or(4096);
+ let mut blocker=Value::Null;
+ while work>0{
+  stop(c)?;let at=draft["actualDependencyCandidateAt"].as_u64().unwrap_or(u64::MAX)as usize;let pending=draft["actualPendingSourceDependencyCandidates"].as_array().ok_or("E_INTEGRITY: pending dependency source inventory")?;
+  if at>pending.len(){return Err("E_INTEGRITY: dependency source inventory frontier".into());}if at==pending.len(){break;}
+  let extent=engineering::resident_bytes(&draft)?.saturating_mul(2);if extent>=memory{blocker=json!({"kind":"memory","minimumMemoryBytes":extent.saturating_add(1)});break;}
+  let mut basis=pending[at].clone();let one=json!([basis]);let reopened=cached_structural_sources(q,corpus,&one)?;let [source]=reopened.as_slice()else{return Err("E_INTEGRITY: exact pending dependency source carrier missing".into());};
+  // This scan only reads actual acquired source code. No independent
+  // outcomes or candidate execution occur during source inventory fitting.
+  let found=dependency_slice::discover(source.stage,&basis["actualOriginalQualifiedOutputRoleProjection"],work,c);
+  let (slice,used)=match found{Ok(result)=>result,Err(e)if e.starts_with("E_RESOURCE")=>{blocker=json!({"kind":"work-grant","actualSourceDependencyInventoryAllocationDeferred":true,"minimumSteps":grant["steps"].as_u64().unwrap_or(4096).saturating_mul(2),"detail":e});break;},Err(e)=>return Err(e)};
+  work=work.saturating_sub(used.max(1));draft["actualDependencyCandidateAt"]=json!(at+1);
+  if let Some(slice)=slice{basis.as_object_mut().unwrap().remove("actualPendingSourceDependencyClosureProjection");basis["actualOriginalSourceResultDependencyClosure"]=slice;dependency_slice::validate_basis(&basis["actualOriginalSourceResultDependencyClosure"],&basis)?;draft["actualAcceptedSourceDependencyCandidates"].as_array_mut().ok_or("E_INTEGRITY: completed dependency sources")?.push(basis);}
+ }
+ let done=draft["actualDependencyCandidateAt"].as_u64().unwrap_or(0)as usize==draft["actualPendingSourceDependencyCandidates"].as_array().map_or(0,Vec::len);
+ if done{let rows=draft["actualAcceptedSourceDependencyCandidates"].take();let basis=sha(&json!([mapping["mappingDigest"],rows]).to_string());let state=json!({"basis":basis,"first":0,"second":1,"firstCursor":null,"firstCut":null,"firstCutDone":false,"secondCursor":null,"secondCutDone":false,"complete":false,"actualFrozenDependencySourceInventory":rows,"actualFrozenDependencySourceInventoryScope":scope});return Ok(StructuralPlanBatch{plan:None,frontier:state,complete:false,blocker:Value::Null});}
+ if blocker.is_null(){blocker=json!({"kind":"work-grant","actualRenewableDependencySourceInventoryProgress":true});}
+ Ok(StructuralPlanBatch{plan:None,frontier:draft,complete:false,blocker})
+}
+fn structural_next_plan(q:&Value,mapping:&Value,corpus:&Value,prior:&Value,grant:&Value,c:&AtomicBool,mode:u8)->R<StructuralPlanBatch>{
+ let work_limit=grant["steps"].as_u64().unwrap_or(4096).max(1);
+ let inventory_scope=if mode==2{json!(sha(&json!([mapping["mappingDigest"],q["skills"].as_object().into_iter().flatten().map(|(n,cap)|json!([n,cap["digest"]])).collect::<Vec<_>>(),corpus]).to_string()))}else{Value::Null};
+ if mode==2&&!prior["actualFrozenDependencySourceInventory"].is_array(){return build_dependency_inventory(q,mapping,corpus,prior,grant,&inventory_scope,c);}
+ let sources=if mode==2{if prior["actualFrozenDependencySourceInventoryScope"]!=inventory_scope{return Err("E_SCOPE: original source dependency inventory changed".into());}cached_structural_sources(q,corpus,&prior["actualFrozenDependencySourceInventory"])?}else{structural_sources(q,mapping,corpus,c,mode)?};let basis=sha(&json!([mapping["mappingDigest"],sources.iter().map(|s|&s.basis).collect::<Vec<_>>()]).to_string());
+ let mut s=if prior.is_null(){json!({"basis":basis,"first":0,"second":1,"firstCursor":null,"firstCut":null,"firstCutDone":false,"secondCursor":null,"secondCutDone":false,"complete":false})}else{prior.clone()};if s["basis"]!=basis{return Err("E_INTEGRITY: original structural behavioral source inventory changed".into());}if mode==2&&s["actualFrozenDependencySourceInventory"].is_null(){s["actualFrozenDependencySourceInventory"]=json!(sources.iter().map(|row|&row.basis).collect::<Vec<_>>());s["actualFrozenDependencySourceInventoryScope"]=inventory_scope;}
+ let mut work=work_limit;let memory=grant["memoryBytes"].as_u64().unwrap_or(64<<20);let source_resident=sources.iter().map(|row|engineering::resident_bytes(&row.basis).map(|n|n.saturating_mul(2))).collect::<R<Vec<_>>>()?.into_iter().fold(0u64,u64::saturating_add);let mut plan=None;let mut blocker=Value::Null;
  let next_pair=|s:&mut Value|{s["second"]=json!(s["second"].as_u64().unwrap_or(1)+1);s["firstCursor"]=Value::Null;s["firstCut"]=Value::Null;s["firstCutDone"]=json!(false);s["secondCursor"]=Value::Null;s["secondCutDone"]=json!(false);};
  while s["complete"]!=true&&work>0{stop(c)?;let i=s["first"].as_u64().unwrap_or(u64::MAX)as usize;let j=s["second"].as_u64().unwrap_or(u64::MAX)as usize;
   if i>=sources.len(){s["complete"]=json!(true);break;}if j>=sources.len(){s["first"]=json!(i+1);s["second"]=json!(i+1);next_pair(&mut s);work-=1;continue;}if j<=i{return Err("E_INTEGRITY: structural source pair frontier".into());}
-  let a=&sources[i];let b=&sources[j];let result_projection=a.basis["actualOriginalQualifiedOutputRoleProjection"].is_object()||b.basis["actualOriginalQualifiedOutputRoleProjection"].is_object();if include_result_projection&&!result_projection||a.program==b.program||a.family==b.family||!a.content.is_disjoint(&b.content)||!a.roots.is_disjoint(&b.roots){next_pair(&mut s);work-=1;continue;}
+  let a=&sources[i];let b=&sources[j];let result_projection=a.basis["actualOriginalQualifiedOutputRoleProjection"].is_object()||b.basis["actualOriginalQualifiedOutputRoleProjection"].is_object();let dependency_projection=a.basis["actualOriginalSourceResultDependencyClosure"].is_object()||b.basis["actualOriginalSourceResultDependencyClosure"].is_object();if mode==1&&!result_projection||mode==2&&!dependency_projection||a.program==b.program||a.family==b.family||!a.content.is_disjoint(&b.content)||!a.roots.is_disjoint(&b.roots){next_pair(&mut s);work-=1;continue;}
   let overhead=engineering::resident_bytes(&s)?.saturating_mul(2).saturating_add(source_resident);if overhead>=memory{blocker=json!({"kind":"memory","minimumMemoryBytes":overhead.saturating_add(1)});break;}let child_memory=(memory-overhead)/3;
-  if s["firstCut"].is_null(){if s["firstCutDone"]==true{next_pair(&mut s);work-=1;continue;}let found=structural_roles::next_assignment(a.stage,mapping,None,&s["firstCursor"],work,child_memory,c)?;work=work.saturating_sub(found.used.max(1));s["firstCursor"]=found.cursor;s["firstCutDone"]=json!(found.complete);
+  if s["firstCut"].is_null(){if s["firstCutDone"]==true{next_pair(&mut s);work-=1;continue;}let found=structural_roles::next_assignment(a.role_shape(),mapping,None,&s["firstCursor"],work,child_memory,c)?;work=work.saturating_sub(found.used.max(1));s["firstCursor"]=found.cursor;s["firstCutDone"]=json!(found.complete);
     if let Some((slots,score))=found.assignment{ s["firstCut"]=json!({"slots":slots,"score":score});s["secondCursor"]=Value::Null;s["secondCutDone"]=json!(false);}
     else{if !found.complete{blocker=found.blocker;if let Some(bytes)=blocker["minimumMemoryBytes"].as_u64(){blocker["minimumMemoryBytes"]=json!(overhead.saturating_add(bytes.saturating_mul(3)));}break;}continue;}
   }
   if work==0{break;}if s["secondCutDone"]==true{s["firstCut"]=Value::Null;s["secondCursor"]=Value::Null;s["secondCutDone"]=json!(false);work-=1;continue;}
-  let first:BTreeMap<String,String>=serde_json::from_value(s["firstCut"]["slots"].clone()).map_err(|_|"E_INTEGRITY: first current structural role cut".to_owned())?;let restrict=first.keys().cloned().collect::<BTreeSet<_>>();let found=structural_roles::next_assignment(b.stage,mapping,Some(&restrict),&s["secondCursor"],work,child_memory,c)?;work=work.saturating_sub(found.used.max(1));s["secondCursor"]=found.cursor;s["secondCutDone"]=json!(found.complete);
+  let first:BTreeMap<String,String>=serde_json::from_value(s["firstCut"]["slots"].clone()).map_err(|_|"E_INTEGRITY: first current structural role cut".to_owned())?;let restrict=first.keys().cloned().collect::<BTreeSet<_>>();let found=structural_roles::next_assignment(b.role_shape(),mapping,Some(&restrict),&s["secondCursor"],work,child_memory,c)?;work=work.saturating_sub(found.used.max(1));s["secondCursor"]=found.cursor;s["secondCutDone"]=json!(found.complete);
   if let Some((second,score))=found.assignment{let nested=|slots:&BTreeMap<String,String>|slots.iter().any(|(a,b)|a.bytes().filter(|x|*x==b'/').count()>1||b.bytes().filter(|x|*x==b'/').count()>1);if !result_projection&&!nested(&first)&&!nested(&second){continue;}
-    let mut body=json!({"first":a.basis,"second":b.basis,"firstOriginalRolesByCurrentRole":first,"secondOriginalRolesByCurrentRole":second,"literalRolePreference":s["firstCut"]["score"].as_u64().unwrap_or(0).saturating_add(score),"actualStructuralRoleProjectionVersion":1});if result_projection{body["actualNestedOutputRoleProjectionVersion"]=json!(1);}plan=Some(json!({"digest":sha(&body.to_string()),"body":body}));break;
+    let mut body=json!({"first":a.basis,"second":b.basis,"firstOriginalRolesByCurrentRole":first,"secondOriginalRolesByCurrentRole":second,"literalRolePreference":s["firstCut"]["score"].as_u64().unwrap_or(0).saturating_add(score),"actualStructuralRoleProjectionVersion":1});if result_projection{body["actualNestedOutputRoleProjectionVersion"]=json!(1);}if dependency_projection{body["actualSourceDependencySliceVersion"]=json!(1);}plan=Some(json!({"digest":sha(&body.to_string()),"body":body}));break;
   }else if !found.complete{blocker=found.blocker;if let Some(bytes)=blocker["minimumMemoryBytes"].as_u64(){blocker["minimumMemoryBytes"]=json!(overhead.saturating_add(bytes.saturating_mul(3)));}break;}
  }
  if plan.is_none()&&s["complete"]!=true&&blocker.is_null(){blocker=json!({"kind":"work-grant"});}Ok(StructuralPlanBatch{plan,frontier:s.clone(),complete:s["complete"]==true,blocker})
@@ -116,7 +169,7 @@ fn rename_inputs(program:&Value,slots:&BTreeMap<String,String>,output:&str)->R<V
 fn projected_input(v:&Value,slots:&BTreeMap<String,String>,historical:bool)->Option<Value>{
  let mut record=BTreeMap::new();for(i,(current,donor))in slots.iter().enumerate(){record.insert(format!("p{i}"),v.get(if historical{donor}else{current})?.clone());}Some(json!(record))
 }
-fn donor(q:&Value,basis:&Value,slots:&BTreeMap<String,String>,corpus:&Value,projected:bool)->R<(Value,Vec<Value>,Value)>{
+fn donor(q:&Value,basis:&Value,slots:&BTreeMap<String,String>,corpus:&Value,projected:bool,cache:&mut Value,work:u64,c:&AtomicBool)->R<(Value,Vec<Value>,Value,Value)>{
  let cap=&q["skills"][st(basis,"capabilityId")?];let projection=&basis["actualOriginalQualifiedOutputRoleProjection"];
  let(stage,role,path)=if projection.is_object(){
   if !projected{return Err("E_INTEGRITY: whole-result projection requires the reversible structural role route".into());}
@@ -125,27 +178,40 @@ fn donor(q:&Value,basis:&Value,slots:&BTreeMap<String,String>,corpus:&Value,proj
  if cap["digest"]!=basis["capsuleDigest"]||stage["programDigest"]!=basis["stageProgramDigest"]||basis["originalOutputRole"]!=role||basis["originalSourceExampleDigest"]!=sha(&stage["sourceExamples"].to_string())||json!(assessment_pins(stage))!=basis["actualIndependentOutcomeContentPins"]{return Err("E_INTEGRITY: original independently qualified behavioral source changed".into());}
  let source=corpus.as_array().into_iter().flatten().find(|r|basis["actualSourceInventoryDigest"]==sha(&r.to_string())).ok_or("E_INTEGRITY: original admitted behavioral carrier source changed")?;
  if projected{let set=|r:&Value|r.as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_owned).collect::<BTreeSet<_>>();if set(&basis["actualCompleteOriginalSourceContentPins"])!=set(&source["sourceContentLineage"])||set(&basis["actualCompleteOriginalSourceRoots"])!=set(&source["sourceLineage"]){return Err("E_INTEGRITY: original structural behavioral source lineage changed".into());}}
- let program=if projected{if !structural_roles::valid_map(slots){return Err("E_SCOPE: original structural behavioral role map is not a disjoint tree cut".into());}if let Some(path)=path{let whole_projection=output_projection::project_program(&stage["program"],path)?;structural_roles::bind_original(&whole_projection,slots)?}else{structural_roles::donor_program(&stage["program"],slots,role)?}}else{rename_inputs(&stage["program"],slots,role)?};let mut cases=Vec::new();let root=st(stage,"sourceRoot")?;
+ let closure=&basis["actualOriginalSourceResultDependencyClosure"];
+ let mut full_replay=Value::Null;let mut whole_cases=Vec::new();
+ let program=if projected{if !structural_roles::valid_map(slots){return Err("E_SCOPE: original structural behavioral role map is not a disjoint tree cut".into());}if let Some(path)=path{
+  let whole_projection=output_projection::project_program(&stage["program"],path)?;
+  if closure.is_object(){
+   let sliced=dependency_slice::reopen(stage,basis,cache,work,c)?;
+   if !structural_roles::cut_covers(&closure["body"]["actualReducedOriginalInputShape"],&slots.values().cloned().collect::<BTreeSet<_>>()){return Err("E_SCOPE: original static source dependency cut incomplete".into());}
+   full_replay=json!({"actualOriginalFullResultProgram":whole_projection,"actualOriginalWholeInputRequiredForSourceReplay":true,"actualOriginalDependencyClosureDigest":closure["digest"]});
+   structural_roles::bind_original(&sliced,slots)?
+  }else{structural_roles::bind_original(&whole_projection,slots)?}
+ }else{if closure.is_object(){return Err("E_INTEGRITY: source dependency closure missing exact original output projection".into());}structural_roles::donor_program(&stage["program"],slots,role)?}}else{rename_inputs(&stage["program"],slots,role)?};let mut cases=Vec::new();let root=st(stage,"sourceRoot")?;
  for row in stage["sourceExamples"].as_array().into_iter().flatten(){
-  let value=if projected{structural_roles::projected_input(&row["input"],slots,true)}else{projected_input(&row["input"],slots,true)};
+  stop(c)?;let reduced=if closure.is_object(){Some(dependency_slice::reduce_input(&row["input"],closure).ok_or("E_EVIDENCE: original exact dependency role not present in donor construction record")?)}else{None};
+  let source_input=reduced.as_ref().unwrap_or(&row["input"]);
+  let value=if projected{structural_roles::projected_input(source_input,slots,true)}else{projected_input(source_input,slots,true)};
   let Some(value)=value else{return Err("E_EVIDENCE: original mandatory behavioral role absent or structural reconstruction not exact".into());};
   let Some(output)=(if let Some(path)=path{row["output"].pointer(path)}else{row["output"].get(role)})else{return Err("E_EVIDENCE: exact original behavioral carrier output absent".into());};
   if path.is_some(){native_skill::validate_observed_value(output,&projection["body"]["actualProjectedOutputShape"],"original independently qualified carrier result role")?;}
-  let id=if let Some(path)=path{sha(&json!([basis["capsuleDigest"],row["sourceRowDigest"],slots,path,projection["digest"]]).to_string())}else{sha(&json!([basis["capsuleDigest"],row["sourceRowDigest"],slots]).to_string())};
+  let id=if let Some(path)=path{if closure.is_object(){sha(&json!([basis["capsuleDigest"],row["sourceRowDigest"],slots,path,projection["digest"],closure["digest"]]).to_string())}else{sha(&json!([basis["capsuleDigest"],row["sourceRowDigest"],slots,path,projection["digest"]]).to_string())}}else{sha(&json!([basis["capsuleDigest"],row["sourceRowDigest"],slots]).to_string())};
+  if closure.is_object(){whole_cases.push(json!({"id":sha(&json!([id,"whole-original-input-replay-only"]).to_string()),"sourceRoot":root,"partition":"fit","input":row["input"],"output":output,"actualCorrespondingReducedOriginalCaseId":id,"actualOriginalDonorFullInputDigest":sha(&row["input"].to_string()),"actualOriginalReducedInputDigest":sha(&value.to_string())}));}
   cases.push(json!({"id":id,"sourceRoot":root,"partition":"fit","input":value,"output":output}));
  }
  if cases.iter().map(|r|r["input"].to_string()).collect::<BTreeSet<_>>().len()<2||cases.iter().map(|r|r["output"].to_string()).collect::<BTreeSet<_>>().len()<2{return Err("E_EVIDENCE: original behavioral carrier lacks distinct observed input and output variation".into());}
- Ok((program,cases,source.clone()))
+ if full_replay.is_object(){full_replay["actualOriginalWholeSourceReplayCases"]=json!(whole_cases);}Ok((program,cases,source.clone(),full_replay))
 }
 fn consistent(rows:&[Value])->bool{
  let mut known=BTreeMap::new();for r in rows{let key=sha(&r["input"].to_string());if known.insert(key,&r["output"]).is_some_and(|v|v!=&r["output"]){return false;}}true
 }
-fn prepare(q:&Value,plan:&Value,mapping:&Value,corpus:&Value,fit:&[Value])->R<Option<Value>>{
+fn prepare(q:&Value,plan:&Value,mapping:&Value,corpus:&Value,fit:&[Value],cache:&mut Value,work:u64,c:&AtomicBool)->R<Option<Value>>{
  let b=&plan["body"];let projected=b["actualStructuralRoleProjectionVersion"]==1;let slots=|v:&Value|->R<BTreeMap<String,String>>{serde_json::from_value(v.clone()).map_err(|_|"E_INTEGRITY: original typed anonymous role selection".into())};
  let a=slots(&b["firstOriginalRolesByCurrentRole"])?;let z=slots(&b["secondOriginalRolesByCurrentRole"])?;
  if a.keys().ne(z.keys()){return Err("E_INTEGRITY: behavior abstraction current slot identities changed".into());}
- let (first,first_cases,first_source)=match donor(q,&b["first"],&a,corpus,projected){Ok(r)=>r,Err(e)if !e.starts_with("E_INTEGRITY")=>return Ok(None),Err(e)=>return Err(e)};
- let (second,second_cases,second_source)=match donor(q,&b["second"],&z,corpus,projected){Ok(r)=>r,Err(e)if !e.starts_with("E_INTEGRITY")=>return Ok(None),Err(e)=>return Err(e)};
+ let (first,first_cases,first_source,first_full)=match donor(q,&b["first"],&a,corpus,projected,cache,work,c){Ok(r)=>r,Err(e)if !e.starts_with("E_INTEGRITY")&&!e.starts_with("E_CANCELLED")&&!e.starts_with("E_RESOURCE")=>return Ok(None),Err(e)=>return Err(e)};
+ let (second,second_cases,second_source,second_full)=match donor(q,&b["second"],&z,corpus,projected,cache,work,c){Ok(r)=>r,Err(e)if !e.starts_with("E_INTEGRITY")&&!e.starts_with("E_CANCELLED")&&!e.starts_with("E_RESOURCE")=>return Ok(None),Err(e)=>return Err(e)};
  let mut current=vec![];for r in fit{let observed=if projected{structural_roles::projected_input(&r["input"],&a,false)}else{projected_input(&r["input"],&a,false)};let Some(value)=observed else{return Ok(None);};current.push(json!({"id":r["id"],"sourceRoot":r["sourceRoot"],"partition":"fit","input":value,"output":r["output"]}));}
  let all=first_cases.iter().chain(&second_cases).chain(&current).cloned().collect::<Vec<_>>();if !consistent(&all){return Ok(None);}
  let canonical_roles=a.keys().enumerate().map(|(i,name)|{
@@ -159,7 +225,9 @@ fn prepare(q:&Value,plan:&Value,mapping:&Value,corpus:&Value,fit:&[Value])->R<Op
  // Anonymous operand projections are dataflow declarations, not sample
  // values or an algorithm template.
  for r in &canonical_roles{let path=format!("/{}",st(r,"role")?);let root=format!("source-behavioral-abstraction-slot:{}",sha(&json!([plan["digest"],path,r["shape"]]).to_string()));source_rows.push(json!({"sourceRoot":root,"program":engineering::program(input(&path),&BTreeMap::new()),"inputTypes":{(path):r["type"]}}));}
- Ok(Some(json!({"firstProgram":first,"secondProgram":second,"firstCases":first_cases,"secondCases":second_cases,"currentCases":current,"pooledFit":all,"canonicalMapping":canonical,"canonicalRoleMap":a.keys().enumerate().map(|(i,name)|(format!("p{i}"),name.clone())).collect::<BTreeMap<_,_>>(),"sourceCorpus":source_rows})))
+ let mut prepared=json!({"firstProgram":first,"secondProgram":second,"firstCases":first_cases,"secondCases":second_cases,"currentCases":current,"pooledFit":all,"canonicalMapping":canonical,"canonicalRoleMap":a.keys().enumerate().map(|(i,name)|(format!("p{i}"),name.clone())).collect::<BTreeMap<_,_>>(),"sourceCorpus":source_rows});
+ if first_full.is_object(){prepared["firstOriginalWholeResultReplay"]=first_full;}if second_full.is_object(){prepared["secondOriginalWholeResultReplay"]=second_full;}
+ Ok(Some(prepared))
 }
 fn literal_set(program:&Value)->BTreeSet<String>{
  fn pattern(v:&Value,out:&mut BTreeSet<String>){match v{Value::Array(a)=>for x in a{pattern(x,out)},Value::Object(o)=>{if !o.contains_key("$var"){for x in o.values(){pattern(x,out)}}},_=>{out.insert(v.to_string());}}}
@@ -182,9 +250,42 @@ fn adapted(anonymous:&Value,plan:&str,role_map:&Value,projected:bool)->R<Value>{
  let args=role_map.as_object().ok_or("E_INTEGRITY: anonymous current source operand map")?.iter().map(|(slot,role)|{let role=role.as_str().ok_or("E_INTEGRITY: concrete current role")?;let path=if projected{role.to_owned()}else{format!("/{}",esc(role))};Ok((slot.clone(),input(&path)))}).collect::<R<BTreeMap<_,_>>>()?;
  let program=engineering::program(json!({"op":"call","name":entry,"args":[{"op":"record","fields":args}]}),&functions);engineering::validate_owned_execution(&program)?;Ok(program)
 }
-fn report(s:&Value,plans:usize)->Value{json!({"actualCrossFamilyBehavioralAbstractionPlanCount":plans,"actualStructuralRoleProjectionInventory":s["actualStructuralRoleProjectionInventory"]==true,"actualNestedOutputRoleProjectionInventory":s["actualNestedOutputRoleProjectionInventory"]==true,"actualPriorFlatRolePlanCount":s["actualPriorFlatRolePlanCount"],"actualCompletedProjectedRolePlanCount":s["actualCompletedProjectedRolePlanCount"],"actualCompletedPlanCount":s["at"],"actualSourceFamilyExecutableContradictions":s["crossFailed"],"actualOriginalCrossFamilyCounterexampleWitnesses":s["negative"],"actualOriginalCrossFamilyCounterexampleWitnessTransportComplete":s["crossFailed"].as_u64().unwrap_or(0)==s["negative"].as_array().map_or(0,Vec::len)as u64,"actualCrossFamilyBehavioralCorrespondencesVerified":s["crossPassed"],"actualPooledSymbolicConstructionFailures":s["searchFailed"],"actualIndependentOutcomeLabelsConsulted":false,"actualHistoricalHeldExampleValuesReused":false,"externalEffectsAuthorized":false})}
-fn advance(s:&mut Value){let next=s["at"].as_u64().unwrap_or(0)+1;let failed=s["crossFailed"].clone();let passed=s["crossPassed"].clone();let search=s["searchFailed"].clone();let basis=s["basis"].clone();let negative=s["negative"].take();let structural=s["actualStructuralRoleProjectionInventory"].clone();let prior=s["actualPriorFlatRolePlanCount"].clone();let frontier=s["actualProjectedRoleFrontier"].take();let nested_output_inventory=s["actualNestedOutputRoleProjectionInventory"]==true;let completed=s["actualCompletedProjectedRolePlanCount"].as_u64().unwrap_or(0);
- *s=json!({"schema":"asterion.control.cross-family-behavioral-abstraction-cursor/1","basis":basis,"at":next,"phase":"prepare","crossAt":0,"crossVm":null,"crossWitnesses":[],"crossFailed":failed,"crossPassed":passed,"searchFailed":search,"negative":negative,"child":null,"pooledCandidate":null,"wholeReplay":null});if structural==true{s["actualStructuralRoleProjectionInventory"]=structural;s["actualPriorFlatRolePlanCount"]=prior;s["actualProjectedRoleFrontier"]=frontier;s["actualCompletedProjectedRolePlanCount"]=json!(completed+1);if nested_output_inventory{s["actualNestedOutputRoleProjectionInventory"]=json!(true);}s["basis"]=Value::Null;s["at"]=json!(0);}}
+/// Reconstruct a compact, value-free pairing of actual full-source and
+/// dependency-reduced source executions before retaining a candidate. The
+/// two outputs must independently match the same original projected value.
+fn dual_source_replay(prepared:&Value,witnesses:&Value,plan:&Value)->R<Value>{
+ let mut carriers=Vec::new();for (source,whole,direction,cut_direction) in [("first","firstOriginalWholeResultReplay","first-unsliced-carrier-on-exact-whole-original-source-fit","first-sliced-carrier-on-exact-reduced-original-source-fit"),("second","secondOriginalWholeResultReplay","second-unsliced-carrier-on-exact-whole-original-source-fit","second-sliced-carrier-on-exact-reduced-original-source-fit")]{
+  let basis=&plan[source];let closure=&basis["actualOriginalSourceResultDependencyClosure"];if !closure.is_object(){continue;}
+  let full=&prepared[whole];if full["actualOriginalDependencyClosureDigest"]!=closure["digest"]{return Err("E_INTEGRITY: original full-source dependency replay identity changed".into());}
+  let mut pairs=Vec::new();for row in full["actualOriginalWholeSourceReplayCases"].as_array().ok_or("E_INTEGRITY: exact full-source fit replay rows")?{
+   let find=|id:&Value,dir:&str|witnesses.as_array().into_iter().flatten().find(|r|r["actualOriginalCaseId"]==*id&&r["actualDirection"]==dir);
+   let before=find(&row["id"],direction).ok_or("E_EVIDENCE: original full-source projected result not replayed")?;
+   let after=find(&row["actualCorrespondingReducedOriginalCaseId"],cut_direction).ok_or("E_EVIDENCE: exact dependency-reduced source result not replayed")?;
+   if before["actualObservedCrossFamilyBehaviorMatched"]!=true||after["actualObservedCrossFamilyBehaviorMatched"]!=true||before["actualAbstractInputDigest"]!=row["actualOriginalDonorFullInputDigest"]||after["actualAbstractInputDigest"]!=row["actualOriginalReducedInputDigest"]||
+      before["actualExpectedAbstractOutputDigest"]!=after["actualExpectedAbstractOutputDigest"]||before["actualAbstractOutputDigest"]!=after["actualAbstractOutputDigest"]||before["actualAbstractOutputDigest"]!=before["actualExpectedAbstractOutputDigest"]{
+    return Err("E_EVIDENCE: original full/sliced source result comparison did not establish exact retained behavior".into());
+   }
+   pairs.push(json!({"actualOriginalFullSourceCaseId":before["actualOriginalCaseId"],"actualOriginalReducedSourceCaseId":after["actualOriginalCaseId"],"actualFullSourceNativeReceiptDigest":before["actualNativeReceiptDigest"],"actualReducedSourceNativeReceiptDigest":after["actualNativeReceiptDigest"],"actualSameProjectedOriginalOutcomeDigest":before["actualExpectedAbstractOutputDigest"],"actualFullInputDigest":before["actualAbstractInputDigest"],"actualReducedInputDigest":after["actualAbstractInputDigest"]}));
+  }
+  carriers.push(json!({"actualOriginalCarrierPosition":source,"actualOriginalDependencyClosureDigest":closure["digest"],"actualOriginalPairedSourceResultWitnesses":pairs,"actualWholeAndReducedOriginalConstructionBehaviorMatched":true}));
+ }
+ if carriers.is_empty(){return Ok(Value::Null);}
+ let body=json!({"schema":"asterion.control.original-whole-and-dependency-reduced-source-replay/1","actualOriginalSelectedPlanDigest":sha(&plan.to_string()),"actualPairedCarrierWitnesses":carriers,"actualIndependentOutcomeLabelsUsed":false,"actualHistoricalValuesRetained":false,"externalEffectsAuthorized":false});
+ Ok(json!({"digest":sha(&body.to_string()),"body":body}))
+}
+fn validate_dual_source_replay(proof:&Value,plan:&Value)->R<()>{
+ let b=&proof["body"];if proof["digest"]!=sha(&b.to_string())||b["schema"]!="asterion.control.original-whole-and-dependency-reduced-source-replay/1"||b["actualOriginalSelectedPlanDigest"]!=sha(&plan.to_string())||b["actualIndependentOutcomeLabelsUsed"]!=false||b["actualHistoricalValuesRetained"]!=false||b["externalEffectsAuthorized"]!=false{return Err("E_INTEGRITY: exact source result slice dual replay receipt changed".into());}
+ let rows=b["actualPairedCarrierWitnesses"].as_array().ok_or("E_EVIDENCE: original whole and reduced source carrier replay witnesses")?;let mut positions=BTreeSet::new();
+ for row in rows{let position=st(row,"actualOriginalCarrierPosition")?;if !matches!(position,"first"|"second")||!positions.insert(position){return Err("E_INTEGRITY: duplicate source dependency replay carrier".into());}
+  let closure=&plan[position]["actualOriginalSourceResultDependencyClosure"];if !closure.is_object()||row["actualOriginalDependencyClosureDigest"]!=closure["digest"]||row["actualWholeAndReducedOriginalConstructionBehaviorMatched"]!=true{return Err("E_SCOPE: unrelated source dependency replay receipt".into());}
+  let pairs=row["actualOriginalPairedSourceResultWitnesses"].as_array().ok_or("E_EVIDENCE: original paired replay cases")?;if pairs.len()as u64!=closure["body"]["actualOriginalSourceExampleCount"].as_u64().unwrap_or(0){return Err("E_EVIDENCE: not every original source example was replayed on full and reduced carrier".into());}let mut full=BTreeSet::new();let mut reduced=BTreeSet::new();
+  for p in pairs{if ["actualOriginalFullSourceCaseId","actualOriginalReducedSourceCaseId","actualFullSourceNativeReceiptDigest","actualReducedSourceNativeReceiptDigest","actualSameProjectedOriginalOutcomeDigest","actualFullInputDigest","actualReducedInputDigest"].iter().any(|k|p[*k].as_str().is_none_or(|v|v.len()!=64||!v.bytes().all(|b|b.is_ascii_hexdigit())))||!full.insert(st(p,"actualOriginalFullSourceCaseId")?)||!reduced.insert(st(p,"actualOriginalReducedSourceCaseId")?){return Err("E_INTEGRITY: original paired source result observation identity changed".into());}}
+ }
+ if positions!=["first","second"].into_iter().filter(|p|plan[*p]["actualOriginalSourceResultDependencyClosure"].is_object()).collect::<BTreeSet<_>>(){return Err("E_EVIDENCE: source dependency dual replay has missing carrier".into());}Ok(())
+}
+fn report(s:&Value,plans:usize)->Value{json!({"actualCrossFamilyBehavioralAbstractionPlanCount":plans,"actualStructuralRoleProjectionInventory":s["actualStructuralRoleProjectionInventory"]==true,"actualNestedOutputRoleProjectionInventory":s["actualNestedOutputRoleProjectionInventory"]==true,"actualDependencyClosureProjectionInventory":s["actualDependencyClosureProjectionInventory"]==true,"actualPriorFlatRolePlanCount":s["actualPriorFlatRolePlanCount"],"actualCompletedProjectedRolePlanCount":s["actualCompletedProjectedRolePlanCount"],"actualCompletedPlanCount":s["at"],"actualSourceFamilyExecutableContradictions":s["crossFailed"],"actualOriginalCrossFamilyCounterexampleWitnesses":s["negative"],"actualOriginalCrossFamilyCounterexampleWitnessTransportComplete":s["crossFailed"].as_u64().unwrap_or(0)==s["negative"].as_array().map_or(0,Vec::len)as u64,"actualCrossFamilyBehavioralCorrespondencesVerified":s["crossPassed"],"actualPooledSymbolicConstructionFailures":s["searchFailed"],"actualIndependentOutcomeLabelsConsulted":false,"actualHistoricalHeldExampleValuesReused":false,"externalEffectsAuthorized":false})}
+fn advance(s:&mut Value){let next=s["at"].as_u64().unwrap_or(0)+1;let failed=s["crossFailed"].clone();let passed=s["crossPassed"].clone();let search=s["searchFailed"].clone();let basis=s["basis"].clone();let negative=s["negative"].take();let structural=s["actualStructuralRoleProjectionInventory"].clone();let prior=s["actualPriorFlatRolePlanCount"].clone();let frontier=s["actualProjectedRoleFrontier"].take();let nested_output_inventory=s["actualNestedOutputRoleProjectionInventory"]==true;let dependency_inventory=s["actualDependencyClosureProjectionInventory"]==true;let completed=s["actualCompletedProjectedRolePlanCount"].as_u64().unwrap_or(0);
+ *s=json!({"schema":"asterion.control.cross-family-behavioral-abstraction-cursor/1","basis":basis,"at":next,"phase":"prepare","crossAt":0,"crossVm":null,"crossWitnesses":[],"crossFailed":failed,"crossPassed":passed,"searchFailed":search,"negative":negative,"child":null,"pooledCandidate":null,"wholeReplay":null});if structural==true{s["actualStructuralRoleProjectionInventory"]=structural;s["actualPriorFlatRolePlanCount"]=prior;s["actualProjectedRoleFrontier"]=frontier;s["actualCompletedProjectedRolePlanCount"]=json!(completed+1);if nested_output_inventory{s["actualNestedOutputRoleProjectionInventory"]=json!(true);}if dependency_inventory{s["actualDependencyClosureProjectionInventory"]=json!(true);}s["basis"]=Value::Null;s["at"]=json!(0);}}
 fn suspend(s:&Value,plans:usize,blocker:Value)->Value{json!({"state":"suspended","checkpoint":s,"reason":blocker,"receipt":report(s,plans)})}
 /// First establish cross-family behavior, then synthesize a fresh program
 /// to satisfy *all* source-family cases plus fresh current fit. The actual
@@ -194,13 +295,13 @@ pub(super) fn resume(q:&Value,mapping:&Value,corpus:&Value,fit:&Value,checkpoint
  let projected=checkpoint["actualStructuralRoleProjectionInventory"]==true;
  let mut initial=checkpoint.clone();
  let plans=if projected{
-  if initial["actualCurrentProjectedPlan"].is_null(){let result_projection=initial["actualNestedOutputRoleProjectionInventory"]==true;
-   let batch=structural_next_plan(q,mapping,corpus,&initial["actualProjectedRoleFrontier"],grant,c,result_projection)?;initial["actualProjectedRoleFrontier"]=batch.frontier;if batch.complete{if !result_projection{
+  if initial["actualCurrentProjectedPlan"].is_null(){let result_projection=initial["actualNestedOutputRoleProjectionInventory"]==true;let dependency_projection=initial["actualDependencyClosureProjectionInventory"]==true;let mode=if dependency_projection{2}else if result_projection{1}else{0};
+   let batch=match structural_next_plan(q,mapping,corpus,&initial["actualProjectedRoleFrontier"],grant,c,mode){Ok(batch)=>batch,Err(e)if mode==2&&e.starts_with("E_RESOURCE")=>return Ok(suspend(&initial,0,json!({"kind":"work-grant","actualSourceDependencyInventoryAllocationDeferred":true,"minimumSteps":grant["steps"].as_u64().unwrap_or(4096).saturating_mul(2),"detail":e}))),Err(e)=>return Err(e)};initial["actualProjectedRoleFrontier"]=batch.frontier;if batch.complete{if !result_projection{
     // Complete the established input-cut inventory before entering the
     // new result-projection agenda. Existing paused studies reopen their
     // exact historical cursor and never silently lose completed work.
     initial["actualNestedOutputRoleProjectionInventory"]=json!(true);initial["actualProjectedRoleFrontier"]=Value::Null;initial["basis"]=Value::Null;return Ok(suspend(&initial,0,Value::Null));
-   }return Ok(json!({"state":"exhausted","receipt":report(&initial,0)}));}
+   }if !dependency_projection{initial["actualDependencyClosureProjectionInventory"]=json!(true);initial["actualProjectedRoleFrontier"]=Value::Null;initial["basis"]=Value::Null;return Ok(suspend(&initial,0,Value::Null));}return Ok(json!({"state":"exhausted","receipt":report(&initial,0)}));}
    let Some(plan)=batch.plan else{return Ok(suspend(&initial,0,batch.blocker));};initial["actualCurrentProjectedPlan"]=plan;return Ok(suspend(&initial,1,Value::Null));}
   vec![initial["actualCurrentProjectedPlan"].clone()]
  }else{match inventory(q,mapping,corpus,c){Ok(p)=>p,Err(e)if e.starts_with("E_RESOURCE")=>{let minimum=e.split_whitespace().find_map(|x|x.parse::<u64>().ok()).unwrap_or_else(||grant["memoryBytes"].as_u64().unwrap_or(64<<20).saturating_mul(2));return Ok(json!({"state":"suspended","checkpoint":checkpoint,"reason":{"kind":"memory","minimumMemoryBytes":minimum,"actualSourceFamilyRoleInventoryResourceFrontier":e}}));},Err(e)=>return Err(e)}};
@@ -211,7 +312,7 @@ pub(super) fn resume(q:&Value,mapping:&Value,corpus:&Value,fit:&Value,checkpoint
  let (at,prepared)=loop{
   let at=s["at"].as_u64().unwrap_or(u64::MAX)as usize;if at>plans.len(){return Err("E_INTEGRITY: behavioral abstraction plan frontier".into());}
   if at==plans.len(){if !projected{advance(&mut s);s["at"]=json!(0);s["basis"]=Value::Null;s["actualStructuralRoleProjectionInventory"]=json!(true);s["actualPriorFlatRolePlanCount"]=json!(plans.len());return Ok(suspend(&s,plans.len(),Value::Null));}return Ok(json!({"state":"exhausted","receipt":report(&s,plans.len())}));}
-  stop(c)?;if let Some(prepared)=prepare(q,&plans[at],mapping,corpus,rows)?{break (at,prepared);}
+  stop(c)?;let prepared=match prepare(q,&plans[at],mapping,corpus,rows,&mut s["actualOriginalReopenedDependencyCodeCache"],work_limit,c){Ok(prepared)=>prepared,Err(e)if e.starts_with("E_RESOURCE")=>return Ok(suspend(&s,plans.len(),json!({"kind":"work-grant","actualOriginalDependencyClosureReopenDeferred":true,"minimumSteps":work_limit.saturating_mul(2),"detail":e}))),Err(e)=>return Err(e)};if let Some(prepared)=prepared{break (at,prepared);}
   if s["phase"]!="prepare"{return Err("E_INTEGRITY: previously prepared original behavioral alignment unavailable".into());}
   advance(&mut s);skipped=skipped.saturating_add(1);if projected||skipped>=work_limit{return Ok(suspend(&s,plans.len(),json!({"kind":"work-grant"})));}
  };
@@ -224,8 +325,11 @@ pub(super) fn resume(q:&Value,mapping:&Value,corpus:&Value,fit:&Value,checkpoint
  // independently qualified executable. Source qualification is distinct
  // from this observed shared conditional behavior.
  let result_projection=plans[at]["body"]["actualNestedOutputRoleProjectionVersion"]==1;
- let comparisons=prepared["firstCases"].as_array().unwrap().iter().filter(|_|result_projection).map(|r|(&prepared["firstProgram"],r,"first-full-carrier-on-original-projected-source-fit",true))
- .chain(prepared["secondCases"].as_array().unwrap().iter().filter(|_|result_projection).map(|r|(&prepared["secondProgram"],r,"second-full-carrier-on-original-projected-source-fit",true)))
+ let first_full=&prepared["firstOriginalWholeResultReplay"];let second_full=&prepared["secondOriginalWholeResultReplay"];let first_direction=if first_full.is_object(){"first-sliced-carrier-on-exact-reduced-original-source-fit"}else{"first-full-carrier-on-original-projected-source-fit"};let second_direction=if second_full.is_object(){"second-sliced-carrier-on-exact-reduced-original-source-fit"}else{"second-full-carrier-on-original-projected-source-fit"};
+ let comparisons=first_full["actualOriginalWholeSourceReplayCases"].as_array().into_iter().flatten().map(|r|(&first_full["actualOriginalFullResultProgram"],r,"first-unsliced-carrier-on-exact-whole-original-source-fit",true))
+ .chain(second_full["actualOriginalWholeSourceReplayCases"].as_array().into_iter().flatten().map(|r|(&second_full["actualOriginalFullResultProgram"],r,"second-unsliced-carrier-on-exact-whole-original-source-fit",true)))
+ .chain(prepared["firstCases"].as_array().unwrap().iter().filter(|_|result_projection).map(|r|(&prepared["firstProgram"],r,first_direction,true)))
+ .chain(prepared["secondCases"].as_array().unwrap().iter().filter(|_|result_projection).map(|r|(&prepared["secondProgram"],r,second_direction,true)))
  .chain(prepared["firstCases"].as_array().unwrap().iter().map(|r|(&prepared["secondProgram"],r,"second-program-on-first-source-family",true)))
  .chain(prepared["secondCases"].as_array().unwrap().iter().map(|r|(&prepared["firstProgram"],r,"first-program-on-second-source-family",true)))
  .chain(prepared["currentCases"].as_array().unwrap().iter().map(|r|(&prepared["firstProgram"],r,"first-program-on-fresh-current-construction",false)))
@@ -282,9 +386,10 @@ pub(super) fn resume(q:&Value,mapping:&Value,corpus:&Value,fit:&Value,checkpoint
   for source in corpus.as_array().into_iter().flatten(){roots.extend(source["sourceRoot"].as_str().map(str::to_owned));roots.extend(source["sourceLineage"].as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_owned));}
   let new_law=anonymous["program"]!=prepared["firstProgram"]&&anonymous["program"]!=prepared["secondProgram"];
   roots.extend(anonymous["trainingRoots"].as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_owned));
-  let receipt=json!({"schema":"asterion.control.cross-family-behavior-induced-native-operator/1","actualOriginalDistinctQualifiedSourceFamilies":plans[at]["body"],"actualAnonymousPlanDigest":plans[at]["digest"],"actualAnonymousCurrentRoleMap":prepared["canonicalRoleMap"],"actualAnonymousTypedRoleContract":prepared["canonicalMapping"]["inputRoles"],"actualCrossFamilyExecutableBehaviorComparisons":s["crossWitnesses"],
+  let mut receipt=json!({"schema":"asterion.control.cross-family-behavior-induced-native-operator/1","actualOriginalDistinctQualifiedSourceFamilies":plans[at]["body"],"actualAnonymousPlanDigest":plans[at]["digest"],"actualAnonymousCurrentRoleMap":prepared["canonicalRoleMap"],"actualAnonymousTypedRoleContract":prepared["canonicalMapping"]["inputRoles"],"actualCrossFamilyExecutableBehaviorComparisons":s["crossWitnesses"],
    "actualPooledOriginalConstructionSourceBehaviorDigest":sha(&prepared["pooledFit"].to_string()),"actualPooledSourceBehaviorCaseCount":prepared["pooledFit"].as_array().unwrap().len(),"actualAnonymousSourceProgramDigest":anonymous["programDigest"],"actualAnonymousProgramDiffersFromBothAdaptedSourceImplementations":new_law,"actualNewWholeCurrentFitReplay":replay,
    "actualPriorConstructionBehaviorNotIndependentHeldTruth":true,"actualNoHistoricalHeldOutcomesFedIntoSynthesis":true,"actualAlgorithmLiteralAdmission":"shared original executable literals and generic native/typed interface primitives","historicalValuesRetained":false,"actualIndependentCurrentTerminalQualificationStillRequired":true,"externalEffectsAuthorized":false});
+  if plans[at]["body"]["actualSourceDependencySliceVersion"]==1{let dual=dual_source_replay(&prepared,&s["crossWitnesses"],&plans[at]["body"])?;validate_dual_source_replay(&dual,&plans[at]["body"])?;receipt["actualExactDualSourceResultReplay"]=dual;}
   let candidate=json!({"schema":"asterion.control.constructed-procedure/1","program":program,"programDigest":engineering::digest("control.engineering.source",&program)?,"constructedBy":"cross-family-behavior-induced-anonymous-native-operator","trainingRoots":roots,"fit":{"allObservedCasesMatched":true,"actualCurrentWholeFitReplay":replay},"actualFrozenBehavioralAbstraction":receipt,"actualAnonymousBehavioralProgram":anonymous["program"],"independentOutcomeLabelsConsulted":false,"activationAuthorized":false});
   Ok(json!({"state":"candidate","candidate":candidate,"receipt":report(&s,plans.len())}))
  },
@@ -301,8 +406,9 @@ pub(super) fn manifest(stage:&Value,candidate:&Value,assessment:&Value)->R<Value
  let operator=&candidate["actualAnonymousBehavioralProgram"];let digest=engineering::digest("control.engineering.source",operator)?;
  if assessment["state"]!="evaluated"||assessment["passed"]!=true||assessment["programDigest"]!=candidate["programDigest"]||proof["actualAnonymousSourceProgramDigest"]!=digest||proof["actualNoHistoricalHeldOutcomesFedIntoSynthesis"]!=true||proof["historicalValuesRetained"]!=false{return Err("E_INTEGRITY: actual independently qualified anonymous behavioral operator changed".into());}
  let prior=&proof["actualOriginalDistinctQualifiedSourceFamilies"];
- let body=json!({"schema":"asterion.control.independently-qualified-anonymous-behavioral-native-operator/1","operatorProgram":operator,"actualAnonymousOperatorProgramDigest":digest,"actualCanonicalRoleContract":proof["actualAnonymousTypedRoleContract"],"actualCurrentRoleMap":proof["actualAnonymousCurrentRoleMap"],"actualOriginalAnonymousPlanDigest":proof["actualAnonymousPlanDigest"],"actualOriginalBehavioralAbstractionStudyDigest":sha(&proof.to_string()),"actualOriginalSourceFamilyBasis":prior,"actualQualifiedCarrierStageProgramDigest":stage["programDigest"],
+ let mut body=json!({"schema":"asterion.control.independently-qualified-anonymous-behavioral-native-operator/1","operatorProgram":operator,"actualAnonymousOperatorProgramDigest":digest,"actualCanonicalRoleContract":proof["actualAnonymousTypedRoleContract"],"actualCurrentRoleMap":proof["actualAnonymousCurrentRoleMap"],"actualOriginalAnonymousPlanDigest":proof["actualAnonymousPlanDigest"],"actualOriginalBehavioralAbstractionStudyDigest":sha(&proof.to_string()),"actualOriginalSourceFamilyBasis":prior,"actualQualifiedCarrierStageProgramDigest":stage["programDigest"],
    "actualQualifiedUnwrappedCarrierProgramDigest":candidate["programDigest"],"actualIndependentWholeOutcomeResultDigest":assessment["resultDigest"],"actualIndependentWholeOutcomeEvidenceDigest":assessment["evidenceDigest"],"actualIndependentWholeCarrierOutcomePassed":true,"standaloneUniversalOperatorQualificationEstablished":false,"historicalValuesRetained":false,"externalEffectsAuthorized":false});
+ if prior["actualSourceDependencySliceVersion"]==1{validate_dual_source_replay(&proof["actualExactDualSourceResultReplay"],prior)?;body["actualExactDualSourceResultReplay"]=proof["actualExactDualSourceResultReplay"].clone();}
  let manifest=json!({"digest":sha(&body.to_string()),"body":body});validate_manifest(stage,&manifest)?;Ok(manifest)
 }
 pub(super) fn validate_manifest(stage:&Value,m:&Value)->R<()>{
@@ -331,6 +437,14 @@ pub(super) fn validate_manifest(stage:&Value,m:&Value)->R<()>{
  let any_projected_output=first["actualOriginalQualifiedOutputRoleProjection"].is_object()||second["actualOriginalQualifiedOutputRoleProjection"].is_object();
  if any_projected_output!=result_projection||result_projection&&!projected{return Err("E_INTEGRITY: exact original whole result projection mechanism changed".into());}
  if result_projection{for basis in [first,second]{let proof=&basis["actualOriginalQualifiedOutputRoleProjection"];if proof.is_object(){output_projection::validate_basis(proof,basis)?;}}}
+ let sliced=prior.get("actualSourceDependencySliceVersion").is_some_and(|v|v==1);
+ let any_sliced=first["actualOriginalSourceResultDependencyClosure"].is_object()||second["actualOriginalSourceResultDependencyClosure"].is_object();
+ if any_sliced!=sliced||sliced&&!result_projection{return Err("E_INTEGRITY: original native source dependency projection version changed".into());}
+ if sliced{validate_dual_source_replay(&b["actualExactDualSourceResultReplay"],&b["actualOriginalSourceFamilyBasis"])?;for (basis,key) in [(first,"firstOriginalRolesByCurrentRole"),(second,"secondOriginalRolesByCurrentRole")]{let proof=&basis["actualOriginalSourceResultDependencyClosure"];if proof.is_object(){
+  dependency_slice::validate_basis(proof,basis)?;let map:BTreeMap<String,String>=serde_json::from_value(prior.get(key).cloned().unwrap_or(Value::Null)).map_err(|_|"E_INTEGRITY: original source dependency role cut".to_owned())?;
+  if !structural_roles::cut_covers(&proof["body"]["actualReducedOriginalInputShape"],&map.values().cloned().collect::<BTreeSet<_>>()){return Err("E_INTEGRITY: original exact source dependency role cut incomplete".into());}
+ }}}
+
 
  if first["stageProgramDigest"]==second["stageProgramDigest"]||first["actualOriginalSourceFamily"]==second["actualOriginalSourceFamily"]||a.is_empty()||z.is_empty()||held.is_empty()||!a.is_disjoint(&z)||a.iter().chain(&z).any(|p|!support.contains(p.as_str())||held.contains(p.as_str())){return Err("E_INTEGRITY: original independent source-family evidence outside current carrier".into());}
  if projected{let content=|r:&Value,key:&str|r[key].as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_owned).collect::<BTreeSet<_>>();let f=content(first,"actualCompleteOriginalSourceContentPins");let s=content(second,"actualCompleteOriginalSourceContentPins");let fr=content(first,"actualCompleteOriginalSourceRoots");let sr=content(second,"actualCompleteOriginalSourceRoots");if f.is_empty()||s.is_empty()||fr.is_empty()||sr.is_empty()||!f.is_disjoint(&s)||!fr.is_disjoint(&sr)||!a.is_subset(&f)||!z.is_subset(&s)||f.iter().chain(&s).any(|p|held.contains(p.as_str())){return Err("E_INTEGRITY: source-disjoint structural behavioral witness scope changed".into());}}

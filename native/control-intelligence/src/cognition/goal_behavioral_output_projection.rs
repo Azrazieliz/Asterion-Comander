@@ -10,7 +10,7 @@ use std::sync::atomic::AtomicBool;
 
 fn parts(path:&str)->Option<Vec<String>>{
  let path=path.strip_prefix('/')?;let mut out=Vec::new();
- for part in path.split('/'){let mut decoded=String::new();let mut chars=part.chars();while let Some(c)=chars.next(){if c!='~'{decoded.push(c);continue;}match chars.next(){Some('0')=>decoded.push('~'),Some('1')=>decoded.push('/'),_=>return None;}}out.push(decoded);}
+ for part in path.split('/'){let mut decoded=String::new();let mut chars=part.chars();while let Some(c)=chars.next(){if c!='~'{decoded.push(c);continue;}match chars.next(){Some('0')=>decoded.push('~'),Some('1')=>decoded.push('/'),_=>return None,}}out.push(decoded);}
  (!out.is_empty()).then_some(out)
 }
 fn total(shape:&Value,path:&str)->Option<Value>{
@@ -42,7 +42,12 @@ pub(super) fn available(stage:&Value,target:&Value)->bool{
  let root=&stage["outputShape"];let Some(fields)=root["fields"].as_object()else{return false;};let mut pending=fields.keys().map(|name|format!("/{}",esc(name))).collect::<Vec<_>>();
  while let Some(path)=pending.pop(){let Some(shape)=total(root,&path)else{continue;};if (parts(&path).is_some_and(|p|p.len()>1)||fields.len()>1)&&possible(&shape,target){return true;}if shape["nullable"]==true{continue;}if let Some(fields)=shape["fields"].as_object(){for name in fields.keys(){pending.push(format!("{path}/{}",esc(name)));}}else if shape["kind"]=="union"{for name in native_skill::common_record_keys(&shape){pending.push(format!("{path}/{}",esc(&name)));}}}false
 }
-pub(super) fn candidates(stage:&Value,target:&Value,c:&AtomicBool)->R<Vec<Value>>{
+pub(super) fn candidates(stage:&Value,target:&Value,c:&AtomicBool)->R<Vec<Value>>{candidates_version(stage,target,c,false)}
+/// Dependency closure may remove irrelevant source inputs even for an
+/// originally scalar whole result, so the latest inventory also admits
+/// the established total singleton output role.
+pub(super) fn candidates_for_slice(stage:&Value,target:&Value,c:&AtomicBool)->R<Vec<Value>>{candidates_version(stage,target,c,true)}
+fn candidates_version(stage:&Value,target:&Value,c:&AtomicBool,include_whole:bool)->R<Vec<Value>>{
  let root=&stage["outputShape"];let Some(fields)=root["fields"].as_object()else{return Ok(vec![]);};
  let whole_shape_digest=sha(&root.to_string());let original_examples_digest=sha(&stage["sourceExamples"].to_string());
  let mut pending=fields.keys().map(|name|format!("/{}",esc(name))).collect::<Vec<_>>();let mut out=Vec::new();let mut seen=BTreeSet::new();
@@ -51,7 +56,7 @@ pub(super) fn candidates(stage:&Value,target:&Value,c:&AtomicBool)->R<Vec<Value>
   let members=parts(&path).unwrap_or_default();
   // Preserve the established legacy singleton whole-output route. This
   // additional inventory contains genuinely different result projections.
-  if (members.len()>1||fields.len()>1)&&possible(&shape,target){
+  if (include_whole||members.len()>1||fields.len()>1)&&possible(&shape,target){
    let body=json!({"schema":"asterion.control.original-qualified-carrier-result-role/1","actualOriginalOutputRolePath":path,"actualProjectedOutputShape":shape,"actualOriginalWholeOutputShape":root,"actualOriginalWholeOutputShapeDigest":whole_shape_digest,"actualOriginalWrappedProgramDigest":stage["programDigest"],"actualOriginalWholeIndependentInterfaceDigest":stage["actualIndependentObservedInterfaceExpansion"]["digest"],"actualOriginalWholeIndependentResultDigest":stage["actualIndependentObservedInterfaceExpansion"]["body"]["actualIndependentAssessmentResultDigest"],"actualOriginalWholeIndependentEvidenceDigest":stage["actualIndependentObservedInterfaceExpansion"]["body"]["actualIndependentEvidenceDigest"],"actualOriginalConstructionExampleDigest":original_examples_digest,"actualOutputRoleTotalInOriginalContract":true,"actualPriorWholeResultOnlyIndependentlyQualified":true,"actualProjectedOperationSeparatelyQualified":false,"historicalValuesRetained":false,"externalEffectsAuthorized":false});
    out.push(seal(body));
   }
