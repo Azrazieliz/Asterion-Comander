@@ -4,7 +4,8 @@
 //! predecessor conversational profile is no longer present.
 use super::{Interaction,Source,Step,hash,search,computed_relation};
 use serde_json::{json,Value};
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap,BTreeSet};
+#[path="archive_carrier.rs"] mod archive_carrier;
 use std::sync::atomic::{AtomicBool,Ordering};
 use super::super::{cell,leaf,words,exact_value};
 fn esc(s:&str)->String{s.replace('~',"~0").replace('/',"~1")}
@@ -13,27 +14,52 @@ fn strings(v:&Value)->BTreeSet<String>{v.as_array().into_iter().flatten().filter
 fn overlap(a:&str,b:&str)->bool{a==b||a.strip_prefix(b).is_some_and(|p|p.starts_with('/'))||b.strip_prefix(a).is_some_and(|p|p.starts_with('/'))}
 fn disjoint(src:&Source,p:&Value)->bool{!strings(&p["actualOriginalSourceRoots"]).contains(&src.id)&&strings(&p["actualCompleteOriginalSourceContentPins"]).is_disjoint(&src.pins)}
 fn value_requested(s:&Interaction,v:&Value)->bool{exact_value(&s.text,v)||s.meaning["act"]=="query"&&s.meaning["atoms"].as_array().into_iter().flatten().flat_map(|a|a["arguments"].as_array().into_iter().flatten()).any(|x|x==v)}
-fn outcome_requested(s:&Interaction,path:&str)->bool{let requested=words(&leaf(path));!requested.is_empty()&&(requested.is_subset(&words(&s.text))||s.meaning["act"]=="query"&&s.meaning["atoms"].as_array().into_iter().flatten().filter_map(|a|a["predicate"].as_str()).any(|p|words(p)==requested))}
+fn outcome_requested(owner_words:&BTreeSet<String>,predicates:&BTreeSet<BTreeSet<String>>,path:&str)->bool{let requested=words(&leaf(path));!requested.is_empty()&&(requested.is_subset(owner_words)||predicates.contains(&requested))}
 fn field_paths(v:&Value)->BTreeSet<String>{let mut out=BTreeSet::new();let mut stack=vec![(String::new(),v)];while let Some((p,node))=stack.pop(){if !p.is_empty()&&!node.is_null(){out.insert(p.clone());}if let Some(row)=node.as_object(){for(k,v)in row{stack.push((format!("{p}/{}",esc(k)),v));}}}out}
-#[derive(serde::Serialize,serde::Deserialize)]struct Plan{source:usize,proof:usize,target:usize,outcome:String,roles:Vec<String>,base:usize,width:usize,#[serde(default)] computed:bool}
-struct Inventory{sources:Vec<Source>,plans:Vec<Plan>,identity:String,extent:u64}
-fn source_tables(s:&Interaction,observations:&Value,proofs:&[Value],memory:u64,c:&AtomicBool)->Result<Inventory,String>{let mut sources=Vec::new();let mut plans=Vec::new();let mut bytes=0u64;for original in observations.as_array().into_iter().flatten(){stop(c)?;
- if original["originalSourceSelected"]!=true||original["externalEffectsAuthorized"]!=false||original["providerReportedOnly"]==true{continue;}
- let(Some(id),Some(raw),Some(pin),Some(scope))=(original["sourceId"].as_str(),original["sourceJson"].as_str(),original["sourceSha256"].as_str(),original["sourceScopeDigest"].as_str())else{continue;};if hash(raw)!=pin{continue;}let mut pins=strings(&original["originalIndependentWitnessSha256s"]);pins.insert(pin.to_owned());let Ok(doc)=serde_json::from_str::<Value>(raw)else{continue;};
- let selection=original["selectedPointers"].as_array();let mut stack=vec![(String::new(),&doc)];while let Some((path,node))=stack.pop(){stop(c)?;
-  if let Some(rows)=node.as_array(){if !rows.is_empty()&&rows.iter().all(Value::is_object)&&selection.is_none_or(|a|a.iter().filter_map(Value::as_str).any(|p|path==p||path.strip_prefix(p).is_some_and(|x|x.starts_with('/')))){
-    let source=Source{key:json!([id,pin,path]).to_string(),domain:format!("{}:{}",original["sourceKind"].as_str().unwrap_or("original"),doc["schema"].as_str().unwrap_or("structured")),pins:pins.clone(),scope:json!(scope),id:id.into(),path:path.clone(),rows:rows.clone()};
-    let available=proofs.iter().enumerate().filter(|(_,p)|disjoint(&source,p)).collect::<Vec<_>>();if !available.is_empty(){let fields=rows.iter().flat_map(field_paths).collect::<BTreeSet<_>>();let outcomes=fields.iter().filter(|p|outcome_requested(s,p)).collect::<Vec<_>>();let at=sources.len();let prior_plans=plans.len();
-     for outcome in outcomes{for (target,row)in rows.iter().enumerate().filter(|(_,r)|cell(r,outcome).is_none()){let roles=field_paths(row).into_iter().filter(|p|!overlap(p,outcome)&&cell(row,p).is_some_and(|v|value_requested(s,v))).collect::<Vec<_>>();if roles.is_empty(){continue;}
+#[derive(serde::Serialize,serde::Deserialize)]struct Plan{source:usize,proof:usize,target:usize,outcome:String,roles:Vec<String>,base:usize,width:usize,#[serde(default)] computed:bool,#[serde(default)] original_key_reference:bool}
+struct Inventory{sources:Vec<Source>,axes:Vec<Option<archive_carrier::Axis>>,origins:Vec<usize>,containers:BTreeMap<(usize,String),Value>,plans:Vec<Plan>,identity:String,extent:u64}
+fn source_tables(s:&Interaction,observations:&Value,proofs:&[Value],memory:u64,c:&AtomicBool)->Result<Inventory,String>{
+ let mut sources=Vec::new();let mut axes=Vec::new();let mut origins=Vec::new();let mut containers=BTreeMap::new();let mut plans=Vec::new();let mut bytes=0u64;
+ let owner_words=words(&s.text);let predicates=if s.meaning["act"]=="query"{s.meaning["atoms"].as_array().into_iter().flatten().filter_map(|a|a["predicate"].as_str()).map(words).collect::<BTreeSet<_>>()}else{BTreeSet::new()};
+ for(original_at,original)in observations.as_array().into_iter().flatten().enumerate(){stop(c)?;
+  if original["originalSourceSelected"]!=true||original["externalEffectsAuthorized"]!=false||original["providerReportedOnly"]==true{continue;}
+  let(Some(id),Some(raw),Some(pin),Some(scope))=(original["sourceId"].as_str(),original["sourceJson"].as_str(),original["sourceSha256"].as_str(),original["sourceScopeDigest"].as_str())else{continue;};if hash(raw)!=pin{continue;}let mut pins=strings(&original["originalIndependentWitnessSha256s"]);pins.insert(pin.to_owned());let Ok(doc)=serde_json::from_str::<Value>(raw)else{continue;};
+  let selection=original["selectedPointers"].as_array();let mut stack=vec![(String::new(),&doc)];
+  while let Some((path,node))=stack.pop(){stop(c)?;
+   if selection.is_none_or(|a|a.iter().filter_map(Value::as_str).any(|p|path==p||path.strip_prefix(p).is_some_and(|x|x.starts_with('/')))){
+    let relevant_row=|row:&Value|field_paths(row).iter().any(|p|outcome_requested(&owner_words,&predicates,p));
+    let record_relevant=node.as_array().is_some_and(|rows|rows.iter().any(|row|relevant_row(row)))||node.as_object().is_some_and(|rows|rows.values().any(|row|relevant_row(row)));
+    let column_relevant=node.as_object().is_some_and(|columns|columns.iter().any(|(name,values)|{
+     let prefix=format!("/{}",esc(name));outcome_requested(&owner_words,&predicates,&prefix)||values.as_object().is_some_and(|rows|rows.values().any(|cell|field_paths(cell).iter().any(|role|outcome_requested(&owner_words,&predicates,&format!("{prefix}{role}")))))
+    }));
+    for view in archive_carrier::views(node,record_relevant,column_relevant,memory.saturating_sub(bytes),c)?{
+     let axis=view.axis;let rows=view.rows;if rows.is_empty(){continue;}
+     let key=if let Some(axis)=&axis{json!([id,pin,path,axis.identity()]).to_string()}else{json!([id,pin,path]).to_string()};
+     let source=Source{key,domain:format!("{}:{}",original["sourceKind"].as_str().unwrap_or("original"),doc["schema"].as_str().unwrap_or("structured")),pins:pins.clone(),scope:json!(scope),id:id.into(),path:path.clone(),rows};
+     let available=proofs.iter().enumerate().filter(|(_,p)|disjoint(&source,p)).collect::<Vec<_>>();if available.is_empty(){continue;}
+     let fields=source.rows.iter().flat_map(field_paths).collect::<BTreeSet<_>>();let outcomes=fields.iter().filter(|p|outcome_requested(&owner_words,&predicates,p)).collect::<Vec<_>>();let at=sources.len();let prior_plans=plans.len();
+     for outcome in outcomes{for (target,row)in source.rows.iter().enumerate().filter(|(_,r)|cell(r,outcome).is_none()){
+      let original_key_reference=axis.as_ref().and_then(|a|a.key(target)).is_some_and(|key|super::super::original_axis_key_requested(s,key));
+      // A genuine owner reference to the original row key identifies its
+      // current record without requiring every context value to be named.
+      // All input-only role layouts still compete; no outcome selects one.
+      let roles=field_paths(row).into_iter().filter(|p|!overlap(p,outcome)&&cell(row,p).is_some_and(|v|original_key_reference||value_requested(s,v))).collect::<Vec<_>>();if roles.is_empty(){continue;}
       for (proof,p)in &available{let q=&p["actualIndependentQualification"];let Some(base)=q["actualOriginalBaseCoordinateCount"].as_u64().map(|n|n as usize)else{continue;};let computed=p["actualCurrentLiveComputedPeerProof"]==true;let width=base.saturating_add(q["actualInventedRepresentation"][if computed{"actualAnonymousInputRoleDescriptors"}else{"contextCoordinateDescriptors"}].as_array().map_or(0,Vec::len));if base==0||width<=base||roles.len()<width{continue;}
-       let plan=Plan{source:at,proof:*proof,target,outcome:(*outcome).clone(),roles:roles.clone(),base,width,computed};bytes=bytes.saturating_add(super::super::super::serialized_extent(&plan)?.saturating_mul(2));if bytes>memory{return Err("E_RESOURCE: archived representation current role inventory physical memory".into());}plans.push(plan);
+       let plan=Plan{source:at,proof:*proof,target,outcome:(*outcome).clone(),roles:roles.clone(),base,width,computed,original_key_reference};bytes=bytes.saturating_add(super::super::super::serialized_extent(&plan)?.saturating_mul(2));if bytes>memory{return Err("E_RESOURCE: archived representation current role inventory physical memory".into());}plans.push(plan);
       }
-     }}if plans.len()>prior_plans{bytes=bytes.saturating_add(super::super::super::serialized_extent(&source.rows)?.saturating_mul(2));if bytes>memory{return Err("E_RESOURCE: archived representation current source inventory physical memory".into());}sources.push(source);}
+     }}
+     if plans.len()>prior_plans{
+      bytes=bytes.saturating_add(super::super::super::serialized_extent(&source.rows)?.saturating_mul(2)).saturating_add(super::super::super::serialized_extent(&axis)?.saturating_mul(2));
+      if axis.is_some()&&!containers.contains_key(&(original_at,path.clone())){bytes=bytes.saturating_add(super::super::super::serialized_extent(node)?.saturating_mul(2));containers.insert((original_at,path.clone()),node.clone());}
+      if bytes>memory{return Err("E_RESOURCE: archived representation current source inventory physical memory".into());}
+      sources.push(source);axes.push(axis);origins.push(original_at);
+     }
     }
-  }for(i,v)in rows.iter().enumerate().rev(){if v.is_array()||v.is_object(){stack.push((format!("{path}/{i}"),v));}}}else if let Some(rows)=node.as_object(){for(k,v)in rows{if v.is_array()||v.is_object(){stack.push((format!("{path}/{}",esc(k)),v));}}}
+   }
+   if let Some(rows)=node.as_array(){for(i,v)in rows.iter().enumerate().rev(){if v.is_array()||v.is_object(){stack.push((format!("{path}/{i}"),v));}}}else if let Some(rows)=node.as_object(){for(k,v)in rows{if v.is_array()||v.is_object(){stack.push((format!("{path}/{}",esc(k)),v));}}}
+  }
  }
- }
- let identity=hash(&json!([s.source,hash(&s.text),s.meaning,proofs.iter().map(|p|&p["actualOriginalRepresentationWitnessDigest"]).collect::<Vec<_>>(),sources.iter().map(|src|json!([src.key,src.scope,src.pins])).collect::<Vec<_>>(),plans]).to_string());Ok(Inventory{sources,plans,identity,extent:bytes})
+ let identity=hash(&json!([s.source,hash(&s.text),s.meaning,proofs.iter().map(|p|&p["actualOriginalRepresentationWitnessDigest"]).collect::<Vec<_>>(),sources.iter().map(|src|json!([src.key,src.scope,src.pins])).collect::<Vec<_>>(),axes,plans]).to_string());Ok(Inventory{sources,axes,origins,containers,plans,identity,extent:bytes})
 }
 #[derive(Clone,serde::Serialize,serde::Deserialize)]struct Node{coordinates:Vec<usize>,coordinate_at:usize,base:Vec<usize>,base_at:usize}
 #[derive(Clone,serde::Serialize,serde::Deserialize)]struct PendingComputed{at:usize,coordinates:Vec<usize>,base:Vec<usize>,matcher:Value}
@@ -63,7 +89,7 @@ pub(super) struct Batch{pub reports:Vec<Value>,pub receipt:Value,pub cursor:Valu
 /// One archive's current peer computation is never a new qualification.
 pub(super) fn evaluate(s:&Interaction,obs:&Value,proofs:&[Value],prior:&Value,work:&mut u64,memory:u64,c:&AtomicBool)->Result<Batch,String>{
  if proofs.is_empty(){return Ok(Batch{reports:vec![],receipt:json!({"actualArchivedRepresentationSearchComplete":true}),cursor:Value::Null,complete:true});}
- let scope=hash(&json!(["productive-current-role-binding/2",s.source,hash(&s.text),s.meaning,proofs.iter().map(|p|&p["actualOriginalRepresentationWitnessDigest"]).collect::<Vec<_>>(),obs.as_array().into_iter().flatten().map(|r|json!([r["sourceId"],r["sourceSha256"],r["sourceScopeDigest"],r["originalIndependentWitnessSha256s"],r["selectedPointers"]])).collect::<Vec<_>>()]).to_string());
+ let scope=hash(&json!(["productive-current-role-binding/3",s.source,hash(&s.text),s.meaning,proofs.iter().map(|p|&p["actualOriginalRepresentationWitnessDigest"]).collect::<Vec<_>>(),obs.as_array().into_iter().flatten().map(|r|json!([r["sourceId"],r["sourceSha256"],r["sourceScopeDigest"],r["originalIndependentWitnessSha256s"],r["selectedPointers"]])).collect::<Vec<_>>()]).to_string());
  let empty=Value::Null;let prior=if prior["scope"]==scope{prior}else{&empty};
  if prior["complete"]==true{let cursor:Cursor=serde_json::from_value(prior.clone()).map_err(|_|"E_INTEGRITY: completed archived representation current role frontier")?;return Ok(Batch{reports:cursor.reports,receipt:json!({"actualArchivedRepresentationSearchComplete":true,"actualCurrentSourceRoleBindingsCompared":cursor.compared,"actualCurrentSourceRoleBindingsPrepared":cursor.prepared,"actualExactCompletedCurrentArchiveSearchReused":true}),cursor:prior.clone(),complete:true});}
  let inventory=match source_tables(s,obs,proofs,memory/2,c){Ok(v)=>v,Err(e)if e.starts_with("E_RESOURCE")=>return Ok(Batch{reports:vec![],receipt:json!({"actualArchivedRepresentationSearchComplete":false,"actualResourceBlocker":e}),cursor:prior.clone(),complete:false}),Err(e)=>return Err(e)};
@@ -99,6 +125,11 @@ pub(super) fn evaluate(s:&Interaction,obs:&Value,proofs:&[Value],prior:&Value,wo
   };
   if current["actualCurrentConditionalSourceRowsCompletelySupported"]!=true{continue;}
   let target=plan.target as u64;let Some(rows)=current["currentConditionalRepairedInferences"].as_array_mut()else{continue;};rows.retain(|r|r["targetOriginalRowOrdinal"].as_u64()==Some(target));if rows.is_empty(){continue;}
+  if let Some(axis)=&inventory.axes[plan.source]{
+   let original_at=inventory.origins[plan.source];let Some(original)=obs.get(original_at)else{continue;};let Some(container)=inventory.containers.get(&(original_at,src.path.clone()))else{continue;};
+   let mut grounded=Vec::new();for mut row in std::mem::take(rows){if let Some(proof)=archive_carrier::receipt(axis,src,&row,original,container)?{row["actualLosslessCurrentSourceCarrierReceipt"]=proof;if plan.original_key_reference{row["actualOwnerReferencedOriginalAxisKey"]=json!(axis.key(plan.target));}grounded.push(row);}}
+   *rows=grounded;if rows.is_empty(){continue;}
+  }
   let mut qualification=q.clone();qualification[if plan.computed{"actualLiveComputedSourceWitnessDigest"}else{"actualArchiveSourceWitnessDigest"}]=proof["actualOriginalRepresentationWitnessDigest"].clone();qualification["actualCurrentArchivedRepresentationConditionalTransferOnly"]=json!(!plan.computed);qualification["actualCurrentLiveComputedConditionalTransferOnly"]=json!(plan.computed);qualification["actualNewIndependentQualificationClaimed"]=json!(false);
   let report=json!({"sourceId":src.id,"sourceScopeDigest":src.scope,"currentSourceCollectionPointer":src.path,"originalCurrentSourcePins":src.pins,"candidateQualification":qualification,"currentCandidateComparison":current,"uniquelyPreferredOnFitEvidence":true,"actualInventedMultiCoordinateRepresentation":true,"actualCurrentSourceExcludedFromPriorQualification":true,"actualCurrentArchiveRoleBindingUsesOriginalOwnerReferences":!plan.computed,"actualCurrentLiveComputedRoleBindingUsesOriginalOwnerReferences":plan.computed,"actualComputedContextPeerRelation":plan.computed,"actualOriginalPredecessorProfileRequired":false,"actualCurrentOutputLabelsUsedToSelectRoleCoordinates":false,"actualOriginalKnownOutcomesUsedToAdmitCurrentConditionalHypothesis":true,"actualAllCurrentRoleHypothesesRequireAgreementBeforeDelivery":true});
   if !cursor.reports.contains(&report){cursor.reports.push(report);}

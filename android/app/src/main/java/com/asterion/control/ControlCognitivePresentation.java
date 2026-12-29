@@ -493,8 +493,66 @@ int shown=0;
             long target=body.optLong("actualTargetOriginalRowOrdinal",-1);if(target<0||target!=p.optLong("targetOriginalRowOrdinal",-2))return null;JSONArray peers=body.optJSONArray("actualObservedPeerRows"),roles=body.optJSONArray("actualCurrentRolePointers"),values=p.optJSONArray("currentContextValues");if(peers==null||peers.length()<2||roles==null||roles.length()<3||values==null||values.length()!=roles.length()||!sameNativeValue(peers,p.opt("actualIndependentCurrentPeerRows"))||!sameNativeValue(roles,p.opt("currentContextRolePointers")))return null;
             java.util.Set<Long> distinctPeers=new java.util.HashSet<>();for(int i=0;i<peers.length();i++){if(!(peers.opt(i) instanceof Number number)||number.longValue()<0||number.longValue()==target||!distinctPeers.add(number.longValue()))return null;}
             String outcome=body.optString("actualConditionalOutcomeRolePointer");if(!outcome.startsWith("/")||!outcome.equals(p.opt("inferredMissingOutcomeRolePointer"))||!sameNativeValue(body.opt("actualConditionalOutcomeValue"),p.opt("conditionalInferredOutcomeValue")))return null;java.util.Set<String> distinctRoles=new java.util.HashSet<>();for(int i=0;i<roles.length();i++){String role=roles.getString(i);if(!role.startsWith("/")||role.equals(outcome)||role.startsWith(outcome+"/")||outcome.startsWith(role+"/")||!distinctRoles.add(role)||values.isNull(i))return null;}
+            JSONObject carrier=p.optJSONObject("actualLosslessCurrentSourceCarrierReceipt"),carried=body.optJSONObject("actualLosslessCurrentSourceCarrierReceipt");
+            if(carrier!=null||carried!=null){
+                if(carrier==null||carried==null||!sameNativeValue(carrier,carried)||!verifiedLosslessCarrier(carrier,body,root,scope,currentPins,target,distinctPeers,roles,values,outcome))return null;
+                if(p.has("actualOwnerReferencedOriginalAxisKey")||body.has("actualOwnerReferencedOriginalAxisKey")){
+                    if(!(p.opt("actualOwnerReferencedOriginalAxisKey") instanceof String key)||!key.equals(body.opt("actualOwnerReferencedOriginalAxisKey")))return null;
+                }
+            }else if(p.has("actualLosslessCurrentSourceCarrierReceipt")||body.has("actualLosslessCurrentSourceCarrierReceipt"))return null;
             return result.opt("answer") instanceof String text&&!text.isBlank()?inertAnswer(text):null;
         }catch(Exception invalid){return null;}
+    }
+    /** The native mechanism may operate over a reversible relational view
+     * rather than an original array. Verify the exact original structural
+     * axis, target and peer keys and their role pointer transport. Derived
+     * row ordinals alone cannot establish original source identity. */
+    private static boolean verifiedLosslessCarrier(JSONObject receipt,JSONObject conditional,String root,String scope,java.util.Set<String> pins,long target,java.util.Set<Long> peers,JSONArray roles,JSONArray values,String outcome)throws Exception{
+        JSONObject b=receipt.optJSONObject("body"),axis=b==null?null:b.optJSONObject("actualNativeCarrierAxis");
+        if(b==null||axis==null||!"asterion.control.lossless-current-source-carrier/1".equals(b.opt("schema"))||!receipt.optString("digest").equals(ControlCognitiveTasks.requestSha256(b))||!b.optString("actualNativeCarrierAxisDigest").equals(ControlCognitiveTasks.requestSha256(axis)))return false;
+        String collection=b.optString("actualOriginalCollectionPointer");if(!root.equals(b.opt("actualOriginalSourceId"))||!scope.equals(b.opt("actualOriginalSourceScopeDigest"))||!pins.contains(b.optString("actualOriginalSourceSha256"))||!collection.equals(conditional.opt("actualCurrentCollectionPointer"))||!collection.isEmpty()&&!collection.startsWith("/"))return false;
+        for(String flag:new String[]{"actualOriginalPointersReopenedAgainstExactCurrentSourceBytes","actualOriginalOrderOrKeyIdentityPreserved","actualOutcomeLabelsNotUsedToChooseCarrierAxes","actualCurrentCarrierNotIndependentQualification"})if(!Boolean.TRUE.equals(b.opt(flag)))return false;
+        if(!Boolean.FALSE.equals(b.opt("externalEffectsAuthorized")))return false;
+        String mode=axis.optString("mode");boolean column="keyed-column-axis".equals(mode);if(!column&&!"keyed-record-axis".equals(mode))return false;
+        JSONArray keys=axis.optJSONArray("keys"),columns=axis.optJSONArray("columns"),rows=b.optJSONArray("actualExactOriginalRowsAndCellWitnesses");
+        if(keys==null||keys.length()==0||rows==null||rows.length()!=peers.size()+1||target>=keys.length()||column&&(columns==null||columns.length()<2)||!column&&columns!=null&&columns.length()!=0)return false;
+        java.util.Set<String> originalKeys=new java.util.HashSet<>(),originalColumns=new java.util.HashSet<>();String prior=null;
+        for(int i=0;i<keys.length();i++){if(!(keys.opt(i) instanceof String key)||!originalKeys.add(key)||prior!=null&&compareScalarOrder(prior,key)>=0)return false;prior=key;}
+        prior=null;for(int i=0;columns!=null&&i<columns.length();i++){if(!(columns.opt(i) instanceof String key)||!originalColumns.add(key)||prior!=null&&compareScalarOrder(prior,key)>=0)return false;prior=key;}
+        java.util.Set<Long> observed=new java.util.HashSet<>();java.util.Set<String> originalPointers=new java.util.HashSet<>();
+        for(int i=0;i<rows.length();i++){
+            JSONObject row=rows.optJSONObject(i);if(row==null||!(row.opt("actualCurrentNormalizedRowOrdinal") instanceof Number number))return false;
+            long ordinal=number.longValue();boolean isTarget=ordinal==target;if(ordinal<0||ordinal>=keys.length()||!observed.add(ordinal)||!isTarget&&!peers.contains(ordinal)||!Boolean.valueOf(isTarget).equals(row.opt("actualCurrentTargetRow")))return false;
+            String key=keys.getString((int)ordinal);if(!key.equals(row.opt("actualExactOriginalAxisKey"))||isTarget&&conditional.has("actualOwnerReferencedOriginalAxisKey")&&!key.equals(conditional.opt("actualOwnerReferencedOriginalAxisKey")))return false;
+            JSONArray cells=row.optJSONArray("actualOriginalCellWitnesses");if(cells==null||cells.length()!=roles.length()+1)return false;
+            for(int j=0;j<cells.length();j++){
+                JSONObject cell=cells.optJSONObject(j);boolean isOutcome=j==roles.length();String role=isOutcome?outcome:roles.getString(j);
+                if(cell==null||!role.equals(cell.opt("actualNormalizedRolePointer")))return false;
+                String expected=carrierPointer(collection,key,role,column,originalColumns);
+                if(expected==null||!expected.equals(cell.opt("actualOriginalCellPointer"))||!originalPointers.add(expected))return false;
+                boolean missing=isTarget&&isOutcome;
+                if(!Boolean.valueOf(!missing).equals(cell.opt("actualOriginalValueObserved")))return false;
+                if(missing){if(!cell.isNull("actualOriginalValueSha256"))return false;}
+                else{
+                    String digest=cell.optString("actualOriginalValueSha256");if(!digest.matches("[a-f0-9]{64}"))return false;
+                    Object value=isOutcome?conditional.opt("actualConditionalOutcomeValue"):isTarget?values.opt(j):null;
+                    if(value!=null&&!digest.equals(ControlCognitiveTasks.requestSha256(new JSONObject().put("value",value))))return false;
+                }
+            }
+        }
+        return observed.contains(target)&&observed.containsAll(peers);
+    }
+    private static int compareScalarOrder(String a,String b){
+        int i=0,j=0;while(i<a.length()&&j<b.length()){int x=a.codePointAt(i),y=b.codePointAt(j);if(x!=y)return Integer.compare(x,y);i+=Character.charCount(x);j+=Character.charCount(y);}
+        return Integer.compare(a.length()-i,b.length()-j);
+    }
+    private static String carrierEscape(String value){return value.replace("~","~0").replace("/","~1");}
+    private static String carrierPointer(String collection,String key,String role,boolean column,java.util.Set<String> columns){
+        if(!role.startsWith("/"))return null;
+        if(!column)return collection+"/"+carrierEscape(key)+role;
+        int split=role.indexOf('/',1);String head=split<0?role.substring(1):role.substring(1,split),name=head.replace("~1","/").replace("~0","~");
+        if(!columns.contains(name)||!carrierEscape(name).equals(head))return null;
+        return collection+"/"+head+"/"+carrierEscape(key)+(split<0?"":role.substring(split));
     }
     private static boolean sameNativeValue(Object a,Object b)throws Exception{return ControlCognitiveTasks.requestSha256(new JSONObject().put("value",a==null?JSONObject.NULL:a)).equals(ControlCognitiveTasks.requestSha256(new JSONObject().put("value",b==null?JSONObject.NULL:b)));}
     private static Reply interactionCore(JSONObject envelope){
