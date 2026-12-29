@@ -35,7 +35,7 @@ pub(crate) use session::{live_prefix_source,live_lexical_source,retain_live_pref
 mod source_dialogue_expression;
 mod source_turn_timing;
 #[cfg(feature="full-runtime")]
-pub(crate) use source_turn_timing::adaptive_hold;
+pub(crate) use source_turn_timing::{adaptive_hold,adaptive_hold_v2,base_hold,lexical_boundary_evidence};
 
 use serde_json::{json, Value};
 

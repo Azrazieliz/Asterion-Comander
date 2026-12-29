@@ -1,3 +1,4 @@
+#![recursion_limit = "512"]
 //! General source-trained dependency analysis for Asterion's native language system.
 //! No predefined sentence repertoire, external model, or fixed semantic task list.
 //! Original corpus annotations train dynamic POS/morphology and dependency actions;

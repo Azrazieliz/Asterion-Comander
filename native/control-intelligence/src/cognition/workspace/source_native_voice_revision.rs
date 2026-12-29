@@ -51,6 +51,14 @@ pub(super) fn validated(v:&Value,p:&Value,r:&Value)->bool{
   }
   prior=Some(o);last=n;analysis=a;
  }
+ // The selected version-2 boundary must reopen the actual retained
+ // original prefix observation and reconstruct its all-beam evidence.
+ if let Some(chosen)=p.get("actualSelectedNativeSourceTurnBoundary"){let adaptive=&chosen["actualAdaptiveContinuationTiming"];
+  if adaptive["schema"]=="asterion.control.native-source-turn-timing-policy/2"{if let Some(expected)=adaptive.get("actualCurrentClosedLexicalBoundaryEvidence").filter(|v|!v.is_null()){
+   let Some(key)=expected["actualOriginalPrefixObservationSha256"].as_str()else{return false;};
+   if !rows.iter().any(|o|asterion_store::persistence::hash(o.to_string().as_bytes())==key&&crate::voice::lexical_boundary_evidence(o).as_ref()==Some(expected)){return false;}
+  }}
+ }
  let last=prior.and_then(|x|x["actualRetainedBeamAlternatives"][0]["conditionalPartialText"].as_str()).unwrap_or("");let final_text=r["actualRecognitionCandidateText"].as_str().unwrap_or("");let common=last.chars().zip(final_text.chars()).take_while(|(a,b)|a==b).count();
  v["actualLastCandidateFinalCommonUnicodePrefixLength"]==common as u64
 }
@@ -91,10 +99,33 @@ fn valid_source_hold(r:&Value,rate:u64,hold:u64,frames:u64)->bool{
  let Some(adaptive)=r.get("actualAdaptiveContinuationTiming")else{return matches!(hold,900|1400|1650);};
  let Some(base)=adaptive["baselinePauseMs"].as_u64().filter(|v|matches!(*v,900|1400|1650))else{return false;};
  if adaptive["acousticPauseNotRecognizedSpeechOrOwnerIntent"]!=true{return false;}
- let Some(rows)=adaptive["actualEarlierWithinCaptureQuietGapFrames"].as_array().filter(|r|r.len()<=48)else{return false;};
- let Some(gaps)=rows.iter().map(|r|r.as_u64().filter(|&n|n>0&&n<=frames)).collect::<Option<Vec<_>>>()else{return false;};
+ let parse=|v:&Value,max:u64|->Option<Vec<u64>>{v.as_array().filter(|r|r.len()<=48)?.iter().map(|r|r.as_u64().filter(|n|*n>0&&*n<=max)).collect()};
+ let Some(gaps)=parse(&adaptive["actualEarlierWithinCaptureQuietGapFrames"],frames)else{return false;};
  if gaps.iter().copied().try_fold(0u64,u64::checked_add).is_none_or(|n|n>frames){return false;}
+ let prior=if let Some(v)=adaptive.get("actualSameSessionPriorAcceptedTurnQuietGapFrames"){let Some(p)=parse(v,rate.saturating_mul(30))else{return false;};p}else{vec![]};
  let semantic=adaptive.get("actualCurrentConditionalSemanticObservation").filter(|v|!v.is_null());
  if semantic.is_some_and(|v|!pin(&v["actualPrefixObservationSha256"])||v["actualSemanticPrefixSourceFrames"].as_u64().is_none_or(|n|n==0||n>frames)||v["actualAllConditionalAlternativeSearchesComplete"].as_bool().is_none()||v["actualSharedConditionalNativeMeaningCount"].as_u64().is_none()||v["semanticCompletenessOfSpokenUtteranceEstablished"]!=false){return false;}
- let(expected,allowance)=crate::voice::adaptive_hold(rate,base,&gaps,semantic);hold==expected&&adaptive["actualMeasuredQuietGapAllowanceMs"]==allowance
+ if adaptive["schema"]=="asterion.control.native-source-turn-timing-policy/2"{
+  let Some(cadence)=parse(&adaptive["actualMeasuredOriginalPrefixChangeIntervals"],frames)else{return false;};if cadence.iter().copied().try_fold(0u64,u64::checked_add).is_none_or(|n|n>frames){return false;}
+  let Some(last)=adaptive["actualLastObservedAllBeamShapeChangeSourceFrame"].as_u64().filter(|v|*v<=frames)else{return false;};
+  let Some(stable)=r["actualConsecutiveUnchangedPrefixObservations"].as_u64()else{return false;};
+  let lexical=adaptive.get("actualCurrentClosedLexicalBoundaryEvidence").filter(|v|!v.is_null());
+  if let Some(l)=lexical{
+   let Some(beam)=l["actualRetainedBeamAlternativeCount"].as_u64().filter(|v|(1..=3).contains(v))else{return false;};
+   if l["schema"]!="asterion.control.native-acoustic-lexical-boundary-evidence/1"||!pin(&l["actualOriginalPrefixObservationSha256"])||!pin(&l["actualClosedLexicalScopeSha256"])||!pin(&l["actualAllBeamShapeSha256"])||l["actualSourceFrames"].as_u64().is_none_or(|n|n==0||n>frames||last>n)||l["actualNonemptyClosedLexicalAlternativeCount"].as_u64().is_none_or(|n|n>beam)||l["actualOpenOrUnresolvedLexicalTailCount"].as_u64().is_none_or(|n|n>beam)||l["closedLexicalPathsNotVerifiedSpokenTurnCompleteness"]!=true{return false;}
+  }else if last!=0||stable!=0||!cadence.is_empty(){return false;}
+  if let Some(m)=semantic{
+   if !pin(&m["actualSemanticLexicalScopeSha256"])||m["actualEveryClosedLexicalAlternativeHasUniqueNativeReading"].as_bool().is_none()||m["actualEveryClosedLexicalAlternativeHasUniqueContextRoleReading"].as_bool().is_none()||m["actualUnresolvedNativeSourceMeaningCount"].as_u64().is_none()||lexical.is_none_or(|l|m["actualSemanticLexicalScopeSha256"]!=l["actualClosedLexicalScopeSha256"]||l["actualSourceFrames"].as_u64().is_none_or(|n|m["actualSemanticPrefixSourceFrames"].as_u64().unwrap_or(u64::MAX)>n)){return false;}
+  }
+  if crate::voice::base_hold(frames,rate,last,stable,lexical)!=base{return false;}
+  let(expected,allowance,decision)=crate::voice::adaptive_hold_v2(rate,frames,base,last,stable,&gaps,&prior,&cadence,lexical,semantic);
+  return hold==expected&&adaptive["actualMeasuredQuietGapAllowanceMs"]==allowance&&adaptive["actualSourceTurnPolicyDecision"]==decision;
+ }
+ if adaptive.get("schema").is_some(){return false;}
+ // Legacy producer already weighted current source gaps twice and
+ // carried a same-session prior distribution. Reopen that exact policy
+ // when the receipt includes the prior field; never reject valid
+ // adaptive PCM just because the validator used a different weighting.
+ let mut weighted=prior;weighted.extend(gaps.iter().copied());if adaptive.get("actualSameSessionPriorAcceptedTurnQuietGapFrames").is_some(){weighted.extend(gaps);}
+ let(expected,allowance)=crate::voice::adaptive_hold(rate,base,&weighted,semantic);hold==expected&&adaptive["actualMeasuredQuietGapAllowanceMs"]==allowance
 }
