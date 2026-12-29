@@ -117,14 +117,14 @@ pub(super) fn apply(rule:&Declared,closure:&BTreeMap<Ground,Derivation>,budget:&
  let mut output=BTreeMap::<Ground,Derivation>::new();
  for branch in &rule.guard{
   let mut order=branch.iter().collect::<Vec<_>>();order.sort_by_key(|t|index.get(&(t.predicate.as_str(),t.negative,t.positions.len())).map_or(0,Vec::len));
-  let mut todo=vec![(0,Environment::new(),Derivation{expressions:BTreeSet::from([rule.expression.clone()]),pins:rule.pins.clone(),rules:BTreeSet::from([rule.identity.clone()]),depth:0,premises:BTreeSet::new()})];
+  let mut todo=vec![(0,Environment::new(),Derivation{expressions:BTreeSet::from([rule.expression.clone()]),pins:rule.pins.clone(),rules:BTreeSet::from([rule.identity.clone()]),depth:0,premises:BTreeSet::new(),counted:BTreeMap::new()})];
   while let Some((at,env,witness))=todo.pop(){if !budget.charge(1)?{return Ok(vec![]);}
    if at==order.len(){for head in &rule.consequences{if let Some(g)=instantiate(head,&env){let mut w=witness.clone();w.depth+=1;if output.get(&g).is_none_or(|old|choose_witness(old,&w)){output.insert(g,w);}}}continue;}
    let t=order[at];for (g,w)in index.get(&(t.predicate.as_str(),t.negative,t.positions.len())).into_iter().flatten(){if !budget.charge(1)?{return Ok(vec![]);}let Some(next)=compatible(t,g,&env)else{continue;};
     // Keep positive and opposing paths separately. A conflicting guard
     // remains conditional and its opposing evidence is retained in the
     // same closure, rather than becoming an unqualified world statement.
-    let mut proof=witness.clone();proof.expressions.extend(w.expressions.iter().cloned());proof.pins.extend(w.pins.iter().cloned());proof.rules.extend(w.rules.iter().cloned());proof.premises.insert((**g).clone());proof.premises.extend(w.premises.iter().cloned());proof.depth=proof.depth.max(w.depth);
+    let mut proof=witness.clone();proof.expressions.extend(w.expressions.iter().cloned());proof.pins.extend(w.pins.iter().cloned());proof.rules.extend(w.rules.iter().cloned());proof.premises.insert((**g).clone());proof.premises.extend(w.premises.iter().cloned());proof.counted.extend(w.counted.iter().map(|(k,v)|(k.clone(),v.clone())));proof.depth=proof.depth.max(w.depth);
     todo.push((at+1,next,proof));
    }
   }

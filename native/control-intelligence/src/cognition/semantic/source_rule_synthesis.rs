@@ -19,7 +19,11 @@ struct Cover{selected:Vec<usize>,coverage:BTreeSet<usize>,next:usize,checked:boo
 struct State{
  basis:String,seed_at:usize,seed_started:bool,queue:VecDeque<Path>,seen_paths:BTreeSet<Vec<usize>>,
  seen_patterns:BTreeSet<RuleBody>,tested:usize,trial:Option<Trial>,branches:Vec<Branch>,phase:String,
- covers:VecDeque<Cover>,seen_covers:BTreeSet<Vec<usize>>,best_cost:Option<(usize,usize)>,best:Vec<RuleBody>,optimal_count:usize
+ covers:VecDeque<Cover>,seen_covers:BTreeSet<Vec<usize>>,best_cost:Option<(usize,usize)>,best:Vec<RuleBody>,optimal_count:usize,
+ #[serde(default)] counted_trial:Option<source_rule_cardinality::FitTrial>,
+ #[serde(default)] counted_pending:Option<source_rule_cardinality::Candidate>,
+ #[serde(default)] counted_best:Vec<source_rule_cardinality::Candidate>,
+ #[serde(default)] counted_cost:Option<(usize,usize)>,#[serde(default)] counted_ambiguous:bool,#[serde(default)] counted_unresolved:BTreeMap<String,Value>
 }
 pub(super) struct Discovery{pub body:Option<RuleBody>,pub checkpoint:Value,pub disposition:Value}
 fn seal(s:&State)->Result<Value,String>{let body=serde_json::to_value(s).map_err(|e|e.to_string())?;Ok(json!({"digest":key("control.meaning.source-induction-search/1",&body)?,"body":body}))}
@@ -27,7 +31,7 @@ fn open(prior:&Value,basis:&str)->Result<Option<State>,String>{
  if prior.is_null()||prior["body"]["basis"]!=basis{return Ok(None);}if prior["digest"]!=key("control.meaning.source-induction-search/1",&prior["body"])?{return Err("E_INTEGRITY: renewable source induction frontier changed".into());}
  let s:State=serde_json::from_value(prior["body"].clone()).map_err(|e|e.to_string())?;if !matches!(s.phase.as_str(),"branches"|"cover"){return Err("E_INTEGRITY: native induction frontier phase".into());}Ok(Some(s))
 }
-fn start(basis:String)->State{State{basis,seed_at:0,seed_started:false,queue:VecDeque::new(),seen_paths:BTreeSet::new(),seen_patterns:BTreeSet::new(),tested:0,trial:None,branches:vec![],phase:"branches".into(),covers:VecDeque::new(),seen_covers:BTreeSet::new(),best_cost:None,best:vec![],optimal_count:0}}
+fn start(basis:String)->State{State{basis,seed_at:0,seed_started:false,queue:VecDeque::new(),seen_paths:BTreeSet::new(),seen_patterns:BTreeSet::new(),tested:0,trial:None,branches:vec![],phase:"branches".into(),covers:VecDeque::new(),seen_covers:BTreeSet::new(),best_cost:None,best:vec![],optimal_count:0,counted_trial:None,counted_pending:None,counted_best:vec![],counted_cost:None,counted_ambiguous:false,counted_unresolved:BTreeMap::new()}}
 pub(super) fn init_match(body:&RuleBody,row:&Outcome<'_>)->Option<MatchCursor>{
  let signed=Ground{negative:body.head.negative,..ground(row.fact)};let b=bind(&body.head,&signed,&BTreeMap::new())?;let mut order=(0..body.body.len()).collect::<Vec<_>>();order.sort_by_key(|i|row.index.get(&(body.body[*i].signature.clone(),body.body[*i].negative)).map_or(0,Vec::len));
  Some(MatchCursor{order,agenda:vec![MatchFrame{at:0,next:0,bindings:b}]})
@@ -54,27 +58,62 @@ pub(super) fn alpha_branch(a:&RuleBody,b:&RuleBody,budget:&mut Budget<'_>)->Resu
   }
  }Ok(Some(false))
 }
+fn consider_counted(s:&mut State,candidate:&source_rule_cardinality::Candidate,budget:&mut Budget<'_>)->Result<bool,String>{
+ let score=candidate.cost();if s.counted_cost.is_some_and(|old|score>old){return Ok(true);}
+ if s.counted_cost!=Some(score){s.counted_best.clear();s.counted_cost=Some(score);s.counted_ambiguous=false;}
+ for old in &s.counted_best{match source_rule_cardinality::same(&candidate.body,&old.body,budget)?{None=>return Ok(false),Some(true)=>return Ok(true),Some(false)=>{}}}
+ if !s.counted_best.is_empty(){s.counted_ambiguous=true;}if s.counted_best.len()<2{s.counted_best.push(candidate.clone());}Ok(true)
+}
+fn finished(s:&State)->Discovery{
+ let finite=s.best_cost.map(|c|c.0);let counted=s.counted_cost.map(|c|c.0);
+ let count_preferred=counted.is_some_and(|c|finite.is_none_or(|f|c<f));
+ let unresolved=s.counted_unresolved.values().filter_map(|v|v["actualPrimitiveCost"].as_u64()).min();
+ let minimum=finite.into_iter().chain(counted).min().map(|n|n as u64);
+ let threshold_ambiguity=unresolved.is_some_and(|c|minimum.is_none_or(|n|c<=n));
+ let same_cost=finite.is_some()&&finite==counted;
+ if count_preferred&&!threshold_ambiguity&&!s.counted_ambiguous&&s.counted_best.len()==1{
+  let candidate=&s.counted_best[0];let mut d=disposition(s,true,"unique-minimum-fit-counted-relational-procedure");d["actualCandidateSelectedOnlyByUniqueFitStructure"]=json!(true);d["actualFitOptimalCoverCost"]=json!(candidate.cost());d["actualFitOptimalCoverAlternativeCount"]=json!(1);d["actualFitIndistinguishableCandidateWitnesses"]=json!([candidate.body]);
+  if let Some(fields)=candidate.proof.as_object(){for(k,v)in fields{d[k]=v.clone();}}
+  return Discovery{body:Some(candidate.body.clone()),checkpoint:Value::Null,disposition:d};
+ }
+ let body=if !same_cost&&!count_preferred&&!threshold_ambiguity&&s.optimal_count==1{s.best.first().cloned()}else{None};
+ let reason=if body.is_some(){"unique-minimum-fit-procedure"}else if same_cost||threshold_ambiguity||count_preferred&&s.counted_ambiguous||s.optimal_count>1{"indistinguishable-fit-procedure-alternatives"}else{"no-contrastive-complete-fit-cover"};
+ let mut d=disposition(s,true,reason);if same_cost||count_preferred||threshold_ambiguity{
+  d["actualCandidateSelectedOnlyByUniqueFitStructure"]=json!(false);d["actualFitIndistinguishableCandidateWitnesses"]=json!(s.best.iter().chain(s.counted_best.iter().map(|c|&c.body)).collect::<Vec<_>>());
+  d["actualFitOptimalCoverAlternativeCount"]=json!(s.optimal_count.saturating_add(s.counted_best.len()).saturating_add(s.counted_unresolved.len()));
+  d["actualOriginalCountedThresholdAmbiguityUnresolved"]=json!(threshold_ambiguity);
+ }
+ Discovery{body,checkpoint:Value::Null,disposition:d}
+}
 fn disposition(s:&State,complete:bool,reason:&str)->Value{
- json!({"schema":"asterion.control.independently-observed-disjunctive-source-construction/1","actualFitSourceCaseBasis":s.basis,"actualConnectedFitPatternsCompared":s.tested,"actualContrastiveExecutableBranchCount":s.branches.len(),"actualSearchComplete":complete,"actualFitOptimalCoverCost":s.best_cost,"actualFitOptimalCoverAlternativeCount":s.optimal_count,"actualFitIndistinguishableCandidateWitnesses":s.best,"actualCandidateSelectedOnlyByUniqueFitStructure":complete&&s.optimal_count==1,"actualIndependentOutcomeLabelsUsedToSelectCandidate":false,"actualIndependentBranchOutcomeQualificationStillRequired":true,"actualDiscoveryDisposition":reason,"externalEffectsAuthorized":false})
+ json!({"schema":"asterion.control.independently-observed-disjunctive-source-construction/1","actualFitSourceCaseBasis":s.basis,"actualConnectedFitPatternsCompared":s.tested,"actualContrastiveExecutableBranchCount":s.branches.len(),"actualCountedRelationalCandidateCost":s.counted_cost,"actualCountedRelationalCandidateAlternatives":s.counted_best.iter().map(|v|&v.body).collect::<Vec<_>>(),"actualCountedRelationalCandidateAmbiguity":s.counted_ambiguous,"actualCompetingCountedFitThresholdHypotheses":s.counted_unresolved.values().collect::<Vec<_>>(),"actualSearchComplete":complete,"actualFitOptimalCoverCost":s.best_cost,"actualFitOptimalCoverAlternativeCount":s.optimal_count,"actualFitIndistinguishableCandidateWitnesses":s.best,"actualCandidateSelectedOnlyByUniqueFitStructure":complete&&s.optimal_count==1,"actualIndependentOutcomeLabelsUsedToSelectCandidate":false,"actualIndependentBranchOutcomeQualificationStillRequired":true,"actualDiscoveryDisposition":reason,"externalEffectsAuthorized":false})
 }
 fn pending(s:&State,memory:u64,reason:&str)->Result<Discovery,String>{let cp=seal(s)?;let bytes=extent(&cp)?.saturating_mul(2);let required=extent(s)?.saturating_mul(3).max(bytes);let mut report=disposition(s,false,reason);report["actualMinimumFrontierMemoryBytes"]=json!(required);report["actualRenewableFrontierRetained"]=json!(bytes<=memory);Ok(Discovery{body:None,checkpoint:if bytes<=memory{cp}else{Value::Null},disposition:report})}
 fn cost(branches:&[Branch],selected:&[usize])->(usize,usize){(selected.iter().map(|i|branches[*i].body.body.len()).sum::<usize>(),selected.len())}
 fn combined(branches:&[Branch],chosen:&[usize])->Option<RuleBody>{
- let first=branches.get(*chosen.first()?)?;let mut all=chosen.iter().map(|i|branches[*i].body.body.clone()).collect::<Vec<_>>();all.sort();all.dedup();let body=all.remove(0);Some(RuleBody{head:first.body.head.clone(),body,alternatives:all,recurrence:None})
+ let first=branches.get(*chosen.first()?)?;let mut all=chosen.iter().map(|i|branches[*i].body.body.clone()).collect::<Vec<_>>();all.sort();all.dedup();let body=all.remove(0);Some(RuleBody{head:first.body.head.clone(),body,alternatives:all,recurrence:None,aggregate:None})
 }
 fn derive_finite(facts:&[Fact],fit:&[&Outcome<'_>],polarity:bool,prior:&Value,memory:u64,budget:&mut Budget<'_>)->Result<Discovery,String>{
  let positive=fit.iter().enumerate().filter(|(_,r)|r.fact.negative==polarity).map(|(i,_)|i).collect::<BTreeSet<_>>();
- let seeds=positive.iter().copied().collect::<Vec<_>>();let basis=key("control.meaning.source-disjunctive-fit-basis",&json!([polarity,seals(fit)?]))?;
+ let seeds=positive.iter().copied().collect::<Vec<_>>();let basis=key("control.meaning.source-disjunctive-counted-fit-basis/2",&json!([polarity,seals(fit)?]))?;
  let mut s=open(prior,&basis)?.unwrap_or_else(||start(basis));let mut work_since_memory=0usize;
  if s.seed_at>seeds.len()||s.branches.iter().any(|b|b.coverage.is_empty()||!b.coverage.is_subset(&positive))||s.trial.as_ref().is_some_and(|t|t.case_at>fit.len()||!t.coverage.is_subset(&positive)){return Err("E_INTEGRITY: original induction cursor roles".into());}
  loop{
   stopped(budget.cancel)?;if work_since_memory>=64{work_since_memory=0;if extent(&s)?.saturating_mul(3)>memory{return pending(&s,memory,"memory-frontier");}}work_since_memory+=1;
   if !budget.charge(1)?{return pending(&s,memory,"work-frontier");}
   if s.phase=="branches"{
+   if let Some(candidate)=s.counted_pending.take(){if !consider_counted(&mut s,&candidate,budget)?{s.counted_pending=Some(candidate);return pending(&s,memory,"work-frontier");}continue;}
+   if let Some(mut counted)=s.counted_trial.take(){
+    let(result,ambiguous,complete)=source_rule_cardinality::fit_next(&mut counted,fit,memory,budget)?;
+    if !complete{s.counted_trial=Some(counted);}
+    if let Some(candidate)=result{s.counted_pending=Some(candidate);continue;}
+    if let Some(ambiguous)=ambiguous{let id=key("control.meaning.source-counted-unresolved-fit-threshold",&ambiguous)?;s.counted_unresolved.entry(id).or_insert(ambiguous);continue;}
+    if !complete{return pending(&s,memory,if budget.exhausted{"work-frontier"}else{"memory-frontier"});}continue;
+   }
    if let Some(mut t)=s.trial.take(){
     if t.case_at==fit.len(){s.tested+=1;if !t.coverage.is_empty(){s.branches.push(Branch{body:t.body,coverage:t.coverage});if let Some(path)=s.queue.front_mut(){path.dominated=true;}}continue;}
     let row=fit[t.case_at];let matched=if let Some(mut m)=t.matching.take(){match next_match(&t.body,row,&mut m,budget)?{Some(v)=>v,None=>{t.matching=Some(m);s.trial=Some(t);return pending(&s,memory,"work-frontier");}}}else if let Some(mut m)=init_match(&t.body,row){match next_match(&t.body,row,&mut m,budget)?{Some(v)=>v,None=>{t.matching=Some(m);s.trial=Some(t);return pending(&s,memory,"work-frontier");}}}else{false};
-    if matched&&row.fact.negative!=polarity{s.tested+=1;continue;}
+    if matched&&row.fact.negative!=polarity{s.tested+=1;s.counted_trial=source_rule_cardinality::fit_start(t.body);continue;}
     if matched{t.coverage.insert(t.case_at);}t.case_at+=1;s.trial=Some(t);continue;
    }
    if s.seed_at==seeds.len(){
@@ -93,13 +132,13 @@ fn derive_finite(facts:&[Fact],fit:&[&Outcome<'_>],polarity:bool,prior:&Value,me
    }}
    // A contrastive branch dominates its strictly stronger conjunctions;
    // adding another premise cannot cover more positives or improve safety.
-   if path.dominated{continue;}
+   if path.dominated||s.counted_cost.is_some_and(|cost|path.members.len()>=cost.0){continue;}
    let connected=seed.terms.iter().chain(path.members.iter().flat_map(|i|pool[*i].terms.iter())).cloned().collect::<BTreeSet<_>>();
    if path.next<pool.len(){let i=path.next;path.next+=1;if !path.members.contains(&i)&&contains_term(pool[i],&connected){let mut next=path.members.clone();next.push(i);next.sort_unstable();if s.seen_paths.insert(next.clone()){s.queue.push_back(Path{members:next,next:0,checked:false,dominated:false,comparison_at:0});}}
     s.queue.push_front(path);
    }continue;
   }
-  let Some(mut cover)=s.covers.pop_front()else{let complete=true;let body=if s.optimal_count==1{s.best.first().cloned()}else{None};let reason=if body.is_some(){"unique-minimum-fit-procedure"}else if s.optimal_count>1{"indistinguishable-fit-procedure-alternatives"}else{"no-contrastive-complete-fit-cover"};return Ok(Discovery{body,checkpoint:Value::Null,disposition:disposition(&s,complete,reason)});};
+  let Some(mut cover)=s.covers.pop_front()else{return Ok(finished(&s));};
   if cover.selected.iter().any(|i|*i>=s.branches.len())||cover.next>s.branches.len()||!cover.coverage.is_subset(&positive){return Err("E_INTEGRITY: source induction cover frontier".into());}
   let score=cost(&s.branches,&cover.selected);
   if !cover.checked{cover.checked=true;if cover.coverage==positive{
@@ -107,7 +146,7 @@ fn derive_finite(facts:&[Fact],fit:&[&Outcome<'_>],polarity:bool,prior:&Value,me
     if s.best_cost==Some(score)&&!s.best.contains(&body){s.optimal_count=s.optimal_count.saturating_add(1);if s.best.len()<2{s.best.push(body);}}
    }continue;
   }}
-  if s.best_cost.is_some_and(|old|score>=old)||cover.next==s.branches.len(){continue;}
+  if s.best_cost.is_some_and(|old|score>=old)||s.counted_cost.is_some_and(|old|score.0>=old.0)||cover.next==s.branches.len(){continue;}
   let ix=cover.next;cover.next+=1;let branch=&s.branches[ix];let uncovered=positive.difference(&cover.coverage).next().copied();
   if uncovered.is_some_and(|i|branch.coverage.contains(&i))&&cover.selected.first().is_none_or(|i|s.branches[*i].body.head==branch.body.head){
    let mut selected=cover.selected.clone();selected.push(ix);selected.sort_unstable();selected.dedup();if s.seen_covers.insert(selected.clone()){

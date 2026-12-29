@@ -78,7 +78,7 @@ impl Recurrence{
    from=to;role=e.signature.roles[e.to()].as_str();
   }
   if role!=head.signature.roles[ports.to]||self.cycle.first()?.signature.roles[self.cycle.first()?.from()]!=self.cycle.last()?.signature.roles[self.cycle.last()?.to()]{return None;}
-  body.extend(guard_patterns);Some(RuleBody{head,body,alternatives:vec![],recurrence:Some(self.clone())})
+  body.extend(guard_patterns);Some(RuleBody{head,body,alternatives:vec![],recurrence:Some(self.clone()),aggregate:None})
  }
 }
 pub(super) fn structural(body:&RuleBody)->bool{body.recurrence.as_ref().is_none_or(|r|r.body(body.head.clone()).as_ref()==Some(body))}
@@ -319,7 +319,7 @@ pub(super) fn valid_evidence(rule:&Rule)->bool{
  }
  held["actualNewRepeatExtentNotObservedInFit"]==true&&held["actualOriginalHeldRecurrentExtentWitnesses"].as_array().is_some_and(|a|!a.is_empty()&&a.iter().all(|r|r["actualIndependentlyObservedRepeatExtent"].as_u64().is_some_and(|n|!extents.contains(&n))&&rule.qualification.iter().any(|f|r["actualOriginalHeldCaseDigest"]==f.digest&&f.negative==rule.body.head.negative)))
 }
-fn merge_proof(current:&mut Derivation,ground:&Ground,proof:&Derivation){current.expressions.extend(proof.expressions.iter().cloned());current.pins.extend(proof.pins.iter().cloned());current.rules.extend(proof.rules.iter().cloned());current.depth=current.depth.max(proof.depth);current.premises.insert(ground.clone());current.premises.extend(proof.premises.iter().cloned());}
+fn merge_proof(current:&mut Derivation,ground:&Ground,proof:&Derivation){current.expressions.extend(proof.expressions.iter().cloned());current.pins.extend(proof.pins.iter().cloned());current.rules.extend(proof.rules.iter().cloned());current.depth=current.depth.max(proof.depth);current.premises.insert(ground.clone());current.premises.extend(proof.premises.iter().cloned());current.counted.extend(proof.counted.iter().map(|(k,v)|(k.clone(),v.clone())));}
 fn actual_guard_proof<'a>(guard:&TransitionGuard,index:&'a BTreeMap<(Signature,bool),Vec<(Ground,Derivation)>>,from:&str,to:&str,context:&BTreeMap<usize,String>,budget:&mut Budget<'_>)->Result<Option<(&'a Ground,&'a Derivation)>,String>{
  let Some(initial)=anchored(guard,from,to,context)else{return Ok(None);};let mut best:Option<(&Ground,&Derivation)>=None;
  for (g,w)in index.get(&(guard.pattern.signature.clone(),guard.pattern.negative)).into_iter().flatten(){if !budget.charge(1)?{return Ok(None);}if bind(&guard.pattern,g,&initial).is_some()&&best.is_none_or(|(_,old)|choose_witness(old,w)){best=Some((g,w));}}
@@ -332,7 +332,7 @@ pub(super) fn apply(rule:&Rule,index:&BTreeMap<(Signature,bool),Vec<(Ground,Deri
  let Some(r)=&rule.body.recurrence else{return Ok(vec![]);};let Some(first)=r.edges().next()else{return Ok(vec![]);};let mut starts=BTreeSet::new();for (g,_)in index.get(&(first.signature.clone(),first.negative)).into_iter().flatten(){if !budget.charge(1)?{return Ok(vec![]);}if first.accepts(g){starts.insert(g.terms[first.from()].clone());}}
  let ports=r.ports();let arity=rule.body.head.signature.roles.len();let required=r.required_context();
  let mut result=BTreeMap::<Ground,Derivation>::new();for start in starts{
-  let empty=Derivation{expressions:BTreeSet::new(),pins:BTreeSet::new(),rules:BTreeSet::new(),depth:0,premises:BTreeSet::new()};
+  let empty=Derivation{expressions:BTreeSet::new(),pins:BTreeSet::new(),rules:BTreeSet::new(),depth:0,premises:BTreeSet::new(),counted:BTreeMap::new()};
   // The actual contextual role values are part of the finite product
   // state. Visiting the same moving entity under another resource,
   // temporal anchor, or other invariant role is not the same proof.

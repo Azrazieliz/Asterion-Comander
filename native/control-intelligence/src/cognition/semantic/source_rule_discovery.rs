@@ -18,7 +18,7 @@ struct Fact {
 #[derive(Clone,Debug,Serialize,Deserialize,PartialEq,Eq,PartialOrd,Ord)]
 struct Pattern { signature:Signature, slots:Vec<usize>, negative:bool }
 #[derive(Clone,Debug,Serialize,Deserialize,PartialEq,Eq,PartialOrd,Ord)]
-struct RuleBody {head:Pattern,body:Vec<Pattern>,#[serde(default,skip_serializing_if="Vec::is_empty")]alternatives:Vec<Vec<Pattern>>,#[serde(default,skip_serializing_if="Option::is_none")]recurrence:Option<source_rule_recurrence::Recurrence>}
+struct RuleBody {head:Pattern,body:Vec<Pattern>,#[serde(default,skip_serializing_if="Vec::is_empty")]alternatives:Vec<Vec<Pattern>>,#[serde(default,skip_serializing_if="Option::is_none")]recurrence:Option<source_rule_recurrence::Recurrence>,#[serde(default,skip_serializing_if="Option::is_none")]aggregate:Option<source_rule_cardinality::CountLaw>}
 impl RuleBody{
  fn branches(&self)->impl Iterator<Item=&Vec<Pattern>>{std::iter::once(&self.body).chain(self.alternatives.iter())}
  fn all_premises(&self)->impl Iterator<Item=&Pattern>{self.branches().flatten()}
@@ -33,6 +33,8 @@ mod source_rule_synthesis;
 mod source_rule_analogy;
 #[path="source_rule_partition.rs"]
 mod source_rule_partition;
+#[path="source_rule_cardinality.rs"]
+mod source_rule_cardinality;
 #[path="source_declared_operator.rs"]
 mod source_declared_operator;
 #[derive(Clone,Debug,Serialize,Deserialize,PartialEq,Eq,PartialOrd,Ord)]
@@ -62,7 +64,7 @@ struct Bank{slots:Vec<Slot>}
 #[derive(Clone,Debug,Serialize,Deserialize,PartialEq,Eq,PartialOrd,Ord)]
 struct Ground {signature:Signature,terms:Vec<String>,negative:bool}
 #[derive(Clone,Debug)]
-struct Derivation {expressions:BTreeSet<String>,pins:BTreeSet<String>,rules:BTreeSet<String>,depth:usize,premises:BTreeSet<Ground>}
+struct Derivation {expressions:BTreeSet<String>,pins:BTreeSet<String>,rules:BTreeSet<String>,depth:usize,premises:BTreeSet<Ground>,counted:BTreeMap<String,Value>}
 struct Budget<'a>{work:&'a mut u64,cancel:&'a AtomicBool,exhausted:bool}
 impl Budget<'_>{
  fn charge(&mut self,n:u64)->Result<bool,String>{stopped(self.cancel)?;if *self.work<n{self.exhausted=true;return Ok(false);}*self.work-=n;Ok(true)}
@@ -173,7 +175,7 @@ fn candidate(head:&Fact,body:&[&Fact])->Option<RuleBody>{
  let mut ordered=body.to_vec();ordered.sort_by(|a,b|(&a.signature,a.negative,&a.terms).cmp(&(&b.signature,b.negative,&b.terms)));
  let mut premises=ordered.into_iter().map(|f|pattern(f,&mut slots)).collect::<Vec<_>>();premises.sort();premises.dedup();
  if premises.is_empty()||output.slots.iter().any(|v|!premises.iter().any(|p|p.slots.contains(v))){return None;}
- Some(RuleBody{head:output,body:premises,alternatives:vec![],recurrence:None})
+ Some(RuleBody{head:output,body:premises,alternatives:vec![],recurrence:None,aggregate:None})
 }
 fn ground(f:&Fact)->Ground{Ground{signature:f.signature.clone(),terms:f.terms.clone(),negative:f.negative}}
 fn bind(p:&Pattern,f:&Ground,old:&BTreeMap<usize,String>)->Option<BTreeMap<usize,String>>{
@@ -191,6 +193,7 @@ fn match_conjunction(branch:&[Pattern],index:&BTreeMap<(Signature,bool),Vec<Grou
  Ok(Some(false))
 }
 fn match_rule(rule:&RuleBody,index:&BTreeMap<(Signature,bool),Vec<Ground>>,initial:BTreeMap<usize,String>,budget:&mut Budget<'_>)->Result<Option<bool>,String>{
+ if rule.aggregate.is_some(){return source_rule_cardinality::matches(rule,index,&initial,budget);}
  if rule.recurrence.is_some(){return source_rule_recurrence::matches(rule,index,&initial,budget);}
  for branch in rule.branches(){match match_conjunction(branch,index,initial.clone(),budget)?{Some(true)=>return Ok(Some(true)),Some(false)=>{},None=>return Ok(None)}}
  Ok(Some(false))
@@ -227,7 +230,7 @@ fn construction_qualification_lineages(rule:&Rule)->BTreeSet<Lineage>{
 }
 fn case_lineages(rule:&Rule)->BTreeSet<Lineage>{let mut out=construction_qualification_lineages(rule);out.extend(rule.cumulative_protected.iter().map(|r|r.lineage.clone()));out}
 fn structural_rule(rule:&Rule)->bool{
- if !source_rule_recurrence::structural(&rule.body)||!source_rule_recurrence::valid_evidence(rule)||!source_rule_analogy::validate_origin(rule){return false;}
+ if !source_rule_recurrence::structural(&rule.body)||!source_rule_recurrence::valid_evidence(rule)||!source_rule_analogy::validate_origin(rule)||!source_rule_cardinality::structural(&rule.body)||!source_rule_cardinality::valid_evidence(rule){return false;}
  if rule.fit_count!=rule.fit.len()||rule.qualification_count!=rule.qualification.len()||rule.body.branches().any(|branch|branch.is_empty()||rule.body.head.slots.iter().any(|slot|!branch.iter().any(|p|p.slots.contains(slot))))||rule.modality_set.is_empty()||rule_identity(rule).ok().as_deref()!=Some(rule.identity.as_str()){return false;}
  let fit=rule.fit.iter().map(|r|&r.lineage).collect::<BTreeSet<_>>();let qualified=rule.qualification.iter().map(|r|&r.lineage).collect::<BTreeSet<_>>();
  if fit.iter().any(|a|qualified.iter().any(|b|!independent(a,b))){return false;}
@@ -375,7 +378,7 @@ fn choose_partition<'a>(rows:&'a[Outcome<'a>],polarity:bool,groups:&[BTreeSet<Li
  Ok(Some((rows.iter().filter(|r|f.contains(&r.fact.lineage)).collect(),rows.iter().filter(|r|h.contains(&r.fact.lineage)).collect())))
 }
 fn discover(facts:&[Fact],fit:&[&Outcome<'_>],held:&[&Outcome<'_>],polarity:bool,project:&Option<String>,prior:Option<&Rule>,donors:&[&Rule],current:&BTreeSet<String>,checkpoint:&mut Value,disposition:&mut Value,memory:u64,budget:&mut Budget<'_>)->Result<Option<Rule>,String>{
- let residual=if checkpoint.is_null(){if let Some(old)=prior.filter(|r|r.body.recurrence.is_none()){source_rule_residual::derive(&old.body,facts,fit,&old.identity,budget)?}else{None}}else{None};
+ let residual=if checkpoint.is_null(){if let Some(old)=prior.filter(|r|r.body.recurrence.is_none()&&r.body.aggregate.is_none()){source_rule_residual::derive(&old.body,facts,fit,&old.identity,budget)?}else{None}}else{None};
  let mut induction_evidence=None;
  let (body,residual_evolution)=if let Some((body,proof))=residual{(body,Some(proof))}else{
    if budget.exhausted{return Ok(None);}
@@ -408,7 +411,11 @@ fn discover(facts:&[Fact],fit:&[&Outcome<'_>],held:&[&Outcome<'_>],polarity:bool
    }
    // Candidate remains identical during renewed qualification. An
    // independent outcome may reject, never select another fit candidate.
-   let qualification=if body.recurrence.is_some(){
+   let qualification=if body.aggregate.is_some(){
+    let result=source_rule_cardinality::qualify_held(&body,held,disposition,&checkpoint["body"]["actualCountedHeldCursor"],memory,budget)?;
+    if !result.complete{let mut frozen=checkpoint["body"].clone();frozen["actualCountedHeldCursor"]=result.cursor;*checkpoint=json!({"schema":"asterion.control.frozen-disjunctive-source-candidate/1","digest":key("control.meaning.frozen-disjunctive-source-candidate",&frozen)?,"body":frozen});if result.disposition["actualOriginalHeldFrontierRetained"]==false{disposition["actualDiscoveryDisposition"]=json!("memory-frontier");disposition["actualMinimumFrontierMemoryBytes"]=result.disposition["actualMinimumFrontierMemoryBytes"].clone();}disposition["actualIndependentHeldCountedProgress"]=result.disposition;return Ok(None);}
+    let Some(q)=result.qualification else{disposition["actualIndependentCountedQualificationNotEstablished"]=result.disposition;*checkpoint=Value::Null;return Ok(None);};q
+   }else if body.recurrence.is_some(){
     let result=source_rule_recurrence::qualify_held(&body,held,disposition,&checkpoint["body"]["actualRecurrentHeldCursor"],memory,budget)?;
     if !result.complete{let mut frozen=checkpoint["body"].clone();frozen["actualRecurrentHeldCursor"]=result.cursor;*checkpoint=json!({"schema":"asterion.control.frozen-disjunctive-source-candidate/1","digest":key("control.meaning.frozen-disjunctive-source-candidate",&frozen)?,"body":frozen});if result.disposition["actualOriginalHeldFrontierRetained"]==false{disposition["actualDiscoveryDisposition"]=json!("memory-frontier");disposition["actualMinimumFrontierMemoryBytes"]=result.disposition["actualMinimumFrontierMemoryBytes"].clone();}disposition["actualIndependentHeldRecurrentProgress"]=result.disposition;return Ok(None);}
     let Some(q)=result.qualification else{disposition["actualIndependentRecurrentQualificationNotEstablished"]=result.disposition;*checkpoint=Value::Null;return Ok(None);};q
@@ -592,14 +599,15 @@ fn learn(facts:&[Fact],target:&BTreeSet<Lineage>,project:&Option<String>,demand:
 fn choose_witness(old:&Derivation,new:&Derivation)->bool{(new.depth,new.expressions.len(),new.pins.len(),&new.expressions)<(old.depth,old.expressions.len(),old.pins.len(),&old.expressions)}
 fn apply_branch(rule:&Rule,branch:&[Pattern],index:&BTreeMap<(Signature,bool),Vec<(Ground,Derivation)>>,budget:&mut Budget<'_>)->Result<Vec<(Ground,Derivation)>,String>{
  let mut order=branch.iter().collect::<Vec<_>>();order.sort_by_key(|p|index.get(&(p.signature.clone(),p.negative)).map(Vec::len).unwrap_or(0));
- let mut queue=vec![(0,BTreeMap::new(),Derivation{expressions:BTreeSet::new(),pins:BTreeSet::new(),rules:BTreeSet::new(),depth:0,premises:BTreeSet::new()})];let mut out=Vec::new();
+ let mut queue=vec![(0,BTreeMap::new(),Derivation{expressions:BTreeSet::new(),pins:BTreeSet::new(),rules:BTreeSet::new(),depth:0,premises:BTreeSet::new(),counted:BTreeMap::new()})];let mut out=Vec::new();
  while let Some((i,bindings,witness))=queue.pop(){if !budget.charge(1)?{break;}
   if i==order.len(){let Some(terms)=rule.body.head.slots.iter().map(|slot|bindings.get(slot).cloned()).collect::<Option<Vec<_>>>()else{continue;};let mut witness=witness;witness.rules.insert(rule.identity.clone());witness.depth+=1;out.push((Ground{signature:rule.body.head.signature.clone(),terms,negative:rule.body.head.negative},witness));continue;}
-  let p=order[i];for(fact,proof)in index.get(&(p.signature.clone(),p.negative)).into_iter().flatten(){if !budget.charge(1)?{break;}let Some(next)=bind(p,fact,&bindings)else{continue;};let mut w=witness.clone();w.expressions.extend(proof.expressions.iter().cloned());w.pins.extend(proof.pins.iter().cloned());w.rules.extend(proof.rules.iter().cloned());w.premises.insert(fact.clone());w.premises.extend(proof.premises.iter().cloned());w.depth=w.depth.max(proof.depth);queue.push((i+1,next,w));}
+  let p=order[i];for(fact,proof)in index.get(&(p.signature.clone(),p.negative)).into_iter().flatten(){if !budget.charge(1)?{break;}let Some(next)=bind(p,fact,&bindings)else{continue;};let mut w=witness.clone();w.expressions.extend(proof.expressions.iter().cloned());w.pins.extend(proof.pins.iter().cloned());w.rules.extend(proof.rules.iter().cloned());w.premises.insert(fact.clone());w.premises.extend(proof.premises.iter().cloned());w.counted.extend(proof.counted.iter().map(|(k,v)|(k.clone(),v.clone())));w.depth=w.depth.max(proof.depth);queue.push((i+1,next,w));}
  }
  Ok(out)
 }
 fn apply(rule:&Rule,index:&BTreeMap<(Signature,bool),Vec<(Ground,Derivation)>>,budget:&mut Budget<'_>)->Result<Vec<(Ground,Derivation)>,String>{
+ if rule.body.aggregate.is_some(){return source_rule_cardinality::apply(rule,index,budget);}
  if rule.body.recurrence.is_some(){return source_rule_recurrence::apply(rule,index,budget);}
  let mut merged=BTreeMap::<Ground,Derivation>::new();for branch in rule.body.branches(){for(fact,witness)in apply_branch(rule,branch,index,budget)?{if merged.get(&fact).is_none_or(|old|choose_witness(old,&witness)){merged.insert(fact,witness);}}if budget.exhausted{break;}}
  Ok(merged.into_iter().collect())
@@ -642,7 +650,7 @@ fn infer_scoped(graph:&MeaningGraph,queries:&BTreeSet<String>,projection_kinds:&
  if budget.exhausted{return Ok((BTreeMap::new(),retained));}
  let mut closure=BTreeMap::<Ground,Derivation>::new();
  for f in facts.iter().filter(|f|f.project==query_node.scope.project_identity&&target.contains(&f.lineage)&&f.pins.is_subset(target_pins)){
-  closure.insert(ground(f),Derivation{expressions:BTreeSet::from([f.expression.clone()]),pins:f.pins.clone(),rules:BTreeSet::new(),depth:0,premises:BTreeSet::new()});
+  closure.insert(ground(f),Derivation{expressions:BTreeSet::from([f.expression.clone()]),pins:f.pins.clone(),rules:BTreeSet::new(),depth:0,premises:BTreeSet::new(),counted:BTreeMap::new()});
  }
  // Isolated symbolic intervention changes only the ephemeral attributed
  // source model. It neither edits original source observations nor grants
@@ -652,7 +660,7 @@ fn infer_scoped(graph:&MeaningGraph,queries:&BTreeSet<String>,projection_kinds:&
   for id in retract{let Some((signature,terms,negative))=atom_row(graph,id)else{return Ok((BTreeMap::new(),retained));};let g=Ground{signature,terms,negative};closure.remove(&g);retracted.insert(g);}
   for id in assumptions{let Some((signature,terms,negative))=atom_row(graph,id)else{return Ok((BTreeMap::new(),retained));};let Some(node)=graph.expressions.get(id)else{return Ok((BTreeMap::new(),retained));};if node.scope.project_identity!=query_node.scope.project_identity{return Ok((BTreeMap::new(),retained));}
    let g=Ground{signature,terms,negative};if replace_opposites{let opposite=Ground{negative:!negative,..g.clone()};closure.remove(&opposite);retracted.insert(opposite);}
-   hypothetical_keys.insert(g.clone());closure.insert(g,Derivation{expressions:BTreeSet::from([id.clone()]),pins:node.source_pins.clone(),rules:BTreeSet::new(),depth:0,premises:BTreeSet::new()});
+   hypothetical_keys.insert(g.clone());closure.insert(g,Derivation{expressions:BTreeSet::from([id.clone()]),pins:node.source_pins.clone(),rules:BTreeSet::new(),depth:0,premises:BTreeSet::new(),counted:BTreeMap::new()});
   }
  }
  let mut changed=true;while changed&&!budget.exhausted{
@@ -673,7 +681,7 @@ fn infer_scoped(graph:&MeaningGraph,queries:&BTreeSet<String>,projection_kinds:&
  let induction=bank.slots.iter().filter(|s|s.project==query_node.scope.project_identity&&s.signature==signature&&s.induction_disposition.is_object()).map(|s|&s.induction_disposition).collect::<Vec<_>>();
  if branch.is_none()&&!positive.is_some_and(|p|p.depth>0)&&!contrary.is_some_and(|p|p.depth>0)&&constraints.is_empty()&&induction.is_empty(){return None;}
  let used=positive.into_iter().chain(contrary).flat_map(|w|w.rules.iter().cloned()).collect::<BTreeSet<_>>();
- let render=|w:&Derivation|{let opposing=w.premises.iter().filter_map(|p|{let opposite=Ground{negative:!p.negative,..p.clone()};closure.get(&opposite).map(|other|json!({"actualOpposedPremise":p,"actualContraryPremiseExpressions":other.expressions,"actualContraryPremisePins":other.pins}))}).collect::<Vec<_>>();json!({"actualOriginalCurrentPremiseExpressionIds":w.expressions,"actualOriginalCurrentSourcePinIds":w.pins,"actualAppliedRuleIds":w.rules,"actualDerivationDepth":w.depth,"actualExactConflictingPremiseAlternatives":opposing,"actualModelAssumptionDependencies":w.premises.intersection(&hypothetical_keys).collect::<Vec<_>>()})};
+ let render=|w:&Derivation|{let opposing=w.premises.iter().filter_map(|p|{let opposite=Ground{negative:!p.negative,..p.clone()};closure.get(&opposite).map(|other|json!({"actualOpposedPremise":p,"actualContraryPremiseExpressions":other.expressions,"actualContraryPremisePins":other.pins}))}).collect::<Vec<_>>();let mut proof=json!({"actualOriginalCurrentPremiseExpressionIds":w.expressions,"actualOriginalCurrentSourcePinIds":w.pins,"actualAppliedRuleIds":w.rules,"actualDerivationDepth":w.depth,"actualExactConflictingPremiseAlternatives":opposing,"actualModelAssumptionDependencies":w.premises.intersection(&hypothetical_keys).collect::<Vec<_>>()});if !w.counted.is_empty(){proof["actualCountedSourceRoleProofs"]=json!(w.counted.values().collect::<Vec<_>>());}proof};
  let applied=rules.iter().filter(|r|used.contains(&r.identity)).map(|r|{
   let independent_roots=construction_qualification_lineages(r).iter().map(|l|l.root.clone()).collect::<BTreeSet<_>>();
   let independent_pins=r.supporting_pins.iter().filter(|p|graph.sources.get(*p).is_some_and(|x|independent_roots.contains(&x.root))).collect::<Vec<_>>();
