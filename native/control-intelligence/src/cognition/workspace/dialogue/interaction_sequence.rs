@@ -13,7 +13,24 @@ const SCHEMA:&str="asterion.control.conversational-sequence/1";
 #[derive(Clone,Serialize,Deserialize)]
 struct Span{start:usize,end:usize,text:String,#[serde(default)] independent_question_arm:bool}
 #[derive(Clone,Serialize,Deserialize)]
-struct Cursor{spans:Vec<Span>,position:usize,child:Option<Value>,results:Vec<Value>,source:String,#[serde(default)] language_context:Value}
+struct Cursor{spans:Vec<Span>,position:usize,child:Option<Value>,results:Vec<Value>,source:String,#[serde(default)] language_context:Value,#[serde(default)] live_scope:Value}
+/// Entire ordinary turn and each exact source span must share the same
+/// original foreground packet, not a second registered source or new
+/// capture/action authorization. Registered conversation retains its
+/// existing semantics; this extension is volatile only.
+fn live_scope(s:&Interaction)->Option<Value>{
+ let lease=super::super::meaning_context::ephemeral_elysium_context(s)?;let generation=s.evidence.source_packet_generation()?;
+ let roots=s.evidence.roots().map(str::to_owned).collect::<BTreeSet<_>>();
+ if !s.evidence.source_packet_generation_current()||!super::super::evidence::packet_source_allowed(lease,generation,&s.source)||roots.iter().any(|r|!super::super::evidence::packet_source_allowed(lease,generation,r)){return None;}
+ Some(json!({"actualOriginalOwnerSource":s.source,"actualOriginalOwnerTextSha256":asterion_store::persistence::hash(s.text.as_bytes()),"actualOriginalTextOriginOffset":s.source_text_origin_offset,"actualActiveSourcePacketLease":lease,"actualSourcePacketGeneration":generation,"actualReviewedSourceRoots":roots,"actualChildOriginalSourceSlicesOnly":true,"durableLearningOrExternalExecutionAuthorized":false}))
+}
+fn sequence_scope(s:&Interaction)->bool{registered_utterance(&s.source)||live_scope(s).is_some()}
+fn child_scope_current(parent:&Interaction,child:&Interaction)->bool{
+ if registered_utterance(&parent.source){return true;}
+ let Some(scope)=live_scope(parent)else{return false;};
+ child.evidence.source_packet_lease()==scope["actualActiveSourcePacketLease"].as_str()&&child.evidence.source_packet_generation()==scope["actualSourcePacketGeneration"].as_u64()&&
+ child.evidence.source_packet_generation_current()&&scope["actualReviewedSourceRoots"]==json!(child.evidence.roots().map(str::to_owned).collect::<BTreeSet<_>>())
+}
 fn segments(source:&str)->Option<Vec<Span>>{
  let mut result=vec![];let mut pos=0;let mut quotes=Vec::<char>::new();let mut nesting=Vec::<char>::new();
  for (i,c) in source.char_indices(){
@@ -130,6 +147,10 @@ fn child(s:&Interaction,span:&Span,grant:&Value,cancel:&AtomicBool,language_cont
  // Keep the original utterance's exact authorized source evidence, with
  // independent query cursors and no reacquisition or new authority.
  let Some(child_evidence)=s.evidence.conversational_child_scope()else{*measured=c.total_work;return Ok(None);};c.evidence=child_evidence;if let Some(pin)=s.input_bindings.get("reviewedSources"){c.input_bindings.insert("reviewedSources".into(),pin.clone());}
+ if !child_scope_current(s,&c){*measured=c.total_work;return Ok(None);}
+ if !registered_utterance(&s.source){
+  let Some(scope)=live_scope(s)else{return Ok(None);};c.discourse["actualOriginalEphemeralParentConversationScope"]=json!({"actualParentSourceScope":scope,"actualChildOriginalSourceSpan":[span.start,span.end],"actualChildAbsoluteSourceSpan":[c.source_text_origin_offset,c.source_text_origin_offset.saturating_add(c.text.len()as u64)],"actualExactChildTextSha256":asterion_store::persistence::hash(c.text.as_bytes()),"actualNoSeparateOwnerTurnOrCapture":true,"externalEffectsAuthorized":false});
+ }
  let dispatch=discourse_plan::arm(&c,grant,cancel,span.independent_question_arm)?;
  if span.independent_question_arm{
   // Resolve source-bound prior objectives before attempting unrelated
@@ -174,7 +195,7 @@ fn finish_child_acquisition(mut c:Interaction,span:&Span,grant:&Value,cancel:&At
 }
 fn resume_child_acquisition(mut c:Interaction,span:&Span,grant:&Value,cancel:&AtomicBool,measured:&mut u64)->Result<Option<Interaction>,String>{c.meaning_memory_grant=grant["memoryBytes"].as_u64().unwrap_or(64<<20);let stage=acquisition_stage(&c)?.ok_or("E_SCOPE: ordinary child acquisition continuation missing")?;let dispatch=c.discourse[ACQUISITION]["actualNativeSourceDispatch"].clone();let before=c.total_work;let acquired=if stage=="native-parse"{native_child_parse(&mut c,grant,cancel,&dispatch)?}else{c.discourse.as_object_mut().map(|m|m.remove(ACQUISITION));false};if acquisition_stage(&c)?.is_some(){*measured=c.total_work.saturating_sub(before);return Ok(Some(c));}finish_child_acquisition(c,span,grant,cancel,dispatch,acquired,before,measured)}
 pub(super) fn begin(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<bool,String>{
- if !registered_utterance(&s.source)||!s.meaning.is_null()||!matches!(s.language.as_str(),"en"|"auto"|"fr"|"de"|"ja"){return Ok(false);}
+ if !sequence_scope(s)||!s.meaning.is_null()||!matches!(s.language.as_str(),"en"|"auto"|"fr"|"de"|"ja"){return Ok(false);}
  let memory=grant["memoryBytes"].as_u64().unwrap_or(64<<20);let language=super::super::source_requested_operation::language_for_structure(s,grant)?;let cached=super::super::source_requested_operation::cached_current_contract(s).and_then(|contract|contract_segments(&s.text,contract));let (spans,boundary_evidence)=if let Some(planned)=cached{planned}else if let Some(spans)=segments(&s.text){(spans,json!({"explicitSourcePunctuationBoundary":true}))}else if let Some((spans,evidence))=interrogative_coordination(&s.text,&language,memory,cancel){(spans,evidence)}else if let Some((spans,evidence))=coordination::split(&s.text,&language,memory,cancel){(spans,evidence)}else if let Some((spans,evidence))=acquired_segments(&s.text,memory,cancel){(spans,evidence)}else{return Ok(false);};
  admit(s,grant,cancel,spans,boundary_evidence)
 }
@@ -184,7 +205,7 @@ pub(super) fn begin(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<
 /// objectives remain on whole-objective admission paths. Source scope is
 /// retained for every sentence even if one is not understood.
 pub(super) fn begin_planned(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<bool,String>{
- if !registered_utterance(&s.source)||!s.meaning.is_null()||!matches!(s.language.as_str(),"en"|"auto"|"fr"|"de"|"ja")||s.discourse["clarification"].is_object(){return Ok(false);}
+ if !sequence_scope(s)||!s.meaning.is_null()||!matches!(s.language.as_str(),"en"|"auto"|"fr"|"de"|"ja")||s.discourse["clarification"].is_object(){return Ok(false);}
  let memory=grant["memoryBytes"].as_u64().unwrap_or(64<<20);let explicit=segments(&s.text);
  let contract=if let Some(cached)=super::super::source_requested_operation::cached_current_contract(s){cached.clone()}
  else{if explicit.is_none(){return Ok(false);}let language=super::super::source_requested_operation::language_for_structure(s,grant)?;let model=if language=="en"{match control_language_structure::embedded::model(memory){Ok(m)=>m,Err(e)if e.starts_with("E_RESOURCE")=>return Ok(false),Err(e)=>return Err(e)}}else{match control_language_structure::multilingual_pack::get(&language,memory){Ok(Some(p))=>&p.model,Ok(None)=>return Ok(false),Err(e)if e.starts_with("E_RESOURCE")=>return Ok(false),Err(e)=>return Err(e)}};super::super::source_requested_operation::request_contract(s,model,memory,cancel)?};
@@ -206,7 +227,7 @@ pub(super) fn begin_planned(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)-
   if addressed{return Ok(false);}let embedded_addressed=root["originalArgumentRoles"].as_array().into_iter().flatten().filter(|r|matches!(r["role"].as_str(),Some("obj"|"iobj"|"obl"))).any(|r|contract["sourceTokens"].as_array().into_iter().flatten().any(|t|t["originalSpan"]==r["originalSpan"]&&t["observedStructuralTag"].as_str().is_some_and(|v|v.contains("Person=2"))))&&contract["candidateObligations"].as_array().into_iter().flatten().any(|r|r["predictedParent"]==root["clauseId"]&&matches!(r["parentRelation"].as_str(),Some("xcomp"|"ccomp")));if embedded_addressed{return Ok(false);}
  }
  if independently_scoped==0{return Ok(false);}
- let cursor=Cursor{spans,position:0,child:None,results:vec![],source:s.source.clone(),language_context:source_language_context(s)};let required=crate::cognition::workspace::serialized_extent(s)?.saturating_add(crate::cognition::workspace::serialized_extent(&cursor)?).saturating_mul(8);if required>memory{s.blocker=json!({"kind":"memory","minimumMemoryBytes":required});return Ok(true);}
+ let cursor=Cursor{spans,position:0,child:None,results:vec![],source:s.source.clone(),language_context:source_language_context(s),live_scope:live_scope(s).unwrap_or(Value::Null)};let required=crate::cognition::workspace::serialized_extent(s)?.saturating_add(crate::cognition::workspace::serialized_extent(&cursor)?).saturating_mul(8);if required>memory{s.blocker=json!({"kind":"memory","minimumMemoryBytes":required});return Ok(true);}
  s.meaning=json!({"act":"conversation-sequence","composition":SCHEMA,"clauseCount":cursor.spans.len(),"originalUtteranceSource":s.source,"actualSentenceLocalConversationPlan":true,"externalEffectsAuthorized":false});
  s.interpretations=json!([{"meaning":s.meaning,"originalSentenceSpans":cursor.spans,"sourceBoundaryEvidence":boundary_evidence,"sequentialDiscourseComposition":true,"actualOriginalScopeForceNotInferredFromOtherSentences":true}]);s.pending=Some(encode(&cursor)?);s.phase="conversation-sequence".into();s.blocker=Value::Null;Ok(true)
 }
@@ -223,7 +244,7 @@ fn admit(s:&mut Interaction,grant:&Value,cancel:&AtomicBool,spans:Vec<Span>,boun
   results.push(json!({"originalText":span.text,"sourceSpan":[span.start,span.end],"answered":false,"state":"unresolved","externalEffectsAuthorized":false}));position+=1;
  }
  let Some(first)=first else{if actual_work>0{experience(s,"language.conversation-sequence-admission",actual_work,None,Value::Null);}return Ok(false);};
- let acquiring=acquisition_stage(&first)?.is_some();let child_blocker=first.blocker.clone();let cursor=Cursor{spans,position,child:Some(seal(&first)?),results,source:s.source.clone(),language_context};
+ let acquiring=acquisition_stage(&first)?.is_some();let child_blocker=first.blocker.clone();let cursor=Cursor{spans,position,child:Some(seal(&first)?),results,source:s.source.clone(),language_context,live_scope:live_scope(s).unwrap_or(Value::Null)};
  s.meaning=json!({"act":"conversation-sequence","composition":SCHEMA,"clauseCount":cursor.spans.len(),"originalUtteranceSource":s.source,"externalEffectsAuthorized":false});
  s.interpretations=json!([{"meaning":s.meaning,"originalSentenceSpans":cursor.spans,"sourceBoundaryEvidence":boundary_evidence,"sequentialDiscourseComposition":true}]);
  s.pending=Some(encode(&cursor)?);s.phase="conversation-sequence".into();s.blocker=child_blocker;
@@ -242,7 +263,14 @@ fn merge_context(s:&mut Interaction,result:&Value)->Result<(),String>{
   retained.resolved=retained.resolved.max(child.resolved);retained.unresolved=retained.unresolved.max(child.unresolved);
   retained.dependencies.extend(child.dependencies);
  }
- s.knowledge=knowledge;s.discourse=context["discourse"].clone();s.learning=learning;Ok(())
+ if !registered_utterance(&s.source){
+  if live_scope(s).is_none()||result["grounding"]["utteranceSource"]!=s.source||result["grounding"]["worldEffectsExecuted"]!=false{return Err("E_SCOPE: ephemeral conversation child authority changed".into());}
+ }
+ s.knowledge=knowledge;s.discourse=context["discourse"].clone();
+ // A volatile clause may enrich the same lease's next interpretation,
+ // but cannot replace durable native learning or active model state.
+ if registered_utterance(&s.source){s.learning=learning;}else if let Some(record)=s.discourse.as_object_mut(){record.remove("actualOriginalEphemeralParentConversationScope");}
+ Ok(())
 }
 fn finish(s:&mut Interaction,cursor:Cursor,grant:&Value,cancel:&AtomicBool)->Result<(),String>{
  let all=cursor.results.iter().all(|r|r["answered"]==true);
@@ -255,7 +283,7 @@ fn finish(s:&mut Interaction,cursor:Cursor,grant:&Value,cancel:&AtomicBool)->Res
 }
 pub(super) fn advance(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<(),String>{
  let mut cursor=decode::<Cursor>(s.pending.as_ref().ok_or("E_STATE: conversation sequence checkpoint")?,"conversation sequence cursor")?;
- if cursor.source!=s.source||cursor.position>cursor.spans.len()||cursor.results.len()!=cursor.position||cursor.spans.iter().any(|span|s.text.get(span.start..span.end)!=Some(span.text.as_str())){return Err("E_INTEGRITY: original conversation sequence source changed".into());}
+ if !sequence_scope(s)||cursor.live_scope!=live_scope(s).unwrap_or(Value::Null)||cursor.source!=s.source||cursor.position>cursor.spans.len()||cursor.results.len()!=cursor.position||cursor.spans.iter().any(|span|s.text.get(span.start..span.end)!=Some(span.text.as_str())){return Err("E_INTEGRITY: original conversation sequence source changed".into());}
  if cursor.position==cursor.spans.len(){return finish(s,cursor,grant,cancel);}
  let span=&cursor.spans[cursor.position];
  let memory=grant["memoryBytes"].as_u64().unwrap_or(64<<20);let held=crate::cognition::workspace::serialized_extent(s)?.saturating_mul(8);
@@ -273,7 +301,7 @@ pub(super) fn advance(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Resul
  }
  let cp=cursor.child.as_ref().ok_or("E_STATE: conversation child checkpoint")?;
  let child_state=open(&json!({"checkpoint":cp}),cancel)?;
- if child_state.source!=s.source||child_state.text!=span.text||child_state.source_text_origin_offset!=s.source_text_origin_offset.saturating_add(span.start as u64){return Err("E_INTEGRITY: original conversation child source scope changed".into());}
+ if !child_scope_current(s,&child_state)||child_state.source!=s.source||child_state.text!=span.text||child_state.source_text_origin_offset!=s.source_text_origin_offset.saturating_add(span.start as u64){return Err("E_INTEGRITY: original conversation child source scope changed".into());}
  if acquisition_stage(&child_state)?.is_some(){let mut spent=0;match resume_child_acquisition(child_state,span,&child_grant,cancel,&mut spent)?{Some(next)=>{experience(s,"language.native-conversation-child-acquisition",spent.max(1),None,Value::Null);s.blocker=next.blocker.clone();cursor.child=Some(seal(&next)?);s.pending=Some(encode(&cursor)?);return Ok(());},None=>{cursor.results.push(json!({"originalText":span.text,"sourceSpan":[span.start,span.end],"answered":false,"state":"unresolved","actualOriginalNativeAcquisitionCompleted":true,"externalEffectsAuthorized":false}));cursor.position+=1;cursor.child=None;s.pending=Some(encode(&cursor)?);s.blocker=Value::Null;experience(s,"language.native-conversation-child-acquisition",spent.max(1),Some(false),Value::Null);return Ok(());}}}
  if !allowed(&child_state.meaning["act"])&&!cross_context_correction::admitted_continuation_pending(&child_state){return Err("E_INTEGRITY: inadmissible conversation child".into());}
  let result=super::super::execute_cancelable(&json!({"checkpoint":cp,"grant":child_grant}),cancel)?;
@@ -283,7 +311,8 @@ pub(super) fn advance(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Resul
   cursor.child=Some(result["checkpoint"].clone());s.pending=Some(encode(&cursor)?);s.blocker=result["blocked"].clone();
   if s.blocker.is_null(){s.blocker=json!({"kind":"renewable-work-grant"});}return Ok(());
  }
- let accepted=allowed(&result["meaning"]["act"])&&result["state"]!="awaiting-action";
+ if !registered_utterance(&s.source)&&live_scope(s).as_ref()!=Some(&cursor.live_scope){return Err("E_STALE: foreground conversational source retired".into());}
+ let accepted=allowed(&result["meaning"]["act"])&&result["state"]!="awaiting-action"&&(registered_utterance(&s.source)||result["grounding"]["worldEffectsExecuted"]==false&&result["grounding"]["utteranceSource"]==s.source);
  let factual_admitted=matches!(result["meaning"]["act"].as_str(),Some("assert"|"rule"|"source-composed-conditional-declaration"))&&(result["answers"]["closureComplete"]==true||result["answers"]["status"]=="attributed-rule-retained"||result["answers"]["status"]=="source-conditional-declaration-retained"&&result["answers"]["actualConditionalSourceMeaningRetained"]==true);
  let clarification_only=accepted&&result["state"]=="blocked"&&result["meaning"]["act"]=="source-conversation-clarification"&&result["context"]["knowledge"]["revision"]==s.knowledge.revision;
  if accepted&&(result["state"]=="answered"||factual_admitted||clarification_only){merge_context(s,&result)?;}
