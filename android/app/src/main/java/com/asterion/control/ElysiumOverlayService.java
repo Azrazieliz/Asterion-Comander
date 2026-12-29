@@ -59,9 +59,9 @@ public final class ElysiumOverlayService extends Service {
     private ElysiumVisualVoiceSession screenVisualVoice;
     private ControlScreenTranslation.Dialogue screenDialogue;
     private ControlCognitionRuntime.ScreenLanguageScope screenLanguageScope;
-    private record ScreenTranslationResult(long ticket,String text,JSONObject nativePresence,JSONObject nativeFrontier){
-        ScreenTranslationResult(long ticket,String text){this(ticket,text,null,null);}
-        ScreenTranslationResult(long ticket,String text,JSONObject nativePresence){this(ticket,text,nativePresence,null);}
+    private record ScreenTranslationResult(long ticket,String text,JSONObject nativePresence,JSONObject nativeFrontier,JSONObject nativeTextContinuation){
+        ScreenTranslationResult(long ticket,String text){this(ticket,text,null,null,null);}
+        ScreenTranslationResult(long ticket,String text,JSONObject nativePresence){this(ticket,text,nativePresence,null,null);}
     }
     private final java.util.concurrent.atomic.AtomicReference<ScreenTranslationResult> screenTranslationReturn=new java.util.concurrent.atomic.AtomicReference<>();
     private final Runnable translationGrantCheck=new Runnable(){public void run(){
@@ -785,8 +785,8 @@ public final class ElysiumOverlayService extends Service {
         });
     }
     private void reasonVisualScreen(long ticket,ElysiumScreenUnderstanding.Lease lease,String question){reasonVisualScreen(ticket,lease,question,false);}
-    private void showVisualAnswer(long ticket,ElysiumScreenUnderstanding.Lease lease,String question,String answer,JSONObject nativePlan){showVisualAnswer(ticket,lease,question,answer,nativePlan,null);}
-    private void showVisualAnswer(long ticket,ElysiumScreenUnderstanding.Lease lease,String question,String answer,JSONObject nativePlan,JSONObject nativeFrontier){
+    private void showVisualAnswer(long ticket,ElysiumScreenUnderstanding.Lease lease,String question,String answer,JSONObject nativePlan){showVisualAnswer(ticket,lease,question,answer,nativePlan,null,null);}
+    private void showVisualAnswer(long ticket,ElysiumScreenUnderstanding.Lease lease,String question,String answer,JSONObject nativePlan,JSONObject nativeFrontier,JSONObject nativeTextContinuation){
         if(ticket!=screenTranslationEpoch.get()||!lease.current())return;String suggestion="";
         if(nativePlan!=null&&!settings.getBoolean("quiet",false)){
             if(presence!=null)presence.bindNativePresence(lease,nativePlan);
@@ -801,6 +801,7 @@ public final class ElysiumOverlayService extends Service {
         if(!showVisualDialog(builder.create(),ticket,lease))retireScreenTranslation();else {
             if(!suggestion.isBlank())lease.recordPresentedInitiative(nativePlan);
             if(nativeFrontier!=null)lease.recordPresentedSemanticFrontier(nativeFrontier,text);
+            if(nativeTextContinuation!=null)lease.recordPresentedTextContinuation(nativeTextContinuation,text);
         }
     }
     private void reasonVisualScreen(long ticket,ElysiumScreenUnderstanding.Lease lease,String question,boolean resume){
@@ -819,7 +820,7 @@ public final class ElysiumOverlayService extends Service {
             String candidate=actual.nativePreview();progress.setMessage((candidate.isBlank()?"Considering the original visual source…":candidate)+"\n\n"+(actual.awaitingResources()?"Original source checkpoint awaiting a current resource grant.":actual.label().isBlank()?"Native source processing continues.":actual.label()));
         });
         try{screenTranslationFuture=screenTranslationWork.submit(()->{
-            String answer;JSONObject nativePresence=null,nativeFrontier=null;
+            String answer;JSONObject nativePresence=null,nativeFrontier=null,nativeTextContinuation=null;
             try{
                 JSONObject result=resume?lease.resume(stopped,visualLanguageEngine(),observer):lease.ask(question,stopped,visualLanguageEngine(),observer);
                 ControlCognitivePresentation.Reply shown=result==null?null:ControlCognitivePresentation.interaction(result);
@@ -831,16 +832,17 @@ public final class ElysiumOverlayService extends Service {
                 if(result!=null&&result.optJSONObject("actualResumedLiveObservationRevision")!=null)answer+="\n\nI re-evaluated the original question using the newer authorized preview rather than replaying the old analysis.";
                 if(suspended&&lease.resumeAvailable())answer=(answer==null?"":answer+"\n\n")+"The exact current objective is paused; resume when resources are available.";
                 nativePresence=!suspended&&shown!=null&&shown.meaningful()&&!shown.exactActionProposal()?ControlAffect.nativePresencePlan(result):null;
+                JSONObject answers=result==null?null:result.optJSONObject("answers");if(!suspended&&shown!=null&&shown.meaningful()&&!shown.exactActionProposal()&&answers!=null)nativeTextContinuation=answers.optJSONObject("actualNativeTextDeliveryOffer");
             }catch(InterruptedException interrupted){
                 if(stopped.getAsBoolean())return;ElysiumScreenUnderstanding.ProgressPresentation retained=lease.pendingPresentation();
                 answer=retained==null?"Native source processing stopped before an exact checkpoint was retained.":(retained.nativePreview().isBlank()?"":retained.nativePreview()+"\n\n")+"The exact current objective is paused.";
             }catch(Exception unavailable){answer=null;}
             if(stopped.getAsBoolean())return;
-            ScreenTranslationResult returned=new ScreenTranslationResult(ticket,answer,nativePresence,nativeFrontier);screenTranslationReturn.set(returned);
+            ScreenTranslationResult returned=new ScreenTranslationResult(ticket,answer,nativePresence,nativeFrontier,nativeTextContinuation);screenTranslationReturn.set(returned);
             if(stopped.getAsBoolean()){screenTranslationReturn.compareAndSet(returned,null);return;}
             boolean posted=ui.post(()->{
                 if(stopped.getAsBoolean()||screenTranslationDialog!=progress||!screenTranslationReturn.compareAndSet(returned,null))return;
-                screenTranslationFuture=null;showVisualAnswer(ticket,lease,question,returned.text(),returned.nativePresence(),returned.nativeFrontier());
+                screenTranslationFuture=null;showVisualAnswer(ticket,lease,question,returned.text(),returned.nativePresence(),returned.nativeFrontier(),returned.nativeTextContinuation());
             });
             if(!posted)screenTranslationReturn.compareAndSet(returned,null);
         });}catch(java.util.concurrent.RejectedExecutionException destroyed){retireScreenTranslation();}

@@ -6,6 +6,7 @@ use super::*;
 use crate::cognition::semantic::Atom;
 const KEY:&str="nativeSpeechDeliverySemanticFrontier";
 const PENDING:&str="nativeLiveInterruptedDeliveryContinuations";
+const TEXT_OFFERS:&str="nativeLiveInterruptedTextDeliveryOffers";
 const LEGACY_SCHEMA:&str="asterion.control.native-speech-delivery-semantic-frontier/1";
 const SCHEMA:&str="asterion.control.native-speech-delivery-semantic-frontier/2";
 fn digest(v:&Value)->String{asterion_store::persistence::hash(v.to_string().as_bytes())}
@@ -339,12 +340,14 @@ pub(super) fn surviving_after_retraction(s:&Interaction,removed:&BTreeSet<String
   row["actualOriginalSourceRoots"]=json!(roots);row["actualAllNativeProofDeliveryUnitsMapped"]=json!(row["actualAllNativeProofDeliveryUnitsMapped"]==true&&units.iter().all(|u|u["actualNativeDeliveryUnitKind"]!="source-semantic-gap"));row["actualNativeDeliveryUnits"]=json!(units);if disjoint(&row){records.push(row);}
  }
  if !records.is_empty(){let rows=json!(records);out.insert(KEY.into(),json!({"schema":SCHEMA,"records":rows,"digest":digest(&rows)}));}
+ let offers=s.discourse[TEXT_OFFERS].as_array().into_iter().flatten().filter(|r|disjoint(r)).cloned().collect::<Vec<_>>();if !offers.is_empty(){out.insert(TEXT_OFFERS.into(),json!(offers));}
  let pending=pending_rows(s).into_iter().filter(|r|disjoint(r)).collect::<Vec<_>>();if !pending.is_empty(){let rows=json!(pending);out.insert(PENDING.into(),json!({"schema":"asterion.control.live-interrupted-delivery-references/1","digest":digest(&rows),"rows":rows}));}out
 }
 pub(super) fn roots(s:&Interaction)->BTreeSet<String>{
     if s.discourse[KEY].is_null(){return BTreeSet::new();}
     let mut roots=retained(s).into_iter().flat_map(|r|strings(&sanitize(s,r)["actualOriginalSourceRoots"])).collect::<BTreeSet<_>>();
-    for r in pending_rows(s){for reference in r["body"]["originalVoiceReceiptReferences"].as_array().into_iter().flatten(){if let Some(root)=reference["sourceRoot"].as_str(){roots.insert(root.to_owned());}}if let Some(root)=r["body"]["delivery"]["actualCurrentOrdinaryTextSource"].as_str(){roots.insert(root.to_owned());}}roots
+    for offer in s.discourse[TEXT_OFFERS].as_array().into_iter().flatten(){roots.extend(strings(&offer["body"]["actualOriginalSourceRoots"]));}
+ for r in pending_rows(s){for reference in r["body"]["originalVoiceReceiptReferences"].as_array().into_iter().flatten(){if let Some(root)=reference["sourceRoot"].as_str(){roots.insert(root.to_owned());}}if let Some(root)=r["body"]["delivery"]["actualCurrentOrdinaryTextSource"].as_str(){roots.insert(root.to_owned());}}roots
 }
 /// Exact current reviewed host interruption + immutable speech expression
 /// identity determines what rendering was complete, partial, or remaining.
@@ -392,6 +395,45 @@ fn interrupted_from_delivery(s:&Interaction,delivery:&Value)->Value{
 /// Retire an interrupted semantic continuation only when the exact new
 /// native expression was actually drained by the already-authorized device.
 /// Rendered content is never evidence of hearing or understanding.
+/// A generated answer cannot establish its own delivery. A compact native
+/// offer qualifies the exact complete set of independently re-realized
+/// claims; only a separate actual foreground text display can settle it.
+fn text_offer(s:&mut Interaction,context:&Value,realized:&[Value],text:&str,grant:&Value)->Result<Value,String>{
+ let Some(lease)=s.evidence.source_packet_lease()else{return Ok(Value::Null);};
+ if context["actualAllNativeProofDeliveryUnitsMapped"]!=true||context["actualAllNativeDeliveryScopesMapped"]!=true{return Ok(Value::Null);}
+ let Some(expected)=context["actualPriorPendingNativeClaimUnits"].as_array().and_then(|v|v.iter().map(claim_identity).collect::<Option<BTreeSet<_>>>())else{return Ok(Value::Null);};
+ let Some(actual)=realized.iter().map(|v|claim_identity(&v["actualOriginalInterruptedDeliveryUnit"])).collect::<Option<BTreeSet<_>>>()else{return Ok(Value::Null);};
+ if actual.is_empty()||actual!=expected{return Ok(Value::Null);}
+ let mut roots=strings(&context["actualOriginalSourceRoots"]);roots.insert(s.source.clone());
+ let body=json!({"schema":"asterion.control.native-interrupted-text-delivery-offer/1","actualContinuationOwnerSource":s.source,"actualSourcePacketLease":lease,"actualProjectIdentity":meaning_context::project_identity(s),"actualNativeModelRevision":s.model["revision"],"actualExactContinuationTextSha256":hash(text),"actualExactContinuationTextByteExtent":text.len(),"actualPriorNativeExpressionReceiptSha256":context["actualPriorNativeExpressionReceiptSha256"],"actualPreviousReviewedVoiceSourceRoot":context["actualPreviousReviewedVoiceSourceRoot"],"actualOriginalPendingClaimIdentities":expected,"actualOriginalSourceRoots":roots,"actualCompletePendingProofSetReRealized":true,"actualTextWasDisplayed":false,"ownerReadOrUnderstoodEstablished":false,"newCaptureOrExternalExecutionAuthorized":false});
+ let offer=json!({"body":body,"digest":digest(&body)});
+ let mut offers=s.discourse[TEXT_OFFERS].as_array().cloned().unwrap_or_default();offers.retain(|v|v["body"]["actualContinuationOwnerSource"]!=s.source&&v["body"]["actualSourcePacketLease"]==lease);offers.push(offer.clone());
+ if crate::cognition::engineering::resident_bytes(&json!(offers))?.saturating_mul(2)>grant["memoryBytes"].as_u64().unwrap_or(64<<20)/128{return Ok(Value::Null);}
+ s.discourse[TEXT_OFFERS]=json!(offers);Ok(offer)
+}
+fn completed_text_parent(s:&Interaction,root:&str,body:&Value)->Option<BTreeSet<DeliveryIdentity>>{
+ let lease=s.evidence.source_packet_lease()?;let gen=s.evidence.source_packet_generation()?;
+ if body["schema"]!="asterion.control.elysium-native-completed-text-delivery/1"||body["actualOriginalSourcePacketLease"]!=lease||body["actualDisplayedInForeground"]!=true||body["ownerReadOrUnderstoodEstablished"]!=false||body["ownerApprovalOrNewExecutionEstablished"]!=false||body["externalEffectsAuthorized"]!=false{return None;}
+ let offer=&body["actualNativeTextDeliveryOffer"];let b=&offer["body"];let owner=b["actualContinuationOwnerSource"].as_str()?;
+ if b["schema"]!="asterion.control.native-interrupted-text-delivery-offer/1"||offer["digest"]!=digest(b)||!s.discourse[TEXT_OFFERS].as_array().is_some_and(|v|v.contains(offer))||owner==s.source||!meaning_context::contextual_owner_source(s,owner)||body["actualOriginalUtteranceSource"]!=owner||b["actualSourcePacketLease"]!=lease||body["actualDisplayedCoreTextSha256"]!=b["actualExactContinuationTextSha256"]||body["actualDisplayedCoreTextByteExtent"]!=b["actualExactContinuationTextByteExtent"]||b["actualExactContinuationTextByteExtent"].as_u64().is_none_or(|v|v==0)||b["actualProjectIdentity"]!=json!(meaning_context::project_identity(s))||b["actualNativeModelRevision"]!=s.model["revision"]||b["actualCompletePendingProofSetReRealized"]!=true||b["actualTextWasDisplayed"]!=false||b["newCaptureOrExternalExecutionAuthorized"]!=false||b["ownerReadOrUnderstoodEstablished"]!=false||body["actualSourceRoots"]!=b["actualOriginalSourceRoots"]{return None;}
+ let roots=strings(&b["actualOriginalSourceRoots"]);if !roots.contains(owner)||!roots.iter().all(|r|evidence::packet_source_allowed(lease,gen,r)){return None;}
+ let parent=b["actualPriorNativeExpressionReceiptSha256"].as_str()?;let voice=b["actualPreviousReviewedVoiceSourceRoot"].as_str()?;if !roots.contains(voice){return None;}
+ let records=retained(s);let matched=records.into_iter().filter(|r|r["actualNativeExpressionReceiptSha256"]==parent&&r["actualReviewedVoiceSourceRoot"]==voice&&r["actualAllNativeProofDeliveryUnitsMapped"]==true).collect::<Vec<_>>();let [old]=matched.as_slice()else{return None;};
+ // Reopen the original interruption and independently match the same
+ // pending proof identities without invoking pending_rows (which consumes
+ // these completed display observations).
+ let state=&s.discourse[PENDING];if state["digest"]!=digest(&state["rows"]){return None;}
+ let matches=state["rows"].as_array()?.iter().filter_map(|row|{
+  if row["digest"]!=digest(&row["body"])||row["body"]["lease"]!=lease{return None;}
+  let delivery=&row["body"]["delivery"];if delivery["actualPriorReplyInterruption"]["actualPreviousReviewedVoiceSourceRoot"]!=voice||delivery["actualPriorReplyInterruption"]["actualNativeSemanticExpressionDelivery"]["actualNativeExpressionReceiptSha256"]!=parent{return None;}
+  let refs=row["body"]["originalVoiceReceiptReferences"].as_array()?;
+  if let Some(event)=delivery["actualCurrentHostInterruptionSourceRoot"].as_str(){let h=super::source_host_interruption_observation::reopen(s,event)?;if h["actualOriginalSourceFactReferences"]!=json!(refs)||h["actualHostInterruptionBody"]["actualOwnerInterruption"]!=delivery["actualPriorReplyInterruption"]{return None;}}else{let current=delivery["actualVoiceSourceRoot"].as_str()?;if refs.len()!=4||!refs.iter().all(|r|original_reference_live(s,r))||!retained_receipt_matches(s,delivery,voice,current){return None;}}
+  let context=interrupted_from_delivery(s,delivery);let expected=context["actualPriorPendingNativeClaimUnits"].as_array()?.iter().map(claim_identity).collect::<Option<BTreeSet<_>>>()?;
+  (!expected.is_empty()&&b["actualOriginalPendingClaimIdentities"]==json!(expected)).then_some(context)
+ }).count();
+ if matches==0||!evidence::packet_source_allowed(lease,gen,root){return None;}
+ let mut ancestry=identities(&old["actualContinuationPriorDeliveryIdentities"]);ancestry.insert((parent.into(),voice.into()));Some(ancestry)
+}
 fn completed_continuation_parents(s:&Interaction)->BTreeSet<DeliveryIdentity>{
  let Some(lease)=s.evidence.source_packet_lease()else{return BTreeSet::new();};
  if !s.source.starts_with("transient:"){return BTreeSet::new();}
@@ -399,6 +441,7 @@ fn completed_continuation_parents(s:&Interaction)->BTreeSet<DeliveryIdentity>{
  for(root,sha,kind,text,facts)in s.evidence.original_elysium_presence_sources(){
   if !root.starts_with("reviewed-elysium-presence:")||kind!="typed-observation"||root.rsplit_once(':').is_none_or(|(_,pin)|pin!=sha)||hash(text)!=sha||facts.len()!=1{continue;}
   let f=&facts[0];let Ok(body)=serde_json::from_str::<Value>(text)else{continue;};
+  if f.atom.predicate=="elysium_actual_native_text_delivery_completed"&&f.id==format!("{root}:source:fact")&&f.epistemic==Epistemic::Observed&&!f.atom.negative&&f.valid.contains(s.time)&&f.sources.as_slice()==[root]&&f.atom.arguments.as_slice()==[json!(root),body.clone()]{if let Some(parents)=completed_text_parent(s,root,&body){complete.extend(parents);}continue;}
   if f.id!=format!("{root}:source:fact")||f.epistemic!=Epistemic::Observed||f.atom.negative||!f.valid.contains(s.time)||f.atom.predicate!="elysium_actual_native_voice_device_delivery_completed"||f.sources.as_slice()!=[root]||
      f.atom.arguments.as_slice()!=[json!(root),body.clone()]||body["schema"]!="asterion.control.elysium-native-completed-voice-delivery/1"||body["actualOriginalSourcePacketLease"]!=lease||
      body["actualForegroundAudioDeviceDrainObserved"]!=true||body["ownerReadOrUnderstoodEstablished"]!=false||body["ownerApprovalOrNewExecutionEstablished"]!=false||body["externalEffectsAuthorized"]!=false{continue;}
@@ -444,7 +487,11 @@ fn retained_receipt_matches(s:&Interaction,delivery:&Value,previous:&str,current
  recognition["actualAcceptedNativeRecognitionDispatch"]==true&&recognition["actualPreviousReplyDeliveryInterruption"]==*v&&super::super::source_native_voice_revision::interruption_valid(v,&now["actualForegroundPcmCaptureReceipt"])&&
  super::super::source_native_voice_revision::same_foreground_scope(prior,now)&&prior["actualForegroundPcmCaptureReceipt"]["actualNativeVoiceTurnEpoch"]==v["actualPreviousHostVoiceTurnEpoch"]
 }
-fn write_pending(s:&mut Interaction,rows:Vec<Value>){let rows=json!(rows);if !s.discourse.is_object(){s.discourse=json!({});}s.discourse[PENDING]=json!({"schema":"asterion.control.live-interrupted-delivery-references/1","digest":digest(&rows),"rows":rows});}
+fn write_pending(s:&mut Interaction,rows:Vec<Value>){
+ if !s.discourse.is_object(){s.discourse=json!({});}
+ if let Some(offers)=s.discourse[TEXT_OFFERS].as_array_mut(){offers.retain(|offer|rows.iter().any(|r|{let v=&r["body"]["delivery"]["actualPriorReplyInterruption"];let b=&offer["body"];v["actualPreviousReviewedVoiceSourceRoot"]==b["actualPreviousReviewedVoiceSourceRoot"]&&v["actualNativeSemanticExpressionDelivery"]["actualNativeExpressionReceiptSha256"]==b["actualPriorNativeExpressionReceiptSha256"]}));}
+ let rows=json!(rows);s.discourse[PENDING]=json!({"schema":"asterion.control.live-interrupted-delivery-references/1","digest":digest(&rows),"rows":rows});
+}
 fn live_voice_references(s:&Interaction,roots:[&str;2])->Option<Vec<Value>>{
  let mut out=vec![];for root in roots{
   let (_,facts)=s.evidence.original_voice_facts().find(|(r,_)|*r==root)?;
@@ -556,8 +603,9 @@ pub(super) fn resume(s:&mut Interaction,witness:&Value,grant:&Value,c:&AtomicBoo
         append(&mut text,&phrase,&language);
         realized.push(json!({"atom":a,"text":phrase,"exactLiveProof":w,"sourceMeaningExpression":u["actualOriginalSourceMeaningExpression"],"actualOriginalInterruptedDeliveryUnit":u}));
     }
+    let offer=text_offer(s,&context,&realized,&text,grant)?;
     let program=json!({"schema":"asterion.control.meaning-driven-communicative-program/1","actualAnswerGroups":[{"answerExpression":context["actualInterruptedNativeSemanticFrontierDigest"],"actualClaimRealizations":realized}],"actualDeliveryContinuationOnly":true,"allCurrentAnswerBindingsRealized":false,"allOriginalQueryRelationsRealized":false});
-    let result=json!({"status":"source-delivery-continued","actualNativeInterruptedDeliveryContinuation":context,
+    let result=json!({"status":"source-delivery-continued","actualNativeInterruptedDeliveryContinuation":context,"actualNativeTextDeliveryOffer":offer,
         "actualMeaningCommunicativeProgram":program,"actualRetainedProofUnitsReRealized":true,"actualOriginalReviewedSourceCoordinateMeaningReRealized":source_measurements,"previousDeliveryAssumedHeard":false,
         "worldFactsModified":false,"externalEffectsAuthorized":false});
     if crate::cognition::engineering::resident_bytes(&result)?.saturating_mul(2)>memory/8{s.language=old_language;return Ok(false);}
