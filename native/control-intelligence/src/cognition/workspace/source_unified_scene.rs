@@ -416,9 +416,10 @@ pub(super) fn analyze(s:&Interaction,g:&Graph,goal:&Value,objective:&str,grant:&
 /// microphone capture/clock and native conditional revision evidence using
 /// the common scene machinery, without running unrelated visual solvers or
 /// interpreting an audio envelope as a picture, word timestamp or speaker.
-pub(super) fn foreground_audio_scene(s:&Interaction,current:&str,grant:&Value,c:&AtomicBool)->Result<Value,String>{
+pub(super) fn foreground_audio_scene(s:&Interaction,current:&str,grant:&Value,c:&AtomicBool)->Result<Value,String>{foreground_audio_scene_with_requested_sources(s,current,&Value::Null,grant,c)}
+pub(super) fn foreground_audio_scene_with_requested_sources(s:&Interaction,current:&str,requested:&Value,grant:&Value,c:&AtomicBool)->Result<Value,String>{
  if s.evidence.original_image_facts().next().is_some()||s.evidence.foreground_conversation_without_screen(s.time).is_none(){return Ok(Value::Null);}
- stop(c)?;let mut scene=Scene::new(grant);let goal=json!({"actualSameLeaseVoiceAndVisualSourceContext":{"actualVoiceSourceRoot":current}});let multimodal=source_unified_multimodal::admit(&mut scene,s,&goal,grant,c)?;
+ stop(c)?;let mut scene=Scene::new(grant);let goal=json!({"actualSameLeaseVoiceAndVisualSourceContext":{"actualVoiceSourceRoot":current},"actualOriginalAcousticReadSourceSelections":requested});let multimodal=source_unified_multimodal::admit(&mut scene,s,&goal,grant,c)?;
  let Some(envelope)=scene.occurrences.values().find(|o|o.source_root==current&&o.observation_kind=="reviewed-foreground-accepted-audio-envelope").map(|o|o.id.clone())else{return Ok(Value::Null);};
  let voice_revision=source_voice_semantic_revision::analyze(&mut scene,s,grant,c)?;
  let mut selected=BTreeSet::from([envelope.clone()]);let mut relevant=BTreeSet::new();for id in multimodal["actualExplicitOwnerReplyInterruptionRelationIds"].as_array().into_iter().flatten().filter_map(Value::as_str).chain(multimodal["actualSuccessiveForegroundCaptureContexts"].as_array().into_iter().flatten().filter_map(|r|r["actualSourceRelationId"].as_str())){

@@ -105,18 +105,18 @@ fn original_scope_lexical_intent_with_quantities(s:&Interaction,prepared:&Value,
  // A small operation ontology is not a surface trigger: every original
  // mention must carry actual source POS/role and an exact independently
  // acquired original lexical concept. No substring or translation guess.
- let mut anchors=vec![("audio-source",vec![("speech","n"),("utterance","n"),("voice","n"),("sound","n"),("speak","v"),("hear","v")]),("visual-source",vec![("image","n"),("screen","n"),("display","n"),("scene","n"),("visual","a"),("see","v")]),("earlier-source-time",vec![("earlier","r"),("previous","a"),("prior","a"),("formerly","r")]),("source-temporal-relation",vec![("time","n"),("during","r"),("simultaneous","a"),("overlap","v"),("change","v"),("before","r"),("after","r")]),("source-causal-explanation",vec![("cause","v"),("cause","n"),("explain","v"),("depend","v"),("consequence","n")])];if quantities{anchors[0].1.extend([("audio","n"),("recording","n")]);anchors.push(("audio-recording-source",vec![("recording","n"),("audio recording","n"),("sound recording","n")]));anchors.push(("current-source-time",vec![("current","a"),("present","a"),("now","r")]));}let mut categories=BTreeMap::<(String,String),BTreeSet<String>>::new();for(category,terms)in anchors{for(raw,pos)in terms{if work==0{break;}work-=1;match lexical_senses(&mut bank,&mut foreign,"en",raw,pos,c){Ok(v)=>categories.entry((category.into(),pos.into())).or_default().extend(v.into_keys()),Err(e)if e.starts_with("E_RESOURCE")=>{},Err(e)=>return Err(e)}}}
+ let mut anchors=vec![("audio-source",vec![("speech","n"),("utterance","n"),("voice","n"),("sound","n"),("speak","v"),("hear","v")]),("visual-source",vec![("image","n"),("screen","n"),("display","n"),("scene","n"),("visual","a"),("see","v")]),("earlier-source-time",vec![("earlier","r"),("previous","a"),("prior","a"),("formerly","r")]),("source-temporal-relation",vec![("time","n"),("during","r"),("simultaneous","a"),("overlap","v"),("change","v"),("before","r"),("after","r")]),("source-causal-explanation",vec![("cause","v"),("cause","n"),("explain","v"),("depend","v"),("consequence","n")])];if quantities{anchors[0].1.extend([("audio","n"),("recording","n"),("noise","n")]);anchors.push(("audio-recording-source",vec![("recording","n"),("audio recording","n"),("sound recording","n")]));anchors.push(("current-source-time",vec![("current","a"),("present","a"),("now","r")]));anchors.push(("audio-signal-source",vec![("sound","n"),("noise","n"),("audio","n"),("recording","n")]));anchors.push(("auditory-perception",vec![("hear","v"),("listen","v")]));anchors.push(("signal-structure",vec![("pattern","n"),("variation","n"),("sequence","n"),("change","n"),("change","v"),("frequency","n"),("distribution","n"),("rhythm","n") ]));}let mut categories=BTreeMap::<(String,String),BTreeSet<String>>::new();for(category,terms)in anchors{for(raw,pos)in terms{if work==0{break;}work-=1;match lexical_senses(&mut bank,&mut foreign,"en",raw,pos,c){Ok(v)=>categories.entry((category.into(),pos.into())).or_default().extend(v.into_keys()),Err(e)if e.starts_with("E_RESOURCE")=>{},Err(e)=>return Err(e)}}}
  let mut witnesses=BTreeMap::<String,Vec<Value>>::new();let mut deferred=0usize;let mut witness_bytes=0u64;for token in &tokens{if c.load(Ordering::Acquire){return Err("E_CANCELLED: native audiovisual source intent".into());}let Some(pos)=token["partOfSpeech"].as_str().and_then(native_pos)else{continue;};let Some(raw)=token["originalText"].as_str()else{continue;};let Some((a,b))=token["originalSpan"][0].as_u64().zip(token["originalSpan"][1].as_u64())else{continue;};if s.text.get(a as usize..b as usize)!=Some(raw){continue;}if work==0{deferred+=1;continue;}work-=1;let meanings=match lexical_senses(&mut bank,&mut foreign,language,raw,pos,c){Ok(v)=>v,Err(e)if e.starts_with("E_RESOURCE")||e.starts_with("E_SOURCE: unsupported original foreign lexical language")=>{deferred+=1;continue;},Err(e)=>return Err(e)};for((category,p),ids)in &categories{if p!=pos{continue;}let shared=meanings.keys().filter(|id|ids.contains(*id)).cloned().collect::<Vec<_>>();if shared.is_empty(){continue;}let row=json!({"actualOriginalNativeSourceRoleToken":token,"actualSourceLexicalConceptCategory":category,"actualSharedOriginalLexicalConceptIds":shared,"actualOriginalCandidateSenseCount":meanings.len(),"actualOriginalLexicalSourceWitnesses":shared.iter().filter_map(|id|meanings.get(id)).collect::<Vec<_>>()});let cost=super::super::engineering::resident_bytes(&row)?.saturating_mul(2);if witness_bytes.saturating_add(cost)>memory/12{deferred+=1;continue;}witness_bytes+=cost;witnesses.entry(category.clone()).or_default().push(row);}}
  let audio=witnesses.get("audio-source").map(Vec::as_slice).unwrap_or(&[]);let earlier=witnesses.get("earlier-source-time").map(Vec::as_slice).unwrap_or(&[]);
  let mut prior=Vec::new();for p in earlier{let t=&p["actualOriginalNativeSourceRoleToken"];for a in audio{let q=&a["actualOriginalNativeSourceRoleToken"];let direct=!t["tokenId"].is_null()&&!q["tokenId"].is_null()&&(t["predictedParent"]==q["tokenId"]||q["predictedParent"]==t["tokenId"]);let exact_time=p["actualSharedOriginalLexicalConceptIds"].as_array().is_some_and(|ids|!ids.is_empty()&&Some(ids.len()as u64)==p["actualOriginalCandidateSenseCount"].as_u64());if direct&&exact_time&&t["dependentRole"].as_str().is_some_and(|x|x.contains("mod")||x=="obl"||x=="advmod"){prior.push(json!({"actualEarlierTimeModifier":p,"actualAudioSourceRole":a,"actualOriginalStructuralTimeAttachment":true}));}}}
  Ok(json!({"schema":"asterion.control.native-original-audiovisual-source-intent/1","actualOriginalNativeSourceRoleConceptWitnesses":witnesses,"actualOriginalPriorAudioSourceModifierAttachments":prior,"actualPriorAudioSourceReferenceQualified":prior.len()==1&&deferred==0,"actualNativeReadQuestionOrDirective":directive||question,"actualResourceDeferredOriginalRoleCount":deferred,"originalIntentNotObservedVisualOrSpeechTruth":true}))
 }
-/// Independent source-duration read scope, not the mere availability of
-/// microphone transport. A typed duration operator, original source-role
-/// structure and an exact prior/current temporal reference must agree in
-/// the same original clause. No source effect is requested or authorized.
-pub(super) fn original_audio_duration_scope(s:&Interaction,prepared:&Value,spans:&[[usize;2]],grant:&Value,c:&AtomicBool)->Result<Option<Value>,String>{
- if spans.is_empty()||s.evidence.original_voice_facts().next().is_none()&&s.evidence.original_untranscribed_acoustic_facts().next().is_none(){return Ok(None);}
+/// Independent original acoustic source-read scope, not the mere presence
+/// of microphone transport. An acquired native read purpose, original
+/// auditory role/time attachment and the complete original clause remain
+/// linked. Ambiguous deictic or past-listener references stay conditional.
+pub(super) fn original_audio_read_scope(s:&Interaction,prepared:&Value,scopes_to_read:&[Value],grant:&Value,c:&AtomicBool)->Result<Option<Value>,String>{
+ if scopes_to_read.is_empty()||s.evidence.original_voice_facts().next().is_none()&&s.evidence.original_untranscribed_acoustic_facts().next().is_none(){return Ok(None);}
  let proof=original_scope_lexical_intent_with_quantities(s,prepared,grant,c,true)?;
  if proof["actualNativeReadQuestionOrDirective"]!=true||proof["actualResourceDeferredOriginalRoleCount"].as_u64()!=Some(0){return Ok(None);}
  let witnesses=&proof["actualOriginalNativeSourceRoleConceptWitnesses"];
@@ -125,9 +125,18 @@ pub(super) fn original_audio_duration_scope(s:&Interaction,prepared:&Value,spans
  let current=witnesses["current-source-time"].as_array().map(Vec::as_slice).unwrap_or(&[]);
  let tokens=original_tokens(prepared);let inside=|t:&Value,span:[usize;2]|t["originalSpan"][0].as_u64().zip(t["originalSpan"][1].as_u64()).is_some_and(|(a,b)|a<b&&a>=span[0]as u64&&b<=span[1]as u64&&s.text.get(a as usize..b as usize)==t["originalText"].as_str());
  let direct=|a:&Value,b:&Value|!a["tokenId"].is_null()&&!b["tokenId"].is_null()&&(a["predictedParent"]==b["tokenId"]||b["predictedParent"]==a["tokenId"]);
+ let signals=witnesses["audio-signal-source"].as_array().map(Vec::as_slice).unwrap_or(&[]);
+ let perceptions=witnesses["auditory-perception"].as_array().map(Vec::as_slice).unwrap_or(&[]);
+ let structure_roles=witnesses["signal-structure"].as_array().map(Vec::as_slice).unwrap_or(&[]);
+ let visual=witnesses["visual-source"].as_array().map(Vec::as_slice).unwrap_or(&[]);
  let mut scopes=Vec::new();
- for &span in spans{
+ for requested in scopes_to_read{
+  let Ok(span)=serde_json::from_value::<[usize;2]>(requested["actualOriginalReadScopeSpan"].clone())else{continue;};
+  let Some(raw)=s.text.get(span[0]..span[1])else{continue;};if requested["actualOriginalReadScopeSha256"]!=asterion_store::persistence::hash(raw.as_bytes()){continue;}
   let local=audio.iter().filter(|a|inside(&a["actualOriginalNativeSourceRoleToken"],span)).collect::<Vec<_>>();
+  let signal_roles=signals.iter().filter(|r|inside(&r["actualOriginalNativeSourceRoleToken"],span)).collect::<Vec<_>>();
+  let visual_roles=visual.iter().filter(|r|inside(&r["actualOriginalNativeSourceRoleToken"],span)).collect::<Vec<_>>();
+  let structure_witnesses=structure_roles.iter().filter(|r|inside(&r["actualOriginalNativeSourceRoleToken"],span)&&local.iter().any(|a|direct(&r["actualOriginalNativeSourceRoleToken"],&a["actualOriginalNativeSourceRoleToken"]))).collect::<Vec<_>>();
   let mut prior_rows=Vec::new();let mut current_rows=Vec::new();let mut unresolved_deixis=Vec::new();
   for a in &local{
    let at=&a["actualOriginalNativeSourceRoleToken"];
@@ -135,18 +144,25 @@ pub(super) fn original_audio_duration_scope(s:&Interaction,prepared:&Value,spans
    for r in current{let t=&r["actualOriginalNativeSourceRoleToken"];if inside(t,span)&&direct(t,at)&&t["dependentRole"].as_str().is_some_and(|x|x.contains("mod")||x=="obl")&&r["actualSharedOriginalLexicalConceptIds"].as_array().is_some_and(|x|!x.is_empty()&&Some(x.len()as u64)==r["actualOriginalCandidateSenseCount"].as_u64()){current_rows.push(json!({"actualCurrentTimeRole":r,"actualAudioSourceRole":a}));}}
    for t in &tokens{if inside(t,span)&&direct(t,at)&&t["observedStructuralTag"].as_str().is_some_and(|v|v.contains("PronType=Dem"))&&t["dependentRole"].as_str().is_some_and(|r|r=="det"||r.contains("mod")){let row=json!({"actualOriginalSourceDemonstrative":t,"actualAudioSourceRole":a});if t["observedStructuralTag"].as_str().is_some_and(|v|v.contains("Deixis=Prox")){current_rows.push(row);}else{unresolved_deixis.push(row);}}}
   }
-  if prior_rows.is_empty()&&current_rows.is_empty()&&unresolved_deixis.is_empty(){continue;}
+  // A past auditory-perception question addressed to the interlocutor
+  // is a candidate reference to retained sound, not authority to assume
+  // what source the owner meant. Preserve the same conditional selection
+  // as an unresolved auditory demonstrative, rather than a guessed turn.
+  let mut past_perception=Vec::new();
+  for hearing in perceptions{let h=&hearing["actualOriginalNativeSourceRoleToken"];if !inside(h,span){continue;}let past=h["observedStructuralTag"].as_str().is_some_and(|v|v.contains("Tense=Past"))||tokens.iter().any(|t|inside(t,span)&&direct(t,h)&&t["partOfSpeech"]=="AUX"&&t["observedStructuralTag"].as_str().is_some_and(|v|v.contains("Tense=Past")));let listener=tokens.iter().any(|t|inside(t,span)&&direct(t,h)&&t["dependentRole"].as_str().is_some_and(|r|r.contains("subj"))&&t["observedStructuralTag"].as_str().is_some_and(|v|v.contains("Person=2")));if past&&listener&&requested["actualOriginalNativeQuestionScope"]==true{past_perception.push(hearing.clone());}}
+  if prior_rows.is_empty()&&current_rows.is_empty()&&unresolved_deixis.is_empty()&&past_perception.is_empty(){continue;}
   let prior=!prior_rows.is_empty()&&current_rows.is_empty();
   let selected=prior||prior_rows.is_empty()&&!current_rows.is_empty();
   let references=if prior{&prior_rows}else{&current_rows};
   let explicit_audio_recording=selected&&references.iter().any(|r|{let a=&r["actualAudioSourceRole"]["actualOriginalNativeSourceRoleToken"];recording.iter().any(|w|{let t=&w["actualOriginalNativeSourceRoleToken"];inside(t,span)&&(a["tokenId"]==t["tokenId"]||direct(a,t))&&local.iter().any(|other|{let v=&other["actualOriginalNativeSourceRoleToken"];v["tokenId"]!=t["tokenId"]&&direct(v,t)})})});
-  scopes.push(json!({"actualOriginalDurationClauseSpan":span,"actualOriginalDurationClauseSha256":s.text.get(span[0]..span[1]).map(|v|asterion_store::persistence::hash(v.as_bytes())),"actualSourceRoleWitnesses":local,"actualPriorSourceReferenceWitnesses":prior_rows,"actualCurrentSourceReferenceWitnesses":current_rows,"actualUnresolvedSourceDeicticAlternatives":unresolved_deixis,"actualUniqueTimeReferenceDirection":selected,"actualEarlierSourceRequested":prior,"actualExplicitAudioRecordingQuantityRequested":explicit_audio_recording,"actualSpeechIdentityNotInferredFromCapture":true}));
+  let signal_requested=!signal_roles.is_empty()||!past_perception.is_empty();
+  scopes.push(json!({"actualOriginalAudioReadClauseSpan":span,"actualOriginalAudioReadClauseSha256":asterion_store::persistence::hash(raw.as_bytes()),"actualOriginalDurationClauseSpan":span,"actualOriginalDurationClauseSha256":asterion_store::persistence::hash(raw.as_bytes()),"actualOriginalReadOperationScope":requested,"actualSourceRoleWitnesses":local,"actualOriginalSignalSourceRoleWitnesses":signal_roles,"actualOriginalVisualSourceRoleWitnesses":visual_roles,"actualOriginalSignalStructureRoleWitnesses":structure_witnesses,"actualOriginalConditionalPastListenerSourceWitnesses":past_perception,"actualPriorSourceReferenceWitnesses":prior_rows,"actualCurrentSourceReferenceWitnesses":current_rows,"actualUnresolvedSourceDeicticAlternatives":unresolved_deixis,"actualUniqueTimeReferenceDirection":selected,"actualEarlierSourceRequested":prior,"actualExplicitAudioRecordingQuantityRequested":explicit_audio_recording,"actualOriginalSignalSourceRatherThanSpeechQuantityRequested":signal_requested,"actualSpeechIdentityNotInferredFromCapture":true}));
  }
  if scopes.is_empty(){return Ok(None);}
  let directions=scopes.iter().filter_map(|s|(s["actualUniqueTimeReferenceDirection"]==true).then(||s["actualEarlierSourceRequested"].as_bool()).flatten()).collect::<BTreeSet<_>>();
  let unique=directions.len()==1&&scopes.iter().all(|s|s["actualUniqueTimeReferenceDirection"]==true);
  let prior=unique&&directions.contains(&true);
- Ok(Some(json!({"schema":"asterion.control.native-original-audio-duration-read-scope/1","actualOriginalObjectiveSource":s.source,"actualOriginalObjectiveSha256":asterion_store::persistence::hash(s.text.as_bytes()),"actualOriginalAudioDurationScopes":scopes,"actualOriginalAudioSourceIntent":proof,"actualEarlierSourceRequested":prior,"actualIndependentSourceDirectionEstablished":unique,"newCaptureOrExternalExecutionAuthorized":false})))
+ Ok(Some(json!({"schema":"asterion.control.native-original-audio-read-scope/2","actualOriginalObjectiveSource":s.source,"actualOriginalObjectiveSha256":asterion_store::persistence::hash(s.text.as_bytes()),"actualOriginalAudioReadScopes":scopes,"actualOriginalAudioSourceIntent":proof,"actualEarlierSourceRequested":prior,"actualIndependentSourceDirectionEstablished":unique,"newCaptureOrExternalExecutionAuthorized":false})))
 }
 /// Direct replay of exact already admitted source facts. Source selection
 /// is performed by the same foreground context authority as other live
@@ -175,24 +191,26 @@ fn previous_recording_source(s:&Interaction,c:&AtomicBool)->Result<Option<Value>
  }
  candidates.sort_by_key(|r|std::cmp::Reverse(r.0));if candidates.get(0).zip(candidates.get(1)).is_some_and(|(a,b)|a.0==b.0){return Ok(None);}Ok(candidates.into_iter().next().map(|(_,v)|v))
 }
-pub(super) fn bind_audio_duration_scope(s:&Interaction,read:&Value,grant:&Value,c:&AtomicBool)->Result<Value,String>{
+pub(super) fn bind_audio_read_scope(s:&Interaction,read:&Value,grant:&Value,c:&AtomicBool)->Result<Value,String>{
  let mut out=read.clone();
- if read["schema"]!="asterion.control.native-original-audio-duration-read-scope/1"||read["actualOriginalObjectiveSource"]!=s.source||read["actualOriginalObjectiveSha256"]!=asterion_store::persistence::hash(s.text.as_bytes()){return Ok(out);}
+ if read["schema"]!="asterion.control.native-original-audio-read-scope/2"||read["actualOriginalObjectiveSource"]!=s.source||read["actualOriginalObjectiveSha256"]!=asterion_store::persistence::hash(s.text.as_bytes()){return Ok(out);}
  let mut selections=BTreeMap::<(bool,bool),Value>::new();let mut roots=BTreeSet::<String>::new();let mut rows=Vec::new();
- for r in read["actualOriginalAudioDurationScopes"].as_array().into_iter().flatten(){
+ for r in read["actualOriginalAudioReadScopes"].as_array().into_iter().flatten(){
   if c.load(Ordering::Acquire){return Err("E_CANCELLED: original audio duration source binding".into());}
   let mut row=r.clone();
   if r["actualUniqueTimeReferenceDirection"]==true{
-   let prior=r["actualEarlierSourceRequested"]==true;let recording=r["actualExplicitAudioRecordingQuantityRequested"]==true;let key=(prior,recording);
+   let prior=r["actualEarlierSourceRequested"]==true;let recording=r["actualExplicitAudioRecordingQuantityRequested"]==true||r["actualOriginalSignalSourceRatherThanSpeechQuantityRequested"]==true&&r["actualOriginalReadOperationScope"]["actualDurationQuantityRequested"]!=true;let key=(prior,recording);
    if !selections.contains_key(&key){let mut selection=Value::Null;
     if prior&&recording{selection=previous_recording_source(s,c)?.unwrap_or(Value::Null);}
     else if let Some(chosen)=analyze_selected(s,grant,c,prior,false)?{if chosen["selectedEarlierRetainedVoiceTurnRatherThanCurrent"]==prior&&chosen["actualVoiceSourceRoot"].is_string(){selection=json!({"actualSelectedOriginalVoiceSourceRoot":chosen["actualVoiceSourceRoot"],"actualOriginalPcmSourceWitnessFactId":chosen["actualPcmSourceWitnessFactId"],"actualOriginalRecognitionWitnessFactId":chosen["actualUnverifiedRecognitionWitnessFactId"],"actualOriginalAcceptedPcmSha256":chosen["actualForegroundPcmCaptureReceipt"]["actualPcm16LittleEndianSha256"],"actualSourceRoots":chosen["actualSourceRoots"]});}}selections.insert(key,selection);}
    let selection=&selections[&key];
-   if selection.is_object(){row["actualOriginalDurationSourceSelection"]=selection.clone();roots.extend(selection["actualSourceRoots"].as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_owned));if out["actualSelectedOriginalVoiceSourceRoot"].is_null(){out["actualSelectedOriginalVoiceSourceRoot"]=selection["actualSelectedOriginalVoiceSourceRoot"].clone();}}
+   if selection.is_object(){row["actualOriginalAudioSourceSelection"]=selection.clone();if r["actualOriginalReadOperationScope"]["actualDurationQuantityRequested"]==true{row["actualOriginalDurationSourceSelection"]=selection.clone();}roots.extend(selection["actualSourceRoots"].as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_owned));if out["actualSelectedOriginalVoiceSourceRoot"].is_null(){out["actualSelectedOriginalVoiceSourceRoot"]=selection["actualSelectedOriginalVoiceSourceRoot"].clone();}}
+  }else if r["actualOriginalSignalSourceRatherThanSpeechQuantityRequested"]==true&&r["actualPriorSourceReferenceWitnesses"].as_array().is_none_or(Vec::is_empty)&&r["actualCurrentSourceReferenceWitnesses"].as_array().is_none_or(Vec::is_empty){
+   if let Some(selection)=previous_recording_source(s,c)?{row["actualConditionalOriginalAudioSourceSelection"]=selection.clone();roots.extend(selection["actualSourceRoots"].as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_owned));if out["actualSelectedOriginalVoiceSourceRoot"].is_null(){out["actualSelectedOriginalVoiceSourceRoot"]=selection["actualSelectedOriginalVoiceSourceRoot"].clone();}}
   }
   rows.push(row);
  }
- out["actualOriginalAudioDurationScopes"]=json!(rows);out["actualSourceRoots"]=json!(roots);
+ out["actualOriginalAudioDurationScopes"]=json!(rows.iter().filter(|r|r["actualOriginalReadOperationScope"]["actualDurationQuantityRequested"]==true).collect::<Vec<_>>());out["actualOriginalAudioReadScopes"]=json!(rows);out["actualSourceRoots"]=json!(roots);
  out["actualIndependentDurationScopeSelectionsPreserved"]=json!(true);
  Ok(out)
 }

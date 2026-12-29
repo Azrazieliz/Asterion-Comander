@@ -97,8 +97,8 @@ fn source_formula_measurement(scene:&Value,cl:&Clause,grant:&Value,c:&AtomicBool
 /// expose available capture/PCM amounts separately and retain that missing
 /// semantic event-duration obligation.
 fn audio_duration_reference(scene:&Value,cl:&Clause)->Option<(BTreeMap<String,Vec<Value>>,bool,Value)>{
- let bound=&scene["actualQualifiedOriginalAudioDurationSourceBinding"];
- if bound["schema"]!="asterion.control.native-original-audio-duration-read-scope/1"{return None;}
+ let bound=scene.get("actualQualifiedOriginalAudioSourceBinding").unwrap_or(&scene["actualQualifiedOriginalAudioDurationSourceBinding"]);
+ if !matches!(bound["schema"].as_str(),Some("asterion.control.native-original-audio-read-scope/2"|"asterion.control.native-original-audio-duration-read-scope/1")){return None;}
  let rows=bound["actualOriginalAudioDurationScopes"].as_array()?.iter().filter(|r|r["actualOriginalDurationClauseSpan"]==json!([cl.start,cl.end])&&r["actualOriginalDurationClauseSha256"]==asterion_store::persistence::hash(cl.text.as_bytes())).collect::<Vec<_>>();
  if rows.len()!=1{return None;}let row=rows[0];let selected=&row["actualOriginalDurationSourceSelection"];let exact_recording=row["actualExplicitAudioRecordingQuantityRequested"]==true;
  let binding=json!({"actualOriginalAudioDurationScope":row,"actualOriginalAcceptedPcmSha256":selected["actualOriginalAcceptedPcmSha256"],"actualSelectedOriginalVoiceSourceRoot":selected["actualSelectedOriginalVoiceSourceRoot"],"actualOriginalPcmSourceWitnessFactId":selected["actualOriginalPcmSourceWitnessFactId"],"actualIndependentSourceDirectionEstablished":row["actualUniqueTimeReferenceDirection"],"actualRequestedSpeechDurationNotCaptureDuration":!exact_recording,"newCaptureOrExternalExecutionAuthorized":false});
