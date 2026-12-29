@@ -212,6 +212,22 @@ def dispatch(args, action, body):
             return workflow.work_once(args.db, job, "ui-" + secrets.token_hex(16), args.lease_ms)
         if action == "cancel" and PLAN["cancelAvailable"]:
             return workflow.command(args.db, job, workflow.make_event(state, "cancel"))
+        if action == "amend" and PLAN.get("inputAmendmentAvailable"):
+            # The typed UI submits only intentionally changed original
+            # fields. Unchanged values, including optional nested records
+            # and exact large integers, are retained directly from the
+            # persisted source input rather than round-tripped through JS.
+            fields=PLAN["publicInput"]["fields"]
+            changes=body.get("changes",{})
+            removed=body.get("remove",[])
+            optional=set(PLAN["publicInput"].get("optionalFields",[]))
+            if not isinstance(changes,dict) or not isinstance(removed,list) or len(set(removed))!=len(removed) or any(k not in fields for k in changes) or any(k not in optional for k in removed) or set(changes)&set(removed):
+                raise ValueError("invalid original source field amendment")
+            corrected=dict(state["input"])
+            for k,raw in changes.items(): corrected[k]=typed(fields[k],raw)
+            for k in removed: corrected.pop(k,None)
+            if not shape(PLAN["publicInput"],corrected): raise ValueError("corrected input does not match original source type")
+            return workflow.command(args.db,job,workflow.make_event(state,"amend-input",replacement_input=corrected))
         raise ValueError("unknown original lifecycle operation")
     if MODE == "service":
         from service_graph_runtime import Journal

@@ -646,6 +646,9 @@ impl Evidence{
     pub(super) fn selected_only_vector_documents(&self)->bool{!self.sources.is_empty()&&self.sources.iter().all(|v|v.kind=="document"&&is_vector_document(&v.text)&&v.facts.is_empty()&&v.rules.is_empty()&&v.source_sha256==asterion_store::persistence::hash(v.text.as_bytes()))}
     /// Textual discourse sees actual prose; exact vector artifacts remain
     /// available to perception/creation through explanatory_documents().
+    pub(super) fn explanatory_prose_document_refs(&self)->Result<Vec<(&str,&str,String,&str)>,String>{
+        Ok(self.explanatory_document_refs()?.into_iter().filter(|r|!is_vector_document(r.3)).collect())
+    }
     pub(super) fn explanatory_prose_documents(&self)->Result<Value,String>{
         let mut rows=self.explanatory_documents()?;if let Some(array)=rows.as_array_mut(){array.retain(|d|d["originalText"].as_str().is_some_and(|text|!is_vector_document(text)));}Ok(rows)
     }

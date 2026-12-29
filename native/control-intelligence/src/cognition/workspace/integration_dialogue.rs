@@ -171,6 +171,7 @@ pub(super) fn run_skill(s:&mut Interaction)->Result<bool,String>{
 }
 
 pub(super) fn report(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<bool,String>{
+ if super::source_document_authoring::attempt(s,grant,cancel)?{return Ok(true);}
  let lower=s.text.trim_start().to_ascii_lowercase();
  if !["create a report","write a report","generate a report","make a report","create a document","generate a document","visualize the evidence","create a spreadsheet","make a spreadsheet","create a workbook","create a presentation","create a slide deck","generate a presentation"].iter().any(|prefix|lower.starts_with(prefix)){return Ok(false);}
  let receipts=if s.discourse["lastEvidenceObservationKind"]=="skill"{s.discourse["lastIntegrationSkillRun"]["run"]["observations"].as_array().cloned().unwrap_or_default()}

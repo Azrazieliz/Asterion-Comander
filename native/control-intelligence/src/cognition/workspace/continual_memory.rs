@@ -231,7 +231,7 @@ pub(super) fn retain_selected_work(s:&mut Interaction,c:&AtomicBool)->R<()>{
  let old_rows=s.discourse[KEY]["body"]["witnesses"].as_array().map(Vec::as_slice).unwrap_or(&[]);
  let ordinary_concepts=ordinary_concept_experience::retained_ids(s,old_rows);
  let ordinary_old=old_rows.iter().any(|r|r["originalEvidenceReceipt"]["actualFreshRelationalApplicationComparison"].is_object()&&!ordinary_scope_available(r,&live,&rows)||
-    r["kind"]==ordinary_concept_experience::KIND&&!r["experienceId"].as_str().is_some_and(|id|ordinary_concepts.contains(id)));
+    matches!(r["kind"].as_str(),Some(ordinary_concept_experience::KIND|ordinary_concept_experience::PAIRED))&&!r["experienceId"].as_str().is_some_and(|id|ordinary_concepts.contains(id)));
  if rows.is_empty()&&!ordinary_old{return Ok(());}
  let mut profiles=s.discourse["sourceRelationalPrincipleProfiles"].as_array().cloned().unwrap_or_default();
  for w in rows.values(){if w["kind"]=="native-qualified-observed-principle"{let p=&w["originalEvidenceReceipt"]["qualifiedPrincipleStudyProfile"];if !sealed(p)||p["body"]["sourceDependencies"]!=w["sourceDependencies"]{return Err("E_INTEGRITY: restored observed principle source scope changed".into());}if !profiles.iter().any(|x|x["digest"]==p["digest"]){profiles.push(p.clone());}}}
@@ -247,7 +247,7 @@ pub(super) fn retain_selected_work(s:&mut Interaction,c:&AtomicBool)->R<()>{
     if !s.discourse.is_object(){s.discourse=json!({});}s.discourse["sourceRelationalPrincipleProfileRetention"]=json!({"considered":total,"retained":selected.len(),"actualContextResourceBytes":used,"actualPhysicalExtentIncomplete":selected.len()<total,"durableSourceEvidenceNotDeleted":true});s.discourse["sourceRelationalPrincipleProfiles"]=json!(selected);
  }
 
- if valid_memory(&s.discourse[KEY]){for r in s.discourse[KEY]["body"]["witnesses"].as_array().into_iter().flatten(){if admissible_row(r)&&ordinary_scope_available(r,&live,&rows)&&(r["kind"]!=ordinary_concept_experience::KIND||r["experienceId"].as_str().is_some_and(|id|ordinary_concepts.contains(id))){rows.entry(r["experienceId"].as_str().unwrap_or("").into()).or_insert_with(||migrated_row(r));}}}
+ if valid_memory(&s.discourse[KEY]){for r in s.discourse[KEY]["body"]["witnesses"].as_array().into_iter().flatten(){if admissible_row(r)&&ordinary_scope_available(r,&live,&rows)&&(!matches!(r["kind"].as_str(),Some(ordinary_concept_experience::KIND|ordinary_concept_experience::PAIRED))||r["experienceId"].as_str().is_some_and(|id|ordinary_concepts.contains(id))){rows.entry(r["experienceId"].as_str().unwrap_or("").into()).or_insert_with(||migrated_row(r));}}}
  let incomplete=s.discourse[KEY]["body"]["boundedExtentIncomplete"]==true;let value=bounded_build(rows.into_values().collect(),&live_set(s),incomplete,s.meaning_memory_grant,&s.discourse[KEY]["body"],s.discourse[KEY].is_null()||valid_memory(&s.discourse[KEY]));if !s.discourse.is_object(){s.discourse=json!({});}s.discourse[KEY]=value;Ok(())
 }
 fn current_ordinary_reopenings(s:&Interaction)->BTreeSet<String>{
@@ -283,7 +283,7 @@ fn valid_memory(v:&Value)->bool{sealed(v)&&v["body"]["schema"]==SCHEMA&&v["body"
 fn durable_witness(r:&Value)->bool{let mut body=r.clone();let Some(seal)=body.as_object_mut().and_then(|o|o.remove("witnessDigest"))else{return false;};seal==hash(&body)&&admissible_row(r)&&r["independentQualificationEstablished"]==true&&matches!(r["kind"].as_str(),Some("native-executable-outcome"|"native-abstract-production-carrier-outcome"|"native-inductive-rule-outcome"|"native-qualified-observed-principle"|"native-qualified-document-explanation"|"native-attributed-explanation-mechanism"|"native-acquired-relational-concept-bridge"))}
 fn migrated_row(r:&Value)->Value{let mut v=r.clone();if v["witnessDigest"].is_null(){let d=hash(&v);v["witnessDigest"]=json!(d);}v}
 fn admissible_row(r:&Value)->bool{r["historicalValuesRetained"]==false&&r["externalEffectsAuthorized"]==false&&r["experienceId"].as_str().is_some_and(hex)&&r["familyDigest"].as_str()==Some(hash(&r["typedFamily"]).as_str())&&!strings(&r["sourceDependencies"]).is_empty()}
-fn historical_row(r:&Value)->bool{matches!(r["kind"].as_str(),Some("native-executable-outcome"|"native-abstract-production-carrier-outcome"|"native-executable-historical-retention"|"native-concept-observation"|"native-perception-comparison"|"native-inductive-rule-outcome"|"native-qualified-observed-principle"|"native-qualified-document-explanation"|"native-attributed-explanation-mechanism"|"native-acquired-relational-concept-bridge"|"native-ordinary-source-procedure-observation"|"native-ordinary-source-conditional-concept"))&&r["originalEvidenceReceipt"]["originalAdmission"]!="host-current-reviewed-project-competence"}
+fn historical_row(r:&Value)->bool{matches!(r["kind"].as_str(),Some("native-executable-outcome"|"native-abstract-production-carrier-outcome"|"native-executable-historical-retention"|"native-concept-observation"|"native-perception-comparison"|"native-inductive-rule-outcome"|"native-qualified-observed-principle"|"native-qualified-document-explanation"|"native-attributed-explanation-mechanism"|"native-acquired-relational-concept-bridge"|"native-ordinary-source-procedure-observation"|"native-ordinary-source-conditional-concept"|"native-ordinary-source-conditional-comparison"))&&r["originalEvidenceReceipt"]["originalAdmission"]!="host-current-reviewed-project-competence"}
 fn live_set(s:&Interaction)->BTreeSet<String>{let mut out=s.project_competence_catalog["capsulePins"].as_array().into_iter().flatten().filter_map(|a|a["artifactDigest"].as_str()).chain(s.discourse["nativeComputationSkillCatalog"].as_object().into_iter().flatten().filter_map(|(_,a)|a["digest"].as_str())).map(str::to_owned).collect::<BTreeSet<_>>();for catalog in [&s.project_competence_catalog["capsules"],&s.discourse["nativeComputationSkillCatalog"]]{out.extend(crate::cognition::experience_kernel::executable_experience::abstraction_source_neighbourhood(catalog).0);}out}
 fn build(rows:Vec<Value>,live:&BTreeSet<String>,truncated:bool,coverage_complete:bool)->Value{
  let mut families=BTreeMap::<String,Vec<&Value>>::new();for row in &rows{if let Some(id)=row["familyDigest"].as_str(){families.entry(id.into()).or_default().push(row);}}
@@ -412,7 +412,7 @@ pub(super) fn observe(s:&mut Interaction,budget:u64,c:&AtomicBool){
   let old_rows=s.discourse[KEY]["body"]["witnesses"].as_array().map(Vec::as_slice).unwrap_or(&[]);
   let ordinary_concepts=ordinary_concept_experience::retained_ids(s,old_rows);
   for r in old_rows{if admissible_row(r)&&historical_row(r)&&ordinary_view_current(r,&live,&reopened,&artifacts)&&
-    (r["kind"]!=ordinary_concept_experience::KIND||r["experienceId"].as_str().is_some_and(|id|ordinary_concepts.contains(id))){rows.insert(r["experienceId"].as_str().unwrap_or("").into(),migrated_row(r));}}
+    (!matches!(r["kind"].as_str(),Some(ordinary_concept_experience::KIND|ordinary_concept_experience::PAIRED))||r["experienceId"].as_str().is_some_and(|id|ordinary_concepts.contains(id))){rows.insert(r["experienceId"].as_str().unwrap_or("").into(),migrated_row(r));}}
  }
  let semantic_incomplete=semantic_objects(s,&mut rows,extent);if c.load(Ordering::Acquire){return;}existing_experience(s,&mut rows);if selected_work(s,&mut rows).is_err(){return;}
  // Independently replay original ordinary learned source relation once;
@@ -503,13 +503,15 @@ pub(super) fn retract(s:&mut Interaction,removed:&BTreeSet<String>){
 pub(super) fn snapshot(s:&Interaction)->Value{
  let v=&s.discourse[KEY];if !valid_memory(v){return Value::Null;}
  let rows=v["body"]["witnesses"].as_array().map(Vec::as_slice).unwrap_or(&[]);
- if !rows.iter().any(|w|w["kind"]==ordinary_concept_experience::KIND||w["originalEvidenceReceipt"]["actualFreshRelationalApplicationComparison"].is_object()){return v.clone();}
+ if !rows.iter().any(|w|matches!(w["kind"].as_str(),Some(ordinary_concept_experience::KIND|ordinary_concept_experience::PAIRED))||w["originalEvidenceReceipt"]["actualFreshRelationalApplicationComparison"].is_object()){return v.clone();}
  let live=s.evidence.roots().map(str::to_owned).collect::<BTreeSet<_>>();let reopened=current_ordinary_reopenings(s);let artifacts=live_set(s);
- let ordinary_concepts=ordinary_concept_experience::active_ids(s,rows);
+ let (active,competitive)=ordinary_concept_experience::active_and_competitive(s,rows);
  let current=rows.iter().filter(|w|ordinary_view_current(w,&live,&reopened,&artifacts)&&
-  (w["kind"]!=ordinary_concept_experience::KIND||w["experienceId"].as_str().is_some_and(|id|ordinary_concepts.contains(id)))).cloned().collect::<Vec<_>>();
- if current.len()==rows.len(){return v.clone();}
- // Recompute the actual competition on the available source scopes;
- // stale archived conclusions must not survive through a cached winner.
- bounded_build(current,&live_set(s),true,s.meaning_memory_grant,&v["body"],true)
+  (!matches!(w["kind"].as_str(),Some(ordinary_concept_experience::KIND|ordinary_concept_experience::PAIRED))||w["experienceId"].as_str().is_some_and(|id|competitive.contains(id)))).cloned().collect::<Vec<_>>();
+ let inactive=competitive.difference(&active).cloned().collect::<BTreeSet<_>>();
+ // Preserve exact historical success scopes for competitive retention;
+ // a refuted rule is not thereby admitted as a current proposal.
+ let mut body=if current.len()==rows.len(){v["body"].clone()}else{bounded_build(current,&live_set(s),true,s.meaning_memory_grant,&v["body"],true)["body"].clone()};
+ if inactive.is_empty(){if let Some(row)=body.as_object_mut(){row.remove("actualInactiveOrdinarySourceMechanismWitnessIds");}}else{body["actualInactiveOrdinarySourceMechanismWitnessIds"]=json!(inactive);}
+ seal(body)
 }

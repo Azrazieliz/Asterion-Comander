@@ -7,6 +7,7 @@ mod definition_program;
 mod definition_closure;
 mod evaluation;
 mod scoped_evaluation;
+mod result_validation;
 const FIELD:&str="sourceOwnerLexemes";
 const SCHEMA:&str="asterion.control.source-owner-lexeme/1";
 fn normal(v:&str)->String{v.trim_matches(|c:char|matches!(c,'"'|'“'|'”'|'\''|'‘'|'’')).split_whitespace().map(str::to_lowercase).collect::<Vec<_>>().join(" ")}
@@ -229,3 +230,5 @@ pub(super) fn reply(s:&Interaction,grant:&Value,cancel:&AtomicBool)->Result<Opti
  let text=if !surface.is_empty(){surface.join(" ")}else if !names.is_empty(){names.into_iter().collect::<Vec<_>>().join(", ")}else if s.answers["status"]=="refuted"{"Your retained source statements contradict that relationship.".into()}else{"Your retained source statements support that relationship.".into()};
  Ok(Some(if !actual_equivalence_explained&&labels.iter().any(|v|v["explicitDefinition"]!=true){let caveat=match s.language.as_str(){"fr"=>"Le sens lexical précis de cette relation reste à établir.","de"=>"Die genaue Wortbedeutung dieser Beziehung bleibt offen.","ja"=>"この関係の具体的な語義はまだ確定していません。",_=>"Its specific lexical meaning remains open."};format!("{text} {caveat}")}else{text}))
 }
+
+pub(super) fn validated_owner_definition_result(s:&Interaction)->Option<Value>{result_validation::validate_result(s).ok().flatten()}

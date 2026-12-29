@@ -65,6 +65,7 @@ mod formal_discourse;
 mod joint_meaning;
 mod product_dialogue;
 mod integration_dialogue;
+mod source_document_authoring;
 mod observed_relational_dialogue;
 mod project_source_method_dialogue;
 mod native_skill_dialogue;

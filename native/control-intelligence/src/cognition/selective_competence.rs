@@ -8,16 +8,70 @@ fn hash(v:&Value)->String{asterion_store::persistence::hash(v.to_string().as_byt
 fn hex(s:&str)->bool{s.len()==64&&s.bytes().all(|b|b.is_ascii_hexdigit())}
 fn strings(v:&Value)->BTreeSet<String>{v.as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_owned).collect()}
 fn historical_retention(w:&Value)->bool{if w["kind"]!="native-executable-historical-retention"||w["epistemicState"]!="historically-replayed-native-executable-retention"||w["independentQualificationEstablished"]!=false{return false;}let e=&w["originalEvidenceReceipt"];let mut body=w.clone();let Some(seal)=body.as_object_mut().and_then(|o|o.remove("witnessDigest"))else{return false;};seal==hash(&body)&&e["actualHistoricalCaseComparisonOnly"]==true&&e["historicalRegressionIsNewIndependentGain"]==false&&["actualOriginalHistoricalRegressionReceiptDigest","actualHistoricalRegressionResultDigest","actualPriorFreshIndependentQualificationDigest","actualFrozenCandidateProgramDigest"].iter().all(|k|e[*k].as_str().is_some_and(hex))}
-fn qualified(w:&Value)->bool{(w["independentQualificationEstablished"]==true||historical_retention(w)||matches!(w["kind"].as_str(),Some("native-perception-comparison"|"native-concept-observation")))&&w["historicalValuesRetained"]==false&&w["externalEffectsAuthorized"]==false&&w["artifactIdentity"].as_str().is_some_and(hex)}
+const ORDINARY:&str="native-ordinary-source-conditional-concept";
+const ORDINARY_PAIR:&str="native-ordinary-source-conditional-comparison";
+fn ordinary_sealed(w:&Value)->bool{
+ let e=&w["originalEvidenceReceipt"];let mut body=w.clone();let Some(seal)=body.as_object_mut().and_then(|o|o.remove("witnessDigest"))else{return false;};
+ seal==hash(&body)&&e["actualOrdinaryScopedHistoryOnly"]==true&&e["conditionalMechanismNotSemanticTruth"]==true
+}
+fn ordinary_retention(w:&Value)->bool{
+ w["kind"]==ORDINARY_PAIR&&w["epistemicState"]=="historically-replayed-source-bound-dialogue-rule"&&w["independentQualificationEstablished"]==false&&ordinary_sealed(w)&&
+ w["originalEvidenceReceipt"]["actualHistoricalCoverageComparisonOnly"]==true&&w["originalEvidenceReceipt"]["actualHistoricalRetentionIsIndependentGain"]==false
+}
+fn ordinary_exact_primary(w:&Value)->bool{
+ if w["kind"]!=ORDINARY||w["epistemicState"]!="independently-observed-source-bound-dialogue-rule"||!ordinary_sealed(w){return false;}
+ let e=&w["originalEvidenceReceipt"];let fit=strings(&e["constructionContentPins"]);let held=strings(&e["independentHeldContentPins"]);
+ e["actualOriginalNativeHeldCaseComparisons"].as_array().is_some_and(|r|!r.is_empty()&&r.iter().all(|c|{
+   let case=&c["actualExactIndependentRelationalCase"];
+   crate::cognition::semantic::relational_context_identity::verified_case_pin(case,&fit,&held).is_some()&&c["actualOriginalOutcomeWasExcludedFromInputs"]==true&&
+   c["actualPredictionMatched"]==true&&c["actualObservedOutcomePolarity"].is_boolean()&&c["actualObservedOutcomePolarity"]==c["actualFrozenCandidatePrediction"]&&
+   case["body"]["actualObservedCompleteOutcomeDigest"]==hash(&c["actualObservedOutcomePolarity"])&&case["body"]["canonicalOriginalFactRelationDigest"]==c["exactOriginalInputRelationDigest"]
+ }))
+}
+fn ordinary_counter(w:&Value)->bool{w["kind"]==ORDINARY&&w["epistemicState"]=="independently-observed-source-bound-dialogue-counterexample"&&ordinary_sealed(w)}
+/// A paired replay is admitted only alongside its original qualified
+/// mechanism and the exact independently observed destination case.
+fn ordinary_pair_link(w:&Value,index:&BTreeMap<&str,&Value>)->bool{
+ let e=&w["originalEvidenceReceipt"];
+ if !ordinary_sealed(w)||e["actualSameOriginalObservedCaseNotCandidateSelfReport"]!=true||e["actualOwnedProgramIndependentlyQualified"]!=false{return false;}
+ let Some(primary)=e["actualPriorQualificationWitnessId"].as_str().and_then(|id|index.get(id)).copied()else{return false;};
+ if !ordinary_exact_primary(primary)||primary["artifactIdentity"]!=w["artifactIdentity"]||primary["originalEvidenceReceipt"]["actualExactOrdinaryConceptBasis"]!=e["actualCandidateConceptBasis"]||
+    !strings(&primary["originalEvidenceReceipt"]["constructionContentPins"]).is_subset(&strings(&e["constructionContentPins"])){return false;}
+ let Some(destination)=e["actualDestinationOriginalWitnessId"].as_str().and_then(|id|index.get(id)).copied()else{return false;};
+ let d=&destination["originalEvidenceReceipt"];if d["actualExactOrdinaryConceptBasis"]!=e["actualDestinationConceptBasis"]{return false;}
+ let observed=&e["actualPairedExactComparison"];let case=&observed["actualExactIndependentRelationalCase"];
+ let mut construction=strings(&d["constructionContentPins"]);let mut held=strings(&d["independentHeldContentPins"]);
+ let original=if ordinary_exact_primary(destination){d["actualOriginalNativeHeldCaseComparisons"].as_array().into_iter().flatten().find(|r|r["actualExactIndependentRelationalCase"]==*case&&e["actualDestinationOriginalComparisonDigest"]==hash(r))}
+   else if ordinary_counter(destination){construction.extend(held);held=strings(&d["actualOriginalCorrectionContentPins"]);let r=&d["actualOriginalCorrectionExactComparison"];(r["actualExactIndependentRelationalCase"]==*case&&e["actualDestinationOriginalComparisonDigest"]==hash(r)).then_some(r)}
+   else{None};
+ let Some(original)=original else{return false;};
+ if crate::cognition::semantic::relational_context_identity::verified_case_pin(case,&construction,&held).is_none()||
+    observed["actualObservedOutcomePolarity"]!=original["actualObservedOutcomePolarity"]||observed["exactOriginalInputRelationDigest"]!=original["exactOriginalInputRelationDigest"]||
+    observed["actualOriginalOutcomeWasExcludedFromInputs"]!=true||!observed["actualFrozenCandidatePrediction"].is_boolean()||
+    observed["actualPredictionMatched"]!=json!(observed["actualFrozenCandidatePrediction"]==observed["actualObservedOutcomePolarity"]){return false;}
+ let content=strings(&e["actualOriginalDestinationCaseContentPins"]);
+ if content!=strings(&case["body"]["originalIndependentSourceContentPins"])||!content.is_subset(&strings(&w["originalEvidenceContentPins"])){return false;}
+ if ordinary_retention(w){return true;}
+ w["epistemicState"]=="independently-compared-source-bound-dialogue-rule"&&w["independentQualificationEstablished"]==true&&
+     e["actualHistoricalCoverageComparisonOnly"]==false&&e["actualNewSourceDisjointFromPriorAssessment"]==true&&content.is_disjoint(&strings(&e["actualPriorAssessmentContentPins"]))&&content==strings(&e["independentHeldContentPins"])&&
+     crate::cognition::semantic::relational_context_identity::verified_case_pin(case,&strings(&e["constructionContentPins"]),&content).is_some()
+}
+fn qualified(w:&Value)->bool{(w["independentQualificationEstablished"]==true||historical_retention(w)||ordinary_retention(w)||matches!(w["kind"].as_str(),Some("native-perception-comparison"|"native-concept-observation")))&&w["historicalValuesRetained"]==false&&w["externalEffectsAuthorized"]==false&&w["artifactIdentity"].as_str().is_some_and(hex)}
 fn qualified_set(rows:&[Value])->Vec<&Value>{
  let fresh=rows.iter().filter(|w|qualified(w)&&w["kind"]=="native-executable-outcome"&&w["epistemicState"]=="independent-native-success").map(|w|{let e=&w["originalEvidenceReceipt"];hash(&json!([w["artifactIdentity"],w["sourceDependencies"],e["nativeOutcomeDigest"],e["actualAssessmentDigest"]]))}).collect::<BTreeSet<_>>();
- rows.iter().filter(|w|qualified(w)&&(!historical_retention(w)||{let e=&w["originalEvidenceReceipt"];fresh.contains(&hash(&json!([w["artifactIdentity"],w["sourceDependencies"],e["nativeOutcomeDigest"],e["actualPriorFreshIndependentQualificationDigest"]])))})).collect()
+ let index=rows.iter().filter(|w|qualified(w)).filter_map(|w|Some((w["experienceId"].as_str()?,w))).collect::<BTreeMap<_,_>>();
+ let upgraded=rows.iter().filter(|w|ordinary_exact_primary(w)).filter_map(|w|w["originalEvidenceReceipt"]["actualExactOrdinaryConceptBasis"].as_str()).collect::<BTreeSet<_>>();
+ rows.iter().filter(|w|qualified(w)&&(!historical_retention(w)||{let e=&w["originalEvidenceReceipt"];fresh.contains(&hash(&json!([w["artifactIdentity"],w["sourceDependencies"],e["nativeOutcomeDigest"],e["actualPriorFreshIndependentQualificationDigest"]])))}))
+  .filter(|w|w["kind"]!=ORDINARY_PAIR||ordinary_pair_link(w,&index))
+  .filter(|w|w["kind"]!=ORDINARY||ordinary_sealed(w)&&
+   (w["epistemicState"]!="independently-observed-source-bound-dialogue-rule"||ordinary_exact_primary(w)||!w["originalEvidenceReceipt"]["actualExactOrdinaryConceptBasis"].as_str().is_some_and(|p|upgraded.contains(p))))
+  .collect()
 }
 fn normalized_role(v:&Value,slots:&mut BTreeMap<String,usize>)->Value{if let Some(o)=v.as_object(){let mut out=o.clone();if let Some(role)=o.get("equalityRole"){let next=slots.len();let id=*slots.entry(role.to_string()).or_insert(next);out.insert("equalityRole".into(),json!(id));}for(k,x)in o{if k!="equalityRole"{out.insert(k.clone(),normalized_role(x,slots));}}Value::Object(out)}else if let Some(a)=v.as_array(){json!(a.iter().map(|x|normalized_role(x,slots)).collect::<Vec<_>>())}else{v.clone()}}
 /// Anonymous full premise shape is not the competition key: a different
 /// algorithm or premise graph can establish the same required conclusion.
 fn contract(w:&Value)->Option<Value>{let f=&w["typedFamily"];match w["kind"].as_str()?{
- "native-inductive-rule-outcome"|"native-acquired-relational-concept-bridge"|"native-attributed-explanation-mechanism"=>Some(json!({"kind":"conditional-relation","conclusion":normalized_role(&f["conclusion"],&mut BTreeMap::new())})),
+ "native-inductive-rule-outcome"|"native-acquired-relational-concept-bridge"|"native-attributed-explanation-mechanism"|"native-ordinary-source-conditional-concept"|"native-ordinary-source-conditional-comparison"=>Some(json!({"kind":"conditional-relation","conclusion":normalized_role(&f["conclusion"],&mut BTreeMap::new())})),
  "native-executable-outcome"|"native-executable-historical-retention"=>Some(json!({"kind":"native-executable-contract","inputRoles":f["inputRoles"],"outputRole":f["outputRole"]})),
  "native-qualified-observed-principle"=>Some(json!({"kind":"portable-observed-principle","qualifiedRelations":f["qualifiedRelations"]})),
  "native-concept-observation"=>Some(json!({"kind":"source-conditional-concept-revision","ruleDigest":f["ruleDigest"]})),
@@ -36,10 +90,35 @@ fn exact_case(c:&mut Candidate,r:&Value,fit:&BTreeSet<String>,held:&BTreeSet<Str
 
  c.exact_case_sources.entry(key.clone()).or_default().extend(strings(&case["body"]["originalIndependentSourceContentPins"]));c.exact_case_witnesses.entry(key.clone()).or_default().insert(witness_id.into());record(c,key,passed);true
 }
-fn cumulative_eligible(w:&Value)->bool{matches!(w["kind"].as_str(),Some("native-inductive-rule-outcome"|"native-acquired-relational-concept-bridge"|"native-attributed-explanation-mechanism"|"native-executable-outcome"|"native-executable-historical-retention"))}
+fn cumulative_eligible(w:&Value)->bool{matches!(w["kind"].as_str(),Some("native-inductive-rule-outcome"|"native-acquired-relational-concept-bridge"|"native-attributed-explanation-mechanism"|"native-executable-outcome"|"native-executable-historical-retention"|"native-ordinary-source-conditional-concept"|"native-ordinary-source-conditional-comparison"))}
 fn evidence(w:&Value,c:&mut Candidate){
  let e=&w["originalEvidenceReceipt"];let fit=strings(&e["constructionContentPins"]);let held=strings(&e["independentHeldContentPins"]);let witness_id=w["experienceId"].as_str().unwrap_or("");
  c.witnesses.extend(w["experienceId"].as_str().map(str::to_owned));
+ if w["kind"]==ORDINARY{
+  if ordinary_exact_primary(w){for row in e["actualOriginalNativeHeldCaseComparisons"].as_array().into_iter().flatten(){let Some(passed)=row["actualPredictionMatched"].as_bool()else{continue;};exact_case(c,row,&fit,&held,passed,witness_id);}}
+  else if ordinary_counter(w){
+   let mut prior=fit.clone();prior.extend(held.iter().cloned());let correction=strings(&e["actualOriginalCorrectionContentPins"]);let row=&e["actualOriginalCorrectionExactComparison"];
+   if row["actualPredictionMatched"]==false{exact_case(c,row,&prior,&correction,false,witness_id);}
+  }else if w["epistemicState"]=="independently-observed-source-bound-dialogue-rule"{
+   // Old qualified source observations are retained, but do not
+   // establish a common comparable case until their exact identity is
+   // reopened by the ordinary source-comparison acquisition.
+   for r in e["actualOriginalNativeHeldCaseComparisons"].as_array().into_iter().flatten(){if r["actualPredictionMatched"]==true&&r["actualIndependentObservedOutcomeProofDigest"].as_str().is_some_and(hex){
+    record(c,hash(&json!(["ordinary-legacy-case",r["actualOriginalInputRelationDigest"],r["actualIndependentObservedOutcomeProofDigest"],r["actualOriginalSourceRoots"]])),true);
+   }}
+  }
+  return;
+ }
+ if w["kind"]==ORDINARY_PAIR{
+  let row=&e["actualPairedExactComparison"];let Some(passed)=row["actualPredictionMatched"].as_bool()else{return;};
+  if ordinary_retention(w){
+   let case=&row["actualExactIndependentRelationalCase"];let Some(key)=case["digest"].as_str().filter(|p|hex(p))else{return;};
+   let source=strings(&case["body"]["originalIndependentSourceContentPins"]);if !hex(witness_id)||source.is_empty(){return;}
+   if c.contexts.get(key).is_some_and(|p|*p!=passed)||c.retention_contexts.get(key).is_some_and(|p|*p!=passed){c.conflict.insert(key.into());}
+   c.retention_contexts.entry(key.into()).or_insert(passed);c.retention_sources.entry(key.into()).or_default().extend(source);c.retention_witnesses.entry(key.into()).or_default().insert(witness_id.into());
+  }else{exact_case(c,row,&fit,&held,passed,witness_id);}
+  return;
+ }
  if historical_retention(w){
   let all=strings(&w["originalEvidenceContentPins"]);if !hex(witness_id){return;}
   for r in e["actualHistoricalRetentionCases"].as_array().into_iter().flatten(){let Some(key)=r["actualOriginalHistoricalCasePin"].as_str().filter(|x|hex(x))else{continue;};let content=strings(&r["actualOriginalHistoricalContentPins"]);let Some(passed)=r["actualFrozenCandidateHistoricalCaseMatched"].as_bool()else{continue;};if content.is_empty()||!content.is_subset(&all)||!content.iter().all(|p|hex(p)){continue;}
@@ -84,6 +163,7 @@ fn cross_context_competition(rows:&[Value])->Value{
  for w in qualified_set(rows).into_iter().filter(|w|cumulative_eligible(w)){let Some(id)=w["artifactIdentity"].as_str()else{continue;};evidence(w,cs.entry(id.into()).or_default());if let Some(contract)=retention_contract(w){contracts.entry(id.into()).or_default().insert(contract);}}
  let mut by_case=BTreeMap::<String,Vec<String>>::new();for(id,c)in &cs{for k in c.exact_case_sources.keys(){by_case.entry(k.clone()).or_default().push(id.clone());}}
  let mut pairs=BTreeSet::<(String,String)>::new();for ids in by_case.values(){for(i,a)in ids.iter().enumerate(){for b in ids.iter().skip(i+1){pairs.insert((a.clone(),b.clone()));pairs.insert((b.clone(),a.clone()));}}}
+ let by_witness=rows.iter().filter_map(|w|Some((w["experienceId"].as_str()?,w))).collect::<BTreeMap<_,_>>();
  let mut dominated=BTreeSet::<String>::new();let mut effective=BTreeMap::<String,Vec<(String,Value)>>::new();let mut comparisons=Vec::new();
  for(candidate,incumbent)in pairs{let a=&cs[&candidate];let b=&cs[&incumbent];
   let shared=a.exact_case_sources.keys().filter(|k|b.exact_case_sources.contains_key(*k)&&!a.conflict.contains(*k)&&!b.conflict.contains(*k)).cloned().collect::<BTreeSet<_>>();
@@ -103,6 +183,9 @@ fn cross_context_competition(rows:&[Value])->Value{
   let mut required_witnesses=BTreeSet::<String>::new();if improvement{
    let required_cases=previously_passed.iter().chain(independent_gains.iter().take(1));
    for case in required_cases{for mechanism in [a,b]{if let Some(row)=mechanism.exact_case_witnesses.get(case).and_then(|ids|ids.first()).or_else(||mechanism.retention_witnesses.get(case).and_then(|ids|ids.first())){required_witnesses.insert(row.clone());}}}
+   let mut prerequisites=Vec::new();for id in &required_witnesses{if let Some(w)=by_witness.get(id.as_str()).filter(|w|w["kind"]==ORDINARY_PAIR){
+    for field in ["actualPriorQualificationWitnessId","actualDestinationOriginalWitnessId"]{if let Some(p)=w["originalEvidenceReceipt"][field].as_str().filter(|v|hex(v)){prerequisites.push(p.to_owned());}}
+   }}required_witnesses.extend(prerequisites);
   }
   let basis=json!({"candidateArtifact":candidate,"incumbentArtifact":incumbent,"actualSameIndependentlyObservedDestinationCasePins":shared,"actualCandidateGainCasePins":gains,"actualNewIndependentSourceGainCasePins":independent_gains,"actualObservedRegressionCasePins":losses,"actualPreviouslyValidatedIncumbentSuccessCasePins":previously_passed,"actualHistoricalRetentionCasePins":a.retention_contexts.iter().filter_map(|(k,p)|p.then_some(k)).collect::<Vec<_>>(),"actualHistoricalRetentionIsIndependentGain":false,"actualMissingPreviouslyValidatedIncumbentCases":missing,"actualLegacySuccessScopesRequireExactComparableRevalidation":legacy,"actualFullPreviouslyValidatedSuccessCoveragePreserved":complete,"actualRequiredCumulativeComparisonWitnessIds":required_witnesses,"actualObservedCrossContextBehavioralDominance":improvement,"actualSourceKindsOrHistoricalContractsCanDiffer":true,"globalReplacementEstablished":false,"existingOwnerReviewRequired":true});
   if improvement{dominated.insert(incumbent.clone());effective.entry(candidate.clone()).or_default().push((incumbent.clone(),basis.clone()));}

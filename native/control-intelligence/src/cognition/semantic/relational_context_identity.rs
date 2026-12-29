@@ -32,6 +32,15 @@ pub(in crate::cognition) fn current_source_case(input:&BTreeSet<String>,held:&BT
  if input.is_empty()||held.is_empty()||!input.is_disjoint(held)||!input.iter().chain(held).all(|p|hex(p))||![facts,query,input_snapshot,outcome_snapshot].into_iter().all(hex){return Value::Null;}
  sealed(json!({"schema":"asterion.control.exact-independent-relational-case/1","scopeKind":"source-separated-current-native-relation-query","originalCurrentInputSourceContentPins":input,"originalIndependentSourceContentPins":held,"canonicalOriginalFactRelationDigest":facts,"canonicalOriginalQueryRoleDigest":query,"exactCurrentInputFactTimeScopeDigest":input_snapshot,"exactIndependentOutcomeFactTimeScopeDigest":outcome_snapshot,"actualObservedCompleteOutcomeDigest":hash(&json!(expected)),"actualOutcomeType":"boolean","historicalValuesRetained":false}))
 }
+/// Original source-connected conversational/document/perceptual
+/// observations may form a case across multiple related original roots.
+/// This is distinct from a single structured input record and from a
+/// source-separated current query. The exact case identity is independent
+/// of the learned candidate or the particular source-family retrieval.
+pub(in crate::cognition) fn held_source_component_case(source:&BTreeSet<String>,facts:&str,query:&str,input_snapshot:&str,outcome_snapshot:&str,expected:bool)->Value{
+ if source.is_empty()||!source.iter().all(|v|hex(v))||![facts,query,input_snapshot,outcome_snapshot].into_iter().all(hex){return Value::Null;}
+ sealed(json!({"schema":"asterion.control.exact-independent-relational-case/1","scopeKind":"held-original-source-connected-relation-case","originalIndependentSourceContentPins":source,"canonicalOriginalFactRelationDigest":facts,"canonicalOriginalQueryRoleDigest":query,"exactCurrentInputFactTimeScopeDigest":input_snapshot,"exactIndependentOutcomeFactTimeScopeDigest":outcome_snapshot,"actualObservedCompleteOutcomeDigest":hash(&json!(expected)),"actualOutcomeType":"boolean","historicalValuesRetained":false}))
+}
 pub(in crate::cognition) fn verified_case_pin(case:&Value,fit:&BTreeSet<String>,held:&BTreeSet<String>)->Option<String>{
  let b=&case["body"];let pin=case["digest"].as_str().filter(|x|hex(x))?;
  if pin!=hash(b)||b["schema"]!="asterion.control.exact-independent-relational-case/1"||b["historicalValuesRetained"]!=false||fit.is_empty()||held.is_empty()||!fit.is_disjoint(held)||!["canonicalOriginalFactRelationDigest","canonicalOriginalQueryRoleDigest","actualObservedCompleteOutcomeDigest"].iter().all(|k|b[*k].as_str().is_some_and(hex)){return None;}
@@ -39,6 +48,7 @@ pub(in crate::cognition) fn verified_case_pin(case:&Value,fit:&BTreeSet<String>,
  if source.is_empty()||!source.is_subset(held){return None;}
  match b["scopeKind"].as_str()?{
   "held-original-structured-complete-relation-case"=>{if source.len()!=1{return None;}},
+  "held-original-source-connected-relation-case"=>{if !["exactCurrentInputFactTimeScopeDigest","exactIndependentOutcomeFactTimeScopeDigest"].iter().all(|k|b[*k].as_str().is_some_and(hex)){return None;}},
   "source-separated-current-native-relation-query"=>{let input=b["originalCurrentInputSourceContentPins"].as_array()?.iter().map(|p|p.as_str().filter(|x|hex(x)).map(str::to_owned)).collect::<Option<BTreeSet<_>>>()?;if input.is_empty()||!input.is_subset(fit)||!input.is_disjoint(&source)||!["exactCurrentInputFactTimeScopeDigest","exactIndependentOutcomeFactTimeScopeDigest"].iter().all(|k|b[*k].as_str().is_some_and(hex)){return None;}},
   _=>return None,
  }Some(pin.into())

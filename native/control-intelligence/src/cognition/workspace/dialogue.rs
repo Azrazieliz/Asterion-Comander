@@ -45,6 +45,7 @@ pub(super) fn owner_defined_lexeme_query(s:&mut Interaction,grant:&Value,cancel:
 pub(super) fn retained_owner_definition_record(s:&Interaction,record:&Value)->bool{source_lexeme_context::retained_definition_record(s,record)}
 pub(super) fn original_owner_definition_reference(s:&Interaction,reference:&Value)->Option<Value>{source_lexeme_context::original_definition_reference(s,reference)}
 pub(super) fn validate_owner_definition_closure(s:&Interaction,receipt:&Value)->Result<Option<(Vec<Atom>,Vec<Value>,Vec<Value>)>,String>{source_lexeme_context::validate_definition_closure(s,receipt)}
+pub(super) fn validated_owner_definition_result(s:&Interaction)->Option<Value>{source_lexeme_context::validated_owner_definition_result(s)}
 pub(super) fn validated_owner_definition(s:&Interaction,record:&Value)->bool{source_lexeme_context::validated_definition(s,record)}
 pub(super) fn owner_definition_expansion(s:&Interaction,record:&Value,atom:&Atom)->Result<Option<Vec<Atom>>,String>{source_lexeme_context::definition_expansion(s,record,atom)}
 pub(super) fn advance_owner_definition(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<(),String>{source_lexeme_context::advance(s,grant,cancel)}

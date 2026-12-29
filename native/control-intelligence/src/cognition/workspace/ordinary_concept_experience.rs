@@ -9,6 +9,9 @@ type R<T>=Result<T,String>;
 pub(super) const KIND:&str="native-ordinary-source-conditional-concept";
 pub(super) const STATE:&str="independently-observed-source-bound-dialogue-rule";
 pub(super) const COUNTER:&str="independently-observed-source-bound-dialogue-counterexample";
+pub(super) const PAIRED:&str="native-ordinary-source-conditional-comparison";
+pub(super) const REPLAYED:&str="historically-replayed-source-bound-dialogue-rule";
+pub(super) const COMPARED:&str="independently-compared-source-bound-dialogue-rule";
 fn hash(v:&Value)->String{asterion_store::persistence::hash(v.to_string().as_bytes())}
 fn seal_progress(body:Value)->Value{json!({"body":body,"digest":hash(&body)})}
 fn open_progress(v:&Value,scope:&str)->Value{
@@ -96,7 +99,18 @@ fn rule_for(r:&Value,h:&Value)->R<Option<Rule>>{
  let id=hash(&json!([premises,conclusion]));let rule=Rule{id:format!("ordinary-source-concept:{id}"),premises,conclusion,sources:fit.union(&held).cloned().collect(),epistemic:Epistemic::Hypothesis};
  if semantic::validate_rule(&rule).is_err(){return Ok(None);}Ok(Some(rule))
 }
-struct Case{atom:Atom,expected:bool,roots:BTreeSet<String>,facts:Vec<Atom>,input_pin:String,label_pin:String}
+#[derive(Clone)]
+struct Case{atom:Atom,expected:bool,roots:BTreeSet<String>,facts:Vec<Atom>,input_pin:String,label_pin:String,exact:Value,content:BTreeSet<String>}
+fn exact_case(sources:&Sources<'_>,atom:Atom,expected:bool,roots:BTreeSet<String>,facts:Vec<Atom>,labels:Vec<String>)->R<Option<Case>>{
+ let Some((_,content))=sources.source_identities(&roots,"held")?else{return Ok(None);};
+ let input_pin=semantic::original_relational_input_pin(&facts)?;let label_pin=hash(&json!(labels));
+ let actual=facts.iter().map(Atom::key).collect::<BTreeSet<_>>();
+ let mut input_witnesses=BTreeMap::new();for f in sources.facts.values().filter(|f|f.sources.iter().all(|id|roots.contains(id))&&actual.contains(&f.atom.key())){input_witnesses.insert(f.id.as_str(),witness_pin(f)?);}
+ if input_witnesses.is_empty(){return Ok(None);}
+ let input_scope=hash(&json!(input_witnesses));let query=semantic::relational_context_identity::anonymous_query_pin(&atom);
+ let exact=semantic::relational_context_identity::held_source_component_case(&content,&input_pin,&query,&input_scope,&label_pin,expected);
+ if exact.is_null(){return Ok(None);}Ok(Some(Case{atom,expected,roots,facts,input_pin,label_pin,exact,content}))
+}
 fn cases(sources:&Sources<'_>,r:&Value,h:&Value,part:&str,memory:u64)->R<Option<Vec<Case>>>{
  let fit=part=="fit";let roots=strings(if fit{&h["fitSourceRoots"]}else{&h["heldoutSourceRoots"]});
  let positives=strings(if fit{&r["actualFitPositiveEntityLabels"]}else{&r["actualHeldoutPositiveEntityLabels"]});
@@ -124,7 +138,7 @@ fn cases(sources:&Sources<'_>,r:&Value,h:&Value,part:&str,memory:u64)->R<Option<
   let conflicts=facts.values().filter(|a|facts.contains_key(&a.opposite().key())).map(Atom::key).collect::<Vec<_>>();
   for key in conflicts{facts.remove(&key);}
   let facts=facts.into_values().collect::<Vec<_>>();if facts.is_empty(){return Ok(None);}
-  result.push(Case{atom,expected,roots:component,input_pin:semantic::original_relational_input_pin(&facts)?,label_pin:hash(&json!(labels)),facts});
+  let Some(case)=exact_case(sources,atom,expected,component,facts,labels)?else{return Ok(None);};result.push(case);
  }
  if components.len()<2{return Ok(None);}Ok(Some(result))
 }
@@ -152,26 +166,30 @@ fn counter_case(sources:&Sources<'_>,r:&Value,h:&Value,feedback:&Value)->R<Optio
  }
  if labels.is_empty(){return Ok(None);}let conflicts=facts.values().filter(|a|facts.contains_key(&a.opposite().key())).map(Atom::key).collect::<Vec<_>>();for key in conflicts{facts.remove(&key);}
  let facts=facts.into_values().collect::<Vec<_>>();if facts.is_empty(){return Ok(None);}
- Ok(Some(Case{atom,expected:false,roots,input_pin:semantic::original_relational_input_pin(&facts)?,label_pin:hash(&json!(labels)),facts}))
+ exact_case(sources,atom,false,roots,facts,labels)
+}
+fn comparison(case:&Case,predicted:bool)->Value{
+ json!({"actualOriginalInputRelationDigest":case.input_pin,"exactOriginalInputRelationDigest":case.input_pin,"actualOriginalSourceRoots":case.roots,"actualIndependentObservedOutcomeProofDigest":case.label_pin,"actualExactIndependentRelationalCase":case.exact,"actualOriginalObservedOutcomePolarity":case.expected,"actualObservedOutcomePolarity":case.expected,"actualFrozenCandidatePrediction":predicted,"actualPredictionMatched":predicted==case.expected,"actualOriginalOutcomeWasExcludedFromInputs":true})
 }
 fn replay(rule:&Rule,rows:&[Case],prior:&Value,mut available:u64,c:&AtomicBool)->R<(String,Vec<Value>,u64)>{
  let initial=available;let mut results=prior.as_array().cloned().unwrap_or_default();
  if results.len()>rows.len()||results.iter().zip(rows).any(|(r,case)|r["actualOriginalInputRelationDigest"]!=case.input_pin||
     r["actualIndependentObservedOutcomeProofDigest"]!=case.label_pin||r["actualOriginalSourceRoots"]!=json!(case.roots)||
-    r["actualOriginalObservedOutcomePolarity"]!=case.expected||r["actualFrozenCandidatePrediction"]!=case.expected||r["actualPredictionMatched"]!=true){results.clear();}
+    !r["actualExactIndependentRelationalCase"].is_null()&&r["actualExactIndependentRelationalCase"]!=case.exact||r["actualOriginalObservedOutcomePolarity"]!=case.expected||r["actualFrozenCandidatePrediction"]!=case.expected||r["actualPredictionMatched"]!=true){results.clear();}
+ for (i,previous) in results.iter_mut().enumerate(){if previous["actualExactIndependentRelationalCase"].is_null(){*previous=comparison(&rows[i],rows[i].expected);}}
  for case in rows.iter().skip(results.len()){
   let cost=case.facts.len()as u64+1;if cost>available{return Ok(("pending".into(),results,initial-available));}available-=cost;
   let(predicted,used)=semantic::predict_conditional_relational_hypothesis_measured(rule,&case.facts,&case.atom,available,c)?;available=available.saturating_sub(used);
   let Some(predicted)=predicted else{return Ok(("pending".into(),results,initial-available));};
-  results.push(json!({"actualOriginalInputRelationDigest":case.input_pin,"actualOriginalSourceRoots":case.roots,"actualIndependentObservedOutcomeProofDigest":case.label_pin,"actualOriginalObservedOutcomePolarity":case.expected,"actualFrozenCandidatePrediction":predicted,"actualPredictionMatched":predicted==case.expected,"actualOriginalOutcomeWasExcludedFromInputs":true}));
+  results.push(comparison(case,predicted));
   if predicted!=case.expected{return Ok(("source-disagreement".into(),results,initial-available));}
  }Ok(("complete".into(),results,initial-available))
 }
 /// Source/local scope revalidation is cheap relative to candidate reasoning.
 /// No independent outcome replay is repeated when the exact original
 /// record, source cohort and admitted canonical pins are unchanged.
-fn current_in(s:&Interaction,w:&Value,source:&Sources<'_>,allow_historical:bool)->R<bool>{
- if w["kind"]!=KIND{return Ok(true);}let e=&w["originalEvidenceReceipt"];
+fn current_in(s:&Interaction,w:&Value,source:&Sources<'_>,allow_historical:bool,permit_missing:bool)->R<bool>{
+ if w["kind"]==PAIRED{return paired_current(s,source,w,permit_missing);}if w["kind"]!=KIND{return Ok(true);}let e=&w["originalEvidenceReceipt"];
  let mut sealed=w.clone();let Some(seal)=sealed.as_object_mut().and_then(|b|b.remove("witnessDigest"))else{return Ok(false);};
  if seal!=hash(&sealed)||w["familyDigest"]!=hash(&w["typedFamily"])||!matches!(w["epistemicState"].as_str(),Some(STATE|COUNTER))||
     w["independentQualificationEstablished"]!=true||w["historicalValuesRetained"]!=false||w["externalEffectsAuthorized"]!=false||
@@ -185,41 +203,172 @@ fn current_in(s:&Interaction,w:&Value,source:&Sources<'_>,allow_historical:bool)
  let fit=strings(&h["fitSourceRoots"]);let held=strings(&h["heldoutSourceRoots"]);
  let Some(rule)=rule_for(r,h)?else{return Ok(false);};
  if e["conditionalCandidateRule"]!=json!(rule){return Ok(false);}
- let Some((a,fp))=source.source_identities(&fit,"fit")?else{return Ok(allow_historical);};
- let Some((b,hp))=source.source_identities(&held,"held")?else{return Ok(allow_historical);};
+ let Some((a,fp))=source.source_identities(&fit,"fit")?else{return Ok(permit_missing);};
+ let Some((b,hp))=source.source_identities(&held,"held")?else{return Ok(permit_missing);};
  let mut identities=a;identities.extend(b);
  if e["conditionalCandidateRule"]!=json!(rule)||e["actualOriginalSourceIdentities"]!=json!(identities)||e["constructionContentPins"]!=json!(fp)||e["independentHeldContentPins"]!=json!(hp){return Ok(false);}
  if w["epistemicState"]==STATE{return Ok(candidate(h)||allow_historical&&h["status"]=="refuted-by-independent-source-observation");}
  let Some(fb)=h["feedback"].as_array().into_iter().flatten().find(|r|e["actualOriginalCorrectionFeedbackDigest"]==hash(r))else{return Ok(false);};
  let Some(case)=counter_case(source,r,h,fb)?else{return Ok(false);};
- let Some((new_ids,new_pins))=source.source_identities(&case.roots,"observed-counterexample")?else{return Ok(allow_historical);};
+ let Some((new_ids,new_pins))=source.source_identities(&case.roots,"observed-counterexample")?else{return Ok(permit_missing);};
  Ok(new_pins.is_disjoint(&fp)&&new_pins.is_disjoint(&hp)&&e["actualOriginalCorrectionSourceIdentities"]==json!(new_ids)&&
     e["actualOriginalCorrectionContentPins"]==json!(new_pins)&&e["actualOriginalCorrectionInputRelationDigest"]==case.input_pin&&
-    e["actualOriginalCorrectionOutcomeProofDigest"]==case.label_pin&&e["actualFrozenCandidatePrediction"]==true&&e["actualOriginalObservedOutcomePolarity"]==false)
+    e["actualOriginalCorrectionOutcomeProofDigest"]==case.label_pin&&(e["actualOriginalCorrectionExactComparison"].is_null()||e["actualOriginalCorrectionExactComparison"]==comparison(&case,true))&&e["actualFrozenCandidatePrediction"]==true&&e["actualOriginalObservedOutcomePolarity"]==false)
 
 }
 pub(super) fn active_scope(s:&Interaction,rows:&[Value])->(BTreeSet<String>,BTreeMap<String,BTreeSet<String>>){
- if !rows.iter().any(|w|w["kind"]==KIND){return (BTreeSet::new(),BTreeMap::new());}
+ if !rows.iter().any(|w|w["kind"]==KIND||w["kind"]==PAIRED){return (BTreeSet::new(),BTreeMap::new());}
  let Ok(sources)=Sources::new(s)else{return (BTreeSet::new(),BTreeMap::new());};
- let ids=rows.iter().filter(|w|w["kind"]==KIND&&current_in(s,w,&sources,false).unwrap_or(false)).filter_map(|w|w["experienceId"].as_str().map(str::to_owned)).collect();
+ let ids=rows.iter().filter(|w|(w["kind"]==KIND||w["kind"]==PAIRED)&&current_in(s,w,&sources,false,false).unwrap_or(false)).filter_map(|w|w["experienceId"].as_str().map(str::to_owned)).collect();
  (ids,sources.pins)
 }
 pub(super) fn active_ids(s:&Interaction,rows:&[Value])->BTreeSet<String>{active_scope(s,rows).0}
+pub(super) fn active_and_competitive(s:&Interaction,rows:&[Value])->(BTreeSet<String>,BTreeSet<String>){
+ if !rows.iter().any(|w|w["kind"]==KIND||w["kind"]==PAIRED){return (BTreeSet::new(),BTreeSet::new());}
+ let Ok(sources)=Sources::new(s)else{return (BTreeSet::new(),BTreeSet::new());};let mut active=BTreeSet::new();let mut competitive=BTreeSet::new();
+ for w in rows.iter().filter(|w|w["kind"]==KIND||w["kind"]==PAIRED){
+  let Some(id)=w["experienceId"].as_str()else{continue;};if !current_in(s,w,&sources,true,false).unwrap_or(false){continue;}competitive.insert(id.to_owned());
+  if w["kind"]!=KIND||w["epistemicState"]!=STATE{active.insert(id.to_owned());continue;}
+  let e=&w["originalEvidenceReceipt"];let Some(key)=e["actualOrdinaryConceptRecordKey"].as_str()else{continue;};
+  if records(s).find(|(k,_)|*k==key).is_some_and(|(_,r)|r["hypotheses"].as_array().into_iter().flatten().any(|h|candidate(h)&&e["actualExactOrdinaryConceptBasis"]==basis(key,r,h))){active.insert(id.to_owned());}
+ }
+ (active,competitive)
+}
 pub(super) fn retained_ids(s:&Interaction,rows:&[Value])->BTreeSet<String>{
- if !rows.iter().any(|w|w["kind"]==KIND){return BTreeSet::new();}
+ if !rows.iter().any(|w|w["kind"]==KIND||w["kind"]==PAIRED){return BTreeSet::new();}
  let Ok(sources)=Sources::new(s)else{return BTreeSet::new();};
- rows.iter().filter(|w|w["kind"]==KIND&&current_in(s,w,&sources,true).unwrap_or(false)).filter_map(|w|w["experienceId"].as_str().map(str::to_owned)).collect()
+ rows.iter().filter(|w|(w["kind"]==KIND||w["kind"]==PAIRED)&&current_in(s,w,&sources,true,true).unwrap_or(false)).filter_map(|w|w["experienceId"].as_str().map(str::to_owned)).collect()
 }
 
+/// A donor is an independently source-qualified ordinary conditional
+/// mechanism; an evaluated alternative never becomes an executable Work
+/// certificate. The destination Case is candidate-independent.
+struct Donor<'a>{key:&'a str,record:&'a Value,h:&'a Value,rule:Rule,basis:String,artifact:String,fit:BTreeSet<String>,witness:&'a Value}
+fn donors<'a>(s:&'a Interaction,sources:&Sources<'_>,rows:&[&'a Value])->R<Vec<Donor<'a>>>{
+ let mut result=Vec::new();for(key,r)in records(s){for h in r["hypotheses"].as_array().into_iter().flatten().filter(|h|frozen_candidate(h)){
+  let identity=basis(key,r,h);let Some(w)=rows.iter().copied().find(|w|w["kind"]==KIND&&w["epistemicState"]==STATE&&w["originalEvidenceReceipt"]["actualExactOrdinaryConceptBasis"]==identity&&w["originalEvidenceReceipt"]["actualOriginalNativeHeldCaseComparisons"].as_array().is_some_and(|a|!a.is_empty()&&a.iter().all(|v|v["actualExactIndependentRelationalCase"].is_object())))else{continue;};
+  if !current_in(s,w,sources,true,false)?{continue;}let Some(rule)=rule_for(r,h)?else{continue;};
+  let Some((_,fit))=sources.source_identities(&strings(&h["fitSourceRoots"]),"fit")?else{continue;};
+  let artifact=hash(&json!([rule.premises,rule.conclusion]));result.push(Donor{key,record:r,h,rule,basis:identity,artifact,fit,witness:w});
+ }}Ok(result)
+}
+fn known_case(w:&Value)->Vec<(&Value,bool)>{
+ let e=&w["originalEvidenceReceipt"];
+ if w["kind"]==KIND&&w["epistemicState"]==STATE{return e["actualOriginalNativeHeldCaseComparisons"].as_array().into_iter().flatten().map(|r|(r,true)).collect();}
+ if w["kind"]==KIND&&w["epistemicState"]==COUNTER{return vec![(&e["actualOriginalCorrectionExactComparison"],true)];}
+ if w["kind"]==PAIRED{return vec![(&e["actualPairedExactComparison"],w["epistemicState"]==COMPARED)];}vec![]
+}
+fn destination<'a>(s:&'a Interaction,sources:&Sources<'_>,e:&Value,memory:u64)->R<Option<(Case,&'a Value,&'a Value)>>{
+ let Some(key)=e["actualDestinationRecordKey"].as_str()else{return Ok(None);};
+ let Some((_,r))=records(s).find(|(k,_)|*k==key)else{return Ok(None);};
+ let Some(h)=r["hypotheses"].as_array().into_iter().flatten().find(|h|frozen_candidate(h)&&e["actualDestinationConceptBasis"]==basis(key,r,h))else{return Ok(None);};
+ if !sources.context_current(r,h)?{return Ok(None);}
+ let case=if let Some(pin)=e["actualDestinationCorrectionFeedbackDigest"].as_str(){
+  let Some(fb)=h["feedback"].as_array().into_iter().flatten().find(|f|hash(f)==pin)else{return Ok(None);};
+  counter_case(sources,r,h,fb)?
+ }else{cases(sources,r,h,"held",memory)?.into_iter().flatten().find(|case|e["actualPairedExactComparison"]["actualExactIndependentRelationalCase"]==case.exact)};
+ Ok(case.filter(|case|e["actualPairedExactComparison"]["actualExactIndependentRelationalCase"]==case.exact).map(|case|(case,r,h)))
+}
+fn paired_current(s:&Interaction,sources:&Sources<'_>,w:&Value,permit_missing:bool)->R<bool>{
+ let e=&w["originalEvidenceReceipt"];let Some(key)=e["actualCandidateRecordKey"].as_str()else{return Ok(false);};
+ let mut sealed=w.clone();let Some(seal)=sealed.as_object_mut().and_then(|b|b.remove("witnessDigest"))else{return Ok(false);};
+ if seal!=hash(&sealed)||w["familyDigest"]!=hash(&w["typedFamily"])||w["historicalValuesRetained"]!=false||w["externalEffectsAuthorized"]!=false||
+    e["actualOrdinaryScopedHistoryOnly"]!=true||e["actualSameOriginalObservedCaseNotCandidateSelfReport"]!=true||e["actualOwnedProgramIndependentlyQualified"]!=false||
+    e["conditionalMechanismNotSemanticTruth"]!=true{return Ok(false);}
+ let Some((_,r))=records(s).find(|(k,_)|*k==key)else{return Ok(false);};
+ let Some(h)=r["hypotheses"].as_array().into_iter().flatten().find(|h|frozen_candidate(h)&&e["actualCandidateConceptBasis"]==basis(key,r,h))else{return Ok(false);};
+ if !sources.context_current(r,h)?{return Ok(false);}
+ let Some(rule)=rule_for(r,h)?else{return Ok(false);};
+ let artifact=hash(&json!([rule.premises,rule.conclusion]));if w["artifactIdentity"]!=artifact||e["conditionalCandidateRule"]!=json!(rule){return Ok(false);}
+ let memory=if s.meaning_memory_grant==0{8<<20}else{s.meaning_memory_grant/16};
+ let Some(dest_key)=e["actualDestinationRecordKey"].as_str()else{return Ok(false);};
+ let Some((_,dr))=records(s).find(|(k,_)|*k==dest_key)else{return Ok(false);};
+ let Some(dh)=dr["hypotheses"].as_array().into_iter().flatten().find(|h|frozen_candidate(h)&&e["actualDestinationConceptBasis"]==basis(dest_key,dr,h))else{return Ok(false);};
+ if !sources.context_current(dr,dh)?{return Ok(false);}
+ let Some((case,_,_))=destination(s,sources,e,memory)?else{return Ok(permit_missing);};
+ let Some(predicted)=e["actualPairedExactComparison"]["actualFrozenCandidatePrediction"].as_bool()else{return Ok(false);};
+ if e["actualPairedExactComparison"]!=comparison(&case,predicted)||e["actualOriginalDestinationCaseContentPins"]!=json!(case.content){return Ok(false);}
+ let fit=strings(&e["constructionContentPins"]);
+ let Some((_,current_fit))=sources.source_identities(&strings(&h["fitSourceRoots"]),"fit")?else{return Ok(permit_missing);};
+ if !current_fit.is_subset(&fit){return Ok(false);}
+ let independent=w["epistemicState"]==COMPARED;
+ Ok(if independent{fit.is_disjoint(&case.content)&&strings(&e["actualPriorAssessmentContentPins"]).is_disjoint(&case.content)&&e["actualNewSourceDisjointFromPriorAssessment"]==true&&w["independentQualificationEstablished"]==true}else{w["epistemicState"]==REPLAYED&&w["independentQualificationEstablished"]==false&&e["actualHistoricalRetentionIsIndependentGain"]==false})
+}
+/// Compare a frozen rule with another mechanism's exact original held or
+/// independently observed contrary case. New evidence is counted as a
+/// gain only outside *all known construction content* for that artifact;
+/// replay of an earlier successful case is retention, not new learning.
+fn paired(s:&Interaction,sources:&Sources<'_>,existing:&BTreeMap<String,Value>,new:&[Value],mut work:u64,c:&AtomicBool)->R<Vec<Value>>{
+ if work==0{return Ok(vec![]);}let rows=existing.values().chain(new.iter()).collect::<Vec<_>>();let candidates=donors(s,sources,&rows)?;
+ if candidates.iter().map(|x|&x.artifact).collect::<BTreeSet<_>>().len()<2{return Ok(vec![]);}
+ let mut construction=BTreeMap::<String,BTreeSet<String>>::new();let mut known_roots=BTreeMap::<String,BTreeSet<String>>::new();
+ for d in &candidates{construction.entry(d.artifact.clone()).or_default().extend(d.fit.iter().cloned());}
+ for w in &rows{if (w["kind"]==KIND&&w["epistemicState"]==STATE||w["kind"]==PAIRED)&&w["historicalValuesRetained"]==false&&w["externalEffectsAuthorized"]==false{
+  let Some(id)=w["artifactIdentity"].as_str()else{continue;};let mut body=(**w).clone();let Some(seal)=body.as_object_mut().and_then(|b|b.remove("witnessDigest"))else{continue;};if seal!=hash(&body){continue;}
+  construction.entry(id.into()).or_default().extend(strings(&w["originalEvidenceReceipt"]["constructionContentPins"]));known_roots.entry(id.into()).or_default().extend(strings(&w["sourceDependencies"]));
+ }}
+ let mut evaluated=BTreeSet::<(String,String)>::new();for w in &rows{if let Some(artifact)=w["artifactIdentity"].as_str(){for(case,_)in known_case(w){if let Some(pin)=case["actualExactIndependentRelationalCase"]["digest"].as_str(){evaluated.insert((artifact.into(),pin.into()));}}}}
+ let memory=if s.meaning_memory_grant==0{8<<20}else{s.meaning_memory_grant/16};
+ let mut result=Vec::new();let mut attempted=BTreeSet::new();
+ for owner in &candidates{
+  if work==0||c.load(Ordering::Acquire){return Ok(result);}
+  let Some(orig)=cases(sources,owner.record,owner.h,"held",memory)?else{continue;};
+  let mut destinations=orig.into_iter().filter_map(|case|{
+   let receipt=owner.witness["originalEvidenceReceipt"]["actualOriginalNativeHeldCaseComparisons"].as_array()?.iter().find(|v|v["actualExactIndependentRelationalCase"]==case.exact&&v["actualPredictionMatched"]==true)?;
+   Some((case,None::<String>,owner.witness["experienceId"].as_str()?.to_owned(),hash(receipt)))
+  }).collect::<Vec<_>>();
+  for feedback in owner.h["feedback"].as_array().into_iter().flatten().filter(|v|v["status"]=="negative-example-refutes-definition"){
+   let feedback_pin=hash(feedback);
+   let Some(w)=rows.iter().copied().find(|w|w["kind"]==KIND&&w["epistemicState"]==COUNTER&&w["artifactIdentity"]==owner.artifact&&w["originalEvidenceReceipt"]["actualOriginalCorrectionFeedbackDigest"]==feedback_pin)else{continue;};
+   let Some(case)=counter_case(sources,owner.record,owner.h,feedback)?else{continue;};
+   let receipt=&w["originalEvidenceReceipt"]["actualOriginalCorrectionExactComparison"];if receipt["actualExactIndependentRelationalCase"]!=case.exact{continue;}
+   destinations.push((case,Some(feedback_pin),w["experienceId"].as_str().unwrap_or("").into(),hash(receipt)));
+  }
+  for(case,feedback,destination_witness,destination_receipt)in destinations{let Some(case_id)=case.exact["digest"].as_str()else{continue;};
+   for donor in &candidates{
+    if work==0||c.load(Ordering::Acquire){return Ok(result);}
+    if donor.artifact==owner.artifact||donor.rule.conclusion!=owner.rule.conclusion||
+       evaluated.contains(&(donor.artifact.clone(),case_id.into()))||!attempted.insert((donor.artifact.clone(),case_id.to_owned())){continue;}
+    let fit=&construction[&donor.artifact];
+    let mut previous_assessment=BTreeSet::new();
+    for w in rows.iter().filter(|w|w["artifactIdentity"]==donor.artifact){let e=&w["originalEvidenceReceipt"];
+     if w["kind"]==KIND{previous_assessment.extend(strings(&e["independentHeldContentPins"]));previous_assessment.extend(strings(&e["actualOriginalCorrectionContentPins"]));}
+     else if w["kind"]==PAIRED&&w["epistemicState"]==COMPARED&&
+        (e["actualDestinationConceptBasis"]!=owner.basis||e["actualCandidateConceptBasis"]!=donor.basis){previous_assessment.extend(strings(&e["independentHeldContentPins"]));}
+    }
+    let independent=fit.is_disjoint(&case.content)&&previous_assessment.is_disjoint(&case.content);
+    let cost=case.facts.len()as u64+1;if cost>work{continue;}work-=cost;
+    let(predicted,used)=semantic::predict_conditional_relational_hypothesis_measured(&donor.rule,&case.facts,&case.atom,work,c)?;work=work.saturating_sub(used);
+    let Some(predicted)=predicted else{continue;};
+    let actual=comparison(&case,predicted);let state=if independent{COMPARED}else{REPLAYED};
+    let mut dependencies=strings(&donor.witness["sourceDependencies"]);dependencies.extend(strings(&owner.witness["sourceDependencies"]));dependencies.extend(case.roots.iter().cloned());
+    // Known construction from other scopes of the same artifact is
+    // part of this comparison's source dependency and independence proof.
+    if let Some(roots)=known_roots.get(&donor.artifact){dependencies.extend(roots.iter().cloned());}
+    let mut content=fit.union(&case.content).cloned().collect::<BTreeSet<_>>();content.extend(previous_assessment.iter().cloned());content.extend(strings(&donor.witness["originalEvidenceContentPins"]));
+    let evidence=json!({"actualComparisonDigest":hash(&json!([donor.artifact,case_id,predicted,independent,donor.basis,destination_receipt])),"actualCandidateRecordKey":donor.key,"actualCandidateConceptBasis":donor.basis,"actualPriorQualificationWitnessId":donor.witness["experienceId"],"actualDestinationRecordKey":owner.key,"actualDestinationConceptBasis":owner.basis,"actualDestinationCorrectionFeedbackDigest":feedback,"actualDestinationOriginalWitnessId":destination_witness,"actualDestinationOriginalComparisonDigest":destination_receipt,"actualOriginalDestinationCaseContentPins":case.content,"constructionContentPins":fit,"actualPriorAssessmentContentPins":previous_assessment,"actualNewSourceDisjointFromPriorAssessment":independent,"independentHeldContentPins":if independent{json!(case.content)}else{json!([])},"conditionalCandidateRule":donor.rule,"actualPairedExactComparison":actual,"actualSameOriginalObservedCaseNotCandidateSelfReport":true,"actualHistoricalRetentionIsIndependentGain":false,"actualHistoricalCoverageComparisonOnly":!independent,"actualOwnedProgramIndependentlyQualified":false,"actualOrdinaryScopedHistoryOnly":true,"conditionalMechanismNotSemanticTruth":true});
+    if let Some(row)=crate::cognition::experience_kernel::source_experience_witness(&donor.witness["typedFamily"],&donor.artifact,&donor.witness["typedRole"],&dependencies,&content,&evidence,state,independent,PAIRED){result.push(row);evaluated.insert((donor.artifact.clone(),case_id.into()));}
+   }
+  }
+ }Ok(result)
+}
 pub(super) fn collect(s:&Interaction,already:&BTreeMap<String,Value>,pending:&mut serde_json::Map<String,Value>,mut budget:u64,c:&AtomicBool)->R<Vec<Value>>{
  if !s.discourse["nativeConceptHypotheses"].is_object(){pending.clear();return Ok(vec![]);}if budget==0{return Ok(vec![]);}
  let sources=Sources::new(s)?;let mut result=Vec::new();
+ let paired_budget=if already.values().filter(|w|w["kind"]==KIND&&w["epistemicState"]==STATE).map(|w|&w["artifactIdentity"]).collect::<BTreeSet<_>>().len()>=2{budget/3}else{0};
+ budget=budget.saturating_sub(paired_budget);
+
  let current_bases=records(s).flat_map(|(key,r)|r["hypotheses"].as_array().into_iter().flatten().filter(|h|frozen_candidate(h)).map(move|h|basis(key,r,h))).collect::<BTreeSet<_>>();
  pending.retain(|_,r|r["digest"]==hash(&r["body"])&&r["body"]["actualOrdinaryConceptBasis"].as_str().is_some_and(|id|current_bases.contains(id)));
- let old=already.values().filter(|w|w["kind"]==KIND&&w["epistemicState"]==STATE).filter_map(|w|w["originalEvidenceReceipt"]["actualExactOrdinaryConceptBasis"].as_str()).collect::<BTreeSet<_>>();
- let old_counter=already.values().filter(|w|w["kind"]==KIND&&w["epistemicState"]==COUNTER).filter_map(|w|w["originalEvidenceReceipt"]["actualOriginalCorrectionFeedbackDigest"].as_str()).collect::<BTreeSet<_>>();
- for(key,r)in records(s){for h in r["hypotheses"].as_array().into_iter().flatten().filter(|h|candidate(h)){
-  if c.load(Ordering::Acquire)||budget==0{return Ok(result);}let identity=basis(key,r,h);if old.contains(identity.as_str()){pending.remove(&identity);continue;}budget-=1;
+ let old=already.values().filter(|w|w["kind"]==KIND&&w["epistemicState"]==STATE).map(|w|(&w["originalEvidenceReceipt"],w)).filter_map(|(e,w)|Some((e["actualExactOrdinaryConceptBasis"].as_str()?,w))).collect::<BTreeMap<_,_>>();
+ let old_exact=already.values().filter(|w|w["kind"]==KIND&&w["epistemicState"]==STATE&&w["originalEvidenceReceipt"]["actualOriginalNativeHeldCaseComparisons"].as_array().is_some_and(|a|!a.is_empty()&&a.iter().all(|v|v["actualExactIndependentRelationalCase"].is_object()))).filter_map(|w|w["originalEvidenceReceipt"]["actualExactOrdinaryConceptBasis"].as_str()).collect::<BTreeSet<_>>();
+
+ let old_counter=already.values().filter(|w|w["kind"]==KIND&&w["epistemicState"]==COUNTER).filter_map(|w|Some((w["originalEvidenceReceipt"]["actualOriginalCorrectionFeedbackDigest"].as_str()?,w))).collect::<BTreeMap<_,_>>();let old_counter_exact=already.values().filter(|w|w["kind"]==KIND&&w["epistemicState"]==COUNTER&&w["originalEvidenceReceipt"]["actualOriginalCorrectionExactComparison"].is_object()).filter_map(|w|w["originalEvidenceReceipt"]["actualOriginalCorrectionFeedbackDigest"].as_str()).collect::<BTreeSet<_>>();
+ 'primary: for(key,r)in records(s){for h in r["hypotheses"].as_array().into_iter().flatten().filter(|h|frozen_candidate(h)){
+  if c.load(Ordering::Acquire)||budget==0{break 'primary;}let identity=basis(key,r,h);
+  let legacy=old.get(identity.as_str()).copied();
+  if old_exact.contains(identity.as_str()){pending.remove(&identity);continue;}
+  if !candidate(h)&&legacy.is_none(){continue;}budget-=1;
   let Some(rule)=rule_for(r,h)?else{continue;};if !sources.context_current(r,h)?{continue;}
   let fit=strings(&h["fitSourceRoots"]);let held=strings(&h["heldoutSourceRoots"]);
   let Some((mut source_identities,fp))=sources.source_identities(&fit,"fit")?else{continue;};
@@ -231,7 +380,11 @@ pub(super) fn collect(s:&Interaction,already:&BTreeMap<String,Value>,pending:&mu
   // Freeze the exact original scope before any resumable comparison.
   // Already completed cases reopen their pin/outcome witnesses rather than
   // re-running every case whenever ordinary context receives more work.
-  let scope=hash(&json!([identity,fp,hp,fi,hi]));let old=pending.get(&identity).map(|r|open_progress(r,&scope)).unwrap_or(Value::Null);
+  let scope=hash(&json!([identity,fp,hp,fi,hi]));let mut previous=pending.get(&identity).map(|r|open_progress(r,&scope)).unwrap_or(Value::Null);
+  if previous.is_null(){if let Some(legacy)=legacy.filter(|w|current_in(s,w,&sources,true,false).unwrap_or(false)){
+   let e=&legacy["originalEvidenceReceipt"];previous=json!({"fit":e["actualOriginalNativeFitCaseComparisons"],"held":e["actualOriginalNativeHeldCaseComparisons"]});
+  }}
+  let old=previous;
   if old["state"]=="source-disagreement"{continue;}
   let(f,fit_rows,used)=replay(&rule,&fc,&old["fit"],budget,c)?;budget=budget.saturating_sub(used);
   if f!="complete"{pending.insert(identity.clone(),seal_progress(json!({"state":f,"actualOrdinaryConceptBasis":identity,"actualExactReplayScope":scope,"fit":fit_rows,"held":[]})));continue;}
@@ -248,28 +401,29 @@ pub(super) fn collect(s:&Interaction,already:&BTreeMap<String,Value>,pending:&mu
  // A previously qualified mechanism can be corrected by actual distinct
  // original class outcomes. Keep the contrary witness in the same typed
  // family, without allowing it or a prior success to become world truth.
- for(key,r)in records(s){for h in r["hypotheses"].as_array().into_iter().flatten().filter(|h|frozen_candidate(h)){
-  if budget==0||c.load(Ordering::Acquire){return Ok(result);}
+ 'corrections: for(key,r)in records(s){for h in r["hypotheses"].as_array().into_iter().flatten().filter(|h|frozen_candidate(h)){
+  if budget==0||c.load(Ordering::Acquire){break 'corrections;}
   let Some(rule)=rule_for(r,h)?else{continue;};if !sources.context_current(r,h)?{continue;}
   let fit=strings(&h["fitSourceRoots"]);let held=strings(&h["heldoutSourceRoots"]);
   let Some((mut identities,fp))=sources.source_identities(&fit,"fit")?else{continue;};
   let Some((other,hp))=sources.source_identities(&held,"held")?else{continue;};if !fp.is_disjoint(&hp){continue;}identities.extend(other);
   for feedback in h["feedback"].as_array().into_iter().flatten().filter(|r|r["status"]=="negative-example-refutes-definition"){
-   if c.load(Ordering::Acquire)||budget==0{return Ok(result);}let feedback_pin=hash(feedback);if old_counter.contains(feedback_pin.as_str()){continue;}budget-=1;
+   if c.load(Ordering::Acquire)||budget==0{break 'corrections;}let feedback_pin=hash(feedback);let previous=old_counter.get(feedback_pin.as_str()).copied();if old_counter_exact.contains(feedback_pin.as_str()){continue;}budget-=1;
    let Some(case)=counter_case(&sources,r,h,feedback)?else{continue;};
    let Some((new_ids,new_pins))=sources.source_identities(&case.roots,"observed-counterexample")?else{continue;};
    if !new_pins.is_disjoint(&fp)||!new_pins.is_disjoint(&hp){continue;}
    let cost=case.facts.len()as u64+1;if cost>budget{continue;}budget-=cost;
-   let(predicted,used)=semantic::predict_conditional_relational_hypothesis_measured(&rule,&case.facts,&case.atom,budget,c)?;budget=budget.saturating_sub(used);
+   let(predicted,used)=if previous.is_some_and(|w|current_in(s,w,&sources,true,false).unwrap_or(false)){(Some(true),0)}else{semantic::predict_conditional_relational_hypothesis_measured(&rule,&case.facts,&case.atom,budget,c)?};budget=budget.saturating_sub(used);
    if predicted!=Some(true){continue;}
    let artifact=hash(&json!([rule.premises,rule.conclusion]));let mut slots=BTreeMap::new();
    let family=json!({"kind":"native-relation-computation","premises":rule.premises.iter().map(|a|super::atom(a,&mut slots)).collect::<Vec<_>>(),"conclusion":super::atom(&rule.conclusion,&mut slots)});
    let original=fit.union(&held).cloned().collect::<BTreeSet<_>>();let mut deps=original.clone();deps.extend(case.roots.iter().cloned());deps.insert(r["conceptSource"].as_str().unwrap_or("").into());
    let mut content=fp.union(&hp).cloned().collect::<BTreeSet<_>>();content.extend(new_pins.iter().cloned());
    let identity=basis(key,r,h);
-   let evidence=json!({"actualComparisonDigest":hash(&json!([identity,feedback_pin,case.input_pin,case.label_pin])),"actualOrdinaryConceptRecordKey":key,"actualExactOrdinaryConceptBasis":identity,"actualOriginalSourceIdentities":identities,"originalSourceDependencies":original,"conditionalCandidateRule":rule,"constructionContentPins":fp,"independentHeldContentPins":hp,"actualOriginalCorrectionFeedbackDigest":feedback_pin,"actualOriginalCorrectionSourceIdentities":new_ids,"actualOriginalCorrectionContentPins":new_pins,"actualOriginalCorrectionInputRelationDigest":case.input_pin,"actualOriginalCorrectionOutcomeProofDigest":case.label_pin,"actualOriginalObservedOutcomePolarity":false,"actualFrozenCandidatePrediction":true,"actualExactOriginalConditionalRuleReplayCompleted":true,"actualExactOriginalConditionalRuleReplayMatched":false,"actualSourceOutcomeNotCandidateSelfReport":true,"actualOrdinaryScopedHistoryOnly":true,"actualOrdinaryCounterexampleRequiresScopeRevision":true,"conditionalMechanismNotSemanticTruth":true});
+   let evidence=json!({"actualComparisonDigest":hash(&json!([identity,feedback_pin,case.input_pin,case.label_pin])),"actualOrdinaryConceptRecordKey":key,"actualExactOrdinaryConceptBasis":identity,"actualOriginalSourceIdentities":identities,"originalSourceDependencies":original,"conditionalCandidateRule":rule,"constructionContentPins":fp,"independentHeldContentPins":hp,"actualOriginalCorrectionFeedbackDigest":feedback_pin,"actualOriginalCorrectionSourceIdentities":new_ids,"actualOriginalCorrectionContentPins":new_pins,"actualOriginalCorrectionInputRelationDigest":case.input_pin,"actualOriginalCorrectionOutcomeProofDigest":case.label_pin,"actualOriginalCorrectionExactComparison":comparison(&case,true),"actualOriginalObservedOutcomePolarity":false,"actualFrozenCandidatePrediction":true,"actualExactOriginalConditionalRuleReplayCompleted":true,"actualExactOriginalConditionalRuleReplayMatched":false,"actualSourceOutcomeNotCandidateSelfReport":true,"actualOrdinaryScopedHistoryOnly":true,"actualOrdinaryCounterexampleRequiresScopeRevision":true,"conditionalMechanismNotSemanticTruth":true});
    if let Some(row)=crate::cognition::experience_kernel::source_experience_witness(&family,&artifact,&family,&deps,&content,&evidence,COUNTER,true,KIND){result.push(row);}
   }
  }}
+ if !c.load(Ordering::Acquire){let comparisons=paired(s,&sources,already,&result,paired_budget.saturating_add(budget),c)?;result.extend(comparisons);}
  Ok(result)
 }
