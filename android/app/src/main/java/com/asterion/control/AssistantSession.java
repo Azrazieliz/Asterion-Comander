@@ -593,7 +593,7 @@ final class AssistantSession {
                 String mixedHint=null;
                 if(mixedLookupCandidate){
                     try{mixedHint=ControlCognitionRuntime.get(app).verifiedMixedRetrievalQuery(project,target.id,admittedPrompt,
-                        responseLocale.isEmpty()?"auto":responseLocale.split("[-_]")[0],retrievalContext,retrievalUsesSavedContext,request::isCancelled);}
+                        "auto",retrievalContext,retrievalUsesSavedContext,request::isCancelled);}
                     catch(InterruptedException stopped){throw stopped;}
                     catch(Exception unavailable){/* Explicit selection remains usable. */}
                 }
@@ -607,7 +607,7 @@ final class AssistantSession {
                         // Preserve the original user question for reasoning.
                         if(!reviewedFollowup&&retrieved.passages().isEmpty()&&"all project passages".equals(retrieved.coverage())){
                             String hint=mixedHint!=null?mixedHint:ControlCognitionRuntime.get(app).projectRetrievalQuery(project,target.id,admittedPrompt,
-                                responseLocale.isEmpty()?"auto":responseLocale.split("[-_]")[0],retrievalContext,retrievalUsesSavedContext,request::isCancelled);
+                                "auto",retrievalContext,retrievalUsesSavedContext,request::isCancelled);
                             if(!hint.isBlank()){
                                 historicalRetrievalHint=hint;
                                 ControlAssistantMemory.ProjectSearch interpreted=ControlAssistantMemory.projectSourceEvidence(app,project,hint,request);
@@ -626,7 +626,7 @@ final class AssistantSession {
                 ControlCognitionRuntime.AutomaticWorkRecall workRecall=null;
                 if(automaticLookup){
                     try{workRecall=ControlCognitionRuntime.get(app).automaticWorkRecall(project,target.id,admittedPrompt,
-                        responseLocale.isEmpty()?"auto":responseLocale.split("[-_]")[0],retrievalContext,retrievalUsesSavedContext,request::isCancelled);}
+                        "auto",retrievalContext,retrievalUsesSavedContext,request::isCancelled);}
                     catch(InterruptedException stopped){throw stopped;}
                     catch(Exception unavailable){workRecall=new ControlCognitionRuntime.AutomaticWorkRecall(java.util.List.of(),true);}
                 }
@@ -634,7 +634,7 @@ final class AssistantSession {
                 if(automaticLookup&&(priorValidation==null||!priorValidation.connectionObservation())){
                     try{
                         if(ControlCognitionRuntime.get(app).admitsReadOnlyConnectionReference(project,target.id,admittedPrompt,
-                            responseLocale.isEmpty()?"auto":responseLocale.split("[-_]")[0],previousContext,retain,request::isCancelled))
+                            "auto",previousContext,retain,request::isCancelled))
                             sampledConnection=ControlConnectionEvidence.observe(project,target.id,()->TransportConnectivity.report(app),System.currentTimeMillis());
                     }
                     catch(InterruptedException stopped){throw stopped;}
@@ -705,9 +705,9 @@ final class AssistantSession {
                     evidence.requireCurrent();
                     JSONObject computation=new JSONObject().put("operation",ControlNativeCognition.OPERATION)
                         .put("text",admittedPrompt.strip()).put("objectiveId",invocation)
-                        .put("language",responseLocale.isEmpty()?"auto":responseLocale.split("[-_]")[0])
+                        .put("language","auto")
                         .put("project",project).put("conversation_id",target.id).put("requestId",invocation);
-                    if(!responseLocale.isEmpty())computation.put("nativeSpeechExpressionRequested",true);
+                    if(!responseLocale.isEmpty())computation.put("nativeSpeechExpressionRequested",true).put("speechSourceLanguageHint",responseLocale.split("[-_]")[0]);
                     if(acoustic!=null)acoustic.bind(computation,false);
                     long reviewedBegan=android.os.SystemClock.elapsedRealtime();
                     JSONObject result;
@@ -966,9 +966,9 @@ final class AssistantSession {
                 // Exact typed native requests have their own explicit entry point.
                 JSONObject computation=new JSONObject().put("operation",ControlNativeCognition.OPERATION)
                     .put("text",exact).put("objectiveId",retain?response.nativeTaskId:invocation)
-                    .put("language",responseLocale.isEmpty()?"auto":responseLocale.split("[-_]")[0])
+                    .put("language","auto")
                     .put("project",project).put("conversation_id",target.id).put("requestId",invocation);
-                if(!responseLocale.isEmpty())computation.put("nativeSpeechExpressionRequested",true);
+                if(!responseLocale.isEmpty())computation.put("nativeSpeechExpressionRequested",true).put("speechSourceLanguageHint",responseLocale.split("[-_]")[0]);
                 if(acoustic!=null)acoustic.bind(computation,retain);
                 // Submission and observation share one call. Once it starts, a thrown
                 // exception is not evidence that the objective was never registered.
@@ -988,7 +988,7 @@ final class AssistantSession {
                 final JSONObject nativePublication=AssistantNativePublication.fromResult(result,exact);
                 String antecedents="";
                 if("unresolved".equals(reply.state())&&!request.isCancelled()){
-                    try{antecedents=ControlConversationAntecedents.possibleReferences(antecedentHistory,exact,responseLocale.isEmpty()?"auto":responseLocale,request::isCancelled);}
+                    try{antecedents=ControlConversationAntecedents.possibleReferences(antecedentHistory,exact,"auto",request::isCancelled);}
                     catch(InterruptedException stopped){throw stopped;}catch(OutOfMemoryError|Exception|LinkageError unavailable){/* Preserve original unresolved reply. */}
                 }
                 final String priorReferenceNote=antecedents;

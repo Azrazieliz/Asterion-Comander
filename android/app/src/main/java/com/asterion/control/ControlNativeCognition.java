@@ -82,8 +82,10 @@ final class ControlNativeCognition {
     private static String required(JSONObject value,String name){String s=value.optString(name,"");if(s.isBlank())throw new IllegalArgumentException(name+"_required");return s;}
     private static String requestIdentity(JSONObject q)throws Exception{
         // Invocation IDs and renewable grants change between execution attempts.
-        return hash(new JSONArray().put(required(q,"objectiveId")).put(required(q,"conversation_id"))
-            .put(q.optString("project","General")).put(required(q,"text")).put(q.optString("language","en")).toString());
+        JSONArray binding=new JSONArray().put(required(q,"objectiveId")).put(required(q,"conversation_id"))
+            .put(q.optString("project","General")).put(required(q,"text")).put(q.optString("language","en"));
+        if(q.has("speechSourceLanguageHint"))binding.put(new JSONObject().put("speechSourceLanguageHint",q.getString("speechSourceLanguageHint")));
+        return hash(binding.toString());
     }
     static String sourceIdentity(JSONObject request)throws Exception{return "utterance:"+requestIdentity(request);}
     static String transientSourceIdentity(JSONObject request)throws Exception{return "transient:"+requestIdentity(request);}
@@ -230,6 +232,7 @@ final class ControlNativeCognition {
         JSONObject nativeRequest=new JSONObject().put("operation","cognition.interact").put("objectiveId",request.getString("objectiveId"))
             .put("text",text).put("sourceId",sourceId).put("language",request.optString("language","en")).put("model",model).put("objectiveAnalysisAuthorized",true);
         if(request.optBoolean("nativeSpeechExpressionRequested",false))nativeRequest.put("nativeSpeechExpressionRequested",true);
+        if(request.has("speechSourceLanguageHint"))nativeRequest.put("speechSourceLanguageHint",request.getString("speechSourceLanguageHint"));
         TreeSet<String> dependencies=new TreeSet<>();dependencies.add(sourceId);dependencies.add(deviceSource);dependencies.add(modelSource);
         if(retained!=null){
             nativeRequest.put("knowledge",retained.getJSONObject("knowledge")).put("selfModel",retained.getJSONObject("selfModel"))
@@ -1025,6 +1028,7 @@ final class ControlNativeCognition {
             JSONObject request=new JSONObject().put("operation","cognition.interact").put("requestId",resume.requestId()).put("sourceId",resume.sourceId())
                 .put("objectiveId",resume.objectiveId()).put("sourcePacketLease",resume.sourcePacketLease()).put("checkpoint",resume.result().getJSONObject("checkpoint"));
             if(original.optBoolean("nativeSpeechExpressionRequested",false))request.put("nativeSpeechExpressionRequested",true);
+        if(original.has("speechSourceLanguageHint"))request.put("speechSourceLanguageHint",original.getString("speechSourceLanguageHint"));
             return runTransientRequest(original,context,kernel,cancelled,admission,request,resume,observer,modelDigest);
         }
         JSONObject request=new JSONObject().put("operation","cognition.interact").put("text",required(original,"text"))
@@ -1040,6 +1044,7 @@ final class ControlNativeCognition {
         if(original.has("reviewedSources"))request.put("reviewedSources",original.getJSONArray("reviewedSources"));
         if(original.has("removeSources")&&original.optString("conversation_id").startsWith("elysium-screen:"))request.put("removeSources",original.getJSONArray("removeSources"));
         if(original.optBoolean("nativeSpeechExpressionRequested",false))request.put("nativeSpeechExpressionRequested",true);
+        if(original.has("speechSourceLanguageHint"))request.put("speechSourceLanguageHint",original.getString("speechSourceLanguageHint"));
         if(original.has("objectiveCatalog"))request.put("objectiveCatalog",original.getJSONObject("objectiveCatalog"));
         if(reviewedModel!=null)request.put("model",reviewedModel);
         else if(context!=null&&context.optJSONObject("model")!=null)request.put("model",context.getJSONObject("model"));
@@ -1055,6 +1060,7 @@ final class ControlNativeCognition {
             .put("sourceId",transientSourceIdentity(original)).put("objectiveId",original.getString("objectiveId"))
             .put("checkpoint",previous.getJSONObject("checkpoint")).put("appendReviewedObservation",observation);
         if(original.optBoolean("nativeSpeechExpressionRequested",false))request.put("nativeSpeechExpressionRequested",true);
+        if(original.has("speechSourceLanguageHint"))request.put("speechSourceLanguageHint",original.getString("speechSourceLanguageHint"));
         return runTransientRequest(original,context,kernel,cancelled,admission,request);
     }
     private static JSONObject runTransientRequest(JSONObject original,JSONObject context,Kernel kernel,java.util.function.BooleanSupplier cancelled,

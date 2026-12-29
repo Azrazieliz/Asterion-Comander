@@ -27,7 +27,21 @@ pub(super) fn candidates(s:&Interaction,grant:&Value)->Result<Selection,String>{
   // pairing, and no numerical hypothesis becomes semantic admission.
   for row in evidence["rankedLanguages"].as_array().into_iter().flatten(){let Some(language)=row["language"].as_str().filter(|v|matches!(*v,"en"|"fr"|"de"|"ja"))else{continue;};if row["actualIndependentSourceMembershipProposal"]!=true{continue;}proposals.push(row.clone());if language!="en"&&!languages.iter().any(|v|v==language){languages.push(language.to_owned());}}
  }
- let mut actual=if evidence.is_object(){evidence.clone()}else{json!({})};actual["actualCompetingCurrentSourceLanguageProposals"]=json!(proposals);actual["actualLanguageCandidateRequiresIndependentCompleteOriginalMeaning"]=json!(true);
+ let mut actual=if evidence.is_object(){evidence.clone()}else{json!({})};
+ let hint=&s.discourse["actualCurrentSpeechSourceLanguageHint"];
+ if (uncertain||evidence["relativeSourceEvidenceQualified"]!=true)&&hint["actualOriginalSource"]==s.source&&hint["actualOriginalTextSha256"]==sha&&hint["actualHostRecognitionLanguageNotOwnerInstruction"]==true{
+    if let Some(language)=hint["actualRecognitionLocaleCandidate"].as_str().filter(|v|matches!(*v,"fr"|"de"|"ja")){
+        if !languages.iter().any(|v|v==language){languages.push(language.into());}
+        actual["actualHostRecognitionLocaleCandidate"]=hint.clone();actual["actualRecognitionLocaleRequiresIndependentOriginalMeaning"]=json!(true);
+    }
+ }
+ if (uncertain||evidence["relativeSourceEvidenceQualified"]!=true)&&s.live_acoustic_source["actualOrdinaryAcousticSourceEphemeral"]==true&&s.live_acoustic_source["actualCurrentOriginalSource"]==s.source&&s.live_acoustic_source["actualFinalRecognitionCandidateSha256"]==sha{
+    if let Some(language)=s.live_acoustic_source["actualRecognitionLocaleCandidate"].as_str().filter(|v|matches!(*v,"fr"|"de"|"ja")){
+        if !languages.iter().any(|v|v==language){languages.push(language.into());}
+        actual["actualCurrentVerifiedAcousticLocaleCandidate"]=json!(language);actual["actualAcousticLocaleRequiresIndependentOriginalMeaning"]=json!(true);
+    }
+ }
+ actual["actualCompetingCurrentSourceLanguageProposals"]=json!(proposals);actual["actualLanguageCandidateRequiresIndependentCompleteOriginalMeaning"]=json!(true);
  if uncertain||evidence["relativeSourceEvidenceQualified"]!=true||best.is_empty(){if let Some((language,parent))=parent_language_candidate(s){if !languages.contains(&language){languages.push(language.clone());}actual["actualIndependentCurrentSourceLanguageEvidence"]=evidence.clone();actual["actualExactParentSentenceLanguageCandidate"]=parent;actual["actualAdditionalSourceLanguageCandidate"]=json!(language);actual["actualParentContextDoesNotEstablishChildLanguage"]=json!(true);}}
  Ok(Selection{languages,explicit:false,evidence:actual})
 }

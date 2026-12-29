@@ -339,6 +339,7 @@ where F:FnMut(&Scope)->BTreeMap<String,(Fact,Value)> {
         facts.extend(selection.bases);
         let exact=fingerprint(&(world_id,&composite_scope,&facts,&selection.rules,&s.knowledge.revision,s.time));
         let mut state=if let Some(v)=live_cursor(s,&exact,&facts,&selection.rules){v}else{ReasonState::new(facts,selection.rules)?};
+        let mut functional_work=budget/6;budget=budget.saturating_sub(functional_work);
         let initial=state.work;let mut current=crate::cognition::engineering::resident_bytes(&serde_json::to_value(&state).map_err(|e|e.to_string())?)?.saturating_mul(2);
         while budget>0&&!state.complete()&&current<=memory/9{
             stop(c)?;if !state.step()?{break;}budget-=1;
@@ -348,7 +349,8 @@ where F:FnMut(&Scope)->BTreeMap<String,(Fact,Value)> {
         all_consequences.retain(|v|row_uses_bridge(v)||row_uses_local_cross_source(scene,v));
         let mut consequences=partition_prior_consequences(all_consequences,&mut prior_direct,memory/32)?;
         while !consequences.is_empty()&&crate::cognition::engineering::resident_bytes(&json!(consequences))?.saturating_mul(2)>memory/24{consequences.pop();}
-        if !direct.is_empty()||!consequences.is_empty()||!prior_direct.is_empty(){
+        let functional_prediction=super::source_scene_explanation_search::prospective(scene,s,world_id,&seeds,all_rules,&state,&goal_activation,prepared,objective,&mut functional_work,memory,c)?;budget=budget.saturating_add(functional_work);
+        if !direct.is_empty()||!consequences.is_empty()||!prior_direct.is_empty()||functional_prediction.is_object(){
             rows.push(json!({"actualConditionalSceneInterpretationId":world_id,"actualSourceScope":composite_scope,
                 "actualSourceWorldInputDigest":exact,"actualOriginalSourceConditionedPremiseCount":seeds.len(),
                 "actualNativeRuleCount":state.rules.len(),"actualNativeStepsThisGrant":state.work.saturating_sub(initial),
@@ -358,6 +360,7 @@ where F:FnMut(&Scope)->BTreeMap<String,(Fact,Value)> {
                 "actualCurrentGoalConditionedNativePremiseProofs":direct,
                 "actualRetainedPriorGoalSourceProofs":prior_direct,
                 "actualConditionalHigherOrderConclusions":consequences,
+                "actualNativeSourceFunctionalConsequenceSearch":functional_prediction,
                 "exactConditionalClosureComplete":state.complete(),
                 "actualExactLocalCoordinateDomainsNotMerged":true,"closureIncompleteNotFalse":true}));
         }

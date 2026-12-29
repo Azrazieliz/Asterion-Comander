@@ -258,7 +258,7 @@ pub(super) fn answer(s:&mut Interaction,scene:&Value,grant:&Value,c:&AtomicBool,
   // Distinct acquired explanation/comparison/screen-transition obligations
   // can supplement a complete native binding. Otherwise retain the actual
   // binding rather than spend every source observer on the same question.
-  if exact_query&&!wants_explanation&&!compare{continue;}
+  let functional_needed=source_visual_explanatory_context::functional_available(scene,cl);if exact_query&&!wants_explanation&&!compare&&!functional_needed{continue;}
   let open_scene=native_open_scene_intent(cl,&contract)||wants_explanation;
   let scene_needed=open_scene||!exact_query&&native_query;
   let episode_needed=temporal&&(open_scene||!exact_query&&native_query);
@@ -268,7 +268,7 @@ pub(super) fn answer(s:&mut Interaction,scene:&Value,grant:&Value,c:&AtomicBool,
   let action_plan=cl.structure.as_array().into_iter().flatten().any(|r|r["actualNativeOriginalInteractionPlanIntent"].is_object());
   let cross_needed=roots.len()>1&&(compare||wants_explanation||!exact_query&&native_query);
   let contextual_needed=wants_explanation||!exact_query&&(continuation_attempted||has_live_explanation_context(s));
-  let tasks=usize::from(scene_needed)+usize::from(episode_needed)+usize::from(continuity_needed)+2*usize::from(panel_compare)+usize::from(interface_needed)+usize::from(action_plan)+usize::from(cross_needed)+usize::from(contextual_needed);
+  let tasks=usize::from(scene_needed)+usize::from(episode_needed)+usize::from(continuity_needed)+2*usize::from(panel_compare)+usize::from(interface_needed)+usize::from(action_plan)+usize::from(cross_needed)+usize::from(contextual_needed)+usize::from(functional_needed);
   if tasks==0{continue;}
   let mut local=scope_grant.clone();let left=if continuation_attempted{scope_work.saturating_sub(query_grant["work"].as_u64().unwrap_or(0))}else{scope_work};local["work"]=json!(left/(tasks as u64));
   if scene_needed{if let Some(row)=source_visual_scene_discourse::answer(s,scene,cl,&contract,&local,c)?{scene_explanations.push(row);}}
@@ -279,6 +279,7 @@ pub(super) fn answer(s:&mut Interaction,scene:&Value,grant:&Value,c:&AtomicBool,
   if action_plan{if let Some(row)=source_interaction_evidence_plan::answer(s,scene,cl,&local,c)?{independent_comparisons.push(row);}}
   if cross_needed{if let Some(row)=source_visual_cross_source_explanation::answer(s,scene,cl,&contract,&local,c)?{independent_comparisons.push(row);}}
   if contextual_needed{if let Some(row)=source_visual_explanatory_context::answer(s,scene,cl,&contract,&local,c)?{explanations.push(row);}}
+  if functional_needed{if let Some(row)=source_visual_explanatory_context::functional_answer(s,scene,cl,&local,c)?{explanations.push(row);}}
  }
  let semantic_resolved=semantic_answers.iter().any(|(r,_)|matches!(r["actualSourceObligationState"].as_str(),Some("conditional-source-joint-binding"|"conditional-source-reference-interpretation-alternative"|"unresolved-reference-alternatives")))||!explanations.is_empty()||!counterfactuals.is_empty()||!independent_comparisons.is_empty()||!episode_explanations.is_empty()||!scene_explanations.is_empty();
  let exact_source_request=clauses.iter().any(|cl|!cl.negative&&(!cl.native.is_null()||!cl.qualified.is_empty()||native_open_scene_intent(cl,&contract)));

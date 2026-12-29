@@ -205,7 +205,7 @@ fn validate_resumed_interaction(s:Interaction,q:&Value,host_resident:bool)->Resu
         if s.schema!=SCHEMA||!objective_executive::valid(&s)||!document_native_query_proof::valid(&s,host_resident)?||(s.phase=="document-semantic-pending"&&s.document_semantic_cursor.is_none())||!compound::valid(&s)||!open_dialogue::mixed_execution_valid(&s)||!s.evidence.valid_cursor()||s.response_index>s.response_meanings.len()||!matches!(s.phase.as_str(),"source-composed-proof"|"source-structural-analogy"|"source-structural-analogy-inference"|"evidence-acquire"|"document-semantic-pending"|"document-original-query-proof"|"semantic-publication"|"visual-page-translation"|"parse"|"parse-native"|"cross-context-correction-resolve"|"typed-source-query-evaluate"|"source-owner-definition-evaluate"|"source-context-contrast"|"source-proposition-proof"|"source-revision-impact"|"adapt"|"context-adapt"|"joint-context-adapt"|"joint-source-adapt"|"paraphrase-adapt"|"paraphrase-parse"|"objective-understand"|"joint-discourse-acquire"|"mixed-source-acquire"|"original-native-construction"|"original-native-program-execution"|"native-computation-skill-execution"|"project-competence-workflow"|"conversation-sequence"|"integration-document-report"|"research-claim-comparison"|"source-grounded-research-synthesis"|"original-native-acquisition"|"formal"|"translate"|"linguistic-investigate"|"linguistic-ground"|"linguistic-goal-ground"|"concept-catalog"|"grounded-concept"|"grounded-composition"|"grounded-goal"|"counterfactual"|"causal-evaluate"|"interpret"|"reason"|"verify"|"answer"|"answer-reviewed-source"|"semantic-discourse-realize"|"multilingual-event-realize"|"native-source-morphological-realize"|"compound-context-recover"|"formulate"|"explain"|"investigate"|"analogical-investigate"|"plan"|"regress"|"reviewed-prerequisite-admission"|"realize"|"done"|"blocked"|"awaiting-action"|"deleted"){
             return Err("E_REVISION: interaction checkpoint shape".into());
         }
-        for key in ["text","sourceId","language","objectiveId","time","model","knowledge","facts","rules","operators","selfModel","discourse","nativeLearning","reviewedSources","objectiveCatalog","integrationCatalog","objectiveAnalysisAuthorized","projectIntentContinuity","projectCompetenceCatalog","sourceTextOriginOffset","sourcePacketLease"]{
+        for key in ["text","sourceId","language","objectiveId","time","model","knowledge","facts","rules","operators","selfModel","discourse","nativeLearning","reviewedSources","objectiveCatalog","integrationCatalog","objectiveAnalysisAuthorized","projectIntentContinuity","projectCompetenceCatalog","sourceTextOriginOffset","sourcePacketLease","speechSourceLanguageHint"]{
             if let Some(value)=q.get(key){if s.input_bindings.get(key)!=Some(&input_hash(value)?){return Err(format!("E_REVISION: interaction {key} changed while resuming"));}}
         }
     // The local native cursor is a moved working object previously emitted
@@ -230,7 +230,7 @@ fn open(q:&Value,cancel:&AtomicBool)->Result<Interaction,String>{
     let experiences=q.get("selfModel").map(|v|decode(v,"capability experiences")).transpose()?.unwrap_or_default();
     let id=q.get("objectiveId").map(|v|v.as_str().filter(|s|!s.is_empty()).map(str::to_owned).ok_or("E_TYPE: objectiveId")).transpose()?
         .unwrap_or(digest("control.interaction.objective",&json!({"source":source,"text":text}))?);
-    let discourse=q.get("discourse").cloned().unwrap_or(Value::Null);
+    let mut discourse=q.get("discourse").cloned().unwrap_or(Value::Null);
     let source_text_origin_offset=q.get("sourceTextOriginOffset").map(|v|v.as_u64().ok_or("E_TYPE: source text origin offset")).transpose()?.unwrap_or(0);
     let project_intent_continuity=dialogue::project_intent_projection(q.get("projectIntentContinuity"))?;
     let project_competence_catalog=q["projectCompetenceCatalog"].clone();
@@ -305,8 +305,14 @@ fn open(q:&Value,cancel:&AtomicBool)->Result<Interaction,String>{
     bind_input!("time",time);bind_input!("model",model);bind_input!("knowledge",knowledge);bind_input!("facts",knowledge.bases);
     bind_input!("rules",knowledge.rules);bind_input!("operators",operators);bind_input!("selfModel",experiences);
     bind_input!("discourse",discourse);bind_input!("nativeLearning",learning);
-    for key in ["reviewedSources","objectiveCatalog","integrationCatalog","objectiveAnalysisAuthorized","projectIntentContinuity","projectCompetenceCatalog","sourceTextOriginOffset","sourcePacketLease"]{
+    for key in ["reviewedSources","objectiveCatalog","integrationCatalog","objectiveAnalysisAuthorized","projectIntentContinuity","projectCompetenceCatalog","sourceTextOriginOffset","sourcePacketLease","speechSourceLanguageHint"]{
         if let Some(value)=q.get(key){input_bindings.insert(key.to_owned(),input_hash(value)?);}
+    }
+    if let Some(hint)=q.get("speechSourceLanguageHint"){
+        let hint=hint.as_str().filter(|v|v.len()>=2&&v.len()<=8&&v.bytes().all(|b|b.is_ascii_lowercase())).ok_or("E_TYPE: source recognition language candidate")?;
+        if language!="auto"{return Err("E_SCOPE: host recognition locale is only a candidate, not an explicit native parse instruction".into());}
+        if !discourse.is_object(){discourse=json!({});}
+        discourse["actualCurrentSpeechSourceLanguageHint"]=json!({"actualOriginalSource":source,"actualOriginalTextSha256":asterion_store::persistence::hash(text.as_bytes()),"actualRecognitionLocaleCandidate":hint,"actualHostRecognitionLanguageNotOwnerInstruction":true,"externalEffectsAuthorized":false});
     }
     Ok(Interaction{schema:SCHEMA.into(),id,text,language,source,model,knowledge,operators,discourse,source_text_origin_offset,project_intent_continuity,project_competence_catalog,learning,input_bindings,time,revision_receipt:Value::Null,
         context_feedback_parent,context_learning_receipt:Value::Null,paraphrase_receipt:Value::Null,paraphrase_parent,objective_catalog,integration_catalog,objective_analysis_authorized,objective_analysis:Value::Null,objective_parent,

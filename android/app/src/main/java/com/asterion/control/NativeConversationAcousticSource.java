@@ -24,7 +24,8 @@ final class NativeConversationAcousticSource {
         private synchronized void bind(JSONObject original,boolean durable,boolean visual){
             if(retired||envelope!=null||pcm==null||recognition==null||recognition.nativeSource()==null||recognition.acousticRevisionReceipt()==null)return;
             try{
-                String exact=original.getString("text");if(!exact.equals(recognition.transcript())||!(original.getString("language").equals(recognition.language())||visual&&"auto".equals(original.getString("language")))||!recognition.acquired()||!recognition.finalSegment())return;
+                String exact=original.getString("text"),requested=original.getString("language");boolean sourceLanguageMatches=requested.equals(recognition.language())||"auto".equals(requested)&&(visual||recognition.language().equals(original.optString("speechSourceLanguageHint")));
+                if(!exact.equals(recognition.transcript())||!sourceLanguageMatches||!recognition.acquired()||!recognition.finalSegment())return;
                 String root=durable?ControlNativeCognition.sourceIdentity(original):ControlNativeCognition.transientSourceIdentity(original);
                 JSONObject capture=ElysiumReviewedVoiceSource.pcmReceipt(pcm),candidate=ElysiumReviewedVoiceSource.recognitionReceipt(pcm,exact,root,recognition.acousticRevisionReceipt(),capture);
                 if(!candidate.has("actualNativeAcousticPrefixRevision"))return;
