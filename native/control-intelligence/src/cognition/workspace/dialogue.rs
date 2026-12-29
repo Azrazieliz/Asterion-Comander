@@ -1505,6 +1505,7 @@ pub(super) fn pragmatic_finalize(s:&mut Interaction,grant:&Value,cancel:&AtomicB
 pub(super) fn pragmatic_retained(s:&Interaction,removed:&BTreeSet<String>)->Value{pragmatic_dialogue::retained_after_retraction(s,removed)}
 pub(super) fn pragmatic_roots(s:&Interaction)->BTreeSet<String>{pragmatic_dialogue::roots(s)}
 pub(super) fn pragmatic_prefers_brief(s:&Interaction)->bool{pragmatic_dialogue::prefers_brief(s)}
+pub(super) fn pragmatic_speech_preferences(s:&Interaction)->Value{pragmatic_dialogue::speech_preferences(s)}
 /// Actual admitted original live question receipts; a different foreground
 /// lease or expired context cannot become an autonomous inquiry target.
 pub(super) fn live_question_receipts(s:&Interaction)->Vec<Value>{

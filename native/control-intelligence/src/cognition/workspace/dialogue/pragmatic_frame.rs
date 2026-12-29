@@ -84,7 +84,7 @@ fn preference(model:&control_language_structure::StructureModel,nodes:&[Value],r
  if pos(root)!="VERB"{return Ok(None);}let Some(rid)=id(root)else{return Ok(None);};
  let operator=lex.category(model,root,"v",&[("explicit-preference",&["prefer"]),("explicit-desire",&["want","wish","desire","like"])],memory,c)?;if operator.is_empty(){return Ok(None);}
  let objects=children(nodes,rid).filter(|n|role(n)=="obj"&&matches!(pos(n),"NOUN"|"PROPN")).collect::<Vec<_>>();let [object]=objects.as_slice()else{return Ok(None);};let Some(oid)=id(object)else{return Ok(None);};
- let scope=lex.category(model,object,"n",&[("answer",&["answer","reply","response"]),("explanation",&["explanation","justification","reasoning"])],memory,c)?;
+ let scope=lex.category(model,object,"n",&[("answer",&["answer","reply","response"]),("explanation",&["explanation","justification","reasoning"]),("speech-delivery",&["speech","speaking","voice"])],memory,c)?;
  let Some((scope_name,scope_evidence))=scope.iter().next().filter(|_|scope.len()==1)else{return Ok(None);};
  let Some(owner_token)=owner.get("actualOriginalOwnerSubject")else{return Ok(None);};let Some(owner_id)=id(owner_token)else{return Ok(None);};
  let mut covered=BTreeSet::from([rid,oid,owner_id]);let Some((root_negative,negative))=negative_scope(model,nodes,rid,memory)?else{return Ok(None);};covered.extend(negative.iter().filter_map(id));let mut qualifiers=vec![];let mut standing_temporal=false;let mut scope_specific=false;
@@ -95,7 +95,7 @@ fn preference(model:&control_language_structure::StructureModel,nodes:&[Value],r
  for n in children(nodes,oid){if role(n)=="det"&&pos(n)=="DET"{covered.insert(id(n).unwrap_or(0));scope_specific|=tag(n).contains("PronType=Dem")||tag(n).contains("Poss=Yes");}}
  let initial=children(nodes,oid).filter(|n|role(n)=="amod"&&pos(n)=="ADJ").filter_map(id).collect::<Vec<_>>();
  let Some(descriptors)=adjectives(model,nodes,initial,&mut covered)else{return Ok(None);};if descriptors.is_empty(){return Ok(None);}
- let classes=STYLE.iter().map(|(d,v,a)|(format!("{d}:{v}"),*a)).collect::<Vec<_>>();let refs=classes.iter().map(|(a,b)|(a.as_str(),*b)).collect::<Vec<_>>();
+ let classes=STYLE.iter().filter(|(d,_,_)|d.starts_with("speech-")==(*scope_name=="speech-delivery")).map(|(d,v,a)|(format!("{d}:{v}"),*a)).collect::<Vec<_>>();let refs=classes.iter().map(|(a,b)|(a.as_str(),*b)).collect::<Vec<_>>();
  let mut dim=BTreeMap::<String,Value>::new();let mut operands=vec![];
  for id in descriptors{let Some(n)=get(nodes,id)else{return Ok(None);};let found=lex.category(model,n,"a",&refs,memory,c)?;let Some((key,evidence))=found.iter().next().filter(|_|found.len()==1)else{return Ok(None);};let Some((dimension,value))=key.split_once(':')else{return Ok(None);};
   let Some((descriptor_negative,markers))=negative_scope(model,nodes,id,memory)?else{return Ok(None);};covered.extend(markers.iter().filter_map(id_node));if root_negative&&descriptor_negative{return Ok(None);}let negative_scope=root_negative||descriptor_negative;let force=if descriptor_negative{"desired-property-absence"}else if root_negative&&operator.contains_key("explicit-preference"){"negated-preference-no-positive-selection"}else if root_negative{"negative-desire"}else{"positive-preference"};let row=json!({"dimension":dimension,"value":value,"negativePreference":negative_scope,"actualPreferenceForce":force,"actualOriginalDescriptor":text(n),"actualOriginalDescriptorSpan":span(n),"descriptorLexicalEvidence":evidence});
@@ -103,7 +103,12 @@ fn preference(model:&control_language_structure::StructureModel,nodes:&[Value],r
   for adj in children(nodes,id).filter(|r|role(r)=="advmod"&&!neg(r)&&pos(r)=="ADV"){if id_node(adj).is_some_and(|i|covered.contains(&i)){continue;}let Some(ids)=id_of_subtree(nodes,adj)else{return Ok(None);};let Some(q)=phrase(nodes,&ids,original)else{return Ok(None);};covered.extend(ids);qualifiers.push(q);}
  }
  if !complete(nodes,&covered){return Ok(None);}
- let tense=temporal_scope(nodes,rid);let historical=matches!(tense,"past-source-state"|"future-source-state"|"conditional-or-unsettled");let standing=!historical&&operator.contains_key("explicit-preference")&&!operator.contains_key("explicit-desire")&&!scope_specific&&(tag(object).contains("Number=Plur")||standing_temporal);
+ let tense=temporal_scope(nodes,rid);let historical=matches!(tense,"past-source-state"|"future-source-state"|"conditional-or-unsettled");
+ // A bare generic speech-delivery object is comparable to plural generic
+ // answers. A demonstrative/possessive/specific utterance remains local,
+ // and a desire is not silently promoted to a standing preference.
+ let generic_speech=scope_name=="speech-delivery"&&!children(nodes,oid).any(|n|role(n)=="det"||role(n)=="nmod:poss");
+ let standing=!historical&&operator.contains_key("explicit-preference")&&!operator.contains_key("explicit-desire")&&!scope_specific&&(tag(object).contains("Number=Plur")||standing_temporal||generic_speech);
  let dimensions=dim.into_values().collect::<Vec<_>>();let first=&dimensions[0];if let Some(v)=operand(owner_token,"explicit-owner-speaker",owner.clone()){operands.insert(0,v);}if let Some(v)=operand(object,"communication-scope",scope_evidence.clone()){operands.push(v);}
  Ok(Some(json!({"act":"communication-preference","scope":scope_name,"dimension":first["dimension"],"value":first["value"],"negativePreference":first["negativePreference"],"actualPreferenceDimensions":dimensions,"actualPreferenceLifetime":if historical{"historical-or-prospective-source-preference"}else if standing{"standing-source-preference"}else{"current-turn-only"},"actualOriginalPreferenceTemporalScope":tense,"actualStandingPreferenceSourceEstablished":standing,"actualOriginalPreferenceOperator":operator,"sourcePreferencePredicate":text(root),"sourceDescriptorSpan":first["actualOriginalDescriptorSpan"],"descriptorLexicalEvidence":first["descriptorLexicalEvidence"],"actualOriginalPreferenceQualifiers":qualifiers,"actualOriginalNegativeScopeTokens":negative,"actualPragmaticRoleOperands":operands,"actualAllOriginalSourceTokensCovered":true,"explicitFirstPersonPreference":true,"newExternalPermission":false})))
 }

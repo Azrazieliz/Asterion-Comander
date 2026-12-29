@@ -81,6 +81,7 @@ fn ranked_declarations(snapshot:&Value,q:&Value,b:&mut Budget,c:&AtomicBool,chec
  Ok((rows,report))
 }
 fn source_catalog(q:&Value,b:&mut Budget,c:&AtomicBool)->Result<(Vec<Owned>,Vec<Value>,Value),String>{whole_project_source_catalog::acquire(q,b,c)}
+pub(super) fn declared_architecture_input_cases(shape:&Value)->(Vec<Value>,Vec<Value>,bool){requirement_contract_constructive_synthesis::input_cases(shape)}
 pub(super) fn derive_original_requirement_graph(objective:&str,memory:u64,c:&AtomicBool)->Result<(Value,Value),String>{
  use control_language_structure::{embedded,embedded_boundary,embedded_semantic,objective as language};let m=embedded::model(memory)?;let sem=embedded_semantic::model(m,memory)?;let bd=embedded_boundary::model(memory)?;let contract=language::source_contract(m,Some(sem),Some(bd),objective,memory,c)?;let graph=requirement_intelligence::derive(objective,&contract,m,memory,c)?;Ok((contract,graph))
 }

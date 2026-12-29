@@ -5,17 +5,53 @@
 use serde_json::{json,Value};
 
 #[derive(Clone,Debug)]
-pub(super) struct Phrase{pub a:usize,pub b:usize,pub contour:String,pub duration:f64,pub pause:u32,pub breath_boundary:bool,pub pitch_range:f64,pub gain_scale:f64,pub air_scale:f64,pub appraisal_applied:bool}
+pub(super) struct Phrase{pub a:usize,pub b:usize,pub contour:String,pub duration:f64,pub pause:u32,pub breath_boundary:bool,pub pitch_range:f64,pub gain_scale:f64,pub air_scale:f64,pub appraisal_applied:bool,pub owner_speech_preference_applied:bool}
 #[derive(Clone,Debug)]
 pub(super) struct Accent{pub a:usize,pub b:usize,pub emphasis:f64}
 #[derive(Clone,Debug)]
 pub(super) struct ExpressionPlan{pub phrases:Vec<Phrase>,pub accents:Vec<Accent>,pub receipt_sha:String}
 fn span(v:&Value,text:&str)->Option<(usize,usize)>{let a=usize::try_from(v["sourceStartByte"].as_u64()?).ok()?;let b=usize::try_from(v["sourceEndByte"].as_u64()?).ok()?;(a<b&&b<=text.len()&&text.is_char_boundary(a)&&text.is_char_boundary(b)).then_some((a,b))}
 fn digest(v:&str)->String{super::scorer::sha256(v.as_bytes())}
+/// Reopen the exact native-produced source preference bundle. The renderer
+/// cannot adopt an arbitrary supplied speaking style; it only applies these
+/// admitted source-qualified delivery constraints within its existing
+/// accepted acoustic parameter domain, never a new voice identity.
+struct SpeechPreference<'a>{dimension:&'a str,value:&'a str,force:&'a str}
+fn pin(v:&Value)->bool{v.as_str().is_some_and(|p|p.len()==64&&p.bytes().all(|b|b.is_ascii_hexdigit()))}
+fn speech_preferences(v:&Value)->Option<Vec<SpeechPreference<'_>>>{
+ let Some(rows)=v.get("actualSourceSpeechDeliveryPreferenceBindings")else{return Some(vec![]);};
+ if v["actualSourceSpeechDeliveryPreferenceBindingsSha256"]!=digest(&rows.to_string())||v["actualSourceSpeechDeliveryPreferenceChangesWordsOrVoiceIdentity"]!=false{return None;}
+ let mut seen=std::collections::BTreeSet::new();let mut result=Vec::new();
+ for row in rows.as_array()?{
+  let source=row["actualOriginalOwnerPreferenceSource"].as_str()?;let transient=source.starts_with("transient:");let root=source.strip_prefix("transient:").or_else(||source.strip_prefix("utterance:"))?;
+  if !pin(&json!(root))||!pin(&row["actualOriginalOwnerPreferenceSourceSha256"])||!pin(&row["actualOriginalConsolidatedPreferenceEvidenceSha256"])||row["actualOriginalOwnerPreferenceSourceOffset"].as_u64().is_none()||row["actualPreferenceSourceReopened"]!=true||row["actualEphemeralLiveSourcePreference"]!=transient||row["voiceIdentityOrAuthorityChanged"]!=false||!matches!(row["actualOriginalPreferenceLifetime"].as_str(),Some("standing-source-preference"|"current-turn-only")){return None;}
+  let span=&row["actualOriginalOwnerPreferenceDescriptorByteSpan"];if span[0].as_u64().zip(span[1].as_u64()).is_none_or(|(a,b)|a>=b){return None;}
+  let dimension=row["actualNativeSpeechDeliveryDimension"].as_str()?;let value=row["actualNativeSpeechDeliveryValue"].as_str()?;let force=row["actualExplicitSourcePreferenceForce"].as_str()?;
+  if !matches!((dimension,value),("speech-cadence","measured"|"brisk")|("speech-gain","soft"|"strong")|("speech-prosody","expressive"|"restrained"))||!matches!(force,"positive-preference"|"negative-desire"|"desired-property-absence"|"negated-preference-no-positive-selection")||!seen.insert(dimension){return None;}
+  result.push(SpeechPreference{dimension,value,force});
+ }
+ Some(result)
+}
+fn apply_speech_preferences(p:&mut Phrase,preferences:&[SpeechPreference<'_>]){
+ let before=(p.duration,p.pause,p.pitch_range,p.gain_scale);for pref in preferences{
+  if pref.force=="negated-preference-no-positive-selection"{continue;}let positive=pref.force=="positive-preference";
+  // Avoiding a requested property only removes its corresponding relative
+  // excursion; it does not invent the opposite affirmative preference.
+  match(pref.dimension,pref.value,positive){
+   ("speech-cadence","measured",true)=>{p.duration=(p.duration*1.08).clamp(0.90,1.15);p.pause=((p.pause as f64)*1.13).round().clamp(40.,260.)as u32;},
+   ("speech-cadence","brisk",true)=>{p.duration=(p.duration*0.93).clamp(0.90,1.15);p.pause=((p.pause as f64)*0.90).round().clamp(40.,260.)as u32;},
+   ("speech-cadence","measured",false)=>p.duration=p.duration.min(1.),("speech-cadence","brisk",false)=>p.duration=p.duration.max(1.),
+   ("speech-gain","soft",true)=>p.gain_scale=(p.gain_scale*0.91).clamp(0.85,1.15),("speech-gain","strong",true)=>p.gain_scale=(p.gain_scale*1.09).clamp(0.85,1.15),
+   ("speech-gain","soft",false)=>p.gain_scale=p.gain_scale.max(1.),("speech-gain","strong",false)=>p.gain_scale=p.gain_scale.min(1.),
+   ("speech-prosody","expressive",true)=>p.pitch_range=(p.pitch_range*1.12).clamp(0.8,1.25),("speech-prosody","restrained",true)=>p.pitch_range=(p.pitch_range*0.88).clamp(0.8,1.25),
+   ("speech-prosody","expressive",false)=>p.pitch_range=p.pitch_range.min(1.),("speech-prosody","restrained",false)=>p.pitch_range=p.pitch_range.max(1.),_=>{}
+  }
+ }p.owner_speech_preference_applied=before!=(p.duration,p.pause,p.pitch_range,p.gain_scale);
+}
 impl ExpressionPlan{
  pub(super) fn validated(text:&str,v:&Value)->Option<Self>{
   if v["schema"]!="asterion.control.native-semantic-speech-expression/1"||v["actualSpeakableTextSha256"]!=digest(text)||v["sourceTextUnchangedForExpression"]!=true||v["spokenContentOrEmotionalFidelityQualified"]!=false||v["externalEffectsAuthorized"]!=false{return None;}
-  let mut phrases=Vec::new();let mut end=0;
+  let preferences=speech_preferences(v)?;let mut phrases=Vec::new();let mut end=0;
   let source_phrases=v["sourceSpeechPhrases"].as_array().filter(|r|r.len()<=text.len())?;
   let appraisal=&v["actualSharedNativePresenceAppraisal"];let appraisal_digest=digest(&appraisal.to_string());
   for row in source_phrases{
@@ -28,7 +64,7 @@ impl ExpressionPlan{
          control["relativeAirScale"].as_f64().filter(|x|(0.75..=1.25).contains(x))?,true)
        }
    }else{(1.,1.,1.,false)};
-   phrases.push(Phrase{a,b,contour:c.into(),duration:d,pause:p as u32,breath_boundary:row["surfaceBoundary"]=="breath",pitch_range,gain_scale,air_scale,appraisal_applied});end=b;
+   let mut phrase=Phrase{a,b,contour:c.into(),duration:d,pause:p as u32,breath_boundary:row["surfaceBoundary"]=="breath",pitch_range,gain_scale,air_scale,appraisal_applied,owner_speech_preference_applied:false};apply_speech_preferences(&mut phrase,&preferences);phrases.push(phrase);end=b;
   }
   if phrases.is_empty(){return None;}
   let mut accents=Vec::new();end=0;
@@ -42,5 +78,5 @@ impl ExpressionPlan{
  pub(super) fn accent_index(&self,a:usize,b:usize)->Option<usize>{let i=self.accents.partition_point(|p|p.b<=a);self.accents.get(i).filter(|p|a<p.b&&p.a<b).map(|_|i)}
  pub(super) fn at(&self,a:usize,b:usize)->Option<&Phrase>{self.phrase_index(a,b).and_then(|i|self.phrases.get(i))}
  pub(super) fn accent(&self,a:usize,b:usize)->f64{self.accent_index(a,b).and_then(|i|self.accents.get(i)).map_or(0.0,|p|p.emphasis)}
- pub(super) fn receipt(&self)->Value{json!({"actualExpressionReceiptSha256":self.receipt_sha,"actualAdmittedSemanticPhraseCount":self.phrases.len(),"actualAdmittedMeaningFocusCount":self.accents.len(),"actualAdmittedSourceCognitiveAppraisalPhraseCount":self.phrases.iter().filter(|p|p.appraisal_applied).count(),"wordingOrAuthorityChanged":false,"speechQualityQualified":false})}
+ pub(super) fn receipt(&self)->Value{json!({"actualExpressionReceiptSha256":self.receipt_sha,"actualAdmittedSemanticPhraseCount":self.phrases.len(),"actualAdmittedMeaningFocusCount":self.accents.len(),"actualAdmittedSourceCognitiveAppraisalPhraseCount":self.phrases.iter().filter(|p|p.appraisal_applied).count(),"actualAdmittedSourceSpeechPreferenceAdjustedPhraseCount":self.phrases.iter().filter(|p|p.owner_speech_preference_applied).count(),"wordingOrAuthorityChanged":false,"speechQualityQualified":false})}
 }

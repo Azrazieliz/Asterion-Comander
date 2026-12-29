@@ -30,8 +30,15 @@ fn artifact_pins(report:&Value)->Result<Vec<Value>,String>{
  }Ok(out)
 }
 pub(super) fn create(node:&Value,cursor:&Value,grant:&Value,cancel:&AtomicBool)->Result<(Value,Value),String>{
- let actual=actual_sources(node,cursor)?;let objective=field(node,"objective")?;let analyses=actual_analyses(node,cursor,&actual)?;let report=integration_report::create(&json!({"objective":objective,"observations":actual,"researchAnalyses":analyses,"hybridRetainedCursor":true,"grant":grant}),cancel)?;
- if report["state"]=="suspended"{return Ok((Value::Null,report["blocker"].clone()));}
+ let actual=actual_sources(node,cursor)?;let objective=field(node,"objective")?;let analyses=actual_analyses(node,cursor,&actual)?;
+ let prior=&cursor["reportCursor"];let node_pin=pin("control.hybrid-workflow.report-node",node)?;
+ let retained=if prior.is_null(){None}else{
+  if prior["node"]!=node["id"]||prior["nodeDigest"]!=node_pin||prior["run"]!=cursor["run"]||!prior["plan"].is_object(){return Err("E_INTEGRITY: retained report source node changed".into());}
+  Some(&prior["plan"])
+ };
+ let report=integration_report::create_with_retained(&json!({"objective":objective,"sourceRoot":cursor["run"],"observations":actual,"researchAnalyses":analyses,"hybridRetainedCursor":true,"grant":grant}),retained,cancel)?;
+ if report["state"]=="suspended"{let mut blocker=report["blocker"].clone();
+  if report["nativeReportPlan"].is_object(){blocker["nativeReportCursor"]=json!({"node":node["id"],"nodeDigest":node_pin,"run":cursor["run"],"plan":report["nativeReportPlan"]});}return Ok((Value::Null,blocker));}
  if report["schema"]!="asterion.control.source-evidence-document/1"||report["state"]!="native-document-created"||report["actualConventionalDocumentEncoded"]!=true||report["externalEffectsAuthorized"]!=false||report["publicationAuthorized"]!=false{return Err("E_EVIDENCE: native report output not established".into());}
  let source_digests=actual.iter().map(|r|r["observation"]["payloadSha256"].clone()).collect::<Vec<_>>();if report["sourceReceiptDigests"]!=json!(source_digests){return Err("E_INTEGRITY: report source receipt lineage changed".into());}
  let evidence=json!({"state":"native-document-created","reportDigest":pin("control.hybrid-workflow.report",&report)?,"sourceNodes":node["sourceNodes"],"sourceReceiptDigests":source_digests,"researchAnalysisDigests":analyses.iter().map(|r|pin("control.hybrid-workflow.research",r)).collect::<Result<Vec<_>,_>>()?,"actualArtifactPins":artifact_pins(&report)?,"actualConventionalDocumentEncoded":true,"externalEffectsAuthorized":false,"publicationAuthorized":false});

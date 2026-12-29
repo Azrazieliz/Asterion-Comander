@@ -7,7 +7,7 @@ const OUTCOME:&str="asterion.control.objective-outcome/1";
 #[serde(rename_all="camelCase")]
 pub(super) struct Obligation{
     id:String,original_span:[usize;2],original_clause_sha256:String,kind:String,required:bool,
-    #[serde(default)] meaning:Value,state:String,#[serde(default)] evidence_digests:Vec<String>,
+    #[serde(default)] meaning:Value,state:String,#[serde(default)] evidence_digests:Vec<String>,#[serde(default)] surface_state:String,
 }
 #[derive(Clone,Debug,Serialize,Deserialize)]
 #[serde(rename_all="camelCase")]
@@ -46,7 +46,7 @@ fn row_bounds(text:&str,row:&Value)->Option<[usize;2]>{
 fn obligation(source:&str,text:&str,span:[usize;2],kind:&str,required:bool,meaning:Value)->Result<Obligation,String>{
     let original=text.get(span[0]..span[1]).ok_or("E_INTEGRITY: original objective scope coordinates")?;
     let pin=sha(original);let id=digest("control.original-objective-obligation",&json!([source,sha(text),span,kind,meaning["clauseId"],meaning["predicateSpan"]]))?;
-    Ok(Obligation{id,original_span:span,original_clause_sha256:pin,kind:kind.into(),required,meaning,state:"unresolved".into(),evidence_digests:vec![]})
+    Ok(Obligation{id,original_span:span,original_clause_sha256:pin,kind:kind.into(),required,meaning,state:"unresolved".into(),evidence_digests:vec![],surface_state:"pending".into()})
 }
 impl Executive{
     /// Conservative exact-content accounting over the common executive.
@@ -69,7 +69,7 @@ impl Executive{
               .saturating_add(super::serialized_extent(&o.original_span)?).saturating_add(super::serialized_extent(&o.original_clause_sha256)?)
               .saturating_add(super::serialized_extent(&o.kind)?).saturating_add(super::serialized_extent(&o.required)?)
               .saturating_add(super::json_wire_extent(&o.meaning)).saturating_add(super::serialized_extent(&o.state)?)
-              .saturating_add(super::serialized_extent(&o.evidence_digests)?);
+              .saturating_add(super::serialized_extent(&o.evidence_digests)?).saturating_add(super::serialized_extent(&o.surface_state)?);
         }
         Ok(bytes)
     }
@@ -629,14 +629,28 @@ fn gap_report(s:&Interaction,e:&Executive)->Value{
     let mut hypotheses=Vec::new();
     let mut add=|dimension:&str,basis:Value,alternative:&str|hypotheses.push(json!({"dimension":dimension,"observedBasis":basis,"proposedAlternative":alternative,"causeEstablished":false}));
     if s.phase=="awaiting-action"{add("authority",json!({"phase":s.phase,"planKind":s.plan["kind"]}),"retain-pending-reviewed-action");}
-    if matches!(kind,"memory"|"resource"|"renewable-work-grant"|"interrupted"){
+    if matches!(kind,"memory"|"memory-grant"|"resource"|"primitive-grant"|"formal-primitive-admission"|"native-realization-resource"|"native-verification-resource"|"native-lexical-preparation-resource"|"renewable-work-grant"|"interrupted"){
         add("physical-computation",s.blocker.clone(),"resume-with-appropriate-physical-grant");
     }
     if matches!(kind,"linguistic-evidence"|"linguistic-acquisition")||s.meaning.is_null()&&e.structural_contract_digest.is_some()||e.obligations.iter().any(|o|o.required&&o.kind=="uninterpreted-question-scope"&&o.state!="fulfilled"){
         add("representation",json!({"blocker":s.blocker,"structure":e.structural_contract_digest,"competingInterpretations":s.interpretations.as_array().map_or(0,Vec::len)}),"reconsider-original-objective");
     }
-    if matches!(kind,"expressive-knowledge"|"operational-acquisition")||s.meaning["act"]=="query"&&a["status"]=="unknown"{
+    if matches!(kind,"operational-acquisition")||s.meaning["act"]=="query"&&a["status"]=="unknown"&&!a["sourceOwnerDefinedRelationQuery"].is_object(){
         add("knowledge-or-operation",json!({"blocker":s.blocker,"meaningAct":s.meaning["act"],"answerStatus":a["status"]}),"reviewed-native-acquisition-or-alternative-reasoning");
+    }
+    if kind=="expressive-knowledge"{add("communication-realization",s.blocker.clone(),"retain-exact-understood-meaning-and-acquire-missing-surface");}
+    if a["sourceOwnerDefinedRelationQuery"].is_object()&&!owner_definition_proof(s){
+       let r=&a["sourceOwnerDefinedRelationQuery"];
+       add("source-proof-coverage",json!({"actualOriginalDefinitionScopeEstablished":r["actualCompleteOriginalDefinitionScopeEstablished"],"actualNativeTargetStatus":r["actualTargetProof"]["status"],"actualOriginalDefinitionClosureDigest":r["actualDefinitionClosureReceipt"]["digest"]}),"reconsider-unresolved-original-definition-branches");
+    }
+    let communication=&a["actualSemanticCommunicationPlan"];
+    if communication.is_object()&&(communication["actualCompleteSourceScopeDelivery"]==false||
+       communication["actualProofAncestryRequested"]==true&&communication["actualDeferredDerivationRootSlots"].as_array().is_some_and(|v|!v.is_empty())){
+       add("communication-realization",json!({"actualOriginalQueryScope":communication["originalQueryAtoms"],"actualUnshownBindingCount":communication["unshownVerifiedBindingCount"],"actualDeferredProofSlots":communication["actualDeferredDerivationRootSlots"],"actualAllOriginalAnswerGroupsPresented":communication["actualAllOriginalAnswerGroupsPresented"]}),"retain-native-proof-and-renew-only-unfinished-realization");
+    }
+    let transport=&a["actualOriginalNativeResponseDelivery"]["body"];
+    if transport["actualAllCurrentOriginalSurfacesTransported"]==false{
+       add("communication-transport",json!({"actualOriginalProofSurfaces":transport["actualOriginalProofSurfaces"],"actualFinalAnswerSha256":transport["actualFinalAnswerSha256"]}),"restore-exact-current-native-output-without-new-reasoning");
     }
     if e.obligations.iter().any(|o|o.required&&o.state=="conflicting"){
         add("competing-evidence",json!({"unresolvedObligations":unresolved}),"preserve-and-reconsider-opposing-original-evidence");
@@ -651,7 +665,7 @@ fn gap_report(s:&Interaction,e:&Executive)->Value{
         add("objective-composition",json!({"unresolvedObligations":unresolved}),"continue-unfulfilled-original-scopes");
     }
     drop(add);if hypotheses.is_empty()&&!unresolved.is_empty(){hypotheses.push(json!({"dimension":"undetermined","observedBasis":{"meaningAvailable":!s.meaning.is_null(),"sourceCoverageAvailable":ledger(a).is_some()},"proposedAlternative":"retain-unresolved-objective","causeEstablished":false}));}
-    json!({"schema":"asterion.control.actual-objective-gap/1","originalObjectiveSha256":e.original_text_sha256,"unresolvedObligations":unresolved,"hypotheses":hypotheses,"externalEffectsAuthorityChanged":false})
+    json!({"schema":"asterion.control.actual-objective-gap/1","originalObjectiveSha256":e.original_text_sha256,"unresolvedObligations":unresolved,"actualProvedScopesWithIncompleteSurface":e.obligations.iter().filter(|o|o.required&&o.state=="fulfilled"&&o.surface_state=="proof-retained-delivery-incomplete").map(|o|json!({"id":o.id,"originalSpan":o.original_span,"sourceProofState":o.state,"surfaceState":o.surface_state,"evidenceDigests":o.evidence_digests})).collect::<Vec<_>>(),"hypotheses":hypotheses,"externalEffectsAuthorityChanged":false})
 }
 fn mixed_assertion_operated(s:&Interaction)->bool{
     s.answers["actualMixedDialogueResults"].as_array().into_iter().flatten().any(|r|
@@ -890,6 +904,14 @@ pub(super) fn outcome(s:&mut Interaction,answer:&str,processing:&str)->Result<Va
             (o.kind!="uninterpreted-question-scope"||original.get(o.original_span[0]..o.original_span[1]).is_some_and(|v|v.trim()==original.trim()))){o.state="fulfilled".into();if !o.evidence_digests.contains(&pin){o.evidence_digests.push(pin.clone());}}
     }
     let complete=s.phase=="done"&&delivered&&(!partial||combined)&&required>0&&e.obligations.iter().filter(|o|o.required).all(|o|o.state=="fulfilled")&&e.active_scope.is_none();
+    for obligation in &mut e.obligations{
+       obligation.surface_state=if !obligation.required{"context-only"}else if obligation.state!="fulfilled"{"unresolved"}
+       else if !matches!(s.phase.as_str(),"done"|"blocked")||answer.trim().is_empty(){"proof-retained-delivery-pending"}
+       else if delivered&&(combined||delivery_receipt_present&&required==1)&&useful{"current-exact-native-surface-retained"}
+       else if delivered&&delivery_receipt_present&&useful{"whole-native-response-retained-scope-surface-not-isolated"}
+       else if delivered&&useful{"legacy-delivery-not-independently-pinned"}
+       else{"proof-retained-delivery-incomplete"}.into();
+    }
     let fulfillment=if s.phase=="deleted"{"deleted"}else if s.phase=="awaiting-action"{"awaiting-action"}else if !matches!(s.phase.as_str(),"done"|"blocked"){"in-progress"}else if complete{"complete"}else if useful||e.obligations.iter().any(|o|o.required&&o.state=="fulfilled"){"partial"}else{"unresolved"};
     let effect=if s.phase=="awaiting-action"||s.plan.is_object()&&s.plan["kind"].is_string(){"planned"}else{"none"};
     let answer_state=if useful{if complete{"meaningful"}else{"partial"}}else if surface_available{"partial"}else{"none"};
@@ -904,11 +926,16 @@ pub(super) fn outcome(s:&mut Interaction,answer:&str,processing:&str)->Result<Va
            (m,features,isolated)
         })
     }else{None};
+    let observed_mechanism=terminal.as_ref().and_then(|(id,_,isolated)|(*isolated).then_some(id.clone()));
     if let Some((mechanism,features,isolated))=terminal{
         let record=s.experiences.entry(mechanism.clone()).or_default();if complete{record.objective_fulfilled=record.objective_fulfilled.saturating_add(1);}else{record.objective_not_fulfilled=record.objective_not_fulfilled.saturating_add(1);}
         if isolated{super::source_agenda::record_whole_outcome(s,&mechanism,&features,complete,useful);}
     }
-    let gap=gap_report(s,s.executive.as_ref().unwrap());
+    let mut gap=gap_report(s,s.executive.as_ref().unwrap());
+    gap["actualObservedFinalObjectiveDimensions"]=json!({"actualLocalNativeProofEstablished":proof,"actualExactNativeSurfaceTransportEstablished":if delivery_receipt_present||combined{json!(delivered)}else{Value::Null},"actualMeaningfulNativeAnswer":useful,"actualWholeOriginalObjectiveComplete":complete,"actualIndependentCompetenceNotEstablishedByInteraction":true});
+    if !complete{
+        if let Some(id)=observed_mechanism{if let Some(record)=s.experiences.get_mut(&id){record.last_gap=gap.clone();}}
+    }
     let e=s.executive.as_ref().unwrap();
     Ok(json!({"schema":OUTCOME,"objectiveId":s.id,"originalSource":e.original_source,"originalTextSha256":e.original_text_sha256,"phase":s.phase,
         "processingState":processing,"answerState":answer_state,"fulfillmentState":fulfillment,"objectiveComplete":complete,
@@ -1167,7 +1194,7 @@ pub(super) fn common_source_parse_meaning(s:&Interaction)->Option<&Value>{
 pub(super) fn take_common_parse(s:&mut Interaction)->Option<Value>{s.executive.as_mut()?.common_parse_result.take()}
 pub(super) fn finish_common_parse(s:&mut Interaction){if let Some(e)=s.executive.as_mut(){e.common_parse_started=false;e.common_parse_finished=true;}}
 
-pub(super) fn invalidate_proofs(s:&mut Interaction){if let Some(e)=s.executive.as_mut(){for o in &mut e.obligations{o.state="unresolved".into();o.evidence_digests.clear();}e.terminal_observed=false;e.terminal_content_observers_ran=false;e.common_parse_result=None;e.common_source_parse_attempted=false;e.common_source_parse_checkpoint=None;e.common_parse_finished=false;e.common_parse_started=false;e.attempts.clear();e.source_tried.clear();e.source_mechanism_work.clear();e.read_alternative_active=false;e.source_gap_signatures.clear();e.source_alternative_contributions.clear();e.selected_mechanism=None;let had_subwork=e.active_scope.is_some()||e.original_contribution.is_some();e.original_contribution=None;e.contributions.clear();e.independent_scope_attempted=false;e.ordinary_reconsideration_attempted=false;e.deferred_source_scopes.clear();if e.active_scope.take().is_some(){s.text=e.original_text.clone();s.source_text_origin_offset=e.original_offset;s.language=e.original_language.clone();}if had_subwork{s.meaning=Value::Null;s.interpretations=Value::Null;s.pending=None;s.phase="parse-native".into();}}}
+pub(super) fn invalidate_proofs(s:&mut Interaction){if let Some(e)=s.executive.as_mut(){for o in &mut e.obligations{o.state="unresolved".into();o.evidence_digests.clear();o.surface_state="pending".into();}e.terminal_observed=false;e.terminal_content_observers_ran=false;e.common_parse_result=None;e.common_source_parse_attempted=false;e.common_source_parse_checkpoint=None;e.common_parse_finished=false;e.common_parse_started=false;e.attempts.clear();e.source_tried.clear();e.source_mechanism_work.clear();e.read_alternative_active=false;e.source_gap_signatures.clear();e.source_alternative_contributions.clear();e.selected_mechanism=None;let had_subwork=e.active_scope.is_some()||e.original_contribution.is_some();e.original_contribution=None;e.contributions.clear();e.independent_scope_attempted=false;e.ordinary_reconsideration_attempted=false;e.deferred_source_scopes.clear();if e.active_scope.take().is_some(){s.text=e.original_text.clone();s.source_text_origin_offset=e.original_offset;s.language=e.original_language.clone();}if had_subwork{s.meaning=Value::Null;s.interpretations=Value::Null;s.pending=None;s.phase="parse-native".into();}}}
 
 pub(super) fn source_work<'a>(s:&'a Interaction,identity:&str)->Option<&'a Value>{s.executive.as_ref()?.source_mechanism_work.get(identity)}
 pub(super) fn retain_source_work(s:&mut Interaction,identity:&str,work:Option<Value>){if let Some(e)=s.executive.as_mut(){if let Some(work)=work{e.source_mechanism_work.insert(identity.into(),work);}else{e.source_mechanism_work.remove(identity);}}}

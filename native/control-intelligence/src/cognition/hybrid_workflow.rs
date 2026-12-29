@@ -145,17 +145,24 @@ fn checkpoint(v:Value)->Result<Value,String>{seal("control.hybrid-workflow.curso
 fn completed(v:&mut Value,node:&Value,inputs:&Value,output:Value,receipt:Value)->Result<(),String>{
  let key=field(node,"id")?;let mut evidence=json!({"node":key,"kind":node["kind"],"inputDigest":pin("control.hybrid-workflow.node-input",inputs)?,"outputDigest":pin("control.hybrid-workflow.node-output",&output)?,"receipt":receipt});
  if v["definition"]["body"]["bindingEvidenceVersion"]==1{let (actual,bindings)=input_with_bindings(&v["definition"]["body"],&v["outputs"],node)?;if actual!=*inputs{return Err("E_INTEGRITY: workflow binding inputs changed".into());}evidence["resultBindings"]=bindings;}
- v["outputs"][key]=output;v["receipts"].as_array_mut().ok_or("E_INVARIANT: execution receipts")?.push(evidence);v["next"]=json!(v["next"].as_u64().unwrap()+1);v["pending"]=Value::Null;v["nativeCursor"]=Value::Null;v["researchCursor"]=Value::Null;v["foreachCursor"]=Value::Null;v["awaitingCollectionChoice"]=Value::Null;v["foreachClarification"]=Value::Null;Ok(())
+ v["outputs"][key]=output;v["receipts"].as_array_mut().ok_or("E_INVARIANT: execution receipts")?.push(evidence);v["next"]=json!(v["next"].as_u64().unwrap()+1);v["pending"]=Value::Null;v["nativeCursor"]=Value::Null;v["researchCursor"]=Value::Null;v["reportCursor"]=Value::Null;v["foreachCursor"]=Value::Null;v["awaitingCollectionChoice"]=Value::Null;v["foreachClarification"]=Value::Null;Ok(())
 }
 pub(crate) fn start(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
  stop(cancel)?;bound(q,memory(q))?;let body=verify("control.hybrid-workflow.definition",&q["definition"])?;checked_graph(body)?;let run=field(q,"requestId")?;if !id(run){return Err("E_TYPE: hybrid request identity".into());}
- let v=json!({"definition":q["definition"],"run":run,"next":0,"outputs":{},"receipts":[],"pending":null,"nativeCursor":null,"researchCursor":null,"foreachCursor":null,"awaitingCollectionChoice":null,"foreachClarification":null,"totalNativeWork":0});
+ let v=json!({"definition":q["definition"],"run":run,"next":0,"outputs":{},"receipts":[],"pending":null,"nativeCursor":null,"researchCursor":null,"reportCursor":null,"foreachCursor":null,"awaitingCollectionChoice":null,"foreachClarification":null,"totalNativeWork":0});
  Ok(json!({"state":"suspended","checkpoint":checkpoint(v)?,"externalEffectsAuthorized":false}))
 }
 fn validate_cursor(v:&Value)->Result<(),String>{
  let b=verify("control.hybrid-workflow.definition",&v["definition"])?;checked_graph(b)?;let ns=nodes(b)?;let at=v["next"].as_u64().ok_or("E_TYPE: workflow execution position")? as usize;let receipts=v["receipts"].as_array().ok_or("E_TYPE: workflow receipts")?;let outs=v["outputs"].as_object().ok_or("E_TYPE: workflow outputs")?;
  if !v["nativeBatch"].is_null()&&(!v["nativeCursor"].is_null()||!v["pending"].is_null()||ns.get(at).is_none_or(|n|n["kind"]!="native")){return Err("E_INTEGRITY: independent native work cannot overlap another source stage".into());}
  if at>ns.len()||receipts.len()!=at||outs.len()!=at{return Err("E_INTEGRITY: hybrid workflow execution position changed".into());}
+ if !v["reportCursor"].is_null(){
+    let Some(node)=ns.get(at).filter(|n|n["kind"]=="report")else{return Err("E_INTEGRITY: retained document plan outside original report stage".into());};
+    let row=&v["reportCursor"];
+    if row["node"]!=node["id"]||row["nodeDigest"]!=pin("control.hybrid-workflow.report-node",node)?||row["run"]!=v["run"]||
+       !v["nativeCursor"].is_null()||!v["pending"].is_null()||!v["researchCursor"].is_null()||!v["foreachCursor"].is_null()||
+       verify("control.source-evidence-document-plan",&row["plan"])?["schema"]!="asterion.control.source-evidence-document-plan/1"{return Err("E_INTEGRITY: retained original report plan lineage changed".into());}
+ }
  for (i,n) in ns.iter().take(at).enumerate(){let key=field(n,"id")?;let out=outs.get(key).ok_or("E_EVIDENCE: prior workflow output unavailable")?;let (inputs,bindings)=input_with_bindings(b,&v["outputs"],n)?;let r=&receipts[i];if r["node"]!=key||r["kind"]!=n["kind"]||r["inputDigest"]!=pin("control.hybrid-workflow.node-input",&inputs)?||r["outputDigest"]!=pin("control.hybrid-workflow.node-output",out)?||b["bindingEvidenceVersion"]==1&&r["resultBindings"]!=bindings{return Err("E_INTEGRITY: workflow result lineage changed".into());}
  if n["kind"]=="read"{field(&r["receipt"],"sourceRoot")?;let plan=planned_read(field(v,"run")?,n,inputs)?;if valid_read(&plan,&r["receipt"]["observation"])?!=*out{return Err("E_INTEGRITY: retained workflow tool result changed".into());}}
  else if n["kind"]=="conditional-read"{hybrid_conditional::verify_completed(field(v,"run")?,n,&v["outputs"],&r["receipt"],out)?;}
@@ -272,7 +279,9 @@ pub(crate) fn advance(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
   let held=engineering::resident_bytes(&v)?.saturating_mul(2);let available=m.checked_sub(held).filter(|n|*n>0).ok_or("E_RESOURCE: workflow document child grant")?;
   let grant=json!({"memoryBytes":available,"work":q["grant"]["primitiveWork"].as_u64().or_else(||q["grant"]["work"].as_u64()).unwrap_or(20000)});
   match hybrid_report::create(node,&v,&grant,cancel){
-   Ok((document,receipt)) if document.is_null()=>return Ok(json!({"state":"suspended","checkpoint":checkpoint(v)?,"blocker":receipt,"externalEffectsAuthorized":false})),
+   Ok((document,mut receipt)) if document.is_null()=>{
+    if let Some(plan)=receipt.as_object_mut().and_then(|row|row.remove("nativeReportCursor")){v["reportCursor"]=plan;}
+    return Ok(json!({"state":"suspended","checkpoint":checkpoint(v)?,"blocker":receipt,"externalEffectsAuthorized":false}));},
    Ok((document,receipt))=>completed(&mut v,node,&inputs,document,receipt)?,
    Err(e) if e.starts_with("E_RESOURCE")=>return Ok(json!({"state":"suspended","checkpoint":checkpoint(v)?,"blocker":{"kind":"document-resource","detail":e},"externalEffectsAuthorized":false})),
    Err(e)=>return Err(e)

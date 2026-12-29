@@ -24,7 +24,10 @@ pub(super) fn live_record_current(s:&Interaction,record:&Value)->bool{
 /// Product-level communication dimensions are small and explicit. Their
 /// surface wording is expanded by original-source lexical sense overlap,
 /// not a list of complete questions or prewritten conversational replies.
-pub(super) const STYLE:&[(&str,&str,&[&str])]=&[("verbosity","brief",&["brief","concise","succinct","short"]),("verbosity","detailed",&["detailed","thorough","comprehensive","elaborate"]),("register","formal",&["formal","professional"]),("register","casual",&["casual","informal","relaxed"])];
+pub(super) const STYLE:&[(&str,&str,&[&str])]=&[("verbosity","brief",&["brief","concise","succinct","short"]),("verbosity","detailed",&["detailed","thorough","comprehensive","elaborate"]),("register","formal",&["formal","professional"]),("register","casual",&["casual","informal","relaxed"]),
+ ("speech-cadence","measured",&["slow","unhurried"]),("speech-cadence","brisk",&["fast","rapid"]),
+ ("speech-gain","soft",&["quiet","soft"]),("speech-gain","strong",&["loud"]),
+ ("speech-prosody","expressive",&["expressive","animated"]),("speech-prosody","restrained",&["restrained","monotonous"])];
 pub(super) const AFFECT:&[(&str,&[&str])]=&[("low-energy",&["tired","exhausted","weary","fatigued"]),("positive",&["excited","happy","glad","pleased","delighted"]),("distress",&["frustrated","upset","sad","disappointed","angry"]),("uncertain",&["worried","anxious","uncertain","confused"])];
 fn empty_experience()->Value{json!({"groundedAnswers":0,"uncertaintyAcknowledged":0,"ownerPreferenceObservations":0,"ownerStateObservations":0,"adaptiveDiscoursePlans":0})}
 fn recompute_experience(state:&mut Value){let mut counts=empty_experience();for row in state["sourceExperiences"].as_object().into_iter().flat_map(|m|m.values()){for key in ["groundedAnswers","uncertaintyAcknowledged","ownerPreferenceObservations","ownerStateObservations","adaptiveDiscoursePlans"]{let n=counts[key].as_u64().unwrap_or(0).saturating_add(row[key].as_u64().unwrap_or(0));counts[key]=json!(n);}}state["experience"]=counts;}
@@ -109,6 +112,24 @@ fn preference<'a>(s:&'a Interaction,scope:&str,dimension:&str)->Option<&'a Value
 pub(super) fn prefers_brief(s:&Interaction)->bool{
  let scope=if s.meaning["explain"]==true{"explanation"}else{"answer"};
  preference(s,scope,"verbosity").is_some_and(|p|p["value"]=="brief"&&p["negativePreference"]!=true)
+}
+/// Source-established acoustic delivery preferences affect only physical
+/// expression of the unchanged native answer. An owner may replace a
+/// preference with a different one; negating a preference is not an
+/// assertion of its opposite. Live source retirement clears it as usual.
+pub(super) fn speech_preferences(s:&Interaction)->Value{
+ let mut rows=Vec::new();for dimension in ["speech-cadence","speech-gain","speech-prosody"]{
+  // The actual answer to a current-turn-only speech request can itself
+  // honor it. The general rhetorical preference helper intentionally
+  // restricts local preferences to subsequent original clause scopes.
+  let local=&s.discourse[LOCAL_PREFS];let immediate=(local["actualOriginalOwnerSource"]==s.source&&local["actualCurrentTurnPreferenceOnly"]==true).then(||local["preferences"].as_array().into_iter().flatten().rev().find(|r|r["scope"]=="speech-delivery"&&r["dimension"]==dimension&&r["source"]==s.source&&r["originalText"]==s.text&&r["originalSourceOffset"]==s.source_text_origin_offset&&r["projectIdentity"]==json!(super::super::meaning_context::project_identity(s))&&(registered_utterance(&s.source)||live_record_current(s,r)))).flatten();
+  let Some(p)=immediate.or_else(||preference(s,"speech-delivery",dimension))else{continue;};let Some(source)=p["source"].as_str().filter(|v|registered_utterance(v)||v.starts_with("transient:")&&live_record_current(s,p))else{continue;};
+  let Some(text)=p["originalText"].as_str()else{continue;};let sha=asterion_store::persistence::hash(text.as_bytes());if p["originalSourceTextSha256"]!=sha||p["authorizationBoundaryChanged"]!=false{continue;}
+  let span=&p["sourcePreferenceSpan"];let Some((lo,hi))=span[0].as_u64().zip(span[1].as_u64())else{continue;};if hi<=lo||text.get(lo as usize..hi as usize).is_none()||p["sourceDescriptorEvidence"].is_null(){continue;}
+  let force=p["actualPreferenceForce"].as_str().unwrap_or("");if !matches!(force,"positive-preference"|"negative-desire"|"desired-property-absence"|"negated-preference-no-positive-selection"){continue;}
+  let Ok(evidence)=digest("control.meaning.source-speech-delivery-preference",p)else{continue;};rows.push(json!({"actualOriginalOwnerPreferenceSource":source,"actualOriginalOwnerPreferenceSourceSha256":sha,"actualOriginalOwnerPreferenceDescriptorByteSpan":span,"actualOriginalOwnerPreferenceSourceOffset":p["originalSourceOffset"],"actualOriginalConsolidatedPreferenceEvidenceSha256":evidence,"actualNativeSpeechDeliveryDimension":dimension,"actualNativeSpeechDeliveryValue":p["value"],"actualExplicitSourcePreferenceForce":force,"actualOriginalPreferenceLifetime":p["actualPreferenceLifetime"],"actualEphemeralLiveSourcePreference":source.starts_with("transient:"),"actualPreferenceSourceReopened":true,"voiceIdentityOrAuthorityChanged":false}));
+ }
+ json!(rows)
 }
 /// Supporting detail is a real premise of the current native answer's
 /// derivation. A different surface rendering of the same answer is not

@@ -5,13 +5,14 @@
 //! complete acyclic plan to ordinary interconnected source files.
 use super::{digest,nonempty,source_port_inventory::Port,source_projection,transfer_learning::Budget};
 use serde_json::{json,Value};use std::{collections::{BTreeMap,BTreeSet},sync::atomic::{AtomicBool,Ordering}};
+#[path="original_source_polyglot_architecture.rs"] mod source_polyglot;
 fn hash(s:&str)->String{asterion_store::persistence::hash(s.as_bytes())}
 fn py(s:&str)->String{serde_json::to_string(s).unwrap()}
 fn add_file(out:&mut Vec<Value>,path:&str,text:String){out.push(json!({"path":path,"source":text,"sha256":hash(&text)}));}
 fn words(s:&str)->BTreeSet<String>{super::repository_autodiscovery::words(s)}
 pub(super) fn requested(q:&Value,objective:&str)->bool{
  if q["snapshot"]["files"].as_array().is_some_and(|x|!x.is_empty())||!q["reviewedSourceRepositories"].as_array().is_some_and(|v|!v.is_empty())||q["reviewedServiceContractDocuments"].as_array().is_some_and(|x|!x.is_empty()){return false;}
- if q["targetLanguage"].as_str().is_some_and(|x|!matches!(x,"python"|"rust"|"rs"|"java"|"kotlin"|"kt"|"c"|"cpp"|"c++"|"cxx"|"typescript"|"ts"|"javascript"|"js")){return false;}
+ if q["targetLanguage"].as_str().is_some_and(|x|!matches!(x,"python"|"rust"|"rs"|"java"|"kotlin"|"kt"|"c"|"cpp"|"c++"|"cxx"|"typescript"|"ts"|"javascript"|"js"|"polyglot"|"polyglot-local")){return false;}
  let w=words(objective);if w.iter().any(|x|matches!(x.as_str(),"android"|"ios"|"network"|"https"|"remote"|"upload"|"webhook")){return false;}
  let lower=objective.to_ascii_lowercase();let output=["produce","output","return","calculate","report","generate","derive","provide"].iter().any(|x|w.contains(*x));let input=["given","accept","input","receive","supplied","provided"].iter().any(|x|w.contains(*x));
  let architecture=["architecture","architect","components","modules","workflow","pipeline","system","application","project","program","software","tool"].iter().any(|x|w.contains(*x));
@@ -161,10 +162,10 @@ fn emit_foreign_architecture(q:&Value,objective:&str,target:&str,p:&Plan,ports:&
 }
 
 fn actual_source_result(p:&Plan,ports:&[&Port],layers:&[Vec<usize>],input:&Value,b:&mut Budget,c:&AtomicBool)->Result<Value,String>{
- let mut known=BTreeMap::<usize,Value>::new();for layer in layers{for i in layer{let bindings=&p.nodes[i];let args=bindings.iter().map(|(k,f)|(k.clone(),match f{From::Public(n)=>input[n].clone(),From::Source(j,n)=>if n.is_empty(){known[j].clone()}else{known[j][n].clone()}})).collect::<BTreeMap<_,_>>();
- let actual=b.run(&ports[*i].program,&json!(args),c)?;let output=actual["output"].clone();if !source_projection::matches_value_shape(&ports[*i].signature["returnProjection"]["shape"],&output)?{return Err("E_TYPE: actual original source result violates declared output shape".into());}known.insert(*i,output);}}
+ let mut known=BTreeMap::<usize,Value>::new();let mut original_inputs=BTreeMap::<usize,Value>::new();let mut original_receipts=BTreeMap::<usize,Value>::new();for layer in layers{for i in layer{let bindings=&p.nodes[i];let args=bindings.iter().map(|(k,f)|(k.clone(),match f{From::Public(n)=>input[n].clone(),From::Source(j,n)=>if n.is_empty(){known[j].clone()}else{known[j][n].clone()}})).collect::<BTreeMap<_,_>>();
+ let args=json!(args);if !source_projection::matches_value_shape(&ports[*i].signature["inputProjection"]["shape"],&args)?{return Err("E_TYPE: actual original source argument violates declared input shape".into());}let actual=b.run(&ports[*i].program,&args,c)?;original_inputs.insert(*i,args);original_receipts.insert(*i,actual["receipt"].clone());let output=actual["output"].clone();if !source_projection::matches_value_shape(&ports[*i].signature["returnProjection"]["shape"],&output)?{return Err("E_TYPE: actual original source result violates declared output shape".into());}known.insert(*i,output);}}
  let result=p.outputs.iter().map(|(k,f)|(k.clone(),match f{From::Source(i,n)=>if n.is_empty(){known[i].clone()}else{known[i][n].clone()},From::Public(n)=>input[n].clone()})).collect::<BTreeMap<_,_>>();
- Ok(json!({"output":result,"actualSeparateSourceNodeOutputs":known}))
+ Ok(json!({"output":result,"actualSeparateSourceNodeOutputs":known,"actualSeparateSourceNodeInputs":original_inputs,"actualSeparateOriginalSourceReceipts":original_receipts}))
 }
 pub(super) fn run(q:&Value,objective:&str,obligations:&Value,ports:&[&Port],b:&mut Budget,c:&AtomicBool)->Result<Option<Value>,String>{
  if !requested(q,objective)||ports.is_empty(){return Ok(None);}
@@ -178,8 +179,8 @@ pub(super) fn run(q:&Value,objective:&str,obligations:&Value,ports:&[&Port],b:&m
  // Distinct independently inferred multi-module architecture, not a single
  // isolated callable wrapper or a route for an existing linear template.
  if p.nodes.len()<2{return Ok(None);}
- let target=q["targetLanguage"].as_str().unwrap_or("python");if target!="python"&&(intent.durable||intent.concurrent){result["actualArchitectureLoweringUnresolved"]=json!("requested durable/concurrent architecture boundary requires a separately lowered target-native lifecycle");result["actualChosenTypedSourceArchitecture"]=plan_value(&p);result["receipt"]=b.receipt();return Ok(Some(result));}
- let emitted=if target=="python"{emit(q,objective,&intent,&p,ports,&layers,b,c)}else{emit_foreign_architecture(q,objective,target,&p,ports,&layers,b,c)};
+ let target=q["targetLanguage"].as_str().unwrap_or("python");let polyglot=source_polyglot::requested(q,objective);if (polyglot||target!="python")&&(intent.durable||intent.concurrent){result["actualArchitectureLoweringUnresolved"]=json!("requested durable/concurrent architecture boundary requires a separately lowered target-native lifecycle");result["actualChosenTypedSourceArchitecture"]=plan_value(&p);result["receipt"]=b.receipt();return Ok(Some(result));}
+ let emitted=if polyglot{source_polyglot::emit(q,objective,&p,ports,&layers,b,c)}else if target=="python"{emit(q,objective,&intent,&p,ports,&layers,b,c)}else{emit_foreign_architecture(q,objective,target,&p,ports,&layers,b,c)};
  let(files,source_modules,plan)=match emitted{Ok(v)=>v,Err(e)if e.starts_with("E_CANCELLED")||e.starts_with("E_RESOURCE")=>return Err(e),Err(e)=>{result["actualArchitectureLoweringUnresolved"]=json!(e);return Ok(Some(result));}};
  let frozen=digest("control.original-source.backward-architecture.candidate",&json!({"actualSourcePlan":plan,"files":files}))?;
  let mut observations=vec![];if let Some(doc)=q.get("independentEvaluationDocument").filter(|d|!d.is_null()){
@@ -187,9 +188,13 @@ pub(super) fn run(q:&Value,objective:&str,obligations:&Value,ports:&[&Port],b:&m
  if let Ok(data)=serde_json::from_str::<Value>(&text){if data["schema"]=="asterion.control.independent-source-architecture/1"&&data["originalObjective"]==objective{
  let cases=data["cases"].as_array().filter(|x|(2..=128).contains(&x.len())).ok_or("E_EVIDENCE: original independently authored architecture cases")?;let mut seen=BTreeSet::new();let input=json!({"kind":"record","fields":p.public,"additional":false});
  for case in cases{if !seen.insert(case["input"].to_string())||case.get("expected").is_none(){return Err("E_EVIDENCE: original architecture case expected output or uniqueness missing".into());}if !source_projection::matches_value_shape(&input,&case["input"])?{observations.push(json!({"originalCase":case,"matched":false,"reason":"original input role shape differs"}));continue;}
- match actual_source_result(&p,ports,&layers,&case["input"],b,c){Ok(v)=>observations.push(json!({"originalCase":case,"actualIndependentOriginalSourceExecution":v,"matched":v["output"]==case["expected"]})),Err(e)if e.starts_with("E_TYPE")||e.starts_with("E_EXECUTION")=>observations.push(json!({"originalCase":case,"nativeSourceExecutionFailure":e,"matched":false})),Err(e)=>return Err(e)}}}
+ match actual_source_result(&p,ports,&layers,&case["input"],b,c){Ok(v)=>{
+  if polyglot{let fresh=!source_modules["actualDeclaredInputDevelopmentPartition"]["development"].as_array().into_iter().flatten().any(|a|a==&case["input"]);
+   match b.run(&source_modules["actualLinkedTypedArchitectureProgram"],&case["input"],c){Ok(replay)=>observations.push(json!({"originalCase":case,"actualIndependentOriginalSourceExecution":v,"actualFrozenGuardedArchitectureReplay":replay,"actualIndependentInputOutsideDevelopmentPartition":fresh,"matched":v["output"]==case["expected"]&&replay["output"]==case["expected"]})),Err(e)if e.starts_with("E_TYPE")||e.starts_with("E_EXECUTION")=>observations.push(json!({"originalCase":case,"actualIndependentOriginalSourceExecution":v,"actualFrozenGuardedArchitectureFailure":e,"actualIndependentInputOutsideDevelopmentPartition":fresh,"matched":false})),Err(e)=>return Err(e)}
+  }else{observations.push(json!({"originalCase":case,"actualIndependentOriginalSourceExecution":v,"matched":v["output"]==case["expected"]}));}
+ },Err(e)if e.starts_with("E_TYPE")||e.starts_with("E_EXECUTION")=>observations.push(json!({"originalCase":case,"nativeSourceExecutionFailure":e,"matched":false})),Err(e)=>return Err(e)}}}
  }}
- result["state"]=json!("native-original-source-backward-architecture-project-generated-runtime-unverified");result["actualChosenTypedSourceArchitecture"]=plan_value(&p);if source_modules["actualLinkedTypedArchitectureProgram"].is_object(){result["program"]=source_modules["actualLinkedTypedArchitectureProgram"].clone();result["derivedPublicInputInterface"]=source_modules["actualDerivedPublicInputInterface"].clone();result["derivedPublicOutputInterface"]=source_modules["actualDerivedPublicOutputInterface"].clone();result["actualOrdinaryTargetEntry"]=source_modules["actualOrdinaryTargetEntry"].clone();result["actualDirectSourceModules"]=source_modules["actualOriginalSourceRoleBindings"].clone();result["actualDerivedOrdinaryTargetSourceComposition"]=source_modules;}else{result["actualDirectSourceModules"]=source_modules;}result["actualDerivedIndependentTopologicalLevels"]=json!(layers);result["actualDurableLocalWorkerArchitecture"]=json!(intent.durable);result["actualConcurrentIndependentBranchesEmitted"]=json!(intent.concurrent&&layers.iter().any(|l|l.len()>1));result["generatedFiles"]=json!(files);result["frozenCandidateDigest"]=json!(frozen);result["targetLanguage"]=json!(target);result["nativeIndependentOriginalSourceArchitectureObservations"]=json!(observations);result["actualGeneratedSourceRuntimeObserved"]=json!(false);result["receipt"]=b.receipt();Ok(Some(result))
+ result["state"]=json!("native-original-source-backward-architecture-project-generated-runtime-unverified");result["actualChosenTypedSourceArchitecture"]=plan_value(&p);if source_modules["actualLinkedTypedArchitectureProgram"].is_object(){result["program"]=source_modules["actualLinkedTypedArchitectureProgram"].clone();result["derivedPublicInputInterface"]=source_modules["actualDerivedPublicInputInterface"].clone();result["derivedPublicOutputInterface"]=source_modules["actualDerivedPublicOutputInterface"].clone();result["actualOrdinaryTargetEntry"]=source_modules["actualOrdinaryTargetEntry"].clone();result["actualDirectSourceModules"]=source_modules["actualOriginalSourceRoleBindings"].clone();result["actualDerivedOrdinaryTargetSourceComposition"]=source_modules;}else{result["actualDirectSourceModules"]=source_modules;}result["actualDerivedIndependentTopologicalLevels"]=json!(layers);result["actualDurableLocalWorkerArchitecture"]=json!(intent.durable);result["actualConcurrentIndependentBranchesEmitted"]=json!(intent.concurrent&&layers.iter().any(|l|l.len()>1));result["generatedFiles"]=json!(files);result["frozenCandidateDigest"]=json!(frozen);result["targetLanguage"]=json!(if polyglot{"polyglot-local"}else{target});result["nativeIndependentOriginalSourceArchitectureObservations"]=json!(observations);if polyglot{result["actualFrozenPolyglotArchitectureIndependentContradiction"]=json!(observations.iter().any(|r|r["matched"]!=true));result["actualIndependentFreshPolyglotNativeReplayCount"]=json!(observations.iter().filter(|r|r["actualIndependentInputOutsideDevelopmentPartition"]==true&&r["matched"]==true).count());}result["actualGeneratedSourceRuntimeObserved"]=json!(false);result["receipt"]=b.receipt();Ok(Some(result))
 }
 
 /// Original typed declarations can establish dependency/ABI hypotheses even
@@ -199,7 +204,7 @@ pub(super) fn run(q:&Value,objective:&str,obligations:&Value,ports:&[&Port],b:&m
 /// This path preserves the entire exact reviewed source inventory and emits
 /// an actual new source coordinator, not a simulator of unknown bodies.
 pub(super) fn run_owned_source_opaque(q:&Value,objective:&str,obligations:&Value,b:&mut Budget,c:&AtomicBool)->Result<Option<Value>,String>{
- if !requested(q,objective){return Ok(None);}
+ if !requested(q,objective)||source_polyglot::requested(q,objective){return Ok(None);}
  let target=q["targetLanguage"].as_str().unwrap_or("python");if !matches!(target,"python"|"java"){return Ok(None);}
  let Some(repos)=q["reviewedSourceRepositories"].as_array()else{return Ok(None);};
  let mut candidates=Vec::<Port>::new();let mut originals=BTreeMap::<String,Value>::new();let mut source_membership=BTreeMap::<String,String>::new();

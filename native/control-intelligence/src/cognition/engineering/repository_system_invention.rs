@@ -217,6 +217,21 @@ pub(super) fn integrate_compiled_lifecycle_package(files:&mut Vec<Value>,graph:V
 #[path="synthesized_module_graph.rs"] mod synthesized_module_graph;
 #[path="polyglot_wire_backends.rs"] mod polyglot_wire_backends;
 #[path="polyglot_native_graph.rs"] mod polyglot_native_graph;
+/// The reviewed typed source architecture and original-example synthesis
+/// use the same actual cross-runtime compiler. The former already knows
+/// its source-boundary identities and must not rediscover arbitrary lexical
+/// expressions or collapse a requested language graph to one target file.
+pub(super) struct OriginalArchitectureBoundary{
+ pub name:String,pub role:String,pub input:Value,pub output:Value,
+ pub samples:Vec<(Value,Value)>,pub source_language:String,pub explicit_target_language:Option<String>,
+}
+pub(super) fn source_role_polyglot_requested(objective:&str)->bool{polyglot_native_graph::requested(objective)}
+pub(super) fn compile_reviewed_source_role_graph(p:&Value,stages:Vec<OriginalArchitectureBoundary>,input:&Value,output:&Value,objective:&str,b:&mut Budget,c:&AtomicBool)->Result<(Vec<Value>,Value,Value),String>{
+ let specs=stages.into_iter().map(|stage|polyglot_native_graph::ModuleSpec{name:stage.name,role:stage.role,input:stage.input,output:stage.output,samples:stage.samples,source_language:Some(stage.source_language),explicit_target_language:stage.explicit_target_language}).collect::<Vec<_>>();
+ let guarded=polyglot_native_graph::guard_invented_components(p,&specs)?;
+ let (files,report)=polyglot_native_graph::compile_owned(p,&specs,input,output,None,objective,b,c)?;
+ Ok((files,report,guarded))
+}
 pub(super) fn observe_repair_lexical_sites(p:&Value,fit:&[(Value,Value,Value)],paths:&BTreeMap<String,BTreeSet<String>>,b:&mut Budget,c:&AtomicBool)->Result<Value,String>{polyglot_native_graph::observe_repair_lexical_sites(p,fit,paths,b,c)}
 #[path="lexical_boundary_invention.rs"] mod lexical_boundary_invention;
 #[path="synthesized_interaction_ui.rs"] mod synthesized_interaction_ui;

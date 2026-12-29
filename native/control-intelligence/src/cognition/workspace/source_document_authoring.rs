@@ -78,7 +78,7 @@ fn identity(s:&Interaction,docs:&[(&str,&str,String,&str)])->Result<String,Strin
 fn derive(s:&Interaction,request:&Value,docs:&[(&str,&str,String,&str)],grant:&Value,c:&AtomicBool)->Result<Value,String>{
  let memory=grant["memoryBytes"].as_u64().unwrap_or(64<<20);let mut work=grant["work"].as_u64().unwrap_or(0);
  let source_extent=docs.iter().map(|r|r.3.len()as u64).fold(0u64,u64::saturating_add);
- if source_extent.saturating_mul(12)>memory{return Err("E_RESOURCE: source-native editable document material extent".into());}
+ if source_extent.saturating_mul(12)>memory{return Err(format!("E_RESOURCE: source-native editable document material memory needs {} bytes",source_extent.saturating_mul(12)));}
  let topics=request["actualCandidateContentRoles"].as_array().cloned().unwrap_or_default();
  let terms=topics.iter().map(|r|normalized(r["actualOriginalTopicText"].as_str().unwrap_or(""))).collect::<Vec<_>>();
  let required=source_extent.saturating_mul(3u64.saturating_add(terms.len()as u64)).saturating_add(s.knowledge.bases.len()as u64).saturating_add(256);
@@ -101,7 +101,7 @@ fn derive(s:&Interaction,request:&Value,docs:&[(&str,&str,String,&str)],grant:&V
       let phrase=normalized(phrase);if !phrase.is_empty(){row.role_phrases.insert(phrase);}
     }
   }
-  proof_extent=proof_extent.saturating_add(super::json_wire_extent(&pin).saturating_mul(8));if proof_extent.saturating_add(source_extent.saturating_mul(12))>memory{return Err("E_RESOURCE: native source document relation witness extent".into());}
+  proof_extent=proof_extent.saturating_add(super::json_wire_extent(&pin).saturating_mul(8));if proof_extent.saturating_add(source_extent.saturating_mul(12))>memory{return Err(format!("E_RESOURCE: native source document relation witness memory needs {} bytes",proof_extent.saturating_add(source_extent.saturating_mul(12))));}
   row.witnesses.push(pin);
  }
  let mut selected=Vec::new();let mut unresolved=Vec::new();let mut role_coverage=BTreeSet::<usize>::new();let mut source_inventory=Vec::new();let mut linked_roles=vec![BTreeSet::<String>::new();docs.len()];

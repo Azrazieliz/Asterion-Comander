@@ -21,7 +21,12 @@ if PLAN.get('actualSourceCardinalityProgram'):
     from service_graph_cardinality import solve as native_cardinality
 else:
     native_cardinality=None
+if PLAN.get('actualSourcePaginationProgram'):
+    from service_graph_pagination import solve as native_pagination
+else:
+    native_pagination=None
 _MISSING_ROW=object()
+_MISSING_CURSOR=object()
 MAX_BODY=2*1024*1024
 
 def encoded(value): return json.dumps(value,ensure_ascii=False,allow_nan=False,sort_keys=True,separators=(',',':'))
@@ -36,7 +41,7 @@ def pointer(value,path):
 def matches(spec,value):
     k=spec['kind']
     if k=='record': return isinstance(value,dict) and (spec.get('additional',False) or set(value)==set(spec['fields'])) and all(n in value and matches(s,value[n]) for n,s in spec['fields'].items())
-    if k=='array': return isinstance(value,list) and len(value)<=4096 and all(matches(spec['items'],x) for x in value)
+    if k=='array': return isinstance(value,list) and ('length' not in spec or len(value)==spec['length']) and all(matches(spec['items'],x) for x in value)
     if k=='union': return any(matches(option,value) for option in spec['options'])
     return shape(spec,value) and (k not in ('integer','number') or (value>=spec.get('minimum',value) and value<=spec.get('maximum',value)))
 
@@ -108,7 +113,7 @@ def checked_gather(template,raw,results):
         if encoded(actual)!=encoded(gathered):raise ValueError('native source cardinality gather disagrees with exact source traversal')
     return gathered
 
-def request(stage,context,occurrence_row=_MISSING_ROW):
+def request(stage,context,occurrence_row=_MISSING_ROW,continuation_cursor=_MISSING_CURSOR):
     template,ordinal=stage_identity(stage);spec=STAGES[template];card=spec.get('cardinality')
     if card:
         if ordinal is None:raise ValueError('collection group is not an external request')
@@ -122,13 +127,23 @@ def request(stage,context,occurrence_row=_MISSING_ROW):
         context={**context,namespace:occurrence_row}
     net=spec['network'];base=urllib.parse.urlsplit(net['originalServiceBaseUrl'])
     if net['method']!='GET' or base.scheme!='https' or base.netloc!=net['approvedOrigin'] or base.username or base.password or base.query or base.fragment:raise ValueError('reviewed HTTPS origin changed')
-    path=net['originalPathTemplate'];query=[]
+    path=net['originalPathTemplate'];query=[];pagination=spec.get('pagination')
+    if continuation_cursor is not _MISSING_CURSOR and (not pagination or continuation_cursor is None):raise ValueError('invalid original cursor continuation')
     for param in net['requestParameterBindings']:
-        v=pointer(context,param['originalInputField'])
+        if pagination and param['name']==pagination['actualCursorQueryParameter']:
+            if continuation_cursor is not _MISSING_CURSOR:continue
+            try:v=pointer(context,param['originalInputField'])
+            except (KeyError,TypeError):
+                if not param.get('required'):continue
+                raise
+        else:v=pointer(context,param['originalInputField'])
         if not matches(param['schema'],v):raise ValueError('reviewed request parameter type mismatch')
         quoted=urllib.parse.quote(scalar(v),safe='-._~')
         if param['location']=='path':path=path.replace('{'+param['name']+'}',quoted)
         else:query.append(urllib.parse.quote(param['name'],safe='-._~')+'='+quoted)
+    if continuation_cursor is not _MISSING_CURSOR:
+        if not matches(pagination['actualCursorParameterShape'],continuation_cursor):raise ValueError('reviewed original continuation cursor type mismatch')
+        query.append(urllib.parse.quote(pagination['actualCursorQueryParameter'],safe='-._~')+'='+urllib.parse.quote(scalar(continuation_cursor),safe='-._~'))
     if '{' in path or '}' in path or '..' in path:raise ValueError('unresolved original request path')
     url=net['originalServiceBaseUrl'].rstrip('/')+path+('?'+'&'.join(query) if query else '')
     # Approval includes documented credential alias and header identity, never a secret.
@@ -173,6 +188,9 @@ class Journal:
         CREATE TABLE IF NOT EXISTS graph_occurrence_results(job TEXT NOT NULL REFERENCES graph_jobs(id),template TEXT NOT NULL,ordinal INTEGER NOT NULL,value TEXT NOT NULL,PRIMARY KEY(job,template,ordinal));
         CREATE TABLE IF NOT EXISTS graph_occurrence_groups(job TEXT NOT NULL REFERENCES graph_jobs(id),template TEXT NOT NULL,extent INTEGER NOT NULL,received INTEGER NOT NULL DEFAULT 0,PRIMARY KEY(job,template));
         CREATE TABLE IF NOT EXISTS graph_occurrence_paths(job TEXT NOT NULL REFERENCES graph_jobs(id),template TEXT NOT NULL,ordinal INTEGER NOT NULL,index_path TEXT NOT NULL,PRIMARY KEY(job,template,ordinal));
+        CREATE TABLE IF NOT EXISTS graph_page_progress(job TEXT NOT NULL REFERENCES graph_jobs(id),stage TEXT NOT NULL,ordinal INTEGER NOT NULL,cursor TEXT,lineage_digest TEXT NOT NULL,terminal INTEGER NOT NULL DEFAULT 0,PRIMARY KEY(job,stage));
+        CREATE TABLE IF NOT EXISTS graph_page_results(job TEXT NOT NULL REFERENCES graph_jobs(id),stage TEXT NOT NULL,ordinal INTEGER NOT NULL,value TEXT NOT NULL,value_digest TEXT NOT NULL,PRIMARY KEY(job,stage,ordinal));
+        CREATE TABLE IF NOT EXISTS graph_page_cursor_pins(job TEXT NOT NULL REFERENCES graph_jobs(id),stage TEXT NOT NULL,cursor_digest TEXT NOT NULL,PRIMARY KEY(job,stage,cursor_digest));
         CREATE TABLE IF NOT EXISTS graph_events(seq INTEGER PRIMARY KEY AUTOINCREMENT,job TEXT NOT NULL,stage TEXT,event TEXT NOT NULL,stamp REAL NOT NULL);
         ''')
     def tx(self,f):
@@ -182,6 +200,9 @@ class Journal:
     def event(self,job,stage,event):self.db.execute('INSERT INTO graph_events(job,stage,event,stamp) VALUES(?,?,?,?)',(job,stage,event,time.time()))
     def clear_intermediate(self,ident):
         self.db.execute('DELETE FROM graph_occurrence_results WHERE job=?',(ident,))
+        self.db.execute('DELETE FROM graph_page_progress WHERE job=?',(ident,))
+        self.db.execute('DELETE FROM graph_page_results WHERE job=?',(ident,))
+        self.db.execute('DELETE FROM graph_page_cursor_pins WHERE job=?',(ident,))
         if INTERMEDIATE is None:return
         context=json.loads(self.job(ident)['context'])
         if INTERMEDIATE in context:
@@ -237,9 +258,27 @@ class Journal:
                 actual=native_dependency_ready({'stage':template,'states':{key:states[key] for key in STAGES}})
                 if type(actual) is not bool or actual!=expected:raise ValueError('generated native source readiness disagrees with exact original dependency graph')
         return expected and (ordinal is None or states.get(template)=='expanded' and stage in states)
+    def _page_progress(self,ident,stage,context):
+        spec=STAGES[stage]['pagination'];row=self.db.execute('SELECT * FROM graph_page_progress WHERE job=? AND stage=?',(ident,stage)).fetchone()
+        if row is not None:
+            if row['terminal']:raise ValueError('original pagination already complete')
+            ordinal=row['ordinal'];cursor=json.loads(row['cursor']);chain=row['lineage_digest']
+            if type(ordinal) is not int or ordinal<1 or cursor is None or self.db.execute('SELECT 1 FROM graph_page_cursor_pins WHERE job=? AND stage=? AND cursor_digest=?',(ident,stage,digest(cursor))).fetchone() is None:raise ValueError('durable original pagination cursor lineage changed')
+            return ordinal,cursor,chain,None
+        initial_pin=None;initial=spec.get('actualInitialCursorInputPath')
+        if initial is not None:
+            try:initial_pin=digest(pointer(context,initial))
+            except (KeyError,TypeError):pass
+        chain=digest({'plan':PIN,'job':ident,'stage':stage,'actualInitialSourceCursorDigest':initial_pin})
+        return 0,_MISSING_CURSOR,chain,initial_pin
     def exact_request_parts(self,ident,stage,context):
         template,ordinal=stage_identity(stage);card=STAGES[template].get('cardinality') or {};parent=card.get('actualPerOccurrencePredecessor')
-        if ordinal is None:return request(stage,context),None
+        if ordinal is None:
+            if STAGES[template].get('pagination'):
+                page,cursor,chain,_=self._page_progress(ident,template,context)
+                lineage={'kind':'original-source-pagination','sourceTemplate':template,'sourcePageOrdinal':page,'sourceContinuationDigest':None if cursor is _MISSING_CURSOR else digest(cursor),'priorOrderedGatherDigest':chain}
+                return request(stage,context,continuation_cursor=cursor),lineage
+            return request(stage,context),None
         source_row=_MISSING_ROW
         index_row=self.db.execute('SELECT index_path FROM graph_occurrence_paths WHERE job=? AND template=? AND ordinal=?',(ident,template,ordinal)).fetchone()
         if index_row is None:raise ValueError('original durable occurrence index path unavailable')
@@ -262,7 +301,8 @@ class Journal:
         return self.exact_request_parts(ident,stage,context)[0]
     def request_still_matches(self,ident,stage,context,packet):
         fresh,lineage=self.exact_request_parts(ident,stage,context)
-        if packet.get('sourceOccurrenceIdentity')!=lineage or packet.get('exactRequest')!=fresh:raise ValueError('exact reviewed source occurrence or request changed')
+        actual_lineage=packet.get('sourcePageIdentity') if lineage and lineage.get('kind')=='original-source-pagination' else packet.get('sourceOccurrenceIdentity')
+        if actual_lineage!=lineage or packet.get('exactRequest')!=fresh:raise ValueError('exact reviewed source occurrence, page or request changed')
         return fresh
     def expand_ready_groups(self,ident):
         # Caller holds the transaction that admits source responses. Eager
@@ -312,7 +352,7 @@ class Journal:
             j=self.job(ident);row=self.db.execute('SELECT * FROM graph_stages WHERE job=? AND stage=?',(ident,stage)).fetchone()
             if j['state']!='active' or row is None or row['state'] not in ('pending','awaiting-approval') or not self.ready(ident,stage):raise ValueError('source stage not ready for separate review')
             r,lineage=self.exact_request_parts(ident,stage,json.loads(j['context']));packet={'plan':PIN,'job':ident,'stage':stage,'fence':row['fence'],'exactRequest':r}
-            if lineage is not None:packet['sourceOccurrenceIdentity']=lineage
+            if lineage is not None:packet['sourcePageIdentity' if lineage.get('kind')=='original-source-pagination' else 'sourceOccurrenceIdentity']=lineage
             pin=digest(packet)
             self.db.execute("UPDATE graph_stages SET state='awaiting-approval',request=?,approval=? WHERE job=? AND stage=?",(encoded(packet),pin,ident,stage));self.event(ident,stage,'prepared');return {'review':packet,'approvalDigest':pin,'networkExecuted':False}
         return self.tx(write)
@@ -350,13 +390,64 @@ class Journal:
             if token['request']!=fresh or digest(packet)!=row['approval']:raise ValueError('approved immutable source request changed')
             return fresh
         return self.tx(read)
+    def _admit_page(self,ident,stage,response,context):
+        spec=STAGES[stage]['pagination'];ordinal,prior_cursor,chain,initial_pin=self._page_progress(ident,stage,context)
+        if native_pagination is None:raise ValueError('original source pagination program missing')
+        # Admit one ordered source page as a durable segment. Do not copy,
+        # reparse or rewrite the entire accumulated collection at every
+        # continuation. Final gathering reopens the exact ordered segments.
+        empty={r['targetInputPath']:[] for r in spec['actualOriginalOrderedGatherBindings']}
+        actual=native_pagination({'stage':stage,'response':response,'accumulated':empty})
+        next_cursor=pointer(response,spec['actualOriginalResponseCursorPointer']);terminal=next_cursor is None
+        segment={}
+        for binding in spec['actualOriginalOrderedGatherBindings']:
+            target=binding['targetInputPath'];page=project(pointer(response,binding['responsePath']),binding['targetProjection'])
+            if not isinstance(page,list):raise ValueError('original ordered pagination binding changed')
+            segment[target]=page
+        expected={'terminal':terminal,'nextCursor':next_cursor,'accumulated':segment}
+        if encoded(actual)!=encoded(expected):raise ValueError('native source pagination disagrees with original page relation')
+        value_digest=digest(segment);next_pin=None if terminal else digest(next_cursor)
+        chain=digest({'prior':chain,'ordinal':ordinal,'pageValueDigest':value_digest,'nextCursorDigest':next_pin})
+        self.db.execute('INSERT INTO graph_page_results(job,stage,ordinal,value,value_digest) VALUES(?,?,?,?,?)',(ident,stage,ordinal,encoded(segment),value_digest))
+        if initial_pin is not None:self.db.execute('INSERT INTO graph_page_cursor_pins(job,stage,cursor_digest) VALUES(?,?,?)',(ident,stage,initial_pin))
+        if terminal:
+            gathered={key:[] for key in empty};expected_ordinal=0
+            for row in self.db.execute('SELECT ordinal,value,value_digest FROM graph_page_results WHERE job=? AND stage=? ORDER BY ordinal',(ident,stage)):
+                value=json.loads(row['value'])
+                if row['ordinal']!=expected_ordinal or digest(value)!=row['value_digest'] or set(value)!=set(gathered):raise ValueError('original ordered page segment identity mismatch')
+                for key in gathered:
+                    if not isinstance(value[key],list):raise ValueError('original ordered page segment changed type')
+                    gathered[key].extend(value[key])
+                expected_ordinal+=1
+            if expected_ordinal!=ordinal+1:raise ValueError('original ordered page segment count changed')
+            for binding in spec['actualOriginalOrderedGatherBindings']:
+                target=binding['targetInputPath'];value=gathered[target]
+                if not matches(binding['targetProjection'],value):raise ValueError('final ordered pagination projection violates original source type')
+                set_role(context,target,value)
+            self.db.execute('INSERT INTO graph_page_progress(job,stage,ordinal,cursor,lineage_digest,terminal) VALUES(?,?,?,NULL,?,1) ON CONFLICT(job,stage) DO UPDATE SET ordinal=excluded.ordinal,cursor=NULL,lineage_digest=excluded.lineage_digest,terminal=1',(ident,stage,ordinal+1,chain))
+            self.db.execute('DELETE FROM graph_page_results WHERE job=? AND stage=?',(ident,stage));self.db.execute('DELETE FROM graph_page_cursor_pins WHERE job=? AND stage=?',(ident,stage))
+            self.event(ident,stage,'terminal-page-admitted');return True
+        if not matches(spec['actualCursorParameterShape'],next_cursor):raise ValueError('original pagination continuation type mismatch')
+        if self.db.execute('SELECT 1 FROM graph_page_cursor_pins WHERE job=? AND stage=? AND cursor_digest=?',(ident,stage,next_pin)).fetchone() is not None:raise ValueError('original pagination cursor repeated without termination')
+        self.db.execute('INSERT INTO graph_page_cursor_pins(job,stage,cursor_digest) VALUES(?,?,?)',(ident,stage,next_pin))
+        self.db.execute('INSERT INTO graph_page_progress(job,stage,ordinal,cursor,lineage_digest,terminal) VALUES(?,?,?,?,?,0) ON CONFLICT(job,stage) DO UPDATE SET ordinal=excluded.ordinal,cursor=excluded.cursor,lineage_digest=excluded.lineage_digest,terminal=0',(ident,stage,ordinal+1,encoded(next_cursor),chain))
+        self.event(ident,stage,'response-next-page');return False
     def receive(self,token,response,*,now=None):
         now=time.time() if now is None else now;template,ordinal=stage_identity(token['stage']);stage=STAGES[template]
         if not matches(stage['network']['responseSchema'],response):raise ValueError('reviewed service response schema mismatch')
         def write():
             if self.owns(token,now) is None:return False
             j=self.job(token['job']);context=json.loads(j['context'])
-            if ordinal is not None:self.complete_occurrence(token['job'],template,ordinal,response,context)
+            if stage.get('pagination'):
+                if ordinal is not None:raise ValueError('original page and occurrence composition unavailable')
+                if not self._admit_page(token['job'],template,response,context):
+                    # No next-page transport approval is inherited. A
+                    # durable response advances the cursor, resets the page
+                    # retry cohort and fences the just-completed worker.
+                    self.db.execute('UPDATE graph_jobs SET rev=rev+1 WHERE id=?',(token['job'],))
+                    self.db.execute("UPDATE graph_stages SET state='pending',fence=fence+1,attempts=0,owner=NULL,lease=NULL,request=NULL,approval=NULL,error=NULL WHERE job=? AND stage=?",(token['job'],token['stage']))
+                    return True
+            elif ordinal is not None:self.complete_occurrence(token['job'],template,ordinal,response,context)
             else:
                 for binding in stage['responseBindings']:set_role(context,binding['targetInputPath'],project(pointer(response,binding['responsePath']),binding['targetProjection']))
             self.db.execute('UPDATE graph_jobs SET context=?,rev=rev+1 WHERE id=?',(encoded(context),token['job']));self.db.execute("UPDATE graph_stages SET state='completed',owner=NULL,lease=NULL,request=NULL,approval=NULL WHERE job=? AND stage=?",(token['job'],token['stage']));self.event(token['job'],token['stage'],'response');self.expand_ready_groups(token['job']);return True
@@ -396,6 +487,10 @@ class Journal:
     def status(self,ident):
         j=self.job(ident);stages=[];states=self._states(ident);paths={(r['template'],r['ordinal']):json.loads(r['index_path']) for r in self.db.execute('SELECT template,ordinal,index_path FROM graph_occurrence_paths WHERE job=?',(ident,))}
         for row in self.db.execute('SELECT stage,state,attempts,fence,error FROM graph_stages WHERE job=?',(ident,)):
-            item=dict(row);template,ordinal=stage_identity(item['stage']);item['sourceStageTemplate']=template;item['occurrenceOrdinal']=ordinal;item['originalOccurrenceIndexPath']=paths.get((template,ordinal));item['isOccurrenceGroup']=ordinal is None and bool(STAGES[template].get('cardinality'));item['actualReadyForSeparateReview']=j['state']=='active' and not item['isOccurrenceGroup'] and item['state'] in ('pending','awaiting-approval') and self.ready(ident,item['stage'],states);stages.append(item)
+            item=dict(row);template,ordinal=stage_identity(item['stage']);item['sourceStageTemplate']=template;item['occurrenceOrdinal']=ordinal;item['originalOccurrenceIndexPath']=paths.get((template,ordinal));item['isOccurrenceGroup']=ordinal is None and bool(STAGES[template].get('cardinality'));item['actualReadyForSeparateReview']=j['state']=='active' and not item['isOccurrenceGroup'] and item['state'] in ('pending','awaiting-approval') and self.ready(ident,item['stage'],states)
+            if ordinal is None and STAGES[template].get('pagination'):
+                page=self.db.execute('SELECT ordinal,terminal FROM graph_page_progress WHERE job=? AND stage=?',(ident,template)).fetchone()
+                item['actualSourcePagination']=True;item['actualAdmittedPageCount']=page['ordinal'] if page else 0;item['actualTerminalPageAdmitted']=bool(page and page['terminal']);item['actualNextPageRequiresSeparateReview']=item['actualReadyForSeparateReview']
+            stages.append(item)
         stages.sort(key=lambda r:(list(STAGES).index(r['sourceStageTemplate']),-1 if r['occurrenceOrdinal'] is None else r['occurrenceOrdinal']))
         return {'job':ident,'state':j['state'],'stages':stages,'result':json.loads(j['result']) if j['result'] else None}
