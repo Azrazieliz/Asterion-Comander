@@ -8,6 +8,7 @@ use super::*;
 #[path="selected_source_publication.rs"]mod selected_source_publication;
 #[path="project_evidence_publication.rs"]mod project_evidence_publication;
 #[path="source_native_geometry.rs"]mod source_native_geometry;
+pub(super) fn fallback_selected_source_publication(s:&mut Interaction,grant:&Value,c:&AtomicBool)->Result<bool,String>{selected_source_publication::begin(s,grant,c)}
 pub(super) fn begin(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<bool,String>{
  if !s.objective_analysis_authorized||!s.meaning.is_null()||!matches!(s.language.as_str(),"en"|"auto")||
   !s.source.strip_prefix("utterance:").or_else(||s.source.strip_prefix("transient:")).is_some_and(|x|x.len()==64&&x.bytes().all(|b|b.is_ascii_hexdigit())){return Ok(false);}

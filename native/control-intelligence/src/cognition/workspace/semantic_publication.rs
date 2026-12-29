@@ -144,6 +144,23 @@ fn derive(s:&Interaction,grant:&Value,budget:u64,c:&AtomicBool,blocker:&mut Valu
  let refs=s.evidence.explanatory_document_refs().ok()?;
  for a in super::objective_executive::evidence_contributions(s){
   if c.load(Ordering::Acquire){return None;}
+  let research=&a["synthesis"]["body"];
+  if research["schema"]=="asterion.control.original-source-research-synthesis/1"&&a["synthesis"]["digest"]==asterion_store::persistence::hash(research.to_string().as_bytes()){
+    for r in research["exactOriginalPassages"].as_array().into_iter().flatten(){
+      if source_work==0||c.load(Ordering::Acquire){return None;}source_work-=1;let source=&r["source"];let raw=r["originalSpan"].as_str()?;
+      let Some(start)=r["sourceSpan"][0].as_u64().and_then(|n|usize::try_from(n).ok())else{continue;};let Some(end)=r["sourceSpan"][1].as_u64().and_then(|n|usize::try_from(n).ok())else{continue;};
+      if refs.iter().any(|(id,pin,scope,text)|source["sourceId"]==*id&&source["sourceSha256"]==*pin&&source["sourceScopeDigest"]==scope.as_str()&&text.get(start..end)==Some(raw)&&r["originalSpanSha256"]==asterion_store::persistence::hash(raw.as_bytes())){if let Some(id)=source["sourceId"].as_str(){roots.insert(id.to_owned());}}
+    }
+    if research["actualTypedFieldWitnesses"].as_array().is_some_and(|v|!v.is_empty()){
+      let (original,scopes)=super::autonomous_goal_dialogue::actual_original_observations(s).ok()?;
+      for source in original.as_array().into_iter().flatten(){let Some(raw)=source["sourceJson"].as_str()else{continue;};let Some(id)=source["sourceId"].as_str()else{continue;};let pin=&source["sourceSha256"];let scope=&source["sourceScopeDigest"];
+        let fields=research["actualTypedFieldWitnesses"].as_array().into_iter().flatten().filter(|r|r["source"]["sourceId"]==id&&r["source"]["sourceSha256"]==*pin).collect::<Vec<_>>();if fields.is_empty(){continue;}
+        let cost=(raw.len()as u64).div_ceil(64).saturating_add(fields.len()as u64);if cost>source_work||c.load(Ordering::Acquire){return None;}source_work-=cost;
+        if source["originalSourceSelected"]!=true||source["externalEffectsAuthorized"]!=false||pin!=&json!(asterion_store::persistence::hash(raw.as_bytes()))||!scopes.as_array().into_iter().flatten().any(|r|r["sourceId"]==id&&r["scopeDigest"]==*scope&&r["ownerSelected"]==true&&r["externalEffectsAuthorized"]==false){continue;}
+        let Ok(parsed)=serde_json::from_str::<Value>(raw)else{continue;};if fields.iter().any(|r|r["fieldPath"].as_str().and_then(|p|parsed.pointer(p)).is_some_and(|v|r["actualObservedValue"]==*v&&r["valueDigest"]==asterion_store::persistence::hash(v.to_string().as_bytes()))){roots.insert(id.to_owned());}
+      }
+    }
+  }
   let pins=&a["actualOriginalDocumentNativeQueryProof"]["actualOriginalSourcePins"];
   for (root,pin) in pins.as_object().into_iter().flatten(){
    if source_work==0{return None;}source_work-=1;
@@ -218,15 +235,53 @@ fn scoped_publication_content(s:&Interaction)->Result<(Vec<Value>,Vec<Value>),St
  }
  Ok((sections,trace))
 }
+/// Re-author the actual native research response from its exact UTF-8
+/// delivered proof/evidence surfaces. Keep separately requested facets in
+/// distinct editable sections; preserve unmatched context, contrary and
+/// unresolved evidence, and any actual subsequent native reasoning as
+/// exact text. Never reconstruct missing paragraphs from a prompt template.
+fn research_publication_content(s:&Interaction)->Result<Option<(Vec<Value>,Vec<Value>,usize)>,String>{
+ let body=&s.answers["synthesis"]["body"];let receipt=&body["actualNativeResearchPresentation"];
+ let sha=|v:&str|asterion_store::persistence::hash(v.as_bytes());
+ if body["schema"]!="asterion.control.original-source-research-synthesis/1"||body["originalObjectiveSource"]!=s.source||body["originalObjective"]!=s.text||s.answers["synthesis"]["digest"]!=sha(&body.to_string()){return Ok(None);}
+ let Some(n)=receipt["actualPresentationBytes"].as_u64().and_then(|v|usize::try_from(v).ok())else{return Ok(None);};
+ let Some(surfaces)=receipt["actualExactDeliveredSourceSurfaces"].as_array().filter(|v|!v.is_empty())else{return Ok(None);};
+ let matches=s.responses.iter().enumerate().filter_map(|(i,r)|r["text"].as_str().filter(|text|r["basis"]=="same-native-renewable-original-source-synthesis"&&text.get(..n).is_some_and(|p|receipt["actualOriginalResearchPresentationSha256"]==sha(p))).map(|text|(i,text))).collect::<Vec<_>>();
+ let [(ordinal,text)]=matches.as_slice()else{return Ok(None);};let ordinal=*ordinal;let text=*text;
+ let facets=body["candidateObjectiveFacetCoverage"].as_array().into_iter().flatten().filter_map(|r|Some((r["facetId"].as_str()?,r["originalFacet"].as_str()?))).collect::<Vec<_>>();
+ let context_title=match s.language.as_str(){"fr"=>"Contexte et limites des sources","de"=>"Quellenkontext und Grenzen","ja"=>"資料の背景と限界",_=>"Source context and limits"};
+ let reason_title=match s.language.as_str(){"fr"=>"Raisonnement conditionnel et preuves opposées","de"=>"Bedingte Argumente und Gegenbelege","ja"=>"条件付き推論と反証",_=>"Conditional reasoning and contrary evidence"};
+ let mut sections=Vec::<Value>::new();let mut indices=BTreeMap::<String,usize>::new();let mut trace=Vec::<Value>::new();
+ let mut push=|a:usize,b:usize,surface:Option<&Value>|->Result<bool,String>{
+    let Some(raw)=text.get(a..b)else{return Ok(false);};if raw.trim().is_empty(){return Ok(true);}
+    let identity=surface.and_then(|r|r["surfaceIdentity"].as_str()).unwrap_or("");
+    let facet=identity.strip_prefix("facet:").or_else(||identity.strip_prefix("gap:").and_then(|v|v.parse::<usize>().ok()).and_then(|i|body["nextResearchObjectives"].as_array().and_then(|v|v.get(i))).and_then(|v|v["facetId"].as_str())).or_else(||surface.and_then(|r|r["actualCandidateOriginalFacetIds"].as_array()).and_then(|ids|facets.iter().find(|(id,_)|ids.iter().any(|v|v==*id)).map(|(id,_)|*id)));
+    let named=facet.and_then(|id|facets.iter().find(|(candidate,_)|*candidate==id).copied());
+    let (key,title)=if let Some((id,label))=named{(format!("facet:{id}"),label)}else if surface.is_some(){("native-reasoning".into(),reason_title)}else{("source-context".into(),context_title)};
+    let section=if let Some(i)=indices.get(&key){*i}else{let i=sections.len();indices.insert(key,i);sections.push(json!({"title":title,"paragraphs":[]}));i};
+    let heading=identity.starts_with("facet:")&&raw.trim()==title.trim();let mut paragraph=None;
+    if !heading{let p=sections[section]["paragraphs"].as_array_mut().ok_or("E_STATE: source research publication section")?;paragraph=Some(p.len());p.push(json!(raw));}
+    trace.push(json!({"sectionOrdinal":section,"paragraphOrdinal":paragraph,"responseOrdinal":ordinal,"exactOriginalResponseByteSpan":[a,b],"actualExactNativeParagraphSha256":sha(raw),"actualResearchSourceSurfaceIdentity":identity,"actualOriginalCandidateFacetIds":surface.map(|v|&v["actualCandidateOriginalFacetIds"]),"actualExactOriginalHeadingProjection":heading,"actualResponseTextReusedWithoutNewClaim":true,"sourceTruthIndependentlyEstablished":false}));Ok(true)
+ };
+ let mut previous=0usize;for surface in surfaces{
+    let Some([a,b])=publication_span(text,&surface["exactDeliveredAnswerByteSpan"])else{return Ok(None);};
+    if a<previous||b>n||surface["actualSurfaceSha256"]!=sha(&text[a..b]){return Ok(None);}
+    if !push(previous,a,None)?||!push(a,b,Some(surface))?{return Ok(None);}previous=b;
+ }
+ if !push(previous,text.len(),None)?{return Ok(None);}drop(push);
+ if sections.is_empty(){return Ok(None);}Ok(Some((sections,trace,ordinal)))
+}
 fn prepare_source_content(s:&mut Interaction)->Result<bool,String>{
     if s.answers["sections"].as_array().is_some_and(|v|!v.is_empty())&&s.answers["actualEvidenceClosureVerified"]==true{return Ok(true);}
     let actual=super::objective_executive::local_proof_complete(s)||super::objective_executive::evidence_contributions(s).into_iter().any(publication_evidence);
     if !actual{return Ok(false);}
-    let(mut sections,mut scope_trace)=scoped_publication_content(s)?;
+    let(mut sections,mut scope_trace)=scoped_publication_content(s)?;let mut proof_sections=!scope_trace.is_empty();
+    let mut represented_research=None;
+    if let Some((research,trace,ordinal))=research_publication_content(s)?{sections=research;scope_trace=trace;represented_research=Some(ordinal);proof_sections=false;}
     let mut paragraphs=Vec::new();let mut original=Vec::new();let already=sections.iter().flat_map(|r|r["paragraphs"].as_array().into_iter().flatten().filter_map(Value::as_str)).map(str::to_owned).collect::<BTreeSet<_>>();
     for (i,row)in s.responses.iter().enumerate(){if let Some(text)=row["text"].as_str().filter(|v|!v.trim().is_empty()){
         original.push(json!({"responseOrdinal":i,"exactTextSha256":asterion_store::persistence::hash(text.as_bytes()),"actualOriginalText":text,"originalNativeResponseBasis":row["basis"]}));
-        if sections.is_empty()||!already.contains(text){paragraphs.push(json!(text));}
+        if represented_research!=Some(i)&&(sections.is_empty()||!already.contains(text)){paragraphs.push(json!(text));}
     }}
     let mut complete=Vec::new();
     if !paragraphs.is_empty(){
@@ -239,7 +294,7 @@ fn prepare_source_content(s:&mut Interaction)->Result<bool,String>{
     let proof=digest("control.publication-original-native-content-evidence",&s.answers)?;
     let report=digest("control.publication-exact-original-draft-content",&json!([s.source,s.text,complete,proof,scope_trace]))?;
     s.answers["sections"]=json!(complete);s.answers["reportDigest"]=json!(report);
-    s.answers["actualPublicationContentBasis"]=json!({"actualOriginalNativeAnswerEvidenceDigest":proof,"originalNativeResponseTraceVerified":true,"exactOriginalResponseTrace":original,"actualOriginalScopeSectionWitnesses":scope_trace,"actualOriginalScopeSectionsFromNativeProofRatherThanPromptTemplate":!scope_trace.is_empty(),"actualDraftScopeNotIndependentObjectiveFulfillment":true,"externalEffectsAuthorized":false});
+    s.answers["actualPublicationContentBasis"]=json!({"actualOriginalNativeAnswerEvidenceDigest":proof,"originalNativeResponseTraceVerified":true,"exactOriginalResponseTrace":original,"actualOriginalScopeSectionWitnesses":scope_trace,"actualOriginalScopeSectionsFromNativeProofRatherThanPromptTemplate":proof_sections,"actualExactResearchResponseEditorialProjection":represented_research.is_some(),"actualDraftScopeNotIndependentObjectiveFulfillment":true,"externalEffectsAuthorized":false});
     Ok(true)
 }
 fn extent(sections:&[Value])->Option<(u64,u64)>{
@@ -275,6 +330,15 @@ fn editable_docx(s:&Interaction,blocks:Vec<Value>,expected:Vec<String>,grant:&Va
     budget.charge(bytes.len()as u64,c).map_err(|e|e.to_string())?;
     Ok((json!({"filename":"native-report-draft.docx","mime":encoded["mime"],"encoding":"base64","byteLength":bytes.len(),"sha256":pin,"bytes":base64(&bytes),"expectedParagraphs":expected,"actualOriginalTraceVerified":true,"publicationAuthorized":false}),budget.work))
 }
+/// The explicitly selected focused edition can first use the same common
+/// original-source understanding process as an ordinary research question.
+/// Qualification is the existing native publication intent, not a second
+/// unrelated route or authority to publish externally.
+pub(super) fn qualified_selected_focus(s:&mut Interaction,grant:&Value,c:&AtomicBool)->bool{
+ let mut available=grant["work"].as_u64().unwrap_or(0)/4;let initial=available;let mut deferred=false;
+ let qualified=qualified_request(s,grant,&mut available,&mut deferred,c);let used=initial.saturating_sub(available);
+ if used>0{experience(s,"native-publication-source-request",used,None,Value::Null);}qualified
+}
 /// Source publication is an actual remaining objective stage, not a
 /// terminal observer whose success can be confused with completed research.
 pub(super) fn schedule(s:&mut Interaction,grant:&Value,budget:u64,c:&AtomicBool)->Result<bool,String>{
@@ -302,6 +366,15 @@ pub(super) fn advance(s:&mut Interaction,grant:&Value,c:&AtomicBool)->Result<(),
     let work=grant["work"].as_u64().unwrap_or(0);let memory=grant["memoryBytes"].as_u64().unwrap_or(64<<20);let state=s.answers["nativePublicationWork"]["state"].as_str().unwrap_or("").to_owned();
     if s.answers["nativePublicationWork"]["originalObjectiveSha256"]!=asterion_store::persistence::hash(s.text.as_bytes())||s.answers["nativePublicationWork"]["actualOriginalReportDigest"]!=s.answers["reportDigest"]{return Err("E_REVISION: original native publication objective changed".into());}
     if c.load(Ordering::Acquire){return Err("E_CANCELLED: native source publication".into());}
+    if state=="selected-source-focused-fallback"{
+        // The independently interpreted source search was unable to admit
+        // useful content. A source excerpt edition remains available as
+        // the explicitly narrower result, never as a fabricated synthesis.
+        if super::visual_output_dialogue::fallback_selected_source_publication(s,grant,c)?{
+            if s.phase=="semantic-publication"&&s.blocker["kind"]=="selected-source-publication-extent"{s.answers["nativePublicationWork"]["state"]=json!("unresolved");s.answers["nativePublicationWork"]["actualOriginalSourceFallbackBlocker"]=s.blocker.clone();s.phase="done".into();}return Ok(());
+        }
+        s.answers["nativePublicationWork"]["state"]=json!("unresolved");s.answers["nativePublicationWork"]["reason"]=json!("selected original material cannot presently be authored within the actual source and resource scope");s.phase="done".into();return Ok(());
+    }
     if state=="review-native-publication-intent"{
         let mut available=work;let mut deferred=false;let qualified=qualified_request(s,grant,&mut available,&mut deferred,c);
         let used=work.saturating_sub(available);if used>0{experience(s,"native-publication-source-request",used,None,Value::Null);}
@@ -318,7 +391,7 @@ pub(super) fn advance(s:&mut Interaction,grant:&Value,c:&AtomicBool)->Result<(),
         if let Some((publication,used))=derive(s,grant,work,c,&mut blocker){
             if c.load(Ordering::Acquire){return Err("E_CANCELLED: native source publication".into());}
             s.answers["nativePublication"]=publication;s.answers["nativePublicationWork"]["state"]=json!("editable-native-document");
-            experience(s,"native-semantic-publication-layout",used,Some(true),Value::Null);s.blocker=Value::Null;return Ok(());
+            experience(s,"native-semantic-publication-layout",used,None,Value::Null);s.blocker=Value::Null;return Ok(());
         }
         if blocker["minimumMemoryBytes"].as_u64().is_some_and(|n|n>memory)||blocker["requestedWorkspaceWork"].as_u64().is_some_and(|n|n>work)||blocker["requestedPrimitiveWork"].as_u64().is_some_and(|n|n>grant["primitiveWork"].as_u64().unwrap_or(1_000_000)){s.blocker=blocker;return Ok(());}
         s.answers["nativePublicationWork"]["state"]=json!("unresolved");

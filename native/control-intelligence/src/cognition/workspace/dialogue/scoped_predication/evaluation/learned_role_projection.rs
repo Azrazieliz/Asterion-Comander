@@ -6,6 +6,7 @@
 use super::*;
 #[derive(Clone,Serialize,Deserialize,Default)]
 pub(super) struct Agenda{pub complete:bool,pending:Value,rows:Vec<Value>,#[serde(default)] competing:Vec<Value>,source_receipt:Value}
+impl Agenda{pub(super) fn has_candidates(&self)->bool{self.complete&&!self.rows.is_empty()}}
 fn core(a:&Atom)->Option<(&Value,[Value;2],&Value)>{
  let(p,roles,scope)=atom_fields(a)?;if roles.len()!=2||scope["actualNegationAttachesToRoot"]!=true||["aspectAlternatives","auxiliaryOperators","mandatorySourceModifiers","mandatoryEmbeddedClauseScopes","particleOperators"].iter().any(|k|scope[*k].as_array().is_none_or(|v|!v.is_empty())){return None;}
  let subject=roles.iter().find(|r|r["role"]=="subject")?.clone();let object=roles.iter().find(|r|r["role"]=="object")?.clone();

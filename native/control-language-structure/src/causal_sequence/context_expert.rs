@@ -66,7 +66,7 @@ pub(super) fn construct(m:&Checkpoint,rows:&[Example],pin:&str,memory:u64,mut wo
     let max=rows.iter().map(|r|r.text.len().max(r.prefix.len())).max().unwrap_or(0);let encoder_extent=indexed_tokenizer::Encoder::estimate(m.merges.len(),max);let indexed=encoder_extent<=available/8;let available=available.saturating_sub(if indexed{encoder_extent}else{(max as u64).saturating_mul(8)});let encoder=indexed_tokenizer::Encoder::new(&m.merges,max,indexed);
     let mut encoded=Vec::new();let mut resident=0u64;let mut target_count=0u64;
     for(r,component)in rows.iter().zip(components){cancelled(c)?;take_work(&mut work,encoder.work_extent(r.text.len()).saturating_add(encoder.work_extent(r.prefix.len())))?;
-        let prefix=encoder.encode(&r.prefix);let start=prefix.len();let ids=std::iter::once(BOS).chain(prefix).chain(encoder.encode(&r.text)).chain([EOS]).collect::<Vec<_>>();
+        let prefix=encoder.encode(&r.prefix);let start=prefix.len();let ids=std::iter::once(BOS).chain(prefix).chain(encoder.encode(&r.text)).chain(r.target_end()).collect::<Vec<_>>();
         let count=ids.len().saturating_sub(start+1);target_count=target_count.saturating_add(count as u64);
         resident=resident.saturating_add(ids.capacity()as u64*8+128);if resident>available/2{return Err("E_RESOURCE: actual original token corpus exceeds native context acquisition workspace".into());}
         encoded.push((component,start,ids));

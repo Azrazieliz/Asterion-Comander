@@ -328,6 +328,16 @@ impl Evaluator<'_>{
     proof["actualExactNativeRuleProofAwaitingCounterfactualSourceCompatibility"]=exact;
    }else{let v=Support::from_status(&exact["status"]);support.yes|=v.yes;support.no|=v.no;proof["actualIndependentExactNativeRuleProof"]=exact;}
   }
+  if let Some(context)=ctx{
+   let normalized=source_rules::normalized_or_original(a);let keys=&context.proof["actualOriginalScopedConflictAtomKeys"];
+   if keys.as_array().is_some_and(|rows|rows.iter().any(|r|r==&json!(normalized.key())||r==&json!(normalized.opposite().key()))){
+    // Unlike an ordinary lack of evidence, this source proposition has
+    // an explicitly incompatible derived counterpart in the same local
+    // semantic world. A direct assumption receipt or scoped atom match
+    // must not conceal that contradictory rule consequence.
+    support=Support::default();proof["actualCounterfactualSemanticConflictRequiresResolution"]=json!(true);proof["actualCounterfactualDerivedConflictReceipts"]=context.proof["actualDerivedSemanticAssumptionContradictions"].clone();
+   }
+  }
   proof["status"]=json!(support.status());proof["actualExactEvaluatedScopeClosureComplete"]=json!(true);proof["hypotheticalOnly"]=json!(ctx.is_some());self.memo.insert(key,json!({"complete":true,"proof":proof}));Ok((support,proof))
  }
  fn atom(&mut self,a:&Atom,ctx:Option<&Context>)->Result<(Support,Value),String>{

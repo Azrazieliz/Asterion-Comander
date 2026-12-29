@@ -66,6 +66,6 @@ pub(super) fn replace(s:&Interaction,r:&Value,mut new:Value,c:&AtomicBool)->Opti
  let mut effective=selected.iter().map(|m|m.replacement.clone()).collect::<Vec<_>>();effective.extend(unchanged);
  new["atoms"]=json!(effective);new["originalStructuralEvidence"]["actualOriginalIndependentlyReadOwnerGoalCorrectionAtoms"]=json!(corrections);new["originalStructuralEvidence"]["actualNativeGoalSemanticRevisionTargets"]=json!(proof);
  new["originalStructuralEvidence"]["sourceRoots"]=json!(parts.iter().filter_map(|p|p["source"].as_str()).collect::<BTreeSet<_>>());new["originalStructuralEvidence"]["actualCrossLanguageReaffirmationWitnesses"]=json!(unchanged_receipts);
- retained.push(new);collect_atoms(&retained)?;
+ retained.push(new);collect_atoms(s,&retained)?;
  Some((retained,json!({"actualOriginalGoalRoleRevisionTargets":proof,"actualExactOriginalGoalComponentCount":parts.len(),"actualPreservedSiblingGoalConditionCount":prior.len().saturating_sub(replaced.len()),"actualOwnerRepairScopeTargetsOnlyIdentifiedRoles":true,"actualOriginalSourceGoalLineagePreserved":true,"actualNoWorldFactsAsserted":true})))
 }

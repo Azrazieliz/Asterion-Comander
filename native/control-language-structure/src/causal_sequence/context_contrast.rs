@@ -27,7 +27,7 @@ pub(super) fn acquire(m:&Checkpoint,rows:&[Example],selected:&BTreeMap<usize,BTr
         if row.prefix.is_empty()||row.language.is_empty()||row.language=="und"{continue;}
         if !charge(work,encoder.work_extent(row.text.len())){return Ok(no_plan("renewable-original-contrast-acquisition-deferred"));}
         let tokens=encoder.encode(&row.text);let mut history=Sha256::new();append(&mut history,BOS);
-        for(t,target)in tokens.into_iter().chain([EOS]).enumerate(){
+        for(t,target)in tokens.into_iter().chain(row.target_end()).enumerate(){
             if !charge(work,4){return Ok(no_plan("renewable-original-contrast-acquisition-deferred"));}
             if positions.contains(&t){
                 bytes=bytes.saturating_add(704+row.language.len()as u64+row.context_kind.len()as u64);
@@ -48,7 +48,7 @@ pub(super) fn acquire(m:&Checkpoint,rows:&[Example],selected:&BTreeMap<usize,BTr
         if !charge(work,encoder.work_extent(row.text.len())){return Ok(no_plan("renewable-original-contrast-acquisition-deferred"));}
         let tokens=encoder.encode(&row.text);let mut history=Sha256::new();append(&mut history,BOS);
         let source=hash(row.source.as_bytes());let content=row.content_digest();let prefix=hash(row.prefix.as_bytes());
-        for(t,target)in tokens.into_iter().chain([EOS]).enumerate(){
+        for(t,target)in tokens.into_iter().chain(row.target_end()).enumerate(){
             if !charge(work,8){return Ok(no_plan("renewable-original-contrast-acquisition-deferred"));}
             let key=context_key(row,&history,t);
             if keys.contains_key(&key){
@@ -136,7 +136,7 @@ pub(super) fn acquire_fit(m:&Checkpoint,rows:&[Example],source:&str,encoder:&ind
   let tokens=encoder.encode(&row.text);if tokens.is_empty(){continue;}
   let row_pins=OriginalPins{source:hash(row.source.as_bytes()),content:row.content_digest(),prefix:hash(row.prefix.as_bytes())};
   extent=extent.saturating_add(320);if extent>budget{plan.resource_deferred=true;break;}pins.insert(i,row_pins);
-  for(t,next)in tokens.iter().copied().chain([EOS]).enumerate(){cancelled(c)?;let cost=(t.min(m.config.context)as u64).saturating_mul(64).saturating_add(16);if !charge(&mut extra,cost){plan.resource_deferred=true;break 'scan;}
+  for(t,next)in tokens.iter().copied().chain(row.target_end()).enumerate(){cancelled(c)?;let cost=(t.min(m.config.context)as u64).saturating_mul(64).saturating_add(16);if !charge(&mut extra,cost){plan.resource_deferred=true;break 'scan;}
    let suffix=match local_history(m,&tokens,t,&mut extra){Ok(Some(v))=>v,Ok(None)=>continue,Err(e)if e.starts_with("E_RESOURCE")=>{plan.resource_deferred=true;break 'scan;},Err(e)=>return Err(e)};let key=LocalHistory{language:row.language.clone(),context_kind:row.context_kind.clone(),suffix};
    let unique=!index.contains_key(&key);let bytes=if unique{256+key.language.len()as u64+key.context_kind.len()as u64+(key.suffix.len()as u64)*8}else{0};
    extent=extent.saturating_add(bytes).saturating_add(48);if extent>budget{plan.resource_deferred=true;break 'scan;}

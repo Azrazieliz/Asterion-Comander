@@ -24,6 +24,8 @@ public final class StateContractHost {
         if(!"asterion.control.original-state-contract-command-interface/1".equals(contract.get("schema")))throw new IOException("Original state contract interface required");
         if(!"__ORIGINAL_CONTRACT_SHA256__".equals(contractPin))throw new IOException("Original contract source identity changed");
     }
+    /** Return the already independently pinned original interface, not a second file read. */
+    public Map<String,Object> contractSnapshot(){return StateContractValues.record(StateContractValues.parse(StateContractValues.encode(contract)));}
     interface Action<T>{T run()throws Exception;}
     private <T>T locked(Action<T> action)throws Exception{
         synchronized(LOCKS.computeIfAbsent(lock,p->new Object())){

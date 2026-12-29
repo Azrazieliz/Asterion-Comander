@@ -13,7 +13,7 @@ impl Reference{
 }
 #[derive(Default)]struct Score{tokens:u64,correct:u64,loss:f64}
 impl Score{fn add(&mut self,p:f64,hit:bool){self.tokens+=1;self.correct+=u64::from(hit);self.loss-=p.max(1e-20).ln();}fn mean(&self)->Option<f64>{(self.tokens>0).then(||self.loss/self.tokens as f64)}fn value(&self)->Value{json!({"tokens":self.tokens,"meanCrossEntropy":self.mean(),"perplexity":self.mean().map(f64::exp),"nextTokenAccuracy":(self.tokens>0).then(||self.correct as f64/self.tokens as f64)})}}
-fn ids(enc:&indexed_tokenizer::Encoder<'_>,row:&Example,conditional:bool)->(Vec<usize>,usize){let prefix=if conditional{enc.encode(&row.prefix)}else{vec![]};let n=prefix.len();(std::iter::once(BOS).chain(prefix).chain(enc.encode(&row.text)).chain([EOS]).collect(),n)}
+fn ids(enc:&indexed_tokenizer::Encoder<'_>,row:&Example,conditional:bool)->(Vec<usize>,usize){let prefix=if conditional{enc.encode(&row.prefix)}else{vec![]};let n=prefix.len();(std::iter::once(BOS).chain(prefix).chain(enc.encode(&row.text)).chain(row.target_end()).collect(),n)}
 pub(super) fn run(q:&Value,m:&Checkpoint,mut work:u64,memory:u64,c:&AtomicBool)->Result<Value>{
  if m.fit_cursor.is_some()||!m.source_inventory_complete{return Err("E_SCOPE: completed frozen native source inventory required".into());}
  let fit:Vec<Example>=serde_json::from_value(q["referenceFitRows"].clone()).map_err(|_|"E_INPUT: original reference fitting rows")?;let held:Vec<Example>=serde_json::from_value(q["rows"].clone()).map_err(|_|"E_INPUT: exact independent original evaluation rows")?;if fit.is_empty()||held.is_empty(){return Err("E_INPUT: original fit and independently selected rows required".into());}

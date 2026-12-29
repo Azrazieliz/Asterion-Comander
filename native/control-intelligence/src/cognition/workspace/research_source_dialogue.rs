@@ -310,12 +310,13 @@ fn render(body:&Value,roots:&BTreeSet<String>,memory:u64,work:u64,c:&AtomicBool)
  if work<=required{return Err("E_RESOURCE: native research presentation requires renewed work grant".into());}
  let budget=(memory/16).min(work.saturating_sub(required).saturating_mul(64));if budget<512{return Err("E_RESOURCE: native research presentation requires renewed memory grant".into());}
  let mut answer=format!("I examined relevant passages and observed fields from {} distinct original sources.",roots.len());
- let mut covered=BTreeSet::<String>::new();let mut presented=BTreeSet::<String>::new();let mut omitted=BTreeSet::<String>::new();
+ let mut covered=BTreeSet::<String>::new();let mut presented=BTreeSet::<String>::new();let mut omitted=BTreeSet::<String>::new();let mut surface_receipts=Vec::new();let mut receipt_bytes=0u64;
  let mut append=|key:String,text:String,facets:Vec<String>|{
     if presented.contains(&key){covered.extend(facets);return;}
-    if answer.len().saturating_add(text.len()).saturating_add(384)as u64>budget{omitted.insert(key);return;}
-    omitted.remove(&key);presented.insert(key);covered.extend(facets);answer.push('
-');answer.push_str(&text);
+    let receipt_extent=(key.len().saturating_add(facets.iter().map(String::len).sum::<usize>()).saturating_add(256))as u64;
+    if answer.len().saturating_add(text.len()).saturating_add(384)as u64>budget||receipt_bytes.saturating_add(receipt_extent)>memory/16{omitted.insert(key);return;}
+    omitted.remove(&key);presented.insert(key.clone());covered.extend(facets.iter().cloned());answer.push('\n');let lo=answer.len();answer.push_str(&text);let hi=answer.len();receipt_bytes=receipt_bytes.saturating_add(receipt_extent);
+    surface_receipts.push(json!({"surfaceIdentity":key,"exactDeliveredAnswerByteSpan":[lo,hi],"actualSurfaceSha256":sha(&text),"actualCandidateOriginalFacetIds":facets,"actualNativeResponseProjectionNotWorldTruth":true}));
  };
  let source_labels=roots.iter().enumerate().map(|(i,r)|(r.as_str(),i+1)).collect::<BTreeMap<_,_>>();
  let projection=&body["sourceConditionalArgumentNetwork"]["actualOriginalQuestionProjection"];
@@ -377,7 +378,7 @@ fn render(body:&Value,roots:&BTreeSet<String>,memory:u64,work:u64,c:&AtomicBool)
 These are attributed originals and candidate comparisons, not independently established truth.");
  let used=required.saturating_add((answer.len()as u64).div_ceil(64));
  if used>work||answer.len()as u64>budget{return Err("E_RESOURCE: native research answer surface grant".into());}
- let receipt=json!({"actualOriginalFacetSurfaceCoverage":covered,"actualUnpresentedOriginalFacetIds":unresolved,"actualPresentedSourceSurfaceCount":presented.len(),"actualPresentationDeferredSurfaceIdentities":omitted,"actualFullSourceInventoryRetained":true,"actualOriginalResearchPresentationSha256":sha(&answer),"actualExactOriginalQuestionProjectionDelivered":exact_projection_delivered,"actualPresentationBytes":answer.len(),"actualPresentationNotIndependentObjectiveFulfillment":true,"externalEffectsAuthorized":false});
+ let receipt=json!({"actualOriginalFacetSurfaceCoverage":covered,"actualUnpresentedOriginalFacetIds":unresolved,"actualPresentedSourceSurfaceCount":presented.len(),"actualPresentationDeferredSurfaceIdentities":omitted,"actualFullSourceInventoryRetained":true,"actualOriginalResearchPresentationSha256":sha(&answer),"actualExactOriginalQuestionProjectionDelivered":exact_projection_delivered,"actualExactDeliveredSourceSurfaces":surface_receipts,"actualSourceSurfaceReceiptBytes":receipt_bytes,"actualPresentationBytes":answer.len(),"actualPresentationNotIndependentObjectiveFulfillment":true,"externalEffectsAuthorized":false});
  Ok((answer,receipt,used))
 }
 /// Source-driven report synthesis. It never lets a generated summary serve
@@ -405,9 +406,14 @@ pub(super) fn answer(s:&mut Interaction,grant:&Value,c:&AtomicBool)->R<bool>{
 /// The ordinary conversation and separately reviewed Work now traverse
 /// the same renewable original-source inventory and native document
 /// acquisition. This does not start a provider read or grant new authority.
+fn unresolved_focused_publication(s:&mut Interaction)->bool{
+ let request=&s.objective_analysis["actualFocusedSelectedPublicationResearch"];
+ if request["actualOriginalOwnerSource"]!=s.source||request["actualOriginalObjectiveSha256"]!=sha(&s.text)||request["actualOriginalPublicationFocusIntentQualified"]!=true||request["actualResearchAttempted"]!=true||request["externalEffectsAuthorized"]!=false{return false;}
+ s.answers["nativePublicationWork"]=json!({"state":"selected-source-focused-fallback","originalObjectiveSha256":sha(&s.text),"originalReportDigest":s.answers["reportDigest"],"actualOriginalArtifactRequestRetained":true,"actualIndependentResearchContentUnavailable":true,"externalEffectsAuthorized":false});s.phase="semantic-publication".into();s.blocker=Value::Null;true
+}
 pub(super) fn advance(s:&mut Interaction,grant:&Value,c:&AtomicBool)->R<()>{
  let objective=s.text.clone();let (original,scopes)=autonomous_goal_dialogue::actual_original_observations(s)?;let docs=s.evidence.explanatory_documents()?;
- if original.as_array().is_none_or(Vec::is_empty)&&docs.as_array().is_none_or(Vec::is_empty){s.pending=None;s.phase="done".into();s.blocker=Value::Null;s.answers=json!({"status":"source-research-unresolved","actualCurrentOriginalSourceScopeUnavailable":true});return Ok(());}
+ if original.as_array().is_none_or(Vec::is_empty)&&docs.as_array().is_none_or(Vec::is_empty){s.pending=None;s.phase="done".into();s.blocker=Value::Null;s.answers=json!({"status":"source-research-unresolved","actualCurrentOriginalSourceScopeUnavailable":true});unresolved_focused_publication(s);return Ok(());}
  let contract=source_requested_operation::cached_current_contract(s).cloned().unwrap_or_else(||s.objective_analysis["sourceObligationContract"].clone());
  let mut q=json!({"objective":objective,"objectiveSource":s.source,"objectiveLanguage":s.language,"sourceObservations":original,"sourceScopes":scopes,"originalExplanatoryDocuments":docs,"originalRequestContract":contract,
     "catalog":s.integration_catalog,"projectCompetenceCatalog":s.project_competence_catalog,"resumableDocumentConceptAcquisition":true,"externalEffectsAuthorized":false,"grant":grant});
@@ -418,7 +424,7 @@ pub(super) fn advance(s:&mut Interaction,grant:&Value,c:&AtomicBool)->R<()>{
     s.blocker=result["blocker"].clone();s.answers=json!({"status":"source-research-evidence-acquisition-running","actualOriginalObjectiveSource":s.source,"externalEffectsAuthorized":false});return Ok(());
  }
  s.pending=None;
- if result["state"]!="source-synthesis-original-evidence-reviewed"{s.answers=json!({"status":"source-research-unresolved","actualNativeSourceSynthesisReceipt":result,"externalEffectsAuthorized":false});s.phase="done".into();s.blocker=Value::Null;return Ok(());}
+ if result["state"]!="source-synthesis-original-evidence-reviewed"{s.answers=json!({"status":"source-research-unresolved","actualNativeSourceSynthesisReceipt":result,"externalEffectsAuthorized":false});s.phase="done".into();s.blocker=Value::Null;unresolved_focused_publication(s);return Ok(());}
  let mut body=result["body"].clone();let mut roots=decode::<BTreeSet<String>>(&result["actualOriginalSourceRoots"],"actual original source research roots")?;
  let mut remainder=grant.clone();remainder["work"]=json!(grant["work"].as_u64().unwrap_or(0).saturating_sub(used));
  let relation=if remainder["work"].as_u64().unwrap_or(0)>0{match project_relational_knowledge_dialogue::evaluate(s,&objective,&original,&scopes,&remainder,c){Ok(v)=>v,Err(e)if e.starts_with("E_RESOURCE")=>Value::Null,Err(e)=>return Err(e)}}else{Value::Null};

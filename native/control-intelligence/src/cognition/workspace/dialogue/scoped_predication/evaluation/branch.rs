@@ -49,6 +49,28 @@ impl AssumptionContext{
   let mut out=vec![];for(i,a)in assumptions.iter().enumerate(){if let Some((projected,witness))=learned_role_projection::match_fact(a,f,&self.rows[i]){if exact_polarity_replacement(&f.atom,&projected){out.push(json!({"actualOriginalAssumptionOrdinal":i,"actualOriginalAssumption":a,"actualQualifiedCounterfactualSourceRoleProjection":witness}));}}}out
  }
 }
+/// A ground demand keeps the exact native scope and can recognize an
+/// independently derived proposition expressed using a different learned
+/// lexical relation. The proof is a local inference edge, not a new base
+/// fact; its actual native parent remains visible to ancestry qualification.
+#[derive(Clone,Default,Serialize,Deserialize)]
+pub(in crate::cognition::workspace::dialogue) struct DerivedRoleDemand{agenda:learned_role_projection::Agenda}
+impl DerivedRoleDemand{
+ pub(in crate::cognition::workspace::dialogue) fn complete(&self)->bool{self.agenda.complete}
+ pub(in crate::cognition::workspace::dialogue) fn has_projection_candidates(&self)->bool{self.agenda.has_candidates()}
+ pub(in crate::cognition::workspace::dialogue) fn advance(&mut self,s:&Interaction,q:&Atom,grant:&Value,c:&AtomicBool)->Result<(u64,Value),String>{learned_role_projection::advance(s,q,&mut self.agenda,grant,c)}
+ pub(in crate::cognition::workspace::dialogue) fn replay_exact(&self,q:&Atom,actual:&Fact)->Option<(Atom,Value)>{
+  if !self.complete()||q.validate(true).is_err()||actual.atom.validate(true).is_err(){return None;}
+  let (projected,witness)=learned_role_projection::match_fact(q,actual,&self.agenda)?;
+  // Unlike ordinary existential/description entailment, a rule edge
+  // must be a complete exact ground counterpart of the original demand.
+  let(_,roles,_)=atom_fields(q)?;
+  if !roles.iter().all(|r|identity_operand(&r["operand"])){return None;}
+  let conclusion=if canonical_key(&projected)==canonical_key(&actual.atom){q.clone()}
+   else if exact_polarity_replacement(&actual.atom,&projected){q.opposite()}else{return None;};
+  if canonical_key(&conclusion)==canonical_key(&actual.atom){return None;}Some((conclusion,witness))
+ }
+}
 fn row<'a>(s:&'a Interaction,assumptions:&[Atom],extra:&[Value],index:usize)->Result<Option<(Cow<'a,Fact>,Value)>,String>{
  if index<assumptions.len(){let atom=&assumptions[index];if atom.predicate!=PREDICATE||atom.validate(true).is_err(){return Ok(None);}let id=digest("control.scoped-branch-local-assumption",&json!([s.source,index,atom]))?;return Ok(Some((Cow::Owned(local_fact(atom,id,s.source.clone())),json!({"actualOriginalBranchAssumption":atom,"actualAssumptionOrdinal":index,"hypotheticalOnly":true}))));}
  let index=index-assumptions.len();if index<extra.len(){let proof=&extra[index];let Ok(atom)=decode::<Atom>(&proof["actualScopedConditionalConclusion"],"actual scoped conditional conclusion")else{return Ok(None);};if atom.predicate!=PREDICATE||atom.validate(true).is_err(){return Ok(None);}let id=digest("control.scoped-branch-local-deduced-premise",&json!([s.source,index,proof]))?;return Ok(Some((Cow::Owned(local_fact(&atom,id,s.source.clone())),json!({"actualOriginalScopedConditionalInference":proof,"hypotheticalOnly":true}))));}
