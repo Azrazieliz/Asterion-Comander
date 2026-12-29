@@ -5,6 +5,9 @@ use super::{digest,source_projection};
 use serde_json::{json,Value};use std::collections::BTreeSet;
 #[path="repository_structured_result_contracts.rs"]mod structured_result;
 #[path="repository_owned_callable_requirement.rs"]mod owned_callable;
+#[path="original_requirement_relational_witness.rs"]mod relational_witness;
+/// Original typed conditions supply the semantics, not candidate predictions.
+pub(super) fn construct_condition_witness<F>(shape:&Value,conditions:&[Value],negate:Option<usize>,seed:u64,base:Value,make:F,b:&mut super::transfer_learning::Budget,c:&std::sync::atomic::AtomicBool)->Result<Option<Value>,String>where F:Fn(&Value,u64)->Option<Value>{relational_witness::construct(shape,conditions,negate,seed,base,make,b,c)}
 #[derive(Clone,Debug)]
 struct Token{word:String,start:usize,end:usize,quoted:Option<String>,structured_literal:Option<Value>}
 fn tokens(text:&str)->Vec<Token>{

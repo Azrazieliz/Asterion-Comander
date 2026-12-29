@@ -53,17 +53,8 @@ fn source_requirements(objective:&str,source_docs:&[original_documentation::Docu
  }
  Ok(RequirementSet{by_port,receipt:json!({"derivedRequirements":mapped,"ambiguousOriginalRequirementRoles":ambiguous,"unresolvedOriginalIntent":unresolved,"originalTextRewritten":false,"roleBindingIsSemanticHypothesis":true,"independentUnderstandingOfAllOriginalIntentEstablished":false}),explicit_objective_rules})
 }
-fn at_path<'a>(x:&'a Value,path:&Value)->Option<&'a Value>{let mut a=x;for key in path.as_array()?{a=a.get(key.as_str()?)?;}Some(a)}
-fn assign_path(x:&mut Value,path:&Value,value:Option<Value>)->Option<()>{let (last,parents)=path.as_array()?.split_last()?;let mut a=x;for key in parents{a=a.get_mut(key.as_str()?)?;}let key=last.as_str()?;let fields=a.as_object_mut()?;if let Some(v)=value{fields.insert(key.into(),v);}else{fields.remove(key);}Some(())}
-fn witness_projection(projection:&Value,rule:&Value,seed:usize)->Option<Value>{let shape=&projection["shape"];let mut x=generated(shape,seed,0)?;let conditions=rule["contract"]["conditions"].as_array()?;
- // Exact typed relations are solved by assigning boundary-adjacent values
- // to the original input paths; recheck every relation after assignment.
- for _ in 0..conditions.len().max(1){for row in conditions{if meaning::condition_covers(row,&x){continue;}let path=&row["path"];let op=row["operator"].as_str()?;if op=="absent"{assign_path(&mut x,path,None)?;continue;}
-  let wanted=if let Some(expr)=row.get("valueExpression"){at_path(&x,&expr["path"])?.clone()}else{row.get("value").cloned().unwrap_or(Value::Null)};
-  let next=match op{"eq"=>wanted,"ne"=>match wanted{Value::Bool(v)=>json!(!v),Value::String(v)=>json!(format!("{v}{seed}")),Value::Number(v)=>json!(v.as_i64()?.checked_add(1)?),_=>return None},"gt"=>json!(wanted.as_i64()?.checked_add(1)?),"lt"=>json!(wanted.as_i64()?.checked_sub(1)?),"le"|"ge"=>wanted,_=>return None};assign_path(&mut x,path,Some(next))?;}}
- if meaning::covers(rule,&x)&&source_projection::matches(projection,&x).ok()?{Some(x)}else{None}
-}
-fn witness(p:&Port,rule:&Value,seed:usize)->Option<Value>{witness_projection(&p.signature["inputProjection"],rule,seed)}
+fn witness_projection(projection:&Value,rule:&Value,seed:usize,b:&mut Budget,c:&AtomicBool)->Result<Option<Value>,String>{let shape=&projection["shape"];let Some(x)=generated(shape,seed,0)else{return Ok(None);};let Some(conditions)=rule["contract"]["conditions"].as_array()else{return Ok(None);};let result=meaning::construct_condition_witness(shape,conditions,None,seed as u64,x,|t,i|generated(t,i as usize,0),b,c)?;match result{Some(v)if source_projection::matches(projection,&v)?=>Ok(Some(v)),_=>Ok(None)}}
+fn witness(p:&Port,rule:&Value,seed:usize,b:&mut Budget,c:&AtomicBool)->Result<Option<Value>,String>{witness_projection(&p.signature["inputProjection"],rule,seed,b,c)}
 // A documentary equation can depend on another original source-owned
 // callable. Resolve by the exact linked identity, not merely its spelling.
 // If independent original documentation defines that helper's result, use
@@ -101,11 +92,16 @@ fn expectation(rules:&[Value],input:&Value,ports:&BTreeMap<String,Port>,known:&B
  Ok(found.map(|v|(v,ids)))
 }
 
-fn samples(p:&Port,rules:&[Value],seed:usize,max:usize)->Vec<Value>{let shape=&p.signature["inputProjection"]["shape"];let mut seen=BTreeSet::new();let mut out=vec![];let mut add=|x:Value|{if out.len()<max&&seen.insert(x.to_string()){out.push(x);}};
- if let Some(domain)=finite_domain(shape,32){for x in domain{add(x);}}
- for i in seed..seed+32{for rule in rules{
-  if let Some(x)=witness(p,rule,i){add(x.clone());for shaped in meaning::structured_witnesses(rule,&x){if source_projection::matches(&p.signature["inputProjection"],&shaped).ok()==Some(true)&&meaning::covers(rule,&shaped){add(shaped);}}}
- }if let Some(x)=generated(shape,i,0){for rule in rules{for shaped in meaning::structured_witnesses(rule,&x){if source_projection::matches(&p.signature["inputProjection"],&shaped).ok()==Some(true)&&meaning::covers(rule,&shaped){add(shaped);}}}add(x);}}out}
+fn samples(p:&Port,rules:&[Value],seed:usize,max:usize,b:&mut Budget,c:&AtomicBool)->Result<Vec<Value>,String>{
+ let shape=&p.signature["inputProjection"]["shape"];let mut seen=BTreeSet::new();let mut out=vec![];
+ fn add(x:Value,max:usize,seen:&mut BTreeSet<String>,out:&mut Vec<Value>){if out.len()<max&&seen.insert(x.to_string()){out.push(x);}}
+ // Ground each distinct original rule before spending the remaining sample
+ // budget on ordinary typed boundaries. Avoid solving discarded witnesses.
+ for i in seed..seed.saturating_add(32){for rule in rules{if out.len()>=max{return Ok(out);}if let Some(x)=witness(p,rule,i,b,c)?{add(x.clone(),max,&mut seen,&mut out);for shaped in meaning::structured_witnesses(rule,&x){if source_projection::matches(&p.signature["inputProjection"],&shaped)?&&meaning::covers(rule,&shaped){add(shaped,max,&mut seen,&mut out);}}}}
+  if i==seed{if let Some(domain)=finite_domain(shape,32){for x in domain{add(x,max,&mut seen,&mut out);}}}if out.len()>=max{return Ok(out);}
+  if let Some(x)=generated(shape,i,0){for rule in rules{for shaped in meaning::structured_witnesses(rule,&x){if source_projection::matches(&p.signature["inputProjection"],&shaped)?&&meaning::covers(rule,&shaped){add(shaped,max,&mut seen,&mut out);}}}add(x,max,&mut seen,&mut out);}
+ }Ok(out)
+}
 /// Source-only original semantic requirement mapping, independent of all
 /// executable import/VM support. The exact source declaration catalogue
 /// represents typed hypotheses, never observed behavior.
@@ -156,7 +152,7 @@ fn static_original_case_plan(targets:&[(source_port_inventory::Declaration,Value
    // derived from the exact declared shape, not application family examples.
    for seed in [i,i.saturating_add(1),i.saturating_add(7),i.saturating_add(15)]{
     b.spend(1,1)?;
-    if let Some(x)=witness_projection(projection,rule,seed){generated_inputs.push(x.clone());generated_inputs.extend(meaning::structured_witnesses(rule,&x));}
+    if let Some(x)=witness_projection(projection,rule,seed,b,c)?{generated_inputs.push(x.clone());generated_inputs.extend(meaning::structured_witnesses(rule,&x));}
     if let Some(x)=generated(shape,seed,0){generated_inputs.push(x);}
    }
    let mut resolved=false;
@@ -222,7 +218,7 @@ pub(in super::super) fn try_run(q:&Value,c:&AtomicBool)->Result<Option<Value>,St
   Some((declaration.clone(),signature,rules.clone()))
  }).collect::<Vec<_>>();
  let mut cases=vec![];let mut used=BTreeSet::new();let mut coverage=BTreeSet::<String>::new();let mut unknown=vec![];let mut fitted=0;
- for(n,p)in &ports{let empty=vec![];let rules=req.by_port.get(n).unwrap_or(&empty);for input in samples(p,rules,0,48){
+ for(n,p)in &ports{let empty=vec![];let rules=req.by_port.get(n).unwrap_or(&empty);for input in samples(p,rules,0,48,&mut b,c)?{
    if rules.iter().any(|r|r["contract"].get("expectedSourceException").is_some()&&meaning::covers(r,&input)){continue;}
    let mut helper_evidence=vec![];let mut active=BTreeSet::from([n.clone()]);if let Some((want,ids))=expectation(rules,&input,&ports,&requirement_ports,&req.by_port,&mut active,&mut helper_evidence,&mut b,c)?{for id in &ids{if let Some(s)=id.as_str(){coverage.insert(s.into());}}let reference=json!({"actualOriginalDocumentaryContractIds":ids,"actualOriginalDocumentarySourceRequirements":req.receipt["derivedRequirements"].as_array().into_iter().flatten().filter(|r|r["publicPort"].as_str()==Some(n.as_str())&&ids.iter().any(|id|id==&r["rule"]["id"])).collect::<Vec<_>>(),"actualOriginalExpectedContractValue":want,"actualOriginalHelperEvidence":helper_evidence,"actualIndependentReferenceExecutionEstablished":false,"actualOriginalDocumentationDerivedFitHypothesis":true});add_case(&mut cases,&mut used,n,&input,&want,"native-derived-original-objective-or-documentation-contract",&reference,p,&mut b,c)?;fitted+=1;}
    else if let Some(before)=observe(p,&input,&mut b,c)?{unknown.push((n.clone(),input,before));}
@@ -266,7 +262,7 @@ pub(in super::super) fn try_run(q:&Value,c:&AtomicBool)->Result<Option<Value>,St
  let Some(frozen)=frozen else{return Ok(Some(result));};
  let mut documentary_replay=vec![];let mut authored_replay=vec![];let mut downstream_changes=vec![];let mut all=unexercised.is_empty();let mut disjoint_authored=0;
  for(n,p)in &ports{let updated=&frozen.next[n];let empty=vec![];let rules=req.by_port.get(n).unwrap_or(&empty);
-  for input in samples(p,rules,101,48){if rules.iter().any(|r|r["contract"].get("expectedSourceException").is_some()&&meaning::covers(r,&input)){continue;}if used.contains(&(n.clone(),input.to_string())){continue;}let mut helper_evidence=vec![];let mut active=BTreeSet::from([n.clone()]);if let Some((want,ids))=expectation(rules,&input,&ports,&requirement_ports,&req.by_port,&mut active,&mut helper_evidence,&mut b,c)?{let actual=observe(updated,&input,&mut b,c)?;let matched=actual.as_ref()==Some(&want);all&=matched;documentary_replay.push(json!({"port":n,"input":input,"expected":want,"candidate":actual,"matched":matched,"contractIds":ids,"actualOriginalHelperEvidence":helper_evidence,"independentlyAuthoredEvaluation":false}));}}
+  for input in samples(p,rules,101,48,&mut b,c)?{if rules.iter().any(|r|r["contract"].get("expectedSourceException").is_some()&&meaning::covers(r,&input)){continue;}if used.contains(&(n.clone(),input.to_string())){continue;}let mut helper_evidence=vec![];let mut active=BTreeSet::from([n.clone()]);if let Some((want,ids))=expectation(rules,&input,&ports,&requirement_ports,&req.by_port,&mut active,&mut helper_evidence,&mut b,c)?{let actual=observe(updated,&input,&mut b,c)?;let matched=actual.as_ref()==Some(&want);all&=matched;documentary_replay.push(json!({"port":n,"input":input,"expected":want,"candidate":actual,"matched":matched,"contractIds":ids,"actualOriginalHelperEvidence":helper_evidence,"independentlyAuthoredEvaluation":false}));}}
   // Only here, after the source candidate digest is frozen, extract actual
   // separately authored original assertion expectations.
   for row in authored::discover(s,&p.entry,&p.binding,m/4,c)?.0{let ev=&row["evidence"];let input=&ev["input"];let want=&ev["expected"]["value"];let actual=observe(updated,input,&mut b,c)?;let matched=actual.as_ref()==Some(want);all&=matched;let disjoint=!used.contains(&(n.clone(),input.to_string()));if disjoint{disjoint_authored+=1;}
