@@ -37,6 +37,19 @@ fn patch_span(row:&Value)->Option<(usize,usize,&str)>{
  let before=row["before"].as_str().or_else(||row["actualOriginalSourceBodyBefore"].as_str())?;
  Some((usize::try_from(a).ok()?,usize::try_from(z).ok()?,before))
 }
+/// Source-only independent caller-order repairs may cover several unrelated
+/// original clients. A reviewed failure cone can authorize considering its
+/// own exact patch without importing unrelated original-client changes. First
+/// replay every immutable source patch to prove the full original candidate
+/// pre/postimage; then materialize only the intersecting disjoint patches.
+fn independent_localized_patches(proposal:&Value,path:&str,before:&str,after:&str,localization:&Value)->Result<Option<(String,Vec<Value>,Vec<Value>,Vec<Value>)>,String>{
+ if proposal["schema"]!="asterion.control.original-static-object-lifecycle-order-repair/1"||proposal["actualSourceTransaction"]["actualIndependentOriginalPatchGroups"]!=true{return Ok(None);}
+ let patches=exact_patches(proposal,path);if patches.is_empty(){return Err("E_INTEGRITY: independent original caller-order source patches missing".into());}
+ let mut rows=Vec::new();for patch in patches{let(a,z,expected)=patch_span(patch).ok_or("E_INTEGRITY: exact independent original caller-order patch span")?;let replacement=patch["after"].as_str().ok_or("E_INTEGRITY: exact independent original caller-order replacement")?;if before.get(a..z)!=Some(expected){return Err("E_INTEGRITY: exact original caller-order preimage changed".into());}let hits=role_hits(localization,path,a,z);rows.push((a,z,replacement,hits,patch));}
+ rows.sort_by_key(|r|std::cmp::Reverse(r.0));let mut full=before.to_owned();let mut edge=before.len();for(a,z,replacement,_,_)in &rows{if *z>edge||*a>*z{return Err("E_INTEGRITY: overlapping independent caller-order source patches".into());}full.replace_range(*a..*z,replacement);edge=*a;}if full!=after{return Err("E_INTEGRITY: exact original caller-order source patches do not reconstruct sealed candidate".into());}
+ let mut localized=before.to_owned();let mut touches=Vec::new();let mut patch_rows=Vec::new();let mut omitted=Vec::new();for(a,z,replacement,hits,patch)in rows{let row=json!({"startByte":a,"endByte":z,"exactBeforeSha256":adapter::sha(&before[a..z]),"actualIntersectingReviewedFailureSourceRoles":hits,"actualOriginalIndependentLocalObjectOrderProof":patch["actualOriginalIndependentLocalObjectOrderProof"]});if hits.is_empty(){omitted.push(row);}else{localized.replace_range(a..z,replacement);touches.extend(hits);patch_rows.push(row);}}
+ Ok(Some((localized,touches,patch_rows,omitted)))
+}
 pub(super) fn propose(body:&Value,checks:&[Value],original:&Value,index:&Value,localization:&Value,files:&BTreeMap<String,String>,b:&mut Budget,c:&AtomicBool)->Result<Value,String>{
  let has_failure=checks.iter().any(|r|r["actualWorkerObservationPresent"]==true&&r["matched"]!=true)||localization["actualRuntimeDiagnosticSourceCones"].as_array().is_some_and(|r|!r.is_empty());
  if !has_failure{return Ok(json!({"actualOriginalRuntimeArchitectureSourceRepairAlternatives":[],"actualOriginalNoReviewedFailureEvidence":true}));}
@@ -45,14 +58,15 @@ pub(super) fn propose(body:&Value,checks:&[Value],original:&Value,index:&Value,l
  if original_source.iter().any(|(path,source)|files.get(path)!=Some(source)){return Err("E_INTEGRITY: original source architecture and reviewed worker bytes differ".into());}
  let architecture=super::super::super::repository_investigation::static_goal(original,index,&nonempty(body,"originalObjective")?,&json!({"memoryBytes":budget}),true,b,c)?;
  let mut candidates=Vec::new();let mut unresolved=Vec::new();let mut known=BTreeSet::new();
- for kind in ["actualOriginalStaticDocumentaryConstructionAlternative","actualOriginalRequirementGraphConstructionAlternative","actualOriginalStaticContractCountermodelRepairAlternative","actualOriginalRustTypedDependencyRepairAlternative","actualOriginalStaticJointSourceConstructionAlternative"]{
+ for kind in ["actualOriginalStaticDocumentaryConstructionAlternative","actualOriginalRequirementGraphConstructionAlternative","actualOriginalStaticContractCountermodelRepairAlternative","actualOriginalRustTypedDependencyRepairAlternative","actualOriginalObjectLifecycleOrderRepairAlternative","actualOriginalStaticJointSourceConstructionAlternative"]{
   if c.load(Ordering::Acquire){return Err("E_CANCELLED: reviewed runtime original architecture repair".into());}
   let proposal=&architecture[kind];if !proposal["candidateSnapshot"].is_object(){continue;}b.spend(1,1)?;
   let candidate=inventory(&proposal["candidateSnapshot"])?;
   if candidate.keys().ne(original_source.keys()){unresolved.push(json!({"actualOriginalStaticArchitectureAlternative":kind,"actualOriginalSourceInventoryChangeRequiresSeparateReview":true}));continue;}
-  let mut revised=files.clone();let mut transaction=vec![];let mut related=vec![];let mut unsupported=vec![];
+  let mut revised=files.clone();let mut transaction=vec![];let mut related=vec![];let mut unsupported=vec![];let mut omitted_independent=vec![];
   for(path,after) in &candidate{
    let before=&original_source[path];if before==after{continue;}if !production(path){unsupported.push(json!({"path":path,"actualOriginalNonproductionSourcePreserved":true}));continue;}
+   if let Some((localized,hits,patch_rows,omitted))=independent_localized_patches(proposal,path,before,after,localization)?{omitted_independent.extend(omitted.into_iter().map(|r|json!({"path":path,"actualUnlocalizedSourcePatchPreserved":r})));if localized==*before{continue;}related.extend(hits);transaction.push(json!({"path":path,"beforeSource":before,"beforeSha256":adapter::sha(before),"afterSource":localized,"afterSha256":adapter::sha(&localized),"actualOriginalArchitecturePatchLocalization":patch_rows,"actualOnlyReviewedFailureConeIndependentSourcePatchesMaterialized":true}));revised.insert(path.clone(),localized);continue;}
    let exact=exact_patches(proposal,path);
    let mut touches=vec![];let mut patch_rows=vec![];
    if exact.is_empty(){let(a,z)=extent(before,after);touches.extend(role_hits(localization,path,a,z));patch_rows.push(json!({"startByte":a,"endByte":z,"actualExactChangedSourceEnvelope":true,"actualOriginalIndividualPatchExtentsUnavailable":true}));}
@@ -64,7 +78,7 @@ pub(super) fn propose(body:&Value,checks:&[Value],original:&Value,index:&Value,l
   let manifest=adapter::manifest(&revised);if !known.insert(json!(manifest).to_string()){continue;}
   let frozen=digest("control.reviewed-runtime-original-architecture-source-candidate",&json!({"originalManifest":adapter::manifest(files),"candidateManifest":manifest,"originalObjective":body["originalObjectiveSha256"],"mechanism":kind}))?;
   let mut proof=proposal.clone();if let Some(row)=proof.as_object_mut(){row.remove("candidateSnapshot");}
-  candidates.push(json!({"schema":"asterion.control.reviewed-runtime-original-architecture-source-repair/1","candidateSourceManifest":manifest,"candidateSourceFiles":adapter::pack(&revised),"frozenCandidateDigest":frozen,"actualOriginalSourceTransaction":transaction,"actualOriginalSourceArchitectureMechanism":kind,"actualIndependentlyDerivedOriginalArchitectureCandidate":proof,"actualOriginalReviewedFailureRoleIntersection":related,"actualObservedExpectedOutputsUsedToAuthorAlgorithm":false,"actualOriginalSourceManifestAndUnchangedFilesPreserved":true,"actualNativeInterpreterExecutionRequired":false,"candidateNotYetCompiledOrExecuted":true,"actualIndependentOriginalBehaviorEstablished":false,"freshIndependentOriginalBehaviorAssessmentRequired":true,"requiresSeparateExistingOwnerWorkerReview":true,"productionActivationAuthorized":false,"externalEffectsAuthorized":false,"publicationAuthorized":false}));
+  candidates.push(json!({"schema":"asterion.control.reviewed-runtime-original-architecture-source-repair/1","candidateSourceManifest":manifest,"candidateSourceFiles":adapter::pack(&revised),"frozenCandidateDigest":frozen,"actualOriginalSourceTransaction":transaction,"actualOriginalSourceArchitectureMechanism":kind,"actualIndependentlyDerivedOriginalArchitectureCandidate":proof,"actualOriginalReviewedFailureRoleIntersection":related,"actualIndependentUnlocalizedSourcePatchesPreserved":omitted_independent,"actualObservedExpectedOutputsUsedToAuthorAlgorithm":false,"actualOriginalSourceManifestAndUnchangedFilesPreserved":true,"actualNativeInterpreterExecutionRequired":false,"candidateNotYetCompiledOrExecuted":true,"actualIndependentOriginalBehaviorEstablished":false,"freshIndependentOriginalBehaviorAssessmentRequired":true,"requiresSeparateExistingOwnerWorkerReview":true,"productionActivationAuthorized":false,"externalEffectsAuthorized":false,"publicationAuthorized":false}));
  }
  let result=json!({"actualOriginalRuntimeArchitectureSourceRepairAlternatives":candidates,"actualUnresolvedOriginalArchitectureSourceReviewAlternatives":unresolved,"actualOriginalArchitectureRequirementGraph":architecture["originalRequirementIntelligenceGraph"],"actualOriginalReviewedWorkerObservationsUsedForLocalizationOnly":true,"actualOriginalNativeInterpreterRequired":false,"actualIndependentOriginalBehaviorEstablished":false});b.memory(&result)?;Ok(result)
 }

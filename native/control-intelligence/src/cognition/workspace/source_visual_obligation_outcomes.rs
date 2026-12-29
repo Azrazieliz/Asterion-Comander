@@ -95,18 +95,51 @@ fn query_matches(o:&Obligation,row:&Value)->(bool,bool){
  (proof["actualOriginalNativeReferenceBindings"].as_object().is_some_and(|x|!x.is_empty())||proof["actualInheritedOriginalQueryRelationPredicate"]==true||proof["actualInheritedExactNativeQueryNoNewPredicate"]==true);
  (derived,false)
 }
+/// Revalidate the identity join actually used by each complete conjunctive
+/// tuple, retaining original atom operands and distinct source occurrences.
+fn role_join_witnesses(scene:&Value,proof:&Value,witnesses:&[Value],live:&BTreeSet<String>)->Option<Vec<Value>>{
+ let mut out=vec![];let world=&proof["actualConditionalSceneInterpretationId"];
+ for w in witnesses{
+    let p=&w["actualOriginalSourceProof"];let Some(map)=p["actualCurrentSourceRoleJoinCanonicalKeys"].as_object()else{continue;};
+    if p["actualOriginalSourceAtomRetainedAcrossRoleJoin"]!=w["actualConditionalBoundSourceAtom"]{return None;}
+    let groups=p["actualExactCurrentSourceRoleJoinWitnesses"].as_array()?;
+    for (from,to) in map{
+        let to=to.as_str()?;if identity(scene,from,live).is_none()||identity(scene,to,live).is_none(){return None;}
+        let group=groups.iter().find(|g|g["actualCurrentSourceJoinWorld"]==*world&&g["actualCanonicalSourceJoinOccurrence"]==to&&g["actualSourceOccurrenceIds"].as_array().is_some_and(|ids|ids.iter().any(|id|id==from)&&ids.iter().any(|id|id==to)))?;
+        let valid=match group["actualOriginalSourceRoleJoinKind"].as_str(){
+            Some("exact-same-source-projection")=>group["actualExactSameProjectionNotPhysicalObjectIdentity"]==true&&group["actualCompletePairwiseOriginalSourceProjectionJoinWitnesses"].as_array().is_some_and(|a|!a.is_empty())&&scene["occurrences"][from]["scope"]==scene["occurrences"][to]["scope"],
+            Some("conditional-cross-source-role-correspondence")=>group["actualCrossSourceRoleJoinNotProjectionEqualityOrSharedCoordinateScope"]==true&&group["physicalObjectIdentityEstablished"]==false&&group["actualCompletePairwiseOriginalCrossSourceRoleCorrespondenceWitnesses"].as_array().is_some_and(|a|!a.is_empty()&&a.iter().all(|w|w["actualExactCurrentIdentifierAndContextRevalidated"]==true&&w["actualOriginalSourceRoleCorrespondenceRelationId"].as_str().is_some_and(|id|relation(scene,id)))),
+            _=>false
+        };
+        if !valid{return None;}if !out.contains(group){out.push(group.clone());}
+    }
+ }
+ Some(out)
+}
 fn tuples(scene:&Value,row:&Value,live:&BTreeSet<String>,work:&mut u64,memory:&mut u64,c:&AtomicBool)->Result<(Vec<Value>,BTreeSet<String>,bool,bool),String>{
- let mut out=vec![];let mut selected=BTreeSet::new();let mut seen=BTreeSet::new();let mut complete=true;let mut conflict=false;
+ let mut out=Vec::<Value>::new();let mut selected=BTreeSet::new();let mut seen=BTreeMap::<String,usize>::new();let mut complete=true;let mut conflict=false;
  let queries=atom_set(&row["actualNativeQueryAtoms"]);
  for p in row["actualSourceBindingProofAlternatives"].as_array().into_iter().flatten(){if c.load(Ordering::Acquire){return Err("E_CANCELLED: native source obligation binding outcomes".into());}if *work==0{complete=false;break;}*work-=1;
   let witnesses=p["actualOriginalJointSourceAtomWitnesses"].as_array().map(Vec::as_slice).unwrap_or(&[]);let reported=atom_set(&json!(witnesses.iter().map(|w|&w["actualNativeQueryAtom"]).collect::<Vec<_>>()));
   if queries.is_none()||queries!=reported||witnesses.iter().any(|w|!w["actualConditionalBoundSourceAtom"].is_object()||!w["actualOriginalSourceProof"].is_object()){complete=false;continue;}
+  let Some(identity_joins)=role_join_witnesses(scene,p,witnesses,live)else{complete=false;continue;};
   let constants=&p["actualConsistentOriginalConstantSourceBindings"];let mentions=&p["actualOriginalConstantSourceMentionBindings"];let vars=p["actualJointSourceVariableBindings"].as_array().map(Vec::as_slice).unwrap_or(&[]);let bindings=vars.iter().filter_map(|v|Some((v["actualNativeVariable"].as_str()?.to_owned(),v.get("actualSourceBinding")?.clone()))).collect::<BTreeMap<_,_>>();if bindings.len()!=vars.len(){complete=false;continue;}
   let mut roles=BTreeSet::new();collect_values(scene,constants,&mut roles);collect_values(scene,mentions,&mut roles);for v in bindings.values(){collect_values(scene,v,&mut roles);}for w in witnesses{collect_values(scene,&w["actualConditionalBoundSourceAtom"]["arguments"],&mut roles);}
   let identities=roles.iter().filter_map(|id|identity(scene,id,live)).collect::<Vec<_>>();if identities.len()!=roles.len()||roles.is_empty(){complete=false;continue;}
   let opposing=p["actualOpposingSourceRelationWitnesses"].as_array().is_some_and(|x|!x.is_empty());conflict|=opposing;let world=p["actualConditionalSceneInterpretationId"].clone();let domains=p["actualCompatibleSourceReferenceInterpretationIds"].clone();
-  let key=digest(&json!([constants,mentions,bindings,world,domains]));if !seen.insert(key.clone()){continue;}
-  let tuple=json!({"actualOriginalCompatibleSourceBindingTupleId":key,"constantSourceBindings":constants,"originalConstantSourceMentionBindings":mentions,"variableSourceBindings":bindings,"conditionalSceneInterpretationId":world,"compatibleSourceReferenceInterpretationIds":domains,"canonicalSourceOccurrenceIds":roles,"canonicalSourceOccurrenceIdentities":identities,"actualOriginalSourceBindingProofDigest":digest(p),"actualCompleteOriginalNativeQueryAtomWitnessDigests":witnesses.iter().map(digest).collect::<Vec<_>>(),"actualOpposingOriginalSourceEvidenceRetained":opposing,"actualJointBindingNotMarginalReferentCrossProduct":true});let cost=crate::cognition::engineering::resident_bytes(&tuple)?.saturating_mul(2);if cost>*memory{complete=false;break;}*memory-=cost;selected.extend(roles);out.push(tuple);
+  let key=digest(&json!([constants,mentions,bindings,world,domains]));
+  let route=json!({"actualOriginalSourceBindingProofDigest":digest(p),"actualOriginalRouteSourceOccurrenceIds":roles,"actualCompleteOriginalNativeQueryAtomWitnessDigests":witnesses.iter().map(digest).collect::<Vec<_>>(),"actualOriginalRouteSourceRoleIdentityJoinWitnesses":identity_joins,"actualOpposingOriginalSourceEvidenceRetained":opposing});
+  if let Some(i)=seen.get(&key).copied(){
+      let t=&mut out[i];
+      if t["actualIndependentOriginalSourceBindingProofRoutes"].as_array().is_some_and(|r|r.contains(&route)){continue;}
+      let cost=crate::cognition::engineering::resident_bytes(&json!([&route,&identities]))?.saturating_mul(2);if cost>*memory{complete=false;break;}*memory-=cost;
+      if let Some(r)=t["actualIndependentOriginalSourceBindingProofRoutes"].as_array_mut(){r.push(route);}
+      let mut all=t["canonicalSourceOccurrenceIds"].as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_owned).collect::<BTreeSet<_>>();all.extend(roles.clone());t["canonicalSourceOccurrenceIds"]=json!(all);
+      if let Some(r)=t["canonicalSourceOccurrenceIdentities"].as_array_mut(){for v in identities{if !r.contains(&v){r.push(v);}}}
+      if let Some(r)=t["actualOriginalCurrentWorldRoleIdentityJoinWitnesses"].as_array_mut(){for v in identity_joins{if !r.contains(&v){r.push(v);}}}
+      if opposing{t["actualOpposingOriginalSourceEvidenceRetained"]=true.into();}selected.extend(roles);continue;
+  }
+  let tuple=json!({"actualOriginalCompatibleSourceBindingTupleId":key,"constantSourceBindings":constants,"originalConstantSourceMentionBindings":mentions,"variableSourceBindings":bindings,"conditionalSceneInterpretationId":world,"compatibleSourceReferenceInterpretationIds":domains,"canonicalSourceOccurrenceIds":roles,"canonicalSourceOccurrenceIdentities":identities,"actualOriginalSourceBindingProofDigest":digest(p),"actualIndependentOriginalSourceBindingProofRoutes":[route],"actualOriginalCurrentWorldRoleIdentityJoinWitnesses":identity_joins,"actualSourceRoleJoinCanonicalKeyNotNewObservationOrPhysicalObject":true,"actualCompleteOriginalNativeQueryAtomWitnessDigests":witnesses.iter().map(digest).collect::<Vec<_>>(),"actualOpposingOriginalSourceEvidenceRetained":opposing,"actualJointBindingNotMarginalReferentCrossProduct":true});let cost=crate::cognition::engineering::resident_bytes(&tuple)?.saturating_mul(2);if cost>*memory{complete=false;break;}*memory-=cost;selected.extend(roles);seen.insert(key,out.len());out.push(tuple);
  }
  if row["actualDeferredSourceBindingProofPresentations"].as_u64().unwrap_or(0)>0{complete=false;}Ok((out,selected,complete,conflict))
 }
@@ -116,6 +149,80 @@ fn count_complete(row:&Value)->bool{
 }
 fn common_supported(row:&Value)->bool{
  let proof=&row["actualIndependentlyQualifiedCommonNativeSourceProof"];let receipt=&proof["actualCommonSourceProofAnswer"];receipt["schema"]=="asterion.control.ordinary-source-rule-dialogue/1"&&receipt["actualIndependentConditionalSourceAnswers"].as_array().is_some_and(|rows|!rows.is_empty()&&rows.iter().any(|p|p["actualCompleteConditionalSourceRuleProofs"].as_array().is_some_and(|r|!r.is_empty()&&r.iter().all(|w|w["sourceSupport"]=="conditionally-supported"))))
+}
+fn current_world_ids(scene:&Value)->BTreeSet<String>{
+ let mut ids=scene["actualJointSceneInference"]["actualCompetingWholeSceneInterpretations"].as_array().into_iter().flatten().filter_map(|w|w["conditionalSceneInterpretationId"].as_str()).map(str::to_owned).collect::<BTreeSet<_>>();
+ if ids.is_empty(){ids.insert("measured-source-only".into());}ids
+}
+fn tuple_worlds(t:&Value,worlds:&BTreeSet<String>)->BTreeSet<String>{
+ let mut out=worlds.clone();if let Some(w)=t["conditionalSceneInterpretationId"].as_str(){out.retain(|v|v==w);}
+ if let Some(refs)=t["compatibleSourceReferenceInterpretationIds"].as_array(){out.retain(|w|refs.iter().any(|r|r==w));}out
+}
+fn tuple_value_key(t:&Value)->String{digest(&json!([t["constantSourceBindings"],t["originalConstantSourceMentionBindings"],t["variableSourceBindings"]]))}
+/// Identical complete answers in every independently retained source world
+/// remain meaningful even if unrelated contextual alternatives differ.
+fn complete_world_binding_agreement(tuples:&[Value],worlds:&BTreeSet<String>)->bool{
+ if tuples.is_empty(){return false;}
+ let mut by_world=worlds.iter().map(|w|(w.clone(),BTreeSet::<String>::new())).collect::<BTreeMap<_,_>>();
+ for t in tuples{let key=tuple_value_key(t);for w in tuple_worlds(t,worlds){if let Some(v)=by_world.get_mut(&w){v.insert(key.clone());}}}
+ let Some(first)=by_world.values().next()else{return false;};!first.is_empty()&&by_world.values().all(|v|v==first)
+}
+fn original_mention_assignments(t:&Value,s:&Interaction)->Option<BTreeMap<String,Value>>{
+ let mut bindings=BTreeMap::new();for m in t["originalConstantSourceMentionBindings"].as_array().into_iter().flatten(){
+    let original=&m["actualOriginalNativeSourceMention"];if original["identity_qualified"]!=true{continue;}
+    let Some((a,b))=span(&original["source_span"])else{continue;};
+    let raw=s.text.get(a..b)?;let role=original["source_role"].as_str()?;
+    let id=m["actualOriginalSourceOccurrenceId"].as_str()?;
+    // Only the same exact current original grammatical mention is shared.
+    // Repeated labels and local variable names never create cross-clause
+    // identity requirements by themselves.
+    let key=digest(&json!([s.source,a,b,sha(raw),role]));
+    if bindings.get(&key).is_some_and(|x|x!=id){return None;}bindings.insert(key,json!(id));
+ }Some(bindings)
+}
+/// Joint original-objective coverage must be realizable in a coherent
+/// source interpretation, not just independently fulfillable clauses
+/// whose proof worlds or exact reference assignments disagree.
+fn coherent_objective_assignments(s:&Interaction,scene:&Value,rows:&[Value],work:&mut u64,memory:&mut u64,c:&AtomicBool)->Result<Value,String>{
+ let worlds=current_world_ids(scene);let mut constrained=vec![];let mut occurrence_frequency=BTreeMap::<String,usize>::new();let mut deferred=false;
+ for row in rows.iter().filter(|r|r["state"]=="fulfilled"){
+    let Some(tuples)=row["compatibleBindingTuples"].as_array().filter(|r|!r.is_empty())else{continue;};
+    let mut options=vec![];let mut keys=BTreeSet::<String>::new();
+    for t in tuples{
+        if c.load(Ordering::Acquire){return Err("E_CANCELLED: coherent original source objective assignments".into());}if *work==0{deferred=true;break;}*work-=1;
+        let Some(binding)=original_mention_assignments(t,s)else{deferred=true;continue;};let compatible=tuple_worlds(t,&worlds);
+        if compatible.is_empty(){continue;}
+        keys.extend(binding.keys().cloned());
+        options.push((t["actualOriginalCompatibleSourceBindingTupleId"].clone(),compatible,binding));
+    }
+    for k in keys{*occurrence_frequency.entry(k).or_default()+=1;}
+    constrained.push((row["obligationId"].clone(),options));
+ }
+ let shared=occurrence_frequency.into_iter().filter(|(_,count)|*count>1).map(|(key,_)|key).collect::<BTreeSet<_>>();
+ if constrained.is_empty()&&!deferred{return Ok(json!({"actualOriginalObjectiveCompatibleSourceAssignments":[],"actualOriginalFulfilledObligationWorldAndReferenceConstraints":0,"actualOriginalSharedExactMentionConstraintCount":0,"actualCompleteOriginalObjectiveSourceAssignmentSearch":true,"actualCompatibleWholeOriginalObjectiveSourceAssignmentExists":true,"actualNoAdditionalJointTupleConstraintsAcquired":true,"actualIndependentlyQualifiedSourceObligationsNotInterchangeable":true}));}
+ let mut assignments=vec![];
+ for world in worlds{
+    if *work==0{deferred=true;break;}
+    // State is only the exact shared mention assignment and one retained
+    // witness route for that coherent assignment. Local bindings are kept
+    // in the original per-obligation proofs rather than multiplied here.
+    let mut states=BTreeMap::<String,(BTreeMap<String,Value>,Vec<Value>)>::from([(String::new(),(BTreeMap::new(),vec![]))]);let mut valid=true;
+    for (obligation,options) in &constrained{
+        let mut next=BTreeMap::<String,(BTreeMap<String,Value>,Vec<Value>)>::new();
+        'alternatives:for (_, (binding,route)) in &states{for (tuple,compatible,mention) in options{
+            if c.load(Ordering::Acquire){return Err("E_CANCELLED: coherent original objective source proof join".into());}if *work==0{deferred=true;break 'alternatives;}*work-=1;
+            if !compatible.contains(&world){continue;}
+            let mut merged=binding.clone();let mut conflict=false;for(k,v)in mention.iter().filter(|(k,_)|shared.contains(*k)){if merged.get(k).is_some_and(|x|x!=v){conflict=true;break;}merged.insert(k.clone(),v.clone());}if conflict{continue;}
+            let signature=digest(&json!(merged));if next.contains_key(&signature){continue;}
+            let mut proof=route.clone();proof.push(json!({"actualOriginalObligationId":obligation,"actualCompatibleOriginalJointSourceBindingTupleId":tuple}));
+            let cost=crate::cognition::engineering::resident_bytes(&json!([&merged,&proof]))?.saturating_mul(2);if cost>*memory{deferred=true;break 'alternatives;}*memory-=cost;
+            next.insert(signature,(merged,proof));
+        }}
+        if next.is_empty(){valid=false;break;}states=next;
+    }
+    if valid{for (_, (binding,route)) in states{assignments.push(json!({"actualCommonConditionalSourceWorld":world,"actualSharedExactOriginalMentionAssignments":binding,"actualCompatibleOriginalObligationProofRoutes":route,"actualSeparateSourceEvidenceNotPhysicalWorldTruth":true}));}}
+ }
+ Ok(json!({"actualOriginalObjectiveCompatibleSourceAssignments":assignments,"actualOriginalFulfilledObligationWorldAndReferenceConstraints":constrained.len(),"actualOriginalSharedExactMentionConstraintCount":shared.len(),"actualCompleteOriginalObjectiveSourceAssignmentSearch":!deferred,"actualCompatibleWholeOriginalObjectiveSourceAssignmentExists":!assignments.is_empty(),"actualIndependentlyQualifiedSourceObligationsNotInterchangeable":true}))
 }
 pub(super) fn build(s:&Interaction,scene:&Value,reading:&Value,grant:&Value,c:&AtomicBool)->Result<Value,String>{
  let reqs=obligations(s,reading);let rows=reading["actualIndependentSourceObligationAnswers"].as_array().map(Vec::as_slice).unwrap_or(&[]);let live=s.evidence.roots().map(str::to_owned).collect::<BTreeSet<_>>();let mut work=grant["work"].as_u64().unwrap_or(10000)/6;let mut memory=grant["memoryBytes"].as_u64().unwrap_or(64<<20)/12;let count=reqs.len();let mut out=Vec::new();
@@ -140,16 +247,16 @@ pub(super) fn build(s:&Interaction,scene:&Value,reading:&Value,grant:&Value,c:&A
   }
   let identities=occ.iter().filter_map(|v|identity(scene,v,&live)).collect::<Vec<_>>();let identity_complete=identities.len()==occ.len();let world_alts=tuple_rows.iter().map(|t|digest(&t["conditionalSceneInterpretationId"])).collect::<BTreeSet<_>>();let reference_alts=tuple_rows.iter().map(|t|digest(&t["compatibleSourceReferenceInterpretationIds"])).collect::<BTreeSet<_>>();
   let joint=&scene["actualJointSceneInference"];let domain_complete=tuple_rows.iter().all(|t|t["conditionalSceneInterpretationId"].is_null()&&t["compatibleSourceReferenceInterpretationIds"].is_null())||joint["exactBestForAdmittedSourceFactors"]==true&&joint["allAlternativeDomainsIndependentlyExcludedAndSolved"]==true&&joint["actualAlternativeInterpretationsDeferredFromPresentation"].as_u64()==Some(0);
-  let exact_source_query_answer=exact_query_fulfilled&&domain_complete&&scene["actualOriginalSourceSceneResourceProjectionIncomplete"]!=true&&world_alts.len()<=1&&reference_alts.len()<=1&&!tuple_rows.is_empty()&&identity_complete&&!disputed&&!resource;
+  let world_binding_agreement=domain_complete&&complete_world_binding_agreement(&tuple_rows,&current_world_ids(scene));let exact_source_query_answer=exact_query_fulfilled&&domain_complete&&scene["actualOriginalSourceSceneResourceProjectionIncomplete"]!=true&&world_binding_agreement&&!tuple_rows.is_empty()&&identity_complete&&!disputed&&!resource;
   let operation_fulfilled=o.kind=="native-source-operation"&&!o.operations.is_empty()&&o.operations.is_subset(&qualified_operations)&&identity_complete&&!occ.is_empty()&&!disputed&&!resource;
   let state=if o.unrecognized&&contextually_recovered&&!disputed{"conditional"}else if o.parse_deferred&&o.unrecognized{"deferred"}else if o.unrecognized||o.negative{"unresolved"}else if disputed{"conflicting"}else if exact_source_query_answer||operation_fulfilled{"fulfilled"}else if conditional{"conditional"}else if resource{"deferred"}else{"unresolved"};
-  let mut row=json!({"obligationId":id,"originalSpan":[o.span.0,o.span.1],"originalClause":raw,"originalClauseSha256":sha(raw),"nativeMeaningDigest":digest(&o.meaning),"originalObligationKind":o.kind,"originalRequestedNativeOperationIds":o.operations,"state":state,"canonicalSourceOccurrenceIds":occ,"canonicalSourceRelationIds":rel,"canonicalSourceOccurrenceIdentities":identities,"compatibleBindingTuples":tuple_rows,"originalEvidenceDigests":evidence,"proofRowIndices":indices,"actualOriginalSourceRoleBindingSearchResourceDeferred":resource||o.parse_deferred,"actualProvisionalSourceInterpretationEvidenceRetained":provisional,"actualOriginalSourceClauseMeaningRecognized":!o.unrecognized,"actualOriginalSourceScopeRecoveredThroughExactPriorJointReference":contextually_recovered,"actualOriginalNegativeDirectiveRetained":o.negative,"actualSourceScopedRequestOutcomeNotPhysicalWorldTruth":true});
+  let mut row=json!({"obligationId":id,"originalSpan":[o.span.0,o.span.1],"originalClause":raw,"originalClauseSha256":sha(raw),"nativeMeaningDigest":digest(&o.meaning),"originalObligationKind":o.kind,"originalRequestedNativeOperationIds":o.operations,"state":state,"canonicalSourceOccurrenceIds":occ,"canonicalSourceRelationIds":rel,"canonicalSourceOccurrenceIdentities":identities,"compatibleBindingTuples":tuple_rows,"originalEvidenceDigests":evidence,"proofRowIndices":indices,"actualOriginalSourceRoleBindingSearchResourceDeferred":resource||o.parse_deferred,"actualProvisionalSourceInterpretationEvidenceRetained":provisional,"actualOriginalSourceClauseMeaningRecognized":!o.unrecognized,"actualOriginalSourceScopeRecoveredThroughExactPriorJointReference":contextually_recovered,"actualOriginalNegativeDirectiveRetained":o.negative,"actualCompleteCurrentSourceWorldRequestedBindingAgreement":world_binding_agreement,"actualRetainedConditionalSourceWorldAlternatives":world_alts.len(),"actualRetainedSourceReferenceScopeAlternatives":reference_alts.len(),"actualSourceScopedRequestOutcomeNotPhysicalWorldTruth":true});
   let cost=crate::cognition::engineering::resident_bytes(&row)?.saturating_mul(2);if cost>memory{
    row["state"]=json!(if disputed{"conflicting"}else{"deferred"});row["canonicalSourceOccurrenceIdentities"]=json!([]);row["compatibleBindingTuples"]=json!([]);row["actualOriginalSourceOutcomePresentationResourceDeferred"]=true.into();
   }else{memory-=cost;}row["originalObligationOrdinal"]=json!(ordinal);out.push(row);
  }
- let complete_source_admission=scene["actualOrdinarySharedPerceptualSourceAcquisition"]["actualSourceGraphNotAdmittedOrInsufficient"]!=true&&scene["actualOriginalSourceSceneResourceProjectionIncomplete"]!=true;let all=count>0&&out.len()==count&&out.iter().all(|r|r["state"]=="fulfilled")&&complete_source_admission;let states=out.iter().fold(BTreeMap::<String,usize>::new(),|mut m,r|{*m.entry(r["state"].as_str().unwrap_or("unresolved").into()).or_default()+=1;m});
- Ok(json!({"schema":VERSION,"actualOriginalObjectiveSource":s.source,"actualOriginalObjectiveSha256":sha(&s.text),"actualOriginalSourceObligationOutcomes":out,"actualOriginalSourceOutcomeStateCounts":states,"actualAllOriginalSourceObligationsFulfilled":all,"actualOriginalSourceAdmissionSufficientForFullObjective":complete_source_admission,"actualOriginalSourceRequestCoverageNotRawObserverRowCount":true,"physicalWorldIdentityCausationOrTruthEstablished":false,"externalEffectsAuthorized":false}))
+ let complete_source_admission=scene["actualOrdinarySharedPerceptualSourceAcquisition"]["actualSourceGraphNotAdmittedOrInsufficient"]!=true&&scene["actualOriginalSourceSceneResourceProjectionIncomplete"]!=true;let coherent=coherent_objective_assignments(s,scene,&out,&mut work,&mut memory,c)?;let all=count>0&&out.len()==count&&out.iter().all(|r|r["state"]=="fulfilled")&&complete_source_admission&&coherent["actualCompleteOriginalObjectiveSourceAssignmentSearch"]==true&&coherent["actualCompatibleWholeOriginalObjectiveSourceAssignmentExists"]==true;let states=out.iter().fold(BTreeMap::<String,usize>::new(),|mut m,r|{*m.entry(r["state"].as_str().unwrap_or("unresolved").into()).or_default()+=1;m});
+ Ok(json!({"schema":VERSION,"actualOriginalObjectiveSource":s.source,"actualOriginalObjectiveSha256":sha(&s.text),"actualOriginalSourceObligationOutcomes":out,"actualOriginalSourceOutcomeStateCounts":states,"actualAllOriginalSourceObligationsFulfilled":all,"actualCoherentWholeOriginalObjectiveSourceBindingAgreement":coherent,"actualOriginalSourceAdmissionSufficientForFullObjective":complete_source_admission,"actualOriginalSourceRequestCoverageNotRawObserverRowCount":true,"physicalWorldIdentityCausationOrTruthEstablished":false,"externalEffectsAuthorized":false}))
 }
 
 /// The learning/history signal is the independently fulfilled original
