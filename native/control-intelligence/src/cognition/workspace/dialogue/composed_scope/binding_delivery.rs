@@ -26,14 +26,14 @@ fn binding_values(atoms:&[Atom],answer:&Value)->Result<(Vec<Value>,Vec<Value>,bo
 }
 fn collect(expression:&Expr,proof:&Value,assumptions:&[Atom],reading:usize,path:&mut Vec<usize>,out:&mut Vec<Value>)->Result<(),String>{
  match expression{
-  Expr::BindingQuery{atoms,act,excluded,source_surface,..}=>{
+  Expr::BindingQuery{atoms,act,excluded,source_surface,evidence}=>{
    let expected=json!({"act":act,"atoms":atoms,"excludedBinding":excluded});let answer=&proof["actualNativeJoinedAnswer"];let receipt=&answer["actualReadOnlyLocalSourceQueryProof"];
    let mut expected_world=expected.clone();expected_world["schema"]=json!("asterion.control.contextual-native-original-query/1");
    let qualified=proof["kind"]=="binding-query"&&proof["actualOriginalAnswerQuery"]==expected&&proof["actualOriginalAssumptions"]==json!(assumptions)&&!assumptions.is_empty()&&answer["closureComplete"]==true&&answer["hypotheticalOnly"]==true&&answer["sourceTruthIndependentlyEstablished"]==false&&receipt["actualOriginalNativeQueryScope"]==expected_world&&receipt["actualOriginalAssumptions"]==json!(assumptions)&&receipt["actualAllQualifiedProofJoinsReevaluated"]==true&&receipt["worldFactsAsserted"]==false;
    let (values,conflicts,replayed)=binding_values(atoms,answer)?;
    let count=answer["aggregate"]["count"].as_u64();let count_verified=if act=="count-query"{count.is_some_and(|n|n==values.len()as u64&&conflicts.is_empty())}else{count.is_none()};
    let complete=qualified&&replayed&&(act!="count-query"||count_verified||answer["status"]!="supported");
-   out.push(json!({"originalReadingOrdinal":reading,"originalScopePath":path,"actualOriginalQuerySourceSurface":source_surface,"actualOriginalQuery":expected,"actualOriginalAssumptions":assumptions,"actualDistinctSupportedBindingTuples":values,"actualDistinctConflictingBindingTuples":conflicts,"actualVerifiedCount":if complete&&count_verified{count}else{None},"actualNativeStatus":if complete{answer["status"].clone()}else{json!("unknown")},"actualExactWitnessProjectionReplayed":complete,"actualRequestedTupleScopeEstablished":complete,"actualOpenWorldKnownMatchesOnly":true,"hypotheticalOnly":true,"worldFactsAsserted":false}));
+   out.push(json!({"originalReadingOrdinal":reading,"originalScopePath":path,"actualOriginalQuerySourceSurface":source_surface,"actualOriginalQueryClauseRoot":evidence["actualProjectedSourceClauseRoot"],"actualOriginalQuery":expected,"actualOriginalAssumptions":assumptions,"actualDistinctSupportedBindingTuples":values,"actualDistinctConflictingBindingTuples":conflicts,"actualVerifiedCount":if complete&&count_verified{count}else{None},"actualNativeStatus":if complete{answer["status"].clone()}else{json!("unknown")},"actualExactWitnessProjectionReplayed":complete,"actualRequestedTupleScopeEstablished":complete,"actualOpenWorldKnownMatchesOnly":true,"hypotheticalOnly":true,"worldFactsAsserted":false}));
   },
   Expr::Given{then,..}=>{
    let branches=proof["branches"].as_array().map(Vec::as_slice).unwrap_or(&[]);
@@ -65,7 +65,7 @@ pub(super) fn compose(s:&Interaction,expressions:&[Expr],proof_rows:&[Value])->R
  for row in &scopes{let a=decode::<Vec<Atom>>(&row["actualOriginalAssumptions"],"present exact conditional assumptions").unwrap_or_default();let raw=a.iter().map(assumption).collect::<Vec<_>>().join("; ");let q=row["actualOriginalQuerySourceSurface"].as_str().unwrap_or("");
   let mut body=if raw.is_empty(){format!("\n{unresolved}")}else{format!("\n{under} {raw}: “{}”.",q.trim_end_matches(['?','？','.']))};
   if row["actualRequestedTupleScopeEstablished"]==true{let values=tuples(&row["actualDistinctSupportedBindingTuples"]);let conflicting=tuples(&row["actualDistinctConflictingBindingTuples"]);if !values.is_empty(){body.push_str(&format!(" {results}: {values}."));}else if conflicting.is_empty(){body.push(' ');body.push_str(none);}if !conflicting.is_empty(){body.push_str(&format!(" {conflict}: {conflicting}."));}if let Some(n)=row["actualVerifiedCount"].as_u64(){body.push_str(&format!(" {count_label}: {n}."));}}
-  else if !raw.is_empty(){body.push(' ');body.push_str(unresolved);}text.push_str(&body);displayed.push(json!({"actualOriginalScopePath":row["originalScopePath"],"actualOriginalReadingOrdinal":row["originalReadingOrdinal"],"actualDeliveredText":body,"actualCanonicalBindingTuples":row["actualDistinctSupportedBindingTuples"],"actualConflictingBindingTuples":row["actualDistinctConflictingBindingTuples"]}));
+  else if !raw.is_empty(){body.push(' ');body.push_str(unresolved);}text.push_str(&body);displayed.push(json!({"actualOriginalScopePath":row["originalScopePath"],"actualOriginalReadingOrdinal":row["originalReadingOrdinal"],"actualOriginalQueryClauseRoot":row["actualOriginalQueryClauseRoot"],"actualDeliveredText":body,"actualDeliveredTextSha256":asterion_store::persistence::hash(body.as_bytes()),"actualCanonicalBindingTuples":row["actualDistinctSupportedBindingTuples"],"actualConflictingBindingTuples":row["actualDistinctConflictingBindingTuples"]}));
  }
  text.push('\n');text.push_str(ending);Ok((text,json!({"actualOriginalConditionalBindingScopes":scopes,"actualIndependentConditionalScopeSurfaces":displayed,"actualAllOriginalAnswerScopesDelivered":true,"actualAllOriginalBindingWitnessProjectionsReplayed":complete,"actualBindingOutcomeInvariantAcrossContexts":invariant,"actualEveryOriginalConditionalAnswerValueEstablished":established_values,"actualSurfaceLanguage":lang,"actualAssumptionCanonicalStructuralFallback":true,"actualNoCrossScopeBindingMerge":true,"hypotheticalOnly":true,"worldFactsAsserted":false,"externalEffectsAuthorized":false}),complete))
 }
@@ -100,10 +100,45 @@ fn replay_query_scopes(s:&Interaction,expr:&Expr,proof:&Value,assumptions:&[Atom
   _=>Ok(false)
  }
 }
+fn source_clause_roles(expr:&Expr,guard:bool,roles:&mut BTreeMap<u64,BTreeSet<&'static str>>){match expr{
+ Expr::BindingQuery{evidence,..}=>{if let Some(root)=evidence["actualProjectedSourceClauseRoot"].as_u64(){roles.entry(root).or_default().insert("requested-conditional-answer");}},
+ Expr::Ground{evidence,..}=>if guard{if let Some(root)=evidence["actualProjectedSourceClauseRoot"].as_u64(){roles.entry(root).or_default().insert("hypothetical-condition-context");}},
+ Expr::Given{guard:condition,then,..}=>{source_clause_roles(condition,true,roles);source_clause_roles(then,guard,roles);},
+ Expr::All{children,..}|Expr::Any{children,..}|Expr::Unresolved{children,..}=>for child in children{source_clause_roles(child,guard,roles);},
+ Expr::Not{child,..}=>source_clause_roles(child,guard,roles),
+ _=>{}
+}}
+fn established_query_scope(row:&Value)->bool{row["actualRequestedTupleScopeEstablished"]==true&&row["actualNativeStatus"]=="supported"&&row["actualDistinctSupportedBindingTuples"].as_array().is_some_and(|v|!v.is_empty())&&row["actualDistinctConflictingBindingTuples"].as_array().is_some_and(Vec::is_empty)&&(row["actualOriginalQuery"]["act"]!="count-query"||row["actualVerifiedCount"].is_u64())}
+fn scope_coverage(s:&Interaction,expressions:&[Expr],proof_rows:&[Value],delivery:&Value,text:&str)->Result<Vec<Value>,String>{
+ let scopes=delivery["actualOriginalConditionalBindingScopes"].as_array().map(Vec::as_slice).unwrap_or(&[]);let surfaces=delivery["actualIndependentConditionalScopeSurfaces"].as_array().map(Vec::as_slice).unwrap_or(&[]);
+ let mut alternatives=BTreeMap::<(String,String),Vec<Value>>::new();
+ for (i,(expr,proof))in expressions.iter().zip(proof_rows).enumerate(){let Some(contract)=contract(expr)else{return Ok(vec![]);};let mut covered=BTreeSet::new();if !source_scope(s,expr,contract,&mut covered){return Ok(vec![]);}let mut roles=BTreeMap::new();source_clause_roles(expr,false,&mut roles);
+  let all_this_reading=scopes.iter().filter(|r|r["originalReadingOrdinal"]==i).collect::<Vec<_>>();let reading_established=!all_this_reading.is_empty()&&all_this_reading.iter().all(|r|established_query_scope(r));
+  for (root,kinds)in roles{let Some(role)=kinds.iter().next().copied().filter(|_|kinds.len()==1)else{continue;};
+   let selected=all_this_reading.iter().copied().filter(|r|r["actualOriginalQueryClauseRoot"]==root).collect::<Vec<_>>();
+   let established=if role=="requested-conditional-answer"{!selected.is_empty()&&selected.iter().all(|r|established_query_scope(r))}else{reading_established};if !established{continue;}
+   let pin=digest("control.exact-conditional-binding-proven-clause",&json!([root,role,selected,proof]))?;
+   if let Some(mut item)=super::super::original_scope_coverage::coverage(s,contract,root,&covered,role,&pin)?{item["actualOriginalReadingOrdinal"]=json!(i);let Some(identity)=item["obligationId"].as_str()else{continue;};alternatives.entry((identity.to_owned(),role.to_owned())).or_default().push(item);}
+  }
+ }
+ let mut result=vec![];for((_,role),mut rows)in alternatives{let represented=rows.iter().filter_map(|r|r["actualOriginalReadingOrdinal"].as_u64()).collect::<BTreeSet<_>>();if represented.len()!=expressions.len(){continue;}let mut item=rows.remove(0);let Some(root)=item["clauseId"].as_u64()else{continue;};item["actualAlternativeSourceScopeProofs"]=json!(std::iter::once(item.clone()).chain(rows).collect::<Vec<_>>());item["actualEveryOriginalCompetingScopeReadingCovered"]=json!(true);
+  if role=="requested-conditional-answer"{
+   let delivered=surfaces.iter().filter(|r|r["actualOriginalQueryClauseRoot"]==root).filter_map(|r|{let value=r["actualDeliveredText"].as_str()?;if value.trim().is_empty()||r["actualDeliveredTextSha256"]!=asterion_store::persistence::hash(value.as_bytes())||!text.contains(value){return None;}Some(value)}).collect::<Vec<_>>();
+   let combined=delivered.join("");let expected=scopes.iter().filter(|r|r["actualOriginalQueryClauseRoot"]==root).count();if delivered.len()==expected&&!combined.is_empty(){
+    // The full table may interleave other interrogatives. Only claim a
+    // contiguous isolated response surface when these exact scope lines
+    // occur together. Otherwise retain each independently bound line.
+    item["actualScopeDeliverySurfaces"]=json!(delivered.iter().map(|t|json!({"actualScopeDeliveryText":t,"actualScopeDeliverySha256":asterion_store::persistence::hash(t.as_bytes())})).collect::<Vec<_>>());
+    if text.contains(&combined){item["actualScopeDeliveryText"]=json!(combined);item["actualScopeDeliverySha256"]=json!(asterion_store::persistence::hash(combined.as_bytes()));}
+   }
+  }result.push(item);
+ }Ok(result)
+}
 pub(super) fn validate_result(s:&Interaction,grant:&Value,c:&AtomicBool)->Result<Option<Value>,String>{
  if s.meaning["act"]!="source-composed-scope-query"||s.meaning["actualConditionalBindingProjection"]!=true||s.meaning["originalUtteranceSource"]!=s.source||s.meaning["actualSourceSemanticScopeComplete"]!=true||s.answers["actualCompleteSourceConditionalBindingTable"]!=true||s.answers["closureComplete"]!=true||s.answers["worldFactsAsserted"]!=false||s.answers["externalEffectsAuthorized"]!=false{return Ok(None);}
  let expressions=decode::<Vec<Expr>>(&s.meaning["actualOriginalScopes"],"original conditional answer scopes")?;let Some(rows)=s.answers["actualScopeReadings"].as_array()else{return Ok(None);};if expressions.is_empty()||expressions.len()!=rows.len(){return Ok(None);}let mut work=grant["work"].as_u64().unwrap_or(0);
  for(expr,row)in expressions.iter().zip(rows){let Some(contract)=contract(expr)else{return Ok(None);};if contract["originalObjective"]!=s.text||contract["originalSha256"]!=asterion_store::persistence::hash(s.text.as_bytes())||row["actualOriginalScope"]!=json!(expr)||!qualified_conditional_binding_scope(expr,false){return Ok(None);}let expected=contract["sourceTokens"].as_array().into_iter().flatten().filter_map(|r|r["tokenId"].as_u64()).collect::<BTreeSet<_>>();let mut covered=BTreeSet::new();if expected.is_empty()||!source_scope(s,expr,contract,&mut covered)||covered!=expected||!replay_query_scopes(s,expr,&row["actualIndependentScopeProof"],&[],grant,&mut work,c)?{return Ok(None);}}
  let (text,delivery,complete)=compose(s,&expressions,rows)?;if !complete||delivery!=s.answers["actualNativeConditionalBindingDelivery"]||!s.responses.iter().any(|r|r["text"]==text&&r["basis"]=="actual-composed-source-conditional-binding-proof"){return Ok(None);}
- Ok(Some(json!({"schema":"asterion.control.validated-conditional-binding-delivery/1","actualOriginalSource":s.source,"actualOriginalSourceTextSha256":asterion_store::persistence::hash(s.text.as_bytes()),"actualOriginalSourceOffset":s.source_text_origin_offset,"actualKnowledgeRevision":s.knowledge.revision,"actualOriginalScopeDigest":digest("control.exact-conditional-binding-scopes",&s.meaning["actualOriginalScopes"])?,"actualOriginalSourceProofDigest":digest("control.exact-conditional-binding-proof-rows",&s.answers["actualScopeReadings"])?,"actualExactDeliveryText":text,"actualExactDeliverySha256":asterion_store::persistence::hash(text.as_bytes()),"actualAllOriginalAnswerScopesProvedAndDelivered":delivery["actualEveryOriginalConditionalAnswerValueEstablished"]==true,"actualAllOriginalConditionalProofComputationsAndSurfacesComplete":true,"actualAllConditionalSourceRootsAndNativeProofAncestryReplayed":true,"actualEveryOriginalConditionalBindingJoinIndependentlyReconstructed":true,"actualConditionalScopeNotWorldObservation":true,"worldFactsAsserted":false,"externalEffectsAuthorized":false})))
+ let coverage=scope_coverage(s,&expressions,rows,&delivery,&text)?;
+ Ok(Some(json!({"schema":"asterion.control.validated-conditional-binding-delivery/1","actualVerifiedOriginalObligationScopes":coverage,"actualOriginalSource":s.source,"actualOriginalSourceTextSha256":asterion_store::persistence::hash(s.text.as_bytes()),"actualOriginalSourceOffset":s.source_text_origin_offset,"actualKnowledgeRevision":s.knowledge.revision,"actualOriginalScopeDigest":digest("control.exact-conditional-binding-scopes",&s.meaning["actualOriginalScopes"])?,"actualOriginalSourceProofDigest":digest("control.exact-conditional-binding-proof-rows",&s.answers["actualScopeReadings"])?,"actualExactDeliveryText":text,"actualExactDeliverySha256":asterion_store::persistence::hash(text.as_bytes()),"actualAllOriginalAnswerScopesProvedAndDelivered":delivery["actualEveryOriginalConditionalAnswerValueEstablished"]==true,"actualAllOriginalConditionalProofComputationsAndSurfacesComplete":true,"actualAllConditionalSourceRootsAndNativeProofAncestryReplayed":true,"actualEveryOriginalConditionalBindingJoinIndependentlyReconstructed":true,"actualConditionalScopeNotWorldObservation":true,"worldFactsAsserted":false,"externalEffectsAuthorized":false})))
 }

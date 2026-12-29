@@ -520,6 +520,55 @@ fn common_conditional_certificate_valid(s:&Interaction)->bool{
 fn common_conditional_certificate_current(s:&Interaction)->bool{
  common_conditional_certificate_valid(s)&&s.answers["actualCommonOriginalProofContributions"]["native-conditional-binding"]["body"]["actualOriginalProofScopeComplete"]==true
 }
+// Scope certificates come from independently replayed producers, not from
+// their terminal status or an assertion that the whole response succeeded.
+#[derive(Clone)]
+struct CommonOriginalScope{row:Value,span:[usize;2],surface:String,pin:String,producer_digest:String}
+fn sealed_common_scopes(a:&Value,text:&str,source:&str,origin:u64,revision:&str,responses:&[Value])->Vec<CommonOriginalScope>{
+ let mut out=Vec::new();let joined=responses.iter().filter_map(|r|r["text"].as_str()).collect::<Vec<_>>().join("\n");
+ for kind in ["native-event-relation","native-conditional-binding"]{
+  let record=&a["actualCommonOriginalProofContributions"][kind];let body=&record["body"];let proof=&body["actualIndependentlyReplayedSourceProof"];
+  if body["schema"]!="asterion.control.common-original-source-result/1"||body["kind"]!=kind||body["actualOriginalOwnerSource"]!=source||body["actualOriginalObjectiveSha256"]!=sha(text)||body["actualOriginalSourceOffset"]!=origin||body["actualKnowledgeRevision"]!=revision||body["actualExternalEffectAuthorityChanged"]!=false||record["digest"].as_str()!=digest("control.common-original-source-result",body).ok().as_deref(){continue;}
+  for row in proof["actualVerifiedOriginalObligationScopes"].as_array().into_iter().flatten(){
+   let Some(span)=bounds(text,&row["originalSpan"])else{continue;};let Some(predicate)=bounds(text,&row["predicateSpan"])else{continue;};
+   let role=row["actualSourceProofCoverageRole"].as_str().unwrap_or("");
+   if !matches!((kind,role),("native-event-relation","requested-event-relation")|("native-conditional-binding","requested-conditional-answer"))||row["actualCompleteOriginalClauseScopeReplayed"]!=true||row["actualSourceContractObligationKind"]!="requested-outcome"||row["actualSourceContractObligationRequired"]!=true||row["actualOriginalOwnerSource"]!=source||row["actualOriginalObjectiveSha256"]!=sha(text)||row["actualOriginalSourceOffset"]!=origin||row["originalClauseSha256"]!=sha(&text[span[0]..span[1]])||row["actualExternalEffectAuthorityChanged"]!=false||predicate[0]<span[0]||predicate[1]>span[1]{continue;}
+   let surface=if let Some(surface)=row["actualScopeDeliveryText"].as_str().filter(|v|!v.trim().is_empty()&&joined.contains(v)){
+    if row["actualScopeDeliverySha256"]!=sha(surface){continue;}surface.to_owned()
+   }else{
+    // Several conditional branches may be delivered interleaved with
+    // independent requests. Retain their actual lines and only compose
+    // them from independently pinned original surfaces.
+    let Some(lines)=row["actualScopeDeliverySurfaces"].as_array().filter(|v|!v.is_empty())else{continue;};
+    let Some(lines)=lines.iter().map(|line|{let v=line["actualScopeDeliveryText"].as_str()?.trim_end_matches('\n');let original=line["actualScopeDeliveryText"].as_str()?;(!v.trim().is_empty()&&line["actualScopeDeliverySha256"]==sha(original)&&(joined.contains(original)||joined.contains(v))).then_some(v)}).collect::<Option<Vec<_>>>()else{continue;};lines.join("\n")
+   };
+   let Some(tokens)=row["actualCoveredSourceTokenSpans"].as_array().filter(|v|!v.is_empty())else{continue;};
+   if tokens.iter().any(|token|bounds(text,&token["originalSpan"]).and_then(|[x,y]|text.get(x..y))!=token["originalText"].as_str()){continue;}
+   let Some(id)=row["obligationId"].as_str()else{continue;};if digest("control.original-objective-obligation",&json!([source,sha(text),span,"requested-outcome",row["clauseId"],row["predicateSpan"]])).ok().as_deref()!=Some(id){continue;}
+   let Ok(producer_digest)=digest("control.combined-native-source-outcome-row",&json!([record["digest"],row]))else{continue;};
+   let Ok(pin)=digest("control.exact-delivered-common-original-source-scope",&json!([record["digest"],row,sha(&surface)]))else{continue;};
+   out.push(CommonOriginalScope{row:row.clone(),span,surface,pin,producer_digest});
+  }
+ }out
+}
+fn current_common_scopes(s:&Interaction)->Vec<CommonOriginalScope>{
+ let event=common_event_certificate_valid(s);let conditional=common_conditional_certificate_valid(s);
+ if !event&&!conditional{return vec![];}
+ sealed_common_scopes(&s.answers,&s.text,&s.source,s.source_text_origin_offset,&s.knowledge.revision,&s.responses).into_iter().filter(|v|match v.row["actualSourceProofCoverageRole"].as_str(){Some("requested-event-relation")=>event,Some("requested-conditional-answer")=>conditional,_=>false}).collect()
+}
+fn apply_common_scopes(e:&mut Executive,scopes:&[CommonOriginalScope])->Result<(),String>{
+ // A child has a separate structural contract. The executive's existing
+ // exact child-scope proof path handles it; never equate relative IDs.
+ if e.active_scope.is_some(){return Ok(());}
+ for scope in scopes{
+  let row=&scope.row;
+  for o in &mut e.obligations{
+   if !o.required||o.kind!="requested-outcome"||o.state=="conflicting"||o.original_span!=scope.span||row["obligationId"]!=o.id||row["originalClauseSha256"]!=o.original_clause_sha256||row["predicateSpan"]!=o.meaning["predicateSpan"]{continue;}
+   let pin=&row["actualSourceContractRowDigest"];let matched=if digest("control.exact-verified-source-contract-row",&o.meaning).ok().as_deref()==pin.as_str(){true}else{let mut original=o.meaning.clone();if let Some(obj)=original.as_object_mut(){obj.remove("independentStructuralReadings");}digest("control.exact-verified-source-contract-row",&original).ok().as_deref()==pin.as_str()};
+   if !matched{continue;}o.state="fulfilled".into();if !o.evidence_digests.contains(&scope.pin){o.evidence_digests.push(scope.pin.clone());}
+  }
+ }Ok(())
+}
 pub(super) fn prepare_terminal_native_proof(s:&mut Interaction,grant:&Value,c:&AtomicBool)->Result<(),String>{
  if s.phase!="done"{return Ok(());}
  let(kind,input,complete_field,text_field)=if s.meaning["act"]=="source-event-relation-query"{
@@ -976,13 +1025,13 @@ pub(super) fn outcome(s:&mut Interaction,answer:&str,processing:&str)->Result<Va
     ensure(s)?;refresh(s)?;
     let delivered=valid_original_delivery(s,answer)&&verified_semantic_plan_delivery(s,answer);let delivery_receipt_present=s.answers["actualOriginalNativeResponseDelivery"].is_object();let proof=local_proof_complete(s);let partial=actual_partial(&s.answers);let combined=combined_scope_proof_valid(s,answer);
     let a=&s.answers;
-    let factorized_scopes=if a["actualFactorizedJointAnswer"].is_object(){factorized_qualified_components(s).unwrap_or_default()}else{vec![]};
+    let factorized_scopes=if a["actualFactorizedJointAnswer"].is_object(){factorized_qualified_components(s).unwrap_or_default()}else{vec![]};let original_scopes=current_common_scopes(s);
     let source_evidence=substantive_evidence(a)||!factorized_scopes.is_empty()||super::formal_discourse::verified_analysis(s)||common_event_certificate_valid(s)||common_conditional_certificate_valid(s)||integration_dialogue::validated_integration_proposal(s)||super::source_document_authoring::verified_candidate(s);
     // A pure blocked diagnostic or generic uncertainty string is delivered
     // as such, not counted as a meaningful answer to the original objective.
     let surface_available=!answer.trim().is_empty()&&s.phase=="done"&&!s.meaning.is_null()&&a.as_object().is_some_and(|v|!v.is_empty());
     let useful=!answer.trim().is_empty()&&(proof||combined||source_evidence)&&s.phase!="deleted";
-    {let e=s.executive.as_mut().unwrap();let offset=e.active_scope.map_or(0,|scope|scope[0]);let _=apply_ledger(e,&s.answers,offset)?;apply_compound(e,&s.answers)?;apply_factorized_scopes(e,&s.meaning,&factorized_scopes)?;}
+    {let e=s.executive.as_mut().unwrap();let offset=e.active_scope.map_or(0,|scope|scope[0]);let _=apply_ledger(e,&s.answers,offset)?;apply_compound(e,&s.answers)?;apply_factorized_scopes(e,&s.meaning,&factorized_scopes)?;apply_common_scopes(e,&original_scopes)?;}
     let e=s.executive.as_mut().unwrap();
     let required=e.obligations.iter().filter(|o|o.required).count();
     // A proven single complete original operation retains its exact native
@@ -1102,9 +1151,16 @@ fn restore(s:&mut Interaction,mut root:Value){
 /// must not disappear, and its unsupported neighboring prose must not be
 /// treated as a proved answer to the new child scope.
 fn prior_scope_surfaces(s:&Interaction,root:&Value,children:&[Value])->(Vec<Value>,Vec<[usize;2]>){
-    let a=&root["answers"];let Some(l)=ledger(a).filter(|l|l["actualOriginalObjectiveSource"]==s.source&&l["actualOriginalObjectiveSha256"]==sha(&s.text))else{return (vec![],vec![]);};
-    let prior_rows=&a["actualNativeUnifiedSceneOrdinaryReasoning"]["actualIndependentSourceObligationAnswers"];
+    let a=&root["answers"];
     let mut surfaces=Vec::new();let mut undelivered=Vec::new();
+    let old_responses=root["responses"].as_array().map(Vec::as_slice).unwrap_or(&[]);
+    for scope in sealed_common_scopes(a,&s.text,&s.source,s.source_text_origin_offset,&s.knowledge.revision,old_responses){
+        let [start,end]=scope.span;if children.iter().any(|r|bounds(&s.text,&r["originalScope"]).is_some_and(|[x,y]|start<y&&x<end)){continue;}
+        if !s.executive.as_ref().is_some_and(|e|e.obligations.iter().any(|o|o.state=="fulfilled"&&o.original_span==scope.span&&o.evidence_digests.contains(&scope.pin))){continue;}
+        surfaces.push(json!({"originalText":&s.text[start..end],"sourceSpan":scope.span,"meaning":{"act":"source-qualified-scope","actualOriginalSourceRelativeEvidence":true},"answer":scope.surface,"answerReceipt":{"actualCommonVerifiedOriginalObligationScope":scope.row,"actualNativeScopeEvidenceDigest":scope.pin,"actualOriginalScopeAlreadyEvaluated":true},"answered":true,"state":"done","answerLanguage":root["language"],"actualOriginalScopeDeferred":false,"externalEffectsAuthorized":false}));
+    }
+    let Some(l)=ledger(a).filter(|l|l["actualOriginalObjectiveSource"]==s.source&&l["actualOriginalObjectiveSha256"]==sha(&s.text))else{return (surfaces,undelivered);};
+    let prior_rows=&a["actualNativeUnifiedSceneOrdinaryReasoning"]["actualIndependentSourceObligationAnswers"];
     for row in l["actualOriginalSourceObligationOutcomes"].as_array().into_iter().flatten(){
         if row["state"]!="fulfilled"||row["originalEvidenceDigests"].as_array().is_none_or(|v|v.is_empty()){continue;}
         let Some([start,end])=bounds(&s.text,&row["originalSpan"])else{continue;};let raw=&s.text[start..end];
@@ -1140,7 +1196,7 @@ pub(super) fn advance(s:&mut Interaction,grant:&Value,c:&AtomicBool)->Result<(),
     if consider_source_alternative(s,grant,candidate_proof)?{return Ok(());}
     let changed_by_combination=s.executive.as_ref().is_some_and(|e|!e.source_alternative_contributions.is_empty());
     settle_source_alternatives(s,candidate_proof)?;
-    let local_complete=if changed_by_combination{local_proof_complete(s)}else{candidate_proof};
+    let local_complete=if changed_by_combination{local_proof_complete(s)}else{candidate_proof};let original_scopes=current_common_scopes(s);if let Some(e)=s.executive.as_mut(){apply_common_scopes(e,&original_scopes)?;}
     let scoped_text=s.responses.iter().filter_map(|r|r["text"].as_str()).collect::<Vec<_>>().join("\n");
     let scoped_surface_complete=verified_semantic_plan_delivery(s,&scoped_text);
     let active=s.executive.as_ref().and_then(|e|e.active_scope);
@@ -1165,7 +1221,10 @@ pub(super) fn advance(s:&mut Interaction,grant:&Value,c:&AtomicBool)->Result<(),
         };
         s.text=root_text;s.source_text_origin_offset=root_offset;s.language=root_language;s.phase="done".into();s.pending=None;s.plan=Value::Null;s.capability_plans=Value::Null;s.blocker=Value::Null;
         let mut scopes=rows.iter().filter_map(|row|{let [a,b]=bounds(&s.text,&row["originalScope"])?;let original=s.text.get(a..b)?;let local=row["responses"].as_array().into_iter().flatten().filter_map(|r|r["text"].as_str()).collect::<Vec<_>>().join("\n");Some(json!({"originalText":original,"sourceSpan":[a,b],"meaning":row["meaning"],"answer":local,"answerReceipt":row["answers"],"answered":row["actualLocalProofComplete"],"state":row["processingPhase"],"answerLanguage":row["language"],"actualOriginalScopeDeferred":false,"externalEffectsAuthorized":false}))}).collect::<Vec<_>>();
-        let(prior_scopes,undelivered)=prior_scope_surfaces(s,&root,&rows);scopes.extend(prior_scopes);
+        let(prior_scopes,mut undelivered)=prior_scope_surfaces(s,&root,&rows);scopes.extend(prior_scopes);
+        if let Some(e)=s.executive.as_ref(){for o in e.obligations.iter().filter(|o|o.required&&o.state=="fulfilled"){
+            if !scopes.iter().any(|r|r["answered"]==true&&bounds(&s.text,&r["sourceSpan"]).is_some_and(|[a,b]|a<=o.original_span[0]&&o.original_span[1]<=b))&&!undelivered.contains(&o.original_span){undelivered.push(o.original_span);}
+        }}
         scopes.sort_by_key(|r|r["sourceSpan"][0].as_u64().unwrap_or(u64::MAX));
         let (mut text,mut communication)=dialogue::compose_evaluated_scopes(s,&scopes,grant,c)?;
         if text.trim().is_empty(){
@@ -1348,9 +1407,9 @@ fn consider_source_alternative(s:&mut Interaction,grant:&Value,candidate_proof:b
     if !matches!(s.phase.as_str(),"done"|"blocked")||(!read_alternative&&ledger(&s.answers).is_none())||!super::source_agenda::remaining(s){return Ok(false);}
     if matches!(s.blocker["kind"].as_str(),Some("resource"|"memory"|"renewable-work-grant"|"interrupted")){return Ok(false);}
     let a=s.executive.as_ref().and_then(|e|e.active_scope).map_or(0,|scope|scope[0]);
-    let factorized_scopes=if s.answers["actualFactorizedJointAnswer"].is_object(){factorized_qualified_components(s).unwrap_or_default()}else{vec![]};
+    let factorized_scopes=if s.answers["actualFactorizedJointAnswer"].is_object(){factorized_qualified_components(s).unwrap_or_default()}else{vec![]};let original_scopes=current_common_scopes(s);
     let e=s.executive.as_mut().unwrap();
-    apply_ledger(e,&s.answers,a)?;apply_compound(e,&s.answers)?;apply_factorized_scopes(e,&s.meaning,&factorized_scopes)?;
+    apply_ledger(e,&s.answers,a)?;apply_compound(e,&s.answers)?;apply_factorized_scopes(e,&s.meaning,&factorized_scopes)?;apply_common_scopes(e,&original_scopes)?;
     // A native mechanism may have proven its computation while another
     // requested scope or constraint remains unaddressed. Only a genuinely
     // single-scope proof or the exact already-covered objective may stop
@@ -1384,14 +1443,14 @@ fn consider_source_alternative(s:&mut Interaction,grant:&Value,candidate_proof:b
     Ok(true)
 }
 #[derive(Clone)]
-struct ScopeSurface{span:[usize;2],text:String,pins:BTreeSet<String>,producer_row_digest:String}
+struct ScopeSurface{span:[usize;2],text:String,pins:BTreeSet<String>,producer_row_digest:String,common_certificate:bool}
 /// Native source answers may contain several proof rows and an explanatory
 /// whole response. Isolate only exact qualified original role surfaces,
 /// never copy every sentence of a partial earlier candidate into a new one.
-fn exact_source_surfaces(a:&Value,text:&str,source:&str,responses:&[Value])->Vec<ScopeSurface>{
-    let Some(l)=ledger(a).filter(|l|l["actualOriginalObjectiveSource"]==source&&l["actualOriginalObjectiveSha256"]==sha(text))else{return vec![];};
-    let Some(outcomes)=l["actualOriginalSourceObligationOutcomes"].as_array()else{return vec![];};
-    let mut result=vec![];
+fn exact_source_surfaces(a:&Value,text:&str,source:&str,origin:u64,revision:&str,responses:&[Value])->Vec<ScopeSurface>{
+    let mut result=sealed_common_scopes(a,text,source,origin,revision,responses).into_iter().map(|r|ScopeSurface{span:r.span,text:r.surface,pins:[r.pin].into_iter().collect(),producer_row_digest:r.producer_digest,common_certificate:true}).collect::<Vec<_>>();
+    let Some(l)=ledger(a).filter(|l|l["actualOriginalObjectiveSource"]==source&&l["actualOriginalObjectiveSha256"]==sha(text))else{return result;};
+    let Some(outcomes)=l["actualOriginalSourceObligationOutcomes"].as_array()else{return result;};
     let reading=&a["actualNativeUnifiedSceneOrdinaryReasoning"]["actualIndependentSourceObligationAnswers"];
     for row in outcomes{
         let Some([start,end])=bounds(text,&row["originalSpan"])else{continue;};let raw=&text[start..end];
@@ -1408,7 +1467,7 @@ fn exact_source_surfaces(a:&Value,text:&str,source:&str,responses:&[Value])->Vec
         if outcomes.len()==1&&[start,end]==[0,text.len()]&&observed["schema"]=="asterion.control.native-observed-source-field-proof/1"&&observed["originalQuestionSource"]==source&&observed["originalQuestionSha256"]==sha(text)&&observed["actualFullOriginalReadInterpretationEstablished"]==true&&digest("control.exact-observed-source-field-proof",observed).is_ok_and(|d|pins.contains(&d)){
             for r in responses{if r["basis"]=="exact-native-observed-source-role-proof"{if let Some(v)=r["text"].as_str().filter(|v|!v.trim().is_empty()){surfaces.insert(v.to_owned());}}}
         }
-        if !surfaces.is_empty(){result.push(ScopeSurface{span:[start,end],text:surfaces.into_iter().collect::<Vec<_>>().join("\n"),pins,producer_row_digest});}
+        if !surfaces.is_empty(){result.push(ScopeSurface{span:[start,end],text:surfaces.into_iter().collect::<Vec<_>>().join("\n"),pins,producer_row_digest,common_certificate:false});}
     }
     result
 }
@@ -1423,6 +1482,11 @@ fn combined_scope_proof_valid(s:&Interaction,answer:&str)->bool{
  let required=e.obligations.iter().filter(|r|r.required).collect::<Vec<_>>();if required.len()<2||rows.len()!=required.len(){return false;}
  let inputs=evidence_contributions(s);let mut producer_digests=BTreeSet::new();
  for input in inputs{if let Some(l)=ledger(input).filter(|l|l["actualOriginalObjectiveSource"]==s.source&&l["actualOriginalObjectiveSha256"]==sha(&s.text)){for row in l["actualOriginalSourceObligationOutcomes"].as_array().into_iter().flatten(){if row["state"]=="fulfilled"{if let Ok(pin)=digest("control.combined-native-source-outcome-row",row){producer_digests.insert(pin);}}}}}
+ // Earlier accepted original scope certificates are immutable contributions;
+ // their scope pin must also be present on the actual executive obligation.
+ // Exact delivery is checked against the final composed surface below.
+ let all_responses=s.responses.as_slice();
+ for input in evidence_contributions(s){for scope in sealed_common_scopes(input,&s.text,&s.source,s.source_text_origin_offset,&s.knowledge.revision,all_responses){if e.obligations.iter().any(|o|o.original_span==scope.span&&o.evidence_digests.contains(&scope.pin)){producer_digests.insert(scope.producer_digest);}}}
  required.iter().all(|o|{
     let matching=rows.iter().filter(|r|r["obligationId"]==o.id).collect::<Vec<_>>();let [row]=matching.as_slice()else{return false;};
     if o.state!="fulfilled"||row["originalSpan"]!=json!(o.original_span)||row["originalClauseSha256"]!=o.original_clause_sha256||row["nativeProducerRowDigest"].as_str().is_none_or(|v|!producer_digests.contains(v)){return false;}
@@ -1432,9 +1496,10 @@ fn combined_scope_proof_valid(s:&Interaction,answer:&str)->bool{
  })
 }
 fn settle_source_alternatives(s:&mut Interaction,current_proof:bool)->Result<(),String>{
+    let original_scopes=current_common_scopes(s);
     let Some(e)=s.executive.as_mut()else{return Ok(());};
     if e.source_alternative_contributions.is_empty(){return Ok(());}
-    let offset=e.active_scope.map_or(0,|scope|scope[0]);apply_ledger(e,&s.answers,offset)?;
+    let offset=e.active_scope.map_or(0,|scope|scope[0]);apply_ledger(e,&s.answers,offset)?;apply_common_scopes(e,&original_scopes)?;
     if current_proof{let [start,end]=e.active_scope.unwrap_or([0,e.original_text.len()]);let targets=e.obligations.iter().enumerate().filter(|(_,o)|o.required&&start<=o.original_span[0]&&o.original_span[1]<=end).map(|(i,_)|i).collect::<Vec<_>>();
         if targets.len()==1{let pin=digest("control.actual-source-alternative-proof",&json!([s.source,s.text,s.meaning,s.answers]))?;let o=&mut e.obligations[targets[0]];if o.state!="conflicting"&&o.kind!="constraint"&&
             (o.kind!="uninterpreted-question-scope"||o.original_span==[start,end]){o.state="fulfilled".into();if !o.evidence_digests.contains(&pin){o.evidence_digests.push(pin);}}}}
@@ -1454,13 +1519,14 @@ fn settle_source_alternatives(s:&mut Interaction,current_proof:bool)->Result<(),
     }
     let e=s.executive.as_mut().unwrap();
     let current_spans=ledger(&s.answers).filter(|l|l["actualOriginalObjectiveSource"]==s.source&&l["actualOriginalObjectiveSha256"]==sha(&s.text)).into_iter().flat_map(|l|l["actualOriginalSourceObligationOutcomes"].as_array().into_iter().flatten()).filter(|row|row["state"]=="fulfilled"&&row["originalEvidenceDigests"].as_array().is_some_and(|p|!p.is_empty())).filter_map(|row|bounds(&s.text,&row["originalSpan"])).collect::<Vec<_>>();
-    let mut surfaces=exact_source_surfaces(&s.answers,&s.text,&s.source,&s.responses);
+    let mut surfaces=exact_source_surfaces(&s.answers,&s.text,&s.source,s.source_text_origin_offset,&s.knowledge.revision,&s.responses);surfaces.retain(|r|!r.common_certificate||e.obligations.iter().any(|o|o.state=="fulfilled"&&r.pins.iter().all(|p|o.evidence_digests.contains(p))));
     let mut occupied=current_spans;let mut previous_exact=vec![];let mut fallback=vec![];
     for row in &prior{
         if row["actualOriginalSource"]!=s.source||row["actualOriginalScopeSha256"]!=sha(&s.text){continue;}
         let earlier=&row["answers"];let supported=row["actualLocalProofComplete"]==true||substantive_evidence(earlier);if !supported{continue;}
         let local_responses=row["responses"].as_array().map(Vec::as_slice).unwrap_or(&[]);
-        for surface in exact_source_surfaces(earlier,&s.text,&s.source,local_responses){
+        for surface in exact_source_surfaces(earlier,&s.text,&s.source,s.source_text_origin_offset,&s.knowledge.revision,local_responses){
+            if surface.common_certificate&&!e.obligations.iter().any(|o|o.state=="fulfilled"&&surface.pins.iter().all(|p|o.evidence_digests.contains(p))){continue;}
             let[a,b]=surface.span;if occupied.iter().any(|[x,y]|a<*y&&*x<b){continue;}
             occupied.push(surface.span);previous_exact.push(surface);
         }
