@@ -9,6 +9,7 @@ type R<T> = Result<T, String>;
 type Span = (usize, usize);
 #[path="source_mask_scale_space.rs"] mod source_mask_scale_space;
 #[path="source_mask_contour.rs"] mod source_mask_contour;
+#[path="source_mask_thin_graph.rs"] mod source_mask_thin_graph;
 pub use source_mask_contour::ContourProfile;
 use crate::source_observed_table::{Column,Inventory,Role,Table};
 use std::collections::BTreeSet;
@@ -233,7 +234,9 @@ pub(super) fn measure_with_scale_space(rows:&[Vec<Span>],extent:[usize;2],bbox:[
             Ok(v)=>v,Err(e) if e.starts_with("E_RESOURCE")=>json!({"schema":"asterion.control.original-mask-euclidean-thickness-scale-space/1","actualCompleteOriginalMembershipDistanceFieldEstablished":false,"state":"resource-deferred-original-mask-distance-allocation","actualResourceBlocker":e,"unknownScaleSpaceNotZeroStructure":true}),Err(e)=>return Err(e),
         }
     }else{json!({"schema":"asterion.control.original-mask-euclidean-thickness-scale-space/1","actualCompleteOriginalMembershipDistanceFieldEstablished":false,"state":"unresolved-open-original-observer-membership","unknownScaleSpaceNotZeroStructure":true})};
-    out.insert("actualOriginalMembershipDistanceFieldScaleSpace".into(),scale_space);Ok(out)
+    out.insert("actualOriginalMembershipDistanceFieldScaleSpace".into(),scale_space);
+    let graph=if out["actualObserverMembershipTopologyClosedInObservedWindow"]==true {let components=out["actualObserverMembershipConnectedComponentCount"].as_u64().ok_or("E_INTEGRITY: observed branch component count")?;let holes=out["actualObserverMembershipEnclosedComplementCount"].as_u64().ok_or("E_INTEGRITY: observed branch complement count")?;match source_mask_thin_graph::measure(rows,bbox,area as u64,components,holes,&out["actualOriginalMembershipDistanceBinding"],budget,workspace,cancel){Ok(v)=>v,Err(e)if e.starts_with("E_RESOURCE")=>json!({"schema":"asterion.control.original-visible-membership-branch-graph/1","state":"resource-deferred-visible-branch-graph-allocation","actualCompleteVisibleMembershipBranchGraphEstablished":false,"actualResourceBlocker":e,"actualDeferredOrOpenGraphNotEmptyStructure":true,"physicalObjectSkeletonEstablished":false}),Err(e)=>return Err(e)}}else{source_mask_thin_graph::unavailable()};
+    out.insert("actualOriginalVisibleMembershipBranchGraph".into(),graph);Ok(out)
 }
 
 /// Reusable non-label structure representation for native acquisition and
@@ -241,7 +244,7 @@ pub(super) fn measure_with_scale_space(rows:&[Vec<Span>],extent:[usize;2],bbox:[
 /// Shape and topology remain separate; neither should be confused with color
 /// or a current semantic label in learned similarity or correspondence.
 #[derive(Clone, Debug)]
-pub struct InvariantProfile { topology: [f64;7], moments: [f64;7], higher:[f64;2], scale_space:Option<BTreeMap<String,f64>> }
+pub struct InvariantProfile { topology: [f64;7], moments: [f64;7], higher:[f64;2], scale_space:Option<BTreeMap<String,f64>>, branch_graph:Option<BTreeMap<String,f64>> }
 impl InvariantProfile {
     pub fn from_shape(shape: &Value) -> Option<Self> {
         if shape["actualOriginalMembershipInvariantStructureSchema"] != SCHEMA || shape["actualOriginalScaleMembership"] != true || shape["actualExactObserverMembershipNotConfirmedObjectOutline"] != true || shape["actualObserverMembershipTopologyClosedInObservedWindow"] != true { return None; }
@@ -259,7 +262,8 @@ impl InvariantProfile {
         let higher=[n("actualObserverMembershipRadialFourthMomentConcentration")?,n("actualObserverMembershipFourthAngularHarmonicPower")?];
         if higher[0]<0. || !(0.0..=1.0).contains(&higher[1]) { return None; }
         let scale_space=n("actualObserverMembershipPixelArea").filter(|a|*a>0.&&a.fract()==0.).and_then(|area|source_mask_scale_space::features(&shape["actualOriginalMembershipDistanceFieldScaleSpace"],&shape["actualObserverMembershipBounds"],&shape["actualOriginalMembershipDistanceBinding"],area as u64,components as u64));
-        Some(Self{topology,moments,higher:[(higher[0]-1.).tanh(),higher[1]],scale_space})
+        let branch_graph=n("actualObserverMembershipPixelArea").filter(|a|*a>0.&&a.fract()==0.).and_then(|area|source_mask_thin_graph::features(&shape["actualOriginalVisibleMembershipBranchGraph"],&shape["actualObserverMembershipBounds"],&shape["actualOriginalMembershipDistanceBinding"],area as u64,components as u64,holes as u64));
+        Some(Self{topology,moments,higher:[(higher[0]-1.).tanh(),higher[1]],scale_space,branch_graph})
     }
     pub fn features(&self) -> BTreeMap<String,f64> {
         let mut f=BTreeMap::new();
@@ -267,7 +271,7 @@ impl InvariantProfile {
         for (i,&v) in self.moments.iter().enumerate() { f.insert(format!("composition:original-mask-invariant-moment:{}",i+1),v); }
         f.insert("composition:original-mask-radial-fourth-moment-concentration".into(),self.higher[0]);
         f.insert("composition:original-mask-fourth-angular-harmonic-power".into(),self.higher[1]);
-        if let Some(extra)=&self.scale_space {f.extend(extra.clone());}
+        if let Some(extra)=&self.scale_space {f.extend(extra.clone());}if let Some(extra)=&self.branch_graph {f.extend(extra.clone());}
         f
     }
     /// Independent topology and continuous shape differences. Reflection is
@@ -308,15 +312,29 @@ fn contour_tables(appearance:&Value)->Option<Vec<Table>>{
  let arcs=table("source_projected_mask_observed_contour_arcs",scope,binding,digest,vec![col("arc_ordinal","1",Role::Index,false,None),col("arc_closed_observation","1",Role::Group(vec![(0,"open_observed_arcs"),(1,"closed_observed_cycles")]),false,None),measure_col("observed_arc_length_pixels","px",true)],rows);
  Some(vec![summary,arcs])
 }
+fn branch_tables(shape:&Value)->Option<Vec<Table>>{
+ let v=&shape["actualOriginalVisibleMembershipBranchGraph"];let binding=&shape["actualOriginalMembershipDistanceBinding"];let area=shape["actualObserverMembershipPixelArea"].as_f64().filter(|x|*x>0.&&x.fract()==0.)? as u64;let components=shape["actualObserverMembershipConnectedComponentCount"].as_u64()?;let holes=shape["actualObserverMembershipEnclosedComplementCount"].as_u64()?;source_mask_thin_graph::features(v,&shape["actualObserverMembershipBounds"],binding,area,components,holes)?;
+ let digest=v["actualVisibleBranchGraphReceiptSha256"].as_str()?;let vertices:Vec<[u64;2]>=serde_json::from_value(v["actualVisibleGraphVertices"].clone()).ok()?;let paths:Vec<Vec<u64>>=serde_json::from_value(v["actualCompleteVisibleGraphPaths"].clone()).ok()?;let edges=v["actualObservedGraphCardinalEdgeCount"].as_u64()?;let retained=v["actualRetainedVisibleMemberCount"].as_u64()?;let cycle_rank=edges.checked_add(components)?.checked_sub(retained)?;
+ let endpoints=vertices.iter().filter(|r|r[1]==1).count()as u64;let junctions=vertices.iter().filter(|r|r[1]>2).count()as u64;let isolated=vertices.iter().filter(|r|r[1]==0).count()as u64;
+ let scope="complete-topology-reduced-closed-original-pixel-membership-graph-not-physical-object-skeleton";
+ let summary=table("source_projected_mask_visible_branch_graph",scope,binding,digest,vec![measure_col("visible_graph_endpoint_count","1",false),measure_col("visible_graph_junction_count","1",false),measure_col("visible_graph_isolated_point_count","1",false),measure_col("visible_graph_cardinal_cycle_rank","1",false),measure_col("visible_graph_path_count","1",false),measure_col("visible_graph_total_cardinal_path_length_pixels","px",false),measure_col("visible_graph_retained_membership_area","px^2",false)],vec![vec![endpoints,junctions,isolated,cycle_rank,paths.len()as u64,edges,retained]]);
+ let [w,_h]:[u64;2]=serde_json::from_value(v["actualVisibleBranchGraphPaddedGridExtent"].clone()).ok()?;let b:[u64;4]=serde_json::from_value(shape["actualObserverMembershipBounds"].clone()).ok()?;let origin:[u64;4]=serde_json::from_value(binding["originalCoordinateBounds"].clone()).ok()?;
+ let ids=vertices.iter().enumerate().map(|(i,r)|(r[0],i as u64)).collect::<BTreeMap<_,_>>();let mut adjacent=BTreeMap::<u64,Vec<u64>>::new();let mut path_rows=Vec::new();for(i,p)in paths.iter().enumerate(){let a=*ids.get(p.first()?)?;let z=*ids.get(p.last()?)?;adjacent.entry(a).or_default().push(z);adjacent.entry(z).or_default().push(a);path_rows.push(vec![i as u64,u64::from(a==z),a,z,p.len().saturating_sub(1)as u64]);}
+ let mut component=BTreeMap::<u64,u64>::new();let mut count=0u64;for i in 0..vertices.len()as u64{if component.contains_key(&i){continue;}component.insert(i,count);let mut pending=vec![i];while let Some(n)=pending.pop(){for &z in adjacent.get(&n).into_iter().flatten(){if !component.contains_key(&z){component.insert(z,count);pending.push(z);}}}count+=1;}if count!=components{return None;}
+ let mut vertex_rows=Vec::new();for(i,r)in vertices.iter().enumerate(){let x=origin[0].checked_add(b[0])?.checked_add((r[0]%w).checked_sub(1)?)?;let y=origin[1].checked_add(b[1])?.checked_add((r[0]/w).checked_sub(1)?)?;if x>=origin[2]||y>=origin[3]{return None;}vertex_rows.push(vec![i as u64,*component.get(&(i as u64))?,r[1],x,y]);}
+ let path_table=table("source_projected_mask_visible_branch_paths",scope,binding,digest,vec![col("path_ordinal","1",Role::Index,false,None),col("path_closed_observation","1",Role::Group(vec![(0,"open_visible_graph_paths"),(1,"closed_visible_graph_paths")]),false,None),col("path_first_vertex_ordinal","1",Role::Index,false,None),col("path_second_vertex_ordinal","1",Role::Index,false,None),measure_col("visible_graph_path_length_pixels","px",true)],path_rows);
+ let vertices=table("source_projected_mask_visible_branch_vertices",scope,binding,digest,vec![col("vertex_ordinal","1",Role::Index,false,None),col("visible_graph_connected_component_ordinal","1",Role::Index,false,None),measure_col("visible_graph_vertex_degree","1",false),measure_col("visible_graph_vertex_original_x_pixel","px",false),measure_col("visible_graph_vertex_original_y_pixel","px",false)],vertex_rows);
+ Some(vec![summary,path_table,vertices])
+}
 /// Exact original source-bound structured quantities consumed by the
 /// ordinary native measurement-premise mechanism. The full source receipt
 /// is revalidated first; neither incomplete geometry nor unobserved table
 /// cells become numerical zero.
 pub fn verified_observed_quantities(appearance:&Value,requested:&BTreeSet<String>,wildcard:bool,work:&mut u64,memory:u64,cancel:&AtomicBool)->R<Inventory>{
  let mut out=Inventory::default();if appearance["schema"]!="asterion.control.source-mask-member-appearance/1"||appearance["actualDerivedOverviewNotOriginalMembership"]!=false||appearance["actualExactOriginalMembershipNotConfirmedPhysicalObject"]!=true{return Ok(out);}let observer=&appearance["actualSourceMembershipObserver"];let shape=&appearance["actualSourceMembershipShapeMeasurements"];let binding=&shape["actualOriginalMembershipDistanceBinding"];if observer["sourceMembershipAuthority"]!="exact-original-source-tile-membership"||!pin(&appearance["actualOriginalSourceRasterSha256"])||!pin(&observer["actualSourceMembershipMaskSha256"])||binding["originalRasterSha256"]!=appearance["actualOriginalSourceRasterSha256"]||binding["exactMaskSha256"]!=observer["actualSourceMembershipMaskSha256"]||binding["originalCoordinateBounds"]!=observer["actualSourceMembershipOriginalCoordinateBounds"]{return Ok(out);}
- let targets=[("actualOriginalMembershipDistanceFieldScaleSpace",true),("actualOriginalObservedDirectedContourStructure",false)];let mut bytes=0u64;
- for (field,scale)in targets{check(cancel)?;let v=&shape[field];let valid_flag=if scale{"actualCompleteOriginalMembershipDistanceFieldEstablished"}else{"actualCompleteObservedMaskBoundaryTraced"};if v[valid_flag]!=true{continue;}let size=(serde_json::to_vec(v).map_err(|e|e.to_string())?.len()as u64).saturating_mul(4);let cost=(size/16).max(1);if cost>*work||size.saturating_add(bytes)>memory{out.resource_deferred+=1;continue;}*work-=cost;
-  let tables=if scale{scale_tables(shape)}else{contour_tables(appearance)};let Some(tables)=tables else{continue;};
+ let targets=[("actualOriginalMembershipDistanceFieldScaleSpace","actualCompleteOriginalMembershipDistanceFieldEstablished"),("actualOriginalObservedDirectedContourStructure","actualCompleteObservedMaskBoundaryTraced"),("actualOriginalVisibleMembershipBranchGraph","actualCompleteVisibleMembershipBranchGraphEstablished")];let mut bytes=0u64;
+ for (field,valid_flag)in targets{check(cancel)?;let v=&shape[field];if v[valid_flag]!=true{continue;}let size=(serde_json::to_vec(v).map_err(|e|e.to_string())?.len()as u64).saturating_mul(4);let cost=(size/16).max(1);if cost>*work||size.saturating_add(bytes)>memory{out.resource_deferred+=1;continue;}*work-=cost;
+  let tables=match field{"actualOriginalMembershipDistanceFieldScaleSpace"=>scale_tables(shape),"actualOriginalObservedDirectedContourStructure"=>contour_tables(appearance),_=>branch_tables(shape)};let Some(tables)=tables else{continue;};
   for table in tables{let mut result=table.materialize(requested,wildcard,work,memory.saturating_sub(bytes).saturating_sub(size),cancel)?;out.resource_deferred+=result.resource_deferred;for item in result.quantities.drain(..){let cost=(serde_json::to_vec(&item.witness).map_err(|e|e.to_string())?.len()as u64).saturating_mul(2).saturating_add(256);if bytes.saturating_add(size).saturating_add(cost)>memory{out.resource_deferred+=1;continue;}bytes+=cost;out.quantities.push(item);}}
  }Ok(out)
 }
