@@ -1088,7 +1088,7 @@ pub(super) fn interpret(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Res
 
 // Retract exactly the selected base. Recompute the closure so no inference
 // retains its proof via the replaced premise or loses a sibling premise.
-pub(super) fn revise(s:&mut Interaction,add:Vec<Fact>)->Result<(),String>{
+pub(super) fn revise(s:&mut Interaction,mut add:Vec<Fact>)->Result<(),String>{
     if s.meaning["actualOwnerConfirmedScopedCorrectionChoice"].is_object(){let choice=&s.meaning["actualOwnerConfirmedScopedCorrectionChoice"];if !scoped_predication::confirmed_scoped_choice_live(s)?||!matches!(add.as_slice(),[f] if json!(f.atom)==choice["actualSelectedCurrentReplacement"]&&f.sources.contains(&s.source)&&choice["originalCorrectionSource"].as_str().is_some_and(|root|f.sources.iter().any(|v|v==root))){return Err("E_REVISION: current owner scoped correction selection source changed".into());}}
     if let Some(receipt)=scoped_predication::historical_scoped_revision_receipt(s,&add)?{
         // The current owner independently supplied the replacement. The
@@ -1121,13 +1121,37 @@ pub(super) fn revise(s:&mut Interaction,add:Vec<Fact>)->Result<(),String>{
         let independent=&s.meaning["actualJointCorrectionAndAssertion"];let source_program=&s.meaning["crossContextCorrection"]["actualAtomicSourceProgram"];let source_original=&s.meaning["crossContextCorrection"];
         let source_program_valid=s.meaning["actualCorrectionSourceProgramDigest"].as_str().is_some_and(|v|digest("control.source-correction-atomic-program",source_program).ok().as_deref()==Some(v))&&source_program["actualOriginalSource"]==source_original["originalSource"]&&source_program["actualOriginalSource"].as_str().is_some_and(registered_utterance)&&source_original["originalText"].as_str().is_some_and(|t|source_program["actualOriginalTextSha256"]==asterion_store::persistence::hash(t.as_bytes()))&&source_program["actualOriginalSourceAtoms"]==source_original["originalMeaning"]["atoms"]&&source_program["actualOriginalCorrectionTargets"]==json!(targets)&&source_program["actualOriginalIndependentAssertionAtoms"]==independent["actualOriginalIndependentAssertionAtoms"]&&source_program["actualOriginalIndependentAssertionAtoms"].as_array().is_some_and(|v|v.iter().all(|a|source_program["actualOriginalSourceAtoms"].as_array().is_some_and(|rows|rows.contains(a))))&&source_program["allOriginalSourceClausesCovered"]==true;
         let extra=if independent["actualAllOriginalSourceClausesCovered"]==true&&independent["actualAtomicRevisionScope"]==true&&independent["actualOriginalCorrectionTargets"]==json!(targets)&&(s.meaning["actualMixedSourceOperationDigest"].is_string()||source_program_valid){decode::<Vec<Atom>>(&independent["actualOriginalIndependentAssertionAtoms"],"independent exact source assertion siblings")?}else{vec![]};
+        // A cross-language source correction is one original atomic
+        // semantic program. Reopen its grouped target paths at commit,
+        // not only the replacement atom inventory. Legacy mixed source
+        // programs retain their distinct existing authority path.
+        let cross_context=source_original.is_object();
+        if cross_context{
+            let target_program=&source_original["actualAtomicSourceProgram"];
+            if target_program.is_object(){
+                let pin=s.meaning["actualCorrectionSourceProgramDigest"].as_str().ok_or("E_REVISION: original atomic source correction program pin absent")?;
+                if digest("control.source-correction-atomic-program",target_program)?.as_str()!=pin||target_program["actualOriginalSource"]!=source_original["originalSource"]||
+                    source_original["originalText"].as_str().is_none_or(|t|target_program["actualOriginalTextSha256"]!=asterion_store::persistence::hash(t.as_bytes()))||
+                    target_program["actualOriginalCorrectionTargets"]!=json!(targets)||target_program["actualOriginalSourceAtoms"]!=source_original["originalMeaning"]["atoms"]||
+                    !cross_context_correction::revalidate_committing_program(s,target_program,targets){return Err("E_REVISION: exact original grouped source correction changed".into());}
+            }
+            if targets.iter().any(|row|!cross_context_correction::revalidate_committing_target(s,row)){return Err("E_REVISION: actual current source correction authority or role proof changed".into());}
+        }
         let replacement_atoms=targets.iter().map(|r|decode::<Atom>(&r["replacementAtom"],"exact atomic replacement")).collect::<Result<Vec<_>,_>>()?;let expected=extra.iter().chain(&replacement_atoms).map(Atom::key).collect::<BTreeSet<_>>();let actual=add.iter().map(|f|f.atom.key()).collect::<BTreeSet<_>>();
         if ids.is_empty()||ids.len()!=targets.len()||expected!=actual||actual.len()!=add.len()||extra.iter().any(|a|a.validate(true).is_err()){return Err("E_REVISION: invalid atomic correction and independent sibling scope".into());}
-        let mut priors=vec![];
+        let mut priors=vec![];let mut replacement_scope=BTreeMap::<String,Interval>::new();
         for target in targets{
             let Some(prior)=s.knowledge.bases.iter().find(|f|Some(f.id.as_str())==target["priorFactId"].as_str()&&json!(f.atom)==target["priorAtom"]&&json!(f.sources)==target["priorSources"]&&f.valid.contains(s.time))else{return Err("E_REVISION: atomic source correction target changed".into());};
-            if !add.iter().any(|f|json!(f.atom)==target["replacementAtom"]){return Err("E_REVISION: atomic source correction replacement mismatch".into());}
-            priors.push(json!({"factId":prior.id,"priorAtom":prior.atom,"priorSources":prior.sources,"replacementAtom":target["replacementAtom"]}));
+            let Some(replacement)=add.iter().find(|f|json!(f.atom)==target["replacementAtom"])else{return Err("E_REVISION: atomic source correction replacement mismatch".into());};
+            if cross_context{
+                let key=replacement.atom.key();
+                if replacement_scope.get(&key).is_some_and(|scope|scope!=&prior.valid){return Err("E_REVISION: distinct original temporal scopes require distinct source correction meanings".into());}
+                replacement_scope.insert(key,prior.valid.clone());
+            }
+            priors.push(json!({"factId":prior.id,"priorAtom":prior.atom,"priorSources":prior.sources,"replacementAtom":target["replacementAtom"],"actualOriginalPriorValidity":prior.valid,"actualReplacementPreservesOriginalTemporalScope":cross_context}));
+        }
+        if cross_context{
+            for fact in &mut add{if let Some(scope)=replacement_scope.get(&fact.atom.key()){if fact.valid!=Interval::default()&&fact.valid!=*scope{return Err("E_REVISION: explicitly different replacement temporal scope requires original source interval authority".into());}fact.valid=scope.clone();}}
         }
         let mut bases=s.knowledge.bases.iter().filter(|f|!ids.contains(f.id.as_str())).cloned().collect::<Vec<_>>();let replacement=add.iter().map(|f|f.atom.clone()).collect::<Vec<_>>();bases.extend(add);
         s.knowledge=ReasonState::new(bases,s.knowledge.rules.clone())?;
@@ -1147,6 +1171,13 @@ pub(super) fn revise(s:&mut Interaction,add:Vec<Fact>)->Result<(),String>{
         let mut bases=s.knowledge.bases.clone();
         let Some(i)=bases.iter().position(|f|f.id==id)else{return Err("E_REVISION: correction target changed".into());};
         let prior=bases.remove(i);let mut retired_source_event_projection=vec![];
+        if s.meaning["crossContextCorrection"].is_object(){
+            let target=&s.meaning["crossContextCorrection"]["target"];
+            if !cross_context_correction::revalidate_committing_target(s,target)||target["priorFactId"]!=id||!matches!(add.as_slice(),[f] if json!(f.atom)==target["replacementAtom"]){return Err("E_REVISION: exact original single source correction changed".into());}
+            // A correction of a specific prior proposition does not
+            // silently convert its finite validity to an unbounded fact.
+            for fact in &mut add{if fact.valid!=Interval::default()&&fact.valid!=prior.valid{return Err("E_REVISION: explicitly different replacement temporal scope requires original source interval authority".into());}fact.valid=prior.valid.clone();}
+        }
         // A scoped predication projected from an incumbent event has one
         // exact source-owned occurrence ID. An actual source repair of that
         // predication also invalidates the older positive event projection,
@@ -1160,7 +1191,7 @@ pub(super) fn revise(s:&mut Interaction,add:Vec<Fact>)->Result<(),String>{
         }
         let replacement_atoms=add.iter().map(|f|f.atom.clone()).collect::<Vec<_>>();bases.extend(add);
         s.knowledge=ReasonState::new(bases,s.knowledge.rules.clone())?;
-        s.revision_receipt=json!({"supersededFact":id,"priorAtom":prior.atom,"priorSources":prior.sources,"replacementAtoms":replacement_atoms,"replacementSource":s.source,"actualRetiredExactSourceEventProjections":retired_source_event_projection,"unrelatedSourceEventsPreserved":true});
+        s.revision_receipt=json!({"supersededFact":id,"priorAtom":prior.atom,"priorSources":prior.sources,"actualOriginalPriorValidity":prior.valid,"actualReplacementPreservesOriginalTemporalScope":s.meaning["crossContextCorrection"].is_object(),"replacementAtoms":replacement_atoms,"replacementSource":s.source,"actualRetiredExactSourceEventProjections":retired_source_event_projection,"unrelatedSourceEventsPreserved":true});
     }else{s.knowledge.revise(&BTreeSet::new(),&BTreeSet::new(),add,vec![])?;}
     Ok(())
 }
