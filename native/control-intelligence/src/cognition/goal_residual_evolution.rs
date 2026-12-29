@@ -11,9 +11,10 @@ use std::collections::{BTreeMap,BTreeSet};
 use std::sync::atomic::{AtomicBool,Ordering};
 fn stop(c:&AtomicBool)->R<()>{if c.load(Ordering::Acquire){Err("E_CANCELLED: native residual competence evolution".into())}else{Ok(())}}
 fn input(p:&str)->Value{json!({"op":"input","path":p})}
-fn collect_paths(s:&Value,p:&str,out:&mut BTreeMap<String,String>,depth:u8){
- if depth>16||s["optional"]==true{return;}if let Some(t)=grammar_type(s){out.insert(p.into(),t.into());}
- if s["kind"]=="record"&&s["nullable"]!=true{for(k,v)in s["fields"].as_object().into_iter().flatten(){collect_paths(v,&format!("{p}/{}",esc(k)),out,depth+1);}}
+fn collect_paths(s:&Value,p:&str,out:&mut BTreeMap<String,String>){
+ let mut pending=vec![(p.to_owned(),s)];while let Some((path,shape))=pending.pop(){if shape["optional"]==true{continue;}if let Some(t)=grammar_type(shape){out.insert(path.clone(),t.into());}
+  if shape["kind"]=="record"&&shape["nullable"]!=true{for(k,v)in shape["fields"].as_object().into_iter().flatten(){pending.push((format!("{path}/{}",esc(k)),v));}}
+ }
 }
 fn role_set(mapping:&Value)->Option<BTreeSet<String>>{mapping["inputRoles"].as_array()?.iter().map(|r|{if r["shape"]["optional"]==true{return None;}Some(r["role"].as_str()?.to_owned())}).collect()}
 /// Learn when the predecessor actually needs correction from the fresh
@@ -37,13 +38,30 @@ fn correction_cases(rows:&[Value],guard:&Value,field:&str)->Vec<Value>{
  if guard.is_object(){let failure=rows.iter().filter(|r|r["input"][field]!=r["output"]).cloned().collect::<Vec<_>>();if failure.len()>=2{return failure;}}
  rows.to_vec()
 }
+fn matching_components(actual:&Value,expected:&Value,path:&str,out:&mut BTreeMap<String,BTreeSet<String>>){
+ // The root is deliberately not a partial component. Arrays retain exact
+ // index identity; object children retain exact escaped role identity.
+ if !path.is_empty()&&actual==expected{out.entry(path.into()).or_default().insert(sha(&actual.to_string()));return;}
+ if let (Some(a),Some(b))=(actual.as_object(),expected.as_object()){for(key,v) in a{if let Some(w)=b.get(key){matching_components(v,w,&format!("{path}/{}",esc(key)),out);}}}
+ else if let (Some(a),Some(b))=(actual.as_array(),expected.as_array()){for (i,(v,w)) in a.iter().zip(b).enumerate(){matching_components(v,w,&format!("{path}/{i}"),out);}}
+}
 pub(super) fn prepare(prior:&Value,scope:&Value,prior_failure:&Value,mapping:&Value,grammar:&Value,fit:&Value,baseline:&Value)->R<Option<Value>>{
- let Some(roles)=role_set(mapping).filter(|r|!r.is_empty())else{return Ok(None);};let old=prior["actualInputContract"]["selectedActualInputRoles"].as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_owned).collect::<BTreeSet<_>>();
- if roles!=old||scope["digest"].as_str().is_none()||prior_failure["digest"].as_str().is_none()||baseline["sourceDigest"]!=prior["programDigest"]||baseline["allObservedCasesMatched"]!=false{return Ok(None);}
  let old_failure=&prior_failure["body"];let earlier=&old_failure["originalAssessment"];if earlier["programDigest"]!=prior["programDigest"]||earlier["state"]!="evaluated"||earlier["passed"]!=false||earlier["results"].as_array().is_none_or(|r|!r.iter().any(|r|r["passed"]==false)){return Ok(None);}
  let historical_sources=old_failure["previousEvaluationTables"].as_array().cloned().unwrap_or_else(||vec![old_failure["previousEvaluationTable"].clone()]);
  let historical_pins=historical_sources.iter().flat_map(super::witness_pins).collect::<BTreeSet<_>>();let historical_roots=historical_sources.iter().filter_map(|r|r["sourceId"].as_str()).map(str::to_owned).collect::<BTreeSet<_>>();
- if historical_pins.is_empty()||historical_roots.is_empty(){return Ok(None);}
+ let failures=earlier["results"].as_array().unwrap().iter().filter(|r|r["passed"]==false).count();
+ prepare_from_observed_failure(prior,scope,mapping,grammar,fit,baseline,&json!({"kind":"previous-independent-work-failure","receiptDigest":prior_failure["digest"],"sourcePins":historical_pins,"sourceRoots":historical_roots,"independentFailures":failures}))
+}
+/// A source-checked ordinary terminal correction and a previously failed
+/// whole independent assessment are distinct evidence kinds. Both can
+/// motivate fresh fit-only computation. Only the latter establishes a prior
+/// independent failure; neither supplies fresh held labels to construction.
+pub(super) fn prepare_from_observed_failure(prior:&Value,scope:&Value,mapping:&Value,grammar:&Value,fit:&Value,baseline:&Value,failure:&Value)->R<Option<Value>>{
+ let Some(roles)=role_set(mapping).filter(|r|!r.is_empty())else{return Ok(None);};let old=prior["actualInputContract"]["selectedActualInputRoles"].as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_owned).collect::<BTreeSet<_>>();
+ let historical_pins=failure["sourcePins"].as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_owned).collect::<BTreeSet<_>>();
+ let historical_roots=failure["sourceRoots"].as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_owned).collect::<BTreeSet<_>>();
+ let ordinary=failure["kind"]=="source-revalidated-ordinary-failure";
+ if roles!=old||scope["digest"].as_str().is_none()||failure["receiptDigest"].as_str().is_none()||baseline["sourceDigest"]!=prior["programDigest"]||baseline["allObservedCasesMatched"]!=false||historical_pins.is_empty()||historical_roots.is_empty()||(!ordinary&&failure["kind"]!="previous-independent-work-failure"){return Ok(None);}
  let rows=fit.as_array().ok_or("E_SCOPE: exact fresh original construction cases")?;let observed=baseline["outputs"].as_array().ok_or("E_SCOPE: exact actual predecessor execution outputs")?;
  if rows.len()!=observed.len()||rows.len()<2||rows.iter().any(|r|r["partition"]!="fit"){return Ok(None);}
  let known=observed.iter().filter_map(|r|Some((r["observation"].as_str()?,r))).collect::<BTreeMap<_,_>>();if known.len()!=rows.len(){return Err("E_INTEGRITY: previous native baseline fit receipt identities changed".into());}
@@ -59,10 +77,22 @@ pub(super) fn prepare(prior:&Value,scope:&Value,prior_failure:&Value,mapping:&Va
   object.insert(field.clone(),actual.clone());augmented.push(new);
   witnesses.push(json!({"originalFitCaseId":r["id"],"originalSourceRoot":r["sourceRoot"],"actualPriorResultPin":sha(&actual.to_string()),"actualOriginalOutcomePin":sha(&r["output"].to_string()),"actualPriorMatched":matches,"actualNativeExecutionReceiptDigest":sha(&w["executionReceipt"].to_string())}));
  }
- // An entirely incorrect or constant predecessor has not demonstrated
- // reusable computation. A new operator must preserve real good behavior.
- if passed==0||failed==0||augmented.iter().map(|r|r["input"][&field].to_string()).collect::<BTreeSet<_>>().len()<2{return Ok(None);}
- let v=augmented.iter().map(|r|&r["input"][&field]).collect::<Vec<_>>();let shape=native_skill::shape(&v)?;let mut paths=BTreeMap::new();collect_paths(&shape,&format!("/{}",esc(&field)),&mut paths,0);if paths.is_empty(){return Ok(None);}
+ // The old whole result may be incorrect for every case while a
+ // genuinely varying structured sub-result is correct. Preserve its
+ // observed information rather than throwing away all prior machinery.
+ // A varying predecessor with no whole or partial fit support is not
+ // sufficient evidence for this residual route.
+ let mut common=BTreeMap::<String,BTreeSet<String>>::new();
+ if passed==0{for row in &augmented{matching_components(&row["input"][&field],&row["output"],"",&mut common);}}
+ let partial=common.into_iter().filter(|(_,values)|values.len()>=2).map(|(path,values)|json!({"resultPath":path,"actualDistinctMatchedFitValues":values.len()})).collect::<Vec<_>>();
+ if (passed==0&&partial.is_empty())||failed==0||augmented.iter().map(|r|r["input"][&field].to_string()).collect::<BTreeSet<_>>().len()<2{return Ok(None);}
+ let v=augmented.iter().map(|r|&r["input"][&field]).collect::<Vec<_>>();let shape=native_skill::shape(&v)?;let mut paths=BTreeMap::new();let prefix=format!("/{}",esc(&field));collect_paths(&shape,&prefix,&mut paths);
+ // Reuse an observed varying partial result even below array/record
+ // boundaries if the exact computed role exists in every fit execution.
+ // Paths absent in some cases remain the responsibility of guarded typed
+ // operators rather than unchecked direct input access.
+ for observed in &partial{if let Some(path)=observed["resultPath"].as_str(){if let Some(values)=v.iter().map(|r|r.pointer(path)).collect::<Option<Vec<_>>>(){if let Some(t)=grammar_type(&native_skill::shape(&values)?){paths.insert(format!("{prefix}{path}"),t.into());}}}}
+ if paths.is_empty(){return Ok(None);}
  let mut effective=mapping.clone();effective["inputRoles"].as_array_mut().ok_or("E_TYPE: actual original mapping")?.push(json!({"role":field,"shape":shape,"type":grammar_type(&shape)}));
  let mut grammar=super::super::intrinsic_grammar::augment(grammar,&effective)?;
  let root=format!("actual-computed-predecessor-representation:{}",sha(&json!([prior["programDigest"],shape,field]).to_string()));
@@ -73,9 +103,8 @@ pub(super) fn prepare(prior:&Value,scope:&Value,prior_failure:&Value,mapping:&Va
  // All source roots in the newly introduced production must have exact
  // digests; preserve original program lineage without inventing identities.
  for r in scope["body"]["actualConstructionSourceEvidence"].as_array().into_iter().flatten(){let source=st(r,"sourceId")?;if grammar["sourceDigests"].get(source).is_some_and(|p|p!=&r["sourceSha256"]){return Ok(None);}grammar["sourceDigests"][source]=r["sourceSha256"].clone();}
- let guard_fit=guard_cases(&augmented,&field,&json!(witnesses))?;
- let child=engineering::start_search(&json!({"grammar":guard_grammar(&grammar),"observations":guard_fit}),false)?;
- Ok(Some(json!({"schema":"asterion.control.actual-native-residual-evolution-cursor/1","phase":"derive-selective-correction-guard","previousProgramDigest":prior["programDigest"],"previousFailureReceiptDigest":prior_failure["digest"],"priorIndependentFailureContentPins":historical_pins,"priorIndependentFailureSourceRoots":historical_roots,"originalConstructionScopeDigest":scope["digest"],"originalFitDigest":sha(&fit.to_string()),"originalPredecessorSuccessCount":passed,"originalPredecessorCounterexampleCount":failed,"actualFreshBaselineWitnesses":witnesses,"actualOldIndependentFailureCount":earlier["results"].as_array().unwrap().iter().filter(|r|r["passed"]==false).count(),"computedPriorResultField":field,"computedPriorResultShape":shape,"roles":roles,"augmentedFit":augmented,"grammar":grammar,"child":child,"actualComparedCorrectionCount":0})))
+ let (phase,child)=if passed>0{let guard_fit=guard_cases(&augmented,&field,&json!(witnesses))?;("derive-selective-correction-guard",engineering::start_search(&json!({"grammar":guard_grammar(&grammar),"observations":guard_fit}),false)?)}else{("derive-correction",engineering::start_search(&json!({"grammar":grammar,"observations":augmented}),false)?)};
+ Ok(Some(json!({"schema":"asterion.control.actual-native-residual-evolution-cursor/1","phase":phase,"previousProgramDigest":prior["programDigest"],"previousFailureReceiptDigest":failure["receiptDigest"],"priorIndependentFailureContentPins":historical_pins,"priorIndependentFailureSourceRoots":historical_roots,"actualPredecessorFailureEvidenceKind":failure["kind"],"actualPriorOrdinarySourceOutcomeWasNotHeldQualification":ordinary,"originalConstructionScopeDigest":scope["digest"],"originalFitDigest":sha(&fit.to_string()),"originalPredecessorSuccessCount":passed,"originalPredecessorCounterexampleCount":failed,"actualOriginalUsefulVaryingPartialResultPaths":partial,"actualFreshBaselineWitnesses":witnesses,"actualOldIndependentFailureCount":failure["independentFailures"],"computedPriorResultField":field,"computedPriorResultShape":shape,"roles":roles,"augmentedFit":augmented,"grammar":grammar,"child":child,"actualComparedCorrectionCount":0})))
 }
 fn wrapper(prior:&Value,corrector:&Value,roles:&BTreeSet<String>,field:&str,guard:&Value)->R<Value>{
  let identity=if guard.is_object(){sha(&json!([prior,corrector,roles,field,guard]).to_string())}else{sha(&json!([prior,corrector,roles,field]).to_string())};let (mut functions,old)=engineering::link_pure_mechanism(prior,&format!("residual-predecessor:{identity}"))?;
@@ -169,7 +198,7 @@ pub(super) fn resume(prior:&Value,scope:&Value,fit:&Value,checkpoint:&Value,gran
    let program=s["combinedProgram"].clone();let reconstructed=wrapper(&prior["program"],&s["candidate"]["program"],&roles,&field,&s["selectiveGuardCandidate"]["program"])?;if program!=reconstructed{return Err("E_INTEGRITY: actual frozen corrective native wrapper changed".into());}
    let replay=super::resume_whole_fit_replay(&mut s["wholeReplay"],&program,orig,grant,c)?;if replay["state"]=="suspended"{return Ok(suspend(&s,replay["blocker"].clone()));}if replay["state"]!="replayed"{reject(&mut s);return Ok(suspend(&s,Value::Null));}
    let mut roots=prior["trainingRoots"].as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_owned).collect::<BTreeSet<_>>();roots.extend(s["candidate"]["trainingRoots"].as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_owned));roots.extend(s["selectiveGuardCandidate"]["trainingRoots"].as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_owned));roots.extend(scope["body"]["originalConstructionSourceIds"].as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_owned));roots.extend(orig.iter().filter_map(|r|r["sourceRoot"].as_str()).map(str::to_owned));roots.extend(s["priorIndependentFailureSourceRoots"].as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_owned));
-   let proof=json!({"schema":"asterion.control.actual-native-residual-evolution-construction/1","actualPriorIndependentFailureReceiptDigest":s["previousFailureReceiptDigest"],"actualPriorIndependentFailureContentPinsExcludedFromFutureQualification":s["priorIndependentFailureContentPins"],"actualIndependentEarlierCounterexampleCount":s["actualOldIndependentFailureCount"],"exactOriginalPredecessorConstructionScopeDigest":scope["digest"],"actualOriginalPredecessorProgramDigest":prior["programDigest"],"actualFreshBaselineSuccessCount":s["originalPredecessorSuccessCount"],"actualFreshBaselineCounterexampleCount":s["originalPredecessorCounterexampleCount"],"actualFreshBaselineOutcomeWitnesses":s["actualFreshBaselineWitnesses"],"actualDerivedComputedRepresentationType":s["computedPriorResultShape"],"actualLearnedCorrectorProgramDigest":s["candidate"]["programDigest"],"actualSelectiveCorrectiveRegionLearning":s["actualSelectiveGuardSearchDisposition"],"actualGuardedCorrectiveSearchUnresolved":s["actualGuardedCorrectiveSearchUnresolved"],"actualUnchangedPredecessorBranchExecutedForLearnedCorrectRegion":s["selectiveGuardCandidate"].is_object(),"actualCorrectorDependencyIntervention":s["intervention"],"actualExactWholeSuccessorFitReplay":replay,"allOriginalGoodFitBehaviorsPreserved":true,"actualPriorSourceRetainedAsClosedCallable":true,"actualOldIndependentOutcomeValuesUsedForConstruction":false,"historicalValuesRetained":false,"actualIndependentWholeOutcomeQualificationStillRequired":true,"externalEffectsAuthorized":false});
+   let proof=json!({"schema":"asterion.control.actual-native-residual-evolution-construction/1","actualPriorIndependentFailureReceiptDigest":if s["actualPriorOrdinarySourceOutcomeWasNotHeldQualification"]==true{Value::Null}else{s["previousFailureReceiptDigest"].clone()},"actualPriorObservedFailureReceiptDigest":s["previousFailureReceiptDigest"],"actualPredecessorFailureEvidenceKind":s["actualPredecessorFailureEvidenceKind"],"actualPriorOrdinarySourceOutcomeWasNotHeldQualification":s["actualPriorOrdinarySourceOutcomeWasNotHeldQualification"],"actualPriorIndependentFailureContentPinsExcludedFromFutureQualification":if s["actualPriorOrdinarySourceOutcomeWasNotHeldQualification"]==true{Value::Null}else{s["priorIndependentFailureContentPins"].clone()},"actualPriorObservedFailureContentPinsExcludedFromFutureQualification":s["priorIndependentFailureContentPins"],"actualIndependentEarlierCounterexampleCount":s["actualOldIndependentFailureCount"],"actualOriginalUsefulVaryingPartialResultPaths":s["actualOriginalUsefulVaryingPartialResultPaths"],"exactOriginalPredecessorConstructionScopeDigest":scope["digest"],"actualOriginalPredecessorProgramDigest":prior["programDigest"],"actualFreshBaselineSuccessCount":s["originalPredecessorSuccessCount"],"actualFreshBaselineCounterexampleCount":s["originalPredecessorCounterexampleCount"],"actualFreshBaselineOutcomeWitnesses":s["actualFreshBaselineWitnesses"],"actualDerivedComputedRepresentationType":s["computedPriorResultShape"],"actualLearnedCorrectorProgramDigest":s["candidate"]["programDigest"],"actualSelectiveCorrectiveRegionLearning":s["actualSelectiveGuardSearchDisposition"],"actualGuardedCorrectiveSearchUnresolved":s["actualGuardedCorrectiveSearchUnresolved"],"actualUnchangedPredecessorBranchExecutedForLearnedCorrectRegion":s["selectiveGuardCandidate"].is_object(),"actualCorrectorDependencyIntervention":s["intervention"],"actualExactWholeSuccessorFitReplay":replay,"allOriginalGoodFitBehaviorsPreserved":true,"actualPriorSourceRetainedAsClosedCallable":true,"actualOldIndependentOutcomeValuesUsedForConstruction":false,"historicalValuesRetained":false,"actualIndependentWholeOutcomeQualificationStillRequired":true,"externalEffectsAuthorized":false});
    let candidate=json!({"schema":"asterion.control.constructed-procedure/1","program":program,"programDigest":engineering::digest("control.engineering.source",&program)?,"constructedBy":"native-residual-corrective-evolution","trainingRoots":roots,"fit":{"allObservedCasesMatched":true,"actualWholeSuccessorFitReplay":replay},"actualFrozenResidualEvolution":proof,"actualNewCorrectiveProgram":s["candidate"]["program"],"independentOutcomeLabelsConsulted":false,"activationAuthorized":false});
    Ok(json!({"state":"candidate","candidate":candidate,"receipt":proof}))
   }

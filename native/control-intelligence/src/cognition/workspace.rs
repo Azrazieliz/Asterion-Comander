@@ -505,6 +505,7 @@ fn retract(s:&mut Interaction,q:&Value)->Result<(),String>{
     let visual_experience_retained=visual_context_graph::surviving_visual_experience(s,&removed);
     let retained_project_records=["hybridWorkflowCatalog","hybridWorkflowContinuations","hybridWorkflowPendingObjective","hybridReviewedDrafts","registeredNativeSkillContinuations","nativeComputationSkillCatalog","originalConstructionProjectCatalog","lastOriginalSourceProgram","originalConstructionAcquisition","sourceGoalExecutionProfiles","sourceRelationalPrincipleProfiles","sourceRelationalPrincipleCredibility","sourceNativeGoalStrategyExperience","sourceNativeGoalStrategyOutcomeWitnesses","sourceVisualMechanismCompetence","sourceUnifiedContinualExperience","sourceOrdinaryConceptBridgeContinuations"].iter().filter_map(|&key|s.discourse.get(key).cloned().map(|value|(key,value))).collect::<Vec<_>>();
     let retained_native_goal=autonomous_goal_dialogue::after_retraction(s,&removed);
+    let retained_integrations=integration_dialogue::retained_after_retraction(s,&removed);
     s.discourse=lexical_context::retained_confirmed_after_retraction(s,&removed)?;if !s.discourse.is_object(){s.discourse=json!({});}for(key,value)in retained_project_records{s.discourse[key]=value;}if history.as_array().is_some_and(|v|!v.is_empty()){s.discourse["groundedDiscourseHistory"]=history;}semantic_choice::clear(s);joint_meaning::clear(s);open_dialogue::clear(s);dialogue::clear_proof_discourse(s);dialogue::clear_role_transfer_cursors(s);product_dialogue::clear(s);objective_understanding::clear(s);integration_dialogue::clear(s);autonomous_goal_dialogue::clear(s);if let Some(goal)=retained_native_goal{s.discourse["pendingAutonomousSourceGoal"]=goal;}s.integration_catalog=Value::Null;s.objective_parent=None;
     if source_purposes.as_array().is_some_and(|v|!v.is_empty()){s.discourse["sourceDialoguePurposes"]=source_purposes;}
     if let Some(fields)=pragmatic.as_object(){for(key,value)in fields{s.discourse[key]=value.clone();}}
@@ -512,6 +513,7 @@ fn retract(s:&mut Interaction,q:&Value)->Result<(),String>{
     meaning_context::restore_surviving(s,meaning_retained);
     for (key,value) in presence_retained.into_iter().chain(delivery_retained){s.discourse[key]=value;}
     if let Some(latest)=latest_conversation{s.discourse["actualLatestNativeConversationSource"]=latest;}
+    for (key,value) in retained_integrations{s.discourse[key]=value;}
     for (key,value) in visual_experience_retained{s.discourse[key]=value;}
     operational_self_dialogue::retract(s,&removed);
     original_construction::retract(s,&removed);

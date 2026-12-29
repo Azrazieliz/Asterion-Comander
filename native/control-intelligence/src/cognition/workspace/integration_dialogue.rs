@@ -4,10 +4,52 @@ use super::*;
 #[path="observed_source_field_query.rs"]mod observed_source_field_query;
 const PENDING:&str="pendingIntegrationIntent";
 pub(super) fn roots(s:&Interaction)->impl Iterator<Item=&str>{
- s.discourse[PENDING]["body"]["sourceRoot"].as_str().into_iter().chain(s.discourse[PENDING]["body"]["actualOfferSource"].as_str())
+ s.discourse[PENDING]["body"]["sourceRoot"].as_str().into_iter().chain(s.discourse[PENDING]["body"]["actualOfferSource"].as_str()).chain(s.discourse[PENDING]["body"]["actualLastClarificationSource"].as_str()).chain(s.discourse[PENDING]["body"]["actualOwnerInputClarificationHistory"].as_array().into_iter().flatten().filter_map(|row|row["actualOriginalSource"].as_str()))
   .chain(s.discourse["lastIntegrationObservation"]["sourceRoot"].as_str()).chain(s.discourse["lastIntegrationObservation"]["originalSource"].as_str()).chain(s.discourse["lastIntegrationSkillRun"]["sourceDependencies"].as_array().into_iter().flatten().filter_map(Value::as_str))
 }
 pub(super) fn clear(s:&mut Interaction){if let Some(row)=s.discourse.as_object_mut(){row.remove(PENDING);row.remove("lastIntegrationObservation");row.remove("lastIntegrationSkillRun");row.remove("lastEvidenceObservationKind");row.remove("projectSourceMethodPending");row.remove("projectSourceAcquisition");row.remove("projectSourceAcquisitionObservations");}}
+// A deletion of an unrelated frame or document is not a cancellation of
+// an outstanding reviewed tool choice. Keep only the actual independent
+// source-pinned record; its live catalog and payload are still revalidated
+// before a later owner review, and no pending invocation survives.
+pub(super) fn retained_after_retraction(s:&Interaction,removed:&BTreeSet<String>)->BTreeMap<String,Value>{
+ fn references(value:&Value)->BTreeSet<String>{
+    let mut roots=BTreeSet::new();let mut pending=vec![value];
+    while let Some(v)=pending.pop(){match v{
+      Value::Object(map)=>for(key,row)in map{
+        if matches!(key.as_str(),"sourceRoot"|"sourceId"|"originalSource"|"actualOriginalSource"|"actualOfferSource"|"actualLastClarificationSource"|"actualOriginalOwnerClarificationSource"|"actualPendingOriginalSource"){
+           if let Some(root)=row.as_str(){roots.insert(root.to_owned());}
+        }else if matches!(key.as_str(),"sourceRoots"|"sourceDependencies"){roots.extend(row.as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_owned));}
+        if row.is_array()||row.is_object(){pending.push(row);}
+      },Value::Array(rows)=>pending.extend(rows),_=>{}
+    }}roots
+ }
+ fn observation_valid(row:&Value)->bool{
+    row["schema"]=="asterion.control.integration-observation/1"&&row["observedOnly"]==true&&row["externalEffectsAuthorized"]==false&&
+    row["payloadJson"].as_str().is_some_and(|text|row["payloadSha256"]==asterion_store::persistence::hash(text.as_bytes()))
+ }
+ let mut kept=BTreeMap::new();let mut unavailable=removed.clone();unavailable.extend(s.evidence.current_scope_revoked_roots());
+ let independent=|row:&Value|{let roots=references(row);!roots.is_empty()&&roots.is_disjoint(&unavailable)};
+ let pending=&s.discourse[PENDING];let body=&pending["body"];
+ if pending.is_object()&&pending["digest"].as_str()==digest("control.integration.pending",body).ok().as_deref()&&independent(body)&&
+    body["actualOwnerInputClarificationHistory"].as_array().is_none_or(|rows|rows.iter().all(|r|owner_argument_context(s,r)))&&
+    body["options"].as_array().is_some_and(|v|!v.is_empty()){
+     kept.insert(PENDING.into(),pending.clone());
+ }
+ let observation=&s.discourse["lastIntegrationObservation"];
+ if independent(observation)&&observation_valid(&observation["receipt"]){
+    kept.insert("lastIntegrationObservation".into(),observation.clone());
+ }
+ let run=&s.discourse["lastIntegrationSkillRun"];
+ if independent(run)&&run["run"]["observations"].as_array().is_some_and(|rows|!rows.is_empty()&&rows.iter().all(|r|observation_valid(r.get("observation").unwrap_or(r)))){
+    kept.insert("lastIntegrationSkillRun".into(),run.clone());
+ }
+ let last=s.discourse["lastEvidenceObservationKind"].as_str();
+ if last==Some("skill")&&kept.contains_key("lastIntegrationSkillRun")||last!=Some("skill")&&kept.contains_key("lastIntegrationObservation"){
+    if let Some(kind)=last{kept.insert("lastEvidenceObservationKind".into(),json!(kind));}
+ }
+ kept
+}
 fn catalog_ready(s:&Interaction)->bool{s.integration_catalog["schema"]=="asterion.control.integration-catalog/1"&&s.integration_catalog["externalEffectsAuthorized"]==false}
 // A retained tool alternative is a conversational reference, not a
 // command vocabulary. Exact offered names, direct role attachments and
@@ -60,8 +102,51 @@ fn natural_integration_selection(s:&mut Interaction,body:&Value,options:&[Value]
  }
  if candidates.len()!=1{return Ok(None);}
  let (i,roles)=candidates.into_iter().next().unwrap();
+ let remaining=clause["originalArgumentRoles"].as_array().into_iter().flatten().filter(|r|r["role"].as_str().is_some_and(|p|p!="subject"&&!p.starts_with("nsubj"))&&
+    !roles.iter().any(|selected|selected["actualOriginalRoleSpan"]==r["originalSpan"])).collect::<Vec<_>>();
  Ok(Some((i,json!({"actualOriginalSelectionSource":s.source,"actualOriginalSelectionText":s.text,"actualPendingOriginalSource":body["sourceRoot"],"actualSelectedOriginalOption":i,
- "actualSelectedSourceRoleWitnesses":roles,"actualOriginalSelectionOperationProof":request,"actualOriginalSelectionStructuralContract":contract,"actualSelectionOnlyNotHostAuthority":true}))))
+ "actualSelectedSourceRoleWitnesses":roles,"actualAdditionalOriginalArgumentRoles":remaining,"actualOriginalSelectionOperationProof":request,"actualOriginalSelectionStructuralContract":contract,"actualSelectionOnlyNotHostAuthority":true}))))
+}
+fn immediate_source_marker(s:&Interaction,source:&Value,sha:&Value)->bool{
+ let marker=&s.discourse["actualLatestNativeConversationSource"];
+ super::latest_native_conversation_source_valid(s,marker)&&marker["actualOriginalSource"]==*source&&marker["actualOriginalSourceSha256"]==*sha
+}
+fn owner_argument_context(s:&Interaction,row:&Value)->bool{
+ let Some(root)=row["actualOriginalSource"].as_str()else{return false;};
+ let Some(text)=row["actualOriginalText"].as_str()else{return false;};
+ if row["actualOriginalTextSha256"]!=asterion_store::persistence::hash(text.as_bytes())||row["actualProjectIdentity"]!=json!(super::meaning_context::project_identity(s))||
+    row["externalEffectsAuthorized"]!=false||s.evidence.current_scope_revoked_roots().contains(root){return false;}
+ if registered_utterance(root){return row["actualSourcePacketLease"].is_null();}
+ root.starts_with("transient:")&&s.evidence.source_packet_lease().is_some_and(|lease|row["actualSourcePacketLease"]==lease)
+}
+fn merge_named_owner_payload(dst:&mut Value,source:&Value)->Result<(),String>{
+ let map=source.as_object().ok_or("E_TYPE: exact owner clarification payload must be a named object")?;
+ let dest=dst.as_object_mut().ok_or("E_TYPE: retained owner clarification is not an object")?;
+ for (key,value) in map{
+    if let Some(old)=dest.get_mut(key){if old.is_object()&&value.is_object(){merge_named_owner_payload(old,value)?;}else{*old=value.clone();}}
+    else{dest.insert(key.clone(),value.clone());}
+ }Ok(())
+}
+fn argument_history(s:&Interaction,body:&Value,index:usize)->Result<Vec<Value>,String>{
+ if body["actualAwaitingInputOption"].as_u64()!=Some(index as u64){return Ok(vec![]);}
+ let history=body["actualOwnerInputClarificationHistory"].as_array().cloned().unwrap_or_default();
+ if history.iter().any(|r|!owner_argument_context(s,r)){return Err("E_STALE: original owner clarification is no longer retained in this project or source lease".into());}
+ Ok(history)
+}
+fn retain_pending_arguments(s:&mut Interaction,body:&Value,index:usize,row:&Value,history:Vec<Value>,selection:&Value,grant:&Value)->Result<(),String>{
+ let mut next=body.clone();
+ let options=next["options"].as_array_mut().ok_or("E_INTEGRITY: pending actual integration options")?;
+ let target=options.get_mut(index).ok_or("E_INTEGRITY: original selected integration option")?;*target=row.clone();
+ next["actualAwaitingInputOption"]=json!(index);next["actualOwnerInputClarificationHistory"]=json!(history);
+ next["actualLastClarificationSource"]=json!(s.source);next["actualLastClarificationTextSha256"]=json!(asterion_store::persistence::hash(s.text.as_bytes()));
+ next["actualOriginalSelectionProof"]=selection.clone();
+ let need=super::json_wire_extent(&next).saturating_mul(8);if need>grant["memoryBytes"].as_u64().unwrap_or(64<<20){return Err("E_RESOURCE: pending original integration argument memory".into());}
+ s.discourse[PENDING]=json!({"digest":digest("control.integration.pending",&next)?,"body":next});
+ let missing=row["missingInputs"].as_array().into_iter().flatten().filter_map(Value::as_str).collect::<Vec<_>>().join(", ");
+ let note=match s.language.as_str(){"fr"=>format!("Il reste à préciser : {missing}. Aucun service n’a été invoqué."),"de"=>format!("Noch benötigte Angaben: {missing}. Kein Dienst wurde aufgerufen."),"ja"=>format!("まだ必要な情報：{missing}。サービスは実行していません。"),_=>format!("I still need these inputs: {missing}. No service has been invoked.")};
+ s.meaning=json!({"act":"source-integration-argument-clarification","utteranceSource":s.source,"actualPendingOriginalSource":body["sourceRoot"],"actualOriginalSelectionProof":selection,"externalEffectsAuthorized":false});
+ s.answers=json!({"status":"integration-arguments-unresolved","actualPendingOriginalCapability":row["capability"],"actualMissingOriginalNamedArguments":row["missingInputs"],"actualOriginalArgumentHistoryRetained":true,"externalEffectsAuthorized":false,"hostAuthorityGranted":false});
+ s.responses.push(json!({"text":note,"basis":"exact-retained-integration-missing-inputs"}));s.phase="done".into();s.pending=None;s.blocker=Value::Null;Ok(())
 }
 pub(super) fn choose(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<bool,String>{
  let original_text=s.text.clone();let original=original_text.trim();
@@ -71,9 +156,12 @@ pub(super) fn choose(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result
  let Some(record)=s.discourse.get(PENDING).cloned()else{return Ok(false);};
  let body=&record["body"];let Some(options)=body["options"].as_array()else{return Ok(false);};
  let legacy=if command=="confirm integration"&&options.len()==1{Some(0)}else{command.strip_prefix("integration ").and_then(|v|v.parse::<usize>().ok()).and_then(|v|v.checked_sub(1))};
- let (index,selection)=if let Some(i)=legacy{(i,json!({"actualOriginalSelectionSource":s.source,"actualExplicitLegacySelectionText":command,"actualPendingOriginalSource":body["sourceRoot"],"actualSelectedOriginalOption":i,"actualSelectionOnlyNotHostAuthority":true}))}else{
-   let Some(value)=natural_integration_selection(s,body,options,grant,cancel)?else{return Ok(false);};value
- };
+ let (index,selection)=if let Some(i)=legacy{(i,json!({"actualOriginalSelectionSource":s.source,"actualExplicitLegacySelectionText":command,"actualPendingOriginalSource":body["sourceRoot"],"actualSelectedOriginalOption":i,"actualSelectionOnlyNotHostAuthority":true}))}
+ else if let Some(value)=natural_integration_selection(s,body,options,grant,cancel)?{value}
+ else if immediate_source_marker(s,&body["actualLastClarificationSource"],&body["actualLastClarificationTextSha256"]){
+    let Some(i)=body["actualAwaitingInputOption"].as_u64().and_then(|v|usize::try_from(v).ok()).filter(|i|*i<options.len())else{return Ok(false);};
+    (i,json!({"actualOriginalSelectionSource":s.source,"actualCurrentMissingInputContinuation":true,"actualPriorOriginalSelection":body["actualOriginalSelectionProof"],"actualPendingOriginalSource":body["sourceRoot"],"actualSelectedOriginalOption":i,"actualSelectionOnlyNotHostAuthority":true}))
+ }else{return Ok(false);};
  let Some(chosen)=options.get(index)else{return Ok(false);};let mut row=chosen.clone();
  if record["digest"]!=digest("control.integration.pending",body)?||!catalog_ready(s)||body["catalogRevision"]!=s.integration_catalog["catalogRevision"]{
   reject(s,"integration-contract-changed",json!("The original live capability is no longer available. Ask me to discover it again."));return Ok(true);
@@ -84,25 +172,36 @@ pub(super) fn choose(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result
  let (sources,_)=s.evidence.goal_workflow_sources()?;
  if cancel.load(Ordering::Acquire){return Err("E_CANCELLED: native retained integration selection".into());}
  if descriptor["typedContract"].is_object(){
-  if let Some((_,clarification))=clarification{
-   let explicitly_typed=serde_json::from_str::<Value>(clarification).ok().filter(Value::is_object);
-   let combined=format!("{}\n{}",body["originalObjective"].as_str().unwrap_or(""),original);
-   let proposed=super::super::partner_tool_intelligence::prepare_payload(&json!({"sourceObservations":sources}),&descriptor,&combined,explicitly_typed.as_ref(),cancel)?;
-   row["actualExactOwnerArgumentClarification"]=json!({"originalPendingObjective":body["originalObjective"],"actualOriginalOwnerClarificationSource":s.source,"actualOriginalOwnerClarificationText":original,"actualOriginalClarificationSha256":asterion_store::persistence::hash(original.as_bytes()),"actualNamedPayloadNotGuessed":true});
-   row["inputs"]=json!({"payload":proposed["body"]["payload"]});
-   row["readyForOwnerReview"]=proposed["body"]["exactPayloadReadyForOwnerReview"].clone();
-   row["missingInputs"]=json!(proposed["body"]["missingArguments"].as_array().into_iter().flatten().map(|m|m["inputPath"].as_str().or_else(||m["reason"].as_str()).unwrap_or("typed argument")).collect::<Vec<_>>());
-   row["typedPayloadProposal"]=proposed;
-  }else if legacy.is_none()&&row["readyForOwnerReview"]!=true{
-    let combined=format!("{}\n{}",body["originalObjective"].as_str().unwrap_or(""),original);
-    let proposed=super::super::partner_tool_intelligence::prepare_payload(&json!({"sourceObservations":sources}),&descriptor,&combined,None,cancel)?;
-    row["inputs"]=json!({"payload":proposed["body"]["payload"]});
-    row["readyForOwnerReview"]=proposed["body"]["exactPayloadReadyForOwnerReview"].clone();
-    row["missingInputs"]=json!(proposed["body"]["missingArguments"].as_array().into_iter().flatten().map(|m|m["inputPath"].as_str().or_else(||m["reason"].as_str()).unwrap_or("typed argument")).collect::<Vec<_>>());
-    row["typedPayloadProposal"]=proposed;
-    row["actualExactOwnerArgumentClarification"]=json!({"originalPendingObjective":body["originalObjective"],"actualOriginalOwnerClarificationSource":s.source,"actualOriginalOwnerClarificationText":original,"actualOriginalClarificationSha256":asterion_store::persistence::hash(original.as_bytes()),"actualNamedPayloadNotGuessed":true});
+  let continuing=selection["actualCurrentMissingInputContinuation"]==true;
+  let previous_payload=row["inputs"]["payload"].clone();let previous_missing=row["missingInputs"].clone();
+  let mut history=argument_history(s,body,index)?;
+  let typed=if let Some((_,clarification))=clarification{serde_json::from_str::<Value>(clarification).ok().filter(Value::is_object)}else if continuing{serde_json::from_str::<Value>(original).ok().filter(Value::is_object)}else{None};
+  let additional_source_roles=selection["actualAdditionalOriginalArgumentRoles"].as_array().is_some_and(|v|!v.is_empty())||selection["actualOriginalSelectionOperationProof"]["actualOriginalSourceOwnedOperationScope"]["actualOriginalModifierObligations"].as_array().is_some_and(|v|!v.is_empty());
+  let must_prepare=clarification.is_some()||continuing||!history.is_empty()||additional_source_roles||legacy.is_none()&&row["readyForOwnerReview"]!=true;
+  if must_prepare{
+     history.push(json!({"actualOriginalSource":s.source,"actualOriginalText":original,"actualOriginalTextSha256":asterion_store::persistence::hash(original.as_bytes()),"actualProjectIdentity":super::meaning_context::project_identity(s),
+       "actualSourcePacketLease":if registered_utterance(&s.source){None}else{s.evidence.source_packet_lease()},"actualExplicitOwnerPayload":typed,"externalEffectsAuthorized":false}));
+     let mut combined=body["originalObjective"].as_str().unwrap_or("").to_owned();let mut explicit=json!({});
+     for input in &history{
+        if !owner_argument_context(s,input){return Err("E_STALE: exact owner argument context changed".into());}
+        combined.push('\n');combined.push_str(input["actualOriginalText"].as_str().unwrap_or(""));
+        if input["actualExplicitOwnerPayload"].is_object(){merge_named_owner_payload(&mut explicit,&input["actualExplicitOwnerPayload"])?;}
+     }
+     let explicit=explicit.as_object().is_some_and(|v|!v.is_empty()).then_some(&explicit);
+     let proposed=super::super::partner_tool_intelligence::prepare_payload(&json!({"sourceObservations":sources}),&descriptor,&combined,explicit,cancel)?;
+     row["inputs"]=json!({"payload":proposed["body"]["payload"]});
+     row["readyForOwnerReview"]=proposed["body"]["exactPayloadReadyForOwnerReview"].clone();
+     row["missingInputs"]=json!(proposed["body"]["missingArguments"].as_array().into_iter().flatten().map(|m|m["inputPath"].as_str().or_else(||m["reason"].as_str()).unwrap_or("typed argument")).collect::<Vec<_>>());
+     row["typedPayloadProposal"]=proposed;
+     row["actualExactOwnerArgumentClarification"]=json!({"originalPendingObjective":body["originalObjective"],"actualOriginalOwnerClarificationSource":s.source,"actualOriginalOwnerClarificationText":original,"actualOriginalClarificationSha256":asterion_store::persistence::hash(original.as_bytes()),"actualRetainedExactClarificationHistory":history,"actualNamedPayloadNotGuessed":true});
   }
-  if row["readyForOwnerReview"]!=true{reject(s,"integration-input-missing",row["missingInputs"].clone());return Ok(true);}
+  if row["readyForOwnerReview"]!=true{
+     // An unrelated next question must not be captured by an old pending
+     // input simply because it arrived immediately. Actual typed progress
+     // or an explicit selection is necessary for a new clarification.
+     if continuing&&row["inputs"]["payload"]==previous_payload&&row["missingInputs"]==previous_missing{return Ok(false);}
+     retain_pending_arguments(s,body,index,&row,history,&selection,grant)?;return Ok(true);
+  }
   if super::super::partner_tool_intelligence::revalidate_payload(&json!({"sourceObservations":sources}),&row["typedPayloadProposal"],cancel).is_err(){
    reject(s,"integration-original-argument-source-changed",json!("Select the exact original data source again or supply the named typed payload explicitly. Nothing was sent."));return Ok(true);
   }
@@ -136,8 +235,9 @@ pub(super) fn offer(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<
  for (i,row) in options.iter().enumerate(){answer.push_str(&format!("\n{}. {}",i+1,row["title"].as_str().unwrap_or("Available capability")));
   if row["readyForOwnerReview"]!=true{answer.push_str(&format!(" (requires {})",row["missingInputs"].as_array().into_iter().flatten().filter_map(Value::as_str).collect::<Vec<_>>().join(", ")));}}
  answer.push_str("\nChoose a tool by its name or position, or tell me which you want to use. No service has been invoked.");
+ s.meaning=json!({"act":"source-integration-hypothesis","composition":"native-retained-tool-alternatives/1","utteranceSource":s.source,"actualOriginalSourceContract":body["sourceObligationContract"],"actualPendingOriginalToolProposalDigest":pin,"hostAuthorityGranted":false,"externalEffectsAuthorized":false});
  s.answers=json!({"status":"integration-intent-proposal","options":options,"sourceObjectivePreserved":true,"externalEffectsAuthorized":false});
- s.responses.push(json!({"text":answer}));s.phase="done".into();s.pending=None;s.blocker=Value::Null;
+ s.responses.push(json!({"text":answer,"basis":"exact-retained-live-integration-alternatives"}));s.phase="done".into();s.pending=None;s.blocker=Value::Null;
  experience(s,"integration.discovery",1,None,Value::Null);Ok(true)
 }
 
@@ -256,4 +356,21 @@ pub(super) fn report(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result
  s.responses.push(json!({"text":if office{"I created an editable spreadsheet, presentation, Word document, Markdown report and visual evidence map from the actual retained source observations. Exact source provenance is preserved; no publication was authorized."}else{"I created an editable Word document, Markdown report and visual evidence map from the actual retained source observations. The document preserves provenance, missing evidence and source attribution. No publication was authorized."}}));
  s.phase="done".into();s.blocker=Value::Null;s.pending=None;
  experience(s,"integration.source-evidence-document",1,Some(true),Value::Null);Ok(true)
+}
+
+/// Verify actual source-bound candidate options exist and that the offered
+/// surface corresponds to the current catalog. This produces useful partial
+/// communication, not an executed tool, fulfilled objective or approval.
+pub(super) fn validated_integration_proposal(s:&Interaction)->bool{
+ if s.answers["status"]!="integration-intent-proposal"||s.meaning["act"]!="source-integration-hypothesis"||!catalog_ready(s){return false;}
+ let record=&s.discourse[PENDING];let body=&record["body"];
+ if body["sourceRoot"]!=s.source||body["originalObjective"]!=s.text||
+    body["catalogRevision"]!=s.integration_catalog["catalogRevision"]||record["digest"].as_str()!=digest("control.integration.pending",body).ok().as_deref()||
+    s.meaning["actualPendingOriginalToolProposalDigest"]!=record["digest"]||s.meaning["actualOriginalSourceContract"]!=body["sourceObligationContract"]||
+    s.answers["options"]!=body["options"]||s.meaning["hostAuthorityGranted"]!=false||s.answers["externalEffectsAuthorized"]!=false{return false;}
+ let Some(text)=s.responses.iter().find(|r|r["basis"]=="exact-retained-live-integration-alternatives").and_then(|r|r["text"].as_str())else{return false;};
+ body["options"].as_array().is_some_and(|rows|!rows.is_empty()&&rows.iter().all(|row|{
+    let label=row["title"].as_str().unwrap_or("Available capability");
+    text.contains(label)&&s.integration_catalog["descriptors"].as_array().is_some_and(|catalog|catalog.iter().any(|d|d["id"]==row["capability"]&&d["revision"]==row["revision"]&&d["access"]==row["access"]))
+ }))
 }

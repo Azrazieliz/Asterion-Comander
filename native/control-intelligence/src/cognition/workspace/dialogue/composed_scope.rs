@@ -7,6 +7,7 @@ mod contextual_quantifier;
 mod source_rules;
 mod flat_query;
 mod binding_delivery;
+mod binding_proof;
 
 
 #[derive(Clone,Serialize,Deserialize)]
@@ -151,6 +152,7 @@ impl Composer<'_>{
   }
   let mut graph=project(self.graph,root,&selected);if let Some(subject)=inherited["actualOriginalSubjectTokenId"].as_u64(){for n in graph["tokens"].as_array_mut().unwrap(){if id(n)==Some(subject){n["head"]=json!(root);}}}
   let nodes=graph["tokens"].as_array().unwrap();
+  let projected_tokens=nodes.iter().filter_map(|n|{let a=n["byteSpan"][0].as_u64()?as usize;let b=n["byteSpan"][1].as_u64()?as usize;Some(json!({"tokenId":n["id"],"originalSpan":n["byteSpan"],"originalText":self.s.text.get(a..b)?}))}).collect::<Vec<_>>();
   // Quantifier and relative restrictions stay attached to their own leaf,
   // never turn into a literal nominal string or unbound variable.
   if nodes.iter().any(quantifier){
@@ -165,6 +167,7 @@ impl Composer<'_>{
   let mut scoped_out=BTreeMap::<String,Expr>::new();
   for mut row in scoped{let Ok(atoms)=decode::<Vec<Atom>>(&row["meaning"]["atoms"],"complete projected scoped predicate leaf")else{continue;};let [atom]=atoms.as_slice()else{continue;};if atom.predicate!="source_scoped_predication"||atom.validate(true).is_err(){continue;}
    self.charge(nodes.len())?;if inherited.is_object(){row["actualInheritedSourceSubject"]=inherited.clone();}
+   row["actualProjectedSourceTokenWitnesses"]=json!(projected_tokens);row["actualProjectedSourceClauseRoot"]=json!(root);
    row["actualOriginalScopedClauseSurface"]=json!(source_surface(self.graph,&self.s.text,&selected));row["actualOriginalScopedClauseLanguage"]=json!(self.model.language);
    scoped_out.entry(super::scoped_predication::scoped_atom_neutral_key(atom)).or_insert(Expr::Ground{atoms,evidence:row});
   }
@@ -172,7 +175,7 @@ impl Composer<'_>{
   if !scoped_out.is_empty()&&!original_open_role{return Ok(scoped_out.into_values().collect());}
   let mut out=scoped_out.into_values().collect::<Vec<_>>();let mut seen=BTreeSet::new();
   for mut row in rows{
-   let m=&row["meaning"];let Some(act)=m["act"].as_str().filter(|v|matches!(*v,"query"|"count-query"))else{continue;};if m["sourceTypedAnswerConstraint"].is_object()||m["sourceTypedAnswerConstraints"].is_array()||m["supersedesFact"].is_string()||row["unresolvedReference"].is_object()||m["openEventFrame"].is_object(){continue;}
+   let m=&row["meaning"];let Some(act)=m["act"].as_str().filter(|v|matches!(*v,"query"|"count-query"))else{continue;};if m["sourceTypedAnswerConstraint"].is_object()||m["sourceTypedAnswerConstraints"].is_array()||m["supersedesFact"].is_string()||row["unresolvedReference"].is_object()||row["unresolvedReferences"].as_array().is_some_and(|v|!v.is_empty())||row["sourceEvidence"]["sourceAdditiveFocusAmbiguous"]==true||!referent_context::correction_references_live(self.s,m)||m["openEventFrame"].is_object(){continue;}
    let Ok(atoms)=decode::<Vec<Atom>>(&m["atoms"],"scoped native original relation")else{continue;};
    if atoms.is_empty()||atoms.iter().any(|a|a.validate(false).is_err()||a.predicate.starts_with("event_")){continue;}
    let has_variables=atoms.iter().flat_map(|a|a.arguments.iter()).any(|v|!semantic::variables(v).is_empty());
@@ -184,10 +187,10 @@ impl Composer<'_>{
     let source_interrogative=nodes.iter().any(|n|n["tag"].as_str().is_some_and(|t|t.contains("PronType=Int")||t.contains("PronType=Rel"))&&matches!(n["partOfSpeech"].as_str(),Some("PRON"|"DET"|"ADV"))||self.pack.is_some_and(|p|n["surface"].as_str().is_some_and(|w|p.surface["interrogativeForms"].get(&w.to_lowercase()).is_some())));
     if !source_interrogative||super::super::query::validate_exclusion(&atoms,m.get("excludedBinding").filter(|v|!v.is_null())).is_err(){continue;}
     let act=act.to_owned();let excluded=m["excludedBinding"].clone();let key=json!(["binding-query",atoms,act,excluded]).to_string();
-    if seen.insert(key){if inherited.is_object(){row["actualInheritedSourceSubject"]=inherited.clone();}out.push(Expr::BindingQuery{atoms,act,excluded,evidence:row,source_surface:source_surface(self.graph,&self.s.text,&selected)});}continue;
+    if seen.insert(key){if inherited.is_object(){row["actualInheritedSourceSubject"]=inherited.clone();}row["actualProjectedSourceTokenWitnesses"]=json!(projected_tokens);row["actualProjectedSourceClauseRoot"]=json!(root);row["actualOriginalSourceObligationContract"]=control_language_structure::objective::source_contract_from_graph(self.model,&self.s.text,self.graph,&Value::Null).unwrap_or(Value::Null);out.push(Expr::BindingQuery{atoms,act,excluded,evidence:row,source_surface:source_surface(self.graph,&self.s.text,&selected)});}continue;
    }
    if act!="query"||!m["excludedBinding"].is_null()||atoms.iter().any(|a|a.validate(true).is_err()){continue;}
-   if seen.insert(json!(&atoms).to_string()){if inherited.is_object(){row["actualInheritedSourceSubject"]=inherited.clone();}out.push(Expr::Ground{atoms,evidence:row});}
+   if seen.insert(json!(&atoms).to_string()){if inherited.is_object(){row["actualInheritedSourceSubject"]=inherited.clone();}row["actualProjectedSourceTokenWitnesses"]=json!(projected_tokens);row["actualProjectedSourceClauseRoot"]=json!(root);out.push(Expr::Ground{atoms,evidence:row});}
   }
   Ok(out)
  }
@@ -717,3 +720,5 @@ pub(super) fn followup(s:&mut Interaction,intent:&Value,language:&str,grant:&Val
 
 pub(super) fn quantified_role_context_relevant(s:&Interaction,readings:&Value)->bool{contextual_quantifier::relevant(s,readings)}
 pub(super) fn evaluate_contextual_quantifier_readings(s:&Interaction,readings:&Value,checkpoint:Option<&Value>,grant:&Value,c:&AtomicBool)->Result<Value,String>{contextual_quantifier::advance_ordinary(s,readings,checkpoint,grant,c)}
+
+pub(super) fn validated_binding_result(s:&Interaction,grant:&Value,c:&AtomicBool)->Result<Option<Value>,String>{match binding_delivery::validate_result(s,grant,c){Err(e)if e.starts_with("E_RESOURCE")=>Ok(None),result=>result}}

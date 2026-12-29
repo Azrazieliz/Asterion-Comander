@@ -1433,6 +1433,7 @@ mod semantic_context;
 pub(super) fn native_working_context_scope()->impl Drop{semantic_context::request_scope()}
 mod composed_scope;
 pub(super) fn composed_scope_advance(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<(),String>{composed_scope::advance(s,grant,cancel)}
+pub(super) fn validated_conditional_binding_result(s:&Interaction,grant:&Value,c:&AtomicBool)->Result<Option<Value>,String>{composed_scope::validated_binding_result(s,grant,c)}
 pub(super) fn composed_scope_first(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<bool,String>{composed_scope::begin(s,grant,cancel)}
 pub(super) fn declared_conditional_query_bridge(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<bool,String>{composed_scope::declared_conditional_query_bridge(s,grant,cancel)}
 mod discourse_hypothetical;

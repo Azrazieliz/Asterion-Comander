@@ -213,3 +213,15 @@ pub(super) fn verified_with_core_adapters(s:&Interaction,targets:&[Atom],grant:&
  }
  rules.extend(added.into_values());Ok((rules,proof))
 }
+
+/// Validate a single demanded existing scoped/plain core adapter, rather
+/// than regenerating all possible source adapters on terminal publication.
+pub(super) fn validate_local_adapter(s:&Interaction,rule:&Rule,receipt:&Value,grant:&Value,c:&AtomicBool)->Result<bool,String>{
+ if receipt["actualSourceConditionalCoreAdapter"]!=json!(rule)||receipt["actualNoWorldFactsAsserted"]!=true||rule.epistemic!=Epistemic::Trusted{return Ok(false);}
+ let Some(owner_id)=receipt["actualOriginalOwnerConditionalRuleId"].as_str()else{return Ok(false);};let Some(owner)=rule_receipt(s,owner_id)else{return Ok(false);};if owner!=receipt["actualOriginalOwnerConditionalSourceProof"]{return Ok(false);}let original_rule=decode::<Rule>(&owner["actualOriginalOwnerConditionalRule"],"original retained owner conditional adapter rule")?;
+ let expression=decode::<Expr>(&owner["actualOriginalOwnerConditionalExpression"],"original scoped conditional adapter expression")?;let Expr::Given{guard,then,..}=expression else{return Ok(false);};let witness=&receipt["actualIndependentSourceCoreMeaningProof"];let original=decode::<Atom>(&witness["actualOriginalScopedCore"],"exact source adapter scoped role")?;let Some(scoped)=normalize(&original)else{return Ok(false);};let flat=decode::<Atom>(&receipt["actualExactFlatPredicate"],"exact source adapter flat role")?;let Some((_,arguments))=flat_core_shape(&original)else{return Ok(false);};if flat.arguments!=arguments||flat.negative!=original.negative||receipt["actualSourceScopedPredicatePreserved"]!=json!(scoped)||rule.sources!=original_rule.sources{return Ok(false);}
+ let mut guards=vec![];let mut outputs=vec![];original_atoms(&guard,false,&mut guards);original_atoms(&then,false,&mut outputs);let (premise,conclusion)=if receipt["actualOrientation"]=="flat-current-relation-to-exact-guard"{if !guards.contains(&original)||!original_rule.premises.contains(&scoped){return Ok(false);}(&flat,&scoped)}else if receipt["actualOrientation"]=="exact-derived-consequence-to-flat-current-relation"{if !outputs.contains(&original)||original_rule.conclusion!=scoped{return Ok(false);}(&scoped,&flat)}else{return Ok(false);};
+ if rule.premises!=vec![premise.clone()]||rule.conclusion!=*conclusion||rule.id!=digest("control.exact-local-source-condition-core-adapter",&json!([owner_id,premise,conclusion,witness]))?{return Ok(false);}
+ let memory=grant["memoryBytes"].as_u64().unwrap_or(64<<20);let mut english=control_language_structure::lexical_knowledge::Bank::new(memory/4);let mut foreign=control_language_structure::interlingual_bank::Bank::new(memory/3);let lexical=lexical_flat_labels(&original,&mut english,&mut foreign,memory,c)?;
+ Ok(witness["actualPlainCurrentPredicateOnly"]==true&&witness["actualExactIdentityOperandsAndSourcePolarityPreserved"]==true&&witness["actualNoModalTenseAspectOrDescriptionRestrictionDiscarded"]==true&&lexical.iter().any(|(name,proof)|name==&flat.predicate&&proof==&witness["actualQualifiedCoreLexicalRoleProof"]))
+}

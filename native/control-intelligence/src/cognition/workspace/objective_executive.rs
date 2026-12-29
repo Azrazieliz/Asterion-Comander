@@ -488,7 +488,7 @@ fn common_original_result_valid(s:&Interaction,record:&Value,kind:&str,input:Opt
  s.responses.iter().filter_map(|row|row["text"].as_str()).collect::<Vec<_>>().join("\n").contains(text)
 }
 fn common_event_certificate_valid(s:&Interaction)->bool{
- let record=&s.answers["actualCommonOriginalProofContributions"]["native-event-relation"];let b=&record["body"];let proof=&b["actualIndependentlyReplayedSourceProof"];
+ let record=&s.answers["actualCommonOriginalProofContributions"]["native-event-relation"];if !record.is_object(){return false;}let b=&record["body"];let proof=&b["actualIndependentlyReplayedSourceProof"];
  if !common_original_result_valid(s,record,"native-event-relation",event_scope_inputs(s))||
     proof["schema"]!="asterion.control.validated-native-original-event-result/1"||proof["actualSource"]!=s.source||proof["actualOriginalTextSha256"]!=sha(&s.text)||
     proof["actualOriginalSourceOffset"]!=s.source_text_origin_offset||proof["actualKnowledgeRevision"]!=s.knowledge.revision||proof["actualProject"]!=json!(super::meaning_context::project_identity(s))||
@@ -500,28 +500,53 @@ fn common_event_certificate_valid(s:&Interaction)->bool{
 fn common_event_certificate_current(s:&Interaction)->bool{
  common_event_certificate_valid(s)&&s.answers["actualCommonOriginalProofContributions"]["native-event-relation"]["body"]["actualOriginalProofScopeComplete"]==true
 }
+fn conditional_scope_inputs(s:&Interaction)->Option<String>{
+ let a=&s.answers;local_proof_pin(s,&(&a["actualScopeReadings"],&a["actualNativeConditionalBindingDelivery"],&s.meaning["actualOriginalScopes"],s.evidence.roots().collect::<Vec<_>>()))
+}
+fn common_conditional_certificate_valid(s:&Interaction)->bool{
+ let record=&s.answers["actualCommonOriginalProofContributions"]["native-conditional-binding"];if !record.is_object(){return false;}
+ let b=&record["body"];let proof=&b["actualIndependentlyReplayedSourceProof"];
+ common_original_result_valid(s,record,"native-conditional-binding",conditional_scope_inputs(s))&&
+ proof["schema"]=="asterion.control.validated-conditional-binding-delivery/1"&&proof["actualOriginalSource"]==s.source&&
+ proof["actualOriginalSourceTextSha256"]==sha(&s.text)&&proof["actualOriginalSourceOffset"]==s.source_text_origin_offset&&proof["actualKnowledgeRevision"]==s.knowledge.revision&&
+ proof["actualOriginalScopeDigest"].as_str()==digest("control.exact-conditional-binding-scopes",&s.meaning["actualOriginalScopes"]).ok().as_deref()&&
+ proof["actualOriginalSourceProofDigest"].as_str()==digest("control.exact-conditional-binding-proof-rows",&s.answers["actualScopeReadings"]).ok().as_deref()&&
+ proof["actualExactDeliveryText"]==b["actualOriginalProofSurface"]&&proof["actualExactDeliverySha256"]==b["actualOriginalProofSurfaceSha256"]&&
+ proof["actualAllOriginalAnswerScopesProvedAndDelivered"]==b["actualOriginalProofScopeComplete"]&&
+ proof["actualAllOriginalConditionalProofComputationsAndSurfacesComplete"]==true&&proof["actualAllConditionalSourceRootsAndNativeProofAncestryReplayed"]==true&&
+ proof["actualEveryOriginalConditionalBindingJoinIndependentlyReconstructed"]==true&&proof["actualConditionalScopeNotWorldObservation"]==true&&
+ proof["worldFactsAsserted"]==false&&proof["externalEffectsAuthorized"]==false
+}
+fn common_conditional_certificate_current(s:&Interaction)->bool{
+ common_conditional_certificate_valid(s)&&s.answers["actualCommonOriginalProofContributions"]["native-conditional-binding"]["body"]["actualOriginalProofScopeComplete"]==true
+}
 pub(super) fn prepare_terminal_native_proof(s:&mut Interaction,grant:&Value,c:&AtomicBool)->Result<(),String>{
- if s.phase!="done"||s.meaning["act"]!="source-event-relation-query"||common_event_certificate_valid(s){return Ok(());}
- if s.answers["actualCommonEventValidationAttempt"].is_object(){
-    let prior=&s.answers["actualCommonEventValidationAttempt"];
-    if prior["actualCurrentSourceInputsDigest"].as_str()==event_scope_inputs(s).as_deref()&&
-      prior["actualWorkGrant"].as_u64().unwrap_or(0)>=grant["work"].as_u64().unwrap_or(0)&&
-      prior["actualMemoryGrant"].as_u64().unwrap_or(0)>=grant["memoryBytes"].as_u64().unwrap_or(0){return Ok(());}
- }
- let Some(input)=event_scope_inputs(s)else{return Ok(());};
- match dialogue::validated_source_event_result(s,grant,c){
-    Ok(Some(proof))=>{
-       if let(Some(complete),Some(text))=(proof["actualAllOriginalRelationProofsComplete"].as_bool(),proof["actualOriginalSourceScopeDeliveryText"].as_str()){
-          let record=seal_common_original_result(s,"native-event-relation",&input,&proof,complete,text)?;
-          s.answers["actualCommonOriginalProofContributions"]["native-event-relation"]=record;
-       }
-       s.answers["actualCommonEventValidationAttempt"]=json!({"actualCurrentSourceInputsDigest":input,"actualWorkGrant":grant["work"],"actualMemoryGrant":grant["memoryBytes"],"actualProofCertificateRetained":true});
+ if s.phase!="done"{return Ok(());}
+ let(kind,input,complete_field,text_field)=if s.meaning["act"]=="source-event-relation-query"{
+    if common_event_certificate_valid(s){return Ok(());}
+    ("native-event-relation",event_scope_inputs(s),"actualAllOriginalRelationProofsComplete","actualOriginalSourceScopeDeliveryText")
+ }else if s.meaning["act"]=="source-composed-scope-query"&&s.meaning["actualConditionalBindingProjection"]==true{
+    if common_conditional_certificate_valid(s){return Ok(());}
+    ("native-conditional-binding",conditional_scope_inputs(s),"actualAllOriginalAnswerScopesProvedAndDelivered","actualExactDeliveryText")
+ }else{return Ok(());};
+ let Some(input)=input else{return Ok(());};
+ let prior=&s.answers["actualCommonOriginalProofValidationAttempts"][kind];
+ if prior["actualCurrentSourceInputsDigest"]==input&&prior["actualWorkGrant"].as_u64().unwrap_or(0)>=grant["work"].as_u64().unwrap_or(0)&&
+    prior["actualMemoryGrant"].as_u64().unwrap_or(0)>=grant["memoryBytes"].as_u64().unwrap_or(0){return Ok(());}
+ let validation=if kind=="native-event-relation"{dialogue::validated_source_event_result(s,grant,c)}else{dialogue::validated_conditional_binding_result(s,grant,c)};
+ let mut attempt=json!({"actualCurrentSourceInputsDigest":input,"actualWorkGrant":grant["work"],"actualMemoryGrant":grant["memoryBytes"],"actualCompleteOriginalSourceProofNotEstablished":true});
+ match validation{
+    Ok(Some(proof))=>if let(Some(complete),Some(text))=(proof[complete_field].as_bool(),proof[text_field].as_str()){
+       let record=seal_common_original_result(s,kind,&input,&proof,complete,text)?;
+       s.answers["actualCommonOriginalProofContributions"][kind]=record;
+       attempt["actualProofCertificateRetained"]=json!(true);
+       attempt["actualCompleteOriginalSourceProofNotEstablished"]=json!(!complete);
     },
-    Ok(None)=>{s.answers["actualCommonEventValidationAttempt"]=json!({"actualCurrentSourceInputsDigest":input,"actualWorkGrant":grant["work"],"actualMemoryGrant":grant["memoryBytes"],"actualCompleteOriginalSourceEventProofNotEstablished":true});},
-    Err(e) if e.starts_with("E_RESOURCE")=>{s.answers["actualCommonEventValidationAttempt"]=json!({"actualCurrentSourceInputsDigest":input,"actualWorkGrant":grant["work"],"actualMemoryGrant":grant["memoryBytes"],"actualPhysicalProofValidationDeferred":true,"actualDiagnostic":e});},
+    Ok(None)=>{},
     Err(e) if e.starts_with("E_CANCELLED")=>return Err(e),
-    Err(e)=>{s.answers["actualCommonEventValidationAttempt"]=json!({"actualCurrentSourceInputsDigest":input,"actualWorkGrant":grant["work"],"actualMemoryGrant":grant["memoryBytes"],"actualCompleteOriginalSourceEventProofNotEstablished":true,"actualDiagnostic":e});}
+    Err(e)=>{attempt["actualPhysicalProofValidationDeferred"]=json!(e.starts_with("E_RESOURCE"));attempt["actualDiagnostic"]=json!(e);}
  }
+ s.answers["actualCommonOriginalProofValidationAttempts"][kind]=attempt;
  Ok(())
 }
 pub(super) fn local_proof_complete(s:&Interaction)->bool{
@@ -532,6 +557,7 @@ pub(super) fn local_proof_complete(s:&Interaction)->bool{
     // and current native branch witnesses, not the unresolved raw predicate.
     if a["sourceOwnerDefinedRelationQuery"].is_object(){return owner_definition_proof(s);}
     if s.meaning["act"]=="source-event-relation-query"{return common_event_certificate_current(s);}
+    if s.meaning["act"]=="source-composed-scope-query"&&s.meaning["actualConditionalBindingProjection"]==true{return common_conditional_certificate_current(s);}
     if status=="compound-answered"{return a["allAnswered"]==true&&a["containsSourceInferredReadings"]!=true;}
     if a["actualFactorizedJointAnswer"].is_object(){return factorized_question_proof(s);}
     if matches!(s.meaning["composition"].as_str(),Some(SOURCE_REFERENCE|"independently-learned-semantic-frame/1")){return false;}
@@ -754,7 +780,7 @@ pub(super) struct OriginalDelivery {source:String,objective:String,meaning:Strin
 pub(super) fn capture_original_delivery(s:&Interaction)->Option<OriginalDelivery>{
  if s.phase!="done"{return None;}
  let original=s.responses.iter().filter_map(|row|row["text"].as_str()).collect::<Vec<_>>().join("\n");
- if !(local_proof_complete(s)||combined_scope_proof_valid(s,&original)||substantive_evidence(&s.answers)||super::formal_discourse::verified_analysis(s)||common_event_certificate_valid(s)||s.answers["candidate"]["actualOriginalAuthoringPlan"]["body"]["schema"]=="asterion.control.original-source-document-composition/1"){return None;}
+ if !(local_proof_complete(s)||combined_scope_proof_valid(s,&original)||substantive_evidence(&s.answers)||super::formal_discourse::verified_analysis(s)||common_event_certificate_valid(s)||common_conditional_certificate_valid(s)||integration_dialogue::validated_integration_proposal(s)||s.answers["candidate"]["actualOriginalAuthoringPlan"]["body"]["schema"]=="asterion.control.original-source-document-composition/1"){return None;}
  let surfaces=s.responses.iter().enumerate().filter_map(|(i,row)|{
    let text=row["text"].as_str().filter(|v|!v.trim().is_empty())?;
    Some((i,text.to_owned(),digest("control.source-turn-response",row).ok()?))
@@ -951,7 +977,7 @@ pub(super) fn outcome(s:&mut Interaction,answer:&str,processing:&str)->Result<Va
     let delivered=valid_original_delivery(s,answer)&&verified_semantic_plan_delivery(s,answer);let delivery_receipt_present=s.answers["actualOriginalNativeResponseDelivery"].is_object();let proof=local_proof_complete(s);let partial=actual_partial(&s.answers);let combined=combined_scope_proof_valid(s,answer);
     let a=&s.answers;
     let factorized_scopes=if a["actualFactorizedJointAnswer"].is_object(){factorized_qualified_components(s).unwrap_or_default()}else{vec![]};
-    let source_evidence=substantive_evidence(a)||!factorized_scopes.is_empty()||super::formal_discourse::verified_analysis(s)||common_event_certificate_valid(s)||super::source_document_authoring::verified_candidate(s);
+    let source_evidence=substantive_evidence(a)||!factorized_scopes.is_empty()||super::formal_discourse::verified_analysis(s)||common_event_certificate_valid(s)||common_conditional_certificate_valid(s)||integration_dialogue::validated_integration_proposal(s)||super::source_document_authoring::verified_candidate(s);
     // A pure blocked diagnostic or generic uncertainty string is delivered
     // as such, not counted as a meaningful answer to the original objective.
     let surface_available=!answer.trim().is_empty()&&s.phase=="done"&&!s.meaning.is_null()&&a.as_object().is_some_and(|v|!v.is_empty());

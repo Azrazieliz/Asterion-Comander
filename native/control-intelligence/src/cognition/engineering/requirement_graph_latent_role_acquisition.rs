@@ -5,11 +5,12 @@
 //! and their types are acquired independently from owned source behaviors at
 //! those exact public inputs, before constructing the new mechanism.
 use super::*;
+#[path="requirement_graph_recursive_source_roles.rs"] mod reachable;
 
 type R<T>=Result<T,String>;
 #[derive(Clone)]struct Witness{
  node:usize,identity:String,root:String,entry:Value,closure:Value,shape:Value,
- arguments:Vec<Value>,outputs:Vec<Value>,receipts:Vec<Value>,
+ arguments:Vec<Value>,outputs:Vec<Value>,receipts:Vec<Value>,lineage:BTreeMap<usize,String>,chain_plan:Value,
 }
 #[derive(Clone)]struct Projection{producer:usize,identity:String,path:String,shape:Value,role:String,values:Vec<Value>}
 fn pinned(q:&Value,node:usize,owned:&Owned,fit:&[Example],b:&mut Budget,c:&AtomicBool)->R<Option<Witness>>{
@@ -29,7 +30,7 @@ fn pinned(q:&Value,node:usize,owned:&Owned,fit:&[Example],b:&mut Budget,c:&Atomi
   };
   args.push(input);values.push(result);receipts.push(receipt);
  }
- let result=Witness{node,identity:port.program_digest.clone(),root:owned.root.clone(),entry:port.declaration.entry.clone(),closure:port.actual_source_binding["actualSourceClosure"].clone(),shape:port.signature["returnProjection"]["shape"].clone(),arguments:args,outputs:values,receipts};
+ let result=Witness{node,identity:port.program_digest.clone(),root:owned.root.clone(),entry:port.declaration.entry.clone(),closure:port.actual_source_binding["actualSourceClosure"].clone(),shape:port.signature["returnProjection"]["shape"].clone(),arguments:args,outputs:values,receipts,lineage:BTreeMap::from([(node,port.program_digest.clone())]),chain_plan:Value::Null};
  b.memory(&json!({"root":result.root,"originalSourceEntry":result.entry,"arguments":result.arguments,"results":result.outputs,"actualSourceReceipts":result.receipts,"actualSourceRoot":q["sourceRoot"]}))?;Ok(Some(result))
 }
 fn projections(row:&Witness,fit:&[Example],out:&mut Vec<Projection>,b:&mut Budget,c:&AtomicBool)->R<()>{
@@ -46,7 +47,7 @@ fn projections(row:&Witness,fit:&[Example],out:&mut Vec<Projection>,b:&mut Budge
  }
  Ok(())
 }
-fn report(row:&Witness)->Value{json!({"actualOriginalProducerNode":row.node,"actualOriginalProducerProgramDigest":row.identity,"actualOriginalSourceRoot":row.root,"actualOriginalSourceEntry":row.entry,"actualOriginalSourceClosure":row.closure,"actualOriginalSourceArguments":row.arguments,"actualOriginalSourceResults":row.outputs,"actualOriginalSourceReceipts":row.receipts})}
+fn report(row:&Witness)->Value{json!({"actualOriginalProducerNode":row.node,"actualOriginalProducerProgramDigest":row.identity,"actualOriginalSourceRoot":row.root,"actualOriginalSourceEntry":row.entry,"actualOriginalSourceClosure":row.closure,"actualOriginalSourceArguments":row.arguments,"actualOriginalSourceResults":row.outputs,"actualOriginalSourceReceipts":row.receipts,"actualExactSourceDependencyAssignments":row.lineage,"actualSourceDependencyChainPlan":row.chain_plan})}
 fn key_for(p:&Projection,existing:&BTreeSet<String>)->R<String>{
  if !p.role.is_empty()&&!existing.contains(&p.role){return Ok(p.role.clone());}
  let pin=digest("control.requirement.source-latent-projection",&json!({"producer":p.producer,"identity":p.identity,"path":p.path}))?;let mut key=format!("source_role_{}_{}",p.producer,&pin[..16]);while existing.contains(&key){key.push('_');}Ok(key)
@@ -83,9 +84,10 @@ fn candidate(q:&Value,objective:&str,root:&str,node:&Node,fields:&BTreeMap<Strin
   actual_rows.push(json!({"originalWholeObjectiveObservationSpan":row.span,"actualExactSourceDerivedComponentInput":typed,"actualOriginalProjectedOutput":row.output,"actualAcquiredComponentOutput":got["output"],"actualNativeReceipt":got["receipt"]}));
  }
  let active_producers=selected.values().filter_map(|v|v["producerNode"].as_u64()).collect::<BTreeSet<_>>();
- let source_rows=producers.iter().filter(|p|active_producers.contains(&(p.node as u64))).map(|p|report(p)).collect::<Vec<_>>();
+ let actual_producers=producers.iter().filter(|p|active_producers.contains(&(p.node as u64))).copied().collect::<Vec<_>>();
+ let Some(active_lineage)=reachable::joint_lineage(&actual_producers)else{return Ok(None);};let source_rows=actual_producers.iter().map(|p|report(p)).collect::<Vec<_>>();
  let identity=digest("control.requirement-constructed-mechanism",&program)?;let score=380+fields.values().copied().max().unwrap_or(0)+active_producers.len().saturating_mul(20);
- let evidence=json!({"actualOriginalRequirement":node.id,"actualOriginalSourceRange":node.span,"actualOriginalPublicOutputRoles":fields.keys().collect::<Vec<_>>(),"actualOriginalSourceDerivedLatentEvidenceDigest":exact,"actualInventedComponentProgramDigest":identity,"actualReachedOriginalSourceProducerEvidence":source_rows,"actualExactPinnedLatentInputOrigins":selected,"actualSourceDerivedDevelopmentReplays":actual_rows,"actualNativeMechanismConstruction":h,"actualOriginalInputRoleHypothesis":input,"actualIndependentOriginalGroupSemanticsEstablished":false,"actualWholeOriginalObjectiveStillRequiresReplay":true});
+ let evidence=json!({"actualOriginalRequirement":node.id,"actualOriginalSourceRange":node.span,"actualOriginalPublicOutputRoles":fields.keys().collect::<Vec<_>>(),"actualOriginalSourceDerivedLatentEvidenceDigest":exact,"actualInventedComponentProgramDigest":identity,"actualReachedOriginalSourceProducerEvidence":source_rows,"actualExactPinnedLatentInputOrigins":selected,"actualExactSourceDependencyAssignments":active_lineage,"actualSourceDerivedDevelopmentReplays":actual_rows,"actualNativeMechanismConstruction":h,"actualOriginalInputRoleHypothesis":input,"actualIndependentOriginalGroupSemanticsEstablished":false,"actualWholeOriginalObjectiveStillRequiresReplay":true});
  let source=json!({"actualSourceDerivedLatentRoleAcquisition":evidence,"actualOriginalSourceRoot":source_root,"nativeProgramDigest":identity,"actualPinnedJointRoleInputOrigins":selected,"actualInputScopeDerivedFromExecutedProgram":true});
  let mechanism=Mechanism{identity,root:source_root,program,input,output,source,score};b.memory(&json!({"actualAcquiredComponent":mechanism.source,"actualProgram":mechanism.program}))?;Ok(Some((mechanism,evidence)))
 }
@@ -94,19 +96,19 @@ fn candidate(q:&Value,objective:&str,root:&str,node:&Node,fields:&BTreeMap<Strin
 /// it does not restrict the number of source stages in an intended graph.
 fn study(q:&Value,objective:&str,root:&str,graph:&Value,nodes:&[Node],fit:&[Example],catalog:&[Owned],owners:&BTreeMap<String,Vec<(usize,usize)>>,b:&mut Budget,c:&AtomicBool)->R<(Vec<(usize,Mechanism)>,Vec<Value>)>{
  let edges=graph_edges(graph);let mut targets=BTreeMap::<usize,BTreeMap<String,usize>>::new();for(field,owners)in owners{let mut ranked=owners.clone();ranked.sort_by_key(|(i,s)|(std::cmp::Reverse(*s),*i));if let Some((i,score))=ranked.first(){if !ranked.get(1).is_some_and(|r|r.1==*score){targets.entry(*i).or_default().insert(field.clone(),*score);}}}
- let mut out=vec![];let mut additions=vec![];let mut cache=BTreeMap::<(String,String),Option<Witness>>::new();let mut seen=BTreeSet::new();let mut resident_witnesses=0u64;let mut resident_candidates=0u64;
+ let missing=targets.keys().copied().collect::<BTreeSet<_>>();let mut chain_budget=b.investigation_slice(2)?;let discovered=reachable::discover(q,objective,root,graph,nodes,fit,catalog,&missing,&mut chain_budget,c);b.settle_investigation(&chain_budget)?;
+ let (mut source_witnesses,chain_mechanisms,chain_report)=match discovered{Ok(v)=>v,Err(e)if e.starts_with("E_RESOURCE")=>(vec![],vec![],json!({"actualOriginalSourceChainReachability":{"actualSearchPending":e,"actualSourceChainSearchComplete":false}})),Err(e)=>return Err(e)};
+ let mut out=vec![chain_report];let mut additions=vec![];let mut seen=BTreeSet::new();let mut resident_candidates=0u64;
+ // Preserve the established direct public-source acquisition whenever a
+ // source-specific checked role wrapper could not be materialized. It is
+ // still exact original source, not a result inferred from the same labels.
+ let mut legacy_budget=b.investigation_slice(4)?;let legacy=(||->R<()>{let mut resident=0u64;'original:for(j,source)in nodes.iter().enumerate(){if !missing.iter().any(|i|*i!=j&&relation_possible(nodes,j,*i,&edges)){continue;}for option in &source.options{let Some(owned)=catalog.iter().find(|o|o.root==option.root&&o.port.program_digest==option.identity&&o.port.program==option.program)else{continue;};if source_witnesses.iter().any(|w|w.node==j&&w.root==owned.root&&(w.identity==owned.port.program_digest||w.lineage.len()==1&&w.chain_plan["actualOriginalReviewedSourceProgramDigest"]==owned.port.program_digest)){continue;}
+  match pinned(q,j,owned,fit,&mut legacy_budget,c){Ok(Some(w))=>{let extent=super::super::super::super::resident_bytes(&report(&w))?.saturating_mul(2);if resident.saturating_add(extent)>legacy_budget.memory_limit()/8{out.push(json!({"actualDirectOriginalSourceWitnessFallbackMemoryPending":true}));break 'original;}resident=resident.saturating_add(extent);source_witnesses.push(w);},Ok(None)=>{},Err(e)if e.starts_with("E_RESOURCE")=>{out.push(json!({"actualDirectOriginalSourceWitnessFallbackPending":e}));break 'original;},Err(e)=>return Err(e)}
+ }}Ok(())})();b.settle_investigation(&legacy_budget)?;legacy?;
  'targets:for(i,fields)in targets{
   if c.load(Ordering::Acquire){return Err("E_CANCELLED: source derived missing application mechanism".into());}
-  let mut alternatives=BTreeMap::<usize,Vec<Witness>>::new();for(j,source)in nodes.iter().enumerate(){if i==j||!relation_possible(nodes,j,i,&edges){continue;}
-   for option in &source.options{
-    // Only the exact reviewed original port, never another program inferred
-    // from the same desired project examples, supplies these input values.
-    let Some(owned)=catalog.iter().find(|o|o.root==option.root&&o.port.program_digest==option.identity&&o.port.program==option.program)else{continue;};
-    let key=(owned.root.clone(),owned.port.program_digest.clone());if !cache.contains_key(&key){match pinned(q,j,owned,fit,b,c){Ok(row)=>{if let Some(row)=&row{let extent=super::super::super::super::resident_bytes(&report(row))?.saturating_mul(2);if resident_witnesses.saturating_add(extent)>b.memory_limit()/8{out.push(json!({"actualOriginalRequirement":nodes[i].id,"actualLatentSourceWitnessMemoryPending":true}));break 'targets;}resident_witnesses=resident_witnesses.saturating_add(extent);}cache.insert(key.clone(),row);},Err(e)if e.starts_with("E_RESOURCE")=>{out.push(json!({"actualOriginalRequirement":nodes[i].id,"actualLatentSourceWitnessAcquisitionPending":e}));break 'targets;},Err(e)=>return Err(e)}}
-    if let Some(Some(row))=cache.get(&key){let mut row=row.clone();row.node=j;alternatives.entry(j).or_default().push(row);}
-   }
-  }
-  let sources=alternatives.into_values().filter(|v|!v.is_empty()).collect::<Vec<_>>();if sources.is_empty(){continue;}
+  let mut alternatives=BTreeMap::<usize,Vec<&Witness>>::new();for witness in &source_witnesses{let j=witness.node;if i!=j&&!witness.lineage.contains_key(&i)&&relation_possible(nodes,j,i,&edges){alternatives.entry(j).or_default().push(witness);}}
+  let mut sources=alternatives.into_values().filter(|v|!v.is_empty()).collect::<Vec<_>>();for v in &mut sources{v.sort_by_key(|w|(std::cmp::Reverse(w.lineage.len()),w.identity.clone()));}if sources.is_empty(){continue;}
   let mut related=fields.keys().flat_map(|k|words(k)).collect::<BTreeSet<_>>();let req=graph["originalRequirementNodes"].as_array().into_iter().flatten().find(|r|r["sourceClauseId"]==nodes[i].id);if let Some(req)=req{related.extend(names(req,graph,objective));}
   let mut donors=catalog.iter().map(|o|(words(o.port.declaration.entry["symbol"].as_str().unwrap_or("")).intersection(&related).count(),o)).filter(|(score,_)|*score>0).collect::<Vec<_>>();donors.sort_by_key(|(s,o)|(std::cmp::Reverse(*s),o.root.clone(),o.port.declaration.name.clone()));let mut ports=vec![];let mut resident=0u64;for(_,o)in donors{let estimate=super::super::super::super::resident_bytes(&o.port.program)?.saturating_mul(2);if resident.saturating_add(estimate)>b.memory_limit()/8{break;}resident=resident.saturating_add(estimate);ports.push((o.root.clone(),o.port.clone()));}
   // Start with a joint set (one exact producer alternative from every
@@ -116,8 +118,8 @@ fn study(q:&Value,objective:&str,root:&str,graph:&Value,nodes:&[Node],fit:&[Exam
   loop{
    if c.load(Ordering::Acquire){return Err("E_CANCELLED: original source-role acquisition alternatives".into());}
    if b.spend(1,1).is_err(){out.push(json!({"actualOriginalRequirement":nodes[i].id,"actualLatentRoleAcquisitionSearchPending":true,"actualSourceStageAlternativeCounts":sources.iter().map(Vec::len).collect::<Vec<_>>(),"actualRemainingMixedRadixAssignment":positions}));break 'targets;}
-   let selected=positions.iter().enumerate().filter_map(|(n,j)|j.checked_sub(1).map(|j|&sources[n][j])).collect::<Vec<_>>();
-   if !selected.is_empty()&&tried.insert(positions.clone()){
+   let selected=positions.iter().enumerate().filter_map(|(n,j)|j.checked_sub(1).map(|j|sources[n][j])).collect::<Vec<_>>();
+   if !selected.is_empty()&&reachable::joint_lineage(&selected).is_some()&&tried.insert(positions.clone()){
     match candidate(q,objective,root,&nodes[i],&fields,fit,&selected,&ports,b,c){
      Ok(Some((m,e)))=>{let identity=digest("control.requirement.latent-role-candidate-selection",&json!({"mechanism":m.identity,"sourcePins":m.source["actualPinnedJointRoleInputOrigins"]}))?;if seen.insert(identity){let extent=super::super::super::super::resident_bytes(&json!({"program":m.program,"source":m.source,"evidence":e}))?.saturating_mul(2);if resident_candidates.saturating_add(extent)>b.memory_limit()/8{out.push(json!({"actualOriginalRequirement":nodes[i].id,"actualLatentRoleCandidateMemoryPending":true,"actualRemainingMixedRadixAssignment":positions}));break 'targets;}resident_candidates=resident_candidates.saturating_add(extent);additions.push((i,m));out.push(e);}},
      Ok(None)=>{},Err(e)if e.starts_with("E_RESOURCE")=>{out.push(json!({"actualOriginalRequirement":nodes[i].id,"actualLatentRoleAcquisitionSearchPending":e,"actualRemainingMixedRadixAssignment":positions}));break 'targets;},Err(e)if e.starts_with("E_CANCELLED")||e.starts_with("E_INTEGRITY")||e.starts_with("E_PROVENANCE")=>return Err(e),Err(e)=>out.push(json!({"actualOriginalRequirement":nodes[i].id,"actualOriginalSourceLatentRoleCandidateUnresolved":e}))
@@ -127,7 +129,11 @@ fn study(q:&Value,objective:&str,root:&str,graph:&Value,nodes:&[Node],fit:&[Exam
    let mut at=0;while at<positions.len(){positions[at]+=1;if positions[at]<=sources[at].len(){break;}positions[at]=0;at+=1;}if at==positions.len(){break;}
   }
  }
- Ok((additions,out))
+ // Publish only original source-chain alternatives actually bound by a
+ // constructed missing-role component. All other reached chains remain
+ // observations, not mandatory stages of the proposed application.
+ let mut required=BTreeSet::<(usize,String)>::new();for (_,m) in &additions{if let Some(lineage)=m.source["actualSourceDerivedLatentRoleAcquisition"]["actualExactSourceDependencyAssignments"].as_object(){for(n,id)in lineage{let i=n.parse::<usize>().map_err(|_|"E_INTEGRITY: acquired source dependency index")?;let id=id.as_str().ok_or("E_INTEGRITY: acquired source dependency identity")?;required.insert((i,id.to_owned()));}}}
+ let mut retained=chain_mechanisms.into_iter().filter(|(i,m)|required.contains(&(*i,m.identity.clone()))).collect::<Vec<_>>();retained.extend(additions);Ok((retained,out))
 }
 pub(super) fn discover(q:&Value,objective:&str,root:&str,graph:&Value,nodes:&mut[Node],fit:&[Example],catalog:&[Owned],owners:&BTreeMap<String,Vec<(usize,usize)>>,b:&mut Budget,c:&AtomicBool)->R<Vec<Value>>{
  if owners.is_empty(){return Ok(vec![]);}let mut child=b.investigation_slice(4)?;let actual=study(q,objective,root,graph,nodes,fit,catalog,owners,&mut child,c);b.settle_investigation(&child)?;

@@ -67,3 +67,16 @@ impl Agenda{
   self.complete=true;Ok((used,Value::Null))
  }
 }
+
+/// Replay the already selected variable-role path against its surviving
+/// independently admitted mapping records and the exact lexical senses;
+/// no graph-wide alternative search or newly generated world fact.
+pub(in crate::cognition::workspace::dialogue) fn validate_rule(s:&Interaction,rule:&Rule,receipt:&Value,grant:&Value,c:&AtomicBool)->Result<bool,String>{
+ if receipt["actualReadOnlyLocalInferenceRule"]!=json!(rule)||receipt["worldFactsAsserted"]!=false||receipt["actualScopedVariableIdentityPreserved"]!=true||receipt["actualExplicitSourceEquivalenceOnly"]!=true||rule.epistemic!=Epistemic::Acquired{return Ok(false);}
+ let q=decode::<Atom>(&receipt["actualOriginalQuantifiedRoleDemand"],"original quantified role rule demand")?;let template=decode::<Atom>(&receipt["actualIndependentSourceRoleTemplate"],"actual original role template")?;let mapped=decode::<Atom>(&receipt["actualExactOtherRoleMeaning"],"original transferred variable role")?;let row=&receipt["actualOriginalRolePermutationProof"];let path=&row["mappingPath"];let target=decode::<Atom>(&row["atom"],"actual independent template role result")?;
+ if template!=(Atom{predicate:q.predicate.clone(),arguments:vars(q.arguments.len()),negative:q.negative})||!source_path_valid(path)||!mapping_path_still_admitted(s,path)||!replays_mapping_path(&template,&target,path)||row["actualFiniteSemanticStateClosureComplete"]!=true{return Ok(false);}
+ let mut replay=q.clone();for edge in path.as_array().into_iter().flatten(){let Some(next)=transformed(&replay,&edge["mapping"])else{return Ok(false);};replay=next;}if replay!=mapped{return Ok(false);}
+ let roots=path_roots(path);if roots.len()<3||rule.sources!=roots.iter().cloned().collect::<Vec<_>>(){return Ok(false);}let [premise]=rule.premises.as_slice()else{return Ok(false);};if !(premise==&q&&rule.conclusion==mapped||premise==&mapped&&rule.conclusion==q)||rule.id!=digest("control.local-quantified-qualified-role-implication",&json!([premise,rule.conclusion,roots,path]))?{return Ok(false);}
+ let memory=grant["memoryBytes"].as_u64().unwrap_or(64<<20);let Some((source,source_evidence))=inventory(s,&q,memory,c)?else{return Ok(false);};let Some((target,target_evidence))=inventory(s,&mapped,memory,c)?else{return Ok(false);};
+ Ok(source_evidence==receipt["actualOriginalSourceConceptInventory"]&&target_evidence==receipt["actualOriginalTargetConceptInventory"]&&path.as_array().and_then(|v|v.first()).is_some_and(|r|r["actualSourceSenseConstraint"].is_null()||r["actualSourceSenseConstraint"]==source)&&row["actualTargetQualifiedConcept"]==target)
+}
