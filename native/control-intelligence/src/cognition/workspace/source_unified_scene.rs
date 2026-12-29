@@ -71,6 +71,7 @@ pub(super) fn typed_learned_class_bridge(o:&Value,bridge:&Value)->Option<Value>{
 #[path="source_unified_scene_reasoning.rs"]
 mod source_unified_scene_reasoning;
 pub(super) fn owner_role_correction(s:&mut Interaction,grant:&Value,c:&AtomicBool)->Result<bool,String>{source_scene_owner_roles::handle(s,grant,c)}
+pub(super) fn live_goal_role_revision_rows(s:&Interaction)->Vec<Value>{source_scene_owner_roles::live_goal_role_revision_rows(s)}
 pub(super) fn owner_role_correction_roots(s:&Interaction)->BTreeSet<String>{source_scene_owner_roles::roots(s)}
 pub(super) fn retained_event_concept_roots(s:&Interaction)->BTreeSet<String>{source_unified_scene_reasoning::event_concept_roots(s)}
 pub(super) fn retained_visual_experience_roots(s:&Interaction)->BTreeSet<String>{let mut r=source_native_experience_concept::roots(s);r.extend(source_native_relational_experience::retained_signed_source_roots(s));r}

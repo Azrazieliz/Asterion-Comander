@@ -100,6 +100,14 @@ fn active_revision_rows(s:&Interaction)->Vec<Value>{let mut latest=BTreeMap::<(S
 /// Existing source-disjoint durable visual learners must not consume
 /// transient live owner attributions. Acoustic transfer below reuses the
 /// same exact signed correction records inside the current lease only.
+/// Current conditional goal/source reasoning may consume the exact active
+/// owner-attributed role, including an independently validated same-lease
+/// transient owner turn. Keep this projection separate from the durable
+/// validated learning rows below. Original owner pins and every original
+/// source dependency were reopened by active_revision_rows.
+pub(super) fn live_goal_role_revision_rows(s:&Interaction)->Vec<Value>{
+ active_revision_rows(s).into_iter().filter_map(|row|{let refs=correction_refs(&row)?;Some(json!({"actualOriginalOwnerRoleRevision":row,"actualExactOriginalRoleCorrectionFactReferences":refs,"actualSourceConditionalGoalAssessmentOnly":true,"durableLearningOrWorldFactAuthorized":false}))}).collect()
+}
 pub(super) fn validated_revision_rows(s:&Interaction)->Vec<Value>{active_revision_rows(s).into_iter().filter(|r|r["actualEphemeralSourceRoleAttributionOnly"]!=true).collect()}
 pub(super) fn ephemeral_acoustic_attributions(s:&Interaction)->Vec<Value>{
  if crate::cognition::workspace::meaning_context::ephemeral_elysium_context(s).is_none(){return vec![];}

@@ -216,7 +216,7 @@ pub(super) fn advance(s:&Interaction,live:&Live,scene:&Value,answer:&str,grant:&
         let wanted=intentions.iter().flat_map(|r|conditions(r)).map(|c|(c.atom.predicate,c.atom.arguments.len())).collect::<BTreeSet<_>>();
         let mut work=grant["work"].as_u64().unwrap_or(4096)/6;
         let mut inventory_work=work/2;let first=inventory_work;
-        let candidates=inventory(scene,live,&docs,&wanted,&mut inventory_work,c)?;
+        let candidates=inventory(s,scene,live,&docs,&wanted,&mut inventory_work,c)?;
         work=work.saturating_sub(first.saturating_sub(inventory_work));
         let relevant=candidates.values().flatten().flat_map(|p|p.atom.arguments.iter().filter_map(Value::as_str)).filter(|id|scene["occurrences"][*id].is_object()).map(str::to_owned).collect::<BTreeSet<_>>();
         let names=Names::new(scene,live,&docs,&relevant);

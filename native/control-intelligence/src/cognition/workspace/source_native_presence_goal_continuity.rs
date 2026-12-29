@@ -58,6 +58,7 @@ fn retained(s:&Interaction,live:&Live,docs:&Docs)->Vec<Value>{
     let state=&s.discourse[FIELD];
     if state["schema"]!=SCHEMA||state["digest"]!=hash(&state["records"]){return vec![];}
     let mut result=state["records"].as_array().into_iter().flatten().filter(|r|valid_goal(r,live,docs)).cloned().collect::<Vec<_>>();
+    let graph=if result.iter().any(|r|r["actualLastOrdinaryNativeAttributedGoalProof"].is_object()){crate::cognition::workspace::meaning_context::retained(s).ok().flatten()}else{None};
     for r in &mut result{
         if r["actualLastSourceProofFactReferences"].as_array().is_some_and(|v|!v.is_empty()&&v.iter().any(|x|!reference_valid(live,x,docs)))||
             r["actualLastSourceProofRoots"].as_array().is_some_and(|_|!strings(&r["actualLastSourceProofRoots"]).is_subset(&live.roots)){
@@ -69,8 +70,9 @@ fn retained(s:&Interaction,live:&Live,docs:&Docs)->Vec<Value>{
             r["actualPriorSourceProofNoLongerAvailable"]=json!(true);
         }
         if let Some(source)=r["actualLastOrdinaryNativeAttributedGoalSource"].as_str(){
-            let valid=live.roots.contains(source)&&s.knowledge.bases.iter().any(|f|f.valid.contains(s.time)&&f.sources.iter().any(|x|x==source)&&r["actualLastOrdinaryNativeAttributedGoalRevision"]==hash(&json!(f)));
-            if !valid{for key in ["actualLastOrdinaryNativeAttributedGoalSource","actualLastOrdinaryNativeAttributedGoalRevision","actualLastOrdinaryNativeAttributedGoalDisposition","actualLastOrdinaryNativeAttributedGoalAtom"]{r[key]=Value::Null;}}
+            let proof=&r["actualLastOrdinaryNativeAttributedGoalProof"];
+            let valid=live.roots.contains(source)&&if proof.is_object(){r["actualLastOrdinaryNativeAttributedGoalRevision"]==hash(proof)&&proof["actualOriginalOwnerSource"]==source&&serde_json::from_value::<Atom>(r["actualOriginalNativeGoalAtom"].clone()).ok().is_some_and(|goal|graph.as_ref().is_some_and(|g|valid_ephemeral_owner_assertion(s,g,proof,&goal)))}else{s.knowledge.bases.iter().any(|f|f.valid.contains(s.time)&&f.sources.iter().any(|x|x==source)&&r["actualLastOrdinaryNativeAttributedGoalRevision"]==hash(&json!(f)))};
+            if !valid{for key in ["actualLastOrdinaryNativeAttributedGoalSource","actualLastOrdinaryNativeAttributedGoalRevision","actualLastOrdinaryNativeAttributedGoalDisposition","actualLastOrdinaryNativeAttributedGoalAtom","actualLastOrdinaryNativeAttributedGoalProof"]{r[key]=Value::Null;}}
         }
     }
     result
@@ -91,7 +93,7 @@ fn add(out:&mut BTreeMap<(String,usize),Vec<Candidate>>,atom:Atom,refs:Vec<Value
     let entry=out.entry(sig).or_default();
     if !entry.iter().any(|r|r.atom==atom&&r.world==world&&r.witness==witness){entry.push(Candidate{atom,refs,roots,world,qualification,witness,contested});}
 }
-pub(super) fn inventory(scene:&Value,live:&Live,docs:&Docs,wanted:&BTreeSet<(String,usize)>,work:&mut u64,c:&AtomicBool)->Result<BTreeMap<(String,usize),Vec<Candidate>>,String>{
+pub(super) fn inventory(s:&Interaction,scene:&Value,live:&Live,docs:&Docs,wanted:&BTreeSet<(String,usize)>,work:&mut u64,c:&AtomicBool)->Result<BTreeMap<(String,usize),Vec<Candidate>>,String>{
     let mut out=BTreeMap::new();
     if scene["candidateProjectionOnly"]==true{return Ok(out);}
     let worlds=scene["actualJointSceneInference"]["actualCompetingWholeSceneInterpretations"].as_array().map(Vec::as_slice).unwrap_or(&[]);
@@ -146,10 +148,23 @@ pub(super) fn inventory(scene:&Value,live:&Live,docs:&Docs,wanted:&BTreeSet<(Str
             }
         }
     }
-    // Current owner corrections are original source-specific signed meaning.
-    // They can revise an earlier exact source goal even without a new camera
-    // frame, while remaining distinct from physically observed facts.
-    for (id,o) in scene["occurrences"].as_object().into_iter().flatten(){for r in o["sourceAttributes"].as_array().into_iter().flatten().filter_map(|a|a.get("actualOwnerAttributedSourceRoleCorrection")){stop(c)?;if *work==0{return Ok(out);}*work-=1;let(Some(label),Some(source),Some(text))=(r["actualOwnerAttributedRolePhrase"].as_str(),r["actualOriginalOwnerUtteranceSource"].as_str(),r["actualOriginalOwnerUtterance"].as_str())else{continue;};if !live.roots.contains(source)||!registered_utterance(source)||r["actualOriginalOwnerUtteranceSha256"]!=exact_hash(text)||r["actualOriginalSourceOccurrenceId"]!=id.as_str()||r["actualExactOriginalSourceOccurrenceDigest"]!=occurrence_pin(o)||anchor(scene,id,live,docs).is_none(){continue;}let Some(refs)=refs_of(&o["sourceFacts"],live,docs).filter(|r|!r.is_empty())else{continue;};let mut roots=refs.iter().filter_map(|v|v["sourceRoot"].as_str().map(str::to_owned)).collect::<BTreeSet<_>>();roots.insert(source.into());for predicate in ["instance_of","type"]{add(&mut out,Atom{predicate:predicate.into(),arguments:vec![json!(id),json!(label)],negative:r["actualOwnerAttributedRoleNegativePolarity"]==true},refs.clone(),roots.clone(),None,"exact-owner-attributed-source-role-revision-not-world-fact",hash(r),false,wanted);}}}
+    // Current original source-specific signed owner meaning, including
+    // lease-local Elysium attribution, may revise a conditional source
+    // goal. Independently reopen the exact active correction records and
+    // every original source fact; no class/physical truth or durable
+    // learning follows from the owner's attributed role.
+    if wanted.contains(&("instance_of".into(),2))||wanted.contains(&("type".into(),2)){
+     let actual=crate::cognition::workspace::visual_context_graph::live_goal_role_revision_rows(s).into_iter().filter_map(|v|v["actualOriginalOwnerRoleRevision"]["actualSourceRoleCorrectionId"].as_str().map(str::to_owned).map(|id|(id,v))).collect::<BTreeMap<_,_>>();
+     for (id,o) in scene["occurrences"].as_object().into_iter().flatten(){for r in o["sourceAttributes"].as_array().into_iter().flatten().filter_map(|a|a.get("actualOwnerAttributedSourceRoleCorrection")){
+      stop(c)?;if *work==0{return Ok(out);}*work-=1;
+      let(Some(label),Some(source),Some(text),Some(correction))=(r["actualOwnerAttributedRolePhrase"].as_str(),r["actualOriginalOwnerUtteranceSource"].as_str(),r["actualOriginalOwnerUtterance"].as_str(),r["actualSourceRoleCorrectionId"].as_str())else{continue;};
+      let Some(proof)=actual.get(correction).filter(|v|v["actualOriginalOwnerRoleRevision"]==*r&&v["actualSourceConditionalGoalAssessmentOnly"]==true&&v["durableLearningOrWorldFactAuthorized"]==false)else{continue;};
+      if !live.roots.contains(source)||!crate::cognition::workspace::meaning_context::contextual_owner_source(s,source)||r["actualOriginalOwnerUtteranceSha256"]!=exact_hash(text)||r["actualOriginalSourceOccurrenceId"]!=id.as_str()||r["actualExactOriginalSourceOccurrenceDigest"]!=occurrence_pin(o)||anchor(scene,id,live,docs).is_none(){continue;}
+      let Some(refs)=refs_of(&json!([o["sourceFacts"],proof["actualExactOriginalRoleCorrectionFactReferences"]]),live,docs).filter(|r|!r.is_empty())else{continue;};
+      let mut roots=refs.iter().filter_map(|v|v["sourceRoot"].as_str().map(str::to_owned)).collect::<BTreeSet<_>>();roots.insert(source.into());if !roots.is_subset(&live.roots){continue;}
+      for predicate in ["instance_of","type"]{add(&mut out,Atom{predicate:predicate.into(),arguments:vec![json!(id),json!(label)],negative:r["actualOwnerAttributedRoleNegativePolarity"]==true},refs.clone(),roots.clone(),None,"exact-owner-attributed-source-role-revision-not-world-fact",hash(proof),false,wanted);}
+     }}
+    }
     // Use the ordinary conditional native proof inventory, including
     // cross-coordinate/source inference. A proof receipt with an expired
     // source or no exact live original premise cannot revise an episode.
@@ -254,6 +269,33 @@ fn surface(scene:&Value,goal:&Atom,candidate:&Candidate)->Value{
     }
     json!(atom)
 }
+fn graph_owner_assertion(g:&crate::cognition::semantic::meaning_graph::MeaningGraph,source:&str,sha:&str,pin:&str,id:&str,atom:&Atom)->bool{
+ use crate::cognition::semantic::meaning_graph::{Admission,Expression,Modality,Qualification,ScopeMode,SpeechForce};
+ let Some(p)=g.sources.get(pin)else{return false;};let Some(n)=g.expressions.get(id)else{return false;};
+ if p.root!=source||p.modality!=Modality::OwnerUtterance||p.sha256.as_deref()!=Some(sha)||n.qualification!=Qualification::ExplicitOwnerStatement||n.scope.mode!=ScopeMode::NativeContext||n.scope.original_source.as_deref()!=Some(source)||!n.source_pins.contains(pin){return false;}
+ let Expression::Speech{force,content,original_act}=&n.expression else{return false;};if !matches!(force,SpeechForce::Assert|SpeechForce::Correct)||original_act!="assert"{return false;}
+ g.alternatives.iter().any(|a|a.expression==id&&a.original_source_pin==pin&&a.admission==Admission::IndependentlyAdmitted)&&g.exact_atoms(content).is_some_and(|atoms|atoms.contains(atom))
+}
+fn current_ephemeral_owner_assertion(s:&Interaction,g:&crate::cognition::semantic::meaning_graph::MeaningGraph,goal:&Atom)->Option<Value>{
+ let lease=crate::cognition::workspace::meaning_context::ephemeral_elysium_context(s)?;
+ if s.meaning["act"]!="assert"||goal.arguments.iter().any(|v|variable(v).is_some()){return None;}
+ let sha=exact_hash(&s.text);let mut rows=Vec::new();let mut seen=BTreeSet::<String>::new();
+ for a in &g.alternatives{let Some(pin)=g.sources.get(&a.original_source_pin)else{continue;};if pin.root!=s.source||pin.sha256.as_deref()!=Some(sha.as_str()){continue;}
+  let Some(node)=g.expressions.get(&a.expression)else{continue;};let crate::cognition::semantic::meaning_graph::Expression::Speech{content,..}=&node.expression else{continue;};
+  for atom in g.exact_atoms(content).into_iter().flatten(){if atom.predicate!=goal.predicate||atom.arguments!=goal.arguments||!s.meaning["atoms"].as_array().is_some_and(|rows|rows.contains(&json!(atom)))||!graph_owner_assertion(g,&s.source,&sha,&a.original_source_pin,&a.expression,&atom){continue;}
+   let key=hash(&json!([atom,a.expression,a.original_source_pin]));if seen.insert(key){rows.push(json!({"actualNativeOwnerAssertionExpression":a.expression,"actualOriginalOwnerUtterancePin":a.original_source_pin,"actualSignedOwnerAttributedAtom":atom}));}
+  }
+ }
+ if rows.is_empty(){return None;}Some(json!({"schema":"asterion.control.same-lease-native-attributed-goal-revision/1","actualOriginalOwnerSource":s.source,"actualOriginalOwnerSourceSha256":sha,"actualOriginalSourcePacketLease":lease,"actualNativeProjectIdentity":crate::cognition::workspace::meaning_context::project_identity(s),"actualExactNativeOwnerAssertionWitnesses":rows,"actualOriginalOwnerAttributionNotObservedWorldProof":true,"durableLearningOrExternalExecutionAuthorized":false}))
+}
+fn valid_ephemeral_owner_assertion(s:&Interaction,g:&crate::cognition::semantic::meaning_graph::MeaningGraph,receipt:&Value,goal:&Atom)->bool{
+ let Some(lease)=crate::cognition::workspace::meaning_context::ephemeral_elysium_context(s)else{return false;};let(Some(source),Some(sha))=(receipt["actualOriginalOwnerSource"].as_str(),receipt["actualOriginalOwnerSourceSha256"].as_str())else{return false;};
+ if receipt["schema"]!="asterion.control.same-lease-native-attributed-goal-revision/1"||receipt["actualOriginalSourcePacketLease"]!=lease||receipt["actualNativeProjectIdentity"]!=json!(crate::cognition::workspace::meaning_context::project_identity(s))||receipt["actualOriginalOwnerAttributionNotObservedWorldProof"]!=true||receipt["durableLearningOrExternalExecutionAuthorized"]!=false||!crate::cognition::workspace::meaning_context::contextual_owner_source(s,source){return false;}
+ receipt["actualExactNativeOwnerAssertionWitnesses"].as_array().is_some_and(|rows|!rows.is_empty()&&rows.iter().all(|r|{
+  let(Ok(atom),Some(pin),Some(id))=(serde_json::from_value::<Atom>(r["actualSignedOwnerAttributedAtom"].clone()),r["actualOriginalOwnerUtterancePin"].as_str(),r["actualNativeOwnerAssertionExpression"].as_str())else{return false;};
+  atom.predicate==goal.predicate&&atom.arguments==goal.arguments&&graph_owner_assertion(g,source,sha,pin,id,&atom)
+ }))
+}
 fn current_assertion<'a>(s:&'a Interaction,goal:&Atom)->Option<&'a Fact>{
     // An ordinary authored statement can revise an earlier *attributed
     // semantic claim*. It must concern the exact native literals, not a
@@ -307,9 +349,10 @@ pub(super) fn advance(s:&Interaction,live:&Live,scene:&Value,answer:&str,grant:&
     work=work.saturating_sub(initial_fresh.saturating_sub(fresh_work));
     let wanted=records.iter().filter_map(|r|serde_json::from_value::<Atom>(r["actualOriginalNativeGoalAtom"].clone()).ok()).map(|a|(a.predicate,a.arguments.len())).collect::<BTreeSet<_>>();
     let mut inventory_work=work/2;let initial=inventory_work;
-    let candidates=if wanted.is_empty(){BTreeMap::new()}else{inventory(scene,live,&docs,&wanted,&mut inventory_work,c)?};
+    let candidates=if wanted.is_empty(){BTreeMap::new()}else{inventory(s,scene,live,&docs,&wanted,&mut inventory_work,c)?};
     work=work.saturating_sub(initial.saturating_sub(inventory_work));
     let mut needs=vec![];let mut deferred=0usize;
+    let ephemeral_graph=if !records.is_empty()&&s.meaning["act"]=="assert"&&crate::cognition::workspace::meaning_context::ephemeral_elysium_context(s).is_some(){crate::cognition::workspace::meaning_context::retained(s).ok().flatten()}else{None};
     for record in &mut records{
         stop(c)?;if work==0{deferred+=1;continue;}work-=1;
         let Ok(goal)=serde_json::from_value::<Atom>(record["actualOriginalNativeGoalAtom"].clone())else{continue;};
@@ -326,7 +369,7 @@ pub(super) fn advance(s:&Interaction,live:&Live,scene:&Value,answer:&str,grant:&
         // No proof in a later projection is not a retraction. Only an
         // actual new signed source proof can revise an established goal.
         if new!="source-goal-unresolved"&&(new!=old||scalar_revision)&&!(old=="competing-source-polarities"&&new!="competing-source-polarities"){
-            let mut proof_roots=strings(&record["actualOriginalGoalSourceRoots"]);proof_roots.insert(s.source.clone());
+            let mut proof_roots=strings(&record["actualOriginalGoalSourceRoots"]);
             let mut refs=vec![];for(r,f)in &matches{proof_roots.extend(r.roots.iter().cloned());refs.extend(f.iter().cloned());}
             refs.sort_by_key(hash);refs.dedup();
             let proof_pins=matches.iter().map(|(r,_)|r.witness.clone()).collect::<BTreeSet<_>>();
@@ -349,7 +392,7 @@ pub(super) fn advance(s:&Interaction,live:&Live,scene:&Value,answer:&str,grant:&
                 let key=need_key("native-continuing-source-goal-revision",record["actualNativeGoalEpisodeId"].as_str().unwrap_or(""),&json!([new,proof_pins]));
                 let current_same=s.meaning["atoms"].as_array().is_some_and(|a|a.contains(&json!(goal)));
                 if !current_same&&!statement.is_empty()&&!answer.contains(statement){needs.push(Need{key,source:record["actualOriginalGoalSource"].as_str().unwrap_or("").into(),
-                    text,kind:"native-continuing-source-goal-revision".into(),roots:proof_roots.clone(),
+                    text,kind:"native-continuing-source-goal-revision".into(),roots:proof_roots.iter().cloned().chain(std::iter::once(s.source.clone())).collect(),
                     refs:refs.iter().filter(|r|live.valid_ref(r)).cloned().collect(),score:13});}
                 record["actualLastSourceGoalDisposition"]=json!(new);
                 record["actualLastNativeSourceGoalProofDigest"]=json!(hash(&json!([proof_pins,refs])));
@@ -366,9 +409,19 @@ pub(super) fn advance(s:&Interaction,live:&Live,scene:&Value,answer:&str,grant:&
                 record["actualLastOrdinaryNativeAttributedGoalDisposition"]=json!(next);
                 record["actualLastOrdinaryNativeAttributedGoalAtom"]=json!(f.atom);
                 record["actualLastOrdinaryNativeAttributedGoalSource"]=json!(s.source);
+                record["actualLastOrdinaryNativeAttributedGoalProof"]=Value::Null;
                 // Keep the new assertion distinct from original visual proof.
                 // Its current utterance is already being answered, so do not
                 // repeat a source initiative merely for acknowledging it.
+            }
+        }else if let Some(proof)=ephemeral_graph.as_ref().and_then(|g|current_ephemeral_owner_assertion(s,g,&goal)){
+            let signed=proof["actualExactNativeOwnerAssertionWitnesses"].as_array().into_iter().flatten().filter_map(|r|serde_json::from_value::<Atom>(r["actualSignedOwnerAttributedAtom"].clone()).ok()).collect::<Vec<_>>();
+            let support=signed.iter().any(|a|a.negative==goal.negative);let oppose=signed.iter().any(|a|a.negative!=goal.negative);
+            let next=match(support,oppose){(true,true)=>"competing-owner-attributed-support-and-opposition",(true,false)=>"owner-attributed-support",(false,true)=>"owner-attributed-opposition",_=>"owner-attributed-source-unresolved"};
+            let revision=hash(&proof);
+            if record["actualLastOrdinaryNativeAttributedGoalRevision"]!=revision{
+                record["actualLastOrdinaryNativeAttributedGoalRevision"]=json!(revision);record["actualLastOrdinaryNativeAttributedGoalSource"]=json!(s.source);record["actualLastOrdinaryNativeAttributedGoalDisposition"]=json!(next);
+                record["actualLastOrdinaryNativeAttributedGoalAtom"]=if support&&oppose{Value::Null}else{signed.first().map(|a|json!(a)).unwrap_or(Value::Null)};record["actualLastOrdinaryNativeAttributedGoalProof"]=proof;
             }
         }
     }
@@ -412,7 +465,7 @@ pub(super) fn active_original_goal_records(s:&Interaction,live:&Live)->Vec<Value
 pub(super) fn surviving(s:&Interaction,live:&Live,removed:&BTreeSet<String>)->Value{
  let Ok(docs)=s.evidence.explanatory_document_refs()else{return Value::Null;};let before=&s.discourse[FIELD];let mut records=retained(s,live,&docs);
  for r in &mut records{if !strings(&r["actualLastSourceProofRoots"]).is_disjoint(removed)||!value_disjoint(&r["actualLastSourceProofFactReferences"],removed){r["actualLastSourceGoalDisposition"]=json!("source-goal-unresolved");for key in ["actualLastNativeSourceGoalProofDigest","actualLastSourceProofFactReferences","actualLastSourceProofRoots","actualLastSourceGoalScalarAnswerAlternatives"]{r[key]=Value::Null;}r["actualPriorSourceProofNoLongerAvailable"]=json!(true);}
-  if r["actualLastOrdinaryNativeAttributedGoalSource"].as_str().is_some_and(|root|removed.contains(root)){for key in ["actualLastOrdinaryNativeAttributedGoalSource","actualLastOrdinaryNativeAttributedGoalRevision","actualLastOrdinaryNativeAttributedGoalDisposition","actualLastOrdinaryNativeAttributedGoalAtom"]{r[key]=Value::Null;}}
+  if r["actualLastOrdinaryNativeAttributedGoalSource"].as_str().is_some_and(|root|removed.contains(root)){for key in ["actualLastOrdinaryNativeAttributedGoalSource","actualLastOrdinaryNativeAttributedGoalRevision","actualLastOrdinaryNativeAttributedGoalDisposition","actualLastOrdinaryNativeAttributedGoalAtom","actualLastOrdinaryNativeAttributedGoalProof"]{r[key]=Value::Null;}}
  }
  records.retain(|r|value_disjoint(r,removed));if records.is_empty(){return Value::Null;}
  let dropped=before["records"].as_array().map_or(0,Vec::len).saturating_sub(records.len());let rows=json!(records);

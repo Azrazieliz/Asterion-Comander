@@ -10,6 +10,8 @@ type Span = (usize, usize);
 #[path="source_mask_scale_space.rs"] mod source_mask_scale_space;
 #[path="source_mask_contour.rs"] mod source_mask_contour;
 pub use source_mask_contour::ContourProfile;
+use crate::source_observed_table::{Column,Inventory,Role,Table};
+use std::collections::BTreeSet;
 const SCHEMA: &str = "asterion.control.original-membership-invariant-structure/1";
 const SHARED_SCHEMA:&str="asterion.control.exact-original-shared-membership-run-algebra/1";
 pub(super) fn shared_state(counts:[u64;4],outside:[u64;2])->&'static str{
@@ -279,4 +281,42 @@ impl InvariantProfile {
         let higher=(self.higher[0]-other.higher[0]).abs().max((self.higher[1]-other.higher[1]).abs());
         [topology,0.5*shape+0.5*higher]
     }
+}
+fn col(name:&'static str,unit:&'static str,role:Role,additive:bool,weighted_by:Option<usize>)->Column{Column{name,unit,role,additive,weighted_by}}
+fn measure_col(name:&'static str,unit:&'static str,additive:bool)->Column{col(name,unit,Role::Measure,additive,None)}
+fn table(name:&'static str,scope:&'static str,binding:&Value,digest:&str,columns:Vec<Column>,rows:Vec<Vec<u64>>)->Table{Table{name,scope,source_binding:binding.clone(),receipt_digest:digest.into(),columns,rows}}
+/// Explicit typed schemas of actual native observed geometry. These
+/// tables describe source-coordinate population and index semantics;
+/// the generic observation engine, not the domain, chooses reductions
+/// from the original rule/query demand.
+fn scale_tables(shape:&Value)->Option<Vec<Table>>{
+ let v=&shape["actualOriginalMembershipDistanceFieldScaleSpace"];let binding=&shape["actualOriginalMembershipDistanceBinding"];let area=shape["actualObserverMembershipPixelArea"].as_f64().filter(|x|*x>0.&&x.fract()==0.)? as u64;let components=shape["actualObserverMembershipConnectedComponentCount"].as_u64()?;
+ source_mask_scale_space::features(v,&shape["actualObserverMembershipBounds"],binding,area,components)?;
+ let digest=v["actualOriginalDistanceScaleSpaceReceiptSha256"].as_str()?;let hist:Vec<[u64;2]>=serde_json::from_value(v["actualOriginalSquaredDistanceHistogram"].clone()).ok()?;let persist:Vec<[u64;4]>=serde_json::from_value(v["actualPersistentOriginalThicknessComponentIntervals"].clone()).ok()?;let scope="complete-closed-original-pixel-membership-observer-not-physical-object";
+ let branch=persist.iter().filter(|r|r[2]==0).try_fold(0u64,|sum,r|sum.checked_add(r[3]))?;let maximum=hist.last()?[0];
+ let summary=table("source_projected_mask_scale_space",scope,binding,digest,vec![measure_col("maximum_squared_core_radius_pixels","px^2",false),measure_col("persistent_thick_core_branch_count","1",false),measure_col("terminal_thick_core_component_count","1",false),measure_col("complete_original_membership_pixel_area","px^2",false)],vec![vec![maximum,branch,components,area]]);
+ let histogram=table("source_projected_mask_distance_histogram",scope,binding,digest,vec![col("squared_boundary_distance","px^2",Role::Index,false,Some(1)),measure_col("membership_pixel_area","px^2",true)],hist.into_iter().map(|r|r.to_vec()).collect());
+ let persistence=table("source_projected_mask_thickness_persistence",scope,binding,digest,vec![col("birth_squared_distance","px^2",Role::Index,false,Some(3)),col("merge_squared_distance","px^2",Role::Index,false,Some(3)),col("terminal_state","1",Role::Group(vec![(0,"merging_core_branches"),(1,"terminal_core_components")]),false,None),measure_col("component_multiplicity","1",true),col("squared_distance_level_difference","px^2",Role::Measure,false,Some(3))],persist.into_iter().map(|r|vec![r[0],r[1],r[2],r[3],r[0]-r[1]]).collect());
+ let mut erosion=BTreeMap::<u64,Vec<u64>>::new();for row in v["actualExactObservedMembershipErosionTopologies"].as_array()?{let threshold=row["actualOriginalSquaredDistanceThreshold"].as_u64()?;let values=vec![threshold,row["actualRetainedOriginalMembershipPixels"].as_u64()?,row["actualConnectedErodedMembershipComponents"].as_u64()?,row["actualEnclosedErodedComplementComponents"].as_u64()?,row["actualLargestErodedMembershipComponentPixels"].as_u64()?,row["actualErodedEnclosedComplementPixels"].as_u64()?];if let Some(old)=erosion.insert(threshold,values.clone()){if old!=values{return None;}}}
+ let erosion=table("source_projected_mask_sampled_erosion","complete-observed-mask-geometry-only-at-actual-sampled-distance-thresholds",binding,digest,vec![col("squared_distance_threshold","px^2",Role::Index,false,None),measure_col("retained_pixel_area","px^2",false),measure_col("connected_component_count","1",false),measure_col("enclosed_complement_component_count","1",false),measure_col("largest_component_pixel_area","px^2",false),measure_col("enclosed_complement_pixel_area","px^2",false)],erosion.into_values().collect());
+ Some(vec![summary,histogram,persistence,erosion])
+}
+fn contour_tables(appearance:&Value)->Option<Vec<Table>>{
+ ContourProfile::from_appearance(appearance)?;let v=&appearance["actualSourceMembershipShapeMeasurements"]["actualOriginalObservedDirectedContourStructure"];let binding=&v["actualOriginalMembershipDistanceBinding"];let digest=v["actualOriginalObservedContourReceiptSha256"].as_str()?;let known=v["actualObservedOriginalBoundaryPixels"].as_u64()?;let unknown=v["actualUnknownObserverExteriorBoundaryEdges"].as_u64()?;let transitions=v["actualUnresolvedBoundaryVertexTransitions"].as_u64()?;let arcs=v["actualObservedDirectedContourArcs"].as_array()?;
+ let scope="complete-inventory-of-actually-observed-membership-boundary-arcs-not-hidden-contour";let mut rows=Vec::new();let mut closed=0u64;for(i,a)in arcs.iter().enumerate(){let len=a["actualObservedBoundaryLengthPixels"].as_u64()?;let cycle=a["actualClosedObservedBoundaryCycle"].as_bool()?;closed+=u64::from(cycle);rows.push(vec![i as u64,u64::from(cycle),len]);}
+ let summary=table("source_projected_mask_observed_boundary",scope,binding,digest,vec![measure_col("observed_boundary_length_pixels","px",false),measure_col("unknown_observer_exterior_boundary_edge_length_pixels","px",false),measure_col("observed_directed_contour_arc_count","1",false),measure_col("observed_closed_contour_cycle_count","1",false),measure_col("observed_open_contour_arc_count","1",false),measure_col("unresolved_observed_boundary_vertex_transition_count","1",false)],vec![vec![known,unknown,arcs.len()as u64,closed,arcs.len()as u64-closed,transitions]]);
+ let arcs=table("source_projected_mask_observed_contour_arcs",scope,binding,digest,vec![col("arc_ordinal","1",Role::Index,false,None),col("arc_closed_observation","1",Role::Group(vec![(0,"open_observed_arcs"),(1,"closed_observed_cycles")]),false,None),measure_col("observed_arc_length_pixels","px",true)],rows);
+ Some(vec![summary,arcs])
+}
+/// Exact original source-bound structured quantities consumed by the
+/// ordinary native measurement-premise mechanism. The full source receipt
+/// is revalidated first; neither incomplete geometry nor unobserved table
+/// cells become numerical zero.
+pub fn verified_observed_quantities(appearance:&Value,requested:&BTreeSet<String>,wildcard:bool,work:&mut u64,memory:u64,cancel:&AtomicBool)->R<Inventory>{
+ let mut out=Inventory::default();if appearance["schema"]!="asterion.control.source-mask-member-appearance/1"||appearance["actualDerivedOverviewNotOriginalMembership"]!=false||appearance["actualExactOriginalMembershipNotConfirmedPhysicalObject"]!=true{return Ok(out);}let observer=&appearance["actualSourceMembershipObserver"];let shape=&appearance["actualSourceMembershipShapeMeasurements"];let binding=&shape["actualOriginalMembershipDistanceBinding"];if observer["sourceMembershipAuthority"]!="exact-original-source-tile-membership"||!pin(&appearance["actualOriginalSourceRasterSha256"])||!pin(&observer["actualSourceMembershipMaskSha256"])||binding["originalRasterSha256"]!=appearance["actualOriginalSourceRasterSha256"]||binding["exactMaskSha256"]!=observer["actualSourceMembershipMaskSha256"]||binding["originalCoordinateBounds"]!=observer["actualSourceMembershipOriginalCoordinateBounds"]{return Ok(out);}
+ let targets=[("actualOriginalMembershipDistanceFieldScaleSpace",true),("actualOriginalObservedDirectedContourStructure",false)];let mut bytes=0u64;
+ for (field,scale)in targets{check(cancel)?;let v=&shape[field];let valid_flag=if scale{"actualCompleteOriginalMembershipDistanceFieldEstablished"}else{"actualCompleteObservedMaskBoundaryTraced"};if v[valid_flag]!=true{continue;}let size=(serde_json::to_vec(v).map_err(|e|e.to_string())?.len()as u64).saturating_mul(4);let cost=(size/16).max(1);if cost>*work||size.saturating_add(bytes)>memory{out.resource_deferred+=1;continue;}*work-=cost;
+  let tables=if scale{scale_tables(shape)}else{contour_tables(appearance)};let Some(tables)=tables else{continue;};
+  for table in tables{let mut result=table.materialize(requested,wildcard,work,memory.saturating_sub(bytes).saturating_sub(size),cancel)?;out.resource_deferred+=result.resource_deferred;for item in result.quantities.drain(..){let cost=(serde_json::to_vec(&item.witness).map_err(|e|e.to_string())?.len()as u64).saturating_mul(2).saturating_add(256);if bytes.saturating_add(size).saturating_add(cost)>memory{out.resource_deferred+=1;continue;}bytes+=cost;out.quantities.push(item);}}
+ }Ok(out)
 }
