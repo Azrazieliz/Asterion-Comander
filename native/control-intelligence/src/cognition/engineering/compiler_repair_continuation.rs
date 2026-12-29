@@ -161,7 +161,32 @@ fn advance(q:&Value,b:&mut Budget,c:&AtomicBool)->Result<Value,String>{
  // owner-reviewed worker profile without requiring internal interpreter
  // execution. Prior observed cases become regression development evidence,
  // never a fresh independent qualification of the changed source.
- if !native_candidates&&generation<7&&static_candidates.len()==1{if let Some(candidate)=static_candidates.values().next(){if candidate["candidateSourceManifest"]!=body["candidateSourceManifest"]&&!history.iter().any(|r|r["sourceManifest"]==candidate["candidateSourceManifest"]){let mut next=body.clone();next["behaviorProbeRole"]=json!("development-regression");next["freshIndependentOriginalBehaviorAssessmentRequired"]=json!(true);next["pendingActualCompilerRevisionEdge"]=Value::Null;next["previousWorkerProfileSha256"]=r["workerProfileSha256"].clone();next["generation"]=json!(generation+1);next["candidateSourceManifest"]=candidate["candidateSourceManifest"].clone();next["candidateSourceManifestSha256"]=json!(adapter::sha(&next["candidateSourceManifest"].to_string()));next["candidateSourceFiles"]=candidate["candidateSourceFiles"].clone();next["priorCompilerAndBehaviorReceipts"]=json!(history);next["previouslyMatchedOriginalProbeIds"]=json!(previously);next["previousReviewedPlanSha256"]=plan["planSha256"].clone();next["sourceRepairDigest"]=candidate["frozenCandidateDigest"].clone();if let Some(d)=next.get("candidateDerivedSelfAssessment"){if next["candidateSourceManifest"][d["scenarioPath"].as_str().unwrap_or("")]!=d["scenarioSha256"]||next["candidateSourceManifest"][d["runnerPath"].as_str().unwrap_or("")]!=d["runnerSha256"]{return Err("E_SCOPE: runtime source repair cannot alter frozen evaluation sources".into());}}result["state"]=json!("native-next-isolated-static-runtime-source-repair-awaits-exact-owner-worker-review");result["nextReviewedWorkerPlan"]=seal(&next)?;result["freshIndependentOriginalBehaviorAssessmentRequired"]=json!(true);}}}
+ if generation<7{
+  let binding=json!({"actualOriginalObjectiveSha256":body["originalObjectiveSha256"],"actualOriginalReviewedPlanSha256":plan["planSha256"],"actualOriginalWorkerReceiptSha256":q["workerObservation"]["receiptSha256"],"actualOriginalWorkerProfileSha256":r["workerProfileSha256"],"actualOriginalGeneration":generation});
+  let mut plans=Vec::new();
+  for candidate in static_candidates.values(){
+   if candidate["candidateSourceManifest"]==body["candidateSourceManifest"]||history.iter().any(|r|r["sourceManifest"]==candidate["candidateSourceManifest"]){continue;}
+   let exact=adapter::sources(&candidate["candidateSourceFiles"])?;
+   if candidate["candidateSourceManifest"]!=json!(adapter::manifest(&exact)){return Err("E_INTEGRITY: exact runtime repair candidate source manifest changed".into());}
+   let mut next=body.clone();next["behaviorProbeRole"]=json!("development-regression");next["freshIndependentOriginalBehaviorAssessmentRequired"]=json!(true);next["pendingActualCompilerRevisionEdge"]=Value::Null;next["previousWorkerProfileSha256"]=r["workerProfileSha256"].clone();next["generation"]=json!(generation+1);next["candidateSourceManifest"]=candidate["candidateSourceManifest"].clone();next["candidateSourceManifestSha256"]=json!(adapter::sha(&next["candidateSourceManifest"].to_string()));next["candidateSourceFiles"]=candidate["candidateSourceFiles"].clone();next["priorCompilerAndBehaviorReceipts"]=json!(history);next["previouslyMatchedOriginalProbeIds"]=json!(previously);next["previousReviewedPlanSha256"]=plan["planSha256"].clone();next["sourceRepairDigest"]=candidate["frozenCandidateDigest"].clone();
+   if let Some(d)=next.get("candidateDerivedSelfAssessment"){if next["candidateSourceManifest"][d["scenarioPath"].as_str().unwrap_or("")]!=d["scenarioSha256"]||next["candidateSourceManifest"][d["runnerPath"].as_str().unwrap_or("")]!=d["runnerSha256"]{continue;}}
+   let sealed=seal(&next)?;
+   let mut proof=candidate.clone();if let Some(row)=proof.as_object_mut(){row.remove("candidateSourceFiles");}
+   plans.push(json!({"alternativeId":candidate["frozenCandidateDigest"],"actualExactOriginalCauseSourceRepair":proof,"reviewedWorkerPlan":sealed,"actualPriorWorkerObservationBoundToSourceCandidate":binding,"requiresSeparateExistingOwnerWorkerReview":true,"actualCompilerOrRuntimeExecuted":false,"actualOriginalBehaviorQualified":false}));
+  }
+  if !plans.is_empty(){
+   result["freshIndependentOriginalBehaviorAssessmentRequired"]=json!(true);
+   if !native_candidates&&plans.len()==1&&static_candidates.len()==1{
+    result["state"]=json!("native-next-isolated-static-runtime-source-repair-awaits-exact-owner-worker-review");
+    result["nextReviewedWorkerPlan"]=plans[0]["reviewedWorkerPlan"].clone();
+   }else{
+    result["state"]=json!("native-compiler-repair-alternative-plans-await-exact-owner-choice-and-review");
+   }
+   result["actualReviewedCompilerRepairAlternativePlans"]=json!(plans);
+   result["actualCompilerRepairAlternativeSearchComplete"]=json!(true);
+   result["actualMultiplePlausibleCompilerCausesNotSilentlySelected"]=json!(true);
+  }
+ }
  result["receipt"]=b.receipt();}
  return Ok(result);}
  let normalized=adapter::normalize(&r,&current,b,c)?;let diagnosis=if !q["compilerRepairSearchCheckpoint"].is_null(){json!({"actualPriorExactCompilerSourceFailureChainInvestigationRetainedInPreviousSearchWork":true,"actualOriginalDiagnosticsRebound":normalized["normalizationDigest"]})}else{match b.investigation_slice(4){Ok(mut child)=>{let actual=failure_graph::diagnose(&body,&checks,&normalized,&current,&mut child,c,false);b.settle_investigation(&child)?;match actual{Ok(v)=>v,Err(e)if e.starts_with("E_CANCELLED")||e.starts_with("E_INTEGRITY")=>return Err(e),Err(e)=>json!({"actualOriginalSourceFailureChainDiagnosisUnresolved":e})}},Err(e)=>json!({"actualOriginalSourceFailureChainDiagnosisUnresolved":e})}};result["actualSourceFailureChainDiagnosis"]=diagnosis;

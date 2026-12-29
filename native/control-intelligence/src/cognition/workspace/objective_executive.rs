@@ -142,12 +142,51 @@ pub(super) fn local_partial_experience(s:&Interaction,gap:Value)->Value{
 /// original content; source-specific conditional graphs use their own
 /// independently pinned obligation ledgers instead.
 fn closed_query_proof(s:&Interaction,status:&str)->bool{
-    let a=&s.answers;if a["closureComplete"]!=true||s.meaning["act"]!="query"{return false;}
-    let beliefs=s.knowledge.beliefs.iter().flatten().map(|b|(b.id.as_str(),b)).collect::<BTreeMap<_,_>>();
-    let exact=|row:&Value|row["belief"].as_str().and_then(|id|beliefs.get(id).copied()).is_some_and(|b|
-        b.valid.contains(s.time)&&!b.epistemic.conditional()&&decode::<Atom>(&row["atom"],"actual native query belief").is_ok_and(|atom|atom==b.atom)&&decode::<BTreeSet<String>>(&row["sources"],"actual native query source roots").is_ok_and(|roots|roots==b.sources));
-    if status=="supported"{a["solutions"].as_array().into_iter().flatten().any(|r|r["evidence"].as_array().is_some_and(|rows|!rows.is_empty()&&rows.iter().all(exact)))}
-    else{a["conjuncts"].as_array().into_iter().flatten().any(|r|r["status"]=="refuted"&&r["negative"].as_array().is_some_and(|rows|!rows.is_empty()&&rows.iter().all(exact)))}
+    let a=&s.answers;let act=s.meaning["act"].as_str().unwrap_or("");
+    if a["closureComplete"]!=true||!matches!(act,"query"|"count-query"|"alternative-query"){return false;}
+    let Ok(queries)=super::atoms(&s.meaning)else{return false;};
+    if !s.knowledge.query_complete(&queries){return false;}
+    let beliefs=s.knowledge.beliefs.iter().flatten().filter(|b|b.valid.contains(s.time)&&!b.epistemic.conditional()).map(|b|(b.id.as_str(),b)).collect::<BTreeMap<_,_>>();
+    let exact=|row:&Value,wanted:&Atom|row["belief"].as_str().and_then(|id|beliefs.get(id).copied()).is_some_and(|b|
+        &b.atom==wanted&&decode::<Atom>(&row["atom"],"actual native query belief").is_ok_and(|atom|atom==b.atom)&&decode::<BTreeSet<String>>(&row["sources"],"actual native query source roots").is_ok_and(|roots|roots==b.sources));
+    // Opposite evidence is checked against the live native closure, not
+    // inferred from an empty response field or dropped candidate.
+    let grounded=beliefs.values().map(|b|b.atom.key()).collect::<BTreeSet<_>>();
+    let determined=|row:&Value,q:&Atom,positive:bool|{
+        if q.validate(true).is_err()||row["query"]!=json!(q){return false;}
+        let (want,opposite,field)=if positive{(q.clone(),q.opposite(),"positive")}else{(q.opposite(),q.clone(),"negative")};
+        !grounded.contains(&opposite.key())&&row[field].as_array().is_some_and(|rs|!rs.is_empty()&&rs.iter().all(|r|exact(r,&want)))
+    };
+    if act=="alternative-query"{
+        let Some(rows)=a["alternatives"].as_array()else{return false;};
+        if a["queryOperator"]!="or"||rows.len()!=queries.len(){return false;}
+        let mut supported=0usize;
+        for(row,q)in rows.iter().zip(&queries){match row["status"].as_str(){
+            Some("supported") if determined(row,q,true)=>supported+=1,
+            Some("refuted") if determined(row,q,false)=>{},
+            _=>return false
+        }}
+        return a["alternativesSupported"]==json!(supported)&&a["alternativesRefuted"]==json!(queries.len()-supported)&&(status=="supported"&&supported>0||status=="refuted"&&supported==0);
+    }
+    let Some(conjuncts)=a["conjuncts"].as_array()else{return false;};
+    if conjuncts.len()!=queries.len()||conjuncts.iter().zip(&queries).any(|(r,q)|r["query"]!=json!(q)){return false;}
+    if status=="refuted"{return act=="query"&&conjuncts.iter().zip(&queries).any(|(r,q)|r["status"]=="refuted"&&determined(r,q,false));}
+    if status!="supported"||a["conflicts"].as_array().is_some_and(|v|!v.is_empty()){return false;}
+    let Some(rows)=a["solutions"].as_array().filter(|v|!v.is_empty())else{return false;};
+    let variables=queries.iter().flat_map(|q|q.arguments.iter().flat_map(semantic::variables)).collect::<BTreeSet<_>>();
+    let mut distinct=BTreeSet::new();
+    for row in rows{
+        let Ok(binding)=decode::<Bindings>(&row["bindings"],"actual native query joined binding")else{return false;};
+        if binding.keys().cloned().collect::<BTreeSet<_>>()!=variables||binding.values().any(|v|!semantic::variables(v).is_empty()){return false;}
+        if s.meaning.get("excludedBinding").is_some_and(|excluded|binding.values().any(|v|v==excluded||excluded.as_array().is_some_and(|set|set.contains(v)))){return false;}
+        let Some(witnesses)=row["evidence"].as_array().filter(|v|v.len()==queries.len())else{return false;};
+        for(q,witness)in queries.iter().zip(witnesses){
+            let Ok(want)=semantic::substitute_atom(q,&binding)else{return false;};
+            if want.validate(true).is_err()||grounded.contains(&want.opposite().key())||!exact(witness,&want){return false;}
+        }
+        distinct.insert(row["bindings"].to_string());
+    }
+    if act=="count-query"{!variables.is_empty()&&a["aggregate"]["operation"]=="count-distinct-bindings"&&a["aggregate"]["verifiedMatchesOnly"]==true&&a["aggregate"]["count"]==json!(distinct.len())}else{true}
 }
 pub(super) fn local_proof_complete(s:&Interaction)->bool{
     if s.phase!="done"||actual_partial(&s.answers)||s.answers["objectiveComplete"]==false{return false;}

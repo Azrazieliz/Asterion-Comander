@@ -173,3 +173,62 @@ pub(super) fn run(q:&Value,objective:&str,obligations:&Value,b:&mut Budget,c:&At
  let checks=independent(q,objective,snapshot,&next,&symbols,&affected,b,c)?;
  result["state"]=json!("native-source-architecture-repair-candidate-frozen-host-unverified");result["actualSourceTransaction"]=tx;result["candidateSnapshot"]=next;result["frozenCandidateDigest"]=json!(frozen);result["actualChangedOriginalSourceSymbols"]=json!(changed);result["actualDependentSourceCandidateSymbols"]=json!(affected);result["nativeDerivedIndependentOriginalWorkflowAssessmentRequests"]=json!(requests);result["nativeIndependentOriginalWorkflowAssessment"]=checks;result["actualOriginalSourceSpansVerified"]=json!(true);result["actualOriginalOwnedSourceSyntaxReparsed"]=json!(true);result["actualHostCompilationEstablished"]=json!(false);result["receipt"]=b.receipt();Ok(Some(result))
 }
+
+/// Recover candidate architecture edges from shared original requirement roles
+/// rather than requiring special phrasing ("X should call Y"). Neither the
+/// grammatical dependency nor a typed interface is proof of intent; keep the
+/// original source hypotheses and require independent behavioral assessment.
+pub(super) fn recover_original_requirement_connections(snapshot:&Value,index:&Value,roles:&Value,objective:&str,memory:u64,b:&mut Budget,c:&AtomicBool)->Result<Option<Value>,String>{
+ repository::validate_completed_index(snapshot,index,c)?;
+ let (symbols,existing,_)=source_graph(index,c)?;
+ let mut bindings=BTreeMap::<u64,Vec<String>>::new();
+ for row in roles["actualOriginalUnexecutedSourceRoleBindings"].as_array().into_iter().flatten(){
+  let req=&row["originalRequirement"];
+  let Some(clause)=req["sourceClauseId"].as_u64()else{continue;};
+  if req["negativeDirectiveSignal"]!=false||!req["actionHypotheses"].as_array().is_some_and(|v|v.iter().any(|a|a=="original-predicted-action")){continue;}
+  let Some(best)=row["actualOriginalCandidateRoleBindings"].as_array().and_then(|v|v.first()).map(|r|&r["rank"])else{continue;};
+  let candidates=row["actualOriginalCandidateRoleBindings"].as_array().into_iter().flatten().take_while(|r|&r["rank"]==best)
+   .filter_map(|r|r["actualOriginalSourceRoleIdentity"].as_str()).filter(|id|symbols.contains_key(*id)).map(str::to_owned).collect::<Vec<_>>();
+  if !candidates.is_empty(){bindings.insert(clause,candidates);}
+ }
+ let mut possible=BTreeMap::<String,Vec<(Edit,Value)>>::new();
+ let mut unresolved=Vec::new();
+ for relation in roles["actualOriginalRequirementSourceDependencyHypotheses"].as_array().into_iter().flatten(){
+  if c.load(Ordering::Acquire){return Err("E_CANCELLED: original requirement connection recovery".into());}
+  let evidence=&relation["originalRequirementRelation"];
+  if evidence["kind"]!="original-predicted-clause-dependency"||relation["actualMissingOrUnresolvedMechanismConnection"]!=true{continue;}
+  let (Some(a),Some(z))=(evidence["fromRequirement"].as_u64().and_then(|v|bindings.get(&v)),evidence["toRequirement"].as_u64().and_then(|v|bindings.get(&v)))else{continue;};
+  let mut count=0;
+  // A grammar relation is not a call direction. Inspect both original
+  // orientations and admit only a source-backed explicit unfinished body
+  // with an exact owned callable interface. Keep ambiguous choices unresolved.
+  for x in a{for y in z{for (from,to) in [(x,y),(y,x)]{
+   b.spend(1,1)?;
+   if from==to||path(&existing,from,to).is_some()||path(&existing,to,from).is_some(){continue;}
+   let (Some(source),Some(target))=(symbols.get(from),symbols.get(to))else{continue;};
+   let result=construct(snapshot,source,target,memory,c);
+   match result{
+    Ok(Some(edit))=>{count+=1;let witness=json!({"originalRequirementDependency":evidence,"actualOriginalSourceRole":symbol_row(source),"actualOriginalTargetRole":symbol_row(target),"actualTypedSourceEditEvidence":edit.reason,"actualRequirementCallDirectionIndependentlyEstablished":false});possible.entry(from.clone()).or_default().push((edit,witness));},
+    Ok(None)=>{},
+    Err(e) if e.starts_with("E_CANCELLED")||e.starts_with("E_INTEGRITY")||e.starts_with("E_RESOURCE")=>return Err(e),
+    Err(e)=>unresolved.push(json!({"originalRequirementDependency":evidence,"actualSourceRole":from,"actualTargetRole":to,"actualStaticSourceConstructionUnresolved":e}))
+   }
+  }}}
+  if count==0{unresolved.push(json!({"originalRequirementDependency":evidence,"actualNoExactTypedUnfinishedBodyConnectionFound":true}));}
+ }
+ let mut prospective=existing.clone();let mut edits=Vec::new();let mut witnesses=Vec::new();let mut conflicting=Vec::new();
+ for (from,choices) in possible{
+  let destinations=choices.iter().map(|(e,_)|e.target.as_str()).collect::<BTreeSet<_>>();
+  if destinations.len()!=1{conflicting.push(json!({"actualCompetingOriginalSourceRole":from,"actualCompetingTargets":destinations,"actualOriginalDependencyHypotheses":choices.iter().map(|(_,w)|w).collect::<Vec<_>>() }));continue;}
+  let (edit,witness)=&choices[0];
+  if path(&prospective,&edit.target,&edit.source).is_some(){conflicting.push(json!({"actualOriginalProposedSourceRole":edit.source,"actualOriginalProposedTargetRole":edit.target,"actualOriginalProposedDependencyCycle":true}));continue;}
+  if edits.iter().any(|e:&Edit|e.path==edit.path&&e.start<edit.end&&edit.start<e.end){conflicting.push(json!({"actualOriginalOverlappingSourceRole":edit.source,"actualOriginalUnresolvedSourceSpan":[edit.start,edit.end]}));continue;}
+  prospective.entry(edit.source.clone()).or_default().push((edit.target.clone(),witness.clone()));
+  edits.push(edit.clone());witnesses.extend(choices.iter().map(|(_,w)|w.clone()));
+ }
+ if edits.is_empty(){return Ok(None);}
+ let (candidate,transaction)=materialize(snapshot,&edits,memory,c)?;
+ let frozen=digest("control.original-requirement-graph-source-recovery",&json!({"objective":hash(objective),"originalManifest":transaction["originalSourceManifest"],"candidateManifest":transaction["candidateSourceManifest"],"sourceEdits":transaction["sourceEdits"]}))?;
+ let result=json!({"schema":"asterion.control.original-requirement-graph-source-recovery/1","state":"native-original-requirement-graph-source-candidate-unverified","originalObjective":objective,"candidateSnapshot":candidate,"actualSourceTransaction":transaction,"sourceProposal":transaction,"frozenCandidateDigest":frozen,"actualOriginalRequirementConnectionWitnesses":witnesses,"actualOriginalConflictingConnectionHypotheses":conflicting,"actualOriginalUnresolvedConnectionHypotheses":unresolved,"actualOriginalSourcePreimagesVerified":true,"actualNativeInterpreterExecutionRequired":false,"actualOriginalCallDirectionIndependentlyEstablished":false,"actualHostCompilationEstablished":false,"actualIndependentOriginalBehaviorEstablished":false,"actualWholeOriginalObjectiveFulfillmentEstablished":false,"productionActivationAuthorized":false,"publicationAuthorized":false,"externalEffectsAuthorized":false});
+ b.memory(&result)?;Ok(Some(result))
+}
