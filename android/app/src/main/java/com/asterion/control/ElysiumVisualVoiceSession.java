@@ -42,23 +42,31 @@ final class ElysiumVisualVoiceSession implements AutoCloseable {
     private PausedReply pausedReply;
 
     private Runnable unlink;
-    private ElysiumVoiceCandidate synthesisCandidate;
+    private volatile ElysiumVoiceCandidate synthesisCandidate;
     void selectSynthesisCandidate(ElysiumVoiceCandidate selected){
-        if(closed){if(selected!=null)selected.close();return;}
+        if(closed||selected!=null&&!selected.current()){if(selected!=null)selected.close();return;}
         stop();if(synthesisCandidate!=null)synthesisCandidate.close();synthesisCandidate=selected;
         if(selected!=null)view.state(selected.label()+" selected. Source applicability will be checked natively for every answer; not a qualified character voice.");
         else view.state("Generic experimental local synthesis selected.");
+    }
+    void selectCharacterSynthesisCandidate(ElysiumVoiceCandidate selected,ElysiumFloatingCharacter.ReviewedPresentation displayed){
+        if(selected==null||closed){if(selected!=null)selected.close();return;}
+        try{ElysiumVoiceCandidate scoped=selected.forCharacter(displayed);selected.close();selectSynthesisCandidate(scoped);}
+        catch(Exception|OutOfMemoryError unavailable){selected.close();view.state("The selected character representation changed; the prior voice selection was retained.");}
     }
     boolean sourceCandidateCurrent(){return synthesisCandidate!=null&&synthesisCandidate.current();}
     boolean complementaryVoiceSourceAvailable(){return synthesisCandidate!=null&&synthesisCandidate.complementarySourceCanBeAdded();}
     void addSynthesisCandidate(ElysiumVoiceCandidate additional){
         if(closed||additional==null){if(additional!=null)additional.close();return;}
         stop();ElysiumVoiceCandidate current=synthesisCandidate;
+        ElysiumVoiceCandidate scoped=null;
         try{
-            ElysiumVoiceCandidate composed=ElysiumVoiceCandidate.combine(current,additional);
+            if(current!=null&&current.characterScope()!=null){scoped=additional.forCharacter(current.characterScope());}
+            ElysiumVoiceCandidate composed=ElysiumVoiceCandidate.combine(current,scoped==null?additional:scoped);
             if(current!=null)current.close();additional.close();synthesisCandidate=composed;
             view.state(composed.label()+" selected. Each applicable original source component is applied in the same native synthesis; no character-voice qualification.");
         }catch(Exception|OutOfMemoryError unavailable){additional.close();view.state("Select the complementary native source type. The current reviewed voice candidate was retained.");}
+        finally{if(scoped!=null)scoped.close();}
     }
 
 
@@ -67,7 +75,8 @@ final class ElysiumVisualVoiceSession implements AutoCloseable {
         app=owner.getApplicationContext();this.lease=lease;this.engine=engine;this.ownerVisible=ownerVisible;this.view=view;microphone=new NativeVoiceMicrophone(app);
     }
     private boolean visible(){
-        if(closed||!lease.current()||!ownerVisible.getAsBoolean())return false;
+        ElysiumVoiceCandidate selected=synthesisCandidate;
+        if(closed||!lease.current()||!ownerVisible.getAsBoolean()||selected!=null&&!selected.current())return false;
         try{
             android.os.PowerManager power=app.getSystemService(android.os.PowerManager.class);
             android.app.KeyguardManager keys=app.getSystemService(android.app.KeyguardManager.class);
@@ -78,6 +87,7 @@ final class ElysiumVisualVoiceSession implements AutoCloseable {
     boolean active(){return runtime!=null||pending!=null;}
     void start(){
         if(closed||runtime!=null||pending!=null)return;
+        if(synthesisCandidate!=null&&!synthesisCandidate.current()){synthesisCandidate.close();synthesisCandidate=null;view.state("The character voice source changed. Select a current source or explicitly start with generic voice.");return;}
         if(!visible()||!microphone.canBegin()){view.state("Native microphone permission, foreground access, or the selected screen is unavailable.");return;}
         view.state("Checking the exact accepted local speech model…");
         long startToken=dialogueGeneration.incrementAndGet();
@@ -199,7 +209,7 @@ final class ElysiumVisualVoiceSession implements AutoCloseable {
             case PROCESSING -> {prefixUnderstanding.reset();view.state("Microphone closing; understanding this screen and the utterance together.");}
             case SPEAKING -> {
                 if(unlink==null)unlink=ElysiumOverlayService.linkSpeechArticulation(runtime,epoch);
-                view.state("Speaking the source-grounded visual answer. Voice quality remains unqualified.");
+                view.state(synthesisCandidate==null?"Speaking the source-grounded visual answer. Voice quality remains unqualified.":"Speaking the source-grounded answer with "+synthesisCandidate.label()+". Voice quality remains unqualified.");
             }
             case FAILED,INTERRUPTED,STOPPED -> {
                 retireArticulation();
@@ -208,24 +218,21 @@ final class ElysiumVisualVoiceSession implements AutoCloseable {
                 long ticket=continuity.settled(status.state()==NativeVoiceRuntime.State.STOPPED&&"completed".equals(status.reason())||explicitInterrupted,
                     !status.microphoneActive()&&!status.microphoneStateUncertain()&&microphone.canBegin(),visible());
                 if(ticket==0){String why=status.reason();stop();view.state(status.microphoneStateUncertain()?"Microphone closure unconfirmed. Review Android microphone access.":"Visual voice session ended: "+why);return;}
-                NativeVoiceRuntime exact=runtime;view.state("Playback drained. Checking the same source and accepted speech model…");
-                pending=work.submit(()->{
-                    NativeVoiceKernelEngine.ActiveBinding current=null;
-                    try{current=NativeVoiceKernelEngine.activeBinding();}catch(Exception|LinkageError unavailable){}
-                    NativeVoiceKernelEngine.ActiveBinding next=current;
-                    post(()->{
-                        pending=null;if(runtime!=exact)return;
-                        if(!continuity.claim(ticket,lease,next,visible()&&microphone.canBegin())){stop();view.state("The selected source or accepted speech binding changed. Microphone closed.");return;}
-                        try{begin();}catch(RuntimeException changed){stop();view.state("The next local utterance could not open.");}
-                    });
-                });
+                // Actual native openAccepted is the authoritative generation
+                // and artifact check, and captureReady is false until it
+                // succeeds. Do not queue a redundant registry probe behind a
+                // cancelled prior dialogue; the next microphone can otherwise
+                // miss the owner's first words after an explicit interruption.
+                // The preceding device teardown is already confirmed above.
+                if(!continuity.claim(ticket,lease,binding,visible()&&microphone.canBegin())||synthesisCandidate!=null&&!synthesisCandidate.current()){stop();view.state("The selected source or character voice changed. Microphone closed.");return;}
+                try{begin();}catch(RuntimeException changed){stop();view.state("The next local utterance could not open.");}
             }
         }
     }
     private void monitor(){
         if(closed||runtime==null)return;
         boolean current=false;try{current=visible()&&binding.language().equals(VoiceReplyPolicy.language(VoiceLanguageSettings.locale(app)));}catch(RuntimeException revoked){}
-        if(!current){stop();view.state("Visual voice session retired with the foreground or source.");return;}
+        if(!current||synthesisCandidate!=null&&!synthesisCandidate.current()){stop();view.state("Visual voice session retired with the foreground, source, or selected character voice.");return;}
         if(runtime.status().state()==NativeVoiceRuntime.State.LISTENING&&runtime.status().microphoneActive())lease.observeVoicePreview(epoch);
         if(pausedReply!=null&&!lease.resumeAvailable()){PausedReply retired=pausedReply;pausedReply=null;view.resumable(false);retired.reply().failed("original_source_checkpoint_revoked");return;}
         ui.postDelayed(monitor,150);

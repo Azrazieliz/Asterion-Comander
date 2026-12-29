@@ -561,6 +561,55 @@ pub(super) fn declared_conditional_query_bridge(s:&mut Interaction,grant:&Value,
  let original=json!({"actualOriginalIncumbentMeaning":s.meaning,"actualOriginalIncumbentProof":s.answers,"actualRetainedConditionalSourceProofRequested":true});let expression=Expr::Ground{atoms,evidence:original.clone()};
  let language=s.language.clone();finish(s,vec![expression],language,grant,c,original)
 }
+/// Extract all exact relation dependencies without turning the original
+/// conditional/quantified/negated expression into a factual conjunction.
+pub(super) fn retained_scope_dependencies(scopes:&Value)->Result<Option<Vec<Atom>>,String>{
+ fn collect(expr:&Expr,out:&mut BTreeMap<String,Atom>)->Result<bool,String>{match expr{
+  Expr::Ground{atoms,..}|Expr::Event{atoms,..}=>{if atoms.is_empty(){return Ok(false);}for a in atoms{if a.validate(true).is_err(){return Ok(false);}out.insert(a.key(),a.clone());}},
+  Expr::Quantified{reading,..}=>{let premises=decode::<Vec<Atom>>(&reading["premises"],"original quantified scope dependencies")?;let head=decode::<Atom>(&reading["conclusion"],"original quantified scope dependency conclusion")?;for a in premises.into_iter().chain(std::iter::once(head)){if a.validate(false).is_err(){return Ok(false);}out.insert(a.key(),a);}},
+  Expr::All{children,..}|Expr::Any{children,..}=>{if children.is_empty(){return Ok(false);}for child in children{if !collect(child,out)?{return Ok(false);}}},
+  Expr::Not{child,..}=>if !collect(child,out)?{return Ok(false);},
+  Expr::Given{guard,then,..}=>if !collect(guard,out)?||!collect(then,out)?{return Ok(false);},
+  Expr::Unresolved{..}=>return Ok(false)
+ }Ok(true)}
+ let expressions=decode::<Vec<Expr>>(scopes,"retained original composite expressions")?;let mut result=BTreeMap::new();for expr in &expressions{if !collect(expr,&mut result)?{return Ok(None);}}Ok((!result.is_empty()).then(||result.into_values().collect()))
+}
+pub(super) fn declared_rule_dependency_edges(s:&Interaction)->Vec<(Atom,Atom)>{source_rules::dependency_edges(s)}
+pub(super) fn declared_rule_scope_pin(s:&Interaction)->Result<String,String>{source_rules::current_pin(s)}
+/// Explicit owner-selected prior purpose enters the original native
+/// composite evaluator with its exact historical source scope, not a
+/// flattened new question. No current truth is taken from the old answer.
+pub(super) fn resume_retained_scope(s:&mut Interaction,record:&Value,language:&str,source_witness:&Value)->Result<bool,String>{
+ let q=&record["query"];if q["exactComposedNativeQueryScopeVerified"]!=true||record["actualOriginalProjectIdentity"]!=json!(super::super::meaning_context::project_identity(s))||!record["originalSource"].as_str().is_some_and(registered_utterance){return Ok(false);}
+ let Some(atoms)=retained_scope_dependencies(&q["actualOriginalScopes"])?else{return Ok(false);};if json!(atoms)!=q["atoms"]{return Ok(false);}
+ let Some(text)=record["originalText"].as_str()else{return Ok(false);};if record["actualOriginalQuestionSha256"]!=asterion_store::persistence::hash(text.as_bytes()){return Ok(false);}
+ let expressions=decode::<Vec<Expr>>(&q["actualOriginalScopes"],"original selected composite inquiry")?;
+ let time=decode(&record["originalTime"],"original selected composite query time")?;let old=s.time;s.time=time;
+ let reference=json!({"actualRetainedCompositeInquiryIdentity":record["queryIdentity"],"actualOriginalInquiryDigest":record["digest"],"originalUtteranceSource":record["originalSource"],"originalSourceTextSha256":record["actualOriginalQuestionSha256"],"originalSourceSpan":record["actualAbsoluteOriginalSourceSpan"],"originalQueryTime":time,"sourceRoots":record["meaningRoots"],"actualCurrentSelectorWitness":source_witness,"priorTruthNotReplayedWithoutProof":true,"externalEffectsAuthorized":false});
+ let result=finish(s,expressions,language.into(),&Value::Null,&AtomicBool::new(false),reference);if !matches!(&result,Ok(true)){s.time=old;}result
+}
+
+/// Re-evaluate the exact retained original compositional question on the
+/// same live knowledge engine. The past expression and source time remain
+/// immutable; no child question can overwrite the current correction or
+/// use its utterance as new truth authority.
+pub(super) fn reassess_retained_scope(s:&mut Interaction,record:&Value,checkpoint:Option<&Value>,grant:&Value,c:&AtomicBool)->Result<Value,String>{
+ let query=&record["query"];if query["exactComposedNativeQueryScopeVerified"]!=true||record["actualOriginalProjectIdentity"]!=json!(super::super::meaning_context::project_identity(s))||record["worldFactsAsserted"]!=false||record["externalEffectsAuthorized"]!=false{return Ok(json!({"complete":false,"blocker":{"kind":"original-composite-scope-not-qualified"}}));}
+ let Some(text)=record["originalText"].as_str()else{return Ok(json!({"complete":false}));};if record["actualOriginalQuestionSha256"]!=asterion_store::persistence::hash(text.as_bytes())||!record["originalSource"].as_str().is_some_and(registered_utterance){return Err("E_INTEGRITY: original composed inquiry source".into());}
+ let Some(dependencies)=retained_scope_dependencies(&query["actualOriginalScopes"])?else{return Ok(json!({"complete":false,"blocker":{"kind":"original-composite-dependency-unresolved"}}));};if json!(dependencies)!=query["atoms"]{return Err("E_INTEGRITY: original composed inquiry dependencies changed".into());}
+ let expressions=decode::<Vec<Expr>>(&query["actualOriginalScopes"],"retained original composite inquiry")?;let time=decode(&record["originalTime"],"retained composite inquiry time")?;
+ let previous_time=s.time;let previous_language=s.language.clone();let previous_phase=std::mem::take(&mut s.phase);let previous_meaning=std::mem::take(&mut s.meaning);let previous_answers=std::mem::take(&mut s.answers);let previous_pending=s.pending.take();let previous_blocker=std::mem::take(&mut s.blocker);let previous_responses=std::mem::take(&mut s.responses);let previous_attempt=s.discourse.get("composedScopeAttemptedSource").cloned();let before=s.total_work;
+ let result=(||->Result<Value,String>{
+  s.time=time;let language=if matches!(previous_language.as_str(),"en"|"fr"|"de"|"ja"){previous_language.clone()}else{record["originalLanguage"].as_str().unwrap_or("en").into()};s.language=language.clone();
+  let rule_pin=source_rules::current_pin(s)?;let reference=json!({"actualCurrentDeclaredSourceRuleScopePin":rule_pin,"actualAutomaticPriorCompositeInquiryReassessment":true,"actualOriginalInquiryDigest":record["digest"],"actualOriginalInquiryIdentity":record["queryIdentity"],"originalUtteranceSource":record["originalSource"],"originalSourceTextSha256":record["actualOriginalQuestionSha256"],"originalSourceSpan":record["actualAbsoluteOriginalSourceSpan"],"originalQueryTime":time,"sourceRoots":record["meaningRoots"],"actualCurrentChangingSource":s.source,"priorTruthNotReplayedWithoutProof":true,"externalEffectsAuthorized":false});
+  let current_hash=asterion_store::persistence::hash(s.text.as_bytes());let project=super::super::meaning_context::project_identity(s);
+  let cursor=checkpoint.and_then(|v|decode::<ComposedProofCursor>(v,"retained composite proof continuation").ok()).filter(|p|p.source==s.source&&p.source_hash==current_hash&&p.source_offset==s.source_text_origin_offset&&p.project==project&&p.revision==s.knowledge.revision&&p.language==language&&p.time==time&&p.reference==reference&&json!(p.expressions)==json!(expressions)).unwrap_or_else(||ComposedProofCursor{source:s.source.clone(),source_hash:current_hash,source_offset:s.source_text_origin_offset,project,revision:s.knowledge.revision.clone(),time,language,expressions,reference,parse_phase:"source-composed-reassessment-no-fallback".into(),rows:vec![],native_ground_cursor:None,contextual_proof_memo:BTreeMap::new(),minimum_scope_work:0,total_work:0});
+  s.pending=Some(json!(cursor));s.phase="source-composed-proof".into();s.blocker=Value::Null;advance(s,grant,c)?;
+  let used=s.total_work.saturating_sub(before);if s.phase=="done"&&s.meaning["act"]=="source-composed-scope-query"&&s.answers["closureComplete"]==true{return Ok(json!({"complete":true,"answer":s.answers,"response":s.responses.iter().filter_map(|r|r["text"].as_str()).collect::<Vec<_>>().join(" "),"progress":{"workThisGrant":used},"actualOriginalComposedScopeReassessed":true}));}
+  Ok(json!({"complete":false,"checkpoint":s.pending,"blocker":if s.phase=="done"{json!({"kind":"complete-composite-dependencies-not-established","actualOriginalQuestionRetained":true})}else{s.blocker.clone()},"progress":{"workThisGrant":used}}))
+ })();
+ s.time=previous_time;s.language=previous_language;s.phase=previous_phase;s.meaning=previous_meaning;s.answers=previous_answers;s.pending=previous_pending;s.blocker=previous_blocker;s.responses=previous_responses;if let Some(v)=previous_attempt{s.discourse["composedScopeAttemptedSource"]=v;}else{s.discourse.as_object_mut().map(|d|d.remove("composedScopeAttemptedSource"));}result
+}
 pub(super) fn declared_rule_roots(s:&Interaction)->BTreeSet<String>{source_rules::roots(s)}
 pub(super) fn surviving_declared_rules(s:&Interaction,removed:&BTreeSet<String>)->Value{source_rules::surviving(s,removed)}
 /// Retain the actual admitted compositional formula, not a flattened bag of

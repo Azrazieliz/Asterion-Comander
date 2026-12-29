@@ -643,8 +643,8 @@ final class AssistantSession {
                 final ControlConnectionEvidence.Lease connection=sampledConnection;
                 final JSONObject connectionSnapshot=connection==null?null:connection.snapshot();
                 final ControlCognitionRuntime.AutomaticWorkRecall automaticWork=workRecall;
-                final boolean hasAutomaticWork=automaticWork!=null&&(!automaticWork.sources().isEmpty()||!automaticWork.statuses().isEmpty()||!automaticWork.ordinaryComparisons().isEmpty()),
-                    incompleteWorkRecall=automaticWork!=null&&automaticWork.partial();
+                final boolean hasAutomaticWork=automaticWork!=null&&(!automaticWork.sources().isEmpty()||!automaticWork.statuses().isEmpty()||!automaticWork.ordinaryComparisons().isEmpty());
+                final java.util.concurrent.atomic.AtomicBoolean incompleteWorkRecall=new java.util.concurrent.atomic.AtomicBoolean(automaticWork!=null&&automaticWork.partial());
                 final boolean usedSemanticHints=semanticHints;
                 final ControlAssistantMemory.ProjectSearch automaticSources=retrieved;
                 final boolean hasAutomaticSources=automaticSources!=null&&!automaticSources.passages().isEmpty();
@@ -670,7 +670,8 @@ final class AssistantSession {
                         evidence.projectPassages(project,automaticSources,request::isCancelled):java.util.List.of();
                     if(hasHistoricalOwner)evidence.historicalOwnerPassages(project,historicalOriginalOwner,request::isCancelled);
                     final boolean initialSpecialistImageOnly=imageOnly&&initialPassages.isEmpty()&&!hasHistoricalOwner;
-                    if(hasAutomaticWork)evidence.automaticWork(project,target.id,automaticWork,request::isCancelled);
+                    final ControlCognitionRuntime.AutomaticWorkRecall admittedAutomaticWork=hasAutomaticWork?evidence.automaticWork(project,target.id,automaticWork,request::isCancelled):new ControlCognitionRuntime.AutomaticWorkRecall(java.util.List.of(),false);
+                    if(admittedAutomaticWork.partial())incompleteWorkRecall.set(true);
                     if(connection!=null)evidence.automaticConnection(project,target.id,connection);
                     if(reviewedFollowup&&priorCurrent)evidence.reopenConditionalWitnesses(admittedPrior,request::isCancelled);
                     ControlImageMeasurements.Result measurement=null;
@@ -809,9 +810,9 @@ final class AssistantSession {
                             }else if(incompleteRetrieval)answer+="\n\nProject memory retrieval was incomplete this turn.";
                             if(!localGapExpanded&&java.util.Set.of("bounded/partial","incomplete/damaged","unavailable").contains(localGapCoverage))
                                 answer+="\n\nAdditional local evidence retrieval was incomplete this turn.";
-                            if(hasAutomaticWork&&!automaticWork.sources().isEmpty()){
+                            if(!admittedAutomaticWork.sources().isEmpty()){
                                 answer+="\n\nRelevant settled Work references:";
-                                for(ControlCognitionRuntime.AutomaticWorkSource workSource:automaticWork.sources()){
+                                for(ControlCognitionRuntime.AutomaticWorkSource workSource:admittedAutomaticWork.sources()){
                                     String label=workSource.name().replaceAll("\\R"," ").replace("```","\\u0060\\u0060\\u0060");
                                     if(label.codePointCount(0,label.length())>160)label=label.substring(0,label.offsetByCodePoints(0,160))+"…";
                                     String root=workSource.admission().evidence().optString("sourceRoot");
@@ -819,9 +820,9 @@ final class AssistantSession {
                                     answer+="\n• "+label+alias;
                                 }
                             }
-                            if(hasAutomaticWork&&!automaticWork.statuses().isEmpty()){
+                            if(!admittedAutomaticWork.statuses().isEmpty()){
                                 answer+="\n\nWork state observed at the indicated time:";
-                                for(ControlWorkEvidence.StatusAdmission observed:automaticWork.statuses()){
+                                for(ControlWorkEvidence.StatusAdmission observed:admittedAutomaticWork.statuses()){
                                     JSONObject item=observed.lease().snapshot();
                                     String label=item.optString("objective","Native Work").replaceAll("\\R"," ").replace("```","\\u0060\\u0060\\u0060");
                                     if(label.codePointCount(0,label.length())>160)label=label.substring(0,label.offsetByCodePoints(0,160))+"…";
@@ -838,7 +839,7 @@ final class AssistantSession {
                                     " · Authenticated gateway: "+state.optString("authenticated_gateway_connected","unknown")+
                                     " · Windows worker: not measured."+(connection.stateCurrent()?"":" (state changed after observation)");
                             }
-                            if(incompleteWorkRecall)answer+="\n\nWork recall was incomplete this turn.";
+                            if(incompleteWorkRecall.get())answer+="\n\nWork recall was incomplete this turn.";
                             if(!measured.isEmpty())answer+="\n\nSource-grounded visual observations and conditional interpretations:\n"+measured;
                         }
                         // A direct, explicitly requested pixel measurement is
@@ -999,7 +1000,7 @@ final class AssistantSession {
                     boolean delivered=target.update(generation,shown.text()+
                         (!request.isCancelled()?priorReferenceNote:"")+
                         (incompleteRetrieval&&!request.isCancelled()?"\n\nProject memory retrieval was incomplete this turn.":"")+
-                        (incompleteWorkRecall&&!request.isCancelled()?"\n\nWork recall was incomplete this turn.":""),shown.state());
+                        (incompleteWorkRecall.get()&&!request.isCancelled()?"\n\nWork recall was incomplete this turn.":""),shown.state());
                     if(delivered&&!request.isCancelled()&&conversation==target&&project.equals(target.project)){if(retain){if(originalOwnerSourceIdentity!=null)target.associateOriginalOwnerSourceIdentity(response,originalOwnerSourceIdentity);if(originalOwnerCorrectionLanguage!=null)target.associateOriginalOwnerCorrectionLanguage(response,originalOwnerCorrectionLanguage);}response.associateNativeOutcome(shown,response.text);if(shown.exactActionProposal())response.nativeActionProposalDigest=actualActionDigest;response.nativeVisual=nativeVisual;response.nativePublication=AssistantNativePublication.bindToMessage(nativePublication,response);response.nativeWholeProjectProposal=wholeProject;response.nativeResponseLanguage=shown.meaningful()&&response.text.equals(nativeSpeechText)?nativeSpeechLanguage:"";response.nativeSpeechExpression=shown.meaningful()&&response.text.equals(nativeSpeechText)&&nativeSpeechExpression!=null?nativeSpeechExpression:"";}
                     // Stop can win after native return but before this callback. Do not remember
                     // a turn that the owner never received, or discard history on a contextless reply.

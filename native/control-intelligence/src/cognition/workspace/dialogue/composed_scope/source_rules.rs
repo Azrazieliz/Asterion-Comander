@@ -113,4 +113,8 @@ pub(super) fn original_guard_atom(s:&Interaction,rule:&Rule,premise:&Atom)->Opti
 }
 pub(super) fn rule_receipt(s:&Interaction,id:&str)->Option<Value>{for row in records(s){if let Some(rule)=row["actualNativeGroundConditionalProjectionRules"].as_array().into_iter().flatten().find(|r|r["id"]==id){return Some(json!({"actualOriginalOwnerConditionalRule":rule,"actualOriginalOwnerConditionalExpression":row["actualOriginalCompleteConditionalExpression"],"actualOriginalOwnerConditionalSource":row["originalSource"],"actualOriginalOwnerConditionalSourceSha256":row["actualOriginalSourceTextSha256"],"actualOriginalOwnerConditionalSourceLanguage":row["actualOriginalLanguage"],"actualOriginalOwnerConditionalSourceRoots":row["sourceRoots"],"actualRecordDigest":row["digest"],"actualLogicalImplicationNotPhysicalCausalIdentification":true}));}}None}
 pub(super) fn current_pin(s:&Interaction)->Result<String,String>{digest("control.retained-source-conditional-rule-scope",&json!(records(s).iter().map(|r|r["digest"].clone()).collect::<Vec<_>>()))}
+/// Scheduling index only: these edges identify prior inquiries whose
+/// current proof may change. The actual isolated proof evaluator still
+/// independently reconstructs and validates original owner rule scope.
+pub(super) fn dependency_edges(s:&Interaction)->Vec<(Atom,Atom)>{let mut out=vec![];for record in records(s){for row in record["actualNativeGroundConditionalProjectionRules"].as_array().into_iter().flatten(){let Ok(rule)=decode::<Rule>(row,"retained conditional scheduling dependencies")else{continue;};if rule.epistemic.conditional(){continue;}for premise in rule.premises{out.push((premise,rule.conclusion.clone()));}}}out}
 pub(super) fn available(s:&Interaction)->bool{!records(s).is_empty()}

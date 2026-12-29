@@ -412,42 +412,71 @@ final class ControlReviewedEvidence {
         return java.util.List.copyOf(reopened);
     }
     static boolean ordinaryComparisonSourcesCurrent(Context app,String project,JSONObject archive)throws Exception{return !ordinaryComparisonPins(app,project,archive).isEmpty();}
-    void automaticWork(String project,String conversation,ControlCognitionRuntime.AutomaticWorkRecall recalled,BooleanSupplier cancelled)throws Exception{
-        if(recalled==null||recalled.sources().isEmpty()&&recalled.statuses().isEmpty()&&recalled.ordinaryComparisons().isEmpty())return;
+    ControlCognitionRuntime.AutomaticWorkRecall automaticWork(String project,String conversation,ControlCognitionRuntime.AutomaticWorkRecall recalled,BooleanSupplier cancelled)throws Exception{
+        if(recalled==null)return new ControlCognitionRuntime.AutomaticWorkRecall(java.util.List.of(),false);
+        if(recalled.sources().isEmpty()&&recalled.statuses().isEmpty()&&recalled.ordinaryComparisons().isEmpty())return recalled;
         if(!ControlAssistantPreferences.reuseHistory(app))throw new SecurityException("automatic_work_retrieval_disabled");
+        boolean partial=recalled.partial();java.util.ArrayList<ControlCognitionRuntime.AutomaticWorkSource> admittedSources=new java.util.ArrayList<>();java.util.ArrayList<ControlCognitionRuntime.OrdinaryComparisonSource> admittedOrdinary=new java.util.ArrayList<>();java.util.ArrayList<ControlWorkEvidence.StatusAdmission> admittedStatuses=new java.util.ArrayList<>();
+        // Independent source groups remain independently useful. A revoked
+        // retained comparison does not abort the owner's entire ordinary
+        // request or make other current authorized source leases disappear.
         for(ControlCognitionRuntime.AutomaticWorkSource source:recalled.sources()){
-            if(cancelled.getAsBoolean())throw new InterruptedException("reviewed_source_cancelled");
-            ControlWorkEvidence.Admission admission=source.admission();ControlWorkEvidence.Lease lease=admission.lease();
-            if(!project.equals(lease.project())||!conversation.equals(lease.conversation())||
-                !"typed-observation".equals(admission.evidence().opt("kind"))||!lease.current())
-                throw new SecurityException("automatic_work_reference_scope");
-            JSONArray ids=source.retainedExperienceIds();
-            if(ids.length()>0){for(int i=0;i<ids.length();i++){JSONObject saved=ControlAssistantMemory.currentContinualExperience(app,project,conversation,ids.getString(i));if(saved==null||!lease.id().equals(saved.getJSONObject("originalWorkPin").opt("taskId"))||!lease.digest().equals(saved.getJSONObject("originalWorkPin").opt("resultDigest")))throw new SecurityException("retained_experience_revoked");}retainedExperiences.put(lease.id(),ids);}
-            else{JSONObject choice=lease.tasks().automaticWorkChoice(lease.id(),project,conversation);
-                if(choice==null||!lease.digest().equals(choice.opt("resultDigest")))throw new SecurityException("automatic_work_receipt_revoked");}
-            addWorkLease(lease);automaticWork.add(lease.id());
-            JSONObject row=admission.evidence();if(roots.add(row.getString("sourceRoot")))sources.put(row);
+            if(cancelled.getAsBoolean())throw new InterruptedException("reviewed_source_cancelled");if(!ControlAssistantPreferences.reuseHistory(app))throw new SecurityException("automatic_work_retrieval_disabled");
+            try{
+                ControlWorkEvidence.Admission admission=source.admission();ControlWorkEvidence.Lease lease=admission.lease();
+                if(!project.equals(lease.project())||!conversation.equals(lease.conversation())||!"typed-observation".equals(admission.evidence().opt("kind"))||!lease.current()){partial=true;continue;}
+                JSONArray ids=source.retainedExperienceIds();if(ids.length()>0){JSONArray valid=new JSONArray();for(int i=0;i<ids.length();i++){
+                    if(cancelled.getAsBoolean())throw new InterruptedException("reviewed_source_cancelled");
+                    JSONObject saved=ControlAssistantMemory.currentContinualExperience(app,project,conversation,ids.getString(i));
+                    if(saved!=null&&lease.id().equals(saved.getJSONObject("originalWorkPin").opt("taskId"))&&lease.digest().equals(saved.getJSONObject("originalWorkPin").opt("resultDigest")))valid.put(ids.getString(i));else partial=true;
+                }
+                if(valid.length()==0){partial=true;continue;}
+                if(valid.length()!=ids.length()){
+                    // The originally produced attachment covered a different
+                    // witness set. Reopen exact current sources, never merely
+                    // drop a revoked ID from the old attachment's metadata.
+                    admission=ControlCognitionRuntime.get(app).reviewedRetainedExperience(project,conversation,valid);
+                    if(admission==null){partial=true;continue;}lease=admission.lease();ids=valid;
+                    if(!lease.current()||!project.equals(lease.project())||!conversation.equals(lease.conversation())){partial=true;continue;}
+                }
+                }else{JSONObject choice=lease.tasks().automaticWorkChoice(lease.id(),project,conversation);if(choice==null||!lease.digest().equals(choice.opt("resultDigest"))){partial=true;continue;}}
+                JSONObject row=admission.evidence();String root=row.getString("sourceRoot");
+                if(roots.contains(root)){
+                    boolean same=false;for(int i=0;i<sources.length();i++){JSONObject prior=sources.getJSONObject(i);if(root.equals(prior.opt("sourceRoot"))&&row.optString("sourceSha256").equals(prior.opt("sourceSha256"))){same=true;break;}}
+                    if(!same){partial=true;continue;}
+                }
+                if(ids.length()>0)retainedExperiences.put(lease.id(),ids);
+                addWorkLease(lease);automaticWork.add(lease.id());if(roots.add(root))sources.put(row);
+                admittedSources.add(new ControlCognitionRuntime.AutomaticWorkSource(source.name(),admission,ids));
+            }catch(InterruptedException stopped){throw stopped;}catch(Exception unavailable){partial=true;}
         }
         for(ControlCognitionRuntime.OrdinaryComparisonSource ordinary:recalled.ordinaryComparisons()){
-            if(cancelled.getAsBoolean())throw new InterruptedException("ordinary_comparison_retrieval_cancelled");
-            JSONObject old=ordinary.archive(),live=ControlAssistantMemory.currentOrdinaryNativeComparison(app,project,conversation,old.getString("recordId"));
-            if(live==null||!ControlCognitiveTasks.requestSha256(live).equals(ControlCognitiveTasks.requestSha256(old))||!roots.contains(ordinary.historicalWorkRoot()))continue;
-            java.util.List<Pin> current;try{current=ordinaryComparisonPins(app,project,live);}catch(InterruptedException stopped){throw stopped;}catch(Exception unavailable){continue;}
-            for(Pin pin:current)if(!pins.contains(pin))pins.add(pin); // exact revalidation, not a document read into cognition
-            JSONObject witness=live.getJSONObject("witness");String root="ordinary-native-comparison:"+live.getString("recordId");
-            JSONObject body=new JSONObject().put("schema","asterion.control.host-revalidated-ordinary-native-comparison/1").put("sourceRoot",root).put("recordId",live.getString("recordId")).put("witness",witness)
-                .put("actualHistoricalWorkSourceRoot",ordinary.historicalWorkRoot()).put("actualOriginalComparisonSourcesRevalidated",true).put("actualHistoricalWorkQualificationRevalidated",true)
-                .put("historicalValuesAreNotInvocationDefaults",true).put("activationAuthorized",false).put("externalEffectsAuthorized",false);
-            String text=body.toString();if(roots.add(root))sources.put(new JSONObject().put("sourceRoot",root).put("sourceRevision",witness.getString("witnessDigest")).put("sourceSha256",sha(text)).put("kind","typed-observation").put("text",text));
+            if(cancelled.getAsBoolean())throw new InterruptedException("ordinary_comparison_retrieval_cancelled");if(!ControlAssistantPreferences.reuseHistory(app))throw new SecurityException("automatic_work_retrieval_disabled");
+            try{
+                JSONObject old=ordinary.archive(),live=ControlAssistantMemory.currentOrdinaryNativeComparison(app,project,conversation,old.getString("recordId"));
+                if(live==null||!ControlCognitiveTasks.requestSha256(live).equals(ControlCognitiveTasks.requestSha256(old))||!roots.contains(ordinary.historicalWorkRoot())){partial=true;continue;}
+                // The exact historic qualifying witness must still be in the
+                // actually admitted current Work subset, not just its root.
+                String historicTask=live.getJSONObject("historicalWorkLeasePin").getString("taskId"),qualification=live.getString("historicalWorkQualificationRecordId");
+                JSONArray selected=retainedExperiences.get(historicTask);boolean qualificationCurrent=false;for(int i=0;selected!=null&&i<selected.length();i++)if(qualification.equals(selected.getString(i)))qualificationCurrent=true;
+                if(!qualificationCurrent){partial=true;continue;}
+                java.util.List<Pin> current=ordinaryComparisonPins(app,project,live);if(current.isEmpty()){partial=true;continue;}
+                for(Pin pin:current)if(!pins.contains(pin))pins.add(pin);
+                JSONObject witness=live.getJSONObject("witness");String root="ordinary-native-comparison:"+live.getString("recordId");
+                JSONObject body=new JSONObject().put("schema","asterion.control.host-revalidated-ordinary-native-comparison/1").put("sourceRoot",root).put("recordId",live.getString("recordId")).put("witness",witness)
+                    .put("actualHistoricalWorkSourceRoot",ordinary.historicalWorkRoot()).put("actualOriginalComparisonSourcesRevalidated",true).put("actualHistoricalWorkQualificationRevalidated",true)
+                    .put("historicalValuesAreNotInvocationDefaults",true).put("activationAuthorized",false).put("externalEffectsAuthorized",false);
+                String text=body.toString();if(roots.add(root))sources.put(new JSONObject().put("sourceRoot",root).put("sourceRevision",witness.getString("witnessDigest")).put("sourceSha256",sha(text)).put("kind","typed-observation").put("text",text));
+                admittedOrdinary.add(ordinary);
+            }catch(InterruptedException stopped){throw stopped;}catch(Exception unavailable){partial=true;}
         }
         for(ControlWorkEvidence.StatusAdmission state:recalled.statuses()){
-            if(cancelled.getAsBoolean())throw new InterruptedException("reviewed_source_cancelled");
-            ControlWorkEvidence.StatusLease lease=state.lease();JSONObject snapshot=lease.snapshot();
-            if(!project.equals(snapshot.opt("project"))||!conversation.equals(snapshot.opt("conversation"))||!lease.current())
-                throw new SecurityException("automatic_work_status_changed");
-            JSONObject row=state.evidence();
-            if(roots.add(row.getString("sourceRoot"))){statuses.add(lease);sources.put(row);}
+            if(cancelled.getAsBoolean())throw new InterruptedException("reviewed_source_cancelled");if(!ControlAssistantPreferences.reuseHistory(app))throw new SecurityException("automatic_work_retrieval_disabled");
+            try{ControlWorkEvidence.StatusLease lease=state.lease();JSONObject snapshot=lease.snapshot();if(!project.equals(snapshot.opt("project"))||!conversation.equals(snapshot.opt("conversation"))||!lease.current()){partial=true;continue;}JSONObject row=state.evidence();if(roots.add(row.getString("sourceRoot"))){statuses.add(lease);sources.put(row);}admittedStatuses.add(state);}
+            catch(Exception unavailable){partial=true;}
         }
+        if(!ControlAssistantPreferences.reuseHistory(app))throw new SecurityException("automatic_work_retrieval_disabled");
+        return new ControlCognitionRuntime.AutomaticWorkRecall(java.util.List.copyOf(admittedSources),java.util.List.copyOf(admittedStatuses),java.util.List.copyOf(admittedOrdinary),partial);
     }
     void document(String project,String id,String name)throws Exception{
         if(id.isEmpty())return;

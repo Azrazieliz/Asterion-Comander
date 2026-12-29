@@ -524,15 +524,12 @@ public final class ControlCognitionRuntime {
         JSONObject context=retrievalContext(project,conversation,liveContext,useSavedContext);
         RetrievalInterpretation interpretation=projectRetrievalInterpretation(project,conversation,original,language,context,cancelled);
         String query=original+" "+interpretation.hint();
-        // One relevance-index page under the actual transport reservation.
-        // On an incomplete/index-backfill page, absence is not evidence that
-        // no retained original experience applies. Every reopened Work
-        // reference still passes its separate current-source lease.
+        // Share the actual current memory reservation between both exact
+        // retrieval categories. Further ranked pages can contribute after
+        // older valid evidence or current index backfill becomes reachable.
         JSONObject typed=context==null?null:context.optJSONObject("discourse");
-        JSONObject page=ControlAssistantMemory.continualExperiencePage(app,project,conversation,query,java.util.Set.of(),typed,null,ProjectSourceText.availableHeap()/64L,cancelled);
-        JSONArray recalled=page.getJSONArray("records");boolean partial=!Boolean.TRUE.equals(page.opt("complete"));
-        JSONObject ordinaryPage=ControlAssistantMemory.ordinaryNativeComparisonPage(app,project,conversation,query,java.util.Set.of(),typed,ProjectSourceText.availableHeap()/64L,cancelled);
-        JSONArray ordinaryRows=ordinaryPage.getJSONArray("records");partial|=!Boolean.TRUE.equals(ordinaryPage.opt("complete"));
+        JSONObject recall=ControlAssistantMemory.continualExperienceRecall(app,project,conversation,query,java.util.Set.of(),typed,ProjectSourceText.availableHeap()/64L,cancelled);
+        JSONArray recalled=recall.getJSONArray("workRecords"),ordinaryRows=recall.getJSONArray("ordinaryRecords");boolean partial=!Boolean.TRUE.equals(recall.opt("complete"));
         // Prior qualified competence may inform a new goal as a conditional
         // read-only reference, while generic Work/status retrieval remains
         // restricted to existing query intents.
@@ -557,16 +554,16 @@ public final class ControlCognitionRuntime {
         java.util.ArrayList<JSONObject> eligibleOrdinary=new java.util.ArrayList<>();
         for(int i=0;i<ordinaryRows.length();i++){if(cancelled.getAsBoolean())throw new InterruptedException("ordinary_comparison_retrieval_cancelled");
             JSONObject archive=ordinaryRows.getJSONObject(i);try{
-                if(!ControlReviewedEvidence.ordinaryComparisonSourcesCurrent(app,project,archive))continue;
+                if(!ControlReviewedEvidence.ordinaryComparisonSourcesCurrent(app,project,archive)){partial=true;continue;}
                 JSONObject historic=archive.getJSONObject("historicalWorkLeasePin");String task=historic.getString("taskId"),record=archive.getString("historicalWorkQualificationRecordId");
-                if(!project.equals(historic.opt("project"))||!conversation.equals(historic.opt("conversation")))continue;
+                if(!project.equals(historic.opt("project"))||!conversation.equals(historic.opt("conversation"))){partial=true;continue;}
                 JSONArray ids=groups.computeIfAbsent(task,k->new JSONArray());boolean existing=false;for(int j=0;j<ids.length();j++)existing|=record.equals(ids.getString(j));if(!existing)ids.put(record);eligibleOrdinary.add(archive);
             }catch(InterruptedException stopped){throw stopped;}catch(Exception unavailable){partial=true;}
         }
         for(var entry:groups.entrySet()){
             if(cancelled.getAsBoolean())throw new InterruptedException("continual_experience_retrieval_cancelled");
-            try{ControlWorkEvidence.Admission a=reviewedRetainedExperience(project,conversation,entry.getValue());if(a!=null){selected.removeIf(x->x.admission().lease().id().equals(a.lease().id()));selected.add(new AutomaticWorkSource("Retained original source qualification",a,entry.getValue()));}}
-            catch(SecurityException unavailable){partial=true;}
+            try{ControlWorkEvidence.Admission a=reviewedRetainedExperience(project,conversation,entry.getValue());if(a!=null){selected.removeIf(x->x.admission().lease().id().equals(a.lease().id()));selected.add(new AutomaticWorkSource("Retained original source qualification",a,entry.getValue()));}else partial=true;}
+            catch(SecurityException|IllegalStateException unavailable){partial=true;}
         }
         java.util.ArrayList<ControlWorkEvidence.StatusAdmission> statuses=new java.util.ArrayList<>();
         JSONArray state=pending?tasks.workStatusChoices(project,conversation,query,cancelled):new JSONArray();
@@ -627,12 +624,15 @@ public final class ControlCognitionRuntime {
         return seen.equals(original);
     }
     ControlWorkEvidence.Admission reviewedRetainedExperience(String project,String conversation,JSONArray ids)throws Exception{
-        if(!ControlAssistantPreferences.reuseHistory(app)||ids.length()==0||ids.length()>16)throw new SecurityException("retained_experience_history_scope");
+        if(!ControlAssistantPreferences.reuseHistory(app)||ids.length()==0)throw new SecurityException("retained_experience_history_scope");
+        long memory=ProjectSourceText.availableHeap()/32L,used=ids.toString().getBytes(StandardCharsets.UTF_8).length;
+        if(used>memory)throw new IllegalStateException("retained_experience_physical_memory_deferred");
         JSONArray witnesses=new JSONArray();JSONObject work=null;java.util.HashSet<String> seen=new java.util.HashSet<>();
         for(int i=0;i<ids.length();i++){String id=ids.getString(i);if(!seen.add(id))throw new SecurityException("duplicate_retained_experience");JSONObject retained=ControlAssistantMemory.currentContinualExperience(app,project,conversation,id);
             if(retained==null)throw new SecurityException("retained_experience_revoked");JSONObject pin=retained.getJSONObject("originalWorkPin");
             if(work!=null&&!ControlCognitiveTasks.requestSha256(work).equals(ControlCognitiveTasks.requestSha256(pin)))throw new SecurityException("retained_experience_work_scope");
-            work=pin;witnesses.put(retained.getJSONObject("witness"));}
+            JSONObject witness=retained.getJSONObject("witness");long n=witness.toString().getBytes(StandardCharsets.UTF_8).length;
+            if(n>memory-used)throw new IllegalStateException("retained_experience_physical_memory_deferred");used+=n;work=pin;witnesses.put(witness);}
         ControlWorkEvidence.Admission original=ControlWorkEvidence.open(tasks,cognition,project,conversation,work.getString("taskId"),work.getString("resultDigest"));
         if(!original.lease().current()||!work.getString("sourceRoot").equals(original.evidence().opt("sourceRoot")))throw new SecurityException("retained_experience_original_work_revoked");
         // Revalidate exact original source/pointer identities; this only

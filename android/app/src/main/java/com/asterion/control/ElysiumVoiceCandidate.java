@@ -10,10 +10,14 @@ import org.json.JSONObject;
 final class ElysiumVoiceCandidate implements AutoCloseable {
     private static final String PROSODY="asterion.experimental.source-prosody",ARTICULATION="asterion.experimental.source-articulation",COMPOSITE="asterion.experimental.source-composite";
     private final String voice,prosodyPin,calibrationPin,articulationPin;
+    private final ElysiumFloatingCharacter.ReviewedPresentation characterScope;
     private String profile,calibration,articulation;
     private boolean closed;
     private record Sources(String profile,String calibration,String articulation){}
-    private ElysiumVoiceCandidate(String profile,String calibration,String articulation)throws Exception{
+    private ElysiumVoiceCandidate(String profile,String calibration,String articulation)throws Exception{this(profile,calibration,articulation,null);}
+    private ElysiumVoiceCandidate(String profile,String calibration,String articulation,ElysiumFloatingCharacter.ReviewedPresentation characterScope)throws Exception{
+        if(characterScope!=null&&!characterScope.current().getAsBoolean())throw new SecurityException("owner-selected character source retired");
+        this.characterScope=characterScope;
         if(profile==null&&articulation==null||profile!=null&&calibration==null)throw new SecurityException("exact native synthesis source required");
         voice=profile!=null&&articulation!=null?COMPOSITE:profile!=null?PROSODY:ARTICULATION;
         this.profile=profile;this.calibration=calibration;this.articulation=articulation;
@@ -34,19 +38,30 @@ final class ElysiumVoiceCandidate implements AutoCloseable {
         return new ElysiumVoiceCandidate(source,calibration,null);
     }
     private synchronized Sources snapshot(){if(!current())throw new SecurityException("selected source synthesis candidate retired");return new Sources(profile,calibration,articulation);}
+    /** The owner may explicitly associate a reviewed source-relative voice
+     * with the exact displayed character. This is a presentation selection,
+     * not acoustic speaker matching, character identity or model activation. */
+    ElysiumVoiceCandidate forCharacter(ElysiumFloatingCharacter.ReviewedPresentation displayed)throws Exception{
+        if(displayed==null||characterScope!=null||!displayed.current().getAsBoolean())throw new SecurityException("exact current character selection required");
+        Sources exact=snapshot();return new ElysiumVoiceCandidate(exact.profile(),exact.calibration(),exact.articulation(),displayed);
+    }
+    ElysiumFloatingCharacter.ReviewedPresentation characterScope(){return characterScope;}
+    private static boolean sameScope(ElysiumFloatingCharacter.ReviewedPresentation a,ElysiumFloatingCharacter.ReviewedPresentation b){
+        return a==null?b==null:b!=null&&a.current().getAsBoolean()&&b.current().getAsBoolean()&&java.util.Objects.equals(a.namespace(),b.namespace())&&java.util.Objects.equals(a.identity(),b.identity())&&java.util.Objects.equals(a.revision(),b.revision())&&java.util.Objects.equals(a.representation(),b.representation())&&java.util.Objects.equals(a.form(),b.form());
+    }
     static ElysiumVoiceCandidate combine(ElysiumVoiceCandidate first,ElysiumVoiceCandidate second)throws Exception{
         if(first==null||second==null)throw new IllegalArgumentException("two independently reviewed source candidates required");
-        Sources a=first.snapshot(),b=second.snapshot();
+        Sources a=first.snapshot(),b=second.snapshot();if(!sameScope(first.characterScope,second.characterScope))throw new SecurityException("same current character presentation scope required");
         if((a.profile()!=null)==(b.profile()!=null)||(a.articulation()!=null)==(b.articulation()!=null))throw new SecurityException("select the complementary native prosody or articulation source");
         Sources prosody=a.profile()!=null?a:b;Sources articulation=a.articulation()!=null?a:b;
-        return new ElysiumVoiceCandidate(prosody.profile(),prosody.calibration(),articulation.articulation());
+        return new ElysiumVoiceCandidate(prosody.profile(),prosody.calibration(),articulation.articulation(),first.characterScope);
     }
     String voice(){return voice;}
     boolean complementarySourceCanBeAdded(){return !COMPOSITE.equals(voice)&&current();}
-    String label(){return (COMPOSITE.equals(voice)?"Composed source prosody, articulation and conditional phoneme cadence":PROSODY.equals(voice)?"Source-relative prosody":"Source-acquired articulation and conditional phoneme cadence")+" · experimental generic voice candidate";}
+    String label(){return (COMPOSITE.equals(voice)?"Composed source prosody, articulation and conditional phoneme cadence":PROSODY.equals(voice)?"Source-relative prosody":"Source-acquired articulation and conditional phoneme cadence")+(characterScope==null?" · experimental generic voice candidate":" · owner-selected source voice for "+characterScope.displayName()+" (fidelity unqualified)");}
     String sourcePin(){return prosodyPin!=null?prosodyPin:articulationPin;}
     String independentCalibrationPin(){return calibrationPin;}
-    synchronized boolean current(){return !closed&&(profile!=null||articulation!=null);}
+    synchronized boolean current(){if(closed||profile==null&&articulation==null)return false;try{return characterScope==null||characterScope.current().getAsBoolean();}catch(RuntimeException revoked){return false;}}
     synchronized void apply(JSONObject speech,String requested)throws Exception{
         if(!current()||!voice.equals(requested))throw new SecurityException("selected source synthesis candidate retired or changed");
         if(profile!=null)speech.put("explicitSourceProsodyCandidate",true).put("profileJson",profile).put("profileSha256",prosodyPin)

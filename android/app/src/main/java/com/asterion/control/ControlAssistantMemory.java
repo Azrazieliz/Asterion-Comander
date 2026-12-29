@@ -792,10 +792,13 @@ final class ControlAssistantMemory {
         JSONObject value=openAnyContinualExperience(row,project,conversation);return value!=null&&"asterion.control.durable-ordinary-native-comparison/1".equals(value.opt("schema"))?value:null;
     }
     static JSONObject ordinaryNativeComparisonPage(Context app,String project,String conversation,String query,java.util.Set<String> artifacts,JSONObject typedContext,long transportBytes,java.util.function.BooleanSupplier cancelled)throws Exception{
+        return ordinaryNativeComparisonPage(app,project,conversation,query,artifacts,typedContext,null,transportBytes,cancelled);
+    }
+    static JSONObject ordinaryNativeComparisonPage(Context app,String project,String conversation,String query,java.util.Set<String> artifacts,JSONObject typedContext,JSONObject cursor,long transportBytes,java.util.function.BooleanSupplier cancelled)throws Exception{
         JSONArray out=new JSONArray();if(!ControlAssistantPreferences.reuseHistory(app))return new JSONObject().put("records",out).put("complete",true);
         synchronized(LOCK){Database helper=new Database(app.getApplicationContext());try(SQLiteDatabase db=helper.getWritableDatabase()){
             long physical=Math.min(Math.max(0L,transportBytes),ProjectSourceText.availableHeap()/64L);
-            return ControlExperienceIndex.page(db,project,conversation,query,artifacts,typedContext,null,physical,cancelled,
+            return ControlExperienceIndex.page(db,project,conversation,query,artifacts,typedContext,cursor,physical,cancelled,
                 row->openOrdinaryNativeComparison(row,project,conversation),row->openAnyContinualExperience(row,project,conversation),true);
         }finally{helper.close();}}
     }
@@ -855,10 +858,74 @@ final class ControlAssistantMemory {
                 row->openContinualExperience(row,project,conversation),row->openAnyContinualExperience(row,project,conversation),false);
         }finally{helper.close();}}
     }
+    private static final class RecallSlice {
+        final boolean ordinary;final JSONArray records=new JSONArray();final HashSet<String> seen=new HashSet<>();
+        JSONObject cursor;long generation=-1,blockedAllowance=-1;boolean complete=false;String lastCursor="";
+        RecallSlice(boolean ordinary){this.ordinary=ordinary;}
+    }
+    private static long recallSlices(Context app,String project,String conversation,String query,Set<String> artifacts,JSONObject typedContext,RecallSlice[] slices,long budget,long deadline,java.util.function.BooleanSupplier cancelled,boolean reserveCohort)throws Exception{
+        long used=0;boolean initial=true;long started=android.os.SystemClock.elapsedRealtime();
+        while(used<budget&&(initial||android.os.SystemClock.elapsedRealtime()<deadline)){
+            boolean progress=false;boolean discovered=reserveCohort&&(slices[0].records.length()>0||slices[1].records.length()>0);long limit=discovered?Math.max(used,budget-budget/3L):budget;
+            long sliceDeadline=discovered?started+(deadline-started)*2L/3L:deadline;
+            if(used>=limit||!initial&&android.os.SystemClock.elapsedRealtime()>=sliceDeadline)break;
+            for(RecallSlice slice:slices){
+                if(cancelled.getAsBoolean())throw new InterruptedException("continual_experience_retrieval_cancelled");
+                if(!ControlAssistantPreferences.reuseHistory(app))return used;
+                if(slice.complete||used>=limit||!initial&&android.os.SystemClock.elapsedRealtime()>=sliceDeadline)continue;
+                long remaining=limit-used;RecallSlice other=slice.ordinary?slices[0]:slices[1];
+                long allowance=other.complete||other.blockedAllowance>=remaining/2L?remaining:Math.max(1L,remaining/2L);
+                if(initial&&reserveCohort)allowance=Math.min(allowance,Math.max(1L,budget/3L));
+                if(slice.blockedAllowance>=allowance)continue;
+                JSONObject page=slice.ordinary?ordinaryNativeComparisonPage(app,project,conversation,query,artifacts,typedContext,slice.cursor,allowance,cancelled):continualExperiencePage(app,project,conversation,query,artifacts,typedContext,slice.cursor,allowance,cancelled);
+                JSONArray rows=page.getJSONArray("records");long added=0;
+                for(int i=0;i<rows.length();i++){JSONObject row=rows.getJSONObject(i);String id=row.getString("recordId");if(slice.seen.contains(id))continue;long n=row.toString().getBytes(StandardCharsets.UTF_8).length;if(n>limit-used){slice.blockedAllowance=allowance;break;}slice.seen.add(id);slice.records.put(row);used+=n;added+=n;}
+                boolean complete=page.optBoolean("complete",false);JSONObject next=page.optJSONObject("nextCursor");long generation=page.optLong("indexGeneration",-1);String nextPin=next==null?"":next.toString();
+                boolean changed=added>0||generation!=slice.generation||!nextPin.equals(slice.lastCursor)||complete!=slice.complete;
+                boolean exhausted=page.optBoolean("actualCandidateScanExhausted",false);
+                if(!changed||exhausted&&next==null&&page.optBoolean("indexBackfillComplete",false)&&!complete)slice.blockedAllowance=allowance;else slice.blockedAllowance=-1;
+                slice.complete=complete;progress|=changed;slice.cursor=next;slice.generation=generation;slice.lastCursor=nextPin;
+            }
+            initial=false;long remaining=limit-used;
+            if(slices[0].complete&&slices[1].complete||!progress&&(slices[0].complete||slices[0].blockedAllowance>=remaining)&&(slices[1].complete||slices[1].blockedAllowance>=remaining))break;
+        }return used;
+    }
+    private static void collectExperienceCohorts(RecallSlice slice,Set<String> artifacts,Set<String> families){
+        for(int i=0;i<slice.records.length();i++){JSONObject row=slice.records.optJSONObject(i),w=row==null?null:row.optJSONObject("witness");if(w==null)continue;String artifact=w.optString("artifactIdentity"),family=w.optString("familyDigest");if(artifact.matches("[a-f0-9]{64}"))artifacts.add(artifact);if(family.matches("[a-f0-9]{64}"))families.add(family);}
+    }
+    private static long mergeRecallSlice(RecallSlice current,RecallSlice extra,long available)throws Exception{
+        long used=0;for(int i=0;i<extra.records.length();i++){JSONObject row=extra.records.getJSONObject(i);String id=row.getString("recordId");if(current.seen.contains(id))continue;long bytes=row.toString().getBytes(StandardCharsets.UTF_8).length;if(bytes>available-used)continue;current.seen.add(id);current.records.put(row);used+=bytes;}return used;
+    }
+    /** Ordinary cognition uses one actual transport reservation shared by
+     * qualified Work and fresh independently observed comparisons. Once a
+     * relevant native competency is found, deliberately reopen its exact
+     * artifact/family cohort and opposing evidence, rather than allowing
+     * frequent favorable records to hide older counterexamples. */
+    static JSONObject continualExperienceRecall(Context app,String project,String conversation,String query,Set<String> artifacts,JSONObject typedContext,long transportBytes,java.util.function.BooleanSupplier cancelled)throws Exception{
+        RecallSlice work=new RecallSlice(false),ordinary=new RecallSlice(true);RecallSlice[] slices={work,ordinary};
+        if(!ControlAssistantPreferences.reuseHistory(app))return new JSONObject().put("workRecords",work.records).put("ordinaryRecords",ordinary.records).put("complete",true);
+        long cap=Math.min(Math.max(0L,transportBytes),ProjectSourceText.availableHeap()/64L);
+        long deadline=android.os.SystemClock.elapsedRealtime()+Math.max(100L,cap/1024L);
+        long used=recallSlices(app,project,conversation,query,artifacts,typedContext,slices,cap,deadline,cancelled,true);
+        java.util.TreeSet<String> exactArtifacts=new java.util.TreeSet<>(artifacts),families=new java.util.TreeSet<>();collectExperienceCohorts(work,exactArtifacts,families);collectExperienceCohorts(ordinary,exactArtifacts,families);
+        boolean cohortNeeded=!exactArtifacts.isEmpty()||!families.isEmpty(),cohortComplete=!cohortNeeded;
+        if(cohortNeeded&&cap>used&&android.os.SystemClock.elapsedRealtime()<deadline&&ControlAssistantPreferences.reuseHistory(app)){
+            JSONObject current=new JSONObject().put("actualExactExperienceCohortOnly",true).put("actualExperienceFamilyDigests",new JSONArray(families));
+            RecallSlice pairedWork=new RecallSlice(false),pairedOrdinary=new RecallSlice(true);
+            // Avoid transporting already retained rows twice while preserving
+            // exact source revalidation and independent candidate identity.
+            pairedWork.seen.addAll(work.seen);pairedOrdinary.seen.addAll(ordinary.seen);
+            recallSlices(app,project,conversation,"",exactArtifacts,current,new RecallSlice[]{pairedWork,pairedOrdinary},cap-used,deadline,cancelled,false);
+            used+=mergeRecallSlice(work,pairedWork,cap-used);used+=mergeRecallSlice(ordinary,pairedOrdinary,cap-used);
+            cohortComplete=pairedWork.complete&&pairedOrdinary.complete;
+        }
+        if(!ControlAssistantPreferences.reuseHistory(app))return new JSONObject().put("workRecords",new JSONArray()).put("ordinaryRecords",new JSONArray()).put("complete",true);
+        return new JSONObject().put("workRecords",work.records).put("ordinaryRecords",ordinary.records).put("complete",work.complete&&ordinary.complete&&cohortComplete).put("workCursor",work.cursor==null?JSONObject.NULL:work.cursor).put("ordinaryCursor",ordinary.cursor==null?JSONObject.NULL:ordinary.cursor).put("transportBytes",used).put("workComplete",work.complete).put("ordinaryComplete",ordinary.complete).put("exactCounterevidenceCohortComplete",cohortComplete);
+    }
     /** Work can continue across physical retrieval slices. A repeated
      * cursor without new index coverage stops explicitly rather than hiding
-     * omitted evidence or looping forever. Ordinary interactive recall can
-     * use a single page and report its incomplete context. */
+     * omitted evidence or looping forever. Ordinary interactive recall uses
+     * the shared two-category retrieval above. */
     static JSONObject continualExperienceWork(Context app,String project,String conversation,String query,java.util.Set<String> artifacts,JSONObject typedContext,long transportBytes)throws Exception{
         JSONArray rows=new JSONArray();java.util.HashSet<String> seen=new java.util.HashSet<>();JSONObject cursor=null;long bytes=0,lastGeneration=-1;String lastCursor="";boolean complete=false;long deadline=android.os.SystemClock.elapsedRealtime()+Math.max(100L,transportBytes/1024L);
         while(bytes<transportBytes&&android.os.SystemClock.elapsedRealtime()<deadline){JSONObject page=continualExperiencePage(app,project,conversation,query,artifacts,typedContext,cursor,transportBytes-bytes,()->Thread.currentThread().isInterrupted());JSONArray slice=page.getJSONArray("records");for(int i=0;i<slice.length();i++){JSONObject row=slice.getJSONObject(i);if(seen.add(row.getString("recordId"))){long n=row.toString().getBytes(StandardCharsets.UTF_8).length;if(n>transportBytes-bytes)continue;rows.put(row);bytes+=n;}}

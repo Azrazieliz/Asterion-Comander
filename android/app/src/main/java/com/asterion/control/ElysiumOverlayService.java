@@ -696,6 +696,14 @@ public final class ElysiumOverlayService extends Service {
                 String token=ElysiumSourceSelectionActivity.chooseVoice(this,valid,session::selectSynthesisCandidate);lease.trackSourceSelection(token);
                 if(token==null)state.setText("Local synthesis source selection is unavailable.");
             });
+            ElysiumFloatingCharacter.ReviewedPresentation voiceCharacter=floating==null?null:floating.reviewPresentation();
+            if(voiceCharacter!=null){
+                labels.add("Select reviewed source voice for "+voiceCharacter.displayName());actions.add(()->{
+                    java.util.function.BooleanSupplier valid=()->ticket==screenTranslationEpoch.get()&&screenVisualLease==lease&&screenVisualVoice==session&&lease.current()&&translationVisible()&&voiceCharacter.current().getAsBoolean();
+                    String token=ElysiumSourceSelectionActivity.chooseVoice(this,valid,source->session.selectCharacterSynthesisCandidate(source,voiceCharacter));lease.trackSourceSelection(token);
+                    if(token==null)state.setText("Current character voice source selection is unavailable.");
+                });
+            }
             if(session.complementaryVoiceSourceAvailable()){
                 labels.add("Combine with complementary reviewed voice source");actions.add(()->{
                     java.util.function.BooleanSupplier valid=()->ticket==screenTranslationEpoch.get()&&screenVisualLease==lease&&screenVisualVoice==session&&lease.current()&&translationVisible();
