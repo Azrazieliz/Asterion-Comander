@@ -28,4 +28,4 @@ pub(super) fn derive(objective:&str,requirements:&Value,meaning:&Value,q:&Value)
 /// distinct from actual source and host outcome qualification.
 pub(super) fn coverage(plan:&Value,candidate:&Value,q:&Value,b:&mut Budget,c:&AtomicBool)->Result<Value,String>{match application_source_integration::inspect(plan,candidate,q,b,c){Err(e)if e.starts_with("E_RESOURCE")=>Ok(json!({"actualSourceDependencyIntegrationIncomplete":true,"actualSourceIntegrationResourceRenewalRequired":e,"actualAllRequiredBoundarySourceProposalsPresent":false,"actualWholeOriginalObjectiveFulfilled":false})),other=>other}}
 
-pub(super) fn compose_compatible(plan:&Value,routes:&[Value],q:&Value,b:&mut Budget,c:&AtomicBool)->Result<Option<(Value,Value)>,String>{application_source_integration::compose(plan,routes,q,b,c)}
+pub(super) fn compose_compatible(plan:&Value,routes:&[Value],q:&Value,b:&mut Budget,c:&AtomicBool)->Result<Vec<(Value,Value)>,String>{application_source_integration::compose(plan,routes,q,b,c)}
