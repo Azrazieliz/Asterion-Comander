@@ -127,11 +127,150 @@ fn memory_retrieval(g:&mut Graph,q:&Value,current:&BTreeSet<String>,history:&mut
 /// Compute anonymous typed closure using only current source roles and
 /// truly available native mechanism ports. Every inferred port retains its
 /// prerequisite path; it is not populated with a value or marked executable.
-fn closure(g:&mut Graph,m:&[Mechanism],mut available:Vec<Available>,current:&BTreeSet<String>,history:&BTreeMap<String,(usize,usize)>,c:&AtomicBool)->R<Vec<Value>>{let mut enabled=BTreeSet::<String>::new();let mut states=BTreeMap::<String,Value>::new();for depth in 0..=m.len(){let mut round=Vec::new();for mechanism in m{stop(c)?;if enabled.contains(&mechanism.artifact){continue;}let mut bindings=Vec::new();let mut missing=Vec::new();let mut direct=0usize;let mut prerequisite=BTreeSet::new();let mut prerequisite_roots=mechanism.roots.clone();for port in &mechanism.inputs{let mut possible=available.iter().filter(|v|!v.path.contains(&mechanism.artifact)&&compatible(&v.shape,&port.shape,0)).collect::<Vec<_>>();possible.sort_by_key(|v|(!v.observed,v.path.len(),v.node.clone()));if possible.is_empty(){missing.push(json!({"requiredRolePointer":port.path,"requiredAnonymousShape":port.shape,"unknownReason":"no-current-observed-or-typed-mechanism-producer"}));continue;}if possible.iter().any(|v|v.observed){direct+=1;}if let Some(seed)=possible.first(){prerequisite.extend(seed.path.iter().cloned());prerequisite_roots.extend(seed.roots.iter().cloned());}let count=possible.len();let alternatives=possible.iter().map(|p|json!({"typedProducerNode":p.node,"sourceDependencies":p.roots,"possibleMechanismPath":p.path,"actualOriginalObservation":p.observed,"semanticBindingEstablished":false})).filter(|r|g.reserve(r)).collect::<Vec<_>>();bindings.push(json!({"requiredRolePointer":port.path,"requiredAnonymousShape":port.shape,"candidateExtentTruncated":alternatives.len()<count,"compatiblePotentialProducers":alternatives}));}
- let source_disjoint=mechanism.pins.is_disjoint(current);let observed=history.get(&mechanism.artifact).copied().unwrap_or((0,0));let state=json!({"artifactDigest":mechanism.artifact,"anonymousTypedInterface":mechanism.interface,"currentTypeClosureDepth":depth,"actualLiveReviewedProjectCompetence":mechanism.reviewed,"observedDisjointExecutionCompletions":observed.0,"observedDisjointExecutionBlockers":observed.1,"currentOriginalDirectRoleCount":direct,"currentUnknownRequiredRoleCount":missing.len(),"currentUnknownRequiredRoles":missing,"currentTypedRoleProducerAlternatives":bindings,"potentialMechanismDependencyPath":prerequisite,"historicalConstructionSourcesDisjointFromCurrent":source_disjoint,"currentSemanticRoleBindingEstablished":false,"currentOutcomeEstablished":false,"externalEffectsAuthorized":false});
- if g.reserve(&state){states.insert(mechanism.artifact.clone(),state);}if missing.is_empty(){enabled.insert(mechanism.artifact.clone());let mut path=prerequisite.into_iter().collect::<Vec<_>>();path.push(mechanism.artifact.clone());for p in &mechanism.outputs{let node=g.node("potential-transfer-role",&json!([mechanism.artifact,p.path,path]),json!({"shape":p.shape,"exactCapabilityRolePointer":p.path,"potentialMechanismPath":path,"currentValueEstablished":false}));let roots=prerequisite_roots.clone();round.push(Available{node,shape:p.shape.clone(),roots,path:path.clone(),observed:false});}}}
- if round.is_empty(){break;}round.retain(|v|g.nodes.contains_key(&v.node));if round.is_empty(){break;}available.extend(round);}
- let mut out=states.into_values().collect::<Vec<_>>();out.sort_by_key(|r|(r["currentUnknownRequiredRoleCount"].as_u64().unwrap_or(u64::MAX),!r["actualLiveReviewedProjectCompetence"].as_bool().unwrap_or(false),r["observedDisjointExecutionBlockers"].as_u64().unwrap_or(0),std::cmp::Reverse(r["currentOriginalDirectRoleCount"].as_u64().unwrap_or(0)),std::cmp::Reverse(r["observedDisjointExecutionCompletions"].as_u64().unwrap_or(0)),r["currentTypeClosureDepth"].as_u64().unwrap_or(u64::MAX)));Ok(out)}
+fn closure(g:&mut Graph,m:&[Mechanism],mut available:Vec<Available>,current:&BTreeSet<String>,history:&BTreeMap<String,(usize,usize)>,c:&AtomicBool)->R<Vec<Value>>{
+    // Discover the typed mechanism fixed point without serializing every
+    // transient unsuccessful state. Previously each round permanently
+    // reserved full discarded copies of every unsatisfied mechanism and its
+    // alternatives; long dependency chains exhausted the budget before a
+    // usable later-stage competence could enter the real planner.
+    let mut enabled=BTreeMap::<String,usize>::new();
+    let mut compatible_cache=BTreeMap::<(String,String),bool>::new();
+    let mut cache_bytes=0usize;
+    let cache_budget=g.budget/12;
+    let mut matches=|source:&Value,target:&Value|{
+        let key=(source.to_string(),target.to_string());
+        if let Some(v)=compatible_cache.get(&key){return *v;}
+        let result=compatible(source,target,0);
+        let cost=key.0.len().saturating_add(key.1.len()).saturating_add(100);
+        if cache_bytes.saturating_add(cost)<=cache_budget{cache_bytes+=cost;compatible_cache.insert(key,result);}
+        result
+    };
+    for depth in 0..=m.len(){
+        let mut round=Vec::new();
+        for mechanism in m{
+            stop(c)?;
+            if enabled.contains_key(&mechanism.artifact){continue;}
+            let mut witness=BTreeSet::new();
+            let mut roots=mechanism.roots.clone();
+            let mut admitted=true;
+            for port in &mechanism.inputs{
+                let mut preferred:Option<&Available>=None;
+                for producer in &available{
+                    stop(c)?;
+                    if producer.path.contains(&mechanism.artifact)||!matches(&producer.shape,&port.shape){continue;}
+                    if preferred.is_none_or(|old|(!producer.observed,producer.path.len(),&producer.node)<(!old.observed,old.path.len(),&old.node)){
+                        preferred=Some(producer);
+                    }
+                }
+                let Some(seed)=preferred else{admitted=false;break;};
+                witness.extend(seed.path.iter().cloned());roots.extend(seed.roots.iter().cloned());
+            }
+            if !admitted{continue;}
+            enabled.insert(mechanism.artifact.clone(),depth);
+            let mut path=witness.into_iter().collect::<Vec<_>>();path.push(mechanism.artifact.clone());
+            for p in &mechanism.outputs{
+                // Stable producer-port identity is independent of the first
+                // route that made this port potentially available; the final
+                // alternative hypergraph supplies its other dependencies.
+                let node=g.node("potential-transfer-role",&json!([mechanism.artifact,p.path]),json!({
+                    "shape":p.shape,"exactCapabilityRolePointer":p.path,"producerArtifactDigest":mechanism.artifact,
+                    "potentialMechanismPath":path,"currentValueEstablished":false}));
+                if g.nodes.contains_key(&node){
+                    round.push(Available{node,shape:p.shape.clone(),roots:roots.clone(),path:path.clone(),observed:false});
+                }
+            }
+        }
+        if round.is_empty(){break;}
+        available.extend(round);
+    }
+    // Reserve the compact current structural result for every admissible
+    // mechanism first; only then spend the remaining graph budget on all
+    // compatible producer alternatives. Later acquired routes remain visible
+    // even for mechanisms that were enabled before those routes appeared.
+    let mut states=Vec::<(Value,&Mechanism)>::new();
+    for mechanism in m{
+        stop(c)?;
+        let mut missing=Vec::new();let mut direct=0usize;let mut witness=BTreeSet::new();
+        let mut bindings=Vec::new();
+        for port in &mechanism.inputs{
+            let mut count=0usize;let mut observed=false;let mut preferred:Option<&Available>=None;
+            for producer in &available{
+                stop(c)?;
+                if producer.path.contains(&mechanism.artifact)||!matches(&producer.shape,&port.shape){continue;}
+                count=count.saturating_add(1);observed|=producer.observed;
+                if preferred.is_none_or(|old|(!producer.observed,producer.path.len(),&producer.node)<(!old.observed,old.path.len(),&old.node)){
+                    preferred=Some(producer);
+                }
+            }
+            if count==0{
+                missing.push(json!({"requiredRolePointer":port.path,"requiredAnonymousShape":port.shape,
+                    "unknownReason":if g.incomplete{"producer-inventory-deferred-within-native-extent"}else{"no-current-observed-or-typed-mechanism-producer"}}));
+                continue;
+            }
+            if observed{direct+=1;}
+            if let Some(seed)=preferred{witness.extend(seed.path.iter().cloned());}
+            bindings.push(json!({"requiredRolePointer":port.path,"requiredAnonymousShape":port.shape,
+                "actualCurrentCompatiblePotentialProducerCount":count,"candidateExtentTruncated":true,"compatiblePotentialProducers":[]}));
+        }
+        let observed=history.get(&mechanism.artifact).copied().unwrap_or((0,0));
+        let state=json!({"artifactDigest":mechanism.artifact,"anonymousTypedInterface":mechanism.interface,
+            "currentTypeClosureDepth":enabled.get(&mechanism.artifact).copied().unwrap_or(m.len().saturating_add(1)),
+            "actualLiveReviewedProjectCompetence":mechanism.reviewed,"observedDisjointExecutionCompletions":observed.0,
+            "observedDisjointExecutionBlockers":observed.1,"currentOriginalDirectRoleCount":direct,
+            "currentUnknownRequiredRoleCount":missing.len(),"currentUnknownRequiredRoles":missing,
+            "currentTypedRoleProducerAlternatives":bindings,"potentialMechanismDependencyPath":witness,
+            "historicalConstructionSourcesDisjointFromCurrent":mechanism.pins.is_disjoint(current),
+            "actualTypedProducerHypergraphNotSemanticBinding":true,"currentSemanticRoleBindingEstablished":false,
+            "currentOutcomeEstablished":false,"externalEffectsAuthorized":false});
+        if g.reserve(&state){states.push((state,mechanism));}
+    }
+    // Rank before allocating details so plausible complete proofs receive
+    // their witnesses without starving less promising mechanisms of summary
+    // state. Per-role renewable extent is derived from the remaining budget.
+    let rank=|r:&Value|(r["currentUnknownRequiredRoleCount"].as_u64().unwrap_or(u64::MAX),
+        !r["actualLiveReviewedProjectCompetence"].as_bool().unwrap_or(false),
+        r["observedDisjointExecutionBlockers"].as_u64().unwrap_or(0),
+        std::cmp::Reverse(r["currentOriginalDirectRoleCount"].as_u64().unwrap_or(0)),
+        std::cmp::Reverse(r["observedDisjointExecutionCompletions"].as_u64().unwrap_or(0)),
+        r["currentTypeClosureDepth"].as_u64().unwrap_or(u64::MAX));
+    states.sort_by_key(|(r,_)|rank(r));
+    let mut remaining_roles=states.iter().map(|(r,_)|r["currentTypedRoleProducerAlternatives"].as_array().map_or(0,Vec::len)).sum::<usize>();
+    for (state,mechanism) in &mut states{
+        stop(c)?;
+        let Some(bindings)=state["currentTypedRoleProducerAlternatives"].as_array_mut()else{continue;};
+        for binding in bindings{
+            stop(c)?;
+            let Some(port)=mechanism.inputs.iter().find(|p|binding["requiredRolePointer"]==p.path)else{continue;};
+            let before=g.used;
+            let share=g.budget.saturating_sub(before)/remaining_roles.max(1);
+            remaining_roles=remaining_roles.saturating_sub(1);
+            // Original observations, then shortest acyclic computed witness.
+            // Every omitted candidate remains visible through the exact count.
+            let mut possible=Vec::new();
+            for producer in &available{
+                stop(c)?;
+                if !producer.path.contains(&mechanism.artifact)&&matches(&producer.shape,&port.shape){possible.push(producer);}
+            }
+            possible.sort_by(|a,b|(!a.observed,a.path.len(),&a.node).cmp(&(!b.observed,b.path.len(),&b.node)));
+            let count=possible.len();let mut admitted=Vec::new();
+            for producer in possible{
+                stop(c)?;
+                let row=json!({"typedProducerNode":producer.node,"sourceDependencies":producer.roots,
+                    "possibleMechanismPath":producer.path,"actualOriginalObservation":producer.observed,
+                    "semanticBindingEstablished":false});
+                let cost=row.to_string().len().saturating_mul(2).saturating_add(128);
+                if g.used.saturating_sub(before).saturating_add(cost)>share{break;}
+                if g.reserve(&row){admitted.push(row);}else{break;}
+            }
+            let deferred=count.saturating_sub(admitted.len());
+            if deferred>0{g.incomplete=true;g.deferred=g.deferred.saturating_add(deferred);}
+            binding["candidateExtentTruncated"]=json!(deferred>0);
+            binding["actualDeferredCompatiblePotentialProducerCount"]=json!(deferred);
+            binding["compatiblePotentialProducers"]=json!(admitted);
+        }
+    }
+    Ok(states.into_iter().map(|(row,_)|row).collect())
+}
 pub(super) fn build(q:&Value,c:&AtomicBool)->R<Value>{let physical=q["grant"]["memoryBytes"].as_u64().unwrap_or(128<<20).min(usize::MAX as u64) as usize;let mut graph=Graph::new(physical/24);let(available,mut current)=sources(&mut graph,q,c)?;graph.budget=physical/8;let accepted=&q["acceptedMeaningExperienceProjection"];if super::experience_acquisition::valid_projection(accepted,q["objective"].as_str().unwrap_or("")){current.extend(accepted["body"]["actualOriginalSourcePins"].as_array().into_iter().flatten().filter_map(|r|r["sourceSha256"].as_str()).filter(|p|hex(p)).map(str::to_owned));}let mechanisms=mechanisms(&mut graph,q,c)?;let mut history=evidence_graph(&mut graph,q,&current,c)?;let memory=memory_retrieval(&mut graph,q,&current,&mut history,c)?;let ranked=closure(&mut graph,&mechanisms,available,&current,&history,c)?;let gap_proposals=add_gaps(&mut graph,q,&current);let mut unknowns=Vec::new();for r in &ranked{for m in r["currentUnknownRequiredRoles"].as_array().into_iter().flatten(){let id=graph.node("unresolved-required-role",&json!([r["artifactDigest"],m["requiredRolePointer"]]),json!({"consumerArtifactDigest":r["artifactDigest"],"requiredRole":m["requiredRolePointer"],"requiredShape":m["requiredAnonymousShape"],"state":"unknown-current-producer"}));if graph.nodes.contains_key(&id){unknowns.push(id);}}}
  let supplied=&q["acceptedMeaningExperienceProjection"];let meaning=if super::experience_acquisition::valid_projection(supplied,q["objective"].as_str().unwrap_or("")){supplied.clone()}else{Value::Null};
  graph.roots.extend(meaning["body"]["sourceDependencies"].as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_owned));for row in meaning["body"]["actualMeaningRoleNodes"].as_array().into_iter().flatten(){let id=graph.node("accepted-original-meaning-role",&json!([meaning["digest"],row]),row.clone());if graph.nodes.contains_key(&id){unknowns.push(id);}}

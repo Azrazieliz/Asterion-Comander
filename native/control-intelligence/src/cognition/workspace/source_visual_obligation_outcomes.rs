@@ -148,6 +148,21 @@ pub(super) fn build(s:&Interaction,scene:&Value,reading:&Value,grant:&Value,c:&A
    row["state"]=json!(if disputed{"conflicting"}else{"deferred"});row["canonicalSourceOccurrenceIdentities"]=json!([]);row["compatibleBindingTuples"]=json!([]);row["actualOriginalSourceOutcomePresentationResourceDeferred"]=true.into();
   }else{memory-=cost;}row["originalObligationOrdinal"]=json!(ordinal);out.push(row);
  }
- let all=count>0&&out.len()==count&&out.iter().all(|r|r["state"]=="fulfilled");let states=out.iter().fold(BTreeMap::<String,usize>::new(),|mut m,r|{*m.entry(r["state"].as_str().unwrap_or("unresolved").into()).or_default()+=1;m});
- Ok(json!({"schema":VERSION,"actualOriginalObjectiveSource":s.source,"actualOriginalObjectiveSha256":sha(&s.text),"actualOriginalSourceObligationOutcomes":out,"actualOriginalSourceOutcomeStateCounts":states,"actualAllOriginalSourceObligationsFulfilled":all,"actualOriginalSourceRequestCoverageNotRawObserverRowCount":true,"physicalWorldIdentityCausationOrTruthEstablished":false,"externalEffectsAuthorized":false}))
+ let complete_source_admission=scene["actualOrdinarySharedPerceptualSourceAcquisition"]["actualSourceGraphNotAdmittedOrInsufficient"]!=true&&scene["actualOriginalSourceSceneResourceProjectionIncomplete"]!=true;let all=count>0&&out.len()==count&&out.iter().all(|r|r["state"]=="fulfilled")&&complete_source_admission;let states=out.iter().fold(BTreeMap::<String,usize>::new(),|mut m,r|{*m.entry(r["state"].as_str().unwrap_or("unresolved").into()).or_default()+=1;m});
+ Ok(json!({"schema":VERSION,"actualOriginalObjectiveSource":s.source,"actualOriginalObjectiveSha256":sha(&s.text),"actualOriginalSourceObligationOutcomes":out,"actualOriginalSourceOutcomeStateCounts":states,"actualAllOriginalSourceObligationsFulfilled":all,"actualOriginalSourceAdmissionSufficientForFullObjective":complete_source_admission,"actualOriginalSourceRequestCoverageNotRawObserverRowCount":true,"physicalWorldIdentityCausationOrTruthEstablished":false,"externalEffectsAuthorized":false}))
+}
+
+/// The learning/history signal is the independently fulfilled original
+/// request *as delivered*, not graph acquisition or presence of an answer.
+/// An incomplete or conditional result is useful evidence of a gap, never
+/// a resolved invocation; legacy non-ledger surfaces remain unassessed.
+pub(super) fn delivered_experience(s:&Interaction,scene:&Value,reading:&Value,recovery:bool,surfaced:bool)->(Option<bool>,Value){
+ let ledger=&reading["actualOriginalSourceObligationOutcomeLedger"];let scope=ledger["schema"]==VERSION&&ledger["actualOriginalObjectiveSource"]==s.source&&ledger["actualOriginalObjectiveSha256"]==sha(&s.text);
+ let outcomes=ledger["actualOriginalSourceObligationOutcomes"].as_array();let surface=&reading["actualVisualExplanatoryCommunicativeProgram"];let surface_rows=surface["actualOriginalSourceObligationSurfaceOutcomes"].as_array();
+ let complete_surface=outcomes.zip(surface_rows).is_some_and(|(o,p)|!o.is_empty()&&o.len()==p.len()&&o.iter().all(|r|p.iter().any(|v|v["obligationId"]==r["obligationId"]&&v["originalSpan"]==r["originalSpan"]&&v["originalClauseSha256"]==r["originalClauseSha256"]&&v["state"]=="fulfilled"&&v["actualOriginalObligationSourceAnswerSurfaced"]==true)))&&surface["actualDeferredDistinctSourceSurfaceSentenceCount"].as_u64()==Some(0);
+ let source_complete=scene["actualOrdinarySharedPerceptualSourceAcquisition"]["actualSourceGraphNotAdmittedOrInsufficient"]!=true&&scene["actualOriginalSourceSceneResourceProjectionIncomplete"]!=true;
+ let full=scope&&ledger["actualAllOriginalSourceObligationsFulfilled"]==true&&complete_surface&&source_complete&&!recovery&&surfaced;
+ let resolved=if full{Some(true)}else if scope||recovery||!source_complete{Some(false)}else{None};
+ let receipt=json!({"actualOriginalObjectiveSource":s.source,"actualOriginalObjectiveSha256":sha(&s.text),"actualOriginalSourceOutcomeLedgerVerified":scope,"actualOriginalSourceObligationOutcomeStateCounts":ledger["actualOriginalSourceOutcomeStateCounts"],"actualOriginalUnfulfilledSourceObligations":outcomes.into_iter().flatten().filter(|r|r["state"]!="fulfilled").map(|r|json!({"obligationId":r["obligationId"],"originalSpan":r["originalSpan"],"state":r["state"]})).collect::<Vec<_>>(),"actualOriginalSourceGraphAdmissionSufficient":source_complete,"actualOriginalCompoundRecoveryStillUnresolved":recovery,"actualDeliveredCompleteOriginalSourceAnswerSurface":complete_surface&&surfaced,"actualWholeOriginalObjectiveResolvedForMechanismHistory":full,"actualNativeSourceEvidenceAcquisitionOrPartialAnswerNotResolvedCompetency":true,"actualIndependentlyDemonstratedGeneralizedCompetency":false});
+ (resolved,receipt)
 }

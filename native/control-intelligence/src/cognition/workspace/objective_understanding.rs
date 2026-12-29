@@ -270,6 +270,13 @@ pub(super) fn advance(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Resul
             let annotation=discourse::annotate_document(semantic,model,&s.text,&graph,analyzer_memory,cancel)?;
             let contract=control_language_structure::objective::source_contract_from_graph(model,&s.text,&graph,&annotation).unwrap_or(Value::Null);
             json!({"schema":"asterion.control.objective-understanding/1","modelRevision":model.revision,"structure":graph,"semanticGraph":annotation,"hypotheses":[],"sourceObligationContract":contract,"originalObjective":s.text,"meaningEstablished":false,"externalEffectsAuthorized":false})};
+    // Reconcile the actual independent source graph before any route can
+    // terminate; exact sentence scopes must accompany its clause proposals.
+    if result["sourceObligationContract"].is_object(){
+        let segments=result["structure"]["sentenceSegments"].clone();
+        if segments.is_array(){result["sourceObligationContract"]["actualOriginalRequestSentenceSegments"]=segments;}
+        super::objective_executive::reconcile_analyzed_contract(s,&result["sourceObligationContract"])?;
+    }
     // Retain original source-token sense hypotheses from the independently
     // assessed native contextual learner alongside the existing structural
     // and semantic graph, never as asserted user intent.

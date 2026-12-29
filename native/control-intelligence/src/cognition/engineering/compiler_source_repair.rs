@@ -4,6 +4,7 @@
 use super::{compiler_diagnostic_adapter as adapter,digest,nonempty,transfer_learning::Budget};
 use serde_json::{json,Value};use std::{collections::{BTreeMap,BTreeSet},sync::atomic::{AtomicBool,Ordering}};
 #[path="compiler_static_symbol_repair.rs"]mod static_symbol;
+#[path="compiler_struct_contract_repair.rs"]mod struct_contract;
 #[path="compiler_source_repair_frontier.rs"]mod frontier;
 pub(super) fn propose_frontier(normalized:&Value,f:&BTreeMap<String,String>,binding:&Value,checkpoint:&Value,grant:&Value,b:&mut Budget,c:&AtomicBool)->Result<Value,String>{frontier::run(normalized,f,binding,checkpoint,grant,b,c)}
 fn production_source(path:&str)->bool{!path.split('/').any(|p|matches!(p,"test"|"tests"|"fixtures"|"acceptance"|"assessment"))&&!path.rsplit('/').next().is_some_and(|p|p.starts_with("test_")||p.contains("_test.")||matches!(p,"self_assessment.py"|"conftest.py"))}
@@ -71,6 +72,7 @@ pub(super) fn propose(normalized:&Value,f:&BTreeMap<String,String>,b:&mut Budget
  for d in normalized["diagnostics"].as_array().into_iter().flatten(){if c.load(Ordering::Acquire){return Err("E_CANCELLED: source repair".into());}b.spend(1,1)?;let path=nonempty(d,"path")?;let source=f.get(&path).ok_or("E_INTEGRITY: diagnostic path absent")?;let(a,z)=d["startByte"].as_u64().zip(d["endByte"].as_u64()).ok_or("E_SCOPE: original diagnostic byte extent")?;let name=d["exactToken"].as_str().ok_or("E_SCOPE: original diagnostic token")?;
  if d["sourceSha256"]!=adapter::sha(source)||source.get(a as usize..z as usize)!=Some(name){return Err("E_INTEGRITY: original diagnostic source span changed".into());}
  if groups.iter().flatten().any(|e|e.path==path&&e.start<=z as usize&&e.end>=a as usize){continue;}
+ let mut aggregate=struct_contract::candidates(f,d,c)?;if aggregate.len()==1{groups.push(vec![aggregate.pop().unwrap()]);continue;}
  if d["kind"]=="unresolved-symbol"{if let Some(e)=owned_import(f,&path,name,c)?{groups.push(vec![e]);continue;}}unresolved.push(d.clone());}
  let mut import_insertions=BTreeMap::<(String,usize),Vec<Edit>>::new();let mut other=vec![];
  for g in groups{if g.len()==1&&g[0].start==g[0].end&&g[0].basis.starts_with("unique-original-"){let e=g.into_iter().next().unwrap();import_insertions.entry((e.path.clone(),e.start)).or_default().push(e);}else{other.push(g);}}

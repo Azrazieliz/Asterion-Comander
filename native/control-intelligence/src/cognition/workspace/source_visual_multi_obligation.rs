@@ -223,6 +223,7 @@ pub(super) fn native_review_intent(p:&Prepared)->bool{let kinds=p.clauses.iter()
 pub(super) fn foreign_review_intent(p:&Prepared)->bool{native_review_intent(p)}
 pub(super) fn compose_explanation(s:&Interaction,scene:&Value,reading:&Value,grant:&Value,c:&AtomicBool)->Result<Option<(String,Value)>,String>{source_visual_discourse_program::compose(s,scene,reading,grant,c)}
 pub(super) fn obligation_outcome_ledger(s:&Interaction,scene:&Value,reading:&Value,grant:&Value,c:&AtomicBool)->Result<Value,String>{source_visual_obligation_outcomes::build(s,scene,reading,grant,c)}
+pub(super) fn delivered_source_experience(s:&Interaction,scene:&Value,reading:&Value,recovery:bool,surfaced:bool)->(Option<bool>,Value){source_visual_obligation_outcomes::delivered_experience(s,scene,reading,recovery,surfaced)}
 
 pub(super) fn has_live_explanation_context(s:&Interaction)->bool{source_visual_explanatory_context::available(s)}
 pub(super) fn remember_explanation_context(s:&mut Interaction,scene:&Value,answer:&Value){source_visual_explanatory_context::remember(s,scene,answer);source_visual_reference_continuation::remember(s,scene,answer);source_visual_relational_comparison::remember(s,scene,answer)}

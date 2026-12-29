@@ -23,7 +23,7 @@ fn collect(normalized:&Value,f:&BTreeMap<String,String>,b:&mut Budget,c:&AtomicB
   // Exact compiler hints and static alternatives may conflict, but the
   // same affected span already has stronger original compiler evidence.
   if out.iter().any(|g|g.exclusive.is_empty()&&g.edits.iter().any(|e|e.path==path&&e.start<=z as usize&&e.end>=a as usize)){continue;}
-  let mut edits=static_symbol::candidates(f,d,c)?;if d["kind"]=="unresolved-symbol"{let key=(path.clone(),name.to_owned());if !import_cache.contains_key(&key){let acquired=owned_import_candidates(f,&path,name,c)?;import_cache.insert(key.clone(),acquired);}edits.extend(import_cache[&key].iter().cloned());}
+  let mut edits=static_symbol::candidates(f,d,c)?;edits.extend(struct_contract::candidates(f,d,c)?);if d["kind"]=="unresolved-symbol"{let key=(path.clone(),name.to_owned());if !import_cache.contains_key(&key){let acquired=owned_import_candidates(f,&path,name,c)?;import_cache.insert(key.clone(),acquired);}edits.extend(import_cache[&key].iter().cloned());}
   edits.sort();edits.dedup_by(|a,z|edit_equal(a,z));let cause=digest("control.exact-compiler-diagnostic-cause",&json!({"path":path,"sourceSha256":d["sourceSha256"],"startByte":a,"endByte":z,"exactToken":name}))?;
   if edits.is_empty(){unresolved.push(d.clone());continue;}
   for edit in edits{let mut exclusive=BTreeSet::from([cause.clone()]);if import(&edit){exclusive.insert(digest("control.exact-source-module-binding-cause",&json!([path,name]))?);}out.push(Group{edits:vec![edit],exclusive,witness:vec![d.clone()]});}

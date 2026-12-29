@@ -74,11 +74,91 @@ impl Executive{
             let kind=if constraint{"constraint"}else if primary&&selected{"requested-outcome"}else{"context-or-dependent-meaning"};
             next.push(obligation(&self.original_source,&self.original_text,span,kind,required,row.clone())?);
         }
+        let segments=contract["actualOriginalRequestSentenceSegments"].as_array().cloned().unwrap_or_default();
+        // An explicit original question cannot disappear merely because
+        // the acquired predicate or dependency graph did not recover it.
+        // Leave the entire exact question available for ordinary reasoning
+        // and for the alternative native scope agenda.
+        retain_unmapped_questions(&self.original_source,&self.original_text,&segments,&mut next)?;
         if !next.iter().any(|r|r.required){return Ok(());}
         self.structural_contract_digest=Some(digest("control.original-objective-structure",contract)?);
-        self.source_segments=contract["actualOriginalRequestSentenceSegments"].as_array().cloned().unwrap_or_default();
+        self.source_segments=segments;
         self.obligations=next;Ok(())
     }
+}
+fn retain_unmapped_questions(source:&str,text:&str,segments:&[Value],obligations:&mut Vec<Obligation>)->Result<(),String>{
+    for segment in segments{
+        if segment["questionPunctuation"]!=true{continue;}
+        let Some([a,b])=bounds(text,&segment["byteSpan"])else{continue;};
+        let raw=&text[a..b];
+        // The acquired segment is only an explicit question witness when
+        // its original bytes actually contain the terminal punctuation.
+        if !raw.trim_end().ends_with(['?','？']){continue;}
+        if obligations.iter().any(|r|r.required&&r.kind!="constraint"&&a<=r.original_span[0]&&r.original_span[1]<=b){continue;}
+        obligations.push(obligation(source,text,[a,b],"uninterpreted-question-scope",true,json!({
+            "actualOriginalQuestionSegment":segment,"actualOriginalScopeNotYetInterpreted":true,
+            "actualStructuralMeaningEstablished":false}))?);
+    }Ok(())
+}
+/// The ordinary first-pass graph is a proposal, not permanent authority.
+/// Independently acquired semantic structure may expose an original
+/// request it missed. Merge by exact predicate source identity and retain
+/// all earlier proof records; a new scope can never retroactively inherit
+/// a whole-response success.
+pub(super) fn reconcile_analyzed_contract(s:&mut Interaction,contract:&Value)->Result<(),String>{
+    ensure(s)?;
+    let Some(e)=s.executive.as_mut()else{return Ok(());};
+    if e.active_scope.is_some()||e.original_text!=s.text||contract["originalObjective"]!=e.original_text||
+       contract["originalSha256"]!=e.original_text_sha256{return Ok(());}
+    if e.structural_contract_digest.is_none(){return e.apply_contract(contract);}
+    let rows=contract["candidateObligations"].as_array().map(Vec::as_slice).unwrap_or(&[]);
+    let selected=control_language_structure::discourse::requested_content_clauses(contract);
+    let segments=contract["actualOriginalRequestSentenceSegments"].as_array().map(Vec::as_slice).unwrap_or(&[]);
+    let mut added=Vec::new();
+    for row in rows{
+        if !selected.iter().any(|r|r["clauseId"]==row["clauseId"])||
+           !super::source_requested_operation::primary_scope(row,rows){continue;}
+        let Some(span)=row_bounds(&e.original_text,row)else{continue;};
+        let predicate=&row["predicateSpan"];if bounds(&e.original_text,predicate).is_none(){continue;}
+        let explicit=row["directiveMorphology"]==true||row["negativeDirectiveSignal"]==true||
+            segments.iter().any(|seg|seg["root"]==row["clauseId"]&&seg["questionPunctuation"]==true);
+        if !explicit{continue;}
+        // Same source predicate => alternative relationship hypothesis,
+        // not an additional command. Different original source predicates
+        // remain independently evaluable.
+        if let Some(old)=e.obligations.iter_mut().find(|r|r.required&&r.meaning["predicateSpan"]==*predicate){
+            if old.meaning["independentStructuralReadings"].as_array().is_none_or(|v|!v.contains(row)){
+                let mut alternatives=old.meaning["independentStructuralReadings"].as_array().cloned().unwrap_or_default();
+                if old.meaning["originalArgumentRoles"]!=row["originalArgumentRoles"]||old.meaning["negativeDirectiveSignal"]!=row["negativeDirectiveSignal"]||old.meaning["parentRelation"]!=row["parentRelation"]{
+                    alternatives.push(row.clone());old.meaning["independentStructuralReadings"]=json!(alternatives);
+                }
+            }
+            continue;
+        }
+        let kind=if row["negativeDirectiveSignal"]==true{"constraint"}else{"requested-outcome"};
+        // A preexisting uninterpreted question is its enclosing original
+        // scope, not a second request; refine it without discarding history
+        // or granting fulfillment to the newly discovered meaning.
+        if kind=="requested-outcome"{
+            if let Some(old)=e.obligations.iter_mut().find(|r|r.kind=="uninterpreted-question-scope"&&r.original_span[0]<=span[0]&&span[1]<=r.original_span[1]){
+                old.meaning["actualRecoveredOriginalScopeCandidate"]=row.clone();
+                old.state="unresolved".into();old.evidence_digests.clear();
+                old.required=false;old.kind="context-or-dependent-meaning".into();
+            }
+        }
+        let item=obligation(&e.original_source,&e.original_text,span,kind,true,row.clone())?;
+        added.push(item.id.clone());e.obligations.push(item);
+    }
+    let before=e.obligations.len();
+    retain_unmapped_questions(&e.original_source,&e.original_text,segments,&mut e.obligations)?;
+    added.extend(e.obligations[before..].iter().map(|o|o.id.clone()));
+    if e.source_segments.is_empty()&&!segments.is_empty(){e.source_segments=segments.to_vec();}
+    if !added.is_empty(){
+        e.terminal_observed=false;
+        e.attempts.push(json!({"mechanism":"native-independent-objective-reconciliation","actualIndependentStructureDigest":digest("control.independent-original-objective-structure",contract)?,"actualNewOrRefinedObligationIds":added,
+            "actualOriginalScopeRequiresOwnEvidence":true,"effectAuthorityGranted":false}));
+    }
+    Ok(())
 }
 pub(super) fn valid(s:&Interaction)->bool{s.executive.as_ref().is_none_or(|e|e.valid(s))}
 /// One native original-language structural acquisition is shared by the
@@ -334,7 +414,7 @@ fn gap_report(s:&Interaction,e:&Executive)->Value{
     if matches!(kind,"memory"|"resource"|"renewable-work-grant"|"interrupted"){
         add("physical-computation",s.blocker.clone(),"resume-with-appropriate-physical-grant");
     }
-    if matches!(kind,"linguistic-evidence"|"linguistic-acquisition")||s.meaning.is_null()&&e.structural_contract_digest.is_some(){
+    if matches!(kind,"linguistic-evidence"|"linguistic-acquisition")||s.meaning.is_null()&&e.structural_contract_digest.is_some()||e.obligations.iter().any(|o|o.required&&o.kind=="uninterpreted-question-scope"&&o.state!="fulfilled"){
         add("representation",json!({"blocker":s.blocker,"structure":e.structural_contract_digest,"competingInterpretations":s.interpretations.as_array().map_or(0,Vec::len)}),"reconsider-original-objective");
     }
     if matches!(kind,"expressive-knowledge"|"operational-acquisition")||s.meaning["act"]=="query"&&a["status"]=="unknown"{
@@ -379,7 +459,9 @@ pub(super) fn outcome(s:&mut Interaction,answer:&str,processing:&str)->Result<Va
     // witness. It is not generalized to multiple source requests.
     if proof&&!partial&&required==1&&e.active_scope.is_none(){
         let pin=digest("control.actual-original-objective-result",&json!([s.meaning,s.answers,s.responses]))?;
-        for o in e.obligations.iter_mut().filter(|o|o.required&&o.state!="conflicting"&&o.kind!="constraint"){o.state="fulfilled".into();if !o.evidence_digests.contains(&pin){o.evidence_digests.push(pin.clone());}}
+        let original=&e.original_text;
+        for o in e.obligations.iter_mut().filter(|o|o.required&&o.state!="conflicting"&&o.kind!="constraint"&&
+            (o.kind!="uninterpreted-question-scope"||original.get(o.original_span[0]..o.original_span[1]).is_some_and(|v|v.trim()==original.trim()))){o.state="fulfilled".into();if !o.evidence_digests.contains(&pin){o.evidence_digests.push(pin.clone());}}
     }
     let complete=s.phase=="done"&&(!partial||combined)&&required>0&&e.obligations.iter().filter(|o|o.required).all(|o|o.state=="fulfilled")&&e.active_scope.is_none();
     let fulfillment=if s.phase=="deleted"{"deleted"}else if s.phase=="awaiting-action"{"awaiting-action"}else if !matches!(s.phase.as_str(),"done"|"blocked"){"in-progress"}else if complete{"complete"}else if useful||e.obligations.iter().any(|o|o.required&&o.state=="fulfilled"){"partial"}else{"unresolved"};
@@ -573,7 +655,9 @@ pub(super) fn advance(s:&mut Interaction,grant:&Value,c:&AtomicBool)->Result<(),
         let e=s.executive.as_mut().unwrap();apply_ledger(e,&s.answers,0)?;apply_compound(e,&s.answers)?;
         // Full proof for a single scope is finalized by the common outcome.
         let required=e.obligations.iter().filter(|o|o.required).count();
-        if required<=1&&local_complete||e.obligations.iter().filter(|o|o.required).all(|o|o.state=="fulfilled"){return Ok(());}
+        let sole_local=e.obligations.iter().find(|o|o.required).is_some_and(|o|o.kind!="uninterpreted-question-scope"||
+            e.original_text.get(o.original_span[0]..o.original_span[1]).is_some_and(|v|v.trim()==e.original_text.trim()));
+        if required<=1&&local_complete&&sole_local||e.obligations.iter().filter(|o|o.required).all(|o|o.state=="fulfilled"){return Ok(());}
         if e.original_contribution.is_some(){return Ok(());}
         let scopes=if e.independent_scope_attempted{vec![]}else{question_scopes(e)};
         if scopes.is_empty(){
