@@ -8,6 +8,7 @@ use super::*;
 #[path="source_predicate_integer_domains.rs"] mod integer_domains;
 #[path="source_predicate_sequence_search.rs"] mod sequence_search;
 #[path="source_predicate_boolean_solver.rs"] mod boolean_solver;
+#[path="source_predicate_difference_solver.rs"] mod difference_solver;
 #[derive(Clone)]enum Domain{Literal(Vec<Value>),Integer{lower:i64,upper:i64},Owned(usize),Sequence(sequence_search::SequenceDomain)}
 #[derive(Clone)]struct Variable{path:String,shape:Value,domain:Domain}
 fn v(s:&str)->Value{json!({"op":"var","name":s})}
@@ -111,6 +112,9 @@ pub(super) fn construct(contract:&Contract,catalog:&[Owned],objective:&str,b:&mu
  let symbolic=match b.investigation_slice(4){Ok(mut child)=>{let actual=source_predicate_constructive_invention::normalize_original_source(&relation_post,&mut child,c);b.settle_investigation(&child)?;match actual{Ok(v)=>v,Err(e)if e.starts_with("E_CANCELLED")=>return Err(e),Err(_)=>None}},Err(_)=>None};
  let text=objective.to_ascii_lowercase();let result_text=contract.clause.outputs.to_ascii_lowercase();let existential=["any valid","any solution","one valid","one solution","a solution"].iter().any(|phrase|result_text.contains(*phrase))&&!["not","never","unique","exactly one","only one","all solutions"].iter().any(|phrase|text.contains(*phrase));
  if let Some(relation)=symbolic.as_ref(){if let Ok(mut child)=b.investigation_slice(3){let invented=boolean_solver::construct(contract,relation,&pre,&post,existential,&mut child,c);b.settle_investigation(&child)?;match invented{Ok(Some(v))=>return Ok(Some(v)),Ok(None)=>{},Err(e)if e.starts_with("E_CANCELLED")||e.starts_with("E_INTEGRITY")=>return Err(e),Err(_)=>{}}}}
+ // Difference-constraint graphs can solve coupled ordering, exact integral
+ // equalities and dynamic source domains without iterating output magnitude.
+ if let Some(relation)=symbolic.as_ref(){if let Ok(mut child)=b.investigation_slice(3){let invented=difference_solver::construct(contract,relation,&pre,&post,existential,&mut child,c);b.settle_investigation(&child)?;match invented{Ok(Some(v))=>return Ok(Some(v)),Ok(None)=>{},Err(e)if e.starts_with("E_CANCELLED")||e.starts_with("E_INTEGRITY")=>return Err(e),Err(_)=>{}}}}
  let sequences=sequence_search::discover(contract,symbolic.as_ref(),b,c)?;let mut variables=vec![];for role in &contract.outputs{if !variable_inventory(&path_key("/output",&role.name),&role.shape,role.domain,&sequences,&mut variables,b,c)?{return Ok(None);}}if variables.is_empty(){return Ok(None);}
  let mut constraints=vec![];let mut deps=vec![];if let Some(normalized)=symbolic{let mut rows=vec![];conjunction(&normalized,&mut rows);for row in rows{let mut found=BTreeSet::new();if !source_deps(&row,&variables,&mut found){break;}constraints.push(row);deps.push(found);}}
  let Some(domain_deps)=domain_dependencies(contract,catalog,&variables)else{return Ok(None);};let Some(order)=ordered_variables(&variables,&constraints,&deps,&domain_deps)else{return Ok(None);};let mut functions=BTreeMap::new();let mut modules=vec![];let mut evidence=vec![];
