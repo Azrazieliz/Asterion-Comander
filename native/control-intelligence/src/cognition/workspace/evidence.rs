@@ -13,6 +13,10 @@ pub(super) fn revoke_packet_cache(removed:&BTreeSet<String>){source_packet_cache
 pub(super) fn retire_packet_scope(scope:&str)->bool{source_packet_cache::retire_scope(scope)}
 pub(super) fn open_packet_scope(scope:&str)->bool{source_packet_cache::open_scope(scope)}
 pub(super) fn packet_scope_current(scope:&str)->bool{source_packet_cache::scope_current(scope)}
+pub(super) fn packet_scope_generation(scope:&str)->Option<u64>{source_packet_cache::scope_generation(scope)}
+pub(super) fn packet_source_allowed(scope:&str,generation:u64,root:&str)->bool{source_packet_cache::source_allowed(scope,generation,root)}
+pub(super) fn retire_packet_roots(scope:&str,expected:u64,removed:&BTreeSet<String>)->Option<u64>{source_packet_cache::retire_roots(scope,expected,removed)}
+
 fn is_zero(value:&u64)->bool{*value==0}
 fn is_zero_usize(value:&usize)->bool{*value==0}
 #[derive(Clone,Debug,Serialize,Deserialize)]
@@ -533,6 +537,7 @@ fn validate_current_original_visual_peer_lineage(sources:&[Arc<Source>])->Result
 pub(super) struct Evidence{
     sources:Arc<Vec<Arc<Source>>>,cursor:usize,pending:Option<Value>,receipts:Vec<Value>,
     #[serde(default,skip_serializing_if="Option::is_none")] source_packet_lease:Option<String>,
+    #[serde(default,skip_serializing_if="Option::is_none")] source_packet_generation:Option<u64>,
     #[serde(default)] link_cursor:usize,#[serde(default)] cross_candidates:u64,
     #[serde(default,skip_serializing_if="is_zero_usize")] visual_cursor:usize,
     #[serde(default,skip_serializing_if="Vec::is_empty")] supplemental:Vec<Value>,
@@ -725,7 +730,7 @@ impl Evidence{
     /// historical observation. It is not a Work result, original source
     /// document, world fact, invocation, or execution authority.
     pub(super) fn reopened_ordinary_native_comparisons(&self)->Result<Vec<Value>,String>{
-        if self.source_packet_lease.as_ref().is_some_and(|id|!source_packet_cache::scope_current(id)){return Ok(vec![]);}
+        if self.source_packet_lease.is_some()&&self.source_packet_lease().is_none(){return Ok(vec![]);}
         self.ordinary_comparison_cache.get_or_init(||{
         let mut out=Vec::new();for source in self.sources.iter(){
             if source.kind!="typed-observation"||!source.source_root.starts_with("ordinary-native-comparison:"){continue;}
@@ -804,7 +809,11 @@ impl Evidence{
       }Ok(out)
     }
     pub(super) fn original_source_snapshot(&self)->OriginalSourceSnapshot{OriginalSourceSnapshot(self.sources.clone())}
-    pub(super) fn source_packet_lease(&self)->Option<&str>{self.source_packet_lease.as_deref().filter(|scope|source_packet_cache::scope_current(scope))}
+    pub(super) fn source_packet_lease(&self)->Option<&str>{let g=self.source_packet_generation?;self.source_packet_lease.as_deref().filter(|scope|source_packet_cache::generation_current(scope,g))}
+    pub(super) fn source_packet_generation(&self)->Option<u64>{self.source_packet_lease()?;self.source_packet_generation}
+    pub(super) fn source_packet_generation_current(&self)->bool{self.source_packet_generation.is_none_or(|g|self.source_packet_lease.as_deref().is_some_and(|scope|source_packet_cache::generation_current(scope,g)))}
+    pub(super) fn current_scope_revoked_roots(&self)->BTreeSet<String>{self.source_packet_lease().map(source_packet_cache::revoked_roots).unwrap_or_default()}
+
     pub(super) fn declared_source_packet_lease(&self)->Option<&str>{self.source_packet_lease.as_deref()}
     /// Exact foreground character and presentation receipts. These are not
     /// scene pixels, source-derived world facts, or action authorization.
@@ -915,10 +924,12 @@ impl Evidence{
     pub(super) fn open(value:Option<&Value>,utterance:&str,model:&Value,memory:u64,use_exact_packet_cache:bool,scope:Option<&str>)->Result<Self,String>{
         if scope.is_some_and(|s|!source_packet_cache::valid_scope(s)){return Err("E_EVIDENCE: exact ephemeral Elysium source lease required".into());}
         let Some(value)=value else{if let Some(scope)=scope{source_packet_cache::retire_scope(scope);}else if use_exact_packet_cache{source_packet_cache::clear();}return Ok(Self::default());};
+        let generation=scope.and_then(source_packet_cache::scope_generation);
+        if let (Some(scope),Some(g))=(scope,generation){let rows=value.as_array().ok_or("E_EVIDENCE: reviewed source array required")?;if rows.iter().any(|r|r["sourceRoot"].as_str().is_none_or(|root|!source_packet_cache::source_allowed(scope,g,root))){return Err("E_STALE: retired original Elysium source identity or packet generation".into());}}
         let model_roots=model["evidence"].as_array().into_iter().flatten().chain(model["sourceWorks"].as_array().into_iter().flatten())
             .filter_map(Value::as_str).collect::<BTreeSet<_>>();
         let key=source_packet_cache::identity(value,&model_roots,memory,use_exact_packet_cache,scope);
-        if let Some((sources,original_visual_proofs))=key.as_ref().and_then(|k|source_packet_cache::find(k,utterance,memory,scope)){return Ok(Self{sources,original_visual_proofs,source_packet_lease:scope.map(str::to_owned),..Self::default()});}
+        if let Some((sources,original_visual_proofs))=key.as_ref().and_then(|k|source_packet_cache::find(k,utterance,memory,scope)){if let(Some(scope),Some(g))=(scope,generation){if !source_packet_cache::generation_current(scope,g){return Err("E_STALE: reviewed source generation retired during cache admission".into());}}return Ok(Self{sources,original_visual_proofs,source_packet_lease:scope.map(str::to_owned),source_packet_generation:generation,..Self::default()});}
         let prior=key.as_ref().and_then(|k|source_packet_cache::reuse(k,scope,memory));let rows=value.as_array().ok_or("E_EVIDENCE: reviewed source array required")?;
         let mut sources=Vec::<Arc<Source>>::with_capacity(rows.len());let mut old_to_new=BTreeMap::new();let mut roots=BTreeSet::<String>::new();
         for(index,row)in rows.iter().enumerate(){
@@ -956,8 +967,9 @@ impl Evidence{
         }
         validate_current_original_visual_peer_lineage(&sources)?;
         let sources=Arc::new(sources);let original_visual_proofs=prior.as_ref().map(|p|p.proofs(&old_to_new,memory)).unwrap_or_else(||Arc::new(OriginalVisualProofCache::new(memory)));
+        if let(Some(scope),Some(g))=(scope,generation){if !source_packet_cache::generation_current(scope,g){return Err("E_STALE: reviewed source generation retired during original admission".into());}}
         if let Some(key)=key{source_packet_cache::retain(key,&sources,&original_visual_proofs,scope,memory);}
-        Ok(Self{sources,original_visual_proofs,source_packet_lease:scope.map(str::to_owned),..Self::default()})
+        Ok(Self{sources,original_visual_proofs,source_packet_lease:scope.map(str::to_owned),source_packet_generation:generation,..Self::default()})
     }
     // Only conditionals that genuinely depend on currently reviewed
     // sources may be presented as source findings. Internal hypotheses or
@@ -1022,8 +1034,8 @@ impl Evidence{
     /// utterance and may read its exact, fully admitted source scope. Reset
     /// query-specific work; do not reacquire facts or duplicate reviewed
     /// transitions already present in the parent's native state.
-    pub(super) fn conversational_child_scope(&self)->Option<Self>{if self.is_empty(){return Some(Self::default());}if !self.valid_cursor()||self.cursor!=self.sources.len()||self.pending.is_some()||!self.historical_replay.is_null(){return None;}Some(Self{sources:self.sources.clone(),cursor:self.cursor,pending:None,receipts:self.receipts.clone(),source_packet_lease:self.source_packet_lease.clone(),link_cursor:0,cross_candidates:0,visual_cursor:0,supplemental:vec![],historical_replay:Value::Null,comparison:None,source_wire_extent:self.source_wire_extent.clone(),current_document_identity:std::sync::OnceLock::new(),ordinary_comparison_cache:self.ordinary_comparison_cache.clone(),ordinary_comparison_work_proofs:self.ordinary_comparison_work_proofs.clone(),original_visual_proofs:self.original_visual_proofs.clone()})}
-    pub(super) fn valid_cursor(&self)->bool{self.cursor<=self.sources.len()&&self.receipts.len()==self.cursor&&self.visual_cursor<=self.visual_text_rows().len()&&self.comparison.as_ref().is_none_or(|cursor|cursor.valid())&&(self.historical_replay.is_null()||self.cursor==self.sources.len()&&self.historical_replay["schema"]=="asterion.control.reviewed-historical-correction-cursor/1"&&self.historical_replay["nextPair"].as_u64().zip(self.historical_replay["pairCount"].as_u64()).is_some_and(|(next,total)|next<total)&&self.historical_replay["sourceBinding"].is_string()&&self.historical_replay["knowledgeRevision"].is_string())}
+    pub(super) fn conversational_child_scope(&self)->Option<Self>{if self.is_empty(){return Some(Self::default());}if !self.valid_cursor()||self.cursor!=self.sources.len()||self.pending.is_some()||!self.historical_replay.is_null(){return None;}Some(Self{sources:self.sources.clone(),cursor:self.cursor,pending:None,receipts:self.receipts.clone(),source_packet_lease:self.source_packet_lease.clone(),source_packet_generation:self.source_packet_generation,link_cursor:0,cross_candidates:0,visual_cursor:0,supplemental:vec![],historical_replay:Value::Null,comparison:None,source_wire_extent:self.source_wire_extent.clone(),current_document_identity:std::sync::OnceLock::new(),ordinary_comparison_cache:self.ordinary_comparison_cache.clone(),ordinary_comparison_work_proofs:self.ordinary_comparison_work_proofs.clone(),original_visual_proofs:self.original_visual_proofs.clone()})}
+    pub(super) fn valid_cursor(&self)->bool{self.source_packet_generation_current()&&self.cursor<=self.sources.len()&&self.receipts.len()==self.cursor&&self.visual_cursor<=self.visual_text_rows().len()&&self.comparison.as_ref().is_none_or(|cursor|cursor.valid())&&(self.historical_replay.is_null()||self.cursor==self.sources.len()&&self.historical_replay["schema"]=="asterion.control.reviewed-historical-correction-cursor/1"&&self.historical_replay["nextPair"].as_u64().zip(self.historical_replay["pairCount"].as_u64()).is_some_and(|(next,total)|next<total)&&self.historical_replay["sourceBinding"].is_string()&&self.historical_replay["knowledgeRevision"].is_string())}
     pub(super) fn progress(&self)->Value{
         let mut report=json!({"sourcesTotal":self.sources.len(),"sourcesIntegrated":self.cursor,"sourceReceipts":self.receipts,
             "sourceTruthIndependentlyEstablished":false,"externalEffectsAuthorized":false,

@@ -46,12 +46,20 @@ fn dispatch_with_authority(mut request: Value, host_continuation:bool) -> Result
     // of an already consented ephemeral Elysium source lease. Opening one
     // supplies no observations or sensor/action authority; retiring it drops
     // the immutable retained packet and prevents late worker reinsertion.
-    if matches!(operation,"cognition.elysium.open_source_lease"|"cognition.elysium.retire_source_lease"){
+    if matches!(operation,"cognition.elysium.open_source_lease"|"cognition.elysium.retire_source_lease"|"cognition.elysium.retire_source_roots"){
         if !host_continuation{return Err("E_PERMISSION: authenticated foreground Elysium source lease required".into());}
         let lease=request["sourcePacketLease"].as_str().ok_or("E_SCOPE: exact source packet lease required")?;
+        if operation=="cognition.elysium.retire_source_roots"{
+            let rows=request["retiredOriginalSourceRoots"].as_array().ok_or("E_SCOPE: exact retired original source roots required")?;
+            let removed=rows.iter().map(|r|r.as_str().map(str::to_owned).ok_or("E_SCOPE: retired original source identity required")).collect::<Result<std::collections::BTreeSet<_>,_>>()?;
+            if removed.len()!=rows.len(){return Err("E_SCOPE: duplicate original source retirement".into());}
+            let expected=request["actualExpectedSourcePacketGeneration"].as_u64().filter(|n|*n>0).ok_or("E_SCOPE: exact source retirement generation required")?;
+            let generation=cognition::workspace::retire_source_packet_roots(lease,expected,&removed).ok_or("E_SCOPE: source-specific retirement requires current exact foreground lease")?;
+            return Ok(json!({"schema":"asterion.control.ephemeral-elysium-source-root-retirement/1","sourcePacketLease":lease,"actualSourcePacketGeneration":generation,"actualRetiredOriginalSourceRoots":removed,"foregroundLeaseRemainsActive":true,"externalEffectsAuthorized":false,"newCaptureAuthorized":false}));
+        }
         let opened=operation=="cognition.elysium.open_source_lease";
         let changed=if opened{cognition::workspace::open_source_packet_lease(lease)}else{cognition::workspace::retire_source_packet_lease(lease)};
-        return Ok(json!({"schema":"asterion.control.ephemeral-elysium-source-cache-lease/1","sourcePacketLease":lease,"opened":opened&&changed,"retired":!opened&&changed,"externalEffectsAuthorized":false,"newCaptureAuthorized":false}));
+        return Ok(json!({"schema":"asterion.control.ephemeral-elysium-source-cache-lease/1","sourcePacketLease":lease,"actualSourcePacketGeneration":cognition::workspace::source_packet_lease_generation(lease),"opened":opened&&changed,"retired":!opened&&changed,"externalEffectsAuthorized":false,"newCaptureAuthorized":false}));
     }
     if request.get("sourcePacketLease").is_some()&&operation!="cognition.interact"{return Err("E_SCOPE: ephemeral source packet cache applies only to original interactions".into());}
     if (request.get("sourceVisualLease").is_some()||request.get("sourceVisualReference").is_some())&&operation!="cognition.vision.resolve_source_objective"{return Err("E_SCOPE: original frozen raster transport applies only to native source visual objectives".into());}

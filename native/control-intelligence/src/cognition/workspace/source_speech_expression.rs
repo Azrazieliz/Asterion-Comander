@@ -39,6 +39,7 @@ pub(super) fn resume_interrupted_native_delivery(s:&mut Interaction,witness:&Val
  if source_native_delivery_continuity::resume(s,witness,grant,c)?{return Ok(true);}source_native_realtime_voice_transition::resume(s,witness,grant,c)
 }
 pub(super) fn revise_interrupted_ordinary_response(s:&mut Interaction,answer:&mut String,grant:&Value,c:&AtomicBool)->Result<Value,String>{if let Err(error)=source_native_delivery_continuity::retain_interruption(s,grant){if s.answers.is_object(){s.answers["actualInterruptedDeliveryReferenceRetentionDeferred"]=json!({"detail":error,"ordinaryAnswerPreserved":true});}}source_native_realtime_voice_transition::revise(s,answer,grant,c)}
+pub(super) fn surviving_after_retraction(s:&Interaction,removed:&BTreeSet<String>)->BTreeMap<String,Value>{let mut out=source_native_delivery_continuity::surviving_after_retraction(s,removed);out.extend(source_native_realtime_voice_transition::surviving_after_retraction(s,removed));out}
 pub(super) fn retained_delivery_roots(s:&Interaction)->BTreeSet<String>{let mut roots=source_native_delivery_continuity::roots(s);roots.extend(source_native_realtime_voice_transition::roots(s));roots}
 
 fn hash(v:&str)->String{asterion_store::persistence::hash(v.as_bytes())}

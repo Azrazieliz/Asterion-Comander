@@ -35,6 +35,17 @@ pub(super) fn current_present_scope(s:&Interaction,span:[usize;2],c:&AtomicBool)
   let pending=|reason:&str|{let mut p=proof.clone();p["actualCurrentEndpointUnresolvedReason"]=json!(reason);Some(p)};
   let w=&demand["actualExistingAcceptedVoiceWindow"];
   if s.evidence.source_packet_lease()!=w["actualSourcePacketLease"].as_str(){return Ok(pending("original-live-observer-lease-retired"));}
+  let Some(active_generation)=s.evidence.source_packet_generation()else{return Ok(pending("original-live-observer-generation-unavailable"));};
+  let Some(observer_generation)=w["actualSourcePacketGeneration"].as_u64().filter(|g|*g>0&&*g<=active_generation&&demand["actualOriginalObserverSourcePacketGeneration"]==*g)else{return Ok(pending("original-live-observer-generation-differs"));};
+  // A later packet generation can still contain this independently
+  // reopened exact utterance and endpoint. A deictic observer reading
+  // that depended on an original prior visual source does not survive
+  // removal of that dependency merely because the foreground lease did.
+  if observer_generation!=active_generation&&selected.iter().any(|r|r["actualPriorNativeVisualContextUsedAsConditionalReferent"]==true){
+   let Some(roots)=demand["actualPriorNativeVisualSourceRoots"].as_array().filter(|r|!r.is_empty())else{return Ok(pending("original-observer-context-dependencies-unavailable"));};
+   let current=s.evidence.roots().collect::<BTreeSet<_>>();if roots.iter().any(|r|r.as_str().is_none_or(|root|!current.contains(root))){return Ok(pending("original-observer-context-dependency-retired"));}
+  }
+
   let Some(contract)=super::source_requested_operation::cached_current_contract(s)else{return Ok(pending("ordinary-original-source-contract-not-yet-admitted"));};
   if demand["actualOriginalRequestContractSha256"]!=asterion_store::persistence::hash(contract.to_string().as_bytes()){return Ok(pending("observer-and-ordinary-source-contract-differ"));}
   let token_rows=contract["sourceTokens"].as_array().map(Vec::as_slice).unwrap_or(&[]);
@@ -48,7 +59,7 @@ pub(super) fn current_present_scope(s:&Interaction,span:[usize;2],c:&AtomicBool)
   let Some(clock)=pair_facts.iter().find(|f|valid(f,pair_root,s)&&f.epistemic==Epistemic::Observed&&f.atom.predicate=="preview_original_same_lease_clock_receipt"&&same_scope(voice,&f.atom.arguments[1])&&f.atom.arguments[1]["actualLaterPreviewElapsedMs"]==endpoint)else{return Ok(pending("reviewed-endpoint-clock-differs"));};
   let v=&clock.atom.arguments[1];
   let Some(projection)=pair_facts.iter().find(|f|f.epistemic==Epistemic::Observed&&!f.atom.negative&&f.valid.contains(s.time)&&f.sources.len()==1&&f.sources[0]==pair_root&&f.atom.predicate=="preview_original_sample_pair_projection_receipt"&&f.atom.arguments.len()==6&&f.atom.arguments[0]==pair_root&&f.atom.arguments[1]==v["actualEarlierSampledRgbSha256"]&&f.atom.arguments[2]==v["actualLaterSampledRgbSha256"]&&f.atom.arguments[5].is_array())else{return Ok(pending("current-raster-projection-receipt-unavailable"));};
-  let mut out=proof;out["actualCurrentEndpointReopened"]=json!(true);out["actualReviewedEndpointPairRoot"]=json!(pair_root);out["actualSourceClockFactId"]=json!(clock.id);out["actualProjectionFactId"]=json!(projection.id);out["actualOriginalEarlierRasterSha256"]=projection.atom.arguments[1].clone();out["actualOriginalEndpointRasterSha256"]=projection.atom.arguments[2].clone();out["actualExactBoundProjectionSourceRoots"]=projection.atom.arguments[5].clone();out["actualExistingEndpointCaptureElapsedMs"]=json!(endpoint);return Ok(Some(out));
+  let mut out=proof;out["actualCurrentEndpointReopened"]=json!(true);out["actualOriginalObserverSourcePacketGeneration"]=json!(observer_generation);out["actualIndependentReopenedCurrentSourcePacketGeneration"]=json!(active_generation);out["actualReviewedEndpointPairRoot"]=json!(pair_root);out["actualSourceClockFactId"]=json!(clock.id);out["actualProjectionFactId"]=json!(projection.id);out["actualOriginalEarlierRasterSha256"]=projection.atom.arguments[1].clone();out["actualOriginalEndpointRasterSha256"]=projection.atom.arguments[2].clone();out["actualExactBoundProjectionSourceRoots"]=projection.atom.arguments[5].clone();out["actualExistingEndpointCaptureElapsedMs"]=json!(endpoint);return Ok(Some(out));
  }
  Ok(None)
 }

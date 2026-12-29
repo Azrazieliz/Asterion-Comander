@@ -406,4 +406,16 @@ pub(super) fn active_original_goal_records(s:&Interaction,live:&Live)->Vec<Value
     let Ok(docs)=s.evidence.explanatory_document_refs()else{return vec![];};
     retained(s,live,&docs).into_iter().rev().filter(|r|r["actualOriginalGoalSource"]!=s.source&&matches!(r["actualLastSourceGoalDisposition"].as_str(),None|Some("source-goal-unresolved"|"competing-source-polarities"))).collect()
 }
+/// Independently surviving owner goals are not erased by retirement of an
+/// unrelated camera or voice observation. A retired proof becomes an
+/// unresolved goal again, never a previously established answer.
+pub(super) fn surviving(s:&Interaction,live:&Live,removed:&BTreeSet<String>)->Value{
+ let Ok(docs)=s.evidence.explanatory_document_refs()else{return Value::Null;};let before=&s.discourse[FIELD];let mut records=retained(s,live,&docs);
+ for r in &mut records{if !strings(&r["actualLastSourceProofRoots"]).is_disjoint(removed)||!value_disjoint(&r["actualLastSourceProofFactReferences"],removed){r["actualLastSourceGoalDisposition"]=json!("source-goal-unresolved");for key in ["actualLastNativeSourceGoalProofDigest","actualLastSourceProofFactReferences","actualLastSourceProofRoots","actualLastSourceGoalScalarAnswerAlternatives"]{r[key]=Value::Null;}r["actualPriorSourceProofNoLongerAvailable"]=json!(true);}
+  if r["actualLastOrdinaryNativeAttributedGoalSource"].as_str().is_some_and(|root|removed.contains(root)){for key in ["actualLastOrdinaryNativeAttributedGoalSource","actualLastOrdinaryNativeAttributedGoalRevision","actualLastOrdinaryNativeAttributedGoalDisposition","actualLastOrdinaryNativeAttributedGoalAtom"]{r[key]=Value::Null;}}
+ }
+ records.retain(|r|value_disjoint(r,removed));if records.is_empty(){return Value::Null;}
+ let dropped=before["records"].as_array().map_or(0,Vec::len).saturating_sub(records.len());let rows=json!(records);
+ json!({"schema":SCHEMA,"records":rows,"digest":hash(&rows),"actualSourceGoalEpisodesDeferredOrRetired":before["actualSourceGoalEpisodesDeferredOrRetired"].as_u64().unwrap_or(0).saturating_add(dropped as u64),"sameNativeGoalContextForElysiumAndOrdinaryDialogue":true,"externalEffectsAuthorized":false})
+}
 pub(super) fn field()->&'static str{FIELD}

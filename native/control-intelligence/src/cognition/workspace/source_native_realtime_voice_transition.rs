@@ -105,6 +105,7 @@ fn store_retained(s:&mut Interaction,w:&Value,grant:&Value)->Result<(),String>{
  if crate::cognition::engineering::resident_bytes(&json!(rows))?.saturating_mul(2)<=budget{s.discourse[RETAINED]=json!(rows);}Ok(())
 }
 fn forget_retained(s:&mut Interaction,w:&Value){let mut rows=retained_records(s);rows.retain(|r|r["body"]["context"]["actualOriginalInterruptedGoalSource"]!=w["actualOriginalInterruptedGoalSource"]);s.discourse[RETAINED]=json!(rows);}
+pub(super) fn surviving_after_retraction(s:&Interaction,removed:&BTreeSet<String>)->BTreeMap<String,Value>{let rows=retained_records(s).into_iter().filter(|r|super::super::source_presence_state::value_disjoint(r,removed)).collect::<Vec<_>>();let mut out=BTreeMap::new();if !rows.is_empty(){out.insert(RETAINED.into(),json!(rows));}out}
 pub(super) fn roots(s:&Interaction)->BTreeSet<String>{let mut out=BTreeSet::new();for row in retained_records(s){let w=&row["body"]["context"];out.extend(w["actualOriginalSourceRoots"].as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_owned));if let Some(source)=w["actualOriginalInterruptedGoalSource"].as_str(){out.insert(source.into());}}out}
 pub(super) fn pending_contexts(s:&Interaction)->Vec<Value>{retained_records(s).into_iter().map(|row|row["body"]["context"].clone()).collect()}
 pub(super) fn context(s:&Interaction)->Value{

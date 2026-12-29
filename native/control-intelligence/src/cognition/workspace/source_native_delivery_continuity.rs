@@ -330,6 +330,17 @@ fn sanitize(s:&Interaction,r:&Value)->Value{
     row["actualAllNativeProofDeliveryUnitsMapped"]=json!(r["actualAllNativeProofDeliveryUnitsMapped"]==true&&units.iter().all(|u|u["actualNativeDeliveryUnitKind"]!="source-semantic-gap"));
     row["actualNativeDeliveryUnits"]=json!(units);row
 }
+pub(super) fn surviving_after_retraction(s:&Interaction,removed:&BTreeSet<String>)->BTreeMap<String,Value>{
+ let mut out=BTreeMap::new();if s.evidence.source_packet_lease().is_none()||!s.source.starts_with("transient:"){return out;}
+ let disjoint=|v:&Value|super::super::source_presence_state::value_disjoint(v,removed);
+ let mut records=Vec::new();for original in retained(s){if !disjoint(&original["actualOriginalUtteranceSource"])||!disjoint(&original["actualReviewedVoiceSourceRoot"]){continue;}
+  let mut row=sanitize(s,original);let units=row["actualNativeDeliveryUnits"].as_array().into_iter().flatten().map(|u|if disjoint(u){u.clone()}else{json!({"actualNativeDeliveryUnitKind":"source-semantic-gap","actualSpeakableByteSpan":u["actualSpeakableByteSpan"],"actualOriginalDeliveryUnitSourceRetired":true,"actualIndependentCurrentSourceProofRequired":true})}).collect::<Vec<_>>();
+  let mut roots=BTreeSet::new();for key in ["actualOriginalUtteranceSource","actualReviewedVoiceSourceRoot"]{if let Some(root)=row[key].as_str(){roots.insert(root.to_owned());}}for unit in &units{roots.extend(strings(&unit["actualSourceRoots"]));}
+  row["actualOriginalSourceRoots"]=json!(roots);row["actualAllNativeProofDeliveryUnitsMapped"]=json!(row["actualAllNativeProofDeliveryUnitsMapped"]==true&&units.iter().all(|u|u["actualNativeDeliveryUnitKind"]!="source-semantic-gap"));row["actualNativeDeliveryUnits"]=json!(units);if disjoint(&row){records.push(row);}
+ }
+ if !records.is_empty(){let rows=json!(records);out.insert(KEY.into(),json!({"schema":SCHEMA,"records":rows,"digest":digest(&rows)}));}
+ let pending=pending_rows(s).into_iter().filter(|r|disjoint(r)).collect::<Vec<_>>();if !pending.is_empty(){let rows=json!(pending);out.insert(PENDING.into(),json!({"schema":"asterion.control.live-interrupted-delivery-references/1","digest":digest(&rows),"rows":rows}));}out
+}
 pub(super) fn roots(s:&Interaction)->BTreeSet<String>{
     if s.discourse[KEY].is_null(){return BTreeSet::new();}
     let mut roots=retained(s).into_iter().flat_map(|r|strings(&sanitize(s,r)["actualOriginalSourceRoots"])).collect::<BTreeSet<_>>();

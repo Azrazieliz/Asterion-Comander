@@ -10,36 +10,37 @@ fn stop(c:&AtomicBool)->Result<(),String>{if c.load(Ordering::Acquire){Err("E_CA
 /// the same exact native structural contract. Keep only the active original
 /// invocation's reusable representation; never store an answer, authority,
 /// acoustic source bytes or acquired facts here.
-struct Entry{invocation:String,source:String,text_sha:String,structure_revision:String,language:String,contract:Value,resident:u64,stored:Instant}
+struct Entry{invocation:String,source:String,text_sha:String,structure_revision:String,language:String,contract:Value,resident:u64,stored:Instant,generation:u64}
 static CONTRACTS:OnceLock<Mutex<BTreeMap<String,Entry>>>=OnceLock::new();
 fn contracts()->&'static Mutex<BTreeMap<String,Entry>>{CONTRACTS.get_or_init(||Mutex::new(BTreeMap::new()))}
 fn valid_invocation(v:&str)->bool{!v.is_empty()&&v.len()<=256&&!v.chars().any(char::is_control)}
 fn transient_source(v:&str)->bool{v.strip_prefix("transient:").is_some_and(|id|id.len()==64&&id.bytes().all(|b|b.is_ascii_hexdigit()))}
 fn current_lease(lease:&str)->bool{super::workspace::source_packet_lease_current(lease)}
+fn lease_generation(lease:&str)->Option<u64>{super::workspace::source_packet_lease_generation(lease)}
 fn exact_contract(contract:&Value,text:&str)->bool{
  contract["originalObjective"]==text&&contract["originalSha256"]==hash(text)&&contract["actualSourceDiscourseSegmentationProfile"]=="native-original-sentence-local-contract/2"&&
  contract["sourceTokens"].as_array().is_some_and(|tokens|tokens.iter().all(|t|{
   t["originalSpan"][0].as_u64().zip(t["originalSpan"][1].as_u64()).and_then(|(a,b)|usize::try_from(a).ok().zip(usize::try_from(b).ok())).and_then(|(a,b)|text.get(a..b)).is_some_and(|v|t["originalText"]==v)
  }))
 }
-fn retain_contract(q:&Value,text:&str,model:&control_language_structure::StructureModel,contract:&Value,memory:u64){
+fn retain_contract(q:&Value,text:&str,model:&control_language_structure::StructureModel,contract:&Value,memory:u64,generation:Option<u64>){
  let(Some(lease),Some(invocation),Some(source))=(q["sourcePacketLease"].as_str(),q["actualOriginalDialogueInvocation"].as_str(),q["actualOriginalDialogueSource"].as_str())else{return;};
  if !valid_invocation(invocation)||!transient_source(source)||!exact_contract(contract,text){return;}
  let Ok(resident)=super::engineering::resident_bytes(contract)else{return;};let resident=resident.saturating_mul(2);let capacity=memory/16;
  if resident>capacity{return;}
- let Ok(mut cache)=contracts().lock()else{return;};if !current_lease(lease){return;}
+ let Some(generation)=generation else{return;};let Ok(mut cache)=contracts().lock()else{return;};if lease_generation(lease)!=Some(generation){return;}
  cache.retain(|scope,_|current_lease(scope));cache.remove(lease);
  while cache.values().map(|e|e.resident).fold(resident,u64::saturating_add)>capacity{
   let Some(old)=cache.iter().min_by_key(|(_,e)|e.stored).map(|(scope,_)|scope.clone())else{break;};cache.remove(&old);
  }
- cache.insert(lease.into(),Entry{invocation:invocation.into(),source:source.into(),text_sha:hash(text),structure_revision:model.revision.clone(),language:model.language.clone(),contract:contract.clone(),resident,stored:Instant::now()});
+ cache.insert(lease.into(),Entry{invocation:invocation.into(),source:source.into(),text_sha:hash(text),structure_revision:model.revision.clone(),language:model.language.clone(),contract:contract.clone(),resident,stored:Instant::now(),generation});
 }
 /// Reuse only within the still-live lease, exact original invocation and
 /// independently selected ordinary source-language structure revision.
 pub(in crate::cognition) fn retained_contract(lease:&str,invocation:&str,source:&str,text:&str,model:&control_language_structure::StructureModel,memory:u64)->Option<Value>{
  let mut cache=contracts().lock().ok()?;if !current_lease(lease){cache.remove(lease);return None;}
  let entry=cache.get_mut(lease)?;
- if entry.invocation!=invocation||entry.source!=source||entry.text_sha!=hash(text)||entry.structure_revision!=model.revision||entry.language!=model.language||entry.resident>memory/8||!exact_contract(&entry.contract,text){return None;}
+ if lease_generation(lease)!=Some(entry.generation)||entry.invocation!=invocation||entry.source!=source||entry.text_sha!=hash(text)||entry.structure_revision!=model.revision||entry.language!=model.language||entry.resident>memory/8||!exact_contract(&entry.contract,text){return None;}
  entry.stored=Instant::now();Some(entry.contract.clone())
 }
 pub(in crate::cognition) fn retire_contract(lease:&str){if let Some(cache)=CONTRACTS.get(){if let Ok(mut cache)=cache.lock(){cache.remove(lease);}}}
@@ -71,11 +72,11 @@ fn category(scope:&Value,id:&str,text:&str)->Vec<Value>{scope["candidateOperatio
 /// authenticated foreground lease. This is a timing/source witness only;
 /// the native observer may propose inspecting it, never open capture.
 fn existing_voice_window(q:&Value)->Option<&Value>{
- let lease=q["sourcePacketLease"].as_str()?;if !current_lease(lease){return None;}
+ let lease=q["sourcePacketLease"].as_str()?;let gen=lease_generation(lease)?;
  let w=&q["actualExistingAcceptedForegroundVoiceWindow"];let source=q["actualOriginalDialogueSource"].as_str().filter(|v|transient_source(v))?;
  if w["actualOriginalAcceptedVoiceDialogueSource"]!=source{return None;}
  let(open,closed,first,last)=(w["actualAcceptedCaptureOpenedElapsedMs"].as_u64()?,w["actualAcceptedCaptureClosedElapsedMs"].as_u64()?,w["actualFirstExistingPreviewElapsedMs"].as_u64()?,w["actualLastExistingPreviewElapsedMs"].as_u64()?);
- (w["schema"]=="asterion.control.same-lease-existing-accepted-voice-preview-window/1"&&w["actualSourcePacketLease"]==lease&&pin(&w["actualAcceptedPcmSha256"])&&w["actualAcceptedNativeVoiceEpoch"].as_u64().is_some_and(|v|v>0)&&open<=first&&first<=last&&last<=closed&&w["actualExistingPublishedPreviewOnly"]==true&&w["newCaptureOrExternalExecutionAuthorized"]==false).then_some(w)
+ (w["schema"]=="asterion.control.same-lease-existing-accepted-voice-preview-window/1"&&w["actualSourcePacketLease"]==lease&&w["actualSourcePacketGeneration"]==gen&&pin(&w["actualAcceptedPcmSha256"])&&w["actualAcceptedNativeVoiceEpoch"].as_u64().is_some_and(|v|v>0)&&open<=first&&first<=last&&last<=closed&&w["actualExistingPublishedPreviewOnly"]==true&&w["newCaptureOrExternalExecutionAuthorized"]==false).then_some(w)
 }
 fn original_present_direct_perception(scope:&Value,root:&Value,by:&BTreeMap<u64,&Value>,tokens:&[Value],seen:&[Value],visual:&[Value],foreground:&[Value],deictic:&[&Value],previous:bool)->Option<Value>{
  let perception_ids=seen.iter().filter(|w|w["actualSourceRole"]=="predicate").filter_map(|w|w["actualOriginalTokenId"].as_u64()).collect::<BTreeSet<_>>();
@@ -102,7 +103,7 @@ fn original_present_direct_perception(scope:&Value,root:&Value,by:&BTreeMap<u64,
   "actualPreviousVisualReferentConditionallyUsed":prior_reference,"actualNoLaterCaptureAuthorized":true,"actualImplicitCurrentSourceReferenceNotCompleteIntentProof":true}))
 }
 pub(super) fn run(q:&Value,c:&AtomicBool)->Result<Value,String>{
- stop(c)?;let text=q["text"].as_str().filter(|v|!v.trim().is_empty()).ok_or("E_INPUT: original live observation objective")?;let memory=q["grant"]["memoryBytes"].as_u64().unwrap_or(0);let work=q["grant"]["work"].as_u64().unwrap_or(0);let sha=hash(text);
+ stop(c)?;let text=q["text"].as_str().filter(|v|!v.trim().is_empty()).ok_or("E_INPUT: original live observation objective")?;let memory=q["grant"]["memoryBytes"].as_u64().unwrap_or(0);let work=q["grant"]["work"].as_u64().unwrap_or(0);let sha=hash(text);let generation=q["sourcePacketLease"].as_str().and_then(lease_generation);
  let unavailable=||json!({"schema":"asterion.control.native-live-observation-demand/1","actualOriginalObjectiveSha256":sha,"actualRequestedLiveObservationScopes":[],"actualExplicitNegativeVisualObservationScope":false,"actualScopeAcquisitionComplete":false,"newCaptureOrExternalExecutionAuthorized":false});
  if memory<8<<20||work==0||(text.len()as u64).saturating_mul(16)>memory/8{return Ok(unavailable());}
  let identification=control_language_structure::language_id_runtime::identify(text,memory/4).unwrap_or(Value::Null);let hint=q["actualAcousticSourceLanguageHint"].as_str().and_then(|v|v.split(['-','_']).next()).filter(|v|matches!(*v,"en"|"fr"|"de"|"ja"));let identified=identification["bestCandidate"].as_str().filter(|v|matches!(*v,"en"|"fr"|"de"|"ja")&&identification["relativeSourceEvidenceQualified"]==true&&identification["sourceEvidenceQualified"]==true);let language=identified.or(hint).unwrap_or("en");
@@ -110,7 +111,7 @@ pub(super) fn run(q:&Value,c:&AtomicBool)->Result<Value,String>{
  let model_grant=(memory/2).max(required);if model_grant>memory.saturating_mul(3)/4{return Ok(unavailable());}
  let model=if language=="en"{match control_language_structure::embedded::model(model_grant){Ok(v)=>v,Err(_)=>return Ok(unavailable())}}else{match control_language_structure::multilingual_pack::get(language,model_grant){Ok(Some(v))=>&v.model,_=>return Ok(unavailable())}};
  let contract=match control_language_structure::discourse::original_request_contract(model,text,memory,c){Ok(v)=>v,Err(e)if e.starts_with("E_CANCELLED")=>return Err(e),Err(_)=>return Ok(unavailable())};
- retain_contract(q,text,model,&contract,memory);
+ retain_contract(q,text,model,&contract,memory,generation);
  let by=contract["candidateObligations"].as_array().into_iter().flatten().filter_map(|r|Some((r["clauseId"].as_u64()?,r))).collect::<BTreeMap<_,_>>();if by.is_empty(){return Ok(unavailable());}
  let selected=by.values().filter(|r|primary(r,&by).and_then(|id|by.get(&id)).is_some_and(|root|source_force(root,&contract))).cloned().collect::<Vec<_>>();if selected.is_empty(){return Ok(unavailable());}
  let mut scoped=contract.clone();scoped["candidateObligations"]=json!(selected);let grounded=match control_language_structure::operation_grounding::acquire(model,text,&scoped,&ontology(),None,work,memory.saturating_sub(model_grant),c){Ok(v)=>v,Err(e)if e.starts_with("E_CANCELLED")=>return Err(e),Err(_)=>return Ok(unavailable())};
@@ -135,5 +136,6 @@ pub(super) fn run(q:&Value,c:&AtomicBool)->Result<Value,String>{
   let concurrent=!acoustic.is_empty()&&!temporal.is_empty();
   scopes.push(json!({"actualOriginalClauseId":id,"actualOriginalPrimaryScopeId":root["clauseId"],"actualNativeVisualSourceRoleWitnesses":visual,"actualNativeVisualPerceptionWitnesses":seen,"actualNativeCurrentTimeWitnesses":current,"actualNativeTemporalChangeWitnesses":temporal,"actualNativeEarlierSourceWitnesses":earlier,"actualNativeAcousticSourceWitnesses":acoustic,"actualNativeContinuationWitnesses":resume,"actualOriginalDeicticRoleWitnesses":deictic,  "actualPriorNativeVisualContextUsedAsConditionalReferent":inherited_visual||implicit.as_ref().is_some_and(|v|v["actualPreviousVisualReferentConditionallyUsed"]==true),"actualOriginalPresentDirectPerceptionScope":implicit,"actualExistingAcceptedVoiceWindowRequired":implicit.is_some(),"actualAcceptedVoiceWindowPcmSha256":if implicit.is_some(){window.map(|w|w["actualAcceptedPcmSha256"].clone())}else{None},"actualRequestedConcurrentAcousticVisualInterval":concurrent,"actualRequestedExistingLivePreviewEndpoint":true,"actualOriginalOwnerScopeNotFullyEstablishedByObserverChoice":true}));
  }
- Ok(json!({"schema":"asterion.control.native-live-observation-demand/1","actualOriginalObjectiveSha256":sha,"actualNativeStructuralModelRevision":model.revision,"actualOriginalRequestContractSha256":hash(&contract.to_string()),"actualCandidateSourceLanguage":language,"actualSourceLanguageHintNotOwnerChoice":identified.is_none()&&hint.is_some(),"actualRequestedLiveObservationScopes":scopes,"actualExplicitNegativeVisualObservationScope":negative,"actualScopeAcquisitionComplete":grounded["complete"],"newCaptureOrExternalExecutionAuthorized":false}))
+ if generation.is_some()&&q["sourcePacketLease"].as_str().and_then(lease_generation)!=generation{return Err("E_STALE: original live observation source generation retired".into());}
+ Ok(json!({"schema":"asterion.control.native-live-observation-demand/1","actualOriginalObjectiveSha256":sha,"actualObserverSourcePacketGeneration":generation,"actualNativeStructuralModelRevision":model.revision,"actualOriginalRequestContractSha256":hash(&contract.to_string()),"actualCandidateSourceLanguage":language,"actualSourceLanguageHintNotOwnerChoice":identified.is_none()&&hint.is_some(),"actualRequestedLiveObservationScopes":scopes,"actualExplicitNegativeVisualObservationScope":negative,"actualScopeAcquisitionComplete":grounded["complete"],"newCaptureOrExternalExecutionAuthorized":false}))
 }

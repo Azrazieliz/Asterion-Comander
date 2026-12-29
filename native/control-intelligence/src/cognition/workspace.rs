@@ -166,6 +166,16 @@ mod cursor_cache;
 mod host_context_validation_cache;
 pub(crate) fn open_source_packet_lease(lease:&str)->bool{evidence::open_packet_scope(lease)}
 pub(crate) fn source_packet_lease_current(lease:&str)->bool{evidence::packet_scope_current(lease)}
+pub(crate) fn source_packet_lease_generation(lease:&str)->Option<u64>{evidence::packet_scope_generation(lease)}
+pub(crate) fn source_packet_root_current(lease:&str,generation:u64,root:&str)->bool{evidence::packet_source_allowed(lease,generation,root)}
+pub(crate) fn retire_source_packet_roots(lease:&str,expected:u64,removed:&BTreeSet<String>)->Option<u64>{
+ let generation=evidence::retire_packet_roots(lease,expected,removed)?;
+ // Derived scene and raw transport caches are not proof continuity. Clear
+ // their obsolete generation; unaffected exact source allocations can
+ // still be remapped and the native semantic graph is independently pruned.
+ visual_context_graph::retire_source_lease(lease);super::source_visual_objective::retire_ephemeral_raster_scope(lease);super::source_live_observation_demand::retire_contract(lease);Some(generation)
+}
+
 pub(crate) fn retire_source_packet_lease(lease:&str)->bool{let retired=evidence::retire_packet_scope(lease);visual_context_graph::retire_source_lease(lease);super::source_visual_objective::retire_ephemeral_raster_scope(lease);retired}
 pub(crate) fn retire_host_continuations(request:&str){cursor_cache::retire(request);host_context_validation_cache::retire(request);control_language_structure::joint_structure::clear_host_continuation_cache();}
 /// Exact serialized extent without allocating a speculative full checkpoint
@@ -375,12 +385,20 @@ fn retain_goal_template(discourse:&mut Value,template:&Value){
     earlier.reverse();
     discourse["earlierGoalTemplates"]=json!(earlier);discourse["lastGoalTemplate"]=template.clone();
 }
+fn latest_native_conversation_source_valid(s:&Interaction,latest:&Value)->bool{
+ let Some(root)=latest["actualOriginalSource"].as_str()else{return false;};let exact_pin=latest["actualOriginalSourceSha256"].as_str().is_some_and(|p|p.len()==64&&p.bytes().all(|b|b.is_ascii_hexdigit()));
+ let scope=if registered_utterance(root){latest["actualSourcePacketLease"].is_null()&&s.evidence.source_packet_lease().is_none()}else{root.strip_prefix("transient:").is_some_and(|p|p.len()==64&&p.bytes().all(|b|b.is_ascii_hexdigit()))&&latest["actualSourcePacketLease"].as_str().is_some_and(|lease|s.evidence.source_packet_lease()==Some(lease))};
+ exact_pin&&scope&&latest["externalEffectsAuthorized"]==false&&latest["actualProjectIdentity"]==json!(meaning_context::project_identity(s))&&matches!(latest["actualOriginalPhase"].as_str(),Some("done"|"blocked"|"awaiting-action"))
+}
 fn dependencies(s:&Interaction)->BTreeSet<String>{
     let mut sources=s.knowledge.bases.iter().flat_map(|f|f.sources.iter()).chain(s.knowledge.rules.iter().flat_map(|r|r.sources.iter()))
         .chain(s.operators.iter().flat_map(|o|o.sources.iter())).cloned().collect::<BTreeSet<_>>();
     sources.extend(s.learning.sources());
     sources.extend(s.learning.source_semantic.provenance());
     sources.extend(s.evidence.roots().map(str::to_owned));
+    let latest=&s.discourse["actualLatestNativeConversationSource"];
+    if latest_native_conversation_source_valid(s,latest){if let Some(root)=latest["actualOriginalSource"].as_str(){sources.insert(root.to_owned());}}
+
     sources.extend(goal_input::roots(s).map(str::to_owned));
     sources.extend(lexical_context::roots(s).map(str::to_owned));
     sources.extend(semantic_choice::roots(s).map(str::to_owned));
@@ -450,8 +468,19 @@ fn owner_statement_fact(s:&Interaction,atom:Atom)->Result<Fact,String>{
     Ok(Fact{id,atom,epistemic:Epistemic::Trusted,sources:owner_statement_sources(s),valid:Interval::default()})
 }
 fn retract(s:&mut Interaction,q:&Value)->Result<(),String>{
-    if q.get("removeSources").is_none()&&q.get("removeRules").is_none(){return Ok(());}
-    let removed:BTreeSet<String>=decode(q.get("removeSources").unwrap_or(&json!([])),"retracted source identities")?;
+    let revoked=s.evidence.current_scope_revoked_roots();
+    if q.get("removeSources").is_none()&&q.get("removeRules").is_none()&&revoked.is_empty(){return Ok(());}
+    let mut removed:BTreeSet<String>=decode(q.get("removeSources").unwrap_or(&json!([])),"retracted source identities")?;
+    // The host's independently authenticated root retirement is also
+    // authoritative for removing surviving exact references in this active
+    // ephemeral context, even when the previous dependency list was compact.
+    if !revoked.is_empty(){removed.extend(dependencies(s).intersection(&revoked).cloned());
+        // Some derived records deliberately omit retired roots from their
+        // current dependency view before the ordinary retraction runs.
+        // Detect exact nested original identity copies too, so no stale
+        // source record can be exported just because it is no longer usable.
+        let mut pending=vec![&s.discourse];while let Some(v)=pending.pop(){match v{Value::String(root) if revoked.contains(root)=>{removed.insert(root.clone());},Value::Array(a)=>pending.extend(a),Value::Object(o)=>{for(k,v)in o{if revoked.contains(k){removed.insert(k.clone());}pending.push(v);}},_=>{}}}
+    }
     let rules:BTreeSet<String>=decode(q.get("removeRules").unwrap_or(&json!([])),"retracted rule identities")?;
     if removed.is_empty()&&rules.is_empty(){return Ok(());}
     objective_executive::invalidate_proofs(s);s.document_query_proof=None;
@@ -466,10 +495,13 @@ fn retract(s:&mut Interaction,q:&Value)->Result<(),String>{
     if compound::active(s)||s.meaning["act"]=="compound-comprehension"||s.meaning["composition"]=="acquired-compound-goal/1"{compound::clear_restore(s);s.meaning=Value::Null;}
     s.pending=None;s.interpretations=Value::Null;s.answers=Value::Null;s.response_meanings.clear();s.response_index=0;s.responses.clear();s.plan=Value::Null;s.capability_plans=Value::Null;s.blocker=Value::Null;s.experiences.retain(|_,e|e.dependencies.is_disjoint(&removed));
     let history=dialogue::surviving_history(s,&removed);
+    let latest_conversation=s.discourse.get("actualLatestNativeConversationSource").filter(|r|latest_native_conversation_source_valid(s,r)&&r["actualOriginalSource"].as_str().is_some_and(|source|!removed.contains(source))).cloned();
     let source_purposes=dialogue::surviving_conversation_purposes(s,&removed,!rules.is_empty());
     let pragmatic=dialogue::pragmatic_retained(s,&removed);
     let learned_reasoning=dialogue::learned_reasoning_retained(s,&removed);
     let meaning_retained=meaning_context::surviving(s,&removed);
+    let presence_retained=if rules.is_empty(){source_presence_state::surviving_after_retraction(s,&removed)}else{BTreeMap::new()};
+    let delivery_retained=if rules.is_empty(){source_speech_expression::surviving_after_retraction(s,&removed)}else{BTreeMap::new()};
     let visual_experience_retained=visual_context_graph::surviving_visual_experience(s,&removed);
     let retained_project_records=["hybridWorkflowCatalog","hybridWorkflowContinuations","hybridWorkflowPendingObjective","hybridReviewedDrafts","registeredNativeSkillContinuations","nativeComputationSkillCatalog","originalConstructionProjectCatalog","lastOriginalSourceProgram","originalConstructionAcquisition","sourceGoalExecutionProfiles","sourceRelationalPrincipleProfiles","sourceRelationalPrincipleCredibility","sourceNativeGoalStrategyExperience","sourceNativeGoalStrategyOutcomeWitnesses","sourceVisualMechanismCompetence","sourceUnifiedContinualExperience","sourceOrdinaryConceptBridgeContinuations"].iter().filter_map(|&key|s.discourse.get(key).cloned().map(|value|(key,value))).collect::<Vec<_>>();
     let retained_native_goal=autonomous_goal_dialogue::after_retraction(s,&removed);
@@ -478,6 +510,8 @@ fn retract(s:&mut Interaction,q:&Value)->Result<(),String>{
     if let Some(fields)=pragmatic.as_object(){for(key,value)in fields{s.discourse[key]=value.clone();}}
     if let Some(fields)=learned_reasoning.as_object(){for(key,value)in fields{s.discourse[key]=value.clone();}}
     meaning_context::restore_surviving(s,meaning_retained);
+    for (key,value) in presence_retained.into_iter().chain(delivery_retained){s.discourse[key]=value;}
+    if let Some(latest)=latest_conversation{s.discourse["actualLatestNativeConversationSource"]=latest;}
     for (key,value) in visual_experience_retained{s.discourse[key]=value;}
     operational_self_dialogue::retract(s,&removed);
     original_construction::retract(s,&removed);
@@ -1304,7 +1338,7 @@ fn step(s:&mut Interaction,grant:&Value,time:Option<i64>,cancel:&AtomicBool)->Re
             // Exact owner choices and active source continuation have a
             // different authority and meaning from a fresh read request.
             // Resolve them against their retained reviewed scope first.
-            if s.pending.is_none()&&integration_dialogue::choose(s)?{objective_executive::selected(s,"integration_dialogue::choose");return Ok(());}
+            if s.pending.is_none()&&integration_dialogue::choose(s,grant,cancel)?{objective_executive::selected(s,"integration_dialogue::choose");return Ok(());}
             if s.pending.is_none()&&autonomous_goal_dialogue::resume(s,grant,cancel)?{objective_executive::selected(s,"autonomous_goal_dialogue::resume");return Ok(());}
             if s.pending.is_none()&&objective_understanding::choose(s,grant,cancel)?{objective_executive::selected(s,"objective_understanding::choose");return Ok(());}
             if s.pending.is_none()&&semantic_choice::choose(s,grant)?{objective_executive::selected(s,"semantic_choice::choose");return Ok(());}
@@ -2566,7 +2600,7 @@ fn advance_reviewed_planning(s:&mut Interaction,grant:&Value)->Result<(),String>
 }
 pub fn execute_cancelable(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
     let native_request_started=std::time::Instant::now();let mut phase_wall_receipts=Vec::new();
-    let mut s=open(q,cancel)?;rebase(&mut s,q)?;retract(&mut s,q)?;resume_reviewed_planning(&mut s,q)?;objective_executive::ensure(&mut s)?;
+    let mut s=open(q,cancel)?;if !s.evidence.source_packet_generation_current(){return Err("E_STALE: retired original Elysium source generation".into());}rebase(&mut s,q)?;retract(&mut s,q)?;resume_reviewed_planning(&mut s,q)?;objective_executive::ensure(&mut s)?;
     // Never recover a capture from a serialized or process-local work cursor;
     // the real current foreground acoustic lease must be presented again.
     s.live_acoustic_source=if s.phase=="deleted"{Value::Null}else{match live_ordinary_voice_source::admit(&s,q){Ok(v)=>v,Err(e)if e.starts_with("E_STALE")||e.starts_with("E_ACCEPTANCE_STALE")||e.starts_with("E_CANCELLED")=>Value::Null,Err(e)=>return Err(e)}};
@@ -2588,6 +2622,7 @@ pub fn execute_cancelable(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
     let _shared_source_graph_request=visual_context_graph::request_scope();
     let mut transitions=0;let mut zero_progress=false;
     for _ in 0..turns{
+        if !s.evidence.source_packet_generation_current(){return Err("E_STALE: original Elysium source generation changed during reasoning".into());}
         if matches!(s.phase.as_str(),"done"|"blocked"|"awaiting-action"|"deleted"){break;}
         if cancel.load(Ordering::Acquire){s.blocker=json!({"kind":"interrupted"});break;}
         let remaining=limit.saturating_sub(s.total_work-before);if remaining==0{s.blocker=json!({"kind":"renewable-work-grant"});break;}grant["work"]=json!(remaining);
@@ -2596,13 +2631,17 @@ pub fn execute_cancelable(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
         let phase=s.phase.clone();let work=s.total_work;let time=s.time;let phase_started=std::time::Instant::now();
         let source_execution=objective_executive::active_source_execution(&s);
         let phase_result=step(&mut s,&grant,time,cancel);
+        if !s.evidence.source_packet_generation_current(){return Err("E_STALE: original Elysium source generation changed during source computation".into());}
         let elapsed=phase_started.elapsed();
         if let Some((id,features))=source_execution{source_agenda::record_execution_cost(&mut s,&id,&features,elapsed.as_micros().min(u64::MAX as u128)as u64);}
         phase_wall_receipts.push(json!({"originalPhase":phase,"elapsedMs":elapsed.as_secs_f64()*1000.}));
         if let Err(error)=phase_result{
             if error.starts_with("E_CANCELLED")||error.starts_with("E_RESOURCE")||error.starts_with("E_LIMIT"){s.blocker=json!({"kind":"resource","detail":error});zero_progress=true;}
             else{reject(&mut s,"native-evidence-or-mechanism",json!({"phase":phase,"detail":error}));compound::advance(&mut s,&grant,cancel)?;open_dialogue::advance_mixed_execution(&mut s,&grant,cancel)?;objective_executive::advance(&mut s,&grant,cancel)?;}break;
-        }compound::advance(&mut s,&grant,cancel)?;open_dialogue::advance_mixed_execution(&mut s,&grant,cancel)?;
+        }
+        let mut terminal_grant=grant.clone();terminal_grant["work"]=json!(limit.saturating_sub(s.total_work-before));
+        objective_executive::prepare_terminal_native_proof(&mut s,&terminal_grant,cancel)?;
+        compound::advance(&mut s,&grant,cancel)?;open_dialogue::advance_mixed_execution(&mut s,&grant,cancel)?;
         objective_executive::advance(&mut s,&grant,cancel)?;
         if !objective_executive::read_only_scope(&s)&&s.phase=="blocked"&&matches!(s.blocker["kind"].as_str(),Some("linguistic-acquisition-required"|"linguistic-or-formal-evidence"|"missing-predicate")){
             objective_understanding::begin(&mut s,false);
@@ -2624,6 +2663,7 @@ pub fn execute_cancelable(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
         resource_hint(&mut s,&grant);
     }
     s.turn=s.turn.checked_add(1).ok_or("E_RESOURCE: exact cognitive continuation counter")?;
+    if !s.evidence.source_packet_generation_current(){return Err("E_STALE: original Elysium source generation changed before response composition".into());}
     let original_delivery=objective_executive::capture_original_delivery(&s);
     let observer_started=std::time::Instant::now();let observe_terminal_turn=matches!(s.phase.as_str(),"done"|"blocked"|"awaiting-action")&&objective_executive::terminal_content_observers_needed(&s);
     if observe_terminal_turn{
@@ -2707,7 +2747,15 @@ pub fn execute_cancelable(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
     let native_presence_plan=match source_presence_state::plan(&mut s,&mut answer,&grant,cancel){Ok(v)if answer==original_objective_answer||v["actualIntegratedSpokenInitiative"]==true&&answer.starts_with(&original_objective_answer)=>v,_=>{answer=original_objective_answer.clone();Value::Null}};
     let native_speech_expression=if q["nativeSpeechExpressionRequested"]==true{source_speech_expression::plan(&mut s,&answer,&grant,cancel).unwrap_or(Value::Null)}else{Value::Null};
     paraphrase_feedback::observe(&mut s);
+    // Record actual conversational recency independently of successful
+    // proposition creation, never a new assertion or action authority.
+    let current_live_lease=s.evidence.source_packet_lease().map(str::to_owned);
+    if matches!(s.phase.as_str(),"done"|"blocked"|"awaiting-action")&&(registered_utterance(&s.source)||s.source.starts_with("transient:")&&current_live_lease.is_some()){
+        if !s.discourse.is_object(){s.discourse=json!({});}
+        s.discourse["actualLatestNativeConversationSource"]=json!({"actualOriginalSource":s.source,"actualOriginalSourceSha256":asterion_store::persistence::hash(s.text.as_bytes()),"actualProjectIdentity":meaning_context::project_identity(&s),"actualSourcePacketLease":if registered_utterance(&s.source){None}else{current_live_lease},"actualOriginalPhase":s.phase,"externalEffectsAuthorized":false});
+    }
     let sources=dependencies(&s);
+    if !sources.is_disjoint(&s.evidence.current_scope_revoked_roots()){return Err("E_STALE: retired Elysium source dependency remained in result".into());}
     // A verified answer to a proposed query establishes the answer, not the
     // proposed interpretation. Future references keep the independent focus.
     let updates_discourse=s.phase=="done"&&!read_only_context(&s.meaning)&&!s.answers["reviewedSourceQuery"].is_object()&&
@@ -2856,6 +2904,7 @@ pub fn execute_cancelable(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
     // serialized fields. With an explicitly negotiated host transport,
     // construct no second potentially multi-megabyte JSON clone.
     fn top_value<'a>(compact:bool,checkpoint:&Value,key:&str,value:&'a Value)->&'a Value{if compact&&checkpoint["value"].get(key).is_some(){&Value::Null}else{value}}
+    if !s.evidence.source_packet_generation_current(){return Err("E_STALE: original Elysium source generation changed before response delivery".into());}
     let mut result=json!({"schema":"asterion.control.interaction-result/1","state":status,"phase":s.phase,"objectiveId":s.id,"responseLanguage":s.language,"nativeSpeechExpression":native_speech_expression,"nativePresencePlan":native_presence_plan,
         "actualLiveAcousticMeaningComparison":if matches!(s.phase.as_str(),"done"|"blocked")&&!s.live_acoustic_source.is_null(){live_ordinary_voice_source::delivery(&s)}else{Value::Null},
         "objectiveComplete":completed,"objectiveOutcome":objective_outcome,"blocked":matches!(s.phase.as_str(),"blocked"|"awaiting-action")||zero_progress,

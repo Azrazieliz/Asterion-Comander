@@ -52,7 +52,7 @@ fn semantics(s:&Interaction,model:&control_language_structure::StructureModel,g:
 }
 pub(super) fn candidates(s:&Interaction,model:&control_language_structure::StructureModel,g:&Value,rank:usize,memory:u64,cancel:&AtomicBool)->Result<Vec<Value>,String>{semantics(s,model,g,rank,memory,cancel)}
 pub(super) fn key(row:&Value)->String{json!([row["eventNodes"].as_array().into_iter().flatten().map(|n|json!([n["sourceClauseRoot"],n["signature"]])).collect::<Vec<_>>(),row["relations"].as_array().into_iter().flatten().map(|r|json!([r["relation"],r["leftClauseRoots"],r["rightClauseRoots"]])).collect::<Vec<_>>()]).to_string()}
-fn relationship_atom(relation:&Value,event_ids:&BTreeMap<u64,String>)->Option<Atom>{
+pub(super) fn relationship_atom(relation:&Value,event_ids:&BTreeMap<u64,String>)->Option<Atom>{
  let ids=|key:&str|relation[key].as_array()?.iter().map(|r|event_ids.get(&r.as_u64()?).cloned()).collect::<Option<Vec<_>>>();
  let mut left=ids("leftClauseRoots")?;let mut right=ids("rightClauseRoots")?;left.sort();right.sort();let predicate=relation["relation"].as_str()?;
  if left.len()==1&&right.len()==1{Some(edge_atom(predicate,&left[0],&right[0]))}
@@ -79,14 +79,14 @@ pub(super) fn finish(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result
    let status=match(!yes.is_empty(),!no.is_empty()){(true,true)=>"inconsistent",(true,false)=>"supported",(false,true)=>"refuted",_=>"unknown"};(status,json!({"actualGroupSourceWitnesses":yes,"actualContraryWitnesses":no,"groupNotFlattenedIntoPairwiseRelations":true}))
   }else if let [a1,a2]=a.arguments.as_slice(){let(Some(left),Some(right))=(a1.as_str(),a2.as_str())else{continue;};let actual=model.prove(&a,cancel)?;let status=match actual["status"].as_str(){Some("supported")=>"supported",Some("refuted")=>"refuted",Some("inconsistent")=>"inconsistent",_=>"unknown"};(status,actual)
   }else{continue;};
-  reports.push(json!({"originalRelation":a,"status":status,"actualProof":proof,"causalIdentificationEstablished":false}));
-  let mut names=vec![];let ids=if a.predicate=="event_reported_group_relation"{a.arguments.iter().skip(1).flat_map(|v|v.as_array().into_iter().flatten()).filter_map(Value::as_str).collect::<Vec<_>>()}else{a.arguments.iter().filter_map(Value::as_str).collect::<Vec<_>>()};
-  for id in ids{if let Some(r)=surface_graph::realize_event(s,id,grant,cancel)?{if let Some(t)=r["text"].as_str(){names.push(t.to_owned());}}else if let Some(event)=ev.get(id){names.push(format!("{} {}",event.roles["subject"].as_str().unwrap_or(""),event.predicate));}}
-  surface.push(format!("{} — {}",names.join(" / "),event_proof_text(&s.language,&a,status)));
+  let ids=result_validation::relation_ids(&a);let mut labels=vec![];
+  for id in ids{if let Some(event)=ev.get(id){labels.push(result_validation::event_label(s,event,&ev,grant,cancel)?);}}
+  let line=result_validation::graph_line(&s.language,&a,status,&labels);surface.push(line.clone());
+  reports.push(json!({"originalRelation":a,"status":status,"actualProof":proof,"actualExactEventSurfaceLabels":labels,"actualRenderedRelationLine":line,"causalIdentificationEstablished":false}));
  }
  let status=if reports.iter().any(|r|r["status"]=="inconsistent"){"inconsistent"}else if reports.iter().any(|r|r["status"]=="refuted"){"refuted"}else if !reports.is_empty()&&reports.iter().all(|r|r["status"]=="supported"){"supported"}else{"unknown"};
  s.answers=json!({"status":status,"sourceEventGraphReasoning":{"relationAssessments":reports,"originalCompleteEventGraph":s.meaning["sourceEventGraph"],"everyRelationSeparatelyVerified":true,"causalIdentificationEstablished":false,"unknownIsNotFalse":true},"closureComplete":s.knowledge.complete(),"externalEffectsAuthorized":false});
- s.responses.push(json!({"text":format!("Here is what the retained event evidence establishes for each original relationship:\n{}",surface.join("\n"))}));s.phase="done".into();s.pending=None;s.blocker=Value::Null;Ok(())
+ s.responses.push(json!({"text":format!("{}\n{}",result_validation::graph_header(&s.language),surface.join("\n")),"basis":"source-native-connected-event-proof"}));s.phase="done".into();s.pending=None;s.blocker=Value::Null;Ok(())
 }
 
 /// Explain a reported event through its actual source explanation network.

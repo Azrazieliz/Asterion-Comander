@@ -20,7 +20,8 @@ struct SourcePin{digest:[u8;32],resident:u64}
 pub(super) struct Identity{digest:[u8;32],model:[u8;32],resident:u64,items:Vec<SourcePin>,permit:Option<Arc<AtomicBool>>}
 struct Entry{key:Identity,sources:Sources,proofs:Arc<OriginalVisualProofCache>,stored:Instant}
 struct LeaseEntry{digest:[u8;32],model:[u8;32],resident:u64,items:Vec<(SourcePin,usize,Arc<Source>)>,packet:Option<Sources>,proofs:Arc<OriginalVisualProofCache>,stored:Instant}
-#[derive(Default)]struct Cache{generic:Option<Entry>,leases:BTreeMap<String,LeaseEntry>,active:BTreeMap<String,Arc<AtomicBool>>}
+struct ActiveLease{permit:Arc<AtomicBool>,generation:u64,revoked:BTreeSet<String>,revoked_bytes:u64}
+#[derive(Default)]struct Cache{generic:Option<Entry>,leases:BTreeMap<String,LeaseEntry>,active:BTreeMap<String,ActiveLease>}
 static PACKET:OnceLock<Mutex<Cache>>=OnceLock::new();
 fn cache()->&'static Mutex<Cache>{PACKET.get_or_init(||Mutex::new(Cache::default()))}
 pub(super) fn valid_scope(scope:&str)->bool{
@@ -31,11 +32,32 @@ pub(super) fn clear(){if let Ok(mut entry)=cache().lock(){entry.generic=None;}}
 pub(super) fn open_scope(scope:&str)->bool{
  if !valid_scope(scope){return false;}let Ok(mut cache)=cache().lock()else{return false;};
  if cache.active.contains_key(scope){return false;}
- cache.active.insert(scope.into(),Arc::new(AtomicBool::new(false)));true
+ cache.active.insert(scope.into(),ActiveLease{permit:Arc::new(AtomicBool::new(false)),generation:1,revoked:BTreeSet::new(),revoked_bytes:0});true
 }
-pub(super) fn scope_current(scope:&str)->bool{cache().lock().ok().is_some_and(|c|c.active.get(scope).is_some_and(|p|!p.load(Ordering::Acquire)))}
+pub(super) fn scope_generation(scope:&str)->Option<u64>{let c=cache().lock().ok()?;let a=c.active.get(scope)?;(!a.permit.load(Ordering::Acquire)).then_some(a.generation)}
+pub(super) fn scope_current(scope:&str)->bool{scope_generation(scope).is_some()}
+pub(super) fn generation_current(scope:&str,generation:u64)->bool{scope_generation(scope)==Some(generation)}
+pub(super) fn revoked_roots(scope:&str)->BTreeSet<String>{cache().lock().ok().and_then(|c|c.active.get(scope).map(|a|a.revoked.clone())).unwrap_or_default()}
+pub(super) fn source_allowed(scope:&str,generation:u64,root:&str)->bool{cache().lock().ok().is_some_and(|c|c.active.get(scope).is_some_and(|a|a.generation==generation&&!a.permit.load(Ordering::Acquire)&&!a.revoked.contains(root)))}
+/// Revoke original source identities without retiring the foreground
+/// conversation. Every pre-retraction packet permit is fenced; unaffected
+/// immutable source allocations and sparse proof indexes can be remapped
+/// for the next exact packet, not carried as previously acquired authority.
+pub(super) fn retire_roots(scope:&str,expected:u64,removed:&BTreeSet<String>)->Option<u64>{
+ if removed.is_empty()||removed.iter().any(|r|!r.starts_with("reviewed-")||r.len()>1024||r.chars().any(char::is_control)){return None;}
+ let mut cache=cache().lock().ok()?;let generation={
+  let a=cache.active.get_mut(scope)?;if a.generation!=expected||a.permit.load(Ordering::Acquire){return None;}
+  let extra=removed.difference(&a.revoked).map(|r|r.len()as u64+64).sum::<u64>();if extra==0{return Some(a.generation);}
+  // Tombstones cannot be forgotten while this lease is still alive. On
+  // actual bounded memory exhaustion, the host safely retires the whole
+  // lease rather than reopening an old removed observation.
+  if a.revoked_bytes.saturating_add(extra)>1<<20{return None;}
+  let next=a.generation.checked_add(1)?;a.permit.store(true,Ordering::Release);a.permit=Arc::new(AtomicBool::new(false));a.generation=next;a.revoked_bytes+=extra;a.revoked.extend(removed.iter().cloned());next
+ };
+ let mut empty=false;if let Some(e)=cache.leases.get_mut(scope){e.items.retain(|(_,_,s)|!removed.contains(&s.source_root)&&!s.grammar_sources.iter().any(|r|removed.contains(r)));e.resident=e.items.iter().map(|(p,_,_)|p.resident).fold(0,u64::saturating_add);e.packet=None;let surviving=e.items.iter().map(|(_,i,_)|(*i,*i)).collect::<BTreeMap<_,_>>();e.proofs=Arc::new(e.proofs.remapped(&surviving,e.proofs.budget.saturating_mul(32)));empty=e.items.is_empty();}if empty{cache.leases.remove(scope);}Some(generation)
+}
 pub(super) fn retire_scope(scope:&str)->bool{
- let retired={let Ok(mut entry)=cache().lock()else{return false;};let permit=entry.active.remove(scope);if let Some(token)=&permit{token.store(true,Ordering::Release);}entry.leases.remove(scope);permit.is_some()};
+ let retired={let Ok(mut entry)=cache().lock()else{return false;};let permit=entry.active.remove(scope);if let Some(token)=&permit{token.permit.store(true,Ordering::Release);}entry.leases.remove(scope);permit.is_some()};
  // Release the packet lock before retiring the exact structural source
  // cache: its insertion/reuse checks this same foreground lease permit.
  crate::cognition::source_live_observation_demand::retire_contract(scope);retired
@@ -47,7 +69,7 @@ pub(super) fn revoke(removed:&BTreeSet<String>){if let Ok(mut cache)=cache().loc
  }crate::cognition::source_live_observation_demand::revoke_contract_sources(removed);
 }
 pub(super) fn identity(packet:&Value,model_roots:&BTreeSet<&str>,grant:u64,enabled:bool,scope:Option<&str>)->Option<Identity>{
- if !enabled{return None;}let permit=if let Some(scope)=scope{let token=cache().lock().ok()?.active.get(scope)?.clone();if token.load(Ordering::Acquire){return None;}Some(token)}else{None};let rows=packet.as_array()?;if rows.is_empty(){if let Some(scope)=scope{if let Ok(mut c)=cache().lock(){c.leases.remove(scope);}}else{clear();}return None;}
+ if !enabled{return None;}let permit=if let Some(scope)=scope{let token=cache().lock().ok()?.active.get(scope)?.permit.clone();if token.load(Ordering::Acquire){return None;}Some(token)}else{None};let rows=packet.as_array()?;if rows.is_empty(){if let Some(scope)=scope{if let Ok(mut c)=cache().lock(){c.leases.remove(scope);}}else{clear();}return None;}
  // Preserve exact raw source bytes/facts and full ordered source list. Each
  // immutable item is hashed once, not the entire packet plus every source.
  let mut scope_hash=Sha256::new();scope_hash.update(b"control.native.source-packet-model-scope/2\0");
@@ -68,7 +90,7 @@ pub(super) fn identity(packet:&Value,model_roots:&BTreeSet<&str>,grant:u64,enabl
  Some(Identity{digest:packet_hash.finalize().into(),model,resident,items,permit})
 }
 fn live_permit(c:&Cache,key:&Identity,scope:&str)->bool{
- key.permit.as_ref().zip(c.active.get(scope)).is_some_and(|(a,b)|Arc::ptr_eq(a,b)&&!a.load(Ordering::Acquire))
+ key.permit.as_ref().zip(c.active.get(scope)).is_some_and(|(a,b)|Arc::ptr_eq(a,&b.permit)&&!a.load(Ordering::Acquire))
 }
 pub(super) fn find(key:&Identity,current_utterance:&str,grant:u64,scope:Option<&str>)->Option<(Sources,Arc<OriginalVisualProofCache>)>{
  let mut cache=cache().lock().ok()?;

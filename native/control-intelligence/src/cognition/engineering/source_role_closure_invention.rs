@@ -116,7 +116,7 @@ pub(super) fn expand_joint(
     .flat_map(|(j,node)|node.options.iter().map(move|m|(j,m)))
     .collect::<Vec<_>>();
    if sources.iter().map(|(j,_)|*j).collect::<BTreeSet<_>>().len()<2{continue;}
-   for consumer in &nodes[i].options{
+   for consumer in nodes[i].options.iter().filter(|m|m.source["actualPinnedJointRoleInputOrigins"].is_null()){
     if c.load(Ordering::Acquire){return Err("E_CANCELLED: joint source mechanism invention".into());}
     let Some(fields)=root_input(&consumer.input)else{continue;};
     if fields.keys().any(|k|source_projection::record_field_optional(&consumer.input,k)){continue;}

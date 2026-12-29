@@ -40,6 +40,44 @@ impl Snapshot{
  }
  fn path(&self,start:usize,end:usize,strict:bool,c:&AtomicBool)->Result<Option<Value>,String>{self.path_mode(start,end,strict,false,c)}
  fn calendar_order(&self,left:&str,right:&str)->Option<Value>{let((a,aw),(b,bw))=(self.calendar.get(left)?,self.calendar.get(right)?);if a>=b{return None;}Some(json!({"steps":[aw,bw],"sourceRoots":aw["sources"].as_array().into_iter().flatten().chain(bw["sources"].as_array().into_iter().flatten()).filter_map(Value::as_str).collect::<BTreeSet<_>>(),"actualExactCalendarDateOrder":true,"earlierDate":a,"laterDate":b,"causalIdentificationEstablished":false}))}
+ /// Replay the actual signed endpoint witness, not a second solver's
+ /// arbitrarily selected path. Every edge must still belong to the same
+ /// conflict-qualified source graph and connect the required endpoints.
+ fn replay_path(&self,start:usize,end:usize,strict:bool,allow_bad:bool,proof:&Value,c:&AtomicBool)->Result<bool,String>{
+  if !self.complete||proof["actualSourceConstraintChain"]!=true||proof["actualEndpointStrictOrderEstablished"]!=strict||proof["actualContestedOrCyclicSourceLinksExcluded"]!=!allow_bad||proof["actualInconsistencyWitnessOnly"]!=allow_bad||proof["causalIdentificationEstablished"]!=false{return Ok(false);}
+  let Some(rows)=proof["steps"].as_array()else{return Ok(false);};let mut states=BTreeSet::from([(start,false)]);let mut roots=BTreeSet::new();
+  for witness in rows{if c.load(Ordering::Acquire){return Err("E_CANCELLED: replay original temporal proof".into());}let mut next=BTreeSet::new();
+   for(at,had_strict)in states{for &i in &self.out[at]{let link=&self.links[i];if link.witness!=*witness||!link.usable||!allow_bad&&self.component[link.from]==self.component[link.to]&&self.bad.contains(&self.component[link.from]){continue;}roots.extend(link.roots.iter().cloned());next.insert((link.to,had_strict||link.strict));}}
+   if next.is_empty(){return Ok(false);}states=next;
+  }
+  Ok(states.iter().any(|(at,had_strict)|*at==end&&(!strict||*had_strict))&&proof["sourceRoots"]==json!(roots))
+ }
+ fn reachable(&self,start:usize,end:usize,strict:bool,allow_bad:bool,c:&AtomicBool)->Result<bool,String>{let mut agenda=VecDeque::from([(start,false)]);let mut visited=BTreeSet::from([(start,false)]);while let Some((at,was_strict))=agenda.pop_front(){if c.load(Ordering::Acquire){return Err("E_CANCELLED: validate temporal contrary absence".into());}if at==end&&(!strict||was_strict){return Ok(true);}for &i in &self.out[at]{let link=&self.links[i];if !link.usable||!allow_bad&&self.component[link.from]==self.component[link.to]&&self.bad.contains(&self.component[link.from]){continue;}let next=(link.to,was_strict||link.strict);if visited.insert(next){agenda.push_back(next);}}}Ok(false)}
+ fn check_path_or_absence(&self,start:usize,end:usize,strict:bool,allow_bad:bool,proof:&Value,c:&AtomicBool)->Result<bool,String>{if proof.is_null(){Ok(!self.reachable(start,end,strict,allow_bad,c)?)}else{self.replay_path(start,end,strict,allow_bad,proof,c)}}
+ pub(super) fn validate_proof(&self,a:&Atom,proof:&Value,c:&AtomicBool)->Result<bool,String>{
+  let [left,right]=a.arguments.as_slice()else{return Ok(false);};let(Some(left),Some(right))=(left.as_str(),right.as_str())else{return Ok(false);};
+  if !self.complete||proof["actualTemporalConstraintGraphComplete"]!=true||proof["originalRelation"]!=json!(a)||proof["actualOriginalQueryPolarityPreserved"]!=true||proof["absenceIsFalse"]!=false||proof["causalIdentificationEstablished"]!=false{return Ok(false);}
+  let (yes,no)=if a.negative{(&proof["actualContraryPath"],&proof["actualSupportPath"])}else{(&proof["actualSupportPath"],&proof["actualContraryPath"])};
+  let pos=get(&self.direct,&a.predicate,left,right,false);let neg=get(&self.direct,&a.predicate,left,right,true);if proof["explicitContraryEvidence"]!=json!(if a.negative{pos}else{neg}){return Ok(false);}
+  let mut inconsistent=false;let mut pos_verified=if pos.is_empty(){None}else{Some(*yes==receipts(pos))};let mut neg_verified=if neg.is_empty(){None}else{Some(*no==receipts(neg))};
+  if matches!(a.predicate.as_str(),"event_before"|"event_overlap"){
+   let Some((&sa,&ea,&sb,&eb))=self.points.get(&(left.into(),false)).zip(self.points.get(&(left.into(),true))).zip(self.points.get(&(right.into(),false))).zip(self.points.get(&(right.into(),true))).map(|((sa,ea),(sb,eb))|(sa,ea,sb,eb))else{return Ok(false);};
+   inconsistent=[sa,ea,sb,eb].iter().any(|i|self.bad.contains(&self.component[*i]));
+   if a.predicate=="event_before"{
+    if pos_verified.is_none(){pos_verified=Some(if let Some(p)=self.calendar_order(left,right){*yes==p}else{self.check_path_or_absence(ea,sb,true,false,yes,c)?});}
+    if neg_verified.is_none(){let reverse=get(&self.direct,"event_before",right,left,false);let overlap=get(&self.direct,"event_overlap",left,right,false);
+     neg_verified=Some(if !reverse.is_empty(){*no==receipts(reverse)}else if !overlap.is_empty(){*no==receipts(overlap)}else if let Some(p)=self.calendar_order(right,left){*no==p}else{
+      let cyclic=!yes.is_null()&&self.component[sb]==self.component[ea]&&self.bad.contains(&self.component[sb]);if no.is_null(){!self.reachable(sb,ea,false,false,c)?&&(!cyclic||!self.reachable(sb,ea,false,true,c)?)}else if no["actualInconsistencyWitnessOnly"]==true{cyclic&&!self.reachable(sb,ea,false,false,c)?&&self.replay_path(sb,ea,false,true,no,c)?}else{self.replay_path(sb,ea,false,false,no,c)?}});
+    }
+   }else{
+    if pos_verified.is_none(){pos_verified=Some(if yes.is_null(){!self.reachable(sa,eb,false,false,c)?||!self.reachable(sb,ea,false,false,c)?}else{let paths=yes["actualOverlapEndpointConstraints"].as_array().map(Vec::as_slice).unwrap_or(&[]);if let [p,q]=paths{let roots=p["sourceRoots"].as_array().into_iter().flatten().chain(q["sourceRoots"].as_array().into_iter().flatten()).filter_map(Value::as_str).collect::<BTreeSet<_>>();yes["actualBothOverlapInequalitiesEstablished"]==true&&yes["sourceRoots"]==json!(roots)&&self.replay_path(sa,eb,false,false,p,c)?&&self.replay_path(sb,ea,false,false,q,c)?}else{false}});}
+    if neg_verified.is_none(){let f=get(&self.direct,"event_before",left,right,false);let r=get(&self.direct,"event_before",right,left,false);neg_verified=Some(if !f.is_empty(){*no==receipts(f)}else if !r.is_empty(){*no==receipts(r)}else if let Some(p)=self.calendar_order(left,right).or(self.calendar_order(right,left)){*no==p}else if no.is_null(){!self.reachable(ea,sb,true,false,c)?&&!self.reachable(eb,sa,true,false,c)?}else{self.replay_path(ea,sb,true,false,no,c)?||self.replay_path(eb,sa,true,false,no,c)?});}
+   }
+  }
+  if pos_verified.unwrap_or(yes.is_null())==false||neg_verified.unwrap_or(no.is_null())==false||proof["actualInconsistentTemporalComponentRelevant"]!=inconsistent{return Ok(false);}
+  let expected=match(!proof["actualSupportPath"].is_null(),!proof["actualContraryPath"].is_null()){(true,true)=>"inconsistent",(true,false)if !inconsistent=>"supported",(false,true)if !inconsistent=>"refuted",_=>"unknown"};Ok(proof["status"]==expected)
+ }
+
  pub(super) fn prove(&self,a:&Atom,c:&AtomicBool)->Result<Value,String>{let [left,right]=a.arguments.as_slice()else{return Ok(json!({"status":"unknown"}));};let(Some(left),Some(right))=(left.as_str(),right.as_str())else{return Ok(json!({"status":"unknown"}));};
   let direct_pos=get(&self.direct,&a.predicate,left,right,false);let direct_neg=get(&self.direct,&a.predicate,left,right,true);let mut yes=receipts(direct_pos);let mut no=receipts(direct_neg);let mut inconsistent_scope=false;
   if matches!(a.predicate.as_str(),"event_before"|"event_overlap"){
@@ -57,3 +95,12 @@ impl Snapshot{
 }
 
 pub(super) fn direct_proof(s:&Interaction,a:&Atom,c:&AtomicBool)->Result<Value,String>{let [left,right]=a.arguments.as_slice()else{return Ok(json!({"status":"unknown"}));};let(Some(left),Some(right))=(left.as_str(),right.as_str())else{return Ok(json!({"status":"unknown"}));};let key=direct_key(&a.predicate,left,right,a.negative);let opposite=direct_key(&a.predicate,left,right,!a.negative);let mut yes=vec![];let mut no=vec![];for b in s.knowledge.bases.iter().filter(|f|f.atom.predicate==a.predicate&&!f.epistemic.conditional()&&f.valid.contains(s.time)){if c.load(Ordering::Acquire){return Err("E_CANCELLED: native direct event evidence".into());}let [x,y]=b.atom.arguments.as_slice()else{continue;};let(Some(x),Some(y))=(x.as_str(),y.as_str())else{continue;};let candidate=direct_key(&b.atom.predicate,x,y,b.atom.negative);if candidate==key{yes.push(source_row(b));}else if candidate==opposite{no.push(source_row(b));}}let status=match(!yes.is_empty(),!no.is_empty()){(true,true)=>"inconsistent",(true,false)=>"supported",(false,true)=>"refuted",_=>"unknown"};Ok(json!({"status":status,"originalRelation":a,"actualSupportPath":receipts(&yes),"actualContraryPath":receipts(&no),"explicitContraryEvidence":no,"actualOriginalQueryPolarityPreserved":true,"onlyStrictPrecedenceTransitive":false,"causalIdentificationEstablished":false,"absenceIsFalse":false}))}
+
+/// Direct relation validation scans only the exact current predicate's
+/// source facts, not an unrestricted knowledge closure.
+pub(super) fn validate_direct_proof(s:&Interaction,a:&Atom,proof:&Value,c:&AtomicBool)->Result<bool,String>{
+ let [left,right]=a.arguments.as_slice()else{return Ok(false);};let(Some(left),Some(right))=(left.as_str(),right.as_str())else{return Ok(false);};if proof["originalRelation"]!=json!(a)||proof["actualOriginalQueryPolarityPreserved"]!=true||proof["absenceIsFalse"]!=false||proof["causalIdentificationEstablished"]!=false{return Ok(false);}
+ let key=direct_key(&a.predicate,left,right,a.negative);let opposite=direct_key(&a.predicate,left,right,!a.negative);let mut yes=vec![];let mut no=vec![];
+ for f in s.knowledge.bases.iter().filter(|f|f.atom.predicate==a.predicate&&!f.epistemic.conditional()&&f.valid.contains(s.time)){if c.load(Ordering::Acquire){return Err("E_CANCELLED: validate direct event receipt".into());}let [x,y]=f.atom.arguments.as_slice()else{continue;};let(Some(x),Some(y))=(x.as_str(),y.as_str())else{continue;};let candidate=direct_key(&f.atom.predicate,x,y,f.atom.negative);if candidate==key{yes.push(source_row(f));}else if candidate==opposite{no.push(source_row(f));}}
+ let status=match(!yes.is_empty(),!no.is_empty()){(true,true)=>"inconsistent",(true,false)=>"supported",(false,true)=>"refuted",_=>"unknown"};Ok(proof["status"]==status&&proof["actualSupportPath"]==receipts(&yes)&&proof["actualContraryPath"]==receipts(&no)&&proof["explicitContraryEvidence"]==json!(no))
+}

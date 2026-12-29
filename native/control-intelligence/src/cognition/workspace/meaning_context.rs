@@ -37,8 +37,12 @@ fn record_scope_current(s:&Interaction,row:&Value)->bool{
   // Prefix observers can read the original graph only while the host's
   // exact allowed source roots and original native packet lease remain live.
   // This route is an isolated, read-only acoustic projection, not admission.
+  let Some(generation)=evidence::packet_scope_generation(lease)else{return false;};
   return s.source.starts_with("acoustic-preview:")&&!s.acoustic_context_preview_roots.is_empty()&&
-   graph["sources"].as_object().into_iter().flatten().filter_map(|(_,r)|r["root"].as_str()).all(|r|s.acoustic_context_preview_roots.contains(r));
+   graph["sources"].as_object().into_iter().flatten().filter_map(|(_,r)|r["root"].as_str())
+    .chain(graph["expressions"].as_object().into_iter().flatten().flat_map(|(_,n)|n["proofReferences"].as_array().into_iter().flatten().flat_map(|r|r["sourceRoots"].as_array().into_iter().flatten().filter_map(Value::as_str))))
+    .chain(row["activeContextDeferredSources"].as_array().into_iter().flatten().filter_map(|r|r["originalSource"]["root"].as_str()))
+    .all(|r|s.acoustic_context_preview_roots.contains(r)&&evidence::packet_source_allowed(lease,generation,r));
  }
  // Never admit a lease-local owner graph to the durable context path, or
  // import a persistent conversation into an Elysium foreground lease.

@@ -10,6 +10,7 @@ mod topic_narrative;
 mod counterpart_projection;
 mod contextual_inquiry;
 mod temporal_constraints;
+mod result_validation;
 const SCHEMA:&str="asterion.control.source-event-reasoning/1";
 const FIELD:&str="sourceEventConversationFocus";
 fn id(n:&Value)->Option<u64>{n["id"].as_u64()}
@@ -178,7 +179,7 @@ fn previous_order_inquiry(s:&mut Interaction,model:&control_language_structure::
  if witnesses.is_empty(){return Ok(false);}
  let ev=events(s);if !ev.contains_key(left)||!ev.contains_key(right){return Ok(false);}
  let target=vec![left.to_owned(),right.to_owned()];let source=focus["source"].clone();let roots=focus["sourceRoots"].clone();
- s.meaning=json!({"act":"source-event-relation-query","composition":SCHEMA,"atoms":[],"eventInquiry":"prior-pair-order","targetEvents":target,"originalSource":s.source,"priorEventFocusSource":source,"sourceRoots":roots,"sourceEventReading":{"originalLexicalTemporalInquiry":witnesses,"originalSourceObligationContract":control_language_structure::objective::source_contract_from_graph(model,&s.text,g,&Value::Null).unwrap_or(Value::Null)}});
+ s.meaning=json!({"act":"source-event-relation-query","composition":SCHEMA,"atoms":[],"eventInquiry":"prior-pair-order","targetEvents":target,"originalSource":s.source,"priorEventFocusSource":source,"actualPriorEventFocusWitness":focus,"actualPriorEventFocusDigest":digest("control.source-prior-event-focus",focus)?,"sourceRoots":roots,"sourceEventReading":{"originalLexicalTemporalInquiry":witnesses,"originalSourceObligationContract":control_language_structure::objective::source_contract_from_graph(model,&s.text,g,&Value::Null).unwrap_or(Value::Null)}});
  s.interpretations=json!([{"meaning":s.meaning,"originalUtteranceSource":s.source,"priorOccurrenceIdentitiesRevalidated":true}]);s.pending=None;s.phase="interpret".into();s.blocker=Value::Null;s.language="en".into();Ok(true)
 }
 /// The document reader already acquired the exact original structural
@@ -273,11 +274,12 @@ fn event_pattern(ev:&BTreeMap<String,Event>,e:&[Edge],targets:&[String],directio
   out.push(json!({"pattern":pattern,"fitSourceWitnesses":independent.iter().map(|e|&e.fact).collect::<Vec<_>>(),"heldoutSourceWitnesses":matching,"heldoutDifferentOutcomes":differing,"sourceDisjointRecurrence":true,"heldoutNotUsedForFormation":true,"populationFrequencyEstablished":false,"hypothesisNotWorldFact":true}));
  }out
 }
+fn prior_order_text(language:&str,query:&Atom,status:&str,reverse_status:&str)->String{if status=="supported"{match language{"fr"=>"La première occurrence décrite précède la seconde.","de"=>"Das zuerst beschriebene Ereignis liegt vor dem zweiten.","ja"=>"先に説明した出来事は後の出来事より前です。",_=>"The first previously described occurrence precedes the second."}.to_owned()}else if reverse_status=="supported"{match language{"fr"=>"La seconde occurrence décrite précède la première.","de"=>"Das zweite beschriebene Ereignis liegt vor dem ersten.","ja"=>"後に説明した出来事は先の出来事より前です。",_=>"The second previously described occurrence precedes the first."}.to_owned()}else{event_proof_text(language,query,status)}}
 fn finish_inquiry(s:&mut Interaction,kind:&str,grant:&Value,cancel:&AtomicBool)->Result<(),String>{
  let ev=events(s);let targets=s.meaning["targetEvents"].as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_owned).collect::<Vec<_>>();let reading=&s.meaning["sourceEventReading"];if reading["actualEventReferenceCandidates"].is_array()&&event_ids(&match_events(s,&ev,&reading["description"],cancel))!=targets{reject(s,"source-event-inquiry-reference-changed",Value::Null);return Ok(());}let mut rows=vec![];let mut patterns=vec![];let mut nearest_scope_truncated=false;
  let temporal=temporal_constraints::Snapshot::acquire(s,&ev,grant["memoryBytes"].as_u64().unwrap_or(64<<20),cancel)?;
  if kind=="prior-pair-order"{
-  let [a,b]=targets.as_slice()else{return Err("E_EVENT: previous event pair missing".into());};let query=edge_atom("event_before",a,b);let actual=temporal.prove(&query,cancel)?;let reverse=temporal.prove(&edge_atom("event_before",b,a),cancel)?;let status=actual["status"].as_str().unwrap_or("unknown");let text=if status=="supported"{match s.language.as_str(){"fr"=>"La première occurrence décrite précède la seconde.","de"=>"Das zuerst beschriebene Ereignis liegt vor dem zweiten.","ja"=>"先に説明した出来事は後の出来事より前です。",_=>"The first previously described occurrence precedes the second."}.to_owned()}else if reverse["status"]=="supported"{match s.language.as_str(){"fr"=>"La seconde occurrence décrite précède la première.","de"=>"Das zweite beschriebene Ereignis liegt vor dem ersten.","ja"=>"後に説明した出来事は先の出来事より前です。",_=>"The second previously described occurrence precedes the first."}.to_owned()}else{event_proof_text(&s.language,&query,status)};
+  let [a,b]=targets.as_slice()else{return Err("E_EVENT: previous event pair missing".into());};let query=edge_atom("event_before",a,b);let actual=temporal.prove(&query,cancel)?;let reverse=temporal.prove(&edge_atom("event_before",b,a),cancel)?;let status=actual["status"].as_str().unwrap_or("unknown");let text=prior_order_text(&s.language,&query,status,reverse["status"].as_str().unwrap_or("unknown"));
   s.answers=json!({"status":status,"sourceEventReasoning":{"schema":SCHEMA,"targetEvents":targets,"supportPath":actual["actualSupportPath"],"contraryPath":actual["actualContraryPath"],"actualTemporalConstraintProof":actual,"actualReverseOrderProof":reverse,"originalEventFocusReused":true},"closureComplete":s.knowledge.complete(),"externalEffectsAuthorized":false});s.responses.push(json!({"text":text}));s.phase="done".into();s.pending=None;s.blocker=Value::Null;return Ok(());
  }
 
@@ -418,3 +420,5 @@ pub(super) fn composed_query_readings(s:&Interaction,model:&control_language_str
  Ok(out)
 }
 pub(super) fn composed_relation_proof(s:&Interaction,a:&Atom,cancel:&AtomicBool)->Result<Value,String>{let ev=events(s);let [left,right]=a.arguments.as_slice()else{return Ok(json!({"status":"unknown"}));};let(Some(left),Some(right))=(left.as_str(),right.as_str())else{return Ok(json!({"status":"unknown"}));};if !ev.contains_key(left)||!ev.contains_key(right){return Ok(json!({"status":"unknown","eventOccurrenceMissing":true}));}if matches!(a.predicate.as_str(),"event_before"|"event_overlap"){let memory=if s.meaning_memory_grant==0{64<<20}else{s.meaning_memory_grant};temporal_constraints::Snapshot::acquire(s,&ev,memory,cancel)?.prove(a,cancel)}else{temporal_constraints::direct_proof(s,a,cancel)}}
+
+pub(super) fn validated_result(s:&Interaction,grant:&Value,c:&AtomicBool)->Result<Option<Value>,String>{match result_validation::validate(s,grant,c){Err(e)if e.starts_with("E_RESOURCE")=>Ok(None),result=>result}}

@@ -8,6 +8,7 @@ const SCHEMA:&str="asterion.control.native-concept-induction/1";
 const CATALOG:&str="nativeConceptHypotheses";
 mod inductive_search;
 mod relational_features;
+mod evolution;
 mod application;
 #[derive(Clone,Default,Serialize,Deserialize)]struct Entity{features:BTreeMap<String,(Atom,Vec<Value>)>,#[serde(default,skip_serializing_if="BTreeMap::is_empty")]relational_context:BTreeMap<String,(Atom,Vec<Value>)>,class_positive:Vec<Value>,class_negative:Vec<Value>,sources:BTreeSet<String>}
 fn witness(f:&Fact)->Value{json!({"fact":f.id,"atom":f.atom,"sources":f.sources,"epistemic":f.epistemic,"valid":f.valid})}
@@ -47,10 +48,15 @@ fn concept_scope(s:&Interaction,class:&str)->Result<String,String>{digest("contr
 /// previously acquired concept hypotheses with fresh actual source facts.
 /// Confirmation/refutation stays an epistemic learning receipt, never an
 /// automatic class rule or a change to the user's observed membership.
-pub(super) fn observe(s:&mut Interaction,budget:usize,cancel:&AtomicBool)->Result<(),String>{application::feedback(s,budget as u64,cancel)}
+pub(super) fn observe(s:&mut Interaction,budget:usize,cancel:&AtomicBool)->Result<(),String>{
+ let before=s.total_work;application::feedback(s,budget as u64,cancel)?;
+ let remaining=(budget as u64).saturating_sub(s.total_work.saturating_sub(before));
+ evolution::observe(s,remaining/2,cancel)
+}
+pub(super) fn evolution_retained(s:&Interaction,removed:&BTreeSet<String>)->Value{evolution::surviving(s,removed)}
 
 fn original_roots(value:&Value)->BTreeSet<String>{let mut all=BTreeSet::new();fn walk(v:&Value,out:&mut BTreeSet<String>){match v{Value::Object(m)=>{for(k,v)in m{if matches!(k.as_str(),"source"|"newSource"|"conceptSource"){if let Some(s)=v.as_str(){out.insert(s.into());}}else if matches!(k.as_str(),"sources"|"fitSourceRoots"|"heldoutSourceRoots"){out.extend(v.as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_owned));}else{walk(v,out);}}},Value::Array(a)=>for v in a{walk(v,out)},_=>{}}}walk(value,&mut all);all}
-pub(super) fn roots(s:&Interaction)->BTreeSet<String>{original_roots(&s.discourse[CATALOG])}
+pub(super) fn roots(s:&Interaction)->BTreeSet<String>{let mut roots=original_roots(&s.discourse[CATALOG]);roots.extend(evolution::roots(s));roots}
 /// Keep independently supported concepts; delete affected candidates or
 /// withdraw only their later source-dependent feedback. Never retain a
 /// definition whose frozen fit/heldout witness roots have been withdrawn.
