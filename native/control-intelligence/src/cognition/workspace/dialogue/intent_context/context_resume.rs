@@ -303,7 +303,7 @@ fn lifecycle_response(s:&mut Interaction,row:&Value,witness:&Value,state:&str,re
  s.meaning=json!({"act":"source-context-intent-lifecycle","actualOriginalReferencedIntent":row["identity"],"actualOriginalIntentSource":row["originalSource"],"actualOwnerIntentLifecycleTransition":receipt,"actualIntentLifecycleState":state,"actualOriginalIntentMeaningRetained":true,"actualExplicitReactivationRequired":requires_reactivate,"actualNoNewEffectAuthority":true,"externalEffectsAuthorized":false});s.answers=json!({"status":"source-context-intent-lifecycle","actualOwnerIntentLifecycleTransition":receipt,"actualIntentLifecycleState":state,"actualNoExternalEffectOrReexecution":true,"externalEffectsAuthorized":false});s.responses.push(json!({"text":text,"basis":"exact-current-owner-intent-lifecycle"}));s.language=language.into();s.phase="done".into();s.blocker=Value::Null;s.pending=None;true
 }
 fn replay(s:&mut Interaction,row:&Value,witness:&Value,grant:&Value,cancel:&AtomicBool)->Result<bool,String>{
- if assessment_compare::paired(witness){return assessment_compare::answer(s,row,witness,cancel);}
+ if assessment_compare::paired(witness){return assessment_compare::answer(s,row,witness,grant,cancel);}
  if let Some(outcome)=super::pragmatic_demand::review(s,row,witness,grant,cancel)?{return Ok(outcome);}
  let Some(identity)=row["identity"].as_str()else{return Ok(false);};let language=witness["sourceLanguage"].as_str().unwrap_or("en");let op=witness["operation"].as_str().unwrap_or("");
  if matches!(op,"suspend-intent"|"cancel-intent"|"reactivate-intent"){

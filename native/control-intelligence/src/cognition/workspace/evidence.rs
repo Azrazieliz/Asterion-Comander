@@ -660,6 +660,11 @@ impl Evidence{
         let mut hashes=BTreeSet::new();
         for source in &self.sources{
             if lease.is_some_and(|(scope,generation)|!source_packet_cache::source_allowed(scope,generation,&source.source_root)){return None;}
+            // Reviewed Work is acquired computational evidence, not a
+            // fresh original source merely because a candidate projection
+            // or result receipt changed. Actual owner/source material
+            // supplies the independent identity instead.
+            if source.source_root.starts_with("reviewed-work:"){continue;}
             if source.source_sha256.len()!=64||!source.source_sha256.bytes().all(|b|b.is_ascii_hexdigit()){return None;}
             hashes.insert(source.source_sha256.to_ascii_lowercase());
         }
@@ -932,8 +937,16 @@ impl Evidence{
             // numerical branches: otherwise its likelihood effect would be
             // confounded with the effect of retained conversational content.
             if prior["actualMatchedCurrentRoleBaselinePrefixSha256"]!=matched_baseline{continue;}
-            if row["actualReviewedContextOnlyCandidate"]==true&&
-               (prior["actualIndependentlyReviewedContextOnlyProjection"]!=true||prior["actualQualifiedNativeRolePriors"].as_array().is_none_or(|v|!v.is_empty())){continue;}
+            if row["actualReviewedContextOnlyCandidate"]!=true||
+               prior["actualIndependentlyReviewedContextOnlyProjection"]!=true||
+               prior["actualQualifiedNativeRolePriors"].as_array().is_none_or(|v|!v.is_empty()){continue;}
+            // The producer has independently re-opened these exact corpus
+            // and frozen assessment identities. Require the identical
+            // descriptor here, never a context metric from another model.
+            let pins=["actualOriginalContextCorpusPlanSha256","actualOriginalContextSelectionOrderedRowsPin","actualOriginalContextHeldoutOrderedRowsPin","selectionContextAssessmentDigest","heldoutContextAssessmentDigest"];
+            if pins.iter().any(|key|!hex(&row[*key])||row[*key]!=prior[*key])||
+                prior["actualOriginalContextSelectionOrderedRowsPin"]==prior["actualOriginalContextHeldoutOrderedRowsPin"]||
+                prior["selectionContextAssessmentDigest"]==prior["heldoutContextAssessmentDigest"]{continue;}
             let Some(branches)=prior["actualOriginalNumericalContextBranches"].as_array()else{continue;};
             let plain=branches.iter().filter(|b|b["branch"]=="current-original-only"&&b["complete"]==true&&b["actualInferencePrefixSha256"]==matched_baseline).collect::<Vec<_>>();
             let full=branches.iter().filter(|b|b["branch"]=="exact-context-conditioned"&&b["complete"]==true&&b["actualInferencePrefixSha256"]==prior["currentOriginalPrefixSha256"]).collect::<Vec<_>>();
@@ -954,7 +967,7 @@ impl Evidence{
                 if [a,b].iter().any(|r|r["schema"]!=schema||r["actualCurrentOriginalTextSha256"]!=current||
                     r[qualified]!=true||r["actualContextAssociationOnlyNotSemanticMeaning"]!=true||r["worldFactsAsserted"]!=false||r["externalEffectsAuthorized"]!=false){continue;}
                 if !hex(&a[cohort])||a[cohort]!=b[cohort]||a["actualCurrentOriginalTargetTokensRanked"]!=b["actualCurrentOriginalTargetTokensRanked"]||
-                   a["actualCurrentNumericalTargetCohortKind"]!=b["actualCurrentNumericalTargetCohortKind"]{continue;}
+                   a["actualCurrentNumericalTargetCohortKind"]!="all-current-original-numerical-targets"||a["actualCurrentNumericalTargetCohortKind"]!=b["actualCurrentNumericalTargetCohortKind"]{continue;}
                 let Some(count)=a["actualCurrentOriginalTargetTokensRanked"].as_u64().filter(|v|*v>0)else{continue;};
                 let (Some(x),Some(y))=(a[loss].as_f64().filter(|v|v.is_finite()&&*v>=0.),b[loss].as_f64().filter(|v|v.is_finite()&&*v>=0.))else{continue;};
                 measures.push(json!({"actualLearnedContextRepresentation":mode,"actualExactSameOriginalCohort":a[cohort],"actualOriginalScoredTargets":count,
