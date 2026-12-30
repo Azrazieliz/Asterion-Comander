@@ -273,13 +273,7 @@ pub(super) fn surviving(s:&Interaction,removed:&BTreeSet<String>)->Value{
 }
 fn predicate(a:&Atom)->(String,usize){(a.predicate.clone(),a.arguments.len())}
 fn affected(s:&Interaction)->BTreeSet<(String,usize)>{
- let mut changed=s.knowledge.bases.iter().filter(|f|f.sources.contains(&s.source)).map(|f|predicate(&f.atom)).collect::<BTreeSet<_>>();
- for rule in &s.knowledge.rules{if rule.sources.contains(&s.source){changed.insert(predicate(&rule.conclusion));}}
- for _ in 0..64{
-  let next=changed.iter().cloned().chain(s.knowledge.rules.iter().filter(|r|r.premises.iter().any(|a|changed.contains(&predicate(a)))).map(|r|predicate(&r.conclusion))).collect::<BTreeSet<_>>();
-  if changed==next||next.len()>256{break;}changed=next;
- }
- changed
+ super::super::intent_context::changed(s)
 }
 fn status_snapshot(record:&Value)->BTreeMap<String,String>{
  let mut out=BTreeMap::new();

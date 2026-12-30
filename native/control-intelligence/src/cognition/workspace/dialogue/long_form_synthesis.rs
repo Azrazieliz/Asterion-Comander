@@ -530,9 +530,7 @@ pub(super) fn verified_source_evidence(s:&Interaction,answer:&str)->bool{report_
 pub(super) fn observe(s:&mut Interaction,budget:u64,cancel:&AtomicBool)->Result<(),String>{
  if s.phase!="done"||!s.knowledge.complete()||!matches!(s.meaning["act"].as_str(),Some("assert"|"rule"))||!registered_utterance(&s.source){return Ok(());}
  let mut rows=reports(s);let scan=s.knowledge.beliefs.len().max(1)as u64;let mut remaining=budget;let mut updates=vec![];
- let mut changed=s.knowledge.bases.iter().filter(|f|f.sources.contains(&s.source)).map(|f|relation_shape(&f.atom)).collect::<BTreeSet<_>>();
- for rule in &s.knowledge.rules{if rule.sources.contains(&s.source){changed.insert(relation_shape(&rule.conclusion));}}
- for _ in 0..64{let next=changed.iter().cloned().chain(s.knowledge.rules.iter().filter(|r|r.premises.iter().any(|a|changed.contains(&relation_shape(a)))).map(|r|relation_shape(&r.conclusion))).collect::<BTreeSet<_>>();if next==changed||next.len()>256{break;}changed=next;}
+ let changed=super::intent_context::changed(s);
  for r in &mut rows{
   let mut revisions=vec![];
   for row in r["claimDependencies"].as_array().into_iter().flatten().chain(r["targetDependencies"].as_array().into_iter().flatten()){

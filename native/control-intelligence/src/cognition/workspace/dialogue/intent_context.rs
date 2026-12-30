@@ -100,7 +100,11 @@ fn rebuild(s:&Interaction,old:&[Value])->Result<Vec<Value>,String>{
  let mut all=out.into_values().collect::<Vec<_>>();for row in &mut all{if row["originalSourceLanguage"].as_str().is_none_or(|v|!matches!(v,"en"|"fr"|"de"|"ja")){if let Some(language)=row["originalSource"].as_str().and_then(|source|history.language(s,source)){row["originalSourceLanguage"]=json!(language);*row=seal(row.clone())?;}}let mentions=source_components::nominals_indexed(s,row,&history);row["actualOriginalNominalRoleMentions"]=json!(mentions);*row=seal(row.clone())?;}all.sort_by_key(|r|(r["originalSource"]!=s.source,if r["kind"]=="task"||r["kind"]=="goal"{0}else if r["kind"]=="scenario"{1}else{2},r["originalSource"].as_str().map(|id|history.chronology(id)).unwrap_or(usize::MAX)));Ok(all)
 }
 fn relation_key(a:&Atom)->(String,usize){(a.predicate.clone(),a.arguments.len())}
-fn changed(s:&Interaction)->BTreeSet<(String,usize)>{
+/// Shared exact dependency frontier for current assertion/correction
+/// across retained questions, plans, reports and goals. Every reachable
+/// relation shape is visited once, regardless of chain depth. The actual
+/// proof for any affected objective remains independently re-evaluated.
+pub(super) fn changed(s:&Interaction)->BTreeSet<(String,usize)>{
  let mut x=s.knowledge.bases.iter().filter(|f|f.sources.contains(&s.source)).map(|f|relation_key(&f.atom)).collect::<BTreeSet<_>>();
  if let Some(a)=atom(&s.revision_receipt["priorAtom"]){x.insert(relation_key(&a));}for a in s.revision_receipt["priorAtoms"].as_array().into_iter().flatten().filter_map(atom){x.insert(relation_key(&a));}
  if let Some(a)=atom(&s.meaning["crossContextCorrection"]["target"]["priorAtom"]){x.insert(relation_key(&a));}
