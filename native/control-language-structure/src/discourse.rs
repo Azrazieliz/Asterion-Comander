@@ -178,6 +178,25 @@ pub(crate) fn enrich_original_request_scope(structure:&StructureModel,graph:&Val
 /// participant is not an instruction; an interrogative embedded in a
 /// reported proposition is not a new independent request. This is shared
 /// by retrieval and ordinary operation admission.
+/// A structured source operand is not a second linguistic clause. Admit
+/// the exact independently parsed linguistic prefix only when the complete
+/// owner source and literal spans still match their original byte identities.
+/// The result does not confer any action or effect authority.
+pub fn original_linguistic_scope_digest(contract:&Value)->Option<&str>{
+    let whole=contract["originalSha256"].as_str()?;
+    let receipt=&contract["actualOriginalStructuredLiteralSource"];
+    if receipt.is_null(){return Some(whole);}
+    let text=contract["originalObjective"].as_str()?;
+    if contract["actualFullLinguisticScopeNotClaimedByPrefix"]!=true||receipt["schema"]!="asterion.control.original-structured-literal-source/1"||receipt["externalEffectsAuthorized"]!=false||receipt["actualOriginalObjectiveSha256"]!=whole||hash(text.as_bytes())!=whole{return None;}
+    let first=receipt["actualOriginalNaturalLanguageSpan"].as_array()?;let second=receipt["actualOriginalLiteralSpan"].as_array()?;
+    if first.len()!=2||second.len()!=2||first[0].as_u64()!=Some(0)||first[1]!=second[0]{return None;}
+    let a=usize::try_from(first[1].as_u64()?).ok()?;let z=usize::try_from(second[1].as_u64()?).ok()?;
+    let prefix=text.get(..a)?;let literal=text.get(a..z)?;if !text.get(z..)?.trim().is_empty(){return None;}
+    let pin=receipt["actualOriginalNaturalLanguageSha256"].as_str()?;
+    if hash(prefix.as_bytes())!=pin||contract["actualOriginalLinguisticPrefixSha256"]!=pin||receipt["actualOriginalLiteralSha256"]!=hash(literal.as_bytes())||receipt["actualLiteralIsNotAnIndependentNaturalLanguageDirective"]!=true{return None;}
+    let value=serde_json::from_str::<Value>(literal).ok()?;if !(value.is_array()&&receipt["actualLiteralValueKind"]=="array"||value.is_object()&&receipt["actualLiteralValueKind"]=="object"){return None;}
+    Some(pin)
+}
 pub fn original_clause_request_force(contract:&Value,row:&Value)->Value{
     let rows=contract["candidateObligations"].as_array().map(Vec::as_slice).unwrap_or(&[]);
     let tokens=contract["sourceTokens"].as_array().map(Vec::as_slice).unwrap_or(&[]);
@@ -216,7 +235,7 @@ pub fn original_clause_request_force(contract:&Value,row:&Value)->Value{
     let volition=&graph["actualScopedPragmaticDemandGraph"];
     let controlled=volition["actualOriginalAddressedVolitionalOutcomeCandidates"].as_array().into_iter().flatten().find(|v|
         v["actualOriginalAddressedOutcomeClauseTokenId"]==*id&&v["actualDirectFirstPersonVolitionalOutcomeCandidate"]==true&&
-        v["externalEffectsAuthorized"]==false&&volition["actualOriginalSourceSha256"]==contract["originalSha256"]&&
+        v["externalEffectsAuthorized"]==false&&volition["actualOriginalSourceSha256"].as_str().is_some_and(|pin|Some(pin)==original_linguistic_scope_digest(contract))&&
         v["actualOriginalOutcomePredicate"]["originalSpan"]==row["predicateSpan"]);
     let force=if negative{"negative-directive-constraint"}else if directive{"structural-directive"}else if interrogative{"structural-interrogative"}else if controlled.is_some(){"source-controlled-owner-volitional-outcome"}else if addressed{"addressed-content-with-unresolved-request-force"}else{"non-request-or-unresolved-force"};
     json!({"actualOriginalClauseId":id,"actualPrimaryClauseRoot":primary_root,"actualStructuralRequestForce":force,

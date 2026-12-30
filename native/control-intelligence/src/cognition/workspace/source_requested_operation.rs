@@ -306,7 +306,7 @@ fn attached_content(contract:&Value,clause:&Value)->Vec<Value>{
 /// embedded “how/why” in a requested report is its content instead.
 fn operation_purpose_demands(contract:&Value,clause:&Value)->Vec<Value>{
  let graph=&contract["originalStructuralScopeGraph"]["actualScopedPragmaticDemandGraph"];
- if graph["actualOriginalSharedRequestForceReconciled"]!=true||graph["actualOriginalSourceSha256"]!=contract["originalSha256"]||graph["externalEffectsAuthorized"]!=false{return vec![];}
+ if graph["actualOriginalSharedRequestForceReconciled"]!=true||graph["actualOriginalSourceSha256"].as_str().is_none_or(|pin|Some(pin)!=control_language_structure::discourse::original_linguistic_scope_digest(contract))||graph["externalEffectsAuthorized"]!=false{return vec![];}
  graph["actualExactIndependentDemandOccurrences"].as_array().into_iter().flatten().filter(|row|{
     if row["actualNearestOriginalClauseTokenId"]!=*clause||row["actualIndependentOwnerRequestForceCandidate"]!=true{return false;}
     let Some(families)=row["actualDemandMeaningAlternatives"]["candidateSemanticOperatorFamilies"].as_array().filter(|v|!v.is_empty())else{return false;};

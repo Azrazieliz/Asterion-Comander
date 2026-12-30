@@ -443,7 +443,7 @@ pub(super) fn advance(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Resul
     // Reconcile the actual independent source graph before any route can
     // terminate; exact sentence scopes must accompany its clause proposals.
     if let Some(receipt)=&structured_source{
-        result["originalObjective"]=json!(s.text);result["actualOriginalStructuredLiteralSource"]=receipt.clone();
+        result["originalObjective"]=json!(s.text);result["actualOriginalLinguisticPrefixSha256"]=receipt["actualOriginalNaturalLanguageSha256"].clone();result["originalSha256"]=receipt["actualOriginalObjectiveSha256"].clone();result["actualOriginalStructuredLiteralSource"]=receipt.clone();
         result["actualFullLinguisticScopeNotClaimedByPrefix"]=json!(true);
         super::source_requested_operation::bind_structured_source_contract(&s.text,&mut result["sourceObligationContract"])?;
     }
@@ -468,7 +468,7 @@ pub(super) fn advance(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Resul
     let old=s.objective_analysis.clone();
     if old["acquiredCompoundReceipt"].is_object(){result["priorAcquiredCompoundEvidence"]=old["acquiredCompoundReceipt"].clone();}
     s.objective_analysis=result.clone();experience(s,"language.general-objective-analysis",1,None,Value::Null);
-    if structured_source.is_some()&&old["acquiredCompoundReceipt"].is_object()&&project_competence_dialogue::skills(s).as_object().is_some_and(|m|!m.is_empty()){
+    if structured_source.is_some()&&project_competence_dialogue::skills(s).as_object().is_some_and(|m|!m.is_empty()){
         if autonomous_goal_dialogue::consider(s,&result,grant,cancel)?{return Ok(());}
     }
     if old["openCorrectionOnly"]==true{

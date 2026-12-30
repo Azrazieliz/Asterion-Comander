@@ -128,7 +128,8 @@ impl Executive{
     fn retain_meaning_dependencies(&mut self,contract:&Value)->Result<(),String>{
         if contract["originalObjective"]!=self.original_text||contract["originalSha256"]!=self.original_text_sha256{return Ok(());}
         let graph=&contract["originalStructuralScopeGraph"];
-        if graph["schema"]!="asterion.control.original-scoped-role-graph/1"||graph["originalSourceSha256"]!=self.original_text_sha256||graph["externalEffectsAuthorized"]!=false{return Ok(());}
+        let Some(linguistic_pin)=control_language_structure::discourse::original_linguistic_scope_digest(contract)else{return Ok(());};
+        if graph["schema"]!="asterion.control.original-scoped-role-graph/1"||graph["originalSourceSha256"]!=linguistic_pin||graph["externalEffectsAuthorized"]!=false{return Ok(());}
         let row_index=contract["candidateObligations"].as_array().into_iter().flatten().filter_map(|r|Some((r["clauseId"].as_u64()?,r))).collect::<BTreeMap<_,_>>();
         let clause_index=graph["clauses"].as_array().into_iter().flatten().filter_map(|r|Some((r["clauseTokenId"].as_u64()?,r))).collect::<BTreeMap<_,_>>();
         let graph_pin=digest("control.original-objective-scoped-dependency-graph",graph)?;
@@ -137,7 +138,7 @@ impl Executive{
         // Consume the actual acquired source operator alternatives and
         // their exact owner speech-force attachment.
         let demands=&graph["actualScopedPragmaticDemandGraph"];
-        if demands["schema"]=="asterion.control.source-scoped-pragmatic-demand-graph/1"&&demands["actualOriginalSourceSha256"]==self.original_text_sha256&&
+        if demands["schema"]=="asterion.control.source-scoped-pragmatic-demand-graph/1"&&demands["actualOriginalSourceSha256"]==linguistic_pin&&
             demands["actualOriginalSharedRequestForceReconciled"]==true&&demands["externalEffectsAuthorized"]==false{
             for row in demands["actualExactIndependentDemandOccurrences"].as_array().into_iter().flatten(){
                 let occurrence=&row["actualOriginalDemandOccurrence"];let Some(span)=bounds(&self.original_text,&occurrence["originalSpan"])else{continue;};
@@ -1410,12 +1411,22 @@ fn apply_compound(e:&mut Executive,a:&Value)->Result<(),String>{
     Ok(())
 }
 fn contribution(s:&mut Interaction,scope:Option<[usize;2]>,proof:bool)->Value{
-    json!({"originalScope":scope,"meaning":std::mem::take(&mut s.meaning),"answers":std::mem::take(&mut s.answers),
-        "interpretations":std::mem::take(&mut s.interpretations),"responses":std::mem::take(&mut s.responses),"responseMeanings":std::mem::take(&mut s.response_meanings),"responseIndex":std::mem::take(&mut s.response_index),
-        "plan":std::mem::take(&mut s.plan),"capabilityPlans":std::mem::take(&mut s.capability_plans),"blocker":std::mem::take(&mut s.blocker),
-        "actualLocalProofComplete":proof,"processingPhase":s.phase,"language":s.language,"sourceKnowledgeRevision":s.knowledge.revision,
-        "actualSelectedSourceMechanism":s.executive.as_ref().and_then(|e|e.selected_mechanism.clone()),
-        "actualOriginalSource":s.source,"actualOriginalScopeSha256":sha(&s.text)})
+    // Transfer the already owned source/proof trees into the contribution.
+    // json! serializes even an owned expression through a borrowed Value,
+    // deep copying it. A single ordinary visual alternative can exceed
+    // ten MiB of exact proof. Move those trees rather than recreating them.
+    let mut row=json!({"originalScope":scope,"actualLocalProofComplete":proof,"processingPhase":s.phase,"language":s.language,"sourceKnowledgeRevision":s.knowledge.revision,
+        "actualSelectedSourceMechanism":s.executive.as_ref().and_then(|e|e.selected_mechanism.clone()),"actualOriginalSource":s.source,"actualOriginalScopeSha256":sha(&s.text)});
+    let body=row.as_object_mut().expect("contribution metadata object");
+    body.insert("meaning".into(),std::mem::take(&mut s.meaning));
+    body.insert("answers".into(),std::mem::take(&mut s.answers));
+    body.insert("interpretations".into(),std::mem::take(&mut s.interpretations));
+    body.insert("responses".into(),Value::Array(std::mem::take(&mut s.responses)));
+    body.insert("responseMeanings".into(),Value::Array(std::mem::take(&mut s.response_meanings)));
+    body.insert("responseIndex".into(),json!(std::mem::take(&mut s.response_index)));
+    body.insert("plan".into(),std::mem::take(&mut s.plan));
+    body.insert("capabilityPlans".into(),std::mem::take(&mut s.capability_plans));
+    body.insert("blocker".into(),std::mem::take(&mut s.blocker));row
 }
 fn question_scopes(e:&Executive)->Vec<[usize;2]>{
     if e.obligations.iter().any(|o|o.required&&(o.kind=="constraint"||o.kind==GOAL_RELATION_MEANING)){return vec![];}
@@ -2090,7 +2101,7 @@ fn settle_source_alternatives(s:&mut Interaction,current_proof:bool,grant:&Value
     // nor may it be silently promoted to a complete source interpretation.
     let unresolved=e.obligations.iter().filter(|o|o.required&&o.state!="fulfilled").cloned().collect::<Vec<_>>();
     let conflict=unresolved.iter().any(|o|o.state=="conflicting");
-    if s.phase=="awaiting-action"{if s.answers.is_object(){s.answers["actualPriorOriginalSourceContributions"]=json!(prior);}return Ok(());}
+    if s.phase=="awaiting-action"{if s.answers.is_object(){s.answers["actualPriorOriginalSourceContributions"]=Value::Array(prior);}return Ok(());}
     // Preserve the actual native producer's result and meaning for its
     // normal downstream proof/presentation consumers, along with exact
     // earlier competing evidence and all unresolved original obligations.
@@ -2106,7 +2117,7 @@ fn settle_source_alternatives(s:&mut Interaction,current_proof:bool,grant:&Value
     },"basis":"unresolved-cross-contribution-source-role-join"}));}
     s.answers["actualOriginalObjectiveSource"]=json!(e.original_source);
     s.answers["actualOriginalObjectiveSha256"]=json!(sha(&s.text));
-    s.answers["actualPriorOriginalSourceContributions"]=json!(prior);
+    s.answers["actualPriorOriginalSourceContributions"]=Value::Array(prior);
     s.answers["actualUnresolvedOriginalScopes"]=json!(unresolved);
     s.answers["actualAllOriginalSourceObligationsFulfilled"]=json!(unresolved.is_empty()&&coherent);
     s.answers["actualCompetingSourceInterpretationsRetained"]=json!(conflict||!coherent);

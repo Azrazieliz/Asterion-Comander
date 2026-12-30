@@ -206,6 +206,22 @@ final class ElysiumVisualVoiceSession implements AutoCloseable {
             try{
                 if(resume&&!binding.equals(NativeVoiceKernelEngine.activeBinding(binding.language())))throw new SecurityException("accepted speech binding changed before source resume");
                 JSONObject result=resume?lease.resume(stop,engine,observer):lease.askVoice(input,actualPcm,acousticRevision,interruption,stop,engine,observer,accepted);
+                // Continue genuine computation, not an exhausted grant or
+                // a waiting external action. Preserve the accepted utterance
+                // and exact source packet across each native checkpoint.
+                // Interruption invalidates the token and is checked before
+                // every renewal; no newer screen capture is admitted here.
+                long previousWork=-1;String previousCheckpoint="";
+                while(result!=null&&"suspended".equals(result.optString("state"))&&!stop.getAsBoolean()){
+                    ElysiumScreenUnderstanding.ProgressPresentation actual=lease.pendingPresentation();
+                    JSONObject progress=result.optJSONObject("progress"),checkpoint=result.optJSONObject("checkpoint");
+                    long total=progress==null?-1:progress.optLong("workTotal",-1);String pin=checkpoint==null?"":checkpoint.optString("digest");
+                    if(actual==null||!actual.resumable()||actual.awaitingResources()||total<=previousWork||total<0||pin.isEmpty()||pin.equals(previousCheckpoint)||progress.optBoolean("zeroProgress")||!lease.resumeAvailable())break;
+                    if(!binding.equals(NativeVoiceKernelEngine.activeBinding(binding.language())))throw new SecurityException("accepted speech binding changed before source continuation");
+                    previousWork=total;previousCheckpoint=pin;
+                    result=lease.resumeExact(stop,engine,observer);
+                }
+                if(stop.getAsBoolean())return;
                 if(result!=null){
                     ControlCognitivePresentation.Reply shown=ControlCognitivePresentation.interaction(result);objectiveState=shown.completionLabel();fulfilled=shown.objectiveComplete();if(result.optJSONObject("actualResumedLiveObservationRevision")!=null)objectiveState+=(objectiveState.isBlank()?"":" · ")+"Re-evaluated the original question using the newer authorized preview.";if(AssistantNativeSpeech.distinctConditionalAcousticMeaning(result))objectiveState+=(objectiveState.isBlank()?"":" · ")+"Distinct conditional acoustic readings; answering the accepted transcript.";
                     waiting="suspended".equals(result.optString("state"));

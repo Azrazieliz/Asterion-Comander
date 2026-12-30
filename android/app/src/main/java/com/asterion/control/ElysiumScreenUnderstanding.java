@@ -1181,13 +1181,22 @@ final class ElysiumScreenUnderstanding {
          * utterance and never a new capture, acoustic input or replay of a
          * superseded correction. The current reviewed packet must be exact. */
         JSONObject resume(BooleanSupplier cancelled,Engine engine,java.util.function.Consumer<ProgressPresentation> progress)throws Exception{
+            return resumeInternal(cancelled,engine,progress,true);
+        }
+        // Continuation of already approved foreground computation. Unlike an
+        // explicit Resume tap this never replaces the reviewed frame, admits
+        // new source material or obtains new capture authority.
+        JSONObject resumeExact(BooleanSupplier cancelled,Engine engine,java.util.function.Consumer<ProgressPresentation> progress)throws Exception{
+            return resumeInternal(cancelled,engine,progress,false);
+        }
+        private JSONObject resumeInternal(BooleanSupplier cancelled,Engine engine,java.util.function.Consumer<ProgressPresentation> progress,boolean allowReviewedPreviewRefresh)throws Exception{
             final PendingDialogue selected;final long generation;final String invocation;final boolean refreshLiveObservation;
             synchronized(this){
                 revalidateCharacterKnowledge();retireTrackingIfRevoked();check(cancelled);
                 if(!resumeAvailable())throw new SecurityException("elysium_original_checkpoint_not_current");
                 selected=pendingDialogue;if(!selected.packetDigest().equals(packetPin(currentReviewedSources()))||!selected.nativeProgress().matches(selected.original())){pendingDialogue=null;throw new SecurityException("elysium_original_resume_source_changed");}
                 invocation=selected.nativeProgress().requestId();generation=++turnGeneration;activeInvocation=invocation;
-                CaptureService.Frame available=hasVisualObservation()?CaptureService.currentFrame(ControlScreenContext.FRESH_MS):null;
+                CaptureService.Frame available=allowReviewedPreviewRefresh&&hasVisualObservation()?CaptureService.currentFrame(ControlScreenContext.FRESH_MS):null;
                 long through=selected.original().optLong("actualLiveObservationScopeReviewedThroughElapsedMs",-1);
                 // The original objective explicitly used the live foreground
                 // preview, and this explicit Resume tap continues that same

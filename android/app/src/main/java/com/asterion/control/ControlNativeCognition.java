@@ -484,9 +484,9 @@ final class ControlNativeCognition {
         JSONObject checkpoint=result.optJSONObject("checkpoint"),value=checkpoint==null?null:checkpoint.optJSONObject("value"),context=result.optJSONObject("context");
         if(value==null||context==null||!"asterion.control.exact-shared-interaction-output/1".equals(shared.optString("schema"))||
            !checkpoint.getString("digest").equals(shared.optString("checkpointDigest"))||!Boolean.TRUE.equals(shared.opt("originalReviewAuthorityUnchanged")))throw new SecurityException("native_shared_checkpoint_output_binding_changed");
-        Set<String> allowedTop=Set.of("meaning","interpretations","answers","plan","capabilityPlans","blocker","revisionReceipt"),seen=new java.util.HashSet<>();
+        Set<String> allowedTop=Set.of("meaning","interpretations","answers","plan","capabilityPlans","blocker","revisionReceipt","generalObjectiveAnalysis"),seen=new java.util.HashSet<>();
         JSONArray top=shared.getJSONArray("sharedTopLevelFields"),nested=shared.getJSONArray("sharedContextFields");
-        for(int i=0;i<top.length();i++){String k=top.getString(i);if(!allowedTop.contains(k)||!seen.add(k)||result.has(k)||!value.has(k))throw new SecurityException("native_shared_checkpoint_field_changed");result.put(k,value.get(k));}
+        for(int i=0;i<top.length();i++){String k=top.getString(i),source=k.equals("generalObjectiveAnalysis")?"objectiveAnalysis":k;if(!allowedTop.contains(k)||!seen.add(k)||result.has(k)||!value.has(source))throw new SecurityException("native_shared_checkpoint_field_changed");result.put(k,value.get(source));}
         seen.clear();
         for(int i=0;i<nested.length();i++){String k=nested.getString(i),source=switch(k){case "knowledge"->"knowledge";case "nativeLearning"->"learning";case "selfModel"->"experiences";case "discourse"->"discourse";default->"";};
             if(source.isEmpty()||!seen.add(k)||context.has(k)||!value.has(source))throw new SecurityException("native_shared_context_field_changed");context.put(k,value.get(source));}

@@ -206,7 +206,12 @@ fn encode<T:Serialize>(v:&T)->Result<Value,String>{serde_json::to_value(v).map_e
 fn decode<T:serde::de::DeserializeOwned>(v:&Value,name:&str)->Result<T,String>{T::deserialize(v).map_err(|e|format!("E_TYPE: {name}: {e}"))}
 fn digest(domain:&str,v:&Value)->Result<String,String>{asterion_store::operative::digest(domain,v).map_err(|e|e.to_string())}
 fn nonempty(q:&Value,key:&str)->Result<String,String>{q[key].as_str().filter(|s|!s.is_empty()).map(str::to_owned).ok_or_else(||format!("E_INPUT: nonempty {key}"))}
-fn seal(s:&Interaction)->Result<Value,String>{let v=encode(s)?;Ok(json!({"value":v,"digest":digest("control.interaction.checkpoint",&v)?}))}
+fn seal(s:&Interaction)->Result<Value,String>{
+    let v=encode(s)?;let pin=digest("control.interaction.checkpoint",&v)?;
+    // The exact object already exists and has been hashed. Do not build
+    // another deep copy through serde's json! macro before wire encoding.
+    Ok(Value::Object(serde_json::Map::from_iter([("value".into(),v),("digest".into(),Value::String(pin))])))
+}
 fn input_hash(value:&Value)->Result<String,String>{digest("control.interaction.input",value)}
 fn validate_resumed_interaction(s:Interaction,q:&Value,host_resident:bool)->Result<Interaction,String>{
         if s.schema!=SCHEMA||!objective_executive::valid(&s)||!document_native_query_proof::valid(&s,host_resident)?||(s.phase=="document-semantic-pending"&&s.document_semantic_cursor.is_none())||!compound::valid(&s)||!open_dialogue::mixed_execution_valid(&s)||!s.evidence.valid_cursor()||s.response_index>s.response_meanings.len()||!matches!(s.phase.as_str(),"source-composed-proof"|"source-structural-analogy"|"source-structural-analogy-inference"|"evidence-acquire"|"document-semantic-pending"|"document-original-query-proof"|"semantic-publication"|"visual-page-translation"|"parse"|"parse-native"|"cross-context-correction-resolve"|"typed-source-query-evaluate"|"source-owner-definition-evaluate"|"source-context-contrast"|"source-proposition-proof"|"source-revision-impact"|"adapt"|"context-adapt"|"joint-context-adapt"|"joint-source-adapt"|"paraphrase-adapt"|"paraphrase-parse"|"objective-understand"|"joint-discourse-acquire"|"mixed-source-acquire"|"original-native-construction"|"original-native-program-execution"|"native-computation-skill-execution"|"project-competence-workflow"|"source-goal-dependency-search"|"conversation-sequence"|"integration-document-report"|"research-claim-comparison"|"source-grounded-research-synthesis"|"original-native-acquisition"|"formal"|"translate"|"linguistic-investigate"|"linguistic-ground"|"linguistic-goal-ground"|"concept-catalog"|"grounded-concept"|"grounded-composition"|"grounded-goal"|"counterfactual"|"causal-evaluate"|"interpret"|"reason"|"verify"|"answer"|"answer-reviewed-source"|"semantic-discourse-realize"|"multilingual-event-realize"|"native-source-morphological-realize"|"compound-context-recover"|"formulate"|"explain"|"investigate"|"analogical-investigate"|"plan"|"regress"|"reviewed-prerequisite-admission"|"realize"|"done"|"blocked"|"awaiting-action"|"deleted"){
@@ -1315,6 +1320,14 @@ fn step(s:&mut Interaction,grant:&Value,time:Option<i64>,cancel:&AtomicBool)->Re
             // continuation hypotheses. The selected pure capsule still
             // uses the same native objective/qualification path.
             if s.pending.is_none()&&native_skill_dialogue::has_structured_native_computation(s)&&source_agenda::run(s,grant,cancel)?{return Ok(());}
+            // A typed source operand is carried through the ordinary shared
+            // objective, not interpreted again as independent prose.
+            // Exact named skill invocations have already entered the common
+            // agenda above. Unfamiliar objectives use the same general
+            // semantic acquisition and capability selection as any request.
+            if s.pending.is_none()&&!native_skill_dialogue::has_structured_native_computation(s)&&source_requested_operation::structured_literal_receipt(&s.text).is_some()&&objective_understanding::begin(s,false){
+                objective_executive::selected(s,"common-native-structured-objective-understanding");return Ok(());
+            }
             if s.pending.is_none()&&dialogue::scoped_correction_choice_first(s,grant,cancel)?{objective_executive::selected(s,"dialogue::scoped_correction_choice_first");return Ok(());}
             if s.pending.is_none()&&dialogue::contextual_template_resume(s,grant,cancel)?{objective_executive::selected(s,"dialogue::contextual_template_resume");return Ok(());}
             if s.pending.is_none()&&dialogue::contextual_template_choose(s)?{objective_executive::selected(s,"dialogue::contextual_template_choose");return Ok(());}
@@ -2904,7 +2917,7 @@ pub fn execute_cancelable(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
         "explanationSteps":if s.phase=="done"&&s.meaning["explain"]==true&&s.responses.iter().all(|step|step["belief"].is_string()){json!(s.responses)}else{Value::Null},"plan":top_value(compact_host,&sealed_checkpoint,"plan",&s.plan),"capabilityPlans":top_value(compact_host,&sealed_checkpoint,"capabilityPlans",&s.capability_plans),"blocker":top_value(compact_host,&sealed_checkpoint,"blocker",&s.blocker),"revisionReceipt":top_value(compact_host,&sealed_checkpoint,"revisionReceipt",&s.revision_receipt),
         "reviewedEvidence":if s.evidence.is_empty(){Value::Null}else{s.evidence.progress()},
         "adaptation":s.learning.receipt,"contextLearning":s.context_learning_receipt,"contextTeachingOffer":teaching_offer,
-        "contextCorrectionOffer":correction_offer,"actualOriginalOwnerSourceIdentity":if s.phase=="done"&&registered_utterance(&s.source){json!({"schema":"asterion.control.native-original-owner-source-identity/1","actualOriginalOwnerSource":s.source,"actualOriginalOwnerTextSha256":asterion_store::persistence::hash(s.text.as_bytes()),"originalIdentityOnly":true,"meaningOrAnswerCorrectnessEstablished":false,"externalEffectsAuthorized":false})}else{Value::Null},"actualOriginalOwnerCorrectionLanguageObservation":dialogue::current_owner_correction_language_observation(&s)?,"paraphraseFeedback":s.paraphrase_receipt,"paraphraseFeedbackOffer":paraphrase_feedback::offer(&s),"generalObjectiveAnalysis":s.objective_analysis,
+        "contextCorrectionOffer":correction_offer,"actualOriginalOwnerSourceIdentity":if s.phase=="done"&&registered_utterance(&s.source){json!({"schema":"asterion.control.native-original-owner-source-identity/1","actualOriginalOwnerSource":s.source,"actualOriginalOwnerTextSha256":asterion_store::persistence::hash(s.text.as_bytes()),"originalIdentityOnly":true,"meaningOrAnswerCorrectnessEstablished":false,"externalEffectsAuthorized":false})}else{Value::Null},"actualOriginalOwnerCorrectionLanguageObservation":dialogue::current_owner_correction_language_observation(&s)?,"paraphraseFeedback":s.paraphrase_receipt,"paraphraseFeedbackOffer":paraphrase_feedback::offer(&s),"generalObjectiveAnalysis":top_value(compact_host,&sealed_checkpoint,"objectiveAnalysis",&s.objective_analysis),
         "contextInterpretation":if read_only_context(&s.meaning){
             json!({"schema":"asterion.control.context-interpretation/1","state":"inferred-read-only",
                 "utteranceSource":s.source,"symbolicallyVerified":qualified_query_answers(&s),
@@ -2943,8 +2956,8 @@ pub fn execute_cancelable(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
     // reviewed measurement/knowledge value several times across JNI.
     if compact_host{
         let mut top=Vec::<&str>::new();let mut context_fields=Vec::<&str>::new();
-        for key in ["meaning","interpretations","answers","plan","capabilityPlans","blocker","revisionReceipt"]{
-            if result.get(key).is_some()&&result["checkpoint"]["value"].get(key).is_some(){top.push(key);}
+        for (outer,inner) in [("meaning","meaning"),("interpretations","interpretations"),("answers","answers"),("plan","plan"),("capabilityPlans","capabilityPlans"),("blocker","blocker"),("revisionReceipt","revisionReceipt"),("generalObjectiveAnalysis","objectiveAnalysis")]{
+            if result.get(outer).is_some()&&result["checkpoint"]["value"].get(inner).is_some(){top.push(outer);}
         }
         for (outer,inner) in [("knowledge","knowledge"),("nativeLearning","learning"),("selfModel","experiences")]{
             if result["context"].get(outer).is_some()&&result["checkpoint"]["value"].get(inner).is_some(){context_fields.push(outer);}
