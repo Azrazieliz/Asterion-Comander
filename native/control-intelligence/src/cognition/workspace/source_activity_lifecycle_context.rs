@@ -1,7 +1,7 @@
 //! Ordinary shared source-contract lifecycle acquisition. The retained graph
 //! is contextual evidence, not a calendar, permission, or independent world fact.
 use super::*;
-use control_semantic_core::source_activity_lifecycle::{self as lifecycle,Plan};
+use control_cognitive_execution_core::source_activity_lifecycle::{self as lifecycle,Plan};
 const KEY:&str="nativeSourceActivityLifecycleContext";
 pub(super) const CURRENT:&str="nativeCurrentActivityLifecycleSourceProof";
 fn sha(v:&str)->String{asterion_store::persistence::hash(v.as_bytes())}

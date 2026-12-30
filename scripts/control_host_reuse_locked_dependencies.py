@@ -193,6 +193,19 @@ if full_runtime and manifest.get("dependencies",{}).get("control-perception-core
  raise ValueError("Exact separate owned perception dependency is required")
 if full_runtime and manifest.get("dependencies",{}).get("control-engineering-core") is not None and "control_engineering_core" not in extern:
  raise ValueError("Exact separately compiled owned engineering dependency is required; build the current locked native package graph before reuse")
+if full_runtime and manifest.get("dependencies",{}).get("control-cognitive-execution-core") is not None:
+ if "control_cognitive_execution_core" not in extern or split_proof:raise ValueError("Exact separately compiled owned cognitive execution dependency is required; build the current locked native package graph before reuse")
+ owned_log=log
+ artifact,detail=recorded_package("control_cognitive_execution_core")
+ if artifact.resolve()!=pathlib.Path(extern["control_cognitive_execution_core"]).resolve():
+  raise ValueError("Actual root compiler cognitive execution dependency differs from the owned package artifact")
+ # The borrowed canonical language, inference, planning and artifact modules
+ # remain inside the root source tree. Pin the complete source inputs rather
+ # than admitting a separately built crate based only on its local manifest.
+ execution_root=root/"native/control-cognitive-execution-core"
+ execution_inputs=[execution_root/"Cargo.toml",lock_path]+list((execution_root/"src").rglob("*.rs"))+list((native/"src").rglob("*.rs"))
+ execution_pins={str(p.relative_to(root)):sha(p) for p in execution_inputs if p.is_file() and not p.is_symlink()}
+ owned_source_pins.update(execution_pins);detail["exactSourceSha256"].update(execution_pins);pins["control_cognitive_execution_core"].update(detail)
 if full_runtime and manifest.get("dependencies",{}).get("control-semantic-core") is not None and "control_semantic_core" not in extern:
  raise ValueError("Exact separately compiled owned semantic proof dependency is required; build the current locked native package graph before reuse")
 if full_runtime and manifest.get("dependencies",{}).get("control-voice-core") is not None:

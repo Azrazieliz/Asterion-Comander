@@ -16,8 +16,8 @@ struct GraphBudget{remaining_work:u64,remaining_bytes:u64,deferred_nodes:u64,def
 #[derive(Default)]
 struct Graph{nodes:BTreeMap<String,Node>,edges:BTreeMap<String,BTreeSet<(String,String)>>,witnesses:BTreeMap<(String,String,String),Vec<Value>>,resource:Option<GraphBudget>}
 #[path="binary_goal_graph.rs"] mod binary_goal_graph;
-pub(super) use binary_goal_graph::{evidence_with_grant,actual_effects};
-pub(super) fn static_goal_grant()->Value{json!({"work":50000,"memoryBytes":64u64<<20})}
+pub use binary_goal_graph::{evidence_with_grant,actual_effects};
+pub fn static_goal_grant()->Value{json!({"work":50000,"memoryBytes":64u64<<20})}
 impl GraphBudget{fn reserve(&mut self,work:u64,bytes:u64)->bool{if work>self.remaining_work||bytes>self.remaining_bytes{return false;}self.remaining_work-=work;self.remaining_bytes-=bytes;true}}
 
 impl Graph{
@@ -134,7 +134,7 @@ fn shared_binary_meaning(g:&Graph,root:&str,objective:&str,ranked:&[(String,(usi
  if !expression_ids.is_empty(){let _=graph.add_conjunction(&scope,expression_ids.clone(),Qualification::SourceAttributed,&root_pin)?;}graph.validate()?;
  Ok(json!({"actualSourceQualifiedMeaningGraph":graph,"actualOriginalSourceRoleExpressions":expression_ids,"actualDirectedStaticSourcePathProofs":paths,"actualSourceGraphSearchExpansion":expanded,"sourceGraphProjectionBounded":exhausted,"sourceCoverageComplete":false,"actualProgramExecutionEstablished":false,"worldTruthEstablished":false,"externalEffectsAuthorized":false}))
 }
-pub(super) fn evidence(report:&Value,root:&str,objective:&str)->Value{
+pub fn evidence(report:&Value,root:&str,objective:&str)->Value{
  if objective.trim().is_empty(){return Value::Null;}
  let terms=tokens(objective);let mut g=Graph::default();g.node("artifact".into(),report["format"].as_str().unwrap_or("artifact").into(),"original-artifact",json!({"artifactSha256":root}),"");graph(&mut g,report,"artifact",root,0);
  let mut scores=BTreeMap::<String,(usize,Vec<String>,Vec<String>)>::new();let mut queue=VecDeque::new();

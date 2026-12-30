@@ -13,7 +13,7 @@ use std::{collections::BTreeMap, sync::atomic::{AtomicBool, Ordering}};
 #[path="language/diagnostics.rs"] mod diagnostics;
 #[path="language/abstraction.rs"] mod abstraction;
 #[path="language/grounding.rs"] mod grounding;
-mod goal_search;
+#[path="language/goal_search.rs"] mod goal_search;
 #[path="language/factorization.rs"] mod factorization;
 #[path="language/forms.rs"] mod forms;
 #[path="language/ordering.rs"] mod ordering;
@@ -28,10 +28,10 @@ mod goal_search;
 #[path="language/learning.rs"] mod learning;
 #[path="language/integration.rs"] mod integration;
 #[path="language/document.rs"] mod document;
-pub(crate) fn acquire_reviewed_document(q:&Value,retained:&[Value],cancel:&AtomicBool)->Result<Value,String>{document::acquire_retained(q,retained,cancel)}
-pub(super) fn focused_original_document_excerpts(source:&str,question:&str,memory:u64,cancel:&AtomicBool)->Result<Option<Value>,String>{document::focused_excerpts(source,question,memory,cancel)}
+pub fn acquire_reviewed_document(q:&Value,retained:&[Value],cancel:&AtomicBool)->Result<Value,String>{document::acquire_retained(q,retained,cancel)}
+pub fn focused_original_document_excerpts(source:&str,question:&str,memory:u64,cancel:&AtomicBool)->Result<Option<Value>,String>{document::focused_excerpts(source,question,memory,cancel)}
 
-#[path="language/scoped_question.rs"] pub(crate) mod scoped_question;
+#[path="language/scoped_question.rs"] pub mod scoped_question;
 
 /// Retain the actually witnessed correspondence between a lexical meaning and
 /// a compatible semantic recipe. A newly acquired lexical meaning without a
@@ -98,7 +98,7 @@ fn cancelled(cancel: &AtomicBool) -> Result<(), String> {
 }
 
 // Only the already-authorized dispatch boundary hands over an owned request.
-pub(crate) fn execute_learning_owned(request:Value,cancel:&AtomicBool)->Result<Value,String>{
+pub fn execute_learning_owned(request:Value,cancel:&AtomicBool)->Result<Value,String>{
     cancelled(cancel)?;
     learning::learn_owned(request,cancel)
 }

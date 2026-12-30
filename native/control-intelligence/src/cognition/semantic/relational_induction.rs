@@ -271,19 +271,19 @@ fn resume_fit(mut state:FitCursor,memory:u64,work:u64,cancel:&AtomicBool)->Resul
  if state.successful.is_empty(){return Ok(json!({"state":"no-fit-qualified-rule-in-bounded-search","workUsed":state.work_total,"candidateCount":state.seen.len(),"searchBounded":false,"generalizedRuleQualified":false,"heldEvaluationAccessed":false,"externalEffectsAuthorized":false}));}
  frozen_report(&state.fit,state.fit_lineage,state.successful,state.seen.len(),false)
 }
-pub(in crate::cognition) fn freeze_original(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
+pub fn freeze_original(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
  let(memory,work)=budget(q)?;let s=if q.get("checkpoint").is_some(){open_fit(q)?}else{if q["relationalSources"].as_array().is_none_or(|a|a.iter().any(|r|r["partition"]!="fit")){return Err("E_SCOPE: held source must remain unopened during relational construction".into());}start_resumable_fit(q,memory)?};resume_fit(s,memory,work,cancel)
 }
-pub(in crate::cognition) fn assess_original(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
+pub fn assess_original(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
  let(memory,work)=budget(q)?;let mut search=Search{work:0,requested:work,cancel,exhausted:false};if q.get("checkpoint").is_some(){let v=&q["checkpoint"];if q.get("relationalSources").is_some()||v["digest"]!=pin(&v["body"])?{return Err("E_INTEGRITY: exact native held cursor and no additional original source".into());}let state:HeldCursor=serde_json::from_value(v["body"].clone()).map_err(|e|e.to_string())?;if state.position>=state.candidates.len()||state.pending.as_ref().is_some_and(|p|p.case_index>=state.held.len())||state.held.is_empty(){return Err("E_INTEGRITY: exact held cursor extent".into());}return resume_held(state,&mut search,memory);}
  if q["relationalSources"].as_array().is_none_or(|a|a.iter().any(|r|r["partition"]!="held")){return Err("E_SCOPE: construction source may not reopen during frozen held assessment".into());}let(fit,held)=source_cases(q,memory)?;if !fit.is_empty(){return Err("E_SCOPE: construction source may not reopen during frozen held assessment".into());}assess_cases(&held,q,&q["frozen"],&mut search,memory)
 }
-pub(super) fn acquire(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
+pub fn acquire(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
  let(memory,work)=budget(q)?;let(fit,held)=source_cases(q,memory)?;let mut search=Search{work:0,requested:work,cancel,exhausted:false};let frozen=freeze_cases(&fit,q,&mut search)?;
  if frozen["state"]!="source-relational-hypotheses-frozen"{return Ok(frozen);}assess_cases(&held,q,&frozen["frozen"],&mut search,memory)
 }
-pub(in crate::cognition) fn predict_conditional(rule:&Rule,facts:&[Atom],query:&Atom,work:u64,cancel:&AtomicBool)->Result<Option<bool>,String>{Ok(predict_conditional_measured(rule,facts,query,work,cancel)?.0)}
-pub(in crate::cognition) fn predict_conditional_measured(rule:&Rule,facts:&[Atom],query:&Atom,work:u64,cancel:&AtomicBool)->Result<(Option<bool>,u64),String>{
+pub fn predict_conditional(rule:&Rule,facts:&[Atom],query:&Atom,work:u64,cancel:&AtomicBool)->Result<Option<bool>,String>{Ok(predict_conditional_measured(rule,facts,query,work,cancel)?.0)}
+pub fn predict_conditional_measured(rule:&Rule,facts:&[Atom],query:&Atom,work:u64,cancel:&AtomicBool)->Result<(Option<bool>,u64),String>{
  super::reason::validate_rule(rule)?;if rule.epistemic!=Epistemic::Hypothesis||rule.conclusion.negative{return Err("E_SCOPE: exact source-qualified conditional relation mechanism required".into());}query.validate(true)?;for a in facts{a.validate(true)?;}
  let mut input=facts.to_vec();input.sort_by_key(Atom::key);input.dedup();let target=Atom{negative:false,..query.clone()};if input.iter().any(|a|a==&target||a==&target.opposite()){return Err("E_SCOPE: current original outcome also supplied as a predictive premise".into());}
  let candidate=Candidate{head:rule.conclusion.clone(),body:rule.premises.clone(),seed_root:String::new()};let case=Case{root:String::new(),pin:String::new(),id:String::new(),facts:input,outcome:target,expected:false};let mut search=Search{work:0,requested:work,cancel,exhausted:false};let result=matches(&candidate,&case,&mut search)?;Ok((result,search.work))
@@ -291,4 +291,4 @@ pub(in crate::cognition) fn predict_conditional_measured(rule:&Rule,facts:&[Atom
 
 /// Same normalized input identity is used by construction, blind
 /// assessment and later independent source transfer.
-pub(in crate::cognition) fn original_relational_input_pin(facts:&[Atom])->Result<String,String>{let mut a=facts.to_vec();a.sort_by_key(Atom::key);a.dedup();pin(&json!(a))}
+pub fn original_relational_input_pin(facts:&[Atom])->Result<String,String>{let mut a=facts.to_vec();a.sort_by_key(Atom::key);a.dedup();pin(&json!(a))}

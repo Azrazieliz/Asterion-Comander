@@ -8,7 +8,7 @@ use std::sync::atomic::{AtomicBool,Ordering};
 type R<T>=Result<T,String>;
 fn stopped(c:&AtomicBool)->R<()>{if c.load(Ordering::Acquire){Err("E_CANCELLED: native static source objective graph".into())}else{Ok(())}}
 fn stop_budget(work:&mut u64,n:u64)->bool{if *work<n{return false;}*work-=n;true}
-pub(in crate::cognition) fn actual_effects(source:&Value)->Vec<&'static str>{
+pub fn actual_effects(source:&Value)->Vec<&'static str>{
  let mut effects=vec![];
  for(k,effect)in [("observedScalarReads","observed-local-scalar-read"),("observedScalarWrites","observed-local-scalar-write"),("observedBackwardBranches","observed-local-backward-control-transfer"),("actualLocalFrameEventWitnesses","observed-local-frame-dataflow")]{
   if source[k].as_u64().unwrap_or(0)>0{effects.push(effect);}
@@ -25,7 +25,7 @@ fn reconstruct(g:&Graph,parents:&BTreeMap<String,(String,String)>,from:&str,to:&
  }
  reversed.reverse();Some(reversed)
 }
-pub(in crate::cognition) fn evidence_with_grant(report:&Value,root:&str,objective:&str,grant:&Value,current_semantic:bool,c:&AtomicBool)->R<Value>{
+pub fn evidence_with_grant(report:&Value,root:&str,objective:&str,grant:&Value,current_semantic:bool,c:&AtomicBool)->R<Value>{
  stopped(c)?;if objective.trim().is_empty(){return Ok(Value::Null);}
  let memory=grant["memoryBytes"].as_u64().unwrap_or(64<<20);let work=grant["work"].as_u64().unwrap_or(50000);
  let mut g=Graph{resource:Some(GraphBudget{remaining_work:work/3,remaining_bytes:memory/3,..GraphBudget::default()}),..Graph::default()};

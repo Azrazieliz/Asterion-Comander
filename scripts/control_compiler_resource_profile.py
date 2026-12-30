@@ -112,10 +112,20 @@ def owned_partition_profiles(source_root):
     # now owns it in a separate rlib, so do not size the parent twice.
     voice=set((source/"voice").rglob("*.rs"))
     voice.update((root/"native/control-voice-core/src").rglob("*.rs"))
+    # Explicit canonical ownership: files kept in the source tree are not
+    # additionally compiled by the ordinary root.
+    execution=set(p for directory in (cognition/"language",cognition/"planning",cognition/"binary_compatibility",cognition/"binary_reconstruction",cognition/"binary_flow")
+                  for p in directory.rglob("*.rs") if p.is_file())
+    execution.update(p for p in (cognition/(n+".rs") for n in ("language","planning","binary_compatibility","binary_objective","binary_flow","binary_goal_graph","binary_wasm","binary_reconstruction","upgrade_failure_revision","source_operator_corpus","contract_source","contract_schema","contract_schema_value","source_native_goal_role_relevance","source_operator_projections","source_revision_operator_projections")) if p.is_file())
+    execution.update(p for p in (cognition/"semantic"/(n+".rs") for n in ("learning","causal","relational_induction","context_template","relational_context_identity","conditional_formula","rule_program","rule_raw_match","rule_query_results")) if p.is_file())
+    execution.update((root/"native/control-cognitive-execution-core/src").rglob("*.rs"))
+    engineering.update(p for p in (cognition/(n+".rs") for n in ("science","feature_learning","protocol_learning")) if p.is_file())
+    engineering.update(p for p in cognition.glob("science_*.rs") if p.is_file())
     memory=available_memory()
     cpus=available_cpus()
     return {name:profile(root,memory,cpus,files) for name,files in (
-        ("control-intelligence",all_files-engineering-semantic-voice),
+        ("control-intelligence",all_files-engineering-semantic-voice-execution),
+        ("control-cognitive-execution-core",execution),
         ("control-engineering-core",engineering),
         ("control-semantic-core",semantic),
         ("control-voice-core",voice))}

@@ -12,26 +12,26 @@ use std::sync::atomic::{AtomicBool,Ordering};
 fn digest(domain:&str,v:&Value)->Result<String,String>{asterion_store::operative::digest(domain,v).map_err(|e|e.to_string())}
 #[derive(Clone,Copy,Debug,Serialize,Deserialize,PartialEq,Eq,PartialOrd,Ord)]
 #[serde(rename_all="kebab-case")]
-pub(in crate::cognition) enum RoleType{Entity,Concept,Description,Literal,Variable,Group,Event,Structure,Proposition}
+pub enum RoleType{Entity,Concept,Description,Literal,Variable,Group,Event,Structure,Proposition}
 #[derive(Clone,Serialize,Deserialize)]
-pub(in crate::cognition) struct Occurrence{
+pub struct Occurrence{
  pub expression:String,pub atom_ordinal:Option<usize>,pub value_path:Vec<String>,pub original_value:Value,pub role:String,pub term_identity:String,
  pub mode:String,pub original_span:Option<[u64;2]>,pub whole_scoped_operand:bool,pub source_qualification:Qualification,
 }
 #[derive(Clone,Serialize,Deserialize)]
-pub(in crate::cognition) struct Slot{pub identity:String,pub role_type:RoleType,pub occurrences:Vec<Occurrence>,pub original_term:Value,pub exact_executable_role:bool}
+pub struct Slot{pub identity:String,pub role_type:RoleType,pub occurrences:Vec<Occurrence>,pub original_term:Value,pub exact_executable_role:bool}
 #[derive(Clone,Serialize,Deserialize)]
-pub(in crate::cognition) struct Template{
+pub struct Template{
  pub root:String,pub original_force:Option<SpeechForce>,pub original_act:Option<String>,pub source_pins:BTreeSet<String>,pub original_topology:Vec<Value>,pub original_atoms:Vec<Atom>,pub slots:BTreeMap<String,Slot>,pub native_read_only_projection_possible:bool,
 }
 #[derive(Clone,Serialize,Deserialize)]
-pub(in crate::cognition) struct Builder{pub template:Template,pending:Vec<String>,seen:BTreeSet<String>}
+pub struct Builder{pub template:Template,pending:Vec<String>,seen:BTreeSet<String>}
 #[derive(Clone,Serialize,Deserialize)]
-pub(in crate::cognition) struct Replacement{
+pub struct Replacement{
  pub role_type:RoleType,pub value:Value,pub scoped_operand:Option<Value>,pub lexical_identity:Value,pub actual_source_operand_receipt:Value,
 }
 #[derive(Clone,Serialize,Deserialize)]
-pub(in crate::cognition) struct Projection{
+pub struct Projection{
  pub original_root:String,pub slot_identity:String,pub original_force:Option<SpeechForce>,pub source_pins:BTreeSet<String>,pub original_topology:Vec<Value>,pub original_atoms:Vec<Atom>,pub transformed_atoms:Vec<Atom>,pub native_read_only_atoms:Option<Vec<Atom>>,pub exact_role_changes:Vec<Value>,pub replacement:Replacement,
 }
 fn term_value(kind:&TermKind)->(RoleType,Value){match kind{
@@ -48,14 +48,14 @@ fn put_slot(t:&mut Template,kind:RoleType,term:&Value,occurrence:Occurrence,qual
  slot.exact_executable_role&=executable;slot.occurrences.push(occurrence);Ok(())
 }
 impl Builder{
- pub(in crate::cognition) fn start(graph:&MeaningGraph,root:&str)->Result<Self,String>{
+ pub fn start(graph:&MeaningGraph,root:&str)->Result<Self,String>{
   let node=graph.expressions.get(root).ok_or("E_SOURCE: prior semantic template expression absent")?;let (force,act)=if let Expression::Speech{force,original_act,..}=&node.expression{(Some(*force),Some(original_act.clone()))}else{(None,None)};
   let native=node.scope.mode==ScopeMode::NativeContext&&matches!(force,Some(SpeechForce::Assert|SpeechForce::Question|SpeechForce::Explain|SpeechForce::Count|SpeechForce::Alternative));
   Ok(Self{template:Template{root:root.into(),original_force:force,original_act:act,source_pins:BTreeSet::new(),original_topology:vec![],original_atoms:vec![],slots:BTreeMap::new(),native_read_only_projection_possible:native},pending:vec![root.into()],seen:BTreeSet::new()})
  }
- pub(in crate::cognition) fn complete(&self)->bool{self.pending.is_empty()}
- pub(in crate::cognition) fn finish(self,graph:&MeaningGraph)->Result<Template,String>{if !self.complete(){return Err("E_CONTINUATION: original typed role template incomplete".into());}let mut t=self.template;if t.native_read_only_projection_possible&&graph.native_atoms(&t.root).as_ref()!=Some(&t.original_atoms){t.native_read_only_projection_possible=false;}Ok(t)}
- pub(in crate::cognition) fn step(&mut self,graph:&MeaningGraph,c:&AtomicBool)->Result<(),String>{
+ pub fn complete(&self)->bool{self.pending.is_empty()}
+ pub fn finish(self,graph:&MeaningGraph)->Result<Template,String>{if !self.complete(){return Err("E_CONTINUATION: original typed role template incomplete".into());}let mut t=self.template;if t.native_read_only_projection_possible&&graph.native_atoms(&t.root).as_ref()!=Some(&t.original_atoms){t.native_read_only_projection_possible=false;}Ok(t)}
+ pub fn step(&mut self,graph:&MeaningGraph,c:&AtomicBool)->Result<(),String>{
   if c.load(Ordering::Acquire){return Err("E_CANCELLED: native semantic context template".into());}let Some(id)=self.pending.pop()else{return Ok(());};if !self.seen.insert(id.clone()){return Ok(());}let node=graph.expressions.get(&id).ok_or("E_CONTINUATION: original template expression removed")?;let t=&mut self.template;t.source_pins.extend(node.source_pins.iter().cloned());
   t.original_topology.push(json!({"expressionIdentity":id,"originalExpression":node.expression,"originalContextScope":node.scope,"actualSourceQualification":node.qualification,"actualOriginalSourcePins":node.source_pins}));
   if node.scope.mode!=ScopeMode::NativeContext||matches!(node.qualification,Qualification::SourceAttributed|Qualification::Hypothetical|Qualification::Desired|Qualification::Unresolved|Qualification::CompetingInterpretation){t.native_read_only_projection_possible=false;}
@@ -130,11 +130,11 @@ fn replace_occurrence(row:&mut Value,occurrence:&Occurrence,value:&Value,replace
 fn replace_path(value:&mut Value,path:&[String],old:&Value,replacement:&Value)->bool{
  let mut current=value;for key in path{let next=if current.is_array(){key.parse::<usize>().ok().and_then(|i|current.get_mut(i))}else{current.get_mut(key.as_str())};let Some(next)=next else{return false;};current=next;}if *current!=*old{return false;}*current=replacement.clone();true
 }
-pub(in crate::cognition) fn types_compatible(slot:RoleType,replacement:RoleType)->bool{
+pub fn types_compatible(slot:RoleType,replacement:RoleType)->bool{
  slot==replacement||slot==RoleType::Variable&&matches!(replacement,RoleType::Entity|RoleType::Literal|RoleType::Concept|RoleType::Description|RoleType::Group)||replacement==RoleType::Variable&&matches!(slot,RoleType::Entity|RoleType::Literal|RoleType::Description|RoleType::Concept|RoleType::Group)||matches!((slot,replacement),(RoleType::Concept,RoleType::Description)|(RoleType::Description,RoleType::Concept))
 }
 impl Template{
- pub(in crate::cognition) fn apply(&self,slot_id:&str,replacement:&Replacement)->Result<Option<Projection>,String>{
+ pub fn apply(&self,slot_id:&str,replacement:&Replacement)->Result<Option<Projection>,String>{
   let Some(slot)=self.slots.get(slot_id)else{return Ok(None);};if !types_compatible(slot.role_type,replacement.role_type){return Ok(None);}let mut rows=self.original_atoms.iter().map(|a|serde_json::to_value(a).map_err(|e|e.to_string())).collect::<Result<Vec<_>,_>>()?;
   let mut executable=self.native_read_only_projection_possible&&slot.exact_executable_role;let mut changes=vec![];
   for occurrence in &slot.occurrences{
@@ -156,7 +156,7 @@ impl Template{
 /// Replay a desired-role *proposal* independently of executable query
 /// authority. Exact native goal atoms, role occurrences and topology must
 /// survive; no change to the previously admitted goal or world is implied.
-pub(in crate::cognition) fn replay_desired_role(graph:&MeaningGraph,root:&str,slot:&str,replacement:&Replacement,expected:&[Atom],work:&mut u64,c:&AtomicBool)->Result<Option<Projection>,String>{
+pub fn replay_desired_role(graph:&MeaningGraph,root:&str,slot:&str,replacement:&Replacement,expected:&[Atom],work:&mut u64,c:&AtomicBool)->Result<Option<Projection>,String>{
  let Some(node)=graph.expressions.get(root)else{return Ok(None);};if node.scope.mode!=ScopeMode::Desired||!matches!(&node.expression,Expression::Speech{force:SpeechForce::Plan|SpeechForce::Goal,..}){return Ok(None);}
  let mut b=Builder::start(graph,root)?;while !b.complete(){if *work==0{return Ok(None);}*work-=1;b.step(graph,c)?;}
  let t=b.finish(graph)?;let mut original=t.original_atoms.iter().map(Atom::key).collect::<Vec<_>>();let mut wanted=expected.iter().map(Atom::key).collect::<Vec<_>>();original.sort();wanted.sort();if original!=wanted{return Ok(None);}
@@ -167,7 +167,7 @@ pub(in crate::cognition) fn replay_desired_role(graph:&MeaningGraph,root:&str,sl
 impl Projection{
  /// Exact source-template replay before an executable read-only meaning
  /// can be used after continuation or a later explicit owner choice.
- pub(in crate::cognition) fn revalidate_native(&self,graph:&MeaningGraph)->Result<bool,String>{
+ pub fn revalidate_native(&self,graph:&MeaningGraph)->Result<bool,String>{
   let Some(expected)=self.native_read_only_atoms.as_ref()else{return Ok(false);};if graph.native_atoms(&self.original_root).as_ref()!=Some(&self.original_atoms)||!self.source_pins.iter().all(|p|graph.sources.contains_key(p)){return Ok(false);}
   let Some(root)=graph.expressions.get(&self.original_root)else{return Ok(false);};if !matches!(&root.expression,Expression::Speech{force,..}if Some(*force)==self.original_force){return Ok(false);}
   for row in &self.original_topology{let Some(id)=row["expressionIdentity"].as_str()else{return Ok(false);};let Some(n)=graph.expressions.get(id)else{return Ok(false);};if row["originalExpression"]!=json!(n.expression)||row["originalContextScope"]!=json!(n.scope)||row["actualSourceQualification"]!=json!(n.qualification)||n.scope.mode!=ScopeMode::NativeContext{return Ok(false);}match &n.expression{Expression::Speech{..}|Expression::Atom{..}|Expression::All{..}=>{},Expression::QueryScope{class_constraints,excluded_binding,..}if class_constraints.is_empty()&&excluded_binding.is_none()=>{},_=>return Ok(false)}}

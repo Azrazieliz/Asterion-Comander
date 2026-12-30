@@ -93,7 +93,7 @@ def control_build_command(triple, env):
     flags = ["--offline"] if env.get("CARGO_NET_OFFLINE") == "true" else []
     partitions=json.loads(env.get("CONTROL_NATIVE_COMPILER_PARTITIONS","{}"))
     overrides=[]
-    for name in ("control-intelligence","control-engineering-core","control-semantic-core","control-voice-core"):
+    for name in ("control-intelligence","control-engineering-core","control-cognitive-execution-core","control-semantic-core","control-voice-core"):
         if name in partitions:
             units=int(partitions[name]["codegenUnits"])
             if units<1:raise ValueError("Invalid owned compiler partition count")

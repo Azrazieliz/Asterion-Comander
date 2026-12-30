@@ -4,8 +4,8 @@
 use serde_json::{json,Value};
 use std::{collections::{BTreeMap,BTreeSet},sync::atomic::{AtomicBool,Ordering}};
 const MASK:i64=0xffff_ffff;
-mod loop_machine;
-pub(crate) mod closed_tail_graph;
+#[path="binary_reconstruction/loop_machine.rs"] mod loop_machine;
+#[path="binary_reconstruction/closed_tail_graph.rs"] pub(crate) mod closed_tail_graph;
 #[derive(Clone,Copy,Debug)]enum Op{Add,Sub,And,Or,Xor}
 #[derive(Clone,Copy,Debug)]enum Shift{Left,Right,Arithmetic,Rotate}
 #[derive(Clone,Copy,Debug)]enum Operand{Imm(u32),Reg(u8,Shift,u8,bool)}

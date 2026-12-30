@@ -39,8 +39,10 @@ fn main() {
     let perception=root.join("native/control-perception-core");
     let engineering=root.join("native/control-engineering-core");
     let semantic=root.join("native/control-semantic-core");
+    let execution=root.join("native/control-cognitive-execution-core");
     collect_owned_inputs(&voice.join("src"),&mut paths);paths.push(voice.join("Cargo.toml"));paths.push(voice.join("build.rs"));
     collect_owned_inputs(&semantic.join("src"),&mut paths);paths.push(semantic.join("Cargo.toml"));
+    collect_owned_inputs(&execution.join("src"),&mut paths);paths.push(execution.join("Cargo.toml"));
     collect_owned_inputs(&engineering.join("src"),&mut paths);
     paths.push(engineering.join("Cargo.toml"));paths.push(engineering.join("build.rs"));
     let python_syntax=root.join("native/control-python-syntax");
@@ -72,6 +74,7 @@ fn main() {
     println!("cargo:rerun-if-changed={}",voice.join("src").display());
     println!("cargo:rerun-if-changed={}",compiler.join("src").display());
     println!("cargo:rerun-if-changed={}",perception.join("src").display());
+    println!("cargo:rerun-if-changed={}",execution.join("src").display());
     println!("cargo:rerun-if-changed={}",python_syntax.join("src").display());
     for owned in [&manifest,&language]{for directory in ["src","assets"]{println!("cargo:rerun-if-changed={}",owned.join(directory).display());}}
     let input_hash=format!("{:x}",hasher.finalize());

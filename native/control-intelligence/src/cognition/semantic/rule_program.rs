@@ -31,11 +31,11 @@ fn matching(value:Value,p:Value)->Value{json!({"op":"match","value":value,"patte
 /// Program input is exact canonical grounded atoms (facts, query). Callers
 /// must admit original atom source and verify groundness before execution.
 /// The query polarity is the rule conclusion polarity, not an outcome label.
-pub(in crate::cognition) fn compile_rule(rule:&Rule)->Result<Value,String>{compile_rule_version(rule,3)}
+pub fn compile_rule(rule:&Rule)->Result<Value,String>{compile_rule_version(rule,3)}
 /// Return exact current grounded conditional conclusions, not world truth.
-pub(in crate::cognition) fn compile_query_results(rule:&Rule)->Result<Value,String>{query_results::compile(rule,false)}
+pub fn compile_query_results(rule:&Rule)->Result<Value,String>{query_results::compile(rule,false)}
 /// Return actual current rule-variable assignments with each ground proof.
-pub(in crate::cognition) fn compile_query_proof_bindings(rule:&Rule)->Result<Value,String>{query_results::compile(rule,true)}
+pub fn compile_query_proof_bindings(rule:&Rule)->Result<Value,String>{query_results::compile(rule,true)}
 /// Version one used canonical compare equality across premise rows, even
 /// though native semantic unification uses exact JSON-value identity.
 /// Existing source-qualified programs remain reopenable by exact digest;
@@ -66,12 +66,12 @@ pub(super) fn compile_rule_version(rule:&Rule,version:u8)->Result<Value,String>{
  let program=json!({"schema":"asterion.program/1","numericPolicy":"strict-reference-v1","functions":functions,"body":letv("query",json!({"op":"input","path":"/query"}),letv("facts",json!({"op":"input","path":"/facts"}),cmp("gt",json!({"op":"length","value":envs}),c(json!(0)))))});
  super::super::engineering::validate_owned_execution(&program)?;Ok(program)
 }
-pub(in crate::cognition) fn original_input(facts:&[Atom],query:&Atom)->Result<Value,String>{query.validate(true)?;for fact in facts{fact.validate(true)?;}Ok(json!({"facts":facts,"query":query}))}
+pub fn original_input(facts:&[Atom],query:&Atom)->Result<Value,String>{query.validate(true)?;for fact in facts{fact.validate(true)?;}Ok(json!({"facts":facts,"query":query}))}
 
 /// Reopen only an actual previously qualified program digest. A legacy
 /// program is not upgraded in place: a new exact-current candidate requires
 /// fresh evidence and remains a separate recoverable mechanism.
-pub(in crate::cognition) fn reopen_qualified_rule(rule:&Rule,digest:&str)->Result<Value,String>{
+pub fn reopen_qualified_rule(rule:&Rule,digest:&str)->Result<Value,String>{
  for version in [3,2,1]{let Ok(p)=compile_rule_version(rule,version)else{continue;};if asterion_store::operative::digest("control.inductive.relational.mechanism",&p).map_err(|e|e.to_string())?==digest{return Ok(p);}}
  Err("E_INTEGRITY: exact previously qualified relational source program changed".into())
 }

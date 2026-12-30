@@ -7,13 +7,13 @@ use std::sync::atomic::{AtomicBool,Ordering};
 use control_language_structure::{lexical_knowledge,interlingual_bank};
 type R<T>=Result<T,String>;
 #[derive(Clone)]struct Role{word:String,span:Value,kind:String,concepts:BTreeMap<String,Value>}
-pub(super) struct Matcher{roles:Vec<Role>,english:lexical_knowledge::Bank,foreign:interlingual_bank::Bank,cached:BTreeMap<String,BTreeMap<String,Value>>,cache_bytes:u64,cache_memory:u64,remaining:u64,initial:u64,source_sha:String,language:String,structure_revision:String,contract_sha:String,deferred:bool}
+pub struct Matcher{roles:Vec<Role>,english:lexical_knowledge::Bank,foreign:interlingual_bank::Bank,cached:BTreeMap<String,BTreeMap<String,Value>>,cache_bytes:u64,cache_memory:u64,remaining:u64,initial:u64,source_sha:String,language:String,structure_revision:String,contract_sha:String,deferred:bool}
 fn stopped(c:&AtomicBool)->R<()>{if c.load(Ordering::Acquire){Err("E_CANCELLED: native service objective concept acquisition".into())}else{Ok(())}}
 fn span(v:&Value,text:&str)->Option<(usize,usize)>{let a=usize::try_from(v[0].as_u64()?).ok()?;let b=usize::try_from(v[1].as_u64()?).ok()?;(a<b&&text.get(a..b).is_some()).then_some((a,b))}
 fn pos(v:&Value)->Option<(&'static str,&'static str)>{match v.as_str()?{"NOUN"|"PROPN"=>Some(("n","NOUN")),"ADJ"=>Some(("a","ADJ")),"VERB"=>Some(("v","VERB")),_=>None}}
 impl Matcher{
- pub(super) fn acquire(text:&str,memory:u64,work:u64,c:&AtomicBool)->R<Option<Self>>{Self::acquire_roles(text,None,false,memory,work,c)}
- pub(super) fn acquire_scoped(text:&str,language:Option<&str>,memory:u64,work:u64,c:&AtomicBool)->R<Option<Self>>{Self::acquire_roles(text,language,true,memory,work,c)}
+ pub fn acquire(text:&str,memory:u64,work:u64,c:&AtomicBool)->R<Option<Self>>{Self::acquire_roles(text,None,false,memory,work,c)}
+ pub fn acquire_scoped(text:&str,language:Option<&str>,memory:u64,work:u64,c:&AtomicBool)->R<Option<Self>>{Self::acquire_roles(text,language,true,memory,work,c)}
  fn acquire_roles(text:&str,language_hint:Option<&str>,include_predicates:bool,memory:u64,work:u64,c:&AtomicBool)->R<Option<Self>>{
   stopped(c)?;let cost=text.chars().count()as u64*4+32;if cost>work||memory<16<<20{return Ok(None);}
   let native_minimum=control_language_structure::language_id_runtime::minimum_memory()?;let identifier_memory=if include_predicates&&native_minimum<=memory/2{(memory/4).max(native_minimum)}else{memory/4};let fallback=language_hint.filter(|v|matches!(*v,"en"|"fr"|"de"|"ja")).unwrap_or("en");let language=match control_language_structure::language_id_runtime::identify(text,identifier_memory){Ok(value)=>value["language"].as_str().filter(|v|matches!(*v,"en"|"fr"|"de"|"ja")&&value["relativeSourceEvidenceQualified"]==true&&value["sourceEvidenceQualified"]==true).unwrap_or(fallback).to_owned(),Err(e)if e.starts_with("E_RESOURCE")=>fallback.into(),Err(e)=>return Err(e)};
@@ -49,15 +49,15 @@ impl Matcher{
   let structure_revision=model.revision.clone();let contract_sha=asterion_store::persistence::hash(contract.to_string().as_bytes());
   Ok(Some(Self{roles,english,foreign,cached:BTreeMap::new(),cache_bytes:0,cache_memory:memory/8,remaining,initial:work,source_sha:asterion_store::persistence::hash(text.as_bytes()),language,structure_revision,contract_sha,deferred}))
  }
- pub(super) fn used(&self)->u64{self.initial.saturating_sub(self.remaining)}
- pub(super) fn deferred(&self)->bool{self.deferred}
- pub(super) fn field(&mut self,label:&str,hint:&str,c:&AtomicBool)->R<Option<Value>>{self.field_language(label,hint,"en",false,c)}
- pub(super) fn field_for_language(&mut self,label:&str,hint:&str,language:&str,c:&AtomicBool)->R<Option<Value>>{self.field_language(label,hint,language,true,c)}
+ pub fn used(&self)->u64{self.initial.saturating_sub(self.remaining)}
+ pub fn deferred(&self)->bool{self.deferred}
+ pub fn field(&mut self,label:&str,hint:&str,c:&AtomicBool)->R<Option<Value>>{self.field_language(label,hint,"en",false,c)}
+ pub fn field_for_language(&mut self,label:&str,hint:&str,language:&str,c:&AtomicBool)->R<Option<Value>>{self.field_language(label,hint,language,true,c)}
  /// Ground lexical evidence against actual source roles, not an anonymous
  /// bag of description words. Distinct predicate/subject/object occurrences
  /// retain their own source spans even when they share the same spelling.
  /// This produces a conditional source alignment, never an identity proof.
- pub(super) fn attributed_clause(&mut self,body:&Value,c:&AtomicBool)->R<Option<Value>>{
+ pub fn attributed_clause(&mut self,body:&Value,c:&AtomicBool)->R<Option<Value>>{
   if body["schema"]!="asterion.control.original-attributed-clause-meaning/1"||body["conditionalOrModalScopeNotFlattened"]!=true{return Ok(None);}let lang=body["actualSourceLanguage"].as_str().unwrap_or("en");let predicate=body["actualOriginalPredicateSurface"].as_str().unwrap_or("");let args=body["actualOriginalRoleWitnesses"].as_array().cloned().unwrap_or_default();let hint=args.iter().filter_map(|r|r["actualOriginalRolePhrase"].as_str()).collect::<Vec<_>>().join(" ");let Some(mut evidence)=self.field_for_language(predicate,&hint,lang,c)?else{return Ok(None);};
   let mut source_roles=BTreeMap::<String,Vec<Value>>::new();for term in super::contract_source::tokens(predicate){source_roles.entry(term).or_default().push(json!({"actualOriginalSourceStructuralRole":"predicate","actualOriginalSourceRoleSpan":body["actualOriginalPredicateSpan"],"actualOriginalSourceRoleText":predicate}));}for row in args{let Some(label)=row["role"].as_str()else{continue;};let Some(phrase)=row["actualOriginalRolePhrase"].as_str()else{continue;};for term in super::contract_source::tokens(phrase){let role=json!({"actualOriginalSourceStructuralRole":label,"actualOriginalSourceRoleSpan":row["actualOriginalRoleHeadSpan"],"actualOriginalSourceRoleText":phrase,"actualOriginalSourceRoleCoveredTokenSpans":row["actualOriginalRoleTokenSpans"],"actualEmbeddedSourceClause":row["actualEmbeddedClauseRole"]});let values=source_roles.entry(term).or_default();if !values.contains(&role){values.push(role);}}}
   let mut aligned=BTreeSet::<String>::new();let mut unique=BTreeSet::<String>::new();let mut ambiguous=0usize;let mut unsupported=0usize;let compatible=|goal:&str,source:&str|{let goal=goal.split(':').next().unwrap_or("");let source=source.split(':').next().unwrap_or("");goal==source||matches!((goal,source),("object","obj")|("subject","nsubj")|("nsubj","subject")|("obj","object"))};if let Some(rows)=evidence["actualOriginalRoleMeaningCandidates"].as_array_mut(){for witness in rows{stopped(c)?;let term=witness["actualOriginalServiceFieldLabelTerm"].as_str().unwrap_or("");let goal=witness["actualOriginalGoalRole"].as_str().unwrap_or("");let alternatives=source_roles.get(term).cloned().unwrap_or_default();let matching=alternatives.iter().filter(|r|r["actualOriginalSourceStructuralRole"].as_str().is_some_and(|role|compatible(goal,role))).cloned().collect::<Vec<_>>();if alternatives.is_empty(){unsupported+=1;}if alternatives.len()>1{ambiguous+=1;}if !matching.is_empty(){aligned.insert(witness["actualOriginalGoalRoleSpan"].to_string());}if matching.len()==1&&alternatives.len()==1&&witness["unambiguousOriginalLexicalConceptAgreement"]==true{unique.insert(witness["actualOriginalGoalRoleSpan"].to_string());}witness["actualMatchedOriginalSourceRoleAlternatives"]=json!(alternatives);witness["actualStructurallyAlignedSourceRoleAlternatives"]=json!(matching);witness["actualSourceArgumentIdentityNotEstablishedByLexicalAlignment"]=json!(true);}}

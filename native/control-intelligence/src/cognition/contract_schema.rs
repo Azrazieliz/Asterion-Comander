@@ -5,7 +5,7 @@
 use serde_json::{json,Value};
 use std::{collections::{BTreeMap,BTreeSet},sync::atomic::{AtomicBool,Ordering}};
 #[path="contract_schema_value.rs"]mod source_value;
-pub(super) fn matches_declared_value(document:&Value,schema:&Value,value:&Value,work:&mut u64,c:&AtomicBool)->Result<Option<bool>,String>{source_value::validate(document,schema,value,work,c)}
+pub fn matches_declared_value(document:&Value,schema:&Value,value:&Value,work:&mut u64,c:&AtomicBool)->Result<Option<bool>,String>{source_value::validate(document,schema,value,work,c)}
 type R<T>=Result<T,String>;
 #[derive(Clone,Default)]struct Shape{
  kind:Option<String>,nullable:bool,fields:BTreeMap<String,Shape>,required:BTreeSet<String>,items:Option<Box<Shape>>,
@@ -104,7 +104,7 @@ fn view(s:&Shape,_depth:usize)->Value{
   }
  }}output.pop().unwrap_or_default()
 }
-#[derive(Clone)]pub(super) struct Projection{pub path:String,pub input_kind:String,pub output_kind:String,pub body:Value,pub refs:BTreeSet<String>,pub declared_shape:Value}
+#[derive(Clone)]pub struct Projection{pub path:String,pub input_kind:String,pub output_kind:String,pub body:Value,pub refs:BTreeSet<String>,pub declared_shape:Value}
 fn scalar(kind:&str)->bool{matches!(kind,"string"|"integer"|"number"|"boolean")}
 fn array_items(s:&Shape,path:&str,out:&mut Vec<(String,Shape)>,budget:&mut SchemaBudget,c:&AtomicBool)->R<()>{
  let mut stack=vec![(s,path.to_owned())];while let Some((node,path))=stack.pop(){cancel(c)?;if !budget.reserve(1,path.len()as u64+32){return Err("E_RESOURCE: original declared array item projection continuation required".into());}if node.nullable||node.contradictory{continue;}if let Some(k)=node.kind.as_deref(){if scalar(k)&&!path.is_empty(){if !budget.reserve(1,shape_extent(node)){return Err("E_RESOURCE: original declared array field retention".into());}out.push((path,node.clone()));}else if k=="object"{for(name,child)in node.fields.iter().rev(){if node.required.contains(name){stack.push((child,format!("{path}/{}",escape(name))));}}}}}Ok(())
@@ -119,12 +119,12 @@ fn projections(s:&Shape,path:&str,out:&mut Vec<Projection>,budget:&mut SchemaBud
  else if kind=="array"{if let Some(item)=&node.items{let mut fields=vec![];array_items(item,"",&mut fields,budget,c)?;for(field,child)in fields{if !budget.reserve(1,shape_extent(&child).saturating_mul(2)){return Err("E_RESOURCE: exact declared array projection extent".into());}let mut refs=inherited.clone();refs.extend(child.refs.iter().cloned());out.push(Projection{path:path.clone(),input_kind:"array".into(),output_kind:"array".into(),body:json!({"op":"map","value":{"op":"input","path":path},"itemName":"declared_item","indexName":"declared_index","body":{"op":"get","value":{"op":"var","name":"declared_item"},"path":field}}),refs,declared_shape:json!({"kind":"array","items":view(&child,0),"actualItemProjectionPath":field})});}}}
  }Ok(())
 }
-pub(super) fn declared_response_projections(doc:&Value,schema:&Value,grant:&Value,c:&AtomicBool)->R<(Vec<Projection>,u64,u64)>{let mut budget=SchemaBudget::new(grant);let s=derive(doc,schema,&mut budget,c)?;if budget.deferred>0{return Err("E_RESOURCE: original response schema acquisition incomplete under current grant".into());}let mut out=vec![];projections(&s,"",&mut out,&mut budget,c)?;Ok((out,budget.used,budget.retained))}
+pub fn declared_response_projections(doc:&Value,schema:&Value,grant:&Value,c:&AtomicBool)->R<(Vec<Projection>,u64,u64)>{let mut budget=SchemaBudget::new(grant);let s=derive(doc,schema,&mut budget,c)?;if budget.deferred>0{return Err("E_RESOURCE: original response schema acquisition incomplete under current grant".into());}let mut out=vec![];projections(&s,"",&mut out,&mut budget,c)?;Ok((out,budget.used,budget.retained))}
 /// The exact reviewed service response itself can be a declared structured
 /// role, including an array at the root of a composed original schema.
 /// Existing projection consumers retain their original nonempty-path API;
 /// the connector explicitly requests this additional original root role.
-pub(super) fn declared_response_projections_with_root(doc:&Value,schema:&Value,grant:&Value,c:&AtomicBool)->R<(Vec<Projection>,u64,u64)>{
+pub fn declared_response_projections_with_root(doc:&Value,schema:&Value,grant:&Value,c:&AtomicBool)->R<(Vec<Projection>,u64,u64)>{
  let mut budget=SchemaBudget::new(grant);let s=derive(doc,schema,&mut budget,c)?;if budget.deferred>0{return Err("E_RESOURCE: original response schema acquisition incomplete under current grant".into());}
  let mut out=vec![];
  if !s.nullable&&!s.contradictory&&s.complete{if let Some(kind)=s.kind.as_deref().filter(|v|matches!(*v,"object"|"array")){
@@ -134,14 +134,14 @@ pub(super) fn declared_response_projections_with_root(doc:&Value,schema:&Value,g
 }
 /// Obtain a scalar parameter kind from all admitted original conjunctive
 /// and alternative declarations, not the first literal type token.
-pub(super) fn declared_scalar_kind(doc:&Value,schema:&Value,grant:&Value,c:&AtomicBool)->R<(Option<String>,u64,u64)>{
+pub fn declared_scalar_kind(doc:&Value,schema:&Value,grant:&Value,c:&AtomicBool)->R<(Option<String>,u64,u64)>{
  let mut budget=SchemaBudget::new(grant);let shape=derive(doc,schema,&mut budget,c)?;
  if budget.deferred>0{return Err("E_RESOURCE: original declared parameter type unresolved under current grant".into());}
  let kind=if !shape.nullable&&!shape.contradictory&&shape.complete{shape.kind.filter(|k|scalar(k))}else{None};
  Ok((kind,budget.used,budget.retained))
 }
 fn declaration<'a>(doc:&'a Value,mut node:&'a Value,budget:&mut SchemaBudget,c:&AtomicBool)->R<Option<&'a Value>>{let mut seen=BTreeSet::new();while let Some(reference)=node["$ref"].as_str(){cancel(c)?;if !budget.reserve(1,reference.len()as u64+32){return Ok(None);}let Some(p)=reference.strip_prefix('#').filter(|p|p.starts_with('/'))else{return Ok(None);};if !seen.insert(p){return Ok(None);}let Some(next)=doc.pointer(p)else{return Ok(None);};node=next;}Ok(Some(node))}
-pub(super) fn inspect(q:&Value,c:&AtomicBool)->R<Value>{
+pub fn inspect(q:&Value,c:&AtomicBool)->R<Value>{
  let memory=q["grant"]["memoryBytes"].as_u64().unwrap_or(64<<20);let raw=q["originalContractJson"].as_str().filter(|v|!v.is_empty()).ok_or("E_INPUT: exact original service contract JSON")?;
  if (raw.len()as u64).saturating_mul(6)>memory{return Err("E_RESOURCE: original service contract bytes exceed current memory grant".into());}
  if q["originalContractSha256"].as_str()!=Some(hash(raw).as_str()){return Err("E_PROVENANCE: current original service contract bytes changed".into());}

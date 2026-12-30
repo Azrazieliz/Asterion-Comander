@@ -5,7 +5,7 @@
 use serde_json::{json,Value};
 use std::collections::{BTreeMap,BTreeSet};
 use std::sync::atomic::{AtomicBool,Ordering};
-mod fixed_point;
+#[path="binary_flow/fixed_point.rs"] mod fixed_point;
 
 #[derive(Clone,Copy,Debug,PartialEq,Eq)]
 enum Abstract { Unknown, Entry(u8,i64), Literal(u64), Address(u64) }

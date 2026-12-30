@@ -7,12 +7,12 @@ use std::collections::{BTreeMap,BTreeSet};
 use std::sync::atomic::{AtomicBool,Ordering};
 use super::engineering;
 #[path="source_operator_projections.rs"] mod projections;
-pub(super) type R<T>=Result<T,String>;
-pub(super) fn sha(s:&str)->String{asterion_store::persistence::hash(s.as_bytes())}
+pub type R<T>=Result<T,String>;
+pub fn sha(s:&str)->String{asterion_store::persistence::hash(s.as_bytes())}
 fn st<'a>(v:&'a Value,k:&str)->R<&'a str>{v[k].as_str().filter(|s|!s.is_empty()).ok_or_else(||format!("E_TYPE: operator source {k}"))}
-pub(super) fn esc(s:&str)->String{s.replace('~',"~0").replace('/',"~1")}
+pub fn esc(s:&str)->String{s.replace('~',"~0").replace('/',"~1")}
 fn upstream(row:&Value)->R<BTreeSet<&str>>{let Some(pins)=row.get("originalIndependentWitnessSha256s").filter(|p|!p.is_null())else{return Ok(BTreeSet::new())};let rows=pins.as_array().filter(|a|a.len()<=96).ok_or("E_SCOPE: original operator upstream witness extent")?;let mut result=BTreeSet::new();for p in rows{let p=p.as_str().filter(|p|p.len()==64&&p.bytes().all(|b|b.is_ascii_hexdigit())).ok_or("E_INTEGRITY: original operator upstream witness pin")?;if !result.insert(p){return Err("E_INTEGRITY: duplicate original operator upstream witness pin".into());}}Ok(result)}
-pub(super) fn stop(c:&AtomicBool)->R<()>{if c.load(Ordering::Acquire){Err("E_CANCELLED: original operator inventory".into())}else{Ok(())}}
+pub fn stop(c:&AtomicBool)->R<()>{if c.load(Ordering::Acquire){Err("E_CANCELLED: original operator inventory".into())}else{Ok(())}}
 fn paths(v:&Value,p:&str,out:&mut Vec<(String,Value,Value)>,d:u8,grant:&Value,c:&AtomicBool)->R<()>{
     stop(c)?;if d>16{return Ok(());}
     if v["schema"]=="asterion.program/1"{
@@ -27,7 +27,7 @@ fn paths(v:&Value,p:&str,out:&mut Vec<(String,Value,Value)>,d:u8,grant:&Value,c:
 }
 /// Collect only explicitly selected exact original source projections. An
 /// evaluation source or its identical body cannot secretly contribute code.
-pub(super) fn discover(q:&Value,c:&AtomicBool)->R<Vec<Value>>{
+pub fn discover(q:&Value,c:&AtomicBool)->R<Vec<Value>>{
     let eval:BTreeSet<_>=q["evaluationSourceIds"].as_array().into_iter().flatten().filter_map(Value::as_str).collect();
     let mut eval_hashes=BTreeSet::new();
     let mut available=BTreeMap::new();

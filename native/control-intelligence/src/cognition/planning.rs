@@ -309,24 +309,24 @@ fn transition_shape(t:&Transition)->Result<Value,String>{
     let delete=before.iter().filter(|a|!after.contains(a)).cloned().collect::<Vec<_>>();
     Ok(json!({"action":t.action,"preconditions":before,"add":add,"delete":delete}))
 }
-mod acquisition;
-mod causal_agenda;
-mod binding_agenda;
-mod parallel;
-mod regression;
+#[path="planning/acquisition.rs"] mod acquisition;
+#[path="planning/causal_agenda.rs"] mod causal_agenda;
+#[path="planning/binding_agenda.rs"] mod binding_agenda;
+#[path="planning/parallel.rs"] mod parallel;
+#[path="planning/regression.rs"] mod regression;
 // Internal contextual language acquisition only. The public planning
 // interface continues to require a grounded goal and cannot enter this mode.
-pub(crate) fn symbolic_requirements(q:&Value,cancel:&AtomicBool)->Result<Value,String>{regression::execute_symbolic(q,cancel)}
+pub fn symbolic_requirements(q:&Value,cancel:&AtomicBool)->Result<Value,String>{regression::execute_symbolic(q,cancel)}
 
 pub fn learn(q:&Value)->Result<Value,String>{acquisition::execute(q,&AtomicBool::new(false))}
 
 #[path="planning/source_projection.rs"] mod source_projection;
 #[path="planning/source_search.rs"] mod source_search;
-pub(in crate::cognition) fn project_source_world(base:&[Atom],rules:&[super::semantic::Rule],work:u64,memory:u64,cancel:&AtomicBool)->Result<(Option<Vec<Atom>>,u64),String>{
+pub fn project_source_world(base:&[Atom],rules:&[super::semantic::Rule],work:u64,memory:u64,cancel:&AtomicBool)->Result<(Option<Vec<Atom>>,u64),String>{
  let mut projection=source_projection::Projection::new(base.to_vec(),rules.to_vec())?;let result=projection.advance(work,memory,cancel)?;Ok((result,projection.work))
 }
-pub(in crate::cognition) fn direct_source_effects(base:&[Atom],world:&[Atom],op:&Operator,b:&Bindings)->Result<Option<(Vec<Atom>,Value,Vec<Atom>,Vec<Atom>)>,String>{source_projection::direct_transition(base,world,op,b)}
-pub(in crate::cognition) fn source_effects_hold(world:&[Atom],remove:&[Atom],add:&[Atom])->bool{source_projection::effects_hold(world,remove,add)}
+pub fn direct_source_effects(base:&[Atom],world:&[Atom],op:&Operator,b:&Bindings)->Result<Option<(Vec<Atom>,Value,Vec<Atom>,Vec<Atom>)>,String>{source_projection::direct_transition(base,world,op,b)}
+pub fn source_effects_hold(world:&[Atom],remove:&[Atom],add:&[Atom])->bool{source_projection::effects_hold(world,remove,add)}
 pub fn execute_cancelable(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
     if matches!(q["operation"].as_str(),Some("cognition.plan.search"|"cognition.plan.verify"))
         &&(q.get("sourceInitialFacts").is_some()||q.get("sourceRules").is_some()||q["checkpoint"]["schema"]==source_search::SCHEMA){

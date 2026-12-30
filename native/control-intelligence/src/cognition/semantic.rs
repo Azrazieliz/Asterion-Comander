@@ -1,14 +1,21 @@
 //! Native semantic working cognition over WP09 values. These are Control-specific
 //! working-state contracts, not another package format or source of authority.
 pub(crate) use control_semantic_core::{terms,reason,base_index,meaning_graph};
-mod learning;
-pub(in crate::cognition) mod context_template;
-mod causal;
+#[cfg(test)] mod learning;
+#[cfg(not(test))] pub(in crate::cognition) use control_cognitive_execution_core::cognition::semantic::learning;
+#[cfg(test)] pub(in crate::cognition) mod context_template;
+#[cfg(not(test))] pub(in crate::cognition) use control_cognitive_execution_core::cognition::semantic::context_template;
+#[cfg(test)] mod causal;
+#[cfg(not(test))] pub(in crate::cognition) use control_cognitive_execution_core::cognition::semantic::causal;
 mod hypothetical;
-mod relational_induction;
-pub(in crate::cognition) mod relational_context_identity;
-pub(in crate::cognition) mod conditional_formula;
-pub(in crate::cognition) mod rule_program;
+#[cfg(test)] mod relational_induction;
+#[cfg(not(test))] pub(in crate::cognition) use control_cognitive_execution_core::cognition::semantic::relational_induction;
+#[cfg(test)] pub(in crate::cognition) mod relational_context_identity;
+#[cfg(not(test))] pub(in crate::cognition) use control_cognitive_execution_core::cognition::semantic::relational_context_identity;
+#[cfg(test)] pub(in crate::cognition) mod conditional_formula;
+#[cfg(not(test))] pub(in crate::cognition) use control_cognitive_execution_core::cognition::semantic::conditional_formula;
+#[cfg(test)] pub(in crate::cognition) mod rule_program;
+#[cfg(not(test))] pub(in crate::cognition) use control_cognitive_execution_core::cognition::semantic::rule_program;
 pub(in crate::cognition) use relational_induction::{freeze_original as freeze_relational_hypotheses,assess_original as assess_relational_hypotheses,predict_conditional as predict_conditional_relational_hypothesis,predict_conditional_measured as predict_conditional_relational_hypothesis_measured,original_relational_input_pin};
 pub(crate) use base_index::BaseFactIndex;
 pub(crate) use learning::project_relation;

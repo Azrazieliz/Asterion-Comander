@@ -4,29 +4,29 @@
 //! Multiple sufficient branches never become multiple standalone certificates.
 use super::{Atom,Bindings,Fact,Interval,Rule,Epistemic,substitute_atom,unify_atom,variables,validate_rule};
 use serde_json::{json,Value};use std::collections::{BTreeMap,BTreeSet};use std::sync::atomic::{AtomicBool,Ordering};
-pub(in crate::cognition) const SCHEMA:&str="asterion.control.native-source-conditional-formula/1";
-pub(in crate::cognition) const OP:&str="source-grounded-disjunction-of-conjunctions";
+pub const SCHEMA:&str="asterion.control.native-source-conditional-formula/1";
+pub const OP:&str="source-grounded-disjunction-of-conjunctions";
 fn hash(v:&Value)->String{asterion_store::persistence::hash(v.to_string().as_bytes())}
 fn hex(s:&str)->bool{s.len()==64&&s.bytes().all(|c|c.is_ascii_hexdigit())}
 fn strings(v:&Value)->BTreeSet<String>{v.as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_owned).collect()}
-#[derive(Clone)]pub(in crate::cognition) struct Formula{pub clauses:Vec<Vec<Atom>>,pub conclusion:Atom,pub sources:Vec<String>}
-#[derive(Clone,Copy,PartialEq,Eq)]pub(in crate::cognition) enum Prediction{Known(bool),Unknown,Deferred}
-pub(in crate::cognition) struct Evaluation{pub prediction:Prediction,pub work:u64,pub proof:Value,pub validity:Vec<Interval>,pub supporting_indices:BTreeSet<usize>,pub opposing_indices:BTreeSet<usize>,pub missing:Vec<Atom>}
+#[derive(Clone)]pub struct Formula{pub clauses:Vec<Vec<Atom>>,pub conclusion:Atom,pub sources:Vec<String>}
+#[derive(Clone,Copy,PartialEq,Eq)]pub enum Prediction{Known(bool),Unknown,Deferred}
+pub struct Evaluation{pub prediction:Prediction,pub work:u64,pub proof:Value,pub validity:Vec<Interval>,pub supporting_indices:BTreeSet<usize>,pub opposing_indices:BTreeSet<usize>,pub missing:Vec<Atom>}
 impl Formula{
- pub(in crate::cognition) fn decode(v:&Value)->Option<Self>{
+ pub fn decode(v:&Value)->Option<Self>{
   if v["schema"]!=SCHEMA||v["operator"]!=OP||v["epistemic"]!="hypothesis"||v["externalEffectsAuthorized"]!=false||v["actualUnobservedConditionNotFalse"]!=true{return None;}
   let clauses:Vec<Vec<Atom>>=serde_json::from_value(v["alternativePremiseConjunctions"].clone()).ok()?;let conclusion:Atom=serde_json::from_value(v["conclusion"].clone()).ok()?;let sources:Vec<String>=serde_json::from_value(v["sources"].clone()).ok()?;
   if clauses.len()<2||conclusion.validate(false).is_err()||conclusion.negative||sources.is_empty()||sources.iter().any(String::is_empty)||sources.iter().collect::<BTreeSet<_>>().len()!=sources.len(){return None;}
   let roles=conclusion.arguments.iter().flat_map(variables).collect::<BTreeSet<_>>();let mut normalized=clauses.clone();for clause in &mut normalized{if clause.is_empty()||clause.iter().any(|a|a.validate(false).is_err()||a.arguments.iter().flat_map(variables).any(|p|!roles.contains(&p))||a==&conclusion||a==&conclusion.opposite()||clause.contains(&a.opposite())){return None;}clause.sort_by_key(Atom::key);clause.dedup();let rule=Rule{id:hash(&json!([clause,conclusion])),premises:clause.clone(),conclusion:conclusion.clone(),sources:sources.clone(),epistemic:Epistemic::Hypothesis};if validate_rule(&rule).is_err(){return None;}}
   normalized.sort_by_key(|r|r.iter().map(Atom::key).collect::<Vec<_>>());normalized.dedup();if normalized!=clauses{return None;}Some(Self{clauses,conclusion,sources})
  }
- pub(in crate::cognition) fn wire(&self)->Value{json!({"schema":SCHEMA,"operator":OP,"alternativePremiseConjunctions":self.clauses,"conclusion":self.conclusion,"sources":self.sources,"epistemic":"hypothesis","actualUnobservedConditionNotFalse":true,"externalEffectsAuthorized":false})}
- pub(in crate::cognition) fn artifact(&self)->String{hash(&json!([SCHEMA,OP,self.clauses,self.conclusion]))}
+ pub fn wire(&self)->Value{json!({"schema":SCHEMA,"operator":OP,"alternativePremiseConjunctions":self.clauses,"conclusion":self.conclusion,"sources":self.sources,"epistemic":"hypothesis","actualUnobservedConditionNotFalse":true,"externalEffectsAuthorized":false})}
+ pub fn artifact(&self)->String{hash(&json!([SCHEMA,OP,self.clauses,self.conclusion]))}
 }
 /// Accept the exact ordinary source-qualified whole-formula witness only.
 /// Reconstruct both fit and independent held comparison inventory; no
 /// historical value, memory relevance or source self-label qualifies it.
-pub(in crate::cognition) fn qualified_witness(w:&Value)->Option<Formula>{
+pub fn qualified_witness(w:&Value)->Option<Formula>{
  if w["kind"]!="native-ordinary-source-conditional-concept"||w["epistemicState"]!="independently-observed-source-bound-dialogue-rule"||w["independentQualificationEstablished"]!=true||w["externalEffectsAuthorized"]!=false||w["historicalValuesRetained"]!=false{return None;}
  let mut body=w.clone();let seal=body.as_object_mut()?.remove("witnessDigest")?;if seal!=hash(&body)||w["familyDigest"]!=hash(&w["typedFamily"]){return None;}
  let e=&w["originalEvidenceReceipt"];if !e["conditionalCandidateRule"].is_null()||e["actualExactOriginalConditionalFormulaReplayMatched"]!=true||e["actualOrdinaryScopedHistoryOnly"]!=true||e["actualSourceOutcomeNotCandidateSelfReport"]!=true||e["actualCurrentContextRequiresFreshBindingAndProof"]!=true||e["actualObservedHeldPositiveAndNegativeOutcomes"]!=true||e["actualOwnedProgramIndependentlyQualified"]!=false||e["conditionalMechanismNotSemanticTruth"]!=true||e["actualIndependentExternalEffectEstablished"]!=false{return None;}
@@ -55,7 +55,7 @@ fn join_windows(prior:&[Interval],rows:&[usize],validity:&[Interval],remaining:&
 /// validity scope. All premises of one sufficient branch must coexist;
 /// explicit negative requires one opposing condition in every alternative
 /// with a shared validity interval. Conflict never becomes negative proof.
-pub(in crate::cognition) fn evaluate(clauses:&[Vec<Atom>],head:&Atom,query:&Atom,facts:&[Atom],validity:Option<&[Interval]>,time:Option<i64>,maximum:u64,c:&AtomicBool)->Result<Evaluation,String>{
+pub fn evaluate(clauses:&[Vec<Atom>],head:&Atom,query:&Atom,facts:&[Atom],validity:Option<&[Interval]>,time:Option<i64>,maximum:u64,c:&AtomicBool)->Result<Evaluation,String>{
  let mut remaining=maximum;let mut binding=Bindings::new();if query.validate(true).is_err()||!unify_atom(head,query,&mut binding)?{return Ok(empty(Prediction::Unknown,0));}
  if validity.is_some_and(|v|v.len()!=facts.len()){return Err("E_INTEGRITY: formula source validity inventory".into());}let default;if let Some(v)=validity{default=v.to_vec();}else{default=vec![Interval::default();facts.len()];}let validity=&default;
  let mut index=BTreeMap::<String,Vec<usize>>::new();for(i,atom)in facts.iter().enumerate(){if remaining==0||c.load(Ordering::Acquire){return Ok(empty(Prediction::Deferred,maximum-remaining));}remaining-=1;if validity[i].contains(time)&&atom.validate(true).is_ok()&&atom!=query&&atom!=&query.opposite(){index.entry(atom.key()).or_default().push(i);}}
@@ -79,9 +79,9 @@ pub(in crate::cognition) fn evaluate(clauses:&[Vec<Atom>],head:&Atom,query:&Atom
 /// Enumerate possible current grounded conclusions from actual premise role
 /// bindings, not a remembered source entity catalogue. This is retrieval;
 /// callers still evaluate the complete formula on each candidate.
-pub(in crate::cognition) fn ground_queries(formula:&Formula,target:&Atom,facts:&[Atom],work:&mut u64,c:&AtomicBool)->Result<Vec<Atom>,String>{
+pub fn ground_queries(formula:&Formula,target:&Atom,facts:&[Atom],work:&mut u64,c:&AtomicBool)->Result<Vec<Atom>,String>{
  let mut initial=Bindings::new();if !unify_atom(&formula.conclusion,target,&mut initial)?{return Ok(vec![]);}if target.validate(true).is_ok(){return Ok(vec![target.clone()]);}
  let mut output=BTreeMap::<String,Atom>::new();for clause in &formula.clauses{let mut partial=vec![initial.clone()];for p in clause{let mut next=vec![];for b in partial{for fact in facts{if *work==0||c.load(Ordering::Acquire){return Ok(vec![]);}*work-=1;let mut current=b.clone();let mut matches=unify_atom(p,fact,&mut current)?;if !matches{current=b.clone();matches=unify_atom(&p.opposite(),fact,&mut current)?;}if matches{let b=current;let candidate=substitute_atom(target,&b)?;if candidate.validate(true).is_ok(){output.insert(candidate.key(),candidate);}else{next.push(b);}}}}if next.is_empty(){break;}partial=next;}}
  Ok(output.into_values().collect())
 }
-pub(in crate::cognition) fn evaluate_facts(formula:&Formula,query:&Atom,facts:&[&Fact],time:Option<i64>,work:u64,c:&AtomicBool)->Result<Evaluation,String>{let atoms=facts.iter().map(|f|f.atom.clone()).collect::<Vec<_>>();let intervals=facts.iter().map(|f|f.valid.clone()).collect::<Vec<_>>();evaluate(&formula.clauses,&formula.conclusion,query,&atoms,Some(&intervals),time,work,c)}
+pub fn evaluate_facts(formula:&Formula,query:&Atom,facts:&[&Fact],time:Option<i64>,work:u64,c:&AtomicBool)->Result<Evaluation,String>{let atoms=facts.iter().map(|f|f.atom.clone()).collect::<Vec<_>>();let intervals=facts.iter().map(|f|f.valid.clone()).collect::<Vec<_>>();evaluate(&formula.clauses,&formula.conclusion,query,&atoms,Some(&intervals),time,work,c)}

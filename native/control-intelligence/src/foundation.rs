@@ -3,7 +3,7 @@
 use asterion_store::{self as ast, operative::{Budget, Limits}};
 use serde_json::{json, Value};
 use std::{collections::BTreeMap, path::Path, sync::{Arc, Mutex, OnceLock, atomic::{AtomicBool, Ordering}}};
-pub const WP09_REVISION: &str = "0fdb60ae13975f1c1f4b2d9d5e711a82123082fe";
+pub use control_cognitive_execution_core::foundation::WP09_REVISION;
 pub const WP09_TREE: &str = "90f6bac78deae1861d5e96d285b9cf596e1a073e";
 struct Signal { stop:Arc<AtomicBool>, active:bool }
 type Signals = Mutex<BTreeMap<String, Signal>>;

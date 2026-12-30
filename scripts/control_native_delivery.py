@@ -34,7 +34,7 @@ def sha(path):
     with path.open("rb") as source:return hashlib.file_digest(source,"sha256").hexdigest()
 def source_inventory():
     paths=[p for p in (ROOT/"native/control-intelligence").rglob("*") if p.is_file() and "target" not in p.relative_to(ROOT/"native/control-intelligence").parts and p.suffix in (".rs",".toml",".lock",".json")]
-    for name in ("control-voice-core","control-engineering-core","control-semantic-core","control-perception-core","control-language-structure","control-source-compiler","control-python-syntax"):
+    for name in ("control-voice-core","control-engineering-core","control-cognitive-execution-core","control-semantic-core","control-perception-core","control-language-structure","control-source-compiler","control-python-syntax"):
         native=ROOT/"native"/name
         paths += [p for p in native.rglob("*") if p.is_file() and "target" not in p.relative_to(native).parts and p.suffix in (".rs",".toml",".lock",".json",".py",".js",".cjs")]
     paths += [ROOT/"scripts"/name for name in ("build_control_native.py","control_native_delivery.py","control_network_package.py","control_cellular_asset.py","control_owner_native_abi_plan.py","verify_control_wp09.py","control_self_source.py","control_compiler_resource_profile.py")]

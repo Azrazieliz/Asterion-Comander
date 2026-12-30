@@ -248,6 +248,25 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "c2459377285ad874054d797f3ccebf984978aa39129f6eafde5cdc8315b612f8"
 
 [[package]]
+name = "control-cognitive-execution-core"
+version = "0.1.0"
+dependencies = [
+ "asterion-store",
+ "control-engineering-core",
+ "control-language-structure",
+ "control-semantic-core",
+ "control-voice-core",
+ "num-bigint",
+ "num-rational",
+ "num-traits",
+ "proc-macro2",
+ "serde",
+ "serde_json",
+ "wasmparser 0.228.0",
+ "zip",
+]
+
+[[package]]
 name = "control-engineering-core"
 version = "0.1.0"
 dependencies = [
@@ -280,6 +299,7 @@ name = "control-intelligence"
 version = "0.1.0"
 dependencies = [
  "asterion-store",
+ "control-cognitive-execution-core",
  "control-engineering-core",
  "control-language-structure",
  "control-perception-core",

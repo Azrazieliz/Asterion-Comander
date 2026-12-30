@@ -1,0 +1,19 @@
+[package]
+name = "control-cognitive-execution-core"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+asterion-store = { path = "../../shared/asterion-files/native" }
+control-engineering-core = { path = "../control-engineering-core" }
+control-language-structure = { path = "../control-language-structure" }
+control-semantic-core = { path = "../control-semantic-core" }
+control-voice-core = { path = "../control-voice-core", features = ["full-runtime"] }
+serde = { version = "1", features = ["derive", "rc"] }
+serde_json = { version = "1", features = ["float_roundtrip"] }
+zip = { version = "2.4", default-features = false, features = ["deflate"] }
+wasmparser = { version = "=0.228.0", default-features = false }
+proc-macro2 = { version = "=1.0.107", features = ["span-locations"] }
+num-bigint = "0.4"
+num-rational = "0.4"
+num-traits = "0.2"

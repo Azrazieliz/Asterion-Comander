@@ -95,7 +95,7 @@ pub fn analogy(q:&Value)->Result<Value,String>{
 /// ordinary query cannot be proved. Partition by connected original roots AND
 /// input identity before looking at any output. The result is deliberately
 /// only a reviewable hypothesis, never an added belief or an action.
-pub(crate) fn project_relation(query:&Atom,facts:&[&Fact],time:Option<i64>,cancel:&AtomicBool,memory:u64)->Result<Option<Value>,String>{
+pub fn project_relation(query:&Atom,facts:&[&Fact],time:Option<i64>,cancel:&AtomicBool,memory:u64)->Result<Option<Value>,String>{
     let input_slots=query.arguments.iter().enumerate().filter(|(_,term)|variables(term).is_empty()).map(|(i,_)|i).collect::<Vec<_>>();
     let output_slots=query.arguments.iter().enumerate().filter(|(_,term)|!variables(term).is_empty()).map(|(i,_)|i).collect::<Vec<_>>();
     if input_slots.is_empty()||output_slots.is_empty(){return Ok(None);}

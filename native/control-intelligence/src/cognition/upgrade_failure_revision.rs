@@ -194,7 +194,7 @@ fn longitudinal(q:&Value,a:&Value,c:&AtomicBool)->R<(String,Value)>{
     let source_associations=source_outcome_associations(rows,&maps,memory/4,q["grant"]["primitiveWork"].as_u64().unwrap_or(2_000_000),c)?;
     Ok((st(history,"originalOwnerObjective")?.to_owned(),json!({"schema":"asterion.control.longitudinal-source-evolution-observations/1","exactActualEvolutionLineageDigest":history["digest"],"actualLinkedRevisionAssessments":rows.len(),"actualComparablePriorOutcomes":comparisons,"actualSourceChangeOutcomeAssociations":source_associations,"identicalFailedCandidateTransportPreviouslyObserved":repeated,"missingObservationsAreUnknown":true,"independentOracleValuesCopied":false})))
 }
-pub(super) fn discover(q:&Value,c:&AtomicBool)->R<Value>{
+pub fn discover(q:&Value,c:&AtomicBool)->R<Value>{
     stop(c)?;let memory=q["grant"]["memoryBytes"].as_u64().unwrap_or(128<<20);if super::engineering::resident_bytes(q)?.saturating_mul(4)>memory{return Err("E_RESOURCE: actual original source upgrade investigation input extent".into());}let a=&q["actualAssessment"];let tx=&q["candidateTransaction"];let t=&tx["body"];
     if a["schema"]!="asterion.control.self-upgrade-worker-assessment/1"||a["exactPairedWorkerReceiptRevalidated"]!=true||
         a["state"]!="actual_self_upgrade_candidate_needs_revision"||a["externalEffectsAuthorized"]!=false||
