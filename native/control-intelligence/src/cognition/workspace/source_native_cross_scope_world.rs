@@ -225,9 +225,9 @@ pub(super) fn analyze<F>(
     mechanism:&source_native_spatiotemporal_mechanism::Grounding,
     context_rules:&source_native_revision_sensitive_context_rules::Grounding,
     memory:u64, remaining:&mut u64, c:&AtomicBool, mut local:F,
-)->Result<(Vec<Value>,Vec<Value>,Vec<Value>),String>
+)->Result<(Vec<Value>,Vec<Value>,Vec<Value>,Vec<Value>),String>
 where F:FnMut(&Scope)->BTreeMap<String,(Fact,Value)> {
-    if *remaining<128{return Ok((vec![],vec![],vec![]));}
+    if *remaining<128{return Ok((vec![],vec![],vec![],vec![]));}
     let world_id=world["conditionalSceneInterpretationId"].as_str().unwrap_or("measured-source-only");
     let mut lexicon=vocabulary.clone();
     lexicon.extend(["source_scene_role_correspondence","source_scene_cross_modal_association",
@@ -243,10 +243,10 @@ where F:FnMut(&Scope)->BTreeMap<String,(Fact,Value)> {
         links.push(Bridge{fact:p.atom.clone(),references:complete_references(scene,&p.subjects,&p.refs),scopes:scopes.clone(),owner_sources:BTreeSet::new(),witness:json!({"actualNativeCrossScopeSourcePremise":true,"actualOriginalSourceOccurrenceIds":p.subjects,"actualOriginalCoordinateScopes":scopes,"actualOriginalGuardedSourceSpatiotemporalAssociationWitness":p.witness,"conditionalClockBoundariesNotNumericalTimeConversionOrPhysicalCausalProof":true})});
     }
     for p in context_rules.cross.get(world_id).into_iter().flatten(){stop(c)?;if *remaining==0{all_bridges=false;break;}*remaining-=1;if p.refs.is_empty()||!lexicon.contains(&p.atom.predicate)||p.atom.validate(true).is_err(){continue;}let Some(scopes)=membership(scene,&p.subjects)else{continue;};links.push(Bridge{fact:p.atom.clone(),references:complete_references(scene,&p.subjects,&p.refs),scopes:scopes.clone(),owner_sources:p.owner_sources.clone(),witness:json!({"actualNativeCrossScopeSourcePremise":true,"actualOriginalSourceOccurrenceIds":p.subjects,"actualOriginalCoordinateScopes":scopes,"actualOriginalSourceRevisionSensitiveContextRule":p.witness,"actualCurrentSourceRuleAntecedentAtomWitnesses":p.witness["actualCurrentSourceContextRuleRequiredAtoms"],"actualCurrentSourceRuleSemanticHypothesisWitnesses":p.witness["actualCurrentSourceContextRuleSemanticHypothesisIds"],"conditionalSourceRuleNotPhysicalRoleOrIdentity":true})});}
-    let mut rows=vec![]; let mut pending=vec![]; let mut cursors=vec![];
+    let mut rows=vec![]; let mut pending=vec![]; let mut cursors=vec![];let mut explanation_cursors=vec![];let mut explanation_cursor_bytes=0u64;
     if !all_bridges{pending.push(json!({"actualSceneInterpretationId":world_id,
         "actualCrossScopeOriginalPremiseAdmissionDeferred":true}));}
-    if links.is_empty(){return Ok((rows,pending,cursors));}
+    if links.is_empty(){return Ok((rows,pending,cursors,explanation_cursors));}
     let components=components(scene,&links,objective,c)?;
     let weight=|component:&Component| 1u64.saturating_add(component.priority as u64);
     let mut remaining_weight=components.iter().map(weight).fold(0u64,u64::saturating_add).max(1);
@@ -339,7 +339,7 @@ where F:FnMut(&Scope)->BTreeMap<String,(Fact,Value)> {
         facts.extend(selection.bases);
         let exact=fingerprint(&(world_id,&composite_scope,&facts,&selection.rules,&s.knowledge.revision,s.time));
         let mut state=if let Some(v)=live_cursor(s,&exact,&facts,&selection.rules){v}else{ReasonState::new(facts,selection.rules)?};
-        let mut functional_work=budget/6;budget=budget.saturating_sub(functional_work);
+        let mut functional_work=budget/6;budget=budget.saturating_sub(functional_work);let mut explanation_work=functional_work/2;functional_work=functional_work.saturating_sub(explanation_work);
         let initial=state.work;let mut current=crate::cognition::engineering::resident_bytes(&serde_json::to_value(&state).map_err(|e|e.to_string())?)?.saturating_mul(2);
         while budget>0&&!state.complete()&&current<=memory/9{
             stop(c)?;if !state.step()?{break;}budget-=1;
@@ -349,8 +349,8 @@ where F:FnMut(&Scope)->BTreeMap<String,(Fact,Value)> {
         all_consequences.retain(|v|row_uses_bridge(v)||row_uses_local_cross_source(scene,v));
         let mut consequences=partition_prior_consequences(all_consequences,&mut prior_direct,memory/32)?;
         while !consequences.is_empty()&&crate::cognition::engineering::resident_bytes(&json!(consequences))?.saturating_mul(2)>memory/24{consequences.pop();}
-        let functional_prediction=super::source_scene_explanation_search::prospective(scene,s,world_id,&seeds,all_rules,&state,&goal_activation,prepared,objective,&mut functional_work,memory,c)?;budget=budget.saturating_add(functional_work);
-        if !direct.is_empty()||!consequences.is_empty()||!prior_direct.is_empty()||functional_prediction.is_object(){
+        let functional_prediction=super::source_scene_explanation_search::prospective(scene,s,world_id,&seeds,all_rules,&state,&goal_activation,prepared,objective,&mut functional_work,memory,c)?;explanation_work=explanation_work.saturating_add(functional_work);let prior_abduction=s.discourse[KEY]["actualSourceSceneExplanationContinuations"].as_array().into_iter().flatten().find(|r|r["actualSourceWorldInputDigest"]==exact).map(|r|&r["checkpoint"]).unwrap_or(&Value::Null);let(abduction,abduction_cursor)=super::source_scene_explanation_search::analyze(scene,s,world_id,&seeds,all_rules,&state,prepared,objective,prior_abduction,&mut explanation_work,memory,c)?;budget=budget.saturating_add(explanation_work);if abduction_cursor.is_object(){let n=crate::cognition::engineering::resident_bytes(&abduction_cursor)?.saturating_mul(2);if explanation_cursor_bytes.saturating_add(n)<=memory/12{explanation_cursor_bytes+=n;explanation_cursors.push(json!({"actualSourceWorldInputDigest":exact,"checkpoint":abduction_cursor}));}}
+        if !direct.is_empty()||!consequences.is_empty()||!prior_direct.is_empty()||functional_prediction.is_object()||abduction.is_object(){
             rows.push(json!({"actualConditionalSceneInterpretationId":world_id,"actualSourceScope":composite_scope,
                 "actualSourceWorldInputDigest":exact,"actualSourceBaseSemanticDependencyIndex":super::source_base_semantic_dependency_index(&seeds),"actualOriginalSourceConditionedPremiseCount":seeds.len(),
                 "actualNativeRuleCount":state.rules.len(),"actualNativeStepsThisGrant":state.work.saturating_sub(initial),
@@ -360,6 +360,7 @@ where F:FnMut(&Scope)->BTreeMap<String,(Fact,Value)> {
                 "actualCurrentGoalConditionedNativePremiseProofs":direct,
                 "actualRetainedPriorGoalSourceProofs":prior_direct,
                 "actualConditionalHigherOrderConclusions":consequences,
+                "actualNativeSourceConditionalExplanationSearch":abduction,
                 "actualNativeSourceFunctionalConsequenceSearch":functional_prediction,
                 "exactConditionalClosureComplete":state.complete(),
                 "actualExactLocalCoordinateDomainsNotMerged":true,"closureIncompleteNotFalse":true}));
@@ -376,5 +377,5 @@ where F:FnMut(&Scope)->BTreeMap<String,(Fact,Value)> {
             "actualPendingSourceWorldIdentity":exact,"actualCrossScopeConditionalClosureIncomplete":true}));}
         *remaining=remaining.saturating_sub(before.saturating_sub(budget));
     }
-    Ok((rows,pending,cursors))
+    Ok((rows,pending,cursors,explanation_cursors))
 }

@@ -40,6 +40,36 @@ fn conditions(row:&Value)->Vec<Condition>{
         Some(Condition{identity:hash(&json!([atom,kind])),atom,kind})
     }).collect()
 }
+fn valid_purpose_proof(proof:&Value)->bool{
+ if proof["schema"]!="asterion.control.native-original-goal-purpose-coverage/1"||proof["actualPurposeCoverageMechanismRevision"]!="original-scope-token-gaps/2"||proof["externalEffectsAuthorized"]!=false{return false;}
+ let mut body=proof.clone();let Some(pin)=body.as_object_mut().and_then(|v|v.remove("digest"))else{return false;};digest("control.native-original-owner-goal-purpose-coverage",&body).ok().is_some_and(|v|pin==v)
+}
+/// One unresolved *original* decision scope, not an invented alternative
+/// or a generic statement of incapacity. Both direct goal discussion and
+/// continuous source-grounded initiative use the same evidence-bound
+/// prioritization; source quote is never claimed to be a translation.
+pub(super) fn goal_purpose_refinement(proof:&Value,language:&str)->Option<(String,Value)>{
+ if !valid_purpose_proof(proof)||proof["actualCompleteOriginalOwnerGoalPurposeCoverage"]==true{return None;}
+ let gaps=proof["actualIndependentOriginalComponentCoverage"].as_array()?.iter().flat_map(|r|r["actualOrderedOriginalPurposeMeaningGaps"].as_array().into_iter().flatten().filter(move |g|g["actualOriginalGapSource"]==r["actualOriginalComponentSource"]&&g["actualGapMeaningNotInferred"]==true&&g["externalEffectsAuthorized"]==false));
+ let gap=gaps.min_by_key(|g|(g["actualPotentialDecisionImpactRank"].as_u64().unwrap_or(u64::MAX),g["actualOriginalGapAbsoluteSpan"][0].as_u64().unwrap_or(u64::MAX)))?;
+ let quoted=gap["actualOriginalGapExactText"].as_str().filter(|v|!v.trim().is_empty()&&v.chars().count()<=180)?;let kind=gap["actualOriginalGapKind"].as_str()?;
+ let specific=match(language,kind){
+  ("fr","competing-original-quantity-scope")=>format!("Le nombre ou la limite visé par « {quoted} » reste ambigu. Quel est le nombre ou la limite à respecter ?"),
+  ("de","competing-original-quantity-scope")=>format!("Die mit „{quoted}“ gemeinte Anzahl oder Grenze ist mehrdeutig. Welche Anzahl oder Grenze gilt?"),
+  ("ja","competing-original-quantity-scope")=>format!("「{quoted}」が示す数量または上限・下限は曖昧です。どの数量または範囲が条件ですか？"),
+  (_,"competing-original-quantity-scope")=>format!("The intended count or bound in '{quoted}' remains ambiguous. What count or bound should apply?"),
+  ("fr","original-inter-clause-relation")=>format!("Le lien voulu entre les conditions autour de « {quoted} » reste à établir."),
+  ("de","original-inter-clause-relation")=>format!("Die beabsichtigte Beziehung zwischen den Bedingungen bei „{quoted}“ bleibt ungeklärt."),
+  ("ja","original-inter-clause-relation")=>format!("「{quoted}」を含む条件間の関係はまだ確認できていません。"),
+  (_,"original-inter-clause-relation")=>format!("The intended relationship between the conditions around '{quoted}' remains unresolved."),
+  ("fr",_)=>format!("Je n’ai pas encore relié « {quoted} » à sa condition exacte dans l’objectif original."),
+  ("de",_)=>format!("Ich habe „{quoted}“ noch nicht seiner genauen Bedingung im ursprünglichen Ziel zugeordnet."),
+  ("ja",_)=>format!("元の目標の「{quoted}」がどの条件を表すかはまだ確認できていません。"),
+  (_,_)=>format!("I have not yet grounded '{quoted}' in its exact condition within the original objective."),
+ };
+ let strategy=if kind=="competing-original-quantity-scope"{"resolve-competing-original-scope-by-owner-clarification"}else{"independently-reconsider-original-scope-with-retained-owner-context"};
+ Some((specific,json!({"schema":"asterion.control.native-original-goal-purpose-refinement/1","actualOriginalGoalPurposeCoverageDigest":proof["digest"],"actualOriginalGoalIdentity":proof["actualOriginalGoalIdentity"],"actualOriginalGoalSource":proof["actualOriginalGoalSource"],"actualSelectedUnresolvedOriginalMeaningGap":gap,"actualNextMeaningResolutionStrategy":strategy,"actualOwnerChoiceNotAssumed":true,"actualOriginalQuoteLanguageNotReplaced":true,"actualGoalExecutionAuthorized":false,"externalEffectsAuthorized":false})))
+}
 fn condition_signature(row:&Value)->String{let represented=json!(conditions(row).iter().map(|c|json!([c.atom,c.kind,c.identity])).collect::<Vec<_>>());let purpose=&row["actualOriginalGoalPurposeCoverage"];if purpose.is_object(){hash(&json!([represented,purpose]))}else{hash(&represented)}}
 fn required(c:&Condition)->bool{c.kind!="provisional-route-prerequisite"}
 #[derive(Default)]
@@ -284,24 +314,24 @@ pub(super) fn advance(s:&Interaction,live:&Live,scene:&Value,answer:&str,display
             // original-component scope receipt. Their represented-condition
             // search is still useful; the original goal purpose stays a
             // separate, unestablished quantity rather than being inferred.
-            let mut purpose_body=purpose.clone();let proof_valid=purpose_body.as_object_mut().and_then(|v|v.remove("digest")).is_some_and(|pin|digest("control.native-original-owner-goal-purpose-coverage",&purpose_body).ok().is_some_and(|v|pin==v));
+            let proof_valid=valid_purpose_proof(purpose);
             let purpose_complete=proof_valid&&purpose["schema"]=="asterion.control.native-original-goal-purpose-coverage/1"&&purpose["actualOriginalGoalIdentity"]==intent["identity"]&&purpose["actualOriginalGoalSource"]==intent["originalSource"]&&purpose["actualOriginalGoalTextSha256"]==intent["originalTextSha256"]&&purpose["actualCompleteOriginalOwnerGoalPurposeCoverage"]==true&&purpose["actualOriginalGoalPurposeCoverageNotFulfillment"]==true&&purpose["externalEffectsAuthorized"]==false;
             let whole_assessment_complete=all_complete&&purpose_complete;
             let disposition=if represented_disposition=="joint-conditional-source-goal-support"&&!purpose_complete{"partial-conditional-source-goal-evidence-original-purpose-unresolved"}else{represented_disposition};
             let previous=records.iter().find(|r|r["actualNativeIntentIdentity"]==id).map(|r|r["actualConditionalSourceGoalDisposition"].as_str().unwrap_or("").to_owned());
             let proof_rows=used_proofs.iter().filter_map(|key|proof_index.get(key).map(|p|json!({"actualOriginalSourceObjectiveProofId":key,"actualConditionalNativeSourceAtom":p.atom,"actualConditionalSceneInterpretationId":p.world,"actualSourceProofQualification":p.qualification,"actualOriginalSourceFactReferences":p.refs,"actualOriginalSourceProofRoots":p.roots,"actualRetainedOpposingSourceEvidence":p.contested}))).collect::<Vec<_>>();
-            let record=json!({"actualNativeIntentIdentity":id,"actualOriginalGoalSource":source,
+            let refinement=goal_purpose_refinement(purpose,&s.language);let record=json!({"actualNativeIntentIdentity":id,"actualOriginalGoalSource":source,
                  "actualOriginalIntentTextSha256":intent["originalTextSha256"],"actualOriginalIntentConditionDigest":condition_signature(&intent),"actualOriginalIntentKind":intent["kind"],"actualVolatileSourceGoalProjectionOnly":intent["actualVolatileSourceGoalProjectionOnly"]==true,
                 "actualConditionalSourceGoalDisposition":disposition,"actualSourceGoalConditionWorlds":assessments, "actualAlternativeRoutePrerequisiteSourceContexts":route_context,"actualOriginalSourceObjectiveProofs":proof_rows, "actualOriginalSourceRoleBindingEvidence":used_role_proofs.iter().filter_map(|key|names.proof_refs.get(key).map(|refs|json!({"actualConditionalNativeRoleReferenceEvidenceId":key,"actualOriginalSourceFactReferences":refs}))).collect::<Vec<_>>(),
                 "actualOriginalSourceFactReferences":exact_refs,"actualOriginalSourceRoots":roots,
-                "actualRepresentedNativeConditionAssessmentComplete":all_complete,"actualRepresentedNativeConditionDisposition":represented_disposition,"actualOriginalGoalPurposeCoverage":purpose,"actualCompleteOriginalOwnerGoalPurposeCoverage":purpose_complete,"actualSourceGoalAssessmentComplete":whole_assessment_complete,
+                "actualNextOriginalGoalPurposeResolution":refinement.as_ref().map(|(_,r)|r),"actualRepresentedNativeConditionAssessmentComplete":all_complete,"actualRepresentedNativeConditionDisposition":represented_disposition,"actualOriginalGoalPurposeCoverage":purpose,"actualCompleteOriginalOwnerGoalPurposeCoverage":purpose_complete,"actualSourceGoalAssessmentComplete":whole_assessment_complete,
                 "actualSourceEvidenceNotWorldProofOrVerifiedTaskCompletion":true,"externalEffectsAuthorized":false});
             if crate::cognition::engineering::resident_bytes(&record)?.saturating_mul(2)>memory{deferred+=1;continue;}
             // New evidence can draw attention to an earlier objective, but
             // not automatically authorize execution or establish completion.
             if source!=s.source&&previous.as_deref()!=Some(disposition)&&matches!(disposition,"joint-conditional-source-goal-support"|"partial-conditional-source-goal-evidence-original-purpose-unresolved"|"competing-source-goal-interpretations"|"opposing-conditional-source-goal-evidence"){
                 let label=intent["originalText"].as_str().unwrap_or("").chars().take(180).collect::<String>();
-                let text=match(s.language.as_str(),disposition){
+                let mut text=match(s.language.as_str(),disposition){
                     ("fr","partial-conditional-source-goal-evidence-original-purpose-unresolved")=>format!("Pour « {label} », les conditions déjà représentées sont étayées sous une même interprétation des sources, mais la portée ou les contraintes de l'objectif original restent incomplètement comprises. Je n'en déduis pas sa réalisation."),
                     ("de","partial-conditional-source-goal-evidence-original-purpose-unresolved")=>format!("Bei „{label}“ sind die bereits dargestellten Bedingungen unter einer gemeinsamen Quellendeutung gestützt. Der vollständige ursprüngliche Zweck oder seine Einschränkungen sind noch nicht geklärt; daraus folgt keine Erfüllung."),
                     ("ja","partial-conditional-source-goal-evidence-original-purpose-unresolved")=>format!("「{label}」について、表現済みの条件は同一の資料解釈で支持されていますが、元の目的や制約の全体は未解決です。達成したとは判断しません。"),
@@ -315,7 +345,8 @@ pub(super) fn advance(s:&Interaction,live:&Live,scene:&Value,answer:&str,display
                     ("ja",_)=>format!("以前の目標「{label}」の条件に対し、新たな資料が反対の根拠を示しています。結論の前に再確認が必要です。"),
                     _=>format!("The new reviewed source evidence challenges conditions of the earlier objective '{label}'. Its source interpretation needs reconsideration before drawing a conclusion."),
                 };
-                if !answer.contains(&text){let key=need_key("native-continuing-objective-source-evidence",id,&json!([disposition,exact_refs]));let mut roots=roots.clone();roots.insert(s.source.clone());needs.push(Need{key,source:source.into(),text,kind:"native-continuing-objective-source-evidence".into(),roots,refs:exact_refs.iter().filter(|r|live.valid_ref(r)).cloned().collect(),score:12});}
+                if disposition=="partial-conditional-source-goal-evidence-original-purpose-unresolved"{if let Some((specific,_))=&refinement{text.push(' ');text.push_str(specific);}}
+                if !answer.contains(&text){let key=need_key("native-continuing-objective-source-evidence",id,&json!([disposition,exact_refs,refinement.as_ref().map(|(_,r)|r)]));let mut roots=roots.clone();roots.insert(s.source.clone());needs.push(Need{key,source:source.into(),text,kind:"native-continuing-objective-source-evidence".into(),roots,refs:exact_refs.iter().filter(|r|live.valid_ref(r)).cloned().collect(),score:12});}
             }
             if !all_complete&&records.iter().any(|r|r["actualNativeIntentIdentity"]==id&&(r["actualRepresentedNativeConditionAssessmentComplete"]==true||r["actualSourceGoalAssessmentComplete"]==true)){deferred+=1;continue;}
             records.retain(|r|r["actualNativeIntentIdentity"]!=id);records.push(record);
