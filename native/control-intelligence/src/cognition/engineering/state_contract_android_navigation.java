@@ -18,11 +18,11 @@ final class SourceNavigation {
     private final boolean wide;
     SourceNavigation(MainActivity host){this.host=host;wide=host.getResources().getConfiguration().screenWidthDp>=600;}
     LinearLayout build(){
-        LinearLayout root=host.editors.column();root.setPadding(host.editors.dp(16),host.editors.dp(12),host.editors.dp(16),host.editors.dp(8));
-        host.heading=new TextView(host);host.heading.setTextSize(25);host.heading.setTypeface(null,Typeface.BOLD);root.addView(host.heading);
-        host.status=new TextView(host);host.status.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);root.addView(host.status);
+        NativeWorkspace ui=new NativeWorkspace(host);LinearLayout root=host.editors.column();JSONObject p=host.model.interaction.optJSONObject("actualNativeAndroidPresentation");JSONObject palette=p==null?null:p.optJSONObject("palette");root.setBackgroundColor(NativeWorkspace.color(palette,"background",0xff111820));root.setPadding(host.editors.dp(16),host.editors.dp(12),host.editors.dp(16),host.editors.dp(8));
+        host.heading=new TextView(host);host.heading.setTextSize(27);host.heading.setTextColor(ui.text);host.heading.setTypeface(null,Typeface.BOLD);root.addView(host.heading);
+        host.status=new TextView(host);host.status.setTextColor(ui.muted);host.status.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);root.addView(host.status);
         LinearLayout middle=new LinearLayout(host);middle.setOrientation(wide?LinearLayout.HORIZONTAL:LinearLayout.VERTICAL);
-        rail=new LinearLayout(host);rail.setOrientation(wide?LinearLayout.VERTICAL:LinearLayout.HORIZONTAL);
+        rail=new LinearLayout(host);rail.setOrientation(wide?LinearLayout.VERTICAL:LinearLayout.HORIZONTAL);rail.setPadding(0,host.editors.dp(8),host.editors.dp(8),host.editors.dp(8));
         if(wide){ScrollView nav=new ScrollView(host);nav.addView(rail);middle.addView(nav,new LinearLayout.LayoutParams(host.editors.dp(190),-1));}
         else {HorizontalScrollView nav=new HorizontalScrollView(host);nav.setHorizontalScrollBarEnabled(false);nav.addView(rail);middle.addView(nav,new LinearLayout.LayoutParams(-1,-2));}
         content=host.editors.column();middle.addView(content,wide?new LinearLayout.LayoutParams(0,-1,1):new LinearLayout.LayoutParams(-1,0,1));
@@ -31,15 +31,22 @@ final class SourceNavigation {
     }
     void update(String current,boolean initialized)throws Exception{
         rail.removeAllViews();trail.removeAllViews();if(!initialized)return;
-        JSONObject plan=host.model.interaction;LinkedHashSet<String> primary=new LinkedHashSet<>();primary.add(plan.getString("initialRoute"));
+        JSONObject plan=host.model.interaction;NativeWorkspace ui=new NativeWorkspace(host);LinkedHashSet<String> added=new LinkedHashSet<>();
+        navGroup(ui,"Workspace",List.of(plan.getString("initialRoute")),current,added);
         for(String field:List.of("actualOriginalTaskWorkflowRoutes","navigationRootRoutes","actualOriginalActorWorkspaceRoutes")){
-            JSONArray values=plan.optJSONArray(field);if(values!=null)for(int i=0;i<values.length();i++)primary.add(values.getString(i));
+            JSONArray values=plan.optJSONArray(field);List<String> ids=new ArrayList<>();if(values!=null)for(int i=0;i<values.length();i++)ids.add(values.getString(i));
+            navGroup(ui,field.equals("actualOriginalTaskWorkflowRoutes")?"Task flows":field.equals("navigationRootRoutes")?"Resources":"Audience workspaces",ids,current,added);
         }
-        primary.add(plan.getString("historyRoute"));
-        for(String id:primary){JSONObject row=host.views.get(id);if(row==null)continue;Button link=host.editors.button(row.getString("title"),()->host.navigate(id));link.setAllCaps(false);link.setEnabled(!id.equals(current));link.setContentDescription("Open "+row.getString("title"));rail.addView(link);}
+        navGroup(ui,"Activity",List.of(plan.getString("historyRoute")),current,added);
         List<String> chain=new ArrayList<>();String id=current;Set<String> seen=new HashSet<>();while(id!=null&&seen.add(id)&&host.views.containsKey(id)){chain.add(id);JSONObject row=host.views.get(id);id=row.isNull("parent")?null:row.optString("parent",null);}
         Collections.reverse(chain);for(String entry:chain){JSONObject row=host.views.get(entry);if(entry.equals(current))continue;Button link=host.editors.button(row.getString("title")+" ›",()->host.navigate(entry));link.setAllCaps(false);trail.addView(link);}
         Button refresh=host.editors.button("Refresh",()->host.load(true));refresh.setAllCaps(false);trail.addView(refresh);
+    }
+    private void navGroup(NativeWorkspace ui,String name,List<String> ids,String current,Set<String> added)throws Exception{
+        LinearLayout group=host.editors.column();group.setPadding(0,host.editors.dp(4),wide?0:host.editors.dp(8),host.editors.dp(5));boolean any=false;
+        for(String id:ids){JSONObject row=host.views.get(id);if(row==null||!added.add(id))continue;if(!any){group.addView(ui.note(name));any=true;}
+            Button link=ui.action(row.getString("title"),()->host.navigate(id),id.equals(current));link.setSelected(id.equals(current));link.setEnabled(!id.equals(current));link.setContentDescription("Open "+row.getString("title"));ui.add(group,link);}
+        if(any)rail.addView(group,wide?new LinearLayout.LayoutParams(-1,-2):new LinearLayout.LayoutParams(host.editors.dp(164),-2));
     }
     private LinearLayout card(String title){LinearLayout block=host.editors.column();int pad=host.editors.dp(12);block.setPadding(pad,pad,pad,pad);GradientDrawable border=new GradientDrawable();border.setCornerRadius(host.editors.dp(12));border.setStroke(host.editors.dp(1),Color.GRAY);block.setBackground(border);TextView header=new TextView(host);header.setTypeface(null,Typeface.BOLD);header.setTextSize(18);header.setText(title);block.addView(header);return block;}
     private String label(String title,Object value)throws Exception{return title+"\n"+host.summarize(value);}

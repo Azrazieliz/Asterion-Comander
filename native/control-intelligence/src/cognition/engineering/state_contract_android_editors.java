@@ -18,17 +18,7 @@ final class StateEditors {
     Button button(String text,Runnable run){Button b=new Button(c);b.setAllCaps(false);b.setText(text);b.setMinHeight(dp(48));b.setOnClickListener(v->run.run());return b;}
     Editor make(String name,JSONObject shape,Object initial)throws Exception{
         String kind=shape.getString("kind");LinearLayout root=column();root.addView(title(name));
-        if(kind.equals("record")){
-            JSONObject fields=shape.getJSONObject("fields");Map<String,Editor> children=new LinkedHashMap<>();Map<String,CheckBox> optional=new HashMap<>();
-            Map<String,Object> initialRecord=initial instanceof Map<?,?>?AppModel.record(initial):AppModel.map();Iterator<String> it=fields.keys();
-            while(it.hasNext()){String k=it.next();Editor ed=make(AppModel.human(k),fields.getJSONObject(k),initialRecord.getOrDefault(k,AppModel.MISSING));children.put(k,ed);if(AppModel.optional(shape,k)){
-                CheckBox toggle=new CheckBox(c);toggle.setText("Include "+AppModel.human(k));toggle.setChecked(initialRecord.containsKey(k));ed.view().setVisibility(toggle.isChecked()?View.VISIBLE:View.GONE);toggle.setOnCheckedChangeListener((v,set)->ed.view().setVisibility(set?View.VISIBLE:View.GONE));root.addView(toggle);optional.put(k,toggle);
-            }root.addView(ed.view());}
-            // Open records retain original additional fields in separate raw
-            // editor. Unlike named fields, they are not falsely inferred.
-            EditText extras=null;if(shape.optBoolean("additional")){extras=new EditText(c);extras.setContentDescription("Additional source record fields as JSON");extras.setHint("Additional fields: JSON object");Map<String,Object> extra=AppModel.map();for(var e:initialRecord.entrySet())if(!fields.has(e.getKey()))extra.put(e.getKey(),e.getValue());extras.setText(AppModel.encode(extra));root.addView(extras);}
-            final EditText actualExtras=extras;return new Editor(){public View view(){return root;}public Object value()throws Exception{Map<String,Object> result=AppModel.map();if(actualExtras!=null){result.putAll(AppModel.record(AppModel.parse(actualExtras.getText().toString())));for(String k:result.keySet())if(fields.has(k))throw new IllegalArgumentException("Additional field duplicates original named field");}for(var e:children.entrySet())if(!optional.containsKey(e.getKey())||optional.get(e.getKey()).isChecked())result.put(e.getKey(),e.getValue().value());if(!AppModel.matches(shape,result))throw new IllegalArgumentException("Invalid "+name);return result;}};
-        }
+        if(kind.equals("record")){List<String> order=new ArrayList<>();shape.getJSONObject("fields").keys().forEachRemaining(order::add);return makeNamedRecord(name,shape,initial,order,false);}
         if(kind.equals("array")){
             // Collections are edited in pages, preserving offscreen members
             // and explicit ordered insertion/deletion. No fixed row cap.
@@ -56,6 +46,26 @@ final class StateEditors {
         if(!Set.of("integer","unsignedInteger","number","string").contains(kind))root.addView(title("Enter the original JSON value"));
         if(initial!=AppModel.MISSING)text.setText(kind.equals("string")&&initial instanceof String s?s:AppModel.encode(initial));root.addView(text);
         return new Editor(){public View view(){return root;}public Object value()throws Exception{String raw=text.getText().toString();Object v=kind.equals("string")?raw:AppModel.parse(raw.trim());if(!AppModel.matches(shape,v))throw new IllegalArgumentException("Invalid "+name);return v;}};
+    }
+    Editor makeStructured(String name,JSONObject shape,Object initial,String[] fieldOrder,boolean compactGrid)throws Exception{
+        if(!"record".equals(shape.getString("kind"))){if(fieldOrder.length!=0)throw new IllegalArgumentException("Original source argument role order changed");return make(name,shape,initial);}
+        return makeNamedRecord(name,shape,initial,Arrays.asList(fieldOrder),compactGrid);
+    }
+    private Editor makeNamedRecord(String name,JSONObject shape,Object initial,List<String> order,boolean compactGrid)throws Exception{
+        JSONObject fields=shape.getJSONObject("fields");Set<String> exact=new HashSet<>();fields.keys().forEachRemaining(exact::add);
+        if(order.size()!=exact.size()||!exact.equals(new HashSet<>(order)))throw new IllegalArgumentException("Original source field layout no longer names every declared role");
+        LinearLayout root=column();root.addView(title(name));Map<String,Editor> children=new LinkedHashMap<>();Map<String,CheckBox> optional=new HashMap<>();
+        Map<String,Object> initialRecord=initial instanceof Map<?,?>?AppModel.record(initial):AppModel.map();
+        boolean grid=compactGrid&&c.getResources().getConfiguration().screenWidthDp>=600;LinearLayout line=null;int index=0;
+        for(String k:order){Editor ed=make(AppModel.human(k),fields.getJSONObject(k),initialRecord.getOrDefault(k,AppModel.MISSING));children.put(k,ed);LinearLayout wrapper=column();
+            if(AppModel.optional(shape,k)){CheckBox toggle=new CheckBox(c);toggle.setText("Include "+AppModel.human(k));toggle.setChecked(initialRecord.containsKey(k));ed.view().setVisibility(toggle.isChecked()?View.VISIBLE:View.GONE);toggle.setOnCheckedChangeListener((v,set)->ed.view().setVisibility(set?View.VISIBLE:View.GONE));wrapper.addView(toggle);optional.put(k,toggle);}
+            wrapper.addView(ed.view());if(grid){if(index%2==0){line=new LinearLayout(c);line.setOrientation(LinearLayout.HORIZONTAL);root.addView(line,new LinearLayout.LayoutParams(-1,-2));}LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,-2,1);lp.setMargins(0,0,index%2==0&&index+1<order.size()?dp(10):0,0);line.addView(wrapper,lp);if(index%2==0&&index+1==order.size())line.addView(new Space(c),new LinearLayout.LayoutParams(0,1,1));}else root.addView(wrapper);
+            index++;
+        }
+        // Open records retain extra original fields; grouping changes
+        // presentation only and never the exact native value encoding.
+        EditText extras=null;if(shape.optBoolean("additional")){extras=new EditText(c);extras.setContentDescription("Additional source record fields as JSON");extras.setHint("Additional fields: JSON object");Map<String,Object> extra=AppModel.map();for(var e:initialRecord.entrySet())if(!fields.has(e.getKey()))extra.put(e.getKey(),e.getValue());extras.setText(AppModel.encode(extra));root.addView(extras);}
+        final EditText actualExtras=extras;return new Editor(){public View view(){return root;}public Object value()throws Exception{Map<String,Object> result=AppModel.map();if(actualExtras!=null){result.putAll(AppModel.record(AppModel.parse(actualExtras.getText().toString())));for(String k:result.keySet())if(fields.has(k))throw new IllegalArgumentException("Additional field duplicates original named field");}for(var e:children.entrySet())if(!optional.containsKey(e.getKey())||optional.get(e.getKey()).isChecked())result.put(e.getKey(),e.getValue().value());if(!AppModel.matches(shape,result))throw new IllegalArgumentException("Invalid "+name);return result;}};
     }
     void error(Exception e){Toast.makeText(c,e.getMessage()==null?"Original value unresolved":e.getMessage(),Toast.LENGTH_LONG).show();}
 }

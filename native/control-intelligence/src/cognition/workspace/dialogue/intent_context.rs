@@ -398,6 +398,9 @@ pub(super) fn review(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result
  let candidate=candidates.pop().unwrap();finish_review(s,&candidate["record"],witness,&language,grant,cancel)
 }
 fn finish_review(s:&mut Interaction,record:&Value,witness:Value,language:&str,grant:&Value,cancel:&AtomicBool)->Result<bool,String>{
+ // Conditional guards and desired outcomes have different semantics;
+ // ordinary read-only review must use their exact retained native scope.
+ if record["kind"]=="conditional-goal"{if !witness["conditional"].is_null(){return Ok(false);}return conditional_goal::resume_source(s,record,&witness,language,grant,cancel);}
  let mut assessments=vec![];let mut remaining=grant["work"].as_u64().unwrap_or(10000);
  for c in record["conditions"].as_array().into_iter().flatten(){
   let Some(a)=effective_condition(c)else{continue;};let proof=super::condition_revalidation::evaluate(s,&a,grant,&mut remaining,cancel)?.unwrap_or(Value::Null);assessments.push(json!({"condition":c,"actualProof":proof,"objectiveConditionNotFact":true}));

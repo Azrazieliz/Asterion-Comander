@@ -299,18 +299,20 @@ fn meaning_roots(s:&Interaction,g:&mut MeaningGraph,m:&Value,sc:&ContextScope,pi
  Ok(out)
 }
 fn meaning_mode(m:&Value)->ScopeMode{match m["act"].as_str(){Some("communication-preference") if m["actualPreferenceLifetime"]=="historical-or-prospective-source-preference"=>ScopeMode::Reported,Some("goal"|"goal-deliberation"|"source-deferred-computational-objective"|"communication-preference"|"source-conditional-goal-assessment")=>ScopeMode::Desired,Some("source-modal-conversation"|"owner-reported-state")=>ScopeMode::Reported,Some("source-grounded-document-explanation"|"source-context-review"|"source-owner-lexical-definition"|"source-composed-conditional-declaration")=>ScopeMode::SourceAttributed,_=>ScopeMode::NativeContext}}
-fn original_acquired_concept_profiles(s:&Interaction)->Option<&Vec<Value>>{
+fn original_acquired_concept_profiles(s:&Interaction)->Option<&Value>{
  let valid=|c:&Value|c["originalObjective"]==s.text&&c["originalSha256"]==hash(&s.text)&&c["externalEffectsAuthorized"]==false;
  let analyzed=&s.objective_analysis["sourceObligationContract"];
- if valid(analyzed){if let Some(rows)=analyzed["actualOriginalScopedConceptualRoleProfiles"].as_array().filter(|v|!v.is_empty()){return Some(rows);}}
+ let rows=&analyzed["actualOriginalScopedConceptualRoleProfiles"];
+ if valid(analyzed)&&rows.as_array().is_some_and(|v|!v.is_empty()){return Some(rows);}
  let contract=super::source_requested_operation::cached_current_contract(s).filter(|c|valid(c))?;
- contract["actualOriginalScopedConceptualRoleProfiles"].as_array().filter(|v|!v.is_empty())
+ let rows=&contract["actualOriginalScopedConceptualRoleProfiles"];
+ rows.as_array().is_some_and(|v|!v.is_empty()).then_some(rows)
 }
 fn meaning_digest(s:&Interaction)->Result<String,String>{
  let priors=s.evidence.current_qualified_native_role_priors(&s.text)?;
  let concepts=original_acquired_concept_profiles(s);
  if let Some(concepts)=concepts{
-    let source_concept_pin=digest("control.meaning.actual-acquired-original-concept-domains",&json!(concepts))?;
+    let source_concept_pin=digest("control.meaning.actual-acquired-original-concept-domains",concepts)?;
     digest("control.meaning.actual-native-input-with-source-concept-domains",&json!([s.meaning,priors,source_concept_pin]))
  }else if priors.is_empty(){digest("control.meaning.actual-native-input",&s.meaning)}
  else{digest("control.meaning.actual-native-input-with-reviewed-role-evidence",&json!([s.meaning,priors]))}
@@ -323,7 +325,7 @@ fn add_acquired_source_concept_domains(s:&Interaction,g:&mut MeaningGraph,roots:
  let Some(rows)=original_acquired_concept_profiles(s)else{return Ok(());};
  let mut seen=BTreeSet::<String>::new();
  let add=(||->Result<(),String>{
- for frame in rows{
+ for frame in rows.as_array().into_iter().flatten(){
    if frame["externalEffectsAuthorized"]!=false||frame["actualRoleOrEntityIdentityNotEstablished"]!=true{continue;}
    let Some(language)=frame["actualAcquiredSourceLanguage"].as_str()else{continue;};
    let Some(revision)=frame["actualSourceStructureRevision"].as_str()else{continue;};
@@ -1645,9 +1647,32 @@ pub(super) fn accepted_context_projection(s:&Interaction)->Result<Value,String>{
   if node.qualification==Qualification::Unresolved||node.qualification==Qualification::CompetingInterpretation||matches!(&node.expression,Expression::Speech{..}){
    pending.extend(graph.context_links.iter().filter(|l|l.from==id&&l.kind==ContextLinkKind::SupportingEvidence).map(|l|l.to.clone()));
   }
-  if let Expression::SourceRole{predicate,roles,original_scope_digest}= &node.expression{if node.qualification==Qualification::CompetingInterpretation{concept_candidates.push(json!({"expressionId":id,"sourceRole":predicate,"actualTypedRoles":roles.iter().map(|r|json!({"role":r.role,"term":graph.terms.get(&r.term),"sourceSpan":r.original_span})).collect::<Vec<_>>(),"originalScopeDigest":original_scope_digest,"sourcePinIds":node.source_pins,"senseSelected":false}));}}
+  if let Expression::SourceRole{predicate,roles,original_scope_digest}= &node.expression{if node.qualification==Qualification::CompetingInterpretation{
+    let lexical=predicate=="acquired-original-lexical-role-concept-candidate";
+    let concepts=roles.iter().filter_map(|r|{
+      let term=graph.terms.get(&r.term)?;
+      let TermKind::Concept{namespace,identity}=&term.term else{return None;};
+      Some(json!({"actualOriginalConceptNamespace":namespace,"actualOriginalCandidateConceptIdentity":identity,"actualRole":r.role,"originalSourceSpan":r.original_span}))
+    }).collect::<Vec<_>>();
+    let grammatical=roles.iter().find(|r|r.role=="acquired-original-grammatical-role").and_then(|r|graph.terms.get(&r.term)).and_then(|term|
+      if let TermKind::Literal{value}=&term.term{value.as_str()}else{None});
+    concept_candidates.push(json!({"expressionId":id,"sourceRole":predicate,"actualTypedRoles":roles.iter().map(|r|json!({"role":r.role,"term":graph.terms.get(&r.term),"sourceSpan":r.original_span})).collect::<Vec<_>>(),
+      "actualOriginalCandidateNativeConceptIdentities":concepts,"actualOriginalAcquiredGrammaticalRole":grammatical,"actualAcquiredLexicalDomainContextCandidate":lexical,
+      "originalScopeDigest":original_scope_digest,"sourcePinIds":node.source_pins,"senseSelected":false}));
+  }}
   pending.extend(node.expression.children().into_iter().map(str::to_owned));
  }
+ // Unselected dictionary senses are contextual information, not an
+ // intrinsic competence gap for every ordinary understood word. Only
+ // genuine meaning ambiguity or an unresolved original role requires a
+ // new disambiguation acquisition. Retain the other concept territories
+ // for later transferable interpretation and strategy learning.
+ let unresolved_semantics=s.meaning.is_null()||s.meaning["act"].is_null()||
+      s.interpretations.as_array().is_some_and(|v|v.len()>1)||unknown.iter().any(|r|r["originalSourcePredicate"].is_string());
+ for row in &mut concept_candidates{if row["actualAcquiredLexicalDomainContextCandidate"]==true{
+    row["actualMaterialOriginalRoleBindingRequired"]=json!(unresolved_semantics);
+    row["actualSourceConceptDomainRetainedWithoutForcingAcquisition"]=json!(!unresolved_semantics);
+ }}
  let prior_structured_entities=if s.evidence.has_reviewed_static_artifact(){super::binary_meaning::retained_source_entities(s)?}else{Value::Null};
  let source_pins=visited.iter().filter_map(|id|graph.expressions.get(id)).flat_map(|node|node.source_pins.iter().cloned()).collect::<BTreeSet<_>>();
  let pins=source_pins.iter().filter_map(|id|graph.sources.get(id).map(|p|json!({"pinIdentity":id,"actualSourcePin":p}))).collect::<Vec<_>>();

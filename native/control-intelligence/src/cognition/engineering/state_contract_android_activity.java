@@ -18,7 +18,7 @@ public final class MainActivity extends Activity {
     Map<String,Object> state; List<Map<String,Object>> jobs=List.of(); String statePin,route="overview"; String prefillPin;
     Map<String,Object> prefills=AppModel.map(); String prefillRoute;
     Object lastResult; boolean busy,destroyed,async; int page;
-    record Selection(String pin,Object value){}
+    record Selection(String pin,Object value,int sourceIndex){}
     interface Operation{void run()throws Exception;}
     static abstract class RouteComponent{
         abstract String id();
@@ -67,7 +67,7 @@ public final class MainActivity extends Activity {
     Object projection(JSONObject view){JSONObject binding=view.optJSONObject("dataBinding");if(binding==null)return AppModel.MISSING;String scope=binding.optString("scope");Object base=scope.equals("envelope")?state:scope.equals("state")?state.get("data"):selections.containsKey(binding.optString("collectionRoute"))?selections.get(binding.optString("collectionRoute")).value():AppModel.MISSING;return AppModel.get(base,binding.optString("path"));}
     String summarize(Object x)throws Exception{if(x==AppModel.MISSING)return "Not present";if(x==null)return "None";if(x instanceof Map<?,?> m)return m.size()+" fields";if(x instanceof List<?> a)return a.size()+" items";return x instanceof String s?s:AppModel.encode(x);}
     void summary(Object x)throws Exception{if(x instanceof Map<?,?> m){for(var e:m.entrySet())note(AppModel.human((String)e.getKey())+": "+summarize(e.getValue()));}else note(summarize(x));}
-    void initial()throws Exception{note("Supply the original initial state. No initial values are assumed.");StateEditors.Editor e=editors.make("Initial state",model.stateShape,AppModel.MISSING);body.addView(e.view());button("Initialize",()->{try{Object initial=e.value();submitWork(()->{store.initialize(initial);main.post(()->{if(!destroyed){busy=false;load(true);}});});}catch(Exception error){status.setText(message(error));}});}
+    void initial()throws Exception{if(model.interaction.has("actualNativeAndroidPresentation")){new NativeWorkspace(this).initial();return;}note("Supply the original initial state. No initial values are assumed.");StateEditors.Editor e=editors.make("Initial state",model.stateShape,AppModel.MISSING);body.addView(e.view());button("Initialize",()->{try{Object initial=e.value();submitWork(()->{store.initialize(initial);main.post(()->{if(!destroyed){busy=false;load(true);}});});}catch(Exception error){status.setText(message(error));}});}
     void overview(JSONObject v)throws Exception{navigation.overview(v);}
     void workflowGroup(JSONObject v)throws Exception{navigation.workflow(v);}
     void taskFlow(JSONObject v)throws Exception{

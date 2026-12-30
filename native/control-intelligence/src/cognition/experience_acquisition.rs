@@ -12,7 +12,61 @@ fn seal(body:Value)->Value{json!({"body":body,"digest":hash(&body.to_string())})
 fn sealed(v:&Value)->bool{v["digest"].as_str()==Some(hash(&v["body"].to_string()).as_str())}
 fn hex(s:&str)->bool{s.len()==64&&s.bytes().all(|b|b.is_ascii_hexdigit())}
 fn words(v:&str)->BTreeSet<String>{let mut a=String::new();let mut lower=false;for c in v.chars(){if lower&&c.is_uppercase(){a.push(' ');}a.push(if c.is_alphanumeric(){c.to_lowercase().next().unwrap_or(c)}else{' '});lower=c.is_lowercase();}a.split_whitespace().filter(|w|w.len()>2&&!matches!(*w,"the"|"and"|"for"|"from"|"with"|"source"|"role"|"actual"|"original")).map(str::to_owned).collect()}
-fn value_shape(v:&Value,d:u8)->Value{if d>6{return json!({"kind":"unresolved"});}match v{Value::Null=>json!({"kind":"null"}),Value::Bool(_)=>json!({"kind":"boolean"}),Value::Number(n)=>json!({"kind":if n.is_i64()||n.is_u64(){"integer"}else{"number"}}),Value::String(_)=>json!({"kind":"entity-or-string"}),Value::Array(a)=>{let item=a.iter().take(32).map(|v|value_shape(v,d+1).to_string()).collect::<BTreeSet<_>>();json!({"kind":"collection","observedItemShapeClasses":item})},Value::Object(o)=>{let mut ch=o.values().take(32).map(|v|value_shape(v,d+1)).collect::<Vec<_>>();ch.sort_by_key(Value::to_string);json!({"kind":"record","children":ch})}}}
+/// Value-free original structural representation. No fixed depth or
+/// first-N child sample truncates unfamiliar types. Repeated structural
+/// subshapes are interned once; complete anonymous product multiplicity
+/// and collection variant classes survive without keeping values or keys.
+/// Small legacy shapes remain exactly compatible; larger shapes use a
+/// content-addressed DAG instead of exponential nested string escaping.
+fn value_shape(v:&Value,_legacy_depth:u8)->Value{
+ enum Task<'a>{Visit(&'a Value),Finish{kind:&'static str,count:usize}}
+ struct Shape{id:String,kind:&'static str,legacy:Option<Value>,legacy_bytes:u64}
+ let budget=crate::cognition::workspace::json_wire_extent(v).saturating_mul(4).saturating_add(4096);
+ let mut tasks=vec![Task::Visit(v)];let mut shapes=Vec::<Shape>::new();let mut nodes=BTreeMap::<String,Value>::new();let mut node_extent=0u64;let mut complete=true;
+ let mut intern=|node:Value|->String{
+   let id=hash(&node.to_string());
+   if !nodes.contains_key(&id){
+      let bytes=crate::cognition::workspace::json_wire_extent(&node).saturating_add(128);
+      if node_extent.saturating_add(bytes)>budget{complete=false;return id;}
+      node_extent=node_extent.saturating_add(bytes);nodes.insert(id.clone(),node);
+   }id
+ };
+ while let Some(task)=tasks.pop(){match task{
+  Task::Visit(value)=>{
+    let kind=match value{Value::Null=>"null",Value::Bool(_)=>"boolean",Value::Number(n)=>if n.is_i64()||n.is_u64(){"integer"}else{"number"},Value::String(_)=>"entity-or-string",
+     Value::Array(children)=>{tasks.push(Task::Finish{kind:"collection",count:children.len()});tasks.extend(children.iter().rev().map(Task::Visit));continue;},
+     Value::Object(children)=>{tasks.push(Task::Finish{kind:"record",count:children.len()});let refs=children.values().collect::<Vec<_>>();tasks.extend(refs.into_iter().rev().map(Task::Visit));continue;}
+    };
+    let value=json!({"kind":kind});let bytes=crate::cognition::workspace::json_wire_extent(&value);
+    let id=intern(value.clone());shapes.push(Shape{id,kind,legacy:Some(value),legacy_bytes:bytes});
+  },
+  Task::Finish{kind,count}=>{
+    if shapes.len()<count{return json!({"kind":"unresolved","actualOriginalShapeComplete":false});}
+    let children=shapes.split_off(shapes.len()-count);let mut counts=BTreeMap::<String,u64>::new();
+    for child in &children{*counts.entry(child.id.clone()).or_default()+=1;}
+    let node=if kind=="record"{json!({"kind":kind,"anonymousProductShapeMultiplicity":counts})}
+       else{json!({"kind":kind,"observedElementShapeIdentities":counts.keys().cloned().collect::<BTreeSet<_>>(),"actualEmptyElementTypeUnestablished":count==0})};
+    let id=intern(node);
+    // Preserve the established anonymous simple shape format when its
+    // exact complete representation fits. For nested arrays the older
+    // nested JSON strings may escape repeatedly; never allocate that
+    // expansion beyond the actual source-sized physical envelope.
+    let estimate=children.iter().map(|s|s.legacy_bytes.saturating_mul(if kind=="collection"{2}else{1}).saturating_add(16)).fold(128u64,u64::saturating_add);
+    let legacy=if estimate<=budget&&children.iter().all(|s|s.legacy.is_some()){
+      if kind=="record"{let mut values=children.into_iter().filter_map(|s|s.legacy).collect::<Vec<_>>();values.sort_by_key(Value::to_string);Some(json!({"kind":"record","children":values}))}
+      else{let items=children.into_iter().filter_map(|s|s.legacy).map(|v|v.to_string()).collect::<BTreeSet<_>>();Some(json!({"kind":"collection","observedItemShapeClasses":items}))}
+    }else{None};
+    let legacy_bytes=legacy.as_ref().map(crate::cognition::workspace::json_wire_extent).unwrap_or(0);
+    shapes.push(Shape{id,kind,legacy:legacy.filter(|_|legacy_bytes<=budget),legacy_bytes});
+  }
+ }}
+ drop(intern);
+ let Some(root)=shapes.pop()else{return json!({"kind":"unresolved","actualOriginalShapeComplete":false});};
+ if shapes.is_empty(){if let Some(value)=root.legacy{return value;}}
+ json!({"kind":root.kind,"actualFactorizedAnonymousShapeGraph":"asterion.control.anonymous-original-structural-shape/1",
+    "actualRootShapeIdentity":root.id,"actualInternedShapeNodes":nodes,"actualOriginalShapeComplete":complete&&shapes.is_empty(),
+    "actualUnknownElementTypeNotInvented":true,"actualOriginalKeysAndValuesNotRetained":true})
+}
 /// Only the language lane's exact current accepted MeaningGraph projection
 /// is admitted here. Remove all concrete arguments while retaining original
 /// expression, role, graph and source identities. Historical values never
@@ -25,7 +79,12 @@ pub(crate) fn project_accepted(projection:&Value,objective:&str)->Value{if proje
  for r in projection["actualTypedQueryScopes"].as_array().into_iter().flatten(){let source=r["sourcePinIds"].as_array().into_iter().flatten().filter_map(Value::as_str).collect::<BTreeSet<_>>();if source.is_empty()||!source.is_subset(&pin_ids){continue;}let established=matches!(projection["actualCurrentNativeProofStatus"].as_str(),Some("supported"|"refuted"))&&projection["actualOriginalMeaningAdmitted"]==true;
   for a in r["actualExactQueryAtoms"].as_array().into_iter().flatten(){let Some(role)=a["predicate"].as_str()else{continue;};let args=a["arguments"].as_array().into_iter().flatten().map(|v|if v.as_object().is_some_and(|o|o.len()==1&&o.contains_key("var")){json!({"kind":"unknown-variable"})}else{value_shape(v,0)}).collect::<Vec<_>>();rows.push(json!({"meaningExpressionId":r["expressionId"],"logicalRole":role,"expressionKind":"accepted-typed-source-query","anonymousTypedArgumentRoles":args,"actualValueFreeRelationalRoleSignature":super::experience_kernel::experience_role_transfer::relation(a),"actualExactCurrentInquiryPattern":super::research_investigation::grounding::pattern(a),"actualOriginalTypedRoleIdentities":r["actualTypedPredicateAndArgumentIds"],"originalSourceByteSpan":r["originalSourceByteSpan"],"explicitNegation":a["negative"]==true,"requiredOutcomeShape":{"kind":"source-qualified-query-answer"},"sourcePinIds":source,"acquisitionNeed":"answer-original-native-query","actualCurrentAnswerEstablished":established,"actualCurrentWorldTruthEstablished":false}));}
  }
- for r in projection["actualSourceConceptCandidates"].as_array().into_iter().flatten(){if r["senseSelected"]!=false{continue;}let source=r["sourcePinIds"].as_array().into_iter().flatten().filter_map(Value::as_str).collect::<BTreeSet<_>>();if source.is_empty()||!source.is_subset(&pin_ids){continue;}let Some(role)=r["sourceRole"].as_str()else{continue;};rows.push(json!({"meaningExpressionId":r["expressionId"],"logicalRole":role,"expressionKind":"competing-source-concept-interpretation","originalScopeDigest":r["originalScopeDigest"],"actualTypedRoleLabels":r["actualTypedRoles"].as_array().into_iter().flatten().map(|x|json!({"role":x["role"],"sourceSpan":x["sourceSpan"]})).collect::<Vec<_>>(),"sourcePinIds":source,"senseSelected":false,"acquisitionNeed":"resolve-original-role-binding","actualCurrentWorldTruthEstablished":false}));}
+ for r in projection["actualSourceConceptCandidates"].as_array().into_iter().flatten(){if r["senseSelected"]!=false{continue;}let source=r["sourcePinIds"].as_array().into_iter().flatten().filter_map(Value::as_str).collect::<BTreeSet<_>>();if source.is_empty()||!source.is_subset(&pin_ids){continue;}let Some(role)=r["sourceRole"].as_str()else{continue;};
+ let passive=r["actualAcquiredLexicalDomainContextCandidate"]==true&&r["actualMaterialOriginalRoleBindingRequired"]!=true;
+ let logical=r["actualOriginalAcquiredGrammaticalRole"].as_str().unwrap_or(role);
+ rows.push(json!({"meaningExpressionId":r["expressionId"],"logicalRole":logical,"expressionKind":"competing-source-concept-interpretation","originalScopeDigest":r["originalScopeDigest"],"actualTypedRoleLabels":r["actualTypedRoles"].as_array().into_iter().flatten().map(|x|json!({"role":x["role"],"sourceSpan":x["sourceSpan"]})).collect::<Vec<_>>(),
+ "actualOriginalCandidateNativeConceptIdentities":r["actualOriginalCandidateNativeConceptIdentities"],"actualSourceConceptDomainRetainedWithoutForcingAcquisition":passive,
+ "sourcePinIds":source,"senseSelected":false,"acquisitionNeed":if passive{"retained-original-concept-domain"}else{"resolve-original-role-binding"},"actualCurrentWorldTruthEstablished":false}));}
  for r in projection["actualTypedClassConstraints"].as_array().into_iter().flatten(){rows.push(json!({"expressionKind":"scoped-original-query-type-constraint","logicalRole":"original scoped query class","actualVariableTerm":r["actualVariableTerm"],"actualClassTerm":r["actualClassTerm"],"anonymousOriginalTypeDescriptorShape":value_shape(&r["actualOriginalTypeDescriptor"],0),"actualRolePosition":r["actualRolePosition"],"acquisitionNeed":"acquire-or-check-original-knowledge","actualCurrentWorldTruthEstablished":false}));}
  seal(json!({"schema":PROJECTION,"originalMeaningContextDigest":projection["actualCurrentGraphDigest"],"actualAcceptedMeaningDigest":projection["actualAcceptedMeaningDigest"],"actualPrimaryExpressionIds":projection["actualPrimaryExpressionIds"],"originalObjectiveDigest":original,"actualOriginalOwnerSource":owner,"sourceDependencies":source_roots,"actualMeaningRoleNodes":rows,"actualOriginalSourcePins":pins,"historicalValuesRetained":false,"actualWorldTruthEstablished":false,"externalEffectsAuthorized":false}))
 }
