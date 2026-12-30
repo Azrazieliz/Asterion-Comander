@@ -153,11 +153,46 @@ fn original_turn_language(text:&str,memory:u64,work:&mut u64,cache:&mut BTreeMap
      }
    }at=end;
  }
+ // The dominant language of a complete turn need not be the language
+ // of every independently identifiable sentence. Reuse the native
+ // learned original boundary component to check real code switching.
+ // Exact source bytes and preceding context remain one intact training
+ // target, even when its language exposure is intrinsically mixed.
+ if text.len()<=65_536&&text.chars().filter(|ch|matches!(ch,'.'|'?'|'!'|'。'|'？'|'！'|'\n')).take(2).count()>=2{
+   let boundary_memory=memory.saturating_sub(minimum);
+   if let Ok(boundary)=crate::embedded_boundary::model(boundary_memory){
+    let cost=(text.len()as u64).saturating_mul(8).saturating_add(512);
+    if *work<cost{out.deferred=true;}else{
+     *work-=cost;
+     let segments=crate::boundary::segments(boundary,text,c)?;
+     let sentences=segments.iter().filter(|v|v["kind"]=="sentence-hypothesis"&&v["originalText"].as_str().is_some_and(|s|s.chars().any(char::is_alphanumeric))).collect::<Vec<_>>();
+     if sentences.len()>1{
+      let mut local=BTreeSet::<String>::new();
+      for row in sentences{
+        cancelled(c)?;
+        let Some(span)=row["byteSpan"].as_array().filter(|v|v.len()==2)else{unresolved=true;continue;};
+        let Some((a,b))=span[0].as_u64().zip(span[1].as_u64()).and_then(|(a,b)|usize::try_from(a).ok().zip(usize::try_from(b).ok()))else{unresolved=true;continue;};
+        let Some(literal)=text.get(a..b).filter(|v|row["originalText"]==*v)else{unresolved=true;continue;};
+        let cost=(literal.len() as u64).saturating_mul(32).saturating_add(1024);
+        if cost>*work{out.deferred=true;break;}*work-=cost;
+        match crate::language_id_runtime::identify(literal,memory){
+          Ok(evidence)if evidence["sourceEvidenceQualified"]==true&&evidence["relativeSourceEvidenceQualified"]==true=>{
+           if let Some(language)=evidence["language"].as_str().filter(|v|!v.is_empty()&&*v!="und"){local.insert(language.to_owned());}
+          },
+          Ok(_)=>{},Err(e)if e.starts_with("E_RESOURCE")=>{out.deferred=true;break;},Err(e)=>return Err(e),
+        }
+      }
+      if local.len()>1{candidates.extend(local);}
+      else if let Some(language)=local.first(){if !candidates.is_empty()&&!candidates.contains(language){unresolved=true;}}
+     }
+    }
+   }else{out.deferred=true;}
+ }
  if candidates.len()>1{out.language="mul".into();out.mixed=true;}
  else if !unresolved&&candidates.len()==1{out.language=candidates.into_iter().next().unwrap();out.qualified=true;}
  // Cache immutable content evidence only, not a resourcerefusal; unknown
  // but complete language measurements are genuine acquisition outcomes.
- if (cache.len()as u64).saturating_mul(256)<memory/16{cache.insert(pin,out.clone());}
+ if !out.deferred&&(cache.len()as u64).saturating_mul(256)<memory/16{cache.insert(pin,out.clone());}
  Ok(out)
 }
 pub fn construct(q:&Value,c:&AtomicBool)->Result<Value>{
@@ -196,7 +231,7 @@ pub fn construct(q:&Value,c:&AtomicBool)->Result<Value>{
     let (prefix,represented,deferred)=if let Some((_,links))=&original_correction{correction_prefix(turns,&history,&history_ordinals,links,prefix_limit)}else{(history.concat()+"\n[owner-language]\n",0,0)};actual_correction_reference_context_targets=actual_correction_reference_context_targets.saturating_add(represented as u64);actual_correction_reference_context_deferred=actual_correction_reference_context_deferred.saturating_add(deferred as u64);receipt_bytes=receipt_bytes.saturating_add(prefix.len()as u64+text.len()as u64+256);if receipt_bytes>memory/4{return Err("E_RESOURCE: conversation language source storage".into());}
     if contextual_profile>=7{*distinct_turn_target_languages.entry(target_language.into()).or_default()+=1;if mixed_context(target_language){mixed_language_context_targets+=1;}}
     rows.push(Example{source:group.into(),record:format!("{id}#owner-language:{turn_id}"),language:target_language.into(),prefix,text:text.into(),structural_roles:vec![],context_kind:if contextual_profile>=3{let kind=if original_correction.is_some(){if represented>0{"owner-explicit-correction-with-exact-prior-owner-context"}else{"owner-explicit-correction-in-context"}}else{"owner-utterance-in-context"};if contextual_profile>=5{format!("{kind}|matched-current-role-baseline/1")}else{kind.into()}}else{String::new()}});owner_language_targets+=1;
-   }else if role=="assistant"{if reviews.get(turn_id)==Some(&false){rejected_assistant+=1;}else{unreviewed_assistant+=1;}}else{skipped_nonassistant+=1;}let current=section(role,text);if current.len()>prefix_limit{history.clear();history_ordinals.clear();history_languages.clear();history_bytes=0;}else{while history_bytes+current.len()>prefix_limit&&!history.is_empty(){history_bytes-=history.remove(0).len();history_ordinals.remove(0);history_languages.remove(0);}history_bytes+=current.len();history.push(current);history_ordinals.push(ordinal);history_languages.push(current_language.language);}}}
+   }else if role=="assistant"{if reviews.get(turn_id)==Some(&false){rejected_assistant+=1;}else{unreviewed_assistant+=1;}}else{skipped_nonassistant+=1;}let current=section(role,text);if current.len()>prefix_limit{history.clear();history_ordinals.clear();history_languages.clear();history_bytes=0;}else{while history_bytes+current.len()>prefix_limit&&!history.is_empty(){history_bytes-=history.remove(0).len();history_ordinals.remove(0);history_languages.remove(0);}history_bytes+=current.len();history.push(current);history_ordinals.push(ordinal);history_languages.push(if contextual_profile>=7&&!current_language.qualified{"und".into()}else{current_language.language});}}}
   else{return Err("E_INPUT: source kind must be document, explicitly annotated-conllu or conversation".into());}
  }
  // Omit exact repeated target text crossing source-group boundaries; nothing

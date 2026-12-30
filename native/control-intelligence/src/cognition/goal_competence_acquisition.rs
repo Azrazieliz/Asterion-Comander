@@ -6,6 +6,7 @@ use serde_json::{json,Value};
 use std::collections::{BTreeMap,BTreeSet};
 use std::sync::atomic::{AtomicBool,Ordering};
 use super::{engineering,native_skill};
+#[path="source_shape_grammar.rs"] mod source_shape_grammar;
 type R<T>=Result<T,String>;
 #[path="goal_graph_operator.rs"] mod graph_operator;
 pub(super) fn compile_qualified_terminal_harvest(cap:&Value,target:&str,bindings:&BTreeMap<String,String>,scope:&str)->R<Value>{graph_operator::build_external(cap,target,bindings,scope)}
@@ -54,8 +55,8 @@ fn grammar_type(shape:&Value)->Option<&'static str>{
 fn observed_shape_complete(s:&Value)->bool{
     if s["kind"]=="unobserved"{return false;}
     match s["kind"].as_str(){
-        Some("record")=>s["fields"].as_object().is_some_and(|m|m.len()<=32&&m.values().all(observed_shape_complete)),
-        Some("array")=>observed_shape_complete(&s["item"]),Some("union")=>s["variants"].as_array().is_some_and(|v|!v.is_empty()&&v.iter().all(observed_shape_complete)),_=>grammar_type(s).is_some()
+        Some("record")=>s["fields"].as_object().is_some_and(|m|m.values().all(observed_shape_complete)),
+        Some("array")=>s["item"]["kind"]=="unobserved"||observed_shape_complete(&s["item"]),Some("union")=>s["variants"].as_array().is_some_and(|v|!v.is_empty()&&v.iter().all(observed_shape_complete)),_=>grammar_type(s).is_some()
     }
 }
 fn legacy_grammar_type(shape:&Value)->Option<&'static str>{match shape["kind"].as_str(){Some("integer")=>Some("integer"),Some("number")=>Some("number"),Some("boolean")=>Some("boolean"),Some("string")=>Some("string"),Some("array")=>Some("array"),Some("record")=>Some("object"),_=>None}}
@@ -64,8 +65,13 @@ fn table_grammar_type(shape:&Value,variants:bool)->Option<&'static str>{if varia
 
 #[derive(Clone)]
 struct Table{source:String,scope:String,sha:String,upstream:BTreeSet<String>,path:String,rows:Vec<Value>,fields:BTreeMap<String,String>,shapes:BTreeMap<String,Value>,partition:String,projection:Value,record_ordinals:Vec<usize>}
-fn find_tables(doc:&Value,path:&str,source:&Table,out:&mut Vec<Table>,depth:u8,c:&AtomicBool,variants:bool)->R<()>{
-    stop(c)?;if depth>8||out.len()>64{return Err("E_RESOURCE: original competence tables".into());}
+fn retain_source_table(table:Table,out:&mut Vec<Table>,available:&mut u64,variants:bool)->R<()>{
+ if variants{let bytes=serde_json::to_vec(&json!([table.rows,table.fields,table.shapes,table.record_ordinals,table.path,table.projection])).map_err(|e|e.to_string())?.len()as u64;let need=bytes.saturating_mul(6).saturating_add(1024);
+  if need>*available{return Err(format!("E_RESOURCE: exact original structured source role inventory requires at least {need} additional allocated bytes"));}*available-=need;}
+ out.push(table);Ok(())
+}
+fn find_tables(doc:&Value,path:&str,source:&Table,out:&mut Vec<Table>,depth:u8,c:&AtomicBool,variants:bool,available:&mut u64)->R<()>{
+    stop(c)?;if !variants&&(depth>8||out.len()>64){return Err("E_RESOURCE: original competence tables".into());}
     if let Some(rows)=doc.as_array(){
         // Original signed relational records are also executable Boolean
         // proof tasks: the input is the original premise set and unsigned
@@ -82,27 +88,31 @@ fn find_tables(doc:&Value,path:&str,source:&Table,out:&mut Vec<Table>,depth:u8,c
             }
             for((predicate,arity),subset)in relational{if subset.len()<2{continue;}let projected=subset.iter().map(|(_,r)|r.clone()).collect::<Vec<_>>();let mut fields=BTreeMap::new();let mut shapes=BTreeMap::new();
              for k in ["facts","query",predicate.as_str()]{let observations=projected.iter().filter_map(|r|r.get(k)).collect::<Vec<_>>();let Ok(shape)=native_skill::shape(&observations)else{continue;};let Some(typ)=table_grammar_type(&shape,variants)else{continue;};fields.insert(k.to_owned(),typ.to_owned());shapes.insert(k.to_owned(),shape);}
-             if fields.len()==3{let mut table=source.clone();table.path=path.into();table.rows=projected;table.fields=fields;table.shapes=shapes;table.projection=json!({"kind":"exact-original-signed-relation-to-conditional-computation","originalTargetPredicate":predicate,"originalTargetArity":arity,"originalPremisesPointer":"/facts","originalTargetIdentityPointer":"/outcome","originalOutcomePolarityPointer":"/outcome/negative","originalOutcomeProjection":"positive-polarity-is-true","outcomePolaritySuppliedAsInput":false});table.record_ordinals=subset.into_iter().map(|(i,_)|i).collect();out.push(table);}
+             if fields.len()==3{let mut table=source.clone();table.path=path.into();table.rows=projected;table.fields=fields;table.shapes=shapes;table.projection=json!({"kind":"exact-original-signed-relation-to-conditional-computation","originalTargetPredicate":predicate,"originalTargetArity":arity,"originalPremisesPointer":"/facts","originalTargetIdentityPointer":"/outcome","originalOutcomePolarityPointer":"/outcome/negative","originalOutcomeProjection":"positive-polarity-is-true","outcomePolaritySuppliedAsInput":false});table.record_ordinals=subset.into_iter().map(|(i,_)|i).collect();retain_source_table(table,out,available,variants)?;}
             }
         }
-        if (2..=256).contains(&rows.len())&&rows.iter().all(Value::is_object){
+        if (if variants{rows.len()>=2}else{(2..=256).contains(&rows.len())})&&rows.iter().all(Value::is_object){
             let mut fields=BTreeMap::new();let mut shapes=BTreeMap::new();
             let original_roles=if variants{rows.iter().flat_map(|row|row.as_object().unwrap().keys().cloned()).collect::<BTreeSet<_>>()}else{rows[0].as_object().unwrap().keys().cloned().collect::<BTreeSet<_>>()};
             for k in original_roles{
-                if k.len()>96{continue;}
+                if !variants&&k.len()>96{continue;}stop(c)?;
                 let observed=rows.iter().filter_map(|r|r.get(&k)).collect::<Vec<_>>();if observed.is_empty()||!variants&&observed.len()!=rows.len(){continue;}
                 let Ok(mut shape)=native_skill::shape(&observed)else{continue;};
                 if observed.len()!=rows.len(){shape["optional"]=json!(true);}
                 let Some(t)=table_grammar_type(&shape,variants)else{continue;};
                 fields.insert(k.clone(),t.to_owned());shapes.insert(k,shape);
             }
-            if fields.len()>=2&&fields.len()<=32{let mut table=source.clone();table.path=path.into();table.rows=rows.clone();table.fields=fields;table.shapes=shapes;out.push(table);}
+            if fields.len()>=2&&(variants||fields.len()<=32){let mut table=source.clone();table.path=path.into();table.rows=rows.clone();table.fields=fields;table.shapes=shapes;retain_source_table(table,out,available,variants)?;}
         }
-    }else if let Some(m)=doc.as_object(){for(k,v)in m{find_tables(v,&format!("{path}/{}",esc(k)),source,out,depth+1,c,variants)?;}}
+        // Modern original sources may contain tables below array-carried
+        // records, not only directly named object properties. Exact JSON
+        // pointers preserve parent and record identity.
+        if variants{for(i,row)in rows.iter().enumerate(){if row.is_object()||row.is_array(){find_tables(row,&format!("{path}/{i}"),source,out,depth.saturating_add(1),c,variants,available)?;}}}
+    }else if let Some(m)=doc.as_object(){for(k,v)in m{find_tables(v,&format!("{path}/{}",esc(k)),source,out,depth.saturating_add(1),c,variants,available)?;}}
     Ok(())
 }
 fn tables_version(q:&Value,c:&AtomicBool,variants:bool)->R<Vec<Table>>{
-    let mut out=Vec::new();let mut ids=BTreeSet::new();let mut scopes=BTreeSet::new();let mut body_pins=BTreeSet::new();let mut fit_witnesses=BTreeSet::new();let mut eval_witnesses=BTreeSet::new();
+    let mut out=Vec::new();let mut ids=BTreeSet::new();let mut scopes=BTreeSet::new();let mut body_pins=BTreeSet::new();let mut fit_witnesses=BTreeSet::new();let mut eval_witnesses=BTreeSet::new();let mut available=q["grant"]["memoryBytes"].as_u64().unwrap_or(64<<20)/3;
     let fit=q["fitSourceIds"].as_array().filter(|v|!v.is_empty()).ok_or("E_SCOPE: select original construction sources")?;
     let eval=q["evaluationSourceIds"].as_array().filter(|v|!v.is_empty()).ok_or("E_SCOPE: select separate original evaluation sources")?;
     let fit:BTreeSet<_>=fit.iter().filter_map(Value::as_str).collect();let eval:BTreeSet<_>=eval.iter().filter_map(Value::as_str).collect();
@@ -125,10 +135,10 @@ fn tables_version(q:&Value,c:&AtomicBool,variants:bool)->R<Vec<Table>>{
         if let Some(pointers)=r.get("selectedPointers"){
             for path in pointers.as_array().ok_or("E_SCOPE: original selected field pointers")?{
                 let p=path.as_str().ok_or("E_TYPE: selected original field path")?;
-                find_tables(doc.pointer(p).ok_or("E_EVIDENCE: selected collection missing")?,p,&source,&mut out,0,c,variants)?;
+                find_tables(doc.pointer(p).ok_or("E_EVIDENCE: selected collection missing")?,p,&source,&mut out,0,c,variants,&mut available)?;
             }
-        }else{find_tables(&doc,"",&source,&mut out,0,c,variants)?;}
-        let prior=&q["ordinaryFailureCurriculum"]["body"]["actualPriorOriginalErrorCase"];if partition=="fit"&&prior["sourceId"]==id&&prior["sourceSha256"]==digest&&prior["sourceScopeDigest"]==scope{if let Some(pointer)=prior["actualOriginalRecordPointer"].as_str(){let parent=pointer.rsplit_once('/').map(|(p,_)|p).unwrap_or("");if !out.iter().any(|t|t.source==id&&t.path==parent){if let Some(record)=doc.pointer(pointer).and_then(Value::as_object){let mut table=source.clone();table.path=pointer.into();table.rows=vec![Value::Object(record.clone())];for(k,v)in record{if let Ok(shape)=native_skill::shape(&[v]){if let Some(kind)=table_grammar_type(&shape,variants){table.fields.insert(k.clone(),kind.into());table.shapes.insert(k.clone(),shape);}}}if table.fields.len()>=2{table.projection=json!({"kind":"exact-original-single-record","historicalErrorOnlyConstructionEvidence":true});table.record_ordinals=vec![0];out.push(table);}}}}}
+        }else{find_tables(&doc,"",&source,&mut out,0,c,variants,&mut available)?;}
+        let prior=&q["ordinaryFailureCurriculum"]["body"]["actualPriorOriginalErrorCase"];if partition=="fit"&&prior["sourceId"]==id&&prior["sourceSha256"]==digest&&prior["sourceScopeDigest"]==scope{if let Some(pointer)=prior["actualOriginalRecordPointer"].as_str(){let parent=pointer.rsplit_once('/').map(|(p,_)|p).unwrap_or("");if !out.iter().any(|t|t.source==id&&t.path==parent){if let Some(record)=doc.pointer(pointer).and_then(Value::as_object){let mut table=source.clone();table.path=pointer.into();table.rows=vec![Value::Object(record.clone())];for(k,v)in record{if let Ok(shape)=native_skill::shape(&[v]){if let Some(kind)=table_grammar_type(&shape,variants){table.fields.insert(k.clone(),kind.into());table.shapes.insert(k.clone(),shape);}}}if table.fields.len()>=2{table.projection=json!({"kind":"exact-original-single-record","historicalErrorOnlyConstructionEvidence":true});table.record_ordinals=vec![0];retain_source_table(table,&mut out,&mut available,variants)?;}}}}}
     }
     if !fit_witnesses.is_disjoint(&eval_witnesses){return Err("E_SCOPE: original upstream observation witnesses overlap between construction and assessment".into());}
     if !fit.iter().all(|i|ids.contains(i))||!eval.iter().all(|i|ids.contains(i)){return Err("E_SCOPE: selected source not currently available".into());}
@@ -157,7 +167,7 @@ fn target(q:&Value)->R<(String,Option<Value>,String)>{
         Ok((String::new(),None,objective.into()))
     }
 }
-fn value_kind(shape:&Value,target:Option<&Value>,variants:bool)->bool{target.is_none_or(|required|if variants{native_skill::compatible(shape,required)}else{native_skill::legacy_compatible(shape,required)})}
+fn value_kind(shape:&Value,target:Option<&Value>,variants:bool)->bool{target.is_none_or(|required|if variants{native_skill::compatible(shape,required)||source_shape_grammar::structural_contract_only(shape,required)}else{native_skill::legacy_compatible(shape,required)})}
 fn same_shape(a:&Value,b:&Value)->bool{a==b}
 // Field correspondence uses observed *shape*, names and roles only. No
 // assessment output label values enter mapping rank or program search.
@@ -1174,16 +1184,33 @@ pub(super) fn acquire(q:&Value,c:&AtomicBool)->R<Value>{
             let mut request=json!({"corpus":native_corpus,"start":mapping["outputType"],"retainWholePrograms":false,"retainClosedSubplans":true,"grant":g});
             if !v["child"].is_null(){request["checkpoint"]=v["child"].clone();}
             let acquired=engineering::acquire_grammar(&request,c)?;
-            if acquired["state"]=="acquired"{let grammar=augment_structural_grammar(&acquired["grammar"],&effective_mapping)?;let grammar=super::intrinsic_grammar::augment(&grammar,&effective_mapping)?;let grammar=graph_operator::augment(&grammar,&v["corpus"])?;v["actualBaseAcquiredGrammar"]=grammar;v["actualRenewableAbstractionFrontier"]=Value::Null;v["phase"]=json!("acquire-source-abstractions");v["child"]=Value::Null;}
+            if acquired["state"]=="acquired"{let grammar=augment_structural_grammar(&acquired["grammar"],&effective_mapping)?;let grammar=super::intrinsic_grammar::augment(&grammar,&effective_mapping)?;let grammar=graph_operator::augment(&grammar,&v["corpus"])?;if variant_interface{v["actualSourceShapedRepresentationGrammar"]=grammar;v["actualSourceShapedRepresentationFrontier"]=Value::Null;v["phase"]=json!("acquire-source-shaped-representations");}else{v["actualBaseAcquiredGrammar"]=grammar;v["phase"]=json!("acquire-source-abstractions");}v["actualRenewableAbstractionFrontier"]=Value::Null;v["child"]=Value::Null;}
             else if acquired["state"]=="suspended"{v["child"]=acquired["checkpoint"].clone();}else{return Err("E_EVIDENCE: original program grammar unavailable".into());}
             Ok(suspended(&v,acquired["blocker"].clone()))
+        }
+        Some("acquire-source-shaped-representations")=>{
+            let generated=source_shape_grammar::advance(&v["actualSourceShapedRepresentationGrammar"],&effective_mapping,&v["fit"],&v["actualSourceShapedRepresentationFrontier"],&g,c)?;
+            if !matches!(generated["state"].as_str(),Some("suspended"|"yielded"|"acquired")){return Err("E_INTEGRITY: original native source representation frontier disposition".into());}
+            v["actualSourceShapeRepresentationStudy"]=generated["study"].clone();v["actualSourceShapedRepresentationFrontier"]=generated["checkpoint"].clone();v["actualSourceShapedRepresentationGrammar"]=generated["grammar"].clone();
+            // Partial newly acquired representation grammar is already
+            // productive; interleave actual native fitting rather than wait
+            // for every shape relationship to be enumerated.
+            let pin=sha(&generated["grammar"].to_string());
+            if generated["state"]=="suspended"&&v["actualLastSourceShapedGrammarQueryPin"]==pin{
+                let mut blocker=generated["blocker"].clone();if blocker["kind"]=="memory"{engineering::include_parent_memory(&mut blocker,(v.to_string().len()as u64).saturating_mul(8).saturating_add(65536));}
+                return Ok(suspended(&v,blocker));
+            }
+            if generated["state"]=="acquired"&&v["actualLastSourceShapedGrammarQueryPin"]==pin&&v["actualPriorExhaustedSourceShapeRepresentationFitReceipt"].is_object(){return Ok(json!({"state":"competence-construction-unresolved","selectedMapping":mapping,"actualSourceShapeRepresentationStudy":generated["study"],"actualPriorExhaustedSameSourceShapeGrammarFitReceipt":v["actualPriorExhaustedSourceShapeRepresentationFitReceipt"],"independentEvaluationEstablished":false,"activationAuthorized":false,"externalEffectsAuthorized":false}));}
+            v["actualLastSourceShapedGrammarQueryPin"]=json!(pin);v["actualBaseAcquiredGrammar"]=generated["grammar"].clone();if generated["state"]=="acquired"{v["actualSourceShapedRepresentationGrammar"]=Value::Null;}v["actualRenewableAbstractionFrontier"]=Value::Null;
+            v["actualLastAbstractionGrammarFitPin"]=Value::Null;v["actualPriorExhaustedAbstractionFitReceipt"]=Value::Null;
+            v["phase"]=json!("acquire-source-abstractions");v["child"]=Value::Null;Ok(suspended(&v,Value::Null))
         }
         Some("acquire-source-abstractions")=>{
             let abstraction_corpus=v["corpus"].as_array().into_iter().flatten().filter(|r|!r["actualPartialOriginalFitCoverage"].is_object()).cloned().collect::<Vec<_>>();let protected=q["sourceObservations"].as_array().into_iter().flatten().filter(|r|q["evaluationSourceIds"].as_array().is_some_and(|ids|ids.contains(&r["sourceId"]))).flat_map(witness_pins).collect::<BTreeSet<_>>();let macro_ledger=super::experience_kernel::structural_scope_prior_ledger(q,&protected);let empty_macro_models=Value::Null;let macro_models=if q["actualHostNativeCaseCoverageTransportComplete"]==false{&empty_macro_models}else{&macro_ledger["body"]["actualAbstractProductionCarrierScopeAssociations"]};let current_features=v["fit"].as_array().into_iter().flatten().map(|r|super::experience_kernel::executable_scope_learning::features(&r["input"])).collect::<Vec<_>>();
             let acquired=program_abstraction::advance_renewable(&v["actualBaseAcquiredGrammar"],&json!(abstraction_corpus),macro_models,&current_features,&g,&v["actualRenewableAbstractionFrontier"],c)?;
             if acquired["state"]=="suspended"{v["actualRenewableAbstractionFrontier"]=acquired["checkpoint"].clone();let mut blocker=acquired["blocker"].clone();if blocker["kind"]=="memory"{let held=(v.to_string().len()as u64).saturating_mul(8).saturating_add(65536);engineering::include_parent_memory(&mut blocker,held);}return Ok(suspended(&v,blocker));}
             if !matches!(acquired["state"].as_str(),Some("acquired"|"yielded")){return Err("E_EVIDENCE: source computational abstraction frontier unresolved".into());}
-            let grammar=acquired["grammar"].clone();let grammar_pin=sha(&grammar.to_string());let old=v["actualLastAbstractionGrammarFitPin"].clone();v["actualSourceDisjointProgramAbstractionStudy"]=acquired["study"].clone();v["actualRenewableAbstractionFrontier"]=acquired["checkpoint"].clone();if acquired["state"]=="acquired"{v["actualBaseAcquiredGrammar"]=Value::Null;if old==grammar_pin&&v["actualPriorExhaustedAbstractionFitReceipt"].is_object(){return Ok(json!({"state":"competence-construction-unresolved","selectedMapping":mapping,"actualSourceAbstractionSearchComplete":true,"actualPriorExhaustedSameGrammarFitReceipt":v["actualPriorExhaustedAbstractionFitReceipt"],"actualSourceDisjointProgramAbstractionStudy":v["actualSourceDisjointProgramAbstractionStudy"],"independentEvaluationEstablished":false,"activationAuthorized":false,"externalEffectsAuthorized":false}));}}else if old==grammar_pin{return Ok(suspended(&v,Value::Null));}v["actualLastAbstractionGrammarFitPin"]=json!(grammar_pin);
+            let grammar=acquired["grammar"].clone();let grammar_pin=sha(&grammar.to_string());let old=v["actualLastAbstractionGrammarFitPin"].clone();v["actualSourceDisjointProgramAbstractionStudy"]=acquired["study"].clone();v["actualRenewableAbstractionFrontier"]=acquired["checkpoint"].clone();if acquired["state"]=="acquired"{v["actualBaseAcquiredGrammar"]=Value::Null;if old==grammar_pin&&v["actualPriorExhaustedAbstractionFitReceipt"].is_object(){if v["actualSourceShapedRepresentationFrontier"].is_object(){v["phase"]=json!("acquire-source-shaped-representations");v["child"]=Value::Null;return Ok(suspended(&v,Value::Null));}return Ok(json!({"state":"competence-construction-unresolved","selectedMapping":mapping,"actualSourceAbstractionSearchComplete":true,"actualPriorExhaustedSameGrammarFitReceipt":v["actualPriorExhaustedAbstractionFitReceipt"],"actualSourceDisjointProgramAbstractionStudy":v["actualSourceDisjointProgramAbstractionStudy"],"independentEvaluationEstablished":false,"activationAuthorized":false,"externalEffectsAuthorized":false}));}}else if old==grammar_pin{return Ok(suspended(&v,Value::Null));}v["actualLastAbstractionGrammarFitPin"]=json!(grammar_pin);
                 let (mut grammar,behavioral_study)=behavioral_abstraction::augment(&grammar,&v["corpus"])?;v["actualRetainedBehavioralOperatorStudy"]=behavioral_study;
                 if v["actualOrdinaryEvolutionParent"].is_object()&&q["ordinaryFailureCurriculum"]["body"]["actualPriorObservedFailureBoundary"]["actualTerminalOutcomeObserved"]==false{
                     if !v["actualOrdinaryPartialRepresentationStudy"].is_object(){
@@ -1460,7 +1487,7 @@ pub(super) fn acquire(q:&Value,c:&AtomicBool)->R<Value>{
                 }else{
                     let eval=engineering::start_evaluation(&json!({"candidate":candidate,"cases":effective_eval}))?;
                     v["effectiveInputContract"]=contract;v["fit"]=json!(effective_fit);v["evaluation"]=json!(effective_eval);
-                    v["candidate"]=candidate;v["phase"]=json!("independent-source-evaluation");v["child"]=eval;v["constructionGrammar"]=Value::Null;v["compactFitPriorityCursor"]=Value::Null;v["collectionFitPriorityCursor"]=Value::Null;v["actualCrossCapsuleComputationCursor"]=Value::Null;v["actualCompositionalNativeGraphCursor"]=Value::Null;
+                    v["candidate"]=candidate;v["phase"]=json!("independent-source-evaluation");v["child"]=eval;v["constructionGrammar"]=Value::Null;v["compactFitPriorityCursor"]=Value::Null;v["collectionFitPriorityCursor"]=Value::Null;v["actualCrossCapsuleComputationCursor"]=Value::Null;v["actualCompositionalNativeGraphCursor"]=Value::Null;v["actualSourceShapedRepresentationGrammar"]=Value::Null;v["actualSourceShapedRepresentationFrontier"]=Value::Null;
                 }
             }else if search["state"]=="suspended"{v["child"]=search["checkpoint"].clone();}
             else if ordinary_repair||ordinary_residual{
@@ -1508,8 +1535,9 @@ pub(super) fn acquire(q:&Value,c:&AtomicBool)->R<Value>{
             else if v["actualPartialGraphRemainingFrontier"].is_object(){v["child"]=v["actualPartialGraphRemainingFrontier"].take();v["phase"]=json!("construct-qualified-graph-from-fit-only");return Ok(suspended(&v,Value::Null));}
             else if cross_pending&&v["actualCrossCapsuleComputationFinished"]!=true{v["actualGenericConstructionOriginalExhaustionReceipt"]=search["receipt"].clone();v["actualGenericConstructionExhaustedForCrossCapsule"]=json!(true);v["actualNextCrossCapsuleComputationTurn"]=json!(true);return Ok(suspended(&v,Value::Null));}
             else if v["actualRenewableAbstractionFrontier"].is_object(){v["actualPriorExhaustedAbstractionFitReceipt"]=search["receipt"].clone();v["phase"]=json!("acquire-source-abstractions");v["child"]=Value::Null;return Ok(suspended(&v,Value::Null));}
+            else if v["actualSourceShapedRepresentationFrontier"].is_object(){v["actualPriorExhaustedSourceShapeRepresentationFitReceipt"]=search["receipt"].clone();v["phase"]=json!("acquire-source-shaped-representations");v["child"]=Value::Null;return Ok(suspended(&v,Value::Null));}
             else{return Ok(json!({"state":"competence-construction-unresolved","selectedMapping":mapping,
-                "constructionReceipt":search["receipt"],"actualCrossFamilyBehavioralAbstractionFitStudy":v["actualCrossFamilyBehavioralAbstractionFitStudy"],"actualCrossFamilyRelationAlgebraFitStudy":v["actualCrossFamilyRelationAlgebraFitStudy"],"actualDirectNativeGraphFitStudy":v["actualDirectNativeGraphFitStudy"],"actualDirectRelationalProgramFitStudy":v["actualDirectRelationalProgramFitStudy"],"actualFactorizedConstructionUnresolved":v["actualFactorizedConstructionUnresolved"],
+                "actualSourceShapeRepresentationStudy":v["actualSourceShapeRepresentationStudy"],"constructionReceipt":search["receipt"],"actualCrossFamilyBehavioralAbstractionFitStudy":v["actualCrossFamilyBehavioralAbstractionFitStudy"],"actualCrossFamilyRelationAlgebraFitStudy":v["actualCrossFamilyRelationAlgebraFitStudy"],"actualDirectNativeGraphFitStudy":v["actualDirectNativeGraphFitStudy"],"actualDirectRelationalProgramFitStudy":v["actualDirectRelationalProgramFitStudy"],"actualFactorizedConstructionUnresolved":v["actualFactorizedConstructionUnresolved"],
                 "independentEvaluationEstablished":false,"externalEffectsAuthorized":false,"activationAuthorized":false}));}
             Ok(suspended(&v,search_reason))
         }
@@ -1535,7 +1563,7 @@ pub(super) fn acquire(q:&Value,c:&AtomicBool)->R<Value>{
                 return Ok(suspended(&v,Value::Null));
             }
             let evaluation=projected_cases(&v["evaluation"],&v["effectiveInputContract"])?;
-            v["actualComposedWholeOriginalFitReplay"]=replay;v["wholeFitReplay"]=Value::Null;v["actualCrossCapsuleComputationCursor"]=Value::Null;v["actualCompositionalNativeGraphCursor"]=Value::Null;v["fit"]=json!(fit);v["evaluation"]=json!(evaluation);
+            v["actualComposedWholeOriginalFitReplay"]=replay;v["wholeFitReplay"]=Value::Null;v["actualCrossCapsuleComputationCursor"]=Value::Null;v["actualCompositionalNativeGraphCursor"]=Value::Null;v["actualSourceShapedRepresentationGrammar"]=Value::Null;v["actualSourceShapedRepresentationFrontier"]=Value::Null;v["fit"]=json!(fit);v["evaluation"]=json!(evaluation);
             if v["candidate"]["actualFrozenCrossCapsuleComputation"].is_object()||v["candidate"]["actualFrozenCompositionalNativeGraph"].is_object(){
                 v["actualCrossCapsulePredecessorFitFrontier"]=Value::Null;v["phase"]=json!("protect-cross-capsule-source-inputs");v["actualCrossCapsuleProtectedInputCursor"]=Value::Null;v["child"]=Value::Null;
             }else{
@@ -1803,7 +1831,7 @@ pub(super) fn acquire(q:&Value,c:&AtomicBool)->R<Value>{
             Ok(json!({"state":"acquired-source-derived-workflow-competence","selectedMapping":mapping,"actualUnifiedExperienceOutcome":unified_outcome,"actualUnifiedCausalGapBasis":v["actualUnifiedCausalGapBasis"],"actualSourceDisjointProgramAbstractionStudy":v["actualSourceDisjointProgramAbstractionStudy"],
                 "actualAcquiredRelationalConceptBridge":acquired_concept_bridge,"capsule":capsule,"constructionCandidate":v["candidate"],"independentAssessment":v["assessment"],
                 "actualIndependentIncumbentCompetition":competition,"actualFrozenFitPortfolioComparison":v["actualFrozenFitPortfolioComparison"],"actualFitPortfolioAlternativeSearchDisposition":v["actualFitPortfolioAlternativeSearchDisposition"],"actualIndependentlyComparedFitPortfolioCarrierOutcomes":v["actualIndependentlyComparedFitPortfolioCarrierOutcomes"],
-                "actualCompositionalNativeGraphFitStudy":v["actualCompositionalNativeGraphStudy"],"actualIndependentlyQualifiedCompositionalNativeGraph":if v["candidate"]["actualFrozenCompositionalNativeGraph"].is_object()&&v["assessment"]["passed"]==true&&v["assessment"]["programDigest"]==v["candidate"]["programDigest"]&&graph_operator::compositional_graph::valid_protected(&v["candidate"],&v["actualProtectedCompositionalNativeGraphInputStudy"]){json!({"actualFrozenSourceCompositionalNativeGraph":v["candidate"]["actualFrozenCompositionalNativeGraph"],"actualProtectedAllComponentInputIdentities":v["actualProtectedCompositionalNativeGraphInputStudy"],"actualIndependentWholeProgramAssessmentDigest":v["assessment"]["resultDigest"],"actualIndependentlyObservedWholeSourceComputationPassed":true,"universalGeneralCompetenceEstablished":false,"activationAuthorized":false,"externalEffectsAuthorized":false})}else{Value::Null},"actualCrossCapsuleComputationFitStudy":v["actualCrossCapsuleComputationStudy"],"actualIndependentlyQualifiedCrossCapsuleComputation":if v["candidate"]["actualFrozenCrossCapsuleComputation"].is_object()&&v["assessment"]["passed"]==true&&v["assessment"]["programDigest"]==v["candidate"]["programDigest"]&&graph_operator::cross_capsule::valid_protected(&v["candidate"],&v["actualProtectedCrossCapsuleInputIdentityStudy"]){json!({"actualFrozenSourceComputation":v["candidate"]["actualFrozenCrossCapsuleComputation"],"actualProtectedOriginalComponentInputIdentities":v["actualProtectedCrossCapsuleInputIdentityStudy"],"actualIndependentWholeProgramAssessmentDigest":v["assessment"]["resultDigest"],"actualIndependentlyObservedWholeSourceComputationPassed":true,"universalGeneralCompetenceEstablished":false,"activationAuthorized":false,"externalEffectsAuthorized":false})}else{Value::Null},"actualIndependentlyQualifiedTransitionCompetence":v["actualIndependentlyQualifiedTransitionCompetence"],
+                "actualSourceShapeRepresentationStudy":v["actualSourceShapeRepresentationStudy"],"actualCompositionalNativeGraphFitStudy":v["actualCompositionalNativeGraphStudy"],"actualIndependentlyQualifiedCompositionalNativeGraph":if v["candidate"]["actualFrozenCompositionalNativeGraph"].is_object()&&v["assessment"]["passed"]==true&&v["assessment"]["programDigest"]==v["candidate"]["programDigest"]&&graph_operator::compositional_graph::valid_protected(&v["candidate"],&v["actualProtectedCompositionalNativeGraphInputStudy"]){json!({"actualFrozenSourceCompositionalNativeGraph":v["candidate"]["actualFrozenCompositionalNativeGraph"],"actualProtectedAllComponentInputIdentities":v["actualProtectedCompositionalNativeGraphInputStudy"],"actualIndependentWholeProgramAssessmentDigest":v["assessment"]["resultDigest"],"actualIndependentlyObservedWholeSourceComputationPassed":true,"universalGeneralCompetenceEstablished":false,"activationAuthorized":false,"externalEffectsAuthorized":false})}else{Value::Null},"actualCrossCapsuleComputationFitStudy":v["actualCrossCapsuleComputationStudy"],"actualIndependentlyQualifiedCrossCapsuleComputation":if v["candidate"]["actualFrozenCrossCapsuleComputation"].is_object()&&v["assessment"]["passed"]==true&&v["assessment"]["programDigest"]==v["candidate"]["programDigest"]&&graph_operator::cross_capsule::valid_protected(&v["candidate"],&v["actualProtectedCrossCapsuleInputIdentityStudy"]){json!({"actualFrozenSourceComputation":v["candidate"]["actualFrozenCrossCapsuleComputation"],"actualProtectedOriginalComponentInputIdentities":v["actualProtectedCrossCapsuleInputIdentityStudy"],"actualIndependentWholeProgramAssessmentDigest":v["assessment"]["resultDigest"],"actualIndependentlyObservedWholeSourceComputationPassed":true,"universalGeneralCompetenceEstablished":false,"activationAuthorized":false,"externalEffectsAuthorized":false})}else{Value::Null},"actualIndependentlyQualifiedTransitionCompetence":v["actualIndependentlyQualifiedTransitionCompetence"],
                 "localTransitionQualificationDisposition":v["localTransitionQualificationDisposition"],
                 "actualDerivedInputContract":v["effectiveInputContract"],"actualInductiveTransitionLiftFitStudy":v["actualInductiveTransitionLiftFitStudy"],"actualInductiveInverseLiftFitStudy":v["actualInductiveInverseLiftFitStudy"],"actualCrossFamilyHigherOrderLiftFitStudy":v["actualCrossFamilyHigherOrderLiftFitStudy"],"actualCrossFamilyBehavioralAbstractionFitStudy":v["actualCrossFamilyBehavioralAbstractionFitStudy"],"actualCrossFamilyRelationAlgebraFitStudy":v["actualCrossFamilyRelationAlgebraFitStudy"],"actualIndependentlyRequalifiedRetainedBehavioralProductions":actual_behavioral_productions,
                 "actualIndependentlyQualifiedBehavioralAbstraction":if v["candidate"]["actualFrozenBehavioralAbstraction"].is_object(){json!({"actualOriginalDerivedBehavioralPrinciple":v["candidate"]["actualFrozenBehavioralAbstraction"],"actualFrozenProgramDigest":v["candidate"]["programDigest"],"actualIndependentTerminalResultDigest":v["assessment"]["resultDigest"],"actualIndependentWholeOutcomePassed":v["assessment"]["passed"],"actualHistoricalHeldValuesReused":false,"externalEffectsAuthorized":false})}else{Value::Null},

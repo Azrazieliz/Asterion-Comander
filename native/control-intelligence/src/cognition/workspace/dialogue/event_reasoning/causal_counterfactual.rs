@@ -5,7 +5,7 @@ use super::*;
 
 #[derive(Clone)]
 struct Hyperedge{causes:Vec<String>,effect:String,witness:Value,chronology:Value,usable:bool}
-struct Network<'a>{edges:Vec<Hyperedge>,incoming:BTreeMap<String,Vec<usize>>,outgoing:BTreeMap<String,Vec<usize>>,skipped_group:Vec<Value>,budget:u64,memory:u64,extent:u64,omitted:bool,cancel:&'a AtomicBool}
+struct Network<'a>{edges:Vec<Hyperedge>,incoming:BTreeMap<String,Vec<usize>>,outgoing:BTreeMap<String,Vec<usize>>,skipped_group:Vec<Value>,unavailable_occurrences:BTreeSet<String>,budget:u64,memory:u64,extent:u64,omitted:bool,cancel:&'a AtomicBool}
 fn event_match(ev:&BTreeMap<String,Event>,a:&Atom)->Vec<String>{
  if a.validate(true).is_err(){return vec![];}
  if a.predicate=="event_relation"{
@@ -39,8 +39,8 @@ impl Network<'_>{
 // Compare complete source occurrence inventories and exact signed facts.
 // The physical grant bounds acquired work, not the number of source
 // mechanisms, structural depth, antecedents or jointly reported effects.
-fn build<'a>(s:&Interaction,ev:&BTreeMap<String,Event>,grant:&Value,cancel:&'a AtomicBool)->Network<'a>{
- let mut net=Network{edges:vec![],incoming:BTreeMap::new(),outgoing:BTreeMap::new(),skipped_group:vec![],
+fn build<'a>(s:&Interaction,ev:&BTreeMap<String,Event>,targets:&BTreeSet<String>,grant:&Value,cancel:&'a AtomicBool)->Network<'a>{
+ let mut net=Network{edges:vec![],incoming:BTreeMap::new(),outgoing:BTreeMap::new(),skipped_group:vec![],unavailable_occurrences:BTreeSet::new(),
     budget:grant["work"].as_u64().unwrap_or(0).saturating_mul(7)/8,memory:grant["memoryBytes"].as_u64().unwrap_or(64<<20)/2,extent:0,omitted:false,cancel};
  let valid=|f:&semantic::Fact|!f.epistemic.conditional()&&f.valid.contains(s.time);
  let mut opposition=BTreeSet::<String>::new();
@@ -52,7 +52,8 @@ fn build<'a>(s:&Interaction,ev:&BTreeMap<String,Event>,grant:&Value,cancel:&'a A
   }
  }
  let mut chronology=Vec::<Edge>::new();let mut chronological_index=BTreeMap::<String,Vec<usize>>::new();
- let mut candidates=Vec::<(Vec<String>,Vec<String>,Value)>::new();
+ let mut candidates=Vec::<(Vec<String>,Vec<String>,&semantic::Fact,bool)>::new();
+ let mut candidate_by_effect=BTreeMap::<String,Vec<usize>>::new();
  for f in &s.knowledge.bases{
   if !net.charge(1,0){return net;}
   if !valid(f)||f.atom.negative||f.sources.is_empty(){continue;}
@@ -74,11 +75,28 @@ fn build<'a>(s:&Interaction,ev:&BTreeMap<String,Event>,grant:&Value,cancel:&'a A
     let Some(a)=a.as_array().and_then(|v|v.iter().map(|x|x.as_str().map(str::to_owned)).collect::<Option<Vec<_>>>())else{continue;};
     let Some(b)=b.as_array().and_then(|v|v.iter().map(|x|x.as_str().map(str::to_owned)).collect::<Option<Vec<_>>>())else{continue;};(a,b)
   }else{continue;};
-  let witness=json!({"fact":f.id,"atom":atom,"sources":f.sources,"jointSourceScope":atom.predicate=="event_reported_group_relation","actualOriginalSignedOpposition":opposed});
-  let extent=crate::cognition::workspace::json_wire_extent(&witness).saturating_add(256u64.saturating_mul((causes.len()+effects.len()) as u64));
+  if effects.is_empty(){continue;}
+  // Index original source relations by their possible result without
+  // cloning every unrelated original premise, provenance receipt or
+  // chronology. The original source fact remains available by reference.
+  let extent=256u64.saturating_mul((causes.len()+effects.len()) as u64+1);
   if !net.charge(1,extent){return net;}
-  if causes.is_empty()||effects.is_empty()||causes.iter().chain(&effects).any(|x|!ev.contains_key(x)){net.skipped_group.push(witness);net.omitted=true;continue;}
-  candidates.push((causes,effects,witness));
+  let slot=candidates.len();for effect in &effects{candidate_by_effect.entry(effect.clone()).or_default().push(slot);}
+  candidates.push((causes,effects,f,opposed));
+ }
+ // Activate all and only the complete original dependency cone of the
+ // requested outcomes. A relevant unknown source occurrence remains an
+ // unresolved antecedent; an unrelated incomplete group cannot erase
+ // qualification of this actual objective.
+ let mut frontier=targets.iter().cloned().collect::<Vec<_>>();let mut visited=BTreeSet::<String>::new();
+ let mut selected=BTreeSet::<(usize,String)>::new();
+ while let Some(effect)=frontier.pop(){
+   if !net.charge(1,0){return net;}if !visited.insert(effect.clone()){continue;}
+   if !ev.contains_key(&effect){net.unavailable_occurrences.insert(effect);net.omitted=true;continue;}
+   for &i in candidate_by_effect.get(&effect).into_iter().flatten(){
+      if !net.charge(1,0){return net;}
+      if selected.insert((i,effect.clone())){frontier.extend(candidates[i].0.iter().cloned());}
+   }
  }
  // A shortest source path, using exact adjacency and predecessor indices,
  // distinguishes unavailable chronology from contradictory chronology.
@@ -91,15 +109,22 @@ fn build<'a>(s:&Interaction,ev:&BTreeMap<String,Event>,grant:&Value,cancel:&'a A
   }(None,true)
  }
  let mut cache=BTreeMap::<(String,String),(Value,bool,bool)>::new();
- for (mut causes,effects,witness) in candidates{causes.sort();causes.dedup();
-  for effect in &effects{
-   let mut temporal=vec![];let mut usable=witness["actualOriginalSignedOpposition"]==false;
+ for (index,effect) in selected{
+   let (source_causes,effects,f,opposed)=&candidates[index];let mut causes=source_causes.clone();causes.sort();causes.dedup();
+   let witness=json!({"fact":f.id,"atom":f.atom,"sources":f.sources,"jointSourceScope":f.atom.predicate=="event_reported_group_relation","actualOriginalSignedOpposition":opposed});
+   let mut temporal=vec![];let mut usable=!*opposed&&!causes.is_empty()&&causes.iter().all(|v|ev.contains_key(v));
+   if causes.is_empty()||causes.iter().chain(effects).any(|v|!ev.contains_key(v)){
+      net.skipped_group.push(witness.clone());net.omitted=true;
+   }
    for cause in &causes{
+    if !ev.contains_key(cause){
+      temporal.push(json!({"cause":cause,"effect":effect,"actualOriginalCauseOccurrenceUnresolved":true,"actualChronologySearchComplete":false}));continue;
+    }
     let key=(cause.clone(),effect.clone());
     if !cache.contains_key(&key){
-     let (forward,f_complete)=route(&mut net,&chronological_index,&chronology,cause,effect);
-     let (backward,b_complete)=route(&mut net,&chronological_index,&chronology,effect,cause);
-     let dates=ev.get(cause).and_then(|a|a.roles.get("temporal")).and_then(date).zip(ev.get(effect).and_then(|a|a.roles.get("temporal")).and_then(date));
+     let (forward,f_complete)=route(&mut net,&chronological_index,&chronology,cause,&effect);
+     let (backward,b_complete)=route(&mut net,&chronological_index,&chronology,&effect,cause);
+     let dates=ev.get(cause).and_then(|a|a.roles.get("temporal")).and_then(date).zip(ev.get(&effect).and_then(|a|a.roles.get("temporal")).and_then(date));
      let date_conflict=dates.is_some_and(|(a,b)|a>b);let conflict=backward.is_some()||date_conflict;
      let value=json!({"cause":cause,"effect":effect,"precedence":path_receipt(&chronology,forward),"contraryChronology":path_receipt(&chronology,backward),
         "exactCalendarDateComparison":dates,"chronologyConflict":conflict,"actualChronologySearchComplete":f_complete&&b_complete});
@@ -114,7 +139,6 @@ fn build<'a>(s:&Interaction,ev:&BTreeMap<String,Event>,grant:&Value,cancel:&'a A
    let id=net.edges.len();net.incoming.entry(effect.clone()).or_default().push(id);
    for cause in &causes{net.outgoing.entry(cause.clone()).or_default().push(id);}
    net.edges.push(Hyperedge{causes:causes.clone(),effect:effect.clone(),witness:source,chronology:temporal,usable});
-  }
  }
  net
 }
@@ -133,7 +157,7 @@ impl Network<'_>{
   let bytes=256u64.saturating_mul(nodes.len() as u64).saturating_add(32u64.saturating_mul(self.edges.len() as u64));
   if !self.charge(1,bytes){return out;}
   let mut remaining=self.edges.iter().map(|e|e.causes.len()).collect::<Vec<_>>();let mut queue=VecDeque::<(String,bool)>::new();
-  for node in nodes.iter().filter(|n|!self.incoming.contains_key(*n)){
+  for node in nodes.iter().filter(|n|!self.incoming.contains_key(*n)&&!self.unavailable_occurrences.contains(*n)){
    if disable_excluded&&excluded.contains(node){continue;}
    out.rooted.insert(node.clone());queue.push_back((node.clone(),false));
    if excluded.contains(node){out.with_exclusion.insert(node.clone());queue.push_back((node.clone(),true));}
@@ -175,7 +199,7 @@ impl Network<'_>{
     self.extent=self.extent.saturating_add(crate::cognition::workspace::json_wire_extent(&row));
     frontier.extend(edge.causes.iter().cloned());alternatives.push(row);
    }
-   rows.push(json!({"event":node,"actualIndependentSourceExplanationEndpoint":!self.incoming.contains_key(&node),
+   rows.push(json!({"event":node,"actualIndependentSourceExplanationEndpoint":!self.incoming.contains_key(&node)&&!self.unavailable_occurrences.contains(&node),"actualOriginalOccurrenceIdentityAdmitted":!self.unavailable_occurrences.contains(&node),
      "actualRootedSourceExplanationExists":baseline.rooted.contains(&node),"actualRootedSourceExplanationThroughExcludedOccurrenceExists":baseline.with_exclusion.contains(&node),
      "actualRootedSourceExplanationWithoutExcludedOccurrenceExists":remaining.rooted.contains(&node),
      "actualOriginalReportedAlternatives":alternatives}));
@@ -200,7 +224,8 @@ pub(super) fn compare(s:&Interaction,grant:&Value,cancel:&AtomicBool)->Result<Op
  if excluded.is_empty(){return Ok(None);}
  let targets=query.iter().filter_map(|a|unique_alignment(s,&ev,a,cancel)).collect::<Vec<_>>();
  if targets.is_empty(){return Ok(None);}
- let mut net=build(s,&ev,grant,cancel);let baseline=net.closure(&excluded,false);let remaining=net.closure(&excluded,true);
+ let target_ids=targets.iter().filter_map(|row|row["candidateOccurrence"]["event"].as_str().map(str::to_owned)).collect::<BTreeSet<_>>();
+ let mut net=build(s,&ev,&target_ids,grant,cancel);let baseline=net.closure(&excluded,false);let remaining=net.closure(&excluded,true);
  let mut reports=vec![];let mut prose=vec![];let mut labels=BTreeMap::new();
  let labeled=excluded.iter().cloned().chain(targets.iter().filter_map(|r|r["candidateOccurrence"]["event"].as_str().map(str::to_owned))).collect::<BTreeSet<_>>();
  let mut surface_grant=grant.clone();let surface_work=grant["work"].as_u64().unwrap_or(0)/8/labeled.len().max(1) as u64;
@@ -229,5 +254,5 @@ pub(super) fn compare(s:&Interaction,grant:&Value,cancel:&AtomicBool)->Result<Op
  if reports.is_empty(){return Ok(None);}
  if removed.iter().chain(reports.iter().map(|r|&r["originalTargetAlignment"])).any(|r|r["ordinaryPropositionNotSameAsOccurrence"]==true){prose.push("The ordinary proposition was aligned with a unique retained occurrence by matching its source roles. The graph comparison is conditional on that alignment identifying the event you intended.".into());}
  prose.push("This compares the retained reported explanations under the indicated occurrence exclusion. It is not proof of causal necessity, a physical intervention, or the real counterfactual outcome.".into());
- Ok(Some(json!({"schema":"asterion.control.reported-causal-network-counterfactual/1","originalExcludedOccurrenceAlignments":removed,"targetReports":reports,"unprojectedMultiEffectSourceRelations":net.skipped_group,"text":prose.join("\n\n"),"allActualSourceWitnessesReevaluated":!net.omitted&&baseline.complete&&remaining.complete,"ordinaryRelationalAlignmentQualified":true,"actualCausalIdentificationEstablished":false,"actualWorldOutcomeUnchanged":true,"originalNativeHypotheticalAnswerUnchanged":true,"externalEffectsAuthorized":false})))
+ Ok(Some(json!({"schema":"asterion.control.reported-causal-network-counterfactual/1","originalExcludedOccurrenceAlignments":removed,"targetReports":reports,"unprojectedMultiEffectSourceRelations":net.skipped_group,"text":prose.join("\n\n"),"allActualSourceWitnessesReevaluated":false,"actualAllRelevantOriginalExplanationSourceWitnessesReevaluated":!net.omitted&&baseline.complete&&remaining.complete,"actualObjectiveSelectedDependencyCone":true,"ordinaryRelationalAlignmentQualified":true,"actualCausalIdentificationEstablished":false,"actualWorldOutcomeUnchanged":true,"originalNativeHypotheticalAnswerUnchanged":true,"externalEffectsAuthorized":false})))
 }

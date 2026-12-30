@@ -36,6 +36,13 @@ pub(crate) fn scalar_type(value: &Value) -> String {
     }.into()
 }
 pub(crate) fn compatible(expected: &str, actual: &str) -> bool {
+    // Acquired structural representation sorts are deliberately more
+    // precise than the runtime's coarse object/array/any tags. An
+    // unknown expression cannot silently claim a specific source-shaped
+    // role. Explicit pure structural coercions are supplied by source
+    // grammar productions; all previous non-refined rules are unchanged.
+    if expected.starts_with("source-shape/") { return expected == actual; }
+    if actual.starts_with("source-shape/") { return expected == "any" || expected == actual; }
     expected == "any" || actual == "any" || expected == actual || (expected == "number" && actual == "integer")
 }
 
