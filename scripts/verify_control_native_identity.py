@@ -33,6 +33,7 @@ def source_identity(root=ROOT):
     perception = root / "native/control-perception-core"
     engineering = root / "native/control-engineering-core"
     semantic = root / "native/control-semantic-core"
+    voice = root / "native/control-voice-core"
     python_syntax = root / "native/control-python-syntax"
     # Every owned source or embedded asset is included, not just Rust files.
     # The tree pins the shared machinery separately. Do not follow symlinks.
@@ -46,6 +47,8 @@ def source_identity(root=ROOT):
     paths += [engineering / "Cargo.toml", engineering / "build.rs"]
     paths += [p for p in (semantic / "src").rglob("*") if p.is_file() and not p.is_symlink()]
     paths += [semantic / "Cargo.toml"]
+    paths += [p for p in (voice / "src").rglob("*") if p.is_file() and not p.is_symlink()]
+    paths += [voice / "Cargo.toml", voice / "build.rs"]
     paths += [p for p in (python_syntax / "src").rglob("*") if p.is_file() and not p.is_symlink()]
     paths += [python_syntax / "Cargo.toml"]
     paths += [language / name for name in ("Cargo.toml", "Cargo.lock")]

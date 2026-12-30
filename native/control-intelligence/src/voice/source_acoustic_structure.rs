@@ -81,7 +81,7 @@ impl Drop for SourceStructure{fn drop(&mut self){self.pending.fill(0.);}}
 /// Validate the exact source identity, coverage, arithmetic, units and
 /// quantization constraints. Raw audio is not retained and therefore this
 /// revalidation is not independent waveform recomputation.
-pub(crate) fn valid(v:&Value,p:&Value,source:&Value)->bool{
+pub fn valid(v:&Value,p:&Value,source:&Value)->bool{
  if v["schema"]!="asterion.control.native-original-pcm-acoustic-structure/1"||v["actualOriginalAcceptedPcmSha256"]!=p["actualPcm16LittleEndianSha256"]||v["actualOriginalAcceptedPcmSha256"]!=source["actualOriginalAcceptedPcmSha256"]||v["actualNativeSessionEpoch"]!=source["actualNativeSessionEpoch"]||v["actualOriginalAcceptedPcmSourceFrames"]!=p["actualAcceptedPcmFrameCount"]||v["actualSourceSampleRateHz"]!=p["actualSampleRateHz"]||v["actualOriginalInterleavedChannelCount"]!=p["actualInterleavedChannelCount"]||v["actualDcRemovedChannelAverageHannSpectrum"]!=true||v["rawAudioOrSourceWaveformRetained"]!=false||v["speechOrSpeakerOrEnvironmentIdentityEstablished"]!=false{return false;}
  let(Some(rate),Some(frames),Some(window),Some(covered),Some(tail))=(p["actualSampleRateHz"].as_u64(),p["actualAcceptedPcmFrameCount"].as_u64(),v["actualAnalysisWindowSourceFrames"].as_u64(),v["actualAnalyzedCompleteSourceFrames"].as_u64(),v["actualUnanalyzedTrailingSourceFrames"].as_u64())else{return false;};
  if !(8000..=96000).contains(&rate)||window!=rate/25||covered==0||covered%window!=0||frames>30*rate||covered.checked_add(tail)!=Some(frames)||tail>=window||v["actualSpectralFftSize"]!=window.next_power_of_two()||v["actualAnalysisGroupCompleteWindows"]!=GROUP||v["actualOriginalFrequencyBandEdgesHz"]!=json!(edges(rate as u32)){return false;}

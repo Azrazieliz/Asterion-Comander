@@ -9,15 +9,15 @@ mod readings;
 mod dialogue_language_routing;
 #[cfg(feature="full-runtime")]
 pub(crate) use dialogue_language_routing::plan_dialogue_reply;
-pub(crate) use readings::ReadingModel;
-pub(crate) fn contains_kanji(value:&str)->bool{
+pub use readings::ReadingModel;
+pub fn contains_kanji(value:&str)->bool{
     value.chars().any(|c|matches!(c,'々'|'\u{3400}'..='\u{4dbf}'|'\u{4e00}'..='\u{9fff}'|'\u{20000}'..='\u{2fa1f}'))
 }
 fn is_kana_char(c:char)->bool{matches!(c,'\u{3041}'..='\u{3096}'|'\u{30a1}'..='\u{30f6}'|'ー')}
-pub(crate) fn supports_kana_reading(value:&str)->bool{
+pub fn supports_kana_reading(value:&str)->bool{
     !value.is_empty()&&value.chars().all(is_kana_char)&&multilingual::japanese(value).is_ok()
 }
-pub(crate) fn acquire_reading_candidate(observations:Vec<serde_json::Value>,receipts:serde_json::Value,cancel:&std::sync::atomic::AtomicBool)->Result<serde_json::Value,String>{
+pub fn acquire_reading_candidate(observations:Vec<serde_json::Value>,receipts:serde_json::Value,cancel:&std::sync::atomic::AtomicBool)->Result<serde_json::Value,String>{
     readings::acquire(observations,receipts,cancel)
 }
 
@@ -320,7 +320,7 @@ pub(crate) fn plan_canonical_source_languages_with_readings(text:&str,expression
  if plan.original_text!=text{return Err("E_INTEGRITY: canonical speech source bytes changed".into());}
  plan.language_selection=if v["actualSourceLanguageSpansVerified"]==true{"canonical-shared-meaning-exact-source-language-units".into()}else{"canonical-shared-meaning-exact-narrative-source-literal-pronunciation-context".into()};plan.source_language_routes=exact_routes;Ok(Some(plan))
 }
-pub(crate) fn project_reading_candidate(text:&str,candidate:&serde_json::Value)->Result<serde_json::Value,String>{
+pub fn project_reading_candidate(text:&str,candidate:&serde_json::Value)->Result<serde_json::Value,String>{
     serde_json::to_value(readings::ReadingModel::parse(candidate)?.project(text)?).map_err(|e|e.to_string())
 }
 pub fn plan_with_reading_candidate(text:&str,language:Language,allow_approximate:bool,candidate:&serde_json::Value)->Result<PronunciationPlan,String>{

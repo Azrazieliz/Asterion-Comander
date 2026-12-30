@@ -1239,6 +1239,8 @@ public final class ControlCognitiveTasks implements AutoCloseable {
         if(learnedRoles.length()!=cfg.optInt("structural_role_classes",0))throw new SecurityException("exact native predecessor role inventory unavailable");
         descriptor.put("actualOriginalStructuralRoleInventory",new JSONArray(learnedRoles.toString()))
             .put("actualIndependentlyQualifiedStructuralRoles",ControlSequenceRoleCompetition.protectedRoles(result.optJSONObject("selectionAssessment"),result.optJSONObject("heldoutAssessment"),pin));
+        JSONObject observed=ControlSequenceWork.reviewedObservedContextQualification(result.optJSONObject("selectionAssessment"),result.optJSONObject("heldoutAssessment"),pin);
+        if(observed!=null)descriptor.put("actualIndependentlyQualifiedObservedContextLanguages",observed.getJSONArray("actualQualifiedOriginalLanguages")).put("actualIndependentlyQualifiedOriginalPrecedingContextLanguages",observed.getJSONArray("actualQualifiedOriginalPrecedingContextLanguages"));
         if(includePacked)descriptor.put("checkpointPacked",packed);
         return descriptor;
     }
@@ -1265,7 +1267,9 @@ public final class ControlCognitiveTasks implements AutoCloseable {
                 .put("heldoutEvaluationSourceDigest",heldAssessment.getString("evaluationSourceDigest"))
                 .put("actualOriginalSelectionAndHeldQualified",true).put("candidateActivated",false).put("externalEffectsAuthorized",false));
         }
-        if(includePacked){String packed=envelope.optString("checkpointPacked","");if(packed.isEmpty())throw new SecurityException("reviewed_structural_role_checkpoint_absent");out.put("checkpointPacked",packed).put("selectionRoleAssessment",copy(selection)).put("heldoutRoleAssessment",copy(held)).put("configuration",copy(envelope.getJSONObject("actualOriginalStructuralRoleConfiguration"))).put("request",copy(request));}
+        JSONObject observed=ControlSequenceWork.reviewedObservedContextQualification(selectionAssessment,heldAssessment,pin);
+        if(observed!=null)out.put("actualReviewedObservedContextQualification",observed);
+        if(includePacked){String packed=envelope.optString("checkpointPacked","");if(packed.isEmpty())throw new SecurityException("reviewed_structural_role_checkpoint_absent");out.put("checkpointPacked",packed).put("selectionRoleAssessment",copy(selection)).put("heldoutRoleAssessment",copy(held)).put("configuration",copy(envelope.getJSONObject("actualOriginalStructuralRoleConfiguration"))).put("request",copy(request));if(observed!=null)out.put("selectionObservedContextAssessment",copy(selectionAssessment.getJSONObject("actualOriginalObservedContextAssessment"))).put("heldoutObservedContextAssessment",copy(heldAssessment.getJSONObject("actualOriginalObservedContextAssessment")));}
         return out;
     }
     /** Reopen the original independent selection and reserved partition

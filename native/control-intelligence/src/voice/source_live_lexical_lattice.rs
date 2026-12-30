@@ -34,7 +34,7 @@ impl ProsodicTrack {
  pub(super) fn snapshot(&self,model:Arc<Model>,paths:Vec<Alternative>,through:u64)->Snapshot{Snapshot{model,paths,frames:self.frames.clone(),through,clock:None}}
 }
 #[derive(Clone)]
-pub(crate) struct Snapshot{model:Arc<Model>,paths:Vec<Alternative>,frames:Vec<Frame>,through:u64,clock:Option<super::source_profile::PrefixClock>}
+pub struct Snapshot{model:Arc<Model>,paths:Vec<Alternative>,frames:Vec<Frame>,through:u64,clock:Option<super::source_profile::PrefixClock>}
 #[derive(Clone)]
 struct Unit {symbol:char,ordinal:usize,start:u64,end:u64,boundary_before:Vec<usize>}
 #[derive(Clone)]
@@ -100,7 +100,7 @@ impl Snapshot {
  pub(crate) fn matches_observation(&self,source:&Value)->bool{
   source["actualScoredAnalysisFrames"].as_u64()==Some(self.through)&&source["actualRetainedBeamAlternatives"].as_array().is_some_and(|rows|rows.len()==self.paths.len()&&rows.iter().zip(&self.paths).all(|(r,p)|r["actualRetainedAcousticTokenSequence"]==json!(p.tokens)&&r["actualRetainedBeamLogMass"].as_f64()==Some(p.log_mass)&&r["conditionalBestAlignmentAnalysisSampleSpans"].as_array().is_some_and(|spans|spans.iter().zip(&p.spans).all(|(a,b)|a["token"]==b.token&&a["startSample"]==b.start_sample&&a["endSample"]==b.end_sample)) ))
  }
- pub(crate) fn compose(&self,finalized:bool,work:u64,memory:u64,cancel:&AtomicBool)->Result<Value,String>{
+ pub fn compose(&self,finalized:bool,work:u64,memory:u64,cancel:&AtomicBool)->Result<Value,String>{
   let mut remaining=work;let mut pruned=0u64;let mut rows=Vec::new();let mut unresolved=Vec::new();let mut complete=true;let mut output_bytes=0u64;let mut deferred_output=0u64;
   let vocabulary=&self.model.spec.vocabulary;let prior=&self.model.spec.lexical_prior;
   let prior_mass=prior.values().map(|n|*n as f64).sum::<f64>()+prior.len()as f64+1.;

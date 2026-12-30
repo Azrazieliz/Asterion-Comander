@@ -470,7 +470,9 @@ int shown=0;
         JSONObject nativeMeaning=combinedAnswers==null?null:combinedAnswers.optJSONObject("actualMeaningCommunicativeProgram");
         boolean exactNativeScope=combinedAnswers!=null&&combinedAnswers.optString("actualScopePresentationResponseSha256").matches("[a-f0-9]{64}");
         boolean exactNativeMeaning=nativeMeaning!=null&&nativeMeaning.optString("actualExactNativeResponseSha256").matches("[a-f0-9]{64}");
-        if((exactNativeScope||exactNativeMeaning)&&!exactProposal&&!outcome.suspended()&&"none".equals(outcome.effect())&&
+        JSONObject nativeReport=combinedAnswers==null?null:combinedAnswers.optJSONObject("actualNativeReportDeliveryContract");
+        boolean exactNativeReport=nativeReport!=null&&"asterion.control.native-source-report-delivery/1".equals(nativeReport.opt("schema"))&&nativeReport.optString("actualExactNativeReportResponseSha256").matches("[a-f0-9]{64}");
+        if((exactNativeScope||exactNativeMeaning||exactNativeReport)&&!exactProposal&&!outcome.suspended()&&"none".equals(outcome.effect())&&
                 (outcome.meaningful()||"partial".equals(outcome.answerState()))&&!result.has("hostObjectiveOutcome")&&
                 result.opt("answer") instanceof String exactNativeAnswer&&!exactNativeAnswer.isBlank())
             text=inertAnswer(exactNativeAnswer);

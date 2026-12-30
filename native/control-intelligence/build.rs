@@ -15,9 +15,12 @@ fn collect_owned_inputs(dir:&Path,paths:&mut Vec<PathBuf>){
 }
 fn main() {
     println!("cargo:rustc-check-cfg=cfg(control_engineering_core)");
-    let manifest=PathBuf::from(std::env::var("CARGO_MANIFEST_DIR").expect("Cargo manifest directory"))
+    let calling_manifest=PathBuf::from(std::env::var("CARGO_MANIFEST_DIR").expect("Cargo manifest directory"))
         .canonicalize().expect("native manifest directory");
-    let root = manifest.join("../..").canonicalize().expect("Control source root");
+    let root = calling_manifest.join("../..").canonicalize().expect("Control source root");
+    let manifest=root.join("native/control-intelligence");
+    let voice=root.join("native/control-voice-core");
+    assert!(calling_manifest==manifest||calling_manifest==voice,"unexpected native source identity package");
     let read = |args: &[&str]| -> String {
         Command::new("git").args(args).current_dir(&root).output().ok()
             .filter(|o| o.status.success()).and_then(|o| String::from_utf8(o.stdout).ok())
@@ -36,6 +39,7 @@ fn main() {
     let perception=root.join("native/control-perception-core");
     let engineering=root.join("native/control-engineering-core");
     let semantic=root.join("native/control-semantic-core");
+    collect_owned_inputs(&voice.join("src"),&mut paths);paths.push(voice.join("Cargo.toml"));paths.push(voice.join("build.rs"));
     collect_owned_inputs(&semantic.join("src"),&mut paths);paths.push(semantic.join("Cargo.toml"));
     collect_owned_inputs(&engineering.join("src"),&mut paths);
     paths.push(engineering.join("Cargo.toml"));paths.push(engineering.join("build.rs"));
@@ -65,6 +69,7 @@ fn main() {
         println!("cargo:rerun-if-changed={}",path.display());
     }
     // The directory watch detects newly added/removed modules as well.
+    println!("cargo:rerun-if-changed={}",voice.join("src").display());
     println!("cargo:rerun-if-changed={}",compiler.join("src").display());
     println!("cargo:rerun-if-changed={}",perception.join("src").display());
     println!("cargo:rerun-if-changed={}",python_syntax.join("src").display());
@@ -98,7 +103,7 @@ fn main() {
             if path!="packed-refs"||observed.exists(){println!("cargo:rerun-if-changed={}",observed.display());}
         }
     }
-    if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("android") {
+    if calling_manifest==manifest&&std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("android") {
         // WP09 ARM64 GPU/NPU calls live in its separately compiled pinned
         // accelerator. Its directory is a trusted build input, never a request.
         if let Ok(path) = std::env::var("ASTERION_CONTROL_ACCEL_LIB_DIR") {

@@ -12,6 +12,8 @@ ROOT = Path(__file__).resolve().parents[1]
 def build(output: Path, native_files: bool = False):
     files = sorted(set(list((ROOT / 'native/control-intelligence/src').rglob('*.rs')) +
                        list((ROOT / 'native/control-language-structure/src').rglob('*.rs')) +
+                       list((ROOT / 'native/control-voice-core/src').rglob('*.rs')) +
+                       [ROOT / 'native/control-voice-core/Cargo.toml', ROOT / 'native/control-voice-core/build.rs'] +
                        [ROOT / 'native/control-intelligence/Cargo.toml', ROOT / 'native/control-intelligence/Cargo.lock', ROOT / 'native/control-intelligence/build.rs',
                         ROOT / 'native/control-language-structure/Cargo.toml', ROOT / 'native/control-language-structure/Cargo.lock'] +
                        list((ROOT / 'native/control-source-compiler/src').rglob('*.rs')) +
@@ -36,7 +38,7 @@ def build(output: Path, native_files: bool = False):
     # build declarations and separately authored native/device checks.
     extra_roots = [ROOT / 'native/control-intelligence/src', ROOT / 'native/control-intelligence/tests',
                    ROOT / 'native/control-language-structure/src', ROOT / 'native/control-perception-core/src',
-                   ROOT / 'native/control-source-compiler/src', ROOT / 'native/control-engineering-core/src', ROOT / 'native/control-semantic-core/src', ROOT / 'android/app/src/main/java',
+                   ROOT / 'native/control-source-compiler/src', ROOT / 'native/control-voice-core/src', ROOT / 'native/control-engineering-core/src', ROOT / 'native/control-semantic-core/src', ROOT / 'android/app/src/main/java',
                    ROOT / 'android/app/src/test', ROOT / 'android/app/src/androidTest']
     source_suffixes = {'.rs', '.java', '.kt', '.kts', '.js', '.cjs', '.mjs', '.ts', '.tsx', '.c', '.cpp', '.h', '.hpp', '.py', '.xml', '.toml', '.gradle', '.html', '.css', '.json', '.txt', '.md'}
     extra = {path for base in extra_roots if base.is_dir() for path in base.rglob('*')

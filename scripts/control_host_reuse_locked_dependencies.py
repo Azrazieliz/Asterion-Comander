@@ -195,6 +195,18 @@ if full_runtime and manifest.get("dependencies",{}).get("control-engineering-cor
  raise ValueError("Exact separately compiled owned engineering dependency is required; build the current locked native package graph before reuse")
 if full_runtime and manifest.get("dependencies",{}).get("control-semantic-core") is not None and "control_semantic_core" not in extern:
  raise ValueError("Exact separately compiled owned semantic proof dependency is required; build the current locked native package graph before reuse")
+if full_runtime and manifest.get("dependencies",{}).get("control-voice-core") is not None:
+ if "control_voice_core" not in extern or split_proof:raise ValueError("Exact separately compiled owned voice dependency is required; build the current locked native package graph before reuse")
+ owned_log=log
+ artifact,detail=recorded_package("control_voice_core")
+ if artifact.resolve()!=pathlib.Path(extern["control_voice_core"]).resolve():
+  raise ValueError("Actual root compiler voice dependency differs from the owned package artifact")
+ voice_root=root/"native/control-voice-core"
+ voice_inputs=[voice_root/"build.rs",native/"build.rs",lock_path]+list((native/"src/voice").rglob("*.rs"))+list((native/"assets/pronunciation-en").rglob("*"))
+ voice_pins={str(p.relative_to(root)):sha(p) for p in voice_inputs if p.is_file() and not p.is_symlink()}
+ owned_source_pins.update(voice_pins)
+ detail["exactSourceSha256"].update(voice_pins)
+ pins["control_voice_core"].update(detail)
 libs += [z for p in extern.values()for z in ["-L","dependency="+str(pathlib.Path(p).parent)]]
 for n,p in extern.items():
  if pathlib.Path(p).name==f"lib{n}.rlib":(out/f"lib{n}-locked.rlib").symlink_to(p)

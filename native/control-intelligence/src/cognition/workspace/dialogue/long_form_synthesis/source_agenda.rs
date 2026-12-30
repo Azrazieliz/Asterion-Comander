@@ -84,7 +84,7 @@ pub(super) fn advance(s:&Interaction,claims:&BTreeMap<String,Claim>,topics:&BTre
   match agenda.stage.as_str(){
    "original"=>{
     let Some(row)=s.meaning["explicitTargets"].as_array().and_then(|v|v.get(agenda.position))else{agenda.stage="retained-goals".into();agenda.position=0;agenda.child=0;continue;};work+=1;
-    if let Err(need)=target(agenda,targets,row.clone(),&mut current,memory)?{return Ok(blocked(work,"memory",need));}agenda.position+=1;
+    let mut original=row.clone();original["actualOriginalOwnerRequiredReportTarget"]=json!(true);if let Err(need)=target(agenda,targets,original,&mut current,memory)?{return Ok(blocked(work,"memory",need));}agenda.position+=1;
    },
    "retained-goals"|"retained-queries"=>{
     let goals=agenda.stage=="retained-goals";let records=if goals{&s.discourse["sourceGoalAgenda"]}else{&s.discourse["sourceDialoguePurposes"]};
@@ -124,7 +124,7 @@ pub(super) fn advance(s:&Interaction,claims:&BTreeMap<String,Claim>,topics:&BTre
     }
     let charge=cursor.variables.len().max(1)as u64;
     if grant.saturating_sub(work)<charge{agenda.active=Some(cursor);return Ok(blocked(work,"work",charge));}work+=charge;
-    let bindings=Bindings::from_iter(cursor.variables.iter().enumerate().map(|(i,var)|(var.identity.clone(),json!(cursor.domains[i][cursor.positions[i]].value))));
+    let mut bindings=Bindings::new();for(i,var)in cursor.variables.iter().enumerate(){let member=cursor.positions.get(i).and_then(|position|cursor.domains.get(i).and_then(|domain|domain.get(*position))).ok_or("E_CONTINUATION: source report exact variable domain cursor")?;bindings.insert(var.identity.clone(),json!(member.value));}
     let atom=semantic::substitute_atom(&rule.conclusion,&bindings)?;
     if atom.validate(true).is_ok()&&touches(&atom,topics)&&!claims.contains_key(&atom.key()){
      let witnesses=cursor.domains.iter().enumerate().flat_map(|(i,domain)|domain[cursor.positions[i]].proofs.clone()).collect::<Vec<_>>();

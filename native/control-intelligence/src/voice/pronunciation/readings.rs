@@ -13,7 +13,7 @@ const SCHEMA:&str="asterion.control.japanese-lexeme-readings/1";
 struct Alternative{reading:String,count:u64,source_roots:BTreeSet<String>,witness:Value}
 #[derive(Clone,Debug,Serialize,Deserialize)]
 #[serde(deny_unknown_fields,rename_all="camelCase")]
-pub(crate) struct ReadingModel{
+pub struct ReadingModel{
     schema:String,language:String,revision:String,
     corpus_documents:Value,entries:BTreeMap<String,Vec<Alternative>>,
     pronunciation_qualified:bool,activation_authorized:bool,
@@ -66,13 +66,13 @@ impl ReadingModel{
         }
         Ok(())
     }
-    pub(crate) fn parse(value:&Value)->Result<Self,String>{
+    pub fn parse(value:&Value)->Result<Self,String>{
         let model:Self=serde_json::from_value(value.clone()).map_err(|e|e.to_string())?;
         model.validate()?;Ok(model)
     }
     /// Evaluation may only open independently partitioned original source
     /// identities, never a document or work that produced the candidate.
-    pub(crate) fn validate_selection_documents(&self,documents:&[Value])->Result<(),String>{
+    pub fn validate_selection_documents(&self,documents:&[Value])->Result<(),String>{
         if self.parent_revision.is_some()||documents.is_empty(){return Err("E_PRONUNCIATION_EVALUATION: full immutable candidate and selection documents required".into());}
         let mut ids=BTreeSet::new();let mut works=BTreeSet::new();let mut hashes=BTreeSet::new();
         for row in self.corpus_documents.as_array().ok_or("E_PRONUNCIATION_EVIDENCE: original fit sources")?{
@@ -92,7 +92,7 @@ impl ReadingModel{
     }
     /// Exact lexical-label comparison, not acoustic intelligibility. The
     /// immutable candidate is only consulted; no selected label updates it.
-    pub(crate) fn evaluate(&self,observations:&[Value],cancel:&AtomicBool)->Result<Value,String>{
+    pub fn evaluate(&self,observations:&[Value],cancel:&AtomicBool)->Result<Value,String>{
         let(mut exact,mut wrong,mut ambiguous,mut unknown)=(0u64,0u64,0u64,0u64);
         let(mut lookup_exact,mut lookup_wrong,mut lookup_ambiguous,mut lookup_unknown)=(0u64,0u64,0u64,0u64);
         for row in observations{

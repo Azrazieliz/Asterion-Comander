@@ -13,10 +13,24 @@ use super::*;
 pub(super) struct Evidence{
     first_consistent_update:u64,last_consistent_update:u64,
     supervised_current_weight_targets:u64,original_prefix_replay_tokens:u64,original_prefix_rebases:u64,
+    #[serde(default,skip_serializing_if="zero_u64")]observed_context_targets:u64,
+    #[serde(default,skip_serializing_if="zero_u64")]observed_context_derivative_targets:u64,
+    #[serde(default,skip_serializing_if="zero_u64")]observed_context_reverse_steps:u64,
+    #[serde(default,skip_serializing_if="zero_u64")]observed_context_role_derivative_targets:u64,
+    #[serde(default,skip_serializing_if="zero_f64")]observed_context_loss:f64,
 }
 impl Evidence{
-    pub(super) fn new(updates:u64)->Self{Self{first_consistent_update:updates,last_consistent_update:updates,supervised_current_weight_targets:0,original_prefix_replay_tokens:0,original_prefix_rebases:0}}
-    pub(super) fn valid(&self,updates:u64)->bool{self.first_consistent_update<=self.last_consistent_update&&self.last_consistent_update<=updates}
+    pub(super) fn new(updates:u64)->Self{Self{first_consistent_update:updates,last_consistent_update:updates,supervised_current_weight_targets:0,original_prefix_replay_tokens:0,original_prefix_rebases:0,observed_context_targets:0,observed_context_derivative_targets:0,observed_context_reverse_steps:0,observed_context_role_derivative_targets:0,observed_context_loss:0.}}
+    pub(super) fn valid(&self,updates:u64)->bool{self.first_consistent_update<=self.last_consistent_update&&self.last_consistent_update<=updates&&self.observed_context_derivative_targets<=self.observed_context_targets&&self.observed_context_loss.is_finite()&&self.observed_context_loss>=0.}
+    pub(super) fn has_observed_context(&self)->bool{self.observed_context_derivative_targets>0&&self.observed_context_reverse_steps>0}
+    pub(super) fn has_observed_role_context(&self)->bool{self.observed_context_role_derivative_targets>0&&self.observed_context_reverse_steps>0}
+    pub(super) fn retain_observed_context(&mut self,targets:u64,derivatives:u64,reverse:u64,roles:u64,loss:f64){
+        self.observed_context_targets=self.observed_context_targets.saturating_add(targets);
+        self.observed_context_derivative_targets=self.observed_context_derivative_targets.saturating_add(derivatives);
+        self.observed_context_reverse_steps=self.observed_context_reverse_steps.saturating_add(reverse);
+        self.observed_context_role_derivative_targets=self.observed_context_role_derivative_targets.saturating_add(roles);
+        self.observed_context_loss+=loss;
+    }
     pub(super) fn retain(&mut self,updates:u64,targets:u64,replayed:u64,rebases:u64){
         self.last_consistent_update=updates;
         self.supervised_current_weight_targets=self.supervised_current_weight_targets.saturating_add(targets);

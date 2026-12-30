@@ -834,7 +834,7 @@ pub(super) struct OriginalDelivery {source:String,objective:String,meaning:Strin
 pub(super) fn capture_original_delivery(s:&Interaction)->Option<OriginalDelivery>{
  if s.phase!="done"{return None;}
  let original=s.responses.iter().filter_map(|row|row["text"].as_str()).collect::<Vec<_>>().join("\n");
- if !(local_proof_complete(s)||combined_scope_proof_valid(s,&original)||substantive_evidence(&s.answers)||super::formal_discourse::verified_analysis(s)||common_event_certificate_valid(s)||common_conditional_certificate_valid(s)||integration_dialogue::validated_integration_proposal(s)||s.answers["candidate"]["actualOriginalAuthoringPlan"]["body"]["schema"]=="asterion.control.original-source-document-composition/1"){return None;}
+ if !(local_proof_complete(s)||combined_scope_proof_valid(s,&original)||substantive_evidence(&s.answers)||dialogue::verified_current_source_report_evidence(s,&original)||super::formal_discourse::verified_analysis(s)||common_event_certificate_valid(s)||common_conditional_certificate_valid(s)||integration_dialogue::validated_integration_proposal(s)||s.answers["candidate"]["actualOriginalAuthoringPlan"]["body"]["schema"]=="asterion.control.original-source-document-composition/1"){return None;}
  let surfaces=s.responses.iter().enumerate().filter_map(|(i,row)|{
    let text=row["text"].as_str().filter(|v|!v.trim().is_empty())?;
    Some((i,text.to_owned(),digest("control.source-turn-response",row).ok()?))
@@ -1032,7 +1032,7 @@ pub(super) fn outcome(s:&mut Interaction,answer:&str,processing:&str)->Result<Va
     let delivered=valid_original_delivery(s,answer)&&verified_semantic_plan_delivery(s,answer);let delivery_receipt_present=s.answers["actualOriginalNativeResponseDelivery"].is_object();let proof=local_proof_complete(s);let partial=actual_partial(&s.answers);let combined=combined_scope_proof_valid(s,answer);
     let a=&s.answers;
     let factorized_scopes=if a["actualFactorizedJointAnswer"].is_object(){factorized_qualified_components(s).unwrap_or_default()}else{vec![]};let original_scopes=current_common_scopes(s);
-    let source_evidence=substantive_evidence(a)||!factorized_scopes.is_empty()||super::formal_discourse::verified_analysis(s)||common_event_certificate_valid(s)||common_conditional_certificate_valid(s)||integration_dialogue::validated_integration_proposal(s)||super::source_document_authoring::verified_candidate(s)||super::source_speech_expression::interrupted_visual_read_evidence(s)||super::source_elysium_av_context::validated_attached_visual_continuation(s,false);
+    let source_evidence=substantive_evidence(a)||dialogue::verified_current_source_report_evidence(s,answer)||!factorized_scopes.is_empty()||super::formal_discourse::verified_analysis(s)||common_event_certificate_valid(s)||common_conditional_certificate_valid(s)||integration_dialogue::validated_integration_proposal(s)||super::source_document_authoring::verified_candidate(s)||super::source_speech_expression::interrupted_visual_read_evidence(s)||super::source_elysium_av_context::validated_attached_visual_continuation(s,false);
     // A pure blocked diagnostic or generic uncertainty string is delivered
     // as such, not counted as a meaningful answer to the original objective.
     let surface_available=!answer.trim().is_empty()&&s.phase=="done"&&!s.meaning.is_null()&&a.as_object().is_some_and(|v|!v.is_empty());
@@ -1394,8 +1394,8 @@ fn record_local_source_outcome(s:&mut Interaction,proof:bool)->Result<(),String>
     if !matches!(s.phase.as_str(),"done"|"blocked")||matches!(s.blocker["kind"].as_str(),Some("resource"|"memory"|"renewable-work-grant"|"interrupted")){return Ok(());}
     let Some(e)=s.executive.as_ref()else{return Ok(());};let Some(id)=e.selected_mechanism.clone()else{return Ok(());};
     let Some(index)=e.attempts.iter().rposition(|r|r["mechanism"]==id&&r["scope"]==json!(e.active_scope)&&r["actualSourceCandidateProduced"]==true&&r["actualLocalOutcomeRecorded"]!=true)else{return Ok(());};
-    let attributed=!proof&&independently_projected_research_answer(s)?;
     let text=s.responses.iter().filter_map(|r|r["text"].as_str()).collect::<Vec<_>>().join("\n");
+    let attributed=!proof&&(independently_projected_research_answer(s)?||dialogue::verified_current_source_report_evidence(s,&text));
     let delivered=proof&&!text.trim().is_empty()&&verified_semantic_plan_delivery(s,&text);
     let row=&mut s.executive.as_mut().unwrap().attempts[index];let features=row["actualSourceAgendaFeatures"].clone();row["actualLocalOutcomeRecorded"]=json!(true);row["actualLocalObligationComplete"]=json!(proof);row["actualLocalAttributedEvidenceDelivered"]=json!(attributed);row["actualCurrentLocalProofSurfaceComplete"]=json!(delivered);
     super::source_agenda::record_goal_outcome(s,&id,&features,proof,attributed,delivered);Ok(())

@@ -7,6 +7,7 @@ use super::*;
 mod revision_intent;
 mod source_agenda;
 mod report_surface;
+mod report_verification;
 use semantic::Belief;
 use super::super::query::{self,Projection};
 const SCHEMA:&str="asterion.control.semantic-long-form-synthesis/1";
@@ -291,7 +292,7 @@ fn finish_report(s:&mut Interaction,c:&Cursor,grant:&Value,cancel:&AtomicBool)->
   if cancel.load(Ordering::Acquire){return Err("E_CANCELLED: native report source conclusion realization".into());}
   let Ok(atom)=decode::<Atom>(&row["atom"],"source report exact target")else{explicit_complete=false;continue;};let proof=&row["actualProof"];let status=proof["status"].as_str().unwrap_or("unknown");
   evidence_closure&=proof["closureComplete"]==true;
-  let explicit=row["origin"]=="original-proposition-content"||row["sourceSpan"].is_array()||row["actualAdditionalExactSourceInquiries"].as_array().is_some_and(|v|v.iter().any(|r|r["origin"]=="original-proposition-content"||r["sourceSpan"].is_array()));
+  let explicit=row["actualOriginalOwnerRequiredReportTarget"]==true||row["origin"]=="original-proposition-content"||row["sourceSpan"].is_array()||row["actualAdditionalExactSourceInquiries"].as_array().is_some_and(|v|v.iter().any(|r|r["actualOriginalOwnerRequiredReportTarget"]==true||r["origin"]=="original-proposition-content"||r["sourceSpan"].is_array()));
   if explicit&&!matches!(status,"supported"|"refuted"){explicit_complete=false;}
   let surface=renderer.atom(s,&atom,cancel)?;grammar_complete&=surface["actualCompleteTargetLanguageGrammar"]==true;
   let mut actual_rows=vec![surface.clone()];let mut text=report_surface::qualify(&lang,status,report_surface::text(&surface));
@@ -341,7 +342,8 @@ fn finish_report(s:&mut Interaction,c:&Cursor,grant:&Value,cancel:&AtomicBool)->
  }
  if c.rendered.is_empty()&&plan["connectedSourceEventNarrative"].is_null(){gaps.push(report_surface::label(&lang,"none").into());}
  let unresolved_content=s.meaning["acquiredIntent"]["actualUnresolvedOriginalContentScopes"].as_array().is_some_and(|v|!v.is_empty());
- let complete_scope=c.source_agenda_complete&&c.source_agenda.unresolved().is_empty()&&c.omitted==0&&explicit_complete&&!unresolved_content&&event_scope_complete;
+ let actual_source_evidence=!c.rendered.is_empty()||plan["connectedSourceEventNarrative"].is_object()||c.targets.iter().any(|r|matches!(r["actualProof"]["status"].as_str(),Some("supported"|"refuted")));
+ let complete_scope=actual_source_evidence&&c.source_agenda_complete&&c.source_agenda.unresolved().is_empty()&&c.omitted==0&&explicit_complete&&!unresolved_content&&event_scope_complete;
  if !complete_scope||!evidence_closure{gaps.push(report_surface::label(&lang,"deferred").into());}
  if !gaps.is_empty(){sections.push(json!({"kind":"uncertainty-and-next-inquiry","title":report_surface::label(&lang,"limits"),"paragraphs":gaps}));}
  let text=sections.iter().map(|r|format!("{}
@@ -363,7 +365,8 @@ fn finish_report(s:&mut Interaction,c:&Cursor,grant:&Value,cancel:&AtomicBool)->
   report["actualOriginalFullGeneratedReportDigest"]=report["digest"].clone();report["actualFullReportSectionSurfaceNotRetained"]=json!(true);report["sections"]=json!([]);report=seal(report)?;
  }
  if valid(&report)&&old_extent.saturating_add(crate::cognition::workspace::serialized_extent(&report)?.saturating_mul(4))<=retention_budget{rows.insert(0,report.clone());write(s,&rows);retention=true;}
- s.answers=json!({"status":if complete_scope&&evidence_closure{"source-grounded-long-form-synthesis"}else{"partial-source-grounded-long-form-synthesis"},"originalObjective":s.meaning["originalObjective"],"argumentPlan":plan,"sections":sections,"reportDigest":report["digest"],"actualRetainedReportAvailable":retention,"actualReportSourceAndRevisionRetentionDeferred":!retention,"actualEvidenceClosureVerified":evidence_closure,"actualCompleteOriginalSourceCoverage":complete_scope,"actualCompleteOriginalTargetQuestionProof":explicit_complete,"actualTargetLanguageNativeGrammarComplete":grammar_complete,"actualNativeReportSurfacePrograms":retained_surface_programs,"actualReportPresentationLanguage":lang,"actualOriginalSourceAgendaComplete":c.source_agenda_complete,"actualUnresolvedOriginalInquiryRepresentations":c.source_agenda.unresolved(),"allHypothesesMarkedConditional":true,"causalIdentificationEstablished":false,"worldFactsAsserted":false,"externalEffectsAuthorized":false,"nativeGeneralLanguageQualified":false});
+ let delivery_contract=json!({"schema":"asterion.control.native-source-report-delivery/1","actualOriginalOwnerUtteranceSource":s.source,"actualOriginalOwnerUtteranceSha256":asterion_store::persistence::hash(s.text.as_bytes()),"actualOriginalReportObjectiveSource":s.meaning["originalSource"],"actualOriginalReportMeaningDigest":digest("control.source-report-original-meaning",&s.meaning)?,"actualCurrentKnowledgeRevision":s.knowledge.revision,"actualOriginalArgumentPlanDigest":digest("control.source-report-argument-plan",&plan)?,"actualExactNativeSectionsDigest":digest("control.source-report-native-sections",&json!(sections))?,"actualExactNativeReportResponseSha256":asterion_store::persistence::hash(text.as_bytes()),"actualCompleteOriginalSourceCoverage":complete_scope,"actualTargetLanguageNativeGrammarComplete":grammar_complete,"externalEffectsAuthorized":false});
+ s.answers=json!({"actualNativeReportDeliveryContract":delivery_contract,"status":if complete_scope&&evidence_closure{"source-grounded-long-form-synthesis"}else{"partial-source-grounded-long-form-synthesis"},"originalObjective":s.meaning["originalObjective"],"argumentPlan":plan,"sections":sections,"reportDigest":report["digest"],"actualRetainedReportAvailable":retention,"actualReportSourceAndRevisionRetentionDeferred":!retention,"actualEvidenceClosureVerified":evidence_closure,"actualCompleteOriginalSourceCoverage":complete_scope,"actualCompleteOriginalTargetQuestionProof":explicit_complete,"actualTargetLanguageNativeGrammarComplete":grammar_complete,"actualNativeReportSurfacePrograms":retained_surface_programs,"actualReportPresentationLanguage":lang,"actualOriginalSourceAgendaComplete":c.source_agenda_complete,"actualUnresolvedOriginalInquiryRepresentations":c.source_agenda.unresolved(),"allHypothesesMarkedConditional":true,"causalIdentificationEstablished":false,"worldFactsAsserted":false,"externalEffectsAuthorized":false,"nativeGeneralLanguageQualified":false});
  s.responses.push(json!({"text":text,"basis":"native-source-planned-long-form-synthesis"}));s.phase="done".into();s.blocker=Value::Null;s.pending=None;
  experience(s,"language.native-long-form-synthesis-presentation",work.saturating_sub(remaining),Some(complete_scope&&evidence_closure),Value::Null);Ok(())
 }
@@ -477,6 +480,8 @@ pub(super) fn finish(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result
  experience(s,"language.native-long-form-synthesis",c.work-start,None,Value::Null);
  if c.stage=="complete"{let mut local=grant.clone();local["work"]=json!(limit.saturating_sub(c.work-start));finish_report(s,&c,&local,cancel)}else{s.pending=Some(encode(&c)?);Ok(())}
 }
+pub(super) fn verified_delivery(s:&Interaction,answer:&str)->bool{report_verification::verified_delivery(s,answer)}
+pub(super) fn verified_source_evidence(s:&Interaction,answer:&str)->bool{report_verification::verified_evidence(s,answer)}
 /// Actual later source change can stale a previous section; retain the
 /// original objective and identify only the propositions that changed.
 pub(super) fn observe(s:&mut Interaction,budget:u64,cancel:&AtomicBool)->Result<(),String>{

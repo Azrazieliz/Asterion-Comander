@@ -114,7 +114,7 @@ fn lexical_key(v:&Value)->String{
 /// Compact replayable all-beam boundary evidence. Closed semantic source
 /// prefixes and still-open acoustic tails have different identities. No
 /// candidate text or token sequence is retained in the timing receipt.
-pub(crate) fn lexical_boundary_evidence(v:&Value)->Option<Value>{
+pub fn lexical_boundary_evidence(v:&Value)->Option<Value>{
  let rows=v["actualRetainedBeamAlternatives"].as_array().filter(|v|!v.is_empty()&&v.len()<=3)?;let n=v["actualOriginalAcceptedPcmSourceFrames"].as_u64().filter(|n|*n>0)?;let mut open=0usize;let mut closed_count=0usize;let mut shape=BTreeSet::new();
  for a in rows{
   let raw=a["conditionalPartialText"].as_str()?;let closed=a["conditionalCompletedLexicalPrefixText"].as_str()?;let tokens=a["actualRetainedAcousticTokenSequence"].as_array()?;let through=a["actualCompletedLexicalPrefixTokenCount"].as_u64()?;
@@ -124,7 +124,7 @@ pub(crate) fn lexical_boundary_evidence(v:&Value)->Option<Value>{
  }
  Some(json!({"schema":"asterion.control.native-acoustic-lexical-boundary-evidence/1","actualOriginalPrefixObservationSha256":scorer::sha256(v.to_string().as_bytes()),"actualSourceFrames":n,"actualClosedLexicalScopeSha256":scorer::sha256(lexical_key(v).as_bytes()),"actualAllBeamShapeSha256":scorer::sha256(serde_json::to_string(&shape).ok()?.as_bytes()),"actualRetainedBeamAlternativeCount":rows.len(),"actualNonemptyClosedLexicalAlternativeCount":closed_count,"actualOpenOrUnresolvedLexicalTailCount":open,"closedLexicalPathsNotVerifiedSpokenTurnCompleteness":true}))
 }
-pub(crate) fn base_hold(frames:u64,rate:u64,last_change:u64,stable:u64,lexical:Option<&Value>)->u64{
+pub fn base_hold(frames:u64,rate:u64,last_change:u64,stable:u64,lexical:Option<&Value>)->u64{
  let present=lexical.is_some_and(|l|l["actualNonemptyClosedLexicalAlternativeCount"].as_u64().unwrap_or(0)>0);let recent=frames.saturating_sub(last_change)<rate.saturating_mul(3)/4;
  if !present{1650}else if recent||stable<1{1400}else{900}
 }
@@ -135,7 +135,7 @@ fn observed_ms(rate:u64,frames:&[u64])->Vec<u64>{let mut a=frames.iter().map(|n|
 /// Longer measured intra-turn silences still dominate that floor. The
 /// allowance is bounded by the existing admitted PCM extent/schema, not a
 /// permanent linguistic or reasoning limit.
-pub(crate) fn adaptive_hold_v2(rate:u64,frames:u64,base:u64,last_change:u64,stable:u64,current:&[u64],prior:&[u64],cadence:&[u64],lexical:Option<&Value>,semantic:Option<&Value>)->(u64,u64,Value){
+pub fn adaptive_hold_v2(rate:u64,frames:u64,base:u64,last_change:u64,stable:u64,current:&[u64],prior:&[u64],cadence:&[u64],lexical:Option<&Value>,semantic:Option<&Value>)->(u64,u64,Value){
  let observed=observed_ms(rate,cadence);let cadence_ms=observed.get(observed.len().saturating_sub(1)/2).copied().unwrap_or(250);
  let fresh=lexical.is_some_and(|l|l["actualSourceFrames"].as_u64().is_some_and(|n|n<=frames&&frames-n<=rate.max(1)/2));
  let closed=lexical.is_some_and(|l|l["actualRetainedBeamAlternativeCount"].as_u64().is_some_and(|n|n>0&&l["actualNonemptyClosedLexicalAlternativeCount"]==n&&l["actualOpenOrUnresolvedLexicalTailCount"]==0));
@@ -155,7 +155,7 @@ pub(crate) fn adaptive_hold_v2(rate:u64,frames:u64,base:u64,last_change:u64,stab
 /// Reproducible source-derived hold from exact prior quiet frame extents.
 /// The 900ms floor preserves the existing minimum; 2600ms bounds only this
 /// automatic endpoint allowance, not the owner's usable utterance duration.
-pub(crate) fn adaptive_hold(rate:u64,base:u64,gaps:&[u64],semantic:Option<&Value>)->(u64,u64){
+pub fn adaptive_hold(rate:u64,base:u64,gaps:&[u64],semantic:Option<&Value>)->(u64,u64){
  if rate==0{return (base,0);}
  let mut ordered=gaps.iter().map(|n|n.saturating_mul(1000).div_ceil(rate)).collect::<Vec<_>>();ordered.sort_unstable();
  let allowance=if ordered.is_empty(){0}else{let hi=ordered[(ordered.len()-1)*9/10];let median=ordered[(ordered.len()-1)/2];hi.saturating_add(180.max(hi.saturating_sub(median)/2)).min(2600)};

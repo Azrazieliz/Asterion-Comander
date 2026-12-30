@@ -108,9 +108,14 @@ def owned_partition_profiles(source_root):
     semantic={p for p in semantic if p.is_file()}
     engineering.update((root/"native/control-engineering-core/src").rglob("*.rs"))
     semantic.update((root/"native/control-semantic-core/src").rglob("*.rs"))
+    # Voice lives in the same canonical source tree but production codegen
+    # now owns it in a separate rlib, so do not size the parent twice.
+    voice=set((source/"voice").rglob("*.rs"))
+    voice.update((root/"native/control-voice-core/src").rglob("*.rs"))
     memory=available_memory()
     cpus=available_cpus()
     return {name:profile(root,memory,cpus,files) for name,files in (
-        ("control-intelligence",all_files-engineering-semantic),
+        ("control-intelligence",all_files-engineering-semantic-voice),
         ("control-engineering-core",engineering),
-        ("control-semantic-core",semantic))}
+        ("control-semantic-core",semantic),
+        ("control-voice-core",voice))}

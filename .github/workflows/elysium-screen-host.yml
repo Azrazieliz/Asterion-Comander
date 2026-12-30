@@ -4,6 +4,7 @@ on:
     branches: [skydive/elysium-execution-perception]
     paths:
       - 'native/control-intelligence/**'
+      - 'native/control-voice-core/**'
       - 'android/app/src/main/java/com/asterion/control/**'
       - 'tests/native_control/**'
       - '.github/workflows/elysium-screen-host.yml'
@@ -45,7 +46,7 @@ jobs:
           path: |
             native/control-intelligence/target/debug
             ~/.cargo/registry
-          key: elysium-host-${{ runner.os }}-${{ hashFiles('native/control-intelligence/Cargo.lock','native/control-intelligence/src/**/*.rs') }}
+          key: elysium-host-${{ runner.os }}-${{ hashFiles('native/control-intelligence/Cargo.lock','native/control-intelligence/src/**/*.rs','native/control-voice-core/**/*.rs','native/control-voice-core/Cargo.toml') }}
           restore-keys: elysium-host-${{ runner.os }}-
       - name: Build original native cognition and JNI
         run: cargo build --locked --manifest-path native/control-intelligence/Cargo.toml --lib

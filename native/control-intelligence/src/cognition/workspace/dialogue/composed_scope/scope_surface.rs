@@ -66,7 +66,7 @@ fn leaves(s:&Interaction,p:&Plan<'_>,grant:&Value,c:&AtomicBool,work:u64)->Resul
     let mut native=result.native;
     // A native replay used under a logical or hypothetical operator must
     // describe the exact operand, not substitute a different proposition.
-    if native.as_ref().is_some_and(|row|row["meaning"]["atoms"]!=json!([atom])||row["actualSourceLanguageFallback"]==true||row["actualSourceAttributedSurfaceNotGeneratedGrammar"]==true){native=None;text=surface_cache::structural(s,atom);}
+    if native.as_ref().is_some_and(|row|!multilingual_discourse::qualified_leaf_replay(row,atom)){native=None;text=surface_cache::structural(s,atom);}
     if native.is_none()&&atom.predicate=="source_scoped_predication"&&!*negated_origin&&evidence["actualOriginalScopedClauseLanguage"]==s.language{
      if let Some(raw)=evidence["actualOriginalScopedClauseSurface"].as_str().filter(|v|!v.trim().is_empty()){text=trim(raw);original=json!({"actualExactOriginalSourceScopeSurface":raw,"actualOriginalScopeLanguage":s.language,"actualSourceAttributedSurfaceNotGeneratedGrammar":true});}
     }

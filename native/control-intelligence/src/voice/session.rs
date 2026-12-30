@@ -102,7 +102,7 @@ fn check(slot:&Slot)->Result<(),String>{
 /// observation with changed completed lexical alternatives invalidates the
 /// previous semantic preview; ongoing PCM alone is not a new text reading.
 #[cfg(feature="full-runtime")]
-pub(crate) fn live_prefix_source(q:&Value)->Result<(Value,String),String>{
+pub fn live_prefix_source(q:&Value)->Result<(Value,String),String>{
     let(_,slot)=lookup(q)?;check(&slot)?;
     let s=slot.state.lock().map_err(|_|"E_INTERNAL: voice state")?;check(&slot)?;
     if s.phase!="input_ready"{return Err("E_STALE: acoustic prefix is no longer live".into());}
@@ -118,14 +118,14 @@ pub(crate) fn live_prefix_source(q:&Value)->Result<(Value,String),String>{
     Ok((retained.clone(),s.language.clone()))
 }
 #[cfg(feature="full-runtime")]
-pub(crate) fn live_lexical_source(q:&Value)->Result<Option<super::source_live_lexical_lattice::Snapshot>,String>{
+pub fn live_lexical_source(q:&Value)->Result<Option<super::source_live_lexical_lattice::Snapshot>,String>{
  let(source,_)=live_prefix_source(q)?;let(_,slot)=lookup(q)?;check(&slot)?;
  let state=slot.state.lock().map_err(|_|"E_INTERNAL: voice state")?;check(&slot)?;
  if state.phase!="input_ready"||!state.prefix_observations.contains(&source){return Err("E_STALE: original source lexical snapshot retired".into());}
  Ok(state.prefix_lexical_sources.get(&scorer::sha256(source.to_string().as_bytes())).filter(|v|v.matches_observation(&source)).cloned())
 }
 #[cfg(feature="full-runtime")]
-pub(crate) fn retain_live_prefix_meaning(q:&Value,meaning:&Value)->Result<(),String>{
+pub fn retain_live_prefix_meaning(q:&Value,meaning:&Value)->Result<(),String>{
     let (source,_)=live_prefix_source(q)?;let(_,slot)=lookup(q)?;check(&slot)?;
     let mut s=slot.state.lock().map_err(|_|"E_INTERNAL: voice state")?;check(&slot)?;
     if s.phase!="input_ready"||!s.prefix_observations.contains(&source){return Err("E_STALE: acoustic interpretation retired during publication".into());}
@@ -168,7 +168,7 @@ pub(crate) fn retain_live_prefix_meaning(q:&Value,meaning:&Value)->Result<(),Str
 /// prefix observations. Only the authenticated current foreground caller can
 /// consult it, never a stored interaction or reconstructed candidate.
 #[cfg(feature="full-runtime")]
-pub(crate) fn live_final_source(q:&Value,text:&str,pcm:&Value,recognition:&Value)->Result<Vec<Value>,String>{
+pub fn live_final_source(q:&Value,text:&str,pcm:&Value,recognition:&Value)->Result<Vec<Value>,String>{
     let(_,slot)=lookup(q)?;check(&slot)?;
     let s=slot.state.lock().map_err(|_|"E_INTERNAL: voice state")?;check(&slot)?;
     let confirmed=s.confirmed_recognition.as_ref().ok_or("E_ACCEPTANCE_STALE: no confirmed live recognition")?;
@@ -190,7 +190,7 @@ pub(crate) fn live_final_source(q:&Value,text:&str,pcm:&Value,recognition:&Value
 /// the first native dialogue request; this conditional inventory can never
 /// survive the audio host's original source retirement.
 #[cfg(feature="full-runtime")]
-pub(crate) fn live_selected_language_alternatives(q:&Value,text:&str,pcm:&Value,recognition:&Value)->Result<Value,String>{
+pub fn live_selected_language_alternatives(q:&Value,text:&str,pcm:&Value,recognition:&Value)->Result<Value,String>{
  live_final_source(q,text,pcm,recognition)?;let(_,slot)=lookup(q)?;let s=slot.state.lock().map_err(|_|"E_INTERNAL: voice state")?;check(&slot)?;let value=&s.final_language_alternatives;
  if value.is_null(){return Ok(Value::Null);}
  if value["actualOriginalPrimaryAcceptedAcousticSource"]!=s.final_source_identity||value["actualPrimaryAcceptedRecognitionConditionalReview"]["actualPrimaryModelAcceptancePreserved"]!=true||value["rawAudioRetained"]!=false{return Err("E_ACCEPTANCE_SCOPE: alternate conditional original source changed".into());}
@@ -201,7 +201,7 @@ pub(crate) fn live_selected_language_alternatives(q:&Value,text:&str,pcm:&Value,
 /// Access to the final acoustic lattice and compact comparison is conditional on
 /// reopening the actual still-confirmed microphone lease for every read/write.
 #[cfg(feature="full-runtime")]
-pub(crate) fn live_final_lexical(q:&Value,text:&str,pcm:&Value,recognition:&Value,key:&str,context:&str,work:u64,memory:u64)->Result<(Option<super::source_live_lexical_lattice::Snapshot>,Option<Value>),String>{
+pub fn live_final_lexical(q:&Value,text:&str,pcm:&Value,recognition:&Value,key:&str,context:&str,work:u64,memory:u64)->Result<(Option<super::source_live_lexical_lattice::Snapshot>,Option<Value>),String>{
  live_final_source(q,text,pcm,recognition)?;let(_,slot)=lookup(q)?;let s=slot.state.lock().map_err(|_|"E_INTERNAL: voice state")?;check(&slot)?;
  if let Some((id,v))=&s.final_context_semantics{
   if id!=key{return Err("E_STALE: final acoustic context changed".into());}
@@ -218,7 +218,7 @@ pub(crate) fn live_final_lexical(q:&Value,text:&str,pcm:&Value,recognition:&Valu
  Ok((s.final_lexical_source.clone(),None))
 }
 #[cfg(feature="full-runtime")]
-pub(crate) fn retain_final_context(q:&Value,text:&str,pcm:&Value,recognition:&Value,key:&str,value:&Value)->Result<(),String>{
+pub fn retain_final_context(q:&Value,text:&str,pcm:&Value,recognition:&Value,key:&str,value:&Value)->Result<(),String>{
  live_final_source(q,text,pcm,recognition)?;let(_,slot)=lookup(q)?;let mut s=slot.state.lock().map_err(|_|"E_INTERNAL: voice state")?;check(&slot)?;
  if s.final_context_semantics.as_ref().is_some_and(|(id,_)|id!=key){return Err("E_STALE: final acoustic context changed".into());}
  s.final_context_semantics=Some((key.into(),value.clone()));Ok(())

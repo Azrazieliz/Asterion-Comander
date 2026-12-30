@@ -15,10 +15,21 @@ pub mod evolution;
 #[path="evolution_facade.rs"] pub mod evolution;
 #[cfg(feature = "full-runtime")]
 pub mod cognition;
+// Production links the canonical voice implementation as an owned
+// compilation unit. Offline acoustic tools and original root unit tests
+// retain their previous source route and feature behavior.
+#[cfg(all(feature = "full-runtime",not(test)))]
+pub use control_voice_core::voice;
+#[cfg(any(not(feature = "full-runtime"),test))]
 pub mod voice;
 #[cfg(all(target_os = "android", not(feature = "full-runtime")))]
 compile_error!("Android Control requires the full native runtime");
 use serde_json::{json, Value};
+#[cfg(all(feature="full-runtime",not(test)))]
+fn exact_voice_partition()->bool{control_voice_core::exact_control_build_identity(
+    env!("CONTROL_BUILD_REVISION"),env!("CONTROL_BUILD_TREE"),env!("CONTROL_BUILD_INPUTS_SHA256"))}
+#[cfg(any(not(feature="full-runtime"),test))]
+fn exact_voice_partition()->bool{true}
 /// Public requests cannot introduce continuation state. A content digest detects
 /// changed bytes but does not authenticate a candidate-created proof or result.
 #[cfg(feature = "full-runtime")]
@@ -30,6 +41,7 @@ pub fn dispatch(request:Value)->Result<Value,String>{dispatch_with_authority(req
 pub fn dispatch_host(request:Value)->Result<Value,String>{dispatch_with_authority(request,true)}
 #[cfg(feature = "full-runtime")]
 fn dispatch_with_authority(mut request: Value, host_continuation:bool) -> Result<Value, String> {
+    if !exact_voice_partition(){return Err("E_INTEGRITY: native voice partition source identity differs from Control".into());}
     #[cfg(not(test))] cognition::engineering::initialize_native_shared_services();
     if !request.is_object() { return Err("E_TYPE: computation request object required".into()); }
     control_language_structure::causal_sequence::retire_idle_local_fit();
@@ -84,6 +96,7 @@ fn dispatch_with_authority(mut request: Value, host_continuation:bool) -> Result
 /// it cannot grant a microphone, load a speaker identity, or run cognition.
 /// Android permission and active capture checks remain in the host controller.
 pub fn invoke_voice_host_json(input: &str) -> String {
+    if !exact_voice_partition(){return json!({"ok":false,"error":"E_INTEGRITY: native voice partition source identity differs from Control"}).to_string();}
     // Bound the bytes before parsing, not only the resulting PCM/text arrays.
     // 1 MiB covers the largest admitted signed-PCM16 chunk plus metadata.
     if input.len() > 1_048_576 {
@@ -102,6 +115,7 @@ pub fn invoke_voice_host_json(input: &str) -> String {
 /// Bounded offline fitting only. It cannot open a voice session, capture or play
 /// audio. The live audio boundary retains its smaller original request limit.
 pub fn invoke_acoustic_fit_host_json(input:&str)->String{
+    if !exact_voice_partition(){return json!({"ok":false,"error":"E_INTEGRITY: native voice partition source identity differs from Control"}).to_string();}
     if input.len()>4_194_304{return json!({"ok":false,"error":"E_RESOURCE: native acoustic fit request exceeds 4 MiB"}).to_string();}
     let outcome=std::panic::catch_unwind(||{
         let value:Value=serde_json::from_str(input).map_err(|e|format!("E_SYNTAX: {e}"))?;

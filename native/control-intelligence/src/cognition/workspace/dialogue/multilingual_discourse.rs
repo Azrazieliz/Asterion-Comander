@@ -14,6 +14,14 @@ impl Relation{
  fn marker(self,language:&str,n:&Value)->bool{if self.coordination(){composed_scope::original_operator(language,n)==Some(if self==Self::All{"all"}else{"any"})}else{control_language_structure::conceptual_roles::subordinate_marker_candidates(language,n,false)==vec![self.subordinate()]}}
 }
 #[derive(Clone)]struct Clause{surface:String,atom:Atom,receipt:Value}
+/// Exact current semantic leaf and acquired target grammar are separate
+/// from structural wording or an attributed original source quotation.
+pub(super) fn qualified_leaf_replay(row:&Value,atom:&Atom)->bool{
+ if row["meaning"]["atoms"]!=json!([atom])||row["actualSourceLanguageFallback"]==true||row["actualSourceAttributedSurfaceNotGeneratedGrammar"]==true||!(row["exactSemanticReplay"]==true||row["exactRoleAndPolarityReplay"]==true&&row["speechForcePreserved"]==true){return false;}
+ let canonical=&row["meaning"]["atoms"][0];let target=row.get("actualReplayedSurfaceAtom").or_else(||row.get("realizedTargetAtom")).unwrap_or(canonical);
+ if target!=canonical&&(row["originalSemanticScopePreserved"]!=true||!row["independentlyQualifiedSourceRoleMapping"].is_object()&&!row["ownerQualifiedLocalSourceRoleMapping"].is_object()&&!row["actualQualifiedCurrentClassCorrectionSurface"].is_object()){return false;}
+ decode::<Atom>(target,"exact native target leaf replay").is_ok_and(|target|target.validate(true).is_ok())&&row["text"].as_str().is_some_and(|text|!text.trim().is_empty())
+}
 impl Clause{
  fn from_replay(row:&Value)->Option<Self>{let canonical=&row["meaning"]["atoms"][0];let target=row.get("actualReplayedSurfaceAtom").or_else(||row.get("realizedTargetAtom")).unwrap_or(canonical);let atom=decode::<Atom>(target,"actual target verbal proposition").ok()?;atom.validate(true).ok()?;if row["meaning"]["atoms"].as_array()?.len()!=1||row["actualSourceAttributedSurfaceNotGeneratedGrammar"]==true||!(row["exactSemanticReplay"]==true||row["exactRoleAndPolarityReplay"]==true&&row["speechForcePreserved"]==true){return None;}if target!=canonical&&(row["originalSemanticScopePreserved"]!=true||!row["independentlyQualifiedSourceRoleMapping"].is_object()&&!row["ownerQualifiedLocalSourceRoleMapping"].is_object()&&!row["actualQualifiedCurrentClassCorrectionSurface"].is_object()){return None;}let text=row["text"].as_str()?.trim_end_matches(['.','!','?','。','！','？']).trim();if text.is_empty(){return None;}Some(Self{surface:text.into(),atom,receipt:row.clone()})}
  fn variants(&self,subordinate:bool)->Vec<String>{let mut out=vec![self.surface.clone()];if !subordinate{return out;}

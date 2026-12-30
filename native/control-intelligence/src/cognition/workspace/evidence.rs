@@ -887,6 +887,13 @@ impl Evidence{
           for branch in branches{if let Some(body)=branch.as_object_mut(){body.remove("actualFrozenLatentCurrentTextEvidence");}}
          }
         }
+        let observed=&prior["actualReviewedObservedContextQualification"];
+        if !observed.is_null()&&observed!=&row["actualReviewedObservedContextQualification"]{
+         projection["actualReviewedObservedContextQualification"]=Value::Null;
+         if let Some(branches)=projection["actualOriginalNumericalContextBranches"].as_array_mut(){
+          for branch in branches{if let Some(body)=branch.as_object_mut(){body.remove("actualFrozenObservedContextCurrentTextEvidence");}}
+         }
+        }
         out.push(json!({"sourceRoot":source.source_root,"sourceRevision":source.source_revision,"sourceSha256":source.source_sha256,"actualCurrentQualifiedNativeRoleProjection":projection}));
        }
       }Ok(out)

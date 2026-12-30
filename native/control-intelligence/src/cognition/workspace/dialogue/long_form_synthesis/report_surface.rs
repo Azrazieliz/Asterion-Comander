@@ -12,7 +12,7 @@ impl Renderer{
  pub(super) fn used(&self)->u64{self.cache.work_used()}
  pub(super) fn atom(&mut self,s:&Interaction,a:&Atom,c:&AtomicBool)->Result<Value,String>{
   let result=self.cache.exact(s,a,c)?;let mut body=result.text;
-  let native=result.native.filter(|r|r["meaning"]["atoms"]==json!([a])&&r["actualSourceLanguageFallback"]!=true&&r["actualSourceAttributedSurfaceNotGeneratedGrammar"]!=true);
+  let native=result.native.filter(|r|multilingual_discourse::qualified_leaf_replay(r,a));
   if let Some(source)=result.attributed_source.as_ref(){let original_language=source["actualSurfaceOutputLanguage"].as_str().or_else(||source["actualSourceLanguage"].as_str()).unwrap_or("?");
    body=format!("{} ({original_language}): {}",label(&s.language,"original-wording"),body);
   }else if native.is_none(){

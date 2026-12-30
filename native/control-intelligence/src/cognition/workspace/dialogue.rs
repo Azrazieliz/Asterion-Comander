@@ -1637,7 +1637,8 @@ mod compositional_response;
 mod semantic_response_plan;
 mod proof_discourse_program;
 mod meaning_response;
-pub(super) fn verified_current_native_dialogue_delivery(s:&Interaction,answer:&str)->bool{meaning_response::verified_delivery(s,answer)&&composed_scope::verified_delivery(s,answer)}
+pub(super) fn verified_current_native_dialogue_delivery(s:&Interaction,answer:&str)->bool{meaning_response::verified_delivery(s,answer)&&composed_scope::verified_delivery(s,answer)&&long_form_synthesis::verified_delivery(s,answer)}
+pub(super) fn verified_current_source_report_evidence(s:&Interaction,answer:&str)->bool{long_form_synthesis::verified_source_evidence(s,answer)}
 mod multilingual_discourse;
 pub(super) fn semantic_communication_finish(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<bool,String>{
  if proof_discourse_program::begin(s,grant,cancel)?{return Ok(true);}
