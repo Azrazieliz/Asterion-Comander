@@ -612,7 +612,7 @@ pub(super) fn local_proof_complete(s:&Interaction)->bool{
     if s.meaning["act"]=="source-foreground-attached-visual-continuation"{return super::source_elysium_av_context::validated_attached_visual_continuation(s,true);}
     if s.meaning["act"]=="source-event-relation-query"{return common_event_certificate_current(s);}
     if s.meaning["act"]=="source-composed-scope-query"&&s.meaning["actualConditionalBindingProjection"]==true{return common_conditional_certificate_current(s);}
-    if status=="compound-answered"{return a["allAnswered"]==true&&a["containsSourceInferredReadings"]!=true;}
+    if status=="compound-answered"{return a["allAnswered"]==true&&a["containsSourceInferredReadings"]!=true&&compound::verified_complete(s);}
     if a["actualFactorizedJointAnswer"].is_object(){return factorized_question_proof(s);}
     if matches!(s.meaning["composition"].as_str(),Some(SOURCE_REFERENCE|"independently-learned-semantic-frame/1")){return false;}
     // Existing proven computation routes keep their result. A query also
@@ -893,6 +893,7 @@ impl OriginalDelivery{
 // A closed native proof and a complete communicative surface are two
 // different results. The surface inventory has exact byte coordinates in
 // the response that the ordinary host actually receives.
+pub(super) fn verified_local_scope_delivery(s:&Interaction,answer:&str)->bool{!answer.trim().is_empty()&&verified_semantic_plan_delivery(s,answer)}
 fn verified_semantic_plan_delivery(s:&Interaction,answer:&str)->bool{
  if !dialogue::verified_current_native_dialogue_delivery(s,answer){return false;}
  let p=&s.answers["actualSemanticCommunicationPlan"];
@@ -1097,7 +1098,7 @@ fn apply_compound(e:&mut Executive,a:&Value)->Result<(),String>{
     for row in a["clauses"].as_array().into_iter().flatten(){
         let clause=&row["clause"];let (Some(start),Some(end))=(clause["startByte"].as_u64().and_then(|v|usize::try_from(v).ok()),clause["endByte"].as_u64().and_then(|v|usize::try_from(v).ok()))else{continue;};
         let Some(raw)=e.original_text.get(start..end)else{continue;};if Some(raw)!=clause["text"].as_str(){continue;}
-        let proved=row["answered"]==true&&row["actualSourceQuestionEvaluatedIndependently"]==true&&clause["sourceInferredSingleMeaning"]!=true&&row["answer"]["status"]!="conditional";
+        let proved=clause["sourceInferredSingleMeaning"]!=true&&compound::verified_child(row,&e.original_source,&e.original_text,e.original_offset);
         let pins=if proved{vec![digest("control.actual-compound-original-result",row)?]}else{vec![]};
         let candidates=e.obligations.iter().enumerate().filter(|(_,o)|o.required&&start<=o.original_span[0]&&o.original_span[1]<=end).map(|(i,_)|i).collect::<Vec<_>>();
         // A clause's exact joint interpretation covers all of its own roles

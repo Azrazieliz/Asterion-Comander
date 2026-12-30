@@ -2643,14 +2643,23 @@ pub fn execute_cancelable(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
         let elapsed=phase_started.elapsed();
         if let Some((id,features))=source_execution{source_agenda::record_execution_cost(&mut s,&id,&features,elapsed.as_micros().min(u64::MAX as u128)as u64);}
         phase_wall_receipts.push(json!({"originalPhase":phase,"elapsedMs":elapsed.as_secs_f64()*1000.}));
+        // Every ordinary child closure and alternative uses the same physical
+        // work admission as the preceding step, not a fresh copy of the
+        // pre-step quantum. Exact bookkeeping may still finish at zero work.
+        let residual=|state:&Interaction|{let mut g=grant.clone();g["work"]=json!(limit.saturating_sub(state.total_work.saturating_sub(before)));g};
         if let Err(error)=phase_result{
             if error.starts_with("E_CANCELLED")||error.starts_with("E_RESOURCE")||error.starts_with("E_LIMIT"){s.blocker=json!({"kind":"resource","detail":error});zero_progress=true;}
-            else{reject(&mut s,"native-evidence-or-mechanism",json!({"phase":phase,"detail":error}));compound::advance(&mut s,&grant,cancel)?;open_dialogue::advance_mixed_execution(&mut s,&grant,cancel)?;objective_executive::advance(&mut s,&grant,cancel)?;}break;
+            else{
+                reject(&mut s,"native-evidence-or-mechanism",json!({"phase":phase,"detail":error}));
+                let g=residual(&s);compound::advance(&mut s,&g,cancel)?;
+                let g=residual(&s);open_dialogue::advance_mixed_execution(&mut s,&g,cancel)?;
+                let g=residual(&s);objective_executive::advance(&mut s,&g,cancel)?;
+            }break;
         }
-        let mut terminal_grant=grant.clone();terminal_grant["work"]=json!(limit.saturating_sub(s.total_work-before));
-        objective_executive::prepare_terminal_native_proof(&mut s,&terminal_grant,cancel)?;
-        compound::advance(&mut s,&grant,cancel)?;open_dialogue::advance_mixed_execution(&mut s,&grant,cancel)?;
-        objective_executive::advance(&mut s,&grant,cancel)?;
+        let g=residual(&s);objective_executive::prepare_terminal_native_proof(&mut s,&g,cancel)?;
+        let g=residual(&s);compound::advance(&mut s,&g,cancel)?;
+        let g=residual(&s);open_dialogue::advance_mixed_execution(&mut s,&g,cancel)?;
+        let g=residual(&s);objective_executive::advance(&mut s,&g,cancel)?;
         if !objective_executive::read_only_scope(&s)&&s.phase=="blocked"&&matches!(s.blocker["kind"].as_str(),Some("linguistic-acquisition-required"|"linguistic-or-formal-evidence"|"missing-predicate")){
             objective_understanding::begin(&mut s,false);
         }else if !objective_executive::read_only_scope(&s)&&s.phase=="blocked"{objective_understanding::begin_reconsideration(&mut s);}

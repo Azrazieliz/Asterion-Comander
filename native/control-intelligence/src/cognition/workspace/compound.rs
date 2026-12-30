@@ -254,6 +254,37 @@ fn begin_mode(s:&mut Interaction,receipt:Value,allow_general_objective:bool)->Re
     }
 }
 pub(super) fn active(s:&Interaction)->bool{!s.compound.is_null()}
+// A terminal child status is not a proof of its source objective. Seal the
+// actual proof and surface independently while the child's current exact
+// native state is available, then reopen its original source scope at the
+// whole-turn producer and consumer.
+fn child_pin(row:&Value,source:&str,text:&str,origin:u64)->Option<String>{
+ let clause=&row["clause"];let scope=&row["actualOriginalClauseScope"];
+ let a=clause["startByte"].as_u64()?;let b=clause["endByte"].as_u64()?;let raw=text.get(usize::try_from(a).ok()?..usize::try_from(b).ok()?)?;
+ if raw!=clause["text"].as_str()?||scope["originalUtteranceSource"]!=source||scope["actualOriginalClauseOrdinal"]!=row["actualOriginalClauseOrdinal"]||
+    scope["actualOriginalClauseByteSpan"]!=json!([a,b])||scope["actualAbsoluteOriginalClauseByteSpan"]!=json!([origin.checked_add(a)?,origin.checked_add(b)?])||
+    scope["actualOriginalClauseSha256"]!=asterion_store::persistence::hash(raw.as_bytes())||scope["independentClauseScopeNotCrossBinding"]!=true||
+    row["actualLocalNativeProofEstablished"]!=true||row["actualExactChildSurfaceVerified"]!=true||row["actualSourceQuestionEvaluatedIndependently"]!=true||row["answered"]!=true||row["phase"]!="done"||
+    row["actualAnswerKnowledgeRevision"].as_str().is_none_or(str::is_empty)||row["externalEffectsAuthorized"]!=false{return None;}
+ let responses=row["responses"].as_array()?.iter().filter_map(|r|r["text"].as_str()).filter(|v|!v.trim().is_empty()).collect::<Vec<_>>();
+ if responses.is_empty(){return None;}
+ digest("control.exact-compound-child-proof-and-surface",&json!([source,asterion_store::persistence::hash(text.as_bytes()),origin,scope,clause,row["meaning"],row["answer"],row["responses"],row["actualAnswerKnowledgeRevision"],row["actualAnswerTime"]])).ok()
+}
+pub(super) fn verified_child(row:&Value,source:&str,text:&str,origin:u64)->bool{
+ child_pin(row,source,text,origin).is_some_and(|pin|row["actualOriginalChildProofPin"]==pin)
+}
+pub(super) fn verified_complete(s:&Interaction)->bool{
+ let receipt=&s.meaning["receipt"];if s.meaning["act"]!="compound-comprehension"||!exact_partition(&s.text,receipt){return false;}
+ let Some(clauses)=receipt["clauses"].as_array()else{return false;};
+ let Some(rows)=s.answers["clauses"].as_array()else{return false;};
+ let Ok(receipt_pin)=digest("control.native-compound-original-receipt",receipt)else{return false;};
+ if rows.len()!=clauses.len()||rows.iter().enumerate().any(|(i,row)|row["actualOriginalClauseOrdinal"].as_u64()!=Some(i as u64)||row["clause"]!=clauses[i]||row["clause"]["sourceInferredSingleMeaning"]==true||row["actualOriginalClauseScope"]["actualOriginalCompoundReceiptDigest"]!=receipt_pin||!verified_child(row,&s.source,&s.text,s.source_text_origin_offset)){return false;}
+ let plan=&s.answers["actualSharedCompoundCommunication"];let Some(units)=plan["discourseUnits"].as_array()else{return false;};
+ let Some(actual)=s.responses.iter().filter(|r|r["basis"]=="native-independent-source-proof-composition").filter_map(|r|r["text"].as_str()).find(|v|plan["speechPresentation"]["finalAnswerSha256"]==asterion_store::persistence::hash(v.as_bytes()))else{return false;};
+ if plan["originalClauseCoverage"].as_u64()!=Some(rows.len()as u64)||plan["allOriginalAnswerReceiptsRetained"]!=true{return false;}
+ let covered=units.iter().filter(|u|u["actualText"].as_str().is_some_and(|v|!v.trim().is_empty()&&actual.contains(v))).flat_map(|u|u["originalClauseIndices"].as_array().into_iter().flatten().filter_map(Value::as_u64)).collect::<BTreeSet<_>>();
+ (0..rows.len() as u64).all(|i|covered.contains(&i))
+}
 pub(super) fn advance(s:&mut Interaction,grant:&Value,c:&AtomicBool)->Result<(),String>{
  if !active(s)||!matches!(s.phase.as_str(),"done"|"blocked"|"awaiting-action"){return Ok(());}
  let cursor=s.compound["cursor"].as_u64().ok_or("E_LANGUAGE_INVARIANT: compound cursor")? as usize;let clause=s.compound["receipt"]["clauses"][cursor].clone();let phase=s.phase.clone();let scope=current_original_scope(s);
@@ -262,9 +293,13 @@ pub(super) fn advance(s:&mut Interaction,grant:&Value,c:&AtomicBool)->Result<(),
  // remain distinct source spans, not cross-clause variable assignments.
  super::meaning_context::observe(s,grant,c);dialogue::retain_mixed_operation_history(s);
  let independently_proved=super::objective_executive::local_proof_complete(s);
+ let surface=s.responses.iter().filter_map(|r|r["text"].as_str()).collect::<Vec<_>>().join("\n");
+ let delivered=super::objective_executive::verified_local_scope_delivery(s,&surface);
  let answer=std::mem::take(&mut s.answers);let responses=std::mem::take(&mut s.responses);let blocker=std::mem::take(&mut s.blocker);
- let status=answer["status"].as_str().unwrap_or("");let contextual=s.compound["contextRecovery"]["actualCompletedReadOnlyContextualAnswer"]==true;let contextual_unresolved=s.compound["contextRecovery"].is_object()&&!contextual;let answered=phase=="done"&&(independently_proved||matches!(status,"supported"|"refuted"|"counted"|"alternatives"|"conditional")||contextual&&status=="source-proposition-discourse-query"&&answer["currentFactualContextUnmodified"]==true&&answer["actualRevalidatedOriginalPropositions"].as_array().is_some_and(|rows|!rows.is_empty()&&rows.iter().all(|r|r["actualCurrentProof"]["closureComplete"]==true&&matches!(r["actualCurrentProof"]["status"].as_str(),Some("supported"|"refuted")))));
- let row=json!({"clause":clause,"meaning":s.meaning,"actualOriginalClauseOrdinal":cursor,"actualOriginalClauseScope":scope,"actualOriginalClauseLanguage":s.language,"actualAnswerTime":s.time,"actualAnswerKnowledgeRevision":s.knowledge.revision,"answer":answer,"responses":responses,"blocker":blocker,"phase":phase,"answered":answered,"actualOriginalScopeDeferred":contextual_unresolved,"actualSourceQuestionEvaluatedIndependently":!contextual_unresolved,"actualContextualRecoveryUsedActualEarlierProof":contextual,"externalEffectsAuthorized":false});
+ let contextual=s.compound["contextRecovery"]["actualCompletedReadOnlyContextualAnswer"]==true;let contextual_unresolved=s.compound["contextRecovery"].is_object()&&!contextual;
+ let answered=phase=="done"&&independently_proved&&delivered&&!contextual_unresolved;
+ let mut row=json!({"clause":clause,"meaning":s.meaning,"actualOriginalClauseOrdinal":cursor,"actualOriginalClauseScope":scope,"actualOriginalClauseLanguage":s.language,"actualAnswerTime":s.time,"actualAnswerKnowledgeRevision":s.knowledge.revision,"answer":answer,"responses":responses,"blocker":blocker,"phase":phase,"answered":answered,"actualLocalNativeProofEstablished":independently_proved,"actualExactChildSurfaceVerified":delivered,"actualPartialAnswerCommunicated":!answered&&!surface.trim().is_empty(),"actualOriginalScopeDeferred":contextual_unresolved,"actualSourceQuestionEvaluatedIndependently":!contextual_unresolved,"actualContextualRecoveryUsedActualEarlierProof":contextual,"externalEffectsAuthorized":false});
+ if answered{if let Some(pin)=child_pin(&row,&s.source,original_text(s),original_offset(s)){row["actualOriginalChildProofPin"]=json!(pin);}else{row["answered"]=false.into();row["actualPartialAnswerCommunicated"]=json!(!surface.trim().is_empty());}}
  s.compound["results"].as_array_mut().ok_or("E_LANGUAGE_INVARIANT: compound results")?.push(row);s.compound.as_object_mut().map(|o|o.remove("contextRecovery"));
  if next_after_answer(s,cursor+1)?{return Ok(());}
  let mut compound=std::mem::take(&mut s.compound);if let Some(text)=compound["originalText"].as_str(){s.text=text.into();s.source_text_origin_offset=compound["originalOffset"].as_u64().unwrap_or(s.source_text_origin_offset);if let Some(language)=compound["originalLanguage"].as_str(){s.language=language.into();}}let partial=compound["mode"]=="partial-independent-read-only";let receipt=std::mem::take(&mut compound["receipt"]);let rows=std::mem::take(&mut compound["results"]);let count=receipt["clauses"].as_array().map_or(0,Vec::len);
@@ -297,6 +332,6 @@ pub(super) fn advance(s:&mut Interaction,grant:&Value,c:&AtomicBool)->Result<(),
  s.responses.push(json!({"text":text,"basis":"native-independent-source-proof-composition"}));
  s.meaning=json!({"act":"compound-comprehension","receipt":receipt,"actualIndependentSourceClauseEvaluation":true});
  s.interpretations=Value::Array(receipt["clauses"].as_array().into_iter().flatten().flat_map(|row|row["interpretations"].as_array().into_iter().flatten().cloned()).collect());
- s.answers=json!({"status":if partial&&!all{"compound-answered-partial"}else{"compound-answered"},"clauses":rows,"allAnswered":all,"containsSourceInferredReadings":inferred,"clauseCount":count,"actualIndependentlyEvaluatedClauseCount":evaluated,"actualIndependentlyAnsweredClauseCount":verified,"actualUnresolvedOriginalScopes":unresolved,"actualSharedCompoundCommunication":communication,"actualIndependentConstraintBoundaryCommunicated":dependent_boundary,"crossClauseVariableBindingAssumed":false,"externalEffectsAuthorized":false});s.response_meanings.clear();s.response_index=0;
+ s.answers=json!({"status":if !all{"compound-answered-partial"}else{"compound-answered"},"clauses":rows,"allAnswered":all,"containsSourceInferredReadings":inferred,"clauseCount":count,"actualIndependentlyEvaluatedClauseCount":evaluated,"actualIndependentlyAnsweredClauseCount":verified,"actualUnresolvedOriginalScopes":unresolved,"actualSharedCompoundCommunication":communication,"actualIndependentConstraintBoundaryCommunicated":dependent_boundary,"crossClauseVariableBindingAssumed":false,"externalEffectsAuthorized":false});s.response_meanings.clear();s.response_index=0;
  s.pending=None;s.blocker=Value::Null;s.plan=Value::Null;s.capability_plans=Value::Null;s.phase="done".into();Ok(())
 }
