@@ -97,7 +97,7 @@ pub(super) fn valid(template:&Value,functions:&Value,kind:&str)->R<bool>{
  fn unpack(v:&mut Value,prefix:&str)->Option<()>{if matches!(v["op"].as_str(),Some("const"|"input"|"random")){return None;}if v["op"]=="call"{let name=v["name"].as_str()?.strip_prefix(prefix)?.to_owned();if !name.starts_with("function_"){return None;}v["name"]=json!(name);}match v{Value::Array(a)=>for x in a{unpack(x,prefix)?;},Value::Object(o)=>for x in o.values_mut(){unpack(x,prefix)?;},_=>{}}Some(())}
  let namespace=format!("{prefix}_");let mut canonical=BTreeMap::new();for(k,v)in rows{let Some(name)=k.strip_prefix(&namespace)else{return Ok(false);};let mut value=v.clone();if unpack(&mut value,&namespace).is_none(){return Ok(false);}canonical.insert(name.to_owned(),value);}
  let types=args.iter().filter_map(|v|v["type"].as_str()).collect::<Vec<_>>();if !recursive_graph(&canonical)||!sha(&json!([canonical,types,kind]).to_string()).starts_with(pin){return Ok(false);}
- let program=json!({"schema":"asterion.program/1","numericPolicy":"strict-reference-v1","functions":functions,"body":{"op":"call","name":entry,"args":(0..args.len()).map(|i|json!({"op":"input","path":format!("/operand_{i}")})).collect::<Vec<_>>()});
+ let program=json!({"schema":"asterion.program/1","numericPolicy":"strict-reference-v1","functions":functions,"body":{"op":"call","name":entry,"args":(0..args.len()).map(|i|json!({"op":"input","path":format!("/operand_{i}")})).collect::<Vec<_>>()}});
  Ok(engineering::validate_owned_execution(&program).is_ok())
 }
 /// Selected source must actually use the exact retained recursive closure,

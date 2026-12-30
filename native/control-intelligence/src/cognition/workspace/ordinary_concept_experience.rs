@@ -5,7 +5,7 @@
 //! This is an ordinary retained conversation/project source lease, not a
 //! host-reviewed Work certificate or a globally activated rule.
 use super::*;
-mod conditional_mechanism;
+#[path="ordinary_concept_experience/conditional_mechanism.rs"] mod conditional_mechanism;
 use conditional_mechanism::{Mechanism,Prediction};
 type R<T>=Result<T,String>;
 pub(super) const KIND:&str="native-ordinary-source-conditional-concept";

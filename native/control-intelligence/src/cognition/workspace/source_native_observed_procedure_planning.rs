@@ -10,7 +10,7 @@ use super::*;
 use crate::cognition::semantic::{Atom,Bindings,substitute_atom,unify_atom,variable};
 use super::source_native_presence_goal_continuity::{Docs,SharedProofInventory,reference_valid};
 use std::collections::VecDeque;
-mod context_evolution;
+#[path="source_native_observed_procedure_planning/context_evolution.rs"] mod context_evolution;
 const FIELD:&str="nativeObservedSourceProcedureStatePlanning";
 const VERSION:&str="asterion.control.native-observed-source-procedure-state-planning/1";
 #[derive(Clone,Serialize,Deserialize)]struct Operator{action:String,action_slots:BTreeMap<String,usize>,effect_event:String,effect_slots:BTreeMap<String,usize>,pre:Vec<Atom>,post:Vec<Atom>,preserved:Vec<Atom>}

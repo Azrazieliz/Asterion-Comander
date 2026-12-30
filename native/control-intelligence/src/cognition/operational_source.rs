@@ -5,7 +5,7 @@ use serde_json::{json,Value};
 use std::collections::BTreeMap;
 use syn::{Expr,ExprBinary,ExprMethodCall,ExprMatch,Pat,Lit,Item,visit::Visit};
 use syn::spanned::Spanned;
-mod route_graph;
+#[path="operational_source/route_graph.rs"] mod route_graph;
 fn is_operation(e:&Expr)->bool{match e{Expr::Path(p)=>p.path.segments.last().is_some_and(|s|s.ident=="op"||s.ident=="operation"),Expr::Try(t)=>is_operation(&t.expr),Expr::Call(c)=>matches!(c.func.as_ref(),Expr::Path(p) if p.path.segments.last().is_some_and(|s|s.ident=="field"))&&c.args.last().and_then(literal).as_deref()==Some("operation"),_=>false}}
 fn literal(e:&Expr)->Option<String>{if let Expr::Lit(l)=e{if let Lit::Str(s)=&l.lit{return Some(s.value());}}None}
 struct Dispatch{exact:BTreeMap<String,Value>,prefix:BTreeMap<String,Value>}
