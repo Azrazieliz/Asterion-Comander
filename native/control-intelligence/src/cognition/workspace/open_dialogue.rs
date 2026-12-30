@@ -847,6 +847,8 @@ mod conditional_learning;
 mod quantified_learning;
 pub(super) fn quantified_query_finish(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<(),String>{quantified_learning::query_finish(s,grant,cancel)}
 pub(super) fn evaluate_quantified_scopes(knowledge:&ReasonState,readings:&Value,time:Option<i64>,checkpoint:Option<&Value>,grant:&Value,cancel:&AtomicBool)->Result<Value,String>{quantified_learning::evaluate_scopes(knowledge,readings,time,checkpoint,grant,cancel)}
+pub(super) fn normalized_quantified_source_scope(row:&Value)->Result<Value,String>{quantified_learning::normalized_source_scope(row)}
+pub(super) fn quantified_support_status(operator:&str,outer_negative:bool,arbitrary_binder_proof:bool,has_affirmative:bool,has_contrary:bool,conflict:bool)->Option<&'static str>{quantified_learning::quantified_support_status(operator,outer_negative,arbitrary_binder_proof,has_affirmative,has_contrary,conflict)}
 /// Parse independent question scopes from exact original spans. A native
 /// quantified question never suppresses a separate ordinary question or
 /// shares its bound variables with the adjacent sentence.

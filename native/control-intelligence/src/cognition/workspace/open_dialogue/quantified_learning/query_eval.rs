@@ -67,13 +67,21 @@ fn symbolic_supported(branch:&Value)->bool{
  branch["alternative"]["conditionalSolutions"].as_array().is_some_and(|v|!v.is_empty()&&v.iter().all(|r|r["contraryEvidence"].as_array().is_none_or(Vec::is_empty)))&&
  branch["alternative"]["conjuncts"].as_array().is_some_and(|rows|rows.iter().all(|r|r["negative"].as_array().is_none_or(Vec::is_empty))))
 }
+/// The same admitted quantified scope and evidence-to-truth projection can
+/// be used for actual native beliefs or explicitly conditional source worlds.
+/// A source-world caller supplies no arbitrary-binder proof merely because
+/// its observed domain is finite or all observed members agree.
+pub(super) fn normalized_source_scope(row:&Value)->Result<Value,String>{let scope=Scope::from(row)?;Ok(json!({"restriction":scope.restriction,"conclusion":scope.conclusion,"boundVariable":scope.binder,"operator":scope.operator,"sourceOperator":scope.source_operator,"allBoundVariables":scope.all_bound_variables,"outerNegation":scope.outer_negative,"temporalScope":scope.temporal_scope}))}
+pub(super) fn quantified_support_status(operator:&str,outer_negative:bool,arbitrary_binder_proof:bool,has_affirmative:bool,has_contrary:bool,conflict:bool)->Option<&'static str>{
+ let (positive,negative)=match operator{"universal"=>(arbitrary_binder_proof,has_contrary),"existential"=>(has_affirmative,arbitrary_binder_proof),_=>return None};
+ Some(if conflict||positive&&negative{"inconsistent"}else{match(positive,negative,outer_negative){(true,false,false)|(false,true,true)=>"supported",(false,true,false)|(true,false,true)=>"refuted",_=>"unknown"}})
+}
 fn result(scope:&Scope,partial:&Value)->Value{
  let domain=known_bindings(&partial["domain"],&scope.binder);
  let witnesses=known_bindings(&partial["affirmative"],&scope.binder);let contrary=known_bindings(&partial["contrary"],&scope.binder);
  let proof=symbolic_supported(&partial["symbolic"]);
  let conflict=[&partial["domain"],&partial["affirmative"],&partial["contrary"]].iter().any(|r|r["status"]=="inconsistent");
- let (positive,negative)=if scope.operator=="universal"{(proof,!contrary.is_empty())}else{(!witnesses.is_empty(),proof)};
- let status=if conflict||positive&&negative{"inconsistent"}else{match(positive,negative,scope.outer_negative){(true,false,false)|(false,true,true)=>"supported",(false,true,false)|(true,false,true)=>"refuted",_=>"unknown"}};
+ let status=quantified_support_status(&scope.operator,scope.outer_negative,proof,!witnesses.is_empty(),!contrary.is_empty(),conflict).unwrap_or("unknown");
  json!({"status":status,"operator":scope.operator,"sourceOperator":scope.source_operator,"allBoundVariables":scope.all_bound_variables,"knownDomainAssignments":known_assignments(&partial["domain"]),"knownAffirmativeAssignments":known_assignments(&partial["affirmative"]),"knownContraryAssignments":known_assignments(&partial["contrary"]),"outerNegation":scope.outer_negative,"restriction":scope.restriction,"conclusion":scope.conclusion,"boundVariable":scope.binder,"temporalScope":scope.temporal_scope,"causalIdentificationEstablished":false,"knownDomainMembers":domain,"knownAffirmativeMembers":witnesses,"knownContraryMembers":contrary,"domainProof":partial["domain"],"affirmativeProof":partial["affirmative"],"contraryProof":partial["contrary"],"symbolicEntailment":partial["symbolic"],"symbolicEntailmentEstablished":proof,"universeExhaustivenessEstablished":false,"absenceIsFalse":false,"knownDomainIsNotUniversalProof":true,"worldFactsAsserted":false,"externalEffectsAuthorized":false})
 }
 pub(super) fn execute(knowledge:&ReasonState,readings:&Value,time:Option<i64>,checkpoint:Option<&Value>,grant:&Value,cancel:&AtomicBool)->Result<Value,String>{

@@ -4,6 +4,7 @@
 //! original variable projection, conjunct scopes, polarity, exclusions and
 //! alternative source interpretations when composing its usable answer.
 use super::*;
+#[path="quantified_scene.rs"] mod quantified_scene;
 const ASSESSMENTS:&str="actualConditionalSourceInquiryAssessments";
 const DIGEST:&str="actualConditionalSourceInquiryAssessmentsDigest";
 fn scope(r:&Value)->String{hash(&r["actualOriginalRetainedQuery"])}
@@ -14,8 +15,8 @@ pub(super) fn inquiries(s:&Interaction)->Vec<Value>{
  let mut rows=dialogue::live_source_inquiry_projection(s);rows.retain(|r|{
   let q=&r["actualOriginalRetainedQuery"];let atoms=query_atoms(r);let source=r["originalSource"].as_str().unwrap_or("");
   r["actualVolatileSourceInquiryProjectionOnly"]==true&&r["actualLiveInquiryLease"].as_str()==s.evidence.source_packet_lease()&&r["actualOriginalInquiryTime"]==json!(s.time)&&source!=s.source&&
-  q["exactNativeQueryScopeVerified"]==true&&matches!(q["act"].as_str(),Some("query"|"count-query"))&&!atoms.is_empty()&&atoms.iter().all(|a|a.validate(false).is_ok())&&
-  crate::cognition::workspace::query::validate_exclusion(&atoms,q.get("excludedBinding").filter(|v|!v.is_null())).is_ok()&&
+  ((q["exactNativeQueryScopeVerified"]==true&&matches!(q["act"].as_str(),Some("query"|"count-query"))&&crate::cognition::workspace::query::validate_exclusion(&atoms,q.get("excludedBinding").filter(|v|!v.is_null())).is_ok())||quantified_scene::normalized_readings(q).is_some())&&
+  !atoms.is_empty()&&atoms.iter().all(|a|a.validate(false).is_ok())&&
   !s.answers["conversationPurposeUpdates"].as_array().into_iter().flatten().chain(s.answers["actualReviewedSourcePurposeInitiatives"].as_array().into_iter().flatten()).any(|u|u["originalQuestionIdentity"]==r["identity"])
  });rows
 }
@@ -80,6 +81,14 @@ pub(super) fn evaluate(s:&Interaction,live:&Live,docs:&Docs,scene:&Value,rows:Ve
   let open=variables(&atoms);if q["act"]=="count-query"&&open.is_empty(){continue;}
   let conditions=atoms.iter().map(|a|Condition{atom:a.clone(),kind:"read-only-question-occurrence".into(),identity:hash(&json!([a,"read-only-question-occurrence"]))}).collect::<Vec<_>>();
   let mut complete=inventory_complete;let mut world_rows=vec![];let mut use_proofs=BTreeSet::<String>::new();let mut exact_refs=vec![];let mut roots=strings(&inquiry["sourceRoots"]);roots.insert(source.into());let mut world_left=worlds.len()as u64;
+  let quantified=q["act"]=="scoped-quantified-query";
+  if quantified{
+   // Do not feed the flattened dependency atoms into a conjunctive
+   // question. Each exact original normalized quantifier keeps its own
+   // variable binding, restriction, signed conclusion and outer negation.
+   let Some(projected)=quantified_scene::evaluate(s,live,docs,scene,q,names,worlds,candidates,proof_index,&mut local,memory,c)?else{deferred+=1;*work=work.saturating_sub(before.saturating_sub(local));continue;};
+   complete&=projected.complete;world_rows=projected.worlds;use_proofs=projected.proof_ids;exact_refs=projected.refs;roots.extend(projected.roots);
+  }else{
   for world in worlds{stop(c)?;let mut allowance=local/world_left.max(1);world_left=world_left.saturating_sub(1);let start=allowance;let (states,finished)=analyze_world(scene,names,&conditions,world,candidates,&mut allowance,memory/(worlds.len().max(1)as u64),c)?;local=local.saturating_sub(start.saturating_sub(allowance));complete&=finished;
    let mut supported=BTreeMap::<String,Value>::new();let mut opposed=BTreeMap::<String,Value>::new();let mut conflicted=BTreeMap::<String,Value>::new();let mut conflict_surfaces=BTreeSet::<String>::new();let mut surfaces=BTreeSet::<String>::new();let mut unresolved=0usize;let mut contested=false;let mut state_rows=vec![];
    for state in states{stop(c)?;if state.checks.len()!=conditions.len(){complete=false;continue;}let filter=exclusion(scene,names,q,&state.binding,world);if filter==Exclusion::Excluded{continue;}
@@ -94,15 +103,16 @@ pub(super) fn evaluate(s:&Interaction,live:&Live,docs:&Docs,scene:&Value,rows:Ve
    }
    let status=if contested||supported.keys().any(|key|opposed.contains_key(key)){"conditional-source-conflict"}else if !open.is_empty()&&!supported.is_empty(){"conditionally-source-supported"}else if !open.is_empty(){"source-evidence-unresolved"}else{ground_status(!supported.is_empty(),!opposed.is_empty(),unresolved>0)};world_rows.push(json!({"actualSourceWorldIdentity":world,"actualAllOriginalConjunctsEvaluated":finished,"actualConditionalSourceOutcome":status,"actualConditionallySupportedDistinctBindingCount":supported.len(),"actualSupportedBindings":supported.into_values().collect::<Vec<_>>(),"actualOpposedBindings":opposed.into_values().collect::<Vec<_>>(),"actualContestedBindings":conflicted.into_values().collect::<Vec<_>>(),"actualContestedBindingSurfaces":conflict_surfaces,"actualSupportedBindingSurfaces":surfaces,"actualUnresolvedOrContestedBindingCount":unresolved,"actualJointSourceBindingProofs":state_rows,"absenceIsFalse":false}));
   }
+  }
   *work=work.saturating_sub(before.saturating_sub(local));
   exact_refs.sort_by_key(hash);exact_refs.dedup();for r in &exact_refs{if let Some(root)=r["sourceRoot"].as_str(){roots.insert(root.to_owned());}}
   if !complete||world_rows.len()!=worlds.len(){deferred+=1;continue;}if exact_refs.is_empty()||!roots.is_subset(&live.roots)||!exact_refs.iter().all(|r|reference_valid(live,r,docs)){continue;}
-  let Some(body)=body(s,q,&world_rows,&open)else{continue;};let original=inquiry["originalText"].as_str().unwrap_or("");let text=match s.language.as_str(){"fr"=>format!("Pour votre question précédente (« {original} ») : {body}"),"de"=>format!("Zu deiner früheren Frage („{original}“): {body}"),"ja"=>format!("以前の質問「{original}」について：{body}"),_=>format!("For your earlier question, “{original}”: {body}")};
-  let material=world_rows.iter().map(|r|json!([r["actualConditionalSourceOutcome"],r["actualSupportedBindingSurfaces"],r["actualContestedBindingSurfaces"],r["actualConditionallySupportedDistinctBindingCount"],r["actualUnresolvedOrContestedBindingCount"].as_u64().unwrap_or(0)>0]).to_string()).collect::<BTreeSet<_>>();
+  let surface=if quantified{quantified_scene::body(s,&world_rows)}else{body(s,q,&world_rows,&open)};let Some(body)=surface else{continue;};let original=inquiry["originalText"].as_str().unwrap_or("");let text=match s.language.as_str(){"fr"=>format!("Pour votre question précédente (« {original} ») : {body}"),"de"=>format!("Zu deiner früheren Frage („{original}“): {body}"),"ja"=>format!("以前の質問「{original}」について：{body}"),_=>format!("For your earlier question, “{original}”: {body}")};
+  let material=world_rows.iter().map(|r|if quantified{r["actualMaterialSourceQuantifierOutcome"].to_string()}else{json!([r["actualConditionalSourceOutcome"],r["actualSupportedBindingSurfaces"],r["actualContestedBindingSurfaces"],r["actualConditionallySupportedDistinctBindingCount"],r["actualUnresolvedOrContestedBindingCount"].as_u64().unwrap_or(0)>0]).to_string()}).collect::<BTreeSet<_>>();
   let semantic_signature=hash(&json!([q["act"],material]));
   let key=need_key("native-continuing-inquiry-source-evidence",id,&json!([semantic_signature]));
   let proof_rows=use_proofs.iter().filter_map(|key|proof_index.get(key).map(|p|json!({"actualConditionalSourceProofIdentity":key,"actualConditionalSourceAtom":p.atom,"actualConditionalSourceWorld":p.world,"actualExactSourceProofQualification":p.qualification,"actualOriginalSourceRoots":p.roots,"actualOriginalSourceFactReferences":p.refs,"actualOpposingSourceEvidenceRetained":p.contested}))).collect::<Vec<_>>();
-  let record=json!({"actualOriginalInquiryIdentity":id,"actualOriginalInquirySource":source,"actualOriginalInquiryLease":inquiry["actualLiveInquiryLease"],"actualOriginalInquiryTextSha256":inquiry["originalTextSha256"],"actualOriginalInquiryQueryDigest":scope(&inquiry),"actualOriginalInquiryProjection":q,"actualOriginalInquiryNotDesiredGoal":true,"actualOriginalVariables":open,"actualAllRepresentedSourceWorldsEvaluated":true,"actualOriginalScopeNotFlattened":true,"actualConditionalSourceWorldAnswers":world_rows,"actualConditionalProofWitnesses":proof_rows,"actualOriginalSourceRoots":roots,"actualOriginalSourceFactReferences":exact_refs,"actualConditionalSourceAnswerNotWorldTruth":true,"actualSourceCountNotExhaustivePhysicalPopulation":true,"actualSourceInterpretationsNotExhaustive":true,"actualMaterialSourceAnswerSignature":semantic_signature,"actualInitiativeIdentity":key,"actualExactGroundedPresentationTextSha256":exact_hash(&text),"absenceIsFalse":false,"externalEffectsAuthorized":false});
+  let record=json!({"actualOriginalInquiryIdentity":id,"actualOriginalInquirySource":source,"actualOriginalInquiryLease":inquiry["actualLiveInquiryLease"],"actualOriginalInquiryTextSha256":inquiry["originalTextSha256"],"actualOriginalInquiryQueryDigest":scope(&inquiry),"actualOriginalInquiryProjection":q,"actualOriginalInquiryNotDesiredGoal":true,"actualOriginalVariables":open,"actualAllRepresentedSourceWorldsEvaluated":true,"actualOriginalScopeNotFlattened":true,"actualOriginalQuantifiedReadingsPreserved":quantified,"actualConditionalSourceWorldAnswers":world_rows,"actualConditionalProofWitnesses":proof_rows,"actualOriginalSourceRoots":roots,"actualOriginalSourceFactReferences":exact_refs,"actualConditionalSourceAnswerNotWorldTruth":true,"actualSourceCountNotExhaustivePhysicalPopulation":true,"actualSourceInterpretationsNotExhaustive":true,"actualMaterialSourceAnswerSignature":semantic_signature,"actualInitiativeIdentity":key,"actualExactGroundedPresentationTextSha256":exact_hash(&text),"absenceIsFalse":false,"externalEffectsAuthorized":false});
   if crate::cognition::engineering::resident_bytes(&record)?.saturating_mul(2)>memory{deferred+=1;continue;}
   let previous=prior.iter().find(|r|r["actualOriginalInquiryIdentity"]==id);let changed=previous.is_none_or(|r|r["actualMaterialSourceAnswerSignature"]!=semantic_signature);
   if (changed||!displayed.contains(&key))&&!answer.contains(&text){let mut proposal_roots=roots.clone();proposal_roots.insert(s.source.clone());needs.push(Need{key,source:source.into(),text,kind:"native-continuing-inquiry-source-evidence".into(),roots:proposal_roots,refs:exact_refs.iter().filter(|r|live.valid_ref(r)).cloned().collect(),score:13});}
