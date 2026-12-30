@@ -17,10 +17,37 @@ fn projection(g:&Value,root:u64,ids:&BTreeSet<u64>,excluded:&BTreeSet<u64>,contr
  copy["tokens"]=json!(rows);copy["root"]=json!(root);copy
 }
 fn source_rows(nodes:&[Value],ids:&BTreeSet<u64>,text:&str)->Vec<Value>{nodes.iter().filter(|n|id(n).is_some_and(|i|ids.contains(&i))).filter_map(|n|{let a=n["byteSpan"][0].as_u64()?as usize;let b=n["byteSpan"][1].as_u64()?as usize;Some(json!({"token":n["id"],"originalSpan":[a,b],"originalText":text.get(a..b)?}))}).collect()}
-fn marker(language:&str,n:&Value,multi:bool)->Option<&'static str>{
- let candidates=control_language_structure::conceptual_roles::subordinate_marker_candidates(language,n,multi);
- if multi&&language=="en"&&word(n).eq_ignore_ascii_case("if")&&candidates.contains(&"necessary-condition"){return Some("necessary-condition");}
- match candidates.as_slice(){["conditional-trigger"]=>Some("sufficient-trigger"),["exception-condition"]=>Some("exception-condition"),["temporal-association"]=>Some("temporal-trigger"),["temporal-association","conditional-trigger"]|["conditional-trigger","temporal-association"]=>Some("temporal-or-conditional-trigger-unresolved"),_=>None}
+/// The independently acquired source connective and its complete modifier
+/// scope determines condition direction and alternatives. Necessary-only
+/// conditions may not become sufficient triggers; unknown or competing
+/// semantic roles remain explicit instead of selecting a surface phrase.
+fn original_condition_kind(marker:&Value)->Option<&'static str>{
+ let candidates=marker["candidateOperatorMeanings"].as_array()?;
+ let set=candidates.iter().filter_map(Value::as_str).collect::<BTreeSet<_>>();
+ if set.len()!=candidates.len(){return None;}
+ if set==BTreeSet::from(["conditional-trigger"]){Some("sufficient-trigger")}
+ else if set==BTreeSet::from(["necessary-condition"]){Some("necessary-condition")}
+ else if set==BTreeSet::from(["exception-condition"]){Some("exception-condition")}
+ else if set==BTreeSet::from(["temporal-association"]){Some("temporal-trigger")}
+ else if set==BTreeSet::from(["temporal-association","conditional-trigger"]){Some("temporal-or-conditional-trigger-unresolved")}
+ else{None}
+}
+fn scoped_original_marker<'a>(scope:&'a Value,parent:u64,child:u64,marker:&Value,modifiers:&[&Value])->Option<(&'static str,&'a Value)>{
+ let edge=scope["scopeEdges"].as_array()?.iter().find(|r|r["parentClauseTokenId"].as_u64()==Some(parent)&&r["childClauseTokenId"].as_u64()==Some(child)&&r["actualPredictedAttachment"]=="advcl")?;
+ let m=edge["originalOperatorMarkers"].as_array()?.iter().find(|r|r["originalMarker"]["tokenId"].as_u64()==id(marker)&&r["originalMarker"]["originalSpan"]==marker["byteSpan"]&&r["originalMarker"]["originalText"]==marker["surface"])?;
+ let represented=m["originalMarkerModifiers"].as_array()?;
+ if represented.len()!=modifiers.len()||modifiers.iter().any(|node|!represented.iter().any(|r|r["tokenId"].as_u64()==id(node)&&r["originalSpan"]==node["byteSpan"]&&r["originalText"]==node["surface"])){return None;}
+ let interpretation=&m["actualCompositionalSourceOperatorReading"];
+ if interpretation.is_object()&&(interpretation["actualNegatedRelationshipNotClauseTruth"]==true||interpretation["actualUnresolvedMarkerModifierScope"]==true){return None;}
+ if !modifiers.is_empty(){
+   // Multi-token connectors are admitted only from complete acquired
+   // source expression evidence. Do not ignore a modifier or negate the
+   // whole proposition solely because the connector was negative.
+   let expected=std::iter::once(id(marker)?).chain(modifiers.iter().filter_map(|m|id(m))).collect::<BTreeSet<_>>();
+   let actual=interpretation["actualOriginalMarkerExpression"]["actualOriginalMarkerTokenIds"].as_array()?.iter().filter_map(Value::as_u64).collect::<BTreeSet<_>>();
+   if expected!=actual||interpretation["actualComposedOperatorFamilies"]!=m["candidateOperatorMeanings"]{return None;}
+ }
+ Some((original_condition_kind(m)?,m))
 }
 pub(super) fn lex(language:&str,form:&str,part:&str,english:&mut control_language_structure::lexical_knowledge::Bank,inter:&mut control_language_structure::interlingual_bank::Bank,cancel:&AtomicBool)->Result<BTreeSet<String>,String>{
  if language=="en"{return Ok(english.original_candidates(form,part,cancel)?.into_keys().collect());}let p=match part{"v"=>"VERB","a"=>"ADJ",_=>"NOUN"};
@@ -58,6 +85,7 @@ pub(super) fn clause(s:&Interaction,language:&str,model:&control_language_struct
 fn reading(s:&Interaction,language:&str,model:&control_language_structure::StructureModel,g:&Value,rank:usize,grant:&Value,english:&mut control_language_structure::lexical_knowledge::Bank,inter:&mut control_language_structure::interlingual_bank::Bank,repair:&Value,cancel:&AtomicBool)->Result<Option<Value>,String>{
  let Some(nodes)=g["tokens"].as_array()else{return Ok(None);};let Some(matrix)=nodes.iter().find(|r|r["head"]==0&&pos(r)=="VERB")else{return Ok(None);};let Some(mid)=id(matrix)else{return Ok(None);};
  let memory=grant["memoryBytes"].as_u64().unwrap_or(64<<20);let pack=if language=="en"{None}else{control_language_structure::multilingual_pack::get(language,memory)?};
+ let scope=super::super::source_requested_operation::semantic_scope_for_graph(s,model,g,0,memory/4,rank==0,cancel)?;
  let mut owners=vec![];for n in children(nodes,mid).filter(|n|rel(n)=="nsubj"&&pos(n)=="PRON"){
   let direct=n["tag"].as_str().is_some_and(|t|t.contains("Person=1"))||language=="en"&&matches!(word(n).to_lowercase().as_str(),"i"|"we");
   let source_person=if let Some(pack)=pack{let profile=control_language_structure::source_morphosyntax::token_profiles(pack,n,memory/4)?;profile.as_ref().and_then(|v|control_language_structure::source_morphosyntax::unique_feature(v,"Person")).as_deref()==Some("1")||pack.surface["pronounProfiles"][word(n).to_lowercase()].as_object().is_some_and(|rows|!rows.is_empty()&&rows.keys().all(|role|role.starts_with("1:")))}else{false};
@@ -75,10 +103,12 @@ fn reading(s:&Interaction,language:&str,model:&control_language_structure::Struc
  while posn<frontier.len(){let head=frontier[posn];posn+=1;
   for n in children(nodes,head).filter(|n|rel(n)=="advcl"&&pos(n)=="VERB"){
    let Some(child)=id(n)else{continue;};let marks=children(nodes,child).filter(|n|rel(n)=="mark").collect::<Vec<_>>();let [m]=marks.as_slice()else{return Ok(None);};
-   let modifiers=children(nodes,id(m).unwrap_or(0)).collect::<Vec<_>>();let only=language=="en"&&modifiers.len()==1&&word(modifiers[0]).eq_ignore_ascii_case("only");
-   if !modifiers.is_empty()&&!only{return Ok(None);}let Some(kind)=marker(language,m,only)else{return Ok(None);};
+   let modifiers=children(nodes,id(m).unwrap_or(0)).collect::<Vec<_>>();
+   let Some((kind,acquired))=scoped_original_marker(&scope,head,child,m,&modifiers)else{return Ok(None);};
    if !all.insert(child){return Ok(None);}frontier.push(child);
-   edges.push(json!({"scopeParent":head,"guardClauseRoot":child,"conditionKind":kind,"originalMarker":m,"originalMarkerModifiers":modifiers,"originalMarkerMeaningCandidates":control_language_structure::conceptual_roles::subordinate_marker_candidates(language,m,only),"guardNotWorldFact":true}));
+   edges.push(json!({"scopeParent":head,"guardClauseRoot":child,"conditionKind":kind,"originalMarker":m,"originalMarkerModifiers":modifiers,
+      "originalMarkerMeaningCandidates":acquired["candidateOperatorMeanings"],"actualAcquiredOriginalMarkerInterpretation":acquired,
+      "guardNotWorldFact":true}));
   }
  }
  if edges.is_empty(){return Ok(None);}
@@ -118,7 +148,7 @@ fn reading(s:&Interaction,language:&str,model:&control_language_structure::Struc
  let negative_markers=matrix_operators.iter().filter(|r|r["actualMatrixNegation"]==true).filter_map(|r|r["actualOriginalVolitionalModifier"]["surface"].as_str().map(str::to_lowercase)).collect::<BTreeSet<_>>();
  let negative_qualified=!matrix_negative||if language=="fr"{negative_markers.contains("pas")&&negative_markers.iter().all(|v|matches!(v.as_str(),"pas"|"ne"|"n'"))}else{negative_markers.len()==1};
  let negative=matrix_negative&&negative_qualified;unresolved_force|=!negative_qualified;
- let contract=control_language_structure::objective::source_contract_from_graph(model,&s.text,g,&Value::Null).unwrap_or(Value::Null);
+ let mut contract=control_language_structure::objective::source_contract_from_graph(model,&s.text,g,&Value::Null).unwrap_or(Value::Null);if contract.is_object(){contract["originalStructuralScopeGraph"]=scope;}
  Ok(Some(json!({"originalVolitionalMatrix":witnesses,"ownerSubjectSourceSpan":owners[0]["byteSpan"],"matrixRoot":mid,"goalRoot":gid,"matrixNegated":negative,"actualVolitionalNegativeScopeQualified":negative_qualified,"actualOriginalVolitionalOperators":matrix_operators,"actualVolitionalForceUnresolved":unresolved_force,"actualOriginalOwnerGoalRepairOperator":repair,"desiredContent":desired,"scopedGuards":guards,"originalSourceGraph":g,"originalSourceObligationContract":contract,"allOriginalSourceTokensRepresented":true,"controllerNotInvented":true,"ownerGoalNotCurrentExecutionAuthority":true})))
 }
 fn goal_proof(s:&Interaction,a:&Atom,grant:&Value,remaining:&mut u64,c:&AtomicBool)->R<Value>{
@@ -221,10 +251,17 @@ pub(super) fn begin(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->R<bool>
  if !registered_utterance(&s.source)||!s.meaning.is_null(){return Ok(false);}
  let memory=grant["memoryBytes"].as_u64().unwrap_or(64<<20);if (s.text.len()as u64).saturating_mul(64)>memory/4||memory/4<control_language_structure::lexical_knowledge::minimum_verification_memory()?{return Ok(false);}
  let language=if s.language=="auto"{automatic_language::candidates(s,grant)?.languages.first().cloned().unwrap_or_else(||"en".into())}else{s.language.clone()};
- if !matches!(language.as_str(),"en"|"fr"|"de"){return Ok(false);}
- let forms=s.text.split(|c:char|!c.is_alphabetic()).map(str::to_lowercase).collect::<BTreeSet<_>>();
- if !["if","unless","when","si","quand","wenn","falls","sobald"].iter().any(|v|forms.contains(*v)){return Ok(false);}
+ if !matches!(language.as_str(),"en"|"fr"|"de"|"ja"){return Ok(false);}
+ // Use the ordinary exact acquired original connective contract, rather
+ // than pre-screening a fixed multilingual keyword inventory. A goal with
+ // no relevant attached source condition does not run extra lattice work.
  let pack=if language=="en"{None}else{control_language_structure::multilingual_pack::get(&language,memory)?};let model=if let Some(p)=pack{&p.model}else if language=="en"{match control_language_structure::embedded::model(memory){Ok(m)=>m,Err(e)if e.starts_with("E_RESOURCE")=>return Ok(false),Err(e)=>return Err(e)}}else{return Ok(false);};
+ let contract=super::super::source_requested_operation::request_contract(s,model,memory,cancel)?;
+ let acquired=contract["originalStructuralScopeGraph"]["scopeEdges"].as_array().into_iter().flatten().any(|edge|
+   edge["actualPredictedAttachment"]=="advcl"&&edge["originalOperatorMarkers"].as_array().into_iter().flatten().any(|m|original_condition_kind(m).is_some()));
+ let unresolved_attachment=contract["sourceTokens"].as_array().into_iter().flatten().any(|token|
+   token["partOfSpeech"]=="SCONJ"||token["dependentRole"]=="mark");
+ if !acquired&&!unresolved_attachment{return Ok(false);}
  let graph=control_language_structure::analyze(model,&s.text,memory,cancel)?;let lattice=control_language_structure::joint_structure::analyze_hypotheses(model,&s.text,6,8,memory/4,cancel)?;
  let mut english=control_language_structure::lexical_knowledge::Bank::new(memory/4);let mut inter=control_language_structure::interlingual_bank::Bank::new(memory/2);
  let repair=cross_context_correction::factorized_marker(s,&language,grant,cancel)?.unwrap_or(Value::Null);

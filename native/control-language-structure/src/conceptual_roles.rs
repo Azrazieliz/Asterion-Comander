@@ -14,7 +14,11 @@ pub fn subordinate_marker_candidates(language:&str,marker:&Value,modified:bool)-
 /// alternative pragmatic demands and inter-clause meaning, not authority.
 pub fn interpret_structural_scope(model:&StructureModel,graph:&Value,text:&str,offset:u64,memory:u64,c:&AtomicBool)->Result<Value>{
  let mut bank=Lexicon::new(&model.language,memory);let mut scope=structural_scope(model,graph,text,offset)?;let original=scope.clone();scope_meaning::enrich(model,graph,text,offset,&mut scope,&mut bank,c)?;
- let extent=serde_json::to_vec(&scope).map_err(|e|e.to_string())?.len()as u64;if extent.saturating_mul(8)>memory/2{let mut retained=original;retained["actualScopedPragmaticDemandGraph"]=json!({"schema":"asterion.control.source-scoped-pragmatic-demand-graph/1","actualOriginalSourceSha256":hash(text.as_bytes()),"actualOriginalSourceOffset":offset,"actualNativePragmaticScopeResourceDeferred":true,"meaningEstablished":false,"externalEffectsAuthorized":false});return Ok(retained);}Ok(scope)
+ // Deferred lexical domains are acquisition results, not known empty
+ // meanings. Keep their exact identities so a larger real grant can reopen
+ // the omitted scope instead of caching an artificial semantic ceiling.
+ scope["actualDeferredOriginalPragmaticLexicalDomains"]=json!(bank.deferred);scope["actualOriginalPragmaticLexicalDomainAcquisitionComplete"]=json!(bank.deferred.is_empty());
+ let extent=serde_json::to_vec(&scope).map_err(|e|e.to_string())?.len()as u64;if extent.saturating_mul(8)>memory/2{let mut retained=original;retained["actualScopedPragmaticDemandGraph"]=json!({"schema":"asterion.control.source-scoped-pragmatic-demand-graph/1","actualOriginalSourceSha256":hash(text.as_bytes()),"actualOriginalSourceOffset":offset,"actualNativePragmaticScopeResourceDeferred":true,"actualEstimatedRetainedPragmaticBytes":extent.saturating_mul(8),"meaningEstablished":false,"externalEffectsAuthorized":false});return Ok(retained);}Ok(scope)
 }
 /// Reconcile the original pragmatic demand candidates with the same shared
 /// request-force admission used by the objective executive. Embedded

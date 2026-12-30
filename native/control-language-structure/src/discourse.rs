@@ -122,6 +122,13 @@ pub(crate) fn enrich_original_request_scope(structure:&StructureModel,graph:&Val
        match crate::conceptual_roles::interpret_structural_scope(structure,graph,original,0,memory/2,c){
         Ok(enriched) if enriched["schema"]=="asterion.control.original-scoped-role-graph/1"&&enriched["originalSourceSha256"]==contract["originalSha256"]&&
             enriched["sourceStructureRevision"]==structure.revision&&enriched["originalSourceOffset"]==0&&enriched["externalEffectsAuthorized"]==false=>{
+            if enriched["actualScopedPragmaticDemandGraph"]["actualNativePragmaticScopeResourceDeferred"]==true||
+               enriched["actualDeferredOriginalPragmaticLexicalDomains"].as_array().is_some_and(|v|!v.is_empty()){
+                contract["actualPragmaticDemandAcquisitionDeferred"]=json!({"actualOriginalScopePreserved":true,
+                  "actualPragmaticLexicalInventoryDeferred":enriched["actualDeferredOriginalPragmaticLexicalDomains"],
+                  "actualRetainedScopeResourceBoundary":enriched["actualScopedPragmaticDemandGraph"]["actualEstimatedRetainedPragmaticBytes"],
+                  "actualAttemptedScopeMemoryGrantBytes":memory/2,"meaningEstablished":false});
+            }
             contract["originalStructuralScopeGraph"]=enriched;
         },
         Ok(_)=>return Err("E_INTEGRITY: enriched original pragmatic scope identity".into()),
