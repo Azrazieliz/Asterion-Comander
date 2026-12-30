@@ -395,31 +395,35 @@ pub fn probe_whole_project_intent(original:&str,root:&str,memory:u64,cancel:&Ato
  whole_project_goal::probe_ordinary_intent(original,root,memory,cancel)
 }
 pub fn probe_original_construction(original:&str,root:&str,memory:u64,cancel:&AtomicBool)->Result<Option<Value>,String>{
- if let Some(contract)=declarative_transition_invention::probe_planning(original,root)?{return Ok(Some(json!({"operation":"cognition.engineering.project.minimum-cost-planning","contract":contract,"publicationAuthorized":false,"externalEffectsAuthorized":false})));}
- if let Some(contract)=relational_fixed_point_invention::probe(original,root)?{return Ok(Some(json!({"operation":"cognition.engineering.project.relational-fixed-point","contract":contract,"publicationAuthorized":false,"externalEffectsAuthorized":false})));}
- if let Some(contract)=declarative_transition_invention::probe(original,root)?{return Ok(Some(json!({"operation":"cognition.engineering.project.declarative-transition","contract":contract,"publicationAuthorized":false,"externalEffectsAuthorized":false})));}
- if let Some(contract)=integrated_product::probe(original,root,memory,cancel)?{return Ok(Some(json!({"operation":"cognition.engineering.project.integrated-product","contract":contract,"publicationAuthorized":false,"externalEffectsAuthorized":false})));}
- if let Some(contract)=constrained_scheduler::probe(original,root)?{return Ok(Some(json!({"operation":"cognition.engineering.project.constrained-scheduler","contract":contract,"publicationAuthorized":false,"externalEffectsAuthorized":false})));}
- if let Some(contract)=relational_report::probe(original,root)?{return Ok(Some(json!({"operation":"cognition.engineering.project.relational-report","contract":contract,"publicationAuthorized":false,"externalEffectsAuthorized":false})));}
- if let Some(contract)=mechanism_graph::probe(original,root)?{
-  return Ok(Some(json!({"operation":"cognition.engineering.mechanism.compose","contract":contract,"publicationAuthorized":false,"externalEffectsAuthorized":false})));
- }
- if let Some(contract)=replica_invention::conversational_contract(original,root)?{
-  return Ok(Some(json!({"operation":"cognition.engineering.mechanism.invent","contract":contract,"publicationAuthorized":false,"externalEffectsAuthorized":false})));
- }
- if let Some(contract)=index_invention::conversational_contract(original,root)?{
-  return Ok(Some(json!({"operation":"cognition.engineering.mechanism.invent","contract":contract,"publicationAuthorized":false,"externalEffectsAuthorized":false})));
- }
- if let Some(contract)=graph_recurrence_invention::conversational_contract(original,root)?{
-  return Ok(Some(json!({"operation":"cognition.engineering.mechanism.invent","contract":contract,"publicationAuthorized":false,"externalEffectsAuthorized":false})));
- }
- if let Some(contract)=lifecycle_invention::conversational_contract(original,root)?{
-  return Ok(Some(json!({"operation":"cognition.engineering.mechanism.invent","contract":contract,"publicationAuthorized":false,"externalEffectsAuthorized":false})));
- }
- if let Some(contract)=mechanism_invention::conversational_contract(original,root,memory,cancel)?{
-  return Ok(Some(json!({"operation":"cognition.engineering.mechanism.invent","contract":contract,"publicationAuthorized":false,"externalEffectsAuthorized":false})));
- }
- Ok(None)
+ probe_original_construction_excluding(original,root,memory,cancel,&std::collections::BTreeSet::new())
+}
+/// A recognized incomplete contract must never preempt a complete
+/// alternative for the same original goal. Previously the first matching
+/// specialist terminated acquisition even if other native mechanisms could
+/// derive the complete source contract.
+pub fn probe_original_construction_excluding(original:&str,root:&str,memory:u64,cancel:&AtomicBool,excluded:&std::collections::BTreeSet<String>)->Result<Option<Value>,String>{
+ let mut incomplete=None;let mut recognized=std::collections::BTreeSet::<&str>::new();
+ macro_rules! candidate{($operation:literal,$contract:expr)=>{
+  if cancel.load(std::sync::atomic::Ordering::Acquire){return Err("E_CANCELLED: native source construction discovery".into());}
+  if !excluded.contains($operation)&&!recognized.contains($operation){if let Some(contract)=$contract?{
+   recognized.insert($operation);let complete=contract["complete"]==true;
+   let row=json!({"operation":$operation,"contract":contract,"publicationAuthorized":false,"externalEffectsAuthorized":false});
+   if complete{return Ok(Some(row));}if incomplete.is_none(){incomplete=Some(row);}
+  }}
+ }}
+ candidate!("cognition.engineering.project.minimum-cost-planning",declarative_transition_invention::probe_planning(original,root));
+ candidate!("cognition.engineering.project.relational-fixed-point",relational_fixed_point_invention::probe(original,root));
+ candidate!("cognition.engineering.project.declarative-transition",declarative_transition_invention::probe(original,root));
+ candidate!("cognition.engineering.project.integrated-product",integrated_product::probe(original,root,memory,cancel));
+ candidate!("cognition.engineering.project.constrained-scheduler",constrained_scheduler::probe(original,root));
+ candidate!("cognition.engineering.project.relational-report",relational_report::probe(original,root));
+ candidate!("cognition.engineering.mechanism.compose",mechanism_graph::probe(original,root));
+ candidate!("cognition.engineering.mechanism.invent",replica_invention::conversational_contract(original,root));
+ candidate!("cognition.engineering.mechanism.invent",index_invention::conversational_contract(original,root));
+ candidate!("cognition.engineering.mechanism.invent",graph_recurrence_invention::conversational_contract(original,root));
+ candidate!("cognition.engineering.mechanism.invent",lifecycle_invention::conversational_contract(original,root));
+ candidate!("cognition.engineering.mechanism.invent",mechanism_invention::conversational_contract(original,root,memory,cancel));
+ Ok(incomplete)
 }
 pub fn include_parent_memory(blocker:&mut Value,reserved:u64){
     for field in ["minimumMemoryBytes","requestedMemoryBytes"]{

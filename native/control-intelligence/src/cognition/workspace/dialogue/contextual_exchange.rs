@@ -5,13 +5,14 @@
 use super::*;
 mod semantic_links;
 mod revision_relation_index;
+pub(super) mod grounded_turn;
 use crate::cognition::semantic::meaning_graph::{Admission,Expression,SpeechForce,ScopeMode};
 fn signature(atom:&Atom)->(String,usize){(atom.predicate.clone(),atom.arguments.len())}
 fn source_proof(s:&Interaction,atom:&Atom)->Result<Option<Value>,String>{
  let proof=s.knowledge.query(atom,s.time)?;if proof["closureComplete"]!=true||proof["status"]!="supported"{return Ok(None);}
  let owner=proof["positive"].as_array().into_iter().flatten().filter(|w|w["sources"].as_array().into_iter().flatten().any(|r|r==&json!(s.source))).cloned().collect::<Vec<_>>();if owner.is_empty(){return Ok(None);}Ok(Some(json!({"atom":atom,"actualCurrentOwnerSourceWitnesses":owner,"actualCurrentProof":proof,"ownerAttributedReportNotIndependentWorldObservation":true})))
 }
-fn native_surface(s:&Interaction,a:&Atom,cache:&mut super::meaning_response::surface_cache::Cache,c:&AtomicBool)->Result<Option<Value>,String>{
+pub(super) fn native_surface(s:&Interaction,a:&Atom,cache:&mut super::meaning_response::surface_cache::Cache,c:&AtomicBool)->Result<Option<Value>,String>{
  let surface=match cache.exact(s,a,c){Ok(v)=>v,Err(e)if e.starts_with("E_RESOURCE")=>return Ok(None),Err(e)=>return Err(e)};
  if surface.text.trim().is_empty(){return Ok(None);}
  let grammar=surface.native.as_ref().is_some_and(|r|multilingual_discourse::qualified_leaf_replay(r,a));
@@ -53,34 +54,35 @@ fn grounded_rule(s:&Interaction,b:&semantic::Belief)->Option<Value>{
  if premises.iter().any(|a|s.knowledge.live_relation_beliefs(&a.predicate,a.arguments.len(),s.time).any(|p|p.atom==a.opposite()&&!p.epistemic.conditional())){return None;}
  Some(json!({"actualRule":rule.id,"actualRuleSources":rule.sources,"actualExactGroundedConclusion":conclusion,"actualExactGroundedPremises":premises,"actualOriginalRuleBindings":b.bindings,"actualTopLevelParentWitnesses":parents.iter().map(|p|json!({"belief":p.id,"atom":p.atom,"sources":p.sources})).collect::<Vec<_>>(),"logicalRuleNotPhysicalCausalIdentification":true}))
 }
-fn trace(s:&Interaction,b:&semantic::Belief,current:&BTreeSet<String>,prior:&BTreeMap<String,Vec<Value>>,budget:&mut u64,c:&AtomicBool)->Result<Option<Value>,String>{
- let mut pending=b.parents.clone();let mut visited=BTreeSet::new();let mut actual_current=BTreeMap::<String,Value>::new();let mut actual_prior=BTreeMap::<String,Value>::new();let mut witnesses=BTreeMap::<usize,Value>::new();
+fn trace(s:&Interaction,b:&semantic::Belief,current:&grounded_turn::Current,prior:&BTreeMap<String,Vec<Value>>,budget:&mut u64,c:&AtomicBool)->Result<Option<Value>,String>{
+ let mut pending=b.parents.clone();let mut visited=BTreeSet::new();let mut actual_current=BTreeMap::<String,Value>::new();let mut current_membership=BTreeMap::<String,BTreeSet<String>>::new();let mut actual_prior=BTreeMap::<String,Value>::new();let mut witnesses=BTreeMap::<usize,Value>::new();
  while let Some(slot)=pending.pop(){if !visited.insert(slot){continue;}if *budget==0||c.load(Ordering::Acquire){return Ok(None);}*budget-=1;let Some(node)=s.knowledge.beliefs.get(slot).and_then(Option::as_ref)else{return Ok(None);};if node.epistemic.conditional()||!node.valid.contains(s.time){return Ok(None);}
-  let key=node.atom.key();if current.contains(&key)&&node.sources.contains(&s.source){actual_current.insert(key.clone(),json!({"actualCurrentProposition":node.atom,"actualNativeBeliefId":node.id,"actualSourceRoots":node.sources}));}
-  if let Some(rows)=prior.get(&key){for row in rows{
+  let key=node.atom.key();if let Some(groups)=current.groups_for(&node.atom,&node.id){actual_current.insert(json!([key,node.id]).to_string(),json!({"actualCurrentProposition":node.atom,"actualNativeBeliefId":node.id,"actualSourceRoots":node.sources,"actualOriginalCurrentBindingGroups":groups}));current_membership.entry(key.clone()).or_default().extend(groups.iter().cloned());}
+  if !current.contains(&node.atom){if let Some(rows)=prior.get(&key){for row in rows{
    let source=row["actualOriginalSource"].as_str().unwrap_or("");let id=row["actualOriginalBeliefId"].as_str();let base=row["actualOriginalOwnerStatementId"].as_str();
    if id==Some(node.id.as_str())||base.is_some_and(|id|node.bases.contains(id))&&node.sources.contains(source){actual_prior.entry(json!([source,key]).to_string()).or_insert_with(||json!({"actualOriginalPriorPropositionWitness":row,"actualCurrentNativeBeliefId":node.id,"actualCurrentNativeBeliefSources":node.sources}));}
-  }}
+  }}}
   let actual_rule=if node.rule.is_some(){let Some(rule)=grounded_rule(s,node)else{return Ok(None);};Some(rule)}else{None};
   witnesses.insert(slot,json!({"actualBelief":node.id,"actualAtom":node.atom,"actualProofParents":node.parents,"actualRule":node.rule,"actualGroundedRuleReplay":actual_rule,"actualSources":node.sources}));pending.extend(node.parents.iter().copied());
  }
  if actual_current.is_empty()||actual_prior.is_empty(){return Ok(None);}
+ let mut memberships=current_membership.values();let Some(first)=memberships.next()else{return Ok(None);};let common=memberships.fold(first.clone(),|a,b|a.intersection(b).cloned().collect());if common.is_empty(){return Ok(None);}
  let Some(rule)=b.rule.as_ref().and_then(|id|s.knowledge.rules.iter().find(|r|r.id==*id))else{return Ok(None);};let Some(ground)=grounded_rule(s,b)else{return Ok(None);};
- Ok(Some(json!({"actualExactConsequenceRuleReplay":ground,"actualCurrentSourcePremises":actual_current.into_values().collect::<Vec<_>>(),"actualOriginalPriorContextPremises":actual_prior.into_values().collect::<Vec<_>>(),"actualNativeDerivationDAG":witnesses,"actualConsequenceBeliefId":b.id,"actualConsequenceAtom":b.atom,"actualNativeConsequenceRule":rule,"actualConclusionSources":b.sources,"logicalDependencyNotPhysicalCause":true,"originalConversationScopeNotExpanded":true})))
+ Ok(Some(json!({"actualExactConsequenceRuleReplay":ground,"actualCurrentSourcePremises":actual_current.into_values().collect::<Vec<_>>(),"actualCompatibleOriginalCurrentBindingGroups":common,"currentQuestionNotFactualSource":!current.assertion,"actualOriginalPriorContextPremises":actual_prior.into_values().collect::<Vec<_>>(),"actualNativeDerivationDAG":witnesses,"actualConsequenceBeliefId":b.id,"actualConsequenceAtom":b.atom,"actualNativeConsequenceRule":rule,"actualConclusionSources":b.sources,"logicalDependencyNotPhysicalCause":true,"originalConversationScopeNotExpanded":true})))
 }
-fn consequences(s:&Interaction,current:&[Atom],prior:&BTreeMap<String,Vec<Value>>,grant:&Value,budget:&mut u64,c:&AtomicBool)->Result<Vec<Value>,String>{
- let current_keys=current.iter().map(Atom::key).collect::<BTreeSet<_>>();if prior.is_empty()||s.knowledge.rules.is_empty()||*budget==0{return Ok(vec![]);}
+fn consequences(s:&Interaction,current:&grounded_turn::Current,prior:&BTreeMap<String,Vec<Value>>,grant:&Value,budget:&mut u64,c:&AtomicBool)->Result<Vec<Value>,String>{
+ let current_keys=current.atoms.iter().map(Atom::key).collect::<BTreeSet<_>>();if prior.is_empty()||s.knowledge.rules.is_empty()||*budget==0{return Ok(vec![]);}
  // Index actual rule predicates once. This selects only the source-linked
  // semantic frontier, not all historical facts or all relation labels.
  let mut by_premise=BTreeMap::<(String,usize),BTreeSet<(String,usize)>>::new();
  for rule in &s.knowledge.rules{if *budget==0||c.load(Ordering::Acquire){return Ok(vec![]);}*budget-=1;let output=signature(&rule.conclusion);for p in &rule.premises{by_premise.entry(signature(p)).or_default().insert(output.clone());}}
- let mut frontier=current.iter().map(signature).collect::<Vec<_>>();let mut reachable=BTreeSet::new();let mut seen=BTreeSet::new();
+ let mut frontier=current.atoms.iter().map(signature).collect::<Vec<_>>();let mut reachable=BTreeSet::new();let mut seen=BTreeSet::new();
  while let Some(k)=frontier.pop(){if !seen.insert(k.clone()){continue;}if *budget==0{return Ok(vec![]);}*budget-=1;for target in by_premise.get(&k).into_iter().flatten(){if reachable.insert(target.clone()){frontier.push(target.clone());}}}
  let mut output=BTreeMap::<String,Value>::new();
  for (predicate,arity) in reachable{for b in s.knowledge.live_relation_beliefs(&predicate,arity,s.time){if *budget==0||c.load(Ordering::Acquire){break;}*budget-=1;
-  let key=b.atom.key();if b.rule.is_none()||current_keys.contains(&key)||prior.contains_key(&key)||!b.sources.contains(&s.source)||b.atom.predicate.starts_with("event_"){continue;}
+  let key=b.atom.key();if b.rule.is_none()||current_keys.contains(&key)||prior.contains_key(&key)||(current.assertion&&!b.sources.contains(&s.source))||b.atom.predicate.starts_with("event_"){continue;}
   if !s.knowledge.query_complete(std::slice::from_ref(&b.atom))||s.knowledge.query(&b.atom,s.time)?["status"]!="supported"{continue;}
-  let Some(witness)=trace(s,b,&current_keys,prior,budget,c)?else{continue;};let cost=crate::cognition::workspace::serialized_extent(&witness)?.saturating_mul(8);if cost>grant["memoryBytes"].as_u64().unwrap_or(64<<20)/8{continue;}
+  let Some(witness)=trace(s,b,current,prior,budget,c)?else{continue;};let cost=crate::cognition::workspace::serialized_extent(&witness)?.saturating_mul(8);if cost>grant["memoryBytes"].as_u64().unwrap_or(64<<20)/8{continue;}
   let entry=output.entry(key).or_insert(witness.clone());if witness["actualNativeDerivationDAG"].as_object().map_or(usize::MAX,serde_json::Map::len)<entry["actualNativeDerivationDAG"].as_object().map_or(usize::MAX,serde_json::Map::len){*entry=witness;}
  }}
  Ok(output.into_values().collect())
@@ -88,7 +90,7 @@ fn consequences(s:&Interaction,current:&[Atom],prior:&BTreeMap<String,Vec<Value>
 fn relevance_score(connections:&[Value])->u64{
  connections.iter().map(|r|if r["retrievalRelevanceOnly"]==true&&r["actualIndependentSourceRevisionExamples"].as_array().is_some_and(|v|v.len()>=2){8}else if r["actualNativeComparableRelation"]==true&&r["actualLearnedSemanticRoleTransfer"].is_object(){6}else if r["actualNativeComparableRelation"]==true{4}else if r["actualSourceRoleContinuityOnly"]==true{2}else{0}).max().unwrap_or(0)
 }
-fn additive_context(s:&Interaction,current:&[Atom],prior:&BTreeMap<String,Vec<Value>>,links:&semantic_links::LinkIndex,grant:&Value,cache:&mut super::meaning_response::surface_cache::Cache,budget:&mut u64,c:&AtomicBool)->Result<Vec<Value>,String>{
+fn additive_context(s:&Interaction,current:&[Atom],prior:&BTreeMap<String,Vec<Value>>,links:&semantic_links::LinkIndex,grant:&Value,cache:&mut super::meaning_response::surface_cache::Cache,budget:&mut u64,c:&AtomicBool,minimum_relevance:u64)->Result<Vec<Value>,String>{
  let positions=super::super::meaning_context::source_order(s).into_iter().chain(conversation_graph::retained_source_order(s)).enumerate().fold(BTreeMap::new(),|mut m,(i,id)|{m.entry(id).or_insert(i);m});
  let current_keys=current.iter().map(Atom::key).collect::<BTreeSet<_>>();let mut best=BTreeMap::<String,((std::cmp::Reverse<u64>,usize,String),Value)>::new();let mut bytes=0u64;let memory=grant["memoryBytes"].as_u64().unwrap_or(64<<20);
  for (key,rows)in prior{
@@ -114,7 +116,7 @@ fn additive_context(s:&Interaction,current:&[Atom],prior:&BTreeMap<String,Vec<Va
    // source relation. A recent arbitrary topic cannot suppress another
    // actual current clause's stronger acquired semantic role context.
    for a in current{
-    let relevant=connections.iter().filter(|link|link["actualCurrentOriginalProposition"]==json!(a)).cloned().collect::<Vec<_>>();let score=relevance_score(&relevant);if score==0{continue;}
+    let relevant=connections.iter().filter(|link|link["actualCurrentOriginalProposition"]==json!(a)).cloned().collect::<Vec<_>>();let score=relevance_score(&relevant);if score<minimum_relevance{continue;}
     let rank=(std::cmp::Reverse(score),position,key.clone());let anchor=a.key();
     let previous=best.get(&anchor).map(|(_,old)|crate::cognition::workspace::serialized_extent(old).unwrap_or(u64::MAX).saturating_mul(8)).unwrap_or(0);
     if best.get(&anchor).is_some_and(|(existing,_)|existing<=&rank){continue;}
@@ -167,24 +169,18 @@ fn compose_inner(s:&Interaction,grant:&Value,remaining:&mut u64,c:&AtomicBool)->
  let result=compose_inner_with_cache(s,grant,remaining,&mut cache,c);*remaining=remaining.saturating_add(reserved.saturating_sub(cache.work_used()));result
 }
 fn compose_inner_with_cache(s:&Interaction,grant:&Value,remaining:&mut u64,surface_cache:&mut super::meaning_response::surface_cache::Cache,c:&AtomicBool)->Result<Option<Value>,String>{
- if s.phase!="done"||s.meaning["act"]!="assert"||s.answers["status"]!="supported"||s.answers["closureComplete"]!=true||s.answers["conflicts"].as_array().is_some_and(|r|!r.is_empty())||!matches!(s.language.as_str(),"en"|"fr"|"de"|"ja")||s.responses.is_empty(){return Ok(None);}
- if ["sourceRevisionConversationRecord","actualMeaningRevisionCommunication","actualCurrentPerceptualCorrection","goalAgendaUpdates","conversationPurposeUpdates","semanticTaskContinuityUpdates","actualMeaningCommunicativeProgram"].iter().any(|k|!s.answers[*k].is_null())||["actualOriginalUtteranceCorrections","supersedesFact","supersedesFacts","revisionProposal","openEventFrame","sourceAdditiveScope","actualOriginalCompoundClauseScope"].iter().any(|k|!s.meaning[*k].is_null()){return Ok(None);}
+ if s.phase!="done"||!matches!(s.meaning["act"].as_str(),Some("assert"|"query"))||s.answers["status"]!="supported"||s.answers["closureComplete"]!=true||s.answers["conflicts"].as_array().is_some_and(|r|!r.is_empty())||!matches!(s.language.as_str(),"en"|"fr"|"de"|"ja")||s.responses.is_empty(){return Ok(None);}
+ if ["sourceRevisionConversationRecord","actualMeaningRevisionCommunication","actualCurrentPerceptualCorrection","goalAgendaUpdates","conversationPurposeUpdates","semanticTaskContinuityUpdates"].iter().any(|k|!s.answers[*k].is_null())||["actualOriginalUtteranceCorrections","supersedesFact","supersedesFacts","revisionProposal","openEventFrame","sourceAdditiveScope","actualOriginalCompoundClauseScope"].iter().any(|k|!s.meaning[*k].is_null()){return Ok(None);}
  let memory=grant["memoryBytes"].as_u64().unwrap_or(64<<20);if crate::cognition::workspace::serialized_extent(s)?.saturating_mul(8)>memory{return Ok(None);}
+ let assertion=s.meaning["act"]=="assert";if assertion&&s.answers["actualMeaningCommunicativeProgram"].is_object(){return Ok(None);}
  let Some((graph,roots))=super::super::meaning_context::accepted_query_projection(s)?else{return Ok(None);};let [root]=roots.as_slice()else{return Ok(None);};let Some(node)=graph.expressions.get(root)else{return Ok(None);};
- if node.scope.mode!=ScopeMode::NativeContext||!matches!(&node.expression,Expression::Speech{force:SpeechForce::Assert,..})||graph.alternatives.iter().any(|a|a.admission==Admission::CompetingCompleteReading&&a.expression!=*root&&graph.sources.get(&a.original_source_pin).is_some_and(|p|p.root==s.source&&p.original_byte_span.is_some_and(|[a,b]|a>=s.source_text_origin_offset&&b<=s.source_text_origin_offset.saturating_add(s.text.len()as u64)))){return Ok(None);}
- let Some(current)=graph.native_atoms(root)else{return Ok(None);};if current.is_empty()||current!=atoms(&s.meaning)?||current.iter().any(|a|a.validate(true).is_err()||a.predicate.starts_with("event_")){return Ok(None);}
- let mut claims=vec![];
- // Original current statement semantics are already admitted and proven
- // by the native assertion route. Do not spend most of the response
- // budget regenerating the owner's words merely to acknowledge them.
- for a in &current{
-  if *remaining==0||c.load(Ordering::Acquire){return Ok(None);}*remaining-=1;let Some(proof)=source_proof(s,a)?else{return Ok(None);};
-  claims.push(json!({"actualOriginalProposition":a,"actualSourceProof":proof,"actualCurrentSourceStatementAlreadyIndependentlyAdmitted":true}));
- }
- let personal=first_person_role(s);
+ if node.scope.mode!=ScopeMode::NativeContext||!matches!(&node.expression,Expression::Speech{force,..} if (assertion&&*force==SpeechForce::Assert)||(!assertion&&matches!(force,SpeechForce::Question|SpeechForce::Explain)))||graph.alternatives.iter().any(|a|a.admission==Admission::CompetingCompleteReading&&a.expression!=*root&&graph.sources.get(&a.original_source_pin).is_some_and(|p|p.root==s.source&&p.original_byte_span.is_some_and(|[a,b]|a>=s.source_text_origin_offset&&b<=s.source_text_origin_offset.saturating_add(s.text.len()as u64)))){return Ok(None);}
+ let Some(original)=graph.native_atoms(root)else{return Ok(None);};if original.is_empty()||original!=atoms(&s.meaning)?||original.iter().any(|a|a.predicate.starts_with("event_")){return Ok(None);}
+ let Some(grounded)=grounded_turn::acquire(s,&original,remaining,memory,c)?else{return Ok(None);};let current=&grounded.atoms;
+ let personal=if assertion{first_person_role(s)}else{vec![]};
  let search=*remaining/2;let mut retrieval=search;let link_grant=(search/2).max(1).min(retrieval);let mut link_work=link_grant;
- let links=semantic_links::LinkIndex::acquire(s,&current,grant,&mut link_work,c)?;retrieval=retrieval.saturating_sub(link_grant.saturating_sub(link_work));
- let prior=prior_claims(s,&links,&mut retrieval,c)?;let mut inferred=consequences(s,&current,&prior,grant,&mut retrieval,c)?;
+ let links=semantic_links::LinkIndex::acquire(s,current,grant,&mut link_work,c)?;retrieval=retrieval.saturating_sub(link_grant.saturating_sub(link_work));
+ let prior=prior_claims(s,&links,&mut retrieval,c)?;let mut inferred=consequences(s,&grounded,&prior,grant,&mut retrieval,c)?;
  let contextual_incomplete=links.incomplete||retrieval==0;*remaining=remaining.saturating_sub(search.saturating_sub(retrieval));
  // Prefer actual consequences that join more of the current original
  // statement's independently proved premises, then the shorter exact
@@ -202,25 +198,25 @@ fn compose_inner_with_cache(s:&Interaction,grant:&Value,remaining:&mut u64,surfa
   native_inference.push(row);
  }
  let remaining_current=current.iter().filter(|a|!covered.contains(&a.key())).cloned().collect::<Vec<_>>();
- let additive=if remaining_current.is_empty(){vec![]}else{additive_context(s,&remaining_current,&prior,&links,grant,surface_cache,remaining,c)?};
+ let additive=if remaining_current.is_empty(){vec![]}else{additive_context(s,&remaining_current,&prior,&links,grant,surface_cache,remaining,c,if assertion{1}else{4})?};
  // No source-supported consequence or independently relevant previous
  // context means there is no new communicative content here. Preserve
  // the incumbent original reply rather than manufacturing a success
  // by a generic acknowledgment followed by the owner's echoed words.
  if native_inference.is_empty()&&additive.is_empty(){return Ok(None);}
- let language=s.language.as_str();let sep=if language=="ja"{""}else{" "};let mut paragraphs=vec![];
- for row in &native_inference{if let Some(text)=row["text"].as_str().filter(|v|!v.trim().is_empty()){paragraphs.push(text.to_owned());}}
+ let language=s.language.as_str();let sep=if language=="ja"{""}else{" "};let mut paragraphs=vec![];let mut delivery_segments=vec![];
+ for row in &native_inference{if let Some(text)=row["text"].as_str().filter(|v|!v.trim().is_empty()){paragraphs.push(text.to_owned());delivery_segments.push(json!({"text":text,"semanticMove":"source-derived-relevant-consequence","actualProof":row,"actualAdditionalContentNotOriginalFulfillment":true}));}}
  if !additive.is_empty(){
   let mut previous=Vec::new();for row in &additive{
    let Some(text)=row["actualNativeEarlierPropositionSurface"]["text"].as_str().filter(|text|!text.trim().is_empty())else{continue;};
    previous.push(punct(text,language));
   }
-  if !previous.is_empty(){let lead=match language{"fr"=>"Ce point rejoint aussi ce que vous aviez évoqué :","de"=>"Das knüpft auch an deinen früheren Punkt an:","ja"=>"この点は以前お話しされた内容ともつながっています：",_=>"That also connects to what you brought up earlier:"};paragraphs.push(format!("{lead}{sep}{}",previous.join(sep)));}
+  if !previous.is_empty(){let lead=match language{"fr"=>"Ce point rejoint aussi ce que vous aviez évoqué :","de"=>"Das knüpft auch an deinen früheren Punkt an:","ja"=>"この点は以前お話しされた内容ともつながっています：",_=>"That also connects to what you brought up earlier:"};let text=format!("{lead}{sep}{}",previous.join(sep));paragraphs.push(text.clone());delivery_segments.push(json!({"text":text,"semanticMove":"independent-earlier-relevant-context","actualProof":additive,"actualAdditiveRelationNotImpliedCause":true,"actualAdditionalContentNotOriginalFulfillment":true}));}
  }
  let text=paragraphs.join(if language=="ja"{"\n"}else{"\n\n"});if text.trim().is_empty(){return Ok(None);}
- Ok(Some(json!({"operator":"source-current-conversational-exchange","text":text,"actualOriginalOwnerUtteranceSource":s.source,"actualOriginalOwnerUtteranceSha256":asterion_store::persistence::hash(s.text.as_bytes()),"actualOriginalOwnerUtteranceByteSpan":[s.source_text_origin_offset,s.source_text_origin_offset.saturating_add(s.text.len()as u64)],"actualKnowledgeRevision":s.knowledge.revision,"actualAcceptedMeaningGraphRoot":root,"actualCompleteOwnerStatementClaims":claims,"actualOriginalFirstPersonSourceRoles":personal,"actualRealizedSourceLinkedConsequences":native_inference,"actualEarlierAdditiveRelationContinuity":additive,"actualPriorContextNotAssumedRelevantWithoutProof":true,"actualPriorContextSearchResourceDeferred":contextual_incomplete||*remaining==0,"actualAdditionalConsequenceDeliveryDeferred":delivery_deferred,"actualOriginalStatementProofRetainedWithoutUnnecessarySurfaceEcho":true,"actualAdditionalConversationalContentNotReplacementOfOriginalAnswer":true,"ownerReportedStateNotIndependentObservation":true,"unknownPrivateIntentNotInferred":true,"originalResponseSemanticScopePreserved":true,"externalEffectsAuthorized":false})))
+ Ok(Some(json!({"operator":"source-current-conversational-exchange","text":text,"actualOriginalOwnerUtteranceSource":s.source,"actualOriginalOwnerUtteranceSha256":asterion_store::persistence::hash(s.text.as_bytes()),"actualOriginalOwnerUtteranceByteSpan":[s.source_text_origin_offset,s.source_text_origin_offset.saturating_add(s.text.len()as u64)],"actualKnowledgeRevision":s.knowledge.revision,"actualAcceptedMeaningGraphRoot":root,"actualCompleteOwnerStatementClaims":if assertion{json!(grounded.claims)}else{Value::Null},"actualCompleteCurrentAnswerPremises":if assertion{Value::Null}else{json!(grounded.claims)},"actualOriginalQueryNotNewFactualEvidence":!assertion,"actualOriginalFirstPersonSourceRoles":personal,"actualRealizedSourceLinkedConsequences":native_inference,"actualExactDeliverySegments":delivery_segments,"actualEarlierAdditiveRelationContinuity":additive,"actualPriorContextNotAssumedRelevantWithoutProof":true,"actualPriorContextSearchResourceDeferred":contextual_incomplete||*remaining==0,"actualAdditionalConsequenceDeliveryDeferred":delivery_deferred,"actualOriginalStatementProofRetainedWithoutUnnecessarySurfaceEcho":true,"actualAdditionalConversationalContentNotReplacementOfOriginalAnswer":true,"ownerReportedStateNotIndependentObservation":assertion,"unknownPrivateIntentNotInferred":true,"originalResponseSemanticScopePreserved":true,"externalEffectsAuthorized":false})))
 }
 
 pub(super) fn compose(s:&mut Interaction,grant:&Value,budget:u64,c:&AtomicBool)->Result<Option<Value>,String>{
- let mut remaining=budget;let outcome=compose_inner(s,grant,&mut remaining,c);let used=budget.saturating_sub(remaining);if used>0{experience(s,"language.native-contextual-exchange",used,Some(matches!(&outcome,Ok(Some(_)))),Value::Null);}outcome
+ let mut remaining=budget;let outcome=compose_inner(s,grant,&mut remaining,c);let used=budget.saturating_sub(remaining);if used>0{experience(s,"language.native-contextual-exchange",used,None,Value::Null);}outcome
 }

@@ -3,6 +3,7 @@
 //! conceptual questions, provisional goal clarification and ordinary answer
 //! synthesis; missing meaning is never silently replaced by an invented task.
 use super::*;
+mod semantic_moves;
 const SCHEMA:&str="asterion.control.source-conversational-turn-plan/1";
 /// The same conversational realization can consume a *live* transient
 /// Elysium owner source. This does not make it an approved durable utterance
@@ -180,24 +181,27 @@ fn unknown_move(s:&Interaction,grant:&Value,cancel:&AtomicBool)->Result<Option<V
 /// original variable binding remains available in the structured answer.
 fn ordinary_composition(s:&Interaction,grant:&Value,cancel:&AtomicBool)->Result<Option<Value>,String>{
  if s.meaning["act"]!="query"||s.meaning["explain"]==true||s.meaning["purposeExplanation"].is_object()||s.answers["closureComplete"]!=true||s.answers["status"]!="supported"{return Ok(None);}
- let queries=atoms(&s.meaning).unwrap_or_default();if queries.len()<2||queries.len()>12{return Ok(None);}
- let mut seen=BTreeSet::new();let mut claims=vec![];
- for row in s.answers["solutions"].as_array().into_iter().flatten().take(6){for e in row["evidence"].as_array().into_iter().flatten(){
-  let Ok(a)=decode::<Atom>(&e["atom"],"actual direct answer proposition")else{continue;};if a.validate(true).is_err()||!seen.insert(a.key()){continue;}
-  let realized=render(s,&a,grant,cancel)?;claims.push(json!({"atom":a,"text":realized,"sources":e["sources"],"epistemic":e["epistemic"],"originalJoinedSolutionBinding":row["bindings"],"originalBelief":e["belief"]}));if claims.len()>=12{break;}
- }if claims.len()>=12{break;}}
- if claims.len()<2{return Ok(None);}
- // Do not collapse distinct WH bindings into an ambiguous list of mixed
- // conjuncts. Keep binding groups explicit when there are alternatives.
- let binding_rows=s.answers["solutions"].as_array().into_iter().flatten().filter_map(|r|r["bindings"].as_object()).map(|r|json!(r).to_string()).collect::<BTreeSet<_>>();
- if binding_rows.len()>1{return Ok(None);}
- let grouped=surface_graph::grouped_claims(s,&claims,grant,cancel)?;
- let event_grouped=grouped.iter().any(|r|r["nativeEventFrameRealization"].is_object());
- let native=if s.language=="en"&&!event_grouped{let first=compositional_response::realize(s,&claims,grant,cancel)?;if first.as_ref().is_some_and(|(_,r)|r["verifiedCoveredRelations"].as_u64().unwrap_or(0)>0){first}else{surface_graph::compose_joined(s,&claims,grant,cancel)?.or(first)}}else if !event_grouped{surface_graph::multilingual_answer(s,&claims,grant,cancel)?}else{None};
- let(text,witness)=native.unwrap_or_else(||(grouped.iter().filter_map(|r|r["text"].as_str()).collect::<Vec<_>>().join(if s.language=="ja"{""}else{" "}),Value::Null));
- if text.is_empty(){return Ok(None);}
+ let queries=atoms(&s.meaning).unwrap_or_default();if queries.len()<2{return Ok(None);}
+ let total=grant["work"].as_u64().unwrap_or(0);let memory=grant["memoryBytes"].as_u64().unwrap_or(64<<20);let mut work=total/3;
+ let Some(current)=super::contextual_exchange::grounded_turn::acquire(s,&queries,&mut work,memory,cancel)?else{return Ok(None);};
+ let groups=current.claims.iter().filter_map(|c|c["actualCompleteOriginalTurnBinding"].as_str()).collect::<BTreeSet<_>>();if groups.len()!=1||current.atoms.len()<2{return Ok(None);}
+ let mut cache=super::meaning_response::surface_cache::Cache::new(grant,total/3,current.atoms.len());let mut claims=vec![];let mut extent=0u64;
+ for atom in &current.atoms{
+  if cancel.load(Ordering::Acquire){return Ok(None);}let Some(surface)=super::contextual_exchange::native_surface(s,atom,&mut cache,cancel)?else{return Ok(None);};
+  let Some(claim)=current.claims.iter().find(|r|r["actualOriginalProposition"]==json!(atom))else{return Ok(None);};let text=surface["text"].as_str().ok_or("E_STATE: source grounded direct answer surface")?;
+  let row=json!({"atom":atom,"text":text,"actualNativeScopeSurface":surface,"actualCurrentOriginalExactWitnessGroup":claim,"originalJoinedSolutionBinding":claim["actualOriginalAnswerBinding"],"sourceProofs":claim["actualCurrentNativeAnswerWitnesses"]});
+  extent=extent.saturating_add(crate::cognition::workspace::serialized_extent(&row)?.saturating_mul(8));if extent>memory/4{return Ok(None);}claims.push(row);
+ }
+ // Let the same acquired discourse grammar coordinate arbitrary proof
+ // groups; an incomplete native composition is never accepted in place
+ // of the exact independently realized original leaves.
+ let mut local=grant.clone();local["work"]=json!(total/3);let composed=compositional_response::realize(s,&claims,&local,cancel)?;
+ let native=composed.filter(|(_,receipt)|receipt["allOriginalVerifiedSourceClaimsRetained"]==true&&receipt["originalRelations"].as_u64()==Some(claims.len()as u64));
+ let(text,witness)=native.unwrap_or_else(||(claims.iter().filter_map(|r|r["text"].as_str()).collect::<Vec<_>>().join(if s.language=="ja"{""}else{" "}),Value::Null));
+ if text.trim().is_empty(){return Ok(None);}
  let prefix=match s.language.as_str(){"fr"=>"Les éléments disponibles établissent ensemble :","de"=>"Die vorhandenen Belege stützen gemeinsam:","ja"=>"利用できる根拠は、次の関係をまとめて支持しています：",_=>"Taken together, the recorded evidence supports:"};
- Ok(Some(json!({"operator":"compositional-direct-joined-answer","text":format!("{prefix} {text}"),"originalJoinedClaims":claims,"groupedEventSurfaceClaims":grouped,"nativeSurfaceComposition":witness,"actualJoinedSolutionScopePreserved":true,"externalEffectsAuthorized":false})))
+ let output=format!("{prefix} {text}");let actual_work=(total/3).saturating_sub(work).saturating_add(cache.work_used()).saturating_add(witness["actualOptionalDiscourseWorkUsed"].as_u64().unwrap_or(0));
+ Ok(Some(json!({"operator":"compositional-direct-joined-answer","text":output,"originalJoinedClaims":claims,"nativeSurfaceComposition":witness,"actualJoinedSolutionScopePreserved":true,"actualAllGroundedOriginalClaimsTransported":true,"actualOriginalSource":s.source,"actualKnowledgeRevision":s.knowledge.revision,"actualOriginalQueryAtoms":queries,"actualOutputTextSha256":asterion_store::persistence::hash(output.as_bytes()),"actualOptionalTurnRealizationWork":actual_work,"externalEffectsAuthorized":false})))
 }
 /// Explain a committed source revision in ordinary conversation, not an
 /// internal relation tuple. The original owner wording is a bounded fallback
@@ -235,7 +239,7 @@ fn correction_composition(s:&Interaction,grant:&Value,cancel:&AtomicBool)->Resul
   ("fr",false)=>"J’ai enregistré votre correction. Les éléments actuels ne permettent pas encore de confirmer toutes ses conséquences.",("de",false)=>"Ich habe deine Korrektur erfasst. Die aktuellen Belege bestätigen noch nicht alle Auswirkungen.",("ja",false)=>"訂正内容を記録しました。現在の根拠ではすべての影響を確認できません。",(_,false)=>"I've recorded your correction. The current evidence does not establish all its consequences yet.",
  }.to_owned();
  for block in explanation["actualSourceQualifiedTransitionTextBlocks"].as_array().into_iter().flatten().filter_map(Value::as_str){text.push(' ');text.push_str(block);}for row in explanation["actualUnpairedOrIndependentReplacementSurfaces"].as_array().into_iter().flatten(){if let Some(clause)=row["actualNativeSurface"]["text"].as_str(){text.push(' ');text.push_str(clause);if !text.ends_with(['.','!','?','。','！','？']){text.push(if s.language=="ja"{'。'}else{'.'});}}}
- let verified_surface=all_current&&surfaces.iter().all(|r|r["actualFullGrammaticalReplayQualified"]==true)&&!surfaces.is_empty();Ok(Some(json!({"operator":"source-verified-correction-conversation","text":text,"actualRevisionRecord":record,"actualOriginalPriorOwnerTexts":record["originalPriorSourceTexts"],"currentProofs":proof,"actualSourceRevisionSemanticExplanation":explanation,"allReplacementsCurrentlySupported":all_current,"priorClaimsNoLongerSupported":all_old_removed,"fullTargetLanguageReplay":verified_surface,"actualSourceAttributedFallbackPreserved":!verified_surface,"externalEffectsAuthorized":false})))
+ let verified_surface=all_current&&surfaces.iter().all(|r|r["actualFullGrammaticalReplayQualified"]==true)&&!surfaces.is_empty();Ok(Some(json!({"operator":"source-verified-correction-conversation","text":text,"actualRevisionRecord":record,"actualOriginalPriorOwnerTexts":record["originalPriorSourceTexts"],"currentProofs":proof,"actualSourceRevisionSemanticExplanation":explanation,"allReplacementsCurrentlySupported":all_current,"priorClaimsNoLongerSupported":all_old_removed,"fullTargetLanguageReplay":verified_surface,"actualSourceAttributedFallbackPreserved":!verified_surface,"actualOptionalTurnRealizationWork":cache.work_used().saturating_add(replacements.len()as u64).saturating_add(original.len()as u64),"externalEffectsAuthorized":false})))
 }
 
 /// A turn plan is a small ordered graph of actual communicative operations.
@@ -244,18 +248,39 @@ fn correction_composition(s:&Interaction,grant:&Value,cancel:&AtomicBool)->Resul
 pub(super) fn finalize(s:&mut Interaction,grant:&Value,budget:u64,cancel:&AtomicBool)->Result<(),String>{
  if !matches!(s.phase.as_str(),"done"|"blocked"|"awaiting-action")||!live_expression_source(s,&s.source)||s.answers["sourceConversationalTurnPlan"].is_object(){return Ok(());}
  let mut moves=vec![];let mut text=vec![];
- let direct_composition=if s.answers["actualBindingFactorizationCommunication"]["actualAllOriginalJoinedAnswerBindingsDelivered"]==true&&s.answers["actualBindingFactorizationCommunication"]["actualOriginalSource"]==s.source&&s.answers["actualBindingFactorizationCommunication"]["actualKnowledgeRevision"]==s.knowledge.revision{Some(s.answers["actualBindingFactorizationCommunication"].clone())}else if budget>=64&&!cancel.load(Ordering::Acquire){let correction=correction_composition(s,grant,cancel)?;if correction.is_some(){correction}else{let exchange=super::contextual_exchange::compose(s,grant,budget,cancel)?;if exchange.is_some(){exchange}else{let joined=binding_discourse::compose(s,grant,cancel)?;if joined.is_some(){joined}else{ordinary_composition(s,grant,cancel)?}}}}else{None};
- for r in &s.responses{if let Some(t)=r["text"].as_str().filter(|v|!v.is_empty()){if !text.contains(&t.to_owned()){text.push(t.to_owned());moves.push(json!({"operator":"existing-native-response","text":t,"basis":r["basis"],"actualResponseReceiptDigest":digest("control.source-turn-response",r).ok(),"verifiedByOriginalRouteNotReclassified":true}));}}}
+ let start_work=s.total_work;let mut direct_composition=None;let mut independent_context=None;
+ if s.answers["actualBindingFactorizationCommunication"]["actualAllOriginalJoinedAnswerBindingsDelivered"]==true&&s.answers["actualBindingFactorizationCommunication"]["actualOriginalSource"]==s.source&&s.answers["actualBindingFactorizationCommunication"]["actualKnowledgeRevision"]==s.knowledge.revision{direct_composition=Some(s.answers["actualBindingFactorizationCommunication"].clone());}
  if budget>=64&&!cancel.load(Ordering::Acquire){
+  let mut local=grant.clone();local["work"]=json!(budget);
+  if direct_composition.is_none(){direct_composition=correction_composition(s,&local,cancel)?;if let Some(used)=direct_composition.as_ref().and_then(|r|r["actualOptionalTurnRealizationWork"].as_u64()){if used>0{experience(s,"language.native-source-revision-conversation-surface",used.min(budget),None,Value::Null);}}}
+  // Coherent independently supported conversational content is not a
+  // competitor to a direct binding answer. It can coexist with that answer.
+  let available=budget.saturating_sub(s.total_work.saturating_sub(start_work));
+  if available>=64&&direct_composition.as_ref().is_none_or(|r|r["operator"]!="source-verified-correction-conversation"){
+   local["work"]=json!(available);independent_context=super::contextual_exchange::compose(s,&local,available,cancel)?;
+  }
+  let available=budget.saturating_sub(s.total_work.saturating_sub(start_work));
+  if direct_composition.is_none()&&available>=64&&!cancel.load(Ordering::Acquire){
+   local["work"]=json!(available);direct_composition=binding_discourse::compose(s,&local,cancel)?;
+   if direct_composition.is_none(){direct_composition=ordinary_composition(s,&local,cancel)?;}
+   if let Some(used)=direct_composition.as_ref().and_then(|r|r["actualOptionalTurnRealizationWork"].as_u64().or_else(||r["actualFactorizationWork"].as_u64())){if used>0{experience(s,"language.native-whole-source-dialogue-surface",used.min(available),None,Value::Null);}}
+  }
+ }
+
+ for r in &s.responses{if let Some(t)=r["text"].as_str().filter(|v|!v.is_empty()){if !text.contains(&t.to_owned()){text.push(t.to_owned());moves.push(json!({"operator":"existing-native-response","text":t,"basis":r["basis"],"actualResponseReceiptDigest":digest("control.source-turn-response",r).ok(),"verifiedByOriginalRouteNotReclassified":true}));}}}
+ let remaining=budget.saturating_sub(s.total_work.saturating_sub(start_work));
+ if remaining>=64&&!cancel.load(Ordering::Acquire){
+  let mut optional_grant=grant.clone();optional_grant["work"]=json!(remaining);
   if s.answers["status"]=="unknown"&&s.answers["closureComplete"]==true&&s.meaning["act"]=="query"&&matches!(s.language.as_str(),"en"|"auto"|"fr"|"de"|"ja"){
-   if let Some((t,evidence))=scoped_conceptual_fallback(s,grant,cancel)?{
+   if let Some((t,evidence))=scoped_conceptual_fallback(s,&optional_grant,cancel)?{
     let lead=match s.language.as_str(){"fr"=>"La recherche relationnelle n’a pas établi la réponse. Les sources lexicales éclairent cependant le sens du concept :","de"=>"Die relationale Suche hat keine Antwort belegt. Die Originalwortquellen geben aber Aufschluss über den Begriff:","ja"=>"関係の検索では答えを確定できませんでしたが、語彙の原資料は概念の意味を示しています：",_=>"The relational query did not establish an answer. The original lexical source provides a conceptual reading instead:"};
     let contextual=format!("{lead}\n{t}");s.responses.push(json!({"text":contextual,"basis":"source-conceptual-fallback"}));moves.push(json!({"operator":"lexical-meaning-as-distinct-evidence","text":contextual,"originalQueryRemainsUnknown":true,"lexicalSourceReceipt":evidence}));s.answers["conceptualFallback"]=evidence;
    }
   }
-  if let Some(p)=partial(s,grant,cancel)?{if let Some(t)=p["text"].as_str(){text.push(t.into());s.responses.push(json!({"text":t,"basis":"source-partial-turn-clarification"}));}moves.push(p);}
-  if let Some(p)=partial_query_reasoning(s,grant,cancel)?{if let Some(t)=p["text"].as_str(){text.push(t.into());s.responses.push(json!({"text":t,"basis":"source-partial-inference-explanation"}));}moves.push(p);}
-  if let Some(p)=unknown_move(s,grant,cancel)?{if let Some(t)=p["text"].as_str(){if !text.iter().any(|r|r.contains(t)){text.push(t.into());s.responses.push(json!({"text":t,"basis":"native-typed-next-inquiry"}));}}moves.push(p);}
+  optional_grant["work"]=json!(budget.saturating_sub(s.total_work.saturating_sub(start_work)));
+  if let Some(p)=partial(s,&optional_grant,cancel)?{if let Some(t)=p["text"].as_str(){text.push(t.into());s.responses.push(json!({"text":t,"basis":"source-partial-turn-clarification"}));}moves.push(p);}
+  if let Some(p)=partial_query_reasoning(s,&optional_grant,cancel)?{if let Some(t)=p["text"].as_str(){text.push(t.into());s.responses.push(json!({"text":t,"basis":"source-partial-inference-explanation"}));}moves.push(p);}
+  if let Some(p)=unknown_move(s,&optional_grant,cancel)?{if let Some(t)=p["text"].as_str(){if !text.iter().any(|r|r.contains(t)){text.push(t.into());s.responses.push(json!({"text":t,"basis":"native-typed-next-inquiry"}));}}moves.push(p);}
  }
  if moves.is_empty()&&s.responses.is_empty()&&s.phase=="blocked"{
   let text=match s.language.as_str(){"fr"=>"Je n’ai pas encore établi un sens fiable pour cette demande. Quel résultat souhaitez-vous obtenir ?","de"=>"Ich habe die Bedeutung dieser Anfrage noch nicht zuverlässig erfasst. Welches Ergebnis wünschen Sie?","ja"=>"この依頼の意味をまだ確実に理解できていません。どのような結果を求めていますか？",_=>"I haven't established a reliable meaning for this request yet. What outcome did you want?"};
@@ -263,7 +288,11 @@ pub(super) fn finalize(s:&mut Interaction,grant:&Value,budget:u64,cancel:&Atomic
  }
  let clauses=s.answers["clauses"].as_array().into_iter().flatten().filter_map(|r|Some(json!({"originalSourceText":r.get("originalText").or_else(||r["clause"].get("text"))?,"sourceSpan":r.get("sourceSpan").cloned().unwrap_or_else(||json!([r["clause"]["startByte"],r["clause"]["endByte"]])),"actualAdmittedAct":r["meaning"]["act"],"answerStatus":r["answerReceipt"]["status"],"answered":r["answered"],"separateScope":true}))).collect::<Vec<_>>();
  let downstream= ["semanticTaskContinuityUpdates","goalAgendaUpdates","conversationPurposeUpdates","sharedIntentContextUpdates","generalHypothesisObservationUpdates"].into_iter().filter_map(|k|s.answers.get(k).filter(|v|!v.is_null()).map(|v|json!({"nativeSource":k,"actualReassessment":v}))).collect::<Vec<_>>();
- if let Some(r)=&direct_composition{moves.insert(0,r.clone());}
- let source_plan=json!({"schema":SCHEMA,"originalSource":s.source,"originalUtterance":s.text,"sourceSpeechMeaning":s.meaning,"originalSourceObligationContract":source_scope(s),"originalClauseActs":clauses,"actualQueryStatus":s.answers["status"],"communicationMoves":moves,"compositionalDirectAnswer":direct_composition,"actualDownstreamReassessments":downstream,"originalResponseRetained":true,"actualSameNativeTransientConversationalExpression":s.source.starts_with("transient:")&&s.evidence.source_packet_lease().is_some(),"worldFactsAssertedByPlan":false,"externalEffectsAuthorized":false});
+ let mut alternatives=vec![];if let Some(r)=&direct_composition{alternatives.push(r.clone());moves.insert(0,r.clone());}if let Some(r)=&independent_context{alternatives.push(r.clone());moves.push(r.clone());}
+ let delivery_graph=semantic_moves::build(s,&mut moves,&alternatives)?;
+ let source_plan=json!({"schema":SCHEMA,"originalSource":s.source,"originalUtterance":s.text,"sourceSpeechMeaning":s.meaning,"originalSourceObligationContract":source_scope(s),"originalClauseActs":clauses,"actualQueryStatus":s.answers["status"],"communicationMoves":moves,"compositionalDirectAnswer":direct_composition,"actualIndependentConversationalContinuation":independent_context,"actualSourceScopedDialogueDeliveryGraph":delivery_graph,"actualDownstreamReassessments":downstream,"originalResponseRetained":true,"actualSameNativeTransientConversationalExpression":s.source.starts_with("transient:")&&s.evidence.source_packet_lease().is_some(),"worldFactsAssertedByPlan":false,"externalEffectsAuthorized":false});
  if s.answers.is_null(){s.answers=json!({"status":"source-conversational-partial"});}if s.answers.is_object(){s.answers["sourceConversationalTurnPlan"]=source_plan;}Ok(())
 }
+
+/// Reopen the actual native source-qualified turn delivery after observers.
+pub(super) fn delivery(s:&Interaction)->Option<String>{semantic_moves::delivery(s)}

@@ -1,59 +1,131 @@
-//! Sustained evidence-seeking dialogue. Connect the native abductive engine's
-//! actual source-rule alternatives to natural missing-observation requests,
-//! then revisit the original query when a later ordinary assertion supplies
-//! that evidence. No hypothesis becomes a fact; no external action occurs.
+//! Continuous native evidence-seeking across exact original objectives.
+//! Each investigation retains original conjuncts, bindings, temporal scope
+//! and competing explanations independently of later unrelated turns. A
+//! supplied observation can satisfy or oppose a requirement, but never
+//! establish an unobserved hypothesis by its own prediction.
 use super::*;
-const FIELD:&str="activeSourceInvestigation";const SCHEMA:&str="asterion.control.source-evidence-dialogue/1";
+mod information_policy;
+mod legacy;
+const FIELD:&str="activeSourceInvestigation";
+const SCHEMA:&str="asterion.control.source-evidence-dialogue/2";
+const LEGACY:&str="asterion.control.source-evidence-dialogue/1";
 fn actual_rule(s:&Interaction,rule:&Rule)->bool{!rule.epistemic.conditional()&&!rule.sources.is_empty()&&s.knowledge.rules.iter().any(|r|r.id==rule.id)}
 pub(super) fn should_investigate(s:&Interaction)->bool{
- if s.language!="en"||s.meaning["act"]!="query"||s.answers["status"]!="unknown"||s.answers["closureComplete"]!=true||!registered_utterance(&s.source){return false;}
- let Ok(rows)=atoms(&s.meaning)else{return false;};let [goal]=rows.as_slice()else{return false;};if goal.validate(true).is_err(){return false;}
- s.knowledge.rules.iter().any(|r|actual_rule(s,r)&&semantic::unify_atom(&r.conclusion,goal,&mut Bindings::new()).unwrap_or(false))
+ if s.meaning["act"]!="query"||s.answers["status"]!="unknown"||s.answers["closureComplete"]!=true||!registered_utterance(&s.source){return false;}
+ let Ok(goals)=atoms(&s.meaning)else{return false;};if goals.is_empty()||goals.iter().any(|g|g.validate(false).is_err()){return false;}
+ s.knowledge.rules.iter().any(|r|actual_rule(s,r)&&goals.iter().any(|goal|semantic::unify_atom(&r.conclusion,goal,&mut Bindings::new()).unwrap_or(false)))
 }
+pub(super) fn shared_information_plan(s:&Interaction,rows:&Value)->Result<Option<Value>,String>{information_policy::plan(s,rows)}
 fn identities(row:&Value,field:&str)->BTreeSet<String>{row[field].as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_owned).collect()}
-fn selected_alternatives(s:&Interaction,goal:&Atom)->Vec<Value>{
- let mut rows=vec![];let mut unique=BTreeSet::new();
- for row in s.answers["hypotheses"].as_array().into_iter().flatten(){
-  let rules=identities(row,"rules");if rules.is_empty()||rules.iter().any(|id|!s.knowledge.rules.iter().any(|r|r.id==*id&&actual_rule(s,r))){continue;}
-  let Ok(mut assumptions)=decode::<Vec<Atom>>(&row["assumptions"],"source evidence inquiry alternatives")else{continue;};
-  if assumptions.is_empty()||assumptions.iter().any(|a|a==goal||a.validate(true).is_err()){continue;}
-  assumptions.sort_by_key(Atom::key);assumptions.dedup();let key=assumptions.iter().map(Atom::key).collect::<Vec<_>>();
-  if !unique.insert(key){continue;}
-  rows.push(json!({"assumptions":assumptions,"ruleIds":rules,"sources":row["sources"],"supportSources":row["supportSources"],"constraintSources":row["constraintSources"],"scope":row["valid"],"established":false}));
- }
- rows.sort_by(|a,b|a["assumptions"].as_array().map(Vec::len).cmp(&b["assumptions"].as_array().map(Vec::len)).then(a.to_string().cmp(&b.to_string())));let minimum=rows.first().and_then(|r|r["assumptions"].as_array()).map(Vec::len).unwrap_or(0);rows.retain(|r|r["assumptions"].as_array().is_some_and(|v|v.len()==minimum));rows.truncate(12);rows
-}
-fn candidate(rows:&[Value])->Option<(Atom,usize,usize)>{
- let mut counts=BTreeMap::<String,(Atom,usize)>::new();for row in rows{for v in row["assumptions"].as_array().into_iter().flatten(){if let Ok(atom)=decode::<Atom>(v,"missing observation"){counts.entry(atom.key()).or_insert((atom,0)).1+=1;}}}
- let n=rows.len();let (_, (atom,count))=counts.into_iter().max_by_key(|(_,(_,count))|((*count).min(n.saturating_sub(*count)),*count))?;Some((atom,count,n))
-}
+fn hash_text(v:&str)->String{asterion_store::persistence::hash(v.as_bytes())}
+fn record_pin(v:&Value)->Result<String,String>{let mut body=v.clone();body.as_object_mut().map(|r|r.remove("digest"));digest("control.native-evidence-investigation-record",&body)}
+fn seal(mut v:Value)->Result<Value,String>{v["digest"]=json!(record_pin(&v)?);Ok(v)}
+fn valid(v:&Value)->bool{v["schema"]==SCHEMA&&v["digest"].as_str()==record_pin(v).ok().as_deref()&&v["querySource"].as_str().is_some_and(registered_utterance)&&v["worldFactsAsserted"]==false&&v["externalEffectsAuthorized"]==false}
+fn portfolio(s:&Interaction)->Value{let original=&s.discourse[FIELD];if original["schema"]==SCHEMA&&original["records"].is_object(){original.clone()}else{let old=(original["schema"]==LEGACY).then(||original.clone());json!({"schema":SCHEMA,"records":{},"legacyPending":old,"actualIndependentInquiryExperience":[],"externalEffectsAuthorized":false})}}
+fn project(s:&Interaction)->Value{json!(super::super::meaning_context::project_identity(s))}
+fn current_key(s:&Interaction,goals:&[Atom])->Result<String,String>{digest("control.native-original-evidence-investigation",&json!([s.source,hash_text(&s.text),project(s),s.time,goals,s.meaning["excludedBinding"]]))}
 fn natural(s:&Interaction,atom:&Atom,grant:&Value,cancel:&AtomicBool)->Result<Option<String>,String>{
  if atom.arguments.get(1).is_some_and(|v|v.get("proposition").is_some()){open_dialogue::render_scoped_atom(s,&json!(atom),grant,cancel)}else{realize_scoped_leaf(s,&json!(atom),grant,cancel)}
 }
+/// Exact original rule and supporting-source identities. A source root by
+/// itself is insufficient after a correction; all original observed facts
+/// used from its support scope and the complete native rules must remain.
+fn pin_proof(s:&Interaction,row:&Value)->Result<Option<Value>,String>{let rules=identities(row,"rules");if rules.is_empty(){return Ok(None);}let mut rule_pins=BTreeMap::new();for id in rules{let Some(rule)=s.knowledge.rules.iter().find(|r|r.id==id&&actual_rule(s,r))else{return Ok(None);};rule_pins.insert(id,digest("control.exact-investigation-original-rule",&json!(rule))?);}
+ let support=identities(row,"supportSources").union(&identities(row,"constraintSources")).cloned().collect::<BTreeSet<_>>();let roots=identities(row,"sources").union(&support).cloned().collect::<BTreeSet<_>>();let mut fact_pins=BTreeMap::new();for f in &s.knowledge.bases{if f.epistemic.conditional()||!f.valid.contains(s.time)||f.sources.iter().all(|v|!support.contains(v)){continue;}fact_pins.insert(f.id.clone(),digest("control.exact-investigation-original-source-fact",&json!(f))?);}
+ let rule_roots=s.knowledge.rules.iter().filter(|r|rule_pins.contains_key(&r.id)).flat_map(|r|r.sources.iter().cloned()).collect::<BTreeSet<_>>();let fact_roots=s.knowledge.bases.iter().filter(|f|fact_pins.contains_key(&f.id)).flat_map(|f|f.sources.iter().cloned()).collect::<BTreeSet<_>>();if !roots.is_subset(&rule_roots.union(&fact_roots).cloned().collect()){return Ok(None);}let mut body=row.clone();body["actualExactOriginalRulePins"]=json!(rule_pins);body["actualExactOriginalSupportFactPins"]=json!(fact_pins);body["actualOriginalProofSourceRoots"]=json!(roots);Ok(Some(body))}
+fn proof_live(s:&Interaction,row:&Value,time:Option<i64>)->bool{let Some(rules)=row["actualExactOriginalRulePins"].as_object().filter(|m|!m.is_empty())else{return false;};let Some(facts)=row["actualExactOriginalSupportFactPins"].as_object()else{return false;};rules.iter().all(|(id,pin)|s.knowledge.rules.iter().any(|r|r.id==*id&&actual_rule(s,r)&&digest("control.exact-investigation-original-rule",&json!(r)).ok().as_deref()==pin.as_str()))&&facts.iter().all(|(id,pin)|s.knowledge.bases.iter().any(|f|f.id==*id&&!f.epistemic.conditional()&&f.valid.contains(time)&&digest("control.exact-investigation-original-source-fact",&json!(f)).ok().as_deref()==pin.as_str()))}
+fn retain_portfolio(s:&mut Interaction,value:Value,memory:u64)->Result<bool,String>{let prior=crate::cognition::workspace::serialized_extent(&s.discourse[FIELD])?;let need=crate::cognition::workspace::serialized_extent(s)?.saturating_sub(prior).saturating_add(crate::cognition::workspace::serialized_extent(&value)?).saturating_mul(8);if need>memory{return Ok(false);}s.discourse[FIELD]=value;Ok(true)}
+fn localized_question(language:&str,observation:&str,prior:bool)->String{let text=observation.trim_end_matches(['.','!','?','。','？','！']);match(language,prior){("fr",true)=>format!("Pour reprendre la question précédente, pouvez-vous établir si ceci est vrai : {text} ?"),("fr",false)=>format!("Pour avancer, pouvez-vous établir si ceci est vrai : {text} ?"),("de",true)=>format!("Zur früheren Frage: Können Sie feststellen, ob Folgendes zutrifft: {text}?"),("de",false)=>format!("Können Sie feststellen, ob Folgendes zutrifft: {text}?"),("ja",true)=>format!("以前の質問を進めるため、次の点を確認できますか：{text}？"),("ja",false)=>format!("次の点を確認できますか：{text}？"),(_,true)=>format!("To continue the earlier question, can you establish whether this is true: {text}?"),(_,false)=>format!("To move forward, can you establish whether this is true: {text}?")}}
+fn introduction(language:&str,total:usize)->String{match language{"fr"=>format!("Je ne peux pas encore établir la réponse. {total} explication(s) fondée(s) sur les règles disponibles restent possibles."),"de"=>format!("Die Antwort ist noch nicht belegt. {total} aus den vorhandenen Regeln abgeleitete Erklärung(en) bleiben möglich."),"ja"=>format!("まだ答えは確定していません。既存の規則に基づく説明候補が{total}件あります。"),_=>format!("I can't establish the answer yet. {total} source-rule explanation(s) remain possible.")}}
+/// The exact original abductive result is the hypothesis inventory. It is
+/// never reconstructed from a generated answer or a question count.
 pub(super) fn complete(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<bool,String>{
- if s.answers["hypothesesAreFacts"]!=false||!should_investigate(s){return Ok(false);}let goal=atoms(&s.meaning)?.remove(0);let rows=selected_alternatives(s,&goal);let Some((need,count,total))=candidate(&rows)else{return Ok(false);};
- let Some(goal_text)=natural(s,&goal,grant,cancel)?else{return Ok(false);};let Some(need_text)=natural(s,&need,grant,cancel)?else{return Ok(false);};
- let roots=rows.iter().flat_map(|r|identities(r,"sources")).collect::<BTreeSet<_>>();
- let record=json!({"schema":SCHEMA,"querySource":s.source,"goal":goal,"goalSurface":goal_text,"alternatives":rows,"candidateObservation":need,"candidateSurface":need_text,"candidateInAlternatives":count,"alternativesConsidered":total,"originalKnowledgeRevision":s.knowledge.revision,"sourceRoots":roots,"status":"awaiting-independent-observation","requestedTime":s.time,"hypothesesAreFacts":false,"externalEffectsAuthorized":false});
- s.discourse[FIELD]=record.clone();s.answers["conversationalEvidenceInquiry"]=record;
- let question=need_text.trim_end_matches(['.','!','?']);
- s.responses.push(json!({"text":format!("I can't establish this yet: {goal_text} I found {total} source-rule {} that could account for it. To move forward, can you establish whether this is true: {question}?",if total==1{"explanation"}else{"explanations"}),"basis":SCHEMA}));
- s.pending=None;s.phase="done".into();s.blocker=Value::Null;experience(s,"semantic.conversational-evidence-inquiry",1,Some(true),Value::Null);Ok(true)
+ if s.answers["hypothesesAreFacts"]!=false||!should_investigate(s){return Ok(false);}let goals=atoms(&s.meaning)?;let mut proof_rows=Vec::new();for row in s.answers["hypotheses"].as_array().into_iter().flatten(){if cancel.load(Ordering::Acquire){return Err("E_CANCELLED: native evidence investigation".into());}if let Some(row)=pin_proof(s,row)?{let conditions=decode::<Vec<Atom>>(&row["assumptions"],"original independently investigable assumptions")?;if !conditions.is_empty()&&!conditions.iter().any(|a|goals.iter().any(|g|a==g)){proof_rows.push(row);}}}
+ let rows=information_policy::alternatives(&json!(proof_rows),s.time)?;if rows.is_empty(){return Ok(false);}let states=information_policy::initial(&rows);let mut portfolio=portfolio(s);let history=&portfolio["actualIndependentInquiryExperience"];let Some(candidate)=information_policy::choose(&rows,&states,s.time,history)?else{return Ok(false);};let Some(need)=natural(s,&candidate.atom,grant,cancel)?else{return Ok(false);};let mut goal_surfaces=vec![];for goal in &goals{if let Some(text)=natural(s,goal,grant,cancel)?{goal_surfaces.push(text);}else{goal_surfaces.clear();break;}}
+ let key=current_key(s,&goals)?;let roots=rows.iter().flat_map(|r|r.proofs.iter().flat_map(|p|identities(p,"actualOriginalProofSourceRoots"))).collect::<BTreeSet<_>>();let record=seal(json!({"schema":SCHEMA,"investigationIdentity":key,"querySource":s.source,"actualOriginalQuestionSha256":hash_text(&s.text),"actualOriginalQuestion":s.text,"actualOriginalQueries":goals,"goal":goals.first(),"goalSurface":if goal_surfaces.is_empty(){s.text.clone()}else{goal_surfaces.join("; ")},"actualOriginalQueryMeaning":s.meaning,"actualOriginalProject":project(s),"actualOriginalAlternatives":rows,"actualCurrentAlternativeAssessments":states,"candidateObservation":candidate.atom,"candidateObservationScope":candidate.scope,"candidateSurface":need,"actualInformationQuestionPolicy":candidate.receipt(),"alternativesConsidered":rows.len(),"originalKnowledgeRevision":s.knowledge.revision,"sourceRoots":roots,"status":"awaiting-independent-observation","requestedTime":s.time,"actualOriginalQuestionLanguage":s.language,"actualObservationHistory":[],"hypothesesAreFacts":false,"worldFactsAsserted":false,"externalEffectsAuthorized":false}))?;
+ portfolio["records"][&key]=record.clone();let memory=grant["memoryBytes"].as_u64().unwrap_or(64<<20);if !retain_portfolio(s,portfolio,memory)?{return Ok(false);}s.answers["conversationalEvidenceInquiry"]=record;s.responses.push(json!({"text":format!("{} {}",introduction(&s.language,rows.len()),localized_question(&s.language,&need,false)),"basis":SCHEMA}));s.pending=None;s.phase="done".into();s.blocker=Value::Null;experience(s,"semantic.conversational-evidence-inquiry",1,None,json!({"actualEvidenceQuestionDelivered":true,"actualOriginalObjectiveNotYetFulfilled":true}));Ok(true)
 }
-pub(super) fn observe(s:&mut Interaction,budget:usize,cancel:&AtomicBool)->Result<(),String>{
- if budget<1||cancel.load(Ordering::Acquire)||s.phase!="done"||s.meaning["act"]!="assert"||s.answers["status"]!="supported"||s.answers["closureComplete"]!=true||!s.knowledge.complete(){return Ok(());}
- let prior=s.discourse[FIELD].clone();if prior["schema"]!=SCHEMA||prior["status"]!="awaiting-independent-observation"||prior["requestedTime"]!=json!(s.time)||prior["querySource"]==s.source{return Ok(());}
- let needed=decode::<Atom>(&prior["candidateObservation"],"prior evidence inquiry")?;let goal=decode::<Atom>(&prior["goal"],"prior investigation goal")?;
- let current=atoms(&s.meaning)?;let Some(observation)=current.iter().find(|a|**a==needed||**a==needed.opposite())else{return Ok(());};
- if s.knowledge.beliefs.len()>budget.saturating_mul(4){return Ok(());} // bounded optional automatic replay
- let witnesses=s.knowledge.bases.iter().filter(|f|f.atom==*observation&&f.sources.contains(&s.source)&&!f.epistemic.conditional()&&f.valid.contains(s.time)).map(|f|json!({"fact":f.id,"sources":f.sources,"atom":f.atom})).collect::<Vec<_>>();if witnesses.is_empty(){return Ok(());}
- let result=s.knowledge.query(&goal,s.time)?;if result["closureComplete"]!=true{return Ok(());}
- let state=result["status"].as_str().unwrap_or("unknown");let sentence=prior["goalSurface"].as_str().unwrap_or("the previously investigated relationship");
- let text=match state{"supported"=>format!("That supplies evidence for the earlier question. I can now establish: {sentence}"),"refuted"=>"That observation lets me resolve the earlier question in the negative.".into(),"inconsistent"=>"The new observation leaves conflicting evidence for the earlier question.".into(),_ if observation.negative!=needed.negative=>"That observation rules out the proposed missing condition. The earlier conclusion is still not established.".into(),_=>"That supplies the requested missing observation, but the earlier conclusion is still not established.".into()};
- let receipt=json!({"schema":SCHEMA,"priorQuerySource":prior["querySource"],"originalGoal":goal,"newObservation":observation,"newWitnesses":witnesses,"currentKnowledgeRevision":s.knowledge.revision,"replayedQuery":result,"newSource":s.source,"hypothesesAreFacts":false,"externalEffectsAuthorized":false});
- s.answers["conversationalEvidenceFeedback"]=receipt.clone();s.responses.push(json!({"text":text,"basis":SCHEMA}));s.discourse[FIELD]["status"]=json!(if state=="supported"||state=="refuted"{"resolved-by-new-source-evidence"}else{"reassessment-needed"});s.discourse[FIELD]["lastFeedback"]=receipt;Ok(())
+/// For a timeless original question, a proof of a requirement must cover the
+/// whole retained alternative interval before it can eliminate or complete
+/// that alternative. Intersecting disjoint intervals independently is not
+/// enough to establish that all premises ever held together.
+fn valid_scope(valid:&Interval,scope:&Value,time:Option<i64>)->bool{
+ if time.is_some(){return valid.contains(time);}
+ let required=if scope["valid"].is_null(){Interval::default()}else{let Ok(r)=decode::<Interval>(&scope["valid"],"original explanation validity")else{return false;};r};
+ valid.from.is_none_or(|a|required.from.is_some_and(|b|a<=b))&&valid.until.is_none_or(|a|required.until.is_some_and(|b|a>=b))
 }
-
-fn source_roots(v:&Value)->BTreeSet<String>{let mut out=BTreeSet::new();fn walk(v:&Value,o:&mut BTreeSet<String>){match v{Value::Object(m)=>for(k,v)in m{if matches!(k.as_str(),"source"|"newSource"|"priorQuerySource"|"querySource"){if let Some(s)=v.as_str(){o.insert(s.into());}}else if matches!(k.as_str(),"sources"|"sourceRoots"|"supportSources"|"constraintSources"){o.extend(v.as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_owned));}else{walk(v,o);}},Value::Array(a)=>for v in a{walk(v,o)},_=>{}}}walk(v,&mut out);out}
+fn atom_match(a:&Atom,b:&Atom)->bool{a==b||*a==b.opposite()}
+fn actual_witnesses(s:&Interaction,current:&[Atom],remaining:&mut usize,cancel:&AtomicBool)->Result<Vec<Value>,String>{
+ let mut out=vec![];for f in s.knowledge.bases.iter().rev(){if *remaining==0||cancel.load(Ordering::Acquire){break;}*remaining-=1;if f.sources.first()!=Some(&s.source)||f.epistemic.conditional()||!current.contains(&f.atom)||f.id!=owner_statement_id(&s.source,&f.atom)?{continue;}out.push(json!({"fact":f.id,"atom":f.atom,"sources":f.sources,"valid":f.valid,"exactOriginalFactPin":digest("control.exact-investigation-original-source-fact",&json!(f))?}));if out.len()>=current.len(){break;}}Ok(out)
+}
+fn witness_live(s:&Interaction,w:&Value)->bool{
+ let Some(id)=w["fact"].as_str()else{return false;};let Some(source)=w["sources"].get(0).and_then(Value::as_str).filter(|v|registered_utterance(v))else{return false;};
+ s.knowledge.bases.iter().any(|f|f.id==id&&f.sources.first().is_some_and(|v|v==source)&&!f.epistemic.conditional()&&owner_statement_id(source,&f.atom).ok().as_deref()==Some(id)&&digest("control.exact-investigation-original-source-fact",&json!(f)).ok().as_deref()==w["exactOriginalFactPin"].as_str())
+}
+fn assess(s:&Interaction,rows:&[information_policy::Alternative],time:Option<i64>,remaining:&mut usize,cancel:&AtomicBool)->Result<Option<Vec<information_policy::Assessment>>,String>{
+ let mut out=vec![];let mut cached=BTreeMap::<String,(bool,bool)>::new();for row in rows{
+  let charge=row.proofs.len().saturating_add(row.requirements.len()).max(1);if *remaining<charge||cancel.load(Ordering::Acquire){return Ok(None);}*remaining-=charge;
+  let live=row.proofs.iter().any(|p|proof_live(s,p,time));let mut state=information_policy::Assessment{id:row.id.clone(),remaining:vec![],established:vec![],contradicted:vec![],disputed:vec![],live_proof:live};
+  for a in &row.requirements{if !live||a.validate(true).is_err(){state.remaining.push(a.clone());continue;}let key=digest("control.exact-scoped-investigation-requirement",&json!([a,row.scope,time]))?;
+   let signs=if let Some(signs)=cached.get(&key){*signs}else{let(mut pos,mut neg)=(false,false);let mut cursor=0;while let Some(i)=s.knowledge.next_query_candidate(a,cursor){if *remaining==0||cancel.load(Ordering::Acquire){return Ok(None);}*remaining-=1;cursor=i.saturating_add(1);let Some(b)=s.knowledge.beliefs.get(i).and_then(Option::as_ref)else{continue;};if b.epistemic.conditional()||!valid_scope(&b.valid,&row.scope,time){continue;}pos|=b.atom==*a;neg|=b.atom==a.opposite();if pos&&neg{break;}}
+   cached.insert(key,(pos,neg));(pos,neg)};match signs{(true,false)=>state.established.push(a.clone()),(false,true)=>state.contradicted.push(a.clone()),(true,true)=>state.disputed.push(a.clone()),(false,false)=>state.remaining.push(a.clone())}
+  }out.push(state);
+ }Ok(Some(out))
+}
+fn logical_progress(before:&[information_policy::Assessment],after:&[information_policy::Assessment])->u64{
+ let old=before.iter().map(|a|(a.id.as_str(),a)).collect::<BTreeMap<_,_>>();after.iter().map(|a|{let Some(b)=old.get(a.id.as_str())else{return 0;};if !a.live_proof||!b.live_proof||!b.contradicted.is_empty()||!b.disputed.is_empty()||!a.disputed.is_empty(){return 0;}if !a.contradicted.is_empty(){return b.remaining.len()as u64;}a.established.iter().filter(|v|b.remaining.contains(v)).count()as u64}).sum()
+}
+fn feedback_text(language:&str,state:&str,conclusion:&str,next:Option<&str>)->String{
+ let initial=match(language,state){
+  ("fr","supported")=>format!("Les nouvelles preuves permettent maintenant d'établir : {conclusion}"),("fr","refuted")=>format!("Les nouvelles preuves réfutent la réponse affirmative à la question précédente : {conclusion}"),("fr","inconsistent")=>"Les preuves de la question précédente restent contradictoires.".into(),("fr",_)=>"Cette observation précise les possibilités, mais la conclusion précédente n'est pas encore établie.".into(),
+  ("de","supported")=>format!("Mit den neuen Belegen lässt sich jetzt feststellen: {conclusion}"),("de","refuted")=>format!("Die neuen Belege widerlegen die positive Antwort auf die frühere Frage: {conclusion}"),("de","inconsistent")=>"Die Belege zur früheren Frage widersprechen sich noch.".into(),("de",_)=>"Die Beobachtung grenzt die Möglichkeiten ein, belegt die frühere Schlussfolgerung aber noch nicht.".into(),
+  ("ja","supported")=>format!("新たな証拠から次のことが確認できました：{conclusion}"),("ja","refuted")=>format!("新たな証拠は、以前の質問に対する肯定的な答えを否定します：{conclusion}"),("ja","inconsistent")=>"以前の質問について、証拠が矛盾しています。".into(),("ja",_)=>"この観察で可能性は絞られましたが、以前の結論はまだ確定していません。".into(),
+  (_,"supported")=>format!("The new evidence now establishes: {conclusion}"),(_,"refuted")=>format!("The new evidence refutes the affirmative answer to the earlier question: {conclusion}"),(_,"inconsistent")=>"Evidence for the earlier question still conflicts.".into(),(_,_)=>"That observation narrows the possibilities, but the earlier conclusion is still not established.".into()};
+ if let Some(next)=next{format!("{initial} {}",localized_question(language,next,true))}else{initial}
+}
+/// Re-evaluate the exact original *whole* query, not merely a specialist's
+/// chosen missing premise. A new source may satisfy or oppose any retained
+/// requirement, even when it is supplied after an unrelated interaction.
+pub(super) fn observe(s:&mut Interaction,grant:&Value,budget:usize,cancel:&AtomicBool)->Result<(),String>{
+ if budget<1||cancel.load(Ordering::Acquire)||s.phase!="done"||!s.knowledge.complete(){return Ok(());}
+ if s.discourse[FIELD]["schema"]==LEGACY{return legacy::observe(s,budget,cancel);}
+ if s.discourse[FIELD]["schema"]!=SCHEMA{return Ok(());}
+ let mut remaining=budget;let memory=grant["memoryBytes"].as_u64().unwrap_or(64<<20);let mut p=portfolio(s);let mut feedback=vec![];let mut messages=vec![];
+ let current=if s.meaning["act"]=="assert"&&s.answers["status"]=="supported"&&s.answers["closureComplete"]==true&&registered_utterance(&s.source){let current=atoms(&s.meaning)?;actual_witnesses(s,&current,&mut remaining,cancel)?}else{vec![]};
+ let project=project(s);let ids=p["records"].as_object().into_iter().flatten().map(|(k,_)|k.clone()).collect::<Vec<_>>();let mut changed=false;
+ for id in ids{if remaining==0||cancel.load(Ordering::Acquire){break;}remaining-=1;let mut record=p["records"][&id].clone();if !valid(&record)||record["investigationIdentity"]!=id||record["actualOriginalProject"]!=project||record["querySource"]==s.source||matches!(record["status"].as_str(),Some("resolved-by-new-source-evidence")){continue;}
+  let time=record["requestedTime"].as_i64();let rows=decode::<Vec<information_policy::Alternative>>(&record["actualOriginalAlternatives"],"retained investigation alternative portfolio")?;let old=decode::<Vec<information_policy::Assessment>>(&record["actualCurrentAlternativeAssessments"],"retained investigation alternative state")?;let goals=decode::<Vec<Atom>>(&record["actualOriginalQueries"],"retained original whole objective")?;
+  let mut pending=record["pendingIndependentObservations"].as_array().cloned().unwrap_or_default();let old_pending=pending.clone();pending.retain(|w|witness_live(s,w));
+  for w in &current{let a=decode::<Atom>(&w["atom"],"actual new owner observation")?;let v=decode::<Interval>(&w["valid"],"actual new observation validity")?;if (goals.iter().any(|g|atom_match(g,&a))&&v.contains(time)||rows.iter().any(|r|valid_scope(&v,&r.scope,time)&&r.requirements.iter().any(|g|atom_match(g,&a))))&&!pending.contains(w)&&!record["actualObservationHistory"].as_array().into_iter().flatten().any(|r|r["actualNewSourceWitnesses"].as_array().is_some_and(|v|v.contains(w))){pending.push(w.clone());}}
+  if pending!=old_pending{record["pendingIndependentObservations"]=json!(pending);p["records"][&id]=seal(record.clone())?;changed=true;}if pending.is_empty(){continue;}
+  let Some(states)=assess(s,&rows,time,&mut remaining,cancel)?else{continue;};
+  let mut replay_grant=grant.clone();replay_grant["work"]=json!(remaining);if remaining==0{continue;}let run=query::execute(&s.knowledge,&goals,time,None,&replay_grant,query::Projection::Bindings,record["actualOriginalQueryMeaning"].get("excludedBinding"),cancel)?;
+  remaining=remaining.saturating_sub(run["progress"]["workThisGrant"].as_u64().unwrap_or(0)as usize);if run["complete"]!=true||run["answer"]["closureComplete"]!=true{continue;}let result=run["answer"].clone();let state=result["status"].as_str().unwrap_or("unknown");let resolved=matches!(state,"supported"|"refuted");
+  let next=if !resolved&&state!="inconsistent"{information_policy::choose(&rows,&states,time,&p["actualIndependentInquiryExperience"])?}else{None};let next_surface=if let Some(c)=&next{natural(s,&c.atom,grant,cancel)?}else{None};
+  let roots=source_roots(&json!(pending));let query_root=record["querySource"].as_str().unwrap_or("");let prior_candidate=decode::<Atom>(&record["candidateObservation"],"retained requested observation").ok();let exact_requested=prior_candidate.as_ref().is_some_and(|a|pending.iter().any(|w|decode::<Atom>(&w["atom"],"observed candidate").is_ok_and(|v|atom_match(a,&v))));let independent=exact_requested&&!roots.contains(query_root)&&roots.is_disjoint(&identities(&record,"sourceRoots"));let progress=logical_progress(&old,&states);
+  let receipt=json!({"schema":SCHEMA,"investigationIdentity":id,"priorQuerySource":query_root,"originalGoal":record["goal"],"actualOriginalQueries":goals,"actualOriginalQueryMeaning":record["actualOriginalQueryMeaning"],"actualOriginalProject":project,"actualOriginalRequestedTime":time,"actualNewSourceWitnesses":pending,"newWitnesses":pending,"actualIndependentNewObservationSources":roots,"newSource":pending.first().and_then(|v|v["sources"].get(0)).cloned().unwrap_or(Value::Null),"currentKnowledgeRevision":s.knowledge.revision,"replayedQuery":result,"actualCurrentAlternativeAssessments":states,"actualLogicalQuestionProgress":progress,"actualRequestedObservationMatched":exact_requested,"actualRequestedObservationIndependentlySupplied":independent,"actualOriginalObservationSignature":prior_candidate.as_ref().map(information_policy::feature_key),"actualOriginalObjectiveEstablishedByCurrentFullQuery":resolved,"actualOriginalProofConditionsNotIndependentTruth":true,"nextInformationQuestion":next.as_ref().map(|c|c.receipt()),"hypothesesAreFacts":false,"externalEffectsAuthorized":false});
+  if independent&&progress>0{if let Some(history)=p["actualIndependentInquiryExperience"].as_array_mut(){if !history.iter().any(|v|v["investigationIdentity"]==id&&v["actualIndependentNewObservationSources"]==receipt["actualIndependentNewObservationSources"]){history.push(receipt.clone());}}}
+  let history=record["actualObservationHistory"].as_array_mut().ok_or("E_INVARIANT: retained independent observation history")?;history.push(receipt.clone());record["lastFeedback"]=receipt.clone();record["actualCurrentAlternativeAssessments"]=json!(states);record["pendingIndependentObservations"]=json!([]);record["status"]=json!(if resolved{"resolved-by-new-source-evidence"}else if state=="inconsistent"{"conflicting-source-evidence"}else if next_surface.is_some(){"awaiting-independent-observation"}else{"reassessment-needed"});
+  if let Some(candidate)=&next{record["candidateObservation"]=json!(candidate.atom);record["candidateObservationScope"]=candidate.scope.clone();record["actualInformationQuestionPolicy"]=candidate.receipt();record["candidateSurface"]=json!(next_surface);}
+  let surface=record["goalSurface"].as_str().unwrap_or("the earlier objective");let mut conclusion=surface.to_owned();
+  // Render the actual newly proved bindings, not the unresolved question's
+  // variable names, when the original objective was open-ended.
+  if state=="supported"{let mut grounded=vec![];for solution in result["solutions"].as_array().into_iter().flatten(){let Ok(binding)=decode::<Bindings>(&solution["bindings"],"replayed original query bindings")else{continue;};for goal in &goals{let a=semantic::substitute_atom(goal,&binding)?;if a.validate(true).is_ok(){if let Some(text)=natural(s,&a,grant,cancel)?{if !grounded.contains(&text){grounded.push(text);}}}}}if !grounded.is_empty(){conclusion=grounded.join("; ");}}
+  messages.push(feedback_text(&s.language,state,&conclusion,next_surface.as_deref()));feedback.push(receipt);p["records"][&id]=seal(record)?;changed=true;
+ }
+ // Legacy portfolio members retain their original semantics until answered.
+ if p["legacyPending"]["schema"]==LEGACY&&remaining>0{let original=s.discourse[FIELD].clone();let base_responses=s.responses.len();let base_feedback=s.answers["conversationalEvidenceFeedback"].clone();s.discourse[FIELD]=p["legacyPending"].clone();let result=legacy::observe(s,remaining,cancel);let legacy=s.discourse[FIELD].clone();s.discourse[FIELD]=original;result?;if legacy!=p["legacyPending"]{p["legacyPending"]=legacy;changed=true;let receipt=s.answers["conversationalEvidenceFeedback"].clone();if receipt.is_object(){feedback.push(receipt);}if s.responses.len()>base_responses{messages.extend(s.responses[base_responses..].iter().filter_map(|v|v["text"].as_str().map(str::to_owned)));s.responses.truncate(base_responses);}s.answers["conversationalEvidenceFeedback"]=base_feedback;}}
+ if changed&&retain_portfolio(s,p,memory)?{if let Some(first)=feedback.first(){s.answers["conversationalEvidenceFeedback"]=first.clone();s.answers["conversationalEvidenceFeedbackPortfolio"]=json!(feedback);if let Some(message)=messages.first(){s.responses.push(json!({"text":message,"basis":SCHEMA}));}}}if budget>remaining{experience(s,"semantic.conversational-evidence-inquiry",(budget-remaining)as u64,None,json!({"actualIndependentObservationReplayPerformed":true,"earlierObjectiveResolutionRequiresActualFullQuery":true}));}Ok(())
+}
+fn source_roots(v:&Value)->BTreeSet<String>{let mut out=BTreeSet::new();fn walk(v:&Value,o:&mut BTreeSet<String>){match v{Value::Object(m)=>for(k,v)in m{if matches!(k.as_str(),"source"|"newSource"|"priorQuerySource"|"querySource"){if let Some(s)=v.as_str(){o.insert(s.into());}}else if matches!(k.as_str(),"sources"|"sourceRoots"|"supportSources"|"constraintSources"|"actualOriginalProofSourceRoots"|"actualIndependentNewObservationSources"){o.extend(v.as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_owned));}else{walk(v,o);}},Value::Array(a)=>for v in a{walk(v,o)},_=>{}}}walk(v,&mut out);out}
 pub(super) fn roots(s:&Interaction)->BTreeSet<String>{source_roots(&s.discourse[FIELD])}
-pub(super) fn retained_after_retraction(s:&Interaction,removed:&BTreeSet<String>)->Value{let mut record=s.discourse[FIELD].clone();if record["schema"]!=SCHEMA{return Value::Null;}let mut original=record.clone();if let Some(m)=original.as_object_mut(){m.remove("lastFeedback");}if !source_roots(&original).is_disjoint(removed){return Value::Null;}if !source_roots(&record["lastFeedback"]).is_disjoint(removed){if let Some(m)=record.as_object_mut(){m.remove("lastFeedback");}record["status"]=json!("awaiting-independent-observation");}record}
+fn surviving_legacy(v:&Value,removed:&BTreeSet<String>)->Value{let mut record=v.clone();if record["schema"]!=LEGACY{return Value::Null;}let mut original=record.clone();original.as_object_mut().map(|m|m.remove("lastFeedback"));if !source_roots(&original).is_disjoint(removed){return Value::Null;}if !source_roots(&record["lastFeedback"]).is_disjoint(removed){record.as_object_mut().map(|m|m.remove("lastFeedback"));record["status"]=json!("awaiting-independent-observation");}record}
+pub(super) fn retained_after_retraction(s:&Interaction,removed:&BTreeSet<String>)->Value{
+ let value=&s.discourse[FIELD];if value["schema"]==LEGACY{return surviving_legacy(value,removed);}if value["schema"]!=SCHEMA{return Value::Null;}let mut p=value.clone();p["legacyPending"]=surviving_legacy(&p["legacyPending"],removed);
+ if let Some(history)=p["actualIndependentInquiryExperience"].as_array_mut(){history.retain(|r|source_roots(r).is_disjoint(removed));}
+ if let Some(records)=p["records"].as_object_mut(){records.retain(|_,r|{if !valid(r)||r["querySource"].as_str().is_some_and(|v|removed.contains(v))||!identities(r,"sourceRoots").is_disjoint(removed){return false;}let stale=!source_roots(&r["actualObservationHistory"]).is_disjoint(removed)||!source_roots(&r["lastFeedback"]).is_disjoint(removed);
+  if let Some(pending)=r["pendingIndependentObservations"].as_array_mut(){pending.retain(|w|source_roots(w).is_disjoint(removed));}
+  if stale{let Ok(rows)=decode::<Vec<information_policy::Alternative>>(&r["actualOriginalAlternatives"],"retained original investigation after retraction")else{return false;};let initial=information_policy::initial(&rows);r["actualCurrentAlternativeAssessments"]=json!(initial);let surviving=r["actualObservationHistory"].as_array().into_iter().flatten().flat_map(|episode|episode["actualNewSourceWitnesses"].as_array().into_iter().flatten()).filter(|w|source_roots(w).is_disjoint(removed)).cloned().collect::<Vec<_>>();let mut pending=r["pendingIndependentObservations"].as_array().cloned().unwrap_or_default();for w in surviving{if !pending.contains(&w){pending.push(w);}}r["pendingIndependentObservations"]=json!(pending);r["actualObservationHistory"]=json!([]);r["lastFeedback"]=Value::Null;r["status"]=json!("reassessment-needed");r["candidateObservation"]=Value::Null;r["candidateSurface"]=Value::Null;r["actualInformationQuestionPolicy"]=Value::Null;}
+  if let Ok(sealed)=seal(r.clone()){*r=sealed;true}else{false}
+ });}p
+}

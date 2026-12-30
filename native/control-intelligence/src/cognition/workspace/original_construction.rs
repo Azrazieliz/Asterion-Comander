@@ -178,17 +178,41 @@ pub(super) fn begin(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<
     let event_workspace=crate::cognition::engineering::probe_event_workspace(&s.text,&s.source,&catalog)?;
     let events=crate::cognition::engineering::probe_event_project(&s.text,&s.source,&catalog)?;
     let flow=crate::cognition::engineering::probe_project_dataflow(&s.text,&s.source,&catalog)?;
-    let probe=if let Some(contract)=protocol_planning{json!({"operation":"cognition.engineering.project.protocol-goal-planning","contract":contract})}else if let Some(contract)=multi_skill_planning{json!({"operation":"cognition.engineering.project.multi-skill-goal-planning","contract":contract})}else if let Some(contract)=learned_state_planning{json!({"operation":"cognition.engineering.project.learned-state-goal-planning","contract":contract})}else if let Some(contract)=network_application{json!({"operation":"cognition.engineering.project.network-application","contract":contract})}else if let Some(contract)=event_workspace{json!({"operation":"cognition.engineering.project.event-workspace","contract":contract})}else if let Some(contract)=events{json!({"operation":"cognition.engineering.project.events","contract":contract})}else if let Some(contract)=flow{json!({"operation":"cognition.engineering.project.dataflow","contract":contract})}else if let Some(contract)=conditional{json!({"operation":"cognition.engineering.mechanism.conditional_project","contract":contract})}else{let Some(probe)=crate::cognition::engineering::probe_original_construction(&s.text,&s.source,grant["memoryBytes"].as_u64().unwrap_or(64<<20),cancel)?else{
+    // Existing source mechanisms contribute competing original contracts,
+    // instead of the first matching branch ending construction discovery.
+    let mut candidates=vec![];
+    for (operation,contract) in [
+        ("cognition.engineering.project.protocol-goal-planning",protocol_planning),
+        ("cognition.engineering.project.multi-skill-goal-planning",multi_skill_planning),
+        ("cognition.engineering.project.learned-state-goal-planning",learned_state_planning),
+        ("cognition.engineering.project.network-application",network_application),
+        ("cognition.engineering.project.event-workspace",event_workspace),
+        ("cognition.engineering.project.events",events),
+        ("cognition.engineering.project.dataflow",flow),
+        ("cognition.engineering.mechanism.conditional_project",conditional),
+    ]{if let Some(contract)=contract{candidates.push(json!({"operation":operation,"contract":contract}));}}
+    if !candidates.iter().any(|r|r["contract"]["complete"]==true){
+        if let Some(probe)=crate::cognition::engineering::probe_original_construction(&s.text,&s.source,grant["memoryBytes"].as_u64().unwrap_or(64<<20),cancel)?{candidates.push(probe);}
+    }
+    let mut admitted=candidates.iter().position(|v|v["contract"]["complete"]==true);
+    if admitted.is_none(){
         let proposal=crate::cognition::engineering::probe_whole_project_intent(&s.text,&s.source,grant["memoryBytes"].as_u64().unwrap_or(64<<20),cancel)?;
-        let Some(proposal)=proposal else{return Ok(false);};
-        s.meaning=json!({"act":"construct-original-whole-project","utteranceSource":s.source,"originalObjectiveSha256":proposal["originalObjectiveSha256"],"originalObligationContract":proposal["originalObligationContract"]});
-        s.answers=json!({"status":"original-whole-project-intent-review","wholeProjectIntent":proposal,"publicationAuthorized":false,"externalEffectsAuthorized":false,"objectiveComplete":false});
-        s.responses.push(json!({"text":"I identified an original software development objective. I can derive the requirements, architecture and new source in project Work, retaining unresolved requirements rather than assuming success. Review the original objective to start construction; nothing has been installed or published."}));
-        s.phase="done".into();s.blocker=Value::Null;s.pending=None;
-        experience(s,"engineering.original-whole-project-goal-intent",1,None,Value::Null);return Ok(true)
-    };probe};
+        if let Some(proposal)=proposal{
+            s.meaning=json!({"act":"construct-original-whole-project","utteranceSource":s.source,"originalObjectiveSha256":proposal["originalObjectiveSha256"],"originalObligationContract":proposal["originalObligationContract"]});
+            s.answers=json!({"status":"original-whole-project-intent-review","wholeProjectIntent":proposal,"actualIncompleteOriginalConstructionCandidates":candidates,"publicationAuthorized":false,"externalEffectsAuthorized":false,"objectiveComplete":false});
+            s.responses.push(json!({"text":"I identified an original software development objective. I can derive the requirements, architecture and new source in project Work, retaining unresolved requirements rather than assuming success. Review the original objective to start construction; nothing has been installed or published."}));
+            s.phase="done".into();s.blocker=Value::Null;s.pending=None;
+            experience(s,"engineering.original-whole-project-goal-intent",1,None,Value::Null);return Ok(true)
+        }
+        if candidates.is_empty(){return Ok(false);}admitted=Some(0);
+    }
+    let probe=candidates.remove(admitted.unwrap());
+    let other_candidates=candidates.into_iter().filter(|v|v["contract"]["complete"]==true&&v["operation"]!=probe["operation"]).collect::<Vec<_>>();
     s.meaning=json!({"act":"construct-original-native-mechanism","utteranceSource":s.source,"originalObjectiveSha256":asterion_store::persistence::hash(s.text.as_bytes()),"contractDigest":digest("control.conversation.original-construction-contract",&probe["contract"])?});
-    s.answers=json!({"status":"original-native-construction-admitted","contract":probe["contract"],"operation":probe["operation"],"publicationAuthorized":false,"externalEffectsAuthorized":false});
+    let candidate_frontier=json!({"originalSource":s.source,"originalObjectiveSha256":asterion_store::persistence::hash(s.text.as_bytes()),
+        "alternatives":other_candidates,"attempts":[],"activeOperation":probe["operation"],"externalEffectsAuthorized":false});
+    s.answers=json!({"status":"original-native-construction-admitted","contract":probe["contract"],"operation":probe["operation"],
+        "actualOriginalConstructionFrontier":candidate_frontier,"publicationAuthorized":false,"externalEffectsAuthorized":false});
     s.responses.clear();s.response_meanings.clear();s.response_index=0;s.blocker=Value::Null;s.pending=None;
     if probe["contract"]["complete"]!=true{
         s.answers["status"]=json!("original-native-construction-unresolved");s.phase="done".into();
@@ -200,10 +224,10 @@ pub(super) fn advance(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Resul
     let held=crate::cognition::engineering::serialized_resident_bytes(s)?.saturating_mul(2);
     let memory=grant["memoryBytes"].as_u64().unwrap_or(64<<20);
     let Some(available)=memory.checked_sub(held).filter(|v|*v>0)else{s.blocker=json!({"kind":"memory","minimumMemoryBytes":held.saturating_add(1)});return Ok(());};
-    let operation=s.answers["operation"].as_str().filter(|op|matches!(*op,"cognition.engineering.mechanism.compose"|"cognition.engineering.mechanism.conditional_project"|"cognition.engineering.project.dataflow"|"cognition.engineering.project.events"|"cognition.engineering.project.event-workspace"|"cognition.engineering.project.network-application"|"cognition.engineering.project.relational-fixed-point"|"cognition.engineering.project.declarative-transition"|"cognition.engineering.project.minimum-cost-planning"|"cognition.engineering.project.protocol-goal-planning"|"cognition.engineering.project.learned-state-goal-planning"|"cognition.engineering.project.multi-skill-goal-planning"|"cognition.engineering.project.integrated-product"|"cognition.engineering.project.constrained-scheduler"|"cognition.engineering.project.relational-report")).unwrap_or("cognition.engineering.mechanism.invent");
+    let operation=s.answers["operation"].as_str().filter(|op|matches!(*op,"cognition.engineering.mechanism.compose"|"cognition.engineering.mechanism.conditional_project"|"cognition.engineering.project.dataflow"|"cognition.engineering.project.events"|"cognition.engineering.project.event-workspace"|"cognition.engineering.project.network-application"|"cognition.engineering.project.relational-fixed-point"|"cognition.engineering.project.declarative-transition"|"cognition.engineering.project.minimum-cost-planning"|"cognition.engineering.project.protocol-goal-planning"|"cognition.engineering.project.learned-state-goal-planning"|"cognition.engineering.project.multi-skill-goal-planning"|"cognition.engineering.project.integrated-product"|"cognition.engineering.project.constrained-scheduler"|"cognition.engineering.project.relational-report" )).unwrap_or("cognition.engineering.mechanism.invent").to_owned();
     let mut request=json!({"operation":operation,"objective":s.text,"sourceRoot":s.source,
         "grant":{"memoryBytes":available,"steps":grant["work"].as_u64().unwrap_or(1),"executionSteps":grant["work"].as_u64().unwrap_or(1)}});
-    if matches!(operation,"cognition.engineering.project.dataflow"|"cognition.engineering.project.events"|"cognition.engineering.project.event-workspace"|"cognition.engineering.project.network-application"|"cognition.engineering.project.protocol-goal-planning"|"cognition.engineering.project.learned-state-goal-planning"|"cognition.engineering.project.multi-skill-goal-planning"){request["projects"]=projects(s)?;}
+    if matches!(operation.as_str(),"cognition.engineering.project.dataflow"|"cognition.engineering.project.events"|"cognition.engineering.project.event-workspace"|"cognition.engineering.project.network-application"|"cognition.engineering.project.protocol-goal-planning"|"cognition.engineering.project.learned-state-goal-planning"|"cognition.engineering.project.multi-skill-goal-planning"){request["projects"]=projects(s)?;}
     if operation=="cognition.engineering.mechanism.conditional_project"{let record=&s.discourse[ACQUISITION];if record["digest"]!=digest("control.conversation.original-construction-acquisition",&record["body"])?{return Err("E_EVIDENCE: original project acquisition changed".into());}request["projects"]=projects(s)?;request["grammar"]=record["body"]["grammar"].clone();}
     if let Some(cp)=&s.pending{request["checkpoint"]=cp.clone();}
     let result=crate::cognition::engineering::execute_cancelable(&request,cancel)?;
@@ -217,8 +241,42 @@ pub(super) fn advance(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Resul
     let validated=known&&result["complete"]==true&&result["publicationAuthorized"]==false&&result["externalEffectsAuthorized"]==false&&
         result["originalObjective"]==s.text&&result["sourceRoot"]==s.source&&result["contract"]==s.answers["contract"]&&
         result["generatedFiles"].as_array().is_some_and(|rows|!rows.is_empty());
+    let mut frontier=std::mem::take(&mut s.answers["actualOriginalConstructionFrontier"]);
     if !validated{
-        s.answers=json!({"status":"original-native-construction-unresolved","candidate":result,"publicationAuthorized":false,"externalEffectsAuthorized":false});
+        // Only a genuinely distinct original source contract may take the
+        // next physical slice. The failed candidate is not qualification,
+        // and a suspended candidate above keeps its own exact continuation.
+        if frontier["originalSource"]==s.source&&frontier["originalObjectiveSha256"]==asterion_store::persistence::hash(s.text.as_bytes())&&
+          frontier["activeOperation"]==operation&&frontier["externalEffectsAuthorized"]==false{
+            let attempt=json!({"operation":operation,"contractDigest":digest("control.conversation.original-construction-contract",&s.answers["contract"])?,
+                "candidateDigest":digest("control.conversation.original-construction-candidate",&result)?,"actualCandidateState":result["state"],
+                "actualSourceCandidateComplete":false,"actualOriginalCandidateFiles":result["generatedFiles"].as_array().map_or(0,Vec::len),"externalEffectsAuthorized":false});
+            if let Some(attempts)=frontier["attempts"].as_array_mut(){attempts.push(attempt);}
+            let tried=frontier["attempts"].as_array().into_iter().flatten().filter_map(|r|r["operation"].as_str()).map(str::to_owned).collect::<BTreeSet<_>>();
+            let next=if let Some(alternatives)=frontier["alternatives"].as_array_mut(){
+                if let Some(i)=alternatives.iter().position(|r|r["contract"]["complete"]==true&&r["operation"].as_str().is_some_and(|op|!tried.contains(op))){Some(alternatives.remove(i))}else{None}
+            }else{None};
+            let candidate_resident=crate::cognition::engineering::resident_bytes(&result)?.saturating_mul(2);
+            let search_memory=available.saturating_sub(candidate_resident);
+            let next=if next.is_some(){next}else{
+                match crate::cognition::engineering::probe_original_construction_excluding(&s.text,&s.source,search_memory,cancel,&tried){
+                    Ok(candidate)=>candidate.filter(|r|r["contract"]["complete"]==true),
+                    Err(error) if error.starts_with("E_RESOURCE")=>{frontier["actualAlternativeDiscoveryPhysicalDeferral"]=json!({"diagnostic":error,"actualOriginalScopeUnchanged":true});None},
+                    Err(error)=>return Err(error),
+                }
+            };
+            if let Some(next)=next{
+                frontier["activeOperation"]=next["operation"].clone();
+                s.meaning["contractDigest"]=json!(digest("control.conversation.original-construction-contract",&next["contract"])?);
+                s.answers=json!({"status":"original-native-construction-admitted","contract":next["contract"],"operation":next["operation"],
+                    "actualOriginalConstructionFrontier":frontier,
+                    "actualPriorIncompleteConstructionCandidate":if candidate_resident<=available/4{result}else{Value::Null},
+                    "actualPreviousAttemptResultRetainedAsDigestOnly":candidate_resident>available/4,
+                    "externalEffectsAuthorized":false,"publicationAuthorized":false});
+                s.pending=None;s.phase="original-native-construction".into();return Ok(());
+            }
+        }
+        s.answers=json!({"status":"original-native-construction-unresolved","candidate":result,"actualOriginalConstructionFrontier":frontier,"publicationAuthorized":false,"externalEffectsAuthorized":false});
         s.responses.push(json!({"text":"The native construction did not establish a complete source candidate for the exact original objective. I retained the observed result without claiming completion."}));
         s.phase="done".into();return Ok(());
     }
@@ -226,7 +284,7 @@ pub(super) fn advance(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Resul
     let index_candidate=result["state"]=="native-indexed-catalog-source-proposed";
     let replica_candidate=result["state"]=="native-replica-algebra-source-proposed";
     let interface=if index_candidate||replica_candidate{result["androidCandidate"]["generatedFiles"].as_array().map_or(0,Vec::len)}else{result["interfaceCandidate"]["androidCandidate"]["generatedFiles"].as_array().map_or(0,Vec::len)};
-    s.answers=json!({"status":"original-native-source-constructed","candidate":result,"publicationAuthorized":false,"externalEffectsAuthorized":false,"objectiveComplete":false});
+    s.answers=json!({"status":"original-native-source-constructed","candidate":result,"actualOriginalConstructionFrontier":frontier,"publicationAuthorized":false,"externalEffectsAuthorized":false,"objectiveComplete":false});
     s.responses.push(json!({"text":format!("I derived the original executable mechanism and constructed {count} isolated source files{} after prospective native behavior evaluation. The source candidate is retained in this Work result. Independent compilation, actual application execution and final product qualification remain separate.",if interface==0{String::new()}else{format!(" plus {interface} Android workspace source files")})}));
     s.discourse["lastOriginalConstruction"]=json!({"sourceRoot":s.source,"taskId":s.id,"mechanismDigest":s.answers["candidate"]["mechanismDigest"],"candidateDigest":digest("control.conversation.original-construction-candidate",&s.answers["candidate"])?,"publicationAuthorized":false});
     retain_project(s)?;

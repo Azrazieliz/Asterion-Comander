@@ -1961,44 +1961,30 @@ fn step(s:&mut Interaction,grant:&Value,time:Option<i64>,cancel:&AtomicBool)->Re
         _=>return continue_step(s,grant,time,cancel),
     }Ok(())
 }
-/// Turn a completed abductive investigation into the next evidence objective.
-/// Prefer a missing observation that distinguishes competing explanations;
-/// if all alternatives need the same condition, test that prerequisite first.
-/// The result is a question, not a fact, URL, command or permission to fetch.
+/// Acquisition and ordinary dialogue share the same open-world signed
+/// information policy. Absence of a prerequisite in one explanation is
+/// not negative evidence; all compatible original bindings remain visible.
 fn acquisition_gap(s:&Interaction,explanations:&Value)->Result<Value,String>{
     let rows=explanations.as_array().ok_or("E_INVARIANT: abductive explanations")?;
-    let mut logical=BTreeSet::new();let mut counts:BTreeMap<String,(Atom,Value,usize)>=BTreeMap::new();
-    for row in rows{
-        // Independent source proofs remain visible, but multiple proofs
-        // of the same hypothetical conditions are not multiple logical
-        // alternatives. Distinct bindings and time windows do matter.
-        let scope=json!({"valid":row["valid"],"queryBindings":row["queryBindings"],"requestedTime":s.time});
-        let signature=digest("control.evidence-gap.logical-alternative",&json!({"assumptions":row["assumptions"],"scope":scope}))?;
-        if !logical.insert(signature){continue;}
-        let assumptions:Vec<Atom>=decode(&row["assumptions"],"missing explanation conditions")?;
-        let mut unique=BTreeSet::new();
-        for atom in assumptions{
-            let key=digest("control.evidence-gap.scoped-observation",&json!({"atom":atom,"scope":scope}))?;
-            if unique.insert(key.clone()){let value=counts.entry(key).or_insert((atom,scope.clone(),0));value.2+=1;}
-        }
-    }
-    let alternatives=logical.len();
-    // An unsolved relation is itself an evidence need when the current rule
-    // graph supplies no more informative alternative. Do not invent a cause.
-    if counts.is_empty(){for atom in atoms(&s.meaning)?{
-        counts.insert(atom.key(),(atom,json!({"valid":null,"queryBindings":{},"requestedTime":s.time}),0));
-    }}
-    let best=counts.values().max_by_key(|(atom,_,count)|{
-        let split=(*count).min(alternatives.saturating_sub(*count));
-        let grounded=atom.arguments.iter().filter(|v|semantic::variables(v).is_empty()).count();
-        (split,grounded,*count)
-    });
-    let Some((observation,scope,count))=best else{return Ok(Value::Null);};
-    let proposal=observation_search_proposal(s,observation,scope,"typed unresolved semantic observation");
+    let original=atoms(&s.meaning)?;
+    let policy=dialogue::shared_information_observation_plan(s,explanations)?;
+    let (observation,scope,alternatives,count,opposite,unconstrained,distinct)=if let Some(p)=policy.as_ref(){
+        let atom=decode::<Atom>(&p["candidateObservation"],"selected signed information observation")?;
+        let size=|name:&str|p[name].as_array().map(Vec::len).unwrap_or(0);
+        (atom,p["candidateObservationScope"].clone(),p["actualDistinctOriginalLogicalAlternatives"].as_u64().unwrap_or(0)as usize,size("actualAlternativesRequiringPositiveObservation"),size("actualAlternativesRequiringExplicitOppositeObservation"),size("actualAlternativesUnconstrainedByEitherObservation"),p["actualDistinctCandidateObservations"].as_u64().unwrap_or(0)as usize)
+    }else{
+        // If no informative grounded premise can be identified, the
+        // unresolved original relation itself is the evidence objective.
+        let Some(atom)=original.first()else{return Ok(Value::Null);};
+        let mut logical=BTreeSet::new();for row in rows{logical.insert(digest("control.evidence-gap.logical-alternative",&json!([row["assumptions"],row["valid"],row["queryBindings"]]))?);}
+        (atom.clone(),json!({"valid":null,"queryBindings":{},"requestedTime":s.time}),logical.len(),0,0,logical.len(),original.len())
+    };
+    let proposal=observation_search_proposal(s,&observation,&scope,"typed unresolved semantic observation");
     Ok(json!({"schema":"asterion.control.evidence-gap/1","state":"evidence-required","utteranceSource":s.source,
-                "originalGoal":atoms(&s.meaning)?,"candidateObservation":observation,"candidateObservationScope":scope,"alternativesEnumerated":alternatives,"proofAlternativesRetained":rows.len(),
-        "alternativesContainingAssumption":count,"alternativesWithoutAssumption":alternatives.saturating_sub(*count),"distinctMissingObservations":counts.len(),
-        "selectionCriterion":"maximize separation of distinct logical alternatives with matching entity and temporal scope, then grounded arguments and shared support",
+        "originalGoal":original,"candidateObservation":observation,"candidateObservationScope":scope,"alternativesEnumerated":alternatives,"proofAlternativesRetained":rows.len(),
+        "alternativesContainingAssumption":count,"alternativesWithoutAssumption":alternatives.saturating_sub(count),"actualAlternativesRequiringExplicitOpposite":opposite,"actualAlternativesUnconstrainedByEither":unconstrained,"distinctMissingObservations":distinct,
+        "selectionCriterion":"maximize worst-case reduction of actual signed unresolved requirements; preserve compatible unconstrained alternatives and original source scope",
+        "actualSharedInformationQuestionPolicy":policy,"actualMissingObservationIsNotFalse":true,
         "observationEstablished":false,"sourceTruthEstablished":false,"externalSearchProposal":proposal,"externalEffectsAuthorized":false}))
 }
 
@@ -2689,7 +2675,7 @@ pub fn execute_cancelable(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
     dialogue::pattern_feedback(&mut s,feedback_budget,cancel);
     dialogue::concept_induction_feedback(&mut s,feedback_budget,cancel);
     let mut pragmatic_grant=grant.clone();pragmatic_grant["work"]=json!(limit.saturating_sub(s.total_work-before));dialogue::pragmatic_finalize(&mut s,&pragmatic_grant,cancel);
-    dialogue::evidence_inquiry_feedback(&mut s,feedback_budget,cancel);
+    let evidence_feedback_budget=limit.saturating_sub(s.total_work-before).min(8192)as usize;dialogue::evidence_inquiry_feedback(&mut s,&grant,evidence_feedback_budget,cancel);
     let purpose_budget=limit.saturating_sub(s.total_work-before).min(8192);dialogue::conversation_purpose_observe(&mut s,&grant,purpose_budget,cancel);
     let goal_budget=limit.saturating_sub(s.total_work-before).min(8192);dialogue::goal_agenda_observe(&mut s,goal_budget,cancel);
     let task_budget=limit.saturating_sub(s.total_work-before).min(8192);dialogue::task_continuity_observe(&mut s,&grant,task_budget,cancel);
@@ -2721,10 +2707,7 @@ pub fn execute_cancelable(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
     }
     let observer_wall_ms=observer_started.elapsed().as_secs_f64()*1000.;
     let mut answer=s.responses.iter().filter_map(|r|r["text"].as_str()).collect::<Vec<_>>().join("\n");
-    if let Some(text)=s.answers["sourceConversationalTurnPlan"]["compositionalDirectAnswer"]["text"].as_str().filter(|v|!v.is_empty()&&!(s.meaning["act"]=="source-knowledge-change-review"&&s.answers["actualNativeSourceRevisionImplications"]["actualCompleteReachabilityOfCurrentProofGraph"]==true)){
-        let supplemental=s.responses.iter().filter(|r|r["basis"].as_str().is_some_and(|b|matches!(b,"source-task-continuity"|"grounded-conversation-purpose-reassessment"|"source-deliberation-portfolio"|"native-typed-next-inquiry"|"source-partial-turn-clarification"|"earlier-competing-intent-reassessment"|"frozen-source-hypothesis-evaluation"|"source-qualified-hypothesis-transfer"|"native-adaptive-source-rhetorical-plan"))).filter_map(|r|r["text"].as_str()).collect::<Vec<_>>().join("\n");
-        answer=if supplemental.is_empty(){text.to_owned()}else{format!("{text}\n{supplemental}")};
-    }
+    if let Some(text)=dialogue::turn_synthesis_delivery(&s){answer=text;}
     if s.meaning["explain"]==true||s.meaning["purposeExplanation"].is_object()||s.meaning["conversationIntent"]["explanatoryPurpose"]==true||s.answers["status"]=="causal-model-evaluated"{if let Some(text)=s.answers["argumentDiscourse"]["text"].as_str().filter(|v|!v.is_empty()){answer=text.to_owned();}}
     if s.phase=="done"{
         if let Some(summary)=s.answers["purposeExplanation"]["summary"].as_str(){

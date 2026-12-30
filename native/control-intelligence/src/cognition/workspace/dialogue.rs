@@ -1480,6 +1480,7 @@ mod turn_synthesis;
 mod contextual_exchange;
 pub(super) fn conceptual_turn(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<bool,String>{turn_synthesis::conceptual(s,grant,cancel)}
 pub(super) fn turn_synthesis_observe(s:&mut Interaction,grant:&Value,budget:u64,cancel:&AtomicBool){if let Err(detail)=turn_synthesis::finalize(s,grant,budget,cancel){if s.answers.is_object(){s.answers["sourceConversationalTurnPlanError"]=json!({"detail":detail,"ordinaryAnswerPreserved":true});}}}
+pub(super) fn turn_synthesis_delivery(s:&Interaction)->Option<String>{turn_synthesis::delivery(s)}
 mod intent_context;
 pub(super) fn project_intent_projection(v:Option<&Value>)->Result<Value,String>{intent_context::project_projection(v)}
 pub(super) fn project_intent_first(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<bool,String>{intent_context::project_first(s,grant,cancel)}
@@ -1555,7 +1556,8 @@ mod pattern_refinement;
 mod evidence_dialogue;
 pub(super) fn evidence_inquiry_needed(s:&Interaction)->bool{evidence_dialogue::should_investigate(s)}
 pub(super) fn evidence_inquiry_complete(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<bool,String>{evidence_dialogue::complete(s,grant,cancel)}
-pub(super) fn evidence_inquiry_feedback(s:&mut Interaction,budget:usize,cancel:&AtomicBool){if let Err(detail)=evidence_dialogue::observe(s,budget,cancel){if s.answers.is_object(){s.answers["conversationalEvidenceFeedbackError"]=json!({"detail":detail,"ordinaryAnswerPreserved":true});}}}
+pub(super) fn shared_information_observation_plan(s:&Interaction,rows:&Value)->Result<Option<Value>,String>{evidence_dialogue::shared_information_plan(s,rows)}
+pub(super) fn evidence_inquiry_feedback(s:&mut Interaction,grant:&Value,budget:usize,cancel:&AtomicBool){if let Err(detail)=evidence_dialogue::observe(s,grant,budget,cancel){if s.answers.is_object(){s.answers["conversationalEvidenceFeedbackError"]=json!({"detail":detail,"ordinaryAnswerPreserved":true});}}}
 
 mod parallel_dialogue;
 pub(super) fn parallel_lexical_translation(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<bool,String>{parallel_dialogue::translation_candidate(s,grant,cancel)}
