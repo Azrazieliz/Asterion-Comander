@@ -419,20 +419,75 @@ pub fn stage_input(body:&Value,inputs:&Value,results:&Value,i:usize)->Result<Val
     }
     if value.is_null()&&!supplied&&stage["inputShape"]["kind"]=="record"{value=json!({});}validate_value(&value,&stage["inputShape"],id)?;Ok(value)
 }
+/// A finite fit sample describes observed interface evidence, not the
+/// complete domain of an executable program. For an explicit owner run of a
+/// single closed computation, reopen unseen nested data at the exact static
+/// source operand paths. Keep strict scalar roles and every other field.
+/// This is an isolated execution attempt, not a widened qualified contract.
+fn validate_explicit_data_shape(v:&Value,s:&Value,path:&str,relax:&BTreeSet<String>)->Result<(),String>{
+ if relax.contains(path){
+  if s["kind"]=="record"&&v.is_object()||s["kind"]=="array"&&v.is_array(){return Ok(());}
+ }
+ if v.is_null()&&s["nullable"]==true{return Ok(());}
+ match s["kind"].as_str(){
+  Some("union")=>{if s["variants"].as_array().is_some_and(|a|a.iter().any(|r|validate_explicit_data_shape(v,r,path,relax).is_ok())){Ok(())}else{validate_value(v,s,path)}},
+  Some("record")if v.is_object()=>{for(k,t)in object(&s["fields"],"explicit data shape fields")?{if let Some(x)=v.get(k){validate_explicit_data_shape(x,t,&join(path,k),relax)?;}else if t["optional"]!=true{return Err(format!("E_INPUT: required native skill input {}",join(path,k)));}}Ok(())},
+  Some("array")if v.is_array()=>{for(i,x)in v.as_array().unwrap().iter().enumerate(){validate_explicit_data_shape(x,&s["item"],&join(path,&i.to_string()),relax)?;}Ok(())},
+  _=>validate_value(v,s,path)
+ }
+}
+fn stage_execution_input(body:&Value,inputs:&Value,results:&Value,i:usize,explicit:bool)->Result<(Value,Value),String>{
+ match stage_input(body,inputs,results,i){
+  Ok(v)=>return Ok((v,Value::Null)),
+  Err(original)=>{
+   if !explicit||i!=0||body["stages"].as_array().is_none_or(|a|a.len()!=1)||body["links"].as_array().is_none_or(|a|!a.is_empty())||
+     body["externalEffectsAuthorized"]!=false||body["ambientCapabilitiesAllowed"]!=false{return Err(original);}
+   let stage=&body["stages"][i];let id=str_field(stage,"id")?;let Some(value)=inputs.get(id)else{return Err(original);};
+   engineering::validate_owned_execution(&stage["program"])?;
+   let mut relax=BTreeSet::new();
+   for path in stage["sourceInputPaths"].as_array().into_iter().flatten().filter_map(Value::as_str){
+    let Some(actual)=value.pointer(path)else{return Err(original);};
+    let Some(observed)=project_contract(&stage["inputShape"],&pointer(path)?,false,false)else{return Err(original);};
+    if validate_value(actual,&observed,path).is_ok(){continue;}
+    // Only the directly consumed container may have unobserved members,
+    // nesting, element count, or alternative nested data types. The actual
+    // native interpreter must evaluate every value it subsequently reads.
+    let one=|x:&Value|(x["kind"]=="record"&&actual.is_object())||(x["kind"]=="array"&&actual.is_array());
+    if one(&observed)||observed["kind"]=="union"&&observed["variants"].as_array().is_some_and(|v|v.iter().any(one)){relax.insert(path.to_owned());}else{return Err(original);}
+   }
+   if relax.is_empty(){return Err(original);}
+   validate_explicit_data_shape(value,&stage["inputShape"],"", &relax)?;
+   // If a direct child path was consumed as well, the loop above checked
+   // it against its own source-derived port shape, even when a parent was
+   // reopened as variable data.
+   Ok((value.clone(),json!({"actualOriginalObservedInterfaceMismatch":original,"actualExactDirectContainerOperandPaths":relax,"actualFrozenProgramDigest":stage["programDigest"],"actualOriginalObservedInputShapeDigest":pin("control.native-skill.observed-input-shape",&stage["inputShape"])?,"actualInputOutsidePreviouslyObservedShape":true,"actualIndependentTransferOrInterfaceExpansionEstablished":false,"externalEffectsAuthorized":false})))
+  }
+ }
+}
+fn execution_interface_receipt(stage:&Value,input_evidence:Value,output:&Value,id:&str)->Result<Value,String>{
+ let output_mismatch=match validate_value(output,&stage["outputShape"],id){Ok(())=>Value::Null,Err(e)if !input_evidence.is_null()=>json!(e),Err(e)=>return Err(e)};
+ if input_evidence.is_null(){return Ok(Value::Null);}
+ Ok(json!({"actualExplicitUnobservedDataExecution":input_evidence,"actualOriginalObservedOutputShapeMismatch":output_mismatch,"actualOriginalFrozenOutputShapeDigest":pin("control.native-skill.observed-output-shape",&stage["outputShape"])?,"actualIndependentOutcomeQualificationEstablished":false,"actualObservedInterfaceChanged":false,"externalEffectsAuthorized":false}))
+}
 fn seal(value:Value)->Result<Value,String>{Ok(json!({"value":value,"digest":pin("control.native-skill.cursor",&value)?}))}
-pub fn start(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
+pub fn start(q:&Value,cancel:&AtomicBool)->Result<Value,String>{start_mode(q,cancel,false)}
+/// Ordinary explicit user invocation only; strict connectors, links,
+/// qualification replay, and automated workflows retain their old contract.
+pub fn start_explicit(q:&Value,cancel:&AtomicBool)->Result<Value,String>{start_mode(q,cancel,true)}
+fn start_mode(q:&Value,cancel:&AtomicBool,explicit:bool)->Result<Value,String>{
     cancelled(cancel)?;let memory=q["grant"]["memoryBytes"].as_u64().unwrap_or(64<<20);bound_size(q,memory)?;let cap=&q["capsule"];validate_capsule(cap)?;let input=object(&q["inputs"],"native skill inputs")?;
     let id=str_field(q,"requestId")?;if !key_name(id){return Err("E_INPUT: native skill request identity must be an identifier".into());}
     if input.keys().any(|k|index(cap["body"]["stages"].as_array().unwrap(),k).is_none()){return Err("E_INPUT: unknown external native skill stage input".into());}
-    let body=json!({"schema":CURSOR,"capsule":cap,"requestId":id,"externalInputs":q["inputs"],"externalInputDigest":pin("control.native-skill.inputs",&q["inputs"] )?,"nextStage":0,"results":{},"stageReceipts":[],"child":null,"childInputDigest":null,"totalSteps":0});
+    let mut body=json!({"schema":CURSOR,"capsule":cap,"requestId":id,"externalInputs":q["inputs"],"externalInputDigest":pin("control.native-skill.inputs",&q["inputs"] )?,"nextStage":0,"results":{},"stageReceipts":[],"child":null,"childInputDigest":null,"totalSteps":0});
+    if explicit{body["actualExplicitUnobservedDataExecutionAllowed"]=json!(true);}
     Ok(json!({"state":"suspended","checkpoint":seal(body)?,"requestId":id,"externalEffectsAuthorized":false}))
 }
 fn cursor_valid(v:&Value)->Result<(),String>{
     if v["schema"]!=CURSOR||v["externalInputDigest"]!=pin("control.native-skill.inputs",&v["externalInputs"])?{return Err("E_INTEGRITY: native skill input checkpoint changed".into());}validate_capsule(&v["capsule"])?;
     let stages=v["capsule"]["body"]["stages"].as_array().unwrap();let at=v["nextStage"].as_u64().ok_or("E_TYPE: native skill cursor stage")? as usize;let receipts=v["stageReceipts"].as_array().ok_or("E_TYPE: native skill stage receipts")?;
     let results=object(&v["results"],"native skill results")?;if at>stages.len()||receipts.len()!=at||results.len()!=at{return Err("E_INTEGRITY: native skill stage cursor mismatch".into());}
-    for (i,s) in stages[..at].iter().enumerate(){let id=str_field(s,"id")?;let r=&receipts[i];let output=results.get(id).ok_or("E_INTEGRITY: retained stage output absent")?;let input=stage_input(&v["capsule"]["body"],&v["externalInputs"],&v["results"],i)?;
-        if r["stageId"]!=id||r["programDigest"]!=s["programDigest"]||r["inputDigest"]!=pin("control.native-skill.stage-input",&input)?||r["outputDigest"]!=pin("control.native-skill.stage-output",output)?{return Err("E_INTEGRITY: retained native skill stage receipt changed".into());}}
+    for (i,s) in stages[..at].iter().enumerate(){let id=str_field(s,"id")?;let r=&receipts[i];let output=results.get(id).ok_or("E_INTEGRITY: retained stage output absent")?;let(input,exploration)=stage_execution_input(&v["capsule"]["body"],&v["externalInputs"],&v["results"],i,v["actualExplicitUnobservedDataExecutionAllowed"]==true)?;
+        if r["stageId"]!=id||r["programDigest"]!=s["programDigest"]||r["inputDigest"]!=pin("control.native-skill.stage-input",&input)?||r["outputDigest"]!=pin("control.native-skill.stage-output",output)?||r["actualObservedInterfaceExploration"]!=execution_interface_receipt(s,exploration,output,id)?{return Err("E_INTEGRITY: retained native skill stage receipt changed".into());}}
     if v["child"].is_null()!=v["childInputDigest"].is_null(){return Err("E_INTEGRITY: native skill child continuation mismatch".into());}Ok(())
 }
 pub fn resume(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
@@ -442,16 +497,16 @@ pub fn resume(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
     let mut used=0u64;let mut blocker=Value::Null;
     loop{
         let at=v["nextStage"].as_u64().unwrap() as usize;let count=v["capsule"]["body"]["stages"].as_array().unwrap().len();
-        if at==count{return Ok(json!({"schema":"asterion.control.native-computation-skill-execution/1","state":"completed","requestId":v["requestId"],"skillDigest":v["capsule"]["digest"],"externalInputDigest":v["externalInputDigest"],"results":v["results"],"stageReceipts":v["stageReceipts"],"totalSteps":v["totalSteps"],"stepsThisGrant":used,"executionEstablished":true,"independentQualificationEstablished":false,"externalEffectsAuthorized":false,"publicationAuthorized":false}));}
+        if at==count{let mut result=json!({"schema":"asterion.control.native-computation-skill-execution/1","state":"completed","requestId":v["requestId"],"skillDigest":v["capsule"]["digest"],"externalInputDigest":v["externalInputDigest"],"results":v["results"],"stageReceipts":v["stageReceipts"],"totalSteps":v["totalSteps"],"stepsThisGrant":used,"executionEstablished":true,"independentQualificationEstablished":false,"externalEffectsAuthorized":false,"publicationAuthorized":false});if v["stageReceipts"].as_array().is_some_and(|rs|rs.iter().any(|r|!r["actualObservedInterfaceExploration"].is_null())){result["actualUnobservedDataExecutionOccurred"]=json!(true);}return Ok(result);}
         if cancel.load(Ordering::Acquire){blocker=json!({"kind":"cancelled"});break;} if used>=grant{blocker=json!({"kind":"work-grant"});break;}
-        let input=stage_input(&v["capsule"]["body"],&v["externalInputs"],&v["results"],at)?;let input_digest=pin("control.native-skill.stage-input",&input)?;
+        let(input,exploration)=stage_execution_input(&v["capsule"]["body"],&v["externalInputs"],&v["results"],at,v["actualExplicitUnobservedDataExecutionAllowed"]==true)?;let input_digest=pin("control.native-skill.stage-input",&input)?;
         let stage=v["capsule"]["body"]["stages"][at].clone();let id=str_field(&stage,"id")?;
         if v["child"].is_null(){v["child"]=continuation::start(&stage["program"],&input)?;v["childInputDigest"]=json!(input_digest);}else if v["childInputDigest"]!=input_digest{return Err("E_INTEGRITY: native skill child input changed".into());}
         let held=engineering::resident_bytes(&v)?.saturating_mul(2);let Some(available)=memory.checked_sub(held).filter(|n|*n>0)else{blocker=json!({"kind":"memory","minimumMemoryBytes":held.saturating_add(1)});break;};
         let child=continuation::resume(&v["child"],&json!({"steps":grant-used,"memoryBytes":available}),cancel)?;
         let work=child["receipt"]["stepsThisGrant"].as_u64().ok_or("E_EVIDENCE: native skill execution work receipt")?;if work>grant-used{return Err("E_RESOURCE: native skill child exceeded work grant".into());}used=used.saturating_add(work);v["totalSteps"]=json!(v["totalSteps"].as_u64().unwrap_or(0).saturating_add(work));
         match child["state"].as_str(){
-            Some("completed")=>{let result=child["result"].clone();validate_value(&result,&stage["outputShape"],id)?;let r=json!({"stageId":id,"sourceRoot":stage["sourceRoot"],"programDigest":stage["programDigest"],"inputDigest":input_digest,"outputDigest":pin("control.native-skill.stage-output",&result)?,"actualNativeExecutionReceipt":child["receipt"]});v["results"][id]=result;v["stageReceipts"].as_array_mut().unwrap().push(r);v["child"]=Value::Null;v["childInputDigest"]=Value::Null;v["nextStage"]=json!(at+1);}
+            Some("completed")=>{let result=child["result"].clone();let interface=execution_interface_receipt(&stage,exploration,&result,id)?;let mut r=json!({"stageId":id,"sourceRoot":stage["sourceRoot"],"programDigest":stage["programDigest"],"inputDigest":input_digest,"outputDigest":pin("control.native-skill.stage-output",&result)?,"actualNativeExecutionReceipt":child["receipt"]});if !interface.is_null(){r["actualObservedInterfaceExploration"]=interface;}v["results"][id]=result;v["stageReceipts"].as_array_mut().unwrap().push(r);v["child"]=Value::Null;v["childInputDigest"]=Value::Null;v["nextStage"]=json!(at+1);}
             Some("suspended")=>{v["child"]=child["checkpoint"].clone();blocker=child["blocker"].clone();engineering::include_parent_memory(&mut blocker,held);break;}
             Some("blocked")=>return Ok(json!({"state":"blocked","requestId":v["requestId"],"skillDigest":v["capsule"]["digest"],"stageId":id,"completedStageReceipts":v["stageReceipts"],"blocker":child["blocker"],"stepsThisGrant":used,"executionEstablished":false,"externalEffectsAuthorized":false})),
             _=>return Err("E_INVARIANT: native skill child execution state".into())

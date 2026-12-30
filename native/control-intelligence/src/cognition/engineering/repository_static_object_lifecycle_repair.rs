@@ -11,6 +11,7 @@ use super::*;
 #[path="repository_static_inherited_receiver_repair.rs"] mod inherited_receivers;
 #[path="repository_missing_lifecycle_source_construction.rs"] mod missing_construction;
 #[path="repository_lifecycle_control_flow.rs"] mod control_flow;
+#[path="repository_derived_state_coherence.rs"] mod derived_state_coherence;
 fn k(v:&Value)->&str{v["_type"].as_str().unwrap_or("")}
 fn body<'a>(v:&'a Value,key:&str)->&'a[Value]{v[key].as_array().map(Vec::as_slice).unwrap_or(&[])}
 fn hash(s:&str)->String{asterion_store::persistence::hash(s.as_bytes())}
@@ -188,5 +189,14 @@ pub(super) fn propose(snapshot:&Value,index:&Value,roles:&Value,objective:&str,m
    Ok(Some(p))=>patches.push(p),Ok(None)=>{},Err(e)if e.starts_with("E_RESOURCE")=>pending.push(json!({"actualOriginalCallerPath":unit.path,"actualOriginalCaller":f["name"],"actualOriginalCallerSourceRepairRenewalRequired":e})),Err(e)=>return Err(e)
   }
  }}
- if patches.is_empty(){if !pending.is_empty(){return Err(format!("E_RESOURCE: original caller lifecycle construction pending: {}",json!(pending)));}return Ok(None);}let mut candidate=materialize(snapshot,&patches,memory,c)?;candidate["actualInheritedReceiverSourceAnalysisResourceRenewalRequired"]=inherited_pending;candidate["actualOriginalCallerSourceRepairPendingAlternatives"]=json!(pending);b.memory(&candidate)?;Ok(Some(candidate))
+ // The common receiver lifecycle model must also retain relationships
+ // between state that already exists. When no absent-state/order repair
+ // was established, examine actual cross-receiver derived-data coherence
+ // with the same original source inventory, budget and exact transaction.
+ if patches.is_empty()&&pending.is_empty(){patches=derived_state_coherence::propose(&units,objective,b,c)?;}
+ if patches.is_empty(){if !pending.is_empty(){return Err(format!("E_RESOURCE: original caller lifecycle construction pending: {}",json!(pending)));}return Ok(None);}
+ let coherence=patches.iter().filter(|p|p.proof["actualOriginalStateCoherenceDependency"]==true).count();
+ let mut candidate=materialize(snapshot,&patches,memory,c)?;
+ if coherence>0{candidate["actualOriginalExistingMethodCallsOnlyReordered"]=json!(false);candidate["actualOriginalDerivedStateCoherenceProceduresDerived"]=json!(coherence);}
+ candidate["actualInheritedReceiverSourceAnalysisResourceRenewalRequired"]=inherited_pending;candidate["actualOriginalCallerSourceRepairPendingAlternatives"]=json!(pending);b.memory(&candidate)?;Ok(Some(candidate))
 }
