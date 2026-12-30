@@ -6,6 +6,7 @@ use super::*;
 mod own_inquiry;
 mod scope;
 pub(super) fn own_process_proof(s:&Interaction)->bool{own_inquiry::verified(s)}
+pub(super) fn own_process_review(s:&Interaction)->Option<Value>{own_inquiry::proof_review(s)}
 const LAST:&str="lastOperationalSelfObservation";
 pub(super) fn begin(s:&mut Interaction,grant:&Value,c:&AtomicBool)->Result<bool,String>{
  if !s.meaning.is_null()||!s.objective_analysis_authorized{return Ok(false);}

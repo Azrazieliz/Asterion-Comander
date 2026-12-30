@@ -224,6 +224,7 @@ pub(super) fn analyze<F>(
     prior:&source_native_continuing_goal_activation::WorldActivation,
     mechanism:&source_native_spatiotemporal_mechanism::Grounding,
     context_rules:&source_native_revision_sensitive_context_rules::Grounding,
+    functional_concepts:&mut source_native_functional_concept_acquisition::Acquirer,functional_measurement_demands:&[Rule],
     memory:u64, remaining:&mut u64, c:&AtomicBool, mut local:F,
 )->Result<(Vec<Value>,Vec<Value>,Vec<Value>,Vec<Value>),String>
 where F:FnMut(&Scope)->BTreeMap<String,(Fact,Value)> {
@@ -270,7 +271,7 @@ where F:FnMut(&Scope)->BTreeMap<String,(Fact,Value)> {
         // another (unlike an unrestricted cross-source alias expansion).
         let mut goal_activation=None;
         let mut scoped_rules=all_rules.to_vec();
-        let mut seed_bytes=0u64;let mut admitted=true;
+        let mut seed_bytes=0u64;let mut admitted=true;let mut observation_complete=all_bridges&&scene.deferred_relation_count==0&&scene.deferred_concept_count==0&&scene.admission["actualResourceDeferredOriginalGraphProjectionCount"].as_u64().unwrap_or(0)==0&&scene.admission["actualResourceDeferredOriginalSourceWitnessCount"].as_u64().unwrap_or(0)==0;let mut functional_measurement_rules=all_rules.to_vec();functional_measurement_rules.extend(functional_measurement_demands.iter().cloned());
         for scope in &component.scopes{
             stop(c)?;
             if budget==0{admitted=false;break;}budget-=1;
@@ -284,7 +285,7 @@ where F:FnMut(&Scope)->BTreeMap<String,(Fact,Value)> {
             if !admitted{break;}
             let mut measure_budget=budget/(component.scopes.len().max(1)as u64).saturating_mul(4);
             let start=measure_budget;
-            source_native_goal_disambiguation::reopen_functional_observations(scene,s,scope,prior_functional_observations,current_goal_atoms,prior_goal_atoms,&mut seeds);source_native_measured_property_meaning::apply(scene,scope,all_rules,goal_atoms,&mut seeds,&mut measure_budget,memory/24,c)?;
+            source_native_goal_disambiguation::reopen_functional_observations(scene,s,scope,prior_functional_observations,current_goal_atoms,prior_goal_atoms,&mut seeds);let measurement_context=source_native_measured_property_meaning::apply(scene,scope,&functional_measurement_rules,goal_atoms,&mut seeds,&mut measure_budget,memory/24,c)?;observation_complete&=measure_budget>0&&measurement_context["actualResourceDeferredMeasurementMeaningComparisons"].as_u64().unwrap_or(0)==0&&measurement_context["actualUnresolvedMeasuredSourceCriteria"].as_u64().unwrap_or(0)==0;
             budget=budget.saturating_sub(start.saturating_sub(measure_budget));
             let next=source_native_goal_proof_activation::goal(scene,s,world,scope,concepts,prepared,objective);
             if let Some(g)=goal_activation.as_mut(){source_native_goal_proof_activation::Goal::merge_cross_scope(g,next);}else{goal_activation=Some(next);}
@@ -298,7 +299,7 @@ where F:FnMut(&Scope)->BTreeMap<String,(Fact,Value)> {
         }
         if !admitted{pending.push(json!({"actualSceneInterpretationId":world_id,"actualSourceScope":composite_scope,
             "actualCrossScopeSelectedAssociationWorkDeferred":true}));*remaining=remaining.saturating_sub(before.saturating_sub(budget));continue;}
-        let Some(goal_activation)=goal_activation else{continue;};
+        let Some(goal_activation)=goal_activation else{continue;};let acquired=functional_concepts.apply(scene,s,world_id,&mut seeds,vocabulary,observation_complete,c)?;let mut current_world_rules=all_rules.to_vec();current_world_rules.extend(acquired.iter().cloned());scoped_rules.extend(acquired);
         let mut direct=source_native_goal_proof_activation::direct(&goal_activation,&seeds,memory/32,c)?;
         direct.retain(|v|contains_bridge(&v["actualOriginalSourceConditionedPremiseWitness"]));
         let mut prior_direct=prior.direct(scene,&seeds,memory/48,c)?;
@@ -349,7 +350,7 @@ where F:FnMut(&Scope)->BTreeMap<String,(Fact,Value)> {
         all_consequences.retain(|v|row_uses_bridge(v)||row_uses_local_cross_source(scene,v));
         let mut consequences=partition_prior_consequences(all_consequences,&mut prior_direct,memory/32)?;
         while !consequences.is_empty()&&crate::cognition::engineering::resident_bytes(&json!(consequences))?.saturating_mul(2)>memory/24{consequences.pop();}
-        let functional_prediction=super::source_scene_explanation_search::prospective(scene,s,world_id,&seeds,all_rules,&state,&goal_activation,prepared,objective,&mut functional_work,memory,c)?;explanation_work=explanation_work.saturating_add(functional_work);let prior_abduction=s.discourse[KEY]["actualSourceSceneExplanationContinuations"].as_array().into_iter().flatten().find(|r|r["actualSourceWorldInputDigest"]==exact).map(|r|&r["checkpoint"]).unwrap_or(&Value::Null);let(abduction,abduction_cursor)=super::source_scene_explanation_search::analyze(scene,s,world_id,&seeds,all_rules,&state,&goal_activation,prepared,objective,prior_abduction,&mut explanation_work,memory,c)?;budget=budget.saturating_add(explanation_work);if abduction_cursor.is_object(){let n=crate::cognition::engineering::resident_bytes(&abduction_cursor)?.saturating_mul(2);if explanation_cursor_bytes.saturating_add(n)<=memory/12{explanation_cursor_bytes+=n;explanation_cursors.push(json!({"actualSourceWorldInputDigest":exact,"checkpoint":abduction_cursor}));}}
+        let functional_prediction=super::source_scene_explanation_search::prospective(scene,s,world_id,&seeds,&current_world_rules,&state,&goal_activation,prepared,objective,&mut functional_work,memory,c)?;explanation_work=explanation_work.saturating_add(functional_work);let prior_abduction=s.discourse[KEY]["actualSourceSceneExplanationContinuations"].as_array().into_iter().flatten().find(|r|r["actualSourceWorldInputDigest"]==exact).map(|r|&r["checkpoint"]).unwrap_or(&Value::Null);let(abduction,abduction_cursor)=super::source_scene_explanation_search::analyze(scene,s,world_id,&seeds,&current_world_rules,&state,&goal_activation,prepared,objective,prior_abduction,&mut explanation_work,memory,c)?;budget=budget.saturating_add(explanation_work);if abduction_cursor.is_object(){let n=crate::cognition::engineering::resident_bytes(&abduction_cursor)?.saturating_mul(2);if explanation_cursor_bytes.saturating_add(n)<=memory/12{explanation_cursor_bytes+=n;explanation_cursors.push(json!({"actualSourceWorldInputDigest":exact,"checkpoint":abduction_cursor}));}}
         if !direct.is_empty()||!consequences.is_empty()||!prior_direct.is_empty()||functional_prediction.is_object()||abduction.is_object(){
             rows.push(json!({"actualConditionalSceneInterpretationId":world_id,"actualSourceScope":composite_scope,
                 "actualSourceWorldInputDigest":exact,"actualSourceBaseSemanticDependencyIndex":super::source_base_semantic_dependency_index(&seeds),"actualOriginalSourceConditionedPremiseCount":seeds.len(),

@@ -5,6 +5,7 @@
 use super::*;
 mod portfolio;
 mod validation;
+pub(super) fn group_original_demands(s:&Interaction,rows:&[Value])->Option<Vec<Value>>{portfolio::groups(s,rows)}
 pub(super) fn validate_current(s:&Interaction,delivered:&str,grant:&Value,c:&AtomicBool)->Result<Option<Value>,String>{validation::validate(s,delivered,grant,c)}
 const SCHEMA:&str="asterion.control.source-contextual-pragmatic-demand/1";
 fn sha(text:&str)->String{asterion_store::persistence::hash(text.as_bytes())}

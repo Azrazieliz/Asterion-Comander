@@ -646,6 +646,16 @@ fn common_conditional_certificate_valid(s:&Interaction)->bool{
 fn common_conditional_certificate_current(s:&Interaction)->bool{
  common_conditional_certificate_valid(s)&&s.answers["actualCommonOriginalProofContributions"]["native-conditional-binding"]["body"]["actualOriginalProofScopeComplete"]==true
 }
+fn validated_own_process_useful(s:&Interaction,answer:&str)->bool{
+ // Partial historical understanding (e.g. observed execution duration
+ // without an actual clock-time witness) is meaningful only if the
+ // original owner demand and each claimed source occurrence still replay.
+ let Some(review)=super::operational_self_dialogue::own_process_review(s)else{return false;};
+ let Some(text)=review["actualExactDeliveryText"].as_str().filter(|v|!v.trim().is_empty()&&answer.contains(v))else{return false;};
+ review["actualOriginalSource"]==s.source&&review["actualOriginalSourceSha256"]==sha(&s.text)&&
+ review["actualExactDeliveryTextSha256"]==sha(text)&&review["actualObservedHistoricalProcessAndDemandReviewRevalidated"]==true&&
+ review["actualNoExternalEffectOrGeneralCapabilityInferred"]==true&&review["actualMeaningfulHistoricalProcessExplanation"]==true
+}
 fn pragmatic_scope_inputs(s:&Interaction)->Option<String>{
  let review=&s.answers["actualContextualPragmaticDemandReview"];
  if !review.is_object()||s.meaning["act"]!="source-context-review"{return None;}
@@ -1239,10 +1249,10 @@ pub(super) fn outcome(s:&mut Interaction,answer:&str,processing:&str)->Result<Va
     let a=&s.answers;
     let factorized_scopes=if a["actualFactorizedJointAnswer"].is_object(){factorized_qualified_components(s).unwrap_or_default()}else{vec![]};let original_scopes=current_common_scopes(s);
     let report_evidence=dialogue::verified_current_source_report_evidence(s,answer);
-    let pragmatic_evidence=common_pragmatic_useful(s)&&delivered;
+    let pragmatic_evidence=common_pragmatic_useful(s)&&delivered;let historical_process_evidence=validated_own_process_useful(s,answer)&&delivered;
     let pragmatic_certificate=common_pragmatic_certificate_valid(s).then(||s.answers["actualCommonOriginalProofContributions"]["native-pragmatic-demand"].clone());
     let research_projection=if a["synthesis"].is_object(){independently_projected_research_answer(s)?}else{false};
-    let source_evidence=substantive_evidence(a)||report_evidence||pragmatic_evidence||!factorized_scopes.is_empty()||super::formal_discourse::verified_analysis(s)||common_event_certificate_valid(s)||common_conditional_certificate_valid(s)||integration_dialogue::validated_integration_proposal(s)||super::source_document_authoring::verified_candidate(s)||super::source_speech_expression::interrupted_visual_read_evidence(s)||super::source_elysium_av_context::validated_attached_visual_continuation(s,false);
+    let source_evidence=substantive_evidence(a)||report_evidence||pragmatic_evidence||historical_process_evidence||!factorized_scopes.is_empty()||super::formal_discourse::verified_analysis(s)||common_event_certificate_valid(s)||common_conditional_certificate_valid(s)||integration_dialogue::validated_integration_proposal(s)||super::source_document_authoring::verified_candidate(s)||super::source_speech_expression::interrupted_visual_read_evidence(s)||super::source_elysium_av_context::validated_attached_visual_continuation(s,false);
     // A pure blocked diagnostic or generic uncertainty string is delivered
     // as such, not counted as a meaningful answer to the original objective.
     let surface_available=!answer.trim().is_empty()&&s.phase=="done"&&!s.meaning.is_null()&&a.as_object().is_some_and(|v|!v.is_empty());
@@ -1276,7 +1286,7 @@ pub(super) fn outcome(s:&mut Interaction,answer:&str,processing:&str)->Result<Va
     // actual interaction outcome still reports these states immediately.
     let feedback_deferred=s.phase=="awaiting-action"||super::source_agenda::physical_blocker(&s.blocker)||
         !e.source_deferrals.is_empty()&&!complete&&e.source_deferrals.values().any(|r|r["actualResourceRefusalNotCompetenceFailure"]==true);
-    let feedback_attributed=delivered&&(proof||combined||!factorized_scopes.is_empty()||!original_scopes.is_empty()||report_evidence||research_projection||pragmatic_evidence);
+    let feedback_attributed=delivered&&(proof||combined||!factorized_scopes.is_empty()||!original_scopes.is_empty()||report_evidence||research_projection||pragmatic_evidence||historical_process_evidence);
     let terminal=if !feedback_deferred&&!e.terminal_observed&&e.active_scope.is_none()&&matches!(s.phase.as_str(),"done"|"blocked"){
         e.terminal_observed=true;
         e.selected_mechanism.clone().map(|m|{
@@ -1642,7 +1652,7 @@ fn record_local_source_outcome(s:&mut Interaction,proof:bool)->Result<(),String>
     // binds at least one original scope and its current delivered text.
     // Generic candidate records do not become positive observations.
     let attributed=!proof&&(!common_scopes.is_empty()||(!factorized_scopes.is_empty()&&!text.trim().is_empty()&&verified_semantic_plan_delivery(s,&text))||
-        independently_projected_research_answer(s)?||dialogue::verified_current_source_report_evidence(s,&text)||common_pragmatic_useful(s)&&verified_semantic_plan_delivery(s,&text));
+        independently_projected_research_answer(s)?||dialogue::verified_current_source_report_evidence(s,&text)||common_pragmatic_useful(s)&&verified_semantic_plan_delivery(s,&text)||validated_own_process_useful(s,&text)&&verified_semantic_plan_delivery(s,&text));
     let delivered=proof&&!text.trim().is_empty()&&verified_semantic_plan_delivery(s,&text);
     let profiles=unresolved_meaning_profiles(s);
     // Exact current native scope proof may improve our knowledge of this

@@ -1506,6 +1506,7 @@ pub(super) fn proposition_context_choose(s:&mut Interaction,grant:&Value,cancel:
 pub(super) fn contextual_proposition_group_available(s:&Interaction,group:&Value)->bool{let index=semantic_context::reference_propositions(s);group["actualOriginalSource"].as_str().is_some_and(|source|index.iter_source_groups(source).any(|g|g==group))}
 pub(super) fn comparison_context_source_group(s:&Interaction,source:&str,span:&Value,claim:&Value)->Option<Value>{semantic_context::reference_propositions(s).iter_source_groups(source).find(|group|&group["actualOriginalSourceSpan"]==span&&group["actualGroundedPropositions"].as_array().is_some_and(|v|v.contains(claim))).cloned()}
 pub(super) fn advance_source_revision_impact(s:&mut Interaction,grant:&Value,c:&AtomicBool)->Result<(),String>{source_revision_discourse::advance_impact(s,grant,c)}
+pub(super) fn group_original_pragmatic_demands(s:&Interaction,rows:&[Value])->Option<Vec<Value>>{intent_context::group_original_pragmatic_demands(s,rows)}
 pub(super) fn validate_current_pragmatic_review(s:&Interaction,delivered:&str,grant:&Value,c:&AtomicBool)->Result<Option<Value>,String>{intent_context::validate_current_pragmatic_review(s,delivered,grant,c)}
 pub(super) fn advance_contextual_proof(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<(),String>{discourse_proposition_context::advance_contextual_proof(s,grant,cancel)}
 pub(super) fn advance_context_contrast(s:&mut Interaction,grant:&Value,c:&AtomicBool)->Result<(),String>{discourse_proposition_context::advance_contrast(s,grant,c)}

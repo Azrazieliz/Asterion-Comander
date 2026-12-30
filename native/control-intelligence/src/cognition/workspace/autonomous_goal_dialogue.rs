@@ -12,6 +12,39 @@ type R<T>=Result<T,String>;
 #[path="source_process_transfer.rs"] mod source_process_transfer;
 const KEY:&str="pendingAutonomousSourceGoal";
 fn sha(s:&str)->String{asterion_store::persistence::hash(s.as_bytes())}
+fn original_read_seed_query(s:&Interaction,body:&Value,seed:&Value)->R<Value>{
+ let reviewed=s.evidence.roots().map(str::to_owned).collect::<BTreeSet<_>>();let mut selected=BTreeSet::new();let mut walk=vec![seed];while let Some(v)=walk.pop(){match v{Value::String(root)if reviewed.contains(root)=>{selected.insert(root.clone());},Value::Array(a)=>walk.extend(a),Value::Object(o)=>walk.extend(o.values()),_=>{}}}if selected.is_empty(){selected.extend(body["sourceDependencies"].as_array().into_iter().flatten().filter_map(Value::as_str).filter(|r|reviewed.contains(*r)).map(str::to_owned));}
+ let mut atoms=BTreeMap::<String,Value>::new();for field in ["atoms","assumptions","queries","originalReadOnlyConditionAtoms"]{for row in seed[field].as_array().into_iter().flatten(){if let Ok(atom)=decode::<Atom>(row,"actual original pure read seed condition"){if atom.validate(false).is_ok(){atoms.insert(atom.key(),json!(atom));}}}}
+ let foreground=super::meaning_context::ephemeral_elysium_context(s).is_some();let source=s.evidence.original_source_snapshot().pure_read_seed_source_pins(&selected,None,foreground)?;
+ Ok(json!({"schema":"asterion.control.native-pure-read-seed-dependency-query/1","actualOriginalReadSeedMeaningDigest":digest("control.native-original-selected-read-meaning",seed)?,"actualSelectedOriginalReadSourceRoots":selected,"actualRelativeForegroundReadFamilies":source["actualRelativeForegroundReadFamilies"],"actualOriginalNativeReadConditionPatterns":atoms.into_values().collect::<Vec<_>>(),"actualForegroundLease":super::meaning_context::ephemeral_elysium_context(s),"actualProjectIdentity":super::meaning_context::project_identity(s),"externalEffectsAuthorized":false}))
+}
+fn read_seed_current_projection(s:&Interaction,query:&Value)->R<Value>{
+ if query["schema"]!="asterion.control.native-pure-read-seed-dependency-query/1"||query["externalEffectsAuthorized"]!=false||query["actualForegroundLease"]!=json!(super::meaning_context::ephemeral_elysium_context(s))||query["actualProjectIdentity"]!=json!(super::meaning_context::project_identity(s))||!s.evidence.source_packet_generation_current(){return Ok(Value::Null);}
+ let roots=query["actualSelectedOriginalReadSourceRoots"].as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_owned).collect::<BTreeSet<_>>();let families=query["actualRelativeForegroundReadFamilies"].as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_owned).collect::<BTreeSet<_>>();if !roots.is_disjoint(&s.evidence.current_scope_revoked_roots()){return Ok(Value::Null);}
+ let source=s.evidence.original_source_snapshot().pure_read_seed_source_pins(&roots,Some(&families),query["actualForegroundLease"].is_string())?;if source["actualMissingSelectedOriginalReadRoots"].as_array().is_none_or(|v|!v.is_empty()){return Ok(Value::Null);}
+ // Query-indexed actual positive, negative and conditional support for
+ // the original role patterns. Unrelated knowledge revisions do not
+ // invalidate an unchanged read interpretation. No historical values
+ // enter the retained objective; only the identity of current evidence.
+ let mut proof_rows=Vec::new();let memory=if s.meaning_memory_grant>0{s.meaning_memory_grant}else{64<<20};let mut used=0u64;for row in query["actualOriginalNativeReadConditionPatterns"].as_array().into_iter().flatten(){let atom=decode::<Atom>(row,"exact pending native read dependency")?;let capacity=memory.saturating_div(16).saturating_sub(used);if s.knowledge.live_relation_beliefs(&atom.predicate,atom.arguments.len(),s.time).count()as u64>capacity.saturating_div(512){return Ok(Value::Null);}let mut proof=s.knowledge.query(&atom,s.time)?;for key in ["positive","negative","conditional"]{if let Some(v)=proof[key].as_array_mut(){v.sort_by_key(Value::to_string);}}let extent=super::serialized_extent(&proof)?.saturating_mul(2);if used.saturating_add(extent)>memory/8{return Ok(Value::Null);}used=used.saturating_add(extent);proof_rows.push(json!({"actualNativeReadConditionPatternDigest":digest("control.native-pure-read-condition-pattern",row)?,"actualExactCurrentNativeReadEvidenceDigest":digest("control.native-pure-read-current-condition-evidence",&proof)?,"actualNativeReadEvidenceClosureComplete":proof["closureComplete"]}));}
+ let mut body=json!({"schema":"asterion.control.native-pure-read-seed-current-dependency-projection/1","actualOriginalReadSeedDependencyQueryDigest":digest("control.native-pure-read-dependency-query",query)?,"actualCurrentOriginalSourceIdentityProjection":source,"actualCurrentNativeReadEvidenceIdentityProjection":proof_rows,"actualNoHistoricalValuesOrNewEffectsRetained":true,"externalEffectsAuthorized":false});let pin=digest("control.native-pure-read-current-dependency-projection",&body)?;body["digest"]=json!(pin);Ok(body)
+}
+fn current_read_role_review_query(s:&Interaction,body:&Value,prior:&Value)->R<Value>{
+ let reviewed=s.evidence.roots().map(str::to_owned).collect::<BTreeSet<_>>();let mut selected=body["selectedOriginalSourcePins"].as_array().into_iter().flatten().filter_map(|v|v["sourceId"].as_str()).filter(|v|reviewed.contains(*v)).map(str::to_owned).collect::<BTreeSet<_>>();if selected.is_empty(){selected.extend(body["sourceDependencies"].as_array().into_iter().flatten().filter_map(Value::as_str).filter(|r|reviewed.contains(*r)).map(str::to_owned));}
+ let foreground=super::meaning_context::ephemeral_elysium_context(s);let source=s.evidence.original_source_snapshot().pure_read_seed_source_pins(&selected,None,foreground.is_some())?;let mut relatives=prior["actualRelativeForegroundReadFamilies"].as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_owned).collect::<BTreeSet<_>>();relatives.extend(source["actualRelativeForegroundReadFamilies"].as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_owned));
+ Ok(json!({"schema":"asterion.control.native-pure-read-seed-dependency-query/1","actualOriginalReadSeedMeaningDigest":prior["actualOriginalReadSeedMeaningDigest"],"actualSelectedOriginalReadSourceRoots":selected,"actualRelativeForegroundReadFamilies":relatives,"actualOriginalNativeReadConditionPatterns":prior["actualOriginalNativeReadConditionPatterns"],"actualForegroundLease":foreground,"actualProjectIdentity":super::meaning_context::project_identity(s),"externalEffectsAuthorized":false}))
+}
+fn current_review_read_role_valid(s:&Interaction,b:&Value)->bool{
+ if b["actualOriginalAcceptedReadMeaning"].is_object()&&compound::is_read_only(&b["actualOriginalAcceptedReadMeaning"]){return current_original_read_seed(s,b).is_some();}
+ if b["actualPriorReadRoleRequiresFreshSemanticBinding"]==true{let projection=read_seed_current_projection(s,&b["actualOriginalReadSeedDependencyQuery"]).unwrap_or_default();return !projection.is_null()&&projection==b["actualCurrentReadRoleReviewDependencyProjection"];}true
+}
+fn original_read_role_requires_review(b:&Value)->bool{b["actualPriorReadRoleRequiresFreshSemanticBinding"]==true||b["actualOriginalAcceptedReadMeaning"].is_object()&&compound::is_read_only(&b["actualOriginalAcceptedReadMeaning"])}
+fn prepare_read_seed_for_continuation(s:&mut Interaction,b:&Value){
+ let seed=current_original_read_seed(s,b);if let Some(seed)=seed{s.meaning=seed;return;}
+ if original_read_role_requires_review(b){
+  let query=b["actualOriginalReadSeedDependencyQuery"].clone();let current=read_seed_current_projection(s,&query).unwrap_or_default();s.meaning=json!({"act":"source-grounded-pure-goal-read-role-required","actualPriorReadRoleRequiresFreshSemanticBinding":true,"actualOriginalReadSeedDependencyQuery":query,"actualPriorReadSeedDependencyProjectionDigest":b["actualOriginalReadSeedDependencyProjection"]["digest"],"actualCurrentReadSeedDependencyProjectionDigest":current["digest"],"actualOriginalReadMeaningNotReused":true,"externalEffectsAuthorized":false});
+ }else{s.meaning=Value::Null;}
+}
 fn retain_pending_original_goal(s:&mut Interaction,mut body:Value){
  if let Some(lease)=super::meaning_context::ephemeral_elysium_context(s).map(str::to_owned){
   let prior=&s.discourse[KEY]["body"];let same=prior["originalSource"]==body["originalSource"]&&prior["originalObjectiveSha256"]==body["originalObjectiveSha256"];
@@ -19,6 +52,8 @@ fn retain_pending_original_goal(s:&mut Interaction,mut body:Value){
   body["actualEphemeralPureGoalSourcePacketLease"]=json!(lease);body["actualVolatileOriginalGoalContextOnly"]=json!(true);
   if let Some(language)=language{body["actualOriginalObjectiveLanguage"]=json!(language);}
  }
+ if let Some(seed)=body.get("actualOriginalAcceptedReadMeaning").filter(|v|v.is_object()&&compound::is_read_only(v)).cloned(){if let Ok(query)=original_read_seed_query(s,&body,&seed){let projection=read_seed_current_projection(s,&query).unwrap_or_default();body["actualOriginalReadSeedDependencyQuery"]=query;body["actualOriginalReadSeedDependencyProjection"]=projection;}}
+ else{let prior=&s.discourse[KEY]["body"];let same=prior["originalSource"]==body["originalSource"]&&prior["originalObjectiveSha256"]==body["originalObjectiveSha256"];if body["actualPriorReadRoleRequiresFreshSemanticBinding"]==true||s.meaning["actualPriorReadRoleRequiresFreshSemanticBinding"]==true||same&&original_read_role_requires_review(prior){let inherited=if body.get("actualOriginalReadSeedDependencyQuery").is_some(){&body["actualOriginalReadSeedDependencyQuery"]}else if s.meaning["actualPriorReadRoleRequiresFreshSemanticBinding"]==true{&s.meaning["actualOriginalReadSeedDependencyQuery"]}else{&prior["actualOriginalReadSeedDependencyQuery"]};let query=if body["exactPureSourceCandidateDigest"].is_string(){current_read_role_review_query(s,&body,inherited).unwrap_or_default()}else{inherited.clone()};body["actualPriorReadRoleRequiresFreshSemanticBinding"]=json!(true);body["actualOriginalReadSeedDependencyQuery"]=query.clone();body["actualCurrentReadRoleReviewDependencyProjection"]=read_seed_current_projection(s,&query).unwrap_or_default();}}
  if !s.discourse.is_object(){s.discourse=json!({});}s.discourse[KEY]=json!({"body":body,"digest":sha(&body.to_string())});
 }
 fn valid_pending_original_goal(r:&Value)->bool{let b=&r["body"];b.is_object()&&r["digest"].as_str()==Some(sha(&b.to_string()).as_str())&&b["originalObjective"].as_str().is_some_and(|text|b["originalObjectiveSha256"].as_str()==Some(sha(text).as_str()))&&b["historicalValuesRetained"]==false&&b["externalEffectsAuthorized"]==false}
@@ -38,7 +73,7 @@ fn current_original_read_seed(s:&Interaction,b:&Value)->Option<Value>{
  // only while all of its original operand pins remain current. Otherwise
  // original text survives, but source-specific assumptions are not reused.
  let dependencies=b["sourceDependencies"].as_array()?;if dependencies.iter().filter_map(Value::as_str).any(|root|revoked.contains(root)||!active.contains(root)){return None;}
- Some(seed.clone())
+ let query=&b["actualOriginalReadSeedDependencyQuery"];if query["actualOriginalReadSeedMeaningDigest"]!=digest("control.native-original-selected-read-meaning",seed).ok()?{return None;}let projection=read_seed_current_projection(s,query).ok()?;if projection.is_null()||projection!=b["actualOriginalReadSeedDependencyProjection"]{return None;}Some(seed.clone())
 }
 /// A pending source-derived objective is an original conversational target
 /// even if its computation did not create a durable semantic task record.
@@ -61,7 +96,7 @@ fn live_lifecycle_blocked(s:&Interaction,b:&Value)->bool{
 pub(super) fn retire_live_lifecycle_preparation(s:&mut Interaction,target:&Value)->R<()>{
  let prior=s.discourse[KEY].clone();if !valid_pending_original_goal(&prior){return Ok(());}let b=&prior["body"];let Some(lease)=super::meaning_context::ephemeral_elysium_context(s).map(str::to_owned)else{return Ok(());};
  if !pending_scope_current(s,b)||target["originalSource"]!=b["originalSource"]||target["originalTextSha256"]!=b["originalObjectiveSha256"]||!live_lifecycle_blocked(s,b){return Ok(());}
- let body=json!({"originalObjective":b["originalObjective"],"originalSource":b["originalSource"],"originalObjectiveSha256":b["originalObjectiveSha256"],"actualOriginalObjectiveLanguage":b["actualOriginalObjectiveLanguage"],"originalObjectiveAnalysis":Value::Null,"actualOriginalAcceptedReadMeaning":Value::Null,"sourceDependencies":[b["originalSource"]],"actualEphemeralPureGoalSourcePacketLease":lease,"actualVolatileOriginalGoalContextOnly":true,"actualOwnerIntentLifecycleRetiredPriorComputationPreparation":true,"actualSourceContinuationRequiresNewExactEvidence":true,"historicalValuesRetained":false,"externalEffectsAuthorized":false});
+ let body=json!({"originalObjective":b["originalObjective"],"originalSource":b["originalSource"],"originalObjectiveSha256":b["originalObjectiveSha256"],"actualOriginalObjectiveLanguage":b["actualOriginalObjectiveLanguage"],"originalObjectiveAnalysis":Value::Null,"actualOriginalAcceptedReadMeaning":Value::Null,"sourceDependencies":[b["originalSource"]],"actualEphemeralPureGoalSourcePacketLease":lease,"actualVolatileOriginalGoalContextOnly":true,"actualOwnerIntentLifecycleRetiredPriorComputationPreparation":true,"actualPriorReadRoleRequiresFreshSemanticBinding":original_read_role_requires_review(b),"actualOriginalReadSeedDependencyQuery":b["actualOriginalReadSeedDependencyQuery"],"actualSourceContinuationRequiresNewExactEvidence":true,"historicalValuesRetained":false,"externalEffectsAuthorized":false});
  retain_pending_original_goal(s,body);super::objective_executive::retain_source_work(s,PREPARATION,None);source_process_transfer::clear(s);Ok(())
 }
 pub(super) fn live_explicit_pure_continuation(witness:&Value)->bool{
@@ -77,21 +112,22 @@ pub(super) fn resume_selected_live_pure(s:&mut Interaction,target:&Value,witness
  if target["actualPendingPureGoalProjectionOnly"]!=true||target["actualPendingPureGoalRecordDigest"]!=prior["digest"]||target["actualLivePendingPureGoalLease"]!=lease||b["actualEphemeralPureGoalSourcePacketLease"]!=lease||target["originalSource"]!=b["originalSource"]||target["originalText"]!=b["originalObjective"]||target["originalTextSha256"]!=b["originalObjectiveSha256"]||target["externalEffectsAuthorized"]!=false{return Ok(false);}
  let objective=b["originalObjective"].as_str().ok_or("E_INTEGRITY: original selected pure objective")?.to_owned();let root=b["originalSource"].as_str().ok_or("E_INTEGRITY: original selected pure source")?.to_owned();
  if root==s.source||!super::meaning_context::contextual_owner_source(s,&root)||s.evidence.current_scope_revoked_roots().contains(&root)||live_lifecycle_blocked(s,b){return Ok(false);}
- let original_analysis=b.get("originalObjectiveAnalysis").filter(|r|r.is_object());let prior_seed=current_original_read_seed(s,b);
- if let Some(seed)=prior_seed{s.meaning=seed;}
+ let original_analysis=b.get("originalObjectiveAnalysis").filter(|r|r.is_object());prepare_read_seed_for_continuation(s,b);let read_context=s.meaning.clone();
  // A continuation is not the exact semantic confirmation of an ambiguous
  // proposed computation. Pass no confirmation; the existing planner may
  // re-offer a focused review if current bindings or meaning still differ.
  if !plan(s,&objective,&root,original_analysis,None,grant,c)?{s.meaning=Value::Null;return Ok(false);}
- let receipt=json!({"actualOriginalPendingGoalSource":root,"actualOriginalPendingGoalIdentity":target["identity"],"actualOriginalPendingGoalTextSha256":b["originalObjectiveSha256"],"actualOriginalPendingGoalRecordDigest":prior["digest"],"actualCurrentOwnerContinuationSource":s.source,"actualCurrentOwnerContinuationTextSha256":sha(&s.text),"actualCurrentExactSourceOperationWitness":witness,"actualSameLiveSourcePacketLease":lease,"actualOriginalGoalResumedNotReplaced":true,"actualNewMeaningConfirmationNotInferred":true,"externalEffectsAuthorized":false});
+ let receipt=json!({"actualOriginalPendingGoalSource":root,"actualOriginalPendingGoalIdentity":target["identity"],"actualOriginalPendingGoalTextSha256":b["originalObjectiveSha256"],"actualOriginalPendingGoalRecordDigest":prior["digest"],"actualCurrentOwnerContinuationSource":s.source,"actualCurrentOwnerContinuationTextSha256":sha(&s.text),"actualCurrentExactSourceOperationWitness":witness,"actualSameLiveSourcePacketLease":lease,"actualOriginalGoalResumedNotReplaced":true,"actualNewMeaningConfirmationNotInferred":true,"actualPriorReadRoleDependencyRevalidated":read_context["actualPriorReadRoleRequiresFreshSemanticBinding"]!=true&&!read_context.is_null(),"actualChangedReadRoleRequiresFreshSemanticBinding":read_context["actualPriorReadRoleRequiresFreshSemanticBinding"]==true,"externalEffectsAuthorized":false});
  s.meaning["actualNativeContextualPureGoalContinuation"]=receipt.clone();s.answers["actualNativeContextualPureGoalContinuation"]=receipt;Ok(true)
 }
 
 fn cue(text:&str)->bool{matches!(text.trim().trim_end_matches(['.','!','?']).to_ascii_lowercase().as_str(),
  "continue the objective"|"continue with the new sources"|"continue with the evidence"|"reassess the objective"|"complete the original objective"|"continue the project goal")}
 pub(super) fn roots(s:&Interaction)->impl Iterator<Item=&str>{
- s.discourse[KEY]["body"]["originalSource"].as_str().into_iter()
-  .chain(s.discourse[KEY]["body"]["sourceDependencies"].as_array().into_iter().flatten().filter_map(Value::as_str))
+ let b=&s.discourse[KEY]["body"];b["originalSource"].as_str().into_iter()
+  .chain(b["sourceDependencies"].as_array().into_iter().flatten().filter_map(Value::as_str))
+  .chain(b["actualOriginalReadSeedDependencyQuery"]["actualSelectedOriginalReadSourceRoots"].as_array().into_iter().flatten().filter_map(Value::as_str))
+  .chain(["actualOriginalReadSeedDependencyProjection","actualCurrentReadRoleReviewDependencyProjection"].into_iter().flat_map(move|key|b[key]["actualCurrentOriginalSourceIdentityProjection"]["actualCurrentRelevantForegroundSourceInventory"].as_array().into_iter().flatten().filter_map(|v|v["sourceRoot"].as_str())))
 }
 /// Keep the same active objective after an unrelated source retraction.
 /// Any original owner source, current evidence or supporting acquired
@@ -103,7 +139,7 @@ pub(super) fn after_retraction(s:&Interaction,removed:&BTreeSet<String>)->Option
  // Keep only the original owner statement. Retired input values, old
  // workflow/confirmation digests, search cursors and error assumptions
  // cannot silently survive. A later exact continuation must derive anew.
- let body=json!({"originalObjective":b["originalObjective"],"originalSource":source,"originalObjectiveSha256":b["originalObjectiveSha256"],"actualOriginalObjectiveLanguage":b["actualOriginalObjectiveLanguage"],"originalObjectiveAnalysis":Value::Null,"actualOriginalAcceptedReadMeaning":Value::Null,"sourceDependencies":[source],"actualEphemeralPureGoalSourcePacketLease":lease,"actualVolatileOriginalGoalContextOnly":true,"actualRetiredSourceSpecificPlanInvalidated":true,"actualSourceContinuationRequiresNewExactEvidence":true,"historicalValuesRetained":false,"externalEffectsAuthorized":false});
+ let body=json!({"originalObjective":b["originalObjective"],"originalSource":source,"originalObjectiveSha256":b["originalObjectiveSha256"],"actualOriginalObjectiveLanguage":b["actualOriginalObjectiveLanguage"],"originalObjectiveAnalysis":Value::Null,"actualOriginalAcceptedReadMeaning":Value::Null,"actualPriorReadRoleRequiresFreshSemanticBinding":original_read_role_requires_review(b),"actualOriginalReadSeedDependencyQuery":Value::Null,"sourceDependencies":[source],"actualEphemeralPureGoalSourcePacketLease":lease,"actualVolatileOriginalGoalContextOnly":true,"actualRetiredSourceSpecificPlanInvalidated":true,"actualSourceContinuationRequiresNewExactEvidence":true,"historicalValuesRetained":false,"externalEffectsAuthorized":false});
  Some(json!({"body":body,"digest":sha(&body.to_string())}))
 }
 const PREPARATION:&str="ordinary-native-goal-search-preparation";
@@ -185,7 +221,7 @@ pub(super) fn project_binding(s:&Interaction,goal:&Value)->Value{
  json!({"selectedProjectCapsulePins":pins,"selectedLocalNativeCapsulePins":local_pins,"sourceDependencies":deps,"historicalValuesReused":false,"externalEffectsAuthorized":false})
 }
 fn plan(s:&mut Interaction,objective:&str,root:&str,analysis:Option<&Value>,confirmed:Option<&Value>,grant:&Value,c:&AtomicBool)->R<bool>{
- let read_seed=compound::is_read_only(&s.meaning).then(||s.meaning.clone());
+ let read_seed=compound::is_read_only(&s.meaning).then(||s.meaning.clone());let read_rebinding_required=s.meaning["actualPriorReadRoleRequiresFreshSemanticBinding"]==true;
  let (observations,scopes)=actual_original_observations(s)?;let documents=s.evidence.explanatory_documents()?;
  let skills=project_competence_dialogue::skills(s);
  let has_sources=scopes.as_array().is_some_and(|a|!a.is_empty())||documents.as_array().is_some_and(|a|!a.is_empty());
@@ -269,10 +305,10 @@ fn plan(s:&mut Interaction,objective:&str,root:&str,analysis:Option<&Value>,conf
  let strong=source_relevant(goal);
  let directive=analysis.is_some_and(original_directive)||root!=s.source;
  let audit=&goal["body"]["independentOriginalObjectiveCoverageReview"];
- let exact_read_role=read_seed.is_none()||strong&&goal["body"]["selectedGoal"]["selectionWitness"]["sharedLanguageCapabilityWitness"].as_array().is_some_and(|v|!v.is_empty())&&
+ let exact_read_role=read_seed.is_none()&&!read_rebinding_required||strong&&goal["body"]["selectedGoal"]["selectionWitness"]["sharedLanguageCapabilityWitness"].as_array().is_some_and(|v|!v.is_empty())&&
    audit["candidateKeptExactOriginalObjective"]==true&&audit["candidateUnrepresentedModifierSignals"].as_array().is_some_and(Vec::is_empty)&&
    audit["obligationCoverage"].as_array().is_some_and(|rows|!rows.is_empty()&&rows.iter().all(|r|r["candidateTracePreservesPredicate"]==true&&r["candidateUnrepresentedArgumentSpans"].as_array().is_some_and(Vec::is_empty)));
- let read_review=read_seed.is_some()&&!exact_read_role&&exact_pure_candidate(goal);
+ let stale_read_confirmation=confirmed.is_some_and(|p|!current_review_read_role_valid(s,p));let read_review=((read_seed.is_some()||read_rebinding_required)&&!exact_read_role||stale_read_confirmation)&&exact_pure_candidate(goal);
  let semantic=semantic_pure_candidate(goal)||read_review;
  if goal["body"]["status"]!="review-source-derived-workflow"&&adaptive_concept_repair::answer(s,objective,root,analysis,&adaptive_repairs)?{if s.discourse[KEY]["body"]["originalObjective"]==objective&&s.discourse[KEY]["body"]["originalSource"]==root{clear(s);}super::objective_executive::retain_source_work(s,PREPARATION,None);return Ok(true);}
  if goal["body"]["status"]!="review-source-derived-workflow"&&principle_proof_plans::answer(s,objective,root,analysis,&composed_proofs)?{if s.discourse[KEY]["body"]["originalObjective"]==objective&&s.discourse[KEY]["body"]["originalSource"]==root{clear(s);}super::objective_executive::retain_source_work(s,PREPARATION,None);return Ok(true);}
@@ -315,7 +351,7 @@ fn plan(s:&mut Interaction,objective:&str,root:&str,analysis:Option<&Value>,conf
  if !directive&&!strong&&!semantic{super::objective_executive::retain_source_work(s,PREPARATION,None);return Ok(false);}
  let source_review_pins=observations.as_array().into_iter().flatten().map(|r|json!({"sourceId":r["sourceId"],"sourceSha256":r["sourceSha256"],"sourceScopeDigest":r["sourceScopeDigest"],"originalIndependentWitnessSha256s":r["originalIndependentWitnessSha256s"]}))
  .chain(documents.as_array().into_iter().flatten().map(|r|json!({"sourceId":r["sourceId"],"sourceSha256":r["sourceSha256"],"sourceScopeDigest":r["sourceScopeDigest"]}))).collect::<Vec<_>>();
- let reviewed=confirmed.is_some_and(|p|p["exactPureSourceCandidateDigest"]==goal["digest"]&&p["selectedOriginalSourcePins"]==json!(source_review_pins)&&p["exactPureProjectCapsulePins"]==project_binding(s,goal)["selectedProjectCapsulePins"]);
+ let reviewed=confirmed.is_some_and(|p|p["exactPureSourceCandidateDigest"]==goal["digest"]&&p["selectedOriginalSourcePins"]==json!(source_review_pins)&&p["exactPureProjectCapsulePins"]==project_binding(s,goal)["selectedProjectCapsulePins"]&&current_review_read_role_valid(s,p));
  // A paraphrased semantic goal is reviewable without inventing a literal
  // synonym. The same sealed pure candidate and its current sources must
  // be reconstructed after an explicit confirmation; changed evidence
@@ -325,7 +361,7 @@ fn plan(s:&mut Interaction,objective:&str,root:&str,analysis:Option<&Value>,conf
  if !repeated_observed_error&&semantic&&(!strong||recurrence["requiresExactMeaningConfirmation"]==true||goal["body"]["actualAcquiredRoleTransferMeaningReviewRequired"]==true||multiple_scope_review_required(goal)||read_review)&&!reviewed{
    let binding=project_binding(s,goal);let mut roots=scopes.as_array().into_iter().flatten().filter_map(|r|r["sourceId"].as_str()).map(str::to_owned).collect::<BTreeSet<_>>();
    roots.extend(binding["sourceDependencies"].as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_owned));
-   let body=json!({"originalObjective":objective,"originalSource":root,"originalObjectiveSha256":sha(objective),"exactPureSourceCandidateDigest":goal["digest"],"exactPureProjectCapsulePins":binding["selectedProjectCapsulePins"],"selectedOriginalSourcePins":source_review_pins,"sourceDependencies":roots,"originalObjectiveAnalysis":analysis,"historicalValuesRetained":false,"externalEffectsAuthorized":false});
+   let body=json!({"originalObjective":objective,"originalSource":root,"originalObjectiveSha256":sha(objective),"exactPureSourceCandidateDigest":goal["digest"],"exactPureProjectCapsulePins":binding["selectedProjectCapsulePins"],"selectedOriginalSourcePins":source_review_pins,"sourceDependencies":roots,"originalObjectiveAnalysis":analysis,"actualOriginalAcceptedReadMeaning":read_seed,"historicalValuesRetained":false,"externalEffectsAuthorized":false});
    retain_pending_original_goal(s,body);
    let role=goal["body"]["selectedGoal"]["outputPath"].as_str().unwrap_or("original result").rsplit('/').next().unwrap_or("original result").replace('~',"");
    s.meaning=json!({"act":"source-grounded-objective-discovery","composition":"ordinary-source-goal-meaning-review/1","utteranceSource":s.source,"operandSources":roots,"originalGoalSource":root});
@@ -411,7 +447,7 @@ pub(super) fn advance_search(s:&mut Interaction,grant:&Value,c:&AtomicBool)->R<(
  let objective=b["originalObjective"].as_str().ok_or("E_INTEGRITY: exact continued original objective")?;
  let root=b["originalSource"].as_str().ok_or("E_INTEGRITY: exact continued original source")?;
  if b["originalObjectiveSha256"]!=sha(objective){return Err("E_INTEGRITY: continued original owner objective changed".into());}
- if compound::is_read_only(&b["actualOriginalAcceptedReadMeaning"]){s.meaning=b["actualOriginalAcceptedReadMeaning"].clone();}else{s.meaning=Value::Null;}
+ prepare_read_seed_for_continuation(s,b);
  let analysis=b.get("originalObjectiveAnalysis").filter(|v|v.is_object());
  if !plan(s,objective,root,analysis,None,grant,c)?{
     s.answers=json!({"status":"source-grounded-native-dependency-search-unresolved","actualOriginalObjectiveSource":root,"actualOriginalObjectiveSha256":sha(objective),"actualCurrentExactSourceSearchRetained":true,"externalEffectsAuthorized":false});
@@ -481,8 +517,8 @@ pub(super) fn resume(s:&mut Interaction,grant:&Value,c:&AtomicBool)->R<bool>{
    s.phase="done".into();s.pending=None;s.blocker=Value::Null;return Ok(true);
   }
  }
- let original_analysis=b.get("originalObjectiveAnalysis").filter(|r|r.is_object());
- plan(s,&objective,&root,original_analysis,if confirm{Some(b)}else{None},grant,c)
+ let original_analysis=b.get("originalObjectiveAnalysis").filter(|r|r.is_object());prepare_read_seed_for_continuation(s,b);
+ let result=plan(s,&objective,&root,original_analysis,if confirm{Some(b)}else{None},grant,c)?;if !result{s.meaning=Value::Null;}Ok(result)
 }
 
 /// The original, already admitted pure native objective may try a

@@ -14,6 +14,7 @@ mod proposition_alignment;
 pub(super) fn project_projection(v:Option<&Value>)->Result<Value,String>{project_work::projection(v)}
 pub(super) fn project_first(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<bool,String>{project_work::begin(s,grant,cancel)}
 pub(super) fn resume(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<bool,String>{context_resume::begin(s,grant,cancel)}
+pub(super) fn group_original_pragmatic_demands(s:&Interaction,rows:&[Value])->Option<Vec<Value>>{pragmatic_demand::group_original_demands(s,rows)}
 pub(super) fn validate_current_pragmatic_review(s:&Interaction,delivered:&str,grant:&Value,c:&AtomicBool)->Result<Option<Value>,String>{pragmatic_demand::validate_current(s,delivered,grant,c)}
 pub(super) fn contextual_operation_observation(s:&Interaction)->Result<Value,String>{context_resume::contextual_operation_observation(s)}
 pub(super) fn resume_document_reference(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<bool,String>{context_resume::begin_document_reference(s,grant,cancel)}

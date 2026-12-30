@@ -477,6 +477,21 @@ struct DocumentIdentity{source_index:usize,scope:String,structured_body:bool}
 pub(super) struct OriginalSourceSnapshot(Arc<Vec<Arc<Source>>>);
 impl OriginalSourceSnapshot{
  pub(super) fn same(&self,other:&Self)->bool{Arc::ptr_eq(&self.0,&other.0)}
+ /// Exact original-source dependency projection for an already interpreted
+ /// pure read objective. Preserve fixed selected documents while identifying
+ /// the currently selected relative foreground source families separately.
+ /// No sensor content, observed value or permission is retained here.
+ pub(super) fn pure_read_seed_source_pins(&self,roots:&BTreeSet<String>,families:Option<&BTreeSet<String>>,foreground:bool)->Result<Value,String>{
+  use sha2::{Digest,Sha256};struct Sink(Sha256);impl std::io::Write for Sink{fn write(&mut self,bytes:&[u8])->std::io::Result<usize>{self.0.update(bytes);Ok(bytes.len())}fn flush(&mut self)->std::io::Result<()>{Ok(())}}
+  fn relative_family(s:&Source,attached:&BTreeSet<String>)->Option<&'static str>{if s.source_root.starts_with("reviewed-screen:")||s.source_root.starts_with("reviewed-screen-tracker:")||attached.contains(&s.source_root)||s.facts.iter().any(|f|f.atom.predicate=="elysium_actual_owner_attached_reviewed_screen_source"){Some("foreground-visual-observation")}else if s.kind=="local-voice-measurement"&&s.source_root.starts_with("reviewed-elysium-acoustic:"){Some("foreground-acoustic-observation")}else{None}}
+  // Ordinary recognized voice transport and independently selected static
+  // image/video documents are fixed sources. A newer spoken confirmation
+  // cannot itself invalidate an earlier original recording observation.
+  let attached=self.0.iter().flat_map(|s|s.facts.iter().filter(|f|f.atom.predicate=="elysium_actual_owner_attached_reviewed_screen_source").filter_map(|f|f.atom.arguments.get(1)?.get("actualReviewedFrozenOriginalRasterRoot")?.as_str().map(str::to_owned))).collect::<BTreeSet<_>>();
+  let selected=self.0.iter().filter(|s|roots.contains(&s.source_root)).collect::<Vec<_>>();let relative=if foreground{families.cloned().unwrap_or_else(||selected.iter().filter_map(|s|relative_family(s,&attached).map(str::to_owned)).collect())}else{BTreeSet::new()};let mut pinned=Vec::new();for source in &selected{let mut sink=Sink(Sha256::new());sink.0.update(b"asterion.control.pure-read-original-selected-dependency/1\0");serde_json::to_writer(&mut sink,&source.facts).map_err(|e|e.to_string())?;serde_json::to_writer(&mut sink,&source.rules).map_err(|e|e.to_string())?;pinned.push(json!({"sourceRoot":source.source_root,"sourceRevision":source.source_revision,"sourceSha256":source.source_sha256,"actualSourceKind":source.kind,"actualOriginalNativeFactAndRuleDigest":format!("{:x}",sink.0.finalize())}));}
+  pinned.sort_by_key(Value::to_string);let mut inventory=self.0.iter().filter_map(|s|{let family=relative_family(s,&attached)?;relative.contains(family).then(||json!({"actualForegroundRelativeSourceFamily":family,"sourceRoot":s.source_root,"sourceRevision":s.source_revision,"sourceSha256":s.source_sha256}))}).collect::<Vec<_>>();inventory.sort_by_key(Value::to_string);let found=selected.iter().map(|s|s.source_root.clone()).collect::<BTreeSet<_>>();let missing=roots.difference(&found).cloned().collect::<Vec<_>>();
+  Ok(json!({"actualExactSelectedOriginalReadSourcePins":pinned,"actualMissingSelectedOriginalReadRoots":missing,"actualRelativeForegroundReadFamilies":relative,"actualCurrentRelevantForegroundSourceInventory":inventory,"actualNoNewCaptureOrEffectAuthority":true}))
+ }
  /// The selected original visual source projections and their exact reviewed
  /// facts, including validity and all authority fields. Streaming the hash
  /// avoids copying large pixel-derived proof trees merely to identify them.
@@ -937,7 +952,11 @@ impl Evidence{
             // numerical branches: otherwise its likelihood effect would be
             // confounded with the effect of retained conversational content.
             if prior["actualMatchedCurrentRoleBaselinePrefixSha256"]!=matched_baseline{continue;}
-            if row["actualReviewedContextOnlyCandidate"]!=true||
+            // A structurally capable checkpoint may have no qualified
+            // role for this exact current language. Admit its independently
+            // qualified context component only when the actual native
+            // projection chose the separate all-current context route.
+            if row["actualIndependentlyReviewedContextComponent"]!=true||
                prior["actualIndependentlyReviewedContextOnlyProjection"]!=true||
                prior["actualQualifiedNativeRolePriors"].as_array().is_none_or(|v|!v.is_empty()){continue;}
             // The producer has independently re-opened these exact corpus
@@ -951,6 +970,7 @@ impl Evidence{
             let plain=branches.iter().filter(|b|b["branch"]=="current-original-only"&&b["complete"]==true&&b["actualInferencePrefixSha256"]==matched_baseline).collect::<Vec<_>>();
             let full=branches.iter().filter(|b|b["branch"]=="exact-context-conditioned"&&b["complete"]==true&&b["actualInferencePrefixSha256"]==prior["currentOriginalPrefixSha256"]).collect::<Vec<_>>();
             let ([plain],[full])=(plain.as_slice(),full.as_slice())else{continue;};
+            if plain["actualOriginalContextSourcePins"].as_array().is_none_or(|v|!v.is_empty()){continue;}
             let Some(pins)=full["actualOriginalContextSourcePins"].as_array().filter(|v|!v.is_empty())else{continue;};
             let modes=[
                ("causal","actualReviewedCausalContextQualification","actualFrozenCausalCurrentTextEvidence","asterion.control.frozen-causal-original-context-association/1","actualComparableOriginalTokenCohortDigest","actualCurrentOriginalMeanCrossEntropy","actualIndependentlyReviewedCausalContextCompetence"),
@@ -967,7 +987,8 @@ impl Evidence{
                 if [a,b].iter().any(|r|r["schema"]!=schema||r["actualCurrentOriginalTextSha256"]!=current||
                     r[qualified]!=true||r["actualContextAssociationOnlyNotSemanticMeaning"]!=true||r["worldFactsAsserted"]!=false||r["externalEffectsAuthorized"]!=false){continue;}
                 if !hex(&a[cohort])||a[cohort]!=b[cohort]||a["actualCurrentOriginalTargetTokensRanked"]!=b["actualCurrentOriginalTargetTokensRanked"]||
-                   a["actualCurrentNumericalTargetCohortKind"]!="all-current-original-numerical-targets"||a["actualCurrentNumericalTargetCohortKind"]!=b["actualCurrentNumericalTargetCohortKind"]{continue;}
+                   a["actualCurrentNumericalTargetCohortKind"]!="all-current-original-numerical-targets"||a["actualCurrentNumericalTargetCohortKind"]!=b["actualCurrentNumericalTargetCohortKind"]||
+                   a["actualOriginalObservedRoleBoundaryCohortNotWholeTextPrediction"]!=false||b["actualOriginalObservedRoleBoundaryCohortNotWholeTextPrediction"]!=false{continue;}
                 let Some(count)=a["actualCurrentOriginalTargetTokensRanked"].as_u64().filter(|v|*v>0)else{continue;};
                 let (Some(x),Some(y))=(a[loss].as_f64().filter(|v|v.is_finite()&&*v>=0.),b[loss].as_f64().filter(|v|v.is_finite()&&*v>=0.))else{continue;};
                 measures.push(json!({"actualLearnedContextRepresentation":mode,"actualExactSameOriginalCohort":a[cohort],"actualOriginalScoredTargets":count,

@@ -16,12 +16,12 @@ fn self_name(t:&Value)->bool{t["partOfSpeech"]=="PROPN"&&t["originalText"].as_st
 fn person(t:&Value)->bool{let tag=t["observedStructuralTag"].as_str().unwrap_or("");(t["partOfSpeech"]=="PRON"||t["partOfSpeech"]=="DET")&&tag.contains("Person=2")}
 fn wh(t:&Value)->bool{t["observedStructuralTag"].as_str().is_some_and(|s|s.contains("PronType=Int")||s.contains("Mood=Int"))}
 fn own_possession(t:&Value)->bool{person(t)&&(t["observedStructuralTag"].as_str().is_some_and(|s|s.contains("Poss=Yes"))||t["dependentRole"].as_str().is_some_and(|r|r.contains(":poss")))}
-fn role_head<'a>(tokens:&'a[Value],role:&Value)->Option<&'a Value>{tokens.iter().find(|t|same_span(&t["originalSpan"],&role["originalSpan"]))}
-fn role_self(tokens:&[Value],role:&Value)->bool{
+pub(super) fn role_head<'a>(tokens:&'a[Value],role:&Value)->Option<&'a Value>{tokens.iter().find(|t|same_span(&t["originalSpan"],&role["originalSpan"]))}
+pub(super) fn role_self(tokens:&[Value],role:&Value)->bool{
  role_head(tokens,role).is_some_and(|t|person(t)&&!own_possession(t)||self_name(t))
 }
-fn subject_role(r:&Value)->bool{r["role"].as_str().is_some_and(|v|v.starts_with("nsubj")||v=="subject")}
-fn nominal_role(r:&Value)->bool{r["role"].as_str().is_some_and(|v|matches!(v,"obj"|"object"|"iobj"|"obl"|"obl:arg"|"nsubj"|"subject"|"nmod")||v.starts_with("obl:")||v.starts_with("nsubj:"))}
+pub(super) fn subject_role(r:&Value)->bool{r["role"].as_str().is_some_and(|v|v.starts_with("nsubj")||v=="subject")}
+pub(super) fn nominal_role(r:&Value)->bool{r["role"].as_str().is_some_and(|v|matches!(v,"obj"|"object"|"iobj"|"obl"|"obl:arg"|"nsubj"|"subject"|"nmod")||v.starts_with("obl:")||v.starts_with("nsubj:"))}
 fn concept(w:&Value)->Option<&str>{w["nativeOntologyConcept"].as_str().filter(|_|w["sharedOriginalLexicalConceptIds"].as_array().is_some_and(|v|!v.is_empty())&&w["actualOriginalRoleAttachment"]!="competing-original-structural-role-head"&&(w["exactSourceConceptLabel"]==true||w["uniqueOriginalSourceSense"]==true))}
 fn facet_witness(w:&Value)->bool{concept(w).is_some_and(|v|FACETS.contains(&v))&&w["nativeOntologyPartOfSpeech"]=="n"}
 fn actual_self_qualification(tokens:&[Value],scope:&Value,roles:&[Value],facet:&Value)->Option<Value>{
@@ -35,12 +35,12 @@ fn actual_self_qualification(tokens:&[Value],scope:&Value,roles:&[Value],facet:&
  if scope["actualAdjacentInventoryReference"].is_object()&&scope["actualOriginalStandaloneFacetFragment"]==true{return Some(json!({"actualInventoryFacet":facet,"actualExactRetainedSelfInventoryReference":scope["actualAdjacentInventoryReference"],"actualFreshSelfReferenceNotInferredFromDistantTopic":true}));}
  None
 }
-fn demanded_scope(contract:&Value,id:&Value)->Vec<Value>{contract["originalStructuralScopeGraph"]["actualScopedPragmaticDemandGraph"]["actualExactIndependentDemandOccurrences"].as_array().into_iter().flatten().filter(|r|r["actualNearestOriginalClauseTokenId"]==*id||r["actualEmbeddedDemandContentOfOriginalPrimaryRequestCandidate"]["actualPrimaryRequestClauseTokenId"]==*id).cloned().collect()}
+pub(super) fn demanded_scope(contract:&Value,id:&Value)->Vec<Value>{contract["originalStructuralScopeGraph"]["actualScopedPragmaticDemandGraph"]["actualExactIndependentDemandOccurrences"].as_array().into_iter().flatten().filter(|r|r["actualNearestOriginalClauseTokenId"]==*id||r["actualEmbeddedDemandContentOfOriginalPrimaryRequestCandidate"]["actualPrimaryRequestClauseTokenId"]==*id).cloned().collect()}
 fn demand_families(rows:&[Value])->BTreeSet<&str>{rows.iter().flat_map(|r|r["actualDemandMeaningAlternatives"]["candidateSemanticOperatorFamilies"].as_array().into_iter().flatten().filter_map(Value::as_str)).collect()}
 fn previous_inventory(s:&Interaction)->Option<Value>{
  let record=&s.discourse[LAST];let root=record["sourceRoot"].as_str()?;let digest=record["snapshotDigest"].as_str().filter(|v|v.len()==64&&v.bytes().all(|b|b.is_ascii_hexdigit()))?;if !super::super::dialogue::exact_adjacent_prior_source(s,root){return None;}Some(json!({"actualOriginalAdjacentInventorySource":root,"actualRetainedOperationalSnapshotDigest":digest,"actualSameProjectScope":true,"actualPreviousSnapshotNotCurrentOperationalEvidence":true}))
 }
-fn direct_roles(contract:&Value,clause:&Value)->Vec<Value>{
+pub(super) fn direct_roles(contract:&Value,clause:&Value)->Vec<Value>{
  contract["originalStructuralScopeGraph"]["clauses"].as_array().into_iter().flatten().find(|r|r["clauseTokenId"]==clause["clauseId"]).into_iter().flat_map(|r|r["argumentRoleWitnesses"].as_array().into_iter().flatten()).map(|r|json!({"role":r["actualRoleHead"]["predictedDependencyRole"],"originalSpan":r["actualRoleHead"]["originalSpan"],"actualOriginalRoleHead":r["actualRoleHead"],"actualOriginalRoleQualifierTokenIds":r["sourceRoleScopeTokenIds"],"actualOriginalRoleScope":r})).collect()
 }
 fn anchor_rows()->Vec<Value>{let mut a=vec![];for lemma in READ.iter().chain(STATE).chain(OPEN_ACTION){a.push(json!({"lemma":lemma,"partOfSpeech":"v","sourceRole":"predicate"}));}for lemma in FACETS{for role in ["predicate","argument"]{a.push(json!({"lemma":lemma,"partOfSpeech":"n","sourceRole":role}));}}a}
