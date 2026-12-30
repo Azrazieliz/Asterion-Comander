@@ -15,7 +15,7 @@ final class ControlProjectCompilerContinuation {
     static final String OP="cognition.integration.project_compiler_continuation.work",NATIVE="cognition.engineering.project.compiler_repair_continuation",AUTH="asterion.control.owner-reviewed-project-compiler-continuation/1";
     private record Root(JSONObject task,JSONObject result,JSONObject request,JSONObject repository,String project){}
     private static JSONObject budget()throws Exception{return new JSONObject().put("memoryBytes",224L<<20).put("steps",8000000).put("primitiveWork",250000000);}
-    private static String hash(String x){return NexusLibraryProtocol.hash(x.getBytes(StandardCharsets.UTF_8));}
+    private static String hash(String x)throws Exception{return NexusLibraryProtocol.hash(x.getBytes(StandardCharsets.UTF_8));}
     private static JSONObject settled(ControlCognitiveTasks tasks,String id,String pin)throws Exception{
         JSONObject t=tasks.task(id),r=t.getJSONObject("result");if(!Set.of("completed","blocked").contains(t.optString("status"))||t.optBoolean("workerActive",false)||t.optBoolean("deletionPending",false)||!t.optString("requestedControl").isEmpty()||!ControlCognitiveTasks.requestSha256(r).equals(pin))throw new SecurityException("Exact settled original source Work required.");
         return t;

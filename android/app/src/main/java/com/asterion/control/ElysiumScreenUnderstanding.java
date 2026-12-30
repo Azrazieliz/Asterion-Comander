@@ -107,9 +107,9 @@ final class ElysiumScreenUnderstanding {
                 Boolean.TRUE.equals(b.opt("actualCompletePendingProofSetReRealized"))&&Boolean.FALSE.equals(b.opt("actualTextWasDisplayed"))&&Boolean.FALSE.equals(b.opt("newCaptureOrExternalExecutionAuthorized"))&&deps.toString().equals(b.getJSONArray("actualOriginalSourceRoots").toString());
         }
         if("asterion.control.elysium-native-completed-progressive-voice-delivery/1".equals(body.opt("schema"))){
-            JSONObject delivery=body.getJSONObject("actualNativeProgressiveDeviceDelivery"),binding=delivery.getJSONObject("actualNativeProgressiveFinalBinding");JSONArray roots=body.getJSONArray("actualSourceRoots");
+            JSONObject delivery=body.getJSONObject("actualNativeProgressiveDeviceDelivery"),binding=delivery.getJSONObject("actualNativeProgressiveFinalBinding");JSONArray deliveryRoots=body.getJSONArray("actualSourceRoots");
             return "elysium_actual_native_progressive_voice_delivery_completed".equals(atom.opt("predicate"))&&sourcePacketLeaseCurrent(conversation,body.optString("actualOriginalSourcePacketLease"))&&completeProgressiveDelivery(delivery)&&
-                body.optString("actualOriginalUtteranceSource").equals(binding.optString("actualOriginalOwnerSource"))&&body.optString("actualOriginalSourcePacketLease").equals(binding.optString("actualSourcePacketLease"))&&body.optString("actualOriginalReviewedVoiceSourceRoot").startsWith("reviewed-elysium-voice:")&&roots.length()>=2;
+                body.optString("actualOriginalUtteranceSource").equals(binding.optString("actualOriginalOwnerSource"))&&body.optString("actualOriginalSourcePacketLease").equals(binding.optString("actualSourcePacketLease"))&&body.optString("actualOriginalReviewedVoiceSourceRoot").startsWith("reviewed-elysium-voice:")&&deliveryRoots.length()>=2;
         }
         if(!Boolean.TRUE.equals(body.opt("actualDisplayedInForeground")))return false;
         if("asterion.control.elysium-native-initiative-display/1".equals(body.opt("schema")))return "elysium_actual_native_initiative_displayed".equals(atom.opt("predicate"));

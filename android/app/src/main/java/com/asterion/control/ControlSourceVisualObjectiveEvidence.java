@@ -299,8 +299,8 @@ final class ControlSourceVisualObjectiveEvidence {
             // once; duplicate nested fact bodies are reconstructed only by
             // the native evidence authority after current source review.
             JSONArray transportFacts=projection.getJSONArray("facts");boolean compactAll=transportFacts.length()>0;
-            for(int j=0;j<transportFacts.length();j++){JSONObject f=transportFacts.getJSONObject(j),atom=f.getJSONObject("atom");JSONArray args=atom.getJSONArray("arguments");JSONObject reference=args.length()==2?args.optJSONObject(1):null;
-                if(reference!=null&&reference.has("actualExactOriginalSourceBodyReferenceSha256")){require(reference.length()==1&&hash.equals(reference.optString("actualExactOriginalSourceBodyReferenceSha256"))&&revision.equals(hash)&&root.endsWith(":"+hash)&&f.getString("id").equals(root+":source:fact")&&root.equals(args.optString(0)),"native_visual_compact_body_reference_authority");}
+            for(int j=0;j<transportFacts.length();j++){JSONObject f=transportFacts.getJSONObject(j),atom=f.getJSONObject("atom");JSONArray args=atom.getJSONArray("arguments");JSONObject compactReference=args.length()==2?args.optJSONObject(1):null;
+                if(compactReference!=null&&compactReference.has("actualExactOriginalSourceBodyReferenceSha256")){require(compactReference.length()==1&&hash.equals(compactReference.optString("actualExactOriginalSourceBodyReferenceSha256"))&&revision.equals(hash)&&root.endsWith(":"+hash)&&f.getString("id").equals(root+":source:fact")&&root.equals(args.optString(0)),"native_visual_compact_body_reference_authority");}
                 else compactAll=false;
             }
             long candidateBytes=(long)content.getBytes(StandardCharsets.UTF_8).length*(compactAll?4L:6L);if(candidateBytes>retainedBudget-admittedBytes){retentionDeferred=true;continue;}

@@ -3434,7 +3434,7 @@ public final class ControlCognitionRuntime {
             // closed microphone for an indefinitely unavailable grant.
             // Retain the exact source checkpoint for an explicit later
             // resume; only an actually admitted grant renews automatically.
-            ControlNativeCognition.VolatileAdmission foreground=(grant,bytes,blocker)->{
+            ControlNativeCognition.VolatileAdmission foregroundAdmission=(grant,bytes,blocker)->{
                 if(stop.getAsBoolean())throw new InterruptedException("elysium_visual_dialogue_retired");
                 if(!hostActive.get())return null;updateDeviceHealth();JSONObject decision=tasks.transientRenewal(grant,bytes,blocker);
                 return "renew".equals(decision.optString("state"))?decision.getJSONObject("renewal"):null;
@@ -3451,7 +3451,7 @@ public final class ControlCognitionRuntime {
                 }
                 return computed;
             };
-            result=ControlNativeCognition.runTransient(original,context,exactKernel,stop,model,foreground,resume,progress,competence.catalog());
+            result=ControlNativeCognition.runTransient(original,context,exactKernel,stop,model,foregroundAdmission,resume,progress,competence.catalog());
         }finally{conversationalCancellation.remove();}
         if(stop.getAsBoolean())throw new InterruptedException("elysium_visual_dialogue_retired");
         if("suspended".equals(result.optString("state"))){

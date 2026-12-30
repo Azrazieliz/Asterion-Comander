@@ -1013,7 +1013,12 @@ final class ControlGoalWorkflowSynthesis {
         JSONObject ctx=cognition.reviewedContext(project,conversation);
         JSONObject discourse=ctx==null?null:ctx.optJSONObject("discourse");
         JSONObject skills=discourse==null?null:discourse.optJSONObject("nativeComputationSkillCatalog");
-        if(skills==null)skills=new JSONObject();
+        if(skills==null)skills=new JSONObject();else skills=new JSONObject(skills.toString());
+        // Reopen the current exact project capabilities before passing them
+        // to native research, then revalidate these same pins after execution.
+        JSONObject projectCatalog=ControlProjectCompetence.catalog(ts,store,project,objective,16,2L<<20,call);
+        JSONObject projectCaps=projectCatalog.getJSONObject("capsules");
+        for(var it=projectCaps.keys();it.hasNext();){String name=it.next();if(skills.has(name))throw new SecurityException("Ambiguous retained project competence alias.");skills.put(name,projectCaps.getJSONObject(name));}
         Selected evidence=select(app,ts,store,project,conversation,selectedSources,call,true);
         ResearchOrigins research=researchOrigins(ts,project,selectedResearch);
         JSONObject q=new JSONObject().put("operation","cognition.integration.hybrid_workflow.explanatory_research")
@@ -1039,7 +1044,7 @@ final class ControlGoalWorkflowSynthesis {
         if(currentSkills==null)currentSkills=new JSONObject();else currentSkills=new JSONObject(currentSkills.toString());
         ControlProjectCompetence.validateCatalog(ts,store,project,projectCatalog,call);
         cognition.validateReviewedContextPin(ctx,project,conversation);
-        for(var it=projectCaps.keys();it.hasNext();){String name=it.next();currentSkills.put(name,projectCaps.getJSONObject(name));}
+        for(var it=projectCaps.keys();it.hasNext();){String name=it.next();if(currentSkills.has(name))throw new SecurityException("Ambiguous retained project competence alias during research.");currentSkills.put(name,projectCaps.getJSONObject(name));}
         if(!pin(skills).equals(pin(currentSkills))||!evidence.observations.toString().equals(current.observations.toString())
             ||!evidence.scopes.toString().equals(current.scopes.toString())||!evidence.explanatoryDocuments.toString().equals(current.explanatoryDocuments.toString())||!research.pins.toString().equals(currentResearch.pins.toString())
             ||!Boolean.FALSE.equals(result.opt("externalEffectsAuthorized")))
@@ -1047,7 +1052,13 @@ final class ControlGoalWorkflowSynthesis {
         LinkedHashSet<String> dependencies=new LinkedHashSet<>();
         for(JSONArray source:new JSONArray[]{evidence.evidenceDependencies,research.dependencies})
             for(int i=0;i<source.length();i++)dependencies.add(source.getString(i));
-        return result.put("sourceDependencies",evidence.sourceDependencies).put("hostEvidenceTaskDependencies",new JSONArray(dependencies))
+        JSONArray capsulePins=projectCatalog.getJSONArray("capsulePins");
+        for(int i=0;i<capsulePins.length();i++)dependencies.add(capsulePins.getJSONObject(i).getString("originTaskId"));
+        LinkedHashSet<String> sourceDependencies=new LinkedHashSet<>();
+        for(JSONArray source:new JSONArray[]{evidence.sourceDependencies,projectCatalog.getJSONArray("sourceDependencies")})
+            for(int i=0;i<source.length();i++)sourceDependencies.add(source.getString(i));
+        return result.put("sourceDependencies",new JSONArray(sourceDependencies)).put("hostEvidenceTaskDependencies",new JSONArray(dependencies))
+            .put("actualCurrentRetainedProjectCapabilityPins",capsulePins)
             .put("hostSelectedOriginalSourcesRevalidated",true).put("interventionAuthorized",false);
     }
 
@@ -1375,7 +1386,7 @@ final class ControlGoalWorkflowSynthesis {
         }catch(SecurityException revoked){/* Another independent source may remain live. */}
         LinkedHashSet<String> broadDurableWorkIds=new LinkedHashSet<>(durableWorkIds);
         RelationalExperience relational=reopenRelationalExperience(app,project,conversation,objective,evidence.observations.length()>0,skills,ctx);
-        java.util.TreeMap<String,JSONObject> combined=new java.util.TreeMap<>();for(int i=0;i<reopened.length();i++){JSONObject row=reopened.getJSONObject(i);if(!qualifiedRelationalProgram(row))combined.put(row.getString("witnessDigest"),row);}for(int i=0;i<relational.witnesses.length();i++){JSONObject row=relational.witnesses.getJSONObject(i);combined.put(row.getString("witnessDigest"),row);}reopened=new JSONArray(combined.values());
+        java.util.TreeMap<String,JSONObject> combined=new java.util.TreeMap<>();for(int i=0;i<reopened.length();i++){JSONObject row=reopened.getJSONObject(i);if(!eligibleRelationalMechanism(row))combined.put(row.getString("witnessDigest"),row);}for(int i=0;i<relational.witnesses.length();i++){JSONObject row=relational.witnesses.getJSONObject(i);combined.put(row.getString("witnessDigest"),row);}reopened=new JSONArray(combined.values());
         durableWorkIds.addAll(relational.workIds);durableRoots.addAll(relational.roots);
         JSONObject acceptedMeaning=null;JSONArray retained=discourse==null?null:discourse.optJSONArray("sourceRelationalPrincipleCredibility");
         if(retained!=null)for(int i=retained.length()-1;i>=0;i--){

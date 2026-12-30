@@ -37,6 +37,7 @@ jobs:
           curl --retry 2 -fsSLo annotation.jar 'https://dl.google.com/dl/android/maven2/androidx/annotation/annotation-jvm/1.8.1/annotation-jvm-1.8.1.jar'
           curl --retry 2 -fsSLo kotlin-stdlib.jar 'https://repo.maven.apache.org/maven2/org/jetbrains/kotlin/kotlin-stdlib/2.2.10/kotlin-stdlib-2.2.10.jar'
           curl --retry 2 -fsSLo aapt2-linux.jar 'https://dl.google.com/dl/android/maven2/com/android/tools/build/aapt2/9.4.0-15978811/aapt2-9.4.0-15978811-linux.jar'
+          curl --retry 2 -fsSLo hev.aar 'https://github.com/heiher/hev-socks5-tunnel/releases/download/2.21.0/hev-socks5-tunnel.aar'
       - name: Compile app Java and resources without packaging or invoking an owner signer
         run: python3 scripts/compile_control_android_sources.py --inputs "$RUNNER_TEMP/control-source-inputs" > integrated-source-compile.json
       - uses: actions/upload-artifact@v4
