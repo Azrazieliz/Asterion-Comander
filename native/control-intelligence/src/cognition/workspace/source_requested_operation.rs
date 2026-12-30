@@ -11,6 +11,20 @@ fn value_pin(value:&Value)->Result<String,String>{
 }
 const FAILED_CONTRACT:&str="actualNativeRequestedOperationUnresolvedAcquisition";
 
+/// A terminal exact JSON object/array is original literal source data. Keep
+/// the entire owner request, and acquire its preceding natural-language
+/// meaning separately from the literal payload. Decoding the literal does
+/// not confer action, registration, publication, or connector authority.
+pub(super) fn structured_literal_tail(text:&str)->Option<(usize,Value)>{
+ for (at,ch) in text.char_indices(){
+  if at==0||!matches!(ch,'{'|'['){continue;}
+  let prior=text.get(..at)?;if prior.chars().last().is_none_or(|v|!v.is_whitespace()&&v!=':')||prior.trim().is_empty(){continue;}
+  let raw=text.get(at..)?.trim_end();let Ok(value)=serde_json::from_str::<Value>(raw)else{continue;};
+  if value.is_object()||value.is_array(){return Some((at,value));}
+ }None
+}
+pub(super) fn linguistic_source_text(text:&str)->&str{structured_literal_tail(text).and_then(|(at,_)|text.get(..at)).unwrap_or(text)}
+pub(super) fn structured_literal_receipt(text:&str)->Option<Value>{let(at,value)=structured_literal_tail(text)?;let end=text.trim_end().len();let raw=text.get(at..end)?;Some(json!({"schema":"asterion.control.original-structured-literal-source/1","actualOriginalObjectiveSha256":pin(text),"actualOriginalNaturalLanguageSpan":[0,at],"actualOriginalNaturalLanguageSha256":pin(text.get(..at)?),"actualOriginalLiteralSpan":[at,end],"actualOriginalLiteralSha256":pin(raw),"actualLiteralValueKind":if value.is_object(){"object"}else{"array"},"actualLiteralIsNotAnIndependentNaturalLanguageDirective":true,"externalEffectsAuthorized":false}))}
 pub(super) fn primary_scope(o:&Value,rows:&[Value])->bool{
  let mut current=o;let mut seen=BTreeSet::new();
  loop{
@@ -31,18 +45,21 @@ pub(super) fn language_for_structure(s:&mut Interaction,grant:&Value)->Result<St
  let sha=pin(&s.text);let cached=&s.discourse[LANGUAGE];let memory=grant["memoryBytes"].as_u64().unwrap_or(64<<20);
  if cached["actualOriginalRequestSha256"]==sha&&cached["actualOriginalRequestSource"]==s.source&&
     (cached["actualLanguageEvidenceAcquisitionDeferred"]!=true||cached["actualLanguageEvidenceMemoryGrant"].as_u64().is_some_and(|n|n>=memory/4)){if let Some(language)=cached["actualCandidateSourceLanguage"].as_str(){return Ok(language.to_owned());}}
- let(evidence,deferred)=match control_language_structure::language_id_runtime::identify(&s.text,memory/4){Ok(v)=>(v,false),Err(e)if e.starts_with("E_RESOURCE")=>(Value::Null,true),Err(e)=>return Err(e)};
+ let(evidence,deferred)=match control_language_structure::language_id_runtime::identify(linguistic_source_text(&s.text),memory/4){Ok(v)=>(v,false),Err(e)if e.starts_with("E_RESOURCE")=>(Value::Null,true),Err(e)=>return Err(e)};
  let language=evidence["bestCandidate"].as_str().filter(|v|matches!(*v,"fr"|"de"|"ja")&&evidence["relativeSourceEvidenceQualified"]==true&&evidence["sourceEvidenceQualified"]==true&&!matches!(evidence["sourceCalibrationLengthClass"].as_str(),Some("short"|"very-short"))).unwrap_or("en").to_owned();
  if !s.discourse.is_object(){s.discourse=json!({});}s.discourse[LANGUAGE]=json!({"actualOriginalRequestSha256":sha,"actualOriginalRequestSource":s.source,"actualCandidateSourceLanguage":language,"actualNativeSourceLanguageEvidence":evidence,"actualLanguageEvidenceAcquisitionDeferred":deferred,"actualLanguageEvidenceMemoryGrant":memory/4,"actualOwnerLanguageChoiceInferred":false});Ok(language)
 }
 const PRAGMATIC_PROFILE:&str="native-source-pragmatic-composition/2";
 fn current_pragmatic_profile(contract:&Value)->bool{
  contract["actualSourceDiscourseSegmentationProfile"]=="native-original-sentence-local-contract/2"&&
- contract["actualSourcePragmaticCompositionProfile"]==PRAGMATIC_PROFILE
+ contract["actualSourcePragmaticCompositionProfile"]==PRAGMATIC_PROFILE&&
+ contract["actualSourceAdaptiveAlternativeCoverageProfile"]=="native-source-adaptive-structural-alternatives/1"
 }
 fn reusable_pragmatic_profile(contract:&Value,memory:u64)->bool{
  current_pragmatic_profile(contract)&&(!contract["actualPragmaticDemandAcquisitionDeferred"].is_object()||
-   contract["actualPragmaticDemandAcquisitionGrantBytes"].as_u64().is_some_and(|previous|previous>=memory/2))
+   contract["actualPragmaticDemandAcquisitionGrantBytes"].as_u64().is_some_and(|previous|previous>=memory/2))&&
+   (!contract["structuralAlternativeCoverage"]["unexaminedSourceSpans"].as_array().is_some_and(|v|!v.is_empty())||
+    contract["actualStructuralAlternativeAcquisitionGrantBytes"].as_u64().is_some_and(|previous|previous>=memory))
 }
 fn cached_contract(s:&Interaction,revision:&str,memory:u64)->Option<Value>{
  let previous=&s.discourse[FIELD];let valid=previous["actualOriginalRequestSha256"]==pin(&s.text)&&previous["actualOriginalSource"]==s.source&&previous["actualNativeStructureRevision"]==revision&&value_pin(&previous["actualOriginalRequestContract"]).is_ok_and(|v|previous["actualOriginalRequestContractSha256"]==v);
@@ -85,7 +102,15 @@ pub(super) fn request_contract(s:&mut Interaction,model:&control_language_struct
  // improve it by repeating the same computation. A new source or model,
  // or a greater physical grant, reopens the original acquisition.
  if prior["actualSourcePragmaticCompositionProfile"]==PRAGMATIC_PROFILE&&prior["actualOriginalRequestSha256"]==source_sha&&prior["actualOriginalSource"]==s.source&&prior["actualNativeStructureRevision"]==model.revision&&prior["actualAttemptedMemoryGrant"].as_u64().is_some_and(|n|n>=memory){return Ok(Value::Null);}
- let(contract,gap)=match control_language_structure::discourse::original_request_contract(model,&s.text,memory,c){Ok(v)=>(v,None),Err(e)if e.starts_with("E_CANCELLED")=>return Err(e),Err(e)=>(Value::Null,Some(e))};
+ let(mut contract,gap)=match control_language_structure::discourse::original_request_contract(model,linguistic_source_text(&s.text),memory,c){Ok(v)=>(v,None),Err(e)if e.starts_with("E_CANCELLED")=>return Err(e),Err(e)=>(Value::Null,Some(e))};
+ if contract.is_object(){if let Some(receipt)=structured_literal_receipt(&s.text){
+    // Retain the actual prefix graph identity. The enclosing contract
+    // remains bound to the exact full request and separate typed literal.
+    contract["actualOriginalLinguisticPrefixSha256"]=contract["originalSha256"].clone();
+    contract["originalObjective"]=json!(s.text);contract["originalSha256"]=json!(source_sha);
+    contract["actualOriginalStructuredLiteralSource"]=receipt;
+    contract["actualFullLinguisticScopeNotClaimedByPrefix"]=json!(true);
+ }}
  if contract.is_null(){
     if !s.discourse.is_object(){s.discourse=json!({});}s.discourse[FAILED_CONTRACT]=json!({"actualSourcePragmaticCompositionProfile":PRAGMATIC_PROFILE,"actualOriginalRequestSha256":source_sha,"actualOriginalSource":s.source,"actualNativeStructureRevision":model.revision,"actualAttemptedMemoryGrant":memory,"actualNativeAcquisitionGap":gap,"actualOriginalStructureEstablished":false,"actualRenewableAcquisition":true});return Ok(Value::Null);
  }

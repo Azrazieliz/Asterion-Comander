@@ -1204,16 +1204,16 @@ fn advance_original_read_scope(s:&mut Interaction,grant:&Value,cancel:&AtomicBoo
         // the identical already retained ordinary language parse.
         reject(s,"original-read-alternatives-exhausted",json!({"actualOriginalMeaning":s.meaning,"actualNativeSourceAlternativesExhaustedForCurrentEvidence":true,"externalEffectsAuthorized":false}));return Ok(());
     }
-    let mut request=json!({"model":s.model,"text":s.text,"grant":grant,"compoundComprehension":true});
+    let structured=source_requested_operation::structured_literal_receipt(&s.text);let mut request=json!({"model":s.model,"text":source_requested_operation::linguistic_source_text(&s.text),"grant":grant,"compoundComprehension":true});
     if s.language!="auto"{request["language"]=json!(s.language);}
     if objective_executive::common_source_parse_attempted(s)&&matches!(s.language.as_str(),"auto"|"en"){request["editorialReplay"]=json!(true);}
     if let Some(cp)=&s.pending{request["checkpoint"]=cp.clone();}else if let Some(cp)=objective_executive::take_common_source_parse_checkpoint(s){request["checkpoint"]=cp;}
-    let cached=if request.get("checkpoint").is_none(){objective_executive::take_common_parse(s)}else{None};let reused=cached.is_some();let result=if let Some(value)=cached{value}else{language::parse(&request,cancel)?};let terminal=result["state"]!="suspended";
+    let cached=if request.get("checkpoint").is_none(){objective_executive::take_common_parse(s)}else{None};let reused=cached.is_some();let mut result=if let Some(value)=cached{value}else{language::parse(&request,cancel)?};if let Some(receipt)=&structured{result["actualOriginalStructuredLiteralSource"]=receipt.clone();result["actualFullLinguisticScopeNotClaimedByPrefix"]=json!(true);}let terminal=result["state"]!="suspended";
     experience(s,"language.parse-original-read-scope",if reused{0}else{result["progress"]["grantWork"].as_u64().unwrap_or(0)},terminal.then_some(result["state"]=="understood"),Value::Null);
     s.interpretations=result["interpretations"].clone();
     if !terminal{s.pending=Some(result["checkpoint"].clone());s.blocker=json!({"kind":result["suspension"],"detail":result["verificationDiagnostic"],"policyBoundary":result["policyBoundary"]});return Ok(());}
     s.pending=None;
-    if result["state"]=="understood"&&result["interpretations"].as_array().is_some_and(|r|r.len()==1)&&compound::is_read_only(&result["interpretations"][0]["meaning"]){
+    if structured.is_none()&&result["state"]=="understood"&&result["interpretations"].as_array().is_some_and(|r|r.len()==1)&&compound::is_read_only(&result["interpretations"][0]["meaning"]){
         s.meaning=result["interpretations"][0]["meaning"].clone();s.phase="interpret".into();s.blocker=Value::Null;objective_executive::selected(s,"shared-native-query-meaning");return Ok(());
     }
     // A structural/context hypothesis may recover an unfamiliar query;
@@ -1279,11 +1279,11 @@ fn step(s:&mut Interaction,grant:&Value,time:Option<i64>,cancel:&AtomicBool)->Re
             // structural contract and their existing reviewed evidence.
             if objective_executive::should_common_parse(s){
                 objective_executive::common_parse_started(s);
-                let mut request=json!({"model":s.model,"text":s.text,"grant":grant,"compoundComprehension":true});
+                let structured=source_requested_operation::structured_literal_receipt(&s.text);let mut request=json!({"model":s.model,"text":source_requested_operation::linguistic_source_text(&s.text),"grant":grant,"compoundComprehension":true});
                 if s.language!="auto"{request["language"]=json!(s.language);}
                 if matches!(s.language.as_str(),"en"|"auto"){request["editorialReplay"]=json!(true);}
                 if let Some(cp)=&s.pending{request["checkpoint"]=cp.clone();}
-                let result=language::parse(&request,cancel)?;let terminal=result["state"]!="suspended";
+                let mut result=language::parse(&request,cancel)?;if let Some(receipt)=&structured{result["actualOriginalStructuredLiteralSource"]=receipt.clone();result["actualFullLinguisticScopeNotClaimedByPrefix"]=json!(true);}let terminal=result["state"]!="suspended";
                 experience(s,"language.parse",result["progress"]["grantWork"].as_u64().unwrap_or(0),terminal.then_some(matches!(result["state"].as_str(),Some("understood"|"compound-understood"))),Value::Null);
                 s.interpretations=result["interpretations"].clone();
                 if !terminal{s.pending=Some(result["checkpoint"].clone());s.blocker=json!({"kind":result["suspension"],"detail":result["verificationDiagnostic"],"policyBoundary":result["policyBoundary"]});return Ok(());}
@@ -1294,10 +1294,10 @@ fn step(s:&mut Interaction,grant:&Value,time:Option<i64>,cancel:&AtomicBool)->Re
                 let available=grant["work"].as_u64().unwrap_or(0).saturating_sub(s.total_work.saturating_sub(parse_before));
                 if available>0&&source_activity_lifecycle_context::needs_original_contract(s,&result){let mut source_grant=grant.clone();source_grant["work"]=json!(available);objective_executive::prepare(s,&source_grant,cancel)?;}
                 let competing_source_proof=source_activity_lifecycle_context::available(s);
-                if !competing_source_proof&&result["state"]=="compound-understood"&&result["compoundInterpretation"]["complete"]==true&&result["compoundInterpretation"]["fullyUnderstood"]==true{
+                if structured.is_none()&&!competing_source_proof&&result["state"]=="compound-understood"&&result["compoundInterpretation"]["complete"]==true&&result["compoundInterpretation"]["fullyUnderstood"]==true{
                     objective_executive::finish_common_parse(s);objective_executive::selected(s,"ordinary-native-compound-meaning");compound::begin(s,&result)?;return Ok(());
                 }
-                if !competing_source_proof&&result["state"]=="understood"&&result["interpretations"].as_array().is_some_and(|r|r.len()==1&&r[0]["surfaceReplayed"]==true&&compound::is_read_only(&r[0]["meaning"])){
+                if structured.is_none()&&!competing_source_proof&&result["state"]=="understood"&&result["interpretations"].as_array().is_some_and(|r|r.len()==1&&r[0]["surfaceReplayed"]==true&&compound::is_read_only(&r[0]["meaning"])){
                     let interpretation=&result["interpretations"][0];let tree=&interpretation["tree"];
                     let language=tree["nodes"].as_array().and_then(|nodes|nodes.iter().find(|node|node["id"]==tree["root"])).and_then(|node|node["features"]["language"].as_str());
                     if s.language!="auto"||language.is_some(){if s.language=="auto"{s.language=language.unwrap().into();}
@@ -1310,6 +1310,11 @@ fn step(s:&mut Interaction,grant:&Value,time:Option<i64>,cancel:&AtomicBool)->Re
             }
             let mut remainder=grant.clone();let left=grant["work"].as_u64().unwrap_or(0).saturating_sub(s.total_work.saturating_sub(parse_before));if left==0{return Ok(());}remainder["work"]=json!(left);let grant=&remainder;
             objective_executive::prepare(s,grant,cancel)?;
+            // An exact typed literal invocation and retained competence are
+            // common source-agenda evidence, before unrelated prose
+            // continuation hypotheses. The selected pure capsule still
+            // uses the same native objective/qualification path.
+            if s.pending.is_none()&&native_skill_dialogue::has_structured_native_computation(s)&&source_agenda::run(s,grant,cancel)?{return Ok(());}
             if s.pending.is_none()&&dialogue::scoped_correction_choice_first(s,grant,cancel)?{objective_executive::selected(s,"dialogue::scoped_correction_choice_first");return Ok(());}
             if s.pending.is_none()&&dialogue::contextual_template_resume(s,grant,cancel)?{objective_executive::selected(s,"dialogue::contextual_template_resume");return Ok(());}
             if s.pending.is_none()&&dialogue::contextual_template_choose(s)?{objective_executive::selected(s,"dialogue::contextual_template_choose");return Ok(());}

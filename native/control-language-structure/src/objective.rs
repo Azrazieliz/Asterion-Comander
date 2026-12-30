@@ -208,10 +208,34 @@ fn compact_conceptual_profiles(concept:&Value,original:&str)->Vec<Value>{
        "actualSourceStructureRevision":concept["sourceStructureRevision"],"actualRoleOrEntityIdentityNotEstablished":true,"externalEffectsAuthorized":false}))
  }).collect()
 }
-fn structural_alternatives(model:&StructureModel,original:&str,graph:&Value,contract:&mut Value,memory:u64,c:&AtomicBool)->Result<()>{
+/// Reopen an unbound categorical source candidate when independently
+/// acquired lexical source evidence supports a verb, while the primary
+/// nonverbal classification has no corresponding source sense. Only
+/// original predicate-position structural candidates are inspected; this
+/// neither prescribes their dependency role nor overrides model scores.
+fn lexical_predicate_frontier(model:&StructureModel,original:&str,tokens:&[Value],start:usize,end:usize,primary:&[Value],english:&mut crate::lexical_knowledge::Bank,foreign:&mut crate::interlingual_bank::Bank,c:&AtomicBool)->Result<(BTreeMap<[usize;2],BTreeSet<String>>,Vec<Value>)>{
+ let mut out=BTreeMap::new();let mut receipts=vec![];
+ for (i,t) in tokens.iter().enumerate(){
+  cancelled(c)?;let Some(a)=t["originalSpan"][0].as_u64().map(|v|v as usize)else{continue;};let Some(z)=t["originalSpan"][1].as_u64().map(|v|v as usize)else{continue;};
+  if a<start||z>end||a>=z||primary.iter().any(|r|r["predicateSpan"]==t["originalSpan"]&&t["partOfSpeech"]=="VERB"){continue;}
+  let part=match t["partOfSpeech"].as_str(){Some("ADJ")=>"a",Some("NOUN")=>"n",_=>continue};
+  let boundary=i>0&&tokens[i-1]["originalSpan"][0].as_u64().is_some_and(|p|p as usize>=start)&&matches!(tokens[i-1]["partOfSpeech"].as_str(),Some("PUNCT"|"CCONJ"));
+  if !boundary&&t["dependentRole"]!="root"{continue;}
+  let Some(raw)=original.get(a..z).filter(|v|Some(*v)==t["originalText"].as_str())else{continue;};
+  let mut forms=BTreeSet::from([raw.to_lowercase()]);if let Some(space)=&model.semantic{forms.extend(space.lemmas(raw));}
+  let mut current=BTreeSet::new();let mut verbs=BTreeSet::new();let mut witnessed=vec![];let mut source_complete=true;
+  for form in forms{for (pos,into) in [(part,&mut current),("v",&mut verbs)]{
+   let found=if model.language=="en"{english.original_candidates(&form,pos,c).map(|v|v.into_keys().collect::<BTreeSet<_>>())}else{foreign.english_senses(&model.language,&form,Some(pos),c).map(|v|v.iter().filter_map(|r|r["englishSourceSynset"].as_str().map(str::to_owned)).collect::<BTreeSet<_>>())};
+   match found{Ok(ids)=>{if !ids.is_empty(){witnessed.push(json!({"actualOriginalLexicalForm":form,"actualLexicalPartOfSpeech":pos,"actualOriginalSourceConceptIds":ids}));}into.extend(ids)},Err(e)if e.starts_with("E_CANCELLED")=>return Err(e),Err(_)=>source_complete=false}
+  }}
+  if source_complete&&current.is_empty()&&!verbs.is_empty(){out.entry([a-start,z-start]).or_insert_with(BTreeSet::new).insert("VERB".into());receipts.push(json!({"actualOriginalToken":t,"actualOriginalSourceSpan":[a,z],"actualPrimaryPartOfSpeechCandidate":part,"actualOriginalLexicalVerbConceptIds":verbs,"actualSourceLexicalWitnesses":witnessed,"actualSourceLexicalCategoryNotFinalMeaning":true,"actualOriginalSpeechForceNotEstablished":true}));}
+ }
+ Ok((out,receipts))
+}
+pub(crate) fn structural_alternatives(model:&StructureModel,original:&str,graph:&Value,contract:&mut Value,memory:u64,selected:Option<&BTreeSet<[usize;2]>>,c:&AtomicBool)->Result<()>{
  let segments=graph["sentenceSegments"].as_array().map(|rows|rows.iter().filter(|r|r["tokenCount"].as_u64().unwrap_or(0)>0).filter_map(|r|Some((r["byteSpan"][0].as_u64()?as usize,r["byteSpan"][1].as_u64()?as usize,r["tokenCount"].as_u64()?as usize))).collect::<Vec<_>>()).unwrap_or_else(||vec![(0,original.len(),graph["tokens"].as_array().map(Vec::len).unwrap_or(0))]);
- let base=contract["candidateObligations"].as_array().cloned().unwrap_or_default();let original_tokens=contract["sourceTokens"].as_array().cloned().unwrap_or_default();let mut alternatives=vec![];let mut potential=BTreeMap::<String,Value>::new();let mut unexamined=vec![];let mut seen_obligations=BTreeSet::<String>::new();let mut examined=0usize;let mut lexical_profiles=BTreeMap::<String,Value>::new();let mut retained_extent=0u64;
- for (start,end,count) in segments{cancelled(c)?;if count<2{continue;}
+ let base=contract["candidateObligations"].as_array().cloned().unwrap_or_default();let original_tokens=contract["sourceTokens"].as_array().cloned().unwrap_or_default();let mut alternatives=vec![];let mut potential=BTreeMap::<String,Value>::new();let mut unexamined=vec![];let mut seen_obligations=BTreeSet::<String>::new();let mut examined=0usize;let mut deferred_priority=vec![];let mut lexical_profiles=BTreeMap::<String,Value>::new();let mut retained_extent=0u64;let mut lexical_category_evidence=vec![];let mut english=crate::lexical_knowledge::Bank::new(memory/4);let mut foreign=crate::interlingual_bank::Bank::new(if model.language=="en"{0}else{memory/4});
+ for (start,end,count) in segments{cancelled(c)?;if count<2{continue;}if selected.is_some_and(|spans|!spans.contains(&[start,end])){deferred_priority.push([start,end]);continue;}
   let available=(memory/2).saturating_sub(retained_extent);
   let required=(count as u64).saturating_mul(2048).saturating_add((end.saturating_sub(start) as u64).saturating_mul(64));
   if available<required{unexamined.push(json!({"sourceSpan":[start,end],"reason":"physical alternative structure memory grant","minimumEstimatedWorkingBytes":required,"retainedAlternativeBytes":retained_extent,"actualOriginalMeaningNotDiscarded":true}));continue;}
@@ -220,7 +244,15 @@ fn structural_alternatives(model:&StructureModel,original:&str,graph:&Value,cont
   // physical grant. Scope length and number of preceding sentences no
   // longer form permanent capability ceilings.
   let beam:usize=if available>=required.saturating_mul(4){4}else if available>=required.saturating_mul(2){2}else{1};
-  let lattice=match crate::joint_structure::analyze_hypotheses_with_concepts(model,text,beam,beam.saturating_add(2),available,c){Ok(v)=>v,Err(e)if e.starts_with("E_CANCELLED")=>return Err(e),Err(e)=>{unexamined.push(json!({"sourceSpan":[start,end],"reason":e}));continue;}};
+  let (frontier,lexical_evidence)=lexical_predicate_frontier(model,original,&original_tokens,start,end,&base,&mut english,&mut foreign,c)?;
+  lexical_category_evidence.extend(lexical_evidence);
+  let extra=frontier.values().map(BTreeSet::len).sum::<usize>();
+  // Common syntax acquisition only computes alternate dependency graphs
+  // and the exact lexical category evidence needed to reopen them. The
+  // deeper objective learner still requests full conceptual projection;
+  // ordinary specialists acquire only the semantic domains they consume.
+  let acquired=if frontier.is_empty(){if selected.is_some(){crate::joint_structure::analyze_original_syntax_alternatives(model,text,beam,beam.saturating_add(2),available,c)}else{crate::joint_structure::analyze_hypotheses_with_concepts(model,text,beam,beam.saturating_add(2),available,c)}}else{crate::joint_structure::analyze_hypotheses_with_lexical_frontier(model,text,beam,beam.saturating_add(2).saturating_add(extra),available,&frontier,selected.is_none(),c)};
+  let lattice=match acquired{Ok(v)=>v,Err(e)if e.starts_with("E_CANCELLED")=>return Err(e),Err(e)=>{unexamined.push(json!({"sourceSpan":[start,end],"reason":e}));continue;}};
   for hypothesis in lattice["hypotheses"].as_array().into_iter().flatten(){cancelled(c)?;let local_graph=&hypothesis["graph"];let Ok(local)=source_contract_from_graph(model,text,local_graph,&Value::Null)else{continue;};let mut concept=hypothesis["conceptualRoleHypotheses"].clone();shift_alternative_spans(&mut concept,start as u64);
   for profile in compact_conceptual_profiles(&concept,original){let key=profile.to_string();if lexical_profiles.contains_key(&key){continue;}let extent=(key.len() as u64).saturating_mul(6).saturating_add(256);if retained_extent.saturating_add(extent)>memory/2{unexamined.push(json!({"sourceSpan":[start,end],"reason":"retained conceptual source profile memory grant","actualOriginalMeaningNotDiscarded":true}));break;}retained_extent=retained_extent.saturating_add(extent);lexical_profiles.insert(key,profile);}
   let mut obligations=vec![];for original_obligation in local["candidateObligations"].as_array().into_iter().flatten(){let mut o=original_obligation.clone();shift_alternative_spans(&mut o,start as u64);let span=o["predicateSpan"].clone();let local_token=local["sourceTokens"].as_array().into_iter().flatten().find(|t|t["tokenId"]==original_obligation["clauseId"]);let pos=local_token.and_then(|t|t["partOfSpeech"].as_str()).unwrap_or("");let source_id=original_tokens.iter().find(|t|t["originalSpan"]==span).map(|t|t["tokenId"].clone()).unwrap_or(Value::Null);let base_obligation=base.iter().find(|b|b["predicateSpan"]==span);let primary_pos=original_tokens.iter().find(|t|t["originalSpan"]==span).and_then(|t|t["partOfSpeech"].as_str()).unwrap_or("");let action_candidate=matches!(pos,"VERB"|"AUX")||o["directiveMorphology"]==true;
@@ -237,14 +269,14 @@ fn structural_alternatives(model:&StructureModel,original:&str,graph:&Value,cont
       let extent=serde_json::to_vec(&alternative).map_err(|e|e.to_string())?.len()as u64*4+256;
       if retained_extent.saturating_add(extent)<=memory/2{retained_extent=retained_extent.saturating_add(extent);alternatives.push(alternative);}else{unexamined.push(json!({"sourceSpan":[start,end],"reason":"retained competing structural hypothesis memory grant","actualOriginalMeaningNotDiscarded":true}));}}}
  }
- contract["actualOriginalScopedConceptualRoleProfiles"]=json!(lexical_profiles.into_values().collect::<Vec<_>>());contract["alternativeStructuralReadings"]=json!(alternatives);contract["unresolvedPotentialObligations"]=json!(potential.into_values().collect::<Vec<_>>());contract["structuralAlternativeCoverage"]=json!({"examinedSentenceCount":examined,"unexaminedSourceSpans":unexamined,"primaryTokensNotSilentlyRetagged":true,"scopeAmbiguityPreserved":true,"conceptualIdentityRequiresOriginalLexicalEvidence":true});Ok(())
+ contract["actualOriginalScopedConceptualRoleProfiles"]=json!(lexical_profiles.into_values().collect::<Vec<_>>());contract["actualAlternativeConceptualProjectionDeferredToRelevantMechanism"]=json!(selected.is_some());contract["alternativeStructuralReadings"]=json!(alternatives);contract["unresolvedPotentialObligations"]=json!(potential.into_values().collect::<Vec<_>>());contract["actualOriginalLexicallyGroundedCompetingCategoryEvidence"]=json!(lexical_category_evidence);contract["actualSourceAdaptiveAlternativeCoverageProfile"]=json!("native-source-adaptive-structural-alternatives/1");contract["actualStructuralAlternativeAcquisitionGrantBytes"]=json!(memory);contract["structuralAlternativeCoverage"]=json!({"examinedSentenceCount":examined,"unexaminedSourceSpans":unexamined,"originalLowerPrioritySourceSpansNotExpanded":deferred_priority,"actualAllSourceSpansRequested":selected.is_none(),"primaryTokensNotSilentlyRetagged":true,"scopeAmbiguityPreserved":true,"conceptualIdentityRequiresOriginalLexicalEvidence":true});Ok(())
 }
 
 /// Direct reusable obligation extraction for independent objective review.
 pub fn source_contract(model:&StructureModel,semantic:Option<&SemanticGraphModel>,boundary:Option<&BoundaryModel>,original:&str,memory:u64,c:&AtomicBool)->Result<Value>{
     let graph=analyze_text(model,boundary,original,memory,c)?;
     let semantics=annotate(model,semantic,original,&graph,memory,c)?;
-    let parsed=clauses(&graph,&semantics)?;let mut contract=obligation_contract(model,original,&graph,&semantics,&parsed);structural_alternatives(model,original,&graph,&mut contract,memory,c)?;contract["actualOriginalScopedQuantityCandidates"]=crate::source_quantification::acquire(&contract,original,&model.language);
+    let parsed=clauses(&graph,&semantics)?;let mut contract=obligation_contract(model,original,&graph,&semantics,&parsed);structural_alternatives(model,original,&graph,&mut contract,memory,None,c)?;contract["actualOriginalScopedQuantityCandidates"]=crate::source_quantification::acquire(&contract,original,&model.language);
     discourse::enrich_original_request_scope(model,&graph,original,&mut contract,memory,c)?;
     Ok(contract)
 }
@@ -267,7 +299,7 @@ pub fn formulate_with_semantic(model:&StructureModel,semantic:Option<&SemanticGr
 pub fn formulate_document(model:&StructureModel,semantic:Option<&SemanticGraphModel>,boundary:Option<&BoundaryModel>,original:&str,catalog:&[Value],memory:u64,c:&AtomicBool)->Result<Value>{
     let graph=analyze_text(model,boundary,original,memory,c)?;let semantics=annotate(model,semantic,original,&graph,memory,c)?;let parsed=clauses(&graph,&semantics)?;
     if parsed.is_empty(){return Err("E_OBJECTIVE: no clause structure".into());}
-    let mut source_contract=obligation_contract(model,original,&graph,&semantics,&parsed);structural_alternatives(model,original,&graph,&mut source_contract,memory,c)?;
+    let mut source_contract=obligation_contract(model,original,&graph,&semantics,&parsed);structural_alternatives(model,original,&graph,&mut source_contract,memory,None,c)?;
     discourse::enrich_original_request_scope(model,&graph,original,&mut source_contract,memory,c)?;
     let mut ids=BTreeSet::new();let mut descriptors=vec![];
     for row in catalog{cancelled(c)?;let id=row["id"].as_str().ok_or("E_OBJECTIVE: registered capability identity")?;if !ids.insert(id){return Err("E_OBJECTIVE: duplicate capability identity".into());}descriptors.push(descriptor(model,semantic,boundary,row,memory,c)?);}

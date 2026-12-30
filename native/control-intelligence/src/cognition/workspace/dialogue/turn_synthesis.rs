@@ -49,6 +49,54 @@ fn sense_roles(model:&control_language_structure::StructureModel,n:&Value,bank:&
  }
  Ok(result)
 }
+/// A conceptual question's semantic operator can be an original nominal
+/// complement rather than the dependency root. Bind the actual operator's
+/// lexical concept and independently scoped nominal arguments. The
+/// interrogative/coplanar matrix is speech force, not a subject to compare.
+fn nominal_operator_intents(s:&Interaction,model:&control_language_structure::StructureModel,graph:&Value,contract:Option<&Value>,bank:&mut control_language_structure::lexical_knowledge::Bank,dictionary:&mut control_language_structure::interlingual_bank::Bank,c:&AtomicBool)->Result<Vec<Value>,String>{
+ let Some(nodes)=graph["tokens"].as_array()else{return Ok(vec![]);};
+ let Some(matrix)=nodes.iter().find(|n|n["head"]==0)else{return Ok(vec![]);};let Some(mid)=id(matrix)else{return Ok(vec![]);};
+ let wh=nodes.iter().filter(|n|interrogative(n)).filter_map(id).collect::<BTreeSet<_>>();
+ let question=s.text.trim_end().ends_with(['?','？'])||!wh.is_empty();
+ let copular=children(nodes,mid).any(|n|rel(n)=="cop")||model.language=="en"&&grammar_forms(model,matrix).contains("be");
+ if !question||!copular{return Ok(vec![]);}
+ let mut operators=vec![];if matches!(pos(matrix),"NOUN"|"ADJ")&&!wh.contains(&mid){operators.push(matrix);}
+ if wh.contains(&mid)||matches!(pos(matrix),"PRON"|"AUX"|"VERB"){operators.extend(children(nodes,mid).filter(|n|matches!(pos(n),"NOUN"|"ADJ")&&matches!(rel(n),"nsubj"|"obj"|"obl"|"nmod"|"xcomp"|"ccomp")));}
+ let mut answers=vec![];for op in operators{
+  let Some(oid)=id(op)else{continue;};let roles=sense_roles(model,op,bank,dictionary,c)?;
+  for kind in ["comparison","definition","classification"]{
+   let Some(lexical)=roles.get(kind)else{continue;};
+   let mut arg_heads=children(nodes,oid).filter(|n|matches!(pos(n),"NOUN"|"PROPN"|"ADJ")&&matches!(rel(n),"nmod"|"obl"|"obj"|"nsubj")&&!wh.contains(&id(n).unwrap_or(0))).filter_map(id).collect::<Vec<_>>();
+   // Original coordination can attach to the operator rather than to its
+   // first nominal argument. Keep such a conjunct as a candidate argument
+   // only when it has its own source conjunction and is not another acquired
+   // conceptual operator. Do not equate distinct coordinated meanings.
+   if !arg_heads.is_empty(){for n in children(nodes,oid).filter(|n|rel(n)=="conj"&&matches!(pos(n),"NOUN"|"PROPN"|"ADJ")){
+    let Some(i)=id(n)else{continue;};if !children(nodes,i).any(|x|rel(x)=="cc")||wh.contains(&i){continue;}
+    let kinds=sense_roles(model,n,bank,dictionary,c)?;if ["comparison","classification","definition"].iter().any(|k|kinds.contains_key(*k)){continue;}arg_heads.push(i);
+   }}
+   let excluded=children(nodes,oid).filter(|n|arg_heads.contains(&id(n).unwrap_or(0))||matches!(rel(n),"cop"|"aux"|"punct"|"advmod")||wh.contains(&id(n).unwrap_or(0))).filter_map(id).collect::<BTreeSet<_>>();
+   let Some(operator)=source_span(nodes,oid,&s.text,&excluded)else{continue;};
+   let mut covered=BTreeSet::from([mid,oid]);covered.extend(operator["tokenIds"].as_array().into_iter().flatten().filter_map(Value::as_u64));covered.extend(wh.iter().copied());
+   let mut terms=vec![];let mut term_ids=BTreeSet::new();
+   for target in &arg_heads{
+    if !term_ids.insert(*target){continue;}
+    let conjuncts=children(nodes,*target).filter(|n|rel(n)=="conj"&&matches!(pos(n),"NOUN"|"PROPN"|"ADJ")).filter_map(id).collect::<BTreeSet<_>>();
+    let target_markers=children(nodes,*target).filter(|n|rel(n)=="cc").filter_map(id).collect::<BTreeSet<_>>();let base_exclusions=conjuncts.union(&target_markers).copied().collect::<BTreeSet<_>>();
+    if let Some(term)=source_span(nodes,*target,&s.text,&base_exclusions){covered.extend(target_markers);covered.extend(term["tokenIds"].as_array().into_iter().flatten().filter_map(Value::as_u64));terms.push(term);}
+    for ci in conjuncts{if !term_ids.insert(ci){continue;}let markers=children(nodes,ci).filter(|n|rel(n)=="cc").filter_map(id).collect::<BTreeSet<_>>();if let Some(term)=source_span(nodes,ci,&s.text,&markers){covered.extend(markers);covered.extend(term["tokenIds"].as_array().into_iter().flatten().filter_map(Value::as_u64));terms.push(term);}}
+   }
+   terms.sort_by_key(|r|r["sourceSpan"][0].as_u64().unwrap_or(u64::MAX));
+   if terms.len()<if kind=="comparison"{2}else{1}{continue;}
+   for n in nodes{if pos(n)=="PUNCT"||n["head"].as_u64().is_some_and(|h|h==mid||h==oid)&&matches!(rel(n),"cop"|"aux"){if let Some(i)=id(n){covered.insert(i);}}}
+   let unrepresented=nodes.iter().filter(|n|id(n).is_none_or(|i|!covered.contains(&i))).map(|n|json!({"originalText":word(n),"sourceSpan":n["byteSpan"],"sourceRole":n["relation"],"partOfSpeech":pos(n)})).collect::<Vec<_>>();
+   if unrepresented.iter().any(|r|matches!(r["partOfSpeech"].as_str(),Some("VERB"|"AUX"))){continue;}
+   let original=contract.cloned().unwrap_or_else(||control_language_structure::objective::source_contract_from_graph(model,&s.text,graph,&Value::Null).unwrap_or(Value::Null));
+   answers.push(json!({"kind":kind,"actualOriginalConceptualLanguage":model.language,"terms":terms,"sourceIntentWitness":{(kind):lexical},"actualSourceLexicalNominalOperator":operator,"actualOriginalMatrixSpeechForceDistinctFromOperator":true,"originalDependencyGraph":graph,"unrepresentedScope":unrepresented,"completeSourceCoverage":unrepresented.is_empty(),"originalSourceObligationContract":original}));
+  }
+ }
+ Ok(answers)
+}
 fn query_intent(s:&Interaction,model:&control_language_structure::StructureModel,graph:&Value,bank:&mut control_language_structure::lexical_knowledge::Bank,dictionary:&mut control_language_structure::interlingual_bank::Bank,cancel:&AtomicBool)->Result<Option<Value>,String>{
  let Some(nodes)=graph["tokens"].as_array()else{return Ok(None);};let Some(root)=nodes.iter().find(|n|n["head"]==0)else{return Ok(None);};let Some(rid)=id(root)else{return Ok(None);};
  let mut kinds=sense_roles(model,root,bank,dictionary,cancel)?;let mut wh=BTreeSet::new();for n in nodes.iter().filter(|n|interrogative(n)){if let Some(i)=id(n){wh.insert(i);}}
@@ -90,10 +138,28 @@ pub(super) fn conceptual(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Re
  let english_only=languages.iter().all(|l|l=="en");let mut bank=control_language_structure::lexical_knowledge::Bank::new(if english_only{memory/2}else{memory/4});let mut dictionary=control_language_structure::interlingual_bank::Bank::new(if english_only{0}else{memory/2});
  let mut readings=BTreeMap::new();for language in languages.iter().filter(|l|matches!(l.as_str(),"en"|"fr"|"de"|"ja")){
   let pack=if language=="en"{None}else{control_language_structure::multilingual_pack::get(language,memory/2)?};let model=if let Some(pack)=pack{&pack.model}else if language=="en"{match control_language_structure::embedded::model(memory/2){Ok(m)=>m,Err(e)if e.starts_with("E_RESOURCE")=>continue,Err(e)=>return Err(e)}}else{continue;};
+  let mut exact_nominal=false;
+  if let Some(contract)=super::super::source_requested_operation::cached_current_contract(s).filter(|v|v["sourceStructureRevision"]==model.revision&&v["actualOriginalRequestSentenceSegments"].as_array().is_some_and(|a|a.len()==1)){
+   let tokens=contract["sourceTokens"].as_array().into_iter().flatten().map(|t|json!({"id":t["tokenId"],"head":t["predictedParent"],"relation":t["dependentRole"],"partOfSpeech":t["partOfSpeech"],"tag":t["observedStructuralTag"],"surface":t["originalText"],"byteSpan":t["originalSpan"]})).collect::<Vec<_>>();
+   let original=json!({"tokens":tokens,"actualExactSharedSourceContractTokenProjection":true,"actualOriginalSource":s.source,"actualStructureRevision":model.revision});
+   for intent in nominal_operator_intents(s,model,&original,Some(contract),&mut bank,&mut dictionary,cancel)?{if intent["completeSourceCoverage"]==true{
+    let key=json!([language,intent["kind"],intent["terms"].as_array().into_iter().flatten().map(|r|&r["sourceSpan"]).collect::<Vec<_>>()]).to_string();readings.entry(key).or_insert((language.clone(),intent));exact_nominal=true;
+   }}
+  }
+  if exact_nominal{continue;}
   let graph=control_language_structure::analyze(model,&s.text,memory/2,cancel)?;let lattice=control_language_structure::joint_structure::analyze_hypotheses(model,&s.text,width,width,memory/4,cancel)?;
-  for original in std::iter::once(&graph).chain(lattice["hypotheses"].as_array().into_iter().flatten().map(|r|&r["graph"])){if let Some(intent)=query_intent(s,model,original,&mut bank,&mut dictionary,cancel)?{let key=json!([language,intent["kind"],intent["terms"].as_array().into_iter().flatten().map(|r|&r["sourceSpan"]).collect::<Vec<_>>()]).to_string();readings.entry(key).or_insert((language.clone(),intent));}}
+  for original in std::iter::once(&graph).chain(lattice["hypotheses"].as_array().into_iter().flatten().map(|r|&r["graph"])){
+   for intent in nominal_operator_intents(s,model,original,None,&mut bank,&mut dictionary,cancel)?.into_iter().chain(query_intent(s,model,original,&mut bank,&mut dictionary,cancel)?.into_iter()){
+    let key=json!([language,intent["kind"],intent["terms"].as_array().into_iter().flatten().map(|r|&r["sourceSpan"]).collect::<Vec<_>>()]).to_string();readings.entry(key).or_insert((language.clone(),intent));
+   }
+  }
  }
- if readings.len()!=1{return Ok(false);}let(language,intent)=readings.into_values().next().unwrap();let pack=if language=="en"{None}else{control_language_structure::multilingual_pack::get(&language,memory/2)?};let model=if let Some(pack)=pack{&pack.model}else{control_language_structure::embedded::model(memory/2)?};
+ // An exact independently scoped lexical operator and its fully
+ // covered arguments supersede a weaker generic copular definition only
+ // when the original operator roles are unique. Preserve competing readings
+ // as evidence; contradictory complete lexical readings stay unresolved.
+ let strongest=readings.values().filter(|(_,r)|r["completeSourceCoverage"]==true&&r["actualSourceLexicalNominalOperator"].is_object()).map(|r|r.clone()).collect::<Vec<_>>();
+ let(language,intent)=if strongest.len()==1{let(language,mut intent)=strongest.into_iter().next().unwrap();intent["actualCompetingOriginalConceptualIntentCandidates"]=json!(readings.values().filter(|(l,r)|*l!=language||r["kind"]!=intent["kind"]||r["terms"]!=intent["terms"]).map(|(l,r)|json!({"language":l,"kind":r["kind"],"terms":r["terms"],"completeSourceCoverage":r["completeSourceCoverage"]})).collect::<Vec<_>>());(language,intent)}else if strongest.is_empty()&&readings.len()==1{readings.into_values().next().unwrap()}else{return Ok(false);};let pack=if language=="en"{None}else{control_language_structure::multilingual_pack::get(&language,memory/2)?};let model=if let Some(pack)=pack{&pack.model}else{control_language_structure::embedded::model(memory/2)?};
  conceptual_inventory::answer(s,intent,model,&mut bank,&mut dictionary,grant,cancel)
 }
 /// Explore the concept interpretation of this exact original source

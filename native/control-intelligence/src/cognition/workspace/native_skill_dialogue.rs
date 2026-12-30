@@ -98,6 +98,20 @@ fn retained_observations(s:&Interaction)->Result<Vec<Value>,String>{
  if !s.knowledge.bases.iter().any(|f|f.epistemic==Epistemic::Observed&&f.valid.contains(s.time)&&f.sources.iter().any(|src|src==root)&&f.atom.arguments.first().and_then(Value::as_str)==Some(id)&&f.atom.predicate.starts_with("tool_observed_")){return Ok(vec![]);}
  Ok(vec![json!({"receipt":receipt,"sourceRoot":root})])
 }
+/// An existing native capsule is a pure execution candidate in the common
+/// source agenda. Only exact structured input and an actual retained capsule
+/// admit this route; the existing run() validates the capsule and its input.
+pub(super) fn has_structured_native_computation(s:&Interaction)->bool{
+ if super::source_requested_operation::structured_literal_tail(&s.text).is_none(){return false;}
+ let lower=s.text.trim().to_ascii_lowercase();
+ let Some(rest)=lower.strip_prefix("run native skill ").or_else(||lower.strip_prefix("execute native skill ")).or_else(||lower.strip_prefix("run computation skill "))else{return false;};
+ let Some((name,_))=rest.split_once(" with ")else{return false;};
+ definition(s,name.trim()).ok().flatten().is_some()
+}
+pub(super) fn structured_native_computation(s:&mut Interaction,grant:&Value,c:&AtomicBool)->Result<bool,String>{
+ if !s.meaning.is_null()||!has_structured_native_computation(s){return Ok(false);}
+ run(s,grant,c)
+}
 fn run(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<bool,String>{
  let original=s.text.trim();let lower=original.to_ascii_lowercase();let Some(rest)=lower.strip_prefix("run native skill ").or_else(||lower.strip_prefix("execute native skill ")).or_else(||lower.strip_prefix("run computation skill "))else{return Ok(false);};
  let Some(at)=rest.find(" with ")else{return Ok(false);};let name=rest[..at].trim().to_owned();let raw=original[lower.len()-rest.len()+at+6..].trim();let observed=raw.starts_with("observed ");let raw=raw.strip_prefix("observed ").unwrap_or(raw);let input:Value=serde_json::from_str(raw).map_err(|_|"E_TYPE: fresh native skill JSON inputs")?;

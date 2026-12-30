@@ -1629,9 +1629,10 @@ pub(super) fn prepare_common_source_parse(s:&mut Interaction,grant:&Value,c:&Ato
     let memory=grant["memoryBytes"].as_u64().unwrap_or(64<<20);let resident=super::interaction_admission_extent(s)?.saturating_mul(8);
     let available=memory.saturating_sub(resident);if available==0{return Ok(());}
     let mut parse_grant=grant.clone();parse_grant["work"]=json!(work);parse_grant["memoryBytes"]=json!(available);
-    let mut request=json!({"model":s.model,"text":s.text,"grant":parse_grant,"compoundComprehension":true});
+    let structured=super::source_requested_operation::structured_literal_receipt(&s.text);let mut request=json!({"model":s.model,"text":super::source_requested_operation::linguistic_source_text(&s.text),"grant":parse_grant,"compoundComprehension":true});
     if s.language!="auto"{request["language"]=json!(s.language);}if matches!(s.language.as_str(),"auto"|"en"){request["editorialReplay"]=json!(true);}
-    let result=match super::language::parse(&request,c){Ok(v)=>v,Err(e)if e.starts_with("E_RESOURCE")=>{s.executive.as_mut().unwrap().common_source_parse_attempted=true;return Ok(());},Err(e)=>return Err(e)};
+    let mut result=match super::language::parse(&request,c){Ok(v)=>v,Err(e)if e.starts_with("E_RESOURCE")=>{s.executive.as_mut().unwrap().common_source_parse_attempted=true;return Ok(());},Err(e)=>return Err(e)};
+    if let Some(receipt)=structured{result["actualOriginalStructuredLiteralSource"]=receipt;result["actualFullLinguisticScopeNotClaimedByPrefix"]=json!(true);}
     let terminal=result["state"]!="suspended";let used=result["progress"]["grantWork"].as_u64().unwrap_or(0);
     super::experience(s,"language.parse-original-source-shared",used,terminal.then_some(matches!(result["state"].as_str(),Some("understood"|"compound-understood"))),Value::Null);
     s.executive.as_mut().unwrap().common_source_parse_attempted=true;
@@ -1651,7 +1652,7 @@ pub(super) fn has_common_source_parse_checkpoint(s:&Interaction)->bool{s.executi
 pub(super) fn take_common_source_parse_checkpoint(s:&mut Interaction)->Option<Value>{let cp=s.executive.as_mut()?.common_source_parse_checkpoint.take()?;exact_common_source_checkpoint(s,&cp).then(||cp["body"].clone())}
 pub(super) fn common_source_parse_meaning(s:&Interaction)->Option<&Value>{
     let e=s.executive.as_ref()?;let result=e.common_parse_result.as_ref()?;
-    if result["state"]!="understood"{return None;}
+    if result["state"]!="understood"||result["actualFullLinguisticScopeNotClaimedByPrefix"]==true{return None;}
     let [row]=result["interpretations"].as_array()?.as_slice()else{return None;};
     if row["surfaceReplayed"]!=true||!compound::is_read_only(&row["meaning"]){return None;}Some(&row["meaning"])
 }

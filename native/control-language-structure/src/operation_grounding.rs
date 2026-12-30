@@ -98,6 +98,12 @@ fn compile(source:&str,contract:&Value,ontology:&Value,model:&StructureModel)->R
   let p=span(&clause["predicateSpan"]).ok_or("E_EVIDENCE: original predicate byte span")?;let raw=source.get(p[0]..p[1]).ok_or("E_EVIDENCE: original predicate bytes")?;
   if clause["originalPredicate"]!=raw{return Err("E_EVIDENCE: acquired original predicate bytes differ".into());}
   let mut roles=exact_roles(source,tokens,&json!({"originalSpan":p,"originalText":raw}),"predicate");
+  // The actual original byte span/token remains exact. A source-read-only
+  // competing native interpretation can use its alternative POS for lexical
+  // semantic acquisition; execution selection never receives this row.
+  if clause["actualReadOnlyCompetingSourceRequestHypothesis"]==true&&clause["alternativePredicatePartOfSpeech"]=="VERB"&&clause["actualIndependentActionAuthorityEstablished"]==false{
+   for role in &mut roles{if role.original_span==p&&role.original_role_scope==p&&role.text==raw{role.pos="v".into();}}
+  }
   for row in clause["originalArgumentRoles"].as_array().into_iter().flatten(){roles.extend(exact_roles(source,tokens,row,row["role"].as_str().unwrap_or("argument")));}
   for row in clause["attachedModifierHypotheses"].as_array().into_iter().flatten(){roles.extend(exact_roles(source,tokens,&row["token"],"modifier"));}
   roles.sort_by_key(|r|(r.original_role_scope,r.original_span,r.role.clone()));roles.dedup_by(|a,b|a.original_role_scope==b.original_role_scope&&a.original_span==b.original_span&&a.role==b.role);

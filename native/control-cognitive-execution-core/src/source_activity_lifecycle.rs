@@ -50,14 +50,22 @@ fn update_owner_lifecycle(plan:&mut Plan,source:&str,text:&str,contract:&Value,l
  match kind.as_str(){"reported-completion"=>{a.completed=Some(day);a.denied_completion=None;},"reported-noncompletion"=>{a.completed=None;a.denied_completion=Some(day);},"planned-completion-revision"=>{a.planned=day;a.completed=None;a.denied_completion=None;},_=>a.earliest=Some(day)}
  if proof["actualOriginalExplicitCorrection"]==true{plan.unresolved.retain(|r|r["actualOriginalActivityId"]!=id);}
  a.transitions.push(proof);}}}}
-pub fn advance(plan:&Plan,source:&str,text:&str,contract:&Value,lexical:&Value)->Result<Plan,String>{if contract["originalObjective"]!=text{return Err("E_INTEGRITY: original activity source contract changed".into())}let mut next=plan.clone();if next.original_sources.contains(source){return Ok(next)}for a in actual_planned_activities(source,text,contract,lexical){
+fn same_gate(a:&Gate,b:&Gate)->bool{a.action==b.action&&a.object==b.object&&a.prerequisites==b.prerequisites&&a.original["actualOriginalGateSource"]==b.original["actualOriginalGateSource"]&&a.original["actualOriginalGateScope"]==b.original["actualOriginalGateScope"]}
+pub fn advance(plan:&Plan,source:&str,text:&str,contract:&Value,lexical:&Value)->Result<Plan,String>{if contract["originalObjective"]!=text{return Err("E_INTEGRITY: original activity source contract changed".into())}let mut next=plan.clone();if next.original_sources.contains(source){
+ // A previously admitted source can gain a new independently witnessed
+ // structural relationship after an acquisition revision. Keep all existing
+ // reported completions and later corrections; reopen only exact missing
+ // dependency relations over the already retained original occurrences.
+ // Do not replay old owner state transitions after newer conversations.
+ for g in actual_gates(&next,source,text,contract){if !next.gates.iter().any(|old|same_gate(old,&g)){next.gates.push(g)}}
+ return Ok(next)}for a in actual_planned_activities(source,text,contract,lexical){
  // A completion predicate over an already named prior activity describes
  // its lifecycle, not another independent activity with the same person.
  let completion=matches!(a.action.as_str(),"complete"|"completed"|"finish"|"finished"|"end"|"terminate");
  let prior_targets=next.activities.values().filter(|v|v.subject.eq_ignore_ascii_case(&a.subject)&&(words(&a.object).iter().any(|w|root_form(w)==v.action)||phrase(&a.object,&v.object))).count();
  if completion&&prior_targets!=0{continue}
  next.activities.insert(a.id.clone(),a);
- }for g in actual_gates(&next,source,text,contract){if !next.gates.iter().any(|p|p.original==g.original){next.gates.push(g)}}update_owner_lifecycle(&mut next,source,text,contract,lexical);if next.activities.len()!=plan.activities.len()||next.gates.len()!=plan.gates.len()||next.unresolved.len()!=plan.unresolved.len()||next.activities.iter().any(|(id,a)|plan.activities.get(id).is_none_or(|p|p.transitions.len()!=a.transitions.len())){next.original_sources.insert(source.into());}Ok(next)}
+ }for g in actual_gates(&next,source,text,contract){if !next.gates.iter().any(|p|same_gate(p,&g)){next.gates.push(g)}}update_owner_lifecycle(&mut next,source,text,contract,lexical);if next.activities.len()!=plan.activities.len()||next.gates.len()!=plan.gates.len()||next.unresolved.len()!=plan.unresolved.len()||next.activities.iter().any(|(id,a)|plan.activities.get(id).is_none_or(|p|p.transitions.len()!=a.transitions.len())){next.original_sources.insert(source.into());}Ok(next)}
 pub fn inquire(plan:&Plan,source:&str,text:&str,contract:&Value,lexical:&Value)->Result<Value,String>{if contract["originalObjective"]!=text{return Err("E_INTEGRITY: source activity question contract changed".into())}let mut answers=vec![];for (p,question)in sentences(contract,text){if !question{continue}let Some(raw)=text.get(p[0]..p[1])else{continue};let local=tokens_in(contract,text,p);let cutoff=temporal(&local,lexical);let mut query_words=BTreeSet::new();for token in &local{if let Some(w)=token["originalText"].as_str(){query_words.extend(lexical_words(w,lexical));}}// Mere mention of an artifact is not a dependency question. Require an
  // original temporal cutoff, or an explicit remaining/eligibility inquiry.
  let dependency_question=cutoff.is_some()||query_words.iter().any(|w|matches!(root_form(w).as_str(),"remain"|"remaining"|"left"|"prerequisite"|"ready"|"eligible"));if !dependency_question{continue}

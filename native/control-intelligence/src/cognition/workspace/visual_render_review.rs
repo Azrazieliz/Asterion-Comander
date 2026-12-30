@@ -244,7 +244,16 @@ fn answer_selected_vector_inner(s:&mut Interaction,grant:&Value,c:&AtomicBool,pr
  let native_read=source_visual_multi_obligation::native_review_intent(&p)||original_interrupted_read||exact_audio_source_read;
  let explicit_surface_route=native_english&&query&&(vector_only||mixed_vector||explicit||structured);
  let native_source_route=native_read&&(vector_only||mixed_vector||reviewed_material||explicit||live||exact_audio_source_read||structured);
- if priority&&!native_read&&!independently_directed{return Ok(false);}if !native_source_route&&!explicit_surface_route&&!independently_directed{return Ok(false);}
+ // The owner actually selected this material. An unresolved semantic
+ // operation does not prohibit pure reversible examination of its source
+ // evidence. Do not equate admission with intent qualification: the later
+ // original-scoped result validator must establish actual answer evidence.
+ // The ordinary routing above has already rejected established creation or
+ // independent execution directives; unsupported/topic-only readings still
+ // fall through to the other common source mechanisms.
+ let competing_read_candidate=priority&&(reviewed_material||vector_only||mixed_vector||structured)&&
+    (explicit_surface_route||live||structured)&&source_visual_multi_obligation::has_acquired_original_read_hypothesis(&p,s);
+ if priority&&!native_read&&!independently_directed&&!competing_read_candidate{return Ok(false);}if !native_source_route&&!explicit_surface_route&&!independently_directed&&!competing_read_candidate{return Ok(false);}
  let mut prepared=Some(p);
  let mut scene=super::visual_context_graph::unified_artifact_scene_with_intent(s,&s.text,&native_scopes,grant,c)?;
  if scene.is_object(){

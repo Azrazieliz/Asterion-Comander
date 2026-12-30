@@ -62,7 +62,8 @@ fn log_weights(scores:&[i64],indices:&[usize])->Vec<(usize,f64)>{
  let normal=indices.iter().map(|&i|((scores[i]-maximum)as f64/128.).exp()).sum::<f64>().ln();
  indices.iter().map(|&i|(i,(scores[i]-maximum)as f64/128.-normal)).collect()
 }
-fn tag_lattice(model:&StructureModel,tokens:&[Token],width:usize,c:&AtomicBool)->Result<(Vec<Tagged>,Vec<Value>)>{
+pub(crate) type LexicalTagFrontier=BTreeMap<[usize;2],BTreeSet<String>>;
+fn tag_lattice(model:&StructureModel,tokens:&[Token],width:usize,frontier:Option<&LexicalTagFrontier>,c:&AtomicBool)->Result<(Vec<Tagged>,Vec<Value>)>{
  let mut beam=vec![Tagged{tags:vec![],score:0.}];let mut lattice=vec![];let mut sites=vec![];
  for (i,t) in tokens.iter().enumerate(){cancelled(c)?;
   let scores=model.tagger.scores(&tag_features(tokens,i));let all=(0..scores.len()).collect::<Vec<_>>();let ranked=log_weights(&scores,&all);
@@ -93,6 +94,15 @@ fn tag_lattice(model:&StructureModel,tokens:&[Token],width:usize,c:&AtomicBool)-
  }));
  let mut known=beam.iter().map(|r|r.tags.clone()).collect::<BTreeSet<_>>();
  for (i,tag,score) in contrast{if beam.len()>=width.saturating_mul(2){break;}let mut tags=baseline.tags.clone();tags[i]=tag;if known.insert(tags.clone()){beam.push(Tagged{tags,score});}}
+ // An exact original lexical category can be omitted from the globally
+ // strongest independent score sequences. Preserve its best actual model
+ // morphology as a separate single-site hypothesis. The learned score is
+ // unchanged; it does not become an owner-supplied classification or truth.
+ if let Some(frontier)=frontier{for(i,token)in tokens.iter().enumerate(){if let Some(categories)=frontier.get(&[token.start,token.end]){for category in categories{
+   if let Some(&(tag,score))=sites[i].iter().filter(|(id,_)|model.tags[*id].split('|').next()==Some(category.as_str())).max_by(|a,b|a.1.total_cmp(&b.1)){
+    let mut tags=baseline.tags.clone();tags[i]=tag;if known.insert(tags.clone()){beam.push(Tagged{tags,score:baseline.score+score-sites[i][0].1});}
+   }
+ }}}}
  Ok((beam,lattice))
 }
 // Exact per-utterance packed feature index shared across grammatical
@@ -157,12 +167,12 @@ impl StructureSearchMetrics{fn add(&mut self,other:Self){self.lookups=self.looku
 /// transition ordering or diversity criterion. Retain the original tag order
 /// at the join and charge each concurrent working beam and feature memo.
 fn search_assignments(model:&StructureModel,tokens:&[Token],tagged:&[Tagged],width:usize,entries:usize,score_budget:u64,c:&AtomicBool)->Result<(Vec<RankedStructure>,StructureSearchMetrics)>{let mut index=PackedFeatureIndex::new(entries,score_budget);let mut candidates=Vec::new();for row in tagged{cancelled(c)?;for tree in parse_for(model,tokens,&row.tags,width,&mut index,c)?{let joint=row.score+tree.score;candidates.push((joint,row.score,tree.score,row.tags.clone(),tree));}}Ok((candidates,StructureSearchMetrics{lookups:index.lookups,reused:index.reused,score_lookups:index.score_lookups,score_reused:index.score_reused,score_bytes:index.score_bytes}))}
-fn syntax_uncached(model:&StructureModel,text:&str,width:usize,maximum_graphs:usize,memory:u64,c:&AtomicBool)->Result<(Value,u64)>{
+fn syntax_uncached(model:&StructureModel,text:&str,width:usize,maximum_graphs:usize,memory:u64,frontier:Option<&LexicalTagFrontier>,c:&AtomicBool)->Result<(Value,u64)>{
  let tokens=tokenize(text,model,memory,c)?;if tokens.is_empty()||width==0||maximum_graphs==0{return Err("E_STRUCTURE: original tokens and positive search grant required".into());}
  let per_state=(tokens.len()as u64).saturating_mul(192).saturating_add(4096);
- let minimum=per_state.saturating_mul(width as u64).saturating_mul(width as u64).saturating_add((tokens.len()as u64).saturating_mul(width as u64).saturating_mul(maximum_graphs as u64).saturating_mul(1024)).saturating_add(1<<20);
+ let frontier_extent=frontier.map_or(0u64,|f|f.values().map(|v|v.len()as u64).sum());let minimum=per_state.saturating_mul(width as u64).saturating_mul((width as u64).saturating_add(frontier_extent)).saturating_add((tokens.len()as u64).saturating_mul(width as u64).saturating_mul(maximum_graphs as u64).saturating_mul(1024)).saturating_add(1<<20);
  if minimum>memory{return Err(format!("E_RESOURCE: joint syntax hypothesis workspace requires {minimum} bytes"));}
- reserve_syntax_workspace(memory,minimum);let (tagged,lattice)=tag_lattice(model,&tokens,width,c)?;
+ reserve_syntax_workspace(memory,minimum);let (tagged,lattice)=tag_lattice(model,&tokens,width,frontier,c)?;
  let spare=memory.saturating_sub(minimum);let cpu=std::thread::available_parallelism().map(|n|n.get()).unwrap_or(1);let concurrent_beam=per_state.saturating_mul((width as u64).saturating_mul(4).saturating_add(4));let workers=if tokens.len()<4{1}else{cpu.min(tagged.len().max(1)).min((1+spare/concurrent_beam.max(1))as usize).max(1)};let extra=concurrent_beam.saturating_mul(workers.saturating_sub(1)as u64);let remaining=spare.saturating_sub(extra);let max_index_entries=(remaining/256).min(32768) as usize;let index_extent=(max_index_entries as u64).saturating_mul(128);let score_budget=remaining.saturating_sub(index_extent).min(4<<20);
  reserve_syntax_workspace(memory,minimum.saturating_add(extra).saturating_add(index_extent).saturating_add(score_budget));
  let mut candidates=Vec::<RankedStructure>::new();let mut metrics=StructureSearchMetrics::default();let actual_workers;if workers==1{let (rows,stats)=search_assignments(model,&tokens,&tagged,width,max_index_entries,score_budget,c)?;candidates=rows;metrics=stats;actual_workers=1;}else{let each=tagged.len().div_ceil(workers);actual_workers=tagged.chunks(each).count();let results=std::thread::scope(|scope|{let input=&tokens;let mut tasks=Vec::new();for part in tagged.chunks(each){tasks.push(scope.spawn(move||search_assignments(model,input,part,width,max_index_entries/workers,score_budget/workers as u64,c)));}tasks.into_iter().map(|task|task.join().map_err(|_|"E_INTERNAL: original native joint syntax worker failed".to_owned())?).collect::<Result<Vec<_>>>()})?;for (rows,stats)in results{candidates.extend(rows);metrics.add(stats);}}
@@ -175,6 +185,15 @@ fn syntax_uncached(model:&StructureModel,text:&str,width:usize,maximum_graphs:us
  let mut seen=BTreeSet::new();candidates.retain(|(_,_,_,tags,tree)|seen.insert((tags.clone(),tree.state.heads.clone(),tree.state.relations.clone())));let mut selected=vec![];let mut selected_indices=BTreeSet::new();let mut coarse_paths=BTreeSet::new();let mut role_paths=BTreeSet::new();
  let coarse=|tags:&[usize]|tags.iter().map(|&i|model.tags[i].split('|').next().unwrap_or("")).collect::<Vec<_>>().join("|");
  let roles=|tags:&[usize],tree:&Parse|{let mut evidence=vec![];for i in 1..=tokens.len(){let relation=model.relations[tree.state.relations[i]].split(':').next().unwrap_or("");let tag=&model.tags[tags[i-1]];if tree.state.heads[i]==0||matches!(relation,"nsubj"|"csubj"|"obj"|"iobj"|"obl"|"conj"|"ccomp"|"xcomp"|"advcl"|"aux"|"cop"|"mark")||tag.contains("Polarity=Neg")||tag.contains("Mood="){evidence.push(json!([i,tree.state.heads[i],relation,tag]));}}json!(evidence).to_string()};
+ if let Some(frontier)=frontier{
+  if let Some((_,_,_,tags,tree))=candidates.first(){selected_indices.insert(0);coarse_paths.insert(coarse(tags));role_paths.insert(roles(tags,tree));selected.push(0);}
+  for(i,t)in tokens.iter().enumerate(){if let Some(categories)=frontier.get(&[t.start,t.end]){for category in categories{
+   if selected.len()>=maximum_graphs{break;}
+   if let Some((ordinal,(_,_,_,tags,tree)))=candidates.iter().enumerate().find(|(_,(_,_,_,tags,_))|model.tags[tags[i]].split('|').next()==Some(category.as_str())){
+    if selected_indices.insert(ordinal){coarse_paths.insert(coarse(tags));role_paths.insert(roles(tags,tree));selected.push(ordinal);}
+   }
+  }}}
+ }
  for (i,(_,_,_,tags,tree)) in candidates.iter().enumerate(){if selected.len()>=(maximum_graphs+1)/2{break;}if coarse_paths.insert(coarse(tags))&&selected_indices.insert(i){role_paths.insert(roles(tags,tree));selected.push(i);}}
  for (i,(_,_,_,tags,tree)) in candidates.iter().enumerate(){if selected.len()>=maximum_graphs{break;}if selected_indices.contains(&i){continue;}if role_paths.insert(roles(tags,tree)){selected_indices.insert(i);selected.push(i);}}
  for i in 0..candidates.len(){if selected.len()>=maximum_graphs{break;}if selected_indices.insert(i){selected.push(i);}}
@@ -192,7 +211,7 @@ fn cached_structure<F>(key:SyntaxKey,memory:u64,c:&AtomicBool,compute:F)->Result
  Ok((value,minimum))
 }
 fn syntax(model:&StructureModel,text:&str,width:usize,maximum_graphs:usize,memory:u64,c:&AtomicBool)->Result<(Value,u64)>{
- if width==0||maximum_graphs==0{return Err("E_STRUCTURE: original tokens and positive search grant required".into());}let key=cache_key(model,text,width,maximum_graphs,memory,false);cached_structure(key,memory,c,||syntax_uncached(model,text,width,maximum_graphs,memory,c))
+ if width==0||maximum_graphs==0{return Err("E_STRUCTURE: original tokens and positive search grant required".into());}let key=cache_key(model,text,width,maximum_graphs,memory,false);cached_structure(key,memory,c,||syntax_uncached(model,text,width,maximum_graphs,memory,None,c))
 }
 /// Greedy source structure uses the same transient request cache, with a
 /// distinct mode key. Its original tokenization/validation still runs once
@@ -207,6 +226,25 @@ pub(crate) fn cached_greedy<F>(model:&StructureModel,text:&str,memory:u64,c:&Ato
 /// outside that scope retain the complete conceptual diagnostic contract.
 pub fn analyze_hypotheses(model:&StructureModel,text:&str,width:usize,maximum_graphs:usize,memory:u64,c:&AtomicBool)->Result<Value>{
  if REQUEST_CACHE.with(|cache|cache.borrow().depth>0){let(value,_)=syntax(model,text,width,maximum_graphs,memory,c)?;let mut value=apply_role_scope(model,text,width,maximum_graphs,memory,value,c)?;value["conceptualProjectionDeferred"]=json!(true);Ok(value)}else{analyze_hypotheses_with_concepts(model,text,width,maximum_graphs,memory,c)}
+}
+/// Explore exact source-backed lexical categories omitted by the ordinary
+/// global tag beam. This computation has a distinct input and is never
+/// confused with a cached unconstrained parse. All emitted graphs are
+/// competing syntax hypotheses, not licensed actions or final meaning.
+pub(crate) fn analyze_original_syntax_alternatives(model:&StructureModel,text:&str,width:usize,maximum_graphs:usize,memory:u64,c:&AtomicBool)->Result<Value>{
+ let (value,_)=syntax(model,text,width,maximum_graphs,memory,c)?;
+ let mut value=apply_role_scope(model,text,width,maximum_graphs,memory,value,c)?;
+ value["conceptualProjectionDeferred"]=json!(true);Ok(value)
+}
+pub(crate) fn analyze_hypotheses_with_lexical_frontier(model:&StructureModel,text:&str,width:usize,maximum_graphs:usize,memory:u64,frontier:&LexicalTagFrontier,project_concepts:bool,c:&AtomicBool)->Result<Value>{
+ let (value,minimum)=syntax_uncached(model,text,width,maximum_graphs,memory,Some(frontier),c)?;
+ let mut value=apply_role_scope(model,text,width,maximum_graphs,memory,value,c)?;
+ value["actualOriginalLexicalCategoryFrontier"]=json!(frontier.iter().map(|(sp,c)|json!({"actualOriginalSpan":sp,"actualLexicalCategoryCandidates":c,"actualNativeScoreNotOverridden":true})).collect::<Vec<_>>());
+ if !project_concepts{value["conceptualProjectionDeferred"]=json!(true);return Ok(value);}
+ let graphs=value["hypotheses"].as_array().into_iter().flatten().map(|r|&r["graph"]).collect::<Vec<_>>();
+ let conceptual=match conceptual_roles::alternatives(model,&graphs,text,0,memory.saturating_sub(minimum).min(memory/4),c){Ok(v)=>v,Err(e)if e.starts_with("E_CANCELLED")=>return Err(e),Err(_)=>vec![]};
+ if let Some(hypotheses)=value["hypotheses"].as_array_mut(){for(row,projection)in hypotheses.iter_mut().zip(conceptual){row["conceptualRoleHypotheses"]=projection;}}
+ Ok(value)
 }
 /// Explicit full lexical/conceptual projection for objective meaning and the
 /// public diagnostic. Syntax search and candidate ranking remain identical.

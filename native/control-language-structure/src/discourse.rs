@@ -2,7 +2,7 @@
 //! preserves every source byte and avoids forcing unrelated sentences into
 //! a single dependency root. Cross-sentence references remain hypotheses.
 use super::{analyze,hash,StructureModel,Result,cancelled,boundary::{self,BoundaryModel},semantic_graph::{self,SemanticGraphModel}};
-use serde_json::{json,Value};use std::sync::atomic::AtomicBool;
+use serde_json::{json,Value};use std::{collections::BTreeSet,sync::atomic::AtomicBool};
 fn shift_id(value:&mut Value,offset:u64)->Result<()>{let n=value.as_u64().ok_or("E_DISCOURSE: source token ID")?;if n!=0{*value=json!(n.checked_add(offset).ok_or("E_RESOURCE: source token identity")?);}Ok(())}
 fn shift_optional_id(value:&mut Value,offset:u64)->Result<()>{if !value.is_null(){shift_id(value,offset)?;}Ok(())}
 fn shift_span(value:&mut Value,offset:u64)->Result<()>{
@@ -89,11 +89,40 @@ pub fn annotate_document(semantic:&SemanticGraphModel,structure:&StructureModel,
 /// original byte spans; the language-specific dependency analysis remains
 /// sentence-local, without forcing a whole multilingual utterance into
 /// one root or asserting bilingual/semantic qualification.
+/// Reopen an actual competing interpretation where the primary source
+/// syntax has left possible predicate content unbound, several propositions
+/// in one scope, a question with unresolved answer obligations, or ambiguous
+/// polarity. This prioritizes the source evidence, never a particular
+/// specialist or anticipated question. Unexpanded lower-priority source
+/// segments retain their exact primary evidence and remain identifiable.
+fn competing_structure_scopes(contract:&Value,graph:&Value,original:&str)->BTreeSet<[usize;2]>{
+ let rows=contract["candidateObligations"].as_array().map(Vec::as_slice).unwrap_or(&[]);
+ let tokens=contract["sourceTokens"].as_array().map(Vec::as_slice).unwrap_or(&[]);
+ let segments=graph["sentenceSegments"].as_array().cloned().unwrap_or_else(||vec![json!({"byteSpan":[0,original.len()],"questionPunctuation":graph["questionPunctuation"]})]);
+ let span=|v:&Value,key:&str|->Option<[usize;2]>{let p:[usize;2]=serde_json::from_value(v[key].clone()).ok()?;original.get(p[0]..p[1])?;Some(p)};
+ let mut selected=BTreeSet::new();
+ for seg in segments{
+  let Some(p)=span(&seg,"byteSpan")else{continue;};
+  let inside=|a:[usize;2]|a[0]>=p[0]&&a[1]<=p[1];
+  let clauses=rows.iter().filter(|r|span(r,"predicateSpan").is_some_and(inside)).collect::<Vec<_>>();
+  let local=tokens.iter().filter(|r|span(r,"originalSpan").is_some_and(inside)).collect::<Vec<_>>();
+  let unbound_verbal=local.iter().any(|t|t["partOfSpeech"]=="VERB"&&!matches!(t["dependentRole"].as_str(),Some("aux"|"aux:pass"|"cop"))&&
+      !clauses.iter().any(|r|r["predicateSpan"]==t["originalSpan"]));
+  let unbound_negative=local.iter().any(|t|t["observedStructuralTag"].as_str().is_some_and(|v|v.contains("Polarity=Neg")))&&
+      !clauses.iter().any(|r|r["negativeDirectiveSignal"]==true)&&unbound_verbal;
+  if local.len()>1&&(unbound_verbal||unbound_negative||clauses.len()>1||seg["questionPunctuation"]==true){selected.insert(p);}
+ }
+ selected
+}
 pub fn original_request_contract(structure:&StructureModel,original:&str,memory:u64,c:&AtomicBool)->Result<Value>{
     let graph=if let Ok(boundary)=crate::embedded_boundary::model(memory/4){
         analyze_document(structure,boundary,original,memory/2,c)?
     }else{analyze(structure,original,memory/2,c)?};
     let mut contract=crate::objective::source_contract_from_graph(structure,original,&graph,&Value::Null)?;
+    let competing=competing_structure_scopes(&contract,&graph,original);
+    // Expand only ambiguous source regions using the exact same already
+    // acquired sentence boundaries. Do not silently replace primary roles.
+    crate::objective::structural_alternatives(structure,original,&graph,&mut contract,memory,Some(&competing),c)?;
     enrich_original_request_scope(structure,&graph,original,&mut contract,memory,c)?;
     Ok(contract)
 }
@@ -220,4 +249,49 @@ pub fn requested_content_clauses(contract:&Value)->Vec<Value>{
     };
     let selected=rows.iter().filter(|r|verbal(r)&&r["negativeDirectiveSignal"]!=true&&if requested.is_empty(){primary(r)}else{inherited(r)}).cloned().collect::<Vec<_>>();
     if selected.is_empty(){rows.iter().filter(|r|root(r)&&r["negativeDirectiveSignal"]!=true).cloned().collect()}else{selected}
+}
+/// Reopen alternative original requested-content roles for read-only
+/// evidence acquisition. Each candidate retains its original local
+/// interpretation and exact canonical token identity. Alternative semantic
+/// roles remain candidates, never a new executable owner instruction.
+pub fn read_only_requested_content_hypotheses(contract:&Value)->Vec<Value>{
+ use std::collections::{BTreeMap,BTreeSet};
+ let mut primary=requested_content_clauses(contract);let original=contract["originalObjective"].as_str().unwrap_or("");
+ let tokens=contract["sourceTokens"].as_array().map(Vec::as_slice).unwrap_or(&[]);
+ let mut alternatives=BTreeMap::<[usize;2],Vec<Value>>::new();
+ let span=|r:&Value,k:&str|->Option<[usize;2]>{let p:[usize;2]=serde_json::from_value(r[k].clone()).ok()?;original.get(p[0]..p[1])?;Some(p)};
+ for reading in contract["alternativeStructuralReadings"].as_array().into_iter().flatten(){
+  let local=reading["alternativeOriginalObligations"].as_array().map(Vec::as_slice).unwrap_or(&[]);
+  let old=local.iter().filter_map(|r|Some((r["clauseId"].as_u64()?,r))).collect::<BTreeMap<_,_>>();
+  let eligible=|r:&Value|r["negativeDirectiveSignal"]!=true&&r["alternativePredicatePartOfSpeech"]=="VERB";
+  let direct=|r:&Value|eligible(r)&&(r["directiveMorphology"]==true||
+    (r["parentRelation"]=="root"||r["predictedParent"]==0)&&r["semanticScopeAlternatives"]["actualOriginalSubjectRolePresent"]==false&&
+     r["semanticScopeAlternatives"]["originalHeadMorphology"].as_str().is_some_and(|t|t.contains("VerbForm=Inf")||t.contains("Mood=Imp")));
+  for row in local.iter().filter(|r|eligible(r)){
+   let mut at=row;let mut visited=BTreeSet::new();let inherited=loop{if direct(at){break true;}if !eligible(at)||!matches!(at["parentRelation"].as_str(),Some("conj"|"parataxis")){break false;}let Some(parent)=at["predictedParent"].as_u64()else{break false;};if !visited.insert(parent){break false;}let Some(next)=old.get(&parent)else{break false;};at=next;};
+   if !inherited{continue;}
+   let Some(p)=span(row,"predicateSpan")else{continue;};let Some(t)=tokens.iter().find(|t|t["originalSpan"]==row["predicateSpan"]&&t["originalText"]==row["originalPredicate"])else{continue;};
+   let Some(segment)=contract["actualOriginalRequestSentenceSegments"].as_array().into_iter().flatten().find(|seg|span(seg,"byteSpan").is_some_and(|q|q[0]<=p[0]&&q[1]>=p[1]))else{continue;};
+   // The noun in an acquired interrogative subject must not become an
+   // independent imperative merely because an alternative can tag it as a
+   // verb. Preserve alternatives for the same actual asked predicate.
+   if segment["questionPunctuation"]==true&&primary.iter().any(|r|span(r,"predicateSpan").zip(span(segment,"byteSpan")).is_some_and(|(a,z)|z[0]<=a[0]&&z[1]>=a[1]))&&
+      !primary.iter().any(|r|span(r,"predicateSpan")==Some(p)){continue;}
+   let mut proposal=row.clone();proposal["actualOriginalAlternativeLocalClauseId"]=row["clauseId"].clone();proposal["actualOriginalAlternativeLocalParent"]=row["predictedParent"].clone();proposal["clauseId"]=t["tokenId"].clone();proposal["sentence"]=segment["segment"].clone();
+   let parent=row["predictedParent"].as_u64().unwrap_or(0);if parent==0{proposal["predictedParent"]=json!(0);}else if let Some(parent)=old.get(&parent).and_then(|r|tokens.iter().find(|t|t["originalSpan"]==r["predicateSpan"])){proposal["predictedParent"]=parent["tokenId"].clone();}
+   proposal["actualReadOnlyCompetingSourceRequestHypothesis"]=json!(true);proposal["actualOriginalLexicalCategorySourceEvidence"]=json!(contract["actualOriginalLexicallyGroundedCompetingCategoryEvidence"].as_array().into_iter().flatten().filter(|r|r["actualOriginalSourceSpan"]==row["predicateSpan"]).collect::<Vec<_>>());
+   proposal["actualIndependentActionAuthorityEstablished"]=json!(false);alternatives.entry(p).or_default().push(proposal);
+  }
+ }
+ for (p,mut candidates) in alternatives{
+  // Preserve all actual role readings. Prefer an explicit directive and a
+  // source-attested lexical category, then independent argument coverage.
+  // Never create another required request for the same original predicate.
+  candidates.sort_by_key(|r|(std::cmp::Reverse(r["directiveMorphology"]==true),std::cmp::Reverse(r["actualOriginalLexicalCategorySourceEvidence"].as_array().map(Vec::len).unwrap_or(0)),std::cmp::Reverse(r["originalArgumentRoles"].as_array().map(Vec::len).unwrap_or(0))));
+  let Some(mut candidate)=candidates.first().cloned()else{continue;};candidate["actualCompetingOriginalSourceRoleHypotheses"]=json!(candidates);
+  if let Some(known)=primary.iter_mut().find(|r|span(r,"predicateSpan")==Some(p)){
+   known["actualCompetingOriginalSourceRoleHypotheses"]=candidate["actualCompetingOriginalSourceRoleHypotheses"].clone();
+  }else{primary.push(candidate);}
+ }
+ primary.sort_by_key(|r|span(r,"predicateSpan").unwrap_or([usize::MAX,usize::MAX]));primary
 }
