@@ -7,6 +7,15 @@ type Produce=fn(&mut Interaction,&Value,&AtomicBool)->Result<bool,String>;
 #[derive(Clone,Copy)]
 enum EvidenceNeed{LivePerception,Visual,Document,Any,VisualOrRetained,VisualOrRetainedReadLive,Observed,AnyOrObserved,ReadObjective,RetainedReadObjective,ForeignReadObjective,SkillReadObjective}
 struct Mechanism{identity:&'static str,need:EvidenceNeed,priority:u8,produce:Produce}
+impl EvidenceNeed{
+ fn prerequisite(self)->&'static str{use EvidenceNeed::*;match self{
+  LivePerception=>"live-authorized-perception",Visual=>"actual-visual-source",Document=>"actual-original-document",
+  Any=>"actual-reviewed-source",VisualOrRetained=>"current-or-retained-visual-source",VisualOrRetainedReadLive=>"current-or-retained-visual-or-live-structured-read",
+  Observed=>"actual-retained-observation",AnyOrObserved=>"actual-source-or-retained-observation",
+  ReadObjective=>"actual-shared-read-objective",RetainedReadObjective=>"actual-read-with-retained-meaning",ForeignReadObjective=>"actual-foreign-language-read",
+  SkillReadObjective=>"actual-read-with-acquired-computation-candidates",
+ }}
+}
 fn run_visual_transfer(s:&mut Interaction,grant:&Value,c:&AtomicBool)->Result<bool,String>{
     let _=source_visual_proof_transfer::acquire(s,grant,c)?;source_visual_proof_transfer::answer(s,grant,c)
 }
@@ -114,6 +123,8 @@ pub(super) struct ProfileStats{
  // A local proof is not the final answer or the entire owner objective.
  #[serde(default)] local_surface_delivered:u64,#[serde(default)] local_surface_incomplete:u64,
  #[serde(default)] whole_fulfilled:u64,#[serde(default)] whole_partial:u64,#[serde(default)] whole_unresolved:u64,
+ // Exact distinct original scope outcomes, not simulated capabilities.
+ #[serde(default,skip_serializing_if="BTreeMap::is_empty")] scope_observations:BTreeMap<String,u8>,
 }
 fn shape_features(s:&Interaction,current:&Current)->BTreeSet<String>{
     let mut features=BTreeSet::from(["global".to_owned(),format!("source-family:{}:{}:{}:{}",current.visual,current.document,current.observed,current.retained)]);
@@ -156,6 +167,39 @@ pub(super) fn record_goal_outcome(s:&mut Interaction,id:&str,features:&Value,com
         if delivered{stats.local_surface_delivered=stats.local_surface_delivered.saturating_add(1);}else{stats.local_surface_incomplete=stats.local_surface_incomplete.saturating_add(1);}
       }else if attributed{stats.attributed_useful=stats.attributed_useful.saturating_add(1);}else{stats.unfulfilled=stats.unfulfilled.saturating_add(1);}
     }}
+}
+/// Acquire source-grounded knowledge of what this computation was able to
+/// establish in an original context. Conflicting repeated observations are
+/// not separate success and failure votes.
+pub(super) fn record_scope_knowledge(s:&mut Interaction,id:&str,rows:&[Value]){
+ let Some(e)=s.experiences.get_mut(id)else{return;};
+ for row in rows{
+  let (Some(profile),Some(observation))=(row["actualOriginalScopeProfile"].as_str(),row["actualOriginalScopeObservationContext"].as_str())else{continue;};
+  let outcome=match row["actualObservedMechanismScopeOutcome"].as_str(){Some("original-scope-proof-established")=>1,Some("attempt-did-not-establish-original-scope")=>2,_=>continue};
+  let record=e.source_agenda_profiles.entry(format!("scope:{profile}")).or_default();
+  record.scope_observations.entry(observation.into()).and_modify(|previous|if *previous!=outcome{*previous=3;}).or_insert(outcome);
+ }
+}
+fn mechanism_scope_knowledge(s:&Interaction,id:&str,profiles:&[Value])->(f64,Value){
+ let mut rows=Vec::new();let mut offset=0.;let mut weight=0.;
+ for profile in profiles{
+  let Some(signature)=profile["actualOriginalScopeProfile"].as_str()else{continue;};
+  let history=s.experiences.get(id).and_then(|e|e.source_agenda_profiles.get(&format!("scope:{signature}")));
+  let (mut established,mut unresolved,mut competing)=(0u64,0u64,0u64);
+  if let Some(h)=history{for state in h.scope_observations.values(){match state{1=>established+=1,2=>unresolved+=1,_=>competing+=1}}}
+  let evidence=established.saturating_add(unresolved);
+  let certainty=evidence as f64/(evidence as f64+4.);
+  let expected=(established as f64+1.)/(evidence as f64+2.);
+  offset+=certainty*(expected-0.5);weight+=certainty;
+  rows.push(json!({"originalObligationId":profile["obligationId"],"actualExactOriginalScope":profile["originalScope"],"actualOriginalScopeProfile":signature,
+    "actualPreviouslyEstablishedDistinctScopeObservations":established,"actualPreviouslyUnestablishedDistinctScopeObservations":unresolved,
+    "actualCompetingSameContextObservations":competing,"actualExpectedScopeEstablishmentHypothesis":expected,
+    "actualObservationStrength":certainty,"actualCurrentScopeFulfillmentNotEstablished":true}));
+ }
+ // Unknown scope ability is neutral, observations drive only a marginal
+ // strategy preference. No inferred usefulness can exclude exploration.
+ let adjustment=if weight>0.{1.+(offset/weight)*weight/(weight+1.)}else{1.};
+ (adjustment,json!(rows))
 }
 /// Only an isolated original-root result can teach the expected whole
 /// objective yield of one mechanism. A cooperative multi-source answer
@@ -269,8 +313,17 @@ pub(super) fn run(s:&mut Interaction,grant:&Value,c:&AtomicBool)->Result<bool,St
     let start=s.total_work;super::objective_executive::prepare_common_source_parse(s,grant,c)?;
     let current=Current::from(s);let features=shape_features(s,&current);let mut candidates=mechanisms().into_iter().filter(|m|current.admits(m.need)&&!objective_executive::source_tried(s,m.identity)).collect::<Vec<_>>();
     let tier=|m:&Mechanism|m.priority+if current.document&&!current.visual&&!(current.structured_document&&m.identity=="original-visual-objective-proof")&&matches!(m.need,EvidenceNeed::VisualOrRetained|EvidenceNeed::VisualOrRetainedReadLive){2}else{0};
-    let ranks=candidates.iter().map(|m|(m.identity,preference(s,m,&features,tier(m)))).collect::<BTreeMap<_,_>>();
-    candidates.sort_by(|a,b|ranks[b.identity].total_cmp(&ranks[a.identity]).then_with(||tier(a).cmp(&tier(b))));
+    let profiles=objective_executive::unresolved_meaning_profiles(s);
+    let ranks=candidates.iter().map(|m|{
+        let base=preference(s,m,&features,tier(m));let (adjustment,scope)=mechanism_scope_knowledge(s,m.identity,&profiles);
+        (m.identity,(base*adjustment,json!({"actualMechanismIdentity":m.identity,"actualCurrentRequiredSourceRepresentationAdmitted":true,
+            "actualMechanismInputPrerequisite":m.need.prerequisite(),"actualCurrentObjectiveRepresentations":{"visual":current.visual,"document":current.document,
+              "livePerception":current.live_perception,"retained":current.retained,"observed":current.observed,"read":current.read,"meaningContext":current.meaning_context,"foreign":current.foreign,"skills":current.skills},
+            "actualOriginalUnfulfilledMeaningScopeCapabilityKnowledge":scope,"actualBaseObservedYieldPerCost":base,
+            "actualScopeKnowledgeMarginalPreference":adjustment,"actualExpectedCurrentMechanismUsefulness":base*adjustment,
+            "actualPriorCompetenceNotCurrentObjectiveProof":true,"externalEffectsAuthorized":false})))
+    }).collect::<BTreeMap<_,_>>();
+    candidates.sort_by(|a,b|ranks[b.identity].0.total_cmp(&ranks[a.identity].0).then_with(||tier(a).cmp(&tier(b))));
     if candidates.is_empty(){return Ok(s.total_work>start);}
     let deps=super::dependencies(s);let available=grant["work"].as_u64().unwrap_or(0);
     let memory=grant["memoryBytes"].as_u64().unwrap_or(64<<20);
@@ -316,7 +369,7 @@ pub(super) fn run(s:&mut Interaction,grant:&Value,c:&AtomicBool)->Result<bool,St
         }
         objective_executive::retain_source_deferral(s,m.identity,None);
         let elapsed=invoked.elapsed().as_secs_f64()*1000.;record_observation(s,m.identity,&features,&deps,result,elapsed);
-        objective_executive::record_source_attempt(s,m.identity,result,elapsed,&features);
+        objective_executive::record_source_attempt(s,m.identity,result,elapsed,&features,&ranks[m.identity].1);
         if result{objective_executive::selected(s,m.identity);return Ok(true);}
     }
     if !deferred.is_empty(){

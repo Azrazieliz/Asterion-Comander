@@ -16,7 +16,7 @@ fn role_shape(row:&Value)->Value{
 }
 pub(super) fn shape(p:&Program)->Value{
  let frame=&p.target.atom.arguments[1];let scope=&frame["scope"];
- json!({"language":p.language,"grammarRevision":p.grammar_revision,"sourceInventoryRevision":p.source_inventory_revision,"queryScope":p.query,"negative":p.atom.negative,
+ let mut result=json!({"language":p.language,"grammarRevision":p.grammar_revision,"sourceInventoryRevision":p.source_inventory_revision,"queryScope":p.query,"negative":p.atom.negative,
  "roles":frame["roles"].as_array().into_iter().flatten().map(role_shape).collect::<Vec<_>>(),
  "tenseAlternatives":scope["tenseAlternatives"],"aspectAlternatives":scope["aspectAlternatives"],
  "auxiliaryStructures":scope["auxiliaryOperators"].as_array().into_iter().flatten().map(|r|json!({"aspect":r["actualMorphologicalAspect"],"mood":r["actualMood"]})).collect::<Vec<_>>(),
@@ -24,7 +24,7 @@ pub(super) fn shape(p:&Program)->Value{
  "embeddedStructures":scope["mandatoryEmbeddedClauseScopes"].as_array().into_iter().flatten().map(|r|json!({"role":r["role"],"tree":tree_shape(&r["actualEmbeddedSourceScope"])})).collect::<Vec<_>>(),
  "particleCount":scope["particleOperators"].as_array().map(Vec::len).unwrap_or(0),
  "leafRoleKinds":p.leaves.iter().map(|l|l.kind.split(':').next().unwrap_or("")).collect::<Vec<_>>(),
- "constituentTopology":p.groups.iter().map(|g|json!({"kind":g.kind,"parts":g.parts,"permutable":g.permutable})).collect::<Vec<_>>()})
+ "constituentTopology":p.groups.iter().map(|g|json!({"kind":g.kind,"parts":g.parts,"permutable":g.permutable})).collect::<Vec<_>>()});if !scope["actualFiniteRootMood"].is_null(){result["actualFiniteRootMood"]=scope["actualFiniteRootMood"].clone();}result
 }
 pub(super) fn shape_pin(shape:&Value)->Result<String,String>{digest("control.canonical-surface-anonymous-structural-shape",shape)}
 fn pin(v:&Value)->Result<String,String>{let mut body=v.clone();body.as_object_mut().map(|m|m.remove("digest"));digest("control.source-scoped-anonymous-native-surface-order",&body)}

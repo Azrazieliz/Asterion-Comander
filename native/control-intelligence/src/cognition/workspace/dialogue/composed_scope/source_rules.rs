@@ -125,7 +125,7 @@ pub(super) fn available(s:&Interaction)->bool{!records(s).is_empty()}
 fn flat_core_shape(a:&Atom)->Option<(&Value,Vec<Value>)>{
  if a.predicate!="source_scoped_predication"||a.validate(true).is_err(){return None;}
  let [predicate,frame]=a.arguments.as_slice()else{return None;};let scope=&frame["scope"];
- if scope["actualNegationAttachesToRoot"]!=true||["aspectAlternatives","auxiliaryOperators","mandatorySourceModifiers","mandatoryEmbeddedClauseScopes","particleOperators"].iter().any(|key|scope[*key].as_array().is_none_or(|v|!v.is_empty())){return None;}
+ if scope["actualNegationAttachesToRoot"]!=true||!scope["actualFiniteRootMood"].is_null()||["aspectAlternatives","auxiliaryOperators","mandatorySourceModifiers","mandatoryEmbeddedClauseScopes","particleOperators"].iter().any(|key|scope[*key].as_array().is_none_or(|v|!v.is_empty())){return None;}
  let tense=scope["tenseAlternatives"].as_array()?;if !tense.is_empty()&&tense.iter().any(|v|v!="Pres"){return None;}
  let roles=frame["roles"].as_array()?;if roles.len()!=2{return None;}let mut arguments=vec![];
  for name in ["subject","object"]{let r=roles.iter().find(|r|r["role"]==name)?;let operand=&r["operand"];

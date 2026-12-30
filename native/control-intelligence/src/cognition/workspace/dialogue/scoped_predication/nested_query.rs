@@ -48,7 +48,7 @@ fn varying(query:&Value)->bool{!semantic::variables(query).is_empty()}
 /// Non-variable predicate/operator fields cannot be broadened by a nested
 /// query. Trees with requested roles become separate exact set joins.
 pub(super) fn start(source:&Value,query:&Value,negative:bool)->Option<Join>{
- let mut tasks=vec![];for field in ["aspectAlternatives","auxiliaryOperators","mandatorySourceModifiers","mandatoryEmbeddedClauseScopes","particleOperators","actualNegationAttachesToRoot"]{
+ let mut tasks=vec![];for field in ["aspectAlternatives","actualFiniteRootMood","auxiliaryOperators","mandatorySourceModifiers","mandatoryEmbeddedClauseScopes","particleOperators","actualNegationAttachesToRoot"]{
   let(a,b)=(&source[field],&query[field]);if a==b{continue;}if !matches!(field,"mandatoryEmbeddedClauseScopes"|"mandatorySourceModifiers"){return None;}let(a,b)=(a.as_array()?,b.as_array()?);if a.len()!=b.len(){return None;}tasks.push(Task::Set{source:a.clone(),query:b.clone(),used:BTreeSet::new(),at:0,next:0});
  }
  if negative&&source["tenseAlternatives"]!=query["tenseAlternatives"]||!negative&&nonempty(&query["tenseAlternatives"])&&source["tenseAlternatives"]!=query["tenseAlternatives"]{return None;}

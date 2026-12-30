@@ -41,11 +41,12 @@ fn tokens(text:&str)->Vec<Token>{
  }
  out
 }
-/// Parse an actual original typed relation, preserving any symbolic operator
-/// tokens omitted by the ordinary documentary lexer. Parenthesized or
-/// unrecognized syntax is not silently discarded into a different relation.
+/// Parse an actual original typed relation, preserving symbolic operators
+/// and explicit grouping omitted by the ordinary documentary lexer. Unknown
+/// punctuation remains unresolved instead of changing the owner's equation.
 pub(super) fn typed_natural_constraint(text:&str,projection:&Value)->Option<Value>{
- let raw=tokens(text);let mut words=vec![];let mut prior=0;let mut append=|gap:&str,start:usize,out:&mut Vec<Token>|->Option<()>{let trimmed=gap.trim();if trimmed.is_empty()||trimmed=="."{return Some(());}let terms:&[&str]=match trimmed{"+"=>&["plus"],"-"=>&["minus"],"*"=>&["times"],"/"=>&["divided","by"],"="|"=="=>&["equals"],"!="=>&["is","not","equal","to"],">"=>&["is","greater","than"],">="=>&["is","greater","than","or","equal","to"],"<"=>&["is","less","than"],"<="=>&["is","less","than","or","equal","to"],","=>&["and"],_=>return None};let a=start+gap.find(trimmed)?;for term in terms{out.push(Token{word:(*term).into(),start:a,end:a+trimmed.len(),quoted:None,structured_literal:None});}Some(())};
+ let raw=tokens(text);let mut words=vec![];let mut prior=0;
+ let append=|gap:&str,start:usize,out:&mut Vec<Token>|->Option<()>{let mut pos=0;while pos<gap.len(){let ch=gap[pos..].chars().next()?;if ch.is_whitespace(){pos+=ch.len_utf8();continue;}if ch=='.'&&start+gap.len()==text.len()&&gap[pos+1..].trim().is_empty(){return Some(());}let rest=&gap[pos..];let op=[">=","<=","==","!=","+","-","*","/","=",">","<",",","(",")"].into_iter().find(|mark|rest.starts_with(*mark))?;let terms:&[&str]=match op{"+"=>&["plus"],"-"=>&["minus"],"*"=>&["times"],"/"=>&["divided","by"],"="|"=="=>&["equals"],"!="=>&["is","not","equal","to"],">"=>&["is","greater","than"],">="=>&["is","greater","than","or","equal","to"],"<"=>&["is","less","than"],"<="=>&["is","less","than","or","equal","to"],","=>&["and"],"("=>&["("],")"=>&[")"],_=>return None};let a=start+pos;for term in terms{out.push(Token{word:(*term).into(),start:a,end:a+op.len(),quoted:None,structured_literal:None});}pos+=op.len();}Some(())};
  for mut token in raw{append(text.get(prior..token.start)?,prior,&mut words)?;prior=token.end;if token.word=="-"{token.word="minus".into();}words.push(token);}append(text.get(prior..)?,prior,&mut words)?;if words.is_empty(){return None;}structured_result::predicate(&words,projection,&Value::Null,0)
 }
 fn literal(t:&Token)->Option<Value>{if let Some(value)=&t.structured_literal{return Some(value.clone());}if let Some(value)=&t.quoted{return Some(json!(value));}match t.word.as_str(){"true"=>Some(json!(true)),"false"=>Some(json!(false)),"null"=>Some(Value::Null),"zero"=>Some(json!(0)),"one"=>Some(json!(1)),_=>t.word.parse::<i64>().ok().map(|n|json!(n))}}

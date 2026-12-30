@@ -14,7 +14,7 @@ fn variables(atoms:&[Atom])->BTreeSet<String>{let mut out=BTreeSet::new();for a 
 pub(super) fn inquiries(s:&Interaction)->Vec<Value>{
  let mut rows=dialogue::live_source_inquiry_projection(s);rows.retain(|r|{
   let q=&r["actualOriginalRetainedQuery"];let atoms=query_atoms(r);let source=r["originalSource"].as_str().unwrap_or("");
-  r["actualVolatileSourceInquiryProjectionOnly"]==true&&r["actualLiveInquiryLease"].as_str()==s.evidence.source_packet_lease()&&r["actualOriginalInquiryTime"]==json!(s.time)&&source!=s.source&&
+  !dialogue::live_intent_lifecycle_blocked(s,"question",r["identity"].as_str().unwrap_or(""),source,r["originalTextSha256"].as_str())&&r["actualVolatileSourceInquiryProjectionOnly"]==true&&r["actualLiveInquiryLease"].as_str()==s.evidence.source_packet_lease()&&r["actualOriginalInquiryTime"]==json!(s.time)&&source!=s.source&&
   ((q["exactNativeQueryScopeVerified"]==true&&matches!(q["act"].as_str(),Some("query"|"count-query"))&&crate::cognition::workspace::query::validate_exclusion(&atoms,q.get("excludedBinding").filter(|v|!v.is_null())).is_ok())||quantified_scene::normalized_readings(q).is_some())&&
   !atoms.is_empty()&&atoms.iter().all(|a|a.validate(false).is_ok())&&
   !s.answers["conversationPurposeUpdates"].as_array().into_iter().flatten().chain(s.answers["actualReviewedSourcePurposeInitiatives"].as_array().into_iter().flatten()).any(|u|u["originalQuestionIdentity"]==r["identity"])

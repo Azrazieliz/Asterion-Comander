@@ -51,7 +51,7 @@ pub(super) fn context_key(shape:&Value)->Result<String,String>{
  // This is a shared morphological context, not a whole sentence shape.
  // New role counts, modifiers, lexical values and embedded structures are
  // deliberately absent; competing word order is still independently tested.
- digest("control.productive-native-constituent-order-context",&json!([shape["language"],shape["grammarRevision"],shape["sourceInventoryRevision"],shape["queryScope"],shape["negative"],shape["tenseAlternatives"],shape["aspectAlternatives"]]))
+ digest("control.productive-native-constituent-order-context",&json!([shape["language"],shape["grammarRevision"],shape["sourceInventoryRevision"],shape["queryScope"],shape["negative"],shape["tenseAlternatives"],shape["aspectAlternatives"],shape["actualFiniteRootMood"]]))
 }
 fn group_key(group:&Value)->String{json!([group["groupKind"],group["relativeGrammarRole"]]).to_string()}
 type Pair=(String,String,String);

@@ -118,6 +118,10 @@ pub(super) fn candidate(s:&Interaction,w:&Value,target:&Value,index:&OperationIn
  }}Ok(CandidateEvidence{receipt:None,complete:true})
 }
 pub(super) fn operation_label(language:&str,op:&str)->&'static str{match(language,op){
+ ("fr","suspend-intent")=>"mettre en pause",("fr","cancel-intent")=>"annuler",("fr","reactivate-intent")=>"réactiver",
+ ("de","suspend-intent")=>"pausieren",("de","cancel-intent")=>"abbrechen",("de","reactivate-intent")=>"reaktivieren",
+ ("ja","suspend-intent")=>"一時停止する",("ja","cancel-intent")=>"取り消す",("ja","reactivate-intent")=>"再有効化する",
+ (_,"suspend-intent")=>"pause",(_,"cancel-intent")=>"cancel",(_,"reactivate-intent")=>"reopen",
  ("fr","explain")=>"expliquer",("fr","reconsider")=>"réexaminer",("fr","continue")=>"reprendre",("fr","compare")=>"comparer",
  ("de","explain")=>"erklären",("de","reconsider")=>"erneut prüfen",("de","continue")=>"fortsetzen",("de","compare")=>"vergleichen",
  ("ja","explain")=>"説明する",("ja","reconsider")=>"再検討する",("ja","continue")=>"続ける",("ja","compare")=>"比較する",

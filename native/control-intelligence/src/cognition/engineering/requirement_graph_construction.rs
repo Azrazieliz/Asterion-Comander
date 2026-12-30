@@ -12,6 +12,7 @@ use super::*;
 #[path="source_transaction_composition.rs"] mod transaction_composition;
 #[path="source_role_closure_invention.rs"] mod source_role_closure_invention;
 #[path="requirement_graph_feedback_composition.rs"] mod feedback_composition;
+pub(super) use feedback_composition::{intrinsic_control as original_natural_feedback_control,intrinsic_recurrence as construct_original_natural_feedback,components as original_natural_feedback_regions,intrinsic_feedback_requested as original_natural_feedback_requested};
 #[path="requirement_graph_intrinsic_documentary.rs"] pub(super) mod intrinsic_documentary;
 #[path="requirement_graph_joint_observed_adapters.rs"] mod joint_observed;
 #[path="requirement_graph_wiring_search.rs"] mod wiring_search;

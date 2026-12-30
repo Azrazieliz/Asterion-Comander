@@ -7,6 +7,7 @@ mod causal;
 mod hypothetical;
 mod relational_induction;
 pub(in crate::cognition) mod relational_context_identity;
+pub(in crate::cognition) mod conditional_formula;
 pub(in crate::cognition) mod rule_program;
 pub(in crate::cognition) use relational_induction::{freeze_original as freeze_relational_hypotheses,assess_original as assess_relational_hypotheses,predict_conditional as predict_conditional_relational_hypothesis,predict_conditional_measured as predict_conditional_relational_hypothesis_measured,original_relational_input_pin};
 pub(crate) use base_index::BaseFactIndex;

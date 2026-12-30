@@ -27,13 +27,14 @@ pub(super) fn rank(witnesses:Vec<Value>,queries:&[Atom],facts:&[Fact],exact:&BTr
   let Some(wid)=w["witnessDigest"].as_str().map(str::to_owned)else{continue;};if !seen.insert(wid.clone()){continue;}
   let Some(id)=w["originalEvidenceReceipt"]["actualAbstractExplanationGraphIdentity"].as_str().or_else(||w["artifactIdentity"].as_str()).map(str::to_owned)else{continue;};let e=&w["originalEvidenceReceipt"];
   let old_roots=strings(&e["originalSourceDependencies"]).union(&strings(&w["sourceDependencies"])).cloned().collect::<BTreeSet<_>>();let old_content=strings(&w["originalEvidenceContentPins"]);
-  let rule=serde_json::from_value::<Rule>(e["conditionalCandidateRule"].clone()).ok().filter(|r|r.epistemic==Epistemic::Hypothesis);
+  let rule=serde_json::from_value::<Rule>(e["conditionalCandidateRule"].clone()).ok().filter(|r|r.epistemic==Epistemic::Hypothesis);let formula=semantic::conditional_formula::Formula::decode(&e["conditionalCandidateFormula"]);
   let(dominated,contradicted)=crate::cognition::experience_kernel::selective_competence::priority(ledger,w["artifactIdentity"].as_str().unwrap_or(""));
   let known_counter=counter.contains(&id)||counter.contains(w["artifactIdentity"].as_str().unwrap_or(""))||contradicted;
   let mut exact_targets=0usize;let mut typed_targets=0usize;let mut exact_roles=BTreeSet::new();let mut typed_roles=BTreeSet::new();let mut input_witnesses=BTreeSet::new();let mut complete=input_scope_complete;
-  if let Some(r)=&rule{
-   for query in queries{if potential(&r.conclusion,query){typed_targets+=1;}if r.conclusion.predicate==query.predicate&&r.conclusion.negative==query.negative&&r.conclusion.arguments.len()==query.arguments.len(){exact_targets+=1;}}
-   'roles:for premise in &r.premises{for f in &current{
+  if let Some(head)=rule.as_ref().map(|r|&r.conclusion).or_else(||formula.as_ref().map(|f|&f.conclusion)){
+   for query in queries{if potential(head,query){typed_targets+=1;}if head.predicate==query.predicate&&head.negative==query.negative&&head.arguments.len()==query.arguments.len(){exact_targets+=1;}}
+   let premises=rule.as_ref().map(|r|r.premises.iter().collect::<Vec<_>>()).unwrap_or_else(||formula.as_ref().into_iter().flat_map(|f|f.clauses.iter().flatten()).collect());
+   'roles:for premise in premises{for f in &current{
     if c.load(Ordering::Acquire)||used>=work{complete=false;break 'roles;}used+=1;
     if f.sources.iter().any(|r|old_roots.contains(r)||live_pins.get(r).is_some_and(|p|!p.is_disjoint(&old_content))){continue;}
     if !potential(premise,&f.atom){continue;}
@@ -48,7 +49,7 @@ pub(super) fn rank(witnesses:Vec<Value>,queries:&[Atom],facts:&[Fact],exact:&BTr
   // ordering keeps an admitted current unfinished proof ahead of a
   // similar yet unstarted alternative while retaining every candidate.
   let rank=(typed_targets==0,known_counter,!has_pending,std::cmp::Reverse(exact_targets),std::cmp::Reverse(exact_roles.len()),std::cmp::Reverse(typed_roles.len()),!actual_independent_scope,dominated,!recurrent,std::cmp::Reverse(independent),!complete,(id.clone(),wid.clone()));
-  let report=json!({"actualRetainedMechanismWitnessDigest":wid,"actualSourceProcedureArtifactIdentity":id,"actualExactCurrentDesiredRelationRoleCount":exact_targets,"actualPotentialCurrentDesiredRoleCount":typed_targets,"actualExactCurrentOriginalPremiseRoleCount":exact_roles.len(),"actualPotentialCurrentInputRoleCount":typed_roles.len(),"actualCurrentExactSourcePremiseFactWitnessIds":input_witnesses,"actualPreviousIndependentScopeEstablished":actual_independent_scope,"actualPreviousIndependentlyQualifiedRecurrentBehavior":recurrent,"actualExactCurrentSourceProofContinuationAvailable":has_pending,"actualPreviousMeasuredCounterevidenceRequiresScopeReview":known_counter,"actualPreviouslyDominatedOnRecordedScope":dominated,"actualCurrentRoleProbeCompleteWithinGrant":complete,"actualCurrentOutcomeLabelsConsulted":false,"actualCurrentConclusionEstablished":false});
+  let report=json!({"actualRetainedMechanismWitnessDigest":wid,"actualSourceProcedureArtifactIdentity":id,"actualWholeFormulaAlternativeRankingOnly":formula.is_some(),"actualExactCurrentDesiredRelationRoleCount":exact_targets,"actualPotentialCurrentDesiredRoleCount":typed_targets,"actualExactCurrentOriginalPremiseRoleCount":exact_roles.len(),"actualPotentialCurrentInputRoleCount":typed_roles.len(),"actualCurrentExactSourcePremiseFactWitnessIds":input_witnesses,"actualPreviousIndependentScopeEstablished":actual_independent_scope,"actualPreviousIndependentlyQualifiedRecurrentBehavior":recurrent,"actualExactCurrentSourceProofContinuationAvailable":has_pending,"actualPreviousMeasuredCounterevidenceRequiresScopeReview":known_counter,"actualPreviouslyDominatedOnRecordedScope":dominated,"actualCurrentRoleProbeCompleteWithinGrant":complete,"actualCurrentOutcomeLabelsConsulted":false,"actualCurrentConclusionEstablished":false});
   candidates.push((rank,id,w,report));
  }
  candidates.sort_by(|a,b|a.0.cmp(&b.0));

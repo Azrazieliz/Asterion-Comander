@@ -398,27 +398,28 @@ fn new_goals(s:&Interaction,live:&Live,scene:&Value,docs:&Docs,work:&mut u64,c:&
         let state=match(supported,opposed){(true,true)=>"competing-source-polarities",(true,false)=>"conditionally-supported",(false,true)=>"conditionally-opposed",_=>"source-goal-unresolved"};
         let id=hash(&json!([s.source,g["actualGoalObligationId"],native,domains]));
         out.push(json!({"actualNativeGoalEpisodeId":id,"actualOriginalGoalSource":s.source,"actualOriginalGoalSourceSha256":exact_hash(&s.text),
-            "actualOriginalGoalSpan":[a,b],"actualOriginalGoalSourceRoots":roots,"actualOriginalNativeGoalAtom":native,
+            "actualOriginalGoalSpan":[a,b],"actualAbsoluteOriginalGoalSpan":[s.source_text_origin_offset.saturating_add(a as u64),s.source_text_origin_offset.saturating_add(b as u64)],"actualOriginalGoalSourceRoots":roots,"actualOriginalNativeGoalAtom":native,
             "actualOriginalNativeClauseMeaning":{"act":m["act"],"atoms":m["atoms"],"unresolvedReferences":m["unresolvedReferences"]},
             "actualOriginalArgumentAnchorDomains":domains,"actualLastSourceGoalDisposition":state,
             "actualGoalProofNotPhysicalStateOrCompleteCompoundAnswer":true}));
     }
     Ok(out)
 }
+fn lifecycle_blocked(s:&Interaction,r:&Value)->bool{let Some(source)=r["actualOriginalGoalSource"].as_str()else{return false;};let span=if r["actualAbsoluteOriginalGoalSpan"].is_array(){&r["actualAbsoluteOriginalGoalSpan"]}else{&r["actualOriginalGoalSpan"]};super::dialogue::live_inquiry_episode_lifecycle_blocked(s,source,span,&r["actualOriginalNativeClauseMeaning"]["atoms"])}
 pub(super) fn advance(s:&Interaction,live:&Live,scene:&Value,answer:&str,grant:&Value,cache:&mut SharedProofInventory,c:&AtomicBool)->Result<(Vec<Need>,Value),String>{
     let docs=s.evidence.explanatory_document_refs().unwrap_or_default();
     let mut records=retained(s,live,&docs);let mut work=grant["work"].as_u64().unwrap_or(4096)/8;
     let mut fresh_work=work/4;let initial_fresh=fresh_work;
     let fresh=new_goals(s,live,scene,&docs,&mut fresh_work,c)?;
     work=work.saturating_sub(initial_fresh.saturating_sub(fresh_work));
-    let wanted=records.iter().filter_map(|r|serde_json::from_value::<Atom>(r["actualOriginalNativeGoalAtom"].clone()).ok()).map(|a|(a.predicate,a.arguments.len())).collect::<BTreeSet<_>>();
+    let wanted=records.iter().filter(|r|!lifecycle_blocked(s,r)).filter_map(|r|serde_json::from_value::<Atom>(r["actualOriginalNativeGoalAtom"].clone()).ok()).map(|a|(a.predicate,a.arguments.len())).collect::<BTreeSet<_>>();
     let mut inventory_work=work/2;let initial=inventory_work;
     let read=inventory(s,scene,live,&docs,&wanted,cache,&mut inventory_work,c)?;let inventory_complete=read.complete;let candidates=read.candidates;
     work=work.saturating_sub(initial.saturating_sub(inventory_work));
     let mut needs=vec![];let mut deferred=usize::from(!inventory_complete);
     let ephemeral_graph=if !records.is_empty()&&s.meaning["act"]=="assert"&&crate::cognition::workspace::meaning_context::ephemeral_elysium_context(s).is_some(){crate::cognition::workspace::meaning_context::retained(s).ok().flatten()}else{None};
     for record in &mut records{
-        stop(c)?;if work==0{deferred+=1;continue;}work-=1;
+        stop(c)?;if lifecycle_blocked(s,record){continue;}if work==0{deferred+=1;continue;}work-=1;
         let Ok(goal)=serde_json::from_value::<Atom>(record["actualOriginalNativeGoalAtom"].clone())else{continue;};
         let mut matches=Vec::new();let mut assessment_complete=inventory_complete;
         for candidate in candidates.get(&(goal.predicate.clone(),goal.arguments.len())).into_iter().flatten(){
@@ -527,7 +528,7 @@ pub(super) fn contextual_templates(s:&Interaction,live:&Live,scene:&Value)->Vec<
 /// intent, a prior answer, or a request to obtain more observations.
 pub(super) fn active_original_goal_records(s:&Interaction,live:&Live)->Vec<Value>{
     let Ok(docs)=s.evidence.explanatory_document_refs()else{return vec![];};
-    retained(s,live,&docs).into_iter().rev().filter(|r|r["actualOriginalGoalSource"]!=s.source&&matches!(r["actualLastSourceGoalDisposition"].as_str(),None|Some("source-goal-unresolved"|"competing-source-polarities"))).collect()
+    retained(s,live,&docs).into_iter().rev().filter(|r|!lifecycle_blocked(s,r)&&r["actualOriginalGoalSource"]!=s.source&&matches!(r["actualLastSourceGoalDisposition"].as_str(),None|Some("source-goal-unresolved"|"competing-source-polarities"))).collect()
 }
 /// Independently surviving owner goals are not erased by retirement of an
 /// unrelated camera or voice observation. A retired proof becomes an

@@ -208,7 +208,7 @@ pub(super) fn context(s:&Interaction,live:&Live,identity:&str)->Value{
     retained(s,live,&docs).into_iter().find(|r|r["actualNativeIntentIdentity"]==identity).unwrap_or(Value::Null)
 }
 pub(super) fn advance(s:&Interaction,live:&Live,scene:&Value,answer:&str,displayed:&BTreeSet<String>,grant:&Value,cache:&mut SharedProofInventory,c:&AtomicBool)->Result<(Vec<Need>,Value),String>{
-    let intentions=intent_records(s);let inquiries=inquiry_scene::inquiries(s);
+    let intentions=intent_records(s).into_iter().filter(|r|!super::dialogue::live_intent_lifecycle_blocked(s,r["kind"].as_str().unwrap_or(""),r["identity"].as_str().unwrap_or(""),r["originalSource"].as_str().unwrap_or(""),r["originalTextSha256"].as_str())).collect::<Vec<_>>();let inquiries=inquiry_scene::inquiries(s);
     if intentions.is_empty()&&inquiries.is_empty()&&s.discourse[FIELD].is_null(){return Ok((vec![],Value::Null));}
     let docs=s.evidence.explanatory_document_refs().unwrap_or_default();
     let mut records=retained(s,live,&docs);let mut inquiry_records=inquiry_scene::retained(s,live,&docs,&inquiries);

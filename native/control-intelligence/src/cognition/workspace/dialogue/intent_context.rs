@@ -6,6 +6,7 @@ use super::*;
 const FIELD:&str="sourceSharedIntentContext";
 const SCHEMA:&str="asterion.control.source-shared-intent-context/1";
 mod context_resume;
+mod lifecycle;
 mod project_work;
 mod project_revision;
 mod proposition_alignment;
@@ -287,7 +288,10 @@ pub(super) fn observe(s:&mut Interaction,grant:&Value,budget:u64,cancel:&AtomicB
  s.discourse[FIELD]=json!({"schema":SCHEMA,"nodes":records,"edges":edges,"currentSource":s.source,"currentIntentIdentities":active,"topicStack":stack,"actualDeferredIntentIndexReferences":deferred,"originalObjectivesPreserved":true,"assumptionsAreFacts":false,"externalEffectsAuthorized":false});
  if remaining<budget{experience(s,"language.shared-source-intent-context",budget-remaining,Some(true),Value::Null);}Ok(())
 }
-pub(super) fn source_roots(s:&Interaction)->BTreeSet<String>{let mut r=rows(s).iter().flat_map(roots).collect::<BTreeSet<_>>();r.extend(roots(&s.discourse["pendingSharedIntentReview"]));r.extend(context_resume::roots_pending(s));r.extend(roots(&s.discourse[FIELD]["actualDeferredIntentIndexReferences"]));r}
+pub(super) fn source_roots(s:&Interaction)->BTreeSet<String>{let mut r=rows(s).iter().flat_map(roots).collect::<BTreeSet<_>>();r.extend(roots(&s.discourse["pendingSharedIntentReview"]));r.extend(context_resume::roots_pending(s));r.extend(roots(&s.discourse[FIELD]["actualDeferredIntentIndexReferences"]));r.extend(lifecycle::roots(s));r}
+pub(super) fn live_intent_lifecycle_blocked(s:&Interaction,kind:&str,id:&str,source:&str,text_sha:Option<&str>)->bool{lifecycle::blocked(s,kind,id,source,text_sha)}
+pub(super) fn live_inquiry_episode_lifecycle_blocked(s:&Interaction,source:&str,span:&Value,atoms:&Value)->bool{lifecycle::episode_blocked(s,source,span,atoms)}
+pub(super) fn surviving_live_lifecycle(s:&Interaction,removed:&BTreeSet<String>)->Value{lifecycle::surviving(s,removed)}
 pub(super) fn surviving_review(s:&Interaction,removed:&BTreeSet<String>)->Value{let pending=&s.discourse["pendingSharedIntentReview"];if roots(pending).is_disjoint(removed){pending.clone()}else{Value::Null}}
 pub(super) fn surviving(s:&Interaction,removed:&BTreeSet<String>)->Value{
  let mut records=rows(s);records.retain(|r|r["originalSource"].as_str().is_some_and(|id|!removed.contains(id))&&(r["kind"]!="document-question"||roots(r).is_disjoint(removed))&&(r["kind"]!="competing-interpretations"||roots(&r["actualOrigin"]["actualOriginalQualifiedMeaningPortfolio"]).is_disjoint(removed)));

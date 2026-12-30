@@ -20,7 +20,7 @@ fn subject_features(s:&Interaction,v:&Value)->(Value,Value){
 pub(super) fn realize_source_scoped(s:&Interaction,a:&Atom,grant:&Value,c:&AtomicBool)->Result<Option<Value>,String>{
  if a.predicate!="source_scoped_predication"||a.validate(true).is_err(){return Ok(None);}
  let [predicate,frame]=a.arguments.as_slice()else{return Ok(None);};let scope=&frame["scope"];
- if s.language=="en"&&predicate["language"]=="en"&&["auxiliaryOperators","mandatorySourceModifiers","mandatoryEmbeddedClauseScopes","particleOperators","aspectAlternatives"].iter().all(|k|scope[*k].as_array().is_some_and(|v|v.is_empty())){
+ if s.language=="en"&&predicate["language"]=="en"&&scope["actualFiniteRootMood"].is_null()&&["auxiliaryOperators","mandatorySourceModifiers","mandatoryEmbeddedClauseScopes","particleOperators","aspectAlternatives"].iter().all(|k|scope[*k].as_array().is_some_and(|v|v.is_empty())){
   let tense=scope["tenseAlternatives"].as_array().and_then(|v|if v.len()==1{v.first().and_then(Value::as_str)}else{None});
   if let Some(tense)=tense.filter(|v|matches!(*v,"Past"|"Pres")){
    let mut roles=vec![];let mut subj=None;let mut complete=true;

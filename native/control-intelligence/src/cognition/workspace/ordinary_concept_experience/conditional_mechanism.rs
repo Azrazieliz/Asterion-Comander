@@ -37,13 +37,9 @@ impl Mechanism{
   }
  }
 }
-/// Ground the original goal's role once, evaluate every sufficient-condition
-/// branch over the exact original native relation input. Unsupported local
-/// variables, conflict and missing observations stay unknown. A formula is
-/// negative only if every alternative has an explicit signed contrary atom.
+/// Independent replay consumes the same native signed formula evaluator as
+/// ordinary source objectives and authorized current-source research.
 fn signed_formula(clauses:&[Vec<Atom>],conclusion:&Atom,facts:&[Atom],query:&Atom,maximum:u64,c:&AtomicBool)->R<(Prediction,u64)>{
- let mut bindings=Bindings::new();if !semantic::unify_atom(conclusion,query,&mut bindings)?{return Ok((Prediction::Unknown,1));}
- let cost=(facts.len()as u64).saturating_add(clauses.iter().map(|r|r.len()as u64).sum::<u64>()).saturating_add(1);if cost>maximum{return Ok((Prediction::Deferred,0));}
- let mut observed=BTreeSet::new();for fact in facts{if c.load(Ordering::Acquire){return Err("E_CANCELLED: original conditional formula input".into());}observed.insert(fact.key());}
- let mut all_opposed=true;for clause in clauses{let(mut matched,mut opposed)=(true,false);for atom in clause{if c.load(Ordering::Acquire){return Err("E_CANCELLED: original conditional formula proof".into());}let ground=semantic::substitute_atom(atom,&bindings)?;if ground.validate(true).is_err(){matched=false;continue;}let positive=observed.contains(&ground.key());let negative=observed.contains(&ground.opposite().key());matched&=positive&&!negative;opposed|=negative&&!positive;}if matched&&!clause.is_empty(){return Ok((Prediction::Known(true),cost));}all_opposed&=opposed;}Ok((if all_opposed&&!clauses.is_empty(){Prediction::Known(false)}else{Prediction::Unknown},cost))
+ let evaluated=semantic::conditional_formula::evaluate(clauses,conclusion,query,facts,None,None,maximum,c)?;
+ let prediction=match evaluated.prediction{semantic::conditional_formula::Prediction::Known(v)=>Prediction::Known(v),semantic::conditional_formula::Prediction::Unknown=>Prediction::Unknown,semantic::conditional_formula::Prediction::Deferred=>Prediction::Deferred};Ok((prediction,evaluated.work))
 }

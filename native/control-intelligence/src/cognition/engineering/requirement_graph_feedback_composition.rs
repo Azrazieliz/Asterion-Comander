@@ -50,7 +50,12 @@ fn control(objective:&str)->Option<Control>{
  let report_status=lower.contains("convergence status")||lower.contains("convergence flag")||lower.contains("report convergence");
  let mut extrema=BTreeMap::<bool,(usize,usize)>::new();for(phrase,least)in [("least fixed point",true),("least fixed-point",true),("greatest fixed point",false),("greatest fixed-point",false)]{for(i,_)in lower.match_indices(phrase){let prefix=lower[..i].split(|x:char|!x.is_alphanumeric()).filter(|x|!x.is_empty()).rev().take(3).collect::<Vec<_>>();if prefix.iter().any(|w|matches!(*w,"not"|"never"|"no")){return None;}extrema.entry(least).or_insert((i,i+phrase.len()));}}if extrema.len()>1{return None;}let extremum=extrema.first_key_value().map(|(least,span)|{(a,z)=*span;*least});Some(Control{span:(a,z),maximum:bounds.pop_first(),initial_requested,report_status,extremum})
 }
+/// Reuse original control-scope parsing and finite product synthesis for
+/// an ordinary project whose new natural typed equations form a recurrence.
+pub(in super::super) fn intrinsic_control(objective:&str)->Option<Value>{let c=control(objective)?;let least=c.extremum?;Some(json!({"actualOriginalExtremalControlSpan":c.span,"actualOriginalLeastFixedPoint":least,"actualOriginalExplicitWorkLimit":c.maximum,"actualOriginalInitialValueRequested":c.initial_requested,"actualOriginalConvergenceStatusRequested":c.report_status}))}
+pub(in super::super) fn intrinsic_recurrence(objective:&str,update:&Value,step_pre:&Value,input:&Value,output:&Value,b:&mut Budget,c:&AtomicBool)->R<Option<(Value,Value)>>{let Some(control)=control(objective)else{return Ok(None);};least_fixed_point::intrinsic(&control,update,step_pre,input,output,b,c)}
 pub(super) fn requested(objective:&str)->bool{control(objective).is_some()}
+pub(in super::super) fn intrinsic_feedback_requested(objective:&str)->bool{control(objective).is_some()}
 #[derive(Clone)]
 struct FormalOption{binding:Binding,dependencies:BTreeSet<usize>}
 #[derive(Clone)]
@@ -148,7 +153,7 @@ fn resolve_assignment(fields:&[Formal],choices:&[usize],count:usize,fit:&[Fit])-
 /// The condensation graph is acyclic even when interacting native source
 /// mechanisms require iterative evaluation. This scales with the original
 /// dependency graph rather than a predeclared number of stages.
-fn components(edges:&BTreeMap<usize,BTreeSet<usize>>,b:&mut Budget,c:&AtomicBool)->R<Vec<Vec<usize>>>{
+pub(in super::super) fn components(edges:&BTreeMap<usize,BTreeSet<usize>>,b:&mut Budget,c:&AtomicBool)->R<Vec<Vec<usize>>>{
  let mut visited=BTreeSet::new();let mut finish=vec![];
  for &start in edges.keys(){
   if visited.contains(&start){continue;}

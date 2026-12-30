@@ -294,6 +294,7 @@ fn live_reviewed_inquiry_sources(s:&Interaction)->BTreeSet<String>{
 fn examined_inquiry_sources(r:&Value)->BTreeSet<String>{r["actualLastExaminedReviewedInquirySourceRoots"].as_array().into_iter().flatten().chain(r["proofRoots"].as_array().into_iter().flatten()).filter_map(Value::as_str).map(str::to_owned).collect()}
 fn new_reviewed_inquiry_sources(r:&Value,active:&BTreeSet<String>)->BTreeSet<String>{let prior=examined_inquiry_sources(r);active.difference(&prior).cloned().collect()}
 const PENDING_REVIEWED_INITIATIVE:&str="actualPendingReviewedSourceInquiryInitiative";
+fn live_lifecycle_blocked(s:&Interaction,r:&Value)->bool{let Some(id)=r["queryIdentity"].as_str()else{return false;};let Some(source)=r["originalSource"].as_str()else{return false;};super::intent_context::live_intent_lifecycle_blocked(s,"question",id,source,r["actualOriginalQuestionSha256"].as_str())}
 fn pending_root_set(v:&Value,field:&str)->BTreeSet<String>{v[field].as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_owned).collect()}
 fn pending_inquiry_dependencies_live(s:&Interaction,roots:&BTreeSet<String>)->bool{
  let revoked=s.evidence.current_scope_revoked_roots();let evidence=s.evidence.roots().collect::<BTreeSet<_>>();let meaning=super::super::meaning_context::roots(s);
@@ -313,7 +314,7 @@ pub(super) fn observe(s:&mut Interaction,grant:&Value,budget:u64,cancel:&AtomicB
  // Persist only actual previously affected independent inquiries. A fresh
  // knowledge revision invalidates a native query cursor, not the original
  // question or the fact that its earlier answer needs reassessment.
- agenda.retain(|id,row|records.iter().any(|r|r["queryIdentity"].as_str()==Some(id.as_str())&&r["queryIntentSupersededBy"].is_null()&&r["queryIdentity"]!=*current_intent_repair&&r["query"]==row["query"]));
+ agenda.retain(|id,row|records.iter().any(|r|r["queryIdentity"].as_str()==Some(id.as_str())&&!live_lifecycle_blocked(s,r)&&r["queryIntentSupersededBy"].is_null()&&r["queryIdentity"]!=*current_intent_repair&&r["query"]==row["query"]));
  if s.phase=="done"&&(!owner_changes.empty()||!reviewed_changes.empty()){
   let memory=grant["memoryBytes"].as_u64().unwrap_or(0)/8;
   let (owner_selected,owner_receipt)=if owner_changes.empty(){(BTreeSet::new(),Value::Null)}else{dependency_index::select(&records,&owner_changes,memory)};let (reviewed_selected,reviewed_receipt)=if reviewed_changes.empty(){(BTreeSet::new(),Value::Null)}else{dependency_index::select(&records,&reviewed_changes,memory)};
@@ -321,7 +322,7 @@ pub(super) fn observe(s:&mut Interaction,grant:&Value,budget:u64,cancel:&AtomicB
   let selected=owner_selected.union(&reviewed_selected).copied().collect::<Vec<_>>();
   for index in selected{let r=&records[index];let owner_trigger=owner_selected.contains(&index)&&!owner_changes.empty();let candidate_roots=&reviewed_by_record[index];
    let reviewed_trigger=reviewed_selected.contains(&index)&&!candidate_roots.is_empty()&&(candidate_roots==&all_fresh||{let mut exact=dependency_index::Changes::default();exact.extend_reviewed(s,candidate_roots);!dependency_index::select(std::slice::from_ref(r),&exact,memory).0.is_empty()});if !owner_trigger&&!reviewed_trigger{continue;}
-   if r["queryIntentSupersededBy"].is_string()||r["queryIdentity"]==*current_intent_repair{continue;}
+   if live_lifecycle_blocked(s,r)||r["queryIntentSupersededBy"].is_string()||r["queryIdentity"]==*current_intent_repair{continue;}
    if r["originalSource"]==s.source&&absolute_question_span(r).is_none_or(|span|span[1]>s.source_text_origin_offset){continue;}
    let exact_root_dependency=r["meaningRoots"].as_array().into_iter().flatten().chain(r["proofRoots"].as_array().into_iter().flatten()).filter_map(Value::as_str).any(|root|prior_roots.contains(root));if r["lastEvaluatedRevision"]==revision&&r["actualLastEvaluatedSourceRuleScopePin"]==rule_scope_pin&&!exact_root_dependency&&!reviewed_trigger{continue;}let Some(id)=r["queryIdentity"].as_str()else{continue;};
    agenda.entry(id.to_owned()).and_modify(|row|{if row["targetKnowledgeRevision"]!=revision||row["actualTargetSourceRuleScopePin"]!=rule_scope_pin{row["nativeQueryCheckpoint"]=Value::Null;row["targetKnowledgeRevision"]=json!(revision);row["actualTargetSourceRuleScopePin"]=json!(rule_scope_pin);}row["latestActualChangingSource"]=json!(s.source);if owner_trigger{row["actualOwnerMutationTrigger"]=json!(true);}if reviewed_trigger{let mut roots=row["actualReviewedSourceTriggerRoots"].as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_owned).collect::<BTreeSet<_>>();roots.extend(candidate_roots.iter().cloned());row["actualReviewedSourceTriggerRoots"]=json!(roots);}}).or_insert_with(||json!({"query":r["query"],"originalQuestionSource":r["originalSource"],"originalQuestionMeaningRoots":r["meaningRoots"],"targetKnowledgeRevision":revision,"actualTargetSourceRuleScopePin":rule_scope_pin,"latestActualChangingSource":s.source,"actualOwnerMutationTrigger":owner_trigger,"actualReviewedSourceTriggerRoots":if reviewed_trigger{candidate_roots.clone()}else{BTreeSet::new()},"nativeQueryCheckpoint":Value::Null,"actualReassessmentAttempts":0}));
@@ -335,7 +336,7 @@ pub(super) fn observe(s:&mut Interaction,grant:&Value,budget:u64,cancel:&AtomicB
  // supersession. An unchanged proof can be reused; a changed native
  // revision must re-run the same original inquiry before offering it.
  for r in &mut records{
-  let pending=r[PENDING_REVIEWED_INITIATIVE].clone();if !pending.is_object(){continue;}
+  let pending=r[PENDING_REVIEWED_INITIATIVE].clone();if !pending.is_object(){continue;}if live_lifecycle_blocked(s,r){clear_pending_reviewed(r)?;continue;}
   // Explicit current inquiry revision/replay validates the original record
   // digest later in this observer. Do not repin that record before the
   // native selected revision has consumed its exact prior identity.
@@ -619,7 +620,7 @@ pub(super) fn live_contextual_inquiry_projection(s:&Interaction)->Vec<Value>{
   let Some(source)=r["originalSource"].as_str()else{continue;};let Some(text)=r["originalText"].as_str()else{continue;};let Some(atoms)=read_atoms(r)else{continue;};if r["actualOriginalQuestionSha256"]!=asterion_store::persistence::hash(text.as_bytes()){continue;}
   if registered_utterance(source)||!turn_synthesis::live_expression_source(s,source){continue;}
   let mut roots=evidence_roots(&r["query"]);roots.extend(r["meaningRoots"].as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_owned));roots.insert(source.into());
-  out.push(json!({"kind":"question","identity":r["queryIdentity"],"originalSource":source,"originalText":text,"originalTextSha256":r["actualOriginalQuestionSha256"],"originalSourceLanguage":r["originalLanguage"],"actualOriginalProjectIdentity":project,"actualRetainedInquiryDigest":r["digest"],"actualOriginalRetainedQuery":r["query"],"actualOriginalInquiryTime":r["originalTime"],"actualLiveInquiryLease":lease,"actualCurrentPurpose":r["queryIdentity"]==s.discourse[FOCUS],"sourceRoots":roots,"conditions":atoms.into_iter().map(|a|json!({"atom":a,"kind":"read-only-question-occurrence","worldFactAsserted":false})).collect::<Vec<_>>(),"actualVolatileSourceInquiryProjectionOnly":true,"externalEffectsAuthorized":false}));
+  out.push(json!({"kind":"question","identity":r["queryIdentity"],"originalSource":source,"originalText":text,"originalTextSha256":r["actualOriginalQuestionSha256"],"originalSourceLanguage":r["originalLanguage"],"actualOriginalProjectIdentity":project,"actualRetainedInquiryDigest":r["digest"],"actualOriginalRetainedQuery":r["query"],"actualOriginalInquiryScopeSpan":absolute_question_span(r),"actualOriginalInquiryTime":r["originalTime"],"actualLiveInquiryLease":lease,"actualCurrentPurpose":r["queryIdentity"]==s.discourse[FOCUS],"sourceRoots":roots,"conditions":atoms.into_iter().map(|a|json!({"atom":a,"kind":"read-only-question-occurrence","worldFactAsserted":false})).collect::<Vec<_>>(),"actualVolatileSourceInquiryProjectionOnly":true,"externalEffectsAuthorized":false}));
  }
  out
 }

@@ -6,6 +6,7 @@ use super::*;
 #[path="source_artifact_layout_relations.rs"] mod layout_relations;
 #[path="source_artifact_admission.rs"] mod admission;
 #[path="source_text_artifact_structure.rs"] mod prose_structure;
+#[path="source_original_conditional_rule_operands.rs"] pub(in crate::cognition::workspace) mod original_conditional_rule_operands;
 #[path="source_native_selected_table_projection.rs"] mod selected_table;
 #[path="source_native_compositional_scene_projection.rs"] mod native_composition;
 use std::collections::{BTreeMap,BTreeSet};

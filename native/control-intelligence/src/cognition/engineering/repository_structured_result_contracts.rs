@@ -40,14 +40,19 @@ fn field(w:&[Token],projection:&Value,row:Option<&Value>)->Option<Value>{
  match(a,b){(Some((p,s)),None)=>Some(json!({"op":"input-field","path":p,"shape":s,"sourceSpan":span(w)})),(None,Some((p,s)))=>Some(json!({"op":"row-field","path":p,"shape":s,"sourceSpan":span(w)})),(None,None)if row.is_none()=>output_atom(w,0,w.len(),projection),_=>None}
 }
 fn op(w:&[Token],at:usize,ops:&[(&[&str],&str)])->Option<(usize,String)>{ops.iter().find(|(p,_)|phrase(&w[at..],p)).map(|(p,k)|(at+p.len(),(*k).into()))}
-fn predicate_operand(w:&[Token],projection:&Value,row:&Value,depth:usize)->Option<Value>{if let Some(value)=field(w,projection,Some(row)){return Some(value);}let value=expression_in(w,projection,Some(row),depth+1)?;matches!(value["op"].as_str(),Some("collection-result"|"numeric-result")).then_some(value)}
+// Parentheses carry a real original grouping, never a cosmetic delimiter.
+// Track exact top-level operator positions to prevent a branch/aggregation
+// operand's own connectives from being mistaken for outer relation splits.
+fn group_levels(w:&[Token])->Option<Vec<usize>>{let mut depth=0usize;let mut out=vec![];for t in w{if t.quoted.is_none()&&t.structured_literal.is_none()&&t.word==")"{depth=depth.checked_sub(1)?;}out.push(depth);if t.quoted.is_none()&&t.structured_literal.is_none()&&t.word=="("{depth=depth.checked_add(1)?;}}(depth==0).then_some(out)}
+fn grouped_inner(w:&[Token])->Option<&[Token]>{let levels=group_levels(w)?;if w.len()>=3&&w.first()?.word=="("&&w.last()?.word==")"&&levels[1..levels.len()-1].iter().all(|n|*n>0){Some(&w[1..w.len()-1])}else{None}}
+fn predicate_operand(w:&[Token],projection:&Value,row:&Value,depth:usize)->Option<Value>{if depth>20{return None;}if let Some(inner)=grouped_inner(trim(w)){if let Some(value)=expression_in(inner,projection,Some(row),depth+1){return Some(value);}return predicate(inner,projection,row,depth+1);}if let Some(value)=field(w,projection,Some(row)){return Some(value);}let value=expression_in(w,projection,Some(row),depth+1)?;matches!(value["op"].as_str(),Some("collection-result"|"numeric-result")).then_some(value)}
 pub(super) fn predicate(w:&[Token],projection:&Value,row:&Value,depth:usize)->Option<Value>{
- if depth>20||w.is_empty(){return None;}let w=trim(w);
+ if depth>20||w.is_empty(){return None;}let w=trim(w);let levels=group_levels(w)?;if let Some(inner)=grouped_inner(w){return predicate(inner,projection,row,depth+1);}
  if phrase(w,&["not"]){return Some(json!({"op":"logic-not","value":predicate(&w[1..],projection,row,depth+1)?,"shape":{"kind":"boolean"},"sourceSpan":span(w)}));}
- for (word,kind) in [("or","logic-or"),("and","logic-and")]{for i in (1..w.len()).rev(){if w[i].word==word&&i+1<w.len(){if let(Some(a),Some(b))=(predicate(&w[..i],projection,row,depth+1),predicate(&w[i+1..],projection,row,depth+1)){return Some(json!({"op":kind,"left":a,"right":b,"shape":{"kind":"boolean"},"sourceSpan":span(w)}));}}}}
+ for (word,kind) in [("or","logic-or"),("and","logic-and")]{for i in (1..w.len()).rev(){if levels[i]==0&&w[i].word==word&&i+1<w.len(){if let(Some(a),Some(b))=(predicate(&w[..i],projection,row,depth+1),predicate(&w[i+1..],projection,row,depth+1)){return Some(json!({"op":kind,"left":a,"right":b,"shape":{"kind":"boolean"},"sourceSpan":span(w)}));}}}}
  let relations:&[(&[&str],&str)]=&[(&["is","not","equal","to"],"ne"),(&["is","greater","than","or","equal","to"],"ge"),(&["is","less","than","or","equal","to"],"le"),(&["is","at","least"],"ge"),(&["is","at","most"],"le"),(&["is","greater","than"],"gt"),(&["is","less","than"],"lt"),(&["is","equal","to"],"eq"),(&["equal","to"],"eq"),(&["greater","than"],"gt"),(&["less","than"],"lt"),(&["exceeds"],"gt"),(&["is","above"],"gt"),(&["is","below"],"lt"),(&["at","least"],"ge"),(&["at","most"],"le"),(&["must","be","equal","to"],"eq"),(&["must","equal"],"eq"),(&["must","be","greater","than"],"gt"),(&["must","be","less","than"],"lt"),(&["equals"],"eq"),(&["is","not"],"ne"),(&["is"],"eq")];
  let mut candidates=vec![];
- for i in 1..w.len(){if let Some((z,k))=op(w,i,relations){if z>=w.len(){continue;}let(Some(a),Some(b))=(predicate_operand(&w[..i],projection,row,depth+1),predicate_operand(&w[z..],projection,row,depth+1))else{continue;};let sa=&a["shape"];let sb=&b["shape"];let equality=matches!(k.as_str(),"eq"|"ne");let structural=equality&&matches!(sa["kind"].as_str(),Some("array"|"record"))&&same_shape(sa,sb)&&same_shape(sb,sa);if !structural&&((!equality&&!(numeric(sa)&&numeric(sb)))||(!scalar(sa)||!scalar(sb))||(!(numeric(sa)&&numeric(sb))&&sa["kind"]!=sb["kind"])){continue;}candidates.push(json!({"op":"comparison","operator":k,"left":a,"right":b,"shape":{"kind":"boolean"},"sourceSpan":span(w)}));}}
+ for i in 1..w.len(){if levels[i]!=0{continue;}if let Some((z,k))=op(w,i,relations){if z>=w.len(){continue;}let(Some(a),Some(b))=(predicate_operand(&w[..i],projection,row,depth+1),predicate_operand(&w[z..],projection,row,depth+1))else{continue;};let sa=&a["shape"];let sb=&b["shape"];let equality=matches!(k.as_str(),"eq"|"ne");let structural=equality&&matches!(sa["kind"].as_str(),Some("array"|"record"))&&same_shape(sa,sb)&&same_shape(sb,sa);if !structural&&((!equality&&!(numeric(sa)&&numeric(sb)))||(!scalar(sa)||!scalar(sb))||(!(numeric(sa)&&numeric(sb))&&sa["kind"]!=sb["kind"])){continue;}candidates.push(json!({"op":"comparison","operator":k,"left":a,"right":b,"shape":{"kind":"boolean"},"sourceSpan":span(w)}));}}
  if candidates.len()==1{return candidates.pop();}if !candidates.is_empty(){return None;}
  let p=predicate_operand(w,projection,row,depth+1)?;(p["shape"]["kind"]=="boolean").then_some(p)
 }
@@ -74,11 +79,11 @@ fn aggregate(w:&[Token],projection:&Value,row:Option<&Value>,depth:usize)->Optio
  candidates.sort_by_key(|v|v.to_string());candidates.dedup();(candidates.len()==1).then(||candidates.remove(0))
 }
 fn expression_in(w:&[Token],projection:&Value,row:Option<&Value>,depth:usize)->Option<Value>{
- if depth>20||w.is_empty(){return None;}let w=trim(w);if w.is_empty(){return None;}
+ if depth>20||w.is_empty(){return None;}let w=trim(w);if w.is_empty(){return None;}let levels=group_levels(w)?;if let Some(inner)=grouped_inner(w){return expression_in(inner,projection,row,depth+1);}
  // Word-form precedence and left association are preserved; an unsupported
  // ambiguous phrase is not silently shortened or fitted to observed values.
  for ops in [&[(&["plus"][..],"add"),(&["minus"][..],"subtract")][..],&[(&["multiplied","by"][..],"multiply"),(&["times"][..],"multiply"),(&["divided","by"][..],"divide")][..]]{
-  for i in (1..w.len()).rev(){if let Some((z,k))=op(w,i,ops){let(Some(a),Some(b))=(expression_in(&w[..i],projection,row,depth+1),expression_in(&w[z..],projection,row,depth+1))else{continue;};let shape=result_type(&a["shape"],&b["shape"],&k)?;return Some(json!({"op":"numeric-result","operator":k,"left":a,"right":b,"shape":shape,"sourceSpan":span(w)}));}}
+  for i in (1..w.len()).rev(){if levels[i]!=0{continue;}if let Some((z,k))=op(w,i,ops){let(Some(a),Some(b))=(expression_in(&w[..i],projection,row,depth+1),expression_in(&w[z..],projection,row,depth+1))else{continue;};let shape=result_type(&a["shape"],&b["shape"],&k)?;return Some(json!({"op":"numeric-result","operator":k,"left":a,"right":b,"shape":shape,"sourceSpan":span(w)}));}}
  }
  if let Some(a)=aggregate(w,projection,row,depth){return Some(a);}
  field(w,projection,row)

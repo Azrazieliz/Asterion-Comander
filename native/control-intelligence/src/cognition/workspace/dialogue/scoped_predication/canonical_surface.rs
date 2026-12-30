@@ -154,6 +154,14 @@ impl Builder<'_>{
    if !persons.contains(person)&&!(self.model.language=="en"&&tense=="Past"&&lemma!="be")||!numbers.contains(number)&&!(self.model.language=="en"&&tense=="Past"&&lemma!="be")||!tenses.is_empty()&&!tenses.contains(tense)||mood.is_some_and(|m|row["mood"]!=m){continue;}
    forms.push((row["observations"].as_u64().unwrap_or(1),Form{surface:text.into(),evidence:json!({"actualSourceFiniteMorphology":row,"actualOriginalLemma":lemma,"actualOriginalSourceInventoryRevision":self.inventory["revision"]})}));
   }
+  // Actual source paradigms can fill missing slots in any acquired
+  // language when the complete original morphology is specified. The
+  // induced form still has to reparse through the same full source scope.
+  if self.pack.is_some(){let requested_mood=mood.unwrap_or("Ind");for person in persons{for number in numbers{for tense in tenses{
+   if forms.iter().any(|(_,f)|f.evidence["actualSourceFiniteMorphology"]["person"]==*person&&f.evidence["actualSourceFiniteMorphology"]["number"]==*number&&f.evidence["actualSourceFiniteMorphology"]["tense"]==*tense&&f.evidence["actualSourceFiniteMorphology"]["mood"]==requested_mood){continue;}
+   let rows=match control_language_structure::multilingual_surface::native_finite_generation_candidates(self.inventory,lemma,person,number,tense,requested_mood,self.memory/2,self.cancel){Ok(v)=>v,Err(e)if e.starts_with("E_RESOURCE")=>continue,Err(e)=>return Err(e)};
+   for row in rows{if let Some(text)=row["surface"].as_str(){forms.push((row["observations"].as_u64().unwrap_or(0),Form{surface:text.into(),evidence:json!({"actualSourceInducedFiniteMorphology":row,"actualOriginalLemma":lemma,"actualOriginalSourceInventoryRevision":self.inventory["revision"]})}));}}
+  }}}}
   if self.model.language=="en"&&persons.contains("3")&&mood.is_none_or(|m|m=="Ind"){for tense in tenses{for number in numbers{for row in control_language_structure::compositional_surface::original_finite_surface_candidates(lemma,tense,number=="Sing")?{if let Some(text)=row["surface"].as_str(){forms.push((row["observations"].as_u64().unwrap_or(0),Form{surface:text.into(),evidence:json!({"actualSourceInducedFiniteMorphology":row,"actualOriginalLemma":lemma,"actualOriginalSourceInventoryRevision":self.inventory["revision"]})}));}}}}}
   forms.sort_by(|a,b|b.0.cmp(&a.0).then(a.1.surface.cmp(&b.1.surface)));Ok(unique_forms(forms.into_iter().map(|(_,f)|f).collect()))
  }
@@ -187,7 +195,7 @@ fn construct(s:&Interaction,original:&Atom,target:Target,query:bool,model:&contr
   if index>0||forms.is_empty(){let Some(lexical)=b.lexical(&operator["operator"])else{return Ok(None);};forms.extend(lexical);}
  }let Some(p)=b.leaf("source-semantic-auxiliary",forms)else{return Ok(None);};verb_parts.push((if index==0{"finite-auxiliary".into()}else{"nonfinite-auxiliary".into()},p));}
  if a.negative&&matches!(model.language.as_str(),"en"|"fr")&&!verb_parts.is_empty(){let forms=b.negative("suffix");let Some(p)=b.leaf("negative-scope-marker",forms)else{return Ok(None);};verb_parts.push(("negative".into(),p));}
- let mut forms=vec![];for predicate in &target.predicates{let Some(target_lemma)=predicate["lemma"].as_str()else{continue;};if support_do||!aux.is_empty(){let identity=json!({"language":model.language,"alternatives":[target_lemma]});let Some(mut local)=b.lexical(&identity)else{continue;};if support_do{local.sort_by_key(|r|r.surface!=target_lemma);}forms.extend(local);}else{forms.extend(b.finite(target_lemma,&persons,&numbers,&tenses,None)?);}}
+ let mut forms=vec![];for predicate in &target.predicates{let Some(target_lemma)=predicate["lemma"].as_str()else{continue;};if support_do||!aux.is_empty(){let identity=json!({"language":model.language,"alternatives":[target_lemma]});let Some(mut local)=b.lexical(&identity)else{continue;};if support_do{local.sort_by_key(|r|r.surface!=target_lemma);}forms.extend(local);}else{forms.extend(b.finite(target_lemma,&persons,&numbers,&tenses,Some(scope["actualFiniteRootMood"].as_str().unwrap_or("Ind")))?);}}
  let Some(root)=b.leaf("canonical-predicate-lemma",forms)else{return Ok(None);};verb_parts.push(("predicate".into(),root));
  if a.negative&&(!matches!(model.language.as_str(),"en"|"fr")||verb_parts.iter().all(|(r,_)|r!="negative")){let forms=b.negative("suffix");let Some(p)=b.leaf("negative-scope-marker",forms)else{return Ok(None);};verb_parts.push(("negative".into(),p));}
  for (role,part) in verb_parts{blocks.push((role,part,false));}

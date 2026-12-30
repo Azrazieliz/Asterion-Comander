@@ -51,8 +51,21 @@ pub(super) fn live_pending_pure_goal_projection(s:&Interaction)->Option<Value>{
  let identity=digest("control.exact-live-pending-original-source-objective",&json!([source,b["originalObjectiveSha256"],lease])).ok()?;
  Some(json!({"kind":"task","identity":identity,"originalSource":source,"originalText":text,"originalTextSha256":b["originalObjectiveSha256"],"originalSourceLanguage":b["actualOriginalObjectiveLanguage"],"actualOriginalProjectIdentity":super::meaning_context::project_identity(s),"actualLivePendingPureGoalLease":lease,"actualPendingPureGoalRecordDigest":r["digest"],"actualPendingPureGoalProjectionOnly":true,"actualCurrentPurpose":true,"actualVolatileSourceGoalProjectionOnly":true,"originalSourceObligationContract":b["originalObjectiveAnalysis"]["sourceObligationContract"],"sourceRoots":[source],"conditions":[],"worldFactsAsserted":false,"externalEffectsAuthorized":false}))
 }
+fn live_lifecycle_blocked(s:&Interaction,b:&Value)->bool{
+ let Some(lease)=super::meaning_context::ephemeral_elysium_context(s)else{return false;};let Some(source)=b["originalSource"].as_str()else{return false;};let Some(text_sha)=b["originalObjectiveSha256"].as_str()else{return false;};
+ let Ok(id)=digest("control.exact-live-pending-original-source-objective",&json!([source,b["originalObjectiveSha256"],lease]))else{return true;};super::dialogue::live_intent_lifecycle_blocked(s,"task",&id,source,Some(text_sha))
+}
+/// A selected original pure goal may stop without deleting its original
+/// source. Retire only old computation search/plan/approval state; a later
+/// explicitly reactivated continuation must derive current inputs afresh.
+pub(super) fn retire_live_lifecycle_preparation(s:&mut Interaction,target:&Value)->R<()>{
+ let prior=s.discourse[KEY].clone();if !valid_pending_original_goal(&prior){return Ok(());}let b=&prior["body"];let Some(lease)=super::meaning_context::ephemeral_elysium_context(s).map(str::to_owned)else{return Ok(());};
+ if !pending_scope_current(s,b)||target["originalSource"]!=b["originalSource"]||target["originalTextSha256"]!=b["originalObjectiveSha256"]||!live_lifecycle_blocked(s,b){return Ok(());}
+ let body=json!({"originalObjective":b["originalObjective"],"originalSource":b["originalSource"],"originalObjectiveSha256":b["originalObjectiveSha256"],"actualOriginalObjectiveLanguage":b["actualOriginalObjectiveLanguage"],"originalObjectiveAnalysis":Value::Null,"actualOriginalAcceptedReadMeaning":Value::Null,"sourceDependencies":[b["originalSource"]],"actualEphemeralPureGoalSourcePacketLease":lease,"actualVolatileOriginalGoalContextOnly":true,"actualOwnerIntentLifecycleRetiredPriorComputationPreparation":true,"actualSourceContinuationRequiresNewExactEvidence":true,"historicalValuesRetained":false,"externalEffectsAuthorized":false});
+ retain_pending_original_goal(s,body);super::objective_executive::retain_source_work(s,PREPARATION,None);source_process_transfer::clear(s);Ok(())
+}
 pub(super) fn live_explicit_pure_continuation(witness:&Value)->bool{
- witness["operation"]=="continue"&&witness["actualPositiveMatrixOperation"]=="continue"&&witness["actualMatrixTokenScopeComplete"]==true&&witness["actualMatrixNegated"]!=true&&witness["actualMatrixNegationScopeUnresolved"]!=true&&witness["actualOriginalContextImperativeForce"]==true&&witness["actualOriginalContextQuestionForce"]!=true&&witness["actualImplicitFragmentOperationUnchosen"]!=true&&witness["actualMatrixOperationMeaningUnresolved"]!=true&&witness["conditional"].is_null()&&witness["acquiredOperationWitnesses"].as_array().is_some_and(|v|!v.is_empty())
+ witness["operation"]=="continue"&&witness["actualPositiveMatrixOperation"]=="continue"&&witness["actualMatrixTokenScopeComplete"]==true&&witness["actualMatrixNegated"]!=true&&witness["actualMatrixNegationScopeUnresolved"]!=true&&witness["actualOriginalContextImperativeForce"]==true&&witness["actualOriginalContextQuestionForce"]!=true&&witness["actualImplicitFragmentOperationUnchosen"]!=true&&witness["actualMatrixOperationMeaningUnresolved"]!=true&&witness["conditional"].is_null()&&witness["acquiredOperationWitnesses"]["continue"]["originalSenseOverlap"].as_array().is_some_and(|v|!v.is_empty())&&witness["acquiredOperationWitnesses"]["continue"]["sourceSpan"].is_array()
 }
 /// Only a current explicitly expressed and uniquely selected continuation
 /// may resume the earlier same-lease objective. The shared planner still
@@ -63,7 +76,7 @@ pub(super) fn resume_selected_live_pure(s:&mut Interaction,target:&Value,witness
  let Some(lease)=super::meaning_context::ephemeral_elysium_context(s).map(str::to_owned)else{return Ok(false);};let prior=s.discourse[KEY].clone();if !valid_pending_original_goal(&prior){return Ok(false);}let b=&prior["body"];
  if target["actualPendingPureGoalProjectionOnly"]!=true||target["actualPendingPureGoalRecordDigest"]!=prior["digest"]||target["actualLivePendingPureGoalLease"]!=lease||b["actualEphemeralPureGoalSourcePacketLease"]!=lease||target["originalSource"]!=b["originalSource"]||target["originalText"]!=b["originalObjective"]||target["originalTextSha256"]!=b["originalObjectiveSha256"]||target["externalEffectsAuthorized"]!=false{return Ok(false);}
  let objective=b["originalObjective"].as_str().ok_or("E_INTEGRITY: original selected pure objective")?.to_owned();let root=b["originalSource"].as_str().ok_or("E_INTEGRITY: original selected pure source")?.to_owned();
- if root==s.source||!super::meaning_context::contextual_owner_source(s,&root)||s.evidence.current_scope_revoked_roots().contains(&root){return Ok(false);}
+ if root==s.source||!super::meaning_context::contextual_owner_source(s,&root)||s.evidence.current_scope_revoked_roots().contains(&root)||live_lifecycle_blocked(s,b){return Ok(false);}
  let original_analysis=b.get("originalObjectiveAnalysis").filter(|r|r.is_object());let prior_seed=current_original_read_seed(s,b);
  if let Some(seed)=prior_seed{s.meaning=seed;}
  // A continuation is not the exact semantic confirmation of an ambiguous
@@ -387,7 +400,7 @@ fn plan(s:&mut Interaction,objective:&str,root:&str,analysis:Option<&Value>,conf
 pub(super) fn advance_search(s:&mut Interaction,grant:&Value,c:&AtomicBool)->R<()>{
  if c.load(Ordering::Acquire){return Err("E_CANCELLED: current original dependency search".into());}
  let record=s.discourse[KEY].clone();let b=&record["body"];
- if !pending_scope_current(s,b)||b["actualNativeSearchStillInProgress"]!=true||b["actualContinuationOwnerSource"]!=s.source||b["actualContinuationUtteranceSha256"]!=sha(&s.text)||b["historicalValuesRetained"]!=false||b["externalEffectsAuthorized"]!=false||record["digest"].as_str()!=Some(sha(&b.to_string()).as_str()){
+ if !pending_scope_current(s,b)||live_lifecycle_blocked(s,b)||b["actualNativeSearchStillInProgress"]!=true||b["actualContinuationOwnerSource"]!=s.source||b["actualContinuationUtteranceSha256"]!=sha(&s.text)||b["historicalValuesRetained"]!=false||b["externalEffectsAuthorized"]!=false||record["digest"].as_str()!=Some(sha(&b.to_string()).as_str()){
     return Err("E_REVISION: original pure native dependency search continuation changed".into());
  }
  let objective=b["originalObjective"].as_str().ok_or("E_INTEGRITY: exact continued original objective")?;
@@ -445,7 +458,7 @@ pub(super) fn remember_actual_blocked_goal(s:&mut Interaction,actual:&Value)->R<
 }
 pub(super) fn resume(s:&mut Interaction,grant:&Value,c:&AtomicBool)->R<bool>{
  if !(cue(&s.text)||confirmation(&s.text))||!s.objective_analysis_authorized||!s.meaning.is_null(){return Ok(false);}
- let prior=s.discourse[KEY].clone();let b=&prior["body"];if b.is_null()||!pending_scope_current(s,b){return Ok(false);}
+ let prior=s.discourse[KEY].clone();let b=&prior["body"];if b.is_null()||!pending_scope_current(s,b)||live_lifecycle_blocked(s,b){return Ok(false);}
  if prior["digest"].as_str()!=Some(sha(&b.to_string()).as_str())||b["originalObjectiveSha256"].as_str()!=Some(sha(b["originalObjective"].as_str().unwrap_or("")).as_str())||
    b["historicalValuesRetained"]!=false||b["externalEffectsAuthorized"]!=false{return Err("E_INTEGRITY: retained original source objective changed".into());}
  let objective=b["originalObjective"].as_str().ok_or("E_INTEGRITY: retained exact original objective")?.to_owned();
