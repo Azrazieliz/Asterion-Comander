@@ -90,9 +90,7 @@ pub fn compile_reviewed_goal(q:&Value,draft:&Value,c:&AtomicBool)->R<Value>{
     if multi&&body["actualMultiGoalOriginalInterpretationEstablished"]!=true&&q["reviewedDraftDigest"]!=draft["digest"]{
         return Ok(json!({"state":"workflow-original-multiple-scope-meaning-review-required","draft":draft,"externalEffectsAuthorized":false}));
     }
-    let explicit=if q["publicInputsDeclared"]==true&&q["publicInputs"].is_object(){q["publicInputs"].clone()}
-        else if let Some((_,tail))=objective.rsplit_once(" with "){serde_json::from_str::<Value>(tail.trim()).unwrap_or(json!({}))}
-        else{json!({})};
+    let explicit=discovery::explicit_inputs(q,objective)?;
     discovery::recurrence::validate_plan(q,draft,&graph,&explicit)?;
     let mut bound=std::collections::BTreeSet::new();
     for binding in body["inputBindings"].as_array().ok_or("E_TYPE: exact workflow input witnesses")?{

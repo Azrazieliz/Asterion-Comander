@@ -10,14 +10,17 @@ fn words(s:&str)->Vec<String>{
  out.split_whitespace().map(str::to_owned).collect()
 }
 fn leaf(p:&str)->String{p.rsplit('/').next().unwrap_or("").replace("~1","/").replace("~0","~")}
-fn typed(v:&Value,s:&Value)->bool{
- if v.is_null(){return s["nullable"]==true;}
- match s["kind"].as_str(){
-  Some("integer")=>v.is_i64(),Some("number")=>v.is_number(),Some("string")=>v.is_string(),Some("boolean")=>v.is_boolean(),
-  Some("array")=>v.as_array().is_some_and(|a|a.iter().all(|v|typed(v,&s["item"]))),
-  Some("record")=>v.as_object().is_some_and(|m|s["fields"].as_object().is_some_and(|f|f.iter().all(|(k,s)|m.get(k).map(|v|typed(v,s)).unwrap_or(s["optional"]==true)))),
-  _=>false
+fn typed(v:&Value,s:&Value)->bool{native_skill::validate_observed_value(v,s,"ordinary-original-input").is_ok()}
+/// A raw structured datum can be associated with a unique, actually consumed
+/// direct input role of a standalone program. This is a source operand
+/// hypothesis for the common planner, never an inferred external permission
+/// or a claim that the selected computation satisfies the whole objective.
+fn single_source_data_role(value:&Value,caps:&Value)->Option<String>{
+ let mut roles=BTreeSet::<String>::new();
+ for(_,cap)in caps.as_object().into_iter().flatten(){let body=&cap["body"];let Some([stage])=body["stages"].as_array().map(Vec::as_slice)else{continue;};if body["links"].as_array().is_none_or(|rows|!rows.is_empty()){continue;}
+  let Some([path])=stage["sourceInputPaths"].as_array().map(Vec::as_slice)else{continue;};let Some(path)=path.as_str().and_then(|v|v.strip_prefix('/')).filter(|v|!v.is_empty()&&!v.contains('/'))else{continue;};let name=leaf(path);let Some(shape)=stage["inputShape"]["fields"].get(&name)else{continue;};if typed(value,shape){roles.insert(name);}
  }
+ if roles.len()==1{roles.into_iter().next()}else{None}
 }
 /// Exact original user literal spans only. No positional guessing of
 /// unnamed values, inferred defaults, historical source data or hidden inputs.
@@ -46,12 +49,14 @@ fn literal_at(text:&str,at:usize,shape:&Value)->Option<(Value,usize,usize)>{
 }
 pub(super) fn named_literals(text:&str,caps:&Value)->Result<(Value,Vec<Value>),String>{
  let mut candidates=BTreeMap::<String,Vec<(Value,usize,usize)>>::new();
- let lower=text.to_ascii_lowercase();
+ let structured=super::source_requested_operation::structured_literal_tail(text);
+ let prefix=structured.as_ref().and_then(|(at,_)|text.get(..*at)).unwrap_or(text);let lower=prefix.to_ascii_lowercase();let mut direct_roles=BTreeSet::new();
  for(id,cap)in caps.as_object().into_iter().flatten(){
   native_skill::validate_capsule(cap)?;
+  for stage in cap["body"]["stages"].as_array().into_iter().flatten(){for path in stage["sourceInputPaths"].as_array().into_iter().flatten().filter_map(Value::as_str){if let Some(role)=path.strip_prefix('/').and_then(|v|v.split('/').next()).filter(|v|!v.is_empty()){direct_roles.insert(leaf(role));}}}
   let typed_cap=goal_workflow_discovery::capability(id,cap)?;
   for p in typed_cap.inputs.into_iter().chain(typed_cap.input_records){
-   let name=leaf(&p.path);if name.len()<2{continue;}
+   let name=leaf(&p.path);if name.is_empty(){continue;}
    let phrases=BTreeSet::from([name.to_ascii_lowercase(),words(&name).join(" ")]);
    for phrase in phrases{
     if phrase.is_empty(){continue;}
@@ -59,7 +64,7 @@ pub(super) fn named_literals(text:&str,caps:&Value)->Result<(Value,Vec<Value>),S
      let end=at+phrase.len();
      if at>0&&lower[..at].chars().last().is_some_and(char::is_alphanumeric)||lower[end..].chars().next().is_some_and(char::is_alphanumeric){continue;}
      if lower[..at].split_whitespace().next_back().is_some_and(|w|matches!(w,"not"|"without"|"ignore")){continue;}
-     if let Some((v,a,b))=literal_at(text,end,&p.shape){candidates.entry(name.clone()).or_default().push((v,a,b));}
+     if let Some((v,a,b))=literal_at(prefix,end,&p.shape){candidates.entry(name.clone()).or_default().push((v,a,b));}
     }
    }
   }
@@ -71,6 +76,21 @@ pub(super) fn named_literals(text:&str,caps:&Value)->Result<(Value,Vec<Value>),S
   evidence.push(json!({"logicalRole":name,"originalByteSpan":{"start":first.1,"end":first.2},
       "originalLiteral":text.get(first.1..first.2),"valueSha256":asterion_store::persistence::hash(first.0.to_string().as_bytes()),
       "historicalValuesReused":false}));
+ }
+ if let Some((at,literal))=structured{
+  let end=text.trim_end().len();let raw=text.get(at..end).ok_or("E_INTEGRITY: exact original structured input span")?;
+  let mut fields=Vec::<(String,Value,Value,bool)>::new();
+  if let Some(map)=literal.as_object(){
+    if !map.keys().any(|key|direct_roles.contains(key)){
+      if let Some(role)=single_source_data_role(&literal,caps){fields.push((role,literal.clone(),json!(""),true));}
+    }
+    if fields.is_empty(){for(key,value)in map{fields.push((key.clone(),value.clone(),json!(format!("/{}",key.replace('~',"~0").replace('/',"~1"))),false));}}
+  }else if let Some(role)=single_source_data_role(&literal,caps){fields.push((role,literal.clone(),json!(""),true));}
+  for(name,value,pointer,inferred)in fields{
+    if values.get(&name).is_some_and(|prior|prior!=&value){return Err(format!("E_INPUT: conflicting independently supplied original values for {name}"));}
+    values.insert(name.clone(),value.clone());
+    evidence.push(json!({"logicalRole":name,"originalByteSpan":{"start":at,"end":end},"originalLiteral":raw,"actualOriginalStructuredLiteralPointer":pointer,"actualOriginalStructuredLiteralSha256":asterion_store::persistence::hash(raw.as_bytes()),"valueSha256":asterion_store::persistence::hash(value.to_string().as_bytes()),"actualUniqueDirectSourceOperandRoleHypothesis":inferred,"actualOwnerObjectiveMeaningNotEstablishedBySourceBinding":true,"historicalValuesReused":false,"externalEffectsAuthorized":false}));
+  }
  }
  Ok((Value::Object(values),evidence))
 }
@@ -127,7 +147,7 @@ pub(super) fn begin(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<
  let strategy_checks=goal_learning_profile::strategy_priors(s,&observations,&all,grant,cancel);
  let mut planning_grant=grant.clone();let consumed=s.total_work.saturating_sub(before_learning);planning_grant["work"]=json!(grant["work"].as_u64().unwrap_or(0).saturating_sub(consumed));planning_grant["steps"]=json!(grant["steps"].as_u64().unwrap_or(u64::MAX).saturating_sub(consumed));
  let mut q=json!({"objective":s.text,"skills":all,"catalog":s.integration_catalog,"actualCurrentRetainedProjectCapabilityPins":s.project_competence_catalog["capsulePins"],"sourceObservations":observations,"sourceScopes":source_scopes,"grant":planning_grant,"priorStrategyPlanningChecks":strategy_checks,"actualContinualExperienceMemory":super::continual_memory::snapshot(s)});
- if values.as_object().is_some_and(|m|!m.is_empty())&&!s.text.rsplit_once(" with ").is_some_and(|(_,v)|v.trim_start().starts_with('{')){
+ if values.as_object().is_some_and(|m|!m.is_empty()){
   q["publicInputs"]=values;q["publicInputsDeclared"]=json!(true);
  }
  let mut result=goal_workflow_adapter::discover_with_source_profiles(&q,cancel,true,&profiles)?;

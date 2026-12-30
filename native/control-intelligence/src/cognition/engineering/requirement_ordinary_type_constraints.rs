@@ -3,26 +3,41 @@
 //! collection, record and arithmetic type evidence can enter any source graph.
 use super::*;
 #[derive(Clone,Debug)]
-pub(super) struct Field{pub role:String,pub explicit:Option<Value>,pub span:(usize,usize)}
+pub(super) struct Field{pub role:String,pub explicit:Option<Value>,pub span:(usize,usize),pub unique:bool,pub reference:Option<Vec<String>>}
 fn type_phrase(words:&[frames::Word])->Option<Value>{
+ let words=clean(words);if words.first().is_some_and(|w|matches!(w.word.as_str(),"list"|"array"|"sequence"|"collection")&&words.get(1).is_some_and(|v|v.word=="of")){
+  let item=type_phrase(&words[2..])?;return Some(json!({"kind":"array","items":item}));
+ }
  let tokens=words.iter().map(|w|w.word.as_str()).collect::<Vec<_>>();Some(match tokens.as_slice(){
-  ["int"]|["integer"]|["whole","number"]=>json!({"kind":"integer"}),
+  ["int"]|["integer"]|["integers"]|["whole","number"]=>json!({"kind":"integer"}),
   ["positive","integer"]=>json!({"kind":"integer","minimum":1}),
   ["nonnegative","integer"]|["non","negative","integer"]=>json!({"kind":"integer","minimum":0}),
   ["unsigned","integer"]=>json!({"kind":"unsignedInteger"}),
   ["real","number"]|["floating","point","number"]|["numeric"]|["number"]|["float"]|["decimal"]=>json!({"kind":"number"}),
-  ["boolean"]|["bool"]=>json!({"kind":"boolean"}),
-  ["string"]|["text"]=>json!({"kind":"string"}),_=>return None})
+  ["boolean"]|["booleans"]|["bool"]=>json!({"kind":"boolean"}),
+  ["string"]|["strings"]|["text"]=>json!({"kind":"string"}),_=>return None})
 }
 fn clean(tokens:&[frames::Word])->&[frames::Word]{let start=tokens.iter().position(|w|!matches!(w.word.as_str(),"the"|"a"|"an"|"each"|"every"|"all"|"of"|"named"|"called"|"field"|"property")).unwrap_or(tokens.len());&tokens[start..]}
 pub(super) fn field(words:&[frames::Word])->Option<Field>{
  let words=clean(words);let first=words.first()?;let last=words.last()?;let span=(first.a,last.z);
- // Prefix type qualification is independent of the source field identity;
- // don't accidentally name an input "integer_weight" or "boolean_ready".
- for i in (1..words.len()).rev(){if let Some(ty)=type_phrase(&words[..i]){if let Some(role)=plain_label(clean(&words[i..])){return Some(Field{role,explicit:Some(ty),span});}}}
- // Explicit role-as-type pairing can use ordinary copular declarations.
- for i in 1..words.len(){if matches!(words[i].word.as_str(),"as"|"is"|"of")&&i+1<words.len(){let tail=clean(&words[i+1..]);if let Some(ty)=type_phrase(tail){let role=plain_label(&words[..i])?;return Some(Field{role,explicit:Some(ty),span});}}}
- Some(Field{role:plain_label(words)?,explicit:None,span})
+ let mut at=0;let mut unique=false;
+ // A source uniqueness qualifier applies to the member identity; it is
+ // neither part of the role name nor proof that runtime data is unique.
+ while words.get(at).is_some_and(|w|matches!(w.word.as_str(),"unique"|"distinct")){unique=true;at+=1;}
+ let words=&words[at..];if words.is_empty(){return None;}
+ // Ordinary typed collections can declare the role before the type
+ // phrase, as in "dependencies, an array of names" or "names list of
+ // strings". Resolve reference item types later from the exact declared
+ // identity field rather than assigning every named reference a string.
+ if let Some(i)=words.iter().enumerate().find(|(i,w)|*i>0&&matches!(w.word.as_str(),"array"|"list"|"sequence"|"collection")&&words.get(i+1).is_some_and(|x|x.word=="of")).map(|(i,_)|i){
+  let role=plain_label(&words[..i])?;let inner=clean(&words[i+2..]);
+  if let Some(item)=type_phrase(inner){return Some(Field{role,explicit:Some(json!({"kind":"array","items":item})),span,unique,reference:None});}
+  let source=inner.iter().map(|w|w.word.clone()).collect::<Vec<_>>();if source.is_empty(){return None;}
+  return Some(Field{role,explicit:None,span,unique,reference:Some(source)});
+ }
+ for i in (1..words.len()).rev(){if let Some(ty)=type_phrase(&words[..i]){if let Some(role)=plain_label(clean(&words[i..])){return Some(Field{role,explicit:Some(ty),span,unique,reference:None});}}}
+ for i in 1..words.len(){if matches!(words[i].word.as_str(),"as"|"is"|"of")&&i+1<words.len(){let tail=clean(&words[i+1..]);if let Some(ty)=type_phrase(tail){let role=plain_label(&words[..i])?;return Some(Field{role,explicit:Some(ty),span,unique,reference:None});}}}
+ Some(Field{role:plain_label(words)?,explicit:None,span,unique,reference:None})
 }
 /// Compatible numerical or structural constraints can narrow the same
 /// original variable. Unrelated or conflicting type hypotheses remain

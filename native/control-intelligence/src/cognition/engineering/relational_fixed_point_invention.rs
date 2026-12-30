@@ -135,6 +135,61 @@ pub(super) fn compile_inferred_rules(semantics:&Value)->Result<Value,String>{
  if spec.strata.len()!=spec.relations.len()||spec.strata.values().any(|s|*s!=0)||spec.returns.iter().any(|x|spec.relations.get(x).is_none_or(|r|r.input)){return Err("E_SCOPE: positive finite inferred relation program required".into());}
  build_at(&spec,"")
 }
+/// Reuse the native finite relational compiler for independently acquired
+/// source-bound rules, including safe negative dependencies. The relations,
+/// joins, predicate bindings, recursion and stratification are derived from
+/// the supplied semantic graph. No fixed graph-algorithm name, example count,
+/// argument name or fixed iteration ceiling selects an implementation.
+fn source_rule_strata(spec:&mut Spec,b:&mut super::transfer_learning::Budget,c:&AtomicBool)->Result<(),String>{
+ if spec.relations.is_empty()||spec.rules.is_empty()||spec.returns.is_empty(){return Err("E_SCOPE: source-bound relational objective lacks rules or outputs".into());}
+ for (name,relation) in &spec.relations{
+  if !ident(name)||relation.fields.is_empty()||relation.fields.iter().map(|(n,_)|n).collect::<BTreeSet<_>>().len()!=relation.fields.len()||relation.fields.iter().any(|(n,k)|!ident(n)||!matches!(k.as_str(),"string"|"integer"|"boolean")){return Err("E_TYPE: source-derived relational field identity or type".into());}
+  if !relation.input&&!spec.rules.iter().any(|rule|rule.head.relation==*name){return Err("E_SCOPE: original derived relation has no rule".into());}
+ }
+ for rule in &mut spec.rules{
+  if c.load(Ordering::Acquire){return Err("E_CANCELLED: source-bound relational rule validation".into());}
+  let count=rule.positive.len().saturating_add(rule.negative.len()).saturating_add(rule.comparisons.len()).max(1)as u64;b.spend(1,count)?;
+  let mut types=BTreeMap::new();
+  if rule.positive.is_empty()||rule.positive.iter().any(|a|!bind_types(a,&spec.relations,&mut types,true))||!bind_types(&rule.head,&spec.relations,&mut types,false)||spec.relations[&rule.head.relation].input||rule.negative.iter().any(|a|!bind_types(a,&spec.relations,&mut types,false)){return Err("E_TYPE: source rule not finite, typed and range restricted".into());}
+  if rule.comparisons.iter().any(|p|types.get(&p.left).zip(types.get(&p.right)).is_none_or(|(a,z)|a!=z||!matches!(p.op.as_str(),"eq"|"ne"|"lt"|"le"|"gt"|"ge")||!matches!(p.op.as_str(),"eq"|"ne")&&a!="integer")){return Err("E_TYPE: exact typed source-rule comparison".into());}
+  rule.join_order=join_order(&rule.positive,&spec.relations);
+ }
+ if spec.returns.iter().any(|x|spec.relations.get(x).is_none_or(|r|r.input)){return Err("E_SCOPE: original derived relational outputs not present".into());}
+ let mut strata=spec.relations.keys().cloned().map(|name|(name,0usize)).collect::<BTreeMap<_,_>>();
+ for round in 0..strata.len(){let mut changed=false;
+  for rule in &spec.rules{
+   if c.load(Ordering::Acquire){return Err("E_CANCELLED: original relational stratum inference".into());}b.spend(1,(rule.positive.len()+rule.negative.len()).max(1)as u64)?;
+   let required=rule.positive.iter().map(|a|strata[&a.relation]).chain(rule.negative.iter().map(|a|strata[&a.relation]+1)).max().unwrap_or(0);
+   let level=strata.get_mut(&rule.head.relation).unwrap();if required>*level{*level=required;changed=true;}
+  }
+  if !changed{spec.strata=strata;return Ok(());}
+  if round+1==strata.len(){return Err("E_SCOPE: negative cycle has no stratified original rule semantics".into());}
+ }
+ Err("E_SCOPE: original relational stratum inference unresolved".into())
+}
+/// Normalize original data into the actually consumed relation operands once
+/// and re-use those exact immutable values throughout the inferred rule
+/// program. The adapters and output realization are source-derived native
+/// expressions, not host calls or a domain-specific generator.
+pub(super) fn compile_source_bound_rules(semantics:&Value,adapters:&BTreeMap<String,Value>,output_projection:&Value,b:&mut super::transfer_learning::Budget,cancel:&AtomicBool)->Result<Value,String>{
+ let mut spec:Spec=serde_json::from_value(semantics.clone()).map_err(|e|e.to_string())?;
+ b.memory(semantics)?;source_rule_strata(&mut spec,b,cancel)?;
+ let expected=spec.relations.iter().filter(|(_,r)|r.input).map(|(n,_)|n).collect::<BTreeSet<_>>();
+ if expected!=adapters.keys().collect::<BTreeSet<_>>(){return Err("E_SCOPE: exact source-derived relation adapter inventory required".into());}
+ let mut p=build_at(&spec,"")?;
+ fn rebind(n:&mut Value,expected:&BTreeSet<&String>,b:&mut super::transfer_learning::Budget,c:&AtomicBool)->Result<(),String>{
+  if c.load(Ordering::Acquire){return Err("E_CANCELLED: original relation operand binding".into());}
+  b.spend(1,1)?;
+  if n["op"]=="input"{let path=n["path"].as_str().ok_or("E_INTEGRITY: inferred relation input path")?;let name=path.strip_prefix('/').ok_or("E_TYPE: relation source path")?;if !expected.iter().any(|v|v.as_str()==name){return Err("E_SCOPE: non-original input in source-bound relation plan".into());}*n=g(v("original_source_relation_values"),name);return Ok(());}
+  if let Some(fields)=n.as_object_mut(){for x in fields.values_mut(){rebind(x,expected,b,c)?;}}else if let Some(rows)=n.as_array_mut(){for x in rows{rebind(x,expected,b,c)?;}}
+  Ok(())
+ }
+ rebind(&mut p["body"],&expected,b,cancel)?;if let Some(functions)=p["functions"].as_object_mut(){for f in functions.values_mut(){rebind(f,&expected,b,cancel)?;}}
+ let body=p["body"].take();let bound=json!({"op":"record","fields":adapters});
+ p["body"]=letv("original_source_relation_values",bound,letv("original_source_relation_results",body,output_projection.clone()));
+ analysis::pure_closed(&p)?;b.memory(&p)?;
+ Ok(json!({"schema":"asterion.control.source-bound-stratified-relational-program/1","actualOriginalTypedRuleSemantics":spec,"program":p,"actualSourceRelationAdapters":adapters,"actualSourceOutputProjection":output_projection,"actualOriginalDerivedRuleStrata":true,"actualOriginalAlgebraNotSelectedByDomainName":true,"actualOriginalObjectiveFulfillmentEstablished":false,"externalEffectsAuthorized":false,"publicationAuthorized":false}))
+}
 fn oracle(spec:&Spec,input:&Value,cancel:&AtomicBool)->Result<Value,String>{
  let mut facts=BTreeMap::<String,Vec<Value>>::new();for(name,r)in &spec.relations{let mut rows=vec![];if r.input{for row in input[name].as_array().ok_or("E_TYPE: original facts collection")?{if !rows.contains(row){rows.push(row.clone());}}}facts.insert(name.clone(),rows);}
  fn unify(atom:&Atom,row:&Value,spec:&Spec,env:&BTreeMap<String,Value>)->Option<BTreeMap<String,Value>>{let mut env=env.clone();for(arg,(field,_))in atom.args.iter().zip(&spec.relations[&atom.relation].fields){let value=row.get(field)?;if let Some(old)=env.get(arg){if old!=value{return None;}}else{env.insert(arg.clone(),value.clone());}}Some(env)}

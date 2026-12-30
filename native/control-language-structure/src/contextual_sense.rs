@@ -122,6 +122,27 @@ impl Bank{
  }
  pub fn rank(&mut self,lemma:&str,pos:&str,words:&[String],target:usize,cancel:&AtomicBool)->Result<Value>{self.rank_variant(lemma,pos,words,target,cancel,true)}
  pub fn rank_incumbent(&mut self,lemma:&str,pos:&str,words:&[String],target:usize,cancel:&AtomicBool)->Result<Value>{self.rank_variant(lemma,pos,words,target,cancel,false)}
+ /// A linked source (for example the definition of the other participant
+ /// in a comparison) contributes only bag features. It must not be inserted
+ /// as fictitious neighboring tokens or treated as an independently settled
+ /// interpretation of the current original expression. Compare the actual
+ /// learned contribution against the exact local-context incumbent.
+ pub fn rank_with_linked_source_context(&mut self,lemma:&str,pos:&str,words:&[String],target:usize,linked_words:&[String],cancel:&AtomicBool)->Result<Value>{
+  if target>=words.len()||lemma.is_empty(){return Err("E_LEXICAL_INPUT: exact contextual word target".into());}
+  let pos=match pos{"VERB"|"v"=>"v","NOUN"|"PROPN"|"n"=>"n","ADJ"|"a"|"s"=>"a","ADV"|"r"=>"r",_=>return Ok(json!({"state":"unresolved","reason":"not an annotated lexical part of speech"}))};
+  let key=format!("{}\u{001f}{pos}",normalize(lemma));let idx=manifest()?;let param=Param{alpha:idx["chosen"]["alpha"].as_f64().ok_or("E_INTEGRITY: contextual alpha")?,beta:idx["chosen"]["beta"].as_f64().ok_or("E_INTEGRITY: contextual beta")?};
+  let original=self.lexical.original_candidates(lemma,pos,cancel)?;let rows=self.shard(&key,cancel)?;let lex=rows.get(&key);
+  let base_features=features(words,target);let mut added=BTreeMap::<u64,String>::new();
+  for word in linked_words{if cancel.load(Ordering::Acquire){return Err("E_CANCELLED: native linked source contextual meaning".into());}let normal=normalize(word);if normal.is_empty()||normal==normalize(lemma)||!normal.chars().any(char::is_alphabetic){continue;}let id=feature(&["bag",&normal]);if !base_features.contains(&id)&&lex.is_some_and(|l|l.feature_totals.contains_key(&id)){added.insert(id,normal);}}
+  let mut augmented_features=base_features.clone();augmented_features.extend(added.keys().copied());
+  let assessment=expanded_assessment()?;let lambda=assessment["chosen"]["lambda"].as_f64().filter(|v|*v>0.0).ok_or("E_INTEGRITY: source prior calibration")?;
+  let base=expanded_ranks(lex,&original,&base_features,param,lambda);let mut augmented=expanded_ranks(lex,&original,&augmented_features,param,lambda);
+  for row in &mut augmented{let id=row["synset"].as_str().unwrap_or("");let baseline=base.iter().find(|r|r["synset"]==id).and_then(|r|r["score"].as_f64());let contribution=row["score"].as_f64().zip(baseline).map(|(a,b)|a-b);
+   let observed=lex.and_then(|m|m.senses.get(id));let supports=added.iter().filter_map(|(f,w)|{let n=observed.and_then(|r|r.features.get(f)).copied().unwrap_or(0);(n>0).then(||json!({"actualOriginalLinkedSourceWord":w,"actualLearnedOccurrenceCount":n,"actualLearnedAllSenseOccurrenceCount":lex.and_then(|r|r.feature_totals.get(f)).copied().unwrap_or(0)}))}).collect::<Vec<_>>();
+   row["actualLocalContextScore"]=json!(baseline);row["actualLinkedSourceScoreContribution"]=json!(contribution);row["actualLinkedSourceFitEvidence"]=json!(supports);
+  }
+  Ok(json!({"schema":"asterion.control.linked-source-contextual-sense-proposals/1","state":if augmented.is_empty(){"unresolved"}else{"ranked-proposals"},"lemma":lemma,"pos":pos,"targetIndex":target,"actualExactLocalContextRankings":base,"actualLinkedSourceRankings":augmented,"actualLinkedBagFeaturesWithFitEvidence":added.values().collect::<Vec<_>>(),"actualOriginalModelSourceSha256":idx["modelSourceSha256"],"actualLinkedSourceContextQualificationEstablished":false,"actualOriginalOwnerSenseEstablished":false,"actualArtificialLocalRelativeFeaturesIntroduced":false,"externalModel":false}))
+ }
  fn rank_variant(&mut self,lemma:&str,pos:&str,words:&[String],target:usize,cancel:&AtomicBool,expand:bool)->Result<Value>{
   if target>=words.len()||lemma.is_empty(){return Err("E_LEXICAL_INPUT: exact contextual word target".into());}
   let pos=match pos{"VERB"|"v"=>"v","NOUN"|"PROPN"|"n"=>"n","ADJ"|"a"|"s"=>"a","ADV"|"r"=>"r",_=>return Ok(json!({"state":"unresolved","reason":"not an annotated lexical part of speech"}))};

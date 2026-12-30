@@ -561,17 +561,20 @@ fn independent_goal_scopes(objective:&str,analysis:&Value,caps:&[Capability],ada
 fn remap_workflow_row(mut row:Value,prefix:&str)->Value{
  if let Some(fields)=row.as_object_mut(){for key in ["id","node","targetNode","fromNode","toNode"]{if let Some(value)=fields.get_mut(key){if let Some(id)=value.as_str(){*value=json!(format!("{prefix}{id}"));}}}}row
 }
-fn explicit_inputs(q:&Value,objective:&str)->R<Value>{
-    if let Some(v)=q.get("publicInputs"){
-        if q["publicInputsDeclared"]!=true||!v.is_object(){return Err("E_SCOPE: explicit owner input record required".into());}
-        return Ok(v.clone());
-    }
-    // Preserve the actual original JSON suffix when the user explicitly gives
-    // named inputs in prose; do not interpret an arbitrary noun as a value.
-    if let Some((_,tail))=objective.rsplit_once(" with "){
-        if tail.trim_start().starts_with('{'){if let Ok(v)=serde_json::from_str::<Value>(tail.trim()){if v.is_object(){return Ok(v);}}}
-    }
-    Ok(json!({}))
+/// The exact terminal structured owner data is a source operand, not another
+/// speech act. Share one syntax boundary across ordinary language, native goal
+/// selection, source binding and execution replay. No English-specific "with"
+/// marker or external action authority is required for explicit local data.
+pub fn original_structured_literal_tail(text:&str)->Option<(usize,Value)>{
+ for(at,ch)in text.char_indices(){if at==0||!matches!(ch,'{'|'['){continue;}let prior=text.get(..at)?;if prior.chars().last().is_none_or(|v|!v.is_whitespace()&&v!=':')||prior.trim().is_empty(){continue;}let raw=text.get(at..)?.trim_end();let Ok(value)=serde_json::from_str::<Value>(raw)else{continue;};if value.is_object()||value.is_array(){return Some((at,value));}}
+ None
+}
+pub(super) fn explicit_inputs(q:&Value,objective:&str)->R<Value>{
+ if let Some(v)=q.get("publicInputs"){
+  if q["publicInputsDeclared"]!=true||!v.is_object(){return Err("E_SCOPE: explicit owner input record required".into());}
+  return Ok(v.clone());
+ }
+ Ok(original_structured_literal_tail(objective).map(|(_,value)|value).filter(Value::is_object).unwrap_or_else(||json!({})))
 }
 /// Preserve only literal original role/predicate spans actually represented
 /// by the discovered graph's capability/port witnesses. The rest remain

@@ -28,12 +28,21 @@ fn query(source:&Value,objective:&str,inputs:Value,grant:&Value,selected_server:
 fn compatible(actual:&str,wanted:&str)->bool{wanted=="unestablished"||actual==wanted||actual=="integer"&&wanted=="number"}
 pub fn attach(q:&Value,draft:&mut Value,c:&AtomicBool)->R<()>{
     let Some(missing)=draft["body"]["missingEvidence"].as_array_mut()else{return Ok(())};
+    // An unresolved original objective, source role, or computation is not
+    // necessarily a missing scalar from a reviewed service. Do not make
+    // discovery of an interface a required pass over unrelated evidence.
+    if !q["sourceObservations"].as_array().into_iter().flatten().any(|r|r["sourceKind"]=="reviewed-original-document"&&r["originalSourceSelected"]==true&&r["externalEffectsAuthorized"]==false){return Ok(());}
     let memory=q["grant"]["memoryBytes"].as_u64().unwrap_or(64<<20);
     let mut budget=q["grant"]["primitiveWork"].as_u64().unwrap_or_else(||q["grant"]["work"].as_u64().unwrap_or(50_000).saturating_mul(16));
     let mut retained=0u64;
     for m in missing {
         if c.load(Ordering::Acquire){return Err("E_CANCELLED: objective source interface discovery".into());}
-        let role=st(m,"logicalRole")?.to_owned();
+        // The shared goal portfolio also retains unbound structural and
+        // semantic obligations. Preserve their exact unresolved evidence;
+        // only an actual typed role with its candidate inventory can ask
+        // this specialist to search source-declared interfaces.
+        let Some(role)=m["logicalRole"].as_str().filter(|v|!v.trim().is_empty()).map(str::to_owned)else{continue;};
+        if m["acquisitionCandidates"].as_array().is_none(){continue;}
         let wanted=schema_role(m).unwrap_or("").to_owned();
         if !matches!(wanted.as_str(),"integer"|"number"|"string"|"boolean"|"unestablished"){continue;}
         let objective=format!("Find {role}");

@@ -21,6 +21,11 @@ pub(super) fn eligible_read_only_recovery(s:&Interaction,receipt:&Value)->bool{
 /// an implicit condition of a different proof request.
 fn exact_partition(text:&str,receipt:&Value)->bool{
  if receipt["schema"]!="asterion.control.compound-language/1"||receipt["complete"]!=true||receipt["originalSurfacePreserved"]!=true{return false;}
+ let text=if !receipt["actualOriginalStructuredLiteralSource"].is_null(){
+  let Some(actual)=source_requested_operation::structured_literal_receipt(text)else{return false;};
+  if receipt["actualOriginalStructuredLiteralSource"]!=actual{return false;}
+  source_requested_operation::linguistic_source_text(text)
+ }else{text};
  let Some(rows)=receipt["clauses"].as_array().filter(|v|v.len()>1)else{return false;};let mut last=0usize;
  for row in rows{let Some((a,b))=row["startByte"].as_u64().zip(row["endByte"].as_u64()).and_then(|(a,b)|Some((usize::try_from(a).ok()?,usize::try_from(b).ok()?)))else{return false;};if a<last||a>=b||text.get(a..b)!=row["text"].as_str()||text.get(last..a).is_none_or(|v|!v.trim().is_empty()){return false;}last=b;}
  if text.get(last..).is_none_or(|v|!v.trim().is_empty()){return false;}
@@ -206,7 +211,9 @@ pub(super) fn verified_ordered_goal_scope(original:&Value,raw:&str,source:&str,o
  let mut body=json!({"schema":"asterion.control.native-original-ordered-desired-scope/1","actualOriginalGoalSource":source,"actualOriginalGoalTextSha256":asterion_store::persistence::hash(raw.as_bytes()),"actualOriginalGoalSourceOffset":offset,"actualOriginalOrderedDesiredStageProofs":proofs,"actualOriginalOrderedMilestones":stages,"actualOriginalCompoundReceiptDigest":digest("control.native-ordered-goal-original-compound",receipt)?,"actualDesiredOrderNotObservedChronology":true,"externalEffectsAuthorized":false});let pin=digest("control.native-original-ordered-desired-scope",&body)?;body["digest"]=json!(pin);Ok(Some(body))
 }
 pub(super) fn begin(s:&mut Interaction,result:&Value)->Result<(),String>{
-    begin_mode(s,result["compoundInterpretation"].clone(),true)
+    let mut receipt=result["compoundInterpretation"].clone();
+    if let Some(exact)=source_requested_operation::structured_literal_receipt(&s.text){if result["actualFullLinguisticScopeNotClaimedByPrefix"]==true{if result["actualOriginalStructuredLiteralSource"]!=exact{return Err("E_INTEGRITY: exact compound structured operand provenance".into());}receipt["actualOriginalStructuredLiteralSource"]=exact;}else if !exact_partition(&s.text,&receipt){return Err("E_INTEGRITY: compound original scope not preserved".into());}}
+    begin_mode(s,receipt,true)
 }
 pub(super) fn retain_partial(s:&mut Interaction,receipt:Value)->Result<(),String>{
     begin_mode(s,receipt,false)
@@ -214,16 +221,24 @@ pub(super) fn retain_partial(s:&mut Interaction,receipt:Value)->Result<(),String
 fn begin_mode(s:&mut Interaction,receipt:Value,allow_general_objective:bool)->Result<(),String>{
     let rows=receipt["clauses"].as_array().ok_or("E_LANGUAGE_INVARIANT: compound comprehension receipt")?;
     let verified=rows.iter().filter(|row|clause_meaning(row).is_some()).count();
-    let all_query=(receipt["fullyUnderstood"]==true||receipt["allReadOnlyClausesInterpretable"]==true)&&rows.iter().all(|row|clause_meaning(row).is_some_and(is_read_only));
+    let structured=!receipt["actualOriginalStructuredLiteralSource"].is_null();
+    let all_query=!structured&&(receipt["fullyUnderstood"]==true||receipt["allReadOnlyClausesInterpretable"]==true)&&rows.iter().all(|row|clause_meaning(row).is_some_and(is_read_only));
     s.pending=None;goal_input::clear(s);lexical_context::clear_pending(s);
-    if let Some(stages)=ordered_goal_set(&receipt)?{
+    // Shared typed data belongs to the whole original objective. An
+    // independent clause fallback must not discard it or invent one operand
+    // binding per sentence. Reuse common objective analysis and the existing
+    // acquired-goal planner before falling back to unresolved clauses.
+    if structured&&allow_general_objective&&exact_partition(&s.text,&receipt)&&objective_understanding::begin(s,false){
+        s.objective_analysis["acquiredCompoundReceipt"]=receipt;s.objective_analysis["actualOriginalStructuredCompoundObjective"]=json!(true);return Ok(());
+    }
+    if let Some(stages)=if structured{None}else{ordered_goal_set(&receipt)?}{
         s.meaning=json!({"act":"goal","atoms":stages.last().unwrap(),"orderedMilestones":stages,
             "composition":"source-ordered-compound-goal/1","compoundInterpretation":receipt,
             "proposalOnly":true,"crossClauseOrderEstablished":true,"externalEffectsAuthorized":false});
         s.interpretations=Value::Array(rows.iter().flat_map(|row|row["interpretations"].as_array().into_iter().flatten().cloned()).collect());
         s.phase="interpret".into();s.blocker=Value::Null;return Ok(());
     }
-    if let Some(goals)=ground_goal_set(&receipt)?{
+    if let Some(goals)=if structured{None}else{ground_goal_set(&receipt)?}{
         s.meaning=json!({"act":"goal","atoms":goals,"composition":"acquired-compound-goal/1","compoundInterpretation":receipt,
             "proposalOnly":true,"crossClauseOrderEstablished":false,"externalEffectsAuthorized":false});
         s.interpretations=Value::Array(rows.iter().flat_map(|row|row["interpretations"].as_array().into_iter().flatten().cloned()).collect());
@@ -241,7 +256,7 @@ fn begin_mode(s:&mut Interaction,receipt:Value,allow_general_objective:bool)->Re
         if allow_general_objective&&((learned_read_only&&objective_understanding::begin(s,false))||objective_understanding::begin(s,true)){
             s.objective_analysis["acquiredCompoundReceipt"]=receipt;return Ok(());
         }
-        if let Some(indices)=partial_indices(&s.text,&receipt){
+        if let Some(indices)=if structured{None}else{partial_indices(&s.text,&receipt)}{
             s.compound=initial_state(s,receipt,Some(indices))?;
             let first=skip_to_next(s,0)?.ok_or("E_LANGUAGE_INVARIANT: no independently executable original scope")?;
             return load(s,first);

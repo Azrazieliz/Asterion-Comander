@@ -275,7 +275,7 @@ fn plan(s:&mut Interaction,objective:&str,root:&str,analysis:Option<&Value>,conf
  // Parse the immutable original objective on continuation, not the words
  // of a later resume command. No historical default is retained.
  let (values,literal_witnesses)=project_competence_dialogue::named_literals(objective,&skills)?;
- if values.as_object().is_some_and(|m|!m.is_empty())&&!objective.rsplit_once(" with ").is_some_and(|(_,v)|v.trim_start().starts_with('{')){
+ if values.as_object().is_some_and(|m|!m.is_empty()){
     q["publicInputs"]=values;q["publicInputsDeclared"]=json!(true);
  }
  // The existing active-objective record owns the value-free native search

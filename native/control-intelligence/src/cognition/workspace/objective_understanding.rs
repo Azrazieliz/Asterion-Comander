@@ -251,10 +251,12 @@ fn foreign_advance(s:&mut Interaction,language:&str,grant:&Value,cancel:&AtomicB
         saved["actualBoundaryRevision"]==json!(boundary.map(|b|&b.revision))&&saved["actualWorkingGraphDigest"].as_str().is_some_and(|pin|
             digest("control.foreign-objective-working-graph",&saved["structure"]).is_ok_and(|v|v==pin))&&
         saved["actualAccumulatedHypothesesDigest"].as_str().is_some_and(|pin|digest("control.foreign-objective-hypotheses",&saved["hypotheses"]).is_ok_and(|v|v==pin));
+    let linguistic=super::source_requested_operation::linguistic_source_text(&s.text).to_owned();
     let graph=if valid{saved["structure"].clone()}else if let Some(b)=boundary{
-        discourse::analyze_document(model,b,&s.text,working/2,cancel)?
-    }else{control_language_structure::analyze(model,&s.text,working/2,cancel)?};
-    let mut contract=control_language_structure::objective::source_contract_from_graph(model,&s.text,&graph,&Value::Null)?;
+        discourse::analyze_document(model,b,&linguistic,working/2,cancel)?
+    }else{control_language_structure::analyze(model,&linguistic,working/2,cancel)?};
+    let mut contract=control_language_structure::objective::source_contract_from_graph(model,&linguistic,&graph,&Value::Null)?;
+    super::source_requested_operation::bind_structured_source_contract(&s.text,&mut contract)?;
     contract["actualOriginalRequestSentenceSegments"]=if graph["sentenceSegments"].is_array(){graph["sentenceSegments"].clone()}else{json!([{"segment":0,"kind":"sentence-hypothesis","byteSpan":[0,s.text.len()],"root":graph["root"],"questionPunctuation":graph["questionPunctuation"]}])};
     super::objective_executive::reconcile_analyzed_contract(s,&contract)?;
     let mut hypotheses=if valid{saved["hypotheses"].as_array().cloned().unwrap_or_default()}else{vec![]};
@@ -272,7 +274,7 @@ fn foreign_advance(s:&mut Interaction,language:&str,grant:&Value,cancel:&AtomicB
             let extra=if english_loaded{0}else{control_language_structure::resident_bytes(english)};
             let retrieval_memory=working.saturating_sub(extra);
             if retrieval_memory>0&&descriptor_work>0{
-                let page=control_language_structure::objective::multilingual_retrieval::page(model,english,boundary,&s.text,&graph,&descriptors,start,descriptor_work,retrieval_memory,cancel)?;
+                let page=control_language_structure::objective::multilingual_retrieval::page(model,english,boundary,&linguistic,&graph,&descriptors,start,descriptor_work,retrieval_memory,cancel)?;
                 next=page["nextDescriptor"].as_u64().and_then(|v|usize::try_from(v).ok()).ok_or("E_INTEGRITY: foreign objective descriptor cursor")?;
                 if next<start||next>descriptors.len(){return Err("E_INTEGRITY: foreign objective descriptor cursor extent".into());}
                 hypotheses.extend(page["hypotheses"].as_array().cloned().unwrap_or_default());
@@ -299,14 +301,20 @@ fn foreign_advance(s:&mut Interaction,language:&str,grant:&Value,cancel:&AtomicB
     if next<descriptors.len(){for h in &mut hypotheses{h["actualOriginalDescriptorSearchIncomplete"]=json!(true);h["actualReviewableBeforeCompleteDescriptorSearch"]=h["readyForReview"].clone();h["readyForReview"]=json!(false);}}
     hypotheses.sort_by(|a,b|b["score"].as_f64().unwrap_or(0.).total_cmp(&a["score"].as_f64().unwrap_or(0.)).then(a["capability"].as_str().cmp(&b["capability"].as_str())));
     let lexical_work=work.saturating_sub(s.total_work.saturating_sub(work_before));
-    let lexical=match control_language_structure::contextual_sense::annotate_foreign_graph(model,&graph,&s.text,working/3,lexical_work,cancel){Ok(v)=>v,Err(e)if e.starts_with("E_RESOURCE")=>json!({"state":"deferred","actualOriginalForeignLanguage":language,"detail":e,"contextualMeaningEstablished":false}),Err(e)=>return Err(e)};s.total_work=s.total_work.saturating_add(lexical["actualWorkConsumed"].as_u64().unwrap_or(0).min(lexical_work));
-    let result=json!({"schema":"asterion.control.objective-understanding/1","modelRevision":model.revision,"actualOriginalSourceLanguage":language,"originalContextualSenseGraph":lexical,
+    let lexical=match control_language_structure::contextual_sense::annotate_foreign_graph(model,&graph,&linguistic,working/3,lexical_work,cancel){Ok(v)=>v,Err(e)if e.starts_with("E_RESOURCE")=>json!({"state":"deferred","actualOriginalForeignLanguage":language,"detail":e,"contextualMeaningEstablished":false}),Err(e)=>return Err(e)};s.total_work=s.total_work.saturating_add(lexical["actualWorkConsumed"].as_u64().unwrap_or(0).min(lexical_work));
+    let mut result=json!({"schema":"asterion.control.objective-understanding/1","modelRevision":model.revision,"actualOriginalSourceLanguage":language,"originalContextualSenseGraph":lexical,
         "originalObjective":s.text,"originalSha256":request_pin,"structure":graph,"semanticGraph":Value::Null,"sourceObligationContract":contract,
         "hypotheses":hypotheses,"actualForeignOriginalClauseStructureNotEnglishSubstitution":true,"actualOriginalCapabilityDescriptorInventoryDigest":catalog_pin,
         "actualExaminedOriginalCapabilityDescriptorCount":next,"actualOriginalCapabilityDescriptorCount":descriptors.len(),
         "actualCompleteCurrentCapabilityDescriptorSearch":next==descriptors.len(),"actualDeferredCapabilitySearch":deferred,
         "actualCrossLanguageConceptOverlapNotIntentProof":true,"meaningEstablished":false,"candidateSelectionRequired":true,"externalEffectsAuthorized":false});
+    let structured=super::source_requested_operation::structured_literal_receipt(&s.text);
+    if let Some(receipt)=&structured{result["actualOriginalStructuredLiteralSource"]=receipt.clone();result["actualFullLinguisticScopeNotClaimedByPrefix"]=json!(true);}
+    if old["acquiredCompoundReceipt"].is_object(){result["priorAcquiredCompoundEvidence"]=old["acquiredCompoundReceipt"].clone();}
     s.objective_analysis=result.clone();experience(s,"language.general-objective-analysis",1,None,Value::Null);
+    if structured.is_some()&&old["acquiredCompoundReceipt"].is_object()&&project_competence_dialogue::skills(s).as_object().is_some_and(|m|!m.is_empty()){
+        if autonomous_goal_dialogue::consider(s,&result,grant,cancel)?{return Ok(());}
+    }
     // Exact cross-language candidate identity is never treated as authority.
     // Use the ordinary authenticated catalog confirmation, not a second
     // foreign action mechanism.
@@ -348,8 +356,9 @@ pub(super) fn advance(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Resul
     let available=grant["memoryBytes"].as_u64().unwrap_or(64<<20);
     use control_language_structure::{embedded,embedded_semantic,embedded_boundary,discourse};
     let reconsideration=s.objective_analysis.get("reconsideration").cloned();
-    let mut compound_receipt=if reconsideration.is_none(){s.objective_analysis.get("compoundReadOnlyRecovery").cloned().or_else(||s.objective_analysis.get("acquiredCompoundReceipt").cloned()).filter(|row|compound::eligible_read_only_recovery(s,row))}else{None};
-    if compound_receipt.is_none()&&reconsideration.is_none()&&social_act::recover(s,grant,cancel)?{return Ok(());}
+    let structured_source=super::source_requested_operation::structured_literal_receipt(&s.text);
+    let mut compound_receipt=if reconsideration.is_none()&&structured_source.is_none(){s.objective_analysis.get("compoundReadOnlyRecovery").cloned().or_else(||s.objective_analysis.get("acquiredCompoundReceipt").cloned()).filter(|row|compound::eligible_read_only_recovery(s,row))}else{None};
+    if compound_receipt.is_none()&&structured_source.is_none()&&reconsideration.is_none()&&social_act::recover(s,grant,cancel)?{return Ok(());}
     if compound_receipt.as_ref().is_some_and(|r|r["clauses"].as_array().is_some_and(|rows|rows.iter().all(|row|row["verifiedSingleMeaning"]==true||row["sourceInferredSingleMeaning"]==true||row["actualIndependentMeaningRecoveryAttempted"]==true))){
         let mut receipt=compound_receipt.take().unwrap();let complete=receipt["clauses"].as_array().is_some_and(|rows|rows.iter().all(|row|(row["verifiedSingleMeaning"]==true||row["sourceInferredSingleMeaning"]==true)&&row["interpretations"].as_array().is_some_and(|r|r.len()==1)&&compound::is_read_only(&row["interpretations"][0]["meaning"])));
         receipt["allReadOnlyClausesInterpretable"]=json!(complete);receipt["containsSourceInferredReadings"]=json!(receipt["clauses"].as_array().is_some_and(|rows|rows.iter().any(|r|r["sourceInferredSingleMeaning"]==true)));receipt["actualAllIndependentOriginalScopeRecoveryAttemptsComplete"]=json!(true);
@@ -425,13 +434,19 @@ pub(super) fn advance(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Resul
               "inputFields":["objective"],"sourceKind":"exact-reviewed-native-skill","pure":true,"publicationAuthorized":false}));
         }
     }
-    let mut result=if !descriptors.is_empty(){control_language_structure::objective::formulate_document(model,Some(semantic),Some(boundary),&s.text,&descriptors,analyzer_memory,cancel)?}
-        else{let graph=discourse::analyze_document(model,boundary,&s.text,analyzer_memory,cancel)?;
-            let annotation=discourse::annotate_document(semantic,model,&s.text,&graph,analyzer_memory,cancel)?;
-            let contract=control_language_structure::objective::source_contract_from_graph(model,&s.text,&graph,&annotation).unwrap_or(Value::Null);
+    let linguistic=super::source_requested_operation::linguistic_source_text(&s.text).to_owned();
+    let mut result=if !descriptors.is_empty(){control_language_structure::objective::formulate_document(model,Some(semantic),Some(boundary),&linguistic,&descriptors,analyzer_memory,cancel)?}
+        else{let graph=discourse::analyze_document(model,boundary,&linguistic,analyzer_memory,cancel)?;
+            let annotation=discourse::annotate_document(semantic,model,&linguistic,&graph,analyzer_memory,cancel)?;
+            let contract=control_language_structure::objective::source_contract_from_graph(model,&linguistic,&graph,&annotation).unwrap_or(Value::Null);
             json!({"schema":"asterion.control.objective-understanding/1","modelRevision":model.revision,"structure":graph,"semanticGraph":annotation,"hypotheses":[],"sourceObligationContract":contract,"originalObjective":s.text,"meaningEstablished":false,"externalEffectsAuthorized":false})};
     // Reconcile the actual independent source graph before any route can
     // terminate; exact sentence scopes must accompany its clause proposals.
+    if let Some(receipt)=&structured_source{
+        result["originalObjective"]=json!(s.text);result["actualOriginalStructuredLiteralSource"]=receipt.clone();
+        result["actualFullLinguisticScopeNotClaimedByPrefix"]=json!(true);
+        super::source_requested_operation::bind_structured_source_contract(&s.text,&mut result["sourceObligationContract"])?;
+    }
     if result["sourceObligationContract"].is_object(){
         let segments=result["structure"]["sentenceSegments"].clone();
         if segments.is_array(){result["sourceObligationContract"]["actualOriginalRequestSentenceSegments"]=segments;}
@@ -445,7 +460,7 @@ pub(super) fn advance(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Resul
         Err(error)if error.starts_with("E_RESOURCE")=>result["originalContextualSenseGraph"]=json!({"state":"deferred","reason":"physical-memory-grant","detail":error,"contextualMeaningEstablished":false}),
         Err(error)=>return Err(error),
     }
-    match control_language_structure::phrase_boundary::annotate_graph(&result["structure"],&s.text,analyzer_memory/4,cancel){
+    match control_language_structure::phrase_boundary::annotate_graph(&result["structure"],&linguistic,analyzer_memory/4,cancel){
         Ok(graph)=>result["originalPhraseBoundaries"]=graph,
         Err(error)if error.starts_with("E_RESOURCE")=>result["originalPhraseBoundaries"]=json!({"state":"deferred","reason":"physical-memory-grant","detail":error,"meaningEstablished":false}),
         Err(error)=>return Err(error),
@@ -453,6 +468,9 @@ pub(super) fn advance(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Resul
     let old=s.objective_analysis.clone();
     if old["acquiredCompoundReceipt"].is_object(){result["priorAcquiredCompoundEvidence"]=old["acquiredCompoundReceipt"].clone();}
     s.objective_analysis=result.clone();experience(s,"language.general-objective-analysis",1,None,Value::Null);
+    if structured_source.is_some()&&old["acquiredCompoundReceipt"].is_object()&&project_competence_dialogue::skills(s).as_object().is_some_and(|m|!m.is_empty()){
+        if autonomous_goal_dialogue::consider(s,&result,grant,cancel)?{return Ok(());}
+    }
     if old["openCorrectionOnly"]==true{
         let lattice=control_language_structure::joint_structure::analyze_hypotheses(model,&s.text,6,8,analyzer_memory/4,cancel)?;
         if open_dialogue::recover(s,model,&result["structure"],&lattice,analyzer_memory,cancel)?{return Ok(());}

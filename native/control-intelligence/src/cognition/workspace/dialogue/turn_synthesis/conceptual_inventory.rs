@@ -4,6 +4,7 @@
 //! a claim of world knowledge. Every language uses the same concept graph.
 use super::*;
 use std::collections::VecDeque;
+#[path="conceptual_contrast.rs"] mod conceptual_contrast;
 struct Budget{remaining:u64,memory:u64,extent:u64}
 impl Budget{
  fn take(&mut self,c:&AtomicBool)->Result<bool,String>{if c.load(Ordering::Acquire){return Err("E_CANCELLED: native source concept inquiry".into());}if self.remaining==0{return Ok(false);}self.remaining-=1;Ok(true)}
@@ -119,6 +120,14 @@ pub(super) fn answer(s:&mut Interaction,intent:Value,model:&control_language_str
  }
  if paragraphs.is_empty(){return Ok(false);}
  let mut comparisons=Vec::<Value>::new();let mut comparison_complete=true;
+ let mut focused_contrast=Value::Null;
+ if intent["kind"]=="comparison"&&intent["completeSourceCoverage"]==true{
+  match conceptual_contrast::focused(model,graph,&concepts,english,&mut budget,c){
+   Ok(Some((surface,evidence)))=>{focused_contrast=evidence;paragraphs=vec![surface];},
+   Ok(None)=>{},Err(e)if e.starts_with("E_RESOURCE")=>{},Err(e)=>return Err(e)
+  }
+ }
+
  if intent["kind"]=="comparison"{
   // Compare all original concept pairs. Source hierarchy distances are
   // computed on independently reopened lexical nodes with actual source
@@ -136,10 +145,10 @@ pub(super) fn answer(s:&mut Interaction,intent:Value,model:&control_language_str
    else if comparison_complete{paragraphs.push(match language{"fr"=>format!("Les relations d’origine examinées ne relient pas directement {} ; cela ne prouve pas qu’ils soient sans rapport.",render_list(language,&names)),"de"=>format!("Die untersuchten Originalbeziehungen verbinden {} nicht direkt; daraus folgt keine allgemeine Beziehungslosigkeit.",render_list(language,&names)),"ja"=>format!("調べた原資料では {} の直接の関係は確定していません。無関係だと証明したわけではありません。",render_list(language,&names)),_=>format!("The examined source relations do not establish an exact shared sense or category for {}. That does not prove unrelated meanings.",render_list(language,&names))});}
   }}
  }
- if concepts.iter().any(|r|r["actualExactOwnerDefinedConcept"].is_null()&&r["actualOriginalSenseSelectionEstablished"]!=true)||intent["completeSourceCoverage"]!=true{paragraphs.push(uncertain(language).into());}
+ if (focused_contrast.is_null()&&concepts.iter().any(|r|r["actualExactOwnerDefinedConcept"].is_null()&&r["actualOriginalSenseSelectionEstablished"]!=true))||intent["completeSourceCoverage"]!=true{paragraphs.push(uncertain(language).into());}
  if !unresolved.is_empty()||!comparison_complete{paragraphs.push(gap(language).into());}
  let text=paragraphs.join("\n\n");let all_terms=concepts.len()==terms.len();let resolved=all_terms&&unresolved.is_empty()&&comparison_complete&&intent["completeSourceCoverage"]==true&&concepts.iter().all(|r|r["actualExactOwnerDefinedConcept"].is_object()||r["actualOriginalSenseSelectionEstablished"]==true);
- let record=json!({"schema":SCHEMA,"originalSource":s.source,"originalUtterance":s.text,"actualOriginalSourceLanguage":language,"sourceIntent":intent,"concepts":concepts,"sourceSenseComparisons":comparisons,"actualOriginalConceptualScopeComplete":resolved,"actualOriginalAllRequestedTermsAddressed":all_terms,"actualOriginalComparisonSearchComplete":comparison_complete,"actualUnresolvedOriginalConceptualObligations":unresolved,"originalLexicalSourceRoot":control_language_structure::lexical_knowledge::SOURCE_ROOT,"actualOriginalContextConceptsNotWorldObservations":true,"sourceMeaningNotWorldObservation":true,"actualResponseTextSha256":asterion_store::persistence::hash(text.as_bytes()),"externalEffectsAuthorized":false});
+ let record=json!({"schema":SCHEMA,"originalSource":s.source,"originalUtterance":s.text,"actualOriginalSourceLanguage":language,"sourceIntent":intent,"concepts":concepts,"sourceSenseComparisons":comparisons,"actualOriginalLinkedSourceContrast":focused_contrast,"actualOriginalConceptualScopeComplete":resolved,"actualOriginalAllRequestedTermsAddressed":all_terms,"actualOriginalComparisonSearchComplete":comparison_complete,"actualUnresolvedOriginalConceptualObligations":unresolved,"originalLexicalSourceRoot":control_language_structure::lexical_knowledge::SOURCE_ROOT,"actualOriginalContextConceptsNotWorldObservations":true,"sourceMeaningNotWorldObservation":true,"actualResponseTextSha256":asterion_store::persistence::hash(text.as_bytes()),"externalEffectsAuthorized":false});
  if crate::cognition::workspace::serialized_extent(&record)?.saturating_mul(4)>memory/2{return Ok(false);}
  s.meaning=json!({"act":"source-conceptual-conversation","originalSource":s.source,"sourceIntent":record["sourceIntent"],"sourceObligationContract":record["sourceIntent"]["originalSourceObligationContract"]});s.interpretations=json!([{"meaning":s.meaning,"originalSource":s.source,"sourceConceptualEvidence":record}]);s.answers=json!({"status":"source-conceptual-conversation-answered","conceptualConversation":record,"actualOriginalConceptualScopeComplete":resolved,"actualWholeOriginalMeaningNotAssumed":!resolved,"externalEffectsAuthorized":false});s.responses.push(json!({"text":text,"basis":"native-original-multilingual-conceptual-graph-inquiry"}));s.phase="done".into();s.pending=None;s.blocker=Value::Null;s.language=language.into();experience(s,"language.native-conceptual-turn",work.saturating_sub(budget.remaining),resolved.then_some(true),Value::Null);Ok(true)
 }

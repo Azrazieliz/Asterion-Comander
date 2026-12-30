@@ -15,16 +15,20 @@ const FAILED_CONTRACT:&str="actualNativeRequestedOperationUnresolvedAcquisition"
 /// the entire owner request, and acquire its preceding natural-language
 /// meaning separately from the literal payload. Decoding the literal does
 /// not confer action, registration, publication, or connector authority.
-pub(super) fn structured_literal_tail(text:&str)->Option<(usize,Value)>{
- for (at,ch) in text.char_indices(){
-  if at==0||!matches!(ch,'{'|'['){continue;}
-  let prior=text.get(..at)?;if prior.chars().last().is_none_or(|v|!v.is_whitespace()&&v!=':')||prior.trim().is_empty(){continue;}
-  let raw=text.get(at..)?.trim_end();let Ok(value)=serde_json::from_str::<Value>(raw)else{continue;};
-  if value.is_object()||value.is_array(){return Some((at,value));}
- }None
-}
+pub(super) fn structured_literal_tail(text:&str)->Option<(usize,Value)>{crate::cognition::goal_workflow_discovery::original_structured_literal_tail(text)}
 pub(super) fn linguistic_source_text(text:&str)->&str{structured_literal_tail(text).and_then(|(at,_)|text.get(..at)).unwrap_or(text)}
 pub(super) fn structured_literal_receipt(text:&str)->Option<Value>{let(at,value)=structured_literal_tail(text)?;let end=text.trim_end().len();let raw=text.get(at..end)?;Some(json!({"schema":"asterion.control.original-structured-literal-source/1","actualOriginalObjectiveSha256":pin(text),"actualOriginalNaturalLanguageSpan":[0,at],"actualOriginalNaturalLanguageSha256":pin(text.get(..at)?),"actualOriginalLiteralSpan":[at,end],"actualOriginalLiteralSha256":pin(raw),"actualLiteralValueKind":if value.is_object(){"object"}else{"array"},"actualLiteralIsNotAnIndependentNaturalLanguageDirective":true,"externalEffectsAuthorized":false}))}
+/// Rebind an independently acquired linguistic-prefix contract to the exact
+/// whole original objective with its separate immutable structured operand.
+/// The literal is evidence/data, never an omitted linguistic clause.
+pub(super) fn bind_structured_source_contract(text:&str,contract:&mut Value)->Result<(),String>{
+ let Some(receipt)=structured_literal_receipt(text)else{return Ok(());};
+ if !contract.is_object(){return Ok(());}
+ let full=pin(text);let prefix=pin(linguistic_source_text(text));
+ if contract["originalObjective"]==text&&contract["originalSha256"]==full&&contract["actualOriginalStructuredLiteralSource"]==receipt{return Ok(());}
+ if contract["originalSha256"]!=prefix||contract["originalObjective"]!=linguistic_source_text(text){return Err("E_INTEGRITY: original linguistic prefix or structured source contract changed".into());}
+ contract["actualOriginalLinguisticPrefixSha256"]=json!(prefix);contract["originalObjective"]=json!(text);contract["originalSha256"]=json!(full);contract["actualOriginalStructuredLiteralSource"]=receipt;contract["actualFullLinguisticScopeNotClaimedByPrefix"]=json!(true);Ok(())
+}
 pub(super) fn primary_scope(o:&Value,rows:&[Value])->bool{
  let mut current=o;let mut seen=BTreeSet::new();
  loop{
@@ -103,14 +107,7 @@ pub(super) fn request_contract(s:&mut Interaction,model:&control_language_struct
  // or a greater physical grant, reopens the original acquisition.
  if prior["actualSourcePragmaticCompositionProfile"]==PRAGMATIC_PROFILE&&prior["actualOriginalRequestSha256"]==source_sha&&prior["actualOriginalSource"]==s.source&&prior["actualNativeStructureRevision"]==model.revision&&prior["actualAttemptedMemoryGrant"].as_u64().is_some_and(|n|n>=memory){return Ok(Value::Null);}
  let(mut contract,gap)=match control_language_structure::discourse::original_request_contract(model,linguistic_source_text(&s.text),memory,c){Ok(v)=>(v,None),Err(e)if e.starts_with("E_CANCELLED")=>return Err(e),Err(e)=>(Value::Null,Some(e))};
- if contract.is_object(){if let Some(receipt)=structured_literal_receipt(&s.text){
-    // Retain the actual prefix graph identity. The enclosing contract
-    // remains bound to the exact full request and separate typed literal.
-    contract["actualOriginalLinguisticPrefixSha256"]=contract["originalSha256"].clone();
-    contract["originalObjective"]=json!(s.text);contract["originalSha256"]=json!(source_sha);
-    contract["actualOriginalStructuredLiteralSource"]=receipt;
-    contract["actualFullLinguisticScopeNotClaimedByPrefix"]=json!(true);
- }}
+ bind_structured_source_contract(&s.text,&mut contract)?;
  if contract.is_null(){
     if !s.discourse.is_object(){s.discourse=json!({});}s.discourse[FAILED_CONTRACT]=json!({"actualSourcePragmaticCompositionProfile":PRAGMATIC_PROFILE,"actualOriginalRequestSha256":source_sha,"actualOriginalSource":s.source,"actualNativeStructureRevision":model.revision,"actualAttemptedMemoryGrant":memory,"actualNativeAcquisitionGap":gap,"actualOriginalStructureEstablished":false,"actualRenewableAcquisition":true});return Ok(Value::Null);
  }
