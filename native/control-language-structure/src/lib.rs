@@ -361,7 +361,7 @@ fn render_structure(model:&StructureModel,text:&str,tokens:&[Token],tags:&[usize
 struct Identity<'a>{schema:&'a str,revision:&'a str,language:&'a str,tags:&'a[String],relations:&'a[String],tagger:&'a SparseWeights,parser:&'a SparseWeights,splits:&'a BTreeMap<String,Vec<String>>,affix:usize,training:&'a Value,#[serde(skip_serializing_if="Option::is_none")]semantic:Option<&'a semantic::SemanticSpace>}
 struct HashWriter(Sha256);
 impl Write for HashWriter{fn write(&mut self,bytes:&[u8])->std::io::Result<usize>{self.0.update(bytes);Ok(bytes.len())}fn flush(&mut self)->std::io::Result<()>{Ok(())}}
-fn model_identity(model:&StructureModel)->Result<String>{let identity=Identity{schema:&model.schema,revision:"",language:&model.language,tags:&model.tags,relations:&model.relations,tagger:&model.tagger,parser:&model.parser,splits:&model.splits,affix:model.affix,training:&model.training,semantic:model.semantic.as_ref()};let mut writer=HashWriter(Sha256::new());serde_json::to_writer(&mut writer,&identity).map_err(|e|e.to_string())?;Ok(format!("{:x}",writer.0.finalize()))}
+fn model_identity(model:&StructureModel)->Result<String>{let identity=Identity{schema:&model.schema,revision:"",language:&model.language,tags:&model.tags,relations:&model.relations,tagger:&model.tagger,parser:&model.parser,splits:&model.splits,affix:model.affix,training:&model.training,semantic:model.semantic.as_ref()};let mut writer=std::io::BufWriter::with_capacity(DECODE_STREAM_BUFFER_BYTES,HashWriter(Sha256::new()));serde_json::to_writer(&mut writer,&identity).map_err(|e|e.to_string())?;let writer=writer.into_inner().map_err(|e|e.error().to_string())?;Ok(format!("{:x}",writer.0.finalize()))}
 pub fn validate(model:&StructureModel)->Result<()> {
     if model.schema!=SCHEMA||model.tags.is_empty()||model.relations.is_empty()||model.affix==0||model.tagger.classes!=model.tags.len()||model.parser.classes!=2+2*model.relations.len()||
         !model.relations.iter().any(|r|r=="root")||!model.tagger.valid()||!model.parser.valid(){return Err("E_MODEL: general structure shape".into());}
@@ -379,7 +379,37 @@ pub fn write_gzip(model:&StructureModel,mut out:impl Write)->Result<()> {validat
 // individual bytes; buffer *decoded* data, not only compressed input.
 // Retain the original decoded-byte ceiling and complete revision checks.
 pub const DECODE_STREAM_BUFFER_BYTES:usize=256<<10;
-pub fn read_gzip(input:impl Read,maximum:u64)->Result<StructureModel>{let decoder=flate2::read::GzDecoder::new(input);let mut limited=std::io::BufReader::with_capacity(DECODE_STREAM_BUFFER_BYTES,decoder.take(maximum.saturating_add(1)));let mut model:StructureModel=serde_json::from_reader(&mut limited).map_err(|e|e.to_string())?;if limited.get_ref().limit()==0{return Err("E_RESOURCE: learned structure model admission".into());}validate(&model)?;model.tagger.shrink();model.parser.shrink();if resident_bytes(&model)>maximum{return Err("E_RESOURCE: learned structure resident model admission".into());}Ok(model)}
+/// Decode the same immutable compressed representation through either a
+/// bounded streaming parser or a contiguous parser, only when the caller
+/// has reserved the complete additional decoded buffer. No learnt parameter,
+/// canonical serialization, or integrity check differs between these paths.
+/// The extra buffer is released before model verification and compaction.
+pub(crate) fn decode_model_json<T:serde::de::DeserializeOwned>(input:impl Read,maximum:u64,extra_memory:u64)->Result<T>{
+    let limit=maximum.checked_add(1).ok_or("E_RESOURCE: model decoded extent overflow")?;
+    let mut decoder=flate2::read::GzDecoder::new(input).take(limit);
+    if extra_memory>=limit.saturating_add(DECODE_STREAM_BUFFER_BYTES as u64){
+        if let Ok(capacity)=usize::try_from(limit){
+            let mut bytes=Vec::new();
+            if bytes.try_reserve_exact(capacity).is_ok(){
+                let mut chunk=vec![0u8;DECODE_STREAM_BUFFER_BYTES];
+                loop{let n=decoder.read(&mut chunk).map_err(|e|e.to_string())?;if n==0{break;}
+                    if bytes.len().saturating_add(n)>capacity{return Err("E_RESOURCE: model decoded extent".into());}
+                    bytes.extend_from_slice(&chunk[..n]);}
+                if decoder.limit()==0{return Err("E_RESOURCE: model decoded extent".into());}
+                return serde_json::from_slice(&bytes).map_err(|e|e.to_string());
+            }
+        }
+    }
+    let mut buffered=std::io::BufReader::with_capacity(DECODE_STREAM_BUFFER_BYTES,decoder);
+    let value=serde_json::from_reader(&mut buffered).map_err(|e|e.to_string())?;
+    if buffered.get_ref().limit()==0{return Err("E_RESOURCE: model decoded extent".into());}Ok(value)
+}
+pub fn read_gzip(input:impl Read,maximum:u64)->Result<StructureModel>{read_gzip_with_extra_memory(input,maximum,0)}
+pub(crate) fn read_gzip_with_extra_memory(input:impl Read,maximum:u64,extra_memory:u64)->Result<StructureModel>{
+    let mut model:StructureModel=decode_model_json(input,maximum,extra_memory)?;
+    validate(&model)?;model.tagger.shrink();model.parser.shrink();
+    if resident_bytes(&model)>maximum{return Err("E_RESOURCE: learned structure resident model admission".into());}Ok(model)
+}
 /// Adds only a separately learned representation from the same original fit
 /// corpus. The already measured structural parser parameters are unchanged.
 pub fn attach_semantic_space(model:&mut StructureModel,space:semantic::SemanticSpace)->Result<()> {validate(model)?;model.training["structuralPredecessorRevision"]=json!(model.revision);model.semantic=Some(space);model.revision=model_identity(model)?;Ok(())}

@@ -1,5 +1,5 @@
 //! Immutable, locally trained general structure and contextual semantic component.
-use crate::{StructureModel,Result,read_gzip};
+use crate::{StructureModel,Result,read_gzip_with_extra_memory};
 use std::{io::Read,sync::OnceLock};
 static PARTS:&[&[u8]]=&[
     include_bytes!("../assets/general-objective-model-000.gzpart"),
@@ -38,6 +38,6 @@ struct Shards{part:usize,offset:usize}
 impl Read for Shards{fn read(&mut self,out:&mut[u8])->std::io::Result<usize>{if out.is_empty(){return Ok(0);}while let Some(part)=PARTS.get(self.part){if self.offset>=part.len(){self.part+=1;self.offset=0;continue;}let n=out.len().min(part.len()-self.offset);out[..n].copy_from_slice(&part[self.offset..self.offset+n]);self.offset+=n;return Ok(n);}Ok(0)}}
 pub fn loaded()->bool{MODEL.get().is_some_and(|model|model.is_ok())}
 pub fn required_memory()->u64{if loaded(){2<<20}else{LOAD_MEMORY_BYTES+crate::DECODE_STREAM_BUFFER_BYTES as u64}}
-pub fn model(memory:u64)->Result<&'static StructureModel>{if memory<required_memory(){return Err(format!("E_RESOURCE: native general structure requires {} bytes",required_memory()));}let result=MODEL.get_or_init(||{let model=read_gzip(Shards{part:0,offset:0},DECODE_BYTES)?;if model.revision!=MODEL_REVISION{return Err("E_INTEGRITY: embedded learned structure revision changed".into());}Ok(model)});result.as_ref().map_err(Clone::clone)}
+pub fn model(memory:u64)->Result<&'static StructureModel>{if memory<required_memory(){return Err(format!("E_RESOURCE: native general structure requires {} bytes",required_memory()));}let result=MODEL.get_or_init(||{let model=read_gzip_with_extra_memory(Shards{part:0,offset:0},DECODE_BYTES,memory.saturating_sub(LOAD_MEMORY_BYTES+crate::DECODE_STREAM_BUFFER_BYTES as u64))?;if model.revision!=MODEL_REVISION{return Err("E_INTEGRITY: embedded learned structure revision changed".into());}Ok(model)});result.as_ref().map_err(Clone::clone)}
 
 pub fn resident_coefficients()->usize{MODEL.get().and_then(|v|v.as_ref().ok()).map(crate::structure_coefficient_count).unwrap_or(0)}

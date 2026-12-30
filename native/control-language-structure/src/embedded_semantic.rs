@@ -22,7 +22,7 @@ pub fn loaded()->bool{MODEL.get().is_some_and(|model|model.is_ok())}
 pub fn required_memory()->u64{if loaded(){2<<20}else{LOAD_MEMORY_BYTES+crate::DECODE_STREAM_BUFFER_BYTES as u64}}
 pub fn model(structure:&StructureModel,memory:u64)->Result<&'static SemanticGraphModel>{
     if memory<required_memory(){return Err(format!("E_RESOURCE: native contextual semantics requires {} bytes",required_memory()));}
-    let result=MODEL.get_or_init(||{let result=semantic_graph::read_gzip(Shards{part:0,offset:0},structure,DECODE_BYTES)?;
+    let result=MODEL.get_or_init(||{let result=semantic_graph::read_gzip_with_extra_memory(Shards{part:0,offset:0},structure,DECODE_BYTES,memory.saturating_sub(LOAD_MEMORY_BYTES+crate::DECODE_STREAM_BUFFER_BYTES as u64))?;
         if result.revision!=MODEL_REVISION{return Err("E_INTEGRITY: embedded contextual semantic revision changed".into());}Ok(result)});
     result.as_ref().map_err(Clone::clone)
 }

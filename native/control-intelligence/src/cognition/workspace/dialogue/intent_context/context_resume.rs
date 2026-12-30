@@ -53,7 +53,16 @@ fn source_reading(s:&Interaction,language:&str,model:&control_language_structure
  }
  let possible_conditional=question&&(children(nodes,rid).any(|n|rel(n)=="advcl"&&matches!(pos(n),"VERB"|"ADV"|"ADJ"))||children(nodes,rid).any(|n|rel(n)=="mark")&&children(nodes,rid).any(|n|matches!(rel(n),"advmod"|"discourse"|"dep")&&n["tag"].as_str().is_some_and(|t|t.contains("PronType=Int"))));
  let possible_fragment=question&&matches!(pos(root),"NOUN"|"PROPN"|"PRON"|"ADV"|"ADJ");
- if !local_operation&&!possible_conditional&&!possible_fragment{return Ok(None);}
+ // An unfamiliar lexical operation may modify a genuinely referenced
+ // earlier question. Enter this path only with actual source matrix
+ // and contextual reference morphology; unrelated ordinary verbs are
+ // left to the common parser and execution authority is never inferred.
+ let possible_unknown_operator=question&&pos(root)=="VERB"&&!local_operation&&nodes.iter().any(|n|{
+  let tag=n["tag"].as_str().unwrap_or("");let actual_deictic=matches!(pos(n),"PRON"|"DET"|"ADV")&&(tag.contains("PronType=Dem")||tag.contains("PronType=Prs")&&tag.contains("Person=3"));
+  let actual_reference_modifier=matches!(pos(n),"ADJ"|"ADV")&&matches!(rel(n),"amod"|"advmod")&&nodes.iter().any(|head|head["id"]==n["head"]&&matches!(pos(head),"NOUN"|"PROPN"));
+  actual_deictic||actual_reference_modifier
+ });
+ if !local_operation&&!possible_conditional&&!possible_fragment&&!possible_unknown_operator{return Ok(None);}
  let conditional=if possible_conditional{match super::super::composed_scope::contextual_guard_readings(s,model,g,memory/2,work,cancel){Ok(Some(v))=>v,Ok(None)=>return Ok(None),Err(e)if e=="E_SCOPE_COMPOSITION_BOUND"=>return Err("E_RESOURCE: original contextual guard composition grant".into()),Err(e)=>return Err(e)}}else{Value::Null};
  let guard_ids=conditional["actualOriginalGuardTokenIds"].as_array().into_iter().flatten().filter_map(Value::as_u64).collect::<BTreeSet<_>>();
  let mut operators=BTreeMap::new();let mut reference_tokens=vec![];let mut deictic=false;let mut explicit_previous=false;let mut temporal_qualifiers=BTreeMap::<String,Value>::new();let mut nominal_spans=vec![];
@@ -78,7 +87,29 @@ fn source_reading(s:&Interaction,language:&str,model:&control_language_structure
 
  let prior=temporal_qualifiers.contains_key("prior-reference")||temporal_qualifiers.contains_key("previous-reference");let latest=temporal_qualifiers.contains_key("latest-reference");let current=temporal_qualifiers.contains_key("current-reference");if [prior,latest,current].into_iter().filter(|x|*x).count()>1{return Ok(None);}let temporal=if temporal_qualifiers.contains_key("previous-reference"){"previous"}else if prior{"prior"}else if latest{"latest"}else if current{"current"}else{"unspecified"};
  let referential_fragment=operators.is_empty()&&conditional.is_null()&&question&&(deictic||explicit_previous||temporal!="unspecified")&&!reference_tokens.is_empty()&&!nodes.iter().any(|n|pos(n)=="VERB"&&n["tag"].as_str().is_some_and(|t|t.contains("VerbForm=Fin")))&&matches!(pos(root),"NOUN"|"PROPN"|"PRON"|"ADV"|"ADJ");
- if operators.is_empty()&&conditional.is_null()&&!referential_fragment{return Ok(None);}
+ let mut unknown_operation=Value::Null;
+ if operators.is_empty()&&conditional.is_null()&&!referential_fragment{
+  // Exact contextual reference, not mere unknown-word detection,
+  // qualifies a missing operation meaning. The lexical inventory may
+  // be empty (a genuinely new lexeme) and is retained as such.
+  if !possible_unknown_operator||(!explicit_previous&&temporal=="unspecified"&&!(deictic&&reference_tokens.iter().any(|r|r["originalSenseOverlap"].as_array().is_some_and(|v|!v.is_empty())))){return Ok(None);}
+  let Some((a,b))=root["byteSpan"][0].as_u64().zip(root["byteSpan"][1].as_u64()).and_then(|(a,b)|usize::try_from(a).ok().zip(usize::try_from(b).ok()))else{return Ok(None);};
+  let Some(raw)=s.text.get(a..b).filter(|v|*v==word(root))else{return Ok(None);};
+  let forms=super::super::source_lexical_forms::token_forms(model,root,memory/2)?;
+  let mut senses=BTreeSet::new();for form in forms.keys(){if cancel.load(Ordering::Acquire){return Err("E_CANCELLED: original unfamiliar contextual operation".into());}senses.extend(cached_senses(cache,language,form,"v",english,dictionary,cancel)?);}
+  let mut categories=vec![];
+  // A known independent operation is not an unfamiliar discourse verb
+  // merely because the existing continuation vocabulary lacks it.
+  // Read actual original lexical category records; if any retained
+  // source sense concerns a different operation family, preserve that
+  // reading on the general original-action/understanding path.
+  for sense in &senses{if cancel.load(Ordering::Acquire){return Err("E_CANCELLED: contextual lexical operation family".into());}
+   let Some(record)=english.original_concept(sense,cancel)?else{return Ok(None);};let Some(file)=record["originalSynset"]["sourceFile"].as_str()else{return Ok(None);};
+   if !matches!(file.rsplit('/').next().unwrap_or(""),"verb.cognition.json"|"verb.communication.json"){return Ok(None);}
+   categories.push(json!({"actualOriginalSynset":sense,"actualOriginalLexicalFamilySourceFile":file,"actualOriginalLexicalFamilySourceSha256":record["originalSynsetFileSha256"],"actualOriginalLexicalSourceRoot":record["sourceRoot"]}));
+  }
+  unknown_operation=json!({"actualOriginalUnknownMatrixToken":root,"actualOriginalUnknownOperatorByteSpan":[a,b],"actualOriginalUnknownOperatorSurface":raw,"actualOriginalAcquiredStructuralLexicalForms":forms,"actualCompleteOriginalLexicalSenseInventory":senses,"actualIndependentlyReopenedContextualLexicalFamilyWitnesses":categories,"actualOriginalSourceLanguage":language,"actualOriginalSourceStructureRevision":model.revision,"actualUnknownOperationMeaningUnresolved":true,"actualNoContextualOperationInferredFromUnknownWordAlone":true,"externalEffectsAuthorized":false});
+ }
  // Existing bare queries and actual new objectives stay on their ordinary
  // routes; continuation must contain acquired reference or explicit context.
  // Actual reviewed interruption can supply the original prior
@@ -88,6 +119,7 @@ fn source_reading(s:&Interaction,language:&str,model:&control_language_structure
  let delivery_reference=operators.contains_key("continue")&&conditional.is_null()&&matches!(temporal,"unspecified"|"current")&&interrupted_delivery["actualInterruptedNativeSemanticFrontierDigest"].is_string()&&
    nominal_spans.iter().all(|n|n["genericContextReference"]==true||n["actualNominalContentLabel"].as_str().unwrap_or("").is_empty());
  let contract=control_language_structure::objective::source_contract_from_graph(model,&s.text,g,&Value::Null).unwrap_or(Value::Null);
+ if unknown_operation.is_object()&&contract["candidateObligations"].as_array().is_none_or(|rows|rows.iter().any(|r|r["directiveMorphology"]==true||r["negativeDirectiveSignal"]==true)){return Ok(None);}
  let target_content=if !operators.is_empty(){super::proposition_alignment::target_content(&contract,rid,language)}else{None};
  let target_ids=target_content.as_ref().map(|r|r["actualOriginalReferentialContentTokenIds"].as_array().into_iter().flatten().filter_map(Value::as_u64).collect::<BTreeSet<_>>()).unwrap_or_default();
  let matrix=contract["originalStructuralScopeGraph"]["clauses"].as_array().into_iter().flatten().find(|r|r["clauseTokenId"].as_u64()==Some(rid)).cloned().unwrap_or(Value::Null);
@@ -103,7 +135,7 @@ fn source_reading(s:&Interaction,language:&str,model:&control_language_structure
  let matrix_ids=nodes.iter().filter_map(id).filter(|i|!guard_ids.contains(i)).collect::<BTreeSet<_>>();
  let token_spans=|n:&Value,rows:&[Value]|rows.iter().any(|r|r["sourceSpan"][0].as_u64().zip(r["sourceSpan"][1].as_u64()).zip(n["byteSpan"][0].as_u64().zip(n["byteSpan"][1].as_u64())).is_some_and(|((a,b),(x,y))|a<=x&&y<=b));
  let mut accounted=BTreeSet::new();for n in nodes.iter().filter(|n|id(n).is_some_and(|i|matrix_ids.contains(&i))){let Some(i)=id(n)else{continue;};let tag=n["tag"].as_str().unwrap_or("");let source_operator=operators.values().any(|r|r["sourceSpan"]==n["byteSpan"]);let nominal=token_spans(n,&nominal_spans);let reference=token_spans(n,&reference_tokens);let structural=pos(n)=="PUNCT"||matches!(rel(n),"aux"|"cop"|"case"|"det"|"mark")&&matches!(pos(n),"AUX"|"ADP"|"PART"|"DET"|"SCONJ")||matches!(pos(n),"PRON"|"DET"|"ADV")&&tag.contains("PronType=Int")||pos(n)=="PRON"&&(tag.contains("Person=1")||tag.contains("Person=2"))||pos(n)=="PART"&&tag.contains("Polarity=Neg")||polarity.iter().any(|r|r["originalOperator"]["tokenId"].as_u64()==Some(i));
-  if source_operator||nominal||reference||target_ids.contains(&i)||structural||referential_fragment&&i==rid||delivery_reference&&i==rid{accounted.insert(i);}
+  if source_operator||nominal||reference||target_ids.contains(&i)||structural||referential_fragment&&i==rid||delivery_reference&&i==rid||unknown_operation.is_object()&&i==rid{accounted.insert(i);}
  }
  if accounted!=matrix_ids{return Ok(None);}
  if nodes.iter().any(|n|n["head"].as_u64()==Some(rid)&&matches!(rel(n),"advcl"|"ccomp"|"xcomp")&&pos(n)=="VERB"&&id(n).is_some_and(|i|!guard_ids.contains(&i)&&!target_ids.contains(&i))){return Ok(None);}
@@ -119,14 +151,21 @@ fn source_reading(s:&Interaction,language:&str,model:&control_language_structure
   if distinct.len()>1{return Ok(None);}positive_operations.insert("hypothetical-reconsideration".into());
  }
  else{for key in operators.keys(){let op=if key=="assess-feasibility"{"reconsider"}else{key.as_str()};if matches!(op,"compare"|"explain"|"reconsider"|"continue"){positive_operations.insert(op.into());}}}
- if positive_operations.is_empty(){if referential_fragment{positive_operations.insert("continue".into());}else{return Ok(None);}}
+ if positive_operations.is_empty(){if referential_fragment{positive_operations.insert("continue".into());}
+ else if unknown_operation.is_object(){
+  // These are actual existing *read-only* contextual operation
+  // possibilities offered for owner clarification, not lexical senses
+  // inferred for the unfamiliar root. No task/goal execution joins.
+  positive_operations.extend(["explain".to_owned(),"reconsider".to_owned()]);
+ }else{return Ok(None);}}
  if positive_operations.len()>1{
   let spans=operators.values().filter_map(|row|row["sourceSpan"].as_array()).map(|r|json!(r).to_string()).collect::<BTreeSet<_>>();
-  if spans.len()!=1||!conditional.is_null(){return Ok(None);}
+  if !unknown_operation.is_object()&&(spans.len()!=1||!conditional.is_null()){return Ok(None);}
  }
  let positive_op=positive_operations.iter().next().cloned().unwrap_or_default();
+ if unknown_operation.is_object()&&matrix_negated{return Ok(None);}
  let op=if matrix_negated{if imperative&&!question&&conditional.is_null()&&!matrix_negation_scope_unresolved{"withhold-context-operation".into()}else{"clarify-negated-context-operation".into()}}else if positive_operations.len()>1{"source-context-operation-ambiguous".into()}else{positive_op.clone()};
- Ok(Some(json!({"operation":op,"sourceLanguage":language,"acquiredOperationWitnesses":operators,"sourceReferenceTokens":reference_tokens,"sourceDeicticReference":deictic,"explicitPriorReference":explicit_previous,"temporalReferenceScope":temporal,"acquiredTemporalReferenceWitnesses":temporal_qualifiers,"sourceNominalSpans":nominal_spans,"conditional":conditional,"originalStructure":g,"originalSourceObligationContract":contract,"actualPropositionalReferenceContent":target_content,"actualMatrixTokenScopeComplete":true,"actualOriginalMatrixTokenIds":matrix_ids,"actualMatrixNegated":matrix_negated,"actualMatrixNegationScopeUnresolved":matrix_negation_scope_unresolved,"actualOriginalMatrixPolarityWitnesses":polarity,"actualPositiveMatrixOperation":if positive_operations.len()==1{json!(positive_op)}else{Value::Null},"actualCompetingMatrixOperationAlternatives":positive_operations,"actualOriginalContextQuestionForce":question,"actualOriginalContextImperativeForce":imperative,"actualImplicitConditionalReference":implicit_conditional_reference,"sourceReferentialFragment":referential_fragment,"actualImplicitFragmentOperationUnchosen":referential_fragment&&operators.is_empty(),"actualInterruptedNativeSemanticDelivery":if delivery_reference{interrupted_delivery.clone()}else{Value::Null},"wholeOriginalMeaningNotAssumed":true})))
+ Ok(Some(json!({"operation":op,"sourceLanguage":language,"acquiredOperationWitnesses":operators,"sourceReferenceTokens":reference_tokens,"sourceDeicticReference":deictic,"explicitPriorReference":explicit_previous,"temporalReferenceScope":temporal,"acquiredTemporalReferenceWitnesses":temporal_qualifiers,"sourceNominalSpans":nominal_spans,"conditional":conditional,"originalStructure":g,"originalSourceObligationContract":contract,"actualPropositionalReferenceContent":target_content,"actualMatrixTokenScopeComplete":true,"actualOriginalMatrixTokenIds":matrix_ids,"actualMatrixNegated":matrix_negated,"actualMatrixNegationScopeUnresolved":matrix_negation_scope_unresolved,"actualOriginalMatrixPolarityWitnesses":polarity,"actualPositiveMatrixOperation":if positive_operations.len()==1{json!(positive_op)}else{Value::Null},"actualCompetingMatrixOperationAlternatives":positive_operations,"actualOriginalUnknownMatrixOperation":unknown_operation,"actualOperationCandidatesAreOwnerReviewProposals":unknown_operation.is_object(),"actualMatrixOperationMeaningUnresolved":unknown_operation.is_object(),"actualOriginalContextQuestionForce":question,"actualOriginalContextImperativeForce":imperative,"actualImplicitConditionalReference":implicit_conditional_reference,"sourceReferentialFragment":referential_fragment,"actualImplicitFragmentOperationUnchosen":referential_fragment&&operators.is_empty(),"actualInterruptedNativeSemanticDelivery":if delivery_reference{interrupted_delivery.clone()}else{Value::Null},"wholeOriginalMeaningNotAssumed":true})))
 }
 pub(super) fn eligibility(op:&str,row:&Value)->bool{if matches!(op,"withhold-context-operation"|"clarify-negated-context-operation"){return matches!(row["kind"].as_str(),Some("question"|"goal"|"task"|"conditional-goal"|"document-question"));}if row["kind"]=="document-question"{return matches!(op,"explain"|"reconsider"|"continue");}if row["kind"]=="conditional-goal"{return matches!(op,"explain"|"reconsider"|"continue"|"compare");}match op{"explain"|"hypothetical-reconsideration"=>row["kind"]=="question"||row["kind"]=="goal","compare"=>matches!(row["kind"].as_str(),Some("question"|"goal"|"task"|"scenario")),_=>matches!(row["kind"].as_str(),Some("question"|"goal"|"task"))}}
 pub(super) fn contextual_rows(s:&Interaction)->Vec<Value>{
@@ -315,7 +354,8 @@ fn joint_target_record(row:&Value)->Result<Value,String>{
  let target=&row["record"];Ok(json!({"identity":target["identity"],"kind":target["kind"],"originalSource":target["originalSource"],"originalText":target["originalText"],"originalTextSha256":target["originalTextSha256"],"sourceRoots":target["sourceRoots"],"actualOriginalTargetScopePin":original_target_pin(target)?,"actualOriginalTargetSelectionWitness":{"exactSourceEntityReferences":row["exactSourceEntityReferences"],"exactPriorOriginalText":row["exactPriorOriginalText"],"exactDocumentQuestionTopicReferences":row["exactDocumentQuestionTopicReferences"],"currentSelectedTopic":row["currentSelectedTopic"],"sourceLexicalTopicProposals":row["sourceLexicalTopicProposals"],"actualNativePropositionalReferenceAlignment":row["actualNativePropositionalReferenceAlignment"]}}))
 }
 fn joint_choice_label(language:&str,choice:&Value)->String{
- let op=operation_acquisition::operation_label(language,choice["witness"]["operation"].as_str().unwrap_or(""));
+ let op=if choice["actualOtherOriginalOperationClarification"]==true{match language{"fr"=>"Autre sens — préciser","de"=>"Andere Bedeutung — bitte angeben","ja"=>"別の意味を説明する",_=>"Another meaning — clarify"}}else{operation_acquisition::operation_label(language,choice["witness"]["operation"].as_str().unwrap_or(""))};
+ if choice["actualOtherOriginalOperationClarification"]==true{return op.to_owned();}
  let targets=choice["targets"].as_array().into_iter().flatten().filter_map(|row|row["originalText"].as_str()).collect::<Vec<_>>();
  if targets.is_empty(){let unresolved=match language{"fr"=>"sujet à préciser","de"=>"Thema noch zu bestimmen","ja"=>"対象は未確定",_=>"earlier scope not yet identified"};return format!("{op}: {unresolved}");}
  format!("{op}: {}",targets.join(if language=="ja"{"、"}else{" / "}))
@@ -340,7 +380,14 @@ fn choose_joint(s:&mut Interaction,pending:&Value,grant:&Value,cancel:&AtomicBoo
  let exact=labels.iter().enumerate().filter(|(_,r)|r.as_str().is_some_and(|label|normalize(label)==normalize(raw))).map(|(i,_)|i).collect::<Vec<_>>();
  let selected=raw.strip_prefix("option ").unwrap_or(raw).parse::<usize>().ok().and_then(|n|n.checked_sub(1)).or_else(||if let [i]=exact.as_slice(){Some(*i)}else{None});
  let Some(choice)=selected.and_then(|i|choices.get(i))else{return Ok(false);};let mut w=choice["witness"].clone();let Some(op)=w["operation"].as_str().map(str::to_owned)else{return Ok(false);};
- if w["actualMatrixTokenScopeComplete"]!=true||w["actualMatrixNegated"]==true||!w["conditional"].is_null()||w["originalStructure"]["originalSha256"]!=pending["actualOriginalUtteranceSha256"]||!w["actualCompetingMatrixOperationAlternatives"].as_array().is_some_and(|v|v.iter().any(|r|r==&json!(op))){return Ok(false);}
+ let other=choice["actualOtherOriginalOperationClarification"]==true&&op=="source-context-operation-other"&&w["actualOriginalUnknownMatrixOperation"].is_object();
+ if w["actualMatrixTokenScopeComplete"]!=true||w["actualMatrixNegated"]==true||!w["conditional"].is_null()||w["originalStructure"]["originalSha256"]!=pending["actualOriginalUtteranceSha256"]||!other&&!w["actualCompetingMatrixOperationAlternatives"].as_array().is_some_and(|v|v.iter().any(|r|r==&json!(op))){return Ok(false);}
+ if other{
+  w["originalContinuationSource"]=json!(source);w["originalContinuationText"]=json!(original);w["actualOriginalContinuationSourceSha256"]=pending["actualOriginalUtteranceSha256"].clone();w["ownerSelectionSource"]=json!(s.source);w["actualOwnerSelectionSourceTextSha256"]=json!(asterion_store::persistence::hash(s.text.as_bytes()));w["sourceIntentRevalidated"]=json!(true);w["actualOwnerRejectedProposedUnknownContextOperations"]=json!(true);
+  let language=w["sourceLanguage"].as_str().unwrap_or("en").to_owned();let raw=w["actualOriginalUnknownMatrixOperation"]["actualOriginalUnknownOperatorSurface"].as_str().unwrap_or("");
+  let text=match language.as_str(){"fr"=>format!("Que signifie « {raw} » dans votre demande ?", "de"=>format!("Was bedeutet „{raw}“ in deiner Anfrage?"),"ja"=>format!("この依頼で「{raw}」はどのような意味ですか？"),_=>format!("What did “{raw}” mean in your request?")};
+  s.meaning=json!({"act":"source-conversation-clarification","contextualResumeWitness":w,"actualOwnerRejectedProposedUnknownContextOperations":true,"actualOriginalOperationStillUnresolved":true,"externalEffectsAuthorized":false});s.answers=json!({"status":"clarification","actualNoPriorActionOrMeaningSelected":true,"externalEffectsAuthorized":false});s.responses.push(json!({"text":text,"basis":"source-confirmed-other-context-operation-meaning"}));s.language=language;s.phase="done".into();s.pending=None;s.blocker=Value::Null;s.discourse.as_object_mut().map(|r|r.remove(PENDING));return Ok(true);
+ }
  let mut selected_targets=vec![];let current=rows(s);
  for chosen in choice["targets"].as_array().into_iter().flatten(){
   let Some(target)=current.iter().find(|r|r["identity"]==chosen["identity"]&&r["originalSource"]==chosen["originalSource"]&&r["originalTextSha256"]==chosen["originalTextSha256"]&&original_target_pin(r).ok().as_deref()==chosen["actualOriginalTargetScopePin"].as_str())else{return Ok(false);};selected_targets.push(target.clone());
@@ -388,11 +435,15 @@ fn resolve_joint(s:&mut Interaction,readings:Vec<Value>,english:&mut control_lan
   let result=candidates(s,&w,english,dictionary,&mut lexical_memo,&mut remaining,memory,cancel);
   let targets=match result{Ok(rows)=>rows,Err(e)if e.starts_with("E_RESOURCE")=>{save_candidate_frontier(s,&context,&lexical_memo)?;s.total_work=s.total_work.saturating_add(work.saturating_sub(remaining));s.blocker=json!({"kind":"renewable-work-grant","minimumWork":work.saturating_mul(2),"actualOriginalJointOperationAndTargetFrontierRetained":true,"detail":e});return Ok(true);},Err(e)=>return Err(e)};
   let op=w["operation"].as_str().unwrap_or("");
+  let targets=if w["actualOriginalUnknownMatrixOperation"].is_object(){targets.into_iter().filter(|r|matches!(r["record"]["kind"].as_str(),Some("question"|"document-question"))&&r["sourceLexicalTopicProposals"].as_array().is_none_or(Vec::is_empty)).collect::<Vec<_>>()}else{targets};
   let groups=if op=="compare"{if targets.len()==2&&targets.iter().all(|r|r["sourceLexicalTopicProposals"].as_array().is_none_or(Vec::is_empty)){vec![targets]}else{vec![]}}else{targets.into_iter().map(|r|vec![r]).collect::<Vec<_>>()};
   if groups.is_empty(){unresolved=true;let choice=json!({"witness":w,"targets":[],"actualPriorTargetScopeStillUnresolved":true});let extent=crate::cognition::workspace::serialized_extent(&choice)?.saturating_mul(4);if bytes.saturating_add(extent)>memory/8{save_candidate_frontier(s,&context,&lexical_memo)?;s.total_work=s.total_work.saturating_add(work.saturating_sub(remaining));s.blocker=json!({"kind":"memory","minimumMemoryBytes":memory.saturating_mul(2),"actualOriginalJointOperationAndTargetFrontierRetained":true});return Ok(true);}bytes=bytes.saturating_add(extent);joint.push(choice);continue;}
   for group in groups{let records=group.iter().map(joint_target_record).collect::<Result<Vec<_>,_>>()?;let choice=json!({"witness":w,"targets":records,"actualPriorTargetScopeStillUnresolved":false});let extent=crate::cognition::workspace::serialized_extent(&choice)?.saturating_mul(4);if bytes.saturating_add(extent)>memory/8{save_candidate_frontier(s,&context,&lexical_memo)?;s.total_work=s.total_work.saturating_add(work.saturating_sub(remaining));s.blocker=json!({"kind":"memory","minimumMemoryBytes":memory.saturating_mul(2),"actualOriginalJointOperationAndTargetFrontierRetained":true});return Ok(true);}bytes=bytes.saturating_add(extent);joint.push(choice);}
  }
  s.answers.as_object_mut().map(|r|r.remove("actualContextualNominalCandidateFrontier"));
+ if !joint.is_empty()&&joint.iter().all(|r|r["witness"]["actualOriginalUnknownMatrixOperation"].is_object()&&r["targets"].as_array().is_none_or(Vec::is_empty)){
+  s.total_work=s.total_work.saturating_add(work.saturating_sub(remaining));return Ok(false);
+ }
  // Reopen actual prior owner-selected operation examples once. Acquired
  // source meaning can improve a unique read-only interpretation, never
  // activate an ambiguous, effectful, or lexically proposed target scope.
@@ -412,6 +463,9 @@ fn resolve_joint(s:&mut Interaction,readings:Vec<Value>,english:&mut control_lan
     let mut w=choice["witness"].clone();w["actualLearnedContextualOperationEvidence"]=choice["actualLearnedContextualOperationEvidence"].clone();w["actualSourceDisjointReadOnlyOperationSelection"]=json!(true);w["actualOwnerExplicitlySelectedContextOperation"]=json!(false);return replay(s,&record,&w,grant,cancel);
    }
   }
+ }
+ if joint.iter().any(|r|r["witness"]["actualOriginalUnknownMatrixOperation"].is_object()){
+  if let Some(first)=joint.iter().find(|r|r["witness"]["actualOriginalUnknownMatrixOperation"].is_object()){let mut other=first["witness"].clone();other["actualOwnerMaySpecifyDifferentContextOperation"]=json!(true);other["operation"]=json!("source-context-operation-other");joint.push(json!({"witness":other,"targets":[],"actualOtherOriginalOperationClarification":true,"actualPriorTargetScopeStillUnresolved":true}));}
  }
  offer_joint(s,joint,&language)
 }
@@ -501,7 +555,7 @@ fn begin_mode(s:&mut Interaction,grant:&Value,cancel:&AtomicBool,document_only:b
   if r["operation"]=="source-context-operation-ambiguous"{
    for operation in r["actualCompetingMatrixOperationAlternatives"].as_array().into_iter().flatten().filter_map(Value::as_str){let mut alternative=r.clone();alternative["operation"]=json!(operation);alternative["actualPositiveMatrixOperation"]=json!(operation);alternative["actualOriginalMatrixOperationAlternative"]=json!(true);readings.entry(key(&alternative)).or_insert(alternative);}
   }else{readings.entry(key(&r)).or_insert(r);}
- },,Ok(None)=>{},Err(e)if e.starts_with("E_RESOURCE")=>{s.blocker=json!({"kind":"renewable-work-grant","actualOriginalContextOperationScopeRetained":true,"actualCompleteContextualScopeComparisonDeferred":true,"detail":e,"minimumWork":work.saturating_mul(2)});return Ok(true);},Err(e)=>return Err(e)}}
+ },Ok(None)=>{},Err(e)if e.starts_with("E_RESOURCE")=>{s.blocker=json!({"kind":"renewable-work-grant","actualOriginalContextOperationScopeRetained":true,"actualCompleteContextualScopeComparisonDeferred":true,"detail":e,"minimumWork":work.saturating_mul(2)});return Ok(true);},Err(e)=>return Err(e)}}
  s.total_work=s.total_work.saturating_add(initial.saturating_sub(parser_work)as u64);
  if readings.len()!=1{
   let joint=readings.values().filter_map(|r|r["operation"].as_str()).collect::<BTreeSet<_>>().len()>1&&readings.values().all(|r|r["actualMatrixTokenScopeComplete"]==true&&r["actualMatrixNegated"]!=true&&r["conditional"].is_null()&&r["actualImplicitFragmentOperationUnchosen"]!=true);

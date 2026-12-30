@@ -2,7 +2,7 @@
 //! corpus surface inventories, raw spelling segmenters and independent
 //! assessments remain distinct. Pack availability is not universal language
 //! qualification. Each original source artifact is checked before admission.
-use crate::{StructureModel,Result,read_gzip};
+use crate::{StructureModel,Result,read_gzip_with_extra_memory};
 use serde_json::Value;use sha2::{Digest,Sha256};
 use std::{io::Read,sync::OnceLock};
 static FR_PARTS:&[&[u8]]=&[
@@ -61,7 +61,7 @@ pub fn get(language:&str,memory:u64)->Result<Option<&'static Pack>>{
   let sha=format!("{:x}",h.finalize());let decoded=manifest["decodedBytes"].as_u64().ok_or("E_INTEGRITY: multilingual source extent")?;
   if manifest["language"]!=s.language||manifest["gzipSha256"]!=sha||manifest["gzipBytes"]!=size||receipt["candidateSha256"]!=sha||receipt["externalModelUsed"]!=false||
    manifest["fitSha256"]!=receipt["source"]["fitSha256"]||&surface["fitSha256"]!=manifest.get("surfaceFitSha256").unwrap_or(&manifest["fitSha256"])||surface["revision"]!=manifest["surfaceRevision"]||surface["revision"]!=surface_sha||manifest["parts"].as_array().is_none_or(|v|v.len()!=s.parts.len()){return Err("E_INTEGRITY: multilingual source/model/surface linkage".into());}
-  let mut model=read_gzip(Shards{parts:s.parts,part:0,offset:0},decoded.saturating_add(1<<20))?;
+  let mut model=read_gzip_with_extra_memory(Shards{parts:s.parts,part:0,offset:0},decoded.saturating_add(1<<20),memory.saturating_sub(required))?;
   if model.revision!=manifest["revision"]||model.language!=s.language||model.training["fitSha256"]!=manifest["fitSha256"]{return Err("E_INTEGRITY: multilingual native structural model revision".into());}
   if let Some((profile,proof))=s.segmentation{
    let profile_hash=hash(profile.as_bytes());let segmentation_receipt=decode(proof)?;

@@ -208,9 +208,10 @@ pub fn write_gzip(model:&SemanticGraphModel,out:impl Write)->Result<()>{
     let mut encoder=flate2::write::GzEncoder::new(out,flate2::Compression::best());serde_json::to_writer(&mut encoder,model).map_err(|e|e.to_string())?;encoder.finish().map_err(|e|e.to_string())?;Ok(())
 }
 pub fn read_gzip(input:impl Read,structure:&StructureModel,maximum:u64)->Result<SemanticGraphModel>{
-    let mut decoder=std::io::BufReader::with_capacity(crate::DECODE_STREAM_BUFFER_BYTES,flate2::read::GzDecoder::new(input).take(maximum.saturating_add(1)));
-    let mut value:SemanticGraphModel=serde_json::from_reader(&mut decoder).map_err(|e|e.to_string())?;
-    if decoder.get_ref().limit()==0{return Err("E_RESOURCE: semantic model admission".into());}
+    read_gzip_with_extra_memory(input,structure,maximum,0)
+}
+pub(crate) fn read_gzip_with_extra_memory(input:impl Read,structure:&StructureModel,maximum:u64,extra_memory:u64)->Result<SemanticGraphModel>{
+    let mut value:SemanticGraphModel=crate::decode_model_json(input,maximum,extra_memory)?;
     validate(&value,structure)?;for ch in &mut value.channels{ch.weights.shrink();}
     if resident_bytes(&value)>maximum{return Err("E_RESOURCE: semantic component resident extent".into());}Ok(value)
 }
