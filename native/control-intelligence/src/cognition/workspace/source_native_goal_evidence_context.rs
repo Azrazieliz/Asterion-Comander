@@ -9,7 +9,7 @@ use crate::cognition::semantic::{Atom,variable};
 #[path="source_native_goal_evidence_context/inquiry_scene.rs"] mod inquiry_scene;
 #[path="source_native_goal_evidence_context/observation_delta.rs"] mod observation_delta;
 #[path="source_native_goal_evidence_context/conditional_applicability.rs"] mod conditional_applicability;
-pub(in crate::cognition::workspace) fn conditional_knowledge_applicability(reading:&Value,guards:&[Value],targets:&[Value])->Option<Value>{conditional_applicability::knowledge(reading,guards,targets)}
+pub(in crate::cognition::workspace) fn conditional_knowledge_applicability(reading:&Value,guards:&[Value],targets:&[Value],relations:&[Value])->Option<Value>{conditional_applicability::knowledge(reading,guards,targets,relations)}
 pub(in crate::cognition::workspace) fn describe_conditional_applicability(v:&Value,language:&str)->Option<String>{conditional_applicability::describe(v,language)}
 const FIELD:&str="nativeSharedIntentSourceConditionalEvidence";
 const SCHEMA:&str="asterion.control.native-shared-intent-source-conditional-evidence/1";
@@ -340,7 +340,7 @@ pub(super) fn advance(s:&Interaction,live:&Live,scene:&Value,answer:&str,display
             if crate::cognition::engineering::resident_bytes(&record)?.saturating_mul(2)>memory{deferred+=1;continue;}
             // New evidence can draw attention to an earlier objective, but
             // not automatically authorize execution or establish completion.
-            let conditional_status=record["actualExactSourceConditionalGoalApplicability"]["actualConditionalGoalApplicabilityDisposition"].as_str().map(str::to_owned);let guard_change=conditional_status.as_deref().is_some_and(|status|previous_record.and_then(|r|r["actualExactSourceConditionalGoalApplicability"]["actualConditionalGoalApplicabilityDisposition"].as_str())!=Some(status)&&status!="scope-or-trigger-unresolved");
+            let conditional_status=record["actualExactSourceConditionalGoalApplicability"]["actualConditionalGoalApplicabilityDisposition"].as_str().map(str::to_owned);let guard_change=conditional_status.as_deref().is_some_and(|status|previous_record.and_then(|r|r["actualExactSourceConditionalGoalApplicability"]["actualConditionalGoalApplicabilityDisposition"].as_str())!=Some(status)&&!matches!(status,"scope-or-trigger-unresolved"|"no-original-direct-guard-scope"|"original-volitional-force-does-not-establish-positive-intent"));
             if source!=s.source&&(guard_change||new_change||previous.as_deref()!=Some(disposition)&&matches!(disposition,"joint-conditional-source-goal-support"|"partial-conditional-source-goal-evidence-original-purpose-unresolved"|"competing-source-goal-interpretations"|"opposing-conditional-source-goal-evidence")){
                 let label=intent["originalText"].as_str().unwrap_or("").chars().take(180).collect::<String>();
                 let mut text=match(s.language.as_str(),disposition){

@@ -121,6 +121,9 @@ struct Machine {
     #[serde(default,skip_serializing_if="BTreeMap::is_empty")] source_module_values:BTreeMap<String,Value>,
     #[serde(default,skip_serializing_if="source_async_vm::Runtime::idle")] source_async:source_async_vm::Runtime,
     base_bytes:u64,
+    // Explicit evaluator-owned observer: only canonical call input pins
+    // and multiplicity, never operands or a source-visible side channel.
+    #[serde(default,skip_serializing_if="BTreeMap::is_empty")] observed_calls:BTreeMap<String,BTreeMap<String,u64>>,
     #[serde(skip)] failed_native_work:u64,
     #[serde(skip)] source_internal_work:u64,
 }
@@ -190,7 +193,7 @@ fn live_bytes(m:&Machine)->u64{
         .saturating_add(f.scope.bytes)
         .saturating_add(f.values.iter().map(value_bytes).sum::<u64>()).saturating_add(value_bytes(&f.accumulator)));
     m.base_bytes.saturating_add(frames).saturating_add(m.source_async.resident_bytes()).saturating_add(m.collections.values().map(|c|c.resident_bytes).sum::<u64>()).saturating_add(m.source_cells.values().map(cell_bytes).sum::<u64>()).saturating_add(m.source_defaults.iter().chain(m.source_module_values.iter()).map(|(key,value)|128+(key.len()as u64)+value_bytes(value)).sum::<u64>())
-        .saturating_add(m.pending.as_ref().map(value_bytes).unwrap_or(0)).saturating_add(m.result.as_ref().map(value_bytes).unwrap_or(0))
+        .saturating_add(m.pending.as_ref().map(value_bytes).unwrap_or(0)).saturating_add(m.result.as_ref().map(value_bytes).unwrap_or(0)).saturating_add(m.observed_calls.iter().map(|(name,pins)|128+name.len()as u64+(pins.len()as u64).saturating_mul(192)).sum::<u64>())
 }
 fn new_collection(m:&mut Machine,items:Vec<Value>)->Result<u64,String>{
     let id=m.next_collection;m.next_collection=m.next_collection.checked_add(1).ok_or("E_RESOURCE: collection identity")?;
@@ -254,10 +257,22 @@ fn fresh(program: &Value, input: &Value) -> Result<Machine, String> {
         program_digest:digest("control.continuation.program",program)?, input_digest:digest("control.continuation.input",input)?,
         frames:vec![Frame::new("/body".into(), Arc::new(ScopeData::default()),0)], pending:None, result:None,
         total_steps:0, native_work:0, revision:0,collections:BTreeMap::new(),next_collection:0,source_cells:BTreeMap::new(),next_source_cell:0,source_defaults:BTreeMap::new(),source_module_values:BTreeMap::new(),source_async:source_async_vm::Runtime::default(),
-        base_bytes:value_bytes(program).saturating_add(value_bytes(input)).saturating_add(2048),failed_native_work:0,source_internal_work:0};
+        base_bytes:value_bytes(program).saturating_add(value_bytes(input)).saturating_add(2048),observed_calls:BTreeMap::new(),failed_native_work:0,source_internal_work:0};
     Ok(m)
 }
 pub fn start(program:&Value,input:&Value)->Result<Value,String>{seal(&fresh(program,input)?)}
+/// The exact source evaluator may opt into observing particular owned
+/// one-argument functions. The source program cannot request or see this
+/// observer, and ordinary start/serialization remains byte-compatible.
+pub fn start_observed(program:&Value,input:&Value,functions:&std::collections::BTreeSet<String>)->Result<Value,String>{
+ let mut m=fresh(program,input)?;
+ for name in functions{
+  if program["functions"].get(name).and_then(|f|f["parameters"].as_array()).is_none_or(|a|a.len()!=1){return Err("E_TYPE: selected native call observation requires a known one-argument function".into());}
+  m.observed_calls.insert(name.clone(),BTreeMap::new());
+ }
+ seal(&m)
+}
+
 const SEAL_ENCODING:&str="ordered-json-sha256/1";
 fn raw_digest(state:&Value)->Result<String,String>{
     use sha2::{Digest,Sha256};
@@ -320,6 +335,7 @@ fn open(checkpoint:&Value,profile:&mut Profile)->Result<Machine,String>{
         return Err("E_CONTINUATION: collection reference unavailable".into());
     }
     if m.source_cells.keys().any(|id|*id>=m.next_source_cell)||m.source_cells.values().any(|cell|!cell.initialized&&!cell.value.is_null()||cell.container&&(!cell.initialized||!cell.value.is_array()&&!cell.value.is_object())||cell.container_order.as_ref().is_some_and(|keys|cell.value.as_object().is_none_or(|o|keys.len()!=o.len()||keys.iter().any(|k|!o.contains_key(k))||keys.iter().collect::<std::collections::BTreeSet<_>>().len()!=keys.len()))){return Err("E_CONTINUATION: malformed source lexical cell state".into());}
+    if m.observed_calls.iter().any(|(name,pins)|m.program["functions"].get(name).and_then(|f|f["parameters"].as_array()).is_none_or(|a|a.len()!=1)||pins.iter().any(|(id,count)|id.len()!=64||!id.bytes().all(|b|b.is_ascii_hexdigit())||*count==0)){return Err("E_CONTINUATION: malformed exact owned call observation state".into());}
     m.source_async.validate(&m)?;
     profile.record("restoredStateValidation",clock);
     Ok(m)
@@ -458,13 +474,14 @@ fn resume_machine(mut machine:Machine,grant:&Value,cancel:&AtomicBool,mut profil
     profile.record("execution",execution_clock);
     if outcome=="suspended" && reason.is_null(){reason=json!({"kind":"renewable-step-grant"});}
     machine.revision=machine.revision.checked_add(1).ok_or("E_RESOURCE: exact continuation revision")?;
-    let receipt=json!({"stepsThisGrant":machine.total_steps-before,"totalSteps":machine.total_steps,
+    let mut receipt=json!({"stepsThisGrant":machine.total_steps-before,"totalSteps":machine.total_steps,
         "nativeWorkThisGrant":machine.native_work-before_work,"totalNativeWork":machine.native_work,
         "nativeWorkAccounting":"completed native primitives; unsuccessful indivisible attempts can consume additional work",
         "revision":machine.revision,"wp09Revision":"0fdb60ae13975f1c1f4b2d9d5e711a82123082fe",
         "sourceProgramDigest":machine.program_digest,"inputDigest":machine.input_digest,
         "scope":"resumable WP09 control flow; atomic pure primitives use exact native runtime",
         "independentProof":false,"remainingFrames":machine.frames.len(),"actualSourceVirtualAsyncClockNanoseconds":machine.source_async.virtual_clock(),"lifetimeAllowance":Value::Null});
+    if !machine.observed_calls.is_empty(){receipt["actualOwnedCallArgumentObservation"]=json!({"actualCanonicalInputDigestDomain":"control.native-skill.stage-input","actualSelectedOwnedFunctionArgumentPins":machine.observed_calls,"actualCompleteExecutionObservation":outcome=="completed","actualRawArgumentValuesRetained":false,"actualProgramHasObserverAccess":false});}
     let bounded_incomplete=machine.result.as_ref().is_some_and(|v|v.get("complete")==Some(&Value::Bool(false)));
     let checkpoint=seal_profiled(&machine,&mut profile)?;
     let mut result=json!({"state":outcome,"receipt":receipt,
@@ -627,8 +644,25 @@ where F:FnMut(&Value,&Value,u64,u64,&AtomicBool)->(Result<Value,String>,u64){
             let parameters=function["parameters"].as_array().ok_or("E_TYPE: function parameters")?;
             if f.index==args.len(){
                 if parameters.len()!=f.values.len(){return Err("E_TYPE: owned function arity".into());}
+                let observation=if machine.observed_calls.contains_key(name){
+                    let arg=f.values.first().ok_or("E_TYPE: selected owned call input")?;
+                    if f.values.len()!=1{return Err("E_TYPE: selected owned call arity changed".into());}
+                    // Meter canonical identity work under the same renewable
+                    // physical primitive allocation. Commit the receipt only
+                    // after the exact native call frame was successfully made.
+                    let mut used=0u64;let mut charge=|n:u64|->crate::Result<()>{
+                        if cancel.load(Ordering::Acquire){return Err("E_CANCELLED: native call observation".into());}
+                        used=used.checked_add(n.div_ceil(32).saturating_add(1)).filter(|n|*n<=work).ok_or("E_RESOURCE_EXHAUSTED: symbolic allocation/copy work")?;Ok(())};
+                    let scratch=crate::operative::canonical_scratch(arg,&mut charge).map_err(|e|e.to_string())?;
+                    if live_bytes(machine).saturating_add(value_bytes(arg)).saturating_add(scratch).saturating_add(256)>memory{return Err("E_RESOURCE: native call observation memory".into());}
+                    let id=crate::operative::digest_metered("control.native-skill.stage-input",arg,&mut charge).map_err(|e|e.to_string())?;
+                    let count=machine.observed_calls[name].get(&id).copied().unwrap_or(0).checked_add(1).ok_or("E_RESOURCE: exact native call observation counter")?;
+                    Some((id,count,used))
+                }else{None};
                 let mut scope=Arc::new(ScopeData::default());for(p,v)in parameters.iter().zip(f.values){Arc::make_mut(&mut scope).insert(p.as_str().ok_or("E_TYPE: parameter name")?.into(),Arc::new(v));}
                 tail_child(machine,format!("/functions/{}/body",pointer_key(name)),scope,f.depth)?;
+                if let Some((id,count,used))=observation{machine.observed_calls.get_mut(name).ok_or("E_CONTINUATION: selected native call observer disappeared")?.insert(id,count);machine.native_work=machine.native_work.saturating_add(used);}
+
             }else{f.phase="argument".into();let path=format!("{}/args/{}",f.path,f.index);let scope=f.scope.clone();push_child(machine,f,path,scope)?;}
         },
         ("map"|"filter"|"fold"|"group"|"sort"|"unique","enter")=>{

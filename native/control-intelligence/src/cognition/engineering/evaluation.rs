@@ -39,6 +39,7 @@ struct Evaluation {
     #[serde(default)] generated:Option<Value>,
     #[serde(default)] construction_receipt:Option<Value>,
     #[serde(default,skip_serializing_if="Option::is_none")] prior_comparison:Option<PriorComparison>,
+    #[serde(default,skip_serializing_if="BTreeSet::is_empty")] observed_functions:BTreeSet<String>,
     results:Vec<Value>,
     total_steps:u64,
 }
@@ -74,9 +75,11 @@ pub fn start_evaluation(request:&Value)->Result<Value,String>{
             return Err("E_SCOPE: exact prior-only native computation comparison required".into());
         }
     }
+    let observed_functions:BTreeSet<String>=request.get("actualObservedOwnedEntryFunctions").map(|v|serde_json::from_value(v.clone())).transpose().map_err(|e|format!("E_TYPE: exact native call observer: {e}"))?.unwrap_or_default();
+    if !observed_functions.is_empty()&&(cases.iter().any(|r|r.execution_input.is_some()||r.execution_scope.is_some())||observed_functions.iter().any(|name|source["functions"].get(name).and_then(|f|f["parameters"].as_array()).is_none_or(|a|a.len()!=1))){return Err("E_SCOPE: exact selected original callable observer requires static source and original input cases".into());}
     let evidence_digest=digest("control.engineering.independent-cases",&encode(&cases)?)?;
     seal(&Evaluation{schema:"asterion.control.program-evaluation/1".into(),program:source.clone(),program_digest:source_digest,
-        observations:cases,evidence_digest,training_roots,next_case:0,vm:None,generated:None,construction_receipt:None,prior_comparison,results:vec![],total_steps:0},"control.engineering.evaluation-checkpoint")
+        observations:cases,evidence_digest,training_roots,next_case:0,vm:None,generated:None,construction_receipt:None,prior_comparison,observed_functions,results:vec![],total_steps:0},"control.engineering.evaluation-checkpoint")
 }
 
 pub fn resume_evaluation(checkpoint:&Value,grant:&Value,cancel:&AtomicBool)->Result<Value,String>{
@@ -88,6 +91,7 @@ pub fn resume_evaluation(checkpoint:&Value,grant:&Value,cancel:&AtomicBool)->Res
     if let Some(policy)=&state.prior_comparison{if !policy.valid(&state.program_digest)?{
         return Err("E_REVISION: pinned native prior comparison changed".into());
     }}
+    if !state.observed_functions.is_empty()&&(state.observed_functions.iter().any(|name|state.program["functions"].get(name).and_then(|f|f["parameters"].as_array()).is_none_or(|a|a.len()!=1))||state.vm.as_ref().is_some_and(|vm|vm["state"]["observedCalls"].as_object().is_none_or(|m|m.keys().cloned().collect::<BTreeSet<_>>()!=state.observed_functions))){return Err("E_REVISION: exact selected source callable observation policy changed".into());}
     let steps=grant["steps"].as_u64().unwrap_or(4096);
     let memory=grant["memoryBytes"].as_u64().unwrap_or(64<<20);
     let execution=grant["executionSteps"].as_u64().unwrap_or(512);
@@ -101,7 +105,7 @@ pub fn resume_evaluation(checkpoint:&Value,grant:&Value,cancel:&AtomicBool)->Res
         if state.vm.is_none(){
             let source=state.generated.as_ref().unwrap_or(&state.program);
             let input=if state.generated.is_some(){row.execution_input.as_ref().ok_or("E_CHECKPOINT: constructed program context")?}else{&row.input};
-            state.vm=Some(continuation::start(source,input)?);
+            state.vm=Some(if state.observed_functions.is_empty(){continuation::start(source,input)?}else{continuation::start_observed(source,input,&state.observed_functions)?});
         }
         let actual=continuation::resume(state.vm.as_ref().unwrap(),&json!({"steps":execution,"memoryBytes":memory.saturating_sub(resident/2).max(memory/4),
             "primitiveWork":grant["primitiveWork"].as_u64().unwrap_or(1_000_000)}),cancel)?;

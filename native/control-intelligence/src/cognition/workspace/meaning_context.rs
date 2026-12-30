@@ -200,6 +200,17 @@ fn pragmatic_expression(s:&Interaction,g:&mut MeaningGraph,m:&Value,sc:&ContextS
 /// Retain the actual owner goal and its independently scoped triggering
 /// conditions. Modal force and exception/temporal operators are not ordinary
 /// factual rules, and a later reference retains the original owner source.
+fn conditional_goal_relation_expression(g:&mut MeaningGraph,sc:&ContextScope,proposal:&Value,parent:u64,child:u64,left:&str,right:&str,pin:&str,q:Qualification)->Result<Option<String>,String>{
+ let Some(kind)=proposal["kind"].as_str()else{return Ok(None);};let expression=match kind{
+  "subordinate-intended-purpose" if proposal["actionOrMatrixClause"]==parent&&proposal["intendedResultClause"]==child=>Expression::Modal{forces:vec!["owner-intended-purpose-not-observed-effect".into()],content:right.into(),negation_scopes:vec![],condition:Some(left.into()),authority_term:None},
+  "subordinate-reported-explanation" if proposal["reportedReasonClause"]==child&&proposal["explainedClause"]==parent=>Expression::Causal{causes:vec![right.into()],result:left.into(),reported_only:true,identification_receipt:None},
+  "main-before-subordinate" if proposal["earlierClause"]==parent&&proposal["laterClause"]==child=>Expression::Temporal{relation:"before".into(),left:left.into(),right:right.into()},
+  "subordinate-before-main" if proposal["earlierClause"]==child&&proposal["laterClause"]==parent=>Expression::Temporal{relation:"before".into(),left:right.into(),right:left.into()},
+  "temporal-overlap"|"temporal-start-boundary"|"temporal-end-boundary"|"possible-temporal-upper-bound" if proposal["matrixClause"]==parent&&proposal["subordinateClause"]==child=>Expression::Temporal{relation:kind.into(),left:left.into(),right:right.into()},
+  "reported-result-or-consequence" if proposal["matrixClause"]==parent&&proposal["subordinateClause"]==child=>Expression::Causal{causes:vec![left.into()],result:right.into(),reported_only:true,identification_receipt:None},
+  "reported-contrast"|"subordinate-reported-contrast" if proposal["matrixClause"]==parent&&proposal["subordinateClause"]==child=>Expression::Modal{forces:vec!["owner-source-reported-contrast".into()],content:right.into(),negation_scopes:vec![],condition:Some(left.into()),authority_term:None},
+  _=>return Ok(None)};Ok(Some(expr(g,sc,expression,q,pin)?))
+}
 fn conditional_goal_expression(s:&Interaction,g:&mut MeaningGraph,m:&Value,sc:&ContextScope,current_pin:&str)->Result<Option<String>,String>{
  let r=&m["actualOriginalConditionalGoalRecord"];if !dialogue::verified_conditional_goal_record(s,r){return Ok(None);}
  let (Some(source),Some(text),Some(language),Some(offset))=(r["originalSource"].as_str(),r["originalText"].as_str(),r["originalLanguage"].as_str(),r["originalSourceOffset"].as_u64())else{return Ok(None);};
@@ -207,20 +218,30 @@ fn conditional_goal_expression(s:&Interaction,g:&mut MeaningGraph,m:&Value,sc:&C
  let binder=digest("control.meaning.original-conditional-goal-binding",&json!([source,r["conditionalGoalIdentity"],reading["originalSourceObligationContract"]]))?;
  let goal_scope=scope(s,ScopeMode::Desired,source,&binder,language,None)?;
  let current_original=source==s.source&&text==s.text&&offset==s.source_text_origin_offset;let pin=if current_original{current_pin.to_owned()}else{g.add_source(SourcePin{root:source.into(),modality:Modality::OwnerUtterance,sha256:Some(hash(text)),sha256_kind:Some("original-utterance-bytes".into()),scope_digest:Some(binder),original_byte_span:Some([offset,offset.saturating_add(text.len() as u64)]),original_time_interval_us:None,model_revision:None,receipt_digest:r["digest"].as_str().map(str::to_owned)})?};
- let desired=atoms_expression(g,&goal_scope,&atoms,Qualification::Desired,&pin)?;
+ let target_content=atoms_expression(g,&goal_scope,&atoms,Qualification::Desired,&pin)?;
  let force_unknown=reading["actualVolitionalForceUnresolved"]==true;let negative=reading["matrixNegated"]==true;
- let desired=if force_unknown||negative{expr(g,&goal_scope,Expression::Modal{forces:vec![if force_unknown{"owner-volitional-force-unresolved".into()}else{"negative-owner-volitional-content".into()}],content:desired,negation_scopes:if negative{vec!["volitional-matrix".into()]}else{vec![]},condition:None,authority_term:None},Qualification::Desired,&pin)?}else{desired};
- let (Some(matrix),Some(target),Some(guards))=(reading["matrixRoot"].as_u64(),reading["goalRoot"].as_u64(),reading["scopedGuards"].as_array())else{return Ok(None);};let mut nodes=BTreeMap::new();
+ let matrix_content=expr(g,&goal_scope,Expression::Modal{forces:vec![if force_unknown{"owner-volitional-force-unresolved".into()}else if negative{"negative-owner-volitional-content".into()}else{"owner-volitional-content".into()}],content:target_content.clone(),negation_scopes:if negative{vec!["volitional-matrix".into()]}else{vec![]},condition:None,authority_term:None},Qualification::Desired,&pin)?;
+ let desired=if force_unknown||negative{matrix_content.clone()}else{target_content.clone()};
+ let (Some(matrix),Some(target),Some(guards))=(reading["matrixRoot"].as_u64(),reading["goalRoot"].as_u64(),reading["scopedGuards"].as_array())else{return Ok(None);};let mut nodes=BTreeMap::from([(matrix,matrix_content),(target,target_content)]);let mut relation_pins=BTreeMap::new();
  for row in guards{let Some(root)=row["originalScopeEdge"]["guardClauseRoot"].as_u64()else{return Ok(None);};let Some(atoms)=actual_atoms(&row["content"]["atoms"])else{return Ok(None);};let id=atoms_expression(g,&goal_scope,&atoms,Qualification::Hypothetical,&pin)?;if nodes.insert(root,id).is_some(){return Ok(None);}}
- let mut conditions=vec![];for row in guards{let edge=&row["originalScopeEdge"];let(Some(child),Some(parent),Some(kind))=(edge["guardClauseRoot"].as_u64(),edge["scopeParent"].as_u64(),edge["conditionKind"].as_str())else{return Ok(None);};let Some(guard)=nodes.get(&child).cloned()else{return Ok(None);};
- let consequence=if parent==matrix||parent==target{desired.clone()}else if let Some(id)=nodes.get(&parent){id.clone()}else{return Ok(None);};
+ let relations=reading["actualOriginalAdditionalGoalRelations"].as_array().map(Vec::as_slice).unwrap_or(&[]);
+ for row in relations{let edge=&row["originalRelationScopeEdge"];let Some(root)=edge["relationClauseRoot"].as_u64()else{return Ok(None);};let mut spans=Vec::new();for t in row["content"]["sourceTokens"].as_array().into_iter().flatten(){let Some((a,b))=t["originalSpan"][0].as_u64().zip(t["originalSpan"][1].as_u64())else{return Ok(None);};if text.get(a as usize..b as usize)!=t["originalText"].as_str(){return Ok(None);}spans.push((a,b));}let Some(a)=spans.iter().map(|(a,_)|*a).min()else{return Ok(None);};let Some(b)=spans.iter().map(|(_,b)|*b).max()else{return Ok(None);};let Some((lo,hi))=offset.checked_add(a).zip(offset.checked_add(b))else{return Ok(None);};let scope_digest=digest("control.meaning.original-owner-goal-relation-clause",&json!([source,edge,row["content"]["sourceTokens"]]))?;let relation_pin=g.add_source(SourcePin{root:source.into(),modality:Modality::OwnerUtterance,sha256:Some(hash(text)),sha256_kind:Some("original-utterance-bytes".into()),scope_digest:Some(scope_digest),original_byte_span:Some([lo,hi]),original_time_interval_us:None,model_revision:None,receipt_digest:r["digest"].as_str().map(str::to_owned)})?;
+  let q=match edge["actualUniqueOriginalRelationMeaning"].as_str(){Some("subordinate-intended-purpose")=>Qualification::Desired,Some("subordinate-reported-explanation"|"reported-result-or-consequence"|"reported-contrast"|"subordinate-reported-contrast")=>Qualification::SourceAttributed,Some(_)=>Qualification::Hypothetical,None=>Qualification::CompetingInterpretation};
+  let id=if row["content"]["actualOriginalRelationClauseMeaningEstablished"]==true{if let Some(atoms)=actual_atoms(&row["content"]["atoms"]).filter(|a|!a.is_empty()){atoms_expression(g,&goal_scope,&atoms,q,&relation_pin)?}else{unresolved(g,&goal_scope,row,&relation_pin,"original relationship content has no qualified native role")?}}else{unresolved(g,&goal_scope,row,&relation_pin,"original relationship participant or clause meaning unresolved")?};if nodes.insert(root,id).is_some(){return Ok(None);}relation_pins.insert(root,relation_pin);
+ }
+ let mut conditions=vec![];for row in guards{let edge=&row["originalScopeEdge"];let(Some(child),Some(parent),Some(kind))=(edge["guardClauseRoot"].as_u64(),edge["scopeParent"].as_u64(),edge["conditionKind"].as_str())else{return Ok(None);};let(Some(guard),Some(consequence))=(nodes.get(&child).cloned(),nodes.get(&parent).cloned())else{return Ok(None);};
  let operator=format!("actual-owner-goal-{kind}:{parent}:{child}");
  let condition=if matches!(kind,"sufficient-trigger"|"necessary-condition"){Expression::Conditional{guard,consequence,source_operator:Some(operator),necessary_only:kind=="necessary-condition"}}else{Expression::Modal{forces:vec![operator],content:consequence,negation_scopes:vec![],condition:Some(guard),authority_term:None}};
  conditions.push(expr(g,&goal_scope,condition,Qualification::Hypothetical,&pin)?);}
- let original=expr(g,&goal_scope,Expression::Goal{desired,conditions,constraints:vec![]},Qualification::Desired,&pin)?;
+ let mut constraints=vec![];for row in relations{let edge=&row["originalRelationScopeEdge"];let(Some(parent),Some(child))=(edge["scopeParent"].as_u64(),edge["relationClauseRoot"].as_u64())else{return Ok(None);};let(Some(left),Some(right),Some(relation_pin))=(nodes.get(&parent),nodes.get(&child),relation_pins.get(&child))else{return Ok(None);};let alternatives=edge["actualOriginalRelationScopeAlternatives"].as_array().map(Vec::as_slice).unwrap_or(&[]);let established=edge["actualOriginalRelationMeaningUnresolved"]!=true&&row["content"]["actualOriginalRelationClauseMeaningEstablished"]==true;let mut candidates=Vec::new();
+  for proposal in alternatives{let q=if !established{Qualification::CompetingInterpretation}else{match proposal["kind"].as_str(){Some("subordinate-intended-purpose")=>Qualification::Desired,Some("subordinate-reported-explanation"|"reported-result-or-consequence"|"reported-contrast"|"subordinate-reported-contrast")=>Qualification::SourceAttributed,_=>Qualification::Desired}};if let Some(id)=conditional_goal_relation_expression(g,&goal_scope,proposal,parent,child,left,right,relation_pin,q)?{candidates.push(id);}}
+  if established&&candidates.len()==1{constraints.extend(candidates);}else{let missing=unresolved(g,&goal_scope,row,relation_pin,"original goal relational direction or participant meaning unresolved")?;constraints.push(missing);if !candidates.is_empty(){let alternatives=if candidates.len()==1{candidates.remove(0)}else{expr(g,&goal_scope,Expression::Any{children:candidates},Qualification::CompetingInterpretation,relation_pin)?};constraints.push(alternatives);}}
+ }
+ let mut pins=BTreeSet::from([pin.clone()]);pins.extend(relation_pins.into_values());let original=g.add_expression(&goal_scope,Expression::Goal{desired,conditions,constraints},Qualification::Desired,pins)?;
  if current_original{return Ok(Some(original));}
  Ok(Some(expr(g,sc,Expression::Attributed{content:original,attribution:source.into()},Qualification::Desired,current_pin)?))
 }
+
 /// A deliberated conjunction is a desired object, rather than a set of
 /// new propositions about the current utterance. Preserve independently
 /// authored component sources and mark any missing original source scope.
@@ -311,11 +332,12 @@ fn original_acquired_concept_profiles(s:&Interaction)->Option<&Value>{
 fn meaning_digest(s:&Interaction)->Result<String,String>{
  let priors=s.evidence.current_qualified_native_role_priors(&s.text)?;
  let concepts=original_acquired_concept_profiles(s);
- if let Some(concepts)=concepts{
+ let base=if let Some(concepts)=concepts{
     let source_concept_pin=digest("control.meaning.actual-acquired-original-concept-domains",concepts)?;
     digest("control.meaning.actual-native-input-with-source-concept-domains",&json!([s.meaning,priors,source_concept_pin]))
  }else if priors.is_empty(){digest("control.meaning.actual-native-input",&s.meaning)}
- else{digest("control.meaning.actual-native-input-with-reviewed-role-evidence",&json!([s.meaning,priors]))}
+ else{digest("control.meaning.actual-native-input-with-reviewed-role-evidence",&json!([s.meaning,priors]))}?;
+ if let Some(row)=dialogue::current_partial_conditional_goal_record(s){digest("control.meaning.current-input-with-original-partial-goal-relationship",&json!([base,row["digest"]]))}else{Ok(base)}
 }
 /// The same acquired interlingual lexical domains that shape the
 /// executive's generalization profile now enter the canonical meaning
@@ -524,8 +546,12 @@ fn add_current_role_priors(s:&Interaction,graph:&mut MeaningGraph,roots:&[String
   if combined.is_some(){if reopened_combined!=combined_roots||reopened_combined_factors!=expected_combined_factors{return Err("E_SCOPE: combined learned role source or independently qualified component dependency unavailable".into());}for root in roots{graph.require_source_dependencies(root,&combined_pins)?;}}
   if chosen_context&&!selected_context_bound{return Err("E_SCOPE: selected numerical contextual role proof was not revalidated".into());}if chosen_partial&&!selected_factor_bound{return Err("E_SCOPE: selected numerical partial-role proof was not revalidated".into());}Ok(())})();match result{Err(e)if e.starts_with("E_RESOURCE")&&!chosen_context&&!chosen_partial&&combined.is_none()=>*graph=before,Err(e)=>return Err(e),Ok(())=>if !serialized_extent(&graph).is_ok_and(|n|n<=graph_budget(s).saturating_sub(8192)){if chosen_context||chosen_partial||combined.is_some(){return Err("E_RESOURCE: selected numerical meaning dependencies exceed graph grant".into());}*graph=before;}}Ok(())
 }
+fn add_current_original_partial_goal_scope(s:&Interaction,g:&mut MeaningGraph,pin:&str)->Result<Vec<String>,String>{
+ let Some(row)=dialogue::current_partial_conditional_goal_record(s)else{return Ok(vec![]);};if s.meaning["actualOriginalConditionalGoalRecord"]["digest"]==row["digest"]{return Ok(vec![]);}let identity=digest("control.meaning.original-partial-owner-goal-relation",&json!([s.source,row["digest"]]))?;let scoped=scope(s,ScopeMode::Desired,&s.source,&identity,row["originalLanguage"].as_str().unwrap_or(&s.language),s.time)?;
+ let m=json!({"act":"source-conditional-goal-assessment","actualOriginalConditionalGoalRecord":row,"actualOriginalGoalRelationScopeUnresolved":true,"externalEffectsAuthorized":false});let roots=meaning_roots(s,g,&m,&scoped,pin,0)?;for root in &roots{g.admit_alternative(root.clone(),pin.to_owned(),identity.clone(),Admission::StructuralAlternative,semantic_position(s),original_span(s))?;}Ok(roots)
+}
 fn build_current(s:&Interaction)->Result<(MeaningGraph,Vec<String>),String>{
- if let Some((mut graph,roots))=build_retained_typed_inquiry(s)?{let pin=graph.add_source(owner_pin(s,original_span(s)))?;add_current_role_priors(s,&mut graph,&roots,&pin)?;add_acquired_source_concept_domains(s,&mut graph,&roots,&pin)?;graph.validate()?;return Ok((graph,roots));}
+ if let Some((mut graph,roots))=build_retained_typed_inquiry(s)?{let pin=graph.add_source(owner_pin(s,original_span(s)))?;let _=add_current_original_partial_goal_scope(s,&mut graph,&pin)?;add_current_role_priors(s,&mut graph,&roots,&pin)?;add_acquired_source_concept_domains(s,&mut graph,&roots,&pin)?;graph.validate()?;return Ok((graph,roots));}
  let mut graph=graph_for(s)?;let pin=graph.add_source(owner_pin(s,original_span(s)))?;
  let input_digest=meaning_digest(s)?;let binder=digest("control.meaning.current-binding",&json!([s.source,s.source_text_origin_offset,input_digest]))?;
  let sc=scope(s,meaning_mode(&s.meaning),&s.source,&binder,&s.language,s.time)?;
@@ -538,6 +564,7 @@ fn build_current(s:&Interaction)->Result<(MeaningGraph,Vec<String>),String>{
  }
  let admission=if structural_only{Admission::StructuralAlternative}else if roots.len()>1{Admission::CompetingCompleteReading}else{Admission::IndependentlyAdmitted};
  for r in &roots{graph.admit_alternative(r.clone(),pin.clone(),input_digest.clone(),admission.clone(),semantic_position(s),original_span(s))?;}
+ let partial_goal_roots=add_current_original_partial_goal_scope(s,&mut graph,&pin)?;if roots.is_empty(){roots=partial_goal_roots;}
  // Explicit selection of an actually displayed acoustic contrast is an
  // ordinary inherited read-only meaning, not a new independent full
  // utterance. Preserve all exact owner, acoustic and display dependencies.
@@ -573,7 +600,7 @@ fn validate_current_context_template(s:&Interaction)->Result<(),String>{
 }
 pub(super) fn admit(s:&mut Interaction)->Result<bool,String>{
  validate_current_context_template(s)?;
- if !contextual_owner_source(s,&s.source)||s.meaning.is_null()&&(s.objective_analysis["originalObjective"]!=s.text||s.objective_analysis["meaningEstablished"]!=false){return Ok(false);}
+ if !contextual_owner_source(s,&s.source)||s.meaning.is_null()&&(s.objective_analysis["originalObjective"]!=s.text||s.objective_analysis["meaningEstablished"]!=false)&&dialogue::current_partial_conditional_goal_record(s).is_none(){return Ok(false);}
  let identity=meaning_digest(s)?;let current=&s.discourse[CURRENT];
  if valid(current,CURRENT_SCHEMA)&&record_scope_current(s,current)&&current["originalUtteranceSource"]==s.source&&current["originalMeaningDigest"]==identity{return Ok(true);}
  let (graph,roots)=match build_current(s){Ok(v)=>v,Err(e)if e.starts_with("E_RESOURCE")=>{s.discourse["nativeMeaningResourceDeferred"]=json!({"originalSource":s.source,"originalMeaningDigest":identity,"serializedGraphGrant":graph_budget(s),"detail":e,"renewableResourceBudget":true});return Ok(false);},Err(e)=>return Err(e)};

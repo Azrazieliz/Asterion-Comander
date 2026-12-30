@@ -15,6 +15,7 @@ mod source_revision_discourse;
 mod condition_revalidation;
 mod conditional_goal;
 pub(super) fn verified_conditional_goal_record(s:&Interaction,r:&Value)->bool{conditional_goal::verified_record(s,r)}
+pub(super) fn current_partial_conditional_goal_record(s:&Interaction)->Option<Value>{conditional_goal::current_partial_goal_record(s)}
 pub(super) fn conditional_goal_first(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<bool,String>{conditional_goal::begin(s,grant,cancel)}
 pub(super) fn conditional_goal_observe(s:&mut Interaction,budget:u64,cancel:&AtomicBool){if let Err(e)=conditional_goal::observe(s,budget,cancel){if s.answers.is_object(){s.answers["sourceConditionalGoalError"]=json!(e);}}}
 mod historical_owner_recall;

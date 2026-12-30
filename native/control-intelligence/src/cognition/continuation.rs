@@ -3,7 +3,7 @@
 //! core now also serves function programs entering the WP09 reference API.
 use serde_json::{json, Value};
 use std::sync::atomic::AtomicBool;
-pub use asterion_store::native_program::continuation::{start, resume, run};
+pub use asterion_store::native_program::continuation::{start, start_observed, resume, run};
 
 pub fn execute_cancelable(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
     match q["operation"].as_str().unwrap_or("") {
