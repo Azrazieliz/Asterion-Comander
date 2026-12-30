@@ -34,7 +34,7 @@ fn entities(conditions:&[Value])->BTreeSet<String>{let mut e=BTreeSet::new();let
   for(i,v)in a.arguments.iter().enumerate(){if a.predicate=="be"&&i>0||a.predicate=="event_argument"&&i!=2||matches!(a.predicate.as_str(),"event_relation"|"event_grammatical_tense"|"event_source_statement"){continue;}if let Some(v)=actual(v){e.insert(v);}}
  }}e}
 mod source_components;
-fn original_nominal_mentions(s:&Interaction,row:&Value)->Vec<Value>{source_components::nominals(s,row)}
+fn original_nominal_mentions(s:&Interaction,row:&Value)->Vec<Value>{let history=source_components::History::new(s);source_components::nominals_indexed(s,row,&history)}
 fn ingest(out:&mut BTreeMap<String,Value>,old:&[Value],kind:&str,source:&str,identity:&str,text:&str,conditions:Vec<Value>,contract:&Value,mut dependencies:BTreeSet<String>,origin:Value)->Result<(),String>{
  if !registered_utterance(source)||identity.is_empty()||text.is_empty(){return Ok(());}dependencies.insert(source.into());
  let prior=old.iter().find(|r|r["identity"]==identity&&r["kind"]==kind);
@@ -44,7 +44,7 @@ fn ingest(out:&mut BTreeMap<String,Value>,old:&[Value],kind:&str,source:&str,ide
  if valid(&row){out.insert(format!("{kind}:{identity}"),row);}Ok(())
 }
 fn rebuild(s:&Interaction,old:&[Value])->Result<Vec<Value>,String>{
- let mut out=BTreeMap::new();
+ let history=source_components::History::new(s);let mut out=BTreeMap::new();
  for r in s.discourse["sourceSemanticTaskContinuity"].as_array().into_iter().flatten(){
   let(Some(src),Some(id),Some(text))=(r["taskSource"].as_str(),r["taskIdentity"].as_str(),r["originalObjective"].as_str())else{continue;};
   let mut conditions=vec![];for c in r["conditions"].as_array().into_iter().flatten(){if let Some(a)=atom(&c["atom"]){let mut v=condition(a,c["kind"].as_str().unwrap_or("original-task-condition"),c["originalSourceEvidence"].clone());v["qualifiedCanonicalReading"]=c["qualifiedCanonicalReading"].clone();v["actualOriginalConditionIdentity"]=c["actualOriginalConditionIdentity"].clone();if let Some(status)=c["lastActualStatus"].as_str(){v["actualStatus"]=json!(status);}v["lastObservedProofRoots"]=json!(roots(&c["lastActualProof"]));v["lastAssessedRevision"]=c["lastActualProofRevision"].clone();if let Some(id)=c["actualOriginalConditionIdentity"].as_str(){v["actualReassessmentPending"]=json!(r["actualPendingConditionReassessments"].get(id).is_some());}conditions.push(v);}}
@@ -54,7 +54,7 @@ fn rebuild(s:&Interaction,old:&[Value])->Result<Vec<Value>,String>{
   let(Some(src),Some(id))=(r["goalSource"].as_str(),r["agendaIdentity"].as_str().or(r["agendaIdentitySource"].as_str()))else{continue;};let text=r["goalComponents"].as_array().into_iter().flatten().filter_map(|v|v["text"].as_str()).collect::<Vec<_>>().join(" + ");
   let mut c=vec![];for a in r["goals"].as_array().into_iter().flatten().filter_map(atom){add_condition(&mut c,a,"desired-goal-condition",json!({"goalSource":src,"originalGoalComponents":r["goalComponents"]}));}
   for route in r["alternatives"].as_array().into_iter().flatten().filter(|v|v["sourceProofGraph"]["independentProofVerified"]==true){for a in route["unobservedPrerequisites"].as_array().into_iter().flatten().filter_map(atom){add_condition(&mut c,a,"provisional-route-prerequisite",json!({"goalSource":src,"sourceRoots":route["sourceRoots"],"conditionalRoute":true}));}}
-  let contract=source_components::goal_contract(s,r);
+  let contract=source_components::goal_contract_indexed(s,r,&history);
   ingest(&mut out,old,"goal",src,id,&text,c,&contract,roots(r),json!({"originalSourceLanguage":r["originalLanguage"],"goalState":r["state"],"agendaIdentitySource":r["agendaIdentitySource"],"agendaIdentity":id,"lastObservedGoalProgress":r["observedGoalProgress"]}))?;
  }
  for r in s.discourse["sourceDialoguePurposes"].as_array().into_iter().flatten(){
@@ -97,7 +97,7 @@ fn rebuild(s:&Interaction,old:&[Value])->Result<Vec<Value>,String>{
  // Retain original scenarios and unresolved readings even after an unrelated
  // topic. Task and goal identities are independently rebuilt from live records.
  for r in old.iter().filter(|r|matches!(r["kind"].as_str(),Some("scenario"|"competing-interpretations"|"document-question"))){let key=format!("{}:{}",r["kind"].as_str().unwrap_or(""),r["identity"].as_str().unwrap_or(""));out.entry(key).or_insert(r.clone());}
- let mut all=out.into_values().collect::<Vec<_>>();for row in &mut all{if row["originalSourceLanguage"].as_str().is_none_or(|v|!matches!(v,"en"|"fr"|"de"|"ja")){if let Some(language)=row["originalSource"].as_str().and_then(|source|conversation_graph::retained_source_language(s,source)){row["originalSourceLanguage"]=json!(language);*row=seal(row.clone())?;}}let mentions=original_nominal_mentions(s,row);row["actualOriginalNominalRoleMentions"]=json!(mentions);*row=seal(row.clone())?;}let chronology=conversation_graph::retained_source_order(s);all.sort_by_key(|r|(r["originalSource"]!=s.source,if r["kind"]=="task"||r["kind"]=="goal"{0}else if r["kind"]=="scenario"{1}else{2},r["originalSource"].as_str().and_then(|id|chronology.iter().position(|v|v==id)).unwrap_or(usize::MAX)));Ok(all)
+ let mut all=out.into_values().collect::<Vec<_>>();for row in &mut all{if row["originalSourceLanguage"].as_str().is_none_or(|v|!matches!(v,"en"|"fr"|"de"|"ja")){if let Some(language)=row["originalSource"].as_str().and_then(|source|history.language(s,source)){row["originalSourceLanguage"]=json!(language);*row=seal(row.clone())?;}}let mentions=source_components::nominals_indexed(s,row,&history);row["actualOriginalNominalRoleMentions"]=json!(mentions);*row=seal(row.clone())?;}all.sort_by_key(|r|(r["originalSource"]!=s.source,if r["kind"]=="task"||r["kind"]=="goal"{0}else if r["kind"]=="scenario"{1}else{2},r["originalSource"].as_str().map(|id|history.chronology(id)).unwrap_or(usize::MAX)));Ok(all)
 }
 fn relation_key(a:&Atom)->(String,usize){(a.predicate.clone(),a.arguments.len())}
 fn changed(s:&Interaction)->BTreeSet<(String,usize)>{

@@ -273,7 +273,8 @@ fn root_set(v:&Value)->BTreeSet<String>{
 }
 fn pin(v:&Value)->Result<String,String>{let mut v=v.clone();if let Some(m)=v.as_object_mut(){m.remove("digest");}digest("control.source-conversation-intent",&v)}
 fn seal(mut v:Value)->Result<Value,String>{v["digest"]=json!(pin(&v)?);Ok(v)}
-pub(super) fn entries(s:&Interaction)->Vec<Value>{s.discourse[FIELD].as_array().into_iter().flatten().filter(|v|v["schema"]==SCHEMA&&v["digest"].as_str()==pin(v).ok().as_deref()).cloned().collect()}
+pub(super) fn validated_entries(s:&Interaction)->impl Iterator<Item=&Value>{s.discourse[FIELD].as_array().into_iter().flatten().filter(|v|v["schema"]==SCHEMA&&v["digest"].as_str()==pin(v).ok().as_deref())}
+pub(super) fn entries(s:&Interaction)->Vec<Value>{validated_entries(s).cloned().collect()}
 /// A live prior occurrence is reusable only in the exact reviewed lease
 /// which produced its original native turn. Older index versions lacking
 /// this binding are deliberately not treated as live evidence.
@@ -287,7 +288,7 @@ pub(super) fn live_source_is_current(s:&Interaction,source:&str)->bool{
 /// Actual conversation insertion order, not event chronology or source-id sort.
 /// A source may have multiple independently retained clauses; keep its single
 /// conversational position, never derive temporal order from a hash.
-fn utterance_language(s:&Interaction)->&str{
+pub(super) fn utterance_language(s:&Interaction)->&str{
  // A response preference or a resumed project's original language is
  // not the language of this actual current owner source occurrence.
  let meaning=&s.meaning;let current=&s.discourse["actualNativeCurrentRequestLanguageSelection"];
