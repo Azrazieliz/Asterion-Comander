@@ -46,27 +46,9 @@ fn live_candidate_readings(s:&Interaction,pcm:&Value,recognition:&Value,rev:&Val
 /// Map a wholly covered native candidate role onto the actual accepted
 /// acoustic path, preserving clock guards and candidate-level authority.
 fn role_acoustic_alignment(role:&Value,text:&str,alignment:&Value,projector:Option<&crate::cognition::workspace::source_elysium_event_timeline::AcceptedFrameProjector<'_>>)->Option<Value>{
- let range=&role["actualExactOriginalCandidateRoleConstituent"]["actualOriginalCandidateRoleSpan"];
- let a=usize::try_from(range[0].as_u64()?).ok()?;let b=usize::try_from(range[1].as_u64()?).ok()?;if a>=b||text.get(a..b).is_none(){return None;}
- let words=alignment["actualConditionalLexicalConstituents"].as_array()?;
- let mut parts=Vec::new();let mut through=a;
- for w in words{let lo=usize::try_from(w["actualFinalCandidateByteSpan"][0].as_u64()?).ok()?;let hi=usize::try_from(w["actualFinalCandidateByteSpan"][1].as_u64()?).ok()?;if hi<=a||lo>=b{continue;}
-  // Native grammar can omit punctuation at a constituent edge. Its full
-  // observed acoustic word envelope is still usable if the excluded bytes
-  // contain only non-lexical punctuation, never a partial lexical word.
-  if lo<a&&text.get(lo..a).is_none_or(|v|v.chars().any(|c|c.is_alphanumeric()))||hi>b&&text.get(b..hi).is_none_or(|v|v.chars().any(|c|c.is_alphanumeric())){return None;}
-  let lo=lo.max(a);let hi=hi.min(b);
-  if lo<through||text.get(through..lo).is_none_or(|v|!v.chars().all(char::is_whitespace)){return None;}through=hi;parts.push(w);
- }
- if parts.is_empty()||text.get(through..b).is_none_or(|v|!v.chars().all(char::is_whitespace)){return None;}
- let start=&parts.first()?["conditionalOriginalAcceptedPcmFrameClock"];let end=&parts.last()?["conditionalOriginalAcceptedPcmFrameClock"];
- let den=start["denominator"].as_u64()?;if den==0||end["denominator"]!=den{return None;}
- let radius=start["filterRadiusSourceFrames"].as_u64()?;let frames=alignment["actualAcceptedSourceClock"]["observedSourceFrames"].as_u64()?;
- let first=(start["startNumerator"].as_u64()?/den).saturating_sub(radius);
- let last=end["endNumerator"].as_u64()?.div_ceil(den).saturating_add(radius).min(frames);
- if first>=last{return None;}
- let host=projector.and_then(|p|p.interval(first,last));
- Some(json!({"actualOriginalNativeRoleCandidateByteSpan":[a,b],"actualOriginalNativeRoleCandidateSha256":asterion_store::persistence::hash(text[a..b].as_bytes()),"actualOriginalCandidateConstituentEvidence":parts,"conditionalAcceptedPcmFrameAlignmentEnvelope":[first,last],"conditionalHostElapsedAcousticConstituentProjection":host,"nativeAcousticPathNotIndependentlyObservedWordTimingOrOwnerReference":true}))
+ let range=&role["actualExactOriginalCandidateRoleConstituent"]["actualOriginalCandidateRoleSpan"];let a=usize::try_from(range[0].as_u64()?).ok()?;let b=usize::try_from(range[1].as_u64()?).ok()?;
+ let mut projection=crate::cognition::workspace::source_elysium_event_timeline::project_candidate_constituent(text,a,b,alignment,projector)?;
+ projection["actualOriginalNativeRoleCandidateByteSpan"]=projection["actualOriginalRecognitionCandidateConstituentByteSpan"].clone();projection["actualOriginalNativeRoleCandidateSha256"]=projection["actualOriginalRecognitionCandidateConstituentSha256"].clone();Some(projection)
 }
 fn conditional_visual_alignment(alignment:&Value,witness:&Value)->(bool,Vec<Value>){
  let host=&alignment["conditionalHostElapsedAcousticConstituentProjection"];

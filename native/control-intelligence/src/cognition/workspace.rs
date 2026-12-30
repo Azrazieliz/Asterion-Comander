@@ -1849,7 +1849,7 @@ fn step(s:&mut Interaction,grant:&Value,time:Option<i64>,cancel:&AtomicBool)->Re
                 s.answers=json!({"status":"counterfactual-evaluated","hypotheticalComputationComplete":true,
                     "factual":factual,"alternative":alternative,"assumptions":result["assumptions"],"retractedAtoms":result["retractedAtoms"],"conversationPurposeComparisons":result["conversationPurposeComparisons"],"queryExcluded":s.meaning["queryExcluded"],
                     "baseModified":false,"causalIdentificationEstablished":false,"externalEffectsAuthorized":false});
-                if let Some(reply)=dialogue::scenario_complete(s,&result){answer=reply;}
+                if let Some(reply)=dialogue::scenario_complete(s,&result,&canonical,grant,cancel)?{answer=reply;}
                 if let Some((proof,conditional))=source_rule_dialogue::for_native_hypothetical(s,&canonical,grant,cancel)?{s.answers["actualOriginalSourceModelHypothetical"]=proof;answer.push_str("
 ");answer.push_str(&conditional);}
                 s.responses.push(json!({"state":"conditional","text":answer}));s.blocker=Value::Null;s.phase="done".into();

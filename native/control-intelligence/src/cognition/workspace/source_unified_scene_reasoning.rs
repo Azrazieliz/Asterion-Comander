@@ -58,6 +58,7 @@ fn seed_with_dependencies(a:Atom,refs:Vec<SourceRef>,deps:&BTreeSet<String>,why:
 }
 pub(super) fn unresolved_original_observer_projection_alias(a:&Occurrence,b:&Occurrence,relations:&[&Relation])->Option<Value>{source_native_projection_individuation::unresolved_observer_alias(a,b,relations)}
 pub(super) fn exact_original_observer_projection_alias(a:&Occurrence,b:&Occurrence,relations:&[&Relation])->Option<(Vec<SourceRef>,Value)>{source_native_projection_individuation::exact_observer_alias(a,b,relations)}
+pub(super) fn independently_disjoint_original_observer_projections(a:&Occurrence,b:&Occurrence,relations:&[&Relation])->Option<(Vec<SourceRef>,Vec<String>,Value)>{source_native_projection_individuation::independent_disjoint_observer_projections(a,b,relations)}
 pub(super) fn structural_role_context_authority(scene:&Scene,r:&Relation)->Option<Value>{source_structural_evidence_authority::structural_support(scene,r,&[])}
 fn relation_predicates(r:&Relation)->Vec<(&'static str,bool)>{
  match r.relation{RelationKind::LeftOf=>vec![("left_of",false),("right_of",true)],RelationKind::Above=>vec![("above",false),("below",true)],RelationKind::Contains=>vec![("contains",false),("inside",true)],RelationKind::Overlaps=>vec![("overlaps",false),("overlaps",true)],RelationKind::Disjoint=>vec![("disjoint",false),("disjoint",true)],RelationKind::EarlierThan=>vec![("before",false),("after",true)],_=>vec![]}

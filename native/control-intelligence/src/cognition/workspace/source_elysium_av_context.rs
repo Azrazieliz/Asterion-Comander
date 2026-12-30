@@ -99,7 +99,7 @@ fn native_pos(v:&str)->Option<&'static str>{match v{"NOUN"|"PROPN"=>Some("n"),"V
 fn lexical_senses(bank:&mut control_language_structure::lexical_knowledge::Bank,foreign:&mut control_language_structure::interlingual_bank::Bank,language:&str,raw:&str,pos:&str,c:&AtomicBool)->Result<BTreeMap<String,Value>,String>{
  if matches!(language,"en"|"auto"){let ids=bank.original_candidates(raw,pos,c)?;let mut result=BTreeMap::new();for id in ids.keys(){if let Some(v)=bank.original_concept(id,c)?{result.insert(id.clone(),v);}}Ok(result)}else{let rows=foreign.english_senses(language,raw,Some(pos),c)?;let mut out=BTreeMap::new();for r in rows.into_iter().filter(|x|x["exactSharedOriginalIli"]==true){if let Some(id)=r["englishSourceSynset"].as_str().map(str::to_owned){out.insert(id,r);}}Ok(out)}
 }
-fn original_scope_lexical_intent(s:&Interaction,prepared:&Value,grant:&Value,c:&AtomicBool)->Result<Value,String>{
+pub(super) fn original_scope_lexical_intent(s:&Interaction,prepared:&Value,grant:&Value,c:&AtomicBool)->Result<Value,String>{
  original_scope_lexical_intent_with_quantities(s,prepared,grant,c,false)
 }
 fn original_scope_lexical_intent_with_quantities(s:&Interaction,prepared:&Value,grant:&Value,c:&AtomicBool,quantities:bool)->Result<Value,String>{

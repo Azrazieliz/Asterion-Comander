@@ -8,10 +8,11 @@ use super::*;
 use crate::cognition::factor_graph;
 #[path="source_scene_joint_execution.rs"]
 mod source_scene_joint_execution;
+#[path="source_scene_reference_assignment.rs"] mod source_scene_reference_assignment;
 #[derive(Clone,Serialize)]
-enum Domain{Roles{occ:String,choices:Vec<String>},Recurrence{relation:String},CrossModal{relation:String},Meaning{group:String,choices:Vec<String>}}
+enum Domain{Roles{occ:String,choices:Vec<String>},Recurrence{relation:String},RecurrenceSupportSelector{relations:Vec<String>},CrossModal{relation:String},Meaning{group:String,choices:Vec<String>}}
 #[derive(Clone,Serialize)]
-struct FactorRow{vars:Vec<usize>,scores:Vec<Option<f64>>,kind:String,relations:Vec<String>,facts:Vec<SourceRef>}
+struct FactorRow{vars:Vec<usize>,scores:Vec<Option<f64>>,kind:String,relations:Vec<String>,facts:Vec<SourceRef>,#[serde(skip_serializing_if="Option::is_none")]original_constraint_witness:Option<Value>}
 struct Problem{vars:Vec<Domain>,sizes:Vec<usize>,factors:Vec<FactorRow>,remaining_factor_cells:usize,deferred:Vec<Value>}
 impl Problem{
  fn new(cells:usize)->Self{Self{vars:vec![],sizes:vec![],factors:vec![],remaining_factor_cells:cells,deferred:vec![]}}
@@ -20,7 +21,7 @@ impl Problem{
   vars.sort();vars.dedup();let Some(size)=vars.iter().try_fold(1usize,|x,&v|x.checked_mul(self.sizes[v]))else{self.deferred.push(json!({"kind":kind,"actualDeferredDomainOrdinals":vars,"actualOriginalRelationReferences":relations,"state":"factor-address-extent"}));return;};if size>self.remaining_factor_cells||vars.is_empty(){self.deferred.push(json!({"kind":kind,"actualDeferredDomainOrdinals":vars,"actualOriginalRelationReferences":relations,"actualRequiredFactorCells":size}));return;}self.remaining_factor_cells-=size;
   facts.sort();facts.dedup();let mut scores=Vec::with_capacity(size);
   for mut i in 0..size{let mut assignment=BTreeMap::new();for &v in vars.iter().rev(){assignment.insert(v,i%self.sizes[v]);i/=self.sizes[v];}scores.push(value(&assignment));}
-  self.factors.push(FactorRow{vars,scores,kind:kind.into(),relations,facts});
+  self.factors.push(FactorRow{vars,scores,kind:kind.into(),relations,facts,original_constraint_witness:None});
  }
 
 }
@@ -201,23 +202,10 @@ fn build(scene:&Scene,goal:&Value,response:&Value,objective:&str,grant:&Value,c:
  // same original donor/alignment evidence never stacks as isolated label votes.
  let mut schemas=BTreeMap::<(String,String),Vec<&Value>>::new();for o in scene.occurrences.values(){for r in o.source_attributes.iter().filter_map(|x|x.get("actualNativeSourceRelationalSchemaCompatibility")){if r["actualNotPhysicalIdentityClassOrTargetSemanticClaim"]!=true||r["actualOriginalDonorSemanticPolarityCounterevidence"]==true||!r["actualNativeSourceRelationalSchemaId"].as_str().is_some_and(valid_pin){continue;}let args=&r["actualCurrentSourceRoleOccurrences"];let(Some(a),Some(b))=(args[0].as_str(),args[1].as_str())else{continue};if a==b||!lookup.contains_key(a)||!lookup.contains_key(b){continue;}schemas.entry((a.into(),b.into())).or_default().push(r);}}
  for((first,second),rows)in schemas{stop(c)?;let(a,b)=(lookup[&first],lookup[&second]);let aa=match &p.vars[a]{Domain::Roles{choices,..}=>choices.clone(),_=>vec![]};let bb=match &p.vars[b]{Domain::Roles{choices,..}=>choices.clone(),_=>vec![]};let aa=aa.iter().filter_map(|id|scene.concepts.iter().find(|c|c.id==*id)).collect::<Vec<_>>();let bb=bb.iter().filter_map(|id|scene.concepts.iter().find(|c|c.id==*id)).collect::<Vec<_>>();let refs=concept_compatibility_refs(&rows);let relations=rows.iter().flat_map(|r|r["actualOriginalCurrentRoleContextRelationshipIds"].as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_owned)).collect::<BTreeSet<_>>().into_iter().collect::<Vec<_>>();p.factor(vec![a,b],"independent-original-source-relational-schema-joint-role-compatibility",refs,relations,|v|{let(i,j)=(v[&a],v[&b]);if i==0||j==0{return Some(0.);}Some(rows.iter().filter(|r|r["conditionalJointSourceRolePhrases"][0].as_str().is_some_and(|x|exact_role_phrase(x,&aa[i-1].phrase))&&r["conditionalJointSourceRolePhrases"][1].as_str().is_some_and(|x|exact_role_phrase(x,&bb[j-1].phrase))).filter_map(|r|r["actualJointSourceSchemaRoleCompatibilityWeight"].as_f64().filter(|n|n.is_finite()&&*n>0.0&&*n<=0.60)).fold(0.,f64::max))});}
- // Conditional recurrence links introduce a separate unknown/association
- // variable, not an automatic merge of the two source occurrences.
- let mut links=scene.relations.values().filter(|r|r.relation==RelationKind::RoleRecurrence&&lookup.contains_key(&r.from)&&lookup.contains_key(&r.to)).collect::<Vec<_>>();
- links.sort_by(|a,b|reference_depth(a).cmp(&reference_depth(b)).then_with(||recurrence_support(b).abs().total_cmp(&recurrence_support(a).abs())));let mut used=BTreeSet::new();let mut reference_domains=BTreeMap::<String,usize>::new();
- for r in links.into_iter(){stop(c)?;let a=lookup[&r.from];let b=lookup[&r.to];if a==b||used.contains(&(a.min(b),a.max(b))){continue;}let deps=reference_dependencies(r);let needed=2usize.saturating_add(deps.len().saturating_mul(4));if p.remaining_factor_cells<needed||deps.iter().any(|id|!reference_domains.contains_key(id)){p.deferred.push(json!({"kind":"source-recurrence-and-required-anchor-reference","actualOriginalRelationReferences":[r.id],"actualRequiredAnchorReferenceRelationIds":deps,"actualRequiredFactorCells":needed}));continue;}used.insert((a.min(b),a.max(b)));let z=p.var(Domain::Recurrence{relation:r.id.clone()},2);reference_domains.insert(r.id.clone(),z);let support=recurrence_support(r);
-  p.factor(vec![z],"source-recurrence-structural-evidence",r.source_facts.clone(),vec![r.id.clone()],|v|Some(if v[&z]==0{0.5}else{support}));
-  for id in deps{let parent=reference_domains[&id];p.factor(vec![z,parent],"cross-source-topological-reference-requires-original-anchor-reference",r.source_facts.clone(),vec![r.id.clone(),id],|v|if v[&z]==1&&v[&parent]!=1{None}else{Some(0.)});}
-  let aa=match &p.vars[a]{Domain::Roles{choices,..}=>choices.clone(),_=>vec![]};let bb=match &p.vars[b]{Domain::Roles{choices,..}=>choices.clone(),_=>vec![]};
-  let ca=aa.iter().filter_map(|id|scene.concepts.iter().find(|c|c.id==*id)).collect::<Vec<_>>();let cb=bb.iter().filter_map(|id|scene.concepts.iter().find(|c|c.id==*id)).collect::<Vec<_>>();
-  // Semantic similarity alone never enables the recurrence state. If
-  // independently supported structural recurrence exists, role meanings
-  // may cohere or conflict; unknown role remains viable.
-  p.factor(vec![a,b,z],"joint-recurrence-role-compatibility",r.source_facts.clone(),vec![r.id.clone()],|v|{
-   if v[&z]==0||v[&a]==0||v[&b]==0{return Some(0.0);}let x=ca[v[&a]-1];let y=cb[v[&b]-1];let affinity=phrase_affinity(&x.phrase,&y.phrase);
-   Some(if support<=0.5{0.0}else if matches!(r.source_relation.as_str(),"source-conditional-native-held-invariant-cross-epoch-role-recurrence"|"source-conditional-native-held-shared-sample-role-correspondence"|"source-conditional-native-direct-highres-structure-role-reobservation"|"source-conditional-native-preview-exact-source-role-unchanged"|"source-conditional-cross-media-anchor-free-structural-analogy"){0.20*affinity.max(0.0)}else if affinity>=0.{0.7*affinity}else{0.45*affinity})
-  });
- }
+ // Independent original recurrence routes contribute to one coherent
+ // conditional occurrence-pair score. Exact antecedent and independently
+ // incompatible target assignments are all part of this shared solver.
+ let reference_domains=source_scene_reference_assignment::admit(&mut p,scene,&lookup,c)?;
  // Temporal and cross-modal semantic associations are distinct from
  // source identity. The same candidate role assignments must explain
  // both, with exact comparable time bounds where available.
@@ -348,16 +336,17 @@ pub(super) fn contextual_role_qualified(world:&Value,c:&ConceptCandidate)->bool{
 }
 fn assignment(v:&Value)->Option<Vec<usize>>{if v["state"]!="maximum"||v["globalMaximumEstablishedForSuppliedFactors"]!=true{return None;}serde_json::from_value(v["assignment"].clone()).ok()}
 fn describe(p:&Problem,scene:&Scene,states:&[usize],score:f64)->Value{
- let mut roles=Vec::new();let mut recurrence=Vec::new();let mut cross_modal=Vec::new();let mut meaning=Vec::new();
+ let mut roles=Vec::new();let mut recurrence=Vec::new();let mut recurrence_scoring_routes=Vec::new();let mut cross_modal=Vec::new();let mut meaning=Vec::new();
  for(i,v)in p.vars.iter().enumerate(){let state=states[i];match v{
   Domain::Roles{occ,choices}=>{let chosen=state.checked_sub(1).and_then(|i|choices.get(i));let row=chosen.and_then(|id|scene.concepts.iter().find(|c|c.id==*id));
    roles.push(json!({"actualSourceOccurrenceId":occ,"conditionalChosenSourceRoleCandidateId":chosen,"conditionalRolePhrase":row.map(|x|&x.phrase),"actualCompetingRoleCandidateIds":choices,"unresolvedRoleStateSelected":state==0}));},
   Domain::Recurrence{relation}=>recurrence.push(json!({"actualSourceRelationId":relation,"conditionalSharedSourceRecurrenceSelected":state==1,"physicalIdentityEstablished":false})),
+  Domain::RecurrenceSupportSelector{relations}=>recurrence_scoring_routes.push(json!({"actualAlternativeOriginalSourceRelationIds":relations,"actualSelectedMaxScoringActiveOriginalRouteId":state.checked_sub(1).and_then(|i|relations.get(i)),"actualAuxiliaryScoreSelectionNotIndependentReferenceOrIdentity":true})),
   Domain::CrossModal{relation}=>cross_modal.push(json!({"actualSourceRelationId":relation,"conditionalSourceAssociationSelected":state==1,"physicalInteractionOrCausationEstablished":false})),
   Domain::Meaning{group,choices}=>meaning.push(json!({"actualCompetingSemanticHypothesisGroup":group,"conditionalChosenSemanticHypothesisId":state.checked_sub(1).and_then(|i|choices.get(i)),"actualCompetingSemanticHypothesisIds":choices,"unresolvedSemanticRelationStateSelected":state==0}))
  }}
- let mut proof=Vec::new();for(i,f)in p.factors.iter().enumerate(){let k=f.vars.iter().fold(0usize,|n,v|n*p.sizes[*v]+states[*v]);let contribution=f.scores[k];if contribution!=Some(0.){proof.push(json!({"actualFactorOrdinal":i,"factorKind":f.kind,"heuristicEvidenceContribution":contribution,"actualSourceFactReferences":f.facts,"actualSourceRelationOrProofIds":f.relations}));}}
- json!({"conditionalSceneInterpretationId":fingerprint(&states),"heuristicJointEvidenceScoreNotProbability":score,"actualRoleAssignments":roles,"actualConditionalSourceRecurrenceAssignments":recurrence,"actualConditionalCrossModalAssignments":cross_modal,"actualConditionalMeaningAssignments":meaning,"actualContributingFactors":proof,"noPhysicalIdentityOrCausalTruthEstablished":true})
+ let mut proof=Vec::new();let mut reference_constraints=Vec::new();for(i,f)in p.factors.iter().enumerate(){let k=f.vars.iter().fold(0usize,|n,v|n*p.sizes[*v]+states[*v]);let contribution=f.scores[k];if contribution!=Some(0.){proof.push(json!({"actualFactorOrdinal":i,"factorKind":f.kind,"heuristicEvidenceContribution":contribution,"actualSourceFactReferences":f.facts,"actualSourceRelationOrProofIds":f.relations}));}if let Some(w)=&f.original_constraint_witness{reference_constraints.push(json!({"actualSourceAssignmentConstraintFactorOrdinal":i,"actualOriginalSourceAssignmentConstraintKind":f.kind,"actualSourceReferenceRouteDomainStates":f.vars.iter().filter_map(|&v|match &p.vars[v]{Domain::Recurrence{relation}=>Some(json!({"actualSourceRelationId":relation,"conditionalSharedSourceRecurrenceSelected":states[v]==1})),_=>None}).collect::<Vec<_>>(),"actualConditionalSourceAssignmentConstraintSatisfied":contribution.is_some(),"actualOriginalSourceFactReferences":f.facts,"actualSourceRelationOrProofIds":f.relations,"actualOriginalDistinctnessConstraintWitness":w,"sourceProjectionConstraintNotPhysicalIdentity":true}));}}
+ json!({"conditionalSceneInterpretationId":fingerprint(&states),"heuristicJointEvidenceScoreNotProbability":score,"actualRoleAssignments":roles,"actualConditionalSourceRecurrenceAssignments":recurrence,"actualInternalRecurrenceSupportRouteSelections":recurrence_scoring_routes,"actualOriginalJointReferenceAssignmentConstraints":reference_constraints,"actualConditionalCrossModalAssignments":cross_modal,"actualConditionalMeaningAssignments":meaning,"actualContributingFactors":proof,"noPhysicalIdentityOrCausalTruthEstablished":true})
 }
 pub(super) fn analyze(scene:&Scene,s:&Interaction,goal:&Value,response:&Value,objective:&str,grant:&Value,c:&AtomicBool)->Result<Value,String>{
  let available_work=grant["work"].as_u64().unwrap_or(10000);if available_work<64{return Ok(Value::Null);}let p=build(scene,goal,response,objective,grant,c)?;if p.vars.is_empty(){return Ok(Value::Null);}source_scene_joint_execution::analyze(&p,scene,s,grant,c)

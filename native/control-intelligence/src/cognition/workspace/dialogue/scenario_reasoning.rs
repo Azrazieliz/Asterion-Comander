@@ -107,46 +107,28 @@ pub(super) fn begin(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<
  s.interpretations=json!([{"meaning":s.meaning,"originalUtteranceSource":s.source,"sourceScopePreserved":true,"externalEffectsAuthorized":false}]);
  s.pending=None;s.phase="interpret".into();s.blocker=Value::Null;s.language="en".into();experience(s,"language.hypothetical-scenario-composition",1,Some(true),Value::Null);Ok(true)
 }
-fn branch_names(s:&Interaction,answer:&Value)->Vec<String>{
- let mut names=BTreeSet::new();
- for field in ["solutions","conditionalSolutions"]{for row in answer[field].as_array().into_iter().flatten(){
-  for value in row["bindings"].as_object().into_iter().flat_map(|m|m.values()){
-   if let Some(name)=value.as_str(){names.insert(scoped_subject_label(s,name));}
-   else{names.insert(value.to_string());}
-  }
- }}names.into_iter().collect()
-}
-fn describe(s:&Interaction,branch:&Value)->String{
- let names=branch_names(s,branch);if !names.is_empty(){return names.join(", ");}
- let status=branch["status"].as_str().unwrap_or("unknown");match(s.language.as_str(),status){
-  ("fr","supported"|"conditional")=>"la relation est étayée",("fr","refuted")=>"la relation est explicitement contredite",("fr","inconsistent")=>"les éléments se contredisent",("fr",_)=>"aucune relation correspondante n’est établie",
-  ("de","supported"|"conditional")=>"die Beziehung ist belegt",("de","refuted")=>"die Beziehung ist ausdrücklich widerlegt",("de","inconsistent")=>"die Belege widersprechen sich",("de",_)=>"keine entsprechende Beziehung ist belegt",
-  ("ja","supported"|"conditional")=>"関係が支持されています",("ja","refuted")=>"関係が明確に反証されています",("ja","inconsistent")=>"証拠が矛盾しています",("ja",_)=>"該当する関係は確定していません",
-  (_,"supported"|"conditional")=>"the relationship is supported",(_,"refuted")=>"the relationship is explicitly refuted",(_,"inconsistent")=>"the evidence conflicts",_=>"no matching relationship is established"
- }.into()
-}
-fn branch_text(s:&Interaction,original:Option<&str>,factual:&Value,alternative:&Value)->String{
- let (a,b)=(describe(s,factual),describe(s,alternative));match(s.language.as_str(),original){
-  ("fr",Some(q))=>format!("Pour votre question « {q} », contexte factuel : {a}. Sous la même hypothèse : {b}."),
-  ("fr",None)=>format!("Dans le contexte factuel : {a}. Sous l’hypothèse indiquée : {b}."),
-  ("de",Some(q))=>format!("Zu deiner Frage „{q}“: Tatsächlicher Kontext: {a}. Unter derselben Annahme: {b}."),
-  ("de",None)=>format!("Tatsächlicher Kontext: {a}. Unter der angegebenen Annahme: {b}."),
-  ("ja",Some(q))=>format!("以前の質問「{q}」について、実際の文脈：{a}。同じ仮定の下では：{b}。"),
-  ("ja",None)=>format!("実際の文脈：{a}。指定された仮定の下では：{b}。"),
-  (_,Some(q))=>format!("For your earlier question, “{q}”: factual context: {a}. Under the same hypothetical: {b}."),
-  (_,None)=>format!("In the factual context: {a}. Under the stated hypothetical: {b}.")
+/// The native hypothetical engine may be reached through ordinary accepted
+/// shared semantic structure, not only the older explicit conversational
+/// scenario. Realize every exact branch comparison through the common
+/// world discourse mechanism; retain scenario continuity only when the
+/// original source actually established conversational assumptions.
+pub(super) fn complete(s:&mut Interaction,result:&Value,canonical:&Value,grant:&Value,cancel:&AtomicBool)->Result<Option<String>,String>{
+ if result["baseModified"]!=false||result["complete"]!=true||result["externalEffectsAuthorized"]!=false{return Ok(None);}
+ let mut local=grant.clone();local["work"]=json!(grant["work"].as_u64().unwrap_or(0).saturating_sub(result["progress"]["workThisGrant"].as_u64().unwrap_or(0)));
+ let Some(mut surface)=super::world_comparison_surface::realize(s,result,canonical,&local,cancel)?else{return Ok(None);};
+ let mut text=surface["text"].as_str().ok_or("E_STATE: source scoped world dialogue surface")?.to_owned();
+ if s.meaning["composition"]==SCHEMA{
+  let evidence=&s.meaning["scenarioSourceEvidence"];
+  let original=if evidence["originalAssumptionEvidence"].is_object(){evidence["originalAssumptionEvidence"].clone()}else{json!({"originalAssumptionSpan":evidence["originalAssumptionSpan"],"oldMentionSpan":evidence["oldMentionSpan"],"assumptionSourceEvidence":evidence["assumptionSourceEvidence"],"exactReplacementEvidence":evidence["exactReplacementEvidence"]})};
+  let receipt=json!({"schema":SCHEMA,"scenarioSource":s.meaning["scenarioSource"],"assumptions":canonical["assumptions"],"retract":canonical["retract"],"originalAssumptionEvidence":original,"factualContextUnmodified":true,"actualOriginalNativeWorldInputIdentity":surface["actualOriginalHypotheticalInputIdentity"]});
+  s.discourse["lastHypothetical"]=receipt;
+  let coverage=&s.meaning["actualHypotheticalDependencyCoverage"];if coverage.is_object(){s.answers["actualHypotheticalDependencyCoverage"]=coverage.clone();if let Some(rows)=coverage["actualDeferredOriginalPurposeScopes"].as_array().filter(|v|!v.is_empty()){
+    let n=rows.len();text.push_str("\n\n");text.push_str(&match s.language.as_str(){"fr"=>format!("{n} autres questions antérieures restent à examiner."),"de"=>format!("{n} weitere frühere Fragen sind noch zu untersuchen."),"ja"=>format!("以前の質問があと{n}件、未確認です。"),_=>format!("{n} other earlier questions remain to be examined.")});surface["actualDeferredOriginalPurposeScopes"]=json!(rows);
+  }}
  }
-}
-pub(super) fn complete(s:&mut Interaction,result:&Value)->Option<String>{
- if s.meaning["composition"]!=SCHEMA||result["baseModified"]!=false||result["complete"]!=true{return None;}
- let evidence=&s.meaning["scenarioSourceEvidence"];
- let original=if evidence["originalAssumptionEvidence"].is_object(){evidence["originalAssumptionEvidence"].clone()}else{json!({"originalAssumptionSpan":evidence["originalAssumptionSpan"],"oldMentionSpan":evidence["oldMentionSpan"],"assumptionSourceEvidence":evidence["assumptionSourceEvidence"],"exactReplacementEvidence":evidence["exactReplacementEvidence"],"baseRevision":evidence["currentBaseRevision"]})};
- let receipt=json!({"schema":SCHEMA,"scenarioSource":s.meaning["scenarioSource"],"assumptions":s.meaning["assumptions"],"retract":s.meaning["retract"],"originalAssumptionEvidence":original,"factualContextUnmodified":true});
- s.discourse["lastHypothetical"]=receipt;
- let mut text=branch_text(s,evidence["querySourceEvidence"]["priorQuestionText"].as_str(),&result["factual"],&result["alternative"]);
- for row in result["conversationPurposeComparisons"].as_array().into_iter().flatten(){let Some(original)=row["originalQuestionText"].as_str()else{continue;};text.push('\n');text.push_str(&branch_text(s,Some(original),&row["factual"],&row["alternative"]));}
- let coverage=&s.meaning["actualHypotheticalDependencyCoverage"];if coverage.is_object(){s.answers["actualHypotheticalDependencyCoverage"]=coverage.clone();if let Some(rows)=coverage["actualDeferredOriginalPurposeScopes"].as_array().filter(|v|!v.is_empty()){let n=rows.len();text.push_str(&match s.language.as_str(){"fr"=>format!(" {n} autres questions concernées nécessitent une portée indépendante ou un espace de travail supplémentaire."),"de"=>format!(" {n} weitere betroffene Fragen benötigen eine eigene Auswertung oder mehr Arbeitsspeicher."),"ja"=>format!(" 他の関連する質問{n}件には独立した評価または追加の作業領域が必要です。"),_=>format!(" {n} further affected questions require an independently qualified scope or more working memory.")});}}
- text.push_str(match s.language.as_str(){"fr"=>" Ces alternatives dépendent de vos hypothèses et ne sont pas des changements observés.","de"=>" Diese Alternativen hängen von deinen Annahmen ab und sind keine beobachteten Änderungen.","ja"=>" これらは仮定に基づく結果であり、観測された変化ではありません。",_=>" These alternatives are conditional on your assumptions, not observed changes."});Some(text)
+ surface["text"]=json!(text);surface["actualRenderedTextSha256"]=json!(asterion_store::persistence::hash(text.as_bytes()));let used=surface["actualNativeSurfaceWork"].as_u64().unwrap_or(0);s.answers["actualSourceScopedWorldComparisonDiscourse"]=surface;
+ if used>0{experience(s,"language.native-source-scoped-world-comparison-realization",used,None,Value::Null);}
+ Ok(Some(text))
 }
 
 pub(super) fn read_context_assumption(s:&Interaction,text:&str,memory:u64,cancel:&AtomicBool)->Result<Option<(Vec<Atom>,Value)>,String>{reading(s,text,false,memory,cancel)}

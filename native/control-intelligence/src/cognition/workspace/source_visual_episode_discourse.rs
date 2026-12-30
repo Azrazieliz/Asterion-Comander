@@ -8,6 +8,9 @@ use super::*;
 #[path="source_visual_relational_motion_episode.rs"] mod source_visual_relational_motion_episode;
 #[path="source_visual_sampled_state_history.rs"] mod source_visual_sampled_state_history;
 #[path="source_visual_role_reobservation_episode.rs"] mod source_visual_role_reobservation_episode;
+#[path="source_visual_acoustic_constituent_episode.rs"] mod source_visual_acoustic_constituent_episode;
+pub(super) fn acoustic_constituent_temporal_answer(s:&Interaction,scene:&Value,cl:&Clause,contract:&Value,grant:&Value,c:&AtomicBool)->Result<Option<(Value,String)>,String>{source_visual_acoustic_constituent_episode::answer(s,scene,cl,contract,grant,c)}
+pub(super) fn acoustic_constituent_temporal_exclusive(cl:&Clause)->bool{source_visual_acoustic_constituent_episode::exclusive(cl)}
 pub(super) fn episode_available(scene:&Value,cl:&Clause)->bool{source_visual_relational_motion_episode::available(scene,cl)||source_visual_sampled_state_history::available(scene,cl)||source_visual_role_reobservation_episode::available(scene,cl)}
 #[derive(Clone)]struct Event{id:String,scope:Value,start:i64,end:i64,guard:u64,kind:String,roots:BTreeSet<String>,witness:Value,roles:BTreeSet<String>,relations:BTreeSet<String>,native:Vec<Value>,rank:(bool,bool,usize)}
 fn strings(v:&Value)->BTreeSet<String>{v.as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_owned).collect()}

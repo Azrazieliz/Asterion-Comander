@@ -50,6 +50,17 @@ pub(super) fn exact_observer_alias(a:&Occurrence,b:&Occurrence,relations:&[&Rela
  if a.scope!=b.scope||a.source_facts.is_empty()||b.source_facts.is_empty()||a.normalized_bounds.is_none()||b.normalized_bounds.is_none(){return None;}
  let p=pair(a,b,relations,&Value::Null);(p.kind==Kind::ExactSameProjection).then_some((p.refs,p.why))
 }
+/// Distinct current visual projections may not both instantiate a unique
+/// cross-source referential assignment in a *single* target-scope world.
+/// Require disjoint measured raster supports, not differing semantic labels,
+/// partly overlapping parent/child proposals or distinct prose mentions.
+pub(super) fn independent_disjoint_observer_projections(a:&Occurrence,b:&Occurrence,relations:&[&Relation])->Option<(Vec<SourceRef>,Vec<String>,Value)>{
+ if a.id==b.id||a.scope!=b.scope||a.source_root!=b.source_root||!matches!(&a.scope,Scope::Raster{..})||a.source_facts.is_empty()||b.source_facts.is_empty()||a.normalized_bounds.is_none()||b.normalized_bounds.is_none(){return None;}
+ let p=pair(a,b,relations,&Value::Null);if p.kind!=Kind::DistinctProjection||p.why["actualObservedProjectionAliasConflict"]==true{return None;}
+ let witnesses=p.why["actualDistinctProjectionWitnesses"].as_array()?.iter().filter(|w|matches!(w["actualDistinctProjectionBasis"].as_str(),Some("disjoint-complete-observed-original-visual-membership-sets"|"measured-disjoint-projected-regions"|"nonintersecting-original-source-boxes"))).cloned().collect::<Vec<_>>();if witnesses.is_empty(){return None;}
+ let mut ids=witnesses.iter().filter_map(|w|w["actualOriginalSourceRelationId"].as_str().or_else(||w["actualOriginalReciprocalMaskAlgebraWitness"]["actualOriginalSourceRelationId"].as_str())).map(str::to_owned).collect::<Vec<_>>();ids.sort();ids.dedup();let mut refs=a.source_facts.clone();refs.extend(b.source_facts.clone());for r in relations.iter().filter(|r|ids.contains(&r.id)){refs.extend(r.source_facts.clone());}
+ Some((proof(refs),ids,json!({"actualIndependentDisjointSourceProjectionOccurrenceIds":[a.id,b.id],"actualOriginalCoordinateScope":a.scope,"actualExactDistinctProjectionWitnesses":witnesses,"actualDistinctObservedProjectionNotPhysicalIdentity":true})))
+}
 pub(super) fn unresolved_observer_alias(a:&Occurrence,b:&Occurrence,relations:&[&Relation])->Option<Value>{
  if a.scope!=b.scope||a.source_facts.is_empty()||b.source_facts.is_empty(){return None;}let p=pair(a,b,relations,&Value::Null);
  matches!(p.kind,Kind::ConditionalProjectionAlias|Kind::Unresolved).then(||json!({"actualOriginalSourceFactReferences":p.refs,"actualConditionalProjectionIndividuationWitness":p.why,"actualProjectionRoleAliasRemainsUnresolved":true}))

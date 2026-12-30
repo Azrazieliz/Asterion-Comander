@@ -3,6 +3,7 @@
 //! provenance, actual clause relationships and owned office codec form one
 //! ordinary production path. A document draft does not certify cited facts.
 use super::*;
+mod meaning;
 const PLAN:&str="asterion.control.original-source-document-composition/1";
 fn sha(text:&str)->String{asterion_store::persistence::hash(text.as_bytes())}
 fn bounds(text:&str,span:&Value)->Option<(usize,usize)>{
@@ -53,13 +54,13 @@ fn intent(s:&mut Interaction,grant:&Value,c:&AtomicBool)->Result<Option<Value>,S
  Ok(Some(json!({"actualOriginalRequestContract":contract,"actualAuthoringOperation":request,"actualOriginalArtifactRoles":artifact.iter().map(|(span,row)|json!({"span":[span.0,span.1],"witness":row})).collect::<Vec<_>>(),
  "actualRequestedEditableOfficeFormats":formats,"actualCandidateContentRoles":topics.into_values().collect::<Vec<_>>(),"actualOriginalModifierObligations":scope["actualOriginalModifierObligations"],"actualResponseLanguage":language,"actualSourceScopeOnly":true,"externalEffectsAuthorized":false})))
 }
-#[derive(Clone)]struct Paragraph{begin:usize,end:usize,heading:Option<(String,usize,usize)>,role_phrases:BTreeSet<String>,witnesses:Vec<Value>,topic_matches:Vec<usize>}
+#[derive(Clone)]struct Paragraph{begin:usize,end:usize,heading:Option<(String,usize,usize)>,role_phrases:BTreeSet<String>,witnesses:Vec<Value>,topic_matches:Vec<usize>,semantic_topic_witnesses:Vec<Value>}
 fn paragraphs(text:&str)->Vec<Paragraph>{
  let mut rows=Vec::new();let mut at=0;let mut pending=None;let mut heading=None::<(String,usize,usize)>;
  let emit=|rows:&mut Vec<Paragraph>,start:usize,end:usize,heading:&Option<(String,usize,usize)>|{
    let raw=&text[start..end];let trimmed=raw.trim();if trimmed.is_empty(){return;}
    let a=start+raw.find(trimmed).unwrap_or(0);let b=a+trimmed.len();
-   rows.push(Paragraph{begin:a,end:b,heading:heading.clone(),role_phrases:BTreeSet::new(),witnesses:vec![],topic_matches:vec![]});
+   rows.push(Paragraph{begin:a,end:b,heading:heading.clone(),role_phrases:BTreeSet::new(),witnesses:vec![],topic_matches:vec![],semantic_topic_witnesses:vec![]});
  };
  for line in text.split_inclusive('\n'){
   let page=line.trim();
@@ -88,6 +89,13 @@ fn derive(s:&Interaction,request:&Value,docs:&[(&str,&str,String,&str)],grant:&V
  if work<required{return Ok(json!({"state":"suspended","minimumWork":required}));}work-=required;
  let mut proof_extent=0u64;let mut discourse=Vec::<Vec<Paragraph>>::new();for (_,_,_,text) in docs{if c.load(Ordering::Acquire){return Err("E_CANCELLED: native source document composition".into());}discourse.push(paragraphs(text));}
  let source_index=docs.iter().enumerate().map(|(i,d)|(d.0,i)).collect::<BTreeMap<_,_>>();
+ // Semantic role relevance, including acquired cross-language concepts,
+ // extends literal topic matching without making a source claim true.
+ let mandatory_copy=source_extent.saturating_add(discourse.iter().map(|rows|rows.len()as u64*64).sum::<u64>());
+ let available_semantic_work=work.saturating_sub(mandatory_copy);
+ let mut matcher=if topics.is_empty()||available_semantic_work==0{None}else{match super::super::source_native_goal_role_relevance::Matcher::acquire_scoped(&s.text,request["actualResponseLanguage"].as_str(),memory/2,available_semantic_work/3,c){
+  Ok(v)=>v,Err(e)if e.starts_with("E_RESOURCE")||e.starts_with("E_UNSUPPORTED")=>None,Err(e)=>return Err(e)
+ }};
  // Reopen actual scoped source relations, preserving every attached
  // participant name and original clause span. They can support selection
  // and organization, not an assertion that the source claim is true.
@@ -105,11 +113,24 @@ fn derive(s:&Interaction,request:&Value,docs:&[(&str,&str,String,&str)],grant:&V
     }
   }
   proof_extent=proof_extent.saturating_add(super::json_wire_extent(&pin).saturating_mul(8));if proof_extent.saturating_add(source_extent.saturating_mul(12))>memory{return Err(format!("E_RESOURCE: native source document relation witness memory needs {} bytes",proof_extent.saturating_add(source_extent.saturating_mul(12))));}
+  if let Some(matcher)=matcher.as_mut(){
+   match matcher.attributed_clause(body,c){
+    Ok(Some(matches))=>for witness in matches["actualOriginalRoleMeaningCandidates"].as_array().into_iter().flatten(){
+     if witness["unambiguousOriginalLexicalConceptAgreement"]!=true||witness["actualMatchedOriginalSourceRoleAlternatives"].as_array().is_none_or(|v|v.len()!=1){continue;}
+     if let Some(i)=topics.iter().position(|topic|topic["actualOriginalSpan"]==witness["actualOriginalGoalRoleSpan"]){
+      let mapped=json!({"actualOriginalTopicOrdinal":i,"actualOriginalSourceClauseWitness":pin,"actualOriginalAcquiredTopicConceptWitness":witness,"actualSameParticipantIdentityNotEstablished":true});
+      let bytes=super::json_wire_extent(&mapped).saturating_mul(8);if proof_extent.saturating_add(bytes).saturating_add(source_extent.saturating_mul(12))>memory{continue;}
+      proof_extent=proof_extent.saturating_add(bytes);if !row.topic_matches.contains(&i){row.topic_matches.push(i);}row.semantic_topic_witnesses.push(mapped);
+     }
+    },Ok(None)=>{},Err(e)if e.starts_with("E_RESOURCE")||e.starts_with("E_UNSUPPORTED")=>{},Err(e)=>return Err(e),
+   }
+  }
   row.witnesses.push(pin);
  }
+ work=work.saturating_sub(matcher.as_ref().map_or(0,|m|m.used()));
  let mut selected=Vec::new();let mut unresolved=Vec::new();let mut role_coverage=BTreeSet::<usize>::new();let mut source_inventory=Vec::new();let mut linked_roles=vec![BTreeSet::<String>::new();docs.len()];
  for (i,rows) in discourse.iter_mut().enumerate(){for row in rows{
-   let norm=normalized(&docs[i].3[row.begin..row.end]);row.topic_matches=terms.iter().enumerate().filter(|(_,term)|contains_term(&norm,term)).map(|(j,_)|j).collect();
+   let norm=normalized(&docs[i].3[row.begin..row.end]);row.topic_matches.extend(terms.iter().enumerate().filter(|(_,term)|contains_term(&norm,term)).map(|(j,_)|j));row.topic_matches.sort_unstable();row.topic_matches.dedup();
    if topics.is_empty()||!row.topic_matches.is_empty(){role_coverage.extend(row.topic_matches.iter().copied());linked_roles[i].extend(row.role_phrases.iter().cloned());}
  }}
  let source_title=discourse.iter().flatten().find_map(|p|p.heading.as_ref().map(|(title,_,_)|title.clone()));
@@ -135,33 +156,59 @@ fn derive(s:&Interaction,request:&Value,docs:&[(&str,&str,String,&str)],grant:&V
        let reference=format!("[S{}:{}]",i+1,j+1);let block_index=blocks.len();
        blocks.push(block("quote",format!("{reference} {raw}")));
        selected.push(json!({"actualOriginalSourceRoot":root,"actualOriginalSourceSha256":hash,"actualOriginalSourceScopeDigest":scope,"actualOriginalByteSpan":[p.begin,p.end],"actualOriginalTextSha256":sha(raw),"actualDocumentBlockIndex":block_index,"actualCitation":reference,
-       "actualOriginalHeading":p.heading.as_ref().map(|(title,a,b)|json!({"actualOriginalTitle":title,"actualOriginalHeadingByteSpan":[a,b],"actualDocumentHeadingBlockIndex":heading_index})),"actualDirectRequestedRoleMatch":direct,"actualLinkedSourceRolePhrase":role_link,"actualParticipantIdentityEstablished":false,"actualExactNativeClauseWitnesses":p.witnesses,"sourceTruthIndependentlyEstablished":false}));
+       "actualOriginalHeading":p.heading.as_ref().map(|(title,a,b)|json!({"actualOriginalTitle":title,"actualOriginalHeadingByteSpan":[a,b],"actualDocumentHeadingBlockIndex":heading_index})),"actualDirectRequestedRoleMatch":direct,"actualLinkedSourceRolePhrase":role_link,"actualParticipantIdentityEstablished":false,"actualExactNativeClauseWitnesses":p.witnesses,"actualOriginalSemanticTopicRelevanceWitnesses":p.semantic_topic_witnesses,"sourceTruthIndependentlyEstablished":false}));
     }
     source_inventory.push(json!({"actualOriginalSourceRoot":root,"actualOriginalSourceSha256":hash,"actualOriginalSourceScopeDigest":scope,"actualOriginalParagraphCount":rows.len(),"actualSelectedParagraphCount":selected.len()-start,"actualOriginalSourceNotCompletelyReproduced":selected.len()-start<rows.len()}));
  }
  for (i,r) in topics.iter().enumerate(){if !role_coverage.contains(&i){unresolved.push(r.clone());}}
+ let language=request["actualResponseLanguage"].as_str().unwrap_or("en");
+ let synthesis=meaning::compose(s,&selected,&mut blocks,language,grant,work,c)?;
  let title=match request["actualResponseLanguage"].as_str(){Some("fr")=>"Sources et portée",Some("de")=>"Quellen und Umfang",Some("ja")=>"原資料と範囲",_=>"Sources and scope"};blocks.push(heading(1,title));
  for (i,row) in source_inventory.iter().enumerate(){blocks.push(block("paragraph",format!("S{} · {} · SHA-256 {}",i+1,row["actualOriginalSourceRoot"].as_str().unwrap_or(""),row["actualOriginalSourceSha256"].as_str().unwrap_or(""))));}
  if !unresolved.is_empty(){let label=match request["actualResponseLanguage"].as_str(){Some("fr")=>"Éléments demandés non établis par les sources",Some("de")=>"Nicht belegte angeforderte Inhalte",Some("ja")=>"原資料で確認できない要求内容",_=>"Requested content not established in the selected material"};blocks.push(heading(2,label));for role in &unresolved{blocks.push(block("paragraph",role["actualOriginalTopicText"].as_str().unwrap_or("").to_owned()));}}
  let body=json!({"schema":PLAN,"originalSource":s.source,"originalObjectiveSha256":sha(&s.text),"originalSourceInventoryDigest":identity(s,docs)?,"originalRequest":request,"actualOriginalSourceInventory":source_inventory,"actualSelectedOriginalPassages":selected,
- "actualUnresolvedRequestedContentRoles":unresolved,"document":{"schema":"asterion.document/1","blocks":blocks},"actualDocumentSectionsDerivedFromOriginalMaterial":true,"actualOriginalContentNotInvented":true,
+ "actualUnresolvedRequestedContentRoles":unresolved,"actualOriginalSourceSemanticFindings":synthesis,"document":{"schema":"asterion.document/1","blocks":blocks},"actualDocumentSectionsDerivedFromOriginalMaterial":true,"actualOriginalContentNotInvented":true,
  "independentProfessionalQualityEstablished":false,"actualOriginalObjectiveFulfillmentEstablished":false,"publicationAuthorized":false,"externalEffectsAuthorized":false});
  Ok(json!({"state":"planned","body":body,"digest":digest("control.source-document-authoring-plan",&body)?}))
 }
 fn validate(s:&Interaction,record:&Value,docs:&[(&str,&str,String,&str)])->Result<bool,String>{
  let b=&record["body"];if b["schema"]!=PLAN||b["originalSource"]!=s.source||b["originalObjectiveSha256"]!=sha(&s.text)||b["originalSourceInventoryDigest"]!=identity(s,docs)?||record["digest"]!=digest("control.source-document-authoring-plan",b)?||b["externalEffectsAuthorized"]!=false{return Ok(false);}
  let source=docs.iter().map(|r|(r.0,r)).collect::<BTreeMap<_,_>>();let Some(blocks)=b["document"]["blocks"].as_array()else{return Ok(false);};
+ let facts=s.knowledge.bases.iter().map(|f|(f.id.as_str(),f)).collect::<BTreeMap<_,_>>();let topics=b["originalRequest"]["actualCandidateContentRoles"].as_array().map(Vec::as_slice).unwrap_or(&[]);
  for row in b["actualSelectedOriginalPassages"].as_array().into_iter().flatten(){
     let Some(doc)=row["actualOriginalSourceRoot"].as_str().and_then(|v|source.get(v).copied())else{return Ok(false);};
     let Some((a,z))=bounds(doc.3,&row["actualOriginalByteSpan"])else{return Ok(false);};let text=&doc.3[a..z];
     let Some(block)=row["actualDocumentBlockIndex"].as_u64().and_then(|v|usize::try_from(v).ok()).and_then(|v|blocks.get(v))else{return Ok(false);};
     if row["actualOriginalSourceSha256"]!=doc.1||row["actualOriginalSourceScopeDigest"]!=doc.2||row["actualOriginalTextSha256"]!=sha(text)||block["kind"]!="quote"||block["text"]!=format!("{} {text}",row["actualCitation"].as_str().unwrap_or("")){return Ok(false);}
+    for mapping in row["actualOriginalSemanticTopicRelevanceWitnesses"].as_array().into_iter().flatten(){
+        let pin=&mapping["actualOriginalSourceClauseWitness"];let lexical=&mapping["actualOriginalAcquiredTopicConceptWitness"];
+        let Some(topic)=mapping["actualOriginalTopicOrdinal"].as_u64().and_then(|v|usize::try_from(v).ok()).and_then(|i|topics.get(i))else{return Ok(false);};
+        let Some(fact)=pin["actualOriginalFactId"].as_str().and_then(|id|facts.get(id).copied())else{return Ok(false);};
+        if !fact.valid.contains(s.time)||s.evidence.exact_attributed_document_clause(fact)?.as_ref()!=Some(pin)||
+            !row["actualExactNativeClauseWitnesses"].as_array().is_some_and(|v|v.contains(pin))||
+            pin["actualSourceRoot"]!=doc.0||pin["actualOriginalDocumentSha256"]!=doc.1||
+            !bounds(doc.3,&pin["actualOriginalDocumentClauseSpan"]).is_some_and(|(x,y)|a<=x&&y<=z)||
+            lexical["actualOriginalGoalRoleSpan"]!=topic["actualOriginalSpan"]||
+            bounds(&s.text,&topic["actualOriginalSpan"]).and_then(|(x,y)|s.text.get(x..y))!=lexical["exactOriginalGoalRoleText"].as_str()||
+            lexical["unambiguousOriginalLexicalConceptAgreement"]!=true||
+            lexical["actualOriginalSharedConceptWitnesses"].as_array().is_none_or(|v|v.len()!=1)||
+            mapping["actualSameParticipantIdentityNotEstablished"]!=true{return Ok(false);}
+        let Some(body)=fact.atom.arguments.get(1)else{return Ok(false);};
+        let Some([role])=lexical["actualMatchedOriginalSourceRoleAlternatives"].as_array().map(Vec::as_slice)else{return Ok(false);};
+        let term=normalized(lexical["actualOriginalServiceFieldLabelTerm"].as_str().unwrap_or(""));
+        if !contains_term(&normalized(role["actualOriginalSourceRoleText"].as_str().unwrap_or("")),&term){return Ok(false);}
+        let exact_role=if role["actualOriginalSourceStructuralRole"]=="predicate"{
+            role["actualOriginalSourceRoleSpan"]==body["actualOriginalPredicateSpan"]&&role["actualOriginalSourceRoleText"]==body["actualOriginalPredicateSurface"]
+        }else{body["actualOriginalRoleWitnesses"].as_array().into_iter().flatten().any(|r|r["role"]==role["actualOriginalSourceStructuralRole"]&&r["actualOriginalRoleHeadSpan"]==role["actualOriginalSourceRoleSpan"]&&r["actualOriginalRolePhrase"]==role["actualOriginalSourceRoleText"])};
+        if !exact_role{return Ok(false);}
+    }
     if let Some(h)=row.get("actualOriginalHeading").filter(|v|v.is_object()){
         let Some((a,z))=bounds(doc.3,&h["actualOriginalHeadingByteSpan"])else{return Ok(false);};let title=&doc.3[a..z];
         let Some(block)=h["actualDocumentHeadingBlockIndex"].as_u64().and_then(|v|usize::try_from(v).ok()).and_then(|v|blocks.get(v))else{return Ok(false);};
         if h["actualOriginalTitle"]!=title||block["kind"]!="heading"||block["text"]!=title{return Ok(false);}
     }
  }
+ if !meaning::validate(s,b["actualSelectedOriginalPassages"].as_array().map(Vec::as_slice).unwrap_or(&[]),blocks,b["originalRequest"]["actualResponseLanguage"].as_str().unwrap_or("en"),&b["actualOriginalSourceSemanticFindings"])?{return Ok(false);}
  Ok(true)
 }
 fn markdown(blocks:&[Value])->String{
@@ -176,6 +223,7 @@ pub(super) fn attempt(s:&mut Interaction,grant:&Value,c:&AtomicBool)->Result<boo
  let resuming=s.phase=="integration-document-report"&&s.answers["actualSourceDocumentAuthoringIntent"].is_object();
  if !resuming&&(s.phase=="integration-document-report"||!s.evidence.has_original_document_scope()){return Ok(false);}
  let original=if resuming{s.answers["actualSourceDocumentAuthoringIntent"].clone()}else{let Some(v)=intent(s,grant,c)?else{return Ok(false);};v};
+ if let Some(language)=original["actualResponseLanguage"].as_str().filter(|v|matches!(*v,"en"|"fr"|"de"|"ja")){s.language=language.to_owned();}
  let docs=s.evidence.explanatory_prose_document_refs()?;if docs.is_empty(){if resuming{return Err("E_SOURCE: selected original document material no longer present".into());}return Ok(false);}
  let plan=if resuming&&s.pending.as_ref().is_some_and(|v|v["body"]["schema"]==PLAN){s.pending.as_ref().unwrap().clone()}else{derive(s,&original,&docs,grant,c)?};
  if plan["state"]=="suspended"{
@@ -214,11 +262,13 @@ pub(super) fn attempt(s:&mut Interaction,grant:&Value,c:&AtomicBool)->Result<boo
  "generatedArtifacts":artifacts,
  "actualCompleteOriginalObjectiveFulfillmentEstablished":false,"independentProfessionalQualityEstablished":false,"publicationAuthorized":false,"externalEffectsAuthorized":false});
  let count=plan["body"]["actualSelectedOriginalPassages"].as_array().map_or(0,Vec::len);let missing=plan["body"]["actualUnresolvedRequestedContentRoles"].as_array().map_or(0,Vec::len);
+ let findings=plan["body"]["actualOriginalSourceSemanticFindings"]["rows"].as_array().map_or(0,Vec::len);
  let language=original["actualResponseLanguage"].as_str().unwrap_or("en").to_owned();
  let mut response=match language.as_str(){ "fr"=>format!("J’ai créé un document Word modifiable et une version Markdown à partir de {count} passages originaux cités. {missing} rôles de contenu restent non établis. Le document reste un brouillon non publié."),
  "de"=>format!("Ein bearbeitbarer Word-Entwurf und eine Markdown-Version enthalten {count} zitierte Originalabschnitte. {missing} Inhaltsrollen sind nicht belegt. Der Entwurf wurde nicht veröffentlicht."),
  "ja"=>format!("原資料の{count}箇所を引用した編集可能なWord文書とMarkdown文書を作成しました。未確認の内容範囲は{missing}件です。公開していません。"),
  _=>format!("I created an editable Word draft and Markdown version from {count} cited original passages. {missing} requested content roles remain unestablished. The draft has not been published.")};
+ if findings>0{response.push_str(&match language.as_str(){"fr"=>format!(" La synthèse contient aussi {findings} affirmations reformulées et attribuées à leurs sources."),"de"=>format!(" Hinzu kommen {findings} umformulierte, den Originalquellen zugeordnete Aussagen."),"ja"=>format!(" 原資料に帰属する{findings}件の要点も含まれます。"),_=>format!(" It also contains {findings} reformulated, source-attributed findings.")});}
  if !formats.is_empty(){let names=formats.iter().map(|v|if v=="xlsx"{"XLSX"}else{"PPTX"}).collect::<Vec<_>>().join(", ");response.push_str(&match language.as_str(){"fr"=>format!(" Versions modifiables créées : {names}. La mise en page n’a pas été inspectée."),"de"=>format!(" Bearbeitbare Ausgabeformate erstellt: {names}. Das Layout wurde nicht geprüft."),"ja"=>format!(" 編集可能な形式 {names} も作成しました。レイアウトは検査していません。"),_=>format!(" I also created editable {names} output from the exact selected material. I haven't inspected the rendered layout.")});}
  s.language=language;s.meaning=json!({"act":"construct-original-native-document","composition":"original-source-document-composition/1","utteranceSource":s.source,"actualOriginalAuthoringIntent":original,"operandSources":docs.iter().map(|r|r.0).collect::<Vec<_>>(),"externalEffectsAuthorized":false});
  s.answers=json!({"status":"original-native-document-created","candidate":candidate,"actualOriginalObjectiveFulfillmentEstablished":false,"publicationAuthorized":false,"externalEffectsAuthorized":false});

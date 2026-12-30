@@ -1456,8 +1456,9 @@ pub(super) fn conversational_gap(s:&mut Interaction){
 }
 
 mod scenario_reasoning;
+mod world_comparison_surface;
 pub(super) fn scenario_first(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<bool,String>{scenario_reasoning::begin(s,grant,cancel)}
-pub(super) fn scenario_complete(s:&mut Interaction,result:&Value)->Option<String>{scenario_reasoning::complete(s,result)}
+pub(super) fn scenario_complete(s:&mut Interaction,result:&Value,canonical:&Value,grant:&Value,cancel:&AtomicBool)->Result<Option<String>,String>{scenario_reasoning::complete(s,result,canonical,grant,cancel)}
 
 mod pattern_discovery;
 pub(super) fn pattern_first(s:&mut Interaction)->Result<bool,String>{pattern_discovery::begin(s)}
