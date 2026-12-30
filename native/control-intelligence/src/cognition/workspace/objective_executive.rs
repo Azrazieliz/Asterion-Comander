@@ -19,6 +19,7 @@ pub(super) struct Executive{
     #[serde(default)] attempts:Vec<Value>,
     #[serde(default)] source_tried:BTreeSet<String>,
     #[serde(default)] source_mechanism_work:BTreeMap<String,Value>,
+    #[serde(default)] source_deferrals:BTreeMap<String,Value>,
     #[serde(default)] read_alternative_active:bool,
     #[serde(default)] source_alternative_contributions:Vec<Value>,
     #[serde(default)] source_gap_signatures:BTreeSet<String>,
@@ -60,7 +61,7 @@ impl Executive{
             terminal_observed,terminal_content_observers_ran,independent_scope_attempted,deferred_source_scopes,active_scope,ordinary_reconsideration_attempted);
         for rows in [&self.source_segments,&self.attempts,&self.source_alternative_contributions,&self.contributions]{bytes=bytes.saturating_add(super::json_rows_wire_extent(rows));}
         for v in [&self.common_parse_result,&self.common_source_parse_checkpoint,&self.original_contribution]{bytes=bytes.saturating_add(v.as_ref().map(super::json_wire_extent).unwrap_or(4));}
-        for (key,value) in &self.source_mechanism_work{bytes=bytes.saturating_add(super::serialized_extent(key)?).saturating_add(super::json_wire_extent(value)).saturating_add(2);}
+        for entries in [&self.source_mechanism_work,&self.source_deferrals]{for (key,value) in entries{bytes=bytes.saturating_add(super::serialized_extent(key)?).saturating_add(super::json_wire_extent(value)).saturating_add(2);}}
         bytes=bytes.saturating_add(2);
         for o in &self.obligations{
             // Exact small scalar fields plus JSON meaning and a conservative
@@ -75,7 +76,7 @@ impl Executive{
     }
     fn new(s:&Interaction)->Result<Self,String>{
         let text=s.compound["originalText"].as_str().unwrap_or(&s.text);let offset=s.compound["originalOffset"].as_u64().unwrap_or(s.source_text_origin_offset);let span=[0,text.len()];let root=obligation(&s.source,text,span,"whole-objective",true,Value::Null)?;
-        Ok(Self{original_source:s.source.clone(),original_text:text.to_owned(),original_text_sha256:sha(text),original_offset:offset,original_language:s.language.clone(),structural_contract_digest:None,obligations:vec![root],source_segments:vec![],selected_mechanism:None,attempts:vec![],source_tried:BTreeSet::new(),source_mechanism_work:BTreeMap::new(),read_alternative_active:false,source_alternative_contributions:vec![],source_gap_signatures:BTreeSet::new(),common_parse_result:None,common_source_parse_attempted:false,common_source_parse_checkpoint:None,common_parse_started:false,common_parse_finished:false,terminal_observed:false,terminal_content_observers_ran:false,independent_scope_attempted:false,deferred_source_scopes:vec![],active_scope:None,contributions:vec![],original_contribution:None,ordinary_reconsideration_attempted:false})
+        Ok(Self{original_source:s.source.clone(),original_text:text.to_owned(),original_text_sha256:sha(text),original_offset:offset,original_language:s.language.clone(),structural_contract_digest:None,obligations:vec![root],source_segments:vec![],selected_mechanism:None,attempts:vec![],source_tried:BTreeSet::new(),source_mechanism_work:BTreeMap::new(),source_deferrals:BTreeMap::new(),read_alternative_active:false,source_alternative_contributions:vec![],source_gap_signatures:BTreeSet::new(),common_parse_result:None,common_source_parse_attempted:false,common_source_parse_checkpoint:None,common_parse_started:false,common_parse_finished:false,terminal_observed:false,terminal_content_observers_ran:false,independent_scope_attempted:false,deferred_source_scopes:vec![],active_scope:None,contributions:vec![],original_contribution:None,ordinary_reconsideration_attempted:false})
     }
     fn valid(&self,s:&Interaction)->bool{
         self.original_source==s.source&&sha(&self.original_text)==self.original_text_sha256&&self.obligations.iter().all(|o|self.original_text.get(o.original_span[0]..o.original_span[1]).is_some_and(|v|sha(v)==o.original_clause_sha256))&&
@@ -1134,7 +1135,7 @@ fn load_next(s:&mut Interaction)->Result<bool,String>{
     let e=s.executive.as_mut().ok_or("E_STATE: missing native objective continuation")?;
     if e.deferred_source_scopes.is_empty(){return Ok(false);}
     let [a,b]=e.deferred_source_scopes.remove(0);let text=e.original_text.get(a..b).ok_or("E_INTEGRITY: exact unresolved original scope")?.to_owned();
-    e.active_scope=Some([a,b]);e.selected_mechanism=None;e.source_tried.clear();e.source_mechanism_work.clear();e.read_alternative_active=false;e.source_gap_signatures.clear();e.source_alternative_contributions.clear();e.common_parse_result=None;e.common_source_parse_attempted=false;e.common_source_parse_checkpoint=None;e.common_parse_started=false;e.common_parse_finished=false;s.text=text;s.source_text_origin_offset=e.original_offset.checked_add(a as u64).ok_or("E_LIMIT: original source span")?;
+    e.active_scope=Some([a,b]);e.selected_mechanism=None;e.source_tried.clear();e.source_mechanism_work.clear();e.source_deferrals.clear();e.read_alternative_active=false;e.source_gap_signatures.clear();e.source_alternative_contributions.clear();e.common_parse_result=None;e.common_source_parse_attempted=false;e.common_source_parse_checkpoint=None;e.common_parse_started=false;e.common_parse_finished=false;s.text=text;s.source_text_origin_offset=e.original_offset.checked_add(a as u64).ok_or("E_LIMIT: original source span")?;
     s.language=e.original_language.clone();s.meaning=Value::Null;s.interpretations=Value::Null;s.answers=Value::Null;s.responses.clear();s.response_meanings.clear();s.response_index=0;s.pending=None;s.plan=Value::Null;s.capability_plans=Value::Null;s.blocker=Value::Null;s.phase="parse-native".into();s.image_projection=None;s.document_semantic_cursor=None;s.document_query_proof=None;s.document_preliminary_scope_attempted=false;
     Ok(true)
 }
@@ -1347,11 +1348,17 @@ pub(super) fn common_source_parse_meaning(s:&Interaction)->Option<&Value>{
 pub(super) fn take_common_parse(s:&mut Interaction)->Option<Value>{s.executive.as_mut()?.common_parse_result.take()}
 pub(super) fn finish_common_parse(s:&mut Interaction){if let Some(e)=s.executive.as_mut(){e.common_parse_started=false;e.common_parse_finished=true;}}
 
-pub(super) fn invalidate_proofs(s:&mut Interaction){if let Some(e)=s.executive.as_mut(){for o in &mut e.obligations{o.state="unresolved".into();o.evidence_digests.clear();o.surface_state="pending".into();}e.terminal_observed=false;e.terminal_content_observers_ran=false;e.common_parse_result=None;e.common_source_parse_attempted=false;e.common_source_parse_checkpoint=None;e.common_parse_finished=false;e.common_parse_started=false;e.attempts.clear();e.source_tried.clear();e.source_mechanism_work.clear();e.read_alternative_active=false;e.source_gap_signatures.clear();e.source_alternative_contributions.clear();e.selected_mechanism=None;let had_subwork=e.active_scope.is_some()||e.original_contribution.is_some();e.original_contribution=None;e.contributions.clear();e.independent_scope_attempted=false;e.ordinary_reconsideration_attempted=false;e.deferred_source_scopes.clear();if e.active_scope.take().is_some(){s.text=e.original_text.clone();s.source_text_origin_offset=e.original_offset;s.language=e.original_language.clone();}if had_subwork{s.meaning=Value::Null;s.interpretations=Value::Null;s.pending=None;s.phase="parse-native".into();}}}
+pub(super) fn invalidate_proofs(s:&mut Interaction){if let Some(e)=s.executive.as_mut(){for o in &mut e.obligations{o.state="unresolved".into();o.evidence_digests.clear();o.surface_state="pending".into();}e.terminal_observed=false;e.terminal_content_observers_ran=false;e.common_parse_result=None;e.common_source_parse_attempted=false;e.common_source_parse_checkpoint=None;e.common_parse_finished=false;e.common_parse_started=false;e.attempts.clear();e.source_tried.clear();e.source_mechanism_work.clear();e.source_deferrals.clear();e.read_alternative_active=false;e.source_gap_signatures.clear();e.source_alternative_contributions.clear();e.selected_mechanism=None;let had_subwork=e.active_scope.is_some()||e.original_contribution.is_some();e.original_contribution=None;e.contributions.clear();e.independent_scope_attempted=false;e.ordinary_reconsideration_attempted=false;e.deferred_source_scopes.clear();if e.active_scope.take().is_some(){s.text=e.original_text.clone();s.source_text_origin_offset=e.original_offset;s.language=e.original_language.clone();}if had_subwork{s.meaning=Value::Null;s.interpretations=Value::Null;s.pending=None;s.phase="parse-native".into();}}}
 
 pub(super) fn source_work<'a>(s:&'a Interaction,identity:&str)->Option<&'a Value>{s.executive.as_ref()?.source_mechanism_work.get(identity)}
 pub(super) fn retain_source_work(s:&mut Interaction,identity:&str,work:Option<Value>){if let Some(e)=s.executive.as_mut(){if let Some(work)=work{e.source_mechanism_work.insert(identity.into(),work);}else{e.source_mechanism_work.remove(identity);}}}
 pub(super) fn source_tried(s:&Interaction,identity:&str)->bool{s.executive.as_ref().is_some_and(|e|e.source_tried.contains(identity))}
+/// A resource refusal is neither failed competence nor a completed source
+/// search. Retain the exact blocked computation separately from scored attempts.
+pub(super) fn source_deferral<'a>(s:&'a Interaction,identity:&str)->Option<&'a Value>{s.executive.as_ref()?.source_deferrals.get(identity)}
+pub(super) fn retain_source_deferral(s:&mut Interaction,identity:&str,record:Option<Value>){
+ if let Some(e)=s.executive.as_mut(){if let Some(row)=record{e.source_deferrals.insert(identity.into(),row);}else{e.source_deferrals.remove(identity);}}
+}
 /// Keep actual source-mechanism execution cost attributed across grants,
 /// and qualify each local original objective separately. The last selected
 /// contributor must never inherit the successes of all earlier scopes.
@@ -1427,7 +1434,12 @@ fn consider_source_alternative(s:&mut Interaction,grant:&Value,candidate_proof:b
     if e.active_scope.is_none()&&!question_scopes(e).is_empty(){return Ok(false);}
     let gaps=e.obligations.iter().filter(|o|o.required&&o.state!="fulfilled").map(|o|json!([o.id,o.state,o.evidence_digests])).collect::<Vec<_>>();
     if gaps.is_empty(){return Ok(false);}
-    let signature=digest("control.original-source-obligation-gap",&json!([e.active_scope,gaps,s.meaning["act"],s.meaning["atoms"],s.answers["status"],s.answers["actualOriginalSourceObligationOutcomeLedger"]]))?;
+    // The gap and the computation frontier are distinct. Two different
+    // mechanisms can expose the same gap without exhausting other applicable
+    // mechanisms. Only an unchanged gap AND unchanged attempt frontier closes
+    // this particular reconsideration; each source mechanism remains finite.
+    if let Some(id)=e.selected_mechanism.clone().filter(|id|super::source_agenda::is_mechanism(id)){e.source_tried.insert(id);}
+    let signature=digest("control.original-source-obligation-gap",&json!([e.active_scope,gaps,e.source_tried,s.meaning["act"],s.meaning["atoms"],s.answers["status"],s.answers["actualOriginalSourceObligationOutcomeLedger"]]))?;
     if e.source_gap_signatures.contains(&signature){return Ok(false);}
     // Preserve the actual candidate under the current physical grant. If
     // this large evidence already exhausts the quantum, expose the partial
@@ -1441,7 +1453,13 @@ fn consider_source_alternative(s:&mut Interaction,grant:&Value,candidate_proof:b
     // hypothesis. Later source mechanisms may extend or refute it; no
     // owner meaning, constraints or known reference is discarded.
     if read_alternative&&compound::is_read_only(&prior["meaning"]){s.meaning=prior["meaning"].clone();s.interpretations=prior["interpretations"].clone();}
-    let e=s.executive.as_mut().unwrap();e.source_alternative_contributions.push(prior);e.read_alternative_active=read_alternative;e.selected_mechanism=None;
+    let e=s.executive.as_mut().unwrap();
+    // Identical evidence and meanings remain one contribution, while the
+    // independent attempt receipts identify every tried mechanism.
+    if !e.source_alternative_contributions.iter().any(|old|old["meaning"]==prior["meaning"]&&old["answers"]==prior["answers"]&&old["responses"]==prior["responses"]&&old["actualLocalProofComplete"]==prior["actualLocalProofComplete"]&&old["sourceKnowledgeRevision"]==prior["sourceKnowledgeRevision"]){
+        e.source_alternative_contributions.push(prior);
+    }
+    e.read_alternative_active=read_alternative;e.selected_mechanism=None;
     s.phase="parse-native".into();s.pending=None;s.blocker=Value::Null;s.response_meanings.clear();s.response_index=0;
     Ok(true)
 }

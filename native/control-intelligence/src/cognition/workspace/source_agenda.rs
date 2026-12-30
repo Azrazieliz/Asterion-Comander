@@ -213,41 +213,119 @@ fn preference(s:&Interaction,m:&Mechanism,features:&BTreeSet<String>,cold_tier:u
     let base=(1.-global_weight)*prior+global_weight*global;
     if weight>0.{(1.-strongest)*base+strongest*(matched/weight)}else{base}
 }
+pub(super) fn is_mechanism(id:&str)->bool{mechanisms().iter().any(|m|m.identity==id)}
 pub(super) fn remaining(s:&Interaction)->bool{
     let current=Current::from(s);mechanisms().iter().any(|m|current.admits(m.need)&&!objective_executive::source_tried(s,m.identity))
 }
+fn cursor_pin(s:&Interaction,id:&str)->Result<Option<String>,String>{
+    objective_executive::source_work(s,id).map(|p|digest("control.source-agenda-renewable-cursor",p)).transpose()
+}
+fn deferral_pin(s:&Interaction,id:&str)->Result<String,String>{
+    // Exact current owner scope, source inventory and interpretation. Source
+    // additions/retractions also clear the executive's retained proof frontier.
+    // A changed retained cursor reopens the mechanism, never a stale refusal.
+    let roots=s.evidence.roots().collect::<BTreeSet<_>>();
+    digest("control.source-agenda-deferred-input",&json!([id,s.source,s.source_text_origin_offset,
+        asterion_store::persistence::hash(s.text.as_bytes()),s.knowledge.revision,roots,s.meaning,cursor_pin(s,id)?]))
+}
+fn physical_blocker(v:&Value)->bool{
+    matches!(v["kind"].as_str(),Some("memory"|"memory-grant"|"resource"|"renewable-work-grant"|"primitive-grant"))
+}
+fn blocked_for_grant(record:&Value,current:&str,work:u64,memory:u64)->bool{
+    if record["schema"]!="asterion.control.source-agenda-physical-deferral/1"||record["exactDeferredInput"]!=current{return false;}
+    if record["minimumWork"].as_u64().is_some_and(|v|work<v)||record["minimumMemoryBytes"].as_u64().is_some_and(|v|memory<v){return true;}
+    record["requiresExpandedGrant"]==true&&work<=record["attemptWorkGrant"].as_u64().unwrap_or(0)&&memory<=record["attemptMemoryGrant"].as_u64().unwrap_or(0)
+}
+fn retain_deferral(s:&mut Interaction,id:&str,grant:&Value,before_cursor:Option<String>,before_work:u64)->Result<Value,String>{
+    let after=cursor_pin(s,id)?;
+    let memory=grant["memoryBytes"].as_u64().unwrap_or(64<<20);
+    let work=grant["work"].as_u64().unwrap_or(0);
+    let diagnostic=s.blocker.clone();
+    let minimum_work=diagnostic["minimumWork"].as_u64();
+    let minimum_memory=diagnostic["minimumMemoryBytes"].as_u64();
+    // An actual renewable checkpoint may consume a new equal-sized slice.
+    // A mechanism that has no changed continuation cannot justify repeating
+    // its same resource refusal on the same input and grant.
+    let resumable=after.is_some()&&after!=before_cursor&&s.total_work>before_work;
+    let record=json!({"schema":"asterion.control.source-agenda-physical-deferral/1","exactDeferredInput":deferral_pin(s,id)?,
+        "mechanism":id,"attemptWorkGrant":work,"attemptMemoryGrant":memory,
+        "minimumWork":minimum_work,"minimumMemoryBytes":minimum_memory,"requiresExpandedGrant":!resumable,
+        "actualRenewableCursorAdvanced":resumable,"actualResourceRefusalNotCompetenceFailure":true,
+        "diagnostic":diagnostic});
+    objective_executive::retain_source_deferral(s,id,Some(record.clone()));Ok(record)
+}
 /// One agenda survives renewable physical grants and current source scope.
-/// Every tried mechanism is recorded exactly once. No unrelated source is
-/// acquired, and a successful local producer supplies a contribution to
-/// the existing objective fulfillment process, not final authorization.
+/// A resource-limited mechanism retains its exact cursor and may yield to
+/// a different admitted computation. No repeated identical resource refusal
+/// receives a failure score or monopolizes the whole objective.
 pub(super) fn run(s:&mut Interaction,grant:&Value,c:&AtomicBool)->Result<bool,String>{
     if s.pending.is_some(){return Ok(false);}
     let start=s.total_work;super::objective_executive::prepare_common_source_parse(s,grant,c)?;
     let current=Current::from(s);let features=shape_features(s,&current);let mut candidates=mechanisms().into_iter().filter(|m|current.admits(m.need)&&!objective_executive::source_tried(s,m.identity)).collect::<Vec<_>>();
     let tier=|m:&Mechanism|m.priority+if current.document&&!current.visual&&!(current.structured_document&&m.identity=="original-visual-objective-proof")&&matches!(m.need,EvidenceNeed::VisualOrRetained|EvidenceNeed::VisualOrRetainedReadLive){2}else{0};
-    // Exact prerequisite admission above is still mandatory. Once admitted,
-    // no permanent specialist priority overrides the learned native choice.
     let ranks=candidates.iter().map(|m|(m.identity,preference(s,m,&features,tier(m)))).collect::<BTreeMap<_,_>>();
     candidates.sort_by(|a,b|ranks[b.identity].total_cmp(&ranks[a.identity]).then_with(||tier(a).cmp(&tier(b))));
     if candidates.is_empty(){return Ok(s.total_work>start);}
     let deps=super::dependencies(s);let available=grant["work"].as_u64().unwrap_or(0);
+    let memory=grant["memoryBytes"].as_u64().unwrap_or(64<<20);
+    let mut deferred=Vec::<Value>::new();
     for m in candidates{
         if c.load(Ordering::Acquire){return Err("E_CANCELLED: native source objective agenda".into());}
-        let left=available.saturating_sub(s.total_work-start);if left==0{s.blocker=json!({"kind":"renewable-work-grant","actualSourceAgendaRetained":true});return Ok(true);}
-        let mut local=grant.clone();local["work"]=json!(left.saturating_sub(1));if left==1{s.blocker=json!({"kind":"renewable-work-grant","minimumWork":2,"actualSourceAgendaRetained":true});return Ok(true);}
-        let invoked=std::time::Instant::now();let phase_before=s.phase.clone();let old_blocker=s.blocker.clone();let result=(m.produce)(s,&local,c)?;let result=result||s.phase!=phase_before;
-        s.total_work=s.total_work.saturating_add(1);
-        // Resource-suspended applicability is not a failed mechanism or a
-        // completed search. The same source candidate may resume on the
-        // renewed physical grant without exhausting its original role.
-        if s.phase==phase_before&&(result||s.blocker!=old_blocker)&&matches!(s.blocker["kind"].as_str(),Some("memory"|"resource"|"renewable-work-grant")){
-            objective_executive::selected(s,m.identity);return Ok(true);
+        let left=available.saturating_sub(s.total_work.saturating_sub(start));
+        if left<=1{
+            if deferred.is_empty(){s.blocker=json!({"kind":"renewable-work-grant","minimumWork":2,"actualSourceAgendaRetained":true});return Ok(true);}
+            break;
         }
+        let mut local=grant.clone();local["work"]=json!(left-1);
+        let previous=objective_executive::source_deferral(s,m.identity).cloned();
+        if let Some(record)=&previous{
+            let pin=deferral_pin(s,m.identity)?;
+            if blocked_for_grant(record,&pin,left-1,memory){deferred.push(record.clone());continue;}
+            if record["exactDeferredInput"]!=pin{objective_executive::retain_source_deferral(s,m.identity,None);}
+        }
+        let before_cursor=cursor_pin(s,m.identity)?;
+        let before_work=s.total_work;
+        let invoked=std::time::Instant::now();let phase_before=s.phase.clone();let old_blocker=s.blocker.clone();
+        // A previous producer's physical refusal cannot be mistaken for
+        // this producer's own diagnosis.
+        if physical_blocker(&s.blocker){s.blocker=Value::Null;}
+        let invocation_blocker=s.blocker.clone();
+        let result=match (m.produce)(s,&local,c){
+            Ok(v)=>v,
+            Err(error) if error.starts_with("E_RESOURCE")&&s.phase==phase_before&&s.pending.is_none()&&s.plan.is_null()&&s.capability_plans.is_null()=>{
+                s.blocker=json!({"kind":"resource","detail":error,"actualSourceMechanismPhysicalRefusal":true});false
+            }
+            Err(error)=>return Err(error),
+        };
+        let result=result||s.phase!=phase_before;
+        s.total_work=s.total_work.saturating_add(1);
+        if s.phase==phase_before&&(result||s.blocker!=invocation_blocker)&&physical_blocker(&s.blocker){
+            let record=retain_deferral(s,m.identity,&local,before_cursor,before_work)?;
+            // A mechanism-owned active continuation is not interchangeable
+            // with another producer's internal checkpoint.
+            if s.pending.is_some()||s.plan.is_object()||s.capability_plans.is_object(){objective_executive::selected(s,m.identity);return Ok(true);}
+            deferred.push(record);
+            s.blocker=if physical_blocker(&old_blocker){Value::Null}else{old_blocker};
+            continue;
+        }
+        objective_executive::retain_source_deferral(s,m.identity,None);
         let elapsed=invoked.elapsed().as_secs_f64()*1000.;record_observation(s,m.identity,&features,&deps,result,elapsed);
         objective_executive::record_source_attempt(s,m.identity,result,elapsed,&features);
         if result{objective_executive::selected(s,m.identity);return Ok(true);}
     }
-    // Yield after consuming this physical work; the next transition uses
-    // the reduced remaining grant, not a second full grant for fallback.
+    if !deferred.is_empty(){
+        // Report actual outstanding requirements from the ranked frontier.
+        // No empty mechanism result can be promoted to fulfillment.
+        let first=&deferred[0];
+        let mut blocker=first["diagnostic"].clone();
+        if !blocker.is_object(){blocker=json!({"kind":"resource"});}
+        blocker["actualSourceAgendaRetained"]=json!(true);
+        blocker["actualResourceDeferredSourceMechanisms"]=json!(deferred.iter().map(|r|json!({
+            "mechanism":r["mechanism"],"minimumWork":r["minimumWork"],"minimumMemoryBytes":r["minimumMemoryBytes"],
+            "actualRenewableCursorAdvanced":r["actualRenewableCursorAdvanced"],"actualResourceRefusalNotCompetenceFailure":true
+        })).collect::<Vec<_>>());
+        s.blocker=blocker;
+        return Ok(true);
+    }
     Ok(s.total_work>start)
 }
