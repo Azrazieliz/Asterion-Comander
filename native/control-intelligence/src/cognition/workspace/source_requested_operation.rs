@@ -148,6 +148,9 @@ const OPERATION_FRONTIERS:&str="actualNativeOriginalOperationGroundingFrontiers"
 pub(super) fn ephemeral_current_acquisition_field(field:&str)->bool{
  matches!(field,FIELD|FAILED_CONTRACT|LANGUAGE|OPERATION_FRONTIERS)
 }
+pub(super) fn retire_completed_frontiers(s:&mut Interaction){
+ if let Some(fields)=s.discourse.as_object_mut(){fields.remove(OPERATION_FRONTIERS);}
+}
 
 thread_local!{static ACTIVE_OPERATION_OWNER:std::cell::Cell<Option<&'static str>>=const{std::cell::Cell::new(None)};}
 pub(super) struct OperationOwnerScope(Option<&'static str>);

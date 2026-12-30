@@ -4,6 +4,9 @@
 use super::{Token,literal,paths,output_atom,at_path,condition};
 use serde_json::{json,Value};
 #[path="repository_structured_result_witness.rs"]mod witness;
+#[path="repository_scoped_relational_comprehension.rs"]mod scoped;
+pub(super) fn scoped_constraint(w:&[Token],projection:&Value)->Option<Value>{scoped::constraint(w,projection)}
+pub(super) fn requires_scoped_contract(w:&[Token])->bool{scoped::requires_scoped(w)}
 fn words(s:&str)->Vec<String>{
  let mut out=vec![];let mut part=String::new();let mut lower=false;
  for c in s.chars(){if !c.is_alphanumeric(){if !part.is_empty(){out.push(std::mem::take(&mut part));}lower=false;continue;}if c.is_uppercase()&&lower&&!part.is_empty(){out.push(std::mem::take(&mut part));}lower=c.is_lowercase()||c.is_numeric();part.extend(c.to_lowercase());}if !part.is_empty(){out.push(part);}out
@@ -128,11 +131,11 @@ fn ordering_expression(w:&[Token],projection:&Value,result_shape:&Value)->Option
  candidates.sort_by_key(|v|v.to_string());candidates.dedup();(candidates.len()==1).then(||candidates.remove(0))
 }
 pub(super) fn derive(w:&[Token],projection:&Value,result_shape:&Value,current:&Value,source:&str)->Option<Value>{
- let w=trim(w);if let Some(record)=record_expression(w,projection,result_shape,None,Some(current),source,0){return Some(record);}if let Some(mapped)=mapped_collection(w,projection,result_shape,current,source,0){return Some(mapped);}if let Some(ordered)=ordering_expression(w,projection,result_shape){return Some(ordered);}if phrase(w,&["whether"]){let result=predicate(&w[1..],projection,&Value::Null,0)?;return (result["shape"]["kind"]=="boolean").then_some(result);}
+ let w=trim(w);if let Some(found)=scoped::derive(w,projection,result_shape,source){return Some(found);}if scoped::requires_scoped(w){return None;}if let Some(record)=record_expression(w,projection,result_shape,None,Some(current),source,0){return Some(record);}if let Some(mapped)=mapped_collection(w,projection,result_shape,current,source,0){return Some(mapped);}if let Some(ordered)=ordering_expression(w,projection,result_shape){return Some(ordered);}if phrase(w,&["whether"]){let result=predicate(&w[1..],projection,&Value::Null,0)?;return (result["shape"]["kind"]=="boolean").then_some(result);}
  let result=expression(w,projection,0)?;matches!(result["op"].as_str(),Some("collection-result"|"numeric-result")).then_some(result)
 }
 fn same_shape(from:&Value,to:&Value)->bool{if to["kind"]=="any"{return true;}if from["kind"]==to["kind"]{if from["kind"]=="array"{return same_shape(&from["items"],&to["items"]);}if from["kind"]=="record"{return from==to;}return true;}to["kind"]=="number"&&numeric(from)||integer(from)&&integer(to)}
-pub(super) fn output_shape(expression:&Value,shape:&Value)->bool{matches!(expression["op"].as_str(),Some("collection-result"|"numeric-result"|"comparison"|"logic-not"|"logic-and"|"logic-or"|"record-result"|"ordering-result"))&&same_shape(&expression["shape"],shape)}
+pub(super) fn output_shape(expression:&Value,shape:&Value)->bool{matches!(expression["op"].as_str(),Some("scoped-collection-result"|"collection-result"|"numeric-result"|"comparison"|"logic-not"|"logic-and"|"logic-or"|"record-result"|"ordering-result"))&&same_shape(&expression["shape"],shape)}
 fn exact_integer(v:&Value)->Option<i128>{v.as_i64().map(i128::from).or_else(||v.as_u64().map(i128::from))}
 fn integer_value(v:i128)->Option<Value>{i64::try_from(v).ok().map(|n|json!(n)).or_else(||u64::try_from(v).ok().map(|n|json!(n)))}
 fn numeric_eval(op:&str,a:&Value,b:&Value)->Option<Value>{
@@ -140,7 +143,7 @@ fn numeric_eval(op:&str,a:&Value,b:&Value)->Option<Value>{
  let(a,b)=(a.as_f64()?,b.as_f64()?);let v=match op{"add"=>a+b,"subtract"=>a-b,"multiply"=>a*b,"divide" if b!=0.0=>a/b,_=>return None};v.is_finite().then(||json!(v))
 }
 fn numeric_order(a:&Value,b:&Value)->Option<std::cmp::Ordering>{if let(Some(a),Some(b))=(exact_integer(a),exact_integer(b)){Some(a.cmp(&b))}else{a.as_f64()?.partial_cmp(&b.as_f64()?)}}
-struct EvalContext<'a>{resolver:Option<&'a mut dyn FnMut(&Value,&Value)->Result<Option<Value>,String>>,error:Option<String>}
+struct EvalContext<'a>{resolver:Option<&'a mut dyn FnMut(&Value,&Value)->Result<Option<Value>,String>>,error:Option<String>,bound:std::collections::BTreeMap<String,Value>}
 impl EvalContext<'_>{fn invoke(&mut self,target:&Value,args:&Value)->Option<Value>{if self.error.is_some(){return None;}match self.resolver.as_mut()?(target,args){Ok(v)=>v,Err(e)=>{self.error=Some(e);None}}}}
 fn ordered(e:&Value,input:&Value,row:Option<&Value>,depth:usize,ctx:&mut EvalContext<'_>)->Option<Value>{let collection=eval_ctx(&e["collection"],input,row,depth+1,ctx)?;let keys=e["keys"].as_array()?;let mut indexed=vec![];for row in collection.as_array()?{let values=keys.iter().map(|k|eval_ctx(&k["expression"],input,Some(row),depth+1,ctx)).collect::<Option<Vec<_>>>()?;if values.iter().any(|v|!v.is_number()){return None;}indexed.push((row.clone(),values));}
  let compare=|a:&(Value,Vec<Value>),b:&(Value,Vec<Value>)|a.1.iter().zip(&b.1).zip(keys).find_map(|((a,b),k)|{let o=numeric_order(a,b)?;if o.is_eq(){None}else{Some(if k["descending"]==true{o.reverse()}else{o})}}).unwrap_or(std::cmp::Ordering::Equal);indexed.sort_by(|a,b|compare(a,b));
@@ -150,8 +153,39 @@ fn ordered(e:&Value,input:&Value,row:Option<&Value>,depth:usize,ctx:&mut EvalCon
  // original stable order is explicit or no selected element is affected.
  if e["stableTieOrderExplicit"]!=true{for i in 1..indexed.len(){if i-1<limit&&compare(&indexed[i-1],&indexed[i]).is_eq()&&indexed[i-1].0!=indexed[i].0{return None;}}}
  Some(json!(indexed.into_iter().take(limit).map(|(v,_)|v).collect::<Vec<_>>()))}
-fn eval_ctx(e:&Value,input:&Value,row:Option<&Value>,depth:usize,ctx:&mut EvalContext<'_>)->Option<Value>{if depth>32{return None;}match e["op"].as_str()?{
+// Independent source-semantics evaluation walks original lexical scopes,
+// preserving explicit outer identities and quantifier short-circuit behavior.
+// It is not the native candidate program or a reconstructed result label.
+fn scoped_eval(e:&Value,input:&Value,row:Option<&Value>,depth:usize,ctx:&mut EvalContext<'_>)->Option<Value>{
+ struct Acc{count:i64,value:Value,selected:Option<Value>,items:Vec<Value>}
+ fn visit(e:&Value,bindings:&[Value],at:usize,input:&Value,row:Option<&Value>,depth:usize,ctx:&mut EvalContext<'_>,acc:&mut Acc)->Option<bool>{
+  if depth>128{return None;}let kind=e["operator"].as_str()?;
+  if at==bindings.len(){
+   if matches!(kind,"any"|"all"){let predicate=eval_ctx(&e["terminalPredicate"],input,row,depth+1,ctx)?.as_bool()?;acc.value=json!(predicate);return Some(kind=="any"&&predicate||kind=="all"&&!predicate);}
+   if kind=="count"{acc.count=acc.count.checked_add(1)?;return Some(false);}
+   let value=eval_ctx(&e["projection"],input,row,depth+1,ctx)?;match kind{
+    "select"=>acc.items.push(value),
+    "sum"|"mean"=>{acc.value=numeric_eval("add",&acc.value,&value)?;acc.count=acc.count.checked_add(1)?;},
+    "min"|"max"=>{let replace=if let Some(old)=acc.selected.as_ref(){let order=numeric_order(&value,old)?;if kind=="min"{order.is_lt()}else{order.is_gt()}}else{true};if replace{acc.selected=Some(value);}},
+    _=>return None,
+   }return Some(false);
+  }
+  let binding=&bindings[at];let id=binding["bindingId"].as_str()?.to_owned();
+  let collection=eval_ctx(&binding["collection"],input,row,depth+1,ctx)?;
+  for value in collection.as_array()?{
+   if ctx.bound.contains_key(&id){return None;}ctx.bound.insert(id.clone(),value.clone());
+   let result=(||{if !binding["predicate"].is_null()&&!eval_ctx(&binding["predicate"],input,row,depth+1,ctx)?.as_bool()?{return Some(false);}visit(e,bindings,at+1,input,row,depth+1,ctx,acc)})();
+   ctx.bound.remove(&id);if result?{return Some(true);}
+  }Some(false)
+ }
+ let bindings=e["bindings"].as_array()?;if bindings.is_empty(){return None;}let kind=e["operator"].as_str()?;let mut acc=Acc{count:0,value:if kind=="all"{json!(true)}else if kind=="any"{json!(false)}else{json!(0)},selected:None,items:vec![]};
+ visit(e,bindings,0,input,row,depth,ctx,&mut acc)?;
+ Some(match kind{"count"=>json!(acc.count),"any"|"all"|"sum"=>acc.value,"select"=>json!(acc.items),"min"|"max"=>acc.selected?,"mean"if acc.count>0=>numeric_eval("divide",&acc.value,&json!(acc.count))?,_=>return None})
+}
+fn eval_ctx(e:&Value,input:&Value,row:Option<&Value>,depth:usize,ctx:&mut EvalContext<'_>)->Option<Value>{if depth>128{return None;}match e["op"].as_str()?{
  "owned-call-result"=>{let mut args=serde_json::Map::new();for(name,expression)in e["arguments"].as_object()?{args.insert(name.clone(),eval_ctx(expression,input,row,depth+1,ctx)?);}let args=Value::Object(args);let t=&e["target"];match super::super::source_projection::matches(&t["inputProjection"],&args){Ok(true)=>{},Ok(false)=>return None,Err(e)=>{ctx.error=Some(e);return None;}}let actual=ctx.invoke(t,&args)?;match super::super::source_projection::matches_value_shape(&t["returnProjection"]["shape"],&actual){Ok(true)=>Some(actual),Ok(false)=>None,Err(e)=>{ctx.error=Some(e);None}}},
+ "scoped-collection-result"=>scoped_eval(e,input,row,depth,ctx),
+ "bound-field"=>at_path(ctx.bound.get(e["bindingId"].as_str()?)?,&e["path"]).cloned(),
  "ordering-result"=>ordered(e,input,row,depth,ctx),
  "record-result"=>Some(Value::Object(e["fields"].as_object()?.iter().map(|(k,v)|Some((k.clone(),eval_ctx(v,input,row,depth+1,ctx)?))).collect::<Option<serde_json::Map<String,Value>>>()?)),
  "literal"=>e.get("value").cloned(),"input-field"=>at_path(input,&e["path"]).cloned(),"row-field"=>at_path(row?,&e["path"]).cloned(),
@@ -165,8 +199,8 @@ fn eval_ctx(e:&Value,input:&Value,row:Option<&Value>,depth:usize,ctx:&mut EvalCo
   if kind=="min"||kind=="max"{let mut items=values.into_iter();let mut selected=items.next()?;for v in items{let ordering=if let(Some(a),Some(b))=(exact_integer(&v),exact_integer(&selected)){a.cmp(&b)}else{v.as_f64()?.partial_cmp(&selected.as_f64()?)?};if kind=="min"&&ordering.is_lt()||kind=="max"&&ordering.is_gt(){selected=v;}}return Some(selected);}
   if kind=="mean"&&values.is_empty(){return None;}let mut total=json!(0);for v in &values{total=numeric_eval("add",&total,v)?;}if kind=="sum"{Some(total)}else if kind=="mean"{numeric_eval("divide",&total,&json!(values.len()))}else{None}
  },_=>None}}
-fn eval(e:&Value,input:&Value,row:Option<&Value>,depth:usize)->Option<Value>{let mut ctx=EvalContext{resolver:None,error:None};eval_ctx(e,input,row,depth,&mut ctx)}
+fn eval(e:&Value,input:&Value,row:Option<&Value>,depth:usize)->Option<Value>{let mut ctx=EvalContext{resolver:None,error:None,bound:Default::default()};eval_ctx(e,input,row,depth,&mut ctx)}
 pub(super) fn evaluate(e:&Value,input:&Value)->Option<Value>{eval(e,input,None,0)}
-pub(super) fn evaluate_contextual<F>(e:&Value,input:&Value,mut resolve:F)->Result<Option<Value>,String>where F:FnMut(&Value,&Value)->Result<Option<Value>,String>{let mut ctx=EvalContext{resolver:Some(&mut resolve),error:None};let result=eval_ctx(e,input,None,0,&mut ctx);if let Some(error)=ctx.error{Err(error)}else{Ok(result)}}
+pub(super) fn evaluate_contextual<F>(e:&Value,input:&Value,mut resolve:F)->Result<Option<Value>,String>where F:FnMut(&Value,&Value)->Result<Option<Value>,String>{let mut ctx=EvalContext{resolver:Some(&mut resolve),error:None,bound:Default::default()};let result=eval_ctx(e,input,None,0,&mut ctx);if let Some(error)=ctx.error{Err(error)}else{Ok(result)}}
 
-pub(super) fn contrastive_witnesses(expression:&Value,input:&Value)->Vec<Value>{witness::acquire(expression,input)}
+pub(super) fn contrastive_witnesses(expression:&Value,input:&Value)->Vec<Value>{let mut values=witness::acquire(expression,input);let mut seen=values.iter().map(Value::to_string).collect::<std::collections::BTreeSet<_>>();for v in scoped::contrasts(expression,input){if seen.insert(v.to_string()){values.push(v);}}values}

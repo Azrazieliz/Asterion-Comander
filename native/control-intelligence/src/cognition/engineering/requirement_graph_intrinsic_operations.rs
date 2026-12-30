@@ -9,6 +9,7 @@ use super::super::requirement_contract_constructive_synthesis as construct;
 #[path="requirement_natural_constraint_operation.rs"] mod natural;
 #[path="requirement_natural_feedback_composition.rs"] mod feedback;
 pub(super) use feedback::compose as compose_natural_feedback;
+pub(super) fn lower_scoped_documentary_value(value:&Value,b:&mut Budget,c:&AtomicBool)->Result<Option<Value>,String>{natural::lower_value_expression(value,b,c)}
 
 #[derive(Clone)]pub(super) struct Interface{pub input:Value,pub output:Value,pub evidence:Value,pub span:(usize,usize),natural:Option<natural::Natural>,recurrent:Option<(Value,Value)>}
 impl Interface{pub(super) fn is_natural(&self)->bool{self.natural.is_some()}}

@@ -8,6 +8,7 @@ use super::*;
 use super::requirement_graph_construction::{Mechanism,intrinsic_documentary};
 use super::super::repository_probe_objective as documentary;
 #[path="requirement_graph_intrinsic_operations.rs"] mod contract_operations;
+pub(super) fn lower_scoped_documentary_value(value:&Value,b:&mut Budget,c:&AtomicBool)->Result<Option<Value>,String>{contract_operations::lower_scoped_documentary_value(value,b,c)}
 #[derive(Clone)]struct Clause{span:(usize,usize),role:String,outputs:BTreeSet<String>,alias_evidence:Option<Value>,source_contract:bool}
 struct Stage{role:String,span:(usize,usize),mechanism:Mechanism,evidence:Value,arguments:BTreeMap<String,Option<usize>>}
 fn normalize(text:&str)->Option<String>{let words=text.trim().split(|c:char|c.is_whitespace()||c=='-').filter(|w|!w.is_empty()).collect::<Vec<_>>();if words.is_empty()||words.iter().any(|w|!w.chars().all(|c|c.is_alphanumeric()||c=='_')){return None;}Some(words.join("_").to_lowercase())}

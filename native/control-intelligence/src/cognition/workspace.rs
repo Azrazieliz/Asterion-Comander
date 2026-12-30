@@ -2905,6 +2905,10 @@ pub fn execute_cancelable(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
     if answer!=original_objective_answer&&native_presence_plan["actualIntegratedSpokenInitiative"]==true&&answer.starts_with(&original_objective_answer){objective_outcome["actualOriginalCoreAnswerSha256"]=json!(asterion_store::persistence::hash(original_objective_answer.as_bytes()));objective_outcome["actualOptionalInitiativeNotUsedAsObjectiveProof"]=json!(true);objective_outcome["answerSha256"]=json!(asterion_store::persistence::hash(answer.as_bytes()));}
     match dialogue::observe_own_objective_process(&mut s,&objective_outcome){Ok(Some(process_graph))=>discourse["sourceConversationIntentGraph"]=process_graph,Ok(None)=>{},Err(detail)=>{if s.answers.is_object(){s.answers["actualOwnProcessObservationDeferred"]=json!({"detail":detail,"ordinaryOutcomePreserved":true});}}}
     let completed=objective_outcome["objectiveComplete"]==true;
+    // Once the original objective is independently complete, its
+    // retained proof/meaning already owns the exact result. Do not copy
+    // renewable lexical frontiers into a settled native checkpoint.
+    if completed||s.phase=="deleted"{source_requested_operation::retire_completed_frontiers(&mut s);}
     let compact_host=q["compactHostResult"]==true;
     let sealed_checkpoint=seal(&s)?;
     // Only the updated host opts into this additional exact field reference.
