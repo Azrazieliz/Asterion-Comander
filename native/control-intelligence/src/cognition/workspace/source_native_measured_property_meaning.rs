@@ -7,6 +7,7 @@ use super::*;
 #[path="source_native_table_measurement_world.rs"] mod structured_table;
 #[path="source_native_property_concept_alignment.rs"] mod property_concepts;
 pub(super) use property_concepts::Aligner as PropertyAligner;
+pub(in crate::cognition::workspace) use property_concepts::Aligner as SourceRoleConceptAligner;
 pub(super) fn property_aligner(s:&Interaction,prepared:&Value,current:&[Atom],memory:u64)->PropertyAligner{PropertyAligner::new(property_concepts::acquire_context(s,prepared,current),memory)}
 const VERSION:&str="asterion.control.native-original-source-measurement-meaning/1";
 #[derive(Clone)]struct Measurement{key:String,names:BTreeSet<String>,value:Value,range:[f64;2],witness:Value,refs:Vec<SourceRef>}

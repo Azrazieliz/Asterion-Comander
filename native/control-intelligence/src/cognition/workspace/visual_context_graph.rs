@@ -68,6 +68,7 @@ pub(super) mod source_signal_episode;
 pub(super) mod source_interval_quantity;
 #[path="source_unified_scene.rs"]
 mod source_unified_scene;
+pub(in crate::cognition::workspace) use source_unified_scene::SourceRoleConceptAligner;
 #[path="source_observation_relation_semantics.rs"]
 pub(super) mod source_observation_relation_semantics;
 #[path="source_native_recording_frame_projection.rs"]

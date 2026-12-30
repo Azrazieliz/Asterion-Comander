@@ -20,6 +20,7 @@ use super::*;
 #[path="source_native_projection_individuation.rs"] mod source_native_projection_individuation;
 #[path="source_native_projected_alias_reasoning.rs"] mod source_native_projected_alias_reasoning;
 #[path="source_native_measured_property_meaning.rs"] mod source_native_measured_property_meaning;
+pub(in crate::cognition::workspace) use source_native_measured_property_meaning::SourceRoleConceptAligner;
 #[path="source_native_cross_scope_world.rs"] mod source_native_cross_scope_world;
 #[path="source_native_crossmodal_event_concepts.rs"] mod source_native_crossmodal_event_concepts;
 #[path="source_native_goal_disambiguation.rs"] mod source_native_goal_disambiguation;
