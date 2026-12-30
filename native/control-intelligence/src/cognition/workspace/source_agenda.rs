@@ -93,7 +93,7 @@ fn mechanisms()->Vec<Mechanism>{
         m!("source-scene",Visual,2,visual_scene_dialogue::answer),
     ]
 }
-struct Current{visual:bool,live_perception:bool,document:bool,structured_document:bool,source:bool,retained:bool,observed:bool,read:bool,meaning_context:bool,foreign:bool,skills:bool,activity_proof:bool,structured_native_computation:bool}
+struct Current{visual:bool,live_perception:bool,document:bool,structured_document:bool,source:bool,retained:bool,observed:bool,read:bool,meaning_context:bool,foreign:bool,skills:bool,activity_proof:bool,structured_native_computation:bool,revalidated_quantity_revision_scope:bool}
 impl Current{
     fn from(s:&Interaction)->Self{
         let visual=s.evidence.original_visual_facts().next().is_some();
@@ -111,7 +111,19 @@ impl Current{
             candidate["actualOriginalRequestSource"]==s.source&&candidate["actualOriginalRequestSha256"]==asterion_store::persistence::hash(s.text.as_bytes())&&matches!(candidate["actualCandidateSourceLanguage"].as_str(),Some("fr"|"de"|"ja"));
         let skills=s.discourse["nativeComputationSkillCatalog"].as_object().is_some_and(|v|!v.is_empty())||s.project_competence_catalog["capsules"].as_object().is_some_and(|v|!v.is_empty());
         let structured_document=document&&read&&document_question_dialogue::verified_structured_document_form_candidate(s).unwrap_or(false);
-        Self{visual,live_perception,document,structured_document,source:!s.evidence.is_empty(),retained,observed,read,meaning_context,foreign,skills,activity_proof:source_activity_lifecycle_context::available(s),structured_native_computation:native_skill_dialogue::has_structured_native_computation(s)}
+        // A retained exact source quantity model changes applicability.
+        // On a current question with actual original numeric scopes, reuse
+        // this model before unrelated source specialists. This is a strategy
+        // prior only; the candidate still has to rebind the correction and
+        // establish its own exact current proof.
+        let revalidated_quantity_revision_scope=visual_render_review::has_live_quantity_context(s)&&super::source_requested_operation::cached_current_contract(s).is_some_and(|contract|{
+            let q=&contract["actualOriginalScopedQuantityCandidates"];
+            (q["actualOriginalQuantityRoleCandidates"].as_array().is_some_and(|v|!v.is_empty())||
+             q["actualUnresolvedOriginalQuantityScopes"].as_array().is_some_and(|v|!v.is_empty()))&&
+            contract["actualOriginalRequestSentenceSegments"].as_array().is_some_and(|v|v.iter().any(|r|r["questionPunctuation"]==true))
+        });
+
+        Self{visual,live_perception,document,structured_document,source:!s.evidence.is_empty(),retained,observed,read,meaning_context,foreign,skills,activity_proof:source_activity_lifecycle_context::available(s),structured_native_computation:native_skill_dialogue::has_structured_native_computation(s),revalidated_quantity_revision_scope}
     }
     fn admits(&self,need:EvidenceNeed)->bool{match need{EvidenceNeed::LivePerception=>self.live_perception,EvidenceNeed::Visual=>self.visual,EvidenceNeed::Document=>self.document,EvidenceNeed::Any=>self.source,EvidenceNeed::VisualOrRetained=>self.visual||self.retained,EvidenceNeed::VisualOrRetainedReadLive=>self.visual||self.retained||(self.live_perception||self.structured_document)&&self.read,EvidenceNeed::Observed=>self.observed,EvidenceNeed::AnyOrObserved=>self.source||self.observed,EvidenceNeed::ReadObjective=>self.read,EvidenceNeed::RetainedReadObjective=>self.read&&self.meaning_context,EvidenceNeed::ForeignReadObjective=>self.read&&self.foreign,EvidenceNeed::SkillReadObjective=>self.read&&self.skills,EvidenceNeed::RetainedActivityProof=>self.activity_proof,EvidenceNeed::StructuredNativeComputation=>self.structured_native_computation}}
 }
@@ -367,7 +379,7 @@ pub(super) fn current_scope_capability_report(s:&Interaction)->Value{
    "originalObjectiveSha256":asterion_store::persistence::hash(s.text.as_bytes()),"actualOriginalUnfulfilledMeaningScopes":profiles,
    "actualCurrentObjectiveRepresentations":{"visual":current.visual,"document":current.document,
       "livePerception":current.live_perception,"retained":current.retained,"observed":current.observed,"read":current.read,
-      "meaningContext":current.meaning_context,"foreign":current.foreign,"skills":current.skills},
+      "meaningContext":current.meaning_context,"foreign":current.foreign,"skills":current.skills,"actualRevalidatedSourceQuantityRevisionScope":current.revalidated_quantity_revision_scope},
    "actualCurrentApplicableNativeMechanisms":available,"actualMechanismsWithMissingOriginalPrerequisites":unavailable,
    "actualRevalidatedNumericalContextAssociation":context,"actualCurrentCapabilitiesAreConditionalOnOriginalScopeAndEvidence":true,"actualMechanismDispatched":false,"actualExternalEffectsAuthorized":false})
 }
@@ -443,7 +455,8 @@ pub(super) fn run(s:&mut Interaction,grant:&Value,c:&AtomicBool)->Result<bool,St
             "actualScopeKnowledgeMarginalPreference":adjustment,"actualLearnedContextMarginalPreference":contextual,"actualRevalidatedNumericalContextAssociationDigest":if matches!(m.need,EvidenceNeed::RetainedReadObjective){json!(context_pin)}else{Value::Null},"actualExpectedCurrentMechanismUsefulness":base*adjustment*contextual,
             "actualPriorCompetenceNotCurrentObjectiveProof":true,"externalEffectsAuthorized":false})))
     }).collect::<BTreeMap<_,_>>();
-    candidates.sort_by(|a,b|ranks[b.identity].0.total_cmp(&ranks[a.identity].0).then_with(||tier(a).cmp(&tier(b))));
+    let continuation_priority=|m:&Mechanism|current.revalidated_quantity_revision_scope&&m.identity=="original-visual-objective-proof";
+    candidates.sort_by(|a,b|continuation_priority(b).cmp(&continuation_priority(a)).then_with(||ranks[b.identity].0.total_cmp(&ranks[a.identity].0)).then_with(||tier(a).cmp(&tier(b))));
     if candidates.is_empty(){return Ok(s.total_work>start);}
     let deps=super::dependencies(s);let available=grant["work"].as_u64().unwrap_or(0);
     let memory=grant["memoryBytes"].as_u64().unwrap_or(64<<20);

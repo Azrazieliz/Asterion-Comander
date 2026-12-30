@@ -198,10 +198,10 @@ fn candidates(callee:&str,f:&Declaration<'_>,decls:&[Declaration<'_>])->(Vec<Str
  let class=match exact.len(){0=>"unresolved-Rust-import-or-external-binding",1=>"exact-static-Rust-declaration-candidate",_=>"ambiguous-Rust-source-declaration-candidates"};
  (exact.into_iter().collect(),class)
 }
-pub(super) fn acquire(files:&[Value],manifest:&BTreeMap<String,String>,goal:&BTreeSet<String>,memory:u64,c:&AtomicBool,remaining_functions:usize,remaining_nodes:usize,remaining_output:u64)->R<(usize,Vec<Value>,Vec<Value>,Vec<Value>,usize,u64)>{
+pub(super) fn acquire(files:&[Value],manifest:&BTreeMap<String,String>,goal:&BTreeSet<String>,focus:&BTreeSet<(String,usize)>,memory:u64,c:&AtomicBool,remaining_functions:usize,remaining_nodes:usize,remaining_output:u64)->R<(usize,Vec<Value>,Vec<Value>,Vec<Value>,usize,u64)>{
  let mut units=Vec::new();let mut skipped=Vec::new();let mut retained=0u64;
  let mut rows=files.iter().filter(|r|r["path"].as_str().is_some_and(|p|p.ends_with(".rs"))).collect::<Vec<_>>();
- rows.sort_by_key(|r|(Reverse(stems(r["path"].as_str().unwrap_or("")).intersection(goal).count()),r["path"].as_str().unwrap_or("").to_owned()));
+ rows.sort_by_key(|r|(Reverse(focus.iter().any(|(path,_)|r["path"]==*path)),Reverse(stems(r["path"].as_str().unwrap_or("")).intersection(goal).count()),r["path"].as_str().unwrap_or("").to_owned()));
  for row in rows{
   if c.load(Ordering::Acquire){return Err("E_CANCELLED: native Rust source acquisition".into())}
   let path=nonempty(row,"path")?;let source=row["source"].as_str().ok_or("E_SCOPE: original Rust source bytes")?;
@@ -216,6 +216,23 @@ pub(super) fn acquire(files:&[Value],manifest:&BTreeMap<String,String>,goal:&BTr
  let total=decls.len();let test_requested=goal.iter().any(|v|matches!(v.as_str(),"test"|"qualif"|"regression"));decls.sort_by_key(|d|(d.test_only&&!test_requested,Reverse(d.score),d.id.clone()));
  let mut reports=vec![];let mut links=vec![];let mut nodes=0usize;let mut bytes=0u64;
  let mut visited=BTreeSet::<String>::new();let mut preferred=BTreeMap::<String,usize>::new();
+ // Source-derived failed guard witnesses are an independent observation
+ // of a relevant declaration. Follow exact possible incoming calls as
+ // well as outgoing dependencies, without calling unknown runtime code.
+ if !focus.is_empty(){
+  struct Calls{names:BTreeSet<String>}
+  impl<'a> Visit<'a> for Calls{fn visit_expr_call(&mut self,call:&'a syn::ExprCall){if let Expr::Path(p)=call.func.as_ref(){if p.qself.is_none(){self.names.insert(path_name(&p.path));}}visit::visit_expr_call(self,call);}fn visit_item(&mut self,_:&'a Item){}}
+  let max_score=decls.iter().map(|d|d.score).max().unwrap_or(0).saturating_mul(3).saturating_add(100);
+  let mut incoming=BTreeMap::<String,BTreeSet<String>>::new();let mut scanned=0u64;
+  for d in &decls{if c.load(Ordering::Acquire){return Err("E_CANCELLED: original source guard dependency acquisition".into());}scanned=scanned.saturating_add(d.span.1.saturating_sub(d.span.0)as u64);if scanned>memory/12{break;}
+   let mut calls=Calls{names:BTreeSet::new()};calls.visit_block(d.body);
+   for callee in calls.names{let (target,_)=candidates(&callee,d,&decls);if let [target]=target.as_slice(){incoming.entry(target.clone()).or_default().insert(d.id.clone());}}
+  }
+  let mut frontier=std::collections::VecDeque::new();
+  for d in &decls{if focus.contains(&(d.path.clone(),d.span.0)){preferred.insert(d.id.clone(),max_score);frontier.push_back((d.id.clone(),max_score));}}
+  while let Some((at,weight))=frontier.pop_front(){if c.load(Ordering::Acquire){return Err("E_CANCELLED: source guard caller frontier".into());}let next=weight/2;if next==0{continue;}for caller in incoming.get(&at).into_iter().flatten(){let slot=preferred.entry(caller.clone()).or_default();if next>*slot{*slot=next;frontier.push_back((caller.clone(),next));}}}
+ }
+
  while reports.len()<remaining_functions{
   let next=decls.iter().filter(|d|!visited.contains(&d.id)).max_by_key(|d|(!d.test_only||test_requested,preferred.get(&d.id).copied().unwrap_or(0).saturating_add(d.score),Reverse(d.id.clone())));
   let Some(f)=next else{break};visited.insert(f.id.clone());

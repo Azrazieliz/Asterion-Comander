@@ -270,6 +270,8 @@ pub(super) fn obligation_outcome_ledger(s:&Interaction,scene:&Value,reading:&Val
 pub(super) fn delivered_source_experience(s:&Interaction,scene:&Value,reading:&Value,recovery:bool,surfaced:bool)->(Option<bool>,Value){source_visual_obligation_outcomes::delivered_experience(s,scene,reading,recovery,surfaced)}
 
 pub(super) fn has_live_explanation_context(s:&Interaction)->bool{source_visual_explanatory_context::available(s)||source_quantity_network_context::available(s)}
+pub(super) fn has_live_quantity_context(s:&Interaction)->bool{source_quantity_network_context::available(s)}
+pub(super) fn verify_local_quantity_consequences(s:&Interaction,scene:&Value,reading:&mut Value,grant:&Value,c:&AtomicBool)->Result<(),String>{source_quantity_network_context::verify_local_consequences(s,scene,reading,grant,c)}
 pub(super) fn remember_explanation_context(s:&mut Interaction,scene:&Value,answer:&Value){source_visual_explanatory_context::remember(s,scene,answer);source_visual_reference_continuation::remember(s,scene,answer);source_visual_relational_comparison::remember(s,scene,answer)}
 /// Reuse the common scene discourse on a compact, exact endpoint-local
 /// projection. Whole historical scene explanations remain available to

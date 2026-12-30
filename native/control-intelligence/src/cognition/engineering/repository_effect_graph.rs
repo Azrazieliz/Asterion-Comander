@@ -4,6 +4,7 @@
 //! not establish runtime binding, defect proof, or execution authority.
 use super::*;
 #[path="repository_rust_effect_graph.rs"]mod rust_graph;
+#[path="repository_source_admission_analysis.rs"]mod source_admission;
 const MAX_FUNCTIONS:usize=96;
 const MAX_NODES:usize=4096;
 fn k(v:&Value)->&str{v["_type"].as_str().unwrap_or("")}
@@ -186,7 +187,10 @@ pub(super) fn analyze(snapshot:&Value,objective:&str,memory:u64,c:&AtomicBool)->
  // definitions and possible edges can expand far beyond raw source bytes.
  // The deferred original declarations remain explicitly identifiable.
  let rust_node_reservation=usize::try_from(rust_output/32768).unwrap_or(usize::MAX);
- let (rust_total,rust_reports,rust_links,rust_skipped,rust_nodes,rust_bytes)=rust_graph::acquire(files,&manifest,&goal,memory,c,rust_node_reservation,rust_node_reservation,rust_output)?;
+ let mut admission=if rust_present{source_admission::analyze(files,objective,memory,c)?}else{Value::Null};
+ let focus=source_admission::focus(&admission);
+ let (rust_total,rust_reports,rust_links,rust_skipped,rust_nodes,rust_bytes)=rust_graph::acquire(files,&manifest,&goal,&focus,memory,c,rust_node_reservation,rust_node_reservation,rust_output)?;
+ source_admission::bind_graph(&mut admission,&rust_reports,&rust_links);
  total=total.saturating_add(rust_total);total_nodes=total_nodes.saturating_add(rust_nodes);report_bytes=report_bytes.saturating_add(rust_bytes);reports.extend(rust_reports);call_links.extend(rust_links);skipped.extend(rust_skipped);
  let mut summaries=BTreeMap::<String,BTreeSet<String>>::new();for row in &reports{let id=row["actualFunctionId"].as_str().unwrap_or("").to_owned();let effects=row["actualControlFlowNodes"].as_array().into_iter().flatten().flat_map(|n|n["possibleEffectClasses"].as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_owned)).collect();summaries.insert(id,effects);}
  for link in &mut call_links{let present=link["possibleTarget"].as_str().is_some_and(|id|summaries.contains_key(id));link["targetEffectGraphRetained"]=json!(present);}
@@ -197,5 +201,5 @@ pub(super) fn analyze(snapshot:&Value,objective:&str,memory:u64,c:&AtomicBool)->
   }
  }
  diagnostic.sort_by_key(|(score,row)|(Reverse(*score),row["actualFunctionId"].to_string()));diagnostic.truncate(24);
- Ok(json!({"schema":"asterion.control.original-source-effect-control-flow/1","originalObjective":objective,"originalSourceManifest":manifest,"actualSourceFunctionCount":total,"actualFunctionsAnalyzed":reports.len(),"actualControlFlowNodeCount":total_nodes,"actualFunctionEffectGraphs":reports,"possibleSourceCallGraph":call_links,"rankedSourceEffectDiagnosticHypotheses":diagnostic.into_iter().map(|(_,v)|v).collect::<Vec<_>>(),"unresolvedSourceOrBudgetCoverage":skipped,"omittedFunctionCount":total.saturating_sub(reports.len()),"actualRuntimeEffectAndCallBindingEstablished":false,"actualDefectEstablished":false,"independentOriginalBehaviorStillRequired":true,"externalEffectsAuthorized":false,"publicationAuthorized":false,"productionActivationAuthorized":false}))
+ Ok(json!({"schema":"asterion.control.original-source-effect-control-flow/1","originalObjective":objective,"originalSourceManifest":manifest,"actualSourceFunctionCount":total,"actualFunctionsAnalyzed":reports.len(),"actualControlFlowNodeCount":total_nodes,"actualFunctionEffectGraphs":reports,"possibleSourceCallGraph":call_links,"actualCrossRepresentationAdmissionEvidence":admission,"rankedSourceEffectDiagnosticHypotheses":diagnostic.into_iter().map(|(_,v)|v).collect::<Vec<_>>(),"unresolvedSourceOrBudgetCoverage":skipped,"omittedFunctionCount":total.saturating_sub(reports.len()),"actualRuntimeEffectAndCallBindingEstablished":false,"actualDefectEstablished":false,"independentOriginalBehaviorStillRequired":true,"externalEffectsAuthorized":false,"publicationAuthorized":false,"productionActivationAuthorized":false}))
 }
