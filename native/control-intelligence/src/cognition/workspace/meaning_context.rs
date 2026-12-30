@@ -1124,6 +1124,55 @@ fn add_engineering_graph(s:&Interaction,g:&mut MeaningGraph,owner:&str,graph:&Va
  g.admit_alternative(root,owner.into(),digest("control.meaning.actual-original-requirement-graph",graph)?,Admission::IndependentlyAdmitted,semantic_position(s),original_span(s))?;
  Ok(())
 }
+/// Numerical context representations participate in ordinary strategy
+/// selection only after their exact historical owner-source ancestry is
+/// re-opened in the same canonical meaning graph and project/lease.
+pub(super) fn current_native_context_association(s:&Interaction)->Value{
+ let rows=s.evidence.current_qualified_native_context_associations(&s.text);
+ if rows.is_empty(){return Value::Null;}
+ let Ok(Some(graph))=retained(s)else{return Value::Null;};
+ let current_language=s.language.split(['-','_']).next().unwrap_or("");
+ let mut accepted=BTreeMap::<String,Value>::new();
+ for row in rows{
+   let Some(language)=row["actualNativeSourceLanguage"].as_str()else{continue;};
+   if current_language!="auto"&&!current_language.is_empty()&&language!=current_language{continue;}
+   if current_language=="auto"&&row["actualCurrentLanguageEvidence"]["sourceEvidenceQualified"]!=true{continue;}
+   let Some(pins)=row["actualOriginalContextSourcePins"].as_array().filter(|v|!v.is_empty())else{continue;};
+   let mut seen=BTreeSet::<String>::new();
+   let complete=pins.iter().all(|context|{
+      let Some(id)=context["actualCanonicalSourcePinIdentity"].as_str()else{return false;};
+      let Some(pin)=graph.sources.get(id)else{return false;};
+      let span=decode::<[u64;2]>(&context["originalSourceSpan"],"exact numerical context source span").ok();
+      pin.modality==Modality::OwnerUtterance&&Some(pin.root.as_str())==context["sourceRoot"].as_str()&&
+          pin.original_byte_span==span&&pin.sha256.as_deref()==context["originalTextSha256"].as_str()&&seen.insert(id.to_owned())
+   });
+   if !complete{continue;}
+   let Some(key)=row["actualExactCheckpointSha256"].as_str()else{continue;};
+   // Same reviewed checkpoint and the same original context may be
+   // attached more than once. Conflicting receipts are not extra evidence.
+   if let Some(old)=accepted.get(key){if old!=&row{accepted.insert(key.to_owned(),Value::Null);}continue;}
+   accepted.insert(key.to_owned(),row);
+ }
+ let mut observations=vec![];let mut total=0.;let mut weight=0.;
+ for row in accepted.into_values().filter(Value::is_object){
+   let mut component=0.;let mut count=0u64;let mut measures=0u64;
+   for r in row["actualCurrentNativeContextMeasures"].as_array().into_iter().flatten(){
+      let (Some(gain),Some(n))=(r["actualExactContextConditionalGain"].as_f64().filter(|v|v.is_finite()),r["actualOriginalScoredTargets"].as_u64().filter(|v|*v>0))else{continue;};
+      component+=gain/(1.+gain.abs());count=count.max(n);measures+=1;
+   }
+   if measures==0{continue;}
+   let strength=count as f64/(count as f64+8.);
+   // Modes on the same weights and current tokens are correlated, not
+   // independent evidence. Conflicting modes dampen the proposal.
+   total+=strength*component/measures as f64;weight+=strength;
+   observations.push(row);
+ }
+ if observations.is_empty(){return Value::Null;}
+ let preference=if weight>0.{1.+0.25*total/(weight+1.)}else{1.};
+ json!({"schema":"asterion.control.current-native-context-association-strategy/1","actualCurrentOriginalTextSha256":asterion_store::persistence::hash(s.text.as_bytes()),
+   "actualReopenedIndependentNumericalContextAssociations":observations,"actualExactPriorSourceContextRevalidated":true,
+   "actualMarginalRetainedContextStrategyPreference":preference,"actualAssociationDoesNotChooseMeaningOrAuthorizeExecution":true,"externalEffectsAuthorized":false})
+}
 pub(super) fn retained(s:&Interaction)->Result<Option<MeaningGraph>,String>{
  let row=&s.discourse[CONTEXT];if !valid(row,RETAINED_SCHEMA)||!record_scope_current(s,row){return Ok(None);}let graph:MeaningGraph=decode(&row["graph"],"retained native semantic meaning context")?;graph.validate()?;Ok(Some(graph))
 }

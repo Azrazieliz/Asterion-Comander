@@ -60,6 +60,7 @@ pub(super) fn surviving_after_retraction(s:&Interaction,removed:&BTreeSet<String
 pub(super) fn contextual_objective_source_evidence(s:&Interaction,identity:&str)->Value{let live=Live::new(s);source_native_goal_evidence_context::context(s,&live,identity)}
 pub(super) fn goal_purpose_refinement(proof:&Value,language:&str)->Option<(String,Value)>{source_native_goal_evidence_context::goal_purpose_refinement(proof,language)}
 pub(super) fn goal_evidence_change_description(record:&Value,language:&str)->Option<String>{source_native_goal_evidence_context::describe_evidence_change(record,language)}
+pub(super) fn goal_evidence_latest_comparison(record:&Value,language:&str)->Option<(String,Value)>{source_native_goal_evidence_context::latest_comparison(record,language)}
 pub(super) fn active_original_source_goals(s:&Interaction)->Vec<Value>{if s.discourse[source_native_presence_goal_continuity::field()].is_null(){return vec![];}let live=Live::new(s);source_native_presence_goal_continuity::active_original_goal_records(s,&live)}
 pub(super) fn contextual_goal_references(s:&Interaction,scene:&Value)->Vec<Value>{let live=Live::new(s);let mut out=source_native_presence_goal_continuity::contextual_templates(s,&live,scene);out.extend(source_native_objective_frontier::contextual_templates(s,&live,scene));out}
 fn scene(s:&Interaction)->&Value{if s.answers["sharedVisualGoalEvidence"]["actualNativeUnifiedVisualScene"].is_object(){&s.answers["sharedVisualGoalEvidence"]["actualNativeUnifiedVisualScene"]}else{&s.answers["actualNativeUnifiedVisualScene"]}}

@@ -908,6 +908,68 @@ impl Evidence{
         }Ok(out)
     }
     pub(super) fn actual_selected_pdf_text_sources(&self)->impl Iterator<Item=(&str,&str,&str,&str)>{self.sources.iter().filter(|s|s.kind=="document"&&s.source_root.starts_with("reviewed-selected-pdf-text:")).map(|s|(s.source_root.as_str(),s.source_revision.as_str(),s.source_sha256.as_str(),s.text.as_str()))}
+    /// Independently reviewed numerical context competence does not
+    /// require any structural-label predictor. Reopen exact selected Work
+    /// evidence and paired native current-token measurements. Contextual
+    /// likelihood is an association proposal, never a semantic fact.
+    pub(super) fn current_qualified_native_context_associations(&self,text:&str)->Vec<Value>{
+        if self.source_packet_generation.is_some()&&!self.source_packet_generation_current(){return vec![];}
+        let current=asterion_store::persistence::hash(text.as_bytes());let empty=asterion_store::persistence::hash(b"");
+        let matched_baseline=asterion_store::persistence::hash(b"\n[owner-language]\n");
+        let hex=|v:&Value|v.as_str().is_some_and(|s|s.len()==64&&s.bytes().all(|b|b.is_ascii_hexdigit()));
+        let mut out=vec![];
+        for source in &self.sources{
+            if source.kind!="typed-observation"||!source.source_root.starts_with("reviewed-work:")||!source.text.contains("asterion.control.reviewed-native-role-context/1"){continue;}
+            if self.source_packet_lease().zip(self.source_packet_generation()).is_some_and(|(lease,g)|!source_packet_cache::source_allowed(lease,g,&source.source_root)){continue;}
+            let Ok(row)=serde_json::from_str::<Value>(&source.text)else{continue;};let prior=&row["actualCurrentQualifiedNativeRoleProjection"];
+            if row["schema"]!="asterion.control.reviewed-native-role-context/1"||row["sourceRoot"]!=source.source_root||row["resultDigest"]!=source.source_revision||
+                row["externalEffectsAuthorized"]!=false||source.source_sha256!=asterion_store::persistence::hash(source.text.as_bytes())||
+                prior["schema"]!="asterion.control.native-qualified-source-role-priors/1"||prior["exactCheckpointSha256"]!=row["checkpointSha256"]||
+                !hex(&prior["exactCheckpointSha256"])||prior["currentOriginalTextSha256"]!=current||!hex(&prior["currentOriginalPrefixSha256"])||
+                prior["currentOriginalPrefixSha256"]==empty||prior["candidateActivated"]!=false||prior["weightsUpdated"]!=false||
+                prior["worldFactsAsserted"]!=false||prior["externalEffectsAuthorized"]!=false||prior["sourceLanguage"].as_str().is_none_or(str::is_empty){continue;}
+            // The same current owner-role marker must be present in both
+            // numerical branches: otherwise its likelihood effect would be
+            // confounded with the effect of retained conversational content.
+            if prior["actualMatchedCurrentRoleBaselinePrefixSha256"]!=matched_baseline{continue;}
+            if row["actualReviewedContextOnlyCandidate"]==true&&
+               (prior["actualIndependentlyReviewedContextOnlyProjection"]!=true||prior["actualQualifiedNativeRolePriors"].as_array().is_none_or(|v|!v.is_empty())){continue;}
+            let Some(branches)=prior["actualOriginalNumericalContextBranches"].as_array()else{continue;};
+            let plain=branches.iter().filter(|b|b["branch"]=="current-original-only"&&b["complete"]==true&&b["actualInferencePrefixSha256"]==matched_baseline).collect::<Vec<_>>();
+            let full=branches.iter().filter(|b|b["branch"]=="exact-context-conditioned"&&b["complete"]==true&&b["actualInferencePrefixSha256"]==prior["currentOriginalPrefixSha256"]).collect::<Vec<_>>();
+            let ([plain],[full])=(plain.as_slice(),full.as_slice())else{continue;};
+            let Some(pins)=full["actualOriginalContextSourcePins"].as_array().filter(|v|!v.is_empty())else{continue;};
+            let modes=[
+               ("causal","actualReviewedCausalContextQualification","actualFrozenCausalCurrentTextEvidence","asterion.control.frozen-causal-original-context-association/1","actualComparableOriginalTokenCohortDigest","actualCurrentOriginalMeanCrossEntropy","actualIndependentlyReviewedCausalContextCompetence"),
+               ("latent","actualReviewedLatentContextQualification","actualFrozenLatentCurrentTextEvidence","asterion.control.frozen-latent-original-context-association/1","actualComparableOriginalTokenCohortDigest","actualIntegratedMeanCrossEntropy","actualIndependentlyReviewedLatentCompetence"),
+               ("observed","actualReviewedObservedContextQualification","actualFrozenObservedContextCurrentTextEvidence","asterion.control.frozen-observed-original-context-association/1","actualComparableOriginalTokenAndRightContextCohortDigest","actualObservedBidirectionalMeanCrossEntropy","actualIndependentlyReviewedOriginalContextCompetence"),
+            ];
+            let mut measures=vec![];
+            for (mode,qualification,field,schema,cohort,loss,qualified) in modes{
+                if !prior[qualification].is_object()||prior[qualification]!=row[qualification]||prior[qualification]["exactCheckpointSha256"]!=prior["exactCheckpointSha256"]||
+                    prior[qualification]["candidateActivated"]!=false||prior[qualification]["externalEffectsAuthorized"]!=false{continue;}
+                if mode=="causal"&&(prior[qualification]["actualOriginalSelectionAndHeldSourceDisjoint"]!=true||prior[qualification]["actualMatchedCurrentRoleBaseline"]!=true||
+                    !prior[qualification]["actualQualifiedOriginalPrecedingContextLanguages"].as_array().is_some_and(|v|v.contains(&prior["sourceLanguage"]))){continue;}
+                let a=&plain[field];let b=&full[field];
+                if [a,b].iter().any(|r|r["schema"]!=schema||r["actualCurrentOriginalTextSha256"]!=current||
+                    r[qualified]!=true||r["actualContextAssociationOnlyNotSemanticMeaning"]!=true||r["worldFactsAsserted"]!=false||r["externalEffectsAuthorized"]!=false){continue;}
+                if !hex(&a[cohort])||a[cohort]!=b[cohort]||a["actualCurrentOriginalTargetTokensRanked"]!=b["actualCurrentOriginalTargetTokensRanked"]||
+                   a["actualCurrentNumericalTargetCohortKind"]!=b["actualCurrentNumericalTargetCohortKind"]{continue;}
+                let Some(count)=a["actualCurrentOriginalTargetTokensRanked"].as_u64().filter(|v|*v>0)else{continue;};
+                let (Some(x),Some(y))=(a[loss].as_f64().filter(|v|v.is_finite()&&*v>=0.),b[loss].as_f64().filter(|v|v.is_finite()&&*v>=0.))else{continue;};
+                measures.push(json!({"actualLearnedContextRepresentation":mode,"actualExactSameOriginalCohort":a[cohort],"actualOriginalScoredTargets":count,
+                    "actualFrozenCurrentOnlyCrossEntropy":x,"actualFrozenExactContextCrossEntropy":y,"actualExactContextConditionalGain":x-y,
+                    "actualIndependentQualification":prior[qualification],"actualCurrentOnlyEvidence":a,"actualExactContextEvidence":b,
+                    "actualAssociationNotSemanticMeaningOrCapabilityProof":true}));
+            }
+            if !measures.is_empty(){out.push(json!({"actualReviewedWorkRoot":source.source_root,"actualReviewedWorkRevision":source.source_revision,
+                "actualReviewedWorkSourceSha256":source.source_sha256,"actualExactCheckpointSha256":prior["exactCheckpointSha256"],"actualOriginalTextSha256":current,
+                "actualNativeSourceLanguage":prior["sourceLanguage"],"actualCurrentLanguageEvidence":prior["actualCurrentOriginalLanguageEvidence"],
+                "actualExactPrefixSha256":prior["currentOriginalPrefixSha256"],"actualOriginalContextSourcePins":pins,
+                "actualCurrentNativeContextMeasures":measures,"actualCandidateActivated":false,"actualExternalEffectAuthorityChanged":false}));}
+        }
+        out
+    }
     /// Optional current exact native structural priors. The original owner-
     /// selected Work attachment is revalidated by its host lease. Here no
     /// prior record or generated label is admitted as a factual atom.
