@@ -438,7 +438,7 @@ pub(super) fn propose(q:&Value,c:&AtomicBool)->R<Value>{
     let rb=if research.is_null(){&empty}else{exact(&research,objective,&["asterion.control.explanatory-research-agenda/1","asterion.control.pre-observation-research-agenda/1"])?};
     let work=selected_work(q)?;
     let current_revision=revision(q,&goal,&research,&work);
-    let acquisition=super::experience_acquisition::study(q,&goal,&research,&work);
+    let acquisition=super::experience_acquisition::study(q,&goal,&research,&work,c)?;
     let mut old_actions=BTreeSet::new();
     if let Some(p)=q.get("priorDiscovery"){
         let body=exact(p,objective,&["asterion.control.next-discovery-supervisor/1"])?;
@@ -467,6 +467,35 @@ pub(super) fn propose(q:&Value,c:&AtomicBool)->R<Value>{
         let curriculum=&basis["actualOrdinaryFailureCurriculum"];if curriculum.is_object(){let b=&curriculum["body"];let scope=json!({"actualTypedAcquisitionNeed":need,"ordinaryFailureCurriculum":curriculum,"sourceDraftDigest":goal["digest"],"goalDraftDigest":goal["digest"],"desiredOutcome":objective,"sourceDisjointFitAndEvaluationRequired":true,"nativeContinuation":"cognition.integration.hybrid_workflow.acquire_competence"});if b["actualContradictoryOriginalOutcomesRequireResolution"]==true{offer(&mut proposals,"resolve-original-evidence-contradiction",&format!("Resolve competing original outcomes for the observed {role} error"),scope,role,4,126,0,true);}else if b["actualPriorOriginalSourceRecordRevalidated"]==true&&b["actualFreshIndependentSourceCandidates"].as_array().is_some_and(|a|!a.is_empty()){offer(&mut proposals,"acquire-missing-original-goal-competence",&format!("Derive a revised computation for the actual observed {role} error"),scope,role,4,124,0,true);}else{offer(&mut proposals,"acquire-fresh-discriminating-observation",&format!("Reopen the original {role} error and obtain new independent observations"),scope,role,4,112,0,true);}continue;}
         if basis["actualAcceptedMeaningProjectionDigest"].is_string()&&matches!(need["needKind"].as_str(),Some("meaning-role-unresolved"|"missing-original-information"|"missing-information-or-mechanism-unresolved")){
             offer(&mut proposals,"acquire-fresh-discriminating-observation",&format!("Resolve the original typed meaning or evidence for {role}"),json!({"actualTypedAcquisitionNeed":need,"sourceDraftDigest":goal["digest"],"actualOriginalEvidenceStillRequired":true}),role,2,76,0,true);
+        }
+    }
+    // A prior scope boundary is not a request for arbitrary new training.
+    // Reopen actual already selected original source representations and
+    // reserve independent source candidates before suggesting another
+    // mechanism. All proposals use the ordinary existing continuations.
+    let alternatives=&acquisition["body"]["actualBoundarySourceAcquisitionAlternatives"];
+    let ab=&alternatives["body"];
+    for n in ab["actualReviewedTypedNeedCandidates"].as_array().into_iter().flatten(){
+        stop(c)?;let role=n["logicalRole"].as_str().unwrap_or("");if role.is_empty(){continue;}
+        let candidates=&ab["actualSourceCandidateInventory"]["actualRoleSourceCandidates"];
+        for r in ab["actualPriorSourceRepresentationChoices"].as_array().into_iter().flatten().filter(|r|r["actualNeedDigest"]==n["needDigest"]){
+            offer(&mut proposals,"acquire-original-source-observation",&format!("Reopen the selected original {} evidence for {role}",r["actualOriginalSourceRepresentation"].as_str().unwrap_or("source")),json!({"actualBoundarySourceAcquisitionDigest":alternatives["digest"],"actualTypedAcquisitionNeed":n,"actualBoundaryOriginalRepresentationReview":r,"sourceId":r["sourceId"],"sourceKind":r["sourceKind"],"scopeDigest":r["scopeDigest"],"requestedRole":role,"requiredShape":n["requiredShape"],"acquisitionObjective":objective,"outputAvailabilityEstablished":false,"freshObservationRequired":false}),role,3,111,if r["actualOriginalStructuredSourceAlreadyAvailable"]==true{6}else{0},true);
+        }
+        let Some(row)=candidates.as_array().into_iter().flatten().find(|r|r["actualNeedDigest"]==n["needDigest"])else{continue;};
+        for r in row["actualOriginalRolePointerAlternatives"].as_array().into_iter().flatten(){
+            let src=&r["actualOriginalSource"];
+            offer(&mut proposals,"acquire-original-source-observation",&format!("Review exact already-observed original field candidates for {role}"),json!({"actualBoundarySourceAcquisitionDigest":alternatives["digest"],"actualTypedAcquisitionNeed":n,"actualBoundaryOriginalRolePointerReview":r,"sourceId":src["sourceId"],"sourceKind":src["sourceKind"],"scopeDigest":src["sourceScopeDigest"],"requestedRole":role,"requiredShape":n["requiredShape"],"acquisitionObjective":objective,"freshObservationRequired":false,"outputAvailabilityEstablished":false}),role,3,119,8,true);
+        }
+        if n["actualExactExistingTypedGoalGap"].is_object(){
+            for pair in row["actualIndependentObservedInterfacePairs"].as_array().into_iter().flatten(){
+                offer(&mut proposals,"acquire-missing-workflow-competence",&format!("Derive an alternative computation for the original {role} from separate actual source interfaces"),json!({"actualBoundarySourceAcquisitionDigest":alternatives["digest"],"actualTypedAcquisitionNeed":n,"actualBoundaryIndependentInterfacePair":pair,"gap":n["actualExactExistingTypedGoalGap"],"sourceDraftDigest":goal["digest"],"sourceDisjointFitAndEvaluationRequired":true,"nativeContinuation":"cognition.integration.hybrid_workflow.acquire_competence","actualSeparateMappingAndIndependentEvaluationStillRequired":true}),role,4,108,5,true);
+            }
+        }
+        // Competing missing-representation hypotheses remain unresolved.
+        // If the needed evidence is not already admitted, explicitly ask
+        // for it; do not treat absent observation as an absent capability.
+        if n["exactOriginalBasis"]["actualCurrentOriginalCapabilityScope"]["actualPotentialMissingRepresentationPrerequisites"].as_array().is_some_and(|a|!a.is_empty()){
+            offer(&mut proposals,"acquire-fresh-discriminating-observation",&format!("Obtain the unresolved original representation needed to distinguish the {role} capability alternatives"),json!({"actualBoundarySourceAcquisitionDigest":alternatives["digest"],"actualTypedAcquisitionNeed":n,"actualCompetingOriginalCapabilityAlternatives":n["exactOriginalBasis"]["actualCurrentOriginalCapabilityScope"]["actualTransferableRepresentationHypotheses"],"sourceDraftDigest":goal["digest"],"actualNoCurrentSuccessOrCausalPrerequisiteEstablished":true}),role,3,109,0,true);
         }
     }
     for w in acquisition["body"]["selectedActualWorkLearningTransitions"].as_array().into_iter().flatten(){
@@ -753,6 +782,10 @@ pub(super) fn advance(q:&Value,c:&AtomicBool)->R<Value>{
                 // durable Work to preserve independent evaluation and
                 // recoverable incumbent comparison outside this dialogue.
                 if let Some(o)=acquisition.as_object_mut(){o.remove("selectedMappingDigest");o.remove("scopeDigest");o.remove("checkpoint");}
+            }
+            if scope["actualBoundaryIndependentInterfacePair"].is_object(){
+                super::experience_acquisition::reviewed_boundary_source_pair(&acquisition,scope,&body["actualUnifiedExperienceAcquisitionAgenda"])?;
+                if q["fitSourceIds"].as_array().is_none_or(Vec::is_empty)||q["evaluationSourceIds"].as_array().is_none_or(Vec::is_empty){return Ok(json!({"state":"review-alternative-original-construction-and-independent-source-selection","selectedActionDigest":selected,"selectedScope":scope,"actualExplicitConstructionAndIndependentSourceSelectionRequired":true,"externalEffectsAuthorized":false}));}
             }
             if action["kind"]=="acquire-missing-workflow-competence"{
                 acquisition["selectedGap"]=json!({"node":scope["gap"]["node"],"inputPath":scope["gap"]["inputPath"]});
