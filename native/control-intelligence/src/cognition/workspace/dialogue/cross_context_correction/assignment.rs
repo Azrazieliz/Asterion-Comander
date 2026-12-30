@@ -56,10 +56,10 @@ fn exact_targets(row:&Value)->BTreeMap<String,Value>{
 /// in different words/languages. Share its exact source revision only if
 /// both original meanings have independently qualified equivalence and
 /// the entire corrected fact set is identical. Preserve both obligations.
-pub(super) fn equivalent_source_clause(s:&Interaction,domains:&[Value],original:&Atom,rows:&[Value],projection:&Value)->Option<Value>{
+pub(super) fn equivalent_source_clause(s:&Interaction,domains:&[Value],original:&Atom,rows:&[Value],projection:&Value,current_occurrence:&Value)->Option<Value>{
  let [current]=rows else{return None;};if !super::automatic(current)||!super::still_valid(s,current){return None;}let target=exact_targets(current);if target.is_empty(){return None;}
  for (index,domain) in domains.iter().enumerate(){
-  if domain["independentAssertion"]==true||domain["actualEquivalentSourceCorrectionClause"].is_object(){continue;}
+  if domain["independentAssertion"]==true||domain["actualEquivalentSourceCorrectionClause"].is_object()||!super::source_occurrences::compatible_shared_references(s,&domain["actualOriginalCorrectionAtomOccurrence"],current_occurrence){continue;}
   let Some(prior_rows)=domain["candidates"].as_array()else{continue;};let [prior]=prior_rows.as_slice()else{continue;};
   if !super::automatic(prior)||!super::still_valid(s,prior)||exact_targets(prior)!=target{continue;}
   let Ok(before)=decode::<Atom>(&domain["originalAtom"],"earlier original correction clause")else{continue;};
@@ -73,7 +73,7 @@ pub(super) fn equivalent_source_clause(s:&Interaction,domains:&[Value],original:
 }
 fn equivalent_clause_live(s:&Interaction,domains:&[Value],index:usize,domain:&Value)->bool{
  let proof=&domain["actualEquivalentSourceCorrectionClause"];let Some(earlier)=proof["actualEarlierOriginalClauseIndex"].as_u64().and_then(|v|usize::try_from(v).ok()).filter(|v|*v<index)else{return false;};
- let Some(prior)=domains.get(earlier)else{return false;};if prior["independentAssertion"]==true||prior["actualEquivalentSourceCorrectionClause"].is_object(){return false;}
+ let Some(prior)=domains.get(earlier)else{return false;};if prior["independentAssertion"]==true||prior["actualEquivalentSourceCorrectionClause"].is_object()||!super::source_occurrences::compatible_shared_references(s,&prior["actualOriginalCorrectionAtomOccurrence"],&domain["actualOriginalCorrectionAtomOccurrence"]){return false;}
  let(Some(a),Some(b))=(prior["candidates"].as_array(),domain["candidates"].as_array())else{return false;};let([a],[b])=(a.as_slice(),b.as_slice())else{return false;};
  let(Ok(before),Ok(current))=(decode::<Atom>(&prior["originalAtom"],"equivalent earlier original correction"),decode::<Atom>(&domain["originalAtom"],"equivalent current original correction"))else{return false;};
  super::automatic(a)&&super::automatic(b)&&super::still_valid(s,a)&&super::still_valid(s,b)&&json!(exact_targets(a))==proof["actualSharedExactPriorTargetsAndReplacements"]&&exact_targets(a)==exact_targets(b)&&proof["actualEarlierOriginalAtom"]==json!(before)&&proof["actualCurrentOriginalAtom"]==json!(current)&&(before==current&&proof["actualExactOriginalSourceRolePath"].is_null()||super::exact_correction_role_path(s,&current,&before,&proof["actualExactOriginalSourceRolePath"]))
@@ -81,8 +81,8 @@ fn equivalent_clause_live(s:&Interaction,domains:&[Value],index:usize,domain:&Va
 /// Preserve the original semantic role identities through an exact native
 /// role permutation. Grammatical position on the target is not the identity
 /// of the original participant, especially under reciprocal relations.
-fn role_bindings(s:&Interaction,original:&Value,row:&Value)->Option<BTreeMap<String,Value>>{
- let a=decode::<Atom>(original,"original source correction factor").ok()?;let b=decode::<Atom>(&row["replacementAtom"],"native corrected role factor").ok()?;if a.arguments.len()!=b.arguments.len(){return None;}
+fn role_bindings(s:&Interaction,domain:&Value,row:&Value)->Option<BTreeMap<String,Value>>{
+ let a=decode::<Atom>(&domain["originalAtom"],"original source correction factor").ok()?;let b=decode::<Atom>(&row["replacementAtom"],"native corrected role factor").ok()?;if a.arguments.len()!=b.arguments.len(){return None;}
  let mut positions=(0..a.arguments.len()).collect::<Vec<_>>();let path=&row["mappingPath"];
  if path.as_array().is_some_and(|p|!p.is_empty()){
   if !role_equivalence_learning::qualified_mapping_path_live(s,&a,&b,path){return None;}
@@ -99,7 +99,7 @@ fn role_bindings(s:&Interaction,original:&Value,row:&Value)->Option<BTreeMap<Str
   // interchangeable. Canonical source values, not translated spellings
   // or target grammatical positions, define the shared role factor.
   let kind=if a.predicate=="be"&&source==1{"concept"}else if v.is_number()||v.is_boolean()||v.is_null(){"literal"}else{"native-participant"};
-  let key=json!([kind,v]).to_string();if map.get(&key).is_some_and(|prior|prior!=w){return None;}map.insert(key,w.clone());
+  let key=if kind=="native-participant"&&domain["actualOriginalCorrectionAtomOccurrence"].is_object(){super::source_occurrences::binding_key(s,domain,source)?}else{json!([kind,v]).to_string()};if map.get(&key).is_some_and(|prior|prior!=w){return None;}map.insert(key,w.clone());
  }Some(map)
 }
 fn selected_indices(plan:&Value)->Result<BTreeMap<usize,Value>,String>{
@@ -107,7 +107,7 @@ fn selected_indices(plan:&Value)->Result<BTreeMap<usize,Value>,String>{
 }
 fn selected_roles(s:&Interaction,plan:&Value,selected:&BTreeMap<usize,Value>)->Option<(BTreeSet<String>,BTreeMap<String,Value>)>{
  let mut prior=BTreeSet::new();let mut roles=BTreeMap::new();
- for (i,row)in selected{let keys=target_keys(row);if keys.is_empty()||!keys.is_disjoint(&prior){return None;}prior.extend(keys);for(k,v)in role_bindings(s,&plan["domains"][*i]["originalAtom"],row)?{if roles.get(&k).is_some_and(|old|old!=&v){return None;}roles.insert(k,v);}}
+ for (i,row)in selected{let keys=target_keys(row);if keys.is_empty()||!keys.is_disjoint(&prior){return None;}prior.extend(keys);for(k,v)in role_bindings(s,&plan["domains"][*i],row)?{if roles.get(&k).is_some_and(|old|old!=&v){return None;}roles.insert(k,v);}}
  Some((prior,roles))
 }
 fn compatible(s:&Interaction,original:&Value,row:&Value,prior:&BTreeSet<String>,roles:&BTreeMap<String,Value>)->bool{
@@ -118,7 +118,7 @@ fn candidates<'a>(s:&Interaction,plan:&'a Value,selected:&BTreeMap<usize,Value>)
  let all=plan["domains"].as_array()?;
  for (i,d)in all.iter().enumerate(){if selected.contains_key(&i)||d["independentAssertion"]==true{continue;}
   if d["actualEquivalentSourceCorrectionClause"].is_object(){if !equivalent_clause_live(s,all,i,d){return None;}continue;}
-  let rows=d["candidates"].as_array()?.iter().filter(|r|compatible(s,&d["originalAtom"],r,&prior,&roles)).collect::<Vec<_>>();result.insert(i,rows);}
+  let rows=d["candidates"].as_array()?.iter().filter(|r|compatible(s,d,r,&prior,&roles)).collect::<Vec<_>>();result.insert(i,rows);}
  Some(result)
 }
 /// Augmenting paths prove feasibility of the exact distinct prior-target
@@ -148,7 +148,7 @@ fn matching(domains:&BTreeMap<usize,Vec<&Value>>,work:&mut u64,c:&AtomicBool)->R
 #[derive(Clone)]
 struct FactorOption<'a>{row:&'a Value,target:String,targets:BTreeSet<String>,roles:BTreeMap<String,Value>}
 fn factors<'a>(s:&Interaction,plan:&Value,domains:&BTreeMap<usize,Vec<&'a Value>>)->Option<BTreeMap<usize,Vec<FactorOption<'a>>>>{
- let mut result=BTreeMap::new();for(&i,rows)in domains{let original=&plan["domains"][i]["originalAtom"];let mut options=vec![];for row in rows{let Some(roles)=role_bindings(s,original,row)else{continue;};let targets=target_keys(row);if targets.is_empty(){continue;}options.push(FactorOption{row:*row,target:target_key(row),targets,roles});}if options.is_empty(){return None;}result.insert(i,options);}Some(result)
+ let mut result=BTreeMap::new();for(&i,rows)in domains{let original=&plan["domains"][i];let mut options=vec![];for row in rows{let Some(roles)=role_bindings(s,original,row)else{continue;};let targets=target_keys(row);if targets.is_empty(){continue;}options.push(FactorOption{row:*row,target:target_key(row),targets,roles});}if options.is_empty(){return None;}result.insert(i,options);}Some(result)
 }
 fn options_compatible(option:&FactorOption<'_>,used:&BTreeSet<String>,roles:&BTreeMap<String,Value>)->bool{option.targets.is_disjoint(used)&&option.roles.iter().all(|(k,v)|roles.get(k).is_none_or(|old|old==v))}
 fn forced_projection<'a>(options:&BTreeMap<usize,Vec<FactorOption<'a>>>,clause:usize,chosen:&FactorOption<'a>)->BTreeMap<usize,Vec<FactorOption<'a>>>{
@@ -236,6 +236,9 @@ pub(super) fn commit_program_live(s:&Interaction,program:&Value,actual:&[Value])
  let Some(selections)=program["actualDistinctPriorTargetAssignment"].as_object()else{return false;};
  let Some(original)=program["actualOriginalSourceAtoms"].as_array()else{return false;};
  if domains.len()!=original.len(){return false;}
+ if let Some(occurrences)=program["actualOriginalCorrectionClauseOccurrences"].as_array(){let Some(text)=program["actualOriginalCorrectionSourceText"].as_str()else{return false;};let Some(offset)=program["actualOriginalSourceTextOffset"].as_u64()else{return false;};if occurrences.len()!=original.len()||program["actualOriginalTextSha256"]!=asterion_store::persistence::hash(text.as_bytes()){return false;}
+  for(index,row)in occurrences.iter().enumerate(){if domains[index]["actualOriginalCorrectionAtomOccurrence"]!=*row||!super::source_occurrences::occurrence_live(s,&program["actualOriginalSource"],offset,text,index,&original[index],row){return false;}}
+ }
  let mut expected=BTreeMap::<String,Value>::new();let mut roles=BTreeMap::<String,Value>::new();let mut used_selection=0usize;
  for(index,domain)in domains.iter().enumerate(){
   if domain["originalAtom"]!=original[index]{return false;}
@@ -244,7 +247,7 @@ pub(super) fn commit_program_live(s:&Interaction,program:&Value,actual:&[Value])
   let Some(selection)=selections.get(&index.to_string()).and_then(Value::as_str)else{return false;};used_selection+=1;
   let Some(row)=domain["candidates"].as_array().into_iter().flatten().find(|r|row_id(r).ok().as_deref()==Some(selection))else{return false;};
   if !super::still_valid(s,row){return false;}
-  let Some(bindings)=role_bindings(s,&domain["originalAtom"],row)else{return false;};for (key,value) in bindings{if roles.get(&key).is_some_and(|prior|prior!=&value){return false;}roles.insert(key,value);}
+  let Some(bindings)=role_bindings(s,domain,row)else{return false;};for (key,value) in bindings{if roles.get(&key).is_some_and(|prior|prior!=&value){return false;}roles.insert(key,value);}
   for mut leaf in expand(row){let Some(id)=leaf["priorFactId"].as_str().map(str::to_owned)else{return false;};leaf.as_object_mut().map(|o|o.remove("actualOwnerConfirmedCorrectionChoice"));if expected.insert(id,leaf).is_some(){return false;}}
  }
  if used_selection!=selections.len()||expected.len()!=actual.len(){return false;}

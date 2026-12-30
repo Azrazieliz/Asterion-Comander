@@ -7,6 +7,7 @@ use super::*;
 mod historical;
 mod nominal_alignment;
 mod assignment;
+mod source_occurrences;
 mod pragmatic_revision;
 mod reciprocal_roles;
 const FIELD:&str="pendingCrossContextCorrection";
@@ -133,7 +134,7 @@ fn choose(s:&mut Interaction,record:&Value,row:&Value,confirmed:bool)->Result<bo
   let mut seen=BTreeSet::new();meaning["atoms"]=json!(batch.iter().map(|r|r["replacementAtom"].clone()).chain(independent.iter().cloned()).filter(|v|seen.insert(v.to_string())).collect::<Vec<_>>());meaning["supersedesFacts"]=json!(batch);
   let program=&row["actualAtomicSourceProgram"];
   if program.is_object(){
-   if program["actualOriginalSource"]!=original||program["actualOriginalSourceAtoms"]!=record["foreignMeaning"]["atoms"]||program["actualOriginalCorrectionTargets"]!=json!(batch)||program["actualOriginalIndependentAssertionAtoms"]!=json!(independent)||!revalidate_committing_program(s,program,batch){return Err("E_INTEGRITY: exact original atomic correction source program".into());}
+   if program["actualOriginalSource"]!=original||program["actualOriginalSourceAtoms"]!=record["foreignMeaning"]["atoms"]||program["actualOriginalCorrectionClauseOccurrences"]!=record["foreignMeaning"]["actualOriginalCorrectionClauseOccurrences"]||program["actualOriginalCorrectionTargets"]!=json!(batch)||program["actualOriginalIndependentAssertionAtoms"]!=json!(independent)||!revalidate_committing_program(s,program,batch){return Err("E_INTEGRITY: exact original atomic correction source program".into());}
    meaning["actualCorrectionSourceProgramDigest"]=json!(digest("control.source-correction-atomic-program",program)?);
   }else if !independent.is_empty(){return Err("E_INTEGRITY: independent correction assertion scope".into());}
   if !independent.is_empty(){meaning["actualJointCorrectionAndAssertion"]=json!({"actualAllOriginalSourceClausesCovered":true,"actualAtomicRevisionScope":true,"actualOriginalCorrectionTargets":batch,"actualOriginalIndependentAssertionAtoms":independent});}
@@ -164,8 +165,10 @@ fn read_marker(s:&Interaction,grant:&Value,cancel:&AtomicBool)->Result<Option<Va
   let reading=if language=="en"{open_dialogue::repair_reading(s,clause,memory,cancel)?}else if language=="ja"{japanese_roles::read(s,clause,grant,cancel)?}else{let ordinary=foreign_roles::repair_reading(s,clause,language,grant,cancel)?;if ordinary.is_some(){ordinary}else{interlingual_class::repair_reading(s,clause,language,grant,cancel)?}};
   let Some(row)=reading else{continue;};if row["meaning"]["act"]!="assert"{continue;}
   if language!="en"{
-   if row["sourceEvidence"]["completeSourceCoverage"]!=true{continue;}let lemma=row["sourceEvidence"]["sourceLemma"].as_str().unwrap_or_default();
-   let Some(language_evidence)=automatic_language::lexical_witness(&selection,language,lemma,row["sourceEvidence"]["sourceLexicalPart"].as_str().unwrap_or("VERB"),grant,cancel)?else{continue;};marker["languageEvidence"]=language_evidence;
+   if row["sourceEvidence"]["completeSourceCoverage"]!=true{continue;}let clauses=row["sourceEvidence"]["originalIndependentCorrectionClauses"].as_array();let mut witnesses=vec![];
+   let evidence=if let Some(clauses)=clauses{clauses.iter().map(|r|&r["sourceReading"]["sourceEvidence"]).collect::<Vec<_>>()}else{vec![&row["sourceEvidence"]]};
+   for source in &evidence{let lemma=source["sourceLemma"].as_str().unwrap_or_default();let Some(witness)=automatic_language::lexical_witness(&selection,language,lemma,source["sourceLexicalPart"].as_str().unwrap_or("VERB"),grant,cancel)?else{break;};witnesses.push(witness);}
+   if witnesses.len()!=evidence.len()||witnesses.is_empty(){continue;}marker["languageEvidence"]=witnesses[0].clone();marker["actualOriginalCorrectionClauseLanguageWitnesses"]=json!(witnesses);
   }
   marker["sourceClauseRoleReceipt"]=row["sourceEvidence"].clone();marker["sourceSenseIsNotRoleEquivalence"]=json!(true);
   candidates.push(json!({"schema":SCHEMA,"originalSource":s.source,"originalText":s.text,"language":language,"foreignMeaning":row["meaning"],"markerEvidence":marker,"clauseSpan":[at,at+clause.len()]}));
@@ -389,7 +392,7 @@ fn scoped_role_replacement(s:&Interaction,record:&Value,row:&Value)->Result<Opti
  Ok(Some(json!({"actualExplicitCurrentSourceRepairOperator":record["markerEvidence"],"actualImmediatelyPrecedingOwnerPropositionGroups":if immediate{groups.clone()}else{vec![]},"actualPersistentEarlierOwnerPropositionGroups":groups,"actualExactCurrentSourceReferenceWitnesses":references,"actualIndependentlySelectedOriginalSourceRoots":selected_roots,"actualOlderSourceStatementNotResumedByRecencyAlone":!immediate,"actualExactChangedRoleOccurrence":changed[0],"actualUnchangedArgumentOccurrences":(0..prior.arguments.len()).filter(|i|*i!=changed[0]).collect::<Vec<_>>(),"actualOriginalPriorOwnerFactId":row["priorFactId"],"actualSourceScopedStatementReplacement":true,"worldRelationFunctionalNotAssumed":true,"unrelatedFactsPreserved":true})))
 }
 fn automatic(r:&Value)->bool{
- if r["actualUnresolvedSourceRoleClosureAmbiguity"]==true{return false;}
+ if r["actualUnresolvedSourceRoleClosureAmbiguity"]==true||r["actualUnresolvedSameLabelRoleMappingRequiresOwnerChoice"]==true{return false;}
  if r["actualScopedDiscourseReplacement"]["actualSourceScopedStatementReplacement"]==true{return true;}if r["actualDifferentRoleReplacementRequiresOwnerSelection"]==true{return false;}
  let opposing=decode::<Atom>(&r["priorAtom"],"actual repair prior").ok().zip(decode::<Atom>(&r["replacementAtom"],"actual repair replacement").ok()).is_some_and(|(a,b)|a.opposite()==b);
  let local_explicit=r["actualSourceLocalCorrection"]==true&&r["sourceDisjointValidated"]==true&&r["sourceLexicalMapping"].is_null()&&decode::<Atom>(&r["priorAtom"],"local source prior").ok().zip(decode::<Atom>(&r["replacementAtom"],"local source replacement").ok()).is_some_and(|(a,b)|a.predicate==b.predicate&&!a.negative&&!b.negative&&a.arguments.len()==b.arguments.len()&&a.arguments.iter().zip(&b.arguments).filter(|(x,y)|x!=y).count()==1);
@@ -471,7 +474,7 @@ fn finish_plan(s:&mut Interaction,mut plan:Value,grant:&Value,cancel:&AtomicBool
   let targets=assignment::selected_targets(&plan,&next);if targets.is_empty(){return Err("E_STATE: source correction plan has no target".into());}
   let independent=plan["domains"].as_array().into_iter().flatten().filter(|d|d["independentAssertion"]==true).map(|d|d["originalAtom"].clone()).collect::<Vec<_>>();
   let confirmed=plan["ownerConfirmedClauses"].as_array().is_some_and(|v|!v.is_empty());
-  let program=json!({"actualOriginalSource":record["originalSource"],"actualOriginalTextSha256":plan["originalTextSha256"],"actualOriginalSourceAtoms":record["foreignMeaning"]["atoms"],"actualOriginalClauseFactors":plan["domains"],"actualOriginalCorrectionTargets":targets,"actualOriginalIndependentAssertionAtoms":independent,"actualDistinctPriorTargetAssignment":plan["selections"],"allOriginalSourceClausesCovered":true,"externalEffectsAuthorized":false});
+  let program=json!({"actualOriginalSource":record["originalSource"],"actualOriginalTextSha256":plan["originalTextSha256"],"actualOriginalSourceAtoms":record["foreignMeaning"]["atoms"],"actualOriginalCorrectionClauseOccurrences":record["foreignMeaning"]["actualOriginalCorrectionClauseOccurrences"],"actualOriginalCorrectionSourceText":record["originalText"],"actualOriginalSourceTextOffset":plan["originalSourceTextOffset"],"actualOriginalClauseFactors":plan["domains"],"actualOriginalCorrectionTargets":targets,"actualOriginalIndependentAssertionAtoms":independent,"actualDistinctPriorTargetAssignment":plan["selections"],"allOriginalSourceClausesCovered":true,"externalEffectsAuthorized":false});
   let co_referred=plan["domains"].as_array().into_iter().flatten().any(|d|d["actualEquivalentSourceCorrectionClause"].is_object());
   let target=if targets.len()==1&&independent.is_empty()&&!co_referred{targets[0].clone()}else{json!({"batchTargets":targets,"allOriginalCorrectionClausesCovered":true,"atomicRevisionRequired":true,"actualIndependentAssertionAtoms":independent,"actualAtomicSourceProgram":program})};
   return choose(s,&record,&target,confirmed);
@@ -510,17 +513,18 @@ pub(super) fn advance(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Resul
   save_plan(s,&plan)?;
   if supplied.saturating_sub(used)==0{return Ok(());}
  }
- let record=&plan["record"];let mut remaining=grant.clone();remaining["work"]=json!(supplied.saturating_sub(used));
+ let local_record=source_occurrences::clause_record(s,&plan,next,original)?;let record=&local_record;let mut remaining=grant.clone();remaining["work"]=json!(supplied.saturating_sub(used));
  let mut candidates=match candidate_targets_from_projection(s,original,&plan["actualCurrentCorrectionRoleProjection"],&remaining,cancel){Ok(v)=>v,Err(e)if e.starts_with("E_RESOURCE")=>{s.blocker=json!({"kind":"resource","detail":e,"actualPriorCorrectionClauseFactorsRetained":true,"actualNextOriginalClauseIndex":next});return Ok(());},Err(e)=>return Err(e)};
  if record["foreignMeaning"]["sourceAdditiveScope"]["actualSourceMarkers"].as_array().is_some_and(|v|!v.is_empty()){candidates.retain(opposing);}
  if candidates.len()==1&&!automatic(&candidates[0]){
   if let Some(scoped)=scoped_role_replacement(s,record,&candidates[0])?{candidates[0]["actualScopedDiscourseReplacement"]=scoped;candidates[0]["sourceLexicalMapping"]["requiresOwnerConfirmation"]=json!(false);}
   match contextual_exact_repair(s,record,&candidates[0],&remaining,cancel){Ok(Some(local))=>{candidates[0]["contextualExactRepair"]=local;candidates[0]["sourceLexicalMapping"]["requiresOwnerConfirmation"]=json!(false);candidates[0]["sourceLexicalMapping"]["contextualOnly"]=json!(true);},Ok(None)=>{},Err(e)if e.starts_with("E_RESOURCE")=>{},Err(e)=>return Err(e)}
  }
+ for row in &mut candidates{if source_occurrences::unresolved_repeated_role(&plan,next,original,row){row["actualUnresolvedSameLabelRoleMappingRequiresOwnerChoice"]=json!(true);}}
  let candidates=assignment::group_exact(s,original,candidates);let work=(candidates.len()as u64).saturating_add(1).min(supplied.saturating_sub(used).max(1));
- let equivalent=assignment::equivalent_source_clause(s,plan["domains"].as_array().map(Vec::as_slice).unwrap_or(&[]),original,&candidates,&plan["actualCurrentCorrectionRoleProjection"]);
+ let equivalent=assignment::equivalent_source_clause(s,plan["domains"].as_array().map(Vec::as_slice).unwrap_or(&[]),original,&candidates,&plan["actualCurrentCorrectionRoleProjection"],source_occurrences::occurrence(&plan["record"],next).unwrap_or(&Value::Null));
  let mut domain=json!({"originalAtom":original,"actualOriginalClauseIndex":next,"candidates":candidates,"completeOriginalTargetCandidateAcquisition":true,"independentAssertion":false});
- if let Some(proof)=equivalent{domain["actualEquivalentSourceCorrectionClause"]=proof;}
+ if let Some(occurrence)=source_occurrences::occurrence(&plan["record"],next){domain["actualOriginalCorrectionAtomOccurrence"]=occurrence.clone();}if let Some(proof)=equivalent{domain["actualEquivalentSourceCorrectionClause"]=proof;}
  plan["domains"].as_array_mut().ok_or("E_STATE: source correction clause factor array")?.push(domain);plan["nextClause"]=json!(next+1);plan.as_object_mut().map(|m|{m.remove("actualCurrentCorrectionRoleProjection");m.remove("actualCurrentCorrectionRoleProjectionCursor");});
  let extent=crate::cognition::workspace::serialized_extent(s)?.saturating_mul(8).saturating_add(serde_json::to_vec(&plan).map_err(|e|e.to_string())?.len()as u64*8);
  if extent>grant["memoryBytes"].as_u64().unwrap_or(0){s.blocker=json!({"kind":"memory","minimumMemoryBytes":extent,"actualPriorCorrectionClauseFactorsRetained":true});return Ok(());}

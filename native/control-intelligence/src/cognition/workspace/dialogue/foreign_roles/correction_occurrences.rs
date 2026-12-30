@@ -1,0 +1,40 @@
+//! Every independently read original correction clause retains its actual
+//! atom occurrence, original participant span, and separately qualified
+//! antecedent identity. Equal lexical surface or equal atom is not a
+//! substitute for an original occurrence, nor evidence of shared person.
+use super::*;
+
+fn bounds(v:&Value)->Option<(u64,u64)>{Some((v[0].as_u64()?,v[1].as_u64()?))}
+fn slot(p:&Value)->Option<usize>{p["actualOriginalSemanticRolePosition"].as_u64().and_then(|v|usize::try_from(v).ok()).or_else(||match p["role"].as_str(){Some("subject")=>Some(0),Some("object")=>Some(1),_=>None})}
+pub(super) fn antecedent_identity(s:&Interaction,reference:&Value)->Option<String>{
+ if reference["participantDeixis"]==true&&matches!(reference["entity"].as_str(),Some("i"|"you")){
+  return digest("control.original-correction-conversation-participant",&json!([super::super::super::meaning_context::project_identity(s),reference["entity"]])).ok();
+ }
+ let evidence=&reference["evidence"];if reference["actualSourceOccurrenceIdentity"].as_str().is_none()||!super::super::referent_context::receipt_live(s,evidence){return None;}
+ let exact=evidence["actualSourceRoleContextSelection"]["actualIndependentOriginalSourceRoleContinuationProofs"].as_array().into_iter().flatten().filter_map(|r|r["actualOriginalAntecedentOccurrence"]["actualSourceRoleOccurrenceIdentity"].as_str()).collect::<BTreeSet<_>>();
+ if exact.len()==1{return digest("control.original-correction-antecedent-role-identity",&json!([reference["entity"],exact.iter().next()?])).ok();}if !exact.is_empty(){return None;}
+ let mentions=evidence["actualOriginalSourceOccurrenceWitnesses"].as_array().into_iter().flatten().filter(|r|r["entity"]==reference["entity"]&&(r["actualOriginalIndependentAdmittedMeaningOccurrence"]==true||r["actualReferenceRoleOccurrenceInvariantAcrossCompleteReadings"]==true||evidence["actualOwnerConfirmedSourceOccurrenceReference"]==true)).filter_map(|r|r["actualSourceRoleOccurrenceIdentity"].as_str()).collect::<BTreeSet<_>>();
+ if mentions.len()==1{return digest("control.original-correction-antecedent-role-identity",&json!([reference["entity"],mentions.iter().next()?])).ok();}None
+}
+fn role_occurrences(s:&Interaction,atom:&Atom,meaning:&Value,atom_identity:&str,local_scope:(u64,u64))->Result<Vec<Value>,String>{
+ let participants=meaning["sourceRoleParticipants"].as_array().map(Vec::as_slice).unwrap_or(&[]);let references=meaning["multilingualDiscourseReferences"].as_array().map(Vec::as_slice).unwrap_or(&[]);let mut out=vec![];
+ for (position,value) in atom.arguments.iter().enumerate(){let matches=participants.iter().filter(|p|slot(p)==Some(position)&&p["entity"]==*value&&bounds(&p["originalSourceSpan"]).is_some_and(|(a,b)|local_scope.0<=a&&a<b&&b<=local_scope.1&&s.text.get(a as usize..b as usize).is_some())).collect::<Vec<_>>();
+  let selected=if let [p]=matches.as_slice(){Some(*p)}else{None};let span=selected.and_then(|r|bounds(&r["originalSourceSpan"]));let matches=references.iter().filter(|r|r["slot"].as_u64()==Some(position as u64)&&r["entity"]==*value&&bounds(&r["originalMentionSpan"]).is_some_and(|(a,b)|span.is_some_and(|(x,y)|x<=a&&a<b&&b<=y))).collect::<Vec<_>>();let reference=if let [reference]=matches.as_slice(){Some(*reference)}else{None};let shared=reference.and_then(|r|antecedent_identity(s,r));
+  let absolute=span.and_then(|(a,b)|a.checked_add(s.source_text_origin_offset).zip(b.checked_add(s.source_text_origin_offset)));let id=digest("control.original-correction-role-occurrence",&json!([atom_identity,position,absolute,value]))?;
+  out.push(json!({"actualOriginalRoleOccurrenceIdentity":id,"actualOriginalArgumentPosition":position,"actualOriginalArgumentValue":value,"actualExactOriginalRoleSpan":absolute.map(|(a,b)|json!([a,b])).unwrap_or(Value::Null),"actualOriginalParticipantRoleWitness":selected,"actualOriginalSourceReferenceWitness":reference,"actualIndependentlyQualifiedSharedAntecedentIdentity":shared,"actualSourceRoleOccurrenceNotRawNameIdentity":true}));
+ }
+ Ok(out)
+}
+/// `readings` contains exact borrowed source clause ranges and independently
+/// complete native interpretations. Every atom occurrence remains distinct;
+/// later correction assignment can share an actual equivalent physical
+/// revision, but may not erase its original source obligation here.
+pub(super) fn bundle(s:&Interaction,text:&str,readings:Vec<(usize,usize,Value)>)->Result<Option<Value>,String>{
+ let Some(offset)=super::super::exact_source_slice_offset(s,text)else{return Ok(None);};if readings.is_empty(){return Ok(None);}let mut atoms=vec![];let mut evidence=vec![];let mut occurrences=vec![];let mut participants=vec![];let mut references=vec![];let mut pragmatic=vec![];let mut covered=0usize;
+ for (clause_index,(a,b,r)) in readings.into_iter().enumerate(){let Some(raw)=text.get(a..b)else{return Ok(None);};if a<covered||!text.get(covered..a).is_some_and(|v|v.trim().is_empty())||r["meaning"]["act"]!="assert"||r["sourceEvidence"]["completeSourceCoverage"]!=true||!super::super::referent_context::correction_references_live(s,&r["meaning"]){return Ok(None);}covered=b;let Some((local_a,local_b))=offset.checked_add(a as u64).zip(offset.checked_add(b as u64))else{return Ok(None);};let Some((absolute_a,absolute_b))=s.source_text_origin_offset.checked_add(local_a).zip(s.source_text_origin_offset.checked_add(local_b))else{return Ok(None);};if s.text.get(local_a as usize..local_b as usize)!=Some(raw){return Ok(None);}
+  let original=decode::<Vec<Atom>>(&r["meaning"]["atoms"],"all independently understood original correction occurrence atoms")?;if original.is_empty()||original.iter().any(|a|a.validate(true).is_err()){return Ok(None);}let mut scope_atoms=vec![];for (within,atom) in original.into_iter().enumerate(){let ordinal=atoms.len();let identity=digest("control.original-correction-atom-occurrence",&json!([s.source,absolute_a,absolute_b,clause_index,within,atom]))?;let roles=role_occurrences(s,&atom,&r["meaning"],&identity,(local_a,local_b))?;let occurrence=json!({"actualOriginalCorrectionAtomOccurrenceIdentity":identity,"actualOriginalCorrectionAtomOrdinal":ordinal,"actualOriginalClauseOrdinal":clause_index,"actualOriginalAtomWithinClauseOrdinal":within,"actualOriginalClauseSpan":[absolute_a,absolute_b],"actualOriginalClauseLocalSpan":[local_a,local_b],"actualOriginalClauseTextSha256":asterion_store::persistence::hash(raw.as_bytes()),"actualOriginalAtom":atom,"actualOriginalRoleOccurrenceBindings":roles,"actualOriginalCorrectionClauseLanguage":r["sourceEvidence"]["language"]});atoms.push(atom);scope_atoms.push(identity);occurrences.push(occurrence);}
+  participants.extend(r["meaning"]["sourceRoleParticipants"].as_array().into_iter().flatten().cloned());references.extend(r["meaning"]["multilingualDiscourseReferences"].as_array().into_iter().flatten().cloned());pragmatic.extend(r["meaning"]["sourcePragmaticRoleReferences"].as_array().into_iter().flatten().cloned());evidence.push(json!({"originalClauseSpan":[a,b],"actualOriginalFullSourceLocalSpan":[local_a,local_b],"actualOriginalFullSourceAbsoluteSpan":[absolute_a,absolute_b],"actualOriginalClauseOrdinal":clause_index,"actualOriginalAtomOccurrenceIdentities":scope_atoms,"sourceReading":r}));
+ }
+ if !text.get(covered..).is_some_and(|v|v.trim().is_empty())||atoms.is_empty(){return Ok(None);}let first=&evidence[0]["sourceReading"];let mut source=first["sourceEvidence"].clone();let mut meaning=if evidence.len()==1{first["meaning"].clone()}else{json!({"act":"assert","composition":SCHEMA})};source["originalIndependentCorrectionClauses"]=json!(evidence);source["completeSourceCoverage"]=json!(true);source["actualAllOriginalCorrectionAtomOccurrencesPreserved"]=json!(true);
+ meaning["atoms"]=json!(atoms);meaning["foreignRoleShape"]=source.clone();meaning["sourceRoleParticipants"]=json!(participants);meaning["multilingualDiscourseReferences"]=json!(references);meaning["sourcePragmaticRoleReferences"]=json!(pragmatic);meaning["actualOriginalCorrectionClauseOccurrences"]=json!(occurrences);meaning["atomicSourceCorrectionContent"]=json!(true);Ok(Some(json!({"meaning":meaning,"sourceEvidence":source})))
+}

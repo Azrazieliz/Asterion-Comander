@@ -59,7 +59,7 @@ pub(super) fn predicate_anchor(s:&Interaction,model:&control_language_structure:
  if mention["partOfSpeech"]!="PRON"||!matches!(mention["relation"].as_str().and_then(|r|r.split(':').next()),Some("nsubj"|"obj"|"iobj"|"obl")){return None;}
  let parent=mention["head"].as_u64()?;let predicate=nodes.iter().find(|n|n["id"].as_u64()==Some(parent)&&n["partOfSpeech"]=="VERB")?;
  let exact=|n:&Value|n["byteSpan"][0].as_u64().zip(n["byteSpan"][1].as_u64()).is_some_and(|(a,b)|a<b&&text.get(a as usize..b as usize)==n["surface"].as_str());
- if !exact(mention)||!exact(predicate){return None;}let shift=if text==s.text{0}else{let mut spans=s.text.match_indices(text);let first=spans.next()?.0;if spans.next().is_some(){return None;}first};
+ if !exact(mention)||!exact(predicate){return None;}let shift=usize::try_from(super::exact_source_slice_offset(s,text)?).ok()?;
  let absolute=|n:&Value|Some([s.source_text_origin_offset.checked_add((shift as u64).checked_add(n["byteSpan"][0].as_u64()?)?)?,s.source_text_origin_offset.checked_add((shift as u64).checked_add(n["byteSpan"][1].as_u64()?)?)?]);
  let forms=super::source_lexical_forms::token_forms(model,predicate,memory).ok()?;let lexical=model.semantic.as_ref()?.lemmas(predicate["surface"].as_str()?);
  let lemmas=lexical.into_iter().filter(|v|!v.is_empty()).collect::<BTreeSet<_>>();if lemmas.is_empty(){return None;}

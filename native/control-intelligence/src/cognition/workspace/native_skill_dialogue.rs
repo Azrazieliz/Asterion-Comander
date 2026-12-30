@@ -65,7 +65,7 @@ fn contextual_make(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<b
  anchors.extend(["skill","competency","capability","procedure"].iter().map(|lemma|json!({"lemma":lemma,"partOfSpeech":"n","sourceRole":"argument"})));
  let ontology=json!([{"operationId":"retain-contextual-native-computation-skill","requiresOriginalArgumentRole":true,"anchorConcepts":anchors}]);
  let proof=super::source_requested_operation::select(s,model,&ontology,grant,cancel)?;
- if proof["actualOriginalOperationGroundingComplete"]!=true||proof["actualOtherPrimaryRequestedOperationPresent"]!=false{return Ok(false);}
+ if proof["actualOriginalOperationGroundingComplete"]!=true||proof["actualOtherPrimaryRequestedOperationPresent"]!=false||proof["actualOtherPrimaryDirectivePresent"]==true{return Ok(false);}
  let Some(rows)=proof["actualQualifiedRequestedOperationScopes"].as_array().filter(|v|v.len()==1)else{return Ok(false);};
  let row=&rows[0];if row["actualRequestedNativeOperation"]!="retain-contextual-native-computation-skill"||super::source_requested_operation::operation_is_explanatory_inquiry(row){return Ok(false);}
  let clause_id=&row["actualOriginalSourceOwnedOperationScope"]["originalClauseId"];let contract=&proof["actualOriginalRequestContract"];

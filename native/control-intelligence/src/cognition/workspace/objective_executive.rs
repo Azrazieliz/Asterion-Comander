@@ -1715,7 +1715,7 @@ pub(super) fn unresolved_meaning_profiles(s:&Interaction)->Vec<Value>{
  let material_pins=s.evidence.material_content_pins();
  let mut concepts=observed_original_concept_domains(&s.objective_analysis["sourceObligationContract"],e);
  if concepts.is_empty(){if let Some(contract)=super::source_requested_operation::cached_current_contract(s){concepts=observed_original_concept_domains(contract,e);}}
- e.obligations.iter().filter(|o|o.required&&o.kind!="constraint"&&o.state!="fulfilled"&&start<=o.original_span[0]&&o.original_span[1]<=end).filter_map(|o|{
+ e.obligations.iter().filter(|o|o.required&&o.state!="fulfilled"&&start<=o.original_span[0]&&o.original_span[1]<=end).filter_map(|o|{
     let mut roles=o.meaning["originalArgumentRoles"].as_array().into_iter().flatten().map(|r|r["role"].clone()).collect::<Vec<_>>();roles.sort_by_key(Value::to_string);
     let mut operators=o.meaning["attachedModifierHypotheses"].as_array().into_iter().flatten().map(|m|json!([m["negativePolaritySignal"],m["quantitySignal"],m["scopeOrAttachmentSignal"],m["token"]["dependentRole"],m["token"]["observedStructuralTag"]])).collect::<Vec<_>>();operators.sort_by_key(Value::to_string);
     let mut dependencies=e.meaning_dependencies.iter().filter(|r|bounds(&e.original_text,&r["parentScope"]).is_some_and(|[a,b]|a<=o.original_span[0]&&o.original_span[1]<=b)||bounds(&e.original_text,&r["childScope"]).is_some_and(|[a,b]|a<=o.original_span[0]&&o.original_span[1]<=b)).map(|r|json!([r["actualStructuralAttachment"],r["actualDependencyMayChangeWholeObjective"]])).collect::<Vec<_>>();dependencies.sort_by_key(Value::to_string);dependencies.dedup();

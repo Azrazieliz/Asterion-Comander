@@ -4,7 +4,7 @@
 //! by searching for the answer that would make one antecedent true.
 use super::*;
 
-fn offset(s:&Interaction,text:&str)->Option<u64>{if text==s.text{Some(0)}else{let mut spans=s.text.match_indices(text);let start=spans.next()?.0;if spans.next().is_some(){None}else{Some(start as u64)}}}
+fn offset(s:&Interaction,text:&str)->Option<u64>{super::super::exact_source_slice_offset(s,text)}
 fn span(v:&Value)->Option<(u64,u64)>{let(a,b)=v[0].as_u64().zip(v[1].as_u64())?;(a<b).then_some((a,b))}
 fn exact_token(text:&str,n:&Value)->bool{span(&n["byteSpan"]).is_some_and(|(a,b)|text.get(a as usize..b as usize)==n["surface"].as_str())}
 fn slot(n:&Value)->Option<usize>{super::super::semantic_context::native_role_slot(n["relation"].as_str()?)}

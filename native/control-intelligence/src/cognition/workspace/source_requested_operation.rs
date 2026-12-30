@@ -142,6 +142,102 @@ pub(super) fn semantic_scope_for_graph(s:&Interaction,model:&control_language_st
  }
  Ok(local)
 }
+const OPERATION_FRONTIERS:&str="actualNativeOriginalOperationGroundingFrontiers";
+thread_local!{static ACTIVE_OPERATION_OWNER:std::cell::Cell<Option<&'static str>>=const{std::cell::Cell::new(None)};}
+pub(super) struct OperationOwnerScope(Option<&'static str>);
+pub(super) fn operation_owner_scope(owner:&'static str)->OperationOwnerScope{
+ OperationOwnerScope(ACTIVE_OPERATION_OWNER.with(|cell|cell.replace(Some(owner))))
+}
+impl Drop for OperationOwnerScope{fn drop(&mut self){ACTIVE_OPERATION_OWNER.with(|cell|cell.set(self.0));}}
+/// A producer's exact lexical/conceptual acquisition cursor is part of
+/// its native source continuation. Other strategies remain available.
+pub(super) fn grounding_cursor_identity(s:&Interaction,owner:&str)->Result<Option<String>,String>{
+ let store=&s.discourse[OPERATION_FRONTIERS];
+ if store["actualOriginalSource"]!=s.source||store["actualOriginalRequestSha256"]!=pin(&s.text)||store["actualOriginalSourceOffset"]!=s.source_text_origin_offset{return Ok(None);}
+ let rows=store["frontiers"].as_object().into_iter().flatten().filter(|(_,r)|
+    r["actualOwnerMechanisms"].as_array().is_some_and(|v|v.iter().any(|x|x==owner))&&r["checkpoint"].is_object())
+    .map(|(key,r)|json!([key,r["checkpoint"]["digest"],r["totalWork"]])).collect::<Vec<_>>();
+ if rows.is_empty(){Ok(None)}else{Ok(Some(value_pin(&json!(rows))?))}
+}
+/// Resume the actual native original role/concept search rather than
+/// repeatedly restarting it. Exact source, contract, operation ontology
+/// and model revision bind every cursor. Completed source acquisitions
+/// serve subsequent mechanisms without another lexical traversal.
+fn acquire_original_operations(s:&mut Interaction,model:&control_language_structure::StructureModel,contract:&Value,ontology:&Value,grant:&Value,c:&AtomicBool)->Result<Value,String>{
+ let memory=grant["memoryBytes"].as_u64().unwrap_or(64<<20)/2;
+ let work=grant["work"].as_u64().unwrap_or(4096)/3;
+ let contract_pin=value_pin(contract)?;
+ let key=value_pin(&json!([s.source,s.source_text_origin_offset,model.revision,pin(&s.text),contract_pin,value_pin(ontology)?]))?;
+ let source_hash=pin(&s.text);let owner=ACTIVE_OPERATION_OWNER.with(std::cell::Cell::get);
+ if !s.discourse.is_object(){s.discourse=json!({});}
+ let exact={let existing=&s.discourse[OPERATION_FRONTIERS];
+    existing["actualOriginalSource"]==s.source&&existing["actualOriginalRequestSha256"]==source_hash&&existing["actualOriginalSourceOffset"]==s.source_text_origin_offset&&
+     existing["actualOriginalSelectedContractDigest"]==contract_pin&&existing["actualNativeStructureRevision"]==model.revision&&existing["frontiers"].is_object()};
+ if !exact{s.discourse[OPERATION_FRONTIERS]=json!({"actualOriginalSource":s.source,"actualOriginalRequestSha256":source_hash,"actualOriginalSourceOffset":s.source_text_origin_offset,
+    "actualOriginalSelectedContractDigest":contract_pin,"actualNativeStructureRevision":model.revision,"frontiers":{}});}
+ let old_extent=super::json_wire_extent(&s.discourse[OPERATION_FRONTIERS]).saturating_mul(4);
+ let mut owners;
+ let mut result={
+    // Borrow the prior checkpoint directly during native validation and
+    // acquisition. Copying an entire ledger on each ordinary interaction
+    // would spend more memory than the source computation itself.
+    let previous=&s.discourse[OPERATION_FRONTIERS]["frontiers"][&key];
+    if previous["complete"]==true{
+       return Ok(json!({"complete":true,"actualNativeOperationReadings":previous["actualNativeOperationReadings"],"actualExactOriginalOperationGroundingReused":true}));
+    }
+    if previous["blocker"]["kind"]=="memory"&&previous["attemptMemoryBytes"].as_u64().is_some_and(|v|v>=memory){
+       let summary=json!({"complete":false,"actualNativeOperationReadings":previous["actualNativeOperationReadings"],"actualExactOriginalOperationGroundingDeferred":true});
+       s.blocker=json!({"kind":"memory-grant","detail":previous["blocker"],"minimumMemoryBytes":previous["blocker"]["minimumMemoryBytes"],"actualSourceMechanismPhysicalRefusal":true});
+       return Ok(summary);
+    }
+    owners=previous["actualOwnerMechanisms"].as_array().cloned().unwrap_or_default();
+    let checkpoint=previous.get("checkpoint").filter(|v|v.is_object());
+    match control_language_structure::operation_grounding::acquire(model,&s.text,contract,ontology,checkpoint,work,memory,c){
+       Ok(v)=>v,Err(e)if e.starts_with("E_CANCELLED")=>return Err(e),Err(e)if checkpoint.is_some()&&e.starts_with("E_INTEGRITY")=>return Err(e),Err(_)=>Value::Null,
+    }
+ };
+ let used=result["actualWorkThisGrant"].as_u64().unwrap_or(0);
+ if used>work{return Err("E_INVARIANT: native owner operation grounding exceeded physical work".into());}
+ s.total_work=s.total_work.saturating_add(used);
+ if result.is_null(){return Ok(result);}
+ let complete=result["complete"]==true;
+ let blocker=result["blocker"].clone();
+ if let Some(owner)=owner{if !owners.iter().any(|v|v==owner){owners.push(json!(owner));}}
+ // The returned native checkpoint is moved into the renewable state;
+ // the immediate source selector only needs the original role receipts.
+ let checkpoint=result["checkpoint"].take();
+ let retained=json!({"complete":complete,"actualNativeOperationReadings":result["actualNativeOperationReadings"],
+   "checkpoint":checkpoint,"blocker":blocker,"totalWork":result["totalWork"],"attemptMemoryBytes":memory,
+   "actualOwnerMechanisms":owners,"actualOriginalScopeAcquiredWithoutEffectAuthority":true});
+ // Physical state budget; discard completed caches before abandoning
+ // active independent operation acquisitions. The original owner meaning
+ // remains available even if a single large frontier cannot fit.
+ let reserved=super::interaction_admission_extent(s)?.saturating_mul(4).saturating_sub(old_extent);
+ let capacity=grant["memoryBytes"].as_u64().unwrap_or(64<<20).saturating_sub(reserved).min(memory);
+ let extent=super::json_wire_extent(&retained).saturating_mul(4);
+ let entries=s.discourse[OPERATION_FRONTIERS]["frontiers"].as_object_mut().ok_or("E_INTEGRITY: original operation frontier map")?;
+ let previous=entries.remove(&key).unwrap_or(Value::Null);
+ let mut occupied=entries.values().map(super::json_wire_extent).fold(0u64,u64::saturating_add).saturating_mul(4);
+ while occupied.saturating_add(extent)>capacity{
+    let Some(evict)=entries.iter().find(|(_,v)|v["complete"]==true).map(|(k,_)|k.clone())else{break;};
+    if let Some(row)=entries.remove(&evict){occupied=occupied.saturating_sub(super::json_wire_extent(&row).saturating_mul(4));}
+ }
+ let stored=occupied.saturating_add(extent)<=capacity;
+ if stored{entries.insert(key,retained);}
+ else if previous["checkpoint"].is_object()&&occupied.saturating_add(super::json_wire_extent(&previous).saturating_mul(4))<=capacity{
+    entries.insert(key,previous); // keep the recoverable earlier valid cursor
+ }
+ if !complete{
+    if c.load(Ordering::Acquire)||blocker["kind"]=="interrupted"{return Err("E_CANCELLED: native original operation grounding".into());}
+    if blocker["kind"]=="memory"||!stored{
+      s.blocker=json!({"kind":"memory-grant","detail":blocker,"minimumMemoryBytes":blocker["minimumMemoryBytes"].as_u64().unwrap_or(0).max(if stored{0}else{reserved.saturating_add(occupied).saturating_add(extent)}),
+         "actualNativeGroundingCursorRetained":stored,"actualSourceMechanismPhysicalRefusal":true});
+    }else{
+      s.blocker=json!({"kind":"renewable-work-grant","detail":blocker,"actualNativeGroundingCursorRetained":true,"actualSourceMechanismPhysicalRefusal":true});
+    }
+ }
+ Ok(result)
+}
 /// Reopen original dependency content rather than converting every
 /// recognized predicate into an independent action. The acquired graph is
 /// evidence about how the original requested outcome is constrained.
@@ -187,11 +283,19 @@ pub(super) fn select(s:&mut Interaction,model:&control_language_structure::Struc
  let primary_constraint=constraints.iter().any(|r|r["actualPrimaryConstraint"]==true);
  if primary_requests.is_empty(){return Ok(json!({"actualOriginalRequestContract":contract,"actualQualifiedRequestedOperationScopes":[],"actualOtherPrimaryRequestedOperationPresent":false,"actualOtherPrimaryDirectivePresent":primary_constraint,
     "actualRemainingOriginalRequestedOperationObligations":[],"actualOriginalConstraintObligations":constraints,"actualOriginalRequestForceWitnesses":forces,"actualEntireOriginalRequestGrounded":false,"actualOriginalOperationGroundingComplete":false,"effectAuthorityGranted":false}));}
- let mut selected_contract=contract.clone();selected_contract["candidateObligations"]=json!(rows.iter().filter(|o|primary_requests.contains(&o["clauseId"])).collect::<Vec<_>>());
- let acquired=match control_language_structure::operation_grounding::acquire(model,&s.text,&selected_contract,ontology,None,grant["work"].as_u64().unwrap_or(4096)/3,memory/2,c){Ok(v)=>v,Err(e)if e.starts_with("E_CANCELLED")=>return Err(e),Err(_)=>Value::Null};
- let mut candidates=vec![];
+ let mut selected_contract=contract.clone();
+ // Ground negative source obligations using the same actual acquired
+ // native operation vocabulary, but retain them as constraints, never
+ // as action candidates. Positive operation identity alone cannot
+ // establish what the owner explicitly excluded.
+ let mut operation_scopes=rows.iter().filter(|o|primary_requests.contains(&o["clauseId"])).collect::<Vec<_>>();
+ operation_scopes.extend(rows.iter().filter(|o|o["negativeDirectiveSignal"]==true));
+ selected_contract["candidateObligations"]=json!(operation_scopes);
+ let acquired=acquire_original_operations(s,model,&selected_contract,ontology,grant,c)?;
+ let mut candidates=vec![];let mut negative_scopes=vec![];
  for r in acquired["actualNativeOperationReadings"].as_array().into_iter().flatten(){
-  if r["actualOriginalNegativeDirective"]==true||!primary_requests.contains(&r["originalClauseId"]){continue;}
+  let negative=r["actualOriginalNegativeDirective"]==true;
+  if !negative&&!primary_requests.contains(&r["originalClauseId"]){continue;}
   let Some(id)=r["uniquePredicateOperationReading"].as_str().or_else(||r["actualUniqueJointSourceScopeCandidate"].as_str())else{continue;};
   let Some(candidate)=r["candidateOperations"].as_array().into_iter().flatten().find(|x|x["operationId"]==id)else{continue;};
   let declaration=ontology.as_array().into_iter().flatten().find(|x|x["operationId"]==id);
@@ -201,6 +305,13 @@ pub(super) fn select(s:&mut Interaction,model:&control_language_structure::Struc
   let predicate=witnesses.iter().any(|w|w["actualSourceRole"]=="predicate"&&exact(w));
   let object=witnesses.iter().any(|w|w["actualSourceRole"].as_str().is_some_and(|role|role!="predicate"&&role!="modifier"&&!role.starts_with("nsubj")&&role!="subject")&&exact(w));
   if predicate&&(!required||object){
+     if negative{
+        negative_scopes.push(json!({"actualOriginalProhibitedOrExcludedNativeOperationCandidate":id,
+           "actualOriginalSourceOwnedOperationScope":r,"actualOriginalArgumentRoleGrounded":object,
+           "actualOriginalConstraintNotIndependentExecution":true,"actualOriginalConstraintTargetIdentityNotAssumed":true,
+           "actualAttachedOriginalDependentContent":attached_content(&contract,&r["originalClauseId"]),"externalEffectsAuthorized":false}));
+        continue;
+     }
      let purpose=operation_purpose_demands(&contract,&r["originalClauseId"]);
      candidates.push(json!({"actualRequestedNativeOperation":id,"actualOriginalSourceOwnedOperationScope":r,"actualOriginalArgumentRoleGrounded":object,"actualPrimarySourceRequestForceEstablished":true,
       "actualAttachedOriginalDependentContent":attached_content(&contract,&r["originalClauseId"]),"actualOriginalStructuralRequestForceWitness":forces.iter().find(|force|force["actualOriginalClauseId"]==r["originalClauseId"]),
@@ -212,6 +323,7 @@ pub(super) fn select(s:&mut Interaction,model:&control_language_structure::Struc
  let other_directive=primary_constraint||remaining.iter().any(|row|row["actualUnresolvedOriginalPrimaryRequest"]["directiveMorphology"]==true);
  let entire=acquired["complete"]==true&&!other&&constraints.is_empty()&&candidates.iter().all(|r|r["actualAttachedOriginalDependentContent"].as_array().is_some_and(Vec::is_empty));
  Ok(json!({"actualOriginalRequestContract":contract,"actualQualifiedRequestedOperationScopes":candidates,"actualOtherPrimaryRequestedOperationPresent":other,
-     "actualOtherPrimaryDirectivePresent":other_directive,"actualRemainingOriginalRequestedOperationObligations":remaining,"actualOriginalConstraintObligations":constraints,"actualOriginalRequestForceWitnesses":forces,
+     "actualOtherPrimaryDirectivePresent":other_directive,"actualRemainingOriginalRequestedOperationObligations":remaining,"actualOriginalConstraintObligations":constraints,
+     "actualGroundedOriginalNegativeOperationScopes":negative_scopes,"actualOriginalRequestForceWitnesses":forces,
      "actualEntireOriginalRequestGrounded":entire,"actualOriginalOperationGroundingComplete":acquired["complete"],"effectAuthorityGranted":false}))
 }

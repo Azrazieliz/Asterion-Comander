@@ -23,7 +23,7 @@ pub(super) fn derive_text(s:&Interaction,text:&str,language:&str,pack:&control_l
 /// parsing an artificial marker-stripped atom. All complete independently
 /// acquired source class/property alternatives must agree.
 pub(super) fn repair_reading(s:&Interaction,text:&str,language:&str,grant:&Value,c:&AtomicBool)->Result<Option<Value>,String>{
- if !matches!(language,"fr"|"de")||text.trim_end().ends_with(['?','？'])||s.text.match_indices(text).count()!=1{return Ok(None);}
+ if !matches!(language,"fr"|"de")||text.trim_end().ends_with(['?','？'])||super::exact_source_slice_offset(s,text).is_none(){return Ok(None);}
  let memory=grant["memoryBytes"].as_u64().unwrap_or(64<<20);let Some(pack)=control_language_structure::multilingual_pack::get(language,memory)?else{return Ok(None);};
  let direct=control_language_structure::analyze(&pack.model,text,memory,c)?;let lattice=control_language_structure::joint_structure::analyze_hypotheses(&pack.model,text,6,8,memory/4,c)?;
  let mut bank=control_language_structure::interlingual_bank::Bank::new(memory/2);let mut readings=BTreeMap::<String,Value>::new();for graph in std::iter::once(&direct).chain(lattice["hypotheses"].as_array().into_iter().flatten().map(|r|&r["graph"])){for row in derive_text(s,text,language,pack,graph,&mut bank,c)?{if row["meaning"]["act"]=="assert"{readings.entry(row["meaning"]["atoms"].to_string()).or_insert(row);}}}

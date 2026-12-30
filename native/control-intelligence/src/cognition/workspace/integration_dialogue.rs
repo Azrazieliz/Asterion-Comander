@@ -86,7 +86,7 @@ fn natural_integration_selection(s:&mut Interaction,body:&Value,options:&[Value]
  let anchors=["use","choose","select","run","invoke","call","pick","try"].into_iter().map(|lemma|json!({"lemma":lemma,"partOfSpeech":"v","sourceRole":"predicate"})).collect::<Vec<_>>();
  let ontology=json!([{"operationId":"select-retained-integration","requiresOriginalArgumentRole":false,"anchorConcepts":anchors}]);
  let proof=super::source_requested_operation::select(s,model,&ontology,grant,c)?;
- if proof["actualOriginalOperationGroundingComplete"]!=true||proof["actualOtherPrimaryRequestedOperationPresent"]!=false{return Ok(None);}
+ if proof["actualOriginalOperationGroundingComplete"]!=true||proof["actualOtherPrimaryRequestedOperationPresent"]!=false||proof["actualOtherPrimaryDirectivePresent"]==true{return Ok(None);}
  let Some(operations)=proof["actualQualifiedRequestedOperationScopes"].as_array()else{return Ok(None);};
  let [request]=operations.as_slice()else{return Ok(None);};if request["actualRequestedNativeOperation"]!="select-retained-integration"||super::source_requested_operation::operation_is_explanatory_inquiry(request){return Ok(None);}
  let clause_id=&request["actualOriginalSourceOwnedOperationScope"]["originalClauseId"];let contract=&proof["actualOriginalRequestContract"];

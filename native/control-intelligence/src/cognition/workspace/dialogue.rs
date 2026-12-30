@@ -1506,6 +1506,17 @@ pub(super) fn proposition_context_choose(s:&mut Interaction,grant:&Value,cancel:
 pub(super) fn contextual_proposition_group_available(s:&Interaction,group:&Value)->bool{let index=semantic_context::reference_propositions(s);group["actualOriginalSource"].as_str().is_some_and(|source|index.iter_source_groups(source).any(|g|g==group))}
 pub(super) fn comparison_context_source_group(s:&Interaction,source:&str,span:&Value,claim:&Value)->Option<Value>{semantic_context::reference_propositions(s).iter_source_groups(source).find(|group|&group["actualOriginalSourceSpan"]==span&&group["actualGroundedPropositions"].as_array().is_some_and(|v|v.contains(claim))).cloned()}
 pub(super) fn advance_source_revision_impact(s:&mut Interaction,grant:&Value,c:&AtomicBool)->Result<(),String>{source_revision_discourse::advance_impact(s,grant,c)}
+/// The actual borrowed source slice locates its own occurrence even when
+/// identical clause bytes appear elsewhere. Pointer addresses are never
+/// retained or interpreted as meaning: validate the bounded UTF-8 bytes
+/// and persist only the original source span. An independently allocated
+/// copy requires a uniquely located original occurrence instead.
+fn exact_source_slice_offset(s:&Interaction,text:&str)->Option<u64>{
+ if text.is_empty(){return None;}if text==s.text{return Some(0);}
+ let start=(text.as_ptr()as usize).checked_sub(s.text.as_ptr()as usize);
+ if let Some(a)=start{if let Some(b)=a.checked_add(text.len()){if s.text.get(a..b)==Some(text){return u64::try_from(a).ok();}}}
+ let mut hits=s.text.match_indices(text);let start=hits.next()?.0;if hits.next().is_some(){None}else{u64::try_from(start).ok()}
+}
 pub(super) fn group_original_pragmatic_demands(s:&Interaction,rows:&[Value])->Option<Vec<Value>>{intent_context::group_original_pragmatic_demands(s,rows)}
 pub(super) fn validate_current_pragmatic_review(s:&Interaction,delivered:&str,grant:&Value,c:&AtomicBool)->Result<Option<Value>,String>{intent_context::validate_current_pragmatic_review(s,delivered,grant,c)}
 pub(super) fn advance_contextual_proof(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<(),String>{discourse_proposition_context::advance_contextual_proof(s,grant,cancel)}

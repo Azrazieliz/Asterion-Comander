@@ -5,6 +5,7 @@
 use super::*;
 mod quantified;
 mod flat_surface_search;
+mod correction_occurrences;
 pub(super) use flat_surface_search::{search_reply,ForeignSurfaceSearch};
 pub(super) fn quantified_operator(n:&Value)->bool{quantified::operator(n).is_some()}
 const SCHEMA:&str="asterion.control.native-multilingual-role-frame/1";
@@ -56,7 +57,7 @@ fn term_mode(s:&Interaction,nodes:&[Value],id:u64,text:&str,excluded:&BTreeSet<u
  Some((value,span,ids,reference))
 }
 fn derive(s:&Interaction,text:&str,language:&str,pack:&control_language_structure::multilingual_pack::Pack,graph:&Value,rank:usize,cancel:&AtomicBool)->Vec<Value>{derive_force_mode(s,text,language,pack,graph,rank,text.trim_end().ends_with('?'),false,Some(cancel))}
-pub(super) fn source_participant(s:&Interaction,text:&str,nodes:&[Value],head:u64,span:&Value,value:&Value,role:&str,inventory:&Value)->Value{let shift=if s.text==text{Some(0u64)}else{let rows=s.text.match_indices(text).map(|(i,_)|i as u64).take(2).collect::<Vec<_>>();if let [i]=rows.as_slice(){Some(*i)}else{None}};let span=span[0].as_u64().zip(span[1].as_u64()).zip(shift).map(|((a,b),i)|json!([a.saturating_add(i),b.saturating_add(i)])).unwrap_or_default();let token=nodes.iter().find(|r|r["id"].as_u64()==Some(head));json!({"entity":value,"role":role,"originalSourceSpan":span,"sourceHeadTag":token.map(|r|r["tag"].clone()),"sourceHeadSurface":token.map(|r|r["surface"].clone()),"actualSourceMorphologicalFeatures":token.and_then(|r|multilingual_references::original_token_morphology(s,r,inventory)),"sourcePossessiveMarkers":[],"originalCanonicalSemanticRole":true,"grammaticalRoleNotWorldFact":true})}
+pub(super) fn source_participant(s:&Interaction,text:&str,nodes:&[Value],head:u64,span:&Value,value:&Value,role:&str,inventory:&Value)->Value{let shift=super::exact_source_slice_offset(s,text);let span=span[0].as_u64().zip(span[1].as_u64()).zip(shift).map(|((a,b),i)|json!([a.saturating_add(i),b.saturating_add(i)])).unwrap_or_default();let token=nodes.iter().find(|r|r["id"].as_u64()==Some(head));json!({"entity":value,"role":role,"originalSourceSpan":span,"sourceHeadTag":token.map(|r|r["tag"].clone()),"sourceHeadSurface":token.map(|r|r["surface"].clone()),"actualSourceMorphologicalFeatures":token.and_then(|r|multilingual_references::original_token_morphology(s,r,inventory)),"sourcePossessiveMarkers":[],"originalCanonicalSemanticRole":true,"grammaticalRoleNotWorldFact":true})}
 fn passive_projection(s:&Interaction,text:&str,language:&str,pack:&control_language_structure::multilingual_pack::Pack,graph:&Value,rank:usize,ask:bool,preserve:bool,cancel:Option<&AtomicBool>)->Option<Vec<Value>>{
  let shape=control_language_structure::role_normalization::present_passive(&pack.model,graph,text)?;let nodes=graph["tokens"].as_array()?;let root=nodes.iter().find(|n|n["id"].as_u64()==Some(shape.head))?;if nodes.iter().any(control_language_structure::role_normalization::explicitly_quantified){return Some(vec![]);}let excluded=BTreeSet::from([shape.case]);let (a,ap,aa,ar)=term_mode(s,nodes,shape.agent,text,&excluded,ask,0,&pack.surface,preserve,cancel)?;let (b,bp,bb,br)=term_mode(s,nodes,shape.patient,text,&excluded,ask,1,&pack.surface,preserve,cancel)?;if !preserve&&a.is_object()&&b.is_object(){return Some(vec![]);}let mut covered=shape.operators.clone();covered.extend(aa);covered.extend(bb);if nodes.iter().any(|n|n["id"].as_u64().is_none_or(|i|!covered.contains(&i))){return Some(vec![]);}
  let surface=root["surface"].as_str()?.to_lowercase();let space=pack.model.semantic.as_ref()?;let mut result=vec![];for lemma in space.lemmas(&surface){let transitive=pack.surface["rootTransitivePredicates"][&lemma].as_u64().unwrap_or(0);if transitive==0{continue;}let atom=Atom{predicate:format!("{language}:{lemma}"),arguments:vec![a.clone(),b.clone()],negative:shape.negative};if atom.validate(!ask&&!preserve).is_err(){continue;}
@@ -281,32 +282,30 @@ pub(super) fn independent_question_arm(s:&mut Interaction,grant:&Value,cancel:&A
 /// Each clause is acquired with the same original native structural model.
 /// Questions keep separate answer-variable scopes; assertions retain their
 /// own atoms and exact byte spans within a shared attributed utterance.
-fn independent_source_spans(text:&str)->Option<Vec<(usize,usize)>>{
- let mut spans=vec![];let mut start=0usize;
- for(i,c)in text.char_indices(){
-  if !matches!(c,'.'|'?'|'!'){continue;}
-  let end=i+c.len_utf8();
-  if text.get(end..)?.chars().next().is_some_and(|v|!v.is_whitespace()){continue;}
-  let raw=text.get(start..end)?;let trimmed=raw.trim_start();let a=end-trimmed.len();
-  if trimmed.is_empty(){return None;}
-  spans.push((a,end));start=end;if spans.len()>8{return None;}
+fn independent_source_spans(text:&str,memory:u64,cancel:&AtomicBool)->Result<Option<Vec<(usize,usize)>>,String>{
+ let model=match control_language_structure::embedded_boundary::model(memory/4){Ok(v)=>v,Err(e)if e.starts_with("E_RESOURCE")=>return Ok(None),Err(e)=>return Err(e)};
+ let rows=control_language_structure::boundary::segments(model,text,cancel)?;
+ let mut spans=vec![];let mut end=0;
+ for row in rows{let Some((a,b))=row["byteSpan"][0].as_u64().zip(row["byteSpan"][1].as_u64())else{return Err("E_INTEGRITY: original native clause span".into());};let(a,b)=(a as usize,b as usize);
+  let raw=text.get(a..b).ok_or("E_INTEGRITY: original native clause bytes")?;if a!=end||row["originalText"]!=raw{return Err("E_INTEGRITY: original native clause identity".into());}end=b;
+  if row["kind"]=="sentence-hypothesis"{let trimmed=raw.trim();if !trimmed.is_empty(){let start=a+raw.find(trimmed).unwrap_or_default();spans.push((start,start+trimmed.len()));}}
+  else if !raw.trim().is_empty(){return Ok(None);}
  }
- if !text.get(start..)?.trim().is_empty()||spans.len()<2{return None;}Some(spans)
+ if end!=text.len()||spans.is_empty(){return Ok(None);}Ok(Some(spans))
 }
-/// Parse all explicitly delimited correction clauses as one source
-/// proposition bundle, without inserting any of them independently.
+/// Independent complete readings are preserved per actual original
+/// occurrence, including repeated text and distinct participant bindings.
 pub(super) fn repair_reading(s:&Interaction,text:&str,language:&str,grant:&Value,cancel:&AtomicBool)->Result<Option<Value>,String>{
- if let Some(r)=read(s,text,language,grant,cancel)?{return Ok(Some(r));}
- let Some(spans)=independent_source_spans(text)else{return Ok(None);};let mut atoms=vec![];let mut evidence=vec![];
- for(a,b)in spans{let Some(raw)=text.get(a..b)else{return Ok(None);};let Some(r)=read(s,raw,language,grant,cancel)?else{return Ok(None);};if r["meaning"]["act"]!="assert"||r["sourceEvidence"]["completeSourceCoverage"]!=true{return Ok(None);}
-  atoms.extend(r["meaning"]["atoms"].as_array().into_iter().flatten().cloned());evidence.push(json!({"originalClauseSpan":[a,b],"sourceReading":r}));
+ let memory=grant["memoryBytes"].as_u64().unwrap_or(64<<20);let Some(spans)=independent_source_spans(text,memory,cancel)?else{return Ok(None);};let mut readings=vec![];
+ for(a,b)in spans{if cancel.load(std::sync::atomic::Ordering::Relaxed){return Err("E_CANCELLED: native correction clause reading".into());}let Some(raw)=text.get(a..b)else{return Ok(None);};
+  let reading=read(s,raw,language,grant,cancel)?;let mut r=match reading{Some(r)=>r,None=>match super::interlingual_class::repair_reading(s,raw,language,grant,cancel)?{Some(r)=>r,None=>return Ok(None)}};
+  if r["meaning"]["act"]!="assert"||r["sourceEvidence"]["completeSourceCoverage"]!=true{return Ok(None);}if r["sourceEvidence"]["language"].is_null(){r["sourceEvidence"]["language"]=json!(language);}readings.push((a,b,r));
  }
- if atoms.is_empty(){return Ok(None);}let mut seen=BTreeSet::new();atoms.retain(|a|seen.insert(a.to_string()));
- let first=&evidence[0]["sourceReading"];let mut source=first["sourceEvidence"].clone();source["originalIndependentCorrectionClauses"]=json!(evidence);source["completeSourceCoverage"]=json!(true);
- Ok(Some(json!({"meaning":{"act":"assert","atoms":atoms,"composition":SCHEMA,"foreignRoleShape":source,"atomicSourceCorrectionContent":true},"sourceEvidence":source})))
+ let result=correction_occurrences::bundle(s,text,readings)?;if let Some(row)=&result{if crate::cognition::workspace::serialized_extent(row)?.saturating_mul(8)>memory{return Err("E_RESOURCE: original correction occurrence bundle requires larger memory grant".into());}}Ok(result)
 }
+pub(super) fn correction_antecedent_identity(s:&Interaction,reference:&Value)->Option<String>{correction_occurrences::antecedent_identity(s,reference)}
 fn compound_first(s:&mut Interaction,selection:&automatic_language::Selection,grant:&Value,cancel:&AtomicBool)->Result<bool,String>{
- let Some(spans)=independent_source_spans(&s.text)else{return Ok(false);};
+ let memory=grant["memoryBytes"].as_u64().unwrap_or(64<<20);let Some(spans)=independent_source_spans(&s.text,memory,cancel)?else{return Ok(false);};if spans.len()<2{return Ok(false);}
  let mut candidates=vec![];
  for language in selection.languages.iter().filter(|v|matches!(v.as_str(),"fr"|"de")){
   let mut clauses=vec![];let mut acts=BTreeSet::new();
@@ -328,12 +327,12 @@ fn compound_first(s:&mut Interaction,selection:&automatic_language::Selection,gr
  if act=="query"{
   super::super::compound::begin(s,&json!({"compoundInterpretation":receipt}))?;
  }else if act=="assert"{
-  let mut atoms=vec![];
+  let mut atoms=vec![];let mut participants=vec![];let mut references=vec![];let mut pragmatic=vec![];
   for clause in receipt["clauses"].as_array().into_iter().flatten(){
    let rows=decode::<Vec<Atom>>(&clause["interpretations"][0]["meaning"]["atoms"],"multilingual compound source assertion")?;
-   if rows.iter().any(|a|a.validate(true).is_err()){return Ok(false);}atoms.extend(rows);
+   if rows.iter().any(|a|a.validate(true).is_err()){return Ok(false);}atoms.extend(rows);let m=&clause["interpretations"][0]["meaning"];participants.extend(m["sourceRoleParticipants"].as_array().into_iter().flatten().cloned());references.extend(m["multilingualDiscourseReferences"].as_array().into_iter().flatten().cloned());pragmatic.extend(m["sourcePragmaticRoleReferences"].as_array().into_iter().flatten().cloned());
   }
-  s.meaning=json!({"act":"assert","atoms":atoms,"composition":SCHEMA,"foreignCompoundStructure":receipt,"completeSourceCoverage":true});
+  s.meaning=json!({"act":"assert","atoms":atoms,"composition":SCHEMA,"foreignCompoundStructure":receipt,"sourceRoleParticipants":participants,"multilingualDiscourseReferences":references,"sourcePragmaticRoleReferences":pragmatic,"completeSourceCoverage":true});
   s.interpretations=Value::Array(receipt["clauses"].as_array().into_iter().flatten().flat_map(|r|r["interpretations"].as_array().into_iter().flatten().cloned()).collect());
   s.pending=None;s.phase="interpret".into();s.blocker=Value::Null;
  }else{return Ok(false);}

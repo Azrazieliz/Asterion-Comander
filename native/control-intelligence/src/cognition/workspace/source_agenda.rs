@@ -374,7 +374,9 @@ pub(super) fn remaining(s:&Interaction)->bool{
     let current=Current::from(s);mechanisms().iter().any(|m|current.admits(m.need)&&!objective_executive::source_tried(s,m.identity))
 }
 fn cursor_pin(s:&Interaction,id:&str)->Result<Option<String>,String>{
-    objective_executive::source_work(s,id).map(|p|digest("control.source-agenda-renewable-cursor",p)).transpose()
+    let producer=objective_executive::source_work(s,id).map(|p|digest("control.source-agenda-renewable-cursor",p)).transpose()?;
+    let lexical=super::source_requested_operation::grounding_cursor_identity(s,id)?;
+    if producer.is_none()&&lexical.is_none(){Ok(None)}else{Ok(Some(digest("control.original-mechanism-and-role-acquisition-cursor",&json!([producer,lexical]))?))}
 }
 fn deferral_pin(s:&Interaction,id:&str)->Result<String,String>{
     // Exact current owner scope, source inventory and interpretation. Source
@@ -465,7 +467,8 @@ pub(super) fn run(s:&mut Interaction,grant:&Value,c:&AtomicBool)->Result<bool,St
         // this producer's own diagnosis.
         if physical_blocker(&s.blocker){s.blocker=Value::Null;}
         let invocation_blocker=s.blocker.clone();
-        let result=match (m.produce)(s,&local,c){
+        let invocation={let _owner=super::source_requested_operation::operation_owner_scope(m.identity);(m.produce)(s,&local,c)};
+        let result=match invocation{
             Ok(v)=>v,
             Err(error) if error.starts_with("E_RESOURCE")&&s.phase==phase_before&&s.pending.is_none()&&s.plan.is_null()&&s.capability_plans.is_null()=>{
                 s.blocker=json!({"kind":"resource","detail":error,"actualSourceMechanismPhysicalRefusal":true});false

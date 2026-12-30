@@ -91,8 +91,8 @@ pub(super) fn acquire_intent(s:&mut Interaction,grant:&Value,c:&AtomicBool)->Res
   let proof=crate::cognition::workspace::source_requested_operation::select(s,model,&ontology,grant,c)?;
   let scopes=proof["actualQualifiedRequestedOperationScopes"].as_array().map(Vec::as_slice).unwrap_or(&[]);
   let kinds=scopes.iter().filter_map(|r|r["actualRequestedNativeOperation"].as_str()).collect::<BTreeSet<_>>();
-  if kinds.len()==1&&proof["actualOtherPrimaryRequestedOperationPresent"]==false&&proof["actualOriginalOperationGroundingComplete"]==true{let op=*kinds.iter().next().unwrap();result["nativeRequestedIntent"]=json!(op);result["actualAcquisitionIntentEstablished"]=json!(op=="acquire-perceptual-concept");result["actualReferenceIntentEstablished"]=json!(op=="resolve-retained-perceptual-reference");}
-  result["actualOriginalNativeRequestedOperationWitnesses"]=json!(scopes);result["actualIndependentOtherDirectivePresent"]=proof["actualOtherPrimaryRequestedOperationPresent"].clone();result["actualNativeOperationGroundingComplete"]=proof["actualOriginalOperationGroundingComplete"].clone();
+  if kinds.len()==1&&proof["actualOtherPrimaryRequestedOperationPresent"]==false&&proof["actualOtherPrimaryDirectivePresent"]!=true&&proof["actualOriginalOperationGroundingComplete"]==true&&scopes.iter().all(|scope|!crate::cognition::workspace::source_requested_operation::operation_is_explanatory_inquiry(scope)){let op=*kinds.iter().next().unwrap();result["nativeRequestedIntent"]=json!(op);result["actualAcquisitionIntentEstablished"]=json!(op=="acquire-perceptual-concept");result["actualReferenceIntentEstablished"]=json!(op=="resolve-retained-perceptual-reference");}
+  result["actualOriginalNativeRequestedOperationWitnesses"]=json!(scopes);result["actualIndependentOtherDirectivePresent"]=proof["actualOtherPrimaryDirectivePresent"].clone();result["actualNativeOperationGroundingComplete"]=proof["actualOriginalOperationGroundingComplete"].clone();
  }
  if !s.discourse.is_object(){s.discourse=json!({});}s.discourse[ROUTE]=result.clone();Ok(result)
 }
