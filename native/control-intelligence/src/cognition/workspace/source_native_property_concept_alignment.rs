@@ -43,6 +43,14 @@ impl Aligner{
  /// does not classify an original image or equate physical referents.
  pub(in crate::cognition::workspace) fn role_only(memory:u64)->Self{Self::new(PropertyContext::default(),memory)}
  pub(in crate::cognition::workspace) fn current_role_request_language(s:&Interaction)->Option<String>{request_language(s)}
+ /// A complete, independently attested whole noun concept can group
+ /// differently worded original role observations for learning. Unknown or
+ /// competing senses never share a single concept training cohort.
+ pub(in crate::cognition::workspace) fn original_role_whole_concept_domain(&mut self,source:&str,source_languages:&[String],work:&mut u64,c:&AtomicBool)->Result<Value,String>{
+  if source.trim().is_empty(){return Ok(Value::Null);}let mut explicit=source_languages.iter().filter(|l|matches!(l.as_str(),"en"|"fr"|"de"|"ja")).cloned().collect::<Vec<_>>();explicit.sort();explicit.dedup();let languages=if explicit.is_empty(){vec!["en".into(),"fr".into(),"de".into(),"ja".into()]}else{explicit.clone()};let mut joined=None::<BTreeSet<String>>;let mut witnesses=vec![];
+  for l in &languages{stop(c)?;let d=self.domain(l,source,"n",work,c)?;if !d.known{continue;}if !d.complete||d.ids.len()!=1||joined.as_ref().is_some_and(|ids|ids!=&d.ids){return Ok(Value::Null);}joined=Some(d.ids);witnesses.push(d.witness);}
+  let Some(ids)=joined else{return Ok(Value::Null);};if witnesses.is_empty(){return Ok(Value::Null);}Ok(json!({"schema":"asterion.control.native-original-whole-role-concept-domain/1","actualOriginalRolePhrase":source,"actualOriginalSourceRoleLanguageAlternatives":languages,"actualSourceRoleLanguageExplicitlyAcquired":explicit.len()==1,"actualCompleteUniquelySharedOriginalRoleConceptIds":ids,"actualIndependentlyAttestedOriginalWholePhraseSenseInventories":witnesses,"actualOriginalConceptIdentityNotPhysicalRoleOrClassIdentity":true}))
+ }
  pub(in crate::cognition::workspace) fn role_reference_alignment(&mut self,source:&str,source_languages:&[String],requested:&str,request_language:&str,work:&mut u64,c:&AtomicBool)->Result<Value,String>{
   if source.trim().is_empty()||requested.trim().is_empty()||!matches!(request_language,"en"|"fr"|"de"|"ja"){return Ok(Value::Null);}let mut explicit=source_languages.iter().filter(|l|matches!(l.as_str(),"en"|"fr"|"de"|"ja")).cloned().collect::<Vec<_>>();explicit.sort();explicit.dedup();let cache_key=(source.to_owned(),explicit.clone(),requested.to_owned(),request_language.to_owned());if let Some(row)=self.role_matches.get(&cache_key){return Ok(row.clone());}
   let languages=if explicit.is_empty(){vec!["en".into(),"fr".into(),"de".into(),"ja".into()]}else{explicit.clone()};let target=Candidate{key:requested.into(),operation:None,raw:requested.into(),language:request_language.into(),witness:Value::Null};

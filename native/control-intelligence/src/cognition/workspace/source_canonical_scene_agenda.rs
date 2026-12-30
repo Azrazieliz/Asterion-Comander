@@ -49,7 +49,7 @@ impl Agenda{
   let compare=self.operations.contains("source-group-comparison")||self.actual_native_predicates.iter().any(|p|p.contains("compare")||p.contains("same_as")||p.contains("difference"));
   let temporal=self.has_original_events||!self.actual_clock_domains.is_empty();
   let (needed,basis)=match step{
-   "cross-format-learning"=>(multiple&&structure||crop&&prior("actualCrossFormatNativeConceptMemory"),"distinct original source domains with source role structure or retained cross-format concept"),
+   "cross-format-learning"=>(structure&&(multiple||actual_current_attribution||self.has_original_text||prior("actualCrossFormatNativeConceptMemory"))||crop&&prior("actualCrossFormatNativeConceptMemory"),"actual original role structure and attribution/text, distinct source domains or retained original role-cohort evidence"),
    "native-experience-learning"=>((crop||structure||self.has_original_appearance)&&(actual_current_attribution||self.has_original_text||prior("actualNativeVisualExperienceConceptMemory")),"actual original feature crops or measured role appearance/composition/relations with original attribution or retained concept experience"),
    "attributed-joint-learning"=>(crop&&(actual_current_attribution||prior("actualNativeAttributedJointSourceExperienceMemory")),"actual original feature crops and original source text/owner attribution or retained source experience"),
    "native-compositional-relations"=>(self.has_original_model_relations,"actual original current native compositional relation witness"),

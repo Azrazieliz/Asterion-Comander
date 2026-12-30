@@ -5,6 +5,7 @@
 //! Geometry/role motifs are measured before labels are read. Whole source
 //! groups are excluded from each evaluation fold.
 use super::*;
+#[path="source_native_cross_format_role_cohorts.rs"] mod role_cohorts;
 const KEY:&str="actualCrossFormatNativeConceptMemory";
 const VERSION:&str="asterion.control.native-cross-format-visual-concept-memory/1";
 #[derive(Clone,Serialize,Deserialize)]#[serde(rename_all="camelCase")]
@@ -66,4 +67,17 @@ pub(super) fn analyze(scene:&mut Scene,s:&Interaction,structural:&Value,objectiv
  let mut proposals=vec![];let mut receipts=vec![];for m in &models{stop(c)?;for(scope,ids)in &by_scope{if pending.contains(scope)||m.examples.iter().any(|e|pin(scope)==Some(e.pin.as_str())){continue;}if ids.len()as u64>work{deferred.push(m.phrase.clone());continue;}work-=ids.len()as u64;let mut rank=ids.iter().filter(|id|m.examples.iter().all(|e|e.root!=scene.occurrences[*id].source_root)).map(|id|(score(&signatures[id].features,&m.weights),id)).collect::<Vec<_>>();rank.sort_by(|a,b|b.0.total_cmp(&a.0));if let Some((best,id))=rank.first(){let Some((rival,_))=rank.get(1)else{continue};if best-rival<m.median_margin*0.5||*best<=0.{continue;}let mut proof=signatures[*id].refs.clone();proof.extend(m.examples.iter().flat_map(|x|x.refs.iter().chain(x.controls.iter().flat_map(|z|z.refs.iter()))).cloned());let proof=refs(proof);let target=&scene.occurrences[*id];let row=json!({"actualQualifiedCrossFormatConceptId":m.id,"conditionalOriginalSourceConceptPhrase":m.phrase,"actualNewOriginalSourceOccurrence":id,"actualNewOriginalSourceRepresentation":format(target),"actualHeldSourceRepresentations":m.source_formats,"actualCrossRepresentationTransfer":!m.source_formats.contains(&format(target)),"actualSourceDisjointCurrentRoleScore":best,"actualStrongestCompetingOriginalSourceRoleScore":rival,"actualCurrentSourceFeatureWitnessRelations":signatures[*id].links,"actualOriginalSourceFactReferences":proof,"actualConditionalIndependentSourceAttributionPattern":true,"newSourcePhysicalIdentityEstablished":false});receipts.push(row);proposals.push(((*id).clone(),m.phrase.clone(),proof,m.id.clone()));}}}
  let state=json!({"schema":VERSION,"actualQualifiedCrossFormatConcepts":models,"actualConditionalCrossFormatSourceRoleTransfer":receipts,"actualResourceIncompleteSourceScopes":pending,"actualDeferredSourceConceptNames":deferred,"actualHeldSourceAttributionProxyNotSemanticClassTruth":true,"originalSourceActionOrIdentityEstablished":false});if crate::cognition::engineering::resident_bytes(&state)?.saturating_mul(2)>memory/6{return Ok(json!({"schema":VERSION,"state":"resource-deferred-concept-transfer"}));}for(id,label,proof,prior)in proposals{scene.concept(&id,&label,"conditional-original-source-disjoint-cross-format-structural-concept",proof,Some(prior));}Ok(state)
 }
-pub(super) fn remember(s:&mut Interaction,state:&Value){let v=&state["actualNativeCrossFormatVisualConceptLearning"];if v["schema"]==VERSION&&v["actualQualifiedCrossFormatConcepts"].is_array(){if s.discourse.is_null(){s.discourse=json!({});}s.discourse[KEY]=json!({"actualQualifiedCrossFormatConcepts":v["actualQualifiedCrossFormatConcepts"]});}}
+/// Complete the same role-transfer stage using authentic source role
+/// attributions from the joint original-pixel experience inventory. Reuse
+/// the already admitted role context rather than extracting another image.
+pub(super) fn complete_role_cohorts(scene:&mut Scene,s:&Interaction,structural:&Value,joint:&Value,state:&mut Value,objective:&str,grant:&Value,c:&AtomicBool)->Result<(),String>{
+ let prior=&s.discourse[KEY]["actualNativeRepresentationDisjointRoleCohorts"];let row=role_cohorts::analyze(scene,s,structural,joint,objective,prior,grant,c)?;if !state.is_object(){*state=json!({"schema":VERSION});}state["actualNativeRepresentationDisjointRoleCohorts"]=row;Ok(())
+}
+pub(super) fn remember(s:&mut Interaction,state:&Value){
+ let v=&state["actualNativeCrossFormatVisualConceptLearning"];if v["schema"]!=VERSION{return;}let mut next=s.discourse[KEY].as_object().cloned().unwrap_or_default();
+ if v["actualQualifiedCrossFormatConcepts"].is_array(){next.insert("actualQualifiedCrossFormatConcepts".into(),v["actualQualifiedCrossFormatConcepts"].clone());}
+ let cohort=&v["actualNativeRepresentationDisjointRoleCohorts"];if cohort["schema"]=="asterion.control.native-original-cross-format-role-cohort/1"&&cohort["actualPriorRoleExampleRetentionCompleteWithinGrant"]==true&&cohort["actualRetainedOriginalRoleContextExamples"].is_array()&&cohort["actualRetainedRepresentationDisjointRoleConceptModels"].is_array(){
+  next.insert("actualNativeRepresentationDisjointRoleCohorts".into(),json!({"schema":cohort["schema"],"actualRetainedOriginalRoleContextExamples":cohort["actualRetainedOriginalRoleContextExamples"],"actualRetainedRepresentationDisjointRoleConceptModels":cohort["actualRetainedRepresentationDisjointRoleConceptModels"]}));
+ }
+ if !next.is_empty(){if s.discourse.is_null(){s.discourse=json!({});}s.discourse[KEY]=Value::Object(next);}
+}
