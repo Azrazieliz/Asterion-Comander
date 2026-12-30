@@ -3,6 +3,7 @@
 //! are measured inside actual selected source rectangles, not resized or
 //! letterboxed crops. Competing regions and missing detail remain unresolved.
 use serde_json::{json,Value};use sha2::{Digest,Sha256};use std::{collections::{BTreeMap,BTreeSet},sync::atomic::{AtomicBool,Ordering}};
+#[path="source_role_landmarks.rs"] pub(super) mod source_role_landmarks;
 type R<T>=Result<T,String>;
 fn check(c:&AtomicBool)->R<()>{if c.load(Ordering::Acquire){Err("E_CANCELLED: native direct original region structure correspondence".into())}else{Ok(())}}
 fn digest(v:&Value)->R<String>{Ok(format!("{:x}",Sha256::digest(serde_json::to_vec(v).map_err(|e|e.to_string())?)))}
@@ -85,18 +86,25 @@ pub fn compare_independent_original_role_views(
     first_epoch:u64,first_role:u64,first:&Value,
     second_epoch:u64,second_role:u64,second:&Value,c:&AtomicBool,
 )->R<Option<Value>>{
+    let mut work=0u64;compare_independent_original_role_views_granted(first_epoch,first_role,first,second_epoch,second_role,second,&mut work,0,c)
+}
+pub fn original_role_landmark_receipt_digest(view:&Value)->Option<String>{source_role_landmarks::verified_digest(view)}
+pub fn compare_independent_original_role_views_granted(
+    first_epoch:u64,first_role:u64,first:&Value,
+    second_epoch:u64,second_role:u64,second:&Value,work:&mut u64,memory:u64,c:&AtomicBool,
+)->R<Option<Value>>{
     check(c)?;
     let(Some(a),Some(b))=(view(first_epoch,first_role,first),view(second_epoch,second_role,second))else{return Ok(None);};
     let pin=|v:&Value|v.as_str().is_some_and(|s|s.len()==64&&s.bytes().all(|b|b.is_ascii_hexdigit()));
     if a.ordinal>=b.ordinal||a.pin==b.pin||!pin(&json!(a.pin))||!pin(&json!(b.pin))||
        !pin(&a.receipt["actualOriginalResolutionRoleCropSha256"])||!pin(&b.receipt["actualOriginalResolutionRoleCropSha256"]){return Ok(None);}
-    let Some((distance,receipt))=compare_aligned(&a,&b)else{return Ok(None);};check(c)?;
-    Ok(Some(json!({"schema":"asterion.control.independent-original-role-view-structure-comparison/1",
+    let old=compare_aligned(&a,&b);let landmark=if *work>0&&memory>0{source_role_landmarks::compare(first,second,work,memory,c)?}else{None};let(distance,receipt)=match old{Some(v)=>v,None=>{let Some(d)=landmark.as_ref().and_then(|v|v["actualOriginalVisibleLocalCorrespondenceDistance"].as_f64())else{return Ok(None);};(d,Value::Null)}};check(c)?;
+    let mut result=json!({"schema":"asterion.control.independent-original-role-view-structure-comparison/1",
         "actualFirstOriginalDerivedEpochAndRole":[first_epoch,first_role],"actualSecondOriginalDerivedEpochAndRole":[second_epoch,second_role],
         "actualOriginalRoleViewReceiptDigests":[digest(first)?,digest(second)?],
         "actualClassIndependentDirectOriginalStructureDistance":distance,
         "actualOriginalDirectStructureComparison":receipt,
         "actualDerivedTrackerIdentityNotUsedAsComparisonEvidence":true,
         "actualCompetingOriginalSourceRoleComparisonStillRequired":true,
-        "physicalObjectIdentityExtentOcclusionOrMotionEstablished":false})))
+        "physicalObjectIdentityExtentOcclusionOrMotionEstablished":false});if let Some(v)=landmark{result["actualIndependentOriginalVisibleLocalLandmarkComparison"]=v;result["actualOriginalLocalLandmarkEvidenceDistinctFromLegacyCoarseComparison"]=json!(true);}Ok(Some(result))
 }
