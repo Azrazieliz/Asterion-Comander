@@ -8,6 +8,7 @@ use super::*;
 #[path="repository_interaction_invention.rs"] mod repository_interaction_invention;
 #[path="repository_authored_feature_invention.rs"] mod repository_authored_feature_invention;
 #[path="repository_contextual_interface_discovery.rs"] mod contextual_interface_discovery;
+#[path="repository_record_projection_revision.rs"] mod record_projection_revision;
 use super::super::repository_system_invention::{Example,examples};
 #[derive(Clone)]struct Source{root:String,port:source_port_inventory::Port,prior_files:Vec<Value>,prior_evidence:Value}
 #[derive(Clone)]struct Stub{path:String,module:String,name:String,start:usize,end:usize,indent:String,parameters:Vec<String>,signature:Value}
@@ -135,6 +136,8 @@ fn discover_callers(snapshot:&Value,feature:&str,target:Option<&Stub>,memory:u64
  }out
 }
 pub(super) fn run(q:&Value,objective:&str,obligations:&Value,root:&str,catalog:&[Owned],b:&mut Budget,cancel:&AtomicBool)->Result<Option<Value>,String>{
+ // A productive source record projection needs no externally authored example set.
+ if let Some(candidate)=record_projection_revision::run(q,objective,obligations,root,b,cancel)?{return Ok(Some(candidate));}
  if !requested(q,objective){return Ok(None);}if examples(objective)?.len()<3{return repository_authored_feature_invention::run(q,objective,obligations,root,catalog,b,cancel);}let interaction_unresolved=match repository_interaction_invention::run(q,objective,root,catalog,b,cancel)?{Some(candidate) if candidate["candidateSnapshot"].is_object()||candidate["state"]=="native-frozen-repository-feature-failed-original-independent-assessment"=>return Ok(Some(candidate)),other=>other};let fit=examples(objective)?;let snapshot=&q["snapshot"];let original_manifest=source_port_inventory::manifest(snapshot)?;let memory=q["grant"]["memoryBytes"].as_u64().unwrap_or(192<<20);
  let mut result=json!({"schema":"asterion.control.original-repository-synthesized-feature/1","originalObjective":objective,"originalObligationContract":obligations,"sourceRoot":root,"state":"native-original-repository-feature-invention-unresolved","actualWholeOriginalObjectiveFulfillmentEstablished":false,"actualHostCompilationEstablished":false,"actualOriginalRepositoryWritten":false,"productionActivationAuthorized":false,"externalEffectsAuthorized":false,"publicationAuthorized":false});
  result["actualInteractingComponentDiscoveryUnresolved"]=json!(interaction_unresolved);

@@ -38,7 +38,6 @@ pub(in crate::cognition) fn propose_source_conditional_compositions(witnesses:&[
  relational_donors::ordinary_composition_hypotheses(witnesses,prior,excluded,work,memory,c)
 }
 pub(in crate::cognition) fn validate_retained_abstraction_manifest(stage:&Value,capsule_body:&Value)->R<()>{program_abstraction::validate_stage_manifest(stage,capsule_body)}
-pub(in crate::cognition) fn validate_behavioral_operator_manifest(stage:&Value,manifest:&Value)->R<()>{behavioral_abstraction::validate_manifest(stage,manifest)}
 pub(in crate::cognition) fn validate_historical_behavioral_operator_manifest(stage:&Value,body:&Value,manifest:&Value)->R<()>{behavioral_abstraction::validate_historical_manifest(stage,body,manifest)}
 pub(in crate::cognition) fn rebase_historical_behavioral_operator(stage:&Value,origin:&Value,lease:&str,pins:&Value)->R<Value>{behavioral_abstraction::rebase_manifest(stage,origin,lease,pins)}
 pub(in crate::cognition) fn rebase_historical_abstraction(stage:&Value,origin:&Value,lease_digest:&str,authorized_content:&Value)->R<Value>{program_abstraction::rebased_history(stage,origin,lease_digest,authorized_content)}
