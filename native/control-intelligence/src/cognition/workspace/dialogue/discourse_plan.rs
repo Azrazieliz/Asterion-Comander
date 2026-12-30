@@ -12,7 +12,7 @@ pub(super) fn arm(s:&Interaction,grant:&Value,cancel:&AtomicBool,forced_question
  let Some(tokens)=graph["tokens"].as_array()else{return Ok(Value::Null);};
  // Exact source byte coverage is required even for dispatch proposals.
  if tokens.iter().any(|n|n["byteSpan"][0].as_u64().zip(n["byteSpan"][1].as_u64()).and_then(|(a,b)|s.text.get(a as usize..b as usize)).is_none_or(|v|Some(v)!=n["surface"].as_str())){return Ok(Value::Null);}
- let scope=control_language_structure::conceptual_roles::structural_scope(model,&graph,&s.text,0).unwrap_or(Value::Null);
+ let scope=super::super::source_requested_operation::semantic_scope_for_graph(s,model,&graph,0,memory/4,false,cancel)?;
  let mut references=vec![];let mut conditions=vec![];let mut modal=vec![];
  for row in scope["operatorWitnesses"].as_array().into_iter().flatten(){let kinds=&row["candidateOperatorFamilies"];let span=&row["originalOperator"]["originalSpan"];if kinds.as_array().is_some_and(|v|v.iter().any(|x|x=="reference")){references.push(span.clone());}if kinds.as_array().is_some_and(|v|v.iter().any(|x|x=="subordinate-marker"||x=="conditional-mood")){conditions.push(span.clone());}if kinds.as_array().is_some_and(|v|v.iter().any(|x|x=="modal-or-auxiliary")){modal.push(span.clone());}}
  let conditional_edges=scope["scopeEdges"].as_array().into_iter().flatten().filter(|row|row["actualPredictedAttachment"]=="advcl").collect::<Vec<_>>();
