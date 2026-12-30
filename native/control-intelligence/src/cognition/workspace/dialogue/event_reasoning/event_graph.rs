@@ -23,7 +23,7 @@ fn collect_clause(nodes:&[Value],root:u64,roots:&BTreeSet<u64>,markers:&BTreeSet
  let mut out=BTreeSet::from([root]);let mut frontier=vec![root];while let Some(at)=frontier.pop(){for i in children(nodes,at).filter_map(id).filter(|i|!roots.contains(i)&&!markers.contains(i)){if out.insert(i){frontier.push(i);}}}out
 }
 fn semantics(s:&Interaction,model:&control_language_structure::StructureModel,g:&Value,rank:usize,memory:u64,cancel:&AtomicBool)->Result<Vec<Value>,String>{
- let Some(nodes)=g["tokens"].as_array()else{return Ok(vec![]);};let Some(main)=nodes.iter().find(|n|n["head"]==0&&pos(n)=="VERB").and_then(id)else{return Ok(vec![]);};let scope=control_language_structure::conceptual_roles::structural_scope(model,g,&s.text,0)?;let Some((ordered,edges))=discover(nodes,main,&model.language,&scope)else{return Ok(vec![]);};
+ let Some(nodes)=g["tokens"].as_array()else{return Ok(vec![]);};let Some(main)=nodes.iter().find(|n|n["head"]==0&&pos(n)=="VERB").and_then(id)else{return Ok(vec![]);};let scope=crate::cognition::workspace::source_requested_operation::semantic_scope_for_graph(s,model,g,0,memory/4,rank==0,cancel)?;let Some((ordered,edges))=discover(nodes,main,&model.language,&scope)else{return Ok(vec![]);};
  let roots=ordered.iter().copied().collect::<BTreeSet<_>>();let markers=edges.iter().map(|e|e.connector).collect::<BTreeSet<_>>();let mut covered=markers.clone();let mut options=vec![];let mut inherited=BTreeMap::<u64,BTreeSet<u64>>::new();
  for root in &ordered{
   let original=collect_clause(nodes,*root,&roots,&markers);if original.iter().any(|i|!covered.insert(*i)){return Ok(vec![]);}
@@ -47,7 +47,7 @@ fn semantics(s:&Interaction,model:&control_language_structure::StructureModel,g:
   let marker=nodes.iter().find(|n|id(n)==Some(edge.connector)).unwrap();
   relations.push(json!({"relation":relation.predicate(),"leftClauseRoots":left,"rightClauseRoots":right,"sourceMarker":{"text":word(marker),"span":marker["byteSpan"],"id":edge.connector},"jointScope":left.len()>1||right.len()>1,"groupRelationNotPairwise":left.len()>1||right.len()>1,"causalIdentificationEstablished":false}));
  }
- let contract=control_language_structure::objective::source_contract_from_graph(model,&s.text,g,&Value::Null).unwrap_or(Value::Null);
+ let mut contract=control_language_structure::objective::source_contract_from_graph(model,&s.text,g,&Value::Null).unwrap_or(Value::Null);if contract.is_object(){contract["originalStructuralScopeGraph"]=scope;}
  Ok(plans.into_iter().map(|events|json!({"eventNodes":events,"relations":relations,"sourceGraph":g,"actualOriginalSourceLanguage":model.language,"originalSourceObligationContract":contract,"allOriginalSourceTokensCovered":true,"originalSourceRelationsNotExpandedByAssumption":true})).collect())
 }
 pub(super) fn candidates(s:&Interaction,model:&control_language_structure::StructureModel,g:&Value,rank:usize,memory:u64,cancel:&AtomicBool)->Result<Vec<Value>,String>{semantics(s,model,g,rank,memory,cancel)}

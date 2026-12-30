@@ -6,6 +6,7 @@ use super::*;
 const FIELD:&str="sourceSharedIntentContext";
 const SCHEMA:&str="asterion.control.source-shared-intent-context/1";
 mod context_resume;
+mod pragmatic_demand;
 mod lifecycle;
 mod project_work;
 mod project_revision;
@@ -56,7 +57,7 @@ fn rebuild(s:&Interaction,old:&[Value])->Result<Vec<Value>,String>{
   let mut c=vec![];for a in r["goals"].as_array().into_iter().flatten().filter_map(atom){add_condition(&mut c,a,"desired-goal-condition",json!({"goalSource":src,"originalGoalComponents":r["goalComponents"]}));}
   for route in r["alternatives"].as_array().into_iter().flatten().filter(|v|v["sourceProofGraph"]["independentProofVerified"]==true){for a in route["unobservedPrerequisites"].as_array().into_iter().flatten().filter_map(atom){add_condition(&mut c,a,"provisional-route-prerequisite",json!({"goalSource":src,"sourceRoots":route["sourceRoots"],"conditionalRoute":true}));}}
   let contract=source_components::goal_contract_indexed(s,r,&history);
-  ingest(&mut out,old,"goal",src,id,&text,c,&contract,roots(r),json!({"originalSourceLanguage":r["originalLanguage"],"goalState":r["state"],"agendaIdentitySource":r["agendaIdentitySource"],"agendaIdentity":id,"lastObservedGoalProgress":r["observedGoalProgress"]}))?;
+  ingest(&mut out,old,"goal",src,id,&text,c,&contract,roots(r),json!({"originalSourceLanguage":r["originalLanguage"],"goalState":r["state"],"agendaIdentitySource":r["agendaIdentitySource"],"agendaIdentity":id,"lastObservedGoalProgress":r["observedGoalProgress"],"actualOriginalGoalPurposeCoverage":r["actualOriginalGoalPurposeCoverage"]}))?;
  }
  for r in s.discourse["sourceDialoguePurposes"].as_array().into_iter().flatten(){
   let(Some(src),Some(id),Some(text))=(r["originalSource"].as_str(),r["queryIdentity"].as_str(),r["originalText"].as_str())else{continue;};
@@ -293,6 +294,31 @@ pub(super) fn live_intent_lifecycle_blocked(s:&Interaction,kind:&str,id:&str,sou
 pub(super) fn live_intent_lifecycle_status(s:&Interaction,kind:&str,id:&str,source:&str,text_sha:Option<&str>)->String{lifecycle::status(s,kind,id,source,text_sha)}
 pub(super) fn live_inquiry_episode_lifecycle_blocked(s:&Interaction,source:&str,span:&Value,atoms:&Value)->bool{lifecycle::episode_blocked(s,source,span,atoms)}
 pub(super) fn surviving_live_lifecycle(s:&Interaction,removed:&BTreeSet<String>)->Value{lifecycle::surviving(s,removed)}
+/// Reopen complete original goal components using the same exact native
+/// source contract machinery as the contextual target selector. The
+/// source-purpose receipt is separate from any conditional condition proof.
+fn unresolved_goal_purpose(row:&Value)->Value{json!({"schema":"asterion.control.native-original-goal-purpose-coverage/1","actualOriginalGoalIdentity":row["identity"],"actualOriginalGoalSource":row["originalSource"],"actualOriginalGoalTextSha256":row["originalTextSha256"],"actualOriginalGoalPurposeSourceOrResourceUnresolved":true,"actualCompleteOriginalOwnerGoalPurposeCoverage":false,"actualOriginalGoalPurposeCoverageNotFulfillment":true,"externalEffectsAuthorized":false})}
+fn cached_goal_purpose(row:&Value,record:&Value)->Option<Value>{
+ let proof=&record["actualOriginalGoalPurposeCoverage"];let mut body=proof.clone();body.as_object_mut()?.remove("digest")?;
+ if proof["schema"]!="asterion.control.native-original-goal-purpose-coverage/1"||proof["actualOriginalGoalIdentity"]!=row["identity"]||proof["actualOriginalGoalSource"]!=row["originalSource"]||proof["actualOriginalGoalTextSha256"]!=row["originalTextSha256"]||proof["actualOriginalGoalComponentInventoryDigest"]!=digest("control.native-original-owner-goal-component-inventory",&record["goalComponents"]).ok()?||proof["digest"]!=digest("control.native-original-owner-goal-purpose-coverage",&body).ok()?{return None;}
+ Some(proof.clone())
+}
+/// A freshly retained agenda record is independently exact-validated by
+/// retain_finished before this function. Original source coverage is computed
+/// once per changed component inventory and not for every subsequent turn.
+pub(super) fn current_native_goal_purpose(s:&Interaction,record:&Value)->Value{
+ let text=record["goalComponents"].as_array().into_iter().flatten().filter_map(|v|v["text"].as_str()).collect::<Vec<_>>().join(" + ");let source=record["goalSource"].as_str().unwrap_or("");let roots=record["goalComponents"].as_array().into_iter().flatten().filter_map(|v|v["source"].as_str()).chain(std::iter::once(source)).collect::<BTreeSet<_>>();
+ let id=record.get("agendaIdentity").filter(|v|v.is_string()).unwrap_or(&record["agendaIdentitySource"]);let row=json!({"kind":"goal","identity":id,"originalSource":source,"sourceRoots":roots,"originalText":text,"originalTextSha256":asterion_store::persistence::hash(text.as_bytes()),"originalSourceLanguage":record["originalLanguage"],"actualOriginalProjectIdentity":record["actualOriginalProjectIdentity"]});
+ let history=source_components::History::new(s);let budget=if s.meaning_memory_grant>0{s.meaning_memory_grant/16}else{4<<20};
+ source_components::goal_purpose_coverage(s,&row,record,&history).ok().filter(|v|crate::cognition::workspace::serialized_extent(v).unwrap_or(u64::MAX).saturating_mul(2)<=budget).unwrap_or_else(||unresolved_goal_purpose(&row))
+}
+pub(super) fn annotate_live_goal_purpose(s:&Interaction,rows:&mut[Value]){
+ if rows.is_empty(){return;}let history=source_components::History::new(s);let budget=if s.meaning_memory_grant>0{s.meaning_memory_grant/16}else{4<<20};let mut used=0u64;for row in rows{
+  let original=row["originalSource"].as_str().and_then(|source|goal_deliberation::guarded_goal_record(s,source,&row["identity"]));let receipt=original.as_ref().and_then(|r|cached_goal_purpose(row,r).or_else(||source_components::goal_purpose_coverage(s,row,r,&history).ok()));
+  if let Some(receipt)=receipt{let extent=crate::cognition::workspace::serialized_extent(&receipt).unwrap_or(u64::MAX).saturating_mul(2);if used.saturating_add(extent)<=budget{used+=extent;row["actualOriginalGoalPurposeCoverage"]=receipt;continue;}}
+  row["actualOriginalGoalPurposeCoverage"]=unresolved_goal_purpose(row);
+ }
+}
 pub(super) fn surviving_review(s:&Interaction,removed:&BTreeSet<String>)->Value{let pending=&s.discourse["pendingSharedIntentReview"];if roots(pending).is_disjoint(removed){pending.clone()}else{Value::Null}}
 pub(super) fn surviving(s:&Interaction,removed:&BTreeSet<String>)->Value{
  let mut records=rows(s);records.retain(|r|r["originalSource"].as_str().is_some_and(|id|!removed.contains(id))&&(r["kind"]!="document-question"||roots(r).is_disjoint(removed))&&(r["kind"]!="competing-interpretations"||roots(&r["actualOrigin"]["actualOriginalQualifiedMeaningPortfolio"]).is_disjoint(removed)));

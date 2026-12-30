@@ -241,6 +241,7 @@ pub(super) fn retain_finished(s:&mut Interaction,record:&mut Value){
 
  if live_scope(s){record["actualLiveGoalLease"]=json!(s.evidence.source_packet_lease());record["actualLiveGoalProject"]=json!(super::super::super::meaning_context::project_identity(s));}
  if !valid_record(s,record){return;}
+ let purpose=super::super::intent_context::current_native_goal_purpose(s,record);record["actualOriginalGoalPurposeCoverage"]=purpose;
  let mut rows=entries(s);rows.retain(|r|identity(r)!=identity(record));rows.insert(0,record.clone());
  let memory=if s.meaning_memory_grant>0{s.meaning_memory_grant}else{64<<20};
  let old_extent=crate::cognition::workspace::serialized_extent(&s.discourse[catalog(s)]).unwrap_or(0).saturating_mul(4);

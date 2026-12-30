@@ -1515,6 +1515,8 @@ pub(super) fn conversation_graph_foreign_first(s:&mut Interaction,grant:&Value,c
 pub(super) fn conversation_graph_first(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<bool,String>{conversation_graph::begin(s,grant,cancel)}
 pub(super) fn observe_own_objective_process(s:&mut Interaction,outcome:&Value)->Result<Option<Value>,String>{conversation_graph::observe_own_process(s,outcome)}
 pub(super) fn retained_own_objective_processes(s:&Interaction)->Vec<Value>{conversation_graph::own_process_records(s)}
+pub(super) fn own_capability_boundary(s:&Interaction,grant:&Value,c:&AtomicBool)->Result<(Value,u64),String>{conversation_graph::own_capability_boundary(s,grant,c)}
+pub(super) fn own_capability_boundary_with_current(s:&Interaction,report:&Value,grant:&Value,c:&AtomicBool)->Result<(Value,u64),String>{conversation_graph::own_capability_boundary_with_current(s,report,grant,c)}
 pub(super) fn conversation_graph_observe(s:&mut Interaction){if let Err(detail)=conversation_graph::observe(s){if s.answers.is_object(){s.answers["conversationIntentObservationError"]=json!({"detail":detail,"ordinaryAnswerPreserved":true});}}}
 mod portfolio_deliberation;
 pub(super) fn portfolio_observe(s:&mut Interaction,grant:&Value,budget:u64,cancel:&AtomicBool){if let Err(detail)=portfolio_deliberation::observe(s,grant,budget,cancel){if s.answers.is_object(){s.answers["portfolioDeliberationError"]=json!({"detail":detail,"ordinaryAnswerPreserved":true});}}}

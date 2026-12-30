@@ -86,6 +86,50 @@ pub(super) fn retain_document_request_contract(s:&mut Interaction,plan:&Value){
  // native document reader after its original source identity is validated.
  store_contract(s,revision,contract);
 }
+/// Share the *acquired* connective / operator meaning with the actual
+/// native event and conditional reasoners. Existing direct source identity
+/// is reused instead of repeatedly rebuilding lexical models. Alternative
+/// grammar hypotheses may inherit only an identical original marker and
+/// its complete local modifier witnesses, never the older clause binding.
+pub(super) fn semantic_scope_for_graph(s:&Interaction,model:&control_language_structure::StructureModel,graph:&Value,offset:u64,memory:u64,acquire_if_missing:bool,c:&AtomicBool)->Result<Value,String>{
+ let mut local=control_language_structure::conceptual_roles::structural_scope(model,graph,&s.text,offset)?;
+ let acquired=cached_current_contract(s).map(|contract|&contract["originalStructuralScopeGraph"]).filter(|scope|
+     scope["schema"]=="asterion.control.original-scoped-role-graph/1"&&scope["sourceStructureRevision"]==model.revision&&
+     scope["originalSourceSha256"]==local["originalSourceSha256"]&&scope["originalSourceOffset"].as_u64()==Some(offset)&&
+     scope["actualScopedPragmaticDemandGraph"]["actualOriginalSourceSha256"]==scope["originalSourceSha256"]&&scope["externalEffectsAuthorized"]==false);
+ if let Some(acquired)=acquired{
+   if acquired["originalSourceTokens"]==local["originalSourceTokens"]{return Ok(acquired.clone());}
+   let mut original=BTreeMap::<u64,Vec<&Value>>::new();
+   for row in acquired["scopeEdges"].as_array().into_iter().flatten().flat_map(|edge|edge["originalOperatorMarkers"].as_array().into_iter().flatten()){
+      if let Some(id)=row["originalMarker"]["tokenId"].as_u64(){original.entry(id).or_default().push(row);}
+   }
+   let rebind=|row:&mut Value|{
+      let Some(id)=row["originalMarker"]["tokenId"].as_u64()else{return;};
+      let Some(candidates)=original.get(&id)else{return;};
+      let matching=candidates.iter().copied().filter(|old|old["originalMarker"]==row["originalMarker"]&&old["originalMarkerModifiers"]==row["originalMarkerModifiers"]&&old["actualCompositionalSourceOperatorReading"].is_object()).collect::<Vec<_>>();
+      if matching.is_empty()||matching.iter().any(|m|m["candidateOperatorMeanings"]!=matching[0]["candidateOperatorMeanings"]||m["actualCompositionalSourceOperatorReading"]!=matching[0]["actualCompositionalSourceOperatorReading"]){return;}
+      let selected=matching[0];
+      row["candidateOperatorMeanings"]=selected["candidateOperatorMeanings"].clone();
+      row["actualCompositionalSourceOperatorReading"]=selected["actualCompositionalSourceOperatorReading"].clone();
+      row["actualOriginalUncomposedMarkerAlternatives"]=selected["actualOriginalUncomposedMarkerAlternatives"].clone();
+      row["actualOperatorMeaningReusedWithoutPreviousClauseAttachment"]=json!(true);
+   };
+   for edge in local["scopeEdges"].as_array_mut().into_iter().flatten(){for row in edge["originalOperatorMarkers"].as_array_mut().into_iter().flatten(){rebind(row);}}
+   for clause in local["clauses"].as_array_mut().into_iter().flatten(){for row in clause["originalClauseMarkers"].as_array_mut().into_iter().flatten(){rebind(row);}}
+   return Ok(local);
+ }
+ // Only direct evidence-bearing clauses can justify extra lexical
+ // computation; unqualified alternatives stay source hypotheses.
+ if acquire_if_missing&&local["scopeEdges"].as_array().is_some_and(|edges|edges.iter().any(|edge|edge["originalOperatorMarkers"].as_array().is_some_and(|m|!m.is_empty()))){
+   match control_language_structure::conceptual_roles::interpret_structural_scope(model,graph,&s.text,offset,memory,c){
+      Ok(scope) if scope["originalSourceSha256"]==local["originalSourceSha256"]&&scope["sourceStructureRevision"]==model.revision&&scope["originalSourceOffset"].as_u64()==Some(offset)=>return Ok(scope),
+      Ok(_)=>return Err("E_INTEGRITY: native connective scope changed original source".into()),
+      Err(error) if error.starts_with("E_CANCELLED")||error.starts_with("E_INTEGRITY")=>return Err(error),
+      Err(_)=>{}
+   }
+ }
+ Ok(local)
+}
 /// Reopen original dependency content rather than converting every
 /// recognized predicate into an independent action. The acquired graph is
 /// evidence about how the original requested outcome is constrained.

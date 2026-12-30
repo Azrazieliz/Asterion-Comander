@@ -480,7 +480,7 @@ fn qualified_conditional_binding_scope(expr:&Expr,conditional:bool)->bool{match 
 /// so matrix reference analysis cannot confuse a premise entity with the
 /// earlier topic it conditions.
 pub(super) fn contextual_guard_readings(s:&Interaction,model:&control_language_structure::StructureModel,graph:&Value,memory:u64,work:usize,c:&AtomicBool)->Result<Option<Value>,String>{
- let Some(nodes)=graph["tokens"].as_array()else{return Ok(None);};let Some(root)=nodes.iter().find(|r|r["head"]==0).and_then(id)else{return Ok(None);};let scope=control_language_structure::conceptual_roles::structural_scope(model,graph,&s.text,s.source_text_origin_offset).unwrap_or_default();
+ let Some(nodes)=graph["tokens"].as_array()else{return Ok(None);};let Some(root)=nodes.iter().find(|r|r["head"]==0).and_then(id)else{return Ok(None);};let scope=super::super::source_requested_operation::semantic_scope_for_graph(s,model,graph,s.source_text_origin_offset,memory/4,true,c)?;
  if scope["unassignedOriginalTokens"].as_array().is_none_or(|v|!v.is_empty()){return Ok(None);}let mut edges=scope["scopeEdges"].as_array().into_iter().flatten().filter(|e|e["parentClauseTokenId"].as_u64()==Some(root)&&e["actualPredictedAttachment"]=="advcl").cloned().collect::<Vec<_>>();
  let matrix=scope["clauses"].as_array().into_iter().flatten().find(|r|r["clauseTokenId"].as_u64()==Some(root)).cloned().unwrap_or(Value::Null);
  let interrogative=|n:&Value|matches!(n["partOfSpeech"].as_str(),Some("PRON"|"ADV"|"DET"))&&n["tag"].as_str().is_some_and(|t|t.contains("PronType=Int"));
@@ -517,7 +517,7 @@ fn scope_readings(s:&Interaction,model:&control_language_structure::StructureMod
  let Some(nodes)=graph["tokens"].as_array()else{return Ok(vec![]);};
  if nodes.len()<5||(nodes.len()as u64).saturating_mul(2048)>memory{return Ok(vec![]);}
  let Some(root)=nodes.iter().find(|n|n["head"]==0).and_then(id)else{return Ok(vec![]);};
- let scope=control_language_structure::conceptual_roles::structural_scope(model,graph,&s.text,s.source_text_origin_offset).unwrap_or_default();
+ let scope=super::super::source_requested_operation::semantic_scope_for_graph(s,model,graph,s.source_text_origin_offset,memory/4,rank==0,c)?;
  let Some(edges)=scope["scopeEdges"].as_array()else{return Ok(vec![]);};
  if scope["unassignedOriginalTokens"].as_array().is_none_or(|v|!v.is_empty())||edges.is_empty(){return Ok(vec![]);}
  let existing_composition=edges.len()>=2||edges.iter().any(|e|e["actualPredictedAttachment"]=="conj"&&e["originalOperatorMarkers"].as_array().is_some_and(|m|m.iter().any(|r|r["originalMarker"]["tokenId"].as_u64().and_then(|i|nodes.iter().find(|n|id(n)==Some(i))).and_then(|n|original_operator(&model.language,n))==Some("any"))));

@@ -6,6 +6,9 @@
 use super::*;
 const FIELD:&str="sourceConversationIntentGraph";
 mod own_process;
+mod own_capability_boundary;
+pub(super) fn own_capability_boundary(s:&Interaction,grant:&Value,c:&AtomicBool)->Result<(Value,u64),String>{own_capability_boundary::report(s,grant,c)}
+pub(super) fn own_capability_boundary_with_current(s:&Interaction,report:&Value,grant:&Value,c:&AtomicBool)->Result<(Value,u64),String>{own_capability_boundary::report_with_current(s,report,grant,c)}
 pub(super) fn observe_own_process(s:&mut Interaction,outcome:&Value)->Result<Option<Value>,String>{own_process::attach(s,outcome)}
 pub(super) fn own_process_records(s:&Interaction)->Vec<Value>{own_process::records(s)}
 const SCHEMA:&str="asterion.control.source-conversation-intent-graph/1";

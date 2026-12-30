@@ -366,6 +366,11 @@ fn plan(s:&mut Interaction,objective:&str,root:&str,analysis:Option<&Value>,conf
   }
  }
  q["goalDraft"]=goal.clone();
+ // A current capability boundary is original source reasoning evidence,
+ // never a dispatch or a substitute for the requested production goal.
+ let boundary_budget=q["grant"]["work"].as_u64().unwrap_or(0)/8;if boundary_budget>0&&q["objective"]==s.text{let mut boundary_grant=q["grant"].clone();boundary_grant["work"]=json!(boundary_budget);
+  match dialogue::own_capability_boundary(s,&boundary_grant,c){Ok((boundary,used))=>{s.total_work=s.total_work.saturating_add(used);q["grant"]["work"]=json!(q["grant"]["work"].as_u64().unwrap_or(0).saturating_sub(used));let memory=q["grant"]["memoryBytes"].as_u64().unwrap_or(64<<20);if boundary.is_object()&&super::serialized_extent(&q)?.saturating_mul(3).saturating_add(super::serialized_extent(&boundary)?.saturating_mul(4))<=memory{q["actualOwnCapabilityBoundary"]=boundary;}},Err(e)if e.starts_with("E_CANCELLED")=>return Err(e),Err(_)=>{}}
+ }
  q["priorPrinciplePlanningChecks"]=principle_checks.clone();
  // The next-discovery engine analyzes actual selected source relations,
  // missing competence, independently required outcomes and live available

@@ -2,6 +2,8 @@
 //! Synthetic discussion labels and repeated byte offsets in different turns
 //! must never replace original source text, language, or source identity.
 use super::*;
+mod goal_purpose;
+pub(super) fn goal_purpose_coverage(s:&Interaction,row:&Value,record:&Value,history:&History<'_>)->Result<Value,String>{goal_purpose::coverage(s,row,record,history)}
 fn span(v:&Value)->Option<(u64,u64)>{let a=v[0].as_u64()?;let b=v[1].as_u64()?;(a<b).then_some((a,b))}
 fn local(text:&str,a:u64,b:u64)->Option<&str>{text.get(usize::try_from(a).ok()?..usize::try_from(b).ok()?)}
 fn lang(v:&Value)->Option<&str>{v.as_str().filter(|v|matches!(*v,"en"|"fr"|"de"|"ja"))}
