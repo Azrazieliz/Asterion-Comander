@@ -10,6 +10,7 @@ use super::*;
 #[path="source_predicate_dynamic_matrix_invention.rs"] mod dynamic_matrix_invention;
 #[path="source_predicate_collection_invention.rs"] mod collection_invention;
 #[path="source_predicate_conditional_invention.rs"] mod conditional_invention;
+#[path="source_predicate_recursive_inversion.rs"] mod recursive_inversion;
 pub(super) fn isolate_unit_integer_equation(eq:&Value,path:&str)->Option<Value>{affine_invention::isolate_unit(eq,path)}
 
 type R<T>=Result<T,String>;
@@ -42,6 +43,7 @@ fn project(mut base:Value,path:&str)->R<Value>{
   base=match base["op"].as_str(){
    Some("input")=>return Ok(reference(&format!("{}{}",base["path"].as_str().unwrap_or(""),pointer_parts(&parts[i..])))),
    Some("record")=>match base["fields"].get(key){Some(value)=>value.clone(),None=>return Err("E_TYPE: predicate projects absent source record role".into())},
+   Some("array")=>match key.parse::<usize>().ok().filter(|i|i.to_string()==*key).and_then(|i|base["items"].get(i)){Some(value)=>value.clone(),None=>return Err("E_TYPE: predicate projects absent source array role".into())},
    Some("const")=>match base["value"].pointer(&pointer_parts(&parts[i..])){Some(v)=>return Ok(cn(v.clone())),None=>return Err("E_TYPE: predicate projects absent source literal role".into())},
    Some("get")if base.get("default").is_none()=>return Ok(get(base["value"].clone(),&format!("{}{}",base["path"].as_str().unwrap_or(""),pointer_parts(&parts[i..])))),
    _=>return Ok(get(base,&pointer_parts(&parts[i..])))
@@ -56,7 +58,7 @@ fn has_fixed_item(v:&Value)->bool{
  if v["op"]=="var"&&v["name"]=="item"{return true;}
  match v{Value::Object(o)=>o.values().any(has_fixed_item),Value::Array(a)=>a.iter().any(has_fixed_item),_=>false}
 }
-struct Normalizer<'a>{functions:&'a serde_json::Map<String,Value>,active:BTreeSet<String>,serial:u64,all_inputs:bool,work:&'a mut Budget,cancel:&'a AtomicBool}
+struct Normalizer<'a>{functions:&'a serde_json::Map<String,Value>,active:BTreeSet<String>,serial:u64,all_inputs:bool,work:&'a mut Budget,cancel:&'a AtomicBool,recursive:Option<&'a mut recursive_inversion::Context>,recursive_input_shape:Option<&'a Value>,recursive_output_shape:Option<&'a Value>}
 impl Normalizer<'_>{
  fn tick(&mut self,depth:usize)->R<()>{
   if self.cancel.load(Ordering::Acquire){return Err("E_CANCELLED: predicate constructive inversion".into());}
@@ -80,6 +82,12 @@ impl Normalizer<'_>{
     }
     return self.walk(&v["body"],&local,next);
    },
+   Some("if")if self.recursive.is_some()=>{
+    let condition=self.walk(&v["condition"],env,next)?;
+    self.recursive.as_deref_mut().unwrap().push_guard(condition.clone(),true);let yes=self.walk(&v["then"],env,next);self.recursive.as_deref_mut().unwrap().pop_guard();let yes=yes?;
+    self.recursive.as_deref_mut().unwrap().push_guard(condition.clone(),false);let no=self.walk(&v["else"],env,next);self.recursive.as_deref_mut().unwrap().pop_guard();let no=no?;
+    return Ok(json!({"op":"if","condition":condition,"then":yes,"else":no}));
+   },
    Some("call")=>{
     let name=v["name"].as_str().ok_or("E_TYPE: predicate source call name")?;
     let args=v["args"].as_array().ok_or("E_TYPE: predicate source call args")?.iter().map(|a|self.walk(a,env,next)).collect::<R<Vec<_>>>()?;
@@ -87,6 +95,10 @@ impl Normalizer<'_>{
     // A wholly known executable sub-computation needs no inlining. Preserve
     // recursive algorithms and complex computational operators exactly.
     if !self.all_inputs&&!args.iter().any(|v|source_dependent(v,false)){return Ok(call);}
+    if self.recursive.as_ref().is_some_and(|engine|engine.contains(name)){
+     let input=self.recursive_input_shape.ok_or("E_INTEGRITY: original recursive source input role contract")?;let output=self.recursive_output_shape.ok_or("E_INTEGRITY: original recursive source output role contract")?;
+     return self.recursive.as_deref_mut().unwrap().specialize(name,&args,input,output,self.functions,self.work,self.cancel);
+    }
     if !self.active.insert(name.into()){return Err("E_SCOPE: recursive predicate inversion depends on unresolved output".into());}
     let result=(||->R<Value>{
      let function=self.functions.get(name).ok_or("E_SCOPE: original predicate source definition missing")?;
@@ -255,7 +267,7 @@ pub(super) fn normalize_original_source(program_value:&Value,b:&mut Budget,c:&At
  let (functions,entry)=mechanism_linker::link(program_value,"control.complete-source-symbolic-inversion")?;
  let linked=program(json!({"op":"call","name":entry,"args":[{"op":"input","path":""}]}),&functions);
  let empty=serde_json::Map::new();let functions=linked["functions"].as_object().unwrap_or(&empty);
- let mut normalizer=Normalizer{functions,active:BTreeSet::new(),serial:0,all_inputs:true,work:b,cancel:c};
+ let mut normalizer=Normalizer{functions,active:BTreeSet::new(),serial:0,all_inputs:true,work:b,cancel:c,recursive:None,recursive_input_shape:None,recursive_output_shape:None};
  match normalizer.walk(&linked["body"],&BTreeMap::new(),0){
   Ok(v)=>{b.memory(&v)?;Ok(Some(v))},
   Err(e)if e.starts_with("E_CANCELLED")||e.starts_with("E_RESOURCE")=>Err(e),
@@ -265,7 +277,7 @@ pub(super) fn normalize_original_source(program_value:&Value,b:&mut Budget,c:&At
 fn materialize_equations(eq:&Equations,output_shape:&Value,b:&mut Budget,c:&AtomicBool)->R<Option<(Value,Value)>>{
  let mut known=BTreeMap::<String,String>::new();
  let mut binds=vec![];
- let mut provenance=vec![];let mut shared_joint_rows=BTreeMap::<String,String>::new();
+ let mut provenance=vec![];let mut shared_joint_rows=BTreeMap::<String,String>::new();let mut shared_recursive_calls=BTreeMap::<String,String>::new();
  loop{
   let mut changed=false;
   for(path,alternatives)in &eq.assignments{
@@ -278,6 +290,9 @@ fn materialize_equations(eq:&Equations,output_shape:&Value,b:&mut Budget,c:&Atom
      let stream=expression["value"].clone();let pin=digest("control.original-joint-collection-row-stream",&stream)?;
      let shared=if let Some(name)=shared_joint_rows.get(&pin){name.clone()}else{let name=format!("predicate_constructed_joint_row_stream_{}",shared_joint_rows.len());b.memory(&stream)?;binds.push(json!({"name":name,"value":stream}));shared_joint_rows.insert(pin,name.clone());name};
      expression["value"]=variable(&shared);
+    }
+    if expression["op"]=="get"&&expression["value"]["op"]=="call"&&expression["value"]["name"].as_str().is_some_and(|n|n.starts_with("recursive_constructive_")){
+     let call=expression["value"].clone();let pin=digest("control.original-recursive-constructive-shared-call",&call)?;let shared=if let Some(name)=shared_recursive_calls.get(&pin){name.clone()}else{let name=format!("predicate_constructed_recursive_call_{}",shared_recursive_calls.len());binds.push(json!({"name":name,"value":call}));shared_recursive_calls.insert(pin,name.clone());name};expression["value"]=variable(&shared);
     }
     let name=format!("predicate_constructed_output_{}",binds.len());
     binds.push(json!({"name":name,"value":expression}));
@@ -293,12 +308,12 @@ fn materialize_equations(eq:&Equations,output_shape:&Value,b:&mut Budget,c:&Atom
 }
 /// A complete output structure is required before materialization. Unknown
 /// constraints and absent output fields never become arbitrary defaults.
-pub(super) fn construct(post:&Value,output_shape:&Value,b:&mut Budget,c:&AtomicBool)->R<Option<(Value,Value)>>{
+pub(super) fn construct(post:&Value,input_shape:&Value,output_shape:&Value,b:&mut Budget,c:&AtomicBool)->R<Option<(Value,Value)>>{
  analysis::pure_closed(post)?;
  let empty=serde_json::Map::new();let functions=post["functions"].as_object().unwrap_or(&empty);
- let mut normalizer=Normalizer{functions,active:BTreeSet::new(),serial:0,all_inputs:false,work:b,cancel:c};
+ let mut normalizer=Normalizer{functions,active:BTreeSet::new(),serial:0,all_inputs:false,work:b,cancel:c,recursive:None,recursive_input_shape:None,recursive_output_shape:None};
  let symbolic=match normalizer.walk(&post["body"],&BTreeMap::new(),0){
-  Ok(v)=>v,Err(e)if e.starts_with("E_CANCELLED")||e.starts_with("E_RESOURCE")=>return Err(e),Err(_)=>return Ok(None)
+  Ok(v)=>v,Err(e)if e.starts_with("E_CANCELLED")||e.starts_with("E_RESOURCE")=>return Err(e),Err(e)if e=="E_SCOPE: recursive predicate inversion depends on unresolved output"=>return recursive_inversion::construct(post,input_shape,output_shape,b,c),Err(_)=>return Ok(None)
  };
  b.memory(&symbolic)?;
  let mut eq=equations(&symbolic,true,b,c)?;let (linear,linear_proof)=match b.investigation_slice(3){Ok(mut child)=>{let actual=affine_invention::eliminate(&symbolic,output_shape,&mut child,c);b.settle_investigation(&child)?;match actual{Ok(v)=>v,Err(e)if e.starts_with("E_CANCELLED")||e.starts_with("E_INTEGRITY")=>return Err(e),Err(e)=>(Equations::default(),json!({"actualOriginalCoupledAffineConstraintConstructionUnresolved":e}))}},Err(e)=>(Equations::default(),json!({"actualOriginalCoupledAffineConstraintConstructionUnresolved":e}))};eq.merge(linear);let (collections,collection_proof)=match b.investigation_slice(3){Ok(mut child)=>{let actual=collection_invention::derive(&symbolic,output_shape,&mut child,c);b.settle_investigation(&child)?;match actual{Ok(v)=>v,Err(e)if e.starts_with("E_CANCELLED")||e.starts_with("E_INTEGRITY")=>return Err(e),Err(e)=>(Equations::default(),json!({"actualOriginalQuantifiedCollectionConstructionUnresolved":e}))}},Err(e)=>(Equations::default(),json!({"actualOriginalQuantifiedCollectionConstructionUnresolved":e}))};eq.merge(collections);

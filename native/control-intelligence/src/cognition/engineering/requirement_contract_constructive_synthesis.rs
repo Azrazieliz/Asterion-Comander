@@ -90,7 +90,7 @@ fn predicate_construction(
  let result=(||->Result<Option<(Value,Vec<Example>,Vec<Value>,Vec<Value>)>,String>{
   let post=guards_program(c,catalog,&c.post,true)?;
   let out_type=output_shape(c);
-  let Some((candidate,proof))=source_predicate_constructive_invention::construct(&post,&out_type,&mut child,cancel)?else{return Ok(None);};
+  let Some((candidate,proof))=source_predicate_constructive_invention::construct(&post,&input_shape(c),&out_type,&mut child,cancel)?else{return Ok(None);};
   let mut fit=vec![];let mut witnesses=vec![];let mut unresolved=vec![];let mut executions=vec![];
   for x in development{
    if cancel.load(Ordering::Acquire){return Err("E_CANCELLED: source predicate constructive verification".into());}
@@ -135,7 +135,7 @@ pub(super) fn acquire_constructive_operation(objective:&str,span:(usize,usize),c
  let original=objective.get(span.0..span.1).ok_or("E_SCOPE: exact original operation source extent")?;let Some(cl)=clause(original)else{return Ok(Err(json!({"actualOriginalOperationContractClauseUnresolved":original})));};
  let contract=match derive_mode(cl,catalog,false){Ok(v)=>v,Err(e)=>return Ok(Err(e))};let input=input_shape(&contract);let output=output_shape(&contract);
  let pre=guards_program(&contract,catalog,&contract.pre,false)?;let post=guards_program(&contract,catalog,&contract.post,true)?;
- let direct=match b.investigation_slice(3){Ok(mut child)=>{let actual=source_predicate_constructive_invention::construct(&post,&output,&mut child,c);b.settle_investigation(&child)?;match actual{Ok(v)=>v,Err(e)if e.starts_with("E_CANCELLED")=>return Err(e),Err(_)=>None}},Err(_)=>None};
+ let direct=match b.investigation_slice(3){Ok(mut child)=>{let actual=source_predicate_constructive_invention::construct(&post,&input,&output,&mut child,c);b.settle_investigation(&child)?;match actual{Ok(v)=>v,Err(e)if e.starts_with("E_CANCELLED")=>return Err(e),Err(_)=>None}},Err(_)=>None};
  let (checked,construction)=if let Some((core,proof))=direct{let (checked,modules)=checked_program(&core,&pre,&post)?;(checked,json!({"actualOriginalSourceEquationConstructiveDerivation":proof,"actualInventedOperationModuleBoundaries":modules}))}
  else if let Some((checked,modules,proof))=source_predicate_search_invention::construct(&contract,catalog,original,b,c)?{(checked,json!({"actualOriginalSourceRuntimeConstraintDerivation":proof,"actualInventedOperationModuleBoundaries":modules}))}
  else{return Ok(Err(json!({"actualOriginalExecutableOperationContract":report(&contract,catalog),"actualSourceEquationOrFiniteConstraintMechanismUnresolved":true})));};
@@ -154,7 +154,7 @@ pub(super) fn source_search_project(q:&Value,objective:&str,root:&str,graph:&Val
  // Retain already admitted constructive closed forms where they actually
  // resolve all roles; the new search route addresses missing mechanisms.
  let post=guards_program(&contract,catalog,&contract.post,true)?;
- let direct=match b.investigation_slice(4){Ok(mut child)=>{let actual=source_predicate_constructive_invention::construct(&post,&output_shape(&contract),&mut child,c);b.settle_investigation(&child)?;match actual{Ok(v)=>v.is_some(),Err(e)if e.starts_with("E_CANCELLED")=>return Err(e),Err(_)=>false}},Err(_)=>false};
+ let direct=match b.investigation_slice(4){Ok(mut child)=>{let actual=source_predicate_constructive_invention::construct(&post,&input_shape(&contract),&output_shape(&contract),&mut child,c);b.settle_investigation(&child)?;match actual{Ok(v)=>v.is_some(),Err(e)if e.starts_with("E_CANCELLED")=>return Err(e),Err(_)=>false}},Err(_)=>false};
  if direct{return Ok(None);}
  let Some((program,modules,architecture))=source_predicate_search_invention::construct(&contract,catalog,objective,b,c)?else{return Ok(None);};
  let mut candidates=BTreeSet::new();let text=objective.to_ascii_lowercase();for lang in super::super::source_backends::TARGETS{if [format!(" in {lang}"),format!(" using {lang}"),format!(" {lang} application"),format!(" {lang} program")].iter().any(|needle|text.match_indices(needle.as_str()).any(|(i,f)|text[i+f.len()..].chars().next().is_none_or(|x|!x.is_alphanumeric()&&x!='_'&&x!='+'))){candidates.insert(*lang);}}
