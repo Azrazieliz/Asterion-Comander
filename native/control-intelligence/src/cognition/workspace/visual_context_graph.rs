@@ -124,6 +124,8 @@ pub(super) fn retained_visual_experience_roots(s:&Interaction)->BTreeSet<String>
 pub(super) fn surviving_visual_experience(s:&Interaction,removed:&BTreeSet<String>)->Vec<(&'static str,Value)>{source_unified_scene::surviving_visual_experience(s,removed)}
 pub(in crate::cognition::workspace) fn validate_functional_transfer(s:&Interaction,scene:&Value,row:&Value,rule:&Value,world:&str)->bool{source_unified_scene::validate_functional_transfer(s,scene,row,rule,world)}
 pub(in crate::cognition::workspace) fn validate_functional_proof(s:&Interaction,scene:&Value,proof:&Value,world:&str)->bool{source_unified_scene::validate_functional_proof(s,scene,proof,world)}
+pub(in crate::cognition::workspace) fn validate_source_role_transport(s:&Interaction,scene:&Value,path:&Value,world:&str)->bool{source_unified_scene::validate_source_role_transport(s,scene,path,world)}
+pub(in crate::cognition::workspace) fn validate_source_role_transport_proof(s:&Interaction,scene:&Value,proof:&Value,world:&str)->bool{source_unified_scene::validate_source_role_transport_proof(s,scene,proof,world)}
 
 pub(super) fn owner_role_concept_anchors(s:&Interaction)->Vec<Value>{source_unified_scene::owner_role_concept_anchors(s)}
 pub(super) fn foreground_audio_scene(s:&Interaction,root:&str,grant:&Value,c:&AtomicBool)->Result<Value,String>{source_unified_scene::foreground_audio_scene(s,root,grant,c)}

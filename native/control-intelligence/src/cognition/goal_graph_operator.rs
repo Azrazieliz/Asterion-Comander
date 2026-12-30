@@ -121,7 +121,7 @@ fn build_external_with_optional_modes(cap:&Value,target:&str,bindings:&BTreeMap<
 }
 
 pub(super) fn donors(name:&str,cap:&Value,mapping:&Value)->R<Vec<Value>>{
- if !name.starts_with("project:")&&!name.starts_with("transient-study:"){return Ok(vec![]);}let b=&cap["body"];
+ if !super::predecessor_migration::candidate_source_alias(name){return Ok(vec![]);}let b=&cap["body"];
  let stages=b["stages"].as_array().ok_or("E_SCOPE: actual graph stages")?;if stages.len()<2||stages.len()>8{return Ok(vec![]);}
  let links=b["links"].as_array().ok_or("E_SCOPE: actual graph links")?;if links.is_empty(){return Ok(vec![]);}
  let mut support=stages.iter().flat_map(|s|s["originalEvidenceSources"].as_array().into_iter().flatten()).cloned().collect::<Vec<_>>();

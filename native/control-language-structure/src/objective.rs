@@ -184,8 +184,20 @@ fn compact_conceptual_profiles(concept:&Value,original:&str)->Vec<Value>{
    let ids=row["originalLexicalConceptAlternatives"].as_array().into_iter().flatten().filter_map(|r|r["englishSourceSynset"].as_str().filter(|v|!v.is_empty())).map(str::to_owned).collect::<BTreeSet<_>>();
    let phrase=&row["actualOriginalWholePhraseHypothesis"];
    let whole=phrase["originalWholePhraseLexicalConceptAlternatives"].as_array().into_iter().flatten().filter_map(|r|r["englishSourceSynset"].as_str().filter(|v|!v.is_empty())).map(str::to_owned).collect::<BTreeSet<_>>();
+   let mut evidence=Vec::new();
+   for (kind,domains) in [("head-concept-candidate",&row["originalLexicalConceptAlternatives"]),("whole-phrase-concept-candidate",&phrase["originalWholePhraseLexicalConceptAlternatives"])]{
+      for domain in domains.as_array().into_iter().flatten(){
+         let Some(identity)=domain["englishSourceSynset"].as_str().filter(|v|!v.is_empty())else{continue;};
+         let roots=["originalConceptSourceFileSha256","originalForeignLexicalSourceSha256","originalSynsetFileSha256"].iter()
+           .filter_map(|k|domain[*k].as_str().filter(|v|v.len()==64&&v.bytes().all(|b|b.is_ascii_hexdigit()))).collect::<BTreeSet<_>>();
+         if roots.is_empty(){continue;}
+         let witness=json!({"actualOriginalConceptIdentity":identity,"actualOriginalConceptDomainKind":kind,"actualOriginalLexicalSourceSha256s":roots,
+           "actualOriginalCandidateLemma":domain["sourceLemma"],"actualOriginalCandidateSenseOrdinal":domain["sourceSenseOrdinal"],"actualConceptNotSelected":true});
+         if !evidence.contains(&witness){evidence.push(witness);}
+      }
+   }
    Some(json!({"originalSpan":span,"originalSurface":row["originalSurface"],"sourceRole":role,
-       "actualOriginalSourceConceptCandidates":ids,"actualOriginalWholePhraseConceptCandidates":whole,
+       "actualOriginalSourceConceptCandidates":ids,"actualOriginalWholePhraseConceptCandidates":whole,"actualOriginalLexicalConceptEvidence":evidence,
        "actualOriginalSenseInventoryComplete":row["actualSourceSenseInventoryComplete"]==true,"actualOriginalConceptNotSelected":true}))
  };
  concept["sourceRoleFrames"].as_array().into_iter().flatten().filter_map(|r|{

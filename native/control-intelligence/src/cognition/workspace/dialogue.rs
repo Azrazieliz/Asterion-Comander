@@ -1494,6 +1494,7 @@ pub(super) fn intent_context_observe(s:&mut Interaction,grant:&Value,budget:u64,
 mod multilingual_references;
 mod conversation_graph;
 mod discourse_proposition_context;
+mod source_semantic_identity;
 mod semantic_context;
 pub(super) fn native_working_context_scope()->impl Drop{semantic_context::request_scope()}
 mod composed_scope;
@@ -1511,6 +1512,8 @@ pub(super) fn advance_source_revision_impact(s:&mut Interaction,grant:&Value,c:&
 /// retained or interpreted as meaning: validate the bounded UTF-8 bytes
 /// and persist only the original source span. An independently allocated
 /// copy requires a uniquely located original occurrence instead.
+pub(super) fn original_semantic_signature(meaning:&Value)->Value{source_semantic_identity::signature(meaning)}
+pub(super) fn coalesce_original_semantic_readings(rows:&mut Vec<Value>){source_semantic_identity::coalesce_readings(rows)}
 pub(super) fn exact_source_slice_offset(s:&Interaction,text:&str)->Option<u64>{
  if text.is_empty(){return None;}if text==s.text{return Some(0);}
  let start=(text.as_ptr()as usize).checked_sub(s.text.as_ptr()as usize);

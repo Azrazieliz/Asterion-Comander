@@ -33,7 +33,7 @@ pub(in super::super) fn prepare(q:&Value,mapping:&Value,corpus:&Value,structural
  let held_pins=q["sourceObservations"].as_array().into_iter().flatten().filter(|r|r["sourceId"].as_str().is_some_and(|id|held_roots.contains(id))).flat_map(witness_pins).collect::<BTreeSet<_>>();
  let mut plans=vec![];
  for(name,cap)in q["skills"].as_object().into_iter().flatten(){
-  stop(c)?;if !name.starts_with("project:")&&!name.starts_with("transient-study:"){continue;}
+  stop(c)?;if !super::super::predecessor_migration::candidate_source_alias(name){continue;}
   let b=&cap["body"];let Some(stages)=b["stages"].as_array()else{continue;};let Some(links)=b["links"].as_array()else{continue;};if stages.is_empty()||stages.len()==1&&!include_single||stages.len()>1&&links.is_empty()||stages.len()==1&&!links.is_empty(){continue;}
   let mut exact_inventory=vec![];let mut inventory_order=usize::MAX;let mut dependency=BTreeSet::new();let mut pins=BTreeSet::new();let mut support=vec![];
   for stage in stages{

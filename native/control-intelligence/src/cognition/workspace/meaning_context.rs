@@ -299,7 +299,71 @@ fn meaning_roots(s:&Interaction,g:&mut MeaningGraph,m:&Value,sc:&ContextScope,pi
  Ok(out)
 }
 fn meaning_mode(m:&Value)->ScopeMode{match m["act"].as_str(){Some("communication-preference") if m["actualPreferenceLifetime"]=="historical-or-prospective-source-preference"=>ScopeMode::Reported,Some("goal"|"goal-deliberation"|"source-deferred-computational-objective"|"communication-preference"|"source-conditional-goal-assessment")=>ScopeMode::Desired,Some("source-modal-conversation"|"owner-reported-state")=>ScopeMode::Reported,Some("source-grounded-document-explanation"|"source-context-review"|"source-owner-lexical-definition"|"source-composed-conditional-declaration")=>ScopeMode::SourceAttributed,_=>ScopeMode::NativeContext}}
-fn meaning_digest(s:&Interaction)->Result<String,String>{let priors=s.evidence.current_qualified_native_role_priors(&s.text)?;if priors.is_empty(){digest("control.meaning.actual-native-input",&s.meaning)}else{digest("control.meaning.actual-native-input-with-reviewed-role-evidence",&json!([s.meaning,priors]))}}
+fn original_acquired_concept_profiles(s:&Interaction)->Option<&Vec<Value>>{
+ let valid=|c:&Value|c["originalObjective"]==s.text&&c["originalSha256"]==hash(&s.text)&&c["externalEffectsAuthorized"]==false;
+ let analyzed=&s.objective_analysis["sourceObligationContract"];
+ if valid(analyzed){if let Some(rows)=analyzed["actualOriginalScopedConceptualRoleProfiles"].as_array().filter(|v|!v.is_empty()){return Some(rows);}}
+ let contract=super::source_requested_operation::cached_current_contract(s).filter(|c|valid(c))?;
+ contract["actualOriginalScopedConceptualRoleProfiles"].as_array().filter(|v|!v.is_empty())
+}
+fn meaning_digest(s:&Interaction)->Result<String,String>{
+ let priors=s.evidence.current_qualified_native_role_priors(&s.text)?;
+ let concepts=original_acquired_concept_profiles(s);
+ if let Some(concepts)=concepts{
+    let source_concept_pin=digest("control.meaning.actual-acquired-original-concept-domains",&json!(concepts))?;
+    digest("control.meaning.actual-native-input-with-source-concept-domains",&json!([s.meaning,priors,source_concept_pin]))
+ }else if priors.is_empty(){digest("control.meaning.actual-native-input",&s.meaning)}
+ else{digest("control.meaning.actual-native-input-with-reviewed-role-evidence",&json!([s.meaning,priors]))}
+}
+/// The same acquired interlingual lexical domains that shape the
+/// executive's generalization profile now enter the canonical meaning
+/// graph. Source roles and lexical concepts are competing interpretations,
+/// not entities, asserted world facts, or automatically selected senses.
+fn add_acquired_source_concept_domains(s:&Interaction,g:&mut MeaningGraph,roots:&[String],owner:&str)->Result<(),String>{
+ let Some(rows)=original_acquired_concept_profiles(s)else{return Ok(());};
+ let mut seen=BTreeSet::<String>::new();
+ let add=(||->Result<(),String>{
+ for frame in rows{
+   if frame["externalEffectsAuthorized"]!=false||frame["actualRoleOrEntityIdentityNotEstablished"]!=true{continue;}
+   let Some(language)=frame["actualAcquiredSourceLanguage"].as_str()else{continue;};
+   let Some(revision)=frame["actualSourceStructureRevision"].as_str()else{continue;};
+   for domain in std::iter::once(&frame["actualOriginalPredicateConceptDomain"]).chain(frame["actualOriginalArgumentConceptDomains"].as_array().into_iter().flatten()){
+      if domain["actualOriginalConceptNotSelected"]!=true{continue;}
+      let Ok([a,b])=decode::<[u64;2]>(&domain["originalSpan"],"original acquired lexical source role span")else{continue;};
+      let Some(raw)=s.text.get(a as usize..b as usize).filter(|v|a<b&&domain["originalSurface"]==*v)else{continue;};
+      let Some(role)=domain["sourceRole"].as_str().filter(|v|!v.is_empty())else{continue;};
+      let (Some(a),Some(b))=(a.checked_add(s.source_text_origin_offset),b.checked_add(s.source_text_origin_offset))else{continue;};
+      for witness in domain["actualOriginalLexicalConceptEvidence"].as_array().into_iter().flatten(){
+        if witness["actualConceptNotSelected"]!=true{continue;}
+        let Some(identity)=witness["actualOriginalConceptIdentity"].as_str().filter(|v|!v.is_empty())else{continue;};
+        let Some(form)=witness["actualOriginalConceptDomainKind"].as_str()else{continue;};
+        let source_root=&witness["actualOriginalLexicalSourceSha256s"];
+        let Some(hashes)=source_root.as_array().filter(|v|!v.is_empty()&&v.iter().all(|r|r.as_str().is_some_and(|x|x.len()==64&&x.bytes().all(|b|b.is_ascii_hexdigit()))))else{continue;};
+        let key=digest("control.meaning.original-concept-occurrence-domain",&json!([s.source,frame["actualOriginalPredicateSpan"],[a,b],role,raw,form,identity,hashes]))?;
+        if !seen.insert(key.clone()){continue;}
+        let sc=scope(s,ScopeMode::Unresolved,&s.source,&key,language,s.time)?;
+        let mut pins=BTreeSet::from([owner.to_owned()]);
+        for original in hashes.iter().filter_map(Value::as_str){
+           pins.insert(g.add_source(SourcePin{root:format!("native-original-lexical-source:{original}"),modality:Modality::LearnedSource,
+              sha256:Some(original.into()),sha256_kind:Some("original-lexical-source-file".into()),scope_digest:Some(key.clone()),
+              original_byte_span:None,original_time_interval_us:None,model_revision:Some(revision.into()),receipt_digest:Some(key.clone())})?);
+        }
+        let literal=g.add_term(&sc,TermKind::Literal{value:json!(raw)})?;
+        let source_role=g.add_term(&sc,TermKind::Literal{value:json!(role)})?;
+        let concept=g.add_term(&sc,TermKind::Concept{namespace:"source-original-lexical-interlingual-candidate".into(),identity:identity.into()})?;
+        let reading=g.add_expression(&sc,Expression::SourceRole{predicate:"acquired-original-lexical-role-concept-candidate".into(),
+          roles:vec![SourceRole{role:"exact-source-form".into(),term:literal,original_span:Some([a,b]),span_coordinate:"original-owner-utterance-byte".into()},
+           SourceRole{role:"acquired-original-grammatical-role".into(),term:source_role,original_span:Some([a,b]),span_coordinate:"original-owner-utterance-byte".into()},
+           SourceRole{role:form.into(),term:concept,original_span:None,span_coordinate:"original-lexical-source-concept".into()}],
+          original_scope_digest:key},Qualification::CompetingInterpretation,pins.clone())?;
+        for root in roots{g.link(root,&reading,ContextLinkKind::SupportingEvidence,pins.clone())?;}
+      }
+   }
+ }
+ Ok(())
+ })();
+ match add{Ok(())=>Ok(()),Err(e)if e.starts_with("E_RESOURCE")=>Ok(()),Err(e)=>Err(e)}
+}
 fn original_span(s:&Interaction)->Option<[u64;2]>{(!s.text.is_empty()).then_some([s.source_text_origin_offset,s.source_text_origin_offset.saturating_add(s.text.len()as u64)])}
 fn add_role_transfers(s:&Interaction,g:&mut MeaningGraph,roots:&[String],owner:&str)->Result<(),String>{
  for mapping in s.meaning["roleEquivalenceTransfer"].as_array().into_iter().flatten(){
@@ -459,7 +523,7 @@ fn add_current_role_priors(s:&Interaction,graph:&mut MeaningGraph,roots:&[String
   if chosen_context&&!selected_context_bound{return Err("E_SCOPE: selected numerical contextual role proof was not revalidated".into());}if chosen_partial&&!selected_factor_bound{return Err("E_SCOPE: selected numerical partial-role proof was not revalidated".into());}Ok(())})();match result{Err(e)if e.starts_with("E_RESOURCE")&&!chosen_context&&!chosen_partial&&combined.is_none()=>*graph=before,Err(e)=>return Err(e),Ok(())=>if !serialized_extent(&graph).is_ok_and(|n|n<=graph_budget(s).saturating_sub(8192)){if chosen_context||chosen_partial||combined.is_some(){return Err("E_RESOURCE: selected numerical meaning dependencies exceed graph grant".into());}*graph=before;}}Ok(())
 }
 fn build_current(s:&Interaction)->Result<(MeaningGraph,Vec<String>),String>{
- if let Some((mut graph,roots))=build_retained_typed_inquiry(s)?{let pin=graph.add_source(owner_pin(s,original_span(s)))?;add_current_role_priors(s,&mut graph,&roots,&pin)?;graph.validate()?;return Ok((graph,roots));}
+ if let Some((mut graph,roots))=build_retained_typed_inquiry(s)?{let pin=graph.add_source(owner_pin(s,original_span(s)))?;add_current_role_priors(s,&mut graph,&roots,&pin)?;add_acquired_source_concept_domains(s,&mut graph,&roots,&pin)?;graph.validate()?;return Ok((graph,roots));}
  let mut graph=graph_for(s)?;let pin=graph.add_source(owner_pin(s,original_span(s)))?;
  let input_digest=meaning_digest(s)?;let binder=digest("control.meaning.current-binding",&json!([s.source,s.source_text_origin_offset,input_digest]))?;
  let sc=scope(s,meaning_mode(&s.meaning),&s.source,&binder,&s.language,s.time)?;
@@ -494,6 +558,7 @@ fn build_current(s:&Interaction)->Result<(MeaningGraph,Vec<String>),String>{
  add_role_transfers(s,&mut graph,&roots,&pin)?;
  add_pragmatic_query_continuation(s,&mut graph,&roots,&pin)?;
  add_current_role_priors(s,&mut graph,&roots,&pin)?;
+ add_acquired_source_concept_domains(s,&mut graph,&roots,&pin)?;
  // A current explicitly reviewed binary receipt contributes only selected
  // original static source relationships. Preserve the accepted language
  // graph when the optional bounded source projection exceeds its extent.

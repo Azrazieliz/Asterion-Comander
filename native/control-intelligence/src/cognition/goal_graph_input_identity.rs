@@ -48,7 +48,7 @@ fn entry_history(cap:&Value,bindings:&BTreeMap<String,String>)->R<Option<(String
 /// actual mapped original graph computations.
 pub(in super::super) fn verify(q:&Value,candidate:&Value,fit:&[Value],held:&[Value],cancel:&AtomicBool)->R<Value>{
  let donor=&candidate["actualFrozenWholeGraphDonor"];if donor.is_null(){return Ok(Value::Null);}
- let Some(cap)=q["skills"].as_object().into_iter().flatten().filter(|(name,_)|name.starts_with("project:")||name.starts_with("transient-study:")).map(|(_,cap)|cap).find(|cap|cap["digest"]==donor["originalCapsuleDigest"])else{return Err("E_PROVENANCE: frozen original graph source unavailable for identity qualification".into());};
+ let Some(cap)=q["skills"].as_object().into_iter().flatten().filter(|(name,_)|super::super::predecessor_migration::candidate_source_alias(name)).map(|(_,cap)|cap).find(|cap|cap["digest"]==donor["originalCapsuleDigest"])else{return Err("E_PROVENANCE: frozen original graph source unavailable for identity qualification".into());};
  native_skill::validate_capsule(cap)?;
  if donor["exactStageProgramDigests"]!=json!(cap["body"]["stages"].as_array().unwrap().iter().map(|s|&s["programDigest"]).collect::<Vec<_>>())||donor["originalTypedLinkDigest"]!=sha(&cap["body"]["links"].to_string()){return Err("E_INTEGRITY: frozen original native graph source changed".into());}
  let bindings=donor["currentInputRoleCorrespondence"].as_object().ok_or("E_INTEGRITY: frozen original graph input role mapping")?.iter().map(|(k,v)|Ok((k.clone(),v.as_str().ok_or("E_TYPE: original graph input role path")?.to_owned()))).collect::<R<BTreeMap<_,_>>>()?;

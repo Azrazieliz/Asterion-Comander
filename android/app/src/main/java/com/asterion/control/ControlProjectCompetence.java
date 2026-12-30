@@ -889,6 +889,146 @@ final class ControlProjectCompetence {
             .put("capsules",capsules).put("capsulePins",pins).put("descriptors",descriptors).put("methods",new JSONObject()).put("methodPins",new JSONArray())
             .put("sourceDependencies",new JSONArray(roots)).put("actualProjectCompetenceResourceAdmission",admission).put("historicalValuesAreNotInvocationDefaults",true).put("externalEffectsAuthorized",false);
     }
+    /** Construction-only migration of the exact one recoverable predecessor.
+     * A successor does not erase its predecessor's original qualification,
+     * but neither does this lease restore its invocation alias or authority.
+     * The old program is only an original source candidate in new native
+     * synthesis; fresh source-disjoint assessment remains mandatory. */
+    private static final String PREDECESSOR_SOURCE_SCHEMA="asterion.control.project-recoverable-predecessor-synthesis-sources/1";
+    private record PredecessorChoice(JSONObject successor,JSONObject previous,int relevance,String contract){}
+    private record PredecessorSource(JSONObject identity,JSONObject artifact,JSONArray sourceRoots,JSONArray workDependencies){}
+    private static String executableRoleGraphPin(JSONObject capsule)throws Exception{
+        JSONObject body=capsule.getJSONObject("body");JSONArray stages=body.getJSONArray("stages"),code=new JSONArray();
+        for(int i=0;i<stages.length();i++){JSONObject stage=stages.getJSONObject(i);
+            code.put(new JSONObject().put("id",stage.getString("id")).put("programDigest",stage.getString("programDigest"))
+                .put("inputShape",stage.getJSONObject("inputShape")).put("outputShape",stage.getJSONObject("outputShape")));}
+        return pin(new JSONObject().put("stages",code).put("links",body.getJSONArray("links"))
+            .put("externalInputShape",body.getJSONObject("externalInputShape")).put("outputShape",body.getJSONObject("outputShape")));
+    }
+    private static Origin recoverableOriginal(ControlCognitiveTasks tasks,ControlCognitiveStore store,String project,JSONObject r,ControlNativeCognition.Kernel call)throws Exception{
+        JSONObject v=r.getJSONObject("value");
+        if(r.optBoolean("active",true)||!SCHEMA.equals(r.optString("native_origin"))||!SCHEMA.equals(v.optString("schema"))||
+            !project.equals(v.optString("project"))||!("project-competence:"+pin(v)).equals(r.optString("id"))||
+            !r.getString("subject").equals(v.getString("alias"))||!"native-computation".equals(v.getString("artifactKind")))
+            throw new SecurityException("Exact inactive recoverable native predecessor required.");
+        decisionCurrent(store,project,v);
+        Origin old=origin(tasks,store,project,v.getString("originConversation"),v.getString("originTaskId"),v.getString("originResultPin"),v.getString("artifactDigest"),call,false);
+        if(!"native-computation".equals(old.kind)||!v.getString("artifactDigest").equals(old.artifact.getString("digest"))||
+            !v.getString("qualificationReceiptPin").equals(old.qualificationPin)||!pin(v.getJSONObject("descriptor")).equals(pin(old.descriptor))||
+            !Boolean.TRUE.equals(old.descriptor.opt("portablePureExecution")))
+            throw new SecurityException("Original recoverable predecessor qualification changed.");
+        return old;
+    }
+    private static PredecessorSource predecessorSource(ControlCognitiveTasks tasks,ControlCognitiveStore store,String project,
+            JSONObject successor,JSONObject previous,ControlNativeCognition.Kernel call)throws Exception{
+        if(!successor.optBoolean("active",true)||!successor.getString("subject").equals(previous.getString("subject"))||
+            !previous.getString("id").equals(successor.getJSONObject("value").optString("predecessorRecord")))
+            throw new SecurityException("Original reviewed successor and direct predecessor changed.");
+        Origin current=live(tasks,store,project,successor,call),old=recoverableOriginal(tasks,store,project,previous,call);
+        if(!"native-computation".equals(current.kind)||!Boolean.TRUE.equals(current.descriptor.opt("portablePureExecution")))
+            throw new SecurityException("Original successor is not a pure retained native mechanism.");
+        String oldGraph=executableRoleGraphPin(old.artifact),currentGraph=executableRoleGraphPin(current.artifact);
+        if(old.artifact.getString("digest").equals(current.artifact.getString("digest"))||oldGraph.equals(currentGraph))return null;
+        String oldId=previous.getString("id"),alias="source-predecessor:"+oldId.substring("project-competence:".length());
+        LinkedHashSet<String> originalRoots=new LinkedHashSet<>(),successorRoots=new LinkedHashSet<>(),work=new LinkedHashSet<>();
+        for(int i=0;i<old.sources.length();i++)originalRoots.add(old.sources.getString(i));
+        for(int i=0;i<current.sources.length();i++)successorRoots.add(current.sources.getString(i));
+        originalRoots.add(previous.getJSONObject("value").getString("ownerRetentionDecisionSource"));
+        successorRoots.add(successor.getJSONObject("value").getString("ownerRetentionDecisionSource"));
+        for(Origin o:new Origin[]{old,current}){work.add(o.task);for(int i=0;i<o.workDependencies.length();i++)work.add(o.workDependencies.getString(i));}
+        LinkedHashSet<String> roots=new LinkedHashSet<>(originalRoots);roots.addAll(successorRoots);
+        // Some native original sources are exact virtual Work evidence
+        // identities rather than separately stored project source rows.
+        // Bind both without confusing executable evidence identities with
+        // host retention/revocation roots.
+        LinkedHashSet<String> executableEvidence=new LinkedHashSet<>();boolean independentlySupported=false;JSONObject oldBody=old.artifact.getJSONObject("body");JSONArray oldStages=oldBody.getJSONArray("stages");
+        for(int i=0;i<oldStages.length();i++){JSONArray support=oldStages.getJSONObject(i).optJSONArray("originalEvidenceSources");for(int j=0;support!=null&&j<support.length();j++){JSONObject evidence=support.getJSONObject(j);executableEvidence.add(evidence.getString("sourceId"));independentlySupported|="independent-assessment".equals(evidence.optString("supportKind"));}}
+        JSONObject whole=oldBody.optJSONObject("wholeGraphIndependentAssessmentSource");if(whole!=null){executableEvidence.add(whole.getString("sourceId"));independentlySupported|="independent-assessment".equals(whole.optString("supportKind"));}
+        if(!independentlySupported||executableEvidence.isEmpty())return null;
+        JSONObject identity=new JSONObject().put("nativeSourceAlias",alias).put("originalOwnerProject",project)
+            .put("actualCurrentActiveSuccessorRecordId",successor.getString("id")).put("actualCurrentActiveSuccessorRecordPin",pin(successor))
+            .put("actualCurrentActiveSuccessorArtifactDigest",current.artifact.getString("digest")).put("actualCurrentActiveSuccessorRoleGraphPin",currentGraph)
+            .put("actualExactRecoverablePredecessorRecordId",oldId).put("actualExactRecoverablePredecessorRecordPin",pin(previous))
+            .put("actualOriginalPredecessorRoleGraphPin",oldGraph).put("artifactDigest",old.artifact.getString("digest"))
+            .put("originTaskId",old.task).put("originResultPin",old.resultPin).put("qualificationReceiptPin",old.qualificationPin)
+            .put("actualOriginalOwnerPredecessorDecisionSource",previous.getJSONObject("value").getString("ownerRetentionDecisionSource"))
+            .put("actualCurrentOwnerSuccessorDecisionSource",successor.getJSONObject("value").getString("ownerRetentionDecisionSource"))
+            .put("actualPriorIndependentNativeQualificationReopened",true).put("actualDistinctOriginalExecutableRoleGraph",true)
+            .put("actualPredecessorRemainsInactive",true).put("actualSourceOperatorOnly",true)
+            .put("actualOriginalPredecessorExecutableEvidenceSourceIds",new JSONArray(executableEvidence))
+            .put("actualOriginalPredecessorConstructionSourceDependencies",new JSONArray(originalRoots))
+            .put("actualCurrentSuccessorRetentionLeaseDependencies",new JSONArray(successorRoots))
+            .put("actualCurrentSuccessorLeaseIsNotPredecessorComputationalEvidence",true)
+            .put("sourceDependencies",new JSONArray(roots)).put("hostEvidenceTaskDependencies",new JSONArray(work))
+            .put("directInvocationAuthorized",false).put("activationAuthorized",false).put("externalEffectsAuthorized",false);
+        return new PredecessorSource(identity,old.artifact,new JSONArray(roots),new JSONArray(work));
+    }
+    private static JSONObject predecessorCatalog(String project,String objective,JSONArray identities,JSONObject capsules,
+            LinkedHashSet<String> roots,LinkedHashSet<String> tasks,int deferred,int stale,int duplicate)throws Exception{
+        JSONObject body=new JSONObject().put("schema",PREDECESSOR_SOURCE_SCHEMA).put("project",project)
+            .put("originalObjectiveSha256",NexusLibraryProtocol.hash(objective.getBytes(java.nio.charset.StandardCharsets.UTF_8)))
+            .put("actualReopenedRecoverableSourceDonors",identities).put("sourceDependencies",new JSONArray(roots))
+            .put("hostEvidenceTaskDependencies",new JSONArray(tasks)).put("actualResourceDeferredOriginalPredecessorCount",deferred)
+            .put("actualUnreopenedOriginalPredecessorCount",stale).put("actualRedundantOriginalProgramCount",duplicate)
+            .put("actualAcquisitionOnlyOwnerLineageRevalidated",true).put("historicalValuesAreNotInvocationDefaults",true)
+            .put("actualFreshIndependentDestinationQualificationRequired",true).put("directInvocationAuthorized",false)
+            .put("activationAuthorized",false).put("externalEffectsAuthorized",false);
+        return new JSONObject().put("body",body).put("digest",pin(body)).put("capsules",capsules);
+    }
+    static JSONObject recoverablePredecessorSources(ControlCognitiveTasks tasks,ControlCognitiveStore store,String project,String objective,
+            JSONObject activeCapsules,long byteGrant,ControlNativeCognition.Kernel call)throws Exception{
+        JSONObject rows=store.scopedHostPropertyRecords(project,PREDICATE);
+        ArrayList<PredecessorChoice> candidates=new ArrayList<>();int stale=0,duplicate=0,deferred=0;
+        for(var it=rows.keys();it.hasNext();){JSONObject current=rows.getJSONObject(it.next());if(!current.optBoolean("active",true))continue;
+            JSONObject v=current.optJSONObject("value");if(v==null||!project.equals(v.optString("project"))||!SCHEMA.equals(v.optString("schema")))continue;
+            JSONObject previous=rows.optJSONObject(v.optString("predecessorRecord",""));if(previous==null)continue;
+            JSONObject old=previous.optJSONObject("value"),descriptor=old==null?null:old.optJSONObject("descriptor");
+            if(descriptor==null||previous.optBoolean("active",true)||!project.equals(old.optString("project"))||!"native-computation".equals(old.optString("artifactKind"))){stale++;continue;}
+            candidates.add(new PredecessorChoice(current,previous,relevance(descriptor,previous.getString("subject"),objective),retrievalContract(descriptor)));
+        }
+        candidates.sort(Comparator.comparingInt(PredecessorChoice::relevance).reversed().thenComparing(PredecessorChoice::contract).thenComparing(r->r.previous().optString("id")));
+        LinkedHashSet<String> roots=new LinkedHashSet<>(),work=new LinkedHashSet<>(),knownDigests=new LinkedHashSet<>(),knownGraphs=new LinkedHashSet<>();
+        for(var it=activeCapsules.keys();it.hasNext();){JSONObject cap=activeCapsules.optJSONObject(it.next());if(cap!=null){knownDigests.add(cap.optString("digest"));knownGraphs.add(executableRoleGraphPin(cap));}}
+        JSONObject capsules=new JSONObject();JSONArray identities=new JSONArray();long bytes=0;
+        for(PredecessorChoice choice:candidates){
+            if(Thread.currentThread().isInterrupted())throw new InterruptedException("Recoverable predecessor source migration cancelled.");
+            if(bytes>=byteGrant){deferred++;continue;}
+            PredecessorSource source;try{source=predecessorSource(tasks,store,project,choice.successor(),choice.previous(),call);}
+            catch(InterruptedException stopped){throw stopped;}catch(Exception withdrawn){stale++;continue;}
+            if(source==null||knownDigests.contains(source.identity().getString("artifactDigest"))||knownGraphs.contains(source.identity().getString("actualOriginalPredecessorRoleGraphPin"))){duplicate++;continue;}
+            long charge=utf8(source.artifact())+utf8(source.identity());
+            if(charge>byteGrant-bytes){deferred++;continue;}
+            bytes+=charge;knownDigests.add(source.identity().getString("artifactDigest"));knownGraphs.add(source.identity().getString("actualOriginalPredecessorRoleGraphPin"));identities.put(source.identity());capsules.put(source.identity().getString("nativeSourceAlias"),source.artifact());
+            for(int i=0;i<source.sourceRoots().length();i++)roots.add(source.sourceRoots().getString(i));for(int i=0;i<source.workDependencies().length();i++)work.add(source.workDependencies().getString(i));
+        }
+        return predecessorCatalog(project,objective,identities,capsules,roots,work,deferred,stale,duplicate);
+    }
+    /** Exact previously selected predecessor scope can resume without
+     * reranking against newly acquired unrelated mechanisms. */
+    static JSONObject reopenRecoverablePredecessorSources(ControlCognitiveTasks tasks,ControlCognitiveStore store,String project,String objective,
+            JSONObject reviewed,ControlNativeCognition.Kernel call)throws Exception{
+        JSONObject body=reviewed.getJSONObject("body");
+        if(!PREDECESSOR_SOURCE_SCHEMA.equals(body.optString("schema"))||!project.equals(body.optString("project"))||
+            !pin(body).equals(reviewed.optString("digest"))||!NexusLibraryProtocol.hash(objective.getBytes(java.nio.charset.StandardCharsets.UTF_8)).equals(body.optString("originalObjectiveSha256"))||
+            !Boolean.TRUE.equals(body.opt("actualAcquisitionOnlyOwnerLineageRevalidated"))||!Boolean.FALSE.equals(body.opt("activationAuthorized"))||
+            !Boolean.FALSE.equals(body.opt("externalEffectsAuthorized"))||!Boolean.FALSE.equals(body.opt("directInvocationAuthorized")))
+            throw new SecurityException("Original recoverable predecessor construction-only scope changed.");
+        JSONObject rows=store.scopedHostPropertyRecords(project,PREDICATE),capsules=new JSONObject();JSONArray ids=body.getJSONArray("actualReopenedRecoverableSourceDonors");
+        LinkedHashSet<String> roots=new LinkedHashSet<>(),work=new LinkedHashSet<>(),aliases=new LinkedHashSet<>();
+        for(int i=0;i<ids.length();i++){
+            if(Thread.currentThread().isInterrupted())throw new InterruptedException("Recoverable predecessor source revalidation cancelled.");
+            JSONObject p=ids.getJSONObject(i),current=rows.optJSONObject(p.getString("actualCurrentActiveSuccessorRecordId")),previous=rows.optJSONObject(p.getString("actualExactRecoverablePredecessorRecordId"));
+            if(current==null||previous==null||!pin(current).equals(p.getString("actualCurrentActiveSuccessorRecordPin"))||
+                !pin(previous).equals(p.getString("actualExactRecoverablePredecessorRecordPin"))||!aliases.add(p.getString("nativeSourceAlias")))
+                throw new SecurityException("Original exact recoverable predecessor or active successor source lease changed.");
+            PredecessorSource fresh=predecessorSource(tasks,store,project,current,previous,call);
+            if(fresh==null||!pin(fresh.identity()).equals(pin(p)))throw new SecurityException("Original predecessor synthesis qualification changed.");
+            capsules.put(p.getString("nativeSourceAlias"),fresh.artifact());for(int j=0;j<fresh.sourceRoots().length();j++)roots.add(fresh.sourceRoots().getString(j));for(int j=0;j<fresh.workDependencies().length();j++)work.add(fresh.workDependencies().getString(j));
+        }
+        JSONObject reopened=predecessorCatalog(project,objective,ids,capsules,roots,work,body.getInt("actualResourceDeferredOriginalPredecessorCount"),body.getInt("actualUnreopenedOriginalPredecessorCount"),body.getInt("actualRedundantOriginalProgramCount"));
+        if(!reopened.getString("digest").equals(reviewed.getString("digest")))throw new SecurityException("Original predecessor source dependency scope changed.");
+        return reopened;
+    }
     /** Reopen exactly the owner-retained executable records already bound
      * to an admitted source-construction Work. Unrelated new acquisitions
      * never change its candidate inventory, and withdrawn originals remain

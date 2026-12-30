@@ -224,7 +224,7 @@ pub(super) fn analyze<F>(
     prior:&source_native_continuing_goal_activation::WorldActivation,
     mechanism:&source_native_spatiotemporal_mechanism::Grounding,
     context_rules:&source_native_revision_sensitive_context_rules::Grounding,
-    functional_concepts:&mut source_native_functional_concept_acquisition::Acquirer,functional_measurement_demands:&[Rule],
+    functional_concepts:&mut source_native_functional_concept_acquisition::Acquirer,functional_measurement_demands:&[Rule],role_transport_receipt:&Value,
     memory:u64, remaining:&mut u64, c:&AtomicBool, mut local:F,
 )->Result<(Vec<Value>,Vec<Value>,Vec<Value>,Vec<Value>),String>
 where F:FnMut(&Scope)->BTreeMap<String,(Fact,Value)> {
@@ -299,7 +299,7 @@ where F:FnMut(&Scope)->BTreeMap<String,(Fact,Value)> {
         }
         if !admitted{pending.push(json!({"actualSceneInterpretationId":world_id,"actualSourceScope":composite_scope,
             "actualCrossScopeSelectedAssociationWorkDeferred":true}));*remaining=remaining.saturating_sub(before.saturating_sub(budget));continue;}
-        let Some(goal_activation)=goal_activation else{continue;};let acquired=functional_concepts.apply(scene,s,world_id,&mut seeds,vocabulary,observation_complete,c)?;let mut current_world_rules=all_rules.to_vec();current_world_rules.extend(acquired.iter().cloned());scoped_rules.extend(acquired);
+        let Some(goal_activation)=goal_activation else{continue;};let acquired=functional_concepts.apply(scene,s,world_id,&mut seeds,vocabulary,role_transport_receipt,observation_complete,c)?;let mut current_world_rules=all_rules.to_vec();current_world_rules.extend(acquired.iter().cloned());scoped_rules.extend(acquired);
         let mut direct=source_native_goal_proof_activation::direct(&goal_activation,&seeds,memory/32,c)?;
         direct.retain(|v|contains_bridge(&v["actualOriginalSourceConditionedPremiseWitness"]));
         let mut prior_direct=prior.direct(scene,&seeds,memory/48,c)?;

@@ -110,7 +110,7 @@ pub(super) fn read(s:&Interaction,text:&str,grant:&Value,cancel:&AtomicBool)->Re
  let graphs=std::iter::once(&graph).chain(lattice["hypotheses"].as_array().into_iter().flatten().map(|r|&r["graph"])).collect::<Vec<_>>();
  let mut rows=vec![];for(rank,g)in graphs.iter().enumerate(){rows.extend(derive(s,text,g,profile,rank,false));}if rows.is_empty(){for(rank,g)in graphs.iter().enumerate(){rows.extend(derive(s,text,g,profile,rank,true));}}if rows.is_empty(){rows=case_source_projection(s,text,pack,profile,available/2,cancel)?;}
  let Some((question,_))=source_force(text,profile)else{return Ok(None);};rows.retain(|r|r["meaning"]["act"]==if question{"query"}else{"assert"});
- let mut seen=BTreeSet::new();rows.retain(|r|seen.insert(r["meaning"]["atoms"].to_string()));if rows.len()!=1{return Ok(None);}let mut row=rows.pop().unwrap();row["sourceEvidence"]["nativeModelRevision"]=json!(pack.model.revision);row["meaning"]["foreignRoleShape"]=row["sourceEvidence"].clone();Ok(Some(row))
+ super::coalesce_original_semantic_readings(&mut rows);if rows.len()!=1{return Ok(None);}let mut row=rows.pop().unwrap();row["sourceEvidence"]["nativeModelRevision"]=json!(pack.model.revision);row["meaning"]["foreignRoleShape"]=row["sourceEvidence"].clone();Ok(Some(row))
 }
 /// Owner metalinguistic propositions are delimitated by an independently
 /// acquired equivalence operator. Missing punctuation is only a boundary

@@ -67,7 +67,7 @@ fn reachable(nodes:&[Value])->R<Vec<Value>>{
  let selected=nodes.iter().filter(|n|n["role"].as_str().is_some_and(|r|needed.contains(r))).cloned().collect::<Vec<_>>();
  if selected.len()!=needed.len(){return Err("E_INTEGRITY: native graph dependency closure incomplete".into());}Ok(selected)
 }
-pub(in super::super) fn available(q:&Value)->bool{q["skills"].as_object().is_some_and(|m|m.iter().any(|(k,v)|(k.starts_with("project:")||k.starts_with("transient-study:"))&&v["digest"].is_string()))}
+pub(in super::super) fn available(q:&Value)->bool{q["skills"].as_object().is_some_and(|m|m.iter().any(|(k,v)|super::super::predecessor_migration::candidate_source_alias(k)&&v["digest"].is_string()))}
 fn qualified_node_lineage(nodes:&[Value])->bool{
  nodes.len()>=2&&nodes.iter().all(|n|{let d=&n["donor"];!strings(&d["sourceLineage"]).is_empty()&&!strings(&d["sourceContentLineage"]).is_empty()&&d["actualFrozenWholeGraphDonor"]["originalCapsuleDigest"].is_string()&&d["retainedSourceEvidence"].as_array().into_iter().flatten().any(|r|r["supportKind"]=="independent-assessment")})
 }

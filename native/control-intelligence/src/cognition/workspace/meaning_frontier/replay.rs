@@ -7,7 +7,7 @@ use super::*;
 fn no_unresolved_context(m:&Value)->bool{
  ["sourcePragmaticRoleReferences","multilingualDiscourseReferences","groundedDiscourseReferences","sourceTypedAnswerConstraint","sourceTypedAnswerConstraints","openEventFrame","purposeExplanation","scenarioSource","excludedBinding","sourceModalScope","actualSourceScopedPredication","isolatedConditionalScope","supersedesFact","supersedesFacts"].iter().all(|k|match &m[*k]{Value::Null=>true,Value::Array(v)=>v.is_empty(),Value::Object(v)=>v.is_empty(),_=>false})&&m["relativeConjunction"]!=true&&m["act"]=="query"
 }
-fn semantic_signature(m:&Value)->Value{let mut meaning=m.clone();if let Some(row)=meaning.as_object_mut(){for key in ["atoms","sourceRoleParticipants","foreignRoleShape","openSourceAdmission","sourceLanguageIdentification","openOriginalText","clarifiedBy"]{row.remove(key);}}meaning}
+fn semantic_signature(m:&Value)->Value{let mut meaning=dialogue::original_semantic_signature(m);if let Some(row)=meaning.as_object_mut(){row.remove("atoms");}meaning}
 
 fn predicate_occurrence(reopened:&Value,certificate:&Value,atoms:&[Atom])->Result<Option<(usize,Value)>,String>{
  let m=&reopened["meaning"];let evidence=&reopened["actualOriginalScopeAcquisition"];let span=&certificate["actualOriginalPredicateSpan"];let text=certificate["actualOriginalSourceText"].as_str().unwrap_or("");let source=certificate["actualOriginalSource"].as_str().unwrap_or("");let sha=&certificate["actualOriginalSourceSha256"];

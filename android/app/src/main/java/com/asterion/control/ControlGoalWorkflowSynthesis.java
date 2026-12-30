@@ -577,9 +577,22 @@ final class ControlGoalWorkflowSynthesis {
         JSONObject projectCatalog=ControlProjectCompetence.catalog(ts,store,project,originalObjective,16,call);
         JSONObject projectCaps=projectCatalog.getJSONObject("capsules");
         for(var it=projectCaps.keys();it.hasNext();){String name=it.next();skills.put(name,projectCaps.getJSONObject(name));}
+        JSONObject predecessorSources=null;
+        if(checkpoint==null){
+            JSONObject candidates=ControlProjectCompetence.recoverablePredecessorSources(ts,store,project,originalObjective,projectCaps,4L<<20,call);
+            if(candidates.getJSONObject("body").getJSONArray("actualReopenedRecoverableSourceDonors").length()>0)predecessorSources=candidates;
+        }else{
+            JSONObject cursor=checkpoint.optJSONObject("body"),previous=cursor==null?null:cursor.optJSONObject("actualRetainedPredecessorDonorCatalog");
+            if(previous!=null&&previous.optJSONObject("body")!=null)predecessorSources=ControlProjectCompetence.reopenRecoverablePredecessorSources(ts,store,project,originalObjective,previous,call);
+        }
+        // Expose old original outcome evidence only in the independently
+        // evaluated construction context. The active invocation catalog and
+        // owner-selected goal are unchanged.
+        JSONObject historicalSkills=new JSONObject(skills.toString());
+        if(predecessorSources!=null){JSONObject donors=predecessorSources.getJSONObject("capsules");for(var it=donors.keys();it.hasNext();){String name=it.next();if(historicalSkills.has(name))throw new SecurityException("Recoverable predecessor source alias collided.");historicalSkills.put(name,donors.getJSONObject(name));}}
         Selected selected=select(app,ts,store,project,conversation,selectedSources,call,true);
         if(ordinaryFailureCurriculum!=null||ordinaryChoiceObjective!=null)ordinaryDocumentRevisions(store,project,selected);
-        RelationalExperience relational=reopenRelationalExperience(app,project,conversation,originalObjective,selected.observations.length()>0,skills,context);
+        RelationalExperience relational=reopenRelationalExperience(app,project,conversation,originalObjective,selected.observations.length()>0,historicalSkills,context);
         JSONObject memory=discourse==null?null:discourse.optJSONObject("sourceUnifiedContinualExperience");
         JSONObject q=new JSONObject().put("operation","cognition.integration.hybrid_workflow.acquire_competence")
             .put("goalDraft",goalDraft).put("skills",skills).put("sourceObservations",selected.observations).put("sourceScopes",selected.scopes)
@@ -587,6 +600,7 @@ final class ControlGoalWorkflowSynthesis {
             .put("actualHostRevalidatedDurableExperienceWitnesses",relational.witnesses).put("actualHostRevalidatedNativeOutcomeStudies",relational.nativeOutcomeStudies).put("actualHostNativeCaseCoverageTransportComplete",relational.nativeCaseCoverageComplete)
             .put("actualContinualExperienceMemory",memory==null?JSONObject.NULL:memory)
             .put("grant",new JSONObject().put("memoryBytes",128L<<20).put("steps",8000L).put("work",8000L));
+        if(predecessorSources!=null)q.put("actualRecoverablePredecessorSourceCatalog",predecessorSources).put("actualAcquisitionProject",project);
         if(selectedGap!=null)q.put("selectedGap",selectedGap);
         if(ordinaryChoiceObjective!=null)q.put("ordinaryFailureChoicesRequested",true).put("objective",ordinaryChoiceObjective);
         if(ordinaryFailureCurriculum!=null)q.put("ordinaryFailureCurriculum",ordinaryFailureCurriculum).put("actualOrdinaryFailureCurriculumReviewed",true).put("objective",originalObjective);
@@ -606,7 +620,9 @@ final class ControlGoalWorkflowSynthesis {
         JSONObject currentSkills=next==null?null:next.optJSONObject("nativeComputationSkillCatalog");
         if(currentSkills==null)currentSkills=new JSONObject();else currentSkills=new JSONObject(currentSkills.toString());
         ControlProjectCompetence.validateCatalog(ts,store,project,projectCatalog,call);
-        validateRelationalExperience(app,project,conversation,originalObjective,selected.observations.length()>0,skills,now,relational);
+        if(predecessorSources!=null){JSONObject livePredecessors=ControlProjectCompetence.reopenRecoverablePredecessorSources(ts,store,project,originalObjective,predecessorSources,call);
+            if(!pin(livePredecessors).equals(pin(predecessorSources)))throw new SecurityException("Exact recoverable predecessor source corpus changed during acquisition.");}
+        validateRelationalExperience(app,project,conversation,originalObjective,selected.observations.length()>0,historicalSkills,now,relational);
         JSONObject currentMemory=next==null?null:next.optJSONObject("sourceUnifiedContinualExperience");
         if(ordinaryFailureCurriculum!=null||ordinaryChoiceObjective!=null)cognition.validateReviewedContextPin(context,project,conversation);
         if(!java.util.Objects.equals(memory==null?null:pin(memory),currentMemory==null?null:pin(currentMemory)))throw new SecurityException("Current continual operator selection changed.");
@@ -633,9 +649,11 @@ final class ControlGoalWorkflowSynthesis {
             result.put("actualReviewedOrdinaryFailureCurriculumDigest",ordinaryFailureCurriculum.getString("digest")).put("hostExactOrdinaryFailureCurriculumRevalidated",true);
         }
         work.addAll(relational.workIds);roots.addAll(relational.roots);
+        if(predecessorSources!=null){JSONObject basis=predecessorSources.getJSONObject("body");JSONArray donorRoots=basis.getJSONArray("sourceDependencies"),donorWork=basis.getJSONArray("hostEvidenceTaskDependencies");for(int i=0;i<donorRoots.length();i++)roots.add(donorRoots.getString(i));for(int i=0;i<donorWork.length();i++)work.add(donorWork.getString(i));result.put("hostCurrentRecoverablePredecessorSourceCatalogPin",predecessorSources.getString("digest")).put("hostCurrentRecoverablePredecessorSourceScopeRevalidated",true);}
         JSONObject corpusIdentity=new JSONObject().put("skills",skills).put("actualIndependentRelationalWitnesses",relational.witnesses).put("actualContinualExperienceMemory",memory==null?JSONObject.NULL:memory);
         if(relational.nativeOutcomeStudies.length()>0||!relational.nativeCaseCoverageComplete)corpusIdentity.put("actualHostRevalidatedNativeOutcomeStudies",relational.nativeOutcomeStudies).put("actualHostNativeCaseCoverageTransportComplete",relational.nativeCaseCoverageComplete);
-        String corpusPin=relational.witnesses.length()==0&&memory==null&&relational.nativeOutcomeStudies.length()==0&&relational.nativeCaseCoverageComplete?pin(skills):pin(corpusIdentity);
+        if(predecessorSources!=null)corpusIdentity.put("actualRetainedPredecessorDonorCatalog",new JSONObject().put("body",predecessorSources.getJSONObject("body")).put("digest",predecessorSources.getString("digest")));
+        String corpusPin=predecessorSources==null&&relational.witnesses.length()==0&&memory==null&&relational.nativeOutcomeStudies.length()==0&&relational.nativeCaseCoverageComplete?pin(skills):pin(corpusIdentity);
         return result.put("sourceDependencies",new JSONArray(roots)).put("hostEvidenceTaskDependencies",new JSONArray(work))
             .put("actualRetainedOperatorCorpusPin",corpusPin).put("hostSelectedOriginalSourcesRevalidated",true).put("executionAuthorized",false);
     }
@@ -1415,6 +1433,21 @@ final class ControlGoalWorkflowSynthesis {
                 throw new SecurityException("Original Work did not establish the specified failed assessment.");
             q.put("priorFailureLearningReceipt",failure).put("previousFailureDiagnosticReviewed",continuationInputs.optBoolean("previousFailureDiagnosticReviewed"));
         }
+        // The ordinary next-discovery continuation may itself enter pure
+        // source competence acquisition. Reopen predecessor construction
+        // donors only after an exact reviewed acquisition action and
+        // separately selected original construction/assessment partitions.
+        JSONObject discoveryPredecessors=null;
+        if(reviewedDiscovery!=null&&selectedActionDigest!=null&&!selectedActionDigest.isBlank()){
+            JSONArray actions=reviewedDiscovery.getJSONObject("body").getJSONArray("rankedActions");JSONObject selectedAcquisition=null;
+            for(int i=0;i<actions.length();i++){JSONObject a=actions.getJSONObject(i);if(selectedActionDigest.equals(a.optString("actionDigest"))&&java.util.Set.of("acquire-missing-workflow-competence","acquire-missing-original-goal-competence","revise-actual-failed-competence").contains(a.optString("kind"))){if(selectedAcquisition!=null)throw new SecurityException("Ambiguous predecessor acquisition scope.");selectedAcquisition=a;}}
+            if(selectedAcquisition!=null&&q.optJSONArray("fitSourceIds")!=null&&q.getJSONArray("fitSourceIds").length()>0&&q.optJSONArray("evaluationSourceIds")!=null&&q.getJSONArray("evaluationSourceIds").length()>0){
+                JSONObject checkpoint=q.optJSONObject("checkpoint");
+                if(checkpoint==null){JSONObject opened=ControlProjectCompetence.recoverablePredecessorSources(ts,store,project,objective,projectCaps,2L<<20,call);if(opened.getJSONObject("body").getJSONArray("actualReopenedRecoverableSourceDonors").length()>0)discoveryPredecessors=opened;}
+                else{JSONObject cursor=checkpoint.optJSONObject("body"),previous=cursor==null?null:cursor.optJSONObject("actualRetainedPredecessorDonorCatalog");if(previous!=null&&previous.optJSONObject("body")!=null)discoveryPredecessors=ControlProjectCompetence.reopenRecoverablePredecessorSources(ts,store,project,objective,previous,call);}
+                if(discoveryPredecessors!=null)q.put("actualRecoverablePredecessorSourceCatalog",discoveryPredecessors).put("actualAcquisitionProject",project);
+            }
+        }
         JSONObject result=call.call(q);
         Selected current=select(app,ts,store,project,conversation,selectedSources,call,false);
         JSONArray currentProgress=settledProgress(ts,project,conversation,selectedWork);
@@ -1423,6 +1456,7 @@ final class ControlGoalWorkflowSynthesis {
         JSONObject currentSkills=next==null?null:next.optJSONObject("nativeComputationSkillCatalog");
         if(currentSkills==null)currentSkills=new JSONObject();else currentSkills=new JSONObject(currentSkills.toString());
         ControlProjectCompetence.validateCatalog(ts,store,project,projectCatalog,call);
+        if(discoveryPredecessors!=null){JSONObject reopenedDonors=ControlProjectCompetence.reopenRecoverablePredecessorSources(ts,store,project,objective,discoveryPredecessors,call);if(!pin(reopenedDonors).equals(pin(discoveryPredecessors)))throw new SecurityException("Original reviewed predecessor acquisition continuation source changed.");}
         cognition.validateReviewedContextPin(ctx,project,conversation);
         for(var it=projectCaps.keys();it.hasNext();){String name=it.next();currentSkills.put(name,projectCaps.getJSONObject(name));}
         for(var group:witnessGroups.entrySet())if(broadDurableWorkIds.contains(group.getKey()))ControlCognitionRuntime.get(app).reviewedRetainedExperience(project,conversation,group.getValue());
@@ -1440,6 +1474,7 @@ final class ControlGoalWorkflowSynthesis {
         roots.addAll(durableRoots);
         JSONArray liveRoots=projectCatalog.getJSONArray("sourceDependencies");for(int i=0;i<liveRoots.length();i++)roots.add(liveRoots.getString(i));
         for(String key:new String[]{"capsulePins","methodPins"}){JSONArray entries=projectCatalog.optJSONArray(key);if(entries!=null)for(int i=0;i<entries.length();i++)deps.add(entries.getJSONObject(i).getString("originTaskId"));}
+        if(discoveryPredecessors!=null){JSONObject b=discoveryPredecessors.getJSONObject("body");JSONArray rr=b.getJSONArray("sourceDependencies"),ww=b.getJSONArray("hostEvidenceTaskDependencies");for(int i=0;i<rr.length();i++)roots.add(rr.getString(i));for(int i=0;i<ww.length();i++)deps.add(ww.getString(i));result.put("hostCurrentRecoverablePredecessorSourceCatalogPin",discoveryPredecessors.getString("digest")).put("hostCurrentRecoverablePredecessorSourceScopeRevalidated",true);}
         if(acceptedMeaning!=null){JSONArray sr=acceptedMeaning.getJSONObject("body").getJSONArray("sourceDependencies");for(int i=0;i<sr.length();i++)roots.add(sr.getString(i));}
         // The native graph only reopened exact relevant historical witnesses.
         // Its canonical conversation pin and all admitted roots have been

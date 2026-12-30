@@ -487,7 +487,7 @@ fn segment_coordination(s:&mut Interaction,model:&control_language_structure::St
   }
   diagnostics.push(json!({"sourceSpan":[lo,hi],"standaloneSourceTags":greedy["tokens"].as_array().into_iter().flatten().map(|n|json!({"surface":n["surface"],"tag":n["partOfSpeech"]})).collect::<Vec<_>>(),"sourceFrameCandidates":proposals.len()}));
   s.objective_analysis["openCoordinationSourcePartition"]=json!(diagnostics);
-  proposals.sort_by_key(|r|r["structureRank"].as_u64().unwrap_or(u64::MAX));let mut seen=BTreeSet::new();proposals.retain(|p|seen.insert(p["meaning"].to_string()));
+  proposals.sort_by_key(|r|r["structureRank"].as_u64().unwrap_or(u64::MAX));dialogue::coalesce_original_semantic_readings(&mut proposals);
   if proposals.is_empty(){return Ok(vec![]);}
   let mut joined=vec![];for (atoms,provenance,known,rank) in result{for candidate in &proposals{
    let mut a=atoms.clone();a.extend(candidate["meaning"]["atoms"].as_array().into_iter().flatten().cloned());
@@ -630,7 +630,7 @@ fn relative_candidates(s:&Interaction,model:&control_language_structure::Structu
 }
 fn relative_admission(s:&mut Interaction,model:&control_language_structure::StructureModel,baseline:&Value,lattice:&Value,available:u64,cancel:&AtomicBool,mut proposals:Vec<Value>)->Result<bool,String>{
  if proposals.is_empty(){return Ok(false);}
- proposals.sort_by_key(|r|r["structureRank"].as_u64().unwrap_or(u64::MAX));let mut seen=BTreeSet::new();proposals.retain(|p|seen.insert(p["meaning"].to_string()));
+ proposals.sort_by_key(|r|r["structureRank"].as_u64().unwrap_or(u64::MAX));dialogue::coalesce_original_semantic_readings(&mut proposals);
  if let [candidate]=proposals.as_slice(){if structurally_admitted(candidate){
   s.meaning=candidate["meaning"].clone();s.meaning["openSourceAdmission"]=json!({"originalUtteranceSource":s.source,"completeSourceCoverage":true,"independentStructuralWitness":true,"uniqueInterpretableProposition":true,"relativeClausePrecedence":true,"externalEffectsAuthorized":false});
   s.interpretations=json!([{"meaning":s.meaning,"sourceOpenFrame":candidate,"ownerClarificationRequired":false,"externalEffectsAuthorized":false}]);s.pending=None;s.phase="interpret".into();s.blocker=Value::Null;s.language="en".into();experience(s,"language.restrictive-clause-composition",1,Some(true),Value::Null);return Ok(true);
@@ -746,7 +746,7 @@ pub(super) fn recover_with_grant(s:&mut Interaction,model:&control_language_stru
  // The same complete proposition may be reached by several structural
  // alternatives; retain its strongest (earliest) source interpretation.
  if correction_requested(s){proposals.retain(|p|p["meaning"]["supersedesFact"].is_string()||p["meaning"]["eventCorrection"].is_object());}
- proposals.sort_by_key(|r|r["structureRank"].as_u64().unwrap_or(u64::MAX));let mut seen=BTreeSet::new();proposals.retain(|p|{let mut meaning=p["meaning"].clone();meaning.as_object_mut().map(|m|m.remove("sourceRoleParticipants"));seen.insert(meaning.to_string())});
+ proposals.sort_by_key(|r|r["structureRank"].as_u64().unwrap_or(u64::MAX));dialogue::coalesce_original_semantic_readings(&mut proposals);
  if proposals.is_empty(){if s.text.trim_end().ends_with('?')&&typed_role_query::interpret(s,model,baseline,lattice,memory,grant,cancel,&mut lex)?{return Ok(true);}return Ok(false);}
  // A complete, unique source-covered utterance is an ordinary attributed
  // owner statement or read-only question. Do not turn every understood
@@ -905,7 +905,7 @@ pub(super) fn independent_question_arm(s:&mut Interaction,grant:&Value,cancel:&A
  for (rank,g) in std::iter::once(&graph).chain(lattice["hypotheses"].as_array().into_iter().flatten().map(|r|&r["graph"])).enumerate(){rows.extend(derive_with_mode(s,model,g,rank,memory,true,cancel,&mut lex)?);}
  if rows.is_empty(){rows.extend(orthographic_recovery(s,model,&graph,memory,cancel,&mut lex,true)?);}
  if rows.is_empty(){for g in std::iter::once(&graph).chain(lattice["hypotheses"].as_array().into_iter().flatten().filter(|r|r["actualCurrentIndependentlyQualifiedRoleSearch"]!=true).take(3).map(|r|&r["graph"])).chain(lattice["hypotheses"].as_array().into_iter().flatten().filter(|r|r["actualCurrentIndependentlyQualifiedRoleSearch"]==true).map(|r|&r["graph"])){rows.extend(attach_independently_acquired_role_proposal(linear_role_recovery::candidates(s,model,g,memory,cancel,&mut lex,true)?,g));}}
- let mut seen=BTreeSet::new();rows.retain(|r|structurally_admitted(r)&&r["meaning"]["atoms"].as_array().is_some_and(|v|v.len()==1&&v[0]["arguments"].as_array().is_some_and(|args|args.iter().filter(|a|a["var"]=="answer").count()==1))&&seen.insert(r["meaning"]["atoms"].to_string()));
+ rows.retain(|r|structurally_admitted(r)&&r["meaning"]["atoms"].as_array().is_some_and(|v|v.len()==1&&v[0]["arguments"].as_array().is_some_and(|args|args.iter().filter(|a|a["var"]=="answer").count()==1)));dialogue::coalesce_original_semantic_readings(&mut rows);
  if rows.len()>1{let known=rows.iter().filter(|r|r["knownPredicateInConversation"]==true).cloned().collect::<Vec<_>>();if known.len()==1{rows=known;}}
  if rows.is_empty(){if typed_role_query::interpret(s,model,&graph,&lattice,memory,Some(grant),cancel,&mut lex)?{s.meaning["independentCoordinatedQuestionArm"]=json!(true);return Ok(true);}}let [r]=rows.as_slice()else{return Ok(false);};s.meaning=r["meaning"].clone();s.meaning["independentCoordinatedQuestionArm"]=json!(true);s.meaning["openSourceAdmission"]=json!({"originalUtteranceSource":s.source,"completeSourceCoverage":true,"independentStructuralWitness":true,"uniqueInterpretableProposition":true,"separateAnswerVariableScope":true,"externalEffectsAuthorized":false});
  s.interpretations=json!([{"meaning":s.meaning,"sourceOpenFrame":r,"questionForceInheritedFromOriginalCoordination":true}]);s.pending=None;s.phase="interpret".into();s.blocker=Value::Null;s.language="en".into();Ok(true)
@@ -965,7 +965,7 @@ pub(super) fn repair_reading(s:&Interaction,text:&str,memory:u64,cancel:&AtomicB
  let mut lex=LexicalRecovery::new(memory);let mut rows=vec![];for(rank,g)in std::iter::once(&g).chain(lattice["hypotheses"].as_array().into_iter().flatten().map(|r|&r["graph"])).enumerate(){rows.extend(derive_with_mode(&temp,model,g,rank,memory,false,cancel,&mut lex)?);rows.extend(coordinated(&temp,model,g,rank,memory,cancel,&mut lex)?);}
  if rows.is_empty(){rows.extend(orthographic_recovery(&temp,model,&g,memory,cancel,&mut lex,false)?);}
  if rows.is_empty(){for g in std::iter::once(&g).chain(lattice["hypotheses"].as_array().into_iter().flatten().filter(|r|r["actualCurrentIndependentlyQualifiedRoleSearch"]!=true).take(3).map(|r|&r["graph"])).chain(lattice["hypotheses"].as_array().into_iter().flatten().filter(|r|r["actualCurrentIndependentlyQualifiedRoleSearch"]==true).map(|r|&r["graph"])){rows.extend(attach_independently_acquired_role_proposal(linear_role_recovery::candidates(&temp,model,g,memory,cancel,&mut lex,false)?,g));}}
- let mut seen=BTreeSet::new();rows.retain(|r|structurally_admitted(r)&&r["meaning"]["act"]=="assert"&&r["meaning"]["supersedesFact"].is_null()&&seen.insert(r["meaning"]["atoms"].to_string()));
+ rows.retain(|r|structurally_admitted(r)&&r["meaning"]["act"]=="assert"&&r["meaning"]["supersedesFact"].is_null());dialogue::coalesce_original_semantic_readings(&mut rows);
  if let [r]=rows.as_slice(){let mut meaning=r["meaning"].clone();rebase_repair_roles(s,text,offset,&mut meaning)?;return Ok(Some(json!({"meaning":meaning,"sourceEvidence":r,"completeCorrectionContentCoverage":true})));}
  if rows.is_empty(){if let Ok(mut m)=dialogue::compose(&temp,text,0){if m["act"]=="assert"&&m["supersedesFact"].is_null(){rebase_repair_roles(s,text,offset,&mut m)?;return Ok(Some(json!({"meaning":m,"sourceEvidence":{"nativeGrammarSourceReplay":true,"completeSourceCoverage":true},"completeCorrectionContentCoverage":true})));}}}
  Ok(None)
@@ -985,13 +985,13 @@ fn rebase_repair_roles(s:&Interaction,text:&str,offset:u64,meaning:&mut Value)->
 pub(super) fn modal_content_candidates(s:&Interaction,model:&control_language_structure::StructureModel,graph:&Value,rank:usize,memory:u64,ask:bool,cancel:&AtomicBool)->Result<Vec<Value>,String>{
  let mut lex=LexicalRecovery::new(memory);let mut rows=derive_with_mode(s,model,graph,rank,memory,ask,cancel,&mut lex)?;
  if rows.is_empty(){rows.extend(event_frame_mode(s,model,graph,rank,memory,cancel,&mut lex,ask,false)?);}
- let mut seen=BTreeSet::new();rows.retain(|r|structurally_admitted(r)&&seen.insert(r["meaning"]["atoms"].to_string()));Ok(rows)
+ rows.retain(structurally_admitted);dialogue::coalesce_original_semantic_readings(&mut rows);Ok(rows)
 }
 pub(super) fn embedded_question_candidates(s:&Interaction,model:&control_language_structure::StructureModel,graph:&Value,rank:usize,memory:u64,cancel:&AtomicBool)->Result<Vec<Value>,String>{
  let mut lexical=LexicalRecovery::new(memory);
  let mut rows=derive_with_mode(s,model,graph,rank,memory,true,cancel,&mut lexical)?;
  rows.retain(|p|structurally_admitted(p)&&p["meaning"]["act"]=="query"&&p["meaning"]["supersedesFact"].is_null());
- let mut seen=BTreeSet::new();rows.retain(|p|seen.insert(p["meaning"].to_string()));Ok(rows)
+ dialogue::coalesce_original_semantic_readings(&mut rows);Ok(rows)
 }
 
 /// Read an exact projected event-description clause without asserting its

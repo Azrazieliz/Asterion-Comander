@@ -7,6 +7,7 @@ use std::collections::{BTreeMap,BTreeSet};
 use std::sync::atomic::{AtomicBool,Ordering};
 use super::{engineering,native_skill};
 #[path="source_shape_grammar.rs"] mod source_shape_grammar;
+#[path="goal_predecessor_migration.rs"] mod predecessor_migration;
 type R<T>=Result<T,String>;
 #[path="goal_graph_operator.rs"] mod graph_operator;
 pub(super) fn compile_qualified_terminal_harvest(cap:&Value,target:&str,bindings:&BTreeMap<String,String>,scope:&str)->R<Value>{graph_operator::build_external(cap,target,bindings,scope)}
@@ -505,9 +506,16 @@ fn corpus(q:&Value,mapping:&Value,discovered:&[Value],c:&AtomicBool,variants:boo
         // A whole learned dataflow graph is a candidate computation in
         // its own right. Source-independent current fit/evaluation still
         // judge it exactly like a newly acquired expression.
-        if adaptive_inventory{corpus.extend(graph_operator::donors(name,skill,mapping)?);}else if corpus.len()<48&&corpus.iter().filter(|r:&&Value|r["actualFrozenWholeGraphDonor"].is_object()).count()<8{let donors=graph_operator::donors(name,skill,mapping)?;let available=8usize.saturating_sub(corpus.iter().filter(|r|r["actualFrozenWholeGraphDonor"].is_object()).count());corpus.extend(donors.into_iter().take(available));}
+        let predecessor_roots=predecessor_migration::roots(q,name);
+        if !predecessor_roots.is_disjoint(&assessment_roots.iter().map(|r|(*r).to_owned()).collect::<BTreeSet<_>>()){continue;}
+        if adaptive_inventory{
+            for mut donor in graph_operator::donors(name,skill,mapping)?{
+                if !predecessor_roots.is_empty(){let mut lineage=donor["sourceLineage"].as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_owned).collect::<BTreeSet<_>>();lineage.extend(predecessor_roots.iter().cloned());donor["sourceLineage"]=json!(lineage);donor["actualRecoveredPredecessorSourceOnly"]=json!(true);}
+                corpus.push(donor);
+            }
+        }else if corpus.len()<48&&corpus.iter().filter(|r:&&Value|r["actualFrozenWholeGraphDonor"].is_object()).count()<8{let donors=graph_operator::donors(name,skill,mapping)?;let available=8usize.saturating_sub(corpus.iter().filter(|r|r["actualFrozenWholeGraphDonor"].is_object()).count());corpus.extend(donors.into_iter().take(available));}
         for stage in skill["body"]["stages"].as_array().into_iter().flatten(){
-            let mut lineage=BTreeSet::new();
+            let mut lineage=predecessor_roots.clone();
             if let Some(root)=stage["sourceRoot"].as_str(){lineage.insert(root);}
             if let Some(root)=skill["body"]["creationSource"].as_str(){lineage.insert(root);}
             for root in skill["body"]["derivedSkillSources"].as_array().into_iter().flatten().filter_map(Value::as_str){lineage.insert(root);}
@@ -523,6 +531,7 @@ fn corpus(q:&Value,mapping:&Value,discovered:&[Value],c:&AtomicBool,variants:boo
                 let role=interface["body"]["actualOutputRecordRole"].as_str().ok_or("E_INTEGRITY: original learned behavioral operator carrier output")?;
                 if let Some(kind)=grammar_type(&stage["outputShape"]["fields"][role]){retained_row["actualRetainedBehavioralOperatorManifest"]=manifest.clone();retained_row["actualRetainedBehavioralOperatorResultType"]=json!(kind);}
             }
+            if !predecessor_roots.is_empty(){retained_row["actualRecoveredPredecessorSourceOnly"]=json!(true);retained_row["actualOriginalPredecessorOwnerLineage"]=json!(predecessor_roots);}
             corpus.push(retained_row);
             if !adaptive_inventory&&corpus.len()>64{return Err("E_RESOURCE: source program acquisition corpus".into());}
         }
@@ -1013,6 +1022,12 @@ fn role_obligation(q:&Value,mapping:&Value)->R<Value>{
 fn witness_pins(table:&Value)->BTreeSet<String>{std::iter::once(table["sourceSha256"].as_str()).flatten().chain(table["originalIndependentWitnessSha256s"].as_array().into_iter().flatten().filter_map(Value::as_str)).map(str::to_owned).collect()}
 pub(super) fn acquire(q:&Value,c:&AtomicBool)->R<Value>{
     stop(c)?;
+    // Source-only predecessor migration is private to reviewed
+    // acquisition. Ordinary invocation catalogs and active aliases never
+    // receive these recoverable mechanism donors.
+    let migrated=predecessor_migration::merge(q)?;let q=migrated.as_ref().unwrap_or(q);
+    let predecessor_catalog=predecessor_migration::reference(q);
+    if !q["checkpoint"].is_null()&&q["checkpoint"]["body"]["actualRetainedPredecessorDonorCatalog"]!=predecessor_catalog{return Err("E_SCOPE: original frozen predecessor source migration scope changed".into());}
     // Bridge ordinary and durable Work document identities only after the
     // host has reopened an exact selected root/revision/content. In the
     // ordinary repair path both preview and execution use the same canonical
@@ -1138,7 +1153,7 @@ pub(super) fn acquire(q:&Value,c:&AtomicBool)->R<Value>{
         let donor_study=Value::Null;
         let has_relational_donors=(relational_donors::supports_mapping(&effective_mapping)&&q["actualHostRevalidatedDurableExperienceWitnesses"].as_array().is_some_and(|a|!a.is_empty()))||context_donors::available(q,&effective_mapping);
         let corpus_digest=sha(&json!(source_corpus).to_string());
-        json!({"schema":"asterion.control.goal-competence-acquisition-cursor/1","scopeDigest":scope,"mapping":mapping,"actualReviewedRoleInterfaceVersion":if variant_interface{2}else{1},"actualSourceInventoryVersion":if structural_inventory{3}else if adaptive_inventory{2}else{1},
+        json!({"schema":"asterion.control.goal-competence-acquisition-cursor/1","actualRetainedPredecessorDonorCatalog":predecessor_catalog,"scopeDigest":scope,"mapping":mapping,"actualReviewedRoleInterfaceVersion":if variant_interface{2}else{1},"actualSourceInventoryVersion":if structural_inventory{3}else if adaptive_inventory{2}else{1},
             "effectiveOriginalConstructionMapping":effective_mapping,"originalObservedStateTracePlan":trace,
             "corpusDigest":corpus_digest,"baseCorpusDigest":base_corpus_digest,"actualRelationalDonorStudy":donor_study,"actualUnifiedCausalGapBasis":causal_basis,"priorFailureDigest":q["priorFailureLearningReceipt"]["digest"],"priorRepairConstructionScope":prior_scope,"corpus":source_corpus,"fit":fit_cases,"evaluation":eval_cases,
             "actualFrozenOrdinaryOriginalMechanism":ordinary_baseline,"actualOrdinaryEvolutionParent":ordinary_parent,"nextSourceGrammarPhase":if has_relational_donors&&!ordinary_parent.is_object(){"acquire-qualified-relational-donors"}else{"acquire-source-grammar"},"actualDirectRelationalFitSelectionEnabled":variant_interface&&q["priorFailureLearningReceipt"].is_null()&&!ordinary_parent.is_object(),
@@ -1433,6 +1448,7 @@ pub(super) fn acquire(q:&Value,c:&AtomicBool)->R<Value>{
                         "actualDerivedInputContract":contract,"actualFailureReason":error,"freshIndependentAssessmentSourceRequired":true,
                         "heldOutLabelsFedBackIntoSearch":false,"externalEffectsAuthorized":false,"activationAuthorized":false}))
                 };
+                v["actualSelectedRecoverablePredecessorMechanismMigration"]=predecessor_migration::selected(q,&candidate,&v["constructionGrammar"]);
                 let original_fit_inputs=effective_fit.iter().map(|r|sha(&r["input"].to_string())).collect::<BTreeSet<_>>();
                 if effective_eval.iter().any(|r|{let h=sha(&r["input"].to_string());original_fit_inputs.contains(&h)||former_inputs.contains(&h)}){
                     return Ok(json!({"state":"competence-actual-interface-independent-evidence-unresolved","selectedMapping":mapping,
@@ -1831,7 +1847,7 @@ pub(super) fn acquire(q:&Value,c:&AtomicBool)->R<Value>{
             Ok(json!({"state":"acquired-source-derived-workflow-competence","selectedMapping":mapping,"actualUnifiedExperienceOutcome":unified_outcome,"actualUnifiedCausalGapBasis":v["actualUnifiedCausalGapBasis"],"actualSourceDisjointProgramAbstractionStudy":v["actualSourceDisjointProgramAbstractionStudy"],
                 "actualAcquiredRelationalConceptBridge":acquired_concept_bridge,"capsule":capsule,"constructionCandidate":v["candidate"],"independentAssessment":v["assessment"],
                 "actualIndependentIncumbentCompetition":competition,"actualFrozenFitPortfolioComparison":v["actualFrozenFitPortfolioComparison"],"actualFitPortfolioAlternativeSearchDisposition":v["actualFitPortfolioAlternativeSearchDisposition"],"actualIndependentlyComparedFitPortfolioCarrierOutcomes":v["actualIndependentlyComparedFitPortfolioCarrierOutcomes"],
-                "actualSourceShapeRepresentationStudy":v["actualSourceShapeRepresentationStudy"],"actualCompositionalNativeGraphFitStudy":v["actualCompositionalNativeGraphStudy"],"actualIndependentlyQualifiedCompositionalNativeGraph":if v["candidate"]["actualFrozenCompositionalNativeGraph"].is_object()&&v["assessment"]["passed"]==true&&v["assessment"]["programDigest"]==v["candidate"]["programDigest"]&&graph_operator::compositional_graph::valid_protected(&v["candidate"],&v["actualProtectedCompositionalNativeGraphInputStudy"]){json!({"actualFrozenSourceCompositionalNativeGraph":v["candidate"]["actualFrozenCompositionalNativeGraph"],"actualProtectedAllComponentInputIdentities":v["actualProtectedCompositionalNativeGraphInputStudy"],"actualIndependentWholeProgramAssessmentDigest":v["assessment"]["resultDigest"],"actualIndependentlyObservedWholeSourceComputationPassed":true,"universalGeneralCompetenceEstablished":false,"activationAuthorized":false,"externalEffectsAuthorized":false})}else{Value::Null},"actualCrossCapsuleComputationFitStudy":v["actualCrossCapsuleComputationStudy"],"actualIndependentlyQualifiedCrossCapsuleComputation":if v["candidate"]["actualFrozenCrossCapsuleComputation"].is_object()&&v["assessment"]["passed"]==true&&v["assessment"]["programDigest"]==v["candidate"]["programDigest"]&&graph_operator::cross_capsule::valid_protected(&v["candidate"],&v["actualProtectedCrossCapsuleInputIdentityStudy"]){json!({"actualFrozenSourceComputation":v["candidate"]["actualFrozenCrossCapsuleComputation"],"actualProtectedOriginalComponentInputIdentities":v["actualProtectedCrossCapsuleInputIdentityStudy"],"actualIndependentWholeProgramAssessmentDigest":v["assessment"]["resultDigest"],"actualIndependentlyObservedWholeSourceComputationPassed":true,"universalGeneralCompetenceEstablished":false,"activationAuthorized":false,"externalEffectsAuthorized":false})}else{Value::Null},"actualIndependentlyQualifiedTransitionCompetence":v["actualIndependentlyQualifiedTransitionCompetence"],
+                "actualRetainedPredecessorConstructionSourceCatalog":v["actualRetainedPredecessorDonorCatalog"],"actualUnavailableOriginalPredecessorSources":q["actualUnavailableRecoverablePredecessorSources"],"actualIndependentlyUsedRecoverablePredecessorSourceMechanisms":predecessor_migration::independently_used(&v["actualSelectedRecoverablePredecessorMechanismMigration"],&v["candidate"],&v["assessment"]),"actualSourceShapeRepresentationStudy":v["actualSourceShapeRepresentationStudy"],"actualCompositionalNativeGraphFitStudy":v["actualCompositionalNativeGraphStudy"],"actualIndependentlyQualifiedCompositionalNativeGraph":if v["candidate"]["actualFrozenCompositionalNativeGraph"].is_object()&&v["assessment"]["passed"]==true&&v["assessment"]["programDigest"]==v["candidate"]["programDigest"]&&graph_operator::compositional_graph::valid_protected(&v["candidate"],&v["actualProtectedCompositionalNativeGraphInputStudy"]){json!({"actualFrozenSourceCompositionalNativeGraph":v["candidate"]["actualFrozenCompositionalNativeGraph"],"actualProtectedAllComponentInputIdentities":v["actualProtectedCompositionalNativeGraphInputStudy"],"actualIndependentWholeProgramAssessmentDigest":v["assessment"]["resultDigest"],"actualIndependentlyObservedWholeSourceComputationPassed":true,"universalGeneralCompetenceEstablished":false,"activationAuthorized":false,"externalEffectsAuthorized":false})}else{Value::Null},"actualCrossCapsuleComputationFitStudy":v["actualCrossCapsuleComputationStudy"],"actualIndependentlyQualifiedCrossCapsuleComputation":if v["candidate"]["actualFrozenCrossCapsuleComputation"].is_object()&&v["assessment"]["passed"]==true&&v["assessment"]["programDigest"]==v["candidate"]["programDigest"]&&graph_operator::cross_capsule::valid_protected(&v["candidate"],&v["actualProtectedCrossCapsuleInputIdentityStudy"]){json!({"actualFrozenSourceComputation":v["candidate"]["actualFrozenCrossCapsuleComputation"],"actualProtectedOriginalComponentInputIdentities":v["actualProtectedCrossCapsuleInputIdentityStudy"],"actualIndependentWholeProgramAssessmentDigest":v["assessment"]["resultDigest"],"actualIndependentlyObservedWholeSourceComputationPassed":true,"universalGeneralCompetenceEstablished":false,"activationAuthorized":false,"externalEffectsAuthorized":false})}else{Value::Null},"actualIndependentlyQualifiedTransitionCompetence":v["actualIndependentlyQualifiedTransitionCompetence"],
                 "localTransitionQualificationDisposition":v["localTransitionQualificationDisposition"],
                 "actualDerivedInputContract":v["effectiveInputContract"],"actualInductiveTransitionLiftFitStudy":v["actualInductiveTransitionLiftFitStudy"],"actualInductiveInverseLiftFitStudy":v["actualInductiveInverseLiftFitStudy"],"actualCrossFamilyHigherOrderLiftFitStudy":v["actualCrossFamilyHigherOrderLiftFitStudy"],"actualCrossFamilyBehavioralAbstractionFitStudy":v["actualCrossFamilyBehavioralAbstractionFitStudy"],"actualCrossFamilyRelationAlgebraFitStudy":v["actualCrossFamilyRelationAlgebraFitStudy"],"actualIndependentlyRequalifiedRetainedBehavioralProductions":actual_behavioral_productions,
                 "actualIndependentlyQualifiedBehavioralAbstraction":if v["candidate"]["actualFrozenBehavioralAbstraction"].is_object(){json!({"actualOriginalDerivedBehavioralPrinciple":v["candidate"]["actualFrozenBehavioralAbstraction"],"actualFrozenProgramDigest":v["candidate"]["programDigest"],"actualIndependentTerminalResultDigest":v["assessment"]["resultDigest"],"actualIndependentWholeOutcomePassed":v["assessment"]["passed"],"actualHistoricalHeldValuesReused":false,"externalEffectsAuthorized":false})}else{Value::Null},
