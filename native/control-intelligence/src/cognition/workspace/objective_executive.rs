@@ -3,6 +3,7 @@
 //! supply the evidence. A selected mechanism is not itself a fulfilled goal.
 use super::*;
 const OUTCOME:&str="asterion.control.objective-outcome/1";
+#[path="objective_executive/source_join.rs"] mod source_join;
 #[derive(Clone,Debug,Serialize,Deserialize)]
 #[serde(rename_all="camelCase")]
 pub(super) struct Obligation{
@@ -226,6 +227,7 @@ pub(super) fn actual_read_objective(s:&Interaction)->bool{
     !contract["candidateObligations"].as_array().into_iter().flatten().any(|r|r["directiveMorphology"]==true))
 }
 pub(super) fn actual_partial(a:&Value)->bool{
+    a["actualOriginalSourceCompositionCoherence"]["actualSharedRoleAssignmentEstablished"]==false||
     a["nativePublicationWork"]["state"].as_str().is_some_and(|state|matches!(state,"unresolved"|"partial-native-artifact-source"))||
     a["actualUnresolvedOriginalScopes"].as_array().is_some_and(|v|!v.is_empty())||
     a["unresolvedObligations"].as_array().is_some_and(|v|!v.is_empty())||
@@ -1199,7 +1201,7 @@ pub(super) fn advance(s:&mut Interaction,grant:&Value,c:&AtomicBool)->Result<(),
     record_local_source_outcome(s,candidate_proof)?;
     if consider_source_alternative(s,grant,candidate_proof)?{return Ok(());}
     let changed_by_combination=s.executive.as_ref().is_some_and(|e|!e.source_alternative_contributions.is_empty());
-    settle_source_alternatives(s,candidate_proof)?;
+    settle_source_alternatives(s,candidate_proof,grant,c)?;
     let local_complete=if changed_by_combination{local_proof_complete(s)}else{candidate_proof};let original_scopes=current_common_scopes(s);if let Some(e)=s.executive.as_mut(){apply_common_scopes(e,&original_scopes)?;}
     let scoped_text=s.responses.iter().filter_map(|r|r["text"].as_str()).collect::<Vec<_>>().join("\n");
     let scoped_surface_complete=verified_semantic_plan_delivery(s,&scoped_text);
@@ -1495,13 +1497,32 @@ fn exact_source_surfaces(a:&Value,text:&str,source:&str,origin:u64,revision:&str
 fn response_surface(responses:&[Value],text:&str)->Option<Value>{
     for(i,response)in responses.iter().enumerate(){if let Some(full)=response["text"].as_str(){if let Some(start)=full.find(text){return Some(json!({"responseOrdinal":i,"exactResponseByteSpan":[start,start+text.len()],"actualDeliveredSurfaceSha256":sha(text)}));}}}None
 }
+/// Only the exact ledger rows actually selected for the combined answer
+/// enter cross-contribution reasoning. Other candidates remain evidence,
+/// not interchangeable proof of the selected original role.
+fn selected_join_rows<'a>(inputs:impl IntoIterator<Item=&'a Value>,selected:&[Value],source:&str,text:&str)->BTreeMap<String,&'a Value>{
+ let ids=selected.iter().filter_map(|r|r["nativeProducerRowDigest"].as_str()).collect::<BTreeSet<_>>();
+ let mut rows=BTreeMap::new();let text_pin=sha(text);
+ for input in inputs{
+  if let Some(l)=ledger(input).filter(|v|v["actualOriginalObjectiveSource"]==source&&v["actualOriginalObjectiveSha256"]==text_pin){
+   for row in l["actualOriginalSourceObligationOutcomes"].as_array().into_iter().flatten().filter(|v|v["state"]=="fulfilled"){
+    if let Ok(pin)=digest("control.combined-native-source-outcome-row",row){if ids.contains(pin.as_str()){rows.entry(pin).or_insert(row);}}
+   }
+  }
+ }rows
+}
 fn combined_scope_proof_valid(s:&Interaction,answer:&str)->bool{
  if s.phase!="done"||!s.plan.is_null()||!s.capability_plans.is_null()||s.answers["nativePublicationWork"].is_object(){return false;}
  let Some(e)=&s.executive else{return false;};let record=&s.answers["actualCombinedOriginalScopeAnswerProof"];let body=&record["body"];
  if e.active_scope.is_some()||body["schema"]!="asterion.control.combined-original-source-answer-proof/1"||body["originalSource"]!=s.source||body["originalTextSha256"]!=sha(&s.text)||body["externalEffectsAuthorized"]!=false||digest("control.combined-original-source-answer-proof",body).ok().as_deref()!=record["digest"].as_str(){return false;}
  let Some(rows)=body["fulfilledOriginalObligationSurfaces"].as_array()else{return false;};
  let required=e.obligations.iter().filter(|r|r.required).collect::<Vec<_>>();if required.len()<2||rows.len()!=required.len(){return false;}
- let inputs=evidence_contributions(s);let mut producer_digests=BTreeSet::new();
+ let inputs=evidence_contributions(s);
+ let role_rows=selected_join_rows(inputs.iter().copied(),rows,&s.source,&s.text);
+ let role_refs=role_rows.iter().map(|(pin,row)|(pin.as_str(),*row)).collect::<Vec<_>>();
+ let live=s.evidence.roots().collect::<BTreeSet<_>>();
+ if !source_join::verify(&body["actualCrossContributionSourceRoleJoin"],&role_refs,&s.text,&s.source,s.source_text_origin_offset,&live){return false;}
+ let mut producer_digests=BTreeSet::new();
  for input in inputs{if let Some(l)=ledger(input).filter(|l|l["actualOriginalObjectiveSource"]==s.source&&l["actualOriginalObjectiveSha256"]==sha(&s.text)){for row in l["actualOriginalSourceObligationOutcomes"].as_array().into_iter().flatten(){if row["state"]=="fulfilled"{if let Ok(pin)=digest("control.combined-native-source-outcome-row",row){producer_digests.insert(pin);}}}}}
  // Earlier accepted original scope certificates are immutable contributions;
  // their scope pin must also be present on the actual executive obligation.
@@ -1516,7 +1537,7 @@ fn combined_scope_proof_valid(s:&Interaction,answer:&str)->bool{
     bounds(text,&surface["exactResponseByteSpan"]).and_then(|[start,end]|text.get(start..end)).is_some_and(|v|surface["actualDeliveredSurfaceSha256"]==sha(v)&&answer.contains(v))
  })
 }
-fn settle_source_alternatives(s:&mut Interaction,current_proof:bool)->Result<(),String>{
+fn settle_source_alternatives(s:&mut Interaction,current_proof:bool,grant:&Value,c:&AtomicBool)->Result<(),String>{
     let original_scopes=current_common_scopes(s);
     let Some(e)=s.executive.as_mut()else{return Ok(());};
     if e.source_alternative_contributions.is_empty(){return Ok(());}
@@ -1561,7 +1582,7 @@ fn settle_source_alternatives(s:&mut Interaction,current_proof:bool)->Result<(),
     // A genuinely combined source result requires an original proof row
     // and an actual delivered surface for *every* distinct required role,
     // not merely a flag from an earlier partially understood objective.
-    let mut combined=Value::Null;
+    let mut combined=Value::Null;let mut cross_scope_join=Value::Null;
     if scope.is_none()&&!unresolved_conflict&&s.phase=="done"&&s.plan.is_null()&&s.capability_plans.is_null(){
         let required=e.obligations.iter().filter(|o|o.required).collect::<Vec<_>>();
         let mut delivered=Vec::new();
@@ -1577,8 +1598,19 @@ fn settle_source_alternatives(s:&mut Interaction,current_proof:bool)->Result<(),
                 }
             }
             if delivered.len()==required.len(){
-                let body=json!({"schema":"asterion.control.combined-original-source-answer-proof/1","originalSource":s.source,"originalTextSha256":sha(&s.text),"fulfilledOriginalObligationSurfaces":delivered,"externalEffectsAuthorized":false});
-                combined=json!({"digest":digest("control.combined-original-source-answer-proof",&body)?,"body":body});
+                // Disjoint byte spans alone do not prove compatibility of
+                // source-bound references repeated across the original
+                // objective. Reopen the exact chosen producer rows.
+                let inputs=std::iter::once(&s.answers).chain(prior.iter().map(|r|&r["answers"]));
+                let rows=selected_join_rows(inputs,&delivered,&s.source,&s.text);
+                let refs=rows.iter().map(|(pin,row)|(pin.as_str(),*row)).collect::<Vec<_>>();
+                let live=s.evidence.roots().collect::<BTreeSet<_>>();
+                cross_scope_join=source_join::find(&refs,&s.text,&s.source,s.source_text_origin_offset,&live,grant,c)?;
+                s.total_work=s.total_work.saturating_add(cross_scope_join["actualSourceJoinWorkConsumed"].as_u64().unwrap_or(0));
+                if cross_scope_join["actualSharedRoleAssignmentEstablished"]==true{
+                    let body=json!({"schema":"asterion.control.combined-original-source-answer-proof/1","originalSource":s.source,"originalTextSha256":sha(&s.text),"fulfilledOriginalObligationSurfaces":delivered,"actualCrossContributionSourceRoleJoin":cross_scope_join,"externalEffectsAuthorized":false});
+                    combined=json!({"digest":digest("control.combined-original-source-answer-proof",&body)?,"body":body});
+                }
             }
         }
     }
@@ -1593,12 +1625,20 @@ fn settle_source_alternatives(s:&mut Interaction,current_proof:bool)->Result<(),
     // earlier competing evidence and all unresolved original obligations.
     if !s.answers.is_object(){s.answers=json!({});}
     if combined.is_object(){s.answers["actualCombinedOriginalScopeAnswerProof"]=combined;}
+    let coherent=cross_scope_join.is_null()||cross_scope_join["actualSharedRoleAssignmentEstablished"]==true;
+    if cross_scope_join.is_object(){s.answers["actualOriginalSourceCompositionCoherence"]=cross_scope_join;}
+    if !coherent{s.responses.push(json!({"text":match s.language.as_str(){
+        "fr"=>"Les réponses partielles sont conservées, mais leur interprétation commune des références d’origine n’est pas encore établie.",
+        "de"=>"Die Teilantworten bleiben erhalten, aber eine gemeinsame Deutung ihrer ursprünglichen Referenzen ist noch nicht belegt.",
+        "ja"=>"部分回答は保持されていますが、元の参照の整合した解釈はまだ確立されていません。",
+        _=>"The partial answers are retained, but a coherent interpretation of their shared original references has not yet been established."
+    },"basis":"unresolved-cross-contribution-source-role-join"}));}
     s.answers["actualOriginalObjectiveSource"]=json!(e.original_source);
     s.answers["actualOriginalObjectiveSha256"]=json!(sha(&s.text));
     s.answers["actualPriorOriginalSourceContributions"]=json!(prior);
     s.answers["actualUnresolvedOriginalScopes"]=json!(unresolved);
-    s.answers["actualAllOriginalSourceObligationsFulfilled"]=json!(unresolved.is_empty());
-    s.answers["actualCompetingSourceInterpretationsRetained"]=json!(conflict);
+    s.answers["actualAllOriginalSourceObligationsFulfilled"]=json!(unresolved.is_empty()&&coherent);
+    s.answers["actualCompetingSourceInterpretationsRetained"]=json!(conflict||!coherent);
     s.answers["externalEffectsAuthorized"]=json!(false);
     if conflict{s.responses.push(json!({"text":match s.language.as_str(){"fr"=>"Les interprétations des sources restent contradictoires pour une partie de la demande.","de"=>"Für einen Teil der Anfrage bleiben die Quellenauslegungen widersprüchlich.","ja"=>"依頼の一部について、情報源の解釈はまだ矛盾しています。",_=>"Some source interpretations still conflict on part of the original request."},"basis":"unresolved-original-source-obligation"}));}
     Ok(())

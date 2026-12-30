@@ -33,6 +33,15 @@ impl<'a> Live<'a>{
 }
 fn sealed(v:&Value)->bool{if v["schema"]!=SCHEMA{return false;}let mut body=v.clone();let Some(row)=body.as_object_mut()else{return false;};row.remove("digest");v["digest"].as_str()==Some(hash(&body).as_str())}
 fn prior_rows(s:&Interaction,live:&Live)->Vec<Value>{let p=&s.discourse[FIELD];if !sealed(p){return vec![];}p["actualRetainedPresenceObservations"].as_array().into_iter().flatten().filter(|r|live.valid(r)).cloned().collect()}
+/// Shared inquiry candidates use a stable semantic outcome identity, not
+/// the current presentation turn. Only actual foreground display can
+/// retire a pending optional candidate as delivered.
+pub(super) fn reviewed_inquiry_initiative_key(source:&str,identity:&str,outcome:&Value,roots:&BTreeSet<String>)->String{need_key("native-live-shared-purpose-reassessment",source,&json!([identity,outcome,roots]))}
+pub(super) fn reviewed_displayed_initiative_keys(s:&Interaction)->BTreeSet<String>{
+ if meaning_context::ephemeral_elysium_context(s).is_none()||s.discourse[FIELD].is_null(){return BTreeSet::new();}
+ let live=Live::new(s);let prior=prior_rows(s,&live);
+ source_presence_evolution::displayed(s,&live,&prior).into_iter().filter_map(|r|r["actualPresenceInitiativeIdentity"].as_str().map(str::to_owned)).collect()
+}
 pub(super) fn roots(s:&Interaction)->BTreeSet<String>{let mut delivery_roots=super::source_speech_expression::retained_delivery_roots(s);delivery_roots.extend(super::source_elysium_av_context::pending_visual_roots(s));if s.discourse[FIELD].is_null()&&s.discourse[source_native_presence_goal_continuity::field()].is_null()&&s.discourse[source_native_goal_evidence_context::field()].is_null()&&s.discourse[source_native_objective_frontier::field()].is_null()&&s.discourse[source_native_observed_procedure_planning::field()].is_null(){return delivery_roots;}let live=Live::new(s);let mut roots=if s.discourse[FIELD]["schema"]==SCHEMA{prior_rows(s,&live).iter().flat_map(|r|strings(&r["actualSourceRoots"])).collect::<BTreeSet<_>>()}else{BTreeSet::new()};roots.extend(source_native_presence_goal_continuity::roots(s,&live));roots.extend(source_native_goal_evidence_context::roots(s,&live));roots.extend(source_native_objective_frontier::roots(s,&live));roots.extend(source_native_observed_procedure_planning::roots(s,&live));roots.extend(delivery_roots);roots}
 /// A source-root tombstone must remove nested copies as well as root indexes.
 /// The already validated source-specific state can survive only when the

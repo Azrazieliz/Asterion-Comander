@@ -60,7 +60,7 @@ fn shared_reassessment(s:&Interaction,live:&Live,grant:&Value,c:&AtomicBool,answ
    match node{Value::Object(o)=>stack.extend(o.values().filter(|v|v.is_object()||v.is_array())),Value::Array(a)=>stack.extend(a.iter().filter(|v|v.is_object()||v.is_array())),_=>{}}
   }
   if !complete||independently_bound.is_empty()||witness_ids.is_empty(){continue;}
-  let refs=refs.into_values().collect::<Vec<_>>();let key=need_key("native-live-shared-purpose-reassessment",source,&json!([id,update["currentAnswerOutcome"],independently_bound]));
+  let refs=refs.into_values().collect::<Vec<_>>();let key=reviewed_inquiry_initiative_key(source,id,&update["currentAnswerOutcome"],&changed);if update["actualStableReviewedInquiryInitiativeIdentity"]!=key{continue;}
   let exact_context=json!({"actualPreviousQuestionSource":source,"actualOriginalQuestionIdentity":id,"actualOriginalSourceRoots":roots,"actualIndependentReviewedSourceRoots":independently_bound});
   let fragments=update["actualSemanticResponsePlan"]["actualIndependentRealizedPropositions"].as_array().cloned().unwrap_or_default();
   // Native leaves may prove individual language spans. Treat remaining

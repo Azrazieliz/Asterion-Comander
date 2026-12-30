@@ -3,7 +3,7 @@
 //! topic identity remain unchanged; a new request is not silently discarded.
 use super::*;
 fn norm(v:&str)->String{v.split(|c:char|!c.is_alphanumeric()).filter(|w|!w.is_empty()).map(str::to_lowercase).collect::<Vec<_>>().join(" ")}
-fn concepts(language:&str,word:&str,part:&str,bank:&mut control_language_structure::lexical_knowledge::Bank,inter:&mut control_language_structure::interlingual_bank::Bank,cancel:&AtomicBool)->Result<BTreeSet<String>,String>{
+pub(super) fn concepts(language:&str,word:&str,part:&str,bank:&mut control_language_structure::lexical_knowledge::Bank,inter:&mut control_language_structure::interlingual_bank::Bank,cancel:&AtomicBool)->Result<BTreeSet<String>,String>{
  if language=="en"{return Ok(bank.original_candidates(word,part,cancel)?.into_keys().collect());}
  let pos=match part{"v"=>"VERB","a"=>"ADJ","r"=>"ADV",_=>"NOUN"};
  Ok(inter.english_senses(language,word,Some(pos),cancel)?.iter().filter_map(|r|r["englishSourceSynset"].as_str().map(str::to_owned)).collect())
@@ -61,6 +61,6 @@ pub(super) fn acquire(s:&Interaction,grant:&Value,cancel:&AtomicBool)->Result<Op
   if valid&&(!mentions.is_empty()||rows.len()==1){candidates.push((report.clone(),mappings));}
  }
  if candidates.len()!=1{return Ok(None);}let(report,mappings)=candidates.pop().unwrap();
- let mut witness=w;witness["actualPriorReportDigest"]=report["digest"].clone();witness["actualPriorObjectiveSource"]=report["originalSource"].clone();witness["sourceTopicAlignment"]=json!(mappings);witness["uniqueRetainedReport"]=json!(true);witness["originalObjectiveNotModified"]=json!(true);witness["sourceRoots"]=json!([s.source,report["originalSource"]]);witness["originalReportLanguagePreserved"]=json!(true);
+ let mut witness=w;witness["actualPriorReportDigest"]=report["digest"].clone();witness["actualPriorObjectiveSource"]=report["originalSource"].clone();witness["sourceTopicAlignment"]=json!(mappings);witness["uniqueRetainedReport"]=json!(true);witness["originalObjectiveNotModified"]=json!(true);witness["sourceRoots"]=json!([s.source,report["originalSource"]]);witness["actualOriginalReportLanguage"]=report["meaning"]["actualOriginalReportLanguage"].clone();witness["actualCurrentRequestedResponseLanguage"]=json!(language);witness["originalReportSourceMeaningPreserved"]=json!(true);
  Ok(Some((report,witness)))
 }

@@ -61,10 +61,9 @@ fn replace_free(x:&Value,bound:&BTreeSet<String>,captured:&Value)->R<Value>{
     let key=if matches!(op,"group"|"sort"|"unique"){"key"}else{"body"};if let Some(body)=x.get(key){result[key]=replace_free(body,&scope,captured)?;}return Ok(result);
    },
    "iterate"=>{result["initial"]=replace_free(&x["initial"],bound,captured)?;result["maximum"]=replace_free(&x["maximum"],bound,captured)?;let mut scope=bound.clone();scope.insert(x["stateName"].as_str().unwrap_or("state").into());scope.insert(x["indexName"].as_str().unwrap_or("iteration").into());for k in ["condition","body"]{result[k]=replace_free(&x[k],&scope,captured)?;}return Ok(result);},
-   // These may introduce additional pattern/error bindings. A leaf without
-   // any original variable reads is safe; otherwise the exact scope needs
-   // an explicit rule, never a guess about lexical capture.
-   "match"|"attempt"=>{fn has_var(v:&Value)->bool{match v{Value::Object(o)=>v["op"]!="const"&&(v["op"]=="var"||o.values().any(has_var)),Value::Array(a)=>a.iter().any(has_var),_=>false}}if has_var(x){return Err("E_UNSUPPORTED: original pattern/error binding requires exact continuation capture".into());}return Ok(result);},
+   // Native match returns its bindings as data; attempt returns a tagged
+   // result. Only the exact value operand has the caller lexical scope.
+   "match"|"attempt"=>{result["value"]=replace_free(&x["value"],bound,captured)?;return Ok(result);},
    _=>{}
   }
  }
@@ -80,18 +79,24 @@ fn child_paths(x:&Value,path:&str,out:&mut Vec<(String,Value)>){
  if x["op"].as_str().is_some(){out.push((path.into(),x.clone()));return;}
  match x{Value::Object(o)=>for(k,v)in o{child_paths(v,&format!("{path}/{}",escape(k)),out);},Value::Array(a)=>for(i,v)in a.iter().enumerate(){child_paths(v,&format!("{path}/{i}"),out);},_=>{}}
 }
-struct Lower<'a>{affected:BTreeSet<String>,source:&'a serde_json::Map<String,Value>,entries:BTreeMap<String,usize>,instructions:Vec<Option<Value>>,origin:Vec<Value>,recursive_sites:usize,cancel:&'a AtomicBool}
+fn atomic_scope(x:&Value)->bool{matches!(x["op"].as_str(),Some("attempt"|"match"|"group"|"sort"|"unique"))||x["op"]=="get"&&x.get("default").is_some()}
+fn structural_yield(x:&Value,names:&BTreeSet<String>)->bool{
+ if x["op"]=="const"||atomic_scope(x){return false;}if matches!(x["op"].as_str(),Some("let"|"if"|"assert"|"and"|"or"|"map"|"filter"|"fold"|"iterate"))||x["op"]=="call"&&x["name"].as_str().is_some_and(|n|names.contains(n)){return true;}
+ match x{Value::Object(o)=>o.iter().any(|(key,v)|key!="pattern"&&structural_yield(v,names)),Value::Array(a)=>a.iter().any(|v|structural_yield(v,names)),_=>false}
+}
+struct Lower<'a>{affected:BTreeSet<String>,memoized:BTreeSet<String>,resumable:bool,instruction_limit:usize,atomic_regions:Vec<Value>,source:&'a serde_json::Map<String,Value>,entries:BTreeMap<String,usize>,instructions:Vec<Option<Value>>,origin:Vec<Value>,recursive_sites:usize,cancel:&'a AtomicBool}
 impl Lower<'_>{
  fn reserve(&mut self,site:&str,role:&str)->R<usize>{
   if self.cancel.load(Ordering::Acquire){return Err("E_CANCELLED: native source continuation compilation".into());}
-  if self.instructions.len()>=32768{return Err("E_RESOURCE: native continuation source instruction extent".into());}
+  if self.instructions.len()>=self.instruction_limit{return Err("E_RESOURCE: native continuation source instruction extent".into());}
   let id=self.instructions.len();self.instructions.push(None);self.origin.push(json!({"label":id,"originalSourcePath":site,"continuationRole":role}));Ok(id)
  }
  fn put(&mut self,id:usize,body:Value)->R<()>{let slot=self.instructions.get_mut(id).ok_or("E_INTEGRITY: undefined continuation label")?;if slot.replace(body).is_some(){return Err("E_INTEGRITY: source continuation label assigned twice".into());}Ok(())}
  fn expr(&mut self,x:&Value,site:&str,depth:usize)->R<usize>{let id=self.reserve(site,"evaluate")?;self.compile_into(id,x,site,depth)?;Ok(id)}
  fn compile_into(&mut self,id:usize,x:&Value,site:&str,depth:usize)->R<()>{
   if depth>256{return Err("E_RESOURCE: original source continuation syntax depth".into());}
-  if !affected(x,&self.affected){return self.put(id,push_value(replace_free(x,&BTreeSet::new(),&env())?));}
+  if self.resumable&&atomic_scope(x){self.atomic_regions.push(json!({"actualOriginalSourcePath":site,"actualAtomicSourceOperation":x["op"],"actualOriginalErrorOrOrderingBoundaryPreserved":true,"actualFineGrainedContinuationInsideBoundaryUnresolved":true}));return self.put(id,push_value(replace_free(x,&BTreeSet::new(),&env())?));}
+  if if self.resumable{!structural_yield(x,&self.affected)}else{!affected(x,&self.affected)}{return self.put(id,push_value(replace_free(x,&BTreeSet::new(),&env())?));}
   let op=x["op"].as_str().ok_or("E_SOURCE: affected original source node has no operation")?;
   match op{
    "if"=>{let guard=self.expr(&x["condition"],&format!("{site}/condition"),depth+1)?;let yes=self.expr(&x["then"],&format!("{site}/then"),depth+1)?;let no=self.expr(&x["else"],&format!("{site}/else"),depth+1)?;let after=self.reserve(site,"select-after-recursive-condition")?;
@@ -135,6 +140,7 @@ impl Lower<'_>{
     self.put(after,next(tasks(),cat(vec![trim_tail(values(),count,"continuation_reduce"),arr(vec![expression])])))?;
     self.put(id,schedule(&labels,after))
    },
+   _ if self.resumable=>{self.atomic_regions.push(json!({"actualOriginalSourcePath":site,"actualAtomicSourceOperation":op,"actualFineGrainedEvaluationOrderUnresolved":true}));self.put(id,push_value(replace_free(x,&BTreeSet::new(),&env())?))},
    _=>Err(format!("E_UNSUPPORTED: original recursive source operator {op} has no established continuation evaluation order"))
   }
  }
@@ -144,9 +150,11 @@ impl Lower<'_>{
   let params=self.source[&name]["parameters"].as_array().ok_or("E_SOURCE: original recursive formal arguments")?.iter().map(|v|v.as_str().map(str::to_owned).ok_or("E_SOURCE: original recursive formal".to_owned())).collect::<R<Vec<_>>>()?;
   let args=x["args"].as_array().ok_or("E_SOURCE: original recursive actual arguments")?;if params.len()!=args.len(){return Err("E_INTEGRITY: actual recursive source arity changed".into());}
   let mut labels=vec![];for(i,arg)in args.iter().enumerate(){labels.push(self.expr(arg,&format!("{site}/args/{i}"),depth+1)?);}
-  self.recursive_sites+=1;let count=args.len();let after=self.reserve(site,"dispatch-recursive-call-after-dynamic-arguments")?;let done=self.reserve(site,"return-and-memoize-original-call")?;
+  self.recursive_sites+=1;let count=args.len();let after=self.reserve(site,"dispatch-recursive-call-after-dynamic-arguments")?;
   let task=rec(vec![("function",c(json!(name))),("arguments",arr((0..count).map(|i|prior(count,i)).collect()))]);
   let assigned=obj(params.into_iter().enumerate().map(|(i,k)|(k,prior(count,i))).collect());
+  if !self.memoized.contains(&name){let base=trim_tail(values(),count,"continuation_ordinary_call_args");self.put(after,next(cat(vec![tasks(),arr(vec![simple_frame(entry,assigned)])]),base))?;return self.put(id,schedule(&labels,after));}
+  let done=self.reserve(site,"return-and-memoize-original-call")?;
   let checked=filter(cache(),"continuation_cache_row","continuation_cache_position",raw_eq(g(v("continuation_cache_row"),"/task"),v("continuation_call_identity")));
   let base=trim_tail(values(),count,"continuation_call_args");
   let existing=next(tasks(),cat(vec![base.clone(),arr(vec![g(at(v("continuation_cached"),c(json!(0))),"/value")])]));
@@ -169,7 +177,7 @@ impl Lower<'_>{
   let packed=|seq:Value,i:Value,acc:Value|rec(vec![("sequence",seq),("index",i),("accumulator",acc)]);
   // The actual native map performs collection representation validation.
   // Never iterate over object keys or a string as if it were the source array.
-  let sequence=map(prior(labels.len(),0),"continuation_collection_identity",v("continuation_collection_identity"));
+  let actual_sequence=prior(labels.len(),0);let sequence=if self.resumable{let pattern=json!({"op":"match","value":actual_sequence.clone(),"pattern":{"$var":"continuation_original_collection","$type":"array"}});check(g(pattern,"/matched"),actual_sequence,"E_ORIGINAL_SOURCE_COLLECTION_TYPE")}else{map(actual_sequence,"continuation_collection_identity",v("continuation_collection_identity"))};
   let initial=if op=="fold"{prior(2,1)}else{c(json!([]))};
   self.put(initialize,next(cat(vec![tasks(),arr(vec![frame(loop_head,env(),packed(sequence,c(json!(0)),initial))])]),trim_tail(values(),labels.len(),"continuation_collection_init")))?;
   let seq=g(data(),"/sequence");let i=g(data(),"/index");let acc=g(data(),"/accumulator");
@@ -226,7 +234,7 @@ pub(super) fn compile(source:&Value,maximum:u64,cancel:&AtomicBool)->R<(Value,Va
  // The existing source is not rewritten or silently given a different scope.
  let source_text=source.to_string();if source_text.contains("\"continuation_frame\""){return Err("E_UNSUPPORTED: original source captures reserved continuation evaluator formal identity".into());}
  let mut prefix="native_source_continuation".to_owned();while source_text.contains(&prefix){prefix.push('_');}
- let mut lower=Lower{affected:affected.clone(),source:original,entries:BTreeMap::new(),instructions:vec![],origin:vec![],recursive_sites:0,cancel};
+ let mut lower=Lower{affected:affected.clone(),memoized:affected.clone(),resumable:false,instruction_limit:32768,atomic_regions:vec![],source:original,entries:BTreeMap::new(),instructions:vec![],origin:vec![],recursive_sites:0,cancel};
  for name in &affected{let id=lower.reserve(&format!("/functions/{}/body",escape(name)),"original-recursive-function-entry")?;lower.entries.insert(name.clone(),id);}
  for name in &affected{let entry=lower.entries[name];lower.compile_into(entry,&original[name]["body"],&format!("/functions/{}/body",escape(name)),0)?;}
  let root=lower.expr(&source["body"],"/body",0)?;
@@ -241,4 +249,51 @@ pub(super) fn compile(source:&Value,maximum:u64,cancel:&AtomicBool)->R<(Value,Va
  let complete=check(g(done,"/complete"),check(cmp("eq",len(result.clone()),c(json!(1))),check(cmp("eq",len(g(final_state,"/active")),c(json!(0))),at(result,c(json!(0))),"E_RECURSIVE_CONTINUATION_ACTIVE_FRAME"),"E_RECURSIVE_CONTINUATION_STACK_RESULT"),"E_RECURSIVE_CONTINUATION_WORK_EXHAUSTED");
  let candidate=program(bind(vec![("continuation_finished",outcome)],complete),&functions);analysis::pure_closed(&candidate)?;
  Ok((candidate,json!({"actualOriginalRecursiveCallComponents":cyclic,"actualOriginalAffectedCallableClosure":affected,"actualNativeInstructionCount":labels.len(),"actualRecursiveCallSites":lower.recursive_sites,"actualOriginalSourceContinuationInstructions":lower.origin,"maximumContinuationTransitions":maximum,"actualDynamicRecursiveResultDependentCallArguments":true,"actualDynamicRecursiveResultDependentBranchGuards":true,"actualDynamicRecursiveCollectionExtentAndCarriedAccumulation":true,"actualDynamicRecursiveIterateGuardAndTransition":true,"actualExplicitSourceContinuationStack":true,"actualScopedMemoizationIdentity":"original callable symbol plus exact original JSON argument tuple, cache restricted to one immutable original input","actualRecursiveCycleDetection":"active exact original call identity, never returned as normal output","actualNativeCallStackNoLongerCarriesOriginalRecursiveComponent":true,"completeOriginalSourceOperationCoverage":false,"actualDefinedAdmittedSourceDomainOnly":true})))
+}
+
+/// Generate a native executable continuation for an arbitrary owned strict
+/// source program. Unlike the historical recursion-only entry, interruption
+/// returns the actual live lexical stack and resumes without reexecuting
+/// completed instructions. A quantum is not a permanent computation limit.
+pub(super) fn compile_resumable(source:&Value,instruction_limit:usize,cancel:&AtomicBool)->R<(Value,Value)>{
+ analysis::pure_closed(source)?;if source["numericPolicy"]!="strict-reference-v1"||instruction_limit==0{return Err("E_SCOPE: original strict native computation and source compiler grant required".into());}
+ let source_pin=super::digest("control.target-source-program",source)?;let mut rewritten=source.clone();
+ // The original input remains immutable across every continuation step.
+ // Rebase actual analyzed input operations, never constant JSON examples.
+ let(nodes,_)=analysis::inspect_nodes(source,None)?;for node in nodes{if node.operation=="input"{let target=rewritten.pointer_mut(&node.path).ok_or("E_INTEGRITY: exact continuation input path")?;let path=target["path"].as_str().unwrap_or("");let rebased=format!("/originalInput{path}");target["path"]=json!(rebased);}}
+ let original=rewritten["functions"].as_object().ok_or("E_SOURCE: original native function inventory")?;
+ let graph=original.iter().map(|(name,f)|{let mut edges=BTreeSet::new();calls(&f["body"],&mut edges);(name.clone(),edges)}).collect::<BTreeMap<_,_>>();
+ let mut roots=BTreeSet::new();calls(&rewritten["body"],&mut roots);let reachable=reach(&roots,&graph);
+ let cyclic=reachable.iter().filter(|n|graph.get(*n).is_some_and(|e|reach(e,&graph).contains(*n))).cloned().collect::<BTreeSet<_>>();
+ let source_text=rewritten.to_string();if source_text.contains("\"continuation_frame\""){return Err("E_UNSUPPORTED: original source lexical identity collides with continuation formal".into());}
+ let mut prefix="native_source_resumable".to_owned();while source_text.contains(&prefix){prefix.push('_');}
+ let mut lower=Lower{affected:reachable.clone(),memoized:cyclic.clone(),resumable:true,instruction_limit,atomic_regions:vec![],source:original,entries:BTreeMap::new(),instructions:vec![],origin:vec![],recursive_sites:0,cancel};
+ for name in &reachable{let id=lower.reserve(&format!("/functions/{}/body",escape(name)),"original-resumable-function-entry")?;lower.entries.insert(name.clone(),id);}
+ for name in &reachable{let entry=lower.entries[name];lower.compile_into(entry,&original[name]["body"],&format!("/functions/{}/body",escape(name)),0)?;}
+ let root=lower.expr(&rewritten["body"],"/body",0)?;
+ // Some source operators are indivisible because they own lazy error or
+ // ordering semantics. Their original callable closures remain available;
+ // do not falsely claim cancellation inside such an atomic source boundary.
+ let mut functions=reachable.iter().map(|n|(n.clone(),original[n].clone())).collect::<Fns>();
+ let mut labels=vec![];for(i,body)in lower.instructions.into_iter().enumerate(){let body=body.ok_or("E_INTEGRITY: undefined original resumable instruction")?;let name=format!("{prefix}_{i}");labels.push((i,name.clone()));functions.insert(name,json!({"parameters":["continuation_frame","continuation_tasks","continuation_values","continuation_cache","continuation_active"],"body":body}));}
+ let dispatch_name=format!("{prefix}_dispatch");
+ functions.insert(dispatch_name.clone(),json!({"parameters":["continuation_frame","continuation_tasks","continuation_values","continuation_cache","continuation_active"],"body":dispatch(&labels,g(v("continuation_frame"),"/label"))}));
+ let architecture_pin=super::digest("control.source-resumable-continuation-architecture",&json!({"sourceProgramIdentity":source_pin,"rootLabel":root,"instructionFunctions":functions}))?;
+ let input=|path:&str|json!({"op":"input","path":path});let cursor=v("resumable_original_cursor");
+ let fresh=state(arr(vec![simple_frame(root,c(json!({}))) ]),c(json!([])),c(json!([])),c(json!([])));
+ let same_source=cmp("eq",g(cursor.clone(),"/sourceProgramIdentity"),c(json!(source_pin)));
+ let same_input=raw_eq(g(cursor.clone(),"/originalInput"),input("/originalInput"));let same_architecture=cmp("eq",g(cursor.clone(),"/continuationArchitectureIdentity"),c(json!(architecture_pin)));
+ let resumed=check(same_source,check(same_architecture,check(same_input,check(cmp("ge",g(cursor.clone(),"/totalTransitions"),c(json!(0))),g(cursor.clone(),"/machine"),"E_RESUMABLE_TRANSITION_COUNT"),"E_RESUMABLE_ORIGINAL_INPUT_CHANGED"),"E_RESUMABLE_CONTINUATION_ARCHITECTURE_CHANGED"),"E_RESUMABLE_ORIGINAL_SOURCE_CHANGED");
+ let is_initial=raw_eq(cursor.clone(),c(Value::Null));let initial=iff(is_initial.clone(),fresh,resumed);
+ let previous=iff(is_initial,c(json!(0)),g(cursor,"/totalTransitions"));
+ let machine=v("continuation_machine");let stack=g(machine.clone(),"/tasks");
+ let step=call(&dispatch_name,vec![last(stack.clone()),trim_tail(stack.clone(),1,"resumable_frame_pop"),g(machine.clone(),"/values"),g(machine.clone(),"/cache"),g(machine.clone(),"/active")]);
+ let outcome=json!({"op":"iterate","stateName":"continuation_machine","indexName":"continuation_machine_step","initial":initial,"maximum":check(cmp("gt",input("/stepBudget"),c(json!(0))),input("/stepBudget"),"E_RESUMABLE_POSITIVE_QUANTUM_REQUIRED"),"condition":cmp("gt",len(stack),c(json!(0))),"body":step});
+ let done=v("resumable_quantum_outcome");let final_state=g(done.clone(),"/state");let values=g(final_state.clone(),"/values");let total=int("add",previous,g(done.clone(),"/iterations"));
+ let completed=rec(vec![("state",c(json!("completed"))),("result",check(cmp("eq",len(values.clone()),c(json!(1))),check(cmp("eq",len(g(final_state.clone(),"/active")),c(json!(0))),at(values,c(json!(0))),"E_RESUMABLE_ACTIVE_FRAME"),"E_RESUMABLE_RESULT_STACK")),("cursor",c(Value::Null)),("transitions",g(done.clone(),"/iterations")),("totalTransitions",total.clone())]);
+ let checkpoint=rec(vec![("sourceProgramIdentity",c(json!(source_pin))),("continuationArchitectureIdentity",c(json!(architecture_pin))),("originalInput",input("/originalInput")),("machine",final_state),("totalTransitions",total.clone())]);
+ let suspended=rec(vec![("state",c(json!("suspended"))),("result",c(Value::Null)),("cursor",checkpoint),("transitions",g(done.clone(),"/iterations")),("totalTransitions",total)]);
+ let body=bind(vec![("resumable_original_cursor",input("/cursor")),("resumable_quantum_outcome",outcome)],iff(g(done,"/complete"),completed,suspended));
+ let candidate=program(body,&functions);analysis::pure_closed(&candidate)?;
+ Ok((candidate,json!({"actualOriginalSourceProgramIdentity":source_pin,"actualExactContinuationArchitectureIdentity":architecture_pin,"actualOriginalReachableCallables":reachable,"actualOriginalRecursiveCallComponents":cyclic,"actualOriginalSourceContinuationInstructions":lower.origin,"actualNativeInstructionCount":labels.len(),"actualOriginalSourceAtomicEvaluationBoundaries":lower.atomic_regions,"actualAllSourceInstructionBoundariesInterruptible":false,"actualResumableLexicalCallsAndCollectionState":true,"actualOriginalInputIdentityCheckedEachQuantum":true,"actualPermanentTotalTransitionLimit":false,"actualPriorRuntimeCursorProvenanceRequired":true,"actualCursorContentNotIndependentBehaviorProof":true,"actualOriginalRuntimeEquivalenceEstablished":false,"externalEffectsAuthorized":false})))
 }
