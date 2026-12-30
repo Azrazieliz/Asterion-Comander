@@ -10,6 +10,8 @@ use super::super::repository_probe_objective as meaning;
 #[path="repository_owned_call_route.rs"]mod owned_route;
 #[path="repository_documented_source_outcomes.rs"]mod declared_outcomes;
 #[path="repository_static_documentary_effects.rs"]mod static_effects;
+#[path="repository_static_return_boundary_repair.rs"]mod return_boundary;
+pub(in super::super) fn static_documentary_return_boundary_draft(snapshot:&Value,d:&source_port_inventory::Declaration,signature:&Value,rules:&[Value],cases:&[Value],memory:u64,c:&AtomicBool)->Result<Option<Value>,String>{return_boundary::draft(snapshot,d,signature,rules,cases,memory,c)}
 fn hash(s:&str)->String{asterion_store::persistence::hash(s.as_bytes())}
 #[derive(Clone,Debug)]struct Lex{start:usize,end:usize,text:String,string:bool}
 fn lex(source:&str)->Option<Vec<Lex>>{let mut chars=source.char_indices().peekable();let mut out=vec![];while let Some((a,c))=chars.next(){if c.is_whitespace(){continue;}if c=='/'&&chars.peek().is_some_and(|(_,d)|*d=='/'){while let Some((_,d))=chars.next(){if d=='\n'{break;}}continue;}if c=='/'&&chars.peek().is_some_and(|(_,d)|*d=='*'){chars.next();let mut closed=false;while let Some((_,d))=chars.next(){if d=='*'&&chars.peek().is_some_and(|(_,z)|*z=='/'){chars.next();closed=true;break;}}if !closed{return None;}continue;}
