@@ -237,7 +237,7 @@ pub fn acquire(model:&StructureModel,original:&str,contract:&Value,ontology:&Val
   let hierarchy=if records.is_empty()&&matches!(original_role.pos.as_str(),"n"|"v")&&!senses.is_empty()&&(original_role.role=="predicate"||!state.current.iter().any(|r|r["actualSourceRole"]=="predicate"&&r["uniqueOriginalSourceSense"]==true)){
    let pending=senses.keys().map(|id|ConceptPath{original_sense:id.clone(),current:id.clone(),edges:vec![]}).collect::<VecDeque<_>>();
    let visited=senses.keys().map(|id|(id.clone(),id.clone())).collect::<BTreeSet<_>>();
-   Some(Hierarchy{pending,visited,original_lemma_witnesses:senses})
+   Some(Hierarchy{pending,visited,original_lemma_witnesses:(*senses).clone()})
   }else{None};
   let extra=extent(&records)?.saturating_add(extent(&hierarchy)?).saturating_mul(8);let needed=extent(&state)?.saturating_mul(8).saturating_add(extra).saturating_add(active_bank_memory.saturating_mul(if model.language=="en"{1}else{2}));
   if needed>memory{blocked=json!({"kind":"memory","minimumMemoryBytes":needed,"originalOperationScopeRetained":true});break;}
