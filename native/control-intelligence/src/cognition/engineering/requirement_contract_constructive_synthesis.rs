@@ -127,6 +127,11 @@ fn verify(c:&Contract,catalog:&[Owned],core:&Value,checked:&Value,input:&Value,b
 /// The caller may combine its actual typed interface with other synthesized
 /// operations; original source guards remain part of the executable program.
 pub(super) struct ConstructiveOperation{pub input_shape:Value,pub output_shape:Value,pub checked:Value,pub evidence:Value,pub original_precondition:Value,pub original_postcondition:Value}
+/// Reuse the same constructive source solver and independently retained
+/// checked pre/postcondition path for owner-authored typed natural relations.
+pub(super) fn construct_typed_natural_operation(input:&Value,output:&Value,pre:&Value,post:&Value,b:&mut Budget,c:&AtomicBool)->Result<Option<(Value,Value)>,String>{let Some((core,derivation))=source_predicate_constructive_invention::construct(post,input,output,b,c)?else{return Ok(None);};let(checked,modules)=checked_program(&core,pre,post)?;Ok(Some((checked,json!({"actualOriginalNaturalTypedRelationConstructiveDerivation":derivation,"actualInventedOperationModuleBoundaries":modules,"actualOriginalPreconditionDigest":digest("control.source-contract-operation-pre",pre)?,"actualOriginalPostconditionDigest":digest("control.source-contract-operation-post",post)?,"actualProgramInvokedDuringConstruction":false,"actualOriginalBehaviorIndependentlyQualified":false}))))}
+pub(super) fn checked_natural_core(core:&Value,pre:&Value,post:&Value)->Result<(Value,Vec<String>),String>{checked_program(core,pre,post)}
+pub(super) fn natural_clause_parts(text:&str)->Option<(String,String,String)>{let c=clause(text)?;Some((c.before,c.outputs,c.conditions))}
 /// Resolve an original operation's interface before constructing any of its
 /// missing algorithms. A whole-project dependency planner consumes these
 /// exact source-derived roles; no candidate observation supplies its types.

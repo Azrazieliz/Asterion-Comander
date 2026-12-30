@@ -12,6 +12,68 @@ type R<T>=Result<T,String>;
 #[path="source_process_transfer.rs"] mod source_process_transfer;
 const KEY:&str="pendingAutonomousSourceGoal";
 fn sha(s:&str)->String{asterion_store::persistence::hash(s.as_bytes())}
+fn retain_pending_original_goal(s:&mut Interaction,mut body:Value){
+ if let Some(lease)=super::meaning_context::ephemeral_elysium_context(s).map(str::to_owned){
+  let prior=&s.discourse[KEY]["body"];let same=prior["originalSource"]==body["originalSource"]&&prior["originalObjectiveSha256"]==body["originalObjectiveSha256"];
+  let language=(if same{prior["actualOriginalObjectiveLanguage"].as_str().map(str::to_owned)}else{None}).or_else(||(body["originalSource"]==s.source).then(||s.language.clone()));
+  body["actualEphemeralPureGoalSourcePacketLease"]=json!(lease);body["actualVolatileOriginalGoalContextOnly"]=json!(true);
+  if let Some(language)=language{body["actualOriginalObjectiveLanguage"]=json!(language);}
+ }
+ if !s.discourse.is_object(){s.discourse=json!({});}s.discourse[KEY]=json!({"body":body,"digest":sha(&body.to_string())});
+}
+fn valid_pending_original_goal(r:&Value)->bool{let b=&r["body"];b.is_object()&&r["digest"].as_str()==Some(sha(&b.to_string()).as_str())&&b["originalObjective"].as_str().is_some_and(|text|b["originalObjectiveSha256"].as_str()==Some(sha(text).as_str()))&&b["historicalValuesRetained"]==false&&b["externalEffectsAuthorized"]==false}
+/// A volatile objective must never follow a retired lease into ordinary
+/// registered history. The same guard applies to the older exact command
+/// routes and the common multilingual contextual selector.
+fn pending_scope_current(s:&Interaction,b:&Value)->bool{
+ match super::meaning_context::ephemeral_elysium_context(s){
+  Some(lease)=>b["actualEphemeralPureGoalSourcePacketLease"]==lease&&b["actualVolatileOriginalGoalContextOnly"]==true&&b["originalSource"].as_str().is_some_and(|source|super::meaning_context::contextual_owner_source(s,source)&&!s.evidence.current_scope_revoked_roots().contains(source)),
+  None=>b["actualEphemeralPureGoalSourcePacketLease"].is_null()&&b["actualVolatileOriginalGoalContextOnly"]!=true,
+ }
+}
+fn current_original_read_seed(s:&Interaction,b:&Value)->Option<Value>{
+ let seed=b.get("actualOriginalAcceptedReadMeaning").filter(|v|v.is_object()&&compound::is_read_only(v))?;
+ let revoked=s.evidence.current_scope_revoked_roots();let mut active=s.evidence.roots().map(str::to_owned).collect::<BTreeSet<_>>();active.extend(super::meaning_context::roots(s));active.insert(s.source.clone());if let Some(source)=b["originalSource"].as_str(){active.insert(source.to_owned());}
+ // The old interpretation can guide the freshly validated computation
+ // only while all of its original operand pins remain current. Otherwise
+ // original text survives, but source-specific assumptions are not reused.
+ let dependencies=b["sourceDependencies"].as_array()?;if dependencies.iter().filter_map(Value::as_str).any(|root|revoked.contains(root)||!active.contains(root)){return None;}
+ Some(seed.clone())
+}
+/// A pending source-derived objective is an original conversational target
+/// even if its computation did not create a durable semantic task record.
+/// Only its source statement is projected: a previous plan/approval is not
+/// restored and a current owner continuation still needs exact selection.
+pub(super) fn live_pending_pure_goal_projection(s:&Interaction)->Option<Value>{
+ let lease=super::meaning_context::ephemeral_elysium_context(s)?;let r=&s.discourse[KEY];if !valid_pending_original_goal(r){return None;}let b=&r["body"];
+ if !pending_scope_current(s,b){return None;}
+ let source=b["originalSource"].as_str()?;let text=b["originalObjective"].as_str()?;if source==s.source||!super::meaning_context::contextual_owner_source(s,source)||s.evidence.current_scope_revoked_roots().contains(source){return None;}
+ let identity=digest("control.exact-live-pending-original-source-objective",&json!([source,b["originalObjectiveSha256"],lease])).ok()?;
+ Some(json!({"kind":"task","identity":identity,"originalSource":source,"originalText":text,"originalTextSha256":b["originalObjectiveSha256"],"originalSourceLanguage":b["actualOriginalObjectiveLanguage"],"actualOriginalProjectIdentity":super::meaning_context::project_identity(s),"actualLivePendingPureGoalLease":lease,"actualPendingPureGoalRecordDigest":r["digest"],"actualPendingPureGoalProjectionOnly":true,"actualCurrentPurpose":true,"actualVolatileSourceGoalProjectionOnly":true,"originalSourceObligationContract":b["originalObjectiveAnalysis"]["sourceObligationContract"],"sourceRoots":[source],"conditions":[],"worldFactsAsserted":false,"externalEffectsAuthorized":false}))
+}
+pub(super) fn live_explicit_pure_continuation(witness:&Value)->bool{
+ witness["operation"]=="continue"&&witness["actualPositiveMatrixOperation"]=="continue"&&witness["actualMatrixTokenScopeComplete"]==true&&witness["actualMatrixNegated"]!=true&&witness["actualMatrixNegationScopeUnresolved"]!=true&&witness["actualOriginalContextImperativeForce"]==true&&witness["actualOriginalContextQuestionForce"]!=true&&witness["actualImplicitFragmentOperationUnchosen"]!=true&&witness["actualMatrixOperationMeaningUnresolved"]!=true&&witness["conditional"].is_null()&&witness["acquiredOperationWitnesses"].as_array().is_some_and(|v|!v.is_empty())
+}
+/// Only a current explicitly expressed and uniquely selected continuation
+/// may resume the earlier same-lease objective. The shared planner still
+/// validates fresh inputs, semantic confirmation and purely native nodes;
+/// no action resolver, connector, project mutation or remote effect is added.
+pub(super) fn resume_selected_live_pure(s:&mut Interaction,target:&Value,witness:&Value,grant:&Value,c:&AtomicBool)->R<bool>{
+ if !s.meaning.is_null()||!s.objective_analysis_authorized||!live_explicit_pure_continuation(witness)||!s.integration_catalog.is_null(){return Ok(false);}
+ let Some(lease)=super::meaning_context::ephemeral_elysium_context(s).map(str::to_owned)else{return Ok(false);};let prior=s.discourse[KEY].clone();if !valid_pending_original_goal(&prior){return Ok(false);}let b=&prior["body"];
+ if target["actualPendingPureGoalProjectionOnly"]!=true||target["actualPendingPureGoalRecordDigest"]!=prior["digest"]||target["actualLivePendingPureGoalLease"]!=lease||b["actualEphemeralPureGoalSourcePacketLease"]!=lease||target["originalSource"]!=b["originalSource"]||target["originalText"]!=b["originalObjective"]||target["originalTextSha256"]!=b["originalObjectiveSha256"]||target["externalEffectsAuthorized"]!=false{return Ok(false);}
+ let objective=b["originalObjective"].as_str().ok_or("E_INTEGRITY: original selected pure objective")?.to_owned();let root=b["originalSource"].as_str().ok_or("E_INTEGRITY: original selected pure source")?.to_owned();
+ if root==s.source||!super::meaning_context::contextual_owner_source(s,&root)||s.evidence.current_scope_revoked_roots().contains(&root){return Ok(false);}
+ let original_analysis=b.get("originalObjectiveAnalysis").filter(|r|r.is_object());let prior_seed=current_original_read_seed(s,b);
+ if let Some(seed)=prior_seed{s.meaning=seed;}
+ // A continuation is not the exact semantic confirmation of an ambiguous
+ // proposed computation. Pass no confirmation; the existing planner may
+ // re-offer a focused review if current bindings or meaning still differ.
+ if !plan(s,&objective,&root,original_analysis,None,grant,c)?{s.meaning=Value::Null;return Ok(false);}
+ let receipt=json!({"actualOriginalPendingGoalSource":root,"actualOriginalPendingGoalIdentity":target["identity"],"actualOriginalPendingGoalTextSha256":b["originalObjectiveSha256"],"actualOriginalPendingGoalRecordDigest":prior["digest"],"actualCurrentOwnerContinuationSource":s.source,"actualCurrentOwnerContinuationTextSha256":sha(&s.text),"actualCurrentExactSourceOperationWitness":witness,"actualSameLiveSourcePacketLease":lease,"actualOriginalGoalResumedNotReplaced":true,"actualNewMeaningConfirmationNotInferred":true,"externalEffectsAuthorized":false});
+ s.meaning["actualNativeContextualPureGoalContinuation"]=receipt.clone();s.answers["actualNativeContextualPureGoalContinuation"]=receipt;Ok(true)
+}
+
 fn cue(text:&str)->bool{matches!(text.trim().trim_end_matches(['.','!','?']).to_ascii_lowercase().as_str(),
  "continue the objective"|"continue with the new sources"|"continue with the evidence"|"reassess the objective"|"complete the original objective"|"continue the project goal")}
 pub(super) fn roots(s:&Interaction)->impl Iterator<Item=&str>{
@@ -21,7 +83,16 @@ pub(super) fn roots(s:&Interaction)->impl Iterator<Item=&str>{
 /// Keep the same active objective after an unrelated source retraction.
 /// Any original owner source, current evidence or supporting acquired
 /// mechanism dependency being retired invalidates the search and review.
-pub(super) fn after_retraction(s:&Interaction,removed:&BTreeSet<String>)->Option<Value>{let record=&s.discourse[KEY];let b=&record["body"];if b.is_null()||record["digest"].as_str()!=Some(sha(&b.to_string()).as_str())||b["historicalValuesRetained"]!=false||b["externalEffectsAuthorized"]!=false{return None;}if roots(s).any(|root|removed.contains(root)){return None;}Some(record.clone())}
+pub(super) fn after_retraction(s:&Interaction,removed:&BTreeSet<String>)->Option<Value>{
+ let record=&s.discourse[KEY];let b=&record["body"];if !valid_pending_original_goal(record)||!pending_scope_current(s,b){return None;}if !roots(s).any(|root|removed.contains(root)){return Some(record.clone());}
+ let lease=super::meaning_context::ephemeral_elysium_context(s)?;let source=b["originalSource"].as_str()?;
+ if removed.contains(source)||b["actualEphemeralPureGoalSourcePacketLease"]!=lease||b["actualVolatileOriginalGoalContextOnly"]!=true||!super::meaning_context::contextual_owner_source(s,source){return None;}
+ // Keep only the original owner statement. Retired input values, old
+ // workflow/confirmation digests, search cursors and error assumptions
+ // cannot silently survive. A later exact continuation must derive anew.
+ let body=json!({"originalObjective":b["originalObjective"],"originalSource":source,"originalObjectiveSha256":b["originalObjectiveSha256"],"actualOriginalObjectiveLanguage":b["actualOriginalObjectiveLanguage"],"originalObjectiveAnalysis":Value::Null,"actualOriginalAcceptedReadMeaning":Value::Null,"sourceDependencies":[source],"actualEphemeralPureGoalSourcePacketLease":lease,"actualVolatileOriginalGoalContextOnly":true,"actualRetiredSourceSpecificPlanInvalidated":true,"actualSourceContinuationRequiresNewExactEvidence":true,"historicalValuesRetained":false,"externalEffectsAuthorized":false});
+ Some(json!({"body":body,"digest":sha(&body.to_string())}))
+}
 const PREPARATION:&str="ordinary-native-goal-search-preparation";
 pub(super) fn clear(s:&mut Interaction){if let Some(d)=s.discourse.as_object_mut(){d.remove(KEY);}super::objective_executive::retain_source_work(s,PREPARATION,None);source_process_transfer::clear(s);}
 pub(super) fn actual_original_observations(s:&Interaction)->R<(Value,Value)>{
@@ -200,7 +271,7 @@ fn plan(s:&mut Interaction,objective:&str,root:&str,analysis:Option<&Value>,conf
  if goal["body"]["status"]!="review-source-derived-workflow"&&process_study["state"]=="pending"{
     let mut roots=BTreeSet::<String>::from([root.to_owned()]);roots.extend(observations.as_array().into_iter().flatten().filter_map(|r|r["sourceId"].as_str()).map(str::to_owned));roots.extend(s.project_competence_catalog["capsulePins"].as_array().into_iter().flatten().flat_map(|p|p["sourceDependencies"].as_array().into_iter().flatten()).filter_map(Value::as_str).map(str::to_owned));
     let body=json!({"originalObjective":objective,"originalSource":root,"originalObjectiveSha256":sha(objective),"currentGoalDraftDigest":goal["digest"],"sourceDependencies":roots,"originalObjectiveAnalysis":analysis,"actualNativeSearchStillInProgress":true,"actualOriginalAcceptedReadMeaning":read_seed,"actualContinuationOwnerSource":s.source,"actualContinuationUtteranceSha256":sha(&s.text),"actualCurrentNativeSourceProcessTransferPending":true,"historicalValuesRetained":false,"externalEffectsAuthorized":false});
-    if !s.discourse.is_object(){s.discourse=json!({});}s.discourse[KEY]=json!({"body":body,"digest":sha(&body.to_string())});
+    retain_pending_original_goal(s,body);
     s.meaning=json!({"act":"source-grounded-objective-discovery","composition":"ordinary-source-goal-discovery/1","utteranceSource":s.source,"operandSources":roots,"originalGoalSource":root});
     s.answers=json!({"status":"ordinary-original-source-goal-search-suspended","actualNativeGoalPlan":discovery,"actualCurrentNativeSourceProcessTransferStudy":process_study,"actualObjectiveFulfillmentEstablished":false,"externalEffectsAuthorized":false});
     let blocker=&process_study["actualCurrentProcessResourceBlocker"];let memory_limited=blocker["kind"]=="memory";let current_memory=grant["memoryBytes"].as_u64().unwrap_or(64<<20);
@@ -213,7 +284,7 @@ fn plan(s:&mut Interaction,objective:&str,root:&str,analysis:Option<&Value>,conf
   let original_pins=observations.as_array().into_iter().flatten().chain(documents.as_array().into_iter().flatten()).map(|r|json!({"sourceId":r["sourceId"],"sourceSha256":r["sourceSha256"],"sourceScopeDigest":r["sourceScopeDigest"],"originalIndependentWitnessSha256s":r["originalIndependentWitnessSha256s"]})).collect::<Vec<_>>();
   let draft_body=json!({"schema":"asterion.control.goal-backward-workflow-draft/1","originalObjective":objective,"status":"workflow-architecture-search-incomplete","actualRenewableDependencySearchCursor":frontier,"missingEvidence":[],"externalEffectsAuthorized":false,"historicalValuesRetained":false});let active=json!({"body":draft_body,"digest":sha(&draft_body.to_string())});
   let body=json!({"originalObjective":objective,"originalSource":root,"originalObjectiveSha256":sha(objective),"currentGoalDraftDigest":goal["digest"],"selectedOriginalSourcePins":original_pins,"sourceDependencies":roots,"originalObjectiveAnalysis":analysis,"activeNativeDependencySearchDraft":active,"actualNativeSearchStillInProgress":true,"actualOriginalAcceptedReadMeaning":read_seed,"actualContinuationOwnerSource":s.source,"actualContinuationUtteranceSha256":sha(&s.text),"historicalValuesRetained":false,"externalEffectsAuthorized":false});
-  if !s.discourse.is_object(){s.discourse=json!({});}s.discourse[KEY]=json!({"body":body,"digest":sha(&body.to_string())});
+  retain_pending_original_goal(s,body);
   s.meaning=json!({"act":"source-grounded-objective-discovery","composition":"ordinary-source-goal-discovery/1","utteranceSource":s.source,"operandSources":roots,"originalGoalSource":root});
   s.answers=json!({"status":"ordinary-original-source-goal-search-suspended","actualNativeGoalPlan":discovery,"actualExactSourceSearchContinuationRetained":true,"actualObjectiveFulfillmentEstablished":false,"externalEffectsAuthorized":false});
   // This is the same already-authorized pure original objective and
@@ -242,7 +313,7 @@ fn plan(s:&mut Interaction,objective:&str,root:&str,analysis:Option<&Value>,conf
    let binding=project_binding(s,goal);let mut roots=scopes.as_array().into_iter().flatten().filter_map(|r|r["sourceId"].as_str()).map(str::to_owned).collect::<BTreeSet<_>>();
    roots.extend(binding["sourceDependencies"].as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_owned));
    let body=json!({"originalObjective":objective,"originalSource":root,"originalObjectiveSha256":sha(objective),"exactPureSourceCandidateDigest":goal["digest"],"exactPureProjectCapsulePins":binding["selectedProjectCapsulePins"],"selectedOriginalSourcePins":source_review_pins,"sourceDependencies":roots,"originalObjectiveAnalysis":analysis,"historicalValuesRetained":false,"externalEffectsAuthorized":false});
-   if !s.discourse.is_object(){s.discourse=json!({});}s.discourse[KEY]=json!({"body":body,"digest":sha(&body.to_string())});
+   retain_pending_original_goal(s,body);
    let role=goal["body"]["selectedGoal"]["outputPath"].as_str().unwrap_or("original result").rsplit('/').next().unwrap_or("original result").replace('~',"");
    s.meaning=json!({"act":"source-grounded-objective-discovery","composition":"ordinary-source-goal-meaning-review/1","utteranceSource":s.source,"operandSources":roots,"originalGoalSource":root});
    s.answers=json!({"status":"source-grounded-original-computation-confirmation-required","actualNativeGoalPlan":discovery,"actualOriginalAcceptedReadMeaning":read_seed,"projectCompetenceBinding":binding,"exactSourceCandidateDigest":goal["digest"],"currentSourceScopeValidated":true,"externalEffectsAuthorized":false});
@@ -296,15 +367,14 @@ fn plan(s:&mut Interaction,objective:&str,root:&str,analysis:Option<&Value>,conf
  roots.extend(project_binding(s,goal)["sourceDependencies"].as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_owned));
  let source_pins=observations.as_array().into_iter().flatten().map(|r|json!({"sourceId":r["sourceId"],"sourceSha256":r["sourceSha256"],"sourceScopeDigest":r["sourceScopeDigest"]}))
   .chain(documents.as_array().into_iter().flatten().map(|r|json!({"sourceId":r["sourceId"],"sourceSha256":r["sourceSha256"],"sourceScopeDigest":r["sourceScopeDigest"]}))).collect::<Vec<_>>();
- let b=json!({"originalObjective":objective,"originalSource":root,"originalObjectiveSha256":sha(objective),"currentGoalDraftDigest":goal["digest"],
+ let b=json!({"originalObjective":objective,"originalSource":root,"originalObjectiveSha256":sha(objective),"currentGoalDraftDigest":goal["digest"],"originalObjectiveAnalysis":analysis,"actualOriginalAcceptedReadMeaning":read_seed,
   "originalObjectiveObligationDigest":sha(&goal["body"]["sourceObligationContract"].to_string()),"currentDiscoveryDigest":next["digest"],
   "selectedOriginalSourcePins":source_pins,"sourceDependencies":roots,"priorActionProposalDigest":proposal["actionDigest"],
   "historicalValuesRetained":false,"externalEffectsAuthorized":false});
  let previous=&s.discourse[KEY]["body"];
  let same=previous["originalObjective"]==objective&&previous["currentGoalDraftDigest"]==goal["digest"]&&previous["priorActionProposalDigest"]==proposal["actionDigest"]&&
    previous["selectedOriginalSourcePins"]==json!(source_pins);
- if !s.discourse.is_object(){s.discourse=json!({});}
- s.discourse[KEY]=json!({"body":b,"digest":sha(&b.to_string())});
+ retain_pending_original_goal(s,b);
  let title=proposal["title"].as_str().unwrap_or("original source evidence review");
  let text=if same{format!("The original goal still needs {title}. No newly selected source or capability changed the plan, so I have not repeated its execution.")}else{format!("For the original objective, the next useful step is: {title}. I derived this from the currently available source and capability requirements. If you add the missing original evidence, say “continue the objective”; I will replan without reusing old values or permissions.")};
  s.meaning=json!({"act":"source-grounded-objective-discovery","composition":"ordinary-source-goal-discovery/1","utteranceSource":s.source,"operandSources":roots,"originalGoalSource":root});
@@ -317,7 +387,7 @@ fn plan(s:&mut Interaction,objective:&str,root:&str,analysis:Option<&Value>,conf
 pub(super) fn advance_search(s:&mut Interaction,grant:&Value,c:&AtomicBool)->R<()>{
  if c.load(Ordering::Acquire){return Err("E_CANCELLED: current original dependency search".into());}
  let record=s.discourse[KEY].clone();let b=&record["body"];
- if b["actualNativeSearchStillInProgress"]!=true||b["actualContinuationOwnerSource"]!=s.source||b["actualContinuationUtteranceSha256"]!=sha(&s.text)||b["historicalValuesRetained"]!=false||b["externalEffectsAuthorized"]!=false||record["digest"].as_str()!=Some(sha(&b.to_string()).as_str()){
+ if !pending_scope_current(s,b)||b["actualNativeSearchStillInProgress"]!=true||b["actualContinuationOwnerSource"]!=s.source||b["actualContinuationUtteranceSha256"]!=sha(&s.text)||b["historicalValuesRetained"]!=false||b["externalEffectsAuthorized"]!=false||record["digest"].as_str()!=Some(sha(&b.to_string()).as_str()){
     return Err("E_REVISION: original pure native dependency search continuation changed".into());
  }
  let objective=b["originalObjective"].as_str().ok_or("E_INTEGRITY: exact continued original objective")?;
@@ -352,7 +422,7 @@ fn recovery_scope_stamp(s:&Interaction)->R<Value>{
  Ok(json!({"currentOriginalSourcePins":sources,"currentSelectedSourceScopeDigest":sha(&scopes.to_string()),"currentNativeCapabilityPins":skill_pins,
   "hostCurrentProjectCapabilityPins":s.project_competence_catalog["capsulePins"],"historicalValuesRetained":false,"externalEffectsAuthorized":false}))
 }
-pub(super) fn remember_observed_outcome_error(s:&mut Interaction)->R<bool>{let witness=&s.answers["actualOrdinarySourceOutcomeWitness"];let e=&witness["originalEvidenceReceipt"];let original=&s.answers["valueFreeGoalProfileCandidate"]["body"];if witness["kind"]!="native-ordinary-source-procedure-observation"||e["actualContraryOriginalOutcomeEvidence"]!=true||e["actualComparisonUsesSeparateOriginalSourceOnly"]!=true{return Ok(false);}let objective=original["originalObjective"].as_str().ok_or("E_SCOPE: original observed failure objective")?;let root=original["originalSource"].as_str().ok_or("E_SCOPE: original observed failure source")?;let stamp=recovery_scope_stamp(s)?;let mut roots=witness["sourceDependencies"].as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_owned).collect::<BTreeSet<_>>();roots.insert(root.to_owned());let body=json!({"originalObjective":objective,"originalSource":root,"originalObjectiveSha256":sha(objective),"currentGoalDraftDigest":original["originalGoalDraftDigest"],"sourceDependencies":roots,"selectedOriginalSourcePins":stamp["currentOriginalSourcePins"],"originalObjectiveAnalysis":if s.objective_analysis["originalObjective"]==objective{s.objective_analysis.clone()}else{Value::Null},"actualPriorOrdinarySourceOutcomeErrorWitnessDigest":witness["witnessDigest"],"actualPriorObservedFailureBoundary":e["actualObservedFailureBoundary"],"historicalValuesRetained":false,"externalEffectsAuthorized":false});if !s.discourse.is_object(){s.discourse=json!({});}s.discourse[KEY]=json!({"body":body,"digest":sha(&body.to_string())});Ok(true)}
+pub(super) fn remember_observed_outcome_error(s:&mut Interaction)->R<bool>{let witness=&s.answers["actualOrdinarySourceOutcomeWitness"];let e=&witness["originalEvidenceReceipt"];let original=&s.answers["valueFreeGoalProfileCandidate"]["body"];if witness["kind"]!="native-ordinary-source-procedure-observation"||e["actualContraryOriginalOutcomeEvidence"]!=true||e["actualComparisonUsesSeparateOriginalSourceOnly"]!=true{return Ok(false);}let objective=original["originalObjective"].as_str().ok_or("E_SCOPE: original observed failure objective")?;let root=original["originalSource"].as_str().ok_or("E_SCOPE: original observed failure source")?;let stamp=recovery_scope_stamp(s)?;let mut roots=witness["sourceDependencies"].as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_owned).collect::<BTreeSet<_>>();roots.insert(root.to_owned());let body=json!({"originalObjective":objective,"originalSource":root,"originalObjectiveSha256":sha(objective),"currentGoalDraftDigest":original["originalGoalDraftDigest"],"sourceDependencies":roots,"selectedOriginalSourcePins":stamp["currentOriginalSourcePins"],"originalObjectiveAnalysis":if s.objective_analysis["originalObjective"]==objective{s.objective_analysis.clone()}else{Value::Null},"actualPriorOrdinarySourceOutcomeErrorWitnessDigest":witness["witnessDigest"],"actualPriorObservedFailureBoundary":e["actualObservedFailureBoundary"],"historicalValuesRetained":false,"externalEffectsAuthorized":false});retain_pending_original_goal(s,body);Ok(true)}
 pub(super) fn remember_actual_blocked_goal(s:&mut Interaction,actual:&Value)->R<()>{
  if actual["state"]!="blocked"||actual["externalEffectsAuthorized"]!=false||actual["actualNativeBlocker"]["executionEstablished"]!=false{return Err("E_EVIDENCE: actual blocked pure source goal required".into());}
  let profile=s.answers["valueFreeGoalProfileCandidate"].clone();let b=&profile["body"];
@@ -371,11 +441,11 @@ pub(super) fn remember_actual_blocked_goal(s:&mut Interaction,actual:&Value)->R<
   "actualBlockedRecovery":{"actualBlockedReceiptDigest":sha(&actual.to_string()),"actualBlockedNode":actual["node"],"actualFailedCapabilityDigest":actual["actualNativeBlocker"]["skillDigest"],
    "actualCompletedPrefixReceiptDigest":sha(&actual["completedReceipts"].to_string()),"originalUnchangedRecoveryScopeDigest":sha(&stamp.to_string()),"actualFailedExactClosureDigests":failed,"actualExactBlockedClosureAvailable":exact.is_some(),"sameFailedInputsMayNotBeReplayed":true},
   "historicalValuesRetained":false,"externalEffectsAuthorized":false});
- if !s.discourse.is_object(){s.discourse=json!({});}s.discourse[KEY]=json!({"body":body,"digest":sha(&body.to_string())});Ok(())
+ retain_pending_original_goal(s,body);Ok(())
 }
 pub(super) fn resume(s:&mut Interaction,grant:&Value,c:&AtomicBool)->R<bool>{
  if !(cue(&s.text)||confirmation(&s.text))||!s.objective_analysis_authorized||!s.meaning.is_null(){return Ok(false);}
- let prior=s.discourse[KEY].clone();let b=&prior["body"];if b.is_null(){return Ok(false);}
+ let prior=s.discourse[KEY].clone();let b=&prior["body"];if b.is_null()||!pending_scope_current(s,b){return Ok(false);}
  if prior["digest"].as_str()!=Some(sha(&b.to_string()).as_str())||b["originalObjectiveSha256"].as_str()!=Some(sha(b["originalObjective"].as_str().unwrap_or("")).as_str())||
    b["historicalValuesRetained"]!=false||b["externalEffectsAuthorized"]!=false{return Err("E_INTEGRITY: retained original source objective changed".into());}
  let objective=b["originalObjective"].as_str().ok_or("E_INTEGRITY: retained exact original objective")?.to_owned();

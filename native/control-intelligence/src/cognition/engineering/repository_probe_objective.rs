@@ -41,6 +41,13 @@ fn tokens(text:&str)->Vec<Token>{
  }
  out
 }
+/// Parse an actual original typed relation, preserving any symbolic operator
+/// tokens omitted by the ordinary documentary lexer. Parenthesized or
+/// unrecognized syntax is not silently discarded into a different relation.
+pub(super) fn typed_natural_constraint(text:&str,projection:&Value)->Option<Value>{
+ let raw=tokens(text);let mut words=vec![];let mut prior=0;let mut append=|gap:&str,start:usize,out:&mut Vec<Token>|->Option<()>{let trimmed=gap.trim();if trimmed.is_empty()||trimmed=="."{return Some(());}let terms:&[&str]=match trimmed{"+"=>&["plus"],"-"=>&["minus"],"*"=>&["times"],"/"=>&["divided","by"],"="|"=="=>&["equals"],"!="=>&["is","not","equal","to"],">"=>&["is","greater","than"],">="=>&["is","greater","than","or","equal","to"],"<"=>&["is","less","than"],"<="=>&["is","less","than","or","equal","to"],","=>&["and"],_=>return None};let a=start+gap.find(trimmed)?;for term in terms{out.push(Token{word:(*term).into(),start:a,end:a+trimmed.len(),quoted:None,structured_literal:None});}Some(())};
+ for mut token in raw{append(text.get(prior..token.start)?,prior,&mut words)?;prior=token.end;if token.word=="-"{token.word="minus".into();}words.push(token);}append(text.get(prior..)?,prior,&mut words)?;if words.is_empty(){return None;}structured_result::predicate(&words,projection,&Value::Null,0)
+}
 fn literal(t:&Token)->Option<Value>{if let Some(value)=&t.structured_literal{return Some(value.clone());}if let Some(value)=&t.quoted{return Some(json!(value));}match t.word.as_str(){"true"=>Some(json!(true)),"false"=>Some(json!(false)),"null"=>Some(Value::Null),"zero"=>Some(json!(0)),"one"=>Some(json!(1)),_=>t.word.parse::<i64>().ok().map(|n|json!(n))}}
 fn paths(shape:&Value,prefix:&mut Vec<String>,out:&mut Vec<(Vec<String>,Value)>){
  if shape["kind"]=="record"{if let Some(fields)=shape["fields"].as_object(){for(name,ty)in fields{prefix.push(name.clone());if ty["kind"]=="record"&&source_projection::record_field_optional(shape,name){out.push((prefix.clone(),ty.clone()));}paths(ty,prefix,out);prefix.pop();}}}
