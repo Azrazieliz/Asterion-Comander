@@ -12,6 +12,8 @@ pub(super) fn current_foreground_operational_context(s:&Interaction,grant:&Value
 #[path="source_native_objective_frontier.rs"] mod source_native_objective_frontier;
 #[path="source_native_observed_procedure_planning.rs"] mod source_native_observed_procedure_planning;
 #[path="source_native_goal_evidence_context.rs"] mod source_native_goal_evidence_context;
+pub(in crate::cognition::workspace) fn conditional_knowledge_applicability(reading:&Value,guards:&[Value],targets:&[Value],relations:&[Value])->Option<Value>{source_native_goal_evidence_context::conditional_knowledge_applicability(reading,guards,targets,relations)}
+pub(in crate::cognition::workspace) fn describe_conditional_applicability(v:&Value,language:&str)->Option<String>{source_native_goal_evidence_context::describe_conditional_applicability(v,language)}
 const FIELD:&str="nativeUnifiedPresenceContinuity";
 const SCHEMA:&str="asterion.control.native-unified-presence-continuity/1";
 fn stop(c:&AtomicBool)->Result<(),String>{if c.load(Ordering::Acquire){Err("E_CANCELLED: native presence continuity".into())}else{Ok(())}}

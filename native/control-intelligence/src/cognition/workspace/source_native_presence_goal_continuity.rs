@@ -125,7 +125,7 @@ pub(super) fn inventory(s:&Interaction,scene:&Value,live:&Live,docs:&Docs,wanted
  let mut result=SourceCandidates::new();let mut missing=BTreeSet::new();
  for sig in wanted{if let Some(rows)=cache.completed.get(sig){cache.complete_bucket_reuses+=1;result.insert(sig.clone(),rows.clone());}else{missing.insert(sig.clone());}}
  if missing.is_empty(){return Ok(InventoryRead{candidates:result,complete:true});}
- let key=hash(&missing);let previous=cache.partials.get(&key);
+ let key=hash(&json!(missing));let previous=cache.partials.get(&key);
  if let Some(old)=previous.filter(|p|p.attempted_grant>=*work){cache.partial_reuses+=1;merge_candidates(&mut result,&old.rows);return Ok(InventoryRead{candidates:result,complete:false});}
  if *work==0{return Ok(InventoryRead{candidates:result,complete:false});}
  // The active exact owner-attributed role receipt index is immutable

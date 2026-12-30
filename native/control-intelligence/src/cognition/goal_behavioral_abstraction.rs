@@ -379,7 +379,7 @@ pub(super) fn resume(q:&Value,mapping:&Value,corpus:&Value,fit:&Value,checkpoint
   s["pooledCandidate"]=json!({"anonymous":anonymous,"adaptedProgram":program});s["phase"]=json!("replay-current-fit");s["child"]=Value::Null;Ok(suspend(&s,plans.len(),Value::Null))
  },
  Some("replay-current-fit")=>{
-  let program=s["pooledCandidate"]["adaptedProgram"].clone();let replay=super::resume_whole_fit_replay(&mut s["wholeReplay"],&program,rows,&local_grant,c)?;
+  let program=s["pooledCandidate"]["adaptedProgram"].clone();let replay=super::resume_whole_fit_replay(&mut s["wholeReplay"],&program,rows,&local_grant,c,&BTreeSet::new())?;
   if replay["state"]=="suspended"{return Ok(suspend(&s,plans.len(),replay["blocker"].clone()));}
   if replay["state"]!="replayed"{s["searchFailed"]=json!(s["searchFailed"].as_u64().unwrap_or(0)+1);advance(&mut s);return Ok(suspend(&s,plans.len(),Value::Null));}
   let anonymous=&s["pooledCandidate"]["anonymous"];let mut roots=rows.iter().filter_map(|r|r["sourceRoot"].as_str()).map(str::to_owned).collect::<BTreeSet<_>>();

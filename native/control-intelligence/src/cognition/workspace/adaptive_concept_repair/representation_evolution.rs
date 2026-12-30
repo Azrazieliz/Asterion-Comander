@@ -3,7 +3,7 @@
 //! contexts discover new coordinates, a frozen candidate is judged on
 //! disjoint original scopes, and ordinary inference uses only an
 //! independently admitted representation on new source material.
-use super::{Interaction,Source,Step,hash,category,sealed};
+use super::{Interaction,Source,Step,hash,category,sealed,cell};
 use serde_json::{json,Value};
 use std::collections::{BTreeMap,BTreeSet};
 use std::sync::atomic::{AtomicBool,Ordering};

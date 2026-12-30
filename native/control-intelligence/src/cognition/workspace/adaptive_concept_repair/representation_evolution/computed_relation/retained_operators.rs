@@ -3,7 +3,7 @@
 //! typed, pure grammar production, not qualification of its new consumer.
 //! Each emitted relation retains only the *reachable* donor lineage.
 use super::{engineering,native_skill,hash,strings,spec_valid};
-use crate::cognition::goal_behavioral_abstraction;
+use crate::cognition::goal_competence_acquisition;
 use serde_json::{json,Value};
 use std::collections::{BTreeMap,BTreeSet};
 type R<T>=Result<T,String>;
@@ -29,7 +29,7 @@ pub(super) fn behavioral(catalog:&Value)->R<Vec<Value>>{
  let mut out=Vec::new();for cap in catalog.as_object().into_iter().flatten().map(|(_,v)|v){
   if native_skill::validate_capsule(cap).is_err(){continue;}
   for stage in cap["body"]["stages"].as_array().into_iter().flatten(){
-   let Some(m)=stage.get("actualQualifiedBehavioralOperatorManifest")else{continue;};if goal_behavioral_abstraction::validate_manifest(stage,m).is_err(){continue;}let b=&m["body"];
+   let Some(m)=stage.get("actualQualifiedBehavioralOperatorManifest")else{continue;};if goal_competence_acquisition::validate_behavioral_operator_manifest(stage,m).is_err(){continue;}let b=&m["body"];
    let Some(role)=stage["actualIndependentObservedInterfaceExpansion"]["body"]["actualOutputRecordRole"].as_str()else{continue;};let result=match stage["outputShape"]["fields"][role]["kind"].as_str(){Some("record")=>"object",Some("integer")=>"integer",Some("number")=>"number",Some("string")=>"string",Some("boolean")=>"boolean",Some("array")=>"array",Some("null")=>"null",_=>continue};
    let mut signature=BTreeMap::new();for r in b["actualCanonicalRoleContract"].as_array().into_iter().flatten(){if let(Some(k),Some(t))=(r["role"].as_str(),r["type"].as_str()){signature.insert(k.to_owned(),t.to_owned());}}
    let mut content=strings(&cap["body"]["originalSourceContentPins"]);let mut deps=strings(&cap["body"]["derivedSkillSources"]);deps.extend(cap["body"]["creationSource"].as_str().map(str::to_owned));deps.extend(stage["sourceRoot"].as_str().map(str::to_owned));for r in stage["originalEvidenceSources"].as_array().into_iter().flatten(){content.extend(r["sourceSha256"].as_str().map(str::to_owned));content.extend(strings(&r["originalIndependentWitnessSha256s"]));deps.extend(r["sourceId"].as_str().map(str::to_owned));}

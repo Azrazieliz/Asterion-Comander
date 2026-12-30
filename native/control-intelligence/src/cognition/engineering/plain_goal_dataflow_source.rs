@@ -4,6 +4,7 @@
 //! domain catalog or runtime interpreter for a fixed set of product types.
 use super::{digest,nonempty,natural_requirement_frames as frames,transfer_learning::Budget};
 use serde_json::{json,Value};use std::{collections::{BTreeMap,BTreeSet},sync::atomic::{AtomicBool,Ordering}};
+#[path="source_relation_comparison.rs"]mod relation_comparison;
 #[derive(Clone,Copy,Debug,PartialEq,Eq)]enum Kind{Text,Int,Number,Bool,NullableText,NullableInt,NullableNumber,NullableBool}
 #[derive(Clone,Debug)]enum Operand{Field(String),Literal(Value)}
 #[derive(Clone,Debug)]enum StageKind{Filter{field:String,cmp:String,value:Value,exclude:bool},Distinct{keys:Vec<String>},Sort{keys:Vec<String>,descending:bool},Derive{field:String,left:Operand,op:String,right:Operand},Group{keys:Vec<String>,aggregates:Vec<Aggregate>},Limit{count:usize},Project{fields:Vec<String>},Join{right:String,left_key:String,right_key:String,left:bool}}
@@ -153,6 +154,8 @@ fn independent(q:&Value,objective:&str,sources:&BTreeMap<String,Source>,initial:
  Ok(json!({"state":if all{"native-original-independent-dataflow-model-cases-matched"}else{"native-original-independent-dataflow-model-cases-contradicted"},"actualIndependentNativeDataflowEvaluation":true,"originalEvidenceSourceSha256":hash,"cases":results,"actualGeneratedSourceRuntimeQualified":false}))}
 pub(super) fn run(q:&Value,objective:&str,obligations:&Value,b:&mut Budget,c:&AtomicBool)->Result<Option<Value>,String>{
  if q["snapshot"]["files"].as_array().is_some_and(|x|!x.is_empty()){return Ok(None);}
+ // The common source-role architecture admits an actual typed multi-population relation before attempting to interpret it as a single-source pipeline.
+ if let Some(candidate)=relation_comparison::project(q,objective,obligations,b,c)?{return Ok(Some(candidate));}
  let (sources,initial,output,stages,requirements,unresolved)=match plan(q,objective,obligations){Ok(Some(v))=>v,Ok(None)=>return Ok(None),Err(e)if e.starts_with("E_RESOURCE")||e.starts_with("E_CANCELLED")=>return Err(e),Err(e)=>return Ok(Some(json!({"schema":"asterion.control.plain-original-dataflow-source-project/1","state":"native-original-dataflow-architecture-unresolved","sourceRoot":nonempty(q,"sourceRoot")?,"originalObjective":objective,"originalObligationContract":obligations,"originalRequirementUnresolved":e,"actualWholeOriginalObjectiveFulfillmentEstablished":false,"productionActivationAuthorized":false,"externalEffectsAuthorized":false,"publicationAuthorized":false})))};
  let terms=super::repository_autodiscovery::words(objective);if q["targetLanguage"].as_str().is_some_and(|x|x!="python")||terms.iter().any(|w|matches!(w.as_str(),"android"|"ios"|"rust"|"kotlin"|"java"|"javascript"|"typescript"|"golang")){return Ok(Some(json!({"schema":"asterion.control.plain-original-dataflow-source-project/1","state":"native-original-dataflow-platform-source-backend-unresolved","sourceRoot":nonempty(q,"sourceRoot")?,"originalObjective":objective,"originalObligationContract":obligations,"originalTypedDataflowStages":stages.iter().map(stage_json).collect::<Vec<_>>(),"productionActivationAuthorized":false,"externalEffectsAuthorized":false,"publicationAuthorized":false})));}
  let files=generate(&sources,&initial,&output,&stages,&requirements,&unresolved)?;let memory=q["grant"]["memoryBytes"].as_u64().unwrap_or(192<<20);

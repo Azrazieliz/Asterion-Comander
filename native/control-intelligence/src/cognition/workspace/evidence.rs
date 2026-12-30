@@ -673,7 +673,7 @@ impl Evidence{
         if self.source_packet_generation.is_some()&&!self.source_packet_generation_current(){return None;}
         let lease=self.source_packet_lease().zip(self.source_packet_generation());
         let mut hashes=BTreeSet::new();
-        for source in &self.sources{
+        for source in self.sources.iter(){
             if lease.is_some_and(|(scope,generation)|!source_packet_cache::source_allowed(scope,generation,&source.source_root)){return None;}
             // Reviewed Work is acquired computational evidence, not a
             // fresh original source merely because a candidate projection
@@ -938,7 +938,7 @@ impl Evidence{
         let matched_baseline=asterion_store::persistence::hash(b"\n[owner-language]\n");
         let hex=|v:&Value|v.as_str().is_some_and(|s|s.len()==64&&s.bytes().all(|b|b.is_ascii_hexdigit()));
         let mut out=vec![];
-        for source in &self.sources{
+        for source in self.sources.iter(){
             if source.kind!="typed-observation"||!source.source_root.starts_with("reviewed-work:")||!source.text.contains("asterion.control.reviewed-native-role-context/1"){continue;}
             if self.source_packet_lease().zip(self.source_packet_generation()).is_some_and(|(lease,g)|!source_packet_cache::source_allowed(lease,g,&source.source_root)){continue;}
             let Ok(row)=serde_json::from_str::<Value>(&source.text)else{continue;};let prior=&row["actualCurrentQualifiedNativeRoleProjection"];

@@ -29,6 +29,7 @@ pub(in crate::cognition) fn native_context_coordinate_spec(rows:&[&Value],base:&
 #[path="goal_inverse_lift.rs"] mod inverse_lift;
 #[path="goal_higher_order_lift.rs"] mod higher_order_lift;
 #[path="goal_behavioral_abstraction.rs"] mod behavioral_abstraction;
+pub(super) fn validate_behavioral_operator_manifest(stage:&Value,manifest:&Value)->R<()>{behavioral_abstraction::validate_manifest(stage,manifest)}
 #[path="goal_relation_algebra_lift.rs"] mod relation_algebra;
 pub(in crate::cognition) fn compile_current_relational_recurrence(rule:&super::semantic::Rule,enumerate:bool)->R<(Value,Value)>{
  relational_donors::compile_current_relational_recurrence(rule,enumerate)
@@ -518,11 +519,11 @@ fn corpus(q:&Value,mapping:&Value,discovered:&[Value],c:&AtomicBool,variants:boo
         }else if corpus.len()<48&&corpus.iter().filter(|r:&&Value|r["actualFrozenWholeGraphDonor"].is_object()).count()<8{let donors=graph_operator::donors(name,skill,mapping)?;let available=8usize.saturating_sub(corpus.iter().filter(|r|r["actualFrozenWholeGraphDonor"].is_object()).count());corpus.extend(donors.into_iter().take(available));}
         for stage in skill["body"]["stages"].as_array().into_iter().flatten(){
             let mut lineage=predecessor_roots.clone();
-            if let Some(root)=stage["sourceRoot"].as_str(){lineage.insert(root);}
-            if let Some(root)=skill["body"]["creationSource"].as_str(){lineage.insert(root);}
-            for root in skill["body"]["derivedSkillSources"].as_array().into_iter().flatten().filter_map(Value::as_str){lineage.insert(root);}
+            if let Some(root)=stage["sourceRoot"].as_str(){lineage.insert(root.to_owned());}
+            if let Some(root)=skill["body"]["creationSource"].as_str(){lineage.insert(root.to_owned());}
+            for root in skill["body"]["derivedSkillSources"].as_array().into_iter().flatten().filter_map(Value::as_str){lineage.insert(root.to_owned());}
             let support=stage["originalEvidenceSources"].as_array().cloned().unwrap_or_default();
-            lineage.extend(support.iter().filter_map(|r|r["sourceId"].as_str()));
+            lineage.extend(support.iter().filter_map(|r|r["sourceId"].as_str().map(str::to_owned)));
             let mut content=support.iter().flat_map(witness_pins).collect::<BTreeSet<_>>();content.extend(skill["body"]["originalSourceContentPins"].as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_owned));
             let (retained_abstraction,transfer_provenance)=program_abstraction::active_retained_manifest(stage);
             let mut retained_row=json!({"sourceRoot":format!("acquired-skill:{}:{}:{}",name,skill["digest"],stage["id"]),
@@ -1694,7 +1695,7 @@ pub(super) fn acquire(q:&Value,c:&AtomicBool)->R<Value>{
             let primary=v["actualFrozenFitPortfolioPrimary"].clone();let alternative=v["actualFrozenFitPortfolioAlternative"].clone();let first=v["actualFrozenFitPortfolioPrimaryAssessment"].clone();
             if actual["state"]!="evaluated"||first["state"]!="evaluated"||actual["programDigest"]!=alternative["programDigest"]||first["programDigest"]!=primary["programDigest"]||first["evidenceDigest"]!=actual["evidenceDigest"]||program_abstraction::mechanism_graph_identity(&primary["program"])==program_abstraction::mechanism_graph_identity(&alternative["program"]){return Err("E_INTEGRITY: frozen independent original mechanism portfolio changed".into());}
             if actual["passed"]==true{
-                let proof=callable_abstraction::observe(&v["actualFrozenAlternateOpenCallablePolicy"],&v["actualAlternateCallableWholeFitObservation"],&actual,&alternate)?;
+                let proof=callable_abstraction::observe(&v["actualFrozenAlternateOpenCallablePolicy"],&v["actualAlternateCallableWholeFitObservation"],&actual,&alternative)?;
                 if proof.is_object()&&proof["body"]["actualAllSelectedCallablesHaveNovelIndependentMappedInputs"]!=true{return Ok(json!({"state":"competence-actual-interface-independent-evidence-unresolved","actualProtectedAlternateOpenCallableInputStudy":proof,"actualIndependentAlternateWholeOutcomePassed":true,"freshIndependentAssessmentSourceRequired":true,"heldIdentityUsedToSelectAlternativeMechanism":false,"activationAuthorized":false,"externalEffectsAuthorized":false}));}
                 v["actualProtectedAlternateOpenCallableInputStudy"]=proof;
             }
