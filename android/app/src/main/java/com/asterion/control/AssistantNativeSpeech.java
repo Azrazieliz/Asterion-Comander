@@ -7,7 +7,7 @@ final class AssistantNativeSpeech {
     private AssistantNativeSpeech(){}
     static String language(JSONObject result,String delivered){
         if(result==null||delivered==null||!"asterion.control.interaction-result/1".equals(result.optString("schema"))||
-                !settledUseful(result)||!delivered.equals(result.optString("answer","")))return "";
+                !settledCommunicative(result)||!delivered.equals(result.optString("answer","")))return "";
         String candidate=result.optString("responseLanguage","");
         JSONObject answers=result.optJSONObject("answers");
         if(answers!=null&&"conversation-sequence-complete".equals(answers.optString("status"))){
@@ -20,7 +20,7 @@ final class AssistantNativeSpeech {
         try{return VoiceReplyPolicy.canonicalLocale(candidate);}catch(IllegalArgumentException invalid){return "";}
     }
     static String expression(JSONObject result,String exactSpokenText){
-        if(result==null||exactSpokenText==null||!"asterion.control.interaction-result/1".equals(result.optString("schema"))||!settledUseful(result))return null;
+        if(result==null||exactSpokenText==null||!"asterion.control.interaction-result/1".equals(result.optString("schema"))||!settledCommunicative(result))return null;
         JSONObject v=result.optJSONObject("nativeSpeechExpression");
         if(v==null||!"asterion.control.native-semantic-speech-expression/1".equals(v.optString("schema"))||!sha256(result.optString("answer","")).equals(v.optString("actualOriginalAnswerSha256"))||!sha256(exactSpokenText).equals(v.optString("actualSpeakableTextSha256"))||!Boolean.TRUE.equals(v.opt("sourceTextUnchangedForExpression")))return null;
         String encoded=result.optString("nativeSpeechExpressionEncoded","");if(!encoded.isBlank()&&!"null".equals(encoded)){
@@ -34,10 +34,16 @@ final class AssistantNativeSpeech {
         for(int i=0;rows!=null&&i<rows.length();i++){JSONObject row=rows.optJSONObject(i);if(row!=null&&row.optBoolean("complete")&&row.optInt("actualDistinctConditionalMeanings",0)>0)return true;}
         return false;
     }
-    private static boolean settledUseful(JSONObject result){
+    private static boolean settledCommunicative(JSONObject result){
         ControlObjectiveOutcome.View proof=ControlObjectiveOutcome.inspect(result);
         if(!proof.present())return "answered".equals(result.optString("state"));
-        return proof.valid()&&proof.meaningful()&&!proof.suspended()&&!proof.awaitingAction()&&!"deleted".equals(proof.processing())&&!"suspended".equals(result.optString("state"));
+        // The exact native receipt may communicate a clarification or an
+        // incomplete interpretation with no proved objective result. Its
+        // verified language and expression remain usable for conversation,
+        // without changing objective success or effect authorization.
+        boolean communicative=proof.meaningful()||"partial".equals(proof.answerState())&&"none".equals(proof.effect());
+        return proof.valid()&&communicative&&!proof.suspended()&&!proof.awaitingAction()&&!"deleted".equals(proof.processing())&&
+            !"suspended".equals(result.optString("state"))&&!result.optString("answer","").isBlank();
     }
     static String expressionForText(String exact,String spoken){
         if(exact==null||exact.isBlank()||spoken==null)return null;

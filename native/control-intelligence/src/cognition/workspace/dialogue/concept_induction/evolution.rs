@@ -54,7 +54,7 @@ fn gaps(s:&Interaction)->Result<BTreeMap<String,Gap>,String>{
   let key=digest("control.native-source-concept-evolution-target",&json!([scope,gap.class]))?;result.insert(key,gap);
  }Ok(result)
 }
-fn canonical(s:&Interaction)->Result<BTreeMap<String,BTreeSet<String>>,String>{
+pub(super) fn canonical(s:&Interaction)->Result<BTreeMap<String,BTreeSet<String>>,String>{
  let mut out=BTreeMap::<String,BTreeSet<String>>::new();let live=s.evidence.roots().collect::<BTreeSet<_>>();
  if let Some(graph)=super::super::super::meaning_context::retained(s)?{
   for pin in graph.sources.values(){
@@ -236,7 +236,7 @@ pub(super) fn observe(s:&mut Interaction,budget:u64,c:&AtomicBool)->Result<(),St
   // evidence. A one-sided waiting cohort can acquire its counterpart
   // later without contaminating its still-unopened held partition.
   if result.receipt["actualNativeResourceBlocker"]["actualNoChallengerFittingAttempted"]!=true&&
-     matches!(result.receipt["actualCurrentNativeEvolutionStage"].as_str(),Some("search"|"assessment"|"relational"|"done")){
+     matches!(result.receipt["actualCurrentNativeEvolutionStage"].as_str(),Some("search"|"assessment"|"relational"|"alternative-definitions"|"done")){
    job.active_roots.extend(strings(&result.receipt["actualFitSourceRoots"]));job.active_roots.extend(strings(&result.receipt["actualNewHeldSourceRoots"]));
    for root in &job.active_roots{if let Some(pins)=frozen.source_content.get(root){job.active_content.extend(pins.iter().cloned());}}
   }

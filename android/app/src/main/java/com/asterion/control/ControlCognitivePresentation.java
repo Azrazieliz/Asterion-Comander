@@ -304,6 +304,12 @@ int shown=0;
             return stopped&&!"cancelled".equals(state)?new Reply("Reply stopped.","cancelled"):this;
         }
         boolean meaningful(){return outcome!=null&&outcome.present()?outcome.speakUseful():"completed".equals(state)&&!text.isBlank();}
+        boolean communicative(){
+            if("cancelled".equals(state)||exactActionProposal||text.isBlank())return false;
+            if(outcome==null||!outcome.present())return meaningful();
+            return outcome.valid()&&!outcome.suspended()&&!outcome.awaitingAction()&&!"deleted".equals(outcome.processing())&&
+                (outcome.meaningful()||"partial".equals(outcome.answerState())&&"none".equals(outcome.effect()));
+        }
         boolean objectiveComplete(){return outcome!=null&&outcome.present()?outcome.valid()&&outcome.objectiveComplete():"completed".equals(state);}
         boolean partial(){return outcome!=null&&outcome.partiallyAnswered();}
         String completionLabel(){return outcome==null?"":outcome.label();}

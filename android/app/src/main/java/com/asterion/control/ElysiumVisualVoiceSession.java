@@ -214,13 +214,20 @@ final class ElysiumVisualVoiceSession implements AutoCloseable {
                         answer=actual!=null&&!actual.nativePreview().isBlank()?actual.nativePreview():shown.meaningful()?shown.text():null;
                     }else{
                         if(shown.exactActionProposal())answer="That requires a separate authorized review outside this foreground conversation.";
-                        else answer=NativeReadbackText.prose(shown.text());
+                        else{
+                            String exactNative=result.optString("answer","");
+                            // Keep UI qualification in the visible state, not
+                            // injected into the source-native spoken sentence.
+                            // The common typed outcome still controls whether
+                            // this was a completed objective.
+                            answer=NativeReadbackText.prose(shown.communicative()&&!exactNative.isBlank()?exactNative:shown.text());
+                        }
                         // A qualified unresolved source-role question is an
                         // actual conversation turn, never objective success.
                         // Preserve the complete exact native alternatives.
                         frontier=shown.exactActionProposal()?null:ElysiumScreenUnderstanding.semanticFrontierPrompt(result);
                         if(frontier!=null)answer=frontier.optString("exactPrompt");
-                        if((shown.meaningful()||frontier!=null)&&!shown.exactActionProposal()){
+                        if((shown.communicative()||frontier!=null)&&!shown.exactActionProposal()){
                             nativeLocale=AssistantNativeSpeech.language(result,result.optString("answer",""));
                             expression=AssistantNativeSpeech.expression(result,answer);presencePlan=ControlAffect.nativePresencePlan(result);JSONObject nativeProgressive=result.optJSONObject("nativeProgressiveSpeechDelivery");if(nativeProgressive!=null&&"asterion.control.native-progressive-proof-speech-final/1".equals(nativeProgressive.optString("schema")))progressiveFinal=nativeProgressive.toString();
                             JSONObject nativeAnswers=result.optJSONObject("answers");

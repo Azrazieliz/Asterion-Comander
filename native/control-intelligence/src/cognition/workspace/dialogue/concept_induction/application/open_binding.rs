@@ -23,37 +23,37 @@ pub(super) fn independent_proofs(proof:&Value,prior:&BTreeSet<&str>)->Vec<Value>
  proof["positive"].as_array().into_iter().flatten().filter(|row|row["sources"].as_array().is_some_and(|roots|!roots.is_empty()&&roots.iter().all(|v|v.as_str().is_some_and(|root|!prior.contains(root))))).cloned().collect()
 }
 fn hypothesis_bindings(s:&Interaction,r:&Value,h:&Value,class_identity:&Value,original:&Atom,b:&mut Budget,c:&AtomicBool)->Result<Vec<Candidate>,String>{
- let features=decode::<Vec<Atom>>(&h["hypothesizedDefinition"]["premises"],"qualified original structural concept features")?;
+ let formula=alternative_definition::clauses(h)?;let features=&formula[0];
  let mut possible:Option<BTreeSet<String>>=None;
  let original_entity=&original.arguments[0];if let Some(name)=original_entity.as_str(){possible=Some(BTreeSet::from([name.to_owned()]));}
  // Each frozen definition contains a reusable entity role. Discover
  // actual grounded candidates through its existing predicate index, not
  // a pre-enumerated entity dictionary or a product-specific inventory.
- if possible.is_none(){for feature in &features{if c.load(Ordering::Acquire){return Err("E_CANCELLED: acquired concept binding search".into());}
+ if possible.is_none(){let mut union=BTreeSet::new();for clause in &formula{let mut clause_candidates:Option<BTreeSet<String>>=None;for feature in clause{if c.load(Ordering::Acquire){return Err("E_CANCELLED: acquired concept binding search".into());}
    if !feature.arguments.iter().any(|term|semantic::variables(term).contains("entity")){continue;}
    let observed=query(s,feature,b)?;if observed["closureComplete"]!=true{return Ok(vec![]);}
    let names=observed["positive"].as_array().into_iter().flatten().filter_map(|row|row["bindings"]["entity"].as_str()).map(str::to_owned).collect::<BTreeSet<_>>();
-   if let Some(old)=possible.as_mut(){old.retain(|name|names.contains(name));}else{possible=Some(names);}
-   if possible.as_ref().is_some_and(BTreeSet::is_empty){return Ok(vec![]);}
- }}
+   if let Some(old)=clause_candidates.as_mut(){old.retain(|name|names.contains(name));}else{clause_candidates=Some(names);}
+   if clause_candidates.as_ref().is_some_and(BTreeSet::is_empty){break;}
+ }if let Some(clause_candidates)=clause_candidates{union.extend(clause_candidates);}}possible=Some(union);}
  let Some(possible)=possible else{return Ok(vec![]);};let prior_sources=original_roots(h);let mut out=vec![];
  for name in possible{if c.load(Ordering::Acquire){return Err("E_CANCELLED: acquired concept binding search".into());}
   let class_atom=Atom{predicate:original.predicate.clone(),arguments:vec![json!(name),original.arguments[1].clone()],negative:false};
   let direct=query(s,&class_atom,b)?;if direct["status"]!="unknown"||direct["closureComplete"]!=true{continue;}
   let bindings=Bindings::from([("entity".into(),json!(name))]);
   let mut witnessed=vec![];let mut all=true;let mut independent=true;
-  if relational_features::generalized(&features){
-   let (bound,used)=relational_features::current_positive(s,&features,&name,&prior_sources,false,b.maximum.saturating_sub(b.work),b.memory.saturating_sub(b.extent),c)?;
+  if alternative_definition::disjunctive(h){let Some(result)=formula_current(s,&formula,&name,&prior_sources,false,b.maximum.saturating_sub(b.work),b.memory.saturating_sub(b.extent),c)?else{return Err("E_RESOURCE: heterogeneous acquired concept binding proof".into());};b.take(result.work)?;all=result.matched;independent=result.fresh;witnessed=result.proofs;}else if relational_features::generalized(features){
+   let (bound,used)=relational_features::current_positive(s,features,&name,&prior_sources,false,b.maximum.saturating_sub(b.work),b.memory.saturating_sub(b.extent),c)?;
    b.take(used)?;all=bound.is_some();
    if let Some(rows)=bound{independent=rows.iter().all(|v|v["actualIndependentCurrentFeatureWitnesses"].as_array().is_some_and(|p|!p.is_empty()));witnessed=rows;}
-  }else{for feature in &features{let atom=semantic::substitute_atom(feature,&bindings)?;if atom.validate(true).is_err(){all=false;break;}
+  }else{for feature in features{let atom=semantic::substitute_atom(feature,&bindings)?;if atom.validate(true).is_err(){all=false;break;}
    let proof=query(s,&atom,b)?;if proof["status"]!="supported"||proof["closureComplete"]!=true{all=false;break;}
    let fresh=independent_proofs(&proof,&prior_sources);independent&=!fresh.is_empty();
    witnessed.push(json!({"actualGroundFeature":atom,"actualCurrentProof":proof,"actualIndependentCurrentFeatureWitnesses":fresh}));
   }}
-  if !all||witnessed.len()!=features.len()||features.is_empty(){continue;}
+  if !all||(!alternative_definition::disjunctive(h)&&witnessed.len()!=features.len())||features.is_empty(){continue;}
   let prior_entity=r["actualSourceConnectedPartition"].as_array().into_iter().flatten().flat_map(|group|group["actualOriginalEntityLabels"].as_array().into_iter().flatten()).any(|entity|entity.as_str()==Some(name.as_str()));
-  let row=json!({"actualGroundConditionalClass":class_atom,"actualOriginalQueryClass":original,"actualSourceConceptRecord":r["conceptSource"],"actualFrozenFitOnlyDefinitionDigest":h["actualFrozenFitOnlyDefinitionDigest"],"actualExactCurrentCrossLanguageClassIdentity":class_identity,"actualOriginalDefinitionDependencies":[h["fitSourceRoots"],h["heldoutSourceRoots"]],"actualCurrentGroundFeatureProofs":witnessed,"actualCurrentConditionalMembershipPredicted":true,"actualCurrentFeatureEvidenceDisjointFromFrozenFitAndHeldout":independent,"actualEntityAbsentFromFrozenFitAndHeldout":!prior_entity,"actualFreshSourceQualifiedMechanismApplication":independent&&!prior_entity,"actualIndependentCurrentMembershipOutcomeObserved":false,"actualDirectCurrentClassProof":direct,"membershipFactEstablished":false,"transferSuccessIndependentlyEstablished":false});
+  let row=json!({"actualGroundConditionalClass":class_atom,"actualOriginalQueryClass":original,"actualSourceConceptRecord":r["conceptSource"],"actualFrozenFitOnlyDefinitionDigest":h["actualFrozenFitOnlyDefinitionDigest"],"actualExactCurrentCrossLanguageClassIdentity":class_identity,"actualOriginalDefinitionDependencies":[h["fitSourceRoots"],h["heldoutSourceRoots"]],"actualCurrentGroundFeatureProofs":witnessed,"actualAlternativeDefinitionOperator":h["hypothesizedDefinition"]["operator"],"actualCurrentConditionalMembershipPredicted":true,"actualCurrentFeatureEvidenceDisjointFromFrozenFitAndHeldout":independent,"actualEntityAbsentFromFrozenFitAndHeldout":!prior_entity,"actualFreshSourceQualifiedMechanismApplication":independent&&!prior_entity,"actualIndependentCurrentMembershipOutcomeObserved":false,"actualDirectCurrentClassProof":direct,"membershipFactEstablished":false,"transferSuccessIndependentlyEstablished":false});
   b.retain(&row)?;out.push(Candidate{atom:class_atom,evidence:row,learned:true});
  }Ok(out)
 }
@@ -71,7 +71,7 @@ fn candidates(s:&Interaction,original:&Atom,grant:&Value,b:&mut Budget,c:&Atomic
  let mut learned=BTreeMap::<String,Candidate>::new();let mut frozen=BTreeSet::new();
  for(r,identity)in records{for h in r["hypotheses"].as_array().into_iter().flatten().filter(|h|qualified(h)){if c.load(Ordering::Acquire){return Err("E_CANCELLED: acquired concept definition search".into());}
   b.take(h["actualOriginalSourceWitnessPins"].as_object().map_or(1,|v|v.len()as u64).max(1))?;
-  if !source_digest_valid(h,r,live)?||!frozen.insert(h["actualFrozenFitOnlyDefinitionDigest"].to_string()){continue;}
+  if !source_digest_valid(s,h,r,live)?||!frozen.insert(h["actualFrozenFitOnlyDefinitionDigest"].to_string()){continue;}
   for candidate in hypothesis_bindings(s,r,h,&identity,original,b,c)?{let key=candidate.atom.key();if direct.contains_key(&key){continue;}
    if let Some(old)=learned.get_mut(&key){old.evidence["actualAlternativeQualifiedConceptHypotheses"].as_array_mut().ok_or("E_INTEGRITY: open concept alternatives")?.push(candidate.evidence);}else{let mut wrapped=candidate;wrapped.evidence=json!({"actualAlternativeQualifiedConceptHypotheses":[wrapped.evidence],"actualConditionalMembershipPredicted":true,"membershipFactEstablished":false});learned.insert(key,wrapped);}
   }
