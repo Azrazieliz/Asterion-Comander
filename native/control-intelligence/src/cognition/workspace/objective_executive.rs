@@ -802,14 +802,25 @@ fn gap_report(s:&Interaction,e:&Executive)->Value{
     if ledger(a).is_some()&&!unresolved.is_empty(){
         add("source-proof-coverage",json!({"sourceLedger":ledger(a).map(|l|&l["actualAllOriginalSourceObligationsFulfilled"]),"unresolvedObligations":unresolved}),"renew-original-source-proof");
     }
-    if a["execution"]["executionEstablished"]==false||a["candidate"]["state"]=="unresolved"||a["candidate"]["state"]=="blocked"{
-        add("execution-or-construction",json!({"executionState":a["execution"]["state"],"candidateState":a["candidate"]["state"],"unresolvedObligations":a["unresolvedObligations"]}),"reviewed-alternative-construction");
+    if a["execution"]["executionEstablished"]==false||a["candidate"]["state"]=="unresolved"||a["candidate"]["state"]=="blocked"||original_construction_gap(s){
+        add("execution-or-construction",json!({"executionState":a["execution"]["state"],"candidateState":a["candidate"]["state"],"originalConstructionStatus":a["status"],"originalConstructionContractDigest":s.meaning["contractDigest"],"originalConstructionContractComplete":a["contract"]["complete"],"unresolvedObligations":a["unresolvedObligations"]}),"reviewed-alternative-construction");
     }
     if !unresolved.is_empty()&&e.obligations.iter().any(|o|o.required&&o.state=="fulfilled"){
         add("objective-composition",json!({"unresolvedObligations":unresolved}),"continue-unfulfilled-original-scopes");
     }
     drop(add);if hypotheses.is_empty()&&!unresolved.is_empty(){hypotheses.push(json!({"dimension":"undetermined","observedBasis":{"meaningAvailable":!s.meaning.is_null(),"sourceCoverageAvailable":ledger(a).is_some()},"proposedAlternative":"retain-unresolved-objective","causeEstablished":false}));}
     json!({"schema":"asterion.control.actual-objective-gap/1","originalObjectiveSha256":e.original_text_sha256,"unresolvedObligations":unresolved,"actualProvedScopesWithIncompleteSurface":e.obligations.iter().filter(|o|o.required&&o.state=="fulfilled"&&o.surface_state=="proof-retained-delivery-incomplete").map(|o|json!({"id":o.id,"originalSpan":o.original_span,"sourceProofState":o.state,"surfaceState":o.surface_state,"evidenceDigests":o.evidence_digests})).collect::<Vec<_>>(),"hypotheses":hypotheses,"externalEffectsAuthorityChanged":false})
+}
+/// Construction may have recognized an objective without generating its
+/// implementation. Reopen understanding against the original owner scope,
+/// not an alleged completed project or a new operation/effect request.
+fn original_construction_gap(s:&Interaction)->bool{
+ let a=&s.answers;let m=&s.meaning;
+ m["act"]=="construct-original-native-mechanism"&&m["utteranceSource"]==s.source&&
+ a["status"]=="original-native-construction-unresolved"&&a["externalEffectsAuthorized"]==false&&
+ a["publicationAuthorized"]==false&&
+ (m["originalObjectiveSha256"]==sha(&s.text)||
+  a["candidate"]["sourceRoot"]==s.source&&a["candidate"]["originalObjective"]==s.text)
 }
 fn mixed_assertion_operated(s:&Interaction)->bool{
     s.answers["actualMixedDialogueResults"].as_array().into_iter().flatten().any(|r|
@@ -824,7 +835,8 @@ fn admits_reconsideration(s:&Interaction,e:&Executive)->bool{
     if e.ordinary_reconsideration_attempted||!s.objective_analysis_authorized||!s.objective_analysis.is_null()||!matches!(s.phase.as_str(),"done"|"blocked"){return false;}
     let gap=gap_report(s,e);let hypotheses=gap["hypotheses"].as_array().map(Vec::as_slice).unwrap_or(&[]);
     if hypotheses.iter().any(|h|matches!(h["dimension"].as_str(),Some("authority"|"physical-computation"))){return false;}
-    let genuine_read_or_reviewed_goal=s.meaning["act"]=="query"||ledger(&s.answers).is_some()||!s.objective_catalog.is_null()||e.obligations.iter().filter(|o|o.required).count()>1;
+    let genuine_read_or_reviewed_goal=s.meaning["act"]=="query"||ledger(&s.answers).is_some()||!s.objective_catalog.is_null()||
+        original_construction_gap(s)||e.obligations.iter().filter(|o|o.required).count()>1;
     genuine_read_or_reviewed_goal&&hypotheses.iter().any(|h|matches!(h["dimension"].as_str(),Some("representation"|"knowledge-or-operation"|"competing-evidence"|"source-proof-coverage"|"execution-or-construction"|"objective-composition")))
 }
 /// Preserve the independently evaluated output before optional observers and
@@ -1298,6 +1310,15 @@ pub(super) fn advance(s:&mut Interaction,grant:&Value,c:&AtomicBool)->Result<(),
     let diagnosis=gap_report(s,s.executive.as_ref().unwrap());
     let mut prior=contribution(s,None,local_complete);prior["actualGapBeforeAlternative"]=diagnosis; s.executive.as_mut().unwrap().original_contribution=Some(prior);
     if reconsider{
+        // begin() requires an uncommitted meaning. Previously the common
+        // alternative selection left the rejected meaning in the active
+        // workspace, so even eligible objectives could never actually reach
+        // the general analyzer. The immutable earlier contribution is the
+        // comparison baseline; the new interpretation has no implicit
+        // authority and cannot erase its independently observed proof.
+        s.meaning=Value::Null;s.interpretations=Value::Null;s.answers=Value::Null;
+        s.responses.clear();s.response_meanings.clear();s.response_index=0;
+        s.plan=Value::Null;s.capability_plans=Value::Null;s.pending=None;
         if objective_understanding::begin(s,false){s.objective_analysis["actualPriorPartialObjectiveEvidenceRetained"]=json!(true);s.objective_analysis["actualGapBeforeAlternative"]=s.executive.as_ref().unwrap().original_contribution.as_ref().unwrap()["actualGapBeforeAlternative"].clone();selected(s,"common-native-objective-reconsideration");return Ok(());}
         let prior=s.executive.as_mut().unwrap().original_contribution.take().unwrap();restore(s,prior);return Ok(());
     }
