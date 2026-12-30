@@ -202,13 +202,21 @@ fn reconcile(s:&mut Interaction,rows:&mut Vec<Value>,grant:&Value,remaining:&mut
   let mut map=BTreeMap::new();ingest(&mut map,rows,"competing-interpretations",&s.source,&id,&s.text,conditions,&Value::Null,roots(&json!(candidates)),json!({"candidateReadings":candidates,"actualIndependentCanonicalMeaningPortfolioNotEstablished":true,"originalLanguage":s.language,"originalTime":s.time,"meaningChosen":false}))?;
   rows.retain(|r|r["identity"]!=id);rows.extend(map.into_values());
  }}
- if !s.knowledge.complete(){return Ok(());}
  let changed=changed(s);let correction=matches!(s.meaning["act"].as_str(),Some("assert"|"rule"|"source-composed-conditional-declaration"|"role-equivalence-teaching"|"source-owner-lexical-definition"))||!s.revision_receipt.is_null();let mut active=vec![];
  for (i,r) in rows.iter_mut().enumerate(){if r["kind"]!="competing-interpretations"||r["originalSource"]==s.source||r["actualOrigin"]["ownerMeaningResolved"]==true{continue;}
   let affected=correction&&r["conditions"].as_array().into_iter().flatten().filter_map(|v|effective_condition(v)).any(|a|super::condition_revalidation::affected(&a,&changed));let pending=r["actualOrigin"]["actualPendingNativeReassessment"]==true;
   if !affected&&!pending{continue;}
   if !r["actualOrigin"]["actualOriginalQualifiedMeaningPortfolio"].is_object(){if affected{r["actualOrigin"]["actualLegacyOrUnqualifiedProofNotReused"]=json!(true);*r=seal(r.clone())?;}continue;}
   r["actualOrigin"]["actualPendingNativeReassessment"]=json!(true);*r=seal(r.clone())?;active.push(i);
+ }
+ // Independent original portfolio scopes may use exact focused native
+ // closure even while unrelated knowledge remains unfinished. Record
+ // pending originals first; a resource/cancellation boundary cannot
+ // silently lose the correction's actual affected earlier inquiry.
+ let memory=grant["memoryBytes"].as_u64().unwrap_or(64<<20);let mut demand=BTreeMap::<String,Atom>::new();let mut contextual=false;
+ for &i in &active{let(atoms,local)=super::super::semantic_choice::qualified_portfolio_demands(s,&rows[i]["actualOrigin"]["actualOriginalQualifiedMeaningPortfolio"])?;contextual|=local;for a in atoms{demand.entry(a.key()).or_insert(a);}}
+ if !active.is_empty()&&!demand.is_empty()&&*remaining>0&&!cancel.load(Ordering::Acquire){
+  let atoms=demand.into_values().collect::<Vec<_>>();if !s.knowledge.query_complete(&atoms){let focused=if contextual{(*remaining/2).max(1)}else{*remaining};match s.knowledge.advance_native(focused,memory,&atoms,cancel){Ok(result)=>*remaining=remaining.saturating_sub(result["progress"]["workThisGrant"].as_u64().unwrap_or(0)),Err(e)if e.starts_with("E_RESOURCE")||e.starts_with("E_CANCELLED")=>{},Err(e)=>return Err(e)}}
  }
  let mut updates=vec![];let mut pending=active;
  // Every affected independent objective receives a renewable share in
@@ -220,7 +228,7 @@ fn reconcile(s:&mut Interaction,rows:&mut Vec<Value>,grant:&Value,remaining:&mut
   for (position,index) in pending.into_iter().enumerate(){
    if *remaining==0||cancel.load(Ordering::Acquire){next.push(index);continue;}
    let row=&mut rows[index];let share=(*remaining/(count-position)as u64).max(1);let state=&row["actualOrigin"]["actualCurrentQualifiedMeaningProofState"];let portfolio=&row["actualOrigin"]["actualOriginalQualifiedMeaningPortfolio"];
-   let Some((new_state,used))=super::super::semantic_choice::reassess_qualified_portfolio(s,portfolio,state,grant,share,cancel)?else{next.push(index);continue;};*remaining=remaining.saturating_sub(used);
+   let result=super::super::semantic_choice::reassess_qualified_portfolio(s,portfolio,state,grant,share,cancel);let(new_state,used)=match result{Ok(Some(v))=>v,Ok(None)=>{next.push(index);continue;},Err(e)if e.starts_with("E_RESOURCE")||e.starts_with("E_CANCELLED")=>{next.push(index);continue;},Err(e)=>return Err(e)};*remaining=remaining.saturating_sub(used);
    let complete=new_state["body"]["allNativeQueriesCompleted"]==true;row["actualOrigin"]["actualCurrentQualifiedMeaningProofState"]=new_state.clone();row["actualOrigin"]["actualPendingNativeReassessment"]=json!(!complete);
    let prior=row["actualOrigin"]["actualLastCompletedCommonOutcome"].clone();let now=new_state["body"]["commonVerifiedResult"].clone();
    if complete{

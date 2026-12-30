@@ -151,7 +151,7 @@ struct SourceScope{condition_start:usize,condition_end:usize,expected_start:usiz
 // not to an existing callable. Their original imperative predicates can
 // express the same value algebra without rewriting the owner's sentence to
 // an artificial function declaration or introducing example outputs.
-fn project_value_verb(verb:&str)->bool{matches!(verb,"return"|"returns"|"produce"|"produces"|"output"|"outputs"|"calculate"|"compute"|"derive"|"determine"|"find"|"count"|"sum"|"average"|"filter"|"select"|"map"|"sort")}
+fn project_value_verb(verb:&str)->bool{matches!(verb,"return"|"returns"|"produce"|"produces"|"output"|"outputs"|"calculate"|"compute"|"derive"|"determine"|"find"|"count"|"sum"|"average"|"filter"|"select"|"map"|"sort"|"reduce"|"scan"|"accumulate")}
 fn project_action_at(w:&[Token])->Option<usize>{let at=w.iter().position(|t|!matches!(t.word.as_str(),"then"|"next"|"finally"|"subsequently"|"also"|"please"))?;project_value_verb(&w.get(at)?.word).then_some(at)}
 fn project_condition_action(w:&[Token],source:&str)->Option<(usize,usize)>{
  if !w.first().is_some_and(|t|matches!(t.word.as_str(),"if"|"when"|"unless")){return None;}let mut matches=vec![];for i in 2..w.len(){if !project_value_verb(&w[i].word){continue;}if w[i-1].word=="then"{matches.push((i-1,i));}else if source.get(w[i-1].end..w[i].start).is_some_and(|gap|gap.contains(',')){matches.push((i,i));}}if matches.len()==1{matches.pop()}else{None}
@@ -160,10 +160,10 @@ fn project_action_alias(w:&[Token],at:usize,end:usize)->Option<(String,usize)>{
  if !matches!(w.get(at)?.word.as_str(),"calculate"|"compute"|"derive"|"determine"|"find"|"produce"|"output"){return None;}
  let start=at+1+if w.get(at+1).is_some_and(|t|matches!(t.word.as_str(),"the"|"a"|"an")){1}else{0};let marks=(start+1..end).filter(|i|w[*i].word=="as"||w[*i].word=="by"&&w.get(*i+1).is_some_and(|t|matches!(t.word.as_str(),"sum"|"summing"|"count"|"counting"|"average"|"averaging"|"filter"|"filtering"|"select"|"selecting"|"map"|"mapping"))).collect::<Vec<_>>();let [mark]=marks.as_slice()else{return None;};let label=&w[start..*mark];if label.is_empty()||label.iter().any(|t|t.quoted.is_some()||t.structured_literal.is_some()||!t.word.chars().all(|c|c.is_alphanumeric()||c=='_')){return None;}let label=label.iter().map(|t|t.word.as_str()).collect::<Vec<_>>().join("_");if label.chars().next()?.is_numeric()||*mark+1>=end{return None;}Some((label,*mark+1))
 }
-pub(super) fn project_intrinsic_output_aliases(text:&str)->BTreeSet<String>{let mut labels=BTreeSet::new();for(a,z)in clause_spans(text){let clause=&text[a..z];let w=tokens(clause);let action=project_action_at(&w).map(|at|(at,w.iter().enumerate().skip(at+1).find(|(_,t)|matches!(t.word.as_str(),"when"|"if"|"unless")).map_or(w.len(),|(i,_)|i))).or_else(||project_condition_action(&w,clause).map(|(_,at)|(at,w.len())));let Some((at,end))=action else{continue;};if let Some((label,_))=project_action_alias(&w,at,end){labels.insert(label);}}labels}
+pub(super) fn project_intrinsic_output_aliases(text:&str)->BTreeSet<String>{let mut labels=BTreeSet::new();for(a,z)in clause_spans(text){let clause=&text[a..z];let w=tokens(clause);let action=project_action_at(&w).map(|at|(at,outer_condition(&w,clause,at+1).unwrap_or(w.len()))).or_else(||project_condition_action(&w,clause).map(|(_,at)|(at,w.len())));let Some((at,end))=action else{continue;};if let Some((label,_))=project_action_alias(&w,at,end){labels.insert(label);}}labels}
 fn expected_scope(w:&[Token],at:usize,end:usize,entry:&Value,original:&str)->Option<(usize,Option<Value>,bool)>{
  let verb=w.get(at)?.word.as_str();
- if entry["originalProjectActionRequirement"]==true&&project_value_verb(verb){let start=if let Some((_,start))=project_action_alias(w,at,end){start}else if matches!(verb,"count"|"sum"|"average"|"filter"|"select"|"map"|"sort"){at}else{at+1};if start<end{return Some((start,None,false));}}
+ if entry["originalProjectActionRequirement"]==true&&project_value_verb(verb){let start=if let Some((_,start))=project_action_alias(w,at,end){start}else if matches!(verb,"count"|"sum"|"average"|"filter"|"select"|"map"|"sort"|"reduce"|"scan"|"accumulate"){at}else{at+1};if start<end{return Some((start,None,false));}}
  if matches!(verb,"return"|"returns")&&at+1<end{return Some((at+1,None,false));}
  // A source-relative requirement specifies an exact neighboring original
  // input relation, not a guessed literal expected output. This can preserve
@@ -184,6 +184,12 @@ fn inferred_role(role:&[Token],entry:&Value)->Option<Value>{
  if words.is_empty()||overlap==0{return None;}
  Some(json!({"sourceRoleTokens":tokens,"objectiveRoleTokens":words,"matchedTokens":overlap,"roleTokenCount":words.len(),"confirmedMeaningEstablished":false}))
 }
+fn outer_condition(w:&[Token],original:&str,at:usize)->Option<usize>{
+ if !structured_result::recurrence_source_phrase(w){return w.iter().enumerate().skip(at).find(|(_,t)|matches!(t.word.as_str(),"if"|"when"|"unless")).map(|(i,_)|i);}
+ let mut nesting=0usize;let mut previous=w.first()?.start;
+ for (i,t) in w.iter().enumerate(){for ch in original.get(previous..t.start)?.chars(){if ch=='('{nesting=nesting.checked_add(1)?;}else if ch==')'{nesting=nesting.checked_sub(1)?;}}if i>=at&&nesting==0&&matches!(t.word.as_str(),"if"|"when"|"unless"){return Some(i);}previous=t.end;}
+ None
+}
 fn source_scope(w:&[Token],symbol:&str,entry:&Value,original:&str)->Option<SourceScope>{
  // A spelling inside a condition or descriptive role phrase is not
  // automatically an explicit entry selector. Only its role-boundary
@@ -192,7 +198,7 @@ fn source_scope(w:&[Token],symbol:&str,entry:&Value,original:&str)->Option<Sourc
   (t.word==symbol&&w.get(i+1).is_some_and(|next|matches!(next.word.as_str(),"must"|"should"|"shall"|"return"|"returns"|"reject"|"rejects"|"raise"|"raises"|"behave"))).then_some(i)
  });
  let doc_direct=if entry["originalProjectActionRequirement"]==true{project_action_at(w)}else if entry["originalDocumentationOwnerBound"]==true&&w.first().is_some_and(|t|matches!(t.word.as_str(),"return"|"returns")||entry["diagnosticExceptionalContracts"]==true&&matches!(t.word.as_str(),"raise"|"raises"|"reject"|"rejects")){Some(0usize)}else{None};
- let Some(condition_word)=w.iter().position(|t|matches!(t.word.as_str(),"when"|"if"|"unless"))else{
+ let Some(condition_word)=outer_condition(w,original,0)else{
   let (at,native_role)=if let Some(at)=doc_direct{(at,None)}else if let Some(at)=direct{
    if at!=0&&!w[..at].iter().all(|t|matches!(t.word.as_str(),"the"|"function"|"method")){return None;}
    (at+1,None)
@@ -280,6 +286,14 @@ fn output_expression(w:&[Token],start:usize,end:usize,projection:&Value,result_s
  let last=output_atom(w,begin,end,projection)?;if last["shape"]["kind"]!="string"{return None;}parts.push(last);
  Some(json!({"op":"concat","parts":parts,"shape":{"kind":"string"},"sourceSpan":[w[start].start,w[end-1].end]}))
 }
+/// Shared physical Python source procedure for an original recurrence. The
+/// procedure is emitted locally only if the actual derived contract needs
+/// it. No import, external state, candidate query or domain engine is used.
+pub(super) fn recurrence_source_helper(rules:&[Value],fresh:&str)->String{
+ fn contains(v:&Value)->bool{if v["op"]=="scoped-recurrence-result"{return true;}if v["op"]=="literal"{return false;}match v{Value::Object(o)=>o.values().any(contains),Value::Array(a)=>a.iter().any(contains),_=>false}}
+ if !rules.iter().any(|r|contains(&r["contract"]["expectedOutputExpression"])){return String::new();}
+ format!("def {fresh}_recurrence(step, initial, collection, reverse, history, include_initial):\n    state = initial\n    trace = [state] if history and include_initial else []\n    rows = reversed(collection) if reverse else collection\n    for item in rows:\n        state = step(state, item)\n        if history:\n            trace.append(state)\n    return trace if history else state\n")
+}
 fn reference_transform(w:&[Token],start:usize,end:usize,projection:&Value)->Option<Value>{
  // Match only exact typed arithmetic displacement of a named input field
  // from another named original field. Preserve every other input byte.
@@ -347,7 +361,7 @@ fn derive_one(clause:&str,offset:usize,symbol:&str,entry:&Value,projection:&Valu
  let mut rules=vec![];let mut stored_entry=entry.clone();if let Some(o)=stored_entry.as_object_mut(){o.remove("originalCallableCatalog");}
  for (conditions,expected,origin) in forms{
   let mut body=json!({"sourceObjectiveSha256":root,"sourceSpan":[a,b],"originalRequirement":source,"entry":stored_entry,"conditions":conditions,"expectedOutput":expected,"expectedOutputOrigin":origin,"independentlyAuthoredTestCases":false});
-  if let Some(expression)=&relation{body.as_object_mut().unwrap().remove("expectedOutput");body["expectedOutputExpression"]=expression.clone();body["expectedOutputOrigin"]=json!(if expression["op"]=="concat"{"explicit original typed output composition"}else if matches!(expression["op"].as_str(),Some("scoped-collection-result"|"collection-result"|"numeric-result"|"comparison"|"logic-not"|"logic-and"|"logic-or"|"record-result"|"ordering-result"|"owned-call-result")){"explicit original typed structured or arithmetic output computation"}else{"explicit original input field relation"});}
+  if let Some(expression)=&relation{body.as_object_mut().unwrap().remove("expectedOutput");body["expectedOutputExpression"]=expression.clone();body["expectedOutputOrigin"]=json!(if expression["op"]=="concat"{"explicit original typed output composition"}else if matches!(expression["op"].as_str(),Some("scoped-collection-result"|"scoped-recurrence-result"|"conditional-result"|"collection-result"|"numeric-result"|"comparison"|"logic-not"|"logic-and"|"logic-or"|"record-result"|"ordering-result"|"owned-call-result")){"explicit original typed structured or arithmetic output computation"}else{"explicit original input field relation"});}
   if let Some(exception)=&source_exception{body.as_object_mut().unwrap().remove("expectedOutput");body["expectedSourceException"]=exception.clone();body["expectedOutputOrigin"]=json!("explicit original source-declared exceptional outcome requirement");}
   if let Some(reference)=&reference{body.as_object_mut().unwrap().remove("expectedOutput");body["expectedReferenceObservation"]=reference.clone();body["expectedOutputOrigin"]=json!("explicit original source-relative behavioral requirement; output established only by paired exact original computation");}
   if let Some(role)=&native_role{body["inferredSourceRole"]=role.clone();}

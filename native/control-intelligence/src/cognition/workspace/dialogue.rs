@@ -16,6 +16,7 @@ mod condition_revalidation;
 mod conditional_goal;
 pub(super) fn verified_conditional_goal_record(s:&Interaction,r:&Value)->bool{conditional_goal::verified_record(s,r)}
 pub(super) fn current_partial_conditional_goal_record(s:&Interaction)->Option<Value>{conditional_goal::current_partial_goal_record(s)}
+pub(super) fn current_conditional_goal_records(s:&Interaction)->Vec<Value>{conditional_goal::current_goal_records(s)}
 pub(super) fn conditional_goal_first(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<bool,String>{conditional_goal::begin(s,grant,cancel)}
 pub(super) fn conditional_goal_observe(s:&mut Interaction,budget:u64,cancel:&AtomicBool){if let Err(e)=conditional_goal::observe(s,budget,cancel){if s.answers.is_object(){s.answers["sourceConditionalGoalError"]=json!(e);}}}
 mod historical_owner_recall;
@@ -1513,6 +1514,10 @@ pub(super) fn advance_source_revision_impact(s:&mut Interaction,grant:&Value,c:&
 /// retained or interpreted as meaning: validate the bounded UTF-8 bytes
 /// and persist only the original source span. An independently allocated
 /// copy requires a uniquely located original occurrence instead.
+pub(super) fn retained_original_query_context_relevant(s:&Interaction,atoms:&[Atom])->bool{composed_scope::retained_original_query_context_relevant(s,atoms)}
+pub(super) fn retained_original_query_proof_context_pin(s:&Interaction)->Result<String,String>{discourse_purpose::proof_context_pin(s)}
+pub(super) fn retained_original_query_rule_scope_pin(s:&Interaction)->Result<String,String>{composed_scope::declared_rule_scope_pin(s)}
+pub(super) fn advance_retained_original_query_context(s:&Interaction,atoms:&[Atom],act:&str,excluded:Option<&Value>,checkpoint:Option<&Value>,grant:&Value,c:&AtomicBool)->Result<Option<Value>,String>{composed_scope::advance_retained_original_query_context(s,atoms,act,excluded,checkpoint,grant,c)}
 pub(super) fn original_semantic_signature(meaning:&Value)->Value{source_semantic_identity::signature(meaning)}
 pub(super) fn coalesce_original_semantic_readings(rows:&mut Vec<Value>){source_semantic_identity::coalesce_readings(rows)}
 pub(super) fn exact_source_slice_offset(s:&Interaction,text:&str)->Option<u64>{

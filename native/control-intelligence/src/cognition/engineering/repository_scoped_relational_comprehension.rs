@@ -3,6 +3,7 @@
 //! correlated collection relationships can refer to an outer or inner value
 //! without rewriting either as an unrelated anonymous row.
 use super::*;
+#[path="repository_scoped_recurrence.rs"]mod recurrence;
 use std::collections::{BTreeMap,BTreeSet};
 #[derive(Clone)]struct Bound{id:String,alias:String,shape:Value}
 fn clean(w:&[Token])->&[Token]{trim(w)}
@@ -24,8 +25,9 @@ fn explicit_binders(w:&[Token])->usize{
  count
 }
 fn has_binder(w:&[Token])->bool{explicit_binders(w)>0}
-pub(super) fn requires_scoped(w:&[Token])->bool{explicit_binders(w)>1}
-fn has_scoped(v:&Value)->bool{if v["op"]=="scoped-collection-result"{return true;}if v["op"]=="literal"{return false;}match v{Value::Object(o)=>o.values().any(has_scoped),Value::Array(a)=>a.iter().any(has_scoped),_=>false}}
+pub(super) fn recurrence_source_phrase(w:&[Token])->bool{w.iter().enumerate().any(|(i,_)|recurrence::is_recurrence(&w[i..]))}
+pub(super) fn requires_scoped(w:&[Token])->bool{explicit_binders(w)>1||recurrence::is_recurrence(w)}
+fn has_scoped(v:&Value)->bool{if matches!(v["op"].as_str(),Some("scoped-collection-result"|"scoped-recurrence-result")){return true;}if v["op"]=="literal"{return false;}match v{Value::Object(o)=>o.values().any(has_scoped),Value::Array(a)=>a.iter().any(has_scoped),_=>false}}
 fn word_alias(w:&[Token])->Option<&str>{let w=clean(w);if w.len()!=1{return None;}let n=&w[0].word;if n.chars().next().is_some_and(|c|c=='_'||c.is_alphabetic())&&n.chars().all(|c|c=='_'||c.is_alphanumeric())&&!matches!(n.as_str(),"input"|"parameter"|"argument"|"the"|"each"|"every"|"all"|"any"|"in"|"where"){Some(n)}else{None}}
 fn stable_id(alias:&str,t:&Token)->String{let pin=asterion_store::persistence::hash(format!("{}:{}:{alias}",t.start,t.end).as_bytes());format!("scope_{}",&pin[..20])}
 fn exact_field(w:&[Token],projection:&Value,env:&[Bound])->Option<Value>{
@@ -128,10 +130,30 @@ fn parse_record(w:&[Token],projection:&Value,env:&[Bound],expected:Option<&Value
  fields.sort_by_key(|r|json!(r).to_string());fields.dedup();if fields.len()!=1{return None;}let fields=fields.pop()?;let shape=expected.cloned().unwrap_or_else(||json!({"kind":"record","fields":fields.iter().map(|(n,x)|(n.clone(),x["shape"].clone())).collect::<BTreeMap<_,_>>(),"additional":false}));
  Some(json!({"op":"record-result","fields":fields,"shape":shape,"sourceSpan":span(w)}))
 }
+// A source-named field replacement denotes an immutable state update.
+// Derive the entire record successor from its exact declared field roles;
+// preserve every unrelated value, including intermediate record identity.
+fn update_record(w:&[Token],projection:&Value,env:&[Bound],depth:usize)->Option<Value>{
+ fn replace(base:&Value,shape:&Value,path:&[String],value:&Value)->Option<Value>{if path.is_empty(){return Some(value.clone());}if shape["kind"]!="record"||shape["additional"]==true||shape["optionalFields"].as_array().is_some_and(|x|!x.is_empty()){return None;}let mut members=BTreeMap::new();for(name,ty)in shape["fields"].as_object()?{if super::super::source_projection::record_field_optional(shape,name){return None;}let mut child=base.clone();child["path"].as_array_mut()?.push(json!(name));child["shape"]=ty.clone();let result=if name==&path[0]{replace(&child,ty,&path[1..],value)?}else{child};members.insert(name.clone(),result);}Some(json!({"op":"record-result","fields":members,"shape":shape}))}
+ let mut candidates=vec![];for at in top_indices(w,|i|i>0&&w[i].word=="with")?{let Some(base)=exact_field(&w[..at],projection,env)else{continue;};if base["shape"]["kind"]!="record"||!matches!(base["op"].as_str(),Some("input-field"|"bound-field")){continue;}for mark in top_indices(w,|i|i>at+1&&phrase(&w[i..],&["set","to"]))?{let Some((path,ty))=binding(&w[at+1..mark],&base["shape"])else{continue;};if mark+2>=w.len(){continue;}let Some(value)=parse(&w[mark+2..],projection,env,Some(&ty),depth+1,false)else{continue;};let Some(mut successor)=replace(&base,&base["shape"],&path,&value)else{continue;};successor["sourceSpan"]=span(w);candidates.push(successor);}}
+ candidates.sort_by_key(Value::to_string);candidates.dedup();(candidates.len()==1).then(||candidates.remove(0))
+}
+fn sequence_composition(w:&[Token],projection:&Value,env:&[Bound],depth:usize)->Option<Value>{let mut candidates=vec![];
+ // A typed sequence builder does not need a developer-supplied operator
+ // for every collection algorithm. The source chooses what is appended.
+ if phrase(w,&["append"]){for at in top_indices(w,|i|i>1&&w[i].word=="to")?{let Some(base)=parse(&w[at+1..],projection,env,None,depth+1,false)else{continue;};if base["shape"]["kind"]!="array"{continue;}let item_shape=base["shape"]["items"].clone();let Some(value)=parse(&w[1..at],projection,env,Some(&item_shape),depth+1,false)else{continue;};let shape=json!({"kind":"array","items":item_shape});candidates.push(json!({"op":"concat","parts":[base,{"op":"array-result","items":[value],"shape":shape}],"shape":shape,"sourceSpan":span(w)}));}}
+ for at in top_indices(w,|i|i>0&&phrase(&w[i..],&["followed","by"]))?{if at+2>=w.len(){continue;}let(Some(a),Some(z))=(parse(&w[..at],projection,env,None,depth+1,false),parse(&w[at+2..],projection,env,None,depth+1,false))else{continue;};let shape=if a["shape"]["kind"]=="string"&&z["shape"]["kind"]=="string"{json!({"kind":"string"})}else if a["shape"]["kind"]=="array"&&z["shape"]["kind"]=="array"&&same_shape(&a["shape"]["items"],&z["shape"]["items"]){json!({"kind":"array","items":a["shape"]["items"]})}else{continue;};candidates.push(json!({"op":"concat","parts":[a,z],"shape":shape,"sourceSpan":span(w)}));}
+ candidates.sort_by_key(Value::to_string);candidates.dedup();(candidates.len()==1).then(||candidates.remove(0))
+}
 fn parse(w:&[Token],projection:&Value,env:&[Bound],expected:Option<&Value>,depth:usize,boolean:bool)->Option<Value>{
  if depth>64{return None;}let w=clean(w);if w.is_empty(){return None;}if let Some(inner)=grouped_inner(w){return parse(inner,projection,env,expected,depth+1,boolean);}
- let accept=|value:Value|{if boolean&&value["shape"]["kind"]!="boolean"||expected.is_some_and(|s|!same_shape(&value["shape"],s)){None}else{Some(value)}};
+ let accept=|mut value:Value|{if value["op"]=="literal"{if let Some(shape)=expected{if super::super::source_projection::matches_value_shape(shape,&value["value"]).ok()==Some(true){value["shape"]=shape.clone();}}}if boolean&&value["shape"]["kind"]!="boolean"||expected.is_some_and(|s|!same_shape(&value["shape"],s)){None}else{Some(value)}};
+ if let Some(v)=recurrence::derive(w,projection,env,expected,depth){if let Some(v)=accept(v){return Some(v);}}
+ if recurrence::is_recurrence(w){return None;}
  if let Some(v)=scoped_collection(w,projection,env,expected,depth){if let Some(v)=accept(v){return Some(v);}}
+ if phrase(w,&["if"]){let mut branches=vec![];for then in top_indices(w,|i|i>1&&w[i].word=="then")?{for otherwise in top_indices(w,|i|i>then+1&&matches!(w[i].word.as_str(),"else"|"otherwise"))?{if otherwise+1>=w.len(){continue;}let(Some(predicate),Some(yes),Some(no))=(parse(&w[1..then],projection,env,None,depth+1,true),parse(&w[then+1..otherwise],projection,env,expected,depth+1,boolean),parse(&w[otherwise+1..],projection,env,expected,depth+1,boolean))else{continue;};if !same_shape(&yes["shape"],&no["shape"])||!same_shape(&no["shape"],&yes["shape"]){continue;}let shape=yes["shape"].clone();branches.push(json!({"op":"conditional-result","predicate":predicate,"then":yes,"else":no,"shape":shape,"sourceSpan":span(w)}));}}branches.sort_by_key(Value::to_string);branches.dedup();return if branches.len()==1{accept(branches.pop()?)}else{None};}
+ if let Some(v)=update_record(w,projection,env,depth){if let Some(v)=accept(v){return Some(v);}}
+ if let Some(v)=sequence_composition(w,projection,env,depth){if let Some(v)=accept(v){return Some(v);}}
  if let Some(v)=parse_record(w,projection,env,expected,depth){if let Some(v)=accept(v){return Some(v);}}
  let p=projection_with_scope(projection,env)?;
  // The existing source value algebra remains the foundation for all
@@ -165,9 +187,9 @@ fn punctuation(w:&[Token],source:&str)->Option<Vec<Token>>{
  Some(out)
 }
 pub(super) fn derive(w:&[Token],projection:&Value,shape:&Value,source:&str)->Option<Value>{
- if !has_binder(w){return None;}let w=punctuation(w,source)?;let found=parse(&w,projection,&[],(shape["kind"]!="any").then_some(shape),0,false)?;has_scoped(&found).then_some(found)
+ if !has_binder(w)&&!recurrence::is_recurrence(w){return None;}let w=punctuation(w,source)?;let found=parse(&w,projection,&[],(shape["kind"]!="any").then_some(shape),0,false)?;has_scoped(&found).then_some(found)
 }
-pub(super) fn constraint(w:&[Token],projection:&Value)->Option<Value>{if !has_binder(w){return None;}let found=parse(w,projection,&[],None,0,true)?;has_scoped(&found).then_some(found)}
+pub(super) fn constraint(w:&[Token],projection:&Value)->Option<Value>{if !has_binder(w)&&!recurrence::is_recurrence(w){return None;}let found=parse(w,projection,&[],None,0,true)?;has_scoped(&found).then_some(found)}
 
 /// Source-only contrastive witness design for correlated lexical scopes.
 /// Mutate only exact original typed argument fields selected through the
@@ -179,10 +201,24 @@ pub(super) fn contrasts(expression:&Value,input:&Value)->Vec<Value>{
  fn set(input:&mut Value,path:&[String],value:Value)->Option<()>{let mut current=input;for k in path{current=if current.is_array(){current.get_mut(k.parse::<usize>().ok()?)?}else{current.get_mut(k)?};}*current=value;Some(())}
  fn location(v:&Value,bound:&BTreeMap<String,Path>)->Option<Path>{let mut path=path(v)?;if v["op"]=="input-field"{Some(path)}else if v["op"]=="bound-field"{let mut prefix=bound.get(v["bindingId"].as_str()?)?.clone();prefix.append(&mut path);Some(prefix)}else{None}}
  fn comparisons<'a>(v:&'a Value,out:&mut Vec<&'a Value>){if v["op"]=="literal"{return;}if v["op"]=="comparison"{out.push(v);}match v{Value::Object(o)=>for(k,v)in o{if !matches!(k.as_str(),"shape"|"sourceSpan"){comparisons(v,out)}},Value::Array(a)=>for v in a{comparisons(v,out)},_=>{}}}
- fn scopes<'a>(v:&'a Value,out:&mut Vec<&'a Value>){if v["op"]=="literal"{return;}if v["op"]=="scoped-collection-result"{out.push(v);}match v{Value::Object(o)=>for(k,v)in o{if !matches!(k.as_str(),"shape"|"sourceSpan"){scopes(v,out)}},Value::Array(a)=>for v in a{scopes(v,out)},_=>{}}}
+ fn scopes<'a>(v:&'a Value,out:&mut Vec<&'a Value>){if v["op"]=="literal"{return;}if matches!(v["op"].as_str(),Some("scoped-collection-result"|"scoped-recurrence-result")){out.push(v);}match v{Value::Object(o)=>for(k,v)in o{if !matches!(k.as_str(),"shape"|"sourceSpan"){scopes(v,out)}},Value::Array(a)=>for v in a{scopes(v,out)},_=>{}}}
  let mut all=vec![];scopes(expression,&mut all);let mut output=vec![];let mut seen=BTreeSet::from([input.to_string()]);
  let mut emit=|v:Value|{if seen.insert(v.to_string()){output.push(v);}};
- for scope in all{let Some(bindings)=scope["bindings"].as_array()else{continue;};
+ for scope in all{
+  if scope["op"]=="scoped-recurrence-result"{
+   if let Some(path)=location(&scope["collection"],&BTreeMap::new()){
+    if let Some(rows)=read(input,&path).and_then(Value::as_array){
+     let mut options=vec![vec![]];if !rows.is_empty(){let mut reversed=rows.clone();reversed.reverse();options.push(reversed);let mut rotated=rows.clone();rotated.rotate_left(1);options.push(rotated);options.push(vec![rows[0].clone()]);options.push(vec![rows[rows.len()-1].clone()]);let mut duplicate=rows.clone();duplicate.push(rows[0].clone());options.push(duplicate);}
+     for sequence in options{let mut fresh=input.clone();if set(&mut fresh,&path,json!(sequence)).is_some(){emit(fresh);}}
+    }
+   }
+   if let Some(path)=location(&scope["initial"],&BTreeMap::new()){
+    if let Some(seed)=read(input,&path){let mut options=vec![];if let Some(n)=exact_integer(seed){for step in [-1,1]{if let Some(v)=n.checked_add(step).and_then(integer_value){options.push(v);}}}else if let Some(b)=seed.as_bool(){options.push(json!(!b));}else if let Some(s)=seed.as_str(){options.push(json!(format!("{s}_different")));}
+     for value in options{if super::super::source_projection::matches_value_shape(&scope["stateShape"],&value).ok()!=Some(true){continue;}let mut fresh=input.clone();if set(&mut fresh,&path,value).is_some(){emit(fresh);}}
+    }
+   }continue;
+  }
+  let Some(bindings)=scope["bindings"].as_array()else{continue;};
   for last in [false,true]{
    let mut bound=BTreeMap::<String,Path>::new();let mut complete=true;
    for binder in bindings{let(Some(id),Some(collection))=(binder["bindingId"].as_str(),location(&binder["collection"],&bound))else{complete=false;break;};

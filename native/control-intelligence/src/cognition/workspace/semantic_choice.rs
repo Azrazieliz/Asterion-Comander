@@ -5,7 +5,8 @@ use super::*;
 mod answer_invariance;
 mod retained_ambiguity;
 pub(super) fn take_current_qualified_portfolios(s:&mut Interaction)->Vec<Value>{retained_ambiguity::take_current(s)}
-pub(super) fn reassess_qualified_portfolio(s:&Interaction,portfolio:&Value,state:&Value,grant:&Value,work:u64,c:&AtomicBool)->Result<Option<(Value,u64)>,String>{retained_ambiguity::advance(s,portfolio,state,grant,work,c)}
+pub(super) fn reassess_qualified_portfolio(s:&mut Interaction,portfolio:&Value,state:&Value,grant:&Value,work:u64,c:&AtomicBool)->Result<Option<(Value,u64)>,String>{retained_ambiguity::advance(s,portfolio,state,grant,work,c)}
+pub(super) fn qualified_portfolio_demands(s:&Interaction,portfolio:&Value)->Result<(Vec<Atom>,bool),String>{retained_ambiguity::required_demand(s,portfolio)}
 
 const FIELD:&str="pendingAcquiredMeaning";
 const SCHEMA:&str="asterion.control.acquired-meaning-clarification/1";

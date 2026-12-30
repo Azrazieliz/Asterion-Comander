@@ -237,6 +237,7 @@ fn conditional_goal_expression(s:&Interaction,g:&mut MeaningGraph,m:&Value,sc:&C
   for proposal in alternatives{let q=if !established{Qualification::CompetingInterpretation}else{match proposal["kind"].as_str(){Some("subordinate-intended-purpose")=>Qualification::Desired,Some("subordinate-reported-explanation"|"reported-result-or-consequence"|"reported-contrast"|"subordinate-reported-contrast")=>Qualification::SourceAttributed,_=>Qualification::Desired}};if let Some(id)=conditional_goal_relation_expression(g,&goal_scope,proposal,parent,child,left,right,relation_pin,q)?{candidates.push(id);}}
   if established&&candidates.len()==1{constraints.extend(candidates);}else{let missing=unresolved(g,&goal_scope,row,relation_pin,"original goal relational direction or participant meaning unresolved")?;constraints.push(missing);if !candidates.is_empty(){let alternatives=if candidates.len()==1{candidates.remove(0)}else{expr(g,&goal_scope,Expression::Any{children:candidates},Qualification::CompetingInterpretation,relation_pin)?};constraints.push(alternatives);}}
  }
+ if reading["actualOriginalRelationReadingSelectionUnresolved"]==true{constraints.push(unresolved(g,&goal_scope,&reading["actualCompetingOriginalGoalRelationReadingIdentities"],&pin,"competing original whole owner goal relation readings remain unselected")?);}
  let mut pins=BTreeSet::from([pin.clone()]);pins.extend(relation_pins.into_values());let original=g.add_expression(&goal_scope,Expression::Goal{desired,conditions,constraints},Qualification::Desired,pins)?;
  if current_original{return Ok(Some(original));}
  Ok(Some(expr(g,sc,Expression::Attributed{content:original,attribution:source.into()},Qualification::Desired,current_pin)?))
@@ -337,7 +338,7 @@ fn meaning_digest(s:&Interaction)->Result<String,String>{
     digest("control.meaning.actual-native-input-with-source-concept-domains",&json!([s.meaning,priors,source_concept_pin]))
  }else if priors.is_empty(){digest("control.meaning.actual-native-input",&s.meaning)}
  else{digest("control.meaning.actual-native-input-with-reviewed-role-evidence",&json!([s.meaning,priors]))}?;
- if let Some(row)=dialogue::current_partial_conditional_goal_record(s){digest("control.meaning.current-input-with-original-partial-goal-relationship",&json!([base,row["digest"]]))}else{Ok(base)}
+ let partial=dialogue::current_conditional_goal_records(s).into_iter().filter(|r|r["conditionalGoalReading"]["actualOriginalGoalRelationScopeUnresolved"]==true).filter_map(|r|r["digest"].as_str().map(str::to_owned)).collect::<BTreeSet<_>>();if !partial.is_empty(){digest("control.meaning.current-input-with-original-partial-goal-relationship",&json!([base,partial]))}else{Ok(base)}
 }
 /// The same acquired interlingual lexical domains that shape the
 /// executive's generalization profile now enter the canonical meaning
@@ -547,8 +548,8 @@ fn add_current_role_priors(s:&Interaction,graph:&mut MeaningGraph,roots:&[String
   if chosen_context&&!selected_context_bound{return Err("E_SCOPE: selected numerical contextual role proof was not revalidated".into());}if chosen_partial&&!selected_factor_bound{return Err("E_SCOPE: selected numerical partial-role proof was not revalidated".into());}Ok(())})();match result{Err(e)if e.starts_with("E_RESOURCE")&&!chosen_context&&!chosen_partial&&combined.is_none()=>*graph=before,Err(e)=>return Err(e),Ok(())=>if !serialized_extent(&graph).is_ok_and(|n|n<=graph_budget(s).saturating_sub(8192)){if chosen_context||chosen_partial||combined.is_some(){return Err("E_RESOURCE: selected numerical meaning dependencies exceed graph grant".into());}*graph=before;}}Ok(())
 }
 fn add_current_original_partial_goal_scope(s:&Interaction,g:&mut MeaningGraph,pin:&str)->Result<Vec<String>,String>{
- let Some(row)=dialogue::current_partial_conditional_goal_record(s)else{return Ok(vec![]);};if s.meaning["actualOriginalConditionalGoalRecord"]["digest"]==row["digest"]{return Ok(vec![]);}let identity=digest("control.meaning.original-partial-owner-goal-relation",&json!([s.source,row["digest"]]))?;let scoped=scope(s,ScopeMode::Desired,&s.source,&identity,row["originalLanguage"].as_str().unwrap_or(&s.language),s.time)?;
- let m=json!({"act":"source-conditional-goal-assessment","actualOriginalConditionalGoalRecord":row,"actualOriginalGoalRelationScopeUnresolved":true,"externalEffectsAuthorized":false});let roots=meaning_roots(s,g,&m,&scoped,pin,0)?;for root in &roots{g.admit_alternative(root.clone(),pin.to_owned(),identity.clone(),Admission::StructuralAlternative,semantic_position(s),original_span(s))?;}Ok(roots)
+ let mut out=Vec::new();for row in dialogue::current_conditional_goal_records(s).into_iter().filter(|r|r["conditionalGoalReading"]["actualOriginalGoalRelationScopeUnresolved"]==true){if s.meaning["actualOriginalConditionalGoalRecord"]["digest"]==row["digest"]{continue;}let identity=digest("control.meaning.original-partial-owner-goal-relation",&json!([s.source,row["digest"]]))?;let scoped=scope(s,ScopeMode::Desired,&s.source,&identity,row["originalLanguage"].as_str().unwrap_or(&s.language),s.time)?;
+ let m=json!({"act":"source-conditional-goal-assessment","actualOriginalConditionalGoalRecord":row,"actualOriginalGoalRelationScopeUnresolved":true,"externalEffectsAuthorized":false});let roots=meaning_roots(s,g,&m,&scoped,pin,0)?;for root in &roots{g.admit_alternative(root.clone(),pin.to_owned(),identity.clone(),Admission::StructuralAlternative,semantic_position(s),original_span(s))?;}out.extend(roots);}Ok(out)
 }
 fn build_current(s:&Interaction)->Result<(MeaningGraph,Vec<String>),String>{
  if let Some((mut graph,roots))=build_retained_typed_inquiry(s)?{let pin=graph.add_source(owner_pin(s,original_span(s)))?;let _=add_current_original_partial_goal_scope(s,&mut graph,&pin)?;add_current_role_priors(s,&mut graph,&roots,&pin)?;add_acquired_source_concept_domains(s,&mut graph,&roots,&pin)?;graph.validate()?;return Ok((graph,roots));}
@@ -600,7 +601,7 @@ fn validate_current_context_template(s:&Interaction)->Result<(),String>{
 }
 pub(super) fn admit(s:&mut Interaction)->Result<bool,String>{
  validate_current_context_template(s)?;
- if !contextual_owner_source(s,&s.source)||s.meaning.is_null()&&(s.objective_analysis["originalObjective"]!=s.text||s.objective_analysis["meaningEstablished"]!=false)&&dialogue::current_partial_conditional_goal_record(s).is_none(){return Ok(false);}
+ if !contextual_owner_source(s,&s.source)||s.meaning.is_null()&&(s.objective_analysis["originalObjective"]!=s.text||s.objective_analysis["meaningEstablished"]!=false)&&!dialogue::current_conditional_goal_records(s).iter().any(|r|r["conditionalGoalReading"]["actualOriginalGoalRelationScopeUnresolved"]==true){return Ok(false);}
  let identity=meaning_digest(s)?;let current=&s.discourse[CURRENT];
  if valid(current,CURRENT_SCHEMA)&&record_scope_current(s,current)&&current["originalUtteranceSource"]==s.source&&current["originalMeaningDigest"]==identity{return Ok(true);}
  let (graph,roots)=match build_current(s){Ok(v)=>v,Err(e)if e.starts_with("E_RESOURCE")=>{s.discourse["nativeMeaningResourceDeferred"]=json!({"originalSource":s.source,"originalMeaningDigest":identity,"serializedGraphGrant":graph_budget(s),"detail":e,"renewableResourceBudget":true});return Ok(false);},Err(e)=>return Err(e)};

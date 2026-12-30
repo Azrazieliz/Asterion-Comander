@@ -6,6 +6,7 @@ use serde_json::{json,Value};
 #[path="repository_structured_result_witness.rs"]mod witness;
 #[path="repository_scoped_relational_comprehension.rs"]mod scoped;
 pub(super) fn scoped_constraint(w:&[Token],projection:&Value)->Option<Value>{scoped::constraint(w,projection)}
+pub(super) fn recurrence_source_phrase(w:&[Token])->bool{scoped::recurrence_source_phrase(w)}
 pub(super) fn requires_scoped_contract(w:&[Token])->bool{scoped::requires_scoped(w)}
 fn words(s:&str)->Vec<String>{
  let mut out=vec![];let mut part=String::new();let mut lower=false;
@@ -135,7 +136,7 @@ pub(super) fn derive(w:&[Token],projection:&Value,result_shape:&Value,current:&V
  let result=expression(w,projection,0)?;matches!(result["op"].as_str(),Some("collection-result"|"numeric-result")).then_some(result)
 }
 fn same_shape(from:&Value,to:&Value)->bool{if to["kind"]=="any"{return true;}if from["kind"]==to["kind"]{if from["kind"]=="array"{return same_shape(&from["items"],&to["items"]);}if from["kind"]=="record"{return from==to;}return true;}to["kind"]=="number"&&numeric(from)||integer(from)&&integer(to)}
-pub(super) fn output_shape(expression:&Value,shape:&Value)->bool{matches!(expression["op"].as_str(),Some("scoped-collection-result"|"collection-result"|"numeric-result"|"comparison"|"logic-not"|"logic-and"|"logic-or"|"record-result"|"ordering-result"))&&same_shape(&expression["shape"],shape)}
+pub(super) fn output_shape(expression:&Value,shape:&Value)->bool{matches!(expression["op"].as_str(),Some("scoped-collection-result"|"scoped-recurrence-result"|"conditional-result"|"collection-result"|"numeric-result"|"comparison"|"logic-not"|"logic-and"|"logic-or"|"record-result"|"ordering-result"))&&same_shape(&expression["shape"],shape)}
 fn exact_integer(v:&Value)->Option<i128>{v.as_i64().map(i128::from).or_else(||v.as_u64().map(i128::from))}
 fn integer_value(v:i128)->Option<Value>{i64::try_from(v).ok().map(|n|json!(n)).or_else(||u64::try_from(v).ok().map(|n|json!(n)))}
 fn numeric_eval(op:&str,a:&Value,b:&Value)->Option<Value>{
@@ -182,14 +183,29 @@ fn scoped_eval(e:&Value,input:&Value,row:Option<&Value>,depth:usize,ctx:&mut Eva
  visit(e,bindings,0,input,row,depth,ctx,&mut acc)?;
  Some(match kind{"count"=>json!(acc.count),"any"|"all"|"sum"=>acc.value,"select"=>json!(acc.items),"min"|"max"=>acc.selected?,"mean"if acc.count>0=>numeric_eval("divide",&acc.value,&json!(acc.count))?,_=>return None})
 }
+// Independently interpret the original state recurrence in source order.
+// A history carries each actual transition value, including initial only
+// if the original objective explicitly requests it.
+fn recurrence_eval(e:&Value,input:&Value,row:Option<&Value>,depth:usize,ctx:&mut EvalContext<'_>)->Option<Value>{
+ let state_id=e["stateBindingId"].as_str()?.to_owned();let item_id=e["itemBindingId"].as_str()?.to_owned();if state_id==item_id||ctx.bound.contains_key(&state_id)||ctx.bound.contains_key(&item_id){return None;}
+ let mut state=eval_ctx(&e["initial"],input,row,depth+1,ctx)?;
+ let shape=&e["stateShape"];let valid=|v:&Value|super::super::source_projection::matches_value_shape(shape,v).ok()==Some(true);if !valid(&state){return None;}
+ let collection=eval_ctx(&e["collection"],input,row,depth+1,ctx)?;let items=collection.as_array()?;let history=e["resultMode"]=="history";if !history&&e["resultMode"]!="final"{return None;}
+ let mut states=Vec::new();if history&&e["includeInitial"]==true{states.push(state.clone());}
+ for n in 0..items.len(){let index=if e["reverse"]==true{items.len()-1-n}else{n};ctx.bound.insert(state_id.clone(),state.clone());ctx.bound.insert(item_id.clone(),items[index].clone());let next=eval_ctx(&e["step"],input,row,depth+1,ctx);ctx.bound.remove(&state_id);ctx.bound.remove(&item_id);state=next?;if !valid(&state){return None;}if history{states.push(state.clone());}}
+ Some(if history{json!(states)}else{state})
+}
 fn eval_ctx(e:&Value,input:&Value,row:Option<&Value>,depth:usize,ctx:&mut EvalContext<'_>)->Option<Value>{if depth>128{return None;}match e["op"].as_str()?{
  "owned-call-result"=>{let mut args=serde_json::Map::new();for(name,expression)in e["arguments"].as_object()?{args.insert(name.clone(),eval_ctx(expression,input,row,depth+1,ctx)?);}let args=Value::Object(args);let t=&e["target"];match super::super::source_projection::matches(&t["inputProjection"],&args){Ok(true)=>{},Ok(false)=>return None,Err(e)=>{ctx.error=Some(e);return None;}}let actual=ctx.invoke(t,&args)?;match super::super::source_projection::matches_value_shape(&t["returnProjection"]["shape"],&actual){Ok(true)=>Some(actual),Ok(false)=>None,Err(e)=>{ctx.error=Some(e);None}}},
  "scoped-collection-result"=>scoped_eval(e,input,row,depth,ctx),
+ "scoped-recurrence-result"=>recurrence_eval(e,input,row,depth,ctx),
+ "conditional-result"=>{let selected=if eval_ctx(&e["predicate"],input,row,depth+1,ctx)?.as_bool()?{"then"}else{"else"};eval_ctx(&e[selected],input,row,depth+1,ctx)},
  "bound-field"=>at_path(ctx.bound.get(e["bindingId"].as_str()?)?,&e["path"]).cloned(),
  "ordering-result"=>ordered(e,input,row,depth,ctx),
  "record-result"=>Some(Value::Object(e["fields"].as_object()?.iter().map(|(k,v)|Some((k.clone(),eval_ctx(v,input,row,depth+1,ctx)?))).collect::<Option<serde_json::Map<String,Value>>>()?)),
  "literal"=>e.get("value").cloned(),"input-field"=>at_path(input,&e["path"]).cloned(),"row-field"=>at_path(row?,&e["path"]).cloned(),
- "concat"=>{let mut out=String::new();for v in e["parts"].as_array()?{let piece=eval_ctx(v,input,row,depth+1,ctx)?;out.push_str(piece.as_str()?);}Some(json!(out))},
+ "array-result"=>Some(json!(e["items"].as_array()?.iter().map(|x|eval_ctx(x,input,row,depth+1,ctx)).collect::<Option<Vec<_>>>()?)),
+ "concat"=>{if e["shape"]["kind"]=="array"{let mut out=vec![];for v in e["parts"].as_array()?{let piece=eval_ctx(v,input,row,depth+1,ctx)?;out.extend(piece.as_array()?.iter().cloned());}Some(json!(out))}else{let mut out=String::new();for v in e["parts"].as_array()?{let piece=eval_ctx(v,input,row,depth+1,ctx)?;out.push_str(piece.as_str()?);}Some(json!(out))}},
  "numeric-result"=>numeric_eval(e["operator"].as_str()?,&eval_ctx(&e["left"],input,row,depth+1,ctx)?,&eval_ctx(&e["right"],input,row,depth+1,ctx)?),
  "logic-not"=>Some(json!(!eval_ctx(&e["value"],input,row,depth+1,ctx)?.as_bool()?)),"logic-and"=>{let a=eval_ctx(&e["left"],input,row,depth+1,ctx)?.as_bool()?;Some(json!(a&&eval_ctx(&e["right"],input,row,depth+1,ctx)?.as_bool()?))},"logic-or"=>{let a=eval_ctx(&e["left"],input,row,depth+1,ctx)?.as_bool()?;Some(json!(a||eval_ctx(&e["right"],input,row,depth+1,ctx)?.as_bool()?))},
  "comparison"=>{let a=eval_ctx(&e["left"],input,row,depth+1,ctx)?;let b=eval_ctx(&e["right"],input,row,depth+1,ctx)?;let k=e["operator"].as_str()?;if let(Some(a),Some(b))=(exact_integer(&a),exact_integer(&b)){return Some(json!(match k{"eq"=>a==b,"ne"=>a!=b,"lt"=>a<b,"le"=>a<=b,"gt"=>a>b,"ge"=>a>=b,_=>return None}));}if a.is_number()&&b.is_number(){let(a,b)=(a.as_f64()?,b.as_f64()?);return Some(json!(match k{"eq"=>a==b,"ne"=>a!=b,"lt"=>a<b,"le"=>a<=b,"gt"=>a>b,"ge"=>a>=b,_=>return None}));}Some(json!(condition(&a,k,&b)))},

@@ -69,7 +69,7 @@ impl SourceWorld {
     pub(super) fn verify(&self,initial:&[Atom],goals:&[Atom],ops:&[planning::Operator],steps:&[planning::PlanStep],milestones:&[Vec<Atom>],invariants:&[Atom],limits:&mut Limits<'_>,memory:u64)->Result<Option<Value>,String>{
         let mut base=self.base.clone();let Some(mut world)=self.closure(&base,limits,memory)?else{return Ok(None);};
         if world!=initial||!invariants.iter().all(|a|satisfied(&world,a)){return Ok(None);}
-        let mut at=advance(&world,milestones,0);
+        let mut at=advance_chain(&world,milestones,0);
         let mut trace=vec![json!({"state":state_key(&world)?,"baseState":state_key(&base)?,"milestones":at})];
         for p in steps{
             if !limits.spend(){return Ok(None);}
@@ -77,7 +77,7 @@ impl SourceWorld {
             if state_key(&world)?!=p.before||op.sources!=p.sources{return Ok(None);}
             let Some((next,derived,action))=self.transition(&base,&world,op,&p.bindings,limits,memory)?else{return Ok(None);};
             if state_key(&derived)?!=p.after||action!=p.action||!invariants.iter().all(|a|satisfied(&derived,a)){return Ok(None);}
-            at=advance(&derived,milestones,at);base=next;world=derived;
+            at=advance_chain(&derived,milestones,at);base=next;world=derived;
             trace.push(json!({"state":state_key(&world)?,"baseState":state_key(&base)?,"milestones":at}));
         }
         if at!=milestones.len()||!goals.iter().all(|a|satisfied(&world,a)){return Ok(None);}

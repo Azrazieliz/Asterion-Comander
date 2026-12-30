@@ -20,7 +20,8 @@ fn state_key(a:&[Atom])->Result<String,String>{digest("control.plan.world",&json
 fn root_set(v:&Value)->BTreeSet<String>{v.as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_owned).collect()}
 fn grounded(v:&Value)->Option<Atom>{decode::<Atom>(v,"deliberation source target").ok().filter(|a|a.validate(true).is_ok())}
 fn satisfied(world:&[Atom],a:&Atom)->bool{world.contains(a)&&!world.contains(&a.opposite())}
-fn advance(world:&[Atom],chains:&[Vec<Vec<Atom>>],prior:&[usize])->Vec<usize>{chains.iter().enumerate().map(|(i,stages)|{let mut at=prior.get(i).copied().unwrap_or(0);while at<stages.len()&&stages[at].iter().all(|a|satisfied(world,a)){at+=1;}at}).collect()}
+fn advance_chain(world:&[Atom],stages:&[Vec<Atom>],mut at:usize)->usize{while at<stages.len()&&stages[at].iter().all(|a|satisfied(world,a)){at+=1;}at}
+fn advance(world:&[Atom],chains:&[Vec<Vec<Atom>>],prior:&[usize])->Vec<usize>{chains.iter().enumerate().map(|(i,stages)|advance_chain(world,stages,prior.get(i).copied().unwrap_or(0))).collect()}
 fn total_milestones(chains:&[Vec<Vec<Atom>>])->usize{chains.iter().map(Vec::len).sum()}
 fn achieved(world:&[Atom],t:&[Target])->BTreeSet<usize>{t.iter().enumerate().filter(|(_,t)|satisfied(world,&t.atom)).map(|(i,_)|i).collect()}
 fn lost(world:&[Atom],t:&[Target])->BTreeSet<usize>{t.iter().enumerate().filter(|(_,t)|satisfied(world,&t.atom.opposite())).map(|(i,_)|i).collect()}

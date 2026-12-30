@@ -715,6 +715,15 @@ pub(super) fn direct_declared_conditional_explanation(s:&Interaction,proof:&Valu
 pub(super) fn declared_conditional_query_bridge(s:&mut Interaction,grant:&Value,c:&AtomicBool)->Result<bool,String>{flat_query::begin(s,grant,c)}
 pub(super) fn flat_declared_query_relevant(s:&Interaction,q:&Value)->bool{flat_query::relevant(s,q)}
 pub(super) fn evaluate_flat_declared_query(s:&Interaction,q:&Value,checkpoint:Option<&Value>,grant:&Value,c:&AtomicBool)->Result<Option<Value>,String>{flat_query::evaluate(s,q,checkpoint,grant,c)}
+/// A previously independently admitted canonical query can require the
+/// same local source closure even when its variables are not grounded.
+pub(super) fn retained_original_query_context_relevant(s:&Interaction,atoms:&[Atom])->bool{
+ !atoms.is_empty()&&atoms.iter().all(|a|a.predicate!="source_scoped_predication"&&a.validate(false).is_ok())&&atoms.iter().any(|a|source_rules::relevant_for(s,a)||super::role_equivalence_learning::has_original_role_mapping(s,&a.predicate,a.arguments.len()))
+}
+pub(super) fn advance_retained_original_query_context(s:&Interaction,atoms:&[Atom],act:&str,excluded:Option<&Value>,checkpoint:Option<&Value>,grant:&Value,c:&AtomicBool)->Result<Option<Value>,String>{
+ if !retained_original_query_context_relevant(s,atoms){return Ok(None);}
+ Ok(Some(contextual_quantifier::advance_query(s,atoms,act,excluded,checkpoint,grant,c)?))
+}
 /// Extract all exact relation dependencies without turning the original
 /// conditional/quantified/negated expression into a factual conjunction.
 pub(super) fn retained_scope_dependencies(scopes:&Value)->Result<Option<Vec<Atom>>,String>{

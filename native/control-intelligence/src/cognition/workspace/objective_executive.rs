@@ -3,6 +3,7 @@
 //! supply the evidence. A selected mechanism is not itself a fulfilled goal.
 use super::*;
 const OUTCOME:&str="asterion.control.objective-outcome/1";
+const GOAL_RELATION_MEANING:&str="original-goal-relation-meaning";
 #[path="objective_executive/source_join.rs"] mod source_join;
 #[derive(Clone,Debug,Serialize,Deserialize)]
 #[serde(rename_all="camelCase")]
@@ -118,7 +119,7 @@ impl Executive{
         if !next.iter().any(|r|r.required){return Ok(());}
         self.structural_contract_digest=Some(digest("control.original-objective-structure",contract)?);
         self.source_segments=segments;
-        self.obligations=next;self.retain_meaning_dependencies(contract)?;Ok(())
+        next.extend(self.obligations.iter().filter(|o|o.kind==GOAL_RELATION_MEANING).cloned());self.obligations=next;self.retain_meaning_dependencies(contract)?;Ok(())
     }
     /// Incorporate the actual shared acquired structural scope graph. Only
     /// exact original clause/token identities are admitted. Attached content
@@ -326,10 +327,65 @@ pub(super) fn prepare(s:&mut Interaction,grant:&Value,c:&AtomicBool)->Result<(),
     Ok(())
 }
 
+// Preserve meaning failures separately from the work or answer they constrain.
+// A flattened successful atom or a specialist's whole-span answer cannot
+// certify an original unresolved attachment. The relation scope is renewable:
+// a verified replacement of the actual original reading can discharge the
+// *meaning* obligation without proving the desired result occurred.
+fn retain_original_goal_relation_meaning(s:&mut Interaction)->Result<(),String>{
+    let records=dialogue::current_conditional_goal_records(s);
+    if records.is_empty(){return Ok(());}
+    let Some(e)=s.executive.as_mut()else{return Ok(());};
+    let Some(delta)=s.source_text_origin_offset.checked_sub(e.original_offset).and_then(|v|usize::try_from(v).ok())else{return Ok(());};
+    let Some(end)=delta.checked_add(s.text.len())else{return Ok(());};
+    let scope=[delta,end];
+    if e.original_text.get(delta..end)!=Some(s.text.as_str()){return Ok(());}
+    let incomplete=records.iter().filter(|r|r["conditionalGoalReading"]["actualOriginalGoalRelationScopeUnresolved"]==true||r["conditionalGoalReading"]["actualOriginalRelationReadingSelectionUnresolved"]==true).collect::<Vec<_>>();
+    let conflicting=records.len()>1;
+    let selected=&s.meaning["actualOriginalConditionalGoalRecord"];
+    let independent_complete=if incomplete.is_empty()&&!conflicting{
+        let r=&records[0];(selected["digest"]==r["digest"]&&r["conditionalGoalReading"]["actualAllOriginalRelationshipMeaningsEstablished"]==true&&r["conditionalGoalReading"]["allOriginalSourceTokensRepresented"]==true&&r["conditionalGoalReading"]["actualVolitionalForceUnresolved"]!=true).then_some(r)
+    }else{None};
+    if incomplete.is_empty()&&!conflicting{
+        if let Some(record)=independent_complete{
+            let proof=digest("control.exact-original-goal-relationship-meaning",&json!([s.source,scope,record["digest"]]))?;
+            for o in e.obligations.iter_mut().filter(|o|o.kind==GOAL_RELATION_MEANING&&o.original_span==scope){
+                o.state="fulfilled".into();o.evidence_digests=vec![proof.clone()];
+                o.meaning["actualRecoveredOriginalRelationshipSourceDigest"]=record["digest"].clone();
+            }
+        }
+        return Ok(());
+    }
+    let candidates=records.iter().map(|r|json!({
+        "recordDigest":r["digest"],"originalGoalRoot":r["conditionalGoalReading"]["goalRoot"],
+        "originalMatrixRoot":r["conditionalGoalReading"]["matrixRoot"],
+        "originalRelationshipScopes":r["conditionalGoalReading"]["actualOriginalAdditionalGoalRelations"].as_array().into_iter().flatten().map(|rel|{
+            let edge=&rel["originalRelationScopeEdge"];
+            json!({"originalEdge":edge["actualOriginalRelationEdge"],"operatorAlternatives":edge["actualOriginalRelationScopeAlternatives"],
+                "actualRelationMeaningUnresolved":edge["actualOriginalRelationMeaningUnresolved"],
+                "actualParticipantMeaningEstablished":rel["content"]["actualOriginalRelationClauseMeaningEstablished"]})
+        }).collect::<Vec<_>>()
+    })).collect::<Vec<_>>();
+    let meaning=json!({"actualOriginalScopeMeaningCandidates":candidates,"actualUnresolvedScopeMeaningNotOutcomeFailure":true,"externalEffectsAuthorized":false});
+    if let Some(o)=e.obligations.iter_mut().find(|o|o.kind==GOAL_RELATION_MEANING&&o.original_span==scope){
+        if o.meaning!=meaning||o.state=="fulfilled"{o.meaning=meaning;o.state="unresolved".into();o.surface_state="pending".into();o.evidence_digests.clear();e.terminal_observed=false;}
+    }else{
+        e.obligations.push(obligation(&e.original_source,&e.original_text,scope,GOAL_RELATION_MEANING,true,meaning)?);e.terminal_observed=false;
+    }
+    Ok(())
+}
+fn unresolved_original_goal_relation_meaning(s:&Interaction)->bool{
+    let current=dialogue::current_conditional_goal_records(s);
+    if current.len()>1||current.iter().any(|r|r["conditionalGoalReading"]["actualOriginalGoalRelationScopeUnresolved"]==true||r["conditionalGoalReading"]["actualOriginalRelationReadingSelectionUnresolved"]==true){return true;}
+    s.executive.as_ref().is_some_and(|e|{
+        let [a,b]=e.active_scope.unwrap_or([0,e.original_text.len()]);
+        e.obligations.iter().any(|o|o.kind==GOAL_RELATION_MEANING&&o.state!="fulfilled"&&a<=o.original_span[0]&&o.original_span[1]<=b)
+    })
+}
 fn refresh(s:&mut Interaction)->Result<(),String>{
     if s.executive.as_ref().is_some_and(|e|e.structural_contract_digest.is_none()&&e.active_scope.is_none()&&e.original_text==s.text){
         if let Some(contract)=super::source_requested_operation::cached_current_contract(s).cloned(){s.executive.as_mut().unwrap().apply_contract(&contract)?;}
-    }Ok(())
+    }retain_original_goal_relation_meaning(s)
 }
 pub(super) fn selected(s:&mut Interaction,mechanism:&str){
     if let Some(e)=s.executive.as_mut(){e.selected_mechanism=Some(mechanism.into());let attempt=json!({"mechanism":mechanism,"scope":e.active_scope,"phase":s.phase,"status":s.answers["status"],"actualSelectionNotWholeObjectiveProof":true});if e.attempts.last()!=Some(&attempt){e.attempts.push(attempt);}}
@@ -577,7 +633,7 @@ fn apply_factorized_scopes(e:&mut Executive,meaning:&Value,proofs:&[FactorizedSc
             };
             let contained=e.obligations.iter().enumerate().filter(|(_,o)|o.required&&span[0]<=o.original_span[0]&&o.original_span[1]<=span[1]).map(|(i,_)|i).collect::<Vec<_>>();
             for(j,o)in e.obligations.iter_mut().enumerate(){
-                if !o.required||o.kind=="constraint"||o.state=="conflicting"{continue;}
+                if !o.required||o.kind=="constraint"||o.kind==GOAL_RELATION_MEANING||o.state=="conflicting"{continue;}
                 let exact= bounds(&e.original_text,&o.meaning["predicateSpan"])==Some(predicate);
                 if exact||contained.len()==1&&contained[0]==j{
                     let pin=digest("control.exact-delivered-factorized-source-scope",&json!([proof.pin,f,current,o.original_span,o.original_clause_sha256]))?;
@@ -801,7 +857,7 @@ pub(super) fn prepare_terminal_native_proof(s:&mut Interaction,grant:&Value,c:&A
  Ok(())
 }
 pub(super) fn local_proof_complete(s:&Interaction)->bool{
-    if s.phase!="done"||actual_partial(&s.answers)||s.answers["objectiveComplete"]==false{return false;}
+    if s.phase!="done"||actual_partial(&s.answers)||s.answers["objectiveComplete"]==false||unresolved_original_goal_relation_meaning(s){return false;}
     let a=&s.answers;let status=a["status"].as_str().unwrap_or("");
     // A qualified self-process explanation reopens actual earlier source
     // and current original reference, not a generic capability status.
@@ -919,7 +975,7 @@ fn apply_ledger(e:&mut Executive,a:&Value,offset:usize)->Result<bool,String>{
         let mut matched=false;
         for (i,o) in e.obligations.iter_mut().enumerate(){
             let exact=o.original_span==[a,b]&&o.original_clause_sha256==sha(raw);
-            if exact||broad&&covered[0]==i&&o.kind=="requested-outcome"{
+            if o.kind!=GOAL_RELATION_MEANING&&(exact||broad&&covered[0]==i&&o.kind=="requested-outcome"){
                 matched=true;
                 if state=="fulfilled"&&!pins.is_empty()&&(o.state!="conflicting"||explicit_resolution){
                     o.state="fulfilled".into();for pin in &pins{if !o.evidence_digests.contains(pin){o.evidence_digests.push(pin.clone());}}
@@ -1265,7 +1321,7 @@ pub(super) fn outcome(s:&mut Interaction,answer:&str,processing:&str)->Result<Va
     if proof&&!partial&&required==1&&e.active_scope.is_none(){
         let pin=digest("control.actual-original-objective-result",&json!([s.meaning,s.answers,s.responses]))?;
         let original=&e.original_text;
-        for o in e.obligations.iter_mut().filter(|o|o.required&&o.state!="conflicting"&&o.kind!="constraint"&&
+        for o in e.obligations.iter_mut().filter(|o|o.required&&o.state!="conflicting"&&o.kind!="constraint"&&o.kind!=GOAL_RELATION_MEANING&&
             (o.kind!="uninterpreted-question-scope"||original.get(o.original_span[0]..o.original_span[1]).is_some_and(|v|v.trim()==original.trim()))){o.state="fulfilled".into();if !o.evidence_digests.contains(&pin){o.evidence_digests.push(pin.clone());}}
     }
     let complete=s.phase=="done"&&delivered&&(!partial||combined)&&required>0&&e.obligations.iter().filter(|o|o.required).all(|o|o.state=="fulfilled")&&e.active_scope.is_none();
@@ -1331,8 +1387,8 @@ fn apply_compound(e:&mut Executive,a:&Value)->Result<(),String>{
         // A clause's exact joint interpretation covers all of its own roles
         // only if the original compound producer explicitly qualified it.
         if proved&&clause["verifiedSingleMeaning"]==true&&!candidates.is_empty(){
-            for i in candidates{let o=&mut e.obligations[i];if o.state=="conflicting"{continue;}o.state="fulfilled".into();for pin in &pins{if !o.evidence_digests.contains(pin){o.evidence_digests.push(pin.clone());}}}
-        }else if row["answer"]["status"]=="conditional"{for i in candidates{if e.obligations[i].state!="fulfilled"{e.obligations[i].state="conditional".into();}}}
+            for i in candidates{let o=&mut e.obligations[i];if o.state=="conflicting"||o.kind==GOAL_RELATION_MEANING{continue;}o.state="fulfilled".into();for pin in &pins{if !o.evidence_digests.contains(pin){o.evidence_digests.push(pin.clone());}}}
+        }else if row["answer"]["status"]=="conditional"{for i in candidates{if e.obligations[i].state!="fulfilled"&&e.obligations[i].kind!=GOAL_RELATION_MEANING{e.obligations[i].state="conditional".into();}}}
     }
     Ok(())
 }
@@ -1345,7 +1401,7 @@ fn contribution(s:&mut Interaction,scope:Option<[usize;2]>,proof:bool)->Value{
         "actualOriginalSource":s.source,"actualOriginalScopeSha256":sha(&s.text)})
 }
 fn question_scopes(e:&Executive)->Vec<[usize;2]>{
-    if e.obligations.iter().any(|o|o.required&&o.kind=="constraint"){return vec![];}
+    if e.obligations.iter().any(|o|o.required&&(o.kind=="constraint"||o.kind==GOAL_RELATION_MEANING)){return vec![];}
     let mut spans=Vec::new();let mut end=0;
     for segment in &e.source_segments{
         if segment["questionPunctuation"]!=true{return vec![];}
@@ -1457,7 +1513,7 @@ pub(super) fn advance(s:&mut Interaction,grant:&Value,c:&AtomicBool)->Result<(),
         let ledger_complete={let e=s.executive.as_mut().unwrap();apply_ledger(e,&s.answers,start)?};
         {let e=s.executive.as_mut().unwrap();
             let indices=e.obligations.iter().enumerate().filter(|(_,o)|o.required&&start<=o.original_span[0]&&o.original_span[1]<=end).map(|(i,_)|i).collect::<Vec<_>>();
-            if local_complete&&scoped_surface_complete&&indices.len()==1{let pin=digest("control.actual-native-scoped-objective-result",&json!([s.source,s.text,s.meaning,s.answers]))?;let o=&mut e.obligations[indices[0]];if o.state!="conflicting"&&o.kind!="constraint"{o.state="fulfilled".into();if !o.evidence_digests.contains(&pin){o.evidence_digests.push(pin);}}}
+            if local_complete&&scoped_surface_complete&&indices.len()==1{let pin=digest("control.actual-native-scoped-objective-result",&json!([s.source,s.text,s.meaning,s.answers]))?;let o=&mut e.obligations[indices[0]];if o.state!="conflicting"&&o.kind!="constraint"&&o.kind!=GOAL_RELATION_MEANING{o.state="fulfilled".into();if !o.evidence_digests.contains(&pin){o.evidence_digests.push(pin);}}}
         }
         // Read-only sources can retain qualified discourse on this exact
         // span; unqualified terminal alternatives do not assert facts.
@@ -1876,7 +1932,7 @@ fn settle_source_alternatives(s:&mut Interaction,current_proof:bool,grant:&Value
     if e.source_alternative_contributions.is_empty(){return Ok(());}
     let offset=e.active_scope.map_or(0,|scope|scope[0]);apply_ledger(e,&s.answers,offset)?;apply_common_scopes(e,&original_scopes)?;
     if current_proof{let [start,end]=e.active_scope.unwrap_or([0,e.original_text.len()]);let targets=e.obligations.iter().enumerate().filter(|(_,o)|o.required&&start<=o.original_span[0]&&o.original_span[1]<=end).map(|(i,_)|i).collect::<Vec<_>>();
-        if targets.len()==1{let pin=digest("control.actual-source-alternative-proof",&json!([s.source,s.text,s.meaning,s.answers]))?;let o=&mut e.obligations[targets[0]];if o.state!="conflicting"&&o.kind!="constraint"&&
+        if targets.len()==1{let pin=digest("control.actual-source-alternative-proof",&json!([s.source,s.text,s.meaning,s.answers]))?;let o=&mut e.obligations[targets[0]];if o.state!="conflicting"&&o.kind!="constraint"&&o.kind!=GOAL_RELATION_MEANING&&
             (o.kind!="uninterpreted-question-scope"||o.original_span==[start,end]){o.state="fulfilled".into();if !o.evidence_digests.contains(&pin){o.evidence_digests.push(pin);}}}}
     let mut prior=std::mem::take(&mut e.source_alternative_contributions);
     let scope=e.active_scope;let unresolved_conflict=e.obligations.iter().any(|o|o.required&&o.state=="conflicting");
