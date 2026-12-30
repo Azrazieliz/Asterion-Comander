@@ -24,10 +24,11 @@
         {
           "priorIntegratedSha256": "cc362de612cb07a4943cc098a790c68d9b54b1f24c28720beeaad1e36e2fb96e",
           "integratedSha256": "ca95d6ce4a5da3a794afffd8ac11b0ed0cf45778ad3d78b155e43d360ba77bb0",
-          "sourceRevision": "30570531622448cb96af753fe7884ac57089243c",
+          "sourceRevision": "c320b6d3ae195300fb9f48fe59d0d4913f13e587",
           "correction": "Retains upstream lifetime correction and explicit-frame pure-program dispatch; binds source-owned virtual resources, cells, value algebra and typed source exceptions through the existing budget/cancellation and continuation interfaces. Exceptions do not catch authority, integrity or resource failures.",
           "productionConsumers": "native_program::execute_function; native_program_continuation; control native Python source lowering (python_frontend.rs, python_protected.rs, python_runtime_closures.rs).",
-          "qualification": "Exact pinned upstream and integrated source reviewed; host, Android, and independent behavioral verification pending."
+          "qualification": "Exact pinned upstream and integrated source reviewed; host, Android, and independent behavioral verification pending.",
+          "sourceTree": "349d2db681e17b1c090fb5594b439060c64f0f42"
         }
       ],
       "pro02Correction": "Share the explicit-frame continuation engine with direct supported pure function execution; keep outer WP09 budget and capability boundaries.",
@@ -169,10 +170,11 @@
         {
           "priorIntegratedSha256": "9990da53a57fb58c77bd826c55f3385e9c55a908e8739af1eb78097d95ab54ef",
           "integratedSha256": "188b88005284f361fd1827e51b268ea823d32dbc0f3271db3a0d8de6bd5ec4ac",
-          "sourceRevision": "30570531622448cb96af753fe7884ac57089243c",
+          "sourceRevision": "c320b6d3ae195300fb9f48fe59d0d4913f13e587",
           "correction": "Preserves canonical upstream serialization and prior borrowed-object digest; adds streamed typed-array-pair digest with exact canonical member sort, depth, domain prefix, byte extent and Unicode/number normalization. No change to authority or digest semantics intended.",
           "productionConsumers": "semantic/reason.rs::semantic_inputs_revision and workspace/research_source_dialogue/argument_network.rs; retained linguistic fitting consumer preserved.",
-          "qualification": "Exact pinned upstream and integrated source reviewed; host, Android, and independent behavioral verification pending."
+          "qualification": "Exact pinned upstream and integrated source reviewed; host, Android, and independent behavioral verification pending.",
+          "sourceTree": "349d2db681e17b1c090fb5594b439060c64f0f42"
         }
       ]
     },
@@ -334,15 +336,17 @@
         {
           "priorIntegratedSha256": "44f7a4c66effae898d0b2c9d62b250dda4635bd820cedd8ff8f62cdec278f3a3",
           "integratedSha256": "24b5d02e01fde4748101570288fa338277992bc45808b30b24e8086d75b86e6e",
-          "sourceRevision": "30570531622448cb96af753fe7884ac57089243c",
+          "sourceRevision": "c320b6d3ae195300fb9f48fe59d0d4913f13e587",
           "correction": "Exact owned explicit-frame evaluation, source task/heap state and typed exceptions; optional digest-only observed selected function call inputs for retained competence qualification. No raw arguments in observation receipt; ordinary no-observer path remains default.",
-          "qualification": "Exact pinned upstream and integrated source reviewed; host, Android, and independent behavioral verification pending."
+          "qualification": "Exact pinned upstream and integrated source reviewed; host, Android, and independent behavioral verification pending.",
+          "sourceTree": "349d2db681e17b1c090fb5594b439060c64f0f42"
         }
       ],
       "correction": "Exact owned explicit-frame evaluation, source task/heap state and typed exceptions; optional digest-only observed selected function call inputs for retained competence qualification. No raw arguments in observation receipt; ordinary no-observer path remains default.",
       "productionConsumers": "Control cognition/continuation.rs and engineering/evaluation.rs; source function execution in native_program.rs.",
       "qualification": "Exact pinned upstream and integrated source reviewed; host, Android, and independent behavioral verification pending.",
-      "sourceRevision": "30570531622448cb96af753fe7884ac57089243c"
+      "sourceRevision": "c320b6d3ae195300fb9f48fe59d0d4913f13e587",
+      "sourceTree": "349d2db681e17b1c090fb5594b439060c64f0f42"
     },
     {
       "path": "native/src/native_source_async_vm.rs",
@@ -353,7 +357,8 @@
       "correction": "Cooperative isolated coroutine/task scheduling, virtual timer and generator state, actual suspension and wake semantics without host clock, provider, or process authority.",
       "productionConsumers": "native_program_continuation.rs; Control Python runtime closure lowering.",
       "qualification": "Exact pinned upstream and integrated source reviewed; host, Android, and independent behavioral verification pending.",
-      "sourceRevision": "30570531622448cb96af753fe7884ac57089243c"
+      "sourceRevision": "c320b6d3ae195300fb9f48fe59d0d4913f13e587",
+      "sourceTree": "349d2db681e17b1c090fb5594b439060c64f0f42"
     },
     {
       "path": "native/src/native_source_exception.rs",
@@ -364,7 +369,8 @@
       "correction": "Typed declared source exception algebra, domain/predicate rejection and matching, retaining noncatchable engine/cancellation/integrity errors.",
       "productionConsumers": "native_program.rs and native_program_continuation.rs; protected source lowering.",
       "qualification": "Exact pinned upstream and integrated source reviewed; host, Android, and independent behavioral verification pending.",
-      "sourceRevision": "30570531622448cb96af753fe7884ac57089243c"
+      "sourceRevision": "c320b6d3ae195300fb9f48fe59d0d4913f13e587",
+      "sourceTree": "349d2db681e17b1c090fb5594b439060c64f0f42"
     },
     {
       "path": "native/src/native_source_heap.rs",
@@ -375,7 +381,8 @@
       "correction": "Explicit original instance, namespace and mutable container identity metadata and isolated heap value transitions.",
       "productionConsumers": "native_source_values.rs and source-owned state/identity lowering.",
       "qualification": "Exact pinned upstream and integrated source reviewed; host, Android, and independent behavioral verification pending.",
-      "sourceRevision": "30570531622448cb96af753fe7884ac57089243c"
+      "sourceRevision": "c320b6d3ae195300fb9f48fe59d0d4913f13e587",
+      "sourceTree": "349d2db681e17b1c090fb5594b439060c64f0f42"
     },
     {
       "path": "native/src/native_source_mutable_vm.rs",
@@ -386,7 +393,8 @@
       "correction": "Execution-local collection identity and mutation using sealed continuation machine state; no ambient namespace.",
       "productionConsumers": "native_program_continuation.rs and Control Python mutable value lowering.",
       "qualification": "Exact pinned upstream and integrated source reviewed; host, Android, and independent behavioral verification pending.",
-      "sourceRevision": "30570531622448cb96af753fe7884ac57089243c"
+      "sourceRevision": "c320b6d3ae195300fb9f48fe59d0d4913f13e587",
+      "sourceTree": "349d2db681e17b1c090fb5594b439060c64f0f42"
     },
     {
       "path": "native/src/native_source_resource.rs",
@@ -397,7 +405,8 @@
       "correction": "Pure source-owned virtual text-resource namespace transitions, no actual file handles, network, process or host path operations.",
       "productionConsumers": "native_program.rs and source.resource expressions from original Python frontend.",
       "qualification": "Exact pinned upstream and integrated source reviewed; host, Android, and independent behavioral verification pending.",
-      "sourceRevision": "30570531622448cb96af753fe7884ac57089243c"
+      "sourceRevision": "c320b6d3ae195300fb9f48fe59d0d4913f13e587",
+      "sourceTree": "349d2db681e17b1c090fb5594b439060c64f0f42"
     },
     {
       "path": "native/src/native_source_values.rs",
@@ -408,14 +417,16 @@
       "correction": "General source-language value algebra, ordered operations, mutable transitions, typed domain exceptions and role-preserving heap integration.",
       "productionConsumers": "native_program.rs, native_source_mutable_vm.rs and Control Python frontend/source value expression lowering.",
       "qualification": "Exact pinned upstream and integrated source reviewed; host, Android, and independent behavioral verification pending.",
-      "sourceRevision": "30570531622448cb96af753fe7884ac57089243c"
+      "sourceRevision": "c320b6d3ae195300fb9f48fe59d0d4913f13e587",
+      "sourceTree": "349d2db681e17b1c090fb5594b439060c64f0f42"
     }
   ],
   "currentIntegrationSourceReview": {
     "baselineRevision": "0fdb60ae13975f1c1f4b2d9d5e711a82123082fe",
-    "reviewedIntegratedSourceRevision": "30570531622448cb96af753fe7884ac57089243c",
+    "reviewedIntegratedSourceRevision": "c320b6d3ae195300fb9f48fe59d0d4913f13e587",
     "baselineUnmodified": true,
     "reviewMethod": "Exact pinned upstream blob comparison, original declaration anchors, source-level mechanism and production consumer review, indexed paths and exact bytes. Historical qualification retained as historical, not renewed.",
-    "qualification": "Exact pinned upstream and integrated source reviewed; host, Android, and independent behavioral verification pending."
+    "qualification": "Exact pinned upstream and integrated source reviewed; host, Android, and independent behavioral verification pending.",
+    "reviewedIntegratedSourceTree": "349d2db681e17b1c090fb5594b439060c64f0f42"
   }
 }
