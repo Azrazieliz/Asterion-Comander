@@ -182,12 +182,12 @@ fn dependency_proof(stage:&Value,projection:&Value,program:&Value)->R<Option<Val
  let body=json!({"schema":"asterion.control.source-result-dependency-closure/1","actualOriginalWrappedProgramDigest":stage["programDigest"],"actualOriginalResultProjectionDigest":projection["digest"],"actualOriginalWholeInputShape":original,"actualOriginalWholeInputShapeDigest":sha(&original.to_string()),"actualOriginalSourceExampleCount":stage["sourceExamples"].as_array().map_or(0,Vec::len),"actualSlicedProgramDigest":engineering::digest("control.engineering.source",program)?,"actualSlicedProgramContentSha256":sha(&program.to_string()),"actualCompleteRequiredOriginalInputPaths":paths,"actualReducedOriginalInputShape":reduced,"actualStaticSourceClosureContainsOnlyReachableFunctions":true,"actualStaticSelectedValueDependencyHypothesis":true,"actualUnconditionalWholeSourceEquivalenceEstablished":false,"actualOriginalFullOutputAvailabilityStillRequiredForDonorEvidence":true,"actualSlicedNativeBehaviorIndependentlyQualified":false,"historicalValuesRetained":false,"externalEffectsAuthorized":false});
  Ok(Some(json!({"digest":sha(&body.to_string()),"body":body})))
 }
-pub(super) fn discover(stage:&Value,projection:&Value,work:u64,c:&AtomicBool)->R<(Option<Value>,u64)>{
+pub fn discover(stage:&Value,projection:&Value,work:u64,c:&AtomicBool)->R<(Option<Value>,u64)>{
  let Some(path)=projection["body"]["actualOriginalOutputRolePath"].as_str()else{return Ok((None,1));};
  let (program,used)=match source_slice(&stage["program"],path,work,c){Ok(result)=>result,Err(e)if e.starts_with("E_CANCELLED")||e.starts_with("E_RESOURCE")=>return Err(e),Err(_)=>return Ok((None,work.max(1)))};
  Ok((dependency_proof(stage,projection,&program)?,used.max(1)))
 }
-pub(super) fn validate_basis(proof:&Value,basis:&Value)->R<()>{
+pub fn validate_basis(proof:&Value,basis:&Value)->R<()>{
  let b=&proof["body"];let projection=&basis["actualOriginalQualifiedOutputRoleProjection"];let original=&b["actualOriginalWholeInputShape"];
  let paths=b["actualCompleteRequiredOriginalInputPaths"].as_array().ok_or("E_INTEGRITY: original sliced required input paths")?.iter().map(|p|p.as_str().map(str::to_owned).ok_or("E_INTEGRITY: exact sliced input path")).collect::<Result<Vec<_>,_>>()?;
  let unique=paths.iter().collect::<BTreeSet<_>>();let Some(reduced)=reduced_shape(original,&paths)else{return Err("E_INTEGRITY: source dependency path projection changed".into());};
@@ -197,7 +197,7 @@ pub(super) fn validate_basis(proof:&Value,basis:&Value)->R<()>{
     b["historicalValuesRetained"]!=false||b["externalEffectsAuthorized"]!=false||["actualSlicedProgramDigest","actualSlicedProgramContentSha256"].iter().any(|k|b[*k].as_str().is_none_or(|p|p.len()!=64||!p.bytes().all(|c|c.is_ascii_hexdigit()))){return Err("E_INTEGRITY: exact original source-result dependency closure changed".into());}
  Ok(())
 }
-pub(super) fn reopen(stage:&Value,basis:&Value,cache:&mut Value,work:u64,c:&AtomicBool)->R<Value>{
+pub fn reopen(stage:&Value,basis:&Value,cache:&mut Value,work:u64,c:&AtomicBool)->R<Value>{
  let proof=&basis["actualOriginalSourceResultDependencyClosure"];validate_basis(proof,basis)?;let b=&proof["body"];stop(c)?;
  let projection=&basis["actualOriginalQualifiedOutputRoleProjection"];let path=projection["body"]["actualOriginalOutputRolePath"].as_str().ok_or("E_SCOPE: exact original result role path")?;
  if stage["programDigest"]!=b["actualOriginalWrappedProgramDigest"]||stage["inputShape"]!=b["actualOriginalWholeInputShape"]{return Err("E_INTEGRITY: live original source dependency input or program changed".into());}
@@ -223,7 +223,7 @@ pub(super) fn reopen(stage:&Value,basis:&Value,cache:&mut Value,work:u64,c:&Atom
 /// Reconstruct only fields actually read by the static slice. The
 /// source's original full input and its exact observed reduced tuple are
 /// still linked by their own original case identity for dual replay.
-pub(super) fn reduce_input(original:&Value,proof:&Value)->Option<Value>{
+pub fn reduce_input(original:&Value,proof:&Value)->Option<Value>{
  let b=&proof["body"];let mut result=json!({});
  fn insert(root:&mut Value,path:&[String],value:Value)->Option<()>{
   let(key,tail)=path.split_first()?;let fields=root.as_object_mut()?;

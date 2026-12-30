@@ -15,7 +15,7 @@ fn stop(c:&AtomicBool)->R<()> {if c.load(Ordering::Acquire){Err("E_CANCELLED: ty
 fn parts(p:&str)->Option<Vec<&str>>{let p=p.strip_prefix('/')?;if p.len()>384{return None;}let a=p.split('/').collect::<Vec<_>>();a.iter().all(|k|name(k)).then_some(a)}
 fn field_shape<'a>(mut schema:&'a Value,path:&str)->Option<&'a Value>{for k in parts(path)?{schema=schema["properties"].get(k)?;}Some(schema)}
 fn scalar(v:&Value,t:&str)->bool{match t{"string"=>v.as_str().is_some_and(|s|s.encode_utf16().count()<=1024),"integer"=>v.is_i64()||v.is_u64(),"number"=>v.as_f64().is_some_and(f64::is_finite),"boolean"=>v.is_boolean(),"null"=>v.is_null(),_=>false}}
-pub(super) fn accepts(v:&Value,s:&Value,depth:u8)->bool{
+pub fn accepts(v:&Value,s:&Value,depth:u8)->bool{
     if depth>5{return false;}
     let valid=match s["type"].as_str(){
         Some("object")=>v.as_object().zip(s["properties"].as_object()).is_some_and(|(m,p)|{
@@ -65,7 +65,7 @@ fn shape(s:&Value,depth:u8,budget:&mut usize)->R<()>{
     }
     Ok(())
 }
-pub(super) fn validate_contract(v:&Value)->R<()>{
+pub fn validate_contract(v:&Value)->R<()>{
     if !permitted(v,&["schema","input","output","effect_class","follow_up_action","follow_up_bindings"])||v["schema"]!="asterion.partner.typed-action/1"||
         !matches!(v["effect_class"].as_str(),Some("observation"|"action"|"unspecified"))||v["input"]["type"]!="object"||v["output"]["type"]!="object"{
         return Err("E_SCOPE: bounded declared typed partner contract only".into());}
@@ -167,7 +167,7 @@ fn source_witness(f:&SourceField)->Value{json!({"sourceId":f.root,"sourceScopeDi
 /// Closed structured actions can derive exact payload candidates from explicit
 /// original assignments and unique selected data roles. A proposal is not
 /// authority to transmit even if the source was previously reviewed locally.
-pub(super) fn prepare_payload(q:&Value,descriptor:&Value,objective:&str,explicit:Option<&Value>,c:&AtomicBool)->R<Value>{
+pub fn prepare_payload(q:&Value,descriptor:&Value,objective:&str,explicit:Option<&Value>,c:&AtomicBool)->R<Value>{
     let contract=&descriptor["typedContract"];validate_contract(contract)?;
     if descriptor["access"]!="reviewed-action"||descriptor["externalEffectsAuthorized"]!=false{
         return Err("E_SCOPE: typed partner action still requires review".into());}
@@ -239,7 +239,7 @@ pub(super) fn prepare_payload(q:&Value,descriptor:&Value,objective:&str,explicit
 }
 /// Revalidate any source-derived outgoing argument against the *current*
 /// selected original bytes before moving it into the existing action review.
-pub(super) fn revalidate_payload(q:&Value,proposal:&Value,c:&AtomicBool)->R<()>{
+pub fn revalidate_payload(q:&Value,proposal:&Value,c:&AtomicBool)->R<()>{
     let b=&proposal["body"];
     if b["schema"]!="asterion.control.typed-partner-payload-proposal/1"||proposal["digest"]!=sha(&b.to_string())||
         b["externalEffectsAuthorized"]!=false||b["exactPayloadReadyForOwnerReview"]!=true{
@@ -260,7 +260,7 @@ pub(super) fn revalidate_payload(q:&Value,proposal:&Value,c:&AtomicBool)->R<()>{
 }
 /// Return declared result roles for tool discovery. The action may change
 /// external state regardless of its advertised effect-class label.
-pub(super) fn output_candidates(descriptor:&Value,role:&str,shape:&Value)->R<Vec<Value>>{
+pub fn output_candidates(descriptor:&Value,role:&str,shape:&Value)->R<Vec<Value>>{
     let contract=&descriptor["typedContract"];validate_contract(contract)?;
     let wanted=shape["kind"].as_str().or_else(||shape["type"].as_str()).unwrap_or("");
     let mut fields=Vec::new();ports(&contract["output"],"",true,&mut fields);
@@ -274,7 +274,7 @@ pub(super) fn output_candidates(descriptor:&Value,role:&str,shape:&Value)->R<Vec
             "requiresSeparateExactPayloadReview":true,"externalEffectsAuthorized":false})
     }).collect())
 }
-pub(super) fn observation(receipt:&Value)->R<Value>{
+pub fn observation(receipt:&Value)->R<Value>{
     if receipt["schema"]!="asterion.control.typed-partner-observation/1"||receipt["providerReportedOnly"]!=true||
         receipt["originalOperationMayHaveExternalEffects"]!=true||receipt["independentOutcomeEvidenceEstablished"]!=false||
         receipt["externalEffectsAuthorized"]!=false{return Err("E_SCOPE: exact host-observed typed partner result required".into());}
@@ -290,7 +290,7 @@ pub(super) fn observation(receipt:&Value)->R<Value>{
 }
 /// Select only exact reviewed output fields for knowledge/skill use, not the
 /// whole provider response or its unrelated free-form instructions.
-pub(super) fn project_outcome(q:&Value,c:&AtomicBool)->R<Value>{
+pub fn project_outcome(q:&Value,c:&AtomicBool)->R<Value>{
     stop(c)?;let receipt=&q["typedOutcome"];let actual=observation(receipt)?;
     let mut choices=Vec::new();let mut fields=Vec::new();ports(&receipt["typedContract"]["output"],"",true,&mut fields);
     for(path,s,_)in fields{
@@ -327,7 +327,7 @@ pub(super) fn project_outcome(q:&Value,c:&AtomicBool)->R<Value>{
 }
 /// The exact selected projection can enter a pure local learned skill. This
 /// verifier does not turn a provider report into source truth or a later grant.
-pub(super) fn selected_projection(r:&Value)->R<(Value,BTreeSet<String>)>{
+pub fn selected_projection(r:&Value)->R<(Value,BTreeSet<String>)>{
     let mut body=r.clone();
     let digest=body.as_object_mut().and_then(|b|b.remove("projectionDigest")).ok_or("E_INTEGRITY: selected typed result identity")?;
     if digest!=sha(&body.to_string())||r["schema"]!="asterion.control.selected-typed-partner-observation/1"||
@@ -357,7 +357,7 @@ pub(super) fn selected_projection(r:&Value)->R<(Value,BTreeSet<String>)>{
 }
 /// Build a fresh follow-up proposal only over an actual selected result and
 /// a still uniquely advertised typed action. No declaration approves it.
-pub(super) fn follow_up(q:&Value,c:&AtomicBool)->R<Value>{
+pub fn follow_up(q:&Value,c:&AtomicBool)->R<Value>{
     stop(c)?;let receipt=&q["typedOutcome"];let actual=observation(receipt)?;
     let contract=&receipt["typedContract"];let action=st(contract,"follow_up_action")?;
     let descriptor=&q["followUpDescriptor"];

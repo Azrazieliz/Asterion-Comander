@@ -973,7 +973,7 @@ fn pre_observation_agenda(q:&Value,objective:&str,c:&AtomicBool)->R<Value>{
     attach_acquisition_plans(q,&mut agenda,c)?;
     Ok(agenda)
 }
-pub(super) fn study(q:&Value,c:&AtomicBool)->R<Value>{
+pub fn study(q:&Value,c:&AtomicBool)->R<Value>{
     stop(c)?;let objective=st(q,"objective")?;
     if q["externalEffectsAuthorized"]!=false{return Err("E_SCOPE: original research objective must not grant external effects".into());}
     let memory=q["grant"]["memoryBytes"].as_u64().unwrap_or(128<<20);

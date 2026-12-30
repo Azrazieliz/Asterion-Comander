@@ -3,7 +3,7 @@
 //! construction are completed and frozen before any held outcome is judged.
 //! A destination representation is not a new factual assertion.
 use super::*;
-#[path="research_projection_qualification.rs"] pub(super) mod projection_qualification;
+#[path="research_projection_qualification.rs"] pub mod projection_qualification;
 const SCHEMA:&str="asterion.control.independent-relation-representation-study/1";
 
 fn collect_represented(w:&Value,current:&[(&Value,String,Value)])->R<BTreeMap<Role,Vec<Record>>>{
@@ -55,7 +55,7 @@ fn remaining_memory(state:&Value,memory:u64)->Result<u64,u64>{
  let resident=(state.to_string().len() as u64).saturating_mul(4);
  memory.checked_sub(resident).filter(|n|*n>0).ok_or(resident.saturating_add(1))
 }
-pub(super) fn study(w:&Value,rule:&Rule,current:&[(&Value,String,Value)],prior:&[Value],mapping_roots:Option<&BTreeSet<String>>,attributed:bool,grant:u64,memory:u64,c:&AtomicBool)->R<Value>{
+pub fn study(w:&Value,rule:&Rule,current:&[(&Value,String,Value)],prior:&[Value],mapping_roots:Option<&BTreeSet<String>>,attributed:bool,grant:u64,memory:u64,c:&AtomicBool)->R<Value>{
  let mut reports=vec![];let mut eligible=0usize;let mut work=grant;let mut blocker=Value::Null;let template=portable_rule_template(rule);
  for(target,records)in collect_represented(w,current)?{
   let Some((fit,held))=partition(&records,mapping_roots,attributed)else{continue;};
@@ -169,7 +169,7 @@ fn reconstruct_flat(bridge:&representation::Bridge,alternative:&Value)->R<Value>
 /// original independent partitions, exact reversible mapping and its fresh
 /// context, then re-execute each actual current original held implication.
 /// No alternative can be chosen from this evidence replay.
-pub(super) fn validate_attributed(w:&Value,rule:&Rule,current:&[(&Value,String,Value)],mapping_roots:&BTreeSet<String>,report:&Value,grant:u64,c:&AtomicBool)->R<()>{
+pub fn validate_attributed(w:&Value,rule:&Rule,current:&[(&Value,String,Value)],mapping_roots:&BTreeSet<String>,report:&Value,grant:u64,c:&AtomicBool)->R<()>{
  if report["actualReversibleRepresentationRoleStudy"]!=true||report["sourceAttributedConditionalOnly"]!=true||report["outcomeUsedToConstructRoleMapping"]!=false||report["actualSearchFrontierTerminal"]!=true||report["actualSearchAndAssessmentComplete"]!=true||report["actualCurrentWorldTruthEstablished"]!=false||report["externalEffectsAuthorized"]!=false||report["sourceAndInputDisjointFromPriorAndDestinationConstruction"]!=true{return Err("E_INTEGRITY: exact independently attributed reversible relation study required".into());}
  let target=(report["logicalRole"].as_str().ok_or("E_INTEGRITY: current representation target role")?.to_owned(),report["actualTargetArity"].as_u64().ok_or("E_INTEGRITY: current representation target arity")? as usize);
  let mut groups=collect_represented(w,current)?;let records=groups.remove(&target).ok_or("E_INTEGRITY: original reversible target source contexts unavailable")?;

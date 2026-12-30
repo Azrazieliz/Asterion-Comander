@@ -28,7 +28,7 @@ fn select(state:&Value,inventory:&[&Value],corpus:&Value,fit:&[Value],reason:&st
   "fit":{"allObservedCasesMatched":true,"actualOriginalFitObservationCount":fit.len(),"actualOriginalFitReceipts":best["actualOriginalFitWitnesses"],"actualCompleteOriginalSourceProgramFitEstablished":true},"actualFrozenRelationalDonor":{"sourceRoot":row["sourceRoot"],"programContentSha256":best["programContentSha256"],"sourceWitnessDigest":row["actualFrozenWholeGraphDonor"]["actualOriginalRelationalWitnessDigest"],"actualOriginalRoleAndRepresentationBinding":row["actualFrozenWholeGraphDonor"]},"actualDirectRelationalFitSelection":proof,"independentOutcomeLabelsConsulted":false,"activationAuthorized":false});
  Ok(json!({"state":"candidate","candidate":candidate,"receipt":proof}))
 }
-pub(super) fn resume(corpus:&Value,fit:&Value,checkpoint:&Value,grant:&Value,excluded:&BTreeSet<String>,composed:bool,cancel:&AtomicBool)->R<Value>{
+pub fn resume(corpus:&Value,fit:&Value,checkpoint:&Value,grant:&Value,excluded:&BTreeSet<String>,composed:bool,cancel:&AtomicBool)->R<Value>{
  let rows=fit.as_array().filter(|r|r.len()>=2&&r.iter().all(|v|v["partition"]=="fit")).ok_or("E_SCOPE: original fit-only relation computation selection")?;
  let mut inventory=corpus.as_array().ok_or("E_INTEGRITY: exact acquired source program corpus")?.iter().filter(|r|r["actualAcquisitionSourceKind"]=="source-qualified-relational-native-computation"&&r["program"].is_object()&&r["actualFrozenWholeGraphDonor"]["actualSourceCompositionBasis"].is_object()==composed&&!excluded.contains(&sha(&r["program"].to_string()))).collect::<Vec<_>>();
  inventory.sort_by_key(|r|(r["program"].to_string().len(),r["sourceRoot"].as_str().unwrap_or("").to_owned(),sha(&r["program"].to_string())));

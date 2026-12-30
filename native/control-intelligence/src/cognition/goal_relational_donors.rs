@@ -97,7 +97,7 @@ fn composition_member(w:&Value,rule:semantic::Rule,roots:BTreeSet<String>,conten
 /// obligations. A composed row is deliberately NOT a retained witness or
 /// independently qualified mechanism; each original member is revalidated
 /// from its exact admitted witness and the same resolution proof machinery.
-pub(super) fn ordinary_composition_hypotheses(witnesses:&[Value],prior:&Value,excluded:&BTreeSet<String>,work:u64,memory:u64,cancel:&AtomicBool)->R<Value>{
+pub fn ordinary_composition_hypotheses(witnesses:&[Value],prior:&Value,excluded:&BTreeSet<String>,work:u64,memory:u64,cancel:&AtomicBool)->R<Value>{
  let originals=witnesses.iter().filter_map(|w|{let(rule,roots,content,support)=proof(w,true)?;Some((w,composition_member(w,rule,roots,content,support)))}).collect::<Vec<_>>();
  let base=originals.iter().map(|(_,m)|m.clone()).collect::<Vec<_>>();
  let basis=hash(&json!(base));let empty=Value::Null;let cursor=if prior["basis"]==basis{prior}else{&empty};
@@ -119,8 +119,8 @@ pub(super) fn ordinary_composition_hypotheses(witnesses:&[Value],prior:&Value,ex
  }
  Ok(json!({"actualSourceConditionalCompositionHypotheses":candidates,"actualCompositionFrontier":batch.cursor,"actualSearchComplete":batch.complete&&!pending_replay,"actualWorkUsed":used,"actualResourceBlocker":if pending_replay&&batch.blocker.is_null(){json!({"kind":"work","actualPendingSourceCompositionReplay":true})}else{batch.blocker},"actualOriginalMemberBasis":basis,"actualOriginalMemberWitnessDigests":base.iter().flat_map(|m|m.witnesses.iter().cloned()).collect::<BTreeSet<_>>(),"externalEffectsAuthorized":false}))
 }
-pub(super) fn compile_current_relational_recurrence(rule:&semantic::Rule,enumerate:bool)->R<(Value,Value)>{recurrence::compile(rule,enumerate)}
-pub(super) fn scope_pins(q:&Value)->BTreeSet<String>{q["actualHostRevalidatedDurableExperienceWitnesses"].as_array().into_iter().flatten().filter(|w|proof(w,false).is_some()).filter_map(|w|w["witnessDigest"].as_str().map(str::to_owned)).collect()}
+pub fn compile_current_relational_recurrence(rule:&semantic::Rule,enumerate:bool)->R<(Value,Value)>{recurrence::compile(rule,enumerate)}
+pub fn scope_pins(q:&Value)->BTreeSet<String>{q["actualHostRevalidatedDurableExperienceWitnesses"].as_array().into_iter().flatten().filter(|w|proof(w,false).is_some()).filter_map(|w|w["witnessDigest"].as_str().map(str::to_owned)).collect()}
 #[derive(Clone)]
 struct InputPair{facts_port:String,query_port:String,facts_encoding:Option<Encoding>,query_encoding:Option<Encoding>}
 impl InputPair{
@@ -169,12 +169,12 @@ fn input_pairs(fit:&[Value],enumerate:bool,memory:u64)->R<Vec<InputPair>>{
  }}
  Ok(out)
 }
-pub(super) fn supports_mapping(mapping:&Value)->bool{
+pub fn supports_mapping(mapping:&Value)->bool{
  if mapping["outputType"]=="boolean"{return true;}
  let item=&mapping["outputShape"]["item"];let fields=&item["fields"];
  mapping["outputType"]=="array"&&mapping["outputShape"]["kind"]=="array"&&item["kind"]=="record"&&fields["predicate"]["kind"]=="string"&&fields["negative"]["kind"]=="boolean"&&fields["arguments"]["kind"]=="array"
 }
-pub(super) fn collect(q:&Value,mapping:&Value,fit:&[Value],held:&[Value],prior_rows:&[Value],prior:&Value,composed:bool,cancel:&AtomicBool)->R<(Vec<Value>,Value)>{
+pub fn collect(q:&Value,mapping:&Value,fit:&[Value],held:&[Value],prior_rows:&[Value],prior:&Value,composed:bool,cancel:&AtomicBool)->R<(Vec<Value>,Value)>{
  if !supports_mapping(mapping){return Ok((vec![],Value::Null));}
  let enumerate=mapping["outputType"]=="array";let memory=q["grant"]["memoryBytes"].as_u64().unwrap_or(64<<20);
  let raw_pairs=match input_pairs(fit,enumerate,memory/4){Ok(pairs)=>pairs,Err(error)if error.starts_with("E_RESOURCE")=>{let mut study=if prior.is_object(){prior.clone()}else{json!({"schema":"asterion.control.current-relational-program-donor-study/1"})};study["actualConstructionRoleSearchComplete"]=json!(false);study["actualUnresolvedResourceFrontier"]=json!([{"actualOriginalTypedRelationLayoutInventoryPending":true,"actualResourceBlocker":error}]);study["actualHeldSourceLabelsConsulted"]=json!(false);study["externalEffectsAuthorized"]=json!(false);return Ok((prior_rows.to_vec(),study));},Err(error)=>return Err(error)};
@@ -274,7 +274,7 @@ pub(super) fn collect(q:&Value,mapping:&Value,fit:&[Value],held:&[Value],prior_r
 
 /// Identify actually selected complete donor productions; availability or
 /// a shared grammar helper is not independent acquired competence.
-pub(super) fn qualification(study:&Value,corpus:&Value,candidate:&Value,assessment:&Value)->Value{
+pub fn qualification(study:&Value,corpus:&Value,candidate:&Value,assessment:&Value)->Value{
  if study.is_null(){return Value::Null;}
  let mut report=study.clone();if let Some(context)=report.get_mut("actualContextRoleStudy").and_then(Value::as_object_mut){if let Some(cursor)=context.remove("actualContextRoleSearchCursor"){context.insert("actualContextRoleSearchFrontierDigest".into(),json!(hash(&cursor)));}}if let Some(o)=report.as_object_mut(){o.remove("actualInputRoleSearchCheckpoints");o.remove("actualCompletedInputRoleSearchKeys");if let Some(frontier)=o.remove("actualSourceCompositionFrontier"){if frontier.is_object(){o.insert("actualCompactSourceCompositionFrontierReceipt".into(),json!({"actualExactConstructionFrontierDigest":hash(&frontier),"actualComposedMechanismCount":frontier["generated"].as_array().map(Vec::len).unwrap_or(0),"actualSearchComplete":frontier["complete"],"historicalValuesRetained":false}));}}}
  let passed=assessment["state"]=="evaluated"&&assessment["passed"]==true&&assessment["programDigest"]==candidate["programDigest"];
@@ -292,7 +292,7 @@ pub(super) fn qualification(study:&Value,corpus:&Value,candidate:&Value,assessme
 /// fit execution, independently establish mapped source input identities.
 /// Different raw source wrappers or query-variable spellings cannot turn
 /// an already seen logical query/fact input into fresh qualification.
-pub(super) fn protected_mapped_inputs(q:&Value,corpus:&Value,candidate:&Value,fit:&[Value],held:&[Value],cancel:&AtomicBool)->R<Value>{
+pub fn protected_mapped_inputs(q:&Value,corpus:&Value,candidate:&Value,fit:&[Value],held:&[Value],cancel:&AtomicBool)->R<Value>{
  let spec=&candidate["actualFrozenRelationalDonor"];if spec.is_null(){return Ok(Value::Null);}
  let selected=corpus.as_array().into_iter().flatten().find(|r|r["sourceRoot"]==spec["sourceRoot"]&&r["program"]==candidate["program"]&&r["actualFrozenWholeGraphDonor"]==spec["actualOriginalRoleAndRepresentationBinding"]).ok_or("E_INTEGRITY: exact selected source relational donor unavailable")?;
  if spec["programContentSha256"]!=hash(&candidate["program"]){return Err("E_INTEGRITY: frozen original relation executable changed".into());}
@@ -350,7 +350,7 @@ pub(super) fn protected_mapped_inputs(q:&Value,corpus:&Value,candidate:&Value,fi
 /// Retain the selected current rule topology only after the actual frozen
 /// wrapper passed novel independent mapped inputs. No historical literal
 /// or authored expected value becomes a future reasoning premise.
-pub(super) fn acquired_concept_bridge(v:&Value,outcome:&Value,source_rows:&[Value])->Value{
+pub fn acquired_concept_bridge(v:&Value,outcome:&Value,source_rows:&[Value])->Value{
  let candidate=&v["candidate"];let spec=&candidate["actualFrozenRelationalDonor"];
  if !spec.is_object(){return Value::Null;}
  let Some(row)=v["corpus"].as_array().into_iter().flatten().find(|r|r["sourceRoot"]==spec["sourceRoot"]&&r["program"]==candidate["program"]&&r["actualFrozenWholeGraphDonor"]==spec["actualOriginalRoleAndRepresentationBinding"])else{return Value::Null;};

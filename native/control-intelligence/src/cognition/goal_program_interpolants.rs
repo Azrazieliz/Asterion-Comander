@@ -144,10 +144,10 @@ impl Merge{
  }
 }
 #[derive(Clone)]
-pub(super) struct Kernel{pub template:Value,pub operations:usize,pub holes:usize}
+pub struct Kernel{pub template:Value,pub operations:usize,pub holes:usize}
 /// No source values enter the new production. Both donors must actually
 /// specialize it, including repeated operand identities and lexical scope.
-pub(super) fn intersect(left:&Value,right:&Value,kind:&str)->Option<Kernel>{
+pub fn intersect(left:&Value,right:&Value,kind:&str)->Option<Kernel>{
  let a=normalize(left)?;let b=normalize(right)?;
  if a==b||a["op"]!=b["op"]||!a["op"].is_string(){return None;}
  let mut ac=Context::default();let mut bc=Context::default();context(&a,"",&Env::new(),&mut ac,0)?;context(&b,"",&Env::new(),&mut bc,0)?;
@@ -164,7 +164,7 @@ pub(super) fn intersect(left:&Value,right:&Value,kind:&str)->Option<Kernel>{
 /// Exact projection replay for durable witnesses. No claimed witness may
 /// establish an independently qualified common production unless its
 /// source-value-free original template is an actual scoped specialization.
-pub(super) fn is_specialization(common:&Value,original:&Value,kind:&str)->bool{
+pub fn is_specialization(common:&Value,original:&Value,kind:&str)->bool{
  let Some(c)=normalize(common)else{return false;};let Some(o)=normalize(original)else{return false;};
  let mut cc=Context::default();let mut oc=Context::default();
  if context(&c,"",&Env::new(),&mut cc,0).is_none()||context(&o,"",&Env::new(),&mut oc,0).is_none(){return false;}
@@ -192,7 +192,7 @@ pub(super) fn is_specialization(common:&Value,original:&Value,kind:&str)->bool{
 /// Alpha identity also forgets the order in which the source analyzer
 /// happened to allocate operand names. This suppresses rediscovery of an
 /// equivalent existing production.
-pub(super) fn structural_identity(value:&Value)->Option<String>{
+pub fn structural_identity(value:&Value)->Option<String>{
  let mut value=normalize(value)?;
  fn walk(v:&mut Value,ids:&mut BTreeMap<String,String>){if hole(v){let old=v["$hole"].as_str().unwrap_or("").to_owned();let next=ids.len();v["$hole"]=json!(ids.entry(old).or_insert_with(||format!("h{next}")));return;}match v{Value::Array(a)=>for x in a{walk(x,ids)},Value::Object(o)=>for x in o.values_mut(){walk(x,ids)},_=>{}}}
  walk(&mut value,&mut BTreeMap::new());Some(sha(&value.to_string()))

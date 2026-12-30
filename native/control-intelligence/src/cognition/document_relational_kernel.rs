@@ -12,7 +12,7 @@ use super::{Rule,OriginalRule,Graph,Iso,Value,Serialize,Deserialize,BTreeSet,Ato
 use serde_json::json;
 
 #[derive(Clone,Debug,Serialize,Deserialize,PartialEq,Eq,PartialOrd,Ord)]
-pub(super) struct Member {
+pub struct Member {
     pub source_rule:usize,
     pub premise_ordinals:Vec<usize>,
 }
@@ -20,7 +20,7 @@ pub(super) struct Member {
 /// order, retaining distinct maximum kernels for each independent pair.
 /// This avoids manufacturing many weaker subsets of already matched cores.
 #[derive(Clone,Serialize,Deserialize,Default)]
-pub(super) struct Cursor {
+pub struct Cursor {
     left:usize,
     right:usize,
     cardinality:usize,
@@ -31,7 +31,7 @@ pub(super) struct Cursor {
     started:bool,
     done:bool,
 }
-pub(super) enum Progress { Match(Member,Member), Pending, Complete }
+pub enum Progress { Match(Member,Member), Pending, Complete }
 
 fn anchors(values:&[Value])->BTreeSet<String>{
     fn walk(v:&Value,out:&mut BTreeSet<String>){
@@ -66,7 +66,7 @@ fn head_connected(rule:&Rule,ordinals:&[usize])->bool {
 
 /// Projection retains the original conclusion, only selecting original
 /// premise occurrences. No argument/predicate, polarity or value is changed.
-pub(super) fn project_rule(rule:&Rule,ordinals:&[usize])->Option<Rule>{
+pub fn project_rule(rule:&Rule,ordinals:&[usize])->Option<Rule>{
     if ordinals.is_empty()||ordinals.windows(2).any(|w|w[0]>=w[1])||
         ordinals.last().is_none_or(|i|*i>=rule.premises.len())||
         !head_connected(rule,ordinals){return None;}
@@ -97,7 +97,7 @@ fn receipt(original:&Rule,projected:&Rule,ordinals:&[usize])->Value{
     })
 }
 
-pub(super) fn member_row(original:&OriginalRule,member:&Member)->Option<OriginalRule>{
+pub fn member_row(original:&OriginalRule,member:&Member)->Option<OriginalRule>{
     let rule=project_rule(&original.rule,&member.premise_ordinals)?;
     let graph=role_topology::graph(&rule)?;
     let mut proof=original.proof.clone();
@@ -114,7 +114,7 @@ pub(super) fn member_row(original:&OriginalRule,member:&Member)->Option<Original
 
 /// Reconstruct the exact subset from the authenticated full authored
 /// source rule. A persisted kernel can never claim a forged source leaf.
-pub(super) fn replay_projection(original:Rule,witness:&Value)->R<(Rule,String)>{
+pub fn replay_projection(original:Rule,witness:&Value)->R<(Rule,String)>{
     let original_shape=fingerprint(&graph(&original));
     let projection=&witness["actualHeterogeneousKernelProjection"];
     if projection.is_null(){return Ok((original,original_shape));}
@@ -168,7 +168,7 @@ impl Cursor{
 /// One cancellable search frontier step. Existing graph matcher does the
 /// actual global injective correspondence, preserving role-slot identity
 /// across repeated premises and nested record/collection representations.
-pub(super) fn step(cursor:&mut Cursor,fit:&[OriginalRule],partition:&Value,work:&mut u64,c:&AtomicBool)->R<Progress>{
+pub fn step(cursor:&mut Cursor,fit:&[OriginalRule],partition:&Value,work:&mut u64,c:&AtomicBool)->R<Progress>{
     stop(c)?;
     if cursor.done||fit.len()<2{cursor.done=true;return Ok(Progress::Complete);}
     if cursor.left==0&&cursor.right==0{cursor.right=1;}

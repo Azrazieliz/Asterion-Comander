@@ -16,12 +16,12 @@ type Map=BTreeMap<Role,(String,Vec<usize>)>;
 fn hash(v:&Value)->String{asterion_store::persistence::hash(v.to_string().as_bytes())}
 fn sig(a:&Atom)->Role{(a.predicate.clone(),a.arguments.len())}
 fn constant_roles(rule:&Rule)->BTreeMap<String,String>{std::iter::once(&rule.conclusion).chain(rule.premises.iter()).flat_map(|a|variables(&json!(a.arguments))).filter_map(|v|{let typ=v.strip_prefix("abstract_constant_")?.rsplit_once('_')?.1;matches!(typ,"string"|"boolean"|"number"|"null").then(||(v.clone(),typ.to_owned()))}).collect()}
-pub(in crate::cognition) fn requires_contextual_binding(rule:&Rule)->bool{!constant_roles(rule).is_empty()||!required_fields(rule).is_empty()}
+pub fn requires_contextual_binding(rule:&Rule)->bool{!constant_roles(rule).is_empty()||!required_fields(rule).is_empty()}
 /// Lift concrete literal/record-key semantics into anonymous contextual
 /// parameter and field roles. Repeated original terms retain equality
 /// identity. Current source evidence must bind every such role anew;
 /// this is a transfer hypothesis, not a second qualified rule.
-pub(in crate::cognition) fn portable_rule_template(rule:&Rule)->Rule{
+pub fn portable_rule_template(rule:&Rule)->Rule{
  fn term(x:&Value,slots:&mut BTreeMap<String,String>,fields:&mut BTreeMap<String,String>,used:&mut BTreeSet<String>)->Value{
   if variable_term(x){return x.clone();}
   match x{
@@ -108,12 +108,12 @@ fn advance(rule:&Rule,fit:&[&Record],state:&mut Frontier,b:&mut Budget)->R<bool>
  }Ok(true)
 }
 
-pub(super) fn study(w:&Value,rule:&Rule,current:&[(&Value,String,Value)],prior:&[Value],grant:u64,memory:u64,c:&AtomicBool)->R<Vec<Value>>{let result=study_partitioned(w,rule,current,prior,None,false,grant,memory,c)?;Ok(result["reports"].as_array().cloned().unwrap_or_default())}
+pub fn study(w:&Value,rule:&Rule,current:&[(&Value,String,Value)],prior:&[Value],grant:u64,memory:u64,c:&AtomicBool)->R<Vec<Value>>{let result=study_partitioned(w,rule,current,prior,None,false,grant,memory,c)?;Ok(result["reports"].as_array().cloned().unwrap_or_default())}
 /// The internal document learner supplies an authenticated partition of
 /// source-attributed role contexts. Non-firing an implication establishes
 /// no negative world/author assertion; only explicit observed opposition
 /// when premises fire becomes counterevidence.
-pub(in crate::cognition) fn study_partitioned(w:&Value,rule:&Rule,current:&[(&Value,String,Value)],prior:&[Value],mapping_roots:Option<&BTreeSet<String>>,attribution_only:bool,grant:u64,memory:u64,c:&AtomicBool)->R<Value>{
+pub fn study_partitioned(w:&Value,rule:&Rule,current:&[(&Value,String,Value)],prior:&[Value],mapping_roots:Option<&BTreeSet<String>>,attribution_only:bool,grant:u64,memory:u64,c:&AtomicBool)->R<Value>{
  let structural_possible=current.iter().any(|(_,_,row)|{
   let Ok(target)=serde_json::from_value::<Atom>(row["outcome"].clone())else{return false;};let Ok(facts)=serde_json::from_value::<Vec<Atom>>(row["facts"].clone())else{return false;};
   representation::relevant(rule,&facts,&target)
@@ -163,7 +163,7 @@ fn study_fixed_partition(w:&Value,rule:&Rule,current:&[(&Value,String,Value)],pr
 /// Revalidate an attributed-document mapping receipt against the actual
 /// frozen input-only role source and the actual held author statements.
 /// No new mapping is selected during this replay.
-pub(in crate::cognition) fn validate_attributed_report(w:&Value,rule:&Rule,current:&[(&Value,String,Value)],mapping_roots:&BTreeSet<String>,report:&Value,grant:u64,c:&AtomicBool)->R<()>{
+pub fn validate_attributed_report(w:&Value,rule:&Rule,current:&[(&Value,String,Value)],mapping_roots:&BTreeSet<String>,report:&Value,grant:u64,c:&AtomicBool)->R<()>{
  if report["actualSourceConclusionRoleProjectionStudy"]==true{return representation_study::projection_qualification::validate_attributed(w,rule,current,mapping_roots,report,grant,c);}
  if report["actualReversibleRepresentationRoleStudy"]==true{return representation_study::validate_attributed(w,rule,current,mapping_roots,report,grant,c);}
  if report["sourceAttributedConditionalOnly"]!=true||report["outcomeUsedToConstructRoleMapping"]!=false||report["actualSearchFrontierTerminal"]!=true||report["actualCurrentWorldTruthEstablished"]!=false||report["externalEffectsAuthorized"]!=false{return Err("E_INTEGRITY: exact attributed structural mapping receipt".into());}
@@ -195,11 +195,11 @@ pub(in crate::cognition) fn validate_attributed_report(w:&Value,rule:&Rule,curre
 /// current query. This deliberately does not assess an outcome, because
 /// the current question supplies no independent answer label. The actual
 /// source premise graph produces competing conditional mechanism hypotheses.
-pub(in crate::cognition) fn propose_input_mappings(rule:&Rule,facts:&[Atom],target:&Atom,grant:u64,memory:u64,c:&AtomicBool)->R<Value>{
+pub fn propose_input_mappings(rule:&Rule,facts:&[Atom],target:&Atom,grant:u64,memory:u64,c:&AtomicBool)->R<Value>{
  let mut result=propose_input_mappings_step(rule,facts,target,grant,memory,c,None)?;if let Some(row)=result.as_object_mut(){row.remove("checkpoint");}Ok(result)
 }
-pub(in crate::cognition) fn representation_bridge_relevant(rule:&Rule,facts:&[Atom],target:&Atom)->bool{representation::relevant(rule,facts,target)||projection::relevant(rule,target)}
-pub(in crate::cognition) fn propose_input_mappings_step(rule:&Rule,facts:&[Atom],target:&Atom,grant:u64,memory:u64,c:&AtomicBool,checkpoint:Option<&Value>)->R<Value>{
+pub fn representation_bridge_relevant(rule:&Rule,facts:&[Atom],target:&Atom)->bool{representation::relevant(rule,facts,target)||projection::relevant(rule,target)}
+pub fn propose_input_mappings_step(rule:&Rule,facts:&[Atom],target:&Atom,grant:u64,memory:u64,c:&AtomicBool,checkpoint:Option<&Value>)->R<Value>{
  target.validate(false)?;const SCHEMA:&str="asterion.control.input-only-conclusion-role-portfolio/1";
  // Existing sealed exact-role/representation-only continuations retain
  // their original recipes; projected concept variants join only new work.

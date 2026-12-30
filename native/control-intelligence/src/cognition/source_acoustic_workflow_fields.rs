@@ -4,13 +4,13 @@
 //! raw waveform, predicted identity or speech timing is a dataflow port.
 use serde_json::{json,Value};
 use std::collections::{BTreeMap,BTreeSet};
-pub(super) const KIND:&str="reviewed-original-acoustic-observation";
+pub const KIND:&str="reviewed-original-acoustic-observation";
 const PCM:&str="/actualForegroundPcmCaptureReceipt";
 const UNTRANSCRIBED:&str="/actualOriginalUntranscribedAcousticObservation";
 const REVISION:&str="/actualNativeSpeechRecognitionCandidateReceipt/actualNativeAcousticPrefixRevision";
 fn hex(v:&str)->bool{v.len()==64&&v.bytes().all(|b|b.is_ascii_hexdigit())}
 fn sha(v:&str)->String{asterion_store::persistence::hash(v.as_bytes())}
-#[derive(Clone)]pub(super) struct Projection{pub pcm_sha:String,pub fields:BTreeMap<String,String>}
+#[derive(Clone)]pub struct Projection{pub pcm_sha:String,pub fields:BTreeMap<String,String>}
 fn numeric_measurement(v:&Value)->bool{match v{Value::Number(_)|Value::Null=>true,Value::Array(a)=>a.iter().all(numeric_measurement),Value::Object(o)=>o.values().all(numeric_measurement),_=>false}}
 fn add_field(doc:&Value,prefix:&str,name:&str,fields:&mut BTreeMap<String,String>,allow_array:bool){
  let path=format!("{prefix}/{name}");let Some(value)=doc.pointer(&path)else{return;};
@@ -25,7 +25,7 @@ fn valid_energy_rows(pcm:&Value,frames:u64)->bool{
  }true
 }
 fn checked_numeric_rows(v:&Value,expected:&[&str])->bool{v.as_array().is_some_and(|rows|rows.iter().all(|r|r.as_object().is_some_and(|o|o.len()==expected.len())&&expected.iter().all(|k|r[*k].as_u64().is_some())))}
-pub(super) fn project(root:&str,doc:&Value)->Option<Projection>{
+pub fn project(root:&str,doc:&Value)->Option<Projection>{
  let recognized=root.strip_prefix("reviewed-elysium-voice:").is_some_and(hex)&&matches!(doc["schema"].as_str(),Some("asterion.control.elysium-reviewed-live-voice-source/1"|"asterion.control.elysium-reviewed-foreground-voice-source/2"|"asterion.control.elysium-reviewed-attached-voice-source/3"));
  let untranscribed=root.strip_prefix("reviewed-elysium-acoustic:").is_some_and(hex)&&doc["schema"]=="asterion.control.elysium-untranscribed-foreground-acoustic-source/1";
  if !(recognized||untranscribed)||doc["newMicrophoneOrScreenCaptureAuthorized"]!=false||doc["durableAudioOrConversationRetentionAuthorized"]!=false||untranscribed&&(doc["ownerUtteranceOrExternalExecutionAuthorized"]!=false||doc.get("actualNativeSpeechRecognitionCandidateReceipt").is_some()||doc.pointer(&format!("{UNTRANSCRIBED}/recognitionAcquired"))!=Some(&Value::Bool(false))){return None;}
@@ -63,7 +63,7 @@ fn approved_original_role(pointer:&str,role:&str)->bool{
 /// not a replacement original. The actual original full bytes never enter
 /// skill/research inputs; every exposed value retains its exact original
 /// pointer, source-root hash and admissible fact receipt.
-pub(super) fn observation(root:&str,parent_sha:&str,original:&Value,projection:&Projection,facts:&BTreeMap<String,Value>)->Option<Value>{
+pub fn observation(root:&str,parent_sha:&str,original:&Value,projection:&Projection,facts:&BTreeMap<String,Value>)->Option<Value>{
  if root.rsplit_once(':').map(|(_,x)|x)!=Some(parent_sha)||!hex(parent_sha){return None;}
  let mut values=BTreeMap::<String,Value>::new();let mut lineage=BTreeMap::<String,Value>::new();let mut pointers=vec![];
  for (pointer,role)in &projection.fields{
@@ -78,7 +78,7 @@ pub(super) fn observation(root:&str,parent_sha:&str,original:&Value,projection:&
 /// Revalidate independently at every workflow/research source consumer.
 /// An exact selected pointer may name only the actual projected numeric
 /// field with exact original lineage, never a recognition candidate.
-pub(super) fn checked(row:&Value,doc:&Value)->Option<()>{
+pub fn checked(row:&Value,doc:&Value)->Option<()>{
  let root=row["sourceId"].as_str()?;let source_sha=row["sourceSha256"].as_str().filter(|s|hex(s))?;let raw=row["sourceJson"].as_str()?;let parent_sha=row["actualOriginalReviewedSourceSha256"].as_str().filter(|s|hex(s))?;
  let pcm_sha=doc["actualOriginalAcceptedPcmSha256"].as_str().filter(|v|hex(v))?;let lineage=doc["actualExactOriginalMeasurementFieldLineage"].as_object()?;
  let exact_keys=["schema","actualOriginalReviewedSourceRoot","actualOriginalReviewedSourceSha256","actualOriginalAcceptedPcmSha256","actualMeasurementValues","actualExactOriginalMeasurementFieldLineage","actualSourceProjectionNotOriginalFullBytes","actualRawPcmOrTranscriptRoleAdmitted","actualWorldSpeechSpeakerOrPhysicalIdentityEstablished","externalEffectsAuthorized"];

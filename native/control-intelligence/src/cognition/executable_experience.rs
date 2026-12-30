@@ -73,7 +73,7 @@ fn abstract_carrier_witnesses(out:&mut Vec<Value>,b:&Value,root:&BTreeSet<String
 /// abstractions, delimit which original failed macro carriers are relevant.
 /// A macro rediscovered from already admitted original fragment sources can
 /// reopen that scoped counterevidence even before it has a new live carrier.
-pub(in crate::cognition) fn abstraction_source_neighbourhood(skills:&Value)->(BTreeSet<String>,BTreeSet<String>){
+pub fn abstraction_source_neighbourhood(skills:&Value)->(BTreeSet<String>,BTreeSet<String>){
  let mut ids=BTreeSet::new();let mut content=BTreeSet::new();for(_,cap)in skills.as_object().into_iter().flatten(){
   content.extend(pins(&cap["body"]["originalSourceContentPins"]));for stage in cap["body"]["stages"].as_array().into_iter().flatten(){
    for r in stage["originalEvidenceSources"].as_array().into_iter().flatten(){content.extend(r["sourceSha256"].as_str().filter(|s|hex(s)).map(str::to_owned));content.extend(pins(&r["originalIndependentWitnessSha256s"]));}
@@ -81,7 +81,7 @@ pub(in crate::cognition) fn abstraction_source_neighbourhood(skills:&Value)->(BT
   }
  }(ids,content)
 }
-pub(in crate::cognition) fn outcome_witnesses(r:&Value,qualification:&str,work_lease:Option<&str>)->Vec<Value>{
+pub fn outcome_witnesses(r:&Value,qualification:&str,work_lease:Option<&str>)->Vec<Value>{
  let mut out=Vec::new();
  if !sealed(r){return out;}let b=&r["body"];if b["schema"]!="asterion.control.unified-native-experience-outcome/1"||b["historicalValuesRetained"]!=false||b["externalEffectsAuthorized"]!=false||b["actualEvaluationEstablished"]!=true{return out;}
  let Some(id)=b["mechanismArtifactDigest"].as_str().filter(|s|hex(s))else{return out;};let fit=pins(&b["originalConstructionSourcePins"]);let held=pins(&b["originalIndependentSourcePins"]);if fit.is_empty()||held.is_empty()||!fit.is_disjoint(&held){return out;}
@@ -106,7 +106,7 @@ pub(in crate::cognition) fn outcome_witnesses(r:&Value,qualification:&str,work_l
 /// primary/index witness. Derive compact case witnesses on demand, only for
 /// the selected currently live executable artifact(s). No sibling outcome,
 /// raw input, old expected value or source action authority is introduced.
-pub(in crate::cognition) fn reopened_outcome_witnesses(q:&Value)->Vec<Value>{
+pub fn reopened_outcome_witnesses(q:&Value)->Vec<Value>{
  let live=q["skills"].as_object().into_iter().flatten().filter_map(|(_,cap)|cap["digest"].as_str()).collect::<BTreeSet<_>>();
  let (macro_ids,macro_content)=abstraction_source_neighbourhood(&q["skills"]);
  let admitted=q["actualHostRevalidatedDurableExperienceWitnesses"].as_array().into_iter().flatten().filter(|w|{

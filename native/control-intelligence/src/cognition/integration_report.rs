@@ -27,7 +27,7 @@ fn visible_fields(record:&Value)->Vec<(String,String)>{
   Value::Bool(_)|Value::Number(_)=>{if !path.is_empty(){out.push((path,node.to_string()));}},_=>{}
  }}out
 }
-pub(super) fn block_extent(blocks:&[Value])->(u64,u64,u64){
+pub fn block_extent(blocks:&[Value])->(u64,u64,u64){
  let mut text=0u64;let mut paragraphs=0u64;let mut xml=16384u64;
  let expand=|t:&str|t.chars().map(|ch|match ch{'&'=>5,'<'=>4,'>'=>4,'\r'=>5,'\t'=>44,'\n'=>43,_=>ch.len_utf8()as u64}).sum::<u64>();
  for block in blocks{if block["kind"]=="table"{
@@ -65,7 +65,7 @@ fn report_pin(q:&Value,receipts:&[Value])->Result<String,String>{
  }
  asterion_store::operative::digest("control.source-evidence-document-inventory",&json!([q["objective"],q["sourceRoot"],source,q["researchAnalyses"]])).map_err(|e|e.to_string())
 }
-pub(crate) fn create(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
+pub fn create(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
  let mut result=create_with_retained(q,None,cancel)?;
  if result["state"]=="suspended"{if let Some(row)=result.as_object_mut(){row.remove("nativeReportPlan");row.insert("actualOriginalReportCompositionRetained".into(),json!(false));}}
  Ok(result)
@@ -73,7 +73,7 @@ pub(crate) fn create(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
 /// Ordinary source interaction can retain an already derived and source-bound
 /// document plan across codec grants. The generic external primitive never
 /// admits an arbitrary caller-supplied plan.
-pub(super) fn create_with_retained(q:&Value,retained:Option<&Value>,cancel:&AtomicBool)->Result<Value,String>{
+pub fn create_with_retained(q:&Value,retained:Option<&Value>,cancel:&AtomicBool)->Result<Value,String>{
  let objective=q["objective"].as_str().filter(|s|!s.trim().is_empty()).ok_or("E_TYPE: original document objective")?;
  let receipts=q["observations"].as_array().filter(|v|!v.is_empty()).ok_or("E_EVIDENCE: observed source inputs required")?;
  let memory=q["grant"]["memoryBytes"].as_u64().unwrap_or(64<<20);let work=q["grant"]["primitiveWork"].as_u64().or_else(||q["grant"]["work"].as_u64()).unwrap_or(10000000);
@@ -213,7 +213,7 @@ fn docx_structural_text(projection:&str,coverage:&Value,memory:u64,c:&AtomicBool
 /// Decode an authorized original document with Asterion Files' installed
 /// conventional source reader. The exact projection becomes a candidate
 /// document source for the existing native document understanding engine.
-pub(crate) fn read_document(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
+pub fn read_document(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
  let mime=q["mime"].as_str().ok_or("E_TYPE: original document MIME")?;
  if !matches!(mime,"application/vnd.openxmlformats-officedocument.wordprocessingml.document"|"text/plain"|"text/markdown"|"text/csv"){return Err("E_TYPE: use the original reviewed PDF or specialist document mechanism for this format".into());}
  let source=q["sourceRoot"].as_str().filter(|v|!v.is_empty()).ok_or("E_SCOPE: original document source")?;

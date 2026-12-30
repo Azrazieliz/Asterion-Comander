@@ -150,7 +150,7 @@ fn mappings(rows:&[Value],inputs:&[(String,Value)],outputs:&[(String,Value)],c:&
     }
     Ok(beam.into_iter().map(|(s,_,b)|(s,b)).collect())
 }
-pub(super) fn qualify(q:&Value,c:&AtomicBool)->R<Value>{
+pub fn qualify(q:&Value,c:&AtomicBool)->R<Value>{
     if q["autonomousWorkflowEvolution"]==true{return autonomous_workflow_repair::evolve(q,c);}
     qualify_reviewed(q,c)
 }

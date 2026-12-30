@@ -19,7 +19,7 @@ fn signature(v:&Value,identities:&mut BTreeMap<String,usize>)->Value{
     };
     json!({"structuralType":kind,"sameRoleIdentityClass":identity})
 }
-pub(in crate::cognition) fn relation(atom:&Value)->Option<Value>{
+pub fn relation(atom:&Value)->Option<Value>{
     let predicate=atom["predicate"].as_str().filter(|s|!s.is_empty())?;
     let args=atom["arguments"].as_array()?;
     let mut identities=BTreeMap::new();
@@ -33,12 +33,12 @@ fn ground(v:&Value)->bool{
     v["structuralType"]["fields"].as_object().into_iter().flatten().all(|(_,v)|ground(v))&&
       v["structuralType"]["members"].as_array().into_iter().flatten().all(ground)
 }
-pub(super) fn exact_correspondence(historical:&Value,current:&Value)->bool{
+pub fn exact_correspondence(historical:&Value,current:&Value)->bool{
     historical["schema"]=="asterion.control.value-free-relational-role-signature/1"&&
       historical==current&&historical["historicalValuesRetained"]==false&&
       historical["orderedAnonymousArgumentRoles"].as_array().is_some_and(|a|a.iter().all(ground))
 }
-pub(super) fn independent_pins(old:&Value,current:&BTreeSet<String>)->Option<BTreeSet<String>>{
+pub fn independent_pins(old:&Value,current:&BTreeSet<String>)->Option<BTreeSet<String>>{
     let roots=old.as_array()?.iter().filter_map(Value::as_str).filter(|p|p.len()==64&&p.bytes().all(|b|b.is_ascii_hexdigit())).map(str::to_owned).collect::<BTreeSet<_>>();
     if roots.is_empty()||current.is_empty()||!roots.is_disjoint(current){None}else{Some(roots)}
 }

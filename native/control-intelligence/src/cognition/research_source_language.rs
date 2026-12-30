@@ -5,7 +5,7 @@ use serde_json::{json,Value};
 use std::collections::BTreeSet;
 use std::sync::atomic::{AtomicBool,Ordering};
 fn cut(text:&str,mut x:usize)->usize{x=x.min(text.len());while !text.is_char_boundary(x){x-=1;}x}
-pub(super) fn route(source:&Value,fallback:&str,work:u64,memory:u64,c:&AtomicBool)->Result<(Value,u64),String>{
+pub fn route(source:&Value,fallback:&str,work:u64,memory:u64,c:&AtomicBool)->Result<(Value,u64),String>{
  let text=source["sourceText"].as_str().ok_or("E_SCOPE: original language routing source text")?;
  let pin=asterion_store::persistence::hash(text.as_bytes());if source["sourceSha256"]!=pin{return Err("E_INTEGRITY: original language route source bytes changed".into());}
  let fallback=if matches!(fallback,"en"|"fr"|"de"|"ja"){fallback}else{"en"};
@@ -28,7 +28,7 @@ pub(super) fn route(source:&Value,fallback:&str,work:u64,memory:u64,c:&AtomicBoo
 /// Reopen an actual original routing receipt, preserving its exact source
 /// spans and native classifier evidence. This does not re-read unrelated
 /// original document claims or count a language prediction as translation.
-pub(super) fn validate(source:&Value,route:&Value)->Result<(),String>{
+pub fn validate(source:&Value,route:&Value)->Result<(),String>{
  if route["schema"]!="asterion.control.original-document-language-route/1"||route["actualSourceRoot"]!=source["sourceRoot"]||route["actualOriginalSourceSha256"]!=source["sourceSha256"]{return Err("E_INTEGRITY: original document language routing scope changed".into());}
  let text=source["sourceText"].as_str().ok_or("E_SCOPE: original language routing source text")?;let samples=route["actualOriginalSampleLanguageEvidence"].as_array().ok_or("E_TYPE: original language routing sample evidence")?;let mut qualified=BTreeSet::<String>::new();let mut count=0usize;let mut last=0;
  let physical=control_language_structure::language_id_runtime::minimum_memory()?;for sample in samples{let span=sample["exactOriginalByteSpan"].as_array().filter(|v|v.len()==2).ok_or("E_TYPE: original language sample span")?;let a=span[0].as_u64().and_then(|n|usize::try_from(n).ok()).ok_or("E_TYPE: original language sample start")?;let z=span[1].as_u64().and_then(|n|usize::try_from(n).ok()).ok_or("E_TYPE: original language sample end")?;let part=text.get(a..z).filter(|s|!s.is_empty()).ok_or("E_INTEGRITY: original language sample bounds")?;if a<last||sample["originalSpanSha256"]!=asterion_store::persistence::hash(part.as_bytes()){return Err("E_INTEGRITY: original language sample changed".into());}last=z;

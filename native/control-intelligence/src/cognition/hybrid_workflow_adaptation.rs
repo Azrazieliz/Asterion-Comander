@@ -16,7 +16,7 @@ fn locate<'a>(root:&'a Value,key:&str,target:&Value)->Result<Vec<(String,&'a Val
   }
  }Ok(candidates)
 }
-pub(super) fn resolve(edge:&Value,source_node:&Value,output:&Value,target:&Value)->Result<(Value,Value),String>{
+pub fn resolve(edge:&Value,source_node:&Value,output:&Value,target:&Value)->Result<(Value,Value),String>{
  let expected=edge["fromPath"].as_str().ok_or("E_TYPE: expected output path")?;
  let policy=edge["bindingPolicy"].as_str().unwrap_or("exact-path");
  let (actual,value,origin)=if let Some(value)=output.pointer(expected).filter(|v|accepts(v,target)){

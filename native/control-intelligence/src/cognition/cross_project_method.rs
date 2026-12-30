@@ -88,7 +88,7 @@ fn relational(q:&Value,fit:&BTreeSet<String>,evaluation:&BTreeSet<String>,origin
   "historicalValuesRetained":false,"causalTruthEstablished":false,"externalEffectsAuthorized":false,"activationAuthorized":false,"complete":true}))
 
 }
-pub(super) fn study(q:&Value,c:&AtomicBool)->R<Value>{
+pub fn study(q:&Value,c:&AtomicBool)->R<Value>{
  stop(c)?;
  if q["externalEffectsAuthorized"]!=false||q["pureDestinationStudyOnly"]!=true||st(q,"originLeaseDigest")?.len()!=64{return Err("E_SCOPE: reviewed origin and destination method study only".into());}
  let(fit,eval)=reviewed_source_partitions(q)?;let origin=&q["originArtifact"];

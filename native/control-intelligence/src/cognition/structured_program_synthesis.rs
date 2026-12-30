@@ -23,7 +23,7 @@ fn leaves(shape:&Value,path:&str,out:&mut Vec<Value>,depth:u8)->bool{
  let kind=match shape["kind"].as_str(){Some("integer")=>"integer",Some("number")=>"number",Some("boolean")=>"boolean",Some("string")=>"string",Some("array")=>"array",_=>return false};
  out.push(json!({"outputRolePath":path,"resultType":kind,"originalObservedOutputShape":shape}));true
 }
-pub(super) fn start(grammar:&Value,fit:&Value,shape:&Value)->R<Option<Value>>{
+pub fn start(grammar:&Value,fit:&Value,shape:&Value)->R<Option<Value>>{
  if shape["kind"]!="record"{return Ok(None);}
  let mut roles=Vec::new();if !leaves(shape,"",&mut roles,0)||roles.len()<2||roles.len()>24{return Ok(None);}
  let rows=fit.as_array().ok_or("E_TYPE: actual original structured construction observations")?;
@@ -111,7 +111,7 @@ fn composed(state:&Value,fit:&Value)->R<Value>{
    "allObservedFieldCasesMatched":true,"wholeProgramFitReplayEstablished":false,"actualWholeProgramQualificationPending":true},
   "independentQualification":false,"activationAuthorized":false,"generalEngineeringQualified":false}))
 }
-pub(super) fn resume(cursor:&Value,grammar:&Value,fit:&Value,grant:&Value,c:&AtomicBool)->R<Value>{
+pub fn resume(cursor:&Value,grammar:&Value,fit:&Value,grant:&Value,c:&AtomicBool)->R<Value>{
  stop(c)?;let mut v=unseal(cursor)?;
  if v["schema"]!="asterion.control.structured-source-mechanism-construction/1"||v["originalFitDigest"]!=sha(&fit.to_string())||v["originalGrammarDigest"]!=sha(&grammar.to_string()){
   return Err("E_SCOPE: exact structured construction evidence or vocabulary changed".into());

@@ -8,7 +8,6 @@ asterion-store = { path = "../../shared/asterion-files/native" }
 control-engineering-core = { path = "../control-engineering-core" }
 control-language-structure = { path = "../control-language-structure" }
 control-semantic-core = { path = "../control-semantic-core" }
-control-voice-core = { path = "../control-voice-core", features = ["full-runtime"] }
 serde = { version = "1", features = ["derive", "rc"] }
 serde_json = { version = "1", features = ["float_roundtrip"] }
 zip = { version = "2.4", default-features = false, features = ["deflate"] }

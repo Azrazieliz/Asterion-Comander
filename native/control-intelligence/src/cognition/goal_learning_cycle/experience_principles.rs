@@ -2,18 +2,26 @@
 //! or previous outputs. Structural roles permit renamed source schemas, but
 //! ambiguous mappings and held-out contradictions are explicit.
 use super::*;
+#[path="experience_principles/source_relations.rs"]
 mod source_relations;
+#[path="experience_principles/crossmodal_role_topology.rs"]
 mod crossmodal_role_topology;
+#[path="experience_principles/obligation_correspondence.rs"]
 mod obligation_correspondence;
-pub(in crate::cognition) use obligation_correspondence::execute as execute_obligation_correspondence_law;
-pub(in crate::cognition) use crossmodal_role_topology::revalidate_prediction as revalidate_role_quotient_prediction;
+pub use obligation_correspondence::execute as execute_obligation_correspondence_law;
+pub use crossmodal_role_topology::revalidate_prediction as revalidate_role_quotient_prediction;
+#[path="experience_principles/informative_observations.rs"]
 mod informative_observations;
+#[path="experience_principles/relational_composition.rs"]
 mod relational_composition;
+#[path="experience_principles/concept_schema.rs"]
 mod concept_schema;
+#[path="experience_principles/contextual_delta.rs"]
 mod contextual_delta;
+#[path="experience_principles/conditional_applicability.rs"]
 mod conditional_applicability;
-pub(in crate::cognition) use conditional_applicability::execute as execute_conditional_applicability_law;
-pub(in crate::cognition) use contextual_delta::execute as execute_context_revision_law;
+pub use conditional_applicability::execute as execute_conditional_applicability_law;
+pub use contextual_delta::execute as execute_context_revision_law;
 #[derive(Clone)]
 struct Table { source:String,pin:String,scope:Value,path:String,rows:Vec<BTreeMap<String,Value>>,roles:BTreeMap<String,String>, mappings:BTreeMap<(String,String),Vec<(String,String)>> }
 fn kind(v:&Value)->String{match v{Value::Null=>"null".into(),Value::Bool(_)=>"bool".into(),Value::Number(_)=>"number".into(),Value::String(_)=>"string".into(),Value::Array(a)=>{
@@ -275,7 +283,7 @@ fn fresh_assessment(tables:&[Table],family:&str,relation:&str,m:&[Value])->Optio
 /// execution receipt or an answer. Mapping never tests its proposed relation.
 /// Inverse and composition are derived only for relations with the requisite
 /// structural semantics; composition still requires checking fresh evidence.
-pub(in crate::cognition) fn apply_principle_capsule(cap:&Value,q:&Value,current:&BTreeSet<String>,c:&AtomicBool)->R<Value>{
+pub fn apply_principle_capsule(cap:&Value,q:&Value,current:&BTreeSet<String>,c:&AtomicBool)->R<Value>{
  let b=&cap["body"];if cap["digest"].as_str()!=Some(sha(&b.to_string()).as_str())||b["schema"]!="asterion.control.portable-observed-principle-capsule/1"||b["historicalValuesRetained"]!=false||b["externalEffectsAuthorized"]!=false||b["activationAuthorized"]!=false{return Err("E_INTEGRITY: portable observed principle capsule changed".into());}
  let rules=b["rules"].as_array().filter(|v|v.len()<=256).ok_or("E_SCOPE: portable principle extent")?;
  let history=b["sourceDependencies"].as_array().ok_or("E_SCOPE: portable principle source lineage")?.iter().filter_map(|x|x["sourceSha256"].as_str()).collect::<BTreeSet<_>>();
@@ -322,7 +330,7 @@ pub(in crate::cognition) fn apply_principle_capsule(cap:&Value,q:&Value,current:
  if compositions.len()>=128{break;}}
  let body=json!({"schema":"asterion.control.fresh-principle-planning-obligations/1","originalCapsuleDigest":cap["digest"],"currentRoleChecks":checks,"compositeChecks":compositions,"historicalValuesReused":false,"freshOutcomeEstablished":false,"externalEffectsAuthorized":false});Ok(json!({"body":body,"digest":sha(&body.to_string())}))
 }
-pub(in crate::cognition) fn study(q:&Value,fit:&BTreeSet<String>,heldout:&BTreeSet<String>,c:&AtomicBool)->R<Value>{
+pub fn study(q:&Value,fit:&BTreeSet<String>,heldout:&BTreeSet<String>,c:&AtomicBool)->R<Value>{
  if fit.len()<2||heldout.is_empty()||!fit.is_disjoint(heldout){return Ok(json!({"state":"independent-principle-examples-needed"}));}
  let fit_tables=tables(q,fit,c)?;let evaluation=tables(q,heldout,c)?;
  let mut candidates=BTreeSet::new();let mut raw_candidate_extent_truncated=false;for t in &fit_tables{stop(c)?;for candidate in hypotheses(t){if candidates.contains(&candidate){continue;}if candidates.len()>=1024{raw_candidate_extent_truncated=true;continue;}candidates.insert(candidate);}}

@@ -10,7 +10,7 @@ fn hash(v:&Value)->String{sha(&v.to_string())}
 /// Previously preserved historical coverage must survive the next
 /// replacement too. This is not a new independent outcome; every reference
 /// comes from the current host-reopened exact incumbent result.
-pub(super) fn previous_regression_refs(q:&Value,old:&Value)->Vec<Value>{
+pub fn previous_regression_refs(q:&Value,old:&Value)->Vec<Value>{
  let mut out=BTreeMap::<String,Value>::new();
  for selected in q["actualHostRevalidatedNativeOutcomeStudies"].as_array().into_iter().flatten(){
   if selected["hostSelectedOriginalSourcesRevalidated"]!=true||!selected["selectedArtifactIdentities"].as_array().is_some_and(|a|a.contains(old)){continue;}
@@ -129,7 +129,7 @@ fn mechanism_inventory(cap:&Value)->R<BTreeMap<String,Value>>{
  }
  Ok(out)
 }
-pub(super) fn mechanism_preservation(prior:&Value,candidate:&Value,replay:&Value,assessment:&Value)->R<Value>{
+pub fn mechanism_preservation(prior:&Value,candidate:&Value,replay:&Value,assessment:&Value)->R<Value>{
  let protected=mechanism_inventory(prior)?;let available=mechanism_inventory(candidate)?;
  let rb=&replay["body"];let valid_replay=replay["state"]=="historical-original-regression-evaluated"&&rb["actualHistoricalIncumbentArtifact"]==prior["digest"]&&rb["actualFrozenCandidateProgramDigest"]==assessment["programDigest"]&&rb["actualFreshIndependentResultDigest"]==assessment["resultDigest"]&&rb["historicalRegressionIsNewIndependentGain"]==false;
  let preserved_cases=if valid_replay{pins(&replay["actualHistoricallyPreservedCasePins"])}else{BTreeSet::new()};
@@ -155,7 +155,7 @@ pub(super) fn mechanism_preservation(prior:&Value,candidate:&Value,replay:&Value
   "actualCompleteHistoricallyQualifiedMechanismPreservation":missing.is_empty(),"wholeOutcomeAggregateIsNotMechanismQualification":true,"historicalValuesRetained":false,"activationAuthorized":false,"externalEffectsAuthorized":false});
  Ok(json!({"body":body,"digest":hash(&body)}))
 }
-pub(super) fn resume(v:&mut Value,q:&Value,grant:&Value,c:&AtomicBool)->R<Value>{
+pub fn resume(v:&mut Value,q:&Value,grant:&Value,c:&AtomicBool)->R<Value>{
  let old=v["actualHistoricalRegressionTarget"].clone();let candidate=v["candidate"].clone();
  if candidate["programDigest"]!=v["assessment"]["programDigest"]||v["assessment"]["passed"]!=true{return Err("E_INTEGRITY: historical regression requires frozen independently successful candidate".into());}
  let source_revision=hash(&q["actualHostOriginalHistoricalRegressionSources"]);

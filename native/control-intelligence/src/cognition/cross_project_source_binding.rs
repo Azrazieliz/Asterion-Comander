@@ -6,7 +6,7 @@ use std::collections::BTreeSet;
 use std::sync::atomic::AtomicBool;
 #[derive(Clone)]
 struct Role{port:String,source:String}
-pub(super) struct Binding{roles:Vec<Role>,whole:Option<String>,output:Option<String>,empty_wrappers:Vec<String>}
+pub struct Binding{roles:Vec<Role>,whole:Option<String>,output:Option<String>,empty_wrappers:Vec<String>}
 fn overlap(a:&str,b:&str)->bool{a==b||a.strip_prefix(b).is_some_and(|s|s.starts_with('/'))||b.strip_prefix(a).is_some_and(|s|s.starts_with('/'))}
 fn decode(p:&str)->Vec<String>{p.split('/').filter(|s|!s.is_empty()).map(|s|canon(&s.replace("~1","/").replace("~0","~"))).collect()}
 fn rank(port:&str,path:&str)->usize{decode(port).iter().rev().zip(decode(path).iter().rev()).take_while(|(a,b)|a==b).count()}
@@ -45,8 +45,8 @@ fn output_path(rows:&[&Value],paths:&[String],target:&str,shape:&Value)->Option<
  unique_role(rows,paths,target,shape,&BTreeSet::from(["/input".into()]),false)
 }
 impl Binding{
- pub(super) fn witness(&self)->Value{let body=json!({"schema":"asterion.control.frozen-destination-original-role-mapping/1","wholeOriginalInputPointer":self.whole,"originalInputRolePointers":self.roles.iter().map(|r|json!({"inputPort":r.port,"originalSourcePointer":r.source})).collect::<Vec<_>>(),"emptyOriginalInputWrappers":self.empty_wrappers,"independentOriginalOutcomePointer":self.output,"allRowsUseIdenticalSourceRoles":true,"historicalValuesReused":false,"outcomeAccuracyUsedToChooseRoles":false});json!({"body":body,"digest":sha(&body.to_string())})}
- pub(super) fn apply(&self,row:&Value,shape:&Value)->R<(Value,Value)>{
+ pub fn witness(&self)->Value{let body=json!({"schema":"asterion.control.frozen-destination-original-role-mapping/1","wholeOriginalInputPointer":self.whole,"originalInputRolePointers":self.roles.iter().map(|r|json!({"inputPort":r.port,"originalSourcePointer":r.source})).collect::<Vec<_>>(),"emptyOriginalInputWrappers":self.empty_wrappers,"independentOriginalOutcomePointer":self.output,"allRowsUseIdenticalSourceRoles":true,"historicalValuesReused":false,"outcomeAccuracyUsedToChooseRoles":false});json!({"body":body,"digest":sha(&body.to_string())})}
+ pub fn apply(&self,row:&Value,shape:&Value)->R<(Value,Value)>{
   let mut input=if let Some(p)=&self.whole{row.pointer(p).ok_or("E_SCOPE: frozen destination input missing")?.clone()}else{json!({})};
   if self.whole.is_none(){for p in &self.empty_wrappers{if input.pointer(p).is_none(){insert(&mut input,p,json!({}))?;}}
    for role in &self.roles{insert(&mut input,&role.port,row.pointer(&role.source).ok_or("E_SCOPE: frozen source input role absent")?.clone())?;}}
@@ -54,7 +54,7 @@ impl Binding{
   let expected=if let Some(p)=&self.output{row.pointer(p).ok_or("E_SCOPE: frozen independent original outcome missing")?.clone()}else{Value::Null};Ok((input,expected))
  }
 }
-pub(super) fn freeze(rows:&[&Value],shape:&Value,target:&str,target_shape:&Value,assessment:bool,grant:&mut Survey,c:&AtomicBool)->R<Option<Binding>>{
+pub fn freeze(rows:&[&Value],shape:&Value,target:&str,target_shape:&Value,assessment:bool,grant:&mut Survey,c:&AtomicBool)->R<Option<Binding>>{
  if rows.len()<2{return Ok(None);}let mut seen=BTreeSet::new();
  for row in rows{record_paths(row,&mut seen,grant,c)?;}
  let paths=seen.into_iter().collect::<Vec<_>>();

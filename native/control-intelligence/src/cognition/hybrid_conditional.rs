@@ -13,7 +13,7 @@ fn compare(a:&Value,b:&Value,op:&str)->Result<bool,String>{
  Ok(match op{"gt"=>a>b,"ge"=>a>=b,"lt"=>a<b,"le"=>a<=b,_=>return Err("E_TYPE: unrecognized workflow decision predicate".into())})
 }
 
-pub(super) fn validate(body:&Value,node:&Value)->Result<(),String>{
+pub fn validate(body:&Value,node:&Value)->Result<(),String>{
  let c=&node["condition"];let source=field(c,"sourceNode")?;let path=c["sourcePath"].as_str().ok_or("E_TYPE: condition source path")?;parts(path)?;
  let source_node=find(body,source)?;if !matches!(source_node["kind"].as_str(),Some("read"|"native"|"conditional-read")){return Err("E_SCOPE: condition requires an actual earlier data producer".into());}
  let after=node["after"].as_array().ok_or("E_TYPE: condition dependency list")?;
@@ -26,7 +26,7 @@ pub(super) fn validate(body:&Value,node:&Value)->Result<(),String>{
  }
  if node["branches"].as_object().is_none_or(|m|m.len()!=2){return Err("E_SCOPE: exact two read alternatives required".into());}Ok(())
 }
-pub(super) fn decide(node:&Value,outputs:&Value)->Result<(Value,Value),String>{
+pub fn decide(node:&Value,outputs:&Value)->Result<(Value,Value),String>{
  let c=&node["condition"];let source=field(c,"sourceNode")?;let path=c["sourcePath"].as_str().ok_or("E_TYPE: condition source path")?;
  let actual=outputs.get(source).and_then(|v|v.pointer(path)).ok_or("E_EVIDENCE: actual condition source field unavailable")?;
  let other=if let Some(source)=c["compareSourceNode"].as_str(){let path=c["compareSourcePath"].as_str().ok_or("E_TYPE: comparison source path")?;outputs.get(source).and_then(|v|v.pointer(path)).ok_or("E_EVIDENCE: actual condition comparison field unavailable")?}else{&c["value"]};
@@ -34,11 +34,11 @@ pub(super) fn decide(node:&Value,outputs:&Value)->Result<(Value,Value),String>{
  let evidence=json!({"condition":c,"actualLeftValue":actual,"actualRightValue":other,"conditionEstablishedFromObservedOutputs":true,"decision":result,"selectedBranch":selected,"selectedCapability":branch["descriptor"]["id"],"selectedCapabilityRevision":branch["descriptor"]["revision"],"producerOutputDigest":pin("control.hybrid-workflow.node-output",&outputs[source])?,"externalEffectsAuthorized":false});
  Ok((branch,evidence))
 }
-pub(super) fn request(run:&str,node:&Value,outputs:&Value)->Result<(Value,Value),String>{
+pub fn request(run:&str,node:&Value,outputs:&Value)->Result<(Value,Value),String>{
  let (mut branch,decision)=decide(node,outputs)?;branch["id"]=node["id"].clone();let mut plan=planned_read(run,&branch,branch["inputs"].clone())?;
  plan["request_id"]=json!(format!("hybrid-{}",&pin("control.hybrid-workflow.conditional-request",&json!({"run":run,"node":node["id"],"decision":decision,"inputs":plan["inputs"]}))?[..40]));
  Ok((plan,decision))
 }
-pub(super) fn verify_completed(run:&str,node:&Value,outputs:&Value,evidence:&Value,output:&Value)->Result<(),String>{
+pub fn verify_completed(run:&str,node:&Value,outputs:&Value,evidence:&Value,output:&Value)->Result<(),String>{
  let (plan,decision)=request(run,node,outputs)?;if evidence["decisionEvidence"]!=decision||valid_read(&plan,&evidence["observation"])?!=*output{return Err("E_INTEGRITY: conditional read decision/receipt lineage changed".into());}field(evidence,"sourceRoot")?;Ok(())
 }

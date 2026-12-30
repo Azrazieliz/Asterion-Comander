@@ -42,7 +42,7 @@ impl Lower{
 /// Apply the exact original ordered links to the freshly selected external
 /// stage input. A complete stage input supplied by its one root link receives
 /// no unrelated external record. Descendant links preserve other keys.
-pub(super) fn stage_argument(stage:&str,external:Option<Value>,links:&[Value],scope:&str)->R<Value>{
+pub fn stage_argument(stage:&str,external:Option<Value>,links:&[Value],scope:&str)->R<Value>{
  let prefix=scope.get(..16).ok_or("E_INTEGRITY: original graph role scope identity")?;let mut lower=Lower{prefix:format!("graph_link_{prefix}_{stage}"),next:0};
  let relevant=links.iter().filter(|l|l["toStage"]==stage).collect::<Vec<_>>();
  let supplied=external.is_some();let mut assembled=external.unwrap_or_else(||constant(Value::Null));

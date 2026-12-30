@@ -51,7 +51,7 @@ fn output_modes(state:&Value,desired:&Value,c:&AtomicBool)->R<Vec<Value>>{
  }
  Ok(out)
 }
-pub(super) fn available(q:&Value,mapping:&Value)->bool{
+pub fn available(q:&Value,mapping:&Value)->bool{
  q["skills"].as_object().into_iter().flatten().any(|(_,cap)|cap["body"]["originalObservedTransitionInterface"]["body"]["actualIndependentOriginalTransitionsPassed"]==true)&&
  mapping["inputRoles"].as_array().into_iter().flatten().any(|r|contains_collection(&r["shape"]))
 }
@@ -89,7 +89,7 @@ fn inventory(q:&Value,mapping:&Value,corpus:&Value,c:&AtomicBool)->R<Vec<Value>>
   (std::cmp::Reverse(preferred),p["body"]["contextMode"]=="assembled",p["body"]["output"]["mode"]!="final",p["digest"].as_str().unwrap_or("").to_owned())
  });Ok(plans)
 }
-pub(super) fn choices(plan:&Value,indices:&[usize])->Option<(BTreeMap<String,String>,u64)>{
+pub fn choices(plan:&Value,indices:&[usize])->Option<(BTreeMap<String,String>,u64)>{
  let roles=plan["body"]["bindings"].as_array()?;if roles.len()!=indices.len(){return None;}
  let mut map=BTreeMap::new();let mut score=0u64;for(r,i)in roles.iter().zip(indices){let option=r["options"].as_array()?.get(*i)?;let path=option["path"].as_str()?;let role=r["role"].as_str()?;
   // Repeated reads and nested fan-out are legitimate hypotheses. The
@@ -165,9 +165,9 @@ let mut roots=fit.iter().filter_map(|r|r["sourceRoot"].as_str()).map(str::to_own
 /// Recompute the same typed plans from exact original role metadata on each
 /// continuation. The renewable frontier stores only the active assignment,
 /// native VM and strongest measured complete original fit.
-pub(super) fn resume(q:&Value,mapping:&Value,corpus:&Value,fit:&Value,checkpoint:&Value,grant:&Value,c:&AtomicBool)->R<Value>{resume_family(Family::Transition,q,mapping,corpus,fit,checkpoint,grant,c)}
-pub(super) fn resume_inverse(q:&Value,mapping:&Value,corpus:&Value,fit:&Value,checkpoint:&Value,grant:&Value,c:&AtomicBool)->R<Value>{resume_family(Family::Inverse,q,mapping,corpus,fit,checkpoint,grant,c)}
-pub(super) fn resume_higher_order(q:&Value,mapping:&Value,corpus:&Value,fit:&Value,checkpoint:&Value,grant:&Value,c:&AtomicBool)->R<Value>{resume_family(Family::HigherOrder,q,mapping,corpus,fit,checkpoint,grant,c)}
+pub fn resume(q:&Value,mapping:&Value,corpus:&Value,fit:&Value,checkpoint:&Value,grant:&Value,c:&AtomicBool)->R<Value>{resume_family(Family::Transition,q,mapping,corpus,fit,checkpoint,grant,c)}
+pub fn resume_inverse(q:&Value,mapping:&Value,corpus:&Value,fit:&Value,checkpoint:&Value,grant:&Value,c:&AtomicBool)->R<Value>{resume_family(Family::Inverse,q,mapping,corpus,fit,checkpoint,grant,c)}
+pub fn resume_higher_order(q:&Value,mapping:&Value,corpus:&Value,fit:&Value,checkpoint:&Value,grant:&Value,c:&AtomicBool)->R<Value>{resume_family(Family::HigherOrder,q,mapping,corpus,fit,checkpoint,grant,c)}
 fn resume_family(family:Family,q:&Value,mapping:&Value,corpus:&Value,fit:&Value,checkpoint:&Value,grant:&Value,c:&AtomicBool)->R<Value>{
  let rows=fit.as_array().filter(|a|a.len()>=2&&a.iter().all(|r|r["partition"]=="fit")).ok_or("E_SCOPE: original fit-only transition lift")?;
  let proposed=match family{Family::Inverse=>super::inverse_lift::inventory(q,mapping,corpus,c),Family::HigherOrder=>super::higher_order_lift::inventory(q,mapping,corpus,c),Family::Transition=>inventory(q,mapping,corpus,c)};

@@ -81,7 +81,7 @@ fn contract(w:&Value)->Option<Value>{let f=&w["typedFamily"];match w["kind"].as_
  "native-perception-comparison"=>Some(json!({"kind":"perception-procedure-contract","nativeFamily":f["nativeFamily"],"typedScope":f["typedScope"]})),
  "native-context-representation-case-comparison"=>Some(json!({"kind":"native-context-representation-contract","actualOriginalRepresentationContract":f["predecessorRuleDigest"]})),
  _=>None}}
-pub(in crate::cognition) fn retention_contract(w:&Value)->Option<String>{contract(w).map(|c|hash(&c))}
+pub fn retention_contract(w:&Value)->Option<String>{contract(w).map(|c|hash(&c))}
 #[derive(Default)]
 struct Candidate{witnesses:BTreeSet<String>,pass:BTreeSet<String>,fail:BTreeSet<String>,contexts:BTreeMap<String,bool>,conflict:BTreeSet<String>,exact_case_sources:BTreeMap<String,BTreeSet<String>>,exact_case_witnesses:BTreeMap<String,BTreeSet<String>>,predecessors:BTreeMap<String,Value>,retention_contexts:BTreeMap<String,bool>,retention_sources:BTreeMap<String,BTreeSet<String>>,retention_witnesses:BTreeMap<String,BTreeSet<String>>,fresh_context_cohorts:BTreeMap<String,BTreeMap<String,BTreeSet<String>>>}
 fn record(c:&mut Candidate,key:String,passed:bool){if c.contexts.get(&key).is_some_and(|p|*p!=passed)||c.retention_contexts.get(&key).is_some_and(|p|*p!=passed){c.conflict.insert(key.clone());}c.contexts.entry(key.clone()).or_insert(passed);if passed{c.pass.insert(key);}else{c.fail.insert(key);}}
@@ -238,8 +238,8 @@ fn cross_context_competition(rows:&[Value])->Value{
 /// Reuse the same cumulative exact-case competition for proved native
 /// representational successors, without recomputing unrelated mechanism
 /// applicability models during ordinary source cognition.
-pub(in crate::cognition) fn context_representation_competition(rows:&[Value])->Value{cross_context_competition(rows)}
-pub(in crate::cognition) fn cumulative_case_coverage_components(rows:&[Value])->BTreeMap<String,BTreeSet<BTreeSet<String>>>{
+pub fn context_representation_competition(rows:&[Value])->Value{cross_context_competition(rows)}
+pub fn cumulative_case_coverage_components(rows:&[Value])->BTreeMap<String,BTreeSet<BTreeSet<String>>>{
  let mut out=BTreeMap::<String,BTreeSet<BTreeSet<String>>>::new();
  for w in qualified_set(rows){
     let Some(id)=w["artifactIdentity"].as_str().filter(|v|hex(v))else{continue;};let roots=strings(&w["sourceDependencies"]);if roots.is_empty(){continue;}
@@ -254,18 +254,18 @@ pub(in crate::cognition) fn cumulative_case_coverage_components(rows:&[Value])->
     for key in keys{out.entry(key).or_default().insert(roots.clone());}
  }out
 }
-pub(in crate::cognition) fn cumulative_case_coverage_pin(rows:&[Value])->String{
+pub fn cumulative_case_coverage_pin(rows:&[Value])->String{
  let mut cs=BTreeMap::<String,Candidate>::new();for w in qualified_set(rows).into_iter().filter(|w|cumulative_eligible(w)){if let Some(id)=w["artifactIdentity"].as_str(){evidence(w,cs.entry(id.into()).or_default());}}
  hash(&json!([cs.into_iter().map(|(id,c)|{let mut row=json!([id,c.pass,c.fail,c.conflict,c.exact_case_sources,c.retention_contexts,c.retention_sources]);if !c.fresh_context_cohorts.is_empty(){row.as_array_mut().unwrap().push(json!(c.fresh_context_cohorts.into_iter().map(|(key,cohorts)|(key,cohorts.into_keys().collect::<BTreeSet<_>>())).collect::<BTreeMap<_,_>>()));}row}).collect::<Vec<_>>(),super::executable_scope_learning::macro_case_coverage_pin(rows)]))
 }
-pub(in crate::cognition) fn cumulative_predecessor_witnesses(rows:&[Value])->BTreeMap<String,(String,BTreeSet<String>)>{
+pub fn cumulative_predecessor_witnesses(rows:&[Value])->BTreeMap<String,(String,BTreeSet<String>)>{
  let graph=cross_context_competition(rows);let mut out=BTreeMap::new();for row in graph["actualRecoverablePredecessorProposals"].as_array().into_iter().flatten(){
   if let(Some(candidate),Some(incumbent))=(row["candidateArtifact"].as_str(),row["recoverablePredecessorArtifact"].as_str()){
    let required=strings(&row["actualCumulativeNonRegressionBasis"]["actualRequiredCumulativeComparisonWitnessIds"]);if !required.is_empty(){out.insert(candidate.into(),(incumbent.into(),required));}
   }
  }out
 }
-pub(in crate::cognition) fn build(rows:&[Value])->Value{
+pub fn build(rows:&[Value])->Value{
  let mut families=BTreeMap::<String,(Value,BTreeMap<String,Candidate>)>::new();for w in qualified_set(rows){let(Some(contract),Some(id))=(contract(w),w["artifactIdentity"].as_str())else{continue;};let(_,cs)=families.entry(hash(&contract)).or_insert_with(||(contract,BTreeMap::new()));evidence(w,cs.entry(id.into()).or_default());}
  let mut profiles=Vec::new();for(id,(contract,cs))in families{
   let mut comparisons=Vec::new();let mut dominated=BTreeSet::<String>::new();let mut effective=BTreeMap::<String,Vec<(String,Value)>>::new();
@@ -291,6 +291,6 @@ pub(in crate::cognition) fn build(rows:&[Value])->Value{
 }
 /// Return a current research ordering, never a global ban: failed evidence
 /// remains relevant for scope revision and fresh contrasting assessment.
-pub(in crate::cognition) fn priority(ledger:&Value,artifact:&str)->(bool,bool){let b=&ledger["body"];if ledger["digest"]!=hash(b)||b["schema"]!="asterion.control.selective-source-competence-competition/1"{return(false,false);}let mut dominated=false;let mut contradicted=false;let transport_incomplete=b["actualCoverageTransportIncomplete"]==true;
+pub fn priority(ledger:&Value,artifact:&str)->(bool,bool){let b=&ledger["body"];if ledger["digest"]!=hash(b)||b["schema"]!="asterion.control.selective-source-competence-competition/1"{return(false,false);}let mut dominated=false;let mut contradicted=false;let transport_incomplete=b["actualCoverageTransportIncomplete"]==true;
  for f in b["actualCompetitionProfiles"].as_array().into_iter().flatten(){for c in f["actualCandidates"].as_array().into_iter().flatten(){if c["artifactIdentity"]==artifact{dominated|=c["actualDirectlyDominatedOnRecordedScope"]==true;contradicted|=c["actualKnownContradictionsRequireScopeRevision"]==true;}}}for c in b["actualCumulativeExactSourceMechanismCompetition"]["actualMechanismCandidates"].as_array().into_iter().flatten(){if c["artifactIdentity"]==artifact{dominated|=c["actualDirectlyDominatedOnRecordedCrossContextScope"]==true;contradicted|=c["actualKnownContradictionsRequireScopeRevision"]==true;}}(!transport_incomplete&&dominated,contradicted)
 }

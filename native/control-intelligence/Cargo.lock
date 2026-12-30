@@ -255,7 +255,6 @@ dependencies = [
  "control-engineering-core",
  "control-language-structure",
  "control-semantic-core",
- "control-voice-core",
  "num-bigint",
  "num-rational",
  "num-traits",

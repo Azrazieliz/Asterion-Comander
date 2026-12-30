@@ -12,7 +12,7 @@ use super::{engineering,native_skill};
 #[path="goal_callable_abstraction.rs"] mod callable_abstraction;
 type R<T>=Result<T,String>;
 #[path="goal_graph_operator.rs"] mod graph_operator;
-pub(super) fn compile_qualified_terminal_harvest(cap:&Value,target:&str,bindings:&BTreeMap<String,String>,scope:&str)->R<Value>{graph_operator::build_external(cap,target,bindings,scope)}
+pub fn compile_qualified_terminal_harvest(cap:&Value,target:&str,bindings:&BTreeMap<String,String>,scope:&str)->R<Value>{graph_operator::build_external(cap,target,bindings,scope)}
 #[path="goal_prior_repair.rs"] mod prior_repair;
 #[path="goal_residual_evolution.rs"] mod residual_evolution;
 #[path="goal_ordinary_program_evolution.rs"] mod ordinary_evolution;
@@ -20,29 +20,29 @@ pub(super) fn compile_qualified_terminal_harvest(cap:&Value,target:&str,bindings
 #[path="goal_program_abstraction.rs"] mod program_abstraction;
 #[path="goal_relational_donors.rs"] mod relational_donors;
 #[path="goal_context_representation_donors.rs"] mod context_donors;
-pub(in crate::cognition) fn verified_native_context_representation_archive(w:&Value)->Option<Value>{context_donors::verified_archive(w)}
-pub(in crate::cognition) fn native_context_computation_input_pin(coordinates:Vec<String>,peers:Vec<String>)->String{context_donors::input_pin(coordinates,peers)}
-pub(in crate::cognition) fn native_context_coordinate_spec(rows:&[&Value],base:&[String],extra:&[String])->Option<Value>{context_donors::coordinate_spec(rows,base,extra)}
+pub fn verified_native_context_representation_archive(w:&Value)->Option<Value>{context_donors::verified_archive(w)}
+pub fn native_context_computation_input_pin(coordinates:Vec<String>,peers:Vec<String>)->String{context_donors::input_pin(coordinates,peers)}
+pub fn native_context_coordinate_spec(rows:&[&Value],base:&[String],extra:&[String])->Option<Value>{context_donors::coordinate_spec(rows,base,extra)}
 #[path="goal_relational_fit_selection.rs"] mod relational_fit_selection;
 #[path="goal_historical_regression.rs"] mod historical_regression;
 #[path="goal_transition_lift.rs"] mod transition_lift;
 #[path="goal_inverse_lift.rs"] mod inverse_lift;
 #[path="goal_higher_order_lift.rs"] mod higher_order_lift;
 #[path="goal_behavioral_abstraction.rs"] mod behavioral_abstraction;
-pub(super) fn validate_behavioral_operator_manifest(stage:&Value,manifest:&Value)->R<()>{behavioral_abstraction::validate_manifest(stage,manifest)}
+pub fn validate_behavioral_operator_manifest(stage:&Value,manifest:&Value)->R<()>{behavioral_abstraction::validate_manifest(stage,manifest)}
 #[path="goal_relation_algebra_lift.rs"] mod relation_algebra;
-pub(in crate::cognition) fn compile_current_relational_recurrence(rule:&super::semantic::Rule,enumerate:bool)->R<(Value,Value)>{
+pub fn compile_current_relational_recurrence(rule:&super::semantic::Rule,enumerate:bool)->R<(Value,Value)>{
  relational_donors::compile_current_relational_recurrence(rule,enumerate)
 }
-pub(in crate::cognition) fn propose_source_conditional_compositions(witnesses:&[Value],prior:&Value,excluded:&BTreeSet<String>,work:u64,memory:u64,c:&AtomicBool)->R<Value>{
+pub fn propose_source_conditional_compositions(witnesses:&[Value],prior:&Value,excluded:&BTreeSet<String>,work:u64,memory:u64,c:&AtomicBool)->R<Value>{
  relational_donors::ordinary_composition_hypotheses(witnesses,prior,excluded,work,memory,c)
 }
-pub(in crate::cognition) fn validate_retained_abstraction_manifest(stage:&Value,capsule_body:&Value)->R<()>{program_abstraction::validate_stage_manifest(stage,capsule_body)}
-pub(in crate::cognition) fn validate_historical_behavioral_operator_manifest(stage:&Value,body:&Value,manifest:&Value)->R<()>{behavioral_abstraction::validate_historical_manifest(stage,body,manifest)}
-pub(in crate::cognition) fn rebase_historical_behavioral_operator(stage:&Value,origin:&Value,lease:&str,pins:&Value)->R<Value>{behavioral_abstraction::rebase_manifest(stage,origin,lease,pins)}
-pub(in crate::cognition) fn rebase_historical_abstraction(stage:&Value,origin:&Value,lease_digest:&str,authorized_content:&Value)->R<Value>{program_abstraction::rebased_history(stage,origin,lease_digest,authorized_content)}
-pub(in crate::cognition) fn actual_selected_abstraction_carrier_outcome(study:&Value,candidate:&Value,assessment:&Value,fit:&BTreeSet<String>,held:&BTreeSet<String>,cases:&Value)->R<Value>{program_abstraction::selected_carrier_outcome(study,candidate,assessment,fit,held,cases)}
-pub(in crate::cognition) fn augment_shared_program_abstraction(grammar:&Value,corpus:&Value,c:&AtomicBool)->Result<(Value,Value),String>{program_abstraction::augment(grammar,corpus,c)}
+pub fn validate_retained_abstraction_manifest(stage:&Value,capsule_body:&Value)->R<()>{program_abstraction::validate_stage_manifest(stage,capsule_body)}
+pub fn validate_historical_behavioral_operator_manifest(stage:&Value,body:&Value,manifest:&Value)->R<()>{behavioral_abstraction::validate_historical_manifest(stage,body,manifest)}
+pub fn rebase_historical_behavioral_operator(stage:&Value,origin:&Value,lease:&str,pins:&Value)->R<Value>{behavioral_abstraction::rebase_manifest(stage,origin,lease,pins)}
+pub fn rebase_historical_abstraction(stage:&Value,origin:&Value,lease_digest:&str,authorized_content:&Value)->R<Value>{program_abstraction::rebased_history(stage,origin,lease_digest,authorized_content)}
+pub fn actual_selected_abstraction_carrier_outcome(study:&Value,candidate:&Value,assessment:&Value,fit:&BTreeSet<String>,held:&BTreeSet<String>,cases:&Value)->R<Value>{program_abstraction::selected_carrier_outcome(study,candidate,assessment,fit,held,cases)}
+pub fn augment_shared_program_abstraction(grammar:&Value,corpus:&Value,c:&AtomicBool)->Result<(Value,Value),String>{program_abstraction::augment(grammar,corpus,c)}
 fn sha(s:&str)->String{asterion_store::persistence::hash(s.as_bytes())}
 fn st<'a>(v:&'a Value,k:&str)->R<&'a str>{v[k].as_str().filter(|s|!s.trim().is_empty()).ok_or_else(||format!("E_TYPE: competence acquisition {k}"))}
 fn hex(s:&str)->bool{s.len()==64&&s.bytes().all(|b|b.is_ascii_hexdigit())}
@@ -310,7 +310,7 @@ fn coalesce_exact_mappings(choices:Vec<(usize,Value)>)->Vec<(usize,Value)>{
   m.as_object_mut().unwrap().remove("mappingDigest");m["mappingDigest"]=json!(sha(&m.to_string()));result.push((score,m));
  }result
 }
-pub(super) fn mapping_tables(mapping:&Value,eval:bool)->Vec<&Value>{
+pub fn mapping_tables(mapping:&Value,eval:bool)->Vec<&Value>{
  let(singular,plural)=if eval{("evaluationTable","evaluationTables")}else{("fitTable","fitTables")};
  mapping[plural].as_array().map(|a|a.iter().collect()).unwrap_or_else(||vec![&mapping[singular]])
 }
@@ -625,7 +625,7 @@ fn projected_cases(rows:&Value,contract:&Value)->R<Vec<Value>>{
     }
     if output.len()<2||output.iter().filter_map(|r|r["sourceRoot"].as_str()).collect::<BTreeSet<_>>()!=roots{return Err("E_EVIDENCE: actual learned input interface lacks distinct original observations from each selected source".into());}Ok(output)
 }
-pub(super) fn augment_structural_grammar(grammar:&Value,mapping:&Value)->R<Value>{
+pub fn augment_structural_grammar(grammar:&Value,mapping:&Value)->R<Value>{
     let mut out=grammar.clone();let shape=&mapping["outputShape"];
     // Abstract executable key operands bind to actual current construction
     // schema roles, never prior concrete field names or held values.
@@ -679,7 +679,7 @@ fn grant(q:&Value,v:&Value)->R<Value>{
 /// search. Each caller owns an exact sealed grammar and construction partition.
 /// Alternate native whole search with bounded fit DAG proposals only after
 /// the complete native frontier has needed another grant.
-pub(super) fn resume_acquired_fit_search(state:&mut Value,grammar:&Value,fit:&Value,grant:&Value,c:&AtomicBool)->R<Value>{
+pub fn resume_acquired_fit_search(state:&mut Value,grammar:&Value,fit:&Value,grant:&Value,c:&AtomicBool)->R<Value>{
     let collection_available=grammar["start"]=="array"&&state["collectionFitPriorityFinished"]!=true
         &&fit.as_array().is_some_and(|rows|!rows.is_empty()&&rows.iter().all(|r|r["output"].is_array()));
     let scalar_available=state["compactFitPriorityFinished"]!=true;
@@ -706,7 +706,7 @@ pub(super) fn resume_acquired_fit_search(state:&mut Value,grammar:&Value,fit:&Va
     if grammar.is_object(){state["nextCompactFitPriority"]=json!(true);}
     Ok(result)
 }
-pub(super) fn reset_acquired_fit_priority(state:&mut Value){
+pub fn reset_acquired_fit_priority(state:&mut Value){
     state["nextCompactFitPriority"]=json!(false);state["compactFitPriorityFinished"]=json!(false);
     state["compactFitPriorityCursor"]=Value::Null;state["actualCompactFitPriorityProgress"]=Value::Null;
     state["nextCollectionFitPriority"]=json!(true);state["collectionFitPriorityFinished"]=json!(false);state["collectionFitPriorityCursor"]=Value::Null;
@@ -747,7 +747,7 @@ fn resume_whole_fit_replay(state:&mut Value,program:&Value,fit:&[Value],g:&Value
 /// Reconstruct the exact selected assessment cases without importing a
 /// candidate's reported outputs. Used by revision for differential baseline
 /// execution on the same fresh original inputs.
-pub(super) fn original_assessment_cases(q:&Value,c:&AtomicBool)->R<Vec<Value>>{
+pub fn original_assessment_cases(q:&Value,c:&AtomicBool)->R<Vec<Value>>{
     let t=tables(q,c)?;let m=mappings(q,&t,c)?;
     if let Some(mapping)=m.iter().find(|r|r["mappingDigest"]==q["selectedMappingDigest"]){return cohort_cases(&t,mapping,true);}
     let legacy=tables_version(q,c,false)?;let options=mappings_version(q,&legacy,c,false,false)?;
@@ -1027,7 +1027,7 @@ fn role_obligation(q:&Value,mapping:&Value)->R<Value>{
  let mut result=json!({"originalObjectiveSha256":sha(&objective),"goalLogicalRole":role,"mappedOutcomeRole":mapping["fieldRole"],"originalRequiredShape":shape,"outputShape":mapping["outputShape"],"originalConsumerContract":consumer});if !mapping["actualCurrentRoleObligationIdentity"].is_null(){result["actualCurrentRoleObligationIdentity"]=mapping["actualCurrentRoleObligationIdentity"].clone();}Ok(result)
 }
 fn witness_pins(table:&Value)->BTreeSet<String>{std::iter::once(table["sourceSha256"].as_str()).flatten().chain(table["originalIndependentWitnessSha256s"].as_array().into_iter().flatten().filter_map(Value::as_str)).map(str::to_owned).collect()}
-pub(super) fn acquire(q:&Value,c:&AtomicBool)->R<Value>{
+pub fn acquire(q:&Value,c:&AtomicBool)->R<Value>{
     stop(c)?;
     // Source-only predecessor migration is private to reviewed
     // acquisition. Ordinary invocation catalogs and active aliases never

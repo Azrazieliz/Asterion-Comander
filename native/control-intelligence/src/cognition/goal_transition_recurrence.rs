@@ -44,7 +44,7 @@ fn lexical_role_witness(objective:&str,role:&str)->bool{
  let words=terms(objective.split(" with {").next().unwrap_or(objective));
  let r=terms(role);!r.is_empty()&&r.is_subset(&words)
 }
-pub(super) fn propose(q:&Value,caps:&[Capability],evidence:&[Evidence],inputs:&Value,ordinary:&Value,c:&AtomicBool)->R<Option<Value>>{
+pub fn propose(q:&Value,caps:&[Capability],evidence:&[Evidence],inputs:&Value,ordinary:&Value,c:&AtomicBool)->R<Option<Value>>{
  let objective=st(q,"objective")?;
  let analysis=&q["nativeObjectiveAnalysis"];let contract=&analysis["sourceObligationContract"];
  if !contract.is_object(){return Ok(None);}
@@ -140,7 +140,7 @@ fn reopen_operand(q:&Value,explicit:&Value,proof:&Value)->R<Value>{
  };
  if sha(&value.to_string())!=expected{return Err("E_INTEGRITY: original recurrence input value changed".into());}Ok(value)
 }
-pub(in crate::cognition) fn validate_plan(q:&Value,draft:&Value,graph:&Value,explicit:&Value)->R<()>{
+pub fn validate_plan(q:&Value,draft:&Value,graph:&Value,explicit:&Value)->R<()>{
  let p=&draft["body"]["originalObservedTransitionRecurrence"];
  if p.is_null(){if draft["body"]["inputBindings"].as_array().into_iter().flatten().any(|r|r["kind"]=="exact-original-sequence-derived-input"){return Err("E_SCOPE: sequence-derived inputs require exact recurrence proposal".into());}return Ok(());}
  if p["schema"]!="asterion.control.original-source-transition-recurrence-proposal/1"||p["requiresExactMeaningConfirmation"]!=true||p["externalEffectsAuthorized"]!=false||p["historicalValuesReused"]!=false{return Err("E_INTEGRITY: original recurrence proposal changed".into());}

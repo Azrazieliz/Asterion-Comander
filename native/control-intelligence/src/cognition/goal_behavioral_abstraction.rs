@@ -25,7 +25,7 @@ fn eligible(cap:&Value)->Option<(&Value,&str)>{
  let output=stage["outputShape"]["fields"].as_object()?;if output.len()!=1||stage["program"]["body"]["op"]!="record"{return None;}
  let (role,_)=output.iter().next()?;if stage["program"]["body"]["fields"].as_object()?.len()!=1||!stage["program"]["body"]["fields"].as_object()?.contains_key(role){return None;}Some((stage,role))
 }
-pub(super) fn available(q:&Value,mapping:&Value)->bool{let inputs=mapping["inputRoles"].as_array().map_or(0,Vec::len);inputs>0&&q["skills"].as_object().into_iter().flatten().filter(|(_,cap)|eligible(cap).is_some_and(|(stage,role)|possible(&stage["outputShape"]["fields"][role],&mapping["outputShape"]))||output_projection::qualified_stage(cap).is_some_and(|stage|output_projection::available(stage,&mapping["outputShape"]))).take(2).count()>=2}
+pub fn available(q:&Value,mapping:&Value)->bool{let inputs=mapping["inputRoles"].as_array().map_or(0,Vec::len);inputs>0&&q["skills"].as_object().into_iter().flatten().filter(|(_,cap)|eligible(cap).is_some_and(|(stage,role)|possible(&stage["outputShape"]["fields"][role],&mapping["outputShape"]))||output_projection::qualified_stage(cap).is_some_and(|stage|output_projection::available(stage,&mapping["outputShape"]))).take(2).count()>=2}
 fn role_assignments(stage:&Value,mapping:&Value,limit:u64,c:&AtomicBool)->R<Vec<(BTreeMap<String,String>,u64)>>{
  let Some(fields)=stage["inputShape"]["fields"].as_object().filter(|f|!f.is_empty()&&f.values().all(|v|v["optional"]!=true))else{return Ok(vec![]);};
  let mut choices=vec![];for(role,shape)in fields{
@@ -290,7 +290,7 @@ fn suspend(s:&Value,plans:usize,blocker:Value)->Value{json!({"state":"suspended"
 /// First establish cross-family behavior, then synthesize a fresh program
 /// to satisfy *all* source-family cases plus fresh current fit. The actual
 /// protected current assessment remains in the existing parent evaluator.
-pub(super) fn resume(q:&Value,mapping:&Value,corpus:&Value,fit:&Value,checkpoint:&Value,grant:&Value,c:&AtomicBool)->R<Value>{
+pub fn resume(q:&Value,mapping:&Value,corpus:&Value,fit:&Value,checkpoint:&Value,grant:&Value,c:&AtomicBool)->R<Value>{
  let rows=fit.as_array().filter(|r|r.len()>=2&&r.iter().all(|x|x["partition"]=="fit")).ok_or("E_SCOPE: behavioral abstraction current fit partition")?;
  let projected=checkpoint["actualStructuralRoleProjectionInventory"]==true;
  let mut initial=checkpoint.clone();
@@ -401,7 +401,7 @@ pub(super) fn resume(q:&Value,mapping:&Value,corpus:&Value,fit:&Value,checkpoint
 /// assessed current carrier. Prior source-family replay is not a new held
 /// success; the current independently observed whole objective qualifies
 /// this carrier. No original historical case values are retained.
-pub(super) fn manifest(stage:&Value,candidate:&Value,assessment:&Value)->R<Value>{
+pub fn manifest(stage:&Value,candidate:&Value,assessment:&Value)->R<Value>{
  let proof=&candidate["actualFrozenBehavioralAbstraction"];if !proof.is_object(){return Ok(Value::Null);}
  let operator=&candidate["actualAnonymousBehavioralProgram"];let digest=engineering::digest("control.engineering.source",operator)?;
  if assessment["state"]!="evaluated"||assessment["passed"]!=true||assessment["programDigest"]!=candidate["programDigest"]||proof["actualAnonymousSourceProgramDigest"]!=digest||proof["actualNoHistoricalHeldOutcomesFedIntoSynthesis"]!=true||proof["historicalValuesRetained"]!=false{return Err("E_INTEGRITY: actual independently qualified anonymous behavioral operator changed".into());}
@@ -411,7 +411,7 @@ pub(super) fn manifest(stage:&Value,candidate:&Value,assessment:&Value)->R<Value
  if prior["actualSourceDependencySliceVersion"]==1{validate_dual_source_replay(&proof["actualExactDualSourceResultReplay"],prior)?;body["actualExactDualSourceResultReplay"]=proof["actualExactDualSourceResultReplay"].clone();}
  let manifest=json!({"digest":sha(&body.to_string()),"body":body});validate_manifest(stage,&manifest)?;Ok(manifest)
 }
-pub(super) fn validate_manifest(stage:&Value,m:&Value)->R<()>{
+pub fn validate_manifest(stage:&Value,m:&Value)->R<()>{
  let b=&m["body"];let frozen_interface=&stage["actualIndependentObservedInterfaceExpansion"];let interface=&frozen_interface["body"];
  if frozen_interface["digest"]!=asterion_store::operative::digest("control.native-skill.goal-evaluator-observed-interface",interface).map_err(|e|e.to_string())?{return Err("E_INTEGRITY: original qualified behavioral carrier interface seal changed".into());}
  if m["digest"]!=sha(&b.to_string())||b["schema"]!="asterion.control.independently-qualified-anonymous-behavioral-native-operator/1"||b["actualQualifiedCarrierStageProgramDigest"]!=stage["programDigest"]||b["actualIndependentWholeCarrierOutcomePassed"]!=true||b["standaloneUniversalOperatorQualificationEstablished"]!=false||b["historicalValuesRetained"]!=false||b["externalEffectsAuthorized"]!=false||
@@ -458,7 +458,7 @@ fn inherited_pins(v:&Value)->BTreeSet<String>{v.as_array().into_iter().flatten()
 /// Reopen an exact originally qualified anonymous operator after a portable
 /// cross-project transfer. The prior independent interface is historical
 /// evidence only; the destination still needs its own real assessment.
-pub(super) fn rebase_manifest(stage:&Value,origin:&Value,lease:&str,authorized:&Value)->R<Value>{
+pub fn rebase_manifest(stage:&Value,origin:&Value,lease:&str,authorized:&Value)->R<Value>{
  let (manifest,interface,sources,first_origin)=if let Some(m)=stage.get("actualQualifiedBehavioralOperatorManifest"){
   validate_manifest(stage,m)?;(m,&stage["actualIndependentObservedInterfaceExpansion"],&stage["originalEvidenceSources"],origin["digest"].clone())
  }else if let Some(h)=stage.get("actualHistoricalQualifiedBehavioralOperatorManifest"){
@@ -468,7 +468,7 @@ pub(super) fn rebase_manifest(stage:&Value,origin:&Value,lease:&str,authorized:&
  let body=json!({"schema":"asterion.control.historical-qualified-native-behavioral-operator/1","originalQualifiedOperatorManifest":manifest,"originalQualifiedCarrierInterface":interface,"originalQualifiedCarrierSourceEvidence":sources,"actualFirstQualifiedCarrierCapsuleDigest":first_origin,"actualImmediateAuthorizedOriginCapsuleDigest":origin["digest"],"actualImmediateAuthorizedOriginLeaseDigest":lease,"actualUnchangedCarrierProgramDigest":stage["programDigest"],"actualOriginalHistoricalSourceContentPins":content,"actualHistoricalQualificationOnly":true,"actualFreshDestinationQualificationEstablished":false,"historicalValuesRetained":false,"externalEffectsAuthorized":false});
  Ok(json!({"digest":sha(&body.to_string()),"body":body}))
 }
-pub(super) fn validate_historical_manifest(stage:&Value,capsule:&Value,h:&Value)->R<()>{
+pub fn validate_historical_manifest(stage:&Value,capsule:&Value,h:&Value)->R<()>{
  let b=&h["body"];let pins=evidence_content(&b["originalQualifiedCarrierSourceEvidence"]);
  if h["digest"]!=sha(&b.to_string())||b["schema"]!="asterion.control.historical-qualified-native-behavioral-operator/1"||b["actualUnchangedCarrierProgramDigest"]!=stage["programDigest"]||b["actualHistoricalQualificationOnly"]!=true||b["actualFreshDestinationQualificationEstablished"]!=false||b["historicalValuesRetained"]!=false||b["externalEffectsAuthorized"]!=false||pins.is_empty()||pins!=inherited_pins(&b["actualOriginalHistoricalSourceContentPins"])||!pins.is_subset(&inherited_pins(&capsule["originalSourceContentPins"]))||
   ["actualFirstQualifiedCarrierCapsuleDigest","actualImmediateAuthorizedOriginCapsuleDigest","actualImmediateAuthorizedOriginLeaseDigest"].iter().any(|k|b[*k].as_str().is_none_or(|p|p.len()!=64||!p.bytes().all(|x|x.is_ascii_hexdigit()))){return Err("E_INTEGRITY: historical qualified native behavioral operator origin changed".into());}
@@ -477,7 +477,7 @@ pub(super) fn validate_historical_manifest(stage:&Value,capsule:&Value,h:&Value)
 /// Ordinary acquisition receives a real typed production. New problems can
 /// fill its operands with arbitrary synthesized source expressions, not
 /// old field names, example values or a recorded answer.
-pub(super) fn augment(grammar:&Value,corpus:&Value)->R<(Value,Value)>{
+pub fn augment(grammar:&Value,corpus:&Value)->R<(Value,Value)>{
  let mut out=grammar.clone();let mut study=BTreeMap::<String,Value>::new();
  for row in corpus.as_array().into_iter().flatten(){
   let m=&row["actualRetainedBehavioralOperatorManifest"];if !m.is_object(){continue;}let b=&m["body"];

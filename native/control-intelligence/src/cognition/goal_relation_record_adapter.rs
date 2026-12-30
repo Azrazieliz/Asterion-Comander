@@ -10,7 +10,7 @@ use std::collections::BTreeSet;
 
 #[derive(Clone,Debug,Serialize,Deserialize,PartialEq,Eq)]
 #[serde(rename_all="camelCase")]
-pub(super) struct Encoding{pub predicate_path:String,pub arguments_path:String,pub polarity_path:String,pub invert_polarity:bool}
+pub struct Encoding{pub predicate_path:String,pub arguments_path:String,pub polarity_path:String,pub invert_polarity:bool}
 fn esc(s:&str)->String{s.replace('~',"~0").replace('/',"~1")}
 fn paths(v:&Value,path:&str,out:&mut BTreeSet<String>,depth:usize)->Result<(),String>{
  if depth>64{return Err("E_RESOURCE: original relation record role nesting".into());}
@@ -22,18 +22,18 @@ fn canonical(v:&Value,grounded:bool)->Option<Atom>{
  let a:Atom=serde_json::from_value(v.clone()).ok()?;if a.validate(grounded).is_err()||json!(a)!=*v{return None;}Some(a)
 }
 impl Encoding{
- pub(super) fn project(&self,row:&Value,grounded:bool)->Option<Atom>{
+ pub fn project(&self,row:&Value,grounded:bool)->Option<Atom>{
   let predicate=row.pointer(&self.predicate_path)?.as_str()?.to_owned();
   let arguments=row.pointer(&self.arguments_path)?.as_array()?.clone();
   let negative=row.pointer(&self.polarity_path)?.as_bool()?^self.invert_polarity;
   let atom=Atom{predicate,arguments,negative};atom.validate(grounded).ok()?;Some(atom)
  }
- pub(super) fn expression(&self,value:Value)->Value{
+ pub fn expression(&self,value:Value)->Value{
   let select=|path:&str|json!({"op":"get","value":value,"path":path});
   let negative=select(&self.polarity_path);let negative=if self.invert_polarity{json!({"op":"not","value":negative})}else{negative};
   json!({"op":"record","fields":{"predicate":select(&self.predicate_path),"arguments":select(&self.arguments_path),"negative":negative}})
  }
- pub(super) fn facts_expression(&self,value:Value)->Value{
+ pub fn facts_expression(&self,value:Value)->Value{
   json!({"op":"map","value":value,"itemName":"actual_original_relation_record","indexName":"actual_original_relation_index","body":self.expression(json!({"op":"var","name":"actual_original_relation_record"}))})
  }
 }
@@ -41,7 +41,7 @@ impl Encoding{
 /// in every supplied fit record. Preserve exact canonical encoding as
 /// the existing unmodified source method. Alternative raw field paths
 /// are not assigned a presumed semantic label, only a native role type.
-pub(super) fn discover(rows:&[&Value],grounded:bool,memory:u64)->Result<Vec<Option<Encoding>>,String>{
+pub fn discover(rows:&[&Value],grounded:bool,memory:u64)->Result<Vec<Option<Encoding>>,String>{
  if rows.is_empty()||rows.iter().any(|r|!r.is_object()){return Ok(vec![]);}
  let canonical_all=rows.iter().all(|r|canonical(r,grounded).is_some());
  let mut all=BTreeSet::new();paths(rows[0],"",&mut all,0)?;
@@ -66,5 +66,5 @@ pub(super) fn discover(rows:&[&Value],grounded:bool,memory:u64)->Result<Vec<Opti
   }
  }}}Ok(out)
 }
-pub(super) fn atom(v:&Value,encoding:Option<&Encoding>,grounded:bool)->Option<Atom>{if let Some(mode)=encoding{mode.project(v,grounded)}else{canonical(v,grounded)}}
-pub(super) fn facts(v:&Value,encoding:Option<&Encoding>)->Option<Vec<Atom>>{v.as_array()?.iter().map(|r|atom(r,encoding,true)).collect()}
+pub fn atom(v:&Value,encoding:Option<&Encoding>,grounded:bool)->Option<Atom>{if let Some(mode)=encoding{mode.project(v,grounded)}else{canonical(v,grounded)}}
+pub fn facts(v:&Value,encoding:Option<&Encoding>)->Option<Vec<Atom>>{v.as_array()?.iter().map(|r|atom(r,encoding,true)).collect()}

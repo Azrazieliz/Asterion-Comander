@@ -22,7 +22,7 @@ fn seal(body:Value)->Value{json!({"body":body,"digest":sha(&body.to_string())})}
 /// Every retained donor here has a genuinely independent whole native
 /// outcome. We do not infer a verified inner operation from an observed
 /// output shape or a stage's own claimed success.
-pub(super) fn qualified_stage(cap:&Value)->Option<&Value>{
+pub fn qualified_stage(cap:&Value)->Option<&Value>{
  let [stage]=cap["body"]["stages"].as_array()?.as_slice()else{return None;};
  let evidence=&stage["actualIndependentObservedInterfaceExpansion"];let interface=&evidence["body"];
  if !super::inverse_lift::complete_forward_qualified(cap)||stage["sourceExamples"].as_array()?.len()<2||
@@ -38,15 +38,15 @@ pub(super) fn qualified_stage(cap:&Value)->Option<&Value>{
 /// whole result. Union fields are admitted only when all variants expose
 /// that path. Nullable/optional ancestors cannot be traversed as if
 /// merely observing a few non-null outputs makes them total.
-pub(super) fn available(stage:&Value,target:&Value)->bool{
+pub fn available(stage:&Value,target:&Value)->bool{
  let root=&stage["outputShape"];let Some(fields)=root["fields"].as_object()else{return false;};let mut pending=fields.keys().map(|name|format!("/{}",esc(name))).collect::<Vec<_>>();
  while let Some(path)=pending.pop(){let Some(shape)=total(root,&path)else{continue;};if (parts(&path).is_some_and(|p|p.len()>1)||fields.len()>1)&&possible(&shape,target){return true;}if shape["nullable"]==true{continue;}if let Some(fields)=shape["fields"].as_object(){for name in fields.keys(){pending.push(format!("{path}/{}",esc(name)));}}else if shape["kind"]=="union"{for name in native_skill::common_record_keys(&shape){pending.push(format!("{path}/{}",esc(&name)));}}}false
 }
-pub(super) fn candidates(stage:&Value,target:&Value,c:&AtomicBool)->R<Vec<Value>>{candidates_version(stage,target,c,false)}
+pub fn candidates(stage:&Value,target:&Value,c:&AtomicBool)->R<Vec<Value>>{candidates_version(stage,target,c,false)}
 /// Dependency closure may remove irrelevant source inputs even for an
 /// originally scalar whole result, so the latest inventory also admits
 /// the established total singleton output role.
-pub(super) fn candidates_for_slice(stage:&Value,target:&Value,c:&AtomicBool)->R<Vec<Value>>{candidates_version(stage,target,c,true)}
+pub fn candidates_for_slice(stage:&Value,target:&Value,c:&AtomicBool)->R<Vec<Value>>{candidates_version(stage,target,c,true)}
 fn candidates_version(stage:&Value,target:&Value,c:&AtomicBool,include_whole:bool)->R<Vec<Value>>{
  let root=&stage["outputShape"];let Some(fields)=root["fields"].as_object()else{return Ok(vec![]);};
  let whole_shape_digest=sha(&root.to_string());let original_examples_digest=sha(&stage["sourceExamples"].to_string());
@@ -68,7 +68,7 @@ fn candidates_version(stage:&Value,target:&Value,c:&AtomicBool,include_whole:boo
 }
 /// The frozen manifest carries the exact previously qualified whole
 /// result and a total, immutable path, not a guessed destination role.
-pub(super) fn validate_basis(proof:&Value,basis:&Value)->R<()>{
+pub fn validate_basis(proof:&Value,basis:&Value)->R<()>{
  let b=&proof["body"];let shape=&b["actualOriginalWholeOutputShape"];
  let path=b["actualOriginalOutputRolePath"].as_str().ok_or("E_INTEGRITY: original qualified result role path")?;
  let projected=total(shape,path).ok_or("E_INTEGRITY: original independently qualified result path is not total")?;
@@ -83,7 +83,7 @@ pub(super) fn validate_basis(proof:&Value,basis:&Value)->R<()>{
  }
  Ok(())
 }
-pub(super) fn reopen<'a>(stage:&Value,proof:&'a Value,basis:&Value)->R<&'a str>{
+pub fn reopen<'a>(stage:&Value,proof:&'a Value,basis:&Value)->R<&'a str>{
  validate_basis(proof,basis)?;let b=&proof["body"];let interface=&stage["actualIndependentObservedInterfaceExpansion"];
  if b["actualOriginalWholeOutputShape"]!=stage["outputShape"]||b["actualOriginalWrappedProgramDigest"]!=stage["programDigest"]||b["actualOriginalWholeIndependentInterfaceDigest"]!=interface["digest"]||
     b["actualOriginalWholeIndependentResultDigest"]!=interface["body"]["actualIndependentAssessmentResultDigest"]||
@@ -96,9 +96,9 @@ pub(super) fn reopen<'a>(stage:&Value,proof:&'a Value,basis:&Value)->R<&'a str>{
 /// Apply GET to the *actual full source program*. This is not a new
 /// guessed subalgorithm nor a replacement expression. All original
 /// control and function declarations remain reachable and exact.
-pub(super) fn project_program(program:&Value,path:&str)->R<Value>{
+pub fn project_program(program:&Value,path:&str)->R<Value>{
  let identity=sha(&json!([program,path]).to_string());let (functions,entry)=engineering::link_pure_mechanism(program,&format!("whole-source-output-transport:{identity}"))?;
  let projected=engineering::program(json!({"op":"get","value":{"op":"call","name":entry,"args":[{"op":"input","path":""}]},"path":path}),&functions);
  engineering::validate_owned_execution(&projected)?;Ok(projected)
 }
-pub(super) fn top_role(proof:&Value)->Option<String>{parts(proof["body"]["actualOriginalOutputRolePath"].as_str()?)?.into_iter().next()}
+pub fn top_role(proof:&Value)->Option<String>{parts(proof["body"]["actualOriginalOutputRolePath"].as_str()?)?.into_iter().next()}

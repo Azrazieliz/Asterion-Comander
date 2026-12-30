@@ -15,7 +15,7 @@ fn term(v:&Value)->Value{
  }
 }
 /// Current exact semantic scope, no concrete argument stored in the ledger.
-pub(in crate::cognition) fn pattern(atom:&Value)->Option<Value>{
+pub fn pattern(atom:&Value)->Option<Value>{
  Some(json!({"predicate":atom["predicate"].as_str()?,"arguments":atom["arguments"].as_array()?.iter().map(term).collect::<Vec<_>>(),"negative":atom["negative"]==true}))
 }
 fn matches_term(pattern:&Value,claim:&Value,bindings:&mut BTreeMap<String,String>)->bool{
@@ -45,8 +45,8 @@ fn compatible(p:&Value,a:&Value)->bool{
 fn scoped_role(i:&Value)->&Value{
  let basis=&i["exactOriginalRequirementBasis"];if basis["unfulfilledObjectiveRole"].is_object(){&basis["unfulfilledObjectiveRole"]}else if basis["possibleRequiredRole"].is_object(){&basis["possibleRequiredRole"]}else if basis["actualSpecificBackwardRequiredRole"].is_object(){&basis["actualSpecificBackwardRequiredRole"]}else{basis}
 }
-pub(super) fn required_arity(i:&Value)->Option<usize>{let r=scoped_role(i);r["actualValueFreeRelationalRoleSignature"]["orderedAnonymousArgumentRoles"].as_array().or_else(||r["actualExactCurrentInquiryPattern"]["arguments"].as_array()).map(Vec::len)}
-pub(super) fn relation_scope(i:&Value,claim:&Value)->(u8,Value){
+pub fn required_arity(i:&Value)->Option<usize>{let r=scoped_role(i);r["actualValueFreeRelationalRoleSignature"]["orderedAnonymousArgumentRoles"].as_array().or_else(||r["actualExactCurrentInquiryPattern"]["arguments"].as_array()).map(Vec::len)}
+pub fn relation_scope(i:&Value,claim:&Value)->(u8,Value){
  let scoped_role=scoped_role(i);let current=&scoped_role["actualExactCurrentInquiryPattern"];
  if !current.is_null(){
   if let Some(bindings)=match_scope(current,&claim["actualExactSourceRelationPattern"]){return (3,json!(bindings));}
@@ -63,7 +63,7 @@ pub(super) fn relation_scope(i:&Value,claim:&Value)->(u8,Value){
  if compatible(&scoped_role["actualValueFreeRelationalRoleSignature"],&claim["actualValueFreeRelationalRoleSignature"]){return (1,Value::Null);}
  (0,Value::Null)
 }
-pub(super) fn cohort(rows:&[&Value])->Value{
+pub fn cohort(rows:&[&Value])->Value{
  let mut p=BTreeSet::<String>::new();let mut n=BTreeSet::<String>::new();let mut provenance=BTreeMap::<String,BTreeSet<String>>::new();
  for r in rows{let Some(pin)=r["sourceTextSha256"].as_str()else{continue;};let sign=if r["attributedPolarity"]==true{&mut n}else{&mut p};sign.insert(pin.into());
   let line=provenance.entry(pin.into()).or_default();line.insert(pin.into());line.extend(r["originalContentLineagePins"].as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_owned));
@@ -74,7 +74,7 @@ pub(super) fn cohort(rows:&[&Value])->Value{
 /// Resource-based selection after all admitted typed inquiries are ranked.
 /// No first-N ceiling; return exact deferred identities when retained
 /// alternatives exceed the real result budget.
-pub(super) fn admit(rows:Vec<Value>,budget:u64,c:&AtomicBool)->Result<(Vec<Value>,Vec<String>),String>{
+pub fn admit(rows:Vec<Value>,budget:u64,c:&AtomicBool)->Result<(Vec<Value>,Vec<String>),String>{
  let mut out=Vec::new();let mut deferred=Vec::new();let mut used=0u64;
  for r in rows{if c.load(Ordering::Acquire){return Err("E_CANCELLED: native inquiry selection".into());}let cost=r.to_string().len() as u64;
   if used.saturating_add(cost)>budget{deferred.push(r["inquiryDigest"].as_str().unwrap_or("").to_owned());continue;}

@@ -8,14 +8,14 @@ fn lang(text:&str,requested:Option<&str>,memory:u64)->Result<String,String>{
  let evidence=control_language_structure::language_id_runtime::identify(text,memory/4).unwrap_or(Value::Null);
  Ok(evidence["bestCandidate"].as_str().filter(|q|matches!(*q,"fr"|"de"|"ja")&&evidence["relativeSourceEvidenceQualified"]==true&&evidence["sourceEvidenceQualified"]==true).unwrap_or("en").into())
 }
-pub(super) fn language(text:&str,requested:Option<&str>,memory:u64)->Result<String,String>{lang(text,requested,memory)}
+pub fn language(text:&str,requested:Option<&str>,memory:u64)->Result<String,String>{lang(text,requested,memory)}
 fn stop(c:&AtomicBool)->Result<(),String>{if c.load(Ordering::Acquire){Err("E_CANCELLED: multilingual original service alignment".into())}else{Ok(())}}
 fn token_terms(raw:&str,model:&StructureModel)->BTreeSet<String>{super::terms(raw,model)}
 fn span(v:&Value)->Option<(u64,u64)>{v[0].as_u64().zip(v[1].as_u64())}
 fn overlap(a:&Value,b:&Value)->bool{span(a).zip(span(b)).is_some_and(|((x,y),(a,b))|a<=x&&x<y&&y<=b)}
 #[derive(Clone)]struct SourceRole{token:Value,kind:String,forms:BTreeSet<String>,witnesses:Vec<Value>}
 fn primary(o:&Value,rows:&[Value])->bool{let mut current=o;let mut seen=BTreeSet::new();loop{if current["predictedParent"]==0||current["parentRelation"]=="root"{return true;}if current["parentRelation"]!="conj"{return false;}let Some(parent)=current["predictedParent"].as_u64()else{return false;};if !seen.insert(parent){return false;}let Some(next)=rows.iter().find(|r|r["clauseId"].as_u64()==Some(parent))else{return false;};current=next;}}
-pub(super) fn align(text:&str,language:&str,rows:&[Value],english:&StructureModel,memory:u64,work:u64,c:&AtomicBool)->Result<(Value,BTreeMap<String,Value>),String>{
+pub fn align(text:&str,language:&str,rows:&[Value],english:&StructureModel,memory:u64,work:u64,c:&AtomicBool)->Result<(Value,BTreeMap<String,Value>),String>{
  let Some(pack)=control_language_structure::multilingual_pack::get(language,memory/2)?else{return Ok((json!({"hypotheses":[],"sourceObligationContract":null}),BTreeMap::new()));};
  let model=&pack.model;let g=control_language_structure::analyze(model,text,memory/2,c)?;let contract=objective::source_contract_from_graph(model,text,&g,&Value::Null)?;
  let clauses=contract["candidateObligations"].as_array().map(Vec::as_slice).unwrap_or(&[]);let tokens=contract["sourceTokens"].as_array().map(Vec::as_slice).unwrap_or(&[]);

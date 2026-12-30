@@ -119,11 +119,11 @@ fn role_evidence(port:&str,field:&SourceField)->(usize,&'static str){
  if suffix>=2{(100+suffix*20,"exact-nested-role-and-type")}else if suffix==1{(100,"exact-label-and-type")}else{(0,"typed-role-alternative")}
 }
 fn seal(v:&Value)->Value{json!({"body":v,"digest":sha(&v.to_string())})}
-pub(super) fn acquire(q:&Value,c:&AtomicBool)->R<Value>{acquire_inner(q,c,false)}
+pub fn acquire(q:&Value,c:&AtomicBool)->R<Value>{acquire_inner(q,c,false)}
 /// Internal pure study qualification path. This is intentionally not an
 /// external operation or an authorization to retain/activate a candidate.
-pub(super) fn acquire_pure_candidate(q:&Value,c:&AtomicBool)->R<Value>{acquire_inner(q,c,true)}
-pub(super) fn harvested_current_original_input(harvested:&Value,definition:&Value)->R<Option<Value>>{harvest::current_original_input(harvested,definition)}
+pub fn acquire_pure_candidate(q:&Value,c:&AtomicBool)->R<Value>{acquire_inner(q,c,true)}
+pub fn harvested_current_original_input(harvested:&Value,definition:&Value)->R<Option<Value>>{harvest::current_original_input(harvested,definition)}
 fn acquire_inner(q:&Value,c:&AtomicBool,pure_study:bool)->R<Value>{
     stop(c)?;let (cap,target,roots)=compose(q,c,pure_study)?;
     let capability=goal_workflow_discovery::capability("composite",&cap)?;

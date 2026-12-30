@@ -17,8 +17,8 @@ fn role_graph_pin(cap:&Value)->R<String>{
  let rows=stages.iter().map(|stage|json!({"id":stage["id"],"programDigest":stage["programDigest"],"inputShape":stage["inputShape"],"outputShape":stage["outputShape"]})).collect::<Vec<_>>();
  Ok(sha(&json!({"stages":rows,"links":b["links"],"externalInputShape":b["externalInputShape"],"outputShape":b["outputShape"]}).to_string()))
 }
-pub(super) fn reference(q:&Value)->Value{let catalog=&q["actualRecoverablePredecessorSourceCatalog"];if catalog.is_object(){json!({"body":catalog["body"],"digest":catalog["digest"]})}else{Value::Null}}
-pub(super) fn merge(q:&Value)->R<Option<Value>>{
+pub fn reference(q:&Value)->Value{let catalog=&q["actualRecoverablePredecessorSourceCatalog"];if catalog.is_object(){json!({"body":catalog["body"],"digest":catalog["digest"]})}else{Value::Null}}
+pub fn merge(q:&Value)->R<Option<Value>>{
  if q["skills"].as_object().into_iter().flatten().any(|(id,_)|id.starts_with(PREFIX)){return Err("E_SCOPE: predecessor construction source must enter through exact reviewed migration manifest".into());}
  let catalog=&q["actualRecoverablePredecessorSourceCatalog"];if catalog.is_null(){return Ok(None);}
  let b=&catalog["body"];let objective=q["objective"].as_str().or_else(||q["goalDraft"]["body"]["originalObjective"].as_str()).ok_or("E_SCOPE: original acquisition objective for predecessor migration")?;
@@ -63,12 +63,12 @@ pub(super) fn merge(q:&Value)->R<Option<Value>>{
  if strings(&b["sourceDependencies"])!=Some(roots)||strings(&b["hostEvidenceTaskDependencies"])!=Some(tasks){return Err("E_INTEGRITY: original source predecessor lease dependencies changed".into());}
  next["actualUnavailableRecoverablePredecessorSources"]=json!(unavailable);Ok(Some(next))
 }
-pub(super) fn roots(q:&Value,name:&str)->BTreeSet<String>{if !name.starts_with(PREFIX){return BTreeSet::new();}q["actualRecoverablePredecessorSourceCatalog"]["body"]["actualReopenedRecoverableSourceDonors"].as_array().into_iter().flatten().find(|r|r["nativeSourceAlias"]==name).and_then(|r|strings(&r["actualOriginalPredecessorConstructionSourceDependencies"])).unwrap_or_default()}
+pub fn roots(q:&Value,name:&str)->BTreeSet<String>{if !name.starts_with(PREFIX){return BTreeSet::new();}q["actualRecoverablePredecessorSourceCatalog"]["body"]["actualReopenedRecoverableSourceDonors"].as_array().into_iter().flatten().find(|r|r["nativeSourceAlias"]==name).and_then(|r|strings(&r["actualOriginalPredecessorConstructionSourceDependencies"])).unwrap_or_default()}
 
 /// Admission is not use. Record only a particular predecessor capsule
 /// selected by the actual frozen source graph or a source grammar
 /// production in its actual derivation, never an unused retrieved alias.
-pub(super) fn selected(q:&Value,candidate:&Value,grammar:&Value)->Value{
+pub fn selected(q:&Value,candidate:&Value,grammar:&Value)->Value{
  let lease=reference(q);let body=&lease["body"];if lease.is_null(){return Value::Null;}
  let mut direct=BTreeSet::<String>::new();
  if let Some(id)=candidate["actualFrozenWholeGraphDonor"]["originalCapsuleDigest"].as_str(){direct.insert(id.into());}
@@ -89,7 +89,7 @@ pub(super) fn selected(q:&Value,candidate:&Value,grammar:&Value)->Value{
  let b=json!({"schema":"asterion.control.selected-recoverable-predecessor-native-mechanism/1","actualOriginalConstructionDonorLeaseDigest":lease["digest"],"actualFrozenCandidateProgramDigest":candidate["programDigest"],"actualFrozenCandidateContentSha256":sha(&candidate["program"].to_string()),"actualSelectedPredecessorSourceMechanisms":selected,"actualNewIndependentOutcomeStillRequired":true,"actualNoPredecessorInvocationOrActivationAuthority":true,"externalEffectsAuthorized":false});
  json!({"body":b,"digest":sha(&b.to_string())})
 }
-pub(super) fn independently_used(proof:&Value,candidate:&Value,assessment:&Value)->Value{
+pub fn independently_used(proof:&Value,candidate:&Value,assessment:&Value)->Value{
  let b=&proof["body"];if proof["digest"]!=sha(&b.to_string())||b["schema"]!="asterion.control.selected-recoverable-predecessor-native-mechanism/1"||b["actualFrozenCandidateProgramDigest"]!=candidate["programDigest"]||b["actualFrozenCandidateContentSha256"]!=sha(&candidate["program"].to_string())||b["actualNewIndependentOutcomeStillRequired"]!=true||b["externalEffectsAuthorized"]!=false||assessment["state"]!="evaluated"||assessment["passed"]!=true||assessment["programDigest"]!=candidate["programDigest"]||b["actualSelectedPredecessorSourceMechanisms"].as_array().is_none_or(|a|a.is_empty()){return Value::Null;}
  json!({"actualFrozenOriginalSourceMechanismSelection":proof,"actualIndependentWholeProgramResultDigest":assessment["resultDigest"],"actualIndependentWholeProgramEvidenceDigest":assessment["evidenceDigest"],"actualFreshOriginalComputationUsingMigratedSourcePassed":true,"actualStandaloneNewQualificationOfEverySelectedSourceOperatorEstablished":false,"actualExistingRetainedPredecessorReactivated":false,"universalGeneralCompetenceEstablished":false,"externalEffectsAuthorized":false})
 }

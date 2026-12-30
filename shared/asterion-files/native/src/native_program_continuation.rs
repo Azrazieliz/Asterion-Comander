@@ -133,7 +133,7 @@ struct Collection{items:Vec<Value>,output:Vec<Value>,resident_bytes:u64}
 /// a resumed execution. It has no host address, file identity, or provider
 /// authority. Distinct closures can share this exact cell, including cycles.
 #[derive(Clone,Debug,Serialize,Deserialize)]
-struct SourceCell{initialized:bool,value:Value,#[serde(default,skip_serializing_if="zero_bool")]container:bool,#[serde(default,skip_serializing_if="Option::is_none")]container_order:Option<Vec<String>>,#[serde(default,skip_serializing_if="zero_u64")]container_version:u64}
+struct SourceCell{initialized:bool,value:Value,#[serde(default,skip_serializing_if="zero_bool")]container:bool,#[serde(default,skip_serializing_if="zero_bool")]container_set:bool,#[serde(default,skip_serializing_if="Option::is_none")]container_order:Option<Vec<String>>,#[serde(default,skip_serializing_if="zero_u64")]container_version:u64}
 fn zero_bool(v:&bool)->bool{!*v}
 const CELL_SCHEMA:&str="asterion.native.source-cell/1";
 fn cell_ref(id:u64)->Value{json!({"$asterion-source-cell":id,"schema":CELL_SCHEMA})}
@@ -151,7 +151,7 @@ fn cell_primitive(m:&mut Machine,expression:&Value,memory:u64)->Result<Value,Str
   };
  }
  if op=="source.cell.new"{
-  let initialized=expression["initialized"].as_bool().ok_or("E_TYPE: source cell initialization flag")?;let value=if initialized{operand.clone()}else{Value::Null};let cell=SourceCell{initialized,value,container:false,container_order:None,container_version:0};
+  let initialized=expression["initialized"].as_bool().ok_or("E_TYPE: source cell initialization flag")?;let value=if initialized{operand.clone()}else{Value::Null};let cell=SourceCell{initialized,value,container:false,container_set:false,container_order:None,container_version:0};
   if live_bytes(m).saturating_add(cell_bytes(&cell)).saturating_add(256)>memory{return Err("E_RESOURCE: source lexical cell needs larger memory grant".into());}
   let id=m.next_source_cell;let next=id.checked_add(1).ok_or("E_RESOURCE: source lexical cell identity")?;m.source_cells.insert(id,cell);m.next_source_cell=next;return Ok(cell_ref(id));
  }
@@ -160,7 +160,7 @@ fn cell_primitive(m:&mut Machine,expression:&Value,memory:u64)->Result<Value,Str
   "source.cell.read"|"source.cell.take"=>{if !cell.initialized{return Err(source_cell_error(if op=="source.cell.take"{"RuntimeError"}else{"UnboundLocalError"},if op=="source.cell.take"{"original coroutine has already been consumed"}else{"source lexical variable is unbound"}));}
    if live_bytes(m).saturating_add(value_bytes(&cell.value))>memory{return Err("E_RESOURCE: original lexical value read requires memory".into());}let value=cell.value.clone();if op=="source.cell.take"{let cell=m.source_cells.get_mut(&id).ok_or("E_INTEGRITY: source cell disappeared")?;cell.initialized=false;cell.value=Value::Null;}Ok(value)
   },
-  "source.cell.write"=>{let replacement=expression["replacement"]["value"].clone();let incoming=cell_bytes(&SourceCell{initialized:true,value:replacement.clone(),container:false,container_order:None,container_version:0});if live_bytes(m).saturating_sub(cell_bytes(cell)).saturating_add(incoming)>memory{return Err("E_RESOURCE: source lexical cell assignment requires memory".into());}let cell=m.source_cells.get_mut(&id).ok_or("E_INTEGRITY: source cell disappeared")?;cell.initialized=true;cell.value=replacement;Ok(Value::Null)},
+  "source.cell.write"=>{let replacement=expression["replacement"]["value"].clone();let incoming=cell_bytes(&SourceCell{initialized:true,value:replacement.clone(),container:false,container_set:false,container_order:None,container_version:0});if live_bytes(m).saturating_sub(cell_bytes(cell)).saturating_add(incoming)>memory{return Err("E_RESOURCE: source lexical cell assignment requires memory".into());}let cell=m.source_cells.get_mut(&id).ok_or("E_INTEGRITY: source cell disappeared")?;cell.initialized=true;cell.value=replacement;Ok(Value::Null)},
   "source.cell.clear"=>{let cell=m.source_cells.get_mut(&id).ok_or("E_INTEGRITY: source cell disappeared")?;cell.initialized=false;cell.value=Value::Null;Ok(Value::Null)},
   _=>Err("E_CONTINUATION: unknown source lexical cell operation".into()),
  }
@@ -334,7 +334,7 @@ fn open(checkpoint:&Value,profile:&mut Profile)->Result<Machine,String>{
     if m.frames.iter().filter_map(|f|f.collection).any(|id|!m.collections.contains_key(&id)){
         return Err("E_CONTINUATION: collection reference unavailable".into());
     }
-    if m.source_cells.keys().any(|id|*id>=m.next_source_cell)||m.source_cells.values().any(|cell|!cell.initialized&&!cell.value.is_null()||cell.container&&(!cell.initialized||!cell.value.is_array()&&!cell.value.is_object())||cell.container_order.as_ref().is_some_and(|keys|cell.value.as_object().is_none_or(|o|keys.len()!=o.len()||keys.iter().any(|k|!o.contains_key(k))||keys.iter().collect::<std::collections::BTreeSet<_>>().len()!=keys.len()))){return Err("E_CONTINUATION: malformed source lexical cell state".into());}
+    if m.source_cells.keys().any(|id|*id>=m.next_source_cell)||m.source_cells.values().any(|cell|!cell.initialized&&!cell.value.is_null()||cell.container&&(!cell.initialized||!cell.value.is_array()&&!cell.value.is_object())||cell.container_set&&(!cell.container||!cell.value.is_array()||cell.container_order.is_some())||cell.container_order.as_ref().is_some_and(|keys|cell.value.as_object().is_none_or(|o|keys.len()!=o.len()||keys.iter().any(|k|!o.contains_key(k))||keys.iter().collect::<std::collections::BTreeSet<_>>().len()!=keys.len()))){return Err("E_CONTINUATION: malformed source lexical cell state".into());}
     if m.observed_calls.iter().any(|(name,pins)|m.program["functions"].get(name).and_then(|f|f["parameters"].as_array()).is_none_or(|a|a.len()!=1)||pins.iter().any(|(id,count)|id.len()!=64||!id.bytes().all(|b|b.is_ascii_hexdigit())||*count==0)){return Err("E_CONTINUATION: malformed exact owned call observation state".into());}
     m.source_async.validate(&m)?;
     profile.record("restoredStateValidation",clock);

@@ -183,7 +183,7 @@ fn formulate_reviewed_draft(q:&Value,cancel:&AtomicBool)->Result<Option<Value>,S
  let result=compile(&json!({"objective":objective,"catalog":q["catalog"],"nodes":nodes,"links":[],"grant":q["grant"]}),cancel)?;
  Ok(Some(json!({"state":result["state"],"definition":result["definition"],"nativeObjectivePlan":{"originalObjective":objective,"goalDecomposition":"actual evidence acquisition plus signer-bound review-only action draft from original payload template","selectionWitnesses":[source_witness,action],"graphNodeCount":2,"graphLinkCount":0,"userSuppliedGraph":false,"noValuesInvented":true,"ownerPayloadApprovalRequired":true,"separateSingleUseActionReviewRequired":true},"noConnectorExecuted":true,"externalEffectsAuthorized":false})))
 }
-pub(super) fn formulate(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
+pub fn formulate(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
  stop(cancel)?;let objective=field(q,"objective")?;let catalog=&q["catalog"];let skills=&q["skills"];
  if let Some(review)=formulate_reviewed_draft(q,cancel)?{return Ok(review);}
  if let Some(conditional)=formulate_conditional_goal(q,cancel)?{return Ok(conditional);}
@@ -227,7 +227,7 @@ pub(super) fn formulate(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
 /// Complete a source-derived partial task plan using focused owner-supplied
 /// data. Existing operation choices, result bindings and original objective
 /// are fixed; only genuinely missing source ports may receive new values.
-pub(super) fn complete(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
+pub fn complete(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
  stop(cancel)?;let prior=&q["partial"];let catalog=&q["catalog"];let clarification=field(q,"clarification")?;
  if prior["state"]!="workflow-objective-inputs-unresolved"||prior["externalEffectsAuthorized"]!=false||prior["noValuesInvented"]!=true||!prior["unresolvedClauses"].as_array().is_some_and(|v|v.is_empty()){
   return Err("E_SCOPE: focused input clarification requires a partial plan with uniquely established operations".into());

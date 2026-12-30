@@ -65,7 +65,7 @@ fn optional_unconsumed(shape:&Value,path:&str,links:&[Value])->bool{
     if shape["optional"]==true{return true;}
     shape["fields"].as_object().is_some_and(|o|o.iter().any(|(k,v)|optional_unconsumed(v,&format!("{path}/{}",esc(k)),links)))
 }
-pub(super) fn external_terminal_ports(baseline:&Value)->R<(Vec<(String,Value)>,Vec<(String,Value)>)>{
+pub fn external_terminal_ports(baseline:&Value)->R<(Vec<(String,Value)>,Vec<(String,Value)>)>{
     let mut inputs=Vec::new();let mut outputs=Vec::new();
     fn external_variable(shape:&Value)->bool{
         if shape["kind"]=="supplied-by-upstream"{return false;}
@@ -97,7 +97,7 @@ fn valid_value(v:&Value,s:&Value)->bool{native_skill::validate_observed_value(v,
 /// An explicit whole original input and expected output record, or a
 /// uniquely evidenced exact named source-field correspondence. Mere type
 /// similarity cannot choose independent requirements or ambiguous roles.
-pub(super) fn input_output(row:&Value,inputs:&[(String,Value)],outputs:&[(String,Value)])->R<Option<(Value,Value)>>{
+pub fn input_output(row:&Value,inputs:&[(String,Value)],outputs:&[(String,Value)])->R<Option<(Value,Value)>>{
     if let(Some(input),Some(expected))=(row.get("input").filter(|v|v.is_object()),row.get("expected").filter(|v|v.is_object())){
         if inputs.iter().all(|(p,s)|input.pointer(p).map_or_else(||p.matches('/').count()==1&&s["kind"]=="record"&&valid_value(&json!({}),s),|v|valid_value(v,s))){
             let mut out=BTreeMap::new();for(p,s)in outputs{
@@ -124,7 +124,7 @@ fn subset_observed(current:&Value,original:&Value)->bool{
     if let Some(fields)=current.as_object(){original.as_object().is_some_and(|o|fields.iter().all(|(k,v)|o.get(k).is_some_and(|prior|subset_observed(v,prior))))}
     else{current==original}
 }
-pub(super) fn repeats_known_graph_inputs(baseline:&Value,candidate:Option<&Value>,input:&Value)->bool{
+pub fn repeats_known_graph_inputs(baseline:&Value,candidate:Option<&Value>,input:&Value)->bool{
     let Some(fields)=input.as_object().filter(|o|!o.is_empty())else{return false;};
     fields.iter().all(|(id,value)|std::iter::once(baseline).chain(candidate).any(|cap|{
         cap["body"]["stages"].as_array().into_iter().flatten().find(|r|r["id"]==id.as_str()).is_some_and(|stage|
@@ -308,7 +308,7 @@ fn retry_stage(state:&mut Value,reason:Value){
 fn next_stage(state:&mut Value){
     state["targetAt"]=json!(state["targetAt"].as_u64().unwrap_or(0)+1);state["phase"]=json!("prepare");state["lowered"]=Value::Null;state["child"]=Value::Null;state["search"]=Value::Null;state["candidate"]=Value::Null;state["standalone"]=Value::Null;state["traceExamples"]=json!([]);
 }
-pub(super) fn evolve(q:&Value,cancel:&AtomicBool)->R<Value>{
+pub fn evolve(q:&Value,cancel:&AtomicBool)->R<Value>{
     stop(cancel)?;let baseline=&q["baselineCapsule"];native_skill::validate_capsule(baseline)?;
     let source=sources(q,baseline,cancel)?;
     let construction=construction_cases(&source,baseline,cancel)?;

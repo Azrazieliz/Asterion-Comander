@@ -11,7 +11,7 @@ use std::sync::atomic::{AtomicBool,Ordering};
 type R<T>=Result<T,String>;
 fn hash(v:&Value)->String{asterion_store::persistence::hash(v.to_string().as_bytes())}
 #[derive(Clone,Serialize,Deserialize)]
-pub(super) struct Mechanism{
+pub struct Mechanism{
  pub rule:semantic::Rule,
  #[serde(default,skip_serializing_if="Vec::is_empty")]pub observed_interfaces:Vec<Value>,
  pub witnesses:BTreeSet<String>,
@@ -120,7 +120,7 @@ fn resolved(outer:&Mechanism,producer:&Mechanism,index:usize,permutation:&[usize
 }
 /// Reconstruct every symbolic resolution from the exact admitted member
 /// rules; the composition's self-description is not its qualification.
-pub(super) fn replay(base:&[Mechanism],receipt:&Value)->R<Mechanism>{
+pub fn replay(base:&[Mechanism],receipt:&Value)->R<Mechanism>{
  let body=&receipt["body"];if receipt["digest"]!=hash(body){return Err("E_INTEGRITY: source relation composition receipt seal".into());}
  let wanted:Mechanism=serde_json::from_value(body.clone()).map_err(|e|e.to_string())?;
  let mut pool=base.iter().map(|m|(m.identity(),m.clone())).collect::<BTreeMap<_,_>>();
@@ -140,12 +140,12 @@ pub(super) fn replay(base:&[Mechanism],receipt:&Value)->R<Mechanism>{
 }
 #[derive(Clone,Default,Serialize,Deserialize)]
 struct Cursor{basis:String,outer:usize,producer:usize,premise:usize,permutation:Option<Vec<usize>>,#[serde(default)]interface_mode:u8,#[serde(default)]preferred_done:bool,#[serde(default)]preference_initialized:bool,#[serde(default)]preferred_permutation:Option<Vec<usize>>,generated:Vec<Mechanism>,complete:bool}
-pub(super) struct Batch{pub candidates:Vec<Mechanism>,pub cursor:Value,pub complete:bool,pub used:u64,pub blocker:Value}
+pub struct Batch{pub candidates:Vec<Mechanism>,pub cursor:Value,pub complete:bool,pub used:u64,pub blocker:Value}
 /// Expand a resumable portfolio of acyclic source-independent compositions.
 /// Each slice is bounded by the actual work and resident transport grant;
 /// newly produced mechanisms may be expanded again with fresh independent
 /// sources, so there is no fixed number of composition stages.
-pub(super) fn expand(base:&[Mechanism],prior:&Value,grant:u64,memory:u64,cancel:&AtomicBool)->R<Batch>{
+pub fn expand(base:&[Mechanism],prior:&Value,grant:u64,memory:u64,cancel:&AtomicBool)->R<Batch>{
  let basis=hash(&json!(base));let mut state=if prior.is_null(){Cursor{basis:basis.clone(),..Cursor::default()}}else{serde_json::from_value::<Cursor>(prior.clone()).map_err(|e|e.to_string())?};
  if state.basis!=basis{return Err("E_SCOPE: original independently admitted relation composition inventory changed".into());}
  let mut seen=base.iter().chain(&state.generated).map(Mechanism::identity).collect::<BTreeSet<_>>();let mut used=0;let mut blocker=Value::Null;

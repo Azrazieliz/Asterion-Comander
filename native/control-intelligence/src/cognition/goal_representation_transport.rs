@@ -122,7 +122,7 @@ fn layout_basis(row:&Value,stage:&Value,input:&Plan,output:&Plan,role:&str,curre
 /// the layout covers the original known input/output obligations, not which
 /// destination result wins. Every proposed body contains its own roundtrip
 /// guards; native whole-fit and independent evaluation remain mandatory.
-pub(super) fn proposals(q:&Value,mapping:&Value,fit:&Value,corpus:&Value,grant:&Value,c:&AtomicBool)->R<Value>{
+pub fn proposals(q:&Value,mapping:&Value,fit:&Value,corpus:&Value,grant:&Value,c:&AtomicBool)->R<Value>{
  let Some(rows)=fit.as_array().filter(|a|a.len()>=2&&a.iter().all(|r|r["partition"]=="fit"))else{return Ok(json!([]));};let current=input_shape(mapping);
  let current_pins=super::mapping_tables(mapping,false).into_iter().chain(super::mapping_tables(mapping,true)).flat_map(super::witness_pins).collect::<BTreeSet<_>>();
  let mut out=vec![];let mut memory=grant["memoryBytes"].as_u64().unwrap_or(64<<20)/12;
@@ -142,7 +142,7 @@ pub(super) fn proposals(q:&Value,mapping:&Value,fit:&Value,corpus:&Value,grant:&
   let bytes=engineering::resident_bytes(&candidate)?.saturating_mul(3);if bytes<=memory{memory-=bytes;out.push(candidate);}
  }Ok(json!(out))
 }
-pub(super) fn augment(grammar:&Value,proposals:&Value,mapping:&Value)->R<Value>{
+pub fn augment(grammar:&Value,proposals:&Value,mapping:&Value)->R<Value>{
  let mut out=grammar.clone();let mut additions=vec![];
  for row in proposals.as_array().into_iter().flatten(){let body=&row["body"];if row["digest"]!=sha(&body.to_string())||body["actualCurrentOriginalMappingDigest"]!=mapping["mappingDigest"]||row["programDigest"]!=engineering::digest("control.engineering.source",&row["program"])?{return Err("E_INTEGRITY: frozen native representation transfer changed".into());}
   for(k,v)in row["program"]["functions"].as_object().into_iter().flatten(){if out["functions"].get(k).is_some_and(|prior|prior!=v){return Err("E_INTEGRITY: native representation callable collision".into());}out["functions"][k]=v.clone();}
@@ -155,7 +155,7 @@ pub(super) fn augment(grammar:&Value,proposals:&Value,mapping:&Value)->R<Value>{
 /// already frozen candidate. No held outcomes are read and no different
 /// adapter can be chosen from this check. Historical source stage input
 /// identities are compared after reversible actual representation conversion.
-pub(super) fn selected(q:&Value,proposals:&Value,candidate:&Value,fit:&[Value],held:&[Value],c:&AtomicBool)->R<Value>{
+pub fn selected(q:&Value,proposals:&Value,candidate:&Value,fit:&[Value],held:&[Value],c:&AtomicBool)->R<Value>{
  let uses=candidate["productionDerivation"].as_array().into_iter().flatten().filter_map(Value::as_str)
  .chain(candidate["actualFieldFitConstructionReceipts"].as_array().into_iter().flatten().filter(|r|r["actualOriginalFieldFitMatched"]==true).flat_map(|r|r["actualSourceProductionDerivation"].as_array().into_iter().flatten().filter_map(Value::as_str)))
  .chain(candidate["actualTransitionSourceCandidate"]["productionDerivation"].as_array().into_iter().flatten().filter_map(Value::as_str)).collect::<BTreeSet<_>>();let mut proof=vec![];
@@ -170,7 +170,7 @@ pub(super) fn selected(q:&Value,proposals:&Value,candidate:&Value,fit:&[Value],h
   proof.push(seal(&json!({"actualFrozenSourceLayoutTransportDigest":identity,"actualRetainedOriginalCapsuleDigest":cap["digest"],"actualRetainedOriginalStageProgramDigest":stage["programDigest"],"actualFrozenCandidateProgramDigest":candidate["programDigest"],"actualProtectedCurrentMappedInputIdentityPins":h,"actualCurrentFitMappedInputIdentityPins":f,"actualIndependentDestinationInputsNovelAfterLosslessCarrierTransfer":fresh,"actualIndependentOutcomeLabelsRead":false,"actualPriorReplacementAuthorized":false,"externalEffectsAuthorized":false})));
  }Ok(json!({"actualSelectedOriginalRepresentationTransferProofs":proof,"actualAllSelectedTransfersIndependentlyNovel":proof.iter().all(|r|r["body"]["actualIndependentDestinationInputsNovelAfterLosslessCarrierTransfer"]==true)}))
 }
-pub(super) fn independently_used(study:&Value,candidate:&Value,assessment:&Value)->Value{
+pub fn independently_used(study:&Value,candidate:&Value,assessment:&Value)->Value{
  if assessment["passed"]!=true||assessment["programDigest"]!=candidate["programDigest"]||study["actualAllSelectedTransfersIndependentlyNovel"]!=true{return Value::Null;}
  let rows=study["actualSelectedOriginalRepresentationTransferProofs"].as_array().cloned().unwrap_or_default();
  if rows.is_empty()||rows.iter().any(|r|r["digest"]!=sha(&r["body"].to_string())||r["body"]["actualFrozenCandidateProgramDigest"]!=assessment["programDigest"]){return Value::Null;}
@@ -180,7 +180,7 @@ pub(super) fn independently_used(study:&Value,candidate:&Value,assessment:&Value
 /// computation adapted to its original carrier, not a straw-man direct
 /// call on incompatible data. This never makes the old interface a
 /// replacement target; only its fresh comparable outcome is measured.
-pub(super) fn competing(q:&Value,proposals:&Value,fit:&[Value],held:&[Value],candidate:&Value,seen:&BTreeSet<String>,history:&BTreeMap<String,Value>,c:&AtomicBool)->R<Vec<Value>>{
+pub fn competing(q:&Value,proposals:&Value,fit:&[Value],held:&[Value],candidate:&Value,seen:&BTreeSet<String>,history:&BTreeMap<String,Value>,c:&AtomicBool)->R<Vec<Value>>{
  let mut out=vec![];for row in proposals.as_array().into_iter().flatten(){stop(c)?;let b=&row["body"];let Some(name)=b["actualOriginalCapabilityId"].as_str()else{continue;};if !name.starts_with("project:")&&!name.starts_with("transient-study:")||seen.contains(&b["actualOriginalCapabilityDigest"].to_string()){continue;}
   let synthetic=json!({"productionDerivation":[row["productionId"]],"programDigest":row["programDigest"]});
   let check=selected(q,&json!([row]),&synthetic,fit,held,c)?;
@@ -191,7 +191,7 @@ pub(super) fn competing(q:&Value,proposals:&Value,fit:&[Value],held:&[Value],can
   "identicalCandidateProgramContent":row["program"]==candidate["program"],"actualHistoricalCompetenceCoverage":history.get(b["actualOriginalCapabilityDigest"].as_str().unwrap_or("")).cloned().unwrap_or(Value::Null),"independentLabelsUsedToSelectCorrespondence":false,"actualCrossRepresentationComparisonNotReplacementAuthority":true,"externalEffectsAuthorized":false}));
  }Ok(out)
 }
-pub(super) fn reopen_competitor(q:&Value,old:&Value)->R<Value>{
+pub fn reopen_competitor(q:&Value,old:&Value)->R<Value>{
  let row=&old["actualFrozenRepresentationTransport"];let b=&row["body"];let (cap,stage)=original_stage(q,b).ok_or("E_SCOPE: original cross-representation incumbent retired")?;native_skill::validate_capsule(cap)?;
  let input:Plan=serde_json::from_value(b["actualForwardInputCarrier"].clone()).map_err(|_|"E_INTEGRITY: original transport incumbent input plan".to_owned())?;let output:Plan=serde_json::from_value(b["actualOutputCarrier"].clone()).map_err(|_|"E_INTEGRITY: original transport incumbent output plan".to_owned())?;
  let identity=sha(&b.to_string());let p=program(stage,&input,&output,b["actualOriginalSourceOutputRole"].as_str().ok_or("E_INTEGRITY: frozen original transport incumbent output")?,&identity)?;

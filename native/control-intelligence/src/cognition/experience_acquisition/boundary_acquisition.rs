@@ -200,7 +200,7 @@ fn refs(q:&Value,roles:&[Value],history:&BTreeSet<String>,work:&mut u64,c:&Atomi
  Ok(Some(json!({"actualFrozenConstructionSourceReferenceIds":fit,"actualFrozenIndependentSourceReferenceIds":held,"actualRoleSourceCandidates":choices,"actualIndependentSourcePartitionComplete":all_complete&&partition_available,"actualOriginalInterfaceInventoryComplete":all_complete,"actualIndependentOutcomeLabelsUsed":false,"actualOnlyCurrentlyReopenedHistoricalSourceFencesClaimed":true})))
 }
 
-pub(super) fn derive(q:&Value,goal:&Value,needs:&[Value],work:&[Value],boundary:&Value,c:&AtomicBool)->Result<Value,String>{
+pub fn derive(q:&Value,goal:&Value,needs:&[Value],work:&[Value],boundary:&Value,c:&AtomicBool)->Result<Value,String>{
  let affected=needs.iter().filter(|n|n["exactOriginalBasis"]["actualCurrentNativeCapabilityBoundaryDigest"]==boundary["digest"]&&boundary["digest"].is_string()).collect::<Vec<_>>();
  if affected.is_empty(){return Ok(Value::Null);}
  let maximum=q["grant"]["work"].as_u64().unwrap_or(0)/8;let memory=q["grant"]["memoryBytes"].as_u64().unwrap_or(64<<20)/12;
@@ -227,7 +227,7 @@ pub(super) fn derive(q:&Value,goal:&Value,needs:&[Value],work:&[Value],boundary:
 /// supervisor may enter this continuation. It does not choose a program,
 /// a mapping, or an assessment; the existing acquisition contract requires
 /// those reviews and its independently measured outcomes.
-pub(super) fn review_pair(q:&Value,scope:&Value,agenda:&Value)->Result<(),String>{
+pub fn review_pair(q:&Value,scope:&Value,agenda:&Value)->Result<(),String>{
  let alt=&agenda["body"]["actualBoundarySourceAcquisitionAlternatives"];let b=&alt["body"];
  if !sealed(agenda)||!sealed(alt)||b["schema"]!="asterion.control.boundary-source-acquisition-alternatives/1"||b["originalObjectiveDigest"]!=hash(q["objective"].as_str().unwrap_or(""))||b["originalGoalDraftDigest"]!=q["goalDraft"]["digest"]||scope["actualBoundarySourceAcquisitionDigest"]!=alt["digest"]||b["actualObjectiveComplete"]!=false||b["externalEffectsAuthorized"]!=false{return Err("E_SCOPE: exact source capability boundary acquisition review required".into());}
  let need=&scope["actualTypedAcquisitionNeed"];let pair=&scope["actualBoundaryIndependentInterfacePair"];

@@ -7,7 +7,7 @@ type R<T>=Result<T,String>;
 #[path="research_question_roles.rs"]mod roles;
 const KIND:&str="asterion.control.private-research-question-cursor/1";
 fn seal(body:Value)->R<Value>{Ok(json!({"schema":KIND,"digest":pin("control.private-research.question",&body)?,"body":body}))}
-pub(in crate::cognition) fn begin(q:&Value,c:&AtomicBool)->R<Value>{
+pub fn begin(q:&Value,c:&AtomicBool)->R<Value>{
  stop(c)?;let research=&q["research"];validate_private(q,research)?;
  // Existing already settled pre-upgrade studies can still be validated, but
  // cannot supply complete original conditional leaves without rereading.
@@ -24,7 +24,7 @@ pub(in crate::cognition) fn begin(q:&Value,c:&AtomicBool)->R<Value>{
  Ok(json!({"state":"verified-private-original-study","questionCheckpoint":seal(json!({"scope":scope,"witnesses":manifest,"child":child}))?,"publicationAuthorized":false,"externalEffectsAuthorized":false}))
 }
 fn evidence_ids(v:&Value,out:&mut BTreeSet<String>){match v{Value::Array(a)=>for i in a{evidence_ids(i,out)},Value::Object(o)=>{if let Some(id)=v["belief"].as_str(){out.insert(id.to_owned());}for i in o.values(){evidence_ids(i,out);}},_=>{}}}
-pub(in crate::cognition) fn step(q:&Value,c:&AtomicBool)->R<Value>{
+pub fn step(q:&Value,c:&AtomicBool)->R<Value>{
  stop(c)?;let cp=&q["checkpoint"];let mut body=cp["body"].clone();if cp["schema"]!=KIND||cp["digest"]!=pin("control.private-research.question",&body)?||q["objective"]!=body["scope"]["originalQuestion"]||q["localStudy"]!=body["scope"]["ownerReview"]{return Err("E_SCOPE: private original question scope changed".into());}
  let memory=q["grant"]["memoryBytes"].as_u64().unwrap_or(64<<20);let held=super::engineering::resident_bytes(&body)?.saturating_mul(2);let Some(remaining)=memory.checked_sub(held).filter(|n|*n>0)else{return Ok(json!({"state":"suspended","checkpoint":cp,"blocker":{"kind":"memory","minimumMemoryBytes":held.saturating_add(1)},"workThisGrant":0,"externalEffectsAuthorized":false}));};
  let child=body["child"].take();let r=language::execute_cancelable(&json!({"operation":"cognition.language.document.question","checkpoint":child,"question":q["objective"],"grant":{"work":q["grant"]["work"].as_u64().unwrap_or(10000),"memoryBytes":remaining}}),c)?;

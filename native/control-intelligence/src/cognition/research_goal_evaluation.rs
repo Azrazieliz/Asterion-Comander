@@ -14,7 +14,7 @@ fn source_label(c:&Value)->String{c["url"].as_str().unwrap_or("source not identi
 /// Source atoms are hypotheses and distinct source roots do not prove source
 /// independence. Exact byte spans are validated by the native acquisition
 /// continuation before this graph is constructed or replayed.
-pub(crate) fn evaluate(objective:&str,claims:&[Value],coverage:&[Value],failures:&[Value])->Result<Value,String>{
+pub fn evaluate(objective:&str,claims:&[Value],coverage:&[Value],failures:&[Value])->Result<Value,String>{
  let topic=objective.split_whitespace().filter(|v|!v.trim_start_matches(['"','(','[']).starts_with("https://")).collect::<Vec<_>>().join(" ");let q=normalized_terms(&topic);if claims.len()>8192||coverage.len()>16||failures.len()>64{return Err("E_RESOURCE: native research claim graph extent".into());}
  let mut graph=BTreeMap::<String,Vec<&Value>>::new();for c in claims{if c["atom"]["predicate"].as_str().is_none()||c["atom"]["arguments"].as_array().is_none()||!c["atom"]["negative"].is_boolean()||c["factId"].as_str().is_none()||c["sourceRoot"].as_str().is_none()||c["originalSpan"].as_str().is_none(){return Err("E_EVIDENCE: original acquired claim identity".into());}graph.entry(claim_id(c)?).or_default().push(c);}
  let mut clusters=Vec::new();let mut covered=BTreeSet::<String>::new();let mut irrelevant=0usize;let mut related=0usize;

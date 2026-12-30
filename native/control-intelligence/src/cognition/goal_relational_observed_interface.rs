@@ -13,7 +13,7 @@ fn leaves(pattern:&Value,actual:&Value,out:&mut Vec<String>){
  }}
  out.push(kind(actual).into());
 }
-pub(super) fn project(rule:&Rule,atoms:impl IntoIterator<Item=Atom>)->Vec<Value>{
+pub fn project(rule:&Rule,atoms:impl IntoIterator<Item=Atom>)->Vec<Value>{
  let mut rows=BTreeMap::new();for a in atoms{for p in std::iter::once(&rule.conclusion).chain(rule.premises.iter()){
   if p.predicate!=a.predicate||p.negative!=a.negative||p.arguments.len()!=a.arguments.len(){continue;}
   let mut leaf=vec![];for(p,a)in p.arguments.iter().zip(&a.arguments){leaves(p,a,&mut leaf);}
@@ -24,7 +24,7 @@ pub(super) fn project(rule:&Rule,atoms:impl IntoIterator<Item=Atom>)->Vec<Value>
 /// Combine only actual input interface observations and exact successful
 /// independent native outcomes. These are source-scoped type evidence,
 /// not universal type restrictions or source role-name equivalences.
-pub(super) fn consolidate(rule:&Rule,fit:&Value,held:&Value,results:&[Value])->Value{
+pub fn consolidate(rule:&Rule,fit:&Value,held:&Value,results:&[Value])->Value{
  let mut rows=BTreeMap::<String,(Value,BTreeSet<String>,BTreeSet<String>)>::new();
  for(independent,cases)in [(false,fit),(true,held)]{for case in cases.as_array().into_iter().flatten(){
   let Some(pin)=case["actualMappedNativeRelationInputDigest"].as_str()else{continue;};
@@ -43,7 +43,7 @@ pub(super) fn consolidate(rule:&Rule,fit:&Value,held:&Value,results:&[Value])->V
 }
 /// Return observed source type alternatives for one exact abstract relation
 /// interface. Lack of evidence or an unknown variable leaves it open.
-pub(super) fn observed_roles(profile:&Value,a:&Atom,flattened:bool,extent:usize)->Vec<BTreeSet<String>>{
+pub fn observed_roles(profile:&Value,a:&Atom,flattened:bool,extent:usize)->Vec<BTreeSet<String>>{
  let body=&profile["body"];let mut result=vec![BTreeSet::new();extent];if profile["digest"]!=hash(body)||body["schema"]!="asterion.control.source-observed-relation-interface/1"||body["actualIndependentOriginalProgramBehaviorPassed"]!=true{return result;}
  for row in body["actualObservedRoleTypeEvidence"].as_array().into_iter().flatten(){
   // Require independently held evidence for this exact source role shape.

@@ -5,13 +5,18 @@ use super::*;
 fn op(name:&str,value:Value)->Value{json!({"op":format!("source.container.{name}"),"value":value})}
 fn method(value:Value,name:&str,arguments:Vec<Value>)->Value{json!({"op":"source.container.method","value":value,"method":name,"arguments":{"op":"array","items":arguments}})}
 fn binary(value:Value,name:&str,right:Value,inplace:bool)->Value{json!({"op":if inplace{"source.container.augment"}else{"source.container.binary"},"value":value,"operator":name,"replacement":right})}
+pub(super) fn requires_set_values(node:&Value)->bool{
+ if matches!(kind(node),"Set"|"SetComp")||kind(node)=="Call"&&node["func"]["id"]=="set"{return true;}
+ match node{Value::Array(a)=>a.iter().any(requires_set_values),Value::Object(o)=>o.values().any(requires_set_values),_=>false}
+}
 pub(super) fn requires_mutable_source(node:&Value)->bool{
+ if matches!(kind(node),"Set"|"SetComp")||kind(node)=="Call"&&node["func"]["id"]=="set"{return true;}
  if matches!(kind(node),"AsyncFunctionDef"|"AsyncFor"|"AsyncWith"|"Await"|"Yield"|"YieldFrom"|"GeneratorExp")||kind(node)=="Call"&&matches!(node["func"]["id"].as_str(),Some("iter"|"next"))||node.get("_asterionSourceAsyncIdentity").is_some(){return true;}
  if kind(node)=="AugAssign"&&matches!(kind(&node["op"]),"Add"|"Mult"|"BitOr"){return true;}
  if kind(node)=="Delete"&&node["targets"].as_array().into_iter().flatten().any(|t|kind(t)=="Subscript"){return true;}
  if kind(node)=="Assign"&&node["targets"].as_array().into_iter().flatten().any(|t|kind(t)=="Subscript"){return true;}
  if kind(node)=="AnnAssign"&&kind(&node["target"])=="Subscript"{return true;}
- if kind(node)=="Call"&&kind(&node["func"])=="Attribute"&&matches!(node["func"]["attr"].as_str(),Some("append"|"extend"|"insert"|"pop"|"remove"|"reverse"|"sort"|"clear"|"setdefault"|"update"|"popitem"|"keys"|"values"|"items"|"copy")){return true;}
+ if kind(node)=="Call"&&kind(&node["func"])=="Attribute"&&matches!(node["func"]["attr"].as_str(),Some("add"|"discard"|"union"|"intersection"|"difference"|"symmetric_difference"|"intersection_update"|"difference_update"|"symmetric_difference_update"|"issubset"|"issuperset"|"isdisjoint"|"append"|"extend"|"insert"|"pop"|"remove"|"reverse"|"sort"|"clear"|"setdefault"|"update"|"popitem"|"keys"|"values"|"items"|"copy")){return true;}
  if kind(node)=="Compare"&&node["ops"].as_array().into_iter().flatten().any(|op|matches!(kind(op),"Is"|"IsNot"))&&!(kind(&node["left"])=="Constant"&&node["left"]["value"].is_null())&&!node["comparators"].as_array().into_iter().flatten().any(|v|kind(v)=="Constant"&&v["value"].is_null()){return true;}
  match node{Value::Array(a)=>a.iter().any(requires_mutable_source),Value::Object(o)=>o.values().any(requires_mutable_source),_=>false}
 }
@@ -23,11 +28,14 @@ impl Compiler<'_>{
   if self.mutable_source_values&&matches!(kind(node),"List"|"Dict"|"Tuple"){let value=json!({"op":"source.container.default","value":literal_term(node)?,"identity":format!("{owner}::{formal}")});Ok(if kind(node)=="Tuple"{self.source_read(value)}else{value})}else{Ok(constant(literal_default(node)?))}
  }
  pub(super) fn source_dict(&self,value:Value)->Value{op("construct_dict",value)}
+ pub(super) fn source_set(&self,value:Value)->Value{method(value,"__source_set_construct",vec![])}
+ pub(super) fn source_length(&self,value:Value)->Value{method(value,"__source_length",vec![])}
+ pub(super) fn source_index(&self,value:Value,key:Value)->Value{method(value,"__source_index",vec![key])}
  pub(super) fn source_empty_dict(&self)->Value{op("dictionary",constant(json!([])))}
  pub(super) fn source_new(&self,value:Value)->Value{if self.mutable_source_values{op("new",value)}else{value}}
  pub(super) fn source_import(&self,value:Value)->Value{if self.mutable_source_values{op("import",value)}else{value}}
- pub(super) fn source_truth(&self,value:Value)->Value{truth(self.source_read(value))}
- pub(super) fn source_type_is(&self,value:Value,kind:&str)->Value{if self.mutable_source_values&&matches!(kind,"list"|"dict"|"tuple"){raw_equal(op("kind",value),constant(json!(kind)))}else{is_type(self.source_read(value),kind)}}
+ pub(super) fn source_truth(&self,value:Value)->Value{if self.mutable_source_values{method(value,"__source_truth",vec![])}else{truth(value)}}
+ pub(super) fn source_type_is(&self,value:Value,kind:&str)->Value{if self.mutable_source_values&&matches!(kind,"list"|"dict"|"tuple"|"set"){raw_equal(op("kind",value),constant(json!(kind)))}else if self.mutable_source_values{let bound=variable("$python-source-type:value");local(vec![json!({"name":"$python-source-type:value","value":value})],choose(raw_equal(op("kind",bound.clone()),constant(json!("set"))),constant(json!(false)),is_type(self.source_read(bound),kind)))}else{is_type(value,kind)}}
  pub(super) fn source_compare(&self,a:Value,operator:&str,z:Value)->Value{json!({"op":"source.container.compare","value":a,"operator":operator,"replacement":z})}
  pub(super) fn source_same(&self,a:Value,z:Value)->Value{json!({"op":"source.container.same","value":a,"replacement":z})}
  pub(super) fn source_binary_mutable(&self,a:Value,operator:&str,z:Value)->Value{binary(a,operator,z,false)}
@@ -58,12 +66,12 @@ impl Compiler<'_>{
  }
  pub(super) fn source_mutable_method(&mut self,node:&Value,name:&str,args:&[Value],keywords:&[Value],scope:&Scope,depth:usize)->Result<Option<Value>,String>{
   if !self.mutable_source_values{return Ok(None);}let slots:Vec<(&str,Option<Value>,bool)>=match name{
-   "append"=>vec![("object",None,false)],"extend"=>vec![("iterable",None,false)],"insert"=>vec![("index",None,false),("object",None,false)],"remove"=>vec![("value",None,false)],
+   "add"|"discard"=>vec![("object",None,false)],"union"|"intersection"|"difference"|"symmetric_difference"|"intersection_update"|"difference_update"|"symmetric_difference_update"|"issubset"|"issuperset"|"isdisjoint"=>{if !keywords.is_empty(){return Err("E_TYPE: source set method keyword arguments unsupported".into());}vec![]},"append"=>vec![("object",None,false)],"extend"=>vec![("iterable",None,false)],"insert"=>vec![("index",None,false),("object",None,false)],"remove"=>vec![("value",None,false)],
    "pop"=>{if !keywords.is_empty()||args.len()>2{return Err("E_TYPE: source container pop arity".into());}vec![]},
    "setdefault"=>vec![("key",None,false),("default",Some(constant(Value::Null)),false)],
    "get"=>vec![("key",None,false),("default",Some(constant(Value::Null)),false)],
    "sort"=>{if !args.is_empty()||keywords.iter().any(|k|k["arg"]!="reverse"&&k["arg"]!="key"){return Err("E_TYPE: original list.sort keyword-only signature".into());}if keywords.iter().any(|k|k["arg"]=="key"&&!(kind(&k["value"])=="Constant"&&k["value"]["value"].is_null())){return self.source_keyed_sort(node,keywords,scope,depth+1).map(Some);}vec![("reverse",Some(constant(json!(false))),true)]},
-   "update"=>{if args.len()>1{return Err("E_TYPE: source dictionary update arity".into());}vec![]},
+   "update"=>vec![],
    "reverse"|"clear"|"keys"|"values"|"items"|"copy"|"popitem"=>vec![],
    "count"=>vec![("value",None,false),("start",Some(constant(Value::Null)),false),("stop",Some(constant(Value::Null)),false)],
    "index"=>vec![("value",None,false),("start",Some(constant(Value::Null)),false),("stop",Some(constant(Value::Null)),false)],
@@ -71,10 +79,10 @@ impl Compiler<'_>{
   };
   let receiver=self.expression(&node["func"]["value"],scope,depth+1)?;let (binding,receiver)=self.expression_once(receiver);let mut bindings=vec![binding];
   let actual=if name=="update"{
-   let mut named=constant(json!({}));let mut base=None;if let Some(arg)=args.first(){let value=self.expression(arg,scope,depth+1)?;let(b,v)=self.expression_once(value);bindings.push(b);base=Some(v);}
-   for kw in keywords{let value=self.expression(&kw["value"],scope,depth+1)?;let part=if let Some(key)=kw["arg"].as_str(){json!({"op":"record","fields":BTreeMap::from([(key.to_owned(),value)])})}else{self.source_read(value)};let(b,v)=self.expression_once(source_value("merge_keywords",vec![named,part]));bindings.push(b);named=v;}
-   if let Some(base)=base{let (first,_)=self.expression_once(method(receiver.clone(),"update",vec![base]));bindings.push(first);}vec![named]
-  }else if name=="pop"{args.iter().map(|arg|self.expression(arg,scope,depth+1)).collect::<Result<Vec<_>,_>>()?}else{let filtered=keywords.iter().filter(|kw|kw["arg"]!="key"||name!="sort").cloned().collect::<Vec<_>>();let(b,a)=self.value_actuals(args,&filtered,&slots,scope,depth+1)?;bindings.extend(b);a};
+   let mut positional=vec![];for arg in args{let value=self.expression(arg,scope,depth+1)?;let(b,v)=self.expression_once(value);bindings.push(b);positional.push(v);}
+   let mut named=constant(json!({}));for kw in keywords{let value=self.expression(&kw["value"],scope,depth+1)?;let part=if let Some(key)=kw["arg"].as_str(){json!({"op":"record","fields":BTreeMap::from([(key.to_owned(),value)])})}else{self.source_read(value)};let(b,v)=self.expression_once(source_value("merge_keywords",vec![named,part]));bindings.push(b);named=v;}
+   return Ok(Some(local(bindings,method(receiver,"__source_update",vec![json!({"op":"array","items":positional}),named,constant(json!(!keywords.is_empty()))]))));
+  }else if matches!(name,"pop"|"union"|"intersection"|"difference"|"symmetric_difference"|"intersection_update"|"difference_update"|"symmetric_difference_update"|"issubset"|"issuperset"|"isdisjoint"){args.iter().map(|arg|self.expression(arg,scope,depth+1)).collect::<Result<Vec<_>,_>>()?}else{let filtered=keywords.iter().filter(|kw|kw["arg"]!="key"||name!="sort").cloned().collect::<Vec<_>>();let(b,a)=self.value_actuals(args,&filtered,&slots,scope,depth+1)?;bindings.extend(b);a};
   Ok(Some(local(bindings,method(receiver,name,actual))))
  }
  fn source_keyed_sort(&mut self,node:&Value,keywords:&[Value],scope:&Scope,depth:usize)->Result<Value,String>{

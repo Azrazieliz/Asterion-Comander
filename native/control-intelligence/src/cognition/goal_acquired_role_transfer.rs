@@ -47,7 +47,7 @@ fn structural_role_map(proof:&Value)->Option<BTreeMap<String,usize>>{
 /// Only a real evaluated program with the actual frozen source mapping
 /// can supply a transferable role interpretation. A program that never
 /// reads the putatively mapped input cannot validate its correspondence.
-pub(in crate::cognition) fn record(candidate:&Value,assessment:&Value,mapping:&Value,fit:&BTreeSet<String>,held:&BTreeSet<String>)->Value{
+pub fn record(candidate:&Value,assessment:&Value,mapping:&Value,fit:&BTreeSet<String>,held:&BTreeSet<String>)->Value{
  if assessment["state"]!="evaluated"||assessment["programDigest"]!=candidate["programDigest"]||!assessment["passed"].is_boolean()||fit.is_empty()||held.is_empty()||!fit.is_disjoint(held)||mapping["requiresSeparateMappingReview"]!=true||mapping["separateAcquisitionAndAssessmentSources"]!=true||mapping["evaluationOutcomeValuesUsedInMapping"]!=false{return Value::Null;}
  let mut original=mapping.clone();let Some(digest)=original.as_object_mut().and_then(|o|o.remove("mappingDigest"))else{return Value::Null;};if digest!=pin(&original){return Value::Null;}
  let read=fields(&candidate["program"]);if read.is_empty()||read.contains(""){return Value::Null;}
@@ -76,23 +76,23 @@ pub(in crate::cognition) fn record(candidate:&Value,assessment:&Value,mapping:&V
 #[derive(Clone)]
 struct Prior{artifact:String,proof:Value,witness:Value,content:BTreeSet<String>,passed:bool}
 #[derive(Clone)]
-pub(super) struct Mapping{pub native_path:String,pub foreign:String,pub shape:Value}
+pub struct Mapping{pub native_path:String,pub foreign:String,pub shape:Value}
 #[derive(Clone)]
-pub(super) struct Adapter{pub roles:Vec<Mapping>,pub proof:Value}
+pub struct Adapter{pub roles:Vec<Mapping>,pub proof:Value}
 #[derive(Default)]
-pub(super) struct Knowledge{priors:Vec<Prior>}
+pub struct Knowledge{priors:Vec<Prior>}
 /// A retained behavioral carrier contributes a separate source-relative
 /// role proposal, not a forged ordinary role-map qualification receipt.
-pub(super) fn role_map(proof:&Value)->&Value{if proof["schema"]=="asterion.control.current-contextual-behavioral-role-projection/1"{&proof["actualBehavioralSourceRoleCorrespondence"]["body"]}else{&proof["actualIndependentSourceRoleMap"]["body"]}}
-pub(super) fn structural_projection(proof:&Value)->bool{behavioral_projection::projected(proof)}
-pub(super) fn adapter_source_dependencies(adapter:&Adapter)->BTreeSet<String>{adapter.proof["body"]["actualSourceDisjointOriginalSupportWitnesses"].as_array().into_iter().flatten().flat_map(|w|w["sourceDependencies"].as_array().into_iter().flatten().filter_map(Value::as_str)).map(str::to_owned).collect()}
-pub(in crate::cognition) fn retained_behavioral_output_role_candidates(capsule:&Value)->Vec<String>{behavioral_projection::output_labels(capsule)}
+pub fn role_map(proof:&Value)->&Value{if proof["schema"]=="asterion.control.current-contextual-behavioral-role-projection/1"{&proof["actualBehavioralSourceRoleCorrespondence"]["body"]}else{&proof["actualIndependentSourceRoleMap"]["body"]}}
+pub fn structural_projection(proof:&Value)->bool{behavioral_projection::projected(proof)}
+pub fn adapter_source_dependencies(adapter:&Adapter)->BTreeSet<String>{adapter.proof["body"]["actualSourceDisjointOriginalSupportWitnesses"].as_array().into_iter().flatten().flat_map(|w|w["sourceDependencies"].as_array().into_iter().flatten().filter_map(Value::as_str)).map(str::to_owned).collect()}
+pub fn retained_behavioral_output_role_candidates(capsule:&Value)->Vec<String>{behavioral_projection::output_labels(capsule)}
 fn memory_rows(q:&Value)->Vec<&Value>{let mem=&q["actualContinualExperienceMemory"];let mut out=Vec::new();if sealed(mem)&&mem["body"]["schema"]=="asterion.control.source-unified-continual-experience/1"&&mem["body"]["externalEffectsAuthorized"]==false{out.extend(mem["body"]["witnesses"].as_array().into_iter().flatten());}
  out.extend(q["actualHostRevalidatedDurableExperienceWitnesses"].as_array().into_iter().flatten());out
 }
 fn current_content(q:&Value)->BTreeSet<String>{q["sourceObservations"].as_array().into_iter().flatten().filter(|r|r["originalSourceSelected"]==true).flat_map(|r|r["sourceSha256"].as_str().into_iter().chain(r["originalIndependentWitnessSha256s"].as_array().into_iter().flatten().filter_map(Value::as_str))).filter(|s|hex(s)).map(str::to_owned).collect()}
 impl Knowledge{
- pub(super) fn from(q:&Value)->Self{
+ pub fn from(q:&Value)->Self{
   let current=current_content(q);let mut priors=vec![];let mut seen=BTreeSet::new();
   for w in memory_rows(q){let mut raw=w.clone();let Some(digest)=raw.as_object_mut().and_then(|r|r.remove("witnessDigest"))else{continue;};
    if digest!=pin(&raw)||w["kind"]!="native-executable-outcome"||w["independentQualificationEstablished"]!=true||w["historicalValuesRetained"]!=false||w["externalEffectsAuthorized"]!=false{continue;}
@@ -107,12 +107,12 @@ impl Knowledge{
  /// Frozen search semantics are the actual independently validated role
  /// mapping witnesses, including contradictory outcomes, not the changing
  /// size/recency of an unrelated conversational memory inventory.
- pub(super) fn search_identity(&self)->Value{let mut rows=self.priors.iter().map(|p|json!([p.artifact,p.proof["digest"],p.witness,p.content,p.passed])).collect::<Vec<_>>();rows.sort_by_key(Value::to_string);json!(rows)}
- pub(super) fn source_dependencies(&self)->BTreeSet<String>{self.priors.iter().flat_map(|p|p.witness["sourceDependencies"].as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_owned)).collect()}
+ pub fn search_identity(&self)->Value{let mut rows=self.priors.iter().map(|p|json!([p.artifact,p.proof["digest"],p.witness,p.content,p.passed])).collect::<Vec<_>>();rows.sort_by_key(Value::to_string);json!(rows)}
+ pub fn source_dependencies(&self)->BTreeSet<String>{self.priors.iter().flat_map(|p|p.witness["sourceDependencies"].as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_owned)).collect()}
  /// An equivalent unchanged executable is recognized by reconstructing its
  /// actual originally assessed body, not by shape alone. A differently
  /// named but type-compatible independent capability is not thereby equal.
- pub(super) fn adapters(&self,cap:&Capability,q:&Value)->Vec<Adapter>{
+ pub fn adapters(&self,cap:&Capability,q:&Value)->Vec<Adapter>{
   let projected=behavioral_projection::adapters(cap,q);
   let capsule=&q["skills"][&cap.id];let Some(stages)=capsule["body"]["stages"].as_array().filter(|a|a.len()==1)else{return projected;};
   let stage=&stages[0];let Some(id)=stage["id"].as_str()else{return projected;};let mut unwrapped=stage["program"].clone();
@@ -186,8 +186,8 @@ impl Knowledge{
 /// record pointer. A single familiar alias cannot be borrowed from an
 /// unrelated document or combined with a plausible same-typed sibling.
 #[derive(Clone)]
-pub(super) struct SourceBundle{pub adapter:Adapter,pub bindings:Vec<(Mapping,Evidence)>}
-pub(super) fn sources(adapters:&[Adapter],evidence:&[Evidence],c:&AtomicBool)->R<Vec<SourceBundle>>{
+pub struct SourceBundle{pub adapter:Adapter,pub bindings:Vec<(Mapping,Evidence)>}
+pub fn sources(adapters:&[Adapter],evidence:&[Evidence],c:&AtomicBool)->R<Vec<SourceBundle>>{
  let mut groups=BTreeMap::<(String,String),Vec<&Evidence>>::new();for e in evidence{if e.path.is_empty(){continue;}let parent=e.path.rsplit_once('/').map(|(p,_)|p).unwrap_or("");groups.entry((e.source.clone(),parent.into())).or_default().push(e);}
  let mut out=behavioral_projection::source_bundles(adapters,evidence,c)?;for adapter in adapters.iter().filter(|a|!behavioral_projection::projected(&a.proof)){for rows in groups.values(){
   if c.load(Ordering::Acquire){return Err("E_CANCELLED: current acquired interface role transfer".into());}
@@ -237,12 +237,12 @@ pub(super) fn sources(adapters:&[Adapter],evidence:&[Evidence],c:&AtomicBool)->R
   out.push(SourceBundle{adapter:adapter.clone(),bindings:bound});
  }}Ok(out)
 }
-pub(super) fn proof(bundle:&SourceBundle)->Value{let unfamiliar=bundle.bindings.iter().any(|(r,_)|bundle.adapter.roles.iter().find(|old|old.native_path==r.native_path).is_some_and(|old|old.foreign!=r.foreign));seal(json!({"schema":"asterion.control.current-complete-source-procedure-role-binding/1","actualReviewedHistoricalInterfaceHypothesis":bundle.adapter.proof,"actualCompleteCurrentSourceRoleBindings":bundle.bindings.iter().map(|(r,e)|json!({"nativeInputPath":r.native_path,"currentOriginalFieldRole":r.foreign,"source":ev_ref(e)})).collect::<Vec<_>>(),"actualAsYetUnfamiliarStructuralVocabularyHypothesis":unfamiliar,"actualCompleteUniqueTypedCorrespondenceNotStandaloneSynonymTruth":unfamiliar,"actualAllHistoricallyMappedReadRolesPresentInSameCurrentSourceRecord":true,"historicalValuesReused":false,"actualCurrentMeaningRequiresConfirmation":true,"actualCurrentOutcomeEstablished":false,"externalEffectsAuthorized":false}))}
+pub fn proof(bundle:&SourceBundle)->Value{let unfamiliar=bundle.bindings.iter().any(|(r,_)|bundle.adapter.roles.iter().find(|old|old.native_path==r.native_path).is_some_and(|old|old.foreign!=r.foreign));seal(json!({"schema":"asterion.control.current-complete-source-procedure-role-binding/1","actualReviewedHistoricalInterfaceHypothesis":bundle.adapter.proof,"actualCompleteCurrentSourceRoleBindings":bundle.bindings.iter().map(|(r,e)|json!({"nativeInputPath":r.native_path,"currentOriginalFieldRole":r.foreign,"source":ev_ref(e)})).collect::<Vec<_>>(),"actualAsYetUnfamiliarStructuralVocabularyHypothesis":unfamiliar,"actualCompleteUniqueTypedCorrespondenceNotStandaloneSynonymTruth":unfamiliar,"actualAllHistoricallyMappedReadRolesPresentInSameCurrentSourceRecord":true,"historicalValuesReused":false,"actualCurrentMeaningRequiresConfirmation":true,"actualCurrentOutcomeEstablished":false,"externalEffectsAuthorized":false}))}
 /// A complete learned interface may be supplied by a different native
 /// computation, not only a selected document field. Every linked output
 /// belongs to the SAME actual independently qualified producer record.
 #[derive(Clone)]
-pub(super) struct ProducerBundle{pub adapter:Adapter,pub producer_id:String,pub producer_digest:String,pub bindings:Vec<(Mapping,Port)>,pub source_qualification:Value,pub producer_output_role_proofs:BTreeMap<String,Vec<Value>>}
+pub struct ProducerBundle{pub adapter:Adapter,pub producer_id:String,pub producer_digest:String,pub bindings:Vec<(Mapping,Port)>,pub source_qualification:Value,pub producer_output_role_proofs:BTreeMap<String,Vec<Value>>}
 fn producer_qualification(producer:&Capability,q:&Value)->Option<(Value,BTreeSet<String>)>{
  let cap=&q["skills"][&producer.id];let body=&cap["body"];
  if cap["digest"]!=producer.digest||super::super::native_skill::validate_capsule(cap).is_err(){return None;}
@@ -267,7 +267,7 @@ fn producer_qualification(producer:&Capability,q:&Value)->Option<(Value,BTreeSet
  if content.is_empty(){return None;}
  Some((json!({"actualProducerCapabilityIdentity":producer.id,"actualProducerCapsuleDigest":producer.digest,"actualIndependentOriginalProducerAssessmentSources":support,"actualProducerOriginalSourceDependencies":roots,"actualProducerOriginalContentPins":content,"actualCurrentlyReviewedProducerWorkLease":lease,"producerCurrentOutputValueNotYetExecuted":true,"externalEffectsAuthorized":false}),content))
 }
-pub(super) fn producer_bundles(adapters:&[Adapter],producer:&Capability,producer_adapters:&[Adapter],q:&Value,c:&AtomicBool)->R<Vec<ProducerBundle>>{
+pub fn producer_bundles(adapters:&[Adapter],producer:&Capability,producer_adapters:&[Adapter],q:&Value,c:&AtomicBool)->R<Vec<ProducerBundle>>{
  let Some((qualification,producer_content))=producer_qualification(producer,q)else{return Ok(vec![]);};
  let mut groups=BTreeMap::<String,Vec<&Port>>::new();
  for p in &producer.outputs{if let Some((parent,_))=p.path.rsplit_once('/'){groups.entry(parent.into()).or_default().push(p);}}
@@ -309,7 +309,7 @@ pub(super) fn producer_bundles(adapters:&[Adapter],producer:&Capability,producer
  }
  Ok(out)
 }
-pub(super) fn producer_proof(bundle:&ProducerBundle)->Value{
+pub fn producer_proof(bundle:&ProducerBundle)->Value{
  let mut dependencies=bundle.source_qualification["actualProducerOriginalSourceDependencies"].as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_owned).collect::<BTreeSet<_>>();
  for source in std::iter::once(&bundle.adapter.proof).chain(bundle.producer_output_role_proofs.values().flatten()){
   dependencies.extend(source["body"]["actualSourceDisjointOriginalSupportWitnesses"].as_array().into_iter().flatten().flat_map(|w|w["sourceDependencies"].as_array().into_iter().flatten().filter_map(Value::as_str)).map(str::to_owned));
@@ -327,7 +327,7 @@ pub(super) fn producer_proof(bundle:&ProducerBundle)->Value{
 /// Reconstruct the exact proposed complete schema adapter from currently
 /// admitted memory, executable and source bytes. A prior confirmation
 /// cannot authorize a different value, scope, capability or mapping.
-pub(crate) fn validate_current(q:&Value,draft:&Value,c:&AtomicBool)->R<()>{
+pub fn validate_current(q:&Value,draft:&Value,c:&AtomicBool)->R<()>{
  let body=&draft["body"];let declared=body["actualCompleteAcquiredRoleTransfers"].as_array().cloned().unwrap_or_default();
  let invoked=body["inputBindings"].as_array().into_iter().flatten().chain(body["links"].as_array().into_iter().flatten()).filter_map(|b|b["actualCompleteAcquiredRoleTransferDigest"].as_str()).collect::<BTreeSet<_>>();
  let targets=body["selectedOriginalGoalScopes"].as_array().filter(|v|!v.is_empty()).map(|v|v.iter().collect::<Vec<_>>()).unwrap_or_else(||vec![&body["selectedGoal"]]);

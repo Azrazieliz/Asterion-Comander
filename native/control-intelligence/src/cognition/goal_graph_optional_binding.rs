@@ -14,7 +14,7 @@ fn record_keys(shape:&Value,out:&mut BTreeSet<String>){
 /// A role is optional whenever any observed original parent branch may
 /// omit it. Descend actual record alternatives only; never infer a child
 /// path from a scalar/array or an unobserved shape.
-pub(super) fn ports(shape:&Value,path:&str,out:&mut Vec<Port>,depth:usize)->R<()>{
+pub fn ports(shape:&Value,path:&str,out:&mut Vec<Port>,depth:usize)->R<()>{
  if depth>64{return Err("E_RESOURCE: original optional graph role nesting".into());}
  if shape["kind"]=="supplied-by-upstream"{return Ok(());}
  if !path.is_empty()&&grammar_type(shape).is_some(){out.push(Port{path:path.to_owned(),shape:shape.clone()});}
@@ -33,7 +33,7 @@ fn parts(path:&str)->R<Vec<String>>{
 }
 /// Host identity materialization mirrors the pure predicate's record-only
 /// raw traversal, including explicit null at the final existing key.
-pub(super) fn raw_record_value<'a>(input:&'a Value,path:&str)->R<Option<&'a Value>>{
+pub fn raw_record_value<'a>(input:&'a Value,path:&str)->R<Option<&'a Value>>{
  let mut value=input;for key in parts(path)?{let Some(next)=value.as_object().and_then(|record|record.get(&key))else{return Ok(None);};value=next;}Ok(Some(value))
 }
 fn var(n:&str)->Value{json!({"op":"var","name":n})}
@@ -55,14 +55,14 @@ fn present(value:Value,parts:&[String],prefix:&str,depth:usize)->R<Value>{
 }
 /// Emit a singleton original record iff the mapped current raw path exists.
 /// Guarded input read is lazy; absent/null parent can never trigger get.
-pub(super) fn fragment(key:&str,path:&str,original_role:&str)->R<Value>{
+pub fn fragment(key:&str,path:&str,original_role:&str)->R<Value>{
  let pin=sha(&json!([original_role,path]).to_string());let prefix=format!("graph_optional_{}",&pin[..16]);
  let parts=parts(path)?;if parts.is_empty(){return Err("E_INTEGRITY: optional mapped graph role requires exact current nested input path".into());}
  let test=present(json!({"op":"input","path":""}),&parts,&prefix,0)?;
  let fields=BTreeMap::from([(key.to_owned(),json!({"op":"input","path":path}))]);
  Ok(choose(test,json!({"op":"record","fields":fields}),constant(json!({}))))
 }
-pub(super) fn merge_fields(fields:BTreeMap<String,Value>,mut dynamic:Vec<Value>)->Value{
+pub fn merge_fields(fields:BTreeMap<String,Value>,mut dynamic:Vec<Value>)->Value{
  let base=json!({"op":"record","fields":fields});if dynamic.is_empty(){return base;}dynamic.insert(0,base);
  json!({"op":"merge","replace":true,"args":dynamic})
 }

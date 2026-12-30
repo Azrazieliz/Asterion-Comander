@@ -62,11 +62,11 @@ fn options(role:&Port,current:&[Port],item:&[Port],derived:Option<&Value>)->Vec<
  if derived.is_some_and(|s|matches(s,&role.shape)){out.push(json!({"path":"derived:","literalRolePreference":0}));}
  out.sort_by_key(|r|(std::cmp::Reverse(r["literalRolePreference"].as_u64().unwrap_or(0)),r["path"].as_str().unwrap_or("").to_owned()));out
 }
-pub(super) fn available(q:&Value,mapping:&Value)->bool{
+pub fn available(q:&Value,mapping:&Value)->bool{
  fn collection(v:&Value)->bool{v["kind"]=="array"||v["fields"].as_object().into_iter().flatten().any(|(_,v)|collection(v))}
  q["skills"].as_object().into_iter().flatten().filter(|(_,cap)|inverse_lift::complete_forward_qualified(cap)).take(2).count()>=2&&mapping["inputRoles"].as_array().into_iter().flatten().any(|r|collection(&r["shape"]))
 }
-pub(super) fn inventory(q:&Value,mapping:&Value,corpus:&Value,c:&AtomicBool)->R<Vec<Value>>{
+pub fn inventory(q:&Value,mapping:&Value,corpus:&Value,c:&AtomicBool)->R<Vec<Value>>{
  let current=inverse_lift::current(mapping,c)?;let donors=donors(q,corpus,c)?;let mut plans=vec![];let mut extent=0u64;let memory=q["grant"]["memoryBytes"].as_u64().unwrap_or(64<<20);
  for domain in current.iter().filter(|p|p.shape["kind"]=="array"&&p.shape["nullable"]!=true&&p.shape["item"]["kind"]!="unobserved"){
   stop(c)?;let mut item=vec![];inverse_lift::readable(&domain.shape["item"],"",&mut item,0,c)?;
@@ -119,7 +119,7 @@ fn lineage(cap:&Value,basis:&Value,corpus:&Value,roots:&mut BTreeSet<String>,pin
  let whole=&cap["body"]["wholeGraphIndependentAssessmentSource"];if whole.is_object(){roots.extend(whole["sourceId"].as_str().map(str::to_owned));pins.extend(whole["sourceSha256"].as_str().map(str::to_owned));pins.extend(whole["originalIndependentWitnessSha256s"].as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_owned));support.insert(whole.to_string(),whole.clone());}
  Ok(())
 }
-pub(super) fn make(q:&Value,plan:&Value,indices:&[usize],corpus:&Value)->R<Option<Value>>{
+pub fn make(q:&Value,plan:&Value,indices:&[usize],corpus:&Value)->R<Option<Value>>{
  let Some((selected,score))=transition_lift::choices(plan,indices)else{return Ok(None);};
  if !selected.iter().any(|(r,p)|r.starts_with("first:")&&p.starts_with("item:"))||!selected.iter().any(|(r,p)|r.starts_with("second:")&&p=="derived:"){return Ok(None);}
  let b=&plan["body"];let a=&q["skills"][st(&b["first"],"capabilityId")?];let z=&q["skills"][st(&b["second"],"capabilityId")?];

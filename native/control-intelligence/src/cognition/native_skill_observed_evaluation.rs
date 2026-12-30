@@ -33,7 +33,7 @@ fn held_source_support(stage:&Value,roots:&BTreeSet<String>)->Result<Vec<Value>,
  }
  if &represented!=roots{return Err("E_PROVENANCE: independently observed native goal source roots not represented".into());}Ok(support)
 }
-pub(super) fn expand(cap:&Value,assessment:&Value,role:&str,memory:u64)->Result<Value,String>{
+pub fn expand(cap:&Value,assessment:&Value,role:&str,memory:u64)->Result<Value,String>{
  validate_capsule(cap)?;let mut body=cap["body"].clone();let rows=body["stages"].as_array().filter(|a|a.len()==1).ok_or("E_SCOPE: standalone portable acquired goal source required")?;
  if body["links"].as_array().is_none_or(|a|!a.is_empty())||role.is_empty(){return Err("E_SCOPE: exact evaluated portable goal field required".into());}
  let stage=&rows[0];if stage.get("actualIndependentObservedInterfaceExpansion").is_some(){return Err("E_REVISION: preserve existing native goal role observation proof; qualify a new capsule instead".into());}let candidate=original_program(stage,role)?;let (held,results,training)=qualified_rows(assessment,&candidate)?;
@@ -66,7 +66,7 @@ pub(super) fn expand(cap:&Value,assessment:&Value,role:&str,memory:u64)->Result<
  body["externalInputShape"]=external;body["outputShape"]=output_contract;
  let expanded=json!({"digest":pin("control.native-skill.capsule",&body)?,"body":body});validate_capsule(&expanded)?;bound_size(&expanded,memory)?;Ok(expanded)
 }
-pub(super) fn validate_stage(stage:&Value,fit_input:&Value,fit_output:&Value)->Result<(),String>{
+pub fn validate_stage(stage:&Value,fit_input:&Value,fit_output:&Value)->Result<(),String>{
  let evidence=&stage["actualIndependentObservedInterfaceExpansion"];let p=&evidence["body"];
  if p["schema"]!=SCHEMA||evidence["digest"]!=pin(DOMAIN,p)?||p["actualFrozenWrappedProgramDigest"]!=stage["programDigest"]||p["actualEvaluatedOriginalProgramDigest"]!=pin("control.engineering.source",&original_program(stage,str_field(p,"actualOutputRecordRole")?)?)?||
  p["originalFitInputShape"]!=*fit_input||p["originalFitOutputShape"]!=*fit_output||p["actualObservedInterfaceExpanded"].as_bool().is_none()||p["heldLabelsUsedToConstructProgram"]!=false||p["historicalHeldValuesRetained"]!=false||p["externalEffectsAuthorized"]!=false||

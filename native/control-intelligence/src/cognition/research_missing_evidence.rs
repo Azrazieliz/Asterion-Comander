@@ -15,7 +15,7 @@ impl Budget{fn take(&mut self,c:&AtomicBool)->R<bool>{if c.load(Ordering::Acquir
 /// one-missing-premise exercise. Every proposed research requirement keeps
 /// the exact rule, currently supported premises and joint remaining scope.
 /// Partial bindings and unobserved evidence are never asserted as facts.
-pub(super) fn analyze(objective:&str,rows:&[Value],work:u64,cancel:&AtomicBool)->R<Value>{
+pub fn analyze(objective:&str,rows:&[Value],work:u64,cancel:&AtomicBool)->R<Value>{
  let topic=tokens(objective);let mut facts=BTreeMap::<(String,bool,usize),Vec<(Atom,&Value)>>::new();let mut rules=Vec::new();
  for r in rows{if r["hypothesis"]["epistemic"]!="hypothesis"{return Err("E_SCOPE: conditional original readings only".into());}match r["kind"].as_str(){Some("fact")=>{let a:Atom=serde_json::from_value(r["hypothesis"]["atom"].clone()).map_err(|e|e.to_string())?;a.validate(true)?;facts.entry(index(&a)).or_default().push((a,r));},Some("rule")=>rules.push(r),_=>return Err("E_EVIDENCE: unknown original premise source".into())}}
  let mut b=Budget{used:0,cap:work};let mut bounded=false;let mut gaps=BTreeMap::<String,Value>::new();let mut unresolved=0usize;
@@ -71,7 +71,7 @@ pub(super) fn analyze(objective:&str,rows:&[Value],work:u64,cancel:&AtomicBool)-
 /// Existing frontier order wins ties; the collector's explicit owner seeds
 /// always come first. URL alone cannot win: a source-grounded anchor must
 /// name a bound argument and another discriminating term of the missing claim.
-pub(super) fn rank(candidates:&mut [Value],gaps:&Value)->R<Value>{
+pub fn rank(candidates:&mut [Value],gaps:&Value)->R<Value>{
  let rows=gaps["missingPremises"].as_array().ok_or("E_TYPE: actual acquired source inference gaps")?;
  let frontier=&gaps["actualSourceConceptAcquisitionFrontier"];let concept_need=frontier["schema"]=="asterion.control.source-concept-acquisition-frontier/1"&&(frontier["actualAdditionalIndependentSourceCohortsRequired"].as_u64().unwrap_or(0)>0||frontier["actualAdditionalIndependentAuthorRuleSourcesRequired"].as_u64().unwrap_or(0)>0);
  let role_terms=frontier["actualOriginalConditionalRoleNames"].as_array().into_iter().flatten().filter_map(Value::as_str).flat_map(tokens).collect::<BTreeSet<_>>();

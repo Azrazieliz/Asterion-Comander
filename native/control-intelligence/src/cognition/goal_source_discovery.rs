@@ -26,7 +26,7 @@ fn query(source:&Value,objective:&str,inputs:Value,grant:&Value,selected_server:
         "publicInputs":inputs,"publicInputsDeclared":true,"reviewedOrigin":format!("https://{host}"),"reviewedServerUrl":if servers.len()>1{json!(url)}else{Value::Null},"grant":grant,"externalEffectsAuthorized":false}))
 }
 fn compatible(actual:&str,wanted:&str)->bool{wanted=="unestablished"||actual==wanted||actual=="integer"&&wanted=="number"}
-pub(super) fn attach(q:&Value,draft:&mut Value,c:&AtomicBool)->R<()>{
+pub fn attach(q:&Value,draft:&mut Value,c:&AtomicBool)->R<()>{
     let Some(missing)=draft["body"]["missingEvidence"].as_array_mut()else{return Ok(())};
     let memory=q["grant"]["memoryBytes"].as_u64().unwrap_or(64<<20);
     let mut budget=q["grant"]["primitiveWork"].as_u64().unwrap_or_else(||q["grant"]["work"].as_u64().unwrap_or(50_000).saturating_mul(16));
@@ -89,7 +89,7 @@ pub(super) fn attach(q:&Value,draft:&mut Value,c:&AtomicBool)->R<()>{
 /// Recompute the exact symbolic contract from current original source bytes,
 /// then derive the concrete definition only after explicitly declared owner
 /// public inputs. Matching the symbolic plan never approves its first URI.
-pub(super) fn review(q:&Value,c:&AtomicBool)->R<Value>{
+pub fn review(q:&Value,c:&AtomicBool)->R<Value>{
     let draft=&q["goalDraft"];
     if draft["digest"]!=sha(&draft["body"].to_string())||draft["body"]["externalEffectsAuthorized"]!=false{
         return Err("E_INTEGRITY: discovered goal draft changed".into());

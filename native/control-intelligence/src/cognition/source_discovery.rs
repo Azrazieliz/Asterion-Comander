@@ -39,10 +39,10 @@ fn step_candidates(p:&Value,receipt_sha:&str,depth:usize,query:&BTreeSet<String>
  }
  Ok(result)
 }
-pub(crate) fn execute(q:&Value,cancel:&AtomicBool)->Result<Value,String>{execute_ranked(q,cancel,|_|Ok(Value::Null))}
+pub fn execute(q:&Value,cancel:&AtomicBool)->Result<Value,String>{execute_ranked(q,cancel,|_|Ok(Value::Null))}
 /// Only trusted native evidence evaluation may reorder the already
 /// scope-checked candidate set. Raw caller-provided priorities are ignored.
-pub(crate) fn execute_ranked(q:&Value,cancel:&AtomicBool,rank:impl FnOnce(&mut[Value])->Result<Value,String>)->Result<Value,String>{
+pub fn execute_ranked(q:&Value,cancel:&AtomicBool,rank:impl FnOnce(&mut[Value])->Result<Value,String>)->Result<Value,String>{
  let objective=required(q,"objective")?;let scope=&q["reviewedScope"];if q["reviewedScopeSha256"]!=pin(scope)?{return Err(fail("exact reviewed discovery scope commitment changed"));}
  if scope["schema"]!="asterion.control.reviewed-public-discovery-scope/1"||scope["originalObjective"]!=objective||scope["sameOriginOnly"]!=true||scope["externalEffectsAuthorized"]!=false{return Err(fail("exact owner discovery scope"));}
  let origin=required(scope,"origin")?;if target(origin)?.0!=origin{return Err(fail("canonical reviewed origin"));}let max_pages=scope["maxPages"].as_u64().filter(|n|(1..=16).contains(n)).ok_or_else(||fail("reviewed page limit"))?as usize;let max_depth=scope["maxDepth"].as_u64().filter(|n|*n<=4).ok_or_else(||fail("reviewed depth limit"))?as usize;
@@ -69,7 +69,7 @@ pub(crate) fn execute_ranked(q:&Value,cancel:&AtomicBool,rank:impl FnOnce(&mut[V
  let left=max_pages-receipts.len();frontier.truncate(left);let status=if frontier.is_empty(){"frontier-exhausted"}else{"reviewed-frontier-ready"};let mut outside=cross.into_values().collect::<Vec<_>>();outside.sort_by(|a,b|b["relevanceScore"].as_u64().cmp(&a["relevanceScore"].as_u64()));let outside_count=outside.len();outside.truncate(40);
  let mut result=json!({"schema":"asterion.control.native-evidence-directed-public-discovery/1","state":status,"reviewedScopeSha256":q["reviewedScopeSha256"],"originalObjective":objective,"objectiveTerms":query,"actualTextOccurrenceCoverage":textual_coverage,"actualDistinctCapturedTextContents":seen_content,"coverageExcludesObservedLinkAnchors":true,"textOccurrenceEstablishesSourceClaim":false,"actualOwnerOrigin":origin,"actualCompletedObservations":completed,"nextCandidates":frontier,"crossOriginProposals":outside,"crossOriginRelevantCount":outside_count,"remainingReviewedPages":left,"sourceTruthIndependentlyEstablished":false,"nativePlannerFetchedNothing":true,"newAuthorityGranted":false,"externalEffectsAuthorized":false});if !ranking.is_null(){result["groundedMissingPremiseRanking"]=ranking;}Ok(result)
 }
-pub(crate) fn scope(q:&Value)->Result<Value,String>{
+pub fn scope(q:&Value)->Result<Value,String>{
  let scope=&q["reviewedScope"];let digest=pin(scope)?;let validated=execute(&json!({"objective":scope["originalObjective"],"reviewedScope":scope,"reviewedScopeSha256":digest,"observations":[]}),&AtomicBool::new(false))?;
  Ok(json!({"state":"review-required","scope":scope,"scopeSha256":digest,"nativeInitialPlan":validated,"incrementalOriginalResearchProtocol":1,"authorityGranted":false,"externalEffectsAuthorized":false}))
 }

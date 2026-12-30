@@ -10,8 +10,9 @@ use std::collections::{BTreeMap,BTreeSet,VecDeque};
 use std::sync::atomic::{AtomicBool,Ordering};
 use super::{goal_workflow_adapter,goal_competence_acquisition,goal_composite_skill,hybrid_workflow,native_skill};
 type R<T>=Result<T,String>;
+#[path="goal_learning_cycle/experience_principles.rs"]
 mod experience_principles;
-pub(super) use experience_principles::{study as study_experience_principles,apply_principle_capsule,execute_context_revision_law,execute_conditional_applicability_law,revalidate_role_quotient_prediction,execute_obligation_correspondence_law};
+pub use experience_principles::{study as study_experience_principles,apply_principle_capsule,execute_context_revision_law,execute_conditional_applicability_law,revalidate_role_quotient_prediction,execute_obligation_correspondence_law};
 fn sha(s:&str)->String{asterion_store::persistence::hash(s.as_bytes())}
 fn st<'a>(v:&'a Value,k:&str)->R<&'a str>{v[k].as_str().filter(|s|!s.trim().is_empty()).ok_or_else(||format!("E_INPUT: unified source study {k}"))}
 fn stop(c:&AtomicBool)->R<()>{if c.load(Ordering::Acquire){Err("E_CANCELLED: unified original goal learning cycle".into())}else{Ok(())}}
@@ -191,7 +192,7 @@ fn qualified_choice(preview:&Value,key:&str,check:fn(&Value)->bool)->Option<Valu
  // More than one original role mapping requires explicit semantic review.
  if exact.len()==1{Some(exact[0].clone())}else{None}
 }
-pub(super) fn study(q:&Value,c:&AtomicBool)->R<Value>{
+pub fn study(q:&Value,c:&AtomicBool)->R<Value>{
  stop(c)?;
  if st(q,"objective")?.len()>4096||q["externalEffectsAuthorized"]!=false||q["pureLocalStudyOnly"]!=true{return Err("E_SCOPE: exact original objective for a reviewed pure local learning study required".into());}
  let p=partitions(q)?;

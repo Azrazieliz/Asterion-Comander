@@ -19,7 +19,7 @@ fn scopes(support:&[Value])->BTreeSet<String>{support.iter().map(|r|json!([r["so
 /// Actual complete native graph execution has just occurred under the
 /// reviewed transient origin. Record only its observed destination type
 /// evidence and exact native receipt identities, never prior examples.
-pub(super) fn observe(origin:&Value,input:&Value,actual:&Value)->Result<Vec<Value>,String>{
+pub fn observe(origin:&Value,input:&Value,actual:&Value)->Result<Vec<Value>,String>{
  validate_capsule(origin)?;if actual["state"]!="completed"||actual["skillDigest"]!=origin["digest"]||actual["executionEstablished"]!=true||actual["externalEffectsAuthorized"]!=false||actual["externalInputDigest"]!=pin("control.native-skill.inputs",input)?{return Err("E_EVIDENCE: exact complete original destination transfer execution required".into());}
  let body=&origin["body"];let stages=body["stages"].as_array().unwrap();let receipts=actual["stageReceipts"].as_array().filter(|r|r.len()==stages.len()).ok_or("E_INTEGRITY: exact actual destination stage receipts")?;
  let mut observed=vec![];
@@ -31,7 +31,7 @@ pub(super) fn observe(origin:&Value,input:&Value,actual:&Value)->Result<Vec<Valu
  }
  Ok(observed)
 }
-pub(super) fn attach(origin:&Value,destination:&Value,fit:&[Value],eval:&[Value],receipts:&[Value],memory:u64)->Result<Value,String>{
+pub fn attach(origin:&Value,destination:&Value,fit:&[Value],eval:&[Value],receipts:&[Value],memory:u64)->Result<Value,String>{
  validate_capsule(origin)?;validate_capsule(destination)?;
  let mut body=destination["body"].clone();let original_graph=graph_digest(&origin["body"])?;
  if graph_digest(&body)?!=original_graph||fit.len()<2||eval.len()<2||eval.len()!=receipts.len()||body.get("actualIndependentObservedGraphQualification").is_some(){return Err("E_INTEGRITY: fixed destination transfer program graph or original cohort changed".into());}
@@ -73,7 +73,7 @@ pub(super) fn attach(origin:&Value,destination:&Value,fit:&[Value],eval:&[Value]
  body["links"]=json!(links);body["externalInputShape"]=external;body["outputShape"]=output;body["actualIndependentObservedGraphQualification"]=graph_proof;
  let qualified=json!({"digest":pin("control.native-skill.capsule",&body)?,"body":body});validate_capsule(&qualified)?;bound_size(&qualified,memory)?;Ok(qualified)
 }
-pub(super) fn validate_stage(stage:&Value,fit_input:&Value,fit_output:&Value)->Result<(),String>{
+pub fn validate_stage(stage:&Value,fit_input:&Value,fit_output:&Value)->Result<(),String>{
  let evidence=&stage["actualIndependentObservedInterfaceExpansion"];let p=&evidence["body"];
  if p["schema"]!=STAGE_SCHEMA||evidence["digest"]!=pin(STAGE_DOMAIN,p)?||p["actualFrozenStageProgramDigest"]!=stage["programDigest"]||p["originalFitInputShape"]!=*fit_input||p["originalFitOutputShape"]!=*fit_output||p["wholeGraphOriginalOutcomeMatched"]!=true||p["individualStageIndependentlyQualified"]!=false||p["historicalHeldValuesRetained"]!=false||p["heldLabelsUsedToConstructProgram"]!=false||p["externalEffectsAuthorized"]!=false||
  !["actualFrozenProgramGraphDigest","actualIndependentGraphOutcomeReceiptDigest","actualObservedGraphQualificationDigest","actualOriginCapabilityDigest"].iter().all(|key|hex(&p[*key]))||p["originalIndependentSourcePins"]!=json!(original_support(stage)?){return Err("E_INTEGRITY: exact independent destination stage role qualification changed".into());}
@@ -83,7 +83,7 @@ pub(super) fn validate_stage(stage:&Value,fit_input:&Value,fit_output:&Value)->R
  let input=observed_interface::join_shapes(&[fit_input,&held_input],0)?;let output=observed_interface::join_shapes(&[fit_output,&held_output],0)?;
  if p["actualIndependentObservedInputShape"]!=held_input||p["actualIndependentObservedOutputShape"]!=held_output||stage["inputShape"]!=input||stage["outputShape"]!=output||p["actualObservedInterfaceExpanded"]!=json!(input!=*fit_input||output!=*fit_output){return Err("E_INTEGRITY: independently observed destination role type join changed".into());}Ok(())
 }
-pub(super) fn validate_graph(body:&Value)->Result<(),String>{
+pub fn validate_graph(body:&Value)->Result<(),String>{
  let Some(graph)=body.get("actualIndependentObservedGraphQualification")else{return Ok(());};let p=&graph["body"];
  if p["schema"]!=GRAPH_SCHEMA||graph["digest"]!=pin(GRAPH_DOMAIN,p)?||p["actualFrozenProgramGraphDigest"]!=graph_digest(body)?||p["actualWholeGraphOriginalOutcomeMatched"]!=true||p["historicalSourceExampleValuesRetained"]!=false||p["heldLabelsUsedToConstructProgram"]!=false||p["externalEffectsAuthorized"]!=false||!["actualOriginCapabilityDigest","actualFrozenDestinationPreAssessmentCapsuleDigest","actualIndependentGraphOutcomeReceiptDigest"].iter().all(|key|hex(&p[*key])){return Err("E_INTEGRITY: exact independently assessed destination native graph identity changed".into());}
  let fit=original_content_pins(&p["originalDestinationFitExternalInputDigests"])?;let held=original_content_pins(&p["actualIndependentWholeExternalInputDigests"])?;
@@ -97,4 +97,4 @@ pub(super) fn validate_graph(body:&Value)->Result<(),String>{
    proof["actualIndependentRowWitnesses"].as_array().unwrap().iter().map(|r|r["actualCompleteOriginalExternalInputDigest"].clone()).collect::<Vec<_>>()!=p["actualIndependentWholeExternalInputDigests"].as_array().unwrap().clone(){return Err("E_INTEGRITY: independent destination stage roles no longer share exact graph qualification".into());}}
  Ok(())
 }
-pub(super) fn known_whole_input_pins(cap:&Value)->Result<BTreeSet<String>,String>{let p=&cap["body"]["actualIndependentObservedGraphQualification"]["body"];let mut known=original_content_pins(&p["originalDestinationFitExternalInputDigests"])?;known.extend(original_content_pins(&p["actualIndependentWholeExternalInputDigests"])?);Ok(known)}
+pub fn known_whole_input_pins(cap:&Value)->Result<BTreeSet<String>,String>{let p=&cap["body"]["actualIndependentObservedGraphQualification"]["body"];let mut known=original_content_pins(&p["originalDestinationFitExternalInputDigests"])?;known.extend(original_content_pins(&p["actualIndependentWholeExternalInputDigests"])?);Ok(known)}

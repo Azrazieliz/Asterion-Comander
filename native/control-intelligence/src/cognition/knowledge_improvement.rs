@@ -16,7 +16,7 @@ fn ports(shape:&Value,path:&str,out:&mut Vec<(String,Value)>){
     if let Some(fields)=shape["fields"].as_object(){for(k,v)in fields{ports(v,&format!("{path}/{}",k.replace('~',"~0").replace('/',"~1")),out);}}
     else if matches!(shape["kind"].as_str(),Some("integer"|"number"|"boolean"|"string"))&&!path.is_empty(){out.push((path.into(),shape.clone()));}
 }
-pub(super) fn proposals(q:&Value,dependencies:&Value,c:&AtomicBool)->R<Vec<Value>>{
+pub fn proposals(q:&Value,dependencies:&Value,c:&AtomicBool)->R<Vec<Value>>{
     let mut result=Vec::new();
     for affected in dependencies["affectedSkills"].as_array().into_iter().flatten(){
         cancelled(c)?;
@@ -48,7 +48,7 @@ pub(super) fn proposals(q:&Value,dependencies:&Value,c:&AtomicBool)->R<Vec<Value
     }
     Ok(result)
 }
-pub(super) fn improve(q:&Value,c:&AtomicBool)->R<Value>{
+pub fn improve(q:&Value,c:&AtomicBool)->R<Value>{
     cancelled(c)?;
     let revision=&q["knowledgeRevision"];let b=&revision["body"];
     if revision["digest"]!=sha(&b.to_string())||b["schema"]!="asterion.control.knowledge-competence-revision/1"||

@@ -37,7 +37,7 @@ fn fit_protocol_traces_complete(fit:&[Value],event:&str,trace:Option<&str>,conte
 /// an aligned state history. If the event/initial-state role remains
 /// ambiguous, request exact role review instead of letting a generic
 /// program search use the actual after-state trace as an input oracle.
-pub(super) fn suspected_observation_only_roles(fit:&[Value],mapping:&Value)->Vec<String>{
+pub fn suspected_observation_only_roles(fit:&[Value],mapping:&Value)->Vec<String>{
  let arrays=mapping["inputRoles"].as_array().into_iter().flatten().filter(|r|r["shape"]["kind"]=="array").filter_map(|r|r["role"].as_str()).collect::<Vec<_>>();
  let mut out=BTreeSet::new();
  for trace in &arrays{for event in arrays.iter().filter(|e|*e!=trace){
@@ -165,7 +165,7 @@ fn detect_after_state_history(fit:&[Value],mapping:&Value,cancel:&AtomicBool)->R
 /// alone. No target domain/event/state names or holdout outcomes are used
 /// to choose the interface. An aligned original after-state trace is an
 /// observation, not an external input to the learned mechanism.
-pub(super) fn detect(fit:&[Value],mapping:&Value,cancel:&AtomicBool)->R<Option<Value>>{
+pub fn detect(fit:&[Value],mapping:&Value,cancel:&AtomicBool)->R<Option<Value>>{
  let roles=mapping["inputRoles"].as_array().ok_or("E_TYPE: actual original trace input roles")?;
  let arrays=roles.iter().filter(|r|r["shape"]["kind"]=="array").filter_map(|r|r["role"].as_str()).collect::<Vec<_>>();
  let mut candidates=Vec::new();
@@ -234,7 +234,7 @@ pub(super) fn detect(fit:&[Value],mapping:&Value,cancel:&AtomicBool)->R<Option<V
 /// Reopen only actual independent original before/after state pairs after
 /// the entire learned sequence has been frozen and assessed. No predicted
 /// intermediate state, new role selection or interpolation is permitted.
-pub(super) fn independent_transition_cases(plan:&Value,rows:&[Value],cancel:&AtomicBool)->R<Option<Vec<Value>>>{
+pub fn independent_transition_cases(plan:&Value,rows:&[Value],cancel:&AtomicBool)->R<Option<Vec<Value>>>{
  let b=unseal(plan)?;let event=st(&b,"eventInputRole")?;let trace=b["observedTraceRole"].as_str();
  let contexts=b["contextRoles"].as_array().ok_or("E_SCOPE: original frozen transition context roles")?.iter().filter_map(Value::as_str).collect::<Vec<_>>();
  let initial_role=b["initialState"]["role"].as_str();let post_only=b["derivedFromOriginalPostEventObservationsWithoutInventingInitialState"]==true;
@@ -281,13 +281,13 @@ pub(super) fn independent_transition_cases(plan:&Value,rows:&[Value],cancel:&Ato
  }
  if observations.len()<2{return Ok(None);}Ok(Some(observations))
 }
-pub(super) fn sanitized_mapping(mapping:&Value,plan:&Value)->R<Value>{
+pub fn sanitized_mapping(mapping:&Value,plan:&Value)->R<Value>{
  let b=unseal(plan)?;let mut result=mapping.clone();
  let excluded=b["excludedObservationOnlyInputRoles"].as_array().into_iter().flatten().filter_map(Value::as_str).collect::<BTreeSet<_>>();
  let kept=mapping["inputRoles"].as_array().ok_or("E_TYPE: original role mapping")?.iter().filter(|r|r["role"].as_str().is_some_and(|x|!excluded.contains(x))).cloned().collect::<Vec<_>>();
  result["inputRoles"]=json!(kept);Ok(result)
 }
-pub(super) fn sanitized_cases(cases:&[Value],plan:&Value)->R<Vec<Value>>{
+pub fn sanitized_cases(cases:&[Value],plan:&Value)->R<Vec<Value>>{
  let b=unseal(plan)?;let excluded=b["excludedObservationOnlyInputRoles"].as_array().into_iter().flatten().filter_map(Value::as_str).collect::<BTreeSet<_>>();
  let mut out=Vec::new();for row in cases{
   let mut row=row.clone();let input=row["input"].as_object_mut().ok_or("E_TYPE: original external trace input")?;
@@ -402,7 +402,7 @@ fn compose_protocol(plan:&Value,observed:&Value)->R<Value>{
  let roots=b["actualOriginalFitProtocolTraces"].as_array().into_iter().flatten().filter_map(|r|r["originalSourceRoot"].as_str()).collect::<BTreeSet<_>>();
  Ok(json!({"schema":"asterion.control.constructed-procedure/1","program":program,"programDigest":engineering::digest("control.engineering.source",&program)?,"constructedBy":"native-original-fitted-latent-protocol-state-synthesis","trainingRoots":roots,"actualInferredLatentStateSourceModel":model,"actualInferredLatentStateModelDigest":observed["candidate"]["modelDigest"],"observedTraceAlignmentDigest":plan["digest"],"actualDerivedExternalContextRoles":context_roles,"originalObservationOnlyRolesExcluded":b["excludedObservationOnlyInputRoles"],"wholeOriginalEventSequenceFitReplayPending":true,"independentQualification":false,"activationAuthorized":false,"generalEngineeringQualified":false}))
 }
-pub(super) fn start(grammar:&Value,plan:&Value,mapping:&Value)->R<Value>{
+pub fn start(grammar:&Value,plan:&Value,mapping:&Value)->R<Value>{
  let b=unseal(plan)?;let grammar=transition_grammar(grammar,plan,mapping)?;
  let rows=&b["actualOriginalFitTransitionCases"];
  let (phase,child)=if let Some(cursor)=delta::start(&grammar,rows,mapping)?{("delta-transition",cursor)}else{
@@ -411,7 +411,7 @@ pub(super) fn start(grammar:&Value,plan:&Value,mapping:&Value)->R<Value>{
  };
  Ok(seal(&json!({"schema":"asterion.control.original-state-transition-search/1","planDigest":plan["digest"],"grammar":grammar,"phase":phase,"child":child})))
 }
-pub(super) fn resume(cursor:&Value,plan:&Value,grant:&Value,cancel:&AtomicBool)->R<Value>{
+pub fn resume(cursor:&Value,plan:&Value,grant:&Value,cancel:&AtomicBool)->R<Value>{
  let mut v=unseal(cursor)?;let b=unseal(plan)?;
  if v["schema"]!="asterion.control.original-state-transition-search/1"||v["planDigest"]!=plan["digest"]{return Err("E_SCOPE: original observed transition alignment changed".into());}
  let rows=&b["actualOriginalFitTransitionCases"];

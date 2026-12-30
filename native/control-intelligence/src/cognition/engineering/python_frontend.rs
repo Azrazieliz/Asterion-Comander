@@ -1148,6 +1148,7 @@ impl<'a> Compiler<'a> {
                 Ok(if parts.is_empty(){constant(json!(""))}else{json!({"op":"concat","args":parts})})
             }
             "List" | "Tuple" => {let elements=node["elts"].as_array().ok_or("E_SYNTAX: sequence literal")?;let value=if elements.iter().any(|e|kind(e)=="Starred"){let mut parts=vec![];for element in elements{if kind(element)=="Starred"{let value=self.expression(&element["value"],scope,depth+1)?;parts.push(self.finite_iterable(value,false));}else{parts.push(json!({"op":"array","items":[self.expression(element,scope,depth+1)?]}));}}json!({"op":"concat","args":parts})}else{json!({"op":"array","items":elements.iter().map(|v|self.expression(v,scope,depth+1)).collect::<Result<Vec<_>,_>>()?})};Ok(if kind(node)=="List"{self.source_new(value)}else{value})},
+            "Set"=>{if !self.mutable_source_values{return Err("E_SCOPE: source set requires the execution-local typed container representation".into());}let elements=node["elts"].as_array().ok_or("E_SYNTAX: source set literal")?;let mut parts=vec![];for element in elements{if kind(element)=="Starred"{let v=self.expression(&element["value"],scope,depth+1)?;parts.push(self.finite_iterable(v,true));}else{parts.push(json!({"op":"array","items":[self.expression(element,scope,depth+1)?]}));}}Ok(self.source_set(if parts.is_empty(){constant(json!([]))}else{json!({"op":"concat","args":parts})}))}
             "Dict" => {
                 if self.mutable_source_values{return self.source_dictionary(node,scope,depth+1);}
                 let keys = node["keys"].as_array().ok_or("E_SYNTAX: dictionary keys")?;
@@ -1254,7 +1255,7 @@ impl<'a> Compiler<'a> {
                 }
                 let v = self.expression(&node["value"], scope, depth + 1)?;
                 let key = self.expression(&node["slice"], scope, depth + 1)?;
-                if self.mutable_source_values{return Ok(source_value("index",vec![self.source_read(v),key]));}
+                if self.mutable_source_values{return Ok(self.source_index(v,key));}
                 if self.precise_source_values{return Ok(source_value("index",vec![v,key]));}
                 let (a, av) = self.expression_once(v);
                 let (b, bv) = self.expression_once(key);
@@ -1280,6 +1281,7 @@ impl<'a> Compiler<'a> {
                 ))
             }
             "ListComp"|"DictComp"|"GeneratorExp" if python_async_comprehensions::required(node)||kind(node)=="GeneratorExp"=>self.runtime_async_comprehension(node,scope,depth+1),
+            "SetComp"=>{if !self.mutable_source_values{return Err("E_SCOPE: source set comprehension requires the execution-local typed container representation".into());}let value=self.comprehension(node,scope,depth+1)?;Ok(self.source_set(value))},
             "ListComp" | "DictComp" => {let value=self.comprehension(node,scope,depth+1)?;Ok(if kind(node)=="ListComp"{self.source_new(value)}else{value})},
             "Attribute" if matches!(node["attr"].as_str(),Some("args"|"__class__"|"value"))=>{
                 let value=self.expression(&node["value"],scope,depth+1)?;let (binding,v)=self.expression_once(value);
@@ -1361,7 +1363,7 @@ impl<'a> Compiler<'a> {
             // operand can be represented as a native value-membership fold.
             // Set iteration, ordering, identity and mutable set values are
             // deliberately not approximated by a JSON array.
-            let literal_set=kind(node)=="Set";
+            let literal_set=kind(node)=="Set"&&!self.mutable_source_values;
             let right=if literal_set{
                 if ops.len()!=1||!matches!(kind(op),"In"|"NotIn"){return Err("E_UNSUPPORTED: Python set has no escaping JSON value representation".into());}
                 let elements=node["elts"].as_array().ok_or("E_SYNTAX: literal set elements")?;
@@ -1512,6 +1514,7 @@ impl<'a> Compiler<'a> {
                     "list"=>types.push(self.source_type_is(value.clone(),if self.mutable_source_values{"list"}else{"array"})),
                     "dict"=>types.push(self.source_type_is(value.clone(),if self.mutable_source_values{"dict"}else{"object"})),
                     "tuple" if self.mutable_source_values=>types.push(self.source_type_is(value.clone(),"tuple")),
+                    "set" if self.mutable_source_values=>types.push(self.source_type_is(value.clone(),"set")),
                     "float"=>types.push(json!({"op":"and","items":[is_type(value.clone(),"number"),{"op":"not","value":is_type(value.clone(),"integer")}]})),
                     // Tuple identity is projected into arrays; do not make
                     // a false distinction from the original list class.
@@ -1537,7 +1540,9 @@ impl<'a> Compiler<'a> {
         if eager{self.eager_iterators-=1;}
         let mut values=values?;
         match (id.as_str(), values.len()) {
-            ("len", 1) if self.mutable_source_values=>Ok(source_value("length",vec![self.source_read(values.remove(0))])),
+            ("len", 1) if self.mutable_source_values=>Ok(self.source_length(values.remove(0))),
+            ("set",0) if self.mutable_source_values=>Ok(self.source_set(constant(json!([])))),
+            ("set",1) if self.mutable_source_values=>Ok(self.source_set(values.remove(0))),
             ("len", 1) => if self.precise_source_values{Ok(source_value("length",values))}else{Ok(json!({"op":"length","value":values.remove(0)}))},
             ("list",0) if self.mutable_source_values=>Ok(self.source_new(constant(json!([])))),
             ("list" | "tuple", 0) => Ok(constant(json!([]))),
@@ -1819,7 +1824,8 @@ pub(crate) fn import(request: &Value) -> Result<Value, String> {
     let params = signature.parameters();
     let intrinsics = compiler_intrinsics(source, &definitions)?;
     let module_state=request["sourceModuleBindings"].as_array().is_some_and(|a|!a.is_empty())||request["sourceModuleInitialization"].as_array().is_some_and(|events|events.iter().any(|e|e["kind"]=="statement"));
-    let mutable_source_values=request["nativeSourceResourceOverlay"]!=true&&(module_state||intrinsics.is_empty()&&definitions.values().any(python_mutable_values::requires_mutable_source));
+    let typed_sets=definitions.values().any(python_mutable_values::requires_set_values);
+    let mutable_source_values=request["nativeSourceResourceOverlay"]!=true&&(typed_sets||module_state||intrinsics.is_empty()&&definitions.values().any(python_mutable_values::requires_mutable_source));
     let mut compiler = Compiler {
         definitions: &definitions,
         functions: BTreeMap::new(),

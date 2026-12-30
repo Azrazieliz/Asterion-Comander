@@ -6,7 +6,7 @@ use crate::cognition::experience_kernel::{self, executable_scope_learning};
 use serde_json::{json,Value};use std::collections::{BTreeMap,BTreeSet};
 fn pin(v:&Value)->String{sha(&v.to_string())}
 fn pins(v:&Value)->BTreeSet<String>{v.as_array().into_iter().flatten().filter_map(Value::as_str).filter(|p|hex(p)).map(str::to_owned).collect()}
-pub(super) struct ScopeCatalog{models:Value,pub digests:BTreeSet<String>,feature_cache:BTreeMap<String,BTreeSet<String>>,feature_bytes:u64}
+pub struct ScopeCatalog{models:Value,pub digests:BTreeSet<String>,feature_cache:BTreeMap<String,BTreeSet<String>>,feature_bytes:u64}
 /// Estimate traversal and cross-row role projection from the actual
 /// incoming structure before running it. Resource exhaustion leaves a
 /// scope prediction unknown; the ordinary exact planner still proceeds.
@@ -19,8 +19,8 @@ fn projection_work(input:&Value)->u64{
  }}work
 }
 impl ScopeCatalog{
- pub(super) fn empty()->Self{Self{models:json!([]),digests:BTreeSet::new(),feature_cache:BTreeMap::new(),feature_bytes:0}}
- pub(super) fn from(q:&Value,observed:&[Evidence])->Self{
+ pub fn empty()->Self{Self{models:json!([]),digests:BTreeSet::new(),feature_cache:BTreeMap::new(),feature_bytes:0}}
+ pub fn from(q:&Value,observed:&[Evidence])->Self{
   let protected=observed.iter().flat_map(|e|std::iter::once(e.sha.clone()).chain(e.upstream.iter().cloned())).chain(q["sourceObservations"].as_array().into_iter().flatten().flat_map(|r|r["sourceSha256"].as_str().map(str::to_owned).into_iter().chain(pins(&r["originalIndependentWitnessSha256s"])))).collect::<BTreeSet<_>>();
   let empty=Self::empty();
   if q["actualHostNativeCaseCoverageTransportComplete"]==false{return empty;}
@@ -51,7 +51,7 @@ impl ScopeCatalog{
  /// An ordinary source binding is eligible only when every required
  /// executable input has its actual value, and no upstream computation
  /// still has to produce it. A learned model cannot predict missing input.
- pub(super) fn evaluate(&mut self,q:&Value,cap:&Capability,p:&Plan,ix:usize,port:&Port,work:&mut u64,memory:u64)->Value{
+ pub fn evaluate(&mut self,q:&Value,cap:&Capability,p:&Plan,ix:usize,port:&Port,work:&mut u64,memory:u64)->Value{
   if self.digests.is_empty(){return Value::Null;}
   let Some(node)=p.nodes.get(&ix)else{return Value::Null;};if p.missing.iter().any(|m|m["node"]==node["id"]){return Value::Null;}let skill=&q["skills"][&cap.id];if skill["digest"]!=cap.digest{return Value::Null;}
   let Some([stage])=skill["body"]["stages"].as_array().map(Vec::as_slice)else{return Value::Null;};
@@ -91,7 +91,7 @@ fn stage_path(path:&str,stage:&str)->Option<String>{
 /// pure algorithmic obligation. Different source bindings, goals, open
 /// inputs, unqualified alternate scope, or semantic ambiguity may not be
 /// resolved by learned applicability. The whole draft is still reviewed.
-pub(super) fn distinct_equivalent_strategy(best:&Value,others:&[&Value])->bool{
+pub fn distinct_equivalent_strategy(best:&Value,others:&[&Value])->bool{
  let Some(identity)=best["actualSamePureAlgorithmObjectiveAndBindingIdentity"].as_str().filter(|p|hex(p))else{return false;};
  best["actualIndependentlyLearnedApplicableOnCurrentBoundSource"]==true&&!others.is_empty()&&others.iter().all(|other|other["actualSamePureAlgorithmObjectiveAndBindingIdentity"]==identity&&other["actualIndependentlyLearnedApplicableOnCurrentBoundSource"]==false)
 }

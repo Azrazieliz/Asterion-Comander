@@ -17,7 +17,7 @@ enum Layout{Leaf(usize),Array(Vec<Layout>),Record(BTreeMap<String,Layout>)}
 struct RelationLayout{predicate:String,arguments:Vec<Layout>}
 fn variable(v:&Value)->bool{v.as_object().is_some_and(|o|o.len()==1&&o.get("var").is_some_and(Value::is_string))}
 fn packed(v:&Value)->bool{!variable(v)&&match v{Value::Array(a)=>!a.is_empty(),Value::Object(o)=>!o.is_empty(),_=>false}}
-pub(super) fn relevant(rule:&Rule,facts:&[Atom],target:&Atom)->bool{
+pub fn relevant(rule:&Rule,facts:&[Atom],target:&Atom)->bool{
  std::iter::once(&rule.conclusion).chain(rule.premises.iter()).chain(facts).chain(std::iter::once(target)).any(|a|a.arguments.iter().any(packed))
 }
 fn flatten(v:&Value,slots:&mut Vec<Value>,depth:u8)->R<Layout>{
@@ -49,11 +49,11 @@ fn restore_atom(a:&Atom,layouts:&BTreeMap<String,RelationLayout>)->R<Atom>{
 fn restore_rule(rule:&Rule,layouts:&BTreeMap<String,RelationLayout>)->R<Rule>{
  Ok(Rule{conclusion:restore_atom(&rule.conclusion,layouts)?,premises:rule.premises.iter().map(|a|restore_atom(a,layouts)).collect::<R<Vec<_>>>()?,..rule.clone()})
 }
-pub(super) struct Bridge{pub rule:Rule,pub facts:Vec<Atom>,pub target:Atom,source_layouts:BTreeMap<String,RelationLayout>,current_layouts:BTreeMap<String,RelationLayout>,original_input:String,basis:String}
+pub struct Bridge{pub rule:Rule,pub facts:Vec<Atom>,pub target:Atom,source_layouts:BTreeMap<String,RelationLayout>,current_layouts:BTreeMap<String,RelationLayout>,original_input:String,basis:String}
 impl Bridge{
- pub(super) fn basis(&self)->&str{&self.basis}
- pub(super) fn resident_bytes(&self)->R<u64>{Ok((serde_json::to_vec(&json!([self.rule,self.facts,self.target,self.source_layouts,self.current_layouts])).map_err(|e|e.to_string())?.len()as u64).saturating_mul(4))}
- pub(super) fn restore_candidates(&self,rows:&[Value])->R<Vec<Value>>{
+ pub fn basis(&self)->&str{&self.basis}
+ pub fn resident_bytes(&self)->R<u64>{Ok((serde_json::to_vec(&json!([self.rule,self.facts,self.target,self.source_layouts,self.current_layouts])).map_err(|e|e.to_string())?.len()as u64).saturating_mul(4))}
+ pub fn restore_candidates(&self,rows:&[Value])->R<Vec<Value>>{
   let mut out=vec![];
   for row in rows{
    let abstract_flat:Rule=serde_json::from_value(row["candidateRule"].clone()).map_err(|e|e.to_string())?;let executable_flat:Rule=serde_json::from_value(row["actualCurrentExecutableCandidateRule"].clone()).map_err(|e|e.to_string())?;
@@ -67,7 +67,7 @@ impl Bridge{
   Ok(out)
  }
 }
-pub(super) fn prepare(rule:&Rule,facts:&[Atom],target:&Atom)->R<Option<Bridge>>{
+pub fn prepare(rule:&Rule,facts:&[Atom],target:&Atom)->R<Option<Bridge>>{
  if !relevant(rule,facts,target){return Ok(None);}
  let mut source_layouts=BTreeMap::new();let mut prior_identity=BTreeMap::<(String,usize),String>::new();
  let mut normalize_prior=|a:&Atom|->R<Option<Atom>>{

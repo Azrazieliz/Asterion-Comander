@@ -177,7 +177,7 @@ fn pair_batch(source:&Value,target:&Value)->R<Batch>{
 /// Only an originally required outer collection contract can accept an
 /// opaque collection shape; missing element evidence cannot satisfy a known
 /// subtype, and ordinary exact native skill compatibility remains intact.
-pub(super) fn structural_contract_only(source:&Value,target:&Value)->bool{
+pub fn structural_contract_only(source:&Value,target:&Value)->bool{
  if source["kind"]=="unobserved"||target["kind"]=="unobserved"||source["optional"]==true&&target["optional"]!=true||source["nullable"]==true&&target["nullable"]!=true{return false;}
  match target["kind"].as_str(){
   Some("array") if source["kind"]=="array"&&unknown(&target["item"])=>true,
@@ -199,7 +199,7 @@ fn add_batch(grammar:&mut Value,b:Batch,root:&Inventory,memory:u64,pins:&mut BTr
  grammar["productions"].as_array_mut().ok_or("E_TYPE: actual source grammar productions")?.extend(rows);pins.extend(pending);
  *extent=extent.saturating_add(additional);Ok(Ok(count))
 }
-pub(super) fn advance(grammar:&Value,mapping:&Value,fit:&Value,checkpoint:&Value,grant:&Value,c:&AtomicBool)->R<Value>{
+pub fn advance(grammar:&Value,mapping:&Value,fit:&Value,checkpoint:&Value,grant:&Value,c:&AtomicBool)->R<Value>{
  stop(c)?;let root=inventory(mapping,fit,c)?;let fit_digest=hash(fit);
  let mut v=if checkpoint.is_null(){json!({"schema":SCHEMA,"originalFitDigest":fit_digest,"originalSourceRepresentationDigest":root.root_pin,"grammarDigest":hash(grammar),"phase":"ports","at":0,"other":0,"actualAddedProductions":0})}else{checkpoint.clone()};
  if v["schema"]!=SCHEMA||v["originalFitDigest"]!=fit_digest||v["originalSourceRepresentationDigest"]!=root.root_pin||v["grammarDigest"]!=hash(grammar){return Err("E_REVISION: original source representation grammar scope changed".into());}

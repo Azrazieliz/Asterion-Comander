@@ -37,7 +37,7 @@ fn modified_output(subject:&Value,peer:&Value,path:&str,shape:&Value)->Option<Va
 }
 /// Exact completed stage result traces come from the already performed
 /// source-fit baseline computation. No new external action is authorized.
-pub(super) fn baseline_trace(actual:&Value,row:&Value,terminal:&Value)->R<Value>{
+pub fn baseline_trace(actual:&Value,row:&Value,terminal:&Value)->R<Value>{
  let complete=actual["state"]=="completed";let results=if complete{actual["results"].clone()}else{Value::Null};
  let observed=if complete{terminal_value(&results,terminal)?}else{Value::Null};
  let receipts=if complete{&actual["stageReceipts"]}else{&actual["completedStageReceipts"]};
@@ -54,7 +54,7 @@ fn program(baseline:&Value,stage:&str,ports:&Value,field:&str)->R<Value>{
 /// Build a deterministic, nonredundant intervention frontier from exact
 /// original typed links and actual produced fit values. Peer output is
 /// varied only when it conforms to the unchanged stage contract.
-pub(super) fn start(baseline:&Value,cases:&[Value],traces:&Value,fit_support:&[Value],ports:&Value,targets:&[String],memory:u64,c:&AtomicBool)->R<Value>{
+pub fn start(baseline:&Value,cases:&[Value],traces:&Value,fit_support:&[Value],ports:&Value,targets:&[String],memory:u64,c:&AtomicBool)->R<Value>{
  let traces=traces.as_array().filter(|a|a.len()==cases.len()).ok_or("E_INTEGRITY: original native fit trace inventory")?;
  let stages=baseline["body"]["stages"].as_array().ok_or("E_INTEGRITY: original native stages")?;
  let links=baseline["body"]["links"].as_array().ok_or("E_INTEGRITY: original native dataflow links")?;
@@ -96,7 +96,7 @@ fn observe_intervention(b:&Value,subject:&Value,actual:&Value,expected:&Value,po
 }
 /// Renew a private actual native intervention one normal VM quantum at a
 /// time. Preserve both corrective and contrary sensitivity measurements.
-pub(super) fn advance(baseline:&Value,cases:&[Value],traces:&Value,ports:&Value,state:&Value,grant:&Value,c:&AtomicBool)->R<Value>{
+pub fn advance(baseline:&Value,cases:&[Value],traces:&Value,ports:&Value,state:&Value,grant:&Value,c:&AtomicBool)->R<Value>{
  let mut state=state.clone();let traces=traces.as_array().ok_or("E_INTEGRITY: exact current baseline traces")?;
  if state["schema"]!="asterion.control.current-native-workflow-causal-diagnosis/1"||state["actualOriginalFitBaselineTraceDigest"]!=hash(&json!(traces)){return Err("E_INTEGRITY: original causal diagnosis fit trace changed".into());}
  let at=state["next"].as_u64().unwrap_or(0)as usize;let Some(b)=state["frontier"].as_array().and_then(|a|a.get(at)).cloned()else{return Ok(json!({"state":"completed","checkpoint":state}));};stop(c)?;
@@ -137,7 +137,7 @@ fn collisions(baseline:&Value,targets:&[String],cases:&[Value],traces:&Value,fit
  }
  out
 }
-pub(super) fn summarize(state:&Value,targets:&[String],baseline:&Value,cases:&[Value],traces:&Value,fit:&[Value],held:&BTreeSet<String>,priors:&Value)->(Vec<String>,Value){
+pub fn summarize(state:&Value,targets:&[String],baseline:&Value,cases:&[Value],traces:&Value,fit:&[Value],held:&BTreeSet<String>,priors:&Value)->(Vec<String>,Value){
  let comparisons=state["actualInterventionComparisons"].as_array().map(Vec::as_slice).unwrap_or(&[]);let mut rank=BTreeMap::<String,(usize,usize,usize,usize)>::new();let mut profiles=BTreeMap::<String,Value>::new();
  for row in comparisons{let b=&row["actualOriginalCausalIntervention"];let Some(stage)=b["actualOriginalIntervenedStage"].as_str()else{continue;};let(fixed,regressed,changed)=measure(row);let r=rank.entry(stage.into()).or_default();r.0+=usize::from(fixed>0&&regressed==0&&b["actualOriginalIndependentFitSourcePair"]==true);r.1+=usize::from(fixed>0&&regressed==0);r.2+=usize::from(changed>0||row["actualOriginallyBlockedWholeGraphBypass"]==true);r.3+=usize::from(regressed>0);
   let shape=&b["actualAnonymousCausalRoleShape"];let id=hash(shape);let p=profiles.entry(id).or_insert_with(||json!({"actualAnonymousCausalRoleShape":shape,"actualOriginalCausalComparisonDigests":[],"actualCorrectiveInterventionCount":0,"actualRegressiveInterventionCount":0,"actualInfluentialInterventionCount":0,"actualIndependentSourceCorrectiveInterventionCount":0}));p["actualOriginalCausalComparisonDigests"].as_array_mut().unwrap().push(json!(hash(row)));

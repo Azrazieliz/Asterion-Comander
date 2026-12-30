@@ -173,7 +173,7 @@ fn ordered(p:&Path,actions:&[Candidate],needs:&[Need],goal:&Value)->Vec<Value>{
  }
  batches
 }
-pub(super) fn strategies(goal:&Value,research:&Value,actions:&[Value],work:&[Value],c:&AtomicBool)->R<Value>{
+pub fn strategies(goal:&Value,research:&Value,actions:&[Value],work:&[Value],c:&AtomicBool)->R<Value>{
  let needs=add_needs(goal,research,actions);let candidates=candidates(actions,&needs);
  let paths=search(&needs,&candidates,c)?;
  let mut plans=Vec::new();

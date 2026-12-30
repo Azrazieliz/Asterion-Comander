@@ -28,7 +28,7 @@ fn lexical_phrase_candidate(meaning:&str,common:&BTreeMap<String,Value>,memory:u
  hypotheses.sort_by(|a,b|b.0.cmp(&a.0));let Some((rank,path,evidence))=hypotheses.first()else{return Ok(None);};if hypotheses.get(1).is_some_and(|p|p.0==*rank){return Ok(None);}
  Ok(Some(json!({"path":path,"originalMeaning":meaning,"typedCandidateCount":common.len(),"nativeSemanticEvidence":evidence,"independentSemanticEquivalenceEstablished":false,"inputValueFromActualObservationOnly":true})))
 }
-pub(super) fn select(meaning:&str,common:&BTreeMap<String,Value>,memory:u64,cancel:&AtomicBool)->Result<Option<Value>,String>{
+pub fn select(meaning:&str,common:&BTreeMap<String,Value>,memory:u64,cancel:&AtomicBool)->Result<Option<Value>,String>{
  if common.is_empty()||meaning.trim().is_empty(){return Ok(None);}
  let mut candidates=Vec::new();let mut paths=BTreeMap::new();for(path,shape)in common{stop(cancel)?;let segments=parts(path)?;let Some(name)=segments.last()else{continue;};let id=pin("control.hybrid.semantic-field-path",&json!({"path":path,"shape":shape}))?;let title=words(name);let description=segments.iter().map(|k|words(k)).collect::<Vec<_>>().join(" ");
   paths.insert(id.clone(),path);candidates.push(json!({"id":id,"title":title,"description":format!("Actual observed record field {description}. Its typed value is {}.",shape["kind"].as_str().or_else(||shape["type"].as_str()).unwrap_or("an observed value")),"sourceKind":"actual-common-typed-field","inputFields":["objective"],"argumentContracts":[{"name":"objective","role":"original-user-meaning"}],"pure":true,"publicationAuthorized":false}));}

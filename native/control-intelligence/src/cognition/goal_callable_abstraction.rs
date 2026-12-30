@@ -23,7 +23,7 @@ fn template(stage:&Value,role:&str,identity:&str)->R<Option<(Value,BTreeMap<Stri
 /// Freeze one productive callable proposal from each applicable original
 /// typed result role, independent of a particular new objective vocabulary.
 /// The grammar already supports composing a result with further operations.
-pub(super) fn proposals(q:&Value,corpus:&Value,mapping:&Value,grant:&Value,c:&AtomicBool)->R<Value>{
+pub fn proposals(q:&Value,corpus:&Value,mapping:&Value,grant:&Value,c:&AtomicBool)->R<Value>{
  let protected=super::mapping_tables(mapping,true).into_iter().flat_map(super::witness_pins).collect::<BTreeSet<_>>();
  let mut out=vec![];let mut bytes=grant["memoryBytes"].as_u64().unwrap_or(64<<20)/12;
  for(name,cap)in q["skills"].as_object().into_iter().flatten(){stop(c)?;if !inverse_lift::complete_forward_qualified(cap){continue;}
@@ -42,7 +42,7 @@ pub(super) fn proposals(q:&Value,corpus:&Value,mapping:&Value,grant:&Value,c:&At
  }
  Ok(json!(out))
 }
-pub(super) fn augment(grammar:&Value,rows:&Value)->R<Value>{
+pub fn augment(grammar:&Value,rows:&Value)->R<Value>{
  let mut out=grammar.clone();let mut new=vec![];
  for row in rows.as_array().into_iter().flatten(){
   if row["digest"]!=sha(&row["body"].to_string())||row["actualProductionDigest"]!=sha(&row["production"].to_string()){return Err("E_INTEGRITY: open source callable original grammar changed".into());}
@@ -66,7 +66,7 @@ fn calls(program:&Value,c:&AtomicBool)->R<BTreeSet<String>>{
 /// Freeze the selected exact source closures before any independent label.
 /// Dynamic runtime observation is required, even if a lexical inspection
 /// reports that the original entry is reachable.
-pub(super) fn selected(q:&Value,rows:&Value,candidate:&Value,c:&AtomicBool)->R<Option<Value>>{
+pub fn selected(q:&Value,rows:&Value,candidate:&Value,c:&AtomicBool)->R<Option<Value>>{
  let reachable=if rows.as_array().is_some_and(|a|!a.is_empty()){calls(&candidate["program"],c)?}else{BTreeSet::new()};let ids=used(candidate);let mut selected=vec![];let mut names=BTreeSet::new();
  for row in rows.as_array().into_iter().flatten(){stop(c)?;
   let name=row["actualExactOwnedEntryFunction"].as_str().ok_or("E_INTEGRITY: original native callable entry missing")?;
@@ -82,12 +82,12 @@ pub(super) fn selected(q:&Value,rows:&Value,candidate:&Value,c:&AtomicBool)->R<O
  }
  Ok(Some(seal(&json!({"actualFrozenCandidateProgramDigest":candidate["programDigest"],"actualSelectedOriginalCallables":selected,"actualObservedOwnedEntryFunctions":names,"actualIndependentOutcomeLabelsRead":false,"externalEffectsAuthorized":false}))))
 }
-pub(super) fn names(policy:&Value)->BTreeSet<String>{strings(&policy["body"]["actualObservedOwnedEntryFunctions"])}
+pub fn names(policy:&Value)->BTreeSet<String>{strings(&policy["body"]["actualObservedOwnedEntryFunctions"])}
 /// Extract actual per-case digest counts directly from native continuation
 /// receipts. Multiple invocations in one example do not become independent
 /// sources. A no-op branch or repeatedly observed historical input cannot
 /// masquerade as qualification of a new reusable call.
-pub(super) fn observe(policy:&Value,fit_receipt:&Value,assessment:&Value,candidate:&Value)->R<Value>{
+pub fn observe(policy:&Value,fit_receipt:&Value,assessment:&Value,candidate:&Value)->R<Value>{
  let b=&policy["body"];let names=names(policy);if names.is_empty(){return Ok(Value::Null);}
  if policy["digest"]!=sha(&b.to_string())||b["actualFrozenCandidateProgramDigest"]!=candidate["programDigest"]||assessment["programDigest"]!=candidate["programDigest"]{return Err("E_INTEGRITY: exact native call observation candidate changed".into());}
  fn aggregate<'a>(rows:impl Iterator<Item=&'a Value>,names:&BTreeSet<String>)->Option<(BTreeMap<String,BTreeSet<String>>,BTreeMap<String,BTreeSet<String>>)>{

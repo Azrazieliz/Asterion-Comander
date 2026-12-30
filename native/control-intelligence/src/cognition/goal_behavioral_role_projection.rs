@@ -22,7 +22,7 @@ fn original_manifest(cap:&Value)->Option<(&Value,&Value,bool)>{
  if let Some(h)=stage.get("actualHistoricalQualifiedBehavioralOperatorManifest"){let m=&h["body"]["originalQualifiedOperatorManifest"];if sealed(h)&&sealed(m)&&h["body"]["actualHistoricalQualificationOnly"]==true&&h["body"]["actualFreshDestinationQualificationEstablished"]==false{return Some((stage,m,true));}}
  None
 }
-pub(super) fn output_labels(cap:&Value)->Vec<String>{let Some((_,m,_))=original_manifest(cap)else{return vec![];};let basis=&m["body"]["actualOriginalSourceFamilyBasis"];["first","second"].iter().filter_map(|k|basis[*k]["originalOutputRole"].as_str().filter(|v|!v.is_empty()).map(str::to_owned)).collect::<BTreeSet<_>>().into_iter().collect()}
+pub fn output_labels(cap:&Value)->Vec<String>{let Some((_,m,_))=original_manifest(cap)else{return vec![];};let basis=&m["body"]["actualOriginalSourceFamilyBasis"];["first","second"].iter().filter_map(|k|basis[*k]["originalOutputRole"].as_str().filter(|v|!v.is_empty()).map(str::to_owned)).collect::<BTreeSet<_>>().into_iter().collect()}
 fn source_pins(cap:&Value,stage:&Value)->BTreeSet<String>{let mut all=pins(&cap["body"]["originalSourceContentPins"]);for r in stage["originalEvidenceSources"].as_array().into_iter().flatten(){all.extend(r["sourceSha256"].as_str().filter(|p|hex(p)).map(str::to_owned));all.extend(pins(&r["originalIndependentWitnessSha256s"]));}all}
 /// Older flat behavioral manifests did not retain the complete source
 /// family lineage in the operator record. Reopen its exact live donor
@@ -38,8 +38,8 @@ fn family_lineage(family:&Value,q:&Value,projected:bool)->Option<(BTreeSet<Strin
  let mut roots=stage["originalEvidenceSources"].as_array().into_iter().flatten().filter_map(|r|r["sourceId"].as_str()).map(str::to_owned).collect::<BTreeSet<_>>();roots.extend(stage["sourceRoot"].as_str().map(str::to_owned));roots.extend(body["body"]["creationSource"].as_str().map(str::to_owned));roots.extend(strings(&body["body"]["derivedSkillSources"]));
  if content.is_empty()||roots.is_empty()||support.is_empty()||support!=actual||!support.is_subset(&content){return None;}Some((content,roots))
 }
-pub(super) fn projected(proof:&Value)->bool{proof["body"]["schema"]=="asterion.control.current-contextual-behavioral-role-projection/1"}
-pub(super) fn adapters(cap:&Capability,q:&Value)->Vec<Adapter>{
+pub fn projected(proof:&Value)->bool{proof["body"]["schema"]=="asterion.control.current-contextual-behavioral-role-projection/1"}
+pub fn adapters(cap:&Capability,q:&Value)->Vec<Adapter>{
  let capsule=&q["skills"][&cap.id];if capsule["digest"]!=cap.digest{return vec![];}let Some((stage,m,historical))=original_manifest(capsule)else{return vec![];};
  let lease=q["actualCurrentRetainedProjectCapabilityPins"].as_array().or_else(||q["catalog"]["capsulePins"].as_array()).into_iter().flatten().find(|r|r["artifactDigest"]==cap.digest&&r["recordPin"].as_str().is_some_and(hex)&&r["originResultPin"].as_str().is_some_and(hex));
  // The native capsule is a pure executable. Historical project transfer
@@ -77,7 +77,7 @@ fn match_relative(roles:&[Mapping],relative:&[String],accept:impl Fn(usize,usize
  if options.iter().any(Vec::is_empty){return None;}let result=unique_assignment(&options,relative.len(),c)?;
  for(i,&j)in result.iter().enumerate(){for(k,&other)in result.iter().enumerate().skip(i+1){if prefix(&relative[j],&relative[other])||prefix(&relative[other],&relative[j])||common(&roles[i].foreign,&roles[k].foreign)!=common(&relative[j],&relative[other]){return None;}}}Some(result)
 }
-pub(super) fn source_bundles(adapters:&[Adapter],evidence:&[Evidence],c:&AtomicBool)->R<Vec<SourceBundle>>{
+pub fn source_bundles(adapters:&[Adapter],evidence:&[Evidence],c:&AtomicBool)->R<Vec<SourceBundle>>{
  let mut result=Vec::new();for adapter in adapters.iter().filter(|a|projected(&a.proof)){let Some(first)=adapter.roles.first()else{continue;};let mut anchors=BTreeSet::new();for e in evidence{if c.load(Ordering::Acquire){return Err("E_CANCELLED: current behavioral source role cut".into());}if !accepts(&e.value,&first.shape,0){continue;}if let Some((anchor,_))=cut(&e.path,depth(&first.foreign)){anchors.insert((e.source.clone(),e.scope.clone(),anchor.to_owned()));}}
   for(source,scope,anchor)in anchors{if c.load(Ordering::Acquire){return Err("E_CANCELLED: current behavioral source role correspondence".into());}let mut exact=BTreeSet::new();let fields=evidence.iter().filter_map(|e|{if e.source!=source||e.scope!=scope{return None;}let relative=e.path.strip_prefix(&anchor)?;if !path(relative)||!exact.insert((relative.to_owned(),e.sha.clone(),pin(&e.value))){return None;}Some((e,relative.to_owned()))}).collect::<Vec<_>>();let relative=fields.iter().map(|(_,p)|p.clone()).collect::<Vec<_>>();let Some(chosen)=match_relative(&adapter.roles,&relative,|i,j|accepts(&fields[j].0.value,&adapter.roles[i].shape,0),c)else{continue;};
    let mut bound=Vec::new();for(i,&j)in chosen.iter().enumerate(){let mut role=adapter.roles[i].clone();role.foreign=relative[j].clone();bound.push((role,(*fields[j].0).clone()));}
@@ -90,7 +90,7 @@ pub(super) fn source_bundles(adapters:&[Adapter],evidence:&[Evidence],c:&AtomicB
   }
  }if c.load(Ordering::Acquire){return Err("E_CANCELLED: current behavioral source role correspondence".into());}Ok(result)
 }
-pub(super) fn producer_bundles(adapters:&[Adapter],producer:&Capability,qualification:&Value,producer_content:&BTreeSet<String>,c:&AtomicBool)->R<Vec<ProducerBundle>>{
+pub fn producer_bundles(adapters:&[Adapter],producer:&Capability,qualification:&Value,producer_content:&BTreeSet<String>,c:&AtomicBool)->R<Vec<ProducerBundle>>{
  let mut result=Vec::new();for adapter in adapters.iter().filter(|a|projected(&a.proof)){let Some(first)=adapter.roles.first()else{continue;};let content=pins(&adapter.proof["body"]["actualBehavioralSourceRoleCorrespondence"]["body"]["actualHistoricalCarrierSourceContentPins"]);if content.is_empty()||!content.is_disjoint(producer_content){continue;}
   let anchors=producer.outputs.iter().filter(|p|compatible(&p.shape,&first.shape,0)).filter_map(|p|cut(&p.path,depth(&first.foreign)).map(|(anchor,_)|anchor.to_owned())).filter(|a|!a.is_empty()).collect::<BTreeSet<_>>();
   for anchor in anchors{if c.load(Ordering::Acquire){return Err("E_CANCELLED: structural native producer role correspondence".into());}let fields=producer.outputs.iter().filter_map(|p|{let relative=p.path.strip_prefix(&anchor)?;path(relative).then_some((p,relative.to_owned()))}).collect::<Vec<_>>();let relative=fields.iter().map(|(_,p)|p.clone()).collect::<Vec<_>>();let Some(chosen)=match_relative(&adapter.roles,&relative,|i,j|compatible(&fields[j].0.shape,&adapter.roles[i].shape,0),c)else{continue;};

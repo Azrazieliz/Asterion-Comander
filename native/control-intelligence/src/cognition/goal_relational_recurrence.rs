@@ -26,7 +26,7 @@ fn call(name:&str,facts:Value,query:Value)->Value{json!({"op":"call","name":name
 /// fixed head constants must be scalar. Consequently repeated rule
 /// execution cannot invent an unbounded nested constructor domain. The
 /// active-domain cardinality bound below is a proof, not a heuristic.
-pub(super) fn finite_recurrent_basis(rule:&semantic::Rule)->Option<Value>{
+pub fn finite_recurrent_basis(rule:&semantic::Rule)->Option<Value>{
  if semantic::validate_rule(rule).is_err(){return None;}
  let recurrent=rule.premises.iter().enumerate().filter(|(_,a)|a.index_key()==rule.conclusion.index_key()).map(|(i,_)|i).collect::<Vec<_>>();
  if recurrent.is_empty(){return None;}
@@ -40,7 +40,7 @@ pub(super) fn finite_recurrent_basis(rule:&semantic::Rule)->Option<Value>{
  // independent current fit/held outcomes can qualify that behavior.
  Some(json!({"schema":"asterion.control.source-finite-relational-recurrence-basis/1","actualOriginalSignedRecurrentPremisePositions":recurrent,"actualOriginalOutputArity":rule.conclusion.arguments.len(),"actualFixedScalarHeadConstantCount":constants,"actualEveryHeadVariableRangeRestrictedToWholePremiseArgument":true,"actualDynamicActiveDomainBoundDerivedFromSourceInput":true,"actualOwnedRuleTopologyDigest":hash(&json!([rule.premises,rule.conclusion])),"actualRecursiveBehaviorNotPreviouslyQualified":true,"externalEffectsAuthorized":false}))
 }
-pub(super) fn compile(rule:&semantic::Rule,enumerate:bool)->R<(Value,Value)>{
+pub fn compile(rule:&semantic::Rule,enumerate:bool)->R<(Value,Value)>{
  let basis=finite_recurrent_basis(rule).ok_or("E_SCOPE: original rule is not a finite source-grounded recurrent mechanism")?;
  let join=semantic::rule_program::compile_query_results(rule)?;let mut functions=BTreeMap::new();
  let(delta,derive)=engineering::link_pure_mechanism(&join,"source-relational-recurrence-derive")?;functions.extend(delta);

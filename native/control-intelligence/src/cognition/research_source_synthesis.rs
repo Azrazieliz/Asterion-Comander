@@ -11,7 +11,7 @@ fn key(a:&Value)->Result<String,String>{
 fn rootset(v:&Value)->BTreeSet<&str>{v["originalSupports"].as_array().into_iter().flatten().filter_map(|s|s["sourceRoot"].as_str()).collect()}
 fn words(s:&str)->Vec<String>{s.split(|c:char|!c.is_alphanumeric()).filter(|s|!s.is_empty()).map(str::to_lowercase).collect()}
 fn mentions(text:&[String],phrase:&str)->bool{let tokens=words(phrase);!tokens.is_empty()&&text.windows(tokens.len()).any(|s|s==tokens)}
-pub(super) fn reconcile(objective:&str,proof:&Value,claims:&[Value],sources:&[Value])->Result<Value,String>{
+pub fn reconcile(objective:&str,proof:&Value,claims:&[Value],sources:&[Value])->Result<Value,String>{
  let conclusions=proof["crossSourceDerivations"].as_array().ok_or("E_TYPE: validated conditional proof results")?;
  if !conclusions.is_empty()&&(proof["independentlyReplayed"]!=true||proof["sourceTruthIndependentlyEstablished"]!=false||proof["externalEffectsAuthorized"]!=false){return Err("E_EVIDENCE: independent conditional derivation required".into());}
  let source=sources.iter().map(|r|Ok((string(r,"sourceRoot")?,string(r,"url")?))).collect::<Result<BTreeMap<_,_>,String>>()?;let source_content=sources.iter().map(|r|Ok((string(r,"sourceRoot")?,string(r,"sourceSha256")?))).collect::<Result<BTreeMap<_,_>,String>>()?;
@@ -49,7 +49,7 @@ pub(super) fn reconcile(objective:&str,proof:&Value,claims:&[Value],sources:&[Va
 /// Exact legacy completed receipts retained only a presentation prefix. Reopen
 /// those receipts without silently rewriting them; newly computed comparisons
 /// must match the complete evidence profile including source content cohorts.
-pub(super) fn same_reopened_synthesis(retained:&Value,current:&Value)->bool{
+pub fn same_reopened_synthesis(retained:&Value,current:&Value)->bool{
  if retained==current{return true;}let mut previous=current.clone();if let Some(rows)=previous["findings"].as_array_mut(){for row in rows{if let Some(o)=row.as_object_mut(){o.remove("actualLogicalOriginalContentDependencyByPolarity");}}}if retained==&previous{return true;}let Some(rows)=retained["findings"].as_array()else{return false;};if rows.iter().any(|r|r.get("actualConditionalAlternativeSourceContentCohorts").is_some()||r.get("allAdmittedOriginalWitnessesRetained").is_some()){return false;}
  let mut legacy=current.clone();let Some(findings)=legacy["findings"].as_array_mut()else{return false;};for row in findings{if let Some(obj)=row.as_object_mut(){obj.remove("actualConditionalAlternativeSourceContentCohorts");obj.remove("actualLogicalOriginalContentDependencyByPolarity");obj.remove("allAdmittedOriginalWitnessesRetained");}if let Some(a)=row["actualConditionalProofs"].as_array_mut(){a.truncate(6);}if let Some(a)=row["actualDirectStatements"].as_array_mut(){a.truncate(12);}}retained==&legacy
 }

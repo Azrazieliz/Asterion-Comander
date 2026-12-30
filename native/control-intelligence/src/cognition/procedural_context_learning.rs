@@ -14,7 +14,7 @@ use serde_json::{json,Value};
 use std::collections::{BTreeMap,BTreeSet,VecDeque};
 use std::sync::atomic::{AtomicBool,Ordering};
 
-pub(in crate::cognition) const SCHEMA:&str="asterion.control.source-disjoint-procedural-context-law-planning-profile/1";
+pub const SCHEMA:&str="asterion.control.source-disjoint-procedural-context-law-planning-profile/1";
 type Features=BTreeMap<String,i64>;
 /// Work is measured in structural processing quanta, including source case
 /// admission and bitset comparisons. This is separate from target VM steps.
@@ -28,7 +28,7 @@ impl Meter<'_>{
         self.used=needed;true
     }
 }
-pub(in crate::cognition) struct LearnResult{
+pub struct LearnResult{
     pub models:Vec<Value>,pub next_mode:usize,pub complete:bool,pub work_used:u64,pub minimum_work:u64
 }
 fn hash(v:&Value)->String{asterion_store::persistence::hash(v.to_string().as_bytes())}
@@ -41,7 +41,7 @@ fn source_roots(v:&Value)->BTreeSet<String>{v.as_array().into_iter().flatten().f
 fn sealed(v:&Value)->bool{v["digest"].as_str()==Some(hash(&v["body"]).as_str())}
 fn size(n:usize)->i64{i64::try_from(n).unwrap_or(i64::MAX)}
 
-pub(in crate::cognition) fn anonymous_shape(v:&Value,depth:usize)->Option<Value>{
+pub fn anonymous_shape(v:&Value,depth:usize)->Option<Value>{
     if depth>12{return None;}
     let kind=v["kind"].as_str().or_else(||v["type"].as_str())?;
     let shape=if let Some(fields)=v["fields"].as_object().or_else(||v["properties"].as_object()){
@@ -51,7 +51,7 @@ pub(in crate::cognition) fn anonymous_shape(v:&Value,depth:usize)->Option<Value>
     else{json!({"kind":kind})};
     let mut result=shape;result["optional"]=json!(v["optional"]==true);result["nullable"]=json!(v["nullable"]==true);Some(result)
 }
-pub(in crate::cognition) fn signature(input:&Value,output:&Value)->Option<Value>{Some(json!({"input":anonymous_shape(input,0)?,"output":anonymous_shape(output,0)?}))}
+pub fn signature(input:&Value,output:&Value)->Option<Value>{Some(json!({"input":anonymous_shape(input,0)?,"output":anonymous_shape(output,0)?}))}
 
 #[derive(Default)]struct ShapeExtent{leaves:i64,required:i64,collections:i64,records:i64,nullable:i64,depth:i64}
 fn shape_extent(v:&Value)->Option<ShapeExtent>{
@@ -75,7 +75,7 @@ fn add_shape(f:&mut Features,prefix:&str,v:&Value){
 }
 /// Typed local producer-consumer relation can be evaluated during actual
 /// backward discovery, before a whole current closure is available.
-pub(in crate::cognition) fn edge_features(producer:&Value,consumer:&Value,from_shape:&Value,to_shape:&Value,same_mechanism:bool)->Features{
+pub fn edge_features(producer:&Value,consumer:&Value,from_shape:&Value,to_shape:&Value,same_mechanism:bool)->Features{
     let mut f=Features::new();
     add_shape(&mut f,"producer-input",&producer["input"]);add_shape(&mut f,"producer-output",&producer["output"]);
     add_shape(&mut f,"consumer-input",&consumer["input"]);add_shape(&mut f,"consumer-output",&consumer["output"]);
@@ -139,7 +139,7 @@ fn graph<'a>(nodes:&'a Value,topology:&Value)->Option<Graph<'a>>{
     Some(Graph{nodes:stages,edges,features})
 }
 /// Compact identity of the actually executed native stage, no source values.
-pub(in crate::cognition) fn native_execution_identity(receipt:&Value,capability:&str)->Value{
+pub fn native_execution_identity(receipt:&Value,capability:&str)->Value{
     if receipt["schema"]!="asterion.control.native-computation-skill-execution/1"||receipt["state"]!="completed"||receipt["executionEstablished"]!=true||receipt["externalEffectsAuthorized"]!=false||receipt["skillDigest"]!=capability{return Value::Null;}
     let Some(stages)=receipt["stageReceipts"].as_array().filter(|a|!a.is_empty())else{return Value::Null;};
     if stages.iter().any(|r|!["programDigest","inputDigest","outputDigest"].iter().all(|k|r[*k].as_str().is_some_and(hex))||!r["actualNativeExecutionReceipt"].is_object()){return Value::Null;}
@@ -348,7 +348,7 @@ fn split(cases:&[&Episode])->(Vec<usize>,Vec<usize>){
     let held=ordered.iter().enumerate().filter(|(i,_)|i%2!=0).flat_map(|(_,a)|a.iter().copied()).filter(|i|!fit_mechanisms.contains(cases[*i].mechanism.as_str())&&!fit_paths.contains(cases[*i].procedure.as_str())).collect();
     (fit,held)
 }
-pub(in crate::cognition) fn learn(history:&[Value],memory:&Value,current:&Value,skills:&Value,grant:u64,start_mode:usize,cancel:&AtomicBool)->LearnResult{
+pub fn learn(history:&[Value],memory:&Value,current:&Value,skills:&Value,grant:u64,start_mode:usize,cancel:&AtomicBool)->LearnResult{
     let mut meter=Meter{limit:grant,used:0,minimum:0,cancel};let mut models=Vec::new();let mut next_mode=start_mode.min(4);
     let Some(all)=episodes(history,memory,current,skills,&mut meter)else{return LearnResult{models,next_mode,complete:false,work_used:meter.used,minimum_work:meter.minimum};};
     let modes=[(Scope::Stage,EvidenceKind::ExecutionReliability),(Scope::Stage,EvidenceKind::IndependentBehavior),(Scope::Edge,EvidenceKind::ExecutionReliability),(Scope::Edge,EvidenceKind::IndependentBehavior)];
@@ -387,9 +387,9 @@ pub(in crate::cognition) fn learn(history:&[Value],memory:&Value,current:&Value,
 }
 #[derive(Clone)]struct Rule{condition:Clause,pass:bool}
 #[derive(Clone)]struct Model{scope:Scope,kind:EvidenceKind,rules:Vec<Rule>}
-#[derive(Clone,Default)]pub(in crate::cognition) struct Priors{models:Vec<Model>,pub digests:Vec<String>}
+#[derive(Clone,Default)]pub struct Priors{models:Vec<Model>,pub digests:Vec<String>}
 impl Priors{
-    pub(in crate::cognition) fn from_profiles(profiles:&Value,current:&Value)->Self{
+    pub fn from_profiles(profiles:&Value,current:&Value)->Self{
         let roots=source_roots(current);let current=source_pins(current);
         let mut priors=Self::default();for p in profiles.as_array().into_iter().flatten(){
             let b=&p["body"];if !sealed(p)||b["schema"]!=SCHEMA||b["actualNoHistoricalValuesRetained"]!=true||b["actualSourceAndMechanismDisjointQualificationEstablished"]!=true||b["actualObjectiveFulfillmentEstablished"]!=false||b["externalEffectsAuthorized"]!=false{continue;}
@@ -407,16 +407,16 @@ impl Priors{
             priors.models.push(Model{scope,kind,rules});priors.digests.push(p["digest"].as_str().unwrap_or("").into());
         }priors
     }
-    pub(in crate::cognition) fn is_empty(&self)->bool{self.models.is_empty()}
-    pub(in crate::cognition) fn has_edge_laws(&self)->bool{self.models.iter().any(|m|m.scope==Scope::Edge)}
+    pub fn is_empty(&self)->bool{self.models.is_empty()}
+    pub fn has_edge_laws(&self)->bool{self.models.iter().any(|m|m.scope==Scope::Edge)}
     fn score(&self,scope:Scope,f:&Features)->i64{
         let mut total=0;for kind in [EvidenceKind::ExecutionReliability,EvidenceKind::IndependentBehavior]{
             let directions=self.models.iter().filter(|m|m.scope==scope&&m.kind==kind).flat_map(|m|m.rules.iter()).filter(|r|fires(f,&r.condition)).map(|r|r.pass).collect::<BTreeSet<_>>();
             if directions.len()==1{let weight=if kind==EvidenceKind::IndependentBehavior{3}else{1};total+=if directions.contains(&true){weight}else{-weight};}
         }total
     }
-    pub(in crate::cognition) fn edge_score(&self,features:&Features)->i64{self.score(Scope::Edge,features)}
-    pub(in crate::cognition) fn graph_score(&self,nodes:&Value,topology:&Value)->i64{
+    pub fn edge_score(&self,features:&Features)->i64{self.score(Scope::Edge,features)}
+    pub fn graph_score(&self,nodes:&Value,topology:&Value)->i64{
         if self.models.is_empty(){return 0;}
         let Some(g)=graph(nodes,topology)else{return 0;};let stage=g.features.iter().map(|f|self.score(Scope::Stage,f)).sum::<i64>();let edges=g.edges.iter().map(|e|self.score(Scope::Edge,&e.features)).sum::<i64>();stage+edges
     }
@@ -428,7 +428,7 @@ impl Priors{
 /// must not evict the only counterexample to an otherwise useful procedure.
 /// Distinct actual program/input/output digests remain separate observations;
 /// neither historical values nor semantic success are manufactured.
-pub(in crate::cognition) fn consolidate_witnesses(history:Vec<Value>,capacity:usize)->Vec<Value>{
+pub fn consolidate_witnesses(history:Vec<Value>,capacity:usize)->Vec<Value>{
     struct Candidate{index:usize,witness:Value,coverage:BTreeMap<String,u64>}
     let mut distinct=BTreeMap::<String,Candidate>::new();
     for(index,witness)in history.into_iter().enumerate(){

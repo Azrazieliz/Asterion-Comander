@@ -14,7 +14,7 @@ fn source_pins(r:&Value)->BTreeSet<String>{r["sourceSha256"].as_str().into_iter(
 /// Reconstruct the frozen exact evaluator case inventory, not merely a
 /// reported status. An observed native error is distinct from a completed
 /// output comparison and cannot establish semantic behavioral dominance.
-pub(in crate::cognition) fn assessed_cases(assessment:&Value,observations:&Value,source_rows:&[Value],mapping:&Value,construction:&BTreeSet<String>)->R<Value>{
+pub fn assessed_cases(assessment:&Value,observations:&Value,source_rows:&[Value],mapping:&Value,construction:&BTreeSet<String>)->R<Value>{
  if assessment["state"]!="evaluated"||assessment["complete"]!=true||!assessment["passed"].is_boolean(){return Ok(Value::Null);}
  let cases=engineering::observations(observations,false)?;
  if engineering::digest("control.engineering.independent-cases",&json!(cases))?!=assessment["evidenceDigest"].as_str().unwrap_or(""){return Err("E_INTEGRITY: exact native independently assessed case inventory changed".into());}
@@ -44,7 +44,7 @@ pub(in crate::cognition) fn assessed_cases(assessment:&Value,observations:&Value
  let body=json!({"schema":"asterion.control.actual-independent-executable-case-study/1","actualOriginalFrozenAssessmentEvidenceDigest":assessment["evidenceDigest"],"actualNativeAssessmentDigest":assessment["resultDigest"],"actualEvaluatedProgramDigest":assessment["programDigest"],"actualIndependentCaseCount":rows.len(),"actualCompleteOutputComparisonCount":rows.iter().filter(|r|r["semanticBehaviorComparisonEstablished"]==true).count(),"actualFullOutcomePassed":assessment["passed"],"actualIndependentExecutableCaseComparisons":rows,"historicalValuesRetained":false,"externalEffectsAuthorized":false});
  Ok(json!({"digest":hash(&body),"body":body}))
 }
-pub(in crate::cognition) fn verified_pin(row:&Value,fit:&BTreeSet<String>,held:&BTreeSet<String>)->Option<(String,BTreeSet<String>,bool)>{
+pub fn verified_pin(row:&Value,fit:&BTreeSet<String>,held:&BTreeSet<String>)->Option<(String,BTreeSet<String>,bool)>{
  let case=&row["actualExactIndependentExecutableCase"];let b=&case["body"];let pin=case["digest"].as_str().filter(|p|hex(p))?;let source=&b["originalIndependentSource"];
  if pin!=hash(b)||b["schema"]!="asterion.control.exact-independent-executable-source-case/1"||b["historicalValuesRetained"]!=false||fit.is_empty()||held.is_empty()||!fit.is_disjoint(held)||
    !["actualOriginalCaseIdentity","actualExternalRoleContractDigest","actualSelectedOriginalInputDigest","actualObservedCompleteOutcomeDigest"].iter().all(|k|b[*k].as_str().is_some_and(hex))||

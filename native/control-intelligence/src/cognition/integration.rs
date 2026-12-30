@@ -20,7 +20,7 @@ fn catalog(c:&Value)->Result<&Vec<Value>,String>{
 /// Combine an actually observed worker registry with independently
 /// advertised, currently approved signer-bound connector actions. Legacy
 /// connectors expose only action and intent, so never invent their payload.
-pub(crate) fn compose_catalog(q:&Value)->Result<Value,String>{
+pub fn compose_catalog(q:&Value)->Result<Value,String>{
  let mut rows=vec![];let mut delegated=vec![];let mut worker_revision=Value::Null;
  if !q["worker"].is_null(){rows.extend(catalog(&q["worker"])?.clone());delegated=q["worker"]["delegated"].as_array().cloned().unwrap_or_default();worker_revision=q["worker"]["catalogRevision"].clone();}
  let mut ids=rows.iter().filter_map(|r|r["id"].as_str().map(str::to_owned)).collect::<BTreeSet<_>>();
@@ -99,7 +99,7 @@ fn specificity(rows:&[Value],text:&str,model:&control_language_structure::Struct
   out.insert(id,json!({"score":if total>0.{numerator/(total*1.5)}else{0.0},"distinctOriginalCatalogTerms":matching}));}
  out
 }
-pub(crate) fn execute(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
+pub fn execute(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
  let text=q["objective"].as_str().filter(|s|!s.trim().is_empty()).ok_or("E_TYPE: original integration objective")?;
  let c=&q["catalog"];let eligible=catalog(c)?.iter().filter(|r|r["ownerScopeReviewRequired"]!=true).cloned().collect::<Vec<_>>();let rows=eligible.as_slice();
  let descriptors=rows.iter().map(|r|json!({"id":r["id"],"title":r["title"],"description":r["description"],"sourceKind":"live-integration","inputFields":["objective"],"argumentContracts":[{"name":"objective","role":"original-user-objective"}],"pure":false,"publicationAuthorized":false})).collect::<Vec<_>>();
@@ -143,7 +143,7 @@ pub(crate) fn execute(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
 /// in the same native working knowledge used by conversation and Work.
 /// A field is evidence that a provider returned a value, never a claim
 /// that a crawled page is true or that a described operation is authorized.
-pub(crate) fn observe(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
+pub fn observe(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
  use super::semantic::{Atom,Epistemic,Fact,Interval,ReasonState};
  let receipt=&q["receipt"];let plan=&q["plan"];
  let source=q["sourceRoot"].as_str().filter(|v|!v.is_empty()).ok_or("E_SCOPE: original retained tool observation source")?;
@@ -220,7 +220,7 @@ fn observed_result_port(q:&Value,rows:&[Value],prior:&[String],field:&str,schema
 /// Every accepted input is typed; known repeated roles share one parameter,
 /// opaque or conflicting roles remain separate. The worker's exact version
 /// and approval registry, not the native proposal, controls execution.
-pub(crate) fn create_skill(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
+pub fn create_skill(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
  let original=q["objective"].as_str().filter(|v|!v.trim().is_empty()).ok_or("E_TYPE: original reusable skill objective")?;
  let c=&q["catalog"];let rows=catalog(c)?;
  let mut source_workflow_evidence=Value::Null;

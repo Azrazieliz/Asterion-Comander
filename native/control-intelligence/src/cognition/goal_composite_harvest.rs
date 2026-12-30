@@ -39,7 +39,7 @@ fn plan(cap:&Value,target:&str,mapping:&Value)->R<Option<Plan>>{
 fn projected(composite:&Value,bindings:&BTreeMap<String,String>)->R<Value>{
  let mut out=json!({});for(port,field)in bindings{let value=composite.pointer(port).ok_or("E_EVIDENCE: exact original harvest input role unavailable")?.clone();insert(&mut out,field,value)?;}Ok(out)
 }
-pub(super) fn prepare(cap:&Value,target:&str,mapping:&Value,grant:&Value,c:&AtomicBool)->R<Option<Value>>{
+pub fn prepare(cap:&Value,target:&str,mapping:&Value,grant:&Value,c:&AtomicBool)->R<Option<Value>>{
  let Some(plan)=plan(cap,target,mapping)?else{return Ok(None);};
  let original=&cap["body"];let stages=original["stages"].as_array().unwrap();
  let mut support=Vec::new();let mut inherited=BTreeSet::new();
@@ -69,7 +69,7 @@ pub(super) fn prepare(cap:&Value,target:&str,mapping:&Value,grant:&Value,c:&Atom
  let known=capsule["body"]["stages"][0]["sourceExamples"].as_array().into_iter().flatten().map(|r|sha(&r["input"].to_string())).collect::<BTreeSet<_>>();
  Ok(Some(json!({"schema":"asterion.control.frozen-terminal-harvest/1","actualOriginalComposedCapsuleDigest":cap["digest"],"actualOriginalTargetPath":target,"actualOriginalMappingDigest":mapping["mappingDigest"],"actualHarvestPlanIdentity":plan.identity,"actualRequiredOriginalStageIds":plan.stages,"actualOriginalStagePortToSemanticInputRole":plan.bindings,"actualSelectedOriginalOutputRole":plan.selected_source_role,"actualPredictionReplayConstructionInputPins":known,"capsule":capsule,"actualIndependentCases":[],"currentChild":null,"actualPreviousWholeReceipt":null,"failed":false,"independentOutcomeValuesConsultedDuringConstruction":false,"externalEffectsAuthorized":false})))
 }
-pub(super) fn validate(state:&Value,cap:&Value,target:&str,mapping:&Value)->R<()>{
+pub fn validate(state:&Value,cap:&Value,target:&str,mapping:&Value)->R<()>{
  if state.is_null(){return Ok(());}
  let Some(plan)=plan(cap,target,mapping)?else{return Err("E_INTEGRITY: frozen terminal harvest source plan unavailable".into());};let capsule=&state["capsule"];native_skill::validate_capsule(capsule)?;
  if state["schema"]!="asterion.control.frozen-terminal-harvest/1"||state["actualOriginalComposedCapsuleDigest"]!=cap["digest"]||state["actualOriginalTargetPath"]!=target||state["actualOriginalMappingDigest"]!=mapping["mappingDigest"]||state["actualHarvestPlanIdentity"]!=plan.identity||state["actualOriginalStagePortToSemanticInputRole"]!=json!(plan.bindings)||state["actualRequiredOriginalStageIds"]!=json!(plan.stages)||capsule["body"]["stages"].as_array().is_none_or(|a|a.len()!=1||a[0]["program"]!=plan.program){return Err("E_INTEGRITY: frozen original terminal harvest changed".into());}
@@ -79,7 +79,7 @@ pub(super) fn validate(state:&Value,cap:&Value,target:&str,mapping:&Value)->R<()
 }
 /// Independently execute the harvested source-owned program on the exact
 /// original case already being compared against the whole incumbent graph.
-pub(super) fn advance(state:&mut Value,row:&Value,whole:&Value,grant:&Value,c:&AtomicBool)->R<bool>{
+pub fn advance(state:&mut Value,row:&Value,whole:&Value,grant:&Value,c:&AtomicBool)->R<bool>{
  if state.is_null()||state["failed"]==true{return Ok(true);}
  let bindings:BTreeMap<String,String>=serde_json::from_value(state["actualOriginalStagePortToSemanticInputRole"].clone()).map_err(|_|"E_INTEGRITY: frozen harvest role binding")?;
  let input=projected(&row["input"],&bindings)?;let digest=sha(&input.to_string());
@@ -97,7 +97,7 @@ pub(super) fn advance(state:&mut Value,row:&Value,whole:&Value,grant:&Value,c:&A
  state["actualIndependentCases"].as_array_mut().ok_or("E_INTEGRITY: harvest current assessment cases")?.push(json!({"actualOriginalIndependentInputSha256":row["inputPin"],"actualProjectedSemanticInputSha256":digest,"expectedOutcomeSha256":whole["expectedOutcomeSha256"],"actualIncumbentOutputSha256":whole["actualOutputSha256"],"actualHarvestedOutputSha256":actual_pin,"matchedIndependentOriginalOutcome":passed,"actualIncumbentNativeSteps":whole["actualNativeSteps"],"actualHarvestedNativeSteps":actual["totalSteps"],"actualExecutionReceipts":actual["stageReceipts"]}));
  if !passed{state["failed"]=json!(true);}Ok(true)
 }
-pub(super) fn qualify(state:&Value,original:&Value,mapping:&Value,cases:usize)->R<Option<Value>>{
+pub fn qualify(state:&Value,original:&Value,mapping:&Value,cases:usize)->R<Option<Value>>{
  if state.is_null()||state["failed"]!=false{return Ok(None);}
  let rows=state["actualIndependentCases"].as_array().ok_or("E_INTEGRITY: terminal harvest comparison outcomes")?;
  if rows.len()!=cases||rows.len()<2||rows.iter().any(|r|r["matchedIndependentOriginalOutcome"]!=true)||rows.iter().filter_map(|r|r["actualProjectedSemanticInputSha256"].as_str()).collect::<BTreeSet<_>>().len()<2{return Ok(None);}
@@ -117,7 +117,7 @@ pub(super) fn qualify(state:&Value,original:&Value,mapping:&Value,cases:usize)->
 /// Rebind the actual compiled original goal's external inputs, never the
 /// independent assessment's expected values. Verify that every original
 /// stage is the same source-owned computation before projecting the cut.
-pub(super) fn current_original_input(harvested:&Value,definition:&Value)->R<Option<Value>>{
+pub fn current_original_input(harvested:&Value,definition:&Value)->R<Option<Value>>{
  let predecessor=&harvested["actualOriginalWholeGraphRecoverablePredecessor"];native_skill::validate_capsule(predecessor)?;
  let nodes=definition["body"]["nodes"].as_array().ok_or("E_INTEGRITY: actual original closed workflow nodes")?;
  let old=predecessor["body"]["stages"].as_array().ok_or("E_INTEGRITY: harvested predecessor stage graph")?;

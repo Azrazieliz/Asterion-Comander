@@ -9,7 +9,7 @@ fn hex(v:&Value)->bool{v.as_str().is_some_and(|s|s.len()==64&&s.bytes().all(|b|b
 /// fit contracts, without needing historical held values. Record absence
 /// remains optional and empty collections remain unobserved, not arbitrary
 /// additional data. Null and numeric promotion match the native shape engine.
-pub(super) fn join_shapes(shapes:&[&Value],depth:usize)->Result<Value,String>{
+pub fn join_shapes(shapes:&[&Value],depth:usize)->Result<Value,String>{
  if depth>64{return Err("E_RESOURCE: observed native skill interface shape nesting".into());}
  let mut groups=BTreeMap::<String,Vec<Value>>::new();let mut nullable=false;let mut optional=false;let mut null=false;
  fn collect(s:&Value,groups:&mut BTreeMap<String,Vec<Value>>,nullable:&mut bool,optional:&mut bool,null:&mut bool,depth:usize)->Result<(),String>{
@@ -38,10 +38,10 @@ pub(super) fn join_shapes(shapes:&[&Value],depth:usize)->Result<Value,String>{
  let mut joined=match alternatives.len(){0=>json!({"kind":if null||nullable{"null"}else{"unobserved"}}),1=>alternatives.remove(0),_=>json!({"kind":"union","variants":alternatives})};
  if joined["kind"]!="null"&&(nullable||null){joined["nullable"]=json!(true);}if optional{joined["optional"]=json!(true);}Ok(joined)
 }
-pub(super) fn fit_shape(stage:&Value,key:&str)->Result<Value,String>{let rows=stage["sourceExamples"].as_array().ok_or("E_INTEGRITY: original native skill fit examples")?;shape(&rows.iter().map(|r|&r[key]).collect::<Vec<_>>())}
+pub fn fit_shape(stage:&Value,key:&str)->Result<Value,String>{let rows=stage["sourceExamples"].as_array().ok_or("E_INTEGRITY: original native skill fit examples")?;shape(&rows.iter().map(|r|&r[key]).collect::<Vec<_>>())}
 /// The module is called only by the internal already assessed source-system
 /// path, never as a public caller-provided skill creation parameter.
-pub(super) fn expand(cap:&Value,held:&[Value],source:&Value,memory:u64)->Result<Value,String>{
+pub fn expand(cap:&Value,held:&[Value],source:&Value,memory:u64)->Result<Value,String>{
  validate_capsule(cap)?;let mut body=cap["body"].clone();let stages=body["stages"].as_array().filter(|rows|rows.len()==1).ok_or("E_SCOPE: observed interface expansion requires one frozen standalone source program")?;
  if body["links"].as_array().is_none_or(|a|!a.is_empty())||held.len()<2{return Err("E_SCOPE: independently assessed standalone source interface required".into());}
  let stage=&stages[0];let source_id=str_field(source,"sourceId")?;let source_sha=str_field(source,"sourceSha256")?;let source_scope=str_field(source,"sourceScopeDigest")?;
@@ -67,7 +67,7 @@ pub(super) fn expand(cap:&Value,held:&[Value],source:&Value,memory:u64)->Result<
 }
 /// The old fit values remain exact; held values are represented only by
 /// their original independently qualified digest and canonical type shape.
-pub(super) fn validate_stage(stage:&Value,fit_input:&Value,fit_output:&Value)->Result<(),String>{
+pub fn validate_stage(stage:&Value,fit_input:&Value,fit_output:&Value)->Result<(),String>{
  let evidence=&stage["actualIndependentObservedInterfaceExpansion"];if evidence.is_null(){
   if stage["inputShape"]!=*fit_input||stage["outputShape"]!=*fit_output{return Err("E_INTEGRITY: native skill evidence shape changed".into());}return Ok(());
  }

@@ -8,7 +8,7 @@ fn norm(s:&str)->String{s.to_lowercase().split_whitespace().collect::<Vec<_>>().
 fn spans(original:&str,nodes:&[Value])->Option<()>{
  let mut pos=0;for n in nodes{let s=n["byteSpan"][0].as_u64()? as usize;let e=n["byteSpan"][1].as_u64()? as usize;if s<pos||s>=e||!original.get(pos..s)?.trim().is_empty()||Some(original.get(s..e)?)!=n["surface"].as_str(){return None;}pos=e;}original.get(pos..)?.trim().is_empty().then_some(())
 }
-pub(super) fn read(original:&str,graph:&Value,k:&Value)->Option<Value>{
+pub fn read(original:&str,graph:&Value,k:&Value)->Option<Value>{
  let ns=graph["tokens"].as_array()?;if ns.len()>64||!original.trim_end().ends_with('?')||graph["originalSha256"]!=asterion_store::persistence::hash(original.as_bytes()){return None;}spans(original,ns)?;
  let root=ns.iter().find(|t|t["head"]==0&&t["partOfSpeech"]=="VERB"&&t["relation"]=="root")?;let id=root["id"].as_u64()?;let predicate=norm(root["surface"].as_str()?);
  let mut ents:BTreeMap<String,BTreeSet<String>>=BTreeMap::new();let mut arities=BTreeSet::new();

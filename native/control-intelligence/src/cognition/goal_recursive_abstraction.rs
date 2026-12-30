@@ -7,7 +7,7 @@ use super::{engineering,sha,esc,concrete};
 use serde_json::{json,Value};
 use std::collections::{BTreeMap,BTreeSet};
 type R<T>=Result<T,String>;
-pub(super) struct Recursive{pub template:Value,pub functions:Value,pub witness:Value,pub kind:String,pub operations:usize,pub holes:usize}
+pub struct Recursive{pub template:Value,pub functions:Value,pub witness:Value,pub kind:String,pub operations:usize,pub holes:usize}
 fn typ(v:&Value)->&'static str{match v{Value::Null=>"null",Value::Bool(_)=>"boolean",Value::Number(n)if n.is_i64()||n.is_u64()=>"integer",Value::Number(_)=>"number",Value::String(_)=>"string",Value::Array(_)=>"array",Value::Object(_)=>"object"}}
 fn variable(n:&str)->Value{json!({"op":"var","name":n})}
 fn hole(n:&str,t:&str)->Value{json!({"$hole":n,"type":t,"bind":{}})}
@@ -63,7 +63,7 @@ impl Lift<'_>{
  fn cyclic(&self)->bool{let mut incoming=vec![0usize;self.edges.len()];for edges in &self.edges{for &to in edges{incoming[to]+=1;}}let mut ready=incoming.iter().enumerate().filter(|(_,n)|**n==0).map(|(i,_)|i).collect::<Vec<_>>();let mut count=0;while let Some(i)=ready.pop(){count+=1;for &to in &self.edges[i]{incoming[to]-=1;if incoming[to]==0{ready.push(to);}}}count<self.edges.len()}
 }
 fn native_calls(v:&Value,out:&mut BTreeSet<String>){if v["op"]=="const"{return;}if v["op"]=="call"{out.extend(v["name"].as_str().map(str::to_owned));}match v{Value::Array(a)=>for x in a{native_calls(x,out);},Value::Object(o)=>for x in o.values(){native_calls(x,out);},_=>{}}}
-pub(super) fn reachable_functions(program:&Value)->BTreeSet<String>{
+pub fn reachable_functions(program:&Value)->BTreeSet<String>{
  let mut todo=BTreeSet::new();let mut seen=BTreeSet::new();native_calls(&program["body"],&mut todo);while let Some(k)=todo.pop_first(){if !seen.insert(k.clone()){continue;}if let Some(f)=program["functions"].get(&k){native_calls(&f["body"],&mut todo);}}seen
 }
 fn recursive_graph(rows:&BTreeMap<String,Value>)->bool{
@@ -74,7 +74,7 @@ fn recursive_graph(rows:&BTreeMap<String,Value>)->bool{
 }
 /// The exact original source call-site carries the entry signature; every
 /// reachable original callable is included, including mutual recursion.
-pub(super) fn acquire(program:&Value,input_types:&Value,nodes:&BTreeMap<String,Value>,path:&str)->R<Option<Recursive>>{
+pub fn acquire(program:&Value,input_types:&Value,nodes:&BTreeMap<String,Value>,path:&str)->R<Option<Recursive>>{
  let Some(call)=program.pointer(path)else{return Ok(None);};if call["op"]!="call"{return Ok(None);}let Some(root)=call["name"].as_str()else{return Ok(None);};let Some(args)=call["args"].as_array()else{return Ok(None);};
  let Some(kind)=nodes.get(path).and_then(|n|n["resultType"].as_str()).filter(|t|nominal(t))else{return Ok(None);};
  let Some(argument_types)=(0..args.len()).map(|i|nodes.get(&format!("{path}/args/{i}")).and_then(|n|n["resultType"].as_str()).filter(|t|nominal(t)).map(str::to_owned)).collect::<Option<Vec<_>>>()else{return Ok(None);};
@@ -89,8 +89,8 @@ pub(super) fn acquire(program:&Value,input_types:&Value,nodes:&BTreeMap<String,V
  let witness=json!({"actualOriginalRecursiveCallableGraph":original,"actualOriginalRecursiveCallGraphDigest":sha(&json!([lift.edges,lift.queue]).to_string()),"actualRecursiveClosureDigest":sha(&functions.to_string()),"actualRecursiveEntryTypeContract":operands,"actualRecursiveGraphAlphaNormalized":true,"actualOriginalCallableNamesOrLiteralValuesRetainedInTemplate":false,"actualOriginalCapturedOperandCount":lift.types.len(),"actualOriginalRecursiveEdgeClosure":true,"actualStaticSourceAbstractionOnly":true});
  Ok(Some(Recursive{template,functions,witness,kind:kind.into(),operations:lift.operations,holes:operands.len()}))
 }
-pub(super) fn is_template(template:&Value)->bool{template["op"]=="call"&&template["name"].as_str().is_some_and(|s|s.starts_with("recursive_")&&s.ends_with("_function_0"))}
-pub(super) fn valid(template:&Value,functions:&Value,kind:&str)->R<bool>{
+pub fn is_template(template:&Value)->bool{template["op"]=="call"&&template["name"].as_str().is_some_and(|s|s.starts_with("recursive_")&&s.ends_with("_function_0"))}
+pub fn valid(template:&Value,functions:&Value,kind:&str)->R<bool>{
  let Some(rows)=functions.as_object().filter(|x|!x.is_empty())else{return Ok(false);};let Some(entry)=template["name"].as_str()else{return Ok(false);};if template["op"]!="call"||!rows.contains_key(entry){return Ok(false);}
  let Some(args)=template["args"].as_array()else{return Ok(false);};if args.len()!=rows[entry]["parameters"].as_array().map_or(usize::MAX,Vec::len)||args.iter().enumerate().any(|(i,v)|v["$hole"]!=format!("operand_{i}")||!v["type"].as_str().is_some_and(nominal)||!v["bind"].as_object().is_some_and(|x|x.is_empty())){return Ok(false);}
  let Some(prefix)=entry.strip_suffix("_function_0")else{return Ok(false);};let Some(pin)=prefix.strip_prefix("recursive_").filter(|p|p.len()==24)else{return Ok(false);};if !nominal(kind){return Ok(false);}
@@ -102,7 +102,7 @@ pub(super) fn valid(template:&Value,functions:&Value,kind:&str)->R<bool>{
 }
 /// Selected source must actually use the exact retained recursive closure,
 /// not just carry unused functions emitted with the full grammar inventory.
-pub(super) fn used(program:&Value,template:&Value,functions:&Value)->bool{
+pub fn used(program:&Value,template:&Value,functions:&Value)->bool{
  let Some(entry)=template["name"].as_str()else{return false;};let Some(rows)=functions.as_object()else{return false;};if rows.iter().any(|(k,v)|program["functions"].get(k)!=Some(v)){return false;}
  reachable_functions(program).contains(entry)
 }

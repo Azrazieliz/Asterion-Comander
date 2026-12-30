@@ -5,7 +5,7 @@ use serde_json::{json,Value};
 use std::collections::BTreeSet;
 use std::sync::atomic::AtomicBool;
 use super::{field,pin,integration_report};
-pub(super) fn actual_sources(node:&Value,cursor:&Value)->Result<Vec<Value>,String>{
+pub fn actual_sources(node:&Value,cursor:&Value)->Result<Vec<Value>,String>{
  let names=node["sourceNodes"].as_array().filter(|v|!v.is_empty()).ok_or("E_EVIDENCE: report requires actual observation dependencies")?;
  let mut seen=BTreeSet::new();let rows=cursor["receipts"].as_array().ok_or("E_TYPE: retained workflow node receipts")?;let mut result=Vec::new();
  for name in names{let name=name.as_str().ok_or("E_TYPE: report source node")?;if !seen.insert(name){return Err("E_SCOPE: duplicate report observation source".into());}
@@ -29,7 +29,7 @@ fn artifact_pins(report:&Value)->Result<Vec<Value>,String>{
   out.push(json!({"filename":name,"mime":a["mime"],"sha256":sha}));
  }Ok(out)
 }
-pub(super) fn create(node:&Value,cursor:&Value,grant:&Value,cancel:&AtomicBool)->Result<(Value,Value),String>{
+pub fn create(node:&Value,cursor:&Value,grant:&Value,cancel:&AtomicBool)->Result<(Value,Value),String>{
  let actual=actual_sources(node,cursor)?;let objective=field(node,"objective")?;let analyses=actual_analyses(node,cursor,&actual)?;
  let prior=&cursor["reportCursor"];let node_pin=pin("control.hybrid-workflow.report-node",node)?;
  let retained=if prior.is_null(){None}else{
@@ -44,7 +44,7 @@ pub(super) fn create(node:&Value,cursor:&Value,grant:&Value,cancel:&AtomicBool)-
  let evidence=json!({"state":"native-document-created","reportDigest":pin("control.hybrid-workflow.report",&report)?,"sourceNodes":node["sourceNodes"],"sourceReceiptDigests":source_digests,"researchAnalysisDigests":analyses.iter().map(|r|pin("control.hybrid-workflow.research",r)).collect::<Result<Vec<_>,_>>()?,"actualArtifactPins":artifact_pins(&report)?,"actualConventionalDocumentEncoded":true,"externalEffectsAuthorized":false,"publicationAuthorized":false});
  Ok((report,evidence))
 }
-pub(super) fn validate(node:&Value,cursor:&Value,report:&Value,evidence:&Value)->Result<(),String>{
+pub fn validate(node:&Value,cursor:&Value,report:&Value,evidence:&Value)->Result<(),String>{
  let actual=actual_sources(node,cursor)?;let analyses=actual_analyses(node,cursor,&actual)?;let analysis_digests=analyses.iter().map(|r|pin("control.hybrid-workflow.research",r)).collect::<Result<Vec<_>,_>>()?;let source_digests=actual.iter().map(|r|r["observation"]["payloadSha256"].clone()).collect::<Vec<_>>();
  if report["schema"]!="asterion.control.source-evidence-document/1"||report["state"]!="native-document-created"||report["actualConventionalDocumentEncoded"]!=true||report["sourceReceiptDigests"]!=json!(source_digests)||
  !analysis_digests.is_empty()&&evidence["researchAnalysisDigests"]!=json!(analysis_digests)||evidence["state"]!="native-document-created"||evidence["sourceNodes"]!=node["sourceNodes"]||evidence["sourceReceiptDigests"]!=json!(source_digests)||evidence["actualArtifactPins"]!=json!(artifact_pins(report)?)||evidence["reportDigest"]!=pin("control.hybrid-workflow.report",report)?||

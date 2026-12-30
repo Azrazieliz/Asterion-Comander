@@ -8,7 +8,7 @@ fn span(v:&Value,text:&str)->Option<(usize,usize)>{
  let a=usize::try_from(v.get(0)?.as_u64()?).ok()?;let b=usize::try_from(v.get(1)?.as_u64()?).ok()?;
  if a>=b||text.get(a..b).is_none(){return None;}Some((a,b))
 }
-pub(super) fn execute(q:&Value,c:&AtomicBool)->Result<Value,String>{
+pub fn execute(q:&Value,c:&AtomicBool)->Result<Value,String>{
  let text=q["originalObjective"].as_str().filter(|v|!v.trim().is_empty()).ok_or("E_OBJECTIVE: exact original source required")?;
  let pin=crate::voice::scorer::sha256(text.as_bytes());if q["originalSha256"]!=pin{return Err("E_OBJECTIVE: original objective bytes changed".into());}
  let memory=q["grant"]["memoryBytes"].as_u64().unwrap_or(192<<20);
@@ -21,7 +21,7 @@ pub(super) fn execute(q:&Value,c:&AtomicBool)->Result<Value,String>{
 /// Reuse the independent literal inventory already produced by the shared
 /// original-objective interpreter. No candidate can manufacture an outcome
 /// from this inventory, and callers need not invoke the language parser again.
-pub(super) fn review_contract(q:&Value,contract:&Value,c:&AtomicBool)->Result<Value,String>{
+pub fn review_contract(q:&Value,contract:&Value,c:&AtomicBool)->Result<Value,String>{
  let text=q["originalObjective"].as_str().filter(|v|!v.trim().is_empty()).ok_or("E_OBJECTIVE: exact original source required")?;
  let pin=crate::voice::scorer::sha256(text.as_bytes());
  if q["originalSha256"]!=pin||contract["schema"]!="asterion.control.original-objective-obligation-graph/1"||

@@ -21,7 +21,7 @@ fn safe_head(rule:&Rule)->bool{
  // source rule while leaving its occurrence in the body unchanged.
  !rule.premises.iter().any(|a|a.predicate==rule.conclusion.predicate&&a.arguments.len()==rule.conclusion.arguments.len())
 }
-pub(super) fn relevant(rule:&Rule,target:&Atom)->bool{
+pub fn relevant(rule:&Rule,target:&Atom)->bool{
  safe_head(rule)&&roles(&rule.conclusion).ok().zip(roles(target).ok()).is_some_and(|(a,b)|a.len()!=b.len())
 }
 struct Basis{source:Vec<(String,Value)>,witnesses:Vec<String>,target_count:usize,projection:bool,count:usize,extent:usize,pin:String}
@@ -60,7 +60,7 @@ fn variant(rule:&Rule,b:&Basis,indices:&[usize])->R<(Rule,Value)>{
 /// Exact finite source-role portfolio. Resource grant exhaustion keeps the
 /// current transformed source variant and its existing native role cursor.
 /// Do not enumerate alternative current outcomes or use held labels here.
-pub(super) fn resume(rule:&Rule,facts:&[Atom],target:&Atom,grant:u64,memory:u64,c:&AtomicBool,checkpoint:Option<&Value>)->R<Value>{
+pub fn resume(rule:&Rule,facts:&[Atom],target:&Atom,grant:u64,memory:u64,c:&AtomicBool,checkpoint:Option<&Value>)->R<Value>{
  let Some(b)=basis(rule,target)?else{return Ok(json!({"candidateRules":[],"complete":true,"used":0,"actualPendingInputRoleSearchCount":0,"externalEffectsAuthorized":false}));};
  let facts_pin=super::original_relational_input_pin(facts)?;let basis_pin=hash(&json!([b.pin,facts_pin]));
  let mut state=if let Some(cursor)=checkpoint{if cursor["digest"]!=hash(&cursor["body"])||cursor["body"]["schema"]!=SCHEMA||cursor["body"]["actualProjectionInputBasis"]!=basis_pin{return Err("E_REVISION: original source conclusion projection scope changed".into());}cursor["body"].clone()}else{json!({"schema":SCHEMA,"actualProjectionInputBasis":basis_pin,"indices":initial(&b),"variantCursor":null,"variantPrepared":false,"done":false,"candidates":{},"completedVariants":0})};

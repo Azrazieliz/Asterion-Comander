@@ -3,7 +3,7 @@
 //! survive a restart and are reused by the final cross-source proof.
 use super::{field,seal,source_rows,stop,advance,research_missing_evidence};use crate::cognition::source_discovery;use serde_json::{json,Value};use std::sync::atomic::AtomicBool;
 fn scope_error()->String{"E_SCOPE: original reviewed incremental research state changed".into()}
-pub(crate) fn step(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
+pub fn step(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
  stop(cancel)?;let objective=field(q,"objective")?;let scope=field(q,"reviewedScopeSha256")?;let observed=q["observations"].as_array().ok_or("E_TYPE: actual scoped research receipts")?;
  // Always run the existing scope authority first: exact seeds, paired read
  // receipt identities, original anchors, same origin, depth, cumulative cap.

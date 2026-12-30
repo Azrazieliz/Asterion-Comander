@@ -6,7 +6,7 @@
 //! but never separately within repeated occurrences of one predicate.
 use super::{Graph,term,Rule,Value,BTreeMap};
 const MARKER:&str="representation-neutral-relational-role-topology";
-pub(super) fn neutral(g:&Graph)->bool{g.labels.iter().any(|label|label==MARKER)}
+pub fn neutral(g:&Graph)->bool{g.labels.iter().any(|label|label==MARKER)}
 fn variable(v:&Value)->bool{v.as_object().is_some_and(|o|o.len()==1&&o.get("var").is_some_and(Value::is_string))}
 fn flatten<'a>(v:&'a Value,path:&str,terms:&mut Vec<&'a Value>,paths:&mut Vec<String>,depth:u8)->Option<()>{
  if depth>64{return None;}
@@ -17,7 +17,7 @@ fn flatten<'a>(v:&'a Value,path:&str,terms:&mut Vec<&'a Value>,paths:&mut Vec<St
  }}
  terms.push(v);paths.push(path.to_owned());Some(())
 }
-pub(super) fn graph(rule:&Rule)->Option<Graph>{
+pub fn graph(rule:&Rule)->Option<Graph>{
  let mut g=Graph{labels:vec![],edges:vec![]};g.node(MARKER.into());let mut terms=BTreeMap::new();
  let mut predicates=BTreeMap::<(String,usize),(Vec<String>,usize,Vec<usize>)>::new();
  for(a,head)in std::iter::once((&rule.conclusion,true)).chain(rule.premises.iter().map(|a|(a,false))){
@@ -40,7 +40,7 @@ pub(super) fn graph(rule:&Rule)->Option<Graph>{
 /// fixed local order of role slots for each predicate. The graph's
 /// isomorphism deliberately permits a consistent cross-source permutation,
 /// not an independent arbitrary permutation for each premise occurrence.
-pub(super) fn role_arguments(g:&Graph,atom:usize,predicate:usize,arity:usize)->Option<Vec<usize>>{
+pub fn role_arguments(g:&Graph,atom:usize,predicate:usize,arity:usize)->Option<Vec<usize>>{
  let mut slots=g.edges.iter().filter(|(from,_,kind)|*from==predicate&&kind=="role-slot").map(|(_,to,_)|*to).collect::<Vec<_>>();slots.sort_unstable();slots.dedup();
  if slots.len()!=arity{return None;}
  let bindings=g.edges.iter().filter(|(from,_,kind)|*from==atom&&kind=="argument-role").map(|(_,to,_)|*to).collect::<Vec<_>>();

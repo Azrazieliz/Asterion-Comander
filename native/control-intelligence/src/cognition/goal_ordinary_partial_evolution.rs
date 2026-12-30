@@ -125,7 +125,7 @@ fn export(parent:&Value,slice:&Value,proof:&Value,actual:&[Value],fit:&[Value])-
     Ok(Some(json!({"actualOrdinaryFailedPredecessorDigest":parent["prior"]["programDigest"],"actualOriginalFailureWitnessDigest":parent["actualPriorOrdinaryFailureWitnessDigest"],"actualOriginalDependencySlice":proof,"actualCurrentComputedRepresentationShape":shape,"actualCompleteOriginalFitPartialComputations":witness,"actualNativeCallableEntry":entry,"actualNativeCallableDigest":pin(&json!(functions)),"functions":functions,"productions":productions,"sourceDigests":source_digests,"actualHistoricalTerminalResultReused":false,"independentOutcomeLabelsConsulted":false,"standaloneIndependentCompetenceEstablished":false,"externalEffectsAuthorized":false})))
 }
 fn suspended(v:&Value,blocker:Value)->Value{json!({"state":"suspended","checkpoint":v,"blocker":blocker})}
-pub(super) fn advance(parent:&Value,fit:&Value,checkpoint:&Value,grant:&Value,c:&AtomicBool)->R<Value>{
+pub fn advance(parent:&Value,fit:&Value,checkpoint:&Value,grant:&Value,c:&AtomicBool)->R<Value>{
     stop(c)?;let scope=scope(parent,fit)?;let p=&parent["prior"]["program"];
     let Some((frame,entry))=frame(p)else{return Ok(json!({"state":"completed","study":{"actualScopeDigest":scope,"actualPartialRepresentations":[],"actualOwnedLexicalDependencyFrameAvailable":false}}));};
     let n=p.pointer(&frame).and_then(|v|v["bindings"].as_array()).map_or(0,Vec::len);
@@ -192,7 +192,7 @@ pub(super) fn advance(parent:&Value,fit:&Value,checkpoint:&Value,grant:&Value,c:
     Ok(json!({"state":"completed","study":study}))
 }
 fn advance_binding(s:&mut Value,at:&mut usize){*at+=1;s["at"]=json!(*at);s["fitAt"]=json!(0);s["actual"]=json!([]);s["slice"]=Value::Null;s["proof"]=Value::Null;s["vm"]=Value::Null;}
-pub(super) fn augment(grammar:&Value,study:&Value,parent:&Value,fit:&Value)->R<Value>{
+pub fn augment(grammar:&Value,study:&Value,parent:&Value,fit:&Value)->R<Value>{
     if study["actualScopeDigest"]!=scope(parent,fit)?{return Err("E_INTEGRITY: native partial representation study scope changed".into());}
     let mut out=grammar.clone();
     for r in study["actualPartialRepresentations"].as_array().into_iter().flatten(){
@@ -209,7 +209,7 @@ pub(super) fn augment(grammar:&Value,study:&Value,parent:&Value,fit:&Value)->R<V
         for p in r["productions"].as_array().into_iter().flatten(){if !productions.iter().any(|x|x["id"]==p["id"]){productions.push(p.clone());}}
     }Ok(out)
 }
-pub(super) fn selected(study:&Value,candidate:&mut Value,parent:&Value)->R<Value>{
+pub fn selected(study:&Value,candidate:&mut Value,parent:&Value)->R<Value>{
     let program=&candidate["program"];let functions=program["functions"].as_object().into_iter().flatten().map(|(k,v)|(k.clone(),v.clone())).collect::<BTreeMap<_,_>>();
     let reachable=reachable(&program["body"],&functions)?;let mut used=vec![];
     for r in study["actualPartialRepresentations"].as_array().into_iter().flatten(){

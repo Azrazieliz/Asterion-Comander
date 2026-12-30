@@ -15,7 +15,7 @@ mod hybrid_objective;
 #[path="hybrid_report.rs"]
 mod hybrid_report;
 #[path="hybrid_research.rs"]
-pub(crate) mod hybrid_research;
+pub mod hybrid_research;
 #[path="hybrid_foreach.rs"]
 mod hybrid_foreach;
 #[path="hybrid_collection_inference.rs"]
@@ -101,7 +101,7 @@ fn checked_graph(body:&Value)->Result<(),String>{
 }
 fn seal(domain:&str,body:Value)->Result<Value,String>{Ok(json!({"body":body,"digest":pin(domain,&body)?}))}
 fn verify<'a>(domain:&str,v:&'a Value)->Result<&'a Value,String>{if v["digest"]!=pin(domain,&v["body"])?{return Err("E_INTEGRITY: hybrid workflow identity changed".into());}Ok(&v["body"])}
-pub(crate) fn compile(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
+pub fn compile(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
  stop(cancel)?;bound(q,memory(q))?;let objective=field(q,"objective")?;let cat=&q["catalog"];
  // Reuse the native catalog verifier; metadata alone never grants invocation.
  integration::compose_catalog(&json!({"worker":cat,"partners":[]}))?;
@@ -147,7 +147,7 @@ fn completed(v:&mut Value,node:&Value,inputs:&Value,output:Value,receipt:Value)-
  if v["definition"]["body"]["bindingEvidenceVersion"]==1{let (actual,bindings)=input_with_bindings(&v["definition"]["body"],&v["outputs"],node)?;if actual!=*inputs{return Err("E_INTEGRITY: workflow binding inputs changed".into());}evidence["resultBindings"]=bindings;}
  v["outputs"][key]=output;v["receipts"].as_array_mut().ok_or("E_INVARIANT: execution receipts")?.push(evidence);v["next"]=json!(v["next"].as_u64().unwrap()+1);v["pending"]=Value::Null;v["nativeCursor"]=Value::Null;v["researchCursor"]=Value::Null;v["reportCursor"]=Value::Null;v["foreachCursor"]=Value::Null;v["awaitingCollectionChoice"]=Value::Null;v["foreachClarification"]=Value::Null;Ok(())
 }
-pub(crate) fn start(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
+pub fn start(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
  stop(cancel)?;bound(q,memory(q))?;let body=verify("control.hybrid-workflow.definition",&q["definition"])?;checked_graph(body)?;let run=field(q,"requestId")?;if !id(run){return Err("E_TYPE: hybrid request identity".into());}
  let v=json!({"definition":q["definition"],"run":run,"next":0,"outputs":{},"receipts":[],"pending":null,"nativeCursor":null,"researchCursor":null,"reportCursor":null,"foreachCursor":null,"awaitingCollectionChoice":null,"foreachClarification":null,"totalNativeWork":0});
  Ok(json!({"state":"suspended","checkpoint":checkpoint(v)?,"externalEffectsAuthorized":false}))
@@ -177,7 +177,7 @@ fn validate_cursor(v:&Value)->Result<(),String>{
 /// Caller must establish the replacement's live owner-retained independent
 /// predecessor comparison. Completed prefix nodes, actual input pins and
 /// receipts remain unchanged; no connector/activity can be recovered here.
-pub(super) fn recover_original_pure_graph(old:&Value,blocked:&Value,replacement:&Value,authority:&Value,grant:&Value,cancel:&AtomicBool)->Result<Option<Value>,String>{
+pub fn recover_original_pure_graph(old:&Value,blocked:&Value,replacement:&Value,authority:&Value,grant:&Value,cancel:&AtomicBool)->Result<Option<Value>,String>{
  stop(cancel)?;let mut v=verify("control.hybrid-workflow.cursor",old)?.clone();validate_cursor(&v)?;
  if authority["schema"]!="asterion.control.current-qualified-incumbent-recovery-binding/1"||authority["externalEffectsAuthorized"]!=false||
     authority["exactCurrentOwnerRetainedSourceScope"]!=true||authority["actualFreshIndependentPredecessorImprovement"]!=true{return Ok(None);}
@@ -215,7 +215,7 @@ pub(super) fn recover_original_pure_graph(old:&Value,blocked:&Value,replacement:
  Ok(Some(json!({"state":"suspended","checkpoint":checkpoint,"actualPureRecovery":recovery,"failedNativeWorkThisGrant":used,
   "externalEffectsAuthorized":false})))
 }
-pub(crate) fn advance(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
+pub fn advance(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
  stop(cancel)?;let m=memory(q);bound(q,m)?;let mut v=verify("control.hybrid-workflow.cursor",&q["checkpoint"])?.clone();validate_cursor(&v)?;
  let body=v["definition"]["body"].clone();let ns=nodes(&body)?;let at=v["next"].as_u64().unwrap()as usize;if at==ns.len(){if !q["observation"].is_null()||!q["observations"].is_null(){return Err("E_SCOPE: no pending connector request".into());}return Ok(json!({"state":"completed","workflowDigest":v["definition"]["digest"],"requestId":v["run"],"outputs":v["outputs"],"receipts":v["receipts"],"totalNativeWork":v["totalNativeWork"],"actualPureRecoveryHistory":v["actualPureRecoveryHistory"],"externalEffectsAuthorized":false,"worldTruthIndependentlyEstablished":false}));}
  let node=&ns[at];if !q["collectionClarification"].is_null()&&node["kind"]!="foreach"{return Err("E_SCOPE: collection clarification cannot enter other workflow stage".into());}let inputs=input(&body,&v["outputs"],node)?;let run=field(&v,"run")?.to_owned();
@@ -297,8 +297,8 @@ pub(crate) fn advance(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
  }
  Ok(json!({"state":"suspended","checkpoint":checkpoint(v)?,"externalEffectsAuthorized":false}))
 }
-pub(crate) fn prepare_collection_clarification(checkpoint:&Value,source:&str,collection:&str,fields:Value)->Result<Value,String>{hybrid_collection_clarification::from_owner(checkpoint,source,collection,fields)}
-pub(crate) fn formulate(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
+pub fn prepare_collection_clarification(checkpoint:&Value,source:&str,collection:&str,fields:Value)->Result<Value,String>{hybrid_collection_clarification::from_owner(checkpoint,source,collection,fields)}
+pub fn formulate(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
  let initial=hybrid_objective::formulate(q,cancel)?;
  if initial["state"]=="workflow-objective-needs-sequenced-clauses"||
     initial["state"]=="workflow-objective-inputs-unresolved"&&initial["unresolvedClauses"].as_array().is_some_and(|a|!a.is_empty()){
@@ -307,5 +307,5 @@ pub(crate) fn formulate(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
  }
  Ok(initial)
 }
-pub(crate) fn complete_objective(q:&Value,cancel:&AtomicBool)->Result<Value,String>{hybrid_objective::complete(q,cancel)}
-pub(crate) fn execute(q:&Value,cancel:&AtomicBool)->Result<Value,String>{match q["operation"].as_str(){Some("cognition.integration.hybrid_workflow.scoped_research_step")=>hybrid_research::incremental::step(q,cancel),Some("cognition.integration.hybrid_workflow.private_study_start")=>hybrid_research::start_private(q,cancel),Some("cognition.integration.hybrid_workflow.private_study_check")=>hybrid_research::original_scope_question::begin(q,cancel),Some("cognition.integration.hybrid_workflow.private_study_question")=>hybrid_research::original_scope_question::step(q,cancel),Some("cognition.integration.hybrid_workflow.compare_archived_sources")=>hybrid_research::revision::step(q,cancel),Some("cognition.integration.hybrid_workflow.research_start")=>hybrid_research::start(q,cancel),Some("cognition.integration.hybrid_workflow.research_advance")=>hybrid_research::advance(q,cancel),Some("cognition.integration.hybrid_workflow.formulate")=>formulate(q,cancel),Some("cognition.integration.hybrid_workflow.discover_objective")=>super::goal_workflow_adapter::discover(q,cancel,false),Some("cognition.integration.hybrid_workflow.acquire_composite_skill")=>super::goal_composite_skill::acquire(q,cancel),Some("cognition.integration.hybrid_workflow.unified_goal_learning_study")=>super::goal_learning_cycle::study(q,cancel),Some("cognition.integration.hybrid_workflow.cross_project_learning_study")=>super::cross_project_learning::study(q,cancel),Some("cognition.integration.hybrid_workflow.acquire_competence")=>super::goal_competence_acquisition::acquire(q,cancel),Some("cognition.integration.hybrid_workflow.review_discovered_read")=>super::goal_source_discovery::review(q,cancel),Some("cognition.integration.hybrid_workflow.improve_knowledge_mechanism")=>super::knowledge_improvement::improve(q,cancel),Some("cognition.integration.hybrid_workflow.revise_knowledge")=>super::knowledge_revision::revise(q,cancel),Some("cognition.integration.hybrid_workflow.reconcile_original_evidence")=>super::research_evidence_graph::study(q,cancel),Some("cognition.integration.hybrid_workflow.explanatory_research")=>super::research_explanatory_agenda::study(q,cancel),Some("cognition.integration.hybrid_workflow.source_synthesis")=>super::workspace::source_synthesis_work(q,cancel),Some("cognition.integration.hybrid_workflow.next_discovery")=>super::next_discovery_supervisor::propose(q,cancel),Some("cognition.integration.hybrid_workflow.advance_next_discovery")=>super::next_discovery_supervisor::advance(q,cancel),Some("cognition.integration.hybrid_workflow.complete_objective")=>complete_objective(q,cancel),Some("cognition.integration.hybrid_workflow.compile")=>compile(q,cancel),Some("cognition.integration.hybrid_workflow.start")=>start(q,cancel),Some("cognition.integration.hybrid_workflow.advance")=>advance(q,cancel),_=>Err("E_INPUT: hybrid workflow operation".into())}}
+pub fn complete_objective(q:&Value,cancel:&AtomicBool)->Result<Value,String>{hybrid_objective::complete(q,cancel)}
+pub fn execute(q:&Value,cancel:&AtomicBool)->Result<Value,String>{match q["operation"].as_str(){Some("cognition.integration.hybrid_workflow.scoped_research_step")=>hybrid_research::incremental::step(q,cancel),Some("cognition.integration.hybrid_workflow.private_study_start")=>hybrid_research::start_private(q,cancel),Some("cognition.integration.hybrid_workflow.private_study_check")=>hybrid_research::original_scope_question::begin(q,cancel),Some("cognition.integration.hybrid_workflow.private_study_question")=>hybrid_research::original_scope_question::step(q,cancel),Some("cognition.integration.hybrid_workflow.compare_archived_sources")=>hybrid_research::revision::step(q,cancel),Some("cognition.integration.hybrid_workflow.research_start")=>hybrid_research::start(q,cancel),Some("cognition.integration.hybrid_workflow.research_advance")=>hybrid_research::advance(q,cancel),Some("cognition.integration.hybrid_workflow.formulate")=>formulate(q,cancel),Some("cognition.integration.hybrid_workflow.discover_objective")=>super::goal_workflow_adapter::discover(q,cancel,false),Some("cognition.integration.hybrid_workflow.acquire_composite_skill")=>super::goal_composite_skill::acquire(q,cancel),Some("cognition.integration.hybrid_workflow.unified_goal_learning_study")=>super::goal_learning_cycle::study(q,cancel),Some("cognition.integration.hybrid_workflow.cross_project_learning_study")=>super::cross_project_learning::study(q,cancel),Some("cognition.integration.hybrid_workflow.acquire_competence")=>super::goal_competence_acquisition::acquire(q,cancel),Some("cognition.integration.hybrid_workflow.review_discovered_read")=>super::goal_source_discovery::review(q,cancel),Some("cognition.integration.hybrid_workflow.improve_knowledge_mechanism")=>super::knowledge_improvement::improve(q,cancel),Some("cognition.integration.hybrid_workflow.revise_knowledge")=>super::knowledge_revision::revise(q,cancel),Some("cognition.integration.hybrid_workflow.reconcile_original_evidence")=>super::research_evidence_graph::study(q,cancel),Some("cognition.integration.hybrid_workflow.explanatory_research")=>super::research_explanatory_agenda::study(q,cancel),Some("cognition.integration.hybrid_workflow.source_synthesis")=>super::workspace::source_synthesis_work(q,cancel),Some("cognition.integration.hybrid_workflow.next_discovery")=>super::next_discovery_supervisor::propose(q,cancel),Some("cognition.integration.hybrid_workflow.advance_next_discovery")=>super::next_discovery_supervisor::advance(q,cancel),Some("cognition.integration.hybrid_workflow.complete_objective")=>complete_objective(q,cancel),Some("cognition.integration.hybrid_workflow.compile")=>compile(q,cancel),Some("cognition.integration.hybrid_workflow.start")=>start(q,cancel),Some("cognition.integration.hybrid_workflow.advance")=>advance(q,cancel),_=>Err("E_INPUT: hybrid workflow operation".into())}}

@@ -13,7 +13,7 @@ fn strings(rows:&Value)->BTreeSet<String>{rows.as_array().into_iter().flatten().
 /// Freeze inputs and predecessor source before any independent outcome
 /// assessment. Re-labeling a role is an executable adapter, never a new
 /// vocabulary rule or an assumption that all similarly named roles match.
-pub(super) fn freeze(curriculum:&Value,old:&Value,mapping:&Value,fit:&[Value])->R<Option<Value>>{
+pub fn freeze(curriculum:&Value,old:&Value,mapping:&Value,fit:&[Value])->R<Option<Value>>{
  let b=&curriculum["body"];let record=&b["actualPriorOriginalErrorCase"];
  if curriculum["digest"]!=sha(&b.to_string())||b["actualPriorOriginalSourceRecordRevalidated"]!=true||b["actualPriorErrorCaseIsConstructionOnly"]!=true||b["actualContradictoryOriginalOutcomesRequireResolution"]==true||(!b["actualExactOriginalObjectiveRepeated"].as_bool().unwrap_or(false)&&!b["actualTypedCurrentRoleTransfer"].as_bool().unwrap_or(false))||record["actualOutcomeMatched"]!=false||record["actualCompleteSameExternalInputRoleTuple"]!=true{return Ok(None);}
  if old["actualOrdinarySourceOutcomeWitnessDigest"]!=b["actualPriorOrdinaryFailureWitnessDigest"]||old["actualHistoricalCounterevidence"]!=true||old["actualCurrentIndependentQualificationRequired"]!=true||old["abstractCandidateOnly"]!=true||old["externalEffectsAuthorized"]!=false||b["actualPriorExecutableProgramDigest"]!=sha(&old["program"].to_string()){return Ok(None);}
@@ -41,10 +41,10 @@ pub(super) fn freeze(curriculum:&Value,old:&Value,mapping:&Value,fit:&[Value])->
 /// Reopen the prior failed computation as a search parent. Source edit
 /// synthesis may preserve a useful part even when no expected output was
 /// previously correct; the independent result remains unavailable here.
-pub(super) fn start(frozen:&Value,mapping:&Value,grammar:&Value,fit:&Value)->R<Option<Value>>{
+pub fn start(frozen:&Value,mapping:&Value,grammar:&Value,fit:&Value)->R<Option<Value>>{
  if !frozen.is_object(){return Ok(None);}prior_repair::start(&frozen["prior"],mapping,grammar,fit)
 }
-pub(super) fn prepare_residual(frozen:&Value,mapping:&Value,grammar:&Value,fit:&Value,baseline:&Value)->R<Option<Value>>{
+pub fn prepare_residual(frozen:&Value,mapping:&Value,grammar:&Value,fit:&Value,baseline:&Value)->R<Option<Value>>{
  let scope=&frozen["scope"];let b=&scope["body"];
  if scope["digest"]!=sha(&b.to_string())||b["actualOriginalSourceOutcomeWasNotHeldQualification"]!=true{return Ok(None);}
  // Unlike a failed held Work result, this exact ordinary source error is
@@ -53,4 +53,4 @@ pub(super) fn prepare_residual(frozen:&Value,mapping:&Value,grammar:&Value,fit:&
  let failure=json!({"kind":"source-revalidated-ordinary-failure","receiptDigest":frozen["actualPriorOrdinaryFailureWitnessDigest"],"sourcePins":b["originalConstructionContentPins"],"sourceRoots":b["actualPreviousCompleteRecipeSourceRoots"],"independentFailures":0});
  residual_evolution::prepare_from_observed_failure(&frozen["prior"],scope,mapping,grammar,fit,baseline,&failure)
 }
-pub(super) fn structural_candidate(frozen:&Value,fit:&Value,candidate:&mut Value)->R<Value>{let proof=prior_repair::candidate(&frozen["prior"],&frozen["scope"],fit,candidate)?;Ok(json!({"actualObservedOrdinaryConstructionParent":frozen["scope"],"actualFreshFitStructuralCorrection":proof,"actualHistoricalOrdinaryOutcomeWasNotHeldQualification":true,"actualIndependentDifferentialImprovementStillRequired":true,"externalEffectsAuthorized":false}))}
+pub fn structural_candidate(frozen:&Value,fit:&Value,candidate:&mut Value)->R<Value>{let proof=prior_repair::candidate(&frozen["prior"],&frozen["scope"],fit,candidate)?;Ok(json!({"actualObservedOrdinaryConstructionParent":frozen["scope"],"actualFreshFitStructuralCorrection":proof,"actualHistoricalOrdinaryOutcomeWasNotHeldQualification":true,"actualIndependentDifferentialImprovementStillRequired":true,"externalEffectsAuthorized":false}))}

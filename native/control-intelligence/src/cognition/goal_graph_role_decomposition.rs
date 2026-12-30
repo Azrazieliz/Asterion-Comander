@@ -9,7 +9,7 @@ use std::collections::{BTreeMap,BTreeSet};
 
 /// One compact tree for all structurally possible decompositions, rather
 /// than materializing a Cartesian product of required source role lists.
-pub(super) fn tree(shape:&Value,path:&str,current:&[Port],depth:u8)->R<Option<Value>>{
+pub fn tree(shape:&Value,path:&str,current:&[Port],depth:u8)->R<Option<Value>>{
  if depth>64{return Err("E_RESOURCE: original graph structural role nesting".into());}
  let mut choices=vec![];
  if shape["kind"]=="supplied-by-upstream"{
@@ -45,7 +45,7 @@ pub(super) fn tree(shape:&Value,path:&str,current:&[Port],depth:u8)->R<Option<Va
  choices.sort_by_key(|row|{let kind=row["kind"].as_str().unwrap_or("");let score=row["upper"].as_u64().unwrap_or(row["literalRoleScore"].as_u64().unwrap_or(0));(match kind{"binding" if score>0=>0,"assemble" if score>0=>1,"binding"=>2,"assemble"=>3,"linked-only"=>4,_=>5},std::cmp::Reverse(score),row["path"].as_str().unwrap_or("").to_owned())});
  Ok(Some(json!({"path":path,"choices":choices})))
 }
-pub(super) fn upper(node:&Value)->u64{node["choices"].as_array().into_iter().flatten().map(|r|r["upper"].as_u64().unwrap_or(r["literalRoleScore"].as_u64().unwrap_or(0))).max().unwrap_or(0)}
+pub fn upper(node:&Value)->u64{node["choices"].as_array().into_iter().flatten().map(|r|r["upper"].as_u64().unwrap_or(r["literalRoleScore"].as_u64().unwrap_or(0))).max().unwrap_or(0)}
 /// Reconstruct exactly the selected prefix on each renewal. A tree node's
 /// children enter the pending frontier only when assembly was selected.
 fn prefix<'a>(roots:&'a[Value],choices:&[usize])->R<(Vec<&'a Value>,Value)>{
@@ -64,7 +64,7 @@ fn prefix<'a>(roots:&'a[Value],choices:&[usize])->R<(Vec<&'a Value>,Value)>{
  let mut assignment=json!({"bindings":bindings,"assembled":assembled,"omitted":omitted,"literalRoleScore":score,"actualRoleDecompositionDecisions":choices});if !optional.is_empty(){assignment["actualOptionalCurrentRoleBindings"]=json!(optional);}Ok((pending,assignment))
 }
 fn indices(value:&Value)->R<Vec<usize>>{value.as_array().ok_or("E_INTEGRITY: original structural role frontier")?.iter().map(|v|v.as_u64().and_then(|n|usize::try_from(n).ok()).ok_or_else(||"E_INTEGRITY: exact structural role choice index".to_owned())).collect()}
-pub(super) fn next(roots:&[Value],cursor:&mut Value,work:&mut u64)->R<Option<Value>>{
+pub fn next(roots:&[Value],cursor:&mut Value,work:&mut u64)->R<Option<Value>>{
  let mut selected=indices(&cursor["selected"])?;let mut next=indices(&cursor["next"])?;let mut done=cursor["done"]==true;let mut answer=None;
  if !done&&next.len()!=selected.len()+1{return Err("E_INTEGRITY: original structural graph frontier position".into());}
  // Validate the actual active prefix even if this renewal has no work.
@@ -78,7 +78,7 @@ pub(super) fn next(roots:&[Value],cursor:&mut Value,work:&mut u64)->R<Option<Val
  }
  *cursor=json!({"selected":selected,"next":next,"done":done});Ok(answer)
 }
-pub(super) fn validate(roots:&[Value],assignment:&Value)->R<()>{
+pub fn validate(roots:&[Value],assignment:&Value)->R<()>{
  let decisions=indices(&assignment["actualRoleDecompositionDecisions"])?;let (pending,replayed)=prefix(roots,&decisions)?;
  if !pending.is_empty()||&replayed!=assignment{return Err("E_INTEGRITY: original structural role assignment or decisions changed".into());}Ok(())
 }

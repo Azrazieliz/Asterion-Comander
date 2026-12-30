@@ -78,7 +78,7 @@ fn candidate(state:&Value,changed:&Value,rows:&Value)->R<Value>{
   "actualObservedPreservedStateRolePaths":state["preservedOriginalPaths"],"actualChangedStateRolePlan":state["deltaRolePlan"],
   "actualDeltaFitMatched":true,"wholeOriginalTransitionFitReplayPending":true,"independentQualification":false,"activationAuthorized":false,"generalEngineeringQualified":false}))
 }
-pub(super) fn start(grammar:&Value,rows:&Value,mapping:&Value)->R<Option<Value>>{
+pub fn start(grammar:&Value,rows:&Value,mapping:&Value)->R<Option<Value>>{
  let Some(fit)=rows.as_array().filter(|r|r.len()>=4)else{return Ok(None);};
  let mut preserved=Vec::new();let pairs=fit.iter().map(|r|(&r["input"]["state"],&r["output"])).collect::<Vec<_>>();
  let Some(spec)=delta_plan(&pairs,"",&mut preserved,0)else{return Ok(None);};
@@ -94,7 +94,7 @@ pub(super) fn start(grammar:&Value,rows:&Value,mapping:&Value)->R<Option<Value>>
  Ok(Some(seal(&json!({"schema":"asterion.control.original-state-delta-construction/1","originalFitDigest":sha(&rows.to_string()),
   "deltaRolePlan":spec,"preservedOriginalPaths":preserved,"grammar":local,"phase":phase,"child":child}))))
 }
-pub(super) fn resume(cursor:&Value,rows:&Value,grant:&Value,c:&AtomicBool)->R<Value>{
+pub fn resume(cursor:&Value,rows:&Value,grant:&Value,c:&AtomicBool)->R<Value>{
  let mut v=open(cursor)?;
  if v["schema"]!="asterion.control.original-state-delta-construction/1"||v["originalFitDigest"]!=sha(&rows.to_string()){return Err("E_SCOPE: original observed delta fit changed".into());}
  let fit=projected(rows,&v["deltaRolePlan"])?;

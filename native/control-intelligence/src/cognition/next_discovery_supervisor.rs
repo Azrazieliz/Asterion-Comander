@@ -425,7 +425,7 @@ fn durable_principle_checks(q:&Value,c:&AtomicBool)->R<(Vec<Value>,Value)>{
         "actualRetainedCurrentPrincipleProfiles":out.len(),"actualNoNewQualificationOrActivation":true});
     Ok((out,report))
 }
-pub(super) fn propose(q:&Value,c:&AtomicBool)->R<Value>{
+pub fn propose(q:&Value,c:&AtomicBool)->R<Value>{
     stop(c)?;let objective=st(q,"objective")?;
     if objective.len()>4096||q.to_string().len()>8*1024*1024{return Err("E_RESOURCE: original next-discovery scope".into());}
     let goal=if let Some(g)=q.get("goalDraft"){g.clone()}else{
@@ -703,7 +703,7 @@ pub(super) fn propose(q:&Value,c:&AtomicBool)->R<Value>{
 /// Invoke only a reviewed, currently source-bound, pure local continuation.
 /// External reads are returned for their existing exact-URI review, and
 /// document/skill transfers retain their specialist host review boundaries.
-pub(super) fn advance(q:&Value,c:&AtomicBool)->R<Value>{
+pub fn advance(q:&Value,c:&AtomicBool)->R<Value>{
     stop(c)?;
     if q.get("selectedStrategyDigest").is_some(){return advance_strategy(q,c);}
 

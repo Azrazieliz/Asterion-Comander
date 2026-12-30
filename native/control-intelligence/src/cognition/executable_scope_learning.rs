@@ -10,7 +10,7 @@ fn kind(v:&Value)->&'static str{match v{Value::Null=>"null",Value::Bool(_)=>"boo
 /// Feature identities describe anonymous typed topology and cardinality,
 /// not historical data. Ordered path edges identify container kinds, while
 /// record labels and collection element values are never retained.
-pub(in crate::cognition) fn structural_features(input:&Value)->BTreeSet<String>{
+pub fn structural_features(input:&Value)->BTreeSet<String>{
  let mut out=BTreeSet::new();let mut todo=vec![(Vec::<&str>::new(),input)];
  while let Some((path,node))=todo.pop(){let k=kind(node);out.insert(hash(&json!([path,"observed-role-kind",k])));
   let children:Vec<&Value>=match node{Value::Object(o)=>o.values().collect(),Value::Array(a)=>a.iter().collect(),_=>continue};
@@ -26,7 +26,7 @@ pub(in crate::cognition) fn structural_features(input:&Value)->BTreeSet<String>{
 /// Anonymous relation topology: equality/alias multiplicity, ordering and
 /// joint row-role dependencies. Original values and field names exist only
 /// during the local projection; no value digest or order magnitude escapes.
-pub(in crate::cognition) fn relational_features(input:&Value)->BTreeSet<String>{
+pub fn relational_features(input:&Value)->BTreeSet<String>{
  let mut out=BTreeSet::new();let mut todo=vec![(Vec::<&str>::new(),input)];
  while let Some((path,node))=todo.pop(){let k=kind(node);let children:Vec<&Value>=match node{Value::Object(o)=>o.values().collect(),Value::Array(a)=>a.iter().collect(),_=>continue};let mut multiplicities=BTreeMap::<(&str,String),usize>::new();
   for child in &children{*multiplicities.entry((kind(child),child.to_string())).or_default()+=1;}
@@ -51,7 +51,7 @@ pub(in crate::cognition) fn relational_features(input:&Value)->BTreeSet<String>{
  }out
 }
 fn relational_marker()->String{hash(&json!(["anonymous-relation/1","complete-local-projection"]))}
-pub(in crate::cognition) fn features(input:&Value)->BTreeSet<String>{let mut out=structural_features(input);out.extend(relational_features(input));out.insert(relational_marker());out}
+pub fn features(input:&Value)->BTreeSet<String>{let mut out=structural_features(input);out.extend(relational_features(input));out.insert(relational_marker());out}
 #[derive(Clone)]struct Case{pin:String,source:BTreeSet<String>,root:String,carrier:String,input:String,features:BTreeSet<String>,pass:bool,witness:String}
 type Literal=(String,bool);
 fn satisfies(features:&BTreeSet<String>,condition:&BTreeSet<Literal>)->bool{condition.iter().all(|(feature,present)|features.contains(feature)==*present)}
@@ -158,8 +158,8 @@ fn validate_directional_laws(laws:&BTreeSet<(bool,Clause)>,fit:&[&Case],held:&[&
  }
  (accepted,rejected)
 }
-pub(in crate::cognition) fn learn(rows:&[Value])->Vec<Value>{learn_kind(rows,false)}
-pub(in crate::cognition) fn learn_macro_carrier_associations(rows:&[Value])->Vec<Value>{learn_kind(rows,true)}
+pub fn learn(rows:&[Value])->Vec<Value>{learn_kind(rows,false)}
+pub fn learn_macro_carrier_associations(rows:&[Value])->Vec<Value>{learn_kind(rows,true)}
 fn learn_kind(rows:&[Value],macro_carrier:bool)->Vec<Value>{
  let mut by_artifact=BTreeMap::<(String,bool),BTreeMap<String,Case>>::new();let mut conflicts=BTreeMap::<(String,bool),BTreeSet<String>>::new();
  for w in rows{
@@ -203,18 +203,18 @@ fn learn_kind(rows:&[Value],macro_carrier:bool)->Vec<Value>{
 }
 /// Transport completeness for carrier-context evidence, distinct from
 /// independently qualified executable substitution or macro causation.
-pub(in crate::cognition) fn macro_case_coverage_components(rows:&[Value])->BTreeSet<String>{
+pub fn macro_case_coverage_components(rows:&[Value])->BTreeSet<String>{
  let mut inventory=BTreeSet::new();for w in rows{if w["kind"]!="native-abstract-production-carrier-outcome"||w["independentQualificationEstablished"]!=true||w["externalEffectsAuthorized"]!=false||w["historicalValuesRetained"]!=false{continue;}let e=&w["originalEvidenceReceipt"];if e["actualCarrierAssociationEvidenceOnly"]!=true||e["standaloneMacroCausalAttributionEstablished"]!=false{continue;}
   let Some(id)=w["artifactIdentity"].as_str().filter(|x|hex(x))else{continue;};let Some(carrier)=e["actualCarrierWholeProgramDigest"].as_str().filter(|x|hex(x))else{continue;};let fit=strings(&e["constructionContentPins"]);let held=strings(&e["independentHeldContentPins"]);
   for row in e["actualCompactIndependentExecutableCaseComparisons"].as_array().into_iter().flatten(){if row["actualEvaluatedProgramDigest"]!=carrier{continue;}if let Some((pin,source,passed))=super::executable_case_identity::verified_pin(row,&fit,&held){inventory.insert(hash(&json!([id,carrier,pin,source,passed,row["actualAnonymousInputStructuralFeatureDigest"]])));}}
  }inventory
 }
-pub(in crate::cognition) fn macro_case_coverage_pin(rows:&[Value])->String{hash(&json!(macro_case_coverage_components(rows)))}
+pub fn macro_case_coverage_pin(rows:&[Value])->String{hash(&json!(macro_case_coverage_components(rows)))}
 /// Return source-qualified applicability only when every admitted alternative
 /// agrees on every current construction input. Unresolved/boundary structure
 /// never blocks exploration, guesses an outcome, or changes authorization.
-pub(in crate::cognition) fn disposition(models:&Value,artifact:&str,current:&[BTreeSet<String>])->Option<bool>{disposition_kind(models,artifact,current,false)}
-pub(in crate::cognition) fn macro_carrier_disposition(models:&Value,artifact:&str,current:&[BTreeSet<String>])->Option<bool>{disposition_kind(models,artifact,current,true)}
+pub fn disposition(models:&Value,artifact:&str,current:&[BTreeSet<String>])->Option<bool>{disposition_kind(models,artifact,current,false)}
+pub fn macro_carrier_disposition(models:&Value,artifact:&str,current:&[BTreeSet<String>])->Option<bool>{disposition_kind(models,artifact,current,true)}
 fn disposition_kind(models:&Value,artifact:&str,current:&[BTreeSet<String>],macro_carrier:bool)->Option<bool>{
  if current.is_empty(){return None;}let mut outcomes=vec![BTreeSet::new();current.len()];
  for model in models.as_array().into_iter().flatten(){let b=&model["body"];if b["artifactIdentity"]!=artifact||model["digest"]!=hash(b)||b["schema"]!=(if macro_carrier{"asterion.control.independently-compared-abstract-production-carrier-applicability/1"}else{"asterion.control.independently-qualified-native-structural-applicability/1"})||b["actualSourceAndExactInputDisjoint"]!=true||macro_carrier&&(b["sourceIndependentCarrierContextAssociationOnly"]!=true||b["standaloneMacroCausalAttributionEstablished"]!=false)||b["externalEffectsAuthorized"]!=false{continue;}
@@ -228,7 +228,7 @@ fn disposition_kind(models:&Value,artifact:&str,current:&[BTreeSet<String>],macr
 /// an actual independently corroborated directional law on the present
 /// input, not a closed-world complement of a positive classifier. A novel
 /// structure outside any learned region is unknown, not a proven failure.
-pub(in crate::cognition) fn strategy_disposition(models:&Value,artifact:&str,current:&BTreeSet<String>)->Option<bool>{
+pub fn strategy_disposition(models:&Value,artifact:&str,current:&BTreeSet<String>)->Option<bool>{
  let predicted=disposition(models,artifact,&[current.clone()])?;
  let mut supported=BTreeSet::new();
  for model in models.as_array().into_iter().flatten(){

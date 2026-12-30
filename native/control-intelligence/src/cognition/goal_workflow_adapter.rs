@@ -63,7 +63,7 @@ fn validate_multi_outputs(draft:&Value,graph:&Value,skills:&BTreeMap<String,Valu
 /// Compile an explicitly reviewed sealed source-derived draft without parsing
 /// the original language again. Reconfirm exact data values from current
 /// source bytes, retained skill identities and all typed dependency edges.
-pub(super) fn compile_reviewed_goal(q:&Value,draft:&Value,c:&AtomicBool)->R<Value>{
+pub fn compile_reviewed_goal(q:&Value,draft:&Value,c:&AtomicBool)->R<Value>{
     let body=&draft["body"];
     let objective=st(q,"objective")?;
     if draft["digest"]!=sha(&body.to_string())||body["originalObjective"]!=objective||
@@ -156,14 +156,14 @@ pub(super) fn compile_reviewed_goal(q:&Value,draft:&Value,c:&AtomicBool)->R<Valu
         "originalSourceContractReusedWithoutNewParse":true,"originalSourceCoverageReview":audit,"actualObjectiveFulfillmentEstablished":false},
         "noConnectorExecuted":true,"externalEffectsAuthorized":false}))
 }
-pub(super) fn discover(q:&Value,c:&AtomicBool,allow_local_compile:bool)->R<Value>{discover_inner(q,c,allow_local_compile,None,None)}
-pub(super) fn discover_from_understood_objective(q:&Value,analysis:&Value,profiles:&Value,c:&AtomicBool)->R<Value>{
+pub fn discover(q:&Value,c:&AtomicBool,allow_local_compile:bool)->R<Value>{discover_inner(q,c,allow_local_compile,None,None)}
+pub fn discover_from_understood_objective(q:&Value,analysis:&Value,profiles:&Value,c:&AtomicBool)->R<Value>{
     let objective=st(q,"objective")?;
     if analysis["originalObjective"]!=objective||analysis["sourceObligationContract"]["originalSha256"].as_str()!=Some(sha(objective).as_str())||
         analysis["externalEffectsAuthorized"]!=false{return Err("E_INTEGRITY: exact shared ordinary objective analysis required".into());}
     discover_inner(q,c,false,Some(analysis),Some(profiles))
 }
-pub(super) fn discover_with_source_profiles(q:&Value,c:&AtomicBool,allow_local_compile:bool,profiles:&Value)->R<Value>{
+pub fn discover_with_source_profiles(q:&Value,c:&AtomicBool,allow_local_compile:bool,profiles:&Value)->R<Value>{
     discover_inner(q,c,allow_local_compile,None,Some(profiles))
 }
 fn discover_inner(q:&Value,c:&AtomicBool,allow_local_compile:bool,existing:Option<&Value>,profiles:Option<&Value>)->R<Value>{

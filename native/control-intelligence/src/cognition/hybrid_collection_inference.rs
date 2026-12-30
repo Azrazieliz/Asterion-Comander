@@ -25,7 +25,7 @@ fn infer_fields(node:&Value,rows:&[Value],memory:u64,cancel:&AtomicBool)->Result
   };if !used.insert(path.clone()){return Ok(None);}chosen.push(binding);
  }Ok(Some(chosen))
 }
-pub(super) fn select(node:&Value,output:&Value,memory:u64,cancel:&AtomicBool)->Result<Value,String>{
+pub fn select(node:&Value,output:&Value,memory:u64,cancel:&AtomicBool)->Result<Value,String>{
  let candidates=if let Some(path)=node["collectionPath"].as_str(){parts(path)?;vec![(path.to_owned(),output.pointer(path).and_then(Value::as_array).ok_or("E_EVIDENCE: original collection path does not hold an actual collection")?)]}else{collections(output,cancel)?};
  let mut matches=Vec::new();for(path,rows)in candidates{stop(cancel)?;if rows.is_empty()&&node["collectionPath"].is_null(){continue;}if let Some(bindings)=infer_fields(node,rows,memory,cancel)?{matches.push(json!({"path":path,"itemCount":rows.len(),"bindings":bindings,"collectionDigest":pin("control.hybrid-foreach.collection",&json!(rows))?,"sourceOutputDigest":pin("control.hybrid-workflow.node-output",output)?,"selectionBasis":if node["collectionPath"].is_null(){"unique-compatible-actual-collection"}else{"original-collection-path"}}));}}
  if matches.len()!=1{return Ok(json!({"state":"unresolved","reason":"no unique actual compatible source collection and field binding","compatibleCollectionCount":matches.len(),"candidatePaths":matches.iter().map(|m|m["path"].clone()).collect::<Vec<_>>(),"noInputValueInvented":true,"externalEffectsAuthorized":false}));}
@@ -34,7 +34,7 @@ pub(super) fn select(node:&Value,output:&Value,memory:u64,cancel:&AtomicBool)->R
 /// Revalidate exact observed source and typed values without repeating the
 /// expensive semantic hypothesis search on every native item quantum. The
 /// retained interpretation remains a hypothesis, never independent truth.
-pub(super) fn verify_witness(node:&Value,output:&Value,witness:&Value,cancel:&AtomicBool)->Result<(),String>{
+pub fn verify_witness(node:&Value,output:&Value,witness:&Value,cancel:&AtomicBool)->Result<(),String>{
  let path=witness["path"].as_str().ok_or("E_TYPE: retained actual collection path")?;let rows=output.pointer(path).and_then(Value::as_array).ok_or("E_EVIDENCE: exact retained collection path unavailable")?;
  if witness["sourceOutputDigest"]!=pin("control.hybrid-workflow.node-output",output)?||witness["collectionDigest"]!=pin("control.hybrid-foreach.collection",&json!(rows))?||witness["itemCount"]!=rows.len()||node["collectionPath"].is_string()&&node["collectionPath"]!=path{return Err("E_INTEGRITY: exact retained collection witness changed".into());}
  let expected=node["itemBindings"].as_array().ok_or("E_TYPE: original item bindings")?;let bindings=witness["bindings"].as_array().ok_or("E_TYPE: retained actual item bindings")?;if expected.len()!=bindings.len(){return Err("E_INTEGRITY: retained collection binding count changed".into());}

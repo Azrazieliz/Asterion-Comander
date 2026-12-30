@@ -7,19 +7,19 @@ use serde_json::Value;
 use std::collections::BTreeSet;
 use std::sync::atomic::AtomicBool;
 
-pub(super) struct Survey{work:u64,bytes:u64}
+pub struct Survey{work:u64,bytes:u64}
 impl Survey{
- pub(super) fn from_grant(grant:&Value)->Self{let memory=grant["memoryBytes"].as_u64().unwrap_or(64<<20);Self{work:grant["work"].as_u64().unwrap_or(memory/192),bytes:memory/3}}
- pub(super) fn charge(&mut self,work:u64,bytes:u64,context:&str)->R<()>{if work>self.work||bytes>self.bytes{return Err(format!("E_RESOURCE: exact destination source {context} requires further survey grant (work {work}, bytes {bytes}; remaining {}, {})",self.work,self.bytes));}self.work-=work;self.bytes-=bytes;Ok(())}
- pub(super) fn extent(&mut self,path:&str,context:&str)->R<()>{self.charge(1,path.len().saturating_add(80) as u64,context)}
+ pub fn from_grant(grant:&Value)->Self{let memory=grant["memoryBytes"].as_u64().unwrap_or(64<<20);Self{work:grant["work"].as_u64().unwrap_or(memory/192),bytes:memory/3}}
+ pub fn charge(&mut self,work:u64,bytes:u64,context:&str)->R<()>{if work>self.work||bytes>self.bytes{return Err(format!("E_RESOURCE: exact destination source {context} requires further survey grant (work {work}, bytes {bytes}; remaining {}, {})",self.work,self.bytes));}self.work-=work;self.bytes-=bytes;Ok(())}
+ pub fn extent(&mut self,path:&str,context:&str)->R<()>{self.charge(1,path.len().saturating_add(80) as u64,context)}
 }
-pub(super) struct Collection<'a>{pub path:String,pub rows:Vec<&'a Value>,pub original_row_pointers:Vec<String>,pub kind:&'static str}
+pub struct Collection<'a>{pub path:String,pub rows:Vec<&'a Value>,pub original_row_pointers:Vec<String>,pub kind:&'static str}
 fn collection<'a>(path:&str,rows:impl IntoIterator<Item=(String,&'a Value)>,kind:&'static str,grant:&mut Survey)->R<Collection<'a>>{
  let mut pointers=Vec::new();let mut borrowed=Vec::new();
  for(p,row)in rows{grant.extent(&p,"retained exact original row pointer")?;pointers.push(p);borrowed.push(row);}
  Ok(Collection{path:path.to_owned(),rows:borrowed,original_row_pointers:pointers,kind})
 }
-pub(super) fn tables<'a>(root:&'a Value,path:&str,out:&mut Vec<Collection<'a>>,grant:&mut Survey,c:&AtomicBool)->R<()>{
+pub fn tables<'a>(root:&'a Value,path:&str,out:&mut Vec<Collection<'a>>,grant:&mut Survey,c:&AtomicBool)->R<()>{
  let mut stack=vec![(path.to_owned(),root)];
  while let Some((path,node))=stack.pop(){
   stop(c)?;grant.extent(&path,"nested collection inventory")?;
@@ -49,7 +49,7 @@ pub(super) fn tables<'a>(root:&'a Value,path:&str,out:&mut Vec<Collection<'a>>,g
  }
  Ok(())
 }
-pub(super) fn record_paths(row:&Value,paths:&mut BTreeSet<String>,grant:&mut Survey,c:&AtomicBool)->R<()>{
+pub fn record_paths(row:&Value,paths:&mut BTreeSet<String>,grant:&mut Survey,c:&AtomicBool)->R<()>{
  let mut stack=vec![(String::new(),row)];
  while let Some((path,value))=stack.pop(){stop(c)?;grant.charge(1,0,"original role inventory")?;
   if !path.is_empty()&&!paths.contains(&path){grant.extent(&path,"retained exact role pointer")?;paths.insert(path.clone());}

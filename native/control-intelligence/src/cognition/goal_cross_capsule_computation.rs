@@ -20,7 +20,7 @@ fn producer_mapping(mapping:&Value,target:&Value)->R<Value>{let mut m=mapping.cl
 fn consumer_mapping(mapping:&Value,target:&Value,role:&str)->R<Value>{let mut m=mapping.clone();let kind=grammar_type(&target["outputShape"]).ok_or("E_TYPE: original intermediate representation unavailable")?;m["inputRoles"].as_array_mut().ok_or("E_SCOPE: original typed goal input roles")?.push(json!({"role":role,"type":kind,"shape":target["outputShape"],"actualComputedIntermediateNotOriginalSourceField":true}));Ok(m)}
 fn uses_intermediate(assignment:&Value,role:&str)->bool{let path=format!("/{}",esc(role));assignment["bindings"].as_object().into_iter().flatten().any(|(_,v)|v.as_str().is_some_and(|s|s==path||s.strip_prefix(&path).is_some_and(|p|p.starts_with('/'))))}
 fn augmented(input:&Value,role:&str,value:&Value)->R<Value>{let mut o=input.as_object().cloned().ok_or("E_SCOPE: original source input record")?;if o.contains_key(role){return Err("E_INTEGRITY: invented intermediate role collides with original input".into());}o.insert(role.to_owned(),value.clone());Ok(Value::Object(o))}
-pub(super) fn scope(q:&Value,mapping:&Value,corpus:&Value,fit:&Value)->String{hash(&json!([mapping,hash(&json!(corpus.as_array().into_iter().flatten().filter(|r|r["sourceRoot"].as_str().is_some_and(|s|s.starts_with("acquired-skill:"))).map(hash).collect::<Vec<_>>())),hash(fit),q["skills"].as_object().into_iter().flatten().map(|(k,v)|json!([k,v["digest"]])).collect::<Vec<_>>(),q["evaluationSourceIds"]]))}
+pub fn scope(q:&Value,mapping:&Value,corpus:&Value,fit:&Value)->String{hash(&json!([mapping,hash(&json!(corpus.as_array().into_iter().flatten().filter(|r|r["sourceRoot"].as_str().is_some_and(|s|s.starts_with("acquired-skill:"))).map(hash).collect::<Vec<_>>())),hash(fit),q["skills"].as_object().into_iter().flatten().map(|(k,v)|json!([k,v["digest"]])).collect::<Vec<_>>(),q["evaluationSourceIds"]]))}
 pub(in super::super) fn available(q:&Value)->bool{q["skills"].as_object().is_some_and(|m|m.iter().filter(|(k,v)|super::super::predecessor_migration::candidate_source_alias(k)&&v["digest"].is_string()).map(|(_,v)|v["digest"].to_string()).collect::<BTreeSet<_>>().len()>=2)}
 fn compatible_sources(p:&Value,c:&Value)->bool{
  if p["capsuleDigest"]==c["capsuleDigest"]{return false;}
@@ -34,7 +34,7 @@ fn advance_consumer(v:&mut Value){v["consumerTargetAt"]=json!(v["consumerTargetA
 fn advance_producer(v:&mut Value){v["producerTargetAt"]=json!(v["producerTargetAt"].as_u64().unwrap_or(0)+1);v["producer"]=Value::Null;v["producerReceipts"]=json!([]);v["consumerAt"]=json!(0);v["consumerBindingCursor"]=graph::empty_assignment();v["consumerAssignment"]=Value::Null;v["consumerTargetAt"]=json!(0);v["consumer"]=Value::Null;v["caseAt"]=json!(0);v["fitReceipts"]=json!([]);v["counterfactualAt"]=json!(0);v["counterfactualReceipts"]=json!([]);v["vm"]=Value::Null;}
 // Exact native continuation, with no internal substitute evaluator and no
 // unmetered re-execution of a partially completed source computation.
-pub(super) fn run(vm:&mut Value,program:&Value,input:&Value,fuel:&mut u64,memory:u64,c:&AtomicBool)->R<Value>{
+pub fn run(vm:&mut Value,program:&Value,input:&Value,fuel:&mut u64,memory:u64,c:&AtomicBool)->R<Value>{
  if *fuel==0{return Ok(json!({"state":"frontier","blocker":{"kind":"work-grant"}}));}
  if vm.is_null(){*vm=continuation::start(program,input)?;}else if vm["state"]["program"]!=*program||vm["state"]["input"]!=*input{return Err("E_INTEGRITY: frozen cross-capsule execution input or program changed".into());}
  let vm_bytes=engineering::resident_bytes(vm)?.saturating_mul(2);
@@ -44,7 +44,7 @@ pub(super) fn run(vm:&mut Value,program:&Value,input:&Value,fuel:&mut u64,memory
  if actual["state"]=="suspended"{*vm=actual["checkpoint"].clone();return Ok(json!({"state":"frontier","blocker":actual["blocker"]}));}
  *vm=Value::Null;Ok(actual)
 }
-pub(super) fn original_case(r:&Value)->Value{json!({"id":r["id"],"sourceRoot":r["sourceRoot"],"partition":r["partition"],"input":r["input"]})}
+pub fn original_case(r:&Value)->Value{json!({"id":r["id"],"sourceRoot":r["sourceRoot"],"partition":r["partition"],"input":r["input"]})}
 fn wire(producer:&Value,consumer:&Value,role:&str)->R<Value>{
  let identity=hash(&json!([producer["program"],consumer["program"],role]));let(mut functions,p)=engineering::link_pure_mechanism(&producer["program"],&format!("cross-capsule-producer:{identity}"))?;
  let(extra,c)=engineering::link_pure_mechanism(&consumer["program"],&format!("cross-capsule-consumer:{identity}"))?;

@@ -13,7 +13,7 @@ fn hex(s:&str)->bool{s.len()==64&&s.bytes().all(|b|b.is_ascii_hexdigit())}
 fn strings(v:&Value)->BTreeSet<String>{v.as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_owned).collect()}
 fn seal(body:Value)->Value{json!({"digest":hash(&body),"body":body})}
 fn sealed(v:&Value)->bool{v["digest"]==hash(&v["body"])}
-pub(in crate::cognition) fn baseline_artifact(rule:&str)->String{hash(&json!(["original-native-context-equality-resolution",rule]))}
+pub fn baseline_artifact(rule:&str)->String{hash(&json!(["original-native-context-equality-resolution",rule]))}
 fn unescape(raw:&str)->Option<String>{let mut decoded=String::new();let mut chars=raw.chars();while let Some(v)=chars.next(){if v!='~'{decoded.push(v);continue;}match chars.next(){Some('0')=>decoded.push('~'),Some('1')=>decoded.push('/'),_=>return None,}}Some(decoded)}
 fn mask(value:&Value,output:&str)->Option<Value>{
  let (parent,leaf)=output.rsplit_once('/')?;let leaf=unescape(leaf)?;let mut masked=value.clone();
@@ -24,7 +24,7 @@ fn mask(value:&Value,output:&str)->Option<Value>{
 /// Neither the selected extra coordinate set nor prediction participates
 /// in this identity. The available original source context, exact target
 /// row/role and complete separately observed output define the task.
-pub(in crate::cognition) fn original_case(source:&Value,rule:&str,row:&Value,ordinal:usize,output_path:&str,expected:&Value)->Option<Value>{
+pub fn original_case(source:&Value,rule:&str,row:&Value,ordinal:usize,output_path:&str,expected:&Value)->Option<Value>{
  let root=source["sourceRoot"].as_str().filter(|s|!s.is_empty())?;let pin=source["sourceSha256"].as_str().filter(|s|hex(s))?;
  let scope=source["sourceScopeDigest"].as_str().filter(|s|hex(s))?;let collection=source["originalCollectionPointer"].as_str()?;
  let pins=strings(&source["originalIndependentContentPins"]);
@@ -35,7 +35,7 @@ pub(in crate::cognition) fn original_case(source:&Value,rule:&str,row:&Value,ord
 /// Peer groups carry only original row ordinals and value digests. The
 /// target itself must be excluded from every group. Distinct supported
 /// outcomes prove ambiguity; absent peers prove only missing coverage.
-pub(in crate::cognition) fn behavior(case:&Value,artifact:&str,context_digest:&str,groups:Vec<Value>,actual:Option<&Value>)->Option<Value>{
+pub fn behavior(case:&Value,artifact:&str,context_digest:&str,groups:Vec<Value>,actual:Option<&Value>)->Option<Value>{
  if !sealed(case)||!hex(artifact)||!hex(context_digest){return None;}
  let b=&case["body"];let ordinal=b["actualOriginalTargetRowOrdinal"].as_u64()?;
  let mut seen=BTreeSet::new();let mut peer_rows=BTreeSet::new();
@@ -45,7 +45,7 @@ pub(in crate::cognition) fn behavior(case:&Value,artifact:&str,context_digest:&s
  let matched=actual.as_ref().is_some_and(|p|b["actualObservedCompleteOutcomeDigest"]==*p);
  Some(seal(json!({"schema":BEHAVIOR,"actualOriginalCaseDigest":case["digest"],"actualMechanismArtifactIdentity":artifact,"actualExecutedRepresentationalContextDigest":context_digest,"actualMaskedOriginalPeerOutcomeGroups":groups,"actualNativeSourceResolutionState":state,"actualCompleteOutputObserved":actual.is_some(),"actualNativeObservedOutputDigest":actual,"actualCompleteOutcomeMatched":matched,"actualTargetOutcomeExcludedFromPrediction":true,"actualNoUniqueOutputIsNotWorldCounterclaim":true,"historicalValuesRetained":false,"externalEffectsAuthorized":false})))
 }
-pub(in crate::cognition) fn verified_pin(row:&Value,artifact:&str,fit:&BTreeSet<String>,held:&BTreeSet<String>)->Option<(String,BTreeSet<String>,bool)>{
+pub fn verified_pin(row:&Value,artifact:&str,fit:&BTreeSet<String>,held:&BTreeSet<String>)->Option<(String,BTreeSet<String>,bool)>{
  let case=&row["actualExactContextRepresentationCase"];let b=&case["body"];let source=&b["originalIndependentSource"];let proof=&row["actualContextResolutionBehavior"];let p=&proof["body"];
  if !sealed(case)||!sealed(proof)||b["schema"]!=CASE||p["schema"]!=BEHAVIOR||b["historicalValuesRetained"]!=false||p["historicalValuesRetained"]!=false||b["externalEffectsAuthorized"]!=false||p["externalEffectsAuthorized"]!=false||
     b["actualTargetOutcomeExcludedFromMechanismInputs"]!=true||p["actualTargetOutcomeExcludedFromPrediction"]!=true||p["actualNoUniqueOutputIsNotWorldCounterclaim"]!=true||p["actualOriginalCaseDigest"]!=case["digest"]||p["actualMechanismArtifactIdentity"]!=artifact||!hex(artifact)||
@@ -68,7 +68,7 @@ pub(in crate::cognition) fn verified_pin(row:&Value,artifact:&str,fit:&BTreeSet<
 /// Reopen the compact original native comparison receipt transported
 /// through the common continual ledger. Candidate-specific identities
 /// and exact original partitions cannot change under a different wrapper.
-pub(in crate::cognition) fn receipt(w:&Value)->Option<&Value>{
+pub fn receipt(w:&Value)->Option<&Value>{
  let e=&w["originalEvidenceReceipt"];let r=&e["actualMechanismComparisonReceipt"];let b=&r["body"];let artifact=w["artifactIdentity"].as_str().filter(|v|hex(v))?;
  if !sealed(r)||b["schema"]!="asterion.control.actual-native-context-representation-case-receipt/1"||e["actualComparisonDigest"]!=r["digest"]||b["actualMechanismArtifactIdentity"]!=artifact||
     b["actualOriginalRepresentationContract"]!=w["typedFamily"]["predecessorRuleDigest"]||b["actualOriginalRepresentationHeldObservationDigest"]!=e["actualOriginalRepresentationHeldObservationDigest"]||
@@ -81,14 +81,14 @@ pub(in crate::cognition) fn receipt(w:&Value)->Option<&Value>{
  if rows.iter().any(|r|r["actualExactContextRepresentationCase"]["body"]["actualOriginalContextResolutionContract"]!=b["actualOriginalRepresentationContract"]||verified_pin(r,artifact,&fit,&held).is_none()){return None;}
  Some(b)
 }
-pub(in crate::cognition) fn historical(w:&Value)->bool{
+pub fn historical(w:&Value)->bool{
  if w["kind"]!=KIND||w["epistemicState"]!="historically-replayed-context-representation-case-coverage"||w["independentQualificationEstablished"]!=false{return false;}
  let e=&w["originalEvidenceReceipt"];let mut raw=w.clone();let Some(digest)=raw.as_object_mut().and_then(|r|r.remove("witnessDigest"))else{return false;};
  digest==hash(&raw)&&receipt(w).is_some()&&e["actualHistoricalCoverageComparisonOnly"]==true&&e["actualHistoricalRetentionIsIndependentGain"]==false&&e["actualHistoricalPriorSourceComparisonDigests"].as_array().is_some_and(|a|!a.is_empty())&&e["actualIndependentHeldComparisonMode"]=="historical-regression-only"
 }
 /// A fresh case witness must actually carry the exact comparable behavior
 /// of the frozen representation or its original predecessor.
-pub(in crate::cognition) fn fresh(w:&Value)->bool{
+pub fn fresh(w:&Value)->bool{
  if w["kind"]!=KIND||w["epistemicState"]!="independently-compared-context-representation-cases"||w["independentQualificationEstablished"]!=true{return false;}
  let e=&w["originalEvidenceReceipt"];let mut raw=w.clone();let Some(digest)=raw.as_object_mut().and_then(|r|r.remove("witnessDigest"))else{return false;};
  digest==hash(&raw)&&receipt(w).is_some()&&e["actualHistoricalCoverageComparisonOnly"]==false&&e["actualIndependentHeldComparisonMode"]=="fresh-source-disjoint"&&e["actualRoleInstantiationUsedOutcomeLabels"]==false&&e["actualOriginalComparisonReceiptIsCandidateSelfReport"]==false
@@ -97,14 +97,14 @@ pub(in crate::cognition) fn fresh(w:&Value)->bool{
 /// be linked to an actually independently observed original context from
 /// the earlier source comparison. Sharded case receipts share that source
 /// identity without requiring that the old and new artifacts be identical.
-pub(in crate::cognition) type FreshIndex=std::collections::BTreeMap<(String,String),BTreeSet<String>>;
-pub(in crate::cognition) fn fresh_index(rows:&[Value])->FreshIndex{
+pub type FreshIndex=std::collections::BTreeMap<(String,String),BTreeSet<String>>;
+pub fn fresh_index(rows:&[Value])->FreshIndex{
  let mut result=FreshIndex::new();for w in rows.iter().filter(|w|fresh(w)){
   let Some(b)=receipt(w)else{continue;};let Some(id)=w["experienceId"].as_str().filter(|id|hex(id))else{continue;};let source=b["actualOriginalRepresentationHeldObservationDigest"].as_str().unwrap_or("").to_owned();
   for row in b["actualCompactIndependentContextRepresentationCases"].as_array().into_iter().flatten(){if let Some(case)=row["actualExactContextRepresentationCase"]["digest"].as_str().filter(|p|hex(p)){result.entry((source.clone(),case.into())).or_default().insert(id.into());}}
  }result
 }
-pub(in crate::cognition) fn historical_prerequisites(w:&Value,index:&FreshIndex)->Option<BTreeSet<String>>{
+pub fn historical_prerequisites(w:&Value,index:&FreshIndex)->Option<BTreeSet<String>>{
  if !historical(w){return None;}let body=receipt(w)?;let prior=strings(&body["actualHistoricalPriorSourceComparisonDigests"]);if prior.is_empty()||!prior.iter().all(|p|hex(p)){return None;}
  let mut required=BTreeSet::new();for row in body["actualCompactIndependentContextRepresentationCases"].as_array()?{
   let case=row["actualExactContextRepresentationCase"]["digest"].as_str().filter(|p|hex(p))?;
@@ -116,7 +116,7 @@ pub(in crate::cognition) fn historical_prerequisites(w:&Value,index:&FreshIndex)
 /// A genuinely new source cohort compared both mechanisms before any case
 /// from it was seen is independent of historical successful scopes, even
 /// when some other rows from that *same new cohort* were successful.
-pub(in crate::cognition) fn verified_fresh_cohort(w:&Value,row:&Value)->Option<String>{
+pub fn verified_fresh_cohort(w:&Value,row:&Value)->Option<String>{
  if !fresh(w){return None;}let b=receipt(w)?;if b["actualCurrentSourceCohortWasFreshToMechanism"]!=true{return None;}
  let fit=strings(&b["constructionContentPins"]);let held=strings(&b["independentHeldContentPins"]);let prior=strings(&b["actualPriorMechanismAssessmentContentPins"]);let prior_roots=strings(&b["actualPriorMechanismAssessmentSourceRoots"]);let source=&row["actualExactContextRepresentationCase"]["body"]["originalIndependentSource"];
  let root=source["sourceRoot"].as_str()?;let source_pins=strings(&source["originalIndependentContentPins"]);

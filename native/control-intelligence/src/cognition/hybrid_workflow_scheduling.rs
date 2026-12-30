@@ -3,7 +3,7 @@
 use serde_json::{json,Value};
 use std::collections::{BTreeMap,BTreeSet};
 fn key(v:&Value)->Result<&str,String>{v["id"].as_str().filter(|s|!s.is_empty()).ok_or("E_TYPE: workflow schedule node identity".into())}
-pub(crate) fn dependencies(nodes:&[Value],links:&[Value])->Result<BTreeMap<String,BTreeSet<String>>,String>{
+pub fn dependencies(nodes:&[Value],links:&[Value])->Result<BTreeMap<String,BTreeSet<String>>,String>{
  let mut deps=BTreeMap::new();for n in nodes{let id=key(n)?;if deps.insert(id.to_owned(),BTreeSet::new()).is_some(){return Err("E_TYPE: duplicate graph schedule node".into());}}
  for n in nodes{let id=key(n)?;for prior in n["after"].as_array().into_iter().flatten(){let prev=prior.as_str().ok_or("E_TYPE: explicit graph ordering dependency")?;if prev==id||!deps.contains_key(prev){return Err("E_SCOPE: unknown or self ordering dependency".into());}deps.get_mut(id).unwrap().insert(prev.into());}}
  for e in links{let a=e["fromNode"].as_str().ok_or("E_TYPE: graph producer identity")?;let b=e["toNode"].as_str().ok_or("E_TYPE: graph consumer identity")?;if a==b||!deps.contains_key(a)||!deps.contains_key(b){return Err("E_SCOPE: unknown or self dataflow dependency".into());}deps.get_mut(b).unwrap().insert(a.into());}
@@ -11,7 +11,7 @@ pub(crate) fn dependencies(nodes:&[Value],links:&[Value])->Result<BTreeMap<Strin
 }
 /// Kahn frontiers preserve explicit precedence and permit all independent read
 /// nodes to be admitted together. Native computation remains work-granted.
-pub(crate) fn schedule(nodes:Vec<Value>,links:&[Value])->Result<(Vec<Value>,Value),String>{
+pub fn schedule(nodes:Vec<Value>,links:&[Value])->Result<(Vec<Value>,Value),String>{
  let deps=dependencies(&nodes,links)?;let ids=nodes.iter().map(|n|key(n).map(str::to_owned)).collect::<Result<Vec<_>,_>>()?;
  let index=ids.iter().enumerate().map(|(i,id)|(id.as_str(),i)).collect::<BTreeMap<_,_>>();
  let mut incoming=vec![0usize;nodes.len()];let mut children=vec![Vec::<usize>::new();nodes.len()];
@@ -26,7 +26,7 @@ pub(crate) fn schedule(nodes:Vec<Value>,links:&[Value])->Result<(Vec<Value>,Valu
  if result.len()!=nodes.len(){return Err("E_SCOPE: hybrid workflow contains a dependency cycle".into());}
  Ok((result,json!(frontiers)))
 }
-pub(crate) fn ready_reads<'a>(nodes:&'a[Value],links:&[Value],at:usize,outputs:&Value)->Result<Vec<&'a Value>,String>{
+pub fn ready_reads<'a>(nodes:&'a[Value],links:&[Value],at:usize,outputs:&Value)->Result<Vec<&'a Value>,String>{
  let deps=dependencies(nodes,links)?;let mut result=Vec::new();
  for n in nodes.iter().skip(at){if n["kind"]!="read"{break;}let id=key(n)?;if deps[id].iter().any(|d|outputs.get(d).is_none()){break;}result.push(n);}
  Ok(result)

@@ -129,7 +129,7 @@ fn hydrated_child(v:&Value,cap:&Value,fitting:bool)->R<Value>{
 }
 fn suspended(v:&Value)->Value{json!({"state":"suspended","checkpoint":seal(v),"studyPhase":v["phase"],"actualFreshReplayCount":v["fitReceipts"].as_array().map(Vec::len).unwrap_or(0),
  "actualIndependentOutcomeCount":v["assessmentReceipts"].as_array().map(Vec::len).unwrap_or(0),"externalEffectsAuthorized":false,"activationAuthorized":false})}
-pub(super) fn study(q:&Value,c:&AtomicBool)->R<Value>{
+pub fn study(q:&Value,c:&AtomicBool)->R<Value>{
  stop(c)?;let objective=st(q,"objective")?;
  if q["externalEffectsAuthorized"]!=false||q["pureDestinationStudyOnly"]!=true||st(q,"originLeaseDigest")?.len()!=64{return Err("E_SCOPE: exact reviewed origin competence and destination local study required".into());}
  let cap=&q["originArtifact"];

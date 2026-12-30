@@ -45,7 +45,7 @@ fn matching_components(actual:&Value,expected:&Value,path:&str,out:&mut BTreeMap
  if let (Some(a),Some(b))=(actual.as_object(),expected.as_object()){for(key,v) in a{if let Some(w)=b.get(key){matching_components(v,w,&format!("{path}/{}",esc(key)),out);}}}
  else if let (Some(a),Some(b))=(actual.as_array(),expected.as_array()){for (i,(v,w)) in a.iter().zip(b).enumerate(){matching_components(v,w,&format!("{path}/{i}"),out);}}
 }
-pub(super) fn prepare(prior:&Value,scope:&Value,prior_failure:&Value,mapping:&Value,grammar:&Value,fit:&Value,baseline:&Value)->R<Option<Value>>{
+pub fn prepare(prior:&Value,scope:&Value,prior_failure:&Value,mapping:&Value,grammar:&Value,fit:&Value,baseline:&Value)->R<Option<Value>>{
  let old_failure=&prior_failure["body"];let earlier=&old_failure["originalAssessment"];if earlier["programDigest"]!=prior["programDigest"]||earlier["state"]!="evaluated"||earlier["passed"]!=false||earlier["results"].as_array().is_none_or(|r|!r.iter().any(|r|r["passed"]==false)){return Ok(None);}
  let historical_sources=old_failure["previousEvaluationTables"].as_array().cloned().unwrap_or_else(||vec![old_failure["previousEvaluationTable"].clone()]);
  let historical_pins=historical_sources.iter().flat_map(super::witness_pins).collect::<BTreeSet<_>>();let historical_roots=historical_sources.iter().filter_map(|r|r["sourceId"].as_str()).map(str::to_owned).collect::<BTreeSet<_>>();
@@ -56,7 +56,7 @@ pub(super) fn prepare(prior:&Value,scope:&Value,prior_failure:&Value,mapping:&Va
 /// whole independent assessment are distinct evidence kinds. Both can
 /// motivate fresh fit-only computation. Only the latter establishes a prior
 /// independent failure; neither supplies fresh held labels to construction.
-pub(super) fn prepare_from_observed_failure(prior:&Value,scope:&Value,mapping:&Value,grammar:&Value,fit:&Value,baseline:&Value,failure:&Value)->R<Option<Value>>{
+pub fn prepare_from_observed_failure(prior:&Value,scope:&Value,mapping:&Value,grammar:&Value,fit:&Value,baseline:&Value,failure:&Value)->R<Option<Value>>{
  let Some(roles)=role_set(mapping).filter(|r|!r.is_empty())else{return Ok(None);};let old=prior["actualInputContract"]["selectedActualInputRoles"].as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_owned).collect::<BTreeSet<_>>();
  let historical_pins=failure["sourcePins"].as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_owned).collect::<BTreeSet<_>>();
  let historical_roots=failure["sourceRoots"].as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_owned).collect::<BTreeSet<_>>();
@@ -129,7 +129,7 @@ fn begin_correction(s:&mut Value,rows:&[Value],field:&str)->R<()>{
 }
 fn suspend(s:&Value,reason:Value)->Value{json!({"state":"suspended","checkpoint":s,"reason":reason})}
 fn reject(s:&mut Value){s["phase"]=json!("derive-correction");s["candidate"]=Value::Null;s["probeAt"]=Value::Null;s["probeVm"]=Value::Null;s["intervention"]=Value::Null;s["wholeReplay"]=Value::Null;}
-pub(super) fn resume(prior:&Value,scope:&Value,fit:&Value,checkpoint:&Value,grant:&Value,c:&AtomicBool)->R<Value>{
+pub fn resume(prior:&Value,scope:&Value,fit:&Value,checkpoint:&Value,grant:&Value,c:&AtomicBool)->R<Value>{
  stop(c)?;let mut s=checkpoint.clone();if s["schema"]!="asterion.control.actual-native-residual-evolution-cursor/1"||s["previousProgramDigest"]!=prior["programDigest"]||s["originalConstructionScopeDigest"]!=scope["digest"]||s["originalFitDigest"]!=sha(&fit.to_string()){return Err("E_INTEGRITY: prior native corrective evolution evidence changed".into());}
  let memory=grant["memoryBytes"].as_u64().unwrap_or(64<<20);let occupied=engineering::resident_bytes(&s)?.saturating_mul(2);if occupied>=memory{return Ok(suspend(&s,json!({"kind":"memory","minimumMemoryBytes":occupied.saturating_add(65536)})));}
  let mut local_grant=grant.clone();local_grant["memoryBytes"]=json!(memory-occupied);let grant=&local_grant;

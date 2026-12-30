@@ -32,7 +32,7 @@ fn execute(job:Job,c:&AtomicBool)->Result<(usize,Value),String>{
 /// qualified replacement of an earlier pure stage. Any changed capsule
 /// gets a new exact child cursor; no historical sibling results are reused
 /// against changed inputs or source.
-pub(super) fn recover_frontier(v:&mut Value,prior:&Value)->Result<(),String>{
+pub fn recover_frontier(v:&mut Value,prior:&Value)->Result<(),String>{
  if prior.is_null(){v["nativeBatch"]=Value::Null;return Ok(());}
  let body=v["definition"]["body"].clone();let ns=nodes(&body)?;let at=v["next"].as_u64().ok_or("E_INTEGRITY: actual recovery native frontier prefix")? as usize;
  let links=body["links"].as_array().ok_or("E_INTEGRITY: actual recovery native frontier source links")?;let current=ready(ns,links,at,&v["outputs"])?;
@@ -47,7 +47,7 @@ pub(super) fn recover_frontier(v:&mut Value,prior:&Value)->Result<(),String>{
  }
  v["nativeBatch"]=json!({"schema":"asterion.control.independent-native-workflow-frontier/1","definitionDigest":v["definition"]["digest"],"start":at,"children":children,"originalExternalEffectsAuthorized":false});Ok(())
 }
-pub(super) fn advance(q:&Value,v:&mut Value,body:&Value,ns:&[Value],at:usize,m:u64,c:&AtomicBool)->Result<Option<Value>,String>{
+pub fn advance(q:&Value,v:&mut Value,body:&Value,ns:&[Value],at:usize,m:u64,c:&AtomicBool)->Result<Option<Value>,String>{
  if body["executionFrontiers"].as_array().is_none()||!v["nativeCursor"].is_null(){return Ok(None);}
  let ready=ready(ns,body["links"].as_array().ok_or("E_INTEGRITY: native workflow source links")?,at,&v["outputs"])?;
  let had=!v["nativeBatch"].is_null();if ready.len()<2&&!had{return Ok(None);}

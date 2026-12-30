@@ -13,11 +13,11 @@ type R<T>=Result<T,String>;
 #[path="goal_program_interpolants.rs"] mod interpolants;
 #[path="goal_program_abstraction_frontier.rs"] mod renewable;
 #[path="goal_recursive_abstraction.rs"] mod recursive_abstraction;
-pub(super) use renewable::advance as advance_renewable;
+pub use renewable::advance as advance_renewable;
 fn sha(s:&str)->String{asterion_store::persistence::hash(s.as_bytes())}
 fn esc(s:&str)->String{s.replace('~',"~0").replace('/',"~1")}
 fn concrete(t:&str)->bool{matches!(t,"integer"|"number"|"boolean"|"string"|"array"|"object"|"null")}
-pub(super) fn input_types(shape:&Value)->Value{fn walk(v:&Value,p:&str,m:&mut BTreeMap<String,String>){if let Some(k)=v["kind"].as_str(){let k=if k=="record"{"object"}else{k};if concrete(k){m.insert(p.into(),k.into());}}if let Some(fields)=v["fields"].as_object(){for(k,v)in fields{if v["nullable"]!=true&&v["optional"]!=true{walk(v,&format!("{p}/{}",esc(k)),m);}}}}
+pub fn input_types(shape:&Value)->Value{fn walk(v:&Value,p:&str,m:&mut BTreeMap<String,String>){if let Some(k)=v["kind"].as_str(){let k=if k=="record"{"object"}else{k};if concrete(k){m.insert(p.into(),k.into());}}if let Some(fields)=v["fields"].as_object(){for(k,v)in fields{if v["nullable"]!=true&&v["optional"]!=true{walk(v,&format!("{p}/{}",esc(k)),m);}}}}
  let mut out=BTreeMap::new();walk(shape,"",&mut out);json!(out)}
 #[derive(Clone,serde::Serialize,serde::Deserialize)]struct Candidate{template:Value,kind:String,operators:usize,holes:usize,witness:Value,roots:BTreeSet<String>,pins:BTreeSet<String>,domain:String,program_digest:String,#[serde(default)] closure:Value}
 struct Builder<'a>{nodes:&'a BTreeMap<String,Value>,root:&'a str,holes:BTreeMap<String,(String,String)>,operators:usize,budget:usize}
@@ -201,9 +201,9 @@ fn add_scoped_variables(productions:&mut Vec<Value>,template:&Value,source_roots
  fn walk(v:&Value,out:&mut BTreeSet<(String,String)>){if v.get("$hole").is_some(){for(name,t)in v["bind"].as_object().into_iter().flatten(){if let Some(kind)=t.as_str(){out.insert((name.clone(),kind.into()));}}return;}match v{Value::Object(o)=>for x in o.values(){walk(x,out);},Value::Array(a)=>for x in a{walk(x,out);},_=>{}}}
  let mut variables=BTreeSet::new();walk(template,&mut variables);for(name,kind)in variables{add_production(productions,&kind,&json!({"op":"var","name":name}),&json!({(name):kind}),source_roots)?;}Ok(())
 }
-pub(super) fn augment(grammar:&Value,corpus:&Value,c:&AtomicBool)->R<(Value,Value)>{augment_with_macro_scope(grammar,corpus,&Value::Null,&[],c)}
-pub(super) fn augment_with_macro_scope(grammar:&Value,corpus:&Value,models:&Value,current:&[BTreeSet<String>],c:&AtomicBool)->R<(Value,Value)>{augment_granted(grammar,corpus,models,current,&json!({"memoryBytes":64u64<<20,"work":100000}),c)}
-pub(super) fn augment_granted(grammar:&Value,corpus:&Value,models:&Value,current:&[BTreeSet<String>],grant:&Value,c:&AtomicBool)->R<(Value,Value)>{augment_with_groups(grammar,corpus,models,current,grant,None,c)}
+pub fn augment(grammar:&Value,corpus:&Value,c:&AtomicBool)->R<(Value,Value)>{augment_with_macro_scope(grammar,corpus,&Value::Null,&[],c)}
+pub fn augment_with_macro_scope(grammar:&Value,corpus:&Value,models:&Value,current:&[BTreeSet<String>],c:&AtomicBool)->R<(Value,Value)>{augment_granted(grammar,corpus,models,current,&json!({"memoryBytes":64u64<<20,"work":100000}),c)}
+pub fn augment_granted(grammar:&Value,corpus:&Value,models:&Value,current:&[BTreeSet<String>],grant:&Value,c:&AtomicBool)->R<(Value,Value)>{augment_with_groups(grammar,corpus,models,current,grant,None,c)}
 fn augment_with_groups(grammar:&Value,corpus:&Value,models:&Value,current:&[BTreeSet<String>],grant:&Value,prepared:Option<(BTreeMap<String,Vec<Candidate>>,Value)>,c:&AtomicBool)->R<(Value,Value)>{
  let work=grant["work"].as_u64().or_else(||grant["steps"].as_u64()).unwrap_or(10000);let memory=grant["memoryBytes"].as_u64().unwrap_or(64<<20)/4;let mut resource=AbstractionResources{work:work/3,memory:memory/2,used:0,steps:0,incomplete:false};
  let mut grouped=BTreeMap::<String,Vec<Candidate>>::new();let mut retained=BTreeMap::<String,(Value,Value,BTreeSet<String>)>::new();
@@ -250,7 +250,7 @@ fn augment_with_groups(grammar:&Value,corpus:&Value,models:&Value,current:&[BTre
 /// A source-backed macro is only credited when the actual selected native
 /// search derivation names it and the frozen entire program passes held
 /// original evaluation. Candidate availability alone is not acquisition.
-pub(super) fn qualify(study:&mut Value,candidate:&Value,assessment:&Value){if !study.is_object(){return;}let derivation=candidate["productionDerivation"].as_array().into_iter().flatten().filter_map(Value::as_str).chain(candidate["actualFieldFitConstructionReceipts"].as_array().into_iter().flatten().filter(|r|r["actualOriginalFieldFitMatched"]==true).flat_map(|r|r["actualSourceProductionDerivation"].as_array().into_iter().flatten().filter_map(Value::as_str))).chain(candidate["actualFrozenPartialProcedureComposition"]["actualGuardPrograms"].as_array().into_iter().flatten().filter(|r|r["actualFitRoutingEvidence"]["allObservedCasesMatched"]==true).flat_map(|r|r["productionDerivation"].as_array().into_iter().flatten().filter_map(Value::as_str))).collect::<BTreeSet<_>>();let passed=assessment["state"]=="evaluated"&&assessment["passed"]==true&&assessment["programDigest"]==candidate["programDigest"];
+pub fn qualify(study:&mut Value,candidate:&Value,assessment:&Value){if !study.is_object(){return;}let derivation=candidate["productionDerivation"].as_array().into_iter().flatten().filter_map(Value::as_str).chain(candidate["actualFieldFitConstructionReceipts"].as_array().into_iter().flatten().filter(|r|r["actualOriginalFieldFitMatched"]==true).flat_map(|r|r["actualSourceProductionDerivation"].as_array().into_iter().flatten().filter_map(Value::as_str))).chain(candidate["actualFrozenPartialProcedureComposition"]["actualGuardPrograms"].as_array().into_iter().flatten().filter(|r|r["actualFitRoutingEvidence"]["allObservedCasesMatched"]==true).flat_map(|r|r["productionDerivation"].as_array().into_iter().flatten().filter_map(Value::as_str))).collect::<BTreeSet<_>>();let passed=assessment["state"]=="evaluated"&&assessment["passed"]==true&&assessment["programDigest"]==candidate["programDigest"];
  let mut used=Vec::new();for row in study["actualAcquiredCompositeProductions"].as_array_mut().into_iter().flatten(){let selected=row["productionDigest"].as_str().is_some_and(|p|derivation.contains(p))&&(!row["actualRecursiveClosureFunctions"].is_object()||recursive_abstraction::used(&candidate["program"],&row["valueFreeTypedMacroTemplate"],&row["actualRecursiveClosureFunctions"]));row["actualSelectedNativeConstructionUsedProduction"]=json!(selected);row["actualIndependentQualificationEstablished"]=json!(selected&&passed);if selected&&passed{used.push(row["productionDigest"].clone());}}
  study["actualSourceDisjointQualifiedMacroDigests"]=json!(used);study["actualFrozenWholeProgramAssessmentDigest"]=assessment["resultDigest"].clone();study["actualFrozenProgramDigest"]=candidate["programDigest"].clone();
 }
@@ -280,7 +280,7 @@ fn validate_production(row:&Value,construction:&BTreeSet<String>,held:&BTreeSet<
 /// Retain only actually used source-disjoint productions from an actual
 /// independently assessed whole computation. Qualification is conditional
 /// on that exact carrier program, not standalone universal correctness.
-pub(super) fn qualified_manifest(stage:&Value,body:&Value,study:&Value,candidate:&Value,assessment:&Value)->R<Value>{
+pub fn qualified_manifest(stage:&Value,body:&Value,study:&Value,candidate:&Value,assessment:&Value)->R<Value>{
  if study["actualFrozenWholeProgramAssessmentDigest"]!=assessment["resultDigest"]||study["actualFrozenProgramDigest"]!=candidate["programDigest"]||assessment["state"]!="evaluated"||assessment["passed"]!=true||assessment["programDigest"]!=candidate["programDigest"]{return Ok(Value::Null);}
  let proof=&stage["actualIndependentObservedInterfaceExpansion"]["body"];
  if proof["actualEvaluatedOriginalProgramDigest"]!=candidate["programDigest"]||proof["actualIndependentAssessmentResultDigest"]!=assessment["resultDigest"]||proof["actualIndependentEvidenceDigest"]!=assessment["evidenceDigest"]{return Ok(Value::Null);}
@@ -314,7 +314,7 @@ const HISTORY_SCHEMA:&str="asterion.control.historical-requalified-abstraction-c
 /// The host already authenticated the exact origin lease before this local
 /// transfer. Persist one compact original carrier proof, not a growing chain
 /// of old examples, invocations, or source permissions.
-pub(super) fn rebased_history(stage:&Value,origin:&Value,origin_lease_digest:&str,authorized_content:&Value)->R<Value>{
+pub fn rebased_history(stage:&Value,origin:&Value,origin_lease_digest:&str,authorized_content:&Value)->R<Value>{
  let (manifest,interface,original_carrier,first_export)=if let Some(current)=stage.get("actualQualifiedReusableAbstractionManifest"){
   (current,&stage["actualIndependentObservedInterfaceExpansion"],origin["digest"].clone(),json!(origin_lease_digest))
  }else if let Some(history)=stage.get("actualHistoricalQualifiedAbstractionCarrier"){
@@ -326,7 +326,7 @@ pub(super) fn rebased_history(stage:&Value,origin:&Value,origin_lease_digest:&st
  let body=json!({"schema":HISTORY_SCHEMA,"actualOriginalCarrierCapsuleDigest":original_carrier,"actualOriginalCarrierFirstExportLeaseDigest":first_export,"actualImmediateAuthorizedOriginCapsuleDigest":origin["digest"],"actualImmediateAuthorizedOriginLeaseDigest":origin_lease_digest,"actualUnchangedCarrierStageProgramDigest":stage["programDigest"],"actualOriginalHistoricalSourceContentPins":all,"originalQualifiedAbstractionManifest":manifest,"originalIndependentCarrierInterfaceProof":interface,"actualHistoricalAbstractionQualificationOnly":true,"actualFreshDestinationQualificationEstablished":false,"historicalSourceExampleValuesRetained":false,"originExecutionAuthorityTransferred":false,"externalEffectsAuthorized":false});
  Ok(json!({"digest":sha(&body.to_string()),"body":body}))
 }
-pub(super) fn validate_stage_manifest(stage:&Value,capsule_body:&Value)->R<()>{
+pub fn validate_stage_manifest(stage:&Value,capsule_body:&Value)->R<()>{
  let mut construction=pins(&capsule_body["originalSourceContentPins"]);construction.extend(stage["originalEvidenceSources"].as_array().into_iter().flatten().filter(|r|r["supportKind"]!="independent-assessment").flat_map(source_pins));
  if let Some(manifest)=stage.get("actualQualifiedReusableAbstractionManifest"){validate_carrier_manifest(stage,manifest,&stage["actualIndependentObservedInterfaceExpansion"],&construction)?;}
  if let Some(history)=stage.get("actualHistoricalQualifiedAbstractionCarrier"){
@@ -342,7 +342,7 @@ pub(super) fn validate_stage_manifest(stage:&Value,capsule_body:&Value)->R<()>{
 /// Old carrier proof is a grammar prior only when the current destination
 /// graph really passed its own independent original outcome assessment.
 /// Never promote the mere pre-assessment rebased executable.
-pub(super) fn active_retained_manifest(stage:&Value)->(Value,Value){
+pub fn active_retained_manifest(stage:&Value)->(Value,Value){
  if let Some(current)=stage.get("actualQualifiedReusableAbstractionManifest"){return (current.clone(),Value::Null);}
  let h=&stage["actualHistoricalQualifiedAbstractionCarrier"];let b=&h["body"];let proof=&stage["actualIndependentObservedInterfaceExpansion"];let p=&proof["body"];
  if h.is_object()&&p["schema"]=="asterion.control.independently-observed-transfer-skill-interface/1"&&p["actualFrozenStageProgramDigest"]==stage["programDigest"]&&p["actualOriginCapabilityDigest"]==b["actualImmediateAuthorizedOriginCapsuleDigest"]&&p["wholeGraphOriginalOutcomeMatched"]==true&&p["individualStageIndependentlyQualified"]==false&&p["historicalHeldValuesRetained"]==false&&p["heldLabelsUsedToConstructProgram"]==false&&p["externalEffectsAuthorized"]==false{
@@ -356,7 +356,7 @@ pub(super) fn active_retained_manifest(stage:&Value)->(Value,Value){
 /// itself caused success or failure. Preserve selected production identity,
 /// source lineage and exact complete carrier outcome references even when
 /// the new carrier failed and will not be retained as a live skill.
-pub(super) fn selected_carrier_outcome(study:&Value,candidate:&Value,assessment:&Value,construction:&BTreeSet<String>,held:&BTreeSet<String>,case_study:&Value)->R<Value>{
+pub fn selected_carrier_outcome(study:&Value,candidate:&Value,assessment:&Value,construction:&BTreeSet<String>,held:&BTreeSet<String>,case_study:&Value)->R<Value>{
  if assessment["state"]!="evaluated"||assessment["complete"]!=true||!assessment["passed"].is_boolean()||assessment["programDigest"]!=candidate["programDigest"]||study["actualFrozenProgramDigest"]!=candidate["programDigest"]||study["actualFrozenWholeProgramAssessmentDigest"]!=assessment["resultDigest"]||construction.is_empty()||held.is_empty()||!construction.is_disjoint(held){return Ok(Value::Null);}
  let cases=&case_study["body"];if case_study["digest"]!=sha(&cases.to_string())||cases["actualEvaluatedProgramDigest"]!=candidate["programDigest"]||cases["actualNativeAssessmentDigest"]!=assessment["resultDigest"]||cases["actualOriginalFrozenAssessmentEvidenceDigest"]!=assessment["evidenceDigest"]||cases["actualFullOutcomePassed"]!=assessment["passed"]{return Ok(Value::Null);}
  let mut selected=BTreeMap::new();for row in study["actualAcquiredCompositeProductions"].as_array().into_iter().flatten(){
@@ -372,7 +372,7 @@ pub(super) fn selected_carrier_outcome(study:&Value,candidate:&Value,assessment:
 /// Value/name-free executable architecture identity for fit-frontier
 /// diversity. This is a conservative structural comparator, not a proof
 /// that two programs are equivalent or causally different.
-pub(super) fn mechanism_graph_identity(program:&Value)->String{
+pub fn mechanism_graph_identity(program:&Value)->String{
  fn scalar(v:&Value)->Value{match v{Value::Null=>json!("null"),Value::Bool(_)=>json!("boolean"),Value::Number(n)=>json!(if n.is_i64()||n.is_u64(){"integer"}else{"number"}),Value::String(_)=>json!("string"),Value::Array(a)=>json!(["array",a.iter().map(scalar).collect::<Vec<_>>()]),Value::Object(o)=>{let mut fields=o.values().map(scalar).collect::<Vec<_>>();fields.sort_by_key(Value::to_string);json!(["record",fields])}}}
  struct Walk<'a>{functions:&'a Value,input_roles:BTreeMap<String,usize>,next_binding:usize,active:Vec<String>,memo:BTreeMap<String,Value>}
  impl Walk<'_>{

@@ -4,7 +4,7 @@
 use serde_json::{json,Value};use std::collections::{BTreeMap,BTreeSet};use std::sync::atomic::{AtomicBool,Ordering};
 #[path="integration_office/ooxml.rs"] mod ooxml;
 #[derive(Clone,Debug)]
-pub(super) struct Table{pub title:String,pub columns:Vec<String>,pub rows:Vec<Vec<Value>>,pub provenance:String}
+pub struct Table{pub title:String,pub columns:Vec<String>,pub rows:Vec<Vec<Value>>,pub provenance:String}
 fn hash(data:&[u8])->String{asterion_store::persistence::hash(data)}
 // Original JSON is a relational source graph, not a flat spreadsheet.
 // Derive stable source-linked rows from arbitrary nested collections. Every
@@ -53,17 +53,17 @@ fn table_model(receipts:&[Value],memory:u64,cancel:&AtomicBool)->Result<Vec<Tabl
  }
  tables.insert(0,Table{title:"Source receipts".into(),columns:vec!["capability".into(),"requestId".into(),"revision".into(),"payloadSha256".into()],rows:index,provenance:"source-index".into()});Ok(tables)
 }
-pub(super) fn requested(objective:&str)->bool{
+pub fn requested(objective:&str)->bool{
  let lower=objective.to_ascii_lowercase();["spreadsheet","workbook","xlsx","slide deck","powerpoint","presentation","pptx"].iter().any(|term|lower.contains(term))
 }
-pub(super) struct PreparedOffice{packages:Vec<(&'static str,&'static str,Vec<(String,String)>)>,pub required_work:u64,pub retained_bytes:u64}
-pub(super) fn prepare(objective:&str,receipts:&[Value],memory:u64,cancel:&AtomicBool)->Result<PreparedOffice,String>{
+pub struct PreparedOffice{packages:Vec<(&'static str,&'static str,Vec<(String,String)>)>,pub required_work:u64,pub retained_bytes:u64}
+pub fn prepare(objective:&str,receipts:&[Value],memory:u64,cancel:&AtomicBool)->Result<PreparedOffice,String>{
  let tables=table_model(receipts,memory,cancel)?;let mut packages=Vec::new();let mut retained=0u64;for (filename,mime,package) in [("evidence-workbook.xlsx","application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",ooxml::workbook(&tables)?),("evidence-brief.pptx","application/vnd.openxmlformats-officedocument.presentationml.presentation",ooxml::presentation(objective,&tables)?)]{if cancel.load(Ordering::Acquire){return Err("E_CANCELLED: native office package construction".into());}let extent=package.iter().map(|(p,b)|p.len()+b.len()+256).sum::<usize>() as u64;retained=retained.saturating_add(extent);if retained.saturating_mul(2)>memory{return Err(format!("E_RESOURCE: native office prepared packages need {} bytes",retained.saturating_mul(2)));}packages.push((filename,mime,package));}Ok(PreparedOffice{packages,required_work:retained.saturating_mul(6),retained_bytes:retained})
 }
 /// Reuse the native editable office compiler for directly authored
 /// original document plans, rather than requiring an API observation or
 /// inventing a domain-specific spreadsheet/presentation generator.
-pub(super) fn prepare_document(plan:&Value,formats:&BTreeSet<String>,memory:u64,cancel:&AtomicBool)->Result<(PreparedOffice,Value),String>{
+pub fn prepare_document(plan:&Value,formats:&BTreeSet<String>,memory:u64,cancel:&AtomicBool)->Result<(PreparedOffice,Value),String>{
  let b=&plan["body"];let plan_pin=plan["digest"].as_str().ok_or("E_INTEGRITY: original document plan digest")?;let blocks=b["document"]["blocks"].as_array().ok_or("E_TYPE: original document blocks")?;
  let mut packages=Vec::new();let mut retained=0u64;let mut projection=Value::Null;
  if formats.contains("xlsx"){
@@ -76,9 +76,9 @@ pub(super) fn prepare_document(plan:&Value,formats:&BTreeSet<String>,memory:u64,
  for(_,_,package)in &packages{retained=retained.saturating_add(package.iter().map(|(p,b)|(p.len()+b.len()+256)as u64).fold(0,u64::saturating_add));}if retained.saturating_mul(3)>memory{return Err(format!("E_RESOURCE: native source office package preparation needs {} bytes",retained.saturating_mul(3)));}
  Ok((PreparedOffice{packages,required_work:retained.saturating_mul(6),retained_bytes:retained},projection))
 }
-pub(super) fn encode_prepared(office:PreparedOffice,budget:&mut asterion_store::owned_inference::Budget,cancel:&AtomicBool)->Result<Vec<Value>,String>{let mut results=Vec::new();for(filename,mime,package)in office.packages{if cancel.load(Ordering::Acquire){return Err("E_CANCELLED: native office encoding".into());}let bytes=ooxml::archive(package,budget,cancel)?;results.push(json!({"filename":filename,"mime":mime,"sha256":hash(&bytes),"bytes":bytes}));}Ok(results)}
-pub(super) fn private_workbook(tables:&[Table],cancel:&AtomicBool)->Result<Vec<u8>,String>{let parts=ooxml::workbook(tables)?;let bytes=parts.iter().map(|(k,z)|k.len()+z.len()).sum::<usize>();if bytes>4<<20{return Err("E_RESOURCE: selected workbook package".into());}let mut budget=asterion_store::owned_inference::Budget::new(64<<20,50_000_000);ooxml::archive(parts,&mut budget,cancel)}
-pub(super) fn encode_tables(objective:&str,tables:&[Table],budget:&mut asterion_store::owned_inference::Budget,cancel:&AtomicBool)->Result<Vec<Value>,String>{
+pub fn encode_prepared(office:PreparedOffice,budget:&mut asterion_store::owned_inference::Budget,cancel:&AtomicBool)->Result<Vec<Value>,String>{let mut results=Vec::new();for(filename,mime,package)in office.packages{if cancel.load(Ordering::Acquire){return Err("E_CANCELLED: native office encoding".into());}let bytes=ooxml::archive(package,budget,cancel)?;results.push(json!({"filename":filename,"mime":mime,"sha256":hash(&bytes),"bytes":bytes}));}Ok(results)}
+pub fn private_workbook(tables:&[Table],cancel:&AtomicBool)->Result<Vec<u8>,String>{let parts=ooxml::workbook(tables)?;let bytes=parts.iter().map(|(k,z)|k.len()+z.len()).sum::<usize>();if bytes>4<<20{return Err("E_RESOURCE: selected workbook package".into());}let mut budget=asterion_store::owned_inference::Budget::new(64<<20,50_000_000);ooxml::archive(parts,&mut budget,cancel)}
+pub fn encode_tables(objective:&str,tables:&[Table],budget:&mut asterion_store::owned_inference::Budget,cancel:&AtomicBool)->Result<Vec<Value>,String>{
  let mut results=vec![];
  for (filename,mime,package) in [
   ("evidence-workbook.xlsx","application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",ooxml::workbook(tables)?),

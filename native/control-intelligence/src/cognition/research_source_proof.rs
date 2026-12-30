@@ -19,7 +19,7 @@ fn checked<'a>(source:&Value,row:&'a Value)->R<(&'a str,&'a Value)>{
  let ok=match row["kind"].as_str(){Some("fact")=>id.strip_prefix(&(sid.clone()+":fact:")).and_then(|v|v.parse::<usize>().ok()).is_some_and(|n|id==format!("{sid}:fact:{n}"))&&obj["atom"].is_object(),Some("rule")=>id==format!("{sid}:rule")&&obj["premises"].is_array()&&obj["conclusion"].is_object(),_=>false};
  if !ok{return Err("E_EVIDENCE: native document proof leaf identity absent".into());}Ok((id,obj))
 }
-pub(super) fn acquire(source:&Value,acquired:&Value)->R<Vec<Value>>{
+pub fn acquire(source:&Value,acquired:&Value)->R<Vec<Value>>{
  if acquired["complete"]!=true||acquired["sourceRoot"]!=source["sourceRoot"]||acquired["externalEffectsAuthorized"]!=false{return Err("E_SCOPE: completed conditional document acquisition required".into());}
  let mut rows=Vec::new();for (k,ids,kind) in [("facts","factIds","fact"),("rules","ruleIds","rule")]{
   for h in array(acquired,k)?{let id=string(h,"id")?;let hits=array(acquired,"records")?.iter().filter(|r|r[ids].as_array().is_some_and(|a|a.iter().any(|i|i==id))).collect::<Vec<_>>();let [rec]=hits.as_slice()else{return Err("E_EVIDENCE: missing or ambiguous original proof record".into());};
@@ -35,8 +35,8 @@ fn leaf_index<'a>(sources:&[Value],rows:&'a [Value])->R<BTreeMap<&'a str,&'a Val
  let mut original=BTreeMap::new();for s in sources{let root=string(s,"sourceRoot")?;if s["sourceSha256"]!=asterion_store::persistence::hash(string(s,"sourceText")?.as_bytes())||original.insert(root,s).is_some(){return Err("E_INTEGRITY: duplicate or altered original research proof document".into());}}
  let mut out=BTreeMap::new();for r in rows{let s=*original.get(string(r,"sourceRoot")?).ok_or("E_SCOPE: proof source no longer present")?;let (id,_)=checked(s,r)?;if out.insert(id,r).is_some(){return Err("E_EVIDENCE: repeated original proof leaf".into());}}Ok(out)
 }
-pub(super) fn checked_leaves(sources:&[Value],rows:&[Value])->R<()> {leaf_index(sources,rows).map(|_|())}
-pub(super) fn empty(reason:&str)->Value{json!({"schema":"asterion.control.cross-source-conditional-proof/1","state":reason,"independentlyReplayed":false,"verificationScope":"native derivation over host-acquired conditional source readings; source wording, truth, and independence are not established by logical proof","independentSemanticInterpretationEstablished":false,"crossSourceDerivations":[],"sourceTruthIndependentlyEstablished":false,"sourceIndependenceEstablished":false,"externalEffectsAuthorized":false})}
+pub fn checked_leaves(sources:&[Value],rows:&[Value])->R<()> {leaf_index(sources,rows).map(|_|())}
+pub fn empty(reason:&str)->Value{json!({"schema":"asterion.control.cross-source-conditional-proof/1","state":reason,"independentlyReplayed":false,"verificationScope":"native derivation over host-acquired conditional source readings; source wording, truth, and independence are not established by logical proof","independentSemanticInterpretationEstablished":false,"crossSourceDerivations":[],"sourceTruthIndependentlyEstablished":false,"sourceIndependenceEstablished":false,"externalEffectsAuthorized":false})}
 fn extent(v:&Value)->R<u64>{super::engineering::resident_bytes(v).map_err(|e|e.to_string())}
 fn compact(rows:&[Value],beliefs:&[Value],memory:u64)->R<Value>{
  let index=rows.iter().map(|r|Ok((string(&r["hypothesis"],"id")?,r))).collect::<R<BTreeMap<_,_>>>()?;
@@ -72,7 +72,7 @@ fn summarize(cert:&Value)->R<Vec<Value>>{
 fn verify_request(cert:&Value)->R<Value>{let rows=array(cert,"witnesses")?;Ok(json!({"operation":"cognition.semantic.verify","facts":rows.iter().filter(|r|r["kind"]=="fact").map(|r|&r["hypothesis"]).collect::<Vec<_>>(),"rules":rows.iter().filter(|r|r["kind"]=="rule").map(|r|&r["hypothesis"]).collect::<Vec<_>>(),"beliefs":cert["beliefs"]}))}
 /// One metered native inference or independent verification call per quantum.
 /// The parent-scope cursor already seals inputs; no acquisition is repeated.
-pub(super) fn advance(sources:&[Value],rows:&[Value],cp:&Value,grant:&Value,mut call:impl FnMut(&Value)->R<Value>)->R<Value>{
+pub fn advance(sources:&[Value],rows:&[Value],cp:&Value,grant:&Value,mut call:impl FnMut(&Value)->R<Value>)->R<Value>{
  if sources.len()<2||!rows.iter().any(|r|r["kind"]=="rule"){return Ok(json!({"done":true,"result":empty("no-cross-source-rule-and-premise-scope"),"used":0}));}
  let memory=grant["memoryBytes"].as_u64().unwrap_or(64<<20);let input_bytes=rows.iter().try_fold(0u64,|sum,row|Ok::<u64,String>(sum.saturating_add(extent(row)?)))?;if input_bytes.saturating_mul(2)>memory{return Ok(json!({"done":false,"checkpoint":cp,"blocker":{"kind":"resource-admission","minimumMemoryBytes":input_bytes.saturating_mul(2),"proofSourceNotDiscarded":true},"used":0}));}
  let _=leaf_index(sources,rows)?;let verifying=cp["phase"]=="verify";let mut q=if !cp["child"].is_null(){json!({"operation":if verifying{"cognition.semantic.verify"}else{"cognition.semantic.reason"},"checkpoint":cp["child"]})}else if verifying{verify_request(&cp["certificate"])?}else{json!({"operation":"cognition.semantic.reason","facts":rows.iter().filter(|r|r["kind"]=="fact").map(|r|&r["hypothesis"]).collect::<Vec<_>>(),"rules":rows.iter().filter(|r|r["kind"]=="rule").map(|r|&r["hypothesis"]).collect::<Vec<_>>()})};
@@ -85,7 +85,7 @@ pub(super) fn advance(sources:&[Value],rows:&[Value],cp:&Value,grant:&Value,mut 
  let cert=&cp["certificate"];let mut out=empty("cross-source-conditional-derivations");out["independentlyReplayed"]=json!(true);out["crossSourceDerivations"]=json!(summarize(cert)?);out["certificate"]=cert.clone();out["additionalCrossSourceProofsOutsidePreview"]=cert["additionalCrossSourceProofsOutsidePreview"].clone();Ok(json!({"done":true,"result":out,"used":used}))
 }
 /// Recheck compact evidence and native proof, not untrusted status flags.
-pub(super) fn validate(v:&Value,sources:&[Value],mut call:impl FnMut(&Value)->R<Value>)->R<()>{
+pub fn validate(v:&Value,sources:&[Value],mut call:impl FnMut(&Value)->R<Value>)->R<()>{
  if v["schema"]!="asterion.control.cross-source-conditional-proof/1"||v["externalEffectsAuthorized"]!=false||v["sourceTruthIndependentlyEstablished"]!=false||v["sourceIndependenceEstablished"]!=false{return Err("E_SCOPE: native cross-source proof scope".into());}
  if v["independentlyReplayed"]==false&&v["crossSourceDerivations"]==json!([])&&v["certificate"].is_null(){return Ok(());}
  let cert=&v["certificate"];let w=array(cert,"witnesses")?;if v["state"]!="cross-source-conditional-derivations"||v["independentlyReplayed"]!=true{return Err("E_RESOURCE: invalid retained native research certificate".into());}

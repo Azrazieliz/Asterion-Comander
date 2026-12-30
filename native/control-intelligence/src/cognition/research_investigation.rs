@@ -3,8 +3,8 @@
 //! falsifiable evidence requirement. Advertised reads and exact original
 //! source links are possibilities, not authority. Source agreement is not
 //! independent world truth, and absence never becomes a negative example.
-#[path="research_inquiry_grounding.rs"]pub(in crate::cognition) mod grounding;
-#[path="research_role_transfer.rs"]pub(in crate::cognition) mod role_transfer;
+#[path="research_inquiry_grounding.rs"]pub mod grounding;
+#[path="research_role_transfer.rs"]pub mod role_transfer;
 use serde_json::{json,Value};
 use std::collections::{BTreeMap,BTreeSet};
 use std::sync::atomic::{AtomicBool,Ordering};
@@ -121,7 +121,7 @@ fn concept_needs(unknown:&mut BTreeMap<String,Value>,needs:&Value,objective_proj
 }
 /// Derive evidence demands from actual native accepted meanings and
 /// planner requirements, not a closed list of research subjects.
-pub(super) fn derive(q:&Value,goal:&Value,research:&Value,c:&AtomicBool)->R<Value>{
+pub fn derive(q:&Value,goal:&Value,research:&Value,c:&AtomicBool)->R<Value>{
  let objective=q["objective"].as_str().unwrap_or("");if objective.is_empty(){return Ok(Value::Null);}let memory=q["grant"]["memoryBytes"].as_u64().unwrap_or(64<<20);if (q.to_string().len() as u64).saturating_mul(3)>memory{return Err("E_RESOURCE: native original research input extent".into());}
  let mut unknown=BTreeMap::new();let retained=&q["actualContinualExperienceMemory"];if retained["digest"]==hash(&retained["body"]){for w in retained["body"]["witnesses"].as_array().into_iter().flatten(){let e=&w["originalEvidenceReceipt"];if w["kind"]!="native-causal-obligation"||w["epistemicState"]!="conditional-proof-prerequisite-unestablished"||e["originalObjectiveDigest"]!=text_hash(objective)||e["actualCurrentSourceProofNotEstablished"]!=true||w["externalEffectsAuthorized"]!=false{continue;}if let Some(role)=w["typedFamily"]["logicalRole"].as_str(){insert(&mut unknown,role,"unestablished-source-concept-proof-prerequisite",&json!({"actualOriginalConceptProofPlanDigest":e["actualCurrentConceptProofPlanDigest"],"actualRetainedExplanationArtifactDigest":e["actualRetainedExplanationArtifactDigest"],"typedMissingRole":e["actualTypedMissingRole"],"sourceDependencies":w["sourceDependencies"]}),&w["typedFamily"]["requiredOutcomeShape"]);}}}
  let projection=&q["acceptedMeaningExperienceProjection"];if super::experience_acquisition::valid_projection(projection,objective){

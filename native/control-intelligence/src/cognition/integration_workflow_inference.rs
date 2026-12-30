@@ -17,7 +17,7 @@ fn materialize(s:&State,clauses:&[Clause])->Value{json!({"actualSelectedCapabili
 /// foreign-language predicate-role readings. Enumerate competing complete
 /// workflows under a physical grant and prefer actual observed typed links,
 /// never infer a prerequisite from matching arbitrary scalar types.
-pub(super) fn select(q:&Value,rows:&[Value],plan:&Value,c:&AtomicBool)->Result<(Option<Vec<String>>,Value),String>{
+pub fn select(q:&Value,rows:&[Value],plan:&Value,c:&AtomicBool)->Result<(Option<Vec<String>>,Value),String>{
  let original=q["objective"].as_str().ok_or("E_TYPE: original integration workflow objective")?;let contract=&plan["sourceObligationContract"];
  if contract["schema"]!="asterion.control.original-objective-obligation-graph/1"||contract["originalObjective"]!=original||contract["originalSha256"]!=asterion_store::persistence::hash(original.as_bytes()){return Ok((None,json!({"state":"native-source-obligation-graph-unresolved","originalObjectivePreserved":true})));}
  let Some(obligations)=contract["candidateObligations"].as_array()else{return Ok((None,json!({"state":"no-native-original-source-obligations"})));};let options=plan["options"].as_array().map(Vec::as_slice).unwrap_or(&[]);

@@ -5,11 +5,11 @@ use super::{engineering,native_skill,grammar_type,esc,sha,st,witness_pins,R};
 use serde_json::{json,Value};
 use std::collections::{BTreeMap,BTreeSet};
 #[path="goal_graph_link_overlay.rs"] mod link_overlay;
-#[path="goal_graph_direct_search.rs"] pub(super) mod direct_search;
-#[path="goal_cross_capsule_computation.rs"] pub(super) mod cross_capsule;
-#[path="goal_compositional_native_graph.rs"] pub(super) mod compositional_graph;
+#[path="goal_graph_direct_search.rs"] pub mod direct_search;
+#[path="goal_cross_capsule_computation.rs"] pub mod cross_capsule;
+#[path="goal_compositional_native_graph.rs"] pub mod compositional_graph;
 #[path="goal_graph_role_decomposition.rs"] mod role_decomposition;
-#[path="goal_graph_input_identity.rs"] pub(super) mod input_identity;
+#[path="goal_graph_input_identity.rs"] pub mod input_identity;
 #[path="goal_graph_optional_binding.rs"] mod optional_binding;
 fn canon(s:&str)->String{s.chars().filter(|c|c.is_alphanumeric()).flat_map(char::to_lowercase).collect()}
 fn leaf(p:&str)->String{p.rsplit('/').next().unwrap_or("").replace("~1","/").replace("~0","~")}
@@ -104,7 +104,7 @@ fn external_argument(shape:&Value,path:&str,stage:&str,bindings:&BTreeMap<String
  }return Ok(Some(optional_binding::merge_fields(record,dynamic)));}
  Err("E_SCOPE: original graph external role has no frozen binding".into())
 }
-pub(super) fn build_external(cap:&Value,target:&str,bindings:&BTreeMap<String,String>,scope:&str)->R<Value>{build_external_with_modes(cap,target,bindings,&BTreeMap::new(),scope)}
+pub fn build_external(cap:&Value,target:&str,bindings:&BTreeMap<String,String>,scope:&str)->R<Value>{build_external_with_modes(cap,target,bindings,&BTreeMap::new(),scope)}
 fn build_external_with_modes(cap:&Value,target:&str,bindings:&BTreeMap<String,String>,assembled:&BTreeMap<String,Value>,scope:&str)->R<Value>{build_external_with_optional_modes(cap,target,bindings,assembled,&BTreeSet::new(),scope)}
 fn build_external_with_optional_modes(cap:&Value,target:&str,bindings:&BTreeMap<String,String>,assembled:&BTreeMap<String,Value>,optional:&BTreeSet<String>,scope:&str)->R<Value>{
  let body=&cap["body"];let stages=body["stages"].as_array().ok_or("E_SCOPE: original graph stages")?;let links=body["links"].as_array().ok_or("E_SCOPE: original graph links")?;
@@ -120,7 +120,7 @@ fn build_external_with_optional_modes(cap:&Value,target:&str,bindings:&BTreeMap<
  let p=json!({"schema":"asterion.program/1","numericPolicy":"strict-reference-v1","functions":functions,"body":{"op":"let","bindings":lets,"body":select(variable(stage),&path)}});engineering::validate_owned_execution(&p)?;Ok(p)
 }
 
-pub(super) fn donors(name:&str,cap:&Value,mapping:&Value)->R<Vec<Value>>{
+pub fn donors(name:&str,cap:&Value,mapping:&Value)->R<Vec<Value>>{
  if !super::predecessor_migration::candidate_source_alias(name){return Ok(vec![]);}let b=&cap["body"];
  let stages=b["stages"].as_array().ok_or("E_SCOPE: actual graph stages")?;if stages.len()<2||stages.len()>8{return Ok(vec![]);}
  let links=b["links"].as_array().ok_or("E_SCOPE: actual graph links")?;if links.is_empty(){return Ok(vec![]);}
@@ -148,7 +148,7 @@ pub(super) fn donors(name:&str,cap:&Value,mapping:&Value)->R<Vec<Value>>{
 }
 /// Keep only explicitly lifted graph bodies as complete reusable production
 /// candidates; ordinary corpus fragments retain their existing policy.
-pub(super) fn augment(grammar:&Value,corpus:&Value)->R<Value>{let mut out=grammar.clone();let mut complete=Vec::new();let mut seen=BTreeSet::new();
+pub fn augment(grammar:&Value,corpus:&Value)->R<Value>{let mut out=grammar.clone();let mut complete=Vec::new();let mut seen=BTreeSet::new();
  for row in corpus.as_array().into_iter().flatten().filter(|r|r["actualFrozenWholeGraphDonor"].is_object()&&!r["actualPartialOriginalFitCoverage"].is_object()){
   let target=st(&row["actualFrozenWholeGraphDonor"],"currentOutputType")?;let root=st(row,"sourceRoot")?;let p=&row["program"];let key=sha(&p.to_string());if !seen.insert(key.clone()){continue;}
   let fields=out["functions"].as_object_mut().ok_or("E_TYPE: actual acquired grammar functions")?;for(k,v)in p["functions"].as_object().into_iter().flatten(){if fields.get(k).is_some_and(|old|old!=v){return Err("E_INTEGRITY: original lifted graph source helper changed".into());}fields.insert(k.clone(),v.clone());}
@@ -161,7 +161,7 @@ pub(super) fn augment(grammar:&Value,corpus:&Value)->R<Value>{let mut out=gramma
 /// behavior, not a predetermined operation family. Every member is a
 /// previously source-qualified graph/procedure, freshly executed on current
 /// original fit inputs. No held label is consulted by this cover planner.
-pub(super) fn partial_composition_plan(corpus:&Value,fit:&Value)->R<Option<Value>>{
+pub fn partial_composition_plan(corpus:&Value,fit:&Value)->R<Option<Value>>{
  let rows=fit.as_array().ok_or("E_INTEGRITY: original partial-composition fit observations")?;if rows.len()<2||rows.iter().any(|r|r["partition"]!="fit"){return Ok(None);}
  let fit_digest=sha(&fit.to_string());let universe=rows.iter().filter_map(|r|r["id"].as_str()).map(str::to_owned).collect::<BTreeSet<_>>();if universe.len()!=rows.len(){return Err("E_INTEGRITY: original partial procedure fit identity extent".into());}
  let mut candidates=Vec::<(Value,BTreeSet<String>,BTreeSet<String>)>::new();let mut seen=BTreeSet::new();
@@ -191,7 +191,7 @@ pub(super) fn partial_composition_plan(corpus:&Value,fit:&Value)->R<Option<Value
 /// typed grammar and only the observed current-fit routing obligations.
 /// The resulting complete executable must still replay all whole-fit cases
 /// and pass the existing protected independent assessment.
-pub(super) fn resume_partial_composition(plan:&Value,fit:&Value,grammar:&Value,checkpoint:&Value,grant:&Value,c:&std::sync::atomic::AtomicBool)->R<Value>{
+pub fn resume_partial_composition(plan:&Value,fit:&Value,grammar:&Value,checkpoint:&Value,grant:&Value,c:&std::sync::atomic::AtomicBool)->R<Value>{
  let b=&plan["body"];if plan["digest"]!=sha(&b.to_string())||b["actualOriginalFitDigest"]!=sha(&fit.to_string())||b["externalEffectsAuthorized"]!=false{return Err("E_INTEGRITY: original conditional composition fit scope changed".into());}
  let members=b["actualSourceDisjointMemberProcedures"].as_array().filter(|a|a.len()>=2).ok_or("E_EVIDENCE: complementary original procedure cover")?;
  let mut cursor=if checkpoint.is_null(){json!({"actualPlanDigest":plan["digest"],"actualGrammarDigest":sha(&grammar.to_string()),"nextGuard":0,"guardPrograms":[],"child":null})}else{checkpoint.clone()};

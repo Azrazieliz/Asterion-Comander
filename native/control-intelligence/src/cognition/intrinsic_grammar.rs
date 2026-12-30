@@ -50,7 +50,7 @@ impl Basis{
   for((path,kind),_)in fields.into_iter().take(10){self.add(&kind,json!({"op":"get","value":var(name),"path":path}),BTreeMap::from([(name.to_owned(),t.to_owned())]));}
  }
 }
-pub(super) fn augment(grammar:&Value,mapping:&Value)->R<Value>{
+pub fn augment(grammar:&Value,mapping:&Value)->R<Value>{
  let mut types=BTreeSet::new();let mut arrays=BTreeMap::new();let mut records=BTreeMap::new();
  for r in mapping["inputRoles"].as_array().into_iter().flatten(){gather(&r["shape"],&mut types,&mut arrays,&mut records,0);}
  gather(&mapping["outputShape"],&mut types,&mut arrays,&mut records,0);

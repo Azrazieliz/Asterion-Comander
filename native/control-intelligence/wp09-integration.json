@@ -328,7 +328,7 @@
     },
     {
       "path": "native/src/native_program_continuation.rs",
-      "integratedSha256": "24b5d02e01fde4748101570288fa338277992bc45808b30b24e8086d75b86e6e",
+      "integratedSha256": "9545615609cdbe2662120e1394dec22a285a569a451171d443582c710ee1e6cc",
       "originalSha256": null,
       "producer": "Previously integrated development source; source-only reconciliation, not Control-generated authorship.",
       "mode": "100644",
@@ -340,11 +340,20 @@
           "correction": "Exact owned explicit-frame evaluation, source task/heap state and typed exceptions; optional digest-only observed selected function call inputs for retained competence qualification. No raw arguments in observation receipt; ordinary no-observer path remains default.",
           "qualification": "Exact pinned upstream and integrated source reviewed; host, Android, and independent behavioral verification pending.",
           "sourceTree": "349d2db681e17b1c090fb5594b439060c64f0f42"
+        },
+        {
+          "priorIntegratedSha256": "24b5d02e01fde4748101570288fa338277992bc45808b30b24e8086d75b86e6e",
+          "integratedSha256": "9545615609cdbe2662120e1394dec22a285a569a451171d443582c710ee1e6cc",
+          "sourceBasisRevision": "a2602df79d80f6d427ace75162ac51dd0965866c",
+          "sourceBasisTree": "2273da559237a70540bd457ac7a0e302423e79d3",
+          "producer": "Developer source implementation following an actual native acquisition failure; not Control-generated authorship.",
+          "correction": "Persist explicit execution-local set identity with backward-compatible default; validate native set container storage while retaining lexical cell, source continuation, cancellation and ownership semantics.",
+          "qualification": "Source reviewed against exact previous integrated addition and immutable upstream inventory; standalone set algebra evidence only. Full runtime and independent transfer are not yet established."
         }
       ],
-      "correction": "Exact owned explicit-frame evaluation, source task/heap state and typed exceptions; optional digest-only observed selected function call inputs for retained competence qualification. No raw arguments in observation receipt; ordinary no-observer path remains default.",
-      "productionConsumers": "Control cognition/continuation.rs and engineering/evaluation.rs; source function execution in native_program.rs.",
-      "qualification": "Exact pinned upstream and integrated source reviewed; host, Android, and independent behavioral verification pending.",
+      "correction": "Persist explicit execution-local set identity with backward-compatible default; validate native set container storage while retaining lexical cell, source continuation, cancellation and ownership semantics.",
+      "productionConsumers": "native_source_mutable_vm.rs; native resumable execution for the existing Python frontend.",
+      "qualification": "Source reviewed; full updated interpreter, ordinary host, target phone and transfer qualifications pending.",
       "sourceRevision": "c320b6d3ae195300fb9f48fe59d0d4913f13e587",
       "sourceTree": "349d2db681e17b1c090fb5594b439060c64f0f42"
     },
@@ -387,14 +396,25 @@
     {
       "path": "native/src/native_source_mutable_vm.rs",
       "originalSha256": null,
-      "integratedSha256": "07997039265376746afb6b444f1e43bcf2b90437d73849d9aa11e2f3cb12c5dc",
+      "integratedSha256": "cc6e06c1b7b4a6b40e78597aa8d4a3ed1fa10be3fc3da20d88d8c9e7336c63cf",
       "mode": "100644",
       "producer": "Previously integrated development source; source-only reconciliation, not Control-generated authorship.",
-      "correction": "Execution-local collection identity and mutation using sealed continuation machine state; no ambient namespace.",
-      "productionConsumers": "native_program_continuation.rs and Control Python mutable value lowering.",
-      "qualification": "Exact pinned upstream and integrated source reviewed; host, Android, and independent behavioral verification pending.",
+      "correction": "Distinct source set allocation, hashable membership, union/intersection/subtraction/symmetric difference, subset/superset and equality, mutation, iteration and type-safe source indexing/projection. Existing list and dictionary behavior remains separately represented.",
+      "productionConsumers": "native_program_continuation.rs; Control Python mutable value lowering; native_source_set_algebra.rs.",
+      "qualification": "Source reviewed; full updated interpreter, ordinary host, target phone and transfer qualifications pending.",
       "sourceRevision": "c320b6d3ae195300fb9f48fe59d0d4913f13e587",
-      "sourceTree": "349d2db681e17b1c090fb5594b439060c64f0f42"
+      "sourceTree": "349d2db681e17b1c090fb5594b439060c64f0f42",
+      "integrationHistory": [
+        {
+          "priorIntegratedSha256": "07997039265376746afb6b444f1e43bcf2b90437d73849d9aa11e2f3cb12c5dc",
+          "integratedSha256": "cc6e06c1b7b4a6b40e78597aa8d4a3ed1fa10be3fc3da20d88d8c9e7336c63cf",
+          "sourceBasisRevision": "a2602df79d80f6d427ace75162ac51dd0965866c",
+          "sourceBasisTree": "2273da559237a70540bd457ac7a0e302423e79d3",
+          "producer": "Developer source implementation following an actual native acquisition failure; not Control-generated authorship.",
+          "correction": "Distinct source set allocation, hashable membership, union/intersection/subtraction/symmetric difference, subset/superset and equality, mutation, iteration and type-safe source indexing/projection. Existing list and dictionary behavior remains separately represented.",
+          "qualification": "Source reviewed against exact previous integrated addition and immutable upstream inventory; standalone set algebra evidence only. Full runtime and independent transfer are not yet established."
+        }
+      ]
     },
     {
       "path": "native/src/native_source_resource.rs",
@@ -419,14 +439,45 @@
       "qualification": "Exact pinned upstream and integrated source reviewed; host, Android, and independent behavioral verification pending.",
       "sourceRevision": "c320b6d3ae195300fb9f48fe59d0d4913f13e587",
       "sourceTree": "349d2db681e17b1c090fb5594b439060c64f0f42"
+    },
+    {
+      "path": "native/src/native_source_set_algebra.rs",
+      "originalSha256": null,
+      "integratedSha256": "cc5f8325d977abe12764a2b757be03c4a951c4f28e4ff025768ddc78c70ceb48",
+      "mode": "100644",
+      "sourceBasisRevision": "a2602df79d80f6d427ace75162ac51dd0965866c",
+      "sourceBasisTree": "2273da559237a70540bd457ac7a0e302423e79d3",
+      "producer": "Developer source implementation; exact independently observed source-reader gap motivated the generic operation algebra.",
+      "correction": "Deterministic native internal keys for hashable Python scalar and tuple values; exact represented numeric equality and set algebra, membership and partial-order operations under existing computation budget.",
+      "productionConsumers": "native_source_mutable_vm.rs, native source compiler set lowering.",
+      "qualification": "Standalone actual algebra compared with independent CPython semantics on 15 distinct cases, 15 matched; complete native interpreter, source acquisition/transfer and device not yet qualified."
     }
   ],
   "currentIntegrationSourceReview": {
-    "baselineRevision": "0fdb60ae13975f1c1f4b2d9d5e711a82123082fe",
-    "reviewedIntegratedSourceRevision": "c320b6d3ae195300fb9f48fe59d0d4913f13e587",
-    "baselineUnmodified": true,
-    "reviewMethod": "Exact pinned upstream blob comparison, original declaration anchors, source-level mechanism and production consumer review, indexed paths and exact bytes. Historical qualification retained as historical, not renewed.",
-    "qualification": "Exact pinned upstream and integrated source reviewed; host, Android, and independent behavioral verification pending.",
-    "reviewedIntegratedSourceTree": "349d2db681e17b1c090fb5594b439060c64f0f42"
-  }
+    "sourceBasisRevision": "a2602df79d80f6d427ace75162ac51dd0965866c",
+    "sourceBasisTree": "2273da559237a70540bd457ac7a0e302423e79d3",
+    "pinnedUpstreamRevision": "0fdb60ae13975f1c1f4b2d9d5e711a82123082fe",
+    "reviewedAdditionsChanged": [
+      "native/src/native_program_continuation.rs",
+      "native/src/native_source_mutable_vm.rs"
+    ],
+    "reviewedNewAdditions": [
+      "native/src/native_source_set_algebra.rs"
+    ],
+    "exactPreviousAdditionsRevalidatedBeforeEdit": true,
+    "exactUpstreamInventoryCompared": true,
+    "sourceOnlyReview": true,
+    "independentComponentEvidence": "Standalone algebra 15/15 CPython comparisons; source-derived complete native application reacquisition and Android unverified.",
+    "noOverallIntelligenceQualification": true
+  },
+  "priorIntegrationSourceReviews": [
+    {
+      "baselineRevision": "0fdb60ae13975f1c1f4b2d9d5e711a82123082fe",
+      "reviewedIntegratedSourceRevision": "c320b6d3ae195300fb9f48fe59d0d4913f13e587",
+      "baselineUnmodified": true,
+      "reviewMethod": "Exact pinned upstream blob comparison, original declaration anchors, source-level mechanism and production consumer review, indexed paths and exact bytes. Historical qualification retained as historical, not renewed.",
+      "qualification": "Exact pinned upstream and integrated source reviewed; host, Android, and independent behavioral verification pending.",
+      "reviewedIntegratedSourceTree": "349d2db681e17b1c090fb5594b439060c64f0f42"
+    }
+  ]
 }

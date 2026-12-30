@@ -229,7 +229,7 @@ fn reconcile(q:&Value,t:&[Table],choice:&Value,review:&Value,c:&AtomicBool)->R<V
     }
     Ok(out)
 }
-pub(super) fn study(q:&Value,c:&AtomicBool)->R<Value>{
+pub fn study(q:&Value,c:&AtomicBool)->R<Value>{
     stop(c)?;let objective=st(q,"objective")?;let t=input(q,c)?;let choices=choices(&t,c)?;
     let edges=logical_relations(&t,c)?;let paths=candidate_paths(&edges,objective,c)?;
     let scope=sha(&json!([objective,&choices,&edges]).to_string());

@@ -9,16 +9,16 @@ use std::sync::atomic::{AtomicBool,Ordering};
 use super::{field,pin};
 use super::super::{engineering,language,semantic::{Fact,Epistemic}};
 #[path="private_study_sources.rs"]mod private_study_sources;
-#[path="original_scope_question.rs"]pub(in crate::cognition) mod original_scope_question;
+#[path="original_scope_question.rs"]pub mod original_scope_question;
 #[path="research_goal_evaluation.rs"]mod research_goal_evaluation;
 #[path="research_source_proof.rs"]mod research_source_proof;
-#[path="document_concept_induction.rs"]pub(in crate::cognition) mod document_concept_induction;
+#[path="document_concept_induction.rs"]pub mod document_concept_induction;
 #[path="research_source_synthesis.rs"]mod research_source_synthesis;
 #[path="research_missing_evidence.rs"]mod research_missing_evidence;
-#[path="incremental_public_research.rs"]pub(super) mod incremental;
+#[path="incremental_public_research.rs"]pub mod incremental;
 fn stop(c:&AtomicBool)->Result<(),String>{if c.load(Ordering::Acquire){Err("E_CANCELLED: native research source acquisition".into())}else{Ok(())}}
 fn seal(v:Value)->Result<Value,String>{Ok(json!({"body":v,"digest":pin("control.hybrid-research.cursor",&v)?}))}
-#[path="research_revision.rs"]pub(super) mod revision;
+#[path="research_revision.rs"]pub mod revision;
 fn source_rows(receipts:&[Value])->Result<(Vec<Value>,Vec<Value>),String>{
  let mut sources=BTreeMap::new();let mut failures=Vec::new();
  for wrapper in receipts{let r=wrapper.get("observation").unwrap_or(wrapper);let raw=field(r,"payloadJson")?;
@@ -62,7 +62,7 @@ fn finish(v:&Value,cancel:&AtomicBool)->Result<Value,String>{
  if !v["crossSourceProof"].is_null(){result["crossSourceProof"]=v["crossSourceProof"].clone();if v["originalObjective"].is_string(){result["crossSourceSynthesis"]=research_source_synthesis::reconcile(v["originalObjective"].as_str().unwrap(),&v["crossSourceProof"],claims,v["sources"].as_array().ok_or("E_TYPE: original proof source labels")?)?;}}
  Ok(result)
 }
-pub(super) fn start(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
+pub fn start(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
  stop(cancel)?;let receipts=q["observations"].as_array().ok_or("E_TYPE: original crawler observation list")?;let (sources,failures)=source_rows(receipts)?;
  let receipt_digests=receipts.iter().map(|r|r.get("observation").unwrap_or(r)["payloadSha256"].clone()).collect::<Vec<_>>();
  if q["objective"].as_str().is_some_and(|s|s.len()>16_384){return Err("E_RESOURCE: original research objective extent".into());}
@@ -71,11 +71,11 @@ pub(super) fn start(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
 }
 /// No additional public reads: join receipts already contained in the
 /// reviewed public Work result with exact local private project originals.
-pub(super) fn start_private(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
+pub fn start_private(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
  let mut opened=start(q,cancel)?;let mut v=opened["checkpoint"]["body"].take();let (sources,digests,study)=private_study_sources::combine(q,v["sources"].as_array().ok_or("E_TYPE: original public scope")?,v["receiptDigests"].as_array().ok_or("E_TYPE: actual public receipts")?)?;
  v["sources"]=json!(sources);v["receiptDigests"]=json!(digests);v["privateStudy"]=study;opened["checkpoint"]=seal(v)?;Ok(opened)
 }
-pub(super) fn advance(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
+pub fn advance(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
  stop(cancel)?;let cp=&q["checkpoint"];if cp["digest"]!=pin("control.hybrid-research.cursor",&cp["body"])?{return Err("E_INTEGRITY: native research cursor changed".into());}let mut v=cp["body"].clone();
  let index=v["nextSource"].as_u64().ok_or("E_TYPE: source acquisition position")?as usize;let sources=v["sources"].as_array().cloned().ok_or("E_TYPE: original sources")?;
  if index>sources.len()||v["coverage"].as_array().is_none_or(|a|a.len()!=index){return Err("E_INTEGRITY: source acquisition cursor mismatch".into());}for row in &sources{valid_source(row)?;}
@@ -114,11 +114,11 @@ pub(super) fn advance(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
  if index+1==sources.len()&&!v["proofLeaves"].is_array(){let mut completed=finish(&v,cancel)?;completed["workThisGrant"]=json!(used);return Ok(completed);}
  Ok(json!({"state":"suspended","checkpoint":seal(v)?,"workThisGrant":used,"externalEffectsAuthorized":false}))
 }
-pub(crate) fn validate_result(result:&Value,receipts:&[Value])->Result<(),String>{
+pub fn validate_result(result:&Value,receipts:&[Value])->Result<(),String>{
  let(sources,failures)=source_rows(receipts)?;let digests=receipts.iter().map(|r|r.get("observation").unwrap_or(r)["payloadSha256"].clone()).collect::<Vec<_>>();
  if !result["privateStudy"].is_null()||!result["visibility"].is_null(){return Err("E_SCOPE: private study cannot be consumed as an ordinary public research result".into());}validate_against(result,sources,failures,digests,Value::Null)
 }
-pub(super) fn validate_private(q:&Value,result:&Value)->Result<(),String>{
+pub fn validate_private(q:&Value,result:&Value)->Result<(),String>{
  let receipts=q["observations"].as_array().ok_or("E_TYPE: actual retained public receipts")?;let (public,failures)=source_rows(receipts)?;let public_digests=receipts.iter().map(|r|r.get("observation").unwrap_or(r)["payloadSha256"].clone()).collect::<Vec<_>>();let (all,digests,study)=private_study_sources::combine(q,&public,&public_digests)?;
  if result["visibility"]!="project-private"||result["publicationAuthorized"]!=false||result["privateStudy"]!=study{return Err("E_SCOPE: private original study lineage required".into());}validate_against(result,all,failures,digests,study)
 }
@@ -143,11 +143,11 @@ fn selected_document_concept_sources(q:&Value)->Result<Vec<Value>,String>{let mu
   sources.push(json!({"sourceRoot":root,"sourceRevision":r["sourceRevision"].as_str().unwrap_or(sha),"sourceSha256":sha,"sourceText":text,"receiptSha256":scope,"sourceKind":"reviewed-project-original","originalIndependentWitnessSha256s":r["originalIndependentWitnessSha256s"]}));}
  Ok(sources)
 }
-pub(in crate::cognition) fn validate_selected_document_concept(q:&Value,study:&Value,c:&AtomicBool)->Result<(),String>{document_concept_induction::validate(study,&selected_document_concept_sources(q)?,c)}
-pub(in crate::cognition) fn selected_document_concept_step(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
+pub fn validate_selected_document_concept(q:&Value,study:&Value,c:&AtomicBool)->Result<(),String>{document_concept_induction::validate(study,&selected_document_concept_sources(q)?,c)}
+pub fn selected_document_concept_step(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
  selected_document_concept_step_with_checkpoint(q,&q["checkpoint"],q["grant"]["memoryBytes"].as_u64().unwrap_or(128<<20),q["grant"]["work"].as_u64().unwrap_or(10000),cancel)
 }
-pub(in crate::cognition) fn selected_document_concept_step_with_checkpoint(q:&Value,cp:&Value,memory:u64,work:u64,cancel:&AtomicBool)->Result<Value,String>{
+pub fn selected_document_concept_step_with_checkpoint(q:&Value,cp:&Value,memory:u64,work:u64,cancel:&AtomicBool)->Result<Value,String>{
  stop(cancel)?;let sources=selected_document_concept_sources(q)?;
  let basis=pin("control.selected-document-concept-original-basis",&json!(sources.iter().map(|r|json!([r["sourceRoot"],r["sourceRevision"],r["sourceSha256"],r["receiptSha256"],r["originalIndependentWitnessSha256s"]])).collect::<Vec<_>>()))?;
  let mut state=if cp.is_null(){json!({"schema":"asterion.control.selected-document-concept-cursor/1","originalSourceBasis":basis,"sourceIndex":0,"child":null,"proofLeaves":[],"passageRecords":[],"conceptCursor":null,"actualWorkUsed":0})}else{

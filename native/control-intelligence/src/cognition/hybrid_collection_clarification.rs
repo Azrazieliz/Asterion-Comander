@@ -4,7 +4,7 @@
 //! independently pinned and are revalidated when execution resumes.
 use serde_json::{json,Value};
 use super::{field,pin,parts};
-pub(super) fn select(original:&Value,output:&Value,choice:&Value)->Result<Value,String>{
+pub fn select(original:&Value,output:&Value,choice:&Value)->Result<Value,String>{
  if choice["schema"]!="asterion.control.hybrid-collection-clarification/1"||choice["externalEffectsAuthorized"]!=false{return Err("E_SCOPE: explicit owner collection clarification required".into());}
  let owner=field(choice,"ownerSource")?;if !owner.starts_with("utterance:"){return Err("E_SCOPE: original owner clarification source required".into());}
  let original_digest=pin("control.hybrid-foreach.node",original)?;let source_digest=pin("control.hybrid-workflow.node-output",output)?;
@@ -18,7 +18,7 @@ pub(super) fn select(original:&Value,output:&Value,choice:&Value)->Result<Value,
 /// Prepare only a pure dataflow clarification from the exact retained native
 /// cursor and a later original owner utterance. This is not a new task,
 /// definition, connector invocation or external authority.
-pub(super) fn from_owner(checkpoint:&Value,utterance_source:&str,collection:&str,field_choices:Value)->Result<Value,String>{
+pub fn from_owner(checkpoint:&Value,utterance_source:&str,collection:&str,field_choices:Value)->Result<Value,String>{
  if !utterance_source.starts_with("utterance:"){return Err("E_SCOPE: original owner clarification source identity".into());}parts(collection)?;
  let body=&checkpoint["body"];if checkpoint["digest"]!=pin("control.hybrid-workflow.cursor",body)?{return Err("E_INTEGRITY: retained workflow checkpoint changed".into());}
  let blocked=&body["awaitingCollectionChoice"];if blocked["kind"]!="owner-collection-clarification"{return Err("E_SCOPE: no actual source collection ambiguity awaits clarification".into());}

@@ -12,3 +12,6 @@ pub use control_semantic_core::base_index::BaseFactIndex;
 #[path="../../../control-intelligence/src/cognition/semantic/rule_program.rs"] pub mod rule_program;
 
 pub fn execute_cancelable(q:&serde_json::Value,c:&std::sync::atomic::AtomicBool)->Result<serde_json::Value,String>{crate::shared_services::semantic_dispatch(q,c)}
+
+pub use learning::project_relation;
+pub use relational_induction::{freeze_original as freeze_relational_hypotheses,assess_original as assess_relational_hypotheses,predict_conditional as predict_conditional_relational_hypothesis,predict_conditional_measured as predict_conditional_relational_hypothesis_measured,original_relational_input_pin};

@@ -16,7 +16,7 @@ fn atom(a:&Atom,slots:&mut BTreeMap<String,usize>)->Value{json!({"predicate":a.p
 /// Only records projected from genuine original signed relation sources
 /// qualify. A table coincidentally possessing fields "facts" and "query"
 /// cannot silently become a learned world inference.
-pub(super) fn profile(case:&engineering::Observation,mapping:&Value,result:&Value)->Value{
+pub fn profile(case:&engineering::Observation,mapping:&Value,result:&Value)->Value{
  if case.execution_input.is_some()||case.execution_scope.is_some()||!case.output.is_boolean()||!result.get("actual").is_some_and(Value::is_boolean){return Value::Null;}
  let table=std::iter::once(&mapping["evaluationTable"]).chain(mapping["evaluationTables"].as_array().into_iter().flatten()).find(|t|t["sourceId"]==case.source_root&&t["actualOriginalRowProjection"]["kind"]=="exact-original-signed-relation-to-conditional-computation");
  let Some(table)=table else{return Value::Null;};let projection=&table["actualOriginalRowProjection"];
@@ -33,7 +33,7 @@ pub(super) fn profile(case:&engineering::Observation,mapping:&Value,result:&Valu
  json!({"digest":pin(&profile),"body":profile})
 }
 #[derive(Clone,Default)]
-pub(in crate::cognition) struct Correspondence{slots:BTreeMap<u64,Value>,reverse:BTreeMap<String,u64>,pub predicates:BTreeMap<String,String>,reverse_predicates:BTreeMap<String,String>}
+pub struct Correspondence{slots:BTreeMap<u64,Value>,reverse:BTreeMap<String,u64>,pub predicates:BTreeMap<String,String>,reverse_predicates:BTreeMap<String,String>}
 fn bind_term(t:&Value,v:&Value,m:&mut Correspondence)->bool{
  if t["kind"]!=kind(v){return false;}let Some(slot)=t["slot"].as_u64()else{return false;};let key=v.to_string();
  if m.slots.get(&slot).is_some_and(|x|x!=v)||m.reverse.get(&key).is_some_and(|x|*x!=slot){return false;}
@@ -42,18 +42,18 @@ fn bind_term(t:&Value,v:&Value,m:&mut Correspondence)->bool{
  Value::Object(o)=>t["children"].as_object().is_some_and(|b|b.len()==o.len()&&o.iter().all(|(k,v)|b.get(k).is_some_and(|t|bind_term(t,v,m)))),_=>t["children"].is_null()}
 }
 impl Correspondence{
- pub(in crate::cognition) fn estimated_resident_bytes(&self)->u64{
+ pub fn estimated_resident_bytes(&self)->u64{
   self.slots.values().map(|v|v.to_string().len()as u64+64).sum::<u64>()+
   self.reverse.keys().map(|k|k.len()as u64+64).sum::<u64>()+
   self.predicates.iter().chain(&self.reverse_predicates).map(|(k,v)|(k.len()+v.len())as u64+64).sum::<u64>()
  }
 }
-pub(in crate::cognition) fn match_atom(t:&Value,a:&Atom,m:&mut Correspondence)->bool{
+pub fn match_atom(t:&Value,a:&Atom,m:&mut Correspondence)->bool{
  let Some(p)=t["predicate"].as_str()else{return false;};if t["negative"]!=a.negative||m.predicates.get(p).is_some_and(|v|v!=&a.predicate)||m.reverse_predicates.get(&a.predicate).is_some_and(|v|v!=p){return false;}
  m.predicates.insert(p.into(),a.predicate.clone());m.reverse_predicates.insert(a.predicate.clone(),p.into());
  t["arguments"].as_array().is_some_and(|b|b.len()==a.arguments.len()&&b.iter().zip(&a.arguments).all(|(t,v)|bind_term(t,v,m)))
 }
-pub(in crate::cognition) fn valid(p:&Value)->bool{p["digest"]==pin(&p["body"])&&p["body"]["schema"]=="asterion.control.typed-signed-relational-application/1"&&p["body"]["actualHistoricalValuesRetained"]==false&&p["body"]["actualHistoricalOutcomeValuesRetained"]==false&&p["body"]["externalEffectsAuthorized"]==false}
+pub fn valid(p:&Value)->bool{p["digest"]==pin(&p["body"])&&p["body"]["schema"]=="asterion.control.typed-signed-relational-application/1"&&p["body"]["actualHistoricalValuesRetained"]==false&&p["body"]["actualHistoricalOutcomeValuesRetained"]==false&&p["body"]["externalEffectsAuthorized"]==false}
 /// Bind only what the current owner has actually specified. Open roles
 /// remain unbound until the admitted current premise graph establishes
 /// their original co-reference slots. No Cartesian guesses at values.
@@ -64,7 +64,7 @@ fn seed_term(t:&Value,v:&Value,m:&mut Correspondence)->bool{
  match v{Value::Array(a)=>t["children"].as_array().is_some_and(|b|a.len()==b.len()&&a.iter().zip(b).all(|(v,t)|seed_term(t,v,m))),
  Value::Object(o)=>t["children"].as_object().is_some_and(|b|b.len()==o.len()&&o.iter().all(|(k,v)|b.get(k).is_some_and(|t|seed_term(t,v,m)))),_=>false}
 }
-pub(in crate::cognition) fn seed_query(t:&Value,a:&Atom,m:&mut Correspondence)->bool{
+pub fn seed_query(t:&Value,a:&Atom,m:&mut Correspondence)->bool{
  let Some(p)=t["predicate"].as_str()else{return false;};if t["negative"]!=a.negative{return false;}
  m.predicates.insert(p.into(),a.predicate.clone());m.reverse_predicates.insert(a.predicate.clone(),p.into());
  t["arguments"].as_array().is_some_and(|b|b.len()==a.arguments.len()&&b.iter().zip(&a.arguments).all(|(t,v)|seed_term(t,v,m)))
@@ -77,7 +77,7 @@ fn instantiate_term(t:&Value,m:&mut Correspondence)->Option<Value>{
   _=>return None};
  if !bind_term(t,&value,m){return None;}Some(value)
 }
-pub(in crate::cognition) fn instantiate_query(t:&Value,original:&Atom,m:&mut Correspondence)->Result<Option<Atom>,()>{
+pub fn instantiate_query(t:&Value,original:&Atom,m:&mut Correspondence)->Result<Option<Atom>,()>{
  let arguments=t["arguments"].as_array().ok_or(())?.iter().map(|x|instantiate_term(x,m)).collect::<Option<Vec<_>>>().ok_or(())?;
  let candidate=Atom{predicate:original.predicate.clone(),arguments,negative:original.negative};
  if candidate.validate(true).is_err(){return Err(());}if !crate::cognition::semantic::unify_atom(original,&candidate,&mut crate::cognition::semantic::Bindings::new()).map_err(|_|())?{return Ok(None);}Ok(Some(candidate))
@@ -85,7 +85,7 @@ pub(in crate::cognition) fn instantiate_query(t:&Value,original:&Atom,m:&mut Cor
 /// Reopen a separately observed native transfer scope for cumulative
 /// competition. The comparable identity is the *original* source case,
 /// not a program's private vocabulary, role mapping or predicted result.
-pub(in crate::cognition) fn verified_scope_comparison(w:&Value)->Option<(String,BTreeSet<String>,bool)>{
+pub fn verified_scope_comparison(w:&Value)->Option<(String,BTreeSet<String>,bool)>{
  fn pins(v:&Value)->BTreeSet<String>{v.as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_owned).collect()}
  fn hex(s:&str)->bool{s.len()==64&&s.bytes().all(|b|b.is_ascii_hexdigit())}
  let mut raw=w.clone();let seal=raw.as_object_mut()?.remove("witnessDigest")?;
@@ -108,7 +108,7 @@ pub(in crate::cognition) fn verified_scope_comparison(w:&Value)->Option<(String,
 /// Validate exactly the value-free reopening inventory created from the
 /// original source dependency partition. Historical Work qualification is
 /// separately re-opened and never conferred on the ordinary comparison.
-pub(in crate::cognition) fn verified_archive_index(w:&Value)->Option<&Value>{
+pub fn verified_archive_index(w:&Value)->Option<&Value>{
  let _=verified_scope_comparison(w)?;let e=&w["originalEvidenceReceipt"];let index=&e["actualOrdinaryArchiveReopeningIndex"];let b=&index["body"];let c=&e["actualFreshRelationalApplicationComparison"];
  if index["digest"]!=pin(b)||b["schema"]!="asterion.control.ordinary-comparison-reopening-index/1"||b["historicalValuesRetained"]!=false||b["externalEffectsAuthorized"]!=false||
  b["actualOriginalCapsuleArtifactDigest"]!=w["artifactIdentity"]||b["actualExactNativeProgramDigest"]!=e["actualEvaluatedProgramDigest"]{return None;}

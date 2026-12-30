@@ -6,9 +6,9 @@ use std::collections::{BTreeMap,BTreeSet};
 use std::sync::atomic::{AtomicBool,Ordering};
 use super::native_skill;
 type R<T>=Result<T,String>;
-#[path="goal_transition_recurrence.rs"] pub(super) mod recurrence;
-#[path="procedural_context_learning.rs"] pub(in crate::cognition) mod procedural_context_learning;
-#[path="goal_acquired_role_transfer.rs"] pub(in crate::cognition) mod acquired_role_transfer;
+#[path="goal_transition_recurrence.rs"] pub mod recurrence;
+#[path="procedural_context_learning.rs"] pub mod procedural_context_learning;
+#[path="goal_acquired_role_transfer.rs"] pub mod acquired_role_transfer;
 #[path="goal_executable_scope_selection.rs"] mod executable_scope_selection;
 fn sha(s:&str)->String{asterion_store::persistence::hash(s.as_bytes())}
 fn st<'a>(v:&'a Value,k:&str)->R<&'a str>{v[k].as_str().filter(|s|!s.trim().is_empty()).ok_or_else(||format!("E_TYPE: goal dependency {k}"))}
@@ -32,9 +32,9 @@ fn accepts(v:&Value,s:&Value,depth:u8)->bool{depth<=120&&native_skill::validate_
 fn compatible(source:&Value,target:&Value,depth:u8)->bool{depth<=120&&native_skill::compatible(source,target)}
 
 #[derive(Clone,Debug)]
-pub(super) struct Port{pub path:String,pub shape:Value}
+pub struct Port{pub path:String,pub shape:Value}
 #[derive(Clone,Debug)]
-pub(super) struct Capability{pub id:String,pub digest:String,pub title:String,pub purpose:String,pub inputs:Vec<Port>,pub input_records:Vec<Port>,pub outputs:Vec<Port>}
+pub struct Capability{pub id:String,pub digest:String,pub title:String,pub purpose:String,pub inputs:Vec<Port>,pub input_records:Vec<Port>,pub outputs:Vec<Port>}
 fn ports(shape:&Value,path:&str,out:&mut Vec<Port>,depth:u8,inputs:bool)->R<()>{
     if depth>120{return Err("E_RESOURCE: typed capability port shape".into());}
     if shape["kind"]=="supplied-by-upstream"||inputs&&shape["optional"]==true{return Ok(());}
@@ -63,7 +63,7 @@ fn record_ports(shape:&Value,path:&str,out:&mut Vec<Port>,depth:u8,inputs:bool)-
 fn parent_of(a:&str,b:&str)->bool{b.strip_prefix(a).is_some_and(|r|r.starts_with('/'))}
 /// Called after the live native skill validator authenticates the complete
 /// immutable capsule. Actual IO roles come directly from its derived shapes.
-pub(super) fn capability(id:&str,capsule:&Value)->R<Capability>{
+pub fn capability(id:&str,capsule:&Value)->R<Capability>{
     let body=&capsule["body"];let digest=st(capsule,"digest")?;
     if !hex(digest){return Err("E_INTEGRITY: retained skill digest".into());}
     let mut inputs=Vec::new();let mut input_records=Vec::new();let mut outputs=Vec::new();
@@ -127,7 +127,7 @@ fn evidence(q:&Value,c:&AtomicBool)->R<Vec<Evidence>>{
     }
     Ok(out)
 }
-pub(super) fn named_role(a:&str,b:&str)->bool{!canon(&leaf(a)).is_empty()&&canon(&leaf(a))==canon(&leaf(b))}
+pub fn named_role(a:&str,b:&str)->bool{!canon(&leaf(a)).is_empty()&&canon(&leaf(a))==canon(&leaf(b))}
 fn set_path(v:&mut Value,path:&str,x:Value)->R<()>{
     let p=parts(path);if p.is_empty(){return Err("E_TYPE: named original input port required".into());}
     let mut at=v;
@@ -615,7 +615,7 @@ fn source_trace(contract:&Value,target:&Value,bindings:&[Value],links:&[Value])-
     }
     spans.into_values().collect()
 }
-pub(super) fn synthesize(q:&Value,caps:&[Capability],c:&AtomicBool)->R<Value>{
+pub fn synthesize(q:&Value,caps:&[Capability],c:&AtomicBool)->R<Value>{
     stop(c)?;let objective=st(q,"objective")?;
     let memory=q["grant"]["memoryBytes"].as_u64().unwrap_or(128<<20).min(usize::MAX as u64)as usize;
     if objective.len()>memory/16||q.to_string().len()>memory/3{return Err("E_RESOURCE: original objective or capability extent".into());}

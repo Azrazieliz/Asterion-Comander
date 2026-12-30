@@ -29,8 +29,8 @@ fn role_rank(a:&str,b:&str)->u64{let left=decode(a).unwrap_or_default();let righ
 struct State{pending:Vec<String>,slots:BTreeMap<String,String>,score:u64}
 #[derive(serde::Serialize,serde::Deserialize)]
 struct Cursor{basis:String,agenda:Vec<State>,complete:bool}
-pub(super) struct Batch{pub assignment:Option<(BTreeMap<String,String>,u64)>,pub cursor:Value,pub complete:bool,pub used:u64,pub blocker:Value}
-pub(super) fn next_assignment(source_shape:&Value,mapping:&Value,restrict:Option<&BTreeSet<String>>,prior:&Value,work:u64,memory:u64,c:&AtomicBool)->R<Batch>{
+pub struct Batch{pub assignment:Option<(BTreeMap<String,String>,u64)>,pub cursor:Value,pub complete:bool,pub used:u64,pub blocker:Value}
+pub fn next_assignment(source_shape:&Value,mapping:&Value,restrict:Option<&BTreeSet<String>>,prior:&Value,work:u64,memory:u64,c:&AtomicBool)->R<Batch>{
  let Some(fields)=source_shape["fields"].as_object().filter(|f|!f.is_empty()&&f.values().all(|v|v["optional"]!=true))else{return Ok(Batch{assignment:None,cursor:Value::Null,complete:true,used:0,blocker:Value::Null});};
  let available=projected_fields(mapping).into_iter().filter(|(p,_)|restrict.is_none_or(|r|r.contains(p))).collect::<Vec<_>>();if available.is_empty(){return Ok(Batch{assignment:None,cursor:Value::Null,complete:true,used:0,blocker:Value::Null});}
  let basis=super::sha(&json!([source_shape,mapping["inputRoles"],restrict]).to_string());let paths=fields.keys().map(|k|format!("/{}",esc(k))).collect::<Vec<_>>();
@@ -64,26 +64,26 @@ fn build(rows:&[(Vec<String>,Value)])->Option<Value>{
  let values=fields.into_iter().map(|(key,parts)|Some((key,build(&parts)?))).collect::<Option<BTreeMap<_,_>>>()?;Some(json!({"op":"record","fields":values}))
 }
 fn raw(rows:&[(Vec<String>,Value)])->Option<Value>{if rows.is_empty(){return None;}if rows.len()==1&&rows[0].0.is_empty(){return Some(rows[0].1.clone());}if rows.iter().any(|(p,_)|p.is_empty()){return None;}let mut fields=BTreeMap::<String,Vec<(Vec<String>,Value)>>::new();for(path,value)in rows{fields.entry(path[0].clone()).or_default().push((path[1..].to_vec(),value.clone()));}Some(json!(fields.into_iter().map(|(k,parts)|Some((k,raw(&parts)?))).collect::<Option<BTreeMap<_,_>>>()?))}
-pub(super) fn projected_input(value:&Value,slots:&BTreeMap<String,String>,historical:bool)->Option<Value>{let mut projected=BTreeMap::new();let mut original=Vec::new();for(i,(current,donor))in slots.iter().enumerate(){let path=if historical{donor}else{current};let v=value.pointer(path)?.clone();projected.insert(format!("p{i}"),v.clone());if historical{original.push((decode(path)?,v));}}
+pub fn projected_input(value:&Value,slots:&BTreeMap<String,String>,historical:bool)->Option<Value>{let mut projected=BTreeMap::new();let mut original=Vec::new();for(i,(current,donor))in slots.iter().enumerate(){let path=if historical{donor}else{current};let v=value.pointer(path)?.clone();projected.insert(format!("p{i}"),v.clone());if historical{original.push((decode(path)?,v));}}
  // This is an exact structured reconstruction against the actual source
  // row; an omitted unknown field, reordered array, optional member or
  // overlapping path cannot silently change behavioral evidence.
  if historical&&raw(&original)?!=*value{return None;}Some(json!(projected))}
-pub(super) fn donor_program(program:&Value,slots:&BTreeMap<String,String>,output:&str)->R<Value>{let mut original=program.clone();original["body"]=original["body"]["fields"].get(output).cloned().ok_or("E_SCOPE: original structural behavioral output role")?;bind_original(&original,slots)}
+pub fn donor_program(program:&Value,slots:&BTreeMap<String,String>,output:&str)->R<Value>{let mut original=program.clone();original["body"]=original["body"]["fields"].get(output).cloned().ok_or("E_SCOPE: original structural behavioral output role")?;bind_original(&original,slots)}
 /// Rebind a source's full original program (including an exact result-role
 /// projection) to the same reversible anonymous input cut. Existing whole
 /// output lowering retains its original namespace and program identity.
-pub(super) fn bind_original(original:&Value,slots:&BTreeMap<String,String>)->R<Value>{
+pub fn bind_original(original:&Value,slots:&BTreeMap<String,String>)->R<Value>{
  let rows=slots.values().enumerate().map(|(i,path)|Some((decode(path)?,json!({"op":"input","path":format!("/p{i}")})))).collect::<Option<Vec<_>>>().ok_or("E_SCOPE: original structural behavioral role path")?;
  let argument=build(&rows).ok_or("E_SCOPE: non-reversible original structural role cut")?;let identity=super::sha(&json!([original,slots]).to_string());let (functions,entry)=engineering::link_pure_mechanism(original,&format!("behavioral-structural-carrier:{identity}"))?;
  let result=engineering::program(json!({"op":"call","name":entry,"args":[argument]}),&functions);engineering::validate_owned_execution(&result)?;Ok(result)}
-pub(super) fn observed_shape(shape:&Value,path:&str)->Option<Value>{native_skill::total_port_shape(shape,&decode(path)?)}
-pub(super) fn valid_map(map:&BTreeMap<String,String>)->bool{!map.is_empty()&&map.iter().all(|(a,b)|decode(a).is_some()&&decode(b).is_some())&&map.keys().enumerate().all(|(i,a)|map.keys().skip(i+1).all(|b|!overlaps(a,b)))&&map.values().enumerate().all(|(i,a)|map.values().skip(i+1).all(|b|!overlaps(a,b)))}
+pub fn observed_shape(shape:&Value,path:&str)->Option<Value>{native_skill::total_port_shape(shape,&decode(path)?)}
+pub fn valid_map(map:&BTreeMap<String,String>)->bool{!map.is_empty()&&map.iter().all(|(a,b)|decode(a).is_some()&&decode(b).is_some())&&map.keys().enumerate().all(|(i,a)|map.keys().skip(i+1).all(|b|!overlaps(a,b)))&&map.values().enumerate().all(|(i,a)|map.values().skip(i+1).all(|b|!overlaps(a,b)))}
 
 /// Validate the exact immutable structural role cut against a whole or
 /// dependency-reduced input shape. The cut may select a total ancestor
 /// or all of its children, never omit a mandatory branch.
-pub(super) fn cut_covers(shape:&Value,paths:&BTreeSet<String>)->bool{
+pub fn cut_covers(shape:&Value,paths:&BTreeSet<String>)->bool{
  if paths.is_empty()||paths.iter().any(|p|observed_shape(shape,p).is_none()){return false;}
  let Some(fields)=shape["fields"].as_object()else{return false;};let mut pending=fields.iter().map(|(name,s)|(format!("/{}",esc(name)),s)).collect::<Vec<_>>();let mut reached=BTreeSet::new();
  while let Some((path,node))=pending.pop(){if paths.contains(&path){reached.insert(path);continue;}let Some(next)=children(&path,node)else{return false;};pending.extend(next);}

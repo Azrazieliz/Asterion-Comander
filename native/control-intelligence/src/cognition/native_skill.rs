@@ -38,7 +38,7 @@ fn pointer(path:&str)->Result<Vec<String>,String>{
 }
 fn join(prefix:&str,name:&str)->String{format!("{prefix}/{}",esc(name))}
 fn overlap(a:&str,b:&str)->bool{a.is_empty()||b.is_empty()||a==b||a.starts_with(&(b.to_owned()+"/"))||b.starts_with(&(a.to_owned()+"/"))}
-pub(super) fn shape(values:&[&Value])->Result<Value,String>{
+pub fn shape(values:&[&Value])->Result<Value,String>{
     if values.is_empty(){return Ok(json!({"kind":"unobserved"}));}
     fn kind(v:&Value)->&'static str{match v{Value::Null=>"null",Value::Bool(_)=>"boolean",Value::String(_)=>"string",Value::Number(n)if n.as_i64().is_some()=>"integer",Value::Number(_)=>"number",Value::Array(_)=>"array",Value::Object(_)=>"record"}}
     let kinds=values.iter().map(|v|kind(v)).collect::<BTreeSet<_>>();
@@ -60,7 +60,7 @@ fn legacy_projected<'a>(s:&'a Value,path:&str)->Result<Option<&'a Value>,String>
 fn legacy_total_path<'a>(s:&'a Value,path:&str)->Result<Option<&'a Value>,String>{let mut s=s;if s["optional"]==true||s["nullable"]==true{return Ok(None);}for part in pointer(path)?{if s["kind"]!="record"{return Ok(None);}let Some(next)=s["fields"].get(&part)else{return Ok(None)};if next["optional"]==true||next["nullable"]==true{return Ok(None);}s=next;}Ok(Some(s))}
 /// A link must prove that every value in the observed producer port shape
 /// is admitted by the consumer port, not merely overlap on one sample.
-pub(super) fn legacy_compatible(source:&Value,target:&Value)->bool{
+pub fn legacy_compatible(source:&Value,target:&Value)->bool{
     if source["kind"]=="unobserved"||target["kind"]=="unobserved"||source["optional"]==true{return false;}
     if source["nullable"]==true&&target["nullable"]!=true{return false;}
     if source["kind"]=="union"{return source["variants"].as_array().is_some_and(|a|!a.is_empty()&&a.iter().all(|v|legacy_compatible(v,target)));}
@@ -80,8 +80,8 @@ fn project_contract(shape:&Value,path:&[String],total:bool,all_variants:bool)->O
  if shape["kind"]=="union"{let variants=shape["variants"].as_array()?;let mut found=vec![];for variant in variants{match project_contract(variant,path,total,all_variants){Some(v)=>found.push(v),None if all_variants=>return None,None=>{}}}found.sort_by_key(Value::to_string);found.dedup();return match found.len(){0=>None,1=>found.pop(),_=>Some(json!({"kind":"union","variants":found}))};}
  if shape["kind"]!="record"{return None;}project_contract(shape["fields"].get(&path[0])?,&path[1..],total,all_variants)
 }
-pub(super) fn observed_port_shape(shape:&Value,path:&[String])->Option<Value>{project_contract(shape,path,false,false)}
-pub(super) fn total_port_shape(shape:&Value,path:&[String])->Option<Value>{project_contract(shape,path,true,true)}
+pub fn observed_port_shape(shape:&Value,path:&[String])->Option<Value>{project_contract(shape,path,false,false)}
+pub fn total_port_shape(shape:&Value,path:&[String])->Option<Value>{project_contract(shape,path,true,true)}
 fn accepts_null(shape:&Value)->bool{shape["nullable"]==true||shape["kind"]=="null"||shape["kind"]=="union"&&shape["variants"].as_array().is_some_and(|a|a.iter().any(accepts_null))}
 fn compatible_type(source:&Value,target:&Value)->bool{
  if source["kind"]=="null"{return accepts_null(target);}
@@ -98,19 +98,19 @@ fn compatible_type(source:&Value,target:&Value)->bool{
 }
 /// Require actual assignability across every observed producer alternative,
 /// including null and nested optional roles, rather than equal outer tags.
-pub(super) fn compatible(source:&Value,target:&Value)->bool{
+pub fn compatible(source:&Value,target:&Value)->bool{
  if source["kind"]=="unobserved"||target["kind"]=="unobserved"||source["optional"]==true&&target["optional"]!=true||source["nullable"]==true&&!accepts_null(target){return false;}
  compatible_type(source,target)
 }
-pub(super) fn validate_value(v:&Value,s:&Value,path:&str)->Result<(),String>{
+pub fn validate_value(v:&Value,s:&Value,path:&str)->Result<(),String>{
     if v.is_null()&&s["nullable"]==true{return Ok(());} let ok=match s["kind"].as_str(){Some("null")=>v.is_null(),Some("boolean")=>v.is_boolean(),Some("string")=>v.is_string(),Some("integer")=>v.as_i64().is_some(),Some("number")=>v.is_number(),Some("unobserved")=>true,Some("union")=>s["variants"].as_array().is_some_and(|a|!a.is_empty()&&a.iter().any(|variant|validate_value(v,variant,path).is_ok())),Some("array")=>{if let Some(a)=v.as_array(){for (i,x) in a.iter().enumerate(){validate_value(x,&s["item"],&join(path,&i.to_string()))?;}true}else{false}},Some("record")=>{if let Some(m)=v.as_object(){for(k,t)in object(&s["fields"],"shape fields")?{if let Some(x)=m.get(k){validate_value(x,t,&join(path,k))?;}else if t["optional"]!=true{return Err(format!("E_INPUT: required native skill input {}",join(path,k)));}}true}else{false}},_=>false};
     if ok{Ok(())}else{Err(format!("E_TYPE: native skill port {path} expects {}",s["kind"]))}
 }
 /// Value-free identities of all original known inputs, including compact
 /// post-freeze independent witness hashes. Later source-disjoint transfer
 /// cannot count the same already encountered exact input as new behavior.
-pub(super) fn stage_input_witness_digest(value:&Value)->Result<String,String>{pin("control.native-skill.stage-input",value)}
-pub(super) fn stage_observed_input_pins(stage:&Value)->Result<BTreeSet<String>,String>{
+pub fn stage_input_witness_digest(value:&Value)->Result<String,String>{pin("control.native-skill.stage-input",value)}
+pub fn stage_observed_input_pins(stage:&Value)->Result<BTreeSet<String>,String>{
  let mut inputs=stage["sourceExamples"].as_array().ok_or("E_INTEGRITY: original native stage source examples")?.iter().map(|r|stage_input_witness_digest(&r["input"])).collect::<Result<BTreeSet<_>,_>>()?;
  for row in stage["actualIndependentObservedInterfaceExpansion"]["body"]["actualIndependentRowWitnesses"].as_array().into_iter().flatten(){let digest=str_field(row,"actualIndependentInputDigest")?;if digest.len()!=64||!digest.bytes().all(|b|b.is_ascii_hexdigit()){return Err("E_INTEGRITY: original independent native stage input identity".into());}inputs.insert(digest.to_owned());}
  Ok(inputs)
@@ -119,7 +119,7 @@ pub(super) fn stage_observed_input_pins(stage:&Value)->Result<BTreeSet<String>,S
 /// collection element type merely because the execution validator accepts an
 /// empty-derived wildcard. Retain the same shared type algebra and require
 /// actual shape evidence at every bound, nonempty leaf.
-pub(super) fn validate_observed_value(value:&Value,shape:&Value,path:&str)->Result<(),String>{
+pub fn validate_observed_value(value:&Value,shape:&Value,path:&str)->Result<(),String>{
  validate_value(value,shape,path)?;
  fn observed(v:&Value,s:&Value)->bool{
   if v.is_null()&&s["nullable"]==true{return true;}match s["kind"].as_str(){
@@ -202,7 +202,7 @@ fn stage_from_candidate(c:&Value,stage:&str,remaining:&mut u64,memory:u64,cancel
     }
     Ok(json!({"id":stage,"sourceRoot":source,"sourceObjective":original,"sourceCandidateDigest":pin("control.native-skill.candidate",c)?,"program":program,"programDigest":digest,"inputShape":input,"outputShape":output,"sourceInputPaths":paths,"sourceExamples":examples,"sourceExamplesReplayed":replayed,"sourceExamplesAreExecutablePredictions":predictive,"predictionReplayEstablishesMeasuredObservation":false,"independentQualificationEstablished":false,"originalEvidenceSources":support}))
 }
-pub(super) fn common_record_keys(shape:&Value)->BTreeSet<String>{
+pub fn common_record_keys(shape:&Value)->BTreeSet<String>{
  if let Some(fields)=shape["fields"].as_object().filter(|_|shape["kind"]=="record"){return fields.keys().cloned().collect();}
  if shape["kind"]=="union"{let mut variants=shape["variants"].as_array().into_iter().flatten();if let Some(first)=variants.next(){let mut keys=common_record_keys(first);for variant in variants{keys=keys.intersection(&common_record_keys(variant)).cloned().collect();}return keys;}}
  BTreeSet::new()
@@ -253,7 +253,7 @@ fn infer_links(stages:&[Value],prior:&[Value])->Result<(Vec<Value>,Vec<Value>),S
 fn omit_linked(shape:&mut Value,parts:&[String])->Result<(),String>{if parts.is_empty(){*shape=json!({"kind":"supplied-by-upstream","optional":true});return Ok(());}if shape["kind"]=="union"{let variants=shape["variants"].as_array_mut().ok_or("E_INTEGRITY: linked source input variants")?;for variant in variants{omit_linked(variant,parts)?;}return Ok(());}let Some(fields)=shape["fields"].as_object_mut()else{return Err("E_INVARIANT: linked native skill input shape changed".into());};let Some(child)=fields.get_mut(&parts[0])else{return Err("E_INVARIANT: linked native skill field disappeared".into());};omit_linked(child,&parts[1..])?;Ok(())}
 fn derived_inputs(stages:&[Value],links:&[Value])->Result<Value,String>{let mut fields=Map::new();for stage in stages{let id=str_field(stage,"id")?;let mut shape=stage["inputShape"].clone();for l in links.iter().filter(|l|l["toStage"]==id){omit_linked(&mut shape,&pointer(l["toPath"].as_str().unwrap_or(""))?)?;}fields.insert(id.into(),shape);}Ok(json!({"kind":"record","fields":fields}))}
 fn validate_links(stages:&[Value],links:&[Value])->Result<(),String>{for (i,l) in links.iter().enumerate(){let origin=str_field(l,"bindingOrigin")?;if !matches!(origin,"explicit-owner-link"|"unique-observed-name-and-shape"|"requalified-destination-original-program-link"){return Err("E_EVIDENCE: unrecognized native skill binding origin".into());}let strict=match l.get("typedRoleContractVersion"){None=>false,Some(v)if v.as_u64()==Some(2)=>true,_=>return Err("E_INTEGRITY: native skill typed role contract version".into())};if link_record_version(stages,l,origin,strict)?!=*l{return Err("E_INTEGRITY: native skill link contract changed".into());}if links[..i].iter().any(|p|p["toStage"]==l["toStage"]&&overlap(p["toPath"].as_str().unwrap_or(""),l["toPath"].as_str().unwrap_or(""))){return Err("E_SCOPE: overlapping native skill consumers".into());}}Ok(())}
-pub(crate) fn create(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
+pub fn create(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
     cancelled(cancel)?;let memory=q["grant"]["memoryBytes"].as_u64().unwrap_or(64<<20);bound_size(q,memory)?;
     let name=str_field(q,"name")?;if !key_name(name){return Err("E_INPUT: native skill name must be an identifier".into());}
     let objective=str_field(q,"objective")?;let source=str_field(q,"sourceRoot")?;
@@ -273,7 +273,7 @@ pub(crate) fn create(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
 /// conversation or reconstructing the programs. Internal edges are remapped
 /// by their immutable local stage identities. New cross-capsule edges are
 /// subject to exactly the same shape and source-read checks as fresh skills.
-pub(crate) fn compose(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
+pub fn compose(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
     cancelled(cancel)?;let memory=q["grant"]["memoryBytes"].as_u64().unwrap_or(64<<20);bound_size(q,memory)?;
     let name=str_field(q,"name")?;if !key_name(name){return Err("E_INPUT: native skill name must be an identifier".into());}
     let objective=str_field(q,"objective")?;let source=str_field(q,"sourceRoot")?;
@@ -298,13 +298,13 @@ pub(crate) fn compose(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
 }
 /// Internal post-freeze actual source-system qualification can widen the
 /// observed typed contract without copying independent held values.
-pub(super) fn expand_independently_observed_source_interface(cap:&Value,held:&[Value],source:&Value,memory:u64)->Result<Value,String>{observed_interface::expand(cap,held,source,memory)}
-pub(super) fn expand_independently_observed_goal_interface(cap:&Value,assessment:&Value,role:&str,memory:u64)->Result<Value,String>{observed_evaluation::expand(cap,assessment,role,memory)}
-pub(super) fn observe_independent_destination_stage_types(origin:&Value,input:&Value,actual:&Value)->Result<Vec<Value>,String>{observed_transfer::observe(origin,input,actual)}
-pub(super) fn qualify_independent_destination_graph(origin:&Value,destination:&Value,fit:&[Value],eval:&[Value],receipts:&[Value],memory:u64)->Result<Value,String>{observed_transfer::attach(origin,destination,fit,eval,receipts,memory)}
-pub(super) fn known_independent_graph_input_pins(cap:&Value)->Result<BTreeSet<String>,String>{observed_transfer::known_whole_input_pins(cap)}
-pub(super) fn whole_input_witness_digest(value:&Value)->Result<String,String>{pin("control.native-skill.inputs",value)}
-pub(crate) fn validate_capsule(cap:&Value)->Result<(),String>{
+pub fn expand_independently_observed_source_interface(cap:&Value,held:&[Value],source:&Value,memory:u64)->Result<Value,String>{observed_interface::expand(cap,held,source,memory)}
+pub fn expand_independently_observed_goal_interface(cap:&Value,assessment:&Value,role:&str,memory:u64)->Result<Value,String>{observed_evaluation::expand(cap,assessment,role,memory)}
+pub fn observe_independent_destination_stage_types(origin:&Value,input:&Value,actual:&Value)->Result<Vec<Value>,String>{observed_transfer::observe(origin,input,actual)}
+pub fn qualify_independent_destination_graph(origin:&Value,destination:&Value,fit:&[Value],eval:&[Value],receipts:&[Value],memory:u64)->Result<Value,String>{observed_transfer::attach(origin,destination,fit,eval,receipts,memory)}
+pub fn known_independent_graph_input_pins(cap:&Value)->Result<BTreeSet<String>,String>{observed_transfer::known_whole_input_pins(cap)}
+pub fn whole_input_witness_digest(value:&Value)->Result<String,String>{pin("control.native-skill.inputs",value)}
+pub fn validate_capsule(cap:&Value)->Result<(),String>{
     let b=&cap["body"];if b["schema"]!=CAPSULE||cap["digest"]!=pin("control.native-skill.capsule",b)?||b["ambientCapabilitiesAllowed"]!=false||b["externalEffectsAuthorized"]!=false||b["publicationAuthorized"]!=false||b["independentQualificationEstablished"]!=false{return Err("E_INTEGRITY: native skill capsule identity or authority".into());}
     original_content_pins(&b["originalSourceContentPins"])?;
     if let Some(row)=b.get("wholeGraphIndependentAssessmentSource"){if evidence_support(row)?!=*row||row["supportKind"]!="independent-assessment"||!b["preAssessmentCapsuleDigest"].as_str().is_some_and(|p|p.len()==64&&p.bytes().all(|b|b.is_ascii_hexdigit())){return Err("E_INTEGRITY: whole native graph independent source evidence changed".into());}}
@@ -332,13 +332,13 @@ pub(crate) fn validate_capsule(cap:&Value)->Result<(),String>{
 /// Preserve exactly qualified reusable abstract productions in their
 /// original carrier stage. Ordinary graph composition clones that stage
 /// and its source proof, never grants new execution authority.
-pub(super) fn attach_qualified_abstraction_manifest(cap:&Value,manifest:&Value,memory:u64)->Result<Value,String>{
+pub fn attach_qualified_abstraction_manifest(cap:&Value,manifest:&Value,memory:u64)->Result<Value,String>{
  validate_capsule(cap)?;let mut body=cap["body"].clone();let stages=body["stages"].as_array_mut().filter(|a|a.len()==1).ok_or("E_SCOPE: exact original abstraction carrier stage")?;
  stages[0]["actualQualifiedReusableAbstractionManifest"]=manifest.clone();let result=json!({"body":body,"digest":pin("control.native-skill.capsule",&body)?});validate_capsule(&result)?;bound_size(&result,memory)?;Ok(result)
 }
 /// Attach the compact executable anonymous operator only after its exact
 /// current carrier has passed the protected original independent outcome.
-pub(super) fn attach_qualified_behavioral_operator(cap:&Value,manifest:&Value,memory:u64)->Result<Value,String>{
+pub fn attach_qualified_behavioral_operator(cap:&Value,manifest:&Value,memory:u64)->Result<Value,String>{
  validate_capsule(cap)?;let mut body=cap["body"].clone();let stages=body["stages"].as_array_mut().filter(|a|a.len()==1).ok_or("E_SCOPE: exact behavioral operator carrier stage")?;
  stages[0]["actualQualifiedBehavioralOperatorManifest"]=manifest.clone();let result=json!({"body":body,"digest":pin("control.native-skill.capsule",&body)?});validate_capsule(&result)?;bound_size(&result,memory)?;Ok(result)
 }
@@ -380,7 +380,7 @@ fn validate_transition_interface(body:&Value,proof:&Value)->Result<(),String>{
       return Err("E_INTEGRITY: original observed transition qualification identity changed".into());}
  Ok(())
 }
-pub(super) fn with_observed_transition_interface(cap:&Value,alignment:&Value,assessment:&Value)->Result<Value,String>{
+pub fn with_observed_transition_interface(cap:&Value,alignment:&Value,assessment:&Value)->Result<Value,String>{
  validate_capsule(cap)?;let mut body=cap["body"].clone();let Some(roles)=transition_roles_version(&body,true)?else{return Ok(cap.clone());};
  if assessment["state"]!="evaluated"||assessment["passed"]!=true||assessment["programDigest"]!=transition_program_digest(&body)?||
    assessment["results"].as_array().is_none_or(|a|a.len()<2||a.iter().any(|r|r["partition"]!="evaluation"||r["passed"]!=true)){
@@ -396,7 +396,7 @@ pub(super) fn with_observed_transition_interface(cap:&Value,alignment:&Value,ass
 }
 /// Attach only the independent whole-graph assessment identity to the
 /// otherwise unchanged portable program. Stage qualification is not implied.
-pub(super) fn with_whole_graph_assessment(cap:&Value,source:&Value)->Result<Value,String>{
+pub fn with_whole_graph_assessment(cap:&Value,source:&Value)->Result<Value,String>{
  validate_capsule(cap)?;let assessed=evidence_support(source)?;let mut body=cap["body"].clone();
  let mut pins=original_content_pins(&body["originalSourceContentPins"])?;pins.insert(str_field(&assessed,"sourceSha256")?.to_owned());pins.extend(original_content_pins(&assessed["originalIndependentWitnessSha256s"])?);
  let mut roots=body["derivedSkillSources"].as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_owned).collect::<BTreeSet<_>>();roots.insert(str_field(&assessed,"sourceId")?.to_owned());
@@ -411,7 +411,7 @@ fn insert_port(dst:&mut Value,parts:&[String],input:&Value)->Result<(),String>{
     if parts.len()==1{match target.get(&parts[0]){Some(existing)if existing!=input=>return Err(format!("E_INPUT: linked native skill port {} was also supplied with a conflicting external value",parts[0])),Some(_)=>{},None=>{target.insert(parts[0].clone(),input.clone());}}return Ok(());}
     let v=target.entry(parts[0].clone()).or_insert_with(||json!({}));insert_port(v,&parts[1..],input)
 }
-pub(super) fn stage_input(body:&Value,inputs:&Value,results:&Value,i:usize)->Result<Value,String>{
+pub fn stage_input(body:&Value,inputs:&Value,results:&Value,i:usize)->Result<Value,String>{
     let stage=&body["stages"][i];let id=str_field(stage,"id")?;let links=body["links"].as_array().unwrap();let mut value=inputs.get(id).cloned().unwrap_or(Value::Null);let supplied=inputs.get(id).is_some();
     for link in links.iter().filter(|r|r["toStage"]==id){let from=str_field(link,"fromStage")?;let from_path=link["fromPath"].as_str().unwrap();let to_path=link["toPath"].as_str().unwrap();let result=results.get(from).ok_or("E_INVARIANT: producer stage incomplete")?;let v=result.pointer(from_path).ok_or("E_SCOPE: actual upstream output omitted linked port")?;
         validate_value(v,&link["producerShape"],from_path)?;validate_value(v,&link["consumerShape"],to_path)?;
@@ -420,7 +420,7 @@ pub(super) fn stage_input(body:&Value,inputs:&Value,results:&Value,i:usize)->Res
     if value.is_null()&&!supplied&&stage["inputShape"]["kind"]=="record"{value=json!({});}validate_value(&value,&stage["inputShape"],id)?;Ok(value)
 }
 fn seal(value:Value)->Result<Value,String>{Ok(json!({"value":value,"digest":pin("control.native-skill.cursor",&value)?}))}
-pub(crate) fn start(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
+pub fn start(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
     cancelled(cancel)?;let memory=q["grant"]["memoryBytes"].as_u64().unwrap_or(64<<20);bound_size(q,memory)?;let cap=&q["capsule"];validate_capsule(cap)?;let input=object(&q["inputs"],"native skill inputs")?;
     let id=str_field(q,"requestId")?;if !key_name(id){return Err("E_INPUT: native skill request identity must be an identifier".into());}
     if input.keys().any(|k|index(cap["body"]["stages"].as_array().unwrap(),k).is_none()){return Err("E_INPUT: unknown external native skill stage input".into());}
@@ -435,7 +435,7 @@ fn cursor_valid(v:&Value)->Result<(),String>{
         if r["stageId"]!=id||r["programDigest"]!=s["programDigest"]||r["inputDigest"]!=pin("control.native-skill.stage-input",&input)?||r["outputDigest"]!=pin("control.native-skill.stage-output",output)?{return Err("E_INTEGRITY: retained native skill stage receipt changed".into());}}
     if v["child"].is_null()!=v["childInputDigest"].is_null(){return Err("E_INTEGRITY: native skill child continuation mismatch".into());}Ok(())
 }
-pub(crate) fn resume(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
+pub fn resume(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
     let memory=q["grant"]["memoryBytes"].as_u64().unwrap_or(64<<20);let grant=q["grant"]["steps"].as_u64().or_else(||q["grant"]["work"].as_u64()).unwrap_or(10000);let cp=&q["checkpoint"];
     if cp["digest"]!=pin("control.native-skill.cursor",&cp["value"])?{return Err("E_INTEGRITY: native skill execution checkpoint".into());}bound_size(cp,memory)?;
     let mut v=cp["value"].clone();cursor_valid(&v)?;
@@ -461,7 +461,7 @@ pub(crate) fn resume(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
 }
 
 #[path="native_skill_exact_transport.rs"] mod exact_transport;
-pub(crate) fn execute(q:&Value,cancel:&AtomicBool)->Result<Value,String>{match q["operation"].as_str(){
+pub fn execute(q:&Value,cancel:&AtomicBool)->Result<Value,String>{match q["operation"].as_str(){
     Some("cognition.integration.native_skill.exact_transport")=>exact_transport::execute(q,|r|execute(r,cancel)),
     Some("cognition.integration.native_skill.create")=>create(q,cancel),
     Some("cognition.integration.native_skill.compose")=>compose(q,cancel),
@@ -475,7 +475,7 @@ pub(crate) fn execute(q:&Value,cancel:&AtomicBool)->Result<Value,String>{match q
 /// used for validation of the origin identity and never copied. The new
 /// source examples remain executable predictions, not independent outcome
 /// labels. A separate destination holdout assessment is required.
-pub(super) fn rebase_from_fresh_executions(origin:&Value,objective:&str,source:&str,fresh:&[Value],support:&[Value],historical:&Value,origin_lease_digest:&str,cancel:&AtomicBool)->Result<Value,String>{
+pub fn rebase_from_fresh_executions(origin:&Value,objective:&str,source:&str,fresh:&[Value],support:&[Value],historical:&Value,origin_lease_digest:&str,cancel:&AtomicBool)->Result<Value,String>{
     validate_capsule(origin)?;if fresh.len()<2||fresh.len()>48||objective.trim().is_empty()||source.trim().is_empty(){return Err("E_SCOPE: fresh destination native program observations required".into());}
     let original=&origin["body"];let old=original["stages"].as_array().unwrap();let mut stages=Vec::new();let mut inherited=original_content_pins(historical)?;inherited.extend(original_content_pins(&original["originalSourceContentPins"])?);
     for r in old.iter().flat_map(|s|s["originalEvidenceSources"].as_array().into_iter().flatten()){if let Some(p)=r["sourceSha256"].as_str(){inherited.insert(p.into());}inherited.extend(original_content_pins(&r["originalIndependentWitnessSha256s"])?);}

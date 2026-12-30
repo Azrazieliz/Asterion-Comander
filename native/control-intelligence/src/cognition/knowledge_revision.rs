@@ -168,7 +168,7 @@ fn transfer_choices(recipe:&Value,sig:&BTreeMap<String,Value>,episodes:&[Episode
 }
 /// Automatic role selection must be a unique actually grounded original
 /// mapping, not a highest held outcome score or arbitrary lexical winner.
-pub(in crate::cognition) fn uniquely_grounded_transfer(choices:&Value)->Option<&Value>{
+pub fn uniquely_grounded_transfer(choices:&Value)->Option<&Value>{
  let rows=choices.as_array()?;if rows.len()==1{return rows.first();}
  let exact=rows.iter().filter(|r|r["actualExactSameOriginalRoleVocabulary"]==true&&r["actualOriginalConstructionRolePathSupportCount"].as_u64().unwrap_or(0)>0).collect::<Vec<_>>();
  if exact.len()==1{Some(exact[0])}else{None}
@@ -242,14 +242,14 @@ fn dependency_revision(q:&Value,inventory:&BTreeMap<String,Value>,graph:&Value)-
     Ok(json!({"sourceChanges":changes,"sourceDisputes":disputed,"affectedSkills":skill_rows,"affectedGoals":goal_rows,
       "unselectedSourceIsNotDisproved":true,"noAutomaticMemoryDeletionOrActivation":true,"previousAuthorityNotCarriedForward":true}))
 }
-pub(super) fn revise(q:&Value,c:&AtomicBool)->R<Value>{
+pub fn revise(q:&Value,c:&AtomicBool)->R<Value>{
     stop(c)?;let graph=super::research_evidence_graph::study(q,c)?;
     revise_from_current_graph(q,&graph,c)
 }
 /// Use only the exact graph the shared original evidence engine just
 /// produced in the same source scope. Internal callers can compare roles
 /// and revalidate several methods without decoding the same sources again.
-pub(super) fn revise_from_current_graph(q:&Value,graph:&Value,c:&AtomicBool)->R<Value>{
+pub fn revise_from_current_graph(q:&Value,graph:&Value,c:&AtomicBool)->R<Value>{
     stop(c)?;let objective=st(q,"objective")?;
     let inventory=source_inventory(q)?;
     let body=exact(graph,"asterion.control.original-evidence-graph/1")?;
