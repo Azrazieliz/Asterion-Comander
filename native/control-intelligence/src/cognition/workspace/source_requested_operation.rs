@@ -102,12 +102,33 @@ pub(super) fn retain_document_request_contract(s:&mut Interaction,plan:&Value){
  // native document reader after its original source identity is validated.
  store_contract(s,revision,contract);
 }
+/// Reopen original dependency content rather than converting every
+/// recognized predicate into an independent action. The acquired graph is
+/// evidence about how the original requested outcome is constrained.
+fn attached_content(contract:&Value,clause:&Value)->Vec<Value>{
+ let rows=contract["candidateObligations"].as_array().map(Vec::as_slice).unwrap_or(&[]);
+ let graph=&contract["originalStructuralScopeGraph"];
+ let Some(root)=clause.as_u64()else{return vec![];};let by_id=rows.iter().filter_map(|r|Some((r["clauseId"].as_u64()?,r))).collect::<BTreeMap<_,_>>();
+ let mut edges=BTreeMap::<u64,Vec<&Value>>::new();for edge in graph["scopeEdges"].as_array().into_iter().flatten(){if let Some(parent)=edge["parentClauseTokenId"].as_u64(){edges.entry(parent).or_default().push(edge);}}
+ let mut seen=BTreeSet::from([root]);let mut frontier=vec![root];let mut out=vec![];
+ while let Some(parent)=frontier.pop(){for edge in edges.get(&parent).into_iter().flatten(){
+    let Some(child)=edge["childClauseTokenId"].as_u64()else{continue;};let Some(row)=by_id.get(&child).copied()else{continue;};
+    if matches!(edge["actualPredictedAttachment"].as_str(),Some("conj"|"parataxis"))&&primary_scope(row,rows){continue;}
+    if !seen.insert(child){continue;}frontier.push(child);
+    out.push(json!({"actualOriginalDependentClause":row,"actualOriginalScopeAttachment":edge,
+        "actualOriginalDependentContentMustRemainInMeaning":true,"actualIndependentOperationNotInferred":true,"actualSemanticRelationNotYetEstablished":true,"effectAuthorityGranted":false}));
+ }}
+ out
+}
 pub(super) fn select(s:&mut Interaction,model:&control_language_structure::StructureModel,ontology:&Value,grant:&Value,c:&AtomicBool)->Result<Value,String>{
  let memory=grant["memoryBytes"].as_u64().unwrap_or(64<<20);let contract=request_contract(s,model,memory,c)?;
  if contract.is_null(){return Ok(Value::Null);}
  let rows=contract["candidateObligations"].as_array().map(Vec::as_slice).unwrap_or(&[]);let tokens=contract["sourceTokens"].as_array().map(Vec::as_slice).unwrap_or(&[]);
  let primary_requests=rows.iter().filter(|o|primary_scope(o,rows)&&request_force(o,tokens)).map(|o|o["clauseId"].clone()).collect::<Vec<_>>();
- if primary_requests.is_empty(){return Ok(json!({"actualOriginalRequestContract":contract,"actualQualifiedRequestedOperationScopes":[],"actualOtherPrimaryRequestedOperationPresent":false,"actualOriginalOperationGroundingComplete":false,"effectAuthorityGranted":false}));}
+ let constraints=rows.iter().filter(|o|o["negativeDirectiveSignal"]==true).map(|row|json!({"actualOriginalConstraint":row,"actualPrimaryConstraint":primary_scope(row,rows),"actualConstraintMustBePreserved":true,"actualConstraintNotIndependentExecution":true})).collect::<Vec<_>>();
+ let primary_constraint=constraints.iter().any(|r|r["actualPrimaryConstraint"]==true);
+ if primary_requests.is_empty(){return Ok(json!({"actualOriginalRequestContract":contract,"actualQualifiedRequestedOperationScopes":[],"actualOtherPrimaryRequestedOperationPresent":false,"actualOtherPrimaryDirectivePresent":primary_constraint,
+    "actualRemainingOriginalRequestedOperationObligations":[],"actualOriginalConstraintObligations":constraints,"actualEntireOriginalRequestGrounded":false,"actualOriginalOperationGroundingComplete":false,"effectAuthorityGranted":false}));}
  let mut selected_contract=contract.clone();selected_contract["candidateObligations"]=json!(rows.iter().filter(|o|primary_requests.contains(&o["clauseId"])).collect::<Vec<_>>());
  let acquired=match control_language_structure::operation_grounding::acquire(model,&s.text,&selected_contract,ontology,None,grant["work"].as_u64().unwrap_or(4096)/3,memory/2,c){Ok(v)=>v,Err(e)if e.starts_with("E_CANCELLED")=>return Err(e),Err(_)=>Value::Null};
  let mut candidates=vec![];
@@ -121,9 +142,14 @@ pub(super) fn select(s:&mut Interaction,model:&control_language_structure::Struc
   let exact=|w:&Value|w["sharedOriginalLexicalConceptIds"].as_array().is_some_and(|a|!a.is_empty())&&w["actualOriginalRoleAttachment"]!="competing-original-structural-role-head";
   let predicate=witnesses.iter().any(|w|w["actualSourceRole"]=="predicate"&&exact(w));
   let object=witnesses.iter().any(|w|w["actualSourceRole"].as_str().is_some_and(|role|role!="predicate"&&role!="modifier"&&!role.starts_with("nsubj")&&role!="subject")&&exact(w));
-  if predicate&&(!required||object){candidates.push(json!({"actualRequestedNativeOperation":id,"actualOriginalSourceOwnedOperationScope":r,"actualOriginalArgumentRoleGrounded":object,"actualPrimarySourceRequestForceEstablished":true}));}
+  if predicate&&(!required||object){candidates.push(json!({"actualRequestedNativeOperation":id,"actualOriginalSourceOwnedOperationScope":r,"actualOriginalArgumentRoleGrounded":object,"actualPrimarySourceRequestForceEstablished":true,
+     "actualAttachedOriginalDependentContent":attached_content(&contract,&r["originalClauseId"]),"actualOriginalScopeQualificationNotWholeObjectiveProof":true}));}
  }
  let other=primary_requests.iter().any(|o|!candidates.iter().any(|r|r["actualOriginalSourceOwnedOperationScope"]["originalClauseId"]==*o));
- let other_directive=rows.iter().filter(|o|o["directiveMorphology"]==true&&primary_requests.contains(&o["clauseId"])).any(|o|!candidates.iter().any(|r|r["actualOriginalSourceOwnedOperationScope"]["originalClauseId"]==o["clauseId"]));
- Ok(json!({"actualOriginalRequestContract":contract,"actualQualifiedRequestedOperationScopes":candidates,"actualOtherPrimaryRequestedOperationPresent":other,"actualOtherPrimaryDirectivePresent":other_directive,"actualOriginalOperationGroundingComplete":acquired["complete"],"effectAuthorityGranted":false}))
+ let remaining=rows.iter().filter(|o|primary_requests.contains(&o["clauseId"])&&!candidates.iter().any(|r|r["actualOriginalSourceOwnedOperationScope"]["originalClauseId"]==o["clauseId"])).map(|row|json!({"actualUnresolvedOriginalPrimaryRequest":row,"actualAttachedOriginalDependentContent":attached_content(&contract,&row["clauseId"]),"actualObjectiveStillRequiresMeaning":true})).collect::<Vec<_>>();
+ let other_directive=primary_constraint||remaining.iter().any(|row|row["actualUnresolvedOriginalPrimaryRequest"]["directiveMorphology"]==true);
+ let entire=acquired["complete"]==true&&!other&&constraints.is_empty()&&candidates.iter().all(|r|r["actualAttachedOriginalDependentContent"].as_array().is_some_and(Vec::is_empty));
+ Ok(json!({"actualOriginalRequestContract":contract,"actualQualifiedRequestedOperationScopes":candidates,"actualOtherPrimaryRequestedOperationPresent":other,
+     "actualOtherPrimaryDirectivePresent":other_directive,"actualRemainingOriginalRequestedOperationObligations":remaining,"actualOriginalConstraintObligations":constraints,
+     "actualEntireOriginalRequestGrounded":entire,"actualOriginalOperationGroundingComplete":acquired["complete"],"effectAuthorityGranted":false}))
 }
