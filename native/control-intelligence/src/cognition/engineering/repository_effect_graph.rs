@@ -1,8 +1,9 @@
 //! Exact source-derived control flow, lexical dataflow and possible effect
-//! graph for ordinary untyped Python orchestration. This representation is
+//! graph for original Python and Rust orchestration. This representation is
 //! independent of the pure native value VM. Static call/effect hypotheses do
 //! not establish runtime binding, defect proof, or execution authority.
 use super::*;
+#[path="repository_rust_effect_graph.rs"]mod rust_graph;
 const MAX_FUNCTIONS:usize=96;
 const MAX_NODES:usize=4096;
 fn k(v:&Value)->&str{v["_type"].as_str().unwrap_or("")}
@@ -165,8 +166,8 @@ pub(super) fn analyze(snapshot:&Value,objective:&str,memory:u64,c:&AtomicBool)->
    let module=row["module"].as_str().map(str::to_owned).or_else(||super::super::repository::implicit_python_module(&path)).unwrap_or_else(||path.clone());
    units.push(Unit{path:path.clone(),module,source:source.into(),sha:manifest[&path].clone(),lines,imports:imports(&ast),ast});
  }
- let mut found=vec![];for u in &units{functions(u,body(&u.ast,"body"),"", &mut found,&goal,0);}let total=found.len();found.sort_by_key(|f|(Reverse(f.score),f.id.clone()));let mut reports=vec![];let mut report_bytes=0u64;let mut total_nodes=0;let mut call_links=vec![];
- for f in found.iter().take(MAX_FUNCTIONS){if c.load(Ordering::Acquire){return Err("E_CANCELLED: original untyped function effect graph".into());}if total_nodes>=MAX_NODES{break;}let u=units.iter().find(|u|u.path==f.path).unwrap();let mut cfg=Cfg{unit:u,nodes:vec![],edges:BTreeSet::new(),unresolved:vec![],limit:(MAX_NODES-total_nodes).min(768)};
+ let mut found=vec![];for u in &units{functions(u,body(&u.ast,"body"),"", &mut found,&goal,0);}let mut total=found.len();let rust_present=files.iter().any(|r|r["path"].as_str().is_some_and(|p|p.ends_with(".rs")));let python_function_budget=if rust_present&&total>0{MAX_FUNCTIONS/2}else{MAX_FUNCTIONS};let python_node_budget=if rust_present&&total>0{MAX_NODES/2}else{MAX_NODES};let python_output_budget=if rust_present&&total>0{memory/6}else{memory/3};found.sort_by_key(|f|(Reverse(f.score),f.id.clone()));let mut reports=vec![];let mut report_bytes=0u64;let mut total_nodes=0;let mut call_links=vec![];
+ for f in found.iter().take(python_function_budget){if c.load(Ordering::Acquire){return Err("E_CANCELLED: original untyped function effect graph".into());}if total_nodes>=python_node_budget{break;}let u=units.iter().find(|u|u.path==f.path).unwrap();let mut cfg=Cfg{unit:u,nodes:vec![],edges:BTreeSet::new(),unresolved:vec![],limit:(python_node_budget-total_nodes).min(768)};
    let entry=cfg.node(None,"function-entry",&[])?;
    for key in ["posonlyargs","args","kwonlyargs"]{for param in body(&f.node["args"],key){if let Some(name)=param["arg"].as_str(){cfg.nodes[entry].access.writes.insert(name.into());}}}
    for key in ["vararg","kwarg"]{if let Some(name)=f.node["args"][key]["arg"].as_str(){cfg.nodes[entry].access.writes.insert(name.into());}}
@@ -177,9 +178,16 @@ pub(super) fn analyze(snapshot:&Value,objective:&str,memory:u64,c:&AtomicBool)->
    let frontiers=invariant_frontier(&cfg,c)?;total_nodes+=cfg.nodes.len();
    let nodes=cfg.nodes.iter().map(|n|json!({"node":n.id,"statementKind":n.kind,"actualSourceSpan":n.loc.map(|(a,z)|[a,z]),"actualSourcePhasePath":n.phase,"readIdentities":n.access.reads,"writtenIdentities":n.access.writes,"possibleMutatedReceiverIdentities":n.access.mutates,"observedCallableExpressions":n.access.calls,"possibleEffectClasses":n.access.effects,"actualSourceInvariantGuard":n.invariant,"actualSourceReturnCertificationCandidate":n.certification,"sourceRuntimeEffectEstablished":false})).collect::<Vec<_>>();
    let edges=cfg.edges.iter().map(|(a,b,k)|json!({"from":a,"to":b,"possibleControlFlow":k})).collect::<Vec<_>>();
-   let report=json!({"actualFunctionId":f.id,"actualSourcePath":f.path,"actualSourceSha256":f.sha,"actualDeclarationSpan":[f.source_span.0,f.source_span.1],"sourceRoleScore":f.score,"sourceDeclaredParameters":f.node["args"],"pureTypedEntryNotRequired":true,"actualControlFlowNodes":nodes,"possibleControlFlowEdges":edges,"lexicalDataflow":flow,"possibleInvariantInvalidationFrontiers":frontiers,"unresolvedControlSemantics":cfg.unresolved});
-   let extent=resident_bytes(&report)?;if report_bytes.saturating_add(extent)>memory/3{skipped.push(json!({"actualFunction":f.id,"reason":"bounded source effect graph output memory"}));break;}report_bytes+=extent;call_links.extend(function_call_links);reports.push(report);
+   let report=json!({"actualFunctionId":f.id,"actualSourcePath":f.path,"actualSourceSha256":f.sha,"actualDeclarationSpan":[f.source_span.0,f.source_span.1],"sourceRoleScore":f.score,"sourceDeclaredParameters":f.node["args"],"sourceLanguage":"python","pureTypedEntryNotRequired":true,"actualControlFlowNodes":nodes,"possibleControlFlowEdges":edges,"lexicalDataflow":flow,"possibleInvariantInvalidationFrontiers":frontiers,"unresolvedControlSemantics":cfg.unresolved});
+   let extent=resident_bytes(&report)?;if report_bytes.saturating_add(extent)>python_output_budget{skipped.push(json!({"actualFunction":f.id,"reason":"bounded source effect graph output memory"}));break;}report_bytes+=extent;call_links.extend(function_call_links);reports.push(report);
  }
+ let rust_output=(memory/3).saturating_sub(report_bytes);
+ // Conservative physical scheduling estimate: graph rows, reaching
+ // definitions and possible edges can expand far beyond raw source bytes.
+ // The deferred original declarations remain explicitly identifiable.
+ let rust_node_reservation=usize::try_from(rust_output/32768).unwrap_or(usize::MAX);
+ let (rust_total,rust_reports,rust_links,rust_skipped,rust_nodes,rust_bytes)=rust_graph::acquire(files,&manifest,&goal,memory,c,rust_node_reservation,rust_node_reservation,rust_output)?;
+ total=total.saturating_add(rust_total);total_nodes=total_nodes.saturating_add(rust_nodes);report_bytes=report_bytes.saturating_add(rust_bytes);reports.extend(rust_reports);call_links.extend(rust_links);skipped.extend(rust_skipped);
  let mut summaries=BTreeMap::<String,BTreeSet<String>>::new();for row in &reports{let id=row["actualFunctionId"].as_str().unwrap_or("").to_owned();let effects=row["actualControlFlowNodes"].as_array().into_iter().flatten().flat_map(|n|n["possibleEffectClasses"].as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_owned)).collect();summaries.insert(id,effects);}
  for link in &mut call_links{let present=link["possibleTarget"].as_str().is_some_and(|id|summaries.contains_key(id));link["targetEffectGraphRetained"]=json!(present);}
  let mut converged=false;for _ in 0..summaries.len().max(1){let prior=summaries.clone();for link in &call_links{let caller=link["caller"].as_str().unwrap_or("");let target=link["possibleTarget"].as_str().unwrap_or("");if let Some(effects)=prior.get(target){if let Some(dst)=summaries.get_mut(caller){dst.extend(effects.iter().cloned());}}}if summaries==prior{converged=true;break;}}
