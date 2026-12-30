@@ -5,7 +5,7 @@
 use super::*;
 type Produce=fn(&mut Interaction,&Value,&AtomicBool)->Result<bool,String>;
 #[derive(Clone,Copy)]
-enum EvidenceNeed{LivePerception,Visual,Document,Any,VisualOrRetained,VisualOrRetainedReadLive,Observed,AnyOrObserved,ReadObjective,RetainedReadObjective,ForeignReadObjective,SkillReadObjective}
+enum EvidenceNeed{LivePerception,Visual,Document,Any,VisualOrRetained,VisualOrRetainedReadLive,Observed,AnyOrObserved,ReadObjective,RetainedReadObjective,ForeignReadObjective,SkillReadObjective,RetainedActivityProof}
 struct Mechanism{identity:&'static str,need:EvidenceNeed,priority:u8,produce:Produce}
 impl EvidenceNeed{
  fn prerequisite(self)->&'static str{use EvidenceNeed::*;match self{
@@ -13,7 +13,7 @@ impl EvidenceNeed{
   Any=>"actual-reviewed-source",VisualOrRetained=>"current-or-retained-visual-source",VisualOrRetainedReadLive=>"current-or-retained-visual-or-live-structured-read",
   Observed=>"actual-retained-observation",AnyOrObserved=>"actual-source-or-retained-observation",
   ReadObjective=>"actual-shared-read-objective",RetainedReadObjective=>"actual-read-with-retained-meaning",ForeignReadObjective=>"actual-foreign-language-read",
-  SkillReadObjective=>"actual-read-with-acquired-computation-candidates",
+  SkillReadObjective=>"actual-read-with-acquired-computation-candidates",RetainedActivityProof=>"current-source-backed-activity-lifecycle-proof",
  }}
 }
 fn run_visual_transfer(s:&mut Interaction,grant:&Value,c:&AtomicBool)->Result<bool,String>{
@@ -27,6 +27,7 @@ fn mechanisms()->Vec<Mechanism>{
     use EvidenceNeed::*;
     macro_rules! m{($id:literal,$need:expr,$priority:expr,$f:path)=>{Mechanism{identity:$id,need:$need,priority:$priority,produce:$f}};}
     vec![
+        m!("shared-source-activity-lifecycle-proof",RetainedActivityProof,0,source_activity_lifecycle_context::answer),
         m!("original-visual-objective-proof",VisualOrRetainedReadLive,0,visual_render_review::answer_prioritized_original_read),
         m!("shared-context-proposition-proof",RetainedReadObjective,0,dialogue::proposition_context_first),
         m!("shared-context-meaning-template",RetainedReadObjective,0,dialogue::contextual_template_first),
@@ -91,7 +92,7 @@ fn mechanisms()->Vec<Mechanism>{
         m!("source-scene",Visual,2,visual_scene_dialogue::answer),
     ]
 }
-struct Current{visual:bool,live_perception:bool,document:bool,structured_document:bool,source:bool,retained:bool,observed:bool,read:bool,meaning_context:bool,foreign:bool,skills:bool}
+struct Current{visual:bool,live_perception:bool,document:bool,structured_document:bool,source:bool,retained:bool,observed:bool,read:bool,meaning_context:bool,foreign:bool,skills:bool,activity_proof:bool}
 impl Current{
     fn from(s:&Interaction)->Self{
         let visual=s.evidence.original_visual_facts().next().is_some();
@@ -109,9 +110,9 @@ impl Current{
             candidate["actualOriginalRequestSource"]==s.source&&candidate["actualOriginalRequestSha256"]==asterion_store::persistence::hash(s.text.as_bytes())&&matches!(candidate["actualCandidateSourceLanguage"].as_str(),Some("fr"|"de"|"ja"));
         let skills=s.discourse["nativeComputationSkillCatalog"].as_object().is_some_and(|v|!v.is_empty())||s.project_competence_catalog["capsules"].as_object().is_some_and(|v|!v.is_empty());
         let structured_document=document&&read&&document_question_dialogue::verified_structured_document_form_candidate(s).unwrap_or(false);
-        Self{visual,live_perception,document,structured_document,source:!s.evidence.is_empty(),retained,observed,read,meaning_context,foreign,skills}
+        Self{visual,live_perception,document,structured_document,source:!s.evidence.is_empty(),retained,observed,read,meaning_context,foreign,skills,activity_proof:source_activity_lifecycle_context::available(s)}
     }
-    fn admits(&self,need:EvidenceNeed)->bool{match need{EvidenceNeed::LivePerception=>self.live_perception,EvidenceNeed::Visual=>self.visual,EvidenceNeed::Document=>self.document,EvidenceNeed::Any=>self.source,EvidenceNeed::VisualOrRetained=>self.visual||self.retained,EvidenceNeed::VisualOrRetainedReadLive=>self.visual||self.retained||(self.live_perception||self.structured_document)&&self.read,EvidenceNeed::Observed=>self.observed,EvidenceNeed::AnyOrObserved=>self.source||self.observed,EvidenceNeed::ReadObjective=>self.read,EvidenceNeed::RetainedReadObjective=>self.read&&self.meaning_context,EvidenceNeed::ForeignReadObjective=>self.read&&self.foreign,EvidenceNeed::SkillReadObjective=>self.read&&self.skills}}
+    fn admits(&self,need:EvidenceNeed)->bool{match need{EvidenceNeed::LivePerception=>self.live_perception,EvidenceNeed::Visual=>self.visual,EvidenceNeed::Document=>self.document,EvidenceNeed::Any=>self.source,EvidenceNeed::VisualOrRetained=>self.visual||self.retained,EvidenceNeed::VisualOrRetainedReadLive=>self.visual||self.retained||(self.live_perception||self.structured_document)&&self.read,EvidenceNeed::Observed=>self.observed,EvidenceNeed::AnyOrObserved=>self.source||self.observed,EvidenceNeed::ReadObjective=>self.read,EvidenceNeed::RetainedReadObjective=>self.read&&self.meaning_context,EvidenceNeed::ForeignReadObjective=>self.read&&self.foreign,EvidenceNeed::SkillReadObjective=>self.read&&self.skills,EvidenceNeed::RetainedActivityProof=>self.activity_proof}}
 }
 /// Online mechanism selection learns from structural objective contexts,
 /// not a manually assigned catalogue of task words. Profiles contain only

@@ -155,6 +155,7 @@ mod objective_executive;
 pub(in crate::cognition) mod ordinary_goal_outcome;
 mod document_native_query_proof;
 mod source_agenda;
+mod source_activity_lifecycle_context;
 mod document_foreign_query;
 mod document_native_attempt_cache;
 mod source_document_native_relation;
@@ -402,6 +403,7 @@ fn dependencies(s:&Interaction)->BTreeSet<String>{
     sources.extend(goal_input::roots(s).map(str::to_owned));
     sources.extend(lexical_context::roots(s).map(str::to_owned));
     sources.extend(semantic_choice::roots(s).map(str::to_owned));
+    sources.extend(source_activity_lifecycle_context::roots(s));
     sources.extend(joint_meaning::roots(s).map(str::to_owned));
     sources.extend(open_dialogue::roots(s).map(str::to_owned));
     sources.extend(product_dialogue::roots(s).map(str::to_owned));

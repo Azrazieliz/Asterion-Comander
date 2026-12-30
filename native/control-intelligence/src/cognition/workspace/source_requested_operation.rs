@@ -146,7 +146,7 @@ const OPERATION_FRONTIERS:&str="actualNativeOriginalOperationGroundingFrontiers"
 /// These exact native acquisition states are renewable only in the
 /// current Interaction checkpoint, not historical conversation memory.
 pub(super) fn ephemeral_current_acquisition_field(field:&str)->bool{
- matches!(field,FIELD|FAILED_CONTRACT|LANGUAGE|OPERATION_FRONTIERS)
+ matches!(field,FIELD|FAILED_CONTRACT|LANGUAGE|OPERATION_FRONTIERS|super::source_activity_lifecycle_context::CURRENT)
 }
 pub(super) fn retire_completed_frontiers(s:&mut Interaction){
  if let Some(fields)=s.discourse.as_object_mut(){fields.remove(OPERATION_FRONTIERS);}

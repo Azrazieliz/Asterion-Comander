@@ -310,7 +310,7 @@ pub(super) fn prepare(s:&mut Interaction,grant:&Value,c:&AtomicBool)->Result<(),
     if let Some(e)=s.executive.as_ref(){
         let previous=e.attempts.iter().rev().find(|a|a["mechanism"]=="native-original-request-structure"&&a["actualSourcePragmaticCompositionProfile"]==PROFILE);
         if let Some(pin)=cached_digest.as_deref(){
-          if e.structural_contract_digest.as_deref()==Some(pin)||previous.is_some_and(|r|r["actualAcquiredOriginalStructureDigest"]==pin){return Ok(());}
+          if e.structural_contract_digest.as_deref()==Some(pin)||previous.is_some_and(|r|r["actualAcquiredOriginalStructureDigest"]==pin){if let Some(contract)=cached.as_ref(){super::source_activity_lifecycle_context::acquire(s,contract,grant,c)?;}return Ok(());}
         }else if previous.is_some_and(|r|r["actualAcquisitionMemoryGrant"].as_u64().is_some_and(|n|n>=memory)){return Ok(());}
     }
     let contract=if let Some(contract)=cached{contract}else{
@@ -319,7 +319,7 @@ pub(super) fn prepare(s:&mut Interaction,grant:&Value,c:&AtomicBool)->Result<(),
         if let Some(model)=model{super::source_requested_operation::request_contract(s,model,memory,c)?}else{Value::Null}
     };
     let digest=if contract.is_object(){Some(digest("control.original-objective-structure",&contract)?)}else{None};
-    if contract.is_object(){reconcile_analyzed_contract(s,&contract)?;}
+    if contract.is_object(){reconcile_analyzed_contract(s,&contract)?;super::source_activity_lifecycle_context::acquire(s,&contract,grant,c)?;}
     if let Some(e)=s.executive.as_mut(){e.attempts.push(json!({"mechanism":"native-original-request-structure","actualSourcePragmaticCompositionProfile":PROFILE,
       "actualAcquisitionMemoryGrant":memory,"actualAcquiredOriginalStructureDigest":digest,"originalStructureAvailable":e.structural_contract_digest.is_some(),
       "actualPragmaticAcquisitionDeferred":contract["actualPragmaticDemandAcquisitionDeferred"].is_object(),
@@ -823,7 +823,8 @@ fn apply_common_scopes(e:&mut Executive,scopes:&[CommonOriginalScope])->Result<(
 }
 pub(super) fn prepare_terminal_native_proof(s:&mut Interaction,grant:&Value,c:&AtomicBool)->Result<(),String>{
  if s.phase!="done"{return Ok(());}
- let(kind,input,complete_field,text_field)=if s.meaning["act"]=="source-event-relation-query"{
+ let(kind,input,complete_field,text_field)=if s.meaning["act"]=="source-planned-activity-dependency-query"{return super::source_activity_lifecycle_context::validated(s,true);}
+    if s.meaning["act"]=="source-event-relation-query"{
     if common_event_certificate_valid(s){return Ok(());}
     ("native-event-relation",event_scope_inputs(s),"actualAllOriginalRelationProofsComplete","actualOriginalSourceScopeDeliveryText")
  }else if s.meaning["act"]=="source-composed-scope-query"&&s.meaning["actualConditionalBindingProjection"]==true{
@@ -1308,7 +1309,7 @@ pub(super) fn outcome(s:&mut Interaction,answer:&str,processing:&str)->Result<Va
     let pragmatic_evidence=common_pragmatic_useful(s)&&delivered;let historical_process_evidence=validated_own_process_useful(s,answer)&&delivered;
     let pragmatic_certificate=common_pragmatic_certificate_valid(s).then(||s.answers["actualCommonOriginalProofContributions"]["native-pragmatic-demand"].clone());
     let research_projection=if a["synthesis"].is_object(){independently_projected_research_answer(s)?}else{false};
-    let source_evidence=substantive_evidence(a)||report_evidence||pragmatic_evidence||historical_process_evidence||!factorized_scopes.is_empty()||super::formal_discourse::verified_analysis(s)||common_event_certificate_valid(s)||common_conditional_certificate_valid(s)||integration_dialogue::validated_integration_proposal(s)||super::source_document_authoring::verified_candidate(s)||super::source_speech_expression::interrupted_visual_read_evidence(s)||super::source_elysium_av_context::validated_attached_visual_continuation(s,false);
+    let source_evidence=super::source_activity_lifecycle_context::validated(s,false)||substantive_evidence(a)||report_evidence||pragmatic_evidence||historical_process_evidence||!factorized_scopes.is_empty()||super::formal_discourse::verified_analysis(s)||common_event_certificate_valid(s)||common_conditional_certificate_valid(s)||integration_dialogue::validated_integration_proposal(s)||super::source_document_authoring::verified_candidate(s)||super::source_speech_expression::interrupted_visual_read_evidence(s)||super::source_elysium_av_context::validated_attached_visual_continuation(s,false);
     // A pure blocked diagnostic or generic uncertainty string is delivered
     // as such, not counted as a meaningful answer to the original objective.
     let surface_available=!answer.trim().is_empty()&&s.phase=="done"&&!s.meaning.is_null()&&a.as_object().is_some_and(|v|!v.is_empty());
