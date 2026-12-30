@@ -8,6 +8,7 @@ mod revision_intent;
 mod source_agenda;
 mod report_surface;
 mod report_verification;
+mod optional_frontier;
 use semantic::Belief;
 use super::super::query::{self,Projection};
 const SCHEMA:&str="asterion.control.semantic-long-form-synthesis/1";
@@ -22,6 +23,12 @@ struct Cursor{
  #[serde(default)] source_agenda:source_agenda::Agenda,
  #[serde(default)] source_agenda_complete:bool,
  #[serde(default)] render_order:Vec<String>,
+ #[serde(default)] optional_remaining:Option<u64>,
+ #[serde(default)] optional_restored:bool,
+ #[serde(default)] optional_pending_target_index:Option<usize>,
+ #[serde(default)] optional_target_checkpoint:Option<Value>,
+ #[serde(default)] optional_abduction:Value,
+ #[serde(default)] optional_gap:Value,
 }
 fn normalized(v:&str)->String{v.split_whitespace().map(|w|w.trim_matches(|c:char|!c.is_alphanumeric()).to_lowercase()).filter(|v|!v.is_empty()).collect::<Vec<_>>().join(" ")}
 fn registered(v:&Value)->bool{v.as_str().is_some_and(registered_utterance)}
@@ -291,11 +298,11 @@ fn finish_report(s:&mut Interaction,c:&Cursor,grant:&Value,cancel:&AtomicBool)->
  for row in &c.targets{
   if cancel.load(Ordering::Acquire){return Err("E_CANCELLED: native report source conclusion realization".into());}
   let Ok(atom)=decode::<Atom>(&row["atom"],"source report exact target")else{explicit_complete=false;continue;};let proof=&row["actualProof"];let status=proof["status"].as_str().unwrap_or("unknown");
-  evidence_closure&=proof["closureComplete"]==true;
-  let explicit=row["actualOriginalOwnerRequiredReportTarget"]==true||row["origin"]=="original-proposition-content"||row["sourceSpan"].is_array()||row["actualAdditionalExactSourceInquiries"].as_array().is_some_and(|v|v.iter().any(|r|r["actualOriginalOwnerRequiredReportTarget"]==true||r["origin"]=="original-proposition-content"||r["sourceSpan"].is_array()));
+  let explicit=optional_frontier::required_target(row);
+  if explicit{evidence_closure&=proof["closureComplete"]==true;}
   if explicit&&!matches!(status,"supported"|"refuted"){explicit_complete=false;}
   let surface=renderer.atom(s,&atom,cancel)?;grammar_complete&=surface["actualCompleteTargetLanguageGrammar"]==true;
-  let mut actual_rows=vec![surface.clone()];let mut text=report_surface::qualify(&lang,status,report_surface::text(&surface));
+  let mut actual_rows=vec![surface.clone()];let deferred=!explicit&&(row["actualOptionalInquiryProofDeferred"]==true||proof.is_null());let mut text=report_surface::qualify(&lang,if deferred{"deferred-inquiry"}else{status},report_surface::text(&surface));
   // Variable-bearing inquiries retain each actual complete binding rather
   // than presenting the open relation as a single factual conclusion.
   if atom.validate(true).is_err(){for solution in proof["solutions"].as_array().into_iter().flatten(){
@@ -343,8 +350,10 @@ fn finish_report(s:&mut Interaction,c:&Cursor,grant:&Value,cancel:&AtomicBool)->
  if c.rendered.is_empty()&&plan["connectedSourceEventNarrative"].is_null(){gaps.push(report_surface::label(&lang,"none").into());}
  let unresolved_content=s.meaning["acquiredIntent"]["actualUnresolvedOriginalContentScopes"].as_array().is_some_and(|v|!v.is_empty());
  let actual_source_evidence=!c.rendered.is_empty()||plan["connectedSourceEventNarrative"].is_object()||c.targets.iter().any(|r|matches!(r["actualProof"]["status"].as_str(),Some("supported"|"refuted")));
- let complete_scope=actual_source_evidence&&c.source_agenda_complete&&c.source_agenda.unresolved().is_empty()&&c.omitted==0&&explicit_complete&&!unresolved_content&&event_scope_complete;
+ let complete_scope=actual_source_evidence&&c.source_agenda.required_complete()&&!c.source_agenda.required_unresolved()&&c.omitted==0&&explicit_complete&&!unresolved_content&&event_scope_complete;
+ let optional_frontier=optional_frontier::make(s,c)?;let optional_deferred=optional_frontier.is_object();
  if !complete_scope||!evidence_closure{gaps.push(report_surface::label(&lang,"deferred").into());}
+ if optional_deferred{gaps.push(report_surface::label(&lang,"optional-frontier").into());}
  if !gaps.is_empty(){sections.push(json!({"kind":"uncertainty-and-next-inquiry","title":report_surface::label(&lang,"limits"),"paragraphs":gaps}));}
  let text=sections.iter().map(|r|format!("{}
 {}",r["title"].as_str().unwrap_or_default(),r["paragraphs"].as_array().into_iter().flatten().filter_map(Value::as_str).collect::<Vec<_>>().join("
@@ -352,10 +361,10 @@ fn finish_report(s:&mut Interaction,c:&Cursor,grant:&Value,cancel:&AtomicBool)->
 "))).collect::<Vec<_>>().join("
 
 ");
- let presentation_extent=crate::cognition::workspace::serialized_extent(&plan)?.saturating_add(crate::cognition::workspace::serialized_extent(&sections)?).saturating_add(crate::cognition::workspace::serialized_extent(&retained_surface_programs)?).saturating_add(text.len()as u64).saturating_mul(4);
+ let presentation_extent=crate::cognition::workspace::serialized_extent(&plan)?.saturating_add(crate::cognition::workspace::serialized_extent(&sections)?).saturating_add(crate::cognition::workspace::serialized_extent(&retained_surface_programs)?).saturating_add(crate::cognition::workspace::serialized_extent(&optional_frontier)?).saturating_add(text.len()as u64).saturating_mul(4);
  if presentation_extent>available/2{s.pending=Some(encode(c)?);s.blocker=json!({"kind":"memory","minimumMemoryBytes":resident.saturating_add(presentation_extent.saturating_mul(2)),"actualOriginalReportProofsRetainedPresentationPending":true});experience(s,"language.native-long-form-synthesis-presentation",work.saturating_sub(remaining),None,Value::Null);return Ok(());}
- let mut roots=source_roots(&plan);roots.retain(|v|!v.starts_with("synthesis-hypothesis:")&&!v.starts_with("hypothetical-assumption:"));if let Some(source)=s.meaning["originalSource"].as_str(){roots.insert(source.to_owned());}roots.insert(s.source.clone());
- let mut report=seal(json!({"schema":SCHEMA,"originalSource":s.meaning["originalSource"],"originalObjective":s.meaning["originalObjective"],"revisionSource":s.source,"priorReportDigest":s.meaning["revisesReportDigest"],"meaning":s.meaning,"sourceRoots":roots,"knowledgeRevision":s.knowledge.revision,"sections":sections,"claimDependencies":c.rendered.iter().map(|r|json!({"atom":r["atom"],"status":if r["contraryEvidence"].as_array().is_some_and(|v|!v.is_empty()){"inconsistent"}else{"supported"}})).collect::<Vec<_>>(),"targetDependencies":c.targets.iter().map(|r|json!({"atom":r["atom"],"status":r["actualProof"]["status"]})).collect::<Vec<_>>(),"actualCompleteOriginalSourceCoverage":complete_scope,"actualTargetLanguageNativeGrammarComplete":grammar_complete,"externalEffectsAuthorized":false,"worldFactsAsserted":false,"originalObjectiveModified":false}))?;
+ let mut roots=source_roots(&plan);roots.extend(source_roots(&optional_frontier));roots.retain(|v|!v.starts_with("synthesis-hypothesis:")&&!v.starts_with("hypothetical-assumption:"));if let Some(source)=s.meaning["originalSource"].as_str(){roots.insert(source.to_owned());}roots.insert(s.source.clone());
+ let mut report=seal(json!({"schema":SCHEMA,"originalSource":s.meaning["originalSource"],"originalObjective":s.meaning["originalObjective"],"revisionSource":s.source,"priorReportDigest":s.meaning["revisesReportDigest"],"meaning":s.meaning,"sourceRoots":roots,"knowledgeRevision":s.knowledge.revision,"sections":sections,"claimDependencies":c.rendered.iter().map(|r|json!({"atom":r["atom"],"status":if r["contraryEvidence"].as_array().is_some_and(|v|!v.is_empty()){"inconsistent"}else{"supported"}})).collect::<Vec<_>>(),"targetDependencies":c.targets.iter().map(|r|json!({"atom":r["atom"],"status":r["actualProof"]["status"]})).collect::<Vec<_>>(),"actualCompleteOriginalSourceCoverage":complete_scope,"actualTargetLanguageNativeGrammarComplete":grammar_complete,"actualRenewableOptionalInquiryFrontier":optional_frontier,"externalEffectsAuthorized":false,"worldFactsAsserted":false,"originalObjectiveModified":false}))?;
  let mut retention=false;let retention_budget=(if s.meaning_memory_grant==0{memory}else{s.meaning_memory_grant}).min(memory)/16;
  let mut rows=reports(s);rows.retain(|r|r["originalSource"]!=report["originalSource"]);
  let old_extent=crate::cognition::workspace::serialized_extent(&rows)?.saturating_mul(4);
@@ -366,7 +375,7 @@ fn finish_report(s:&mut Interaction,c:&Cursor,grant:&Value,cancel:&AtomicBool)->
  }
  if valid(&report)&&old_extent.saturating_add(crate::cognition::workspace::serialized_extent(&report)?.saturating_mul(4))<=retention_budget{rows.insert(0,report.clone());write(s,&rows);retention=true;}
  let delivery_contract=json!({"schema":"asterion.control.native-source-report-delivery/1","actualOriginalOwnerUtteranceSource":s.source,"actualOriginalOwnerUtteranceSha256":asterion_store::persistence::hash(s.text.as_bytes()),"actualOriginalReportObjectiveSource":s.meaning["originalSource"],"actualOriginalReportMeaningDigest":digest("control.source-report-original-meaning",&s.meaning)?,"actualCurrentKnowledgeRevision":s.knowledge.revision,"actualOriginalArgumentPlanDigest":digest("control.source-report-argument-plan",&plan)?,"actualExactNativeSectionsDigest":digest("control.source-report-native-sections",&json!(sections))?,"actualExactNativeReportResponseSha256":asterion_store::persistence::hash(text.as_bytes()),"actualCompleteOriginalSourceCoverage":complete_scope,"actualTargetLanguageNativeGrammarComplete":grammar_complete,"externalEffectsAuthorized":false});
- s.answers=json!({"actualNativeReportDeliveryContract":delivery_contract,"status":if complete_scope&&evidence_closure{"source-grounded-long-form-synthesis"}else{"partial-source-grounded-long-form-synthesis"},"originalObjective":s.meaning["originalObjective"],"argumentPlan":plan,"sections":sections,"reportDigest":report["digest"],"actualRetainedReportAvailable":retention,"actualReportSourceAndRevisionRetentionDeferred":!retention,"actualEvidenceClosureVerified":evidence_closure,"actualCompleteOriginalSourceCoverage":complete_scope,"actualCompleteOriginalTargetQuestionProof":explicit_complete,"actualTargetLanguageNativeGrammarComplete":grammar_complete,"actualNativeReportSurfacePrograms":retained_surface_programs,"actualReportPresentationLanguage":lang,"actualOriginalSourceAgendaComplete":c.source_agenda_complete,"actualUnresolvedOriginalInquiryRepresentations":c.source_agenda.unresolved(),"allHypothesesMarkedConditional":true,"causalIdentificationEstablished":false,"worldFactsAsserted":false,"externalEffectsAuthorized":false,"nativeGeneralLanguageQualified":false});
+ s.answers=json!({"actualNativeReportDeliveryContract":delivery_contract,"status":if complete_scope&&evidence_closure{"source-grounded-long-form-synthesis"}else{"partial-source-grounded-long-form-synthesis"},"originalObjective":s.meaning["originalObjective"],"argumentPlan":plan,"sections":sections,"reportDigest":report["digest"],"actualRetainedReportAvailable":retention,"actualReportSourceAndRevisionRetentionDeferred":!retention,"actualEvidenceClosureVerified":evidence_closure,"actualCompleteOriginalSourceCoverage":complete_scope,"actualCompleteOriginalTargetQuestionProof":explicit_complete,"actualTargetLanguageNativeGrammarComplete":grammar_complete,"actualNativeReportSurfacePrograms":retained_surface_programs,"actualReportPresentationLanguage":lang,"actualOriginalSourceAgendaComplete":c.source_agenda.required_complete(),"actualOptionalSourceAgendaEnumerationComplete":c.source_agenda_complete,"actualOptionalSourceInquiryFrontierDeferred":optional_deferred,"actualOptionalSourceInquiryFrontierRetainedInReport":optional_deferred&&retention,"actualRenewableOptionalInquiryFrontier":optional_frontier,"actualUnresolvedOriginalInquiryRepresentations":c.source_agenda.unresolved(),"allHypothesesMarkedConditional":true,"causalIdentificationEstablished":false,"worldFactsAsserted":false,"externalEffectsAuthorized":false,"nativeGeneralLanguageQualified":false});
  s.responses.push(json!({"text":text,"basis":"native-source-planned-long-form-synthesis"}));s.phase="done".into();s.blocker=Value::Null;s.pending=None;
  experience(s,"language.native-long-form-synthesis-presentation",work.saturating_sub(remaining),Some(complete_scope&&evidence_closure),Value::Null);Ok(())
 }
@@ -374,7 +383,7 @@ pub(super) fn finish(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result
  let topics=s.meaning["topics"].as_array().into_iter().flatten().filter_map(|r|r["entity"].as_str()).map(str::to_owned).collect::<BTreeSet<_>>();
  let identity=digest("control.long-form-synthesis-input",&json!([s.knowledge.revision,s.meaning,s.time]))?;
  let mut c=if let Some(cp)=&s.pending{let c=decode::<Cursor>(cp,"native synthesis continuation")?;if c.identity!=identity{return Err("E_CONTINUATION: synthesis source identity".into());}c}
- else{Cursor{identity,stage:"direct".into(),position:0,claims:BTreeMap::new(),neighbors:BTreeSet::new(),targets:vec![],target_index:0,hypotheses:vec![],candidate_rows:vec![],candidate_index:0,child:None,rendered:vec![],omitted:0,scanned:0,work:0,source_agenda:source_agenda::Agenda::default(),source_agenda_complete:false,render_order:vec![]}};
+ else{Cursor{identity,stage:"direct".into(),position:0,claims:BTreeMap::new(),neighbors:BTreeSet::new(),targets:vec![],target_index:0,hypotheses:vec![],candidate_rows:vec![],candidate_index:0,child:None,rendered:vec![],omitted:0,scanned:0,work:0,source_agenda:source_agenda::Agenda::default(),source_agenda_complete:false,render_order:vec![],optional_remaining:None,optional_restored:false,optional_pending_target_index:None,optional_target_checkpoint:None,optional_abduction:Value::Null,optional_gap:Value::Null}};
  let limit=grant["work"].as_u64().unwrap_or(10000);let start=c.work;let mut resident=crate::cognition::workspace::serialized_extent(&c)?.saturating_mul(4);
   while c.work-start<limit&&c.stage!="complete"{
   if cancel.load(Ordering::Acquire){return Err("E_CANCELLED: native semantic synthesis".into());}
@@ -409,44 +418,78 @@ pub(super) fn finish(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result
     match admission{Ok(extent)=>{resident=resident.saturating_add(extent);c.position+=1;},Err(extent)=>{s.blocker=json!({"kind":"memory","minimumMemoryBytes":resident.saturating_add(extent.saturating_mul(2)),"actualOriginalSourceClaimPositionRetained":i,"actualSourceEvidenceNotEvicted":true});break;}}
    },
    "targets"=>{
+    if !c.optional_restored&&optional_frontier::restore(s,&mut c,available/2)?{resident=crate::cognition::workspace::serialized_extent(&c)?.saturating_mul(4);continue;}
+    let optional=c.source_agenda.required_complete();
+    if optional&&c.optional_remaining.is_none(){c.optional_remaining=Some(remaining/if s.meaning["revisionMode"]=="expanded-source-coverage"{2}else{4});}
+    let admitted_work=if optional{remaining.min(c.optional_remaining.unwrap_or(0))}else{remaining};
+    if optional&&admitted_work==0{c.optional_gap=json!({"kind":"adaptive-optional-work-allocation","actualOriginalRequiredInquiryEvaluationContinuesIndependently":true});c.stage="abduce".into();c.target_index=0;continue;}
     let agenda_extent=crate::cognition::workspace::serialized_extent(&c.source_agenda)?.saturating_add(crate::cognition::workspace::serialized_extent(&c.targets)?).saturating_mul(4);
     let admitted_memory=available/2+agenda_extent;
-    let result=source_agenda::advance(s,&c.claims,&topics,&c.neighbors,&mut c.source_agenda,&mut c.targets,remaining,admitted_memory,cancel)?;
-    c.work=c.work.saturating_add(result.work);resident=crate::cognition::workspace::serialized_extent(&c)?.saturating_mul(4);
+    let result=source_agenda::advance(s,&c.claims,&topics,&c.neighbors,&mut c.source_agenda,&mut c.targets,admitted_work,admitted_memory,cancel)?;
+    c.work=c.work.saturating_add(result.work);if optional{c.optional_remaining=Some(c.optional_remaining.unwrap_or(0).saturating_sub(result.work));}resident=crate::cognition::workspace::serialized_extent(&c)?.saturating_mul(4);
     c.source_agenda_complete=result.complete;
-    // The acquired original/retained inquiry is independently evaluated
-    // immediately, then the optional rule frontier resumes. No complete
-    // original query is starved by speculative combinatorial exploration.
+    // Evaluate each actual original/optional inquiry before taking up
+    // further speculative source combinations. All completed evidence
+    // remains available while optional exploration has its own renewal.
     if c.target_index<c.targets.len()||result.complete{c.stage="target-proof".into();s.blocker=Value::Null;continue;}
+    if result.blocker.is_null(){continue;}
+    if optional{
+     c.optional_gap=result.blocker;c.stage="abduce".into();c.target_index=0;s.blocker=Value::Null;continue;
+    }
     s.blocker=result.blocker;
     if s.blocker["kind"]=="memory"{let required=s.blocker["minimumMemoryBytes"].as_u64().unwrap_or(0);s.blocker["minimumMemoryBytes"]=json!(resident.saturating_sub(agenda_extent).saturating_add(required.saturating_sub(agenda_extent).saturating_mul(2)).max(resident));}
     break;
    },
    "target-proof"=>{
-    if c.target_index>=c.targets.len(){if c.source_agenda_complete{c.stage="abduce".into();c.target_index=0;}else{c.stage="targets".into();}continue;}
+    if c.target_index>=c.targets.len(){
+     if c.source_agenda_complete{c.stage="abduce".into();c.target_index=0;}else{c.stage="targets".into();}continue;
+    }
+    let optional=!optional_frontier::required_target(&c.targets[c.target_index]);
+    if optional&&c.optional_remaining.is_none(){c.optional_remaining=Some(remaining/if s.meaning["revisionMode"]=="expanded-source-coverage"{2}else{4});}
+    let allowance=if optional{remaining.min(c.optional_remaining.unwrap_or(0))}else{remaining};
+    if optional&&allowance==0{optional_frontier::defer_target(&mut c,json!({"kind":"adaptive-optional-work-allocation"}));continue;}
     let atom=decode::<Atom>(&c.targets[c.target_index]["atom"],"source synthesis actual query")?;
-    let result=query::execute(&s.knowledge,&[atom],s.time,c.child.as_ref(),&json!({"work":remaining,"memoryBytes":available}),Projection::Bindings,None,cancel)?;
-    let used=result["progress"]["workThisGrant"].as_u64().unwrap_or(0);c.work+=if result["complete"]==true{used.max(1)}else{used};
-    if result["complete"]!=true{c.child=Some(result["checkpoint"].clone());s.blocker=result["blocker"].clone();break;}
-    c.targets[c.target_index]["actualProof"]=result["answer"].clone();c.child=None;c.target_index+=1;
+    let result=query::execute(&s.knowledge,&[atom],s.time,c.child.as_ref(),&json!({"work":allowance,"memoryBytes":available}),Projection::Bindings,None,cancel)?;
+    let used=result["progress"]["workThisGrant"].as_u64().unwrap_or(0);let charged=if result["complete"]==true{used.max(1)}else{used};c.work=c.work.saturating_add(charged);
+    if optional{c.optional_remaining=Some(c.optional_remaining.unwrap_or(0).saturating_sub(charged));}
+    if result["complete"]!=true{
+     c.child=Some(result["checkpoint"].clone());
+     if optional&&(c.optional_remaining==Some(0)||result["blocker"]["kind"]=="memory"||charged==0){optional_frontier::defer_target(&mut c,result["blocker"].clone());continue;}
+     s.blocker=result["blocker"].clone();break;
+    }
+    c.targets[c.target_index]["actualProof"]=result["answer"].clone();c.targets[c.target_index]["actualOptionalInquiryProofDeferred"]=json!(false);c.child=None;c.target_index+=1;
    },
    "abduce"=>{
     if c.target_index>=c.targets.len(){c.stage="render".into();c.position=0;continue;}
-    if c.targets[c.target_index]["actualProof"]["status"]!="unknown"{c.target_index+=1;c.work+=1;continue;}
+    if c.optional_remaining.is_none(){c.optional_remaining=Some(remaining/if s.meaning["revisionMode"]=="expanded-source-coverage"{2}else{4});}
+    if c.optional_remaining==Some(0){
+     if c.optional_abduction.is_null()&&c.targets.iter().skip(c.target_index).any(|row|row["actualProof"]["status"]=="unknown"&&row["actualAbductionComplete"]!=true){optional_frontier::defer_abduction(&mut c,json!({"kind":"adaptive-optional-work-allocation"}));}
+     else{c.stage="render".into();c.position=0;}continue;
+    }
+    if c.optional_abduction.is_object()&&optional_frontier::restore_abduction(&mut c)?{continue;}
+    if c.targets[c.target_index]["actualProof"]["status"]!="unknown"||c.targets[c.target_index]["actualAbductionComplete"]==true{c.target_index+=1;c.work+=1;continue;}
     let atom=decode::<Atom>(&c.targets[c.target_index]["atom"],"synthesis inquiry target")?;
     if atom.validate(true).is_err(){c.targets[c.target_index]["actualGroundAbductiveFormUnavailable"]=json!(true);c.target_index+=1;c.work+=1;continue;}
-    let mut request=json!({"operation":"cognition.semantic.abduce","query":[atom],"facts":s.knowledge.bases.iter().filter(|f|!f.epistemic.conditional()&&f.valid.contains(s.time)).collect::<Vec<_>>(),"rules":s.knowledge.rules.iter().filter(|r|!r.epistemic.conditional()).collect::<Vec<_>>(),"time":s.time,"workGrant":remaining,"memoryBytes":available/2});
+    let allowance=remaining.min(c.optional_remaining.unwrap_or(0));
+    let mut request=json!({"operation":"cognition.semantic.abduce","query":[atom],"facts":s.knowledge.bases.iter().filter(|f|!f.epistemic.conditional()&&f.valid.contains(s.time)).collect::<Vec<_>>(),"rules":s.knowledge.rules.iter().filter(|r|!r.epistemic.conditional()).collect::<Vec<_>>(),"time":s.time,"workGrant":allowance,"memoryBytes":available/2});
     if let Some(cp)=&c.child{request["checkpoint"]=cp.clone();}
-    let result=semantic::execute_cancelable(&request,cancel)?;let used=result["progress"]["workThisGrant"].as_u64().unwrap_or(0);c.work+=if result["complete"]==true{used.max(1)}else{used};
-    if result["complete"]!=true{c.child=Some(result["checkpoint"].clone());s.blocker=result["reason"].clone();break;}
+    let result=semantic::execute_cancelable(&request,cancel)?;let used=result["progress"]["workThisGrant"].as_u64().unwrap_or(0);let charged=if result["complete"]==true{used.max(1)}else{used};c.work=c.work.saturating_add(charged);c.optional_remaining=Some(c.optional_remaining.unwrap_or(0).saturating_sub(charged));
+    if result["complete"]!=true{
+     c.child=Some(result["checkpoint"].clone());if c.optional_remaining==Some(0)||result["state"]=="blocked"||charged==0{optional_frontier::defer_abduction(&mut c,result["reason"].clone());continue;}s.blocker=result["reason"].clone();break;
+    }
     c.child=None;c.candidate_rows=hypotheses(s,&atom,&result);c.candidate_index=0;c.stage="qualify".into();
    },
    "qualify"=>{
-    let Some(row)=c.candidate_rows.get(c.candidate_index).cloned()else{c.target_index+=1;c.candidate_rows.clear();c.stage="abduce".into();continue;};
-    let mut request=json!({"operation":"cognition.semantic.hypothetical","knowledge":s.knowledge,"query":[row["target"]],"assumptions":row["assumptions"],"time":s.time,"sourceRoot":format!("synthesis-hypothesis:{}",digest("control.synthesis-hypothesis",&row)?),"grant":{"work":remaining,"memoryBytes":available}});
-    if let Some(cp)=&c.child{request=json!({"operation":"cognition.semantic.hypothetical","checkpoint":cp,"grant":{"work":remaining,"memoryBytes":available}});}
-    let result=semantic::execute_cancelable(&request,cancel)?;let used=result["progress"]["workThisGrant"].as_u64().unwrap_or(0);c.work+=if result["complete"]==true{used.max(1)}else{used};
-    if result["complete"]!=true{if result["state"]=="blocked"{c.child=None;c.candidate_index+=1;continue;}c.child=Some(result["checkpoint"].clone());s.blocker=result["blocker"].clone();break;}
+    let Some(row)=c.candidate_rows.get(c.candidate_index).cloned()else{c.targets[c.target_index]["actualAbductionComplete"]=json!(true);c.target_index+=1;c.candidate_rows.clear();c.stage="abduce".into();continue;};
+    let allowance=remaining.min(c.optional_remaining.unwrap_or(0));
+    if allowance==0{optional_frontier::defer_abduction(&mut c,json!({"kind":"adaptive-optional-work-allocation"}));continue;}
+    let mut request=json!({"operation":"cognition.semantic.hypothetical","knowledge":s.knowledge,"query":[row["target"]],"assumptions":row["assumptions"],"time":s.time,"sourceRoot":format!("synthesis-hypothesis:{}",digest("control.synthesis-hypothesis",&row)?),"grant":{"work":allowance,"memoryBytes":available}});
+    if let Some(cp)=&c.child{request=json!({"operation":"cognition.semantic.hypothetical","checkpoint":cp,"grant":{"work":allowance,"memoryBytes":available}});}
+    let result=semantic::execute_cancelable(&request,cancel)?;let used=result["progress"]["workThisGrant"].as_u64().unwrap_or(0);let charged=if result["complete"]==true{used.max(1)}else{used};c.work=c.work.saturating_add(charged);c.optional_remaining=Some(c.optional_remaining.unwrap_or(0).saturating_sub(charged));
+    if result["complete"]!=true{
+     c.child=result.get("checkpoint").filter(|v|!v.is_null()).cloned();
+     if c.optional_remaining==Some(0)||result["state"]=="blocked"||charged==0{optional_frontier::defer_abduction(&mut c,result["blocker"].clone());continue;}s.blocker=result["blocker"].clone();break;
+    }
     let qualified=result["baseModified"]==false&&result["alternative"]["closureComplete"]==true&&result["alternative"]["conditionalSolutions"].as_array().is_some_and(|v|!v.is_empty()&&v.iter().all(|r|r["contraryEvidence"].as_array().is_none_or(Vec::is_empty)));
     let mut r=row;r["independentlyVerifiedConditionalRoute"]=json!(qualified);r["conditionalProof"]=result["alternative"].clone();r["actualProof"]=result["factual"].clone();c.hypotheses.push(r);c.child=None;c.candidate_index+=1;
    },
@@ -507,7 +550,7 @@ pub(super) fn observe(s:&mut Interaction,budget:u64,cancel:&AtomicBool)->Result<
 pub(super) fn roots(s:&Interaction)->BTreeSet<String>{reports(s).iter().flat_map(source_roots).collect()}
 pub(super) fn surviving(s:&Interaction,removed:&BTreeSet<String>)->Value{
  let mut out=vec![];for mut r in reports(s){if r["originalSource"].as_str().is_some_and(|v|removed.contains(v)){continue;}
-  if !source_roots(&r).is_disjoint(removed){for key in ["sections","claimDependencies","targetDependencies","lastReassessment","sourceRoots"]{r.as_object_mut().map(|m|m.remove(key));}r["requiresRevisionAfterSourceWithdrawal"]=json!(true);}
+  if !source_roots(&r).is_disjoint(removed){for key in ["sections","claimDependencies","targetDependencies","lastReassessment","sourceRoots","actualRenewableOptionalInquiryFrontier"]{r.as_object_mut().map(|m|m.remove(key));}r["requiresRevisionAfterSourceWithdrawal"]=json!(true);}
   if let Ok(r)=seal(r){if valid(&r){out.push(r);}}
  }json!(out)
 }

@@ -21,6 +21,8 @@ struct RuleCursor{
 }
 impl Agenda{
  pub(super) fn unresolved(&self)->&[Value]{&self.unresolved}
+ pub(super) fn required_complete(&self)->bool{!self.stage.is_empty()&&self.stage!="original"}
+ pub(super) fn required_unresolved(&self)->bool{self.unresolved.iter().any(|row|optional_frontier::required_target(&row["actualOriginalInquiry"]))}
 }
 pub(super) struct Progress{pub work:u64,pub blocker:Value,pub complete:bool}
 fn available_for(current:u64,delta:u64,memory:u64)->Result<(),u64>{let need=current.saturating_add(delta);if need>memory{Err(need)}else{Ok(())}}
@@ -83,7 +85,7 @@ pub(super) fn advance(s:&Interaction,claims:&BTreeMap<String,Claim>,topics:&BTre
   if work>=grant{return Ok(blocked(work,"work",1));}
   match agenda.stage.as_str(){
    "original"=>{
-    let Some(row)=s.meaning["explicitTargets"].as_array().and_then(|v|v.get(agenda.position))else{agenda.stage="retained-goals".into();agenda.position=0;agenda.child=0;continue;};work+=1;
+    let Some(row)=s.meaning["explicitTargets"].as_array().and_then(|v|v.get(agenda.position))else{agenda.stage="retained-goals".into();agenda.position=0;agenda.child=0;return Ok(Progress{work,blocker:Value::Null,complete:false});};work+=1;
     let mut original=row.clone();original["actualOriginalOwnerRequiredReportTarget"]=json!(true);if let Err(need)=target(agenda,targets,original,&mut current,memory)?{return Ok(blocked(work,"memory",need));}agenda.position+=1;
    },
    "retained-goals"|"retained-queries"=>{

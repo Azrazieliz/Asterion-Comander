@@ -6,6 +6,7 @@
 use super::*;
 use super::source_native_presence_goal_continuity::{Candidate,Docs,SharedProofInventory,inventory,reference_valid};
 use crate::cognition::semantic::{Atom,variable};
+#[path="source_native_goal_evidence_context/inquiry_scene.rs"] mod inquiry_scene;
 const FIELD:&str="nativeSharedIntentSourceConditionalEvidence";
 const SCHEMA:&str="asterion.control.native-shared-intent-source-conditional-evidence/1";
 fn norm(v:&str)->String{v.to_lowercase().split_whitespace().collect::<Vec<_>>().join(" ")}
@@ -200,20 +201,20 @@ fn retained(s:&Interaction,live:&Live,docs:&Docs)->Vec<Value>{
 pub(super) fn roots(s:&Interaction,live:&Live)->BTreeSet<String>{
     if s.discourse[FIELD]["schema"]!=SCHEMA{return BTreeSet::new();}
     let docs=s.evidence.explanatory_document_refs().unwrap_or_default();
-    retained(s,live,&docs).iter().flat_map(|r|strings(&r["actualOriginalSourceRoots"])).collect()
+    let mut roots=retained(s,live,&docs).iter().flat_map(|r|strings(&r["actualOriginalSourceRoots"])).collect::<BTreeSet<_>>();roots.extend(inquiry_scene::roots(s,live,&docs));roots
 }
 pub(super) fn context(s:&Interaction,live:&Live,identity:&str)->Value{
     let docs=s.evidence.explanatory_document_refs().unwrap_or_default();
     retained(s,live,&docs).into_iter().find(|r|r["actualNativeIntentIdentity"]==identity).unwrap_or(Value::Null)
 }
-pub(super) fn advance(s:&Interaction,live:&Live,scene:&Value,answer:&str,grant:&Value,cache:&mut SharedProofInventory,c:&AtomicBool)->Result<(Vec<Need>,Value),String>{
-    let intentions=intent_records(s);
-    if intentions.is_empty()&&s.discourse[FIELD].is_null(){return Ok((vec![],Value::Null));}
+pub(super) fn advance(s:&Interaction,live:&Live,scene:&Value,answer:&str,displayed:&BTreeSet<String>,grant:&Value,cache:&mut SharedProofInventory,c:&AtomicBool)->Result<(Vec<Need>,Value),String>{
+    let intentions=intent_records(s);let inquiries=inquiry_scene::inquiries(s);
+    if intentions.is_empty()&&inquiries.is_empty()&&s.discourse[FIELD].is_null(){return Ok((vec![],Value::Null));}
     let docs=s.evidence.explanatory_document_refs().unwrap_or_default();
-    let mut records=retained(s,live,&docs);
-    let mut needs=vec![];let mut deferred=0usize;let mut source_inventory_complete=true;
-    if scene["schema"]=="asterion.control.native-unified-perceptual-scene/1"&&scene["candidateProjectionOnly"]!=true&&!intentions.is_empty(){
-        let wanted=intentions.iter().flat_map(|r|conditions(r)).map(|c|(c.atom.predicate,c.atom.arguments.len())).collect::<BTreeSet<_>>();
+    let mut records=retained(s,live,&docs);let mut inquiry_records=inquiry_scene::retained(s,live,&docs,&inquiries);
+    let mut needs=vec![];let mut deferred=0usize;let mut deferred_inquiries=0usize;let mut source_inventory_complete=true;
+    if scene["schema"]=="asterion.control.native-unified-perceptual-scene/1"&&scene["candidateProjectionOnly"]!=true&&(!intentions.is_empty()||!inquiries.is_empty()){
+        let mut wanted=intentions.iter().flat_map(|r|conditions(r)).map(|c|(c.atom.predicate,c.atom.arguments.len())).collect::<BTreeSet<_>>();wanted.extend(inquiry_scene::signatures(&inquiries));
         let mut work=grant["work"].as_u64().unwrap_or(4096)/6;
         let mut inventory_work=work/2;let first=inventory_work;
         let read=inventory(s,scene,live,&docs,&wanted,cache,&mut inventory_work,c)?;source_inventory_complete=read.complete;if !read.complete{deferred+=1;}let candidates=read.candidates;
@@ -225,6 +226,10 @@ pub(super) fn advance(s:&Interaction,live:&Live,scene:&Value,answer:&str,grant:&
         let mut proof_index=BTreeMap::new();for candidate in candidates.values().flatten(){proof_index.insert(witness_pin(candidate),candidate);}
         let memory=grant["memoryBytes"].as_u64().unwrap_or(64<<20)/12;
         let intentions=intentions.into_iter().filter(|row|conditions(row).iter().any(|c|candidates.contains_key(&(c.atom.predicate.clone(),c.atom.arguments.len())))).collect::<Vec<_>>();
+        // The same exact source inventory and competing interpretations are
+        // used for read-only inquiries and desired goals. Separate the work
+        // shares and outputs: an answered question cannot authorize a goal.
+        if !inquiries.is_empty(){let mut inquiry_work=work.saturating_mul(inquiries.len()as u64)/(intentions.len().saturating_add(inquiries.len()).max(1)as u64);let before=inquiry_work;let(add,rows,pending)=inquiry_scene::evaluate(s,live,&docs,scene,inquiries,inquiry_records,&names,&worlds,&candidates,&proof_index,source_inventory_complete,displayed,&mut inquiry_work,memory,grant,c,answer)?;work=work.saturating_sub(before.saturating_sub(inquiry_work));needs.extend(add);inquiry_records=rows;deferred_inquiries=pending;}
         let mut remaining_goals=intentions.len().max(1)as u64;
         for intent in intentions{
             stop(c)?;
@@ -307,7 +312,7 @@ pub(super) fn advance(s:&Interaction,live:&Live,scene:&Value,answer:&str,grant:&
     let reserve=grant["memoryBytes"].as_u64().unwrap_or(64<<20)/24;
     while !records.is_empty()&&crate::cognition::engineering::resident_bytes(&json!(records))?.saturating_mul(2)>reserve{records.remove(0);deferred+=1;}
     let records=json!(records);
-    Ok((needs,json!({"schema":SCHEMA,"records":records,"digest":hash(&records),"actualDeferredSourceObjectiveAssessments":deferred,"actualCurrentSourceProofInventoryComplete":source_inventory_complete,
-        "conditionalSourceMeaningNotWorldFactsOrExecutionAuthority":true})))
+    let mut state=json!({"schema":SCHEMA,"records":records,"digest":hash(&records),"actualDeferredSourceObjectiveAssessments":deferred,"actualDeferredConditionalSourceInquiryAssessments":deferred_inquiries,"actualCurrentSourceProofInventoryComplete":source_inventory_complete,
+        "conditionalSourceMeaningNotWorldFactsOrExecutionAuthority":true});inquiry_scene::attach(&mut state,inquiry_records);Ok((needs,state))
 }
 pub(super) fn field()->&'static str{FIELD}
