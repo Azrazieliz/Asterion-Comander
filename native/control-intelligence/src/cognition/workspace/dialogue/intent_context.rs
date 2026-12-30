@@ -12,6 +12,7 @@ mod proposition_alignment;
 pub(super) fn project_projection(v:Option<&Value>)->Result<Value,String>{project_work::projection(v)}
 pub(super) fn project_first(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<bool,String>{project_work::begin(s,grant,cancel)}
 pub(super) fn resume(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<bool,String>{context_resume::begin(s,grant,cancel)}
+pub(super) fn contextual_operation_observation(s:&Interaction)->Result<Value,String>{context_resume::contextual_operation_observation(s)}
 pub(super) fn resume_document_reference(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<bool,String>{context_resume::begin_document_reference(s,grant,cancel)}
 pub(super) fn choose_resume(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<bool,String>{context_resume::choose(s,grant,cancel)}
 pub(super) fn surviving_resume(s:&Interaction,removed:&BTreeSet<String>)->Value{context_resume::surviving(s,removed)}
