@@ -419,7 +419,7 @@ fn finish_review(s:&mut Interaction,record:&Value,witness:Value,language:&str,gr
    ("de",_)=>"Die überprüften Quellen liefern auch bedingte Hinweise; ihre Deutung belegt keine Erfüllung.",
    ("ja",_)=>"確認済み資料には条件付きの根拠もありますが、実際の達成を証明するものではありません。",
    _=>"The reviewed source evidence also bears conditionally on this objective. Its interpretation remains separate from verified fulfillment."
-  };summary.push(' ');summary.push_str(note);}
+  };summary.push(' ');summary.push_str(note);if let Some(change)=crate::cognition::workspace::source_presence_state::goal_evidence_change_description(&source_context,language){summary.push(' ');summary.push_str(&change);}}
 
  s.meaning=json!({"act":"source-context-review","originalSource":s.source,"reviewedIntentSource":record["originalSource"],"reviewedIntentIdentity":record["identity"],"sourceIntentWitness":witness,"sourceRoots":record["sourceRoots"],"readOnly":true});
  s.answers=json!({"actualConditionalSourceObjectiveEvidence":source_context,"status":"source-context-reviewed","sourceIntent":record,"actualConditionAssessments":assessments,"actualOriginalComposedScopeAssessment":scope,"originalObligationCoverageNotFulfillment":true,"externalEffectsAuthorized":false,"actualExecutionInferred":false});s.responses.push(json!({"text":summary}));s.phase="done".into();s.pending=None;s.blocker=Value::Null;s.language=language.into();let used=grant["work"].as_u64().unwrap_or(10000).saturating_sub(remaining);experience(s,"language.shared-intent-review",used.max(1),Some(true),Value::Null);Ok(true)

@@ -1642,6 +1642,10 @@ pub(super) fn live_intent_lifecycle_status(s:&Interaction,kind:&str,id:&str,sour
 /// Exact independently retained same-lease owner occurrences may be live
 /// references even when their original semantic meaning remains unresolved.
 /// No fact or effect authority is established by this source identity set.
+pub(super) fn exact_adjacent_prior_source(s:&Interaction,source:&str)->bool{
+ if source==s.source||conversation_graph::retained_source_order(s).into_iter().find(|r|r!=&s.source).as_deref()!=Some(source){return false;}let live=super::meaning_context::ephemeral_elysium_context(s).is_some();let revoked=s.evidence.current_scope_revoked_roots();if revoked.contains(source){return false;}
+ conversation_graph::validated_entries(s).any(|r|r["originalSource"]==source&&r["actualOriginalProjectIdentity"]==json!(super::meaning_context::project_identity(s))&&r["originalText"].as_str().is_some_and(|text|r["actualOriginalTextSha256"]==asterion_store::persistence::hash(text.as_bytes()))&&if live{conversation_graph::live_row_current(s,r)}else{registered_utterance(source)})
+}
 pub(super) fn live_context_source_roots(s:&Interaction)->BTreeSet<String>{if super::meaning_context::ephemeral_elysium_context(s).is_none(){return BTreeSet::new();}let revoked=s.evidence.current_scope_revoked_roots();conversation_graph::entries(s).into_iter().filter(|r|conversation_graph::live_row_current(s,r)).filter_map(|r|r["originalSource"].as_str().filter(|v|super::meaning_context::contextual_owner_source(s,v)&&!revoked.contains(*v)).map(str::to_owned)).collect()}
 pub(super) fn live_inquiry_episode_lifecycle_blocked(s:&Interaction,source:&str,span:&Value,atoms:&Value)->bool{intent_context::live_inquiry_episode_lifecycle_blocked(s,source,span,atoms)}
 pub(super) fn live_source_inquiry_projection(s:&Interaction)->Vec<Value>{discourse_purpose::live_contextual_inquiry_projection(s)}

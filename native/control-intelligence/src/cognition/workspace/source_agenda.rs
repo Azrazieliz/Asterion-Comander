@@ -117,6 +117,7 @@ impl Current{
 /// not a manually assigned catalogue of task words. Profiles contain only
 /// semantic type/role topology and source-family signatures; the source
 /// dependency ledger controls the retention of derived observations.
+fn no_scope_factors(n:&u64)->bool{*n==0}
 #[derive(Clone,Debug,Serialize,Deserialize,Default)]
 pub(super) struct ProfileStats{
  attempts:u64,candidates:u64,fulfilled:u64,unfulfilled:u64,elapsed_micros:u64,#[serde(default)] attributed_useful:u64,
@@ -129,7 +130,7 @@ pub(super) struct ProfileStats{
  // The exact observation remains stored once. Factor indices identify
  // abstract source profiles rather than copying all original experiences.
  #[serde(default,skip_serializing_if="BTreeSet::is_empty")] scope_profile_members:BTreeSet<String>,
- #[serde(default)] scope_factor_count:u64,
+ #[serde(default,skip_serializing_if="no_scope_factors")] scope_factor_count:u64,
 }
 fn shape_features(s:&Interaction,current:&Current)->BTreeSet<String>{
     let mut features=BTreeSet::from(["global".to_owned(),format!("source-family:{}:{}:{}:{}",current.visual,current.document,current.observed,current.retained)]);

@@ -4,11 +4,11 @@
 //! become world facts or authorize execution.
 use super::*;
 use crate::cognition::semantic::{context_template::{Builder,Slot,replay_desired_role},meaning_graph::{Admission,Modality}};
-use crate::cognition::workspace::{meaning_context,source_native_goal_evidence_context};
+use crate::cognition::workspace::{meaning_context,source_presence_state};
 fn current_prompt(s:&Interaction)->Option<(Value,Value)>{
  let active=&s.discourse[active_field(s)];if !valid_record(s,active){return None;}let source=active["deliberationSource"].as_str()?;let latest=&s.discourse["actualLatestNativeConversationSource"];
  if source==s.source||!crate::cognition::workspace::latest_native_conversation_source_valid(s,latest)||latest["actualOriginalSource"]!=source||active["actualOriginalPurposeClarificationPromptSource"]!=source||!goal_owner_source(s,source){return None;}
- let proof=&active["actualOriginalGoalPurposeCoverage"];let language=active["actualCurrentResponseLanguage"].as_str()?;let (text,target)=source_native_goal_evidence_context::goal_purpose_refinement(proof,language)?;
+ let proof=&active["actualOriginalGoalPurposeCoverage"];let language=active["actualCurrentResponseLanguage"].as_str()?;let (text,target)=source_presence_state::goal_purpose_refinement(proof,language)?;
  if active["actualNextOriginalGoalPurposeResolution"]!=target||active["actualExactPurposeClarificationPromptTextSha256"]!=asterion_store::persistence::hash(text.as_bytes())||target["actualNextMeaningResolutionStrategy"]!="resolve-competing-original-scope-by-owner-clarification"{return None;}
  let gap=&target["actualSelectedUnresolvedOriginalMeaningGap"];let original=gap["actualOriginalGapSource"].as_str()?;if !goal_owner_source(s,original)||s.evidence.current_scope_revoked_roots().contains(original)||s.evidence.current_scope_revoked_roots().contains(source){return None;}if !entries(s).iter().any(|r|identity(r)==identity(active)&&r["goalComponents"]==active["goalComponents"]){return None;}
  Some((active.clone(),target))

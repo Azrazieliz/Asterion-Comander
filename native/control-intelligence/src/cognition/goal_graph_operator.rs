@@ -6,6 +6,7 @@ use serde_json::{json,Value};
 use std::collections::{BTreeMap,BTreeSet};
 #[path="goal_graph_link_overlay.rs"] mod link_overlay;
 #[path="goal_graph_direct_search.rs"] pub(super) mod direct_search;
+#[path="goal_cross_capsule_computation.rs"] pub(super) mod cross_capsule;
 #[path="goal_graph_role_decomposition.rs"] mod role_decomposition;
 #[path="goal_graph_input_identity.rs"] pub(super) mod input_identity;
 #[path="goal_graph_optional_binding.rs"] mod optional_binding;
