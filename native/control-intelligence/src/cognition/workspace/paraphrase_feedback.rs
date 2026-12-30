@@ -96,7 +96,7 @@ pub(super) fn advance(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Resul
     let mut limits=s.model["grammar"]["limits"].clone();if !limits.is_object(){return Err("E_SCOPE: native model grammar limits".into());}
     limits["maximumNodes"]=json!(limits["maximumNodes"].as_u64().unwrap_or(1).max(chars));limits["maximumTextBytes"]=json!(limits["maximumTextBytes"].as_u64().unwrap_or(1).max(max_text));
     let policy=json!({"maximumObservations":pairs.len(),"minimumFitWorks":2,"minimumSelectionWorks":1,"maximumRules":chars.max(1),"maximumLexemes":chars.max(1),"costScale":1000,"minimumSelectionExactFraction":1.0,"grammarLimits":limits});
-    let parent=crate::cognition::engineering::resident_bytes(&encode(s)?)?.saturating_mul(2);
+    let parent=crate::cognition::engineering::serialized_resident_bytes(s)?.saturating_mul(2);
     let memory=grant["memoryBytes"].as_u64().unwrap_or(64<<20);if parent>=memory{s.blocker=json!({"kind":"memory","minimumMemoryBytes":parent.saturating_add(1)});return Ok(());}
     let mut child=grant.clone();child["memoryBytes"]=json!(memory-parent);
     let mut request=json!({"operation":"cognition.language.integrate","model":s.model,"paraphrasePairs":pairs,"retention":[feedback.retention],"policy":policy,"grant":child});
@@ -132,7 +132,7 @@ pub(super) fn begin_candidate(s:&mut Interaction)->bool{
 pub(super) fn advance_candidate(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<(),String>{
     let feedback=&s.learning.paraphrase;
     if feedback.revision!=s.model["revision"]||!feedback.candidate["revision"].is_string(){return Err("E_SCOPE: local wording candidate revoked".into());}
-    let parent=crate::cognition::engineering::resident_bytes(&encode(s)?)?.saturating_mul(2);
+    let parent=crate::cognition::engineering::serialized_resident_bytes(s)?.saturating_mul(2);
     let memory=grant["memoryBytes"].as_u64().unwrap_or(64<<20);if parent>=memory{s.blocker=json!({"kind":"memory","minimumMemoryBytes":parent.saturating_add(1)});return Ok(());}
     let mut child=grant.clone();child["memoryBytes"]=json!(memory-parent);
     let mut request=json!({"operation":"cognition.language.parse","model":feedback.candidate,"text":s.text,"grant":child});

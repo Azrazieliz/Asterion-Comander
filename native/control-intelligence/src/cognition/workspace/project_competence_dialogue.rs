@@ -266,7 +266,7 @@ fn remember_recovery_binding(s:&mut Interaction,cap:&Value,pin:&Value,recovery:&
 pub(super) fn advance(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<(),String>{
  let cursor=s.pending.as_ref().ok_or("E_CONTINUATION: exact project competence graph cursor")?.clone();
  let before=cursor["body"]["totalNativeWork"].as_u64().unwrap_or(0);
- let memory=grant["memoryBytes"].as_u64().unwrap_or(64<<20);let held=crate::cognition::engineering::resident_bytes(&encode(s)?)?.saturating_mul(2);
+ let memory=grant["memoryBytes"].as_u64().unwrap_or(64<<20);let held=crate::cognition::engineering::serialized_resident_bytes(s)?.saturating_mul(2);
  let Some(available)=memory.checked_sub(held).filter(|m|*m>0)else{s.blocker=json!({"kind":"memory","minimumMemoryBytes":held.saturating_add(1)});return Ok(());};
  let work=grant["work"].as_u64().unwrap_or(10000).max(1);
  let child=hybrid_workflow::advance(&json!({"checkpoint":cursor,"grant":{"memoryBytes":available,"steps":work,"work":work}}),cancel)?;

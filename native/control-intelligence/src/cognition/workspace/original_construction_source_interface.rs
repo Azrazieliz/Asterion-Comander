@@ -63,7 +63,7 @@ pub(super) fn advance(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Resul
  let project=source(prior)?;let pin=digest("control.chat.interface.original-source-selection",&project)?;if pending["selectionPin"]!=pin{return Err("E_EVIDENCE: selected project or source observations changed during construction".into());}
  let mut req=json!({"sourceRoot":s.source,"title":format!("{reference} workspace"),"objective":s.text,"project":project,"grant":{"states":12,"calls":1024,"stepsPerCall":24000,"workPerCall":300000,"replayStepsPerCall":200000,"replayWorkPerCall":3000000,"aggregateSteps":4000000,"aggregatePrimitiveWork":64000000,"memoryBytes":pending["initialMemoryLimit"]}});
  if pending["exampleExplicitlySelected"]==true{req["initialStateSelection"]=json!("first-recorded-demonstration");}
- let held=crate::cognition::engineering::resident_bytes(&encode(s)?)?.saturating_mul(2);let memory=grant["memoryBytes"].as_u64().unwrap_or(64<<20);
+ let held=crate::cognition::engineering::serialized_resident_bytes(s)?.saturating_mul(2);let memory=grant["memoryBytes"].as_u64().unwrap_or(64<<20);
  let Some(available)=memory.checked_sub(held).filter(|v|*v>0)else{s.blocker=json!({"kind":"memory","minimumMemoryBytes":held.saturating_add(1)});return Ok(true)};
  let pinned=pending["initialMemoryLimit"].as_u64().ok_or("E_EVIDENCE: missing original memory admission")?;if available<pinned{s.blocker=json!({"kind":"memory","minimumMemoryBytes":held.saturating_add(pinned)});return Ok(true);}
  let mut renewable=grant.clone();renewable["memoryBytes"]=json!(available);

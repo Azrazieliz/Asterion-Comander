@@ -633,7 +633,7 @@ pub(super) fn advance_source_learning(s:&mut Interaction,grant:&Value,cancel:&At
     }
     let rows=s.learning.source_semantic.eligible(&s.model["revision"]);
     if rows.len()<3||!s.learning.source_semantic.pending_source_fit{s.phase="interpret".into();s.blocker=Value::Null;return Ok(());}
-    let reserve=crate::cognition::engineering::resident_bytes(&encode(s)?)?.saturating_mul(2);
+    let reserve=crate::cognition::engineering::serialized_resident_bytes(s)?.saturating_mul(2);
     let memory=grant["memoryBytes"].as_u64().unwrap_or(64<<20);let available=memory.saturating_sub(reserve);
     if available<control_language_structure::embedded::required_memory(){s.blocker=json!({"kind":"memory","minimumMemoryBytes":reserve.saturating_add(control_language_structure::embedded::required_memory())});return Ok(());}
     let structure=control_language_structure::embedded::model(available)?;

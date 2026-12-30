@@ -43,7 +43,7 @@ pub(super) fn explicit(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Resu
     let Some((label,data))=original[prefix.len()..].split_once(" with ")else{
         reject(s,"typed-concept-input",json!({"detail":"Name one acquired concept and provide its values after 'with'."}));return Ok(true);
     };
-    let required=crate::cognition::engineering::resident_bytes(&encode(s)?)?.saturating_mul(8)
+    let required=crate::cognition::engineering::serialized_resident_bytes(s)?.saturating_mul(8)
         .saturating_add((data.len() as u64).saturating_mul(32));
     if required>grant["memoryBytes"].as_u64().unwrap_or(64<<20){s.blocker=json!({"kind":"memory","minimumMemoryBytes":required});return Ok(true);}
     let label=label.trim();let data=data.trim();let direct=serde_json::from_str::<Value>(data).ok();
@@ -102,7 +102,7 @@ pub(super) fn explicit(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Resu
 /// model only. Source programs, private corpus text and external tools are
 /// not exposed or inspected. Model availability is not general qualification.
 pub(super) fn catalog(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<(),String>{
-    let base=crate::cognition::engineering::resident_bytes(&encode(s)?)?.saturating_mul(8);
+    let base=crate::cognition::engineering::serialized_resident_bytes(s)?.saturating_mul(8);
     let memory=grant["memoryBytes"].as_u64().unwrap_or(64<<20);
     let mut entries=vec![];let mut labels=BTreeMap::new();let mut size=base;
     for lexeme in s.model["grammar"]["lexemes"].as_array().into_iter().flatten(){
@@ -196,7 +196,7 @@ pub(super) fn prepare(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Resul
     if paths.is_empty()&&!has_literals&&!pool{
         let pin=digest("control.bound-concept-input",input)?;s.meaning["boundConceptInputDigest"]=json!(pin);return Ok(true);
     }
-    let prior=if paths.is_empty(){None}else{Some(prior(s)?)};let mut required=crate::cognition::engineering::resident_bytes(&encode(s)?)?.saturating_mul(8);
+    let prior=if paths.is_empty(){None}else{Some(prior(s)?)};let mut required=crate::cognition::engineering::serialized_resident_bytes(s)?.saturating_mul(8);
     let previous=prior.map(|(_,value)|value);
     for(path,count)in &projections{let value=previous.and_then(|value|value.pointer(path)).ok_or("E_EVIDENCE: previous grounded result projection unavailable")?;
         required=required.saturating_add(crate::cognition::engineering::resident_bytes(value)?.saturating_mul(*count).saturating_mul(8));}

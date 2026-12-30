@@ -102,6 +102,10 @@ fn selected_source_event_frame_seeds(scene:&Scene,id:&str,scope:&Scope,vocabular
 }
 fn source_atoms(scene:&Scene,world:&Value,scope:&Scope,vocabulary:&BTreeSet<String>,classes:&BTreeSet<String>,concept_grounding:&source_native_role_concepts::Grounding,relation_grounding:&source_native_relation_concepts::Grounding,event_grounding:&source_native_multirole_event_understanding::Grounding,event_composition:&source_native_event_composition::Composition,event_concepts:&source_native_crossmodal_event_concepts::Grounding,mechanism:&source_native_spatiotemporal_mechanism::Grounding,context_rules:&source_native_revision_sensitive_context_rules::Grounding,event_targets:&BTreeSet<String>)->BTreeMap<String,(Fact,Value)>{
  let mut out=BTreeMap::new();let includes=|id:&str|scene.occurrences.get(id).is_some_and(|o|&o.scope==scope);
+ // Reuse the complete independently solved admitted source constraint
+ // model, not repeated pair guesses. The explicit layer-model predicate
+ // is distinct from a direct local foreground or physical depth premise.
+ for(a,refs,witness)in super::source_native_scene_order_constraints::premises(scene,scope,vocabulary){seed(a,refs,"conditional acyclic original same-coordinate source order constraints, not physical identity or depth",witness,&mut out);}
  // The canonical hierarchy retains explicit original source nesting and
  // context-level child relation paths. Native predicates do not rename a
  // contextual relationship into a physical part or direct connection.

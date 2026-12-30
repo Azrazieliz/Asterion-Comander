@@ -20,7 +20,7 @@ fn catalog(s:&Interaction)->Result<Option<&Value>,String>{
 }
 fn memory(s:&Interaction)->Result<u64,String>{
     use control_language_structure::{embedded,embedded_semantic,embedded_boundary};
-    let own=crate::cognition::engineering::resident_bytes(&encode(s)?)?.saturating_mul(2);
+    let own=crate::cognition::engineering::serialized_resident_bytes(s)?.saturating_mul(2);
     // Components load sequentially. Physical admission must cover the peak,
     // not sum two transient decoding workspaces that never coexist.
     let structural_resident=if embedded::loaded(){0}else{embedded::RESIDENT_BYTES};
@@ -209,7 +209,7 @@ pub(super) fn reopen_frontier_read_only(s:&Interaction,source:&str,language:&str
 fn foreign_advance(s:&mut Interaction,language:&str,grant:&Value,cancel:&AtomicBool)->Result<(),String>{
     use control_language_structure::{embedded,embedded_boundary,discourse,multilingual_pack};
     let available=grant["memoryBytes"].as_u64().unwrap_or(64<<20);
-    let own=crate::cognition::engineering::resident_bytes(&encode(s)?)?.saturating_mul(2);
+    let own=crate::cognition::engineering::serialized_resident_bytes(s)?.saturating_mul(2);
     let load=multilingual_pack::required_memory(language)?.ok_or("E_SCOPE: original language pack unavailable")?;
     let required=own.saturating_add(load).saturating_add((s.text.len() as u64).saturating_mul(32)).saturating_add(2<<20);
     if required>available{
@@ -362,7 +362,7 @@ pub(super) fn advance(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Resul
     let source_bank_active=matches!(s.language.as_str(),"auto"|"en")&&s.learning.source_semantic.active_independent_bank(&s.model["revision"]);
     // A pure independent original read-only scope does not require
     // loading unrelated objective/learned-semantic/boundary components.
-    let own=crate::cognition::engineering::resident_bytes(&encode(s)?)?.saturating_mul(2);
+    let own=crate::cognition::engineering::serialized_resident_bytes(s)?.saturating_mul(2);
     let required=if compound_receipt.is_some()&&!source_bank_active{own.saturating_add(embedded::required_memory()).saturating_add((s.text.len()as u64).saturating_mul(32)).saturating_add(4<<20)}else{memory(s)?};
     if required>available{s.blocker=json!({"kind":"memory","minimumMemoryBytes":required,"requestBasis":"measured resident native structure component and original objective workspace"});return Ok(());}
     let model_resident=if embedded::loaded(){0}else{embedded::RESIDENT_BYTES};let analyzer_memory=available.saturating_sub(own);
@@ -536,7 +536,7 @@ pub(super) fn choose(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result
     if body["originalTextSha256"]!=asterion_store::persistence::hash(original.as_bytes())||plan(selected["capability"].as_str().unwrap_or(""),&selected["inputs"],catalog,original)!=Some(selected.clone()){
         return Err("E_SCOPE: confirmed objective plan changed".into());
     }
-    let needed=crate::cognition::engineering::resident_bytes(&encode(s)?)?.saturating_mul(4);if needed>grant["memoryBytes"].as_u64().unwrap_or(64<<20){s.blocker=json!({"kind":"memory","minimumMemoryBytes":needed});return Ok(true);}
+    let needed=crate::cognition::engineering::serialized_resident_bytes(s)?.saturating_mul(4);if needed>grant["memoryBytes"].as_u64().unwrap_or(64<<20){s.blocker=json!({"kind":"memory","minimumMemoryBytes":needed});return Ok(true);}
     let confirmation=json!({"schema":SCHEMA,"source":body["originalSource"],"referenceSources":body["sourceDependencies"],"confirmationSource":s.source,"planDigest":digest("control.general-objective-plan",&selected)?,"sourceTextSha256":body["originalTextSha256"],"catalogDigest":body["catalogDigest"],"structureRevision":body["structureRevision"],"contextualSemanticRevision":body["contextualSemanticRevision"],"discourseBoundaryRevision":body["discourseBoundaryRevision"],"externalEffectsAuthorized":false});
     if let Some(row)=s.discourse.as_object_mut(){row.remove(PENDING);}
     s.meaning=json!({"act":"invoke","arguments":selected});calls::interpret_acquired(s,cancel)?;

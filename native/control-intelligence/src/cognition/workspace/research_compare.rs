@@ -28,7 +28,7 @@ pub(super) fn begin(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<
  s.pending=None;s.blocker=Value::Null;s.phase="research-claim-comparison".into();Ok(true)
 }
 pub(super) fn advance(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<(),String>{
- let memory=grant["memoryBytes"].as_u64().unwrap_or(64<<20);let held=crate::cognition::engineering::resident_bytes(&encode(s)?)?.saturating_mul(2);
+ let memory=grant["memoryBytes"].as_u64().unwrap_or(64<<20);let held=crate::cognition::engineering::serialized_resident_bytes(s)?.saturating_mul(2);
  let Some(available)=memory.checked_sub(held).filter(|v|*v>0)else{s.blocker=json!({"kind":"memory","minimumMemoryBytes":held.saturating_add(1)});return Ok(());};
  let index=s.answers["nextSource"].as_u64().ok_or("E_SCOPE: original captured source cursor")?as usize;let count=s.answers["sourceRows"].as_array().ok_or("E_SCOPE: original source rows")?.len();
  if index>=count{return finish(s,cancel);}

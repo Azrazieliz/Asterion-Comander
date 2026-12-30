@@ -698,4 +698,4 @@ pub fn execute_cancelable(request: &Value, cancel: &AtomicBool) -> Result<Value,
 #[path="engineering/tests.rs"]
 mod tests;
 
-pub use control_perception_core::resource::{digest,resident_bytes,encode};
+pub use control_perception_core::resource::{digest,resident_bytes,serialized_resident_bytes,encode};

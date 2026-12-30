@@ -1,6 +1,10 @@
 //! One shared resource and canonical digest implementation for native cognition.
 use serde_json::Value;
 use serde::Serialize;
+mod serialized_resident;
+/// Measure a native source/interaction state before child admission,
+/// without constructing and discarding an entire second JSON tree.
+pub fn serialized_resident_bytes<T:Serialize+?Sized>(value:&T)->Result<u64,String>{serialized_resident::estimate(value)}
 pub fn encode<T: Serialize>(value: &T) -> Result<Value, String> {
     serde_json::to_value(value).map_err(|e| e.to_string())
 }

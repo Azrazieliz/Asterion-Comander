@@ -34,6 +34,7 @@ pub(super) fn fit(mut state:Value,memory:u64,c:&AtomicBool)->Result<Value,String
   "actualCrossMediaTopologicalRoleAlignment","actualCrossMediaNativeRelationalProof",
   "actualCrossModalRelationConceptContinuity","actualUnifiedSourceSequenceContext",
   "actualNativeVisualDefinitionGrounding","actualNativeVisualOrganization",
+  "actualNativeOriginalSceneOrderConstraintModel",
  ];
  let mut measured=optional.iter().filter(|key|state[**key].is_object()||state[**key].is_array()).map(|key|Ok((*key,size(&state[*key])?))).collect::<Result<Vec<_>,String>>()?;
  measured.sort_by_key(|(_,bytes)|std::cmp::Reverse(*bytes));

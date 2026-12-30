@@ -30,7 +30,7 @@ pub(super) fn advance(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Resul
  if b["mechanismDigest"]!=pending["originalProgram"]||b["sourceRoot"]!=pending["originalSource"]{return Err("E_EVIDENCE: retained revision project replaced".into());}
  let p=&b["program"];let quote=crate::cognition::engineering::quote_revision_source(p,cancel)?;let cost=quote["minimumWork"].as_u64().ok_or("E_EVIDENCE: missing source compilation cost")?;
  if grant["work"].as_u64().unwrap_or(10000)<cost{s.blocker=json!({"kind":"renewable-work","minimumWork":cost,"detail":"one admitted source transformation; old grants are not accumulated"});return Ok(true);}
- let held=crate::cognition::engineering::resident_bytes(&encode(s)?)?.saturating_mul(2);let memory=grant["memoryBytes"].as_u64().unwrap_or(64<<20);let need=quote["minimumMemoryBytes"].as_u64().ok_or("E_EVIDENCE: missing source emission memory admission")?;
+ let held=crate::cognition::engineering::serialized_resident_bytes(s)?.saturating_mul(2);let memory=grant["memoryBytes"].as_u64().unwrap_or(64<<20);let need=quote["minimumMemoryBytes"].as_u64().ok_or("E_EVIDENCE: missing source emission memory admission")?;
  if held.saturating_add(need)>memory{s.blocker=json!({"kind":"memory","minimumMemoryBytes":held.saturating_add(need)});return Ok(true);}
  let candidate=crate::cognition::engineering::compile_revision_source(&json!({"program":p,"programDigest":pending["originalProgram"],"grant":{"memoryBytes":memory-held}}),cancel)?;
  let files=candidate["generatedFiles"].as_array().ok_or("E_EVIDENCE: generated revision sources missing")?;

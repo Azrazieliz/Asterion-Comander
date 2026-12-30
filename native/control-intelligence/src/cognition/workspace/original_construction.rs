@@ -141,7 +141,7 @@ fn run_owned(s:&mut Interaction,catalog:&Value,cancel:&AtomicBool)->Result<bool,
 }
 pub(super) fn advance_run(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<(),String>{
  if source_interface::advance(s,grant,cancel)?{return Ok(());}
- let held=crate::cognition::engineering::resident_bytes(&encode(s)?)?.saturating_mul(2);let memory=grant["memoryBytes"].as_u64().unwrap_or(64<<20);
+ let held=crate::cognition::engineering::serialized_resident_bytes(s)?.saturating_mul(2);let memory=grant["memoryBytes"].as_u64().unwrap_or(64<<20);
  let Some(available)=memory.checked_sub(held).filter(|v|*v>0)else{s.blocker=json!({"kind":"memory","minimumMemoryBytes":held.saturating_add(1)});return Ok(());};
  let cp=s.pending.as_ref().ok_or("E_CONTINUATION: owned program execution checkpoint absent")?;
  let work=grant["work"].as_u64().unwrap_or(10000);let child=crate::cognition::continuation::resume(cp,&json!({"steps":work.max(1),"memoryBytes":available}),cancel)?;
@@ -197,7 +197,7 @@ pub(super) fn begin(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<
     experience(s,"engineering.original-construction-contract",1,None,Value::Null);Ok(true)
 }
 pub(super) fn advance(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<(),String>{
-    let held=crate::cognition::engineering::resident_bytes(&encode(s)?)?.saturating_mul(2);
+    let held=crate::cognition::engineering::serialized_resident_bytes(s)?.saturating_mul(2);
     let memory=grant["memoryBytes"].as_u64().unwrap_or(64<<20);
     let Some(available)=memory.checked_sub(held).filter(|v|*v>0)else{s.blocker=json!({"kind":"memory","minimumMemoryBytes":held.saturating_add(1)});return Ok(());};
     let operation=s.answers["operation"].as_str().filter(|op|matches!(*op,"cognition.engineering.mechanism.compose"|"cognition.engineering.mechanism.conditional_project"|"cognition.engineering.project.dataflow"|"cognition.engineering.project.events"|"cognition.engineering.project.event-workspace"|"cognition.engineering.project.network-application"|"cognition.engineering.project.relational-fixed-point"|"cognition.engineering.project.declarative-transition"|"cognition.engineering.project.minimum-cost-planning"|"cognition.engineering.project.protocol-goal-planning"|"cognition.engineering.project.learned-state-goal-planning"|"cognition.engineering.project.multi-skill-goal-planning"|"cognition.engineering.project.integrated-product"|"cognition.engineering.project.constrained-scheduler"|"cognition.engineering.project.relational-report")).unwrap_or("cognition.engineering.mechanism.invent");
@@ -264,7 +264,7 @@ fn learning_unresolved(s:&mut Interaction,detail:Value){
     s.responses.push(json!({"text":"Source construction succeeded; reusable mechanism acquisition remains unresolved."}));
 }
 pub(super) fn advance_acquisition(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<(),String>{
-    let held=crate::cognition::engineering::resident_bytes(&encode(s)?)?.saturating_mul(2);
+    let held=crate::cognition::engineering::serialized_resident_bytes(s)?.saturating_mul(2);
     let memory=grant["memoryBytes"].as_u64().unwrap_or(64<<20);
     let Some(available)=memory.checked_sub(held).filter(|v|*v>0)else{s.blocker=json!({"kind":"memory","minimumMemoryBytes":held.saturating_add(1)});return Ok(());};
     let candidate=&s.answers["candidate"];
