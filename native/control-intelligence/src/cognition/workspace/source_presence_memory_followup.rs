@@ -34,14 +34,54 @@ fn wording(language:&str,status:&str)->(&'static str,&'static str){match(languag
  (_,"supported")=>("The current evidence supports a positive answer to an earlier question.","Part of the supporting reasoning is:"),
  (_,"refuted")=>("The current evidence supports a negative answer to an earlier question.","Part of the supporting reasoning is:"),
  _=>("There is now conflicting evidence about an earlier question.","One relevant part of the evidence is:")}}
+/// Consume the actual shared purpose replay, rather than flattening an
+/// earlier inquiry to a boolean atom and independently repeating its proof.
+/// The original question, roles/quantification and complete outcome are
+/// preserved. A new sensor root is relevant only when an independently
+/// live belief in the actual proof traces to its exact original fact.
+fn shared_reassessment(s:&Interaction,live:&Live,grant:&Value,c:&AtomicBool,answer:&str)->Result<(Vec<Need>,BTreeMap<String,Value>),String>{
+ let mut needs=vec![];let mut receipts=BTreeMap::new();let mut remaining=grant["work"].as_u64().unwrap_or(4096)/12;let memory=grant["memoryBytes"].as_u64().unwrap_or(64<<20)/32;
+ for update in s.answers["actualReviewedSourcePurposeInitiatives"].as_array().into_iter().flatten(){
+  stop(c)?;if remaining==0{break;}remaining-=1;
+  if update["actualReviewedSourceTriggeredInquiryInitiative"]!=true||update["independentNativeQueryReplayed"]!=true||update["externalEffectsAuthorized"]!=false||update["worldFactsAsserted"]!=false||update["currentSource"]!=s.source||update["currentKnowledgeRevision"]!=s.knowledge.revision||update["actualOriginalInquiryLease"].as_str()!=s.evidence.source_packet_lease(){continue;}
+  let Some(id)=update["originalQuestionIdentity"].as_str()else{continue;};let Some(source)=update["originalQuestionSource"].as_str()else{continue;};let Some(record)=dialogue::prior_inquiry_for_continuation(s,id)else{continue;};
+  if record["originalSource"]!=source||record["query"]!=update["originalQuery"]||record["originalText"]!=update["originalQuestionText"]||record["actualAbsoluteOriginalSourceSpan"]!=update["actualOriginalQuestionAbsoluteSpan"]||record["lastOutcome"]!=update["currentAnswerOutcome"]||!record["queryIntentSupersededBy"].is_null(){continue;}
+  let Some(text)=update["actualGroundedPresentationText"].as_str().filter(|v|!v.trim().is_empty()&&!answer.contains(v.trim()))else{continue;};let changed=strings(&update["actualReviewedSourceTriggerRoots"]);let mut roots=strings(&update["sourceRoots"]);roots.extend(strings(&update["actualOriginalInquiryMeaningRoots"]));roots.insert(source.into());roots.insert(s.source.clone());
+  if changed.is_empty()||!changed.is_subset(&roots)||!changed.is_subset(&live.reviewed_roots)||!roots.is_subset(&live.roots)||!update["currentActualQueryProof"].is_object(){continue;}
+  let Ok(time)=serde_json::from_value::<Option<i64>>(update["originalTime"].clone())else{continue;};let mut refs=BTreeMap::<String,Value>::new();let mut witness_ids=BTreeSet::<String>::new();let mut independently_bound=BTreeSet::<String>::new();let mut stack=vec![&update["currentActualQueryProof"]];let mut complete=true;
+  while let Some(node)=stack.pop(){stop(c)?;if remaining==0{complete=false;break;}remaining-=1;
+   if let Some((id,atom))=node.get("belief").and_then(Value::as_str).zip(node.get("atom").and_then(|a|serde_json::from_value::<Atom>(a.clone()).ok())){
+    let sources=strings(&node["sources"]);if !sources.is_disjoint(&changed)&&sources.is_subset(&roots)&&!sources.is_empty()&&atom.validate(true).is_ok(){
+     if let Some(b)=s.knowledge.live_relation_beliefs(&atom.predicate,atom.arguments.len(),time).find(|b|b.id==id&&b.atom==atom&&b.sources==sources&&!b.epistemic.conditional()){
+      for root in sources.intersection(&changed){for base in &b.bases{if remaining==0{complete=false;break;}remaining-=1;if let Some(proof)=live.proof_ref(root,base){independently_bound.insert(root.clone());refs.insert(hash(&proof),proof);witness_ids.insert(id.to_owned());}}}
+     }
+    }
+   }
+   match node{Value::Object(o)=>stack.extend(o.values().filter(|v|v.is_object()||v.is_array())),Value::Array(a)=>stack.extend(a.iter().filter(|v|v.is_object()||v.is_array())),_=>{}}
+  }
+  if !complete||independently_bound.is_empty()||witness_ids.is_empty(){continue;}
+  let refs=refs.into_values().collect::<Vec<_>>();let key=need_key("native-live-shared-purpose-reassessment",source,&json!([id,update["currentAnswerOutcome"],independently_bound]));
+  let exact_context=json!({"actualPreviousQuestionSource":source,"actualOriginalQuestionIdentity":id,"actualOriginalSourceRoots":roots,"actualIndependentReviewedSourceRoots":independently_bound});
+  let fragments=update["actualSemanticResponsePlan"]["actualIndependentRealizedPropositions"].as_array().cloned().unwrap_or_default();
+  // Native leaves may prove individual language spans. Treat remaining
+  // exact text as pronunciation context rather than inventing translation
+  // or blanket language qualification for attributed labels and values.
+  let speech=super::super::source_speech_expression::source_explanation_language_map(text,&fragments,&[json!({"text":text,"origin":exact_context,"actualPronunciationContextLanguage":s.language})],&exact_context);
+  let mut receipt=update.clone();receipt["actualIndependentlyCurrentWitnesses"]=json!(witness_ids);receipt["actualIndependentlyBoundReviewedSourceRoots"]=json!(independently_bound);receipt["actualOriginalSourceRoots"]=json!(roots);receipt["actualExactReviewedSourceFactReferences"]=json!(refs);receipt["actualOriginalCurrentObjectiveFulfillmentUnchanged"]=json!(true);receipt["actualInitiativeSpeechPresentation"]=json!(speech);receipt["actualSurfaceLanguage"]=json!(s.language);receipt["actualSurfaceLanguageNotBlanketLexicalQualification"]=json!(true);receipt["newCaptureOrExternalExecutionAuthorized"]=json!(false);
+  if crate::cognition::engineering::resident_bytes(&receipt)?.saturating_mul(2)>memory{continue;}
+  receipts.insert(key.clone(),receipt);needs.push(Need{key,source:source.into(),text:text.to_owned(),kind:"native-live-shared-purpose-reassessment".into(),roots,refs,score:13});
+ }
+ Ok((needs,receipts))
+}
 pub(super) fn needs(s:&Interaction,live:&Live,previous_presence:&[Value],grant:&Value,c:&AtomicBool,answer:&str)->Result<(Vec<Need>,BTreeMap<String,Value>),String>{
  let mut result=vec![];let mut proofs=BTreeMap::new();
  if s.phase!="done"||!matches!(s.language.as_str(),"en"|"fr"|"de"|"ja")||s.plan["kind"].is_string()||s.evidence.source_packet_lease().is_none(){return Ok((result,proofs));}
+ let (shared,shared_proofs)=shared_reassessment(s,live,grant,c,answer)?;if !shared.is_empty(){return Ok((shared,shared_proofs));}
  let rows=dialogue::live_question_receipts(s);if rows.is_empty(){return Ok((result,proofs));}
  let prior_reviewed=previous_presence.iter().flat_map(|r|strings(&r["actualReviewedPerceptualRoots"]).into_iter().chain(strings(&r["actualProposedInitiativeSourceRoots"]))).filter(|r|live.reviewed_roots.contains(r)).collect::<BTreeSet<_>>();
  let Some(graph)=meaning_context::retained(s)?else{return Ok((result,proofs));};let mut remaining=grant["work"].as_u64().unwrap_or(4096)/12;let memory=grant["memoryBytes"].as_u64().unwrap_or(64<<20)/32;
  for row in rows{stop(c)?;if remaining<16{break;}remaining-=1;
-  let Some(source)=row["originalSource"].as_str()else{continue;};let prior=row["verifiedAnswerStatus"].as_str().unwrap_or("");if !matches!(prior,"unknown"|"conditional"|"supported"|"refuted"|"inconsistent"){continue;}
+  let Some(source)=row["originalSource"].as_str()else{continue;};if s.answers["conversationPurposeUpdates"].as_array().into_iter().flatten().chain(s.answers["actualReviewedSourcePurposeInitiatives"].as_array().into_iter().flatten()).any(|u|u["originalQuestionSource"]==source){continue;}let prior=row["verifiedAnswerStatus"].as_str().unwrap_or("");if !matches!(prior,"unknown"|"conditional"|"supported"|"refuted"|"inconsistent"){continue;}
   let Some((lo,hi))=row["originalUtteranceByteSpan"][0].as_u64().zip(row["originalUtteranceByteSpan"][1].as_u64())else{continue;};
   let eligible=graph.alternatives.iter().filter(|a|matches!(a.admission,Admission::IndependentlyAdmitted|Admission::CompetingCompleteReading)&&graph.sources.get(&a.original_source_pin).is_some_and(|p|p.root==source&&p.modality==Modality::OwnerUtterance&&p.original_byte_span==Some([lo,hi]))).collect::<Vec<_>>();
   let distinct=eligible.iter().map(|a|a.expression.as_str()).collect::<BTreeSet<_>>();if distinct.len()!=1||!eligible.iter().any(|a|a.admission==Admission::IndependentlyAdmitted){continue;}let root=*distinct.first().unwrap();let Some(n)=graph.expressions.get(root)else{continue;};
