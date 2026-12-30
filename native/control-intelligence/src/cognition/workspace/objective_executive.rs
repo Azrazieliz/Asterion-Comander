@@ -773,7 +773,7 @@ fn gap_report(s:&Interaction,e:&Executive)->Value{
     let mut hypotheses=Vec::new();
     let mut add=|dimension:&str,basis:Value,alternative:&str|hypotheses.push(json!({"dimension":dimension,"observedBasis":basis,"proposedAlternative":alternative,"causeEstablished":false}));
     if s.phase=="awaiting-action"{add("authority",json!({"phase":s.phase,"planKind":s.plan["kind"]}),"retain-pending-reviewed-action");}
-    if matches!(kind,"memory"|"memory-grant"|"resource"|"primitive-grant"|"formal-primitive-admission"|"native-realization-resource"|"native-verification-resource"|"native-lexical-preparation-resource"|"renewable-work-grant"|"interrupted"){
+    if super::source_agenda::physical_blocker(&s.blocker){
         add("physical-computation",s.blocker.clone(),"resume-with-appropriate-physical-grant");
     }
     if matches!(kind,"linguistic-evidence"|"linguistic-acquisition")||s.meaning.is_null()&&e.structural_contract_digest.is_some()||e.obligations.iter().any(|o|o.required&&o.kind=="uninterpreted-question-scope"&&o.state!="fulfilled"){
@@ -1033,7 +1033,9 @@ pub(super) fn outcome(s:&mut Interaction,answer:&str,processing:&str)->Result<Va
     let delivered=valid_original_delivery(s,answer)&&verified_semantic_plan_delivery(s,answer);let delivery_receipt_present=s.answers["actualOriginalNativeResponseDelivery"].is_object();let proof=local_proof_complete(s);let partial=actual_partial(&s.answers);let combined=combined_scope_proof_valid(s,answer);
     let a=&s.answers;
     let factorized_scopes=if a["actualFactorizedJointAnswer"].is_object(){factorized_qualified_components(s).unwrap_or_default()}else{vec![]};let original_scopes=current_common_scopes(s);
-    let source_evidence=substantive_evidence(a)||dialogue::verified_current_source_report_evidence(s,answer)||!factorized_scopes.is_empty()||super::formal_discourse::verified_analysis(s)||common_event_certificate_valid(s)||common_conditional_certificate_valid(s)||integration_dialogue::validated_integration_proposal(s)||super::source_document_authoring::verified_candidate(s)||super::source_speech_expression::interrupted_visual_read_evidence(s)||super::source_elysium_av_context::validated_attached_visual_continuation(s,false);
+    let report_evidence=dialogue::verified_current_source_report_evidence(s,answer);
+    let research_projection=if a["synthesis"].is_object(){independently_projected_research_answer(s)?}else{false};
+    let source_evidence=substantive_evidence(a)||report_evidence||!factorized_scopes.is_empty()||super::formal_discourse::verified_analysis(s)||common_event_certificate_valid(s)||common_conditional_certificate_valid(s)||integration_dialogue::validated_integration_proposal(s)||super::source_document_authoring::verified_candidate(s)||super::source_speech_expression::interrupted_visual_read_evidence(s)||super::source_elysium_av_context::validated_attached_visual_continuation(s,false);
     // A pure blocked diagnostic or generic uncertainty string is delivered
     // as such, not counted as a meaningful answer to the original objective.
     let surface_available=!answer.trim().is_empty()&&s.phase=="done"&&!s.meaning.is_null()&&a.as_object().is_some_and(|v|!v.is_empty());
@@ -1061,7 +1063,14 @@ pub(super) fn outcome(s:&mut Interaction,answer:&str,processing:&str)->Result<Va
     let fulfillment=if s.phase=="deleted"{"deleted"}else if s.phase=="awaiting-action"{"awaiting-action"}else if !matches!(s.phase.as_str(),"done"|"blocked"){"in-progress"}else if complete{"complete"}else if useful||e.obligations.iter().any(|o|o.required&&o.state=="fulfilled"){"partial"}else{"unresolved"};
     let effect=if s.phase=="awaiting-action"||s.plan.is_object()&&s.plan["kind"].is_string(){"planned"}else{"none"};
     let answer_state=if useful{if complete{"meaningful"}else{"partial"}}else if surface_available{"partial"}else{"none"};
-    let terminal=if !e.terminal_observed&&e.active_scope.is_none()&&matches!(s.phase.as_str(),"done"|"blocked"|"awaiting-action"){
+    // Learning from an effect authorization request or a refused physical
+    // grant as though the objective failed would systematically select
+    // against correct planning and expensive unfinished reasoning. The
+    // actual interaction outcome still reports these states immediately.
+    let feedback_deferred=s.phase=="awaiting-action"||super::source_agenda::physical_blocker(&s.blocker)||
+        !e.source_deferrals.is_empty()&&!complete&&e.source_deferrals.values().any(|r|r["actualResourceRefusalNotCompetenceFailure"]==true);
+    let feedback_attributed=delivered&&(proof||combined||!factorized_scopes.is_empty()||!original_scopes.is_empty()||report_evidence||research_projection);
+    let terminal=if !feedback_deferred&&!e.terminal_observed&&e.active_scope.is_none()&&matches!(s.phase.as_str(),"done"|"blocked"){
         e.terminal_observed=true;
         e.selected_mechanism.clone().map(|m|{
            let root_attempts=e.attempts.iter().filter(|r|r["actualSourceCandidateProduced"]==true&&r["scope"].is_null()).collect::<Vec<_>>();
@@ -1075,10 +1084,10 @@ pub(super) fn outcome(s:&mut Interaction,answer:&str,processing:&str)->Result<Va
     let observed_mechanism=terminal.as_ref().and_then(|(id,_,isolated)|(*isolated).then_some(id.clone()));
     if let Some((mechanism,features,isolated))=terminal{
         let record=s.experiences.entry(mechanism.clone()).or_default();if complete{record.objective_fulfilled=record.objective_fulfilled.saturating_add(1);}else{record.objective_not_fulfilled=record.objective_not_fulfilled.saturating_add(1);}
-        if isolated{super::source_agenda::record_whole_outcome(s,&mechanism,&features,complete,useful);}
+        if isolated{super::source_agenda::record_whole_outcome(s,&mechanism,&features,complete,feedback_attributed);}
     }
     let mut gap=gap_report(s,s.executive.as_ref().unwrap());
-    gap["actualObservedFinalObjectiveDimensions"]=json!({"actualLocalNativeProofEstablished":proof,"actualExactNativeSurfaceTransportEstablished":if delivery_receipt_present||combined{json!(delivered)}else{Value::Null},"actualMeaningfulNativeAnswer":useful,"actualWholeOriginalObjectiveComplete":complete,"actualIndependentCompetenceNotEstablishedByInteraction":true});
+    gap["actualObservedFinalObjectiveDimensions"]=json!({"actualLocalNativeProofEstablished":proof,"actualExactNativeSurfaceTransportEstablished":if delivery_receipt_present||combined{json!(delivered)}else{Value::Null},"actualMeaningfulNativeAnswer":useful,"actualWholeOriginalObjectiveComplete":complete,"actualIndependentCompetenceNotEstablishedByInteraction":true,"actualMechanismOutcomeFeedbackDeferred":feedback_deferred,"actualIndependentlyBoundPartialScopeFeedback":feedback_attributed&&!complete});
     if !complete{
         if let Some(id)=observed_mechanism{if let Some(record)=s.experiences.get_mut(&id){record.last_gap=gap.clone();}}
     }
@@ -1392,11 +1401,17 @@ fn independently_projected_research_answer(s:&Interaction)->Result<bool,String>{
     }Ok(found==pins)
 }
 fn record_local_source_outcome(s:&mut Interaction,proof:bool)->Result<(),String>{
-    if !matches!(s.phase.as_str(),"done"|"blocked")||matches!(s.blocker["kind"].as_str(),Some("resource"|"memory"|"renewable-work-grant"|"interrupted")){return Ok(());}
+    if !matches!(s.phase.as_str(),"done"|"blocked")||super::source_agenda::physical_blocker(&s.blocker){return Ok(());}
     let Some(e)=s.executive.as_ref()else{return Ok(());};let Some(id)=e.selected_mechanism.clone()else{return Ok(());};
     let Some(index)=e.attempts.iter().rposition(|r|r["mechanism"]==id&&r["scope"]==json!(e.active_scope)&&r["actualSourceCandidateProduced"]==true&&r["actualLocalOutcomeRecorded"]!=true)else{return Ok(());};
     let text=s.responses.iter().filter_map(|r|r["text"].as_str()).collect::<Vec<_>>().join("\n");
-    let attributed=!proof&&(independently_projected_research_answer(s)?||dialogue::verified_current_source_report_evidence(s,&text));
+    let common_scopes=current_common_scopes(s);
+    let factorized_scopes=if s.answers["actualFactorizedJointAnswer"].is_object(){factorized_qualified_components(s).unwrap_or_default()}else{vec![]};
+    // Partial output has expected value when an independent exact proof
+    // binds at least one original scope and its current delivered text.
+    // Generic candidate records do not become positive observations.
+    let attributed=!proof&&(!common_scopes.is_empty()||(!factorized_scopes.is_empty()&&!text.trim().is_empty()&&verified_semantic_plan_delivery(s,&text))||
+        independently_projected_research_answer(s)?||dialogue::verified_current_source_report_evidence(s,&text));
     let delivered=proof&&!text.trim().is_empty()&&verified_semantic_plan_delivery(s,&text);
     let row=&mut s.executive.as_mut().unwrap().attempts[index];let features=row["actualSourceAgendaFeatures"].clone();row["actualLocalOutcomeRecorded"]=json!(true);row["actualLocalObligationComplete"]=json!(proof);row["actualLocalAttributedEvidenceDelivered"]=json!(attributed);row["actualCurrentLocalProofSurfaceComplete"]=json!(delivered);
     super::source_agenda::record_goal_outcome(s,&id,&features,proof,attributed,delivered);Ok(())
@@ -1418,7 +1433,7 @@ fn consider_source_alternative(s:&mut Interaction,grant:&Value,candidate_proof:b
     let read_alternative=actual_read_objective(s)&&s.plan.is_null()&&s.capability_plans.is_null()&&
         s.executive.as_ref().is_some_and(|e|e.selected_mechanism.is_some()||e.common_parse_finished||ledger(&s.answers).is_some());
     if !matches!(s.phase.as_str(),"done"|"blocked")||(!read_alternative&&ledger(&s.answers).is_none())||!super::source_agenda::remaining(s){return Ok(false);}
-    if matches!(s.blocker["kind"].as_str(),Some("resource"|"memory"|"renewable-work-grant"|"interrupted")){return Ok(false);}
+    if super::source_agenda::physical_blocker(&s.blocker){return Ok(false);}
     let a=s.executive.as_ref().and_then(|e|e.active_scope).map_or(0,|scope|scope[0]);
     let factorized_scopes=if s.answers["actualFactorizedJointAnswer"].is_object(){factorized_qualified_components(s).unwrap_or_default()}else{vec![]};let original_scopes=current_common_scopes(s);
     let e=s.executive.as_mut().unwrap();

@@ -228,8 +228,14 @@ fn deferral_pin(s:&Interaction,id:&str)->Result<String,String>{
     digest("control.source-agenda-deferred-input",&json!([id,s.source,s.source_text_origin_offset,
         asterion_store::persistence::hash(s.text.as_bytes()),s.knowledge.revision,roots,s.meaning,cursor_pin(s,id)?]))
 }
-fn physical_blocker(v:&Value)->bool{
-    matches!(v["kind"].as_str(),Some("memory"|"memory-grant"|"resource"|"renewable-work-grant"|"primitive-grant"))
+pub(super) fn physical_blocker(v:&Value)->bool{
+    // One interpretation of actual computation refusal across producer,
+    // local proof and whole-objective feedback. A resource/interrupt
+    // envelope is not a negative competence observation.
+    matches!(v["kind"].as_str(),Some("memory"|"memory-grant"|"resource"|"renewable-work-grant"|"primitive-grant"|
+        "formal-primitive-admission"|"native-realization-resource"|"native-verification-resource"|
+        "native-lexical-preparation-resource"|"cancelled"|"interrupted"))||
+        v["actualSourceMechanismPhysicalRefusal"]==true
 }
 fn blocked_for_grant(record:&Value,current:&str,work:u64,memory:u64)->bool{
     if record["schema"]!="asterion.control.source-agenda-physical-deferral/1"||record["exactDeferredInput"]!=current{return false;}
