@@ -86,17 +86,34 @@ fn replay(s:&Interaction)->Option<(Value,String,bool)>{
  // one punctuation segment. A dependency answer cannot certify that
  // unrelated predicate. Reuse the original structural scope, plus exact
  // current lexical role proposals, to distinguish the supported requests.
- let norm=|raw:&str|{let v=raw.to_lowercase();match v.as_str(){"sent"=>"send".into(),"sending"=>"send".into(),_ if v.ends_with('s')&&!v.ends_with("ss")&&v.len()>3=>v.trim_end_matches('s').to_owned(),_=>v}};
  let required=control_language_structure::discourse::requested_content_clauses(contract);
- let scope_coverage=required.iter().filter(|r|r["negativeDirectiveSignal"]!=true).all(|r|{
-  let Some([a,z])=serde_json::from_value::<[usize;2]>(r["predicateSpan"].clone()).ok()else{return false};
-  let Some(raw)=s.text.get(a..z).filter(|v|Some(*v)==r["originalPredicate"].as_str())else{return false};
-  let mut forms=BTreeSet::from([norm(raw)]);for l in b["lexical"]["actualNativeSourceLexicalProposals"].as_array().into_iter().flatten().filter(|l|l["actualOriginalTerm"].as_str().is_some_and(|t|t.eq_ignore_ascii_case(raw))){forms.extend(l["actualSourceInterlingualCandidateForms"].as_array().into_iter().flatten().filter_map(Value::as_str).map(norm));}
-  answers.iter().any(|row|{let Some([lo,hi])=serde_json::from_value::<[usize;2]>(row["actualOriginalQueryScope"].clone()).ok()else{return false};lo<=a&&z<=hi&&(forms.contains(&norm(row["actualOriginalDependencyGate"]["action"].as_str().unwrap_or("")))||forms.iter().any(|v|matches!(v.as_str(),"happen"|"happened"|"occur"|"occurred"|"complete"|"completed"|"finish"|"finished"|"remain"|"remaining"|"left")))})
- });
+ let scope_proofs=covered_request_rows(s,contract,&b["lexical"],answers);
+ let scope_coverage=required.iter().filter(|r|r["negativeDirectiveSignal"]!=true).all(|r|scope_proofs.iter().any(|(source,_)|source==r));
  let clear_relations=answers.iter().all(|row|row["actualMissingActivityPrerequisiteIds"].as_array().is_some_and(Vec::is_empty)&&row["actualUnresolvedLifecycleConflicts"].as_array().is_some_and(Vec::is_empty));
  let complete=question_coverage&&scope_coverage&&clear_relations;
  Some((proof,surface,complete))
+}
+/// Reconstruct the exact source predicate-to-answer binding, not merely
+/// an enclosing question or a local completion flag. The gate and activity
+/// readings distinguish the two obligations inside a compound question.
+fn covered_request_rows(s:&Interaction,contract:&Value,lexical:&Value,answers:&[Value])->Vec<(Value,Value)>{
+ let norm=|raw:&str|{let v=raw.to_lowercase();match v.as_str(){"sent"=>"send".into(),"sending"=>"send".into(),_ if v.ends_with('s')&&!v.ends_with("ss")&&v.len()>3=>v.trim_end_matches('s').to_owned(),_=>v}};
+ control_language_structure::discourse::requested_content_clauses(contract).into_iter().filter(|r|r["negativeDirectiveSignal"]!=true).filter_map(|r|{
+  let [a,z]=serde_json::from_value::<[usize;2]>(r["predicateSpan"].clone()).ok()?;
+  let raw=s.text.get(a..z).filter(|v|Some(*v)==r["originalPredicate"].as_str())?;
+  let mut forms=BTreeSet::from([norm(raw)]);for l in lexical["actualNativeSourceLexicalProposals"].as_array().into_iter().flatten().filter(|l|l["actualOriginalTerm"].as_str().is_some_and(|t|t.eq_ignore_ascii_case(raw))){forms.extend(l["actualSourceInterlingualCandidateForms"].as_array().into_iter().flatten().filter_map(Value::as_str).map(norm));}
+  let row=answers.iter().find(|row|{let Ok([lo,hi])=serde_json::from_value::<[usize;2]>(row["actualOriginalQueryScope"].clone())else{return false;};lo<=a&&z<=hi&&(forms.contains(&norm(row["actualOriginalDependencyGate"]["action"].as_str().unwrap_or("")))||forms.iter().any(|v|matches!(v.as_str(),"happen"|"happened"|"occur"|"occurred"|"complete"|"completed"|"finish"|"finished"|"remain"|"remaining"|"left")))})?;
+  Some((r.clone(),row.clone()))
+ }).collect()
+}
+/// Scope receipts may be used only after exact replay and response
+/// revalidation. Individual structural obligations retain their source
+/// rows and their actual dependency answer; other questions stay unresolved.
+pub(super) fn verified_request_rows(s:&Interaction)->Vec<(Value,Value)>{
+ if !validated(s,true){return vec![]}
+ let Some(contract)=source_requested_operation::cached_current_contract(s)else{return vec![]};
+ let Some(answers)=s.answers["actualNativeSourceActivityLifecycleProof"]["actualSourceScopedActivityAnswers"].as_array()else{return vec![]};
+ covered_request_rows(s,contract,&s.discourse[CURRENT]["body"]["lexical"],answers)
 }
 pub(super) fn available(s:&Interaction)->bool{replay(s).is_some()}
 pub(super) fn answer(s:&mut Interaction,_grant:&Value,c:&AtomicBool)->Result<bool,String>{

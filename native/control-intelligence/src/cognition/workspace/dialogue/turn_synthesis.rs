@@ -336,17 +336,28 @@ pub(super) fn finalize(s:&mut Interaction,grant:&Value,budget:u64,cancel:&Atomic
  for r in &s.responses{if let Some(t)=r["text"].as_str().filter(|v|!v.is_empty()){if !text.contains(&t.to_owned()){text.push(t.to_owned());moves.push(json!({"operator":"existing-native-response","text":t,"basis":r["basis"],"actualResponseReceiptDigest":digest("control.source-turn-response",r).ok(),"verifiedByOriginalRouteNotReclassified":true}));}}}
  let remaining=budget.saturating_sub(s.total_work.saturating_sub(start_work));
  if remaining>=64&&!cancel.load(Ordering::Acquire){
-  let mut optional_grant=grant.clone();optional_grant["work"]=json!(remaining);
+  let mut optional_grant=grant.clone();optional_grant["work"]=json!(remaining);let mut direct_lexical_read=false;
   if s.answers["status"]=="unknown"&&s.answers["closureComplete"]==true&&s.meaning["act"]=="query"&&matches!(s.language.as_str(),"en"|"auto"|"fr"|"de"|"ja"){
    if let Some((t,evidence))=scoped_conceptual_fallback(s,&optional_grant,cancel)?{
     let lead=match s.language.as_str(){"fr"=>"La recherche relationnelle n’a pas établi la réponse. Les sources lexicales éclairent cependant le sens du concept :","de"=>"Die relationale Suche hat keine Antwort belegt. Die Originalwortquellen geben aber Aufschluss über den Begriff:","ja"=>"関係の検索では答えを確定できませんでしたが、語彙の原資料は概念の意味を示しています：",_=>"The relational query did not establish an answer. The original lexical source provides a conceptual reading instead:"};
-    let contextual=format!("{lead}\n{t}");s.responses.push(json!({"text":contextual,"basis":"source-conceptual-fallback"}));moves.push(json!({"operator":"lexical-meaning-as-distinct-evidence","text":contextual,"originalQueryRemainsUnknown":true,"lexicalSourceReceipt":evidence}));s.answers["conceptualFallback"]=evidence;
+    // A fully covered source-qualified conceptual operator is a distinct
+    // interpretation of the original request, not a missing fact about
+    // the two terms. Retain the failed relational reading as counterevidence
+    // but do not describe it to the owner as a premise they need to supply.
+    let exact_nominal=evidence["originalSource"]==s.source&&evidence["originalUtterance"]==s.text&&evidence["sourceIntent"]["completeSourceCoverage"]==true&&evidence["sourceIntent"]["actualSourceLexicalNominalOperator"].is_object()&&evidence["actualOriginalAllRequestedTermsAddressed"]==true&&evidence["actualUnresolvedOriginalConceptualObligations"].as_array().is_some_and(Vec::is_empty)&&evidence["externalEffectsAuthorized"]==false&&evidence["actualResponseTextSha256"]==asterion_store::persistence::hash(t.as_bytes());
+    let only_unknown=s.responses.iter().all(|r|r["verifiedEpistemicStatus"]=="unknown"&&r["state"]=="unresolved");
+    direct_lexical_read=exact_nominal&&only_unknown;
+    let contextual=if direct_lexical_read{
+      s.answers["actualPriorUnestablishedRelationalResponse"]=json!({"actualOriginalSource":s.source,"actualOriginalFailedRelationalResponses":s.responses,"actualAlternativeLexicalReadNotAProvedRelationalAssertion":true});
+      s.responses.clear();text.clear();moves.retain(|m|m["operator"]!="existing-native-response");t
+    }else{format!("{lead}\n{t}")};
+    s.responses.push(json!({"text":contextual,"basis":"source-conceptual-fallback"}));moves.push(json!({"operator":"lexical-meaning-as-distinct-evidence","text":contextual,"originalQueryRemainsUnknown":true,"actualExactNominalConceptualAlternativeDeliveredDirectly":direct_lexical_read,"lexicalSourceReceipt":evidence}));s.answers["conceptualFallback"]=evidence;
    }
   }
   optional_grant["work"]=json!(budget.saturating_sub(s.total_work.saturating_sub(start_work)));
   if let Some(p)=partial(s,&optional_grant,cancel)?{if let Some(t)=p["text"].as_str(){text.push(t.into());s.responses.push(json!({"text":t,"basis":"source-partial-turn-clarification"}));}moves.push(p);}
-  if let Some(p)=partial_query_reasoning(s,&optional_grant,cancel)?{if let Some(t)=p["text"].as_str(){text.push(t.into());s.responses.push(json!({"text":t,"basis":"source-partial-inference-explanation"}));}moves.push(p);}
-  if let Some(p)=unknown_move(s,&optional_grant,cancel)?{if let Some(t)=p["text"].as_str(){if !text.iter().any(|r|r.contains(t)){text.push(t.into());s.responses.push(json!({"text":t,"basis":"native-typed-next-inquiry"}));}}moves.push(p);}
+  if !direct_lexical_read{if let Some(p)=partial_query_reasoning(s,&optional_grant,cancel)?{if let Some(t)=p["text"].as_str(){text.push(t.into());s.responses.push(json!({"text":t,"basis":"source-partial-inference-explanation"}));}moves.push(p);}}
+  if !direct_lexical_read{if let Some(p)=unknown_move(s,&optional_grant,cancel)?{if let Some(t)=p["text"].as_str(){if !text.iter().any(|r|r.contains(t)){text.push(t.into());s.responses.push(json!({"text":t,"basis":"native-typed-next-inquiry"}));}}moves.push(p);}}
  }
  if moves.is_empty()&&s.responses.is_empty()&&s.phase=="blocked"{
   let text=match s.language.as_str(){"fr"=>"Je n’ai pas encore établi un sens fiable pour cette demande. Quel résultat souhaitez-vous obtenir ?","de"=>"Ich habe die Bedeutung dieser Anfrage noch nicht zuverlässig erfasst. Welches Ergebnis wünschen Sie?","ja"=>"この依頼の意味をまだ確実に理解できていません。どのような結果を求めていますか？",_=>"I haven't established a reliable meaning for this request yet. What outcome did you want?"};

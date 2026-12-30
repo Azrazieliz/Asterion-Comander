@@ -241,7 +241,10 @@ fn directed_structure(roles:&[String],edges:&[Edge],cycles:&[Cycle])->Value{
 pub(super) fn analyze(scene:&Scene,joint:&Value,objective:&str,grant:&Value,c:&AtomicBool)->Result<Topology,String>{
     let mut work=grant["work"].as_u64().unwrap_or(10000)/6;let memory=grant["memoryBytes"].as_u64().unwrap_or(64<<20)/12;
     let mut graphs=BTreeMap::<Key,Vec<Edge>>::new();let mut unresolved_connections=BTreeMap::<(String,Scope),usize>::new();let mut original=BTreeMap::<(String,Scope),Vec<Edge>>::new();let mut deferred=0usize;let mut consumed=0u64;let mut admission_complete=true;
-    for r in scene.relations.values(){stop(c)?;if r.relation!=RelationKind::SourceConnection{continue;}if work==0{admission_complete=false;break;}work-=1;
+    for r in scene.relations.values(){stop(c)?;if r.relation!=RelationKind::SourceConnection{continue;}
+        // Connector-to-terminal incidence is evidence for a role-to-role
+        // edge, not an additional unresolved traversal in that network.
+        if matches!(r.source_relation.as_str(),"source-conditional-first-connector-terminal"|"source-conditional-second-connector-terminal"){continue;}if work==0{admission_complete=false;break;}work-=1;
         if let Some((key,e))=edge_from_relation(scene,r){let charge=crate::cognition::engineering::resident_bytes(&json!(e))?.saturating_mul(2);if consumed.saturating_add(charge)>memory/2 {admission_complete=false;break;}consumed+=charge;graphs.entry(key).or_default().push(e);}else if let Some(o)=scene.occurrences.get(&r.from){*unresolved_connections.entry((o.source_root.clone(),o.scope.clone())).or_default()+=1;}
     }
     if !admission_complete{deferred=deferred.saturating_add(graphs.len().max(1));graphs.clear();consumed=0;}

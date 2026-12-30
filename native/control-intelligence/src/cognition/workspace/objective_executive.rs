@@ -1315,7 +1315,23 @@ pub(super) fn outcome(s:&mut Interaction,answer:&str,processing:&str)->Result<Va
     let surface_available=!answer.trim().is_empty()&&s.phase=="done"&&!s.meaning.is_null()&&a.as_object().is_some_and(|v|!v.is_empty());
     let useful=!answer.trim().is_empty()&&(proof||combined||source_evidence)&&s.phase!="deleted";
     {let e=s.executive.as_mut().unwrap();let offset=e.active_scope.map_or(0,|scope|scope[0]);let _=apply_ledger(e,&s.answers,offset)?;apply_compound(e,&s.answers)?;apply_factorized_scopes(e,&s.meaning,&factorized_scopes)?;apply_common_scopes(e,&original_scopes)?;if let Some(certificate)=&pragmatic_certificate{apply_pragmatic_scopes(e,certificate)?;}}
+    // A replayed lifecycle proof can answer distinct predicates in one
+    // sentence. Bind each exact structural obligation to its actual source
+    // answer row and the delivered surface, rather than counting a single
+    // response as only one (or every) objective.
+    let lifecycle_rows=if delivered{super::source_activity_lifecycle_context::verified_request_rows(s)}else{vec![]};
     let e=s.executive.as_mut().unwrap();
+    if e.active_scope.is_none(){
+      for (source,row) in lifecycle_rows{
+        let Some(span)=row_bounds(&e.original_text,&source)else{continue;};
+        let pin=digest("control.exact-delivered-activity-request-scope",&json!([e.original_source,e.original_text_sha256,source,row,sha(answer)]))?;
+        for o in e.obligations.iter_mut().filter(|o|o.required&&o.kind=="requested-outcome"&&o.state!="conflicting"&&o.original_span==span&&o.meaning["predicateSpan"]==source["predicateSpan"]){
+          let mut actual=o.meaning.clone();if let Some(obj)=actual.as_object_mut(){obj.remove("independentStructuralReadings");}
+          if actual!=source{continue;}
+          o.state="fulfilled".into();if !o.evidence_digests.contains(&pin){o.evidence_digests.push(pin.clone());}
+        }
+      }
+    }
     let required=e.obligations.iter().filter(|o|o.required).count();
     // A proven single complete original operation retains its exact native
     // witness. It is not generalized to multiple source requests.

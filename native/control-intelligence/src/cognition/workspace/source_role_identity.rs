@@ -9,8 +9,20 @@ fn structured_label(kind:&str,attrs:&[Value])->bool{
 }
 fn prose(kind:&str,attrs:&[Value])->bool{kind.contains("prose-span")||kind.contains("prose-property-value")||kind.contains("document-text-block")||attrs.iter().any(|a|a["actualSelectedProseSourceNotVisualGeometry"]==true)&&!kind.contains("role-mention")}
 fn model_role(authority:&str)->bool{authority.contains("class-hypothesis")||authority.contains("crop-conditional-phrase")||authority.contains("conditional-phrase-hypothesis")||authority.contains("enrolled-class")||authority.contains("owner-attributed")||authority.contains("qualified-structural-association")||authority.contains("learned-original-source-role")}
+/// A label printed inside an observed closed document frame is an exact
+/// source role name, not a document-prose proposition or physical identity.
+fn document_frame_label(attrs:&[Value],text:&str)->bool{
+ attrs.iter().any(|a|{
+  let n=&a["actualOriginalFramedNodeWitness"];let Some(frame)=n["originalPixelBounds"].as_array().filter(|v|v.len()==4)else{return false;};let bounds=frame.iter().filter_map(Value::as_f64).collect::<Vec<_>>();if bounds.len()!=4||bounds.iter().any(|v|!v.is_finite())||bounds[0]>=bounds[2]||bounds[1]>=bounds[3]||n["nodeId"].as_u64().is_none(){return false;}
+  let Some(labels)=n["sourceTextLayerLabels"].as_array().filter(|v|!v.is_empty())else{return false;};let mut forms=Vec::new();
+  for l in labels{let Some(label)=l["exactText"].as_str()else{return false;};let Some(b)=l["originalPixelBounds"].as_array().filter(|v|v.len()==4)else{return false;};let v=b.iter().filter_map(Value::as_f64).collect::<Vec<_>>();
+   if v.len()!=4||v.iter().any(|x|!x.is_finite())||v[0]<bounds[0]||v[1]<bounds[1]||v[2]>bounds[2]||v[3]>bounds[3]||v[0]>=v[2]||v[1]>=v[3]||l["originalTextLineIndex"].as_u64().is_none(){return false;}forms.push(label);
+  }forms.join(" ")==text
+ })
+}
 fn can_name(kind:&str,attrs:&[Value],text:&str,authority:&str)->bool{
  if !name_extent(text)||authority.contains("user")||authority.contains("objective")||authority.contains("prior-memory"){return false;}if prose(kind,attrs)&&!structured_label(kind,attrs){return false;}if kind.contains("prose-property-value"){return false;}
+ if kind=="actual-original-document-framed-region-and-text"&&authority=="attributed-original-document-text"{return document_frame_label(attrs,text);}
  if authority=="conditional-native-independent-structural-glyph-role-reference"{return attrs.iter().any(|a|a["actualConditionalSourceRoleReferenceNotPhysicalClass"]==true&&a["actualNativeIndependentStructuralGlyphRoleEvidence"]["actualConditionalOriginalPixelRoleText"]==text);}
  if model_role(authority){return !prose(kind,attrs);}
  if authority.contains("serialized-source-text")||authority.contains("document-text")||authority.contains("ocr-hypothesis")||authority.contains("glyph"){let actual_structured=structured_label(kind,attrs);if actual_structured{return true;}if kind.contains("pixel-diagram-label")||kind.contains("original-pixel-glyph-region"){return true;}return false;}

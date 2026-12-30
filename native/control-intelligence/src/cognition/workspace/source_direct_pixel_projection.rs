@@ -29,7 +29,43 @@ pub(super) fn append_graph(g:&mut Graph,root:&str,fact:&str,v:&Value){let Some(p
 /// graph, discourse and role-significance inference. A conditional arrow
 /// interpretation remains distinct from independent observed connectivity;
 /// neither authorizes physical semantics, causation or a fabricated edge.
+/// A document-page raster and its exact text geometry are one original
+/// observation. Validate the same measured path as the pixel-only observer,
+/// but retain the PDF page, text-layer identity and finite boundary incidence.
+/// Connector-terminal incidence is not a connection between framed roles.
+pub(super) fn original_document_connector_direction(relation:&Value,first:&Value,second:&Value)->Option<bool>{
+ if relation["relation"]!="sourceConnection"||first["scope"]!=second["scope"]||first["sourceRoot"]!=second["sourceRoot"]||first["id"]!=relation["from"]||second["id"]!=relation["to"]||first["observationKind"]!="actual-original-document-framed-region-and-text"||second["observationKind"]!="actual-original-document-framed-region-and-text"{return None;}
+ let raster=first["scope"]["pin"].as_str().filter(|v|pin(v))?;let root=first["sourceRoot"].as_str()?;
+ let finite_pair=|p:&Value|p.as_array().is_some_and(|a|a.len()==2&&a.iter().all(|n|n.as_f64().is_some_and(f64::is_finite)));
+ let first_attributes=first["sourceAttributes"].as_array()?;let second_attributes=second["sourceAttributes"].as_array()?;
+ for w in relation["sourceAttributes"].as_array().into_iter().flatten(){
+  let Some(doc)=w["actualOriginalDocumentSha256"].as_str().filter(|v|pin(v))else{continue};let Some(page)=w["actualOriginalPageOrdinal"].as_u64()else{continue};let Some(text)=w["actualOriginalTextGeometrySha256"].as_str().filter(|v|pin(v))else{continue};
+  if w["actualOriginalPageRasterSha256"]!=raster||first["scope"]["coordinates"]!=format!("original-document:{doc}:page:{page}:text:{text}:raster:{raster}"){continue;}
+  let Some(fact)=w["actualOriginalSourceFactId"].as_str()else{continue};
+  let shares=|v:&Value|v["sourceFacts"].as_array().is_some_and(|a|a.iter().any(|r|r["sourceRoot"]==root&&r["sourceFactId"]==fact&&r["sourceFactDigest"].as_str().is_some_and(pin)));
+  if !shares(first)||!shares(second)||!shares(relation){continue;}
+  let matching=|a:&Value|a["actualOriginalDocumentSha256"]==doc&&a["actualOriginalPageOrdinal"]==page&&a["actualOriginalPageRasterSha256"]==raster&&a["actualOriginalTextGeometrySha256"]==text&&a["actualOriginalSourceFactId"]==fact;
+  let Some(a)=first_attributes.iter().filter(|a|matching(a)).map(|a|&a["actualOriginalFramedNodeWitness"]).find(|n|n["nodeId"].as_u64().is_some())else{continue};
+  let Some(b)=second_attributes.iter().filter(|a|matching(a)).map(|a|&a["actualOriginalFramedNodeWitness"]).find(|n|n["nodeId"].as_u64().is_some())else{continue};
+  let (x,y)=(a["nodeId"].as_u64()?,b["nodeId"].as_u64()?);if x==y||first["sourceNode"]!=format!("{root}:native-doc:{page}:diagram-node:{x}")||second["sourceNode"]!=format!("{root}:native-doc:{page}:diagram-node:{y}"){continue;}
+  let e=&w["actualOriginalMeasuredSourceConnector"];if e["semanticDependencyOrCausalityEstablished"]!=false||e["directionConditionalOnObservedArrowShape"]!=true{continue;}
+  let Some(ids)=e["candidateNodeIds"].as_array().filter(|v|v.len()==2)else{continue};let (Some(i),Some(j))=(ids[0].as_u64(),ids[1].as_u64())else{continue};if i==j||BTreeSet::from([i,j])!=BTreeSet::from([x,y]){continue;}
+  let path=&e["actualGlobalSourcePathAssignmentWitness"];if path["actualSourcePathGeometryQualified"]!=true||path["actualSourcePathNotNewlyPainted"]!=true||path["actualOriginalStrokePathWitnesses"]!=e["originalStrokeWitnesses"]{continue;}
+  let Some(strokes)=e["originalStrokeWitnesses"].as_array().filter(|v|!v.is_empty())else{continue};
+  if !strokes.iter().all(|r|r["strokeId"].as_u64().is_some()&&r["pixelEndpoints"].as_array().is_some_and(|v|v.len()==2&&v.iter().all(finite_pair))&&r["sourceStrokeThickness"].as_u64().is_some_and(|n|n>0)){continue;}
+  let Some(endpoints)=path["actualSourceEndpointAssignmentWitnesses"].as_array().filter(|v|v.len()==2)else{continue};
+  let bounds=|role:u64|if role==x{&a["originalPixelBounds"]}else{&b["originalPixelBounds"]};
+  if !endpoints.iter().zip([i,j]).all(|(p,role)|p["actualIndependentGeometryQualification"]==true&&p["actualOriginalBoundaryIncidenceNotInvented"]==true&&p["actualSourceBoundaryBounds"]==*bounds(role)&&finite_pair(&p["actualOriginalFiniteShaftEntryIntersection"])&&p["actualOriginalBoundaryApproachPixelWitnesses"].as_array().is_some_and(|v|!v.is_empty())&&strokes.iter().any(|r|r["strokeId"]==p["actualOriginalTerminalStrokeId"])){continue;}
+  if !path["actualOriginalPathContinuationWitnesses"].as_array().is_some_and(|v|v.len()+1==strokes.len()&&v.iter().all(|p|p["actualIndependentGapQualification"]==true&&p["occludedOrUnmeasuredGapNotReconstructed"]==false)){continue;}
+  let shape=|i:usize|{let h=&e[if i==0{"terminal0ArrowShapeWitness"}else{"terminal1ArrowShapeWitness"}];h["conditionalUniqueMeasuredTerminalArrowShape"]==true&&h["physicalOrSemanticDirectionEstablished"]==false&&h["negativeWingObservedPixels"].as_array().is_some_and(|a|!a.is_empty())&&h["positiveWingObservedPixels"].as_array().is_some_and(|a|!a.is_empty())};
+  let direction=e["actualConditionalTerminalDirection"].as_str()?;
+  if relation["sourceRelation"]=="source-conditional-directed-connection"&&e["candidateFrom"]==x&&e["candidateTo"]==y{
+   if direction=="toward-first-terminal-shape-evidence"&&i==y&&shape(0)||direction=="toward-second-terminal-shape-evidence"&&j==y&&shape(1)||direction=="bidirectional-shape-evidence"&&shape(0)&&shape(1){return Some(true);}
+  }else if relation["sourceRelation"]=="source-conditional-undirected-connection"&&e["candidateFrom"].is_null()&&e["candidateTo"].is_null(){return Some(false);}
+ }None
+}
 pub(super) fn original_connector_direction(relation:&Value,first:&Value,second:&Value)->Option<bool>{
+ if let Some(result)=original_document_connector_direction(relation,first,second){return Some(result);}
  if relation["relation"]!="sourceConnection"||first["scope"]!=second["scope"]||first["sourceRoot"]!=second["sourceRoot"]||first["id"]!=relation["from"]||second["id"]!=relation["to"]{return None;}
  let pin=first["scope"]["pin"].as_str().filter(|v|pin(v))?;
  let frame_id=|o:&Value|o["sourceAttributes"].as_array().into_iter().flatten().find_map(|a|{
