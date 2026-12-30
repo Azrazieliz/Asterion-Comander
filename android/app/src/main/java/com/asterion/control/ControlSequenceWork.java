@@ -306,30 +306,54 @@ final class ControlSequenceWork {
         if(limit<=0)return new OriginalRoleContext("",pins);
         java.util.Set<String> live=new java.util.HashSet<>(),seen=new java.util.HashSet<>();for(int i=0;i<dependencies.length();i++)live.add(dependencies.getString(i));
         java.util.List<JSONObject> latest=new java.util.ArrayList<>();String boundary="\n[omitted-intervening-conversation-context]\n",marker="\n[owner-language]\n";
+        // Index the exact already-admitted owner-source pins once. Previously
+        // every retained turn rescanned the entire canonical source graph.
+        java.util.Map<String,String> exactPins=new java.util.HashMap<>();
+        for(java.util.Iterator<String> it=sourcePins.keys();it.hasNext();){String id=it.next();JSONObject pin=sourcePins.optJSONObject(id);JSONArray span=pin==null?null:pin.optJSONArray("originalByteSpan");
+            if(pin==null||span==null||!"owner-utterance".equals(pin.optString("modality"))||!live.contains(pin.optString("root")))continue;
+            String key=pin.optString("root")+":"+span+":"+pin.optString("sha256");exactPins.merge(key,id,(left,right)->left.compareTo(right)<=0?left:right);}
+        // Prefer earlier original sources belonging to the currently
+        // selected native intents, not arbitrary lexical or recency guesses.
+        // This is a separate conditional numerical input; the current-only
+        // interpretation continues to compete and no recalled meaning is
+        // accepted as true on account of this prefix.
+        java.util.Set<String> activeSources=new java.util.HashSet<>();
+        JSONObject intents=discourse.optJSONObject("sourceSharedIntentContext");JSONArray active=intents==null?null:intents.optJSONArray("currentIntentIdentities"),nodes=intents==null?null:intents.optJSONArray("nodes");
+        java.util.Set<String> activeIds=new java.util.HashSet<>();for(int i=0;active!=null&&i<active.length();i++)activeIds.add(active.optString(i));
+        for(int i=0;nodes!=null&&i<nodes.length();i++){JSONObject node=nodes.optJSONObject(i);if(node!=null&&activeIds.contains(node.optString("identity"))&&live.contains(node.optString("originalSource")))activeSources.add(node.optString("originalSource"));}
         int used=marker.getBytes(StandardCharsets.UTF_8).length;
-        for(int i=0;i<rows.length();i++){
+        for(int pass=0;pass<3;pass++)for(int i=0;i<rows.length();i++){
             JSONObject row=rows.optJSONObject(i);if(row==null||!"asterion.control.source-conversation-intent-graph/1".equals(row.optString("schema")))continue;
             String root=row.optString("originalSource",""),text=row.optString("originalText",""),receipt=row.optString("digest","");
+            if(pass==1&&!activeSources.contains(root)||pass==0&&!latest.isEmpty())continue;
             if(!live.contains(root)||!root.matches("(?:utterance|transient):[a-fA-F0-9]{64}")||receipt.isEmpty()||text.isEmpty())continue;
             JSONArray span=row.optJSONArray("originalUtteranceByteSpan");byte[] bytes=text.getBytes(StandardCharsets.UTF_8);
-            if(span==null||span.length()!=2||span.optLong(0,-1)<0||span.optLong(1,-1)-span.optLong(0,-1)!=bytes.length||!seen.add(root+":"+span.toString()))continue;
-            boolean exact=false;String pinId="",textSha=hash(text);for(java.util.Iterator<String> it=sourcePins.keys();it.hasNext();){String id=it.next();JSONObject pin=sourcePins.optJSONObject(id);JSONArray sourceSpan=pin==null?null:pin.optJSONArray("originalByteSpan");if(pin!=null&&"owner-utterance".equals(pin.optString("modality"))&&root.equals(pin.optString("root"))&&textSha.equals(pin.optString("sha256"))&&sourceSpan!=null&&sourceSpan.toString().equals(span.toString())){exact=true;pinId=id;break;}}
-            if(!exact)continue;
+            if(span==null||span.length()!=2||span.optLong(0,-1)<0||span.optLong(1,-1)-span.optLong(0,-1)!=bytes.length||seen.contains(root+":"+span))continue;
+            String textSha=hash(text),pinId=exactPins.get(root+":"+span+":"+textSha);if(pinId==null)continue;
             String line="\n[user]\n"+text+"\n";int cost=line.getBytes(StandardCharsets.UTF_8).length+boundary.getBytes(StandardCharsets.UTF_8).length;
-            if(cost>limit-used)continue;used+=cost;
-            latest.add(new JSONObject().put("sourceRoot",root).put("originalSourceSpan",span).put("originalText",text).put("originalTextSha256",textSha).put("originalTurnReceiptDigest",receipt).put("actualCanonicalSourcePinIdentity",pinId));
+            if(cost>limit-used)continue;used+=cost;seen.add(root+":"+span);
+            latest.add(new JSONObject().put("sourceRoot",root).put("originalSourceSpan",span).put("originalText",text).put("originalTextSha256",textSha).put("originalTurnReceiptDigest",receipt).put("actualCanonicalSourcePinIdentity",pinId)
+                .put("actualOriginalContextAdmissionBasis",activeSources.contains(root)?"current-native-intent-source":"recent-exact-owner-source").put("actualOriginalTurnOrdinal",i));
         }
         if(latest.isEmpty())return new OriginalRoleContext("",pins);
-        java.util.Collections.reverse(latest);StringBuilder out=new StringBuilder();for(JSONObject row:latest){pins.put(row);out.append("\n[user]\n").append(row.getString("originalText")).append("\n").append(boundary);}out.append(marker);
+        latest.sort((left,right)->Integer.compare(right.optInt("actualOriginalTurnOrdinal"),left.optInt("actualOriginalTurnOrdinal")));
+        StringBuilder out=new StringBuilder();for(JSONObject row:latest){pins.put(row);out.append("\n[user]\n").append(row.getString("originalText")).append("\n").append(boundary);}out.append(marker);
         return new OriginalRoleContext(out.toString(),pins);
     }
     static JSONObject inferReviewedRoleContext(Context app,ControlCognitiveStore store,JSONObject candidate,String text,JSONObject context,ControlNativeCognition.Kernel kernel)throws Exception{
         JSONObject request=candidate.getJSONObject("request");verifySources(app,store,request);long memory=physicalModelBudget(app,true);String packed=candidate.getString("checkpointPacked");
         if(memory<=0||packed.length()>(managedModelBudget()/4)||packed.length()>memory/4)return null;
-        JSONObject cfg=candidate.getJSONObject("configuration");OriginalRoleContext originalContext=originalRoleContext(context,request);long work=adaptiveQuantum(cfg,false);if(!originalContext.prefix().isEmpty())work=work>Long.MAX_VALUE/2?Long.MAX_VALUE:work*2;
+        JSONObject cfg=candidate.getJSONObject("configuration");OriginalRoleContext originalContext=originalRoleContext(context,request);long work=adaptiveQuantum(cfg,false);
+        long d=cfg.getLong("width"),depth=cfg.getLong("depth"),sourceBytes=text.getBytes(StandardCharsets.UTF_8).length;
+        long prefixBytes=originalContext.prefix().getBytes(StandardCharsets.UTF_8).length;
+        long recurrent=plusSat(timesSat(timesSat(4,depth),timesSat(d,d)),timesSat(timesSat(32,depth),d));
+        if(prefixBytes>0)work=plusSat(plusSat(work,work),timesSat(prefixBytes,recurrent));
+        // Reserve actual current original input work for both conditional
+        // branches instead of a fixed four-token quantum. The native
+        // implementation independently accounts the exact consumption.
+        long output=timesSat(plusSat(cfg.getLong("vocabulary"),cfg.optLong("structural_role_classes",0)),d);
+        work=plusSat(work,timesSat(timesSat(sourceBytes,plusSat(recurrent,output)),prefixBytes==0?1:2));
         if(candidate.getJSONObject("selectionRoleAssessment").optBoolean("actualLearnedObservedContextRoleRepresentation")||candidate.optJSONObject("actualReviewedObservedContextQualification")!=null){
-            long d=cfg.getLong("width"),depth=cfg.getLong("depth"),sourceBytes=text.getBytes(StandardCharsets.UTF_8).length;
-            long recurrent=plusSat(timesSat(timesSat(4,depth),timesSat(d,d)),timesSat(timesSat(32,depth),d));
             work=plusSat(work,timesSat(timesSat(sourceBytes,recurrent),originalContext.prefix().isEmpty()?3:6));
         }
         JSONObject q=new JSONObject().put("operation",PREFIX+"infer_structural_roles").put("requestId","reviewed-role-"+java.util.UUID.randomUUID()).put("checkpointPacked",packed).put("checkpointSha256",candidate.getString("checkpointSha256")).put("selectionRoleAssessment",candidate.getJSONObject("selectionRoleAssessment")).put("heldoutRoleAssessment",candidate.getJSONObject("heldoutRoleAssessment")).put("exactOwnerReviewedStructuralQualificationRevalidated",true).put("activationAuthorized",false).put("externalEffectsAuthorized",false).put("language","auto").put("text",text).put("prefix",originalContext.prefix()).put("actualOriginalContextSourcePins",originalContext.pins()).put("actualExactOwnerContextPrefixRevalidated",!originalContext.prefix().isEmpty()).put("grant",new JSONObject().put("memoryBytes",memory).put("work",work)).put("memory_bytes",memory);

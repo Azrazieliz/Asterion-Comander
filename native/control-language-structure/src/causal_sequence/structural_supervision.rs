@@ -309,11 +309,27 @@ pub(super) fn infer(q:&Value,m:&Checkpoint,mut work:u64,memory:u64,c:&AtomicBool
  // is information for the shared native grammar, never grounds to erase
  // one of the independently sourced competing interpretations.
  let modes=if contextual{vec![("current-original-only","",Vec::new()),("exact-context-conditioned",prefix,context_pins.clone())]}else if !prefix.is_empty(){vec![("caller-supplied-context",prefix,Vec::new())]}else{vec![("current-original-only","",Vec::new())]};
- for (branch,history,pins) in modes{
-  let before=work;match infer_branch(m,text,history,&target,&admitted,&sa,&sb,&isa,&isb,&mut work,memory,latent_qualified,observed_qualified,c){
+ let multiple=modes.len()>1;
+ // Reserve an independent computation for each actual context branch.
+ // With a shared mutable grant the current-only branch could previously
+ // consume ALL work, so the reviewed preceding-context representation
+ // would never reach ordinary interpretation. Cost shares follow source
+ // extent; unused work is transferred to the remaining actual branch.
+ let plain_weight=(text.len()as u64).saturating_add(target.len()as u64).max(1);
+ let full_weight=plain_weight.saturating_mul(2).saturating_add(prefix.len()as u64);
+ for (index,(branch,history,pins)) in modes.into_iter().enumerate(){
+  let allocated=if multiple&&index==0{
+   let proportion=((work as u128)*(plain_weight as u128)/(full_weight.max(1)as u128))as u64;
+   // Always retain a nonzero portion for both hypotheses where physically
+   // possible. This is a renewable work admission, not a context ceiling.
+   proportion.max(work/4).min(work.saturating_sub(work/4))
+  }else{work};
+  let mut branch_work=allocated;
+  match infer_branch(m,text,history,&target,&admitted,&sa,&sb,&isa,&isb,&mut branch_work,memory,latent_qualified,observed_qualified,c){
    Ok((mut found,latent_support,observed_support))=>{let branch_pin=hash(history.as_bytes());for row in &mut found{row["actualInferenceContextBranch"]=json!(branch);row["actualInferencePrefixSha256"]=json!(branch_pin);row["actualCurrentContextSpecificCompetenceNotIndependentlyEstablished"]=json!(true);}
-    branch_reports.push(json!({"branch":branch,"actualInferencePrefixSha256":branch_pin,"actualQualifiedRoleCount":found.len(),"actualOriginalContextSourcePins":pins,"actualFrozenLatentCurrentTextEvidence":latent_support.receipt(text,latent_qualified),"actualFrozenObservedContextCurrentTextEvidence":observed_support.receipt(text,observed_qualified),"actualObservedContextAssociationResourceDeferred":observed_support.deferred,"actualWork":before.saturating_sub(work),"complete":true}));rows.extend(found);},
-   Err(e)if e.starts_with("E_RESOURCE")&&!branch_reports.is_empty()=>{branch_reports.push(json!({"branch":branch,"complete":false,"actualResourceBoundary":e,"actualWork":before.saturating_sub(work)}));},
+    let consumed=allocated.saturating_sub(branch_work);work=work.saturating_sub(consumed);
+    branch_reports.push(json!({"branch":branch,"actualInferencePrefixSha256":branch_pin,"actualQualifiedRoleCount":found.len(),"actualOriginalContextSourcePins":pins,"actualFrozenLatentCurrentTextEvidence":latent_support.receipt(text,latent_qualified),"actualFrozenObservedContextCurrentTextEvidence":observed_support.receipt(text,observed_qualified),"actualObservedContextAssociationResourceDeferred":observed_support.deferred,"actualWork":consumed,"actualIndependentBranchWorkGrant":allocated,"complete":true}));rows.extend(found);},
+   Err(e)if e.starts_with("E_RESOURCE")=>{let consumed=allocated.saturating_sub(branch_work);work=work.saturating_sub(consumed);branch_reports.push(json!({"branch":branch,"complete":false,"actualResourceBoundary":e,"actualWork":consumed,"actualIndependentBranchWorkGrant":allocated,"actualInferencePrefixSha256":hash(history.as_bytes()),"actualOriginalContextSourcePins":pins}));},
    Err(e)=>return Err(e)
   }
  }
