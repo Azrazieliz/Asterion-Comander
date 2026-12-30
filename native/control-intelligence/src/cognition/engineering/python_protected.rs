@@ -282,8 +282,8 @@ impl Compiler<'_>{
   self.functions.insert(id.clone(),json!({"parameters":parameters,"body":body}));self.lifted+=1;
   Ok(json!({"op":"call","name":id,"args":initial}))
  }
- fn normalize_continue(&self,done:Value)->Value{
-  choose(is_completion(done.clone(),"continue"),record([("kind".into(),tag("normal")),("value".into(),constant(Value::Null)),("exception".into(),constant(Value::Null)),("environment".into(),field(done.clone(),"environment"))]),done)
+ fn normalize_continue(&mut self,done:Value)->Value{
+  { let (__original_evaluation_binding, done) = self.expression_once(done); local(vec![__original_evaluation_binding], choose(is_completion(done.clone(),"continue"),record([("kind".into(),tag("normal")),("value".into(),constant(Value::Null)),("exception".into(),constant(Value::Null)),("environment".into(),field(done.clone(),"environment"))]),done)) }
  }
  fn complete_loop_else(&mut self,done:Value,statement:&Value,rest:&[Value],scope:&Scope,owned:BTreeSet<String>,depth:usize)->Result<Value,String>{
   let (binding,end)=self.expression_once(done);
