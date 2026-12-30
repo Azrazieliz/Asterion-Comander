@@ -2768,7 +2768,12 @@ pub fn execute_cancelable(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
     // Owned discourse fields are maintained and revoked by their native
     // modules. Replacing the immediate focus must not discard an unrelated
     // knowledge revision, intent graph, concept or project context.
-    let mut discourse=s.discourse.clone();if !discourse.is_object(){discourse=json!({});}
+    // Current operation/lexical acquisition cursors may contain large
+    // original-source inventories. The sealed Interaction checkpoint
+    // preserves them for exact continuation; retained conversation
+    // context contains validated meaning, not transient source work.
+    let mut discourse=s.discourse.as_object().map(|fields|Value::Object(fields.iter().filter(|(key,_)|
+        !source_requested_operation::ephemeral_current_acquisition_field(key)).map(|(key,value)|(key.clone(),value.clone())).collect())).unwrap_or_else(||json!({}));
     let focus_local=["source","meaning","focus","labels","focusLanguage","independentFocus","compoundFocus","namedReferences","selectedReference","clarification","unresolvedRelation"];
     if updates_discourse{
         let mut focus=Vec::new();let mut seen=BTreeSet::new();

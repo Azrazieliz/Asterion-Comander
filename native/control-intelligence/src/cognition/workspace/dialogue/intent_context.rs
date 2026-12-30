@@ -108,14 +108,7 @@ fn relation_key(a:&Atom)->(String,usize){(a.predicate.clone(),a.arguments.len())
 /// across retained questions, plans, reports and goals. Every reachable
 /// relation shape is visited once, regardless of chain depth. The actual
 /// proof for any affected objective remains independently re-evaluated.
-pub(super) fn changed(s:&Interaction)->BTreeSet<(String,usize)>{
- let mut x=s.knowledge.bases.iter().filter(|f|f.sources.contains(&s.source)).map(|f|relation_key(&f.atom)).collect::<BTreeSet<_>>();
- if let Some(a)=atom(&s.revision_receipt["priorAtom"]){x.insert(relation_key(&a));}for a in s.revision_receipt["priorAtoms"].as_array().into_iter().flatten().filter_map(atom){x.insert(relation_key(&a));}
- if let Some(a)=atom(&s.meaning["crossContextCorrection"]["target"]["priorAtom"]){x.insert(relation_key(&a));}
- let mut dependents=BTreeMap::<(String,usize),BTreeSet<(String,usize)>>::new();
- for rule in &s.knowledge.rules{let conclusion=relation_key(&rule.conclusion);if rule.sources.contains(&s.source){x.insert(conclusion.clone());}for premise in &rule.premises{dependents.entry(relation_key(premise)).or_default().insert(conclusion.clone());}}
- let mut agenda=x.iter().cloned().collect::<Vec<_>>();while let Some(key)=agenda.pop(){for target in dependents.get(&key).into_iter().flatten(){if x.insert(target.clone()){agenda.push(target.clone());}}}x
-}
+pub(super) fn changed(s:&Interaction)->BTreeSet<(String,usize)>{super::discourse_purpose::condition_changed_signatures(s)}
 fn effective_condition(v:&Value)->Option<Atom>{atom(v.get("qualifiedCanonicalReading").and_then(|r|r.get("atom")).filter(|v|!v.is_null()).unwrap_or(&v["atom"]))}
 fn condition_key(a:&Atom)->String{if a.predicate=="source_scoped_predication"{super::scoped_predication::scoped_atom_neutral_key(a)}else{a.key()}}
 fn graph_links(rows:&[Value])->Vec<Value>{
@@ -209,9 +202,9 @@ fn reconcile(s:&mut Interaction,rows:&mut Vec<Value>,grant:&Value,remaining:&mut
   rows.retain(|r|r["identity"]!=id);rows.extend(map.into_values());
  }}
  if !s.knowledge.complete(){return Ok(());}
- let changed=changed(s);let correction=matches!(s.meaning["act"].as_str(),Some("assert"|"rule"))||!s.revision_receipt.is_null();let mut active=vec![];
+ let changed=changed(s);let correction=matches!(s.meaning["act"].as_str(),Some("assert"|"rule"|"source-composed-conditional-declaration"|"role-equivalence-teaching"|"source-owner-lexical-definition"))||!s.revision_receipt.is_null();let mut active=vec![];
  for (i,r) in rows.iter_mut().enumerate(){if r["kind"]!="competing-interpretations"||r["originalSource"]==s.source||r["actualOrigin"]["ownerMeaningResolved"]==true{continue;}
-  let affected=correction&&r["conditions"].as_array().into_iter().flatten().filter_map(|v|effective_condition(v)).any(|a|changed.contains(&relation_key(&a)));let pending=r["actualOrigin"]["actualPendingNativeReassessment"]==true;
+  let affected=correction&&r["conditions"].as_array().into_iter().flatten().filter_map(|v|effective_condition(v)).any(|a|super::condition_revalidation::affected(&a,&changed));let pending=r["actualOrigin"]["actualPendingNativeReassessment"]==true;
   if !affected&&!pending{continue;}
   if !r["actualOrigin"]["actualOriginalQualifiedMeaningPortfolio"].is_object(){if affected{r["actualOrigin"]["actualLegacyOrUnqualifiedProofNotReused"]=json!(true);*r=seal(r.clone())?;}continue;}
   r["actualOrigin"]["actualPendingNativeReassessment"]=json!(true);*r=seal(r.clone())?;active.push(i);
@@ -252,7 +245,7 @@ fn assess_conditions(s:&mut Interaction,rows:&mut [Value],grant:&Value,remaining
   let mut modifications=vec![];let mut conditions=r["conditions"].as_array().cloned().unwrap_or_default();
   for c in &mut conditions{
    let Some(a)=effective_condition(c)else{continue;};if a.validate(true).is_err(){continue;}
-   if c["actualStatus"]!="unassessed"&&c["actualReassessmentPending"]!=true&&!affected.contains(&relation_key(&a)){continue;}
+   if c["actualStatus"]!="unassessed"&&c["actualReassessmentPending"]!=true&&!super::condition_revalidation::affected(&a,&affected){continue;}
    if *remaining==0||cancel.load(Ordering::Acquire){c["actualReassessmentPending"]=json!(true);continue;}
    let Some(proof)=super::condition_revalidation::evaluate(s,&a,grant,remaining,cancel)?else{c["actualReassessmentPending"]=json!(true);continue;};c["actualReassessmentPending"]=json!(false);let before=c["actualStatus"].clone();let after=proof["status"].clone();
    c["actualStatus"]=after.clone();c["lastObservedProofRoots"]=json!(roots(&proof));c["lastAssessedRevision"]=json!(s.knowledge.revision);

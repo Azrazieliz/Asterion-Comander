@@ -703,6 +703,14 @@ pub(super) fn direct_declared_conditional_proof(s:&Interaction,a:&Atom,checkpoin
  if !source_rules::relevant_for(s,a)||a.validate(true).is_err(){return Ok(None);}
  Ok(Some(contextual_quantifier::advance_ground(s,std::slice::from_ref(a),&[],checkpoint,grant,c)?))
 }
+/// The same isolated original-source closure is useful for a retained
+/// ordinary condition even without an explicit new conditional rule:
+/// a qualified acquired relation can supply its original grounded premise.
+pub(super) fn contextual_condition_relevant(s:&Interaction,a:&Atom)->bool{a.validate(true).is_ok()&&(source_rules::relevant_for(s,a)||a.predicate!="source_scoped_predication"&&super::role_equivalence_learning::has_original_role_mapping(s,&a.predicate,a.arguments.len()))}
+pub(super) fn contextual_condition_proof(s:&Interaction,a:&Atom,grant:&Value,c:&AtomicBool)->Result<Option<Value>,String>{
+ if !contextual_condition_relevant(s,a){return Ok(None);}
+ Ok(Some(contextual_quantifier::advance_ground(s,std::slice::from_ref(a),&[],None,grant,c)?))
+}
 pub(super) fn direct_declared_conditional_explanation(s:&Interaction,proof:&Value,grant:&Value,c:&AtomicBool)->Result<Vec<String>,String>{let mut out=vec![];let mut budget=grant["work"].as_u64().unwrap_or(0);owner_rule_explanations(s,proof,grant,c,&mut out,&mut budget)?;Ok(out)}
 pub(super) fn declared_conditional_query_bridge(s:&mut Interaction,grant:&Value,c:&AtomicBool)->Result<bool,String>{flat_query::begin(s,grant,c)}
 pub(super) fn flat_declared_query_relevant(s:&Interaction,q:&Value)->bool{flat_query::relevant(s,q)}

@@ -143,6 +143,12 @@ pub(super) fn semantic_scope_for_graph(s:&Interaction,model:&control_language_st
  Ok(local)
 }
 const OPERATION_FRONTIERS:&str="actualNativeOriginalOperationGroundingFrontiers";
+/// These exact native acquisition states are renewable only in the
+/// current Interaction checkpoint, not historical conversation memory.
+pub(super) fn ephemeral_current_acquisition_field(field:&str)->bool{
+ matches!(field,FIELD|FAILED_CONTRACT|LANGUAGE|OPERATION_FRONTIERS)
+}
+
 thread_local!{static ACTIVE_OPERATION_OWNER:std::cell::Cell<Option<&'static str>>=const{std::cell::Cell::new(None)};}
 pub(super) struct OperationOwnerScope(Option<&'static str>);
 pub(super) fn operation_owner_scope(owner:&'static str)->OperationOwnerScope{

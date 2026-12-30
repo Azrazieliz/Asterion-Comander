@@ -25,6 +25,8 @@ impl Changes{
  pub fn current(s:&Interaction,prior_roots:&BTreeSet<String>)->Self{
   let mut result=Self{source_roots:prior_roots.clone(),..Default::default()};let mut keys=BTreeSet::new();
   for atom in s.knowledge.bases.iter().filter(|f|f.sources.contains(&s.source)).map(|f|f.atom.clone()).chain(std::iter::once(&s.revision_receipt["priorAtom"]).chain(s.revision_receipt["priorAtoms"].as_array().into_iter().flatten()).chain(s.revision_receipt["atomicCorrectionTargets"].as_array().into_iter().flatten().map(|r|&r["priorAtom"])).filter_map(|v|decode::<Atom>(v,"actual source revision dependency").ok())){if keys.insert(atom.key()){result.direct.push(atom);}}
+  let revision=&s.answers["sourceRevisionConversationRecord"];
+  for atom in revision["changes"].as_array().into_iter().flatten().flat_map(|r|std::iter::once(&r["priorAtom"]).chain(r["replacementAtoms"].as_array().into_iter().flatten())).chain(std::iter::once(&s.meaning["crossContextCorrection"]["target"]["priorAtom"])).filter_map(|v|decode::<Atom>(v,"actual retained conversation correction dependency").ok()){if keys.insert(atom.key()){result.direct.push(atom);}}
   for rule in &s.knowledge.rules{if rule.sources.contains(&s.source){result.broad.insert(signature(&rule.conclusion));}}
   if s.meaning["act"]=="source-composed-conditional-declaration"{if let Ok(Some(atoms))=composed_scope::retained_scope_dependencies(&s.meaning["actualOriginalScopes"]){result.broad.extend(atoms.iter().map(signature));}}
   if s.meaning["act"]=="role-equivalence-teaching"{let mapping=&s.meaning["mapping"];if let Some(arity)=mapping["arity"].as_u64().and_then(|v|usize::try_from(v).ok()){for field in ["sourcePredicate","targetPredicate"]{if let Some(predicate)=mapping[field].as_str(){result.broad.insert((predicate.into(),arity));result.semantic_names.insert(predicate.into());}}}}
@@ -46,8 +48,16 @@ impl Changes{
   let mut dependency=BTreeMap::<Signature,BTreeSet<Signature>>::new();for r in &s.knowledge.rules{let conclusion=signature(&r.conclusion);for a in &r.premises{dependency.entry(signature(a)).or_default().insert(conclusion.clone());}}
   for (p,q)in composed_scope::declared_rule_dependency_edges(s){dependency.entry(signature(&p)).or_default().insert(signature(&q));}
   let seeds=self.direct.iter().map(signature).chain(self.broad.iter().cloned()).collect::<BTreeSet<_>>();let mut visited=BTreeSet::new();let mut todo=std::collections::VecDeque::from_iter(seeds);
-  while let Some(key)=todo.pop_front(){if !visited.insert(key.clone()){continue;}for next in dependency.get(&key).into_iter().flatten(){self.broad.insert(next.clone());todo.push_back(next.clone());}}
+  while let Some(key)=todo.pop_front(){if !visited.insert(key.clone()){continue;}
+   for next in dependency.get(&key).into_iter().flatten().cloned().chain(role_equivalence_learning::condition_dependency_targets(s,&key.0,key.1)){if self.broad.insert(next.clone()){todo.push_back(next);}}
+   // A change to an actual event occurrence invalidates its relational
+   // meaning evidence; strict precedence and overlap share one endpoint
+   // constraint graph. This schedules reproof, not a new inference.
+   let related:&[&str]=match key.0.as_str(){"event_relation"|"event_argument"|"event_grammatical_tense"|"event_source_statement"=>&["event_before","event_overlap","event_temporal_association","event_reported_cause","event_reported_contrast"],"event_before"|"event_overlap"=>&["event_before","event_overlap"],_=>&[]};
+   for predicate in related{let next=(predicate.to_string(),2);if self.broad.insert(next.clone()){todo.push_back(next);}}
+  }
  }
+ pub fn signatures(&self)->BTreeSet<(String,usize)>{self.direct.iter().map(signature).chain(self.broad.iter().cloned()).collect()}
  pub fn empty(&self)->bool{self.direct.is_empty()&&self.broad.is_empty()&&self.semantic_names.is_empty()&&self.source_roots.is_empty()}
 }
 fn unifies_either(a:&Atom,b:&Atom)->bool{let mut b=b.clone();b.negative=a.negative;semantic::unify_atom(a,&b,&mut Bindings::new()).unwrap_or(true)}

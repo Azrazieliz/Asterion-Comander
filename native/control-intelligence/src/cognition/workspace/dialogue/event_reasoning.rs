@@ -425,4 +425,21 @@ pub(super) fn composed_query_readings(s:&Interaction,model:&control_language_str
 }
 pub(super) fn composed_relation_proof(s:&Interaction,a:&Atom,cancel:&AtomicBool)->Result<Value,String>{let ev=events(s);let [left,right]=a.arguments.as_slice()else{return Ok(json!({"status":"unknown"}));};let(Some(left),Some(right))=(left.as_str(),right.as_str())else{return Ok(json!({"status":"unknown"}));};if !ev.contains_key(left)||!ev.contains_key(right){return Ok(json!({"status":"unknown","eventOccurrenceMissing":true}));}if matches!(a.predicate.as_str(),"event_before"|"event_overlap"){let memory=if s.meaning_memory_grant==0{64<<20}else{s.meaning_memory_grant};temporal_constraints::Snapshot::acquire(s,&ev,memory,cancel)?.prove(a,cancel)}else{temporal_constraints::direct_proof(s,a,cancel)}}
 
+/// Evaluate the actual retained event relation in a condition. Temporal
+/// constraint closure and direct reported cause/contrast use the same
+/// source evidence as ordinary inquiry; no causal identification inferred.
+pub(super) fn condition_relation_proof(s:&Interaction,a:&Atom,grant:&Value,remaining:&mut u64,c:&AtomicBool)->Result<Option<Value>,String>{
+ if !matches!(a.predicate.as_str(),"event_before"|"event_overlap"|"event_temporal_association"|"event_reported_cause"|"event_reported_contrast"){return Ok(None);}
+ let [left,right]=a.arguments.as_slice()else{return Ok(None);};let(Some(left),Some(right))=(left.as_str(),right.as_str())else{return Ok(None);};
+ // Reserve a conservative complete graph scan/traversal budget before
+ // acquiring the source occurrence/constraint graph. This is a work
+ // reservation, not a measured runtime or confidence statistic.
+ let reservation=(s.knowledge.bases.len()as u64).saturating_mul(32).saturating_add(32);if reservation>*remaining||c.load(Ordering::Acquire){return Ok(None);}*remaining=remaining.saturating_sub(reservation);
+ let ev=events(s);if !ev.contains_key(left)||!ev.contains_key(right){return Ok(None);}
+ let temporal=matches!(a.predicate.as_str(),"event_before"|"event_overlap");
+ let proof=if temporal{temporal_constraints::Snapshot::acquire(s,&ev,grant["memoryBytes"].as_u64().unwrap_or(64<<20),c)?.prove(a,c)?}else{temporal_constraints::direct_proof(s,a,c)?};
+ if proof["originalRelation"]!=json!(a)||proof["actualOriginalQueryPolarityPreserved"]!=true||proof["absenceIsFalse"]!=false||proof["causalIdentificationEstablished"]!=false||temporal&&proof["actualTemporalConstraintGraphComplete"]!=true{return Ok(None);}
+ for path in [&proof["actualSupportPath"],&proof["actualContraryPath"]]{if !path.is_null()&&path["sourceRoots"].as_array().is_none_or(Vec::is_empty){return Ok(None);}}
+ Ok(Some(json!({"query":a,"status":proof["status"],"closureComplete":true,"actualOriginalEventConditionProof":proof,"actualOriginalEventRelationScopePreserved":true,"absenceIsFalse":false,"externalEffectsAuthorized":false})))
+}
 pub(super) fn validated_result(s:&Interaction,grant:&Value,c:&AtomicBool)->Result<Option<Value>,String>{match result_validation::validate(s,grant,c){Err(e)if e.starts_with("E_RESOURCE")=>Ok(None),result=>result}}

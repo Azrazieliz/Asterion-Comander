@@ -152,22 +152,7 @@ fn reading(s:&Interaction,language:&str,model:&control_language_structure::Struc
  Ok(Some(json!({"originalVolitionalMatrix":witnesses,"ownerSubjectSourceSpan":owners[0]["byteSpan"],"matrixRoot":mid,"goalRoot":gid,"matrixNegated":negative,"actualVolitionalNegativeScopeQualified":negative_qualified,"actualOriginalVolitionalOperators":matrix_operators,"actualVolitionalForceUnresolved":unresolved_force,"actualOriginalOwnerGoalRepairOperator":repair,"desiredContent":desired,"scopedGuards":guards,"originalSourceGraph":g,"originalSourceObligationContract":contract,"allOriginalSourceTokensRepresented":true,"controllerNotInvented":true,"ownerGoalNotCurrentExecutionAuthority":true})))
 }
 fn goal_proof(s:&Interaction,a:&Atom,grant:&Value,remaining:&mut u64,c:&AtomicBool)->R<Value>{
- if a.predicate!="source_scoped_predication"{if *remaining==0{return Ok(json!({"status":"unknown","closureComplete":false,"actualOriginalGoalProofDeferredByGrant":true}));}*remaining-=1;let mut proof=s.knowledge.query(a,s.time)?;if proof["closureComplete"]!=true{proof["actualPartialOriginalNativeStatus"]=proof["status"].clone();proof["status"]=json!("unknown");}return Ok(proof);}
- let mut local=grant.clone();local["work"]=json!(*remaining);let result=scoped_predication::evaluation::branch::advance(s,a,&[],&[],None,&local,c)?;
- *remaining=remaining.saturating_sub(result["progress"]["workThisGrant"].as_u64().unwrap_or(0).max(1));
- if result["complete"]==true{
-  let mut proof=result["actualScopedBranchProof"].clone();proof["closureComplete"]=json!(true);
-  if *remaining>0{let mut conditional=grant.clone();conditional["work"]=json!(*remaining);
-   if let Some(extra)=composed_scope::direct_declared_conditional_proof(s,a,None,&conditional,c)?{
-    *remaining=remaining.saturating_sub(extra["progress"]["workThisGrant"].as_u64().unwrap_or(0));
-    if extra["complete"]==true{if let Some(row)=extra["actualScopedGroundProofs"].as_array().and_then(|v|v.first()).filter(|r|r["actualIsolatedSourceProof"]["actualOwnerConditionalRuleWitnesses"].as_array().is_some_and(|v|!v.is_empty())){
-     let direct=proof["status"].as_str().unwrap_or("");let derived=row["actualScopedBranchStatus"].as_str().unwrap_or("");let status=(if matches!(direct,"inconsistent")||direct=="supported"&&derived=="refuted"||direct=="refuted"&&derived=="supported"{"inconsistent"}else if matches!(direct,"supported"|"refuted"){direct}else{derived}).to_owned();
-     proof["status"]=json!(status);proof["actualOwnerConditionalGoalEvidenceProof"]=extra;
-    }}else{proof["closureComplete"]=json!(false);proof["actualCurrentDirectRoleSupportBeforeConditionalClosure"]=proof["status"].clone();proof["status"]=json!("unknown");proof["actualAdditionalSourceRuleProofDeferred"]=extra;}
-   }
-  }Ok(proof)
- }
- else{Ok(json!({"status":"unknown","closureComplete":false,"actualOriginalGoalRoleProofDeferredByGrant":true,"actualOriginalScopeProgress":result["progress"],"actualOriginalProofContinuation":result["checkpoint"],"actualOriginalProofBlocker":result["blocker"],"absenceIsFalse":false}))}
+ Ok(super::condition_revalidation::evaluate(s,a,grant,remaining,c)?.unwrap_or_else(||json!({"query":a,"status":"unknown","closureComplete":false,"actualOriginalGoalProofDeferredByGrant":true,"actualOriginalScopedConditionPreserved":true,"absenceIsFalse":false,"externalEffectsAuthorized":false})))
 }
 fn assess(s:&Interaction,reading:&Value,grant:&Value,c:&AtomicBool)->R<Value>{
  let mut remaining=grant["work"].as_u64().unwrap_or(0);

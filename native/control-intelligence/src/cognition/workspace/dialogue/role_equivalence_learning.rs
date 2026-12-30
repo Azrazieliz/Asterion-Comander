@@ -408,6 +408,17 @@ pub(super) fn reply(s:&Interaction)->Option<String>{
 /// source closure as ordinary query transfer, under renewable physical
 /// work. Never select one target relation from a partially searched graph.
 pub(super) fn has_original_role_mapping(s:&Interaction,predicate:&str,arity:usize)->bool{let key=json!([predicate,arity]).to_string();s.discourse[FIELD]["entries"][&key]["variants"].as_object().is_some_and(|v|v.values().any(|e|validated_entry(&s.discourse[FIELD],e)&&live_entry_origins(s,e)))}
+/// Scheduling-only successors of an actual retained role relation.
+/// Source-disjoint qualification and live origins are re-opened, but the
+/// relation must still be independently proved in its original scope.
+pub(super) fn condition_dependency_targets(s:&Interaction,predicate:&str,arity:usize)->BTreeSet<(String,usize)>{
+ let catalog=&s.discourse[FIELD];let key=json!([predicate,arity]).to_string();let mut result=BTreeSet::new();
+ for entry in catalog["entries"][&key]["variants"].as_object().into_iter().flat_map(|m|m.values()){
+  if !validated_entry(catalog,entry)||!live_entry_origins(s,entry){continue;}let mapping=&entry["mapping"];
+  if mapping["sourcePredicate"]!=predicate||mapping["arity"].as_u64()!=Some(arity as u64){continue;}
+  if let Some(target)=mapping["targetPredicate"].as_str(){result.insert((target.to_owned(),arity));}
+ }result
+}
 /// A read-only native scoped proposition can consume a source-disjoint
 /// correction-derived map, without promoting it into the canonical
 /// equivalence/fact-projection catalog or correction authority path.

@@ -301,6 +301,12 @@ fn pending_inquiry_dependencies_live(s:&Interaction,roots:&BTreeSet<String>)->bo
  !roots.is_empty()&&roots.iter().all(|root|!revoked.contains(root)&&(root==&s.source||evidence.contains(root.as_str())||meaning.contains(root)))
 }
 fn clear_pending_reviewed(r:&mut Value)->Result<(),String>{if r.as_object_mut().and_then(|o|o.remove(PENDING_REVIEWED_INITIATIVE)).is_some(){*r=pin(r.clone())?;}Ok(())}
+/// Shared dependency scheduling for retained conditions, inquiries and
+/// task scopes. A reachable changed relation only requests independent
+/// reevaluation; it does not mark any earlier conclusion changed.
+pub(super) fn condition_changed_signatures(s:&Interaction)->BTreeSet<(String,usize)>{
+ let prior=evidence_roots(&s.revision_receipt);dependency_index::Changes::current(s,&prior).signatures()
+}
 /// Only a real source change from this ordinary turn can prompt an
 /// unsolicited conversational update. The new query uses precisely the
 /// same bounded native conjunctive/alternative/count proof mechanism.
