@@ -6,6 +6,7 @@
 //! identity, verified occlusion or a modification of scene recurrence.
 use super::*;
 
+#[path="source_native_role_reobservation_chain.rs"] mod role_chain;
 const VERSION:&str="asterion.control.native-original-tracklet-reassociation/1";
 type FrameKey=(String,String,u64,String);
 type ViewKey=(String,String,u64,u64,u64);
@@ -288,7 +289,8 @@ pub(in super::super) fn analyze(scene:&Scene,s:&Interaction,components:&[Compone
         unique.then(||r.row["actualEarlierOriginalTrackletId"].clone())
     }).count();
     if rows.is_empty(){return Ok(if complete&&uncertain_first.is_empty()&&uncertain_second.is_empty(){Value::Null}else{deferred("original-direct-endpoint-or-role-alternatives-unresolved")});}
-    Ok(json!({"schema":VERSION,"actualOriginalTrackletCandidateRows":rows.into_iter().map(|r|r.row).collect::<Vec<_>>(),
+    let chain=role_chain::compose(scene,&rows.iter().map(|r|&r.row).collect::<Vec<_>>(),work,memory.saturating_sub(bytes)/2,c)?;
+    Ok(json!({"schema":VERSION,"actualOriginalTrackletCandidateRows":rows.into_iter().map(|r|r.row).collect::<Vec<_>>(),"actualOriginalRoleReobservationChainContext":chain,
         "actualCompleteOriginalTrackletAndEndpointCandidateInventory":complete,"actualCandidateInventoryScope":"admitted exact original tracklets with either independently held earlier projected-motion sample support or source-qualified shared image-plane endpoint registration, and independently observed later roles","actualConditionallyQualifiedOriginalSourceReassociationCount":qualified,
         "actualUnresolvedEarlierOriginalTrackletInventoryCount":uncertain_first.len(),"actualUnresolvedLaterOriginalTrackletInventoryCount":uncertain_second.len(),
         "actualOriginalSourceVisibilityAndIdentityAlternativesRetained":true,"actualOriginalSharedSourceRecurrenceWorldUnmodified":true,"physicalObjectIdentityOrMotionEstablished":false}))
@@ -340,7 +342,7 @@ fn admitted_fit(scene:&Scene,m:&Value,earlier:&Seen,later:&Seen,members:&BTreeSe
 pub(in super::super) fn premises(scene:&Scene,wid:&str,receipt:&Value,grounding:&mut super::super::super::source_native_spatiotemporal_mechanism::Grounding,work:&mut u64,memory:u64,c:&AtomicBool)->Result<(),String>{
     use super::super::super::source_native_spatiotemporal_mechanism::Premise;
     if receipt["schema"]!=VERSION||receipt["actualOriginalSharedSourceRecurrenceWorldUnmodified"]!=true{return Ok(());}
-    let catalogue=source_catalogue(scene);let registrations=registration_index(scene);let mut bytes=0u64;
+    let catalogue=source_catalogue(scene);let registrations=registration_index(scene);let mut bytes=0u64;let mut strong_rows=Vec::<&Value>::new();
     for row in receipt["actualOriginalTrackletCandidateRows"].as_array().into_iter().flatten(){
         stop(c)?;if !charge(work,1){break;}
         if row["actualConditionalSceneInterpretationId"]!=wid||row["conditionalDirectOriginalStructurePersistenceSupported"]!=true||row["conditionalHeldEarlierFitModelSupportsObservedLaterRole"]!=true&&row["conditionalQualifiedSharedOriginalRegistrationSupportsObservedLaterRole"]!=true||row["physicalIdentityExtentOcclusionOrUnseenPixelsEstablished"]!=false{continue;}
@@ -391,6 +393,7 @@ pub(in super::super) fn premises(scene:&Scene,wid:&str,receipt:&Value,grounding:
             "actualOriginalSharedSourceRecurrenceWorldUnmodified":true,"physicalIdentityEstablished":false});
         candidates.push((atom(if strong{"source_original_role_reobservation_with_unresolved_visibility"}else{"source_original_role_reassociation_candidate"},pair.clone(),false),subjects.clone(),json!({"actualNativeTrackletReassociation":proof,"actualConditionalIndependentEndpointAlternatives":competition,"actualIndependentEarlierFitAndHeldModels":models,"actualUniqueConditionalSourceRoleAssociation":strong})));
         if strong{
+            strong_rows.push(row);
             if registered{candidates.push((atom("source_original_role_shared_image_plane_registers_endpoints",pair.clone(),false),subjects.clone(),json!({"actualNativeTrackletReassociation":proof,"actualIndependentOriginalImagePlaneRegistrationAlternatives":row["actualSharedOriginalImagePlaneRegistrationAlternatives"],"conditionalSourceImagePlaneRegistrationNotPhysicalCameraOrRoleMotion":true})));}
             for m in models{
                 let Some(kind)=m["conditionalProjectedMotionHypothesis"].as_str()else{continue;};let mut args=pair.clone();args.push(json!(kind));
@@ -409,6 +412,18 @@ pub(in super::super) fn premises(scene:&Scene,wid:&str,receipt:&Value,grounding:
             if bytes.saturating_add(size)>memory{return Ok(());}bytes+=size;
             grounding.cross.entry(wid.into()).or_default().push(Premise{atom,subjects,refs:refs.clone(),witness});
         }
+    }
+    // Compose independently revalidated links only. The original source
+    // route remains a conditional re-observation, never physical identity.
+    let recomposed=role_chain::compose(scene,&strong_rows,work,memory.saturating_sub(bytes)/2,c)?;
+    let admitted=&receipt["actualOriginalRoleReobservationChainContext"]["actualConditionalOriginalRoleReobservationChains"];
+    for route in recomposed["actualConditionalOriginalRoleReobservationChains"].as_array().into_iter().flatten(){
+        stop(c)?;if !charge(work,1){break;}
+        if route["actualConditionalSceneInterpretationId"]!=wid||route["actualOrderedOriginalReobservationLinkWitnesses"].as_array().is_none_or(|v|v.len()<2)||!admitted.as_array().is_some_and(|v|v.iter().any(|r|r==route)){continue;}
+        let (Some(a),Some(b),Some(refs))=(route["actualOriginalChainFirstAndLastRoleOccurrenceIds"][0][0].as_str(),route["actualOriginalChainFirstAndLastRoleOccurrenceIds"][1][0].as_str(),qualified_refs(&route["actualOriginalSourceFactReferences"]))else{continue;};
+        let subjects=vec![a.to_owned(),b.to_owned()];let witness=json!({"actualNativeOriginalRoleReobservationChain":route,"actualIndependentlyQualifiedSourceLinksComposedWithoutPhysicalIdentityMerge":true,"actualAllUnobservedSourceGapsRemainUnresolved":true});
+        let cost=crate::cognition::engineering::resident_bytes(&witness)?.saturating_mul(2).saturating_add(384);if bytes.saturating_add(cost)>memory{break;}bytes+=cost;
+        let atom=atom("source_original_role_reobservation_with_unresolved_visibility",vec![json!(a),json!(b)],false);if atom.validate(true).is_ok(){grounding.cross.entry(wid.into()).or_default().push(Premise{atom,subjects,refs,witness});}
     }
     Ok(())
 }
