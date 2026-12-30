@@ -35,14 +35,26 @@ pub(super) fn language_for_structure(s:&mut Interaction,grant:&Value)->Result<St
  let language=evidence["bestCandidate"].as_str().filter(|v|matches!(*v,"fr"|"de"|"ja")&&evidence["relativeSourceEvidenceQualified"]==true&&evidence["sourceEvidenceQualified"]==true&&!matches!(evidence["sourceCalibrationLengthClass"].as_str(),Some("short"|"very-short"))).unwrap_or("en").to_owned();
  if !s.discourse.is_object(){s.discourse=json!({});}s.discourse[LANGUAGE]=json!({"actualOriginalRequestSha256":sha,"actualOriginalRequestSource":s.source,"actualCandidateSourceLanguage":language,"actualNativeSourceLanguageEvidence":evidence,"actualLanguageEvidenceAcquisitionDeferred":deferred,"actualLanguageEvidenceMemoryGrant":memory/4,"actualOwnerLanguageChoiceInferred":false});Ok(language)
 }
-fn cached_contract(s:&Interaction,revision:&str)->Option<Value>{
+const PRAGMATIC_PROFILE:&str="native-source-pragmatic-composition/2";
+fn current_pragmatic_profile(contract:&Value)->bool{
+ contract["actualSourceDiscourseSegmentationProfile"]=="native-original-sentence-local-contract/2"&&
+ contract["actualSourcePragmaticCompositionProfile"]==PRAGMATIC_PROFILE
+}
+fn reusable_pragmatic_profile(contract:&Value,memory:u64)->bool{
+ current_pragmatic_profile(contract)&&(!contract["actualPragmaticDemandAcquisitionDeferred"].is_object()||
+   contract["actualPragmaticDemandAcquisitionGrantBytes"].as_u64().is_some_and(|previous|previous>=memory/2))
+}
+fn cached_contract(s:&Interaction,revision:&str,memory:u64)->Option<Value>{
  let previous=&s.discourse[FIELD];let valid=previous["actualOriginalRequestSha256"]==pin(&s.text)&&previous["actualOriginalSource"]==s.source&&previous["actualNativeStructureRevision"]==revision&&value_pin(&previous["actualOriginalRequestContract"]).is_ok_and(|v|previous["actualOriginalRequestContractSha256"]==v);
- (valid&&previous["actualOriginalRequestContract"]["actualSourceDiscourseSegmentationProfile"]=="native-original-sentence-local-contract/2").then(||previous["actualOriginalRequestContract"].clone())
+ (valid&&reusable_pragmatic_profile(&previous["actualOriginalRequestContract"],memory)).then(||previous["actualOriginalRequestContract"].clone())
 }
 /// Existing exact current-source contract only; this read does not run
 /// structural acquisition or confer operation/act authority.
 pub(super) fn cached_current_contract(s:&Interaction)->Option<&Value>{
- let row=&s.discourse[FIELD];let contract=&row["actualOriginalRequestContract"];if row["actualOriginalRequestSha256"]==pin(&s.text)&&row["actualOriginalSource"]==s.source&&row["actualNativeStructureRevision"].is_string()&&contract["actualSourceDiscourseSegmentationProfile"]=="native-original-sentence-local-contract/2"&&value_pin(contract).is_ok_and(|v|row["actualOriginalRequestContractSha256"]==v){Some(contract)}else{None}
+ let row=&s.discourse[FIELD];let contract=&row["actualOriginalRequestContract"];if row["actualOriginalRequestSha256"]==pin(&s.text)&&row["actualOriginalSource"]==s.source&&row["actualNativeStructureRevision"].is_string()&&current_pragmatic_profile(contract)&&value_pin(contract).is_ok_and(|v|row["actualOriginalRequestContractSha256"]==v){Some(contract)}else{None}
+}
+pub(super) fn cached_contract_for_current_grant(s:&Interaction,memory:u64)->Option<&Value>{
+ cached_current_contract(s).filter(|contract|reusable_pragmatic_profile(contract,memory))
 }
 fn store_contract(s:&mut Interaction,revision:&str,contract:&Value){
  if !s.discourse.is_object(){s.discourse=json!({});}let Ok(hash)=value_pin(contract)else{return;};s.discourse[FIELD]=json!({"actualOriginalRequestSha256":pin(&s.text),"actualOriginalSource":s.source,"actualNativeStructureRevision":revision,"actualOriginalRequestContractSha256":hash,"actualOriginalRequestContract":contract});if let Some(o)=s.discourse.as_object_mut(){o.remove(FAILED_CONTRACT);}
@@ -52,14 +64,14 @@ fn store_contract(s:&mut Interaction,revision:&str,contract:&Value){
 /// original-document retrieval. Cache identity always includes source
 /// bytes and native source-language structure revision.
 pub(super) fn request_contract(s:&mut Interaction,model:&control_language_structure::StructureModel,memory:u64,c:&AtomicBool)->Result<Value,String>{
- if let Some(contract)=cached_contract(s,&model.revision){return Ok(contract);}
+ if let Some(contract)=cached_contract(s,&model.revision,memory){return Ok(contract);}
  if c.load(Ordering::Acquire){return Err("E_CANCELLED: native original source structure".into());}
  // The ordinary executive independently selected this model and source.
  // Reuse an exact completed source-observer structural pass only when its
  // foreground invocation, source bytes, lease and model revision coincide.
  if s.source.starts_with("transient:")&&s.source_text_origin_offset==0{
   if let Some(lease)=s.evidence.source_packet_lease(){
-   if let Some(contract)=super::super::source_live_observation_demand::retained_contract(lease,&s.id,&s.source,&s.text,model,memory){
+   if let Some(contract)=super::super::source_live_observation_demand::retained_contract(lease,&s.id,&s.source,&s.text,model,memory).filter(|v|reusable_pragmatic_profile(v,memory)){
     store_contract(s,&model.revision,&contract);
     if s.discourse[FIELD].is_object(){s.discourse[FIELD]["actualForegroundExactSourceObserverStructuralContractReused"]=json!(true);}
     if s.answers.is_object(){s.answers["actualExactForegroundSourceStructureReused"]=json!({"actualOriginalSource":s.source,"actualStructureRevision":model.revision,"actualExistingSourceObserverContractRevalidated":true,"independentCurrentMeaningOrExternalAuthorityEstablished":false});}
@@ -72,16 +84,16 @@ pub(super) fn request_contract(s:&mut Interaction,model:&control_language_struct
  // result for the current model/source/grant; a second specialist cannot
  // improve it by repeating the same computation. A new source or model,
  // or a greater physical grant, reopens the original acquisition.
- if prior["actualOriginalRequestSha256"]==source_sha&&prior["actualOriginalSource"]==s.source&&prior["actualNativeStructureRevision"]==model.revision&&prior["actualAttemptedMemoryGrant"].as_u64().is_some_and(|n|n>=memory){return Ok(Value::Null);}
+ if prior["actualSourcePragmaticCompositionProfile"]==PRAGMATIC_PROFILE&&prior["actualOriginalRequestSha256"]==source_sha&&prior["actualOriginalSource"]==s.source&&prior["actualNativeStructureRevision"]==model.revision&&prior["actualAttemptedMemoryGrant"].as_u64().is_some_and(|n|n>=memory){return Ok(Value::Null);}
  let(contract,gap)=match control_language_structure::discourse::original_request_contract(model,&s.text,memory,c){Ok(v)=>(v,None),Err(e)if e.starts_with("E_CANCELLED")=>return Err(e),Err(e)=>(Value::Null,Some(e))};
  if contract.is_null(){
-    if !s.discourse.is_object(){s.discourse=json!({});}s.discourse[FAILED_CONTRACT]=json!({"actualOriginalRequestSha256":source_sha,"actualOriginalSource":s.source,"actualNativeStructureRevision":model.revision,"actualAttemptedMemoryGrant":memory,"actualNativeAcquisitionGap":gap,"actualOriginalStructureEstablished":false,"actualRenewableAcquisition":true});return Ok(Value::Null);
+    if !s.discourse.is_object(){s.discourse=json!({});}s.discourse[FAILED_CONTRACT]=json!({"actualSourcePragmaticCompositionProfile":PRAGMATIC_PROFILE,"actualOriginalRequestSha256":source_sha,"actualOriginalSource":s.source,"actualNativeStructureRevision":model.revision,"actualAttemptedMemoryGrant":memory,"actualNativeAcquisitionGap":gap,"actualOriginalStructureEstablished":false,"actualRenewableAcquisition":true});return Ok(Value::Null);
  }
  store_contract(s,&model.revision,&contract);Ok(contract)
 }
 pub(super) fn retain_document_request_contract(s:&mut Interaction,plan:&Value){
  if plan["originalQuestionSha256"]!=pin(&s.text){return;}let Some(revision)=plan["sourceStructureRevision"].as_str()else{return;};let contract=&plan["actualOriginalRequestContract"];
- if contract["originalObjective"]!=s.text||contract["actualSourceDiscourseSegmentationProfile"]!="native-original-sentence-local-contract/2"||!contract["sourceTokens"].as_array().is_some_and(|tokens|tokens.iter().all(|t|t["originalSpan"][0].as_u64().zip(t["originalSpan"][1].as_u64()).and_then(|(a,b)|s.text.get(a as usize..b as usize)).is_some_and(|v|t["originalText"]==v))){return;}
+ if contract["originalObjective"]!=s.text||!current_pragmatic_profile(contract)||!contract["sourceTokens"].as_array().is_some_and(|tokens|tokens.iter().all(|t|t["originalSpan"][0].as_u64().zip(t["originalSpan"][1].as_u64()).and_then(|(a,b)|s.text.get(a as usize..b as usize)).is_some_and(|v|t["originalText"]==v))){return;}
  // The public focused acquisition result is accepted only from the actual
  // native document reader after its original source identity is validated.
  store_contract(s,revision,contract);

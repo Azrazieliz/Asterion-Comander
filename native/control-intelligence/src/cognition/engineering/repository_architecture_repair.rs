@@ -13,6 +13,9 @@ mod rust_typed_dependency_repair;
 pub(super) fn rust_original_typed_dependency_repair(snapshot:&Value,index:&Value,objective:&str,memory:u64,b:&mut Budget,c:&AtomicBool)->Result<Option<Value>,String>{rust_typed_dependency_repair::propose(snapshot,index,objective,memory,b,c)}
 #[path="repository_semantic_dependency_repair.rs"]
 mod semantic_dependency_repair;
+#[path="repository_async_contract_repair.rs"]
+mod async_contract_repair;
+pub(super) fn static_original_async_contract_repair(snapshot:&Value,index:&Value,roles:&Value,objective:&str,grant:&Value,memory:u64,b:&mut Budget,c:&AtomicBool)->Result<Option<Value>,String>{async_contract_repair::propose(snapshot,index,roles,objective,grant,memory,b,c)}
 #[path="repository_source_dependency_evidence.rs"] mod source_dependency_evidence;
 pub(super) fn structural_call_links(index:&Value,c:&AtomicBool)->Result<Vec<Value>,String>{source_dependency_evidence::call_links(index,c)}
 use super::{digest,nonempty,repository,repository_autodiscovery::words,repository_investigation,source_port_inventory,transfer_learning::Budget};

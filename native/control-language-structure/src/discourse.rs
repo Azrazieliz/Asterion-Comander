@@ -105,6 +105,11 @@ pub fn original_request_contract(structure:&StructureModel,original:&str,memory:
 pub(crate) fn enrich_original_request_scope(structure:&StructureModel,graph:&Value,original:&str,contract:&mut Value,memory:u64,c:&AtomicBool)->Result<()>{
     if contract["originalObjective"]!=original||contract["originalSha256"]!=crate::hash(original.as_bytes()){return Err("E_INTEGRITY: original pragmatic request source changed".into());}
     contract["actualSourceDiscourseSegmentationProfile"]=json!("native-original-sentence-local-contract/2");
+    // Dependency coordinates remain compatible with historical source
+    // proofs; ordinary understanding must reopen any older cached meaning
+    // that predates acquired pragmatic operators and participant control.
+    contract["actualSourcePragmaticCompositionProfile"]=json!("native-source-pragmatic-composition/2");
+    contract["actualPragmaticDemandAcquisitionGrantBytes"]=json!(memory/2);
     contract["actualNativeSentenceBoundaryModelRevision"]=graph["boundaryModelRevision"].clone();
     contract["actualOriginalRequestSentenceSegments"]=if graph["sentenceSegments"].is_array(){graph["sentenceSegments"].clone()}else{json!([{"segment":0,"kind":"sentence-hypothesis","byteSpan":[0,original.len()],"root":graph["root"],"questionPunctuation":graph["questionPunctuation"]}])};
     let scope=&contract["originalStructuralScopeGraph"];

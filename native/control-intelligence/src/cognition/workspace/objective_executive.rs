@@ -260,6 +260,15 @@ pub(super) fn reconcile_analyzed_contract(s:&mut Interaction,contract:&Value)->R
             }
             continue;
         }
+        // The richer source process may establish the actual controlled
+        // owner outcome where the earlier structure saw only its matrix
+        // desire. Retain the matrix as exact operative context, but do
+        // not continue treating a statement of desire as a separate task.
+        if let Some(matrix)=force["actualOriginalControlledOwnerOutcome"]["actualOriginalVolitionalPredicate"]["originalSpan"].as_array(){
+          for old in e.obligations.iter_mut().filter(|o|o.required&&o.meaning["predicateSpan"].as_array()==Some(matrix)&&o.meaning["directiveMorphology"]!=true&&o.meaning["negativeDirectiveSignal"]!=true){
+            old.required=false;old.kind="context-or-dependent-meaning".into();old.surface_state="context-only".into();
+          }
+        }
         let kind=if row["negativeDirectiveSignal"]==true{"constraint"}else{"requested-outcome"};
         // A preexisting uninterpreted question is its enclosing original
         // scope, not a second request; refine it without discarding history
@@ -292,17 +301,31 @@ pub(super) fn valid(s:&Interaction)->bool{s.executive.as_ref().is_none_or(|e|e.v
 pub(super) fn ensure(s:&mut Interaction)->Result<(),String>{if s.executive.is_none()&&s.phase!="deleted"{s.executive=Some(Executive::new(s)?);}Ok(())}
 pub(super) fn prepare(s:&mut Interaction,grant:&Value,c:&AtomicBool)->Result<(),String>{
     ensure(s)?;
-    if s.executive.as_ref().is_some_and(|e|e.structural_contract_digest.is_some()||e.active_scope.is_some()||e.attempts.iter().any(|a|a["mechanism"]=="native-original-request-structure"))||compound::active(s){return Ok(());}
-    let cached=super::source_requested_operation::cached_current_contract(s).cloned();
+    if s.executive.as_ref().is_some_and(|e|e.active_scope.is_some()||e.original_text!=s.text)||compound::active(s){return Ok(());}
+    let memory=grant["memoryBytes"].as_u64().unwrap_or(64<<20);
+    const PROFILE:&str="native-source-pragmatic-composition/2";
+    let cached=super::source_requested_operation::cached_contract_for_current_grant(s,memory).cloned();
+    let cached_digest=cached.as_ref().map(|contract|digest("control.original-objective-structure",contract)).transpose()?;
+    if let Some(e)=s.executive.as_ref(){
+        let previous=e.attempts.iter().rev().find(|a|a["mechanism"]=="native-original-request-structure"&&a["actualSourcePragmaticCompositionProfile"]==PROFILE);
+        if let Some(pin)=cached_digest.as_deref(){
+          if e.structural_contract_digest.as_deref()==Some(pin)||previous.is_some_and(|r|r["actualAcquiredOriginalStructureDigest"]==pin){return Ok(());}
+        }else if previous.is_some_and(|r|r["actualAcquisitionMemoryGrant"].as_u64().is_some_and(|n|n>=memory)){return Ok(());}
+    }
     let contract=if let Some(contract)=cached{contract}else{
-        let memory=grant["memoryBytes"].as_u64().unwrap_or(64<<20);
         let language=super::source_requested_operation::language_for_structure(s,grant)?;
         let model=if language=="en"{control_language_structure::embedded::model(memory/2).ok()}else{control_language_structure::multilingual_pack::get(&language,memory/2).ok().flatten().map(|p|&p.model)};
         if let Some(model)=model{super::source_requested_operation::request_contract(s,model,memory,c)?}else{Value::Null}
     };
-    if let Some(e)=s.executive.as_mut(){e.apply_contract(&contract)?;e.attempts.push(json!({"mechanism":"native-original-request-structure","originalStructureAvailable":e.structural_contract_digest.is_some(),"meaningEstablished":false,"effectAuthorityGranted":false}));}
+    let digest=if contract.is_object(){Some(digest("control.original-objective-structure",&contract)?)}else{None};
+    if contract.is_object(){reconcile_analyzed_contract(s,&contract)?;}
+    if let Some(e)=s.executive.as_mut(){e.attempts.push(json!({"mechanism":"native-original-request-structure","actualSourcePragmaticCompositionProfile":PROFILE,
+      "actualAcquisitionMemoryGrant":memory,"actualAcquiredOriginalStructureDigest":digest,"originalStructureAvailable":e.structural_contract_digest.is_some(),
+      "actualPragmaticAcquisitionDeferred":contract["actualPragmaticDemandAcquisitionDeferred"].is_object(),
+      "meaningEstablished":false,"effectAuthorityGranted":false}));}
     Ok(())
 }
+
 fn refresh(s:&mut Interaction)->Result<(),String>{
     if s.executive.as_ref().is_some_and(|e|e.structural_contract_digest.is_none()&&e.active_scope.is_none()&&e.original_text==s.text){
         if let Some(contract)=super::source_requested_operation::cached_current_contract(s).cloned(){s.executive.as_mut().unwrap().apply_contract(&contract)?;}
