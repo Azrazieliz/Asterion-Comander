@@ -15,6 +15,12 @@ fn retained(s:&Interaction)->Plan{
  plan
 }
 pub(super) fn roots(s:&Interaction)->BTreeSet<String>{retained(s).original_sources}
+/// The common source representation must be acquired before a parsed whole
+/// compound or retained activity-dependent read is finalized. This is a
+/// nonterminal acquisition, not an alternate terminal phrase handler.
+pub(super) fn needs_original_contract(s:&Interaction,parsed:&Value)->bool{
+ parsed["state"]=="compound-understood"||!retained(s).activities.is_empty()
+}
 fn lexical(s:&Interaction,contract:&Value,lang:&str,memory:u64,c:&AtomicBool)->Result<Value,String>{
  if lang=="en"{return Ok(Value::Null)}
  if !matches!(lang,"fr"|"de"|"ja"){return Ok(Value::Null)}
@@ -72,9 +78,24 @@ fn replay(s:&Interaction)->Option<(Value,String,bool)>{
  if proof!=b["proof"]{return None}
  let answers=proof["actualSourceScopedActivityAnswers"].as_array()?.as_slice();if answers.is_empty(){return None}
  // An unresolved correction cannot support a completed answer to this gate.
- if !plan.unresolved.is_empty()||answers.iter().any(|r|r["actualMissingActivityPrerequisiteIds"].as_array().is_none_or(|v|!v.is_empty())){return None}
+ if answers.iter().all(|r|r["actualMissingActivityPrerequisiteIds"].as_array().is_none_or(|v|!v.is_empty())){return None}
  let surface=lifecycle::render(&proof,b["language"].as_str()?);if surface.trim().is_empty(){return None}
- let questions=contract["actualOriginalRequestSentenceSegments"].as_array()?;let complete=questions.iter().filter(|r|r["questionPunctuation"]==true).all(|q|answers.iter().any(|a|a["actualOriginalQueryScope"]==q["byteSpan"]));
+ let questions=contract["actualOriginalRequestSentenceSegments"].as_array()?;
+ let question_coverage=questions.iter().filter(|r|r["questionPunctuation"]==true).all(|q|answers.iter().any(|a|a["actualOriginalQueryScope"]==q["byteSpan"]));
+ // The native question may contain a second substantive request within
+ // one punctuation segment. A dependency answer cannot certify that
+ // unrelated predicate. Reuse the original structural scope, plus exact
+ // current lexical role proposals, to distinguish the supported requests.
+ let norm=|raw:&str|{let v=raw.to_lowercase();match v.as_str(){"sent"=>"send".into(),"sending"=>"send".into(),_ if v.ends_with('s')&&!v.ends_with("ss")&&v.len()>3=>v.trim_end_matches('s').to_owned(),_=>v}};
+ let required=control_language_structure::discourse::requested_content_clauses(contract);
+ let scope_coverage=required.iter().filter(|r|r["negativeDirectiveSignal"]!=true).all(|r|{
+  let Some([a,z])=serde_json::from_value::<[usize;2]>(r["predicateSpan"].clone()).ok()else{return false};
+  let Some(raw)=s.text.get(a..z).filter(|v|Some(*v)==r["originalPredicate"].as_str())else{return false};
+  let mut forms=BTreeSet::from([norm(raw)]);for l in b["lexical"]["actualNativeSourceLexicalProposals"].as_array().into_iter().flatten().filter(|l|l["actualOriginalTerm"].as_str().is_some_and(|t|t.eq_ignore_ascii_case(raw))){forms.extend(l["actualSourceInterlingualCandidateForms"].as_array().into_iter().flatten().filter_map(Value::as_str).map(norm));}
+  answers.iter().any(|row|{let Some([lo,hi])=serde_json::from_value::<[usize;2]>(row["actualOriginalQueryScope"].clone()).ok()else{return false};lo<=a&&z<=hi&&(forms.contains(&norm(row["actualOriginalDependencyGate"]["action"].as_str().unwrap_or("")))||forms.iter().any(|v|matches!(v.as_str(),"happen"|"happened"|"occur"|"occurred"|"complete"|"completed"|"finish"|"finished"|"remain"|"remaining"|"left")))})
+ });
+ let clear_relations=answers.iter().all(|row|row["actualMissingActivityPrerequisiteIds"].as_array().is_some_and(Vec::is_empty)&&row["actualUnresolvedLifecycleConflicts"].as_array().is_some_and(Vec::is_empty));
+ let complete=question_coverage&&scope_coverage&&clear_relations;
  Some((proof,surface,complete))
 }
 pub(super) fn available(s:&Interaction)->bool{replay(s).is_some()}
@@ -84,7 +105,7 @@ pub(super) fn answer(s:&mut Interaction,_grant:&Value,c:&AtomicBool)->Result<boo
  // A mixed request with additional unproved question clauses must go through
  // the common scope reconsideration process, not a terminal whole success.
  let contract=source_requested_operation::cached_current_contract(s).ok_or("E_INTEGRITY: current source lifecycle contract lost")?;
- let unresolved=contract["actualOriginalRequestSentenceSegments"].as_array().into_iter().flatten().filter(|r|r["questionPunctuation"]==true&&!proof["actualSourceScopedActivityAnswers"].as_array().into_iter().flatten().any(|p|p["actualOriginalQueryScope"]==r["byteSpan"])).cloned().collect::<Vec<_>>();
+ let mut unresolved=contract["actualOriginalRequestSentenceSegments"].as_array().into_iter().flatten().filter(|r|r["questionPunctuation"]==true&&!proof["actualSourceScopedActivityAnswers"].as_array().into_iter().flatten().any(|p|p["actualOriginalQueryScope"]==r["byteSpan"])).cloned().collect::<Vec<_>>();if !complete&&unresolved.is_empty(){unresolved.push(json!({"actualUnfulfilledNativeStructuralRequestOrCompetingLifecycleScope":true,"actualOriginalRequestContractDigest":pin(contract)}));}
  s.meaning=json!({"act":"source-planned-activity-dependency-query","originalSource":s.source,"actualExactNativePlanProof":true,"externalEffectsAuthorized":false});
  s.answers=json!({"status":if complete{"source-planned-activity-dependency-answer"}else{"source-planned-activity-dependency-partial"},"actualNativeSourceActivityLifecycleProof":proof,"actualUnresolvedOriginalScopes":unresolved,"externalEffectsAuthorized":false});
  s.responses.push(json!({"text":surface,"basis":"exact-source-planned-activity-dependency-proof"}));s.phase="done".into();s.blocker=Value::Null;s.pending=None;Ok(true)

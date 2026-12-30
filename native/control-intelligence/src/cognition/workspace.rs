@@ -1288,10 +1288,16 @@ fn step(s:&mut Interaction,grant:&Value,time:Option<i64>,cancel:&AtomicBool)->Re
                 s.interpretations=result["interpretations"].clone();
                 if !terminal{s.pending=Some(result["checkpoint"].clone());s.blocker=json!({"kind":result["suspension"],"detail":result["verificationDiagnostic"],"policyBoundary":result["policyBoundary"]});return Ok(());}
                 s.pending=None;s.blocker=Value::Null;
-                if result["state"]=="compound-understood"&&result["compoundInterpretation"]["complete"]==true&&result["compoundInterpretation"]["fullyUnderstood"]==true{
+                // Preserve productive shared source representations before
+                // adopting a closed-language hypothesis. Existing verified
+                // source proof candidates still compete in the common agenda.
+                let available=grant["work"].as_u64().unwrap_or(0).saturating_sub(s.total_work.saturating_sub(parse_before));
+                if available>0&&source_activity_lifecycle_context::needs_original_contract(s,&result){let mut source_grant=grant.clone();source_grant["work"]=json!(available);objective_executive::prepare(s,&source_grant,cancel)?;}
+                let competing_source_proof=source_activity_lifecycle_context::available(s);
+                if !competing_source_proof&&result["state"]=="compound-understood"&&result["compoundInterpretation"]["complete"]==true&&result["compoundInterpretation"]["fullyUnderstood"]==true{
                     objective_executive::finish_common_parse(s);objective_executive::selected(s,"ordinary-native-compound-meaning");compound::begin(s,&result)?;return Ok(());
                 }
-                if result["state"]=="understood"&&result["interpretations"].as_array().is_some_and(|r|r.len()==1&&r[0]["surfaceReplayed"]==true&&compound::is_read_only(&r[0]["meaning"])){
+                if !competing_source_proof&&result["state"]=="understood"&&result["interpretations"].as_array().is_some_and(|r|r.len()==1&&r[0]["surfaceReplayed"]==true&&compound::is_read_only(&r[0]["meaning"])){
                     let interpretation=&result["interpretations"][0];let tree=&interpretation["tree"];
                     let language=tree["nodes"].as_array().and_then(|nodes|nodes.iter().find(|node|node["id"]==tree["root"])).and_then(|node|node["features"]["language"].as_str());
                     if s.language!="auto"||language.is_some(){if s.language=="auto"{s.language=language.unwrap().into();}
