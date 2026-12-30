@@ -19,16 +19,32 @@ fn literal_default(v:&Value)->bool{k(v)=="Constant"&&!v["value"].is_object()&&!v
 fn usable<'a>(name:&str,bindings:&'a Bindings,aliases:&BTreeMap<String,usize>)->Option<&'a Value>{if sensitive(name)||aliases.contains_key(name){None}else{bindings.get(name)}}
 #[derive(Clone)]
 struct Writer{name:String,call:String,arguments:Value,requires:BTreeSet<String>,reads:BTreeSet<String>,writes:BTreeSet<String>,guaranteed:BTreeSet<String>,source:Value}
-fn writer(receiver:&str,method_name:&str,method:&Method,bindings:&Bindings,aliases:&BTreeMap<String,usize>)->Option<Writer>{
+fn parameter_role_binding(name:&str,ordinal:Option<usize>,method:&str,bindings:&Bindings,aliases:&BTreeMap<String,usize>,distinct:&[Value])->Option<(String,Value)>{
+ let mut candidates=BTreeMap::<String,Vec<Value>>::new();
+ if let Some(proof)=usable(name,bindings,aliases){candidates.entry(name.into()).or_default().push(json!({"actualOriginalExactNameRoleBinding":true,"actualOriginalCallerValueBinding":proof}));}
+ for prior in distinct.iter().filter(|r|r["actualOriginalMethod"]==method){
+  let args=&prior["actualOriginalInvocationArguments"];
+  let named=args["keywords"].as_array().into_iter().flatten().filter(|k|k["arg"]==name).map(|k|&k["value"]).collect::<Vec<_>>();
+  let expression=match named.as_slice(){[value]=>Some(*value),[]=>ordinal.and_then(|i|args["positional"].get(i)),_=>None};
+  let Some(expr)=expression else{continue;};let Some(caller)=super::name(expr)else{continue;};
+  let Some(binding)=usable(caller,bindings,aliases)else{continue;};
+  candidates.entry(caller.into()).or_default().push(json!({"actualOriginalExistingDistinctReceiverInvocation":prior,"actualOriginalCallerValueBinding":binding,"actualOriginalFormalRoleFromSameMethodInvocation":true,"actualSharedValueIntentRequiresIndependentReview":true}));
+ }
+ // Different possible caller values are an unresolved original role, not
+ // evidence that the first name or the first peer invocation is correct.
+ if candidates.len()!=1{return None;}let (actual,proofs)=candidates.into_iter().next()?;
+ Some((actual,json!(proofs)))
+}
+fn writer(receiver:&str,method_name:&str,method:&Method,bindings:&Bindings,aliases:&BTreeMap<String,usize>,distinct:&[Value])->Option<Writer>{
  if !method.closed||sensitive(method_name)||method_name.starts_with("__")||!method.deletes.is_empty()||method.guaranteed.is_empty()||!method.guaranteed.is_subset(&method.writes){return None;}
  let signature=&method.signature;if !signature["vararg"].is_null()||!signature["kwarg"].is_null(){return None;}
  let positional_only=body(signature,"posonlyargs").len();let positionals=body(signature,"posonlyargs").iter().chain(body(signature,"args")).collect::<Vec<_>>();if positionals.is_empty(){return None;}
  let defaults=body(signature,"defaults");let required=positionals.len().checked_sub(defaults.len())?;let mut arguments=vec![];let mut evidence=vec![];
  for(i,a)in positionals.iter().enumerate().skip(1){let n=a["arg"].as_str()?;
-  if i<required{let proof=usable(n,bindings,aliases)?;arguments.push(if i<positional_only{n.to_owned()}else{format!("{n}={n}")});evidence.push(json!({"actualInitializerFormal":n,"actualOriginalCallerValueBinding":proof,"actualPositionalOnly":i<positional_only,"actualArgumentExpression":n,"actualOriginalExactNameRoleBinding":true}));}
+  if i<required{let(actual,proof)=parameter_role_binding(n,Some(i-1),method_name,bindings,aliases,distinct)?;arguments.push(if i<positional_only{actual.clone()}else{format!("{n}={actual}")});evidence.push(json!({"actualInitializerFormal":n,"actualOriginalCallerValueBindingAlternatives":proof,"actualPositionalOnly":i<positional_only,"actualArgumentExpression":actual}));}
   else{let d=defaults.get(i-required)?;if !literal_default(d){return None;}evidence.push(json!({"actualInitializerFormal":n,"actualExistingSourceDeclaredDefault":d,"actualDefaultNotOverwritten":true}));}
  }
- for(i,a)in body(signature,"kwonlyargs").iter().enumerate(){let n=a["arg"].as_str()?;let default=signature["kw_defaults"].get(i)?;if default.is_null(){let proof=usable(n,bindings,aliases)?;arguments.push(format!("{n}={n}"));evidence.push(json!({"actualInitializerFormal":n,"actualOriginalCallerValueBinding":proof,"actualOriginalExactNameRoleBinding":true,"actualOriginalKeywordOnly":true,"actualArgumentExpression":n}));}else{if !literal_default(default){return None;}evidence.push(json!({"actualInitializerFormal":n,"actualExistingSourceDeclaredDefault":default,"actualDefaultNotOverwritten":true}));}}
+ for(i,a)in body(signature,"kwonlyargs").iter().enumerate(){let n=a["arg"].as_str()?;let default=signature["kw_defaults"].get(i)?;if default.is_null(){let(actual,proof)=parameter_role_binding(n,None,method_name,bindings,aliases,distinct)?;arguments.push(format!("{n}={actual}"));evidence.push(json!({"actualInitializerFormal":n,"actualOriginalCallerValueBindingAlternatives":proof,"actualOriginalKeywordOnly":true,"actualArgumentExpression":actual}));}else{if !literal_default(default){return None;}evidence.push(json!({"actualInitializerFormal":n,"actualExistingSourceDeclaredDefault":default,"actualDefaultNotOverwritten":true}));}}
  Some(Writer{name:method_name.to_owned(),call:format!("{receiver}.{method_name}({})",arguments.join(", ")),arguments:json!(evidence),requires:method.requires.clone(),reads:method.reads.clone(),writes:method.writes.clone(),guaranteed:method.guaranteed.clone(),source:method.source.clone()})
 }
 // A method spelling is not an object identity. A call excludes insertion
@@ -60,7 +76,7 @@ fn existing_calls(unit:&Unit,function:&Value,scope:&call_summary::Scope,locals:&
   let binding=bindings.get(name)?;let recorded=&binding["actualOriginalLocalBindingSourceSpan"];
   let start=usize::try_from(recorded[0].as_u64()?).ok()?;let end=usize::try_from(recorded[1].as_u64()?).ok()?;
   if binding["actualOriginalCallerSourcePath"]!=unit.path||binding["actualLocalBindingDefiniteOnOriginalNormalContinuation"]!=true||end>at||binding["actualOriginalLocalBindingSha256"]!=hash(unit.source.get(start..end)?){return None;}
-  if rebindings.get(name).into_iter().flatten().any(|&(a,z)|a<at&&z>end&&!(start<=a&&z<=end)){return None;}
+  if rebindings.get(name).into_iter().flatten().any(|&(a,z)|z>end&&!(start<=a&&z<=end)){return None;}
   Some(json!({"actualDistinctOriginalReceiver":name,"actualDistinctOriginalReceiverAllocationIdentity":other,"actualTargetReceiverAllocationIdentity":target,"actualExactCallSourceSpan":span(&unit.source,call),"actualDistinctOriginalBinding":binding}))
  };
  fn scan(unit:&Unit,v:&Value,out:&mut BTreeSet<String>,ignored:&mut Vec<Value>,scope:&call_summary::Scope,locals:&BTreeSet<String>,excluded:&BTreeSet<(usize,usize)>,distinct:&impl Fn(&str,&Value)->Option<Value>,b:&mut Budget,c:&AtomicBool)->Result<(),String>{
@@ -71,7 +87,7 @@ fn existing_calls(unit:&Unit,function:&Value,scope:&call_summary::Scope,locals:&
    let direct=if k(&v["func"])=="Attribute"{v["func"]["attr"].as_str().map(|m|(name(&v["func"]["value"]),m))}else{None};
    let resolved=method_call(&projected_call).map(|(r,m)|(Some(r),m));
    for (r,m) in direct.into_iter().chain(resolved).collect::<BTreeSet<_>>(){
-    if let Some(mut proof)=r.and_then(|n|distinct(n,v)){proof["actualOriginalMethod"]=json!(m);if !ignored.contains(&proof){ignored.push(proof);}}
+    if let Some(mut proof)=r.and_then(|n|distinct(n,v)){proof["actualOriginalMethod"]=json!(m);let original_invocation=if direct==Some((r,m)){v}else{&projected_call};proof["actualOriginalInvocationArguments"]=json!({"positional":original_invocation["args"],"keywords":original_invocation["keywords"]});if !ignored.contains(&proof){ignored.push(proof);}}
     else{out.insert(m.into());}
    }
   }
@@ -88,7 +104,7 @@ fn broad_repair_scope(roles:&Value,objective:&str)->bool{
 }
 #[derive(Clone)]struct State{order:Vec<usize>,definite:BTreeSet<String>,possible:BTreeSet<String>}
 fn minimal(order:&[usize],writers:&[Writer],missing:&BTreeSet<String>,initial:&BTreeSet<String>)->bool{
- let mut required=missing.clone();for i in order.iter().rev(){let w=&writers[*i];if w.guaranteed.is_disjoint(&required)||!w.writes.is_subset(&required){return false;}required.retain(|f|!w.guaranteed.contains(f));required.extend(w.requires.difference(initial).cloned());}required.is_empty()
+ let mut required=missing.clone();for i in order.iter().rev(){let w=&writers[*i];if w.guaranteed.is_disjoint(&required){return false;}required.retain(|f|!w.guaranteed.contains(f));required.extend(w.requires.difference(initial).cloned());}required.is_empty()
 }
 fn same_independent_order(a:&[usize],z:&[usize],writers:&[Writer])->bool{
  let sa=a.iter().copied().collect::<BTreeSet<_>>();let sz=z.iter().copied().collect::<BTreeSet<_>>();if sa!=sz{return false;}
@@ -103,13 +119,13 @@ pub(super) fn propose_scoped(unit:&Unit,function:&Value,row:&Value,receiver:&str
  // path admits this alternative to reordering.
  if missing.is_empty()||!missing.is_disjoint(&state.possible_fields)||sensitive(receiver)||!bindings.contains_key(receiver)||!use_method.deletes.is_empty(){return Ok(None);}
  let(previous,distinct_calls)=existing_calls(unit,function,scope,locals,excluded,receiver,aliases,bindings,b,c)?;let mut writers=vec![];
- for(n,m)in &class.methods{check(b,c)?;if n==consumer||previous.contains(n){continue;}let Some(w)=writer(receiver,n,m,bindings,aliases)else{continue;};
+ for(n,m)in &class.methods{check(b,c)?;if n==consumer||previous.contains(n){continue;}let Some(w)=writer(receiver,n,m,bindings,aliases,&distinct_calls)else{continue;};
   if !w.writes.is_disjoint(&state.possible_fields)||w.writes.intersection(&use_method.writes).any(|f|!missing.contains(f))||w.requires.iter().any(|f|state.possible_fields.contains(f)&&!state.fields.contains(f)){continue;}writers.push(w);
  }
  // Acquire dependencies backwards from the actual missing receiver field
  // obligations, not from a fixed operation vocabulary.
  let mut needed=missing.clone();loop{let before=needed.len();for w in &writers{check(b,c)?;if !w.guaranteed.is_disjoint(&needed){needed.extend(w.requires.difference(&state.fields).cloned());}}if needed.len()==before{break;}}
- writers.retain(|w|!w.guaranteed.is_disjoint(&needed)&&w.writes.is_subset(&needed));
+ writers.retain(|w|!w.guaranteed.is_disjoint(&needed));
  if writers.is_empty()||!writers.iter().any(|w|relevant(roles,objective,unit,function,class,consumer,&w.name,missing))&&!broad_repair_scope(roles,objective){return Ok(None);}
  // Search real source-defined causal writer chains. A writer may require
  // fields established by a different original method. No chosen writer

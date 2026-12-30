@@ -143,7 +143,21 @@ fn scan_flow(unit:&Unit,function:&Value,rows:&[Value],imports:&BTreeMap<String,V
      // considered normally reached for another downstream correction.
      aliases.clear();instances.clear();bindings.clear();if terminal{stop!();}continue;
     }
-    if !use_method.closed||!simple_call_args(call){aliases.clear();instances.clear();bindings.clear();if terminal{stop!();}continue;}if !forwarding.is_null(){trace.push(json!({"actualOriginalSingleCallSourceForwardingStateTransfer":forwarding,"actualOriginalConcreteReceiverStateSummary":use_method.source,"actualOriginalReceiverIdentityRetainedThroughClosedForwardingNormalPath":id,"actualForwardingRuntimeBindingIndependentlyEstablished":false}));}let next=instances.get_mut(&id).unwrap();for key in &use_method.deletes{next.fields.remove(key);}next.fields.extend(use_method.guaranteed.iter().cloned());next.possible_fields.extend(use_method.writes.iter().cloned());if let Some(t)=target{aliases.remove(t);missing_construction::bound(unit,row,t,&mut bindings);}if terminal{stop!();}continue;
+    if !use_method.closed||!simple_call_args(call){
+     // The admitted reader may dispatch a source value operation dynamically;
+     // its own normal state transition is not established. Do not lose the
+     // allocation identity of other original fresh, unescaped local objects
+     // merely because this receiver's result is unresolved. The existing
+     // checks excluded all tracked receivers from arguments and rejected
+     // ambient calls/receiver escape. Keep this continuation *conditional*,
+     // and withdraw this receiver's state rather than treating it as closed.
+     trace.push(json!({"actualOriginalConditionalReaderSourceSpan":span(&unit.source,row),"actualOriginalConditionalReaderMethod":use_method.source,
+       "actualReaderReceiverStateWithdrawn":id,"actualIndependentFreshReceiverIdentitiesStillTracked":instances.keys().copied().filter(|v|*v!=id).collect::<Vec<_>>(),
+       "actualOriginalReaderExecutionAndExternalIndependenceUnverified":true}));
+     instances.remove(&id);
+     if let Some(t)=target{aliases.remove(t);missing_construction::bound(unit,row,t,&mut bindings);}
+     if terminal{stop!();}continue;
+    }if !forwarding.is_null(){trace.push(json!({"actualOriginalSingleCallSourceForwardingStateTransfer":forwarding,"actualOriginalConcreteReceiverStateSummary":use_method.source,"actualOriginalReceiverIdentityRetainedThroughClosedForwardingNormalPath":id,"actualForwardingRuntimeBindingIndependentlyEstablished":false}));}let next=instances.get_mut(&id).unwrap();for key in &use_method.deletes{next.fields.remove(key);}next.fields.extend(use_method.guaranteed.iter().cloned());next.possible_fields.extend(use_method.writes.iter().cloned());if let Some(t)=target{aliases.remove(t);missing_construction::bound(unit,row,t,&mut bindings);}if terminal{stop!();}continue;
    }}
    // An unknown call or receiver can escape a known object, mutate its
    // namespace, or change dynamic dispatch. Stop carrying state through it.
