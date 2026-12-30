@@ -125,7 +125,7 @@ pub(super) fn select(s:&mut Interaction,model:&control_language_structure::Struc
  let memory=grant["memoryBytes"].as_u64().unwrap_or(64<<20);let contract=request_contract(s,model,memory,c)?;
  if contract.is_null(){return Ok(Value::Null);}
  let rows=contract["candidateObligations"].as_array().map(Vec::as_slice).unwrap_or(&[]);
- let forces=rows.iter().filter(|o|primary_scope(o,rows)).map(|row|control_language_structure::discourse::original_clause_request_force(&contract,row)).collect::<Vec<_>>();
+ let forces=rows.iter().map(|row|control_language_structure::discourse::original_clause_request_force(&contract,row)).filter(|r|r["actualPrimaryClauseRoot"].is_number()||r["actualOriginalControlledOwnerOutcome"].is_object()).collect::<Vec<_>>();
  let primary_requests=forces.iter().filter(|r|r["actualPositiveOriginalRequestForceCandidate"]==true).map(|r|r["actualOriginalClauseId"].clone()).collect::<Vec<_>>();
  let constraints=rows.iter().filter(|o|o["negativeDirectiveSignal"]==true).map(|row|json!({"actualOriginalConstraint":row,"actualPrimaryConstraint":primary_scope(row,rows),"actualConstraintMustBePreserved":true,"actualConstraintNotIndependentExecution":true})).collect::<Vec<_>>();
  let primary_constraint=constraints.iter().any(|r|r["actualPrimaryConstraint"]==true);

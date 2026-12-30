@@ -168,9 +168,19 @@ pub fn original_clause_request_force(contract:&Value,row:&Value)->Value{
     let directive=row["directiveMorphology"]==true&&primary_root.is_some();
     let negative=row["negativeDirectiveSignal"]==true;
     let interrogative=primary_root.is_some()&&(question.is_some()||!local_wh.is_empty()||!inverted.is_empty());
-    let force=if negative{"negative-directive-constraint"}else if directive{"structural-directive"}else if interrogative{"structural-interrogative"}else if addressed{"addressed-content-with-unresolved-request-force"}else{"non-request-or-unresolved-force"};
+    // A matrix volitional proposition and its addressed controlled
+    // complement express one possible objective. The exact source-derived
+    // controlled outcome is considered independently, while the matrix
+    // remains its context and never a separate executable act.
+    let volition=&graph["actualScopedPragmaticDemandGraph"];
+    let controlled=volition["actualOriginalAddressedVolitionalOutcomeCandidates"].as_array().into_iter().flatten().find(|v|
+        v["actualOriginalAddressedOutcomeClauseTokenId"]==*id&&v["actualDirectFirstPersonVolitionalOutcomeCandidate"]==true&&
+        v["externalEffectsAuthorized"]==false&&volition["actualOriginalSourceSha256"]==contract["originalSha256"]&&
+        v["actualOriginalOutcomePredicate"]["originalSpan"]==row["predicateSpan"]);
+    let force=if negative{"negative-directive-constraint"}else if directive{"structural-directive"}else if interrogative{"structural-interrogative"}else if controlled.is_some(){"source-controlled-owner-volitional-outcome"}else if addressed{"addressed-content-with-unresolved-request-force"}else{"non-request-or-unresolved-force"};
     json!({"actualOriginalClauseId":id,"actualPrimaryClauseRoot":primary_root,"actualStructuralRequestForce":force,
-        "actualPositiveOriginalRequestForceCandidate":!negative&&(directive||interrogative),
+        "actualPositiveOriginalRequestForceCandidate":!negative&&(directive||interrogative||controlled.is_some()),
+        "actualOriginalControlledOwnerOutcome":controlled,
         "actualOriginalLocalInterrogativeTokenIds":local_wh,"actualOriginalAuxiliaryInversionTokenIds":inverted,
         "actualOriginalQuestionSegment":question,"actualSecondPersonParticipantAddressed":addressed,
         "actualAddressedParticipantNotAnInstructionByItself":true,"actualOriginalDirectiveMorphology":directive,
@@ -185,7 +195,7 @@ pub fn requested_content_clauses(contract:&Value)->Vec<Value>{
     let verbal=|r:&Value|r["directiveMorphology"]==true||r["clauseId"].as_u64().and_then(|id|token_by_id.get(&id)).is_some_and(|t|matches!(t["partOfSpeech"].as_str(),Some("VERB"|"AUX")));
     let root=|r:&Value|r["predictedParent"].as_u64()==Some(0)||r["parentRelation"]=="root";
     let primary=|r:&Value|{let mut at=r;let mut seen=BTreeSet::new();loop{if root(at){return true;}if !matches!(at["parentRelation"].as_str(),Some("conj"|"parataxis")){return false;}let Some(parent)=at["predictedParent"].as_u64()else{return false;};if !seen.insert(parent){return false;}let Some(next)=by_id.get(&parent)else{return false;};if next["sentence"]!=r["sentence"]{return false;}at=next;}};
-    let explicit=|r:&Value|primary(r)&&original_clause_request_force(contract,r)["actualPositiveOriginalRequestForceCandidate"]==true;
+    let explicit=|r:&Value|original_clause_request_force(contract,r)["actualPositiveOriginalRequestForceCandidate"]==true;
     let requested=rows.iter().filter(|r|verbal(r)&&explicit(r)).filter_map(|r|r["clauseId"].as_u64()).collect::<BTreeSet<_>>();
     let inherited=|row:&Value|{
         let mut at=row;let mut seen=BTreeSet::new();

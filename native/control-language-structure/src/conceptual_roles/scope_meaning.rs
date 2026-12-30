@@ -118,6 +118,56 @@ fn marker_reading(model:&StructureModel,nodes:&BTreeMap<u64,&Value>,marker:&Valu
  let direct_known=marker["candidateOperatorMeanings"].as_array().is_some_and(|v|v.iter().any(|k|k!="unclassified-subordinate-scope"&&k!="coordination-scope-unresolved"));let mut composed=reading.families.clone();if !direct_known&&(!reading.unresolved.is_empty()||composed.is_empty()){composed.insert("unclassified-subordinate-scope".into());}if exclusive&&!negative&&!unresolved&&composed.iter().all(|v|matches!(v.as_str(),"conditional-trigger"|"necessary-condition"))&&!composed.is_empty(){composed=BTreeSet::from(["necessary-condition".into()]);}
  Ok(json!({"actualOriginalMarkerExpression":expression,"actualUncomposedOperatorMeaning":reading.value(),"actualOriginalModifierScopes":qualifiers,"actualComposedOperatorFamilies":composed,"actualQualifiedExclusiveMarkerScope":exclusive,"actualNegatedRelationshipNotClauseTruth":negative,"actualUnresolvedMarkerModifierScope":unresolved,"actualNoAutomaticReverseImplication":true,"actualMeaningNotSelectedByAnswerOutcome":true}))
 }
+/// Derive owner-directed outcome hypotheses from the actual source
+/// proposition and participant control, rather than treating an addressed
+/// participant, a wish, or a lexical operation as a command by itself.
+/// First-person source volition with a uniquely addressed complement
+/// controller is productive across lexical concepts and languages.
+fn controlled_outcomes(model:&StructureModel,graph:&Value,nodes:&BTreeMap<u64,&Value>,scope:&Value,bank:&mut Lexicon,c:&AtomicBool)->Result<Vec<Value>>{
+ let mut out=vec![];
+ let clauses=scope["clauses"].as_array().map(Vec::as_slice).unwrap_or(&[]);
+ let exact=|id:u64|scope["originalSourceTokens"].as_array().into_iter().flatten().find(|r|r["tokenId"].as_u64()==Some(id)).cloned().unwrap_or(Value::Null);
+ let role_person=|node:&Value,person:&str|pos(node)=="PRON"&&tag(node).contains(person);
+ for edge in scope["scopeEdges"].as_array().into_iter().flatten(){
+   cancelled(c)?;
+   if !matches!(edge["actualPredictedAttachment"].as_str(),Some("xcomp"|"ccomp")){continue;}
+   let(Some(parent),Some(child))=(edge["parentClauseTokenId"].as_u64(),edge["childClauseTokenId"].as_u64())else{continue;};
+   let(Some(matrix),Some(target))=(nodes.get(&parent).copied(),nodes.get(&child).copied())else{continue;};
+   if matrix["head"]!=0||pos(matrix)!="VERB"||pos(target)!="VERB"||tag(matrix).contains("Mood=Cnd")||tag(matrix).contains("Tense=Past"){continue;}
+   let Some(frame)=clauses.iter().find(|v|v["clauseTokenId"].as_u64()==Some(child))else{continue;};
+   let matrix_roles=nodes.values().copied().filter(|n|n["head"].as_u64()==Some(parent)).collect::<Vec<_>>();
+   let subjects=matrix_roles.iter().copied().filter(|n|matches!(rel(n),"nsubj"|"csubj")).collect::<Vec<_>>();
+   let [requester]=subjects.as_slice()else{continue;};
+   if !role_person(requester,"Person=1"){continue;}
+   // Reported/conditional/negative or interrogative intentions remain
+   // propositions rather than admitted new requested operations.
+   let nonpositive=|n:&Value|tag(n).contains("Polarity=Neg")||tag(n).contains("Mood=Cnd")||rel(n)=="neg";
+   if nonpositive(matrix)||matrix_roles.iter().any(|n|nonpositive(n))||
+      graph["frames"].as_array().into_iter().flatten().any(|f| f["head"].as_u64()==Some(parent)&&f["questionPunctuation"]==true)||
+      graph["root"].as_u64()==Some(parent)&&graph["questionPunctuation"]==true{continue;}
+   let target_roles=nodes.values().copied().filter(|n|n["head"].as_u64()==Some(child)).collect::<Vec<_>>();
+   let target_subjects=target_roles.iter().copied().filter(|n|matches!(rel(n),"nsubj"|"csubj")).collect::<Vec<_>>();
+   let explicit=if let [subject]=target_subjects.as_slice(){role_person(subject,"Person=2").then_some(*subject)}else{None};
+   let implicit=if target_subjects.is_empty()&&edge["actualPredictedAttachment"]=="xcomp"{
+     let objects=matrix_roles.iter().copied().filter(|n|matches!(rel(n),"obj"|"iobj")).collect::<Vec<_>>();
+     if let [controller]=objects.as_slice(){if role_person(controller,"Person=2")&&frame["possibleImplicitControllerSourceRoles"].as_array().into_iter().flatten().any(|v|v["tokenId"].as_u64()==rid(controller)){Some(*controller)}else{None}}else{None}
+   }else{None};
+   let Some(controller)=explicit.or(implicit)else{continue;};
+   if nonpositive(target)||target_roles.iter().any(|n|nonpositive(n)){continue;}
+   let meaning=lexical_operator(model,matrix,None,"modal",bank,c)?;
+   if !meaning.families.contains("possible-volitional-purpose")||meaning.families.iter().any(|v|v!="possible-volitional-purpose"){continue;}
+   let(Some(requester_id),Some(controller_id))=(rid(requester),rid(controller))else{continue;};
+   let evidence=[exact(parent),exact(child),exact(requester_id),exact(controller_id)];
+   if evidence.iter().any(Value::is_null){continue;}
+   out.push(json!({"actualOriginalOwnerVolitionalClauseTokenId":parent,"actualOriginalAddressedOutcomeClauseTokenId":child,
+      "actualOriginalVolitionalPredicate":evidence[0],"actualOriginalOutcomePredicate":evidence[1],
+      "actualOriginalRequesterRole":evidence[2],"actualOriginalAddressedControllerRole":evidence[3],
+      "actualOriginalVolitionalConceptAlternatives":meaning.value(),"actualOriginalComplementScope":edge,
+      "actualAddressedControllerIsExplicit":explicit.is_some(),"actualDirectFirstPersonVolitionalOutcomeCandidate":true,
+      "actualExpressedDesireMayStillBeNonDirective":true,"actualOriginalOutcomeNotYetFulfilled":true,"externalEffectsAuthorized":false}));
+ }
+ Ok(out)
+}
 fn role_demand(node:&Value)->Option<&'static str>{match rel(node){"nsubj"|"csubj"|"obj"|"iobj"=>Some("demand-original-role-value"),"det"|"amod"=>Some("demand-nominal-restriction-or-choice"),"nummod"=>Some("demand-quantity"),"obl" if node["relation"]=="obl:tmod"=>Some("demand-temporal-relation"),"obl" if node["relation"]=="obl:loc"=>Some("demand-spatial-relation"),"obl"=>Some("demand-original-oblique-role-value"),_=>None}}
 pub(super) fn enrich(model:&StructureModel,graph:&Value,text:&str,offset:u64,scope:&mut Value,bank:&mut Lexicon,c:&AtomicBool)->Result<()>{
  let nodes=graph["tokens"].as_array().ok_or("E_SCOPE: original pragmatic intent tokens")?.iter().filter_map(|n|Some((rid(n)?,n))).collect::<BTreeMap<_,_>>();let source=hash(text.as_bytes());
@@ -197,7 +247,8 @@ pub(super) fn enrich(model:&StructureModel,graph:&Value,text:&str,offset:u64,sco
   for marker in nodes.values().filter(|v|v["head"].as_u64()==Some(head)&&matches!(rel(v),"case"|"mark")){let reading=lexical_operator(model,marker,None,"relation",bank,c)?;possible_temporal_marker|=reading.families.iter().any(|k|k.contains("temporal")||k.contains("before"));case_readings.push(json!({"actualOriginalQualifierMarker":marker,"actualSourceTemporalRelationAlternatives":reading.value()}));}
   if temporal||possible_temporal_marker{qualifiers.push(json!({"actualQualifiedClauseTokenId":root,"actualOriginalTemporalRole":role,"actualOriginalTemporalOperatorReadings":case_readings,"actualIndependentTemporalRoleOrContentQualified":temporal,"actualTemporalMarkerOnlyAlternative":possible_temporal_marker&&!temporal,"actualOriginalTemporalHeadMeaning":head_meaning.value(),"actualClockTimeOrDeadlineNotYetIndependentlyGrounded":true,"actualOriginalTemporalScopeNotSiblingDirective":true}));}
  }}
- scope["actualScopedPragmaticDemandGraph"]=json!({"schema":"asterion.control.source-scoped-pragmatic-demand-graph/1","actualOriginalSourceSha256":source,"sourceLanguage":model.language,"sourceStructureRevision":model.revision,"actualOriginalSourceOffset":offset,"actualInterClauseMeaningCandidates":edges,"actualExactIndependentDemandOccurrences":demands,"actualTemporalQualifierScopes":qualifiers,"actualNoContextualAnswerOrExternalEffectInferred":true,"actualUnresolvedScopeAlternativesPreserved":true,"actualStructuralRequestForceRevalidationRequired":true,"meaningEstablished":false,"externalEffectsAuthorized":false});Ok(())
+ let addressed_outcomes=controlled_outcomes(model,graph,&nodes,scope,bank,c)?;
+ scope["actualScopedPragmaticDemandGraph"]=json!({"schema":"asterion.control.source-scoped-pragmatic-demand-graph/1","actualOriginalSourceSha256":source,"sourceLanguage":model.language,"sourceStructureRevision":model.revision,"actualOriginalSourceOffset":offset,"actualInterClauseMeaningCandidates":edges,"actualExactIndependentDemandOccurrences":demands,"actualTemporalQualifierScopes":qualifiers,"actualOriginalAddressedVolitionalOutcomeCandidates":addressed_outcomes,"actualNoContextualAnswerOrExternalEffectInferred":true,"actualUnresolvedScopeAlternativesPreserved":true,"actualStructuralRequestForceRevalidationRequired":true,"meaningEstablished":false,"externalEffectsAuthorized":false});Ok(())
 }
 
 /// Bind only to actual accepted original structural request force. A
