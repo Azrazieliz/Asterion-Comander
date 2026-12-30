@@ -99,7 +99,7 @@ impl Current{
         // These are exact retained native representation fields, not owner
         // text classification. Each candidate revalidates its own roots.
         let retained=s.discourse.as_object().into_iter().flatten().any(|(key,value)|{
-            matches!(key.as_str(),"nativeVisualArtifactContext"|"screenFocus"|"sourceSemanticVisualDiscourse"|"sourceVisualJointBindingContext"|"nativeVisualSourceQuestionContinuity"|"sourceArtisticVisualContext"|"actualExplicitlyReviewedPreviewContinuity"|"sourceUnifiedVisualScene"|"nativeUnifiedVisualScene"|"sourceRecordingVisualContext"|"sourceElysiumVisualContext")&&
+            matches!(key.as_str(),"nativeOriginalSourceQuantityContext"|"nativeVisualArtifactContext"|"screenFocus"|"sourceSemanticVisualDiscourse"|"sourceVisualJointBindingContext"|"nativeVisualSourceQuestionContinuity"|"sourceArtisticVisualContext"|"actualExplicitlyReviewedPreviewContinuity"|"sourceUnifiedVisualScene"|"nativeUnifiedVisualScene"|"sourceRecordingVisualContext"|"sourceElysiumVisualContext")&&
             (value.as_object().is_some_and(|r|!r.is_empty())||value.as_array().is_some_and(|r|!r.is_empty()))
         });
         let observed=(s.discourse["lastIntegrationObservation"]["receipt"]["schema"]=="asterion.control.integration-observation/1"||s.discourse["lastIntegrationSkillRun"]["run"]["observations"].as_array().is_some_and(|v|!v.is_empty())||s.discourse["projectSourceAcquisitionObservations"].as_array().is_some_and(|v|!v.is_empty()));

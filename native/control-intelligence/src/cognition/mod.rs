@@ -1,20 +1,24 @@
 //! Connected Control cognition over the existing shared Asterion foundation.
 //! The operation boundary is a trusted host adapter, not a conversational grammar.
-pub mod continuation;
+#[cfg(test)] pub mod continuation;
+#[cfg(not(test))] pub use control_engineering_core::cognition::continuation;
 #[cfg(test)] pub mod engineering;
 #[cfg(not(test))] #[path="engineering_facade.rs"] pub mod engineering;
 mod native_observation_criterion;
 pub mod induction;
 #[path="local_experimental_skill.rs"]mod local_experimental_skill;
-mod protocol_learning;
-pub mod feature_learning;
+#[cfg(test)] mod protocol_learning;
+#[cfg(not(test))] use control_engineering_core::cognition::protocol_learning;
+#[cfg(test)] pub mod feature_learning;
+#[cfg(not(test))] pub use control_engineering_core::cognition::feature_learning;
 pub mod acquisition;
 pub mod language;
 mod live_voice_understanding;
 pub mod language_pair_learning;
 mod neural_pair_query;
 mod expert_arbitration_query;
-pub mod science;
+#[cfg(test)] pub mod science;
+#[cfg(not(test))] pub use control_engineering_core::cognition::science;
 pub mod semantic;
 use control_perception_core::factor_graph;
 mod compositional_entailment;

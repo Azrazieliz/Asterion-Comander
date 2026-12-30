@@ -6,6 +6,7 @@ use super::*;
 #[path="source_visual_directed_network_consequence.rs"] mod source_visual_directed_network_consequence;
 pub(super) fn network_consequence_available(scene:&Value,cl:&Clause)->bool{source_visual_directed_network_consequence::available(scene,cl)}
 pub(super) fn network_consequence_answer(s:&Interaction,scene:&Value,cl:&Clause,contract:&Value,grant:&Value,c:&AtomicBool)->Result<Option<(Value,String)>,String>{source_visual_directed_network_consequence::answer(s,scene,cl,contract,grant,c)}
+pub(super) fn quantity_networks(s:&Interaction,scene:&Value,grant:&Value,c:&AtomicBool)->Result<Vec<(String,Vec<super::source_quantity_constraint_graph::Node>,Vec<super::source_quantity_constraint_graph::Edge>)>,String>{source_visual_directed_network_consequence::quantity_networks(s,scene,grant,c)}
 const KEY:&str="nativeVisualExplanationContext";
 const SCHEMA:&str="asterion.control.source-scoped-visual-explanation-context/1";
 fn hash(v:&Value)->String{asterion_store::persistence::hash(v.to_string().as_bytes())}

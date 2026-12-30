@@ -58,6 +58,7 @@ pub mod source_relational_semantics;
 pub mod source_labelled_diagram;
 pub mod source_region_text_assembly;
 pub mod source_graph_reasoning;
+pub mod source_quantity_constraint_graph;
 pub mod source_connector_assignment;
 pub mod source_joint_visual_binding;
 pub mod source_layout_affordance;

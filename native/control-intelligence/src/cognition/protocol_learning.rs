@@ -118,7 +118,7 @@ fn source_backends(model:&Value)->Result<Vec<Value>,String>{
  Ok(vec![json!({"path":"protocol.py","source":python}),json!({"path":"protocol.mjs","source":javascript})])
 }
 
-pub(super) fn infer(q:&Value,c:&AtomicBool)->Result<Value,String>{
+pub fn infer(q:&Value,c:&AtomicBool)->Result<Value,String>{
  check(c)?;
  let mem=q["grant"]["memoryBytes"].as_u64().unwrap_or(64<<20);
  let initial_need=resident_bytes(&q["traces"])?.saturating_mul(16).saturating_add(resident_bytes(&q["checkpoint"])?.saturating_mul(4)).saturating_add(1<<20);
@@ -196,7 +196,7 @@ fn project_file(path:&str,source:String)->Value{json!({"path":path,"sha256":aste
 /// generated Java/JS transition programs contain the model, not an externally
 /// supplied implementation. The generic transactional workspace is reusable
 /// infrastructure; only the state graph and structural UI choice are inferred.
-pub(super) fn project(q:&Value,c:&AtomicBool)->Result<Value,String>{project_with_layout(q,c,false)}
+pub fn project(q:&Value,c:&AtomicBool)->Result<Value,String>{project_with_layout(q,c,false)}
 fn project_with_layout(q:&Value,c:&AtomicBool,compact_actions:bool)->Result<Value,String>{
  check(c)?;
  let prior=q.get("candidate").ok_or("E_INPUT: inferred original protocol candidate required")?;
@@ -277,7 +277,7 @@ fn project_with_layout(q:&Value,c:&AtomicBool,compact_actions:bool)->Result<Valu
 /// Recompose the same inferred source project from an actual rendered
 /// layout measurement. Pin every prior generated file and original model;
 /// the revision changes presentation, not any learned transition.
-pub(super) fn project_revise(q:&Value,c:&AtomicBool)->Result<Value,String>{
+pub fn project_revise(q:&Value,c:&AtomicBool)->Result<Value,String>{
  check(c)?;
  let prior=q.get("priorProject").ok_or("E_INPUT: prior inferred protocol project source")?;
  let evidence=q.get("renderEvidence").ok_or("E_INPUT: actual prior render evidence")?;
@@ -310,7 +310,7 @@ pub(super) fn project_revise(q:&Value,c:&AtomicBool)->Result<Value,String>{
 }
 /// Pure single-event native replay for an inferred model. A model digest
 /// binds its bytes, not any execution authority. No device action is issued.
-pub(super) fn apply(q:&Value,c:&AtomicBool)->Result<Value,String>{
+pub fn apply(q:&Value,c:&AtomicBool)->Result<Value,String>{
  check(c)?;
  let model=q.get("model").ok_or("E_INPUT: protocol model required")?;
  let event=q.get("event").ok_or("E_INPUT: protocol event required")?;
@@ -345,7 +345,7 @@ pub(super) fn apply(q:&Value,c:&AtomicBool)->Result<Value,String>{
 /// Form original behavioral questions from the current inferred state
 /// graph. Expected outputs are intentionally absent: an independently
 /// observed source must answer before any generated question becomes fit.
-pub(super) fn probe(q:&Value,c:&AtomicBool)->Result<Value,String>{
+pub fn probe(q:&Value,c:&AtomicBool)->Result<Value,String>{
  check(c)?;
  let model=q.get("model").ok_or("E_INPUT: protocol model required")?;
  let model_digest=q["modelDigest"].as_str().ok_or("E_INPUT: protocol model digest")?;
@@ -404,7 +404,7 @@ pub(super) fn probe(q:&Value,c:&AtomicBool)->Result<Value,String>{
 /// Learn from a new original observation without treating a self-authored
 /// expected output as independent evidence. The prior source and candidate
 /// must both be pinned; replay the prior fit before changing the hypothesis.
-pub(super) fn refine(q:&Value,c:&AtomicBool)->Result<Value,String>{
+pub fn refine(q:&Value,c:&AtomicBool)->Result<Value,String>{
  check(c)?;
  let prior=q.get("prior").ok_or("E_INPUT: prior inferred protocol candidate")?;
  let old=q["priorTraces"].as_array().filter(|x|!x.is_empty()).ok_or("E_EVIDENCE: prior original protocol traces")?;

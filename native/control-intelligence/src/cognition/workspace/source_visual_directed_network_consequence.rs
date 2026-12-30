@@ -305,3 +305,17 @@ pub(super) fn answer(s:&Interaction,scene:&Value,cl:&Clause,contract:&Value,gran
  let row=json!({"schema":VERSION,"actualOriginalObjectiveSpan":[cl.start,cl.end],"actualOriginalObjectiveClause":cl.text,"actualOriginalObjectiveClauseSha256":asterion_store::persistence::hash(cl.text.as_bytes()),"actualOriginalNativeClauseMeaning":cl.native,"actualSelectedSourceOccurrenceIds":refs,"actualSelectedSourceRelationIds":relations,"actualOriginalDirectSourceRelationshipEvidence":[],"actualConditionalNativeExplanatoryProofs":[],"actualConditionalIndependentSourceExplanationAlternatives":models,"actualDirectedSourceConsequenceResourceDeferred":deferred,"actualSourceObligationState":if models.is_empty(){"unresolved-source-directed-consequence"}else{"conditional-source-contextual-explanation"},"actualSourceObligationQualification":"original-depicted-route-structure-and-isolated-structural-intervention","actualPhysicalCausalTruthEstablished":false,"newCaptureOrExecutionAuthorized":false});
  Ok(Some((row,answer)))
 }
+
+/// Reopen the same verified current source network used by the directed
+/// consequence engine. No new visual observation, inferred physical flow,
+/// or synthetic node identity is introduced for quantitative reasoning.
+pub(super) fn quantity_networks(s:&Interaction,scene:&Value,grant:&Value,c:&AtomicBool)->Result<Vec<(String,Vec<super::super::source_quantity_constraint_graph::Node>,Vec<super::super::source_quantity_constraint_graph::Edge>)>,String>{
+ use super::super::source_quantity_constraint_graph as quantity;
+ let mut work=grant["work"].as_u64().unwrap_or(10000)/4;let memory=grant["memoryBytes"].as_u64().unwrap_or(64<<20)/8;let mut authority=Authority::new(s)?;let mut out=vec![];
+ for row in scene["actualNativeOriginalSourceTopologicalRoles"]["components"].as_array().into_iter().flatten(){
+  if c.load(Ordering::Acquire){return Err("E_CANCELLED: current original quantity network".into());}let Some(n)=network(scene,row,&mut authority,&mut work,memory,c)?else{continue;};if !n.complete||n.edges.iter().any(|e|e["actualKnownDirectionInOriginalRepresentation"]!=true){continue;}
+  let mut nodes=vec![];for id in &n.roles{let o=&scene["occurrences"][id];let names=o["sourceCues"].as_array().into_iter().flatten().filter(|cue|crate::cognition::workspace::visual_context_graph::source_identity_cue_can_name(o,cue)&&cue["sourceFacts"].as_array().is_some_and(|f|!f.is_empty())).filter_map(|cue|cue["text"].as_str().filter(|v|!v.trim().is_empty())).collect::<BTreeSet<_>>();let label=if names.len()==1{names.first().unwrap().to_string()}else{String::new()};nodes.push(quantity::Node{id:id.clone(),label,evidence:json!({"actualOriginalSourceOccurrenceId":id,"actualOriginalCanonicalSourceOccurrence":o,"actualOriginalSourceFactReferences":o["sourceFacts"],"actualSourceRoleLabelNotPhysicalIdentity":true})});}
+  let edges=n.edges.iter().filter_map(|e|Some(quantity::Edge{from:e["actualSourceOccurrenceIds"][0].as_str()?.to_owned(),to:e["actualSourceOccurrenceIds"][1].as_str()?.to_owned(),evidence:e.clone()})).collect::<Vec<_>>();if nodes.len()!=n.roles.len()||edges.len()!=n.edges.len(){continue}out.push((n.root,nodes,edges));
+ }
+ Ok(out)
+}

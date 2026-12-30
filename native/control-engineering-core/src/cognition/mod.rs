@@ -3,6 +3,12 @@
 pub mod engineering;
 #[path="../../../control-intelligence/src/cognition/continuation.rs"]
 pub mod continuation;
+#[path="../../../control-intelligence/src/cognition/science.rs"]
+pub mod science;
+#[path="../../../control-intelligence/src/cognition/feature_learning.rs"]
+pub mod feature_learning;
+#[path="../../../control-intelligence/src/cognition/protocol_learning.rs"]
+pub mod protocol_learning;
 #[path="../../../control-intelligence/src/cognition/native_observation_criterion.rs"]
 mod native_observation_criterion;
 pub mod induction {pub use super::native_observation_criterion::{observed_matches,tolerances};}
