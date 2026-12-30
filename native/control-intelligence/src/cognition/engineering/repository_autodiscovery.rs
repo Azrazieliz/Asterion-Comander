@@ -470,6 +470,12 @@ fn run_inner(q:&Value,c:&AtomicBool)->Result<Value,String>{
        Err(e) if e.starts_with("E_INTEGRITY")=>return Err(e),
        Err(e)=>unresolved["originalOwnedObjectProtocolUnresolved"]=json!(e)
       }
+    }
+    // Static source investigation is an alternative to unsupported typed
+    // lowering in either admitted source language, not a Python-only route.
+    // The Rust guard diagnostics may themselves discover missing structural
+    // representation and generate independent local compiler probes.
+    if q["snapshot"]["files"].as_array().is_some_and(|files|files.iter().any(|f|f["path"].as_str().is_some_and(|p|p.ends_with(".py")||p.ends_with(".rs")))){
       unresolved["actualOriginalUntypedSourceEffectControlFlow"]=super::repository_investigation::effect_graph(&q["snapshot"],objective,memory,c)?;
       unresolved["untypedSourceEffectsAndInvariantHypothesesRetained"]=json!(true);
     }

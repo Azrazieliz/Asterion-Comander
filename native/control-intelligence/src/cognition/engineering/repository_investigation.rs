@@ -12,6 +12,19 @@ pub(super) fn static_diagnosis(snapshot:&Value,index:&Value,objective:&str,grant
 pub(super) fn static_diagnosis_budget(snapshot:&Value,index:&Value,objective:&str,memory:u64,b:&mut super::transfer_learning::Budget,c:&AtomicBool)->Result<Value,String>{static_semantic_invariants::analyze_with_budget(snapshot,index,objective,memory,b,c)}
 pub(super) fn object_protocol(q:&Value,objective:&str,discovery:&Value,c:&AtomicBool)->Result<Option<Value>,String>{owned_object_protocol::investigate(q,objective,discovery,c)}
 pub(super) fn effect_graph(snapshot:&Value,objective:&str,memory:u64,c:&AtomicBool)->Result<Value,String>{repository_effect_graph::analyze(snapshot,objective,memory,c)}
+pub(super) fn acquire_source_observer(evidence:&Value,b:&mut super::transfer_learning::Budget,c:&AtomicBool)->Result<Option<Value>,String>{repository_effect_graph::acquire_source_observer(evidence,b,c)}
+pub(super) fn can_acquire_source_counterexample(snapshot:&Value,objective:&str)->bool{repository_effect_graph::supports_original_counterexample_acquisition(snapshot,objective)}
+/// Reuse original source diagnosis from the common route portfolio instead
+/// of rerunning graph acquisition on unchanged material. The result is a
+/// diagnostic frontier, not a repaired project or a permission to execute.
+pub(super) fn retained_source_counterexample_evidence(v:&Value,objective:&str)->Option<Value>{
+ let expected=asterion_store::persistence::hash(objective.as_bytes());let mut pending=vec![v];
+ while let Some(row)=pending.pop(){match row{
+  Value::Object(o)=>{if row["schema"]=="asterion.control.original-cross-representation-admission-evidence/1"&&row["actualOriginalObjectiveSha256"]==expected&&row["externalEffectsAuthorized"]==false&&row["actualObservedStructuralAdmissionExclusions"].as_array().is_some_and(|v|!v.is_empty()){return Some(row.clone());}pending.extend(o.values());}
+  Value::Array(a)=>pending.extend(a),_=>{}
+ }}None
+}
+
 use serde_json::{json,Value};use std::{cmp::Reverse,collections::{BTreeMap,BTreeSet,BinaryHeap},sync::atomic::{AtomicBool,Ordering}};
 pub(super) fn impact(index:&Value,objective:&str,c:&AtomicBool)->Result<Value,String>{
  let units=index["units"].as_array().ok_or("E_INVESTIGATION: exact completed source units")?;

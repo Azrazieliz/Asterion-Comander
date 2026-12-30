@@ -10,6 +10,7 @@ mod feature_composition;
 mod abstraction_invention;
 #[path="repository_rust_typed_dependency_repair.rs"]
 mod rust_typed_dependency_repair;
+#[path="repository_rust_duplicate_evaluation_repair.rs"] mod rust_duplicate_evaluation_repair;
 pub(super) fn rust_original_typed_dependency_repair(snapshot:&Value,index:&Value,objective:&str,memory:u64,b:&mut Budget,c:&AtomicBool)->Result<Option<Value>,String>{rust_typed_dependency_repair::propose(snapshot,index,objective,memory,b,c)}
 #[path="repository_semantic_dependency_repair.rs"]
 mod semantic_dependency_repair;
@@ -118,6 +119,24 @@ fn materialize(snapshot:&Value,edits:&[Edit],memory:u64,c:&AtomicBool)->Result<(
  next["revision"]=json!(format!("isolated-source-architecture:{}",digest("control.source-architecture-transaction",&json!(transaction))?));let candidate=source_port_inventory::manifest(&next)?;
  Ok((next,json!({"originalSourceManifest":original,"candidateSourceManifest":candidate,"sourceEdits":transaction,"originalRepositoryWritten":false,"actualOriginalSourcePreimagesVerified":true,"actualHostCompilationEstablished":false})))
 }
+pub(super) fn duplicated_evaluation_candidate(snapshot:&Value,index:&Value,objective:&str,observation:&Value,memory:u64,b:&mut Budget,c:&AtomicBool)->Result<Option<Value>,String>{
+ repository::validate_completed_index(snapshot,index,c)?;
+ let Some(proposal)=rust_duplicate_evaluation_repair::propose(snapshot,observation,memory,c)?else{return Ok(None);};
+ let (symbols,_,_)=source_graph(index,c)?;let proof=&proposal["actualOriginalSourceSingleEvaluationProof"];
+ let mut matching=symbols.values().filter(|s|proposal["path"]==s.path&&proof["actualOriginalSourceMethod"]==s.name&&s.language=="rust"&&!sensitive(s));
+ let Some(owner)=matching.next()else{return Ok(None);};if matching.next().is_some(){return Ok(None);}
+ let mut edits=Vec::new();for row in proposal["actualExactSourceEdits"].as_array().into_iter().flatten(){
+  b.spend(1,1)?;let path=nonempty(row,"path")?;let Some((a,z))=row["startByte"].as_u64().zip(row["endByte"].as_u64())else{return Ok(None);};
+  let (Ok(a),Ok(z))=(usize::try_from(a),usize::try_from(z))else{return Ok(None);};
+  let Some((before,after))=row["before"].as_str().zip(row["after"].as_str())else{return Ok(None);};
+  edits.push(Edit{path,start:a,end:z,before:before.into(),after:after.into(),source:owner.id.clone(),target:owner.id.clone(),reason:proof.clone()});
+ }
+ if edits.is_empty(){return Ok(None);}
+ let (candidate,transaction)=materialize(snapshot,&edits,memory,c)?;
+ if candidate["files"].as_array().into_iter().flatten().find(|f|f["path"]==proposal["path"]).is_none_or(|f|f["source"]!=proposal["candidateSource"]){return Err("E_INTEGRITY: isolated single-evaluation source candidate changed during exact materialization".into());}
+ let frozen=digest("control.original-source-single-evaluation-candidate",&json!({"objective":hash(objective),"originalSource":transaction["originalSourceManifest"],"candidateSource":transaction["candidateSourceManifest"]}))?;
+ let result=json!({"schema":"asterion.control.native-original-single-evaluation-source-transaction/1","state":"native-original-source-repair-candidate-unverified","originalObjective":objective,"candidateSnapshot":candidate,"actualSourceTransaction":transaction,"actualOriginalSingleEvaluationSourceRepairEvidence":proof,"frozenCandidateDigest":frozen,"complete":true,"objectiveComplete":false,"actualOriginalRuntimeDefectOrRepairQualificationStillRequiresIndependentExecution":true,"productionActivationAuthorized":false,"publicationAuthorized":false,"externalEffectsAuthorized":false});b.memory(&result)?;Ok(Some(result))
+}
 fn entry(s:&Symbol,snapshot:&Value)->Option<Value>{Some(match s.language.as_str(){
  "rust"=>json!({"language":"rust","path":s.path,"symbol":s.name}),
  "python"=>json!({"language":"python","path":s.path,"symbol":s.name,"module":py_module(snapshot,s)?}),
@@ -155,7 +174,13 @@ pub(super) fn run(q:&Value,objective:&str,obligations:&Value,b:&mut Budget,c:&At
  // objectives even when no admitted native interpreter/repair family can
  // reproduce the target. It does not purport to execute source behavior.
  let static_report=match b.investigation_slice(4){Ok(mut child)=>{let actual=repository_investigation::static_diagnosis_budget(snapshot,&index,objective,memory,&mut child,c);b.settle_investigation(&child)?;match actual{Ok(v)=>v,Err(e)if e.starts_with("E_CANCELLED")||e.starts_with("E_INTEGRITY")=>return Err(e),Err(e)=>json!({"actualOriginalStaticSemanticAnalysisUnresolved":e})}},Err(e)=>json!({"actualOriginalStaticSemanticAnalysisUnresolved":e})};
- let goal_report=match b.investigation_slice(4){Ok(mut child)=>{let actual=repository_investigation::static_goal(snapshot,&index,objective,&q["grant"],true,&mut child,c);b.settle_investigation(&child)?;match actual{Ok(v)=>v,Err(e)if e.starts_with("E_CANCELLED")||e.starts_with("E_INTEGRITY")=>return Err(e),Err(e)=>json!({"actualOriginalStaticGoalArchitectureUnresolved":e})}},Err(e)=>json!({"actualOriginalStaticGoalArchitectureUnresolved":e})};
+ let mut goal_report=match b.investigation_slice(4){Ok(mut child)=>{let actual=repository_investigation::static_goal(snapshot,&index,objective,&q["grant"],true,&mut child,c);b.settle_investigation(&child)?;match actual{Ok(v)=>v,Err(e)if e.starts_with("E_CANCELLED")||e.starts_with("E_INTEGRITY")=>return Err(e),Err(e)=>json!({"actualOriginalStaticGoalArchitectureUnresolved":e})}},Err(e)=>json!({"actualOriginalStaticGoalArchitectureUnresolved":e})};
+ if let Some(observation)=q.get("actualOriginalNativeProgramDuplicationEvidence").filter(|v|v.is_object()){
+   if let Ok(mut child)=b.investigation_slice(3){
+     let actual=duplicated_evaluation_candidate(snapshot,&index,objective,observation,memory,&mut child,c);b.settle_investigation(&child)?;
+     match actual{Ok(Some(v))=>goal_report["actualOriginalSingleEvaluationRepairAlternative"]=v,Ok(None)=>{},Err(e)if e.starts_with("E_CANCELLED")||e.starts_with("E_INTEGRITY")=>return Err(e),Err(e)=>goal_report["actualOriginalSingleEvaluationRepairUnresolved"]=json!(e)}
+   }
+ }
  let attach_static=|mut row:Value|{row["actualOriginalStaticSemanticArchitecture"]=static_report.clone();row["actualOriginalGoalStaticArchitecture"]=goal_report.clone();row["actualOriginalCompilerDiagnosticAlternativeAvailable"]=json!(true);row};
  if !original_architecture_requested{return Ok(Some(attach_static(json!({"schema":"asterion.control.original-source-architecture-diagnosis/1","state":"native-original-static-source-architecture-diagnosis","sourceRoot":nonempty(q,"sourceRoot")?,"originalObjective":objective,"originalObligationContract":obligations,"actualOriginalRepositoryImpact":impact,"actualOriginalSourceIndexDigest":index["snapshotDigest"],"completeSuppliedSourceIndexEstablished":true,"actualRuntimeBindingEstablished":false,"actualWholeOriginalObjectiveFulfillmentEstablished":false,"productionActivationAuthorized":false,"externalEffectsAuthorized":false,"publicationAuthorized":false}))));}
  let semantic=match b.investigation_slice(2){Ok(mut child)=>{let actual=semantic_dependency_repair::run(q,objective,obligations,&symbols,&edges,&index,&mut child,c,memory);b.settle_investigation(&child)?;match actual{Ok(v)=>v,Err(e)if e.starts_with("E_CANCELLED")||e.starts_with("E_INTEGRITY")||e.starts_with("E_PROVENANCE")||e.starts_with("E_REVISION")=>return Err(e),Err(e)=>Some(json!({"actualNativeSourceSemanticDependencyVerificationUnresolved":e,"actualOriginalStaticSourceCandidatePreserved":goal_report["actualOriginalStaticSemanticDependencyRepairAlternative"]["candidateSnapshot"].is_object()}))}},Err(e)=>Some(json!({"actualNativeSourceSemanticDependencyVerificationUnresolved":e,"actualOriginalStaticSourceCandidatePreserved":goal_report["actualOriginalStaticSemanticDependencyRepairAlternative"]["candidateSnapshot"].is_object()}))};if let Some(value)=&semantic{if value["candidateSnapshot"]["files"].as_array().is_some_and(|f|!f.is_empty())||value["state"]=="native-frozen-semantic-dependency-failed-independent-assessment"{return Ok(Some(attach_static(value.clone())));}}

@@ -132,17 +132,41 @@ pub(super) fn advance_deferred(s:&mut Interaction,grant:&Value,c:&AtomicBool)->R
  }
  let result=(||->Result<Option<Value>,String>{
    if cursor["schema"]!="asterion.control.deferred-original-document-semantic-reading/1"||cursor["originalQuestionSha256"]!=asterion_store::persistence::hash(s.text.as_bytes())||cursor["originalOwnerSource"]!=s.source{return Err("E_INTEGRITY: document semantic continuation scope changed".into());}
-   let next=cursor["next"].as_u64().ok_or("E_INTEGRITY: source semantic continuation position")? as usize;
+   let mut next=cursor["next"].as_u64().ok_or("E_INTEGRITY: source semantic continuation position")? as usize;
    let mut cache: BTreeMap<String,Value>=serde_json::from_value(cursor["semanticCache"].clone()).map_err(|_|"E_INTEGRITY: exact source semantic continuation cache")?;
-   if let Some(next)=document_role_relevance::advance_deferred(s,&mut cursor["plan"],next,&mut cache,memory,c)?{
-      cursor["next"]=json!(next);cursor["semanticCache"]=json!(cache);
-      let total=cursor["plan"]["deferredOriginalSemanticAcquisitionPlan"].as_array().map(Vec::len).unwrap_or(0);
-      s.answers=json!({"status":"source-passages-found-semantic-reading-in-progress","actualSelectedSemanticClauseCount":total,"completedSemanticClauseCount":next,"sourceClaimTruthEstablished":false,"externalEffectsAuthorized":false});
-      // One actual selected original clause evaluation constitutes progress;
-      // elapsed time is reported separately, never equated to primitive work.
-      s.total_work=s.total_work.saturating_add(1);return Ok(None);
+   // The former one-clause transport boundary serialized and resealed the
+   // entire unchanged Interaction even for millisecond cache hits. Keep a
+   // renewable work/transition allowance and a short cooperative delivery
+   // quantum, but share the admitted local cache across clauses in this slice.
+   // Slow acquisition, cancellation, and source withdrawal still stop at the
+   // exact next clause, and there is no cap on the total number of clauses.
+   let start=std::time::Instant::now();
+   let allowance=grant["work"].as_u64().unwrap_or(1).min(grant["transitions"].as_u64().unwrap_or(8)).max(1);
+   let total=cursor["plan"]["deferredOriginalSemanticAcquisitionPlan"].as_array().ok_or("E_INTEGRITY: deferred original source semantic plan")?.len();
+   let mut consumed=0u64;
+   loop {
+      if next<total&&consumed>0&&(consumed>=allowance||start.elapsed()>=std::time::Duration::from_millis(100)){break;}
+      if !s.evidence.source_packet_generation_current(){cursor["semanticCache"]=json!(cache);return Err("E_STALE: original source generation changed during deferred interpretation".into());}
+      let progress=document_role_relevance::advance_deferred(s,&mut cursor["plan"],next,&mut cache,memory,c);
+      match progress {
+         Ok(Some(position))=>{
+            if position<=next{return Err("E_INTEGRITY: deferred source semantic cursor did not advance".into());}
+            next=position;consumed+=1;
+            s.total_work=s.total_work.saturating_add(1);
+            cursor["next"]=json!(next);
+         },
+         Ok(None)=>{
+            let completed=document_role_relevance::complete_deferred(s,cursor["plan"].clone(),&cache,c).map(Some);
+            if completed.is_err(){cursor["semanticCache"]=json!(cache);}
+            return completed;
+         },
+         Err(error)=>{cursor["semanticCache"]=json!(cache);return Err(error);}
+      }
    }
-   document_role_relevance::complete_deferred(s,cursor["plan"].clone(),&cache,c).map(Some)
+   cursor["semanticCache"]=json!(cache);
+   s.answers=json!({"status":"source-passages-found-semantic-reading-in-progress","actualSelectedSemanticClauseCount":total,"completedSemanticClauseCount":next,"sourceClaimTruthEstablished":false,"externalEffectsAuthorized":false});
+   return Ok(None);
+
  })();
  match result{
    Ok(Some(plan))=>{s.responses.retain(|row|row["basis"]!="deferred-source-provisional-evidence");if !finish_scoped(s,plan,grant,c)?{return Err("E_INTEGRITY: completed original source plan lost coverage".into());}Ok(())},

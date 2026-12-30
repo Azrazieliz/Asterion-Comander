@@ -116,7 +116,12 @@ impl Compiler<'_>{
     _=>return Err(format!("E_TYPE: unsupported original source ordering option {n}")),
    }
   }
-  let sequence=if values.len()==1{self.finite_iterable(values.remove(0),false)}else{json!({"op":"array","items":values})};
+  // A plain sort over represented mapping keys gives a deterministic
+  // ordering without observing historical dictionary insertion order.
+  // Callback sorting remains strict because callbacks and stable ties
+  // can observe original order. Other iterable kinds retain their order.
+  let order_independent_mapping_keys=id=="sorted"&&callback.is_none();
+  let sequence=if values.len()==1{self.finite_iterable(values.remove(0),order_independent_mapping_keys)}else{json!({"op":"array","items":values})};
   let (operator,sequence)=if let Some(callback)=callback{(format!("{id}_keyed"),self.decorate_callback(&callback,sequence,&callback_scope,depth+1)?)}else if self.mutable_source_values{let item=self.fresh();let ordinal=self.fresh();let value=variable(&item);let key=self.source_project(value.clone());(format!("{id}_keyed"),json!({"op":"map","value":sequence,"itemName":item,"indexName":ordinal,"body":{"op":"record","fields":{"key":key,"value":value}}}))}else{(id.to_owned(),sequence)};
   let values=if id=="sorted"{vec![sequence,reverse]}else{vec![sequence,boolean(has_default),default]};
   let result=source_value(&operator,values);Ok(local(bindings,if id=="sorted"{self.source_new(result)}else{result}))

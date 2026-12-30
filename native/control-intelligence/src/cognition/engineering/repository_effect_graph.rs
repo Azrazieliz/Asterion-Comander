@@ -150,6 +150,11 @@ fn invariant_frontier(cfg:&Cfg,c:&AtomicBool)->Result<Value,String>{
  }
  Ok(json!(rows))
 }
+pub(super) fn acquire_source_observer(evidence:&Value,b:&mut super::super::transfer_learning::Budget,c:&AtomicBool)->Result<Option<Value>,String>{source_admission::acquire_local_observer(evidence,b,c)}
+pub(super) fn supports_original_counterexample_acquisition(snapshot:&Value,objective:&str)->bool{
+ snapshot["files"].as_array().is_some_and(|f|f.iter().any(|r|r["path"].as_str().is_some_and(|p|p.ends_with(".rs"))))&&
+ source_admission::has_explicit_original_source_material(objective)
+}
 pub(super) fn analyze(snapshot:&Value,objective:&str,memory:u64,c:&AtomicBool)->Result<Value,String>{
  let manifest=super::super::source_port_inventory::manifest(snapshot)?;let goal=stems(objective);let mut units=vec![];let mut skipped=vec![];let mut retained_bytes=0u64;
  let files=snapshot["files"].as_array().ok_or("E_SCOPE: original exact source snapshot")?;
