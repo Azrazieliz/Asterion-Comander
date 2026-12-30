@@ -5,6 +5,9 @@
 //! survive the transition to the common semantic query/synthesis engines.
 use super::*;
 const FIELD:&str="sourceConversationIntentGraph";
+mod own_process;
+pub(super) fn observe_own_process(s:&mut Interaction,outcome:&Value)->Result<Option<Value>,String>{own_process::attach(s,outcome)}
+pub(super) fn own_process_records(s:&Interaction)->Vec<Value>{own_process::records(s)}
 const SCHEMA:&str="asterion.control.source-conversation-intent-graph/1";
 fn id(n:&Value)->Option<u64>{n["id"].as_u64()}
 fn pos(n:&Value)->&str{n["partOfSpeech"].as_str().unwrap_or("")}
@@ -330,6 +333,7 @@ fn compact_field(v:&Value,limit:u64)->Value{
 fn compact_turn(row:&Value)->Result<Value,String>{
  if row["boundedSourceMeaningView"]==true{return Ok(row.clone());}
  let mut v=json!({"schema":SCHEMA,"actualPropositionFocus":row["actualPropositionFocus"],"actualComposedScopeFocus":row["actualComposedScopeFocus"],"actualContextualOperationSelectionObservation":row["actualContextualOperationSelectionObservation"],"originalSource":row["originalSource"],"originalText":row["originalText"],"originalLanguage":row["originalLanguage"],"actualLiveSourcePacketLease":row["actualLiveSourcePacketLease"],"actualOriginalProjectIdentity":row["actualOriginalProjectIdentity"],"actualOriginalTextSha256":row["actualOriginalTextSha256"],"originalUtteranceByteSpan":row["originalUtteranceByteSpan"],"actualAdmittedAct":row["actualAdmittedAct"],"sourceOnlyUnresolvedTurn":row["sourceOnlyUnresolvedTurn"],"semanticAtoms":row["semanticAtoms"],"actualSourceRoleParticipants":row["actualSourceRoleParticipants"],"actualOriginalSourceRoleOccurrences":row["actualOriginalSourceRoleOccurrences"],"independentClauseActs":row["independentClauseActs"],"sourceRoots":row["sourceRoots"],"actualOriginalIntentSourceRoots":row["actualOriginalIntentSourceRoots"],"actualIndependentAnswerProofSourceRoots":row["actualIndependentAnswerProofSourceRoots"],"actualAnswerProofSourceWithdrawalApplied":row["actualAnswerProofSourceWithdrawalApplied"],"priorTurnLinks":row["priorTurnLinks"],"actualTopicAffinityReconstructedFromSourceRoles":row["actualTopicAffinityReconstructedFromSourceRoles"],"verifiedAnswerStatus":row["verifiedAnswerStatus"],"responseDigest":row["responseDigest"],"fullSourceTurnReceiptDigest":row["digest"],"boundedSourceMeaningView":true,"omittedStructuresNotReconstructed":true,"effectAuthorityChanged":false});
+ if row["actualObservedOwnObjectiveProcess"].is_object(){v["actualObservedOwnObjectiveProcess"]=row["actualObservedOwnObjectiveProcess"].clone();}
  if row["correctionReceipt"].is_object(){v["correctionReceipt"]=compact_field(&row["correctionReceipt"],4<<10);}
  if row["sourceSpeechIntent"].is_object(){v["sourceSpeechIntent"]=compact_field(&row["sourceSpeechIntent"],4<<10);}
  seal(v)
@@ -385,7 +389,7 @@ pub(super) fn surviving(s:&Interaction,removed:&BTreeSet<String>)->Value{let mut
  let Some(intent)=row["actualOriginalIntentSourceRoots"].as_array().map(|v|v.iter().filter_map(Value::as_str).map(str::to_owned).collect::<BTreeSet<_>>())else{continue;};let Some(source)=row["originalSource"].as_str()else{continue;};if !intent.contains(source)||!intent.is_disjoint(removed)||row["originalText"].as_str().is_none_or(|v|row["actualOriginalTextSha256"]!=asterion_store::persistence::hash(v.as_bytes())){continue;}
  // Drop every evidence-bearing answer projection before re-sealing an
  // original source turn. A later source inquiry must obtain fresh proof.
- if let Some(fields)=row.as_object_mut(){for key in ["actualPropositionFocus","actualComposedScopeFocus","correctionReceipt","responseDigest","actualIndependentAnswerProofSourceRoots"]{fields.remove(key);}}
+ if let Some(fields)=row.as_object_mut(){for key in ["actualPropositionFocus","actualComposedScopeFocus","actualObservedOwnObjectiveProcess","correctionReceipt","responseDigest","actualIndependentAnswerProofSourceRoots"]{fields.remove(key);}}
  row["actualIndependentAnswerProofSourceRoots"]=json!([]);row["sourceRoots"]=json!(intent);row["verifiedAnswerStatus"]=json!("source-proof-withdrawn-original-meaning-retained");row["actualAnswerProofSourceWithdrawalApplied"]=json!(true);
  if let Some(links)=row["priorTurnLinks"].as_array_mut(){links.retain(|r|root_set(r).is_disjoint(removed));}
  if root_set(&row).is_disjoint(removed){if let Ok(record)=seal(row){rows.push(record);}}

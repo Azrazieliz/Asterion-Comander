@@ -191,6 +191,7 @@ pub fn source_contract(model:&StructureModel,semantic:Option<&SemanticGraphModel
     let graph=analyze_text(model,boundary,original,memory,c)?;
     let semantics=annotate(model,semantic,original,&graph,memory,c)?;
     let parsed=clauses(&graph,&semantics)?;let mut contract=obligation_contract(model,original,&graph,&semantics,&parsed);structural_alternatives(model,original,&graph,&mut contract,memory,c)?;contract["actualOriginalScopedQuantityCandidates"]=crate::source_quantification::acquire(&contract,original,&model.language);
+    discourse::enrich_original_request_scope(model,&graph,original,&mut contract,memory,c)?;
     Ok(contract)
 }
 
@@ -213,6 +214,7 @@ pub fn formulate_document(model:&StructureModel,semantic:Option<&SemanticGraphMo
     let graph=analyze_text(model,boundary,original,memory,c)?;let semantics=annotate(model,semantic,original,&graph,memory,c)?;let parsed=clauses(&graph,&semantics)?;
     if parsed.is_empty(){return Err("E_OBJECTIVE: no clause structure".into());}
     let mut source_contract=obligation_contract(model,original,&graph,&semantics,&parsed);structural_alternatives(model,original,&graph,&mut source_contract,memory,c)?;
+    discourse::enrich_original_request_scope(model,&graph,original,&mut source_contract,memory,c)?;
     let mut ids=BTreeSet::new();let mut descriptors=vec![];
     for row in catalog{cancelled(c)?;let id=row["id"].as_str().ok_or("E_OBJECTIVE: registered capability identity")?;if !ids.insert(id){return Err("E_OBJECTIVE: duplicate capability identity".into());}descriptors.push(descriptor(model,semantic,boundary,row,memory,c)?);}
     if descriptors.is_empty(){return Ok(json!({"schema":"asterion.control.objective-understanding/1","modelRevision":model.revision,"structure":graph,"semanticGraph":semantics,"sourceObligationContract":source_contract,"hypotheses":[],"originalObjective":original,"meaningEstablished":false,"externalEffectsAuthorized":false}));}

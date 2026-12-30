@@ -67,7 +67,7 @@ fn contextual_make(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<b
  let proof=super::source_requested_operation::select(s,model,&ontology,grant,cancel)?;
  if proof["actualOriginalOperationGroundingComplete"]!=true||proof["actualOtherPrimaryRequestedOperationPresent"]!=false{return Ok(false);}
  let Some(rows)=proof["actualQualifiedRequestedOperationScopes"].as_array().filter(|v|v.len()==1)else{return Ok(false);};
- let row=&rows[0];if row["actualRequestedNativeOperation"]!="retain-contextual-native-computation-skill"{return Ok(false);}
+ let row=&rows[0];if row["actualRequestedNativeOperation"]!="retain-contextual-native-computation-skill"||super::source_requested_operation::operation_is_explanatory_inquiry(row){return Ok(false);}
  let clause_id=&row["actualOriginalSourceOwnedOperationScope"]["originalClauseId"];let contract=&proof["actualOriginalRequestContract"];
  let Some(clause)=contract["candidateObligations"].as_array().into_iter().flatten().find(|r|r["clauseId"]==*clause_id)else{return Ok(false);};
  let argument_spans=clause["originalArgumentRoles"].as_array().into_iter().flatten().filter(|role|role["role"].as_str().is_some_and(|r|r!="subject"&&!r.starts_with("nsubj"))).map(|r|&r["originalSpan"]).collect::<Vec<_>>();

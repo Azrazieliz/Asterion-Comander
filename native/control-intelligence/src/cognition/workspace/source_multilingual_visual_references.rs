@@ -46,6 +46,10 @@ fn request_roles(s:&Interaction,cl:&Clause,contract:&Value)->Vec<RequestRole>{
  for p in cl.native["sourceRoleParticipants"].as_array().into_iter().flatten(){if p["grammaticalRoleNotWorldFact"]!=true{continue;}let Some((mut a,mut b))=span(&p["originalSourceSpan"])else{continue;};if cl.native["actualOriginalClauseLocalInputSpan"]==json!([cl.start,cl.end])&&b<=cl.end-cl.start{a+=cl.start;b+=cl.start;}let Some(argument)=p["entity"].as_str()else{continue;};if let Some(row)=role(s,cl,tokens,a,b,Some(argument),p){out.insert((row.argument.clone(),a,b),row);}}
  out.into_values().collect()
 }
+/// The native scene executive consumes the same original full-role
+/// evidence before ordinary question binding. No additional language
+/// parsing, discarded modifier or newly inferred label is required.
+pub(super) fn original_request_role_plan(s:&Interaction,cl:&Clause,contract:&Value)->Vec<Value>{request_roles(s,cl,contract).into_iter().map(|r|r.witness).collect()}
 pub(super) fn acquire(s:&Interaction,scene:&Value,clauses:&mut [Clause],contract:&Value,grant:&Value,c:&AtomicBool)->Result<(),String>{
  let Some(language)=SourceRoleConceptAligner::current_role_request_language(s)else{return Ok(());};let memory=grant["memoryBytes"].as_u64().unwrap_or(64<<20);let mut remaining=grant["work"].as_u64().unwrap_or(10000)/6;let mut aligner=SourceRoleConceptAligner::role_only(memory/3);let labels=source_candidates(scene);if labels.is_empty(){return Ok(());}
  let n=clauses.len();let source_sha=asterion_store::persistence::hash(s.text.as_bytes());for(i,cl)in clauses.iter_mut().enumerate(){if cl.negative{continue;}if let Some(rows)=cl.structure.as_array_mut(){rows.retain(|v|v.get("actualNativeOriginalMultilingualSourceRoleReferenceAlternatives").is_none());}let roles=request_roles(s,cl,contract);if roles.is_empty(){continue;}

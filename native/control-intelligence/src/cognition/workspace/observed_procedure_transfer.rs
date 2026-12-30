@@ -78,7 +78,7 @@ pub(super) fn execute(s:&mut Interaction,inputs:&[(Source,Vec<EvidenceFact>)],gr
  let Some(model)=model else{return Ok(None);};
  let intent=super::super::source_requested_operation::select(s,model,&ontology(),grant,c)?;
  if intent["actualOriginalOperationGroundingComplete"]!=true||intent["actualOtherPrimaryRequestedOperationPresent"]==true{return Ok(None);}
- let scopes=intent["actualQualifiedRequestedOperationScopes"].as_array().map(Vec::as_slice).unwrap_or(&[]);let [scope]=scopes else{return Ok(None);};let Some(op)=scope["actualRequestedNativeOperation"].as_str()else{return Ok(None);};
+ let scopes=intent["actualQualifiedRequestedOperationScopes"].as_array().map(Vec::as_slice).unwrap_or(&[]);let [scope]=scopes else{return Ok(None);};if super::super::source_requested_operation::operation_is_explanatory_inquiry(scope){return Ok(None);}let Some(op)=scope["actualRequestedNativeOperation"].as_str()else{return Ok(None);};
  let (hints,lexical)=fresh_hints(s,&intent,&language,memory,c)?;
  let mut successful=BTreeMap::<String,(Source,Value,String,Vec<Value>,Vec<Value>)>::new();
  for(source,facts)in inputs{

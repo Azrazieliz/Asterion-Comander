@@ -19,6 +19,7 @@ pub(super) struct Executive{
     // Exact original acquired scope/attachment witnesses, not inferred
     // causal facts. They preserve dependent content across execution.
     #[serde(default,skip_serializing_if="Vec::is_empty")] meaning_dependencies:Vec<Value>,
+    #[serde(default,skip_serializing_if="Vec::is_empty")] pragmatic_demands:Vec<Value>,
     #[serde(default)] selected_mechanism:Option<String>,
     #[serde(default)] attempts:Vec<Value>,
     #[serde(default)] source_tried:BTreeSet<String>,
@@ -63,7 +64,7 @@ impl Executive{
         fields!(original_source,original_text,original_text_sha256,original_offset,original_language,structural_contract_digest,
             selected_mechanism,source_tried,read_alternative_active,source_gap_signatures,common_source_parse_attempted,common_parse_started,common_parse_finished,
             terminal_observed,terminal_content_observers_ran,independent_scope_attempted,deferred_source_scopes,active_scope,ordinary_reconsideration_attempted);
-        for rows in [&self.source_segments,&self.meaning_dependencies,&self.attempts,&self.source_alternative_contributions,&self.contributions]{bytes=bytes.saturating_add(super::json_rows_wire_extent(rows));}
+        for rows in [&self.source_segments,&self.meaning_dependencies,&self.pragmatic_demands,&self.attempts,&self.source_alternative_contributions,&self.contributions]{bytes=bytes.saturating_add(super::json_rows_wire_extent(rows));}
         for v in [&self.common_parse_result,&self.common_source_parse_checkpoint,&self.original_contribution]{bytes=bytes.saturating_add(v.as_ref().map(super::json_wire_extent).unwrap_or(4));}
         for entries in [&self.source_mechanism_work,&self.source_deferrals]{for (key,value) in entries{bytes=bytes.saturating_add(super::serialized_extent(key)?).saturating_add(super::json_wire_extent(value)).saturating_add(2);}}
         bytes=bytes.saturating_add(2);
@@ -80,12 +81,14 @@ impl Executive{
     }
     fn new(s:&Interaction)->Result<Self,String>{
         let text=s.compound["originalText"].as_str().unwrap_or(&s.text);let offset=s.compound["originalOffset"].as_u64().unwrap_or(s.source_text_origin_offset);let span=[0,text.len()];let root=obligation(&s.source,text,span,"whole-objective",true,Value::Null)?;
-        Ok(Self{original_source:s.source.clone(),original_text:text.to_owned(),original_text_sha256:sha(text),original_offset:offset,original_language:s.language.clone(),structural_contract_digest:None,obligations:vec![root],source_segments:vec![],meaning_dependencies:vec![],selected_mechanism:None,attempts:vec![],source_tried:BTreeSet::new(),source_mechanism_work:BTreeMap::new(),source_deferrals:BTreeMap::new(),read_alternative_active:false,source_alternative_contributions:vec![],source_gap_signatures:BTreeSet::new(),common_parse_result:None,common_source_parse_attempted:false,common_source_parse_checkpoint:None,common_parse_started:false,common_parse_finished:false,terminal_observed:false,terminal_content_observers_ran:false,independent_scope_attempted:false,deferred_source_scopes:vec![],active_scope:None,contributions:vec![],original_contribution:None,ordinary_reconsideration_attempted:false})
+        Ok(Self{original_source:s.source.clone(),original_text:text.to_owned(),original_text_sha256:sha(text),original_offset:offset,original_language:s.language.clone(),structural_contract_digest:None,obligations:vec![root],source_segments:vec![],meaning_dependencies:vec![],pragmatic_demands:vec![],selected_mechanism:None,attempts:vec![],source_tried:BTreeSet::new(),source_mechanism_work:BTreeMap::new(),source_deferrals:BTreeMap::new(),read_alternative_active:false,source_alternative_contributions:vec![],source_gap_signatures:BTreeSet::new(),common_parse_result:None,common_source_parse_attempted:false,common_source_parse_checkpoint:None,common_parse_started:false,common_parse_finished:false,terminal_observed:false,terminal_content_observers_ran:false,independent_scope_attempted:false,deferred_source_scopes:vec![],active_scope:None,contributions:vec![],original_contribution:None,ordinary_reconsideration_attempted:false})
     }
     fn valid(&self,s:&Interaction)->bool{
         self.original_source==s.source&&sha(&self.original_text)==self.original_text_sha256&&self.obligations.iter().all(|o|self.original_text.get(o.original_span[0]..o.original_span[1]).is_some_and(|v|sha(v)==o.original_clause_sha256))&&
         self.meaning_dependencies.iter().all(|r|r["originalObjectiveSha256"]==self.original_text_sha256&&r["externalEffectsAuthorized"]==false&&
             bounds(&self.original_text,&r["parentScope"]).is_some()&&bounds(&self.original_text,&r["childScope"]).is_some())&&
+        self.pragmatic_demands.iter().all(|r|r["originalObjectiveSha256"]==self.original_text_sha256&&r["externalEffectsAuthorized"]==false&&
+            bounds(&self.original_text,&r["originalDemandSpan"]).is_some()&&bounds(&self.original_text,&r["originalRequestedScope"]).is_some())&&
         if let Some([a,b])=self.active_scope{self.original_text.get(a..b)==Some(s.text.as_str())&&self.original_offset.checked_add(a as u64)==Some(s.source_text_origin_offset)}else{self.original_text==s.text||compound::active(s)||s.discourse["nativeMixedDialogueExecution"].is_object()&&open_dialogue::mixed_execution_valid(s)}
     }
     fn apply_contract(&mut self,contract:&Value)->Result<(),String>{
@@ -127,6 +130,39 @@ impl Executive{
         let row_index=contract["candidateObligations"].as_array().into_iter().flatten().filter_map(|r|Some((r["clauseId"].as_u64()?,r))).collect::<BTreeMap<_,_>>();
         let clause_index=graph["clauses"].as_array().into_iter().flatten().filter_map(|r|Some((r["clauseTokenId"].as_u64()?,r))).collect::<BTreeMap<_,_>>();
         let graph_pin=digest("control.original-objective-scoped-dependency-graph",graph)?;
+        // Why/when/how/what/capability are meaning requirements of the
+        // original goal, not interchangeable requests for any fact.
+        // Consume the actual acquired source operator alternatives and
+        // their exact owner speech-force attachment.
+        let demands=&graph["actualScopedPragmaticDemandGraph"];
+        if demands["schema"]=="asterion.control.source-scoped-pragmatic-demand-graph/1"&&demands["actualOriginalSourceSha256"]==self.original_text_sha256&&
+            demands["actualOriginalSharedRequestForceReconciled"]==true&&demands["externalEffectsAuthorized"]==false{
+            for row in demands["actualExactIndependentDemandOccurrences"].as_array().into_iter().flatten(){
+                let occurrence=&row["actualOriginalDemandOccurrence"];let Some(span)=bounds(&self.original_text,&occurrence["originalSpan"])else{continue;};
+                if self.original_text.get(span[0]..span[1])!=occurrence["originalText"].as_str(){continue;}
+                let mut families=row["actualDemandMeaningAlternatives"]["candidateSemanticOperatorFamilies"].as_array().cloned().unwrap_or_default();
+                families.sort_by_key(Value::to_string);families.dedup();if families.is_empty(){continue;}
+                let owner=row["actualEmbeddedDemandContentOfOriginalPrimaryRequestCandidate"]["actualPrimaryRequestClauseTokenId"].as_u64().or_else(||row["actualNearestOriginalClauseTokenId"].as_u64());
+                let scope=owner.and_then(|owner|row_index.get(&owner).and_then(|r|row_bounds(&self.original_text,r))).unwrap_or(span);
+                let witness=digest("control.actual-original-pragmatic-demand",row)?;
+                let record=json!({"originalObjectiveSha256":self.original_text_sha256,"originalStructureGraphDigest":graph_pin,"actualOriginalPragmaticDemandEvidenceDigest":witness,
+                    "originalDemandSpan":span,"originalRequestedScope":scope,"actualOriginalDemandSemanticAlternatives":families,"actualOriginalDemandRole":row["actualOriginalDemandRole"],
+                    "actualIndependentOwnerRequestForceCandidate":row["actualIndependentOwnerRequestForceCandidate"],"actualEmbeddedDemandOfOriginalRequest":row["actualEmbeddedDemandContentOfOriginalPrimaryRequestCandidate"],
+                    "actualContextualReadOnlyDemandMayNeedPriorObjective":row["actualContextualReadOnlyDemandMayNeedPriorObjective"],"actualOriginalStructuralRequestForce":row["actualOriginalStructuralRequestForce"],"actualDemandMeaningAlternativesNotResolvedByStructure":true,"externalEffectsAuthorized":false});
+                if !self.pragmatic_demands.contains(&record){self.pragmatic_demands.push(record);}
+            }
+            for row in demands["actualTemporalQualifierScopes"].as_array().into_iter().flatten(){
+                let occurrence=&row["actualOriginalTemporalRole"]["actualRoleHead"];let Some(span)=bounds(&self.original_text,&occurrence["originalSpan"])else{continue;};
+                if self.original_text.get(span[0]..span[1])!=occurrence["originalText"].as_str(){continue;}
+                let owner=row["actualQualifiedClauseTokenId"].as_u64();let scope=owner.and_then(|id|row_index.get(&id).and_then(|r|row_bounds(&self.original_text,r))).unwrap_or(span);
+                let record=json!({"originalObjectiveSha256":self.original_text_sha256,"originalStructureGraphDigest":graph_pin,
+                    "actualOriginalPragmaticDemandEvidenceDigest":digest("control.actual-original-temporal-qualifier",row)?,
+                    "originalDemandSpan":span,"originalRequestedScope":scope,"actualOriginalDemandSemanticAlternatives":["original-temporal-qualifier"],
+                    "actualOriginalTemporalRole":row["actualOriginalTemporalRole"],"actualOriginalTemporalOperatorReadings":row["actualOriginalTemporalOperatorReadings"],
+                    "actualClockTimeOrDeadlineNotYetIndependentlyGrounded":true,"actualDemandMeaningAlternativesNotResolvedByStructure":true,"externalEffectsAuthorized":false});
+                if !self.pragmatic_demands.contains(&record){self.pragmatic_demands.push(record);}
+            }
+        }
         for edge in graph["scopeEdges"].as_array().into_iter().flatten(){
             let (Some(parent),Some(child))=(edge["parentClauseTokenId"].as_u64(),edge["childClauseTokenId"].as_u64())else{continue;};
             let (Some(p),Some(ch))=(row_index.get(&parent).copied(),row_index.get(&child).copied())else{continue;};
@@ -142,6 +178,7 @@ impl Executive{
             let exact=json!({"originalObjectiveSha256":self.original_text_sha256,"originalStructureGraphDigest":graph_pin,"originalStructureRevision":graph["sourceStructureRevision"],
                 "parentScope":ps,"childScope":cs,"parentPredicateSpan":p_pred,"childPredicateSpan":c_pred,"actualStructuralAttachment":relation,
                 "actualAttachedOperatorWitnesses":edge["originalOperatorMarkers"],"actualChildLocalOperatorWitnesses":frame["localOperatorWitnesses"],
+                "actualAcquiredCompositionalScopeAlternatives":edge["actualCompositionalRelationScopeAlternatives"],
                 "actualPossibleImplicitControllerSourceRoles":frame["possibleImplicitControllerSourceRoles"],"actualDependencyMayChangeWholeObjective":hard_attached,
                 "actualScopeHypothesisOnly":true,"logicalCausalRelationEstablished":false,"externalEffectsAuthorized":false});
             if !self.meaning_dependencies.contains(&exact){self.meaning_dependencies.push(exact);}
@@ -661,6 +698,9 @@ pub(super) fn prepare_terminal_native_proof(s:&mut Interaction,grant:&Value,c:&A
 pub(super) fn local_proof_complete(s:&Interaction)->bool{
     if s.phase!="done"||actual_partial(&s.answers)||s.answers["objectiveComplete"]==false{return false;}
     let a=&s.answers;let status=a["status"].as_str().unwrap_or("");
+    // A qualified self-process explanation reopens actual earlier source
+    // and current original reference, not a generic capability status.
+    if super::operational_self_dialogue::own_process_proof(s){return true;}
     // The acquired definition changes the actual query representation.
     // Prove the original predicate through its current source-bound DAG
     // and current native branch witnesses, not the unresolved raw predicate.
@@ -866,7 +906,7 @@ fn gap_report(s:&Interaction,e:&Executive)->Value{
         add("objective-composition",json!({"unresolvedObligations":unresolved}),"continue-unfulfilled-original-scopes");
     }
     drop(add);if hypotheses.is_empty()&&!unresolved.is_empty(){hypotheses.push(json!({"dimension":"undetermined","observedBasis":{"meaningAvailable":!s.meaning.is_null(),"sourceCoverageAvailable":ledger(a).is_some()},"proposedAlternative":"retain-unresolved-objective","causeEstablished":false}));}
-    json!({"schema":"asterion.control.actual-objective-gap/1","originalObjectiveSha256":e.original_text_sha256,"unresolvedObligations":unresolved,"actualProvedScopesWithIncompleteSurface":e.obligations.iter().filter(|o|o.required&&o.state=="fulfilled"&&o.surface_state=="proof-retained-delivery-incomplete").map(|o|json!({"id":o.id,"originalSpan":o.original_span,"sourceProofState":o.state,"surfaceState":o.surface_state,"evidenceDigests":o.evidence_digests})).collect::<Vec<_>>(),"hypotheses":hypotheses,"externalEffectsAuthorityChanged":false})
+    json!({"schema":"asterion.control.actual-objective-gap/1","originalObjectiveSha256":e.original_text_sha256,"unresolvedObligations":unresolved,"actualOriginalPragmaticDemandAlternatives":e.pragmatic_demands,"actualProvedScopesWithIncompleteSurface":e.obligations.iter().filter(|o|o.required&&o.state=="fulfilled"&&o.surface_state=="proof-retained-delivery-incomplete").map(|o|json!({"id":o.id,"originalSpan":o.original_span,"sourceProofState":o.state,"surfaceState":o.surface_state,"evidenceDigests":o.evidence_digests})).collect::<Vec<_>>(),"hypotheses":hypotheses,"externalEffectsAuthorityChanged":false})
 }
 /// Construction may have recognized an objective without generating its
 /// implementation. Reopen understanding against the original owner scope,
@@ -1168,7 +1208,7 @@ pub(super) fn outcome(s:&mut Interaction,answer:&str,processing:&str)->Result<Va
         "successfulTransferEstablished":false,"ownerSatisfactionEstablished":false,"obligations":e.obligations,
         "originalStructuralContractDigest":e.structural_contract_digest,"actualSelectedMechanism":e.selected_mechanism,
         "actualMechanismAttempts":e.attempts,"actualCapabilityGap":gap,"actualScopedContributionCount":e.contributions.len()+s.answers["actualOriginalScopedContributions"].as_array().map_or(0,Vec::len),
-        "actualOriginalMeaningDependencies":e.meaning_dependencies,
+        "actualOriginalMeaningDependencies":e.meaning_dependencies,"actualOriginalPragmaticDemandAlternatives":e.pragmatic_demands,
         "externalEffectsAuthorityChanged":false}))
 }
 
@@ -1538,7 +1578,8 @@ pub(super) fn unresolved_meaning_profiles(s:&Interaction)->Vec<Value>{
     let mut roles=o.meaning["originalArgumentRoles"].as_array().into_iter().flatten().map(|r|r["role"].clone()).collect::<Vec<_>>();roles.sort_by_key(Value::to_string);
     let mut operators=o.meaning["attachedModifierHypotheses"].as_array().into_iter().flatten().map(|m|json!([m["negativePolaritySignal"],m["quantitySignal"],m["scopeOrAttachmentSignal"],m["token"]["dependentRole"],m["token"]["observedStructuralTag"]])).collect::<Vec<_>>();operators.sort_by_key(Value::to_string);
     let mut dependencies=e.meaning_dependencies.iter().filter(|r|bounds(&e.original_text,&r["parentScope"]).is_some_and(|[a,b]|a<=o.original_span[0]&&o.original_span[1]<=b)||bounds(&e.original_text,&r["childScope"]).is_some_and(|[a,b]|a<=o.original_span[0]&&o.original_span[1]<=b)).map(|r|json!([r["actualStructuralAttachment"],r["actualDependencyMayChangeWholeObjective"]])).collect::<Vec<_>>();dependencies.sort_by_key(Value::to_string);dependencies.dedup();
-    let abstract_meaning=json!({"requirementKind":o.kind,"originalArgumentRoleTopology":roles,"originalOperatorTopology":operators,"originalParentRelation":o.meaning["parentRelation"],"negativeDirective":o.meaning["negativeDirectiveSignal"],"directiveMorphology":o.meaning["directiveMorphology"],"attachedMeaningDependencies":dependencies});
+    let mut demands=e.pragmatic_demands.iter().filter(|d|bounds(&e.original_text,&d["originalRequestedScope"]).is_some_and(|[a,b]|a<=o.original_span[0]&&o.original_span[1]<=b||o.original_span[0]<=a&&b<=o.original_span[1])).map(|d|json!([d["actualOriginalDemandSemanticAlternatives"],d["actualContextualReadOnlyDemandMayNeedPriorObjective"],d["actualOriginalDemandRole"]])).collect::<Vec<_>>();demands.sort_by_key(Value::to_string);demands.dedup();
+    let abstract_meaning=json!({"requirementKind":o.kind,"originalArgumentRoleTopology":roles,"originalOperatorTopology":operators,"originalParentRelation":o.meaning["parentRelation"],"negativeDirective":o.meaning["negativeDirectiveSignal"],"directiveMorphology":o.meaning["directiveMorphology"],"attachedMeaningDependencies":dependencies,"actualOriginalPragmaticDemandAlternatives":demands});
     let profile=digest("control.actual-objective-abstract-meaning-profile",&abstract_meaning).ok()?;
     // Repeated identical material within the same source/context cannot
     // manufacture fresh independent mechanism-success feedback.

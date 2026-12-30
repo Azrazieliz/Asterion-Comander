@@ -88,7 +88,7 @@ fn natural_integration_selection(s:&mut Interaction,body:&Value,options:&[Value]
  let proof=super::source_requested_operation::select(s,model,&ontology,grant,c)?;
  if proof["actualOriginalOperationGroundingComplete"]!=true||proof["actualOtherPrimaryRequestedOperationPresent"]!=false{return Ok(None);}
  let Some(operations)=proof["actualQualifiedRequestedOperationScopes"].as_array()else{return Ok(None);};
- let [request]=operations.as_slice()else{return Ok(None);};if request["actualRequestedNativeOperation"]!="select-retained-integration"{return Ok(None);}
+ let [request]=operations.as_slice()else{return Ok(None);};if request["actualRequestedNativeOperation"]!="select-retained-integration"||super::source_requested_operation::operation_is_explanatory_inquiry(request){return Ok(None);}
  let clause_id=&request["actualOriginalSourceOwnedOperationScope"]["originalClauseId"];let contract=&proof["actualOriginalRequestContract"];
  let Some(clause)=contract["candidateObligations"].as_array().into_iter().flatten().find(|r|r["clauseId"]==*clause_id)else{return Ok(None);};
  let mut candidates=BTreeMap::<usize,Vec<Value>>::new();

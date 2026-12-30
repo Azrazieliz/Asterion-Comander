@@ -4,9 +4,24 @@
 use crate::{StructureModel,Result,cancelled,hash,lexical_knowledge,interlingual_bank};use serde_json::{json,Value};use std::{collections::{BTreeMap,BTreeSet},sync::atomic::AtomicBool};
 mod scoped_roles;
 mod role_domains;
+mod scope_meaning;
 /// Exact structural scope without expensive lexical retrieval.
 pub fn structural_scope(model:&StructureModel,graph:&Value,text:&str,offset:u64)->Result<Value>{scoped_roles::project(model,graph,text,offset)}
 pub fn subordinate_marker_candidates(language:&str,marker:&Value,modified:bool)->Vec<&'static str>{scoped_roles::subordinate_candidates(language,marker,modified)}
+/// Reopen the original structural scope against acquired lexical and
+/// independently source-disjoint operator evidence. Existing static
+/// structure remains the exact source contract; this graph contributes
+/// alternative pragmatic demands and inter-clause meaning, not authority.
+pub fn interpret_structural_scope(model:&StructureModel,graph:&Value,text:&str,offset:u64,memory:u64,c:&AtomicBool)->Result<Value>{
+ let mut bank=Lexicon::new(&model.language,memory);let mut scope=structural_scope(model,graph,text,offset)?;let original=scope.clone();scope_meaning::enrich(model,graph,text,offset,&mut scope,&mut bank,c)?;
+ let extent=serde_json::to_vec(&scope).map_err(|e|e.to_string())?.len()as u64;if extent.saturating_mul(8)>memory/2{let mut retained=original;retained["actualScopedPragmaticDemandGraph"]=json!({"schema":"asterion.control.source-scoped-pragmatic-demand-graph/1","actualOriginalSourceSha256":hash(text.as_bytes()),"actualOriginalSourceOffset":offset,"actualNativePragmaticScopeResourceDeferred":true,"meaningEstablished":false,"externalEffectsAuthorized":false});return Ok(retained);}Ok(scope)
+}
+/// Reconcile the original pragmatic demand candidates with the same shared
+/// request-force admission used by the objective executive. Embedded
+/// questions may specify content of a parent request but are never treated
+/// as independent owner directives merely by question punctuation.
+pub fn bind_pragmatic_demands_to_request_force(contract:&mut Value)->Result<()> {scope_meaning::bind_request_force(contract)}
+
 fn part(pos:&str)->Option<&'static str>{match pos{"VERB"|"AUX"=>Some("v"),"NOUN"|"PROPN"=>Some("n"),"ADJ"=>Some("a"),"ADV"=>Some("r"),_=>None}}
 fn universal(pos:&str)->&str{match pos{"v"=>"VERB","n"=>"NOUN","a"=>"ADJ","r"=>"ADV",_=>"X"}}
 struct Lexicon{english:Option<lexical_knowledge::Bank>,foreign:Option<interlingual_bank::Bank>,cache:BTreeMap<(String,String),Vec<Value>>,queries:usize,phrase_queries:usize,cache_bytes:u64,output_limit:u64,deferred:BTreeSet<(String,String)>}
@@ -21,11 +36,11 @@ impl Lexicon{
    let mut result=vec![];
    if let Some(bank)=&mut self.english{
     let frames=if pos=="v"{bank.original_verb_frame_domains(lemma,c)?}else{BTreeMap::new()};
-    for(id,ordinal)in bank.original_candidates(lemma,pos,c)?{cancelled(c)?;if let Some(v)=bank.original_concept(&id,c)?{let s=&v["originalSynset"];result.push(json!({"englishSourceSynset":id,"sharedInterlingualConcept":s["ili"],"sourceSenseOrdinal":ordinal,"sourceLemma":lemma,"partOfSpeech":pos,"originalDirectHypernyms":s["hypernym"],"actualOriginalVerbFrameDomain":frames.get(&id),"originalConceptSourceFileSha256":v["originalSynsetFileSha256"],"sourceLexicalConceptNotReferentIdentity":true}));}}
+    for(id,ordinal)in bank.original_candidates(lemma,pos,c)?{cancelled(c)?;if let Some(v)=bank.original_concept(&id,c)?{let s=&v["originalSynset"];result.push(json!({"englishSourceSynset":id,"sharedInterlingualConcept":s["ili"],"sourceSenseOrdinal":ordinal,"sourceLemma":lemma,"partOfSpeech":pos,"originalDirectHypernyms":s["hypernym"],"actualOriginalEnglishConceptMembers":s["members"],"actualOriginalVerbFrameDomain":frames.get(&id),"originalConceptSourceFileSha256":v["originalSynsetFileSha256"],"sourceLexicalConceptNotReferentIdentity":true}));}}
    }else if let Some(bank)=&mut self.foreign{
     let inventory=bank.source_lemma_evidence(language,lemma,Some(universal(pos)),c)?;
     let complete=inventory["originalUnmappedSourceSenseRows"].as_array().is_some_and(Vec::is_empty);
-    for v in bank.english_senses(language,lemma,Some(universal(pos)),c)?{result.push(json!({"englishSourceSynset":v["englishSourceSynset"],"sharedInterlingualConcept":v["ili"],"sourceLemma":lemma,"partOfSpeech":pos,"originalForeignSourceRows":v["foreignSourceRows"],"originalDirectHypernyms":v["englishOriginalConcept"]["originalSynset"]["hypernym"],"originalConceptSourceFileSha256":v["englishOriginalConcept"]["originalSynsetFileSha256"],"originalForeignLexicalSourceSha256":inventory["sourceLexicalDataSha256"],"completeMappedOriginalSenseInventory":complete,"actualOriginalForeignUnmappedSenseInventoryUnavailable":inventory["originalUnmappedSourceSenseRows"].is_null(),"sourceLexicalConceptNotReferentIdentity":true}));}
+    for v in bank.english_senses(language,lemma,Some(universal(pos)),c)?{result.push(json!({"englishSourceSynset":v["englishSourceSynset"],"sharedInterlingualConcept":v["ili"],"sourceLemma":lemma,"partOfSpeech":pos,"originalForeignSourceRows":v["foreignSourceRows"],"originalDirectHypernyms":v["englishOriginalConcept"]["originalSynset"]["hypernym"],"actualOriginalEnglishConceptMembers":v["englishOriginalConcept"]["originalSynset"]["members"],"originalConceptSourceFileSha256":v["englishOriginalConcept"]["originalSynsetFileSha256"],"originalForeignLexicalSourceSha256":inventory["sourceLexicalDataSha256"],"completeMappedOriginalSenseInventory":complete,"actualOriginalForeignUnmappedSenseInventoryUnavailable":inventory["originalUnmappedSourceSenseRows"].is_null(),"sourceLexicalConceptNotReferentIdentity":true}));}
     if !complete{
      // Retain original unjoined senses as distinct unresolved source
      // alternatives, not silently mapped to another language's concept.
@@ -68,8 +83,8 @@ fn node_projection(model:&StructureModel,node:&Value,graph:&Value,text:&str,offs
  Ok(json!({"originalSourceSpan":span(node,offset),"originalSurface":surface,"predictedPartOfSpeech":pos,"predictedMorphology":node["tag"],"candidateSourceLemmas":lemmas,"actualOriginalWholePhraseHypothesis":phrase,"originalLexicalConceptAlternatives":candidates.into_values().collect::<Vec<_>>(),"actualSourceSenseInventoryComplete":part(pos).is_some_and(|p|bank.complete(&lemmas,p)),"localDistributionalRepresentationDigest":local,"sourceRoleContext":related,"conceptSelected":false,"meaningEstablished":false}))
 }
 fn project_with(model:&StructureModel,graph:&Value,text:&str,offset:u64,bank:&mut Lexicon,c:&AtomicBool)->Result<Value>{let nodes=graph["tokens"].as_array().ok_or("E_SCOPE: conceptual original token graph")?;let mut roles=vec![];for frame in graph["frames"].as_array().into_iter().flatten(){cancelled(c)?;let Some(root)=frame["head"].as_u64()else{continue;};let Some(predicate)=nodes.iter().find(|n|n["id"].as_u64()==Some(root))else{continue;};let pred=node_projection(model,predicate,graph,text,offset,bank,c)?;let mut arguments=vec![];for arg in frame["arguments"].as_array().into_iter().flatten(){let Some(h)=arg["head"].as_u64()else{continue;};let Some(n)=nodes.iter().find(|n|n["id"].as_u64()==Some(h))else{continue;};let mut row=node_projection(model,n,graph,text,offset,bank,c)?;row["predictedDependencyRole"]=arg["relation"].clone();arguments.push(row);}roles.push(json!({"predicate":pred,"predictedParentRelation":frame["parentRelation"],"directiveMorphology":frame["directiveMorphology"],"questionPunctuation":frame["questionPunctuation"],"argumentRoles":arguments,"semanticRoleMappingQualified":false}));}
- let factorized=role_domains::project(&roles);
- Ok(json!({"schema":"asterion.control.source-conceptual-role-hypotheses/1","sourceStructureRevision":model.revision,"sourceLanguage":model.language,"originalGraphDigest":hash(&serde_json::to_vec(graph).map_err(|e|e.to_string())?),"sourceRoleFrames":roles,"actualFactorizedSourceConceptRoles":factorized,"actualDeferredLexicalDomains":bank.deferred,"sourceLexicalInventoryCompleteForAdmittedDomains":bank.deferred.is_empty(),"originalStructuralScopeGraph":structural_scope(model,graph,text,offset).unwrap_or(Value::Null),"lexicalLookupsPerformed":bank.queries,"wholePhraseLexicalLookupsPerformed":bank.phrase_queries,"conceptualMappingAcrossLanguagesRequiresSameOriginalIli":true,"predictedRolesRemainHypotheses":true,"meaningEstablished":false,"externalEffectsAuthorized":false}))}
+ let factorized=role_domains::project(&roles);let mut scope=structural_scope(model,graph,text,offset)?;scope_meaning::enrich(model,graph,text,offset,&mut scope,bank,c)?;
+ Ok(json!({"schema":"asterion.control.source-conceptual-role-hypotheses/1","sourceStructureRevision":model.revision,"sourceLanguage":model.language,"originalGraphDigest":hash(&serde_json::to_vec(graph).map_err(|e|e.to_string())?),"sourceRoleFrames":roles,"actualFactorizedSourceConceptRoles":factorized,"actualDeferredLexicalDomains":bank.deferred,"sourceLexicalInventoryCompleteForAdmittedDomains":bank.deferred.is_empty(),"originalStructuralScopeGraph":scope,"lexicalLookupsPerformed":bank.queries,"wholePhraseLexicalLookupsPerformed":bank.phrase_queries,"conceptualMappingAcrossLanguagesRequiresSameOriginalIli":true,"predictedRolesRemainHypotheses":true,"meaningEstablished":false,"externalEffectsAuthorized":false}))}
 /// Shared-bank projection for alternative structures of the same original
 /// utterance. Do not fetch a dictionary for every graph or infer equivalence
 /// from cross-language distributional vectors.

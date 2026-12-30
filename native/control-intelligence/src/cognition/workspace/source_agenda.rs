@@ -282,6 +282,9 @@ pub(super) fn current_scope_capability_report(s:&Interaction)->Value{
  available.sort_by(|a,b|b["actualExpectedCurrentUsefulComputation"].as_f64().unwrap_or(0.).total_cmp(&a["actualExpectedCurrentUsefulComputation"].as_f64().unwrap_or(0.)));
  json!({"schema":"asterion.control.current-native-understood-mechanism-capabilities/1","originalSource":s.source,
    "originalObjectiveSha256":asterion_store::persistence::hash(s.text.as_bytes()),"actualOriginalUnfulfilledMeaningScopes":profiles,
+   "actualCurrentObjectiveRepresentations":{"visual":current.visual,"document":current.document,
+      "livePerception":current.live_perception,"retained":current.retained,"observed":current.observed,"read":current.read,
+      "meaningContext":current.meaning_context,"foreign":current.foreign,"skills":current.skills},
    "actualCurrentApplicableNativeMechanisms":available,"actualMechanismsWithMissingOriginalPrerequisites":unavailable,
    "actualCurrentCapabilitiesAreConditionalOnOriginalScopeAndEvidence":true,"actualMechanismDispatched":false,"actualExternalEffectsAuthorized":false})
 }

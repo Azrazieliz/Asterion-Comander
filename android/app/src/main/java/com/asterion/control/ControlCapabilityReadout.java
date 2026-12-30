@@ -15,7 +15,27 @@ final class ControlCapabilityReadout {
         JSONObject inventory=invoke.call(new JSONObject().put("operation","control.capabilities.read")
             .put("project",owner.optString("project","General")).put("conversation_id",owner.getString("conversation_id")).put("localOnly",owner.getString("conversation_id").startsWith("elysium-screen:")));
         JSONObject snapshot=inventory.optJSONObject("operationalObservation"),nativeAnswer=null;
-        if(snapshot!=null){JSONObject candidate=invoke.call(new JSONObject().put("operation","cognition.operational_self.query").put("objective",owner.optString("text",plan.optString("originalOperationalQuestion","What are my current capabilities?"))).put("snapshot",snapshot).put("grant",owner.optJSONObject("grant")==null?new JSONObject().put("memoryBytes",Math.max(1,owner.optLong("memory_bytes",128L<<20)/2)).put("work",20000):owner.getJSONObject("grant")));
+        if(snapshot!=null){String original=plan.optString("originalOperationalQuestion",owner.optString("text","What are my current capabilities?"));
+            JSONObject query=new JSONObject().put("operation","cognition.operational_self.query").put("objective",original).put("snapshot",snapshot).put("grant",owner.optJSONObject("grant")==null?new JSONObject().put("memoryBytes",Math.max(1,owner.optLong("memory_bytes",128L<<20)/2)).put("work",20000):owner.getJSONObject("grant"));
+            JSONObject currentScope=plan.optJSONObject("actualCurrentNativeScopeCapabilityObservation");if(currentScope!=null&&meaning.optString("utteranceSource").equals(plan.optString("actualOriginalOwnerSource"))&&meaning.optString("utteranceSource").equals(currentScope.optString("originalSource")))query.put("currentScopeCapabilityReport",currentScope).put("originalOwnerSource",meaning.getString("utteranceSource"));
+            JSONObject foreground=plan.optJSONObject("actualCurrentAuthenticatedForegroundOperationalContext");if(foreground!=null&&owner.getString("conversation_id").startsWith("elysium-screen:")&&meaning.optString("utteranceSource").equals(plan.optString("actualOriginalOwnerSource"))&&meaning.optString("utteranceSource").equals(foreground.optString("actualOriginalQuestionSource"))&&Boolean.FALSE.equals(foreground.opt("sensorCaptureAuthorized"))&&Boolean.FALSE.equals(foreground.opt("externalEffectsAuthorized")))query.put("currentForegroundOperationalContext",foreground).put("originalOwnerSource",meaning.getString("utteranceSource")).put("actualCurrentForegroundSourcePacketLease",foreground.get("actualSourcePacketLease")).put("actualCurrentForegroundSourcePacketGeneration",foreground.get("actualSourcePacketGeneration"));
+            JSONObject candidate=invoke.call(query);
+            // The native source graph, not a hardcoded subsystem list, can
+            // request one further exact compiled handler dependency view.
+            // Each candidate is checked against the actual local manifest;
+            // this reads no arbitrary user file or external service.
+            if("asterion.control.operational-self-answer/1".equals(candidate.opt("schema"))&&Boolean.FALSE.equals(candidate.opt("externalEffectsAuthorized"))){
+                JSONArray missing=candidate.optJSONArray("actualOriginalRequestedHandlerSourceInspection"),sources=snapshot.optJSONArray("dispatchSources");
+                JSONObject sourceIndex=snapshot.optJSONObject("sourceIndex"),grant=query.optJSONObject("grant");long bytesLeft=grant==null?0:grant.optLong("memoryBytes",0)/64;boolean added=false;
+                if(missing!=null&&sources!=null&&sourceIndex!=null&&bytesLeft>0){java.util.HashSet<String> seen=new java.util.HashSet<>();for(int i=0;i<sources.length();i++){JSONObject source=sources.optJSONObject(i);if(source!=null)seen.add(source.optString("path"));}
+                    for(int i=0;i<missing.length()&&bytesLeft>0;i++){JSONObject need=missing.optJSONObject(i);if(need==null||!Boolean.FALSE.equals(need.opt("externalEffectsAuthorized")))continue;String path=need.optString("actualCandidateBuiltSourcePath");if(!path.startsWith("native/control-intelligence/src/")||path.contains("..")||!seen.add(path))continue;
+                        try{JSONObject page=invoke.call(new JSONObject().put("operation","architecture.sources").put("prefix",path).put("start",0).put("limit",1));JSONArray rows=page.optJSONArray("sources");JSONObject original=rows==null?null:rows.optJSONObject(0);if(original==null||!path.equals(original.optString("path"))||!sourceIndex.optString("identity").equals(page.optString("identity")))continue;long size=original.optLong("bytes",-1);if(size<0||size>bytesLeft)continue;
+                            JSONObject source=invoke.call(new JSONObject().put("operation","architecture.source").put("path",path));if(!path.equals(source.optString("path"))||!sourceIndex.optString("identity").equals(source.optString("identity"))||!original.optString("sha256").equals(source.optString("sha256"))||size!=source.optLong("bytes",-1))continue;sources.put(source);bytesLeft-=size;added=true;
+                        }catch(Exception unavailable){/* exact built callee remains unavailable; native answer stays source-limited */}
+                    }
+                    if(added)candidate=invoke.call(query);
+                }
+            }
             if(!"asterion.control.operational-self-answer/1".equals(candidate.opt("schema"))||!"answered-from-observed-operational-evidence".equals(candidate.opt("state"))||!Boolean.FALSE.equals(candidate.opt("sensorCaptured"))||!Boolean.FALSE.equals(candidate.opt("externalEffectsAuthorized"))||!Boolean.FALSE.equals(candidate.opt("generalIntelligenceQualificationEstablished")))throw new SecurityException("exact_native_operational_answer_required");
             JSONObject model=candidate.getJSONObject("model");if(!snapshot.getString("scopeDigest").equals(model.optString("scopeDigest"))||!model.optString("snapshotDigest").matches("[a-f0-9]{64}"))throw new SecurityException("exact_operational_observation_scope_required");nativeAnswer=candidate;
             JSONObject context=result.optJSONObject("context"),discourse=context==null?null:context.optJSONObject("discourse");if(discourse!=null)discourse.put("lastOperationalSelfObservation",new JSONObject().put("sourceRoot",meaning.getString("utteranceSource")).put("snapshotDigest",model.getString("snapshotDigest")).put("observedAtMs",model.getLong("observedAtMs")));
@@ -24,11 +44,15 @@ final class ControlCapabilityReadout {
         if(answer==null)return result.put("state","unresolved").put("phase","blocked").put("blocked",true)
             .put("objectiveComplete",false).put("blockKind","invocation")
             .put("blocker",new JSONObject().put("kind","invocation").put("detail","Live capability inventory unavailable"));
+        JSONObject resolution=nativeAnswer==null?null:nativeAnswer.optJSONObject("actualCurrentSelfQuestionResolution");
+        boolean complete=resolution!=null&&Boolean.TRUE.equals(resolution.opt("actualWholeOriginalSelfQuestionEstablished"));
+        boolean useful=resolution==null?!answer.isBlank():Boolean.TRUE.equals(resolution.opt("actualUsefulObservedOperationalEvidenceDelivered"));
+        JSONObject outcome=result.optJSONObject("objectiveOutcome");if(outcome!=null)outcome.put("phase","done").put("processingState","answered").put("answerState",complete?"meaningful":useful?"partial":"none").put("fulfillmentState",complete?"complete":useful?"partial":"unresolved").put("objectiveComplete",complete).put("meaningfulAnswerDelivered",useful).put("answerSha256",NexusLibraryProtocol.hash(answer.getBytes(java.nio.charset.StandardCharsets.UTF_8))).put("actualOriginalProofSurfaceDeliveryVerified",false).put("effectState","none").put("verifiedExternalEffect",false).put("actualCurrentOperationalEvidenceResolution",resolution==null?JSONObject.NULL:resolution);
         return result.put("state","answered").put("phase","done").put("blocked",false)
-            .put("blockKind",JSONObject.NULL).put("objectiveComplete",true)
+            .put("blockKind",JSONObject.NULL).put("objectiveComplete",complete)
              .put("answers",new JSONObject().put("status","capability-inventory").put("observedAtMs",inventory.getLong("observedAtMs"))
                 .put("localWorkCapabilities",inventory.optJSONArray("localWorkCapabilities")==null?new JSONArray():inventory.getJSONArray("localWorkCapabilities"))
-                .put("independentlyQualified",false).put("externalEffectsAuthorized",false).put("operationalSelfEvidence",nativeAnswer==null?JSONObject.NULL:nativeAnswer)).put("answer",answer);
+                .put("independentlyQualified",false).put("actualWholeOperationalQuestionEstablished",complete).put("actualUsefulOperationalEvidenceDelivered",useful).put("externalEffectsAuthorized",false).put("operationalSelfEvidence",nativeAnswer==null?JSONObject.NULL:nativeAnswer)).put("answer",answer);
     }
     static String render(JSONObject inventory){
         if(inventory==null||!"asterion.control.capability-inventory/1".equals(inventory.opt("schema"))||

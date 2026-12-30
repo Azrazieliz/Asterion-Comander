@@ -94,10 +94,38 @@ pub fn original_request_contract(structure:&StructureModel,original:&str,memory:
         analyze_document(structure,boundary,original,memory/2,c)?
     }else{analyze(structure,original,memory/2,c)?};
     let mut contract=crate::objective::source_contract_from_graph(structure,original,&graph,&Value::Null)?;
+    enrich_original_request_scope(structure,&graph,original,&mut contract,memory,c)?;
+    Ok(contract)
+}
+
+/// Enrich the exact same acquired original syntax with productive pragmatic
+/// demand and connective meaning. Both the common fast request contract
+/// and the deeper objective analyzer use this one route, without a second
+/// source dependency parse or an inferred owner permission.
+pub(crate) fn enrich_original_request_scope(structure:&StructureModel,graph:&Value,original:&str,contract:&mut Value,memory:u64,c:&AtomicBool)->Result<()>{
+    if contract["originalObjective"]!=original||contract["originalSha256"]!=crate::hash(original.as_bytes()){return Err("E_INTEGRITY: original pragmatic request source changed".into());}
     contract["actualSourceDiscourseSegmentationProfile"]=json!("native-original-sentence-local-contract/2");
     contract["actualNativeSentenceBoundaryModelRevision"]=graph["boundaryModelRevision"].clone();
     contract["actualOriginalRequestSentenceSegments"]=if graph["sentenceSegments"].is_array(){graph["sentenceSegments"].clone()}else{json!([{"segment":0,"kind":"sentence-hypothesis","byteSpan":[0,original.len()],"root":graph["root"],"questionPunctuation":graph["questionPunctuation"]}])};
-    Ok(contract)
+    let scope=&contract["originalStructuralScopeGraph"];
+    let relevant=scope["actualStructuralDemandSkeleton"].as_array().is_some_and(|v|!v.is_empty())||
+        scope["scopeEdges"].as_array().is_some_and(|v|!v.is_empty())||
+        contract["actualOriginalRequestSentenceSegments"].as_array().into_iter().flatten().any(|r|r["questionPunctuation"]==true)||
+        scope["clauses"].as_array().into_iter().flatten().any(|r|r["localOperatorWitnesses"].as_array().is_some_and(|v|!v.is_empty())||
+            r["argumentRoleWitnesses"].as_array().into_iter().flatten().any(|v|v["actualRoleHead"]["predictedDependencyRole"].as_str().is_some_and(|p|p.starts_with("obl"))));
+    if relevant{
+       match crate::conceptual_roles::interpret_structural_scope(structure,graph,original,0,memory/2,c){
+        Ok(enriched) if enriched["schema"]=="asterion.control.original-scoped-role-graph/1"&&enriched["originalSourceSha256"]==contract["originalSha256"]&&
+            enriched["sourceStructureRevision"]==structure.revision&&enriched["originalSourceOffset"]==0&&enriched["externalEffectsAuthorized"]==false=>{
+            contract["originalStructuralScopeGraph"]=enriched;
+        },
+        Ok(_)=>return Err("E_INTEGRITY: enriched original pragmatic scope identity".into()),
+        Err(error)if error.starts_with("E_CANCELLED")||error.starts_with("E_INTEGRITY")=>return Err(error),
+        Err(error)=>{contract["actualPragmaticDemandAcquisitionDeferred"]=json!({"actualOriginalScopePreserved":true,"diagnostic":error,"meaningEstablished":false});},
+       }
+    }
+    crate::conceptual_roles::bind_pragmatic_demands_to_request_force(contract)?;
+    Ok(())
 }
 
 /// Separate requested clause content from other original sentences and
@@ -105,6 +133,49 @@ pub fn original_request_contract(structure:&StructureModel,original:&str,memory:
 /// metadiscourse are not independent retrieval requests just because
 /// their words appear before a new request. Every omitted interpretation
 /// remains in the original full contract; this is a retrieval proposal.
+/// Reopen original structural speech-force evidence. A second-person
+/// participant is not an instruction; an interrogative embedded in a
+/// reported proposition is not a new independent request. This is shared
+/// by retrieval and ordinary operation admission.
+pub fn original_clause_request_force(contract:&Value,row:&Value)->Value{
+    let rows=contract["candidateObligations"].as_array().map(Vec::as_slice).unwrap_or(&[]);
+    let tokens=contract["sourceTokens"].as_array().map(Vec::as_slice).unwrap_or(&[]);
+    let id=&row["clauseId"];let graph=&contract["originalStructuralScopeGraph"];
+    let owned=graph["clauses"].as_array().into_iter().flatten().find(|r|r["clauseTokenId"]==*id).and_then(|r|r["ownedSourceTokenIds"].as_array());
+    let local=|token:&Value|owned.map_or_else(||token["tokenId"]==*id||token["predictedParent"]==*id,|ids|ids.contains(&token["tokenId"]));
+    let local_wh=tokens.iter().filter(|t|local(t)&&t["observedStructuralTag"].as_str().is_some_and(|tag|tag.contains("PronType=Int")||tag.contains("Mood=Int"))).map(|t|t["tokenId"].clone()).collect::<Vec<_>>();
+    let role_span=|r:&Value,t:&Value|{
+        let bounds=|v:&Value|v[0].as_u64().zip(v[1].as_u64());
+        bounds(&r["originalSpan"]).zip(bounds(&t["originalSpan"])).is_some_and(|((a,b),(x,y))|a<=x&&x<y&&y<=b)
+    };
+    let subject_roles=row["originalArgumentRoles"].as_array().into_iter().flatten().filter(|a|a["role"].as_str().is_some_and(|x|x.starts_with("nsubj")||x=="subject")).collect::<Vec<_>>();
+    let addressed=subject_roles.iter().any(|a|tokens.iter().any(|t|role_span(a,t)&&t["observedStructuralTag"].as_str().is_some_and(|tag|tag.contains("Person=2"))));
+    let subject_start=subject_roles.iter().filter_map(|a|a["originalSpan"][0].as_u64()).min();
+    let inverted=tokens.iter().filter(|t|t["predictedParent"]==*id&&t["partOfSpeech"]=="AUX"&&
+        t["dependentRole"].as_str().is_some_and(|r|r.starts_with("aux"))&&subject_start.is_some_and(|start|t["originalSpan"][0].as_u64().is_some_and(|a|a<start))&&
+        t["observedStructuralTag"].as_str().is_some_and(|v|v.contains("VerbForm=Fin")||v.contains("Mood="))).map(|t|t["tokenId"].clone()).collect::<Vec<_>>();
+    // Follow only primary coordination to the sentence root. Embedded
+    // complement/relative interrogatives cannot inherit an independent
+    // owner request merely because the sentence contains a question mark.
+    let mut at=row;let mut seen=std::collections::BTreeSet::new();
+    let primary_root=loop{
+        if at["predictedParent"].as_u64()==Some(0)||at["parentRelation"]=="root"{break Some(at["clauseId"].clone());}
+        if !matches!(at["parentRelation"].as_str(),Some("conj"|"parataxis")){break None;}
+        let Some(parent)=at["predictedParent"].as_u64()else{break None;};if !seen.insert(parent){break None;}
+        let Some(next)=rows.iter().find(|r|r["clauseId"].as_u64()==Some(parent)&&r["sentence"]==row["sentence"])else{break None;};at=next;
+    };
+    let question=primary_root.as_ref().and_then(|root|contract["actualOriginalRequestSentenceSegments"].as_array().into_iter().flatten().find(|segment|segment["root"]==*root&&segment["questionPunctuation"]==true));
+    let directive=row["directiveMorphology"]==true&&primary_root.is_some();
+    let negative=row["negativeDirectiveSignal"]==true;
+    let interrogative=primary_root.is_some()&&(question.is_some()||!local_wh.is_empty()||!inverted.is_empty());
+    let force=if negative{"negative-directive-constraint"}else if directive{"structural-directive"}else if interrogative{"structural-interrogative"}else if addressed{"addressed-content-with-unresolved-request-force"}else{"non-request-or-unresolved-force"};
+    json!({"actualOriginalClauseId":id,"actualPrimaryClauseRoot":primary_root,"actualStructuralRequestForce":force,
+        "actualPositiveOriginalRequestForceCandidate":!negative&&(directive||interrogative),
+        "actualOriginalLocalInterrogativeTokenIds":local_wh,"actualOriginalAuxiliaryInversionTokenIds":inverted,
+        "actualOriginalQuestionSegment":question,"actualSecondPersonParticipantAddressed":addressed,
+        "actualAddressedParticipantNotAnInstructionByItself":true,"actualOriginalDirectiveMorphology":directive,
+        "actualIntentOrAuthorityNotEstablishedByStructuralEvidenceAlone":true,"externalEffectsAuthorized":false})
+}
 pub fn requested_content_clauses(contract:&Value)->Vec<Value>{
     use std::collections::{BTreeMap,BTreeSet};
     let rows=contract["candidateObligations"].as_array().map(Vec::as_slice).unwrap_or(&[]);
@@ -113,15 +184,8 @@ pub fn requested_content_clauses(contract:&Value)->Vec<Value>{
     let token_by_id=tokens.iter().filter_map(|r|Some((r["tokenId"].as_u64()?,r))).collect::<BTreeMap<_,_>>();
     let verbal=|r:&Value|r["directiveMorphology"]==true||r["clauseId"].as_u64().and_then(|id|token_by_id.get(&id)).is_some_and(|t|matches!(t["partOfSpeech"].as_str(),Some("VERB"|"AUX")));
     let root=|r:&Value|r["predictedParent"].as_u64()==Some(0)||r["parentRelation"]=="root";
-    let segment_question=|r:&Value|contract["actualOriginalRequestSentenceSegments"].as_array().into_iter().flatten().any(|s|s["root"]==r["clauseId"]&&s["questionPunctuation"]==true);
     let primary=|r:&Value|{let mut at=r;let mut seen=BTreeSet::new();loop{if root(at){return true;}if !matches!(at["parentRelation"].as_str(),Some("conj"|"parataxis")){return false;}let Some(parent)=at["predictedParent"].as_u64()else{return false;};if !seen.insert(parent){return false;}let Some(next)=by_id.get(&parent)else{return false;};if next["sentence"]!=r["sentence"]{return false;}at=next;}};
-    let explicit=|r:&Value|{
-        if r["negativeDirectiveSignal"]==true||!primary(r){return false;}
-        if r["directiveMorphology"]==true||segment_question(r){return true;}
-        let spans=r["sourceSpans"].as_array().map(Vec::as_slice).unwrap_or(&[]);
-        tokens.iter().any(|t|spans.contains(&t["originalSpan"])&&t["observedStructuralTag"].as_str().is_some_and(|v|v.contains("PronType=Int"))&&r["sentence"]!=Value::Null)
-            ||r["originalArgumentRoles"].as_array().into_iter().flatten().filter(|a|a["role"].as_str().is_some_and(|v|v.starts_with("nsubj")||v=="subject")).any(|a|tokens.iter().any(|t|t["originalSpan"]==a["originalSpan"]&&t["observedStructuralTag"].as_str().is_some_and(|v|v.contains("Person=2"))))
-    };
+    let explicit=|r:&Value|primary(r)&&original_clause_request_force(contract,r)["actualPositiveOriginalRequestForceCandidate"]==true;
     let requested=rows.iter().filter(|r|verbal(r)&&explicit(r)).filter_map(|r|r["clauseId"].as_u64()).collect::<BTreeSet<_>>();
     let inherited=|row:&Value|{
         let mut at=row;let mut seen=BTreeSet::new();

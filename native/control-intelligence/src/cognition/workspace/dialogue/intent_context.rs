@@ -290,6 +290,7 @@ pub(super) fn observe(s:&mut Interaction,grant:&Value,budget:u64,cancel:&AtomicB
 }
 pub(super) fn source_roots(s:&Interaction)->BTreeSet<String>{let mut r=rows(s).iter().flat_map(roots).collect::<BTreeSet<_>>();r.extend(roots(&s.discourse["pendingSharedIntentReview"]));r.extend(context_resume::roots_pending(s));r.extend(roots(&s.discourse[FIELD]["actualDeferredIntentIndexReferences"]));r.extend(lifecycle::roots(s));r}
 pub(super) fn live_intent_lifecycle_blocked(s:&Interaction,kind:&str,id:&str,source:&str,text_sha:Option<&str>)->bool{lifecycle::blocked(s,kind,id,source,text_sha)}
+pub(super) fn live_intent_lifecycle_status(s:&Interaction,kind:&str,id:&str,source:&str,text_sha:Option<&str>)->String{lifecycle::status(s,kind,id,source,text_sha)}
 pub(super) fn live_inquiry_episode_lifecycle_blocked(s:&Interaction,source:&str,span:&Value,atoms:&Value)->bool{lifecycle::episode_blocked(s,source,span,atoms)}
 pub(super) fn surviving_live_lifecycle(s:&Interaction,removed:&BTreeSet<String>)->Value{lifecycle::surviving(s,removed)}
 pub(super) fn surviving_review(s:&Interaction,removed:&BTreeSet<String>)->Value{let pending=&s.discourse["pendingSharedIntentReview"];if roots(pending).is_disjoint(removed){pending.clone()}else{Value::Null}}

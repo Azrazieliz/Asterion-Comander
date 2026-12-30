@@ -31,7 +31,7 @@ fn intent(s:&mut Interaction,grant:&Value,c:&AtomicBool)->Result<Option<Value>,S
  let Some(model)=model else{return Ok(None);};let selection=super::source_requested_operation::select(s,model,&scope_ontology(),grant,c)?;
  if selection["actualOriginalOperationGroundingComplete"]!=true||selection["actualOtherPrimaryRequestedOperationPresent"]!=false{return Ok(None);}
  let Some(operations)=selection["actualQualifiedRequestedOperationScopes"].as_array()else{return Ok(None);};
- let [request]=operations.as_slice()else{return Ok(None);};if request["actualRequestedNativeOperation"]!="compose-editable-source-document"{return Ok(None);}
+ let [request]=operations.as_slice()else{return Ok(None);};if request["actualRequestedNativeOperation"]!="compose-editable-source-document"||super::source_requested_operation::operation_is_explanatory_inquiry(request){return Ok(None);}
  let scope=&request["actualOriginalSourceOwnedOperationScope"];let contract=&selection["actualOriginalRequestContract"];
  let Some(candidate)=scope["candidateOperations"].as_array().into_iter().flatten().find(|r|r["operationId"]==request["actualRequestedNativeOperation"])else{return Ok(None);};
  let artifact=candidate["originalAcquiredRoleWitnesses"].as_array().into_iter().flatten().filter(|w|w["actualSourceRole"]!="predicate"&&w["nativeOntologyPartOfSpeech"]=="n"&&w["actualSourceRole"]!="modifier").filter_map(|w|bounds(&s.text,&w["actualOriginalRoleSpan"]).map(|span|(span,w))).collect::<Vec<_>>();

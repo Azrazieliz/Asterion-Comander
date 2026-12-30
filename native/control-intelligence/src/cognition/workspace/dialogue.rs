@@ -1513,6 +1513,8 @@ pub(super) fn conversation_graph_reply(s:&Interaction,grant:&Value,cancel:&Atomi
 pub(super) fn conversation_graph_choose(s:&mut Interaction)->Result<bool,String>{conversation_graph::choose(s)}
 pub(super) fn conversation_graph_foreign_first(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<bool,String>{conversation_graph::begin_foreign(s,grant,cancel)}
 pub(super) fn conversation_graph_first(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<bool,String>{conversation_graph::begin(s,grant,cancel)}
+pub(super) fn observe_own_objective_process(s:&mut Interaction,outcome:&Value)->Result<Option<Value>,String>{conversation_graph::observe_own_process(s,outcome)}
+pub(super) fn retained_own_objective_processes(s:&Interaction)->Vec<Value>{conversation_graph::own_process_records(s)}
 pub(super) fn conversation_graph_observe(s:&mut Interaction){if let Err(detail)=conversation_graph::observe(s){if s.answers.is_object(){s.answers["conversationIntentObservationError"]=json!({"detail":detail,"ordinaryAnswerPreserved":true});}}}
 mod portfolio_deliberation;
 pub(super) fn portfolio_observe(s:&mut Interaction,grant:&Value,budget:u64,cancel:&AtomicBool){if let Err(detail)=portfolio_deliberation::observe(s,grant,budget,cancel){if s.answers.is_object(){s.answers["portfolioDeliberationError"]=json!({"detail":detail,"ordinaryAnswerPreserved":true});}}}
@@ -1633,6 +1635,11 @@ pub(super) fn original_goal_component_source(s:&Interaction,row:&Value)->Option<
 pub(super) fn goal_deliberation_first(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<bool,String>{goal_deliberation::begin(s,grant,cancel)}
 pub(super) fn live_goal_projection(s:&Interaction)->Vec<Value>{goal_deliberation::live_goal_projection(s)}
 pub(super) fn live_intent_lifecycle_blocked(s:&Interaction,kind:&str,id:&str,source:&str,text_sha:Option<&str>)->bool{intent_context::live_intent_lifecycle_blocked(s,kind,id,source,text_sha)}
+pub(super) fn live_intent_lifecycle_status(s:&Interaction,kind:&str,id:&str,source:&str,text_sha:Option<&str>)->String{intent_context::live_intent_lifecycle_status(s,kind,id,source,text_sha)}
+/// Exact independently retained same-lease owner occurrences may be live
+/// references even when their original semantic meaning remains unresolved.
+/// No fact or effect authority is established by this source identity set.
+pub(super) fn live_context_source_roots(s:&Interaction)->BTreeSet<String>{if super::meaning_context::ephemeral_elysium_context(s).is_none(){return BTreeSet::new();}let revoked=s.evidence.current_scope_revoked_roots();conversation_graph::entries(s).into_iter().filter(|r|conversation_graph::live_row_current(s,r)).filter_map(|r|r["originalSource"].as_str().filter(|v|super::meaning_context::contextual_owner_source(s,v)&&!revoked.contains(*v)).map(str::to_owned)).collect()}
 pub(super) fn live_inquiry_episode_lifecycle_blocked(s:&Interaction,source:&str,span:&Value,atoms:&Value)->bool{intent_context::live_inquiry_episode_lifecycle_blocked(s,source,span,atoms)}
 pub(super) fn live_source_inquiry_projection(s:&Interaction)->Vec<Value>{discourse_purpose::live_contextual_inquiry_projection(s)}
 pub(super) fn adopt_repaired_goal_first(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<bool,String>{goal_deliberation::adopt_repaired_semantic_goal(s,grant,cancel)}

@@ -3,9 +3,12 @@
 //! actual source/runtime/permission/receipt observations before native model
 //! synthesis. No external authority or sensor capture is introduced.
 use super::*;
+mod own_inquiry;
+pub(super) fn own_process_proof(s:&Interaction)->bool{own_inquiry::verified(s)}
 const LAST:&str="lastOperationalSelfObservation";
 pub(super) fn begin(s:&mut Interaction,grant:&Value,c:&AtomicBool)->Result<bool,String>{
  if !s.meaning.is_null()||!s.objective_analysis_authorized{return Ok(false);}
+ if own_inquiry::answer(s,grant,c)?{return Ok(true);}
  let lower=s.text.trim().to_ascii_lowercase();let words=lower.split(|c:char|!c.is_alphanumeric()).filter(|v|!v.is_empty()).collect::<BTreeSet<_>>();
  let operational=["capabilities","capability","abilities","voice","recognition","synthesis","elysium","runtime","source","architecture","qualification","qualified","verified","installed","available","permissions","resources","limitations","tools","plugins","connectors","health","memory"].iter().any(|w|words.contains(w));
  let self_reference=["you","your","yourself","asterion","control","elysium"].iter().any(|w|words.contains(w));let question=lower.ends_with('?')||["what ","how ","which ","are ","can ","describe ","explain ","tell me ","show me "].iter().any(|prefix|lower.starts_with(prefix));
@@ -25,15 +28,16 @@ pub(super) fn begin(s:&mut Interaction,grant:&Value,c:&AtomicBool)->Result<bool,
   });
   let retained_self=s.discourse[LAST]["snapshotDigest"].is_string();
   if !current_self&&!retained_self{return Ok(false);}
-  let mut anchors=["describe","explain","identify","inspect","know","report","list","show","verify","understand"].iter().map(|lemma|json!({"lemma":lemma,"partOfSpeech":"v","sourceRole":"predicate"})).collect::<Vec<_>>();
-  anchors.extend(["capability","ability","architecture","resource","memory","identity","state","permission","voice","tool","qualification","limitation","function"].iter().map(|lemma|json!({"lemma":lemma,"partOfSpeech":"n","sourceRole":"argument"})));
+  let mut anchors=["describe","explain","identify","inspect","know","report","list","show","verify","understand","do","perform","act","suggest","propose","recommend"].iter().map(|lemma|json!({"lemma":lemma,"partOfSpeech":"v","sourceRole":"predicate"})).collect::<Vec<_>>();
+  anchors.extend(["capability","ability","architecture","resource","memory","identity","state","permission","voice","tool","qualification","limitation","function","activity","action","work","task","initiative","proposal","reason"].iter().map(|lemma|json!({"lemma":lemma,"partOfSpeech":"n","sourceRole":"argument"})));
   let ontology=json!([{"operationId":"query-current-operational-self-evidence","requiresOriginalArgumentRole":true,"anchorConcepts":anchors}]);
   let proof=super::source_requested_operation::select(s,model,&ontology,grant,c)?;
   if proof["actualOriginalOperationGroundingComplete"]!=true||proof["actualOtherPrimaryRequestedOperationPresent"]!=false||proof["actualQualifiedRequestedOperationScopes"].as_array().is_none_or(|rows|rows.is_empty()||rows.iter().any(|r|r["actualRequestedNativeOperation"]!="query-current-operational-self-evidence")){return Ok(false);}
   actual_source_intent=proof;
  }
- let plan=json!({"kind":"catalog","resource":"capabilities","originalOperationalQuestion":s.text,"refreshActualObservationRequired":true,"hostAuthorityGranted":false});
- s.meaning=json!({"act":"invoke","composition":"current-operational-self-evidence/1","arguments":plan,"utteranceSource":s.source,"hostAuthorityGranted":false});s.plan=plan;s.phase="awaiting-action".into();s.blocker=Value::Null;s.answers=json!({"status":"current-operational-self-observation-requested","externalEffectsAuthorized":false,"sensorCaptureAuthorized":false});Ok(true)
+ let foreground=super::source_presence_state::current_foreground_operational_context(s,grant,c)?.filter(|v|v["schema"]=="asterion.control.native-foreground-operational-context/1"&&v["actualOriginalQuestionSource"]==s.source&&v["actualOriginalQuestionSha256"]==asterion_store::persistence::hash(s.text.as_bytes())&&v["actualOriginalProjectIdentity"]==json!(super::meaning_context::project_identity(s))&&v["actualSourcePacketLease"]==json!(super::meaning_context::ephemeral_elysium_context(s))&&v["sensorCaptureAuthorized"]==false&&v["externalEffectsAuthorized"]==false);let current_scope=super::source_agenda::current_scope_capability_report(s);let memory=grant["memoryBytes"].as_u64().unwrap_or(64<<20);let report=if crate::cognition::workspace::serialized_extent(&current_scope)?.saturating_mul(4)<=memory/8{current_scope}else{Value::Null};
+ let plan=json!({"kind":"catalog","resource":"capabilities","originalOperationalQuestion":s.text,"actualOriginalOwnerSource":s.source,"actualCurrentNativeScopeCapabilityObservation":report,"actualCurrentAuthenticatedForegroundOperationalContext":foreground,"actualCurrentNativeScopeReportDeferred":report.is_null(),"actualNativeSourceIntentEvidence":actual_source_intent,"refreshActualObservationRequired":true,"hostAuthorityGranted":false});
+ s.meaning=json!({"act":"invoke","composition":"current-operational-self-evidence/1","arguments":plan,"utteranceSource":s.source,"actualOriginalNativeSelfInquiryOperation":actual_source_intent,"hostAuthorityGranted":false});s.plan=plan;s.phase="awaiting-action".into();s.blocker=Value::Null;s.answers=json!({"status":"current-operational-self-observation-requested","externalEffectsAuthorized":false,"sensorCaptureAuthorized":false});Ok(true)
 }
 pub(super) fn roots(s:&Interaction)->impl Iterator<Item=&str>{s.discourse[LAST]["sourceRoot"].as_str().into_iter()}
 pub(super) fn retract(s:&mut Interaction,removed:&BTreeSet<String>){if roots(s).any(|p|removed.contains(p)){if let Some(m)=s.discourse.as_object_mut(){m.remove(LAST);}}}

@@ -5,6 +5,7 @@ use serde_json::{json,Value};
 use std::collections::BTreeMap;
 use syn::{Expr,ExprBinary,ExprMethodCall,ExprMatch,Pat,Lit,Item,visit::Visit};
 use syn::spanned::Spanned;
+mod route_graph;
 fn is_operation(e:&Expr)->bool{match e{Expr::Path(p)=>p.path.segments.last().is_some_and(|s|s.ident=="op"||s.ident=="operation"),Expr::Try(t)=>is_operation(&t.expr),Expr::Call(c)=>matches!(c.func.as_ref(),Expr::Path(p) if p.path.segments.last().is_some_and(|s|s.ident=="field"))&&c.args.last().and_then(literal).as_deref()==Some("operation"),_=>false}}
 fn literal(e:&Expr)->Option<String>{if let Expr::Lit(l)=e{if let Lit::Str(s)=&l.lit{return Some(s.value());}}None}
 struct Dispatch{exact:BTreeMap<String,Value>,prefix:BTreeMap<String,Value>}
@@ -18,5 +19,5 @@ impl<'ast> Visit<'ast> for Dispatch{
 pub(super) fn analyze(source:&Value,index_identity:&Value)->Result<Value,String>{
  let content=source["content"].as_str().ok_or("E_TYPE: original built dispatch source text")?;let sha=asterion_store::persistence::hash(content.as_bytes());if source["sha256"]!=sha||source["identity"]!=*index_identity||source["bytes"]!=content.len(){return Err("E_INTEGRITY: built dispatch source identity changed".into());}
  let path=source["path"].as_str().ok_or("E_TYPE: original built source path")?;let parsed=syn::parse_file(content).map_err(|e|format!("E_SOURCE: built Rust dispatch source {e}"))?;let mut result=Dispatch{exact:BTreeMap::new(),prefix:BTreeMap::new()};for item in &parsed.items{if let Item::Fn(f)=item{if matches!(f.sig.ident.to_string().as_str(),"execute"|"execute_cancelable"){result.visit_block(&f.block);}}}
- let rows=result.exact.into_values().chain(result.prefix.into_values()).collect::<Vec<_>>();Ok(json!({"schema":"asterion.control.own-source-dispatch-evidence/1","builtSourcePath":path,"builtSourceSha256":sha,"builtSourceIndexIdentity":index_identity,"declaredDispatchCount":rows.len(),"declaredDispatches":rows,"actualExecutionEstablished":false,"independentQualificationEstablished":false}))
+ let rows=result.exact.into_values().chain(result.prefix.into_values()).collect::<Vec<_>>();let behavior=route_graph::analyze(&parsed,path);Ok(json!({"schema":"asterion.control.own-source-dispatch-evidence/1","builtSourcePath":path,"builtSourceSha256":sha,"builtSourceIndexIdentity":index_identity,"declaredDispatchCount":rows.len(),"declaredDispatches":rows,"actualSourceBehaviorGraph":behavior,"actualExecutionEstablished":false,"independentQualificationEstablished":false}))
 }
