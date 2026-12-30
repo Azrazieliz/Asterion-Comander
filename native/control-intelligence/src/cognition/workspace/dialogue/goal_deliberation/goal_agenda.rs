@@ -3,6 +3,7 @@
 //! components. Observed progress is evidence, not execution permission.
 use super::*;
 mod semantic_revision;
+mod revision_frontier;
 const CATALOG:&str="sourceGoalAgenda";
 const SELECT:&str="pendingSourceGoalSelection";
 const VERSION:&str="asterion.control.source-goal-agenda/1";
@@ -108,13 +109,28 @@ pub(super) fn new_meaning(s:&Interaction,goals:Vec<Atom>,mut evidence:Value)->Re
  let span=json!([s.source_text_origin_offset.saturating_add(start as u64),s.source_text_origin_offset.saturating_add((start+text.len())as u64)]);let parts=vec![component(&s.source,text,&goals,evidence,span.clone())];
  let goals=collect_atoms(s,&parts).ok_or("E_GOAL_AGENDA: unsupported goal composition")?;let mut result=meaning(&goals,parts,json!(s.source),json!(s.source),"new-objective",Value::Null);result["agendaIdentity"]=json!(digest("control.source-goal-component-identity",&json!([s.source,span,goals]))?);Ok(result)
 }
-pub(super) fn revise_admitted(s:&Interaction,goals:&[Atom],evidence:Value,repair:&Value,cancel:&AtomicBool)->Option<Value>{
- if repair["actualOriginalRevisionIntent"]!=true{return None;}
+pub(super) fn revise_admitted(s:&mut Interaction,goals:&[Atom],evidence:Value,repair:&Value,cancel:&AtomicBool)->Result<Option<Value>,String>{
+ if repair["actualOriginalRevisionIntent"]!=true{return Ok(None);}
+ let rows=entries(s);if rows.is_empty(){return Ok(None);}
  let text=s.text.trim();let offset=s.text.find(text).unwrap_or(0);let mut evidence=evidence;evidence["actualOriginalSourceLanguage"]=json!(if s.language=="auto"{"en"}else{s.language.as_str()});evidence["actualOriginalGoalRepairOperator"]=repair.clone();
  let new=component(&s.source,text,goals,evidence,json!([s.source_text_origin_offset.saturating_add(offset as u64),s.source_text_origin_offset.saturating_add((offset+text.len())as u64)]));
- let mut qualified=vec![];for r in entries(s){if let Some(mut revised)=amend(s,&r,new.clone(),"replace-objective",cancel){if revised["originalGoalEvidence"]["actualNativeGoalSemanticRevision"]["actualOwnerRepairScopeTargetsOnlyIdentifiedRoles"]==true||revised["originalGoalEvidence"]["actualNativeGoalSemanticRevision"]["actualNoSemanticGoalChange"]==true{revised["originalGoalEvidence"]["actualSelectedPriorGoalByExactNativeRoleContinuity"]=json!(true);qualified.push(revised);}}}
- if qualified.len()==1{qualified.pop()}else{None}
+ let mut qualified=vec![];let mut explicitly_selectable=vec![];
+ for r in &rows{if cancel.load(Ordering::Acquire){return Err("E_CANCELLED: current desired-goal revision".into());}
+  if let Some(mut revised)=amend(s,r,new.clone(),"replace-objective",cancel){let proof=&revised["originalGoalEvidence"]["actualNativeGoalSemanticRevision"];
+   if proof["actualOwnerRepairScopeTargetsOnlyIdentifiedRoles"]==true||proof["actualNoSemanticGoalChange"]==true{revised["originalGoalEvidence"]["actualSelectedPriorGoalByExactNativeRoleContinuity"]=json!(true);qualified.push((r,revised));}
+   else if repair["actualExplicitCorrectionConcept"]==true&&proof["actualEntirePriorObjectiveWasOneCondition"]==true{revised["originalGoalEvidence"]["actualReplacementRequiresExplicitOriginalTargetChoice"]=json!(true);explicitly_selectable.push((r,revised));}
+  }
+ }
+ if qualified.len()==1{revision_frontier::clear(s);return Ok(qualified.pop().map(|(_,meaning)|meaning));}
+ // An actual explicit correction of a desired condition must not silently
+ // create an independent, potentially contradictory objective on failure.
+ // A weak discourse emphatic alone does not establish a correction when
+ // no original goal role can be attached.
+ if qualified.is_empty()&&repair["actualExplicitCorrectionConcept"]!=true{return Ok(None);}
+ let alternatives=if qualified.is_empty(){explicitly_selectable}else{qualified};revision_frontier::offer(s,&new,&rows,&alternatives)?;Ok(Some(Value::Null))
 }
+pub(super) fn choose_revision(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<Option<Value>,String>{revision_frontier::choose(s,grant,cancel)}
+
 fn replay(s:&Interaction,r:&Value)->Option<Value>{
  let components=r["goalComponents"].as_array()?.clone();let goals=collect_atoms(s,&components)?;
  let mut result=meaning(&goals,components,r["goalSource"].clone(),r["agendaIdentitySource"].clone(),"reconsider-existing-objective",r["goalSource"].clone());result["agendaIdentity"]=identity(r).clone();Some(result)
@@ -240,6 +256,7 @@ pub(super) fn retain_finished(s:&mut Interaction,record:&mut Value){
 pub(super) fn roots(s:&Interaction)->BTreeSet<String>{
  let mut roots=BTreeSet::new();for r in entries(s){roots.extend(source_roots(s,&r));if let Some(id)=r["agendaIdentitySource"].as_str(){roots.insert(id.to_owned());}}
  if let Some(id)=s.discourse[selection(s)]["source"].as_str().filter(|v|goal_owner_source(s,v)){roots.insert(id.to_owned());}
+ roots.extend(revision_frontier::roots(s));
  roots
 }
 fn recover_prior_revision(s:&Interaction,mut record:Value,removed:&BTreeSet<String>)->Option<Value>{
@@ -269,7 +286,7 @@ pub(super) fn surviving(s:&Interaction,removed:&BTreeSet<String>)->Value{
  }
  let active=identity(&s.discourse[active_field(s)]).as_str().or(s.discourse[active_field(s)]["goalSource"].as_str());
  let focus=rows.iter().find(|r|identity(r).as_str()==active).cloned().unwrap_or_default();
- json!({(catalog(s)):rows,(active_field(s)):focus,(graph_field(s)):graph(&rows)})
+ let mut result=json!({(catalog(s)):rows,(active_field(s)):focus,(graph_field(s)):graph(&rows)});if let Some(frontier)=revision_frontier::surviving(s,removed){result[revision_frontier::field(s)]=frontier;}result
 }
 fn predicate(a:&Atom)->(String,usize){(a.predicate.clone(),a.arguments.len())}
 fn affected(s:&Interaction)->BTreeSet<(String,usize)>{

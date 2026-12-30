@@ -33,7 +33,8 @@ mod coordinated_goal;
 mod goal_evidence;
 pub(super) fn begin(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<bool,String>{
     if !goal_owner_source(s,&s.source)||!s.meaning.is_null(){return Ok(false);}
-    if let Some((language,goals,evidence))=coordinated_goal::acquire(s,grant,cancel)?{s.language=language;let repair=evidence["actualOriginalOwnerGoalRepairOperator"].clone();s.meaning=if let Some(revised)=goal_agenda::revise_admitted(s,&goals,evidence.clone(),&repair,cancel){revised}else{goal_agenda::new_meaning(s,goals,evidence)?};s.interpretations=json!([{"meaning":s.meaning,"originalUtteranceSource":s.source,"actualCoordinatedSourceGoalScopeRetained":true}]);s.pending=None;s.phase="interpret".into();s.blocker=Value::Null;return Ok(true);}
+    if let Some(meaning)=goal_agenda::choose_revision(s,grant,cancel)?{if meaning.is_null(){return Ok(true);}s.meaning=meaning;s.interpretations=json!([{"meaning":s.meaning,"originalUtteranceSource":s.source,"actualOwnerSelectedOriginalGoalRevision":true}]);s.pending=None;s.phase="interpret".into();s.blocker=Value::Null;return Ok(true);}
+    if let Some((language,goals,evidence))=coordinated_goal::acquire(s,grant,cancel)?{s.language=language;let repair=evidence["actualOriginalOwnerGoalRepairOperator"].clone();let selected=if let Some(revised)=goal_agenda::revise_admitted(s,&goals,evidence.clone(),&repair,cancel)?{revised}else{goal_agenda::new_meaning(s,goals,evidence)?};if selected.is_null(){return Ok(true);}s.meaning=selected;s.interpretations=json!([{"meaning":s.meaning,"originalUtteranceSource":s.source,"actualCoordinatedSourceGoalScopeRetained":true}]);s.pending=None;s.phase="interpret".into();s.blocker=Value::Null;return Ok(true);}
     if !matches!(s.language.as_str(),"en"|"auto"){return Ok(false);}
     if let Some(selected)=goal_agenda::select(s,grant,cancel)?{
         if selected.is_null(){return Ok(true);}
@@ -55,7 +56,8 @@ pub(super) fn adopt_repaired_semantic_goal(s:&mut Interaction,grant:&Value,cance
  if live_scope(s)&&s.meaning["completeSourceCoverage"]!=true{return Ok(false);}
  let goals=atoms(&s.meaning)?;if goals.is_empty()||goals.iter().any(|a|a.validate(true).is_err()){return Ok(false);}let language=if s.language=="auto"{"en"}else{s.language.as_str()};if !matches!(language,"en"|"fr"|"de"|"ja"){return Ok(false);}
  let Some(repair)=cross_context_correction::factorized_marker(s,language,grant,cancel)?else{return Ok(false);};let evidence=admitted_goal_evidence(s)?;
- let Some(meaning)=goal_agenda::revise_admitted(s,&goals,evidence,&repair,cancel)else{return Ok(false);};
+ let Some(meaning)=goal_agenda::revise_admitted(s,&goals,evidence,&repair,cancel)?else{return Ok(false);};
+ if meaning.is_null(){return Ok(true);}
  s.meaning=meaning;s.interpretations=json!([{"meaning":s.meaning,"originalUtteranceSource":s.source,"actualUniquePriorGoalRoleCorrection":true,"actualSiblingObjectivesPreserved":true}]);s.pending=None;s.blocker=Value::Null;Ok(true)
 }
 pub(super) fn adopt_semantic_goal(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<bool,String>{

@@ -1900,6 +1900,7 @@ fn step(s:&mut Interaction,grant:&Value,time:Option<i64>,cancel:&AtomicBool)->Re
             goal_input::clear(s);
             if !dialogue::role_equivalence_apply(s,grant,cancel)?{return Ok(());}
             let _=dialogue::adopt_repaired_goal_first(s,grant,cancel)?;
+            if s.phase!="interpret"{return Ok(());}
             dialogue::annotate_history(s);
             let _=meaning_context::admit(s)?;
             let act=s.meaning["act"].as_str().unwrap_or("").to_owned();
