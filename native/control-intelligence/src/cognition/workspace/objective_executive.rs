@@ -823,8 +823,7 @@ fn apply_common_scopes(e:&mut Executive,scopes:&[CommonOriginalScope])->Result<(
 }
 pub(super) fn prepare_terminal_native_proof(s:&mut Interaction,grant:&Value,c:&AtomicBool)->Result<(),String>{
  if s.phase!="done"{return Ok(());}
- let(kind,input,complete_field,text_field)=if s.meaning["act"]=="source-planned-activity-dependency-query"{return super::source_activity_lifecycle_context::validated(s,true);}
-    if s.meaning["act"]=="source-event-relation-query"{
+ let(kind,input,complete_field,text_field)=if s.meaning["act"]=="source-event-relation-query"{
     if common_event_certificate_valid(s){return Ok(());}
     ("native-event-relation",event_scope_inputs(s),"actualAllOriginalRelationProofsComplete","actualOriginalSourceScopeDeliveryText")
  }else if s.meaning["act"]=="source-composed-scope-query"&&s.meaning["actualConditionalBindingProjection"]==true{
@@ -870,6 +869,7 @@ pub(super) fn local_proof_complete(s:&Interaction)->bool{
     if s.meaning["act"]=="source-interrupted-original-visual-read"{return super::source_speech_expression::verified_interrupted_visual_read(s);}
     if s.meaning["act"]=="source-foreground-attached-visual-continuation"{return super::source_elysium_av_context::validated_attached_visual_continuation(s,true);}
     if s.meaning["act"]=="source-context-review"&&a["actualContextualPragmaticDemandReview"].is_object(){return common_pragmatic_proof_current(s);}
+    if s.meaning["act"]=="source-planned-activity-dependency-query"{return super::source_activity_lifecycle_context::validated(s,true);}
     if s.meaning["act"]=="source-event-relation-query"{return common_event_certificate_current(s);}
     if s.meaning["act"]=="source-composed-scope-query"&&s.meaning["actualConditionalBindingProjection"]==true{return common_conditional_certificate_current(s);}
     if status=="compound-answered"{return a["allAnswered"]==true&&a["containsSourceInferredReadings"]!=true&&compound::verified_complete(s);}
