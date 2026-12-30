@@ -31,13 +31,53 @@ fn writer(receiver:&str,method_name:&str,method:&Method,bindings:&Bindings,alias
  for(i,a)in body(signature,"kwonlyargs").iter().enumerate(){let n=a["arg"].as_str()?;let default=signature["kw_defaults"].get(i)?;if default.is_null(){let proof=usable(n,bindings,aliases)?;arguments.push(format!("{n}={n}"));evidence.push(json!({"actualInitializerFormal":n,"actualOriginalCallerValueBinding":proof,"actualOriginalExactNameRoleBinding":true,"actualOriginalKeywordOnly":true,"actualArgumentExpression":n}));}else{if !literal_default(default){return None;}evidence.push(json!({"actualInitializerFormal":n,"actualExistingSourceDeclaredDefault":default,"actualDefaultNotOverwritten":true}));}}
  Some(Writer{name:method_name.to_owned(),call:format!("{receiver}.{method_name}({})",arguments.join(", ")),arguments:json!(evidence),requires:method.requires.clone(),reads:method.reads.clone(),writes:method.writes.clone(),guaranteed:method.guaranteed.clone(),source:method.source.clone()})
 }
-fn existing_calls(unit:&Unit,function:&Value,scope:&call_summary::Scope,locals:&BTreeSet<String>,excluded:&BTreeSet<(usize,usize)>,b:&mut Budget,c:&AtomicBool)->Result<BTreeSet<String>,String>{
- fn scan(unit:&Unit,v:&Value,out:&mut BTreeSet<String>,scope:&call_summary::Scope,locals:&BTreeSet<String>,excluded:&BTreeSet<(usize,usize)>,b:&mut Budget,c:&AtomicBool)->Result<(),String>{if !v.is_object()&&!v.is_array(){return Ok(());}check(b,c)?;if span(&unit.source,v).is_some_and(|(a,z)|excluded.iter().any(|(x,y)|*x<=a&&z<=*y)){return Ok(());}
+// A method spelling is not an object identity. A call excludes insertion
+// only if it can belong to the selected receiver. Calls on definitively
+// distinct tracked allocations are ignored only while their original local
+// binding survives. Unknown receivers, rebinding, closures and unresolved
+// dispatch remain conservative possible matches.
+fn existing_calls(unit:&Unit,function:&Value,scope:&call_summary::Scope,locals:&BTreeSet<String>,excluded:&BTreeSet<(usize,usize)>,receiver:&str,aliases:&BTreeMap<String,usize>,bindings:&Bindings,b:&mut Budget,c:&AtomicBool)->Result<(BTreeSet<String>,Vec<Value>),String>{
+ fn writes(unit:&Unit,v:&Value,out:&mut BTreeMap<String,Vec<(usize,usize)>>,b:&mut Budget,c:&AtomicBool)->Result<(),String>{
+  if !v.is_object()&&!v.is_array(){return Ok(());}check(b,c)?;
+  let mut names=vec![];
+  match k(v){
+   "Name" if matches!(k(&v["ctx"]),"Store"|"Del")=>names.extend(name(v)),
+   "FunctionDef"|"AsyncFunctionDef"|"ClassDef"|"ExceptHandler"|"MatchAs"|"MatchStar"=>names.extend(v["name"].as_str()),
+   "MatchMapping"=>names.extend(v["rest"].as_str()),
+   "Import"|"ImportFrom"=>for a in body(v,"names"){names.extend(a["asname"].as_str().or_else(||a["name"].as_str().and_then(|n|n.split('.').next())));},
+   "Global"|"Nonlocal"=>names.extend(body(v,"names").iter().filter_map(Value::as_str)),
+   _=>{}
+  }
+  for n in names{out.entry(n.into()).or_default().push(span(&unit.source,v).unwrap_or((0,unit.source.len())));}
   if matches!(k(v),"FunctionDef"|"AsyncFunctionDef"|"ClassDef"|"Lambda"){return Ok(());}
-  if k(v)=="Call"{if k(&v["func"])=="Attribute"{if let Some(n)=v["func"]["attr"].as_str(){out.insert(n.to_owned());}}let(projected,_)=projected(v,scope,locals);if let Some((_,method))=method_call(&projected){out.insert(method.to_owned());}}
-  match v{Value::Object(o)=>for(key,x)in o{if !key.starts_with("_")&&!matches!(key.as_str(),"lineno"|"col_offset"|"end_lineno"|"end_col_offset"){scan(unit,x,out,scope,locals,excluded,b,c)?;}},Value::Array(a)=>for x in a{scan(unit,x,out,scope,locals,excluded,b,c)?;},_=>{}}Ok(())
+  match v{Value::Object(o)=>for(key,x)in o{if !key.starts_with("_"){writes(unit,x,out,b,c)?;}},Value::Array(a)=>for x in a{writes(unit,x,out,b,c)?;},_=>{}}Ok(())
  }
- let mut names=BTreeSet::new();for row in body(function,"body"){scan(unit,row,&mut names,scope,locals,excluded,b,c)?;if matches!(k(row),"Return"|"Raise"){break;}}Ok(names)
+ let mut rebindings=BTreeMap::new();for row in body(function,"body"){writes(unit,row,&mut rebindings,b,c)?;}
+ let selected=aliases.get(receiver).copied();
+ let distinct=|name:&str,call:&Value|->Option<Value>{
+  let target=selected?;let other=*aliases.get(name)?;if target==other{return None;}
+  let (at,_)=span(&unit.source,call)?;
+  let binding=bindings.get(name)?;let recorded=&binding["actualOriginalLocalBindingSourceSpan"];
+  let start=usize::try_from(recorded[0].as_u64()?).ok()?;let end=usize::try_from(recorded[1].as_u64()?).ok()?;
+  if binding["actualOriginalCallerSourcePath"]!=unit.path||binding["actualLocalBindingDefiniteOnOriginalNormalContinuation"]!=true||end>at||binding["actualOriginalLocalBindingSha256"]!=hash(unit.source.get(start..end)?){return None;}
+  if rebindings.get(name).into_iter().flatten().any(|&(a,z)|a<at&&z>end&&!(start<=a&&z<=end)){return None;}
+  Some(json!({"actualDistinctOriginalReceiver":name,"actualDistinctOriginalReceiverAllocationIdentity":other,"actualTargetReceiverAllocationIdentity":target,"actualExactCallSourceSpan":span(&unit.source,call),"actualDistinctOriginalBinding":binding}))
+ };
+ fn scan(unit:&Unit,v:&Value,out:&mut BTreeSet<String>,ignored:&mut Vec<Value>,scope:&call_summary::Scope,locals:&BTreeSet<String>,excluded:&BTreeSet<(usize,usize)>,distinct:&impl Fn(&str,&Value)->Option<Value>,b:&mut Budget,c:&AtomicBool)->Result<(),String>{
+  if !v.is_object()&&!v.is_array(){return Ok(());}check(b,c)?;if span(&unit.source,v).is_some_and(|(a,z)|excluded.iter().any(|(x,y)|*x<=a&&z<=*y)){return Ok(());}
+  if matches!(k(v),"FunctionDef"|"AsyncFunctionDef"|"ClassDef"|"Lambda"){return Ok(());}
+  if k(v)=="Call"{
+   let(projected_call,_)=projected(v,scope,locals);
+   let direct=if k(&v["func"])=="Attribute"{v["func"]["attr"].as_str().map(|m|(name(&v["func"]["value"]),m))}else{None};
+   let resolved=method_call(&projected_call).map(|(r,m)|(Some(r),m));
+   for (r,m) in direct.into_iter().chain(resolved).collect::<BTreeSet<_>>(){
+    if let Some(mut proof)=r.and_then(|n|distinct(n,v)){proof["actualOriginalMethod"]=json!(m);if !ignored.contains(&proof){ignored.push(proof);}}
+    else{out.insert(m.into());}
+   }
+  }
+  match v{Value::Object(o)=>for(key,x)in o{if !key.starts_with("_")&&!matches!(key.as_str(),"lineno"|"col_offset"|"end_lineno"|"end_col_offset"){scan(unit,x,out,ignored,scope,locals,excluded,distinct,b,c)?;}},Value::Array(a)=>for x in a{scan(unit,x,out,ignored,scope,locals,excluded,distinct,b,c)?;},_=>{}}Ok(())
+ }
+ let mut names=BTreeSet::new();let mut ignored=vec![];for row in body(function,"body"){scan(unit,row,&mut names,&mut ignored,scope,locals,excluded,&distinct,b,c)?;if matches!(k(row),"Return"|"Raise"){break;}}Ok((names,ignored))
 }
 // Only an actually generic repair objective without an anchored source
 // role may use a unique concrete missing-state source contradiction as a
@@ -62,7 +102,7 @@ pub(super) fn propose_scoped(unit:&Unit,function:&Value,row:&Value,receiver:&str
  // silently overwrite it; only actual absence under the closed source
  // path admits this alternative to reordering.
  if missing.is_empty()||!missing.is_disjoint(&state.possible_fields)||sensitive(receiver)||!bindings.contains_key(receiver)||!use_method.deletes.is_empty(){return Ok(None);}
- let previous=existing_calls(unit,function,scope,locals,excluded,b,c)?;let mut writers=vec![];
+ let(previous,distinct_calls)=existing_calls(unit,function,scope,locals,excluded,receiver,aliases,bindings,b,c)?;let mut writers=vec![];
  for(n,m)in &class.methods{check(b,c)?;if n==consumer||previous.contains(n){continue;}let Some(w)=writer(receiver,n,m,bindings,aliases)else{continue;};
   if !w.writes.is_disjoint(&state.possible_fields)||w.writes.intersection(&use_method.writes).any(|f|!missing.contains(f))||w.requires.iter().any(|f|state.possible_fields.contains(f)&&!state.fields.contains(f)){continue;}writers.push(w);
  }
@@ -85,6 +125,6 @@ pub(super) fn propose_scoped(unit:&Unit,function:&Value,row:&Value,receiver:&str
  let Some(order)=solution else{return Ok(None);};if order.is_empty(){return Ok(None);}
  let(a,_)=span(&unit.source,row).ok_or("E_INTEGRITY: original missing initializer consumer source span absent")?;let indent=unit.source[..a].rsplit('\n').next().unwrap_or("");if !indent.chars().all(|ch|ch==' '||ch=='\t'){return Ok(None);}
  let mut after=String::new();for i in &order{after.push_str(&writers[*i].call);after.push('\n');after.push_str(indent);}
- let proof=json!({"actualOriginalCallerPath":unit.path,"actualOriginalCaller":function["name"],"actualOriginalConsumerSourceSite":span(&unit.source,row),"actualOriginalTerminalConsumer":k(row)=="Return","actualOriginalImportedClassPath":class.path,"actualOriginalImportedClassName":class.name,"actualOriginalClassAllocation":state.allocation,"actualOriginalReceiver":receiver,"actualOriginalDefiniteStateBeforeMissingProcedure":state.fields,"actualOriginalPossibleStateBeforeMissingProcedure":state.possible_fields,"actualOriginalMissingRequiredFields":missing,"actualOriginalCausallyRequiredInitializerFields":needed,"actualOriginalConsumerMethodOrFieldRead":use_method.source,"actualNewClosedLocalInitializerCallsDerived":true,"actualNoIdentifiedExistingCallsOfChosenMethodsOnOriginalNormallyReachableCallerSource":true,"actualExactMutuallyExclusiveSourceBranchSpansExcludedFromCallInventory":excluded,"actualAllOtherPossibleFutureCallerSourceCallsRetained":true,"actualOriginalInventedCausalInitializerProcedure":order.iter().map(|i|json!({"actualOriginalWriterMethod":writers[*i].name,"actualExistingSourceMethodDeclaration":writers[*i].source,"actualDerivedCallerInvocation":writers[*i].call,"actualOriginalDefiniteArgumentBindings":writers[*i].arguments,"actualOriginalRequiredPriorState":writers[*i].requires,"actualOriginalGuaranteedWrites":writers[*i].guaranteed,"actualOriginalPossibleWrites":writers[*i].writes})).collect::<Vec<_>>(),"actualOriginalInitializerSearchStatesExpanded":expanded,"actualIndependentSourceEquivalentOrderingAlternativesCollapsed":equivalent,"actualCompetingDistinctMinimalOriginalSourceProceduresAbsentInCompletedSearch":true,"actualPriorExistingSourceStatementsUnchanged":true,"actualNoExistingReceiverFieldsOverwritten":true,"actualSourceConditionalConsumerRequiresRuntimeIndependenceReview":true,"actualOriginalClassStateSummary":class.proof,"actualOriginalUserObjectiveSha256":hash(objective),"actualExternalEffectsIntroduced":false,"actualOriginalOwnerIntentIndependentlyEstablished":false,"actualRuntimeBehaviorEstablished":false});
+ let proof=json!({"actualOriginalCallerPath":unit.path,"actualOriginalCaller":function["name"],"actualOriginalConsumerSourceSite":span(&unit.source,row),"actualOriginalTerminalConsumer":k(row)=="Return","actualOriginalImportedClassPath":class.path,"actualOriginalImportedClassName":class.name,"actualOriginalClassAllocation":state.allocation,"actualOriginalReceiver":receiver,"actualOriginalDefiniteStateBeforeMissingProcedure":state.fields,"actualOriginalPossibleStateBeforeMissingProcedure":state.possible_fields,"actualOriginalMissingRequiredFields":missing,"actualOriginalCausallyRequiredInitializerFields":needed,"actualOriginalConsumerMethodOrFieldRead":use_method.source,"actualNewClosedLocalInitializerCallsDerived":true,"actualNoIdentifiedExistingCallsOfChosenMethodsOnOriginalNormallyReachableCallerSource":distinct_calls.is_empty(),"actualNoPossibleSameReceiverOriginalCallsOfChosenMethods":true,"actualDistinctReceiverOriginalCallWitnesses":distinct_calls,"actualExactMutuallyExclusiveSourceBranchSpansExcludedFromCallInventory":excluded,"actualAllOtherPossibleFutureCallerSourceCallsRetained":true,"actualOriginalInventedCausalInitializerProcedure":order.iter().map(|i|json!({"actualOriginalWriterMethod":writers[*i].name,"actualExistingSourceMethodDeclaration":writers[*i].source,"actualDerivedCallerInvocation":writers[*i].call,"actualOriginalDefiniteArgumentBindings":writers[*i].arguments,"actualOriginalRequiredPriorState":writers[*i].requires,"actualOriginalGuaranteedWrites":writers[*i].guaranteed,"actualOriginalPossibleWrites":writers[*i].writes})).collect::<Vec<_>>(),"actualOriginalInitializerSearchStatesExpanded":expanded,"actualIndependentSourceEquivalentOrderingAlternativesCollapsed":equivalent,"actualCompetingDistinctMinimalOriginalSourceProceduresAbsentInCompletedSearch":true,"actualPriorExistingSourceStatementsUnchanged":true,"actualNoExistingReceiverFieldsOverwritten":true,"actualSourceConditionalConsumerRequiresRuntimeIndependenceReview":true,"actualOriginalClassStateSummary":class.proof,"actualOriginalUserObjectiveSha256":hash(objective),"actualExternalEffectsIntroduced":false,"actualOriginalOwnerIntentIndependentlyEstablished":false,"actualRuntimeBehaviorEstablished":false});
  Ok(Some(Patch{path:unit.path.clone(),start:a,end:a,before:String::new(),after,proof}))
 }
