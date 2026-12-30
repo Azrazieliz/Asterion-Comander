@@ -804,12 +804,22 @@ final class ControlProjectCompetence {
         return catalog(tasks,store,project,objective,limit,6L*1024*1024,call);
     }
     static JSONObject catalog(ControlCognitiveTasks tasks,ControlCognitiveStore store,String project,String objective,int limit,long maximumCapsuleBytes,ControlNativeCognition.Kernel call)throws Exception{
+        return catalog(tasks,store,project,objective,limit,maximumCapsuleBytes,false,call);
+    }
+    /** A foreground read-only embodiment may reuse only owner-retained
+     * pure native computations in the already selected project. Do not
+     * reopen source-work methods or their underlying documents/services. */
+    static JSONObject pureNativeCatalog(ControlCognitiveTasks tasks,ControlCognitiveStore store,String project,String objective,long maximumCapsuleBytes,ControlNativeCognition.Kernel call)throws Exception{
+        return catalog(tasks,store,project,objective,0,maximumCapsuleBytes,true,call);
+    }
+    private static JSONObject catalog(ControlCognitiveTasks tasks,ControlCognitiveStore store,String project,String objective,int limit,long maximumCapsuleBytes,boolean nativeOnly,ControlNativeCognition.Kernel call)throws Exception{
         JSONObject rows=store.scopedHostPropertyRecords(project,PREDICATE);
         ArrayList<RankedRecord> candidates=new ArrayList<>();int stale=0;
         for(var it=rows.keys();it.hasNext();){
             JSONObject r=rows.getJSONObject(it.next());if(!r.optBoolean("active",true))continue;
             JSONObject v=r.optJSONObject("value"),descriptor=v==null?null:v.optJSONObject("descriptor");
             if(descriptor==null||!project.equals(v.optString("project"))||!SCHEMA.equals(v.optString("schema"))){stale++;continue;}
+            if(nativeOnly&&!"native-computation".equals(descriptor.optString("artifactKind")))continue;
             candidates.add(new RankedRecord(r,relevance(descriptor,r.getString("subject"),objective),retrievalContract(descriptor)));
         }
         candidates.sort(Comparator.comparingInt(RankedRecord::relevance).reversed().thenComparing(x->x.record.optString("subject")));
@@ -826,6 +836,7 @@ final class ControlProjectCompetence {
             if(bytes>=allowance){deferred++;continue;}
             JSONObject record=item.record();String name=record.getString("subject");Origin original;
             try{original=live(tasks,store,project,record,call);}catch(InterruptedException stopped){throw stopped;}catch(Exception withdrawn){stale++;continue;}
+            if(nativeOnly&&!"native-computation".equals(original.kind)){stale++;continue;}
             JSONArray sourcePins=new JSONArray(original.sources.toString()).put(record.getJSONObject("value").getString("ownerRetentionDecisionSource"));
             JSONObject identity=new JSONObject().put("recordId",record.getString("id")).put("recordPin",pin(record))
                 .put("originTaskId",original.task).put("originResultPin",original.resultPin).put("artifactDigest",original.artifact.getString("digest"))
@@ -849,6 +860,34 @@ final class ControlProjectCompetence {
                 .put("actualResourceReservationBytes",allowance).put("actualDeferredRecordCount",deferred).put("actualWithdrawnOrInvalidRecordCount",stale)
                 .put("actualAllRetainedRecordsExposed",deferred==0&&stale==0).put("actualInertIntentRoleRankingNotInvocationAuthority",true))
             .put("historicalValuesAreNotInvocationDefaults",true).put("externalEffectsAuthorized",false);
+    }
+    static void requirePureNativeCatalog(String project,JSONObject value)throws Exception{
+        if(value==null||!project.equals(value.optString("project"))||!"asterion.control.transient-qualified-project-competence-catalog/1".equals(value.optString("schema"))||
+            !Boolean.FALSE.equals(value.opt("externalEffectsAuthorized"))||!Boolean.TRUE.equals(value.opt("historicalValuesAreNotInvocationDefaults"))||
+            value.optJSONObject("capsules")==null||value.optJSONArray("capsulePins")==null||value.getJSONObject("capsules").length()!=value.getJSONArray("capsulePins").length()||
+            value.optJSONObject("methods")==null||value.getJSONObject("methods").length()!=0||value.optJSONArray("methodPins")==null||value.getJSONArray("methodPins").length()!=0)throw new SecurityException("Exact pure project computation scope required.");
+        JSONArray descriptors=value.getJSONArray("descriptors");if(descriptors.length()!=value.getJSONArray("capsulePins").length())throw new SecurityException("Pure retained computation descriptor correspondence changed.");
+        for(int i=0;i<descriptors.length();i++)if(!"native-computation".equals(descriptors.getJSONObject(i).optString("artifactKind"))||!Boolean.TRUE.equals(descriptors.getJSONObject(i).opt("portablePureExecution")))throw new SecurityException("Non-computation method in a pure foreground catalog.");
+    }
+    static JSONObject combinePureNativeCatalog(String project,JSONObject prior,JSONObject fresh)throws Exception{
+        if(prior==null){requirePureNativeCatalog(project,fresh);return fresh;}
+        if(fresh==null){requirePureNativeCatalog(project,prior);return prior;}
+        requirePureNativeCatalog(project,prior);requirePureNativeCatalog(project,fresh);
+        JSONObject capsules=new JSONObject();JSONArray pins=new JSONArray(),descriptors=new JSONArray();LinkedHashSet<String> roots=new LinkedHashSet<>();java.util.Map<String,JSONObject> known=new java.util.LinkedHashMap<>();
+        for(JSONObject catalog:new JSONObject[]{prior,fresh}){
+            JSONArray ds=catalog.getJSONArray("descriptors");
+            for(int i=0;i<ds.length();i++){
+                JSONObject d=ds.getJSONObject(i),p=d.getJSONObject("sourceWorkIdentity"),cap=catalog.getJSONObject("capsules").getJSONObject("project:"+d.getString("alias"));
+                String alias="project:"+d.getString("alias");JSONObject old=known.putIfAbsent(alias,p);
+                if(old!=null){if(!pin(old).equals(pin(p))||!pin(capsules.getJSONObject(alias)).equals(pin(cap)))throw new SecurityException("Previously admitted pure competence changed within the live foreground scope.");continue;}
+                capsules.put(alias,cap);pins.put(p);descriptors.put(d);JSONArray source=p.getJSONArray("sourceDependencies");for(int j=0;j<source.length();j++)roots.add(source.getString(j));
+            }
+        }
+        JSONObject admission=fresh.optJSONObject("actualProjectCompetenceResourceAdmission");admission=admission==null?new JSONObject():new JSONObject(admission.toString());
+        admission.put("actualPriorExactPinnedNativeCapsulesReused",prior.getJSONArray("capsulePins").length()).put("actualInertIntentRoleRankingNotInvocationAuthority",true).put("actualPureForegroundCatalogOnly",true);
+        return new JSONObject().put("schema","asterion.control.transient-qualified-project-competence-catalog/1").put("project",project)
+            .put("capsules",capsules).put("capsulePins",pins).put("descriptors",descriptors).put("methods",new JSONObject()).put("methodPins",new JSONArray())
+            .put("sourceDependencies",new JSONArray(roots)).put("actualProjectCompetenceResourceAdmission",admission).put("historicalValuesAreNotInvocationDefaults",true).put("externalEffectsAuthorized",false);
     }
     /** Reopen exactly the owner-retained executable records already bound
      * to an admitted source-construction Work. Unrelated new acquisitions

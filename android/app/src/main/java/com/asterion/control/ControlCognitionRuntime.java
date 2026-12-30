@@ -3245,6 +3245,80 @@ public final class ControlCognitionRuntime {
             JSONObject pcm=pcmSources.get(hash+":"+epoch);if(pcm!=null&&(pcm.getLong("actualCaptureOpenedElapsedMs")!=opened||pcm.getLong("actualCaptureClosedElapsedMs")!=closed))throw new SecurityException("elysium_accepted_voice_window_clock_changed");
         }
     }
+    /** Exact owner-retained pure project competence, never canonical
+     * conversation facts, source-work methods or connector authority. Only
+     * the existing live selected project/history permission can reopen it. */
+    private record ElysiumPureCompetence(JSONObject catalog,java.util.Set<String> priorRoots,java.util.Set<String> currentRoots){}
+    private static java.util.Set<String> pureCompetenceRoots(JSONObject catalog)throws Exception{
+        java.util.LinkedHashSet<String> roots=new java.util.LinkedHashSet<>();JSONArray values=catalog==null?null:catalog.getJSONArray("sourceDependencies");
+        for(int i=0;values!=null&&i<values.length();i++)roots.add(values.getString(i));return java.util.Set.copyOf(roots);
+    }
+    private static java.util.Set<String> pureCompetencePins(JSONObject catalog)throws Exception{
+        java.util.HashSet<String> pins=new java.util.HashSet<>();JSONArray values=catalog==null?null:catalog.getJSONArray("capsulePins");
+        for(int i=0;values!=null&&i<values.length();i++)pins.add(ControlCognitiveTasks.requestSha256(values.getJSONObject(i)));return pins;
+    }
+    private static boolean pureElysiumScopeCurrent(JSONObject original,ScreenLanguageScope scope,java.util.function.BooleanSupplier cancelled)throws Exception{
+        return !cancelled.getAsBoolean()&&scope!=null&&scope.project()!=null&&!scope.project().isBlank()&&scope.conversation()!=null&&!scope.conversation().isBlank()&&scope.reuseAllowed().getAsBoolean()&&original.has("sourcePacketLease")&&ElysiumScreenUnderstanding.sourcePacketLeaseCurrent(original.getString("conversation_id"),original.getString("sourcePacketLease"));
+    }
+    private ElysiumPureCompetence reopenElysiumPureCompetence(JSONObject original,JSONObject context,ScreenLanguageScope scope,boolean anchored,
+                                                            ControlNativeCognition.EphemeralProgress resume,java.util.function.BooleanSupplier cancelled)throws Exception{
+        JSONObject priorPin=context==null?null:context.optJSONObject("screenPureCompetencePin");
+        if(resume!=null&&(!resume.resumable()||!resume.matches(original)))throw new SecurityException("elysium_pure_competence_exact_resume_required");
+        JSONObject checkpoint=resume==null?null:resume.result().getJSONObject("checkpoint").getJSONObject("value").optJSONObject("projectCompetenceCatalog");
+        if(!anchored||!pureElysiumScopeCurrent(original,scope,cancelled)){
+            if(priorPin!=null||checkpoint!=null)throw new SecurityException("elysium_pure_competence_scope_revoked");
+            return new ElysiumPureCompetence(null,java.util.Set.of(),java.util.Set.of());
+        }
+        String project=scope.project(),conversation=scope.conversation(),lease=original.getString("sourcePacketLease");
+        ControlNativeCognition.Kernel scopedQuantum=q->{
+            if(!pureElysiumScopeCurrent(original,scope,cancelled))throw new InterruptedException("elysium_pure_competence_scope_revoked");
+            JSONObject value=cognitiveQuantum(q);if(!pureElysiumScopeCurrent(original,scope,cancelled))throw new InterruptedException("elysium_pure_competence_scope_revoked");return value;
+        };
+        JSONObject prior=null;
+        if(priorPin!=null){
+            JSONObject body=priorPin.optJSONObject("body");if(body==null||!"asterion.control.elysium-pure-project-competence-pin/1".equals(body.optString("schema"))||
+                !project.equals(body.optString("project"))||!conversation.equals(body.optString("conversation"))||!original.getString("conversation_id").equals(body.optString("foregroundConversation"))||
+                !lease.equals(body.optString("sourcePacketLease"))||!Boolean.FALSE.equals(body.opt("externalEffectsAuthorized"))||
+                !ControlCognitiveTasks.requestSha256(body).equals(priorPin.optString("digest")))throw new SecurityException("elysium_pure_competence_prior_pin_changed");
+            prior=ControlProjectCompetence.reopenPinnedNativeCatalog(tasks,cognition,project,body.getJSONArray("capsulePins"),scopedQuantum);
+            ControlProjectCompetence.requirePureNativeCatalog(project,prior);
+            if(!pureCompetenceRoots(prior).equals(pureCompetenceRoots(body))||!pureCompetencePins(prior).equals(pureCompetencePins(body)))throw new SecurityException("elysium_pure_competence_prior_dependencies_changed");
+        }
+        JSONObject catalog;
+        if(resume!=null){
+            // A paused objective resumes exactly its previous capability
+            // inventory, never newer, broader or unrelated candidates.
+            catalog=checkpoint;
+            if(catalog!=null){ControlProjectCompetence.requirePureNativeCatalog(project,catalog);ControlProjectCompetence.validateCatalog(tasks,cognition,project,catalog,scopedQuantum);}
+            if(prior!=null&&(catalog==null||!pureCompetencePins(catalog).containsAll(pureCompetencePins(prior))||!pureCompetenceRoots(catalog).containsAll(pureCompetenceRoots(prior))))throw new SecurityException("elysium_pure_competence_checkpoint_dependency_changed");
+        }else{
+            // The same ordinary catalog retrieval orders actual owner
+            // retained pure artifacts by current objective and admitted
+            // bytes. Previous exact dependencies are revalidated first.
+            long priorBytes=prior==null?0:prior.toString().getBytes(StandardCharsets.UTF_8).length;
+            long allowance=Math.max(0,ProjectSourceText.availableHeap()/64-priorBytes);
+            JSONObject fresh=allowance==0?null:ControlProjectCompetence.pureNativeCatalog(tasks,cognition,project,original.getString("text"),allowance,scopedQuantum);
+            catalog=prior==null?fresh:ControlProjectCompetence.combinePureNativeCatalog(project,prior,fresh);
+            if(catalog!=null&&fresh==null)catalog=new JSONObject(catalog.toString()).put("actualProjectCompetenceResourceAdmission",new JSONObject().put("actualFreshPureCatalogDiscoveryDeferredByResource",true).put("actualAllRetainedRecordsExposed",false).put("actualInertIntentRoleRankingNotInvocationAuthority",true));
+            if(catalog!=null&&catalog.getJSONObject("capsules").length()==0)catalog=null;
+            if(catalog!=null)ControlProjectCompetence.requirePureNativeCatalog(project,catalog);
+        }
+        if(!pureElysiumScopeCurrent(original,scope,cancelled))throw new InterruptedException("elysium_pure_competence_scope_revoked");
+        return new ElysiumPureCompetence(catalog,pureCompetenceRoots(prior),pureCompetenceRoots(catalog));
+    }
+    private static JSONObject retainedElysiumPureCompetencePin(JSONObject original,ScreenLanguageScope scope,JSONObject catalog,JSONObject next)throws Exception{
+        if(catalog==null||next==null)return null;
+        java.util.HashSet<String> actual=new java.util.HashSet<>();JSONArray used=next.getJSONArray("sourceDependencies");for(int i=0;i<used.length();i++)actual.add(used.getString(i));
+        JSONArray selected=new JSONArray(),pins=catalog.getJSONArray("capsulePins");java.util.LinkedHashSet<String> roots=new java.util.LinkedHashSet<>();
+        for(int i=0;i<pins.length();i++){JSONObject p=pins.getJSONObject(i);JSONArray deps=p.getJSONArray("sourceDependencies");boolean needed=false;
+            for(int j=0;j<deps.length();j++)if(actual.contains(deps.getString(j))){needed=true;break;}
+            if(!needed)continue;selected.put(new JSONObject(p.toString()));for(int j=0;j<deps.length();j++)roots.add(deps.getString(j));}
+        if(selected.length()==0)return null;
+        JSONObject body=new JSONObject().put("schema","asterion.control.elysium-pure-project-competence-pin/1").put("project",scope.project()).put("conversation",scope.conversation())
+            .put("foregroundConversation",original.getString("conversation_id")).put("sourcePacketLease",original.getString("sourcePacketLease"))
+            .put("capsulePins",selected).put("sourceDependencies",new JSONArray(roots)).put("externalEffectsAuthorized",false);
+        return new JSONObject().put("body",body).put("digest",ControlCognitiveTasks.requestSha256(body));
+    }
     JSONObject answerElysiumVisualJob(JSONObject original,JSONObject context,java.util.Set<String> priorTurns,java.util.function.BooleanSupplier cancelled)throws Exception{
         return answerElysiumVisualJob(original,context,priorTurns,cancelled,null);
     }
@@ -3254,6 +3328,7 @@ public final class ControlCognitionRuntime {
     JSONObject answerElysiumVisualJob(JSONObject original,JSONObject context,java.util.Set<String> priorTurns,java.util.function.BooleanSupplier cancelled,ScreenLanguageScope languageScope,
                                       ControlNativeCognition.EphemeralProgress resume,java.util.function.Consumer<ControlNativeCognition.EphemeralProgress> progress)throws Exception{
         if(original==null||priorTurns==null||cancelled==null||!"cognition.interact".equals(original.opt("operation"))||!"Control".equals(original.opt("project"))||!original.optString("conversation_id").matches("elysium-screen:[0-9a-f-]{36}"))throw new SecurityException("elysium_visual_dialogue_scope");
+        if(original.has("projectCompetenceCatalog")||original.has("screenPureCompetencePin"))throw new SecurityException("elysium_pure_competence_host_admission_required");
         if(original.has("sourcePacketLease")&&!ElysiumScreenUnderstanding.sourcePacketLeaseCurrent(original.getString("conversation_id"),original.getString("sourcePacketLease")))throw new SecurityException("elysium_ephemeral_source_lease_changed");
         JSONArray sources=original.getJSONArray("reviewedSources");java.util.HashSet<String> roots=new java.util.HashSet<>(),matchedProjections=new java.util.HashSet<>();boolean image=false;
         if(sources.length()==0)throw new SecurityException("elysium_visual_original_source_missing");
@@ -3332,12 +3407,18 @@ public final class ControlCognitionRuntime {
             // source dependencies within this still-live volatile lease.
             original.put("removeSources",new JSONArray(retiredSet));
         }
-        if(!validElysiumVisualContext(context,priorRoots,priorTurns,priorPin,priorPin==null?null:model))throw new SecurityException("elysium_visual_context_changed");
+        final ElysiumPureCompetence competence=reopenElysiumPureCompetence(original,context,languageScope,anchored,resume,cancelled);
+        if(!validElysiumVisualContext(context,priorRoots,priorTurns,priorPin,priorPin==null?null:model,competence.priorRoots()))throw new SecurityException("elysium_visual_context_changed");
         long sourceExtent=original.toString().getBytes(StandardCharsets.UTF_8).length;
         if(context!=null)sourceExtent=Math.addExact(sourceExtent,context.toString().getBytes(StandardCharsets.UTF_8).length);
         if(model!=null&&context==null)sourceExtent=Math.addExact(sourceExtent,model.toString().getBytes(StandardCharsets.UTF_8).length);
-        long reservation=Math.addExact(32L<<20,Math.multiplyExact(sourceExtent,20L));original.put("memory_bytes",reservation);
-        java.util.function.BooleanSupplier stop=()->cancelled.getAsBoolean()||pin!=null&&!languageScope.reuseAllowed().getAsBoolean();
+        long competenceExtent=competence.catalog()==null?0:competence.catalog().toString().getBytes(StandardCharsets.UTF_8).length;
+        sourceExtent=Math.addExact(sourceExtent,competenceExtent);
+        // Original native catalog admission counts its encoded extent at
+        // eight times in the native memory grant. Reserve accordingly rather
+        // than repeatedly failing the same foreground checkpoint.
+        long reservation=Math.addExact(Math.addExact(32L<<20,Math.multiplyExact(sourceExtent,20L)),Math.multiplyExact(competenceExtent,16L));original.put("memory_bytes",reservation);
+        java.util.function.BooleanSupplier stop=()->cancelled.getAsBoolean()||(pin!=null||competence.catalog()!=null)&&!languageScope.reuseAllowed().getAsBoolean();
         if(resume!=null&&(!resume.matches(original)||!(model==null?"":ControlCognitiveTasks.requestSha256(model)).equals(resume.reviewedModelDigest())))throw new SecurityException("elysium_resume_original_source_or_model_revoked");
         JSONObject result;
         conversationalCancellation.set(stop);
@@ -3351,7 +3432,19 @@ public final class ControlCognitionRuntime {
                 if(!hostActive.get())return null;updateDeviceHealth();JSONObject decision=tasks.transientRenewal(grant,bytes,blocker);
                 return "renew".equals(decision.optString("state"))?decision.getJSONObject("renewal"):null;
             };
-            result=ControlNativeCognition.runTransient(original,context,this::cognitiveQuantum,stop,model,foreground,resume,progress);
+            ControlNativeCognition.Kernel exactKernel=quantum->{
+                if(competence.catalog()!=null){
+                    if(!pureElysiumScopeCurrent(original,languageScope,stop))throw new InterruptedException("elysium_pure_competence_scope_revoked");
+                    ControlProjectCompetence.validateCatalog(tasks,cognition,languageScope.project(),competence.catalog(),this::cognitiveQuantum);
+                }
+                JSONObject computed=cognitiveQuantum(quantum);
+                if(competence.catalog()!=null){
+                    if(!pureElysiumScopeCurrent(original,languageScope,stop))throw new InterruptedException("elysium_pure_competence_scope_revoked");
+                    ControlProjectCompetence.validateCatalog(tasks,cognition,languageScope.project(),competence.catalog(),this::cognitiveQuantum);
+                }
+                return computed;
+            };
+            result=ControlNativeCognition.runTransient(original,context,exactKernel,stop,model,foreground,resume,progress,competence.catalog());
         }finally{conversationalCancellation.remove();}
         if(stop.getAsBoolean())throw new InterruptedException("elysium_visual_dialogue_retired");
         if("suspended".equals(result.optString("state"))){
@@ -3378,11 +3471,17 @@ public final class ControlCognitionRuntime {
             if(currentModel==null||!pin.getString("revision").equals(next.opt("modelRevision"))||!pin.getString("modelDigest").equals(ControlCognitiveTasks.requestSha256(currentModel)))throw new SecurityException("elysium_visual_language_scope_revoked");
             next.put("screenLanguagePin",pin).put("model",model);
         }
+        if(competence.catalog()!=null&&next!=null){
+            if(!pureElysiumScopeCurrent(original,languageScope,stop))throw new InterruptedException("elysium_pure_competence_scope_revoked");
+            ControlProjectCompetence.validateCatalog(tasks,cognition,languageScope.project(),competence.catalog(),this::cognitiveQuantum);
+            JSONObject retainedCompetence=retainedElysiumPureCompetencePin(original,languageScope,competence.catalog(),next);
+            if(retainedCompetence==null)next.remove("screenPureCompetencePin");else next.put("screenPureCompetencePin",retainedCompetence);
+        }
         java.util.HashSet<String> currentTurns=new java.util.HashSet<>(priorTurns);currentTurns.add(ControlNativeCognition.transientSourceIdentity(original));
-        if(!validElysiumVisualContext(next,roots,currentTurns,pin,model))throw new SecurityException("elysium_visual_return_source_changed");
+        if(!validElysiumVisualContext(next,roots,currentTurns,pin,model,competence.currentRoots()))throw new SecurityException("elysium_visual_return_source_changed");
         return result;
     }
-    private static boolean validElysiumVisualContext(JSONObject context,java.util.Set<String> roots,java.util.Set<String> turns,JSONObject pin,JSONObject model){
+    private static boolean validElysiumVisualContext(JSONObject context,java.util.Set<String> roots,java.util.Set<String> turns,JSONObject pin,JSONObject model,java.util.Set<String> competenceRoots){
         if(context==null)return true;
         for(String k:new String[]{"reviewedCanonicalRecord","reviewedProjectClaimPins","projectKnowledgePins","reviewedNativeModelTaskId","reviewedSourcePins"})if(context.has(k))return false;
         java.util.Set<String> grammarRoots=java.util.Set.of();
@@ -3395,7 +3494,7 @@ public final class ControlCognitionRuntime {
             else grammarRoots=ControlNativeCognition.languageSources(model);
         }catch(Exception changed){return false;}
         JSONArray deps=context.optJSONArray("sourceDependencies");if(deps==null)return false;
-        for(int i=0;i<deps.length();i++){Object value=deps.opt(i);if(!(value instanceof String id)||id.startsWith("reviewed-")&&!roots.contains(id)&&!grammarRoots.contains(id)||id.startsWith("transient:")&&!turns.contains(id)&&!grammarRoots.contains(id))return false;}
+        for(int i=0;i<deps.length();i++){Object value=deps.opt(i);if(!(value instanceof String id)||id.startsWith("reviewed-")&&!roots.contains(id)&&!grammarRoots.contains(id)&&!competenceRoots.contains(id)||id.startsWith("transient:")&&!turns.contains(id)&&!grammarRoots.contains(id)&&!competenceRoots.contains(id))return false;}
         return context.optJSONObject("knowledge")!=null&&context.optJSONObject("selfModel")!=null;
     }
     /** Continuation of one explicitly selected accessible screen sample.

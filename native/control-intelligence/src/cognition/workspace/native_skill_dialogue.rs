@@ -101,7 +101,20 @@ fn retained_observations(s:&Interaction)->Result<Vec<Value>,String>{
 fn run(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<bool,String>{
  let original=s.text.trim();let lower=original.to_ascii_lowercase();let Some(rest)=lower.strip_prefix("run native skill ").or_else(||lower.strip_prefix("execute native skill ")).or_else(||lower.strip_prefix("run computation skill "))else{return Ok(false);};
  let Some(at)=rest.find(" with ")else{return Ok(false);};let name=rest[..at].trim().to_owned();let raw=original[lower.len()-rest.len()+at+6..].trim();let observed=raw.starts_with("observed ");let raw=raw.strip_prefix("observed ").unwrap_or(raw);let input:Value=serde_json::from_str(raw).map_err(|_|"E_TYPE: fresh native skill JSON inputs")?;
- let Some(cap)=definition(s,&name)?else{return Ok(false);};let id=digest("control.conversation.native-skill-request",&json!({"source":s.source,"capsule":cap["digest"],"inputs":input}))?;
+ let Some(cap)=definition(s,&name)?else{return Ok(false);};
+ // Validate the actual selected host-qualified portable artifact before
+ // starting native execution. Its immutable capsule digest covers every
+ // native stage/derived input; the one exact host pin carries its original
+ // project source dependencies. Uninvoked catalog entries are not operands.
+ let project_selected=s.project_competence_catalog["capsules"].get(&name).is_some_and(|v|v==&cap);
+ let project_pin=if project_selected{
+  let alias=name.strip_prefix("project:").ok_or("E_SCOPE: original retained project native skill alias")?;
+  let candidates=s.project_competence_catalog["descriptors"].as_array().into_iter().flatten().filter(|d|d["alias"]==alias&&d["artifactDigest"]==cap["digest"]&&d["currentProjectScoped"]==true&&d["externalEffectsAuthorized"]==false).collect::<Vec<_>>();
+  let [descriptor]=candidates.as_slice()else{return Err("E_INTEGRITY: exact selected project computation descriptor".into());};let pin=&descriptor["sourceWorkIdentity"];
+  if !pin.is_object()||pin["artifactDigest"]!=cap["digest"]||s.project_competence_catalog["capsulePins"].as_array().into_iter().flatten().filter(|p|*p==pin).count()!=1||pin["sourceDependencies"].as_array().is_none_or(|v|v.is_empty()||v.iter().any(|r|r.as_str().is_none_or(str::is_empty))){return Err("E_INTEGRITY: exact selected project computation source pin".into());}
+  Some(pin.clone())
+ }else{None};
+ let id=digest("control.conversation.native-skill-request",&json!({"source":s.source,"capsule":cap["digest"],"inputs":input}))?;
  let request=format!("native-{}",&id[..32]);
  let r=if observed{
   let observations=retained_observations(s)?;if observations.is_empty(){return Err("E_EVIDENCE: no retained actual connector read receipts to bind".into());}
@@ -109,12 +122,11 @@ fn run(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<bool,String>{
   for b in &mut bindings{if b["requestId"]=="latest"{if observations.len()!=1{return Err("E_SCOPE: multiple retained connector observations; identify the exact request".into());}b["requestId"]=observations[0]["receipt"]["requestId"].clone();}}
   crate::cognition::native_skill_observation::start(&json!({"requestId":request,"capsule":cap,"inputs":input["inputs"],"observations":observations,"observationBindings":bindings,"grant":grant}),cancel)?
  }else{native_skill::start(&json!({"requestId":request,"capsule":cap,"inputs":input,"grant":grant}),cancel)?};
- let project_selected=s.project_competence_catalog["capsules"].get(&name).is_some_and(|v|v==&cap);
- let mut roots=if project_selected{s.project_competence_catalog["sourceDependencies"].as_array().into_iter().flatten().filter_map(Value::as_str).collect::<BTreeSet<_>>()}
- else{cap["body"]["stages"].as_array().into_iter().flatten().filter_map(|s|s["sourceRoot"].as_str()).chain(cap["body"]["creationSource"].as_str()).chain(cap["body"]["derivedSkillSources"].as_array().into_iter().flatten().filter_map(Value::as_str)).collect::<BTreeSet<_>>()};
- roots.extend(r["observationBindingReceipt"]["body"]["bindings"].as_array().into_iter().flatten().filter_map(|v|v["sourceRoot"].as_str()));
- s.meaning=json!({"act":"run-native-computation-skill","composition":"portable-native-skill-execution/1","source":s.source,"utteranceSource":s.source,"skillDigest":cap["digest"],"operandSources":roots});s.answers=json!({"status":"native-computation-skill-running","skillName":name,"skillDigest":cap["digest"],"requestId":request,"observationBindingReceipt":r["observationBindingReceipt"],"externalEffectsAuthorized":false});if project_selected{s.answers["projectCompetenceBinding"]=json!({"project":s.project_competence_catalog["project"],
- "selectedProjectCapsulePins":s.project_competence_catalog["capsulePins"],"sourceDependencies":s.project_competence_catalog["sourceDependencies"],"historicalValuesReused":false});}
+ let mut roots=if let Some(pin)=&project_pin{pin["sourceDependencies"].as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_owned).collect::<BTreeSet<_>>()}
+ else{cap["body"]["stages"].as_array().into_iter().flatten().filter_map(|s|s["sourceRoot"].as_str()).chain(cap["body"]["creationSource"].as_str()).chain(cap["body"]["derivedSkillSources"].as_array().into_iter().flatten().filter_map(Value::as_str)).map(str::to_owned).collect::<BTreeSet<_>>()};
+ roots.extend(r["observationBindingReceipt"]["body"]["bindings"].as_array().into_iter().flatten().filter_map(|v|v["sourceRoot"].as_str()).map(str::to_owned));
+ s.meaning=json!({"act":"run-native-computation-skill","composition":"portable-native-skill-execution/1","source":s.source,"utteranceSource":s.source,"skillDigest":cap["digest"],"operandSources":roots});s.answers=json!({"status":"native-computation-skill-running","skillName":name,"skillDigest":cap["digest"],"requestId":request,"observationBindingReceipt":r["observationBindingReceipt"],"externalEffectsAuthorized":false});if let Some(pin)=project_pin{s.answers["projectCompetenceBinding"]=json!({"project":s.project_competence_catalog["project"],
+ "selectedProjectCapsulePins":[pin],"sourceDependencies":pin["sourceDependencies"],"actualExactInvokedCapsuleDependencyOnly":true,"historicalValuesReused":false});}
  s.pending=Some(r["checkpoint"].clone());s.phase="native-computation-skill-execution".into();s.blocker=Value::Null;s.responses.clear();s.response_meanings.clear();s.response_index=0;Ok(true)
 }
 /// Explicit owner request; Android's paired host still verifies draft identity or exact approval.

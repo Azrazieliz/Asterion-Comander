@@ -1036,10 +1036,23 @@ final class ControlNativeCognition {
     }
     static JSONObject runTransient(JSONObject original,JSONObject context,Kernel kernel,java.util.function.BooleanSupplier cancelled,
                                    JSONObject reviewedModel,VolatileAdmission admission,EphemeralProgress resume,java.util.function.Consumer<EphemeralProgress> observer)throws Exception{
+        return runTransient(original,context,kernel,cancelled,reviewedModel,admission,resume,observer,null);
+    }
+    /** Only the authenticated foreground host can admit the separately
+     * revalidated pure project catalog. Caller-supplied request JSON never
+     * grants access to a retained competence or historical source. */
+    static JSONObject runTransient(JSONObject original,JSONObject context,Kernel kernel,java.util.function.BooleanSupplier cancelled,
+                                   JSONObject reviewedModel,VolatileAdmission admission,EphemeralProgress resume,java.util.function.Consumer<EphemeralProgress> observer,
+                                   JSONObject reviewedPureProjectCompetence)throws Exception{
+        if(reviewedPureProjectCompetence!=null&&(!original.optString("conversation_id").startsWith("elysium-screen:")||!original.has("sourcePacketLease")||
+            !ElysiumScreenUnderstanding.sourcePacketLeaseCurrent(original.getString("conversation_id"),original.getString("sourcePacketLease"))))throw new SecurityException("exact_pure_elysium_competence_scope_required");
+        if(reviewedPureProjectCompetence!=null)ControlProjectCompetence.requirePureNativeCatalog(reviewedPureProjectCompetence.getString("project"),reviewedPureProjectCompetence);
         JSONObject effectiveModel=reviewedModel!=null?reviewedModel:context==null?null:context.optJSONObject("model");
         String modelDigest=effectiveModel==null?"":ControlCognitiveTasks.requestSha256(effectiveModel);
         if(resume!=null){
             if(!resume.resumable()||!resume.matches(original)||!modelDigest.equals(resume.reviewedModelDigest()))throw new SecurityException("exact_ephemeral_source_or_model_checkpoint_changed");
+            JSONObject checkpointValue=resume.result().getJSONObject("checkpoint").getJSONObject("value"),savedCompetence=checkpointValue.optJSONObject("projectCompetenceCatalog");
+            if((savedCompetence==null)!=(reviewedPureProjectCompetence==null)||savedCompetence!=null&&!ControlCognitiveTasks.requestSha256(savedCompetence).equals(ControlCognitiveTasks.requestSha256(reviewedPureProjectCompetence)))throw new SecurityException("exact_ephemeral_pure_competence_checkpoint_changed");
             JSONObject request=new JSONObject().put("operation","cognition.interact").put("requestId",resume.requestId()).put("sourceId",resume.sourceId())
                 .put("objectiveId",resume.objectiveId()).put("sourcePacketLease",resume.sourcePacketLease()).put("checkpoint",resume.result().getJSONObject("checkpoint"));
             if(original.optBoolean("nativeSpeechExpressionRequested",false))request.put("nativeSpeechExpressionRequested",true);
@@ -1061,6 +1074,7 @@ final class ControlNativeCognition {
         if(original.optBoolean("nativeSpeechExpressionRequested",false))request.put("nativeSpeechExpressionRequested",true);
         if(original.has("speechSourceLanguageHint"))request.put("speechSourceLanguageHint",original.getString("speechSourceLanguageHint"));
         if(original.has("objectiveCatalog"))request.put("objectiveCatalog",original.getJSONObject("objectiveCatalog"));
+        if(reviewedPureProjectCompetence!=null)request.put("projectCompetenceCatalog",reviewedPureProjectCompetence);
         if(reviewedModel!=null)request.put("model",reviewedModel);
         else if(context!=null&&context.optJSONObject("model")!=null)request.put("model",context.getJSONObject("model"));
         return runTransientRequest(original,context,kernel,cancelled,admission,request,null,observer,modelDigest);
