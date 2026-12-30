@@ -4,6 +4,7 @@
 //! a typed path and an independently attributed current internal anchor.
 //! All predictions remain conditional source interpretations.
 use super::*;
+#[path="source_native_variable_path_analogy.rs"] mod variable_path;
 #[derive(Clone,Serialize)]
 struct Candidate{target:String,donor:String,scope:Scope,roots:BTreeSet<String>,pin:String,roles:Vec<String>,links:Vec<String>,donor_roles:Vec<String>,donor_links:Vec<String>,source_semantic:String,predicate:String,negative:bool,anchors:BTreeSet<String>,refs:Vec<SourceRef>}
 fn exact_relation(a:&SemanticEdge,b:&SemanticEdge)->bool{token(&a.predicate)==token(&b.predicate)&&a.negative==b.negative}
@@ -26,6 +27,7 @@ fn collect(target:&Snapshot,donor:&Snapshot,mapping:&BTreeMap<usize,usize>,work:
  }Ok(output)
 }
 pub(super) fn analyze(scene:&Scene,snapshots:&[Snapshot],comparisons:&[Value],current:&BTreeSet<Scope>,work:&mut u64,memory:u64,lexical:&mut super::semantic_analogy::Lexical,c:&AtomicBool)->Result<(Value,Vec<(String,Value)>),String>{
+ let mut variable_work=*work/2;*work-=variable_work;let variable_memory=memory/2;let memory=memory.saturating_sub(variable_memory);
  let ix=snapshots.iter().map(|s|(s.id.as_str(),s)).collect::<BTreeMap<_,_>>();let mut groups=BTreeMap::<(String,Vec<String>,Vec<String>),Vec<Candidate>>::new();let mut size=0u64;
  for row in comparisons{stop(c)?;if *work==0{break;}let ids=&row["actualIndependentOriginalSourceStructuralSnapshotIds"];let(Some(a),Some(b))=(ids[0].as_str().and_then(|id|ix.get(id).copied()),ids[1].as_str().and_then(|id|ix.get(id).copied()))else{continue;};if !independent(a,b){continue;}
   let ai=a.nodes.iter().enumerate().map(|(i,n)|(n.id.as_str(),i)).collect::<BTreeMap<_,_>>();let bi=b.nodes.iter().enumerate().map(|(i,n)|(n.id.as_str(),i)).collect::<BTreeMap<_,_>>();let map=row["actualConditionalSourceRoleStructuralAnalogies"].as_array().into_iter().flatten().filter(|r|r["conditionalAnchorFreeStructuralAnalogySupported"]==true).filter_map(|r|Some((*ai.get(r["actualIndependentSourceRoleOccurrences"][0].as_str()?)?,*bi.get(r["actualIndependentSourceRoleOccurrences"][1].as_str()?)?))).collect::<BTreeMap<_,_>>();
@@ -37,5 +39,8 @@ pub(super) fn analyze(scene:&Scene,snapshots:&[Snapshot],comparisons:&[Value],cu
    let atom=crate::cognition::semantic::Atom{predicate:predicate.clone(),arguments:vec![json!(first),json!(last)],negative:a.negative};if atom.validate(true).is_err(){continue;}let id=fingerprint(&(&schema,&predicate,a.negative,&anchors));let row=json!({"actualNativeContextualRelationSchemaId":schema,"actualConditionalNovelSchemaRelationHypothesisId":id,"actualOriginalCurrentSourceRolePositions":[first,last],"actualOriginalCurrentComposedRolePath":a.roles,"actualCurrentSourceStructuralConstraintRelationIds":a.links,"actualCurrentSourceAnchoringSemanticHypothesisAlternatives":anchors,"actualIndependentOriginalDonorSourceSnapshots":[a.donor,b.donor],"actualIndependentDonorComposedRelationWitnesses":[a,b],"actualIndependentOriginalSharedVerbConceptFrames":concept,"actualConditionalNovelSourceRelationPredicate":predicate,"actualConditionalNovelSourceRelationNegative":a.negative,"actualOriginalSourceFactReferences":refs,"actualOriginalUnknownAndCompetingRelationsRemain":true,"actualCrossSourceSchemaPredictionNotObservedRelationOrPhysicalFact":true});let cost=crate::cognition::engineering::resident_bytes(&row)?.saturating_mul(2);if resident.saturating_add(cost)>memory/3{deferred+=1;continue;}resident+=cost;output.push(row.clone());projections.push((first.clone(),row));
   }
  }}}
- Ok((json!({"actualIndependentOriginalComposedFunctionalSchemaPredictions":output,"actualDeferredComposedFunctionalSchemaComparisons":deferred,"actualNoPredictedRelationEstablishedAsPhysicalFunction":true}),projections))
+ let(mut variable,additional)=variable_path::analyze(scene,snapshots,comparisons,current,&mut variable_work,variable_memory,lexical,c)?;*work=work.saturating_add(variable_work);let variable_rows=variable.as_object_mut().and_then(|v|v.remove("actualIndependentOriginalVariableLengthTypedPathPredictions")).and_then(|v|if let Value::Array(rows)=v{Some(rows)}else{None}).unwrap_or_default();variable["actualIndependentOriginalVariableLengthTypedPathPredictionCount"]=json!(variable_rows.len());output.extend(variable_rows);projections.extend(additional);
+ Ok((json!({"actualIndependentOriginalComposedFunctionalSchemaPredictions":output,"actualNativeVariableLengthTypedPathAnalogy":variable,"actualDeferredComposedFunctionalSchemaComparisons":deferred,"actualNoPredictedRelationEstablishedAsPhysicalFunction":true}),projections))
 }
+
+pub(super) fn validate_variable_path(scene:&Scene,row:&Value,refs:&[SourceRef])->bool{variable_path::validate(scene,row,refs)}
