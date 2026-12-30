@@ -153,6 +153,17 @@ impl Template{
  }
 }
 
+/// Replay a desired-role *proposal* independently of executable query
+/// authority. Exact native goal atoms, role occurrences and topology must
+/// survive; no change to the previously admitted goal or world is implied.
+pub(in crate::cognition) fn replay_desired_role(graph:&MeaningGraph,root:&str,slot:&str,replacement:&Replacement,expected:&[Atom],work:&mut u64,c:&AtomicBool)->Result<Option<Projection>,String>{
+ let Some(node)=graph.expressions.get(root)else{return Ok(None);};if node.scope.mode!=ScopeMode::Desired||!matches!(&node.expression,Expression::Speech{force:SpeechForce::Plan|SpeechForce::Goal,..}){return Ok(None);}
+ let mut b=Builder::start(graph,root)?;while !b.complete(){if *work==0{return Ok(None);}*work-=1;b.step(graph,c)?;}
+ let t=b.finish(graph)?;let mut original=t.original_atoms.iter().map(Atom::key).collect::<Vec<_>>();let mut wanted=expected.iter().map(Atom::key).collect::<Vec<_>>();original.sort();wanted.sort();if original!=wanted{return Ok(None);}
+ let Some(target)=t.slots.get(slot).filter(|v|v.exact_executable_role&&!v.occurrences.is_empty()&&v.occurrences.iter().all(|o|o.atom_ordinal.is_some()&&o.source_qualification==Qualification::Desired))else{return Ok(None);};
+ let Some(p)=t.apply(slot,replacement)?else{return Ok(None);};if p.exact_role_changes.len()!=target.occurrences.len()||p.exact_role_changes.iter().any(|r|r.get("actualExactReplacementValue").is_none())||p.transformed_atoms.iter().any(|a|a.validate(true).is_err()){return Ok(None);}
+ Ok(Some(p))
+}
 impl Projection{
  /// Exact source-template replay before an executable read-only meaning
  /// can be used after continuation or a later explicit owner choice.

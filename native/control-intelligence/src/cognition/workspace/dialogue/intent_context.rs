@@ -14,6 +14,7 @@ mod proposition_alignment;
 pub(super) fn project_projection(v:Option<&Value>)->Result<Value,String>{project_work::projection(v)}
 pub(super) fn project_first(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<bool,String>{project_work::begin(s,grant,cancel)}
 pub(super) fn resume(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<bool,String>{context_resume::begin(s,grant,cancel)}
+pub(super) fn validate_current_pragmatic_review(s:&Interaction,delivered:&str,grant:&Value,c:&AtomicBool)->Result<Option<Value>,String>{pragmatic_demand::validate_current(s,delivered,grant,c)}
 pub(super) fn contextual_operation_observation(s:&Interaction)->Result<Value,String>{context_resume::contextual_operation_observation(s)}
 pub(super) fn resume_document_reference(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<bool,String>{context_resume::begin_document_reference(s,grant,cancel)}
 pub(super) fn choose_resume(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<bool,String>{context_resume::choose(s,grant,cancel)}
@@ -57,7 +58,7 @@ fn rebuild(s:&Interaction,old:&[Value])->Result<Vec<Value>,String>{
   let mut c=vec![];for a in r["goals"].as_array().into_iter().flatten().filter_map(atom){add_condition(&mut c,a,"desired-goal-condition",json!({"goalSource":src,"originalGoalComponents":r["goalComponents"]}));}
   for route in r["alternatives"].as_array().into_iter().flatten().filter(|v|v["sourceProofGraph"]["independentProofVerified"]==true){for a in route["unobservedPrerequisites"].as_array().into_iter().flatten().filter_map(atom){add_condition(&mut c,a,"provisional-route-prerequisite",json!({"goalSource":src,"sourceRoots":route["sourceRoots"],"conditionalRoute":true}));}}
   let contract=source_components::goal_contract_indexed(s,r,&history);
-  ingest(&mut out,old,"goal",src,id,&text,c,&contract,roots(r),json!({"originalSourceLanguage":r["originalLanguage"],"goalState":r["state"],"agendaIdentitySource":r["agendaIdentitySource"],"agendaIdentity":id,"lastObservedGoalProgress":r["observedGoalProgress"],"actualOriginalGoalPurposeCoverage":r["actualOriginalGoalPurposeCoverage"]}))?;
+  ingest(&mut out,old,"goal",src,id,&text,c,&contract,roots(r),json!({"originalSourceLanguage":r["originalLanguage"],"goalState":r["state"],"agendaIdentitySource":r["agendaIdentitySource"],"agendaIdentity":id,"lastObservedGoalProgress":r["observedGoalProgress"],"actualOriginalGoalPurposeCoverage":r["actualOriginalGoalPurposeCoverage"],"actualSourceGoalPurposeClarificationProposals":goal_deliberation::guarded_goal_record(s,src,&json!(id)).map(|r|goal_deliberation::verified_goal_clarification_rows(s,&r)).unwrap_or_default()}))?;
  }
  for r in s.discourse["sourceDialoguePurposes"].as_array().into_iter().flatten(){
   let(Some(src),Some(id),Some(text))=(r["originalSource"].as_str(),r["queryIdentity"].as_str(),r["originalText"].as_str())else{continue;};

@@ -4,6 +4,8 @@
 use super::*;
 mod semantic_revision;
 mod revision_frontier;
+mod purpose_refinement;
+pub(super) fn begin_purpose_refinement(s:&mut Interaction,grant:&Value,c:&AtomicBool)->Result<bool,String>{purpose_refinement::begin(s,grant,c)}
 const CATALOG:&str="sourceGoalAgenda";
 const SELECT:&str="pendingSourceGoalSelection";
 const VERSION:&str="asterion.control.source-goal-agenda/1";
@@ -64,7 +66,7 @@ pub(super) fn live_projection(s:&Interaction)->Vec<Value>{
   }
   let roots=parts.iter().filter_map(|p|p["source"].as_str()).chain(std::iter::once(source.as_str())).collect::<BTreeSet<_>>();
   if roots.iter().any(|r|registered_utterance(r)||!super::super::turn_synthesis::live_expression_source(s,r)){return None;}
-  Some(json!({"kind":"goal","identity":id,"originalSource":source,"originalText":text,"originalTextSha256":asterion_store::persistence::hash(text.as_bytes()),"conditions":conditions,"liveOriginalGoalComponentSources":roots,"actualLiveGoalLease":row["actualLiveGoalLease"],"actualLiveGoalProject":row["actualLiveGoalProject"],"actualOriginalProjectIdentity":row["actualLiveGoalProject"],"originalSourceLanguage":row["originalLanguage"],"sourceRoots":roots,"actualCurrentPurpose":identity(&s.discourse[active_field(s)])==&json!(id),"actualVolatileSourceGoalProjectionOnly":true,"externalEffectsAuthorized":false}))
+  Some(json!({"kind":"goal","identity":id,"originalSource":source,"originalText":text,"originalTextSha256":asterion_store::persistence::hash(text.as_bytes()),"conditions":conditions,"liveOriginalGoalComponentSources":roots,"actualLiveGoalLease":row["actualLiveGoalLease"],"actualLiveGoalProject":row["actualLiveGoalProject"],"actualOriginalProjectIdentity":row["actualLiveGoalProject"],"originalSourceLanguage":row["originalLanguage"],"sourceRoots":roots,"actualCurrentPurpose":identity(&s.discourse[active_field(s)])==&json!(id),"actualSourceGoalPurposeClarificationProposals":valid_purpose_replies(s,&row),"actualVolatileSourceGoalProjectionOnly":true,"externalEffectsAuthorized":false}))
  }).collect()
 }
 fn entries(s:&Interaction)->Vec<Value>{
@@ -131,9 +133,19 @@ pub(super) fn revise_admitted(s:&mut Interaction,goals:&[Atom],evidence:Value,re
 }
 pub(super) fn choose_revision(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<Option<Value>,String>{revision_frontier::choose(s,grant,cancel)}
 
+fn valid_purpose_reply(s:&Interaction,r:&Value,reply:&Value)->bool{
+ let Some(source)=reply["source"].as_str()else{return false;};let Some(text)=reply["actualOriginalReplyText"].as_str()else{return false;};let mut body=reply.clone();let Some(pin)=body.as_object_mut().and_then(|v|v.remove("digest"))else{return false;};
+ reply["schema"]=="asterion.control.native-original-goal-purpose-owner-clarification/1"&&reply["actualOriginalGoalIdentity"]==*identity(r)&&reply["actualOriginalGoalSource"]==r["goalSource"]&&reply["actualPriorOriginalGoalComponentInventory"]==r["actualOriginalGoalPurposeCoverage"]["actualOriginalGoalComponentInventoryDigest"]&&reply["actualExistingGoalNotReplaced"]==true&&reply["externalEffectsAuthorized"]==false&&reply["actualOriginalReplySourceSha256"]==asterion_store::persistence::hash(text.as_bytes())&&goal_owner_source(s,source)&&source_roots(s,reply).is_disjoint(&s.evidence.current_scope_revoked_roots())&&digest("control.native-original-purpose-owner-clarification",&body).ok().is_some_and(|p|pin==p)&&if source==s.source{s.text==text}else{super::super::conversation_graph::entries(s).iter().any(|row|row["originalSource"]==source&&row["originalText"]==text&&(registered_utterance(source)||super::super::conversation_graph::live_row_current(s,row)))}
+}
+pub(super) fn verified_purpose_replies(s:&Interaction,r:&Value)->Vec<Value>{valid_purpose_replies(s,r)}
+fn valid_purpose_replies(s:&Interaction,r:&Value)->Vec<Value>{r["actualSourceGoalPurposeClarificationProposals"].as_array().into_iter().flatten().filter(|v|valid_purpose_reply(s,r,v)).cloned().collect()}
+fn remember_purpose_refinement(s:&mut Interaction,record:&Value,reply:&Value)->bool{
+ if !valid_record(s,record)||!valid_purpose_reply(s,record,reply){return false;}let mut active=record.clone();let mut proposals=valid_purpose_replies(s,record);if proposals.iter().any(|r|r["digest"]==reply["digest"]){return true;}proposals.push(reply.clone());let memory=if s.meaning_memory_grant>0{s.meaning_memory_grant}else{64<<20};if crate::cognition::workspace::serialized_extent(&proposals).unwrap_or(u64::MAX).saturating_mul(4)>memory/8{return false;}
+ active["actualSourceGoalPurposeClarificationProposals"]=json!(proposals);active["sourceRoots"]=json!(source_roots(s,&active));let mut rows=entries(s);let Some(i)=rows.iter().position(|r|identity(r)==identity(record)&&r["goalComponents"]==record["goalComponents"])else{return false;};rows[i]=active.clone();write(s,&rows);let field=active_field(s);s.discourse[field]=active;true
+}
 fn replay(s:&Interaction,r:&Value)->Option<Value>{
  let components=r["goalComponents"].as_array()?.clone();let goals=collect_atoms(s,&components)?;
- let mut result=meaning(&goals,components,r["goalSource"].clone(),r["agendaIdentitySource"].clone(),"reconsider-existing-objective",r["goalSource"].clone());result["agendaIdentity"]=identity(r).clone();Some(result)
+ let mut result=meaning(&goals,components,r["goalSource"].clone(),r["agendaIdentitySource"].clone(),"reconsider-existing-objective",r["goalSource"].clone());result["agendaIdentity"]=identity(r).clone();result["actualSourceGoalPurposeClarificationProposals"]=json!(valid_purpose_replies(s,r));Some(result)
 }
 fn selected(s:&Interaction,rows:&[Value])->Option<Value>{
  let active=&s.discourse[active_field(s)];
@@ -242,6 +254,7 @@ pub(super) fn retain_finished(s:&mut Interaction,record:&mut Value){
  if live_scope(s){record["actualLiveGoalLease"]=json!(s.evidence.source_packet_lease());record["actualLiveGoalProject"]=json!(super::super::super::meaning_context::project_identity(s));}
  if !valid_record(s,record){return;}
  let purpose=super::super::intent_context::current_native_goal_purpose(s,record);record["actualOriginalGoalPurposeCoverage"]=purpose;
+ if let Some(prior)=prior.as_ref().filter(|r|r["goalComponents"]==record["goalComponents"]){record["actualSourceGoalPurposeClarificationProposals"]=json!(valid_purpose_replies(s,prior));}
  let mut rows=entries(s);rows.retain(|r|identity(r)!=identity(record));rows.insert(0,record.clone());
  let memory=if s.meaning_memory_grant>0{s.meaning_memory_grant}else{64<<20};
  let old_extent=crate::cognition::workspace::serialized_extent(&s.discourse[catalog(s)]).unwrap_or(0).saturating_mul(4);
@@ -274,6 +287,7 @@ fn recover_prior_revision(s:&Interaction,mut record:Value,removed:&BTreeSet<Stri
 pub(super) fn surviving(s:&Interaction,removed:&BTreeSet<String>)->Value{
  let mut rows=vec![];
  for original in entries(s){if let Some(mut r)=recover_prior_revision(s,original,removed){
+   r["actualSourceGoalPurposeClarificationProposals"]=json!(valid_purpose_replies(s,&r).into_iter().filter(|v|source_roots(s,v).is_disjoint(removed)).collect::<Vec<_>>());
    if !source_roots(s,&r).is_disjoint(removed){
     r["state"]=json!("recompute-after-source-retraction");r["derivedRoutesInvalidated"]=json!(true);
     if let Some(m)=r.as_object_mut(){for k in ["currentGoalEvidence","alternatives","transitionPlan","independentSymbolicVerification","initialEvidence","sourceRoots","observedGoalProgress"]{m.remove(k);}}

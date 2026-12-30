@@ -103,7 +103,7 @@ fn mechanism_hunks(path:&str,source:&str,after:&str,candidate:&Value)->Result<Op
  for r in candidate["actualOriginalSourceOwnedBodyDrafts"].as_array().into_iter().flatten().filter(|r|r["path"]==path){explicit_patch(path,source,r,&mut edits)?;}
  let architecture=&candidate["actualIndependentlyDerivedOriginalArchitectureCandidate"];
  for proposal in [architecture,&candidate["sourceMaterialization"]]{let tx=proposal["sourceProposal"]["sourceEdits"].as_array().into_iter().flatten().chain(proposal["actualSourceTransaction"]["sourceEdits"].as_array().into_iter().flatten());
-    for r in tx.filter(|r|r["path"]==path){for key in ["primitiveOriginalPatches","exactOriginalArchitectureEdits","actualOriginalSourceBodyPatches"]{for patch in r[key].as_array().into_iter().flatten(){explicit_patch(path,source,patch,&mut edits)?;}}}
+    for r in tx.filter(|r|r["path"]==path){for key in ["primitiveOriginalPatches","exactOriginalArchitectureEdits","actualOriginalSourceBodyPatches","actualOriginalSourceReturnBoundaryDrafts"]{for patch in r[key].as_array().into_iter().flatten(){explicit_patch(path,source,patch,&mut edits)?;}}}
     if proposal["sourceProposal"]["sourcePath"]==path{explicit_patch(path,source,&proposal["sourceProposal"]["patch"],&mut edits)?;}
  }
  edits.sort();edits.dedup();
@@ -226,7 +226,7 @@ pub(super) fn frontier(current:&BTreeMap<String,String>,candidates:&BTreeMap<Str
     let evidence=json!({"actualOriginalMechanismCandidateDigest":id,"actualOriginalMechanismEvidenceDigest":evidence_pin,
         "actualOriginalMechanismSchema":candidate["schema"],"actualOriginalCandidateSourceManifest":candidate["candidateSourceManifest"],"actualEquivalentOriginalSourceMechanismEvidence":candidate["actualEquivalentOriginalSourceMechanismEvidence"],
         "actualOriginalMechanismTransactionDigests":tx.iter().map(|r|json!({"path":r["path"],"beforeSha256":r["beforeSha256"],"afterSha256":r["afterSha256"]})).collect::<Vec<_>>(),
-        "actualOriginalMechanismExactSourceEdits":rows(&hunks),"actualOriginalWorkerDiagnosticSourceFrame":candidate["actualOriginalRuntimeSourceFrame"],
+        "actualOriginalMechanismExactSourceEdits":rows(&hunks),"actualOriginalMechanismSourceCausalConsequences":super::causal_review::consequences(&rows(&hunks),diagnosis),"actualOriginalWorkerDiagnosticSourceFrame":candidate["actualOriginalRuntimeSourceFrame"],
         "actualOriginalOwnedSourceArchitectureMechanism":candidate["actualOriginalSourceArchitectureMechanism"],"actualOriginalCandidateFullEvidenceRetainedInSourceDiagnosis":true,
         "actualIndependentOriginalBehaviorEstablished":false});
     groups.push(Group{hunks,id,evidence,evidence_pin,exclusive:cause_keys(candidate)?,failed,passing,interpreter});

@@ -29,8 +29,8 @@ fn role_hits(localization:&Value,path:&str,a:usize,z:usize)->Vec<Value>{
 fn exact_patches<'a>(proposal:&'a Value,path:&str)->Vec<&'a Value>{
  let mut out=vec![];
  let sources=proposal["sourceProposal"]["sourceEdits"].as_array().into_iter().flatten().chain(proposal["actualSourceTransaction"]["sourceEdits"].as_array().into_iter().flatten());
- for edit in sources{if edit["path"]!=path{continue;}for key in ["primitiveOriginalPatches","exactOriginalArchitectureEdits","actualOriginalSourceBodyPatches"]{out.extend(edit[key].as_array().into_iter().flatten());}}
- if proposal["sourceProposal"]["sourcePath"]==path&&proposal["sourceProposal"]["patch"].is_object(){out.push(&proposal["sourceProposal"]["patch"]);}
+ for edit in sources{if edit["path"]!=path{continue;}for key in ["primitiveOriginalPatches","exactOriginalArchitectureEdits","actualOriginalSourceBodyPatches","actualOriginalSourceReturnBoundaryDrafts"]{for patch in edit[key].as_array().into_iter().flatten(){if !out.contains(&patch){out.push(patch);}}}}
+ if proposal["sourceProposal"]["sourcePath"]==path&&proposal["sourceProposal"]["patch"].is_object()&&!out.contains(&&proposal["sourceProposal"]["patch"]){out.push(&proposal["sourceProposal"]["patch"]);}
  out
 }
 fn patch_span(row:&Value)->Option<(usize,usize,&str)>{
@@ -59,7 +59,7 @@ pub(super) fn propose(body:&Value,checks:&[Value],original:&Value,index:&Value,l
  if original_source.iter().any(|(path,source)|files.get(path)!=Some(source)){return Err("E_INTEGRITY: original source architecture and reviewed worker bytes differ".into());}
  let architecture=super::super::super::repository_investigation::static_goal(original,index,&nonempty(body,"originalObjective")?,&json!({"memoryBytes":budget}),true,b,c)?;
  let mut candidates=Vec::new();let mut unresolved=Vec::new();let mut known=BTreeSet::new();
- for kind in ["actualOriginalStaticDocumentaryConstructionAlternative","actualOriginalRequirementGraphConstructionAlternative","actualOriginalStaticContractCountermodelRepairAlternative","actualOriginalRustTypedDependencyRepairAlternative","actualOriginalObjectLifecycleOrderRepairAlternative","actualOriginalStaticJointSourceConstructionAlternative"]{
+ for kind in ["actualOriginalStaticDocumentaryConstructionAlternative","actualOriginalRequirementGraphConstructionAlternative","actualOriginalStaticContractCountermodelRepairAlternative","actualOriginalStaticReturnBoundaryRepairAlternative","actualOriginalRustTypedDependencyRepairAlternative","actualOriginalObjectLifecycleOrderRepairAlternative","actualOriginalStaticJointSourceConstructionAlternative"]{
   if c.load(Ordering::Acquire){return Err("E_CANCELLED: reviewed runtime original architecture repair".into());}
   let proposal=&architecture[kind];if !proposal["candidateSnapshot"].is_object(){continue;}b.spend(1,1)?;
   let candidate=inventory(&proposal["candidateSnapshot"])?;
@@ -71,7 +71,7 @@ pub(super) fn propose(body:&Value,checks:&[Value],original:&Value,index:&Value,l
    let exact=exact_patches(proposal,path);
    let mut touches=vec![];let mut patch_rows=vec![];
    if exact.is_empty(){let(a,z)=extent(before,after);touches.extend(role_hits(localization,path,a,z));patch_rows.push(json!({"startByte":a,"endByte":z,"actualExactChangedSourceEnvelope":true,"actualOriginalIndividualPatchExtentsUnavailable":true}));}
-   else{for patch in exact{let Some((a,z,expected))=patch_span(patch)else{unsupported.push(json!({"path":path,"actualExactOriginalArchitecturePatchExtentUnresolved":patch}));continue;};if before.get(a..z)!=Some(expected){return Err("E_INTEGRITY: original architecture source patch preimage differs from reviewed worker source".into());}let hits=role_hits(localization,path,a,z);touches.extend(hits.iter().cloned());patch_rows.push(json!({"startByte":a,"endByte":z,"exactBeforeSha256":adapter::sha(expected),"actualIntersectingReviewedFailureSourceRoles":hits}));}}
+   else{for patch in exact{let Some((a,z,expected))=patch_span(patch)else{unsupported.push(json!({"path":path,"actualExactOriginalArchitecturePatchExtentUnresolved":patch}));continue;};if before.get(a..z)!=Some(expected){return Err("E_INTEGRITY: original architecture source patch preimage differs from reviewed worker source".into());}let hits=role_hits(localization,path,a,z);touches.extend(hits.iter().cloned());patch_rows.push(json!({"startByte":a,"endByte":z,"exactBeforeSha256":adapter::sha(expected),"actualIntersectingReviewedFailureSourceRoles":hits,"actualSourcePatchOutsideExactReviewedFailureRoleRequiresSeparateOriginalScopeReview":hits.is_empty()}));}}
    if touches.is_empty(){unsupported.push(json!({"path":path,"actualArchitectureChangeOutsideObservedFailureSourceCones":true,"actualSeparateOriginalObjectiveReviewRequired":true}));}
    related.extend(touches);transaction.push(json!({"path":path,"beforeSource":before,"beforeSha256":adapter::sha(before),"afterSource":after,"afterSha256":adapter::sha(after),"actualOriginalArchitecturePatchLocalization":patch_rows}));revised.insert(path.clone(),after.clone());
   }

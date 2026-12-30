@@ -10,6 +10,9 @@ use crate::cognition::semantic::meaning_graph::{Admission,ContextLinkKind,Expres
 mod scoped_groups;
 mod semantic_description;
 mod cohort_projection;
+mod reopened_inquiry;
+pub(super) fn validate_reopened_inquiry(s:&Interaction,proof:&Value,grant:&Value,c:&AtomicBool,remaining:&mut u64)->Result<bool,String>{reopened_inquiry::validate(s,proof,grant,c,remaining)}
+pub(super) fn project_reopened_inquiry(s:&Interaction,record:&Value,result:&Value,grant:&Value,c:&AtomicBool,remaining:&mut u64)->Result<Option<Value>,String>{reopened_inquiry::project(s,record,result,grant,c,remaining)}
 pub(super) fn project_completed_discourse(s:&Interaction,row:&Value,ordinal:usize,grant:&Value,c:&AtomicBool,budget:&mut u64)->Result<Option<Value>,String>{cohort_projection::project(s,row,ordinal,grant,c,budget)}
 pub(super) fn describe_semantic_scope(s:&Interaction,a:&Atom,query:bool,grant:&Value,c:&AtomicBool)->Result<Value,String>{semantic_description::describe(s,a,query,grant,c)}
 const FIELD:&str="nativeProofDiscourseProgram";

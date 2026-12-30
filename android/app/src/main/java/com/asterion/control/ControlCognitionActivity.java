@@ -3047,6 +3047,8 @@ public final class ControlCognitionActivity extends Activity {
             addAction(row,"Export exact isolated compiler plan",()->exportOriginalProjectCompiler(compiler,sheet));
             addAction(row,"Continue from actual compiler evidence…",()->continueOriginalProjectCompiler(compiler,sheet));
         }
+        if(sheet!=null&&value instanceof JSONObject observedSource&&Boolean.TRUE.equals(observedSource.opt("actualFreshSourceAssessmentPreparationAvailable"))&&Boolean.TRUE.equals(observedSource.opt("actualPairedWorkerReceiptSourceMatched")))
+            addAction(row,"Prepare fresh independent behavior assessment…",()->prepareFreshProjectCompilerAssessment(observedSource,sheet));
         if(sheet!=null&&value instanceof JSONObject compilerSearch&&ControlProjectCompilerContinuation.hasResumeCheckpoint(compilerSearch))
             addAction(row,"Continue source repair alternative search…",()->resumeOriginalProjectCompilerSearch(compilerSearch,sheet));
         if(sheet!=null&&value instanceof JSONObject procedure&&procedure.optJSONObject("retainedExecutedProcedureCandidate")!=null&&"reported-actual-candidate-compilation-and-original-behavior-qualified".equals(procedure.opt("state"))&&Boolean.TRUE.equals(procedure.opt("actualPairedWorkerReceiptSourceMatched")))
@@ -3617,12 +3619,24 @@ StringBuilder digest=new StringBuilder(64);
             }).setNegativeButton("Cancel",null).create(),sheet);
         }catch(Exception changed){showNotice("Original source verification evidence unavailable.");}});
     }
+    private void prepareFreshProjectCompilerAssessment(JSONObject result,WorkEvidence sheet){
+        if(!alive||!started||!evidenceDialogs.containsValue(sheet))return;
+        try{WorkOwner selected=sheet.exportOwner(state);if(selected==null)return;WorkOwner owner=selected.exactResult(ControlCognitiveTasks.requestSha256(result));if(!owner.current(state))return;
+            perform(()->new JSONObject().put("choices",runtime.projectCompilerFreshAssessmentChoices(owner.id(),owner.exactResultDigest())),v->{try{
+                if(!owner.current(state)||!evidenceDialogs.containsValue(sheet))return;JSONArray choices=v.getJSONArray("choices");if(choices.length()==0){showNotice("A new independently authored behavior document is required. Previous construction and development evidence cannot be reused as fresh qualification.");return;}
+                String[] labels=new String[choices.length()];for(int i=0;i<labels.length;i++)labels[i]=choices.getJSONObject(i).getString("name");
+                track(new AlertDialog.Builder(this).setTitle("Choose fresh independent behavior evidence").setItems(labels,(d,k)->{try{if(!owner.current(state))return;JSONObject doc=choices.getJSONObject(k);
+                    track(new AlertDialog.Builder(this).setTitle("Prepare independent assessment of these exact source bytes?").setMessage("The prior paired worker receipt and source revision remain unchanged. The new assessment has separate evidence and requires a separate worker review. This prepares a plan only; no compiler or application runs now.").setNegativeButton("Cancel",null).setPositiveButton("Prepare assessment",(d2,k2)->{if(owner.current(state))perform(()->new JSONObject().put("id",runtime.submitProjectCompilerContinuation(runtime.reviewProjectCompilerFreshAssessment(owner.id(),owner.exactResultDigest(),doc))),r->toast("Fresh independent source verification plan queued in Work."));}).create(),sheet);
+                }catch(Exception changed){showNotice("Fresh independent evidence changed.");}}).setNegativeButton("Cancel",null).create(),sheet);
+            }catch(Exception changed){showNotice("Fresh independently authored behavior evidence unavailable.");}});
+        }catch(Exception changed){showNotice("Reopen the exact earlier reviewed source observation.");}
+    }
     private void chooseCompilerAlternative(JSONObject result,WorkEvidence sheet,java.util.function.Consumer<String> selected){
         try{
             JSONArray alternatives=result.optJSONArray("actualReviewedCompilerRepairAlternativePlans");
             if(alternatives==null||alternatives.length()==0||alternatives.length()==1&&result.optJSONObject("nextReviewedWorkerPlan")!=null){selected.accept("");return;}
             String[] labels=new String[alternatives.length()];for(int i=0;i<labels.length;i++){JSONObject row=alternatives.getJSONObject(i),artifact=row.getJSONObject("actualExactOriginalCauseSourceRepair");JSONArray edits=artifact.getJSONArray("exactSourceExpressionEdits");JSONObject first=edits.getJSONObject(0);
-                String change=behaviorLabel(first.optString("exactBefore")+" → "+first.optString("replacement"));labels[i]=first.optString("path")+" · "+change+(edits.length()>1?" · "+edits.length()+" edits":"")+" · "+row.getString("alternativeId").substring(0,12);}
+                String change=behaviorLabel(first.optString("exactBefore")+" → "+first.optString("replacement"));JSONObject causal=row.optJSONObject("actualOriginalSourceCausalConsequenceAssessment");String scope="";if(causal!=null){JSONArray failed=causal.optJSONArray("actualPriorFailedProbeIdsPotentiallyAffected"),passing=causal.optJSONArray("actualPriorPassingProbeIdsPotentiallyAffected");scope=" · may affect "+(failed==null?0:failed.length())+" failed / "+(passing==null?0:passing.length())+" passing observations";}labels[i]=first.optString("path")+" · "+change+(edits.length()>1?" · "+edits.length()+" edits":"")+scope+" · "+row.getString("alternativeId").substring(0,12);}
             track(new AlertDialog.Builder(this).setTitle("Choose the exact isolated repair alternative").setItems(labels,(d,i)->{try{selected.accept(alternatives.getJSONObject(i).getString("alternativeId"));}catch(Exception changed){showNotice("Original source alternative changed.");}}).setNegativeButton("Cancel",null).create(),sheet);
         }catch(Exception changed){showNotice("Original source alternatives unavailable.");}
     }
