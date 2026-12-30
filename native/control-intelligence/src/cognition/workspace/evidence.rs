@@ -651,6 +651,21 @@ impl Evidence{
         self.receipts.retain(|r|r["basis"]!="exact selected original prose admitted for focused read-only clause analysis");
     }
     pub(super) fn roots(&self)->impl Iterator<Item=&str>{self.sources.iter().map(|s|s.source_root.as_str())}
+    /// Independence identifies actual admitted material, not the name of
+    /// the provider, a copied document root, or a new conversation turn.
+    /// No expired live source is used to assert source-disjoint learning.
+    pub(super) fn material_content_pins(&self)->Option<BTreeSet<String>>{
+        if self.source_packet_generation.is_some()&&!self.source_packet_generation_current(){return None;}
+        let lease=self.source_packet_lease().zip(self.source_packet_generation());
+        let mut hashes=BTreeSet::new();
+        for source in &self.sources{
+            if lease.is_some_and(|(scope,generation)|!source_packet_cache::source_allowed(scope,generation,&source.source_root)){return None;}
+            if source.source_sha256.len()!=64||!source.source_sha256.bytes().all(|b|b.is_ascii_hexdigit()){return None;}
+            hashes.insert(source.source_sha256.to_ascii_lowercase());
+        }
+        Some(hashes)
+    }
+
     pub(super) fn only_reviewed_static_artifacts(&self)->bool{!self.sources.is_empty()&&self.sources.iter().all(|s|s.kind=="reviewed-static-artifact")}
     pub(super) fn has_reviewed_static_artifact(&self)->bool{self.sources.iter().any(|s|s.kind=="reviewed-static-artifact")}
     pub(super) fn reviewed_static_artifacts(&self)->Result<Vec<(String,String,String,Value)>,String>{

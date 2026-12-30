@@ -1647,21 +1647,57 @@ fn record_local_source_outcome(s:&mut Interaction,proof:bool)->Result<(),String>
 /// Abstract the *required original meaning* a mechanism will have to
 /// establish. Local syntax, operator scope and actual dependent content
 /// are productive structural roles rather than a fixed task inventory.
+/// The native deeper source acquisition already recovered independent
+/// interlingual lexical concept domains. Reuse shared source-role candidates
+/// from those actual alternate parses; never make a guessed lexical sense
+/// or a matching word an observed entity or a proved intention.
+fn observed_original_concept_domains(contract:&Value,e:&Executive)->BTreeMap<[usize;2],Vec<Value>>{
+ if contract["originalObjective"]!=e.original_text||contract["originalSha256"]!=e.original_text_sha256{return BTreeMap::new();}
+ let mut domains=BTreeMap::<[usize;2],Vec<BTreeSet<(String,String,String)>>>::new();
+ for frame in contract["actualOriginalScopedConceptualRoleProfiles"].as_array().into_iter().flatten(){
+   if frame["externalEffectsAuthorized"]!=false||frame["actualRoleOrEntityIdentityNotEstablished"]!=true{continue;}
+   let Some(pred)=bounds(&e.original_text,&frame["actualOriginalPredicateSpan"])else{continue;};
+   let mut row=BTreeSet::new();
+   for role in std::iter::once(&frame["actualOriginalPredicateConceptDomain"]).chain(frame["actualOriginalArgumentConceptDomains"].as_array().into_iter().flatten()){
+      let Some(span)=bounds(&e.original_text,&role["originalSpan"])else{continue;};
+      if e.original_text.get(span[0]..span[1])!=role["originalSurface"].as_str()||role["actualOriginalSenseInventoryComplete"]!=true||role["actualOriginalConceptNotSelected"]!=true{continue;}
+      let Some(kind)=role["sourceRole"].as_str().filter(|v|!v.is_empty())else{continue;};
+      for (form,field) in [("head-concept-candidate","actualOriginalSourceConceptCandidates"),("whole-phrase-concept-candidate","actualOriginalWholePhraseConceptCandidates")]{
+        for concept in role[field].as_array().into_iter().flatten().filter_map(Value::as_str).filter(|v|!v.is_empty()){
+           row.insert((kind.to_owned(),form.to_owned(),concept.to_owned()));
+        }
+      }
+   }
+   domains.entry(pred).or_default().push(row);
+ }
+ domains.into_iter().filter_map(|(pred,rows)|{
+   let mut iter=rows.into_iter();let Some(mut common)=iter.next()else{return None;};
+   for r in iter{common.retain(|entry|r.contains(entry));}
+   if common.is_empty(){return None;}Some((pred,common.into_iter().map(|(role,form,concept)|json!([role,form,concept])).collect()))
+ }).collect()
+}
 pub(super) fn unresolved_meaning_profiles(s:&Interaction)->Vec<Value>{
  let Some(e)=s.executive.as_ref()else{return vec![];};let [start,end]=e.active_scope.unwrap_or([0,e.original_text.len()]);
  let roots=s.evidence.roots().collect::<BTreeSet<_>>();
+ let material_pins=s.evidence.material_content_pins();
+ let mut concepts=observed_original_concept_domains(&s.objective_analysis["sourceObligationContract"],e);
+ if concepts.is_empty(){if let Some(contract)=super::source_requested_operation::cached_current_contract(s){concepts=observed_original_concept_domains(contract,e);}}
  e.obligations.iter().filter(|o|o.required&&o.kind!="constraint"&&o.state!="fulfilled"&&start<=o.original_span[0]&&o.original_span[1]<=end).filter_map(|o|{
     let mut roles=o.meaning["originalArgumentRoles"].as_array().into_iter().flatten().map(|r|r["role"].clone()).collect::<Vec<_>>();roles.sort_by_key(Value::to_string);
     let mut operators=o.meaning["attachedModifierHypotheses"].as_array().into_iter().flatten().map(|m|json!([m["negativePolaritySignal"],m["quantitySignal"],m["scopeOrAttachmentSignal"],m["token"]["dependentRole"],m["token"]["observedStructuralTag"]])).collect::<Vec<_>>();operators.sort_by_key(Value::to_string);
     let mut dependencies=e.meaning_dependencies.iter().filter(|r|bounds(&e.original_text,&r["parentScope"]).is_some_and(|[a,b]|a<=o.original_span[0]&&o.original_span[1]<=b)||bounds(&e.original_text,&r["childScope"]).is_some_and(|[a,b]|a<=o.original_span[0]&&o.original_span[1]<=b)).map(|r|json!([r["actualStructuralAttachment"],r["actualDependencyMayChangeWholeObjective"]])).collect::<Vec<_>>();dependencies.sort_by_key(Value::to_string);dependencies.dedup();
     let mut demands=e.pragmatic_demands.iter().filter(|d|bounds(&e.original_text,&d["originalRequestedScope"]).is_some_and(|[a,b]|a<=o.original_span[0]&&o.original_span[1]<=b||o.original_span[0]<=a&&b<=o.original_span[1])).map(|d|json!([d["actualOriginalDemandSemanticAlternatives"],d["actualContextualReadOnlyDemandMayNeedPriorObjective"],d["actualOriginalDemandRole"]])).collect::<Vec<_>>();demands.sort_by_key(Value::to_string);demands.dedup();
-    let abstract_meaning=json!({"requirementKind":o.kind,"originalArgumentRoleTopology":roles,"originalOperatorTopology":operators,"originalParentRelation":o.meaning["parentRelation"],"negativeDirective":o.meaning["negativeDirectiveSignal"],"directiveMorphology":o.meaning["directiveMorphology"],"actualSourceAddressedVolitionalOutcome":e.meaning_dependencies.iter().any(|r|r["actualOriginalControlledOwnerOutcome"].is_object()&&r["childPredicateSpan"]==o.meaning["predicateSpan"]),"attachedMeaningDependencies":dependencies,"actualOriginalPragmaticDemandAlternatives":demands});
+    let mut abstract_meaning=json!({"requirementKind":o.kind,"originalArgumentRoleTopology":roles,"originalOperatorTopology":operators,"originalParentRelation":o.meaning["parentRelation"],"negativeDirective":o.meaning["negativeDirectiveSignal"],"directiveMorphology":o.meaning["directiveMorphology"],"actualSourceAddressedVolitionalOutcome":e.meaning_dependencies.iter().any(|r|r["actualOriginalControlledOwnerOutcome"].is_object()&&r["childPredicateSpan"]==o.meaning["predicateSpan"]),"attachedMeaningDependencies":dependencies,"actualOriginalPragmaticDemandAlternatives":demands});
+    if let Some(domains)=bounds(&e.original_text,&o.meaning["predicateSpan"]).and_then(|v|concepts.get(&v)){abstract_meaning["actualSharedOriginalSourceConceptRoleCandidates"]=json!(domains);}
     let profile=digest("control.actual-objective-abstract-meaning-profile",&abstract_meaning).ok()?;
     // Repeated identical material within the same source/context cannot
     // manufacture fresh independent mechanism-success feedback.
     let observation=digest("control.actual-objective-scope-observation-context",&json!([o.original_clause_sha256,roots,s.knowledge.revision,super::meaning_context::project_identity(s)])).ok()?;
+    // Revisions and repeated turns on identical source are useful causal
+    // context, not independently new generalization material.
+    let material=material_pins.as_ref().and_then(|pins|digest("control.original-objective-scope-material",&json!([o.original_clause_sha256,pins])).ok());
     Some(json!({"obligationId":o.id,"originalScope":o.original_span,"actualOriginalScopeProfile":profile,
-        "actualOriginalScopeObservationContext":observation,"abstractOriginalRequiredMeaning":abstract_meaning,"actualCurrentProofState":o.state}))
+        "actualOriginalScopeObservationContext":observation,"actualOriginalScopeMaterialIdentity":material,"abstractOriginalRequiredMeaning":abstract_meaning,"actualCurrentProofState":o.state}))
  }).collect()
 }
 pub(super) fn record_source_attempt(s:&mut Interaction,identity:&str,produced:bool,elapsed_ms:f64,features:&BTreeSet<String>,strategy:&Value){

@@ -125,6 +125,7 @@ pub(super) struct ProfileStats{
  #[serde(default)] whole_fulfilled:u64,#[serde(default)] whole_partial:u64,#[serde(default)] whole_unresolved:u64,
  // Exact distinct original scope outcomes, not simulated capabilities.
  #[serde(default,skip_serializing_if="BTreeMap::is_empty")] scope_observations:BTreeMap<String,u8>,
+ #[serde(default,skip_serializing_if="BTreeMap::is_empty")] scope_material_observations:BTreeMap<String,u8>,
  // The exact observation remains stored once. Factor indices identify
  // abstract source profiles rather than copying all original experiences.
  #[serde(default,skip_serializing_if="BTreeSet::is_empty")] scope_profile_members:BTreeSet<String>,
@@ -201,7 +202,11 @@ pub(super) fn record_scope_knowledge(s:&mut Interaction,id:&str,rows:&[Value]){
   let profile_key=format!("scope:{profile}");
   let record=e.source_agenda_profiles.entry(profile_key).or_default();
   record.scope_factor_count=factors.len() as u64;
-  record.scope_observations.entry(observation.into()).and_modify(|previous|if *previous!=outcome{*previous=3;}).or_insert(outcome);
+  if let Some(material)=row["actualOriginalScopeMaterialIdentity"].as_str(){
+    record.scope_material_observations.entry(material.into()).and_modify(|previous|if *previous!=outcome{*previous=3;}).or_insert(outcome);
+  }else{
+    record.scope_observations.entry(observation.into()).and_modify(|previous|if *previous!=outcome{*previous=3;}).or_insert(outcome);
+  }
   for factor in factors{e.source_agenda_profiles.entry(format!("scope-factor:{factor}")).or_default().scope_profile_members.insert(profile.into());}
  }
 }
@@ -209,7 +214,7 @@ fn mechanism_scope_knowledge(s:&Interaction,id:&str,profiles:&[Value])->(f64,Val
  let mut rows=Vec::new();let mut offset=0.;let mut weight=0.;
  for profile in profiles{
   let Some(signature)=profile["actualOriginalScopeProfile"].as_str()else{continue;};
-  let current=profile["actualOriginalScopeObservationContext"].as_str();
+  let current=profile["actualOriginalScopeMaterialIdentity"].as_str();
   let facts=s.experiences.get(id).map(|e|&e.source_agenda_profiles);
   let history=facts.and_then(|rows|rows.get(&format!("scope:{signature}")));
   // Each source-distinct experience is one observation even if its
@@ -223,9 +228,13 @@ fn mechanism_scope_knowledge(s:&Interaction,id:&str,profiles:&[Value])->(f64,Val
       old.1=old.1.max(strength);old.2|=exact;
     }).or_insert((state,strength,exact));
   };
-  if let Some(h)=history{for (context,state) in &h.scope_observations{add(context,*state,1.,true);}}
+  if let Some(h)=history.filter(|_|current.is_some()){for (material,state) in &h.scope_material_observations{add(material,*state,1.,true);}}
+  // Saved pre-material observations remain a contextual prior, but cannot
+  // be promoted into independent transfer evidence by a schema change.
+  let(mut legacy_success,mut legacy_failure)=(0u64,0u64);
+  if let Some(h)=history.filter(|r|r.scope_material_observations.is_empty()){for state in h.scope_observations.values(){match state{1=>legacy_success+=1,2=>legacy_failure+=1,_=>{}}}}
   let factors=original_meaning_factors(profile);
-  if let Some(history)=facts{
+  if let Some(history)=facts.filter(|_|current.is_some()){
     let mut matching=BTreeMap::<&str,u64>::new();
     for factor in &factors{
        if let Some(index)=history.get(&format!("scope-factor:{factor}")){
@@ -241,7 +250,7 @@ fn mechanism_scope_knowledge(s:&Interaction,id:&str,profiles:&[Value])->(f64,Val
        // Structural analogies make useful acquisition/selection proposals;
        // they are never equivalent to exact previous established competence.
        let strength=0.5*similarity*similarity;
-       for (context,state) in &p.scope_observations{add(context,*state,strength,false);}
+       for (material,state) in &p.scope_material_observations{add(material,*state,strength,false);}
     }
   }
   drop(add);
@@ -252,14 +261,16 @@ fn mechanism_scope_knowledge(s:&Interaction,id:&str,profiles:&[Value])->(f64,Val
      (2,false)=>{transfer_failure+=*strength;transfer_cases+=1;},_=>competing+=1,
   }}
   let evidence=established as f64+unresolved as f64+transfer_success+transfer_failure;
-  let certainty=evidence/(evidence+4.);
-  let expected=(established as f64+transfer_success+1.)/(evidence+2.);
+  let legacy_weight=if legacy_success+legacy_failure>0{1.}else{0.};
+  let legacy_prior=(legacy_success as f64+1.)/(legacy_success as f64+legacy_failure as f64+2.);
+  let certainty=(evidence+legacy_weight)/(evidence+legacy_weight+4.);
+  let expected=(established as f64+transfer_success+1.+legacy_weight*legacy_prior)/(evidence+legacy_weight+2.);
   offset+=certainty*(expected-0.5);weight+=certainty;
   rows.push(json!({"originalObligationId":profile["obligationId"],"actualExactOriginalScope":profile["originalScope"],"actualOriginalScopeProfile":signature,
     "actualPreviouslyEstablishedDistinctScopeObservations":established,"actualPreviouslyUnestablishedDistinctScopeObservations":unresolved,
     "actualCompetingSameContextObservations":competing,"actualExpectedScopeEstablishmentHypothesis":expected,
     "actualSourceDistinctAnalogicalScopeObservations":transfer_cases,"actualWeightedAnalogicalSourceSupport":transfer_success,
-    "actualWeightedAnalogicalSourceNonestablishment":transfer_failure,"actualTransferHypothesisNotDemonstratedGeneralizedCompetence":true,
+    "actualWeightedAnalogicalSourceNonestablishment":transfer_failure,"actualTransferHypothesisNotDemonstratedGeneralizedCompetence":true,"actualLegacyContextOnlyPriorWeight":legacy_weight,
     "actualObservationStrength":certainty,"actualCurrentScopeFulfillmentNotEstablished":true}));
  }
  // Unknown scope ability is neutral; borrowed or exact observations

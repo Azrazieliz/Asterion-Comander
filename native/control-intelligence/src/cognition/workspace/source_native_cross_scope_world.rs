@@ -220,7 +220,7 @@ pub(super) fn analyze<F>(
     scene:&Scene,s:&Interaction,world:&Value,objective:&str,prepared:&Value,
     concepts:&source_native_role_concepts::Grounding,
     grounding:&source_native_relation_concepts::Grounding,
-    vocabulary:&BTreeSet<String>, all_rules:&[Rule], goal_atoms:&[Atom], current_native_goal_exists:bool,
+    vocabulary:&BTreeSet<String>, all_rules:&[Rule], goal_atoms:&[Atom],current_goal_atoms:&[Atom],prior_goal_atoms:&[Atom],prior_functional_observations:&Value, current_native_goal_exists:bool,
     prior:&source_native_continuing_goal_activation::WorldActivation,
     mechanism:&source_native_spatiotemporal_mechanism::Grounding,
     context_rules:&source_native_revision_sensitive_context_rules::Grounding,
@@ -284,7 +284,7 @@ where F:FnMut(&Scope)->BTreeMap<String,(Fact,Value)> {
             if !admitted{break;}
             let mut measure_budget=budget/(component.scopes.len().max(1)as u64).saturating_mul(4);
             let start=measure_budget;
-            source_native_measured_property_meaning::apply(scene,scope,all_rules,goal_atoms,&mut seeds,&mut measure_budget,memory/24,c)?;
+            source_native_goal_disambiguation::reopen_functional_observations(scene,s,scope,prior_functional_observations,current_goal_atoms,prior_goal_atoms,&mut seeds);source_native_measured_property_meaning::apply(scene,scope,all_rules,goal_atoms,&mut seeds,&mut measure_budget,memory/24,c)?;
             budget=budget.saturating_sub(start.saturating_sub(measure_budget));
             let next=source_native_goal_proof_activation::goal(scene,s,world,scope,concepts,prepared,objective);
             if let Some(g)=goal_activation.as_mut(){source_native_goal_proof_activation::Goal::merge_cross_scope(g,next);}else{goal_activation=Some(next);}
@@ -349,7 +349,7 @@ where F:FnMut(&Scope)->BTreeMap<String,(Fact,Value)> {
         all_consequences.retain(|v|row_uses_bridge(v)||row_uses_local_cross_source(scene,v));
         let mut consequences=partition_prior_consequences(all_consequences,&mut prior_direct,memory/32)?;
         while !consequences.is_empty()&&crate::cognition::engineering::resident_bytes(&json!(consequences))?.saturating_mul(2)>memory/24{consequences.pop();}
-        let functional_prediction=super::source_scene_explanation_search::prospective(scene,s,world_id,&seeds,all_rules,&state,&goal_activation,prepared,objective,&mut functional_work,memory,c)?;explanation_work=explanation_work.saturating_add(functional_work);let prior_abduction=s.discourse[KEY]["actualSourceSceneExplanationContinuations"].as_array().into_iter().flatten().find(|r|r["actualSourceWorldInputDigest"]==exact).map(|r|&r["checkpoint"]).unwrap_or(&Value::Null);let(abduction,abduction_cursor)=super::source_scene_explanation_search::analyze(scene,s,world_id,&seeds,all_rules,&state,prepared,objective,prior_abduction,&mut explanation_work,memory,c)?;budget=budget.saturating_add(explanation_work);if abduction_cursor.is_object(){let n=crate::cognition::engineering::resident_bytes(&abduction_cursor)?.saturating_mul(2);if explanation_cursor_bytes.saturating_add(n)<=memory/12{explanation_cursor_bytes+=n;explanation_cursors.push(json!({"actualSourceWorldInputDigest":exact,"checkpoint":abduction_cursor}));}}
+        let functional_prediction=super::source_scene_explanation_search::prospective(scene,s,world_id,&seeds,all_rules,&state,&goal_activation,prepared,objective,&mut functional_work,memory,c)?;explanation_work=explanation_work.saturating_add(functional_work);let prior_abduction=s.discourse[KEY]["actualSourceSceneExplanationContinuations"].as_array().into_iter().flatten().find(|r|r["actualSourceWorldInputDigest"]==exact).map(|r|&r["checkpoint"]).unwrap_or(&Value::Null);let(abduction,abduction_cursor)=super::source_scene_explanation_search::analyze(scene,s,world_id,&seeds,all_rules,&state,&goal_activation,prepared,objective,prior_abduction,&mut explanation_work,memory,c)?;budget=budget.saturating_add(explanation_work);if abduction_cursor.is_object(){let n=crate::cognition::engineering::resident_bytes(&abduction_cursor)?.saturating_mul(2);if explanation_cursor_bytes.saturating_add(n)<=memory/12{explanation_cursor_bytes+=n;explanation_cursors.push(json!({"actualSourceWorldInputDigest":exact,"checkpoint":abduction_cursor}));}}
         if !direct.is_empty()||!consequences.is_empty()||!prior_direct.is_empty()||functional_prediction.is_object()||abduction.is_object(){
             rows.push(json!({"actualConditionalSceneInterpretationId":world_id,"actualSourceScope":composite_scope,
                 "actualSourceWorldInputDigest":exact,"actualSourceBaseSemanticDependencyIndex":super::source_base_semantic_dependency_index(&seeds),"actualOriginalSourceConditionedPremiseCount":seeds.len(),

@@ -172,18 +172,60 @@ fn shift_alternative_spans(v:&mut Value,offset:u64){fn shift(v:&mut Value,offset
 /// The canonical original-token ledger stays unchanged; every alternative
 /// maps back by exact byte span and is explicitly unresolved, not a feature
 /// claimed as understood or implemented.
+/// Retain compact exact-source interlingual lexical role domains from the
+/// structural lattice we already acquired. Even a parse with unchanged
+/// dependency structure can teach transferable concepts; do not throw its
+/// source-backed role domains away merely because no clause changed.
+fn compact_conceptual_profiles(concept:&Value,original:&str)->Vec<Value>{
+ if concept["schema"]!="asterion.control.source-conceptual-role-hypotheses/1"||concept["externalEffectsAuthorized"]!=false{return vec![];}
+ let project=|row:&Value,role:&str|->Option<Value>{
+   let span=&row["originalSourceSpan"];let a=usize::try_from(span[0].as_u64()?).ok()?;let b=usize::try_from(span[1].as_u64()?).ok()?;
+   if a>=b||original.get(a..b)?!=row["originalSurface"].as_str()?{return None;}
+   let ids=row["originalLexicalConceptAlternatives"].as_array().into_iter().flatten().filter_map(|r|r["englishSourceSynset"].as_str().filter(|v|!v.is_empty())).map(str::to_owned).collect::<BTreeSet<_>>();
+   let phrase=&row["actualOriginalWholePhraseHypothesis"];
+   let whole=phrase["originalWholePhraseLexicalConceptAlternatives"].as_array().into_iter().flatten().filter_map(|r|r["englishSourceSynset"].as_str().filter(|v|!v.is_empty())).map(str::to_owned).collect::<BTreeSet<_>>();
+   Some(json!({"originalSpan":span,"originalSurface":row["originalSurface"],"sourceRole":role,
+       "actualOriginalSourceConceptCandidates":ids,"actualOriginalWholePhraseConceptCandidates":whole,
+       "actualOriginalSenseInventoryComplete":row["actualSourceSenseInventoryComplete"]==true,"actualOriginalConceptNotSelected":true}))
+ };
+ concept["sourceRoleFrames"].as_array().into_iter().flatten().filter_map(|r|{
+    let predicate=project(&r["predicate"],"predicate")?;
+    let arguments=r["argumentRoles"].as_array().into_iter().flatten().filter_map(|v|project(v,v["predictedDependencyRole"].as_str()?)).collect::<Vec<_>>();
+    Some(json!({"actualOriginalPredicateSpan":predicate["originalSpan"],"actualOriginalPredicateConceptDomain":predicate,
+       "actualOriginalArgumentConceptDomains":arguments,"actualAcquiredSourceLanguage":concept["sourceLanguage"],
+       "actualSourceStructureRevision":concept["sourceStructureRevision"],"actualRoleOrEntityIdentityNotEstablished":true,"externalEffectsAuthorized":false}))
+ }).collect()
+}
 fn structural_alternatives(model:&StructureModel,original:&str,graph:&Value,contract:&mut Value,memory:u64,c:&AtomicBool)->Result<()>{
  let segments=graph["sentenceSegments"].as_array().map(|rows|rows.iter().filter(|r|r["tokenCount"].as_u64().unwrap_or(0)>0).filter_map(|r|Some((r["byteSpan"][0].as_u64()?as usize,r["byteSpan"][1].as_u64()?as usize,r["tokenCount"].as_u64()?as usize))).collect::<Vec<_>>()).unwrap_or_else(||vec![(0,original.len(),graph["tokens"].as_array().map(Vec::len).unwrap_or(0))]);
- let base=contract["candidateObligations"].as_array().cloned().unwrap_or_default();let original_tokens=contract["sourceTokens"].as_array().cloned().unwrap_or_default();let mut alternatives=vec![];let mut potential=BTreeMap::<String,Value>::new();let mut unexamined=vec![];let mut seen_obligations=BTreeSet::<String>::new();let mut examined=0usize;
- for (start,end,count) in segments{cancelled(c)?;if count<2||count>96||end.saturating_sub(start)>2048||examined>=6{unexamined.push(json!({"sourceSpan":[start,end],"reason":"bounded alternative structure analysis"}));continue;}let Some(text)=original.get(start..end)else{continue;};examined+=1;
-  let lattice=match crate::joint_structure::analyze_hypotheses_with_concepts(model,text,4,6,memory/2,c){Ok(v)=>v,Err(e)if e.starts_with("E_CANCELLED")=>return Err(e),Err(e)=>{unexamined.push(json!({"sourceSpan":[start,end],"reason":e}));continue;}};
-  for hypothesis in lattice["hypotheses"].as_array().into_iter().flatten(){cancelled(c)?;let local_graph=&hypothesis["graph"];let Ok(local)=source_contract_from_graph(model,text,local_graph,&Value::Null)else{continue;};let mut concept=hypothesis["conceptualRoleHypotheses"].clone();shift_alternative_spans(&mut concept,start as u64);let mut obligations=vec![];for original_obligation in local["candidateObligations"].as_array().into_iter().flatten(){let mut o=original_obligation.clone();shift_alternative_spans(&mut o,start as u64);let span=o["predicateSpan"].clone();let local_token=local["sourceTokens"].as_array().into_iter().flatten().find(|t|t["tokenId"]==original_obligation["clauseId"]);let pos=local_token.and_then(|t|t["partOfSpeech"].as_str()).unwrap_or("");let source_id=original_tokens.iter().find(|t|t["originalSpan"]==span).map(|t|t["tokenId"].clone()).unwrap_or(Value::Null);let base_obligation=base.iter().find(|b|b["predicateSpan"]==span);let primary_pos=original_tokens.iter().find(|t|t["originalSpan"]==span).and_then(|t|t["partOfSpeech"].as_str()).unwrap_or("");let action_candidate=matches!(pos,"VERB"|"AUX")||o["directiveMorphology"]==true;
+ let base=contract["candidateObligations"].as_array().cloned().unwrap_or_default();let original_tokens=contract["sourceTokens"].as_array().cloned().unwrap_or_default();let mut alternatives=vec![];let mut potential=BTreeMap::<String,Value>::new();let mut unexamined=vec![];let mut seen_obligations=BTreeSet::<String>::new();let mut examined=0usize;let mut lexical_profiles=BTreeMap::<String,Value>::new();let mut retained_extent=0u64;
+ for (start,end,count) in segments{cancelled(c)?;if count<2{continue;}
+  let available=(memory/2).saturating_sub(retained_extent);
+  let required=(count as u64).saturating_mul(2048).saturating_add((end.saturating_sub(start) as u64).saturating_mul(64));
+  if available<required{unexamined.push(json!({"sourceSpan":[start,end],"reason":"physical alternative structure memory grant","minimumEstimatedWorkingBytes":required,"retainedAlternativeBytes":retained_extent,"actualOriginalMeaningNotDiscarded":true}));continue;}
+  let Some(text)=original.get(start..end)else{continue;};examined+=1;
+  // Search starts with a compact diverse beam, reducing it on a tight
+  // physical grant. Scope length and number of preceding sentences no
+  // longer form permanent capability ceilings.
+  let beam:usize=if available>=required.saturating_mul(4){4}else if available>=required.saturating_mul(2){2}else{1};
+  let lattice=match crate::joint_structure::analyze_hypotheses_with_concepts(model,text,beam,beam.saturating_add(2),available,c){Ok(v)=>v,Err(e)if e.starts_with("E_CANCELLED")=>return Err(e),Err(e)=>{unexamined.push(json!({"sourceSpan":[start,end],"reason":e}));continue;}};
+  for hypothesis in lattice["hypotheses"].as_array().into_iter().flatten(){cancelled(c)?;let local_graph=&hypothesis["graph"];let Ok(local)=source_contract_from_graph(model,text,local_graph,&Value::Null)else{continue;};let mut concept=hypothesis["conceptualRoleHypotheses"].clone();shift_alternative_spans(&mut concept,start as u64);
+  for profile in compact_conceptual_profiles(&concept,original){let key=profile.to_string();if lexical_profiles.contains_key(&key){continue;}let extent=(key.len() as u64).saturating_mul(6).saturating_add(256);if retained_extent.saturating_add(extent)>memory/2{unexamined.push(json!({"sourceSpan":[start,end],"reason":"retained conceptual source profile memory grant","actualOriginalMeaningNotDiscarded":true}));break;}retained_extent=retained_extent.saturating_add(extent);lexical_profiles.insert(key,profile);}
+  let mut obligations=vec![];for original_obligation in local["candidateObligations"].as_array().into_iter().flatten(){let mut o=original_obligation.clone();shift_alternative_spans(&mut o,start as u64);let span=o["predicateSpan"].clone();let local_token=local["sourceTokens"].as_array().into_iter().flatten().find(|t|t["tokenId"]==original_obligation["clauseId"]);let pos=local_token.and_then(|t|t["partOfSpeech"].as_str()).unwrap_or("");let source_id=original_tokens.iter().find(|t|t["originalSpan"]==span).map(|t|t["tokenId"].clone()).unwrap_or(Value::Null);let base_obligation=base.iter().find(|b|b["predicateSpan"]==span);let primary_pos=original_tokens.iter().find(|t|t["originalSpan"]==span).and_then(|t|t["partOfSpeech"].as_str()).unwrap_or("");let action_candidate=matches!(pos,"VERB"|"AUX")||o["directiveMorphology"]==true;
    o["originalPrimaryTokenId"]=source_id;o["alternativePredicatePartOfSpeech"]=json!(pos);o["primaryPredicatePartOfSpeech"]=json!(primary_pos);o["sourceSentenceByteSpan"]=json!([start,end]);o["alternativeSourceStructureOnly"]=json!(true);o["meaningEstablished"]=json!(false);
    let role_shape=|v:&Value|v["originalArgumentRoles"].as_array().into_iter().flatten().map(|r|json!([r["originalSpan"],r["originalText"],r["role"]])).collect::<Vec<_>>();let signature=json!([span,o["alternativePredicatePartOfSpeech"],role_shape(&o),o["negativeDirectiveSignal"],o["directiveMorphology"],o["parentRelation"]]).to_string();let differs=base_obligation.is_none_or(|b|role_shape(b)!=role_shape(&o)||b["negativeDirectiveSignal"]!=o["negativeDirectiveSignal"]||b["directiveMorphology"]!=o["directiveMorphology"]||b["parentRelation"]!=o["parentRelation"])||pos!=primary_pos;
-   if !differs||!seen_obligations.insert(signature){continue;}if action_candidate&&(base_obligation.is_none()||!matches!(primary_pos,"VERB"|"AUX")&&base_obligation.is_none_or(|b|b["directiveMorphology"]!=true)){let key=span.to_string();let row=potential.entry(key).or_insert_with(||json!({"originalPredicate":o["originalPredicate"],"predicateSpan":span,"primaryPartOfSpeech":primary_pos,"competingActionReadings":[],"originalPrimaryTokenId":o["originalPrimaryTokenId"],"requiredIndependentMeaningResolution":true,"meaningEstablished":false}));row["competingActionReadings"].as_array_mut().unwrap().push(o.clone());}obligations.push(o);
-  }if !obligations.is_empty(){alternatives.push(json!({"sourceSentenceByteSpan":[start,end],"nativeTagLogScore":hypothesis["tagLogScore"],"nativeTransitionLogScore":hypothesis["transitionLogScore"],"alternativeOriginalObligations":obligations,"conceptualRoleHypotheses":concept,"actualCandidateMeaningNotEstablished":true}));}}
+   if !differs||seen_obligations.contains(&signature){continue;}
+   let extent=(signature.len() as u64).saturating_mul(2).saturating_add(128);
+   if retained_extent.saturating_add(extent)>memory/2{unexamined.push(json!({"sourceSpan":[start,end],"reason":"retained alternative identity memory grant","actualOriginalMeaningNotDiscarded":true}));break;}
+   retained_extent=retained_extent.saturating_add(extent);seen_obligations.insert(signature);
+   if action_candidate&&(base_obligation.is_none()||!matches!(primary_pos,"VERB"|"AUX")&&base_obligation.is_none_or(|b|b["directiveMorphology"]!=true)){let key=span.to_string();let row=potential.entry(key).or_insert_with(||json!({"originalPredicate":o["originalPredicate"],"predicateSpan":span,"primaryPartOfSpeech":primary_pos,"competingActionReadings":[],"originalPrimaryTokenId":o["originalPrimaryTokenId"],"requiredIndependentMeaningResolution":true,"meaningEstablished":false}));let bytes=(serde_json::to_vec(&o).map_err(|e|e.to_string())?.len()as u64).saturating_mul(4).saturating_add(128);
+   if retained_extent.saturating_add(bytes)<=memory/2{retained_extent=retained_extent.saturating_add(bytes);row["competingActionReadings"].as_array_mut().unwrap().push(o.clone());}
+   else{row["actualFurtherCompetingActionReadingsDeferred"]=json!(true);unexamined.push(json!({"sourceSpan":[start,end],"reason":"retained alternative obligation memory grant","actualOriginalMeaningNotDiscarded":true}));}}obligations.push(o);
+  }if !obligations.is_empty(){let alternative=json!({"sourceSentenceByteSpan":[start,end],"nativeTagLogScore":hypothesis["tagLogScore"],"nativeTransitionLogScore":hypothesis["transitionLogScore"],"alternativeOriginalObligations":obligations,"conceptualRoleHypotheses":concept,"actualCandidateMeaningNotEstablished":true});
+      let extent=serde_json::to_vec(&alternative).map_err(|e|e.to_string())?.len()as u64*4+256;
+      if retained_extent.saturating_add(extent)<=memory/2{retained_extent=retained_extent.saturating_add(extent);alternatives.push(alternative);}else{unexamined.push(json!({"sourceSpan":[start,end],"reason":"retained competing structural hypothesis memory grant","actualOriginalMeaningNotDiscarded":true}));}}}
  }
- contract["alternativeStructuralReadings"]=json!(alternatives);contract["unresolvedPotentialObligations"]=json!(potential.into_values().collect::<Vec<_>>());contract["structuralAlternativeCoverage"]=json!({"examinedSentenceCount":examined,"unexaminedSourceSpans":unexamined,"primaryTokensNotSilentlyRetagged":true,"scopeAmbiguityPreserved":true,"conceptualIdentityRequiresOriginalLexicalEvidence":true});Ok(())
+ contract["actualOriginalScopedConceptualRoleProfiles"]=json!(lexical_profiles.into_values().collect::<Vec<_>>());contract["alternativeStructuralReadings"]=json!(alternatives);contract["unresolvedPotentialObligations"]=json!(potential.into_values().collect::<Vec<_>>());contract["structuralAlternativeCoverage"]=json!({"examinedSentenceCount":examined,"unexaminedSourceSpans":unexamined,"primaryTokensNotSilentlyRetagged":true,"scopeAmbiguityPreserved":true,"conceptualIdentityRequiresOriginalLexicalEvidence":true});Ok(())
 }
 
 /// Direct reusable obligation extraction for independent objective review.
