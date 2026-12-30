@@ -1609,6 +1609,22 @@ pub(super) fn response_graph(s:&mut Interaction)->Result<Option<(MeaningGraph,Ve
  }
  graph.validate()?;Ok(Some((graph,roots)))
 }
+/// Read-only delivery revalidation. Terminal observation moves the
+/// current admitted graph into retained context, so reopen that exact
+/// original source and meaning digest when (and only when) it is the
+/// same observed turn. No new interpretation or authority is admitted.
+pub(super) fn current_response_proof_graph(s:&Interaction,requested_root:&str)->Result<Option<(MeaningGraph,Vec<String>)>,String>{
+ let (mut graph,roots,retained_proofs)=if let Some((graph,roots))=current(s)?{(graph,roots,false)}else{
+  if s.discourse[CONTEXT]["lastOriginalOwnerSource"]!=s.source{return Ok(None);}
+  let Some(mut graph)=retained(s)?else{return Ok(None);};graph.set_resource_budget(graph_budget(s))?;
+  let identity=meaning_digest(s)?;let original=hash(&s.text);let span=original_span(s);
+  let alternatives=graph.alternatives.iter().filter(|a|a.original_meaning_digest==identity&&a.original_span==span&&a.admission==Admission::IndependentlyAdmitted&&graph.sources.get(&a.original_source_pin).is_some_and(|p|p.root==s.source&&p.modality==Modality::OwnerUtterance&&p.sha256.as_deref()==Some(original.as_str()))).map(|a|a.expression.clone()).collect::<BTreeSet<_>>();
+  if alternatives.len()!=1||!alternatives.contains(requested_root){return Ok(None);}(graph,alternatives.into_iter().collect(),true)
+ };
+ if roots.len()!=1||roots[0]!=requested_root{return Ok(None);}
+ let Some(pin)=graph.alternatives.iter().find(|a|a.expression==requested_root&&graph.sources.get(&a.original_source_pin).is_some_and(|p|p.root==s.source&&p.modality==Modality::OwnerUtterance)).map(|a|a.original_source_pin.clone())else{return Ok(None);};
+ if !retained_proofs{match add_actual_proofs(s,&mut graph,&roots,&pin){Ok(())=>{},Err(e)if e.starts_with("E_RESOURCE")=>return Ok(None),Err(e)=>return Err(e)}graph.validate()?;}Ok(Some((graph,roots)))
+}
 /// Native accepted voice candidates are source context, not recognition
 /// truth or evidence of successful previous reply delivery. Only the exact
 /// current original utterance and current lease may inform response design.

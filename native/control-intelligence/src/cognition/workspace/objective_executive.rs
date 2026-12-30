@@ -891,6 +891,7 @@ impl OriginalDelivery{
 // different results. The surface inventory has exact byte coordinates in
 // the response that the ordinary host actually receives.
 fn verified_semantic_plan_delivery(s:&Interaction,answer:&str)->bool{
+ if !dialogue::verified_current_native_dialogue_delivery(s,answer){return false;}
  let p=&s.answers["actualSemanticCommunicationPlan"];
  if p.is_null()||p["actualResponseSha256"].is_null(){return true;} // legacy route retains its original proof semantics
  if p["schema"]!="asterion.control.native-proof-response-plan/1"||p["originalSource"]!=s.source||p["originalTextSha256"]!=sha(&s.text)||

@@ -638,8 +638,8 @@ fn render_finished(s:&mut Interaction,expressions:Vec<Expr>,language:String,gran
    ("de","supported")=>"Unter den genannten Annahmen folgt die Schlussfolgerung aus den Regeln und Belegen.",("de","refuted")=>"Unter den genannten Annahmen ist das Gegenteil belegt.",("de",_)=>"Unter den genannten Annahmen ist die Schlussfolgerung nicht eindeutig belegt.",
    ("ja","supported")=>"述べられた仮定の下では、規則と証拠が結論を裏付けています。",("ja","refuted")=>"述べられた仮定の下では、反対の結論が証拠によって裏付けられています。",("ja",_)=>"述べられた仮定の下でも、結論は一意に確定できません。",(_,"supported")=>"Under the stated assumptions, the rules and evidence support the conclusion.",(_,"refuted")=>"Under the stated assumptions, the evidence supports the opposite.",_=>"Under the stated assumptions, the conclusion is not unambiguously established."
   }}else{status_label(&language,status)}.to_owned()}else{match language.as_str(){"fr"=>"Les lectures possibles n'ont pas la même réponse.","de"=>"Die möglichen Lesarten führen zu unterschiedlichen Antworten.","ja"=>"考えられる解釈によって答えが異なります。",_=>"The possible readings lead to different answers."}.to_owned()};
-  // Preserve the actual distinct logical readings, rather than treating
-  // a common truth status as equivalent semantic coverage.
+  // Preserve actual distinct logical readings. Equal proof outcomes
+  // do not certify distinct original scope presentations.
   let mut displayed=BTreeSet::new();let mut represented=BTreeSet::new();let mut receipts=vec![];let mut presentation_complete=true;
   let initial_surface=grant["work"].as_u64().unwrap_or(0);let mut surface_budget=initial_surface;
   for(index,(expr,row))in expressions.iter().zip(&rows).enumerate(){
@@ -649,10 +649,17 @@ fn render_finished(s:&mut Interaction,expressions:Vec<Expr>,language:String,gran
    surface_budget-=1;let mut local=grant.clone();local["work"]=json!(surface_budget);
    let rendered=scope_surface::render(s,expr,&local,c)?;surface_budget=surface_budget.saturating_sub(rendered.work);
    let mut receipt=rendered.proof;receipt["actualOriginalReadingIndex"]=json!(index);receipt["actualScopeProofOutcome"]=row["status"].clone();
-   if rendered.complete{represented.insert(identity);}else{presentation_complete=false;}
+   receipt["actualOriginalScopeReadingIdentity"]=json!(identity);
    if let Some(text)=rendered.text{
-    if displayed.insert((text.clone(),row["status"].to_string())){output.push_str("\n");output.push_str(&text);output.push_str(". ");if !invariant{output.push_str(status_label(&language,if contains_unresolved(expr){"unknown"}else{row["status"].as_str().unwrap_or("unknown")}));}}
-   }
+    // A materially different original scope yielding the same text is
+    // an unresolved realization ambiguity, not independent scope coverage.
+    if displayed.insert((text.clone(),row["status"].to_string())){
+     output.push_str("\n");let start=output.len();output.push_str(&text);let end=output.len();
+     receipt["actualResponseScopeByteSpan"]=json!([start,end]);receipt["actualResponseScopeSha256"]=json!(asterion_store::persistence::hash(text.as_bytes()));
+     output.push_str(". ");if !invariant{output.push_str(status_label(&language,if contains_unresolved(expr){"unknown"}else{row["status"].as_str().unwrap_or("unknown")}));}
+     if rendered.complete{represented.insert(identity);}else{presentation_complete=false;}
+    }else{receipt["actualDifferentScopeIndistinguishableInSurface"]=json!(true);presentation_complete=false;}
+   }else{presentation_complete=false;}
    receipts.push(receipt);
   }
   if !presentation_complete{output.push_str(match language.as_str(){"fr"=>" Les éléments affichés ne couvrent pas encore toute la portée logique d’origine.","de"=>" Die dargestellten Aussagen decken noch nicht den gesamten ursprünglichen logischen Geltungsbereich ab.","ja"=>" 表示された内容は、元の論理的範囲のすべてをまだ表現していません。",_=>" The displayed explanation does not yet express the complete original logical scope."});}
@@ -661,8 +668,35 @@ fn render_finished(s:&mut Interaction,expressions:Vec<Expr>,language:String,gran
  })();
  let(mut response,surface_work,scope_surfaces,scope_presentation_complete)=match result{Ok(v)=>v,Err(e)=>{s.language=previous;return Err(e);}};if reference["actualDesiredConditionsNotAsserted"]==true{response.push_str(match language.as_str(){"fr"=>" Cette évaluation concerne les conditions souhaitées, et non l’exécution de l’objectif.","de"=>" Diese Bewertung betrifft die gewünschten Bedingungen, nicht die Ausführung des Ziels.","ja"=>"これは望ましい条件の評価であり、目標の実行ではありません。",_=>" This assesses the desired conditions under those assumptions, not execution of the goal."});}if response.is_empty(){s.language=previous;return Ok(false);}s.total_work=s.total_work.saturating_add(surface_work);let scoped_complete=unresolved_count==0&&rows.iter().all(|r|scope_proof_complete(&r["actualIndependentScopeProof"]));
  s.meaning=json!({"act":"source-composed-scope-query","composition":"asterion.control.composed-source-scope/1","originalUtteranceSource":s.source,"actualIndependentCompleteScopeCount":expressions.len().saturating_sub(unresolved_count),"actualRetainedUnresolvedScopeCount":unresolved_count,"actualSourceSemanticScopeComplete":unresolved_count==0,"actualOriginalScopes":expressions,"actualPreviousComposedScopeReference":reference,"allSourceTokensAccountedFor":true,"externalEffectsAuthorized":false});
- s.answers=json!({"status":status,"actualScopeReadings":rows,"answerInvariantAcrossCompleteReadings":invariant&&unresolved_count==0,"actualUnresolvedScopeReadingCount":unresolved_count,"closureComplete":scoped_complete,"actualGlobalFactualClosureComplete":s.knowledge.complete(),"actualExactOriginalScopeProofComplete":scoped_complete,"actualEvaluationWork":used,"actualNativeScopeSurfaceWork":surface_work,"actualNativeScopeSurfacePrograms":scope_surfaces,"actualCompleteOriginalScopePresentation":scope_presentation_complete,"actualEvaluationTime":s.time,"boundedScopeEvaluation":rows.iter().any(|r|r["actualIndependentScopeProof"]["boundedIncomplete"]==true),"absenceIsFalse":false,"causalIdentificationEstablished":false,"worldFactsAsserted":false,"externalEffectsAuthorized":false});
+ s.answers=json!({"status":status,"actualScopeReadings":rows,"answerInvariantAcrossCompleteReadings":invariant&&unresolved_count==0,"actualUnresolvedScopeReadingCount":unresolved_count,"closureComplete":scoped_complete,"actualGlobalFactualClosureComplete":s.knowledge.complete(),"actualExactOriginalScopeProofComplete":scoped_complete,"actualEvaluationWork":used,"actualNativeScopeSurfaceWork":surface_work,"actualNativeScopeSurfacePrograms":scope_surfaces,"actualCompleteOriginalScopePresentation":scope_presentation_complete,"actualScopePresentationOwnerSource":s.source,"actualScopePresentationOwnerTextSha256":asterion_store::persistence::hash(s.text.as_bytes()),"actualScopePresentationKnowledgeRevision":s.knowledge.revision,"actualScopePresentationResponseSha256":asterion_store::persistence::hash(response.as_bytes()),"actualEvaluationTime":s.time,"boundedScopeEvaluation":rows.iter().any(|r|r["actualIndependentScopeProof"]["boundedIncomplete"]==true),"absenceIsFalse":false,"causalIdentificationEstablished":false,"worldFactsAsserted":false,"externalEffectsAuthorized":false});
  if reference["actualDesiredConditionsNotAsserted"]==true{s.answers["actualOriginalDesiredGoalConditionAssessmentOnly"]=json!(true);s.answers["actualGoalExecutionEstablished"]=json!(false);s.answers["actualWholeObjectiveFulfillmentEstablished"]=json!(false);} s.responses.push(json!({"text":response,"basis":"actual-composed-source-scope-proof"}));s.phase="done".into();s.pending=None;s.blocker=Value::Null;Ok(true)
+}
+
+/// Scope proof success and complete original scope communication are
+/// independent. Reopen exact original semantic expressions and verify
+/// their own actual emitted byte spans, not a status or a shared phrase.
+pub(super) fn verified_delivery(s:&Interaction,answer:&str)->bool{
+ let a=&s.answers;if a["actualScopePresentationResponseSha256"].is_null(){return true;}
+ if s.meaning["act"]!="source-composed-scope-query"||s.meaning["actualConditionalBindingProjection"]==true||a["actualScopePresentationOwnerSource"]!=s.source||a["actualScopePresentationOwnerTextSha256"]!=asterion_store::persistence::hash(s.text.as_bytes())||a["actualScopePresentationKnowledgeRevision"]!=s.knowledge.revision||a["actualCompleteOriginalScopePresentation"]!=true||a["externalEffectsAuthorized"]!=false{return false;}
+ let Some(response)=s.responses.iter().find(|r|r["basis"]=="actual-composed-source-scope-proof"&&r["text"].as_str().is_some_and(|text|a["actualScopePresentationResponseSha256"]==asterion_store::persistence::hash(text.as_bytes()))).and_then(|r|r["text"].as_str())else{return false;};if !answer.contains(response){return false;}
+ let(Ok(expressions),Some(rows),Some(receipts))=(decode::<Vec<Expr>>(&s.meaning["actualOriginalScopes"],"original evaluated logical scopes"),a["actualScopeReadings"].as_array(),a["actualNativeScopeSurfacePrograms"].as_array())else{return false;};
+ if expressions.is_empty()||expressions.len()!=rows.len(){return false;}
+ let mut expected=BTreeSet::new();
+ for(expr,row)in expressions.iter().zip(rows){
+  if row["actualOriginalScope"]!=json!(expr)||contains_unresolved(expr){return false;}
+  let Ok(identity)=digest("control.exact-original-scope-surface-meaning",&json!([expr,row["status"],contains_unresolved(expr)]))else{return false;};expected.insert(identity);
+ }
+ let mut presented=BTreeSet::new();let mut end=0;
+ for receipt in receipts{
+  let Some(index)=receipt["actualOriginalReadingIndex"].as_u64().and_then(|v|usize::try_from(v).ok()).filter(|v|*v<expressions.len())else{return false;};
+  let expr=&expressions[index];let row=&rows[index];let Ok(identity)=digest("control.exact-original-scope-surface-meaning",&json!([expr,row["status"],contains_unresolved(expr)]))else{return false;};
+  if receipt["actualOriginalScopeReadingIdentity"]!=identity||receipt["actualScopeProofOutcome"]!=row["status"]||receipt["actualCompleteOriginalScopePresented"]!=true||receipt["actualDifferentScopeIndistinguishableInSurface"]==true||!presented.insert(identity){return false;}
+  if receipt["actualOriginalLogicalScope"]!=expr.semantic_key()&&receipt["actualOriginalLogicalScopeDigest"].as_str()!=digest("control.exact-original-scope-surface-meaning",&expr.semantic_key()).ok().as_deref(){return false;}
+  let Some((start,finish))=receipt["actualResponseScopeByteSpan"][0].as_u64().zip(receipt["actualResponseScopeByteSpan"][1].as_u64()).and_then(|(a,b)|usize::try_from(a).ok().zip(usize::try_from(b).ok()))else{return false;};
+  let Some(text)=response.get(start..finish).filter(|v|!v.trim().is_empty())else{return false;};
+  if start<end||receipt["actualResponseScopeSha256"]!=asterion_store::persistence::hash(text.as_bytes())||receipt["actualExactScopeSurfaceText"].is_string()&&receipt["actualExactScopeSurfaceText"]!=text||receipt["actualExactScopeSurfaceSha256"].is_string()&&receipt["actualExactScopeSurfaceSha256"]!=asterion_store::persistence::hash(text.as_bytes()){return false;}end=finish;
+ }
+ presented==expected
 }
 
 pub(super) fn direct_declared_conditional_proof(s:&Interaction,a:&Atom,checkpoint:Option<&Value>,grant:&Value,c:&AtomicBool)->Result<Option<Value>,String>{

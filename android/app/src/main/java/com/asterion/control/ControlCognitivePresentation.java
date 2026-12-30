@@ -463,6 +463,17 @@ int shown=0;
                 !exactProposal&&"none".equals(outcome.effect())&&!"completed".equals(rendered.state())&&
                 !result.has("hostObjectiveOutcome"))text=inertAnswer(answer);
         JSONObject combinedAnswers=result.optJSONObject("answers");
+        // New native communicative programs bind the actual complete or
+        // partial source scope to the emitted answer. Preserve that answer
+        // even if a legacy presentation already labelled a shorter generic
+        // surface completed; objective delivery state remains authoritative.
+        JSONObject nativeMeaning=combinedAnswers==null?null:combinedAnswers.optJSONObject("actualMeaningCommunicativeProgram");
+        boolean exactNativeScope=combinedAnswers!=null&&combinedAnswers.optString("actualScopePresentationResponseSha256").matches("[a-f0-9]{64}");
+        boolean exactNativeMeaning=nativeMeaning!=null&&nativeMeaning.optString("actualExactNativeResponseSha256").matches("[a-f0-9]{64}");
+        if((exactNativeScope||exactNativeMeaning)&&!exactProposal&&!outcome.suspended()&&"none".equals(outcome.effect())&&
+                (outcome.meaningful()||"partial".equals(outcome.answerState()))&&!result.has("hostObjectiveOutcome")&&
+                result.opt("answer") instanceof String exactNativeAnswer&&!exactNativeAnswer.isBlank())
+            text=inertAnswer(exactNativeAnswer);
         if(outcome.objectiveComplete()&&!exactProposal&&"none".equals(outcome.effect())&&combinedAnswers!=null&&combinedAnswers.optJSONObject("actualCombinedOriginalScopeAnswerProof")!=null&&result.opt("answer") instanceof String full&&!full.isBlank())
             text=inertAnswer(full);
         if(outcome.partiallyAnswered()&&!exactProposal&&outcome.required()>0&&outcome.fulfilled()<outcome.required()&&

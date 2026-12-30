@@ -178,7 +178,7 @@ pub(super) fn finish(s:&mut Interaction,grant:&Value,c:&AtomicBool)->Result<bool
    }
    if explanations.is_empty(){return Ok(false);}
   }
-  let record=json!({"answerExpression":group.identity,"actualBinding":group.bindings,"actualClaimRealizations":claims,"actualSyntaxComposition":syntax,"actualExplanation":explanations});retained_bytes=retained_bytes.saturating_add(crate::cognition::workspace::serialized_extent(&record)?.saturating_mul(4)).saturating_add(text.len()as u64);if retained_bytes>memory/4{return Ok(false);}paragraphs.push(text);records.push(record);
+  let record=json!({"answerExpression":group.identity,"actualBinding":group.bindings,"actualClaimRealizations":claims,"actualSyntaxComposition":syntax,"actualExplanation":explanations,"actualExactNativeAnswerGroupText":text,"actualExactNativeAnswerGroupTextSha256":asterion_store::persistence::hash(text.as_bytes())});retained_bytes=retained_bytes.saturating_add(crate::cognition::workspace::serialized_extent(&record)?.saturating_mul(4)).saturating_add(text.len()as u64);if retained_bytes>memory/4{return Ok(false);}paragraphs.push(text);records.push(record);
  }
  let body=paragraphs.join(if s.language=="ja"{"\n"}else{"\n\n"});if body.trim().is_empty(){return Ok(false);}
  // The source is reported even when the native inference proof is exact.
@@ -186,9 +186,70 @@ pub(super) fn finish(s:&mut Interaction,grant:&Value,c:&AtomicBool)->Result<bool
  // on the basis of an assumed conversational delivery.
  let delivery=super::super::meaning_context::current_voice_delivery(s)?;
  let text=if reported{format!("{}{}{}",attributed_intro(&s.language),if s.language=="ja"{""}else{" "},body)}else{body};
- let result=json!({"schema":"asterion.control.meaning-driven-communicative-program/1","originalRequestExpression":root,"actualAnswerGroups":records,"actualKnowledgeRevision":s.knowledge.revision,"allCurrentAnswerBindingsRealized":true,"allOriginalQueryRelationsRealized":true,"actualRequestedExplanationsComplete":!explanation||records.iter().all(|group|group["actualClaimRealizations"].as_array().is_some_and(|claims|claims.iter().all(|claim|group["actualExplanation"].as_array().is_some_and(|proofs|proofs.iter().any(|proof|proof["actualOriginalConclusion"]==claim["atom"]&&proof["actualOriginalConclusionExpression"]==claim["sourceMeaningExpression"]&&proof["actualAllOriginalPremiseScopesPreserved"]==true))))),"actualVoiceDeliveryContext":delivery,"priorDeliveryAssumed":false,"sourceTruthIndependentlyEstablished":false,"novelCausalRelationEstablished":false,"externalEffectsAuthorized":false});
+ let result=json!({"schema":"asterion.control.meaning-driven-communicative-program/1","originalRequestExpression":root,"actualOriginalOwnerUtteranceSource":s.source,"actualOriginalUtteranceSha256":asterion_store::persistence::hash(s.text.as_bytes()),"actualOriginalMeaningDigest":digest("control.delivery-original-meaning",&s.meaning)?,"actualExactNativeResponseSha256":asterion_store::persistence::hash(text.as_bytes()),"actualAnswerGroups":records,"actualKnowledgeRevision":s.knowledge.revision,"allCurrentAnswerBindingsRealized":true,"allOriginalQueryRelationsRealized":true,"actualRequestedExplanationsComplete":!explanation||records.iter().all(|group|group["actualClaimRealizations"].as_array().is_some_and(|claims|claims.iter().all(|claim|group["actualExplanation"].as_array().is_some_and(|proofs|proofs.iter().any(|proof|proof["actualOriginalConclusion"]==claim["atom"]&&proof["actualOriginalConclusionExpression"]==claim["sourceMeaningExpression"]&&proof["actualAllOriginalPremiseScopesPreserved"]==true))))),"actualVoiceDeliveryContext":delivery,"priorDeliveryAssumed":false,"sourceTruthIndependentlyEstablished":false,"novelCausalRelationEstablished":false,"externalEffectsAuthorized":false});
  if crate::cognition::workspace::serialized_extent(&result)?.saturating_mul(4)>memory/4{return Ok(false);}
  s.total_work=s.total_work.saturating_add(cache.work_used()).saturating_add(composition_initial.saturating_sub(comp_remaining));s.answers["actualMeaningCommunicativeProgram"]=result;s.responses.push(json!({"text":text,"basis":"source-qualified-meaning-graph-native-grammar-realization"}));s.phase="done".into();s.blocker=Value::Null;Ok(true)
+}
+
+/// Reopen the current original graph, binding inventory and grounded rule
+/// witnesses before the common executive calls the response complete.
+/// A grammatically incomplete presentation does not erase the underlying
+/// proof; it does retain the original requested delivery as unfinished.
+pub(super) fn verified_delivery(s:&Interaction,answer:&str)->bool{
+ let program=&s.answers["actualMeaningCommunicativeProgram"];
+ if program["actualExactNativeResponseSha256"].is_null(){return true;}
+ if program["schema"]!="asterion.control.meaning-driven-communicative-program/1"||program["actualOriginalOwnerUtteranceSource"]!=s.source||program["actualOriginalUtteranceSha256"]!=asterion_store::persistence::hash(s.text.as_bytes())||program["actualOriginalMeaningDigest"].as_str()!=digest("control.delivery-original-meaning",&s.meaning).ok().as_deref()||program["actualKnowledgeRevision"]!=s.knowledge.revision||program["externalEffectsAuthorized"]!=false{return false;}
+ let Some(response)=s.responses.iter().find(|r|r["basis"]=="source-qualified-meaning-graph-native-grammar-realization"&&r["text"].as_str().is_some_and(|text|program["actualExactNativeResponseSha256"]==asterion_store::persistence::hash(text.as_bytes()))).and_then(|r|r["text"].as_str())else{return false;};
+ if !answer.contains(response){return false;}
+ let Some(requested_root)=program["originalRequestExpression"].as_str()else{return false;};let Ok(Some((graph,roots)))=super::super::meaning_context::current_response_proof_graph(s,requested_root)else{return false;};let [root]=roots.as_slice()else{return false;};
+ if program["originalRequestExpression"]!=*root{return false;}let Some(node)=graph.expressions.get(root)else{return false;};
+ let Expression::Speech{force,content,..}=&node.expression else{return false;};
+ if !matches!(force,SpeechForce::Question|SpeechForce::Explain){return false;}
+ let Some(queries)=graph.native_atoms(content)else{return false;};
+ let requested_explanation=matches!(force,SpeechForce::Explain)||s.meaning["conversationIntent"]["explanatoryPurpose"]==true;
+ let Ok(Some(expected))=groups(&graph,root,&queries,s,crate::cognition::workspace::serialized_extent(program).unwrap_or(0).saturating_mul(16))else{return false;};
+ let Some(rows)=program["actualAnswerGroups"].as_array()else{return false;};
+ if rows.len()!=expected.len(){return false;}
+ let mut position=0usize;
+ for(group,row)in expected.iter().zip(rows){
+  if row["answerExpression"]!=group.identity||row["actualBinding"]!=json!(group.bindings){return false;}
+  let Some(surface)=row["actualExactNativeAnswerGroupText"].as_str().filter(|v|!v.trim().is_empty())else{return false;};
+  if row["actualExactNativeAnswerGroupTextSha256"]!=asterion_store::persistence::hash(surface.as_bytes()){return false;}
+  let Some(offset)=response.get(position..).and_then(|v|v.find(surface))else{return false;};position=position.saturating_add(offset).saturating_add(surface.len());
+  let Some(claims)=row["actualClaimRealizations"].as_array()else{return false;};
+  if claims.len()!=group.units.len(){return false;}
+  for(unit,claim)in group.units.iter().zip(claims){
+   if claim["atom"]!=json!(unit.atom)||claim["sourceMeaningExpression"]!=unit.expression||claim["exactLiveProof"]!=unit.witness||claim["text"]!=claim["nativeRealization"]["text"]{return false;}
+  }
+  let synt=&row["actualSyntaxComposition"];
+  if synt["schema"]=="asterion.control.native-whole-proof-discourse-realization/1"{
+   let canonical=group.units.iter().map(|unit|&unit.atom).collect::<Vec<_>>();
+   if synt["actualOriginalCanonicalClaims"]!=json!(canonical)||synt["actualOriginalProofRelationWitness"]["actualOriginalAnswerExpression"]!=group.identity||synt["actualOriginalProofRelationWitness"]["actualExactJoinedBinding"]!=json!(group.bindings)||synt["actualIndependentCombinedSourceReplay"]["allOriginalSemanticClausesExactlyOnce"]!=true||synt["actualIndependentCombinedSourceReplay"]["actualCompleteComponentReplays"].as_array().is_none_or(|v|v.len()!=canonical.len())||synt["text"].as_str().is_none_or(|v|!surface.contains(v)){return false;}
+  }else if synt["actualGeneralFrameCompositions"].is_array(){
+   let covered=synt["originalClaimsCoveredByComposition"].as_array().into_iter().flatten().filter_map(Value::as_u64).collect::<BTreeSet<_>>();
+   if covered.is_empty()||covered.iter().any(|i|*i>=claims.len()as u64)||synt["actualGeneralFrameCompositions"].as_array().is_none_or(Vec::is_empty)||synt["text"].as_str().is_none_or(|v|!surface.contains(v))||claims.iter().enumerate().any(|(i,claim)|!covered.contains(&(i as u64))&&claim["text"].as_str().is_none_or(|v|!surface.contains(v.trim()))){return false;}
+  }else if !synt.is_null(){return false;}
+  let Some(explanations)=row["actualExplanation"].as_array()else{return false;};
+  if !requested_explanation{if !explanations.is_empty(){return false;}if synt.is_null()&&claims.iter().any(|claim|claim["text"].as_str().is_none_or(|v|!surface.contains(v.trim()))){return false;}continue;}
+  // Every original grounded conclusion requires its own explanation.
+  // Source-backed direct statements and exact current instantiated rules
+  // are replayed independently; a missing derivation is not a success.
+  for unit in &group.units{
+   let Some(proof)=explanations.iter().find(|p|p["actualOriginalConclusion"]==json!(unit.atom)&&p["actualOriginalConclusionExpression"]==unit.expression)else{return false;};
+   if proof["actualAllOriginalPremiseScopesPreserved"]!=true||proof["actualExactExplanatorySurface"].as_str().is_none_or(|v|!surface.contains(v)){return false;}
+   if proof["actualDirectEvidenceExplanation"]==true{
+    if proof["actualExactLiveSourceWitness"]!=unit.witness||!s.knowledge.live_relation_beliefs(&unit.atom.predicate,unit.atom.arguments.len(),s.time).any(|b|b.id==unit.witness["belief"].as_str().unwrap_or("")&&b.atom==unit.atom&&!b.epistemic.conditional()&&b.rule.is_none()&&b.parents.is_empty()){return false;}
+   }else{
+    let Ok(Some((receipt,premises)))=proof_premises(s,unit)else{return false;};
+    if proof["actualRuleReplay"]!=receipt||proof["actualPremiseRealizations"].as_array().is_none_or(|rows|rows.len()!=premises.len()||rows.iter().zip(&premises).any(|(r,a)|r["atom"]!=json!(a))){return false;}
+    let joined=&proof["actualNativeExplanationComposition"];
+    if joined.is_null()&&(proof["actualPremiseRealizations"].as_array().into_iter().flatten().any(|r|r["surface"]["text"].as_str().is_none_or(|t|!surface.contains(t.trim())))){return false;}
+    if !joined.is_null()&&(joined["actualOriginalProofRelationWitness"]["actualExactBoundRuleInstance"]!=receipt||joined["actualIndependentCombinedSourceReplay"]["allOriginalSemanticClausesExactlyOnce"]!=true||joined["actualOriginalCanonicalClaims"]!=json!(std::iter::once(&unit.atom).chain(premises.iter()).collect::<Vec<_>>())||joined["text"].as_str().is_none_or(|text|!surface.contains(text))){return false;}
+   }
+  }
+  if synt.is_null()&&(group.units.len()>1||!explanations.iter().any(|p|p["actualNativeExplanationComposition"].is_object()))&&claims.iter().any(|claim|claim["text"].as_str().is_none_or(|v|!surface.contains(v.trim()))){return false;}
+ }
+ !requested_explanation||program["actualRequestedExplanationsComplete"]==true
 }
 
 /// An actual committed owner revision deserves a new-state answer, not an
