@@ -22,7 +22,7 @@ fn kind(v:&Value)->Option<&'static str>{
 }
 fn key(v:&Value)->String{v.to_string()}
 #[derive(Clone,serde::Serialize)]
-struct Table{source:String,kind:String,scope:String,sha:String,upstream:BTreeSet<String>,path:String,rows:Vec<Value>,fields:BTreeMap<String,String>,digest:String}
+struct Table{source:String,kind:String,scope:String,sha:String,upstream:BTreeSet<String>,path:String,rows:Vec<Value>,fields:BTreeMap<String,String>,digest:String,acoustic_lineage:Option<Value>}
 struct InventoryBudget{work:u64,memory:u64,used:u64}
 impl InventoryBudget{
  fn charge(&mut self,work:u64,bytes:u64)->bool{if work>self.work||self.used.saturating_add(bytes)>self.memory{return false;}self.work-=work;self.used+=bytes;true}
@@ -66,16 +66,18 @@ fn tables(q:&Value,c:&AtomicBool)->R<(Vec<Table>,Vec<Value>)>{
         stop(c)?;let id=st(r,"sourceId")?;let k=st(r,"sourceKind")?;let scope=st(r,"sourceScopeDigest")?;
         let raw=st(r,"sourceJson")?;let digest=st(r,"sourceSha256")?;
         if !ids.insert(id)||!hex(scope)||!hex(digest)||sha(raw)!=digest||
-            !matches!(k,"reviewed-original-document"|"reviewed-original-visual-observation"|"reviewed-repository-observation"|"reviewed-connector-observation"|"reviewed-partner-outcome-observation"|"reviewed-laboratory-observation"|"reviewed-actual-source-experience")||
+            !matches!(k,"reviewed-original-document"|"reviewed-original-visual-observation"|"reviewed-original-acoustic-observation"|"reviewed-repository-observation"|"reviewed-connector-observation"|"reviewed-partner-outcome-observation"|"reviewed-laboratory-observation"|"reviewed-actual-source-experience")||
             r["originalSourceSelected"]!=true||r["externalEffectsAuthorized"]!=false{return Err("E_SCOPE: exact separately selected original observation bodies required".into());}
         let raw_extent=(raw.len() as u64).saturating_mul(4);
         if raw_extent>budget.memory.saturating_sub(budget.used)||!budget.charge((raw.len()as u64/32).max(1),0){deferred.push(json!({"sourceId":id,"originalSourceSha256":digest,"originalPointer":"","deferredByCurrentPhysicalInventoryGrant":true}));continue;}
         let doc:Value=serde_json::from_str(raw).map_err(|_|"E_TYPE: structured original research observation")?;
+        if k==super::source_acoustic_workflow_fields::KIND&&super::source_acoustic_workflow_fields::checked(r,&doc).is_none(){return Err("E_SCOPE: exact selected measured acoustic research fields and original lineage required".into());}
         if doc["openapi"].is_string()&&doc["paths"].is_object(){continue;} // possible source mechanism, not observation
         if matches!(k,"reviewed-original-visual-observation"|"reviewed-repository-observation")&&r.get("selectedPointers").is_none()&&doc["schema"].as_str().is_some_and(|schema|schema.starts_with("asterion.control.")){continue;}
         let upstream=r["originalIndependentWitnessSha256s"].as_array().into_iter().flatten().map(|p|p.as_str().filter(|p|hex(p)).map(str::to_owned).ok_or("E_SCOPE: original research upstream witness")).collect::<Result<BTreeSet<_>,_>>()?;
         if k=="reviewed-actual-source-experience"&&(r["actualPairedWorkerExecutionEvidenceRevalidated"]!=true||r["independentOutcomeEvidenceEstablished"]!=true||upstream.is_empty()){return Err("E_SCOPE: exact actual source execution experience required".into());}
-        let t=Table{source:id.into(),kind:k.into(),scope:scope.into(),sha:digest.into(),upstream,path:String::new(),rows:vec![],fields:BTreeMap::new(),digest:String::new()};
+        let acoustic_lineage=(k==super::source_acoustic_workflow_fields::KIND).then(||json!({"actualOriginalReviewedSourceSha256":r["actualOriginalReviewedSourceSha256"],"actualExactOriginalMeasurementFieldLineage":doc["actualExactOriginalMeasurementFieldLineage"]}));
+        let t=Table{source:id.into(),kind:k.into(),scope:scope.into(),sha:digest.into(),upstream,path:String::new(),rows:vec![],fields:BTreeMap::new(),digest:String::new(),acoustic_lineage};
         // The raw JSON is transient, so reserve its physical extent only
         // while walking this source and release that reservation afterward.
         budget.used=budget.used.saturating_add(raw_extent);
@@ -93,9 +95,15 @@ fn tables(q:&Value,c:&AtomicBool)->R<(Vec<Table>,Vec<Value>)>{
 struct Reading{values:BTreeMap<String,Value>,witness:BTreeMap<String,Vec<Value>>,episode:Option<String>,digest:String}
 #[derive(Clone,serde::Serialize)]
 struct View{descriptor:Value,rows:Vec<Reading>,fields:BTreeMap<String,String>,sources:BTreeSet<String>,join_key:Option<String>}
-fn table_ref(t:&Table)->Value{json!({"sourceId":t.source,"sourceKind":t.kind,"scopeDigest":t.scope,"sourceSha256":t.sha,"originalIndependentWitnessSha256s":t.upstream,"collectionPointer":t.path,"rowCount":t.rows.len(),"tableDigest":t.digest})}
-fn witness(t:&Table,row:usize,field:&str,v:&Value)->Value{json!({"sourceId":t.source,"sourceKind":t.kind,"sourceScopeDigest":t.scope,
-    "sourceSha256":t.sha,"originalIndependentWitnessSha256s":t.upstream,"originalPointer":format!("{}/{row}/{}",t.path,esc(field)),"observedValueSha256":sha(&v.to_string())})}
+fn projected_acoustic_lineage(t:&Table,ptr:&str)->Option<Value>{
+ let p=t.acoustic_lineage.as_ref()?;let map=p["actualExactOriginalMeasurementFieldLineage"].as_object()?;
+ let (owner,original)=map.iter().filter(|(k,_)|ptr==k.as_str()||ptr.strip_prefix(k.as_str()).is_some_and(|tail|tail.starts_with('/'))).max_by_key(|(k,_)|k.len())?;
+ let suffix=ptr.strip_prefix(owner.as_str())?;let base=original["actualOriginalSourcePointer"].as_str()?;
+ Some(json!({"actualOriginalReviewedSourceSha256":p["actualOriginalReviewedSourceSha256"],"actualOriginalMeasurementPointer":format!("{base}{suffix}"),"actualOriginalMeasurementFactReference":original["actualOriginalMeasurementFactReference"],"actualExactProjectedMeasurementRootPointer":owner,"actualSourceProjectionNotOriginalFullBytes":true}))
+}
+fn table_ref(t:&Table)->Value{let mut result=json!({"sourceId":t.source,"sourceKind":t.kind,"scopeDigest":t.scope,"sourceSha256":t.sha,"originalIndependentWitnessSha256s":t.upstream,"collectionPointer":t.path,"rowCount":t.rows.len(),"tableDigest":t.digest});if let Some(lineage)=projected_acoustic_lineage(t,&t.path){result["actualAcousticMeasurementOriginalLineage"]=lineage;}result}
+fn witness(t:&Table,row:usize,field:&str,v:&Value)->Value{let ptr=format!("{}/{row}/{}",t.path,esc(field));let mut result=json!({"sourceId":t.source,"sourceKind":t.kind,"sourceScopeDigest":t.scope,
+    "sourceSha256":t.sha,"originalIndependentWitnessSha256s":t.upstream,"originalPointer":ptr,"observedValueSha256":sha(&v.to_string())});if let Some(lineage)=projected_acoustic_lineage(t,&ptr){result["actualAcousticMeasurementOriginalLineage"]=lineage;}result}
 fn finish_reading(values:BTreeMap<String,Value>,witness:BTreeMap<String,Vec<Value>>,episode:Option<String>)->Reading{
     let digest=sha(&json!([values,witness,episode]).to_string());Reading{values,witness,episode,digest}
 }

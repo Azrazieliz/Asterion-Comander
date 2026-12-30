@@ -74,6 +74,7 @@ mod presence_reflection;
 mod native_skill;
 mod native_skill_observation;
 mod hybrid_workflow;
+mod source_acoustic_workflow_fields;
 mod goal_workflow_discovery;
 mod experience_kernel;
 mod experience_acquisition;

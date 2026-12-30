@@ -25,7 +25,7 @@ pub(super) fn after_retraction(s:&Interaction,removed:&BTreeSet<String>)->Option
 const PREPARATION:&str="ordinary-native-goal-search-preparation";
 pub(super) fn clear(s:&mut Interaction){if let Some(d)=s.discourse.as_object_mut(){d.remove(KEY);}super::objective_executive::retain_source_work(s,PREPARATION,None);source_process_transfer::clear(s);}
 pub(super) fn actual_original_observations(s:&Interaction)->R<(Value,Value)>{
- let (mut original,mut scopes)=s.evidence.goal_workflow_sources()?;
+ let memory=if s.meaning_memory_grant==0{8<<20}else{s.meaning_memory_grant};let (mut original,mut scopes)=s.evidence.goal_workflow_sources_with_memory(memory)?;
  // An earlier authorized connector read already admitted its exact payload
  // and scoped native observed facts. Reuse that original, not a generated
  // summary or a second external fetch.

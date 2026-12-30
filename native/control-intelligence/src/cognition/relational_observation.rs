@@ -29,6 +29,7 @@ pub(crate) fn structured_original_selected(row:&Value)->bool{
  match row["sourceKind"].as_str(){
   Some("reviewed-original-document")=>true,
   Some("reviewed-original-visual-observation"|"reviewed-repository-observation"|"reviewed-connector-observation")=>row["selectedPointers"].as_array().is_some_and(|p|!p.is_empty()),
+  Some(super::source_acoustic_workflow_fields::KIND)=>row["sourceJson"].as_str().and_then(|raw|serde_json::from_str::<Value>(raw).ok()).is_some_and(|doc|super::source_acoustic_workflow_fields::checked(row,&doc).is_some()),
   _=>false
  }
 }

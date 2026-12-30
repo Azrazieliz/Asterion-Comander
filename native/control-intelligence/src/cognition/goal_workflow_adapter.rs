@@ -113,6 +113,11 @@ pub(super) fn compile_reviewed_goal(q:&Value,draft:&Value,c:&AtomicBool)->R<Valu
                 return Err("E_SCOPE: selected original field scope narrowed".into());
             }
             let doc:Value=serde_json::from_str(raw).map_err(|_|"E_TYPE: original observed workflow document")?;
+            if source["sourceKind"]==super::source_acoustic_workflow_fields::KIND{
+                if super::source_acoustic_workflow_fields::checked(source,&doc).is_none()||proof["sourceKind"]!=source["sourceKind"]||proof["actualMeasurementSourceProjectionNotOriginalFullBytes"]!=true||
+                    !source["selectedPointers"].as_array().is_some_and(|rows|rows.iter().any(|p|p.as_str()==Some(ptr)))||
+                    proof["actualAcousticMeasurementOriginalLineage"]!=json!({"actualOriginalReviewedSourceSha256":source["actualOriginalReviewedSourceSha256"],"actualExactOriginalMeasurementFieldLineage":doc["actualExactOriginalMeasurementFieldLineage"][ptr]}){return Err("E_INTEGRITY: exact measured source field lineage or selected pointer changed".into());}
+            }
             if ptr.is_empty(){
                 let role=st(proof,"exactRootArrayRole")?;
                 let explicit=proof["actualExplicitlySelectedWholeOriginalRoot"]==true&&source["selectedPointers"].as_array().is_some_and(|v|v.iter().any(|p|p.as_str()==Some("")))&&(doc.is_array()||doc.is_object());

@@ -745,26 +745,54 @@ impl Evidence{
     pub(super) fn explanatory_prose_documents(&self)->Result<Value,String>{
         let mut rows=self.explanatory_documents()?;if let Some(array)=rows.as_array_mut(){array.retain(|d|d["originalText"].as_str().is_some_and(|text|!is_vector_document(text)));}Ok(rows)
     }
-    pub(super) fn goal_workflow_sources(&self)->Result<(Value,Value),String>{self.workflow_sources(false,512*1024)}
+    pub(super) fn goal_workflow_sources(&self)->Result<(Value,Value),String>{self.workflow_sources(false,512*1024,512*1024)}
+    /// Native goal/research planning can widen the exact current measured
+    /// acoustic inventory under its actual renewed physical memory grant.
+    /// This does not change the existing document/visual source allocation.
+    pub(super) fn goal_workflow_sources_with_memory(&self,memory:u64)->Result<(Value,Value),String>{self.workflow_sources(false,512*1024,memory/16)}
     /// A relational document consumer has no reason to serialize or parse
     /// perception graphs, code evidence, or renderer internals.
-    pub(super) fn structured_relational_workflow_sources(&self,memory:u64)->Result<(Value,Value),String>{self.workflow_sources(true,memory/4)}
-    fn workflow_sources(&self,documents_only:bool,max_source_bytes:u64)->Result<(Value,Value),String>{
+    pub(super) fn structured_relational_workflow_sources(&self,memory:u64)->Result<(Value,Value),String>{self.workflow_sources(true,memory/4,0)}
+    fn workflow_sources(&self,documents_only:bool,max_source_bytes:u64,acoustic_source_bytes:u64)->Result<(Value,Value),String>{
         let mut scopes=Vec::new();let mut observations=Vec::new();
-        let mut available=max_source_bytes;
+        let mut available=max_source_bytes;let mut acoustic_available=acoustic_source_bytes;
         for source in self.sources.iter(){
-            let kind=match source.kind.as_str(){
+            // Live source generation/tombstones fence both newly measured
+            // fields and the older visual workflow projection. A source
+            // retained in an in-flight packet cannot be consumed after its
+            // exact owner observation has been withdrawn.
+            if perceptual_proof_source(source)&&(!self.source_packet_generation_current()||self.source_packet_lease().zip(self.source_packet_generation()).is_some_and(|(lease,g)|!source_packet_cache::source_allowed(lease,g,&source.source_root))){continue;}
+            let acoustic=matches!(source.kind.as_str(),"local-voice-measurement"|"local-preview-temporal-measurement")&&(source.source_root.starts_with("reviewed-elysium-voice:")||source.source_root.starts_with("reviewed-elysium-acoustic:"));
+            let kind=if acoustic{crate::cognition::source_acoustic_workflow_fields::KIND}else{match source.kind.as_str(){
                 "document"|"retained-conditional-document"=>"reviewed-original-document",
                 "local-image-measurement"|"local-video-measurement"|"local-preview-temporal-measurement"=>"reviewed-original-visual-observation",
                 "code-source"=>"reviewed-repository-observation",
                 "typed-observation" if source.source_root.starts_with("reviewed-repository:")=>"reviewed-repository-observation",
                 _=>continue
-            };
+            }};
             if documents_only&&kind!="reviewed-original-document"{continue;}
             if source.source_sha256!=asterion_store::persistence::hash(source.text.as_bytes()){
                 return Err("E_EVIDENCE: current workflow source bytes changed".into());
             }
             let scope=digest("control.goal-workflow.current-reviewed-source",&json!([source.source_root,source.source_revision,source.source_sha256,kind]))?;
+            if acoustic{
+                if self.source_packet_lease().is_none(){continue;}let Ok(doc)=serde_json::from_str::<Value>(&source.text)else{continue;};
+                // Exact original capture fact and native revision receipt
+                // already passed source validation. Reopen their immutable
+                // original fact digests; only numeric measured fields leave
+                // this adapter, never the source's recognition candidate.
+                let Some(projected)=crate::cognition::source_acoustic_workflow_fields::project(&source.source_root,&doc)else{continue;};let roots=BTreeSet::from([source.source_root.clone()]);let mut facts=BTreeMap::new();let mut fact_cache=BTreeMap::<String,Value>::new();let mut valid=true;
+                for pointer in projected.fields.keys(){
+                    let prefix=pointer.starts_with("/actualNativeSpeechRecognitionCandidateReceipt/");let untranscribed=source.source_root.starts_with("reviewed-elysium-acoustic:");
+                    let Some(f)=source.facts.iter().find(|f|!f.atom.negative&&f.sources.as_slice()==[source.source_root.as_str()]&&f.atom.arguments.first().and_then(Value::as_str)==Some(source.source_root.as_str())&&f.atom.arguments.get(1).is_some_and(|v|if prefix{f.epistemic==Epistemic::Hypothesis&&f.atom.predicate=="preview_reviewed_native_speech_candidate_receipt"&&v==&doc["actualNativeSpeechRecognitionCandidateReceipt"]}else if untranscribed{f.epistemic==Epistemic::Observed&&v==&doc}else{f.epistemic==Epistemic::Observed&&f.atom.predicate=="preview_reviewed_foreground_pcm_capture_receipt"&&v["actualForegroundPcmCaptureReceipt"]==doc["actualForegroundPcmCaptureReceipt"]}))else{valid=false;break;};
+                    let fact=if let Some(row)=fact_cache.get(&f.id){row.clone()}else{let proof=self.original_visual_fact_proofs(&f.id,&roots,None);let [(root,pin)]=proof.as_slice()else{valid=false;break;};if root!=&source.source_root{valid=false;break;}let row=json!({"sourceRoot":root,"sourceFactId":f.id,"sourceFactDigest":pin,"actualOriginalSourceFactEpistemic":f.epistemic});fact_cache.insert(f.id.clone(),row.clone());row};
+                    facts.insert(pointer.clone(),fact);
+                }
+                if !valid{continue;}let Some(observation)=crate::cognition::source_acoustic_workflow_fields::observation(&source.source_root,&source.source_sha256,&doc,&projected,&facts)else{continue;};
+                let extent=observation["sourceJson"].as_str().map_or(0,str::len)as u64;let deferred=extent>acoustic_available;scopes.push(json!({"sourceId":source.source_root,"sourceKind":kind,"scopeDigest":observation["sourceScopeDigest"],"name":"reviewed foreground acoustic measurements","description":"Actual accepted PCM frame, signal energy and spectral/time measurements only; no transcript or speech identity.","ownerSelected":true,"externalEffectsAuthorized":false,"actualOriginalCaptureOpenedElapsedMs":doc["actualForegroundPcmCaptureReceipt"]["actualCaptureOpenedElapsedMs"],"actualOriginalCaptureClosedElapsedMs":doc["actualForegroundPcmCaptureReceipt"]["actualCaptureClosedElapsedMs"],"structuredSourceDeferred":deferred,"sourceBytes":extent}));
+                if !deferred{acoustic_available=acoustic_available.saturating_sub(extent);observations.push(observation);}
+                continue;
+            }
             let label=source.label.as_deref().unwrap_or(&source.source_root);
             let mut scope_row=json!({"sourceId":source.source_root,"sourceKind":kind,"scopeDigest":scope,
                 "name":label,"description":"Currently admitted original source; an unavailable structured field must be observed separately.",
