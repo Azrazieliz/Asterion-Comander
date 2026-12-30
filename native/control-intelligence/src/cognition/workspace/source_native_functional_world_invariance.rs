@@ -38,7 +38,7 @@ fn observation(rows:&BTreeMap<String,Vec<&Observation>>)->Option<Observation>{
  let support=rows.iter().map(|(world,r)|{
   let mut witnesses=r.iter().map(|o|(o.id.clone(),fingerprint(&o.authority),fingerprint(&o.refs))).collect::<Vec<_>>();witnesses.sort();witnesses.dedup();(world.clone(),witnesses)
  }).collect::<BTreeMap<_,_>>();
- let authority=json!({"actualInvariantDirectObservationInEveryAdmittedOriginalSourceWorld":true,"actualOriginalWorldSpecificObservationWitnesses":support,"actualCanonicalSourceAtom":first.atom,"actualOriginalSourceFactReferences":refs,"actualCommonObservationDoesNotMergePhysicalIdentity":true});
+ let mut authority=json!({"actualInvariantDirectObservationInEveryAdmittedOriginalSourceWorld":true,"actualOriginalWorldSpecificObservationWitnesses":support,"actualCanonicalSourceAtom":first.atom,"actualOriginalSourceFactReferences":refs,"actualCommonObservationDoesNotMergePhysicalIdentity":true});if let Some(sample)=numeric::invariant_sample(rows){authority["actualInvariantOriginalGuardedNumericSample"]=json!(sample);}
  Some(Observation{id:format!("source-world-invariant:{}",fingerprint(&(&first.atom,first.measured,&refs,&authority))),atom:first.atom.clone(),refs,measured:first.measured,authority})
 }
 fn qualifies_inventory(receipt:&Receipt)->bool{
