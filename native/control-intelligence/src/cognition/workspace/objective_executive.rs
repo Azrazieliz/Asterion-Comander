@@ -107,9 +107,7 @@ impl Executive{
             let constraint=negative||row["parentRelation"]=="advcl"&&selected;
             let required=constraint||primary&&selected;
             let kind=if constraint{"constraint"}else if primary&&selected{"requested-outcome"}else{"context-or-dependent-meaning"};
-            let mut meaning=row.clone();
-            if force["actualOriginalControlledOwnerOutcome"].is_object(){meaning["actualOriginalControlledOwnerOutcome"]=force["actualOriginalControlledOwnerOutcome"].clone();}
-            next.push(obligation(&self.original_source,&self.original_text,span,kind,required,meaning)?);
+            next.push(obligation(&self.original_source,&self.original_text,span,kind,required,row.clone())?);
         }
         let segments=contract["actualOriginalRequestSentenceSegments"].as_array().cloned().unwrap_or_default();
         // An explicit original question cannot disappear merely because
@@ -178,8 +176,11 @@ impl Executive{
                 frame["hasIndependentSubject"]!=true||frame["localOperatorWitnesses"].as_array().is_some_and(|a|!a.is_empty())||
                 clause_index.get(&parent).is_some_and(|v|v["localOperatorWitnesses"].as_array().is_some_and(|a|!a.is_empty()))||
                 edge["originalOperatorMarkers"].as_array().is_some_and(|markers|markers.iter().any(|m|m["candidateOperatorMeanings"].as_array().is_some_and(|a|a.iter().any(|v|v!="coordination-scope-unresolved"))));
+            let controlled=demands["actualOriginalAddressedVolitionalOutcomeCandidates"].as_array().into_iter().flatten().find(|r|
+                r["actualOriginalOwnerVolitionalClauseTokenId"].as_u64()==Some(parent)&&r["actualOriginalAddressedOutcomeClauseTokenId"].as_u64()==Some(child)&&
+                r["actualDirectFirstPersonVolitionalOutcomeCandidate"]==true&&r["externalEffectsAuthorized"]==false);
             let exact=json!({"originalObjectiveSha256":self.original_text_sha256,"originalStructureGraphDigest":graph_pin,"originalStructureRevision":graph["sourceStructureRevision"],
-                "parentScope":ps,"childScope":cs,"parentPredicateSpan":p_pred,"childPredicateSpan":c_pred,"actualStructuralAttachment":relation,
+                "actualOriginalControlledOwnerOutcome":controlled,"parentScope":ps,"childScope":cs,"parentPredicateSpan":p_pred,"childPredicateSpan":c_pred,"actualStructuralAttachment":relation,
                 "actualAttachedOperatorWitnesses":edge["originalOperatorMarkers"],"actualChildLocalOperatorWitnesses":frame["localOperatorWitnesses"],
                 "actualAcquiredCompositionalScopeAlternatives":edge["actualCompositionalRelationScopeAlternatives"],
                 "actualPossibleImplicitControllerSourceRoles":frame["possibleImplicitControllerSourceRoles"],"actualDependencyMayChangeWholeObjective":hard_attached,
@@ -270,9 +271,7 @@ pub(super) fn reconcile_analyzed_contract(s:&mut Interaction,contract:&Value)->R
                 old.required=false;old.kind="context-or-dependent-meaning".into();
             }
         }
-        let mut meaning=row.clone();
-        if force["actualOriginalControlledOwnerOutcome"].is_object(){meaning["actualOriginalControlledOwnerOutcome"]=force["actualOriginalControlledOwnerOutcome"].clone();}
-        let item=obligation(&e.original_source,&e.original_text,span,kind,true,meaning)?;
+        let item=obligation(&e.original_source,&e.original_text,span,kind,true,row.clone())?;
         added.push(item.id.clone());e.obligations.push(item);
     }
     let before=e.obligations.len();
@@ -1585,7 +1584,7 @@ pub(super) fn unresolved_meaning_profiles(s:&Interaction)->Vec<Value>{
     let mut operators=o.meaning["attachedModifierHypotheses"].as_array().into_iter().flatten().map(|m|json!([m["negativePolaritySignal"],m["quantitySignal"],m["scopeOrAttachmentSignal"],m["token"]["dependentRole"],m["token"]["observedStructuralTag"]])).collect::<Vec<_>>();operators.sort_by_key(Value::to_string);
     let mut dependencies=e.meaning_dependencies.iter().filter(|r|bounds(&e.original_text,&r["parentScope"]).is_some_and(|[a,b]|a<=o.original_span[0]&&o.original_span[1]<=b)||bounds(&e.original_text,&r["childScope"]).is_some_and(|[a,b]|a<=o.original_span[0]&&o.original_span[1]<=b)).map(|r|json!([r["actualStructuralAttachment"],r["actualDependencyMayChangeWholeObjective"]])).collect::<Vec<_>>();dependencies.sort_by_key(Value::to_string);dependencies.dedup();
     let mut demands=e.pragmatic_demands.iter().filter(|d|bounds(&e.original_text,&d["originalRequestedScope"]).is_some_and(|[a,b]|a<=o.original_span[0]&&o.original_span[1]<=b||o.original_span[0]<=a&&b<=o.original_span[1])).map(|d|json!([d["actualOriginalDemandSemanticAlternatives"],d["actualContextualReadOnlyDemandMayNeedPriorObjective"],d["actualOriginalDemandRole"]])).collect::<Vec<_>>();demands.sort_by_key(Value::to_string);demands.dedup();
-    let abstract_meaning=json!({"requirementKind":o.kind,"originalArgumentRoleTopology":roles,"originalOperatorTopology":operators,"originalParentRelation":o.meaning["parentRelation"],"negativeDirective":o.meaning["negativeDirectiveSignal"],"directiveMorphology":o.meaning["directiveMorphology"],"actualSourceAddressedVolitionalOutcome":o.meaning["actualOriginalControlledOwnerOutcome"].is_object(),"attachedMeaningDependencies":dependencies,"actualOriginalPragmaticDemandAlternatives":demands});
+    let abstract_meaning=json!({"requirementKind":o.kind,"originalArgumentRoleTopology":roles,"originalOperatorTopology":operators,"originalParentRelation":o.meaning["parentRelation"],"negativeDirective":o.meaning["negativeDirectiveSignal"],"directiveMorphology":o.meaning["directiveMorphology"],"actualSourceAddressedVolitionalOutcome":e.meaning_dependencies.iter().any(|r|r["actualOriginalControlledOwnerOutcome"].is_object()&&r["childPredicateSpan"]==o.meaning["predicateSpan"]),"attachedMeaningDependencies":dependencies,"actualOriginalPragmaticDemandAlternatives":demands});
     let profile=digest("control.actual-objective-abstract-meaning-profile",&abstract_meaning).ok()?;
     // Repeated identical material within the same source/context cannot
     // manufacture fresh independent mechanism-success feedback.
