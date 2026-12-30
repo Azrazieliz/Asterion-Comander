@@ -21,7 +21,7 @@ pub(super) fn collect(host:&super::super::application_computation_project::HostP
  Ok((found,unresolved))}
 fn field_map(shape:&Value)->Result<&serde_json::Map<String,Value>,String>{shape["fields"].as_object().ok_or("E_INTEGRITY: original operation record field inventory".into())}
 fn implies(a:&Value,z:&Value)->bool{control_source_compiler::value_projection::implies(a,z).unwrap_or(false)}
-fn meet(a:&Value,z:&Value)->Option<Value>{if implies(a,z){Some(a.clone())}else if implies(z,a){Some(z.clone())}else{super::super::super::repository_cross_source_abstraction::shape_intersection(a,z,0)}}
+fn meet(a:&Value,z:&Value)->Option<Value>{if implies(a,z){Some(a.clone())}else if implies(z,a){Some(z.clone())}else{crate::cognition::engineering::repository_system_invention::source_shape_intersection(a,z,0)}}
 /// Every exact contract-produced role has one actual source producer. A
 /// requested public input is not silently replaced by a producer. Ordinary
 /// inferred semantic roles may be revised when the stronger exact contract

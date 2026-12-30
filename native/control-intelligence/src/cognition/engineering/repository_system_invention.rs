@@ -207,6 +207,8 @@ pub(super) fn integrate_compiled_lifecycle_package(files:&mut Vec<Value>,graph:V
 #[path="graph_label_algorithm_synthesis.rs"] mod graph_label_algorithm_synthesis;
 #[path="repository_shared_synthesis_kernel.rs"] mod repository_shared_synthesis_kernel;
 #[path="repository_cross_source_abstraction.rs"] mod repository_cross_source_abstraction;
+/// Reuse original shared source shape algebra without exposing the donor mechanism.
+pub(super) fn source_shape_intersection(a:&Value,b:&Value,depth:usize)->Option<Value>{repository_cross_source_abstraction::shape_intersection(a,b,depth)}
 #[path="repository_experience_mechanisms.rs"] mod repository_experience_mechanisms;
 #[path="repository_observed_port_guard.rs"] pub(super) mod repository_observed_port_guard;
 #[path="repository_portable_qualification.rs"] mod repository_portable_qualification;

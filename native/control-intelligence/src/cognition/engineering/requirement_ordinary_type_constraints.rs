@@ -32,7 +32,7 @@ pub(super) fn refine(types:&[(Value,Value)])->Option<Value>{
   if ty["kind"]=="any"{continue;}if current["kind"]=="any"{current=ty.clone();continue;}
   if control_source_compiler::value_projection::implies(&current,ty).unwrap_or(false){continue;}
   if control_source_compiler::value_projection::implies(ty,&current).unwrap_or(false){current=ty.clone();continue;}
-  current=super::super::super::repository_cross_source_abstraction::shape_intersection(&current,ty,0)?;
+  current=crate::cognition::engineering::repository_system_invention::source_shape_intersection(&current,ty,0)?;
  }Some(current)
 }
 /// Explicit, ordinary named input values need not be provided as formal

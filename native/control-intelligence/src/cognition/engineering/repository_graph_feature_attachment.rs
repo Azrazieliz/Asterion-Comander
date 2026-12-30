@@ -54,7 +54,7 @@ fn imports(u:&Unit,module:&str,symbol:&str)->BTreeSet<String>{let mut names=BTre
  else if k(r)=="Import"{for a in rows(r,"names"){if a["name"]==module{if let Some(n)=a["asname"].as_str().or_else(||a["name"].as_str()){names.insert(format!("{n}.{symbol}"));}}}}}names}
 fn ambiguous_import_binding(u:&Unit,aliases:&BTreeSet<String>,module:&str,symbol:&str)->bool{
  for name in aliases{let root=name.split('.').next().unwrap_or(name);for row in rows(&u.ast,"body"){if !matches!(k(row),"Import"|"ImportFrom"){continue;}for a in rows(row,"names"){let imported=a["name"].as_str().unwrap_or("");let lexical=a["asname"].as_str().unwrap_or_else(||imported.split('.').next().unwrap_or(imported));if imported=="*"{return true;}if lexical!=root{continue;}
-  let target=if k(row)=="ImportFrom"{module_import(u,row).is_some_and(|m|m==module)&&imported==symbol&&name==root}else{imported==module&&name==format!("{}.{symbol}",a["asname"].as_str().unwrap_or(imported))};
+  let target=if k(row)=="ImportFrom"{module_import(u,row).is_some_and(|m|m==module)&&imported==symbol&&name==root}else{imported==module&&*name==format!("{}.{symbol}",a["asname"].as_str().unwrap_or(imported))};
   // Separate unaliased submodule imports share the package root and do
   // not replace its identity, but an explicitly bound unrelated object does.
   let shared_package=k(row)=="Import"&&a["asname"].is_null()&&name.starts_with(&format!("{root}."))&&imported.starts_with(&format!("{root}."));

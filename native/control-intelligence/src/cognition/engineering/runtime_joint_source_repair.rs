@@ -226,7 +226,7 @@ pub(super) fn frontier(current:&BTreeMap<String,String>,candidates:&BTreeMap<Str
     let evidence=json!({"actualOriginalMechanismCandidateDigest":id,"actualOriginalMechanismEvidenceDigest":evidence_pin,
         "actualOriginalMechanismSchema":candidate["schema"],"actualOriginalCandidateSourceManifest":candidate["candidateSourceManifest"],"actualEquivalentOriginalSourceMechanismEvidence":candidate["actualEquivalentOriginalSourceMechanismEvidence"],
         "actualOriginalMechanismTransactionDigests":tx.iter().map(|r|json!({"path":r["path"],"beforeSha256":r["beforeSha256"],"afterSha256":r["afterSha256"]})).collect::<Vec<_>>(),
-        "actualOriginalMechanismExactSourceEdits":rows(&hunks),"actualOriginalMechanismSourceCausalConsequences":super::causal_review::consequences(&rows(&hunks),diagnosis),"actualOriginalWorkerDiagnosticSourceFrame":candidate["actualOriginalRuntimeSourceFrame"],
+        "actualOriginalMechanismExactSourceEdits":rows(&hunks),"actualOriginalMechanismSourceCausalConsequences":super::causal_review::consequences(&Value::Array(rows(&hunks)),diagnosis),"actualOriginalWorkerDiagnosticSourceFrame":candidate["actualOriginalRuntimeSourceFrame"],
         "actualOriginalOwnedSourceArchitectureMechanism":candidate["actualOriginalSourceArchitectureMechanism"],"actualOriginalCandidateFullEvidenceRetainedInSourceDiagnosis":true,
         "actualIndependentOriginalBehaviorEstablished":false});
     groups.push(Group{hunks,id,evidence,evidence_pin,exclusive:cause_keys(candidate)?,failed,passing,interpreter});

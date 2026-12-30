@@ -181,7 +181,7 @@ fn scoped_eval(e:&Value,input:&Value,row:Option<&Value>,depth:usize,ctx:&mut Eva
  }
  let bindings=e["bindings"].as_array()?;if bindings.is_empty(){return None;}let kind=e["operator"].as_str()?;let mut acc=Acc{count:0,value:if kind=="all"{json!(true)}else if kind=="any"{json!(false)}else{json!(0)},selected:None,items:vec![]};
  visit(e,bindings,0,input,row,depth,ctx,&mut acc)?;
- Some(match kind{"count"=>json!(acc.count),"any"|"all"|"sum"=>acc.value,"select"=>json!(acc.items),"min"|"max"=>acc.selected?,"mean"if acc.count>0=>numeric_eval("divide",&acc.value,&json!(acc.count))?,_=>return None})
+ Some(match kind{"count"=>json!(acc.count),"any"|"all"|"sum"=>acc.value,"select"=>json!(acc.items),"min"|"max"=>acc.selected?,"mean" if acc.count>0=>numeric_eval("divide",&acc.value,&json!(acc.count))?,_=>return None})
 }
 // Independently interpret the original state recurrence in source order.
 // A history carries each actual transition value, including initial only

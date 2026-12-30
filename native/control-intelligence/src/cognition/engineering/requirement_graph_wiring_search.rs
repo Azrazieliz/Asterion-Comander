@@ -55,7 +55,7 @@ pub(super) fn discover(nodes:&[Node],selected:&Selection,relations:&BTreeSet<(u6
  if cycle(&fixed){return Ok((vec![],json!({"actualJointWiringAlternatives":0,"actualAmbiguousWiringSlots":inventory,"actualFixedSourceDependencyCycle":true,"actualJointWiringSearchComplete":true})));}
  // Compact indices rather than cloned code in the frontier. Each expanded
  // row adds one whole binding and prunes a proven dependency cycle early.
- let mut frontier=vec![(vec![],fixed)];let mut candidates=vec![];let mut considered=0u64;let mut pruned=0u64;let mut retained_bytes=0u64;let mut complete=true;let mut pending_reason=None;
+ let mut frontier=vec![(Vec::<usize>::new(),fixed)];let mut candidates=vec![];let mut considered=0u64;let mut pruned=0u64;let mut retained_bytes=0u64;let mut complete=true;let mut pending_reason=None;
  while let Some((choices,edges))=frontier.pop(){
   if c.load(Ordering::Acquire){return Err("E_CANCELLED: source graph joint wiring search".into());}
   if b.remaining_steps()==0||b.remaining_primitive()==0{frontier.push((choices,edges));complete=false;pending_reason=Some("native wiring work grant exhausted");break;}

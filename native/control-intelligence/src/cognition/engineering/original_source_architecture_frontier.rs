@@ -23,7 +23,7 @@ fn source_field<'a>(ports:&[&'a Port],i:usize,key:&str)->Option<&'a Value>{
 fn type_relation(source:&Value,target:&Value,strict:bool)->bool{source==target||!strict&&control_source_compiler::value_projection::implies(source,target).unwrap_or(false)}
 fn narrowed(a:&Value,z:&Value,strict:bool)->Option<Value>{
  if type_relation(a,z,strict){return Some(a.clone());}if type_relation(z,a,strict){return Some(z.clone());}
- if strict{return None;}super::super::repository_cross_source_abstraction::shape_intersection(a,z,0)
+ if strict{return None;}crate::cognition::engineering::repository_system_invention::source_shape_intersection(a,z,0)
 }
 fn spec<'a>(need:&'a Need,ports:&'a[&'a Port])->Option<(&'a str,Option<&'a Value>,bool)>{
  match need{Need::Output(name)=>Some((name,None,true)),Need::Argument(i,name)=>Some((name,Some(source_fields(ports.get(*i)?)?.get(name)?),false))}

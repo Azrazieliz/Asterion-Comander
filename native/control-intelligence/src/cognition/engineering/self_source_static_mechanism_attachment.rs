@@ -94,7 +94,7 @@ impl<'a,'ast> Visit<'ast> for Effects<'a>{
  fn visit_stmt_macro(&mut self,row:&'ast syn::StmtMacro){self.unknown.insert(format!("unexpanded-source-statement-macro:{}",row.mac.path.to_token_stream()));}
  fn visit_item(&mut self,_:&'ast Item){self.unknown.insert("nested-source-item-semantics".into());}
 }
-fn placeholder(function:&syn::ItemFn)->bool{let [stmt]=function.block.stmts.as_slice()else{return false;};let mac=match stmt{syn::Stmt::Macro(m)=>&m.mac,syn::Stmt::Expr(Expr::Macro(m),_)=>&m.mac,_=>return false;};matches!(mac.path.segments.iter().map(|s|s.ident.to_string()).collect::<Vec<_>>().join("::").as_str(),"std::todo"|"core::todo"|"std::unimplemented"|"core::unimplemented")&&mac.path.leading_colon.is_some()}
+fn placeholder(function:&syn::ItemFn)->bool{let [stmt]=function.block.stmts.as_slice()else{return false;};let mac=match stmt{syn::Stmt::Macro(m)=>&m.mac,syn::Stmt::Expr(Expr::Macro(m),_)=>&m.mac,_=>return false,};matches!(mac.path.segments.iter().map(|s|s.ident.to_string()).collect::<Vec<_>>().join("::").as_str(),"std::todo"|"core::todo"|"std::unimplemented"|"core::unimplemented")&&mac.path.leading_colon.is_some()}
 fn function_in<'a>(tree:&'a syn::File,symbol:&str)->Option<&'a syn::ItemFn>{let mut options=tree.items.iter().filter_map(|i|if let Item::Fn(f)=i{(f.sig.ident.to_string()==symbol).then_some(f)}else{None});let first=options.next()?;options.next().is_none().then_some(first)}
 fn effect_closure(snapshot:&Value,path:&str,symbol:&str,b:&mut Budget,c:&AtomicBool)->R<Value>{
  let mut agenda=vec![(path.to_owned(),symbol.to_owned())];let mut seen=BTreeSet::new();let mut proofs=vec![];let mut unresolved=vec![];

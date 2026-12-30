@@ -4,7 +4,7 @@
 //! a candidate. Unsupported semantics stay unresolved. The original source
 //! rules alone author replacement behavior; countermodels justify which
 //! existing source bodies are candidates for correction.
-use super::super::super::{digest,source_port_inventory,source_projection,repository_semantic_search,whole_project_goal,transfer_learning::Budget};
+use super::super::super::{digest,nonempty,source_port_inventory,source_projection,repository_semantic_search,whole_project_goal,transfer_learning::Budget};
 use serde_json::{json,Value};
 use std::{collections::{BTreeMap,BTreeSet},sync::atomic::{AtomicBool,Ordering}};
 
