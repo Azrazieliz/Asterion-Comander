@@ -1241,6 +1241,8 @@ public final class ControlCognitiveTasks implements AutoCloseable {
             .put("actualIndependentlyQualifiedStructuralRoles",ControlSequenceRoleCompetition.protectedRoles(result.optJSONObject("selectionAssessment"),result.optJSONObject("heldoutAssessment"),pin));
         JSONObject observed=ControlSequenceWork.reviewedObservedContextQualification(result.optJSONObject("selectionAssessment"),result.optJSONObject("heldoutAssessment"),pin);
         if(observed!=null)descriptor.put("actualIndependentlyQualifiedObservedContextLanguages",observed.getJSONArray("actualQualifiedOriginalLanguages")).put("actualIndependentlyQualifiedOriginalPrecedingContextLanguages",observed.getJSONArray("actualQualifiedOriginalPrecedingContextLanguages"));
+        java.util.Set<String> originalContextKinds=ControlSequenceWork.protectedOriginalContextKinds(result.optJSONObject("selectionAssessment"),result.optJSONObject("heldoutAssessment"),pin);
+        if(!originalContextKinds.isEmpty())descriptor.put("actualIndependentlyQualifiedOriginalContextKinds",new JSONArray(originalContextKinds));
         if(includePacked)descriptor.put("checkpointPacked",packed);
         return descriptor;
     }

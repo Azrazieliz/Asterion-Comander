@@ -68,6 +68,10 @@ pub(super) fn observe(s:&mut Interaction)->Result<(),String>{
 /// Historical reviewed passages are only read-only lexical evidence; their
 /// correction never becomes a current world fact through this lookup.
 pub(super) fn applicable_role_corrections(s:&Interaction)->Vec<Value>{collect_applicable_role_corrections(&rows(s))}
+/// Exact ordinary owner corrections for pragmatic relevance acquisition.
+/// Reopen existing same-project sealed source records; do not make a new
+/// factual assertion, lexical equivalence or durable learning permission.
+pub(super) fn pragmatic_revision_records(s:&Interaction)->Vec<Value>{rows(s).into_iter().filter(|r|r["reviewedHistoricalCorrectionReplay"].is_null()&&r["actualHistoricalScopedCorrectionAttribution"].is_null()&&r["externalEffectsAuthorized"]==false&&r["revisionSource"].as_str().is_some_and(registered_utterance)).collect()}
 /// A confirmed original local role correction is evidence about that
 /// exact source meaning, not universal lexical equivalence. Expose only
 /// active complete same-project owner-confirmed correspondence, retaining

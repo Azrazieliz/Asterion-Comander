@@ -10,6 +10,7 @@ pub(super) struct LinkIndex{
  prior_rows:BTreeMap<String,Vec<Value>>,
  demand:BTreeSet<(String,usize)>,
  pub(super) incomplete:bool,
+ current:Vec<Atom>,current_roles:Vec<Value>,revisions:super::revision_relation_index::RevisionRelations,
 }
 fn current_source_proof(s:&Interaction,atom:&Atom)->Option<Value>{
  if !s.knowledge.query_complete(std::slice::from_ref(atom)){return None;}
@@ -23,7 +24,7 @@ fn exact_role<'a>(rows:&'a [Value],entity:&str,slot:usize)->Vec<&'a Value>{
 }
 impl LinkIndex{
  pub(super) fn acquire(s:&Interaction,current:&[Atom],grant:&Value,budget:&mut u64,c:&AtomicBool)->Result<Self,String>{
-  let mut out=Self::default();let roles=super::super::referent_context::source_occurrences::current_role_occurrences(s);
+  let mut out=Self::default();let roles=super::super::referent_context::source_occurrences::current_role_occurrences(s);out.current=current.to_vec();out.current_roles=roles.clone();let turns=conversation_graph::entries(s);
   for atom in current{out.incorporate(atom.clone(),atom.clone(),Value::Null);for (slot,name) in super::super::referent_context::entity_mentions(atom){let actual=exact_role(&roles,name,slot).into_iter().cloned().collect::<Vec<_>>();if !actual.is_empty(){out.named_current.entry(name.into()).or_default().push((atom.clone(),slot,actual));}}}
   let count=current.len().max(1)as u64;
   let memory=grant["memoryBytes"].as_u64().unwrap_or(64<<20);let mut consumed=0u64;
@@ -52,6 +53,13 @@ impl LinkIndex{
     let extent=crate::cognition::workspace::serialized_extent(&witness)?.saturating_mul(8);if consumed.saturating_add(extent)>memory/8{out.incomplete=true;continue;}consumed=consumed.saturating_add(extent);out.incorporate(atom.clone(),target,witness);
    }
   }
+  // Actual owner revisions supply source-disjoint structural pragmatic
+  // relevance proposals. They are a distinct, demand-driven context
+  // inventory, never semantic equivalence or source proof authority.
+  if !s.discourse["sourceKnowledgeRevisionDiscourse"].as_array().is_none_or(Vec::is_empty){
+   let allowance=*budget/3;let mut local=allowance;out.revisions=super::revision_relation_index::RevisionRelations::acquire(s,current,&turns,grant,&mut local,c)?;
+   *budget=budget.saturating_sub(allowance.saturating_sub(local));out.incomplete|=out.revisions.incomplete;
+  }
   // Compute an actual forward/backward dependency envelope. A prior
   // premise can concern a different relation from the utterance while
   // participating in a derivation reached from this exact current fact.
@@ -67,7 +75,7 @@ impl LinkIndex{
   out.demand.extend(reached);
   // Only actual sealed original source turns supply role-localization
   // witnesses. Resource exhaustion is a partial context, not absent context.
-  for row in conversation_graph::entries(s){if c.load(Ordering::Acquire)||*budget==0{out.incomplete=true;break;}*budget-=1;let Some(source)=row["originalSource"].as_str().filter(|v|*v!=s.source&&super::super::turn_synthesis::live_expression_source(s,v))else{continue;};
+  for row in turns{if c.load(Ordering::Acquire)||*budget==0{out.incomplete=true;break;}*budget-=1;let Some(source)=row["originalSource"].as_str().filter(|v|*v!=s.source&&super::super::turn_synthesis::live_expression_source(s,v))else{continue;};
    if row["actualOriginalProjectIdentity"]!=json!(super::super::super::meaning_context::project_identity(s)){continue;}
    let Some(text)=row["originalText"].as_str().filter(|v|row["actualOriginalTextSha256"]==asterion_store::persistence::hash(v.as_bytes()))else{continue;};let Some(origin)=row["originalUtteranceByteSpan"][0].as_u64()else{continue;};
    let mut roles=vec![];for r in row["actualOriginalSourceRoleOccurrences"].as_array().into_iter().flatten(){if *budget==0||c.load(Ordering::Acquire){out.incomplete=true;break;}*budget-=1;let Some((a,b))=r["originalSourceSpan"][0].as_u64().zip(r["originalSourceSpan"][1].as_u64())else{continue;};let Some((x,y))=a.checked_sub(origin).zip(b.checked_sub(origin))else{continue;};if text.get(x as usize..y as usize)!=r["actualOriginalRoleText"].as_str(){continue;}roles.push(r.clone());}
@@ -78,7 +86,7 @@ impl LinkIndex{
  }
  fn incorporate(&mut self,original:Atom,target:Atom,witness:Value){let signature=sig(&target);self.demand.insert(signature.clone());self.variants.entry(signature).or_default().push((original,target,witness));}
  pub(super) fn relevant(&self,a:&Atom)->bool{
-  self.demand.contains(&sig(a))||super::super::referent_context::entity_mentions(a).iter().any(|(_,entity)|self.named_current.contains_key(*entity))
+  self.demand.contains(&sig(a))||super::super::referent_context::entity_mentions(a).iter().any(|(_,entity)|self.named_current.contains_key(*entity))||self.revisions.relevant(a,&self.current)
  }
  pub(super) fn relation(&self,old:&Atom,prior:&Value,budget:&mut u64,c:&AtomicBool)->Vec<Value>{
   let mut result=vec![];let key=sig(old);
@@ -94,6 +102,7 @@ impl LinkIndex{
   }
   let source=prior["actualOriginalSource"].as_str().unwrap_or("");let span=&prior["actualOriginalSourceSpan"];let Some((start,end))=span[0].as_u64().zip(span[1].as_u64())else{return result;};
   for row in self.prior_rows.get(source).into_iter().flatten(){if *budget==0||c.load(Ordering::Acquire){return result;}*budget-=1;let Some(roles)=row["actualOriginalRoleOccurrences"].as_array()else{continue;};
+   result.extend(self.revisions.relations(old,roles,[start,end],&self.current,&self.current_roles,budget,c));
    for (old_slot,name) in super::super::referent_context::entity_mentions(old){
     let earlier=exact_role(roles,name,old_slot).into_iter().filter(|v|v["originalSourceSpan"][0].as_u64().is_some_and(|v|v>=start)&&v["originalSourceSpan"][1].as_u64().is_some_and(|v|v<=end)).collect::<Vec<_>>();if earlier.is_empty(){continue;}
     for(original,current_slot,actual)in self.named_current.get(name).into_iter().flatten(){
