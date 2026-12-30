@@ -12,7 +12,7 @@ struct Target{atom:Atom,roots:BTreeSet<String>,primary:bool}
 #[derive(Clone,Default)]
 struct Cost{known:BTreeMap<String,u64>,missing:BTreeMap<String,u32>,unknown:u32,unqualified:u32}
 #[derive(Clone)]
-struct Route{base:Vec<Atom>,world:Vec<Atom>,path:BTreeSet<(String,usize)>,steps:Vec<planning::PlanStep>,cost:Cost,cost_proofs:Vec<Value>,milestone:usize}
+struct Route{base:Vec<Atom>,world:Vec<Atom>,path:BTreeSet<(String,Vec<usize>)>,steps:Vec<planning::PlanStep>,cost:Cost,cost_proofs:Vec<Value>,milestone:usize,milestone_progress:Vec<usize>}
 struct Limits<'a>{left:u64,cancel:&'a AtomicBool,omitted:u64}
 impl Limits<'_>{fn spend(&mut self)->bool{if self.left==0||self.cancel.load(Ordering::Acquire){self.omitted+=1;false}else{self.left-=1;true}}}
 fn canon(mut a:Vec<Atom>)->Vec<Atom>{a.sort_by_key(Atom::key);a.dedup();a}
@@ -20,7 +20,8 @@ fn state_key(a:&[Atom])->Result<String,String>{digest("control.plan.world",&json
 fn root_set(v:&Value)->BTreeSet<String>{v.as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_owned).collect()}
 fn grounded(v:&Value)->Option<Atom>{decode::<Atom>(v,"deliberation source target").ok().filter(|a|a.validate(true).is_ok())}
 fn satisfied(world:&[Atom],a:&Atom)->bool{world.contains(a)&&!world.contains(&a.opposite())}
-fn advance(world:&[Atom],milestones:&[Vec<Atom>],mut at:usize)->usize{while at<milestones.len()&&milestones[at].iter().all(|a|satisfied(world,a)){at+=1;}at}
+fn advance(world:&[Atom],chains:&[Vec<Vec<Atom>>],prior:&[usize])->Vec<usize>{chains.iter().enumerate().map(|(i,stages)|{let mut at=prior.get(i).copied().unwrap_or(0);while at<stages.len()&&stages[at].iter().all(|a|satisfied(world,a)){at+=1;}at}).collect()}
+fn total_milestones(chains:&[Vec<Vec<Atom>>])->usize{chains.iter().map(Vec::len).sum()}
 fn achieved(world:&[Atom],t:&[Target])->BTreeSet<usize>{t.iter().enumerate().filter(|(_,t)|satisfied(world,&t.atom)).map(|(i,_)|i).collect()}
 fn lost(world:&[Atom],t:&[Target])->BTreeSet<usize>{t.iter().enumerate().filter(|(_,t)|satisfied(world,&t.atom.opposite())).map(|(i,_)|i).collect()}
 fn add_target(targets:&mut Vec<Target>,atom:Atom,source:&str,primary:bool){
@@ -79,7 +80,7 @@ fn accumulated(cost:&Cost,known:BTreeMap<String,u64>,units:&BTreeSet<String>,com
 }
 fn cost_le(a:&Route,b:&Route)->bool{
  // An observed total cannot dominate an unobserved one based on zero fill.
- a.milestone>=b.milestone&&a.steps.len()<=b.steps.len()&&a.cost.unqualified<=b.cost.unqualified&&
+ a.milestone_progress.len()==b.milestone_progress.len()&&a.milestone_progress.iter().zip(&b.milestone_progress).all(|(x,y)|x>=y)&&a.steps.len()<=b.steps.len()&&a.cost.unqualified<=b.cost.unqualified&&
  a.cost.unknown==b.cost.unknown&&a.cost.missing==b.cost.missing&&a.cost.known.keys().eq(b.cost.known.keys())&&
  (if a.cost.unknown==0{a.cost.known.iter().all(|(k,n)|b.cost.known.get(k).is_some_and(|m|n<=m))}else{a.cost.known==b.cost.known})
 }
@@ -103,11 +104,11 @@ fn binding_join(world:&[Atom],op:&planning::Operator,limits:&mut Limits<'_>,memo
  }
  Ok(joined)
 }
-fn search(s:&Interaction,source:&SourceWorld,initial:&[Atom],targets:&[Target],invariants:&[Atom],milestones:&[Vec<Atom>],excluded:&BTreeSet<String>,cost_index:&CostIndex,limits:&mut Limits<'_>,memory:u64)->Result<(Vec<Route>,bool),String>{
- let initial_milestone=advance(initial,milestones,0);let initial_key=state_key(&source.base)?;
- let route=Route{base:source.base.clone(),world:initial.to_vec(),path:BTreeSet::from([(initial_key.clone(),initial_milestone)]),steps:vec![],cost:Cost::default(),cost_proofs:vec![],milestone:initial_milestone};
- let mut queue=VecDeque::from([route.clone()]);let mut frontier=vec![route.clone()];let mut visited:BTreeMap<(String,usize),Vec<Route>>=BTreeMap::from([((initial_key,route.milestone),vec![route])]);
- let mut search_targets=targets.to_vec();for a in milestones.iter().flatten().chain(invariants){search_targets.push(Target{atom:a.clone(),roots:BTreeSet::new(),primary:false});}let op_indices=source.relevant(&search_targets,&s.operators);let mut complete=true;let mut resident=serde_json::to_vec(initial).map_err(|e|e.to_string())?.len()as u64*12+2048;
+fn search(s:&Interaction,source:&SourceWorld,initial:&[Atom],targets:&[Target],invariants:&[Atom],milestones:&[Vec<Vec<Atom>>],excluded:&BTreeSet<String>,cost_index:&CostIndex,limits:&mut Limits<'_>,memory:u64)->Result<(Vec<Route>,bool),String>{
+ let initial_progress=advance(initial,milestones,&[]);let initial_milestone=initial_progress.iter().sum();let initial_key=state_key(&source.base)?;
+ let route=Route{base:source.base.clone(),world:initial.to_vec(),path:BTreeSet::from([(initial_key.clone(),initial_progress.clone())]),steps:vec![],cost:Cost::default(),cost_proofs:vec![],milestone:initial_milestone,milestone_progress:initial_progress};
+ let mut queue=VecDeque::from([route.clone()]);let mut frontier=vec![route.clone()];let mut visited:BTreeMap<(String,Vec<usize>),Vec<Route>>=BTreeMap::from([((initial_key,route.milestone_progress.clone()),vec![route])]);
+ let mut search_targets=targets.to_vec();for a in milestones.iter().flatten().flatten().chain(invariants){search_targets.push(Target{atom:a.clone(),roots:BTreeSet::new(),primary:false});}let op_indices=source.relevant(&search_targets,&s.operators);let mut complete=true;let mut resident=serde_json::to_vec(initial).map_err(|e|e.to_string())?.len()as u64*12+2048;
  'search:while let Some(r)=queue.pop_front(){
   if !limits.spend(){complete=false;break;}
   for &i in &op_indices{
@@ -117,7 +118,7 @@ fn search(s:&Interaction,source:&SourceWorld,initial:&[Atom],targets:&[Target],i
     let Some((base,world,action))=source.transition(&r.base,&r.world,op,&b,limits,memory/3)?else{continue;};
     if !invariants.iter().all(|a|satisfied(&world,a)){continue;}
     let (observed,proofs)=observed_cost(cost_index,op,&action);let Some(cost)=accumulated(&r.cost,observed,&cost_index.units,cost_index.complete,op.independently_qualified)else{limits.omitted+=1;continue;};
-    let mut steps=r.steps.clone();let key=state_key(&world)?;steps.push(planning::PlanStep{operator:op.id.clone(),action,bindings:b,sources:op.sources.clone(),before:state_key(&r.world)?,after:key.clone()});let mut cost_proofs=r.cost_proofs.clone();cost_proofs.extend(proofs);let milestone=advance(&world,milestones,r.milestone);let state=(state_key(&base)?,milestone);if r.path.contains(&state){continue;}let mut path=r.path.clone();path.insert(state.clone());let candidate=Route{base,world,path,steps,cost,cost_proofs,milestone};
+    let mut steps=r.steps.clone();let key=state_key(&world)?;steps.push(planning::PlanStep{operator:op.id.clone(),action,bindings:b,sources:op.sources.clone(),before:state_key(&r.world)?,after:key.clone()});let mut cost_proofs=r.cost_proofs.clone();cost_proofs.extend(proofs);let milestone_progress=advance(&world,milestones,&r.milestone_progress);let milestone=milestone_progress.iter().sum();let state=(state_key(&base)?,milestone_progress.clone());if r.path.contains(&state){continue;}let mut path=r.path.clone();path.insert(state.clone());let candidate=Route{base,world,path,steps,cost,cost_proofs,milestone,milestone_progress};
     let same=visited.entry(state).or_default();
     if same.iter().any(|a|strict_cost(a,&candidate)||(same_cost(a,&candidate)&&op_set(a)==op_set(&candidate))){continue;}
     same.retain(|a|!strict_cost(&candidate,a));
@@ -133,16 +134,17 @@ fn search(s:&Interaction,source:&SourceWorld,initial:&[Atom],targets:&[Target],i
  }
  Ok((frontier,complete&&limits.omitted==0))
 }
-fn route_receipt(s:&Interaction,source:&SourceWorld,initial:&[Atom],r:&Route,t:&[Target],invariants:&[Atom],milestones:&[Vec<Atom>],limits:&mut Limits<'_>,memory:u64)->Result<Option<Value>,String>{
+fn route_receipt(s:&Interaction,source:&SourceWorld,initial:&[Atom],r:&Route,t:&[Target],invariants:&[Atom],milestones:&[Vec<Vec<Atom>>],limits:&mut Limits<'_>,memory:u64)->Result<Option<Value>,String>{
  let got=achieved(&r.world,t);let contrary=lost(&r.world,t);let goals=got.iter().map(|i|t[*i].atom.clone()).collect::<Vec<_>>();
  // Independent evaluator replays original schemas, bindings, actions and
  // state digests. Empty attained set remains a possible preserve-state option.
- let Some(proof)=source.verify(initial,&goals,&s.operators,&r.steps,&milestones[..r.milestone],invariants,limits,memory)?else{return Ok(None);};
- if proof["verified"]!=true{return Ok(None);}
+ let mut chain_proofs=Vec::new();let mut independent=None;let mut prefixes=milestones.iter().zip(&r.milestone_progress).map(|(stages,n)|stages.get(..*n)).collect::<Option<Vec<_>>>().ok_or("E_INTEGRITY: original independent ordered milestone progress")?;if milestones.is_empty(){prefixes.push(&[]);}else if milestones.len()!=r.milestone_progress.len(){return Ok(None);}
+ for (i,prefix) in prefixes.into_iter().enumerate(){let Some(proof)=source.verify(initial,&goals,&s.operators,&r.steps,prefix,invariants,limits,memory)?else{return Ok(None);};if proof["verified"]!=true{return Ok(None);}if independent.is_none(){independent=Some(proof.clone());}if !milestones.is_empty(){chain_proofs.push(json!({"actualOriginalIndependentMilestoneChainOrdinal":i,"actualIndependentlyAttainedChainPrefix":prefix,"actualOriginalIndependentChainVerification":proof,"actualSameNativeRouteReplayed":true}));}}
+ let Some(proof)=independent else{return Ok(None);};
  if !limits.spend(){return Ok(None);}let cost_proofs=&r.cost_proofs;
- let sources=r.steps.iter().flat_map(|x|x.sources.iter().cloned()).chain(cost_proofs.iter().flat_map(|p|root_set(&p["sources"]))).chain(source.rule_roots().iter().cloned()).collect::<BTreeSet<_>>();
+ let mut sources=r.steps.iter().flat_map(|x|x.sources.iter().cloned()).chain(cost_proofs.iter().flat_map(|p|root_set(&p["sources"]))).chain(source.rule_roots().iter().cloned()).collect::<BTreeSet<_>>();if let Some(scope)=s.meaning.get("actualOriginalRetainedGoalConstraintProjection").filter(|v|v.is_object()){sources.extend(scope["actualOriginalScopeComponents"].as_array().into_iter().flatten().filter_map(|v|v["actualOriginalGoalScopeSource"].as_str()).map(str::to_owned));}
  let identity=digest("control.source-deliberation-route",&json!(r.steps))?;
- Ok(Some(json!({"routeIdentity":identity,"steps":r.steps,"attainedGoalIndices":got,"contraryGoalIndices":contrary,"unresolvedGoalIndices":(0..t.len()).filter(|i|!got.contains(i)&&!contrary.contains(i)).collect::<Vec<_>>(),"sourceRoots":sources,"observedCostTotalsByUnit":r.cost.known,"costTotalsArePartialWhenUnknown":r.cost.unknown>0,"costOfUnknownSteps":r.cost.unknown,"unknownCostStepsByUnit":r.cost.missing,"unqualifiedModelSteps":r.cost.unqualified,"costProofs":cost_proofs,"independentSymbolicReplay":proof,"orderedMilestonesAttained":r.milestone,"totalOrderedMilestones":milestones.len(),"actualExecutionObserved":false,"authorizationGranted":false})))
+ Ok(Some(json!({"routeIdentity":identity,"steps":r.steps,"attainedGoalIndices":got,"contraryGoalIndices":contrary,"unresolvedGoalIndices":(0..t.len()).filter(|i|!got.contains(i)&&!contrary.contains(i)).collect::<Vec<_>>(),"sourceRoots":sources,"observedCostTotalsByUnit":r.cost.known,"costTotalsArePartialWhenUnknown":r.cost.unknown>0,"costOfUnknownSteps":r.cost.unknown,"unknownCostStepsByUnit":r.cost.missing,"unqualifiedModelSteps":r.cost.unqualified,"costProofs":cost_proofs,"independentSymbolicReplay":proof,"orderedMilestonesAttained":r.milestone,"totalOrderedMilestones":total_milestones(milestones),"actualIndependentOrderedMilestoneChainProgress":r.milestone_progress,"actualIndependentOrderedMilestoneChainReplays":chain_proofs,"actualNoCrossChainOrderingInvented":true,"actualExecutionObserved":false,"authorizationGranted":false})))
 }
 fn pin(record:&Value)->Result<String,String>{let mut r=record.clone();if let Some(o)=r.as_object_mut(){o.remove("digest");}digest("control.source-deliberation-portfolio",&r)}
 fn seal(mut r:Value)->Result<Value,String>{r["digest"]=json!(pin(&r)?);Ok(r)}
@@ -171,18 +173,22 @@ fn constraints(s:&Interaction,focus:&str)->Result<Vec<Atom>,String>{
  // Only already typed, explicit source-qualified invariant atoms can act as
  // hard constraints. A negative goal does not imply a continuous invariant.
  if s.source!=focus&&s.meaning["goalSource"]!=focus{return Ok(vec![]);}
- let rows=&s.meaning["sourceProtectedInvariants"];if rows.is_null(){return Ok(vec![]);}rows.as_array().ok_or("E_EVIDENCE: original protected condition inventory")?.iter().map(|r|{if r["originalSource"]!=focus||!r["originalSourceSpan"].is_array(){return Err("E_EVIDENCE: original protected condition scope".to_owned());}grounded(&r["atom"]).ok_or("E_EVIDENCE: ungrounded protected condition".into())}).collect()
+ let rows=&s.meaning["sourceProtectedInvariants"];if rows.is_null(){return Ok(vec![]);}let projected=super::goal_deliberation::verified_goal_constraint_scope(s,&s.meaning)?;rows.as_array().ok_or("E_EVIDENCE: original protected condition inventory")?.iter().map(|r|{let exact_original_projected=projected.as_ref().is_some_and(|p|p["actualOriginalProtectedConstraintScopes"].as_array().is_some_and(|v|v.contains(r)));if (!exact_original_projected&&r["originalSource"]!=focus)||!r["originalSourceSpan"].is_array(){return Err("E_EVIDENCE: original protected condition scope".to_owned());}grounded(&r["atom"]).ok_or("E_EVIDENCE: ungrounded protected condition".into())}).collect()
 }
-fn ordered_milestones(s:&Interaction,focus:&str,prior:Option<&Value>)->Result<Vec<Vec<Atom>>,String>{
- let source=if (s.source==focus||s.meaning["goalSource"]==focus)&&!s.meaning["orderedMilestones"].is_null(){&s.meaning["orderedMilestones"]}else if let Some(prior)=prior{&prior["orderedMilestones"]}else{return Ok(vec![]);};
- if source.is_null(){return Ok(vec![]);}let rows=decode::<Vec<Vec<Atom>>>(source,"original typed ordered goals")?;if rows.iter().any(|g|g.is_empty()||g.iter().any(|a|a.validate(true).is_err())){return Err("E_EVIDENCE: unresolved original ordered goal".into());}Ok(rows)
+fn ordered_milestones(s:&Interaction,focus:&str,prior:Option<&Value>)->Result<Vec<Vec<Vec<Atom>>>,String>{
+ let current=s.source==focus||s.meaning["goalSource"]==focus;let mut chains=vec![];
+ if current&&s.meaning["actualOriginalRetainedGoalConstraintProjection"].is_object(){if super::goal_deliberation::verified_goal_constraint_scope(s,&s.meaning)?.is_none(){return Err("E_EVIDENCE: original retained milestone chains not currently revalidated".into());}if !s.meaning["orderedMilestoneChains"].is_null(){chains=decode::<Vec<Vec<Vec<Atom>>>>(&s.meaning["orderedMilestoneChains"],"original independent ordered goal chains")?;}}
+ else if current&&!s.meaning["orderedMilestones"].is_null(){let legacy=decode::<Vec<Vec<Atom>>>(&s.meaning["orderedMilestones"],"original typed ordered goals")?;if !legacy.is_empty(){chains.push(legacy);}}
+ else if let Some(prior)=prior{if prior["orderedMilestoneChains"].is_array(){chains=decode::<Vec<Vec<Vec<Atom>>>>(&prior["orderedMilestoneChains"],"retained original independent ordered goal chains")?;}else if !prior["orderedMilestones"].is_null(){let legacy=decode::<Vec<Vec<Atom>>>(&prior["orderedMilestones"],"retained original ordered goals")?;if !legacy.is_empty(){chains.push(legacy);}}}
+ if chains.iter().any(|chain|chain.is_empty()||chain.iter().any(|stage|stage.is_empty()||stage.iter().any(|a|a.validate(true).is_err()))){return Err("E_EVIDENCE: unresolved original ordered goal chain".into());}Ok(chains)
 }
+
 fn portfolio(s:&Interaction,focus:&str,prior:Option<&Value>,budget:u64,memory:u64,cancel:&AtomicBool)->Result<Option<Value>,String>{
  if !s.knowledge.complete()||s.operators.is_empty()||budget<64{return Ok(None);}
  let targets=targets(s,focus);if targets.is_empty()||!targets.iter().any(|t|t.primary){return Ok(None);}
- let(_,initial_evidence)=planning_context(s,s.time,false)?;let source=SourceWorld::acquire(s)?;let mut initialization=Limits{left:budget/6,cancel,omitted:0};let Some(initial)=source.closure(&source.base,&mut initialization,memory/3)?else{return Ok(None);};let invariants=if (s.source==focus||s.meaning["goalSource"]==focus)&&!s.meaning["sourceProtectedInvariants"].is_null(){constraints(s,focus)?}else if let Some(r)=prior.filter(|r|!r["protectedInvariants"].is_null()){decode::<Vec<Atom>>(&r["protectedInvariants"],"prior source invariant")?}else{vec![]};let milestones=ordered_milestones(s,focus,prior)?;
- let mut roots=targets.iter().flat_map(|t|t.roots.iter().cloned()).collect::<BTreeSet<_>>();roots.insert(focus.into());
- if !invariants.iter().all(|a|satisfied(&initial,a)){return Ok(Some(seal(json!({"schema":SCHEMA,"focusSource":focus,"sourceRoots":roots,"state":"protected-constraint-unestablished","protectedInvariants":invariants,"orderedMilestones":milestones,"externalEffectsAuthorized":false}))?));}
+ let(_,initial_evidence)=planning_context(s,s.time,false)?;let source=SourceWorld::acquire(s)?;let mut initialization=Limits{left:budget/6,cancel,omitted:0};let Some(initial)=source.closure(&source.base,&mut initialization,memory/3)?else{return Ok(None);};let invariants=if (s.source==focus||s.meaning["goalSource"]==focus)&&(!s.meaning["sourceProtectedInvariants"].is_null()||s.meaning["actualOriginalRetainedGoalConstraintProjection"].is_object()){constraints(s,focus)?}else if let Some(r)=prior.filter(|r|!r["protectedInvariants"].is_null()){decode::<Vec<Atom>>(&r["protectedInvariants"],"prior source invariant")?}else{vec![]};let milestones=ordered_milestones(s,focus,prior)?;
+ let mut roots=targets.iter().flat_map(|t|t.roots.iter().cloned()).collect::<BTreeSet<_>>();roots.insert(focus.into());if let Some(scope)=s.meaning.get("actualOriginalRetainedGoalConstraintProjection").filter(|v|v.is_object()){roots.extend(scope["actualOriginalScopeComponents"].as_array().into_iter().flatten().filter_map(|v|v["actualOriginalGoalScopeSource"].as_str()).map(str::to_owned));}
+ if !invariants.iter().all(|a|satisfied(&initial,a)){return Ok(Some(seal(json!({"schema":SCHEMA,"focusSource":focus,"sourceRoots":roots,"state":"protected-constraint-unestablished","protectedInvariants":invariants,"orderedMilestones":if milestones.len()==1{json!(milestones[0])}else{json!([])},"orderedMilestoneChains":milestones,"actualNoCrossChainOrderingInvented":true,"externalEffectsAuthorized":false}))?));}
  let mut limits=Limits{left:budget/2+initialization.left,cancel,omitted:0};let costs=cost_index(s,&mut limits)?;let (mut routes,complete)=search(s,&source,&initial,&targets,&invariants,&milestones,&BTreeSet::new(),&costs,&mut limits,memory)?;
  routes.sort_by_key(|r|(std::cmp::Reverse(r.milestone),std::cmp::Reverse(achieved(&r.world,&targets).iter().filter(|i|targets[**i].primary).count()),std::cmp::Reverse(achieved(&r.world,&targets).len()),lost(&r.world,&targets).len(),r.cost.unqualified,r.cost.unknown,r.steps.len()));
  let mut verification=Limits{left:budget/6,cancel,omitted:0};let mut receipts=vec![];
@@ -215,9 +221,9 @@ fn portfolio(s:&Interaction,focus:&str,prior:Option<&Value>,budget:u64,memory:u6
  }
  // Selective future change detection uses predicate/arity dependencies rather
  // than treating unrelated conversation as a reason to recompute everything.
- let dependency_relations=targets.iter().map(|t|(t.atom.predicate.clone(),t.atom.arguments.len())).chain(milestones.iter().flatten().chain(&invariants).map(|a|(a.predicate.clone(),a.arguments.len()))).chain(source.relevant(&targets,&s.operators).into_iter().flat_map(|i|s.operators[i].preconditions.iter().chain(&s.operators[i].add).chain(&s.operators[i].delete).map(|a|(a.predicate.clone(),a.arguments.len())))).chain(source.dependencies().map(|a|(a.predicate.clone(),a.arguments.len()))).chain(std::iter::once(("cost".to_owned(),3))).collect::<BTreeSet<_>>();
+ let dependency_relations=targets.iter().map(|t|(t.atom.predicate.clone(),t.atom.arguments.len())).chain(milestones.iter().flatten().flatten().chain(&invariants).map(|a|(a.predicate.clone(),a.arguments.len()))).chain(source.relevant(&targets,&s.operators).into_iter().flat_map(|i|s.operators[i].preconditions.iter().chain(&s.operators[i].add).chain(&s.operators[i].delete).map(|a|(a.predicate.clone(),a.arguments.len())))).chain(source.dependencies().map(|a|(a.predicate.clone(),a.arguments.len()))).chain(std::iter::once(("cost".to_owned(),3))).collect::<BTreeSet<_>>();
  for p in initial_evidence["premisesConsidered"].as_array().into_iter().flatten(){if grounded(&p["atom"]).is_some_and(|a|dependency_relations.contains(&(a.predicate,a.arguments.len()))){roots.extend(root_set(&p["sources"]));}}
- roots.extend(source.rule_roots().iter().cloned());let contract=original_contract(s,focus);let record=seal(json!({"schema":SCHEMA,"focusSource":focus,"sourceRoots":roots,"sourceKnowledgeRevision":s.knowledge.revision,"state":"source-qualified-portfolio","originalSourceObligationContract":contract,"sourceObligationCoverageNotFulfillment":true,"goals":targets.iter().map(|t|json!({"atom":t.atom,"sourceRoots":t.roots,"primary":t.primary})).collect::<Vec<_>>(),"protectedInvariants":invariants,"orderedMilestones":milestones,"initialGoalIndices":achieved(&initial,&targets),"routes":receipts,"boundedSearchExhausted":complete,"independentRouteReplayOmissions":verification.omitted,"searchOmissions":limits.omitted,"costEvidenceScanComplete":costs.complete,"priorityEvidence":priority_evidence,"preferenceTradeoffs":comparisons,"counterfactualAlternatives":counterfactuals,"inquiryProposals":inquiries,"dependencyRelations":dependency_relations,"workCharged":budget.saturating_sub(limits.left+verification.left+cf.left),"externalEffectsAuthorized":false,"actualExecutionObserved":false,"objectiveFulfillmentEstablished":false}))?;
+ roots.extend(source.rule_roots().iter().cloned());let contract=original_contract(s,focus);let record=seal(json!({"schema":SCHEMA,"focusSource":focus,"sourceRoots":roots,"sourceKnowledgeRevision":s.knowledge.revision,"state":"source-qualified-portfolio","originalSourceObligationContract":contract,"sourceObligationCoverageNotFulfillment":true,"goals":targets.iter().map(|t|json!({"atom":t.atom,"sourceRoots":t.roots,"primary":t.primary})).collect::<Vec<_>>(),"protectedInvariants":invariants,"orderedMilestones":if milestones.len()==1{json!(milestones[0])}else{json!([])},"orderedMilestoneChains":milestones,"actualNoCrossChainOrderingInvented":true,"initialGoalIndices":achieved(&initial,&targets),"routes":receipts,"boundedSearchExhausted":complete,"independentRouteReplayOmissions":verification.omitted,"searchOmissions":limits.omitted,"costEvidenceScanComplete":costs.complete,"priorityEvidence":priority_evidence,"preferenceTradeoffs":comparisons,"counterfactualAlternatives":counterfactuals,"inquiryProposals":inquiries,"dependencyRelations":dependency_relations,"workCharged":budget.saturating_sub(limits.left+verification.left+cf.left),"externalEffectsAuthorized":false,"actualExecutionObserved":false,"objectiveFulfillmentEstablished":false}))?;
  Ok(Some(record))
 }
 pub(super) fn observe(s:&mut Interaction,grant:&Value,budget:u64,cancel:&AtomicBool)->Result<(),String>{
@@ -247,15 +253,15 @@ pub(super) fn observe(s:&mut Interaction,grant:&Value,budget:u64,cancel:&AtomicB
 /// The ordinary goal response uses the same evolving rule state as the joint
 /// portfolio. A verified full route may be returned before exploratory tradeoffs.
 pub(super) fn dynamic_goal_route(s:&Interaction,goals:&[Atom],grant:&Value,cancel:&AtomicBool)->Result<Option<Value>,String>{
- let source=SourceWorld::acquire(s)?;let memory=grant["memoryBytes"].as_u64().unwrap_or(64<<20);let work=grant["work"].as_u64().unwrap_or(10000);
+ if s.meaning["actualOriginalGoalConstraintScopeUnresolved"]==true{return Ok(None);}let source=SourceWorld::acquire(s)?;let memory=grant["memoryBytes"].as_u64().unwrap_or(64<<20);let work=grant["work"].as_u64().unwrap_or(10000);
  let targets=goals.iter().cloned().map(|atom|Target{atom,roots:BTreeSet::from([s.source.clone()]),primary:true}).collect::<Vec<_>>();
  let focus=s.meaning["goalSource"].as_str().unwrap_or(&s.source);let retained=retained(s);let prior=retained.iter().find(|r|r["focusSource"]==focus);
- let invariants=if !s.meaning["sourceProtectedInvariants"].is_null(){constraints(s,focus)?}else if let Some(r)=prior.filter(|r|!r["protectedInvariants"].is_null()){decode::<Vec<Atom>>(&r["protectedInvariants"],"prior source invariant")?}else{vec![]};
+ let invariants=if !s.meaning["sourceProtectedInvariants"].is_null()||s.meaning["actualOriginalRetainedGoalConstraintProjection"].is_object(){constraints(s,focus)?}else if let Some(r)=prior.filter(|r|!r["protectedInvariants"].is_null()){decode::<Vec<Atom>>(&r["protectedInvariants"],"prior source invariant")?}else{vec![]};
  let milestones=ordered_milestones(s,focus,prior)?;
  let mut limits=Limits{left:work*2/3,cancel,omitted:0};let Some(initial)=source.closure(&source.base,&mut limits,memory/3)?else{return Ok(None);};
  if !invariants.iter().all(|a|satisfied(&initial,a)){return Ok(None);}
  let costs=cost_index(s,&mut limits)?;let (mut routes,_)=search(s,&source,&initial,&targets,&invariants,&milestones,&BTreeSet::new(),&costs,&mut limits,memory)?;
- routes.retain(|r|r.milestone==milestones.len()&&goals.iter().all(|a|satisfied(&r.world,a)));
+ routes.retain(|r|r.milestone==total_milestones(&milestones)&&goals.iter().all(|a|satisfied(&r.world,a)));
  routes.sort_by_key(|r|(r.cost.unqualified,r.cost.unknown,r.steps.len()));
  let mut verification=Limits{left:work/3,cancel,omitted:0};
  for r in routes{if let Some(row)=route_receipt(s,&source,&initial,&r,&targets,&invariants,&milestones,&mut verification,memory/3)?{return Ok(Some(row));}}
@@ -264,5 +270,5 @@ pub(super) fn dynamic_goal_route(s:&Interaction,goals:&[Atom],grant:&Value,cance
 
 pub(super) fn retained_constraints(s:&Interaction)->bool{
  let focus=s.meaning["goalSource"].as_str().unwrap_or(&s.source);
- retained(s).iter().any(|r|r["focusSource"]==focus&&(r["protectedInvariants"].as_array().is_some_and(|v|!v.is_empty())||r["orderedMilestones"].as_array().is_some_and(|v|!v.is_empty())))
+ retained(s).iter().any(|r|r["focusSource"]==focus&&(r["protectedInvariants"].as_array().is_some_and(|v|!v.is_empty())||r["orderedMilestones"].as_array().is_some_and(|v|!v.is_empty())||r["orderedMilestoneChains"].as_array().is_some_and(|v|!v.is_empty())))
 }

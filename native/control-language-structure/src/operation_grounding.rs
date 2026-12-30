@@ -8,6 +8,33 @@ use serde::{Deserialize,Serialize};
 use serde_json::{json,Value};
 use std::collections::{BTreeMap,BTreeSet,VecDeque};
 use std::sync::atomic::{AtomicBool,Ordering};
+use std::{cell::RefCell,rc::Rc};
+type OriginalSenseDomain=BTreeMap<String,BTreeSet<String>>;
+#[derive(Default)]
+struct DomainMemo{depth:usize,budget:u64,extent:u64,age:u64,rows:BTreeMap<String,(Rc<OriginalSenseDomain>,u64,u64)>}
+thread_local!{static DOMAINS:RefCell<DomainMemo>=RefCell::new(DomainMemo::default());}
+/// A native original objective may consult several computations described
+/// by different operation ontologies. Their dictionary sense inventory is
+/// the same original lexical acquisition, not a set of independently
+/// selected meanings. Share it only within the actual request lifetime.
+pub struct RequestDomainScope;
+pub fn request_domain_scope(memory:u64)->RequestDomainScope{
+    DOMAINS.with(|cell|{let mut m=cell.borrow_mut();if m.depth==0{*m=DomainMemo{depth:1,budget:memory/32,..DomainMemo::default()};}else{m.depth+=1;m.budget=m.budget.min(memory/32);}});
+    RequestDomainScope
+}
+impl Drop for RequestDomainScope{fn drop(&mut self){DOMAINS.with(|cell|{let mut m=cell.borrow_mut();m.depth=m.depth.saturating_sub(1);if m.depth==0{*m=DomainMemo::default();}});}}
+fn memoized_domain(key:&str)->Option<Rc<OriginalSenseDomain>>{
+ DOMAINS.with(|cell|{let mut m=cell.borrow_mut();if m.depth==0{return None;}m.age=m.age.saturating_add(1);let age=m.age;let row=m.rows.get_mut(key)?;row.2=age;Some(row.0.clone())})
+}
+fn store_domain(key:String,domain:Rc<OriginalSenseDomain>){
+ DOMAINS.with(|cell|{let mut m=cell.borrow_mut();if m.depth==0{return;}
+    let extent=domain.iter().map(|(sense,forms)|128u64.saturating_add(sense.len()as u64).saturating_add(forms.iter().map(|s|s.len()as u64+64).fold(0u64,u64::saturating_add))).fold(key.len()as u64+128,u64::saturating_add).saturating_mul(2);
+    if extent>m.budget{return;}
+    while m.extent.saturating_add(extent)>m.budget{let Some(old)=m.rows.iter().min_by_key(|(_,r)|r.2).map(|(k,_)|k.clone())else{return;};if let Some(row)=m.rows.remove(&old){m.extent=m.extent.saturating_sub(row.1);}}
+    m.age=m.age.saturating_add(1);let age=m.age;m.extent=m.extent.saturating_add(extent);m.rows.insert(key,(domain,extent,age));
+ });
+}
+
 
 const SCHEMA:&str="asterion.control.original-source-operation-grounding/3";
 #[derive(Clone,Debug,Serialize,Deserialize)]
@@ -81,11 +108,21 @@ fn compile(source:&str,contract:&Value,ontology:&Value,model:&StructureModel)->R
 }
 fn compatible(anchor:&Anchor,source:&SourceRole)->bool{match anchor.role.as_str(){"predicate"=>source.role=="predicate","modifier"=>source.role=="modifier","argument"=>!matches!(source.role.as_str(),"predicate"|"modifier"),_=>true}}
 fn native_source_form(model:&StructureModel,raw:&str)->BTreeSet<String>{let mut forms=BTreeSet::from([raw.to_lowercase()]);if let Some(space)=&model.semantic{forms.extend(space.lemmas(raw));}forms}
-fn sense_candidates(model:&StructureModel,source:&SourceRole,english:&mut crate::lexical_knowledge::Bank,foreign:&mut crate::interlingual_bank::Bank,c:&AtomicBool)->Result<BTreeMap<String,BTreeSet<String>>>{
- let mut senses=BTreeMap::<String,BTreeSet<String>>::new();for form in native_source_form(model,&source.text){
+fn sense_candidates(model:&StructureModel,source:&SourceRole,english:&mut crate::lexical_knowledge::Bank,foreign:&mut crate::interlingual_bank::Bank,c:&AtomicBool)->Result<Rc<OriginalSenseDomain>>{
+ let forms=native_source_form(model,&source.text);
+ let key=pin(&json!(["original-source-role-domain",model.language,model.revision,source.text,source.pos,forms,crate::lexical_knowledge::ORIGINAL_SHA256]));
+ if let Some(domain)=memoized_domain(&key){return Ok(domain);}
+ let mut senses=BTreeMap::<String,BTreeSet<String>>::new();for form in forms{
   if model.language=="en"{for id in english.original_candidates(&form,&source.pos,c)?.into_keys(){senses.entry(id).or_default().insert(form.clone());}}
   else{for row in foreign.english_senses(&model.language,&form,Some(&source.pos),c)?{if let Some(id)=row["englishSourceSynset"].as_str(){senses.entry(id.into()).or_default().insert(form.clone());}}}
- }Ok(senses)
+ }
+ let domain=Rc::new(senses);store_domain(key,domain.clone());Ok(domain)
+}
+fn original_anchor_domain(lemma:&str,pos:&str,english:&mut crate::lexical_knowledge::Bank,c:&AtomicBool)->Result<BTreeSet<String>>{
+ let key=pin(&json!(["original-native-operation-anchor-domain",lemma,pos,crate::lexical_knowledge::ORIGINAL_SHA256]));
+ if let Some(domain)=memoized_domain(&key){return Ok(domain.keys().cloned().collect());}
+ let rows=english.original_candidates(lemma,pos,c)?;let ids=rows.into_keys().collect::<BTreeSet<_>>();
+ let domain=Rc::new(ids.iter().map(|id|(id.clone(),BTreeSet::from([lemma.to_owned()]))).collect());store_domain(key,domain);Ok(ids)
 }
 fn scope_receipt(scope:&Scope,rows:Vec<Value>)->Value{
  let mut grouped=BTreeMap::<String,Vec<Value>>::new();for row in rows{if let Some(id)=row["operationId"].as_str(){grouped.entry(id.into()).or_default().push(row);}}
@@ -142,8 +179,8 @@ pub fn acquire(model:&StructureModel,original:&str,contract:&Value,ontology:&Val
  let mut foreign=crate::interlingual_bank::Bank::new(if model.language=="en"{0}else{active_bank_memory});
  while blocked.is_null()&&remaining>0&&state.anchor_at<state.anchors.len()&&!c.load(Ordering::Acquire){
   let anchor=&mut state.anchors[state.anchor_at];
-  match english.original_candidates(&anchor.lemma,&anchor.pos,c){
-   Ok(rows)=>{anchor.senses=rows.into_keys().collect();state.anchor_at+=1;remaining-=1;},
+  match original_anchor_domain(&anchor.lemma,&anchor.pos,&mut english,c){
+   Ok(rows)=>{anchor.senses=rows;state.anchor_at+=1;remaining-=1;},
    Err(error)if error.starts_with("E_RESOURCE")=>{blocked=json!({"kind":"memory","actualSourceRecordBlocker":error,"originalOperationScopeRetained":true});break;},
    Err(error)if error.starts_with("E_CANCELLED")=>{blocked=json!({"kind":"interrupted","originalOperationScopeRetained":true});break;},
    Err(error)=>return Err(error),

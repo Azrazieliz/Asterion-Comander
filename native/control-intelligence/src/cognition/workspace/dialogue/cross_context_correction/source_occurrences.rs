@@ -26,7 +26,7 @@ pub(super) fn clause_record(s:&Interaction,plan:&Value,index:usize,atom:&Atom)->
  let reading=&record["foreignMeaning"]["foreignRoleShape"]["originalIndependentCorrectionClauses"][clause]["sourceReading"];
  let within=row["actualOriginalAtomWithinClauseOrdinal"].as_u64().unwrap_or(u64::MAX)as usize;
  if reading["meaning"]["atoms"].get(within)!=Some(&json!(atom))||reading["sourceEvidence"]["completeSourceCoverage"]!=true{return Err("E_INTEGRITY: original independent correction scope changed".into());}
- let mut local=record.clone();local["foreignMeaning"]=reading["meaning"].clone();local["clauseSpan"]=row["actualOriginalClauseLocalSpan"].clone();local["actualOriginalCorrectionAtomOccurrence"]=row.clone();Ok(local)
+ let mut local=record.clone();local["foreignMeaning"]=reading["meaning"].clone();if local["foreignMeaning"]["foreignRoleShape"].is_null(){local["foreignMeaning"]["foreignRoleShape"]=reading["sourceEvidence"].clone();}local["clauseSpan"]=row["actualOriginalClauseLocalSpan"].clone();local["actualOriginalCorrectionAtomOccurrence"]=row.clone();Ok(local)
 }
 pub(super) fn binding_key(s:&Interaction,domain:&Value,source:usize)->Option<String>{
  let occurrence=&domain["actualOriginalCorrectionAtomOccurrence"];let role=occurrence["actualOriginalRoleOccurrenceBindings"].get(source)?;

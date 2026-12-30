@@ -148,12 +148,19 @@ fn display_roles(view:&Value,identity:Option<&str>,category:Option<&str>,rows:&[
  json!({"titleField":title,"summaryFields":summary,"detailFields":fields.keys().collect::<Vec<_>>(),"summaryDensityIsPresentationOnly":true})
 }
 
-fn paths(v:&Value)->BTreeSet<String>{
- let mut r=BTreeSet::new();match v{
-  Value::Object(o)=>for(key,x)in o{r.insert(key.clone());if let Some(s)=x.as_str(){r.insert(s.to_owned());}},
-  Value::Array(a)=>for x in a{if let Some(s)=x.as_str(){r.insert(s.into());}},
-  Value::String(s)=>{r.insert(s.clone());},_=>{}
- }r
+fn canonical_state_roles(op:&Value,state:&Value,read:bool)->BTreeSet<String>{
+ let declared=state["fields"].as_object();let key=if read{"actualOriginalStateSlotReads"}else{"actualOriginalStateSlotWrites"};
+ if let Some(map)=op[key].as_object(){return map.iter().filter_map(|(formal,value)|if read{value.as_str()}else{Some(formal.as_str())}).filter(|role|declared.is_some_and(|fs|fs.contains_key(*role))).map(str::to_owned).collect();}
+ if declared.is_some_and(|fs|fs.len()==1&&fs.contains_key("value"))&&op["actualOriginalStateFormal"].is_string()&&(read||op["actualOriginalStateReturnProjection"].is_string()){return BTreeSet::from(["value".to_owned()]);}BTreeSet::new()
+}
+/// Compact source flow remains useful without any behavioral observations.
+/// It records the actual state role shared by source writer and reader, not
+/// an asserted command prerequisite, observed transfer or execution order.
+fn canonical_source_flow(architecture:&Value)->Vec<Value>{
+ let ops=architecture["actualOriginalCommandInterfaces"].as_array().map(Vec::as_slice).unwrap_or(&[]);let state=&architecture["stateShape"];
+ let mut flow=BTreeMap::<String,(BTreeSet<String>,BTreeSet<String>)>::new();
+ for op in ops{let Some(id)=op["actualCommandIdentity"].as_str()else{continue;};for slot in canonical_state_roles(op,state,true){flow.entry(slot).or_default().1.insert(id.into());}for slot in canonical_state_roles(op,state,false){flow.entry(slot).or_default().0.insert(id.into());}}
+ flow.into_iter().map(|(slot,(writers,readers))|json!({"actualCanonicalSourceStateRole":slot,"actualOriginalProducerCommands":writers,"actualOriginalConsumerCommands":readers,"actualProposedSourcePortDataflowEstablished":true,"actualIndependentOriginalMeaningEstablished":false,"actualOriginalSourcePrecedenceObserved":false,"actualOriginalCommandOrderRequired":false})).collect()
 }
 fn result_projection(shape:&Value,path:&str,out:&mut Vec<(String,Value)>){
  if !matches!(shape["kind"].as_str(),None|Some("any"|"union")){out.push((path.into(),shape.clone()));}
@@ -196,7 +203,7 @@ fn navigation_links(architecture:&Value,histories:&Value)->Vec<Value>{
    let Some(from)=a["input"]["event"]["operation"].as_str()else{continue;};let Some(to)=z["input"]["event"]["operation"].as_str()else{continue;};
    if from==to{continue;}
    let Some(f)=ops.iter().find(|r|r["actualCommandIdentity"]==from)else{continue;};let Some(t)=ops.iter().find(|r|r["actualCommandIdentity"]==to)else{continue;};
-   let writes=paths(&f["actualOriginalStateSlotWrites"]);let reads=paths(&t["actualOriginalStateSlotReads"]);
+   let writes=canonical_state_roles(f,&architecture["stateShape"],false);let reads=canonical_state_roles(t,&architecture["stateShape"],true);
    let shared=writes.intersection(&reads).collect::<Vec<_>>();
    if shared.is_empty(){continue;}
    let changed=shared.iter().any(|slot|a["input"]["state"].get(slot.as_str())!=a["actualNativeComposedOutput"]["state"].get(slot.as_str()));
@@ -240,7 +247,7 @@ pub(super) fn derive(objective:&str,architecture:&Value,histories:&Value,views:&
  primary.sort_by_key(|r|(std::cmp::Reverse(r.0),std::cmp::Reverse(r.1),r.2.clone()));
  let ordered=primary.iter().map(|r|r.2.clone()).collect::<Vec<_>>();
  let nav=navigation_links(architecture,histories);
- json!({"schema":"asterion.control.application-source-workflow-surfaces/1","actualOrderedPrimaryStateRoutes":ordered,"actualPrimaryStateRoute":ordered.first(),"actualContextualCommandRoutes":source_route_actions,"actualCausalWorkflowNavigationLinks":nav,"actualApplicationSpecificSurfaces":surfaces,"actualOwnerIntendedPresentationIndependentlyEstablished":false,"actualHostUiExecutionEstablished":false,"actualExternalEffectsAuthorized":false})
+ json!({"schema":"asterion.control.application-source-workflow-surfaces/1","actualOrderedPrimaryStateRoutes":ordered,"actualPrimaryStateRoute":ordered.first(),"actualContextualCommandRoutes":source_route_actions,"actualCausalWorkflowNavigationLinks":nav,"actualCanonicalSourceStateFlow":canonical_source_flow(architecture),"actualApplicationSpecificSurfaces":surfaces,"actualOwnerIntendedPresentationIndependentlyEstablished":false,"actualHostUiExecutionEstablished":false,"actualExternalEffectsAuthorized":false})
 }
 
 /// Compile per-application component functions rather than publishing a

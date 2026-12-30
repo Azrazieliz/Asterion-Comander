@@ -15,7 +15,7 @@ function sourcePretty(value){
 }
 function rowTitle(row,surface){const field=surface.displayRoles?.titleField;return field&&row&&Object.hasOwn(row,field)?sourcePretty(row[field]):'Record';}
 function rowIdentity(row,surface,index){return surface.identityField&&row&&Object.hasOwn(row,surface.identityField)?JSON.stringify(row[surface.identityField]):'record-index-'+index;}
-function sourcePrimaryRoute(){const id=compiledStateNavigation?.actualPrimaryStateRoute;return routes.some(r=>r.id===id)?id:'state';}
+function sourcePrimaryRoute(){const id=typeof compiledStateWorkspace!=='undefined'?compiledStateWorkspace.actualPrimaryWorkspaceRoute:compiledStateNavigation?.actualPrimaryStateRoute;return routes.some(r=>r.id===id)?id:'state';}
 function visibleSourceRoutes(){
  if(plan.runtimeMode!=='state'||!compiledStateNavigation?.actualOrderedPrimaryStateRoutes?.length)return routes;
  const order=['input',...compiledStateNavigation.actualOrderedPrimaryStateRoutes,'source-action-library','history','goal-preview','state'];
@@ -183,10 +183,17 @@ function renderActionLibrary(content){
 function renderSourceNextSteps(content){
  const latest=[...(snapshot.history||[])].reverse().find(row=>row.phase==='completed'&&row.operation);
  if(!latest)return;
- const choices=(compiledStateNavigation?.actualCausalWorkflowNavigationLinks||[]).filter(r=>r.fromCommand===latest.operation);
- if(!choices.length)return;
- const card=el('section');card.className='surface-next-steps';card.append(el('h3','Suggested next steps'),el('p','Observed source workflow transitions; choose an operation to review it.'));
- for(const next of choices){const route=routes.find(r=>r.command===next.toCommand);if(route){const fields={};for(const binding of next.actualTypedPreviousResultArgumentBindings||[]){const value=resultPointer(latest.result,binding.originalPreviousResultPath);if(value!==undefined)fields[binding.argument]=value;}card.append(btn(route.title,()=>openSourceCommand(route.command,fields)));}}
+ const observed=(compiledStateNavigation?.actualCausalWorkflowNavigationLinks||[]).filter(r=>r.fromCommand===latest.operation);
+ const byCommand=new Map(observed.map(item=>[item.toCommand,item]));
+ for(const edge of compiledStateNavigation?.actualCanonicalSourceStateFlow||[]){
+  if(!edge.actualOriginalProducerCommands?.includes(latest.operation))continue;
+  for(const command of edge.actualOriginalConsumerCommands||[]){if(command===latest.operation||byCommand.has(command))continue;
+   byCommand.set(command,{toCommand:command,fromCommand:latest.operation,actualOriginalSourcePrecedenceObserved:false,actualTypedPreviousResultArgumentBindings:[]});
+  }
+ }
+ const choices=[...byCommand.values()];if(!choices.length)return;
+ const card=el('section');card.className='surface-next-steps';card.append(el('h3','Related next operations'),el('p','Original source data dependencies and separately observed transitions. These are choices to review, not required or automatic actions.'));
+ for(const next of choices){const route=routes.find(r=>r.command===next.toCommand);if(route){const fields={};for(const binding of next.actualOriginalSourcePrecedenceObserved===true?(next.actualTypedPreviousResultArgumentBindings||[]):[]){const value=resultPointer(latest.result,binding.originalPreviousResultPath);if(value!==undefined)fields[binding.argument]=value;}card.append(btn(route.title,()=>openSourceCommand(route.command,fields)));}}
  content.append(card);
 }
 function newSourceEventIdentity(){

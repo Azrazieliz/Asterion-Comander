@@ -8,6 +8,7 @@ mod historical;
 mod nominal_alignment;
 mod assignment;
 mod source_occurrences;
+mod compound_language;
 mod pragmatic_revision;
 mod reciprocal_roles;
 const FIELD:&str="pendingCrossContextCorrection";
@@ -157,23 +158,23 @@ fn read_marker(s:&Interaction,grant:&Value,cancel:&AtomicBool)->Result<Option<Va
  let selection=automatic_language::candidates(s,grant)?;let mut languages=selection.languages.clone();
  if matches!(s.language.as_str(),"en"|"auto")&&!languages.iter().any(|v|v=="en"){languages.push("en".into());}languages.sort();languages.dedup();
  let memory=grant["memoryBytes"].as_u64().unwrap_or(64<<20);if memory/4<control_language_structure::lexical_knowledge::minimum_verification_memory()?{return Ok(None);}
- let mut candidates=vec![];
- for language in languages.iter().filter(|v|matches!(v.as_str(),"en"|"fr"|"de"|"ja")){
-  let Some(mut marker)=factorized_marker(s,language,grant,cancel)?else{continue;};
-  let Some(start)=marker["originalDelimitedScopeStart"].as_u64().and_then(|v|usize::try_from(v).ok())else{continue;};
-  let Some(remainder)=s.text.get(start..)else{continue;};let clause=remainder.trim();if clause.is_empty()||clause.ends_with(['?','？']){continue;}let at=start+remainder.find(clause).unwrap_or(0);
-  let reading=if language=="en"{open_dialogue::repair_reading(s,clause,memory,cancel)?}else if language=="ja"{japanese_roles::read(s,clause,grant,cancel)?}else{let ordinary=foreign_roles::repair_reading(s,clause,language,grant,cancel)?;if ordinary.is_some(){ordinary}else{interlingual_class::repair_reading(s,clause,language,grant,cancel)?}};
-  let Some(row)=reading else{continue;};if row["meaning"]["act"]!="assert"{continue;}
-  if language!="en"{
-   if row["sourceEvidence"]["completeSourceCoverage"]!=true{continue;}let clauses=row["sourceEvidence"]["originalIndependentCorrectionClauses"].as_array();let mut witnesses=vec![];
-   let evidence=if let Some(clauses)=clauses{clauses.iter().map(|r|&r["sourceReading"]["sourceEvidence"]).collect::<Vec<_>>()}else{vec![&row["sourceEvidence"]]};
-   for source in &evidence{let lemma=source["sourceLemma"].as_str().unwrap_or_default();let Some(witness)=automatic_language::lexical_witness(&selection,language,lemma,source["sourceLexicalPart"].as_str().unwrap_or("VERB"),grant,cancel)?else{break;};witnesses.push(witness);}
-   if witnesses.len()!=evidence.len()||witnesses.is_empty(){continue;}marker["languageEvidence"]=witnesses[0].clone();marker["actualOriginalCorrectionClauseLanguageWitnesses"]=json!(witnesses);
-  }
-  marker["sourceClauseRoleReceipt"]=row["sourceEvidence"].clone();marker["sourceSenseIsNotRoleEquivalence"]=json!(true);
-  candidates.push(json!({"schema":SCHEMA,"originalSource":s.source,"originalText":s.text,"language":language,"foreignMeaning":row["meaning"],"markerEvidence":marker,"clauseSpan":[at,at+clause.len()]}));
- }
- if candidates.len()==1{Ok(candidates.pop())}else{Ok(None)}
+ let mut markers=vec![];
+ for language in languages.iter().filter(|v|matches!(v.as_str(),"en"|"fr"|"de"|"ja")){if let Some(row)=factorized_marker(s,language,grant,cancel)?{markers.push((language.clone(),row));}}
+ // The whole utterance's language can belong mainly to its content.
+ // If no original marker was acquired, independently consider its
+ // explicit prefix instead of treating the complete source as monolingual.
+ if markers.is_empty(){let raw=s.text.trim_start();if let Some(delimiter)=raw.find([',',':','、','：']){let prefix=raw[..delimiter].trim();if !prefix.is_empty(){
+  let (local,_)=compound_language::candidates(prefix,memory,&[])?;for language in local.into_iter().filter(|v|!languages.contains(v)){if let Some(row)=factorized_marker(s,&language,grant,cancel)?{markers.push((language,row));}}
+ }}}
+ if markers.is_empty(){return Ok(None);}
+ let marker_languages=markers.iter().map(|(l,_)|l.clone()).collect::<Vec<_>>();let original_markers=markers.iter().map(|(language,row)|json!({"actualOriginalMarkerLanguage":language,"actualOriginalMarkerEvidence":row})).collect::<Vec<_>>();
+ let mut marker=markers[0].1.clone();if markers.iter().any(|(_,row)|row["originalMarkerSpan"]!=marker["originalMarkerSpan"]||row["originalDelimitedScopeStart"]!=marker["originalDelimitedScopeStart"]){return Ok(None);}
+ let Some(start)=marker["originalDelimitedScopeStart"].as_u64().and_then(|v|usize::try_from(v).ok())else{return Ok(None);};let Some(remainder)=s.text.get(start..)else{return Ok(None);};let clause=remainder.trim();if clause.is_empty()||clause.ends_with(['?','？']){return Ok(None);}let at=start+remainder.find(clause).unwrap_or_default();
+ let acquisition=compound_language::acquire(s,clause,&marker_languages,grant,cancel)?;
+ let language=marker_languages.iter().find(|v|v.as_str()==s.language.as_str()).cloned().or_else(||selection.evidence["bestCandidate"].as_str().filter(|l|marker_languages.iter().any(|v|v.as_str()==*l)).map(str::to_owned)).unwrap_or_else(||marker_languages[0].clone());
+ marker["actualIndependentOriginalRepairMarkerLanguageEvidence"]=json!(original_markers);marker["actualOriginalMarkerLanguageNotAllSubordinateLanguages"]=json!(true);marker["sourceSenseIsNotRoleEquivalence"]=json!(true);
+ let row=&acquisition["actualCompleteOriginalCorrectionReading"];if row.is_object(){marker["sourceClauseRoleReceipt"]=row["sourceEvidence"].clone();let witnesses=row["sourceEvidence"]["originalIndependentCorrectionClauses"].as_array().into_iter().flatten().map(|r|r["sourceReading"]["sourceEvidence"]["actualIndependentOriginalClauseLanguageEvidence"].clone()).collect::<Vec<_>>();marker["actualOriginalCorrectionClauseLanguageWitnesses"]=json!(witnesses);if let Some(first)=witnesses.first(){marker["languageEvidence"]=first.clone();}}
+ Ok(Some(json!({"schema":SCHEMA,"originalSource":s.source,"originalText":s.text,"language":language,"foreignMeaning":row["meaning"],"markerEvidence":marker,"clauseSpan":[at,at+clause.len()],"actualOriginalCorrectionClauseLanguagePortfolio":acquisition})))
 }
 // Cross-lingual nominal identity is a source-backed *proposal*: lexical
 // class overlap is not equality between real individuals. Restrict candidates
@@ -558,6 +559,22 @@ pub(super) fn begin(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<
   s.discourse.as_object_mut().map(|d|d.remove(FIELD));
  }
  let Some(record)=read_marker(s,grant,cancel)?else{return pragmatic_revision::begin(s,grant,cancel);};
+ if record["foreignMeaning"].is_null(){
+  // Relative repairs already supported by the common discourse
+  // revision route retain their behavior. A partial independent
+  // clause portfolio cannot assert any of the original propositions.
+  let portfolio=&record["actualOriginalCorrectionClauseLanguagePortfolio"];let clauses=portfolio["actualOriginalCorrectionClausePortfolios"].as_array().map(Vec::as_slice).unwrap_or(&[]);
+  if clauses.is_empty(){return pragmatic_revision::begin(s,grant,cancel);}
+  if clauses.len()==1&&clauses[0]["actualCompleteCompetingClauseMeanings"].as_array().is_none_or(Vec::is_empty)&&pragmatic_revision::begin(s,grant,cancel)?{return Ok(true);}
+  let mut unresolved=clauses.iter().filter(|r|r["actualClauseMeaningResolved"]!=true).filter_map(|r|r["actualOriginalClauseText"].as_str()).collect::<Vec<_>>();if unresolved.is_empty(){unresolved.extend(clauses.iter().filter_map(|r|r["actualOriginalClauseText"].as_str()));}
+  s.meaning=json!({"act":"source-conversation-clarification","actualOriginalCorrectionMeaningPortfolio":record,"actualWholeOriginalRevisionUnresolved":true,"worldFactsAsserted":false,"externalEffectsAuthorized":false});
+  s.interpretations=json!(clauses.iter().flat_map(|clause|clause["actualCompleteCompetingClauseMeanings"].as_array().into_iter().flatten().map(move |row|json!({"meaning":row["meaning"],"actualOriginalClauseSpan":clause["actualOriginalFullSourceLocalSpan"],"actualOriginalClauseLanguage":row["sourceEvidence"]["language"],"actualUnselectedCorrectionMeaning":true,"externalEffectsAuthorized":false}))).collect::<Vec<_>>());
+  s.language=record["language"].as_str().unwrap_or("en").into();
+  let intro=match s.language.as_str(){"fr"=>"Je reconnais la correction, mais le sens de ces passages reste incertain :","de"=>"Ich erkenne die Korrektur, aber diese Abschnitte sind noch nicht eindeutig:","ja"=>"訂正の意図は認識しましたが、次の部分の意味を確定できません。",_=>"I recognize the correction, but these passages are not yet understood unambiguously:"};
+  if !unresolved.is_empty(){s.responses.push(json!({"text":format!("{intro}\n{}",unresolved.join("\n")),"state":"clarification"}));}
+  reject(s,"source-correction-original-clause-meaning-unresolved",json!({"actualOriginalCorrectionClauseLanguagePortfolio":portfolio,"actualNoPartialRevisionApplied":true,"earlierFactsPreserved":true}));return Ok(true);
+ }
+
  let atoms=decode::<Vec<Atom>>(&record["foreignMeaning"]["atoms"],"multilingual correction source")?;if atoms.is_empty()||atoms.iter().any(|a|a.validate(true).is_err()){return Ok(false);}
  let plan=plan_record(s,&record,&atoms)?;save_plan(s,&plan)?;s.phase="cross-context-correction-resolve".into();s.blocker=Value::Null;s.pending=None;s.total_work=s.total_work.saturating_add(1);Ok(true)
 }

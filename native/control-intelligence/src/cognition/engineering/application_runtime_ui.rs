@@ -4,6 +4,7 @@
 use super::*;
 #[path="application_state_interaction_plan.rs"] mod state_interaction;
 #[path="application_source_composition_ui.rs"] mod source_composition;
+#[path="application_state_workspace_composition.rs"] mod state_workspace;
 pub(super) fn state_navigation(objective:&str,architecture:&Value,histories:&Value)->Result<Value,String>{state_interaction::derive(objective,architecture,histories)}
 fn file(path:&str,source:String)->Value{json!({"path":path,"sha256":hash(&source),"source":source})}
 fn remove_field(shape:&mut Value,path:&str)->Result<(),String>{let pieces=path.strip_prefix('/').ok_or("E_SCOPE: explicit service response bound path")?.split('/').map(|s|s.replace("~1","/").replace("~0","~")).collect::<Vec<_>>();let (last,parents)=pieces.split_last().ok_or("E_SCOPE: actual response role path")?;let mut cursor=shape;for p in parents{cursor=cursor["fields"].get_mut(p).ok_or("E_SCOPE: original nested service input role missing")?;}cursor["fields"].as_object_mut().ok_or("E_SCOPE: actual service request input record")?.remove(last).ok_or("E_SCOPE: actual service response field missing")?;Ok(())}
@@ -27,6 +28,16 @@ pub(super) fn derive(objective:&str,files:&mut Vec<Value>,language:&Value,input:
  let mut css_source=format!("{}\n{layout_css}\n{theme}\nmain{{max-width:var(--surface-max,1440px);margin-inline:auto}}",include_str!("application_runtime_ui.css"));
  let state_js=mode=="state"&&has("event_journal.cjs")&&!has("event_journal.py");let reactive_js=matches!(mode,"reactive"|"inverse")&&(has("reactive_session.cjs")||has("source_inverse_session.cjs"))&&!has("reactive_session.py")&&!has("source_inverse_session.py");let title=objective.split(['.','\n',';']).next().unwrap_or(objective).trim();let title=title.chars().take(100).collect::<String>();let mut plan=json!({"schema":"asterion.control.original-application-navigation/1","identity":identity,"title":title,"exactOriginalObjectiveSha256":hash(objective),"runtimeMode":mode,"publicInput":public,"publicOutput":output,"routes":routes,"actualCompiledApplicationWorkflowSurfaces":workflow,"actualGeneratedPerApplicationComponentSourceDigest":hash(&compiled_surfaces),"actualOriginalPresentationIndependentlyEstablished":false,"actualSourceResultDocumentExport":{"enabled":document_requested,"format":"text/html","actualSourceStructuredResultLayout":true,"actualPrintReadyStyles":true,"actualGeneratedDocumentSourceDigest":if document_requested{json!(hash(document_runtime))}else{Value::Null},"actualHostArtifactExecutionEstablished":false,"externalEffectsAuthorized":false},"stateContract":if mode=="state"{graph.clone()}else{Value::Null},"reactiveContract":reactive,"inverseContract":inverse,"cancelAvailable":async_plan["actualOriginalFailureAndRetryPolicy"]["originalCancellationRequested"]==true,"inputAmendmentAvailable":mode=="async"&&async_plan["actualOriginalFailureAndRetryPolicy"]["originalInputAmendmentRequested"]==true,"actualOriginalInterfaceSourceRoleGraph":graph,"actualExternalEffectTransportAvailableFromUi":false,"actualHostUiExecutionEstablished":false,"actualHostSourceCompilationEstablished":false,"externalEffectsAuthorized":false});
  let mut html_source=include_str!("application_runtime_ui.html").to_owned();
+ // Independently compiled state workspaces replace the generic state
+ // shell, while retaining the exact original journal and operation APIs.
+ if mode=="state"&&inverse.is_null(){let compiled=match state_workspace::compile(objective,plan["title"].as_str().unwrap_or(""),graph,plan["routes"].as_array().ok_or("E_SCOPE: source workspace route inventory")?,&workflow){Ok(v)=>v,Err(e)if e.starts_with("E_INTEGRITY")=>return Err(e),Err(e)=>{plan["actualOriginalStateWorkspaceCompositionUnresolved"]=json!(e);None}};if let Some(specific)=compiled{
+  plan["routes"].as_array_mut().ok_or("E_SCOPE: source workspace route inventory")?.extend(specific.extra_routes);
+  plan["title"]=specific.plan["displayTitle"].clone();plan["actualApplicationSpecificStateWorkspace"]=specific.plan;
+  plan["actualOriginalStateWorkspaceSourceDigest"]=json!(hash(&specific.javascript));plan["actualGeneratedOriginalVisualCompositionSourceDigest"]=json!(hash(&specific.html));plan["actualSharedActionScreenUsed"]=json!(false);
+  html_source=specific.html;css_source.push_str(&specific.css);
+  js_source=format!("{}\n{}\n{}\n{}\n{}\n{}",include_str!("application_typed_controls.js"),compiled_surfaces,workflow_runtime,specific.javascript,document_runtime,include_str!("application_runtime_ui.js"));
+ }}
+
  // Preserve existing effect, state, reactive and explicit amendment
  // transports. Only the complete source-specific pure/async component
  // tree substitutes the generic route workspace.

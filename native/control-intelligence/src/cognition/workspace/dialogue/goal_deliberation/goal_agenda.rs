@@ -5,6 +5,8 @@ use super::*;
 mod semantic_revision;
 mod revision_frontier;
 mod purpose_refinement;
+mod scope_projection;
+pub(super) fn verified_goal_constraint_scope(s:&Interaction,m:&Value)->Result<Option<Value>,String>{scope_projection::verified(s,m)}
 pub(super) fn begin_purpose_refinement(s:&mut Interaction,grant:&Value,c:&AtomicBool)->Result<bool,String>{purpose_refinement::begin(s,grant,c)}
 const CATALOG:&str="sourceGoalAgenda";
 const SELECT:&str="pendingSourceGoalSelection";
@@ -66,7 +68,7 @@ pub(super) fn live_projection(s:&Interaction)->Vec<Value>{
   }
   let roots=parts.iter().filter_map(|p|p["source"].as_str()).chain(std::iter::once(source.as_str())).collect::<BTreeSet<_>>();
   if roots.iter().any(|r|registered_utterance(r)||!super::super::turn_synthesis::live_expression_source(s,r)){return None;}
-  Some(json!({"kind":"goal","identity":id,"originalSource":source,"originalText":text,"originalTextSha256":asterion_store::persistence::hash(text.as_bytes()),"conditions":conditions,"liveOriginalGoalComponentSources":roots,"actualLiveGoalLease":row["actualLiveGoalLease"],"actualLiveGoalProject":row["actualLiveGoalProject"],"actualOriginalProjectIdentity":row["actualLiveGoalProject"],"originalSourceLanguage":row["originalLanguage"],"sourceRoots":roots,"actualCurrentPurpose":identity(&s.discourse[active_field(s)])==&json!(id),"actualSourceGoalPurposeClarificationProposals":valid_purpose_replies(s,&row),"actualVolatileSourceGoalProjectionOnly":true,"externalEffectsAuthorized":false}))
+  Some(json!({"kind":"goal","identity":id,"originalSource":source,"originalText":text,"originalTextSha256":asterion_store::persistence::hash(text.as_bytes()),"conditions":conditions,"liveOriginalGoalComponentSources":roots,"actualLiveGoalLease":row["actualLiveGoalLease"],"actualLiveGoalProject":row["actualLiveGoalProject"],"actualOriginalProjectIdentity":row["actualLiveGoalProject"],"originalSourceLanguage":row["originalLanguage"],"sourceRoots":roots,"actualCurrentPurpose":identity(&s.discourse[active_field(s)])==&json!(id),"actualOriginalRetainedGoalConstraintProjection":row["actualOriginalRetainedGoalConstraintProjection"],"actualOriginalGoalConstraintScopeUnresolved":row["actualOriginalGoalConstraintScopeUnresolved"],"actualSourceGoalPurposeClarificationProposals":valid_purpose_replies(s,&row),"actualVolatileSourceGoalProjectionOnly":true,"externalEffectsAuthorized":false}))
  }).collect()
 }
 fn entries(s:&Interaction)->Vec<Value>{
@@ -109,7 +111,7 @@ pub(super) fn new_meaning(s:&Interaction,goals:Vec<Atom>,mut evidence:Value)->Re
  evidence["actualOriginalSourceLanguage"]=json!(if s.language=="auto"{"en"}else{s.language.as_str()});
  let text=s.text.trim();let start=s.text.find(text).unwrap_or(0);
  let span=json!([s.source_text_origin_offset.saturating_add(start as u64),s.source_text_origin_offset.saturating_add((start+text.len())as u64)]);let parts=vec![component(&s.source,text,&goals,evidence,span.clone())];
- let goals=collect_atoms(s,&parts).ok_or("E_GOAL_AGENDA: unsupported goal composition")?;let mut result=meaning(&goals,parts,json!(s.source),json!(s.source),"new-objective",Value::Null);result["agendaIdentity"]=json!(digest("control.source-goal-component-identity",&json!([s.source,span,goals]))?);Ok(result)
+ let goals=collect_atoms(s,&parts).ok_or("E_GOAL_AGENDA: unsupported goal composition")?;let mut result=meaning(&goals,parts,json!(s.source),json!(s.source),"new-objective",Value::Null);result["agendaIdentity"]=json!(digest("control.source-goal-component-identity",&json!([s.source,span,goals]))?);scope_projection::apply(s,&mut result)?;Ok(result)
 }
 pub(super) fn revise_admitted(s:&mut Interaction,goals:&[Atom],evidence:Value,repair:&Value,cancel:&AtomicBool)->Result<Option<Value>,String>{
  if repair["actualOriginalRevisionIntent"]!=true{return Ok(None);}
@@ -145,7 +147,7 @@ fn remember_purpose_refinement(s:&mut Interaction,record:&Value,reply:&Value)->b
 }
 fn replay(s:&Interaction,r:&Value)->Option<Value>{
  let components=r["goalComponents"].as_array()?.clone();let goals=collect_atoms(s,&components)?;
- let mut result=meaning(&goals,components,r["goalSource"].clone(),r["agendaIdentitySource"].clone(),"reconsider-existing-objective",r["goalSource"].clone());result["agendaIdentity"]=identity(r).clone();result["actualSourceGoalPurposeClarificationProposals"]=json!(valid_purpose_replies(s,r));Some(result)
+ let mut result=meaning(&goals,components,r["goalSource"].clone(),r["agendaIdentitySource"].clone(),"reconsider-existing-objective",r["goalSource"].clone());result["agendaIdentity"]=identity(r).clone();result["originalGoalEvidence"]=r["originalGoalEvidence"].clone();result["actualReadOnlyOriginalGoalReconsideration"]=json!(true);result["actualSourceGoalPurposeClarificationProposals"]=json!(valid_purpose_replies(s,r));scope_projection::apply(s,&mut result).ok()?;Some(result)
 }
 fn selected(s:&Interaction,rows:&[Value])->Option<Value>{
  let active=&s.discourse[active_field(s)];
@@ -171,7 +173,7 @@ fn amend(s:&Interaction,r:&Value,new:Value,operation:&str,cancel:&AtomicBool)->O
   result["originalGoalEvidence"]["actualExplicitGoalRevisionSource"]=source.clone();result["originalGoalEvidence"]["actualOwnerRevisionSelectionSource"]=json!(s.source);
   result["originalGoalEvidence"]["sourceRoots"]=json!(r["goalComponents"].as_array().into_iter().flatten().filter_map(|v|v["source"].as_str()).chain(std::iter::once(s.source.as_str())).collect::<BTreeSet<_>>());
  }
- Some(result)
+ scope_projection::apply(s,&mut result).ok()?;Some(result)
 }
 fn amendment(s:&mut Interaction,r:&Value,new:Value,op:&str,cancel:&AtomicBool)->Value{
  if let Some(m)=amend(s,r,new,op,cancel){return m;}
@@ -245,7 +247,7 @@ pub(super) fn select(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result
 }
 /// Retain all independent intents; revisions replace just their own lineage.
 pub(super) fn retain_finished(s:&mut Interaction,record:&mut Value){
- record["agendaSchema"]=json!(VERSION);record["agendaIdentitySource"]=s.meaning["agendaIdentitySource"].clone();record["agendaIdentity"]=identity(&s.meaning).clone();record["goalComponents"]=s.meaning["goalComponents"].clone();
+ record["agendaSchema"]=json!(VERSION);record["agendaIdentitySource"]=s.meaning["agendaIdentitySource"].clone();record["agendaIdentity"]=identity(&s.meaning).clone();record["goalComponents"]=s.meaning["goalComponents"].clone();for key in ["actualOriginalRetainedGoalConstraintProjection","actualOriginalGoalConstraintScopeUnresolved","orderedMilestoneChains","orderedMilestones","sourceProtectedInvariants"]{if let Some(v)=s.meaning.get(key){record[key]=v.clone();}}
  // A goal revision does not relabel an unpinned predecessor as a new
  // project-local source. A fresh exact source or an already scoped goal
  // lineage supplies the project binding.
@@ -296,7 +298,7 @@ pub(super) fn surviving(s:&Interaction,removed:&BTreeSet<String>)->Value{
     r["agendaIdentitySource"]=r["goalSource"].clone();r["agendaIdentity"]=r["goalSource"].clone();
     if let Some(o)=r["originalGoalEvidence"].as_object_mut(){o.remove("priorGoalSource");}
    }
-   if valid_record(s,&r){rows.push(r);}
+   if valid_record(s,&r){if let Some(atoms)=goal_atoms(&r["goals"]){let mut m=meaning(&atoms,r["goalComponents"].as_array().cloned().unwrap_or_default(),r["goalSource"].clone(),r["agendaIdentitySource"].clone(),"reconsider-after-source-retraction",Value::Null);m["originalGoalEvidence"]=r["originalGoalEvidence"].clone();let verified=scope_projection::apply(s,&mut m).is_ok()&&source_roots(s,&m["actualOriginalRetainedGoalConstraintProjection"]).is_disjoint(removed);for key in ["actualOriginalRetainedGoalConstraintProjection","actualOriginalGoalConstraintScopeUnresolved","orderedMilestoneChains","orderedMilestones","sourceProtectedInvariants","actualOriginalGoalPurposeCoverage"]{r.as_object_mut().map(|v|v.remove(key));if verified{if let Some(value)=m.get(key){r[key]=value.clone();}}}if !verified{r["actualOriginalGoalConstraintScopeUnresolved"]=json!(true);}let purpose=super::super::intent_context::current_native_goal_purpose(s,&r);if source_roots(s,&purpose).is_disjoint(removed){r["actualOriginalGoalPurposeCoverage"]=purpose;}rows.push(r);}}
   }
  }
  let active=identity(&s.discourse[active_field(s)]).as_str().or(s.discourse[active_field(s)]["goalSource"].as_str());

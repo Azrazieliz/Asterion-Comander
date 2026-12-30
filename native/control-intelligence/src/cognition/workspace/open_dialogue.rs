@@ -961,14 +961,23 @@ mod recurrent_coordination;
 /// installing a fact. The caller owns correction force and target revision.
 pub(super) fn repair_reading(s:&Interaction,text:&str,memory:u64,cancel:&AtomicBool)->Result<Option<Value>,String>{
  let model=match control_language_structure::embedded::model(memory){Ok(m)=>m,Err(e)if e.starts_with("E_RESOURCE")=>return Ok(None),Err(e)=>return Err(e)};
- let mut temp=s.clone();if text!=s.text{let positions=s.text.match_indices(text).map(|(i,_)|i as u64).take(2).collect::<Vec<_>>();let [i]=positions.as_slice()else{return Ok(None);};temp.source_text_origin_offset=s.source_text_origin_offset.saturating_add(*i);}temp.text=text.into();temp.meaning=Value::Null;temp.language="en".into();temp.pending=None;let g=control_language_structure::analyze(model,text,memory,cancel)?;let lattice=control_language_structure::joint_structure::analyze_hypotheses(model,text,6,8,memory/4,cancel)?;
+ let Some(offset)=dialogue::exact_source_slice_offset(s,text)else{return Ok(None);};let mut temp=s.clone();temp.source_text_origin_offset=s.source_text_origin_offset.checked_add(offset).ok_or("E_INTEGRITY: original native repair source offset")?;temp.text=text.into();temp.meaning=Value::Null;temp.language="en".into();temp.pending=None;let g=control_language_structure::analyze(model,text,memory,cancel)?;let lattice=control_language_structure::joint_structure::analyze_hypotheses(model,text,6,8,memory/4,cancel)?;
  let mut lex=LexicalRecovery::new(memory);let mut rows=vec![];for(rank,g)in std::iter::once(&g).chain(lattice["hypotheses"].as_array().into_iter().flatten().map(|r|&r["graph"])).enumerate(){rows.extend(derive_with_mode(&temp,model,g,rank,memory,false,cancel,&mut lex)?);rows.extend(coordinated(&temp,model,g,rank,memory,cancel,&mut lex)?);}
  if rows.is_empty(){rows.extend(orthographic_recovery(&temp,model,&g,memory,cancel,&mut lex,false)?);}
  if rows.is_empty(){for g in std::iter::once(&g).chain(lattice["hypotheses"].as_array().into_iter().flatten().filter(|r|r["actualCurrentIndependentlyQualifiedRoleSearch"]!=true).take(3).map(|r|&r["graph"])).chain(lattice["hypotheses"].as_array().into_iter().flatten().filter(|r|r["actualCurrentIndependentlyQualifiedRoleSearch"]==true).map(|r|&r["graph"])){rows.extend(attach_independently_acquired_role_proposal(linear_role_recovery::candidates(&temp,model,g,memory,cancel,&mut lex,false)?,g));}}
  let mut seen=BTreeSet::new();rows.retain(|r|structurally_admitted(r)&&r["meaning"]["act"]=="assert"&&r["meaning"]["supersedesFact"].is_null()&&seen.insert(r["meaning"]["atoms"].to_string()));
- if let [r]=rows.as_slice(){return Ok(Some(json!({"meaning":r["meaning"],"sourceEvidence":r,"completeCorrectionContentCoverage":true})));}
- if rows.is_empty(){if let Ok(m)=dialogue::compose(&temp,text,0){if m["act"]=="assert"&&m["supersedesFact"].is_null(){return Ok(Some(json!({"meaning":m,"sourceEvidence":{"nativeGrammarSourceReplay":true,"completeSourceCoverage":true},"completeCorrectionContentCoverage":true})));}}}
+ if let [r]=rows.as_slice(){let mut meaning=r["meaning"].clone();rebase_repair_roles(s,text,offset,&mut meaning)?;return Ok(Some(json!({"meaning":meaning,"sourceEvidence":r,"completeCorrectionContentCoverage":true})));}
+ if rows.is_empty(){if let Ok(mut m)=dialogue::compose(&temp,text,0){if m["act"]=="assert"&&m["supersedesFact"].is_null(){rebase_repair_roles(s,text,offset,&mut m)?;return Ok(Some(json!({"meaning":m,"sourceEvidence":{"nativeGrammarSourceReplay":true,"completeSourceCoverage":true},"completeCorrectionContentCoverage":true})));}}}
  Ok(None)
+}
+/// Child structural readings preserve immutable original absolute
+/// reference receipt identities. Only the displayed local role spans
+/// are projected into their exact borrowed parent source coordinates.
+fn rebase_repair_roles(s:&Interaction,text:&str,offset:u64,meaning:&mut Value)->Result<(),String>{
+ let rebase=|span:&mut Value|->Result<(),String>{if span.is_null(){return Ok(());}let(a,b)=span[0].as_u64().zip(span[1].as_u64()).ok_or("E_INTEGRITY: native original child role span")?;let literal=text.get(a as usize..b as usize).ok_or("E_INTEGRITY: native original child role text")?;let(x,y)=offset.checked_add(a).zip(offset.checked_add(b)).ok_or("E_INTEGRITY: native original parent role span")?;if s.text.get(x as usize..y as usize)!=Some(literal){return Err("E_INTEGRITY: native original parent role text changed".into());}*span=json!([x,y]);Ok(())};
+ for row in meaning["sourceRoleParticipants"].as_array_mut().into_iter().flatten(){if row["actualOriginalRoleSpanAbsolute"]!=true{rebase(&mut row["originalSourceSpan"])?;for marker in row["sourcePossessiveMarkers"].as_array_mut().into_iter().flatten(){rebase(&mut marker["sourceSpan"])?;}}}
+ for row in meaning["sourcePragmaticRoleReferences"].as_array_mut().into_iter().flatten(){row["actualOriginalChildLocalMentionSpan"]=row["originalMentionSpan"].clone();rebase(&mut row["originalMentionSpan"])?;}
+ Ok(())
 }
 /// Independent lexical/role reading of the proposition embedded under an
 /// actual grammatical modal. The modal token and external assertion force

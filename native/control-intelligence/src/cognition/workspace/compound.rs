@@ -197,6 +197,14 @@ fn ordered_goal_set(receipt:&Value)->Result<Option<Vec<Vec<Atom>>>,String>{
     }
     Ok(Some(stages))
 }
+/// Reopen an already admitted ordered native goal from its exact original
+/// independently understood compound clauses. Preserve the source order
+/// receipt rather than treating the final desired atom as the whole goal.
+pub(super) fn verified_ordered_goal_scope(original:&Value,raw:&str,source:&str,offset:u64)->Result<Option<Value>,String>{
+ if original["act"]!="goal"||original["composition"]!="source-ordered-compound-goal/1"||original["crossClauseOrderEstablished"]!=true||original["externalEffectsAuthorized"]!=false{return Ok(None);}let receipt=&original["compoundInterpretation"];if !exact_partition(raw,receipt)||receipt["fullyUnderstood"]!=true{return Ok(None);}
+ let Some(stages)=ordered_goal_set(receipt)?else{return Ok(None);};if original["orderedMilestones"]!=json!(stages)||original["atoms"]!=json!(stages.last().unwrap()){return Ok(None);}let rows=receipt["clauses"].as_array().unwrap();let mut proofs=Vec::new();for(i,row)in rows.iter().enumerate(){let(a,b)=(row["startByte"].as_u64().unwrap_or(u64::MAX),row["endByte"].as_u64().unwrap_or(0));let Some((lo,hi))=offset.checked_add(a).zip(offset.checked_add(b))else{return Ok(None);};proofs.push(json!({"actualOriginalOrderedStageOrdinal":i,"actualOriginalStageSource":source,"actualOriginalStageLocalSpan":[a,b],"actualOriginalStageAbsoluteSpan":[lo,hi],"actualExactOriginalStageText":row["text"],"actualOriginalOrderedStageAtoms":stages[i],"actualOriginalStageMeaning":clause_meaning(row),"actualIndependentSourceClauseMeaningEstablished":true}));}
+ let mut body=json!({"schema":"asterion.control.native-original-ordered-desired-scope/1","actualOriginalGoalSource":source,"actualOriginalGoalTextSha256":asterion_store::persistence::hash(raw.as_bytes()),"actualOriginalGoalSourceOffset":offset,"actualOriginalOrderedDesiredStageProofs":proofs,"actualOriginalOrderedMilestones":stages,"actualOriginalCompoundReceiptDigest":digest("control.native-ordered-goal-original-compound",receipt)?,"actualDesiredOrderNotObservedChronology":true,"externalEffectsAuthorized":false});let pin=digest("control.native-original-ordered-desired-scope",&body)?;body["digest"]=json!(pin);Ok(Some(body))
+}
 pub(super) fn begin(s:&mut Interaction,result:&Value)->Result<(),String>{
     begin_mode(s,result["compoundInterpretation"].clone(),true)
 }

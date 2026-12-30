@@ -1511,7 +1511,7 @@ pub(super) fn advance_source_revision_impact(s:&mut Interaction,grant:&Value,c:&
 /// retained or interpreted as meaning: validate the bounded UTF-8 bytes
 /// and persist only the original source span. An independently allocated
 /// copy requires a uniquely located original occurrence instead.
-fn exact_source_slice_offset(s:&Interaction,text:&str)->Option<u64>{
+pub(super) fn exact_source_slice_offset(s:&Interaction,text:&str)->Option<u64>{
  if text.is_empty(){return None;}if text==s.text{return Some(0);}
  let start=(text.as_ptr()as usize).checked_sub(s.text.as_ptr()as usize);
  if let Some(a)=start{if let Some(b)=a.checked_add(text.len()){if s.text.get(a..b)==Some(text){return u64::try_from(a).ok();}}}
@@ -1641,14 +1641,15 @@ pub(super) fn exact_retained_owner_source_pin(s:&Interaction,pin:&semantic::mean
  conversation_graph::entries(s).iter().any(|r|r["originalSource"]==pin.root&&r["originalText"].as_str().zip(r["originalUtteranceByteSpan"][0].as_u64()).is_some_and(|(raw,offset)|matches(raw,offset)))
 }
 pub(super) fn original_goal_component_source(s:&Interaction,row:&Value)->Option<(String,String,String,[u64;2])>{
- let source=row["source"].as_str().filter(|v|registered_utterance(v))?;let text=row["text"].as_str()?;let span=decode::<[u64;2]>(&row["originalSourceByteSpan"],"original goal component byte span").ok()?;
+ let source=row["source"].as_str().filter(|v|super::meaning_context::contextual_owner_source(s,v)&&!s.evidence.current_scope_revoked_roots().contains(*v))?;let text=row["text"].as_str()?;let span=decode::<[u64;2]>(&row["originalSourceByteSpan"],"original goal component byte span").ok()?;
  let matches=|raw:&str,origin:u64|span[0].checked_sub(origin).zip(span[1].checked_sub(origin)).is_some_and(|(a,b)|raw.get(a as usize..b as usize)==Some(text));
  if source==s.source&&matches(&s.text,s.source_text_origin_offset){return Some((source.into(),s.text.clone(),s.language.clone(),span));}
- for e in conversation_graph::entries(s){if e["originalSource"]!=source{continue;}let Some(raw)=e["originalText"].as_str()else{continue;};let Some(offset)=e["originalUtteranceByteSpan"][0].as_u64()else{continue;};if matches(raw,offset){return Some((source.into(),raw.into(),e["originalLanguage"].as_str().unwrap_or("auto").into(),span));}}
+ for e in conversation_graph::entries(s){if e["originalSource"]!=source||!registered_utterance(source)&&!conversation_graph::live_row_current(s,&e){continue;}let Some(raw)=e["originalText"].as_str()else{continue;};let Some(offset)=e["originalUtteranceByteSpan"][0].as_u64()else{continue;};if (registered_utterance(source)||e["actualOriginalTextSha256"]==asterion_store::persistence::hash(raw.as_bytes()))&&matches(raw,offset){return Some((source.into(),raw.into(),e["originalLanguage"].as_str().unwrap_or("auto").into(),span));}}
  None
 }
 pub(super) fn goal_deliberation_first(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<bool,String>{goal_deliberation::begin(s,grant,cancel)}
 pub(super) fn live_goal_projection(s:&Interaction)->Vec<Value>{goal_deliberation::live_goal_projection(s)}
+pub(super) fn verified_deliberated_goal_constraint_scope(s:&Interaction,m:&Value)->Result<Option<Value>,String>{goal_deliberation::verified_goal_constraint_scope(s,m)}
 pub(super) fn live_intent_lifecycle_blocked(s:&Interaction,kind:&str,id:&str,source:&str,text_sha:Option<&str>)->bool{intent_context::live_intent_lifecycle_blocked(s,kind,id,source,text_sha)}
 pub(super) fn live_intent_lifecycle_status(s:&Interaction,kind:&str,id:&str,source:&str,text_sha:Option<&str>)->String{intent_context::live_intent_lifecycle_status(s,kind,id,source,text_sha)}
 /// Exact independently retained same-lease owner occurrences may be live

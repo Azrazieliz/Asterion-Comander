@@ -153,8 +153,10 @@ impl Drop for OperationOwnerScope{fn drop(&mut self){ACTIVE_OPERATION_OWNER.with
 /// its native source continuation. Other strategies remain available.
 pub(super) fn grounding_cursor_identity(s:&Interaction,owner:&str)->Result<Option<String>,String>{
  let store=&s.discourse[OPERATION_FRONTIERS];
- if store["actualOriginalSource"]!=s.source||store["actualOriginalRequestSha256"]!=pin(&s.text)||store["actualOriginalSourceOffset"]!=s.source_text_origin_offset{return Ok(None);}
+ if store["schema"]!="asterion.control.source-operation-frontiers/2"||store["actualOriginalSource"]!=s.source{return Ok(None);}
+ let current_pin=pin(&s.text);
  let rows=store["frontiers"].as_object().into_iter().flatten().filter(|(_,r)|
+    r["actualOriginalRequestSha256"]==current_pin&&r["actualOriginalSourceOffset"]==s.source_text_origin_offset&&
     r["actualOwnerMechanisms"].as_array().is_some_and(|v|v.iter().any(|x|x==owner))&&r["checkpoint"].is_object())
     .map(|(key,r)|json!([key,r["checkpoint"]["digest"],r["totalWork"]])).collect::<Vec<_>>();
  if rows.is_empty(){Ok(None)}else{Ok(Some(value_pin(&json!(rows))?))}
@@ -171,10 +173,17 @@ fn acquire_original_operations(s:&mut Interaction,model:&control_language_struct
  let source_hash=pin(&s.text);let owner=ACTIVE_OPERATION_OWNER.with(std::cell::Cell::get);
  if !s.discourse.is_object(){s.discourse=json!({});}
  let exact={let existing=&s.discourse[OPERATION_FRONTIERS];
-    existing["actualOriginalSource"]==s.source&&existing["actualOriginalRequestSha256"]==source_hash&&existing["actualOriginalSourceOffset"]==s.source_text_origin_offset&&
-     existing["actualOriginalSelectedContractDigest"]==contract_pin&&existing["actualNativeStructureRevision"]==model.revision&&existing["frontiers"].is_object()};
- if !exact{s.discourse[OPERATION_FRONTIERS]=json!({"actualOriginalSource":s.source,"actualOriginalRequestSha256":source_hash,"actualOriginalSourceOffset":s.source_text_origin_offset,
-    "actualOriginalSelectedContractDigest":contract_pin,"actualNativeStructureRevision":model.revision,"frontiers":{}});}
+    existing["schema"]=="asterion.control.source-operation-frontiers/2"&&existing["actualOriginalSource"]==s.source&&existing["frontiers"].is_object()};
+ if !exact{s.discourse[OPERATION_FRONTIERS]=json!({"schema":"asterion.control.source-operation-frontiers/2","actualOriginalSource":s.source,"frontiers":{}});}
+ // A temporary independent or compound clause has its own source span.
+ // Switching between them must not discard an unchanged parent's
+ // acquired mechanism. Invalidate only the exact current scope whose
+ // source contract/model actually changed.
+ let offset=s.source_text_origin_offset;
+ if let Some(entries)=s.discourse[OPERATION_FRONTIERS]["frontiers"].as_object_mut(){
+    entries.retain(|_,r|r["actualOriginalRequestSha256"]!=source_hash||r["actualOriginalSourceOffset"]!=offset||
+       r["actualOriginalSelectedContractDigest"]==contract_pin&&r["actualNativeStructureRevision"]==model.revision);
+ }
  let old_extent=super::json_wire_extent(&s.discourse[OPERATION_FRONTIERS]).saturating_mul(4);
  let mut owners;
  let mut result={
@@ -193,7 +202,10 @@ fn acquire_original_operations(s:&mut Interaction,model:&control_language_struct
     owners=previous["actualOwnerMechanisms"].as_array().cloned().unwrap_or_default();
     let checkpoint=previous.get("checkpoint").filter(|v|v.is_object());
     match control_language_structure::operation_grounding::acquire(model,&s.text,contract,ontology,checkpoint,work,memory,c){
-       Ok(v)=>v,Err(e)if e.starts_with("E_CANCELLED")=>return Err(e),Err(e)if checkpoint.is_some()&&e.starts_with("E_INTEGRITY")=>return Err(e),Err(_)=>Value::Null,
+       Ok(v)=>v,Err(e)if e.starts_with("E_CANCELLED")=>return Err(e),
+       Err(e)if checkpoint.is_some()&&(e.starts_with("E_INTEGRITY")||e.starts_with("E_REVISION")||e.starts_with("E_CHECKPOINT"))=>return Err(e),
+       Err(e)if e.starts_with("E_RESOURCE")=>{s.blocker=json!({"kind":"memory-grant","detail":e,"actualSourceMechanismPhysicalRefusal":true});return Ok(Value::Null);},
+       Err(_)=>Value::Null,
     }
  };
  let used=result["actualWorkThisGrant"].as_u64().unwrap_or(0);
@@ -207,6 +219,7 @@ fn acquire_original_operations(s:&mut Interaction,model:&control_language_struct
  // the immediate source selector only needs the original role receipts.
  let checkpoint=result["checkpoint"].take();
  let retained=json!({"complete":complete,"actualNativeOperationReadings":result["actualNativeOperationReadings"],
+   "actualOriginalRequestSha256":source_hash,"actualOriginalSourceOffset":offset,"actualOriginalSelectedContractDigest":contract_pin,"actualNativeStructureRevision":model.revision,
    "checkpoint":checkpoint,"blocker":blocker,"totalWork":result["totalWork"],"attemptMemoryBytes":memory,
    "actualOwnerMechanisms":owners,"actualOriginalScopeAcquiredWithoutEffectAuthority":true});
  // Physical state budget; discard completed caches before abandoning
@@ -283,7 +296,13 @@ pub(super) fn select(s:&mut Interaction,model:&control_language_structure::Struc
  let primary_constraint=constraints.iter().any(|r|r["actualPrimaryConstraint"]==true);
  if primary_requests.is_empty(){return Ok(json!({"actualOriginalRequestContract":contract,"actualQualifiedRequestedOperationScopes":[],"actualOtherPrimaryRequestedOperationPresent":false,"actualOtherPrimaryDirectivePresent":primary_constraint,
     "actualRemainingOriginalRequestedOperationObligations":[],"actualOriginalConstraintObligations":constraints,"actualOriginalRequestForceWitnesses":forces,"actualEntireOriginalRequestGrounded":false,"actualOriginalOperationGroundingComplete":false,"effectAuthorityGranted":false}));}
- let mut selected_contract=contract.clone();
+ // Only the exact source fields consumed by native operation grounding
+ // enter the computational checkpoint identity. A larger lexical grant
+ // or a new diagnostic receipt cannot invalidate an unchanged role
+ // program. The complete original objective contract is retained below.
+ let mut selected_contract=json!({"schema":contract["schema"],"originalObjective":contract["originalObjective"],
+    "originalSha256":contract["originalSha256"],"sourceStructureRevision":contract["sourceStructureRevision"],
+    "sourceTokens":contract["sourceTokens"],"actualOriginalScopedQuantityCandidates":contract["actualOriginalScopedQuantityCandidates"]});
  // Ground negative source obligations using the same actual acquired
  // native operation vocabulary, but retain them as constraints, never
  // as action candidates. Positive operation identity alone cannot

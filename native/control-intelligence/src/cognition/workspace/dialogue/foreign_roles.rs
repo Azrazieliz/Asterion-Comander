@@ -282,7 +282,7 @@ pub(super) fn independent_question_arm(s:&mut Interaction,grant:&Value,cancel:&A
 /// Each clause is acquired with the same original native structural model.
 /// Questions keep separate answer-variable scopes; assertions retain their
 /// own atoms and exact byte spans within a shared attributed utterance.
-fn independent_source_spans(text:&str,memory:u64,cancel:&AtomicBool)->Result<Option<Vec<(usize,usize)>>,String>{
+pub(super) fn independent_source_spans(text:&str,memory:u64,cancel:&AtomicBool)->Result<Option<Vec<(usize,usize)>>,String>{
  let model=match control_language_structure::embedded_boundary::model(memory/4){Ok(v)=>v,Err(e)if e.starts_with("E_RESOURCE")=>return Ok(None),Err(e)=>return Err(e)};
  let rows=control_language_structure::boundary::segments(model,text,cancel)?;
  let mut spans=vec![];let mut end=0;
@@ -303,6 +303,7 @@ pub(super) fn repair_reading(s:&Interaction,text:&str,language:&str,grant:&Value
  }
  let result=correction_occurrences::bundle(s,text,readings)?;if let Some(row)=&result{if crate::cognition::workspace::serialized_extent(row)?.saturating_mul(8)>memory{return Err("E_RESOURCE: original correction occurrence bundle requires larger memory grant".into());}}Ok(result)
 }
+pub(super) fn bundle_correction_occurrences(s:&Interaction,text:&str,readings:Vec<(usize,usize,Value)>)->Result<Option<Value>,String>{correction_occurrences::bundle(s,text,readings)}
 pub(super) fn correction_antecedent_identity(s:&Interaction,reference:&Value)->Option<String>{correction_occurrences::antecedent_identity(s,reference)}
 fn compound_first(s:&mut Interaction,selection:&automatic_language::Selection,grant:&Value,cancel:&AtomicBool)->Result<bool,String>{
  let memory=grant["memoryBytes"].as_u64().unwrap_or(64<<20);let Some(spans)=independent_source_spans(&s.text,memory,cancel)?else{return Ok(false);};if spans.len()<2{return Ok(false);}
