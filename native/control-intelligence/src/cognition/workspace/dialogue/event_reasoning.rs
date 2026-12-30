@@ -11,6 +11,7 @@ mod counterpart_projection;
 mod contextual_inquiry;
 mod temporal_constraints;
 mod result_validation;
+mod contextual_relation_learning;
 const SCHEMA:&str="asterion.control.source-event-reasoning/1";
 const FIELD:&str="sourceEventConversationFocus";
 fn id(n:&Value)->Option<u64>{n["id"].as_u64()}
@@ -332,8 +333,8 @@ pub(super) fn finish(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result
  let q=atoms(&s.meaning)?;let [q]=q.as_slice()else{return Err("E_EVENT: event relation query not singular".into());};let [left,right]=q.arguments.as_slice()else{return Err("E_EVENT: event pair missing".into());};let(Some(left),Some(right))=(left.as_str(),right.as_str())else{return Err("E_EVENT: event identity missing".into());};
  let ev=events(s);let reading=&s.meaning["sourceEventReading"];if reading["actualLeftEventReferenceCandidates"].is_array()&&(event_ids(&match_events(s,&ev,&reading["left"],cancel))!=vec![left.to_owned()]||event_ids(&match_events(s,&ev,&reading["right"],cancel))!=vec![right.to_owned()]){reject(s,"source-event-reference-changed",json!({"actualEarlierOccurrenceReferenceNotReused":true}));return Ok(());}let(Some(a),Some(b))=(ev.get(left),ev.get(right))else{reject(s,"source-event-revoked",json!({"originalReferencePreserved":true}));return Ok(());};
  let proof=if matches!(q.predicate.as_str(),"event_before"|"event_overlap"){temporal_constraints::Snapshot::acquire(s,&ev,grant["memoryBytes"].as_u64().unwrap_or(64<<20),cancel)?.prove(q,cancel)?}else{temporal_constraints::direct_proof(s,q,cancel)?};let status=proof["status"].as_str().unwrap_or("unknown");let support=proof["actualSupportPath"].clone();let opposite=proof["actualContraryPath"].clone();let negative=proof["explicitContraryEvidence"].clone();
- let text=event_proof_text(s.language.as_str(),q,status);
- s.answers=json!({"status":status,"sourceEventReasoning":{"schema":SCHEMA,"originalQuery":q,"leftEvent":describe(a),"rightEvent":describe(b),"supportPath":support,"contraryPath":opposite,"explicitContraryEvidence":negative,"causalIdentificationEstablished":false,"actualSourceRulesOnly":true,"actualTemporalConstraintProof":proof,"unknownIsNotFalse":true},"closureComplete":s.knowledge.complete(),"externalEffectsAuthorized":false});
+ let mut text=event_proof_text(s.language.as_str(),q,status);let learned=if status=="unknown"{match contextual_relation_learning::acquire(s,q,&ev,grant,cancel){Ok(v)=>v,Err(e)if e.starts_with("E_RESOURCE")=>None,Err(e)=>return Err(e)}}else{None};if let Some(report)=&learned{text.push('\n');text.push_str(&contextual_relation_learning::text(&s.language,report));}
+ s.answers=json!({"status":status,"sourceEventReasoning":{"schema":SCHEMA,"originalQuery":q,"leftEvent":describe(a),"rightEvent":describe(b),"supportPath":support,"contraryPath":opposite,"explicitContraryEvidence":negative,"causalIdentificationEstablished":false,"actualSourceRulesOnly":true,"actualTemporalConstraintProof":proof,"actualLearnedContextualRelationHypothesis":learned,"unknownIsNotFalse":true},"closureComplete":s.knowledge.complete(),"externalEffectsAuthorized":false});
  s.responses.push(json!({"text":text}));s.phase="done".into();s.pending=None;s.blocker=Value::Null;experience(s,"semantic.source-event-reasoning",1,Some(status=="supported"||status=="refuted"),Value::Null);Ok(())
 }
 pub(super) fn reply(s:&Interaction)->Option<String>{
@@ -350,10 +351,11 @@ pub(super) fn observe(s:&mut Interaction){
  let mut history=s.discourse[FIELD]["occurrenceHistory"].as_array().into_iter().flatten().filter_map(Value::as_str).filter(|id|ev.contains_key(*id)).map(str::to_owned).collect::<Vec<_>>();
  let old_history=history.clone();for id in &topical{history.retain(|v|v!=id);history.insert(0,id.clone());}let memory=if s.meaning_memory_grant==0{64<<20}else{s.meaning_memory_grant};if crate::cognition::workspace::serialized_extent(&history).ok().is_none_or(|v|v.saturating_mul(8)>memory/16){history=old_history;s.answers["actualEventHistoryRetentionDeferred"]=json!(true);}
  for id in &history{if let Some(e)=ev.get(id){roots.extend(e.sources.iter().cloned());}}
- let left=topical.first().or_else(||history.get(1));let right=topical.get(1).or_else(||history.iter().find(|id|Some(*id)!=left));s.discourse[FIELD]=json!({"schema":SCHEMA,"source":s.source,"leftEvent":left,"rightEvent":right,"currentEventScope":topical,"occurrenceHistory":history,"sourceRoots":roots,"originalSourceEventReading":s.meaning["sourceEventReading"],"mentionOrderNotChronology":true,"worldFactsAssertedByFocus":false});
+ let left=topical.first().or_else(||history.get(1));let right=topical.get(1).or_else(||history.iter().find(|id|Some(*id)!=left));let mut focus=json!({"schema":SCHEMA,"source":s.source,"leftEvent":left,"rightEvent":right,"currentEventScope":topical,"occurrenceHistory":history,"sourceRoots":roots,"originalSourceEventReading":s.meaning["sourceEventReading"],"mentionOrderNotChronology":true,"worldFactsAssertedByFocus":false});contextual_relation_learning::preserve_focus(s,&mut focus);s.discourse[FIELD]=focus;
 }
-pub(super) fn roots(s:&Interaction)->BTreeSet<String>{s.discourse[FIELD]["sourceRoots"].as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_owned).collect()}
-pub(super) fn surviving(s:&Interaction,removed:&BTreeSet<String>)->Value{if roots(s).is_disjoint(removed){s.discourse[FIELD].clone()}else{Value::Null}}
+fn focus_roots(s:&Interaction)->BTreeSet<String>{s.discourse[FIELD]["sourceRoots"].as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_owned).collect()}
+pub(super) fn roots(s:&Interaction)->BTreeSet<String>{let mut out=focus_roots(s);out.extend(contextual_relation_learning::roots(s));out}
+pub(super) fn surviving(s:&Interaction,removed:&BTreeSet<String>)->Value{let mut focus=if focus_roots(s).is_disjoint(removed){s.discourse[FIELD].clone()}else{Value::Null};contextual_relation_learning::survive(s,removed,&mut focus);focus}
 
 /// Retrieve actual source event evidence from another participant's
 /// perspective. Shared lexical gloss/source concepts nominate relevance,
