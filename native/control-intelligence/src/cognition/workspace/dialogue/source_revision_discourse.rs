@@ -77,8 +77,9 @@ pub(super) fn pragmatic_revision_records(s:&Interaction)->Vec<Value>{rows(s).int
 /// active complete same-project owner-confirmed correspondence, retaining
 /// exact original correction source and source record identity.
 pub(super) fn retained_owner_role_concept_witnesses(s:&Interaction,a:&Atom)->Vec<Value>{retained_owner_role_concept_observations(s).into_iter().filter(|row|atom(&row["foreignAtom"]).is_some_and(|foreign|foreign.predicate==a.predicate&&foreign.arguments==a.arguments)).collect()}
-pub(super) fn retained_owner_role_concept_observations(s:&Interaction)->Vec<Value>{
- let records=rows(s);let active=collect_applicable_role_corrections(&records);let mut out=vec![];
+pub(super) fn retained_owner_role_concept_observations(s:&Interaction)->Vec<Value>{let records=rows(s);owner_role_concept_observations_in(s,&records)}
+fn owner_role_concept_observations_in(s:&Interaction,records:&[Value])->Vec<Value>{
+ let active=collect_applicable_role_corrections(records);let mut out=vec![];
  for row in active{if row["historicalConditionalOnly"]==true||row["ownerConfirmedReading"]!=true{continue;}let Some(record)=records.iter().find(|r|r["digest"]==row["actualRevisionRecordDigest"])else{continue;};let Some(foreign)=atom(&row["foreignAtom"])else{continue;};
   let Some(root)=row["revisionSource"].as_str().filter(|v|registered_utterance(v))else{continue;};let Some(text)=record["originalCorrectionText"].as_str()else{continue;};if record["actualOriginalCorrectionSourceSha256"]!=asterion_store::persistence::hash(text.as_bytes())||record["projectIdentity"]!=json!(super::super::meaning_context::project_identity(s))||!row["sourceRoots"].as_array().into_iter().flatten().any(|r|r.as_str()==Some(root)){continue;}
   let meaning=&record["actualOwnerRoleCorrection"]["originalMeaning"];if meaning["atoms"].as_array().is_none_or(|v|!v.contains(&json!(foreign))){continue;}if meaning["foreignRoleShape"]["completeSourceCoverage"]!=true{continue;}
@@ -86,6 +87,11 @@ pub(super) fn retained_owner_role_concept_observations(s:&Interaction)->Vec<Valu
  }out
 }
 
+/// Reopen original correction bytes only for the native contextual sense
+/// learner. Existing exact local-role witnesses retain their original format.
+pub(super) fn contextual_owner_role_observations(s:&Interaction,predicate:&str,arity:usize)->Vec<Value>{
+ let records=rows(s);owner_role_concept_observations_in(s,&records).into_iter().filter(|row|atom(&row["foreignAtom"]).is_some_and(|a|a.predicate==predicate&&a.arguments.len()==arity)).filter_map(|mut row|{let record=records.iter().find(|r|r["digest"]==row["actualRevisionRecordDigest"])?;let text=record["originalCorrectionText"].as_str()?;if row["actualOriginalCorrectionStatementSha256"]!=asterion_store::persistence::hash(text.as_bytes()){return None;}row["actualExactOriginalCorrectionStatementText"]=json!(text);Some(row)}).collect()
+}
 fn collect_applicable_role_corrections(records:&[Value])->Vec<Value>{
  let mut result=vec![];for record in records{let correction=&record["actualOwnerRoleCorrection"];let historical=&record["reviewedHistoricalCorrectionReplay"];
   if correction["targetRevalidated"]==true&&(correction["priorWorldFactReplacedOnly"]==true||correction["actualOriginalUtteranceRevisionOnly"]==true){let target=&correction["target"];let targets=target["batchTargets"].as_array().cloned().unwrap_or_else(||vec![target.clone()]);for t in targets{let mapping=&t["sourceLexicalMapping"];if mapping["originalForeignAtom"].is_object()&&(correction["ownerConfirmedReading"]==true||t["actualOwnerConfirmedCorrectionChoice"]==true||t["contextualExactRepair"].is_object()||t["sourceDisjointValidated"]==true){result.push(json!({"foreignAtom":mapping["originalForeignAtom"],"targetAtom":t["replacementAtom"],"originalRoleEvidence":t,"sourceRoots":record["sourceRoots"],"revisionSource":record["revisionSource"],"ownerConfirmedReading":correction["ownerConfirmedReading"]==true||t["actualOwnerConfirmedCorrectionChoice"]==true,"historicalConditionalOnly":false,"actualRevisionRecordDigest":record["digest"],"actualRevisionChanges":record["changes"]}));}}}

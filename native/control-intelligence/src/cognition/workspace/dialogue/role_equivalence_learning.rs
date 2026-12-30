@@ -5,6 +5,7 @@
 //! variables; it does not install a phrase lookup or rewrite stored facts.
 use super::*;
 mod metalinguistic_pair;
+mod context_sense_acquisition;
 const SCHEMA:&str="asterion.control.native-role-equivalence-learning/1";
 const FIELD:&str="roleEquivalenceLearning";
 fn clause(s:&Interaction,span:&metalinguistic_pair::Span,grant:&Value,cancel:&AtomicBool)->Result<Option<(Atom,Value)>,String>{
@@ -308,6 +309,14 @@ fn exact_predicate_inventory(s:&Interaction,a:&Atom,english:&mut control_languag
  }
  if a.predicate.contains(':'){return Ok(None);}let senses=english.original_candidates(&a.predicate,"v",c)?;if senses.is_empty(){return Ok(None);}Ok(Some((senses.keys().cloned().collect(),json!({"actualOriginalEnglishSenseInventory":senses}))))
 }
+/// Reopen one exact owner-confirmed correction concept independently of
+/// the source-context hypothesis that might later predict it.
+fn independent_correction_concept(s:&Interaction,a:&Atom,observation:&Value,source_inventory:&BTreeSet<String>,english:&mut control_language_structure::lexical_knowledge::Bank,foreign:&mut control_language_structure::interlingual_bank::Bank,memory:u64,c:&AtomicBool)->Result<Option<(String,Value)>,String>{
+ let Ok(target)=decode::<Atom>(&observation["targetAtom"],"actual owner confirmed correction target")else{return Ok(None);};let Some((target_ids,target_receipt))=exact_predicate_inventory(s,&target,english,foreign,c)?else{return Ok(None);};let Some(concept)=target_ids.first().filter(|v|target_ids.len()==1&&source_inventory.contains(*v))else{return Ok(None);};
+ let lexical=&observation["originalRoleEvidence"]["sourceLexicalMapping"];let roles=lexical["predicateWitnesses"].as_array().into_iter().flatten().filter(|w|w["originalForeignSense"]["englishSourceSynset"]==*concept&&w["canonicalRoleWitness"].is_object()).cloned().collect::<Vec<_>>();if roles.is_empty(){return Ok(None);}
+ let Some((_,role_proof))=role_alignment(a,&target,a.predicate.split_once(':').map(|(l,_)|l).unwrap_or("en"),target.predicate.split_once(':').map(|(l,_)|l).unwrap_or("en"),memory,c)?else{return Ok(None);};
+ Ok(Some((concept.clone(),json!({"actualOriginalOwnerCorrection":observation,"actualIndependentTargetSenseInventory":target_receipt,"actualOriginalPredicateRoleWitnesses":roles,"actualIndependentExactParticipantAlignment":role_proof}))))
+}
 /// Qualify recurring exact local meaning only from an independently
 /// confirmed correction whose target has one original lexical concept,
 /// whose source inventory contains that concept, and whose original
@@ -317,10 +326,8 @@ fn correction_concept_witness(s:&Interaction,a:&Atom,memory:u64,c:&AtomicBool)->
  let observations=super::source_revision_discourse::retained_owner_role_concept_witnesses(s,a);if observations.is_empty(){return Ok(None);}
  let mut english=control_language_structure::lexical_knowledge::Bank::new(memory/4);let mut foreign=control_language_structure::interlingual_bank::Bank::new(memory/3);
  let Some((source_inventory,source_proof))=exact_predicate_inventory(s,a,&mut english,&mut foreign,c)?else{return Ok(None);};let mut scoped=BTreeMap::<String,Vec<Value>>::new();let mut unresolved=false;
- for observation in observations{if c.load(Ordering::Acquire){return Err("E_CANCELLED: original owner correction concept evidence".into());}let Ok(target)=decode::<Atom>(&observation["targetAtom"],"actual owner confirmed correction target")else{unresolved=true;continue;};let Some((target_ids,target_receipt))=exact_predicate_inventory(s,&target,&mut english,&mut foreign,c)?else{unresolved=true;continue;};let Some(concept)=target_ids.first().filter(|v|target_ids.len()==1&&source_inventory.contains(*v))else{unresolved=true;continue;};
-  let lexical=&observation["originalRoleEvidence"]["sourceLexicalMapping"];let roles=lexical["predicateWitnesses"].as_array().into_iter().flatten().filter(|w|w["originalForeignSense"]["englishSourceSynset"]==*concept&&w["canonicalRoleWitness"].is_object()).cloned().collect::<Vec<_>>();if roles.is_empty(){unresolved=true;continue;}
-  let alignment=role_alignment(a,&target,a.predicate.split_once(':').map(|(l,_)|l).unwrap_or("en"),target.predicate.split_once(':').map(|(l,_)|l).unwrap_or("en"),memory,c)?;let Some((_,role_proof))=alignment else{unresolved=true;continue;};
-  scoped.entry(concept.clone()).or_default().push(json!({"actualOriginalOwnerCorrection":observation,"actualIndependentTargetSenseInventory":target_receipt,"actualOriginalPredicateRoleWitnesses":roles,"actualIndependentExactParticipantAlignment":role_proof}));
+ for observation in observations{if c.load(Ordering::Acquire){return Err("E_CANCELLED: original owner correction concept evidence".into());}let Some((concept,proof))=independent_correction_concept(s,a,&observation,&source_inventory,&mut english,&mut foreign,memory,c)?else{unresolved=true;continue;};
+  scoped.entry(concept).or_default().push(proof);
  }
  // A competing or unqualified local correction cannot silently select
  // the convenient concept. Require agreement in the complete retained
@@ -376,7 +383,7 @@ pub(super) fn apply(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<
 pub(super) fn choose_transfer(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<bool,String>{query_transfer::choose(s,grant,cancel)}
 
 pub(super) fn roots(s:&Interaction)->BTreeSet<String>{
- let mut roots=BTreeSet::new();if let Some(entries)=s.discourse[FIELD]["entries"].as_object(){
+ let mut roots=context_sense_acquisition::roots(s);if let Some(entries)=s.discourse[FIELD]["entries"].as_object(){
   for family in entries.values(){for entry in family["variants"].as_object().into_iter().flat_map(|m|m.values()){for pair in ["fit","heldout","contrary"].into_iter().flat_map(|key|entry[key].as_array().into_iter().flatten()){
    if let Some(v)=pair["source"].as_str().filter(|v|registered_utterance(v)){roots.insert(v.to_owned());}roots.extend(pair_origin_roots(pair));
   }}}
@@ -507,6 +514,7 @@ pub(super) fn synchronize_projections(s:&mut Interaction,grant:&Value,cancel:&At
 pub(super) fn retained_after_retraction(s:&Interaction,removed:&BTreeSet<String>)->Value{
  let mut catalog=s.discourse[FIELD].clone();
  if catalog["schema"]!=SCHEMA{return Value::Null;}
+ context_sense_acquisition::retire(&mut catalog,removed);
  if let Some(families)=catalog["entries"].as_object_mut(){for family in families.values_mut(){
   if let Some(variants)=family["variants"].as_object_mut(){for entry in variants.values_mut(){
    for name in ["fit","heldout","contrary"]{if let Some(rows)=entry[name].as_array_mut(){rows.retain(|r|r["source"].as_str().is_some_and(|id|!removed.contains(id))&&pair_origin_roots(r).is_disjoint(removed));}}
