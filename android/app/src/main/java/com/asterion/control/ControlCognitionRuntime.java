@@ -252,8 +252,13 @@ public final class ControlCognitionRuntime {
             if(Boolean.TRUE.equals(request.opt("parallelBundleOwnerAdmitted"))&&!execution.nativeYieldRequested()&&!Boolean.TRUE.equals(result.opt("objectiveComplete"))){result.put("objectiveComplete",false);result.put("parallelObjectiveFulfillmentEstablished",false);}
             if(operation.equals("competence.construct")&&!result.optBoolean("competence_acquired",false))
                 result.put("objectiveComplete",false).put("blocked",true).put("blockKind","independent_evidence");
-            // A slice (including a terminally blocked one) is not completion.
-            if(!execution.nativeYieldRequested()&&(!grounded(operation)||!Boolean.FALSE.equals(result.opt("objectiveComplete"))))
+            // Never omit an actual terminal reasoning failure merely because
+            // it was not successful. Renewable slices are still not outcomes.
+            // Retain the original task identity and its diagnostic separately
+            // from whether this native invocation returned successfully.
+            boolean renewableGrounded=grounded(operation)&&
+                (Boolean.TRUE.equals(result.opt("continuationSaved"))||"reasoning_checkpoint".equals(result.opt("blockKind")));
+            if(!execution.nativeYieldRequested()&&!renewableGrounded)
                 recordExperience(operation,result,request,android.os.SystemClock.elapsedRealtime()-began,!result.has("ok")||result.optBoolean("ok"));
             if(!result.has("ok"))result.put("ok",true);return result;
         }catch(Exception failure){
@@ -4106,7 +4111,10 @@ public final class ControlCognitionRuntime {
     }
     private void recordExperience(String operation,JSONObject result,JSONObject request,long elapsed,boolean completed){
         try{String project=request.optString("project","General"),conversation=request.optString("conversation_id",request.optString("conversationId",""));
-            String digest=sha256(result.toString()),id="task-result:"+sha256(project)+":"+operation+":"+digest+(conversation.isEmpty()?"":":"+conversation),event="experience:"+sha256(id);
+            if(!conversation.isEmpty()&&!ControlAssistantPreferences.reuseHistory(app))return;
+            ControlCognitiveTasks.Execution running=currentExecution.get();
+            String originalRequestPin=running==null?ControlCognitiveTasks.requestSha256(request):running.requestSha256();
+            String digest=sha256(result.toString()),id="task-result:"+sha256(project)+":"+operation+":"+digest+":"+originalRequestPin+(conversation.isEmpty()?"":":"+conversation),event="experience:"+sha256(id);
             if(cognition.evidenceMetadata().getJSONObject("records").has(event))return;
             String scope=conversation.isEmpty()?"task:"+id:"conversation:"+conversation;
             JSONArray evidence=new JSONArray(),recordEvidence=new JSONArray();String nativeContext="";
@@ -4118,8 +4126,7 @@ public final class ControlCognitionRuntime {
                     JSONArray projectRecords=ControlProjectKnowledge.recordIds(context.optJSONArray("projectKnowledgePins"));
                     for(int i=0;i<projectRecords.length();i++)recordEvidence.put(projectRecords.getString(i));}
                 else{String utterance=ControlNativeCognition.sourceIdentity(request);if(cognition.sourceSnapshot(utterance)!=null)evidence.put(utterance);}
-            }else if(operation.startsWith("cognition.")){
-                ControlCognitiveTasks.Execution running=currentExecution.get();
+            }else if(operation.startsWith("cognition.")||grounded(operation)){
                 JSONObject provenance=ControlNativeCognition.evidenceDependencies(cognition.evidenceMetadata(),request,result,running==null?null:running.checkpoint());
                 evidence=provenance.getJSONArray("source_ids");recordEvidence=provenance.getJSONArray("record_ids");
             }
@@ -4133,9 +4140,29 @@ public final class ControlCognitionRuntime {
             // Elysium manifestations, including native Work and Chat.
             ControlObjectiveOutcome.View outcome=ControlObjectiveOutcome.inspect(result);
             boolean objectiveComplete=completed&&(outcome.present()?outcome.valid()&&outcome.objectiveComplete():Boolean.TRUE.equals(result.opt("objectiveComplete")));
+            String blockKind=result.optString("blockKind","");
+            JSONObject interaction=ControlObjectiveOutcome.interaction(result),typed=interaction==null?null:interaction.optJSONObject("objectiveOutcome");
+            JSONObject gap=typed==null?null:typed.optJSONObject("actualCapabilityGap");
+            JSONObject dimensions=gap==null?null:gap.optJSONObject("actualObservedFinalObjectiveDimensions");
+            boolean deferred=outcome.valid()&&(outcome.suspended()||outcome.awaitingAction())||
+                dimensions!=null&&Boolean.TRUE.equals(dimensions.opt("actualMechanismOutcomeFeedbackDeferred"))||
+                Set.of("reasoning_resource","resource-admission","native-profile").contains(blockKind);
+            String observation=deferred?"deferred-computation-or-review":objectiveComplete?"verified-objective-completion":
+                completed?"returned-without-objective-completion":"native-invocation-failed";
+            // Store only the original task/result identity and a bounded
+            // observed diagnosis. Full source and repair evidence remains
+            // in the source-revocable original task, not duplicated here.
+            JSONObject diagnostic=new JSONObject().put("schema","asterion.control.observed-task-experience/1")
+                .put("originalRequestSha256",originalRequestPin).put("originalResultSha256",digest)
+                .put("originalTaskId",running==null?JSONObject.NULL:running.taskId())
+                .put("observation",observation).put("blockKind",blockKind)
+                .put("originalOutcomeSha256",typed==null?JSONObject.NULL:ControlCognitiveTasks.requestSha256(typed))
+                .put("actualNativeReturnObserved",completed).put("actualCompetenceFailureEstablished",false)
+                .put("actualObjectiveOutcomeObserved",!deferred).put("externalEffectsAuthorized",false);
             ControlAffect.EventAppraisal appraisal=ControlAffect.appraise(operation,result,cognition.evidenceMetadata().getJSONObject("records"),elapsed,completed);
             cognition.apply("experience",new JSONObject().put("id",event).put("project",project).put("subject","Control").put("predicate","computation_executed").put("value",operation)
-                .put("source_ids",evidence).put("epistemic","observation").put("elapsed_ms",elapsed).put("completion_observed",completed).put("objective_completion_observed",objectiveComplete)
+                .put("source_ids",evidence).put("record_ids",recordEvidence).put("epistemic","observation").put("elapsed_ms",elapsed).put("completion_observed",completed&&!deferred).put("objective_completion_observed",objectiveComplete)
+                .put("actual_observed_task_experience",diagnostic)
                 .put("meaningful_answer_observed",outcome.present()&&outcome.valid()&&outcome.meaningful())
                 .put("objective_fulfillment_state",outcome.present()&&outcome.valid()?outcome.fulfillment():objectiveComplete?"complete":"unresolved")
                 .put("verified_external_effect_observed",outcome.present()&&outcome.valid()&&outcome.verifiedExternalEffect())
