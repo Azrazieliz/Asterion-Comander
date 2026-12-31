@@ -377,6 +377,13 @@ final class ControlRepositoryAcquisition {
             if(scopes.length()==0||joint.optInt("actualJointSourceTransactionCoveredPorts",-1)!=scopes.length())return false;
             for(int i=0;i<scopes.length();i++){JSONObject scope=scopes.getJSONObject(i);if(!scope.optString("actualJointCandidateReopenedProgramDigest").matches("[a-f0-9]{64}"))return false;
                 changed|=scope.optBoolean("sourceEditRequired",false);
+                if(scope.optBoolean("actualSourceIdentityReplacesRedundantProspectiveExecutions",false)){
+                    JSONArray identities=scope.optJSONArray("actualReopenedExactSourceComputationIdentities");
+                    if(identities==null||identities.length()==0||!Boolean.TRUE.equals(scope.opt("actualUnexecutedSourceInputsNotCountedAsPassed")))return false;
+                    for(int j=0;j<identities.length();j++){JSONObject proof=identities.getJSONObject(j);
+                        if(!Boolean.TRUE.equals(proof.opt("actualExactPureProgramIdentity"))||!proof.optString("exactCanonicalProgramDigest").matches("[a-f0-9]{64}")||
+                            !Boolean.FALSE.equals(proof.opt("actualIndependentWholeObjectiveFulfillmentEstablished")))return false;}
+                }
                 JSONArray observations=scope.getJSONArray("actualJointSourceContractObservations");if(observations.length()==0)return false;
                 for(int j=0;j<observations.length();j++){JSONObject row=observations.getJSONObject(j);if(!Boolean.TRUE.equals(row.opt("matched"))||!row.has("actualJointCandidateOutput")||
                     !row.has("actualOriginalSourceContract")||row.optJSONObject("actualJointCandidateExecutionReceipt")==null)return false;}

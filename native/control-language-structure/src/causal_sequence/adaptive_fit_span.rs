@@ -19,7 +19,7 @@ pub(super) fn work_extent(cfg:&Config,v:usize,prior:usize,span:usize)->u64{
  let n=span as u64;let d=cfg.width as u64;let l=cfg.depth as u64;let square=mul(d,d);
  let outputs=if cfg.factored_output{factored_output::group_extent(v)as u64}else{v as u64};
  let base=mul(outputs.saturating_add(cfg.structural_role_classes as u64),d).saturating_add(mul(mul(l,square),2))
-  .saturating_add(if cfg.gated_memory{mul(mul(l,d),12)}else{0});
+  .saturating_add(if cfg.gated_memory{mul(mul(l,d),12)}else{0}).saturating_add(if cfg.normalized_recurrent{mul(mul(l,d),12)}else{0});
  let attention=if cfg.attention_heads>0{
   // Q/K/V/output and their reverse products, plus actual bounded-window
   // dot product and softmax incidence. A detached prefix still has exact
@@ -48,7 +48,7 @@ pub(super) fn resident_extent(cfg:&Config,v:usize,prior:usize,span:usize)->u64{
  // and tokenizer indexes are separately accounted by the fitting owner.
  let model=(count as u64).saturating_mul(4).saturating_add(gradient_storage::gradient_extent(count,v,cfg.width,span,cfg.factored_output));
  let states=mul(mul(t.saturating_add(1),l),mul(d,8).saturating_add(48)).saturating_add(mul(t,mul(d,16).saturating_add(96)));
- let gates=if cfg.gated_memory{mul(mul(t,l),mul(d,8).saturating_add(64))}else{0};
+ let gates=(if cfg.gated_memory{mul(mul(t,l),mul(d,8).saturating_add(96))}else{0}).saturating_add(if cfg.normalized_recurrent{mul(mul(t,l),mul(d,4).saturating_add(96))}else{0});
  let attention=if cfg.attention_heads>0{mul(positions,mul(d,24).saturating_add(mul(cfg.attention_heads as u64,8)).saturating_add(192)).saturating_add(mul(t,mul(d,8))).saturating_add(mul(d,64)).saturating_add(mul(positions.min(cfg.context as u64),mul(cfg.attention_heads as u64,8))).saturating_add(mul(cfg.attention_heads as u64,64))}else{0};
  model.saturating_add(states).saturating_add(gates).saturating_add(attention)
   .saturating_add(mul(v as u64,96)).saturating_add(mul(cfg.structural_role_classes as u64,180))

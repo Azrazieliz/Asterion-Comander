@@ -20,7 +20,7 @@ fn target_work(m:&Checkpoint,n:usize)->u64{
     (m.config.width as u64).saturating_mul(v as u64).saturating_mul(n as u64).saturating_mul(5)
 }
 fn trajectory_bytes(m:&Checkpoint,n:usize)->u64{
-    (n as u64).saturating_add(1).saturating_mul(m.config.depth as u64).saturating_mul((m.config.width as u64).saturating_mul(if m.config.gated_memory{15}else{7}).saturating_add(96))
+    (n as u64).saturating_add(1).saturating_mul(m.config.depth as u64).saturating_mul((m.config.width as u64).saturating_mul((if m.config.gated_memory{15}else{7})+if m.config.normalized_recurrent{5}else{0}).saturating_add(96))
         .saturating_add((n as u64).saturating_mul((m.config.width as u64).saturating_mul(8).saturating_add(96)))
 }
 fn ranges(m:&Checkpoint,ids:&[usize],start:usize,n:usize,learn_from:usize,anchor:usize,roles:&[Vec<structural_supervision::AlignedRole>])->(BTreeMap<usize,usize>,usize){
@@ -58,7 +58,7 @@ struct Reverse{start:usize,end:usize,states:Vec<Vec<Vec<f32>>>,traces:Vec<Vec<re
 impl Reverse{
     fn new(m:&Checkpoint,ids:&[usize],start:usize,end:usize,c:&AtomicBool)->Result<Self>{
         let mut states=vec![m.initial()];let mut traces=vec![];
-        for &id in ids[start..end].iter().rev(){cancelled(c)?;if m.config.gated_memory{let mut step=vec![];states.push(m.step_with_trace(id,states.last().unwrap(),Some(&mut step)));traces.push(step);}else{states.push(m.step(id,states.last().unwrap()));}}
+        for &id in ids[start..end].iter().rev(){cancelled(c)?;if m.config.gated_memory||m.config.normalized_recurrent{let mut step=vec![];states.push(m.step_with_trace(id,states.last().unwrap(),Some(&mut step)));traces.push(step);}else{states.push(m.step(id,states.last().unwrap()));}}
         Ok(Self{start,end,states,traces,future:vec![vec![0.;m.config.width];end-start]})
     }
     fn right(&self,r:std::ops::Range<usize>)->Option<&[f32]>{if r.end!=self.end||r.start<self.start||r.is_empty(){return None;}self.states.get(r.len())?.last().map(Vec::as_slice)}
@@ -67,10 +67,7 @@ impl Reverse{
         let d=m.config.width;let depth=m.config.depth;let mut carry=m.initial();let mut steps=0u64;
         for t in (0..self.future.len()).rev(){cancelled(c)?;for(j,&g)in self.future[t].iter().enumerate(){carry[depth-1][j]+=g;}if carry.iter().flatten().all(|v|*v==0.){continue;}
             let id=ids[self.end-1-t];steps+=1;
-            for l in (0..depth).rev(){let o=m.layer(l);let state=&self.states[t+1][l];let prev=&self.states[t][l];let x=if l==0{&m.weights[id*d..(id+1)*d]}else{&self.states[t+1][l-1]};let mut dx=vec![0.;d];let mut dh=vec![0.;d];
-                for i in 0..d{let dz=if m.config.gated_memory{let gate=o+2*d*d+d;let trace=&self.traces[t][l];let rev=recurrent_memory::backward(carry[l][i],trace.candidate[i],trace.gate[i],x[i],prev[i],m.weights[gate+i],m.weights[gate+d+i]);
-                    grad.add(gate+i,rev.a);grad.add(gate+d+i,rev.b);grad.add(gate+2*d+i,rev.bias);dx[i]+=rev.input;dh[i]+=rev.previous;rev.candidate_logit
-                }else{carry[l][i]*(1.-state[i]*state[i])};grad.add(o+2*d*d+i,dz);let xo=o+i*d;let ho=o+d*d+i*d;numerics::axpy(grad.range_mut(xo,d),x,dz);numerics::axpy(grad.range_mut(ho,d),prev,dz);numerics::axpy(&mut dx,&m.weights[xo..xo+d],dz);numerics::axpy(&mut dh,&m.weights[ho..ho+d],dz);}
+            for l in (0..depth).rev(){let state=&self.states[t+1][l];let prev=&self.states[t][l];let x=if l==0{&m.weights[id*d..(id+1)*d]}else{&self.states[t+1][l-1]};let trace=self.traces.get(t).and_then(|row|row.get(l));let(dx,dh)=m.backward_recurrent_layer(l,x,prev,state,&carry[l],trace,grad)?;
                 carry[l]=dh;if l==0{for(j,&g)in dx.iter().enumerate(){grad.add(id*d+j,g);}}else{for(j,&g)in dx.iter().enumerate(){carry[l-1][j]+=g;}}
             }
         }Ok(steps)

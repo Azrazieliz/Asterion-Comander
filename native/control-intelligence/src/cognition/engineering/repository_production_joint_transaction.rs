@@ -29,9 +29,21 @@ pub(super) fn qualify(snapshot:&Value,scopes:&[Scope],memory:u64,b:&mut Budget,c
   // runtime behavior; report that scope instead of claiming its validity.
   if !scope.original_scope_linked&&scope.proposal.is_none(){return Ok(None);}
   let linked=match repository::import(&json!({"snapshot":revised,"entry":scope.entry,"grant":{"memoryBytes":memory}}),c){Ok(v)if v["state"]=="linked"=>v,Err(e)if e.starts_with("E_RESOURCE")||e.starts_with("E_CANCELLED")=>return Err(e),_=>return Ok(None)};if analysis::pure_closed(&linked["program"]).is_err(){return Ok(None);}
+  // The actual combined source is reopened above. Re-establish the exact
+  // executable identity against every matching, original unconditional
+  // production oracle, rather than replaying hundreds of equivalent probes.
+  // No independent owner evaluation is skipped, and nonidentical programs
+  // still undergo the existing full source contract competition.
+  let mut identity_proofs=vec![];
+  if scope.proposal.as_ref().is_some_and(|p|p["actualExactDirectOriginalContractConstruction"]["schema"]=="asterion.control.exact-direct-original-contract-construction/1"){
+   for oracle in &scope.sources{if oracle.contract["actualReferenceDoesNotReachTarget"]!=true||!oracle.contract["actualOriginalAssertion"].is_string(){identity_proofs.clear();break;}
+    match exact_direct_program_identity(&oracle.program,&linked["program"])?{Some(proof)=>identity_proofs.push(proof),None=>{identity_proofs.clear();break;}}
+   }
+  }
+  let exact_identity=!identity_proofs.is_empty()&&identity_proofs.len()==scope.sources.len();
   let mut admitted=0usize;let mut rows=vec![];
-  for probe in &scope.probes{let x=&probe["input"];let Some((want,evidence))=expected(&scope.sources,x,b,c)?else{continue;};let got=match b.run(&linked["program"],x,c){Ok(v)=>v,Err(e)if e.starts_with("E_RESOURCE")||e.starts_with("E_CANCELLED")=>return Err(e),_=>return Ok(None)};if got["output"]!=want{return Ok(None);}admitted+=1;rows.push(json!({"input":x,"partition":probe["partition"],"actualOriginalSourceContract":evidence,"actualJointCandidateOutput":got["output"],"actualJointCandidateExecutionReceipt":got["receipt"],"matched":true}));}
-  if admitted==0{return Ok(None);}replay.push(json!({"entry":scope.entry,"actualJointCandidateReopenedProgramDigest":linked["programDigest"],"actualJointSourceContractObservations":rows,"originallyLinked":scope.original_scope_linked,"sourceEditRequired":scope.proposal.is_some()}));
+  for probe in &scope.probes{let x=&probe["input"];let Some((want,evidence))=expected(&scope.sources,x,b,c)?else{continue;};let got=match b.run(&linked["program"],x,c){Ok(v)=>v,Err(e)if e.starts_with("E_RESOURCE")||e.starts_with("E_CANCELLED")=>return Err(e),_=>return Ok(None)};if got["output"]!=want{return Ok(None);}admitted+=1;rows.push(json!({"input":x,"partition":probe["partition"],"actualOriginalSourceContract":evidence,"actualJointCandidateOutput":got["output"],"actualJointCandidateExecutionReceipt":got["receipt"],"matched":true}));if exact_identity{break;}}
+  if admitted==0{return Ok(None);}replay.push(json!({"entry":scope.entry,"actualJointCandidateReopenedProgramDigest":linked["programDigest"],"actualJointSourceContractObservations":rows,"actualReopenedExactSourceComputationIdentities":identity_proofs,"actualSourceIdentityReplacesRedundantProspectiveExecutions":exact_identity,"actualUnexecutedSourceInputsNotCountedAsPassed":true,"originallyLinked":scope.original_scope_linked,"sourceEditRequired":scope.proposal.is_some()}));
  }
  Ok(Some(json!({"sourceProposal":proposal,"candidateSnapshot":revised,"actualJointReopenedOriginalContractScopes":replay,"actualJointSourceTransactionCoveredPorts":replay.len(),"actualIndependentWholeObjectiveFulfillmentEstablished":false,"actualOriginalRepositoryModified":false})))
 }

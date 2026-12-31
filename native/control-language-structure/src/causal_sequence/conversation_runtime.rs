@@ -78,16 +78,22 @@ pub fn represent(pin:&str,text:&str,memory:u64,mut work:u64,c:&AtomicBool)->Resu
     let encoder=model.encoder(text.len(),memory,work,false);
     take_work(&mut work,encoder.work_extent(text.len()))?;
     let ids=encoder.encode(text);
-    let mut state=model.initial();let mut cache=attention_cache::Cache::new();
-    for token in std::iter::once(BOS).chain(ids.iter().copied()){cancelled(c)?;take_work(&mut work,attention_cache::Cache::consume_cost(&model))?;
-      state=model.step(token,&state);cache.append(&model,state.last().ok_or("E_INTEGRITY: native learned recurrent representation")?);}
-    take_work(&mut work,attention_cache::Cache::predict_cost(&model,cache.len()))?;
+    let mut state=model.initial();let mut cache=attention_cache::Cache::new();let width=model.config.width;let mut pooled=vec![0f64;width];let mut actual_positions=0u64;
+    for (position,token) in std::iter::once(BOS).chain(ids.iter().copied()).enumerate(){cancelled(c)?;take_work(&mut work,attention_cache::Cache::consume_cost(&model).saturating_add(width as u64*2))?;
+      state=model.step(token,&state);let top=state.last().ok_or("E_INTEGRITY: native learned recurrent representation")?;cache.append(&model,top);
+      if position>0{for (sum,&coordinate) in pooled.iter_mut().zip(top){*sum+=f64::from(coordinate);}actual_positions+=1;}}
+    take_work(&mut work,attention_cache::Cache::predict_cost(&model,cache.len()).saturating_add(width as u64*8))?;
     let vector=cache.output(&model,state.last().ok_or("E_INTEGRITY: native learned context state")?);
-    let norm=vector.iter().map(|&x|f64::from(x)*f64::from(x)).sum::<f64>().sqrt();
-    if !norm.is_finite()||norm<=0.||vector.iter().any(|v|!v.is_finite()){return Err("E_NUMERIC: unresolved native learned representation".into());}
-    let normalized=vector.iter().map(|&x|(f64::from(x)/norm)as f32).collect::<Vec<_>>();
-    let normalized=json!(normalized);let digest=hash(&serde_json::to_vec(&normalized).map_err(|e|e.to_string())?);
-    Ok(json!({"schema":"asterion.control.native-learned-contextual-representation/1","checkpointSha256":pin,"originalTextSha256":hash(text.as_bytes()),
-      "actualEncodedOriginalTokens":ids.len(),"actualNativeStateVector":normalized,"actualNativeStateVectorSha256":digest,"actualNativeNumericalContextObserved":true,
+    // A final state alone may erase the first subject in a long original
+    // message. Retain both the actual context-dependent final projection and
+    // a pooled representation of every original token position. This is a
+    // learned context retrieval observation, not a proof of semantic identity.
+    let unit=|v:&[f64]|->Result<Vec<f32>>{let norm=v.iter().map(|&x|x*x).sum::<f64>().sqrt();if !norm.is_finite()||norm<=0.||v.iter().any(|x|!x.is_finite()){return Err("E_NUMERIC: unresolved native learned representation".into());}Ok(v.iter().map(|&x|(x/norm)as f32).collect())};
+    let final_vector=unit(&vector.iter().map(|&x|f64::from(x)).collect::<Vec<_>>())?;
+    let pooled_vector=unit(&pooled)?;
+    let normalized=json!(final_vector.into_iter().chain(pooled_vector).collect::<Vec<_>>());let digest=hash(&serde_json::to_vec(&normalized).map_err(|e|e.to_string())?);
+    Ok(json!({"schema":"asterion.control.native-learned-contextual-representation/2","checkpointSha256":pin,"originalTextSha256":hash(text.as_bytes()),
+      "actualEncodedOriginalTokens":ids.len(),"actualOriginalPositionsRepresented":actual_positions,"actualFinalAndWholeSourcePooledComponents":true,"actualComponentWidth":width,
+      "actualNativeStateVector":normalized,"actualNativeStateVectorSha256":digest,"actualNativeNumericalContextObserved":true,
       "actualSemanticEquivalenceEstablished":false,"actualExternalEffectAuthorityChanged":false,"remainingWork":work}))
 }

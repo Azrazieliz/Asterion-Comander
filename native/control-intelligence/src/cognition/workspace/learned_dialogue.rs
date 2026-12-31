@@ -42,14 +42,26 @@ pub(super) fn should_begin(s:&Interaction)->bool{
  // verified computation or original emitted artifact.
  if s.answers["candidate"].is_object()||s.answers["reviewedSourceQuery"].is_object()||s.answers["actualResult"].is_object()||
  objective_executive::substantive_evidence(&s.answers)||s.answers["objectiveComplete"]==true{return false;}
- if s.phase=="blocked"&&!matches!(s.blocker["kind"].as_str(),None|Some("linguistic-acquisition-required"|"linguistic-or-formal-evidence"|"missing-predicate"|"unresolved-meaning"|"unresolved"|"ambiguity")){return false;}
+ if s.phase=="blocked"{
+  // The actual common producers describe semantic ambiguity using both a
+  // protocol kind and independently retained source alternatives. Neither
+  // is a request for real-world action or a missing user authorization.
+  // An ordinary learned proposal can engage those meanings without falsely
+  // resolving the underlying facts. Do not equate a generic clarification
+  // terminal with the impossibility of natural discussion.
+  let original_meaning_unresolved=s.answers["actualOriginalMeaningNotEstablished"]==true||
+    s.answers["actualSourceRoleClarification"].is_object()||s.answers["actualCompetingOriginalSourceScopes"].as_array().is_some_and(|r|!r.is_empty())||
+    s.blocker["actualOriginalSourceScopeAlternatives"]==true||s.blocker["detail"]["originalMeaningUnresolved"]==true;
+  let semantic_protocol=matches!(s.blocker["kind"].as_str(),None|Some("clarification"|"linguistic-acquisition-required"|"linguistic-or-formal-evidence"|"missing-predicate"|"unresolved-meaning"|"unresolved"|"ambiguity"));
+  if s.blocker["policyBoundary"]["renewableByPrimitiveGrant"]==false||(!semantic_protocol&&!original_meaning_unresolved){return false;}
+ }
  true
 }
 pub(super) fn begin(s:&mut Interaction,grant:&Value,c:&AtomicBool)->Result<(),String>{
  let memory=grant["memoryBytes"].as_u64().unwrap_or(64<<20);
  let pin=s.learned_dialogue["checkpointSha256"].as_str().ok_or("E_INTEGRITY: native learned dialogue model identity")?;
  let budget=control_language_structure::causal_sequence::conversation_runtime::context_bytes(pin).unwrap_or(0);
- let prefix=dialogue::native_dialogue_generation_prefix(s,budget.min(memory/128))?;
+ let physical=memory.saturating_sub(interaction_admission_extent(s)?.saturating_mul(8))/128;let(prefix,context_receipt)=dialogue::native_dialogue_generation_prefix(s,budget,physical)?;s.learned_dialogue["actualSelectedNativeDialogueContext"]=context_receipt;
  let prompt=format!("{prefix}\n[user]\n{}\n\n[assistant]\n",s.text);
  let previous=s.phase.clone();s.learned_dialogue["priorPhase"]=json!(previous);s.learned_dialogue["prompt"]=json!(prompt);
  s.learned_dialogue["promptSha256"]=json!(asterion_store::persistence::hash(prompt.as_bytes()));
@@ -85,7 +97,7 @@ pub(super) fn advance(s:&mut Interaction,grant:&Value,c:&AtomicBool)->Result<(),
   let original=std::mem::replace(&mut s.answers,Value::Null);
   let receipt=json!({"schema":"asterion.control.ordinary-native-learned-language-response/1","originalSource":s.source,
   "originalObjectiveSha256":asterion_store::persistence::hash(s.text.as_bytes()),"actualModelCheckpointSha256":s.learned_dialogue["checkpointSha256"],
-  "actualPromptSha256":s.learned_dialogue["promptSha256"],"sourceDependencies":s.learned_dialogue["sourceDependencies"],"actualExactCandidateTextSha256":asterion_store::persistence::hash(answer.as_bytes()),
+  "actualPromptSha256":s.learned_dialogue["promptSha256"],"actualSelectedOriginalDialogueContext":s.learned_dialogue["actualSelectedNativeDialogueContext"],"sourceDependencies":s.learned_dialogue["sourceDependencies"],"actualExactCandidateTextSha256":asterion_store::persistence::hash(answer.as_bytes()),
   "actualCandidateDecoding":result,"actualOriginalSemanticAttempt":original,"actualOriginalMeaningRetained":true,"actualOriginalReviewedEvidencePresent":!s.evidence.is_empty(),
   "actualIndependentTruthOrCompetenceEstablished":false,"actualExternalEffectExecuted":false,"externalEffectsAuthorized":false});
   s.answers=json!({"status":"native-learned-conversation-candidate","actualNativeLearnedDialogueResponse":receipt,"objectiveComplete":false,"externalEffectsAuthorized":false});

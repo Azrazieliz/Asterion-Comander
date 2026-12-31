@@ -40,7 +40,7 @@ impl Evidence{
 }
 pub(super) fn step_work(m:&Checkpoint)->u64{
     let d=m.config.width as u64;let l=m.config.depth as u64;
-    l.saturating_mul(d.saturating_mul(d).saturating_mul(4).saturating_add(d.saturating_mul(if m.config.gated_memory{26}else{8}))).saturating_add(d.saturating_mul(2)).max(1)
+    l.saturating_mul(d.saturating_mul(d).saturating_mul(4).saturating_add(d.saturating_mul((if m.config.gated_memory{26}else{8})+if m.config.normalized_recurrent{12}else{0}))).saturating_add(d.saturating_mul(2)).max(1)
 }
 pub(super) fn append_state(m:&Checkpoint,cursor:&mut FitCursor,id:usize){
     cursor.recurrent_state=m.step(id,&cursor.recurrent_state);

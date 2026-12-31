@@ -440,9 +440,123 @@ fn transplant_original_contract(snapshot:&Value,entry:&Value,original:&Value,ora
  Ok(Some(json!({"sourceProposal":proposal,"relinkedProgram":linked["program"],"actualRelinkedProgramDigest":linked["programDigest"],"actualPureReopenedSourceEstablished":true,"actualIndependentWholeObjectiveFulfillmentEstablished":false})))
 }
 
+/// A pure return-only target with an exact unconditional original caller
+/// expectation has a source-bounded constructive alternative. Reopen that
+/// actual source first instead of exhausting the grant on IR enumeration
+/// before trying the already independently acquired implementation. Complex
+/// bodies and competing expectations retain their existing causal search.
+fn direct_original_return_contract(snapshot:&Value,entry:&Value,oracles:&[Oracle],memory:u64)->R<Option<usize>>{
+ let Some(path)=entry["path"].as_str()else{return Ok(None)};let Some(symbol)=entry["symbol"].as_str()else{return Ok(None)};
+ let Some(row)=snapshot["files"].as_array().into_iter().flatten().find(|r|r["path"]==path)else{return Ok(None)};
+ let Some(source)=row["source"].as_str()else{return Ok(None)};if row["sha256"]!=sha(source){return Err("E_INTEGRITY: exact original direct-return source changed".into());}
+ let tree=match python_syntax::module(source,memory/8){Ok(v)=>v,Err(e)if e.starts_with("E_RESOURCE")=>return Err(e),Err(_)=>return Ok(None)};
+ let declarations=tree["body"].as_array().into_iter().flatten().filter(|r|k(r)=="FunctionDef"&&r["name"]==symbol).collect::<Vec<_>>();
+ let [definition]=declarations.as_slice()else{return Ok(None)};
+ let body=definition["body"].as_array().into_iter().flatten().filter(|r|!(k(r)=="Expr"&&k(&r["value"])=="Constant"&&r["value"]["value"].is_string())).collect::<Vec<_>>();
+ if body.len()!=1||k(body[0])!="Return"||body[0]["value"].is_null(){return Ok(None);}
+ // This optimization relies on an original unconditional comparison
+ // discovered in a real caller, not a few generated output examples.
+ let eligible=oracles.iter().enumerate().filter(|(_,o)|o.contract["actualOriginalTargetDeclaration"]==*entry&&o.contract["actualReferenceDoesNotReachTarget"]==true&&
+  o.contract["actualExistingTestEvidenceRead"]==false&&o.contract["actualOriginalAssertion"].is_string()&&o.contract["actualConstructedShadowSource"].is_string()&&
+  o.contract["actualOriginalArgumentRoleMapping"].is_object()).collect::<Vec<_>>();
+ let Some((first,oracle))=eligible.first()else{return Ok(None)};
+ if eligible.len()!=oracles.len()||eligible.iter().any(|(_,other)|other.program!=oracle.program){return Ok(None);}
+ Ok(Some(*first))
+}
+
+
+/// Compare executable source computations, not a few predicted examples.
+/// Exact program equality is sufficient. A single closed root can also be
+/// compared modulo its independently relocated callable identifier: every
+/// parameter, local binding, operator, argument, literal and nested body
+/// remains byte-for-byte identical. Multiple or different closures fall
+/// back to the existing general source reasoning and candidate competition.
+fn exact_direct_program_identity(left:&Value,right:&Value)->R<Option<Value>>{
+ analysis::pure_closed(left)?;analysis::pure_closed(right)?;
+ if left==right{return Ok(Some(json!({"actualExactPureProgramIdentity":true,"actualOnlyRootDeclarationRenamed":false,"exactCanonicalProgramDigest":digest("control.source-contract-exact-executable-identity",left)?,"actualIndependentWholeObjectiveFulfillmentEstablished":false})));}
+ // The source linker chooses temporary variable identities based on its
+ // source traversal. Derive alpha identities from actual independently
+ // inspected lexical definition edges, not names or literal text patterns.
+ fn lexical_normalize(program:&Value)->Option<Value>{
+  let(nodes,_)=analysis::inspect_nodes(program,None).ok()?;let mut result=program.clone();let mut definitions=BTreeMap::<String,(String,String)>::new();let mut names=BTreeSet::<String>::new();
+  for n in &nodes{names.extend(n.lexical_definitions.keys().cloned());}
+  for n in nodes.iter().filter(|n|n.operation=="let"){
+   let bindings=program.pointer(&n.path)?["bindings"].as_array()?;
+   for (i,binding) in bindings.iter().enumerate(){let name=binding["name"].as_str()?;names.insert(name.into());let base=format!("{}/bindings/{i}",n.path);let value=format!("{base}/value");let field=format!("{base}/name");definitions.insert(value,(field,name.into()));}
+  }
+  if let Some(functions)=program["functions"].as_object(){for(name,f)in functions{let base=format!("/functions/{}/parameters",analysis::escape(name));for(i,p)in f["parameters"].as_array()?.iter().enumerate(){let name=p.as_str()?;names.insert(name.into());let path=format!("{base}/{i}");definitions.insert(path.clone(),(path,name.into()));}}}
+  let mut renames=BTreeMap::<String,String>::new();for path in definitions.keys(){let canonical=format!("__asterion_exact_lexical_{}",asterion_store::persistence::hash(path.as_bytes()));if names.contains(&canonical){return None;}renames.insert(path.clone(),canonical);}
+  for n in nodes.iter().filter(|n|n.operation=="var"){
+    let original=program.pointer(&n.path)?["name"].as_str()?;let definition=n.lexical_definitions.get(original)?;
+    if let Some(canonical)=renames.get(definition){result.pointer_mut(&n.path)?["name"]=json!(canonical);}
+  }
+  for (definition,(field,original))in definitions{let target=result.pointer_mut(&field)?;if target.as_str()!=Some(original.as_str()){return None;}*target=json!(renames.get(&definition)?);}
+  // Re-inspect the actual canonical result. Unknown binders are left
+  // untouched; only the independently proved lexical edges are relocated.
+  analysis::pure_closed(&result).ok()?;Some(result)
+ }
+ if let Some((a,b))=lexical_normalize(left).zip(lexical_normalize(right)){if a==b{return Ok(Some(json!({"actualExactPureProgramIdentity":true,"actualOnlyRootDeclarationRenamed":false,"actualExactLexicalDefinitionRelocation":true,"exactCanonicalProgramDigest":digest("control.source-contract-exact-executable-identity",&a)?,"actualIndependentWholeObjectiveFulfillmentEstablished":false})));}}
+ fn root_normalize(program:&Value)->Option<Value>{
+  let functions=program["functions"].as_object()?;if functions.len()!=1||program["body"]["op"]!="call"{return None;}
+  let (name,definition)=functions.iter().next()?;if program["body"]["name"]!=name.as_str(){return None;}
+  let mut revised=program.clone();let root="__asterion_exact_closed_callable_identity__";
+  if name!=root&&functions.contains_key(root){return None;}
+  // Walk only actual executable source nodes. A literal record with keys
+  // such as "op" or "name" is data and must never be alpha-renamed.
+  let (nodes,_)=analysis::inspect_nodes(program,None).ok()?;
+  for n in nodes.iter().filter(|n|n.operation=="call"){
+   let node=revised.pointer_mut(&n.path)?;if node["name"]!=name.as_str(){return None;}node["name"]=json!(root);
+  }
+  let definition=revised["functions"].get(name.as_str())?.clone();revised["functions"]=json!({(root):definition});Some(revised)
+ }
+ let Some((a,b))=root_normalize(left).and_then(|v|lexical_normalize(&v)).zip(root_normalize(right).and_then(|v|lexical_normalize(&v)))else{return Ok(None)};
+ if a!=b{return Ok(None);}Ok(Some(json!({"actualExactPureProgramIdentity":true,"actualOnlyRootDeclarationRenamed":true,"actualExactLexicalDefinitionRelocation":true,"exactCanonicalProgramDigest":digest("control.source-contract-exact-executable-identity",&a)?,"actualIndependentWholeObjectiveFulfillmentEstablished":false})))
+}
+/// A source-independent, unconditional production contract can directly
+/// construct and constrain the target before an exhaustive probe inventory.
+/// Reopen the actual emitted source and establish exact pure computational
+/// identity with the original caller's independent expectation. Observe an
+/// actual contradictory original execution and a separate frozen-source
+/// witness. Do not equate program identity relative to one source contract
+/// with independently established whole-objective correctness.
+fn exact_direct_source_candidate(q:&Value,snapshot:&Value,entry:&Value,original:&Value,oracles:&[Oracle],probes:&[Value],b:&mut Budget,memory:u64,c:&AtomicBool)->R<Option<Value>>{
+ if q["diagnoseOnly"]==true{return Ok(None);}
+ let Some(at)=direct_original_return_contract(snapshot,entry,oracles,memory)?else{return Ok(None);};let oracle=&oracles[at];
+ let Some(mut reified)=transplant_original_contract(snapshot,entry,original,oracle,memory,c)?else{return Ok(None);};
+ let Some(identity)=exact_direct_program_identity(&oracle.program,&reified["relinkedProgram"])?else{return Ok(None);};
+ let mut witnessed=None;let mut tended=0usize;
+ for probe in probes.iter().filter(|r|matches!(r["partition"].as_str(),Some("fit"|"finite-domain-probe"))){
+  if c.load(Ordering::Acquire){return Err("E_CANCELLED: exact original source-directed construction".into());}
+  let input=&probe["input"];let Some((want,evidence))=expected(oracles,input,b,c)?else{continue;};tended+=1;
+  let old=match b.run(&original["program"],input,c){Ok(v)=>v,Err(e)if e.starts_with("E_CANCELLED")||e.starts_with("E_RESOURCE")=>return Err(e),Err(e)=>json!({"actualOriginalSourceExecutionError":e})};
+  if old.get("output")==Some(&want)&&old["receipt"].is_object(){continue;}
+  let actual=b.run(&reified["relinkedProgram"],input,c)?;if actual["output"]!=want{return Err("E_EVIDENCE: exact original source identity did not replay the actual contradiction".into());}
+  witnessed=Some(json!({"id":probe["id"],"input":input,"partition":"fit","actualOriginalSourceBehavior":old,"actualOriginalSourceExpected":want,"actualOriginalSourceContractEvidence":evidence,"actualReopenedSourceExecution":actual,"matched":true}));break;
+ }
+ let Some(witness)=witnessed else{return Ok(None)};
+ let proof=json!({"schema":"asterion.control.exact-direct-original-contract-construction/1","actualSourceContractIdentity":identity,"actualOriginalContradictionWitness":witness,
+  "actualOriginalProductionContract":oracle.contract,"actualOriginalProbeObservationsBeforeContradiction":tended,"actualNoUnexecutedProspectiveInputCountedAsPassed":true,"actualIndependentWholeObjectiveFulfillmentEstablished":false});
+ reified["sourceProposal"]["actualExactDirectOriginalContractConstruction"]=proof.clone();
+ let frozen=json!({"actualNativeCandidateDigest":digest("control.production-contract-native-candidate",&reified["relinkedProgram"])?,"actualCandidateSourceReason":{"kind":"exact-original-source-directed-computational-construction","actualUnconditionalOriginalCallerContract":oracle.contract},"actualSourceMaterialization":reified,"actualReopenedProgram":reified["relinkedProgram"],"actualSourceConstructionReplay":[witness]});
+ let pin=digest("control.production-contract-frozen-source-repair",&frozen)?;
+ let mut reserved=None;
+ for probe in probes.iter().filter(|r|r["partition"]=="final-evaluation"&&r["input"]!=witness["input"]){
+   let x=&probe["input"];let Some((want,evidence))=expected(oracles,x,b,c)?else{continue;};let got=b.run(&frozen["actualReopenedProgram"],x,c)?;
+   if got["output"]!=want{return Err("E_EVIDENCE: exact original candidate failed actual reserved source-contract replay".into());}
+   reserved=Some(json!({"input":x,"actualOriginalSourceExpected":want,"actualOriginalSourceEvidence":evidence,"actualReopenedSourceOutput":got["output"],"actualReopenedSourceReceipt":got["receipt"],"matched":true}));break;
+ }
+ let Some(reserved)=reserved else{return Ok(None)};
+ Ok(Some(json!({"schema":"asterion.control.production-contract-repository-diagnosis/1","state":"native-frozen-production-contract-source-invention-candidate","originalEntry":entry,
+   "actualOriginalDevelopmentContradictions":1,"actualOriginalAdmittedDevelopmentCases":tended,"actualExactDirectOriginalContractConstruction":proof,
+   "actualFrozenProductionSourceRepair":{"candidateDigest":pin,"candidate":frozen},"actualReservedSourceDerivedRepairAssessment":[reserved],"actualOriginalSourceReservedAssessmentAdmitted":1,
+   "actualOriginalSourceFilesModified":false,"actualOriginalRepositoryModified":false,"actualHostCompilationEstablished":false,"actualIndependentAuthoredEvaluationEstablished":false,
+   "actualProspectiveInputsNotExecutedAsRedundantUnderExactSourceIdentity":true,"sourceProposal":frozen["actualSourceMaterialization"]["sourceProposal"],"externalEffectsAuthorized":false,"publicationAuthorized":false})))
+}
+
 fn source_candidates(
  q:&Value,snapshot:&Value,entry:&Value,original:&Value,oracles:&[Oracle],probes:&[Value],b:&mut Budget,memory:u64,c:&AtomicBool
 )->R<Option<Value>>{
+ if let Some(candidate)=exact_direct_source_candidate(q,snapshot,entry,original,oracles,probes,b,memory,c)?{return Ok(Some(candidate));}
  let mut rows=vec![];let mut mismatches=0usize;let mut actual_admitted=0usize;
  for probe in probes.iter().filter(|r|matches!(r["partition"].as_str(),Some("fit"|"finite-domain-probe"))){
   let x=&probe["input"];let Some((wanted,evidence))=expected(oracles,x,b,c)?else{continue;};actual_admitted+=1;

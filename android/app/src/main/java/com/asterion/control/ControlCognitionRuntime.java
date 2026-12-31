@@ -2233,6 +2233,7 @@ public final class ControlCognitionRuntime {
            operation.equals("experience")||operation.startsWith("source.")||operation.startsWith("architecture.")||operation.startsWith("ecosystem.")||operation.equals("conversation.delete"))return Math.max(8L<<20,bytes*8L);
         if(!(operation.startsWith("cognition.")||operation.startsWith("reasoning.")||operation.startsWith("foundation.")||operation.startsWith("evolution.")||operation.equals("competence.construct")||operation.equals(SCREEN_SAMPLE)))return -1;
         long working=Math.max(32L<<20,Math.min(Long.MAX_VALUE/64,bytes)*64);JSONArray matrix=request.optJSONArray("matrix");
+        if(ControlNativeCognition.OPERATION.equals(operation)||"cognition.interact".equals(operation))working=sharedDialogueReservation(working,request.optString("project","General"),request.optString("conversation_id",""));
         if(ControlRepositoryAcquisition.retained(request)){
             long largest=request.optLong("largestRepositorySourceBytes",-1);
             if(request.has("draftAssemblyTaskId"))largest=Math.max(largest,request.optLong("largestDraftRepositorySourceBytes",-1));
@@ -2492,6 +2493,94 @@ public final class ControlCognitionRuntime {
             throw new SecurityException("reviewed_native_dialogue_candidate_revoked");
         }
     }
+    /** Reopen exactly the same qualified localized language candidate for a
+     * volatile Elysium turn. No saved conversation, source body, connector
+     * or operation authority is imported. A previously selected native model
+     * may be reopened after another authorized project replaced the resident
+     * numerical checkpoint; it must never be silently substituted. */
+    private JSONObject checkedSharedDialogueSelection(JSONObject pin,String project,String conversation)throws Exception{
+        if(pin==null)return null;
+        verifyOrdinaryDialogueModel(pin,project,conversation);
+        String id=pin.getString("actualReviewedDialogueTaskId"),resultPin=pin.getString("actualReviewedDialogueResultDigest"),model=pin.getString("checkpointSha256");
+        JSONObject prior=tasks.reviewedSequencePredecessor(id,resultPin,project,false),task=tasks.task(id),request=task.getJSONObject("request"),result=task.getJSONObject("result"),scope=request.optJSONObject("sequenceScope");
+        JSONArray languages=prior.optJSONArray("actualIndependentlyQualifiedOriginalPrecedingContextLanguages");
+        if(scope==null||!scope.optBoolean("empiricalReferenceRequired")||result.optLong("corroboratedAssistantSourceTargets",0)<=0||languages==null||languages.length()==0||
+            !model.equals(prior.optString("checkpointSha256"))||!ControlCognitiveTasks.requestSha256(new JSONObject().put("roots",pin.getJSONArray("sourceDependencies"))).equals(ControlCognitiveTasks.requestSha256(new JSONObject().put("roots",prior.getJSONArray("sourceDependencies")))))
+            throw new SecurityException("elysium_shared_native_dialogue_model_identity_changed");
+        return prior;
+    }
+    private boolean reopenExactSharedDialogue(JSONObject selection,String project,String conversation,long memory)throws Exception{
+        if(selection==null)return false;
+        JSONObject prior=checkedSharedDialogueSelection(selection,project,conversation);String pin=prior.getString("checkpointSha256"),id=prior.getString("taskId"),resultPin=prior.getString("resultDigest");
+        JSONObject state=cognitiveQuantum(new JSONObject().put("operation",ControlSequenceWork.PREFIX+"dialogue_candidate_status").put("checkpointSha256",pin));
+        if(state.optBoolean("actualReadOnlyNativeDialogueInferenceAvailable"))return true;
+        JSONObject exact=tasks.reviewedSequencePredecessor(id,resultPin,project,true);if(!pin.equals(exact.optString("checkpointSha256")))throw new SecurityException("elysium_shared_dialogue_checkpoint_changed");
+        JSONObject request=tasks.task(id).getJSONObject("request");ControlSequenceWork.verifySources(app,cognition,request);String packed=exact.getString("checkpointPacked");
+        if(packed.length()>memory/2)return false;
+        JSONObject loaded=cognitiveQuantum(new JSONObject().put("operation",ControlSequenceWork.PREFIX+"register_dialogue_candidate").put("checkpointSha256",pin).put("checkpointPacked",packed)
+            .put("readOnlyNativeDialogueCandidate",true).put("productionActivationAuthorized",false).put("externalEffectsAuthorized",false).put("grant",new JSONObject().put("memoryBytes",memory).put("work",Long.MAX_VALUE/16)));
+        checkedSharedDialogueSelection(selection,project,conversation);
+        return pin.equals(loaded.optString("checkpointSha256"))&&loaded.optBoolean("actualReadOnlyNativeDialogueInferenceAvailable");
+    }
+    private java.util.Set<String> sharedDialogueRoots(JSONArray pins,ScreenLanguageScope scope)throws Exception{
+        java.util.HashSet<String> roots=new java.util.HashSet<>();if(pins==null||pins.length()==0)return roots;
+        if(scope==null||!scope.reuseAllowed().getAsBoolean())throw new SecurityException("elysium_shared_native_dialogue_scope_revoked");
+        for(int i=0;i<pins.length();i++){JSONObject pin=pins.getJSONObject(i);checkedSharedDialogueSelection(pin,scope.project(),scope.conversation());JSONArray deps=pin.getJSONArray("sourceDependencies");for(int j=0;j<deps.length();j++)roots.add(deps.getString(j));}
+        return roots;
+    }
+    private static void retainSharedDialoguePin(JSONArray pins,JSONObject pin)throws Exception{
+        if(pin==null)return;for(int i=0;i<pins.length();i++){JSONObject old=pins.getJSONObject(i);if(old.optString("actualReviewedDialogueTaskId").equals(pin.optString("actualReviewedDialogueTaskId"))&&old.optString("actualReviewedDialogueResultDigest").equals(pin.optString("actualReviewedDialogueResultDigest")))return;}
+        pins.put(new JSONObject().put("actualReviewedDialogueTaskId",pin.getString("actualReviewedDialogueTaskId")).put("actualReviewedDialogueResultDigest",pin.getString("actualReviewedDialogueResultDigest"))
+            .put("checkpointSha256",pin.getString("checkpointSha256")).put("sourceDependencies",new JSONArray(pin.getJSONArray("sourceDependencies").toString())).put("readOnlyNativeDialogueCandidate",true).put("externalEffectsAuthorized",false).put("productionActivationAuthorized",false));
+    }
+    /** Shared learned competence admission is independent of the surrounding
+     * ordinary, reviewed-document or Elysium interaction transport. Only the
+     * exact current native proposal model is added, never application action
+     * capability. A source revoked during the turn cannot be reused. */
+    private JSONObject executeReviewedDialogueQuantum(JSONObject quantum,String project,String conversation,boolean allow,
+            java.util.concurrent.atomic.AtomicReference<JSONObject> selected,JSONArray retainedPins)throws Exception{
+        if(!"cognition.interact".equals(quantum.opt("operation")))return cognitiveQuantum(quantum);
+        JSONObject admitted=quantum,learner=selected.get();long memory=quantum.optJSONObject("grant")==null?0:quantum.getJSONObject("grant").optLong("memoryBytes");
+        JSONObject checkpoint=quantum.optJSONObject("checkpoint"),value=checkpoint==null?null:checkpoint.optJSONObject("value");
+        JSONObject prior=value==null?null:value.optJSONObject("learnedDialogue");
+        if(learner==null&&prior!=null&&prior.has("actualReviewedDialogueTaskId")){learner=prior;selected.set(prior);}
+        if(learner!=null&&!allow)throw new InterruptedException("shared_native_dialogue_scope_revoked");
+        if(checkpoint==null&&quantum.opt("text") instanceof String){
+            admitted=new JSONObject(quantum.toString());admitted.remove("nativeConversationModel");
+            if(allow){
+                // A new optional numerical proposal must not suppress the
+                // existing native conversation if a real grant is lacking.
+                try{if(learner==null)learner=currentOrdinaryDialogueModel(project,conversation,memory);
+                    if(learner!=null&&reopenExactSharedDialogue(learner,project,conversation,memory)){admitted.put("nativeConversationModel",learner);selected.set(learner);if(retainedPins!=null)retainSharedDialoguePin(retainedPins,learner);}}
+                catch(InterruptedException stopped){throw stopped;}catch(Exception unavailable){if(selected.get()!=null)throw unavailable;learner=null;}
+            }
+        }else if(learner!=null){
+            // An exact renewed interaction may reopen its earlier model;
+            // never substitute a different checkpoint mid-response.
+            if(!reopenExactSharedDialogue(learner,project,conversation,memory))throw new InterruptedException("shared_native_dialogue_model_memory_unavailable");
+            if(retainedPins!=null)retainSharedDialoguePin(retainedPins,learner);
+        }
+        JSONObject result=cognitiveQuantum(admitted);
+        if(selected.get()!=null)checkedSharedDialogueSelection(selected.get(),project,conversation);
+        return result;
+    }
+    private long sharedDialogueReservation(long base,String project,String conversation){
+        try{JSONObject selected=tasks.reviewedDialogueCandidate(project,conversation,false);if(selected==null)return base;
+            long encoded=selected.optLong("actualNativePackedCheckpointCharacterExtent",0);if(encoded<=0)return base;
+            // The grant is one quarter of host reservation. Account exact
+            // packed and decoded model transport, validated header and the
+            // resident inference state. This is a physical planning estimate,
+            // not a parameter-count ceiling or an activation decision.
+            return Math.max(base,Math.addExact(32L<<20,Math.multiplyExact(encoded,16L)));
+        }catch(Exception unavailable){return base;}
+    }
+    private static void retainSharedDialogueContext(JSONObject next,JSONArray pins)throws Exception{
+        if(next==null||pins.length()==0)return;JSONArray deps=next.optJSONArray("sourceDependencies"),livePins=new JSONArray();java.util.HashSet<String> required=new java.util.HashSet<>();
+        for(int i=0;deps!=null&&i<deps.length();i++)required.add(deps.getString(i));
+        for(int i=0;i<pins.length();i++){JSONObject learned=pins.getJSONObject(i);JSONArray modelDeps=learned.getJSONArray("sourceDependencies");boolean retained=false;
+            for(int j=0;j<modelDeps.length();j++)retained|=required.contains(modelDeps.getString(j));if(retained)livePins.put(learned);}
+        if(livePins.length()>0)next.put("screenLearnedDialoguePins",livePins);else next.remove("screenLearnedDialoguePins");
+    }
     private JSONObject conversationQuantum(JSONObject owner,JSONObject request,java.util.List<AssistantActionRecord> live)throws Exception{
         JSONObject admitted=request;
         JSONObject retainedProjectCatalog=null,dialogueModel=null;
@@ -2549,6 +2638,7 @@ public final class ControlCognitionRuntime {
             if(retainedLanguage!=null&&retainedLanguage.has("actualReviewedDialogueTaskId"))dialogueModel=retainedLanguage;
             else if(!dialogueObjective.isBlank())dialogueModel=ordinaryDialogueLeases.get(dialogueObjective);
             verifyOrdinaryDialogueModel(dialogueModel,project,conversation);
+            if(dialogueModel!=null&&request.optJSONObject("grant")!=null)reopenExactSharedDialogue(dialogueModel,project,conversation,request.getJSONObject("grant").optLong("memoryBytes"));
 
             if(retainedProjectCatalog!=null)ControlProjectCompetence.validateCatalog(tasks,cognition,project,retainedProjectCatalog,this::cognitiveQuantum);
         }
@@ -2822,6 +2912,7 @@ public final class ControlCognitionRuntime {
     }
     JSONObject converseTransient(JSONObject original,JSONObject context,java.util.function.BooleanSupplier cancelled,java.util.List<AssistantActionRecord> live)throws Exception{
         JSONObject sanitized=new JSONObject(original.toString());sanitized.remove("objectiveCatalog");sanitized.remove("objectiveAnalysisAuthorized");sanitized.remove("integrationCatalog");sanitized.remove("projectIntentContinuity");
+        long reservation=resourceReservation(sanitized);if(reservation>0)sanitized.put("memory_bytes",Math.max(reservation,sanitized.optLong("memory_bytes",0)));
         return transientInteraction(sanitized,context,cancelled,quantum->conversationQuantum(sanitized,quantum,live));
     }
     /** The native context retains facts, not executable transition objects.
@@ -2983,6 +3074,7 @@ public final class ControlCognitionRuntime {
         if(activeModel!=null)reservation=Math.max(reservation,Math.multiplyExact((long)activeModel.toString().getBytes(StandardCharsets.UTF_8).length,64L));
         request.put("memory_bytes",reservation);
         final JSONObject projectIntent=useSavedContext?tasks.projectIntentContinuity(project,conversation,request.optString("text","")):null;
+        final java.util.concurrent.atomic.AtomicReference<JSONObject> reviewedLearnedDialogue=new java.util.concurrent.atomic.AtomicReference<>();
         ControlNativeCognition.Kernel reviewedQuantum=quantum->{
             validateReviewedRoleProjections(currentRoleProjections,project,conversation,false);
             if(!current.getAsBoolean()||!transitionAdmission.current()||(selectedModel!=null&&!selectedModel.current()))throw new SecurityException("reviewed_source_revision_revoked");
@@ -2990,7 +3082,7 @@ public final class ControlCognitionRuntime {
             ControlProjectKnowledge.validateReviewedPins(cognition.scopedProjectKnowledgeMetadata(project,projectModelRevision,projectPins,false),projectPins,project,projectModelRevision,modelTaskId,modelResultDigest,modelDigest);
             JSONObject admittedQuantum=quantum;
             if(projectIntent!=null&&"cognition.interact".equals(quantum.opt("operation"))&&quantum.opt("checkpoint")==null&&quantum.opt("text") instanceof String)admittedQuantum=new JSONObject(quantum.toString()).put("projectIntentContinuity",projectIntent);
-            JSONObject result=cognitiveQuantum(admittedQuantum);
+            JSONObject result=executeReviewedDialogueQuantum(admittedQuantum,project,conversation,true,reviewedLearnedDialogue,null);
             if(!current.getAsBoolean()||!transitionAdmission.current()||(selectedModel!=null&&!selectedModel.current()))throw new SecurityException("reviewed_source_revision_revoked");
             nativeCognition.validateReviewedContextPin(pinnedContext,project,conversation);
             ControlProjectKnowledge.validateReviewedPins(cognition.scopedProjectKnowledgeMetadata(project,projectModelRevision,projectPins,false),projectPins,project,projectModelRevision,modelTaskId,modelResultDigest,modelDigest);
@@ -3472,7 +3564,9 @@ public final class ControlCognitionRuntime {
             original.put("removeSources",new JSONArray(retiredSet));
         }
         final ElysiumPureCompetence competence=reopenElysiumPureCompetence(original,context,languageScope,anchored,resume,cancelled);
-        if(!validElysiumVisualContext(context,priorRoots,priorTurns,priorPin,priorPin==null?null:model,competence.priorRoots()))throw new SecurityException("elysium_visual_context_changed");
+        final JSONArray learnedPins=context==null||context.optJSONArray("screenLearnedDialoguePins")==null?new JSONArray():new JSONArray(context.getJSONArray("screenLearnedDialoguePins").toString());
+        java.util.HashSet<String> priorCompetenceRoots=new java.util.HashSet<>(competence.priorRoots());priorCompetenceRoots.addAll(sharedDialogueRoots(learnedPins,languageScope));
+        if(!validElysiumVisualContext(context,priorRoots,priorTurns,priorPin,priorPin==null?null:model,priorCompetenceRoots))throw new SecurityException("elysium_visual_context_changed");
         long sourceExtent=original.toString().getBytes(StandardCharsets.UTF_8).length;
         if(context!=null)sourceExtent=Math.addExact(sourceExtent,context.toString().getBytes(StandardCharsets.UTF_8).length);
         if(model!=null&&context==null)sourceExtent=Math.addExact(sourceExtent,model.toString().getBytes(StandardCharsets.UTF_8).length);
@@ -3481,10 +3575,14 @@ public final class ControlCognitionRuntime {
         // Original native catalog admission counts its encoded extent at
         // eight times in the native memory grant. Reserve accordingly rather
         // than repeatedly failing the same foreground checkpoint.
-        long reservation=Math.addExact(Math.addExact(32L<<20,Math.multiplyExact(sourceExtent,20L)),Math.multiplyExact(competenceExtent,16L));original.put("memory_bytes",reservation);
-        java.util.function.BooleanSupplier stop=()->cancelled.getAsBoolean()||(pin!=null||competence.catalog()!=null)&&!languageScope.reuseAllowed().getAsBoolean();
+        long reservation=Math.addExact(Math.addExact(32L<<20,Math.multiplyExact(sourceExtent,20L)),Math.multiplyExact(competenceExtent,16L));
+        if(languageScope!=null&&languageScope.reuseAllowed().getAsBoolean())reservation=sharedDialogueReservation(reservation,languageScope.project(),languageScope.conversation());original.put("memory_bytes",reservation);
+        java.util.function.BooleanSupplier stop=()->cancelled.getAsBoolean()||(pin!=null||competence.catalog()!=null||learnedPins.length()>0)&&!languageScope.reuseAllowed().getAsBoolean();
         if(resume!=null&&(!resume.matches(original)||!(model==null?"":ControlCognitiveTasks.requestSha256(model)).equals(resume.reviewedModelDigest())))throw new SecurityException("elysium_resume_original_source_or_model_revoked");
         JSONObject result;
+        final java.util.concurrent.atomic.AtomicReference<JSONObject> selectedLearned=new java.util.concurrent.atomic.AtomicReference<>();
+        if(resume!=null){JSONObject checkpoint=resume.result().optJSONObject("checkpoint"),value=checkpoint==null?null:checkpoint.optJSONObject("value"),learner=value==null?null:value.optJSONObject("learnedDialogue");
+            if(learner!=null&&learner.has("actualReviewedDialogueTaskId")){if(languageScope==null||!languageScope.reuseAllowed().getAsBoolean())throw new SecurityException("elysium_shared_native_dialogue_scope_revoked");checkedSharedDialogueSelection(learner,languageScope.project(),languageScope.conversation());selectedLearned.set(learner);}}
         conversationalCancellation.set(stop);
         try{
             // The foreground embodiment must not wait silently with a
@@ -3501,7 +3599,8 @@ public final class ControlCognitionRuntime {
                     if(!pureElysiumScopeCurrent(original,languageScope,stop))throw new InterruptedException("elysium_pure_competence_scope_revoked");
                     ControlProjectCompetence.validateCatalog(tasks,cognition,languageScope.project(),competence.catalog(),this::cognitiveQuantum);
                 }
-                JSONObject computed=cognitiveQuantum(quantum);
+                JSONObject computed=executeReviewedDialogueQuantum(quantum,languageScope==null?"Control":languageScope.project(),languageScope==null?original.optString("conversation_id"):languageScope.conversation(),
+                    languageScope!=null&&languageScope.reuseAllowed().getAsBoolean(),selectedLearned,learnedPins);
                 if(competence.catalog()!=null){
                     if(!pureElysiumScopeCurrent(original,languageScope,stop))throw new InterruptedException("elysium_pure_competence_scope_revoked");
                     ControlProjectCompetence.validateCatalog(tasks,cognition,languageScope.project(),competence.catalog(),this::cognitiveQuantum);
@@ -3542,7 +3641,9 @@ public final class ControlCognitionRuntime {
             if(retainedCompetence==null)next.remove("screenPureCompetencePin");else next.put("screenPureCompetencePin",retainedCompetence);
         }
         java.util.HashSet<String> currentTurns=new java.util.HashSet<>(priorTurns);currentTurns.add(ControlNativeCognition.transientSourceIdentity(original));
-        if(!validElysiumVisualContext(next,roots,currentTurns,pin,model,competence.currentRoots()))throw new SecurityException("elysium_visual_return_source_changed");
+        java.util.HashSet<String> currentCompetenceRoots=new java.util.HashSet<>(competence.currentRoots());currentCompetenceRoots.addAll(sharedDialogueRoots(learnedPins,languageScope));
+        retainSharedDialogueContext(next,learnedPins);
+        if(!validElysiumVisualContext(next,roots,currentTurns,pin,model,currentCompetenceRoots))throw new SecurityException("elysium_visual_return_source_changed");
         return result;
     }
     private static boolean validElysiumVisualContext(JSONObject context,java.util.Set<String> roots,java.util.Set<String> turns,JSONObject pin,JSONObject model,java.util.Set<String> competenceRoots){
@@ -3570,12 +3671,14 @@ public final class ControlCognitionRuntime {
     JSONObject answerScreenTextJob(JSONObject original,JSONObject context,java.util.function.BooleanSupplier cancelled,ScreenLanguageScope scope)throws Exception{
         JSONArray reviewed=original.optJSONArray("reviewedSources");
         JSONObject source=reviewed==null||reviewed.length()!=1?null:reviewed.optJSONObject(0);
+        final JSONArray learnedPins=context==null||context.optJSONArray("screenLearnedDialoguePins")==null?new JSONArray():new JSONArray(context.getJSONArray("screenLearnedDialoguePins").toString());
+        java.util.Set<String> priorLearnedRoots=sharedDialogueRoots(learnedPins,scope);
         if(source==null||!"Control".equals(original.opt("project"))||!original.optString("conversation_id").startsWith("screen-dialogue:")||
             !("document".equals(source.opt("kind"))||"transient-screen-layout".equals(source.opt("kind")))||
             !source.optString("sourceRoot").matches("reviewed-screen:[0-9a-f]{64}")||
             !source.optString("sourceRoot").equals("reviewed-screen:"+source.optString("sourceSha256"))||
             !source.optString("sourceRevision").equals(source.optString("sourceSha256"))||
-            !ControlNativeCognition.validScreenDialogueContext(context,source.optString("sourceRoot")))
+            !ControlNativeCognition.validScreenDialogueContext(context,source.optString("sourceRoot"),priorLearnedRoots))
             throw new SecurityException("screen_dialogue_scope");
         if(cancelled.getAsBoolean())throw new InterruptedException("screen_dialogue_retired");
         JSONObject priorPin=context==null?null:context.optJSONObject("screenLanguagePin"),model=null;
@@ -3594,8 +3697,10 @@ public final class ControlCognitionRuntime {
         final JSONObject selected=model;
         final JSONObject pin=selected==null?null:new JSONObject().put("project",scope.project()).put("conversation",scope.conversation())
             .put("revision",selected.getString("revision")).put("modelDigest",ControlCognitiveTasks.requestSha256(selected));
-        java.util.function.BooleanSupplier stop=()->cancelled.getAsBoolean()||pin!=null&&!scope.reuseAllowed().getAsBoolean();
-        JSONObject result=transientInteraction(original,context,stop,this::cognitiveQuantum,selected);
+        java.util.function.BooleanSupplier stop=()->cancelled.getAsBoolean()||(pin!=null||learnedPins.length()>0)&&!scope.reuseAllowed().getAsBoolean();
+        if(scope!=null&&scope.reuseAllowed().getAsBoolean()){long reservation=sharedDialogueReservation(original.optLong("memory_bytes",32L<<20),scope.project(),scope.conversation());original.put("memory_bytes",reservation);}
+        final java.util.concurrent.atomic.AtomicReference<JSONObject> learner=new java.util.concurrent.atomic.AtomicReference<>();
+        JSONObject result=transientInteraction(original,context,stop,quantum->executeReviewedDialogueQuantum(quantum,scope==null?"Control":scope.project(),scope==null?original.optString("conversation_id"):scope.conversation(),scope!=null&&scope.reuseAllowed().getAsBoolean(),learner,learnedPins),selected);
         if(stop.getAsBoolean())throw new InterruptedException("screen_dialogue_retired");
         JSONObject next=result.optJSONObject("context");
         if(pin!=null&&next!=null){
@@ -3606,6 +3711,8 @@ public final class ControlCognitionRuntime {
                 throw new SecurityException("screen_dialogue_language_model_revoked");
             next.put("screenLanguagePin",pin).put("model",selected);
         }
+        retainSharedDialogueContext(next,learnedPins);
+        if(!ControlNativeCognition.validScreenDialogueContext(next,source.getString("sourceRoot"),sharedDialogueRoots(learnedPins,scope)))throw new SecurityException("screen_learned_dialogue_return_source_changed");
         return result;
     }
 

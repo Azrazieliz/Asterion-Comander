@@ -19,16 +19,39 @@ impl Count{
 fn vocabulary_digest(m:&Checkpoint)->Result<String>{use sha2::{Digest,Sha256};struct Sink(Sha256);impl std::io::Write for Sink{fn write(&mut self,bytes:&[u8])->std::io::Result<usize>{self.0.update(bytes);Ok(bytes.len())}fn flush(&mut self)->std::io::Result<()>{Ok(())}}let mut sink=Sink(Sha256::new());serde_json::to_writer(&mut sink,&(&m.pieces,&m.merges)).map_err(|e|e.to_string())?;Ok(format!("{:x}",sink.0.finalize()))}
 fn root(parent:&mut[usize],mut i:usize)->usize{while parent[i]!=i{parent[i]=parent[parent[i]];i=parent[i];}i}
 fn join(parent:&mut[usize],a:usize,b:usize){let a=root(parent,a);let b=root(parent,b);if a!=b{if a<b{parent[b]=a}else{parent[a]=b}}}
-fn complete_fit_components(m:&Checkpoint,rows:&[Example])->Result<Vec<usize>>{
+/// Reproduce the exact ordered source acquisition ledger. A cumulative
+/// candidate hashes the previous source identity and each genuinely fresh
+/// ordered cohort. A caller may present the actual retained cohorts, not
+/// merely a set of familiar row IDs or an unrelated current training slice.
+pub(super) fn exact_fit_ledger_matches(m:&Checkpoint,rows:&[Example],cohorts:Option<&Value>)->bool{
+ if digest_rows(rows)==m.source_digest{return true;}
+ let Some(cohorts)=cohorts.and_then(Value::as_array).filter(|r|!r.is_empty())else{return false;};
+ let mut at=0usize;let mut combined=None::<String>;
+ for cohort in cohorts{let Some(n)=cohort.as_u64().and_then(|v|usize::try_from(v).ok()).filter(|v|*v>0)else{return false;};let Some(end)=at.checked_add(n).filter(|v|*v<=rows.len())else{return false;};
+  let pin=digest_rows(&rows[at..end]);combined=Some(match combined.take(){None=>pin,Some(prior)=>hash(format!("{prior}:{pin}").as_bytes())});at=end;
+ }
+ at==rows.len()&&combined.as_deref()==Some(m.source_digest.as_str())
+}
+fn complete_fit_components(m:&Checkpoint,rows:&[Example],cohorts:Option<&Value>)->Result<Vec<usize>>{
     if !m.source_inventory_complete||rows.is_empty(){return Err("E_SCOPE: complete original fitting source inventory required".into());}
     let mut ids=BTreeSet::new();let mut texts=BTreeSet::new();let mut parent=(0..rows.len()).collect::<Vec<_>>();let mut seen=BTreeMap::<(u8,String),usize>::new();
     for(i,row)in rows.iter().enumerate(){if row.source.is_empty()||row.text.is_empty(){return Err("E_INPUT: empty original source row".into());}
         let source=hash(row.source.as_bytes());let content=row.content_digest();let text=hash(row.text.as_bytes());ids.insert(source.clone());texts.insert(content.clone());texts.insert(text.clone());
-        // Copied content, even across differently named source roots, and
-        // repeated records from a single root do not count as independence.
-        for key in [(0,source),(1,content),(2,text)]{if let Some(&j)=seen.get(&key){join(&mut parent,i,j);}else{seen.insert(key,i);}}
+        // The numerical fitting producer records exact original contextual
+        // prefix digests as well as target and complete row identities. The
+        // expert must reproduce that same inventory, otherwise all genuine
+        // contextual studies are rejected while context-free ones survive.
+        let prefix=row.has_original_context().then(||hash(row.prefix.as_bytes()));if let Some(prefix)=prefix.as_ref(){texts.insert(prefix.clone());}
+        // Exact copied original rows and contextual histories, even across
+        // differently named roots, do not count as independent evidence.
+        // Equal responses under distinct actual preceding contexts are not
+        // automatically the same occurrence: ordinary independent speakers
+        // can genuinely answer "yes" or use another shared expression.
+        // A context-free row has no separate source context to distinguish.
+        let contextual=prefix.is_some();
+        for key in [(0,source),(1,content)].into_iter().chain((!contextual).then_some((2,text))).chain(prefix.into_iter().map(|p|(3,p))){if let Some(&j)=seen.get(&key){join(&mut parent,i,j);}else{seen.insert(key,i);}}
     }
-    if ids!=m.source_ids||texts!=m.source_text_digests||digest_rows(rows)!=m.source_digest{return Err("E_SCOPE: supplied fitting inputs do not reproduce the exact ordered complete original fit; cumulative fits need their retained ordered source ledger".into());}
+    if ids!=m.source_ids||texts!=m.source_text_digests||!exact_fit_ledger_matches(m,rows,cohorts){return Err("E_SCOPE: supplied fitting inputs do not reproduce the exact ordered complete original fit; cumulative fits need their retained ordered source ledger".into());}
     Ok((0..rows.len()).map(|i|root(&mut parent,i)).collect())
 }
 impl Expert{
@@ -76,10 +99,10 @@ impl Expert{
     }
     pub(super) fn base_pin(&self)->&str{&self.base_checkpoint}
 }
-pub(super) fn construct(m:&Checkpoint,rows:&[Example],pin:&str,memory:u64,mut work:u64,latent_grant:u64,c:&AtomicBool)->Result<(Expert,Value)>{
+pub(super) fn construct(m:&Checkpoint,rows:&[Example],cohorts:Option<&Value>,pin:&str,memory:u64,mut work:u64,latent_grant:u64,c:&AtomicBool)->Result<(Expert,Value)>{
     if m.fit_cursor.is_some()||m.updates==0||m.tokens==0||m.context_expert.is_some(){return Err("E_SCOPE: exact fully fitted numerical predecessor without a sparse context expert required".into());}
     let source_bytes=source_resident_bytes(rows);let model_bytes=(m.parameter_count()as u64).saturating_mul(4).saturating_add(mixed_precision::inventory_bytes(m));let ledger_bytes=(rows.len()as u64).saturating_mul(1024);let reserve=source_bytes.saturating_add(model_bytes).saturating_add(ledger_bytes);let available=memory.checked_sub(reserve).ok_or("E_RESOURCE: native source and numerical predecessor leave no sparse context workspace")?;
-    take_work(&mut work,source_bytes.saturating_add(ledger_bytes))?;let components=complete_fit_components(m,rows)?;if components.iter().copied().collect::<BTreeSet<_>>().len()<2{return Err("E_SCOPE: independent original fit components required".into());}
+    take_work(&mut work,source_bytes.saturating_add(ledger_bytes))?;let components=complete_fit_components(m,rows,cohorts)?;if components.iter().copied().collect::<BTreeSet<_>>().len()<2{return Err("E_SCOPE: independent original fit components required".into());}
     let max=rows.iter().map(|r|r.text.len().max(r.prefix.len())).max().unwrap_or(0);let encoder_extent=indexed_tokenizer::Encoder::estimate(m.merges.len(),max);let indexed=encoder_extent<=available/8;let available=available.saturating_sub(if indexed{encoder_extent}else{(max as u64).saturating_mul(8)});let encoder=indexed_tokenizer::Encoder::new(&m.merges,max,indexed);
     let mut encoded=Vec::new();let mut resident=0u64;let mut target_count=0u64;
     for(r,component)in rows.iter().zip(components){cancelled(c)?;take_work(&mut work,encoder.work_extent(r.text.len()).saturating_add(encoder.work_extent(r.prefix.len())))?;

@@ -2,7 +2,7 @@
 //! and streamed atomic candidate checkpoints. Never imports an external model,
 //! grants source access, activates a model, or opens independent evaluation
 //! labels. Only the explicitly selected local fitting source file is consumed.
-use control_language_structure::causal_sequence::{Example,LocalFitSession,packed,prepare_adaptive_optimizer_candidate};
+use control_language_structure::causal_sequence::{Example,LocalFitSession,packed,prepare_adaptive_optimizer_candidate,prepare_normalized_recurrent_candidate,prepare_pending_normalized_recurrent_candidate};
 use serde_json::{json,Value};
 use sha2::{Digest,Sha256};
 use std::{fs::{self,File,OpenOptions},io::{BufReader,BufWriter,Read,Write},path::{Path,PathBuf},sync::atomic::AtomicBool};
@@ -72,7 +72,11 @@ fn run()->R<()>{
  fs::create_dir_all(&dir)?;
  let identity=dir.join("study.json");let latest=dir.join("candidate.latest.astseq");let previous=dir.join("candidate.predecessor.astseq");let meta=dir.join("candidate.latest.json");
  let resume=configuration["resume"].as_bool().unwrap_or(false);let cancel=AtomicBool::new(false);
- let mut ordinal=0u64;let mut prior=None;if args.len()==6{if resume||identity.exists()||configuration["predecessorNativeSha256"].as_str()!=Some(args[5].as_str()){return Err("explicit new exact predecessor study required".into());}let (old,pin)=packed::read_checkpoint(BufReader::new(File::open(&args[4])?),memory,work,true,&cancel)?;if pin!=args[5]||old.fit_cursor.is_some(){return Err("complete exact native predecessor required".into());}let candidate=if configuration["config"]["adaptive_optimizer"]==true&&!old.config.adaptive_optimizer{prepare_adaptive_optimizer_candidate(old,&pin,memory,work,&cancel)?.0}else{old};prior=Some(candidate);}else if !resume&&configuration.get("predecessorNativeSha256").is_some(){return Err("exact supplied predecessor payload required".into());}
+ let mut ordinal=0u64;let mut prior=None;if args.len()==6{if resume||identity.exists()||configuration["predecessorNativeSha256"].as_str()!=Some(args[5].as_str()){return Err("explicit new exact predecessor study required".into());}let (old,pin)=packed::read_checkpoint(BufReader::new(File::open(&args[4])?),memory,work,true,&cancel)?;let pending_transition=configuration["continuePendingNormalizedRecurrent"].as_bool().unwrap_or(false);
+  if pin!=args[5]||old.fit_cursor.is_some()!=pending_transition||pending_transition&&configuration["config"]["normalized_recurrent"]!=true{return Err("exact native predecessor and explicit compatible pending architecture transition required".into());}let mut candidate=old;
+  if configuration["config"]["adaptive_optimizer"]==true&&!candidate.config.adaptive_optimizer{if pending_transition{return Err("pending architecture transition must preserve the original optimizer policy".into());}candidate=prepare_adaptive_optimizer_candidate(candidate,&pin,memory,work,&cancel)?.0;}
+  if configuration["config"]["normalized_recurrent"]==true&&!candidate.config.normalized_recurrent{let(next,receipt)=if pending_transition{prepare_pending_normalized_recurrent_candidate(candidate,&pin,memory,work,&cancel)?}else{prepare_normalized_recurrent_candidate(candidate,&pin,memory,work,&cancel)?};println!("{}",receipt);candidate=next;}else if pending_transition{return Err("pending architecture transition requires the actual previous unnormalized mechanism".into());}
+  prior=Some(candidate);}else if !resume&&configuration.get("predecessorNativeSha256").is_some(){return Err("exact supplied predecessor payload required".into());}
  if identity.exists(){
    let existing:Value=serde_json::from_slice(&fs::read(&identity)?)?;if existing!=study||!resume{return Err("study identity changed or explicit resume not selected".into());}
    if latest.exists(){

@@ -1324,11 +1324,15 @@ public final class ControlCognitiveTasks implements AutoCloseable {
             // held out comparison against the same empirical reference.
             if(scope==null||!scope.optBoolean("empiricalReferenceRequired")||
                 result.optLong("corroboratedAssistantSourceTargets",0)<=0)continue;
+            JSONObject selectionReference=result.optJSONObject("selectionEmpiricalReferenceComparison"),heldReference=result.optJSONObject("heldoutEmpiricalReferenceComparison");
+            if(selectionReference!=null&&Boolean.FALSE.equals(selectionReference.opt("actualCompleteCandidateFitDigestMatchesReference"))||heldReference!=null&&Boolean.FALSE.equals(heldReference.opt("actualCompleteCandidateFitDigestMatchesReference")))continue;
             try{
                 String id=row.getString("id"),digest=requestSha256(result);
                 JSONObject candidate=reviewedSequencePredecessor(id,digest,project,false);
                 if(candidate==null||candidate.optJSONArray("actualIndependentlyQualifiedOriginalPrecedingContextLanguages")==null||
                     candidate.getJSONArray("actualIndependentlyQualifiedOriginalPrecedingContextLanguages").length()==0)continue;
+                String actualPacked=row.getJSONObject("checkpoint").getJSONObject("nativeComputation").getJSONObject("checkpoint").getString("checkpointPacked");
+                candidate.put("actualNativePackedCheckpointCharacterExtent",actualPacked.length());
                 eligible.add(new JSONObject().put("candidate",candidate).put("createdAt",row.optLong("createdAt",0))
                     .put("architectureDecision",result.optJSONObject("architectureDecision")));
             }catch(Exception unavailable){}

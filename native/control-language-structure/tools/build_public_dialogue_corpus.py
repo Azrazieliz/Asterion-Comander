@@ -10,6 +10,7 @@ import argparse
 import collections
 import hashlib
 import json
+import struct
 from pathlib import Path
 import pyarrow.parquet as pq
 
@@ -85,7 +86,46 @@ def exact_prefix(chain, byte_budget):
         break
     return result
 
-def build(source, output, target_budget, prefix_budget, langs):
+def original_inventory(row):
+    prefix, target = row["prefix"].encode("utf-8"), row["text"].encode("utf-8")
+    keys = {sha_bytes(target), sha_bytes(struct.pack("<Q", len(prefix)) + prefix + struct.pack("<Q", len(target)) + target)}
+    # The role delimiter alone is not preceding contextual evidence. Keep
+    # the exact native Example::has_original_context semantics for this cohort.
+    raw = row["prefix"]
+    for marker in ("\n[assistant]\n", "\n[owner-language]\n"):
+        if raw.endswith(marker):
+            if raw[:-len(marker)].strip(): keys.add(sha_bytes(prefix))
+            break
+    return keys
+
+
+def reopen_prior_studies(locations):
+    if not locations:
+        return None
+    manifests, admitted_groups, inventories = [], set(), set()
+    deferred = None
+    for folder in locations:
+        raw = (folder / "manifest.json").read_bytes(); manifest = json.loads(raw)
+        if manifest["sourceSha256"] != TRAIN_PIN or manifest["source"] != SOURCE:
+            raise ValueError("different original public dialogue source in retained ledger")
+        if manifest.get("priorStudyManifestSha256", []) != manifests:
+            raise ValueError("original ordered prior study ledger is incomplete or changed")
+        manifests.append(sha_bytes(raw)); deferred = {}
+        for partition in ("fit", "selection"):
+            metadata = manifest["partitions"][partition]
+            rows_raw = (folder / (partition + ".json")).read_bytes()
+            deferred_raw = (folder / (partition + "-deferred-tree-identities.json")).read_bytes()
+            if sha_bytes(rows_raw) != metadata["sha256"] or sha_bytes(deferred_raw) != metadata["deferredIdentitiesSha256"]:
+                raise ValueError("retained immutable original study rows or deferred identities changed")
+            rows = json.loads(rows_raw); groups = {r["source"] for r in rows}
+            if admitted_groups.intersection(groups): raise ValueError("repeated original source component across acquired or selected cohorts")
+            admitted_groups.update(groups)
+            for row in rows: inventories.update(original_inventory(row))
+            deferred[partition] = set(json.loads(deferred_raw))
+    return manifests, admitted_groups, inventories, deferred
+
+
+def build(source, output, target_budget, prefix_budget, langs, prior_studies=None):
     with source.open("rb") as f:
         pin = hashlib.file_digest(f, "sha256").hexdigest()
     if pin != TRAIN_PIN:
@@ -124,6 +164,19 @@ def build(source, output, target_budget, prefix_budget, langs):
         # The group's original whole tree remains indivisible across partitions.
         partitions[partition].setdefault(group, []).append(record)
 
+    lineage = reopen_prior_studies(prior_studies)
+    if lineage is not None:
+        prior_manifests, admitted_groups, admitted_inventory, deferred = lineage
+        for partition in ("fit", "selection"):
+            for group in list(partitions[partition]):
+                rows = partitions[partition][group]
+                if group not in deferred[partition] or rows[0]["source"] in admitted_groups:
+                    excluded["outside_exact_deferred_tree_inventory"] += len(rows); del partitions[partition][group]; continue
+                if any(original_inventory(row) & admitted_inventory for row in rows):
+                    # Reject any copied target, complete row or contextual
+                    # prefix from earlier fit or protected selection groups.
+                    # No previous assessment outcome is opened or consulted.
+                    excluded["exact_prior_study_original_source_collision"] += len(rows); del partitions[partition][group]
     fit_text_pins = {sha_text(row["text"]) for rows in partitions["fit"].values() for row in rows}
     for group in list(partitions["selection"]):
         before = partitions["selection"][group]
@@ -133,6 +186,15 @@ def build(source, output, target_budget, prefix_budget, langs):
             partitions["selection"][group] = after
         else:
             del partitions["selection"][group]
+
+    if lineage is not None:
+        fit_inventory = set()
+        for rows in partitions["fit"].values():
+            for row in rows: fit_inventory.update(original_inventory(row))
+        for group in list(partitions["selection"]):
+            rows = partitions["selection"][group]
+            if any(original_inventory(row) & fit_inventory for row in rows):
+                excluded["exact_fitting_context_cross_partition_collision"] += len(rows); del partitions["selection"][group]
 
     def ordered_groups(groups):
         # Anchor tree order before training; distribute language and dialogue
@@ -189,6 +251,11 @@ def build(source, output, target_budget, prefix_budget, langs):
                 "identicalTargetCrossPartitionExclusions": excluded["identical-target-in-fit-selection"],
                 "excluded": dict(excluded), "partitions": metadata, "targetByteStudyBudget": target_budget,
                 "prefixByteStudyBudget": prefix_budget}
+    if lineage is not None:
+        manifest["priorStudyManifestSha256"] = prior_manifests
+        manifest["actualOnlyPreviouslyDeferredOriginalGroupsAcquired"] = True
+        manifest["actualPriorFittingAndSelectionIdentitiesExcluded"] = True
+        manifest["actualPriorEvaluationOutcomesOpened"] = False
     write_json(output / "manifest.json", manifest)
     print(json.dumps(manifest, indent=2))
 
@@ -199,7 +266,8 @@ if __name__ == "__main__":
     p.add_argument("--target-bytes", type=int, required=True)
     p.add_argument("--prefix-bytes", type=int, default=2048)
     p.add_argument("--languages", nargs="+", default=LANGUAGES)
+    p.add_argument("--prior-study", type=Path, action="append", default=[])
     args = p.parse_args()
     if args.target_bytes <= 0 or args.prefix_bytes <= 0:
         p.error("positive physical study budget required")
-    build(args.source, args.output, args.target_bytes, args.prefix_bytes, args.languages)
+    build(args.source, args.output, args.target_bytes, args.prefix_bytes, args.languages, args.prior_study)
