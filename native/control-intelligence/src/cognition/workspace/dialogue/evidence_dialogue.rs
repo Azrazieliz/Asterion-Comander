@@ -4,8 +4,8 @@
 //! supplied observation can satisfy or oppose a requirement, but never
 //! establish an unobserved hypothesis by its own prediction.
 use super::*;
-mod information_policy;
-mod legacy;
+#[path="evidence_dialogue/information_policy.rs"] mod information_policy;
+#[path="evidence_dialogue/legacy.rs"] mod legacy;
 const FIELD:&str="activeSourceInvestigation";
 const SCHEMA:&str="asterion.control.source-evidence-dialogue/2";
 const LEGACY:&str="asterion.control.source-evidence-dialogue/1";

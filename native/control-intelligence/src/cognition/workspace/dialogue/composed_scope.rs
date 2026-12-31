@@ -3,12 +3,12 @@
 //! tree determines candidate logical scope, not word-order rewriting.
 //! Four-valued support/refutation is computed independently for every reading.
 use super::*;
-mod contextual_quantifier;
-mod source_rules;
-mod flat_query;
-mod binding_delivery;
-mod binding_proof;
-mod scope_surface;
+#[path="composed_scope/contextual_quantifier.rs"] mod contextual_quantifier;
+#[path="composed_scope/source_rules.rs"] mod source_rules;
+#[path="composed_scope/flat_query.rs"] mod flat_query;
+#[path="composed_scope/binding_delivery.rs"] mod binding_delivery;
+#[path="composed_scope/binding_proof.rs"] mod binding_proof;
+#[path="composed_scope/scope_surface.rs"] mod scope_surface;
 
 
 #[derive(Clone,Serialize,Deserialize)]

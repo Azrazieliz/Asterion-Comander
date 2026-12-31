@@ -4,13 +4,13 @@
 //! requiring it to be the immediate conversation topic. Lexical-only
 //! correspondences are proposals, never silent fact replacements.
 use super::*;
-mod historical;
-mod nominal_alignment;
-mod assignment;
-mod source_occurrences;
-mod compound_language;
-mod pragmatic_revision;
-mod reciprocal_roles;
+#[path="cross_context_correction/historical.rs"] mod historical;
+#[path="cross_context_correction/nominal_alignment.rs"] mod nominal_alignment;
+#[path="cross_context_correction/assignment.rs"] mod assignment;
+#[path="cross_context_correction/source_occurrences.rs"] mod source_occurrences;
+#[path="cross_context_correction/compound_language.rs"] mod compound_language;
+#[path="cross_context_correction/pragmatic_revision.rs"] mod pragmatic_revision;
+#[path="cross_context_correction/reciprocal_roles.rs"] mod reciprocal_roles;
 const FIELD:&str="pendingCrossContextCorrection";
 const ACQUIRE_FIELD:&str="sourceCrossContextCorrectionAcquisition";
 const PLAN_SCHEMA:&str="asterion.control.source-factorized-correction-plan/1";

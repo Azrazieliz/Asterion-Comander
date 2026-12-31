@@ -4,7 +4,7 @@
 //! source dependencies and grammar revision qualify later reuse only as a
 //! search proposal; the later complete meaning is independently replayed.
 use super::*;
-mod productive_order;
+#[path="order_memory/productive_order.rs"] mod productive_order;
 pub(super) fn anonymous_role(raw:&str)->String{productive_order::anonymous_role(raw)}
 pub(super) fn productive_topology(p:&Program)->Value{productive_order::topology(p)}
 const FIELD:&str="nativeCanonicalSurfaceOrderSolutions";

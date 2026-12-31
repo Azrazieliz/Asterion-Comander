@@ -306,6 +306,7 @@ dependencies = [
  "control-semantic-core",
  "control-source-compiler",
  "control-voice-core",
+ "control-workspace-core",
  "ed25519-dalek",
  "fs2",
  "getrandom 0.3.4",
@@ -385,6 +386,28 @@ dependencies = [
  "serde_json",
  "sha2",
  "tempfile",
+]
+
+[[package]]
+name = "control-workspace-core"
+version = "0.1.0"
+dependencies = [
+ "asterion-store",
+ "control-cognitive-execution-core",
+ "control-engineering-core",
+ "control-language-structure",
+ "control-perception-core",
+ "control-semantic-core",
+ "control-source-compiler",
+ "control-voice-core",
+ "num-bigint",
+ "num-rational",
+ "num-traits",
+ "serde",
+ "serde_json",
+ "sha2",
+ "syn 2.0.119",
+ "unicode-normalization",
 ]
 
 [[package]]

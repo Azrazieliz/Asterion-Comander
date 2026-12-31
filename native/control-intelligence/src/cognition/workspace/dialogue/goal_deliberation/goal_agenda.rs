@@ -2,10 +2,10 @@
 //! survive topic changes; each revised conjunction retains its own original
 //! components. Observed progress is evidence, not execution permission.
 use super::*;
-mod semantic_revision;
-mod revision_frontier;
-mod purpose_refinement;
-mod scope_projection;
+#[path="goal_agenda/semantic_revision.rs"] mod semantic_revision;
+#[path="goal_agenda/revision_frontier.rs"] mod revision_frontier;
+#[path="goal_agenda/purpose_refinement.rs"] mod purpose_refinement;
+#[path="goal_agenda/scope_projection.rs"] mod scope_projection;
 pub(super) fn verified_goal_constraint_scope(s:&Interaction,m:&Value)->Result<Option<Value>,String>{scope_projection::verified(s,m)}
 pub(super) fn begin_purpose_refinement(s:&mut Interaction,grant:&Value,c:&AtomicBool)->Result<bool,String>{purpose_refinement::begin(s,grant,c)}
 const CATALOG:&str="sourceGoalAgenda";

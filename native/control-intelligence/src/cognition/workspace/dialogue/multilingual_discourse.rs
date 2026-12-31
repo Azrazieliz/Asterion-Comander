@@ -4,7 +4,7 @@
 //! is projected from the *combined* parse, not re-read in isolation to evade
 //! role, negation, or connective-scope failures.
 use super::*;
-mod group;
+#[path="multilingual_discourse/group.rs"] mod group;
 pub(super) use group::{compose_group,compose_tree,TreeNode,GroupResult};
 #[derive(Clone,Copy,PartialEq,Eq)]pub(super) enum Relation{All,Any,Conditional,Explanation,Contrast,Before,After,Overlap}
 impl Relation{

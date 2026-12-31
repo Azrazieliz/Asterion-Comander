@@ -7,9 +7,9 @@
 use super::*;
 use super::surface::ResultState;
 use std::{collections::VecDeque,ops::Bound::{Excluded,Unbounded}};
-mod target_projection;
-mod source_inverse;
-mod order_memory;
+#[path="canonical_surface/target_projection.rs"] mod target_projection;
+#[path="canonical_surface/source_inverse.rs"] mod source_inverse;
+#[path="canonical_surface/order_memory.rs"] mod order_memory;
 use target_projection::Target;
 const SCHEMA:&str="asterion.control.canonical-scoped-surface/1";
 const PREPARATION:&str="asterion.control.canonical-scoped-surface-source-preparation/1";

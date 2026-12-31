@@ -84,7 +84,7 @@ fn source_segmentation(s:&Interaction,model:&control_language_structure::Structu
  }
  Ok(output)}
 
-mod query_eval;
+#[path="quantified_learning/query_eval.rs"] mod query_eval;
 pub(super) fn normalized_source_scope(row:&Value)->Result<Value,String>{query_eval::normalized_source_scope(row)}
 pub(super) fn quantified_support_status(operator:&str,outer_negative:bool,arbitrary_binder_proof:bool,has_affirmative:bool,has_contrary:bool,conflict:bool)->Option<&'static str>{query_eval::quantified_support_status(operator,outer_negative,arbitrary_binder_proof,has_affirmative,has_contrary,conflict)}
 fn query_auxiliary(s:&Interaction)->Option<(usize,usize)>{

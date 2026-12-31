@@ -4,8 +4,8 @@
 //! the learned wording over new participants and arbitrary shared query
 //! variables; it does not install a phrase lookup or rewrite stored facts.
 use super::*;
-mod metalinguistic_pair;
-mod context_sense_acquisition;
+#[path="role_equivalence_learning/metalinguistic_pair.rs"] mod metalinguistic_pair;
+#[path="role_equivalence_learning/context_sense_acquisition.rs"] mod context_sense_acquisition;
 const SCHEMA:&str="asterion.control.native-role-equivalence-learning/1";
 const FIELD:&str="roleEquivalenceLearning";
 fn clause(s:&Interaction,span:&metalinguistic_pair::Span,grant:&Value,cancel:&AtomicBool)->Result<Option<(Atom,Value)>,String>{
@@ -541,12 +541,12 @@ pub(super) fn retained_after_retraction(s:&Interaction,removed:&BTreeSet<String>
  catalog
 }
 
-mod closure;
-mod correction_acquisition;
-pub(in crate::cognition::workspace::dialogue) mod quantified_projection;
+#[path="role_equivalence_learning/closure.rs"] mod closure;
+#[path="role_equivalence_learning/correction_acquisition.rs"] mod correction_acquisition;
+#[path="role_equivalence_learning/quantified_projection.rs"] pub(in crate::cognition::workspace::dialogue) mod quantified_projection;
 
-mod query_transfer;
+#[path="role_equivalence_learning/query_transfer.rs"] mod query_transfer;
 pub(super) fn transfer_cursor_roots(s:&Interaction)->BTreeSet<String>{query_transfer::roots(s)}
 
-mod projection;
+#[path="role_equivalence_learning/projection.rs"] mod projection;
 pub(super) fn clear_transfer_cursors(s:&mut Interaction){query_transfer::clear_cursor(s);projection::clear(s);}

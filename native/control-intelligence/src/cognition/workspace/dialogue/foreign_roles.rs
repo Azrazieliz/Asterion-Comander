@@ -3,9 +3,9 @@
 //! cross-language equivalence is acquired by the same validated role mapping
 //! as monolingual wording, not a hardcoded translation dictionary.
 use super::*;
-mod quantified;
-mod flat_surface_search;
-mod correction_occurrences;
+#[path="foreign_roles/quantified.rs"] mod quantified;
+#[path="foreign_roles/flat_surface_search.rs"] mod flat_surface_search;
+#[path="foreign_roles/correction_occurrences.rs"] mod correction_occurrences;
 pub(super) use flat_surface_search::{search_reply,ForeignSurfaceSearch};
 pub(super) fn quantified_operator(n:&Value)->bool{quantified::operator(n).is_some()}
 const SCHEMA:&str="asterion.control.native-multilingual-role-frame/1";
@@ -605,7 +605,7 @@ pub(super) fn embedded_query(s:&Interaction,language:&str,pack:&control_language
 
 pub(super) fn composed_quantifier_readings(s:&Interaction,pack:&control_language_structure::multilingual_pack::Pack,graph:&Value,rank:usize,memory:u64,cancel:&AtomicBool)->Result<Vec<Value>,String>{quantified::composed_readings(s,pack,graph,rank,memory,cancel)}
 
-mod event_frame;
+#[path="foreign_roles/event_frame.rs"] mod event_frame;
 pub(super) fn description_event_candidates(s:&Interaction,model:&control_language_structure::StructureModel,graph:&Value,rank:usize,memory:u64,c:&AtomicBool)->Result<Vec<Value>,String>{let Some(pack)=control_language_structure::multilingual_pack::get(&model.language,memory)?else{return Ok(vec![]);};if pack.model.revision!=model.revision{return Ok(vec![]);}let grant=json!({"memoryBytes":memory,"work":memory/64});Ok(event_frame::description_candidates(s,&s.text,pack,graph,rank,&grant,c)?.into_iter().filter(|r|r["actualCompleteEventSourceCoverage"]==true&&r["unresolvedEventReferences"].as_array().is_none_or(Vec::is_empty)&&r["meaning"]["openEventFrame"]["negative"]!=true).collect())}
 
 pub(super) fn choose_event(s:&mut Interaction,grant:&Value,c:&AtomicBool)->Result<bool,String>{event_frame::choose(s,grant,c)}

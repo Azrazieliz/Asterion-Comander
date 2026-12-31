@@ -4,7 +4,7 @@
 //! Exact complete original shared-concept ancestry can add a general source
 //! rule; current entity membership always still requires its original fact.
 use super::*;
-mod class_demand;
+#[path="interlingual_class/class_demand.rs"] mod class_demand;
 const SCHEMA:&str="asterion.control.native-interlingual-class-frame/1";
 fn id(n:&Value)->Option<u64>{n["id"].as_u64()}
 fn rel(n:&Value)->&str{n["relation"].as_str().unwrap_or("")}

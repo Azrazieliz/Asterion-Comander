@@ -68,7 +68,7 @@ fn response_document(observation: &Observed) -> Result<Value, String> {
 /// A source-root label or the digest of caller-provided bytes does not make
 /// them trusted world facts. The host supplies admitted receipts, and the
 /// bridge only certifies that these exact bytes entered the pure computation.
-pub(crate) fn bind(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
+pub fn bind(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
  if cancel.load(Ordering::Acquire){return Err("E_CANCELLED: native skill observation bridge".into());}
  let memory=q["grant"]["memoryBytes"].as_u64().unwrap_or(64<<20);let held=engineering::resident_bytes(q)?.saturating_mul(2);if held>memory{return Err(format!("E_RESOURCE: native skill observation bridge requires {held} bytes"));}
  let capsule=&q["capsule"];native_skill::validate_capsule(capsule)?;let mut inputs=q["inputs"].clone();if inputs.is_null(){inputs=json!({});}if !inputs.is_object(){return Err("E_TYPE: external native skill inputs must be a record".into());}
@@ -106,4 +106,4 @@ pub(crate) fn bind(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
  let receipt=json!({"body":body,"digest":pin("control.native-skill.observation-binding",&body)?});
  Ok(json!({"state":"native-skill-observed-inputs-bound","inputs":inputs,"bindingReceipt":receipt,"externalEffectsAuthorized":false,"publicationAuthorized":false}))
 }
-pub(crate) fn start(q:&Value,cancel:&AtomicBool)->Result<Value,String>{let bound=bind(q,cancel)?;let mut start=native_skill::start(&json!({"capsule":q["capsule"],"inputs":bound["inputs"],"requestId":q["requestId"],"grant":q["grant"]}),cancel)?;if start["checkpoint"]["value"]["externalInputDigest"]!=bound["bindingReceipt"]["body"]["externalInputDigest"]{return Err("E_INTEGRITY: observation-bound native skill input changed before execution".into());}start["observationBindingReceipt"]=bound["bindingReceipt"].clone();Ok(start)}
+pub fn start(q:&Value,cancel:&AtomicBool)->Result<Value,String>{let bound=bind(q,cancel)?;let mut start=native_skill::start(&json!({"capsule":q["capsule"],"inputs":bound["inputs"],"requestId":q["requestId"],"grant":q["grant"]}),cancel)?;if start["checkpoint"]["value"]["externalInputDigest"]!=bound["bindingReceipt"]["body"]["externalInputDigest"]{return Err("E_INTEGRITY: observation-bound native skill input changed before execution".into());}start["observationBindingReceipt"]=bound["bindingReceipt"].clone();Ok(start)}

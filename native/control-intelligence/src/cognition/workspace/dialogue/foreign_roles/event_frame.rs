@@ -238,7 +238,7 @@ fn correction_targets(s:&Interaction,frame:&Value,_grant:&Value,c:&AtomicBool)->
 }
 pub(super) fn roots(s:&Interaction)->BTreeSet<String>{let mut out=records(s).iter().flat_map(|r|r["sourceRoots"].as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_owned)).collect::<BTreeSet<_>>();let p=&s.discourse[PENDING]["body"];out.extend(p["source"].as_str().map(str::to_owned));out.extend(p["choiceSources"].as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_owned));for row in p["readings"].as_array().into_iter().flatten(){for gap in row["unresolvedEventReferences"].as_array().into_iter().flatten(){for(_,w)in gap["sourceWitnesses"].as_object().into_iter().flatten(){out.extend(w.get("evidence").unwrap_or(w)["sourceRoots"].as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_owned));}}}out}
 pub(super) fn surviving(s:&Interaction,removed:&BTreeSet<String>)->Value{let rows=records(s).into_iter().filter(|r|r["sourceRoots"].as_array().into_iter().flatten().filter_map(Value::as_str).all(|root|!removed.contains(root))).collect::<Vec<_>>();let pending=if roots(s).is_disjoint(removed){s.discourse[PENDING].clone()}else{Value::Null};json!({"records":rows,"pending":pending})}
-mod response;
+#[path="event_frame/response.rs"] mod response;
 pub(super) fn begin_response(s:&mut Interaction,grant:&Value,c:&AtomicBool)->Result<bool,String>{response::begin(s,grant,c)}
 pub(super) fn advance_response(s:&mut Interaction,grant:&Value,c:&AtomicBool)->Result<(),String>{response::advance(s,grant,c)}
 /// Exact native fallback only if the physical source grammar has no ready
@@ -247,7 +247,7 @@ pub(super) fn reply(s:&mut Interaction,_grant:&Value,_c:&AtomicBool)->Result<Opt
  if s.meaning["composition"]!=SCHEMA||s.answers["closureComplete"]!=true{return Ok(None);}let de=s.language=="de";let status=s.answers["status"].as_str().unwrap_or("");
  let text=match status{"unknown"=>if de{"Ich kann kein übereinstimmendes Ereignis aus den vorliegenden Angaben belegen."}else{"Je ne peux pas établir un événement correspondant à partir des informations disponibles."},"refuted"=>if de{"Die vorliegenden Angaben widersprechen der beschriebenen Beziehung."}else{"Les informations disponibles contredisent la relation décrite."},"inconsistent"=>if de{"Die vorliegenden Ereignisbeschreibungen widersprechen sich."}else{"Les descriptions d’événements disponibles se contredisent."},"supported"=>if s.meaning["act"]=="assert"{if de{"Ich habe diese Ereignisbeschreibung festgehalten."}else{"J’ai noté cette description d’événement."}}else if de{"Die Angaben stützen das beschriebene Ereignis."}else{"Les éléments disponibles étayent l’événement décrit."},_=>return Ok(None)};Ok(Some(text.into()))
 }
-mod continuation;
+#[path="event_frame/continuation.rs"] mod continuation;
 pub(super) fn continuation_begin(s:&mut Interaction,grant:&Value,c:&AtomicBool)->Result<bool,String>{continuation::begin(s,grant,c)}
 pub(super) fn continuation_choose(s:&mut Interaction,grant:&Value,c:&AtomicBool)->Result<bool,String>{continuation::choose(s,grant,c)}
 pub(super) fn continuation_reply(s:&mut Interaction,grant:&Value,c:&AtomicBool)->Result<Option<String>,String>{continuation::reply(s,grant,c)}

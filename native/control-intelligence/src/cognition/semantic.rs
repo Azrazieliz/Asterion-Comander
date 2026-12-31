@@ -1,20 +1,20 @@
 //! Native semantic working cognition over WP09 values. These are Control-specific
 //! working-state contracts, not another package format or source of authority.
 pub(crate) use control_semantic_core::{terms,reason,base_index,meaning_graph};
-#[cfg(test)] mod learning;
+#[path="semantic/learning.rs"] #[cfg(test)] mod learning;
 #[cfg(not(test))] pub(in crate::cognition) use control_cognitive_execution_core::cognition::semantic::learning;
-#[cfg(test)] pub(in crate::cognition) mod context_template;
+#[path="semantic/context_template.rs"] #[cfg(test)] pub(in crate::cognition) mod context_template;
 #[cfg(not(test))] pub(in crate::cognition) use control_cognitive_execution_core::cognition::semantic::context_template;
-#[cfg(test)] mod causal;
+#[path="semantic/causal.rs"] #[cfg(test)] mod causal;
 #[cfg(not(test))] pub(in crate::cognition) use control_cognitive_execution_core::cognition::semantic::causal;
-mod hypothetical;
-#[cfg(test)] mod relational_induction;
+#[path="semantic/hypothetical.rs"] mod hypothetical;
+#[path="semantic/relational_induction.rs"] #[cfg(test)] mod relational_induction;
 #[cfg(not(test))] pub(in crate::cognition) use control_cognitive_execution_core::cognition::semantic::relational_induction;
-#[cfg(test)] pub(in crate::cognition) mod relational_context_identity;
+#[path="semantic/relational_context_identity.rs"] #[cfg(test)] pub(in crate::cognition) mod relational_context_identity;
 #[cfg(not(test))] pub(in crate::cognition) use control_cognitive_execution_core::cognition::semantic::relational_context_identity;
-#[cfg(test)] pub(in crate::cognition) mod conditional_formula;
+#[path="semantic/conditional_formula.rs"] #[cfg(test)] pub(in crate::cognition) mod conditional_formula;
 #[cfg(not(test))] pub(in crate::cognition) use control_cognitive_execution_core::cognition::semantic::conditional_formula;
-#[cfg(test)] pub(in crate::cognition) mod rule_program;
+#[path="semantic/rule_program.rs"] #[cfg(test)] pub(in crate::cognition) mod rule_program;
 #[cfg(not(test))] pub(in crate::cognition) use control_cognitive_execution_core::cognition::semantic::rule_program;
 pub(in crate::cognition) use relational_induction::{freeze_original as freeze_relational_hypotheses,assess_original as assess_relational_hypotheses,predict_conditional as predict_conditional_relational_hypothesis,predict_conditional_measured as predict_conditional_relational_hypothesis_measured,original_relational_input_pin};
 pub(crate) use base_index::BaseFactIndex;
@@ -40,4 +40,4 @@ pub fn execute_cancelable(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
         _=>Err("E_UNSUPPORTED: semantic operation".into()),
     }
 }
-#[cfg(test)]mod regression_tests;
+#[path="semantic/regression_tests.rs"] #[cfg(test)]mod regression_tests;

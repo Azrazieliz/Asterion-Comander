@@ -5,7 +5,7 @@
 //! no answer/proof is obtained from the generator's fluency, and an
 //! unresolved competing structural reading never becomes semantic authority.
 use super::*;
-mod semantic_tree;
+#[path="group/semantic_tree.rs"] mod semantic_tree;
 pub(in crate::cognition::workspace::dialogue) use semantic_tree::{compose_tree,TreeNode};
 
 pub(crate) struct GroupResult{pub surface:Option<Value>,pub work:u64}

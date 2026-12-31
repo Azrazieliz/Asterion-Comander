@@ -6,11 +6,11 @@
 use super::*;
 const SCHEMA:&str="asterion.control.native-concept-induction/1";
 const CATALOG:&str="nativeConceptHypotheses";
-mod inductive_search;
-mod relational_features;
-mod evolution;
-mod application;
-mod alternative_definition;
+#[path="concept_induction/inductive_search.rs"] mod inductive_search;
+#[path="concept_induction/relational_features.rs"] mod relational_features;
+#[path="concept_induction/evolution.rs"] mod evolution;
+#[path="concept_induction/application.rs"] mod application;
+#[path="concept_induction/alternative_definition.rs"] mod alternative_definition;
 #[derive(Clone,Default,Serialize,Deserialize)]struct Entity{features:BTreeMap<String,(Atom,Vec<Value>)>,#[serde(default,skip_serializing_if="BTreeMap::is_empty")]relational_context:BTreeMap<String,(Atom,Vec<Value>)>,class_positive:Vec<Value>,class_negative:Vec<Value>,sources:BTreeSet<String>}
 fn witness(f:&Fact)->Value{json!({"fact":f.id,"atom":f.atom,"sources":f.sources,"epistemic":f.epistemic,"valid":f.valid})}
 fn normalized_words(text:&str)->Vec<String>{text.split(|c:char|!c.is_alphanumeric()&&c!='-').filter(|v|!v.is_empty()).map(str::to_lowercase).collect()}

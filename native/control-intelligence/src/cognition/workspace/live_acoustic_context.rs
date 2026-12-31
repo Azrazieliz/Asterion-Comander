@@ -186,7 +186,7 @@ pub(super) fn interrupted_original_visual_child(s:&Interaction,text:&str,source:
 }
 /// Host supplies the same current validated conversation context, not a
 /// synthetic history reconstructed from the candidate. This never runs step().
-pub(in crate::cognition) fn observe_candidate(q:&Value,text:&str,language:&str,model:&Value,work:u64,memory:u64,c:&AtomicBool)->Result<Value,String>{
+pub fn observe_candidate(q:&Value,text:&str,language:&str,model:&Value,work:u64,memory:u64,c:&AtomicBool)->Result<Value,String>{
  let ctx=&q["actualLiveContext"];if !ctx.is_object(){return Ok(Value::Null);}
  let source=format!("acoustic-preview:{}",digest("control.live-acoustic-preview",&json!([q["requestId"],q["conditionalPrefixObservation"]["actualOriginalAcceptedPcmPrefixSha256"]]))?);
  let mut request=json!({"text":text,"sourceId":source,"language":language,"model":model,"grant":{"memoryBytes":memory}});

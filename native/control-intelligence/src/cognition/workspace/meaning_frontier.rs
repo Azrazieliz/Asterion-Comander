@@ -76,13 +76,13 @@ fn hash(s:&str)->String{asterion_store::persistence::hash(s.as_bytes())}
 /// An Elysium source sense selection is eligible only inside the same
 /// authenticated foreground packet lease and after its exact native prompt
 /// was actually displayed. A generated option is not a displayed option.
-mod reviewed_display;
+#[path="meaning_frontier/reviewed_display.rs"] mod reviewed_display;
 pub(super) fn reviewed_display(s:&Interaction,record:&Value)->Option<SourcePin>{reviewed_display::verified(s,record)}
 /// Ask about a single exact unresolved lexical role only where the complete
 /// acquired candidate inventory supplies genuinely distinct concrete senses.
 /// No request wording or domain-specific term selects this path.
-mod clarification;
-mod replay;
+#[path="meaning_frontier/clarification.rs"] mod clarification;
+#[path="meaning_frontier/replay.rs"] mod replay;
 fn publish(s:&mut Interaction,record:Value,text:String)->Result<bool,String>{
  s.discourse[PENDING]=json!({"digest":seal(&record)?,"body":record});s.responses.push(json!({"text":text,"basis":"source-qualified-semantic-frontier-clarification"}));s.answers=json!({"status":"clarification","actualOriginalMeaningNotEstablished":true,"actualSourceRoleClarification":record,"externalEffectsAuthorized":false});reject(s,"native-source-concept-clarification",json!({"originalMeaningUnresolved":true,"sourceSenseAlternativesPreserved":true}));Ok(true)
 }

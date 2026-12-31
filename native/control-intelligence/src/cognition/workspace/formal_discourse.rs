@@ -4,7 +4,7 @@
 //! language structure and lexical concepts. Only complete unique scopes enter
 //! the native exact algebra, never a keyword-selected guessed calculation.
 use super::*;
-mod syntax;
+#[path="formal_discourse/syntax.rs"] mod syntax;
 use syntax::{Formula,Kind,Token};
 const SCHEMA:&str="asterion.control.native-original-formal-intent/1";
 const FIELD:&str="lastNativeExactFormalContext";

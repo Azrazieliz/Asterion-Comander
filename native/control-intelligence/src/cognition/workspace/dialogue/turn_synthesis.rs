@@ -3,7 +3,7 @@
 //! conceptual questions, provisional goal clarification and ordinary answer
 //! synthesis; missing meaning is never silently replaced by an invented task.
 use super::*;
-mod semantic_moves;
+#[path="turn_synthesis/semantic_moves.rs"] mod semantic_moves;
 const SCHEMA:&str="asterion.control.source-conversational-turn-plan/1";
 /// The same conversational realization can consume a *live* transient
 /// Elysium owner source. This does not make it an approved durable utterance
@@ -138,7 +138,7 @@ fn query_intent(s:&Interaction,model:&control_language_structure::StructureModel
  if unrepresented.iter().any(|r|matches!(r["partOfSpeech"].as_str(),Some("VERB"|"AUX"))){return Ok(None);}
  Ok(Some(json!({"kind":kind,"actualOriginalConceptualLanguage":model.language,"terms":terms,"sourceIntentWitness":kinds,"originalDependencyGraph":graph,"actualFocusedOriginalDependencyGraph":focused.as_ref().map(|(g,_)|g),"actualOriginalPrefatoryDiscourseScope":focused.as_ref().map(|(_,f)|f),"unrepresentedScope":unrepresented,"completeSourceCoverage":unrepresented.is_empty(),"originalSourceObligationContract":control_language_structure::objective::source_contract_from_graph(model,&s.text,graph,&Value::Null).unwrap_or(Value::Null)})))
 }
-mod conceptual_inventory;
+#[path="turn_synthesis/conceptual_inventory.rs"] mod conceptual_inventory;
 /// Read conceptual content only when the actual acquired structural speech
 /// force and nominal scope agree across independent original hypotheses.
 pub(super) fn conceptual(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<bool,String>{

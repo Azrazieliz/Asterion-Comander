@@ -7,7 +7,7 @@
 use super::*;
 use semantic::Belief;
 const SCHEMA:&str="asterion.control.grounded-topic-synthesis/1";
-mod source_intent;
+#[path="topic_synthesis/source_intent.rs"] mod source_intent;
 #[derive(Clone,Serialize,Deserialize)]
 struct Row{atom:Atom,evidence:Vec<Value>,score:u32}
 #[derive(Clone,Serialize,Deserialize)]

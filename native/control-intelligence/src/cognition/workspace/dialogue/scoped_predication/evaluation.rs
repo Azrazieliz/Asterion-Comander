@@ -3,9 +3,9 @@
 //! narrower denial does not deny the broader event. All variable bindings,
 //! modifier constraints and competing source references remain explicit.
 use super::*;
-pub(in crate::cognition::workspace::dialogue) mod branch;
-mod answer_projection;
-mod learned_role_projection;
+#[path="evaluation/branch.rs"] pub(in crate::cognition::workspace::dialogue) mod branch;
+#[path="evaluation/answer_projection.rs"] mod answer_projection;
+#[path="evaluation/learned_role_projection.rs"] mod learned_role_projection;
 const CURSOR:&str="asterion.control.source-scoped-predication-query/1";
 #[derive(Clone,Serialize,Deserialize)]struct Partial{role:usize,used:BTreeSet<usize>,bindings:Bindings,description_identity_unresolved:bool,#[serde(default)] concept_reading_unresolved:bool,#[serde(default)] concept_proofs:Vec<Value>,#[serde(default)] nested_proofs:Vec<Value>}
 #[derive(Clone,Serialize,Deserialize)]struct Expansion{partial:Partial,next:usize,#[serde(default)] projection:Option<concept_projection::Projection>,#[serde(default)] operand_join:Option<operand_semantics::Join>,#[serde(default)] operand_any:bool}

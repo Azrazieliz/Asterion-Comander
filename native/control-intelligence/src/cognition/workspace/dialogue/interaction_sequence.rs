@@ -5,10 +5,10 @@
 //! later question in the same natural turn. Computational goals and calls
 //! are deliberately not admitted through this ordinary conversation path.
 use super::*;
-mod response_plan;
-mod subgoal_synthesis;
-mod coordination;
-mod semantic_cohort;
+#[path="interaction_sequence/response_plan.rs"] mod response_plan;
+#[path="interaction_sequence/subgoal_synthesis.rs"] mod subgoal_synthesis;
+#[path="interaction_sequence/coordination.rs"] mod coordination;
+#[path="interaction_sequence/semantic_cohort.rs"] mod semantic_cohort;
 const SCHEMA:&str="asterion.control.conversational-sequence/1";
 #[derive(Clone,Serialize,Deserialize)]
 struct Span{start:usize,end:usize,text:String,#[serde(default)] independent_question_arm:bool}
@@ -380,8 +380,8 @@ pub(super) fn advance(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Resul
  if cursor.position==cursor.spans.len(){finish(s,cursor,grant,cancel)?;}Ok(())
 }
 
-mod proof_synthesis;
+#[path="interaction_sequence/proof_synthesis.rs"] mod proof_synthesis;
 
 pub(super) fn compose_evaluated_scopes(s:&mut Interaction,rows:&[Value],grant:&Value,c:&AtomicBool)->Result<(String,Value),String>{response_plan::compose(s,rows,grant,c)}
 
-mod revision_synthesis;
+#[path="interaction_sequence/revision_synthesis.rs"] mod revision_synthesis;

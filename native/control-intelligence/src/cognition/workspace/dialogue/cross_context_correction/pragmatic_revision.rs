@@ -3,10 +3,10 @@
 //! projection and all unrelated constraints survive. A fragment that could
 //! instead supply a corrected answer remains an explicit owner choice.
 use super::*;
-mod continuation;
-mod continuation_cursor;
-mod query_delta;
-mod contrast_delta;
+#[path="pragmatic_revision/continuation.rs"] mod continuation;
+#[path="pragmatic_revision/continuation_cursor.rs"] mod continuation_cursor;
+#[path="pragmatic_revision/query_delta.rs"] mod query_delta;
+#[path="pragmatic_revision/contrast_delta.rs"] mod contrast_delta;
 const FIELD:&str="pendingPragmaticQuestionRepair";
 const SCHEMA:&str="asterion.control.source-pragmatic-inquiry-repair/1";
 fn record_digest(row:&Value)->Result<String,String>{let mut r=row.clone();r.as_object_mut().map(|m|m.remove("digest"));digest("control.source-pragmatic-inquiry-repair",&r)}

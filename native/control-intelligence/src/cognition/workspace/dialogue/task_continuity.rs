@@ -4,9 +4,9 @@
 //! selective reassessment and propagate that need through real source links.
 //! They do not execute work, silently edit requirements or fabricate results.
 use super::*;
-mod observed_procedure;
-mod semantic_conditions;
-pub(super) mod scope_dag;
+#[path="task_continuity/observed_procedure.rs"] mod observed_procedure;
+#[path="task_continuity/semantic_conditions.rs"] mod semantic_conditions;
+#[path="task_continuity/scope_dag.rs"] pub(super) mod scope_dag;
 const FIELD:&str="sourceSemanticTaskContinuity";
 const SCHEMA:&str="asterion.control.source-semantic-task-continuity/1";
 

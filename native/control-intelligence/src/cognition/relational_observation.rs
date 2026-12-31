@@ -1,8 +1,8 @@
 //! Shared actual-observation relational computation for native receipt sources and exact original Office data.
 //! Every result uses typed observed source witnesses; no domain-specific operator or external inference.
 use serde_json::{json,Value};use std::collections::{BTreeMap,BTreeSet};use std::sync::atomic::AtomicBool;
-#[derive(Clone)]pub(crate) struct Source{pub root:String,pub id:String,pub sha:String,pub capability:String,pub payload:Value}
-#[derive(Clone)]pub(crate) struct EvidenceFact{pub id:String,pub predicate:String,pub arguments:Vec<Value>,pub sources:Vec<String>}
+#[derive(Clone)]pub struct Source{pub root:String,pub id:String,pub sha:String,pub capability:String,pub payload:Value}
+#[derive(Clone)]pub struct EvidenceFact{pub id:String,pub predicate:String,pub arguments:Vec<Value>,pub sources:Vec<String>}
 #[derive(Clone)]struct Rows<'a>{path:String,rows:&'a [Value],fields:BTreeSet<String>}
 fn esc(s:&str)->String{s.replace('~',"~0").replace('/',"~1")}
 fn terms(s:&str)->BTreeSet<String>{
@@ -17,14 +17,14 @@ fn query_terms(s:&str)->BTreeSet<String>{terms(s).into_iter().filter(|v|!matches
 fn words(s:&str)->Vec<String>{s.split(|c:char|!c.is_alphanumeric()).filter(|v|!v.is_empty()).map(str::to_lowercase).collect()}
 /// Lexical operators must occupy complete words; an operation name inside
 /// an unrelated concept does not constitute a computation request.
-pub(crate) fn relational_operation_requested(question:&str)->bool{
+pub fn relational_operation_requested(question:&str)->bool{
  let q=words(question);
  q.iter().any(|w|matches!(w.as_str(),"average"|"mean"|"sum"|"highest"|"largest"|"lowest"|"smallest"|"maximum"|"minimum"|"count"|"percentage"|"ratio"))
  ||q.windows(2).any(|w|matches!((w[0].as_str(),w[1].as_str()),("how","many")|("number","of")))
 }
 /// Internal observation capsules contain computational implementation metadata,
 /// not an owner's tabular document. A precise selected field is different.
-pub(crate) fn structured_original_selected(row:&Value)->bool{
+pub fn structured_original_selected(row:&Value)->bool{
  if row["originalSourceSelected"]!=true||row["externalEffectsAuthorized"]!=false{return false;}
  match row["sourceKind"].as_str(){
   Some("reviewed-original-document")=>true,
@@ -116,7 +116,7 @@ fn matches_filter(actual:&Value,expected:&Value,op:&str)->bool{
  let Some(a)=actual.as_f64()else{return false;};let Some(b)=expected.as_f64()else{return false;};
  match op{"gt"=>a>b,"lt"=>a<b,"ge"=>a>=b,"le"=>a<=b,_=>false}
 }
-pub(crate) fn ratio_query(question:&str,source:&Source,facts:&[EvidenceFact])->Result<Option<(Value,String,Vec<Value>)>,String>{
+pub fn ratio_query(question:&str,source:&Source,facts:&[EvidenceFact])->Result<Option<(Value,String,Vec<Value>)>,String>{
  let q=question.to_lowercase();let tokens=words(&q);let percent=tokens.iter().any(|w|w=="percentage");if !percent&&!tokens.iter().any(|w|w=="ratio"){return Ok(None);}
  let (num,den)=if let Some((a,b))=q.split_once(" to "){(a,b)}else if let Some((_,rest))=q.split_once(" of "){if let Some((den,num))=rest.split_once(" is ").or_else(||rest.split_once(" are ")){(num,den)}else{return Ok(None)}}else{return Ok(None)};
  let collection_paths=facts.iter().filter(|f|matches!(f.predicate.as_str(),"tool_observed_collection_count"|"office_observed_collection_count"|"original_json_observed_collection_count")).filter_map(|f|f.arguments.get(1).and_then(Value::as_str)).collect::<BTreeSet<_>>();
@@ -141,7 +141,7 @@ fn aggregate(op:&str,values:&[&Value])->Option<Value>{
  let v=match op{"sum"=>numbers.iter().sum(),"mean"=>numbers.iter().sum::<f64>()/numbers.len()as f64,"max"=>numbers.iter().copied().fold(f64::NEG_INFINITY,f64::max),"min"=>numbers.iter().copied().fold(f64::INFINITY,f64::min),_=>return None};
  if v.is_finite(){Some(json!(v))}else{None}
 }
-pub(crate) fn collection_query(question:&str,source:&Source,facts:&[EvidenceFact])->Result<Option<(Value,String,Vec<Value>)>,String>{
+pub fn collection_query(question:&str,source:&Source,facts:&[EvidenceFact])->Result<Option<(Value,String,Vec<Value>)>,String>{
  let q=question.to_lowercase();let t=words(&q);let has=|choices:&[&str]|t.iter().any(|w|choices.contains(&w.as_str()));
  let op=if has(&["average","mean"]){"mean"}else if has(&["sum"]){"sum"}else if has(&["highest","largest","maximum"]){"max"}else if has(&["lowest","smallest","minimum"]){"min"}else if has(&["count"])||t.windows(2).any(|w|matches!((w[0].as_str(),w[1].as_str()),("how","many")|("number","of"))){"count"}else{return Ok(None)};
  let mut rows=observed_collections(source,facts);if rows.is_empty(){return Ok(None);}
@@ -188,7 +188,7 @@ fn execute_collection_role_plan(source:&Source,facts:&[EvidenceFact],op:&str,col
 /// Preserve the actually executed operator topology and required role kinds,
 /// including signed criterion operator. No previous filter criterion, numeric
 /// answer, row identity, or provider capability is carried into a new request.
-pub(crate) fn portable_role_contract(plan:&Value)->Option<Value>{
+pub fn portable_role_contract(plan:&Value)->Option<Value>{
  let op=plan["operation"].as_str()?;if !matches!(op,"ratio"|"percentage"|"count"|"sum"|"mean"|"min"|"max"){return None;}
  let role=|kind:&str|plan[kind].as_str().map(|_|json!({"role":kind,"requiredType":match kind{"collectionPath"=>if plan["actualCollectionItemShape"]=="numeric-scalar"{"numeric-scalar-collection"}else if plan["actualCollectionItemShape"]=="empty-observed"||plan["actualCollectionItemShape"]=="mixed-observed"{"observed-collection"}else{"record-collection"},"groupBy"=>"scalar",_=>"numeric"}}));
  let roles=["collectionPath","numeratorPath","denominatorPath","groupBy","measure"].iter().filter_map(|kind|role(kind)).collect::<Vec<_>>();
@@ -202,7 +202,7 @@ pub(crate) fn portable_role_contract(plan:&Value)->Option<Value>{
 /// using the frozen prior computational topology only. Field names and
 /// thresholds are bound from this original request and fresh observed data;
 /// unresolved alternatives never choose the older path or prior answer.
-pub(crate) fn execute_portable_role_contract(question:&str,operation:&str,source:&Source,facts:&[EvidenceFact],contract:&Value,role_hints:&BTreeMap<String,BTreeSet<String>>)->Result<Option<(Value,String,Vec<Value>)>,String>{
+pub fn execute_portable_role_contract(question:&str,operation:&str,source:&Source,facts:&[EvidenceFact],contract:&Value,role_hints:&BTreeMap<String,BTreeSet<String>>)->Result<Option<(Value,String,Vec<Value>)>,String>{
  let body=&contract["body"];if body["schema"]!="asterion.control.portable-observed-relational-procedure/1"||contract["digest"]!=asterion_store::persistence::hash(body.to_string().as_bytes())||
    body["operation"]!=operation||body["historicalValuesRetained"]!=false||body["connectorInvocationAuthorityRetained"]!=false{return Ok(None);}
  let has=|role:&str|body["roles"].as_array().into_iter().flatten().any(|r|r["role"]==role);
@@ -243,7 +243,7 @@ pub(crate) fn execute_portable_role_contract(question:&str,operation:&str,source
 // Used only by the native exact-byte Office observer. Each projected scalar
 // and collection count is paired with original package/part/cell evidence
 // derived by that observer, not arbitrary supplied worker receipt claims.
-pub(crate) fn analyze_office_projection(objective:&str,root:&str,sha:&str,payload:Value,provenance:&BTreeMap<String,Value>,memory:u64,cancel:&AtomicBool)->Result<Value,String>{
+pub fn analyze_office_projection(objective:&str,root:&str,sha:&str,payload:Value,provenance:&BTreeMap<String,Value>,memory:u64,cancel:&AtomicBool)->Result<Value,String>{
  if cancel.load(std::sync::atomic::Ordering::Acquire){return Err("E_CANCELLED: original Office relational analysis".into());}
  let source=Source{root:root.into(),id:format!("office-original:{sha}"),sha:sha.into(),capability:"owner-reviewed original workbook".into(),payload};
  let mut facts=vec![];let mut witness_map=BTreeMap::new();
@@ -269,7 +269,7 @@ pub(crate) fn analyze_office_projection(objective:&str,root:&str,sha:&str,payloa
 /// scope is enforced before traversing a child, not only after discovering
 /// every unrelated field. The original source identity and receipt remain
 /// separate from any derived local wrapper used in a reviewed document.
-pub(crate) fn collect_scoped_json_facts(payload:&Value,root:&str,id:&str,pin:&str,scope:&str,selected:Option<&Value>,memory:u64,c:Option<&AtomicBool>)->Result<Vec<EvidenceFact>,String>{
+pub fn collect_scoped_json_facts(payload:&Value,root:&str,id:&str,pin:&str,scope:&str,selected:Option<&Value>,memory:u64,c:Option<&AtomicBool>)->Result<Vec<EvidenceFact>,String>{
  let selected=if let Some(paths)=selected{Some(paths.as_array().filter(|v|!v.is_empty()).ok_or("E_SCOPE: exact selected original JSON pointers")?.iter().map(|p|p.as_str().filter(|s|s.is_empty()||s.starts_with('/')).ok_or("E_SCOPE: exact selected original JSON pointer")).collect::<Result<Vec<_>,_>>()?)}else{None};
  let selected_below=|path:&str|selected.as_ref().is_none_or(|ps|ps.iter().any(|p|path==*p||path.strip_prefix(*p).is_some_and(|s|s.starts_with('/'))));
  let reachable=|path:&str|selected_below(path)||selected.as_ref().is_some_and(|ps|ps.iter().any(|p|p.strip_prefix(path).is_some_and(|s|s.starts_with('/'))));
@@ -288,7 +288,7 @@ pub(crate) fn collect_scoped_json_facts(payload:&Value,root:&str,id:&str,pin:&st
     match v{Value::Object(m)=>for(k,v)in m.iter().rev(){push(&mut stack,v,format!("{}/{}",path,esc(k)),&mut pending,retained,memory,&reachable)?;},Value::Array(a)=>for(i,v)in a.iter().enumerate().rev(){push(&mut stack,v,format!("{path}/{i}"),&mut pending,retained,memory,&reachable)?;},_=>{}}
  }Ok(facts)
 }
-pub(crate) fn exact_json_source(row:&Value,memory:u64)->Result<Option<(Source,Vec<EvidenceFact>)>,String>{
+pub fn exact_json_source(row:&Value,memory:u64)->Result<Option<(Source,Vec<EvidenceFact>)>,String>{
  let kind=row["sourceKind"].as_str().unwrap_or("");
  if !structured_original_selected(row){return Ok(None);}
  let (Some(root),Some(pin),Some(raw),Some(scope))=(row["sourceId"].as_str(),row["sourceSha256"].as_str(),row["sourceJson"].as_str(),row["sourceScopeDigest"].as_str())else{return Ok(None)};

@@ -4,8 +4,8 @@
 //! Selection, factual evidence, provisional assumptions and action authority
 //! remain separate. Lexical affinity is proposal evidence, not identity.
 use super::*;
-mod operation_acquisition;
-mod assessment_compare;
+#[path="context_resume/operation_acquisition.rs"] mod operation_acquisition;
+#[path="context_resume/assessment_compare.rs"] mod assessment_compare;
 pub(super) fn contextual_operation_observation(s:&Interaction)->Result<Value,String>{operation_acquisition::observe(s)}
 const PENDING:&str="pendingSharedContextContinuation";
 const RESUME_SCHEMA:&str="asterion.control.source-context-continuation/1";

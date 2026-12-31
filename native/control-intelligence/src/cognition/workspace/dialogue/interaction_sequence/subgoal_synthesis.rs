@@ -3,7 +3,7 @@
 //! hypothetical prerequisites are distinct. Joint goal routes are proposals
 //! checked with a local rule proof, not merged execution authority.
 use super::*;
-mod route_search;
+#[path="subgoal_synthesis/route_search.rs"] mod route_search;
 #[derive(Clone)]struct Route{assumptions:Vec<Atom>,receipt:Value}
 struct Goal{index:usize,goals:Vec<Atom>,current:Vec<Value>,routes:Vec<Route>,record:Value}
 fn fact_atoms(row:&Value)->Vec<Atom>{let a=&row["answerReceipt"];if row["answered"]!=true||a["closureComplete"]!=true||a["status"]!="supported"||a["reviewedSourceQuery"].is_object(){return vec![];}let mut out=vec![];let mut keys=BTreeSet::new();for witness in a["solutions"].as_array().into_iter().flatten().flat_map(|r|r["evidence"].as_array().into_iter().flatten()){if let Ok(atom)=decode::<Atom>(&witness["atom"],"actual conversation clause witness"){if atom.validate(true).is_ok()&&keys.insert(atom.key()){out.push(atom);}}}out}

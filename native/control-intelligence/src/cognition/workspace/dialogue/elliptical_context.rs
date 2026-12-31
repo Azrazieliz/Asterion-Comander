@@ -3,8 +3,8 @@
 //! meaning graph supplies exact role holes and scope. No invented verb,
 //! answer-selected referent, or action authority participates.
 use super::*;
-mod continuation_learning;
-mod context_retrieval;
+#[path="elliptical_context/continuation_learning.rs"] mod continuation_learning;
+#[path="elliptical_context/context_retrieval.rs"] mod context_retrieval;
 use crate::cognition::semantic::{context_template::{Builder,Template,Projection,Replacement,RoleType,types_compatible},meaning_graph::{MeaningGraph,Modality,Admission,SpeechForce,SourcePin,ContextLinkKind}};
 const FIELD:&str="actualNativeContextTemplateCursor";
 const CHOICE:&str="pendingNativeContextTemplateChoice";

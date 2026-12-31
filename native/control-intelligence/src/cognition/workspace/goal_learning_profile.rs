@@ -3,8 +3,8 @@
 //! answer. Profiles retain exact source/skill/receipt identities and only
 //! typed goal/dataflow roles, never inputs or outputs.
 use super::*;
-mod concept_revision;
-mod scope_consolidation;
+#[path="goal_learning_profile/concept_revision.rs"] mod concept_revision;
+#[path="goal_learning_profile/scope_consolidation.rs"] mod scope_consolidation;
 type R<T>=Result<T,String>;
 const KEY:&str="sourceGoalExecutionProfiles";
 const PRINCIPLES:&str="sourceRelationalPrincipleProfiles";
@@ -125,7 +125,7 @@ fn mechanism_signature(input:&Value,output:&Value)->Option<Value>{Some(json!({"i
 fn abstract_ports(v:&Value,path:&str,depth:usize,out:&mut BTreeMap<String,Value>){if depth>12{return;}if let Some(fields)=v["fields"].as_object().or_else(||v["properties"].as_object()){
  for(k,x)in fields{abstract_ports(x,&format!("{path}/{}",k.replace('~',"~0").replace('/',"~1")),depth+1,out);}
  }else if let Some(shape)=anonymous_shape(v,0){out.insert(path.into(),shape);}}
-mod canonical_strategy;
+#[path="goal_learning_profile/canonical_strategy.rs"] mod canonical_strategy;
 fn legacy_strategy_shape(body:&Value)->String{
  let roles=body["stageRoles"].as_array().into_iter().flatten().map(|r|json!({"role":r["role"],"mechanismSignature":r["mechanismSignature"],"terminalGoalRole":r["terminalGoalRole"]})).collect::<Vec<_>>();sha(&json!({"roles":roles,"dependencyTopology":body["dependencyTopology"]}).to_string())}
 fn legacy_strategy_path(body:&Value)->String{sha(&json!(body["stageRoles"].as_array().into_iter().flatten().map(|r|json!([r["role"],r["observedMechanismDigest"]])).collect::<Vec<_>>()).to_string())}

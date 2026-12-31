@@ -1,0 +1,26 @@
+[package]
+name = "control-workspace-core"
+version = "0.1.0"
+edition = "2021"
+build = "build.rs"
+
+[dependencies]
+asterion-store = { path = "../../shared/asterion-files/native" }
+control-engineering-core = { path = "../control-engineering-core" }
+control-source-compiler = { path = "../control-source-compiler" }
+control-cognitive-execution-core = { path = "../control-cognitive-execution-core" }
+control-semantic-core = { path = "../control-semantic-core" }
+control-perception-core = { path = "../control-perception-core" }
+control-voice-core = { path = "../control-voice-core" }
+control-language-structure = { path = "../control-language-structure" }
+serde = { version = "1", features = ["derive", "rc"] }
+serde_json = { version = "1", features = ["float_roundtrip"] }
+sha2 = "0.10"
+num-bigint = "0.4"
+num-rational = "0.4"
+num-traits = "0.2"
+unicode-normalization = "=0.1.26"
+syn = { version = "=2.0.119", default-features = false, features = ["full", "parsing", "printing", "visit", "visit-mut", "clone-impls"] }
+
+[build-dependencies]
+sha2 = "0.10"

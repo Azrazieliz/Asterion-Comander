@@ -2,7 +2,7 @@
 //! pronoun is not a new literal entity. A third-person reading needs a live,
 //! independently grounded antecedent; unresolved alternatives are preserved.
 use super::*;
-mod description;
+#[path="multilingual_references/description.rs"] mod description;
 pub(super) fn evaluate_description(descriptor:&Value,rows:&[(Atom,Value)],memory:u64,c:Option<&AtomicBool>)->Result<BTreeMap<String,Value>,String>{description::evaluate(descriptor,rows,memory,c)}
 pub(super) fn description_witnesses(binding:&Value)->Vec<Value>{description::all_witnesses(binding)}
 fn feature<'a>(tag:&'a str,key:&str)->Option<&'a str>{tag.split('|').find_map(|v|v.split_once('=').filter(|(k,_)|*k==key).map(|(_,v)|v))}

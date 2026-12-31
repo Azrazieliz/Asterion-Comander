@@ -20,7 +20,8 @@ fn main() {
     let root = calling_manifest.join("../..").canonicalize().expect("Control source root");
     let manifest=root.join("native/control-intelligence");
     let voice=root.join("native/control-voice-core");
-    assert!(calling_manifest==manifest||calling_manifest==voice,"unexpected native source identity package");
+    let workspace=root.join("native/control-workspace-core");
+    assert!(calling_manifest==manifest||calling_manifest==voice||calling_manifest==workspace,"unexpected native source identity package");
     let read = |args: &[&str]| -> String {
         Command::new("git").args(args).current_dir(&root).output().ok()
             .filter(|o| o.status.success()).and_then(|o| String::from_utf8(o.stdout).ok())
@@ -40,6 +41,7 @@ fn main() {
     let engineering=root.join("native/control-engineering-core");
     let semantic=root.join("native/control-semantic-core");
     let execution=root.join("native/control-cognitive-execution-core");
+    collect_owned_inputs(&workspace.join("src"),&mut paths);paths.push(workspace.join("Cargo.toml"));paths.push(workspace.join("build.rs"));
     collect_owned_inputs(&voice.join("src"),&mut paths);paths.push(voice.join("Cargo.toml"));paths.push(voice.join("build.rs"));
     collect_owned_inputs(&semantic.join("src"),&mut paths);paths.push(semantic.join("Cargo.toml"));
     collect_owned_inputs(&execution.join("src"),&mut paths);paths.push(execution.join("Cargo.toml"));
@@ -71,6 +73,7 @@ fn main() {
         println!("cargo:rerun-if-changed={}",path.display());
     }
     // The directory watch detects newly added/removed modules as well.
+    println!("cargo:rerun-if-changed={}",workspace.join("src").display());
     println!("cargo:rerun-if-changed={}",voice.join("src").display());
     println!("cargo:rerun-if-changed={}",compiler.join("src").display());
     println!("cargo:rerun-if-changed={}",perception.join("src").display());

@@ -3,8 +3,8 @@
 //! different epistemic status. General source-role and question facets are
 //! derived from the exact current objective; no historical answer is imported.
 use super::*;
-mod argument_network;
-mod structured_inventory;
+#[path="research_source_dialogue/argument_network.rs"] mod argument_network;
+#[path="research_source_dialogue/structured_inventory.rs"] mod structured_inventory;
 type R<T>=Result<T,String>;
 fn sha(s:&str)->String{asterion_store::persistence::hash(s.as_bytes())}
 fn words(v:&str)->BTreeSet<String>{

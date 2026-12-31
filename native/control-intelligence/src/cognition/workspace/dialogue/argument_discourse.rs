@@ -3,8 +3,8 @@
 //! route, hypothetical model and causal evidence are different operators.
 //! Rhetorical realization cannot create facts, implications or causal links.
 use super::*;
-mod connected_proof;
-mod premise_frontier;
+#[path="argument_discourse/connected_proof.rs"] mod connected_proof;
+#[path="argument_discourse/premise_frontier.rs"] mod premise_frontier;
 const SCHEMA:&str="asterion.control.source-argument-discourse/1";
 #[derive(Clone)]
 struct Node{slot:usize,belief:String,atom:Atom,parents:Vec<usize>,rule:Option<String>,roots:BTreeSet<String>,conditional:bool}

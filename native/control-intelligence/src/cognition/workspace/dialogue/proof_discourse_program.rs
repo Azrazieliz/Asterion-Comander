@@ -7,10 +7,10 @@
 use super::*;
 use crate::cognition::semantic::meaning_graph::{Admission,ContextLinkKind,Expression,MeaningGraph,Qualification,ScopeMode,SpeechForce};
 
-mod scoped_groups;
-mod semantic_description;
-mod cohort_projection;
-mod reopened_inquiry;
+#[path="proof_discourse_program/scoped_groups.rs"] mod scoped_groups;
+#[path="proof_discourse_program/semantic_description.rs"] mod semantic_description;
+#[path="proof_discourse_program/cohort_projection.rs"] mod cohort_projection;
+#[path="proof_discourse_program/reopened_inquiry.rs"] mod reopened_inquiry;
 pub(super) fn validate_reopened_inquiry(s:&Interaction,proof:&Value,grant:&Value,c:&AtomicBool,remaining:&mut u64)->Result<bool,String>{reopened_inquiry::validate(s,proof,grant,c,remaining)}
 pub(super) fn project_reopened_inquiry(s:&Interaction,record:&Value,result:&Value,grant:&Value,c:&AtomicBool,remaining:&mut u64)->Result<Option<Value>,String>{reopened_inquiry::project(s,record,result,grant,c,remaining)}
 pub(super) fn project_completed_discourse(s:&Interaction,row:&Value,ordinal:usize,grant:&Value,c:&AtomicBool,budget:&mut u64)->Result<Option<Value>,String>{cohort_projection::project(s,row,ordinal,grant,c,budget)}

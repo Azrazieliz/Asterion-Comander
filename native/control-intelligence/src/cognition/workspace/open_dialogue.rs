@@ -4,7 +4,7 @@
 //! uncertain alternatives receive owner review. It shares the existing
 //! fact, proof, discourse and correction runtime and grants no host effects.
 use super::*;
-pub(super) mod source_induction;
+#[path="open_dialogue/source_induction.rs"] pub(super) mod source_induction;
 const PENDING:&str="pendingOpenDialogueFrame";
 const SCHEMA:&str="asterion.control.open-dialogue-frame/1";
 pub(super) fn correction_requested(s:&Interaction)->bool{
@@ -892,8 +892,8 @@ pub(super) fn reply(s:&Interaction)->Option<String>{
  let text=values.into_iter().collect::<Vec<_>>().join(", ");let mut letters=text.chars();Some(format!("{}{}.",letters.next()?.to_uppercase(),letters.as_str()))
 }
 
-mod conditional_learning;
-mod quantified_learning;
+#[path="open_dialogue/conditional_learning.rs"] mod conditional_learning;
+#[path="open_dialogue/quantified_learning.rs"] mod quantified_learning;
 pub(super) fn quantified_query_finish(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<(),String>{quantified_learning::query_finish(s,grant,cancel)}
 pub(super) fn evaluate_quantified_scopes(knowledge:&ReasonState,readings:&Value,time:Option<i64>,checkpoint:Option<&Value>,grant:&Value,cancel:&AtomicBool)->Result<Value,String>{quantified_learning::evaluate_scopes(knowledge,readings,time,checkpoint,grant,cancel)}
 pub(super) fn normalized_quantified_source_scope(row:&Value)->Result<Value,String>{quantified_learning::normalized_source_scope(row)}
@@ -931,9 +931,9 @@ pub(super) fn rule_first(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Re
  conditional_learning::begin(s,grant,cancel)
 }
 
-mod conjunctive_ellipsis;
+#[path="open_dialogue/conjunctive_ellipsis.rs"] mod conjunctive_ellipsis;
 
-mod propositional_scope;
+#[path="open_dialogue/propositional_scope.rs"] mod propositional_scope;
 pub(super) fn scope_first(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<bool,String>{propositional_scope::begin(s,grant,cancel)}
 pub(super) fn scope_reply(s:&Interaction,grant:&Value,cancel:&AtomicBool)->Result<Option<String>,String>{propositional_scope::reply(s,grant,cancel)}
 
@@ -1011,15 +1011,15 @@ pub(super) fn structural_priority(s:&mut Interaction,grant:&Value,cancel:&Atomic
  relative_admission(s,model,&baseline,&lattice,available,cancel,relatives)
 }
 
-mod role_shapes;
-mod linear_role_recovery;
-mod typed_role_query;
+#[path="open_dialogue/role_shapes.rs"] mod role_shapes;
+#[path="open_dialogue/linear_role_recovery.rs"] mod linear_role_recovery;
+#[path="open_dialogue/typed_role_query.rs"] mod typed_role_query;
 pub(super) fn advance_typed_source_query(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<(),String>{typed_role_query::advance(s,grant,cancel)}
 pub(super) fn reassess_typed_source_query(s:&mut Interaction,record:&Value,checkpoint:Option<&Value>,grant:&Value,c:&AtomicBool)->Result<Value,String>{typed_role_query::reassess(s,record,checkpoint,grant,c)}
 pub(super) fn resume_typed_source_query(s:&mut Interaction,record:&Value,language:&str,explain:bool,witness:&Value)->Result<bool,String>{typed_role_query::resume(s,record,language,explain,witness)}
 pub(super) fn typed_source_readings(s:&mut Interaction,meanings:&[Value],language:&str,grant:&Value,cancel:&AtomicBool)->Result<bool,String>{typed_role_query::evaluate_readings(s,meanings,language,grant,cancel)}
 
-mod reference_suspension;
+#[path="open_dialogue/reference_suspension.rs"] mod reference_suspension;
 pub(super) use reference_suspension::revalidate as revalidate_source_reference;
 
 pub(super) use reference_suspension::finish_answer_invariance as finish_ambiguous_source_reference;
@@ -1028,7 +1028,7 @@ pub(super) use reference_suspension::from_symbolic as preserve_symbolic_question
 
 pub(crate) use reference_suspension::narrow_after_observation as narrow_source_inquiry;
 
-mod recurrent_coordination;
+#[path="open_dialogue/recurrent_coordination.rs"] mod recurrent_coordination;
 
 /// Shared open relation decoding for an interrogative complement. The graph
 /// keeps original utterance byte spans; the matrix speech-act operator, not
@@ -1082,15 +1082,15 @@ pub(super) fn event_description_candidates(s:&Interaction,model:&control_languag
 
 pub(super) fn composed_quantifier_readings(s:&Interaction,model:&control_language_structure::StructureModel,graph:&Value,rank:usize,memory:u64,cancel:&AtomicBool)->Result<Vec<Value>,String>{quantified_learning::composed_readings(s,model,graph,rank,memory,cancel)}
 
-mod joint_reference;
+#[path="open_dialogue/joint_reference.rs"] mod joint_reference;
 pub(super) fn advance_joint_reference(s:&mut Interaction,grant:&Value,c:&AtomicBool)->Result<(),String>{joint_reference::advance(s,grant,c)}
 pub(super) fn choose_joint_reference(s:&mut Interaction,grant:&Value,c:&AtomicBool)->Result<bool,String>{joint_reference::choose(s,grant,c)}
 pub(super) fn begin_foreign_joint_reference(s:&mut Interaction,languages:&[String],explicit:bool,evidence:&Value,grant:&Value,c:&AtomicBool)->Result<bool,String>{joint_reference::begin_foreign(s,languages,explicit,evidence,grant,c)}
-mod factorized_answer;
+#[path="open_dialogue/factorized_answer.rs"] mod factorized_answer;
 pub(super) fn factorized_answer(s:&mut Interaction,grant:&Value,time:Option<i64>,cancel:&AtomicBool)->Result<bool,String>{factorized_answer::answer(s,grant,time,cancel)}
-mod mixed_stream;
+#[path="open_dialogue/mixed_stream.rs"] mod mixed_stream;
 pub(super) fn mixed_source_first(s:&mut Interaction,grant:&Value,c:&AtomicBool)->Result<bool,String>{mixed_stream::begin(s,grant,c)}
 pub(super) fn advance_mixed_source(s:&mut Interaction,grant:&Value,c:&AtomicBool)->Result<(),String>{mixed_stream::advance(s,grant,c)}
-mod mixed_execution;
+#[path="open_dialogue/mixed_execution.rs"] mod mixed_execution;
 pub(super) fn mixed_execution_valid(s:&Interaction)->bool{mixed_execution::valid(s)}
 pub(super) fn advance_mixed_execution(s:&mut Interaction,grant:&Value,c:&AtomicBool)->Result<(),String>{mixed_execution::advance(s,grant,c)}

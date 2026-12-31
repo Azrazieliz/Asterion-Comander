@@ -37,14 +37,14 @@ fn retain_contract(q:&Value,text:&str,model:&control_language_structure::Structu
 }
 /// Reuse only within the still-live lease, exact original invocation and
 /// independently selected ordinary source-language structure revision.
-pub(in crate::cognition) fn retained_contract(lease:&str,invocation:&str,source:&str,text:&str,model:&control_language_structure::StructureModel,memory:u64)->Option<Value>{
+pub fn retained_contract(lease:&str,invocation:&str,source:&str,text:&str,model:&control_language_structure::StructureModel,memory:u64)->Option<Value>{
  let mut cache=contracts().lock().ok()?;if !current_lease(lease){cache.remove(lease);return None;}
  let entry=cache.get_mut(lease)?;
  if lease_generation(lease)!=Some(entry.generation)||entry.invocation!=invocation||entry.source!=source||entry.text_sha!=hash(text)||entry.structure_revision!=model.revision||entry.language!=model.language||entry.resident>memory/8||!exact_contract(&entry.contract,text){return None;}
  entry.stored=Instant::now();Some(entry.contract.clone())
 }
-pub(in crate::cognition) fn retire_contract(lease:&str){if let Some(cache)=CONTRACTS.get(){if let Ok(mut cache)=cache.lock(){cache.remove(lease);}}}
-pub(in crate::cognition) fn revoke_contract_sources(removed:&BTreeSet<String>){if let Some(cache)=CONTRACTS.get(){if let Ok(mut cache)=cache.lock(){cache.retain(|_,entry|!removed.contains(&entry.source));}}}
+pub fn retire_contract(lease:&str){if let Some(cache)=CONTRACTS.get(){if let Ok(mut cache)=cache.lock(){cache.remove(lease);}}}
+pub fn revoke_contract_sources(removed:&BTreeSet<String>){if let Some(cache)=CONTRACTS.get(){if let Ok(mut cache)=cache.lock(){cache.retain(|_,entry|!removed.contains(&entry.source));}}}
 
 fn primary<'a>(row:&'a Value,by:&BTreeMap<u64,&'a Value>)->Option<u64>{let mut r=row;let mut seen=BTreeSet::new();loop{let id=r["clauseId"].as_u64()?;if !seen.insert(id){return None;}if r["predictedParent"].as_u64()==Some(0)||r["parentRelation"]=="root"{return Some(id);}if !matches!(r["parentRelation"].as_str(),Some("conj"|"parataxis"|"ccomp"|"xcomp"|"acl"|"acl:relcl"|"advcl")){return None;}let p=by.get(&r["predictedParent"].as_u64()?)?;if p["sentence"]!=r["sentence"]{return None;}r=*p;}}
 fn source_force(r:&Value,contract:&Value)->bool{
@@ -102,7 +102,7 @@ fn original_present_direct_perception(scope:&Value,root:&Value,by:&BTreeMap<u64,
   "actualOriginalDirectPerceptionInterrogativeRoles":interrogatives,"actualDirectForegroundTargetGrounded":explicit_foreground,
   "actualPreviousVisualReferentConditionallyUsed":prior_reference,"actualNoLaterCaptureAuthorized":true,"actualImplicitCurrentSourceReferenceNotCompleteIntentProof":true}))
 }
-pub(super) fn run(q:&Value,c:&AtomicBool)->Result<Value,String>{
+pub fn run(q:&Value,c:&AtomicBool)->Result<Value,String>{
  stop(c)?;let text=q["text"].as_str().filter(|v|!v.trim().is_empty()).ok_or("E_INPUT: original live observation objective")?;let memory=q["grant"]["memoryBytes"].as_u64().unwrap_or(0);let work=q["grant"]["work"].as_u64().unwrap_or(0);let sha=hash(text);let generation=q["sourcePacketLease"].as_str().and_then(lease_generation);
  let unavailable=||json!({"schema":"asterion.control.native-live-observation-demand/1","actualOriginalObjectiveSha256":sha,"actualRequestedLiveObservationScopes":[],"actualExplicitNegativeVisualObservationScope":false,"actualScopeAcquisitionComplete":false,"newCaptureOrExternalExecutionAuthorized":false});
  if memory<8<<20||work==0||(text.len()as u64).saturating_mul(16)>memory/8{return Ok(unavailable());}

@@ -2,10 +2,10 @@
 //! observations. The document interpreter and semantic truth-maintenance
 //! engine are the existing mechanisms; no new truth authority is introduced.
 use super::*;
-mod repository_compare;
-mod pixel_source;
-mod document_span_cache;
-mod source_packet_cache;
+#[path="evidence/repository_compare.rs"] mod repository_compare;
+#[path="evidence/pixel_source.rs"] mod pixel_source;
+#[path="evidence/document_span_cache.rs"] mod document_span_cache;
+#[path="evidence/source_packet_cache.rs"] mod source_packet_cache;
 #[path="source_epoch_anchor_provenance.rs"]
 mod source_epoch_anchor_provenance;
 use std::sync::Arc;

@@ -4,11 +4,11 @@
 //! explanations, then renders a multi-paragraph document through acquired
 //! language structure. Generated explanations are not observations.
 use super::*;
-mod revision_intent;
-mod source_agenda;
-mod report_surface;
-mod report_verification;
-mod optional_frontier;
+#[path="long_form_synthesis/revision_intent.rs"] mod revision_intent;
+#[path="long_form_synthesis/source_agenda.rs"] mod source_agenda;
+#[path="long_form_synthesis/report_surface.rs"] mod report_surface;
+#[path="long_form_synthesis/report_verification.rs"] mod report_verification;
+#[path="long_form_synthesis/optional_frontier.rs"] mod optional_frontier;
 use semantic::Belief;
 use super::super::query::{self,Projection};
 const SCHEMA:&str="asterion.control.semantic-long-form-synthesis/1";

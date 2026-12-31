@@ -18,7 +18,7 @@ fn exact_candidate(path:Path,rows:&[&Value],alts:&[Vec<Alternative<'_>>],text:St
 /// A measured lattice may contain an arbitrarily large number of complete
 /// glyph combinations. Work and memory admit their actual best-first search;
 /// unvisited combinations remain explicitly unresolved, not nonexistent.
-pub(crate) fn decode_bounded(lattice:&Value,context:&str,bank:&mut control_language_structure::lexical_knowledge::Bank,mut work:u64,memory:u64,c:&AtomicBool)->Result<Value,String>{
+pub fn decode_bounded(lattice:&Value,context:&str,bank:&mut control_language_structure::lexical_knowledge::Bank,mut work:u64,memory:u64,c:&AtomicBool)->Result<Value,String>{
  let rows=lattice.as_array().ok_or("E_EVIDENCE: original glyph lattice")?;if rows.len()<2{return Err("E_EVIDENCE: glyph lattice extent".into());}let initial_work=work;let source_extent=rows.iter().map(|r|r["alternatives"].as_array().map_or(0,Vec::len)as u64).sum::<u64>().saturating_mul(96).saturating_add(rows.len()as u64*96);if source_extent>memory/3{return Err("E_RESOURCE: original glyph alternative extent".into());}
  let mut words:Vec<Vec<&Value>>=vec![];for row in rows{check(c)?;if words.is_empty()||row["spaceBefore"]==true{words.push(vec![]);}words.last_mut().unwrap().push(row);}
  let mut results=Vec::new();let mut cached=BTreeMap::<String,Option<Value>>::new();let mut cache_bytes=0u64;let mut output_bytes=0u64;let mut pending=0usize;
@@ -46,5 +46,5 @@ pub(crate) fn decode_bounded(lattice:&Value,context:&str,bank:&mut control_langu
  }
  Ok(json!({"schema":"asterion.control.visual-ocr-lexical-hypothesis/1","wordHypotheses":results,"actualOriginalCandidateWorkUsed":initial_work.saturating_sub(work),"actualDeferredOrUnresolvedOriginalGlyphGroups":pending,"sourcePixelAlternativesOnly":true,"lexicalContextOnly":true,"observedTextEstablished":false,"externalModel":false}))
 }
-pub(crate) fn decode(lattice:&Value,context:&str,bank:&mut control_language_structure::lexical_knowledge::Bank,c:&AtomicBool)->Result<Value,String>{decode_bounded(lattice,context,bank,8192,16<<20,c)}
-pub(super) fn execute(q:&Value,c:&AtomicBool)->Result<Value,String>{let memory=q["grant"]["memoryBytes"].as_u64().unwrap_or(192<<20);let work=q["grant"]["work"].as_u64().unwrap_or(8192);let mut bank=control_language_structure::lexical_knowledge::Bank::new(memory/2);decode_bounded(&q["originalGlyphLattice"],q["context"].as_str().unwrap_or(""),&mut bank,work,memory/2,c)}
+pub fn decode(lattice:&Value,context:&str,bank:&mut control_language_structure::lexical_knowledge::Bank,c:&AtomicBool)->Result<Value,String>{decode_bounded(lattice,context,bank,8192,16<<20,c)}
+pub fn execute(q:&Value,c:&AtomicBool)->Result<Value,String>{let memory=q["grant"]["memoryBytes"].as_u64().unwrap_or(192<<20);let work=q["grant"]["work"].as_u64().unwrap_or(8192);let mut bank=control_language_structure::lexical_knowledge::Bank::new(memory/2);decode_bounded(&q["originalGlyphLattice"],q["context"].as_str().unwrap_or(""),&mut bank,work,memory/2,c)}

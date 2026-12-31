@@ -48,8 +48,8 @@ fn compatible(a:&Component,b:&Component)->bool{
  // attachment is not. A nominal complement must remain a complement.
  a.role==b.role||matches!((a.role.as_str(),b.role.as_str()),("compound","nmod")|("nmod","compound")|("flat","compound")|("compound","flat"))
 }
-mod attachment_assignment;
-mod receipt_replay;
+#[path="nominal_alignment/attachment_assignment.rs"] mod attachment_assignment;
+#[path="nominal_alignment/receipt_replay.rs"] mod receipt_replay;
 pub(super) fn replay_exact_nominal(receipt:&Value,source:&str,target:&str,source_language:&str,target_language:&str)->bool{receipt_replay::checked(receipt,source,target,source_language,target_language)}
 pub(super) fn qualify_original_role_bijection(edges:&[Vec<usize>],memory:u64,c:&AtomicBool)->Result<Option<Vec<usize>>,String>{attachment_assignment::unique_flat(edges,memory,c)}
 /// Original meaning of a required grammatical connector must not be erased

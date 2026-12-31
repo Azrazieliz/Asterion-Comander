@@ -2,37 +2,37 @@
 //! Expressions outside this grammar remain unresolved. No effects are granted.
 use super::*;
 
-mod open_realization;
-mod surface_graph;
-mod assertion_discourse;
-mod elliptical_context;
+#[path="dialogue/open_realization.rs"] mod open_realization;
+#[path="dialogue/surface_graph.rs"] mod surface_graph;
+#[path="dialogue/assertion_discourse.rs"] mod assertion_discourse;
+#[path="dialogue/elliptical_context.rs"] mod elliptical_context;
 pub(super) fn contextual_template_first(s:&mut Interaction,grant:&Value,c:&AtomicBool)->Result<bool,String>{elliptical_context::begin(s,grant,c)}
 pub(super) fn contextual_template_resume(s:&mut Interaction,grant:&Value,c:&AtomicBool)->Result<bool,String>{if super::live_ordinary_voice_source::select_displayed_correction(s,grant,c)?{return Ok(true);}elliptical_context::resume(s,grant,c)}
 pub(super) fn contextual_template_choose(s:&mut Interaction)->Result<bool,String>{elliptical_context::choose(s)}
 pub(super) fn contextual_template_dependencies(s:&Interaction,g:&crate::cognition::semantic::meaning_graph::MeaningGraph)->Result<Option<(String,BTreeSet<String>)>,String>{elliptical_context::validated_selected(s,g)}
 
-mod source_revision_discourse;
-mod condition_revalidation;
-mod conditional_goal;
+#[path="dialogue/source_revision_discourse.rs"] mod source_revision_discourse;
+#[path="dialogue/condition_revalidation.rs"] mod condition_revalidation;
+#[path="dialogue/conditional_goal.rs"] mod conditional_goal;
 pub(super) fn verified_conditional_goal_record(s:&Interaction,r:&Value)->bool{conditional_goal::verified_record(s,r)}
 pub(super) fn current_partial_conditional_goal_record(s:&Interaction)->Option<Value>{conditional_goal::current_partial_goal_record(s)}
 pub(super) fn current_conditional_goal_records(s:&Interaction)->Vec<Value>{conditional_goal::current_goal_records(s)}
 pub(super) fn conditional_goal_first(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<bool,String>{conditional_goal::begin(s,grant,cancel)}
 pub(super) fn conditional_goal_observe(s:&mut Interaction,budget:u64,cancel:&AtomicBool){if let Err(e)=conditional_goal::observe(s,budget,cancel){if s.answers.is_object(){s.answers["sourceConditionalGoalError"]=json!(e);}}}
-mod historical_owner_recall;
+#[path="dialogue/historical_owner_recall.rs"] mod historical_owner_recall;
 pub(super) fn historical_owner_recall_first(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<bool,String>{historical_owner_recall::begin(s,grant,cancel)}
 pub(super) fn source_revision_first(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<bool,String>{source_revision_discourse::begin(s,grant,cancel,false)}
 pub(super) fn replay_reviewed_historical_corrections(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<Vec<Value>,String>{let records=cross_context_correction::reviewed_historical_corrections(s,grant,cancel)?;source_revision_discourse::observe_reviewed(s,&records)?;Ok(records)}
 pub(super) fn current_owner_correction_language_observation(s:&Interaction)->Result<Value,String>{source_revision_discourse::current_owner_language_observation(s)}
 pub(super) fn source_revision_observe(s:&mut Interaction){if let Err(e)=source_revision_discourse::observe(s){if s.answers.is_object(){s.answers["sourceRevisionDiscourseError"]=json!(e);}}}
-mod structural_analogy;
+#[path="dialogue/structural_analogy.rs"] mod structural_analogy;
 pub(super) fn structural_analogy_advance(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<(),String>{structural_analogy::advance(s,grant,cancel)}
 pub(super) fn structural_analogy_first(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<bool,String>{structural_analogy::begin(s,grant,cancel)}
 pub(super) fn source_structural_analogy(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<bool,String>{structural_analogy::explain(s,grant,cancel)}
 pub(super) fn structural_transfer_advance(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<(),String>{structural_analogy::advance_inference(s,grant,cancel)}
-mod source_lexical_forms;
-mod source_lexeme_context;
-mod scoped_predication;
+#[path="dialogue/source_lexical_forms.rs"] mod source_lexical_forms;
+#[path="dialogue/source_lexeme_context.rs"] mod source_lexeme_context;
+#[path="dialogue/scoped_predication.rs"] mod scoped_predication;
 pub(super) fn scoped_predication_answer(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<bool,String>{scoped_predication::answer(s,grant,cancel)}
 pub(super) fn scoped_predication_bridge(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<bool,String>{scoped_predication::bridge_unknown_query(s,grant,cancel)}
 pub(super) fn relative_source_meanings(s:&Interaction,model:&control_language_structure::StructureModel,baseline:&Value,lattice:&Value,grant:&Value,c:&AtomicBool)->Result<Vec<Value>,String>{let graphs=std::iter::once(baseline).chain(lattice["hypotheses"].as_array().into_iter().flatten().map(|r|&r["graph"])).collect::<Vec<_>>();scoped_predication::relative_query::meanings(s,model,None,&graphs,grant,c)}
@@ -54,23 +54,23 @@ pub(super) fn owner_definition_expansion(s:&Interaction,record:&Value,atom:&Atom
 pub(super) fn advance_owner_definition(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<(),String>{source_lexeme_context::advance(s,grant,cancel)}
 pub(super) fn owner_lexeme_reply(s:&Interaction,grant:&Value,cancel:&AtomicBool)->Result<Option<String>,String>{source_lexeme_context::reply(s,grant,cancel)}
 
-mod binding_discourse;
-mod existential_context;
+#[path="dialogue/binding_discourse.rs"] mod binding_discourse;
+#[path="dialogue/existential_context.rs"] mod existential_context;
 pub(super) fn existential_context_observe(s:&mut Interaction){if let Err(e)=existential_context::observe(s){if s.answers.is_object(){s.answers["sourceExistentialContextError"]=json!(e);}}}
 pub(super) fn existential_context_query(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<bool,String>{existential_context::ordinary(s,grant,cancel)}
 pub(super) fn existential_quantified_context(s:&Interaction,answer:&Value,grant:&Value,budget:&mut u64,cancel:&AtomicBool)->Result<Option<Value>,String>{existential_context::quantified(s,answer,grant,budget,cancel)}
-mod concept_context;
+#[path="dialogue/concept_context.rs"] mod concept_context;
 pub(super) fn concept_context_first(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<bool,String>{concept_context::begin(s,grant,cancel)}
 pub(super) fn concept_context_observe(s:&mut Interaction){if let Err(e)=concept_context::observe(s){if s.answers.is_object(){s.answers["sourceConceptContextError"]=json!(e);}}}
-mod modal_context;
+#[path="dialogue/modal_context.rs"] mod modal_context;
 pub(super) fn modal_context_first(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<bool,String>{modal_context::begin(s,grant,cancel)}
 pub(super) fn modal_context_observe(s:&mut Interaction,budget:u64,cancel:&AtomicBool){if let Err(e)=modal_context::observe(s,budget,cancel){if s.answers.is_object(){s.answers["sourceModalContextError"]=json!(e);}}}
-mod lexical_relation_reasoning;
+#[path="dialogue/lexical_relation_reasoning.rs"] mod lexical_relation_reasoning;
 pub(super) fn lexical_relation_explain(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<bool,String>{lexical_relation_reasoning::explain(s,grant,cancel)}
-mod discourse_history;
-mod variable_fact_memory;
-mod role_discourse;
-mod referent_context;
+#[path="dialogue/discourse_history.rs"] mod discourse_history;
+#[path="dialogue/variable_fact_memory.rs"] mod variable_fact_memory;
+#[path="dialogue/role_discourse.rs"] mod role_discourse;
+#[path="dialogue/referent_context.rs"] mod referent_context;
 pub(super) fn resolve_original_pronoun(s:&Interaction,node:&Value,slot:usize)->Option<Result<Value,Value>>{role_discourse::resolve_original_occurrence(s,node,slot)}
 pub(super) fn native_coordination_operator(language:&str,node:&Value)->Option<&'static str>{composed_scope::original_operator(language,node)}
 pub(super) fn joint_reference_witness_live(s:&Interaction,row:&Value)->bool{referent_context::receipt_live(s,row)}
@@ -1438,10 +1438,10 @@ pub(super) fn explain(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Resul
     Ok(())
 }
 
-mod topic_synthesis;
-mod argument_discourse;
+#[path="dialogue/topic_synthesis.rs"] mod topic_synthesis;
+#[path="dialogue/argument_discourse.rs"] mod argument_discourse;
 pub(super) fn argument_discourse_observe(s:&mut Interaction,grant:&Value,budget:u64,cancel:&AtomicBool){if let Err(detail)=argument_discourse::observe(s,grant,budget,cancel){if s.answers.is_object(){s.answers["argumentDiscourseError"]=json!({"detail":detail,"ordinaryAnswerPreserved":true});}}}
-mod long_form_synthesis;
+#[path="dialogue/long_form_synthesis.rs"] mod long_form_synthesis;
 pub(super) fn long_form_first(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<bool,String>{long_form_synthesis::begin(s,grant,cancel)}
 pub(super) fn long_form_finish(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<(),String>{long_form_synthesis::finish(s,grant,cancel)}
 pub(super) fn long_form_observe(s:&mut Interaction,budget:u64,cancel:&AtomicBool){if let Err(detail)=long_form_synthesis::observe(s,budget,cancel){if s.answers.is_object(){s.answers["longFormReassessmentError"]=json!({"detail":detail,"ordinaryAnswerPreserved":true});}}}
@@ -1464,21 +1464,21 @@ pub(super) fn conversational_gap(s:&mut Interaction){
  s.responses.push(json!({"text":text,"state":"unresolved","verifiedEpistemicStatus":s.answers["status"],"furtherInvestigationPreserved":true}));
 }
 
-mod scenario_reasoning;
-mod world_comparison_surface;
+#[path="dialogue/scenario_reasoning.rs"] mod scenario_reasoning;
+#[path="dialogue/world_comparison_surface.rs"] mod world_comparison_surface;
 pub(super) fn scenario_first(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<bool,String>{scenario_reasoning::begin(s,grant,cancel)}
 pub(super) fn scenario_complete(s:&mut Interaction,result:&Value,canonical:&Value,grant:&Value,cancel:&AtomicBool)->Result<Option<String>,String>{scenario_reasoning::complete(s,result,canonical,grant,cancel)}
 
-mod pattern_discovery;
+#[path="dialogue/pattern_discovery.rs"] mod pattern_discovery;
 pub(super) fn pattern_first(s:&mut Interaction)->Result<bool,String>{pattern_discovery::begin(s)}
 pub(super) fn pattern_finish(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<(),String>{pattern_discovery::finish(s,grant,cancel)}
 
-mod discourse_dependencies;
+#[path="dialogue/discourse_dependencies.rs"] mod discourse_dependencies;
 pub(super) fn discourse_roots(s:&Interaction)->BTreeSet<String>{let mut roots=discourse_dependencies::roots(s);roots.extend(elliptical_context::roots(s));roots.extend(elliptical_context::learned_transition_roots(s));roots.extend(composed_scope::declared_rule_roots(s));roots.extend(super::document_question_dialogue::scenario_roots(s));roots.extend(super::document_question_dialogue::retained_clause_roots(s));roots.extend(source_revision_discourse::roots(s));roots.extend(role_equivalence_learning::transfer_cursor_roots(s));roots.extend(conditional_goal::roots(s));roots.extend(scoped_predication::native_surface_order_roots(s));roots.extend(structural_analogy::roots(s));roots.extend(source_lexeme_context::roots(s));roots.extend(existential_context::roots(s));roots.extend(concept_context::roots(s));roots.extend(interlingual_class::supersession_roots(s));roots.extend(modal_context::roots(s));roots.extend(pragmatic_roots(s));roots.extend(concept_induction::roots(s));roots.extend(evidence_dialogue::roots(s));roots.extend(goal_deliberation::roots(s));roots.extend(cross_context_correction::roots(s));roots.extend(task_continuity::roots(s));roots.extend(author_adaptation::roots(s));roots.extend(long_form_synthesis::roots(s));roots.extend(general_hypothesis::roots(s));roots.extend(portfolio_deliberation::roots(s));roots.extend(conversation_graph::roots(s));roots.extend(foreign_roles::pending_reference_roots(s));roots.extend(foreign_roles::event_roots(s));roots.extend(foreign_roles::event_continuation_roots(s));roots.extend(intent_context::source_roots(s));roots.extend(event_reasoning::roots(s));roots}
 
-mod pattern_feedback;
-mod event_reasoning;
-mod original_scope_coverage;
+#[path="dialogue/pattern_feedback.rs"] mod pattern_feedback;
+#[path="dialogue/event_reasoning.rs"] mod event_reasoning;
+#[path="dialogue/original_scope_coverage.rs"] mod original_scope_coverage;
 pub(super) fn source_event_from_cached_request_contract(s:&mut Interaction,plan:&Value,grant:&Value,cancel:&AtomicBool)->Result<Option<(Value,String)>,String>{event_reasoning::from_cached_request_contract(s,plan,grant,cancel)}
 pub(super) fn source_event_first(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<bool,String>{event_reasoning::begin(s,grant,cancel)}
 pub(super) fn source_event_perspective_query(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<bool,String>{event_reasoning::perspective_query(s,grant,cancel)}
@@ -1486,12 +1486,12 @@ pub(super) fn source_event_finish(s:&mut Interaction,grant:&Value,cancel:&Atomic
 pub(super) fn validated_source_event_result(s:&Interaction,grant:&Value,cancel:&AtomicBool)->Result<Option<Value>,String>{event_reasoning::validated_result(s,grant,cancel)}
 pub(super) fn source_event_reply(s:&Interaction)->Option<String>{event_reasoning::reply(s)}
 pub(super) fn source_event_observe(s:&mut Interaction){event_reasoning::observe(s);foreign_roles::observe_event(s);foreign_roles::event_continuation_observe(s)}
-mod turn_synthesis;
-mod contextual_exchange;
+#[path="dialogue/turn_synthesis.rs"] mod turn_synthesis;
+#[path="dialogue/contextual_exchange.rs"] mod contextual_exchange;
 pub(super) fn conceptual_turn(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<bool,String>{turn_synthesis::conceptual(s,grant,cancel)}
 pub(super) fn turn_synthesis_observe(s:&mut Interaction,grant:&Value,budget:u64,cancel:&AtomicBool){if let Err(detail)=turn_synthesis::finalize(s,grant,budget,cancel){if s.answers.is_object(){s.answers["sourceConversationalTurnPlanError"]=json!({"detail":detail,"ordinaryAnswerPreserved":true});}}}
 pub(super) fn turn_synthesis_delivery(s:&Interaction)->Option<String>{turn_synthesis::delivery(s)}
-mod intent_context;
+#[path="dialogue/intent_context.rs"] mod intent_context;
 pub(super) fn project_intent_projection(v:Option<&Value>)->Result<Value,String>{intent_context::project_projection(v)}
 pub(super) fn project_intent_first(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<bool,String>{intent_context::project_first(s,grant,cancel)}
 pub(super) fn context_resume_first(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<bool,String>{intent_context::resume(s,grant,cancel)}
@@ -1500,18 +1500,18 @@ pub(super) fn context_resume_choose(s:&mut Interaction,grant:&Value,cancel:&Atom
 pub(super) fn intent_context_choose(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<bool,String>{intent_context::choose_review(s,grant,cancel)}
 pub(super) fn intent_context_review(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<bool,String>{intent_context::review(s,grant,cancel)}
 pub(super) fn intent_context_observe(s:&mut Interaction,grant:&Value,budget:u64,cancel:&AtomicBool){if let Err(detail)=intent_context::observe(s,grant,budget,cancel){if s.answers.is_object(){s.answers["sharedIntentContextError"]=json!({"detail":detail,"ordinaryAnswerPreserved":true});}}}
-mod multilingual_references;
-mod conversation_graph;
-mod discourse_proposition_context;
-mod source_semantic_identity;
-mod semantic_context;
+#[path="dialogue/multilingual_references.rs"] mod multilingual_references;
+#[path="dialogue/conversation_graph.rs"] mod conversation_graph;
+#[path="dialogue/discourse_proposition_context.rs"] mod discourse_proposition_context;
+#[path="dialogue/source_semantic_identity.rs"] mod source_semantic_identity;
+#[path="dialogue/semantic_context.rs"] mod semantic_context;
 pub(super) fn native_working_context_scope()->impl Drop{semantic_context::request_scope()}
-mod composed_scope;
+#[path="dialogue/composed_scope.rs"] mod composed_scope;
 pub(super) fn composed_scope_advance(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<(),String>{composed_scope::advance(s,grant,cancel)}
 pub(super) fn validated_conditional_binding_result(s:&Interaction,grant:&Value,c:&AtomicBool)->Result<Option<Value>,String>{composed_scope::validated_binding_result(s,grant,c)}
 pub(super) fn composed_scope_first(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<bool,String>{composed_scope::begin(s,grant,cancel)}
 pub(super) fn declared_conditional_query_bridge(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<bool,String>{composed_scope::declared_conditional_query_bridge(s,grant,cancel)}
-mod discourse_hypothetical;
+#[path="dialogue/discourse_hypothetical.rs"] mod discourse_hypothetical;
 pub(super) fn proposition_context_choose(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<bool,String>{discourse_proposition_context::choose(s,grant,cancel)}
 pub(super) fn contextual_proposition_group_available(s:&Interaction,group:&Value)->bool{let index=semantic_context::reference_propositions(s);group["actualOriginalSource"].as_str().is_some_and(|source|index.iter_source_groups(source).any(|g|g==group))}
 pub(super) fn comparison_context_source_group(s:&Interaction,source:&str,span:&Value,claim:&Value)->Option<Value>{semantic_context::reference_propositions(s).iter_source_groups(source).find(|group|&group["actualOriginalSourceSpan"]==span&&group["actualGroundedPropositions"].as_array().is_some_and(|v|v.contains(claim))).cloned()}
@@ -1548,9 +1548,9 @@ pub(super) fn retained_own_objective_processes(s:&Interaction)->Vec<Value>{conve
 pub(super) fn own_capability_boundary(s:&Interaction,grant:&Value,c:&AtomicBool)->Result<(Value,u64),String>{conversation_graph::own_capability_boundary(s,grant,c)}
 pub(super) fn own_capability_boundary_with_current(s:&Interaction,report:&Value,grant:&Value,c:&AtomicBool)->Result<(Value,u64),String>{conversation_graph::own_capability_boundary_with_current(s,report,grant,c)}
 pub(super) fn conversation_graph_observe(s:&mut Interaction){if let Err(detail)=conversation_graph::observe(s){if s.answers.is_object(){s.answers["conversationIntentObservationError"]=json!({"detail":detail,"ordinaryAnswerPreserved":true});}}}
-mod portfolio_deliberation;
+#[path="dialogue/portfolio_deliberation.rs"] mod portfolio_deliberation;
 pub(super) fn portfolio_observe(s:&mut Interaction,grant:&Value,budget:u64,cancel:&AtomicBool){if let Err(detail)=portfolio_deliberation::observe(s,grant,budget,cancel){if s.answers.is_object(){s.answers["portfolioDeliberationError"]=json!({"detail":detail,"ordinaryAnswerPreserved":true});}}}
-mod general_hypothesis;
+#[path="dialogue/general_hypothesis.rs"] mod general_hypothesis;
 pub(super) fn general_hypothesis_first(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<bool,String>{general_hypothesis::begin(s,grant,cancel)}
 pub(super) fn general_hypothesis_finish(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<(),String>{general_hypothesis::finish(s,grant,cancel)}
 pub(super) fn general_hypothesis_observe(s:&mut Interaction,grant:&Value,budget:u64,cancel:&AtomicBool){let observation_budget=if s.meaning["act"]=="assert"{budget}else{0};if let Err(detail)=general_hypothesis::observe(s,grant,observation_budget,cancel).and_then(|_|general_hypothesis::task_suggestions(s,grant,budget.saturating_sub(observation_budget),cancel)){if s.answers.is_object(){s.answers["generalHypothesisObservationError"]=json!({"detail":detail,"ordinaryAnswerPreserved":true});}}}
@@ -1558,13 +1558,13 @@ pub(super) fn pattern_feedback(s:&mut Interaction,budget:usize,cancel:&AtomicBoo
  if let Err(detail)=pattern_feedback::observe(s,budget,cancel){if s.answers.is_object(){s.answers["patternLearningFeedbackError"]=json!({"detail":detail,"ordinaryAnswerPreserved":true});}}
 }
 
-mod interaction_sequence;
-mod discourse_plan;
+#[path="dialogue/interaction_sequence.rs"] mod interaction_sequence;
+#[path="dialogue/discourse_plan.rs"] mod discourse_plan;
 pub(super) fn planned_sequence_first(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<bool,String>{interaction_sequence::begin_planned(s,grant,cancel)}
 pub(super) fn sequence_first(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<bool,String>{interaction_sequence::begin(s,grant,cancel)}
 pub(super) fn sequence_advance(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<(),String>{interaction_sequence::advance(s,grant,cancel)}
 
-mod role_equivalence_learning;
+#[path="dialogue/role_equivalence_learning.rs"] mod role_equivalence_learning;
 pub(super) fn frontier_foreign_original_reading(s:&Interaction,text:&str,language:&str,grant:&Value,c:&AtomicBool)->Result<Option<Value>,String>{foreign_roles::read(s,text,language,grant,c)}
 pub(super) fn retained_source_query_mapping_live(s:&Interaction,row:&Value)->bool{role_equivalence_learning::retained_query_mapping_live(s,row)}
 pub(super) fn frontier_confirmed_read_mapping_live(s:&Interaction,original:&Atom,target:&Atom,sense:&str,path:&Value)->Result<bool,String>{role_equivalence_learning::frontier_mapping_live(s,original,target,sense,path)}
@@ -1577,37 +1577,37 @@ pub(super) fn role_equivalence_roots(s:&Interaction)->BTreeSet<String>{role_equi
 pub(super) fn synchronize_role_projections(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<bool,String>{role_equivalence_learning::synchronize_projections(s,grant,cancel)}
 pub(super) fn clear_role_transfer_cursors(s:&mut Interaction){role_equivalence_learning::clear_transfer_cursors(s);}
 
-mod foreign_roles;
+#[path="dialogue/foreign_roles.rs"] mod foreign_roles;
 pub(super) fn foreign_reference_choose(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<bool,String>{foreign_roles::choose_reference(s,grant,cancel)}
 pub(super) fn original_grammar_permitted(s:&Interaction,language:&str)->bool{automatic_language::original_grammar_permitted(s,language)}
 pub(super) fn foreign_first(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<bool,String>{foreign_roles::begin(s,grant,cancel)}
 pub(super) fn foreign_reply(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<Option<String>,String>{foreign_roles::reply(s,grant,cancel)}
 pub(super) fn role_equivalence_reply(s:&Interaction)->Option<String>{role_equivalence_learning::reply(s)}
 
-mod taxonomy_learning;
+#[path="dialogue/taxonomy_learning.rs"] mod taxonomy_learning;
 pub(super) fn taxonomy_prepare(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<bool,String>{taxonomy_learning::prepare(s,grant,cancel)}
 
-mod pattern_refinement;
+#[path="dialogue/pattern_refinement.rs"] mod pattern_refinement;
 
-mod evidence_dialogue;
+#[path="dialogue/evidence_dialogue.rs"] mod evidence_dialogue;
 pub(super) fn evidence_inquiry_needed(s:&Interaction)->bool{evidence_dialogue::should_investigate(s)}
 pub(super) fn evidence_inquiry_complete(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<bool,String>{evidence_dialogue::complete(s,grant,cancel)}
 pub(super) fn shared_information_observation_plan(s:&Interaction,rows:&Value)->Result<Option<Value>,String>{evidence_dialogue::shared_information_plan(s,rows)}
 pub(super) fn evidence_inquiry_feedback(s:&mut Interaction,grant:&Value,budget:usize,cancel:&AtomicBool){if let Err(detail)=evidence_dialogue::observe(s,grant,budget,cancel){if s.answers.is_object(){s.answers["conversationalEvidenceFeedbackError"]=json!({"detail":detail,"ordinaryAnswerPreserved":true});}}}
 
-mod parallel_dialogue;
+#[path="dialogue/parallel_dialogue.rs"] mod parallel_dialogue;
 pub(super) fn parallel_lexical_translation(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<bool,String>{parallel_dialogue::translation_candidate(s,grant,cancel)}
 
-mod concept_induction;
+#[path="dialogue/concept_induction.rs"] mod concept_induction;
 pub(super) fn concept_induction_first(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<bool,String>{concept_induction::begin(s,grant,cancel)}
 pub(super) fn concept_induction_predict(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<bool,String>{concept_induction::predict(s,grant,cancel)}
 pub(super) fn concept_induction_finish(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<(),String>{concept_induction::finish(s,grant,cancel)}
 
 pub(super) fn concept_induction_feedback(s:&mut Interaction,budget:usize,cancel:&AtomicBool){if let Err(detail)=concept_induction::observe(s,budget,cancel){if s.answers.is_object(){s.answers["nativeConceptFeedbackError"]=json!({"detail":detail,"ordinaryAnswerPreserved":true});}}}
 
-mod pragmatic_dialogue;
-mod pragmatic_frame;
-mod pragmatic_continuity;
+#[path="dialogue/pragmatic_dialogue.rs"] mod pragmatic_dialogue;
+#[path="dialogue/pragmatic_frame.rs"] mod pragmatic_frame;
+#[path="dialogue/pragmatic_continuity.rs"] mod pragmatic_continuity;
 pub(super) fn pragmatic_first(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<bool,String>{pragmatic_dialogue::begin(s,grant,cancel)}
 pub(super) fn pragmatic_finalize(s:&mut Interaction,grant:&Value,cancel:&AtomicBool){if let Err(detail)=pragmatic_dialogue::finalize(s,grant,cancel){if s.answers.is_object(){s.answers["nativePragmaticPlanError"]=json!({"detail":detail,"ordinaryAnswerPreserved":true});}}}
 pub(super) fn pragmatic_retained(s:&Interaction,removed:&BTreeSet<String>)->Value{pragmatic_dialogue::retained_after_retraction(s,removed)}
@@ -1621,7 +1621,7 @@ pub(super) fn live_question_receipts(s:&Interaction)->Vec<Value>{
  conversation_graph::entries(s).into_iter().filter(|r|r["actualAdmittedAct"]=="query"&&r["originalSource"].as_str().is_some_and(|root|root!=s.source&&root.starts_with("transient:")&&conversation_graph::live_row_current(s,r))).collect()
 }
 
-mod judgment_dialogue;
+#[path="dialogue/judgment_dialogue.rs"] mod judgment_dialogue;
 pub(super) fn retain_priority_question(s:&Interaction,d:&mut Value){judgment_dialogue::retain_priority(s,d)}
 pub(super) fn judgment_first(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<bool,String>{judgment_dialogue::begin(s,grant,cancel)}
 pub(super) fn judgment_finish(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<(),String>{judgment_dialogue::finish(s,grant,cancel)}
@@ -1630,17 +1630,17 @@ pub(super) fn judgment_finish(s:&mut Interaction,grant:&Value,cancel:&AtomicBool
 /// deletion, while removing dependent definitions/investigations/feedback.
 pub(super) fn learned_reasoning_retained(s:&Interaction,removed:&BTreeSet<String>)->Value{let mut out=json!({"pendingNativeContextTemplateChoice":elliptical_context::surviving(s,removed),"sourceQualifiedContextualTransitionExperience":elliptical_context::learned_transition_surviving(s,removed),"sourceComposedConditionalDeclarations":composed_scope::surviving_declared_rules(s,removed),"sourceDocumentScenarioContext":super::document_question_dialogue::scenario_surviving(s,removed),"sourceDocumentCounterfactualContinuity":super::document_question_dialogue::counterfactual_surviving(s,removed),"sourceRetainedClauseInterpretations":super::document_question_dialogue::retained_clause_surviving(s,removed),"sourceVariableFactMemory":variable_fact_memory::surviving(s,removed),"sourceQualifiedRelationalTransferMemory":super::project_relational_knowledge_dialogue::surviving(s,removed),"sourceRoleDiscourse":role_discourse::surviving(s,removed),"sourceModalIntentGraph":modal_context::surviving(s,removed),"sourceConceptConversation":concept_context::surviving(s,removed),"sourceClassRuleSupersessions":interlingual_class::retained_supersessions(s,removed),"sourceExistentialScopes":existential_context::surviving(s,removed),"sourceOwnerLexemes":source_lexeme_context::surviving(s,removed),"sourceStructuralAnalogyFocus":structural_analogy::surviving(s,removed),"sourceKnowledgeRevisionDiscourse":source_revision_discourse::surviving(s,removed),"sourceConditionalGoalContext":conditional_goal::surviving(s,removed),"sourceLiveConditionalGoalContext":conditional_goal::surviving_live(s,removed),"nativeCanonicalSurfaceOrderSolutions":scoped_predication::surviving_native_surface_orders(s,removed),"pendingNativeScopedCorrectionChoice":scoped_predication::surviving_scoped_choice(s,removed)});let concepts=concept_induction::retained_after_retraction(s,removed);if concepts.is_object(){out["nativeConceptHypotheses"]=concepts;}let evolution=concept_induction::evolution_retained(s,removed);if evolution.is_object(){out["sourceNativeConceptEvolution"]=evolution;}let evidence=evidence_dialogue::retained_after_retraction(s,removed);if evidence.is_object(){out["activeSourceInvestigation"]=evidence;}out["sourceSemanticTaskContinuity"]=task_continuity::surviving(s,removed);out["sourceLongFormSyntheses"]=long_form_synthesis::surviving(s,removed);out["sourceGeneralHypotheses"]=general_hypothesis::surviving(s,removed);out["sourceDeliberationPortfolios"]=portfolio_deliberation::surviving(s,removed);out["pendingMultilingualReferenceChoice"]=foreign_roles::surviving_reference(s,removed);let events=foreign_roles::event_surviving(s,removed);out["nativeMultilingualSourceEventFrames"]=events["records"].clone();out["pendingMultilingualSourceEvent"]=events["pending"].clone();out["pendingMultilingualEventContinuation"]=foreign_roles::event_continuation_surviving(s,removed);out["sourceSharedIntentContext"]=intent_context::surviving(s,removed);out["sourceLiveSharedIntentLifecycle"]=intent_context::surviving_live_lifecycle(s,removed);out["sourceEventConversationFocus"]=event_reasoning::surviving(s,removed);out["pendingSharedIntentReview"]=intent_context::surviving_review(s,removed);out["pendingSharedContextContinuation"]=intent_context::surviving_resume(s,removed);out["pendingSourceIntentPropositionalAlignment"]=intent_context::surviving_propositional_alignment(s,removed);let conversations=conversation_graph::surviving(s,removed);if let Some(fields)=conversations.as_object(){for(k,v)in fields{out[k]=v.clone();}}let author=author_adaptation::surviving(s,removed);if let Some(fields)=author.as_object(){for(k,v)in fields{out[k]=v.clone();}}let mapping=role_equivalence_learning::retained_after_retraction(s,removed);if mapping.is_object(){out["roleEquivalenceLearning"]=mapping;}let deliberation=goal_deliberation::retained_after_retraction(s,removed);if let Some(fields)=deliberation.as_object(){for(k,v)in fields{out[k]=v.clone();}}out}
 
-mod narrative_dialogue;
+#[path="dialogue/narrative_dialogue.rs"] mod narrative_dialogue;
 pub(super) fn narrative_first(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<bool,String>{narrative_dialogue::begin(s,grant,cancel)}
 
-mod goal_deliberation;
-mod task_continuity;
-mod author_adaptation;
+#[path="dialogue/goal_deliberation.rs"] mod goal_deliberation;
+#[path="dialogue/task_continuity.rs"] mod task_continuity;
+#[path="dialogue/author_adaptation.rs"] mod author_adaptation;
 pub(super) fn author_visual_nominal_orders(s:&Interaction,features:&[String])->Value{author_adaptation::nominal_orders(s,features)}
 pub(super) fn author_adaptation_first(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<bool,String>{author_adaptation::begin(s,grant,cancel)}
 pub(super) fn author_adaptation_observe(s:&mut Interaction){if let Err(detail)=author_adaptation::observe_product(s).and_then(|_|author_adaptation::attach_task_context(s)){if s.answers.is_object(){s.answers["authorDecisionObservationError"]=json!({"detail":detail,"ordinaryAnswerPreserved":true});}}}
 pub(super) fn task_continuity_observe(s:&mut Interaction,grant:&Value,budget:u64,cancel:&AtomicBool){if let Err(detail)=task_continuity::observe(s,grant,budget,cancel){if s.answers.is_object(){s.answers["semanticTaskContinuityError"]=json!({"detail":detail,"ordinaryAnswerPreserved":true});}}}
-mod cross_context_correction;
+#[path="dialogue/cross_context_correction.rs"] mod cross_context_correction;
 /// Shared original whole-nominal alignment for source field/property
 /// consumers. Structural agreement remains a lexical candidate, not an
 /// authorization or physical referent identity.
@@ -1685,13 +1685,13 @@ pub(super) fn adopt_repaired_goal_first(s:&mut Interaction,grant:&Value,cancel:&
 pub(super) fn goal_deliberation_finish(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<(),String>{goal_deliberation::finish(s,grant,cancel)}
 pub(super) fn goal_agenda_observe(s:&mut Interaction,budget:u64,cancel:&AtomicBool){goal_deliberation::agenda_observe(s,budget,cancel)}
 
-mod compositional_response;
-mod semantic_response_plan;
-mod proof_discourse_program;
-mod meaning_response;
+#[path="dialogue/compositional_response.rs"] mod compositional_response;
+#[path="dialogue/semantic_response_plan.rs"] mod semantic_response_plan;
+#[path="dialogue/proof_discourse_program.rs"] mod proof_discourse_program;
+#[path="dialogue/meaning_response.rs"] mod meaning_response;
 pub(super) fn verified_current_native_dialogue_delivery(s:&Interaction,answer:&str)->bool{meaning_response::verified_delivery(s,answer)&&composed_scope::verified_delivery(s,answer)&&long_form_synthesis::verified_delivery(s,answer)}
 pub(super) fn verified_current_source_report_evidence(s:&Interaction,answer:&str)->bool{long_form_synthesis::verified_source_evidence(s,answer)}
-mod multilingual_discourse;
+#[path="dialogue/multilingual_discourse.rs"] mod multilingual_discourse;
 pub(super) fn semantic_communication_finish(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<bool,String>{
  if proof_discourse_program::begin(s,grant,cancel)?{return Ok(true);}
  if meaning_response::finish(s,grant,cancel)?{if s.phase=="done"&&s.meaning["act"]=="assert"{let _=assertion_discourse::begin(s,grant,cancel)?;}return Ok(true);}
@@ -1699,31 +1699,31 @@ pub(super) fn semantic_communication_finish(s:&mut Interaction,grant:&Value,canc
  semantic_response_plan::finish(s,grant,cancel)
 }
 
-mod interlingual_dialogue;
+#[path="dialogue/interlingual_dialogue.rs"] mod interlingual_dialogue;
 pub(super) fn interlingual_source_query(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<bool,String>{interlingual_dialogue::query(s,grant,cancel)}
 pub(super) fn interlingual_lexical_translation(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<bool,String>{interlingual_dialogue::translation(s,grant,cancel)}
 
-mod interlingual_class;
-mod class_surface;
+#[path="dialogue/interlingual_class.rs"] mod interlingual_class;
+#[path="dialogue/class_surface.rs"] mod class_surface;
 pub(super) fn interlingual_class_first(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<bool,String>{if modal_context::predicative_foreign_first(s,grant,cancel)?{return Ok(true);}interlingual_class::begin(s,grant,cancel)}
 pub(super) fn interlingual_taxonomy_prepare(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<bool,String>{interlingual_class::prepare(s,grant,cancel)}
 pub(super) fn interlingual_class_reply(s:&Interaction)->Option<String>{interlingual_class::reply(s)}
 pub(super) fn interlingual_class_conditional_query(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<bool,String>{interlingual_class::conditional_query(s,grant,cancel)}
 
-mod automatic_language;
-mod japanese_roles;
+#[path="dialogue/automatic_language.rs"] mod automatic_language;
+#[path="dialogue/japanese_roles.rs"] mod japanese_roles;
 pub(super) fn japanese_case_first(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<bool,String>{japanese_roles::begin(s,grant,cancel)}
 pub(super) fn japanese_case_reply(s:&Interaction)->Option<String>{japanese_roles::reply(s)}
 
-mod contrastive_dialogue;
+#[path="dialogue/contrastive_dialogue.rs"] mod contrastive_dialogue;
 pub(super) fn contrastive_pending(s:&Interaction)->bool{contrastive_dialogue::pending(s)}
 
-mod discourse_question_agenda;
+#[path="dialogue/discourse_question_agenda.rs"] mod discourse_question_agenda;
 pub(super) fn prepare_question_agenda(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<bool,String>{discourse_question_agenda::prepare(s,grant,cancel)}
 pub(super) fn carry_question_agenda(s:&Interaction,out:&mut Value){discourse_question_agenda::carry(s,out)}
 pub(super) fn question_agenda_roots(s:&Interaction)->impl Iterator<Item=&str>{discourse_question_agenda::roots(s)}
 
-mod discourse_purpose;
+#[path="dialogue/discourse_purpose.rs"] mod discourse_purpose;
 pub(super) fn explanation_purpose_first(s:&mut Interaction)->Result<bool,String>{discourse_purpose::explanation_first(s)}
 pub(super) fn conversation_purpose_observe(s:&mut Interaction,grant:&Value,budget:u64,cancel:&AtomicBool){if let Err(detail)=discourse_purpose::observe(s,grant,budget,cancel){if s.answers.is_object(){s.answers["conversationPurposeReviewError"]=json!({"detail":detail,"ordinaryAnswerPreserved":true});}}}
 pub(super) fn retain_conversation_purposes(s:&Interaction,d:&mut Value){discourse_purpose::carry(s,d)}

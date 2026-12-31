@@ -123,10 +123,15 @@ def owned_partition_profiles(source_root):
     execution.update((root/"native/control-cognitive-execution-core/src").rglob("*.rs"))
     engineering.update(p for p in (cognition/(n+".rs") for n in ("science","feature_learning","protocol_learning")) if p.is_file())
     engineering.update(p for p in cognition.glob("science_*.rs") if p.is_file())
+    workspace=set((cognition/"workspace").rglob("*.rs")) | {cognition/"workspace.rs"}
+    for name in ("source_visual_objective","source_live_observation_demand","compositional_entailment","relational_observation","native_skill_observation","vision_ocr_lexical"):
+        workspace.add(cognition/(name+".rs"));workspace.update((cognition/name).rglob("*.rs"))
+    workspace.update((root/"native/control-workspace-core/src").rglob("*.rs"))
     memory=available_memory()
     cpus=available_cpus()
     return {name:profile(root,memory,cpus,files) for name,files in (
-        ("control-intelligence",all_files-engineering-semantic-voice-execution),
+        ("control-intelligence",all_files-engineering-semantic-voice-execution-workspace),
+        ("control-workspace-core",workspace),
         ("control-cognitive-execution-core",execution),
         ("control-engineering-core",engineering),
         ("control-semantic-core",semantic),

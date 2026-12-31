@@ -2,7 +2,7 @@
 //! conditional classification in ordinary native questions. Actual direct
 //! class proof remains authoritative. Missing features are never false.
 use super::*;
-mod open_binding;
+#[path="application/open_binding.rs"] mod open_binding;
 fn current_records<'a>(s:&'a Interaction,class:&str)->Vec<&'a Value>{let project=super::super::super::meaning_context::project_identity(s);let rows=s.discourse[CATALOG].as_object().into_iter().flat_map(|m|m.values()).filter(|r|r["class"]==class&&r["schema"]==SCHEMA&&r["conceptSource"].as_str().is_some_and(registered_utterance));let mut exact=vec![];let mut general=vec![];let mut carried=vec![];for r in rows{let scope=r["actualConceptProjectIdentity"].as_str();if scope==project.as_deref(){exact.push(r);}else if scope.is_none(){general.push(r);}else if s.discourse["source"]==r["conceptSource"]&&s.discourse["meaning"]["act"]=="concept-induction"&&s.discourse["meaning"]["class"]==r["class"]{carried.push(r);}}
  if exact.is_empty(){exact=general;}exact.extend(carried);exact
 }

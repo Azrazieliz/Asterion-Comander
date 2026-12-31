@@ -3,8 +3,8 @@
 //! actual source/runtime/permission/receipt observations before native model
 //! synthesis. No external authority or sensor capture is introduced.
 use super::*;
-mod own_inquiry;
-mod scope;
+#[path="operational_self_dialogue/own_inquiry.rs"] mod own_inquiry;
+#[path="operational_self_dialogue/scope.rs"] mod scope;
 pub(super) fn own_process_proof(s:&Interaction)->bool{own_inquiry::verified(s)}
 pub(super) fn own_process_review(s:&Interaction)->Option<Value>{own_inquiry::proof_review(s)}
 const LAST:&str="lastOperationalSelfObservation";

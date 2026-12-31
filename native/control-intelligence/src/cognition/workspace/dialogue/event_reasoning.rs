@@ -4,14 +4,14 @@
 //! composes transitively; reported causation is never causal identification.
 use super::*;
 use std::collections::VecDeque;
-mod event_graph;
-mod causal_counterfactual;
-mod topic_narrative;
-mod counterpart_projection;
-mod contextual_inquiry;
-mod temporal_constraints;
-mod result_validation;
-mod contextual_relation_learning;
+#[path="event_reasoning/event_graph.rs"] mod event_graph;
+#[path="event_reasoning/causal_counterfactual.rs"] mod causal_counterfactual;
+#[path="event_reasoning/topic_narrative.rs"] mod topic_narrative;
+#[path="event_reasoning/counterpart_projection.rs"] mod counterpart_projection;
+#[path="event_reasoning/contextual_inquiry.rs"] mod contextual_inquiry;
+#[path="event_reasoning/temporal_constraints.rs"] mod temporal_constraints;
+#[path="event_reasoning/result_validation.rs"] mod result_validation;
+#[path="event_reasoning/contextual_relation_learning.rs"] mod contextual_relation_learning;
 const SCHEMA:&str="asterion.control.source-event-reasoning/1";
 const FIELD:&str="sourceEventConversationFocus";
 fn id(n:&Value)->Option<u64>{n["id"].as_u64()}

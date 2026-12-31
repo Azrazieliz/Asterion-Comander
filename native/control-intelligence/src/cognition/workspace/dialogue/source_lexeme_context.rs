@@ -3,11 +3,11 @@
 //! dictionary meaning. Explicit owner definitions retain scope and mapping
 //! evidence; no definition creates new world facts by itself.
 use super::*;
-mod definition_program;
-mod definition_closure;
-mod evaluation;
-mod scoped_evaluation;
-mod result_validation;
+#[path="source_lexeme_context/definition_program.rs"] mod definition_program;
+#[path="source_lexeme_context/definition_closure.rs"] mod definition_closure;
+#[path="source_lexeme_context/evaluation.rs"] mod evaluation;
+#[path="source_lexeme_context/scoped_evaluation.rs"] mod scoped_evaluation;
+#[path="source_lexeme_context/result_validation.rs"] mod result_validation;
 const FIELD:&str="sourceOwnerLexemes";
 const SCHEMA:&str="asterion.control.source-owner-lexeme/1";
 fn normal(v:&str)->String{v.trim_matches(|c:char|matches!(c,'"'|'“'|'”'|'\''|'‘'|'’')).split_whitespace().map(str::to_lowercase).collect::<Vec<_>>().join(" ")}

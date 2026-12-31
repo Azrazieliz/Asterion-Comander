@@ -2,8 +2,8 @@
 //! observed process. Shared source demand occurrences direct the read-only
 //! explanation; the previous process record cannot prove a new action.
 use super::*;
-mod demands;
-mod render;
+#[path="own_inquiry/demands.rs"] mod demands;
+#[path="own_inquiry/render.rs"] mod render;
 fn text(v:&Value)->&str{v.as_str().unwrap_or("")}
 fn format_state(language:&str,state:&str)->&'static str{match(language,state){("fr","complete")=>"objectif établi comme complet",("fr","partial")=>"objectif partiellement traité",("fr","unresolved")=>"objectif non résolu",("fr","awaiting-action")=>"action encore en attente",("de","complete")=>"Ziel als vollständig belegt",("de","partial")=>"Ziel teilweise bearbeitet",("de","unresolved")=>"Ziel nicht gelöst",("de","awaiting-action")=>"Aktion noch ausstehend",("ja","complete")=>"目的の完了を確認",("ja","partial")=>"目的を部分的に処理",("ja","unresolved")=>"目的は未解決",("ja","awaiting-action")=>"操作は未実行",(_,"complete")=>"objective established complete",(_,"partial")=>"objective only partly fulfilled",(_,"awaiting-action")=>"action still pending",_=>"objective unresolved"}}
 fn primary(contract:&Value)->Option<&Value>{let rows=contract["candidateObligations"].as_array()?;let mut positive=rows.iter().filter(|r|control_language_structure::discourse::original_clause_request_force(contract,r)["actualPositiveOriginalRequestForceCandidate"]==true);let row=positive.next()?;positive.next().is_none().then_some(row)}

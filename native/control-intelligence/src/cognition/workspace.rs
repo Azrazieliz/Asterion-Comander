@@ -7,102 +7,102 @@ use serde::{Deserialize,Serialize};
 use serde_json::{json,Value};
 use std::{collections::{BTreeMap,BTreeSet},sync::atomic::{AtomicBool,Ordering}};
 
-pub(super) mod query;
-mod dialogue;
-mod exact_result_transport;
-mod open_dialogue;
-mod social_act;
-mod visual_topology;
-mod visual_chart;
-mod source_visual_proof_transfer;
-mod visual_line_series;
-mod document_plot_reasoning;
-mod visual_scene_dialogue;
-mod visual_table_dialogue;
-mod visual_context_graph;
-mod visual_goal_evaluation;
-mod visual_scene_motion_dialogue;
-mod stereo_depth_dialogue;
-mod source_layering_dialogue;
-mod source_preview_text_dialogue;
-mod source_screen_tracking_dialogue;
-mod source_preview_current_dialogue;
-mod source_preview_continuity_dialogue;
-mod source_conditioned_task_outcomes;
-mod source_preview_region_delta;
-mod source_elysium_av_context;
-mod source_native_voice_revision;
-mod source_auditory_scene_admission;
-mod source_speech_expression;
-mod source_presence_state;
-mod source_elysium_event_timeline;
-mod source_tracking_semantic_association;
-mod source_recording_speech_dialogue;
-mod source_multimodal_goal_synthesis;
-mod source_visual_joint_constraint_binding;
-mod semantic_visual_scene_dialogue;
-mod visual_interface_feedback;
-mod visual_output_dialogue;
-mod event_comparison;
-mod screen_scene;
-mod adaptation;
-mod context_model;
-mod calls;
-mod calculation;
-mod equations;
-mod evidence;
-mod lexical_context;
-mod goal_input;
-mod concept_input;
-mod work_results;
-mod selection;
-mod compound;
-mod semantic_choice;
-mod meaning_context;
-mod meaning_frontier;
-mod binary_meaning;
-mod formal_discourse;
-mod joint_meaning;
-mod product_dialogue;
-mod integration_dialogue;
-mod source_document_authoring;
-mod observed_relational_dialogue;
-mod project_source_method_dialogue;
-mod native_skill_dialogue;
-mod project_competence_dialogue;
-mod autonomous_goal_dialogue;
-mod goal_learning_profile;
-mod continual_memory;
-mod hybrid_workflow_dialogue;
-mod research_explanatory_dialogue;
-mod document_question_dialogue;
-mod research_source_dialogue;
-pub(super) fn source_synthesis_work(q:&Value,c:&AtomicBool)->Result<Value,String>{research_source_dialogue::work(q,c)}
-mod project_research_transfer;
-mod research_cohort_partition;
-mod project_relational_knowledge_dialogue;
-mod operational_self_dialogue;
-mod visual_page_translation;
-mod visual_augmentation;
-mod visual_source_atlas;
-mod semantic_scene_creation;
-mod semantic_publication;
-mod visual_artifact_dialogue;
-mod visual_render_review;
-mod visual_semantic_discourse;
-mod visual_relation_reasoning;
-mod visual_practical_context;
-mod visual_artistic_understanding;
-mod visual_long_context_synthesis;
-mod source_role_scene_semantics;
-mod source_part_object_representation;
-mod source_relational_event_principles;
-mod source_static_object_structure;
-mod research_compare;
-mod original_construction;
-mod learned_dialogue;
-mod paraphrase_feedback;
-mod objective_understanding;
+#[path="workspace/query.rs"] pub mod query;
+#[path="workspace/dialogue.rs"] mod dialogue;
+#[path="workspace/exact_result_transport.rs"] mod exact_result_transport;
+#[path="workspace/open_dialogue.rs"] mod open_dialogue;
+#[path="workspace/social_act.rs"] mod social_act;
+#[path="workspace/visual_topology.rs"] mod visual_topology;
+#[path="workspace/visual_chart.rs"] mod visual_chart;
+#[path="workspace/source_visual_proof_transfer.rs"] mod source_visual_proof_transfer;
+#[path="workspace/visual_line_series.rs"] mod visual_line_series;
+#[path="workspace/document_plot_reasoning.rs"] mod document_plot_reasoning;
+#[path="workspace/visual_scene_dialogue.rs"] mod visual_scene_dialogue;
+#[path="workspace/visual_table_dialogue.rs"] mod visual_table_dialogue;
+#[path="workspace/visual_context_graph.rs"] mod visual_context_graph;
+#[path="workspace/visual_goal_evaluation.rs"] mod visual_goal_evaluation;
+#[path="workspace/visual_scene_motion_dialogue.rs"] mod visual_scene_motion_dialogue;
+#[path="workspace/stereo_depth_dialogue.rs"] mod stereo_depth_dialogue;
+#[path="workspace/source_layering_dialogue.rs"] mod source_layering_dialogue;
+#[path="workspace/source_preview_text_dialogue.rs"] mod source_preview_text_dialogue;
+#[path="workspace/source_screen_tracking_dialogue.rs"] mod source_screen_tracking_dialogue;
+#[path="workspace/source_preview_current_dialogue.rs"] mod source_preview_current_dialogue;
+#[path="workspace/source_preview_continuity_dialogue.rs"] mod source_preview_continuity_dialogue;
+#[path="workspace/source_conditioned_task_outcomes.rs"] mod source_conditioned_task_outcomes;
+#[path="workspace/source_preview_region_delta.rs"] mod source_preview_region_delta;
+#[path="workspace/source_elysium_av_context.rs"] mod source_elysium_av_context;
+#[path="workspace/source_native_voice_revision.rs"] mod source_native_voice_revision;
+#[path="workspace/source_auditory_scene_admission.rs"] mod source_auditory_scene_admission;
+#[path="workspace/source_speech_expression.rs"] mod source_speech_expression;
+#[path="workspace/source_presence_state.rs"] mod source_presence_state;
+#[path="workspace/source_elysium_event_timeline.rs"] mod source_elysium_event_timeline;
+#[path="workspace/source_tracking_semantic_association.rs"] mod source_tracking_semantic_association;
+#[path="workspace/source_recording_speech_dialogue.rs"] mod source_recording_speech_dialogue;
+#[path="workspace/source_multimodal_goal_synthesis.rs"] mod source_multimodal_goal_synthesis;
+#[path="workspace/source_visual_joint_constraint_binding.rs"] mod source_visual_joint_constraint_binding;
+#[path="workspace/semantic_visual_scene_dialogue.rs"] mod semantic_visual_scene_dialogue;
+#[path="workspace/visual_interface_feedback.rs"] mod visual_interface_feedback;
+#[path="workspace/visual_output_dialogue.rs"] mod visual_output_dialogue;
+#[path="workspace/event_comparison.rs"] mod event_comparison;
+#[path="workspace/screen_scene.rs"] mod screen_scene;
+#[path="workspace/adaptation.rs"] mod adaptation;
+#[path="workspace/context_model.rs"] mod context_model;
+#[path="workspace/calls.rs"] mod calls;
+#[path="workspace/calculation.rs"] mod calculation;
+#[path="workspace/equations.rs"] mod equations;
+#[path="workspace/evidence.rs"] mod evidence;
+#[path="workspace/lexical_context.rs"] mod lexical_context;
+#[path="workspace/goal_input.rs"] mod goal_input;
+#[path="workspace/concept_input.rs"] mod concept_input;
+#[path="workspace/work_results.rs"] mod work_results;
+#[path="workspace/selection.rs"] mod selection;
+#[path="workspace/compound.rs"] mod compound;
+#[path="workspace/semantic_choice.rs"] mod semantic_choice;
+#[path="workspace/meaning_context.rs"] mod meaning_context;
+#[path="workspace/meaning_frontier.rs"] mod meaning_frontier;
+#[path="workspace/binary_meaning.rs"] mod binary_meaning;
+#[path="workspace/formal_discourse.rs"] mod formal_discourse;
+#[path="workspace/joint_meaning.rs"] mod joint_meaning;
+#[path="workspace/product_dialogue.rs"] mod product_dialogue;
+#[path="workspace/integration_dialogue.rs"] mod integration_dialogue;
+#[path="workspace/source_document_authoring.rs"] mod source_document_authoring;
+#[path="workspace/observed_relational_dialogue.rs"] mod observed_relational_dialogue;
+#[path="workspace/project_source_method_dialogue.rs"] mod project_source_method_dialogue;
+#[path="workspace/native_skill_dialogue.rs"] mod native_skill_dialogue;
+#[path="workspace/project_competence_dialogue.rs"] mod project_competence_dialogue;
+#[path="workspace/autonomous_goal_dialogue.rs"] mod autonomous_goal_dialogue;
+#[path="workspace/goal_learning_profile.rs"] mod goal_learning_profile;
+#[path="workspace/continual_memory.rs"] mod continual_memory;
+#[path="workspace/hybrid_workflow_dialogue.rs"] mod hybrid_workflow_dialogue;
+#[path="workspace/research_explanatory_dialogue.rs"] mod research_explanatory_dialogue;
+#[path="workspace/document_question_dialogue.rs"] mod document_question_dialogue;
+#[path="workspace/research_source_dialogue.rs"] mod research_source_dialogue;
+pub fn source_synthesis_work(q:&Value,c:&AtomicBool)->Result<Value,String>{research_source_dialogue::work(q,c)}
+#[path="workspace/project_research_transfer.rs"] mod project_research_transfer;
+#[path="workspace/research_cohort_partition.rs"] mod research_cohort_partition;
+#[path="workspace/project_relational_knowledge_dialogue.rs"] mod project_relational_knowledge_dialogue;
+#[path="workspace/operational_self_dialogue.rs"] mod operational_self_dialogue;
+#[path="workspace/visual_page_translation.rs"] mod visual_page_translation;
+#[path="workspace/visual_augmentation.rs"] mod visual_augmentation;
+#[path="workspace/visual_source_atlas.rs"] mod visual_source_atlas;
+#[path="workspace/semantic_scene_creation.rs"] mod semantic_scene_creation;
+#[path="workspace/semantic_publication.rs"] mod semantic_publication;
+#[path="workspace/visual_artifact_dialogue.rs"] mod visual_artifact_dialogue;
+#[path="workspace/visual_render_review.rs"] mod visual_render_review;
+#[path="workspace/visual_semantic_discourse.rs"] mod visual_semantic_discourse;
+#[path="workspace/visual_relation_reasoning.rs"] mod visual_relation_reasoning;
+#[path="workspace/visual_practical_context.rs"] mod visual_practical_context;
+#[path="workspace/visual_artistic_understanding.rs"] mod visual_artistic_understanding;
+#[path="workspace/visual_long_context_synthesis.rs"] mod visual_long_context_synthesis;
+#[path="workspace/source_role_scene_semantics.rs"] mod source_role_scene_semantics;
+#[path="workspace/source_part_object_representation.rs"] mod source_part_object_representation;
+#[path="workspace/source_relational_event_principles.rs"] mod source_relational_event_principles;
+#[path="workspace/source_static_object_structure.rs"] mod source_static_object_structure;
+#[path="workspace/research_compare.rs"] mod research_compare;
+#[path="workspace/original_construction.rs"] mod original_construction;
+#[path="workspace/learned_dialogue.rs"] mod learned_dialogue;
+#[path="workspace/paraphrase_feedback.rs"] mod paraphrase_feedback;
+#[path="workspace/objective_understanding.rs"] mod objective_understanding;
 
 const SCHEMA:&str="asterion.control.interaction/1";
 const LEARNED_CONTEXT:&str="native-context-model/1";
@@ -149,40 +149,40 @@ struct Interaction{
     #[serde(skip)] acoustic_context_preview_roots:BTreeSet<String>,
     #[serde(skip)] acoustic_context_preview_project:Option<String>,
 }
-mod source_requested_operation;
-mod live_ordinary_voice_source;
-mod live_acoustic_context;
-pub(super) use live_acoustic_context::observe_candidate;
-mod objective_executive;
-pub(in crate::cognition) mod ordinary_goal_outcome;
-mod document_native_query_proof;
-mod source_agenda;
-mod source_activity_lifecycle_context;
-mod document_foreign_query;
-mod document_native_attempt_cache;
-mod source_document_native_relation;
-mod source_rule_dialogue;
-mod source_event_proof;
-mod source_document_attributed_scope;
+#[path="workspace/source_requested_operation.rs"] mod source_requested_operation;
+#[path="workspace/live_ordinary_voice_source.rs"] mod live_ordinary_voice_source;
+#[path="workspace/live_acoustic_context.rs"] mod live_acoustic_context;
+pub use live_acoustic_context::observe_candidate;
+#[path="workspace/objective_executive.rs"] mod objective_executive;
+#[path="workspace/ordinary_goal_outcome.rs"] pub mod ordinary_goal_outcome;
+#[path="workspace/document_native_query_proof.rs"] mod document_native_query_proof;
+#[path="workspace/source_agenda.rs"] mod source_agenda;
+#[path="workspace/source_activity_lifecycle_context.rs"] mod source_activity_lifecycle_context;
+#[path="workspace/document_foreign_query.rs"] mod document_foreign_query;
+#[path="workspace/document_native_attempt_cache.rs"] mod document_native_attempt_cache;
+#[path="workspace/source_document_native_relation.rs"] mod source_document_native_relation;
+#[path="workspace/source_rule_dialogue.rs"] mod source_rule_dialogue;
+#[path="workspace/source_event_proof.rs"] mod source_event_proof;
+#[path="workspace/source_document_attributed_scope.rs"] mod source_document_attributed_scope;
 /// Ordinary source recall consumes the same native parsed role graph that
 /// forms later experience records. The structured literal, if any, remains
 /// exact original data rather than another spoken clause. This operation
 /// does not execute selected memory or assert a fact.
-pub(super) fn typed_retrieval_parse(q:&Value,c:&AtomicBool)->Result<Value,String>{
+pub fn typed_retrieval_parse(q:&Value,c:&AtomicBool)->Result<Value,String>{
  let original=q["text"].as_str().ok_or("E_SCOPE: exact retrieval source")?;let linguistic=source_requested_operation::linguistic_source_text(original);let mut parsed=if linguistic==original{language::execute_cancelable(q,c)?}else{let mut query=q.clone();query["text"]=json!(linguistic);language::execute_cancelable(&query,c)?};
  let projection=continual_memory::typed_retrieval_projection(original,linguistic,&q["model"]["revision"],&parsed)?;
  if !projection.is_null(){parsed["actualValueFreeRetrievalProjection"]=projection;}
  if let Some(receipt)=source_requested_operation::structured_literal_receipt(original){parsed["actualOriginalRetrievalStructuredLiteralSource"]=receipt;parsed["actualRetrievalParseIsNotCompleteOriginalObjective"]=json!(true);}
  Ok(parsed)
 }
-pub(crate) fn original_foreign_document_query(q:&Value,c:&AtomicBool)->Result<Value,String>{document_foreign_query::acquire(q,c)}
-mod cursor_cache;
-mod host_context_validation_cache;
-pub(crate) fn open_source_packet_lease(lease:&str)->bool{evidence::open_packet_scope(lease)}
-pub(crate) fn source_packet_lease_current(lease:&str)->bool{evidence::packet_scope_current(lease)}
-pub(crate) fn source_packet_lease_generation(lease:&str)->Option<u64>{evidence::packet_scope_generation(lease)}
-pub(crate) fn source_packet_root_current(lease:&str,generation:u64,root:&str)->bool{evidence::packet_source_allowed(lease,generation,root)}
-pub(crate) fn retire_source_packet_roots(lease:&str,expected:u64,removed:&BTreeSet<String>)->Option<u64>{
+pub fn original_foreign_document_query(q:&Value,c:&AtomicBool)->Result<Value,String>{document_foreign_query::acquire(q,c)}
+#[path="workspace/cursor_cache.rs"] mod cursor_cache;
+#[path="workspace/host_context_validation_cache.rs"] mod host_context_validation_cache;
+pub fn open_source_packet_lease(lease:&str)->bool{evidence::open_packet_scope(lease)}
+pub fn source_packet_lease_current(lease:&str)->bool{evidence::packet_scope_current(lease)}
+pub fn source_packet_lease_generation(lease:&str)->Option<u64>{evidence::packet_scope_generation(lease)}
+pub fn source_packet_root_current(lease:&str,generation:u64,root:&str)->bool{evidence::packet_source_allowed(lease,generation,root)}
+pub fn retire_source_packet_roots(lease:&str,expected:u64,removed:&BTreeSet<String>)->Option<u64>{
  let generation=evidence::retire_packet_roots(lease,expected,removed)?;
  // Derived scene and raw transport caches are not proof continuity. Clear
  // their obsolete generation; unaffected exact source allocations can
@@ -190,9 +190,9 @@ pub(crate) fn retire_source_packet_roots(lease:&str,expected:u64,removed:&BTreeS
  visual_context_graph::retire_source_lease(lease);super::source_visual_objective::retire_ephemeral_raster_scope(lease);super::source_live_observation_demand::retire_contract(lease);Some(generation)
 }
 
-pub(crate) fn retire_source_packet_lease(lease:&str)->bool{let retired=evidence::retire_packet_scope(lease);visual_context_graph::retire_source_lease(lease);super::source_visual_objective::retire_ephemeral_raster_scope(lease);retired}
-pub(crate) fn retire_host_continuations(request:&str){cursor_cache::retire(request);host_context_validation_cache::retire(request);control_language_structure::joint_structure::clear_host_continuation_cache();}
-pub(super) use control_cognitive_execution_core::wire_extent::{serialized_extent,json_wire_extent,json_rows_wire_extent};
+pub fn retire_source_packet_lease(lease:&str)->bool{let retired=evidence::retire_packet_scope(lease);visual_context_graph::retire_source_lease(lease);super::source_visual_objective::retire_ephemeral_raster_scope(lease);retired}
+pub fn retire_host_continuations(request:&str){cursor_cache::retire(request);host_context_validation_cache::retire(request);control_language_structure::joint_structure::clear_host_continuation_cache();}
+pub use control_cognitive_execution_core::wire_extent::{serialized_extent,json_wire_extent,json_rows_wire_extent};
 /// Repeated native phase admission measures immutable model/source/proof
 /// state only when that actual state changes. The remaining small mutable
 /// fields retain exact streamed byte accounting. Accounting sums each
@@ -779,11 +779,11 @@ pub(super) fn cached_original_document_reading(text:&str,source:&str,model:&Valu
  let key=document_native_attempt_cache::key(text,source,model)?;
  document_native_attempt_cache::get(&key,memory)
 }
-pub(crate) fn document_open_reading(text:&str,source:&str,model:&Value,knowledge:Option<&Value>,want_query:bool,memory:u64,cancel:&AtomicBool)->Result<Option<Value>,String>{document_open_reading_in_language(text,source,model,knowledge,want_query,None,memory,cancel)}
+pub fn document_open_reading(text:&str,source:&str,model:&Value,knowledge:Option<&Value>,want_query:bool,memory:u64,cancel:&AtomicBool)->Result<Option<Value>,String>{document_open_reading_in_language(text,source,model,knowledge,want_query,None,memory,cancel)}
 /// An original document's selected language is a source interpretation
 /// route, not a certified language identity or a translation. The same
 /// native multilingual role reader must still cover the exact original span.
-pub(crate) fn document_open_reading_in_language(text:&str,source:&str,model:&Value,knowledge:Option<&Value>,want_query:bool,language_hint:Option<&str>,memory:u64,cancel:&AtomicBool)->Result<Option<Value>,String>{
+pub fn document_open_reading_in_language(text:&str,source:&str,model:&Value,knowledge:Option<&Value>,want_query:bool,language_hint:Option<&str>,memory:u64,cancel:&AtomicBool)->Result<Option<Value>,String>{
  let language_hint=language_hint.filter(|v|matches!(*v,"en"|"fr"|"de"|"ja"));
  if cancel.load(Ordering::Acquire){return Err("E_CANCELLED: native source assertion reading".into());}
  let key=if !want_query&&knowledge.is_none(){document_native_attempt_cache::key_with_route(text,source,model,language_hint)}else{None};
@@ -3009,4 +3009,4 @@ pub fn execute_cancelable(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
 }
 
 // Native source coordinator uses the same perception evidence graph before separate host review.
-pub(super) fn candidate_source_visual_interpretation(projections:&[Value],objective:&str,grant:&Value,c:&AtomicBool)->Result<Option<Value>,String>{visual_context_graph::candidate_source_interpretation(projections,objective,grant,c)}
+pub fn candidate_source_visual_interpretation(projections:&[Value],objective:&str,grant:&Value,c:&AtomicBool)->Result<Option<Value>,String>{visual_context_graph::candidate_source_interpretation(projections,objective,grant,c)}

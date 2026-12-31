@@ -150,7 +150,7 @@ pub fn execute(q:&Value,c:&AtomicBool)->Result<Value,String>{
 }
 /// Only an explicitly hypothetical question enters this path. No
 /// premises are inserted into the factual knowledge store.
-pub(super) fn surface(source:&str)->Option<(Vec<String>,String)>{
+pub fn surface(source:&str)->Option<(Vec<String>,String)>{
  let text=source.trim().strip_suffix('?')?.trim();let lower=text.to_lowercase();
  let tail=lower.strip_prefix("given that ").or_else(||lower.strip_prefix("given "))?;
  let (p,h)=tail.split_once(", does it follow that ").or_else(||tail.split_once(". does it follow that "))?;
@@ -158,7 +158,7 @@ pub(super) fn surface(source:&str)->Option<(Vec<String>,String)>{
  if premises.iter().any(|s|s.is_empty())||h.trim().is_empty(){return None;}
  Some((premises,h.trim().to_owned()))
 }
-pub(super) fn answer(result:&Value)->Option<&'static str>{
+pub fn answer(result:&Value)->Option<&'static str>{
  match result["relation"].as_str()?{
   "entailed"=>Some("Yes. Under the explicit stated premises, the conclusion follows. No countermodel satisfies the premises and negates it."),
   "contradicted"=>Some("No. Under the explicit stated premises, the opposite conclusion follows."),

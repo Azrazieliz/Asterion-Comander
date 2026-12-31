@@ -3,8 +3,8 @@
 //! Keep modal content in scoped intent memory and evaluate later observations
 //! without promoting them to facts or treating ability as authorization.
 use super::*;
-mod predicate_modal;
-mod lexical_clause;
+#[path="modal_context/predicate_modal.rs"] mod predicate_modal;
+#[path="modal_context/lexical_clause.rs"] mod lexical_clause;
 const FIELD:&str="sourceModalIntentGraph";
 const SCHEMA:&str="asterion.control.source-modal-intent/1";
 fn id(n:&Value)->Option<u64>{n["id"].as_u64()}

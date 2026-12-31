@@ -6,8 +6,8 @@
 #[path="source_reported_transition.rs"]mod source_reported_transition;
 use super::*;
 pub(super) fn validated_reported_endpoint(s:&Interaction,grant:&Value,c:&AtomicBool)->Result<Option<Value>,String>{source_reported_transition::validated_endpoint(s,grant,c)}
-mod contrast;
-mod continuation;
+#[path="discourse_proposition_context/contrast.rs"] mod contrast;
+#[path="discourse_proposition_context/continuation.rs"] mod continuation;
 pub(super) fn advance_contextual_proof(s:&mut Interaction,grant:&Value,c:&AtomicBool)->Result<(),String>{continuation::advance(s,grant,c)}
 pub(super) fn complete_contextual_proof_part(s:&mut Interaction,text:String,proof:Value,time:Option<i64>)->Result<(),String>{continuation::complete_part(s,text,proof,time)}
 pub(super) fn advance_contrast(s:&mut Interaction,grant:&Value,c:&AtomicBool)->Result<(),String>{contrast::advance(s,grant,c)}

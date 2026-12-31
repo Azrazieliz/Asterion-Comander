@@ -2,7 +2,7 @@
 //! graph, exact argument identities and active goals are separate projections of
 //! one context; none grants authority or promotes a desire to an observation.
 use super::*;
-pub(super) mod working_context;
+#[path="semantic_context/working_context.rs"] pub(super) mod working_context;
 pub(super) fn request_scope()->impl Drop{working_context::request_scope()}
 pub(super) fn scoped_atom_aliases(s:&Interaction,a:&Atom)->Vec<Value>{working_context::acquire(s).atom_aliases(a)}
 /// A local nominal source alias follows a corrected proposition's actual

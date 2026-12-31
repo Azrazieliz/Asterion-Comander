@@ -3,7 +3,7 @@
 //! provenance, actual clause relationships and owned office codec form one
 //! ordinary production path. A document draft does not certify cited facts.
 use super::*;
-mod meaning;
+#[path="source_document_authoring/meaning.rs"] mod meaning;
 const PLAN:&str="asterion.control.original-source-document-composition/1";
 fn sha(text:&str)->String{asterion_store::persistence::hash(text.as_bytes())}
 fn bounds(text:&str,span:&Value)->Option<(usize,usize)>{

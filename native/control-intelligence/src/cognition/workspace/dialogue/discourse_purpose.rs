@@ -13,7 +13,7 @@ const REASSESS:&str="sourceDialoguePurposeReassessmentAgenda";
 const SCHEMA:&str="asterion.control.grounded-conversation-purpose/1";
 
 #[path="question_reassessment.rs"]mod reassessment;
-mod dependency_index;
+#[path="discourse_purpose/dependency_index.rs"] mod dependency_index;
 pub(super) fn canonical_question_outcome(answer:&Value)->Option<Value>{outcome(answer)}
 pub(super) fn exact_query_descriptor(meaning:&Value,answer:&Value)->Option<Value>{reassessment::descriptor(meaning,answer)}
 pub(super) fn exact_query_reassessment(s:&Interaction,query:&Value,time:Option<i64>,grant:&Value,c:&AtomicBool)->Result<Option<Value>,String>{reassessment::evaluate(s,query,time,grant,c)}

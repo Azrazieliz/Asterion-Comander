@@ -2,7 +2,7 @@
 //! match is unknown; explicit contradictory witnesses remain visible.
 use super::*;
 #[derive(Clone,Copy,Debug,Eq,PartialEq)]
-pub(in crate::cognition) enum Projection{Bindings,DistinctCount,GroundedAlternatives,SourceConditional}
+pub enum Projection{Bindings,DistinctCount,GroundedAlternatives,SourceConditional}
 #[derive(Clone,Debug,Serialize,Deserialize)]
 struct Candidate{atom:Atom,evidence:Value}
 #[derive(Clone,Debug,Serialize,Deserialize,Default)]
@@ -386,7 +386,7 @@ impl State{
         Ok(answer)
     }
 }
-pub(in crate::cognition) fn validate_exclusion(queries:&[Atom],excluded:Option<&Value>)->Result<(),String>{
+pub fn validate_exclusion(queries:&[Atom],excluded:Option<&Value>)->Result<(),String>{
     if let Some(terms)=excluded{
         let valid=terms.as_str().is_some_and(|v|!v.is_empty())||
             terms.as_array().is_some_and(|set|!set.is_empty()&&set.iter().all(|v|v.as_str().is_some_and(|name|!name.is_empty()))
@@ -397,7 +397,7 @@ pub(in crate::cognition) fn validate_exclusion(queries:&[Atom],excluded:Option<&
     }
     Ok(())
 }
-pub(in crate::cognition) fn execute(knowledge:&ReasonState,queries:&[Atom],time:Option<i64>,checkpoint:Option<&Value>,grant:&Value,
+pub fn execute(knowledge:&ReasonState,queries:&[Atom],time:Option<i64>,checkpoint:Option<&Value>,grant:&Value,
                       projection:Projection,excluded:Option<&Value>,cancel:&AtomicBool)->Result<Value,String>{
     execute_excluding_ancestry(knowledge,queries,time,checkpoint,grant,projection,excluded,&BTreeSet::new(),cancel)
 }
@@ -405,7 +405,7 @@ pub(in crate::cognition) fn execute(knowledge:&ReasonState,queries:&[Atom],time:
 /// caller's independently qualified invalid ancestry is bound to the
 /// native query cursor and excluded before candidate indexing or joins,
 /// not subtracted from a completed answer or count.
-pub(in crate::cognition) fn execute_excluding_ancestry(knowledge:&ReasonState,queries:&[Atom],time:Option<i64>,checkpoint:Option<&Value>,grant:&Value,
+pub fn execute_excluding_ancestry(knowledge:&ReasonState,queries:&[Atom],time:Option<i64>,checkpoint:Option<&Value>,grant:&Value,
                       projection:Projection,excluded:Option<&Value>,invalid_ancestry:&BTreeSet<String>,cancel:&AtomicBool)->Result<Value,String>{
     validate_exclusion(queries,excluded)?;
     let invalid_ancestry_pin=if invalid_ancestry.is_empty(){None}else{Some(digest("control.exact-local-query-invalid-ancestry",&json!(invalid_ancestry))?)};

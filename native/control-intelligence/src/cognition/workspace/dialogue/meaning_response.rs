@@ -4,8 +4,8 @@
 //! no choice of wording creates a new fact, participant, or causal edge.
 use super::*;
 use crate::cognition::semantic::meaning_graph::{Admission,ContextLinkKind,Expression,MeaningGraph,Qualification,SpeechForce};
-pub(super) mod surface_cache;
-pub(super) mod semantic_change;
+#[path="meaning_response/surface_cache.rs"] pub(super) mod surface_cache;
+#[path="meaning_response/semantic_change.rs"] pub(super) mod semantic_change;
 
 #[derive(Clone)]
 struct Unit { atom:Atom, expression:String, witness:Value }

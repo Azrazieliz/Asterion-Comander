@@ -3,7 +3,7 @@
 //! Applicability is re-evaluated from actual source evidence, never assumed
 //! from a desired outcome or interpreted as permission to act.
 use super::*;
-mod source_goal_relations;
+#[path="conditional_goal/source_goal_relations.rs"] mod source_goal_relations;
 const FIELD:&str="sourceConditionalGoalContext";const LIVE_FIELD:&str="sourceLiveConditionalGoalContext";const SCHEMA:&str="asterion.control.source-conditional-goal/1";
 fn id(n:&Value)->Option<u64>{n["id"].as_u64()}
 fn pos(n:&Value)->&str{n["partOfSpeech"].as_str().unwrap_or("")}

@@ -145,6 +145,23 @@ pub(super) fn common_proposal(s:&Interaction)->Option<&Value>{
  let proposal=&s.learned_dialogue["actualNativeCommonProposal"];
  (proposal["schema"]=="asterion.control.common-learned-objective-proposal/1"&&proposal["originalSource"]==s.source&&proposal["originalObjectiveSha256"]==asterion_store::persistence::hash(s.text.as_bytes())&&proposal["actualModelCheckpointSha256"]==s.learned_dialogue["checkpointSha256"]&&proposal["actualNativeCandidate"]["candidateDecodingComplete"]==true&&proposal["actualNativeCandidate"]["frozenCheckpointSha256"]==s.learned_dialogue["checkpointSha256"]&&proposal["externalEffectsAuthorized"]==false).then_some(proposal)
 }
+/// Reconsider an original construction objective using a genuine observation
+/// of its own candidate. The original owner request and exact model identity
+/// are unchanged; feedback is neither a fresh owner instruction nor a proof.
+/// A repeated observation cannot initiate another identical revision.
+pub(super) fn revise_common_proposal(s:&mut Interaction,observation:&Value,grant:&Value,c:&AtomicBool)->Result<bool,String>{
+ let Some(prior)=common_proposal(s).cloned()else{return Ok(false);};
+ if observation["schema"]!="asterion.control.common-native-construction-observation/1"||observation["originalSource"]!=s.source||observation["originalObjectiveSha256"]!=asterion_store::persistence::hash(s.text.as_bytes())||observation["actualObservedCandidateFailure"]!=true||observation["externalEffectsAuthorized"]!=false{return Ok(false);}
+ let pin=digest("control.learned.construction.original-observation",observation)?;let mut recorded=s.learned_dialogue["actualPriorConstructionObservationPins"].as_array().cloned().unwrap_or_default();
+ if recorded.iter().any(|id|id.as_str()==Some(&pin)){return Ok(false);}let prior_text=prior["actualNativeCandidate"]["actualCandidateAlternatives"].as_array().into_iter().flatten().find_map(|r|r["candidateText"].as_str()).unwrap_or("");
+ let feedback=serde_json::to_string(observation).map_err(|e|e.to_string())?;let suffix=format!("\n[user]\n{}\n\n[assistant]\n{}\n\n[observation]\n{}\n\n[assistant]\n",s.text,prior_text,feedback);
+ let memory=grant["memoryBytes"].as_u64().unwrap_or(64<<20);let held=interaction_admission_extent(s)?.saturating_mul(8);
+ if (suffix.len()as u64).saturating_mul(128)>memory.saturating_sub(held){return Ok(false);}
+ recorded.push(json!(pin));s.learned_dialogue["actualPriorConstructionObservationPins"]=json!(recorded);s.learned_dialogue["actualCurrentConstructionObservation"]=observation.clone();
+ s.learned_dialogue["actualPriorConstructionProposalSha256"]=json!(digest("control.learned.construction.prior-proposal",&prior)?);
+ s.learned_dialogue["actualNativeCommonProposal"]=Value::Null;s.learned_dialogue["prompt"]=json!(suffix);s.learned_dialogue["actualContextContrastCurrentUtterance"]=Value::Null;s.learned_dialogue["promptSha256"]=json!(asterion_store::persistence::hash(suffix.as_bytes()));s.learned_dialogue["state"]=json!("generating");s.learned_dialogue["actualCommonProposalActive"]=json!(true);s.learned_dialogue["actualCommonProposalOriginalSource"]=json!(s.source);s.learned_dialogue["actualCommonProposalOriginalSha256"]=json!(asterion_store::persistence::hash(s.text.as_bytes()));if let Some(row)=s.learned_dialogue.as_object_mut(){row.remove("cursor");}
+ advance(s,grant,c)?;Ok(true)
+}
 fn prepare_terminal_reuse(s:&mut Interaction){s.learned_dialogue["partialSourceProposal"]=json!(partial_source_conversation(s));s.learned_dialogue["priorPhase"]=json!(s.phase);s.learned_dialogue["priorBlocker"]=s.blocker.clone();s.learned_dialogue["actualCommonProposalActive"]=json!(false);}
 pub(super) fn begin(s:&mut Interaction,grant:&Value,c:&AtomicBool)->Result<(),String>{
  if let Some(result)=common_proposal(s).map(|p|p["actualNativeCandidate"].clone()){prepare_terminal_reuse(s);return settle(s,result,c);}
@@ -211,6 +228,7 @@ fn prepare(s:&mut Interaction,grant:&Value,c:&AtomicBool,common:bool)->Result<()
  let previous=s.phase.clone();s.learned_dialogue["partialSourceProposal"]=json!(partial_source_conversation(s));s.learned_dialogue["priorPhase"]=json!(previous);s.learned_dialogue["priorBlocker"]=s.blocker.clone();s.learned_dialogue["prompt"]=json!(prompt);
  s.total_work=s.total_work.saturating_add(charged);
  s.learned_dialogue["promptSha256"]=json!(asterion_store::persistence::hash(prompt.as_bytes()));
+ s.learned_dialogue["actualContextContrastCurrentUtterance"]=json!(suffix);
  s.learned_dialogue["state"]=json!("generating");s.learned_dialogue["actualCommonProposalActive"]=json!(common);s.learned_dialogue["actualCommonProposalOriginalSource"]=json!(s.source);s.learned_dialogue["actualCommonProposalOriginalSha256"]=json!(asterion_store::persistence::hash(s.text.as_bytes()));if !common{s.phase="learned-native-conversation".into();}
  let mut remaining=grant.clone();remaining["work"]=json!(grant["work"].as_u64().unwrap_or(10000).saturating_sub(charged));advance(s,&remaining,c)
 }
@@ -224,7 +242,7 @@ pub(super) fn advance(s:&mut Interaction,grant:&Value,c:&AtomicBool)->Result<(),
  let held=interaction_admission_extent(s)?.saturating_mul(8);let available=memory.saturating_sub(held);
  let cognitive_work=grant["work"].as_u64().unwrap_or(10000);let work=cognitive_work.saturating_mul(SCALE);
  if work==0||available==0{if !common{s.blocker=json!({"kind":"renewable-work-grant","actualNativeDialogueGenerationPending":true});}return Ok(());}
- let result=control_language_structure::causal_sequence::conversation_runtime::propose_ordinary(model,prompt,s.learned_dialogue.get("cursor"),available,work,s.learned_dialogue["responseTokens"].as_u64().unwrap_or(192),s.learned_dialogue["actualOrdinaryResponseExtentRenewable"]==true,c);
+ let result=control_language_structure::causal_sequence::conversation_runtime::propose_ordinary_with_current(model,prompt,s.learned_dialogue["actualContextContrastCurrentUtterance"].as_str(),s.learned_dialogue.get("cursor"),available,work,s.learned_dialogue["responseTokens"].as_u64().unwrap_or(192),s.learned_dialogue["actualOrdinaryResponseExtentRenewable"]==true,c);
  let result=match result{
   Ok(v)=>v,
   Err(e)if e.starts_with("E_CANCELLED")=>return Err(e),

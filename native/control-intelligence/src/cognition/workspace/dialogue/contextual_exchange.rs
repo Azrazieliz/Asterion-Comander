@@ -3,9 +3,9 @@
 //! genuinely relevant premise or simply disclose information. Related
 //! propositions do not become implications without a real native proof.
 use super::*;
-mod semantic_links;
-mod revision_relation_index;
-pub(super) mod grounded_turn;
+#[path="contextual_exchange/semantic_links.rs"] mod semantic_links;
+#[path="contextual_exchange/revision_relation_index.rs"] mod revision_relation_index;
+#[path="contextual_exchange/grounded_turn.rs"] pub(super) mod grounded_turn;
 use crate::cognition::semantic::meaning_graph::{Admission,Expression,SpeechForce,ScopeMode};
 fn signature(atom:&Atom)->(String,usize){(atom.predicate.clone(),atom.arguments.len())}
 fn source_proof(s:&Interaction,atom:&Atom)->Result<Option<Value>,String>{

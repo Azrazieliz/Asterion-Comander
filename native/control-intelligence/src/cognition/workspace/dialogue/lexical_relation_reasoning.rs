@@ -4,7 +4,7 @@
 //! Every reading is solved independently against native current knowledge;
 //! no proposed interpretation changes factual knowledge.
 use super::*;
-mod portfolio;
+#[path="lexical_relation_reasoning/portfolio.rs"] mod portfolio;
 fn parse_predicate(p:&str)->Option<(&str,&str)>{
  if p.starts_with("event_")||p.starts_with("preposition:"){return None;}
  if let Some((language,lemma))=p.split_once(':').filter(|(l,w)|matches!(*l,"fr"|"de")&&!w.contains(':')){Some((language,lemma))}

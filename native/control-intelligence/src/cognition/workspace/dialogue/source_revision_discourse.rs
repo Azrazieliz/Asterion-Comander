@@ -2,10 +2,10 @@
 //! owner corrections and present verified beliefs are different scopes.
 //! Revisions preserve exact source lineage across topics and languages.
 use super::*;
-mod topic_scope;
-mod revision_lineage;
-mod revision_impact;
-mod scoped_alias_lineage;
+#[path="source_revision_discourse/topic_scope.rs"] mod topic_scope;
+#[path="source_revision_discourse/revision_lineage.rs"] mod revision_lineage;
+#[path="source_revision_discourse/revision_impact.rs"] mod revision_impact;
+#[path="source_revision_discourse/scoped_alias_lineage.rs"] mod scoped_alias_lineage;
 pub(super) fn advance_impact(s:&mut Interaction,grant:&Value,c:&AtomicBool)->Result<(),String>{revision_impact::advance(s,grant,c)}
 const FIELD:&str="sourceKnowledgeRevisionDiscourse";
 const SCHEMA:&str="asterion.control.source-knowledge-revision-discourse/1";

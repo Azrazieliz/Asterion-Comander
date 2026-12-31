@@ -51,7 +51,7 @@ pub(crate) fn revalidate(s:&Interaction,pending:&Value,choice:&Value,memory:u64,
  expected["openSourceAdmission"]=json!({"completeSourceCoverage":true,"independentStructuralWitness":true,"originalSource":frame["originalSource"],"sourceSemanticRoleSpans":r["sourceRoles"],"reparsedOriginalQuestion":true,"choiceDidNotAssertWorldFact":true,"sourceLexicalEvidence":r["lexicalEvidence"],"externalEffectsAuthorized":false});Ok(Some(expected))
 }
 
-mod answer_invariance;
+#[path="reference_suspension/answer_invariance.rs"] mod answer_invariance;
 pub(crate) use answer_invariance::finish as finish_answer_invariance;
 
 /// Reuse native source roles for an ambiguity the older fixed conversational

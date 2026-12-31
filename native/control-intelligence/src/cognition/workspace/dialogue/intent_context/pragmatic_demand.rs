@@ -3,8 +3,8 @@
 //! earlier action. “When?” is not the previous conversation timestamp, and
 //! “how/can you?” asks for a method/capability receipt rather than permission.
 use super::*;
-mod portfolio;
-mod validation;
+#[path="pragmatic_demand/portfolio.rs"] mod portfolio;
+#[path="pragmatic_demand/validation.rs"] mod validation;
 pub(super) fn group_original_demands(s:&Interaction,rows:&[Value])->Option<Vec<Value>>{portfolio::groups(s,rows)}
 pub(super) fn validate_current(s:&Interaction,delivered:&str,grant:&Value,c:&AtomicBool)->Result<Option<Value>,String>{validation::validate(s,delivered,grant,c)}
 const SCHEMA:&str="asterion.control.source-contextual-pragmatic-demand/1";

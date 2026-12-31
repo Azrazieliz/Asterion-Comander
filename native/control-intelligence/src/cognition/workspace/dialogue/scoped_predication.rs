@@ -3,18 +3,18 @@
 //! native relation is an attributed scoped proposition, never a flattened
 //! assertion that every participant, embedded clause or event occurred.
 use super::*;
-pub(super) mod evaluation;
-mod revision;
-mod revision_alignment;
-mod historical_revision;
-mod revision_choice;
-mod concept_projection;
-pub(super) mod surface;
-mod canonical_surface;
-mod nested_query;
-pub(super) mod nominal_coordination;
-mod operand_semantics;
-pub(super) mod relative_query;
+#[path="scoped_predication/evaluation.rs"] pub(super) mod evaluation;
+#[path="scoped_predication/revision.rs"] mod revision;
+#[path="scoped_predication/revision_alignment.rs"] mod revision_alignment;
+#[path="scoped_predication/historical_revision.rs"] mod historical_revision;
+#[path="scoped_predication/revision_choice.rs"] mod revision_choice;
+#[path="scoped_predication/concept_projection.rs"] mod concept_projection;
+#[path="scoped_predication/surface.rs"] pub(super) mod surface;
+#[path="scoped_predication/canonical_surface.rs"] mod canonical_surface;
+#[path="scoped_predication/nested_query.rs"] mod nested_query;
+#[path="scoped_predication/nominal_coordination.rs"] pub(super) mod nominal_coordination;
+#[path="scoped_predication/operand_semantics.rs"] mod operand_semantics;
+#[path="scoped_predication/relative_query.rs"] pub(super) mod relative_query;
 pub(super) fn native_surface_order_roots(s:&Interaction)->BTreeSet<String>{canonical_surface::roots(s)}
 pub(super) fn surviving_native_surface_orders(s:&Interaction,removed:&BTreeSet<String>)->Value{canonical_surface::surviving(s,removed)}
 const PREDICATE:&str="source_scoped_predication";

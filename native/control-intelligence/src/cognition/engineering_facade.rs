@@ -7,6 +7,7 @@ pub(crate) fn initialize_native_shared_services(){
  use std::sync::Once;
  static INIT:Once=Once::new();
  INIT.call_once(||{
+ control_workspace_core::foundation::install_source_evaluation(crate::foundation::evaluate_chat_source).expect("install single canonical workspace foundation service");
  control_cognitive_execution_core::shared_services::install_services(control_cognitive_execution_core::shared_services::NativeCognitiveServices{
   document_reading:super::workspace::document_open_reading_in_language,
   foreign_document_query:super::workspace::original_foreign_document_query,

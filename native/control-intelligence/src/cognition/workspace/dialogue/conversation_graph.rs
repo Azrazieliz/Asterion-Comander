@@ -5,8 +5,8 @@
 //! survive the transition to the common semantic query/synthesis engines.
 use super::*;
 const FIELD:&str="sourceConversationIntentGraph";
-mod own_process;
-mod own_capability_boundary;
+#[path="conversation_graph/own_process.rs"] mod own_process;
+#[path="conversation_graph/own_capability_boundary.rs"] mod own_capability_boundary;
 pub(super) fn own_capability_boundary(s:&Interaction,grant:&Value,c:&AtomicBool)->Result<(Value,u64),String>{own_capability_boundary::report(s,grant,c)}
 pub(super) fn own_capability_boundary_with_current(s:&Interaction,report:&Value,grant:&Value,c:&AtomicBool)->Result<(Value,u64),String>{own_capability_boundary::report_with_current(s,report,grant,c)}
 pub(super) fn observe_own_process(s:&mut Interaction,outcome:&Value)->Result<Option<Value>,String>{own_process::attach(s,outcome)}

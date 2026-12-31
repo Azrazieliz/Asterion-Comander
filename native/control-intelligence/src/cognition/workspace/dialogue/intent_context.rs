@@ -5,12 +5,12 @@
 use super::*;
 const FIELD:&str="sourceSharedIntentContext";
 const SCHEMA:&str="asterion.control.source-shared-intent-context/1";
-mod context_resume;
-mod pragmatic_demand;
-mod lifecycle;
-mod project_work;
-mod project_revision;
-mod proposition_alignment;
+#[path="intent_context/context_resume.rs"] mod context_resume;
+#[path="intent_context/pragmatic_demand.rs"] mod pragmatic_demand;
+#[path="intent_context/lifecycle.rs"] mod lifecycle;
+#[path="intent_context/project_work.rs"] mod project_work;
+#[path="intent_context/project_revision.rs"] mod project_revision;
+#[path="intent_context/proposition_alignment.rs"] mod proposition_alignment;
 pub(super) fn project_projection(v:Option<&Value>)->Result<Value,String>{project_work::projection(v)}
 pub(super) fn project_first(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<bool,String>{project_work::begin(s,grant,cancel)}
 pub(super) fn resume(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<bool,String>{context_resume::begin(s,grant,cancel)}
@@ -37,7 +37,7 @@ fn entities(conditions:&[Value])->BTreeSet<String>{let mut e=BTreeSet::new();let
   if a.predicate=="source_scoped_predication"{if let Some(roles)=a.arguments.get(1).and_then(|v|v["roles"].as_array()){for r in roles{let operand=&r["operand"];if matches!(operand["mode"].as_str(),Some("named-entity"|"source-resolved-entity"|"source-literal"|"exact-entity")){if let Some(v)=actual(&operand["term"]){e.insert(v);}}}}continue;}
   for(i,v)in a.arguments.iter().enumerate(){if a.predicate=="be"&&i>0||a.predicate=="event_argument"&&i!=2||matches!(a.predicate.as_str(),"event_relation"|"event_grammatical_tense"|"event_source_statement"){continue;}if let Some(v)=actual(v){e.insert(v);}}
  }}e}
-mod source_components;
+#[path="intent_context/source_components.rs"] mod source_components;
 fn original_nominal_mentions(s:&Interaction,row:&Value)->Vec<Value>{let history=source_components::History::new(s);source_components::nominals_indexed(s,row,&history)}
 fn ingest(out:&mut BTreeMap<String,Value>,old:&[Value],kind:&str,source:&str,identity:&str,text:&str,conditions:Vec<Value>,contract:&Value,mut dependencies:BTreeSet<String>,origin:Value)->Result<(),String>{
  if !registered_utterance(source)||identity.is_empty()||text.is_empty(){return Ok(());}dependencies.insert(source.into());

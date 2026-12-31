@@ -4,8 +4,8 @@
 //! candidate sense, but does not silently become learned role equivalence or
 //! cause a foreign assertion to be inserted as a different world fact.
 use super::*;
-mod compositional;
-mod acquired_frame;
+#[path="interlingual_dialogue/compositional.rs"] mod compositional;
+#[path="interlingual_dialogue/acquired_frame.rs"] mod acquired_frame;
 fn name(lang:&str)->&str{match lang{"en"=>"English","fr"=>"French","de"=>"German","ja"=>"Japanese",_=>lang}}
 fn direct_source_evidence(s:&Interaction,atom:&Atom)->bool{s.knowledge.has_live_query_witness(atom,s.time).unwrap_or(false)}
 fn known_predicate(s:&Interaction,predicate:&str,arity:usize)->bool{s.knowledge.live_relation_beliefs(predicate,arity,s.time).next().is_some()}
