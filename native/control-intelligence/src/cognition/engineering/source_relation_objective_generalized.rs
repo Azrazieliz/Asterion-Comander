@@ -39,38 +39,50 @@ fn predicate(w:&[String],fields:&[String],bank:&mut Bank,c:&AtomicBool,b:&mut Bu
  }
  if candidates.len()!=1{return Ok(None);}let ((field,truth),proof)=candidates.into_iter().next().unwrap();b.memory(&proof)?;Ok(Some((field,truth,proof)))
 }
-/// Productive Boolean domain restrictions use the same relation algebra
-/// as quantified relationships. Each source conjunct/disjunct is bound to
-/// a separately attained schema field. Mixed unparenthesized connectives
-/// remain alternatives, not an arbitrary assumed precedence.
-fn predicate_formula(w:&[String],fields:&[String],bank:&mut Bank,c:&AtomicBool,b:&mut Budget)->Result<Option<(Vec<Vec<(String,bool)>>,Value)>,String>{
- let and=w.iter().any(|t|t=="and");let or=w.iter().any(|t|t=="or");
- if and&&or{return Ok(None);}
- let sep=if and{"and"}else if or{"or"}else{""};
- let clauses=if sep.is_empty(){vec![w]}else{w.split(|t|t==sep).collect::<Vec<_>>()};
- let mut parts=Vec::new();let mut proofs=Vec::new();let mut all_bound=true;
- for clause in clauses{
-  if clause.is_empty(){return Ok(None);}
-  let Some((field,truth,proof))=predicate(clause,fields,bank,c,b)?else{return Ok(None);};
-  let bound=proof["actualSourcePredicate"].as_str().unwrap_or("");
-  let covered=clause.iter().all(|t|t==bound||matches!(t.as_str(),"the"|"a"|"an"|"all"|"both"|"either"|"not"|"never"|"non"));
-  all_bound&=covered;
-  if (and||or)&&!covered{return Ok(None);}
-  parts.push((field,truth));proofs.push(proof);
- }
- if or&&w.first().is_some_and(|v|matches!(v.as_str(),"not"|"never"|"non")){return Ok(None);}
- let formula=if or{parts.into_iter().map(|p|vec![p]).collect::<Vec<_>>()}else{vec![parts]};
- let mut formula=formula;for part in &mut formula{part.sort();part.dedup();}formula.sort();formula.dedup();
- Ok(Some((formula,json!({"actualOriginalBooleanPredicateClauses":proofs,"actualOriginalBooleanComposition":if and{"conjunction"}else if or{"disjunction"}else{"single-condition"},"actualCanonicalNativeDisjunctivePredicate":true,"actualAllOriginalDomainModifierTokensBound":all_bound}))))
+/// A finite source-bound Boolean expression is a DAG rather than a
+/// truth-table or a DNF expansion. New nested combinations are compiled
+/// from the same primitives; no pre-enumerated rule shape or exponential
+/// distribution of conjunction over disjunction is required.
+#[derive(Clone)] enum BooleanNode{Field(String,bool),All(Vec<usize>),Any(Vec<usize>),Not(usize)}
+struct BooleanFormula{nodes:Vec<BooleanNode>,root:usize}
+#[derive(Default)]struct BooleanFrame{children:Vec<usize>,operator:Option<String>,leaf:Vec<String>,negated:bool,expect_operand:bool}
+fn boolean_words(s:&str)->Vec<String>{let mut out=vec![];let mut pending=String::new();for c in s.chars(){if c.is_alphanumeric()||c=='_'{pending.extend(c.to_lowercase());}else{if !pending.is_empty(){out.push(std::mem::take(&mut pending));}if matches!(c,'('|')'){out.push(c.to_string());}}}if !pending.is_empty(){out.push(pending);}out}
+fn push_leaf(frame:&mut BooleanFrame,nodes:&mut Vec<BooleanNode>,proofs:&mut Vec<Value>,fields:&[String],bank:&mut Bank,c:&AtomicBool,b:&mut Budget,strict:bool)->Result<bool,String>{
+ if frame.leaf.is_empty(){return Ok(!frame.expect_operand&&!frame.children.is_empty());}if !frame.expect_operand&&!frame.children.is_empty(){return Ok(false);}
+ let Some((field,truth,proof))=predicate(&frame.leaf,fields,bank,c,b)?else{return Ok(false);};let bound=proof["actualSourcePredicate"].as_str().unwrap_or("");
+ let covered=frame.leaf.iter().all(|t|t==bound||matches!(t.as_str(),"the"|"a"|"an"|"all"|"both"|"either"|"not"|"never"|"non"));if strict&&!covered{return Ok(false);}
+ b.spend(1,1)?;frame.children.push(nodes.len());nodes.push(BooleanNode::Field(field,truth));proofs.push(json!({"actualOriginalBooleanLeafTokens":frame.leaf,"actualOriginalFieldBinding":proof,"actualAllOriginalLeafTokensBound":covered}));frame.leaf.clear();frame.expect_operand=false;Ok(true)
 }
-/// A Boolean domain is an identity-level relation defined by its exact
-/// source-bound field predicates. Reuse the canonical relation whether it
-/// constrains the selected population or the target of a quantified edge.
-fn formula_relation(role:&str,kind:&str,formula:&[Vec<(String,bool)>],relations:&BTreeMap<String,Value>,declared:&mut BTreeMap<String,Value>,rules:&mut Vec<Value>,source:usize)->String{
- let field_relation=|field:&str,truth:bool|pred_name(&format!("{role}:{field}"),truth);
- if let [single]=formula{if let [(field,truth)]=single.as_slice(){return field_relation(field,*truth);}}
- let d=format!("source_domain_formula_{}",&hash(&json!([role,formula]).to_string())[..16]);
- if !relations.contains_key(&d)&&!declared.contains_key(&d){declared.insert(d.clone(),port(kind,1,false));for part in formula{rules.push(rule(atom(&d,&["x"]),part.iter().map(|(field,truth)|atom(&field_relation(field,*truth),&["x"])).collect(),vec![],source));}}d
+fn close_boolean_frame(frame:BooleanFrame,nodes:&mut Vec<BooleanNode>,b:&mut Budget)->Result<Option<usize>,String>{
+ if frame.expect_operand||frame.children.is_empty(){return Ok(None);}let mut root=if frame.children.len()==1{frame.children[0]}else{let op=frame.operator.as_deref();let node=match op{Some("and")=>BooleanNode::All(frame.children),Some("or")=>BooleanNode::Any(frame.children),_=>return Ok(None)};b.spend(1,1)?;let id=nodes.len();nodes.push(node);id};if frame.negated{b.spend(1,1)?;let id=nodes.len();nodes.push(BooleanNode::Not(root));root=id;}Ok(Some(root))
+}
+/// Original grouping establishes precedence. Mixed ungrouped conjunction
+/// and disjunction remain an ambiguous source obligation rather than a
+/// guessed conventional precedence for ordinary natural language.
+fn predicate_formula(w:&[String],fields:&[String],bank:&mut Bank,c:&AtomicBool,b:&mut Budget)->Result<Option<(BooleanFormula,Value)>,String>{
+ let strict=w.iter().any(|t|matches!(t.as_str(),"and"|"or"|"("| ")"));let mut frames=vec![BooleanFrame{expect_operand:true,..Default::default()}];let mut nodes=vec![];let mut proofs=vec![];
+ for token in w{if c.load(Ordering::Acquire){return Err("E_CANCELLED: source Boolean domain composition".into());}b.spend(1,1)?;let frame=frames.last_mut().unwrap();match token.as_str(){
+  "("=>{if !frame.expect_operand{return Ok(None);}let negated=if frame.leaf.is_empty(){false}else if frame.leaf.last().is_some_and(|v|v=="not")&&frame.leaf[..frame.leaf.len()-1].iter().all(|v|matches!(v.as_str(),"the"|"all"|"both"|"either")){frame.leaf.clear();true}else if frame.leaf.iter().all(|v|matches!(v.as_str(),"the"|"all"|"both"|"either")){frame.leaf.clear();false}else{return Ok(None);};frames.push(BooleanFrame{negated,expect_operand:true,..Default::default()});},
+  ")"=>{if frames.len()==1{return Ok(None);}if !push_leaf(frames.last_mut().unwrap(),&mut nodes,&mut proofs,fields,bank,c,b,true)?{return Ok(None);}let Some(root)=close_boolean_frame(frames.pop().unwrap(),&mut nodes,b)?else{return Ok(None);};let parent=frames.last_mut().unwrap();if !parent.expect_operand{return Ok(None);}parent.children.push(root);parent.expect_operand=false;},
+  "and"|"or"=>{if !push_leaf(frame,&mut nodes,&mut proofs,fields,bank,c,b,true)?{return Ok(None);}if frame.operator.as_ref().is_some_and(|op|op!=token){return Ok(None);}frame.operator=Some(token.clone());frame.expect_operand=true;},
+  _=>{if !frame.expect_operand{return Ok(None);}frame.leaf.push(token.clone());}
+ }}
+ if frames.len()!=1||!push_leaf(frames.last_mut().unwrap(),&mut nodes,&mut proofs,fields,bank,c,b,strict)?{return Ok(None);}let Some(root)=close_boolean_frame(frames.pop().unwrap(),&mut nodes,b)?else{return Ok(None);};
+ // In the legacy ungrouped phrase, leading negation plus a disjunction
+ // is genuinely ambiguous: only an explicit group qualifies its scope.
+ if w.first().is_some_and(|v|matches!(v.as_str(),"not"|"never"|"non"))&&matches!(nodes.get(root),Some(BooleanNode::Any(_)))&&!w.iter().any(|v|v=="("){return Ok(None);}
+ let shape=nodes.iter().map(|n|match n{BooleanNode::Field(f,t)=>json!({"field":f,"truth":t}),BooleanNode::All(x)=>json!({"all":x}),BooleanNode::Any(x)=>json!({"any":x}),BooleanNode::Not(x)=>json!({"not":x})}).collect::<Vec<_>>();let proof=json!({"actualOriginalBooleanPredicateClauses":proofs,"actualOriginalBooleanExpressionDag":shape,"actualOriginalBooleanRoot":root,"actualOriginalGroupedSourceTokens":w,"actualAllOriginalDomainModifierTokensBound":proofs.iter().all(|p|p["actualAllOriginalLeafTokensBound"]==true),"actualNoDistributiveExpansionRequired":true});b.memory(&proof)?;Ok(Some((BooleanFormula{nodes,root},proof)))
+}
+fn formula_relation(role:&str,kind:&str,formula:&BooleanFormula,relations:&BTreeMap<String,Value>,declared:&mut BTreeMap<String,Value>,rules:&mut Vec<Value>,source:usize)->String{
+ let field_relation=|field:&str,truth:bool|pred_name(&format!("{role}:{field}"),truth);let mut names:Vec<String>=Vec::new();
+ for node in &formula.nodes{let (operator,children)=match node{BooleanNode::Field(field,truth)=>{names.push(field_relation(field,*truth));continue;},BooleanNode::All(ids)=>("all",ids.iter().map(|i|names[*i].clone()).collect::<Vec<_>>()),BooleanNode::Any(ids)=>("any",ids.iter().map(|i|names[*i].clone()).collect::<Vec<_>>()),BooleanNode::Not(id)=>("not",vec![names[*id].clone()])};
+  let mut children=children;children.sort();children.dedup();let d=format!("source_domain_formula_{}",&hash(&json!([role,operator,children]).to_string())[..16]);
+  if !relations.contains_key(&d)&&!declared.contains_key(&d){declared.insert(d.clone(),port(kind,1,false));match operator{
+   "all"=>rules.push(rule(atom(&d,&["x"]),children.iter().map(|child|atom(child,&["x"])).collect(),vec![],source)),
+   "any"=>for child in &children{rules.push(rule(atom(&d,&["x"]),vec![atom(child,&["x"])],vec![],source));},
+   _=>{let identity=format!("source_identity_{}",&hash(role)[..16]);rules.push(rule(atom(&d,&["x"]),vec![atom(&identity,&["x"])],vec![atom(&children[0],&["x"])],source));}
+  }}names.push(d);
+ }names[formula.root].clone()
 }
 #[derive(Clone,Copy,PartialEq,Eq)]enum RelationQuantifier{All,Some,None,NotAll}
 impl RelationQuantifier{fn name(self)->&'static str{match self{Self::All=>"all",Self::Some=>"some",Self::None=>"none",Self::NotAll=>"not-all"}}}
@@ -214,7 +226,7 @@ pub(super) fn acquire(q:&Value,host:&HostPlan,objective:&str,root:&str,model:&Mo
   }
  }
  if declared.len()!=output_names.len()||pending.is_empty(){return Ok(None);}
- while !pending.is_empty(){let mut next=vec![];let mut progress=false;for (name,a,z,text) in pending{let w=words(&text);let Some(copula)=w.iter().position(|v|matches!(v.as_str(),"is"|"are"))else{next.push((name,a,z,text));continue;};let stop=w.iter().skip(copula+1).position(|v|matches!(v.as_str(),"whose"|"that")).map(|i|copula+1+i).unwrap_or(w.len());let domain_words=&w[copula+1..stop];let selected=domains.values().filter(|e|contains_role(domain_words,&e.role)||contains_role(domain_words,&e.element)).collect::<Vec<_>>();let entity=match selected.as_slice(){[one]=>*one,[] if domains.len()==1=>domains.values().next().unwrap(),_=>{next.push((name,a,z,text));continue;}};let ports=&ports_by_domain[&entity.role];let kind=entity.kind.as_str();let near_identity=domain_words.iter().position(|v|singular(v)==singular(&entity.role)||singular(v)==singular(&entity.element)).filter(|i|*i>0).map(|i|&domain_words[..i]);let Some((formula,grounding))=predicate_formula(near_identity.unwrap_or(domain_words),&entity.booleans,&mut bank,c,b)?else{next.push((name,a,z,text));continue;};let mut additions=vec![];let mut new_relations=BTreeMap::new();
+ while !pending.is_empty(){let mut next=vec![];let mut progress=false;for (name,a,z,text) in pending{let w=boolean_words(&text);let Some(copula)=w.iter().position(|v|matches!(v.as_str(),"is"|"are"))else{next.push((name,a,z,text));continue;};let stop=w.iter().skip(copula+1).position(|v|matches!(v.as_str(),"whose"|"that")).map(|i|copula+1+i).unwrap_or(w.len());let domain_words=&w[copula+1..stop];let selected=domains.values().filter(|e|contains_role(domain_words,&e.role)||contains_role(domain_words,&e.element)).collect::<Vec<_>>();let entity=match selected.as_slice(){[one]=>*one,[] if domains.len()==1=>domains.values().next().unwrap(),_=>{next.push((name,a,z,text));continue;}};let ports=&ports_by_domain[&entity.role];let kind=entity.kind.as_str();let near_identity=domain_words.iter().position(|v|singular(v)==singular(&entity.role)||singular(v)==singular(&entity.element)).filter(|i|*i>0).map(|i|&domain_words[..i]);let Some((formula,grounding))=predicate_formula(near_identity.unwrap_or(domain_words),&entity.booleans,&mut bank,c,b)?else{next.push((name,a,z,text));continue;};let mut additions=vec![];let mut new_relations=BTreeMap::new();
  let domain=formula_relation(&entity.role,kind,&formula,&relations,&mut new_relations,&mut additions,a);let referenced=reference_for(&w,ports);
  if let Some(i)=w.iter().position(|v|v=="whose") {let rest=&w[i+1..];let Some(source)=reference_for(rest,ports)else{next.push((name,a,z,text));continue;};let Some((quantifier,quantifier_proof))=relation_quantifier(rest)else{next.push((name,a,z,text));continue;};let target_entity=&domains[&source.target];
     let named=output_names.iter().enumerate().filter(|(_,out)|rest.iter().any(|token|token==*out)).collect::<Vec<_>>();
@@ -327,8 +339,8 @@ pub(super) fn requires_generalized(host:&HostPlan,model:&Model)->bool{
  let spans=super::super::repository_probe_objective::clause_spans(&host.core);
  let names=spans.iter().filter_map(|(a,z)|{let original=host.core[*a..*z].trim().to_lowercase();let first=words(&original).first()?.clone();if !matches!(first.as_str(),"return"|"output"|"produce"|"emit"){return None;}original.split_once(" containing ").or_else(||original.split_once(" with ")).map(|(_,tail)|words(tail))}).flatten().filter(|v|v!="and").collect::<BTreeSet<_>>();
  if spans.iter().any(|(a,z)|{
-  let w=words(&host.core[*a..*z]);if !w.first().is_some_and(|v|names.contains(v)){return false;}if aggregate_operator(&w).is_some(){return true;}
-  if let Some(i)=while_copula(&w){let description=&w[i+1..];if description.iter().any(|x|matches!(x.as_str(),"and"|"or"))||description.windows(2).any(|p|matches!(p[0].as_str(),"member"|"members")&&p[1]=="of"){return true;}}
+  let w=boolean_words(&host.core[*a..*z]);if !w.first().is_some_and(|v|names.contains(v)){return false;}if aggregate_operator(&w).is_some(){return true;}
+  if let Some(i)=while_copula(&w){let description=&w[i+1..];if description.iter().any(|x|matches!(x.as_str(),"and"|"or"|"("| ")"))||description.windows(2).any(|p|matches!(p[0].as_str(),"member"|"members")&&p[1]=="of"){return true;}}
   false
  }){return true;}
  let rows=model.proof["actualOriginalCollectionStructureHypotheses"].as_array().map(Vec::as_slice).unwrap_or(&[]);

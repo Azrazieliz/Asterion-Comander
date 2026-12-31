@@ -137,7 +137,7 @@ pub(crate) fn enrich_original_request_scope(structure:&StructureModel,graph:&Val
     // Dependency coordinates remain compatible with historical source
     // proofs; ordinary understanding must reopen any older cached meaning
     // that predates acquired pragmatic operators and participant control.
-    contract["actualSourcePragmaticCompositionProfile"]=json!("native-source-pragmatic-composition/3");
+    contract["actualSourcePragmaticCompositionProfile"]=json!("native-source-pragmatic-composition/4");
     contract["actualPragmaticDemandAcquisitionGrantBytes"]=json!(memory/2);
     contract["actualNativeSentenceBoundaryModelRevision"]=graph["boundaryModelRevision"].clone();
     contract["actualOriginalRequestSentenceSegments"]=if graph["sentenceSegments"].is_array(){graph["sentenceSegments"].clone()}else{json!([{"segment":0,"kind":"sentence-hypothesis","byteSpan":[0,original.len()],"root":graph["root"],"questionPunctuation":graph["questionPunctuation"]}])};
@@ -165,6 +165,22 @@ pub(crate) fn enrich_original_request_scope(structure:&StructureModel,graph:&Val
         Err(error)=>{contract["actualPragmaticDemandAcquisitionDeferred"]=json!({"actualOriginalScopePreserved":true,"diagnostic":error,"meaningEstablished":false});},
        }
     }
+    // Independently acquired scope alternatives remain attached to the
+    // same original contract. A recovered dependency never overwrites the
+    // canonical primary syntax or discharges another request obligation.
+    let mut projected=Vec::new();
+    if let Some(g)=recover_marked_subordinate_projection(structure,original,graph)?{projected.push(g);}
+    let mut alternatives=Vec::new();let mut retained=(serde_json::to_vec(contract).map_err(|e|e.to_string())?.len()as u64).saturating_mul(8);
+    for candidate in projected{cancelled(c)?;
+      let local=memory.saturating_sub(retained)/2;if local==0{contract["actualProjectedPragmaticScopeDeferred"]=json!(true);break;}
+      match crate::conceptual_roles::interpret_structural_scope(structure,&candidate,original,0,local,c){
+       Ok(scope) if scope["originalSourceSha256"]==contract["originalSha256"]&&scope["sourceStructureRevision"]==structure.revision&&scope["originalSourceOffset"]==0&&scope["externalEffectsAuthorized"]==false=>{
+        let proof=json!({"actualProjectedOriginalScopeGraph":scope,"actualOriginalStructureProjectionEvidence":candidate.get("actualMarkedSubordinateScopeProjectionEvidence").or_else(||candidate.get("actualOriginalFocusedRelativePredicateProjection")),"actualPrimaryScopeUnchanged":true});
+        let bytes=(serde_json::to_vec(&proof).map_err(|e|e.to_string())?.len()as u64).saturating_mul(8);if retained.saturating_add(bytes)>memory/2{contract["actualProjectedPragmaticScopeDeferred"]=json!(true);break;}retained+=bytes;alternatives.push(proof);
+       },Ok(_)=>return Err("E_INTEGRITY: projected original semantic scope identity".into()),Err(e)if e.starts_with("E_CANCELLED")||e.starts_with("E_INTEGRITY")=>return Err(e),Err(_)=>contract["actualProjectedPragmaticScopeDeferred"]=json!(true)
+      }
+    }
+    if !alternatives.is_empty(){contract["actualAlternativeOriginalStructuralScopeGraphs"]=json!(alternatives);}
     crate::conceptual_roles::bind_pragmatic_demands_to_request_force(contract)?;
     Ok(())
 }
@@ -530,9 +546,10 @@ pub fn recover_marked_subordinate_projection(model:&StructureModel,original:&str
  let roots=nodes.iter().filter(|n|n["head"]==0&&n["partOfSpeech"]=="VERB").collect::<Vec<_>>();let [matrix]=roots.as_slice()else{return Ok(None);};let mid=matrix["id"].as_u64().unwrap_or(0);
  let finite=|n:&Value|matches!(n["partOfSpeech"].as_str(),Some("VERB"|"AUX"))&&n["tag"].as_str().is_some_and(|t|t.contains("VerbForm=Fin")||t.contains("Mood=Ind"));
  let mut recovered=Vec::new();
- for sub in nodes.iter().filter(|n|n["partOfSpeech"]=="VERB"&&n["relation"]=="acl"&&n["head"]!=mid){
+ for sub in nodes.iter().filter(|n|n["partOfSpeech"]=="VERB"&&matches!(n["relation"].as_str(),Some("acl"|"acl:relcl"))&&n["head"]!=mid){
   let Some(sid)=sub["id"].as_u64()else{continue;};let Some(nominal)=nodes.iter().find(|n|n["id"]==sub["head"]&&n["head"]==mid&&matches!(n["partOfSpeech"].as_str(),Some("NOUN"|"PROPN"|"PRON"))&&matches!(n["relation"].as_str(),Some("nsubj"|"obj"|"iobj"|"obl")))else{continue;};
   let subjects=nodes.iter().filter(|n|n["head"]==sid&&n["relation"]=="nsubj").collect::<Vec<_>>();let [subject]=subjects.as_slice()else{continue;};
+  if sub["relation"]=="acl:relcl"&&nodes.iter().any(|n|n["head"]==sid&&n["tag"].as_str().is_some_and(|t|t.contains("PronType=Rel"))){continue;}
   if !finite(sub)&&!nodes.iter().any(|n|n["head"]==sid&&n["relation"]=="aux"&&finite(n)){continue;}
   let Some(ns)=span(nominal)else{continue;};let Some(ss)=span(subject)else{continue;};let Some(vs)=span(sub)else{continue;};
   if ns[1]>=ss[0]||ss[1]>vs[0]{continue;}

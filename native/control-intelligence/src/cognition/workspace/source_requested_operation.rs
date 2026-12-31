@@ -53,7 +53,7 @@ pub(super) fn language_for_structure(s:&mut Interaction,grant:&Value)->Result<St
  let language=evidence["bestCandidate"].as_str().filter(|v|matches!(*v,"fr"|"de"|"ja")&&evidence["relativeSourceEvidenceQualified"]==true&&evidence["sourceEvidenceQualified"]==true&&!matches!(evidence["sourceCalibrationLengthClass"].as_str(),Some("short"|"very-short"))).unwrap_or("en").to_owned();
  if !s.discourse.is_object(){s.discourse=json!({});}s.discourse[LANGUAGE]=json!({"actualOriginalRequestSha256":sha,"actualOriginalRequestSource":s.source,"actualCandidateSourceLanguage":language,"actualNativeSourceLanguageEvidence":evidence,"actualLanguageEvidenceAcquisitionDeferred":deferred,"actualLanguageEvidenceMemoryGrant":memory/4,"actualOwnerLanguageChoiceInferred":false});Ok(language)
 }
-const PRAGMATIC_PROFILE:&str="native-source-pragmatic-composition/3";
+const PRAGMATIC_PROFILE:&str="native-source-pragmatic-composition/4";
 fn current_pragmatic_profile(contract:&Value)->bool{
  contract["actualSourceDiscourseSegmentationProfile"]=="native-original-sentence-local-contract/3"&&
  contract["actualSourcePragmaticCompositionProfile"]==PRAGMATIC_PROFILE&&
@@ -128,10 +128,10 @@ pub(super) fn retain_document_request_contract(s:&mut Interaction,plan:&Value){
 pub(super) fn semantic_scope_for_graph(s:&Interaction,model:&control_language_structure::StructureModel,graph:&Value,offset:u64,memory:u64,acquire_if_missing:bool,c:&AtomicBool)->Result<Value,String>{
  let linguistic=linguistic_source_text(&s.text);let scoped=if graph["originalSha256"]==pin(linguistic){linguistic}else{&s.text};
  let mut local=control_language_structure::conceptual_roles::structural_scope(model,graph,scoped,offset)?;
- let acquired=cached_current_contract(s).map(|contract|&contract["originalStructuralScopeGraph"]).filter(|scope|
+ let acquired=cached_current_contract(s).into_iter().flat_map(|contract|std::iter::once(&contract["originalStructuralScopeGraph"]).chain(contract["actualAlternativeOriginalStructuralScopeGraphs"].as_array().into_iter().flatten().map(|row|&row["actualProjectedOriginalScopeGraph"]))).filter(|scope|
      scope["schema"]=="asterion.control.original-scoped-role-graph/1"&&scope["sourceStructureRevision"]==model.revision&&
      scope["originalSourceSha256"]==local["originalSourceSha256"]&&scope["originalSourceOffset"].as_u64()==Some(offset)&&
-     scope["actualScopedPragmaticDemandGraph"]["actualOriginalSourceSha256"]==scope["originalSourceSha256"]&&scope["externalEffectsAuthorized"]==false);
+     scope["actualScopedPragmaticDemandGraph"]["actualOriginalSourceSha256"]==scope["originalSourceSha256"]&&scope["externalEffectsAuthorized"]==false).min_by_key(|scope|if scope["originalSourceTokens"]==local["originalSourceTokens"]{0}else{1});
  if let Some(acquired)=acquired{
    if acquired["originalSourceTokens"]==local["originalSourceTokens"]{return Ok(acquired.clone());}
    let mut original=BTreeMap::<u64,Vec<&Value>>::new();
@@ -151,12 +151,13 @@ pub(super) fn semantic_scope_for_graph(s:&Interaction,model:&control_language_st
    };
    for edge in local["scopeEdges"].as_array_mut().into_iter().flatten(){for row in edge["originalOperatorMarkers"].as_array_mut().into_iter().flatten(){rebind(row);}}
    for clause in local["clauses"].as_array_mut().into_iter().flatten(){for row in clause["originalClauseMarkers"].as_array_mut().into_iter().flatten(){rebind(row);}}
-   return Ok(local);
+   let missing=local["scopeEdges"].as_array().into_iter().flatten().flat_map(|edge|edge["originalOperatorMarkers"].as_array().into_iter().flatten()).any(|row|!row["actualCompositionalSourceOperatorReading"].is_object());
+   if !acquire_if_missing||!missing{return Ok(local);}
  }
  // Only direct evidence-bearing clauses can justify extra lexical
  // computation; unqualified alternatives stay source hypotheses.
  if acquire_if_missing&&local["scopeEdges"].as_array().is_some_and(|edges|edges.iter().any(|edge|edge["originalOperatorMarkers"].as_array().is_some_and(|m|!m.is_empty()))){
-   match control_language_structure::conceptual_roles::interpret_structural_scope(model,graph,&s.text,offset,memory,c){
+   match control_language_structure::conceptual_roles::interpret_structural_scope(model,graph,scoped,offset,memory,c){
       Ok(scope) if scope["originalSourceSha256"]==local["originalSourceSha256"]&&scope["sourceStructureRevision"]==model.revision&&scope["originalSourceOffset"].as_u64()==Some(offset)=>return Ok(scope),
       Ok(_)=>return Err("E_INTEGRITY: native connective scope changed original source".into()),
       Err(error) if error.starts_with("E_CANCELLED")||error.starts_with("E_INTEGRITY")=>return Err(error),
