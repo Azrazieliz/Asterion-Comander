@@ -257,7 +257,7 @@ fn foreign_advance(s:&mut Interaction,language:&str,grant:&Value,cancel:&AtomicB
     }else{control_language_structure::analyze(model,&linguistic,working/2,cancel)?};
     let mut contract=control_language_structure::objective::source_contract_from_graph(model,&linguistic,&graph,&Value::Null)?;
     super::source_requested_operation::bind_structured_source_contract(&s.text,&mut contract)?;
-    contract["actualOriginalRequestSentenceSegments"]=if graph["sentenceSegments"].is_array(){graph["sentenceSegments"].clone()}else{json!([{"segment":0,"kind":"sentence-hypothesis","byteSpan":[0,s.text.len()],"root":graph["root"],"questionPunctuation":graph["questionPunctuation"]}])};
+    contract["actualOriginalRequestSentenceSegments"]=if graph["sentenceSegments"].is_array(){graph["sentenceSegments"].clone()}else{json!([{"segment":0,"kind":"sentence-hypothesis","byteSpan":[0,linguistic.len()],"root":graph["root"],"questionPunctuation":graph["questionPunctuation"]}])};
     super::objective_executive::reconcile_analyzed_contract(s,&contract)?;
     let mut hypotheses=if valid{saved["hypotheses"].as_array().cloned().unwrap_or_default()}else{vec![]};
     let start=if valid{saved["nextDescriptor"].as_u64().and_then(|v|usize::try_from(v).ok()).filter(|v|*v<=descriptors.len()).unwrap_or(0)}else{0};
@@ -309,10 +309,10 @@ fn foreign_advance(s:&mut Interaction,language:&str,grant:&Value,cancel:&AtomicB
         "actualCompleteCurrentCapabilityDescriptorSearch":next==descriptors.len(),"actualDeferredCapabilitySearch":deferred,
         "actualCrossLanguageConceptOverlapNotIntentProof":true,"meaningEstablished":false,"candidateSelectionRequired":true,"externalEffectsAuthorized":false});
     let structured=super::source_requested_operation::structured_literal_receipt(&s.text);
-    if let Some(receipt)=&structured{result["actualOriginalStructuredLiteralSource"]=receipt.clone();result["actualFullLinguisticScopeNotClaimedByPrefix"]=json!(true);}
+    if let Some(receipt)=&structured{result["actualOriginalLinguisticPrefixSha256"]=receipt["actualOriginalNaturalLanguageSha256"].clone();result["actualOriginalStructuredLiteralSource"]=receipt.clone();result["actualFullLinguisticScopeNotClaimedByPrefix"]=json!(true);}
     if old["acquiredCompoundReceipt"].is_object(){result["priorAcquiredCompoundEvidence"]=old["acquiredCompoundReceipt"].clone();}
     s.objective_analysis=result.clone();experience(s,"language.general-objective-analysis",1,None,Value::Null);
-    if structured.is_some()&&old["acquiredCompoundReceipt"].is_object()&&project_competence_dialogue::skills(s).as_object().is_some_and(|m|!m.is_empty()){
+    if structured.is_some()&&project_competence_dialogue::skills(s).as_object().is_some_and(|m|!m.is_empty()){
         if autonomous_goal_dialogue::consider(s,&result,grant,cancel)?{return Ok(());}
     }
     // Exact cross-language candidate identity is never treated as authority.

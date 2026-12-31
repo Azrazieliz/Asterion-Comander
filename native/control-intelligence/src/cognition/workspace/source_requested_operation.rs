@@ -126,7 +126,8 @@ pub(super) fn retain_document_request_contract(s:&mut Interaction,plan:&Value){
 /// grammar hypotheses may inherit only an identical original marker and
 /// its complete local modifier witnesses, never the older clause binding.
 pub(super) fn semantic_scope_for_graph(s:&Interaction,model:&control_language_structure::StructureModel,graph:&Value,offset:u64,memory:u64,acquire_if_missing:bool,c:&AtomicBool)->Result<Value,String>{
- let mut local=control_language_structure::conceptual_roles::structural_scope(model,graph,&s.text,offset)?;
+ let linguistic=linguistic_source_text(&s.text);let scoped=if graph["originalSha256"]==pin(linguistic){linguistic}else{&s.text};
+ let mut local=control_language_structure::conceptual_roles::structural_scope(model,graph,scoped,offset)?;
  let acquired=cached_current_contract(s).map(|contract|&contract["originalStructuralScopeGraph"]).filter(|scope|
      scope["schema"]=="asterion.control.original-scoped-role-graph/1"&&scope["sourceStructureRevision"]==model.revision&&
      scope["originalSourceSha256"]==local["originalSourceSha256"]&&scope["originalSourceOffset"].as_u64()==Some(offset)&&

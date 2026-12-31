@@ -30,11 +30,13 @@ fn shape_kind(s:&Value)->Option<&str>{s["kind"].as_str().or_else(||s["type"].as_
 // an unknown type. No concrete destination outcome is assumed here.
 fn accepts(v:&Value,s:&Value,depth:u8)->bool{depth<=120&&native_skill::validate_observed_value(v,s,"live-goal-source-role").is_ok()}
 fn compatible(source:&Value,target:&Value,depth:u8)->bool{depth<=120&&native_skill::compatible(source,target)}
+fn explicit_container_candidate(cap:&Capability,port:&Port,value:&Value)->bool{cap.explicit_container_ports.contains(&port.path)&&!accepts(value,&port.shape,0)&&native_skill::validate_value(value,&port.shape,"explicit-original-variable-container").is_ok()}
+fn accepts_explicit(cap:&Capability,port:&Port,value:&Value)->bool{accepts(value,&port.shape,0)||explicit_container_candidate(cap,port,value)}
 
 #[derive(Clone,Debug)]
 pub struct Port{pub path:String,pub shape:Value}
 #[derive(Clone,Debug)]
-pub struct Capability{pub id:String,pub digest:String,pub title:String,pub purpose:String,pub inputs:Vec<Port>,pub input_records:Vec<Port>,pub outputs:Vec<Port>}
+pub struct Capability{pub id:String,pub digest:String,pub title:String,pub purpose:String,pub inputs:Vec<Port>,pub input_records:Vec<Port>,pub outputs:Vec<Port>,pub explicit_container_ports:BTreeSet<String>,pub joint_output_ports:BTreeMap<String,(Value,Vec<String>)>}
 fn ports(shape:&Value,path:&str,out:&mut Vec<Port>,depth:u8,inputs:bool)->R<()>{
     if depth>120{return Err("E_RESOURCE: typed capability port shape".into());}
     if shape["kind"]=="supplied-by-upstream"||inputs&&shape["optional"]==true{return Ok(());}
@@ -70,8 +72,18 @@ pub fn capability(id:&str,capsule:&Value)->R<Capability>{
     ports(&body["externalInputShape"],"",&mut inputs,0,true)?;
     ports(&body["outputShape"],"",&mut outputs,0,false)?;
     record_ports(&body["externalInputShape"],"",&mut input_records,0,true)?;record_ports(&body["outputShape"],"",&mut outputs,0,false)?;
+    let mut explicit_container_ports=BTreeSet::new();let mut joint_output_ports=BTreeMap::new();
+    // Derive the whole joint record and direct variable containers from
+    // the already authenticated capsule, never from a guessed input alias.
+    if body["links"].as_array().is_some_and(Vec::is_empty)&&body["externalEffectsAuthorized"]==false&&body["ambientCapabilitiesAllowed"]==false{
+      if let Some([stage])=body["stages"].as_array().map(Vec::as_slice){
+        let root=format!("/{}",esc(st(stage,"id")?));
+        for path in stage["sourceInputPaths"].as_array().into_iter().flatten().filter_map(Value::as_str){let full=format!("{root}{path}");if inputs.iter().chain(&input_records).any(|p|p.path==full&&matches!(p.shape["kind"].as_str(),Some("array"|"record"))){explicit_container_ports.insert(full);}}
+        if let Some(shape)=body["outputShape"]["fields"].get(st(stage,"id")?){if let Some(fields)=shape["fields"].as_object().filter(|f|f.len()>1){let names=fields.keys().cloned().collect::<Vec<_>>();joint_output_ports.insert(root.clone(),(shape.clone(),names));}}
+      }
+    }
     let purpose=body["originalObjective"].as_str().or_else(||body["objective"].as_str()).map(str::to_owned).unwrap_or_else(||body["stages"].as_array().into_iter().flatten().filter_map(|s|s["sourceObjective"].as_str()).collect::<Vec<_>>().join("; "));
-    Ok(Capability{id:id.into(),digest:digest.into(),title:body["name"].as_str().unwrap_or(id).to_owned(),purpose,inputs,input_records,outputs})
+    Ok(Capability{id:id.into(),digest:digest.into(),title:body["name"].as_str().unwrap_or(id).to_owned(),purpose,inputs,input_records,outputs,explicit_container_ports,joint_output_ports})
 }
 #[derive(Clone)]
 struct Evidence{source:String,kind:String,scope:String,sha:String,upstream:BTreeSet<String>,path:String,root_array_role:Option<String>,explicit_root_selection:bool,acoustic_lineage:Option<Value>,value:Value}
@@ -154,7 +166,7 @@ fn reopen_plan(mut p:Plan,caps:&[Capability],ev:&[Evidence],inputs:&Value)->R<Pl
   let Some(expected)=n["actualOriginalInputPin"].as_str().map(str::to_owned).or_else(||n.get("inputs").map(|v|sha(&v.to_string())))else{return Err("E_INTEGRITY: renewable search exact input pin missing".into());};let mut actual=json!({});
   for b in p.bindings.iter().filter(|b|b["node"]==id){let path=b["inputPath"].as_str().ok_or("E_INTEGRITY: renewable search role path")?;let port=cap.inputs.iter().chain(&cap.input_records).find(|r|r.path==path).ok_or("E_SCOPE: renewable search role no longer present")?;
    let value=match b["kind"].as_str(){Some("exact-observed-source-field")=>{let source=&b["source"];let matches=ev.iter().filter(|e|ev_ref(e)==*source).collect::<Vec<_>>();let [e]=matches.as_slice()else{return Err("E_SCOPE: renewable search selected original source unavailable or ambiguous".into());};if let Some(k)=b["corroboratingExplicitInput"].as_str(){if inputs.get(k)!=Some(&e.value){return Err("E_SCOPE: original owner literal no longer corroborates input".into());}}e.value.clone()},Some("explicit-owner-input")=>{let k=b["inputKey"].as_str().ok_or("E_SCOPE: renewable search original owner input key")?;let v=inputs.get(k).ok_or("E_SCOPE: renewable search original owner input missing")?;if b["valueSha256"]!=sha(&v.to_string()){return Err("E_SCOPE: renewable search owner input changed".into());}v.clone()},_=>return Err("E_INTEGRITY: renewable search original binding kind".into())};
-   if !accepts(&value,&port.shape,0){return Err("E_TYPE: renewable search input no longer conforms".into());}set_path(&mut actual,path,value)?;
+   if b["kind"]=="explicit-owner-input"{if !accepts_explicit(cap,port,&value)||(b["actualExplicitUnobservedContainerOperandCandidate"]==true)!=explicit_container_candidate(cap,port,&value){return Err("E_TYPE: renewable exact owner container input changed".into());}}else if !accepts(&value,&port.shape,0){return Err("E_TYPE: renewable search input no longer conforms".into());}set_path(&mut actual,path,value)?;
   }
   if expected!=sha(&actual.to_string()){return Err("E_INTEGRITY: renewable search input reconstruction differs".into());}if let Some(o)=n.as_object_mut(){o.remove("actualOriginalInputPin");o.insert("inputs".into(),actual);}
  }
@@ -385,7 +397,7 @@ impl<'a> Search<'a>{
             let supplied:Vec<_>=self.inputs.as_object().into_iter().flatten().filter(|(k,_)|
                 *k==&port.path||canon(k)==canon(&leaf(&port.path))).map(|(k,v)|(k.clone(),v.clone())).collect();
             let (observed,source_scope_witness)=self.contextual_observed(port);
-            let bad=supplied.iter().any(|(_,v)|!accepts(v,&port.shape,0));
+            let bad=supplied.iter().any(|(_,v)|!accepts_explicit(&cap,port,v));
             let conflict=supplied.len()>1||observed.len()>1||(!supplied.is_empty()&&!observed.is_empty()&&supplied[0].1!=observed[0].value);
             let mut candidates=Vec::new();
             if !bad&&!conflict&&supplied.is_empty()&&observed.is_empty(){for(j,producer)in self.caps.iter().enumerate(){if active.contains(&j){continue;}
@@ -413,7 +425,7 @@ impl<'a> Search<'a>{
                 if let Some((key,value))=supplied.first(){
                     if let Some(scope)=&source_scope_witness{plan.missing.push(self.missing(ix,port,"explicit typed value is not evidence of the original specifically named source; acquire or independently revise that requirement",vec![scope.clone()]));next_states.push((plan,inputs));continue;}
                     set_path(&mut inputs,&port.path,(*value).clone())?;
-                    plan.bindings.push(json!({"node":self.node_id(ix),"inputPath":port.path,"kind":"explicit-owner-input","inputKey":key,"valueSha256":sha(&value.to_string())}));next_states.push((plan,inputs));continue;
+                    plan.bindings.push(json!({"node":self.node_id(ix),"inputPath":port.path,"kind":"explicit-owner-input","inputKey":key,"valueSha256":sha(&value.to_string()),"actualExplicitUnobservedContainerOperandCandidate":explicit_container_candidate(&cap,port,value),"actualIndependentNativeInterfaceExpansionEstablished":false}));next_states.push((plan,inputs));continue;
                 }
                 let mut options=Vec::new();
                 for(j,output)in &candidates{
@@ -441,11 +453,17 @@ impl<'a> Search<'a>{
     }
 }
 fn target_scores(objective:&str,caps:&[Capability],analysis:&Value)->Vec<(usize,usize,Port,Value)>{
-    let goal=terms(objective.split(" with {").next().unwrap_or(objective));let mut out=Vec::new();
+    let goal=terms(original_structured_literal_tail(objective).and_then(|(at,_)|objective.get(..at)).unwrap_or(objective));let mut out=Vec::new();
     for(i,cap)in caps.iter().enumerate(){
         let intent=terms(&format!("{} {}",cap.title,cap.purpose));
         let semantic=analysis["hypotheses"].as_array().into_iter().flatten().find(|h|h["capability"]==cap.id&&h["readyForReview"]==true&&h["executionAuthorized"]==false);
         let meaning_score=semantic.and_then(|h|h["clauseEvidence"].as_array()).into_iter().flatten().filter_map(|w|w["matchScore"].as_f64()).filter(|x|x.is_finite()&&*x>0.0).fold(0.0,f64::max);
+        for (path,(shape,fields)) in &cap.joint_output_ports{
+            let requested=fields.iter().map(|name|terms(name)).collect::<Vec<_>>();
+            if requested.iter().all(|role|!role.is_empty()&&role.is_subset(&goal)){
+                let all=requested.into_iter().flatten().collect::<BTreeSet<_>>();let support=overlap(&goal,&intent);let score=all.len().saturating_mul(12).saturating_add(32+support.min(8)*2)+(meaning_score.min(1.0)*8.0)as usize;
+                out.push((score,i,Port{path:path.clone(),shape:shape.clone()},json!({"capabilityId":cap.id,"outputPath":path,"matchedOutputTerms":all,"matchedIntentTerms":goal.intersection(&intent).collect::<Vec<_>>(),"literalOutputRoleEstablished":true,"actualOriginalJointRequestedOutputRoles":fields,"actualSingleNativeExecutionProducesAllOriginalRequestedRoles":true,"sharedLanguageCapabilityWitness":semantic.map(|h|&h["clauseEvidence"]),"semanticEquivalenceEstablished":false})));}
+        }
         for port in &cap.outputs{
             let output=terms(&leaf(&port.path));if output.is_empty(){continue;}
             let direct=overlap(&goal,&output);let support=overlap(&goal,&intent);
@@ -467,7 +485,7 @@ fn target_scores(objective:&str,caps:&[Capability],analysis:&Value)->Vec<(usize,
 /// role vocabulary. This proposes a current target, not a standalone
 /// synonym or any right to execute an unreviewed inferred interpretation.
 fn target_scores_with_roles(objective:&str,caps:&[Capability],analysis:&Value,adapters:&BTreeMap<usize,Vec<acquired_role_transfer::Adapter>>)->Vec<(usize,usize,Port,Value)>{
- let mut out=target_scores(objective,caps,analysis);let goal=terms(objective.split(" with {").next().unwrap_or(objective));
+ let mut out=target_scores(objective,caps,analysis);let goal=terms(original_structured_literal_tail(objective).and_then(|(at,_)|objective.get(..at)).unwrap_or(objective));
  for(i,cap)in caps.iter().enumerate(){let intent=terms(&format!("{} {}",cap.title,cap.purpose));
     let semantic=analysis["hypotheses"].as_array().into_iter().flatten().find(|h|h["capability"]==cap.id&&h["readyForReview"]==true&&h["executionAuthorized"]==false);
     for port in &cap.outputs{
@@ -524,6 +542,15 @@ fn independent_goal_scopes(objective:&str,analysis:&Value,caps:&[Capability],ada
  }};
  let original=requested.iter().filter(|r|primary(r)&&r["negativeDirectiveSignal"]!=true).collect::<Vec<_>>();
  if original.len()<2{return None;}
+ // A multi-field result produced by one native stage is one coherent
+ // solution of several source demands, not separate invocations. Only
+ // coalesce when every independently requested clause has its own
+ // source capability predicate or exact requested result-role witness.
+ // The ordinary source audit still checks all original modifiers.
+ let joint=target_scores_with_roles(objective,caps,analysis,adapters).into_iter().filter(|r|r.3["actualOriginalJointRequestedOutputRoles"].is_array()).collect::<Vec<_>>();
+ if let [(_,ix,_,w)]=joint.as_slice(){let output=w["matchedOutputTerms"].as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_owned).collect::<BTreeSet<_>>();let intent=w["matchedIntentTerms"].as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_owned).collect::<BTreeSet<_>>();let semantic=w["sharedLanguageCapabilityWitness"].as_array().into_iter().flatten().filter_map(|v|v["clause"].as_u64()).collect::<BTreeSet<_>>();let inputs=caps[*ix].inputs.iter().flat_map(|port|terms(&leaf(&port.path))).collect::<BTreeSet<_>>();
+    if original.iter().all(|r|{let predicate=terms(r["originalPredicate"].as_str().unwrap_or(""));r["clauseId"].as_u64().is_some_and(|id|semantic.contains(&id))||!predicate.is_disjoint(&output)||(!predicate.is_empty()&&predicate.is_subset(&intent)&&r["originalArgumentRoles"].as_array().into_iter().flatten().any(|arg|!terms(arg["originalText"].as_str().unwrap_or("")).is_disjoint(&inputs)))} ){return None;}
+ }
  let mut scopes=vec![];let mut targets=vec![];
  for row in original{
     let id=sha(&json!([objective,row["clauseId"],row["sentence"],row["predicateSpan"]]).to_string());
@@ -532,7 +559,7 @@ fn independent_goal_scopes(objective:&str,analysis:&Value,caps:&[Capability],ada
     let exact=spans.iter().map(|p|p[0]).min().zip(spans.iter().map(|p|p[1]).max()).and_then(|(a,b)|objective.get(a..b).map(|text|([a,b],text)));
     let Some((span,raw))=exact else{scopes.push(json!({"scopeId":id,"originalClauseId":row["clauseId"],"actualExactOriginalScopeUnavailable":true}));continue;};
     let mut options=target_scores_with_roles(raw,caps,analysis,adapters);options.retain(|(_,_,p,w)|{
-       let output=if w["literalOutputRoleEstablished"]==true{terms(&leaf(&p.path))}else{w["actualAcquiredOriginalOutputRoleTerms"].as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_owned).collect()};!output.is_empty()&&row["originalArgumentRoles"].as_array().into_iter().flatten().filter(|r|r["role"].as_str().is_some_and(|v|matches!(v,"obj"|"iobj"|"object"|"nsubj:pass"|"obl"|"xcomp"|"ccomp"))).any(|r|output.is_subset(&terms(r["originalText"].as_str().unwrap_or(""))))
+       let output=if w["actualOriginalJointRequestedOutputRoles"].is_array(){w["matchedOutputTerms"].as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_owned).collect()}else if w["literalOutputRoleEstablished"]==true{terms(&leaf(&p.path))}else{w["actualAcquiredOriginalOutputRoleTerms"].as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_owned).collect()};!output.is_empty()&&if w["actualOriginalJointRequestedOutputRoles"].is_array(){let scoped=row["originalArgumentRoles"].as_array().into_iter().flatten().filter(|r|r["role"].as_str().is_some_and(|v|matches!(v,"obj"|"iobj"|"object"|"nsubj:pass"|"obl"|"xcomp"|"ccomp"))).flat_map(|r|terms(r["originalText"].as_str().unwrap_or(""))).chain(terms(row["originalPredicate"].as_str().unwrap_or(""))).collect::<BTreeSet<_>>();output.is_subset(&scoped)}else{row["originalArgumentRoles"].as_array().into_iter().flatten().filter(|r|r["role"].as_str().is_some_and(|v|matches!(v,"obj"|"iobj"|"object"|"nsubj:pass"|"obl"|"xcomp"|"ccomp"))).any(|r|output.is_subset(&terms(r["originalText"].as_str().unwrap_or(""))))}
     });
     for(_,_,_,witness)in &mut options{
         let matching=witness["sharedLanguageCapabilityWitness"].as_array().into_iter().flatten().filter(|w|w["clause"]==row["clauseId"]).cloned().collect::<Vec<_>>();
