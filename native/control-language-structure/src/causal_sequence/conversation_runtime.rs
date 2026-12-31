@@ -4,8 +4,10 @@
 //! reasoning remain different evidence dimensions.
 use super::*;
 use std::sync::{Arc,Mutex,OnceLock};
+use std::io::Read;
 
-struct Resident { pin:String, model:Arc<Checkpoint>, grant:u64 }
+enum NativeDialogueModel{Recurrent(Checkpoint),Transformer(transformer_candidate::Model)}
+struct Resident { pin:String, model:Arc<NativeDialogueModel>, grant:u64 }
 static RESIDENT:OnceLock<Mutex<Option<Resident>>>=OnceLock::new();
 fn resident()->&'static Mutex<Option<Resident>>{RESIDENT.get_or_init(||Mutex::new(None))}
 fn valid_pin(pin:&str)->bool{pin.len()==64&&pin.bytes().all(|v|v.is_ascii_hexdigit())}
@@ -21,16 +23,22 @@ pub fn register(q:&Value,c:&AtomicBool)->Result<Value>{
     // An exact already resident model is reused only after the new input's
     // serialized checkpoint was verified; an unverified caller cannot switch it.
     let available=memory.saturating_sub(encoded.len()as u64);
-    let (model,actual)=packed::read_checkpoint(packed::Decoder::new(encoded),available,work,false,c)?;
-    if actual!=pin||model.fit_cursor.is_some()||model.tokens==0||model.updates==0||!model.source_inventory_complete{
-        return Err("E_INTEGRITY: complete exact original learned candidate did not bind".into());
-    }
-    model.valid(available,work,false)?;
-    let parameters=model.parameter_count();let tokens=model.tokens;let source=model.source_digest.clone();
+    let mut magic=[0u8;8];packed::Decoder::new(encoded).read_exact(&mut magic).map_err(|_|"E_INTEGRITY: native learned dialogue format")?;
+    let(model,parameters,tokens,source,architecture)=if &magic==b"ASTTRF01"{
+      let(mut model,actual)=transformer_candidate::read(packed::Decoder::new(encoded),available,c)?;
+      if actual!=pin||!model.completed()||model.target_count()==0||model.update_count()==0{return Err("E_INTEGRITY: complete exact original transformer did not bind".into());}
+      let parameters=model.parameter_count();let tokens=model.target_count();let source=model.pin_source().to_owned();model.freeze_inference();
+      (NativeDialogueModel::Transformer(model),parameters,tokens,source,"owned-causal-transformer")
+    }else{
+      let(model,actual)=packed::read_checkpoint(packed::Decoder::new(encoded),available,work,false,c)?;
+      if actual!=pin||model.fit_cursor.is_some()||model.tokens==0||model.updates==0||!model.source_inventory_complete{return Err("E_INTEGRITY: complete exact original learned candidate did not bind".into());}
+      model.valid(available,work,false)?;let parameters=model.parameter_count();let tokens=model.tokens;let source=model.source_digest.clone();
+      (NativeDialogueModel::Recurrent(model),parameters,tokens,source,"owned-recurrent-attention")
+    };
     let mut slot=resident().lock().map_err(|_|"E_RESOURCE: native dialogue candidate lock")?;
     cancelled(c)?;*slot=Some(Resident{pin:pin.into(),model:Arc::new(model),grant:memory});
     Ok(json!({"schema":"asterion.control.resident-native-dialogue-candidate/1","checkpointSha256":pin,
-      "actualNumericalCoefficients":parameters,"actualOriginalTrainedTokens":tokens,"actualTrainingSourceDigest":source,
+      "actualNativeArchitecture":architecture,"actualNumericalCoefficients":parameters,"actualOriginalTrainedTokens":tokens,"actualTrainingSourceDigest":source,
       "actualReadOnlyNativeDialogueInferenceAvailable":true,"productionActivationAuthorized":false,
       "independentConversationCompetenceEstablished":false,"externalEffectsAuthorized":false}))
 }
@@ -50,19 +58,20 @@ pub fn propose(pin:&str,prompt:&str,cursor:Option<&Value>,memory:u64,work:u64,ma
         (Arc::clone(&current.model),current.grant)
     };
     let memory=memory.min(admitted);
+    let model=match model.as_ref(){NativeDialogueModel::Transformer(model)=>return model.propose(pin,prompt,cursor,memory,work,max_tokens,c),NativeDialogueModel::Recurrent(model)=>model};
     let mut request=json!({"checkpointSha256":pin,"prompt":prompt,"beamWidth":2,"maxNewTokens":max_tokens,"actualOrdinaryDialogueDecoding":true});
     if let Some(cursor)=cursor{
         request["candidateDecodingCursor"]=cursor["candidateDecodingCursor"].clone();
         request["candidateDecodingCursorSha256"]=cursor["candidateDecodingCursorSha256"].clone();
     }
-    candidate_decoding::run(&request,&model,work,memory,c)
+    candidate_decoding::run(&request,model,work,memory,c)
 }
 
 /// Estimate useful original context bytes from the actual learned attention
 /// window. The full current utterance is never truncated by this estimate.
 pub fn context_bytes(pin:&str)->Option<u64>{
     let slot=resident().lock().ok()?;let current=slot.as_ref().filter(|m|m.pin==pin)?;
-    Some((current.model.config.context as u64).saturating_mul(24))
+    Some((match current.model.as_ref(){NativeDialogueModel::Recurrent(model)=>model.config.context,NativeDialogueModel::Transformer(model)=>model.context()}as u64).saturating_mul(24))
 }
 
 pub fn status(q:&Value)->Result<Value>{let pin=q["checkpointSha256"].as_str().filter(|v|valid_pin(v)).ok_or("E_INTEGRITY: exact native conversational model")?;Ok(json!({"checkpointSha256":pin,"actualReadOnlyNativeDialogueInferenceAvailable":available(pin),"externalEffectsAuthorized":false}))}
@@ -74,16 +83,16 @@ pub fn represent(pin:&str,text:&str,memory:u64,mut work:u64,c:&AtomicBool)->Resu
     cancelled(c)?;
     let (model,admitted)={let slot=resident().lock().map_err(|_|"E_RESOURCE: native dialogue candidate lock")?;
      let current=slot.as_ref().filter(|m|m.pin==pin).ok_or("E_STALE: selected native dialogue candidate no longer resident")?;(Arc::clone(&current.model),current.grant)};
-    let memory=memory.min(admitted);model.valid(memory,work,false)?;
+    let memory=memory.min(admitted);let model=match model.as_ref(){NativeDialogueModel::Transformer(model)=>return model.represent(pin,text,memory,work,c),NativeDialogueModel::Recurrent(model)=>model};model.valid(memory,work,false)?;
     let encoder=model.encoder(text.len(),memory,work,false);
     take_work(&mut work,encoder.work_extent(text.len()))?;
     let ids=encoder.encode(text);
     let mut state=model.initial();let mut cache=attention_cache::Cache::new();let width=model.config.width;let mut pooled=vec![0f64;width];let mut actual_positions=0u64;
-    for (position,token) in std::iter::once(BOS).chain(ids.iter().copied()).enumerate(){cancelled(c)?;take_work(&mut work,attention_cache::Cache::consume_cost(&model).saturating_add(width as u64*2))?;
-      state=model.step(token,&state);let top=state.last().ok_or("E_INTEGRITY: native learned recurrent representation")?;cache.append(&model,top);
+    for (position,token) in std::iter::once(BOS).chain(ids.iter().copied()).enumerate(){cancelled(c)?;take_work(&mut work,attention_cache::Cache::consume_cost(model).saturating_add(width as u64*2))?;
+      state=model.step(token,&state);let top=state.last().ok_or("E_INTEGRITY: native learned recurrent representation")?;cache.append(model,top);
       if position>0{for (sum,&coordinate) in pooled.iter_mut().zip(top){*sum+=f64::from(coordinate);}actual_positions+=1;}}
-    take_work(&mut work,attention_cache::Cache::predict_cost(&model,cache.len()).saturating_add(width as u64*8))?;
-    let vector=cache.output(&model,state.last().ok_or("E_INTEGRITY: native learned context state")?);
+    take_work(&mut work,attention_cache::Cache::predict_cost(model,cache.len()).saturating_add(width as u64*8))?;
+    let vector=cache.output(model,state.last().ok_or("E_INTEGRITY: native learned context state")?);
     // A final state alone may erase the first subject in a long original
     // message. Retain both the actual context-dependent final projection and
     // a pooled representation of every original token position. This is a

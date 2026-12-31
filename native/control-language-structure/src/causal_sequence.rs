@@ -18,6 +18,7 @@ mod numerics;
 pub mod mixed_precision;
 pub mod context_adapter;
 mod indexed_vocabulary;
+pub mod transformer_candidate;
 mod indexed_tokenizer;
 mod recurrent_memory;
 mod factored_output;
