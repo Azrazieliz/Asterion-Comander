@@ -645,6 +645,100 @@ fn source_trace(contract:&Value,target:&Value,bindings:&[Value],links:&[Value])-
     }
     spans.into_values().collect()
 }
+/// A declarative original source description can state how many input
+/// populations are present. Independently bind that contextual quantity to
+/// exact current structured input roles and their source-attested concepts,
+/// rather than mistaking it for a missing scalar or silently skipping it.
+/// This proof does not qualify execution, the candidate output or world truth.
+fn source_context_collection_cardinality(objective:&str,contract:&Value,target:&Value,bindings:&[Value],nodes:&[Value],memory:usize,c:&AtomicBool)->R<Vec<Value>>{
+ if target["selectionWitness"]["actualSingleNativeExecutionProducesAllOriginalRequestedRoles"]!=true||contract["originalObjective"]!=objective||contract["originalSha256"]!=sha(objective)||contract["externalEffectsAuthorized"]!=false{return Ok(vec![]);}
+ let Some((_,literal))=original_structured_literal_tail(objective)else{return Ok(vec![]);};
+ let Some(segments)=contract["actualOriginalRequestSentenceSegments"].as_array()else{return Ok(vec![]);};
+ let tokens=contract["sourceTokens"].as_array().map(Vec::as_slice).unwrap_or(&[]);
+ let token_bounds=|v:&Value|v["originalSpan"][0].as_u64().zip(v["originalSpan"][1].as_u64());
+ let segment_bounds=|v:&Value|v["byteSpan"][0].as_u64().zip(v["byteSpan"][1].as_u64());
+ let inside=|token:&Value,segment:&Value|token_bounds(token).zip(segment_bounds(segment)).is_some_and(|((x,y),(a,b))|a<=x&&y<=b);
+ let root=|segment:&Value|tokens.iter().find(|t|t["tokenId"]==segment["root"]);
+ let mut record_groups=BTreeMap::<String,Vec<(&Value,BTreeSet<String>)>>::new();
+ let mut names=BTreeSet::new();
+ for binding in bindings{
+  stop(c)?;
+  if binding["kind"]!="explicit-owner-input"{continue;}
+  let(Some(key),Some(path))=(binding["inputKey"].as_str(),binding["inputPath"].as_str())else{continue;};
+  let Some(node)=nodes.iter().find(|n|n["id"]==binding["node"]&&n["kind"]=="native")else{continue;};
+  let Some(value)=node["inputs"].pointer(path)else{continue;};
+  if literal.get(key)!=Some(value)||binding["valueSha256"]!=sha(&value.to_string())||!names.insert(key){continue;}
+  let Some(items)=value.as_array().filter(|v|!v.is_empty())else{continue;};
+  let shape=|v:&Value|v.as_object().map(|r|r.iter().map(|(k,v)|(k.clone(),match v{Value::Bool(_)=>"boolean",Value::Number(n)if n.is_i64()||n.is_u64()=>"integer",Value::Number(_)=>"real",Value::String(_)=>"string",Value::Array(_)=>"array",Value::Object(_)=>"record",Value::Null=>"null"})).collect::<BTreeMap<_,_>>());
+  let Some(fields)=shape(&items[0])else{continue;};if fields.is_empty()||items.iter().any(|r|shape(r).as_ref()!=Some(&fields)){continue;}
+  record_groups.entry(json!(fields).to_string()).or_default().push((binding,terms(key)));
+ }
+ let mut group_choices=vec![];
+ let intent=target["selectionWitness"]["matchedIntentTerms"].as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_owned).collect::<BTreeSet<_>>();
+ for group in record_groups.values(){
+  if group.len()<2{continue;}
+  let common=group.iter().skip(1).fold(group[0].1.clone(),|a,(_,b)|a.intersection(b).cloned().collect());
+  if common.is_empty()||group.iter().any(|(_,v)|v.is_empty()||v==&common){continue;}
+  for seg in segments{
+   let Some(r)=root(seg)else{continue;};
+   if !r["observedStructuralTag"].as_str().is_some_and(|v|v.contains("Mood=Imp"))||terms(r["originalText"].as_str().unwrap_or("")).is_disjoint(&intent){continue;}
+   let local=tokens.iter().filter(|t|inside(t,seg)).collect::<Vec<_>>();
+   let words=local.iter().flat_map(|t|terms(t["originalText"].as_str().unwrap_or(""))).collect::<BTreeSet<_>>();
+   if !group.iter().all(|(_,role)|role.is_subset(&words))||!local.iter().any(|r|r["partOfSpeech"]=="CCONJ"){continue;}
+   group_choices.push((seg,group,common.clone()));
+  }
+ }
+ if group_choices.is_empty(){return Ok(vec![]);}
+ let model=match control_language_structure::embedded::model(memory as u64/4){Ok(v)=>v,Err(e)if e.starts_with("E_RESOURCE")=>return Ok(vec![]),Err(e)=>return Err(e)};
+ let mut bank=control_language_structure::lexical_knowledge::Bank::new(memory as u64/4);
+ // Shared lexical category evidence: use the acquired morphology and exact
+ // original noun records. The common category must be an actual original
+ // synset or its direct ancestor, not a string similarity or invented alias.
+ let mut categories=BTreeMap::<String,BTreeMap<String,Value>>::new();
+ fn noun_categories(bank:&mut control_language_structure::lexical_knowledge::Bank,model:&control_language_structure::StructureModel,raw:&str,c:&AtomicBool)->R<BTreeMap<String,Value>>{
+  let word=raw.to_lowercase();let mut forms=BTreeSet::from([word.clone()]);if let Some(semantic)=&model.semantic{forms.extend(semantic.lemmas(&word));}
+  if let Some(base)=word.strip_suffix('s').filter(|v|v.len()>2){forms.insert(base.into());}
+  let mut out=BTreeMap::new();
+  for lemma in forms{
+   for(concept,_)in bank.original_candidates(&lemma,"n",c)?{
+    let Some(source)=bank.original_concept(&concept,c)?else{continue;};
+    for parent in std::iter::once(concept.as_str()).chain(source["originalSynset"]["hypernym"].as_array().into_iter().flatten().filter_map(Value::as_str)){
+     out.entry(parent.into()).or_insert_with(||json!({"actualOriginalNounLexeme":lemma,"actualOriginalNounSense":concept,"actualOriginalNounSource":source,"actualOriginalSharedCategory":parent}));
+    }
+   }
+  }Ok(out)
+ }
+ let mut traced=vec![];
+ for modifier in contract["sourceModifierSignals"].as_array().into_iter().flatten(){
+  stop(c)?;
+  if modifier["quantitySignal"]!=true||modifier["negativePolaritySignal"]==true{continue;}
+  let number=&modifier["token"];let Some(raw)=number["originalText"].as_str()else{continue;};
+  let Some(n)=control_language_structure::source_quantification::cardinal_value(raw,"en")else{continue;};
+  let Some(parent)=tokens.iter().find(|t|t["tokenId"]==number["predictedParent"]&&t["partOfSpeech"]=="NOUN")else{continue;};
+  let Some(context)=segments.iter().find(|seg|inside(number,seg)&&inside(parent,seg))else{continue;};
+  let Some(context_root)=root(context)else{continue;};
+  if context["questionPunctuation"]!=false||!context_root["observedStructuralTag"].as_str().is_some_and(|v|v.contains("Mood=Ind")){continue;}
+  // Only a first-person declarative report of existing source material.
+  // Never discharge a requested numerical predicate or an exclusion.
+  let local=tokens.iter().filter(|t|inside(t,context)).collect::<Vec<_>>();
+  if !local.iter().any(|t|t["predictedParent"]==context_root["tokenId"]&&t["dependentRole"]=="nsubj"&&t["partOfSpeech"]=="PRON"&&(t["observedStructuralTag"].as_str().is_some_and(|v|v.contains("Person=1"))||t["originalText"].as_str().is_some_and(|v|matches!(v.to_ascii_lowercase().as_str(),"i"|"we")))){continue;}
+  if contract["sourceModifierSignals"].as_array().into_iter().flatten().any(|m|m["negativePolaritySignal"]==true&&inside(&m["token"],context)){continue;}
+  let nominal=parent["originalText"].as_str().unwrap_or("");
+  if !categories.contains_key(nominal){let x=match noun_categories(&mut bank,model,nominal,c){Ok(v)=>v,Err(e)if e.starts_with("E_RESOURCE")=>continue,Err(e)=>return Err(e)};categories.insert(nominal.into(),x);}
+  let mut possible=vec![];
+  for (seg,group,common) in &group_choices{
+   if group.len() as u64!=n||!segment_bounds(context).zip(segment_bounds(seg)).is_some_and(|((_,b),(a,_))|b<=a){continue;}
+   let mut concept_evidence=vec![];
+   for role in common{
+    if !categories.contains_key(role){let x=match noun_categories(&mut bank,model,role,c){Ok(v)=>v,Err(e)if e.starts_with("E_RESOURCE")=>continue,Err(e)=>return Err(e)};categories.insert(role.clone(),x);}
+    for (id,a) in &categories[nominal]{if let Some(b)=categories[role].get(id){concept_evidence.push(json!({"actualOriginalSharedCategory":id,"originalDescribedNominalWitness":a,"originalBoundCollectionRoleWitness":b}));}}
+   }
+   if !concept_evidence.is_empty(){possible.push(json!({"actualOriginalRequestedCollectionScope":seg,"actualExactOriginalInputRoleBindings":group.iter().map(|(b,_)|*b).collect::<Vec<_>>(),"actualOriginalDescriptiveContext":context,"actualOriginalDescribedNominalToken":parent,"actualInferredContextualCollectionCardinality":n,"actualDistinctCurrentInputCollectionCount":group.len(),"actualSourceLexicalConceptEvidence":concept_evidence,"actualNoNumericalOutputConstraintWaived":true,"actualOriginalOutcomeNotYetVerified":true}));}
+  }
+  if possible.len()==1{traced.push(json!({"originalSpan":number["originalSpan"],"originalText":raw,"basis":"exact original reported cardinality matched current typed collection identities and independently attested source concepts","actualContextCollectionCardinalityWitness":possible.remove(0)}));}
+ }
+ Ok(traced)
+}
 pub fn synthesize(q:&Value,caps:&[Capability],c:&AtomicBool)->R<Value>{
     stop(c)?;let objective=st(q,"objective")?;
     let memory=q["grant"]["memoryBytes"].as_u64().unwrap_or(128<<20).min(usize::MAX as u64)as usize;
@@ -819,7 +913,7 @@ pub fn synthesize(q:&Value,caps:&[Capability],c:&AtomicBool)->R<Value>{
             "oldApprovalCarriedForward":false,"recomputedFromCurrentEvidenceAndContracts":true})
     }else{Value::Null};
     let contract=&q["nativeObjectiveAnalysis"]["sourceObligationContract"];
-    let trace=if selected_scopes.is_empty(){source_trace(contract,&target,&bindings,&links)}else{
+    let mut trace=if selected_scopes.is_empty(){source_trace(contract,&target,&bindings,&links)}else{
         let mut witnessed=BTreeMap::new();for scope in &selected_scopes{
             let a=scope["actualOriginalScope"]["originalSpan"][0].as_u64().unwrap_or(0);let b=scope["actualOriginalScope"]["originalSpan"][1].as_u64().unwrap_or(0);
             let prefix=scope["node"].as_str().and_then(|v|v.split_once("-discovered-").map(|(p,_)|format!("{p}-"))).unwrap_or_default();
@@ -828,6 +922,7 @@ pub fn synthesize(q:&Value,caps:&[Capability],c:&AtomicBool)->R<Value>{
             for row in source_trace(contract,scope,&local_bindings,&local_links){if row["originalSpan"][0].as_u64().zip(row["originalSpan"][1].as_u64()).is_some_and(|(x,y)|a<=x&&y<=b){witnessed.insert(row["originalSpan"].to_string(),row);}}
         }witnessed.into_values().collect()
     };
+    if selected_scopes.is_empty()&&contract.is_object(){trace.extend(source_context_collection_cardinality(objective,contract,&target,&bindings,&nodes,memory,c)?);}
     let review=if contract.is_object(){
         super::objective_audit::review_contract(&json!({"originalObjective":objective,"originalSha256":sha(objective),
             "candidateOriginalObjective":objective,"candidateTrace":trace,"producerClaimsObjectiveComplete":false}),contract,c)?

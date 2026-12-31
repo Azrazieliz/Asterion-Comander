@@ -16,20 +16,104 @@ fn item<'a>(n:&'a Value,owner:&str)->Option<(&'a str,&'a Value)>{if k(n)!="Subsc
 fn bool_return(n:&Value,v:bool)->bool{k(n)=="Return"&&k(&n["value"])=="Constant"&&n["value"]["value"].as_bool()==Some(v)}
 fn null(n:&Value)->bool{k(n)=="Constant"&&n["value"].is_null()}
 fn pointer_key(n:&Value)->Option<usize>{if k(n)=="Constant"{n["value"].as_u64().and_then(|v|usize::try_from(v).ok())}else{None}}
-fn exact_site(u:&Unit,n:&Value)->Value{span(&u.source,n).map(|(a,z)|json!({"actualOriginalSourcePath":u.path,"actualOriginalSourceSpan":[a,z],"actualOriginalSourceSha256":hash(&u.source[a..z]),"actualOriginalText":&u.source[a..z]})).unwrap_or(Value::Null)}
-struct Receiver<'a>{unit:&'a Unit,node:&'a Value,allocation:Value}
+pub(super) fn exact_site(u:&Unit,n:&Value)->Value{span(&u.source,n).map(|(a,z)|json!({"actualOriginalSourcePath":u.path,"actualOriginalSourceSpan":[a,z],"actualOriginalSourceSha256":hash(&u.source[a..z]),"actualOriginalText":&u.source[a..z]})).unwrap_or(Value::Null)}
+#[derive(Clone)]pub(super) struct Receiver<'a>{pub(super) unit:&'a Unit,pub(super) node:&'a Value,pub(super) allocation:Value}
 fn located_class<'a>(units:&'a [Unit],u:&Unit,constructor:&str)->Option<(&'a Unit,&'a Value)>{
  let mut bindings=vec![];for row in body(&u.ast,"body"){if k(row)=="ImportFrom"&&row["level"].as_u64().unwrap_or(0)==0{let m=row["module"].as_str()?;for a in body(row,"names"){let original=a["name"].as_str()?;if a["asname"].as_str().unwrap_or(original)==constructor{bindings.push((m,original));}}}else if k(row)=="ClassDef"&&row["name"]==constructor{bindings.push((u.module.as_str(),constructor));}}
- let [(m,original)]=bindings.as_slice()else{return None;};let matching=units.iter().filter(|x|x.module==*m).flat_map(|x|body(&x.ast,"body").iter().filter(move|n|k(n)=="ClassDef"&&n["name"]==*original).map(move|n|(x,n))).collect::<Vec<_>>();if matching.len()==1{Some(matching[0])}else{None}
+ let [(m,original)]=bindings.as_slice()else{return None;};
+ if body(&u.ast,"body").iter().any(|row|matches!(k(row),"FunctionDef"|"AsyncFunctionDef")&&row["name"]==constructor||assignment(row).is_some_and(|(t,_)|name(t)==Some(constructor))){return None;}
+ let matching=units.iter().filter(|x|x.module==*m).flat_map(|x|body(&x.ast,"body").iter().filter(move|n|k(n)=="ClassDef"&&n["name"]==*original).map(move|n|(x,n))).collect::<Vec<_>>();if matching.len()==1{Some(matching[0])}else{None}
 }
-fn receivers<'a>(units:&'a[Unit],u:&'a Unit,class:&Value)->BTreeMap<String,Receiver<'a>>{
- let mut out=BTreeMap::new();let Some(init)=methods(class).find(|n|n["name"]=="__init__")else{return out;};let Some(owner)=receiver(init)else{return out;};
- for row in body(init,"body"){let Some((target,value))=assignment(row)else{continue;};let Some(field)=self_attr(target,owner).filter(|v|!sensitive(v))else{continue;};let (constructor,injected)=if k(value)=="Call"{(value,false)}else if k(value)=="IfExp"&&name(&value["body"]).is_some()&&k(&value["orelse"])=="Call"{(&value["orelse"],true)}else{continue;};let Some(constructor_name)=name(&constructor["func"])else{continue;};let Some((unit,node))=located_class(units,u,constructor_name)else{continue;};if sensitive(node["name"].as_str().unwrap_or(""))||!body(node,"bases").is_empty(){continue;}
-  let allocation=json!({"assignment":exact_site(u,row),"actualDefaultReceiverClass":node["name"],"actualReceiverClassSource":unit.path,"actualInjectedAlternativeRequiresIndependentInterfaceReview":injected});
-  if out.insert(field.to_owned(),Receiver{unit,node,allocation}).is_some(){return BTreeMap::new();}
- }out
+fn direct_constructor<'a>(units:&'a[Unit],u:&'a Unit,call:&Value,shadowed:&BTreeSet<String>)->Option<Receiver<'a>>{
+ if k(call)!="Call"{return None;}let symbol=name(&call["func"])?;if shadowed.contains(symbol){return None;}let(unit,node)=located_class(units,u,symbol)?;if sensitive(node["name"].as_str().unwrap_or(""))||!body(node,"bases").is_empty(){return None;}
+ Some(Receiver{unit,node,allocation:json!({"actualOriginalConstructorAllocation":exact_site(u,call),"actualAllocatedClassSource":unit.path,"actualAllocatedClass":node["name"],"actualAllocationNotRuntimeReceipt":true})})
 }
-fn member_method<'a>(r:&Receiver<'a>,n:&str)->Option<&'a Value>{let rows=methods(r.node).filter(|v|v["name"]==n).collect::<Vec<_>>();if rows.len()==1&&!sensitive(n){Some(rows[0])}else{None}}
+fn original_argument<'a>(call:&'a Value,formal:&str,position:usize)->Option<&'a Value>{
+ let args=body(call,"args");if args.iter().any(|a|k(a)=="Starred")||body(call,"keywords").iter().any(|a|a["arg"].is_null()){return None;}
+ let named=body(call,"keywords").iter().filter(|a|a["arg"]==formal).collect::<Vec<_>>();match(args.get(position),named.as_slice()){(Some(v),[])=>Some(v),(None,[v])=>Some(&v["value"]),_=>None}
+}
+/// Derive constructor-injected receiver classes from every exact original
+/// caller that can be traced through its source-local dominating class
+/// allocations. Distinct scopes and ambiguous/rebound paths are explicit
+/// blockers, not inferred common class names or independent runtime proof.
+fn injected_receivers<'a>(units:&'a[Unit],target_unit:&'a Unit,target_class:&'a Value,formals:&BTreeMap<String,usize>,b:&mut Budget,c:&AtomicBool)->Result<BTreeMap<String,Receiver<'a>>,String>{
+ if formals.is_empty(){return Ok(BTreeMap::new());}
+ type Site=(String,usize,usize);
+ let mut all=BTreeSet::<Site>::new();let mut admitted=BTreeMap::<String,BTreeMap<Site,Receiver<'a>>>::new();
+ let target=target_class["name"].as_str().unwrap_or("");
+ let is_target=|u:&Unit,n:&Value|k(n)=="Call"&&name(&n["func"]).and_then(|symbol|located_class(units,u,symbol)).is_some_and(|(unit,node)|unit.path==target_unit.path&&node["name"]==target);
+ for u in units{
+  check(b,c)?;let source_nodes=nodes(&u.ast);b.spend(1,source_nodes.len()as u64)?;for n in source_nodes{if is_target(u,n){if let Some((a,z))=span(&u.source,n){all.insert((u.path.clone(),a,z));}}}
+  let parameters=|f:&Value|body(&f["args"],"posonlyargs").iter().chain(body(&f["args"],"args")).chain(body(&f["args"],"kwonlyargs")).chain(std::iter::once(&f["args"]["vararg"])).chain(std::iter::once(&f["args"]["kwarg"])).filter_map(|a|a["arg"].as_str()).map(str::to_owned).collect::<BTreeSet<_>>();
+  let mut blocks=vec![(body(&u.ast,"body"),BTreeSet::new())];
+  for row in body(&u.ast,"body"){if k(row)=="FunctionDef"||k(row)=="AsyncFunctionDef"{blocks.push((body(row,"body"),parameters(row)));}else if k(row)=="ClassDef"{for f in methods(row){blocks.push((body(f,"body"),parameters(f)));}}}
+  for (rows,mut shadowed) in blocks{
+   let mut local=BTreeMap::<String,Receiver<'a>>::new();
+   // Python function locals shadow imported names throughout the complete
+   // lexical block, even before a later assignment. For allocation values
+   // themselves the actual sequential binding remains source ordered.
+   let mut dynamic_scope=false;for row in rows{for n in nodes(row){if k(n)=="Name"&&k(&n["ctx"])=="Store"{if let Some(v)=name(n){shadowed.insert(v.to_owned());}}if matches!(k(n),"Global"|"Nonlocal"){dynamic_scope=true;}}}
+   if dynamic_scope{continue;}
+   for row in rows{
+    check(b,c)?;let direct=match k(row){"Assign"|"AnnAssign"=>Some(&row["value"]),"Return"|"Expr"=>Some(&row["value"]),_=>None};
+    if let Some(expression)=direct{
+     // A constructor returned inside a product/record or supplied to
+     // another call is evaluated in this same lexical scope. Do not lose
+     // it merely because the expression root is not the constructor.
+     // Deferred closures, comprehensions and inline rebinding require
+     // their own reaching-definition analysis and remain unresolved.
+     let expression_nodes=nodes(expression);
+     if !expression_nodes.iter().any(|n|matches!(k(n),"Lambda"|"GeneratorExp"|"ListComp"|"SetComp"|"DictComp"|"NamedExpr"|"Await"|"Yield"|"YieldFrom")){
+      for call in expression_nodes.into_iter().filter(|n|k(n)=="Call"){
+     if is_target(u,call)&&name(&call["func"]).is_some_and(|n|!shadowed.contains(n)){
+      if let Some((a,z))=span(&u.source,call){
+       for (formal,position) in formals{if let Some(arg)=original_argument(call,formal,*position){
+        let resolved=if let Some(key)=name(arg){local.get(key).cloned()}else{direct_constructor(units,u,arg,&shadowed)};
+        if let Some(mut found)=resolved{
+         found.allocation=json!({"actualResolvedInjectedAllocation":found.allocation,"actualOriginalConstructorCallsite":exact_site(u,call),"actualOriginalBoundReceiverArgument":exact_site(u,arg),"actualOriginalConstructorFormal":formal,"actualOriginalConstructorFormalPosition":position,"actualSourceDominatingAllocationNotRuntimeReceipt":true});
+         admitted.entry(formal.clone()).or_default().insert((u.path.clone(),a,z),found);
+        }
+       }}
+      }
+     }
+    }
+     }
+    }
+    // A direct assignment after every value evaluation extends the
+    // reaching constructor binding. Branch/loop writes invalidate older
+    // reaching facts instead of being treated as an unconditional value.
+    if let Some((target,value))=assignment(row){if let Some(local_name)=name(target){
+     let resolved=if let Some(prior)=name(value){local.get(prior).cloned()}else{direct_constructor(units,u,value,&shadowed)};
+     local.remove(local_name);if let Some(mut source)=resolved{source.allocation=json!({"actualOriginalAllocationBinding":exact_site(u,row),"actualPreviousSourceAllocation":source.allocation});local.insert(local_name.to_owned(),source);}
+     continue;
+    }}
+    for n in nodes(row){if k(n)=="Name"&&matches!(k(&n["ctx"]),"Store"|"Del"){if let Some(key)=name(n){local.remove(key);}}}
+   }
+  }
+ }
+ if all.is_empty(){return Ok(BTreeMap::new());}
+ let mut receivers=BTreeMap::new();for(formal,rows)in admitted{
+  if rows.keys().cloned().collect::<BTreeSet<_>>()!=all{continue;}
+  let identities=rows.values().map(|r|(r.unit.path.clone(),r.node["name"].to_string())).collect::<BTreeSet<_>>();
+  if identities.len()!=1{continue;}let mut representative=rows.values().next().unwrap().clone();
+  representative.allocation=json!({"actualOriginalInjectedReceiverClassSource":representative.unit.path,"actualOriginalInjectedReceiverClass":representative.node["name"],"actualAllLocatedOriginalConstructorCallsites":rows.values().map(|r|&r.allocation).collect::<Vec<_>>(),"actualOriginalSourceCallsiteCount":all.len(),"actualUnknownExternalCallersNotQualified":true,"actualOriginalInjectedReceiverRequiresIndependentRuntimeVerification":true,"actualSharedConstructorCallsiteAnalysisForAllInjectedFormals":true});
+  receivers.insert(formal,representative);
+ }Ok(receivers)
+}
+pub(super) fn receivers<'a>(units:&'a[Unit],u:&'a Unit,class:&'a Value,b:&mut Budget,c:&AtomicBool)->Result<BTreeMap<String,Receiver<'a>>,String>{
+ let mut out=BTreeMap::new();let Some(init)=methods(class).find(|n|n["name"]=="__init__")else{return Ok(out);};let Some(owner)=receiver(init)else{return Ok(out);};
+ let formals=formals(init).unwrap_or_default();let requested=body(init,"body").iter().filter_map(assignment).filter_map(|(target,value)|{self_attr(target,owner)?;let formal=name(value)?;Some((formal.to_owned(),formals.iter().position(|v|*v==formal)?.checked_sub(1)?))}).collect::<BTreeMap<_,_>>();
+ let injected=injected_receivers(units,u,class,&requested,b,c)?;
+ for row in body(init,"body"){let Some((target,value))=assignment(row)else{continue;};let Some(field)=self_attr(target,owner).filter(|v|!sensitive(v))else{continue;};
+  let resolved=if let Some(formal)=name(value){injected.get(formal).cloned()}else{
+   let (constructor,injected)=if k(value)=="Call"{(value,false)}else if k(value)=="IfExp"&&name(&value["body"]).is_some()&&k(&value["orelse"])=="Call"{(&value["orelse"],true)}else{continue;};
+   let Some(constructor_name)=name(&constructor["func"])else{continue;};let Some((unit,node))=located_class(units,u,constructor_name)else{continue;};if sensitive(node["name"].as_str().unwrap_or(""))||!body(node,"bases").is_empty(){continue;}
+   Some(Receiver{unit,node,allocation:json!({"actualDefaultReceiverClass":node["name"],"actualReceiverClassSource":unit.path,"actualInjectedAlternativeRequiresIndependentInterfaceReview":injected})})
+  };
+  if let Some(mut r)=resolved{r.allocation["assignment"]=exact_site(u,row);r.allocation["actualReceiverClassSource"]=json!(r.unit.path);if out.insert(field.to_owned(),r).is_some(){return Ok(BTreeMap::new());}}
+ }Ok(out)
+}
+pub(super) fn member_method<'a>(r:&Receiver<'a>,n:&str)->Option<&'a Value>{let rows=methods(r.node).filter(|v|v["name"]==n).collect::<Vec<_>>();if rows.len()==1&&!sensitive(n){Some(rows[0])}else{None}}
 /// Exact lookup key: direct formal or one original tuple/list local alias.
 fn key_parameters<'a>(method:&'a Value,key:&'a Value)->Option<Vec<&'a str>>{
  let source=if let Some(n)=name(key){let candidates=body(method,"body").iter().filter_map(assignment).filter(|(t,_)|name(t)==Some(n)).map(|(_,v)|v).collect::<Vec<_>>();match candidates.as_slice(){[]=>key,[v]=>v,_=>return None}}else{key};
@@ -82,7 +166,7 @@ fn writeback<'a>(rows:&'a [Value],owner:&str,derived:&str,value:&str)->Option<(&
 pub(super) fn propose(units:&[Unit],objective:&str,b:&mut Budget,c:&AtomicBool)->Result<Vec<Patch>,String>{
  let objective_words=words(objective);let mut patches=vec![];
  for u in units{for class in body(&u.ast,"body").iter().filter(|n|k(n)=="ClassDef"){
-  check(b,c)?;let members=receivers(units,u,class);if members.len()<2{continue;}
+  check(b,c)?;let members=receivers(units,u,class,b,c)?;if members.len()<2{continue;}
   for consumer in methods(class).filter(|m|m["name"]!="__init__"){check(b,c)?;let Some(owner)=receiver(consumer)else{continue;};let rows=body(consumer,"body");let consumer_name=consumer["name"].as_str().unwrap_or("");if !words(consumer_name).iter().any(|x|objective_words.contains(x)){continue;}
    for (at,row) in rows.iter().enumerate(){let Some((local,call))=assignment(row).and_then(|(t,v)|Some((name(t)?,v)))else{continue;};let Some((derived,lookup,lookup_args))=own_call(call,owner)else{continue;};if !rows.get(at+1).is_some_and(|v|cached_return(v,local)){continue;}let Some(derived_class)=members.get(derived)else{continue;};let Some(lookup_method)=member_method(derived_class,lookup)else{continue;};let Some((derived_store,lookup_keys,lookup_read))=reader_key(lookup_method)else{continue;};
     for (offset,build) in rows[at+2..].iter().enumerate(){check(b,c)?;let Some((result,expression))=assignment(build).and_then(|(t,v)|Some((name(t)?,v)))else{continue;};let Some((put_method,put_site))=writeback(&rows[at+3+offset..],owner,derived,result)else{continue;};let Some(put)=member_method(derived_class,put_method)else{continue;};
