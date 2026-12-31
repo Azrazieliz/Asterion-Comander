@@ -394,6 +394,14 @@ pub fn probe_learned_state_planning(original:&str,root:&str,projects:&Value)->Re
 pub fn probe_whole_project_intent(original:&str,root:&str,memory:u64,cancel:&AtomicBool)->Result<Option<Value>,String>{
  whole_project_goal::probe_ordinary_intent(original,root,memory,cancel)
 }
+/// Reuse an exact source graph already acquired by the common ordinary
+/// conversation. These entry points are not exposed as request operations;
+/// ordinary reviewed Work still uses its existing source admission path.
+pub fn probe_whole_project_intent_from_owned_contract(original:&str,root:&str,memory:u64,owned:Option<&Value>,cancel:&AtomicBool)->Result<Option<Value>,String>{whole_project_goal::probe_ordinary_intent_with_contract(original,root,memory,owned,cancel)}
+pub fn solve_isolated_whole_project_preview(q:&Value,owned:Option<&Value>,cancel:&AtomicBool)->Result<Value,String>{
+ if q["snapshot"].is_object()||q["reviewedSourceRepositories"].as_array().is_none_or(|v|!v.is_empty())||q["reviewedEffectProtocolContract"].is_object()||q["reviewedServiceContractDocument"].is_object()||q["reviewedServiceContractDocuments"].is_array(){return Err("E_SCOPE: ordinary isolated source preview cannot consume reviewed project or effect sources".into());}
+ whole_project_goal::run_with_owned_contract(q,owned,cancel)
+}
 pub fn probe_original_construction(original:&str,root:&str,memory:u64,cancel:&AtomicBool)->Result<Option<Value>,String>{
  probe_original_construction_excluding(original,root,memory,cancel,&std::collections::BTreeSet::new())
 }

@@ -196,7 +196,7 @@ pub(super) fn begin(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<
     }
     let mut admitted=candidates.iter().position(|v|v["contract"]["complete"]==true);
     if admitted.is_none(){
-        let proposal=crate::cognition::engineering::probe_whole_project_intent(&s.text,&s.source,grant["memoryBytes"].as_u64().unwrap_or(64<<20),cancel)?;
+        let proposal=crate::cognition::engineering::probe_whole_project_intent_from_owned_contract(&s.text,&s.source,grant["memoryBytes"].as_u64().unwrap_or(64<<20),super::source_requested_operation::cached_contract_for_current_grant(s,grant["memoryBytes"].as_u64().unwrap_or(64<<20)),cancel)?;
         if let Some(proposal)=proposal{
             s.meaning=json!({"act":"construct-original-whole-project","utteranceSource":s.source,"originalObjectiveSha256":proposal["originalObjectiveSha256"],"originalObligationContract":proposal["originalObligationContract"]});
             s.answers=json!({"status":"original-whole-project-intent-review","wholeProjectIntent":proposal,"actualIncompleteOriginalConstructionCandidates":candidates,"publicationAuthorized":false,"externalEffectsAuthorized":false,"objectiveComplete":false});
@@ -269,7 +269,7 @@ fn advance_whole_project_preview(s:&mut Interaction,grant:&Value,available:u64,h
  if !s.objective_analysis_authorized||!s.evidence.is_empty()||intent["sourceRoot"]!=s.source||intent["originalObjective"]!=s.text||intent["originalObjectiveSha256"]!=asterion_store::persistence::hash(s.text.as_bytes())||intent["externalEffectsAuthorized"]!=false||intent["publicationAuthorized"]!=false||intent["productionActivationAuthorized"]!=false{return Err("E_SCOPE: original isolated source preview intent changed".into());}
  let work=grant["work"].as_u64().unwrap_or(1).max(1);let mut request=json!({"operation":"cognition.engineering.project.solve_original_goal","objective":s.text,"sourceRoot":s.source,"reviewedSourceRepositories":[],"grant":{"memoryBytes":available,"steps":work,"primitiveWork":work.saturating_mul(32),"executionSteps":work}});
  if let Some(cp)=&s.pending{request["checkpoint"]=cp.clone();}
- let result=match crate::cognition::engineering::execute_cancelable(&request,cancel){Ok(v)=>v,Err(e)if e.starts_with("E_RESOURCE")=>{s.blocker=json!({"kind":"resource","detail":e});return Ok(());},Err(e)=>return Err(e)};
+ let result=match crate::cognition::engineering::solve_isolated_whole_project_preview(&request,intent.get("originalObligationContract"),cancel){Ok(v)=>v,Err(e)if e.starts_with("E_RESOURCE")=>{s.blocker=json!({"kind":"resource","detail":e});return Ok(());},Err(e)=>return Err(e)};
  if result["schema"]!="asterion.control.whole-project-original-goal/1"||result["sourceRoot"]!=s.source||result["originalObjective"]!=s.text||result["productionActivationAuthorized"]!=false||result["publicationAuthorized"]!=false||result["externalEffectsAuthorized"]!=false{return Err("E_INTEGRITY: isolated whole-project source preview identity or authority changed".into());}
  let consumed=result["receipt"]["nativeSteps"].as_u64().filter(|n|*n<=work);s.total_work=s.total_work.saturating_add(consumed.unwrap_or(work).max(1));
  if result["state"]=="suspended"{let cp=&result["checkpoint"];if !cp.is_object(){return Err("E_INTEGRITY: isolated whole-project source continuation absent".into());}s.pending=Some(cp.clone());s.blocker=result["blocker"].clone();crate::cognition::engineering::include_parent_memory(&mut s.blocker,held);return Ok(());}

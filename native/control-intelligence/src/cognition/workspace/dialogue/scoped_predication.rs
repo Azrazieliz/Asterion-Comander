@@ -415,6 +415,15 @@ fn admit_candidates(s:&mut Interaction,rows:Vec<Value>,language:&str,grant:&Valu
 pub(super) fn has_original_nominal_coordination(graph:&Value)->bool{
  let Some(nodes)=graph["tokens"].as_array()else{return false;};nodes.iter().any(|n|rel(n).split(':').next()==Some("conj")&&matches!(pos(n),"NOUN"|"PROPN"|"PRON"|"NUM"|"ADJ")&&nodes.iter().any(|p|p["id"]==n["head"]&&matches!(pos(p),"NOUN"|"PROPN"|"PRON"|"NUM"|"ADJ")))
 }
+/// A finite passive predicate with multiple original case-marked roles
+/// must not be reduced to the older two-argument open predicate. These
+/// are independently observed grammatical structures, not subject terms
+/// or a special intent vocabulary. The full composer still validates all
+/// source tokens and preserves unresolved semantic alternatives.
+pub(super) fn has_original_multirole_passive(graph:&Value)->bool{
+ let Some(nodes)=graph["tokens"].as_array()else{return false;};let roots=nodes.iter().filter(|n|n["head"]==0&&pos(n)=="VERB"&&tag(n).contains("VerbForm=Part")).collect::<Vec<_>>();let [root]=roots.as_slice()else{return false;};let Some(id)=id(root)else{return false;};
+ let patient=nodes.iter().filter(|n|n["head"]==id&&rel(n)=="nsubj:pass").count();let auxiliary=nodes.iter().filter(|n|n["head"]==id&&rel(n)=="aux:pass"&&tag(n).contains("VerbForm=Fin")).count();let marked=nodes.iter().filter(|n|n["head"]==id&&rel(n).starts_with("obl")&&nodes.iter().any(|m|m["head"]==n["id"]&&rel(m)=="case")).count();patient==1&&auxiliary==1&&marked>=2
+}
 /// Reuse already acquired native original English structures only after
 /// incumbent ordinary exact source interpretations have not succeeded.
 pub(super) fn admit_existing(s:&mut Interaction,model:&control_language_structure::StructureModel,baseline:&Value,lattice:&Value,grant:&Value,c:&AtomicBool)->Result<bool,String>{

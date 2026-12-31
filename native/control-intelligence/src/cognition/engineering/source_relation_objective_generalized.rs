@@ -279,16 +279,35 @@ pub(super) fn acquire(q:&Value,host:&HostPlan,objective:&str,root:&str,model:&Mo
    []=>{let candidates=domains.values().filter(|d|contains_role(body,&d.role)||contains_role(body,&d.element)).collect::<Vec<_>>();let [d]=candidates.as_slice()else{return Ok(None);};(d.role.clone(),source_ids(d),json!({"actualStartingOriginalCollection":d.role}))}
    _=>return Ok(None)
   };
-  let distinct=body.iter().any(|w|matches!(w.as_str(),"distinct"|"unique"));
-  let mut chain=Vec::new();
-  if let Some(at)=body.iter().position(|v|v=="through"){
-   // An exact directed chain follows each actual typed original
-   // reference declaration. Distinct terminal identity is a semantic
-   // requirement, not an accidental property of row order or value type.
+  let mut distinct=body.iter().any(|w|matches!(w.as_str(),"distinct"|"unique"));
+  let mut chain=Vec::new();let mut inferred_direction=Value::Null;let mut qualifier=Value::Null;
+  let mut path:Vec<String>=if let Some(at)=body.iter().position(|v|v=="through"){
+   let explicit=body[at+1..].iter().filter(|x|!matches!(x.as_str(),"and"|"then"|"through")).cloned().collect::<Vec<_>>();if explicit.is_empty(){return Ok(None);}explicit
+  }else{Vec::new()};
+  // Ordinary inverse surface wording names a target collection and the
+  // source relation's agent rather than its implementation field. The
+  // exact unique declared reference determines the directed field path.
+  if path.is_empty(){if let Some(at)=body.windows(2).position(|w|matches!(w[0].as_str(),"referenced"|"linked"|"selected")&&w[1]=="by"){
+   let target_terms=&body[..at];let agent_terms=&body[at+2..];
+   let source_named=referenced.as_slice().first().is_some_and(|(_,label)|agent_terms.iter().any(|w|w==*label));
+   if source_named{let candidates=ports_by_domain[&current].iter().filter(|p|domains.get(&p.target).is_some_and(|d|contains_role(target_terms,&d.role)||contains_role(target_terms,&d.element))).collect::<Vec<_>>();
+    let [port]=candidates.as_slice()else{return Ok(None);};path.push(port.field.clone());inferred_direction=json!({"actualOriginalInverseReferenceRoleWording":body[at..].join(" "),"actualDeclaredReferenceDirectionFrom":current,"actualDeclaredReferenceDirectionTo":port.target,"actualUniqueOriginalReferenceField":port.field,"actualNoNewReferenceRelationInvented":true});
+   }else{return Ok(None);}
+  }}
+  if !path.is_empty()&&!distinct{
+   // A following separately delimited uniqueness clause can modify the
+   // immediately preceding aggregate. Bind it only to the uniquely
+   // determined terminal entity and retain its exact source span.
+   let mut terminal=current.clone();let mut valid=true;for field in &path{let candidates=ports_by_domain.get(&terminal).into_iter().flatten().filter(|p|singular(&p.field)==singular(field)).collect::<Vec<_>>();if let [p]=candidates.as_slice(){terminal=p.target.clone();}else{valid=false;break;}}
+   if valid{if let Some((qa,qz))=clauses.iter().find(|(qa,_)|*qa>=*z).copied(){let source=&host.core[qa..qz];let qwords=words(source);let domain=&domains[&terminal];let dedicated=qwords.first().is_some_and(|v|matches!(v.as_str(),"count"|"include"|"sum"|"use"|"consider"))&&qwords.iter().any(|v|matches!(v.as_str(),"once"|"distinct"|"unique"))&&qwords.iter().any(|v|matches!(v.as_str(),"each"|"every"))&&qwords.iter().any(|v|matches!(v.as_str(),"once"|"only"))&&(contains_role(&qwords,&domain.role)||contains_role(&qwords,&domain.element))&&output_names.iter().all(|n|!qwords.contains(n));
+    if dedicated{distinct=true;qualifier=json!({"actualOriginalAggregateIdentityQualifierSpan":host.span((qa,qz)),"actualOriginalAggregateIdentityQualifierText":source,"actualBoundTerminalIdentityDomain":terminal,"actualAdjacentAggregateBinding":true});consumed.insert((qa,qz));}
+   }}
+  }
+  if !path.is_empty(){
+   // The independently expressed distinct identity requirement determines
+   // the set semantics; a reference join cannot silently multiply values.
    if !distinct{return Ok(None);}
-   let path=body[at+1..].iter().filter(|x|!matches!(x.as_str(),"and"|"then"|"through")).collect::<Vec<_>>();
-   if path.is_empty(){return Ok(None);}
-   for (depth,role) in path.into_iter().enumerate(){
+   for (depth,role) in path.iter().enumerate(){
     let Some(domain)=domains.get(&current)else{return Ok(None);};let candidates=ports_by_domain[&current].iter().filter(|p|singular(&p.field)==singular(role)).collect::<Vec<_>>();
     let [port]=candidates.as_slice()else{return Ok(None);};
     let item=format!("aggregate_source_{i}_{depth}");let member=format!("aggregate_member_{i}_{depth}");let acc=format!("aggregate_edges_{i}_{depth}");
@@ -308,7 +327,7 @@ pub(super) fn acquire(q:&Value,host:&HostPlan,objective:&str,root:&str,model:&Mo
     (value,json!({"kind":if integer{"integer"}else{"number"}}),json!({"actualOperation":"native-additive-reduction","actualOriginalNumericValueField":field,"actualOriginalNumericFieldShape":shape}))
    }
   };
-  let evidence=json!({"actualOriginalAggregateOperator":operator.name(),"actualOriginalClauseSpan":host.span((*a,*z)),"actualOriginalClause":text,"actualOriginalStartingIdentitySource":start_evidence,"actualOriginalDirectedReferenceComposition":chain,"actualDistinctTerminalIdentityPreserved":distinct,"actualFinalEntityDomain":current,"actualOriginalAggregateValueBinding":value_evidence,"actualNativeComputedExpression":projection,"actualNoExpectedOutputValueSupplied":true});
+  let evidence=json!({"actualOriginalAggregateOperator":operator.name(),"actualOriginalClauseSpan":host.span((*a,*z)),"actualOriginalClause":text,"actualOriginalStartingIdentitySource":start_evidence,"actualOriginalDirectedReferenceComposition":chain,"actualOriginalDirectedReferenceInference":inferred_direction,"actualOriginalSeparateAggregateIdentityQualifier":qualifier,"actualDistinctTerminalIdentityPreserved":distinct,"actualFinalEntityDomain":current,"actualOriginalAggregateValueBinding":value_evidence,"actualNativeComputedExpression":projection,"actualNoExpectedOutputValueSupplied":true});
   public_derivations.push(json!({"name":label,"actualNativeDerivedAggregate":evidence}));derivations.push(evidence);projections.insert(label.clone(),projection);shapes.insert(label.clone(),shape);consumed.insert((*a,*z));
  }
  let output=rec(projections);

@@ -742,6 +742,10 @@ pub(super) fn recover_with_grant(s:&mut Interaction,model:&control_language_stru
  if !registered_utterance(&s.source)||s.meaning.is_object()||!dialogue::original_grammar_permitted(s,&model.language){return Ok(false);}
  if !correction_requested(s){if let Some(grant)=grant{let meanings=dialogue::relative_source_meanings(s,model,baseline,lattice,grant,cancel)?;if !meanings.is_empty()&&typed_role_query::evaluate_readings(s,&meanings,&model.language,grant,cancel)?{return Ok(true);}}}
  if joint_reference::begin(s,model,baseline,lattice,memory,cancel)?{return Ok(true);}
+ // The ordinary source interpreter must preserve every independently
+ // observed passive argument; a binary proposal cannot consume it first.
+ let multirole_passive=std::iter::once(baseline).chain(lattice["hypotheses"].as_array().into_iter().flatten().map(|r|&r["graph"])).any(dialogue::native_multirole_passive_graph);
+ if multirole_passive{let fallback=json!({"work":(baseline["tokens"].as_array().map(Vec::len).unwrap_or(0)as u64).saturating_mul(64),"memoryBytes":memory});let local=grant.unwrap_or(&fallback);if dialogue::scoped_predication_from_native_graphs(s,model,baseline,lattice,local,cancel)?{return Ok(true);}}
  let mut lex=LexicalRecovery::new(memory);let mut proposals=derive(s,model,baseline,0,memory,cancel,&mut lex)?;proposals.extend(event_frame(s,model,baseline,0,memory,cancel,&mut lex)?);proposals.extend(coordinated(s,model,baseline,0,memory,cancel,&mut lex)?);
  let mut relatives=relative_conjunction(s,model,baseline,0,memory,cancel,&mut lex)?;
  for (i,row) in lattice["hypotheses"].as_array().into_iter().flatten().enumerate(){if cancel.load(std::sync::atomic::Ordering::Acquire){return Err("E_CANCELLED: open predicate recovery".into());}proposals.extend(derive(s,model,&row["graph"],i+1,memory,cancel,&mut lex)?);proposals.extend(event_frame(s,model,&row["graph"],i+1,memory,cancel,&mut lex)?);proposals.extend(coordinated(s,model,&row["graph"],i+1,memory,cancel,&mut lex)?);relatives.extend(relative_conjunction(s,model,&row["graph"],i+1,memory,cancel,&mut lex)?);}
@@ -786,7 +790,13 @@ pub(super) fn recover_with_grant(s:&mut Interaction,model:&control_language_stru
  // alternatives; retain its strongest (earliest) source interpretation.
  if correction_requested(s){proposals.retain(|p|p["meaning"]["supersedesFact"].is_string()||p["meaning"]["eventCorrection"].is_object());}
  proposals.sort_by_key(|r|r["structureRank"].as_u64().unwrap_or(u64::MAX));dialogue::coalesce_original_semantic_readings(&mut proposals);
- if proposals.is_empty(){if s.text.trim_end().ends_with('?')&&typed_role_query::interpret(s,model,baseline,lattice,memory,grant,cancel,&mut lex)?{return Ok(true);}return Ok(false);}
+ if proposals.is_empty(){
+  // Earlier flat alternatives may all have been rejected by exact source
+  // scope/correction validation only AFTER the initial scoped fallback.
+  // Do not discard the complete original meaning at that boundary.
+  if !scoped_coordination&&!multirole_passive{let fallback=json!({"work":(baseline["tokens"].as_array().map(Vec::len).unwrap_or(0)as u64).saturating_mul(64),"memoryBytes":memory});let local=grant.unwrap_or(&fallback);if dialogue::scoped_predication_from_native_graphs(s,model,baseline,lattice,local,cancel)?{return Ok(true);}}
+  if s.text.trim_end().ends_with('?')&&typed_role_query::interpret(s,model,baseline,lattice,memory,grant,cancel,&mut lex)?{return Ok(true);}return Ok(false);
+ }
  // A complete, unique source-covered utterance is an ordinary attributed
  // owner statement or read-only question. Do not turn every understood
  // new predicate into an intrusive confirmation. Genuine ambiguity,

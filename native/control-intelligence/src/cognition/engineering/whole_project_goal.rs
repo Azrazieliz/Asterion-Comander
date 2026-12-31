@@ -193,15 +193,19 @@ fn source_sequence(q:&Value,objective:&str,stages:&[(usize,usize)],catalog:&[Own
 /// A general original software objective can be offered to the project
 /// engine even when the specialized construction mechanisms do not cover it.
 /// This is scoped intent evidence only, not a generated application.
-pub(super) fn probe_ordinary_intent(original:&str,root:&str,memory:u64,c:&AtomicBool)->Result<Option<Value>,String>{
- if original.len()>8192{return Ok(None);}
+fn exact_owned_contract(contract:&Value,original:&str,revision:&str,memory:u64)->bool{
+ contract["schema"]=="asterion.control.original-objective-obligation-graph/1"&&contract["originalObjective"]==original&&contract["originalSha256"]==hash(original)&&contract["sourceStructureRevision"]==revision&&contract["actualSourcePragmaticCompositionProfile"]=="native-source-pragmatic-composition/4"&&contract["externalEffectsAuthorized"]==false&&contract["generatedCandidateConsulted"]==false&&super::resident_bytes(contract).is_ok_and(|n|n.saturating_mul(2)<=memory/2)
+}
+pub(super) fn probe_ordinary_intent(original:&str,root:&str,memory:u64,c:&AtomicBool)->Result<Option<Value>,String>{probe_ordinary_intent_with_contract(original,root,memory,None,c)}
+pub(super) fn probe_ordinary_intent_with_contract(original:&str,root:&str,memory:u64,owned:Option<&Value>,c:&AtomicBool)->Result<Option<Value>,String>{
+ if (original.len()as u64).saturating_mul(64)>memory/2{return Ok(None);}
  let terms=original.split(|c:char|!c.is_alphanumeric()).filter(|w|!w.is_empty()).map(str::to_lowercase).collect::<Vec<_>>();
  let directive=terms.iter().take(7).any(|x|matches!(x.as_str(),"create"|"build"|"write"|"implement"|"develop"|"code"|"construct"|"design"|"make"|"créer"|"développer"|"concevoir"|"implémenter"|"programmer"));
  let software=terms.iter().any(|x|matches!(x.as_str(),"application"|"app"|"software"|"program"|"repository"|"project"|"system"|"tool"|"service"|"platform"|"client"|"server"|"website"|"extension"|"module"|"logiciel"|"programme"|"projet"|"système"|"outil"));
  if !directive||!software{return Ok(None);}
  if terms.first().is_some_and(|x|matches!(x.as_str(),"why"|"what"|"how"|"when"|"which"|"where"|"explain"|"describe"|"pourquoi"|"comment"|"quel"|"quand"|"explique"))&&!terms.iter().take(4).any(|x|x=="please"||x=="svp"){return Ok(None);}
  use control_language_structure::{embedded,embedded_boundary,embedded_semantic,objective as language};
- let contract=if memory>=48<<20{
+ let contract=if let Some(contract)=owned.filter(|v|exact_owned_contract(v,original,embedded::MODEL_REVISION,memory)){contract.clone()}else if memory>=48<<20{
     match (||{let model=embedded::model(memory)?;let semantic=embedded_semantic::model(model,memory)?;let boundary=embedded_boundary::model(memory)?;
       language::source_contract(model,Some(semantic),Some(boundary),original,memory,c)})(){
       Ok(v)=>v,Err(e) if e.starts_with("E_CANCELLED")=>return Err(e),Err(_)=>Value::Null
@@ -218,7 +222,8 @@ pub(super) fn probe_ordinary_intent(original:&str,root:&str,memory:u64,c:&Atomic
 /// an actual source-derived requirement counterexample contradicts it.
 fn apply_original_requirement_verification(q:&Value,objective:&str,root:&str,requirements:&Value,catalog:&[Owned],routes:&mut Vec<Value>,result:&mut Value,b:&mut Budget,c:&AtomicBool)->Result<(),String>{result["actualSourceOnlyDeferredCandidateVerification"]=json!(routes.iter().filter(|r|r["actualIndependentEvaluationDeferred"]==true).map(|r|&r["route"]).collect::<Vec<_>>());let verification=match project_original_verification::assess(q,objective,root,requirements,catalog,routes,b,c){Ok(v)=>v,Err(e)if e.starts_with("E_RESOURCE")=>json!({"actualOriginalRequirementVerificationResourceRenewalRequired":e,"actualSourceDisjointIndependentProjectAcceptanceEstablished":false}),Err(e)=>return Err(e)};let failed=verification["actualNewlyContradictedCandidateDigests"].as_array().into_iter().flatten().filter_map(Value::as_str).collect::<BTreeSet<_>>();let conflicts=verification["actualOriginalRequirementConflicts"].as_array().is_some_and(|r|!r.is_empty());for route in routes.iter_mut(){if route.get("result").is_none(){continue;}let exact=digest("control.original-engineering-candidate-review",&route["result"])?;let id=verification["actualFrozenCandidatePublicInterfaces"].as_array().into_iter().flatten().find(|r|r["route"]==route["route"]&&r["actualExactSourceArtifactDigest"]==exact).and_then(|r|r["candidateDigest"].as_str());if conflicts||id.is_some_and(|id|failed.contains(id)){let source=route.as_object_mut().unwrap().remove("result").unwrap();route["unresolved"]=json!({"state":if conflicts{"original-project-requirements-contradict-each-other"}else{"native-frozen-source-candidate-contradicts-original-requirement"},"actualFrozenCandidateSource":source,"actualOriginalCandidateVerificationDigest":id,"actualSourcePublicationAuthorized":false,"actualIndependentOriginalMeaningStillRequired":true});}}result["actualOriginalVerificationRepairBasis"]=verification["actualOriginalVerificationRepairBasis"].clone();result["actualOriginalProjectRequirementVerification"]=verification;Ok(())}
 pub(super) fn rederive_original_verification_fit(q:&Value,objective:&str,fit:&mut Vec<super::repository_system_invention::Example>)->Result<Value,String>{project_original_verification::verified_repair_fit(q,objective,fit)}
-pub(super) fn run(q:&Value,c:&AtomicBool)->Result<Value,String>{
+pub(super) fn run(q:&Value,c:&AtomicBool)->Result<Value,String>{run_with_owned_contract(q,None,c)}
+pub(super) fn run_with_owned_contract(q:&Value,owned:Option<&Value>,c:&AtomicBool)->Result<Value,String>{
  let objective=nonempty(q,"objective")?;let root=nonempty(q,"sourceRoot")?;
  let mut resumed=None;let mut retained_portfolio=None;let mut original_portfolio_checkpoint=None;
  if let Some(cp)=q.get("checkpoint").filter(|v|!v.is_null()){
@@ -229,7 +234,7 @@ pub(super) fn run(q:&Value,c:&AtomicBool)->Result<Value,String>{
     child.as_object_mut().unwrap().remove("checkpoint");resumed=Some(child);
  }
  let q=resumed.as_ref().unwrap_or(q);let mut budget=Budget::new(q)?;budget.memory(q)?;let memory=q["grant"]["memoryBytes"].as_u64().unwrap_or(192<<20);
- use control_language_structure::{embedded,embedded_boundary,embedded_semantic,objective as language};let m=embedded::model(memory)?;let sem=embedded_semantic::model(m,memory)?;let bd=embedded_boundary::model(memory)?;let contract=language::source_contract(m,Some(sem),Some(bd),&objective,memory,c)?;
+ use control_language_structure::{embedded,embedded_boundary,embedded_semantic,objective as language};let m=embedded::model(memory)?;let contract=if let Some(contract)=owned.filter(|v|exact_owned_contract(v,&objective,&m.revision,memory)){contract.clone()}else{let sem=embedded_semantic::model(m,memory)?;let bd=embedded_boundary::model(memory)?;language::source_contract(m,Some(sem),Some(bd),&objective,memory,c)?};
  let mut earlier_architecture=None;
  if (retained_portfolio.is_none()||q["architectureIndexCheckpoint"].is_object())&&q["nativeWholeProjectExactSourceRolePage"].is_null()&&q["reviewedEffectProtocolContract"].is_null()&&!super::natural_source_project::admitted_original_declarations(&objective)&&q["reviewedExecutedSourceProcedures"].as_array().is_none_or(|rows|rows.is_empty())&&q["reviewedServiceContractDocuments"].is_null()&&!super::typed_program_source_lifting::requested(q,&objective){
    let original_architecture=match budget.investigation_slice(3){Ok(mut child)=>{let actual=super::repository_architecture_repair::run(q,&objective,&contract,&mut child,c);budget.settle_investigation(&child)?;match actual{Ok(v)=>v,Err(e)if e.starts_with("E_CANCELLED")||e.starts_with("E_INTEGRITY")||e.starts_with("E_PROVENANCE")||e.starts_with("E_REVISION")=>return Err(e),Err(e)=>Some(json!({"state":"native-original-static-source-architecture-diagnosis","actualOriginalArchitectureStrategyUnresolved":e,"actualOriginalStaticArchitectureInvestigationRequiresContinuation":true,"actualWholeOriginalObjectiveFulfillmentEstablished":false}))}},Err(e)=>Some(json!({"state":"native-original-static-source-architecture-diagnosis","actualOriginalArchitectureStrategyUnresolved":e}))};
