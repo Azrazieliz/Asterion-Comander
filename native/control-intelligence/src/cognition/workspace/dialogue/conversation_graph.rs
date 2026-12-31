@@ -421,7 +421,7 @@ pub(super) fn retain_native_prepared_reply(s:&mut Interaction,answer:&str)->Resu
 /// model. Recent turns and relevant earlier source topics compete for the
 /// actual model context extent; source bytes and speaker boundaries are
 /// preserved, never paraphrased into invented owner/assistant turns.
-fn exact_learned_vector(row:&Value,text:&str,pin:&str)->Option<Vec<f64>>{
+pub(super) fn exact_learned_vector(row:&Value,text:&str,pin:&str)->Option<Vec<f64>>{
  if !matches!(row["schema"].as_str(),Some("asterion.control.native-learned-contextual-representation/1"|"asterion.control.native-learned-contextual-representation/2"))||row["checkpointSha256"]!=pin||
     row["originalTextSha256"]!=asterion_store::persistence::hash(text.as_bytes())||row["actualNativeNumericalContextObserved"]!=true||
     row["actualSemanticEquivalenceEstablished"]!=false{return None;}
@@ -430,7 +430,7 @@ fn exact_learned_vector(row:&Value,text:&str,pin:&str)->Option<Vec<f64>>{
  let vector=values.iter().map(Value::as_f64).collect::<Option<Vec<_>>>()?;
  if vector.is_empty()||vector.iter().any(|v|!v.is_finite())||row["actualNativeStateVectorSha256"]!=asterion_store::persistence::hash(&serde_json::to_vec(values).ok()?){return None;}Some(vector)
 }
-fn learned_association(current:&[f64],prior:&[f64])->Option<f64>{
+pub(super) fn learned_association(current:&[f64],prior:&[f64])->Option<f64>{
  if current.len()!=prior.len()||current.is_empty(){return None;}
  let dot=current.iter().zip(prior).map(|(a,b)|a*b).sum::<f64>();let a=current.iter().map(|x|x*x).sum::<f64>();let b=prior.iter().map(|x|x*x).sum::<f64>();
  let norm=(a*b).sqrt();(norm.is_finite()&&norm>0.&&dot.is_finite()).then(||(dot/norm).clamp(-1.,1.))
@@ -459,7 +459,7 @@ pub(super) fn native_mechanism_associations(s:&Interaction)->Value{
  let mechanisms=scores.into_iter().map(|(id,(positive,negative,count,competing))|(id,json!({"actualPositiveWeightedSourceObservations":positive,"actualNegativeWeightedSourceObservations":negative,"actualDistinctSourceObservations":count,"actualCompetingObservationCount":competing,"actualLearnedStrategyMarginalPreference":1.+0.25*(positive-negative)/(positive+negative+4.),"actualCurrentCompetenceNotEstablishedByAssociation":true}))).collect::<serde_json::Map<String,Value>>();
  json!({"schema":"asterion.control.native-learned-source-strategy-associations/1","actualModelCheckpointSha256":model,"actualCurrentOriginalSource":s.source,"actualCurrentOriginalTextSha256":asterion_store::persistence::hash(s.text.as_bytes()),"actualOriginalOutcomeEvidenceDigest":digest("control.native-learned-strategy-evidence",&json!(evidence)).ok(),"actualObservedMechanismSourceCount":evidence.len(),"actualMechanismAssociations":mechanisms,"actualSourcePrerequisitesOrEffectAuthorityChanged":false,"actualIndependentCompetenceEstablished":false})
 }
-pub(super) fn native_language_prefix(s:&Interaction,attention_hint:u64,physical_budget:u64,direct_attention_only:bool)->Result<(String,Value),String>{
+pub(super) fn native_language_prefix_packer(s:&Interaction)->impl Fn(u64,u64,bool)->Result<(String,Value),String>+'_ {
  let mut rows=vec![];let mut seen=BTreeSet::new();let project=json!(super::super::meaning_context::project_identity(s));let model=s.learned_dialogue["checkpointSha256"].as_str().unwrap_or("");let current=exact_learned_vector(&s.learned_dialogue["actualCurrentNativeLanguageRepresentation"],&s.text,model);let terms=|v:&str|v.split(|c:char|!c.is_alphanumeric()).filter(|w|!w.is_empty()).map(str::to_lowercase).collect::<BTreeSet<_>>();let query=terms(&s.text);
  for (position,row) in validated_entries(s).enumerate(){
   let Some(source)=row["originalSource"].as_str()else{continue;};let Some(text)=row["originalText"].as_str()else{continue;};
@@ -480,13 +480,15 @@ pub(super) fn native_language_prefix(s:&Interaction,attention_hint:u64,physical_
  // source admission. A long recent turn or most relevant original topic is
  // not silently thrown out just because it exceeds a small attention window.
  // The native recurrent prefill can renew work without losing these bytes.
- let latest=rows.iter().map(|r|r.0).min();let soft=attention_hint.min(physical_budget);let capacity=if direct_attention_only{soft}else{physical_budget};
+ let latest=rows.iter().map(|r|r.0).min();
  rows.sort_by(|a,b|{let score=|r:&(usize,usize,f64,u64,String,String,&str,Option<&str>)|((r.1+1)as f64*1024./(r.0+1)as f64)+r.2.max(0.)*512.;score(b).total_cmp(&score(a)).then(a.0.cmp(&b.0))});
- let best=rows.first().map(|r|r.0);let mut selected=vec![];let mut omitted=vec![];let mut extent=0u64;let mut soft_expanded=false;
+ let best=rows.first().map(|r|r.0);
  // Reserve the immediate prior original occurrence, then the best remaining
  // topic, before filling the soft context with the other ranked sources.
  rows.sort_by(|a,b|{let priority=|r:&(usize,usize,f64,u64,String,String,&str,Option<&str>)|if Some(r.0)==latest{0}else if Some(r.0)==best{1}else{2};priority(a).cmp(&priority(b))});
- for (position,relevant,association,original_cost,source,digest,text,reply) in rows{
+ move |attention_hint,physical_budget,direct_attention_only|{
+ let soft=attention_hint.min(physical_budget);let capacity=if direct_attention_only{soft}else{physical_budget};let mut selected=vec![];let mut omitted=vec![];let mut extent=0u64;let mut soft_expanded=false;
+ for (position,relevant,association,original_cost,source,digest,text,reply) in rows.iter().cloned(){
   let critical=Some(position)==latest||Some(position)==best;
   let mut spans=Value::Null;let mut transcript=String::new();
   if original_cost<=capacity.saturating_sub(extent)&&(extent.saturating_add(original_cost)<=soft||critical){transcript=format!("\n[user]\n{text}\n");if let Some(answer)=reply{transcript.push_str(&format!("\n[assistant]\n{answer}\n"));}}
@@ -513,5 +515,6 @@ pub(super) fn native_language_prefix(s:&Interaction,attention_hint:u64,physical_
  }
  selected.sort_by_key(|r|std::cmp::Reverse(r.0));let receipts=selected.iter().map(|r|json!({"originalSource":r.2,"actualOriginalTextSha256":r.3,"actualExactContextBytes":r.1.len(),"actualLexicalOverlap":r.4,"actualNativeLearnedAssociation":r.5,"actualSelectedOriginalRoleSpans":r.6,"actualSourceMeaningNotReplacedByRelevance":true})).collect::<Vec<_>>();
  let deferred_pin=digest("control.exact-deferred-native-dialogue-context",&json!(omitted))?;
- Ok((selected.into_iter().map(|r|r.1).collect(),json!({"actualSelectedOriginalContext":receipts,"actualDeferredOriginalContextCount":omitted.len(),"actualDeferredOriginalContextDigest":deferred_pin,"actualDeferredOriginalContextStillRetainedInCommonDiscourse":true,"actualContextBytes":extent,"attentionPlanningHintBytes":attention_hint,"actualPhysicalContextGrantBytes":physical_budget,"actualWholeOriginalContextBeyondAttentionHintRetained":soft_expanded,"actualBoundedCausalWindowSelection":direct_attention_only,"actualSourceMeaningOrAuthorityChanged":false})))
+ Ok((selected.into_iter().map(|r|r.1).collect(),json!({"actualSelectedOriginalContext":receipts,"actualDeferredOriginalContextCount":omitted.len(),"actualDeferredOriginalContextDigest":deferred_pin,"actualDeferredOriginalContextStillRetainedInCommonDiscourse":true,"actualContextBytes":extent,"attentionPlanningHintBytes":attention_hint,"actualPhysicalContextGrantBytes":physical_budget,"actualWholeOriginalContextBeyondAttentionHintRetained":soft_expanded,"actualBoundedCausalWindowSelection":direct_attention_only,"actualExactHistoryWorkingSetReusedForPromptPacking":true,"actualSourceMeaningOrAuthorityChanged":false})))
+ }
 }

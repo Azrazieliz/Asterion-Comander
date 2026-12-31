@@ -50,7 +50,8 @@ pub fn retire(q:&Value)->Result<Value>{
     Ok(json!({"checkpointSha256":pin,"actualReadOnlyCandidateRetired":retired,"externalEffectsAuthorized":false}))
 }
 pub fn available(pin:&str)->bool{resident().lock().ok().is_some_and(|slot|slot.as_ref().is_some_and(|m|m.pin==pin))}
-pub fn propose(pin:&str,prompt:&str,cursor:Option<&Value>,memory:u64,work:u64,max_tokens:u64,c:&AtomicBool)->Result<Value>{
+pub fn propose(pin:&str,prompt:&str,cursor:Option<&Value>,memory:u64,work:u64,max_tokens:u64,c:&AtomicBool)->Result<Value>{propose_ordinary(pin,prompt,cursor,memory,work,max_tokens,false,c)}
+pub fn propose_ordinary(pin:&str,prompt:&str,cursor:Option<&Value>,memory:u64,work:u64,max_tokens:u64,renewable:bool,c:&AtomicBool)->Result<Value>{
     cancelled(c)?;
     let (model,admitted)={
         let slot=resident().lock().map_err(|_|"E_RESOURCE: native dialogue candidate lock")?;
@@ -58,7 +59,7 @@ pub fn propose(pin:&str,prompt:&str,cursor:Option<&Value>,memory:u64,work:u64,ma
         (Arc::clone(&current.model),current.grant)
     };
     let memory=memory.min(admitted);
-    let model=match model.as_ref(){NativeDialogueModel::Transformer(model)=>return model.propose(pin,prompt,cursor,memory,work,max_tokens,c),NativeDialogueModel::Recurrent(model)=>model};
+    let model=match model.as_ref(){NativeDialogueModel::Transformer(model)=>return model.propose_ordinary(pin,prompt,cursor,memory,work,max_tokens,renewable,c),NativeDialogueModel::Recurrent(model)=>model};
     let mut request=json!({"checkpointSha256":pin,"prompt":prompt,"beamWidth":2,"maxNewTokens":max_tokens,"actualOrdinaryDialogueDecoding":true});
     if let Some(cursor)=cursor{
         request["candidateDecodingCursor"]=cursor["candidateDecodingCursor"].clone();

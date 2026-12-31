@@ -15,12 +15,17 @@ struct Fold{unigram:Counts,bigram:BTreeMap<u32,Counts>,trigram:BTreeMap<u64,Coun
 #[derive(Clone,Serialize,Deserialize)]
 pub(super) struct Metadata{pub source_digest:String,pub vocabulary_digest:String,pub packed_sha256:String,pub packed_bytes:u64,pub estimated_resident_bytes:u64,pub original_targets:u64,pub original_source_groups:u64}
 #[derive(Clone,Serialize,Deserialize)]struct OriginalPrior{source_digest:String,vocabulary_digest:String,vocabulary_size:usize,folds:[Fold;2]}
-pub(super) struct Prior{data:OriginalPrior,packed:Vec<u8>,pub metadata:Metadata}
+pub(super) struct Prior{data:OriginalPrior,packed:Vec<u8>,pub metadata:Metadata,unigram_bases:Option<[Vec<f32>;3]>}
 fn key(a:usize,b:usize)->u64{(a as u64)<<32|b as u64}
 fn vocabulary_digest(pieces:&[Vec<u8>],merges:&[(usize,usize)])->Result<String>{struct Sink(Sha256);impl Write for Sink{fn write(&mut self,b:&[u8])->std::io::Result<usize>{self.0.update(b);Ok(b.len())}fn flush(&mut self)->std::io::Result<()>{Ok(())}}let mut sink=Sink(Sha256::new());serde_json::to_writer(&mut sink,&(pieces,merges)).map_err(|e|e.to_string())?;Ok(format!("{:x}",sink.0.finalize()))}
 pub(super) fn fold(source:&str)->usize{let digest=hash(source.as_bytes());usize::from(digest.as_bytes()[0]%2)}
 fn estimated(data:&OriginalPrior)->u64{data.folds.iter().map(|f|{let rows=f.bigram.len().saturating_add(f.trigram.len());let pairs=f.bigram.values().chain(f.trigram.values()).map(|r|r.next.len()as u64).sum::<u64>();(rows as u64).saturating_mul(256).saturating_add(pairs.saturating_mul(64)).saturating_add((f.unigram.next.len()+f.groups.len())as u64*128)}).fold(0u64,u64::saturating_add)}
 impl Prior{
+ fn make(data:OriginalPrior,packed:Vec<u8>,metadata:Metadata,memory:u64)->Self{
+  let cache=(data.vocabulary_size as u64).saturating_mul(12);let live=metadata.estimated_resident_bytes.saturating_add(metadata.packed_bytes);let unigram_bases=if memory.saturating_sub(live)>cache.saturating_mul(64).saturating_add(16<<20){Some(std::array::from_fn(|mode|{let a=if mode==0{None}else{Some(&data.folds[0].unigram)};let b=if mode==1{None}else{Some(&data.folds[1].unigram)};let mut p=vec![1./data.vocabulary_size as f32;data.vocabulary_size];Self::apply(&mut p,a,b);p}))}else{None};Self{data,packed,metadata,unigram_bases}
+ }
+ pub(super) fn resident_bytes(&self)->u64{self.metadata.estimated_resident_bytes.saturating_add(self.metadata.packed_bytes).saturating_add(self.unigram_bases.as_ref().map_or(0,|p|p.iter().map(|x|x.capacity()as u64*4).sum()))}
+
  pub(super) fn build(rows:&[Example],pieces:&[Vec<u8>],merges:&[(usize,usize)],source_digest:&str,memory:u64,work:&mut u64,c:&AtomicBool)->Result<Self>{
   Self::build_inner(rows,pieces,merges,source_digest,memory,work,c,false)
  }
@@ -35,17 +40,17 @@ impl Prior{
   let mut zip=flate2::write::ZlibEncoder::new(Vec::new(),flate2::Compression::fast());serde_json::to_writer(&mut zip,&data).map_err(|e|e.to_string())?;let packed=zip.finish().map_err(|e|e.to_string())?;
   if live.saturating_add(packed.len()as u64)>memory{return Err("E_RESOURCE: exact retained original lexical prior bytes".into());}
   let metadata=Metadata{source_digest:source_digest.into(),vocabulary_digest:data.vocabulary_digest.clone(),packed_sha256:hash(&packed),packed_bytes:packed.len()as u64,estimated_resident_bytes:live,original_targets:totals,original_source_groups:data.folds.iter().map(|f|f.groups.len()as u64).sum()};
-  Ok(Self{data,packed,metadata})
+  Ok(Self::make(data,packed,metadata,memory))
  }
  /// Merge a genuinely fresh original source cohort into the exact earlier
  /// lexical resource. Original group folds are immutable. The existing
  /// candidate remains recoverable and no historical source is re-tokenized.
  pub(super) fn extend(&self,rows:&[Example],pieces:&[Vec<u8>],merges:&[(usize,usize)],cumulative_digest:&str,memory:u64,work:&mut u64,c:&AtomicBool)->Result<Self>{
   let fresh_digest=digest_rows(rows);if cumulative_digest!=hash(format!("{}:{}",self.metadata.source_digest,fresh_digest).as_bytes())||rows.iter().any(|r|self.original_source_fold(&r.source).is_some()){return Err("E_SCOPE: exact fresh original lexical source succession".into());}
-  let incumbent=self.metadata.estimated_resident_bytes.saturating_add(self.metadata.packed_bytes);let available=memory.saturating_sub(incumbent.saturating_mul(2));
+  let incumbent=self.resident_bytes();let available=memory.saturating_sub(incumbent.saturating_mul(2));
   let fresh=Self::build_inner(rows,pieces,merges,&fresh_digest,available,work,c,true)?;
   if fresh.data.vocabulary_digest!=self.data.vocabulary_digest||fresh.data.vocabulary_size!=self.data.vocabulary_size{return Err("E_INTEGRITY: original lexical vocabulary changed during succession".into());}
-  let fresh_extent=fresh.metadata.estimated_resident_bytes.saturating_add(fresh.metadata.packed_bytes);
+  let fresh_extent=fresh.resident_bytes();
   if incumbent.saturating_mul(2).saturating_add(fresh_extent.saturating_mul(2))>memory{return Err("E_RESOURCE: exact cumulative lexical merge peak".into());}
   take_work(work,self.metadata.estimated_resident_bytes.saturating_add(fresh.metadata.estimated_resident_bytes)/16)?;
   let mut data=self.data.clone();data.source_digest=cumulative_digest.to_owned();
@@ -58,13 +63,13 @@ impl Prior{
   let live=estimated(&data);let mut zip=flate2::write::ZlibEncoder::new(Vec::new(),flate2::Compression::fast());serde_json::to_writer(&mut zip,&data).map_err(|e|e.to_string())?;let packed=zip.finish().map_err(|e|e.to_string())?;
   if incumbent.saturating_add(live).saturating_add(packed.len()as u64)>memory{return Err("E_RESOURCE: exact cumulative lexical source retention".into());}
   let metadata=Metadata{source_digest:cumulative_digest.into(),vocabulary_digest:data.vocabulary_digest.clone(),packed_sha256:hash(&packed),packed_bytes:packed.len()as u64,estimated_resident_bytes:live,original_targets:self.metadata.original_targets.checked_add(new_targets).ok_or("E_RESOURCE: cumulative original lexical targets")?,original_source_groups:data.folds.iter().map(|f|f.groups.len()as u64).sum()};
-  Ok(Self{data,packed,metadata})
+  Ok(Self::make(data,packed,metadata,memory.saturating_sub(incumbent)))
  }
  pub(super) fn read(meta:&Metadata,packed:Vec<u8>,pieces:&[Vec<u8>],merges:&[(usize,usize)],memory:u64)->Result<Self>{
   if packed.len()as u64!=meta.packed_bytes||hash(&packed)!=meta.packed_sha256||meta.estimated_resident_bytes.saturating_add(meta.packed_bytes)>memory||meta.vocabulary_digest!=vocabulary_digest(pieces,merges)?{return Err("E_INTEGRITY: original transformer lexical prior identity".into());}
   let mut reader=flate2::read::ZlibDecoder::new(packed.as_slice()).take(memory);let data:OriginalPrior=serde_json::from_reader(&mut reader).map_err(|e|e.to_string())?;
   let v=pieces.len();if data.vocabulary_size!=v||data.source_digest!=meta.source_digest||data.vocabulary_digest!=meta.vocabulary_digest||estimated(&data)!=meta.estimated_resident_bytes||data.folds.iter().map(|f|f.unigram.total).sum::<u64>()!=meta.original_targets||data.folds.iter().map(|f|f.groups.len()as u64).sum::<u64>()!=meta.original_source_groups||!data.folds[0].groups.is_disjoint(&data.folds[1].groups)||data.folds.iter().any(|f|!f.unigram.valid(v)||f.bigram.iter().any(|(&k,r)|k as usize>=v||!r.valid(v))||f.trigram.iter().any(|(&k,r)|(k>>32)as usize>=v||(k&0xffff_ffff)as usize>=v||!r.valid(v))){return Err("E_INTEGRITY: transformer source prior inventory".into());}
-  Ok(Self{data,packed,metadata:meta.clone()})
+  Ok(Self::make(data,packed,meta.clone(),memory))
  }
  pub(super) fn packed(&self)->&[u8]{&self.packed}
  pub(super) fn original_source_fold(&self,source:&str)->Option<usize>{let f=fold(source);self.data.folds[f].groups.contains(&hash(source.as_bytes())).then_some(f)}
@@ -75,8 +80,8 @@ impl Prior{
   let denom=total as f64+distinct as f64;let escape=(distinct as f64/denom)as f32;for x in p.iter_mut(){*x*=escape;}for r in [a,b].into_iter().flatten(){for(&id,&n)in &r.next{p[id as usize]+=(n as f64/denom)as f32;}}
  }
  pub(super) fn probabilities(&self,history:&[usize],own_source_fold:Option<usize>)->Vec<f32>{
-  let (a,b)=match own_source_fold{Some(0)=>(None,Some(&self.data.folds[1])),Some(1)=>(Some(&self.data.folds[0]),None),_=>(Some(&self.data.folds[0]),Some(&self.data.folds[1]))};let mut p=vec![1./self.data.vocabulary_size as f32;self.data.vocabulary_size];
-  Self::apply(&mut p,a.map(|f|&f.unigram),b.map(|f|&f.unigram));if let Some(&last)=history.last(){Self::apply(&mut p,a.and_then(|f|f.bigram.get(&(last as u32))),b.and_then(|f|f.bigram.get(&(last as u32))));if history.len()>1{let k=key(history[history.len()-2],last);Self::apply(&mut p,a.and_then(|f|f.trigram.get(&k)),b.and_then(|f|f.trigram.get(&k)));}}p
+  let (a,b)=match own_source_fold{Some(0)=>(None,Some(&self.data.folds[1])),Some(1)=>(Some(&self.data.folds[0]),None),_=>(Some(&self.data.folds[0]),Some(&self.data.folds[1]))};let mut p=if let Some(cache)=&self.unigram_bases{cache[match own_source_fold{Some(0)=>0,Some(1)=>1,_=>2}].clone()}else{let mut p=vec![1./self.data.vocabulary_size as f32;self.data.vocabulary_size];Self::apply(&mut p,a.map(|f|&f.unigram),b.map(|f|&f.unigram));p};
+  if let Some(&last)=history.last(){Self::apply(&mut p,a.and_then(|f|f.bigram.get(&(last as u32))),b.and_then(|f|f.bigram.get(&(last as u32))));if history.len()>1{let k=key(history[history.len()-2],last);Self::apply(&mut p,a.and_then(|f|f.trigram.get(&k)),b.and_then(|f|f.trigram.get(&k)));}}p
  }
 }
 
@@ -88,7 +93,7 @@ mod succession_tests{
  #[test]fn cumulative_original_lexical_prior_preserves_independent_folds(){
   let first=source_in(0,0);let second=source_in(1,0);let new=source_in(0,1);let earlier=[row(&first,"alpha"),row(&second,"beta")];let fresh=[row(&new,"gamma")];
   let pieces=(0..BASE).map(|i|if i<256{vec![i as u8]}else{vec![]}).collect::<Vec<_>>();let cancel=AtomicBool::new(false);let mut work=100_000_000;let memory=64<<20;
-  let prior=Prior::build(&earlier,&pieces,&[],&digest_rows(&earlier),memory,&mut work,&cancel).unwrap();let immutable=prior.metadata.packed_sha256.clone();let cumulative=hash(format!("{}:{}",prior.metadata.source_digest,digest_rows(&fresh)).as_bytes());
+  let mut prior=Prior::build(&earlier,&pieces,&[],&digest_rows(&earlier),memory,&mut work,&cancel).unwrap();let cached=prior.probabilities(&[97,98],Some(0));let base=prior.unigram_bases.take();assert!(base.is_some());assert_eq!(cached,prior.probabilities(&[97,98],Some(0)));prior.unigram_bases=base;let immutable=prior.metadata.packed_sha256.clone();let cumulative=hash(format!("{}:{}",prior.metadata.source_digest,digest_rows(&fresh)).as_bytes());
   let successor=prior.extend(&fresh,&pieces,&[],&cumulative,memory,&mut work,&cancel).unwrap();assert_eq!(prior.metadata.packed_sha256,immutable);assert_eq!(prior.metadata.original_source_groups,2);assert_eq!(successor.metadata.original_source_groups,3);assert_eq!(successor.original_source_fold(&first),Some(0));assert_eq!(successor.original_source_fold(&second),Some(1));assert_eq!(successor.original_source_fold(&new),Some(0));
   assert_eq!(prior.probabilities(&[97,98],Some(0)),successor.probabilities(&[97,98],Some(0)));let fake=hash(format!("{}:{}",successor.metadata.source_digest,digest_rows(&fresh)).as_bytes());assert!(successor.extend(&fresh,&pieces,&[],&fake,memory,&mut work,&cancel).is_err());
  }

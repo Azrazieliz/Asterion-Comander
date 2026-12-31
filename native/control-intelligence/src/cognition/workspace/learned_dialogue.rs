@@ -11,10 +11,10 @@ pub(super) fn admit(q:&Value)->Result<Value,String>{
  if row["readOnlyNativeDialogueCandidate"]!=true||row["externalEffectsAuthorized"]!=false||
  row["productionActivationAuthorized"]!=false{return Err("E_SCOPE: read-only native language candidate selection".into());}
  if !control_language_structure::causal_sequence::conversation_runtime::available(pin){return Err("E_STALE: native conversational candidate is not resident".into());}
- let tokens=row["responseTokens"].as_u64().unwrap_or(192);let dependencies=row["sourceDependencies"].as_array().cloned().unwrap_or_default();
+ let explicit=row.get("responseTokens").is_some();let tokens=if explicit{row["responseTokens"].as_u64().ok_or("E_SCOPE: explicit native response extent must be an integer")?}else{192};let dependencies=row["sourceDependencies"].as_array().cloned().unwrap_or_default();
  if dependencies.iter().any(|v|v.as_str().is_none_or(str::is_empty)){return Err("E_SCOPE: native learned model source dependencies".into());}
- if tokens==0||tokens>4096{return Err("E_RESOURCE: native language response quantum outside decoding transport extent".into());}
- Ok(json!({"checkpointSha256":pin,"responseTokens":tokens,"sourceDependencies":dependencies,"actualReviewedDialogueTaskId":row["actualReviewedDialogueTaskId"],"actualReviewedDialogueResultDigest":row["actualReviewedDialogueResultDigest"],"state":"admitted","externalEffectsAuthorized":false}))
+ if tokens==0{return Err("E_RESOURCE: positive native language response extent required".into());}
+ Ok(json!({"checkpointSha256":pin,"responseTokens":tokens,"actualOrdinaryResponseExtentRenewable":!explicit,"sourceDependencies":dependencies,"actualReviewedDialogueTaskId":row["actualReviewedDialogueTaskId"],"actualReviewedDialogueResultDigest":row["actualReviewedDialogueResultDigest"],"state":"admitted","externalEffectsAuthorized":false}))
 }
 /// Admit a numerical representation before the common symbolic and
 /// perceptual mechanisms choose their strategy. It can rank source context,
@@ -40,7 +40,7 @@ fn partial_source_conversation(s:&Interaction)->bool{
  s.answers["candidate"].is_null()&&s.answers["actualResult"].is_null()&&s.answers["execution"].is_null()&&s.answers["actualNativeGraphExecution"].is_null()
 }
 pub(super) fn should_begin(s:&Interaction)->bool{
- if s.learned_dialogue["state"]!="admitted"||!s.objective_analysis_authorized||
+ if !matches!(s.learned_dialogue["state"].as_str(),Some("admitted"|"proposed"|"generating"))||s.learned_dialogue["state"]=="generating"&&s.learned_dialogue["actualCommonProposalActive"]!=true||!s.objective_analysis_authorized||
  !matches!(s.phase.as_str(),"done"|"blocked")||!s.plan.is_null()||!s.source.starts_with("utterance:")&& !s.source.starts_with("transient:"){return false;}
  // A source or computational result stays the actual answer. A learned
  // response is not a replacement for an unresolved authorization request,
@@ -77,20 +77,26 @@ fn bounded_observation_text(f:&Fact,extent:u64)->Result<Option<(String,String)>,
  let mut sink=Sink(Sha256::new());serde_json::to_writer(&mut sink,f).map_err(|e|e.to_string())?;
  let atom=String::from_utf8(out.value).map_err(|e|e.to_string())?;Ok(Some((atom,format!("{:x}",sink.0.finalize()))))
 }
-fn current_source_context(s:&Interaction,extent:u64,c:&AtomicBool)->Result<(String,Value),String>{
+struct SourceCandidate{lexical:usize,body:String,receipt:Value,association:Option<f64>}
+struct SourceContextInventory{rows:Vec<SourceCandidate>,total:u64,learned_scored:u64,working_extent:u64}
+/// Collect one actual source working set, then reuse it as exact tokenizer
+/// measurement changes the optional prompt extent. Neither ranking nor a
+/// learned association changes a fact, source authority or source scope.
+fn current_source_context(s:&Interaction,extent:u64,physical:u64,pin:&str,memory:u64,work:&mut u64,c:&AtomicBool)->Result<SourceContextInventory,String>{
+ use std::cmp::Reverse;
  let terms=|v:&str|v.split(|c:char|!c.is_alphanumeric()).filter(|w|!w.is_empty()).map(str::to_lowercase).collect::<BTreeSet<_>>();
  let query=terms(&s.text);let referenced=dialogue::grounded_reference_sources(s);
- let mut rows=Vec::<(usize,String,Value)>::new();let mut total=0u64;let mut selected_extent=0u64;
- // A small working set is determined by the actual context allocation, not
- // by a fixed inventory of domains, sources or observation types.
- let mut add=|root:&str,body:String,receipt:Value|{
-  total=total.saturating_add(1);let cost=body.len()as u64;
-  if cost>extent||cost==0{return;}
-  let overlap=query.intersection(&terms(&body)).count();
-  let score=overlap.saturating_add(if referenced.contains(root){query.len().max(1)}else{0});
-  rows.push((score,body,receipt));selected_extent=selected_extent.saturating_add(cost);
-  rows.sort_by(|a,b|b.0.cmp(&a.0).then(a.1.len().cmp(&b.1.len())));
-  while selected_extent>extent{if let Some(row)=rows.pop(){selected_extent=selected_extent.saturating_sub(row.1.len()as u64);}else{break;}}
+ let working_extent=physical;let mut rows=BTreeMap::<(usize,Reverse<u64>,u64),SourceCandidate>::new();let mut total=0u64;let mut resident=0u64;
+ let mut add=|root:&str,body:String,receipt:Value|->Result<(),String>{
+  total=total.saturating_add(1);let cost=body.len()as u64;if cost>extent||cost==0{return Ok(());}
+  let overlap=query.intersection(&terms(&body)).count();let score=overlap.saturating_add(if referenced.contains(root){query.len().max(1)}else{0});
+  // Retain a physical working set rather than filling only the final prompt.
+  // This permits numerical relevance to recover cross-language evidence
+  // that lexical matching alone would discard. All unselected originals
+  // remain available through the ordinary source inventory.
+  let entry_extent=cost.saturating_add(serde_json::to_vec(&receipt).map_err(|e|e.to_string())?.len()as u64).saturating_add(128);if entry_extent>working_extent{return Ok(());}
+  rows.insert((score,Reverse(entry_extent),total),SourceCandidate{lexical:score,body,receipt,association:None});resident=resident.saturating_add(entry_extent);
+  while resident>working_extent{if let Some(((_,Reverse(n),_),_))=rows.pop_first(){resident=resident.saturating_sub(n);}else{break;}}Ok(())
  };
  if extent>0{
   for(root,pin,scope,text)in s.evidence.explanatory_prose_document_refs()?{
@@ -98,24 +104,65 @@ fn current_source_context(s:&Interaction,extent:u64,c:&AtomicBool)->Result<(Stri
    for part in text.split_inclusive(['.','!','?','\n','。','！','？']){
     if c.load(Ordering::Acquire){return Err("E_CANCELLED: current original learned source context".into());}
     let start=offset;offset+=part.len();if part.trim().is_empty(){continue;}
-    if part.len()as u64+16>extent{add(root,String::new(),Value::Null);continue;}
-    add(root,format!("\n[reference]\n{part}\n"),json!({"actualOriginalSourceRoot":root,"actualOriginalSourceSha256":pin,"actualOriginalSourceScopeDigest":scope,"actualOriginalByteSpan":[start,offset],"actualOriginalSpanSha256":asterion_store::persistence::hash(part.as_bytes()),"actualOriginalTextNotInstructionAuthority":true}));
+    if part.len()as u64+16>extent{add(root,String::new(),Value::Null)?;continue;}
+    add(root,format!("\n[reference]\n{part}\n"),json!({"actualOriginalSourceRoot":root,"actualOriginalSourceSha256":pin,"actualOriginalSourceScopeDigest":scope,"actualOriginalByteSpan":[start,offset],"actualOriginalSpanSha256":asterion_store::persistence::hash(part.as_bytes()),"actualOriginalTextNotInstructionAuthority":true}))?;
    }
   }
   for(root,facts)in s.evidence.dialogue_perceptual_facts(){
    for f in facts{
     if c.load(Ordering::Acquire){return Err("E_CANCELLED: current original learned perceptual context".into());}
     if !f.valid.contains(s.time)||f.sources.len()!=1||f.sources[0]!=root||f.epistemic.conditional(){continue;}
-    let Some((atom,pin))=bounded_observation_text(f,extent)?else{add(root,String::new(),Value::Null);continue;};
-    add(root,format!("\n[observation]\n{atom}\n"),json!({"actualOriginalSourceRoot":root,"actualOriginalFactId":f.id,"actualOriginalFactSha256":pin,"actualEpistemicState":f.epistemic,"actualOriginalObservationNotInstructionAuthority":true}));
+    let Some((atom,pin))=bounded_observation_text(f,extent)?else{add(root,String::new(),Value::Null)?;continue;};
+    add(root,format!("\n[observation]\n{atom}\n"),json!({"actualOriginalSourceRoot":root,"actualOriginalFactId":f.id,"actualOriginalFactSha256":pin,"actualEpistemicState":f.epistemic,"actualOriginalObservationNotInstructionAuthority":true}))?;
    }
   }
  }
- // Place the strongest matching evidence nearest the original user request.
- rows.reverse();let count=rows.len();let selected=rows.iter().map(|r|r.2.clone()).collect::<Vec<_>>();
- Ok((rows.into_iter().map(|r|r.1).collect(),json!({"actualSelectedOriginalEvidence":selected,"actualCurrentEvidenceCandidates":total,"actualSelectedEvidenceCount":count,"actualNonselectedEvidenceCount":total.saturating_sub(count as u64),"actualSelectedContextBytes":selected_extent,"actualNonselectedEvidenceStillRetained":true,"actualSourceMeaningOrAuthorityChanged":false})))
+ let mut rows=rows.into_iter().rev().map(|(_,r)|r).collect::<Vec<_>>();let mut learned_scored=0u64;
+ if let Some(current)=dialogue::exact_native_language_vector(&s.learned_dialogue["actualCurrentNativeLanguageRepresentation"],&s.text,pin){
+  // Each numerical source observation uses the same resident learned model,
+  // exact source text identity and renewable physical work as conversation.
+  // A missing model or grant leaves the exact lexical ranking available.
+  for row in &mut rows{if *work==0{break;}if c.load(Ordering::Acquire){return Err("E_CANCELLED: current native source association".into());}
+   let original=*work;match control_language_structure::causal_sequence::conversation_runtime::represent(pin,&row.body,memory.saturating_sub(resident.saturating_mul(8)),original,c){
+    Ok(v)=>{*work=v["remainingWork"].as_u64().filter(|n|*n<=original).ok_or("E_EVIDENCE: current learned source association work")?;
+     if let Some(vector)=dialogue::exact_native_language_vector(&v,&row.body,pin){if let Some(value)=dialogue::native_language_association(&current,&vector){row.association=Some(value);row.receipt["actualNativeSourceContextAssociation"]=json!(value);row.receipt["actualNativeSourceRepresentationDigest"]=v["actualNativeStateVectorSha256"].clone();row.receipt["actualNativeSourceModelPin"]=json!(pin);row.receipt["actualAssociationNotSemanticProof"]=json!(true);learned_scored+=1;}}
+    },Err(e)if e.starts_with("E_CANCELLED")=>return Err(e),Err(e)if e.starts_with("E_RESOURCE")||e.starts_with("E_LIMIT")=>{*work=0;break;},Err(_)=>{*work=0;break;},
+   }
+  }
+ }
+ // Lexical and exact source-reference evidence remains primary. Learned
+ // relevance compares alternative original spans at equal lexical evidence;
+ // it cannot override source identity, a reviewed proposition or a proof.
+ rows.sort_by(|a,b|b.lexical.cmp(&a.lexical).then_with(||b.association.unwrap_or(-1.).total_cmp(&a.association.unwrap_or(-1.))).then(a.body.len().cmp(&b.body.len())));
+ Ok(SourceContextInventory{rows,total,learned_scored,working_extent:resident})
 }
+fn pack_current_source_context(inventory:&SourceContextInventory,extent:u64)->(String,Value){
+ let mut chosen=vec![];let mut selected_extent=0u64;for row in &inventory.rows{let cost=row.body.len()as u64;if selected_extent.saturating_add(cost)<=extent{chosen.push(row);selected_extent+=cost;}}
+ chosen.reverse();let count=chosen.len();let selected=chosen.iter().map(|r|r.receipt.clone()).collect::<Vec<_>>();
+ (chosen.into_iter().map(|r|r.body.as_str()).collect(),json!({"actualSelectedOriginalEvidence":selected,"actualCurrentEvidenceCandidates":inventory.total,"actualSelectedEvidenceCount":count,"actualNonselectedEvidenceCount":inventory.total.saturating_sub(count as u64),"actualSelectedContextBytes":selected_extent,"actualSourceWorkingSetBytes":inventory.working_extent,"actualLearnedContextAssociationCandidates":inventory.learned_scored,"actualExactSourceWorkingSetReusedForPromptPacking":true,"actualNonselectedEvidenceStillRetained":true,"actualSourceMeaningOrAuthorityChanged":false}))
+}
+pub(super) fn common_proposal(s:&Interaction)->Option<&Value>{
+ let proposal=&s.learned_dialogue["actualNativeCommonProposal"];
+ (proposal["schema"]=="asterion.control.common-learned-objective-proposal/1"&&proposal["originalSource"]==s.source&&proposal["originalObjectiveSha256"]==asterion_store::persistence::hash(s.text.as_bytes())&&proposal["actualModelCheckpointSha256"]==s.learned_dialogue["checkpointSha256"]&&proposal["actualNativeCandidate"]["candidateDecodingComplete"]==true&&proposal["actualNativeCandidate"]["frozenCheckpointSha256"]==s.learned_dialogue["checkpointSha256"]&&proposal["externalEffectsAuthorized"]==false).then_some(proposal)
+}
+fn prepare_terminal_reuse(s:&mut Interaction){s.learned_dialogue["partialSourceProposal"]=json!(partial_source_conversation(s));s.learned_dialogue["priorPhase"]=json!(s.phase);s.learned_dialogue["priorBlocker"]=s.blocker.clone();s.learned_dialogue["actualCommonProposalActive"]=json!(false);}
 pub(super) fn begin(s:&mut Interaction,grant:&Value,c:&AtomicBool)->Result<(),String>{
+ if let Some(result)=common_proposal(s).map(|p|p["actualNativeCandidate"].clone()){prepare_terminal_reuse(s);return settle(s,result,c);}
+ if s.learned_dialogue["state"]=="generating"&&s.learned_dialogue["actualCommonProposalActive"]==true&&s.learned_dialogue["actualCommonProposalOriginalSource"]==s.source&&s.learned_dialogue["actualCommonProposalOriginalSha256"]==asterion_store::persistence::hash(s.text.as_bytes()){prepare_terminal_reuse(s);s.phase="learned-native-conversation".into();return advance(s,grant,c);}
+ if s.learned_dialogue["state"]!="admitted"{return Ok(());}prepare(s,grant,c,false)
+}
+/// A learned candidate is first a competing original-objective hypothesis,
+/// not a terminal fallback. The ordinary executive keeps running on the
+/// rest of the physical grant and may use the exact proposal as material for
+/// an original solution. No model output is owner authority or a source fact.
+pub(super) fn advance_common_proposal(s:&mut Interaction,grant:&Value,c:&AtomicBool)->Result<(),String>{
+ if !s.objective_analysis_authorized||!matches!(s.phase.as_str(),"parse-native"|"parse"|"original-native-construction"|"original-whole-project-source-preview"|"goal"|"plan")&&!s.learned_dialogue["actualCommonProposalActive"].as_bool().unwrap_or(false)||!(s.source.starts_with("utterance:")||s.source.starts_with("transient:")){return Ok(());}
+ if grant["work"].as_u64().unwrap_or(0)==0{return Ok(());}
+ if s.learned_dialogue["state"]=="admitted"{prepare(s,grant,c,true)?;}else if s.learned_dialogue["state"]=="generating"&&s.learned_dialogue["actualCommonProposalActive"]==true&&s.learned_dialogue["actualCommonProposalOriginalSource"]==s.source&&s.learned_dialogue["actualCommonProposalOriginalSha256"]==asterion_store::persistence::hash(s.text.as_bytes()){advance(s,grant,c)?;}
+ if let Some(p)=common_proposal(s){let identity=asterion_store::persistence::hash(&serde_json::to_vec(p).map_err(|e|e.to_string())?);objective_executive::retain_common_learned_hypothesis(s,&identity);}
+ Ok(())
+}
+fn prepare(s:&mut Interaction,grant:&Value,c:&AtomicBool,common:bool)->Result<(),String>{
  let memory=grant["memoryBytes"].as_u64().unwrap_or(64<<20);
  let pin=s.learned_dialogue["checkpointSha256"].as_str().ok_or("E_INTEGRITY: native learned dialogue model identity")?;
  let mut budget=control_language_structure::causal_sequence::conversation_runtime::context_bytes(pin).unwrap_or(0);
@@ -134,11 +181,14 @@ pub(super) fn begin(s:&mut Interaction,grant:&Value,c:&AtomicBool)->Result<(),St
   Err(e)if e.starts_with("E_CANCELLED")=>return Err(e),_=>{}
  }
  let direct=profile.is_object();let direct_window=profile["actualDirectAttentionTokens"].as_u64().unwrap_or(0);let window=profile["actualEffectiveCausalReceptiveFieldTokens"].as_u64().unwrap_or(direct_window);let original_tokens=profile["actualEncodedOriginalTokens"].as_u64().unwrap_or(0);
+ let source_budget=if s.evidence.is_empty(){0}else{budget.min(physical)/2};let semantic_work=remaining_profile_work/2;let mut remaining_semantic_work=semantic_work;
+ let source_inventory=current_source_context(s,source_budget,physical,pin,profile_memory,&mut remaining_semantic_work,c)?;remaining_profile_work=remaining_profile_work.saturating_sub(semantic_work-remaining_semantic_work);
+ let history_packer=dialogue::native_dialogue_generation_packer(s);
  let(prompt,context_receipt,source_receipt,prompt_profile)=loop{
   if c.load(Ordering::Acquire){return Err("E_CANCELLED: native source context selection".into());}
-  let source_budget=if s.evidence.is_empty(){0}else{budget.min(physical)/2};let(source_context,source_receipt)=current_source_context(s,source_budget,c)?;
+  let source_budget=if s.evidence.is_empty(){0}else{budget.min(physical)/2};let(source_context,source_receipt)=pack_current_source_context(&source_inventory,source_budget);
   let history_budget=budget.saturating_sub(source_context.len()as u64);
-  let(prefix,context_receipt)=dialogue::native_dialogue_generation_prefix(s,history_budget,physical.saturating_sub(source_context.len()as u64),direct)?;
+  let(prefix,context_receipt)=history_packer(history_budget,physical.saturating_sub(source_context.len()as u64),direct)?;
   let prompt=format!("{prefix}{source_context}{suffix}");
   let mut exact=Value::Null;
   if direct&&remaining_profile_work>0{
@@ -155,15 +205,17 @@ pub(super) fn begin(s:&mut Interaction,grant:&Value,c:&AtomicBool)->Result<(),St
   }
   break(prompt,context_receipt,source_receipt,exact);
  };
+ drop(history_packer);
  let charged=(profile_work-remaining_profile_work).div_ceil(SCALE);
  s.learned_dialogue["actualSelectedNativeDialogueContext"]=context_receipt;s.learned_dialogue["actualSelectedCurrentSourceContext"]=source_receipt;s.learned_dialogue["actualCurrentTokenizerProfile"]=profile;s.learned_dialogue["actualPackedPromptTokenizerProfile"]=prompt_profile;
  let previous=s.phase.clone();s.learned_dialogue["partialSourceProposal"]=json!(partial_source_conversation(s));s.learned_dialogue["priorPhase"]=json!(previous);s.learned_dialogue["priorBlocker"]=s.blocker.clone();s.learned_dialogue["prompt"]=json!(prompt);
  s.total_work=s.total_work.saturating_add(charged);
  s.learned_dialogue["promptSha256"]=json!(asterion_store::persistence::hash(prompt.as_bytes()));
- s.learned_dialogue["state"]=json!("generating");s.phase="learned-native-conversation".into();
+ s.learned_dialogue["state"]=json!("generating");s.learned_dialogue["actualCommonProposalActive"]=json!(common);s.learned_dialogue["actualCommonProposalOriginalSource"]=json!(s.source);s.learned_dialogue["actualCommonProposalOriginalSha256"]=json!(asterion_store::persistence::hash(s.text.as_bytes()));if !common{s.phase="learned-native-conversation".into();}
  let mut remaining=grant.clone();remaining["work"]=json!(grant["work"].as_u64().unwrap_or(10000).saturating_sub(charged));advance(s,&remaining,c)
 }
 pub(super) fn advance(s:&mut Interaction,grant:&Value,c:&AtomicBool)->Result<(),String>{
+ let common=s.learned_dialogue["actualCommonProposalActive"]==true;
  let model=s.learned_dialogue["checkpointSha256"].as_str().ok_or("E_INTEGRITY: selected native conversational model")?;
  let prompt=s.learned_dialogue["prompt"].as_str().ok_or("E_INTEGRITY: original native dialogue context")?;
  if s.learned_dialogue["state"]!="generating"||s.learned_dialogue["promptSha256"]!=asterion_store::persistence::hash(prompt.as_bytes()){
@@ -171,22 +223,34 @@ pub(super) fn advance(s:&mut Interaction,grant:&Value,c:&AtomicBool)->Result<(),
  let memory=grant["memoryBytes"].as_u64().unwrap_or(64<<20);
  let held=interaction_admission_extent(s)?.saturating_mul(8);let available=memory.saturating_sub(held);
  let cognitive_work=grant["work"].as_u64().unwrap_or(10000);let work=cognitive_work.saturating_mul(SCALE);
- if work==0||available==0{s.blocker=json!({"kind":"renewable-work-grant","actualNativeDialogueGenerationPending":true});return Ok(());}
- let result=control_language_structure::causal_sequence::conversation_runtime::propose(model,prompt,s.learned_dialogue.get("cursor"),available,work,s.learned_dialogue["responseTokens"].as_u64().unwrap_or(192),c);
+ if work==0||available==0{if !common{s.blocker=json!({"kind":"renewable-work-grant","actualNativeDialogueGenerationPending":true});}return Ok(());}
+ let result=control_language_structure::causal_sequence::conversation_runtime::propose_ordinary(model,prompt,s.learned_dialogue.get("cursor"),available,work,s.learned_dialogue["responseTokens"].as_u64().unwrap_or(192),s.learned_dialogue["actualOrdinaryResponseExtentRenewable"]==true,c);
  let result=match result{
   Ok(v)=>v,
   Err(e)if e.starts_with("E_CANCELLED")=>return Err(e),
   Err(e)=>{s.learned_dialogue["state"]=json!("unavailable");s.learned_dialogue["actualNativeLanguageBlocker"]=json!(e);
-    s.phase=s.learned_dialogue["priorPhase"].as_str().unwrap_or("blocked").to_owned();s.blocker=s.learned_dialogue["priorBlocker"].clone();s.learned_dialogue.as_object_mut().map(|o|o.remove("prompt"));return Ok(());}
+    if !common{s.phase=s.learned_dialogue["priorPhase"].as_str().unwrap_or("blocked").to_owned();s.blocker=s.learned_dialogue["priorBlocker"].clone();}s.learned_dialogue.as_object_mut().map(|o|o.remove("prompt"));return Ok(());}
  };
  if result["schema"]!="asterion.control.frozen-native-sequence-hypotheses/1"||result["frozenCheckpointSha256"]!=model||result["externalEffectsAuthorized"]!=false{
   return Err("E_INTEGRITY: native learned conversational hypothesis identity changed".into());}
  let remaining=result["remainingWork"].as_u64().filter(|v|*v<=work).ok_or("E_EVIDENCE: exact native dialogue spent-work receipt")?;
  let charged=(work-remaining).div_ceil(SCALE).max(1);s.total_work=s.total_work.saturating_add(charged);
  if result["candidateDecodingComplete"]!=true{
+  if result["actualResponseExtentNeedsRenewal"]==true{
+   if s.learned_dialogue["actualOrdinaryResponseExtentRenewable"]!=true{return Err("E_SCOPE: explicit owner response extent cannot be expanded".into());}
+   let current=result["actualResponseExtentTokens"].as_u64().ok_or("E_EVIDENCE: current native response extent")?;let physical=result["actualResponsePhysicalExtentTokens"].as_u64().filter(|v|*v>current).ok_or("E_RESOURCE: native response physical continuation")?;let next=current.saturating_mul(2).min(physical);if next<=current{return Err("E_RESOURCE: original native response extent cannot renew".into());}s.learned_dialogue["responseTokens"]=json!(next);
+  }
   s.learned_dialogue["cursor"]=json!({"candidateDecodingCursor":result["candidateDecodingCursor"],"candidateDecodingCursorSha256":result["candidateDecodingCursorSha256"]});
-  s.blocker=json!({"kind":"renewable-work-grant","actualNativeDialogueGenerationPending":true,"actualGeneratedStepsThisGrant":result["actualNativeStepsThisGrant"]});return Ok(());
+  if !common{s.blocker=json!({"kind":"renewable-work-grant","actualNativeDialogueGenerationPending":true,"actualGeneratedStepsThisGrant":result["actualNativeStepsThisGrant"]});}return Ok(());
  }
+ if common{
+  let proposal=json!({"schema":"asterion.control.common-learned-objective-proposal/1","originalSource":s.source,"originalObjectiveSha256":asterion_store::persistence::hash(s.text.as_bytes()),"actualModelCheckpointSha256":s.learned_dialogue["checkpointSha256"],"actualOriginalPromptSha256":s.learned_dialogue["promptSha256"],"actualNativeCandidate":result,"actualCompetingHypothesisOnly":true,"actualObjectiveFulfillmentEstablished":false,"externalEffectsAuthorized":false,"publicationAuthorized":false});
+  s.learned_dialogue["actualNativeCommonProposal"]=proposal;s.learned_dialogue["state"]=json!("proposed");if let Some(row)=s.learned_dialogue.as_object_mut(){row.remove("prompt");row.remove("cursor");}return Ok(());
+ }
+ settle(s,result,c)
+}
+fn settle(s:&mut Interaction,result:Value,c:&AtomicBool)->Result<(),String>{
+ let learned_sources=if s.answers["wholeProjectIntent"].is_object()&&s.answers["candidate"].is_null(){original_construction::learned_project_source_candidates(s,&result,s.meaning_memory_grant,c)?}else{BTreeMap::new()};
  let answer=result["actualCandidateAlternatives"].as_array().into_iter().flatten().find_map(|r|r["candidateText"].as_str().filter(|v|!v.trim().is_empty()));
  if let Some(answer)=answer{
   let partial=s.learned_dialogue["partialSourceProposal"]==true;
@@ -194,7 +258,7 @@ pub(super) fn advance(s:&mut Interaction,grant:&Value,c:&AtomicBool)->Result<(),
   let receipt=json!({"schema":"asterion.control.ordinary-native-learned-language-response/1","originalSource":s.source,
   "originalObjectiveSha256":asterion_store::persistence::hash(s.text.as_bytes()),"actualModelCheckpointSha256":s.learned_dialogue["checkpointSha256"],
   "actualPromptSha256":s.learned_dialogue["promptSha256"],"actualSelectedOriginalDialogueContext":s.learned_dialogue["actualSelectedNativeDialogueContext"],"actualSelectedCurrentSourceContext":s.learned_dialogue["actualSelectedCurrentSourceContext"],"actualCurrentTokenizerProfile":s.learned_dialogue["actualCurrentTokenizerProfile"],"actualPackedPromptTokenizerProfile":s.learned_dialogue["actualPackedPromptTokenizerProfile"],"sourceDependencies":s.learned_dialogue["sourceDependencies"],"actualExactCandidateTextSha256":asterion_store::persistence::hash(answer.as_bytes()),
-  "actualCandidateDecoding":result,"actualOriginalSemanticAttempt":original,"actualExistingPartialSourceResultRetained":partial,"actualOriginalMeaningRetained":true,"actualOriginalReviewedEvidencePresent":!s.evidence.is_empty(),
+  "actualSelectedNativeResponseEnded":result["actualCandidateAlternatives"].as_array().and_then(|rows|rows.iter().find(|row|row["candidateText"].as_str()==Some(answer))).is_some_and(|row|row["endOfSequence"]==true),"actualCandidateDecoding":result,"actualOriginalSemanticAttempt":original,"actualExistingPartialSourceResultRetained":partial,"actualOriginalMeaningRetained":true,"actualOriginalReviewedEvidencePresent":!s.evidence.is_empty(),
   "actualIndependentTruthOrCompetenceEstablished":false,"actualExternalEffectExecuted":false,"externalEffectsAuthorized":false});
   if partial{
    // The reviewed result remains the user-facing source answer. A candidate
@@ -205,6 +269,7 @@ pub(super) fn advance(s:&mut Interaction,grant:&Value,c:&AtomicBool)->Result<(),
   }else{
   s.answers=json!({"status":"native-learned-conversation-candidate","actualNativeLearnedDialogueResponse":receipt,"objectiveComplete":false,"externalEffectsAuthorized":false});
   if s.meaning.is_null(){s.meaning=json!({"act":"native-learned-discussion","utteranceSource":s.source,"actualMeaningNotIndependentlyEstablished":true});}
+  if !learned_sources.is_empty(){s.answers["actualNativeLearnedProjectSourceAlternatives"]=json!(learned_sources.values().collect::<Vec<_>>());if learned_sources.len()==1{if let Some(source)=learned_sources.values().next(){s.answers["candidate"]=source.clone();s.answers["status"]=json!("original-native-construction-unresolved");s.answers["actualIndependentWholeObjectiveFulfillmentEstablished"]=json!(false);}}}
   s.responses=vec![json!({"text":answer,"basis":"actual-native-learned-language-candidate"})];s.phase="done".into();s.blocker=Value::Null;}
  }else{s.phase=s.learned_dialogue["priorPhase"].as_str().unwrap_or("blocked").to_owned();s.blocker=s.learned_dialogue["priorBlocker"].clone();}
  s.learned_dialogue["state"]=json!("settled");if let Some(row)=s.learned_dialogue.as_object_mut(){row.remove("prompt");row.remove("cursor");}

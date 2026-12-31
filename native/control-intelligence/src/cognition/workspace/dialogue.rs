@@ -1786,5 +1786,10 @@ pub(super) fn evaluate_contextual_quantifier_readings(s:&Interaction,readings:&V
 
 // The learned sequence reads the exact common retained conversation graph.
 pub(super) fn native_mechanism_associations(s:&Interaction)->Value{conversation_graph::native_mechanism_associations(s)}
-pub(super) fn native_dialogue_generation_prefix(s:&Interaction,attention_hint:u64,physical_budget:u64,direct_attention_only:bool)->Result<(String,Value),String>{conversation_graph::native_language_prefix(s,attention_hint,physical_budget,direct_attention_only)}
+/// All native learned source contexts use the exact same model-bound
+/// numerical representation validation and comparison as retained dialogue.
+pub(super) fn exact_native_language_vector(row:&Value,text:&str,pin:&str)->Option<Vec<f64>>{conversation_graph::exact_learned_vector(row,text,pin)}
+pub(super) fn native_language_association(current:&[f64],prior:&[f64])->Option<f64>{conversation_graph::learned_association(current,prior)}
+
+pub(super) fn native_dialogue_generation_packer(s:&Interaction)->impl Fn(u64,u64,bool)->Result<(String,Value),String>+'_ {conversation_graph::native_language_prefix_packer(s)}
 pub(super) fn retain_exact_native_dialogue_reply(s:&mut Interaction,answer:&str)->Result<(),String>{conversation_graph::retain_native_prepared_reply(s,answer)}

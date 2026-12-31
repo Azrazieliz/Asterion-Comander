@@ -6,7 +6,7 @@ are assigned before model execution, with no protected evaluation answers.
 """
 import argparse,collections,hashlib,json,pathlib,sys
 import pyarrow.parquet as pq
-from build_public_dialogue_corpus import eligible,parent_chain,exact_prefix,original_inventory,sha_bytes,sha_text,TRAIN_PIN,COLUMNS
+from build_public_dialogue_corpus import eligible,parent_chain,exact_prefix,section,original_inventory,sha_bytes,sha_text,TRAIN_PIN,COLUMNS
 
 REV='179dd21fc55192153d94adb0e0ce8f69e222bf75'
 PIN='9638227b41b0a4fb69afa5d5c4b52e3fb6abfd56c9870d81bae32c9981e769b1'
@@ -44,6 +44,12 @@ def main():
         source='oasst2:'+REV+':'+tree
         if source in groups:counts['prior-study-group']+=1;continue
         prefix=exact_prefix(chain,a.prefix_bytes)+'\n[assistant]\n'; row={'source':source,'record':mid,'prefix':prefix,'text':r['text'],'language':r['lang'],'context_kind':('public-human-original-multiturn-conversation' if len(chain)>1 else 'public-human-original-dialogue')+'|matched-current-role-baseline/1'}
+        # Bind the actual latest user message from the observed source chain.
+        # A marker-looking string inside source text cannot invent a boundary.
+        current=section(chain[-1])+'\n[assistant]\n'
+        if len(chain)>1 and chain[-1]['role']=='prompter' and prefix.endswith(current) and len(prefix)>len(current):
+            at=len(prefix[:-len(current)].encode('utf-8'));row['record']=mid+'#original-history-boundary:'+str(at)
+            row['context_kind']=row['context_kind'].replace('|matched-current-role-baseline/1','|original-history-current-boundary/1|matched-current-role-baseline/1')
         if original_inventory(row)&known:counts['exact-original-prior-inventory-overlap']+=1;continue
         candidate[source].append((len(chain),row));lengths[len(chain)]+=1
     # Prefer retaining source groups containing genuine continued exchanges.
@@ -65,12 +71,12 @@ def main():
             if cost[part]+n>budget[part]:deferred[part].append(source);continue
             cost[part]+=n;output[part].extend(rows)
         # Deterministic original record interleaving across source domains.
-        output[part].sort(key=lambda row:sha_text(row['source']+'|'+row['record']))
+        output[part].sort(key=lambda row:sha_text(row['source']+'|'+row['record'].split('#original-history-boundary:',1)[0]))
     assert {r['source'] for r in output['fit']}.isdisjoint(r['source'] for r in output['selection'])
     a.output.mkdir(exist_ok=False);parts={}
     for part,rows in output.items():
         raw=json.dumps(rows,ensure_ascii=False,separators=(',',':')).encode();(a.output/(part+'.json')).write_bytes(raw)
-        parts[part]={'sha256':sha_bytes(raw),'rows':len(rows),'targetBytes':cost[part],'sourceTrees':len(set(r['source'] for r in rows)),'multiTurnRows':sum('multiturn' in r['context_kind'] for r in rows),'languages':dict(collections.Counter(r['language'] for r in rows)),'deferredSourceGroups':len(deferred[part])}
-    manifest={'schema':'asterion.control.original-human-conversation-extension/1','sources':[{'dataset':'OpenAssistant/oasst2','revision':REV,'license':'Apache-2.0','officialTrainingFile':PATH,'sourceSha256':PIN},{'dataset':'OpenAssistant/oasst1','role':'source-tree-and-message-identity-exclusion-only','sourceSha256':TRAIN_PIN}],'priorStudyManifestSha256':prior,'actualAllOriginalPriorPublicTreesExcluded':True,'actualExactPriorSourceAndTextExcluded':True,'actualHumanOriginalOnly':True,'actualPublisherValidationNotOpened':True,'actualProtectedEvaluationNotOpened':True,'actualSourceIndependentSelectionFrozen':True,'originalCandidateTurnDepths':dict(lengths),'excluded':dict(counts),'partitions':parts}
+        parts[part]={'sha256':sha_bytes(raw),'rows':len(rows),'targetBytes':cost[part],'sourceTrees':len(set(r['source'] for r in rows)),'multiTurnRows':sum('multiturn' in r['context_kind'] for r in rows),'actualOriginalHistoryBoundaries':sum('|original-history-current-boundary/1|' in r['context_kind'] for r in rows),'languages':dict(collections.Counter(r['language'] for r in rows)),'deferredSourceGroups':len(deferred[part])}
+    manifest={'schema':'asterion.control.original-human-conversation-extension/1','sources':[{'dataset':'OpenAssistant/oasst2','revision':REV,'license':'Apache-2.0','officialTrainingFile':PATH,'sourceSha256':PIN},{'dataset':'OpenAssistant/oasst1','role':'source-tree-and-message-identity-exclusion-only','sourceSha256':TRAIN_PIN}],'priorStudyManifestSha256':prior,'actualAllOriginalPriorPublicTreesExcluded':True,'actualExactPriorSourceAndTextExcluded':True,'actualHumanOriginalOnly':True,'actualHistoryBoundariesFromOriginalParentMessages':True,'actualPublisherValidationNotOpened':True,'actualProtectedEvaluationNotOpened':True,'actualSourceIndependentSelectionFrozen':True,'originalCandidateTurnDepths':dict(lengths),'excluded':dict(counts),'partitions':parts}
     (a.output/'manifest.json').write_text(json.dumps(manifest,indent=2));(a.output/'deferred-source-identities.json').write_text(json.dumps(deferred));print(json.dumps(manifest,indent=2))
 if __name__=='__main__':main()

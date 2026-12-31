@@ -11,10 +11,10 @@ fn candidate(q:&Value,memory:u64,c:&AtomicBool)->Result<(transformer_candidate::
 }
 fn study(q:&Value)->Result<transformer_candidate::Study>{let cfg=&q["config"];let num=|key:&str|cfg[key].as_u64().and_then(|n|usize::try_from(n).ok()).ok_or_else(||format!("E_INPUT: exact native transformer {key}"));
  let adaptive_source_prior=match cfg.get("adaptive_source_prior"){None|Some(Value::Null)=>false,Some(raw)=>raw.as_bool().ok_or("E_INPUT: adaptive original-source prior configuration")?};
- let architecture=transformer_candidate::Architecture{width:num("width")?,layers:num("depth")?,heads:num("attention_heads")?,feed_forward:num("feed_forward")?,context:num("context")?,vocabulary:num("vocabulary")?,adaptive_source_prior};
+ let architecture=transformer_candidate::Architecture{width:num("width")?,layers:num("depth")?,heads:num("attention_heads")?,feed_forward:num("feed_forward")?,context:num("context")?,vocabulary:num("vocabulary")?,adaptive_source_prior,hierarchical_output:match cfg.get("hierarchical_output"){None|Some(Value::Null)=>false,Some(raw)=>raw.as_bool().ok_or("E_INPUT: native hierarchical output configuration")?}};
  let learning_rate=q["learningRate"].as_f64().filter(|v|v.is_finite()&&*v>0.&&*v<=0.1).ok_or("E_INPUT: exact transformer learning rate")?as f32;
  let context_alignment_weight=match cfg.get("context_alignment_weight"){None|Some(Value::Null)=>0.,Some(raw)=>raw.as_f64().filter(|v|v.is_finite()&&*v>=0.&&(*v as f32).is_finite()).ok_or("E_INPUT: original source context alignment weight")?as f32};
- Ok(transformer_candidate::Study{architecture,seed:q["seed"].as_u64().unwrap_or(307127011),epochs:q["epochs"].as_u64().filter(|v|*v>0).ok_or("E_INPUT: original transformer epochs")?,learning_rate,context_alignment_weight,exact_retained_context_training:match cfg.get("exact_retained_context_training"){None|Some(Value::Null)=>false,Some(raw)=>raw.as_bool().ok_or("E_INPUT: exact original retained context training configuration")?},batch_target_tokens:cfg["batch_target_tokens"].as_u64().and_then(|v|usize::try_from(v).ok()).filter(|v|*v>0).ok_or("E_INPUT: native transformer batch target extent")?})
+ Ok(transformer_candidate::Study{architecture,seed:q["seed"].as_u64().unwrap_or(307127011),epochs:q["epochs"].as_u64().filter(|v|*v>0).ok_or("E_INPUT: original transformer epochs")?,learning_rate,context_alignment_weight,balanced_original_source_order:match cfg.get("balanced_original_source_order"){None|Some(Value::Null)=>false,Some(raw)=>raw.as_bool().ok_or("E_INPUT: balanced original source order configuration")?},exact_retained_context_training:match cfg.get("exact_retained_context_training"){None|Some(Value::Null)=>false,Some(raw)=>raw.as_bool().ok_or("E_INPUT: exact original retained context training configuration")?},batch_target_tokens:cfg["batch_target_tokens"].as_u64().and_then(|v|usize::try_from(v).ok()).filter(|v|*v>0).ok_or("E_INPUT: native transformer batch target extent")?})
 }
 fn fit(q:&Value,work:u64,memory:u64,c:&AtomicBool)->Result<Value>{
  let rows:Vec<Example>=serde_json::from_value(q["rows"].clone()).map_err(|_|"E_INPUT: exact original transformer fitting rows")?;let study=study(q)?;
@@ -33,6 +33,15 @@ pub(super) fn execute(q:&Value,op:&str,work:u64,memory:u64,c:&AtomicBool)->Resul
  cancelled(c)?;
  if op.ends_with(".inspect"){let cfg=study(&json!({"config":q["config"],"learningRate":0.001,"epochs":1}))?;return cfg.architecture.inspect(memory,work);}
  if op.ends_with(".fit")||op.ends_with(".fit_cached"){return fit(q,work,memory,c);}
+ if op.ends_with(".consolidate_original"){
+  let rows:Vec<Example>=serde_json::from_value(q["referenceFitRows"].clone()).map_err(|_|"E_INPUT: exact original fitting ledger for consolidation")?;
+  let(mut model,_)=candidate(q,memory,c)?;let available=memory.saturating_sub(q["checkpointPacked"].as_str().map_or(0,|v|v.len()as u64));
+  let requested=q["originalConsolidationTargets"].as_u64().filter(|v|*v>0).ok_or("E_INPUT: exact original replay extent")?;let scale=q["originalConsolidationRateScale"].as_f64().filter(|v|v.is_finite()&&*v>0.&&*v<=1.).ok_or("E_INPUT: original replay acquisition scale")?as f32;
+  let mut result=model.consolidate_original(&rows,q.get("originalFitCohortRowCounts"),requested,scale,available,work,c)?;
+  let mut encoder=packed::Encoder::new();let pin=transformer_candidate::write(&model,&mut encoder,c)?;let payload=encoder.finish();if (payload.len()as u64).saturating_mul(2).saturating_add(model.parameter_count()as u64*12)>memory{return Err("E_RESOURCE: native original replay checkpoint transport".into());}
+  result["checkpointPacked"]=json!(payload);result["checkpointSha256"]=json!(pin);result["checkpointFormat"]=json!("ASTTRF01-f32");result["actualNumericalCoefficients"]=json!(model.parameter_count());return Ok(result);
+ }
+
  let(mut model,pin)=candidate(q,memory,c)?;if !model.completed(){return Err("E_SCOPE: exact fully fitted transformer required".into());}
  model.freeze_inference();
  if op.ends_with(".assess_reference"){let fit:Vec<Example>=serde_json::from_value(q["referenceFitRows"].clone()).map_err(|_|"E_INPUT: exact original reference source")?;let held:Vec<Example>=serde_json::from_value(q["rows"].clone()).map_err(|_|"E_INPUT: independent transformer reference rows")?;return model.assess_reference_with_ledger(&fit,&held,q.get("originalFitCohortRowCounts"),memory,work,c);}

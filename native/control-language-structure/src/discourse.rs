@@ -352,6 +352,47 @@ pub fn read_only_requested_content_hypotheses(contract:&Value)->Vec<Value>{
    known["actualCompetingOriginalSourceRoleHypotheses"]=candidate["actualCompetingOriginalSourceRoleHypotheses"].clone();
   }else{primary.push(candidate);}
  }
+ // A single original request may be misparsed into a matrix directive
+ // plus an apparent secondary finite predicate. Independently acquired
+ // structural alternatives sometimes attach the latter as an object of
+ // the original matrix instead. Reconcile only exact same-sentence spans,
+ // with no independent request force or coordination; retain the losing
+ // parse as a dependent content hypothesis, never an omitted obligation.
+ let mut consumed=BTreeSet::<[usize;2]>::new();let snapshot=primary.clone();
+ for parent in &mut primary{
+  if parent["directiveMorphology"]!=true||parent["negativeDirectiveSignal"]==true||original_clause_request_force(contract,parent)["actualPositiveOriginalRequestForceCandidate"]!=true{continue;}
+  let Some(p)=span(parent,"predicateSpan")else{continue;};let Some(pid)=parent["clauseId"].as_u64()else{continue;};
+  let parent_spans=parent["sourceSpans"].as_array().into_iter().flatten().filter_map(|x|serde_json::from_value::<[usize;2]>(x.clone()).ok()).collect::<BTreeSet<_>>();
+  let alternative_rows=contract["alternativeStructuralReadings"].as_array().into_iter().flatten().filter_map(|reading|{
+   let rows=reading["alternativeOriginalObligations"].as_array()?;let alt=rows.iter().find(|r|span(r,"predicateSpan")==Some(p)&&r["directiveMorphology"]==true&&r["negativeDirectiveSignal"]!=true&&r["alternativePredicatePartOfSpeech"]=="VERB")?;
+   let spans=alt["sourceSpans"].as_array().into_iter().flatten().filter_map(|x|serde_json::from_value::<[usize;2]>(x.clone()).ok()).collect::<BTreeSet<_>>();if !parent_spans.is_subset(&spans){return None;}Some((reading,alt))
+  }).collect::<Vec<_>>();
+  let mut proposals=vec![];
+  for child in snapshot.iter().filter(|r|r["predictedParent"].as_u64()==Some(pid)&&r["parentRelation"]=="parataxis"&&r["sentence"]==parent["sentence"]&&r["directiveMorphology"]!=true&&r["negativeDirectiveSignal"]!=true){
+   let Some(q)=span(child,"predicateSpan")else{continue;};if q[0]<=p[1]||original_clause_request_force(contract,child)["actualPositiveOriginalRequestForceCandidate"]==true{continue;}
+   let child_id=&child["clauseId"];if tokens.iter().any(|t|t["predictedParent"]==*child_id&&t["partOfSpeech"]=="CCONJ"&&t["dependentRole"]=="cc"){continue;}
+   if child["semanticScopeAlternatives"]["actualOriginalSubjectRolePresent"]==true||child["semanticScopeAlternatives"]["originalFiniteAuxiliaryTokenIds"].as_array().is_some_and(|v|!v.is_empty()){continue;}
+   let any_independent=contract["alternativeStructuralReadings"].as_array().into_iter().flatten().flat_map(|x|x["alternativeOriginalObligations"].as_array().into_iter().flatten()).any(|x|span(x,"predicateSpan")==Some(q)&&(x["directiveMorphology"]==true||x["negativeDirectiveSignal"]==true));if any_independent{continue;}
+   for (reading,alt) in &alternative_rows{
+    if reading["alternativeOriginalObligations"].as_array().is_some_and(|rs|rs.iter().any(|x|span(x,"predicateSpan")==Some(q))){continue;}
+    let covers=alt["originalArgumentRoles"].as_array().is_some_and(|rs|rs.iter().any(|r|span(r,"originalSpan")==Some(q)&&r["role"].as_str().is_some_and(|v|matches!(v,"obj"|"object"|"iobj"|"obl:arg"))));if !covers{continue;}
+    let same_original_content=child["sourceSpans"].as_array().into_iter().flatten().all(|x|alt["sourceSpans"].as_array().is_some_and(|ys|ys.contains(x)));if !same_original_content{continue;}
+    proposals.push((q,child,*alt,*reading));
+   }
+  }
+  if proposals.is_empty(){continue;}
+  // Use one coherent alternative structural reading, not merged roles from
+  // incompatible analyses. Choose coverage of exact dependent scopes and
+  // distinct original argument spans, preserving all valid alternatives.
+  let mut coverage=BTreeMap::<String,(BTreeSet<[usize;2]>,usize,&Value,&Value)>::new();
+  for(q,_,alt,reading)in &proposals{let pin=hash(&serde_json::to_vec(reading).unwrap_or_default());let n=alt["originalArgumentRoles"].as_array().map(Vec::len).unwrap_or(0);let r=coverage.entry(pin).or_insert((BTreeSet::new(),n,*alt,*reading));r.0.insert(*q);}
+  let Some((_,(selected,_,alternative,reading)))=coverage.into_iter().max_by_key(|(pin,(q,n,_,_))|(q.len(),*n,std::cmp::Reverse(pin.clone())))else{continue;};
+  let previous=json!({"actualOriginalMatrixScopeSha256":hash(&serde_json::to_vec(parent).unwrap_or_default()),"actualOriginalMatrixPredicateSpan":parent["predicateSpan"],"actualOriginalPrimaryArgumentRoles":parent["originalArgumentRoles"],"actualOriginalPrimaryModifierHypotheses":parent["attachedModifierHypotheses"],"actualCompletePrimaryScopeRetainedInOriginalContract":true});parent["originalArgumentRoles"]=alternative["originalArgumentRoles"].clone();
+  let mut modifiers=parent["attachedModifierHypotheses"].as_array().cloned().unwrap_or_default();for(q,child,_,source)in &proposals{if !selected.contains(q)||source!=&reading{continue;}for m in child["attachedModifierHypotheses"].as_array().into_iter().flatten(){if !modifiers.contains(m){modifiers.push(m.clone());}}}parent["attachedModifierHypotheses"]=json!(modifiers);
+  parent["actualReadOnlyCompositionalArgumentScopeAlternatives"]=json!(proposals.iter().map(|(q,child,alt,source)|json!({"actualDependentOriginalPredicateSpan":q,"actualOriginalCompetingDependentContent":child,"actualOriginalMatrixArgumentAlternative":{"originalPredicate":alt["originalPredicate"],"predicateSpan":alt["predicateSpan"],"originalArgumentRoles":alt["originalArgumentRoles"],"sourceSpans":alt["sourceSpans"],"actualOriginalAlternativeReadingRetainedInContract":true},"actualOriginalAlternativeStructureDigest":hash(&serde_json::to_vec(source).unwrap_or_default()),"actualSelectedCoherentMatrixReading":selected.contains(q)&&source==&reading,"actualIndependentRequestForceAbsent":true,"actualOriginalDependentContentNotDiscarded":true,"externalEffectsAuthorized":false})).collect::<Vec<_>>());
+  parent["actualOriginalSelectedCompositionalScopeReadingDigest"]=json!(hash(&serde_json::to_vec(&reading).unwrap_or_default()));parent["actualOriginalMatrixPrimaryReadingRetained"]=previous;parent["actualReadOnlyCompositionalArgumentOperationCandidate"]=json!(true);parent["actualIndependentActionAuthorityEstablished"]=json!(false);consumed.extend(selected);
+ }
+ primary.retain(|r|span(r,"predicateSpan").is_none_or(|p|!consumed.contains(&p)));
  primary.sort_by_key(|r|span(r,"predicateSpan").unwrap_or([usize::MAX,usize::MAX]));primary
 }
 
@@ -634,4 +675,18 @@ pub fn focused_relative_predication(model:&StructureModel,original:&str,graph:&V
  if let Some(fields)=projected.as_object_mut(){if let Some(frames)=fields.remove("frames"){fields.insert("actualUnprojectedOriginalFrameInventory".into(),frames);}}
  projected["actualOriginalFocusedRelativePredicateProjection"]=json!({"actualOriginalGraphSha256":hash(graph.to_string().as_bytes()),"actualOriginalFocusedNominal":focus,"actualOriginalRelativePredicate":predicate,"actualOriginalRelativeArgumentMarker":marker,"actualOriginalFiniteMatrixCopula":cop,"actualOriginalMatrixExpletive":expletive,"actualFocusedOriginalArgumentRole":role,"actualOriginalGrammaticalFocusTokenIds":removed,"actualAllOriginalTokenIds":identities,"actualOriginalSourceSha256":hash(original.as_bytes()),"actualNoSourceTokenInvented":true,"actualOriginalFocusDoesNotProveExclusiveActorOrEvent":true,"actualOriginalFocusInterpretationNotExternallyQualified":true});
  Some(projected)
+}
+
+#[cfg(test)]mod read_only_compositional_scope_tests{
+ use super::*;
+ #[test]fn read_only_compositional_scope_preserves_independent_force_and_exact_dependent_content(){
+  let original="List painted panels.";let spans=json!([[0,4],[5,12],[13,19],[19,20]]);
+  let tokens=json!([{"tokenId":1,"originalSpan":[0,4],"originalText":"List","partOfSpeech":"VERB","observedStructuralTag":"VERB|Mood=Imp|VerbForm=Fin","dependentRole":"root","predictedParent":0},{"tokenId":2,"originalSpan":[5,12],"originalText":"painted","partOfSpeech":"VERB","observedStructuralTag":"VERB|Mood=Ind|VerbForm=Fin","dependentRole":"parataxis","predictedParent":1},{"tokenId":3,"originalSpan":[13,19],"originalText":"panels","partOfSpeech":"NOUN","observedStructuralTag":"NOUN","dependentRole":"obj","predictedParent":2}]);
+  let root=json!({"clauseId":1,"sentence":1,"originalPredicate":"List","predicateSpan":[0,4],"predictedParent":0,"parentRelation":"root","directiveMorphology":true,"negativeDirectiveSignal":false,"originalArgumentRoles":[{"role":"parataxis","originalSpan":[5,12],"originalText":"painted"}],"sourceSpans":spans,"semanticScopeAlternatives":{"actualOriginalSubjectRolePresent":false,"originalFiniteAuxiliaryTokenIds":[]}});
+  let child=json!({"clauseId":2,"sentence":1,"originalPredicate":"painted","predicateSpan":[5,12],"predictedParent":1,"parentRelation":"parataxis","directiveMorphology":false,"negativeDirectiveSignal":false,"sourceSpans":[[5,12],[13,19]],"originalArgumentRoles":[{"role":"obj","originalSpan":[13,19],"originalText":"panels"}],"semanticScopeAlternatives":{"actualOriginalSubjectRolePresent":false,"originalFiniteAuxiliaryTokenIds":[]}});
+  let mut alternative=root.clone();alternative["alternativePredicatePartOfSpeech"]=json!("VERB");alternative["originalArgumentRoles"]=json!([{"role":"obj","originalSpan":[5,12],"originalText":"painted"},{"role":"obj","originalSpan":[13,19],"originalText":"panels"}]);
+  let mut contract=json!({"originalObjective":original,"originalSha256":hash(original.as_bytes()),"candidateObligations":[root,child],"sourceTokens":tokens,"actualOriginalRequestSentenceSegments":[{"root":1,"segment":1,"byteSpan":[0,20],"questionPunctuation":false}],"alternativeStructuralReadings":[{"alternativeOriginalObligations":[alternative],"sourceSentenceByteSpan":[0,20]}]});
+  let result=read_only_requested_content_hypotheses(&contract);assert_eq!(result.len(),1);assert_eq!(result[0]["originalPredicate"],"List");assert_eq!(result[0]["actualReadOnlyCompositionalArgumentOperationCandidate"],true);assert_eq!(result[0]["actualReadOnlyCompositionalArgumentScopeAlternatives"][0]["actualDependentOriginalPredicateSpan"],json!([5,12]));assert_eq!(result[0]["actualReadOnlyCompositionalArgumentScopeAlternatives"][0]["actualSelectedCoherentMatrixReading"],true);assert_eq!(result[0]["actualIndependentActionAuthorityEstablished"],false);
+  contract["candidateObligations"][1]["directiveMorphology"]=json!(true);contract["candidateObligations"][1]["parentRelation"]=json!("conj");let independent=read_only_requested_content_hypotheses(&contract);assert_eq!(independent.len(),2);assert!(independent.iter().any(|r|r["predicateSpan"]==json!([5,12])));
+ }
 }

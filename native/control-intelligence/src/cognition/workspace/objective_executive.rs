@@ -347,6 +347,13 @@ pub(super) fn valid(s:&Interaction)->bool{s.executive.as_ref().is_none_or(|e|e.v
 /// whole objective, document/visual reasoning and subsequent specialists.
 /// An unavailable structural model leaves the original objective intact.
 pub(super) fn ensure(s:&mut Interaction)->Result<(),String>{if s.executive.is_none()&&s.phase!="deleted"{s.executive=Some(Executive::new(s)?);}Ok(())}
+/// The common executive retains model-originated solution hypotheses on the
+/// same immutable original objective as structured alternatives. No proof,
+/// capability qualification or authority is created by a learned proposal.
+pub(super) fn retain_common_learned_hypothesis(s:&mut Interaction,identity:&str){
+ if let Some(e)=s.executive.as_mut(){if e.original_text!=s.text||e.original_source!=s.source||e.attempts.iter().any(|r|r["actualCommonLearnedProposalDigest"]==identity){return;}e.attempts.push(json!({"mechanism":"native-learned-objective-proposal","actualCommonLearnedProposalDigest":identity,"actualOriginalObjectiveSha256":e.original_text_sha256,"actualCompetingMethodMaterialRetained":true,"actualWholeObjectiveNotEstablishedByProposal":true,"externalEffectsAuthorized":false}));}
+}
+
 pub(super) fn prepare(s:&mut Interaction,grant:&Value,c:&AtomicBool)->Result<(),String>{
     ensure(s)?;
     if s.executive.as_ref().is_some_and(|e|e.active_scope.is_some()||e.original_text!=s.text)||compound::active(s){return Ok(());}
@@ -998,11 +1005,35 @@ fn ledger<'a>(a:&'a Value)->Option<&'a Value>{
     let l=&a["actualOriginalSourceObligationOutcomeLedger"];
     (l["schema"]=="asterion.control.native-original-source-obligation-outcomes/1").then_some(l)
 }
+/// Reconcile the original executive inventory with a separately acquired
+/// read-only source scope. A dependent content predicate can cease being an
+/// *independent* requested outcome only through exact original structural
+/// evidence. Its prior meaning, attempts and proof history remain retained;
+/// no source answer or fulfillment flag selects this structural alternative.
+fn reconcile_read_only_source_dependents(e:&mut Executive,a:&Value,offset:usize)->Result<(),String>{
+ if offset!=0||e.active_scope.is_some(){return Ok(());}
+ let candidates=[&a["actualOriginalNativeObjectiveContract"]["actualOriginalStructuralObligationContract"],&a["actualNativeUnifiedSceneOrdinaryReasoning"]["actualOriginalNativeObjectiveContract"]["actualOriginalStructuralObligationContract"],&a["actualOriginalStructuralObligationContract"]];
+ let Some(contract)=candidates.into_iter().find(|r|r["originalObjective"]==e.original_text&&r["originalSha256"]==e.original_text_sha256&&r["externalEffectsAuthorized"]==false)else{return Ok(());};
+ for scope in control_language_structure::discourse::read_only_requested_content_hypotheses(contract){
+  if scope["actualReadOnlyCompositionalArgumentOperationCandidate"]!=true||scope["actualIndependentActionAuthorityEstablished"]!=false{continue;}
+  let Some(parent_span)=row_bounds(&e.original_text,&scope)else{continue;};let parent_predicate=&scope["predicateSpan"];
+  if !e.obligations.iter().any(|o|o.required&&o.kind=="requested-outcome"&&o.original_span==parent_span&&o.meaning["predicateSpan"]==*parent_predicate){continue;}
+  for witness in scope["actualReadOnlyCompositionalArgumentScopeAlternatives"].as_array().into_iter().flatten(){
+   if witness["actualSelectedCoherentMatrixReading"]!=true||witness["actualIndependentRequestForceAbsent"]!=true||witness["actualOriginalDependentContentNotDiscarded"]!=true||witness["externalEffectsAuthorized"]!=false{continue;}
+   let dependent=&witness["actualOriginalCompetingDependentContent"];let Some(child_span)=row_bounds(&e.original_text,dependent)else{continue;};if parent_span[0]>child_span[0]||child_span[1]>parent_span[1]||parent_span==child_span||dependent["negativeDirectiveSignal"]==true||dependent["directiveMorphology"]==true||control_language_structure::discourse::original_clause_request_force(contract,dependent)["actualPositiveOriginalRequestForceCandidate"]==true{continue;}
+   let receipt=json!({"schema":"asterion.control.original-compositional-dependent-request-scope/1","originalObjectiveSha256":e.original_text_sha256,"parentScope":parent_span,"childScope":child_span,"actualOriginalMatrixPredicateSpan":parent_predicate,"actualOriginalDependentPredicateSpan":dependent["predicateSpan"],"actualRevalidatedOriginalRoleWitness":witness,"actualDependentMeaningRetainedNotIndependentTask":true,"actualFulfillmentNotInferredFromReclassification":true,"externalEffectsAuthorized":false});
+   let mut changed=false;for old in e.obligations.iter_mut().filter(|o|o.required&&o.kind=="requested-outcome"&&o.original_span==child_span&&o.meaning["predicateSpan"]==dependent["predicateSpan"]&&o.meaning["negativeDirectiveSignal"]!=true){old.required=false;old.kind="context-or-dependent-meaning".into();old.surface_state="context-only".into();old.meaning["actualReadOnlyDependentContentReconciliation"]=receipt.clone();changed=true;}
+   if changed{for parent in e.obligations.iter_mut().filter(|o|o.required&&o.kind=="requested-outcome"&&o.original_span==parent_span&&o.meaning["predicateSpan"]==*parent_predicate){parent.meaning["actualRecoveredCompositionalReadOnlyMatrixScope"]=scope.clone();}if !e.meaning_dependencies.contains(&receipt){e.meaning_dependencies.push(receipt);}}
+  }
+ }
+ Ok(())
+}
 fn apply_ledger(e:&mut Executive,a:&Value,offset:usize)->Result<bool,String>{
     let Some(l)=ledger(a)else{return Ok(false);};
     let text=if offset==0{e.original_text.as_str()}else{e.original_text.get(offset..).unwrap_or("")};
     let scoped=e.active_scope.and_then(|[start,end]|e.original_text.get(start..end)).unwrap_or(text);
     if l["actualOriginalObjectiveSource"]!=e.original_source||l["actualOriginalObjectiveSha256"]!=sha(scoped)||l["externalEffectsAuthorized"]==true{return Ok(false);}
+    reconcile_read_only_source_dependents(e,a,offset)?;let text=if offset==0{e.original_text.as_str()}else{e.original_text.get(offset..).unwrap_or("")};let scoped=e.active_scope.and_then(|[start,end]|e.original_text.get(start..end)).unwrap_or(text);
     let Some(rows)=l["actualOriginalSourceObligationOutcomes"].as_array().filter(|v|!v.is_empty())else{return Ok(false);};
     // A native reader may identify several different obligations within the
     // same original clause. Resolve the whole original clause only when

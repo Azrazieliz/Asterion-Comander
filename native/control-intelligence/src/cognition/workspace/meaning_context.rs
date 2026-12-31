@@ -1085,6 +1085,26 @@ fn add_visual_scene(s:&Interaction,g:&mut MeaningGraph,scene:&Value,demand:Optio
   let mut pins=BTreeSet::from([a.1.clone(),b.1.clone()]);pins.extend(exact_measurement_pins(g,&mut facts,&mut docs,refs)?);
   let e=g.add_expression(&sc,Expression::Atom{atom,predicate_term:pred,argument_terms:vec![a.0.clone(),b.0.clone()]},qual.clone(),pins.clone())?;
   let root=g.add_expression(&sc,Expression::SourceObservation{content:Some(e),modality:g.sources[&a.1].modality.clone(),occurrence:None,receipt_digest:digest("control.meaning.exact-source-relation",r)?},qual.clone(),pins)?;
+  // The relation remains a conditional interpretation of the original
+  // representation. Reopen the authenticated finite pixel path or page
+  // connector witness and attach the independently observed geometry and
+  // endpoint occurrences as its actual proof dependencies. A mere shared
+  // source pin or an unrelated competing OCR label cannot establish (or
+  // invalidate) this scoped geometric relationship.
+  if qual==Qualification::CompetingInterpretation&&r["relation"]=="sourceConnection"{
+   let first=&scene["occurrences"][r["from"].as_str().unwrap_or("")];let second=&scene["occurrences"][r["to"].as_str().unwrap_or("")];
+   let direction=super::visual_context_graph::original_connector_direction(r,first,second);
+   let endpoints=match (relation_roots.get(&format!("occurrence:{}",r["from"].as_str().unwrap_or(""))),relation_roots.get(&format!("occurrence:{}",r["to"].as_str().unwrap_or("")))){(Some(x),Some(y))=>Some((x.clone(),y.clone())),_=>None};
+   if let (Some(direction),Some((from,to)))=(direction,endpoints){
+    if g.expressions.get(&from).is_some_and(|x|x.qualification==Qualification::ObservedSourceMeasurement)&&g.expressions.get(&to).is_some_and(|x|x.qualification==Qualification::ObservedSourceMeasurement){
+     let measurement_scope=scope(s,ScopeMode::Observation,&g.sources[&a.1].root,&digest("control.meaning.original-connector-geometry-scope",&json!([r["id"],r["sourceFacts"],direction]))?,&s.language,s.time)?;
+     let receipt=digest("control.meaning.revalidated-original-connector-geometry",&json!([r,first["sourceNode"],second["sourceNode"],direction]))?;
+     let exact_pins=g.expressions[&root].source_pins.clone();let measurement_identity=g.add_term(&measurement_scope,TermKind::Entity{canonical:json!({"exactOriginalConnectorGeometryReceipt":receipt,"sourceRelation":r["id"]})})?;let measured=g.add_expression(&measurement_scope,Expression::SourceObservation{content:None,modality:g.sources[&a.1].modality.clone(),occurrence:Some(measurement_identity),receipt_digest:receipt.clone()},Qualification::ObservedSourceMeasurement,exact_pins.clone())?;
+     g.admit_alternative(measured.clone(),a.1.clone(),receipt,Admission::IndependentlyAdmitted,semantic_position(s),None)?;
+     for source in [&from,&to,&measured]{let basis=g.expressions[&root].source_pins.union(&g.expressions[source].source_pins).cloned().collect();g.link(&root,source,ContextLinkKind::SourceDependency,basis)?;}
+    }
+   }
+  }
   relation_roots.insert(relation_id.clone(),root.clone());g.admit_alternative(root,a.1.clone(),digest("control.meaning.exact-source-relation",r)?,if qual==Qualification::CompetingInterpretation{Admission::CompetingCompleteReading}else{Admission::IndependentlyAdmitted},semantic_position(s),None)?;
   // Shared native semantic predicate forms refer to the identical source
   // occurrence IDs. Preserve actual source relation derivation rather

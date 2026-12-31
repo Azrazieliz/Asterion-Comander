@@ -2622,11 +2622,17 @@ pub fn execute_cancelable(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
     learned_dialogue::observe_current_representation(&mut s,&grant,cancel)?;
     if !s.live_acoustic_source.is_null(){if let Err(error)=live_ordinary_voice_source::acquire_final(&mut s,q,limit/4,memory,cancel){if error.starts_with("E_CANCELLED")&&cancel.load(Ordering::Acquire){return Err(error);}s.live_acoustic_source=Value::Null;}}
     let _shared_source_graph_request=visual_context_graph::request_scope();
-    let mut transitions=0;let mut zero_progress=false;
+    let mut transitions=0;let mut zero_progress=false;let mut common_proposal_work=limit/4;
     for _ in 0..turns{
         if !s.evidence.source_packet_generation_current(){return Err("E_STALE: original Elysium source generation changed during reasoning".into());}
         if matches!(s.phase.as_str(),"done"|"blocked"|"awaiting-action"|"deleted"){break;}
         if cancel.load(Ordering::Acquire){s.blocker=json!({"kind":"interrupted"});break;}
+        // The native learned model contributes an independent proposal before
+        // source interpretation or construction finishes. All work is charged
+        // once to the same renewable grant; the ordinary structured executive
+        // still receives its remaining resources and can retain stronger proof.
+        if common_proposal_work>0{let remaining=limit.saturating_sub(s.total_work-before);let mut learned_grant=grant.clone();learned_grant["work"]=json!(remaining.min(common_proposal_work));let start=s.total_work;
+            learned_dialogue::advance_common_proposal(&mut s,&learned_grant,cancel)?;common_proposal_work=common_proposal_work.saturating_sub(s.total_work.saturating_sub(start));}
         let remaining=limit.saturating_sub(s.total_work-before);if remaining==0{s.blocker=json!({"kind":"renewable-work-grant"});break;}grant["work"]=json!(remaining);
         let admitted=interaction_admission_extent(&s)?.saturating_mul(8);
         if admitted>memory{s.blocker=json!({"kind":"memory","minimumMemoryBytes":admitted});zero_progress=true;break;}

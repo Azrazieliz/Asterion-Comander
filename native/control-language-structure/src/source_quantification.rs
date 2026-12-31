@@ -33,6 +33,21 @@ pub fn cardinal_value(original:&str,language:&str)->Option<u64>{
  }
  if connector||!had_number{None}else{total.checked_add(current)}
 }
+/// Semantic algebra of original structural quantifiers. Lexical forms
+/// identify general grammatical operators, never a requested domain or
+/// expected count. Keep language/tag ambiguity unresolved rather than
+/// turning an unattested word into a quantity. A dual-total request has
+/// both a cardinal presupposition and an exhaustive set obligation.
+pub fn original_structural_quantifier(row:&Value,language:&str)->Option<Value>{
+ let raw=row["originalText"].as_str()?;let tag=row["observedStructuralTag"].as_str()?;if !matches!(row["partOfSpeech"].as_str(),Some("DET"|"PRON"|"NUM")){return None;}span(row)?;
+ let word=raw.to_lowercase();let total=tag.contains("PronType=Tot");let indefinite=tag.contains("PronType=Ind");
+ let dual=total&&matches!((language,word.as_str()),("en","both")|("de","beide"|"beiden"|"beides")|("fr","deux"));
+ let distributive=total&&matches!((language,word.as_str()),("en","each"|"every")|("fr","chaque")|("de","jede"|"jeder"|"jedes"));
+ let alternative=indefinite&&matches!((language,word.as_str()),("en","either"|"any")|("fr","quelconque")|("de","irgendein"|"irgendeine"));
+ let cardinal=if tag.contains("NumType=Card")||row["partOfSpeech"]=="NUM"{cardinal_value(raw,language)}else{None};
+ let(kind,min,max,exhaustive)=if dual{("dual-total",Some(2),Some(2),true)}else if distributive{("distributive-universal",None,None,true)}else if total{("universal",None,None,true)}else if alternative{("existential-over-original-alternatives",Some(1),None,false)}else if let Some(n)=cardinal{("exact-cardinal",Some(n),Some(n),false)}else{return None;};
+ Some(json!({"schema":"asterion.control.original-structural-quantifier/1","actualOriginalQuantifierToken":row,"actualOriginalQuantifierKind":kind,"minimum":min,"maximum":max,"actualExhaustiveOriginalSetRequired":exhaustive,"actualOriginalRoleAttachmentStillRequired":true,"actualObjectiveFulfillmentEstablished":false}))
+}
 fn negative_determiner(row:&Value,raw:&str,language:&str)->bool{
  if !matches!(row["partOfSpeech"].as_str(),Some("DET"|"PRON"))||!row["dependentRole"].as_str().is_some_and(|v|v.starts_with("det")){return false;}
  let tag=row["observedStructuralTag"].as_str().unwrap_or("");
