@@ -81,7 +81,12 @@ fn acquired_segments(source:&str,memory:u64,cancel:&AtomicBool)->Option<(Vec<Spa
  Some((spans,json!({"acquiredBoundaryRevision":boundary.revision,"sourceSegments":rows,"allOriginalBytesPreserved":true})))
 }
 fn interrogative_graph_spans(source:&str,g:&Value,language:&str)->Option<(Vec<Span>,Value)>{
- let nodes=g["tokens"].as_array()?;let connectors=nodes.iter().filter(|n|super::composed_scope::original_operator(language,n)==Some("all")).collect::<Vec<_>>();if connectors.is_empty(){return None;}
+ let nodes=g["tokens"].as_array()?;
+ let original=nodes.iter().map(|t|json!({"tokenId":t["id"],"predictedParent":t["head"],"dependentRole":t["relation"],"partOfSpeech":t["partOfSpeech"],"observedStructuralTag":t["tag"],"originalText":t["surface"],"originalSpan":t["byteSpan"]})).collect::<Vec<_>>();
+ if let Some(focus)=control_language_structure::discourse::read_only_interrogative_arms(source,&original){
+  let spans=focus["actualOriginalInterrogativeArms"].as_array()?.iter().map(|a|{let lo=a["actualOriginalArmSpan"][0].as_u64()?as usize;let hi=a["actualOriginalArmSpan"][1].as_u64()?as usize;let text=source.get(lo..hi)?;if a["actualExactOriginalArmText"]!=text{return None;}Some(Span{start:lo,end:hi,text:text.into(),independent_question_arm:true})}).collect::<Option<Vec<_>>>()?;
+  if spans.len()>1{return Some((spans,json!({"actualReconciledOriginalInterrogativeArms":focus,"sourceDependencyGraph":g,"independentClauseValidationRequired":true,"originalSourcePreserved":true})));}}
+ let connectors=nodes.iter().filter(|n|super::composed_scope::original_operator(language,n)==Some("all")).collect::<Vec<_>>();if connectors.is_empty(){return None;}
  let mut spans=vec![];let mut witnesses=vec![];let mut start=0;
  let bounds=connectors.iter().map(|n|Some((n["byteSpan"][0].as_u64()?as usize,n["byteSpan"][1].as_u64()?as usize))).collect::<Option<Vec<_>>>()?;
  for(a,b)in bounds.into_iter().chain(std::iter::once((source.len(),source.len()))){let raw=source.get(start..a)?;let text=raw.trim();let lo=start+raw.find(text)?;let hi=lo+text.len();start=b;
@@ -157,7 +162,14 @@ fn child(s:&Interaction,span:&Span,grant:&Value,cancel:&AtomicBool,language_cont
   // open predicates. Independent modal/correction and exact proof routes
   // still validate their own meaning and preserve the ordinary fallback.
   let context=dispatch["tryContextFirst"]==true&&intent_context::resume(&mut c,grant,cancel)?;
-  if !context&&!cross_context_correction::begin_continuation(&mut c,grant,cancel)?&&!composed_scope::begin(&mut c,grant,cancel)?&&!discourse_proposition_context::begin(&mut c,grant,cancel)?&&!source_revision_discourse::begin(&mut c,grant,cancel,true)?&&!modal_context::begin(&mut c,grant,cancel)?&&!event_reasoning::begin_scoped_question(&mut c,grant,cancel)?&&!foreign_roles::independent_question_arm(&mut c,grant,cancel)?&&!open_dialogue::independent_question_arm(&mut c,grant,cancel)?&&!super::super::document_question_dialogue::answer_scoped_question(&mut c,grant,cancel)?{*measured=c.total_work;return Ok(None);}
+  if !context&&!cross_context_correction::begin_continuation(&mut c,grant,cancel)?&&!composed_scope::begin(&mut c,grant,cancel)?&&!discourse_proposition_context::begin(&mut c,grant,cancel)?&&!source_revision_discourse::begin(&mut c,grant,cancel,true)?&&!modal_context::begin(&mut c,grant,cancel)?&&!event_reasoning::begin_scoped_question(&mut c,grant,cancel)?&&!foreign_roles::independent_question_arm(&mut c,grant,cancel)?&&!open_dialogue::independent_question_arm(&mut c,grant,cancel)?&&!super::super::document_question_dialogue::answer_scoped_question(&mut c,grant,cancel)?{
+   // A specialized read did not understand the exact child. Continue
+   // through the normal native parse/recovery path instead of discarding
+   // the original question arm. No new effect/action admission follows.
+   let acquired=native_child_parse(&mut c,grant,cancel,&dispatch)?;
+   if acquisition_stage(&c)?.is_some(){*measured=c.total_work;return Ok(Some(c));}
+   return finish_child_acquisition(c,span,grant,cancel,dispatch,acquired,0,measured);
+  }
   if !cross_context_correction::admitted_continuation_pending(&c)&&(!allowed(&c.meaning["act"])||!ordinary_phase(&c)){*measured=c.total_work;return Ok(None);}c.interpretations=json!([{"meaning":c.meaning,"originalInterpretations":c.interpretations,"originalOwnerSource":s.source,"originalUtteranceByteSpan":[span.start,span.end],"requestLocalDiscoursePlan":dispatch,"externalEffectsAuthorized":false}]);*measured=c.total_work;return Ok(Some(c));
  }
  // Reuse all native independent language routes; no manual relation or
@@ -197,6 +209,7 @@ fn resume_child_acquisition(mut c:Interaction,span:&Span,grant:&Value,cancel:&At
 pub(super) fn begin(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<bool,String>{
  if !sequence_scope(s)||!s.meaning.is_null()||!matches!(s.language.as_str(),"en"|"auto"|"fr"|"de"|"ja"){return Ok(false);}
  let memory=grant["memoryBytes"].as_u64().unwrap_or(64<<20);let language=super::super::source_requested_operation::language_for_structure(s,grant)?;let cached=super::super::source_requested_operation::cached_current_contract(s).and_then(|contract|contract_segments(&s.text,contract));let (spans,boundary_evidence)=if let Some(planned)=cached{planned}else if let Some(spans)=segments(&s.text){(spans,json!({"explicitSourcePunctuationBoundary":true}))}else if let Some((spans,evidence))=interrogative_coordination(&s.text,&language,memory,cancel){(spans,evidence)}else if let Some((spans,evidence))=coordination::split(&s.text,&language,memory,cancel){(spans,evidence)}else if let Some((spans,evidence))=acquired_segments(&s.text,memory,cancel){(spans,evidence)}else{return Ok(false);};
+ if let Some(frame)=boundary_evidence["actualReconciledOriginalInterrogativeArms"]["actualOriginalPrefatoryDiscourseScope"].as_object(){let frame=Value::Object(frame.clone());if frame["externalEffectsAuthorized"]==false{if s.discourse.is_null(){s.discourse=json!({});}s.discourse["actualCurrentNativeReadOnlyTopicFrame"]=json!({"actualOriginalParentSource":s.source,"actualOriginalParentTextSha256":asterion_store::persistence::hash(s.text.as_bytes()),"actualOriginalParentText":s.text,"actualOriginalReadOnlyTopicFrame":frame,"actualTopicIsNotAWorldAssertion":true,"externalEffectsAuthorized":false});}}
  admit(s,grant,cancel,spans,boundary_evidence)
 }
 /// The early sentence-local path admits an actual ordinary multi-sentence

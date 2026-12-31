@@ -17,7 +17,41 @@ fn ids(v:&Value)->R<BTreeSet<String>>{
  for r in a{if !s.insert(r.as_str().ok_or("E_SCOPE: destination source identity")?.to_owned()){return Err("E_SCOPE: duplicate destination source".into());}}
  if s.is_empty(){return Err("E_SCOPE: original destination source selection required".into());}Ok(s)
 }
+// A previously empty collection does not define the type of every future
+// source element. Only an exact, pure standalone program's directly read
+// original container may reopen those holes for destination study. This
+// is a candidate mapping shape; it is never persisted as qualification.
+fn study_unobserved_holes(s:&mut Value){
+ if s["kind"]=="unobserved"{*s=json!({"kind":"exact-source-study-unobserved-value","independentQualificationEstablished":false});return;}
+ if let Some(fields)=s.get_mut("fields").and_then(Value::as_object_mut){for v in fields.values_mut(){study_unobserved_holes(v);}}
+ if let Some(v)=s.get_mut("item"){study_unobserved_holes(v);}
+ if let Some(rows)=s.get_mut("variants").and_then(Value::as_array_mut){for v in rows{study_unobserved_holes(v);}}
+}
+fn exact_stage_shape_path<'a>(s:&'a mut Value,path:&[String])->Option<&'a mut Value>{
+ if path.is_empty(){return Some(s);}
+ match s["kind"].as_str(){
+  Some("record")=>exact_stage_shape_path(s["fields"].as_object_mut()?.get_mut(&path[0])?,&path[1..]),
+  Some("array")if path[0].parse::<usize>().is_ok()=>exact_stage_shape_path(s.get_mut("item")?,&path[1..]),
+  _=>None
+ }
+}
+fn source_study_shapes(cap:&Value,target:&Value)->(Value,Value){
+ let body=&cap["body"];let mut input=body["externalInputShape"].clone();let mut output=target.clone();
+ let Some([stage])=body["stages"].as_array().map(Vec::as_slice)else{return(input,output);};
+ if body["links"].as_array().is_none_or(|a|!a.is_empty())||body["externalEffectsAuthorized"]!=false||body["ambientCapabilitiesAllowed"]!=false{return(input,output);}
+ let Some(id)=stage["id"].as_str()else{return(input,output);};
+ for path in stage["sourceInputPaths"].as_array().into_iter().flatten().filter_map(Value::as_str){
+  let mut parts=vec![id.to_owned()];parts.extend(path.split('/').skip(1).map(|p|p.replace("~1","/").replace("~0","~")));
+  if let Some(value)=exact_stage_shape_path(&mut input,&parts){if matches!(value["kind"].as_str(),Some("record"|"array")){study_unobserved_holes(value);}}
+ }
+ // The independently selected original outcome remains a separate source
+ // and is compared in full with native execution. Reopen only previously
+ // unobserved output elements, not the shape of known values.
+ study_unobserved_holes(&mut output);
+ (input,output)
+}
 fn fits(v:&Value,s:&Value)->bool{
+ if s["kind"]=="exact-source-study-unobserved-value"&&s["independentQualificationEstablished"]==false{return true;}
  if v.is_null(){return s["nullable"]==true||s["kind"]=="null";}
  match s["kind"].as_str(){
   Some("integer")=>v.is_i64()||v.is_u64(),Some("number")=>v.is_number(),Some("boolean")=>v.is_boolean(),Some("string")=>v.is_string(),
@@ -48,6 +82,7 @@ fn source_cases(q:&Value,cap:&Value,target:&str,target_shape:&Value,c:&AtomicBoo
  .chain(cap["body"]["originalSourceContentPins"].as_array().into_iter().flatten().filter_map(Value::as_str))
  .chain(cap["body"]["stages"].as_array().into_iter().flatten().flat_map(|s|s["originalEvidenceSources"].as_array().into_iter().flatten()).flat_map(|r|std::iter::once(r["sourceSha256"].as_str()).flatten().chain(r["originalIndependentWitnessSha256s"].as_array().into_iter().flatten().filter_map(Value::as_str))))
  .collect::<BTreeSet<_>>();
+ let (study_input_shape,study_target_shape)=source_study_shapes(cap,target_shape);
  let mut survey=source_survey::Survey::from_grant(&q["grant"]);let mut seen=BTreeSet::new();let mut body_pins=BTreeMap::new();let mut fit_cases=Vec::new();let mut eval_cases=Vec::new();let mut witnesses=Vec::new();
  for row in q["sourceObservations"].as_array().into_iter().flatten(){
   stop(c)?;let id=st(row,"sourceId")?;let assessment=eval.contains(id);if !assessment&&!fit.contains(id){continue;}
@@ -66,9 +101,9 @@ fn source_cases(q:&Value,cap:&Value,target:&str,target_shape:&Value,c:&AtomicBoo
   }else{source_survey::tables(&doc,"",&mut candidates,&mut survey,c)?;}
   let mut compatible=Vec::new();
   for collection in candidates{let path=&collection.path;let rows=&collection.rows;
-   let Some(binding)=source_binding::freeze(rows,&cap["body"]["externalInputShape"],target,target_shape,assessment,&mut survey,c)?else{continue;};
+   let Some(binding)=source_binding::freeze(rows,&study_input_shape,target,&study_target_shape,assessment,&mut survey,c)?else{continue;};
    let mut cases=Vec::new();let mapping=binding.witness();
-   for(i,r)in rows.iter().enumerate(){stop(c)?;let(input,expected)=binding.apply(r,&cap["body"]["externalInputShape"])?;let retained=super::engineering::resident_bytes(&json!([input,expected])).unwrap_or(u64::MAX).saturating_mul(2);survey.charge(1,retained,"retained exact original mapped case")?;
+   for(i,r)in rows.iter().enumerate(){stop(c)?;let(input,expected)=binding.apply(r,&study_input_shape)?;let retained=super::engineering::resident_bytes(&json!([input,expected])).unwrap_or(u64::MAX).saturating_mul(2);survey.charge(1,retained,"retained exact original mapped case")?;
     let proof=json!({"sourceId":id,"sourceSha256":pin,"sourceScopeDigest":scope,"collectionPointer":path,"rowOrdinal":i,"actualOriginalRowPointer":collection.original_row_pointers[i],"actualOriginalCollectionRepresentation":collection.kind,"originalRowSha256":sha(&r.to_string()),"exactOriginalRoleMappingDigest":mapping["digest"]});
     cases.push(json!({"input":input,"expected":expected,"inputPin":sha(&input.to_string()),"originalWitness":proof}));
    }
@@ -76,7 +111,11 @@ fn source_cases(q:&Value,cap:&Value,target:&str,target_shape:&Value,c:&AtomicBoo
   }
   if compatible.len()!=1{return Err(format!("E_SCOPE: select unique exact original destination case collection for {id}"));}
   let(path,cases,mapping)=compatible.pop().unwrap();
-  witnesses.push(json!({"sourceId":id,"sourceSha256":pin,"sourceScopeDigest":scope,"originalIndependentWitnessSha256s":upstream,"collectionPointer":path,"exactOriginalRoleMapping":mapping,"partition":if assessment{"independent-assessment"}else{"construction-replay"}}));
+  let mut witness=json!({"sourceId":id,"sourceSha256":pin,"sourceScopeDigest":scope,"originalIndependentWitnessSha256s":upstream,"collectionPointer":path,"exactOriginalRoleMapping":mapping,"partition":if assessment{"independent-assessment"}else{"construction-replay"}});
+  if cases.iter().any(|r|!fits(&r["input"],&cap["body"]["externalInputShape"])||assessment&&!fits(&r["expected"],target_shape)){
+   witness["actualSourceStudyInputShapeDigest"]=json!(sha(&study_input_shape.to_string()));witness["actualSourceStudyTargetShapeDigest"]=json!(sha(&study_target_shape.to_string()));witness["actualSourceStudyShapeNotIndependentlyQualified"]=json!(true);
+  }
+  witnesses.push(witness);
   if assessment{eval_cases.extend(cases);}else{fit_cases.extend(cases);}
  }
  if seen.len()!=fit.len()+eval.len(){return Err("E_SCOPE: original destination selected case sources unavailable".into());}

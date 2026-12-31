@@ -453,3 +453,64 @@ pub fn read_only_requested_focus_scopes(contract:&Value)->Vec<Value>{
  }
  primary
 }
+
+/// An explicit original topic/speech-frame before a question is discourse
+/// context, not a second lexical question. Recover an independently
+/// finite/interrogative suffix from its original token attachments. This
+/// is a read-only focus hypothesis, never authority to discard the prefix
+/// or decide a world fact.
+pub fn read_only_prefatory_scope(original:&str,tokens:&[Value])->Option<Value>{
+ let bounds=|t:&Value|->Option<[usize;2]>{let p:[usize;2]=serde_json::from_value(t["originalSpan"].clone()).ok()?;if original.get(p[0]..p[1])?!=t["originalText"].as_str()?{return None;}Some(p)};
+ if !original.trim_end().ends_with(['?','？'])||tokens.is_empty()||tokens.iter().any(|t|bounds(t).is_none()){return None;}
+ let finite=|t:&Value|matches!(t["partOfSpeech"].as_str(),Some("AUX"|"VERB"))&&t["observedStructuralTag"].as_str().is_some_and(|v|v.contains("VerbForm=Fin")||v.contains("Mood=Imp"));
+ let mut candidates=Vec::new();
+ for marker in tokens.iter().filter(|t|t["partOfSpeech"]=="PUNCT"&&matches!(t["originalText"].as_str(),Some(":"|"："|","|"，"))){
+  let p=bounds(marker)?;let prior=tokens.iter().filter(|t|bounds(t).is_some_and(|[_,z]|z<=p[0])).collect::<Vec<_>>();if prior.is_empty()||prior.iter().any(|t|finite(t)||t["observedStructuralTag"].as_str().is_some_and(|v|v.contains("Polarity=Neg")||v.contains("Mood=Imp"))){continue;}
+  let after=tokens.iter().filter(|t|bounds(t).is_some_and(|[a,_]|a>=p[1])).collect::<Vec<_>>();let Some(first)=after.first()else{continue;};
+  let interrogative=first["observedStructuralTag"].as_str().is_some_and(|v|v.contains("PronType=Int")||v.contains("PronType=Rel"))&&matches!(first["partOfSpeech"].as_str(),Some("PRON"|"DET"|"ADV"|"ADJ"));
+  if !interrogative||!after.iter().any(|t|finite(t)){continue;}
+  // A nominal/participial original topic with a following interrogative has
+  // an explicit focus transition even if the primary parser attached the
+  // question to the topic noun. Preserve the actual cross-boundary edge.
+  let ids=after.iter().filter_map(|t|t["tokenId"].as_u64()).collect::<std::collections::BTreeSet<_>>();
+  let entries=after.iter().filter(|t|t["predictedParent"].as_u64().is_some_and(|h|h==0||!ids.contains(&h))&&t["partOfSpeech"]!="PUNCT").collect::<Vec<_>>();
+  let [matrix]=entries.as_slice()else{continue;};
+  let begin=bounds(first)?[0];let end=after.iter().filter_map(|t|bounds(t)).map(|p|p[1]).max()?;
+  candidates.push(json!({"schema":"asterion.control.original-read-only-discourse-focus/1","actualOriginalPrefatorySpan":[bounds(prior[0])?[0],p[0]],"actualOriginalFramingPunctuationSpan":p,"actualOriginalInterrogativeFocusSpan":[begin,end],"actualOriginalTopicTokenIds":prior.iter().map(|t|t["tokenId"].clone()).collect::<Vec<_>>(),"actualOriginalFocusedTokenIds":ids,"actualExactOriginalInterrogativeMarker":first,"actualExactOriginalFocusEntryToken":matrix,"actualOriginalTopicRetainedAsContext":true,"actualOriginalCompleteMeaningEstablished":false,"externalEffectsAuthorized":false}));
+ }
+ if candidates.len()==1{candidates.pop()}else{None}
+}
+
+/// Reconstruct multiple independently finite interrogative arms from exact
+/// punctuation/coordination and subject/determiner roles. This uses the
+/// original token boundaries even when the learned dependency root is a
+/// preceding topic. Do not assign a preceding conditional to the wrong
+/// question; ambiguous subordinate coordination remains unpartitioned.
+pub fn read_only_interrogative_arms(original:&str,tokens:&[Value])->Option<Value>{
+ let bounds=|t:&Value|->Option<[usize;2]>{let p:[usize;2]=serde_json::from_value(t["originalSpan"].clone()).ok()?;if original.get(p[0]..p[1])?!=t["originalText"].as_str()?{return None;}Some(p)};
+ if !original.trim_end().ends_with(['?','？'])||tokens.iter().any(|t|bounds(t).is_none()){return None;}
+ let frame=read_only_prefatory_scope(original,tokens);
+ let begin=frame.as_ref().and_then(|f|f["actualOriginalInterrogativeFocusSpan"][0].as_u64()).map(|v|v as usize).unwrap_or_else(||original.len()-original.trim_start().len());
+ let local=tokens.iter().filter(|t|bounds(t).is_some_and(|p|p[0]>=begin)).collect::<Vec<_>>();
+ let wh=|n:&Value|n["observedStructuralTag"].as_str().is_some_and(|t|t.contains("PronType=Int")||t.contains("PronType=Rel"))&&matches!(n["partOfSpeech"].as_str(),Some("PRON"|"ADV"|"DET"|"ADJ"));
+ let finite=|n:&Value|matches!(n["partOfSpeech"].as_str(),Some("VERB"|"AUX"))&&n["observedStructuralTag"].as_str().is_some_and(|t|t.contains("VerbForm=Fin")||t.contains("Mood=Ind")||t.contains("Mood=Sub"));
+ let separator=|n:&Value|n["partOfSpeech"]=="PUNCT"&&matches!(n["originalText"].as_str(),Some(","|"，"|";"|"；"))||n["partOfSpeech"]=="CCONJ"&&n["dependentRole"]=="cc";
+ if local.first().is_none_or(|t|!wh(t)){return None;}
+ let mut starts=vec![(0usize,0usize)];
+ for i in 1..local.len(){if !wh(local[i]){continue;}let mut cut=i;while cut>0&&separator(local[cut-1]){cut-=1;}if cut==i||cut<=starts.last()?.0{continue;}
+  // A conditional or relative scope after a conjunction is not separated
+  // merely because another wh form follows its closing comma.
+  let previous=starts.last()?.0;let between=&local[previous..cut];
+  if between.iter().enumerate().any(|(j,n)|n["partOfSpeech"]=="SCONJ"&&n["dependentRole"]=="mark"&&between[..j].iter().any(|t|t["partOfSpeech"]=="CCONJ"&&t["dependentRole"]=="cc")){return None;}
+  starts.push((i,cut));
+ }
+ if starts.len()<2{return None;}
+ let mut arms=Vec::new();let mut gaps=Vec::new();
+ for (i,(a,_)) in starts.iter().enumerate(){let end=starts.get(i+1).map(|p|p.1).unwrap_or(local.len());if *a>=end{return None;}
+  let segment=&local[*a..end];if !segment.iter().any(|n|finite(n))||segment.iter().filter(|n|wh(n)).count()!=1{return None;}
+  let start=bounds(segment[0])?[0];let finish=bounds(segment.last()?)?[1];let raw=original.get(start..finish)?;
+  let marker=segment[0];arms.push(json!({"actualOriginalArmSpan":[start,finish],"actualExactOriginalArmText":raw,"actualOriginalInterrogativeToken":marker,"actualOriginalFinitePredicateTokens":segment.iter().filter(|n|finite(n)).collect::<Vec<_>>(),"actualIndependentOriginalMeaningStillRequired":true}));
+  if let Some((next,_))=starts.get(i+1){gaps.push(json!({"originalSpan":[finish,bounds(local[*next])?[0]],"actualExactCoordinationTokens":&local[end..*next]}));}
+ }
+ Some(json!({"schema":"asterion.control.original-read-only-interrogative-arms/1","actualOriginalPrefatoryDiscourseScope":frame,"actualOriginalInterrogativeArms":arms,"actualOriginalSeparators":gaps,"actualOriginalTopicContextPreserved":true,"actualOriginalCompleteMeaningEstablished":false,"externalEffectsAuthorized":false}))
+}

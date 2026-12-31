@@ -23,9 +23,12 @@ pub fn observe(origin:&Value,input:&Value,actual:&Value)->Result<Vec<Value>,Stri
  validate_capsule(origin)?;if actual["state"]!="completed"||actual["skillDigest"]!=origin["digest"]||actual["executionEstablished"]!=true||actual["externalEffectsAuthorized"]!=false||actual["externalInputDigest"]!=pin("control.native-skill.inputs",input)?{return Err("E_EVIDENCE: exact complete original destination transfer execution required".into());}
  let body=&origin["body"];let stages=body["stages"].as_array().unwrap();let receipts=actual["stageReceipts"].as_array().filter(|r|r.len()==stages.len()).ok_or("E_INTEGRITY: exact actual destination stage receipts")?;
  let mut observed=vec![];
- for(i,(stage,receipt))in stages.iter().zip(receipts).enumerate(){let id=str_field(stage,"id")?;let value=stage_input(body,input,&actual["results"],i)?;let output=actual["results"].get(id).ok_or("E_EVIDENCE: original destination stage outcome missing")?;
-  validate_value(output,&stage["outputShape"],id)?;
-  if receipt["stageId"]!=id||receipt["programDigest"]!=stage["programDigest"]||receipt["inputDigest"]!=stage_input_witness_digest(&value)?||receipt["outputDigest"]!=pin("control.native-skill.stage-output",output)?{return Err("E_INTEGRITY: exact independently observed native transfer stage changed".into());}
+ for(i,(stage,receipt))in stages.iter().zip(receipts).enumerate(){let id=str_field(stage,"id")?;let output=actual["results"].get(id).ok_or("E_EVIDENCE: original destination stage outcome missing")?;
+  let observed_interface=&receipt["actualObservedInterfaceExploration"];let explicit=observed_interface["actualExplicitUnobservedDataExecution"].is_object();
+  let recorded_gap=observed_interface["actualNativeUnobservedContainerExecution"].is_object()||observed_interface["actualExplicitUnobservedDataExecution"]["actualExistingExactNativeInputContractAccepted"]==true;
+  let(value,exploration)=stage_execution_input(body,input,&actual["results"],i,explicit,recorded_gap)?;
+  if receipt["stageId"]!=id||receipt["programDigest"]!=stage["programDigest"]||receipt["inputDigest"]!=stage_input_witness_digest(&value)?||receipt["outputDigest"]!=pin("control.native-skill.stage-output",output)?||
+     receipt["actualObservedInterfaceExploration"]!=execution_interface_receipt(stage,exploration,output,id,explicit)?{return Err("E_INTEGRITY: exact independently observed native transfer stage or source interface changed".into());}
   observed.push(json!({"stageId":id,"originalProgramDigest":stage["programDigest"],"actualIndependentInputDigest":receipt["inputDigest"],"actualIndependentOutputDigest":receipt["outputDigest"],"actualOriginalNativeReceiptDigest":pin("control.native-skill.transfer-stage-receipt",receipt)?,
     "actualObservedInputShape":shape(&[&value])?,"actualObservedOutputShape":shape(&[output])?}));
  }

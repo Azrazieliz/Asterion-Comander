@@ -100,7 +100,20 @@ pub(super) fn communicate(s:&mut Interaction,grant:&Value,c:&AtomicBool)->Result
  // More than one ambiguous role is not a reason to abandon the request.
  // Prefer the distinction with greatest complete source-obligation reach,
  // then information gained over distinct original hypotheses.
- let mut candidates=candidates.into_values().collect::<Vec<_>>();candidates.sort_by_key(|r|(std::cmp::Reverse(r["actualAffectedOriginalClauseAnchors"].as_array().map(Vec::len).unwrap_or(0)),std::cmp::Reverse(r["actualOptions"].as_array().map(Vec::len).unwrap_or(0)),r["sourceSpan"].to_string()));
+ let contract=super::source_requested_operation::cached_current_contract(s).unwrap_or(&s.objective_analysis["sourceObligationContract"]);let tokens=contract["sourceTokens"].as_array().map(Vec::as_slice).unwrap_or(&[]);
+ let exact_contract=contract["originalObjective"]==s.text&&contract["originalSha256"]==hash(&s.text);
+ let framing=exact_contract.then(||control_language_structure::discourse::read_only_prefatory_scope(&s.text,tokens)).flatten();
+ let mut candidates=candidates.into_values().filter(|candidate|{
+  let span=&candidate["sourceSpan"];
+  if framing.as_ref().and_then(|f|f["actualOriginalInterrogativeFocusSpan"][0].as_u64()).is_some_and(|a|span[1].as_u64().is_some_and(|b|b<=a)){return false;}
+  // An interrogative nominal is the role of the expected answer (e.g.
+  // a temporal or spatial value), not itself an independently ambiguous
+  // object to define. Preserve its candidate lexical senses in the graph
+  // while asking for actual contextual role resolution rather than a menu
+  // of dictionary meanings.
+  if exact_contract&&s.text.trim_end().ends_with(['?','？'])&&tokens.iter().find(|t|t["originalSpan"]==*span).is_some_and(|head|tokens.iter().any(|t|t["predictedParent"]==head["tokenId"]&&t["dependentRole"]=="det"&&t["observedStructuralTag"].as_str().is_some_and(|v|v.contains("PronType=Int")||v.contains("PronType=Rel")))){return false;}
+  true
+ }).collect::<Vec<_>>();candidates.sort_by_key(|r|(std::cmp::Reverse(r["actualAffectedOriginalClauseAnchors"].as_array().map(Vec::len).unwrap_or(0)),std::cmp::Reverse(r["actualOptions"].as_array().map(Vec::len).unwrap_or(0)),r["sourceSpan"].to_string()));
  let memory=grant["memoryBytes"].as_u64().unwrap_or(64<<20);let minimum=control_language_structure::lexical_knowledge::minimum_verification_memory()?;if memory/4<minimum{return Ok(false);}
  let graph_digest=digest("control.meaning.frontier-graph",&json!(graph))?;let lang=match s.language.as_str(){"fr"=>"fr","de"=>"de","ja"=>"ja",_=>"en"}.to_owned();
  for mut record in candidates{let Some((form,_))=text_at(s,&record["sourceSpan"])else{continue;};let form=form.to_owned();let options=match clarification::acquire_options(&lang,&record,memory/2,&mut work,c){Ok(Some(v))=>v,Ok(None)=>continue,Err(e)if e.starts_with("E_RESOURCE")=>continue,Err(e)=>return Err(e)};let ids=options.iter().filter_map(|r|r["synset"].as_str().map(str::to_owned)).collect::<BTreeSet<_>>();if ids.len()!=options.len(){continue;}

@@ -15,6 +15,7 @@ pub(super) fn derive_repository_application_ui(objective:&str,files:&mut Vec<Val
 #[path="requirement_original_data_model.rs"] mod requirement_original_data_model;
 #[path="requirement_graph_intrinsic_project.rs"] mod requirement_graph_intrinsic_project;
 #[path="source_relation_objective.rs"] mod source_relation_objective;
+#[path="source_relation_objective_generalized.rs"] mod source_relation_objective_generalized;
 #[path="requirement_graph_ordinary_intent.rs"] mod requirement_graph_ordinary_intent;
 #[path="requirement_history_protocol_invention.rs"] mod requirement_history_protocol_invention;
 #[path="project_original_verification.rs"] mod project_original_verification;

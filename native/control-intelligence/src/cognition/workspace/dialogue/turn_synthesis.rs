@@ -53,8 +53,18 @@ fn sense_roles(model:&control_language_structure::StructureModel,n:&Value,bank:&
 /// complement rather than the dependency root. Bind the actual operator's
 /// lexical concept and independently scoped nominal arguments. The
 /// interrogative/coplanar matrix is speech force, not a subject to compare.
+fn read_only_focused_graph(s:&Interaction,graph:&Value)->Option<(Value,Value)>{
+ let nodes=graph["tokens"].as_array()?;
+ let original=nodes.iter().map(|t|json!({"tokenId":t["id"],"predictedParent":t["head"],"dependentRole":t["relation"],"partOfSpeech":t["partOfSpeech"],"observedStructuralTag":t["tag"],"originalText":t["surface"],"originalSpan":t["byteSpan"]})).collect::<Vec<_>>();
+ let focus=control_language_structure::discourse::read_only_prefatory_scope(&s.text,&original)?;
+ let entry=focus["actualExactOriginalFocusEntryToken"]["tokenId"].as_u64()?;
+ let ids=focus["actualOriginalFocusedTokenIds"].as_array()?.iter().filter_map(Value::as_u64).collect::<BTreeSet<_>>();
+ let mut local=nodes.iter().filter(|t|id(t).is_some_and(|i|ids.contains(&i))).cloned().collect::<Vec<_>>();
+ let root=local.iter_mut().find(|t|id(t)==Some(entry))?;root["actualOriginalDiscourseAttachmentHead"]=root["head"].clone();root["actualOriginalDiscourseAttachmentRelation"]=root["relation"].clone();root["head"]=json!(0);root["relation"]=json!("root");
+ Some((json!({"tokens":local,"actualOriginalFramingScope":focus,"actualReadOnlyFocusGraphProjection":true,"externalEffectsAuthorized":false}),focus))
+}
 fn nominal_operator_intents(s:&Interaction,model:&control_language_structure::StructureModel,graph:&Value,contract:Option<&Value>,bank:&mut control_language_structure::lexical_knowledge::Bank,dictionary:&mut control_language_structure::interlingual_bank::Bank,c:&AtomicBool)->Result<Vec<Value>,String>{
- let Some(nodes)=graph["tokens"].as_array()else{return Ok(vec![]);};
+ let Some(original_nodes)=graph["tokens"].as_array()else{return Ok(vec![]);};let focused=read_only_focused_graph(s,graph);let nodes=focused.as_ref().and_then(|(g,_)|g["tokens"].as_array()).unwrap_or(original_nodes);
  let Some(matrix)=nodes.iter().find(|n|n["head"]==0)else{return Ok(vec![]);};let Some(mid)=id(matrix)else{return Ok(vec![]);};
  let wh=nodes.iter().filter(|n|interrogative(n)).filter_map(id).collect::<BTreeSet<_>>();
  let question=s.text.trim_end().ends_with(['?','？'])||!wh.is_empty();
@@ -92,13 +102,13 @@ fn nominal_operator_intents(s:&Interaction,model:&control_language_structure::St
    let unrepresented=nodes.iter().filter(|n|id(n).is_none_or(|i|!covered.contains(&i))).map(|n|json!({"originalText":word(n),"sourceSpan":n["byteSpan"],"sourceRole":n["relation"],"partOfSpeech":pos(n)})).collect::<Vec<_>>();
    if unrepresented.iter().any(|r|matches!(r["partOfSpeech"].as_str(),Some("VERB"|"AUX"))){continue;}
    let original=contract.cloned().unwrap_or_else(||control_language_structure::objective::source_contract_from_graph(model,&s.text,graph,&Value::Null).unwrap_or(Value::Null));
-   answers.push(json!({"kind":kind,"actualOriginalConceptualLanguage":model.language,"terms":terms,"sourceIntentWitness":{(kind):lexical},"actualSourceLexicalNominalOperator":operator,"actualOriginalMatrixSpeechForceDistinctFromOperator":true,"originalDependencyGraph":graph,"unrepresentedScope":unrepresented,"completeSourceCoverage":unrepresented.is_empty(),"originalSourceObligationContract":original}));
+   answers.push(json!({"kind":kind,"actualOriginalConceptualLanguage":model.language,"terms":terms,"sourceIntentWitness":{(kind):lexical},"actualSourceLexicalNominalOperator":operator,"actualOriginalMatrixSpeechForceDistinctFromOperator":true,"originalDependencyGraph":graph,"actualFocusedOriginalDependencyGraph":focused.as_ref().map(|(g,_)|g),"actualOriginalPrefatoryDiscourseScope":focused.as_ref().map(|(_,f)|f),"unrepresentedScope":unrepresented,"completeSourceCoverage":unrepresented.is_empty(),"originalSourceObligationContract":original}));
   }
  }
  Ok(answers)
 }
 fn query_intent(s:&Interaction,model:&control_language_structure::StructureModel,graph:&Value,bank:&mut control_language_structure::lexical_knowledge::Bank,dictionary:&mut control_language_structure::interlingual_bank::Bank,cancel:&AtomicBool)->Result<Option<Value>,String>{
- let Some(nodes)=graph["tokens"].as_array()else{return Ok(None);};let Some(root)=nodes.iter().find(|n|n["head"]==0)else{return Ok(None);};let Some(rid)=id(root)else{return Ok(None);};
+ let Some(original_nodes)=graph["tokens"].as_array()else{return Ok(None);};let focused=read_only_focused_graph(s,graph);let nodes=focused.as_ref().and_then(|(g,_)|g["tokens"].as_array()).unwrap_or(original_nodes);let Some(root)=nodes.iter().find(|n|n["head"]==0)else{return Ok(None);};let Some(rid)=id(root)else{return Ok(None);};
  let mut kinds=sense_roles(model,root,bank,dictionary,cancel)?;let mut wh=BTreeSet::new();for n in nodes.iter().filter(|n|interrogative(n)){if let Some(i)=id(n){wh.insert(i);}}
  let question=s.text.trim_end().ends_with(['?','？'])||!wh.is_empty();let imperative=root["tag"].as_str().is_some_and(|t|t.contains("Mood=Imp"))||pos(root)=="VERB"&&!children(nodes,rid).any(|n|rel(n)=="nsubj")&&children(nodes,rid).any(|n|rel(n)=="obj");
  let copular=children(nodes,rid).any(|n|rel(n)=="cop")||model.language=="en"&&grammar_forms(model,root).contains("be");
@@ -126,7 +136,7 @@ fn query_intent(s:&Interaction,model:&control_language_structure::StructureModel
  // context for lexical ranking only; never assert that the named sense wins.
  let unrepresented=nodes.iter().filter(|n|id(n).is_none_or(|i|!covered.contains(&i))).map(|n|json!({"originalText":word(n),"sourceSpan":n["byteSpan"],"sourceRole":n["relation"],"partOfSpeech":pos(n)})).collect::<Vec<_>>();
  if unrepresented.iter().any(|r|matches!(r["partOfSpeech"].as_str(),Some("VERB"|"AUX"))){return Ok(None);}
- Ok(Some(json!({"kind":kind,"actualOriginalConceptualLanguage":model.language,"terms":terms,"sourceIntentWitness":kinds,"originalDependencyGraph":graph,"unrepresentedScope":unrepresented,"completeSourceCoverage":unrepresented.is_empty(),"originalSourceObligationContract":control_language_structure::objective::source_contract_from_graph(model,&s.text,graph,&Value::Null).unwrap_or(Value::Null)})))
+ Ok(Some(json!({"kind":kind,"actualOriginalConceptualLanguage":model.language,"terms":terms,"sourceIntentWitness":kinds,"originalDependencyGraph":graph,"actualFocusedOriginalDependencyGraph":focused.as_ref().map(|(g,_)|g),"actualOriginalPrefatoryDiscourseScope":focused.as_ref().map(|(_,f)|f),"unrepresentedScope":unrepresented,"completeSourceCoverage":unrepresented.is_empty(),"originalSourceObligationContract":control_language_structure::objective::source_contract_from_graph(model,&s.text,graph,&Value::Null).unwrap_or(Value::Null)})))
 }
 mod conceptual_inventory;
 /// Read conceptual content only when the actual acquired structural speech

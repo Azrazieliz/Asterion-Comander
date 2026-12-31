@@ -76,6 +76,10 @@ if __name__=='__main__': sys.exit(main())
 /// recursive relationship is compiled to a finite least fixed point.
 /// No result label or instance-specific expected answer selects these rules.
 pub(super) fn acquire(q:&Value,host:&HostPlan,objective:&str,root:&str,model:&Model,b:&mut Budget,c:&AtomicBool)->Result<Option<Value>,String>{
+ if !super::source_relation_objective_generalized::requires_generalized(host,model){if let Some(candidate)=acquire_single_relation(q,host,objective,root,model,b,c)?{return Ok(Some(candidate));}}
+ super::source_relation_objective_generalized::acquire(q,host,objective,root,model,b,c)
+}
+fn acquire_single_relation(q:&Value,host:&HostPlan,objective:&str,root:&str,model:&Model,b:&mut Budget,c:&AtomicBool)->Result<Option<Value>,String>{
  let [collection]=model.proof["actualOriginalCollectionStructureHypotheses"].as_array().map(Vec::as_slice).unwrap_or(&[])else{return Ok(None);};
  let Some(role)=collection["actualOriginalCollectionRole"].as_str()else{return Ok(None);};let Some(shape)=model.public.get(role)else{return Ok(None);};let Some(fields)=shape["items"]["fields"].as_object()else{return Ok(None);};let evidence=&collection["actualTypeConstraintsFromOriginalComputation"];
  let identities=fields.iter().filter(|(k,_)|evidence[*k].as_array().into_iter().flatten().any(|e|e["actualOriginalUniqueIdentityQualifier"]==true)).collect::<Vec<_>>();let [(id,id_shape)]=identities.as_slice()else{return Ok(None);};let Some(kind)=id_shape["kind"].as_str().filter(|k|matches!(*k,"string"|"integer"))else{return Ok(None);};
