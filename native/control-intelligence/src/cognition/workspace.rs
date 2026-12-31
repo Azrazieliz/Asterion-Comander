@@ -1424,6 +1424,13 @@ fn step(s:&mut Interaction,grant:&Value,time:Option<i64>,cancel:&AtomicBool)->Re
             if s.pending.is_none()&&dialogue::concept_induction_first(s,grant,cancel)?{objective_executive::selected(s,"dialogue::concept_induction_first");return Ok(());}
             if s.pending.is_none()&&dialogue::long_form_first(s,grant,cancel)?{objective_executive::selected(s,"dialogue::long_form_first");return Ok(());}
             if s.pending.is_none()&&!objective_executive::source_tried(s,"shared-retained-topic-proof")&&dialogue::topic_first(s,grant,cancel)?{objective_executive::selected(s,"dialogue::topic_first");return Ok(());}
+            // The common original obligations decide whether indivisible
+            // construction may compete before conversational segmentation.
+            // No new domain vocabulary is consulted. Existing source and
+            // pure-construction admission still decides whether it can help.
+            // An unrecognized objective keeps the ordinary sequence route.
+            let whole_outcome_considered=s.pending.is_none()&&objective_executive::pending_original_directed_outcome(s);
+            if whole_outcome_considered&&original_construction::begin(s,grant,cancel)?{objective_executive::selected(s,"original_construction::begin");return Ok(());}
             if s.pending.is_none()&&dialogue::sequence_first(s,grant,cancel)?{objective_executive::selected(s,"dialogue::sequence_first");return Ok(());}
             if s.pending.is_none()&&dialogue::modal_context_first(s,grant,cancel)?{objective_executive::selected(s,"dialogue::modal_context_first");return Ok(());}
             if s.pending.is_none()&&dialogue::conversation_graph_first(s,grant,cancel)?{objective_executive::selected(s,"dialogue::conversation_graph_first");return Ok(());}
@@ -1446,7 +1453,7 @@ fn step(s:&mut Interaction,grant:&Value,time:Option<i64>,cancel:&AtomicBool)->Re
             if s.pending.is_none()&&project_competence_dialogue::begin(s,grant,cancel)?{objective_executive::selected(s,"project_competence_dialogue::begin");return Ok(());}
             if s.pending.is_none()&&integration_dialogue::run_skill(s)?{objective_executive::selected(s,"integration_dialogue::run_skill");return Ok(());}
             if s.pending.is_none()&&integration_dialogue::create_skill(s,grant,cancel)?{objective_executive::selected(s,"integration_dialogue::create_skill");return Ok(());}
-            if s.pending.is_none()&&original_construction::begin(s,grant,cancel)?{objective_executive::selected(s,"original_construction::begin");return Ok(());}
+            if s.pending.is_none()&&!whole_outcome_considered&&original_construction::begin(s,grant,cancel)?{objective_executive::selected(s,"original_construction::begin");return Ok(());}
             if s.pending.is_none()&&product_dialogue::try_system(s,grant["memoryBytes"].as_u64().unwrap_or(64<<20),cancel)?{objective_executive::selected(s,"product_dialogue::try_system");return Ok(());}
             if s.pending.is_none()&&lexical_context::interpret_pending(s,grant)?{objective_executive::selected(s,"lexical_context::interpret_pending");return Ok(());}
             if s.pending.is_none()&&paraphrase_feedback::instruction(s)?{goal_input::clear(s);lexical_context::clear_pending(s);return Ok(());}

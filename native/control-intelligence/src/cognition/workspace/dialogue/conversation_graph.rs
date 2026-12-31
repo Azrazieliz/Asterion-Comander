@@ -460,7 +460,7 @@ pub(super) fn native_mechanism_associations(s:&Interaction)->Value{
  json!({"schema":"asterion.control.native-learned-source-strategy-associations/1","actualModelCheckpointSha256":model,"actualCurrentOriginalSource":s.source,"actualCurrentOriginalTextSha256":asterion_store::persistence::hash(s.text.as_bytes()),"actualOriginalOutcomeEvidenceDigest":digest("control.native-learned-strategy-evidence",&json!(evidence)).ok(),"actualObservedMechanismSourceCount":evidence.len(),"actualMechanismAssociations":mechanisms,"actualSourcePrerequisitesOrEffectAuthorityChanged":false,"actualIndependentCompetenceEstablished":false})
 }
 pub(super) fn native_language_prefix_packer(s:&Interaction)->impl Fn(u64,u64,bool)->Result<(String,Value),String>+'_ {
- let mut rows=vec![];let mut seen=BTreeSet::new();let project=json!(super::super::meaning_context::project_identity(s));let model=s.learned_dialogue["checkpointSha256"].as_str().unwrap_or("");let current=exact_learned_vector(&s.learned_dialogue["actualCurrentNativeLanguageRepresentation"],&s.text,model);let terms=|v:&str|v.split(|c:char|!c.is_alphanumeric()).filter(|w|!w.is_empty()).map(str::to_lowercase).collect::<BTreeSet<_>>();let query=terms(&s.text);
+ let mut rows=vec![];let mut seen=BTreeSet::new();let project=json!(super::super::meaning_context::project_identity(s));let model=s.learned_dialogue["checkpointSha256"].as_str().unwrap_or("");let current=exact_learned_vector(&s.learned_dialogue["actualCurrentNativeLanguageRepresentation"],&s.text,model);let terms=|v:&str|v.split(|c:char|!c.is_alphanumeric()).filter(|w|!w.is_empty()).map(str::to_lowercase).collect::<BTreeSet<_>>();let query=terms(&s.text);let exact_reference_roots=super::grounded_reference_sources(s);
  for (position,row) in validated_entries(s).enumerate(){
   let Some(source)=row["originalSource"].as_str()else{continue;};let Some(text)=row["originalText"].as_str()else{continue;};
   let digest=asterion_store::persistence::hash(text.as_bytes());
@@ -474,30 +474,35 @@ pub(super) fn native_language_prefix_packer(s:&Interaction)->impl Fn(u64,u64,boo
    if let Some(answer)=reply["actualPreparedText"].as_str().filter(|v|reply["actualPreparedTextSha256"]==asterion_store::persistence::hash(v.as_bytes())){transcript_bytes=transcript_bytes.saturating_add(("\n[assistant]\n\n".len()+answer.len())as u64);actual_reply=Some(answer);}
   }
   let relevant=query.intersection(&terms(text)).count();let association=current.as_ref().and_then(|v|exact_learned_vector(&row["actualNativeLanguageRepresentation"],text,model).and_then(|old|learned_association(v,&old))).unwrap_or(0.);
-  rows.push((position,relevant,association,transcript_bytes,source.to_owned(),digest,text,actual_reply));
+  let referenced=exact_reference_roots.contains(source);let minimum=[("user",Some(text)),("assistant",actual_reply)].into_iter().filter_map(|(role,body)|body.map(|body|(role,body))).flat_map(|(role,body)|body.split_inclusive(['.','!','?','\n','。','！','？']).filter(|part|!part.trim().is_empty()).map(move |part|((role.len()+part.len()+5)as u64,part))).min_by_key(|(n,part)|(std::cmp::Reverse(query.intersection(&terms(part)).count()),*n)).map(|(n,_)|n).unwrap_or(transcript_bytes);rows.push((position,relevant,association,transcript_bytes,source.to_owned(),digest,text,actual_reply,referenced,minimum));
  }
  // Distinguish the soft attention planning estimate from the actual physical
  // source admission. A long recent turn or most relevant original topic is
  // not silently thrown out just because it exceeds a small attention window.
  // The native recurrent prefill can renew work without losing these bytes.
  let latest=rows.iter().map(|r|r.0).min();
- rows.sort_by(|a,b|{let score=|r:&(usize,usize,f64,u64,String,String,&str,Option<&str>)|((r.1+1)as f64*1024./(r.0+1)as f64)+r.2.max(0.)*512.;score(b).total_cmp(&score(a)).then(a.0.cmp(&b.0))});
- let best=rows.first().map(|r|r.0);
+ rows.sort_by(|a,b|{let score=|r:&(usize,usize,f64,u64,String,String,&str,Option<&str>,bool,u64)|((r.1+1)as f64*1024./(r.0+1)as f64)+r.2.max(0.)*512.;score(b).total_cmp(&score(a)).then(a.0.cmp(&b.0))});
+ let best=rows.iter().find(|r|Some(r.0)!=latest).or_else(||rows.first()).map(|r|r.0);
  // Reserve the immediate prior original occurrence, then the best remaining
  // topic, before filling the soft context with the other ranked sources.
- rows.sort_by(|a,b|{let priority=|r:&(usize,usize,f64,u64,String,String,&str,Option<&str>)|if Some(r.0)==latest{0}else if Some(r.0)==best{1}else{2};priority(a).cmp(&priority(b))});
+ rows.sort_by(|a,b|{let priority=|r:&(usize,usize,f64,u64,String,String,&str,Option<&str>,bool,u64)|if r.8{0}else if Some(r.0)==latest{1}else if Some(r.0)==best{2}else{3};priority(a).cmp(&priority(b))});
  move |attention_hint,physical_budget,direct_attention_only|{
  let soft=attention_hint.min(physical_budget);let capacity=if direct_attention_only{soft}else{physical_budget};let mut selected=vec![];let mut omitted=vec![];let mut extent=0u64;let mut soft_expanded=false;
- for (position,relevant,association,original_cost,source,digest,text,reply) in rows.iter().cloned(){
-  let critical=Some(position)==latest||Some(position)==best;
+ let critical_row=|r:&(usize,usize,f64,u64,String,String,&str,Option<&str>,bool,u64)|r.8||Some(r.0)==latest||Some(r.0)==best;
+ for (index,(position,relevant,association,original_cost,source,digest,text,reply,referenced,minimum)) in rows.iter().cloned().enumerate(){
+  let critical=referenced||Some(position)==latest||Some(position)==best;let available=capacity.saturating_sub(extent);
+  // Reserve actual role-preserving fragments for other known relevant source
+  // occurrences before one long recent answer consumes the entire context.
+  // No fixed per-turn quota or fabricated summary replaces any original.
+  let future_minimum=if direct_attention_only&&critical{rows[index+1..].iter().filter(|r|critical_row(r)).map(|r|r.9).fold(0u64,u64::saturating_add)}else{0};let reserved=if minimum.saturating_add(future_minimum)<=available{future_minimum}else{0};let allotted=available.saturating_sub(reserved);
   let mut spans=Value::Null;let mut transcript=String::new();
-  if original_cost<=capacity.saturating_sub(extent)&&(extent.saturating_add(original_cost)<=soft||critical){transcript=format!("\n[user]\n{text}\n");if let Some(answer)=reply{transcript.push_str(&format!("\n[assistant]\n{answer}\n"));}}
-  if direct_attention_only&&original_cost>capacity.saturating_sub(extent)&&critical{
+  if original_cost<=allotted&&(extent.saturating_add(original_cost)<=soft||critical){transcript=format!("\n[user]\n{text}\n");if let Some(answer)=reply{transcript.push_str(&format!("\n[assistant]\n{answer}\n"));}}
+  if direct_attention_only&&original_cost>allotted&&critical{
    // A previous long original occurrence remains available in discourse.
    // For direct-attention architectures, put a role-preserving exact relevant
    // clause into the working window rather than silently dropping the entire
    // occurrence or pretending the model still directly attends every byte.
-   let available=capacity.saturating_sub(extent);let mut candidates=Vec::new();
+   let available=allotted;let mut candidates=Vec::new();
    for(role,body)in [("user",Some(text)),("assistant",reply)]{let Some(body)=body else{continue;};let body_pin=asterion_store::persistence::hash(body.as_bytes());let mut at=0usize;
     for part in body.split_inclusive(['.','!','?','\n','。','！','？']){let start=at;at+=part.len();if part.trim().is_empty(){continue;}
      let fragment=format!("\n[{role}]\n{part}\n");if fragment.len()as u64>available{continue;}
@@ -510,10 +515,10 @@ pub(super) fn native_language_prefix_packer(s:&Interaction)->impl Fn(u64,u64,boo
    spans=json!(chosen.iter().map(|r|json!({"actualOriginalSpeakerRole":r.4,"actualOriginalSourceByteSpan":[r.1,r.2],"actualOriginalRoleTextSha256":r.5,"actualOriginalFragmentSha256":r.6})).collect::<Vec<_>>());
   }
   let cost=transcript.len()as u64;let total=extent.saturating_add(cost);
-  if cost>0&&total<=capacity&&(total<=soft||critical){if total>soft{soft_expanded=true;}extent=total;selected.push((position,transcript,source,digest,relevant,association,spans));}
-  else{omitted.push(json!({"originalSource":source,"actualOriginalTextSha256":digest,"actualExactContextBytes":original_cost,"actualNotIncludedInCurrentNativePrompt":true,"actualSourceStillRetained":true}));}
+  if cost>0&&total<=capacity&&(total<=soft||critical){if total>soft{soft_expanded=true;}extent=total;selected.push((position,transcript,source,digest,relevant,association,spans,referenced,reserved));}
+  else{omitted.push(json!({"originalSource":source,"actualOriginalTextSha256":digest,"actualExactContextBytes":original_cost,"actualNotIncludedInCurrentNativePrompt":true,"actualSourceStillRetained":true,"actualStructurallyGroundedOriginalReference":referenced}));}
  }
- selected.sort_by_key(|r|std::cmp::Reverse(r.0));let receipts=selected.iter().map(|r|json!({"originalSource":r.2,"actualOriginalTextSha256":r.3,"actualExactContextBytes":r.1.len(),"actualLexicalOverlap":r.4,"actualNativeLearnedAssociation":r.5,"actualSelectedOriginalRoleSpans":r.6,"actualSourceMeaningNotReplacedByRelevance":true})).collect::<Vec<_>>();
+ selected.sort_by_key(|r|std::cmp::Reverse(r.0));let receipts=selected.iter().map(|r|json!({"originalSource":r.2,"actualOriginalTextSha256":r.3,"actualExactContextBytes":r.1.len(),"actualLexicalOverlap":r.4,"actualNativeLearnedAssociation":r.5,"actualSelectedOriginalRoleSpans":r.6,"actualSourceMeaningNotReplacedByRelevance":true,"actualStructurallyGroundedOriginalReference":r.7,"actualReservedOtherRequiredContextBytes":r.8})).collect::<Vec<_>>();
  let deferred_pin=digest("control.exact-deferred-native-dialogue-context",&json!(omitted))?;
  Ok((selected.into_iter().map(|r|r.1).collect(),json!({"actualSelectedOriginalContext":receipts,"actualDeferredOriginalContextCount":omitted.len(),"actualDeferredOriginalContextDigest":deferred_pin,"actualDeferredOriginalContextStillRetainedInCommonDiscourse":true,"actualContextBytes":extent,"attentionPlanningHintBytes":attention_hint,"actualPhysicalContextGrantBytes":physical_budget,"actualWholeOriginalContextBeyondAttentionHintRetained":soft_expanded,"actualBoundedCausalWindowSelection":direct_attention_only,"actualExactHistoryWorkingSetReusedForPromptPacking":true,"actualSourceMeaningOrAuthorityChanged":false})))
  }

@@ -1752,6 +1752,15 @@ pub(super) fn advance(s:&mut Interaction,grant:&Value,c:&AtomicBool)->Result<(),
     load_next(s)?;Ok(())
 }
 
+/// A complete original directive with an independently required outcome must
+/// compete for whole-objective construction before sentence-local dialogue
+/// can partition the text. This is a shared objective property, never a
+/// software vocabulary match or evidence that the directive is understood.
+/// If no whole construction mechanism admits it, ordinary sequence handling
+/// remains available for independent directives and conversational context.
+pub(super) fn pending_original_directed_outcome(s:&Interaction)->bool{
+ s.executive.as_ref().is_some_and(|e|e.active_scope.is_none()&&e.original_source==s.source&&e.original_text==s.text&&e.obligations.iter().any(|o|o.kind=="requested-outcome"&&o.state!="fulfilled"&&o.meaning["directiveMorphology"]==true&&o.meaning["independentOutcomeEvidenceRequired"]==true))
+}
 pub(super) fn should_common_parse(s:&Interaction)->bool{
     let Some(e)=&s.executive else{return false;};
     if e.active_scope.is_some()||e.common_parse_result.is_some()||e.common_parse_finished{return false;}

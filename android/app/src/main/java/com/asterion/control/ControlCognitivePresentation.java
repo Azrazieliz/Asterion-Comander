@@ -396,14 +396,16 @@ int shown=0;
             if(r==null||!INTERACTION.equals(r.opt("schema"))||!"answered".equals(r.opt("state")))return null;
             JSONObject answers=r.getJSONObject("answers"),meaning=r.getJSONObject("meaning"),grounding=r.getJSONObject("grounding"),p=answers.getJSONObject("wholeProjectIntent");
             String objective=p.getString("originalObjective"),source=p.getString("sourceRoot"),pin=p.getString("originalObjectiveSha256");
-            if(!"original-whole-project-intent-review".equals(answers.opt("status"))||!"construct-original-whole-project".equals(meaning.opt("act"))||
+            JSONObject learned=null;boolean ordinaryIntent="original-whole-project-intent-review".equals(answers.opt("status"))&&"construct-original-whole-project".equals(meaning.opt("act"));
+            if(!ordinaryIntent&&"original-native-construction-unresolved".equals(answers.opt("status"))&&"construct-original-native-mechanism".equals(meaning.opt("act"))){JSONObject candidate=answers.optJSONObject("candidate");if(candidate!=null&&source.equals(candidate.opt("sourceRoot"))&&pin.equals(candidate.opt("originalObjectiveSha256")))learned=ControlWholeProjectGoal.exactLearnedSourceArtifact(candidate,objective);}
+            if(!ordinaryIntent&&learned==null||
                !"asterion.control.ordinary-whole-project-intent-proposal/1".equals(p.opt("schema"))||!source.equals(meaning.opt("utteranceSource"))||!source.equals(grounding.opt("utteranceSource"))||
                !NexusLibraryProtocol.hash(objective.getBytes(java.nio.charset.StandardCharsets.UTF_8)).equals(pin)||!pin.equals(meaning.opt("originalObjectiveSha256"))||
                exactObjective!=null&&!objective.equals(exactObjective)&&!objective.equals(exactObjective.strip())||
                !Boolean.FALSE.equals(p.opt("actualSourceCandidateConstructed"))||!Boolean.TRUE.equals(p.opt("projectWorkerReviewRequired"))||
                !Boolean.FALSE.equals(p.opt("externalEffectsAuthorized"))||!Boolean.FALSE.equals(p.opt("publicationAuthorized"))||
                !Boolean.FALSE.equals(p.opt("productionActivationAuthorized"))||!Boolean.FALSE.equals(grounding.opt("worldEffectsExecuted")))return null;
-            return new JSONObject().put("sourceRoot",source).put("originalObjectiveSha256",pin).put("reviewRequired",true);
+            JSONObject proposal=new JSONObject().put("sourceRoot",source).put("originalObjectiveSha256",pin).put("reviewRequired",true);if(learned!=null)proposal.put("reviewedLearnedSourceArtifact",learned);return proposal;
         }catch(Exception invalid){return null;}
     }
     static Reply interaction(JSONObject envelope){
