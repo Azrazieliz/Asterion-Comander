@@ -305,7 +305,7 @@ pub(super) fn prepare(s:&mut Interaction,grant:&Value,c:&AtomicBool)->Result<(),
     ensure(s)?;
     if s.executive.as_ref().is_some_and(|e|e.active_scope.is_some()||e.original_text!=s.text)||compound::active(s){return Ok(());}
     let memory=grant["memoryBytes"].as_u64().unwrap_or(64<<20);
-    const PROFILE:&str="native-source-pragmatic-composition/2";
+    const PROFILE:&str="native-source-pragmatic-composition/3";
     let cached=super::source_requested_operation::cached_contract_for_current_grant(s,memory).cloned();
     let cached_digest=cached.as_ref().map(|contract|digest("control.original-objective-structure",contract)).transpose()?;
     if let Some(e)=s.executive.as_ref(){

@@ -53,9 +53,9 @@ pub(super) fn language_for_structure(s:&mut Interaction,grant:&Value)->Result<St
  let language=evidence["bestCandidate"].as_str().filter(|v|matches!(*v,"fr"|"de"|"ja")&&evidence["relativeSourceEvidenceQualified"]==true&&evidence["sourceEvidenceQualified"]==true&&!matches!(evidence["sourceCalibrationLengthClass"].as_str(),Some("short"|"very-short"))).unwrap_or("en").to_owned();
  if !s.discourse.is_object(){s.discourse=json!({});}s.discourse[LANGUAGE]=json!({"actualOriginalRequestSha256":sha,"actualOriginalRequestSource":s.source,"actualCandidateSourceLanguage":language,"actualNativeSourceLanguageEvidence":evidence,"actualLanguageEvidenceAcquisitionDeferred":deferred,"actualLanguageEvidenceMemoryGrant":memory/4,"actualOwnerLanguageChoiceInferred":false});Ok(language)
 }
-const PRAGMATIC_PROFILE:&str="native-source-pragmatic-composition/2";
+const PRAGMATIC_PROFILE:&str="native-source-pragmatic-composition/3";
 fn current_pragmatic_profile(contract:&Value)->bool{
- contract["actualSourceDiscourseSegmentationProfile"]=="native-original-sentence-local-contract/2"&&
+ contract["actualSourceDiscourseSegmentationProfile"]=="native-original-sentence-local-contract/3"&&
  contract["actualSourcePragmaticCompositionProfile"]==PRAGMATIC_PROFILE&&
  contract["actualSourceAdaptiveAlternativeCoverageProfile"]=="native-source-adaptive-structural-alternatives/1"
 }

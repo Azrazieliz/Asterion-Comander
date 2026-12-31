@@ -133,11 +133,11 @@ pub fn original_request_contract(structure:&StructureModel,original:&str,memory:
 /// source dependency parse or an inferred owner permission.
 pub(crate) fn enrich_original_request_scope(structure:&StructureModel,graph:&Value,original:&str,contract:&mut Value,memory:u64,c:&AtomicBool)->Result<()>{
     if contract["originalObjective"]!=original||contract["originalSha256"]!=crate::hash(original.as_bytes()){return Err("E_INTEGRITY: original pragmatic request source changed".into());}
-    contract["actualSourceDiscourseSegmentationProfile"]=json!("native-original-sentence-local-contract/2");
+    contract["actualSourceDiscourseSegmentationProfile"]=json!("native-original-sentence-local-contract/3");
     // Dependency coordinates remain compatible with historical source
     // proofs; ordinary understanding must reopen any older cached meaning
     // that predates acquired pragmatic operators and participant control.
-    contract["actualSourcePragmaticCompositionProfile"]=json!("native-source-pragmatic-composition/2");
+    contract["actualSourcePragmaticCompositionProfile"]=json!("native-source-pragmatic-composition/3");
     contract["actualPragmaticDemandAcquisitionGrantBytes"]=json!(memory/2);
     contract["actualNativeSentenceBoundaryModelRevision"]=graph["boundaryModelRevision"].clone();
     contract["actualOriginalRequestSentenceSegments"]=if graph["sentenceSegments"].is_array(){graph["sentenceSegments"].clone()}else{json!([{"segment":0,"kind":"sentence-hypothesis","byteSpan":[0,original.len()],"root":graph["root"],"questionPunctuation":graph["questionPunctuation"]}])};
@@ -416,8 +416,11 @@ pub fn read_only_requested_focus_scopes(contract:&Value)->Vec<Value>{
    let begin=boundary[1]+(tail.len()-tail.trim_start_matches(|c:char|c.is_whitespace()||c==',').len());
    let exact=[begin,sentence[1]-(tail.len()-tail.trim_end().len())];
    if exact[0]>=rp[0]||exact[1]<rp[1]{continue;}
-   for (pred,focus,source) in [(*fp,*first_span,*first_row),(rp,exact,&root)]{
+   let first_markers=scoped_tokens.iter().filter(|t|span(&t["originalSpan"]).is_some_and(|p|p[0]>=first_span[0]&&p[1]<=first_span[1])&&interrogative(t)).collect::<Vec<_>>();
+   let [first_marker]=first_markers.as_slice()else{continue;};
+   for (pred,focus,source,own_marker,conditional_scopes) in [(*fp,*first_span,*first_row,**first_marker,Vec::<&Value>::new()),(rp,exact,&root,*marker,conditional.iter().map(|(_,r)|*r).collect::<Vec<_>>())]{
     let contains=|v:&Value|span(v).is_some_and(|p|p[0]>=focus[0]&&p[1]<=focus[1]);
+    if !contains(&own_marker["originalSpan"]){continue;}
     let mut scoped=source.clone();
     scoped["actualOriginalUnpartitionedReadOnlyScope"]=source.clone();
     scoped["sourceSpans"]=json!(scoped_tokens.iter().filter(|v|contains(&v["originalSpan"])).map(|v|v["originalSpan"].clone()).collect::<Vec<_>>());
@@ -425,7 +428,7 @@ pub fn read_only_requested_focus_scopes(contract:&Value)->Vec<Value>{
     scoped["attachedModifierHypotheses"]=json!(source["attachedModifierHypotheses"].as_array().into_iter().flatten().filter(|v|contains(&v["token"]["originalSpan"])).cloned().collect::<Vec<_>>());
     scoped["actualReadOnlyCompetingSourceRequestHypothesis"]=json!(true);
     scoped["actualOriginalCoordinatedReadOnlyFocusSpan"]=json!(focus);
-    scoped["actualOriginalCoordinatedReadOnlyFocusContext"]=json!({"actualOriginalScopeSpan":sentence,"actualOriginalInterrogativeToken":marker,"actualOriginalCoordinationSpan":boundary,"actualOriginalPreposedConditionalScopes":conditional.iter().map(|(_,r)|r).collect::<Vec<_>>(),"actualSharedContextNotResolved":true,"externalEffectsAuthorized":false});
+    scoped["actualOriginalCoordinatedReadOnlyFocusContext"]=json!({"actualOriginalScopeSpan":sentence,"actualOriginalInterrogativeToken":own_marker,"actualOriginalCoordinationSpan":boundary,"actualOriginalPreposedConditionalScopes":conditional_scopes,"actualSharedContextNotResolved":true,"externalEffectsAuthorized":false});
     partitions.entry(pred).or_default().push((focus,scoped));
    }
   }

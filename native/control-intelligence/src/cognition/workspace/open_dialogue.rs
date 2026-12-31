@@ -898,11 +898,37 @@ pub(super) fn render_scoped_atom(s:&Interaction,atom:&Value,grant:&Value,cancel:
 /// coordination witness (each arm independently carries a WH slot).
 /// Shared surface punctuation does not turn two answer sets into one
 /// contradictory conjunction or a common variable binding.
+/// The parent source has already independently established that this
+/// exact source span is interrogative. A child parser can lose that force
+/// when it sees a fragment without the original terminal punctuation.
+/// Transfer only the original marker's grammatical category and force at
+/// the identical byte occurrence; do not invent a participant or role.
+pub(super) fn inherited_question_force(s:&Interaction)->bool{
+ let proof=&s.discourse["actualInheritedSourceInterrogativeForce"];
+ proof["actualIndependentQuestionForceFromExactParent"]==true&&proof["actualOriginalParentSource"]==s.source&&proof["actualOriginalAbsoluteChildOffset"]==s.source_text_origin_offset&&proof["actualExactOriginalChildSha256"]==asterion_store::persistence::hash(s.text.as_bytes())&&proof["externalEffectsAuthorized"]==false
+}
+pub(super) fn inherited_question_marker_projection(s:&Interaction,g:&Value)->Option<Value>{
+ if !inherited_question_force(s){return None;}let proof=&s.discourse["actualInheritedSourceInterrogativeForce"];
+ let original=&proof["actualOriginalArmInterrogativeToken"];let span=&proof["actualOriginalLocalMarkerSpan"];
+ let a=usize::try_from(span[0].as_u64()?).ok()?;let z=usize::try_from(span[1].as_u64()?).ok()?;
+ if s.text.get(a..z)?!=original["originalText"].as_str()?||original["partOfSpeech"]!="PRON"{return None;}
+ let raw_tag=original["observedStructuralTag"].as_str()?;
+ if !raw_tag.contains("PronType=Int")&&!raw_tag.contains("PronType=Rel"){return None;}
+ let mut projected=g.clone();let tokens=projected["tokens"].as_array_mut()?;
+ let matches=tokens.iter().enumerate().filter(|(_,r)|r["byteSpan"]==*span&&r["surface"]==original["originalText"]&&r["relation"]==original["dependentRole"]).map(|(i,_)|i).collect::<Vec<_>>();
+ let [i]=matches.as_slice()else{return None;};let prior=tokens[*i].clone();tokens[*i]["partOfSpeech"]=json!("PRON");
+ tokens[*i]["tag"]=json!(raw_tag.replace("PronType=Rel","PronType=Int"));
+ projected["actualOriginalInheritedQuestionMarkerProjection"]=json!({"actualExactOriginalParentMarker":original,"actualOriginalChildStructuralAlternative":prior,"actualExactChildMarkerSpan":span,"actualOriginalSyntacticRoleNotChanged":true,"actualNoSourceBytesOrWorldFactsAdded":true});
+ Some(projected)
+}
 pub(super) fn independent_question_arm(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<bool,String>{
  let memory=grant["memoryBytes"].as_u64().unwrap_or(64<<20);let model=match control_language_structure::embedded::model(memory){Ok(m)=>m,Err(e)if e.starts_with("E_RESOURCE")=>return Ok(false),Err(e)=>return Err(e)};
  let graph=control_language_structure::analyze(model,&s.text,memory,cancel)?;let lattice=control_language_structure::joint_structure::analyze_hypotheses(model,&s.text,6,8,memory/4,cancel)?;
  let mut lex=LexicalRecovery::new(memory);let mut rows=vec![];
- for (rank,g) in std::iter::once(&graph).chain(lattice["hypotheses"].as_array().into_iter().flatten().map(|r|&r["graph"])).enumerate(){rows.extend(derive_with_mode(s,model,g,rank,memory,true,cancel,&mut lex)?);}
+ for (rank,g) in std::iter::once(&graph).chain(lattice["hypotheses"].as_array().into_iter().flatten().map(|r|&r["graph"])).enumerate(){
+  if let Some(projected)=inherited_question_marker_projection(s,g){let mut acquired=derive_with_mode(s,model,&projected,rank,memory,true,cancel,&mut lex)?;for row in &mut acquired{row["actualOriginalInheritedQuestionMarkerProjection"]=projected["actualOriginalInheritedQuestionMarkerProjection"].clone();}rows.extend(acquired);}
+  rows.extend(derive_with_mode(s,model,g,rank,memory,true,cancel,&mut lex)?);
+ }
  if rows.is_empty(){rows.extend(orthographic_recovery(s,model,&graph,memory,cancel,&mut lex,true)?);}
  if rows.is_empty(){for g in std::iter::once(&graph).chain(lattice["hypotheses"].as_array().into_iter().flatten().filter(|r|r["actualCurrentIndependentlyQualifiedRoleSearch"]!=true).take(3).map(|r|&r["graph"])).chain(lattice["hypotheses"].as_array().into_iter().flatten().filter(|r|r["actualCurrentIndependentlyQualifiedRoleSearch"]==true).map(|r|&r["graph"])){rows.extend(attach_independently_acquired_role_proposal(linear_role_recovery::candidates(s,model,g,memory,cancel,&mut lex,true)?,g));}}
  rows.retain(|r|structurally_admitted(r)&&r["meaning"]["atoms"].as_array().is_some_and(|v|v.len()==1&&v[0]["arguments"].as_array().is_some_and(|args|args.iter().filter(|a|a["var"]=="answer").count()==1)));dialogue::coalesce_original_semantic_readings(&mut rows);

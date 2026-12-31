@@ -21,6 +21,18 @@ fn manifest()->Result<&'static Value>{
     }).as_ref().map_err(Clone::clone)
 }
 fn norm(text:&str)->String{text.replace('_'," ").split_whitespace().map(str::to_lowercase).collect::<Vec<_>>().join(" ")}
+/// Original lexical entries may distinguish homographs with an indexed
+/// POS identifier (for example n-1 / n-2). The suffix is an original
+/// entry discriminator, not a different grammatical part of speech.
+/// Keep the exact raw record and sense identity; normalize only the
+/// grammatical category used for source inventory selection.
+pub(crate) fn original_pos_family(raw:&str)->Option<&'static str>{
+ let base=if let Some((base,index))=raw.split_once('-'){
+  if index.is_empty()||!index.bytes().all(|v|v.is_ascii_digit()){return None;}base
+ }else{raw};
+ match base{"n"=>Some("n"),"v"=>Some("v"),"a"=>Some("a"),"s"=>Some("s"),"r"=>Some("r"),_=>None}
+}
+fn original_pos(row:&Value)->Option<&'static str>{row["pos"].as_str().and_then(original_pos_family)}
 fn terms(text:&str)->BTreeSet<String>{text.split(|c:char|!c.is_alphabetic()).filter(|s|!s.is_empty()).map(str::to_lowercase).collect()}
 fn bucket(key:&str)->usize{Sha256::digest(key.as_bytes())[0]as usize%64}
 fn cancelled(cancel:&AtomicBool)->Result<()>{if cancel.load(Ordering::Acquire){Err("E_CANCELLED: original lexical source".into())}else{Ok(())}}
@@ -89,7 +101,7 @@ impl Bank{
         let key=norm(word);if key.is_empty(){return Ok(None);}
         let entry=self.lexical(&key,cancel)?;let Some(rows)=entry["senses"].as_array().filter(|v|!v.is_empty())else{return Ok(None);};
         let index=manifest()?;let mut witnesses=BTreeMap::new();
-        for row in rows{cancelled(cancel)?;let Some(file)=row["sourceFile"].as_str()else{continue;};let Some(pin)=index["sourceFiles"][file].as_str()else{continue;};if row["lemma"].as_str().is_none_or(|v|norm(v)!=key){continue;}witnesses.entry(file.to_string()).or_insert_with(||json!({"sourceFile":file,"sourceFileSha256":pin,"originalLemma":row["lemma"],"originalPartOfSpeech":row["pos"]}));}
+        for row in rows{cancelled(cancel)?;let Some(file)=row["sourceFile"].as_str()else{continue;};let Some(pin)=index["sourceFiles"][file].as_str()else{continue;};if row["lemma"].as_str().is_none_or(|v|norm(v)!=key){continue;}witnesses.entry(file.to_string()).or_insert_with(||json!({"sourceFile":file,"sourceFileSha256":pin,"originalLemma":row["lemma"],"originalPartOfSpeech":row["pos"],"canonicalOriginalPartOfSpeech":original_pos(row)}));}
         if witnesses.is_empty(){return Ok(None);}
         Ok(Some(json!({"exactNormalizedOriginalLexeme":key,"originalLexicalSourceRoot":SOURCE_ROOT,"originalLexicalArchiveSha256":ORIGINAL_SHA256,"originalLexemeRecordSha256":hash(&serde_json::to_vec(&entry).map_err(|e|e.to_string())?),"exactOriginalLexicalWitnesses":witnesses,"printedIdentityOrWorldTruthEstablished":false})))
     }
@@ -102,8 +114,8 @@ impl Bank{
         let mut words=terms(context);for t in terms(&key){words.remove(&t);}
         let rows=entry["senses"].as_array().cloned().unwrap_or_default();
         let wanted=|row:&Value|match pos{
-            None|Some("any")=>true,Some("VERB"|"v")=>row["pos"]=="v",Some("NOUN"|"PROPN"|"n")=>row["pos"]=="n",
-            Some("ADJ"|"a"|"s")=>matches!(row["pos"].as_str(),Some("a"|"s")),Some("ADV"|"r")=>row["pos"]=="r",_=>false};
+            None|Some("any")=>true,Some("VERB"|"v")=>original_pos(row)==Some("v"),Some("NOUN"|"PROPN"|"n")=>original_pos(row)==Some("n"),
+            Some("ADJ"|"a"|"s")=>matches!(original_pos(row),Some("a"|"s")),Some("ADV"|"r")=>original_pos(row)==Some("r"),_=>false};
         for r in rows.iter().filter(|r|wanted(r)){if let Some(lemma)=r["lemma"].as_str(){for t in terms(lemma){words.remove(&t);}}}
         let mut weights=BTreeMap::new();for word in words{cancelled(cancel)?;let df=self.lexical(&word,cancel)?["documentFrequency"].as_u64().unwrap_or(0);
             let weight=1+(total.saturating_add(1)/(df.saturating_add(1))).max(1).ilog2()as u64;weights.insert(word,weight);}
@@ -137,8 +149,9 @@ impl Bank{
         let key=norm(lemma);let entry=self.lexical(&key,cancel)?;let mut result=BTreeMap::new();
         for row in entry["senses"].as_array().into_iter().flatten(){
             if row["lemma"].as_str().is_none_or(|value|norm(value)!=key){continue;}
-            let original_pos=row["pos"].as_str().unwrap_or("");let original_pos=if original_pos=="s"{"a"}else{original_pos};
-            if original_pos!=pos{continue;}
+            let canonical=original_pos(row).map(|p|if p=="s"{"a"}else{p});
+            let requested=original_pos_family(pos).map(|p|if p=="s"{"a"}else{p});
+            if canonical.is_none()||canonical!=requested{continue;}
             let label=row["synset"].as_str().ok_or("E_INTEGRITY: original lexical candidate synset")?;
             let ordinal=row["originalSenseOrdinal"].as_u64().and_then(|n|usize::try_from(n).ok()).ok_or("E_INTEGRITY: original lexical sense ordinal")?;
             result.entry(label.to_owned()).and_modify(|prior:&mut usize|*prior=(*prior).min(ordinal)).or_insert(ordinal);
@@ -150,7 +163,7 @@ impl Bank{
     pub fn original_verb_frame_domains(&mut self,lemma:&str,cancel:&AtomicBool)->Result<BTreeMap<String,Value>>{
         let key=norm(lemma);let entry=self.lexical(&key,cancel)?;let mut groups=BTreeMap::<String,Vec<Value>>::new();
         for row in entry["senses"].as_array().into_iter().flatten(){
-            cancelled(cancel)?;if row["pos"]!="v"||row["lemma"].as_str().is_none_or(|v|norm(v)!=key){continue;}
+            cancelled(cancel)?;if original_pos(row)!=Some("v")||row["lemma"].as_str().is_none_or(|v|norm(v)!=key){continue;}
             let id=row["synset"].as_str().ok_or("E_INTEGRITY: original role domain concept")?;
             let file=row["sourceFile"].as_str().ok_or("E_INTEGRITY: original role domain file")?;
             groups.entry(id.into()).or_default().push(json!({"sourceLexicalSenseId":row["sense"],"originalSenseOrdinal":row["originalSenseOrdinal"],"originalSubcategorization":row["subcat"],"originalLexicalFileSha256":manifest()?["sourceFiles"][file]}));
@@ -164,7 +177,7 @@ impl Bank{
     /// synset. No contextual ranking or unrelated sense tree is decoded.
     pub fn original_verb_role_witness(&mut self,lemma:&str,synset:&str,arity:usize,cancel:&AtomicBool)->Result<Option<Value>>{
         if !(1..=2).contains(&arity){return Ok(None);}let key=norm(lemma);if key.is_empty(){return Ok(None);}
-        let entry=self.lexical(&key,cancel)?;let mut matches=entry["senses"].as_array().into_iter().flatten().filter(|row|row["pos"]=="v"&&row["synset"]==synset&&row["subcat"].as_array().into_iter().flatten().filter_map(Value::as_str).any(|v|if arity==2{v.starts_with("vt")}else{v.starts_with("vi")})).collect::<Vec<_>>();
+        let entry=self.lexical(&key,cancel)?;let mut matches=entry["senses"].as_array().into_iter().flatten().filter(|row|original_pos(row)==Some("v")&&row["synset"]==synset&&row["subcat"].as_array().into_iter().flatten().filter_map(Value::as_str).any(|v|if arity==2{v.starts_with("vt")}else{v.starts_with("vi")})).collect::<Vec<_>>();
         // Same empty-context ordering as lookup; a synset may have multiple
         // original lexical entries/inflections in the same source record.
         matches.sort_by(|a,b|a["originalSenseOrdinal"].as_u64().cmp(&b["originalSenseOrdinal"].as_u64()).then_with(||a["sense"].as_str().cmp(&b["sense"].as_str())));
@@ -176,7 +189,7 @@ impl Bank{
     /// hypotheses are kept distinct; a contextual rank is not a proof of
     /// referent identity. Traverse only exact source hypernym edges.
     pub fn noun_entailment(&mut self,source:&str,target:&str,context:&str,cancel:&AtomicBool)->Result<Value>{
-        let senses=|entry:&Value|entry["senses"].as_array().into_iter().flatten().filter(|r|r["pos"]=="n").filter_map(|r|r["synset"].as_str().map(str::to_owned)).collect::<BTreeSet<_>>();
+        let senses=|entry:&Value|entry["senses"].as_array().into_iter().flatten().filter(|r|original_pos(r)==Some("n")).filter_map(|r|r["synset"].as_str().map(str::to_owned)).collect::<BTreeSet<_>>();
         let source_ids=senses(&self.lexical(&norm(source),cancel)?);let target_ids=senses(&self.lexical(&norm(target),cancel)?);
         if source_ids.is_empty()||target_ids.is_empty(){return Ok(json!({"allOriginalSensesCovered":false,"contextRankedSenseCovered":false,"originalPaths":[]}));}
         let mut paths=Vec::new();let mut covered=BTreeSet::new();
@@ -204,7 +217,7 @@ impl Bank{
     }
     pub fn verify_synonym(&mut self,lemma:&str,member:&str,synset:&str,cancel:&AtomicBool)->Result<bool>{
         let entry=self.lexical(&norm(lemma),cancel)?;let member=norm(member);
-        let source_member=entry["senses"].as_array().is_some_and(|rows|rows.iter().any(|r|r["pos"]=="v"&&r["synset"]==synset));
+        let source_member=entry["senses"].as_array().is_some_and(|rows|rows.iter().any(|r|original_pos(r)==Some("v")&&r["synset"]==synset));
         if !source_member{return Ok(false);}
         let source=self.concept(synset,cancel)?;
         Ok(source["partOfSpeech"]=="v"&&source["members"].as_array().is_some_and(|rows|rows.iter().any(|m|m.as_str().is_some_and(|m|norm(m)==member))))

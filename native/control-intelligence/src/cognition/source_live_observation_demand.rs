@@ -18,7 +18,7 @@ fn transient_source(v:&str)->bool{v.strip_prefix("transient:").is_some_and(|id|i
 fn current_lease(lease:&str)->bool{super::workspace::source_packet_lease_current(lease)}
 fn lease_generation(lease:&str)->Option<u64>{super::workspace::source_packet_lease_generation(lease)}
 fn exact_contract(contract:&Value,text:&str)->bool{
- contract["originalObjective"]==text&&contract["originalSha256"]==hash(text)&&contract["actualSourceDiscourseSegmentationProfile"]=="native-original-sentence-local-contract/2"&&
+ contract["originalObjective"]==text&&contract["originalSha256"]==hash(text)&&contract["actualSourceDiscourseSegmentationProfile"]=="native-original-sentence-local-contract/3"&&
  contract["sourceTokens"].as_array().is_some_and(|tokens|tokens.iter().all(|t|{
   t["originalSpan"][0].as_u64().zip(t["originalSpan"][1].as_u64()).and_then(|(a,b)|usize::try_from(a).ok().zip(usize::try_from(b).ok())).and_then(|(a,b)|text.get(a..b)).is_some_and(|v|t["originalText"]==v)
  }))

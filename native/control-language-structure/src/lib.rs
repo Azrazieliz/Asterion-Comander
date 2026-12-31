@@ -292,6 +292,33 @@ pub fn train(fit:&Corpus,dev:&Corpus,language:&str,tag_epochs:usize,parse_epochs
     model.parser=best_parser.ok_or("E_STRUCTURE: parser fitting")?;model.training["fitSentences"]=json!(fit.sentences.len());model.training["selectionSentences"]=json!(dev.sentences.len());model.training["fitMalformed"]=json!(fit.malformed);model.training["selection"]=evaluate(&model,dev,c)?.summary();model.training["epochs"]=json!(history);model.training["selectionParametersUpdated"]=json!(false);model.training["rawUserMeaningQualified"]=json!(false);
     model.revision=model_identity(&model)?;Ok(model)
 }
+/// Transfer an independently acquired grammatical elision to a new
+/// following lexical form. The training source often observed the two
+/// tokens separately, so a table of exact fused spellings cannot generalize.
+/// Never split a whole lexeme that was itself attested. Preserve every
+/// original byte and use the resident source tagger to distinguish a
+/// productive function word from an arbitrary apostrophe in a name.
+fn acquired_elision(model:&StructureModel,raw:&str,start:usize,end:usize)->Option<(Token,Token)>{
+ let space=model.semantic.as_ref()?;
+ let normalized=raw.to_lowercase().replace('’',"'");
+ if space.forms.contains_key(&normalized)||space.lexemes.contains_key(&normalized){return None;}
+ let (at,mark)=raw.char_indices().find(|(_,c)|matches!(c,'\''|'’'))?;
+ let cut=at+mark.len_utf8();
+ if at==0||cut>=raw.len()||!raw[..at].chars().all(char::is_alphabetic)||!raw[cut..].chars().next().is_some_and(char::is_alphabetic){return None;}
+ let original_prefix=&raw[..cut];let original_suffix=&raw[cut..];
+ let prefix_key=original_prefix.to_lowercase().replace('’',"'");
+ let forms=space.forms.get(&prefix_key)?;
+ if !forms.iter().any(|(lemma,count)|*count>0&&lemma!=&prefix_key&&!lemma.contains(['\'','’'])){return None;}
+ // Canonicalize only the internal feature form of a source-attested
+ // orthographic apostrophe variant. Rendered surface and byte span stay exact.
+ let mut prefix=Token::new(&original_prefix.replace('’',"'"),start,start+cut,model.affix);
+ prefix.form=original_prefix.to_owned();
+ let suffix=Token::new(original_suffix,start+cut,end,model.affix);
+ let probe=[prefix,suffix];let (tag,_)=best(&model.tagger.scores(&tag_features(&probe,0)),|_|true)?;
+ let category=model.tags.get(tag)?.split('|').next()?;
+ if !matches!(category,"DET"|"PRON"|"ADP"|"SCONJ"|"CCONJ"|"PART"|"AUX"|"ADV"){return None;}
+ let [prefix,suffix]=probe;Some((prefix,suffix))
+}
 fn tokenize(text:&str,model:&StructureModel,memory:u64,cancel:&AtomicBool)->Result<Vec<Token>>{
     if let Some(profile)=model.training.get("sourceSegmentation"){
         let paths=source_segmentation::segment_with_grant(profile,text,1,memory,cancel)?;
@@ -307,6 +334,7 @@ fn tokenize(text:&str,model:&StructureModel,memory:u64,cancel:&AtomicBool)->Resu
             for part in parts{let Some(next)=pos.checked_add(part.len())else{valid=false;break;};if next>end||text.get(pos..next).is_none_or(|v|v.to_lowercase()!=*part){valid=false;break;}offsets.push((pos,next));pos=next;}
             if valid&&pos==end&&offsets.len()>1{for(a,b)in offsets{raw.push(Token::new(&text[a..b],a,b,model.affix));}continue;}
         }
+        if let Some((prefix,suffix))=acquired_elision(model,form,start,end){raw.push(prefix);raw.push(suffix);continue;}
         raw.push(Token::new(form,start,end,model.affix));
     }Ok(raw)
 }

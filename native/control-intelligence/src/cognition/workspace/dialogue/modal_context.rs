@@ -25,10 +25,11 @@ pub(super) fn rows(s:&Interaction)->Vec<Value>{all_rows(s).into_iter().filter(|r
 fn atom(v:&Value)->Option<Atom>{decode::<Atom>(v,"modal scope atom").ok().filter(|a|a.validate(false).is_ok())}
 fn candidate_key(r:&Value)->String{json!([r["modalOperator"],r["possibleScopes"],r["contentMeaning"]["atoms"],r["possibleNegationScopes"]]).to_string()}
 fn readings(s:&Interaction,model:&control_language_structure::StructureModel,g:&Value,rank:usize,memory:u64,cancel:&AtomicBool)->Result<Vec<Value>,String>{
+ let inherited_projection=open_dialogue::inherited_question_marker_projection(s,g);let g=inherited_projection.as_ref().unwrap_or(g);
  let Some(nodes)=g["tokens"].as_array()else{return Ok(vec![]);};let Some(root)=nodes.iter().find(|r|r["head"]==0&&r["partOfSpeech"]=="VERB").and_then(id)else{return Ok(vec![]);};
  let modals=nodes.iter().filter(|n|n["head"]==root).filter_map(|n|modal(n).map(|scope|(n,scope))).collect::<Vec<_>>();let [(marker,scope)]=modals.as_slice()else{return Ok(vec![]);};let Some(mid)=id(marker)else{return Ok(vec![]);};
  if nodes.iter().any(|n|n["head"]==mid){return Ok(vec![]);}
- let ask=s.text.trim_end().ends_with('?')||nodes.iter().any(|n|n["tag"].as_str().is_some_and(|t|t.contains("PronType=Int")));
+ let ask=open_dialogue::inherited_question_force(s)||s.text.trim_end().ends_with('?')||nodes.iter().any(|n|n["tag"].as_str().is_some_and(|t|t.contains("PronType=Int")));
  let neg=nodes.iter().filter(|n|n["head"]==root&&(word(n)=="not"||word(n)=="n't")).filter_map(id).collect::<BTreeSet<_>>();
  let mut projected=g.clone();projected["tokens"]=json!(nodes.iter().filter(|n|id(n)!=Some(mid)).collect::<Vec<_>>());
  let mut out=vec![];for r in open_dialogue::modal_content_candidates(s,model,&projected,rank,memory,ask,cancel)?{
@@ -68,7 +69,7 @@ pub(super) fn begin(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<
  // An orthographic modal analysis has independent exact bare predicate,
  // source nominal roles and original auxiliary order. It may recover a
  // scoped modal when the dependency tagger treated it as a lexical verb.
- if unique.is_empty(){for recovered in control_language_structure::orthographic_clause::decode_modal(model,&s.text,&graph,memory,s.text.trim_end().ends_with('?'),cancel)?{
+ if unique.is_empty(){for recovered in control_language_structure::orthographic_clause::decode_modal(model,&s.text,&graph,memory,open_dialogue::inherited_question_force(s)||s.text.trim_end().ends_with('?'),cancel)?{
   for mut r in readings(s,model,&recovered["nativeRoleGraph"],0,memory,cancel)?{
    r["independentOrthographicModalEvidence"]=recovered.clone();unique.entry(candidate_key(&r)).or_insert(r);
   }
