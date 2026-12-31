@@ -12,7 +12,27 @@ use std::sync::atomic::AtomicBool;
 
 fn actual_deficiency(q:&Value)->Result<Value,String>{let x=&q["actualUnifiedExperienceDeficiency"];if x.is_null(){return Ok(Value::Null);}let b=&x["body"];if q["hostOriginalUnifiedExperienceDeficiencyRevalidated"]!=true||x["digest"]!=asterion_store::persistence::hash(b.to_string().as_bytes())||b["schema"]!="asterion.control.actual-native-unfulfilled-competence-observation/1"||b["historicalValuesRetained"]!=false||b["stateWasHypotheticalSearchState"]!=true||b["actualWorldOutcomeEstablished"]!=false||b["externalEffectsAuthorized"]!=false||b["actualUnfulfilledTypedRoles"].as_array().is_none_or(|a|a.is_empty()){return Err("E_SCOPE: exact source-qualified unified native experience deficiency".into());}Ok(x.clone())}
 fn bind_deficiency(child:&mut Value,q:&Value,deficiency:&Value){if !deficiency.is_null(){child["actualUnifiedExperienceDeficiency"]=deficiency.clone();child["hostOriginalUnifiedExperienceDeficiencyRevalidated"]=json!(true);}if let Some(w)=q.get("actualNativeFailureComponentWitnesses"){child["actualNativeFailureComponentWitnesses"]=w.clone();}}
+const ALTERNATIVE_CURSOR:&str="asterion.control.self-source-operator-alternative-continuation/1";
+fn alternative_scope(q:&Value)->Result<String,String>{
+ let snapshot=&q["snapshot"];let files=snapshot["files"].as_array().ok_or("E_SCOPE: original self-source alternative inventory")?;
+ digest("control.self-source-alternative-exact-scope",&json!([snapshot["repositoryId"],snapshot["revision"],snapshot["priorCandidateTransport"],files.iter().map(|f|json!([f["path"],f["sha256"]])).collect::<Vec<_>>(),q["probeObjective"],q["actualOwnedSourceConstructionHistory"]["lineageDigest"],q["actualUnifiedExperienceDeficiency"]["digest"],q["actualOwnedCompilerFailureObservation"],q["actualNativeFailureComponentWitnesses"],q["liveProjectCompetenceCatalog"]]))
+}
+fn alternative_suspend(q:&Value,prior:&Value,child:&Value,progress:&Value)->Result<Value,String>{
+ let memory=q["grant"]["memoryBytes"].as_u64().unwrap_or(128<<20);let body=json!({"schema":ALTERNATIVE_CURSOR,"actualExactOriginalScopeDigest":alternative_scope(q)?,"actualPriorOperatorAmbiguity":prior,"actualAlternativeChildContinuation":child,"actualOriginalOperatorSearchExhausted":true,"externalEffectsAuthorized":false});
+ let bytes=super::resident_bytes(&body)?.saturating_mul(2);if bytes>memory/3{return Err(format!("E_RESOURCE: retaining original self-evolution alternatives needs {bytes} bytes"));}
+ let checkpoint=json!({"body":body,"digest":digest("control.self-source-alternative.cursor",&body)?});
+ Ok(json!({"state":"suspended","schema":"asterion.control.self-source-evolution-alternative-portfolio/1","checkpoint":checkpoint,"progress":progress,"actualPreviousOperatorAmbiguityRetained":true,"actualNextIndependentNativeSourceArchitecturePending":true,"objectiveComplete":false,"publicationAuthorized":false,"externalEffectsAuthorized":false}))
+}
+fn resume_alternative(q:&Value,c:&AtomicBool)->Result<Value,String>{
+ let cp=&q["checkpoint"];let body=&cp["body"];if body["schema"]!=ALTERNATIVE_CURSOR||cp["digest"]!=digest("control.self-source-alternative.cursor",body)?||body["actualExactOriginalScopeDigest"]!=alternative_scope(q)?||body["actualOriginalOperatorSearchExhausted"]!=true||body["externalEffectsAuthorized"]!=false{return Err("E_INTEGRITY: original owned self-evolution alternative scope changed".into());}
+ let mut child=q.clone();child.as_object_mut().ok_or("E_SCOPE: original self-evolution scope")?.remove("checkpoint");child["actualOperatorSearchExhausted"]=json!(true);child["actualCompilerFeedbackExhausted"]=json!(true);
+ if body["actualAlternativeChildContinuation"].is_object(){child["checkpoint"]=body["actualAlternativeChildContinuation"].clone();}
+ let mut result=run(&child,c)?;let prior=&body["actualPriorOperatorAmbiguity"];
+ if result["state"]=="suspended"{let next=&result["checkpoint"];if !next.is_object(){return Err("E_INTEGRITY: alternative self-evolution suspension lacks exact child continuation".into());}return alternative_suspend(q,prior,next,&result["progress"]);}
+ result["actualPriorOperatorSearchAmbiguityPreserved"]=prior.clone();result["actualDistinctSelfEvolutionRouteAfterOperatorAmbiguity"]=json!(true);result["actualPriorAmbiguousOperatorNotSilentlyActivated"]=json!(true);Ok(result)
+}
 pub(super) fn run(q:&Value,c:&AtomicBool)->Result<Value,String>{
+ if q["checkpoint"]["body"]["schema"]==ALTERNATIVE_CURSOR{return resume_alternative(q,c);}
  let objective=nonempty(q,"probeObjective")?;let deficiency=actual_deficiency(q)?;
  let snapshot=&q["snapshot"];let revision=nonempty(snapshot,"revision")?;
  if snapshot["repositoryId"]!="Control/actual-built-intelligence"||revision.len()!=64||
@@ -49,7 +69,15 @@ pub(super) fn run(q:&Value,c:&AtomicBool)->Result<Value,String>{
  if operator_cursor||q["checkpoint"].is_null()&&q["actualOperatorSearchExhausted"]!=true{
     // Recurrence excludes the exact previously failing graph, not the
     // entire native synthesis route. A different graph can still be found.
-    if let Some(mut result)=operator_synthesis::propose(q,c)?{result["actualEvolutionConstructionStrategy"]=strategy_receipt.clone();return Ok(result);}
+    if let Some(mut result)=operator_synthesis::propose(q,c)?{result["actualEvolutionConstructionStrategy"]=strategy_receipt.clone();
+      if result["state"]=="native-novel-source-mechanism-alternatives-unresolved"{
+        // Independent source mechanisms may still resolve the actual
+        // whole repair. Preserve ambiguous original candidates and renew
+        // the physical work grant before trying a different source route.
+        let progress=json!({"actualPreviousOperatorGraphSearchComplete":true,"actualOperatorGraphStates":result["actualAlternativeEvidence"]["actualEnumeratedSourceGraphStates"],"actualDistinctAlternativeRouteNeedsRenewedGrant":true});return alternative_suspend(q,&result,&Value::Null,&progress);
+      }
+      return Ok(result);
+    }
     if operator_cursor{let mut fresh=q.clone();fresh.as_object_mut().unwrap().remove("checkpoint");fresh["actualOperatorSearchExhausted"]=json!(true);return run(&fresh,c);}
  }
  if q["checkpoint"].is_null()&&(!prefer_alternative||previous_route!="joint-historical-source-mechanism-transplantation"){

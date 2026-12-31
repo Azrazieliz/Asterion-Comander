@@ -6,7 +6,7 @@ use super::*;
 struct Fuel<'a>{left:u64,cancel:&'a AtomicBool}
 impl Fuel<'_>{fn spend(&mut self,n:u64)->R<()>{if self.cancel.load(Ordering::Acquire){return Err("E_CANCELLED: production predicate witness".into());}if n>self.left{return Err("E_RESOURCE: source predicate witness expansion".into());}self.left-=n;Ok(())}}
 fn scalar(node:&Value,ct:&Contract,f:&mut Fuel<'_>,depth:usize)->R<Option<Scalar>>{
- f.spend(1)?;if depth>128{return Ok(None)};
+ f.spend(1)?;if depth>128{return Ok(None)};if let Some(binding)=projected_argument(node,&ct.projected_arguments){return Ok(Some(Scalar::Input(binding.formal.clone())));}
  Ok(match k(node){
   "Name"=>{let Some(name)=node["id"].as_str()else{return Ok(None)};if let Some(role)=ct.mapped.get(name){Some(Scalar::Input(role.clone()))}else if let Some(binding)=ct.source_slice.iter().find(|a|a.name==name){scalar(&binding.value,ct,f,depth+1)?}else{None}},
   "Constant"=>{let v=&node["value"];(v.is_number()||v.is_string()||v.is_boolean()||v.is_null()).then(||Scalar::Literal(v.clone()))},

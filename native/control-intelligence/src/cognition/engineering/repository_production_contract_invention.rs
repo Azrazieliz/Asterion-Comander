@@ -42,7 +42,7 @@ fn formals(v:&Value)->Option<Vec<String>>{
 }
 struct Module{path:String,module_name:Option<String>,source:String,body:Vec<Value>,definitions:BTreeMap<String,Value>}
 #[derive(Clone,Debug,Eq,PartialEq,Ord,PartialOrd)]struct Site{module:usize,symbol:String}
-fn entry(modules:&[Module],site:&Site)->Value{json!({"language":"python","path":modules[site.module].path,"symbol":site.symbol})}
+fn entry(modules:&[Module],site:&Site)->Value{json!({"language":"python","path":modules[site.module].path,"module":modules[site.module].module_name,"symbol":site.symbol})}
 fn module_for(modules:&[Module],name:&str,absolute:bool)->Option<usize>{
  // The shared repository linker already preserves explicitly declared
  // module identity and package-relative names. Use that identity here,
@@ -96,7 +96,7 @@ fn resolve(modules:&[Module],current:usize,callee:&Value,shadowed:&BTreeSet<Stri
 }
 
 #[derive(Clone)]struct Assignment{name:String,value:Value,order:usize}
-struct Contract{caller:Site,target:Site,assertion_span:(usize,usize),rhs_span:(usize,usize),call_span:(usize,usize),mapped:BTreeMap<String,String>,source_slice:Vec<Assignment>,expected_expression:Value,extrema_names_unshadowed:bool,shadow_source:String,opposite:Option<Site>}
+struct Contract{caller:Site,target:Site,assertion_span:(usize,usize),rhs_span:(usize,usize),call_span:(usize,usize),mapped:BTreeMap<String,String>,source_slice:Vec<Assignment>,expected_expression:Value,projected_arguments:Vec<SourceArgumentExpression>,extrema_names_unshadowed:bool,shadow_source:String,opposite:Option<Site>}
 fn assignment(v:&Value,order:usize)->Option<Assignment>{
  let target=match k(v){"Assign"=>{let a=v["targets"].as_array()?;if a.len()!=1{return None;}&a[0]},"AnnAssign"=>&v["target"],_=>return None};
  if k(target)!="Name"||v["value"].is_null(){return None;}
@@ -122,22 +122,62 @@ fn comparison(v:&Value)->Option<(&Value,&Value)>{
  if k(test)!="Compare"||test["ops"].as_array()?.len()!=1||k(&test["ops"][0])!=operator||test["comparators"].as_array()?.len()!=1{return None;}
  Some((&test["left"],&test["comparators"][0]))
 }
-fn map_arguments(call:&Value,definition:&Value)->Option<BTreeMap<String,String>>{
+#[derive(Clone)]struct SourceArgumentExpression{alias:String,formal:String,expression:Value,identity:String}
+struct ArgumentBindings{mapped:BTreeMap<String,String>,expressions:Vec<SourceArgumentExpression>}
+/// Exact structural source expression identity excludes only parser byte
+/// coordinates. Do not collapse distinct operations or lexical bindings.
+fn expression_identity(v:&Value)->String{
+ fn normalize(v:&Value)->Value{match v{Value::Object(o)=>Value::Object(o.iter().filter(|(k,_)|!matches!(k.as_str(),"lineno"|"col_offset"|"end_lineno"|"end_col_offset")).map(|(k,v)|(k.clone(),normalize(v))).collect()),Value::Array(a)=>Value::Array(a.iter().map(normalize).collect()),_=>v.clone()}}
+ sha(&normalize(v).to_string())
+}
+/// Prospective original source operand candidates must be pure expression
+/// forms. The actual original and reopened reference are independently
+/// linked and validated; opaque calls, assignment, await and mutation are
+/// never silently abstracted into a stable single value.
+fn operand_expression(v:&Value,depth:usize)->bool{if depth>128{return false;}match k(v){
+ "Name"=>k(&v["ctx"])=="Load"||v["ctx"].is_null(),
+ "Constant"=>v["value"].is_string()||v["value"].is_number()||v["value"].is_boolean()||v["value"].is_null(),
+ "Attribute"=>operand_expression(&v["value"],depth+1)&&k(&v["ctx"])=="Load",
+ "Subscript"=>operand_expression(&v["value"],depth+1)&&operand_expression(&v["slice"],depth+1)&&k(&v["ctx"])=="Load",
+ "BinOp"=>matches!(k(&v["op"]),"Add"|"Sub"|"Mult"|"Div"|"FloorDiv"|"Mod"|"BitAnd"|"BitOr"|"BitXor"|"LShift"|"RShift")&&operand_expression(&v["left"],depth+1)&&operand_expression(&v["right"],depth+1),
+ "UnaryOp"=>matches!(k(&v["op"]),"UAdd"|"USub"|"Not"|"Invert")&&operand_expression(&v["operand"],depth+1),
+ "BoolOp"=>v["values"].as_array().is_some_and(|a|!a.is_empty()&&a.iter().all(|n|operand_expression(n,depth+1))),
+ _=>false,
+}}
+fn projected_argument<'a>(v:&Value,expressions:&'a[SourceArgumentExpression])->Option<&'a SourceArgumentExpression>{
+ if expressions.is_empty()||!operand_expression(v,0){return None;}let pin=expression_identity(v);expressions.iter().find(|r|r.identity==pin)
+}
+fn projected_refs(v:&Value,expressions:&[SourceArgumentExpression],out:&mut BTreeSet<String>){
+ if let Some(binding)=projected_argument(v,expressions){out.insert(binding.alias.clone());return;}
+ if k(v)=="Name"{if let Some(n)=v["id"].as_str(){out.insert(n.into());}}
+ match v{Value::Object(o)=>for x in o.values(){projected_refs(x,expressions,out)},Value::Array(a)=>for x in a{projected_refs(x,expressions,out)},_=>{}}
+}
+fn projected_text(source:&str,node:&Value,expressions:&[SourceArgumentExpression])->Option<String>{
+ let(a,z)=span(source,node)?;let mut replacement=source.get(a..z)?.to_owned();if expressions.is_empty(){return Some(replacement);}
+ let mut edits=Vec::<(usize,usize,String)>::new();let mut queue=vec![node];while let Some(v)=queue.pop(){if let Some(binding)=projected_argument(v,expressions){let(x,y)=span(source,v)?;if x<a||y>z{return None;}edits.push((x-a,y-a,binding.alias.clone()));continue;}
+  match v{Value::Object(o)=>queue.extend(o.values()),Value::Array(a)=>queue.extend(a),_=>{}}
+ }
+ edits.sort_by_key(|r|(r.0,r.1));if edits.windows(2).any(|p|p[0].1>p[1].0){return None;}for(x,y,text)in edits.into_iter().rev(){replacement.replace_range(x..y,&text);}Some(replacement)
+}
+fn map_arguments(call:&Value,definition:&Value,module:&Module)->Option<ArgumentBindings>{
  let all=formals(definition)?;let args=&definition["args"];
- let positional=args["posonlyargs"].as_array()?.len()+args["args"].as_array()?.len();
- let positional_only=args["posonlyargs"].as_array()?.len();
+ let positional=args["posonlyargs"].as_array()?.len()+args["args"].as_array()?.len();let positional_only=args["posonlyargs"].as_array()?.len();
  let values=call["args"].as_array()?;if values.len()>positional{return None;}
- let mut mapping=BTreeMap::new();let mut caller_names=BTreeSet::new();
- for (i,node) in values.iter().enumerate(){if k(node)!="Name"{return None;}let n=node["id"].as_str()?.to_owned();
-  if !caller_names.insert(n.clone()){return None;}mapping.insert(n,all[i].clone());
- }
+ let mut result=ArgumentBindings{mapped:BTreeMap::new(),expressions:vec![]};let mut identity=BTreeSet::<String>::new();
+ let mut add=|node:&Value,formal:&str|->Option<()>{
+  if !operand_expression(node,0){return None;}let pin=expression_identity(node);if !identity.insert(pin.clone()){return None;}
+  let alias=if k(node)=="Name"{node["id"].as_str()?.to_owned()}else{
+   // A constant actual argument restricts the target input domain. The
+   // existing full-domain source contract cannot infer its missing cases.
+   if k(node)=="Constant"{return None;}let alias=fresh(module,&format!("production_argument_expression_{}",result.expressions.len()));
+   result.expressions.push(SourceArgumentExpression{alias:alias.clone(),formal:formal.into(),expression:node.clone(),identity:pin});alias
+  };
+  if result.mapped.insert(alias,formal.into()).is_some(){None}else{Some(())}
+ };
+ for(i,node)in values.iter().enumerate(){add(node,&all[i])?;}
  let mut assigned=all[..values.len()].iter().cloned().collect::<BTreeSet<_>>();
- for keyword in call["keywords"].as_array()?{
-  let formal=keyword["arg"].as_str()?;if !all[positional_only..].iter().any(|n|n.as_str()==formal)||!assigned.insert(formal.into())||k(&keyword["value"])!="Name"{return None;}
-  let n=keyword["value"]["id"].as_str()?.to_owned();if !caller_names.insert(n.clone()){return None;}mapping.insert(n,formal.into());
- }
- if mapping.len()!=all.len(){return None;}
- Some(mapping)
+ for keyword in call["keywords"].as_array()?{let formal=keyword["arg"].as_str()?;if !all[positional_only..].iter().any(|n|n.as_str()==formal)||!assigned.insert(formal.into()){return None;}add(&keyword["value"],formal)?;}
+ drop(add);if result.mapped.len()!=all.len(){return None;}Some(result)
 }
 /// Original lexical data dependencies, not all preceding statements. A
 /// caller parameter not supplied to the target, target-specific result
@@ -145,24 +185,24 @@ fn map_arguments(call:&Value,definition:&Value)->Option<BTreeMap<String,String>>
 /// contraction into a new target implementation.
 fn slice_rhs(
  rhs:&Value,at:usize,assignments:&BTreeMap<String,Assignment>,caller_params:&BTreeSet<String>,
- mapped:&BTreeMap<String,String>,forbidden:&BTreeSet<String>
+ mapped:&BTreeMap<String,String>,projected:&[SourceArgumentExpression],forbidden:&BTreeSet<String>
 )->Option<Vec<Assignment>>{
- fn visit(v:&Value,at:usize,assignments:&BTreeMap<String,Assignment>,caller_params:&BTreeSet<String>,mapped:&BTreeMap<String,String>,forbidden:&BTreeSet<String>,out:&mut BTreeMap<usize,Assignment>)->Option<()>{
-  let mut refs=BTreeSet::new();names(v,&mut refs);
+ fn visit(v:&Value,at:usize,assignments:&BTreeMap<String,Assignment>,caller_params:&BTreeSet<String>,mapped:&BTreeMap<String,String>,projected:&[SourceArgumentExpression],forbidden:&BTreeSet<String>,out:&mut BTreeMap<usize,Assignment>)->Option<()>{
+  let mut refs=BTreeSet::new();projected_refs(v,projected,&mut refs);
   for n in refs{
    if forbidden.contains(&n){return None;}
    if mapped.contains_key(&n){continue;}
    if caller_params.contains(&n){return None;}
    if let Some(a)=assignments.get(&n){
     if a.order>=at{return None;}
-    if !out.contains_key(&a.order){visit(&a.value,a.order,assignments,caller_params,mapped,forbidden,out)?;out.insert(a.order,a.clone());}
+    if !out.contains_key(&a.order){visit(&a.value,a.order,assignments,caller_params,mapped,projected,forbidden,out)?;out.insert(a.order,a.clone());}
    }
    // Nonlocal references are only admitted if the ordinary exact native
    // source linker subsequently resolves their definitions and effects.
   }
   Some(())
  }
- let mut out=BTreeMap::new();visit(rhs,at,assignments,caller_params,mapped,forbidden,&mut out)?;Some(out.into_values().collect())
+ let mut out=BTreeMap::new();visit(rhs,at,assignments,caller_params,mapped,projected,forbidden,&mut out)?;Some(out.into_values().collect())
 }
 fn fresh(module:&Module,label:&str)->String{let mut s=format!("__asterion_inferred_{label}");while module.source.contains(&s){s.push('_');}s}
 fn contract(
@@ -175,16 +215,24 @@ fn contract(
  let target=resolve(modules,caller.module,&call["func"],&shadowed)?;
  if target==*caller{return None;}
  let target_definition=modules[target.module].definitions.get(&target.symbol)?;
- let mapped=map_arguments(call,target_definition)?;
- if mapped.keys().any(|n|!caller_params.contains(n)&&!assignments.get(n).is_some_and(|a|a.order<call_order)){return None;}
- if mapped.keys().any(|n|assignments.get(n).is_some_and(|a|a.order>=call_order)){return None;}
+ let m=&modules[caller.module];let bindings=map_arguments(call,target_definition,m)?;let mapped=bindings.mapped;let projected=bindings.expressions;
+ // A repeated sub-expression passed by value must be an independently
+ // declared immutable scalar in the target. An object getter or mutable
+ // collection can otherwise have different meaning after the original
+ // call. Keep such source-dependent cases for alternative investigation.
+ if !projected.is_empty(){let signature=source_projection::python_declared_signature(target_definition)?;for argument in &projected{let shape=&signature["inputProjection"]["shape"]["fields"][&argument.formal];if !matches!(shape["kind"].as_str(),Some("integer"|"unsignedInteger"|"number"|"boolean"|"string"|"null")){return None;}}}
+
+ let mut original_arguments=mapped.keys().filter(|n|!projected.iter().any(|v|&v.alias==*n)).cloned().collect::<BTreeSet<_>>();
+ for expression in &projected{names(&expression.expression,&mut original_arguments);}
+ if original_arguments.iter().any(|n|!caller_params.contains(n)&&!assignments.get(n).is_some_and(|a|a.order<call_order)){return None;}
+ if original_arguments.iter().any(|n|assignments.get(n).is_some_and(|a|a.order>=call_order)){return None;}
  let mut forbidden=BTreeSet::new();if k(actual)=="Name"{forbidden.insert(actual["id"].as_str()?.into());}
- let source_slice=slice_rhs(wanted,at,assignments,&caller_params,&mapped,&forbidden)?;
- let m=&modules[caller.module];let target_formals=formals(target_definition)?;
+ let source_slice=slice_rhs(wanted,at,assignments,&caller_params,&mapped,&projected,&forbidden)?;
+ let target_formals=formals(target_definition)?;
  // Formal names may differ from original caller aliases. Do not accidentally
  // shadow a source-owned global function or constant in the derived body.
- let mut references=BTreeSet::new();names(wanted,&mut references);
- for a in &source_slice{names(&a.value,&mut references);}
+ let mut references=BTreeSet::new();projected_refs(wanted,&projected,&mut references);
+ for a in &source_slice{projected_refs(&a.value,&projected,&mut references);}
  if target_formals.iter().any(|n|references.contains(n)&&!mapped.contains_key(n)&&!source_slice.iter().any(|a|&a.name==n)){return None;}
  // Construct a closed shadow callable from the exact source-owned
  // expectation and its dependency slice. Copy formal values into fresh
@@ -205,9 +253,9 @@ fn contract(
  let mut locals=BTreeMap::new();
  for (i,n) in target_formals.iter().enumerate(){let local=fresh(m,&format!("production_formal_{i}"));src.push_str(&format!("    {local} = {n}\n"));locals.insert(n,local);}
  for (caller_name,target_name) in &mapped{src.push_str(&format!("    {caller_name} = {}\n",locals.get(target_name)?));}
- for a in &source_slice{src.push_str(&format!("    {} = ({})\n",a.name,text(&m.source,&a.value)?));}
- src.push_str(&format!("    return ({})\n",text(&m.source,wanted)?));
- Some(Contract{caller:caller.clone(),target,assertion_span:span(&m.source,statement)?,rhs_span:span(&m.source,wanted)?,call_span:span(&m.source,call)?,mapped,source_slice,expected_expression:wanted.clone(),extrema_names_unshadowed,shadow_source:src,opposite:None})
+ for a in &source_slice{src.push_str(&format!("    {} = ({})\n",a.name,projected_text(&m.source,&a.value,&projected)?));}
+ src.push_str(&format!("    return ({})\n",projected_text(&m.source,wanted,&projected)?));
+ Some(Contract{caller:caller.clone(),target,assertion_span:span(&m.source,statement)?,rhs_span:span(&m.source,wanted)?,call_span:span(&m.source,call)?,mapped,source_slice,expected_expression:wanted.clone(),projected_arguments:projected,extrema_names_unshadowed,shadow_source:src,opposite:None})
 }
 fn discover(modules:&[Module],b:&mut Budget,c:&AtomicBool)->R<Vec<Contract>>{
  let mut out=vec![];
@@ -253,7 +301,7 @@ fn shadow_snapshot(snapshot:&Value,module:&Module,contract:&Contract)->R<(Value,
  // parsed anew for the constructed observation.
  if let Some(object)=row.as_object_mut(){object.remove("syntax");object.remove("ast");}
  revised["revision"]=json!(format!("isolated-production-contract:{}",sha(&source)));
- Ok((revised,json!({"language":"python","path":module.path,"symbol":shadow})))
+ Ok((revised,json!({"language":"python","path":module.path,"module":module.module_name,"symbol":shadow})))
 }
 struct OracleCache{rows:BTreeMap<String,(Value,u64,u64)>,retained:u64,clock:u64,allowance:u64,hits:u64,executions:u64}
 impl OracleCache{fn new()->Self{Self{rows:BTreeMap::new(),retained:0,clock:0,allowance:0,hits:0,executions:0}}fn tick(&mut self)->u64{self.clock=self.clock.saturating_add(1);self.clock}fn store(&mut self,key:String,value:Value,bytes:u64){if bytes>self.allowance{return;}while self.retained.saturating_add(bytes)>self.allowance{let Some(old)=self.rows.iter().min_by_key(|(_,(_,_,last))|*last).map(|(k,_)|k.clone())else{break;};if let Some((_,size,_))=self.rows.remove(&old){self.retained=self.retained.saturating_sub(size);}}let clock=self.tick();if self.retained.saturating_add(bytes)<=self.allowance{self.retained=self.retained.saturating_add(bytes);self.rows.insert(key,(value,bytes,clock));}}}
@@ -278,7 +326,7 @@ fn oracle(snapshot:&Value,modules:&[Module],ct:&Contract,memory:u64,c:&AtomicBoo
  // source call, including an alias, nor reach a repository test function.
  if linked["resolvedSymbols"].as_array().into_iter().flatten().any(|r|r["path"]==target.path&&r["symbol"]==ct.target.symbol||r["path"].as_str().is_some_and(|p|!production(p))){return Ok(None);}
  let predicate_groups=predicate_witness::groups(ct,memory/16,c)?;
- let provenance=json!({"actualOriginalSourcePredicateWitnessGroups":predicate_groups,"actualConstructedShadowSource":ct.shadow_source,"actualOriginalProductionCaller":entry(modules,&ct.caller),"actualOriginalTargetDeclaration":entry(modules,&ct.target),"actualOriginalCallerSha256":sha(&module.source),"actualOriginalAssertionByteSpan":ct.assertion_span,"actualOriginalAssertion":&module.source[ct.assertion_span.0..ct.assertion_span.1],"actualOriginalInvocationByteSpan":ct.call_span,"actualOriginalExpectedExpressionSpan":ct.rhs_span,"actualOriginalArgumentRoleMapping":ct.mapped,"actualOriginalDependencySlice":ct.source_slice.iter().map(|a|json!({"binding":a.name,"sourceOrder":a.order,"sourceSpan":span(&module.source,&a.value)})).collect::<Vec<_>>(),"actualConstructedShadowCallable":shadow_entry,"actualShadowSourceDigest":sha(&ct.shadow_source),"actualShadowProgramDigest":linked["programDigest"],"actualResolvedSourceSymbols":linked["resolvedSymbols"],"actualReferenceDoesNotReachTarget":true,"actualExistingTestEvidenceRead":false});
+ let provenance=json!({"actualOriginalSourcePredicateWitnessGroups":predicate_groups,"actualConstructedShadowSource":ct.shadow_source,"actualOriginalProductionCaller":entry(modules,&ct.caller),"actualOriginalTargetDeclaration":entry(modules,&ct.target),"actualOriginalCallerSha256":sha(&module.source),"actualOriginalAssertionByteSpan":ct.assertion_span,"actualOriginalAssertion":&module.source[ct.assertion_span.0..ct.assertion_span.1],"actualOriginalInvocationByteSpan":ct.call_span,"actualOriginalExpectedExpressionSpan":ct.rhs_span,"actualOriginalArgumentRoleMapping":ct.mapped,"actualExactSourceArgumentExpressionBindings":ct.projected_arguments.iter().map(|r|json!({"actualTargetFormal":r.formal,"actualProjectedLexicalAlias":r.alias,"actualOriginalExpressionIdentity":r.identity,"actualOriginalExpressionSpan":span(&module.source,&r.expression),"actualOriginalExpressionBytes":text(&module.source,&r.expression),"actualReferenceUsesSameExactSourceExpression":true})).collect::<Vec<_>>(),"actualOriginalDependencySlice":ct.source_slice.iter().map(|a|json!({"binding":a.name,"sourceOrder":a.order,"sourceSpan":span(&module.source,&a.value)})).collect::<Vec<_>>(),"actualConstructedShadowCallable":shadow_entry,"actualShadowSourceDigest":sha(&ct.shadow_source),"actualShadowProgramDigest":linked["programDigest"],"actualResolvedSourceSymbols":linked["resolvedSymbols"],"actualReferenceDoesNotReachTarget":true,"actualExistingTestEvidenceRead":false});
  Ok(Some(Oracle::new(provenance,linked["program"].clone())))
 }
 fn expected(oracles:&[Oracle],input:&Value,b:&mut Budget,c:&AtomicBool)->R<Option<(Value,Value)>>{
@@ -506,15 +554,17 @@ fn stub_source_candidates(
  Ok(Some(report))
 }
 
+/// Both source-language production solvers share the exact ordinary
+/// repository objective carrier. A Rust fallback may not hide the Python
+/// solver's result behind an unrelated private objective field.
+fn original_production_objective(q:&Value)->R<String>{
+ if let Some(original)=q["probeObjective"].as_str().filter(|v|!v.trim().is_empty()){
+  if q["objective"].as_str().is_some_and(|other|other!=original){return Err("E_INTEGRITY: conflicting original repository objectives".into());}Ok(original.to_owned())
+ }else{nonempty(q,"objective")}
+}
 pub(super) fn propose(q:&Value,discovery:&Value,c:&AtomicBool)->R<Option<Value>>{
  let snapshot=&q["snapshot"];
- // Ordinary repository autodiscovery carries its original natural request
- // as probeObjective. The former private objective-only field caused the
- // production-contract solver to return E_INPUT before reading any caller.
- // Accept the exact ordinary carrier, with legacy direct callers retained.
- let objective=if let Some(original)=q["probeObjective"].as_str().filter(|v|!v.trim().is_empty()){
-  if q["objective"].as_str().is_some_and(|other|other!=original){return Err("E_INTEGRITY: conflicting original repository objectives".into());}original.to_owned()
- }else{nonempty(q,"objective")?};
+ let objective=original_production_objective(q)?;
  if q["diagnoseOnly"]==true{return Ok(None);}
  let memory=q["grant"]["memoryBytes"].as_u64().unwrap_or(128<<20);
  let mut b=Budget::new(q)?;

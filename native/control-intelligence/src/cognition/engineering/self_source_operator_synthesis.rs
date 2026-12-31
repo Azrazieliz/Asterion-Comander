@@ -83,17 +83,27 @@ struct Tier{prior_pass:BTreeSet<String>,representatives:Vec<Alternative>}
 #[derive(Clone,Serialize,Deserialize)]
 struct Search{path:Vec<Choice>,stack:Vec<Frame>,tiers:Vec<Tier>,visited:u64}
 impl Default for Search{fn default()->Self{Self{path:vec![],stack:vec![Frame::default()],tiers:vec![],visited:0}}}
-enum Selection{Pending(Search),Complete(Vec<Alternative>,u64)}
+enum Selection{Pending(Search),PendingMemory(Search,u64),Complete(Vec<Alternative>,u64)}
 fn initial_plan(initial:&BTreeMap<String,Value>)->Plan{Plan{slots:initial.iter().map(|(role,shape)|Slot{role:role.clone(),shape:shape.clone(),expr:json!({"op":"input","path":format!("/{}",esc(role))}),origin:BTreeSet::from([role.clone()]),stage:None,ancestors:BTreeSet::new(),identity:sha(&json!(["original-input",role,shape]).to_string())}).collect(),used:BTreeSet::new(),content:BTreeSet::new(),functions:BTreeMap::new(),bindings:vec![],links:vec![],used_inputs:BTreeSet::new(),input_guards:BTreeMap::new()}}
-fn assignments(p:&Plan,d:&Donor)->Vec<Vec<usize>>{d.contract.iter().map(|(role,required)|p.slots.iter().enumerate().filter(|(_,slot)|canon(&slot.role)==canon(role)&&(native_skill::compatible(&slot.shape,required)||slot.stage.is_none()&&slot.shape["kind"]=="any"&&required["optional"]!=true)).map(|(i,_)|i).collect()).collect()}
+fn role_choices(p:&Plan,role:&str,required:&Value)->Vec<usize>{
+ let compatible=|slot:&Slot|native_skill::compatible(&slot.shape,required)||slot.stage.is_none()&&slot.shape["kind"]=="any"&&required["optional"]!=true;
+ let exact=p.slots.iter().enumerate().filter(|(_,slot)|canon(&slot.role)==canon(role)&&compatible(slot)).map(|(i,_)|i).collect::<Vec<_>>();if !exact.is_empty(){return exact;}
+ // A source-acquired typed callable can be used after original variable
+ // names change. Exact type/provenance compatibility supplies candidate
+ // bindings, never fabricated semantic equality. Multiple compatible
+ // roles remain independently competing assignments in the same search.
+ if required["kind"]=="any"||required["optional"]==true||required["nullable"]==true{return vec![];}
+ p.slots.iter().enumerate().filter(|(_,slot)|slot.shape["kind"]!="any"&&slot.shape["optional"]!=true&&slot.shape["nullable"]!=true&&native_skill::compatible(&slot.shape,required)).map(|(i,_)|i).collect()
+}
+fn assignments(p:&Plan,d:&Donor)->Vec<Vec<usize>>{d.contract.iter().map(|(role,required)|role_choices(p,role,required)).collect()}
 fn extend(p:&Plan,d:&Donor,selected:&[usize])->R<Option<Plan>>{
  if p.used.contains(&d.artifact)||!p.content.is_disjoint(&d.content)||selected.len()!=d.contract.len(){return Ok(None);}
  let mut args=BTreeMap::new();let mut original=BTreeSet::new();let mut ancestors=BTreeSet::new();let mut links=Vec::new();let mut guards=p.input_guards.clone();let mut identities=BTreeMap::new();
  for ((role,required),at) in d.contract.iter().zip(selected){let Some(slot)=p.slots.get(*at)else{return Ok(None);};
-  if canon(&slot.role)!=canon(role)||!(native_skill::compatible(&slot.shape,required)||slot.stage.is_none()&&slot.shape["kind"]=="any"&&required["optional"]!=true){return Ok(None);}
+  if !role_choices(p,role,required).contains(at){return Ok(None);}
   if slot.stage.is_none()&&slot.shape["kind"]=="any"{if guards.get(&slot.role).is_some_and(|prior|prior!=required){return Ok(None);}guards.insert(slot.role.clone(),required.clone());}
   args.insert(role.clone(),slot.expr.clone());original.extend(slot.origin.iter().cloned());ancestors.extend(slot.ancestors.iter().copied());identities.insert(role.clone(),slot.identity.clone());
-  links.push(json!({"actualConsumerInputRole":role,"actualProducerRole":slot.role,"actualProducerStage":slot.stage,"actualConsumerRequiredShape":required,"actualProducerObservedShape":slot.shape,"actualProducerIdentity":slot.identity}));
+  links.push(json!({"actualConsumerInputRole":role,"actualProducerRole":slot.role,"actualProducerStage":slot.stage,"actualConsumerRequiredShape":required,"actualProducerObservedShape":slot.shape,"actualProducerIdentity":slot.identity,"actualExactNameCorrespondence":canon(&slot.role)==canon(role),"actualStructuralRenamedRoleBindingHypothesis":canon(&slot.role)!=canon(role),"actualIndependentRoleSemanticEquivalenceStillRequired":canon(&slot.role)!=canon(role)}));
  }
  let index=p.bindings.len();ancestors.insert(index);let alias=format!("native_evolved_role_{index}");
  let(ns,entry)=mechanism_linker::link(&d.stage["program"],&format!("self-source-operator:{index}:{}",d.artifact))?;
@@ -126,9 +136,10 @@ fn offer(tiers:&mut Vec<Tier>,a:Alternative){
  if tiers.iter().any(|t|t.prior_pass!=a.prior_pass&&a.prior_pass.is_subset(&t.prior_pass)){return;}
  tiers.retain(|t|t.prior_pass==a.prior_pass||!t.prior_pass.is_subset(&a.prior_pass));
  if let Some(t)=tiers.iter_mut().find(|t|t.prior_pass==a.prior_pass){
-  // Two distinct representatives suffice to establish non-uniqueness. This
-  // is a lossless ambiguity certificate, not a candidate search beam.
-  if !t.representatives.iter().any(|v|v.identity==a.identity)&&t.representatives.len()<2{t.representatives.push(a);}return;
+  // Retain every distinct nondominated graph identity and its exact
+  // localized typed role binding. The physical search-state grant governs
+  // renewal; two representatives do not constitute a complete portfolio.
+  if !t.representatives.iter().any(|v|v.identity==a.identity){t.representatives.push(a);}return;
  }tiers.push(Tier{prior_pass:a.prior_pass.clone(),representatives:vec![a]});
 }
 fn choose_graph(initial:&BTreeMap<String,Value>,expected:&Value,objective:&str,path:&str,symbol:&str,signature:&Value,donors:&[Donor],q:&Value,persistent:&BTreeSet<String>,controls:&BTreeSet<String>,mut search:Search,work:&mut u64,c:&AtomicBool)->R<Selection>{
@@ -140,12 +151,12 @@ fn choose_graph(initial:&BTreeMap<String,Value>,expected:&Value,objective:&str,p
   if cached.is_none(){cached=Some(rebuild(initial,donors,&search.path,c)?);}
   let plan=cached.as_ref().unwrap();
   let cost=super::super::resident_bytes(&json!([plan.bindings,plan.functions,plan.links,search]))?.saturating_mul(2);
-  if cost>max_memory{return Ok(Selection::Pending(search));}
+  if cost>max_memory{return Ok(Selection::PendingMemory(search,cost.saturating_mul(5)));}
   let at=search.stack.len()-1;
   if !search.stack[at].inspected_terminal{
    search.stack[at].inspected_terminal=true;*work-=1;search.visited=search.visited.saturating_add(1);
    for(index,slot)in plan.slots.iter().enumerate(){
-    if slot.stage!=plan.bindings.len().checked_sub(1)||slot.stage.is_none()||slot.ancestors.len()!=plan.bindings.len()||slot.origin.len()!=initial.len()||!initial.keys().all(|k|slot.origin.contains(k))||!role_matches(&slot.role,objective,symbol)||!(expected["kind"]=="any"||native_skill::compatible(&slot.shape,expected)){continue;}
+    if slot.stage!=plan.bindings.len().checked_sub(1)||slot.stage.is_none()||slot.ancestors.len()!=plan.bindings.len()||slot.origin.len()!=initial.len()||!initial.keys().all(|k|slot.origin.contains(k))||!(expected["kind"]=="any"&&role_matches(&slot.role,objective,symbol)||expected["kind"]!="any"&&native_skill::compatible(&slot.shape,expected)){continue;}
     let identity=sha(&json!(["typed-source-terminal",slot.identity,expected,plan.input_guards]).to_string());
     if let Some((prior_pass,prior_witnesses))=prior_proof(q,path,symbol,&identity,signature,persistent,controls){offer(&mut search.tiers,Alternative{choices:search.path.clone(),terminal:index,identity,prior_pass,prior_witnesses});}
    }
@@ -158,7 +169,7 @@ fn choose_graph(initial:&BTreeMap<String,Value>,expected:&Value,objective:&str,p
   let options=assignments(plan,donor);
   if options.iter().any(Vec::is_empty){search.stack[at].donor+=1;search.stack[at].assignment.clear();continue;}
   if search.stack[at].assignment.is_empty(){search.stack[at].assignment=vec![0;options.len()];}
-  let candidate_cost=super::super::resident_bytes(&donor.stage["program"])?.saturating_mul(4);if candidate_cost>max_memory.saturating_sub(cost){return Ok(Selection::Pending(search));}
+  let candidate_cost=super::super::resident_bytes(&donor.stage["program"])?.saturating_mul(4);if candidate_cost>max_memory.saturating_sub(cost){return Ok(Selection::PendingMemory(search,cost.saturating_add(candidate_cost).saturating_mul(5)));}
   let digits=&mut search.stack[at].assignment;
   if digits.len()!=options.len()||digits.iter().zip(&options).any(|(i,a)|*i>=a.len()){return Err("E_INTEGRITY: typed source mapping cursor changed".into());}
   let selected=digits.iter().zip(&options).map(|(i,a)|a[*i]).collect::<Vec<_>>();
@@ -222,6 +233,7 @@ struct SelectedTarget{witness:usize,location:String,alternative:Alternative,evid
 #[derive(Clone,Serialize,Deserialize,Default)]
 struct Across{witness:usize,search:Search,selected:Vec<SelectedTarget>,visited:u64}
 fn suspension(scope:&str,across:&Across)->R<Value>{let body=json!({"schema":CURSOR,"exactSearchScope":scope,"actualCompactGraphFrontier":across});let checkpoint=json!({"digest":digest("control.self-source-operator-search.cursor",&body)?,"body":body});Ok(json!({"state":"suspended","checkpoint":checkpoint,"progress":{"actualOriginalWitnessIndex":across.witness,"actualCompletedGraphStates":across.search.visited,"actualPendingGraphDepth":across.search.path.len(),"actualAllAlternativeGraphsCompared":false},"publicationAuthorized":false,"externalEffectsAuthorized":false,"objectiveComplete":false}))}
+fn portfolio_memory_suspension(scope:&str,across:&Across,required:u64)->R<Value>{let mut result=suspension(scope,across)?;result["blocker"]=json!({"kind":"memory","minimumMemoryBytes":required,"actualExactNondominatedOperatorPortfolioRetained":true});result["progress"]["actualRenewableAlternativePortfolioRequiredMemory"]=json!(required);Ok(result)}
 fn ambiguous(scope:&str,evidence:Value)->Value{json!({"state":"native-novel-source-mechanism-alternatives-unresolved","actualOriginalSearchScope":scope,"actualAlternativeEvidence":evidence,"actualIndependentEvaluationRequired":true,"complete":false,"objectiveComplete":false,"productionActivationAuthorized":false,"publicationAuthorized":false,"externalEffectsAuthorized":false})}
 pub(super) fn propose(q:&Value,c:&AtomicBool)->R<Option<Value>>{
  let Some((original,persistent,controls,protected))=ancestry(q)?else{return Ok(None);};let donors=inventory(q,&protected,c)?;if donors.is_empty(){return Ok(None);}
@@ -232,22 +244,24 @@ pub(super) fn propose(q:&Value,c:&AtomicBool)->R<Option<Value>>{
  let witnesses=original["actualOriginalFailureComponentWitnesses"].as_array().ok_or("E_SCOPE: original retained failure component witnesses")?;
  let mut work=q["grant"]["steps"].as_u64().unwrap_or(10000).min(q["grant"]["primitiveWork"].as_u64().unwrap_or(u64::MAX)).min(q["grant"]["work"].as_u64().unwrap_or(u64::MAX));
  while across.witness<witnesses.len(){
-  stop(c)?;if work==0{return Ok(Some(suspension(&scope,&across)?));}
+  stop(c)?;let retained=super::super::resident_bytes(&json!(across.selected))?.saturating_mul(2);if retained>memory/4{return Ok(Some(portfolio_memory_suspension(&scope,&across,retained.saturating_mul(4))?));}
+  if work==0{return Ok(Some(suspension(&scope,&across)?));}
   let current=match target(q,&witnesses[across.witness],memory,c){Ok(v)=>v,Err(e)if e.starts_with("E_RESOURCE")=>return Ok(Some(suspension(&scope,&across)?)),Err(e)=>return Err(e)};
   let Some(t)=current else{across.witness+=1;across.search=Search::default();work-=1;continue;};
   let selection=choose_graph(&t.input,&t.output,objective,t.path,t.symbol,&t.signature,&donors,q,&persistent,&controls,std::mem::take(&mut across.search),&mut work,c)?;
-  match selection{Selection::Pending(next)=>{across.search=next;return Ok(Some(suspension(&scope,&across)?));},Selection::Complete(alternatives,visited)=>{
+  match selection{Selection::Pending(next)=>{across.search=next;return Ok(Some(suspension(&scope,&across)?));},Selection::PendingMemory(next,required)=>{across.search=next;return Ok(Some(portfolio_memory_suspension(&scope,&across,required)?));},Selection::Complete(alternatives,visited)=>{
    across.visited=across.visited.saturating_add(visited);
    for alternative in alternatives{
     let pass=&alternative.prior_pass;
     if across.selected.iter().any(|v|v.alternative.prior_pass!=*pass&&pass.is_subset(&v.alternative.prior_pass)){continue;}
     across.selected.retain(|v|v.alternative.prior_pass==*pass||!v.alternative.prior_pass.is_subset(pass));
     let location=sha(&json!([t.path,t.symbol]).to_string());
-    if across.selected.iter().any(|v|v.location==location&&v.alternative.identity==alternative.identity)||across.selected.iter().filter(|v|v.alternative.prior_pass==*pass).count()>=2{continue;}
+    if across.selected.iter().any(|v|v.location==location&&v.alternative.identity==alternative.identity){continue;}
     let evidence=json!({"actualCanonicalComposedGraphIdentity":alternative.identity,"actualOriginalTypedCallableSignatureDigest":signature_pin(&t.signature),"actualHistoricalWholeObjectiveSelectionEvidence":{"actualExactSameGraphPriorPassingIdentities":alternative.prior_pass,"actualExactPriorWorkerReceiptPins":alternative.prior_witnesses,"actualDonorQualificationNotWholeGraphQualification":true}});
     across.selected.push(SelectedTarget{witness:across.witness,location,alternative,evidence});
    }
   }}across.witness+=1;
+  let retained=super::super::resident_bytes(&json!(across.selected))?.saturating_mul(2);if retained>memory/4{return Ok(Some(portfolio_memory_suspension(&scope,&across,retained.saturating_mul(4))?));}
  }
  if across.selected.len()>1{return Ok(Some(ambiguous(&scope,json!({"actualComparableAlternativeRepresentatives":across.selected,"actualEnumeratedSourceGraphStates":across.visited,"actualAllAdmittedTypedAssignmentsExamined":true}))));}
  let Some(mut selected)=across.selected.pop()else{return Ok(None);};selected.evidence["actualHistoricalWholeObjectiveSelectionEvidence"]["actualEnumeratedSourceGraphStates"]=json!(across.visited);selected.evidence["actualHistoricalWholeObjectiveSelectionEvidence"]["actualAllAdmittedTypedAssignmentsExamined"]=json!(true);

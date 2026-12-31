@@ -406,6 +406,12 @@ pub(super) fn actual_read_objective(s:&Interaction)->bool{
     !contract["candidateObligations"].as_array().into_iter().flatten().any(|r|r["directiveMorphology"]==true))
 }
 pub(super) fn actual_partial(a:&Value)->bool{
+    // Producers already express an unfinished original objective as a
+    // typed negative fact. Preserve that meaning in every consumer of
+    // partial evidence, not only in the terminal completion check. In
+    // particular, a useful local answer with explicit outstanding scope
+    // cannot increment the mechanism's whole resolved experience count.
+    a["objectiveComplete"]==false||
     a["actualContextualPragmaticDemandReview"]["actualDemandAnswerNotFullyEstablished"]==true||
     a["actualOriginalSourceCompositionCoherence"]["actualSharedRoleAssignmentEstablished"]==false||
     a["nativePublicationWork"]["state"].as_str().is_some_and(|state|matches!(state,"unresolved"|"partial-native-artifact-source"))||
@@ -426,7 +432,7 @@ pub(super) fn local_partial_experience(s:&Interaction,gap:Value)->Value{
     let l=ledger(&s.answers);
     let unresolved=l.into_iter().flat_map(|l|l["actualOriginalSourceObligationOutcomes"].as_array().into_iter().flatten()).filter(|row|row["state"]!="fulfilled").map(|r|json!({"originalSpan":r["originalSpan"],"originalClauseSha256":r["originalClauseSha256"],"nativeMeaningDigest":r["nativeMeaningDigest"],"actualState":r["state"],"originalEvidenceDigests":r["originalEvidenceDigests"]})).collect::<Vec<_>>();
     json!({"actualLocalOperationProducedPartialObjectiveEvidence":true,"originalSource":s.source,"originalObjectiveSha256":sha(&s.text),"answerStatus":s.answers["status"],"actualUnresolvedSourceProofScopes":unresolved,
-        "actualOriginalSourceGraphIncomplete":s.answers["actualNativeUnifiedVisualScene"]["actualOrdinarySharedPerceptualSourceAcquisition"]["actualSourceGraphNotAdmittedOrInsufficient"],"actualOriginalUnrecognizedScope":s.answers["actualNativeCompoundSourceRecovery"]["originallyUnrecognizedScopesRemainUnresolved"],"mechanismReportedGap":gap,"objectiveFulfillmentNotEstablished":true})
+        "actualOriginalSourceGraphIncomplete":s.answers["actualNativeUnifiedVisualScene"]["actualOrdinarySharedPerceptualSourceAcquisition"]["actualSourceGraphNotAdmittedOrInsufficient"],"actualOriginalUnrecognizedScope":s.answers["actualNativeCompoundSourceRecovery"]["originallyUnrecognizedScopesRemainUnresolved"],"actualProducerExplicitObjectiveCompletion":s.answers["objectiveComplete"],"actualOriginalUnresolvedSourceObligations":s.answers["actualUnresolvedOriginalSourceObligations"],"mechanismReportedGap":gap,"objectiveFulfillmentNotEstablished":true})
 }
 /// Verify local query delivery against actual current native beliefs. A
 /// returned status or closure flag alone cannot certify supported/refuted
@@ -1623,7 +1629,16 @@ pub(super) fn advance(s:&mut Interaction,grant:&Value,c:&AtomicBool)->Result<(),
         s.meaning=Value::Null;s.interpretations=Value::Null;s.answers=Value::Null;
         s.responses.clear();s.response_meanings.clear();s.response_index=0;
         s.plan=Value::Null;s.capability_plans=Value::Null;s.pending=None;
-        if objective_understanding::begin(s,false){s.objective_analysis["actualPriorPartialObjectiveEvidenceRetained"]=json!(true);s.objective_analysis["actualGapBeforeAlternative"]=s.executive.as_ref().unwrap().original_contribution.as_ref().unwrap()["actualGapBeforeAlternative"].clone();selected(s,"common-native-objective-reconsideration");return Ok(());}
+        if objective_understanding::begin(s,false){
+            // A source result already exists. Admit the actual next
+            // computation before exposing a suspended interaction which
+            // would otherwise hide that source response entirely.
+            if let Some(required)=objective_understanding::reconsideration_memory_need(s,grant)?{
+                let prior=s.executive.as_mut().unwrap().original_contribution.take().unwrap();restore(s,prior);s.objective_analysis=Value::Null;
+                if s.answers.is_object(){s.answers["actualDeferredOriginalObjectiveReconsideration"]=json!({"actualOwnerObjectiveSha256":sha(&s.text),"minimumMemoryBytes":required,"actualAvailableMemoryBytes":grant["memoryBytes"],"actualEarlierSourceResultRetained":true,"actualFurtherReconsiderationNotCompleted":true});}
+                return Ok(());
+            }
+            s.objective_analysis["actualPriorPartialObjectiveEvidenceRetained"]=json!(true);s.objective_analysis["actualGapBeforeAlternative"]=s.executive.as_ref().unwrap().original_contribution.as_ref().unwrap()["actualGapBeforeAlternative"].clone();selected(s,"common-native-objective-reconsideration");return Ok(());}
         let prior=s.executive.as_mut().unwrap().original_contribution.take().unwrap();restore(s,prior);return Ok(());
     }
     load_next(s)?;Ok(())

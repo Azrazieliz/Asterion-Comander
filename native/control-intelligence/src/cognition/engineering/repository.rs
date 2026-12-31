@@ -1108,7 +1108,18 @@ pub(crate) fn import(request: &Value, cancel: &AtomicBool) -> Result<Value, Stri
         }
     }
     let entry = required(request, "entry")?;
-    let original_module = nonempty(entry, "module")?;
+    // Every admitted Python unit already has one canonical module and
+    // exact repository-relative path. Path-bound production callers,
+    // generated shadow procedures and repair transport need not duplicate
+    // the module spelling, but must resolve that same actual admitted unit.
+    // No suffix lookup, inferred external import or host execution is added.
+    let original_entry_module_from_exact_path=entry.get("module").is_none_or(Value::is_null)&&entry["language"]=="python";
+    let original_module=if original_entry_module_from_exact_path{
+        let path=nonempty(entry,"path")?;if !path_ok(&path){return Err("E_SCOPE: original Python entry path is invalid".into());}
+        let mut candidates=units.iter().filter(|(_,unit)|unit.path==path).map(|(module,_)|module.clone());
+        let Some(module)=candidates.next()else{return Err("E_DEPENDENCY: exact Python entry path has no admitted source module".into());};
+        if candidates.next().is_some(){return Err("E_INTEGRITY: exact Python entry path has competing canonical modules".into());}module
+    }else{nonempty(entry,"module")?};
     let original_symbol = nonempty(entry, "symbol")?;
     let original_entry_module=original_module.clone();
     let entry_definition = resolve_symbol(&units, &original_module, &original_symbol, cancel)?;
@@ -1251,7 +1262,7 @@ pub(crate) fn import(request: &Value, cancel: &AtomicBool) -> Result<Value, Stri
         "semanticallyBoundSourceUnits":units.values().filter(|unit|unit.linked.get().is_some()).count(),"program":linked["program"],"programDigest":linked["binding"]["programDigest"],"semantics":semantics,
         "parserAuthority":if linker.used_modules.iter().all(|module|units[module].syntax.is_none()) {"native RustPython syntax from exact reached source bytes; native lexical linkage and lowering"} else {"native or supplied host syntax; native lexical linkage and lowering"},
         "nativeParsedSourceUnits":units.values().filter(|u|matches!(u.native_syntax.get(),Some(Ok(_)))).count(),
-        "repositoryIdentityAuthenticatedByThisOperation":false,"ambientModuleCodeExecuted":false,"publicationAuthorized":false,"generalRepositoryComprehension":false,
+        "repositoryIdentityAuthenticatedByThisOperation":false,"actualOriginalEntryModuleDerivedFromExactAdmittedPath":original_entry_module_from_exact_path,"ambientModuleCodeExecuted":false,"publicationAuthorized":false,"generalRepositoryComprehension":false,
         "qualificationScope":"executable semantics of the admitted pure function closure across exact source units",
         "limitations":["module initialization and external effects are not executed","unavailable or unsupported reached dependencies remain explicit errors","snapshot units outside the reached closure are identity-checked, not semantically interpreted","only reached function bodies and literal original globals receive semantic lowering","snapshot discovery and authorization remain host responsibilities"]}),
     )

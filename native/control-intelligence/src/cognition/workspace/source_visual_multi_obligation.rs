@@ -133,7 +133,135 @@ fn distinct_labels(g:&Group,groups:&[Group])->BTreeMap<String,Vec<Label>>{let mu
 fn object_witnesses(labels:&[Label],regions:&[Region],g:&Group)->(usize,Vec<Value>){let mut seen=BTreeSet::new();let mut rows=Vec::new();for l in labels{let mut possible=regions.iter().filter(|r|r.scope==l.scope&&enclosed(g.r.b,r.b)&&contains(r.b,l.point)).collect::<Vec<_>>();possible.sort_by(|a,b|area(a.b).total_cmp(&area(b.b)));let Some(r)=possible.first()else{continue;};if possible.get(1).is_some_and(|x|(area(x.b)-area(r.b)).abs()<1e-8)||!seen.insert(r.id.clone()){continue;}rows.push(json!({"actualOriginalTextLabel":l.source,"actualDistinctSmallestContainingProjectedRegion":r.source,"conditionalDepictedObjectAssociation":true}));}(seen.len(),rows)}
 #[derive(Clone)]struct Edge{id:String,from:String,to:String,directed:bool,source:Value}
 fn edges(scene:&Value)->Vec<Edge>{let mut out=Vec::new();for (id,r)in scene["relations"].as_object().into_iter().flatten(){let kind=r["sourceRelation"].as_str().unwrap_or("");let direction=match kind{"source-conditional-directed-connection"|"observed_arrow_shape_connection_hypothesis_not_causality"=>Some(true),"source-conditional-undirected-connection"=>Some(false),_=>None};let Some(directed)=direction else{continue;};let(Some(a),Some(b))=(r["from"].as_str(),r["to"].as_str())else{continue;};if r["sourceFacts"].as_array().is_none_or(|x|x.is_empty())||!valid(&scene["occurrences"][a])||!valid(&scene["occurrences"][b])||scope(&scene["occurrences"][a])!=scope(&scene["occurrences"][b]){continue;}out.push(Edge{id:id.clone(),from:a.into(),to:b.into(),directed,source:r.clone()});}out}
-fn witness_ids(v:&Value,occ:&mut BTreeSet<String>,rels:&mut BTreeSet<String>){match v{Value::Array(a)=>for x in a{witness_ids(x,occ,rels)},Value::Object(o)=>{for k in ["actualOriginalSourceOccurrenceId","actualSourceCentralOccurrence","actualNearestProjectedParentBoundary"]{if let Some(id)=v[k].as_str(){occ.insert(id.into());}}for k in ["actualSourceOccurrenceIds","actualBoundSourceOccurrenceIds"]{for id in v[k].as_array().into_iter().flatten().filter_map(Value::as_str){occ.insert(id.into());}}for k in ["actualOriginalSourceRelationId"]{if let Some(id)=v[k].as_str(){rels.insert(id.into());}}if v["sourceRelation"].is_string(){if let Some(id)=v["id"].as_str(){rels.insert(id.into());}for k in ["from","to"]{if let Some(id)=v[k].as_str(){occ.insert(id.into());}}}for x in o.values(){witness_ids(x,occ,rels);}},_=>{}}}
+/// A source-network operation must compute the requested paths, not list
+/// nearby edges. Bind original name mentions to the complete glyph lattice
+/// of each exact source frame, keeping ambiguous distinct frames separate.
+#[derive(Clone)]
+struct NetworkFrame{name:String,node:u64,scope:String,readings:Vec<Value>,coverage:Value}
+#[derive(Clone)]struct NetworkReference{id:String,name:String,witness:Value}
+fn network_frames(scene:&Value)->BTreeMap<String,NetworkFrame>{
+ let mut out=BTreeMap::new();
+ for(id,o)in scene["occurrences"].as_object().into_iter().flatten(){
+  if !valid(o){continue;}
+  for a in o["sourceAttributes"].as_array().into_iter().flatten(){
+   let n=&a["actualOriginalPixelDiagramFramedRegion"];
+   let Some(node)=n["nodeId"].as_u64()else{continue;};
+   let Some(root)=o["sourceRoot"].as_str()else{continue;};
+   if o["sourceNode"]!=format!("{root}:direct-pixel-diagram-node:{node}")||a["actualOriginalSourceRasterSha256"]!=o["scope"]["pin"]{continue;}
+   let lines=n["conditionalSourceNodeLabelEvidence"].as_array().map(Vec::as_slice).unwrap_or(&[]);
+   let readings=n["actualSourceRegionLocalTextHierarchy"]["conditionalPrimaryReadingUnit"].as_array().into_iter().flatten().filter_map(|i|i.as_u64().and_then(|i|lines.get(i as usize))).filter(|r|r["actualLabelCropInkSha256"].is_string()&&r["conditionalGlyphSequenceEvidence"].is_object()).map(|r|r["conditionalGlyphSequenceEvidence"].clone()).collect::<Vec<_>>();
+   let name=a["actualConditionalOriginalPixelGlyphText"].as_str().filter(|x|!x.trim().is_empty()).map(str::to_owned).unwrap_or_else(||format!("source region {node}"));
+   out.insert(id.clone(),NetworkFrame{name,node,scope:scope(o),readings,coverage:a["actualOriginalDiagramConnectorCoverage"].clone()});break;
+  }
+ }out
+}
+fn bind_network_reference(frames:&BTreeMap<String,NetworkFrame>,name:&str,work:&mut u64,c:&AtomicBool)->Result<Option<NetworkReference>,String>{
+ let chars=name.chars().filter(|x|x.is_alphanumeric()).count();
+ if chars==0{return Ok(None);}
+ let mut found=Vec::new();
+ for(id,f)in frames{
+  if c.load(Ordering::Acquire){return Err("E_CANCELLED: native source network reference".into());}
+  // A single primary reading unit has an exact independently observed
+  // crop. A multi-line name is not collapsed into its first word.
+  if f.readings.len()!=1{continue;}
+  let g=&f.readings[0];let lattices=control_perception_core::source_lattice_alignment::from_text_evidence(g);
+  let cost=lattices.iter().map(|l|(l.glyphs.len() as u64).saturating_mul(chars as u64)).fold(0u64,u64::saturating_add);
+  if cost>*work{return Ok(None);}*work-=cost;
+  let mut matches=Vec::new();
+  for l in &lattices{
+   if let Some(alignment)=control_perception_core::source_lattice_alignment::align(l,name){
+    if alignment.unsupported==0&&alignment.supported==chars&&alignment.source_skipped==0&&alignment.source_start==0&&alignment.source_end==l.glyphs.len()&&alignment.score>=0.72{
+     matches.push(control_perception_core::source_lattice_alignment::alignment_evidence(&alignment));
+    }
+   }
+  }
+  if !matches.is_empty(){found.push(NetworkReference{id:id.clone(),name:name.to_owned(),witness:json!({"actualOriginalSourceOccurrenceId":id,"actualOriginalNetworkMention":name,"actualOriginalGlyphSequenceDigest":asterion_store::persistence::hash(g.to_string().as_bytes()),"actualFullOriginalRoleGlyphLatticeAlternatives":matches,"actualQueryPhraseNotEstablishedDecodedText":true})});}
+ }
+ // No ranking of two equal printed names into an invented identity.
+ Ok(if found.len()==1{found.pop()}else{None})
+}
+fn directed_network_routes(scene:&Value,frames:&BTreeMap<String,NetworkFrame>,edges:&[Edge],start:&NetworkReference,end:&NetworkReference,work:&mut u64,c:&AtomicBool)->Result<Option<Vec<(Vec<String>,Vec<String>)>>,String>{
+ if start.id==end.id||frames[&start.id].scope!=frames[&end.id].scope{return Ok(None);}
+ let mut adj=BTreeMap::<String,BTreeMap<String,String>>::new();
+ for e in edges{
+  if !e.directed||!frames.contains_key(&e.from)||!frames.contains_key(&e.to)||frames[&e.from].scope!=frames[&start.id].scope||frames[&e.to].scope!=frames[&start.id].scope{continue;}
+  if super::visual_context_graph::original_connector_direction(&e.source,&scene["occurrences"][&e.from],&scene["occurrences"][&e.to])!=Some(true){continue;}
+  adj.entry(e.from.clone()).or_default().entry(e.to.clone()).or_insert_with(||e.id.clone());
+ }
+ let mut stack=vec![(vec![start.id.clone()],Vec::<String>::new())];let mut routes=Vec::new();
+ while let Some((nodes,proofs))=stack.pop(){
+  if c.load(Ordering::Acquire){return Err("E_CANCELLED: original source directed network traversal".into());}
+  if *work==0{return Ok(None);}*work-=1;
+  let Some(last)=nodes.last()else{continue;};
+  if last==&end.id{routes.push((nodes,proofs));continue;}
+  for(next,edge)in adj.get(last).into_iter().flatten(){
+   if nodes.contains(next){continue;}if *work==0{return Ok(None);}*work-=1;
+   let mut path=nodes.clone();path.push(next.clone());let mut proof=proofs.clone();proof.push(edge.clone());stack.push((path,proof));
+  }
+ }
+ routes.sort();routes.dedup();Ok(Some(routes))
+}
+fn original_route_operands(clause:&str)->Option<(String,String)>{
+ let tokens=words(clause);
+ let operation=tokens.iter().any(|w|matches!(w.as_str(),"route"|"routes"|"path"|"paths"|"trajectory"|"trajectories"));
+ if !operation||tokens.iter().any(|w|matches!(w.as_str(),"without"|"except"|"avoid"|"excluding"|"through"|"via"|"not")){return None;}
+ let from=tokens.iter().position(|v|v=="from")?;let to=tokens.iter().enumerate().skip(from+1).find(|(_,v)|v.as_str()=="to")?.0;
+ let start=tokens.get(from+1..to)?.join(" ");let tail=tokens.get(to+1..)?;
+ let end=tail.iter().position(|v|matches!(v.as_str(),"in"|"on"|"within"|"shown"|"according")).unwrap_or(tail.len());
+ let end=tail[..end].join(" ");
+ (!start.is_empty()&&!end.is_empty()).then_some((start,end))
+}
+fn source_network_answer(scene:&Value,edges:&[Edge],local:&str,objective:&str,grant:&Value,c:&AtomicBool)->Result<Option<(String,Vec<Value>)>,String>{
+ let frames=network_frames(scene);if frames.is_empty(){return Ok(None);}
+ let mut work=grant["work"].as_u64().unwrap_or(10000)/6;
+ let mut route_scope=original_route_operands(local);let local_route=route_scope.is_some();
+ let query=words(local);
+ if route_scope.is_none(){
+  // Refer to the unique previously specified route family in the same
+  // original objective, never an arbitrary pair of nearby labels.
+  if !query.iter().any(|v|matches!(v.as_str(),"connected"|"connection"))||!query.windows(2).any(|p|matches!(p[0].as_str(),"those"|"these"|"the")&&matches!(p[1].as_str(),"routes"|"paths")){return Ok(None);}
+  let scopes=objective.split_inclusive(['.','?','!',';']).filter_map(original_route_operands).collect::<BTreeSet<_>>();
+  if scopes.len()!=1{return Ok(None);}route_scope=scopes.into_iter().next();
+ }
+ let Some((a,b))=route_scope else{return Ok(None);};
+ let Some(start)=bind_network_reference(&frames,&a,&mut work,c)?else{return Ok(None);};
+ let Some(end)=bind_network_reference(&frames,&b,&mut work,c)?else{return Ok(None);};
+ let Some(routes)=directed_network_routes(scene,&frames,edges,&start,&end,&mut work,c)?else{return Ok(None);};
+ let mut witness=vec![start.witness.clone(),end.witness.clone()];
+ let route_names=|id:&str|if id==start.id{start.name.to_uppercase()}else if id==end.id{end.name.to_uppercase()}else{frames[id].name.clone()};
+ let route_rows=routes.iter().map(|(nodes,relations)|json!({"actualOriginalSourceOccurrenceIds":nodes,"actualOriginalSourceRelationIds":relations,"actualOriginalConditionalRouteNames":nodes.iter().map(|id|route_names(id)).collect::<Vec<_>>(),"actualDirectedSourceRoute":true})).collect::<Vec<_>>();
+ if local_route{
+  // Report all admitted simple routes, not only the first shortest one;
+  // no assumed requested count can change the computed inventory.
+  let surface=if routes.is_empty(){format!("No directed route from {} to {} was established in the admitted original connectors.",start.name.to_uppercase(),end.name.to_uppercase())}else{
+   let paths=routes.iter().map(|(nodes,_)|nodes.iter().map(|id|route_names(id)).collect::<Vec<_>>().join(" → ")).collect::<Vec<_>>();
+   format!("The original diagram supports {} directed route{}:\n{}.",paths.len(),if paths.len()==1{""}else{"s"},paths.join("\n"))
+  };
+  witness.push(json!({"actualOriginalSourceDirectedRouteInventory":route_rows,"actualCompleteAdmittedSimplePathEnumeration":true,"actualOriginalSourceGraphNotPhysicalFlow":true}));
+  return Ok(Some((surface,witness)));
+ }
+ if routes.is_empty(){return Ok(None);}
+ let Some(connected)=query.iter().position(|v|matches!(v.as_str(),"connected"|"connection"))else{return Ok(None);};
+ let prefix=&query[..connected];let name=prefix.iter().skip_while(|v|matches!(v.as_str(),"is"|"are"|"was"|"were"|"does"|"do"|"the")).cloned().collect::<Vec<_>>().join(" ");
+ let Some(other)=bind_network_reference(&frames,&name,&mut work,c)?else{return Ok(None);};
+ if frames[&other.id].scope!=frames[&start.id].scope{return Ok(None);}
+ let route_nodes=routes.iter().flat_map(|(n,_)|n.iter().cloned()).collect::<BTreeSet<_>>();
+ let mut adjacent=BTreeMap::<String,BTreeSet<String>>::new();let mut refs=BTreeSet::new();
+ for e in edges{if !frames.contains_key(&e.from)||!frames.contains_key(&e.to)||frames[&e.from].scope!=frames[&other.id].scope||frames[&e.to].scope!=frames[&other.id].scope{continue;}
+  if super::visual_context_graph::original_connector_direction(&e.source,&scene["occurrences"][&e.from],&scene["occurrences"][&e.to]).is_none(){continue;}adjacent.entry(e.from.clone()).or_default().insert(e.to.clone());adjacent.entry(e.to.clone()).or_default().insert(e.from.clone());refs.insert(e.id.clone());
+ }
+ let mut reached=BTreeSet::from([other.id.clone()]);let mut frontier=vec![other.id.clone()];
+ while let Some(id)=frontier.pop(){if c.load(Ordering::Acquire){return Err("E_CANCELLED: original route connectivity".into());}if work==0{return Ok(None);}work-=1;for n in adjacent.get(&id).into_iter().flatten(){if reached.insert(n.clone()){frontier.push(n.clone());}}}
+ let hit=reached.iter().any(|id|route_nodes.contains(id));
+ let coverage=&frames[&other.id].coverage;
+ let reached_nodes=reached.iter().map(|id|frames[id].node).collect::<BTreeSet<_>>();
+ let competing=coverage["actualOriginalCompetingAxisTerminalSets"].as_array().into_iter().flatten().chain(coverage["actualOriginalCompetingInkTerminalSets"].as_array().into_iter().flatten()).any(|row|row.as_array().into_iter().flatten().filter_map(Value::as_u64).any(|id|reached_nodes.contains(&id)));
+ let closed=scene["actualOrdinarySharedPerceptualSourceAcquisition"]["actualSourceGraphNotAdmittedOrInsufficient"]==false&&coverage["actualOriginalAxisSearchResourceDeferred"]==false&&coverage["actualOriginalGeodesicDeferredComponents"]==0&&coverage["actualOriginalGeodesicDeferredReceipts"]==0&&!competing;
+ let surface=if hit{format!("{} is connected to at least one of those depicted routes.",other.name.to_uppercase())}else if closed{format!("{} is not connected to either of those depicted routes; no original connector or unresolved terminal reaches its component.",other.name.to_uppercase())}else{format!("No admitted original connector links {} to those routes, but unresolved source geometry prevents establishing disconnection.",other.name.to_uppercase())};
+ witness.push(other.witness);witness.push(json!({"actualOriginalSourceDirectedRouteInventory":route_rows,"actualOriginalSourceOccurrenceIds":reached,"actualOriginalSourceRelationIds":refs,"actualOriginalQueriedComponentTouchesRoute":hit,"actualOriginalConnectorCoverage":coverage,"actualOriginalDisconnectedDepictedComponentEstablished":!hit&&closed,"actualOriginalSourceGraphNotPhysicalFlow":true}));
+ Ok(Some((surface,witness)))
+}
+fn witness_ids(v:&Value,occ:&mut BTreeSet<String>,rels:&mut BTreeSet<String>){match v{Value::Array(a)=>for x in a{witness_ids(x,occ,rels)},Value::Object(o)=>{for k in ["actualOriginalSourceOccurrenceId","actualSourceCentralOccurrence","actualNearestProjectedParentBoundary"]{if let Some(id)=v[k].as_str(){occ.insert(id.into());}}for k in ["actualSourceOccurrenceIds","actualBoundSourceOccurrenceIds","actualOriginalSourceOccurrenceIds"]{for id in v[k].as_array().into_iter().flatten().filter_map(Value::as_str){occ.insert(id.into());}}for k in ["actualOriginalSourceRelationId"]{if let Some(id)=v[k].as_str(){rels.insert(id.into());}}for k in ["actualOriginalSourceRelationIds","actualSourceRelationIds"]{for id in v[k].as_array().into_iter().flatten().filter_map(Value::as_str){rels.insert(id.into());}}if v["sourceRelation"].is_string(){if let Some(id)=v["id"].as_str(){rels.insert(id.into());}for k in ["from","to"]{if let Some(id)=v[k].as_str(){occ.insert(id.into());}}}for x in o.values(){witness_ids(x,occ,rels);}},_=>{}}}
 fn section(need:Need,clause:&Clause,text:String,witnesses:Value,status:&str)->Value{let mut occ=BTreeSet::new();let mut rels=BTreeSet::new();witness_ids(&witnesses,&mut occ,&mut rels);json!({"actualOriginalObjectiveSpan":[clause.start,clause.end],"actualOriginalObjectiveClause":clause.text,"actualOriginalObjectiveClauseSha256":asterion_store::persistence::hash(clause.text.as_bytes()),"actualAcquiredObligationKind":kind(need),"actualNativeClauseMeaning":clause.native,"actualOriginalClauseStructuralEvidence":clause.structure,"actualOriginalOperationConceptEvidence":clause.qualified.get(&need),"actualOriginalNegativeDirectiveConstraint":clause.negative,"actualOriginalModifierObligations":clause.modifiers,"actualIntentAdmissionQualification":if clause.qualified.contains_key(&need){"source-structural-lexical-operation-candidate"}else{"provisional-surface-operation-unresolved"},"actualSourceObligationState":if !clause.qualified.contains_key(&need)&&status=="source-qualified"{"provisional-intent-unresolved"}else{status},"actualEvidenceQualification":if status=="unresolved"{"unresolved"}else if need==Need::Semantics{"source-limits"}else if need==Need::Count{"measured-source-occurrence-count-conditional-object-assignment"}else{"conditional-source-interpretation-with-original-measurements"},"answerText":text,"actualSelectedSourceOccurrenceIds":occ,"actualSelectedSourceRelationIds":rels,"actualOriginalSourceWitnesses":witnesses,"physicalWorldTruthEstablished":false})}
 fn answer_section(n:Need,cl:&Clause,scene:&Value,groups:&[Group],labels:&[Label],regions:&[Region],edges:&[Edge],objective:&str,grant:&Value,c:&AtomicBool)->Result<Value,String>{
  if c.load(Ordering::Acquire){return Err("E_CANCELLED: multi-obligation original visual interpretation".into());}if cl.negative&&n!=Need::Semantics{return Ok(section(n,cl,"The original negative directive constrains this operation; it is retained rather than converted to positive execution or a positive source conclusion.".into(),json!([]),"negative-constraint-retained"));}let local=&cl.text;let mut targets=group_candidates(groups,local);if targets.is_empty(){targets=group_candidates(groups,objective);}let mut text=String::new();let mut evidence=Vec::new();let mut status="source-qualified";
@@ -143,7 +271,12 @@ fn answer_section(n:Need,cl:&Clause,scene:&Value,groups:&[Group],labels:&[Label]
  Need::Outside=>{let roots=if targets.is_empty(){groups.iter().filter(|g|g.parent.is_none()).collect::<Vec<_>>()}else{targets.iter().filter(|g|!targets.iter().any(|x|x.r.id!=g.r.id&&enclosed(x.r.b,g.r.b))).copied().collect()};for g in roots{let outside=labels.iter().filter(|l|l.scope==g.r.scope&&!contains(g.r.b,l.point)).collect::<Vec<_>>();if outside.is_empty(){continue;}text.push_str(&format!("Outside the projected boundary labelled {}: {}.\n",group_name(g),outside.iter().map(|l|l.text.as_str()).collect::<Vec<_>>().join(", ")));evidence.push(json!({"actualBoundary":group_proof(scene,g),"actualOutsideOriginalSourceLabelWitnesses":outside.iter().map(|l|&l.source).collect::<Vec<_>>() }));}if evidence.is_empty(){status="unresolved";text="No independently admitted source label can be placed outside the requested boundary.".into();}}
  Need::Compare if cl.qualified.contains_key(&Need::Measure)=>{let (_t,w,qualified)=source_visual_measurement::answer(scene,cl,grant,c)?;let comparisons=w.into_iter().filter(|v|v["actualDerivedDifferenceInterval"].is_array()).collect::<Vec<_>>();if comparisons.is_empty(){text="The requested numerical comparison remains unresolved because compatible source measurements have not been independently established.".into();status="unresolved";}else{for r in &comparisons{let lo=r["actualDerivedDifferenceInterval"][0].as_f64().unwrap_or(0.);let hi=r["actualDerivedDifferenceInterval"][1].as_f64().unwrap_or(0.);text.push_str(&format!("Original compatible source measurement difference [{lo:.5}, {hi:.5}] {}; {}. ",r["actualMeasurementUnit"].as_str().unwrap_or("source units"),r["actualMeasurementComparisonState"].as_str().unwrap_or("source comparison unresolved")));}evidence=comparisons;status=if qualified{"source-qualified"}else{"unresolved"};}}
  Need::Compare|Need::Count=>{let mut selected=targets;if selected.len()<2{let mut repeated=BTreeMap::<Vec<String>,Vec<&Group>>::new();for g in groups{if let Some(t)=&g.title{let key=words(&t.text).into_iter().filter(|x|!x.chars().all(|c|c.is_ascii_digit())).map(|x|stem(&x)).collect::<Vec<_>>();if !key.is_empty(){repeated.entry(key).or_default().push(g);}}}let mut sets=repeated.into_values().filter(|x|x.len()>=2).collect::<Vec<_>>();sets.sort_by_key(|v|std::cmp::Reverse(v.iter().map(|g|relevance(&group_name(g),local)).sum::<usize>()));if let Some(a)=sets.first(){selected=a.clone();}}let quantities=cl.modifiers.iter().filter(|m|m["originalQuantitySignal"]==true).filter_map(|m|m["originalLiteralInteger"].as_u64()).collect::<BTreeSet<_>>();if n==Need::Compare&&quantities.len()==1&&quantities.iter().next().is_some_and(|x|*x!=selected.len()as u64){return Ok(section(n,cl,"The original numeric scope does not uniquely match the admitted source group alternatives. I cannot silently substitute a different number of groups.".into(),json!(selected.iter().map(|g|group_proof(scene,g)).collect::<Vec<_>>()),"unresolved"));}let mut all=BTreeMap::<String,Vec<(String,usize,usize)>>::new();for g in selected.iter().filter(|g|g.title.is_some()){let map=distinct_labels(g,groups);let mut rows=Vec::new();for(name,ls)in map{let(count,objects)=object_witnesses(&ls,regions,g);all.entry(name.clone()).or_default().push((group_name(g),ls.len(),count));rows.push(json!({"actualSourceLabel":name,"actualDistinctOriginalLabelOccurrenceCount":ls.len(),"actualDistinctProjectedRegionCandidates":count,"actualSourceLabelWitnesses":ls.iter().map(|l|&l.source).collect::<Vec<_>>(),"actualConditionalObjectRegionWitnesses":objects}));}evidence.push(json!({"actualComparedBoundary":group_proof(scene,g),"actualSourceLabelCounts":rows}));}if evidence.is_empty(){status="unresolved";text="The requested group members or counts cannot be independently assigned to source boundaries.".into();}else{for (label,rows)in all{let shared=rows.len()>=2;let summary=if n==Need::Compare{rows.iter().map(|(g,_,_)|g.as_str()).collect::<Vec<_>>().join(", ")}else{rows.iter().map(|(g,c,r)|if c==r{format!("{g}: {c} labelled projected object candidate(s)")}else{format!("{g}: {c} original label occurrence(s), {r} distinct region candidate(s)")}).collect::<Vec<_>>().join("; ")};text.push_str(&format!("• {label}{} — {summary}.\n",if shared{" (shared label)"}else{""}));}if n==Need::Count{text.push_str("Counts are scoped to original depicted labels and separately identified projected regions, not running instances or an inventory outside the source.");}else{text.push_str("Shared or differing labels are observed projected group memberships, not independently verified implementation equivalence.");}}}
- Need::Direction=>{let mut relevant=Vec::new();for e in edges{let(a,ar)=label_for(&e.from,regions,labels,groups);let(b,br)=label_for(&e.to,regions,labels,groups);let score=relevance(&a,local)+relevance(&b,local);relevant.push((score,e,a,b,ar,br));}relevant.sort_by_key(|x|std::cmp::Reverse(x.0));for(score,e,a,b,ar,br)in relevant{if score==0&&edges.iter().any(|x|{let(a,_)=label_for(&x.from,regions,labels,groups);let(b,_)=label_for(&x.to,regions,labels,groups);relevance(&a,local)+relevance(&b,local)>0}){continue;}text.push_str(&format!("• {a} {} {b}{}.\n",if e.directed{"→"}else{"—"},if e.directed{" (source direction candidate)"}else{" (direction unresolved)"}));evidence.push(json!({"actualOriginalSourceRelation":e.source,"actualOriginalSourceRelationId":e.id,"actualSourceEndpointLabelWitnesses":[ar,br],"actualDirectionConditionallyEstablished":e.directed}));}let mut terminals=BTreeMap::<String,Vec<Value>>::new();for(_,r)in scene["relations"].as_object().into_iter().flatten(){let name=r["sourceRelation"].as_str().unwrap_or("");if !matches!(name,"source-connector-first-candidate-terminal"|"source-connector-second-candidate-terminal"|"source-conditional-first-connector-terminal"|"source-conditional-second-connector-terminal"){continue;}let(Some(a),Some(b))=(r["from"].as_str(),r["to"].as_str())else{continue;};let(label,w)=label_for(b,regions,labels,groups);terminals.entry(a.into()).or_default().push(json!({"actualOriginalSourceRelation":r,"actualSourceTerminalCandidateLabel":label,"actualOriginalSourceEndpointLabelWitnesses":w}));}for (connector,rs)in terminals{let names=rs.iter().filter_map(|x|x["actualSourceTerminalCandidateLabel"].as_str()).filter(|name|relevance(name,local)>0).collect::<BTreeSet<_>>();if names.is_empty(){continue;}let represented=rs.iter().filter_map(|x|x["actualOriginalSourceRelation"]["to"].as_str()).collect::<BTreeSet<_>>();let exact=edges.iter().any(|e|e.directed&&represented.contains(e.from.as_str())&&represented.contains(e.to.as_str()));if !exact{ text.push_str(&format!("• Additional connector terminal alternatives involving {} remain unresolved; no direction between those named roles is asserted.\n",names.into_iter().collect::<Vec<_>>().join(", ")));evidence.push(json!({"actualOriginalSourceOccurrenceId":connector,"actualOriginalCompetingConnectorTerminalWitnesses":rs,"conditionalEndpointAssignmentUnresolved":true}));}}if evidence.is_empty(){status="unresolved";text="No independently admitted connector endpoints establish the requested source direction.".into();}else{text.push_str("These are original connector observations. Unresolved or omitted endpoints do not establish that a connection is absent.");}}
+ Need::Direction=>{if let Some((surface,witnesses))=source_network_answer(scene,edges,local,objective,grant,c)?{
+    // This is a scoped, exact source computation, retaining the original
+    // intention's provisional status if the surrounding grammar remains
+    // unresolved. It never grants physical truth or completes other scopes.
+    return Ok(section(n,cl,surface,json!(witnesses),"source-qualified"));
+ }let mut relevant=Vec::new();for e in edges{let(a,ar)=label_for(&e.from,regions,labels,groups);let(b,br)=label_for(&e.to,regions,labels,groups);let score=relevance(&a,local)+relevance(&b,local);relevant.push((score,e,a,b,ar,br));}relevant.sort_by_key(|x|std::cmp::Reverse(x.0));for(score,e,a,b,ar,br)in relevant{if score==0&&edges.iter().any(|x|{let(a,_)=label_for(&x.from,regions,labels,groups);let(b,_)=label_for(&x.to,regions,labels,groups);relevance(&a,local)+relevance(&b,local)>0}){continue;}text.push_str(&format!("• {a} {} {b}{}.\n",if e.directed{"→"}else{"—"},if e.directed{" (source direction candidate)"}else{" (direction unresolved)"}));evidence.push(json!({"actualOriginalSourceRelation":e.source,"actualOriginalSourceRelationId":e.id,"actualSourceEndpointLabelWitnesses":[ar,br],"actualDirectionConditionallyEstablished":e.directed}));}let mut terminals=BTreeMap::<String,Vec<Value>>::new();for(_,r)in scene["relations"].as_object().into_iter().flatten(){let name=r["sourceRelation"].as_str().unwrap_or("");if !matches!(name,"source-connector-first-candidate-terminal"|"source-connector-second-candidate-terminal"|"source-conditional-first-connector-terminal"|"source-conditional-second-connector-terminal"){continue;}let(Some(a),Some(b))=(r["from"].as_str(),r["to"].as_str())else{continue;};let(label,w)=label_for(b,regions,labels,groups);terminals.entry(a.into()).or_default().push(json!({"actualOriginalSourceRelation":r,"actualSourceTerminalCandidateLabel":label,"actualOriginalSourceEndpointLabelWitnesses":w}));}for (connector,rs)in terminals{let names=rs.iter().filter_map(|x|x["actualSourceTerminalCandidateLabel"].as_str()).filter(|name|relevance(name,local)>0).collect::<BTreeSet<_>>();if names.is_empty(){continue;}let represented=rs.iter().filter_map(|x|x["actualOriginalSourceRelation"]["to"].as_str()).collect::<BTreeSet<_>>();let exact=edges.iter().any(|e|e.directed&&represented.contains(e.from.as_str())&&represented.contains(e.to.as_str()));if !exact{ text.push_str(&format!("• Additional connector terminal alternatives involving {} remain unresolved; no direction between those named roles is asserted.\n",names.into_iter().collect::<Vec<_>>().join(", ")));evidence.push(json!({"actualOriginalSourceOccurrenceId":connector,"actualOriginalCompetingConnectorTerminalWitnesses":rs,"conditionalEndpointAssignmentUnresolved":true}));}}if evidence.is_empty(){status="unresolved";text="No independently admitted connector endpoints establish the requested source direction.".into();}else{text.push_str("These are original connector observations. Unresolved or omitted endpoints do not establish that a connection is absent.");}}
  Need::Consequence=>{status="unresolved";text="The requested structural consequence has no independently complete directed source-network computation in the currently admitted evidence. A nearby label or raw connector degree cannot establish an interrupted or surviving functional path.".into();evidence.push(json!({"actualOriginalUnqualifiedConnectorAlternatives":edges.iter().filter(|e|e.directed).map(|e|&e.source).collect::<Vec<_>>(),"actualDirectedSourceConsequenceRemainsUnresolved":true}));}
  Need::Semantics=>{text="Original printed labels, visible geometry, source connector endpoint candidates and their admitted direction are separate evidence. Line styles, grouping, and arrow direction do not independently establish a causal or operational meaning. Without an explicit source legend or separately verified documentation I cannot assign a meaning to a stroke style, infer hidden components, or predict actual system behaviour.".into();evidence.extend(labels.iter().filter(|l|terms(&l.text).contains("legend")).map(|l|l.source.clone()));status="source-limited";}
  }

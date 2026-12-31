@@ -19,7 +19,7 @@ impl LanguageContext{fn valid(&self)->bool{self.ablated_tokens<=self.conditional
  #[serde(default,skip_serializing_if="Option::is_none")]observed_context_partition:Option<String>,
  #[serde(default,skip_serializing_if="Option::is_none")]observed_right_cache:Option<observed_context_learning::FrozenBlock>,
 }
-fn original_kind(row:&Example)->&str{if row.context_kind.is_empty(){"unspecified-original-context"}else{row.context_kind.as_str()}}
+fn original_kind(row:&Example)->&str{if row.context_kind.is_empty(){"unspecified-original-context"}else if row.context_kind.contains("|mixed-original-turn-span/1|matched-current-role-baseline/1"){row.context_kind.strip_suffix(super::NONTERMINAL_SOURCE_CUT).unwrap_or(&row.context_kind)}else{row.context_kind.as_str()}}
 fn observe_base_kind(base:&mut BaseComparison,row:&Example,conditional:bool,loss:f64){if !base.context_kind_metrics_complete{return;}let ctx=base.context_kinds_by_language.entry(row.language.clone()).or_default().entry(original_kind(row).into()).or_default();if conditional{ctx.conditional_tokens+=1;ctx.conditional_loss+=loss;}else{ctx.ablated_tokens+=1;ctx.ablated_loss+=loss;}}
 fn kind_report(c:&Cursor,rows:&[Example],kinds:&BTreeMap<String,BTreeMap<String,LanguageContext>>,complete:bool,independent:bool,metrics_complete:bool)->Value{
  let mut source_groups=BTreeMap::<(String,String),BTreeSet<String>>::new();for row in rows{if row.has_original_context(){source_groups.entry((row.language.clone(),original_kind(row).into())).or_default().insert(hash(row.source.as_bytes()));}}

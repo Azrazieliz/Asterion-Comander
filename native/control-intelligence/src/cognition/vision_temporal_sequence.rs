@@ -47,16 +47,16 @@ pub(super) fn graph(pairs:&[Value],memory:u64,mut work:u64,cancel:&AtomicBool)->
    let left_count=before["localMotionHypotheses"].as_array().map_or(0,Vec::len);
    let mut adj=vec![Vec::new();left_count];let mut right_degrees=vec![0usize;local.len()];
    for &(j,k,_,_,_)in &edges{adj[j].push(k);right_degrees[k]+=1;}
-   let forced=assignment::forced_complete(&adj,local.len(),memory/2,&mut work,cancel)?;maximum_admitted=maximum_admitted.saturating_add(forced.assignments.cardinality);balanced_components=balanced_components.saturating_add(forced.complete_balanced_components);
+   let forced=assignment::forced_maximum(&adj,local.len(),memory/2,&mut work,cancel)?;maximum_admitted=maximum_admitted.saturating_add(forced.assignments.cardinality);balanced_components=balanced_components.saturating_add(forced.complete_balanced_components);
    for &(j,k,n,f,q)in &edges{
     let l=adj[j].len();let r=right_degrees[k];
     // A globally forced correspondence is still a visual hypothesis:
-    // exact complete balanced shared-raster evidence, never physical
+    // maximum-cardinality admitted shared-raster evidence, never physical
     // object identity or an invented bridge over an occluded interval.
     if forced.forced_left[j]==Some(k) {
      let id=previous[&j];current.insert(k,id);
-     links.push(json!({"sharedFrameOrdinal":pair["firstOrdinal"],"sharedRasterSha256":pair["firstRasterSha256"],"previousCandidateIndex":j,"nextCandidateIndex":k,"matchedDistinctivePatchCenters":n,"sharedPatchFraction":f,"extentAndAppearanceSupport":q,"trackIndex":id,"actualForcedUnderCompleteSharedRasterCorrespondence":true,"actualLocalMutualUniqueness":l==1&&r==1,"physicalIdentityEstablished":false}));
-    }else{ambiguities.push(json!({"sharedFrameOrdinal":pair["firstOrdinal"],"previousCandidateIndex":j,"nextCandidateIndex":k,"leftAlternatives":l,"rightAlternatives":r,"matchedDistinctivePatchCenters":n,"actualCorrespondenceNotForcedByCompleteAssignment":true}));}
+     links.push(json!({"sharedFrameOrdinal":pair["firstOrdinal"],"sharedRasterSha256":pair["firstRasterSha256"],"previousCandidateIndex":j,"nextCandidateIndex":k,"matchedDistinctivePatchCenters":n,"sharedPatchFraction":f,"extentAndAppearanceSupport":q,"trackIndex":id,"actualForcedUnderCompleteSharedRasterCorrespondence":forced.balanced_left[j],"actualForcedUnderEveryMaximumSharedRasterCorrespondence":true,"actualLocalMutualUniqueness":l==1&&r==1,"physicalIdentityEstablished":false}));
+    }else{ambiguities.push(json!({"sharedFrameOrdinal":pair["firstOrdinal"],"previousCandidateIndex":j,"nextCandidateIndex":k,"leftAlternatives":l,"rightAlternatives":r,"matchedDistinctivePatchCenters":n,"actualCorrespondenceNotForcedByCompleteAssignment":true,"actualCorrespondenceNotForcedByMaximumAssignment":true}));}
    }
   }
   for(k,region)in local.iter().enumerate(){

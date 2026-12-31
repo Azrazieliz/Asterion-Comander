@@ -27,6 +27,16 @@ fn memory(s:&Interaction)->Result<u64,String>{
     let load=embedded::required_memory().max(structural_resident.saturating_add(embedded_semantic::required_memory()).max(structural_resident.saturating_add(embedded_semantic::RESIDENT_BYTES).saturating_add(embedded_boundary::required_memory())));
     Ok(own.saturating_add(load).saturating_add((s.text.len()as u64).saturating_mul(32)).saturating_add(4<<20))
 }
+/// Exact measured admission for the optional executive reconsideration.
+pub(super) fn reconsideration_memory_need(s:&mut Interaction,grant:&Value)->Result<Option<u64>,String>{
+    let available=grant["memoryBytes"].as_u64().unwrap_or(64<<20);
+    let language=super::source_requested_operation::language_for_structure(s,grant)?;
+    let required=if matches!(language.as_str(),"fr"|"de"|"ja"){
+        let own=crate::cognition::engineering::serialized_resident_bytes(s)?.saturating_mul(2);
+        let load=control_language_structure::multilingual_pack::required_memory(&language)?.ok_or("E_SCOPE: original language pack unavailable")?;
+        own.saturating_add(load).saturating_add((s.text.len() as u64).saturating_mul(32)).saturating_add(2<<20)
+    }else{memory(s)?};Ok((required>available).then_some(required))
+}
 pub(super) fn should_begin(s:&Interaction,reviewed_first:bool)->bool{
     s.objective_analysis_authorized&&s.objective_analysis.is_null()&&s.meaning.is_null()&&root_source(&s.source)&&!s.text.trim().is_empty()&&
         (!reviewed_first||!s.objective_catalog.is_null())

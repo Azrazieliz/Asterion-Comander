@@ -288,23 +288,26 @@ impl Synthesizer {
         }
     }
     pub(super) fn dialogue_expression_timing(&self,expression:&super::source_dialogue_expression::ExpressionPlan)->serde_json::Value{
+        self.dialogue_expression_timing_at(expression,&self.extents,self.sample_rate(),self.total_samples())
+    }
+    fn dialogue_expression_timing_at(&self,expression:&super::source_dialogue_expression::ExpressionPlan,extents:&[(u64,u64)],output_rate:u32,output_total:u64)->serde_json::Value{
         let mut phrases=vec![None::<(u64,u64)>;expression.phrases.len()];let mut accents=vec![None::<(u64,u64)>;expression.accents.len()];let mut boundary_silence=vec![0u64;expression.phrases.len()];
         let punctuation=self.plan.tokens.iter().filter(|t|t.punctuation).map(|t|(t.source_start_byte,t.source_end_byte)).collect::<std::collections::BTreeSet<_>>();
         let merge=|extent:&mut Option<(u64,u64)>,sample:(u64,u64)|{*extent=Some((*extent).map_or(sample,|(a,b)|(a.min(sample.0),b.max(sample.1))));};
         for(i,u)in self.plan.units.iter().enumerate(){if u.phone==Phone::Pause{
-            let a=u.source_start_byte;let b=u.source_end_byte;let frames=self.extents[i].1-self.extents[i].0;
+            let a=u.source_start_byte;let b=u.source_end_byte;let frames=extents[i].1-extents[i].0;
             let j=if a==b{expression.phrases.iter().position(|p|p.b==a&&matches!(p.boundary.as_str(),"breath"|"paragraph"))}else if punctuation.contains(&(a,b)){expression.phrase_index(a,b)}else{None};
             if let Some(j)=j{let p=&expression.phrases[j];if a==b||self.plan.original_text.get(b..p.b).is_some_and(|t|t.chars().all(|c|c.is_whitespace()||!c.is_alphanumeric())){boundary_silence[j]=boundary_silence[j].saturating_add(frames);}}
             continue;}
-            if let Some(j)=expression.phrase_index(u.source_start_byte,u.source_end_byte){merge(&mut phrases[j],self.extents[i]);}
-            if let Some(j)=expression.accent_index(u.source_start_byte,u.source_end_byte){merge(&mut accents[j],self.extents[i]);}
+            if let Some(j)=expression.phrase_index(u.source_start_byte,u.source_end_byte){merge(&mut phrases[j],extents[i]);}
+            if let Some(j)=expression.accent_index(u.source_start_byte,u.source_end_byte){merge(&mut accents[j],extents[i]);}
         }
         let mut rows=Vec::new();let mut appraisal=0usize;let mut preference=0usize;
         for(i,(p,extent))in expression.phrases.iter().zip(phrases).enumerate(){if let Some((a,b))=extent{
             appraisal+=usize::from(p.appraisal_applied);preference+=usize::from(p.owner_speech_preference_applied);rows.push(serde_json::json!({"actualSourceStartByte":p.a,"actualSourceEndByte":p.b,"actualPlannedFirstPcmFrame":a,"actualPlannedEndExclusivePcmFrame":b,"conditionalSemanticPhraseContour":p.contour,"actualSourceCognitiveAppraisalApplied":p.appraisal_applied,"actualSourceDiscourseRegisterApplied":p.discourse_register_applied,"actualSourceDiscourseRegister":p.register,"actualSourceSpeechPreferenceApplied":p.owner_speech_preference_applied,"actualPlannedBoundarySilenceFrames":boundary_silence[i],"actualSemanticBoundarySilenceTargetMs":p.pause,"actualPlannedRelativeDurationScale":p.duration,"actualPlannedRelativeGainScale":p.gain_scale,"actualPlannedRelativePitchExcursionScale":p.pitch_range}));
         }}
         let mut focus=Vec::new();for(p,extent)in expression.accents.iter().zip(accents){if let Some((a,b))=extent{focus.push(serde_json::json!({"actualSourceStartByte":p.a,"actualSourceEndByte":p.b,"actualPlannedFirstPcmFrame":a,"actualPlannedEndExclusivePcmFrame":b}));}}
-        serde_json::json!({"schema":"asterion.control.native-expression-phrase-clock/1","actualExpressionReceiptSha256":expression.receipt_sha,"actualSpeakableTextSha256":super::scorer::sha256(self.plan.original_text.as_bytes()),"actualOutputSampleRateHz":self.sample_rate(),"actualOutputTotalPcmFrames":self.total_samples(),"actualAppliedSemanticPhraseCount":rows.len(),"actualAppliedMeaningFocusCount":focus.len(),"actualSourceCognitiveAppraisalPhraseCount":appraisal,"actualSourceSpeechPreferenceAdjustedPhraseCount":preference,"actualPlannedPhrasePcmExtents":rows,"actualPlannedMeaningFocusPcmExtents":focus,"actualExpressionTrajectoryUsesSynthesizedSampleClock":true,"actualPlaybackOrSpeechComprehensionEstablished":false})
+        serde_json::json!({"schema":"asterion.control.native-expression-phrase-clock/1","actualExpressionReceiptSha256":expression.receipt_sha,"actualSpeakableTextSha256":super::scorer::sha256(self.plan.original_text.as_bytes()),"actualOutputSampleRateHz":output_rate,"actualOutputTotalPcmFrames":output_total,"actualAppliedSemanticPhraseCount":rows.len(),"actualAppliedMeaningFocusCount":focus.len(),"actualSourceCognitiveAppraisalPhraseCount":appraisal,"actualSourceSpeechPreferenceAdjustedPhraseCount":preference,"actualPlannedPhrasePcmExtents":rows,"actualPlannedMeaningFocusPcmExtents":focus,"actualExpressionTrajectoryUsesSynthesizedSampleClock":true,"actualPlaybackOrSpeechComprehensionEstablished":false})
     }
     pub(super) fn apply_source_articulation(&mut self,model:&super::source_articulatory::Articulation,memory:u64)->Result<serde_json::Value,String>{
         if self.position!=0||self.sample_rate()!=16000{return Err("E_SOURCE_ARTICULATION: original 16kHz spectral coordinates and initial speech clock required".into());}
@@ -441,6 +444,113 @@ impl Synthesizer {
         let neutral=((radiation*1.48+direct_noise)*self.options.amplitude*envelope).tanh();
         if let Some(stream)=&mut self.source_articulation{stream.sample(index,t,offset,source_voiced,noise,neutral,envelope*self.options.amplitude)}else{neutral}
     }
+}
+
+/// A finite *generated* utterance has known continuous silence outside
+/// its planned clock. This is different from resampling microphone evidence:
+/// here no unobserved source frames or voice samples are invented. Render
+/// learned spectral coordinates at their actual 16 kHz rate, then present
+/// the same generated duration on an arbitrary admitted output sample clock.
+struct GeneratedRateConversion{
+ output_rate:u32,source_rate:u32,output_total:u64,output_position:u64,
+ history:std::collections::VecDeque<i16>,history_start:u64,
+ phases:std::collections::BTreeMap<u32,Vec<f64>>,phase_order:std::collections::VecDeque<u32>,
+ phase_cache_bytes:u64,phase_cache_budget:u64
+}
+impl GeneratedRateConversion{
+ const RADIUS:i64=48;
+ fn new(source_rate:u32,output_rate:u32,source_total:u64,memory:u64)->Result<Self,String>{
+  if !(8000..=48_000).contains(&output_rate)||source_rate==0{return Err("E_AUDIO_FORMAT: generated voice output sample clock".into());}
+  let output_total=Self::map_clock(source_total,source_rate,output_rate)?;
+  Ok(Self{output_rate,source_rate,output_total,output_position:0,history:std::collections::VecDeque::with_capacity(2*Self::RADIUS as usize+260),history_start:0,phases:Default::default(),phase_order:Default::default(),phase_cache_bytes:0,phase_cache_budget:memory/32})
+ }
+ fn map_clock(at:u64,source:u32,output:u32)->Result<u64,String>{
+  u64::try_from((at as u128*output as u128).div_ceil(source as u128)).map_err(|_|"E_AUDIO_CLOCK: generated output clock overflow".into())
+ }
+ fn coefficients(&self,phase:u32)->Vec<f64>{
+  let fraction=phase as f64/self.output_rate as f64;let radius=Self::RADIUS as f64;
+  let cutoff=0.45*(self.output_rate as f64/self.source_rate as f64).min(1.0);
+  let mut weights=(-Self::RADIUS..=Self::RADIUS).map(|tap|{
+   let distance=tap as f64-fraction;if distance.abs()>radius{return 0.;}
+   let window=0.42+0.5*(PI*distance/radius).cos()+0.08*(2.*PI*distance/radius).cos();
+   let angle=2.*PI*cutoff*distance;2.*cutoff*(if angle.abs()<1e-14{1.}else{angle.sin()/angle})*window
+  }).collect::<Vec<_>>();
+  let sum=weights.iter().sum::<f64>();for w in &mut weights{*w/=sum;}weights
+ }
+ fn convolve(&self,center:i64,source_total:u64,weights:&[f64])->Result<i16,String>{
+  let mut output=0.;for(i,w)in weights.iter().enumerate(){let at=center+i as i64-Self::RADIUS;
+   if at<0||at as u64>=source_total{continue;}let at=at as u64;
+   let index=at.checked_sub(self.history_start).ok_or("E_AUDIO_CLOCK: generated source history retired too early")? as usize;
+   let sample=*self.history.get(index).ok_or("E_AUDIO_CLOCK: generated source window incomplete")?;
+   output+=*w*(sample as f64/32768.);
+  }if !output.is_finite(){return Err("E_AUDIO: nonfinite generated output conversion".into());}
+  Ok((output*32768.).round().clamp(i16::MIN as f64,i16::MAX as f64)as i16)
+ }
+ fn sample(&mut self,inner:&mut Synthesizer,stop:&AtomicBool)->Result<i16,String>{
+  if stop.load(Ordering::Acquire){return Err("E_CANCELLED: generated voice output conversion".into());}
+  let position=self.output_position as u128*self.source_rate as u128;let center=(position/self.output_rate as u128)as i64;let phase=(position%self.output_rate as u128)as u32;
+  let total=inner.total_samples();let wanted=((center+Self::RADIUS+1)as u64).min(total);
+  let left=(center-Self::RADIUS).max(0)as u64;
+  while self.history_start<left&&!self.history.is_empty(){self.history.pop_front();self.history_start+=1;}
+  while inner.generated_samples()<wanted{
+   let source_position=inner.generated_samples();let remaining=(total-source_position)as usize;
+   let count=remaining.min(((wanted-source_position)as usize).max(256)).min(inner.sample_rate()as usize/5);
+   let chunk=inner.next_chunk(count,stop)?;
+   if chunk.first_sample!=source_position||chunk.samples.is_empty(){return Err("E_AUDIO_CLOCK: native generated source conversion continuity".into());}
+   if self.history.is_empty(){self.history_start=source_position;}
+   if self.history_start.saturating_add(self.history.len()as u64)!=source_position{return Err("E_AUDIO_CLOCK: native generated source history discontinuity".into());}
+   self.history.extend(chunk.samples);
+  }
+  let sample=if let Some(row)=self.phases.get(&phase){self.convolve(center,total,row)?}else{
+   let row=self.coefficients(phase);let value=self.convolve(center,total,&row)?;
+   let extent=(row.capacity()as u64).saturating_mul(8).saturating_add(128);
+   if extent<=self.phase_cache_budget{
+    while self.phase_cache_bytes.saturating_add(extent)>self.phase_cache_budget{let Some(old)=self.phase_order.pop_front()else{break;};if let Some(row)=self.phases.remove(&old){self.phase_cache_bytes=self.phase_cache_bytes.saturating_sub((row.capacity()as u64).saturating_mul(8).saturating_add(128));}}
+    self.phase_cache_bytes=self.phase_cache_bytes.saturating_add(extent);self.phases.insert(phase,row);self.phase_order.push_back(phase);
+   }
+   value
+  };
+  self.output_position+=1;Ok(sample)
+ }
+ fn retire(&mut self){self.history.clear();self.phases.clear();self.phase_order.clear();self.phase_cache_bytes=0;}
+}
+/// Session-facing rendering keeps the same phoneme, cancellation and WAV
+/// clock contract at the requested device rate. Identity-rate rendering
+/// delegates bit-for-bit to the incumbent synthesizer.
+pub(super) struct SessionSynthesis{inner:Synthesizer,conversion:Option<GeneratedRateConversion>,output_extents:Vec<(u64,u64)>}
+impl SessionSynthesis{
+ pub(super) fn new(inner:Synthesizer,output_rate:u32,memory:u64)->Result<Self,String>{
+  let source_rate=inner.sample_rate();
+  if source_rate==output_rate{return Ok(Self{inner,conversion:None,output_extents:Vec::new()});}
+  let needed=(inner.extents.len()as u64).saturating_mul(16).saturating_add(8192);if needed>memory/2{return Err("E_RESOURCE: native voice output physical clock extent".into());}
+  let extents=inner.extents.iter().map(|&(a,b)|Ok((GeneratedRateConversion::map_clock(a,source_rate,output_rate)?,GeneratedRateConversion::map_clock(b,source_rate,output_rate)?))).collect::<Result<Vec<_>,String>>()?;
+  let conversion=GeneratedRateConversion::new(source_rate,output_rate,inner.total_samples(),memory)?;
+  Ok(Self{inner,conversion:Some(conversion),output_extents:extents})
+ }
+ pub(super) fn sample_rate(&self)->u32{self.conversion.as_ref().map_or_else(||self.inner.sample_rate(),|c|c.output_rate)}
+ pub(super) fn total_samples(&self)->u64{self.conversion.as_ref().map_or_else(||self.inner.total_samples(),|c|c.output_total)}
+ pub(super) fn plan(&self)->&PronunciationPlan{self.inner.plan()}
+ pub(super) fn acoustic_mechanism_revision(&self)->&'static str{self.inner.acoustic_mechanism_revision()}
+ pub(super) fn dialogue_expression_timing(&self,expression:&super::source_dialogue_expression::ExpressionPlan)->serde_json::Value{
+  if self.conversion.is_none(){self.inner.dialogue_expression_timing(expression)}else{self.inner.dialogue_expression_timing_at(expression,&self.output_extents,self.sample_rate(),self.total_samples())}
+ }
+ pub(super) fn conversion_receipt(&self)->serde_json::Value{
+  self.conversion.as_ref().map_or(serde_json::Value::Null,|c|serde_json::json!({"actualOriginalSynthesisSampleRateHz":c.source_rate,"actualRequestedOutputSampleRateHz":c.output_rate,"actualOriginalGeneratedPcmFrames":self.inner.total_samples(),"actualOutputPcmFrames":c.output_total,"actualRationalOriginalClockMapping":true,"actualGeneratedOnlyBandlimitedConversion":true,"actualOriginalAudioReplayOrNewCaptureAuthorized":false}))
+ }
+ pub(super) fn next_chunk(&mut self,maximum_samples:usize,stop:&AtomicBool)->Result<AudioChunk,String>{
+  if self.conversion.is_none(){return self.inner.next_chunk(maximum_samples,stop);}
+  let c=self.conversion.as_mut().unwrap();
+  if self.inner.cancelled()||stop.load(Ordering::Acquire){self.inner.cancel();c.retire();return Err("E_CANCELLED: generated voice output retired".into());}
+  if maximum_samples==0||maximum_samples>c.output_rate as usize/5{return Err("E_LIMIT: synthesis chunk must contain 1..200ms of samples".into());}
+  let first=c.output_position;let length=maximum_samples.min(c.output_total.saturating_sub(first)as usize);let mut samples=Vec::with_capacity(length);
+  for _ in 0..length{match c.sample(&mut self.inner,stop){Ok(sample)=>samples.push(sample),Err(e)=>{self.inner.cancel();c.retire();return Err(e);}}}
+  if stop.load(Ordering::Acquire){self.inner.cancel();c.retire();return Err("E_CANCELLED: generated voice output retired before publication".into());}
+  let end=c.output_position;let mut phones=Vec::new();if end>first{let begin=self.output_extents.partition_point(|&(_,b)|b<=first);
+   for (i,&(a,b))in self.output_extents.iter().enumerate().skip(begin).take_while(|(_,r)|r.0<end){let unit=&self.inner.plan.units[i];phones.push(PhonemeTiming{phone:unit.phone,first_sample:a,end_sample:b,source_start_byte:unit.source_start_byte,source_end_byte:unit.source_end_byte});}
+  }
+  let done=end==c.output_total;if done{c.retire();}
+  Ok(AudioChunk{sample_rate:c.output_rate,first_sample:first,samples,finished:done,phonemes:phones})
+ }
 }
 
 #[derive(Clone,Copy)]

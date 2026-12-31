@@ -56,12 +56,16 @@ impl Example{
 /// must keep the same owner/assistant role; removing the role itself would
 /// falsely attribute role discrimination to contextual understanding.
 pub(crate) fn ablated_prefix(&self)->&str{
+ if self.context_kind.contains("|mixed-original-turn-span/1|matched-current-role-baseline/1"){
+  let Some((_,tail))=self.record.rsplit_once("#mixed-turn-span:")else{return "";};let Some((_,offset))=tail.rsplit_once(':')else{return "";};let Ok(offset)=offset.parse::<usize>()else{return "";};
+  let Some(part)=self.prefix.get(offset..)else{return "";};if ["\n[assistant]\n","\n[owner-language]\n"].iter().any(|marker|part.starts_with(*marker)){return part;}return "";
+ }
  if !self.context_kind.ends_with("|matched-current-role-baseline/1"){return "";}
  for marker in ["\n[assistant]\n","\n[owner-language]\n"]{if self.prefix.ends_with(marker){return &self.prefix[self.prefix.len()-marker.len()..];}}
  ""
 }
 pub(crate) fn has_original_context(&self)->bool{
- if self.context_kind.ends_with("|matched-current-role-baseline/1"){
+ if self.context_kind.ends_with("|matched-current-role-baseline/1")||self.context_kind.contains("|mixed-original-turn-span/1|matched-current-role-baseline/1"){
   let role=self.ablated_prefix();
   return !role.is_empty()&&self.prefix.strip_suffix(role).is_some_and(|s|!s.trim().is_empty());
  }

@@ -29,21 +29,24 @@ fn apply_role_scope(model:&StructureModel,text:&str,width:usize,maximum_graphs:u
 // untrusted serialized restart still starts a fresh transient scope.
 #[derive(PartialEq,Eq)]struct SyntaxKey{revision:String,model_instance:usize,source_digest:String,width:usize,maximum_graphs:usize,memory:u64,greedy:bool,budget_independent:bool}
 struct SyntaxEntry{key:SyntaxKey,value:Value,minimum:u64,bytes:u64}
-#[derive(Default)]struct RequestCache{depth:usize,bytes:u64,entries:VecDeque<SyntaxEntry>,host_scope:Option<String>}
+#[derive(Default)]struct RequestCache{depth:usize,bytes:u64,entries:VecDeque<SyntaxEntry>,ranked:Option<RankedEntry>,host_scope:Option<String>}
 thread_local!{static REQUEST_CACHE:RefCell<RequestCache>=RefCell::new(RequestCache::default());}
 /// Only an exact host-native cursor with an admitted continuation lease
 /// may keep the thread-local syntax results on outermost exit. All public
 /// and unrelated conversational scopes clear them as before.
 pub struct RequestScope{_marker:PhantomData<Rc<()>>,host:bool,retain:bool}
-pub fn request_scope()->RequestScope{REQUEST_CACHE.with(|c|{let mut c=c.borrow_mut();if c.depth==0{c.entries.clear();c.bytes=0;c.host_scope=None;}c.depth+=1;});RequestScope{_marker:PhantomData,host:false,retain:false}}
+pub fn request_scope()->RequestScope{REQUEST_CACHE.with(|c|{let mut c=c.borrow_mut();if c.depth==0{c.entries.clear();c.ranked=None;c.bytes=0;c.host_scope=None;}c.depth+=1;});RequestScope{_marker:PhantomData,host:false,retain:false}}
 pub fn exact_host_request_scope(identity:&str,continuation:bool)->RequestScope{
- let host=REQUEST_CACHE.with(|c|{let mut c=c.borrow_mut();let outer=c.depth==0;if outer{if !continuation||c.host_scope.as_deref()!=Some(identity){c.entries.clear();c.bytes=0;}c.host_scope=Some(identity.into());}c.depth+=1;outer});
+ let host=REQUEST_CACHE.with(|c|{let mut c=c.borrow_mut();let outer=c.depth==0;if outer{if !continuation||c.host_scope.as_deref()!=Some(identity){c.entries.clear();c.ranked=None;c.bytes=0;}c.host_scope=Some(identity.into());}c.depth+=1;outer});
  RequestScope{_marker:PhantomData,host,retain:false}
 }
-pub fn clear_host_continuation_cache(){REQUEST_CACHE.with(|c|{let mut c=c.borrow_mut();if c.depth==0&&c.host_scope.is_some(){c.entries.clear();c.bytes=0;c.host_scope=None;}});}
+pub fn clear_host_continuation_cache(){REQUEST_CACHE.with(|c|{let mut c=c.borrow_mut();if c.depth==0&&c.host_scope.is_some(){c.entries.clear();c.ranked=None;c.bytes=0;c.host_scope=None;}});}
 impl RequestScope{pub fn retain_exact_host_continuation(&mut self){if self.host{self.retain=true;}}}
-impl Drop for RequestScope{fn drop(&mut self){REQUEST_CACHE.with(|c|{let mut c=c.borrow_mut();c.depth=c.depth.saturating_sub(1);if c.depth==0&&!(self.host&&self.retain){c.entries.clear();c.bytes=0;c.host_scope=None;}});}}
-fn cache_trim(c:&mut RequestCache,budget:u64){while c.bytes>budget{if let Some(row)=c.entries.pop_front(){c.bytes=c.bytes.saturating_sub(row.bytes);}else{break;}}}
+impl Drop for RequestScope{fn drop(&mut self){REQUEST_CACHE.with(|c|{let mut c=c.borrow_mut();c.depth=c.depth.saturating_sub(1);if c.depth==0&&!(self.host&&self.retain){c.entries.clear();c.ranked=None;c.bytes=0;c.host_scope=None;}});}}
+fn cache_trim(c:&mut RequestCache,budget:u64){
+ if c.ranked.as_ref().is_some_and(|r|r.extent>budget){c.ranked=None;}
+ while c.bytes.saturating_add(c.ranked.as_ref().map_or(0,|r|r.extent))>budget{if let Some(row)=c.entries.pop_front(){c.bytes=c.bytes.saturating_sub(row.bytes);}else{c.ranked=None;break;}}
+}
 fn cache_budget(memory:u64)->u64{memory/32}
 fn cache_key(model:&StructureModel,text:&str,width:usize,maximum_graphs:usize,memory:u64,greedy:bool)->SyntaxKey{SyntaxKey{revision:model.revision.clone(),model_instance:model as *const StructureModel as usize,source_digest:hash(text.as_bytes()),width,maximum_graphs,memory,greedy,budget_independent:model.training.get("sourceSegmentation").is_none()}}
 // Unsegmented native tokenization, fixed beam width and exact integer score
@@ -167,22 +170,54 @@ impl StructureSearchMetrics{fn add(&mut self,other:Self){self.lookups=self.looku
 /// transition ordering or diversity criterion. Retain the original tag order
 /// at the join and charge each concurrent working beam and feature memo.
 fn search_assignments(model:&StructureModel,tokens:&[Token],tagged:&[Tagged],width:usize,entries:usize,score_budget:u64,c:&AtomicBool)->Result<(Vec<RankedStructure>,StructureSearchMetrics)>{let mut index=PackedFeatureIndex::new(entries,score_budget);let mut candidates=Vec::new();for row in tagged{cancelled(c)?;for tree in parse_for(model,tokens,&row.tags,width,&mut index,c)?{let joint=row.score+tree.score;candidates.push((joint,row.score,tree.score,row.tags.clone(),tree));}}Ok((candidates,StructureSearchMetrics{lookups:index.lookups,reused:index.reused,score_lookups:index.score_lookups,score_reused:index.score_reused,score_bytes:index.score_bytes}))}
+// The expensive native tag and dependency search does not depend on the
+// number of final returned graphs. Diversity selection does, so re-slicing
+// previously emitted JSON would be incorrect. Memoize the immutable ranked
+// search inventory and select again under the actual current request.
+struct RankedInventory{
+ candidates:Vec<RankedStructure>,lattice:Vec<Value>,tagged_count:usize,complete_count:usize,workers:usize,extra:u64,metrics:StructureSearchMetrics
+}
+struct RankedEntry{key:SyntaxKey,value:Rc<RankedInventory>,extent:u64}
+fn ranked_extent(v:&RankedInventory)->Result<u64>{
+ let mut bytes=2048u64.saturating_add((serde_json::to_vec(&v.lattice).map_err(|e|e.to_string())?.len()as u64).saturating_mul(8));
+ for row in &v.candidates{let p=&row.4;let s=&p.state;let words=row.3.capacity().saturating_add(p.margins.capacity()).saturating_add(s.stack.capacity()).saturating_add(s.buffer.capacity()).saturating_add(s.heads.capacity()).saturating_add(s.relations.capacity()).saturating_add(s.left.capacity()).saturating_add(s.right.capacity());bytes=bytes.saturating_add((words as u64).saturating_mul(16)).saturating_add(384);}
+ Ok(bytes)
+}
+fn ranked_lookup(key:&SyntaxKey,memory:u64,minimum:u64,c:&AtomicBool)->Result<Option<Rc<RankedInventory>>>{
+ cancelled(c)?;if !key.budget_independent{return Ok(None);}
+ let budget=cache_budget(memory).min(memory.saturating_sub(minimum));
+ Ok(REQUEST_CACHE.with(|cache|{let mut cache=cache.borrow_mut();if cache.depth==0{return None;}cache_trim(&mut cache,budget);let row=cache.ranked.as_ref()?;if same_computation(&row.key,key){Some(row.value.clone())}else{None}}))
+}
+fn ranked_retain(key:SyntaxKey,value:Rc<RankedInventory>,memory:u64,minimum:u64,c:&AtomicBool)->Result<()>{
+ cancelled(c)?;if !key.budget_independent{return Ok(());}
+ let extent=ranked_extent(&value)?;let budget=cache_budget(memory).min(memory.saturating_sub(minimum));
+ if extent<=budget{REQUEST_CACHE.with(|cache|{let mut cache=cache.borrow_mut();if cache.depth==0{return;}cache.ranked=None;cache_trim(&mut cache,budget.saturating_sub(extent));cache.ranked=Some(RankedEntry{key,value,extent});});}Ok(())
+}
 fn syntax_uncached(model:&StructureModel,text:&str,width:usize,maximum_graphs:usize,memory:u64,frontier:Option<&LexicalTagFrontier>,c:&AtomicBool)->Result<(Value,u64)>{
  let (tokens,boundary_alternatives,boundary_evidence)=source_tokenization(text,model,memory,c)?;if tokens.is_empty()||width==0||maximum_graphs==0{return Err("E_STRUCTURE: original tokens and positive search grant required".into());}
  let per_state=(tokens.len()as u64).saturating_mul(192).saturating_add(4096);
  let frontier_extent=frontier.map_or(0u64,|f|f.values().map(|v|v.len()as u64).sum());let minimum=per_state.saturating_mul(width as u64).saturating_mul((width as u64).saturating_add(frontier_extent)).saturating_add((tokens.len()as u64).saturating_mul(width as u64).saturating_mul(maximum_graphs as u64).saturating_mul(1024)).saturating_add(1<<20);
  if minimum>memory{return Err(format!("E_RESOURCE: joint syntax hypothesis workspace requires {minimum} bytes"));}
- reserve_syntax_workspace(memory,minimum);let (tagged,lattice)=tag_lattice(model,&tokens,width,frontier,c)?;
+ reserve_syntax_workspace(memory,minimum);
+ let rank_key=cache_key(model,text,width,0,memory,false);
+ let existing=if frontier.is_none(){ranked_lookup(&rank_key,memory,minimum,c)?}else{None};
+ let reused_ranked=existing.is_some();
+ let inventory=if let Some(inventory)=existing{inventory}else{
+ let (tagged,lattice)=tag_lattice(model,&tokens,width,frontier,c)?;
  let spare=memory.saturating_sub(minimum);let cpu=std::thread::available_parallelism().map(|n|n.get()).unwrap_or(1);let concurrent_beam=per_state.saturating_mul((width as u64).saturating_mul(4).saturating_add(4));let workers=if tokens.len()<4{1}else{cpu.min(tagged.len().max(1)).min((1+spare/concurrent_beam.max(1))as usize).max(1)};let extra=concurrent_beam.saturating_mul(workers.saturating_sub(1)as u64);let remaining=spare.saturating_sub(extra);let max_index_entries=(remaining/256).min(32768) as usize;let index_extent=(max_index_entries as u64).saturating_mul(128);let score_budget=remaining.saturating_sub(index_extent).min(4<<20);
  reserve_syntax_workspace(memory,minimum.saturating_add(extra).saturating_add(index_extent).saturating_add(score_budget));
  let mut candidates=Vec::<RankedStructure>::new();let mut metrics=StructureSearchMetrics::default();let actual_workers;if workers==1{let (rows,stats)=search_assignments(model,&tokens,&tagged,width,max_index_entries,score_budget,c)?;candidates=rows;metrics=stats;actual_workers=1;}else{let each=tagged.len().div_ceil(workers);actual_workers=tagged.chunks(each).count();let results=std::thread::scope(|scope|{let input=&tokens;let mut tasks=Vec::new();for part in tagged.chunks(each){tasks.push(scope.spawn(move||search_assignments(model,input,part,width,max_index_entries/workers,score_budget/workers as u64,c)));}tasks.into_iter().map(|task|task.join().map_err(|_|"E_INTERNAL: original native joint syntax worker failed".to_owned())?).collect::<Result<Vec<_>>>()})?;for (rows,stats)in results{candidates.extend(rows);metrics.add(stats);}}
  let completed=candidates.len();
  candidates.sort_by(|a,b|b.0.total_cmp(&a.0).then(a.3.cmp(&b.3)).then(a.4.state.heads.cmp(&b.4.state.heads)).then(a.4.state.relations.cmp(&b.4.state.relations)));
- // Preserve competing categorical analyses rather than returning eight
- // nearly identical dependency trees from the same initially wrong tag path.
- // One best joint structure remains first; reserve the other slots across
- // exact POS, morphology and predicate/argument topology alternatives.
- let mut seen=BTreeSet::new();candidates.retain(|(_,_,_,tags,tree)|seen.insert((tags.clone(),tree.state.heads.clone(),tree.state.relations.clone())));let mut selected=vec![];let mut selected_indices=BTreeSet::new();let mut coarse_paths=BTreeSet::new();let mut role_paths=BTreeSet::new();
+
+ let mut seen=BTreeSet::new();candidates.retain(|(_,_,_,tags,tree)|seen.insert((tags.clone(),tree.state.heads.clone(),tree.state.relations.clone())));
+ let value=Rc::new(RankedInventory{candidates,lattice,tagged_count:tagged.len(),complete_count:completed,workers:actual_workers,extra,metrics});
+ if frontier.is_none(){ranked_retain(rank_key,value.clone(),memory,minimum,c)?;}
+ value};
+ let candidates=&inventory.candidates;
+ // Select diversity from the complete same-search inventory afresh,
+ // including differing graph limits; never reuse an old graph prefix.
+ let mut selected=vec![];let mut selected_indices=BTreeSet::new();let mut coarse_paths=BTreeSet::new();let mut role_paths=BTreeSet::new();
  let coarse=|tags:&[usize]|tags.iter().map(|&i|model.tags[i].split('|').next().unwrap_or("")).collect::<Vec<_>>().join("|");
  let roles=|tags:&[usize],tree:&Parse|{let mut evidence=vec![];for i in 1..=tokens.len(){let relation=model.relations[tree.state.relations[i]].split(':').next().unwrap_or("");let tag=&model.tags[tags[i-1]];if tree.state.heads[i]==0||matches!(relation,"nsubj"|"csubj"|"obj"|"iobj"|"obl"|"conj"|"ccomp"|"xcomp"|"advcl"|"aux"|"cop"|"mark")||tag.contains("Polarity=Neg")||tag.contains("Mood="){evidence.push(json!([i,tree.state.heads[i],relation,tag]));}}json!(evidence).to_string()};
  if let Some(frontier)=frontier{
@@ -218,12 +253,12 @@ fn syntax_uncached(model:&StructureModel,text:&str,width:usize,maximum_graphs:us
  }
  if !boundary_rows.is_empty(){hypotheses.truncate(maximum_graphs.saturating_sub(boundary_rows.len()).max(1));hypotheses.extend(boundary_rows);}
  let baseline=analyze(model,text,memory.saturating_sub(boundary_extent),c)?;
- Ok((json!({"schema":"asterion.control.joint-structure-hypotheses/1","modelRevision":model.revision,"originalSha256":hash(text.as_bytes()),"originalGreedyStructure":baseline,"tagLattice":lattice,"actualOriginalTokenBoundaryEvidence":boundary_evidence,"actualUnsearchedCompetingBoundaryCount":boundary_deferred,"retainedTagAssignments":tagged.len(),"distinctCoarsePosAssignmentsRetained":coarse_paths.len(),"distinctRoleTopologiesRetained":role_paths.len(),"structuralDiversitySelection":true,"completeNativeStructuresScored":completed,"actualIndependentNativeTagSearchWorkerCount":actual_workers,"actualAllAdmittedNativeTagAssignmentsSearched":true,"actualConcurrentNativeBeamMemoryCharge":extra,"exactPackedFeatureIndexLookups":metrics.lookups,"exactPackedFeatureIndexReused":metrics.reused,"exactTransitionScoreLookups":metrics.score_lookups,"exactTransitionScoresReused":metrics.score_reused,"exactTransitionScoreMemoEstimatedBytes":metrics.score_bytes,"hypotheses":hypotheses,"exactWholeSearch":false,"candidateActivated":false,"externalModel":false,"meaningEstablished":false,"externalEffectsAuthorized":false,"generalLanguageQualified":false}),minimum.saturating_add(boundary_extent)))
+ Ok((json!({"schema":"asterion.control.joint-structure-hypotheses/1","modelRevision":model.revision,"originalSha256":hash(text.as_bytes()),"originalGreedyStructure":baseline,"tagLattice":inventory.lattice,"actualOriginalTokenBoundaryEvidence":boundary_evidence,"actualUnsearchedCompetingBoundaryCount":boundary_deferred,"retainedTagAssignments":inventory.tagged_count,"distinctCoarsePosAssignmentsRetained":coarse_paths.len(),"distinctRoleTopologiesRetained":role_paths.len(),"structuralDiversitySelection":true,"completeNativeStructuresScored":inventory.complete_count,"actualIndependentNativeTagSearchWorkerCount":if reused_ranked{0}else{inventory.workers},"actualOriginalRankedSearchWorkerCount":inventory.workers,"actualExactNativeRankedSearchReused":reused_ranked,"actualAllAdmittedNativeTagAssignmentsSearched":true,"actualConcurrentNativeBeamMemoryCharge":if reused_ranked{0}else{inventory.extra},"exactPackedFeatureIndexLookups":if reused_ranked{0}else{inventory.metrics.lookups},"exactPackedFeatureIndexReused":if reused_ranked{0}else{inventory.metrics.reused},"exactTransitionScoreLookups":if reused_ranked{0}else{inventory.metrics.score_lookups},"exactTransitionScoresReused":if reused_ranked{0}else{inventory.metrics.score_reused},"exactTransitionScoreMemoEstimatedBytes":if reused_ranked{0}else{inventory.metrics.score_bytes},"hypotheses":hypotheses,"exactWholeSearch":false,"candidateActivated":false,"externalModel":false,"meaningEstablished":false,"externalEffectsAuthorized":false,"generalLanguageQualified":false}),minimum.saturating_add(boundary_extent)))
 }
 fn cached_structure<F>(key:SyntaxKey,memory:u64,c:&AtomicBool,compute:F)->Result<(Value,u64)> where F:FnOnce()->Result<(Value,u64)>{
- if c.load(std::sync::atomic::Ordering::Acquire){REQUEST_CACHE.with(|cache|{let mut cache=cache.borrow_mut();cache.entries.clear();cache.bytes=0;});cancelled(c)?;}let budget=cache_budget(memory);
+ if c.load(std::sync::atomic::Ordering::Acquire){REQUEST_CACHE.with(|cache|{let mut cache=cache.borrow_mut();cache.entries.clear();cache.ranked=None;cache.bytes=0;});cancelled(c)?;}let budget=cache_budget(memory);
  let cached=REQUEST_CACHE.with(|cache|{let mut cache=cache.borrow_mut();if cache.depth==0{return None;}cache_trim(&mut cache,budget);let at=cache.entries.iter().position(|r|same_computation(&r.key,&key)&&r.minimum.saturating_add(r.bytes)<=memory&&r.bytes<=budget)?;let r=cache.entries.remove(at)?;let minimum=r.minimum;let allowed=budget.min(memory.saturating_sub(minimum));cache.entries.push_back(r);cache_trim(&mut cache,allowed);let last=cache.entries.back()?;if !same_computation(&last.key,&key){return None;}let mut value=last.value.clone();if last.key.memory!=key.memory&&!key.greedy&&value.is_object(){value["actualExactNativeSyntaxReusedAcrossMemoryGrant"]=json!(true);value["actualOriginalSyntaxComputationMemoryGrant"]=json!(last.key.memory);value["actualCurrentSyntaxMemoryGrant"]=json!(memory);}Some((value,last.minimum))});if let Some(result)=cached{cancelled(c)?;return Ok(result);}
- let computed=compute();if c.load(std::sync::atomic::Ordering::Acquire){REQUEST_CACHE.with(|cache|{let mut cache=cache.borrow_mut();cache.entries.clear();cache.bytes=0;});cancelled(c)?;}let (value,minimum)=computed?;
+ let computed=compute();if c.load(std::sync::atomic::Ordering::Acquire){REQUEST_CACHE.with(|cache|{let mut cache=cache.borrow_mut();cache.entries.clear();cache.ranked=None;cache.bytes=0;});cancelled(c)?;}let (value,minimum)=computed?;
  // A conservative decoded-value allocation estimate avoids pinning large
  // graph receipts. No error/cancellation or partially scored graph is cached.
  if REQUEST_CACHE.with(|cache|cache.borrow().depth>0){let bytes=serde_json::to_vec(&value).map_err(|e|e.to_string())?.len()as u64*8+1024;if bytes<=budget&&minimum.saturating_add(bytes)<=memory{REQUEST_CACHE.with(|cache|{let mut cache=cache.borrow_mut();cache_trim(&mut cache,budget.min(memory.saturating_sub(minimum)).saturating_sub(bytes));cache.bytes+=bytes;cache.entries.push_back(SyntaxEntry{key,value:value.clone(),minimum,bytes});cache_trim(&mut cache,budget.min(memory.saturating_sub(minimum)));});}}
