@@ -11,7 +11,7 @@ use super::transformer_source_prior::{self,Prior,Metadata as PriorMetadata};
 pub struct Architecture{pub width:usize,pub layers:usize,pub heads:usize,pub feed_forward:usize,pub context:usize,pub vocabulary:usize,#[serde(default,skip_serializing_if="false_gate")]pub adaptive_source_prior:bool}
 fn false_gate(v:&bool)->bool{!*v}
 #[derive(Clone,Serialize,Deserialize)]
-pub struct Study{pub architecture:Architecture,pub seed:u64,pub epochs:u64,pub learning_rate:f32,pub batch_target_tokens:usize,#[serde(default,skip_serializing_if="zero_alignment")]pub context_alignment_weight:f32}
+pub struct Study{pub architecture:Architecture,pub seed:u64,pub epochs:u64,pub learning_rate:f32,pub batch_target_tokens:usize,#[serde(default,skip_serializing_if="zero_alignment")]pub context_alignment_weight:f32,#[serde(default,skip_serializing_if="false_gate")]pub exact_retained_context_training:bool}
 fn zero_alignment(v:&f32)->bool{*v==0.}
 fn correspondence_context(r:&Example)->&str{r.prefix.strip_suffix(r.ablated_prefix()).unwrap_or(&r.prefix)}
 #[derive(Clone,Serialize,Deserialize)]
@@ -28,9 +28,9 @@ impl Architecture{
  fn stride(&self)->Option<usize>{let d=self.width;d.checked_mul(d)?.checked_mul(4)?.checked_add(d.checked_mul(self.feed_forward)?.checked_mul(2)?)}
  fn count(&self,v:usize)->Result<usize>{if self.width<8||self.heads==0||self.width%self.heads!=0||self.width/self.heads<2||self.layers==0||self.feed_forward<self.width||self.context<2||v<BASE||v>self.vocabulary{return Err("E_INPUT: native transformer architecture".into());}
   v.checked_mul(self.width).and_then(|n|n.checked_add(self.layers.checked_mul(self.stride()?)?)).and_then(|n|n.checked_add(if self.adaptive_source_prior{self.width.checked_add(1)?}else{0})).and_then(|n|n.checked_add(v)).ok_or_else(mem_error)}
- fn work(&self,v:usize,t:usize,targets:usize,training:bool)->u64{let d=self.width as u64;let f=self.feed_forward as u64;let l=self.layers as u64;let t=t as u64;let targets=targets as u64;let factor=if training{16}else{4};l.saturating_mul(t.saturating_mul(d*d*4+d*f*2).saturating_add(t.saturating_mul(t).saturating_mul(d))).saturating_mul(factor).saturating_add(targets.saturating_mul(v as u64).saturating_mul(d).saturating_mul(factor))}
+ fn work(&self,v:usize,t:usize,targets:usize,training:bool)->u64{let d=self.width as u64;let f=self.feed_forward as u64;let l=self.layers as u64;let t=t as u64;let targets=targets as u64;let factor=if training{16}else{4};l.saturating_mul(t.saturating_mul(d*d*4+d*f*2).saturating_add(t.saturating_mul(t.min(self.context as u64)).saturating_mul(d))).saturating_mul(factor).saturating_add(targets.saturating_mul(v as u64).saturating_mul(d).saturating_mul(factor))}
  fn resident(&self,v:usize,t:usize,training:bool)->u64{let n=self.count(v).unwrap_or(usize::MAX)as u64;let d=self.width as u64;let f=self.feed_forward as u64;let t=t as u64;let l=self.layers as u64;
-  let cache=l.saturating_mul(t.saturating_mul(d.saturating_mul(16).saturating_add(f.saturating_mul(4))).saturating_add(t.saturating_mul(t).saturating_mul(self.heads as u64))).saturating_mul(4);
+  let cache=l.saturating_mul(t.saturating_mul(d.saturating_mul(16).saturating_add(f.saturating_mul(4))).saturating_add(t.saturating_mul(t.min(self.context as u64)).saturating_mul(self.heads as u64))).saturating_mul(4);
   n.saturating_mul(if training{16}else{4}).saturating_add(cache).saturating_add((v as u64).saturating_mul(64)).saturating_add(4<<20)}
 }
 fn softmax(x:&mut[f32])->Result<()>{
@@ -136,7 +136,7 @@ impl Model{
    for (i,u)in norm.iter().enumerate(){let mut qq=mat(&self.weights[oq..oq+d*d],u,d);let mut kk=mat(&self.weights[ok..ok+d*d],u,d);rotate(&mut qq,heads,offset+i,false);rotate(&mut kk,heads,offset+i,false);q.push(qq);k.push(kk);v.push(mat(&self.weights[ov..ov+d*d],u,d));}
    let mut probs=Vec::with_capacity(t);let mut mix=Vec::with_capacity(t);let scale=(width as f32).sqrt().recip();
    for i in 0..t{cancelled(c)?;let mut p=Vec::with_capacity(heads);let mut y=vec![0.;d];
-    for h in 0..heads{let s=h*width;let z=s+width;let mut scores=(0..=i).map(|j|numerics::dot(&q[i][s..z],&k[j][s..z])*scale).collect::<Vec<_>>();softmax(&mut scores)?;for(j,&w)in scores.iter().enumerate(){numerics::axpy(&mut y[s..z],&v[j][s..z],w);}p.push(scores);}
+    for h in 0..heads{let s=h*width;let z=s+width;let start=(i+1).saturating_sub(a.context);let mut scores=(start..=i).map(|j|numerics::dot(&q[i][s..z],&k[j][s..z])*scale).collect::<Vec<_>>();softmax(&mut scores)?;for(j,&w)in scores.iter().enumerate(){numerics::axpy(&mut y[s..z],&v[start+j][s..z],w);}p.push(scores);}
     probs.push(p);mix.push(y);
    }
    let mut residual=x;for(i,vector)in residual.iter_mut().enumerate(){sum_into(vector,&mat(&self.weights[oo..oo+d*d],&mix[i],d));}
@@ -167,8 +167,8 @@ impl Model{
     mat_rev(&self.weights[oo..oo+d*d],&tr.mix[i],&dx[i],&mut grad[oo..oo+d*d],&mut dmix[i]);
    }
    let mut dq=vec![vec![0.;d];t];let mut dk=dq.clone();let mut dv=dq.clone();let scale=(width as f32).sqrt().recip();
-   for i in 0..t{cancelled(c)?;for h in 0..heads{let s=h*width;let z=s+width;let p=&tr.prob[i][h];let mut dg=Vec::with_capacity(i+1);for(j,&weight)in p.iter().enumerate(){dg.push(numerics::dot(&dmix[i][s..z],&tr.v[j][s..z]));numerics::axpy(&mut dv[j][s..z],&dmix[i][s..z],weight);}
-    let dot=numerics::dot(&dg,p);for(j,&weight)in p.iter().enumerate(){let g=weight*(dg[j]-dot)*scale;numerics::axpy(&mut dq[i][s..z],&tr.k[j][s..z],g);numerics::axpy(&mut dk[j][s..z],&tr.q[i][s..z],g);}
+   for i in 0..t{cancelled(c)?;for h in 0..heads{let s=h*width;let z=s+width;let p=&tr.prob[i][h];let start=(i+1).saturating_sub(a.context);let mut dg=Vec::with_capacity(p.len());for(local,&weight)in p.iter().enumerate(){let j=start+local;dg.push(numerics::dot(&dmix[i][s..z],&tr.v[j][s..z]));numerics::axpy(&mut dv[j][s..z],&dmix[i][s..z],weight);}
+    let dot=numerics::dot(&dg,p);for(local,&weight)in p.iter().enumerate(){let j=start+local;let g=weight*(dg[local]-dot)*scale;numerics::axpy(&mut dq[i][s..z],&tr.k[j][s..z],g);numerics::axpy(&mut dk[j][s..z],&tr.q[i][s..z],g);}
    }}
    for i in 0..t{rotate(&mut dq[i],heads,offset+i,true);rotate(&mut dk[i],heads,offset+i,true);let mut dn=vec![0.;d];mat_rev(&self.weights[oq..oq+d*d],&tr.norm[i],&dq[i],&mut grad[oq..oq+d*d],&mut dn);mat_rev(&self.weights[ok..ok+d*d],&tr.norm[i],&dk[i],&mut grad[ok..ok+d*d],&mut dn);mat_rev(&self.weights[ov..ov+d*d],&tr.norm[i],&dv[i],&mut grad[ov..ov+d*d],&mut dn);sum_into(&mut dx[i],&rms_rev(&dn,&tr.norm[i],tr.inv[i]));}
    dy=dx;
@@ -183,8 +183,17 @@ impl Model{
  /// contextual and generation gradients. No held-out rows enter this path.
  fn original_context_alignment(&self,segments:[&[usize];4],grad:&mut[f32],scale:f32,c:&AtomicBool)->Result<f64>{
   let d=self.identity.architecture.width;let mut traces=Vec::with_capacity(4);let mut units=Vec::with_capacity(4);let mut norms=Vec::with_capacity(4);
-  for ids in segments{
-   let trace=self.forward(ids,0,c)?;let mut sum=vec![0.;d];for h in &trace.hidden{sum_into(&mut sum,h);}
+  // The four original segments are independent forward observations of
+  // the same immutable numerical state. Physical CPU parallelism does not
+  // alter their order, target labels, or shared reverse derivative.
+  let workers=std::thread::available_parallelism().map_or(1,usize::from).min(segments.len());
+  let mut original_traces=Vec::with_capacity(segments.len());
+  for group in segments.chunks(workers){let result=std::thread::scope(|scope|{
+   let handles=group.iter().map(|&ids|scope.spawn(move||self.forward(ids,0,c))).collect::<Vec<_>>();
+   handles.into_iter().map(|h|h.join().map_err(|_|"E_NUMERIC: original context observation worker terminated".to_owned())?).collect::<Result<Vec<_>>>()
+  })?;original_traces.extend(result);}
+  for trace in original_traces{
+   let mut sum=vec![0.;d];for h in &trace.hidden{sum_into(&mut sum,h);}
    let norm=numerics::dot(&sum,&sum).sqrt().max(1e-8);let unit=sum.into_iter().map(|x|x/norm).collect::<Vec<_>>();
    traces.push(trace);units.push(unit);norms.push(norm);
   }
@@ -209,12 +218,19 @@ impl Model{
  /// supervision; no generated answer or independent evaluation is fitted.
  fn original_causal_response_correspondence(&self,contexts:[&[usize];2],targets:[&[usize];2],role:&[usize],folds:[Option<usize>;2],grad:&mut[f32],scale:f32,c:&AtomicBool)->Result<f64>{
   let mut losses=[[0f64;2];2];let mut counts=[[0usize;2];2];let mut derivatives=Vec::with_capacity(4);
-  for i in 0..2{for j in 0..2{cancelled(c)?;
+  let cell=|i:usize,j:usize|->Result<(f64,usize,Vec<f32>)>{cancelled(c)?;
    let mut sequence=Vec::with_capacity(contexts[i].len()+role.len()+targets[j].len());sequence.extend_from_slice(contexts[i]);sequence.extend_from_slice(role);let first=sequence.len();sequence.extend_from_slice(targets[j]);
    if first==0||targets[j].is_empty()||sequence.len()-1>self.identity.architecture.context{return Err("E_RESOURCE: native original causal correspondence extent".into());}
    let input=&sequence[..sequence.len()-1];let forward=self.forward(input,0,c)?;let mut derivative=vec![0.;self.weights.len()];let(loss,count,_)=self.backward(input,0,&sequence[1..],first,&forward,&mut derivative,c,folds[j])?;
-   if count!=targets[j].len(){return Err("E_INTEGRITY: original conditional response targets changed".into());}losses[i][j]=loss/count as f64;counts[i][j]=count;derivatives.push(derivative);
-  }}
+   if count!=targets[j].len(){return Err("E_INTEGRITY: original conditional response targets changed".into());}Ok((loss/count as f64,count,derivative))};
+  // Fit admission already budgets four full traces and four parameter-sized
+  // gradients. Execute only as many independent cells as physical CPU
+  // availability permits. Collect in original row-major order so reductions
+  // retain the same reproducible numerical semantics.
+  let workers=std::thread::available_parallelism().map_or(1,usize::from).min(4);let cells=[(0,0),(0,1),(1,0),(1,1)];
+  for group in cells.chunks(workers){let result=std::thread::scope(|scope|{let cell=&cell;let handles=group.iter().map(|&(i,j)|scope.spawn(move||cell(i,j))).collect::<Vec<_>>();handles.into_iter().map(|h|h.join().map_err(|_|"E_NUMERIC: original conditional response worker terminated".to_owned())?).collect::<Result<Vec<_>>>()})?;
+   for (&(i,j),(loss,count,derivative)) in group.iter().zip(result){losses[i][j]=loss;counts[i][j]=count;derivatives.push(derivative);}}
+
   let mut coefficients=[[0f32;2];2];let mut objective=0f64;
   for direction in 0..2{for i in 0..2{let mut p=(0..2).map(|j|-(if direction==0{losses[i][j]}else{losses[j][i]})as f32).collect::<Vec<_>>();softmax(&mut p)?;objective-=f64::from(p[i].max(1e-20).ln())/4.;p[i]-=1.;
    for(j,&g)in p.iter().enumerate(){if direction==0{coefficients[i][j]-=g/4.;}else{coefficients[j][i]-=g/4.;}}
@@ -229,12 +245,22 @@ impl Model{
   for i in 0..self.weights.len(){let g=gradient[i]*clip;self.first[i]=0.9*self.first[i]+0.1*g;self.second[i]=0.999*self.second[i]+0.001*g*g;let step=rate*((f64::from(self.first[i])/correction1)/((f64::from(self.second[i])/correction2).sqrt()+1e-8)+if i<self.bias(){0.01*f64::from(self.weights[i])}else{0.});let w=f64::from(self.weights[i])-step;if !w.is_finite(){return Err("E_NUMERIC: native transformer Adam successor".into());}self.weights[i]=w as f32;}
   self.identity.updates=update;self.identity.trained_targets=self.identity.trained_targets.saturating_add(targets as u64);Ok(())
  }
+ /// Match the streaming network's actual causal receptive field during
+ /// fitting. A finite stack's earlier keys and values depend on more than
+ /// one attention window. Carry the exact original prefix required by
+ /// every supervised target; never supervise the carried text again.
+ fn training_span(&self,pos:usize,total:usize)->(usize,usize){
+  let a=&self.identity.architecture;let stride=(a.context/2).max(1);
+  if self.identity.study.exact_retained_context_training{(pos.saturating_sub(self.receptive_tokens()),total.min(pos.saturating_add(stride)))}else{let start=pos.saturating_sub(stride);(start,total.min(start.saturating_add(a.context).saturating_add(1)))}
+ }
+ fn training_trace_extent(&self)->usize{let a=&self.identity.architecture;if self.identity.study.exact_retained_context_training{self.receptive_tokens().saturating_add((a.context/2).max(1))}else{a.context}}
+ fn training_span_work(&self,n:usize,targets:usize)->u64{let a=&self.identity.architecture;let v=self.identity.pieces.len();a.work(v,n,targets,true).saturating_add((self.weights.len()as u64).saturating_mul(32)).saturating_add(if self.prior.is_some(){(v as u64).saturating_mul(targets as u64).saturating_mul(32)}else{0})}
  /// Continue only original causal targets. Rolling source windows preserve
  /// prior text as context and never supervise it a second time. The exact
  /// optimizer and source cursor settle at each actual batch boundary.
  pub fn fit_quantum(&mut self,rows:&[Example],memory:u64,mut work:u64,c:&AtomicBool)->Result<Value>{
   self.valid(memory,true)?;if self.completed()||digest_rows(rows)!=self.identity.active_fit_digest.as_deref().unwrap_or(&self.identity.fitting_digest){return Err("E_REVISION: exact original transformer study source required".into());}
-  let a=self.identity.architecture.clone();let v=self.identity.pieces.len();if a.resident(v,a.context,true).saturating_add(source_resident_bytes(rows)).saturating_add(self.prior_resident())>memory{return Err(mem_error());}
+  let a=self.identity.architecture.clone();let v=self.identity.pieces.len();if a.resident(v,self.training_trace_extent(),true).saturating_add(source_resident_bytes(rows)).saturating_add(self.prior_resident())>memory{return Err(mem_error());}
   let max=rows.iter().map(|r|r.prefix.len().max(r.text.len())).max().unwrap_or(0);let merges=self.identity.merges.clone();let encoder=indexed_tokenizer::Encoder::new(&merges,max,true);let mut grad=vec![0.;self.weights.len()];let mut batch=0usize;let mut count=0usize;let mut correct=0usize;let mut loss=0f64;let mut alignment_loss=0f64;let mut alignment_pairs=0u64;let mut response_loss=0f64;let mut response_pairs=0u64;let mut batch_aligned=false;
   let alignment_weight=self.identity.study.context_alignment_weight;let mut contexts=BTreeMap::<&str,Vec<usize>>::new();
   if alignment_weight>0.{for (position,row) in rows.iter().enumerate(){if row.has_original_context(){contexts.entry(&row.language).or_default().push(position);}}}
@@ -244,7 +270,10 @@ impl Model{
    let row=&rows[self.identity.cursor.row];let encode_work=encoder.work_extent(row.prefix.len()).saturating_add(encoder.work_extent(row.text.len()));if encode_work>work{break;}work-=encode_work;
    let prefix=encoder.encode(&row.prefix);let anchor=prefix.len()+1;let mut ids=std::iter::once(BOS).chain(prefix).chain(encoder.encode(&row.text)).collect::<Vec<_>>();if row.original_terminal_target(){ids.push(EOS);}
    let pos=self.identity.cursor.next_target.max(anchor);if pos>=ids.len(){self.identity.cursor.row+=1;self.identity.cursor.next_target=0;continue;}
-   let start=pos.saturating_sub((a.context/2).max(1));let end=ids.len().min(start+a.context+1);let n=end-start-1;let targets=end-pos;let charge=a.work(v,n,targets,true).saturating_add((self.weights.len()as u64).saturating_mul(32)).saturating_add(if self.prior.is_some(){(v as u64).saturating_mul(targets as u64).saturating_mul(32)}else{0});if charge>work{break;}work-=charge;
+   let(start,mut end)=self.training_span(pos,ids.len());let mut charge=self.training_span_work(end-start-1,end-pos);
+   // A reduced renewable grant can advance a smaller target block, but
+   // cannot silently drop the original context required by that block.
+   if self.identity.study.exact_retained_context_training&&charge>work{let mut low=pos.saturating_add(1);let mut high=end;while low<high{let mid=low+(high-low+1)/2;if self.training_span_work(mid-start-1,mid-pos)<=work{low=mid;}else{high=mid-1;}}end=low;charge=self.training_span_work(end-start-1,end-pos);}if charge>work{break;}work-=charge;
    let forward=self.forward(&ids[start..end-1],start,c)?;let (l,trained,right)=self.backward(&ids[start..end-1],start,&ids[start+1..end],pos,&forward,&mut grad,c,self.prior.as_ref().and_then(|p|p.original_source_fold(&row.source)))?;loss+=l;count+=trained;correct+=right;batch+=trained;
    if alignment_weight>0.&&!batch_aligned&&pos==anchor&&row.has_original_context()&&memory>=alignment_memory&&trained>0{
     if let Some(pool)=contexts.get(row.language.as_str()){
@@ -276,7 +305,7 @@ impl Model{
   self.identity.context_alignment_pairs=self.identity.context_alignment_pairs.saturating_add(alignment_pairs);self.identity.context_response_pairs=self.identity.context_response_pairs.saturating_add(response_pairs);
   if count>0{self.identity.loss=loss/count as f64;}
   self.identity.fit_complete=self.identity.cursor.epoch>=self.identity.study.epochs;
-  Ok(json!({"schema":"asterion.control.native-transformer-original-fit/1","actualNativeTrainedTargets":self.identity.trained_targets,"actualNativeUpdates":self.identity.updates,"actualTargetsThisGrant":count,"actualFitNextTokenAccuracyThisGrant":if count==0{0.}else{correct as f64/count as f64},"actualFitMeanCrossEntropyThisGrant":self.identity.loss,"actualFitComplete":self.completed(),"actualOriginalContextAlignmentPairsThisGrant":alignment_pairs,"actualTotalOriginalContextAlignmentPairs":self.identity.context_alignment_pairs,"actualMeanContextAlignmentLossThisGrant":(alignment_pairs>0).then(||alignment_loss/alignment_pairs as f64),"actualOriginalCausalResponseCorrespondencePairsThisGrant":response_pairs,"actualTotalOriginalCausalResponseCorrespondencePairs":self.identity.context_response_pairs,"actualMeanCausalResponseCorrespondenceLossThisGrant":(response_pairs>0).then(||response_loss/response_pairs as f64),"actualContextAlignmentWeight":alignment_weight,"actualContextAlignmentPhysicalGrantAvailable":memory>=alignment_memory,"actualContextAlignmentEstimatedMemoryBytes":alignment_memory,"actualCausalResponseCorrespondenceEstimatedMemoryBytes":response_memory,"actualContextAlignmentDoesNotEstablishConversationCompetence":true,"actualOriginalSourceCursor":self.identity.cursor,"actualParameters":self.weights.len(),"actualAdaptiveOriginalSourcePriorGate":self.identity.architecture.adaptive_source_prior,"remainingWork":work,"candidateActivated":false,"independentConversationCompetenceEstablished":false}))
+  Ok(json!({"schema":"asterion.control.native-transformer-original-fit/1","actualNativeTrainedTargets":self.identity.trained_targets,"actualNativeUpdates":self.identity.updates,"actualTargetsThisGrant":count,"actualFitNextTokenAccuracyThisGrant":if count==0{0.}else{correct as f64/count as f64},"actualFitMeanCrossEntropyThisGrant":self.identity.loss,"actualFitComplete":self.completed(),"actualOriginalContextAlignmentPairsThisGrant":alignment_pairs,"actualTotalOriginalContextAlignmentPairs":self.identity.context_alignment_pairs,"actualMeanContextAlignmentLossThisGrant":(alignment_pairs>0).then(||alignment_loss/alignment_pairs as f64),"actualOriginalCausalResponseCorrespondencePairsThisGrant":response_pairs,"actualTotalOriginalCausalResponseCorrespondencePairs":self.identity.context_response_pairs,"actualMeanCausalResponseCorrespondenceLossThisGrant":(response_pairs>0).then(||response_loss/response_pairs as f64),"actualContextAlignmentWeight":alignment_weight,"actualContextAlignmentPhysicalGrantAvailable":memory>=alignment_memory,"actualContextAlignmentEstimatedMemoryBytes":alignment_memory,"actualCausalResponseCorrespondenceEstimatedMemoryBytes":response_memory,"actualContextAlignmentDoesNotEstablishConversationCompetence":true,"actualOriginalSourceCursor":self.identity.cursor,"actualParameters":self.weights.len(),"actualAdaptiveOriginalSourcePriorGate":self.identity.architecture.adaptive_source_prior,"actualExactRetainedContextTraining":self.identity.study.exact_retained_context_training,"actualTrainingTraceExtent":self.training_trace_extent(),"remainingWork":work,"candidateActivated":false,"independentConversationCompetenceEstablished":false}))
  }
 }
 
@@ -389,7 +418,7 @@ pub fn read(mut input:impl Read,memory:u64,c:&AtomicBool)->Result<(Model,String)
 mod tests{
  use super::*;
  fn fixture()->Model{let rows=vec![serde_json::from_value::<Example>(json!({"source":"derivative-fixture","text":"arb","prefix":"", "language":"en","context_kind":"native-numerical-fixture"})).unwrap()];
-  Model::initialize(&rows,Study{architecture:Architecture{width:8,layers:2,heads:2,feed_forward:16,context:8,vocabulary:BASE,adaptive_source_prior:false},seed:71,epochs:1,learning_rate:0.001,batch_target_tokens:8,context_alignment_weight:0.},64<<20,100_000_000,&AtomicBool::new(false)).unwrap()}
+  Model::initialize(&rows,Study{architecture:Architecture{width:8,layers:2,heads:2,feed_forward:16,context:8,vocabulary:BASE,adaptive_source_prior:false},seed:71,epochs:1,learning_rate:0.001,batch_target_tokens:8,context_alignment_weight:0.,exact_retained_context_training:false},64<<20,100_000_000,&AtomicBool::new(false)).unwrap()}
  #[test]fn transformer_actual_causal_gradient_and_stream_parity(){
   let mut m=fixture();let c=AtomicBool::new(false);let ids=[BOS,97,114,98];let labels=[97,114,98,EOS];
   let f=m.forward(&ids,0,&c).unwrap();let mut state=m.state();for(i,&id)in ids.iter().enumerate(){m.consume(&mut state,id,&c).unwrap();for(a,b)in state.hidden.iter().zip(&f.hidden[i]){assert!((a-b).abs()<2e-5,"stream parity {} {}",a,b);}}
@@ -421,6 +450,14 @@ mod tests{
   let [q,k,_,_,_,_]=m.offsets(0);for i in [q+7,k+9,at+3,at+m.identity.architecture.width]{let old=m.weights[i];let mut unused=vec![0.;m.parameter_count()];m.weights[i]=old+0.001;let plus=m.original_causal_response_correspondence(segments,replies,&role,[None,None],&mut unused,1.,&c).unwrap();m.weights[i]=old-0.001;let minus=m.original_causal_response_correspondence(segments,replies,&role,[None,None],&mut unused,1.,&c).unwrap();m.weights[i]=old;let numeric=(plus-minus)/0.002;assert!((numeric-f64::from(grad[i])).abs()<0.025+0.03*numeric.abs(),"conditional coefficient {i} actual {} finite difference {}",grad[i],numeric);}
  }
 
+ #[test]fn transformer_long_context_fit_matches_stream_and_derivative(){
+  let mut m=fixture();let c=AtomicBool::new(false);let ids=(0..23).map(|i|97+i%11).collect::<Vec<_>>();let f=m.forward(&ids,5,&c).unwrap();let mut state=m.state_at(5);
+  for(i,&id)in ids.iter().enumerate(){m.consume(&mut state,id,&c).unwrap();for(a,b)in f.hidden[i].iter().zip(&state.hidden){assert!((a-b).abs()<2e-6,"training/stream state at {}",i);}}
+  let labels=(0..ids.len()).map(|i|98+i%11).collect::<Vec<_>>();let first=5+ids.len()-2;let mut grad=vec![0.;m.parameter_count()];m.backward(&ids,5,&labels,first,&f,&mut grad,&c,None).unwrap();
+  let loss=|m:&Model|->f64{let f=m.forward(&ids,5,&c).unwrap();f.hidden.iter().enumerate().filter(|(i,_)|5+i+1>=first).map(|(i,h)|-f64::from(m.distribution(h).unwrap()[labels[i]].ln())).sum()};
+  let [q,k,_,_,_,_]=m.offsets(0);for i in [97*8+3,q+7,k+9]{let old=m.weights[i];m.weights[i]=old+0.001;let plus=loss(&m);m.weights[i]=old-0.001;let minus=loss(&m);m.weights[i]=old;let numeric=(plus-minus)/0.002;assert!((numeric-f64::from(grad[i])).abs()<0.025+0.03*numeric.abs());}
+  m.identity.study.exact_retained_context_training=true;let(start,end)=m.training_span(21,30);assert_eq!(start,21-m.receptive_tokens());assert_eq!(end,25);assert!(end-start>m.context());
+ }
  #[test]fn exact_retained_causal_field_matches_full_original_prefill(){
   let m=fixture();let c=AtomicBool::new(false);let prefix=(0..60).map(|i|97+i%11).collect::<Vec<_>>();let mut full=m.state();m.consume(&mut full,BOS,&c).unwrap();for &i in &prefix{m.consume(&mut full,i,&c).unwrap();}let mut bounded=m.prefill_retained_field(&prefix,&c).unwrap();assert!(bounded.origin>0&&m.state_valid(&bounded));
   let equal=|a:&State,b:&State|{assert_eq!(a.position,b.position);assert_eq!(a.history,b.history);for(x,y)in a.hidden.iter().zip(&b.hidden){assert!((x-y).abs()<2e-6);}for(x,y)in a.layers.iter().zip(&b.layers){assert_eq!(x.keys.len(),y.keys.len());for(x,y)in x.keys.iter().chain(&x.values).zip(y.keys.iter().chain(&y.values)){for(a,b)in x.iter().zip(y){assert!((a-b).abs()<2e-6);}}}};equal(&full,&bounded);
@@ -479,8 +516,8 @@ impl Model{
   for cohort in cohorts{let Some(n)=cohort.as_u64().and_then(|v|usize::try_from(v).ok()).filter(|v|*v>0)else{return false;};let Some(end)=at.checked_add(n).filter(|v|*v<=rows.len())else{return false;};let pin=digest_rows(&rows[at..end]);combined=Some(match combined.take(){None=>pin,Some(prior)=>hash(format!("{prior}:{pin}").as_bytes())});at=end;}
   at==rows.len()&&combined.as_deref()==Some(self.identity.fitting_digest.as_str())
  }
- pub fn minimum_fit_memory(&self,rows:&[Example])->u64{self.identity.architecture.resident(self.identity.pieces.len(),self.identity.architecture.context,true).saturating_add(source_resident_bytes(rows)).saturating_add(self.prior_resident()).saturating_add((self.weights.len()as u64).saturating_mul(16))}
- pub fn minimum_fit_work(&self,rows:&[Example])->Result<u64>{if self.completed(){return Ok(0);}let a=&self.identity.architecture;let index=if self.identity.cursor.row>=rows.len(){0}else{self.identity.cursor.row};let row=rows.get(index).ok_or("E_INPUT: original transformer fitting source")?;let encoder=indexed_tokenizer::Encoder::new(&self.identity.merges,row.prefix.len().max(row.text.len()),true);let cost=encoder.work_extent(row.prefix.len()).saturating_add(encoder.work_extent(row.text.len()));let prefix=encoder.encode(&row.prefix).len();let target=encoder.encode(&row.text).len()+usize::from(row.original_terminal_target());let anchor=prefix+1;let pos=self.identity.cursor.next_target.max(anchor);let end=(anchor+target).min(pos.saturating_sub((a.context/2).max(1))+a.context+1);let start=pos.saturating_sub((a.context/2).max(1));Ok(cost.saturating_add(a.work(self.identity.pieces.len(),end.saturating_sub(start+1),end.saturating_sub(pos),true)).saturating_add((self.weights.len()as u64).saturating_mul(32)).max(1))}
+ pub fn minimum_fit_memory(&self,rows:&[Example])->u64{self.identity.architecture.resident(self.identity.pieces.len(),self.training_trace_extent(),true).saturating_add(source_resident_bytes(rows)).saturating_add(self.prior_resident()).saturating_add((self.weights.len()as u64).saturating_mul(16))}
+ pub fn minimum_fit_work(&self,rows:&[Example])->Result<u64>{if self.completed(){return Ok(0);}let a=&self.identity.architecture;let index=if self.identity.cursor.row>=rows.len(){0}else{self.identity.cursor.row};let row=rows.get(index).ok_or("E_INPUT: original transformer fitting source")?;let encoder=indexed_tokenizer::Encoder::new(&self.identity.merges,row.prefix.len().max(row.text.len()),true);let cost=encoder.work_extent(row.prefix.len()).saturating_add(encoder.work_extent(row.text.len()));let prefix=encoder.encode(&row.prefix).len();let target=encoder.encode(&row.text).len()+usize::from(row.original_terminal_target());let anchor=prefix+1;let pos=self.identity.cursor.next_target.max(anchor);let(start,full_end)=self.training_span(pos,anchor.saturating_add(target));let end=if self.identity.study.exact_retained_context_training{full_end.min(pos.saturating_add(1))}else{full_end};Ok(cost.saturating_add(self.training_span_work(end.saturating_sub(start+1),end.saturating_sub(pos))).max(1))}
  fn score_original_row(&self,row:&Example,prefix:&[usize],role:&[usize],targets:&[usize],c:&AtomicBool)->Result<ContextScore>{
   let mut result=ContextScore::default();if row.has_original_context(){result.groups.insert(hash(row.source.as_bytes()));}let mut full=self.prefill_retained_field(prefix,c)?;let mut base=self.prefill_retained_field(role,c)?;
   for &id in targets{cancelled(c)?;let p=self.distribution_with_prior(&full.hidden,&full.history,None)?;let b=self.distribution_with_prior(&base.hidden,&base.history,None)?;let l=-f64::from(p[id].max(1e-20).ln());let ablated=-f64::from(b[id].max(1e-20).ln());result.tokens+=1;result.correct+=u64::from(p.iter().enumerate().max_by(|a,b|a.1.total_cmp(b.1)).is_some_and(|(j,_)|j==id));result.loss+=l;if row.has_original_context(){result.context_tokens+=1;result.conditional+=l;result.ablated+=ablated;}self.consume(&mut full,id,c)?;self.consume(&mut base,id,c)?;}Ok(result)

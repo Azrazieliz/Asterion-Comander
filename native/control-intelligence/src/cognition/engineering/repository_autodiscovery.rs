@@ -8,6 +8,7 @@ use std::sync::atomic::{AtomicBool,Ordering};
 #[path="effectful_temporal_repair.rs"] mod effectful_temporal_repair;
 #[path="source_temporal_composition_repair.rs"] mod source_temporal_composition_repair;
 #[path="repository_production_contract_invention.rs"] mod repository_production_contract_invention;
+#[path="repository_state_transaction_repair.rs"] mod repository_state_transaction_repair;
 fn actual_isolated_source_candidate(v:&Value)->bool{
  v["candidateSnapshot"]["files"].as_array().is_some_and(|rows|!rows.is_empty())&&
  (v["sourceProposal"].is_object()||v["actualSourceTransaction"]["sourceEdits"].as_array().is_some_and(|rows|!rows.is_empty()))&&
@@ -542,6 +543,10 @@ fn run_inner(q:&Value,c:&AtomicBool)->Result<Value,String>{
     if q["snapshot"]["files"].as_array().is_some_and(|files|files.iter().any(|f|f["path"].as_str().is_some_and(|p|p.ends_with(".py")||p.ends_with(".rs")))){
       unresolved["actualOriginalUntypedSourceEffectControlFlow"]=super::repository_investigation::effect_graph(&q["snapshot"],objective,memory,c)?;
       unresolved["untypedSourceEffectsAndInvariantHypothesesRetained"]=json!(true);
+      if q["diagnoseOnly"]!=true{match repository_state_transaction_repair::propose(q,&unresolved["actualOriginalGoalStaticArchitecture"],&unresolved["actualOriginalUntypedSourceEffectControlFlow"],c){
+       Ok(Some(mut proposed))if actual_isolated_source_candidate(&proposed)=>{proposed["entryDiscovery"]=evidence.clone();proposed["actualOtherOriginalInvestigationContributions"]=unresolved["actualOtherOriginalInvestigationContributions"].clone();return Ok(proposed);},
+       Ok(Some(proposed))=>unresolved["actualOriginalFailureStateTransactionAlternatives"]=proposed,Ok(None)=>{},Err(e)if e.starts_with("E_CANCELLED")||e.starts_with("E_INTEGRITY")=>return Err(e),Err(e)=>unresolved["actualOriginalFailureStateTransactionAcquisitionUnresolved"]=json!(e)
+      }}
     }
     if let Some(mut frontier)=compiler_frontier{frontier["actualOtherOriginalSourceInvestigations"]=unresolved;return Ok(frontier);}
     return Ok(unresolved)

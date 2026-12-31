@@ -61,7 +61,7 @@ fn statement_access(n:&Value)->Access{let mut a=Access::default();if matches!(k(
  expression(n,&mut a,0);if matches!(k(n),"AugAssign"|"AnnAssign"){if let Some(v)=lex(&n["target"]){a.writes.insert(v.clone());if k(n)=="AugAssign"{a.reads.insert(v);}}}
  if matches!(k(n),"With"|"AsyncWith"){a.effects.insert("managed-resource-entry-and-exit".into());}
  if matches!(k(n),"Raise"|"Assert"){a.effects.insert("possible-abort-boundary".into());}a}
-#[derive(Clone)]struct Node{id:usize,kind:String,loc:Option<(usize,usize)>,access:Access,phase:Vec<String>,certification:bool,invariant:bool}
+#[derive(Clone)]struct Node{id:usize,kind:String,loc:Option<(usize,usize)>,access:Access,phase:Vec<String>,certification:bool,invariant:bool,failure_outcome:Option<&'static str>}
 #[derive(Clone,Default)]struct Exits{normal:Vec<usize>,breaks:Vec<usize>,continues:Vec<usize>,terminal:Vec<usize>}
 struct Cfg<'a>{unit:&'a Unit,nodes:Vec<Node>,edges:BTreeSet<(usize,usize,String)>,unresolved:Vec<Value>,limit:usize}
 impl<'a> Cfg<'a>{
@@ -71,7 +71,8 @@ impl<'a> Cfg<'a>{
    let invariant=n.is_some_and(|n|k(n)=="Assert"||k(n)=="If"&&body(n,"body").last().is_some_and(|r|k(r)=="Raise"));
    let certification=n.is_some_and(|n|k(n)=="Return"&&matches!(k(&n["value"]),"Dict"|"Call"|"Constant"));
    let loc=n.and_then(|n|span(n,&self.unit.lines,self.unit.source.len()));
-   self.nodes.push(Node{id,kind:kind.into(),loc,access,phase:phase.to_vec(),certification,invariant});Ok(id)
+   let failure_outcome=n.and_then(|v|match k(v){"Raise"=>Some("explicit-exception-exit"),"Return" if k(&v["value"])=="Constant"&&v["value"]["value"]==false=>Some("explicit-false-result"),_=>None});
+   self.nodes.push(Node{id,kind:kind.into(),loc,access,phase:phase.to_vec(),certification,invariant,failure_outcome});Ok(id)
  }
  fn edge(&mut self,from:usize,to:usize,kind:&str){self.edges.insert((from,to,kind.into()));}
  fn connect(&mut self,from:&[usize],to:usize,kind:&str){for f in from{self.edge(*f,to,kind);}}
@@ -150,6 +151,29 @@ fn invariant_frontier(cfg:&Cfg,c:&AtomicBool)->Result<Value,String>{
  }
  Ok(json!(rows))
 }
+/// State-transition countermodel acquisition from the general source CFG.
+/// A failed outcome can be reachable *after* a shared-state write, including
+/// through earlier loop iterations. This is a path hypothesis, not a proof
+/// that the input can actually follow the path. Explicit failure returns are
+/// kept separate from normal successful certification and unknown returns.
+fn failure_effect_frontiers(cfg:&Cfg,memory:u64,c:&AtomicBool)->Result<(Value,bool),String>{
+ use std::collections::VecDeque;let n=cfg.nodes.len();if n==0{return Ok((json!([]),true));}
+ let mut edges=vec![Vec::<(usize,&str)>::new();n];let mut backwards=vec![Vec::<(usize,&str)>::new();n];for(a,b,kind)in &cfg.edges{edges[*a].push((*b,kind.as_str()));backwards[*b].push((*a,kind.as_str()));}
+ let search=|start:usize,graph:&[Vec<(usize,&str)>]|->Result<Vec<Option<(usize,String)>>,String>{let mut queue=VecDeque::from([start]);let mut parents=vec![None;n];let mut seen=vec![false;n];seen[start]=true;while let Some(node)=queue.pop_front(){if c.load(Ordering::Acquire){return Err("E_CANCELLED: original failure-state reachability".into());}for &(next,kind)in &graph[node]{if !seen[next]{seen[next]=true;parents[next]=Some((node,kind.into()));queue.push_back(next);}}}Ok(parents)};
+ let from_entry=search(0,&edges)?;let mut result=vec![];let mut extent=0u64;
+ for failure in cfg.nodes.iter().filter(|n|n.failure_outcome.is_some()){
+  let toward_failure=search(failure.id,&backwards)?;
+  for mutation in cfg.nodes.iter().filter(|n|n.access.effects.contains("possible-shared-object-state-write")||n.access.effects.contains("possible-object-mutation")||!n.access.mutates.is_empty()){
+   if c.load(Ordering::Acquire){return Err("E_CANCELLED: original failure-state effect frontier".into());}
+   if mutation.id!=0&&from_entry[mutation.id].is_none()||mutation.id!=failure.id&&toward_failure[mutation.id].is_none(){continue;}
+   let mut entry_path=vec![];let mut at=mutation.id;while let Some((from,kind))=&from_entry[at]{entry_path.push(json!({"from":from,"to":at,"actualOriginalControlFlow":kind}));at=*from;}entry_path.reverse();
+   let mut failure_path=vec![];let mut at=mutation.id;while let Some((to,kind))=&toward_failure[at]{failure_path.push(json!({"from":at,"to":to,"actualOriginalControlFlow":kind}));at=*to;}
+   let row=json!({"actualFailureExitNode":failure.id,"actualFailureOutcomeKind":failure.failure_outcome,"actualOriginalFailureSpan":failure.loc.map(|(a,z)|[a,z]),"actualPossibleEarlierMutationNode":mutation.id,"actualOriginalMutationSpan":mutation.loc.map(|(a,z)|[a,z]),"actualMutationStatementKind":mutation.kind,"actualOriginalWrittenIdentities":mutation.access.writes,"actualOriginalPossibleMutatedIdentities":mutation.access.mutates,"actualOriginalEntryToMutationPath":entry_path,"actualOriginalMutationToFailurePath":failure_path,"actualEarlierLoopIterationCanReachFailure":failure_path.iter().any(|e|e["actualOriginalControlFlow"]=="loop-next"||e["actualOriginalControlFlow"]=="loop-continue"||e["actualOriginalControlFlow"]=="possible-next-item"),"actualRuntimeReachabilityOrDefectNotEstablished":true});
+   extent=extent.saturating_add(resident_bytes(&row)?);if extent>memory{return Ok((json!(result),false));}result.push(row);
+  }
+ }
+ Ok((json!(result),true))
+}
 pub(super) fn acquire_source_observer(evidence:&Value,b:&mut super::super::transfer_learning::Budget,c:&AtomicBool)->Result<Option<Value>,String>{source_admission::acquire_local_observer(evidence,b,c)}
 pub(super) fn supports_original_counterexample_acquisition(snapshot:&Value,objective:&str)->bool{
  snapshot["files"].as_array().is_some_and(|f|f.iter().any(|r|r["path"].as_str().is_some_and(|p|p.ends_with(".rs"))))&&
@@ -182,9 +206,9 @@ pub(super) fn analyze(snapshot:&Value,objective:&str,memory:u64,c:&AtomicBool)->
    let mut function_call_links=vec![];for node in &mut cfg.nodes{for call in &mut node.access.calls{let(name,kind)=call["callee"].as_str().map(|name|resolve(name,f,u,&found)).unwrap_or((vec![],"unresolved-dynamic-call".into()));if name.len()==1{function_call_links.push(json!({"caller":f.id,"sourceNode":node.id,"possibleTarget":name[0],"sourceResolution":kind,"runtimeBindingEstablished":false}));}call["candidateSourceFunctions"]=json!(name);call["sourceResolution"]=json!(kind);}}
    let flow=match dataflow(&cfg,c){Ok(v)=>v,Err(e)if e.starts_with("E_RESOURCE")=>json!({"state":"bounded-dataflow-unresolved","reason":e}),Err(e)=>return Err(e)};
    let frontiers=invariant_frontier(&cfg,c)?;total_nodes+=cfg.nodes.len();
-   let nodes=cfg.nodes.iter().map(|n|json!({"node":n.id,"statementKind":n.kind,"actualSourceSpan":n.loc.map(|(a,z)|[a,z]),"actualSourcePhasePath":n.phase,"readIdentities":n.access.reads,"writtenIdentities":n.access.writes,"possibleMutatedReceiverIdentities":n.access.mutates,"observedCallableExpressions":n.access.calls,"possibleEffectClasses":n.access.effects,"actualSourceInvariantGuard":n.invariant,"actualSourceReturnCertificationCandidate":n.certification,"sourceRuntimeEffectEstablished":false})).collect::<Vec<_>>();
+   let nodes=cfg.nodes.iter().map(|n|json!({"node":n.id,"statementKind":n.kind,"actualSourceSpan":n.loc.map(|(a,z)|[a,z]),"actualSourcePhasePath":n.phase,"readIdentities":n.access.reads,"writtenIdentities":n.access.writes,"possibleMutatedReceiverIdentities":n.access.mutates,"observedCallableExpressions":n.access.calls,"possibleEffectClasses":n.access.effects,"actualSourceInvariantGuard":n.invariant,"actualSourceReturnCertificationCandidate":n.certification,"actualExplicitFailureOutcome":n.failure_outcome,"sourceRuntimeEffectEstablished":false})).collect::<Vec<_>>();
    let edges=cfg.edges.iter().map(|(a,b,k)|json!({"from":a,"to":b,"possibleControlFlow":k})).collect::<Vec<_>>();
-   let report=json!({"actualFunctionId":f.id,"actualSourcePath":f.path,"actualSourceSha256":f.sha,"actualDeclarationSpan":[f.source_span.0,f.source_span.1],"sourceRoleScore":f.score,"sourceDeclaredParameters":f.node["args"],"sourceLanguage":"python","pureTypedEntryNotRequired":true,"actualControlFlowNodes":nodes,"possibleControlFlowEdges":edges,"lexicalDataflow":flow,"possibleInvariantInvalidationFrontiers":frontiers,"unresolvedControlSemantics":cfg.unresolved});
+   let(failure_frontiers,failure_complete)=failure_effect_frontiers(&cfg,python_output_budget.saturating_sub(report_bytes)/2,c)?;let report=json!({"actualFunctionId":f.id,"actualSourcePath":f.path,"actualSourceSha256":f.sha,"actualDeclarationSpan":[f.source_span.0,f.source_span.1],"sourceRoleScore":f.score,"sourceDeclaredParameters":f.node["args"],"sourceLanguage":"python","pureTypedEntryNotRequired":true,"actualControlFlowNodes":nodes,"possibleControlFlowEdges":edges,"lexicalDataflow":flow,"possibleInvariantInvalidationFrontiers":frontiers,"possibleOriginalFailureEffectFrontiers":failure_frontiers,"actualFailureEffectFrontiersComplete":failure_complete,"unresolvedControlSemantics":cfg.unresolved});
    let extent=resident_bytes(&report)?;if report_bytes.saturating_add(extent)>python_output_budget{skipped.push(json!({"actualFunction":f.id,"reason":"bounded source effect graph output memory"}));break;}report_bytes+=extent;call_links.extend(function_call_links);reports.push(report);
  }
  let rust_output=(memory/3).saturating_sub(report_bytes);
@@ -201,7 +225,7 @@ pub(super) fn analyze(snapshot:&Value,objective:&str,memory:u64,c:&AtomicBool)->
  for link in &mut call_links{let present=link["possibleTarget"].as_str().is_some_and(|id|summaries.contains_key(id));link["targetEffectGraphRetained"]=json!(present);}
  let mut converged=false;for _ in 0..summaries.len().max(1){let prior=summaries.clone();for link in &call_links{let caller=link["caller"].as_str().unwrap_or("");let target=link["possibleTarget"].as_str().unwrap_or("");if let Some(effects)=prior.get(target){if let Some(dst)=summaries.get_mut(caller){dst.extend(effects.iter().cloned());}}}if summaries==prior{converged=true;break;}}
  for row in &mut reports{let id=row["actualFunctionId"].as_str().unwrap_or("");row["possibleTransitiveSourceEffectSummary"]=json!(summaries.get(id));row["transitiveSourceEffectFixedPointConverged"]=json!(converged);}
- let mut diagnostic=vec![];for row in &reports{let score=row["sourceRoleScore"].as_u64().unwrap_or(0);if score==0{continue;}
+ let mut diagnostic=vec![];for row in &reports{let score=row["sourceRoleScore"].as_u64().unwrap_or(0);for frontier in row["possibleOriginalFailureEffectFrontiers"].as_array().into_iter().flatten(){diagnostic.push((score+1,json!({"actualFunctionId":row["actualFunctionId"],"actualSourcePath":row["actualSourcePath"],"actualSourceSha256":row["actualSourceSha256"],"actualOriginalFailureEffectFrontier":frontier,"sourceRoleScore":score,"diagnosticHypothesis":"a shared state write can precede a failure exit; acquire or construct original state-preservation evidence","defectEstablished":false})));}if score==0{continue;}
   for inv in row["possibleInvariantInvalidationFrontiers"].as_array().into_iter().flatten(){let count=inv["potentialInvalidationBeforeCertification"].as_array().map(Vec::len).unwrap_or(0);if count>0{diagnostic.push((score+count.min(32)as u64,json!({"actualFunctionId":row["actualFunctionId"],"actualSourcePath":row["actualSourcePath"],"actualSourceSha256":row["actualSourceSha256"],"actualSourceInvariantFrontier":inv,"sourceRoleScore":score,"diagnosticHypothesis":"an observed guard may be invalidated before a later reported outcome; acquire independent temporal behavior evidence","defectEstablished":false})));}
   }
  }

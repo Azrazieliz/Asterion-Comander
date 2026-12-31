@@ -109,7 +109,7 @@ fn observe(e:&Expr,s:&Scope,u:&Unit)->(Access,bool){let mut v=Observe{scope:s,un
 fn guard_candidate(e:&Expr)->bool{matches!(e,Expr::If(_)|Expr::Match(_)|Expr::Let(_))||matches!(e,Expr::Macro(m) if path_name(&m.mac.path).rsplit("::").next().is_some_and(|n|matches!(n,"assert"|"assert_eq"|"debug_assert"|"debug_assert_eq")))}
 fn add_node(cfg:&mut Cfg<'_>,kind:&str,loc:Option<(usize,usize)>,a:Access,scope:&[String],guard:bool,cert:bool)->R<usize>{
  if cfg.nodes.len()>=cfg.limit{return Err("E_RESOURCE: Rust original control-flow node admission".into())}
- let id=cfg.nodes.len();cfg.nodes.push(Node{id,kind:kind.into(),loc,access:a,phase:scope.to_vec(),certification:cert,invariant:guard});Ok(id)
+ let id=cfg.nodes.len();cfg.nodes.push(Node{id,kind:kind.into(),loc,access:a,phase:scope.to_vec(),certification:cert,invariant:guard,failure_outcome:None});Ok(id)
 }
 fn empty(cfg:&mut Cfg<'_>,kind:&str,p:&[String])->R<usize>{add_node(cfg,kind,None,Access::default(),p,false,false)}
 fn merge(a:&mut Exits,b:Exits){a.normal.extend(b.normal);a.breaks.extend(b.breaks);a.continues.extend(b.continues);a.terminal.extend(b.terminal);}
@@ -117,6 +117,7 @@ fn node_expr(cfg:&mut Cfg<'_>,e:&Expr,s:&Scope,p:&[String],kind:&str,prior:&[usi
  let (access,opaque)=observe(e,s,cfg.unit);let guarded=guard_candidate(e);
  let try_return=access.effects.contains("possible-early-error-return");
  let n=add_node(cfg,kind,exact_span(cfg.unit,e.span()),access,p,guarded,cert)?;
+ if cert{let value=match e{Expr::Return(r)=>r.expr.as_deref(),other=>Some(other)};cfg.nodes[n].failure_outcome=value.and_then(|v|match v{Expr::Lit(x)if matches!(&x.lit,syn::Lit::Bool(b)if !b.value)=>Some("explicit-false-result"),Expr::Call(x)if matches!(&*x.func,Expr::Path(p)if p.path.segments.last().is_some_and(|s|s.ident=="Err"))=>Some("possible-explicit-error-result"),_=>None});}
  cfg.connect(prior,n,"normal");
  if opaque{cfg.unresolved.push(json!({"node":n,"reason":"unexpanded macro, deferred expression body or unresolved original expression effect"}));}
  if try_return{cfg.unresolved.push(json!({"node":n,"reason":"operator ? may propagate an error or residual before the following statement"}));}
@@ -261,9 +262,9 @@ pub(super) fn acquire(files:&[Value],manifest:&BTreeMap<String,String>,goal:&BTr
    call["candidateSourceFunctions"]=json!(targets);call["sourceResolution"]=json!(class);
   }}
   let flow=match dataflow(&cfg,c){Ok(v)=>v,Err(e)if e.starts_with("E_RESOURCE")=>json!({"state":"bounded-dataflow-unresolved","reason":e}),Err(e)=>return Err(e)};let frontiers=invariant_frontier(&cfg,c)?;
-  let graph=cfg.nodes.iter().map(|n|json!({"node":n.id,"statementKind":n.kind,"actualSourceSpan":n.loc.map(|(a,z)|[a,z]),"actualSourcePhasePath":n.phase,"readIdentities":n.access.reads,"writtenIdentities":n.access.writes,"possibleMutatedReceiverIdentities":n.access.mutates,"observedCallableExpressions":n.access.calls,"possibleEffectClasses":n.access.effects,"actualSourceInvariantGuard":n.invariant,"actualSourceReturnCertificationCandidate":n.certification,"sourceRuntimeEffectEstablished":false})).collect::<Vec<_>>();
+  let graph=cfg.nodes.iter().map(|n|json!({"node":n.id,"statementKind":n.kind,"actualSourceSpan":n.loc.map(|(a,z)|[a,z]),"actualSourcePhasePath":n.phase,"readIdentities":n.access.reads,"writtenIdentities":n.access.writes,"possibleMutatedReceiverIdentities":n.access.mutates,"observedCallableExpressions":n.access.calls,"possibleEffectClasses":n.access.effects,"actualSourceInvariantGuard":n.invariant,"actualSourceReturnCertificationCandidate":n.certification,"actualExplicitFailureOutcome":n.failure_outcome,"sourceRuntimeEffectEstablished":false})).collect::<Vec<_>>();
   let edges=cfg.edges.iter().map(|(a,b,k)|json!({"from":a,"to":b,"possibleControlFlow":k})).collect::<Vec<_>>();
-  let report=json!({"actualFunctionId":f.id,"actualSourcePath":f.path,"actualSourceSha256":unit.sha,"actualDeclarationSpan":[f.span.0,f.span.1],"sourceRoleScore":f.score,"actualOriginalSourceConfigurationConditions":f.conditions,"actualTestOnlySourceDeclaration":f.test_only,"actualCompleteSourceControlFlowGraph":complete,"sourceDeclaredParameters":parameters,"sourceLanguage":"rust","pureTypedEntryNotRequired":true,"actualRustTraitOrBorrowResolutionEstablished":false,"actualControlFlowNodes":graph,"possibleControlFlowEdges":edges,"lexicalDataflow":flow,"possibleInvariantInvalidationFrontiers":frontiers,"unresolvedControlSemantics":cfg.unresolved});
+  let(failure_frontiers,failure_complete)=failure_effect_frontiers(&cfg,remaining_output.saturating_sub(bytes)/2,c)?;let report=json!({"actualFunctionId":f.id,"actualSourcePath":f.path,"actualSourceSha256":unit.sha,"actualDeclarationSpan":[f.span.0,f.span.1],"sourceRoleScore":f.score,"actualOriginalSourceConfigurationConditions":f.conditions,"actualTestOnlySourceDeclaration":f.test_only,"actualCompleteSourceControlFlowGraph":complete,"sourceDeclaredParameters":parameters,"sourceLanguage":"rust","pureTypedEntryNotRequired":true,"actualRustTraitOrBorrowResolutionEstablished":false,"actualControlFlowNodes":graph,"possibleControlFlowEdges":edges,"lexicalDataflow":flow,"possibleInvariantInvalidationFrontiers":frontiers,"possibleOriginalFailureEffectFrontiers":failure_frontiers,"actualFailureEffectFrontiersComplete":failure_complete,"unresolvedControlSemantics":cfg.unresolved});
   let extent=resident_bytes(&report)?;if bytes.saturating_add(extent)>remaining_output{skipped.push(json!({"actualFunction":f.id,"reason":"original Rust graph physical output grant deferred"}));break;}bytes+=extent;nodes+=cfg.nodes.len();links.extend(call_links);reports.push(report);
  }
  let retained=reports.iter().filter_map(|r|r["actualFunctionId"].as_str()).collect::<BTreeSet<_>>();
