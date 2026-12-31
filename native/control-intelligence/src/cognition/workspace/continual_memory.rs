@@ -24,6 +24,15 @@ fn shape(v:&Value,slots:&mut BTreeMap<String,usize>,depth:usize,remaining:&mut u
  let mut fields=v.as_object().into_iter().flatten().map(|(_,x)|shape(x,slots,depth+1,remaining)).collect::<Vec<_>>();fields.sort_by_key(Value::to_string);json!({"kind":"record","fields":fields,"extentComplete":*remaining>0})
 }
 fn atom(a:&Atom,slots:&mut BTreeMap<String,usize>)->Value{let mut remaining=a.arguments.iter().map(|v|v.to_string().len().saturating_add(1)).sum::<usize>().saturating_add(1);json!({"predicate":a.predicate,"argumentRoles":a.arguments.iter().map(|x|shape(x,slots,0,&mut remaining)).collect::<Vec<_>>(),"negative":a.negative,"extentComplete":remaining>0})}
+/// The same anonymous relation representation used by durable experience
+/// witnesses supplies current recall cues. Do not retain source literal
+/// values, infer truth, or turn the search projection into an action plan.
+pub(super) fn typed_retrieval_projection(original:&str,linguistic:&str,model_revision:&Value,parsed:&Value)->R<Value>{
+ if parsed["modelRevision"]!=*model_revision||parsed["state"]!="understood"||parsed["completeSearch"]!=true||parsed["worldFactsAsserted"]!=false{return Ok(Value::Null);}
+ let Some([reading])=parsed["interpretations"].as_array().map(Vec::as_slice)else{return Ok(Value::Null);};if reading["surfaceReplayed"]!=true{return Ok(Value::Null);}let meaning=&reading["meaning"];if meaning["act"].as_str().is_none_or(str::is_empty){return Ok(Value::Null);}
+ let Some(rows)=meaning["atoms"].as_array().filter(|v|!v.is_empty())else{return Ok(Value::Null);};let mut slots=BTreeMap::new();let mut roles=Vec::new();for row in rows{let Ok(a)=serde_json::from_value::<Atom>(row.clone())else{return Ok(Value::Null);};roles.push(atom(&a,&mut slots));}
+ Ok(json!({"schema":"asterion.control.exact-original-value-free-retrieval-roles/1","actualOriginalObjectiveSha256":asterion_store::persistence::hash(original.as_bytes()),"actualOriginalLinguisticSha256":asterion_store::persistence::hash(linguistic.as_bytes()),"actualNativeModelRevision":model_revision,"actualVerifiedNativeCurrentSourceInterpretation":true,"actualOriginalAnonymousRelationRoles":roles,"historicalValuesRetained":false,"externalEffectsAuthorized":false,"actualRetrievalCueNotMeaningOrTruthProof":true}))
+}
 fn positive_schema(mut a:Value)->Value{if a.is_object(){a["negative"]=json!(false);}a}
 use crate::cognition::experience_kernel::source_experience_witness as witness;
 fn insert(map:&mut BTreeMap<String,Value>,row:Option<Value>){if let Some(x)=row{if let Some(id)=x["experienceId"].as_str(){if map.get(id).is_some_and(|old|old["originalEvidenceReceipt"]["originalAdmission"]=="host-current-reviewed-original-work-assessment")&&x["originalEvidenceReceipt"]["originalAdmission"]!="host-current-reviewed-original-work-assessment"{return;}map.insert(id.into(),x);}}}

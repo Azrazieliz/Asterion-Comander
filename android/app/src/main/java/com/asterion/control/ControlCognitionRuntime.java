@@ -544,7 +544,10 @@ public final class ControlCognitionRuntime {
         // Share the actual current memory reservation between both exact
         // retrieval categories. Further ranked pages can contribute after
         // older valid evidence or current index backfill becomes reachable.
-        JSONObject typed=context==null?null:context.optJSONObject("discourse");
+        JSONObject retained=context==null?null:context.optJSONObject("discourse");
+        JSONObject typed=retained==null&&interpretation.typedRoles()==null?null:new JSONObject();
+        if(retained!=null){typed.put("actualRetainedDiscourse",retained);for(String key:new String[]{"actualExperienceArtifactContentPins","actualExactExperienceCohortOnly","actualExperienceFamilyDigests","actualExperienceExecutableIndexesOnly"})if(retained.has(key))typed.put(key,retained.get(key));}
+        if(interpretation.typedRoles()!=null)typed.put("actualCurrentVerifiedRetrievalProjection",interpretation.typedRoles());
         JSONObject recall=ControlAssistantMemory.continualExperienceRecall(app,project,conversation,query,java.util.Set.of(),typed,ProjectSourceText.availableHeap()/64L,cancelled);
         JSONArray recalled=recall.getJSONArray("workRecords"),ordinaryRows=recall.getJSONArray("ordinaryRecords");boolean partial=!Boolean.TRUE.equals(recall.opt("complete"));
         // Prior qualified competence may inform a new goal as a conditional
@@ -2736,7 +2739,7 @@ public final class ControlCognitionRuntime {
         RetrievalInterpretation interpretation=projectRetrievalInterpretation(project,conversation,text,language,retrievalContext(project,conversation,liveContext,useSavedContext),cancelled);
         return interpretation.verifiedQuery()?interpretation.hint():null;
     }
-    private record RetrievalInterpretation(String hint,boolean nonQuery,boolean verifiedQuery){}
+    private record RetrievalInterpretation(String hint,boolean nonQuery,boolean verifiedQuery,JSONObject typedRoles){RetrievalInterpretation(String hint,boolean nonQuery,boolean verifiedQuery){this(hint,nonQuery,verifiedQuery,null);}}
     private RetrievalInterpretation projectRetrievalInterpretation(String project,String conversation,String text,String language,
                                                                    JSONObject context,java.util.function.BooleanSupplier cancelled)throws Exception{
         if(cancelled.getAsBoolean())throw new InterruptedException("project_retrieval_cancelled");
@@ -2746,7 +2749,7 @@ public final class ControlCognitionRuntime {
             if(model==null)model=cognitiveQuantum(new JSONObject().put("operation","cognition.language.bootstrap")).getJSONObject("model");
             if(context!=null&&!model.getString("revision").equals(context.opt("modelRevision")))return new RetrievalInterpretation("",false,false);
             JSONObject request=new JSONObject().put("operation","cognition.language.parse").put("model",model)
-                .put("text",text).put("requestId","project-retrieval:"+UUID.randomUUID());
+                .put("text",text).put("requestId","project-retrieval:"+UUID.randomUUID()).put("actualValueFreeRetrievalProjectionRequested",true);
             if(!"auto".equals(language)&&!language.isBlank())request.put("language",language);
             if("en".equals(language)||"auto".equals(language)||language.isBlank())request.put("editorialReplay",true);
             long reservation=resourceReservation(request);if(reservation<=0)return new RetrievalInterpretation("",false,false);
@@ -2757,7 +2760,9 @@ public final class ControlCognitionRuntime {
             JSONObject meaning=ControlCognitivePresentation.verifiedRetrievalMeaning(parsed,model.getString("revision"));
             boolean knownNonQuery=meaning!=null&&!java.util.Set.of("query","count-query","alternative-query",
                 "counterfactual-query","causal-query").contains(meaning.optString("act"));
-            return new RetrievalInterpretation(ControlCognitivePresentation.semanticRetrievalQuery(parsed,model.getString("revision")),knownNonQuery,meaning!=null&&!knownNonQuery);
+            JSONObject roles=parsed.optJSONObject("actualValueFreeRetrievalProjection");
+            if(meaning==null||roles==null||!"asterion.control.exact-original-value-free-retrieval-roles/1".equals(roles.opt("schema"))||!sha256(text).equals(roles.opt("actualOriginalObjectiveSha256"))||!model.getString("revision").equals(roles.opt("actualNativeModelRevision"))||!Boolean.TRUE.equals(roles.opt("actualVerifiedNativeCurrentSourceInterpretation"))||!Boolean.FALSE.equals(roles.opt("historicalValuesRetained"))||!Boolean.FALSE.equals(roles.opt("externalEffectsAuthorized")))roles=null;
+            return new RetrievalInterpretation(ControlCognitivePresentation.semanticRetrievalQuery(parsed,model.getString("revision")),knownNonQuery,meaning!=null&&!knownNonQuery,roles);
         }finally{conversationalCancellation.remove();}
     }
     JSONObject converseTransient(JSONObject original,JSONObject context,java.util.function.BooleanSupplier cancelled)throws Exception{

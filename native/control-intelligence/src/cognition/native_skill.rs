@@ -556,12 +556,22 @@ pub fn rebase_from_fresh_executions(origin:&Value,objective:&str,source:&str,fre
                 actual["externalInputDigest"]!=pin("control.native-skill.inputs",&row["freshOriginalInput"])?{
                 return Err("E_EVIDENCE: exact fresh destination native execution receipt required".into());
             }
-            let input=stage_input(original,&row["freshOriginalInput"],&actual["results"],i)?;
             let output=actual["results"].get(id).ok_or("E_EVIDENCE: fresh destination stage output absent")?;
             let receipt=actual["stageReceipts"].as_array().and_then(|a|a.get(i)).ok_or("E_EVIDENCE: fresh destination stage receipt absent")?;
+            // Actual pure standalone exploration must be available to the
+            // cumulative acquisition path, not discarded solely because its
+            // data exceeded sample-derived original structure. Reconstruct
+            // precisely the admission and result receipt from the original
+            // immutable program. This still supplies predictions, never
+            // independent correctness labels or a new permitted effect.
+            let observed=&receipt["actualObservedInterfaceExploration"];
+            let explicit=observed["actualExplicitUnobservedDataExecution"].is_object();
+            let recorded_gap=observed["actualNativeUnobservedContainerExecution"].is_object()||observed["actualExplicitUnobservedDataExecution"]["actualExistingExactNativeInputContractAccepted"]==true;
+            let(input,exploration)=stage_execution_input(original,&row["freshOriginalInput"],&actual["results"],i,explicit,recorded_gap)?;
             if receipt["stageId"]!=id||receipt["programDigest"]!=s["programDigest"]||
                 receipt["inputDigest"]!=pin("control.native-skill.stage-input",&input)?||
-                receipt["outputDigest"]!=pin("control.native-skill.stage-output",output)?{return Err("E_INTEGRITY: fresh destination native stage lineage changed".into());}
+                receipt["outputDigest"]!=pin("control.native-skill.stage-output",output)?||
+                receipt["actualObservedInterfaceExploration"]!=execution_interface_receipt(s,exploration,output,id,explicit)?{return Err("E_INTEGRITY: fresh destination native stage lineage or exact interface admission changed".into());}
             distinct.insert(pin("control.native-skill.stage-input",&input)?);
             examples.push(json!({"input":input,"output":output,"sourceRowDigest":pin("control.native-skill.destination-example",&json!({"originProgramDigest":s["programDigest"],"actualOriginalInputWitness":row["originalInputWitness"],"actualStageReceipt":receipt}))?,
               "evidenceKind":"source-executable-prediction-replay","actualReplayReceipt":receipt}));

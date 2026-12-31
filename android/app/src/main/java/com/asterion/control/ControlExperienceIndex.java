@@ -155,6 +155,12 @@ final class ControlExperienceIndex {
             if(!q.isEmpty())add(q,"counterevidence",2000);return q;
         }
         TreeSet<String> role=new TreeSet<>();roles(role,query);typed(role,typedContext);for(String text:role)add(q,text,text.startsWith("role:")?40:text.startsWith("arity:")?24:text.startsWith("word:")?8:4);
+        // Current verified native roles use the exact same anonymous
+        // relation representation as retained experience. Surface wording
+        // and older discourse remain weaker alternatives, not prerequisites
+        // for cross-language retrieval. Existing postings remain reusable.
+        JSONObject current=typedContext==null?null:typedContext.optJSONObject("actualCurrentVerifiedRetrievalProjection");
+        if(current!=null&&"asterion.control.exact-original-value-free-retrieval-roles/1".equals(current.opt("schema"))&&Boolean.TRUE.equals(current.opt("actualVerifiedNativeCurrentSourceInterpretation"))&&Boolean.FALSE.equals(current.opt("historicalValuesRetained"))&&Boolean.FALSE.equals(current.opt("externalEffectsAuthorized"))){TreeSet<String> fresh=new TreeSet<>();typed(fresh,current.optJSONArray("actualOriginalAnonymousRelationRoles"));for(String token:fresh)add(q,token,token.startsWith("role:")?120:token.startsWith("arity:")?72:token.startsWith("arity-only:")?28:token.startsWith("word:")?24:8); }
         // Transfer candidates with unfamiliar names remain reachable, behind
         // exact source and current structural matches. Counterexamples join
         // their exact artifact/family cohort rather than global disqualification.

@@ -314,3 +314,142 @@ pub fn read_only_requested_content_hypotheses(contract:&Value)->Vec<Value>{
  }
  primary.sort_by_key(|r|span(r,"predicateSpan").unwrap_or([usize::MAX,usize::MAX]));primary
 }
+
+/// Reconcile coordinated read-only content scopes using a single actual
+/// structural reading, not a combination of unrelated predicate guesses.
+/// Keep complete original spans and detached context as provenance; a
+/// focus is a question candidate, not an executable instruction.
+pub fn read_only_requested_focus_scopes(contract:&Value)->Vec<Value>{
+ use std::collections::{BTreeMap,BTreeSet};
+ let mut primary=read_only_requested_content_hypotheses(contract);
+ let original=contract["originalObjective"].as_str().unwrap_or("");
+ let tokens=contract["sourceTokens"].as_array().map(Vec::as_slice).unwrap_or(&[]);
+ let span=|v:&Value|->Option<[usize;2]>{let p:[usize;2]=serde_json::from_value(v.clone()).ok()?;original.get(p[0]..p[1])?;Some(p)};
+ let mut partitions=BTreeMap::<[usize;2],Vec<([usize;2],Value)>>::new();
+ for reading in contract["alternativeStructuralReadings"].as_array().into_iter().flatten(){
+  let local=reading["alternativeOriginalObligations"].as_array().map(Vec::as_slice).unwrap_or(&[]);
+  for row in local.iter().filter(|r|r["alternativePredicatePartOfSpeech"]=="VERB"&&r["directiveMorphology"]==true&&r["negativeDirectiveSignal"]!=true){
+   let Some(p)=span(&row["predicateSpan"])else{continue;};
+   if !primary.iter().any(|r|span(&r["predicateSpan"])==Some(p)){continue;}
+   let Some(pid)=row["clauseId"].as_u64()else{continue;};
+   let mut siblings=local.iter().filter(|r|r["predictedParent"]==pid&&r["parentRelation"]=="conj"&&r["alternativePredicatePartOfSpeech"]=="VERB"&&r["directiveMorphology"]==true&&r["negativeDirectiveSignal"]!=true).filter_map(|r|{
+    let q=span(&r["predicateSpan"])?;
+    if q[0]<=p[1]||!primary.iter().any(|x|span(&x["predicateSpan"])==Some(q)){return None;}
+    let cc=tokens.iter().filter(|t|t["partOfSpeech"]=="CCONJ"&&t["dependentRole"]=="cc"&&t["predictedParent"]==r["clauseId"]).filter_map(|t|span(&t["originalSpan"])).filter(|a|a[0]>=p[1]&&a[1]<=q[0]&&original.get(a[1]..q[0]).is_some_and(|s|s.trim().is_empty())).max_by_key(|a|a[0])?;
+    Some((q,cc,r))
+   }).collect::<Vec<_>>();
+   if siblings.is_empty(){continue;}
+   siblings.sort_by_key(|(q,_,_)|q[0]);
+   let mut scopes=vec![(p,p[0],siblings[0].1[0],row)];
+   for (i,(q,_,child)) in siblings.iter().enumerate(){
+    let Some(end)=child["sourceSpans"].as_array().into_iter().flatten().filter_map(&span).map(|a|a[1]).max()else{scopes.clear();break;};
+    scopes.push((*q,q[0],siblings.get(i+1).map(|x|x.1[0]).unwrap_or(end).min(end),*child));
+   }
+   if scopes.len()<2{continue;}
+   let mut proposed=Vec::new();
+   for (pred,begin,end,source) in scopes{
+    let Some(raw)=original.get(begin..end)else{proposed.clear();break;};
+    let exact=[begin,end-(raw.len()-raw.trim_end().len())];
+    if exact[1]<pred[1]{proposed.clear();break;}
+    let contains=|v:&Value|span(v).is_some_and(|a|a[0]>=exact[0]&&a[1]<=exact[1]);
+    let mut scoped=source.clone();
+    scoped["actualOriginalUnpartitionedReadOnlyScope"]=source.clone();
+    let Some(canonical)=tokens.iter().find(|t|t["originalSpan"]==source["predicateSpan"])else{proposed.clear();break;};
+    scoped["clauseId"]=canonical["tokenId"].clone();
+    scoped["actualOriginalAlternativeLocalClauseId"]=source["clauseId"].clone();
+    scoped["actualOriginalAlternativeLocalParent"]=source["predictedParent"].clone();
+    if let Some(base)=primary.iter().find(|r|span(&r["predicateSpan"])==Some(pred)){
+     scoped["sentence"]=base["sentence"].clone();
+     scoped["predictedParent"]=base["predictedParent"].clone();
+     scoped["actualCompetingOriginalSourceRoleHypotheses"]=base["actualCompetingOriginalSourceRoleHypotheses"].clone();
+    }
+    scoped["sourceSpans"]=json!(source["sourceSpans"].as_array().into_iter().flatten().filter(|v|contains(v)).cloned().collect::<Vec<_>>());
+    scoped["originalArgumentRoles"]=json!(source["originalArgumentRoles"].as_array().into_iter().flatten().filter(|v|contains(&v["originalSpan"])).cloned().collect::<Vec<_>>());
+    scoped["attachedModifierHypotheses"]=json!(source["attachedModifierHypotheses"].as_array().into_iter().flatten().filter(|v|contains(&v["token"]["originalSpan"])).cloned().collect::<Vec<_>>());
+    if !scoped["originalArgumentRoles"].as_array().is_some_and(|v|!v.is_empty()){proposed.clear();break;}
+    scoped["actualReadOnlyCompetingSourceRequestHypothesis"]=json!(true);
+    scoped["actualOriginalCoordinatedReadOnlyFocusSpan"]=json!(exact);
+    scoped["actualOriginalCoordinatedReadOnlyFocusContext"]=json!({"actualOriginalScopeSpan":source["sourceSentenceByteSpan"],"actualOriginalCoordinatedPredicates":siblings.iter().map(|(q,cc,_)|json!({"predicateSpan":q,"coordinationSpan":cc})).collect::<Vec<_>>(),"actualOriginalRootPredicateSpan":p,"actualSharedContextNotResolved":true,"externalEffectsAuthorized":false});
+    proposed.push((pred,exact,scoped));
+   }
+   if proposed.len()<2{continue;}
+   for (pred,exact,row) in proposed{partitions.entry(pred).or_default().push((exact,row));}
+  }
+ }
+
+ // A question can contain a complete first interrogative followed by a
+ // coordinated question whose preceding conditional is part of that
+ // second question. Dependency parsers may attach the first question as
+ // an adverbial clause and the conjunction to the conditional. Recover
+ // this reading only from exact original structural spans.
+ for segment in contract["actualOriginalRequestSentenceSegments"].as_array().into_iter().flatten().filter(|r|r["questionPunctuation"]==true){
+  let Some(sentence)=span(&segment["byteSpan"])else{continue;};
+  let Some(root)=primary.iter().find(|r|r["clauseId"]==segment["root"]).cloned()else{continue;};
+  let Some(rp)=span(&root["predicateSpan"])else{continue;};
+  let scoped_tokens=tokens.iter().filter(|t|span(&t["originalSpan"]).is_some_and(|p|p[0]>=sentence[0]&&p[1]<=sentence[1])).collect::<Vec<_>>();
+  let interrogative=|t:&Value|t["observedStructuralTag"].as_str().is_some_and(|v|v.contains("PronType=Int"));
+  let finite=|t:&Value|t["observedStructuralTag"].as_str().is_some_and(|v|v.contains("VerbForm=Fin"))&&matches!(t["partOfSpeech"].as_str(),Some("AUX"|"VERB"));
+  for cc in scoped_tokens.iter().filter(|t|t["partOfSpeech"]=="CCONJ"&&t["dependentRole"]=="cc"){
+   let Some(boundary)=span(&cc["originalSpan"])else{continue;};
+   if boundary[1]>=rp[0]{continue;}
+   let first=primary.iter().filter(|r|r["negativeDirectiveSignal"]!=true&&r["clauseId"]!=root["clauseId"]).filter_map(|r|{
+    let pred=span(&r["predicateSpan"])?;let ss=r["sourceSpans"].as_array()?.iter().filter_map(&span).collect::<Vec<_>>();
+    let a=ss.iter().map(|p|p[0]).min()?;let z=ss.iter().map(|p|p[1]).max()?;
+    if a<sentence[0]||z>boundary[0]||pred[0]<a||pred[1]>z||!original.get(z..boundary[0]).is_some_and(|v|v.trim().is_empty()){return None;}
+    if !scoped_tokens.iter().any(|t|span(&t["originalSpan"]).is_some_and(|p|p[0]>=a&&p[1]<=z)&&interrogative(t))||
+       !scoped_tokens.iter().any(|t|span(&t["originalSpan"]).is_some_and(|p|p[0]>=a&&p[1]<=z)&&finite(t)){return None;}
+    Some((pred,[a,z],r))
+   }).collect::<Vec<_>>();
+   let [(fp,first_span,first_row)]=first.as_slice()else{continue;};
+   let conditional=primary.iter().filter(|r|r["clauseId"]==cc["predictedParent"]&&r["parentRelation"]=="advcl").filter_map(|r|{
+    let ss=r["sourceSpans"].as_array()?.iter().filter_map(&span).collect::<Vec<_>>();
+    let z=ss.iter().map(|p|p[1]).max()?;
+    (z>boundary[1]&&z<rp[0]&&scoped_tokens.iter().any(|t|t["partOfSpeech"]=="SCONJ"&&t["dependentRole"]=="mark"&&t["predictedParent"]==r["clauseId"]&&span(&t["originalSpan"]).is_some_and(|p|p[0]>=boundary[1]&&p[1]<=z))).then_some((z,r))
+   }).collect::<Vec<_>>();
+   let condition_end=match conditional.as_slice(){[]=>boundary[1],[(z,_)]=>*z,_=>continue};
+   let second_marker=scoped_tokens.iter().find(|t|span(&t["originalSpan"]).is_some_and(|p|p[0]>=condition_end&&p[1]<=rp[0])&&
+     (interrogative(t)||(t["observedStructuralTag"].as_str().is_some_and(|v|v.contains("PronType=Rel"))&&t["dependentRole"]=="mark"&&t["predictedParent"]==root["clauseId"])));
+   let Some(marker)=second_marker else{continue;};let Some(ms)=span(&marker["originalSpan"])else{continue;};
+   if !original.get(condition_end..ms[0]).is_some_and(|v|v.trim_matches(|c:char|c.is_whitespace()||c==','||c==';').is_empty()){continue;}
+   if !scoped_tokens.iter().any(|t|span(&t["originalSpan"]).is_some_and(|p|p[0]>=ms[0]&&p[1]<=sentence[1])&&finite(t)){continue;}
+   let Some(tail)=original.get(boundary[1]..sentence[1])else{continue;};
+   let begin=boundary[1]+(tail.len()-tail.trim_start_matches(|c:char|c.is_whitespace()||c==',').len());
+   let exact=[begin,sentence[1]-(tail.len()-tail.trim_end().len())];
+   if exact[0]>=rp[0]||exact[1]<rp[1]{continue;}
+   for (pred,focus,source) in [(*fp,*first_span,*first_row),(rp,exact,&root)]{
+    let contains=|v:&Value|span(v).is_some_and(|p|p[0]>=focus[0]&&p[1]<=focus[1]);
+    let mut scoped=source.clone();
+    scoped["actualOriginalUnpartitionedReadOnlyScope"]=source.clone();
+    scoped["sourceSpans"]=json!(scoped_tokens.iter().filter(|v|contains(&v["originalSpan"])).map(|v|v["originalSpan"].clone()).collect::<Vec<_>>());
+    scoped["originalArgumentRoles"]=json!(source["originalArgumentRoles"].as_array().into_iter().flatten().filter(|v|contains(&v["originalSpan"])).cloned().collect::<Vec<_>>());
+    scoped["attachedModifierHypotheses"]=json!(source["attachedModifierHypotheses"].as_array().into_iter().flatten().filter(|v|contains(&v["token"]["originalSpan"])).cloned().collect::<Vec<_>>());
+    scoped["actualReadOnlyCompetingSourceRequestHypothesis"]=json!(true);
+    scoped["actualOriginalCoordinatedReadOnlyFocusSpan"]=json!(focus);
+    scoped["actualOriginalCoordinatedReadOnlyFocusContext"]=json!({"actualOriginalScopeSpan":sentence,"actualOriginalInterrogativeToken":marker,"actualOriginalCoordinationSpan":boundary,"actualOriginalPreposedConditionalScopes":conditional.iter().map(|(_,r)|r).collect::<Vec<_>>(),"actualSharedContextNotResolved":true,"externalEffectsAuthorized":false});
+    partitions.entry(pred).or_default().push((focus,scoped));
+   }
+  }
+ }
+ // Do not collapse genuinely competing boundaries. Every selected focus
+ // has a coordinated predicate and a source-attested conjunction, and
+ // conflicting projections leave the existing broader scope untouched.
+ for row in &mut primary {
+  let Some(p)=span(&row["predicateSpan"])else{continue;};
+  let Some(candidates)=partitions.get(&p)else{continue;};
+  let bounds=candidates.iter().map(|(a,_)|*a).collect::<BTreeSet<_>>();
+  if bounds.len()!=1{continue;}
+  let Some((_,best))=candidates.iter().max_by_key(|(_,r)|r["originalArgumentRoles"].as_array().map(Vec::len).unwrap_or(0))else{continue;};
+  *row=best.clone();
+ }
+ let contained=primary.iter().filter_map(|r|Some((span(&r["actualOriginalCoordinatedReadOnlyFocusSpan"])?,r["actualOriginalCoordinatedReadOnlyFocusContext"]["actualOriginalPreposedConditionalScopes"].as_array()?.clone()))).collect::<Vec<_>>();
+ for row in &mut primary {
+  if row["actualOriginalCoordinatedReadOnlyFocusSpan"].is_array()||row["negativeDirectiveSignal"]==true||row["parentRelation"]!="advcl"{continue;}
+  let Some(p)=span(&row["predicateSpan"])else{continue;};
+  for (focus,conditions) in &contained {
+   if p[0]>=focus[0]&&p[1]<=focus[1]&&conditions.iter().any(|r|r["predicateSpan"]==row["predicateSpan"]&&r["clauseId"]==row["clauseId"]){
+    row["actualContainedOriginalReadOnlyFocusModifier"]=json!({"actualOriginalEnclosingFocusSpan":focus,"actualExactOriginalModifierPredicateSpan":p,"actualRetainedConditionalContextOnly":true,"externalEffectsAuthorized":false});
+   }
+  }
+ }
+ primary
+}

@@ -162,6 +162,17 @@ mod source_document_native_relation;
 mod source_rule_dialogue;
 mod source_event_proof;
 mod source_document_attributed_scope;
+/// Ordinary source recall consumes the same native parsed role graph that
+/// forms later experience records. The structured literal, if any, remains
+/// exact original data rather than another spoken clause. This operation
+/// does not execute selected memory or assert a fact.
+pub(super) fn typed_retrieval_parse(q:&Value,c:&AtomicBool)->Result<Value,String>{
+ let original=q["text"].as_str().ok_or("E_SCOPE: exact retrieval source")?;let linguistic=source_requested_operation::linguistic_source_text(original);let mut parsed=if linguistic==original{language::execute_cancelable(q,c)?}else{let mut query=q.clone();query["text"]=json!(linguistic);language::execute_cancelable(&query,c)?};
+ let projection=continual_memory::typed_retrieval_projection(original,linguistic,&q["model"]["revision"],&parsed)?;
+ if !projection.is_null(){parsed["actualValueFreeRetrievalProjection"]=projection;}
+ if let Some(receipt)=source_requested_operation::structured_literal_receipt(original){parsed["actualOriginalRetrievalStructuredLiteralSource"]=receipt;parsed["actualRetrievalParseIsNotCompleteOriginalObjective"]=json!(true);}
+ Ok(parsed)
+}
 pub(crate) fn original_foreign_document_query(q:&Value,c:&AtomicBool)->Result<Value,String>{document_foreign_query::acquire(q,c)}
 mod cursor_cache;
 mod host_context_validation_cache;

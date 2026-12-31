@@ -72,6 +72,7 @@ pub(super) fn typed_learned_class_bridge(o:&Value,bridge:&Value)->Option<Value>{
 #[path="source_unified_scene_reasoning.rs"]
 mod source_unified_scene_reasoning;
 pub(in crate::cognition::workspace) use source_unified_scene_reasoning::SourceRoleConceptAligner;
+pub(in crate::cognition::workspace) use source_unified_scene_reasoning::verified_scene_checkpoint;
 pub(super) fn owner_role_correction(s:&mut Interaction,grant:&Value,c:&AtomicBool)->Result<bool,String>{source_scene_owner_roles::handle(s,grant,c)}
 pub(super) fn live_goal_role_revision_rows(s:&Interaction)->Vec<Value>{source_scene_owner_roles::live_goal_role_revision_rows(s)}
 pub(super) fn owner_role_correction_roots(s:&Interaction)->BTreeSet<String>{source_scene_owner_roles::roots(s)}
