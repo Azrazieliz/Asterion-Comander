@@ -200,7 +200,20 @@ pub(super) fn begin(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<
         if let Some(proposal)=proposal{
             s.meaning=json!({"act":"construct-original-whole-project","utteranceSource":s.source,"originalObjectiveSha256":proposal["originalObjectiveSha256"],"originalObligationContract":proposal["originalObligationContract"]});
             s.answers=json!({"status":"original-whole-project-intent-review","wholeProjectIntent":proposal,"actualIncompleteOriginalConstructionCandidates":candidates,"publicationAuthorized":false,"externalEffectsAuthorized":false,"objectiveComplete":false});
-            s.responses.push(json!({"text":"I identified an original software development objective. I can derive the requirements, architecture and new source in project Work, retaining unresolved requirements rather than assuming success. Review the original objective to start construction; nothing has been installed or published."}));
+            // A new, isolated source-only preview needs no repository or
+            // device authority. Continue the exact original pure goal now;
+            // preserve the separately reviewed Work route for source access,
+            // host execution, publication, persistent artifact changes and
+            // any effect or existing project inputs. Do not manufacture a
+            // completed review or any independently authored acceptance.
+            if s.evidence.is_empty()&&s.source_text_origin_offset==0&&proposal["sourceRoot"]==s.source&&proposal["directedConstructionSignal"]==true&&proposal["originalObjectiveSha256"]==asterion_store::persistence::hash(s.text.as_bytes()){
+                s.answers["status"]=json!("original-whole-project-source-preview-in-progress");
+                s.answers["operation"]=json!("cognition.engineering.project.solve_original_goal");
+                s.phase="original-native-construction".into();s.blocker=Value::Null;s.pending=None;
+                s.responses.clear();s.response_meanings.clear();s.response_index=0;
+                experience(s,"engineering.original-whole-project-goal-intent",1,None,Value::Null);return Ok(true)
+            }
+            s.responses.push(json!({"text":"I identified an original software development objective. Review the exact project sources and operational scope to continue construction; nothing has been installed or published."}));
             s.phase="done".into();s.blocker=Value::Null;s.pending=None;
             experience(s,"engineering.original-whole-project-goal-intent",1,None,Value::Null);return Ok(true)
         }
@@ -248,10 +261,51 @@ fn advance_alternative_discovery(s:&mut Interaction,grant:&Value,available:u64,c
  s.responses.push(json!({"text":"No remaining distinct source construction mechanism established a complete contract for the original objective. I retained the earlier attempt and its unresolved scope."}));
  s.phase="done".into();s.blocker=Value::Null;Ok(())
 }
+/// New-source-only construction through the same actual native project
+/// portfolio used in reviewed Work, without that Work's source admission
+/// or external execution. The original intent receipt stays immutable.
+fn advance_whole_project_preview(s:&mut Interaction,grant:&Value,available:u64,held:u64,cancel:&AtomicBool)->Result<(),String>{
+ let intent=&s.answers["wholeProjectIntent"];
+ if !s.objective_analysis_authorized||!s.evidence.is_empty()||intent["sourceRoot"]!=s.source||intent["originalObjective"]!=s.text||intent["originalObjectiveSha256"]!=asterion_store::persistence::hash(s.text.as_bytes())||intent["externalEffectsAuthorized"]!=false||intent["publicationAuthorized"]!=false||intent["productionActivationAuthorized"]!=false{return Err("E_SCOPE: original isolated source preview intent changed".into());}
+ let work=grant["work"].as_u64().unwrap_or(1).max(1);let mut request=json!({"operation":"cognition.engineering.project.solve_original_goal","objective":s.text,"sourceRoot":s.source,"reviewedSourceRepositories":[],"grant":{"memoryBytes":available,"steps":work,"primitiveWork":work.saturating_mul(32),"executionSteps":work}});
+ if let Some(cp)=&s.pending{request["checkpoint"]=cp.clone();}
+ let result=match crate::cognition::engineering::execute_cancelable(&request,cancel){Ok(v)=>v,Err(e)if e.starts_with("E_RESOURCE")=>{s.blocker=json!({"kind":"resource","detail":e});return Ok(());},Err(e)=>return Err(e)};
+ if result["schema"]!="asterion.control.whole-project-original-goal/1"||result["sourceRoot"]!=s.source||result["originalObjective"]!=s.text||result["productionActivationAuthorized"]!=false||result["publicationAuthorized"]!=false||result["externalEffectsAuthorized"]!=false{return Err("E_INTEGRITY: isolated whole-project source preview identity or authority changed".into());}
+ let consumed=result["receipt"]["nativeSteps"].as_u64().filter(|n|*n<=work);s.total_work=s.total_work.saturating_add(consumed.unwrap_or(work).max(1));
+ if result["state"]=="suspended"{let cp=&result["checkpoint"];if !cp.is_object(){return Err("E_INTEGRITY: isolated whole-project source continuation absent".into());}s.pending=Some(cp.clone());s.blocker=result["blocker"].clone();crate::cognition::engineering::include_parent_memory(&mut s.blocker,held);return Ok(());}
+ let mut candidates=BTreeMap::<String,Value>::new();let mut complete=BTreeSet::<String>::new();
+ for row in result["nativeEngineeringRouteResults"].as_array().into_iter().flatten(){let candidate=&row["result"];
+  if candidate["externalEffectsAuthorized"]==true||candidate["publicationAuthorized"]==true||candidate["productionActivationAuthorized"]==true||candidate["actualSourceRepositoryModified"]==true{continue;}
+  let Some(files)=candidate["generatedFiles"].as_array().filter(|v|!v.is_empty())else{continue;};let mut identity=BTreeMap::<String,String>::new();let mut valid=true;
+  for f in files{let(Some(path),Some(source),Some(pin))=(f["path"].as_str(),f["source"].as_str(),f["sha256"].as_str())else{valid=false;break;};if path.is_empty()||path.starts_with('/')||path.contains('\\')||path.split('/').any(|p|p.is_empty()||p=="."||p=="..")||asterion_store::persistence::hash(source.as_bytes())!=pin||identity.insert(path.into(),pin.into()).is_some(){valid=false;break;}}
+  if !valid{continue;}let id=digest("control.conversation.isolated-project-source-preview",&json!(identity))?;
+  let covered=row["sourceCoverage"]["actualAllRequiredBoundarySourceProposalsPresent"]==true&&row["actualOriginalRequirementSourceScope"]["actualEveryOriginalRequirementHasScopedSourceProposal"]==true;
+  if covered{complete.insert(id.clone());}
+  let preview=json!({"originalObjective":s.text,"sourceRoot":s.source,"generatedFiles":files,"actualNativeOriginalRouteCandidate":candidate,"actualOriginalRouteScope":row["actualOriginalRequirementSourceScope"],"actualOriginalRouteBoundaryCoverage":row["sourceCoverage"],"complete":covered,"actualIndependentWholeObjectiveFulfillmentEstablished":false,"publicationAuthorized":false,"externalEffectsAuthorized":false,"productionActivationAuthorized":false,"actualNativeProjectPreviewOnly":true});
+  if candidates.get(&id).is_none_or(|old|covered&&old["complete"]!=true){candidates.insert(id,preview);}
+ }
+ let result_pin=digest("control.conversation.isolated-whole-project-native-portfolio",&result)?;
+ let portfolio_receipt=json!({"actualOriginalNativePortfolioDigest":result_pin,"actualOriginalNativePortfolioState":result["state"],"actualOriginalRequirementGraph":result["originalRequirementIntelligenceGraph"],"actualOriginalWholeObjectiveSourcePortfolio":result["actualOriginalWholeObjectiveSourcePortfolio"],"actualOriginalNativeRouteSummary":result["nativeEngineeringRouteResults"].as_array().into_iter().flatten().map(|r|json!({"route":r["route"],"state":r["result"]["state"],"actualCandidateDigest":r["reviewableOriginalSourceCandidateDigest"],"actualOriginalRequirementSourceScope":r["actualOriginalRequirementSourceScope"],"sourceCoverage":r["sourceCoverage"],"actualUnresolvedRoute":r["unresolved"]})).collect::<Vec<_>>(),"actualNativeSourceOnlyWorkReceipt":result["receipt"],"actualIndependentlyQualifiedObjective":false});
+ s.pending=None;s.blocker=Value::Null;s.phase="done".into();
+ let chosen=if complete.len()==1{complete.iter().next().cloned()}else if complete.is_empty()&&candidates.len()==1{candidates.keys().next().cloned()}else{None};
+ if let Some(id)=chosen{let candidate=candidates.remove(&id).unwrap();let covered=candidate["complete"]==true;let count=candidate["generatedFiles"].as_array().map_or(0,Vec::len);
+  s.meaning["act"]=json!("construct-original-native-mechanism");
+  s.answers["status"]=json!(if covered{"original-native-source-constructed"}else{"original-native-construction-unresolved"});s.answers["candidate"]=candidate;s.answers["actualOtherOriginalProjectSourceCandidates"]=json!(candidates.values().collect::<Vec<_>>());s.answers["actualWholeProjectPreviewResult"]=portfolio_receipt;
+  s.responses.push(json!({"text":if covered{format!("I constructed {count} isolated source files for the original objective. Their source and requirement scope are available for review; independent compilation and behavior verification are still required.")}else{format!("I constructed {count} isolated source files, but some original requirements remain unresolved. The source candidate is available for inspection; I have not claimed the application is complete.")}}));
+ }else{
+  // Preserve all actual candidate material without choosing by source
+  // order. If no complete unique source emerged, the existing reviewed
+  // project Work pathway is still available for further acquisition.
+  s.answers["status"]=json!("original-whole-project-intent-review");s.answers["actualIsolatedSourcePreviewAlternatives"]=json!(candidates.values().collect::<Vec<_>>());s.answers["actualWholeProjectPreviewResult"]=portfolio_receipt;
+  s.responses.push(json!({"text":"I attempted the original software objective as isolated native source construction. I could not establish a unique complete candidate. The original requirements and any source alternatives are retained for further project Work review; nothing has been installed or published."}));
+ }
+ Ok(())
+}
 pub(super) fn advance(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<(),String>{
     let held=crate::cognition::engineering::serialized_resident_bytes(s)?.saturating_mul(2);
     let memory=grant["memoryBytes"].as_u64().unwrap_or(64<<20);
     let Some(available)=memory.checked_sub(held).filter(|v|*v>0)else{s.blocker=json!({"kind":"memory","minimumMemoryBytes":held.saturating_add(1)});return Ok(());};
+    if s.answers["status"]=="original-whole-project-source-preview-in-progress"{return advance_whole_project_preview(s,grant,available,held,cancel);}
     if s.answers["status"]=="original-native-construction-alternative-discovery"{return advance_alternative_discovery(s,grant,available,cancel);}
     let operation=s.answers["operation"].as_str().filter(|op|matches!(*op,"cognition.engineering.mechanism.compose"|"cognition.engineering.mechanism.conditional_project"|"cognition.engineering.project.dataflow"|"cognition.engineering.project.events"|"cognition.engineering.project.event-workspace"|"cognition.engineering.project.network-application"|"cognition.engineering.project.relational-fixed-point"|"cognition.engineering.project.declarative-transition"|"cognition.engineering.project.minimum-cost-planning"|"cognition.engineering.project.protocol-goal-planning"|"cognition.engineering.project.learned-state-goal-planning"|"cognition.engineering.project.multi-skill-goal-planning"|"cognition.engineering.project.integrated-product"|"cognition.engineering.project.constrained-scheduler"|"cognition.engineering.project.relational-report" )).unwrap_or("cognition.engineering.mechanism.invent").to_owned();
     let mut request=json!({"operation":operation,"objective":s.text,"sourceRoot":s.source,

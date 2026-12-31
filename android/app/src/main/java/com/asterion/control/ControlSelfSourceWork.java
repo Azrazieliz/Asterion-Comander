@@ -35,7 +35,7 @@ final class ControlSelfSourceWork {
         long initial=Math.addExact(Math.multiplyExact(bytes,8L),Math.multiplyExact(files,2048L));
         long memory=Math.max(64L<<20,initial),indexQuantum=Math.max(64L,files);
         JSONObject budget=new JSONObject().put("memoryBytes",memory).put("work",indexQuantum).put("steps",4000000).put("primitiveWork",150000000);
-        JSONObject scope=new JSONObject().put("schema",AUTH).put("originalObjective",objective).put("archive",archive).put("repairFromOriginalAuthoredEvidence",authoredEvidence).put("localBudget",budget)
+        JSONObject scope=new JSONObject().put("schema",AUTH).put("originalObjective",objective).put("archive",archive).put("repairFromOriginalAuthoredEvidence",authoredEvidence).put("nativeCompetenceRetrievalProfile",2).put("localBudget",budget)
             .put("originalBuiltSourceChangeAuthorized",false).put("productionActivationAuthorized",false).put("publicationAuthorized",false).put("externalEffectsAuthorized",false);
         return scope.put("reviewDigest",pin(scope));
     }
@@ -46,7 +46,15 @@ final class ControlSelfSourceWork {
      * computation capsules may inform owned-source invention. No method
      * capability or independent target oracle is imported into construction. */
     private static JSONObject retainedNativeCatalog(ControlCognitiveTasks tasks,ControlCognitiveStore store,JSONObject scope,ControlNativeCognition.Kernel call)throws Exception{
-        long memory=scope.getJSONObject("localBudget").getLong("memoryBytes");JSONObject all=ControlProjectCompetence.catalog(tasks,store,"Control",scope.getString("originalObjective"),32,memory/8L,call);
+        long memory=scope.getJSONObject("localBudget").getLong("memoryBytes");
+        // Source evolution uses pure owned computations, not reviewed
+        // document/service methods. Select them before reserving bytes;
+        // previously those unused methods could consume the whole grant.
+        // Old in-flight reviewed Work retains its exact catalog contract.
+        int profile=scope.optInt("nativeCompetenceRetrievalProfile",1);
+        if(profile!=1&&profile!=2)throw new SecurityException("Unknown reviewed pure competence retrieval profile.");
+        JSONObject all=profile==2?ControlProjectCompetence.pureNativeCatalog(tasks,store,"Control",scope.getString("originalObjective"),memory/8L,call):ControlProjectCompetence.catalog(tasks,store,"Control",scope.getString("originalObjective"),32,memory/8L,call);
+        if(profile==2)ControlProjectCompetence.requirePureNativeCatalog("Control",all);
         JSONObject capsules=all.getJSONObject("capsules");JSONArray pins=all.getJSONArray("capsulePins"),descriptors=new JSONArray();java.util.LinkedHashSet<String> roots=new java.util.LinkedHashSet<>(),ids=new java.util.LinkedHashSet<>();
         for(int i=0;i<pins.length();i++){JSONObject p=pins.getJSONObject(i);ids.add(p.getString("artifactDigest"));JSONArray support=p.getJSONArray("sourceDependencies");for(int j=0;j<support.length();j++)roots.add(support.getString(j));}
         JSONArray allDescriptors=all.getJSONArray("descriptors");for(int i=0;i<allDescriptors.length();i++){JSONObject d=allDescriptors.getJSONObject(i);if(ids.contains(d.getJSONObject("sourceWorkIdentity").getString("artifactDigest")))descriptors.put(d);}
@@ -57,7 +65,9 @@ final class ControlSelfSourceWork {
         return admitWithCatalog(app,tasks,store,scope,retainedNativeCatalog(tasks,store,scope,call),call);
     }
     private static JSONObject admitWithCatalog(Context app,ControlCognitiveTasks tasks,ControlCognitiveStore store,JSONObject scope,JSONObject retained,ControlNativeCognition.Kernel call)throws Exception{
-        JSONObject fresh=review(app,scope.getString("originalObjective"),scope.getBoolean("repairFromOriginalAuthoredEvidence"));JSONObject basis=scope.optJSONObject("failureBasis"),upgrade=scope.optJSONObject("upgradeRevisionBasis");if(basis!=null&&upgrade!=null)throw new SecurityException("Distinct original revision bases required.");JSONArray sourceDeps=new JSONArray(),workDeps=new JSONArray();
+        JSONObject fresh=review(app,scope.getString("originalObjective"),scope.getBoolean("repairFromOriginalAuthoredEvidence"));
+        if(!scope.has("nativeCompetenceRetrievalProfile")){fresh.remove("reviewDigest");fresh.remove("nativeCompetenceRetrievalProfile");fresh.put("reviewDigest",pin(fresh));}
+        JSONObject basis=scope.optJSONObject("failureBasis"),upgrade=scope.optJSONObject("upgradeRevisionBasis");if(basis!=null&&upgrade!=null)throw new SecurityException("Distinct original revision bases required.");JSONArray sourceDeps=new JSONArray(),workDeps=new JSONArray();
         if(basis!=null){
             // Only exact native diagnosis receipts can originate this scope.
             // Each quantum revalidates the live original, not the expensive

@@ -8,7 +8,28 @@ use std::sync::atomic::{AtomicBool,Ordering};
 #[path="effectful_temporal_repair.rs"] mod effectful_temporal_repair;
 #[path="source_temporal_composition_repair.rs"] mod source_temporal_composition_repair;
 #[path="repository_production_contract_invention.rs"] mod repository_production_contract_invention;
-pub(super) fn structural_temporal_candidate(q:&Value,evidence:&Value,c:&AtomicBool)->Result<Option<Value>,String>{let composed=source_temporal_composition_repair::propose(q,evidence,c)?;if composed.as_ref().is_some_and(|v|v["candidateSnapshot"].is_object()){return Ok(composed);}let existing=effectful_temporal_repair::propose(q,evidence,c)?;Ok(existing.or(composed))}
+fn actual_isolated_source_candidate(v:&Value)->bool{
+ v["candidateSnapshot"]["files"].as_array().is_some_and(|rows|!rows.is_empty())&&
+ (v["sourceProposal"].is_object()||v["actualSourceTransaction"]["sourceEdits"].as_array().is_some_and(|rows|!rows.is_empty()))&&
+ v["externalEffectsAuthorized"]==false&&v["publicationAuthorized"]==false
+}
+fn exact_compiler_frontier(v:&Value)->bool{
+ v["schema"]=="asterion.control.original-behavioral-compiler-frontier/1"&&v["state"]=="objective-compiler-behavioral-frontier-proposed"&&v["actualCompilerReexecutionRequired"]==true&&
+ v["plan"]["candidateEdits"].as_array().is_some_and(|rows|!rows.is_empty())&&v["planDigest"].as_str()==digest("control.source.behavioral.compiler.plan",&v["plan"]).ok().as_deref()&&v["externalEffectsAuthorized"]==false&&v["publicationAuthorized"]==false
+}
+fn retain_investigation(rows:&mut Vec<Value>,value:Value,memory:u64,extent:&mut u64)->Result<(),String>{
+ let actual=resident_bytes(&value)?.saturating_mul(2);
+ if extent.saturating_add(actual)<=memory{*extent=extent.saturating_add(actual);rows.push(value);}else{rows.push(json!({"actualResourceDeferredInvestigationContribution":true,"originalContributionSchema":value["schema"],"originalContributionState":value["state"],"exactOriginalContributionDigest":digest("control.original-repository-investigation-contribution",&value)?,"actualOriginalCandidateNotSelected":true,"actualContributionMemoryRequirement":actual}));}Ok(())
+}
+pub(super) fn structural_temporal_candidate(q:&Value,evidence:&Value,c:&AtomicBool)->Result<Option<Value>,String>{
+ let composed=source_temporal_composition_repair::propose(q,evidence,c)?;
+ if composed.as_ref().is_some_and(actual_isolated_source_candidate){return Ok(composed);}
+ let mut existing=effectful_temporal_repair::propose(q,evidence,c)?;
+ if let (Some(row),Some(other))=(&mut existing,composed.as_ref()){
+  if row.is_object(){let mut contributions=Vec::new();let mut extent=0;retain_investigation(&mut contributions,other.clone(),q["grant"]["memoryBytes"].as_u64().unwrap_or(128<<20)/8,&mut extent)?;row["actualOriginalTemporalCompositionInvestigation"]=json!(contributions);}
+ }
+ Ok(existing.or(composed))
+}
 pub(super) fn words(source:&str)->BTreeSet<String>{
  let mut out=BTreeSet::new();let mut token=String::new();let chars=source.chars().collect::<Vec<_>>();
  for (i,&ch) in chars.iter().enumerate(){
@@ -138,17 +159,25 @@ fn observation_role(objective:&str,entry:&Value)->(u64,u64){
 fn prepare_bounds(s:&mut Value,objective:&str,diagnostic:bool,broad:bool)->Result<(),String>{
  let priorities=s["sourceImpactInvestigation"]["rankedPriorities"].clone();
  let witnessed=s["actualNativeFailureComponentWitnesses"].as_array().cloned().unwrap_or_default();
+ // Invert the exact source identity once. All genuinely distinct
+ // witnessed components can influence investigation order, without a
+ // candidate-by-witness Cartesian scan or a fixed diagnosis count.
+ let mut by_declaration=BTreeMap::<(&str,&str,&str),Vec<usize>>::new();
+ for(i,w)in witnessed.iter().enumerate(){if let(Some(path),Some(pin),Some(symbol))=(w["originalFilePath"].as_str(),w["originalFileSha256"].as_str(),w["originalSymbol"].as_str().and_then(|v|v.rsplit("::").next())){by_declaration.entry((path,pin,symbol)).or_default().push(i);}}
  let explicit=if broad{explicit_observation_names(s["candidates"].as_array().ok_or("E_REVISION: original source role candidates")?,objective)}else{BTreeSet::new()};
  s["explicitObservationSymbolMentions"]=json!(explicit);
  let rows=s["candidates"].as_array_mut().ok_or("E_REVISION: original source role candidates")?;
  for (i,row)in rows.iter_mut().enumerate(){row["originalSourceOrder"]=json!(i);
     let actual=row["entry"]["symbol"].as_str().unwrap_or("");
-    let matches=witnessed.iter().filter(|w|w["originalFilePath"]==row["entry"]["path"]&&w["originalFileSha256"]==row["originalSourceSha256"]&&w["originalSymbol"].as_str().is_some_and(|s|s.rsplit("::").next()==Some(actual))).collect::<Vec<_>>();
-    if matches.len()==1{row["actualFailureComponentInvestigationWitness"]=matches[0].clone();}if diagnostic{row["entry"]["diagnosticExceptionalContracts"]=json!(true);}row["roleUpperBounds"]=json!(repository_probe_objective::role_upper_bounds(objective,&row["entry"])?);if broad{let symbol=row["entry"]["symbol"].as_str().unwrap_or("");let score=if explicit.is_empty()||explicit.contains(symbol){observation_role(objective,&row["entry"])}else{(0,0)};row["sourceBehaviorRoleScore"]=json!(score);}}
+    let matches=by_declaration.get(&(row["entry"]["path"].as_str().unwrap_or(""),row["originalSourceSha256"].as_str().unwrap_or(""),actual)).cloned().unwrap_or_default();
+    let priority=matches.iter().filter_map(|i|witnessed[*i]["rank"].as_u64()).max().unwrap_or(0);
+    if let [i]=matches.as_slice(){row["actualFailureComponentInvestigationWitness"]=witnessed[*i].clone();}
+    if !matches.is_empty(){row["actualFailureComponentInvestigationWitnessOrdinals"]=json!(matches);row["actualFailureComponentInvestigationPriority"]=json!(priority);}
+    if diagnostic{row["entry"]["diagnosticExceptionalContracts"]=json!(true);}row["roleUpperBounds"]=json!(repository_probe_objective::role_upper_bounds(objective,&row["entry"])?);if broad{let symbol=row["entry"]["symbol"].as_str().unwrap_or("");let score=if explicit.is_empty()||explicit.contains(symbol){observation_role(objective,&row["entry"])}else{(0,0)};row["sourceBehaviorRoleScore"]=json!(score);}}
  // Only search order is changed. All equal or potentially better lexical
  // bounds are still submitted for original typed linkage.
  rows.sort_by_key(|row|std::cmp::Reverse((if broad{pair(&row["sourceBehaviorRoleScore"])}else{row["roleUpperBounds"].as_array().into_iter().flatten().map(|b|pair(&b["score"])).max().unwrap_or((0,0))},
-    row["actualFailureComponentInvestigationWitness"]["rank"].as_u64().unwrap_or(0),priorities[row["entry"]["path"].as_str().unwrap_or("")].as_u64().unwrap_or(0))));
+    row["actualFailureComponentInvestigationPriority"].as_u64().or_else(||row["actualFailureComponentInvestigationWitness"]["rank"].as_u64()).unwrap_or(0),priorities[row["entry"]["path"].as_str().unwrap_or("")].as_u64().unwrap_or(0))));
  Ok(())
 }
 fn discovery(s:&Value)->Value{json!({"sourceIndexDigest":s["indexDigest"],"indexedSourceUnits":s["indexedSourceUnits"],"sourceManifestEntries":s["sourceManifestEntries"],"unresolvedSourceUnits":s["unresolvedSourceUnits"],"retiredDeepIndexUnits":s["retiredDeepIndexUnits"],"compactDeclarationDiscovery":true,"globalCallGraphRetainedForDiscovery":s["sourceImpactInvestigation"].is_object(),"sourceImpactInvestigation":s["sourceImpactInvestigation"],"sourceBoundFailureDiagnosisWitnesses":s["actualNativeFailureComponentWitnesses"],"failureDiagnosisWitnessesAffectSearchOrderNotMeaningOrDefectProof":true,"strictRoleDominancePreservesAllEqualOrBetterCandidates":true,"admittedTypedEntries":s["candidateCount"],"unadmittedFunctionDeclarations":s["unsupported"],"evaluatedEntryCandidates":s["evaluated"],"selectedEntries":s["selected"],"ambiguousSourceSpans":s["ambiguity"],"linkedReturnShapeRoleTieBreaks":s["linkedReturnShapeRoleTieBreaks"],"explicitObservationSymbolMentions":s["explicitObservationSymbolMentions"],"ownerSuppliedEntryPoints":false,"independentSourceEvaluationEstablished":false})}
@@ -253,16 +282,27 @@ fn run_inner(q:&Value,c:&AtomicBool)->Result<Value,String>{
   let st=&cp["state"];if cp["digest"]!=digest("control.source.autodiscovered-repair.cursor",st)?||st["inputDigest"]!=id||st["schema"]!="asterion.control.source-autodiscovered-repair-cursor/1"{return Err("E_REVISION: original source discovery cursor changed".into())}st.clone()
  }else{json!({"schema":"asterion.control.source-autodiscovered-repair-cursor/1","inputDigest":id,"phase":"index","child":null,"at":0,"evaluated":[],"selected":[],"ambiguity":[]})};
  if let Some(witnesses)=q.get("actualNativeFailureComponentWitnesses"){
-  let rows=witnesses.as_array().filter(|r|r.len()<=24).ok_or("E_SCOPE: original actual failure component witnesses")?;
+  let rows=witnesses.as_array().ok_or("E_SCOPE: original actual failure component witnesses")?;
   if q["snapshot"]["repositoryId"]!="Control/actual-built-intelligence"{return Err("E_SCOPE: exact own built source failure component witnesses required".into());}
-  let files=q["snapshot"]["files"].as_array().ok_or("E_SCOPE: exact original built source files")?;
-  for w in rows{
-   let path=w["originalFilePath"].as_str().ok_or("E_SCOPE: actual original failure component path")?;
-   let row=files.iter().find(|f|f["path"]==path).ok_or("E_INTEGRITY: original diagnostic source file absent")?;
-   let source=row["source"].as_str().ok_or("E_SCOPE: original diagnostic source bytes")?;
-   if w["originalFileSha256"]!=asterion_store::persistence::hash(source.as_bytes())||w["actualRuntimeDefectEstablished"]!=false||w["rank"].as_u64().is_none(){return Err("E_INTEGRITY: original diagnostic source witness changed".into());}
+  let memory=q["grant"]["memoryBytes"].as_u64().unwrap_or(256<<20);
+  let required=resident_bytes(witnesses)?.saturating_mul(4);
+  if required>memory/4{return suspended(&s,json!({"kind":"memory","minimumMemoryBytes":required.saturating_mul(4),"actualCompleteOriginalFailureWitnessesRequired":true}));}
+  if s["actualNativeFailureComponentWitnesses"]!=*witnesses{
+   // The cursor input digest already binds the full original snapshot and
+   // witness inventory. A verified unchanged checkpoint need not hash
+   // the same large source file once per witness once per quantum.
+   let files=q["snapshot"]["files"].as_array().ok_or("E_SCOPE: exact original built source files")?;
+   let mut index=BTreeMap::<&str,&str>::new();let mut hashes=BTreeMap::<&str,String>::new();
+   for row in files{if c.load(Ordering::Acquire){return suspended(&s,json!({"kind":"interrupted"}));}let path=row["path"].as_str().ok_or("E_SCOPE: original built source path")?;let source=row["source"].as_str().ok_or("E_SCOPE: original diagnostic source bytes")?;if index.insert(path,source).is_some(){return Err("E_INTEGRITY: duplicate original diagnostic source file".into());}}
+   for w in rows{
+    if c.load(Ordering::Acquire){return suspended(&s,json!({"kind":"interrupted"}));}
+    let path=w["originalFilePath"].as_str().ok_or("E_SCOPE: actual original failure component path")?;
+    let source=index.get(path).ok_or("E_INTEGRITY: original diagnostic source file absent")?;
+    let pin=hashes.entry(path).or_insert_with(||asterion_store::persistence::hash(source.as_bytes()));
+    if w["originalFileSha256"].as_str()!=Some(pin.as_str())||w["actualRuntimeDefectEstablished"]!=false||w["rank"].as_u64().is_none(){return Err("E_INTEGRITY: original diagnostic source witness changed".into());}
+   }
+   s["actualNativeFailureComponentWitnesses"]=witnesses.clone();
   }
-  s["actualNativeFailureComponentWitnesses"]=witnesses.clone();
  }
  if c.load(Ordering::Acquire){return suspended(&s,json!({"kind":"interrupted"}));}
  if s["phase"]=="index"{compact_start(&mut s,q,c)?;return suspended(&s,Value::Null);}
@@ -284,6 +324,7 @@ fn run_inner(q:&Value,c:&AtomicBool)->Result<Value,String>{
     result
    };
    let mut report=s["staticPriorOutcome"].clone();if !report.is_object(){return Err("E_INTEGRITY: original native investigation fallback outcome missing".into());}
+   let prior_compiler=exact_compiler_frontier(&report);
    report["schema"]=json!("asterion.control.source-autodiscovered-repair/1");report["originalObjective"]=json!(objective);report["complete"]=json!(true);report["objectiveComplete"]=json!(false);report["actualOriginalStaticSourceIndexEstablished"]=json!(true);report["actualOriginalCompilerDiagnosticAlternativeAvailable"]=json!(true);report["actualNativeImporterRequiredForOriginalSourceInvestigation"]=json!(false);
    report["actualOriginalRepositoryImpact"]=super::repository_investigation::impact(&index,objective,c)?;
    let mut budget=super::transfer_learning::Budget::new(&json!({"grant":grant}))?;
@@ -291,6 +332,12 @@ fn run_inner(q:&Value,c:&AtomicBool)->Result<Value,String>{
    let goal=match super::repository_investigation::static_goal(&q["snapshot"],&index,objective,&grant,q["diagnoseOnly"]!=true,&mut budget,c){Ok(v)=>v,Err(e)if e.starts_with("E_CANCELLED")||e.starts_with("E_INTEGRITY")=>return Err(e),Err(e)=>json!({"actualOriginalStaticGoalArchitectureUnresolved":e})};
    if let Some(alternative)=goal.get("actualOriginalStaticJointSourceConstructionAlternative").filter(|x|x["candidateSnapshot"]["files"].as_array().is_some_and(|f|!f.is_empty())){
      report["state"]=json!("native-original-static-joint-source-candidate-unverified");report["candidateSnapshot"]=alternative["candidateSnapshot"].clone();let proposal=exact_static_source_proposal(&q["snapshot"],alternative,c)?;report["actualOriginalSourcePreimagesVerified"]=json!(proposal.as_ref().is_some_and(|v|v["actualOriginalAndRevisedSourceInventoryRevalidated"]==true));report["sourceProposal"]=json!(proposal);report["actualStaticCandidateRequiresReviewedCompilerAndFreshIndependentBehavior"]=json!(true);
+   }else if prior_compiler{
+    // An unresolved static interpretation cannot erase an original
+    // runnable compiler probe plan and its authority boundary. The host
+    // can now review and execute that exact plan, rather than receiving
+    // a generic incomplete source diagnosis with no action to take.
+    report["schema"]=json!("asterion.control.original-behavioral-compiler-frontier/1");report["state"]=json!("objective-compiler-behavioral-frontier-proposed");
    }else{report["state"]=json!("native-original-static-repository-investigation-unresolved-runtime");}
    report["actualOriginalGoalStaticArchitecture"]=goal;report["actualIndependentOriginalMeaningEstablished"]=json!(false);report["productionActivationAuthorized"]=json!(false);report["publicationAuthorized"]=json!(false);report["externalEffectsAuthorized"]=json!(false);report["receipt"]=budget.receipt();return Ok(report)
   }
@@ -444,10 +491,26 @@ fn run_inner(q:&Value,c:&AtomicBool)->Result<Value,String>{
     spans.entry(span).or_default().push((i,(lexical.0,lexical.1,result_evidence)));
    }}
    if spans.is_empty(){
-    let evidence=discovery(&s);
-    if q["diagnoseOnly"]!=true{if let Some(mut plan)=super::repository_behavioral_compiler::propose(q,&evidence,c)?{plan["entryDiscovery"]=evidence;return Ok(plan);}if let Some(plan)=structural_temporal_candidate(q,&evidence,c)?{return Ok(plan);}}
-    match repository_production_contract_invention::propose(q,&evidence,c){Ok(Some(plan))=>return Ok(plan),Ok(None)=>{},Err(e)if e.starts_with("E_CANCELLED")||e.starts_with("E_INTEGRITY")=>return Err(e),Err(_)=>{}}
+    let evidence=discovery(&s);let mut contributions=Vec::new();let mut contribution_extent=0u64;let contribution_memory=available/6;
+    let mut compiler_frontier=None;
+    if q["diagnoseOnly"]!=true{
+     match super::repository_behavioral_compiler::propose(q,&evidence,c){
+      Ok(Some(mut plan))=>{plan["entryDiscovery"]=evidence.clone();if exact_compiler_frontier(&plan){compiler_frontier=Some(plan);}else{retain_investigation(&mut contributions,plan,contribution_memory,&mut contribution_extent)?;}},
+      Ok(None)=>{},Err(e)if e.starts_with("E_CANCELLED")||e.starts_with("E_INTEGRITY")=>return Err(e),Err(e)=>retain_investigation(&mut contributions,json!({"actualOriginalCompilerSourceInvestigationDeferred":e}),contribution_memory,&mut contribution_extent)?
+     }
+     match structural_temporal_candidate(q,&evidence,c){
+      Ok(Some(mut plan)) if actual_isolated_source_candidate(&plan)=>{plan["actualOtherOriginalInvestigationContributions"]=json!(contributions);if let Some(frontier)=compiler_frontier{plan["actualAlternativeCompilerBehavioralFrontier"]=frontier;}return Ok(plan);},
+      Ok(Some(plan))=>retain_investigation(&mut contributions,plan,contribution_memory,&mut contribution_extent)?,Ok(None)=>{},
+      Err(e)if e.starts_with("E_CANCELLED")||e.starts_with("E_INTEGRITY")=>return Err(e),Err(e)=>retain_investigation(&mut contributions,json!({"actualOriginalStructuralTemporalInvestigationDeferred":e}),contribution_memory,&mut contribution_extent)?
+     }
+    }
+    match repository_production_contract_invention::propose(q,&evidence,c){
+     Ok(Some(mut plan)) if actual_isolated_source_candidate(&plan)=>{plan["complete"]=json!(true);plan["objectiveComplete"]=json!(false);plan["actualOtherOriginalInvestigationContributions"]=json!(contributions);if let Some(frontier)=compiler_frontier{plan["actualAlternativeCompilerBehavioralFrontier"]=frontier;}return Ok(plan);},
+     Ok(Some(plan))=>retain_investigation(&mut contributions,plan,contribution_memory,&mut contribution_extent)?,Ok(None)=>{},
+     Err(e)if e.starts_with("E_CANCELLED")||e.starts_with("E_INTEGRITY")=>return Err(e),Err(e)=>retain_investigation(&mut contributions,json!({"actualOriginalProductionContractInvestigationDeferred":e}),contribution_memory,&mut contribution_extent)?
+    }
     let mut unresolved=finish(&s,"No original source role and typed condition established a covered objective.")?;
+    unresolved["actualOtherOriginalInvestigationContributions"]=json!(contributions);
     unresolved["actualOriginalSourceOwnedDocumentationInventory"]=super::repository_semantic_search::documented::original_prose_inventory(q,c)?;
     if q["snapshot"]["files"].as_array().is_some_and(|files|files.iter().any(|f|f["path"].as_str().is_some_and(|p|p.ends_with(".py")))){
       // An untyped class is an executable source protocol, not an absent
@@ -459,7 +522,8 @@ fn run_inner(q:&Value,c:&AtomicBool)->Result<Value,String>{
          if let Some((candidate,snapshot))=exact_object_transaction(&q["snapshot"],transaction)?{
           let mut report=protocol.clone();report["schema"]="asterion.control.objective-source-repair/1".into();
           report["complete"]=json!(true);report["objectiveComplete"]=json!(false);report["candidate"]=candidate;if let Some(snapshot)=snapshot{report["candidateSnapshot"]=snapshot;}
-          report["ownerSuppliedEntryPoints"]=json!(false);report["independentSourceEvaluationEstablished"]=json!(false);report["originalSnapshotModified"]=json!(false);
+          report["ownerSuppliedEntryPoints"]=json!(false);report["independentSourceEvaluationEstablished"]=json!(false);report["originalSnapshotModified"]=json!(false);report["actualOtherOriginalInvestigationContributions"]=unresolved["actualOtherOriginalInvestigationContributions"].clone();
+          if let Some(frontier)=compiler_frontier{report["actualAlternativeCompilerBehavioralFrontier"]=frontier;}
           return Ok(report);
          }
         }
@@ -479,6 +543,7 @@ fn run_inner(q:&Value,c:&AtomicBool)->Result<Value,String>{
       unresolved["actualOriginalUntypedSourceEffectControlFlow"]=super::repository_investigation::effect_graph(&q["snapshot"],objective,memory,c)?;
       unresolved["untypedSourceEffectsAndInvariantHypothesesRetained"]=json!(true);
     }
+    if let Some(mut frontier)=compiler_frontier{frontier["actualOtherOriginalSourceInvestigations"]=unresolved;return Ok(frontier);}
     return Ok(unresolved)
    }
    let mut chosen=BTreeSet::new();let mut ambiguity=vec![];let mut return_ties=vec![];

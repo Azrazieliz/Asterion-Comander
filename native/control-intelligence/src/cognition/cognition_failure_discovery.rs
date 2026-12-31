@@ -11,6 +11,13 @@ use syn::{visit::{self,Visit},ExprCall,ExprMethodCall,LitStr,Item,ItemFn,ImplIte
 type R<T>=Result<T,String>;
 #[path="cognition_failure_convergence.rs"] mod cognition_failure_convergence;
 fn sha(s:&str)->String{asterion_store::persistence::hash(s.as_bytes())}
+/// Hash the exact existing JSON serialization without allocating a second
+/// full string of a long retained conversation or replay checkpoint.
+fn json_sha(v:&Value)->R<String>{
+ use sha2::{Digest,Sha256};use std::io::Write;
+ struct Sink(Sha256);impl Write for Sink{fn write(&mut self,bytes:&[u8])->std::io::Result<usize>{self.0.update(bytes);Ok(bytes.len())}fn flush(&mut self)->std::io::Result<()>{Ok(())}}
+ let mut sink=Sink(Sha256::new());serde_json::to_writer(&mut sink,v).map_err(|e|e.to_string())?;Ok(format!("{:x}",sink.0.finalize()))
+}
 fn st<'a>(v:&'a Value,k:&str)->R<&'a str>{v[k].as_str().filter(|s|!s.is_empty()).ok_or_else(||format!("E_TYPE: cognition failure observation {k}"))}
 fn stop(c:&AtomicBool)->R<()>{if c.load(Ordering::Acquire){Err("E_CANCELLED: original cognition failure diagnosis".into())}else{Ok(())}}
 fn words(s:&str)->BTreeSet<String>{let mut a=String::new();let mut lower=false;for c in s.chars(){if lower&&c.is_uppercase(){a.push(' ');}a.push(if c.is_alphanumeric(){c.to_lowercase().next().unwrap_or(c)}else{' '});lower=c.is_lowercase();}a.split_whitespace().filter(|w|w.len()>2&&!matches!(*w,"the"|"and"|"for"|"with"|"that"|"from"|"this"|"was"|"has"|"are")).map(str::to_owned).collect()}
@@ -357,15 +364,16 @@ fn source_diagnosis(nodes:&[Node],edges:&[(usize,usize,String)],observation:&Val
 }
 pub(super) fn discover(q:&Value,c:&AtomicBool)->R<Value>{
     stop(c)?;let observation=&q["failureObservation"];let body=&observation["body"];
-    if observation["digest"]!=sha(&body.to_string())||body["schema"]!="asterion.control.retained-cognition-failure-observation/1"||
+    if observation["digest"]!=json_sha(body)?||body["schema"]!="asterion.control.retained-cognition-failure-observation/1"||
         body["externalEffectsAuthorized"]!=false||body["hostOriginalConversationRevalidated"]!=true{
         return Err("E_SCOPE: exact retained original ordinary cognition failure observation required".into());
     }
     let original=st(body,"originalObjective")?;
     let actual=body["actualDeliveredText"].as_str().unwrap_or("");
     let correction=body["selectedOriginalCorrection"].as_str().unwrap_or("");
-    if original.len()>8192||actual.len()>16384||correction.len()>8192{return Err("E_RESOURCE: original cognition failure extent".into());}
     let memory=q["grant"]["memoryBytes"].as_u64().unwrap_or(128<<20);
+    let extent=super::engineering::resident_bytes(body)?.saturating_mul(4);
+    if extent>memory/2{return Err(format!("E_RESOURCE: exact original cognition failure requires {} bytes before source diagnosis",extent.saturating_mul(2)));}
     let original_semantics=objective(original,memory,c)?;
     let correction_semantics=if correction.is_empty(){Value::Null}else{objective(correction,memory,c)?};
     let contract=&original_semantics["sourceObligationContract"];
@@ -443,13 +451,15 @@ pub(super) fn capture(q:&Value,c:&AtomicBool)->R<Value>{
     let correction=b["selectedOriginalCorrection"].as_str().ok_or("E_TYPE: selected original correction")?;
     if b["schema"]!="asterion.control.retained-cognition-failure-observation/1"||b["hostOriginalConversationRevalidated"]!=true||
         b["externalEffectsAuthorized"]!=false||b["newRetentionAuthorityGranted"]!=false||
-        b["originalObjectiveSha256"]!=sha(original)||b["actualDeliveredTextSha256"]!=sha(actual)||b["correctionSha256"]!=sha(correction)||
-        original.len()>8192||actual.len()>16384||correction.len()>8192{return Err("E_SCOPE: exact retained original failure bytes required".into());}
+        b["originalObjectiveSha256"]!=sha(original)||b["actualDeliveredTextSha256"]!=sha(actual)||b["correctionSha256"]!=sha(correction){return Err("E_SCOPE: exact retained original failure bytes required".into());}
+    let memory=q["grant"]["memoryBytes"].as_u64().unwrap_or(128<<20);
+    let extent=super::engineering::resident_bytes(b)?.saturating_mul(4);
+    if extent>memory{return Err(format!("E_RESOURCE: exact retained original failure requires {extent} bytes"));}
     for k in ["project","conversation","originalRequestId","actualReplyId","actualReplyState"]{st(b,k)?;}
     if b["actualReplyState"]!="failed"&&!(b["actualReplyState"]=="unresolved"&&b["actualObjectiveIncompletenessObserved"]==true)&&correction.is_empty()&&b["actualWorkResultPin"].as_str().is_none(){
         return Err("E_SCOPE: actual retained failure or selected correction required".into());
     }
-    Ok(json!({"body":b,"digest":sha(&b.to_string()),"externalEffectsAuthorized":false}))
+    Ok(json!({"body":b,"digest":json_sha(b)?,"externalEffectsAuthorized":false}))
 }
 /// Reproduce the selected original conversation through the actual native
 /// interactive executor in a fresh isolated context. Replaying a selected
@@ -457,33 +467,36 @@ pub(super) fn capture(q:&Value,c:&AtomicBool)->R<Value>{
 /// Never invoke pending action plans, connector calls or durable publication.
 pub(super) fn replay(q:&Value,c:&AtomicBool)->R<Value>{
     stop(c)?;let failure=&q["failureObservation"];let body=&failure["body"];
-    if failure["digest"]!=sha(&body.to_string())||body["schema"]!="asterion.control.retained-cognition-failure-observation/1"||
+    if failure["digest"]!=json_sha(body)?||body["schema"]!="asterion.control.retained-cognition-failure-observation/1"||
         body["hostOriginalConversationRevalidated"]!=true||body["externalEffectsAuthorized"]!=false{return Err("E_SCOPE: exact retained original conversation replay".into());}
-    let mut turns=Vec::new();
-    if let Some(prefix)=body["selectedReplayPrefix"].as_array(){
-        if prefix.len()>8{return Err("E_RESOURCE: original cognition replay prefix extent".into());}
-        for turn in prefix{
-            let text=st(turn,"text")?;
-            if text.len()>8192||sha(text)!=st(turn,"textSha256")?{return Err("E_INTEGRITY: original selected replay prefix changed".into());}
-            turns.push(json!({"text":text,"originalRequestId":turn["originalRequestId"],"actualReplyId":turn["actualReplyId"],
-                "originalReplySha256":turn["originalReplySha256"]}));
-        }
-    }
-    turns.push(json!({"text":st(body,"originalObjective")?,"originalRequestId":body["originalRequestId"],
-        "actualReplyId":body["actualReplyId"],"originalReplySha256":body["actualDeliveredTextSha256"]}));
+    let prefix=body["selectedReplayPrefix"].as_array().map(Vec::as_slice).unwrap_or(&[]);
+    let count=prefix.len().checked_add(1).ok_or("E_RESOURCE: original selected replay turn extent")?;
+    let memory=q["grant"]["memoryBytes"].as_u64().unwrap_or(128<<20);
+    let original_extent=super::engineering::resident_bytes(body)?.saturating_mul(3);
+    if original_extent>memory/2{return Err(format!("E_RESOURCE: exact selected replay prefix requires {} bytes before cognition",original_extent.saturating_mul(2)));}
+    // New replay cursors are bound directly to the whole validated original
+    // failure body. Keep older exact cursor digests compatible; no need to
+    // re-copy every original utterance as another JSON turn list each time.
+    let profile=if q["replayCheckpoint"].is_null(){2}else{q["replayCheckpoint"]["body"]["actualReplayInputProfile"].as_u64().unwrap_or(1)};
+    if !matches!(profile,1|2){return Err("E_SCOPE: original cognition replay input profile".into());}
+    let final_turn=json!({"text":st(body,"originalObjective")?,"originalRequestId":body["originalRequestId"],"actualReplyId":body["actualReplyId"],"originalReplySha256":body["actualDeliveredTextSha256"]});
+    if profile==1||q["replayCheckpoint"].is_null(){for turn in prefix{stop(c)?;let text=st(turn,"text")?;if sha(text)!=st(turn,"textSha256")?{return Err("E_INTEGRITY: original selected replay prefix changed".into());}}}
+    let turn_digest=if profile==1{
+      let mut legacy=prefix.iter().map(|turn|json!({"text":turn["text"],"originalRequestId":turn["originalRequestId"],"actualReplyId":turn["actualReplyId"],"originalReplySha256":turn["originalReplySha256"]})).collect::<Vec<_>>();legacy.push(final_turn.clone());json_sha(&json!(legacy))?
+    }else{sha(&format!("control.exact-selected-original-replay/2:{}:{count}",st(failure,"digest")?))};
     let mut state=if q["replayCheckpoint"].is_null(){
-        json!({"schema":"asterion.control.isolated-cognition-failure-replay/1","originalFailureDigest":failure["digest"],
-            "turnDigest":sha(&json!(turns).to_string()),"exactReplayKernelSourcePin":q["exactReplayKernelSourcePin"],"replayLanguageMode":"auto","registeredOrdinaryUtteranceIdentities":true,"at":0,"child":null,"context":null,"receipts":[]})
+        json!({"schema":"asterion.control.isolated-cognition-failure-replay/1","originalFailureDigest":failure["digest"],"actualReplayInputProfile":2,
+            "turnDigest":turn_digest,"exactReplayKernelSourcePin":q["exactReplayKernelSourcePin"],"replayLanguageMode":"auto","registeredOrdinaryUtteranceIdentities":true,"at":0,"child":null,"context":null,"receipts":[]})
     }else{
-        let cp=&q["replayCheckpoint"];if cp["digest"]!=sha(&cp["body"].to_string()){return Err("E_INTEGRITY: original cognition replay cursor changed".into());}
+        let cp=&q["replayCheckpoint"];if cp["digest"]!=json_sha(&cp["body"])?{return Err("E_INTEGRITY: original cognition replay cursor changed".into());}
         cp["body"].clone()
     };
-    if state["originalFailureDigest"]!=failure["digest"]||state["turnDigest"]!=sha(&json!(turns).to_string())||state["exactReplayKernelSourcePin"]!=q["exactReplayKernelSourcePin"]{
+    if state["originalFailureDigest"]!=failure["digest"]||state["turnDigest"]!=turn_digest||state["exactReplayKernelSourcePin"]!=q["exactReplayKernelSourcePin"]{
         return Err("E_SCOPE: original retained cognition failure replay input changed".into());
     }
     let at=state["at"].as_u64().ok_or("E_TYPE: cognition replay turn")? as usize;
-    if at>turns.len()||state["receipts"].as_array().is_none_or(|r|r.len()!=at){return Err("E_INTEGRITY: cognition replay cursor turn boundary".into());}
-    if at==turns.len(){
+    if at>count||state["receipts"].as_array().is_none_or(|r|r.len()!=at){return Err("E_INTEGRITY: cognition replay cursor turn boundary".into());}
+    if at==count{
         let receipts=state["receipts"].as_array().unwrap();let last=receipts.last().ok_or("E_EVIDENCE: original failed turn not replayed")?;
         let prefix_match=receipts[..receipts.len()-1].iter().all(|r|r["actualReplyBytesReproduced"]==true);
         return Ok(json!({"state":"isolated-original-cognition-failure-replay-completed","originalFailureDigest":failure["digest"],
@@ -493,11 +506,15 @@ pub(super) fn replay(q:&Value,c:&AtomicBool)->R<Value>{
             "historicalContextIdentityEstablished":false,"historicalSpeechLocaleReconstructed":false,"actualReplayLanguageAdmission":state["replayLanguageMode"].as_str().unwrap_or("original-legacy-default"),"actualRegisteredOrdinaryUtteranceIdentitiesUsed":state["registeredOrdinaryUtteranceIdentities"]==true,"actualOriginalFailureCauseEstablished":false,
             "requiresIndependentExpectedOutcome":true,"newRetentionAuthorityGranted":false,"externalEffectsAuthorized":false}));
     }
-    let turn=&turns[at];let text=st(turn,"text")?;
+    let turn=prefix.get(at).unwrap_or(&final_turn);let text=st(turn,"text")?;if at<prefix.len()&&sha(text)!=st(turn,"textSha256")?{return Err("E_INTEGRITY: original selected replay turn bytes changed".into());}
     let basis=format!("isolated-failure-replay:{}:{at}",st(failure,"digest")?);
     let source=if state["registeredOrdinaryUtteranceIdentities"]==true{format!("utterance:{}",sha(&basis))}else{basis};
+    let receipt_extent=super::engineering::resident_bytes(&state["receipts"])?.saturating_mul(3);
+    let reserve=original_extent.saturating_add(receipt_extent);
+    if reserve>=memory/2{return Err(format!("E_RESOURCE: exact selected replay evidence requires {} bytes before next cognition turn",reserve.saturating_mul(2)));}
+    let mut grant=q["grant"].clone();if profile==2{grant["memoryBytes"]=json!(memory-reserve);}
     let mut request=json!({"operation":"cognition.interact","sourceId":source,"objectiveId":format!("{source}:objective"),
-        "requestId":format!("replay-{at}"),"grant":q["grant"]});
+        "requestId":format!("replay-{at}"),"grant":grant});
     if state["replayLanguageMode"]=="auto"{request["language"]=json!("auto");}
     if state["child"].is_null(){
         request["text"]=json!(text);request["objectiveAnalysisAuthorized"]=json!(true);
@@ -523,6 +540,6 @@ pub(super) fn replay(q:&Value,c:&AtomicBool)->R<Value>{
         state["receipts"].as_array_mut().unwrap().push(ret);state["at"]=json!(at+1);
         state["context"]=actual["context"].clone();state["child"]=Value::Null;
     }
-    Ok(json!({"state":"suspended","replayCheckpoint":{"body":state,"digest":sha(&state.to_string())},
+    Ok(json!({"state":"suspended","replayCheckpoint":{"body":state,"digest":json_sha(&state)?},
         "completedOriginalReplayTurns":state["at"],"newRetentionAuthorityGranted":false,"externalEffectsAuthorized":false}))
 }

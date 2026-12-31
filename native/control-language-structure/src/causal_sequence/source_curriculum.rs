@@ -62,3 +62,66 @@ impl Plan{
  }
  pub(super) fn report(&self)->Value{let rows=self.groups.iter().map(|(language,kinds)|json!({"language":language,"actualOriginalContextCohorts":kinds.iter().map(|(kind,sources)|json!({"contextKind":kind,"actualOriginalSourceGroups":sources.len(),"actualOriginalTargetRows":sources.values().map(|v|v.rows).sum::<u64>(),"actualOriginalEncodedTargets":sources.values().map(|v|v.targets).sum::<u64>(),"actualRelativeTargetContribution":sources.iter().map(|(source,v)|v.targets as f64*self.weights[language][kind][source]).sum::<f64>()})).collect::<Vec<_>>()})).collect::<Vec<_>>();json!({"schema":"asterion.control.source-context-effective-exposure/1","exactOriginalFitDigest":self.source_digest,"actualOriginalLanguageContextCohorts":rows,"originalTargetsRepeatedOrSynthesized":false,"independentSelectionOrHeldSourcesConsulted":false,"noContextCoverageInferredFromOtherLanguage":true})}
 }
+
+
+/// Locally stable exposure allocation for a new isolated candidate.
+/// Previously the rarest language/source forced a *global* reduction of
+/// all learning steps. One small cohort could thus make learning almost
+/// stationary even for unrelated well-observed languages. Start from
+/// square-root language mass (rather than exact inverse corpus size), then
+/// conserve the declared total nominal target contribution under the same
+/// per-context numerical trust bound. Saturation is local: redistribute
+/// only the unspent mass across the other actual fit cohorts.
+pub(super) struct LocalSteps {scale:f64,cap:f64,targets:f64,requested:f64,scheduled:f64,saturated:u64}
+impl LocalSteps {
+ pub(super) fn acquire(counts:&BTreeMap<String,u64>,curriculum:Option<&Plan>,lr:f32,memory:u64,work:&mut u64,c:&AtomicBool)->Result<Self>{
+  let cap=0.1f64;
+  let nominal=f64::from(lr);
+  if counts.is_empty()||counts.values().any(|&v|v==0)||!nominal.is_finite()||nominal<=0.||nominal>cap+f64::from(f32::EPSILON){return Err("E_NUMERIC: original local source learning-step extent".into());}
+  // The maximum legal optimizer step is unchanged. At float32's
+  // representation of 0.1, the requested mass is the exact trust mass.
+  let nominal=nominal.min(cap);
+  let group_count=if let Some(plan)=curriculum{plan.groups.values().flat_map(|k|k.values()).map(BTreeMap::len).sum::<usize>()}else{counts.len()};
+  let extent=(group_count as u64).saturating_mul(64);
+  if extent>memory{return Err("E_RESOURCE: local source learning-step allocation".into());}
+  let levels=u64::from(usize::BITS-group_count.max(1).leading_zeros());
+  take_work(work,(group_count as u64).saturating_mul(levels.saturating_add(12)).saturating_add(counts.len()as u64))?;
+  let mut cohorts=Vec::<(f64,u64)>::with_capacity(group_count);
+  for(language,&count)in counts{
+   cancelled(c)?;
+   let base=1./(count as f64).sqrt();
+   if let Some(plan)=curriculum{
+    let kinds=plan.groups.get(language).ok_or("E_INTEGRITY: original fit language cohort absent")?;
+    for(kind,sources)in kinds{for(source,row)in sources{
+     cancelled(c)?;
+     let weight=plan.weights.get(language).and_then(|k|k.get(kind)).and_then(|g|g.get(source)).copied().ok_or("E_INTEGRITY: original fit source exposure weight absent")?;
+     cohorts.push((base*weight,row.targets));
+    }}
+   }else{cohorts.push((base,count));}
+  }
+  if cohorts.len()!=group_count||cohorts.iter().any(|(w,n)|!w.is_finite()||*w<=0.||*n==0){return Err("E_INTEGRITY: local original learning-step cohorts".into());}
+  cohorts.sort_by(|a,b|b.0.total_cmp(&a.0));
+  let targets=cohorts.iter().map(|(_,n)|*n as f64).sum::<f64>();
+  let requested=targets*nominal;
+  let mut remaining=requested;
+  let mut weighted=cohorts.iter().map(|(w,n)|*w*(*n as f64)).sum::<f64>();
+  let mut saturated=0u64;let mut scale=0f64;
+  for(i,&(weight,n))in cohorts.iter().enumerate(){
+   cancelled(c)?;
+   if weighted<=0.||!weighted.is_finite(){return Err("E_NUMERIC: original local source allocation mass".into());}
+   scale=remaining/weighted;
+   if scale*weight<=cap||i+1==cohorts.len(){break;}
+   saturated=saturated.saturating_add(1);remaining=(remaining-cap*(n as f64)).max(0.);weighted-=weight*(n as f64);
+   // Avoid catastrophic cancellation when the last few rare/large
+   // cohorts differ by an extreme original evidence extent.
+   if weighted<=f64::EPSILON*targets{weighted=cohorts[i+1..].iter().map(|(w,n)|*w*(*n as f64)).sum();}
+  }
+  let scheduled=cohorts.iter().map(|(w,n)|(scale*(*w)).min(cap)*(*n as f64)).sum::<f64>();
+  if !scale.is_finite()||scale<=0.||!scheduled.is_finite()||(scheduled-requested).abs()>1e-8*requested.max(1.){return Err("E_NUMERIC: local source learning-step mass did not reconcile".into());}
+  Ok(Self{scale,cap,targets,requested,scheduled,saturated})
+ }
+ pub(super) fn step(&self,count:u64,source_weight:f64,context:usize)->f64{
+  (self.scale*source_weight/(count as f64).sqrt()).min(self.cap)/context as f64
+ }
+ pub(super) fn report(&self)->Value{json!({"schema":"asterion.control.local-source-step-exposure/1","actualOriginalFitTargets":self.targets,"actualDeclaredNominalTargetStepMass":self.requested,"actualAllocatedNominalTargetStepMass":self.scheduled,"actualLocallySaturatedSourceCohorts":self.saturated,"actualSourceStepScale":self.scale,"actualPerContextNumericalTrustBound":self.cap,"actualOriginalFitOnly":true,"actualExactEqualLanguageMassNotAssumed":true,"actualSourceTargetGradientEffectNotEstablishedBySchedule":true})}
+}

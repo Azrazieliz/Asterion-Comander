@@ -1,6 +1,7 @@
 //! Owned native perception, exact factor reasoning and resource primitives.
  //! This is a compilation boundary, not a second intelligence or provider.
 pub mod resource;
+pub mod source_correspondence_assignment;
 pub mod document_layout;
 mod document_information_structure;
 pub mod document_viewport;

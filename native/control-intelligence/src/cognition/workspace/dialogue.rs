@@ -1215,6 +1215,12 @@ pub(super) fn realize_scoped_leaf(s:&Interaction,atom:&Value,grant:&Value,cancel
 /// the original source. Only a source-qualified exact semantic replay can
 /// realize a translated conclusion; otherwise the caller may show source
 /// language evidence as such instead of claiming translation.
+/// Reuse the exact semantic identity of the common scoped predication,
+/// rather than interpreting two occurrences' display strings as different
+/// propositions. Different role/scope/language meanings remain distinct.
+pub(super) fn attributed_source_atom_key(atom:&Atom)->String{
+ if atom.predicate=="source_scoped_predication"{scoped_predication::canonical_key(atom)}else{atom.key()}
+}
 pub(super) fn realize_document_conclusion(s:&Interaction,atom:&Value,grant:&Value,cancel:&AtomicBool)->Result<Option<String>,String>{
  let Ok(a)=decode::<Atom>(atom,"attributed source conclusion")else{return Ok(None);};
  if matches!(s.language.as_str(),"fr"|"de"){return Ok(foreign_roles::render_reply_atom(s,&a,grant,cancel)?.and_then(|v|v["text"].as_str().map(str::to_owned)));}

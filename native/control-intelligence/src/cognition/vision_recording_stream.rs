@@ -39,7 +39,9 @@ pub(super) fn analyze(q:&Value,c:&AtomicBool)->Result<Value,String>{
  let mut segment=actual["pairComparisons"].as_array().ok_or("E_EVIDENCE: segment evidence")?.clone();
  for row in &mut segment{row["firstOrdinal"]=json!(start+u(row,"firstOrdinal")?);row["secondOrdinal"]=json!(start+u(row,"secondOrdinal")?);}
  let mut joined=vec![];if !previous.is_null(){joined.push(previous.clone());}joined.extend(segment.iter().cloned());
- let graph=super::sequence::graph(&joined,c)?;let mut still_active=BTreeMap::new();let mut closed=Vec::new();let mut visited=BTreeSet::new();let mut local_map=BTreeMap::new();let mut track_rows=Vec::new();
+ let memory=q["grant"]["memoryBytes"].as_u64().unwrap_or(192<<20);
+ let association_work=q["grant"]["temporalAssociationWork"].as_u64().unwrap_or_else(||q["grant"]["patchComparisons"].as_u64().unwrap_or(600000).saturating_mul(joined.len().max(1)as u64));
+ let graph=match super::sequence::graph(&joined,memory/4,association_work,c){Ok(g)=>g,Err(e)if e.starts_with("E_RESOURCE")=>return Ok(json!({"schema":"asterion.control.compact-temporal-recording-analysis/1","state":"renewable-resource-required","checkpoint":prior,"recordingSourceRoot":root,"consumedAdditionalFrames":0,"currentSegment":actual,"actualSourceAssociationDeferred":e,"externalModel":false,"externalEffectsAuthorized":false})),Err(e)=>return Err(e)};let mut still_active=BTreeMap::new();let mut closed=Vec::new();let mut visited=BTreeSet::new();let mut local_map=BTreeMap::new();let mut track_rows=Vec::new();
  for track in graph["tracks"].as_array().ok_or("E_EVIDENCE: continuity tracks")?{
   if c.load(Ordering::Acquire){return Err("E_CANCELLED: compact temporal recording".into())}
   let steps=track["segments"].as_array().filter(|x|!x.is_empty()).ok_or("E_EVIDENCE: continuity steps")?;

@@ -13,6 +13,7 @@ type R<T>=Result<T,String>;
 #[path="repository_production_documentary_oracle.rs"]mod documentary;
 #[path="repository_production_joint_transaction.rs"]mod joint_transaction;
 #[path="repository_rust_production_contract.rs"]mod rust_production;
+#[path="repository_production_predicate_witness.rs"]mod predicate_witness;
 fn k(v:&Value)->&str{v["_type"].as_str().unwrap_or("")}
 fn production(path:&str)->bool{
  if !path.ends_with(".py"){return false;}
@@ -39,10 +40,18 @@ fn formals(v:&Value)->Option<Vec<String>>{
  let mut r=vec![];for field in ["posonlyargs","args","kwonlyargs"]{for a in a[field].as_array()?{r.push(a["arg"].as_str()?.into());}}
  Some(r)
 }
-struct Module{path:String,source:String,body:Vec<Value>,definitions:BTreeMap<String,Value>}
+struct Module{path:String,module_name:Option<String>,source:String,body:Vec<Value>,definitions:BTreeMap<String,Value>}
 #[derive(Clone,Debug,Eq,PartialEq,Ord,PartialOrd)]struct Site{module:usize,symbol:String}
 fn entry(modules:&[Module],site:&Site)->Value{json!({"language":"python","path":modules[site.module].path,"symbol":site.symbol})}
-fn module_for(modules:&[Module],name:&str)->Option<usize>{
+fn module_for(modules:&[Module],name:&str,absolute:bool)->Option<usize>{
+ // The shared repository linker already preserves explicitly declared
+ // module identity and package-relative names. Use that identity here,
+ // rather than choosing an arbitrary suffix match in another package.
+ let exact=modules.iter().enumerate().filter(|(_,m)|m.module_name.as_deref()==Some(name)).map(|(i,_)|i).collect::<Vec<_>>();
+ match exact.as_slice(){[i]=>return Some(*i),[] if absolute=>{},_=>return None}
+ // Preserve the established absolute-source fallback; the reached program
+ // still has to resolve the exact original path and independently execute.
+ // A relative import, however, may never escape its canonical package.
  let base=name.replace('.',"/");let file=format!("{base}.py");let package=format!("{base}/__init__.py");
  let matches=modules.iter().enumerate().filter(|(_,m)|m.path==file||m.path==package||m.path.ends_with(&format!("/{file}"))||m.path.ends_with(&format!("/{package}"))).map(|(i,_)|i).collect::<Vec<_>>();
  match matches.as_slice(){[i]=>Some(*i),_=>None}
@@ -59,18 +68,25 @@ fn resolve(modules:&[Module],current:usize,callee:&Value,shadowed:&BTreeSet<Stri
  if parts.len()==1&&m.definitions.contains_key(first){found.insert(Site{module:current,symbol:first.clone()});}
  for row in &m.body{
   match k(row){
-   "ImportFrom" if row["level"].as_u64().unwrap_or(0)==0&&parts.len()==1=>{
-    let Some(base)=row["module"].as_str().and_then(|n|module_for(modules,n))else{continue;};
-    for a in row["names"].as_array().into_iter().flatten(){
-     let Some(symbol)=a["name"].as_str()else{continue;};
-     if a["asname"].as_str().unwrap_or(symbol)==first.as_str()&&modules[base].definitions.contains_key(symbol){found.insert(Site{module:base,symbol:symbol.into()});}
+   "ImportFrom"=>{
+    let level=row["level"].as_u64().unwrap_or(0);
+    let original=row["module"].as_str().unwrap_or("");
+    let qualified=if level==0{original.to_owned()}else{
+     let Some(current_name)=m.module_name.as_deref()else{continue;};
+     let Ok(name)=super::super::repository::resolve_module(current_name,&m.path,original,level)else{continue;};name
+    };
+    for alias in row["names"].as_array().into_iter().flatten(){
+     let Some(symbol)=alias["name"].as_str().filter(|n|*n!="*")else{continue;};
+     if alias["asname"].as_str().unwrap_or(symbol)!=first.as_str(){continue;}
+     if parts.len()==1{if let Some(base)=module_for(modules,&qualified,level==0){if modules[base].definitions.contains_key(symbol){found.insert(Site{module:base,symbol:symbol.into()});}}}
+     else if parts.len()==2{let child=if qualified.is_empty(){symbol.to_owned()}else{format!("{qualified}.{symbol}")};if let Some(base)=module_for(modules,&child,level==0){if modules[base].definitions.contains_key(&parts[1]){found.insert(Site{module:base,symbol:parts[1].clone()});}}}
     }
    },
    "Import"=>for a in row["names"].as_array().into_iter().flatten(){
     let Some(name)=a["name"].as_str()else{continue;};
     let prefix=if let Some(alias)=a["asname"].as_str(){vec![alias]}else{name.split('.').collect::<Vec<_>>()};
     if parts.len()!=prefix.len()+1||!parts.iter().zip(prefix).all(|(x,z)|x.as_str()==z){continue;}
-    let Some(base)=module_for(modules,name)else{continue;};let symbol=parts.last()?;
+    let Some(base)=module_for(modules,name,true)else{continue;};let symbol=parts.last()?;
     if modules[base].definitions.contains_key(symbol){found.insert(Site{module:base,symbol:symbol.clone()});}
    },
    _=>{}
@@ -80,7 +96,7 @@ fn resolve(modules:&[Module],current:usize,callee:&Value,shadowed:&BTreeSet<Stri
 }
 
 #[derive(Clone)]struct Assignment{name:String,value:Value,order:usize}
-struct Contract{caller:Site,target:Site,assertion_span:(usize,usize),rhs_span:(usize,usize),call_span:(usize,usize),mapped:BTreeMap<String,String>,source_slice:Vec<Assignment>,shadow_source:String,opposite:Option<Site>}
+struct Contract{caller:Site,target:Site,assertion_span:(usize,usize),rhs_span:(usize,usize),call_span:(usize,usize),mapped:BTreeMap<String,String>,source_slice:Vec<Assignment>,expected_expression:Value,extrema_names_unshadowed:bool,shadow_source:String,opposite:Option<Site>}
 fn assignment(v:&Value,order:usize)->Option<Assignment>{
  let target=match k(v){"Assign"=>{let a=v["targets"].as_array()?;if a.len()!=1{return None;}&a[0]},"AnnAssign"=>&v["target"],_=>return None};
  if k(target)!="Name"||v["value"].is_null(){return None;}
@@ -178,13 +194,20 @@ fn contract(
   let name=arg["arg"].as_str()?;
   if arg["annotation"].is_null(){Some(name.to_owned())}else{Some(format!("{name}: {}",text(&modules[target.module].source,&arg["annotation"])?))}
  }).collect::<Option<Vec<_>>>()?;
+ // Predicate witnesses may expand min/max only when the original module
+ // has no name binding for them. The real oracle remains authoritative.
+ let extrema_names_unshadowed=!m.body.iter().any(|row|{
+  if matches!(k(row),"FunctionDef"|"AsyncFunctionDef"|"ClassDef"){return matches!(row["name"].as_str(),Some("min"|"max"));}
+  if matches!(k(row),"Import"|"ImportFrom"){return row["names"].as_array().into_iter().flatten().any(|alias|matches!(alias["asname"].as_str().or_else(||alias["name"].as_str()),Some("min"|"max"|"*")));}
+  let mut refs=BTreeSet::new();names(row,&mut refs);refs.contains("min")||refs.contains("max")
+ })&&!caller_params.contains("min")&&!caller_params.contains("max")&&!assignments.contains_key("min")&&!assignments.contains_key("max");
  let mut src=format!("\n\ndef {shadow}({}):\n",formal_declaration.join(", "));
  let mut locals=BTreeMap::new();
  for (i,n) in target_formals.iter().enumerate(){let local=fresh(m,&format!("production_formal_{i}"));src.push_str(&format!("    {local} = {n}\n"));locals.insert(n,local);}
  for (caller_name,target_name) in &mapped{src.push_str(&format!("    {caller_name} = {}\n",locals.get(target_name)?));}
  for a in &source_slice{src.push_str(&format!("    {} = ({})\n",a.name,text(&m.source,&a.value)?));}
  src.push_str(&format!("    return ({})\n",text(&m.source,wanted)?));
- Some(Contract{caller:caller.clone(),target,assertion_span:span(&m.source,statement)?,rhs_span:span(&m.source,wanted)?,call_span:span(&m.source,call)?,mapped,source_slice,shadow_source:src,opposite:None})
+ Some(Contract{caller:caller.clone(),target,assertion_span:span(&m.source,statement)?,rhs_span:span(&m.source,wanted)?,call_span:span(&m.source,call)?,mapped,source_slice,expected_expression:wanted.clone(),extrema_names_unshadowed,shadow_source:src,opposite:None})
 }
 fn discover(modules:&[Module],b:&mut Budget,c:&AtomicBool)->R<Vec<Contract>>{
  let mut out=vec![];
@@ -254,7 +277,8 @@ fn oracle(snapshot:&Value,modules:&[Module],ct:&Contract,memory:u64,c:&AtomicBoo
  // The expectation cannot invoke the suspect through a direct or transitive
  // source call, including an alias, nor reach a repository test function.
  if linked["resolvedSymbols"].as_array().into_iter().flatten().any(|r|r["path"]==target.path&&r["symbol"]==ct.target.symbol||r["path"].as_str().is_some_and(|p|!production(p))){return Ok(None);}
- let provenance=json!({"actualOriginalProductionCaller":entry(modules,&ct.caller),"actualOriginalTargetDeclaration":entry(modules,&ct.target),"actualOriginalCallerSha256":sha(&module.source),"actualOriginalAssertionByteSpan":ct.assertion_span,"actualOriginalAssertion":&module.source[ct.assertion_span.0..ct.assertion_span.1],"actualOriginalInvocationByteSpan":ct.call_span,"actualOriginalExpectedExpressionSpan":ct.rhs_span,"actualOriginalArgumentRoleMapping":ct.mapped,"actualOriginalDependencySlice":ct.source_slice.iter().map(|a|json!({"binding":a.name,"sourceOrder":a.order,"sourceSpan":span(&module.source,&a.value)})).collect::<Vec<_>>(),"actualConstructedShadowCallable":shadow_entry,"actualShadowSourceDigest":sha(&ct.shadow_source),"actualShadowProgramDigest":linked["programDigest"],"actualResolvedSourceSymbols":linked["resolvedSymbols"],"actualReferenceDoesNotReachTarget":true,"actualExistingTestEvidenceRead":false});
+ let predicate_groups=predicate_witness::groups(ct,memory/16,c)?;
+ let provenance=json!({"actualOriginalSourcePredicateWitnessGroups":predicate_groups,"actualConstructedShadowSource":ct.shadow_source,"actualOriginalProductionCaller":entry(modules,&ct.caller),"actualOriginalTargetDeclaration":entry(modules,&ct.target),"actualOriginalCallerSha256":sha(&module.source),"actualOriginalAssertionByteSpan":ct.assertion_span,"actualOriginalAssertion":&module.source[ct.assertion_span.0..ct.assertion_span.1],"actualOriginalInvocationByteSpan":ct.call_span,"actualOriginalExpectedExpressionSpan":ct.rhs_span,"actualOriginalArgumentRoleMapping":ct.mapped,"actualOriginalDependencySlice":ct.source_slice.iter().map(|a|json!({"binding":a.name,"sourceOrder":a.order,"sourceSpan":span(&module.source,&a.value)})).collect::<Vec<_>>(),"actualConstructedShadowCallable":shadow_entry,"actualShadowSourceDigest":sha(&ct.shadow_source),"actualShadowProgramDigest":linked["programDigest"],"actualResolvedSourceSymbols":linked["resolvedSymbols"],"actualReferenceDoesNotReachTarget":true,"actualExistingTestEvidenceRead":false});
  Ok(Some(Oracle::new(provenance,linked["program"].clone())))
 }
 fn expected(oracles:&[Oracle],input:&Value,b:&mut Budget,c:&AtomicBool)->R<Option<(Value,Value)>>{
@@ -272,9 +296,53 @@ fn expected(oracles:&[Oracle],input:&Value,b:&mut Budget,c:&AtomicBool)->R<Optio
  }
  Ok(agreed.map(|value|(value,json!(rows))))
 }
-fn probe_rows(shape:&Value,identity:&Value,memory:u64,c:&AtomicBool)->R<Vec<Value>>{
- super::super::repository_probes::probes(shape,identity,&[],memory,c)
+fn probe_rows(shape:&Value,identity:&Value,oracles:&[Oracle],memory:u64,c:&AtomicBool)->R<Vec<Value>>{
+ let mut literals=BTreeMap::<String,Value>::new();
+ for oracle in oracles{for literal in super::super::repository_probes::original_literals(&oracle.program,c)?{literals.entry(literal.to_string()).or_insert(literal);}}
+ let literals=literals.into_values().collect::<Vec<_>>();
+ let mut rows=super::super::repository_probes::probes(shape,identity,&literals,memory,c)?;
+ let projection=json!({"schema":"asterion.control.source-input-projection/1","sourceLanguage":"python","shape":shape});
+ for oracle in oracles{let groups=&oracle.contract["actualOriginalSourcePredicateWitnessGroups"];
+  super::super::repository_probes::source_predicate_witnesses(&mut rows,&projection,identity,groups,&literals,memory,c)?;
+ }
+ Ok(rows)
 }
+
+/// Materialize an independently re-opened original production computation
+/// directly in its target's source when the generic IR emitter cannot
+/// preserve the callable identity across the two original modules.
+/// Only a pure source candidate is proposed; actual source reopening and
+/// held-out native oracle execution remain mandatory.
+fn transplant_original_contract(snapshot:&Value,entry:&Value,original:&Value,oracle:&Oracle,memory:u64,c:&AtomicBool)->R<Option<Value>>{
+ let Some(shadow)=oracle.contract["actualConstructedShadowSource"].as_str()else{return Ok(None)};
+ if oracle.contract["actualShadowSourceDigest"]!=sha(shadow)||oracle.contract["actualOriginalTargetDeclaration"]!=*entry||analysis::pure_closed(&oracle.program).is_err()||analysis::pure_closed(&original["program"]).is_err(){return Ok(None);}
+ let Some(path)=entry["path"].as_str()else{return Ok(None)};let Some(symbol)=entry["symbol"].as_str()else{return Ok(None)};
+ let Some(row)=snapshot["files"].as_array().into_iter().flatten().find(|r|r["path"]==path)else{return Ok(None)};
+ let Some(source)=row["source"].as_str()else{return Ok(None)};if row["sha256"]!=sha(source){return Err("E_INTEGRITY: original contract target source changed".into());}
+ let ast=match python_syntax::module(source,memory/8){Ok(v)=>v,Err(e)if e.starts_with("E_RESOURCE")||e.starts_with("E_CANCELLED")=>return Err(e),Err(_)=>return Ok(None)};
+ let defs=ast["body"].as_array().into_iter().flatten().filter(|v|k(v)=="FunctionDef"&&v["name"]==symbol).collect::<Vec<_>>();let [definition]=defs.as_slice()else{return Ok(None)};
+ let Some(statements)=definition["body"].as_array()else{return Ok(None)};
+ let body=statements.iter().filter(|r|!(k(r)=="Expr"&&k(&r["value"])=="Constant"&&r["value"]["value"].is_string())).collect::<Vec<_>>();
+ let (Some(first),Some(last))=(body.first(),body.last())else{return Ok(None)};
+ let (Some((a,_)),Some((_,z)))=(span(source,first),span(source,last))else{return Ok(None)};
+ let line=source[..a].rfind('\n').map_or(0,|v|v+1);let indent=&source[line..a];
+ if indent.is_empty()||!indent.chars().all(|c|matches!(c,' '| '\t')){return Ok(None);}
+ let Some((_,body))=shadow.trim_start_matches('\n').split_once('\n')else{return Ok(None)};
+ let mut lines=Vec::new();for row in body.lines(){let Some(line)=row.strip_prefix("    ")else{return Ok(None)};lines.push(line);}
+ if lines.is_empty(){return Ok(None)};
+ // A generated lexical name cannot overwrite an unrelated original target
+ // binding. The generic exact alias proof is still used where it applies.
+ let shadow_ast=match python_syntax::module(shadow,memory/8){Ok(v)=>v,Err(_)=>return Ok(None)};let mut all=BTreeSet::new();names(&shadow_ast,&mut all);
+ if all.iter().filter(|n|n.starts_with("__asterion_inferred_")).any(|n|source.contains(n)){return Ok(None);}
+ let replacement=lines.join(&format!("\n{indent}"));let mut revised_source=source.to_owned();revised_source.replace_range(a..z,&replacement);if revised_source==source{return Ok(None)};
+ let mut revised=snapshot.clone();let edit=revised["files"].as_array_mut().and_then(|r|r.iter_mut().find(|r|r["path"]==path)).ok_or("E_INTEGRITY: missing original target source")?;
+ edit["source"]=json!(revised_source);edit["sha256"]=json!(sha(&revised_source));if let Some(row)=edit.as_object_mut(){row.remove("syntax");row.remove("ast");}revised["revision"]=json!(format!("isolated-original-production-contract:{}",sha(&revised_source)));
+ let linked=match repository::import(&json!({"snapshot":revised,"entry":entry,"grant":{"memoryBytes":memory}}),c){Ok(v)if v["state"]=="linked"=>v,Err(e)if e.starts_with("E_CANCELLED")||e.starts_with("E_RESOURCE")=>return Err(e),_=>return Ok(None)};
+ if analysis::pure_closed(&linked["program"]).is_err(){return Ok(None)};
+ let proposal=json!({"state":"source-proposed","language":"python","sourcePath":path,"entry":symbol,"beforeSha256":sha(source),"afterSha256":sha(&revised_source),"replacementSource":revised_source,"patch":{"startByte":a,"endByte":z,"before":&source[a..z],"after":replacement},"actualIndependentSourceComputationTransplanted":true,"actualOriginalTargetSignaturePreserved":true,"actualSourceOracleDigest":oracle.contract["actualShadowProgramDigest"],"externalEffectsAuthorized":false,"publicationAuthorized":false});
+ Ok(Some(json!({"sourceProposal":proposal,"relinkedProgram":linked["program"],"actualRelinkedProgramDigest":linked["programDigest"],"actualPureReopenedSourceEstablished":true,"actualIndependentWholeObjectiveFulfillmentEstablished":false})))
+}
+
 fn source_candidates(
  q:&Value,snapshot:&Value,entry:&Value,original:&Value,oracles:&[Oracle],probes:&[Value],b:&mut Budget,memory:u64,c:&AtomicBool
 )->R<Option<Value>>{
@@ -317,17 +385,41 @@ fn source_candidates(
    assessed.push(json!({"input":x,"actualOriginalSourceExpected":wanted,"actualSourceEvidence":proof,"actualProposedOutput":got["output"],"matched":true}));
   }
   if !all||assessed.len()<actual_admitted{continue;}
-  let reified=match repository_objective_repair::materialize_verified_transfer(snapshot,entry,original,&candidate,memory,c){Ok(v)=>v,Err(e)if e.starts_with("E_CANCELLED")=>return Err(e),Err(_)=>continue};
+  let reified=match repository_objective_repair::materialize_verified_transfer(snapshot,entry,original,&candidate,memory,c){Ok(v)=>v,Err(e)if e.starts_with("E_CANCELLED")=>return Err(e),Err(_)=>{
+   let Some(oracle)=oracles.iter().find(|o|o.program==candidate)else{continue;};let Some(v)=transplant_original_contract(snapshot,entry,original,oracle,memory,c)?else{continue;};
+   // Re-check the actual emitted source, not just its derivation. A copied
+   // name can bind differently in the target module.
+   let mut reopened_matches=true;for row in &assessed{let got=match b.run(&v["relinkedProgram"],&row["input"],c){Ok(v)=>v,Err(e)if e.starts_with("E_CANCELLED")||e.starts_with("E_RESOURCE")=>return Err(e),Err(_)=>{reopened_matches=false;break;}};if got["output"]!=row["actualOriginalSourceExpected"]{reopened_matches=false;break;}}
+   if !reopened_matches{continue;}v
+  }};
   qualified.push(json!({"actualNativeCandidateDigest":pin,"actualCandidateSourceReason":reason,"actualSourceConstructionReplay":assessed,"actualSourceMaterialization":reified,"actualReopenedProgram":reified["relinkedProgram"]}));
 
  }
  // Source structure and actual semantic equality distinguish exact
  // alternatives; do not silently select arbitrary implementations.
- let causal=qualified.iter().filter(|r|r["actualCandidateSourceReason"]["kind"]=="source-constraint-directed-causal-invention").cloned().collect::<Vec<_>>();
- let selected=if causal.is_empty(){&qualified}else{&causal};
+ // Deduplicate exact source products: multiple internal derivations of
+ // the same replacement are not distinct repairs. Prefer an established
+ // causal edit, then unique least-changed source; retain true alternatives.
+ let mut by_source=BTreeMap::<String,Value>::new();for row in qualified{
+  let proposal=&row["actualSourceMaterialization"]["sourceProposal"];
+  let identity=if let Some(files)=proposal["sourceEdits"].as_array(){let mut pins=files.iter().map(|f|json!([f["path"],f["afterSha256"]]).to_string()).collect::<Vec<_>>();pins.sort();pins.join("|")}else{json!([proposal["sourcePath"],proposal["afterSha256"]]).to_string()};
+  let prefer=row["actualCandidateSourceReason"]["kind"]=="source-constraint-directed-causal-invention";
+  if by_source.get(&identity).is_none_or(|old|prefer&&old["actualCandidateSourceReason"]["kind"]!="source-constraint-directed-causal-invention"){by_source.insert(identity,row);}
+ }
+ let qualified=by_source.into_values().collect::<Vec<_>>();let causal=qualified.iter().filter(|r|r["actualCandidateSourceReason"]["kind"]=="source-constraint-directed-causal-invention").collect::<Vec<_>>();
+ let selected=if causal.is_empty(){qualified.iter().collect::<Vec<_>>()}else{causal};
  report["actualSourceRepairCandidateCount"]=json!(selected.len());
- if selected.len()!=1{report["actualProductionContractRepairAlternativeAmbiguity"]=json!(selected.iter().map(|r|r["actualNativeCandidateDigest"].clone()).collect::<Vec<_>>());return Ok(Some(report));}
- let frozen=&selected[0];let frozen_pin=digest("control.production-contract-frozen-source-repair",frozen)?;
+ fn cost(snapshot:&Value,row:&Value)->Option<(usize,usize)>{let p=&row["actualSourceMaterialization"]["sourceProposal"];let edits=p["sourceEdits"].as_array().map(|v|v.iter().collect::<Vec<_>>()).unwrap_or_else(||vec![p]);let mut changed=0usize;
+  for edit in &edits{let path=edit["path"].as_str().or_else(||edit["sourcePath"].as_str())?;let old=snapshot["files"].as_array()?.iter().find(|f|f["path"]==path)?["source"].as_str()?;let new=edit["replacementSource"].as_str().or_else(||edit["afterSource"].as_str())?;
+   let prefix=old.as_bytes().iter().zip(new.as_bytes()).take_while(|(a,b)|a==b).count();let suffix=old.as_bytes()[prefix..].iter().rev().zip(new.as_bytes()[prefix..].iter().rev()).take_while(|(a,b)|a==b).count();changed=changed.saturating_add(old.len()+new.len()-2*prefix-2*suffix);
+  }Some((edits.len(),changed))
+ }
+ let frozen=if selected.len()==1{selected[0]}else{
+  let ranked=selected.iter().filter_map(|row|cost(snapshot,row).map(|score|(score,*row))).collect::<Vec<_>>();let best=ranked.iter().map(|(score,_)|*score).min();let winners=ranked.iter().filter(|(score,_)|Some(*score)==best).collect::<Vec<_>>();
+  report["actualProductionContractRepairAlternatives"]=json!(ranked.iter().map(|(score,row)|json!({"candidateDigest":row["actualNativeCandidateDigest"],"sourceChangeCost":score,"actualSourceProposal":row["actualSourceMaterialization"]["sourceProposal"]})).collect::<Vec<_>>());
+  if ranked.len()!=selected.len()||winners.len()!=1{report["actualProductionContractRepairAlternativeAmbiguity"]=json!(selected.iter().map(|r|r["actualNativeCandidateDigest"].clone()).collect::<Vec<_>>());return Ok(Some(report));}
+  report["actualSourceCandidateSelectionBasis"]=json!("unique minimal changed source among independently source-observed candidates, not general behavioral equivalence");winners[0].1
+ };let frozen_pin=digest("control.production-contract-frozen-source-repair",frozen)?;
  // Only after exact source materialization and freezing do we open the
  // prepartitioned source-derived reserved inputs. They are separate source
  // observations, not independently authored owner acceptance labels.
@@ -415,7 +507,15 @@ fn stub_source_candidates(
 }
 
 pub(super) fn propose(q:&Value,discovery:&Value,c:&AtomicBool)->R<Option<Value>>{
- let snapshot=&q["snapshot"];let objective=nonempty(q,"objective")?;
+ let snapshot=&q["snapshot"];
+ // Ordinary repository autodiscovery carries its original natural request
+ // as probeObjective. The former private objective-only field caused the
+ // production-contract solver to return E_INPUT before reading any caller.
+ // Accept the exact ordinary carrier, with legacy direct callers retained.
+ let objective=if let Some(original)=q["probeObjective"].as_str().filter(|v|!v.trim().is_empty()){
+  if q["objective"].as_str().is_some_and(|other|other!=original){return Err("E_INTEGRITY: conflicting original repository objectives".into());}original.to_owned()
+ }else{nonempty(q,"objective")?};
+ if q["diagnoseOnly"]==true{return Ok(None);}
  let memory=q["grant"]["memoryBytes"].as_u64().unwrap_or(128<<20);
  let mut b=Budget::new(q)?;
  let mut modules=vec![];
@@ -433,7 +533,8 @@ pub(super) fn propose(q:&Value,discovery:&Value,c:&AtomicBool)->R<Option<Value>>
   let mut definitions=BTreeMap::new();let mut duplicate=BTreeSet::new();
   for row in body{if k(row)=="FunctionDef"{if let Some(name)=row["name"].as_str(){if definitions.insert(name.to_owned(),row.clone()).is_some(){duplicate.insert(name.to_owned());}}}}
   definitions.retain(|name,_|!duplicate.contains(name));
-  modules.push(Module{path:path.into(),source:source.into(),body:body.clone(),definitions});
+  let module_name=row["module"].as_str().filter(|v|!v.is_empty()).map(str::to_owned).or_else(||super::super::repository::implicit_python_module(path));
+  modules.push(Module{path:path.into(),module_name,source:source.into(),body:body.clone(),definitions});
  }
  if modules.is_empty(){return rust_production::propose(q,discovery,c);}
  let all=discover(&modules,&mut b,c)?;
@@ -455,7 +556,7 @@ pub(super) fn propose(q:&Value,discovery:&Value,c:&AtomicBool)->R<Option<Value>>
   let projection=source_projection::python_witness_projection(&signature);
   if source_projection::validate(&projection).is_err(){continue;}
   let mut sources=documentary::acquire(snapshot,&modules[target.module],&target,&e,&signature,&projection,&objective,memory/4,c)?;
-  if strongest>0&&score<strongest&&sources.is_empty(){continue;}
+  if strongest>0&&score<strongest&&sources.is_empty()&&contracts.is_empty(){continue;}
   for ct in contracts{
    if let Some(other)=&ct.opposite{
     // For a symmetric source relation we need original objective evidence
@@ -468,7 +569,7 @@ pub(super) fn propose(q:&Value,discovery:&Value,c:&AtomicBool)->R<Option<Value>>
   }
   if sources.is_empty(){continue;}prepare_cache(&sources,oracle_cache_per_scope);
   let identity=json!({"originalEntry":e,"originalSignature":signature,"originalProductionContracts":sources.iter().map(|o|o.contract.clone()).collect::<Vec<_>>()});
-  let mut probes=probe_rows(&projection["shape"],&identity,memory/8,c)?;documentary::augment_probes(&mut probes,&sources,&projection)?;
+  let mut probes=probe_rows(&projection["shape"],&identity,&sources,memory/8,c)?;documentary::augment_probes(&mut probes,&sources,&projection)?;
   let is_stub=stub_statement(declaration).is_some();let mut original_linked=false;
   let candidate=if is_stub{
    stub_source_candidates(q,snapshot,&modules[target.module],&target,&e,&sources,&probes,&signature["returnProjection"]["shape"],&mut b,memory/2,c)

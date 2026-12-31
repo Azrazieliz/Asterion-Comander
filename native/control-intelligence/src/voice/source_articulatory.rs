@@ -123,7 +123,7 @@ impl Articulation{
    manifest.push(json!({"phone":key,"sourceStartByte":unit.source_start_byte,"sourceEndByte":unit.source_end_byte,"nativeSampleStart":start,"nativeSampleEnd":clock,"aggregateOriginalPhaseFrames":[row.phases[0].frames,row.phases[1].frames],"estimatedOriginalDurationMs":observed,"actualIndependentlyQualifiedSourceContextualArticulation":context.as_ref().map(|(_,r)|r),"actualSourceExcitationSelection":excitation_shape.as_ref().map(|(_,receipt)|receipt)}));
   }
   let bytes=result.iter().flat_map(|x|x.to_le_bytes()).collect::<Vec<_>>();
-  Ok((result,json!({"schema":"asterion.control.native-source-articulation-render/1","originalTextSha256":scorer::sha256(plan.original_text.as_bytes()),"pcmSha256":scorer::sha256(&bytes),"sampleRate":RATE,"actualNativeSamples":clock,"genericPitchHz":pitch_hz,"sourcePlanSha256":self.fit_plan_sha256,"alignmentModelSha256":self.acoustic_model_sha256,"phoneSourceReceipts":manifest,"originalAudioReplayed":false,"externalModel":false,"speechIntelligibilityEstablished":false,"characterVoiceAccepted":false,"activationAuthorized":false})))
+  Ok((result,json!({"schema":"asterion.control.native-source-articulation-render/1","actualRenderMechanism":"native-offline-source-articulation-reference/1","actualSameAsForegroundStreamingRenderer":false,"originalTextSha256":scorer::sha256(plan.original_text.as_bytes()),"pcmSha256":scorer::sha256(&bytes),"sampleRate":RATE,"actualNativeSamples":clock,"genericPitchHz":pitch_hz,"sourcePlanSha256":self.fit_plan_sha256,"alignmentModelSha256":self.acoustic_model_sha256,"phoneSourceReceipts":manifest,"originalAudioReplayed":false,"externalModel":false,"speechIntelligibilityEstablished":false,"characterVoiceAccepted":false,"activationAuthorized":false})))
  }
 }
 
@@ -142,10 +142,14 @@ impl StreamingArticulation{
  /// pronunciation phone. Blend only the qualified replacement with its
  /// neighboring supported or neutral excitations; no source waveform.
  pub(super) fn excitation_gains(&self,i:usize,t:f64)->Option<ExcitationGains>{
-  let units=self.excitation.as_ref()?;let mut gains=units.get(i).copied().flatten()?;let edge=0.12;
-  if t<edge{let prior=i.checked_sub(1).and_then(|j|units.get(j)).copied().flatten().unwrap_or([1.;EXCITATION_HARMONICS]);let f=(t/edge).clamp(0.,1.);for k in 0..EXCITATION_HARMONICS{gains[k]=prior[k]*(1.-f)+gains[k]*f;}}
-  if t>1.-edge{let next=units.get(i+1).copied().flatten().unwrap_or([1.;EXCITATION_HARMONICS]);let f=((t-(1.-edge))/edge).clamp(0.,1.);for k in 0..EXCITATION_HARMONICS{gains[k]=gains[k]*(1.-f)+next[k]*f;}}
-  Some(gains)
+  let units=self.excitation.as_ref()?;let current=units.get(i).copied().flatten();let mut gains=current.unwrap_or([1.;EXCITATION_HARMONICS]);let edge=0.12;let mut observed=current.is_some();
+  // Qualified-to-neutral edges also meet at the same shared half knot.
+  // An uncovered phone's interior retains the native neutral excitation;
+  // the measured neighbor contributes only at the physical boundary.
+  let mut join=|neighbor:Option<ExcitationGains>,w:f64|{observed|=neighbor.is_some()&&w>0.;let neighbor=neighbor.unwrap_or([1.;EXCITATION_HARMONICS]);for k in 0..EXCITATION_HARMONICS{gains[k]+=(neighbor[k]-gains[k])*w;}};
+  if t<edge{join(i.checked_sub(1).and_then(|j|units.get(j)).copied().flatten(),super::synthesis::adjacent_boundary_weight(1.-t/edge));}
+  if t>1.-edge{join(units.get(i+1).copied().flatten(),super::synthesis::adjacent_boundary_weight((t-(1.-edge))/edge));}
+  observed.then_some(gains)
  }
  pub(super) fn has_excitation(&self)->bool{self.excitation.as_ref().is_some_and(|units|units.iter().any(Option::is_some))}
  pub(super) fn retire(&mut self){self.history.fill(0.);self.inverse_emphasis=0.;self.coefficients.fill(0.);self.last_unit=None;self.mix=0.;self.level=0.;}
@@ -160,15 +164,21 @@ impl StreamingArticulation{
   let position=(t.clamp(0.,1.)*(KNOTS-1)as f64).max(0.);let a=position.floor()as usize;let b=(a+1).min(KNOTS-1);let f=position-a as f64;
   let blend=|a:f64,b:f64|a*(1.-f)+b*f;
   let mut reflection=std::array::from_fn(|j|blend(unit.knots[a].reflection[j],unit.knots[b].reflection[j]));
-  // The aggregate source profiles describe phone-conditioned trajectories.
-  // Interpolate stable reflection coefficients across adjacent supported
-  // source phones, rather than resetting at every lexical boundary.
+  let mut periodic=blend(unit.knots[a].periodicity,unit.knots[b].periodicity);
+  let mut power=blend(unit.knots[a].power,unit.knots[b].power);
+  // Source-qualified neighboring phones share exactly the same midpoint
+  // in stable reflection, periodicity and power coordinates. Do not jump
+  // back to the old phone at the first new-phone sample.
   let edge=0.12;
-  if t<edge&&i>0{if let Some(Some(previous))=self.units.get(i-1){let f=(t/edge).clamp(0.,1.);for(j,k)in reflection.iter_mut().enumerate(){*k=previous.knots[KNOTS-1].reflection[j]*(1.-f)+*k*f;}}}
-  if t>1.-edge{if let Some(Some(next))=self.units.get(i+1){let f=((t-(1.-edge))/edge).clamp(0.,1.);for(j,k)in reflection.iter_mut().enumerate(){*k=*k*(1.-f)+next.knots[0].reflection[j]*f;}}}
-  if self.last_unit!=Some(i)||offset%32==0{self.coefficients=coefficients(reflection);self.last_unit=Some(i);}
-  let periodic=blend(unit.knots[a].periodicity,unit.knots[b].periodicity).clamp(0.,1.);
-  let power=blend(unit.knots[a].power,unit.knots[b].power).max(0.01).sqrt().clamp(0.1,2.4);
+  let mut join=|neighbor:&FilterKnot,w:f64|{
+   for(j,k)in reflection.iter_mut().enumerate(){*k+=(neighbor.reflection[j]-*k)*w;}
+   periodic+=(neighbor.periodicity-periodic)*w;power+=(neighbor.power-power)*w;
+  };
+  if t<edge&&i>0{if let Some(Some(previous))=self.units.get(i-1){join(&previous.knots[KNOTS-1],super::synthesis::adjacent_boundary_weight(1.-t/edge));}}
+  if t>1.-edge{if let Some(Some(next))=self.units.get(i+1){join(&next.knots[0],super::synthesis::adjacent_boundary_weight((t-(1.-edge))/edge));}}
+  if self.last_unit!=Some(i)||offset%32==0||t<edge||t>1.-edge{self.coefficients=coefficients(reflection);self.last_unit=Some(i);}
+  let periodic=periodic.clamp(0.,1.);
+  let power=power.max(0.01).sqrt().clamp(0.1,2.4);
   // LPC coefficients estimate the tract, not the speaker. A generic
   // independent clock provides excitation. Normalize excitation residual
   // by the stable reflection energy so high-Q filters do not dominate.

@@ -405,13 +405,33 @@ fn plan_record(s:&Interaction,record:&Value,atoms:&[Atom])->Result<Value,String>
 }
 fn save_plan(s:&mut Interaction,body:&Value)->Result<(),String>{s.discourse[ACQUIRE_FIELD]=seal("control.source-correction-acquisition",body.clone())?;Ok(())}
 fn opposing(row:&Value)->bool{decode::<Atom>(&row["priorAtom"],"source repair prior").ok().zip(decode::<Atom>(&row["replacementAtom"],"source repair replacement").ok()).is_some_and(|(a,b)|a.opposite()==b)}
+/// A fully read correction may retain a proposition that the owner
+/// already established. Do not force this sibling to invent a distinct
+/// prior correction target. The witness is exact, live, nonconditional
+/// and owner-attributed; a conflicting or merely similar atom is not a
+/// reaffirmation and cannot authorize a different source's revision.
+fn unchanged_assertion(s:&Interaction,atom:&Atom)->Option<Value>{
+ let opposite=atom.opposite();let mut matches=Vec::new();
+ for f in s.knowledge.bases.iter().filter(|f|owner_target(f,s)&&f.sources.iter().all(|root|root!=&s.source)){
+  if f.atom==opposite{return None;}if f.atom==*atom{matches.push(json!({"actualPriorFactId":f.id,"actualPriorFactSources":f.sources,"actualPriorAtom":f.atom,"actualPriorValidity":f.valid}));}
+ }
+ matches.sort_by_key(|r|r["actualPriorFactId"].as_str().unwrap_or("").to_owned());
+ if matches.is_empty(){return None;}
+ Some(json!({"actualExactCurrentOwnerRestatement":true,"actualOriginalRestatedAtom":atom,"actualAllExactLivePriorStatements":matches,"actualPriorFactNotRetracted":true,"actualNoDifferentPropositionInferred":true}))
+}
+fn unchanged_assertion_live(s:&Interaction,domain:&Value)->bool{
+ let Ok(atom)=decode::<Atom>(&domain["originalAtom"],"unchanged original assertion")else{return false;};
+ unchanged_assertion(s,&atom).as_ref()==Some(&domain["actualOriginalUnchangedAssertion"])
+}
 fn independent_only(s:&mut Interaction,record:&Value,plan:&Value)->Result<bool,String>{
  let Some(rows)=plan["domains"].as_array()else{return Err("E_STATE: source independent correction clauses".into());};
- if rows.is_empty()||rows.iter().any(|d|d["independentAssertion"]!=true||d["actualOwnerConfirmedIndependentAssertion"]!=true){return Ok(false);}
+ if rows.is_empty()||rows.iter().any(|d|d["independentAssertion"]!=true||d["actualOwnerConfirmedIndependentAssertion"]!=true&&!unchanged_assertion_live(s,d)){return Ok(false);}
  let source=record["originalSource"].as_str().filter(|v|registered_utterance(v)).ok_or("E_SCOPE: original owner correction source")?;
- let roots=BTreeSet::from([source.to_owned(),s.source.clone()]);let mut meaning=record["foreignMeaning"].clone();meaning["actualPragmaticRepairNoRetraction"]=json!({"actualOriginalOwnerRepairSource":source,"actualOriginalOwnerRepairText":record["originalText"],"actualExplicitOwnerSelectedIndependentAssertions":true,"actualOriginalAllSourceClauses":rows,"actualPriorFactsPreserved":true,"externalEffectsAuthorized":false});
- meaning["clarifiedBy"]=json!({"kind":"owner-selected-independent-repair-statement","source":source,"referenceSources":roots,"ownerSelectionSource":s.source});
- s.meaning=meaning;s.interpretations=json!([{"meaning":s.meaning,"actualOwnerConfirmedOriginalSourceAssertionScope":true,"externalEffectsAuthorized":false}]);s.discourse.as_object_mut().map(|d|{d.remove(ACQUIRE_FIELD);d.remove(FIELD);});s.phase="interpret".into();s.pending=None;s.blocker=Value::Null;s.language=record["language"].as_str().unwrap_or("en").into();Ok(true)
+ let roots=BTreeSet::from([source.to_owned(),s.source.clone()]);let mut meaning=record["foreignMeaning"].clone();
+ let owner_selected=rows.iter().any(|d|d["actualOwnerConfirmedIndependentAssertion"]==true);
+ meaning["actualPragmaticRepairNoRetraction"]=json!({"actualOriginalOwnerRepairSource":source,"actualOriginalOwnerRepairText":record["originalText"],"actualExplicitOwnerSelectedIndependentAssertions":owner_selected,"actualQualifiedUnchangedAssertions":rows.iter().filter(|d|d["actualOriginalUnchangedAssertion"].is_object()).map(|d|&d["actualOriginalUnchangedAssertion"]).collect::<Vec<_>>(),"actualOriginalAllSourceClauses":rows,"actualPriorFactsPreserved":true,"externalEffectsAuthorized":false});
+ if owner_selected{meaning["clarifiedBy"]=json!({"kind":"owner-selected-independent-repair-statement","source":source,"referenceSources":roots,"ownerSelectionSource":s.source});}
+ s.meaning=meaning;s.interpretations=json!([{"meaning":s.meaning,"actualOwnerConfirmedOriginalSourceAssertionScope":owner_selected,"actualExactReaffirmedOriginalSourceScope":!owner_selected,"externalEffectsAuthorized":false}]);s.discourse.as_object_mut().map(|d|{d.remove(ACQUIRE_FIELD);d.remove(FIELD);});s.phase="interpret".into();s.pending=None;s.blocker=Value::Null;s.language=record["language"].as_str().unwrap_or("en").into();Ok(true)
 }
 /// Renewable computational work is not a request for the owner to choose
 /// between candidates whose global feasibility has not yet been searched.
@@ -434,8 +454,9 @@ fn finish_plan(s:&mut Interaction,mut plan:Value,grant:&Value,cancel:&AtomicBool
  let floor=plan["actualJointAssignmentMinimumWork"].as_u64().unwrap_or(0);let memory_floor=plan["actualJointAssignmentMinimumMemory"].as_u64().unwrap_or(0);let supplied=grant["work"].as_u64().unwrap_or(0);let memory=grant["memoryBytes"].as_u64().unwrap_or(64<<20);
  if supplied<floor||memory<memory_floor{return suspend_joint_assignment(s,plan,floor,memory_floor);}plan.as_object_mut().map(|m|{m.remove("actualJointAssignmentMinimumWork");m.remove("actualJointAssignmentMinimumMemory");});
  let record=plan["record"].clone();let atoms=decode::<Vec<Atom>>(&plan["originalAtoms"],"original independently understood correction clauses")?;
+ if plan["domains"].as_array().into_iter().flatten().any(|d|d["actualOriginalUnchangedAssertion"].is_object()&&!unchanged_assertion_live(s,d)){return Err("E_REVISION: original reaffirmed owner statement changed before correction".into());}
  let has_exact=plan["domains"].as_array().is_some_and(|d|d.iter().any(|d|d["candidates"].as_array().is_some_and(|v|v.iter().any(opposing))));
- let all_exact=plan["domains"].as_array().is_some_and(|d|!d.is_empty()&&d.iter().all(|d|d["candidates"].as_array().is_some_and(|v|v.iter().any(opposing))));
+ let all_exact=plan["domains"].as_array().is_some_and(|d|!d.is_empty()&&d.iter().all(|d|d["actualOriginalUnchangedAssertion"].is_object()||d["candidates"].as_array().is_some_and(|v|v.iter().any(opposing))));
  if !all_exact&&plan["historyConsidered"]!=true{
   if historical::begin(s,&record,&atoms,grant,cancel)?{s.discourse.as_object_mut().map(|d|d.remove(ACQUIRE_FIELD));return Ok(true);}plan["historyConsidered"]=json!(true);
  }
@@ -524,7 +545,9 @@ pub(super) fn advance(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Resul
  for row in &mut candidates{if source_occurrences::unresolved_repeated_role(&plan,next,original,row){row["actualUnresolvedSameLabelRoleMappingRequiresOwnerChoice"]=json!(true);}}
  let candidates=assignment::group_exact(s,original,candidates);let work=(candidates.len()as u64).saturating_add(1).min(supplied.saturating_sub(used).max(1));
  let equivalent=assignment::equivalent_source_clause(s,plan["domains"].as_array().map(Vec::as_slice).unwrap_or(&[]),original,&candidates,&plan["actualCurrentCorrectionRoleProjection"],source_occurrences::occurrence(&plan["record"],next).unwrap_or(&Value::Null));
- let mut domain=json!({"originalAtom":original,"actualOriginalClauseIndex":next,"candidates":candidates,"completeOriginalTargetCandidateAcquisition":true,"independentAssertion":false});
+ let unchanged=if candidates.is_empty(){unchanged_assertion(s,original)}else{None};
+ let mut domain=json!({"originalAtom":original,"actualOriginalClauseIndex":next,"candidates":candidates,"completeOriginalTargetCandidateAcquisition":true,"independentAssertion":unchanged.is_some()});
+ if let Some(proof)=unchanged{domain["actualOriginalUnchangedAssertion"]=proof;}
  if let Some(occurrence)=source_occurrences::occurrence(&plan["record"],next){domain["actualOriginalCorrectionAtomOccurrence"]=occurrence.clone();}if let Some(proof)=equivalent{domain["actualEquivalentSourceCorrectionClause"]=proof;}
  plan["domains"].as_array_mut().ok_or("E_STATE: source correction clause factor array")?.push(domain);plan["nextClause"]=json!(next+1);plan.as_object_mut().map(|m|{m.remove("actualCurrentCorrectionRoleProjection");m.remove("actualCurrentCorrectionRoleProjectionCursor");});
  let extent=crate::cognition::workspace::serialized_extent(s)?.saturating_mul(8).saturating_add(serde_json::to_vec(&plan).map_err(|e|e.to_string())?.len()as u64*8);
@@ -564,6 +587,24 @@ pub(super) fn begin(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<
   // revision route retain their behavior. A partial independent
   // clause portfolio cannot assert any of the original propositions.
   let portfolio=&record["actualOriginalCorrectionClauseLanguagePortfolio"];let clauses=portfolio["actualOriginalCorrectionClausePortfolios"].as_array().map(Vec::as_slice).unwrap_or(&[]);
+  // A flat role reading is not the entirety of the shared intelligence.
+  // For a single complete original clause, examine the existing richer
+  // scoped semantic carrier (focus, embedded obligations, negation, time)
+  // before producing a terminal clarification. Never apply only one of
+  // several unresolved correction clauses or assert a repair as new fact.
+  if clauses.len()==1&&s.meaning.is_null(){
+   let selection=automatic_language::candidates(s,grant)?;
+   if super::scoped_predication::foreign_fallback(s,&selection,grant,cancel)?{return Ok(true);}
+   if selection.languages.iter().any(|l|l=="en"){
+    let memory=grant["memoryBytes"].as_u64().unwrap_or(64<<20);
+    match control_language_structure::embedded::model(memory){
+     Ok(model)=>{let graph=control_language_structure::analyze(model,&s.text,memory,cancel)?;let lattice=control_language_structure::joint_structure::analyze_hypotheses(model,&s.text,6,8,memory/4,cancel)?;
+      if super::scoped_predication::admit_existing(s,model,&graph,&lattice,grant,cancel)?{return Ok(true);}
+     },
+     Err(err)if err.starts_with("E_RESOURCE")=>{},Err(err)=>return Err(err),
+    }
+   }
+  }
   if clauses.is_empty(){return pragmatic_revision::begin(s,grant,cancel);}
   if clauses.len()==1&&clauses[0]["actualCompleteCompetingClauseMeanings"].as_array().is_none_or(Vec::is_empty)&&pragmatic_revision::begin(s,grant,cancel)?{return Ok(true);}
   let mut unresolved=clauses.iter().filter(|r|r["actualClauseMeaningResolved"]!=true).filter_map(|r|r["actualOriginalClauseText"].as_str()).collect::<Vec<_>>();if unresolved.is_empty(){unresolved.extend(clauses.iter().filter_map(|r|r["actualOriginalClauseText"].as_str()));}
@@ -605,12 +646,26 @@ fn marker_evidence(language:&str,prefix:&str,memory:u64,c:&AtomicBool)->Result<V
  Ok(evidence)
 }
 fn explicit_repair_concept(rows:&[Value])->bool{rows.iter().any(|r|r.get("originalSynset").unwrap_or(&r["englishOriginalConcept"]["originalSynset"])["members"].as_array().into_iter().flatten().filter_map(Value::as_str).any(|w|matches!(w.replace('_'," ").as_str(),"correction"|"rectification"|"revision"|"rather"|"no")))}
+/// A detached nominal repair heading may contain modifiers and an exact
+/// source topic ("correction for …"), not just an invariant one-word
+/// prefix. Acquire the actual native grammatical head, retain the topic
+/// description and all original bytes, and never turn the heading alone
+/// into an instruction to replace a retained proposition.
+fn nominal_repair_heading(s:&Interaction,language:&str,prefix:&str,start:usize,end:usize,width:usize,memory:u64,c:&AtomicBool)->Result<Option<Value>,String>{
+ if s.text.get(start..end).is_none_or(|v|v.trim()!=prefix){return Ok(None);}let model=if language=="en"{match control_language_structure::embedded::model(memory){Ok(m)=>m,Err(e)if e.starts_with("E_RESOURCE")=>return Ok(None),Err(e)=>return Err(e)}}else{match control_language_structure::multilingual_pack::get(language,memory){Ok(Some(p))=>&p.model,Ok(None)=>return Ok(None),Err(e)if e.starts_with("E_RESOURCE")=>return Ok(None),Err(e)=>return Err(e)}};
+ let graph=control_language_structure::analyze(model,prefix,memory/4,c)?;let Some(nodes)=graph["tokens"].as_array()else{return Ok(None);};let roots=nodes.iter().filter(|n|n["head"]==0).collect::<Vec<_>>();let [root]=roots.as_slice()else{return Ok(None);};if root["partOfSpeech"]!="NOUN"||nodes.iter().any(|n|n["partOfSpeech"]=="VERB"||n["partOfSpeech"]=="AUX"||n["relation"]=="neg"||n["tag"].as_str().is_some_and(|t|t.contains("Polarity=Neg")||t.contains("Mood=Imp")||t.contains("PronType=Int"))){return Ok(None);}
+ let mut spans=Vec::new();for n in nodes{let Some((a,b))=n["byteSpan"][0].as_u64().zip(n["byteSpan"][1].as_u64())else{return Ok(None);};if prefix.get(a as usize..b as usize)!=n["surface"].as_str(){return Ok(None);}spans.push((a as usize,b as usize));}spans.sort();let mut offset=0;for(a,b)in spans{if a<offset||prefix.get(offset..a).is_none_or(|s|!s.trim().is_empty()){return Ok(None);}offset=b;}if prefix.get(offset..).is_none_or(|s|!s.trim().is_empty()){return Ok(None);}
+ let forms=super::source_lexical_forms::token_forms(model,root,memory/4)?;let mut evidence=vec![];for lemma in forms.keys(){let rows=marker_evidence(language,lemma,memory,c)?;if explicit_repair_concept(&rows){evidence.extend(rows);}}if evidence.is_empty(){return Ok(None);}
+ let topics=nodes.iter().filter(|n|n["head"]==root["id"]&&matches!(n["relation"].as_str(),Some("nmod"|"obl"|"nmod:poss"))&&matches!(n["partOfSpeech"].as_str(),Some("NOUN"|"PROPN"))).collect::<Vec<_>>();
+ if topics.is_empty(){return Ok(None);}let mut topic_evidence=Vec::new();for term in topics{let forms=super::source_lexical_forms::token_forms(model,term,memory/4)?;topic_evidence.push(json!({"actualOriginalTopicToken":term,"actualOriginalTopicLexicalForms":forms,"actualTopicAttachmentToRepairHead":term["head"],"actualTopicNotPriorFactIdentity":true}));}
+ Ok(Some(json!({"originalMarkerText":prefix,"originalMarkerSpan":[start,end],"originalDelimitedScopeStart":end+width,"actualSourceLexicalSenses":evidence,"actualOriginalRevisionIntent":true,"delimitedRepairMarker":true,"actualExplicitCorrectionConcept":true,"actualNominalRepairHeading":true,"actualOriginalHeadingStructure":graph,"actualOriginalRepairHead":root,"actualOriginalRepairTopicDescriptions":topic_evidence,"actualOriginalSourceTopicNotAutomaticRetractionAuthority":true,"lexicalSenseNotRoleEquivalence":true})))
+}
 pub(super) fn factorized_marker(s:&Interaction,language:&str,grant:&Value,c:&AtomicBool)->Result<Option<Value>,String>{
  let raw=s.text.trim_start();if raw.is_empty(){return Ok(None);}
  let memory=grant["memoryBytes"].as_u64().unwrap_or(64<<20);if memory/4<control_language_structure::lexical_knowledge::minimum_verification_memory()?{return Ok(None);}let start=s.text.len()-raw.len();
  if let Some(delimiter)=raw.find([',',':','、','：']){
   let prefix=raw[..delimiter].trim();if !prefix.is_empty(){
-   let evidence=marker_evidence(language,prefix,memory,c)?;if !evidence.is_empty(){let end=start+delimiter;let width=raw[delimiter..].chars().next().map(char::len_utf8).unwrap_or(1);return Ok(Some(json!({"originalMarkerText":prefix,"originalMarkerSpan":[start,end],"originalDelimitedScopeStart":end+width,"actualSourceLexicalSenses":evidence,"actualOriginalRevisionIntent":true,"delimitedRepairMarker":true,"actualExplicitCorrectionConcept":explicit_repair_concept(&evidence),"lexicalSenseNotRoleEquivalence":true})));}}
+   let evidence=marker_evidence(language,prefix,memory,c)?;let end=start+delimiter;let width=raw[delimiter..].chars().next().map(char::len_utf8).unwrap_or(1);if !evidence.is_empty(){return Ok(Some(json!({"originalMarkerText":prefix,"originalMarkerSpan":[start,end],"originalDelimitedScopeStart":end+width,"actualSourceLexicalSenses":evidence,"actualOriginalRevisionIntent":true,"delimitedRepairMarker":true,"actualExplicitCorrectionConcept":explicit_repair_concept(&evidence),"lexicalSenseNotRoleEquivalence":true})));}if let Some(row)=nominal_repair_heading(s,language,prefix,start,end,width,memory,c)?{return Ok(Some(row));}}
  }
  // Source language morphology and syntax, rather than punctuation, can
  // also establish an original detached discourse operator. Only activate

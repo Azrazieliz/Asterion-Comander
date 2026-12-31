@@ -242,7 +242,7 @@ pub(super) fn commit_program_live(s:&Interaction,program:&Value,actual:&[Value])
  let mut expected=BTreeMap::<String,Value>::new();let mut roles=BTreeMap::<String,Value>::new();let mut used_selection=0usize;
  for(index,domain)in domains.iter().enumerate(){
   if domain["originalAtom"]!=original[index]{return false;}
-  if domain["independentAssertion"]==true{if selections.contains_key(&index.to_string()){return false;}continue;}
+  if domain["independentAssertion"]==true{if selections.contains_key(&index.to_string())||domain["actualOriginalUnchangedAssertion"].is_object()&&!super::unchanged_assertion_live(s,domain){return false;}continue;}
   if domain["actualEquivalentSourceCorrectionClause"].is_object(){if selections.contains_key(&index.to_string())||!equivalent_clause_live(s,domains,index,domain){return false;}continue;}
   let Some(selection)=selections.get(&index.to_string()).and_then(Value::as_str)else{return false;};used_selection+=1;
   let Some(row)=domain["candidates"].as_array().into_iter().flatten().find(|r|row_id(r).ok().as_deref()==Some(selection))else{return false;};

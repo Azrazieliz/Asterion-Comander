@@ -1,7 +1,7 @@
 //! Renewable whole-source correction alignment. The original replacement
 //! may use another language, grammatical realization or lexical paraphrase.
-//! Every unchanged slot needs independent native source evidence; exactly
-//! one changed slot and one original entity anchor are required. The exact
+//! Every unchanged slot needs independent native source evidence; changed
+//! source slots are retained jointly, with at least one original entity anchor. The exact
 //! source tree and role-correspondence frontiers survive renewable grants.
 use super::*;
 
@@ -20,8 +20,9 @@ fn scope_change_allowed(field:&str)->bool{matches!(field,"tenseAlternatives"|"as
 #[derive(Clone,Serialize,Deserialize)]pub(super) struct Alignment{
  predicate:Value,phase:String,scope_at:usize,scope_join:Option<nested_query::Join>,scope_same:Vec<Value>,scope_changes:Vec<Value>,
  pair_left:usize,pair_right:usize,pair_pending:Option<operand_semantics::Join>,equivalent:BTreeMap<String,Value>,
- frontier:Vec<Assignment>,expansion:Option<Expansion>,results:BTreeMap<String,Value>,work:u64,
+ frontier:Vec<Assignment>,expansion:Option<Expansion>,results:BTreeMap<String,Value>,#[serde(default,skip_serializing_if="is_false")]productive_multi_slot:bool,#[serde(default,skip_serializing_if="is_false")]unchanged_found:bool,work:u64,
 }
+fn is_false(value:&bool)->bool{!*value}
 pub(super) enum Progress{Pending,Absent,Complete(Vec<Value>)}
 impl Alignment{
  pub(super) fn start(a:&Atom,b:&Atom)->Option<Self>{
@@ -31,9 +32,9 @@ impl Alignment{
   if !ar.iter().any(|(r,x)|br.iter().any(|(k,y)|r==k&&same_entity(x,y))){return None;}
   let (old,new)=a.arguments[1]["scope"].as_object().zip(b.arguments[1]["scope"].as_object())?;if old.keys().ne(new.keys()){return None;}
   let scope_changes=if a.negative!=b.negative{vec![json!({"kind":"polarity","actualPriorOperand":a.negative,"actualReplacementOperand":b.negative})]}else{vec![]};
-  Some(Self{predicate,phase:"predicate".into(),scope_at:0,scope_join:None,scope_same:vec![],scope_changes,pair_left:0,pair_right:0,pair_pending:None,equivalent:BTreeMap::new(),frontier:vec![],expansion:None,results:BTreeMap::new(),work:0})
+  Some(Self{predicate,phase:"predicate".into(),scope_at:0,scope_join:None,scope_same:vec![],scope_changes,pair_left:0,pair_right:0,pair_pending:None,equivalent:BTreeMap::new(),frontier:vec![],expansion:None,results:BTreeMap::new(),productive_multi_slot:true,unchanged_found:false,work:0})
  }
- fn change_scope(&mut self,field:&str,a:&Value,b:&Value)->bool{if !scope_change_allowed(field)||!self.scope_changes.is_empty(){return false;}self.scope_changes.push(json!({"kind":"predication-scope","role":field,"actualPriorOperand":a,"actualReplacementOperand":b}));true}
+ fn change_scope(&mut self,field:&str,a:&Value,b:&Value)->bool{if !scope_change_allowed(field)||!self.productive_multi_slot&&!self.scope_changes.is_empty(){return false;}self.scope_changes.push(json!({"kind":"predication-scope","role":field,"actualPriorOperand":a,"actualReplacementOperand":b}));true}
  fn next_pair(&mut self,total:usize){self.pair_pending=None;self.pair_right+=1;if self.pair_right==total{self.pair_right=0;self.pair_left+=1;}}
  fn pair_key(i:usize,j:usize)->String{format!("{i}:{j}")}
  fn remember_pair(&mut self,proof:Value,total:usize){self.equivalent.insert(Self::pair_key(self.pair_left,self.pair_right),proof);self.next_pair(total);}
@@ -70,17 +71,21 @@ impl Alignment{
   if let Some(mut exp)=self.expansion.take(){let i=exp.row.at;let j=exp.next;if j>=br.len(){return Ok(Progress::Pending);}exp.next+=1;let role=ar[i].0;let x=ar[i].1;let y=br[j].1;
    if !exp.row.used.contains(&j)&&role==br[j].0&&!(0..j).any(|k|!exp.row.used.contains(&k)&&br[k].0==role&&canonical_operand(br[k].1)==canonical_operand(y)){
     let mut next=exp.row.clone();let proof=self.equivalent.get(&Self::pair_key(i,j));if let Some(proof)=proof{let evidence=json!({"role":role,"actualPriorOperand":x,"actualReplacementOperand":y,"actualIndependentOriginalMeaningEquivalence":proof});if same_entity(x,y){next.anchors.push(evidence.clone());}next.same.push(evidence);next.at+=1;next.used.insert(j);self.frontier.push(next);}
-    else if next.changes.is_empty()&&changed_entity(x,y){next.changes.push(json!({"kind":"argument-role","role":role,"actualPriorOperand":x,"actualReplacementOperand":y}));next.at+=1;next.used.insert(j);self.frontier.push(next);}
+    else if (self.productive_multi_slot||next.changes.is_empty())&&changed_entity(x,y){next.changes.push(json!({"kind":"argument-role","role":role,"actualPriorOperand":x,"actualReplacementOperand":y}));next.at+=1;next.used.insert(j);self.frontier.push(next);}
    }
    if exp.next<br.len(){self.expansion=Some(exp);}return Ok(Progress::Pending);
   }
-  let Some(row)=self.frontier.pop()else{return Ok(if self.results.is_empty(){Progress::Absent}else{let mut proofs=std::mem::take(&mut self.results).into_values().collect::<Vec<_>>();for proof in &mut proofs{proof["actualAllAdmissibleSourceRoleCorrespondencesExamined"]=json!(true);proof["actualOriginalNativeAlignmentWork"]=json!(self.work);}Progress::Complete(proofs)});};
+  let Some(row)=self.frontier.pop()else{return Ok(if self.results.is_empty(){Progress::Absent}else{let mut proofs=std::mem::take(&mut self.results).into_values().collect::<Vec<_>>();for proof in &mut proofs{proof["actualAllAdmissibleSourceRoleCorrespondencesExamined"]=json!(true);proof["actualOriginalNativeAlignmentWork"]=json!(self.work);if self.productive_multi_slot{proof["actualCompetingUnchangedCompleteSourceReading"]=json!(self.unchanged_found);}}Progress::Complete(proofs)});};
   if row.at<ar.len(){self.expansion=Some(Expansion{row,next:0});return Ok(Progress::Pending);}
-  if row.changes.is_empty(){// The same source meaning is still a valid reading, not an actual change.
-   return Ok(Progress::Absent);
+  if row.anchors.is_empty(){return Ok(Progress::Pending);}
+  if row.changes.is_empty(){
+   // An unchanged assignment is a real competing reading, not evidence
+   // that the remaining frontier has no correction. Keep searching and
+   // disallow automatic replacement if this reading competes with one.
+   if !self.productive_multi_slot{return Ok(Progress::Absent);}self.unchanged_found=true;return Ok(Progress::Pending);
   }
-  let [change]=row.changes.as_slice()else{return Ok(Progress::Pending);};if row.anchors.is_empty(){return Ok(Progress::Pending);}
-  let key=json!([change,row.same.iter().map(|r|json!([r["role"],canonical_operand(&r["actualPriorOperand"]),canonical_operand(&r["actualReplacementOperand"])]).to_string()).collect::<BTreeSet<_>>()]).to_string();
-  let receipt=json!({"actualSharedPredicateIdentity":self.predicate,"actualExactUnchangedOriginalArgumentRoles":row.same,"actualUnchangedEntityIdentityAnchors":row.anchors,"actualGroupAnchorsRequireExactExplicitParticipantIdentity":true,"actualSingleChangedSourceSlot":change,"actualIndependentUnchangedSourceScopeProofs":self.scope_same,"actualUnresolvedDefiniteDescriptionIdentity":row.same.iter().any(|r|r["actualIndependentOriginalMeaningEquivalence"]["actualDescriptionScopeUnchangedNotEntityIdentity"]==true),"actualAllAdmissibleSourceRoleCorrespondencesExamined":false,"actualNoOtherSourceMeaningChanged":true,"actualNoRecencyOrAnswerBasedTargetSelection":true});self.results.entry(key).or_insert(receipt);Ok(Progress::Pending)
+  let single=if row.changes.len()==1{row.changes.first()}else{None};
+  let changes_key=if self.productive_multi_slot{json!(row.changes.iter().map(Value::to_string).collect::<BTreeSet<_>>())}else{json!(single)};let key=json!([changes_key,row.same.iter().map(|r|json!([r["role"],canonical_operand(&r["actualPriorOperand"]),canonical_operand(&r["actualReplacementOperand"])]).to_string()).collect::<BTreeSet<_>>()]).to_string();
+  let mut receipt=json!({"actualSharedPredicateIdentity":self.predicate,"actualExactUnchangedOriginalArgumentRoles":row.same,"actualUnchangedEntityIdentityAnchors":row.anchors,"actualGroupAnchorsRequireExactExplicitParticipantIdentity":true,"actualSingleChangedSourceSlot":single,"actualIndependentUnchangedSourceScopeProofs":self.scope_same,"actualUnresolvedDefiniteDescriptionIdentity":row.same.iter().any(|r|r["actualIndependentOriginalMeaningEquivalence"]["actualDescriptionScopeUnchangedNotEntityIdentity"]==true),"actualAllAdmissibleSourceRoleCorrespondencesExamined":false,"actualNoOtherSourceMeaningChanged":true,"actualNoRecencyOrAnswerBasedTargetSelection":true});if self.productive_multi_slot{receipt["actualChangedSourceSlots"]=json!(row.changes);receipt["actualMultipleChangedSourceSlots"]=json!(row.changes.len()>1);}self.results.entry(key).or_insert(receipt);Ok(Progress::Pending)
  }
 }

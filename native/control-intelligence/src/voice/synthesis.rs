@@ -79,6 +79,14 @@ fn phrase_trajectory(plan:&PronunciationPlan,extents:&[(u64,u64)])->Vec<PhraseTr
     }out
 }
 fn interpolate(v:[f64;2],t:f64)->f64{v[0]*(1.-t)+v[1]*t}
+/// A shared physical phone boundary has exactly one articulatory knot.
+/// On either side, mix from the local trajectory toward the midpoint
+/// with its neighbor, not all the way to that neighbor and then back.
+/// This prevents the previous renderer's reversed double crossfade.
+pub(super) fn adjacent_boundary_weight(proximity:f64)->f64{
+ let x=proximity.clamp(0.,1.);0.5*x*x*(3.-2.*x)
+}
+fn adjacent_blend(current:f64,neighbor:f64,w:f64)->f64{current+(neighbor-current)*w}
 fn nasal_amount(phone:Phone)->f64{use Phone::*;match phone{M|N|NY|NG=>0.84,AN|EN|ON|UN=>0.54,_=>0.0}}
 fn stop_or_affricate(phone:Phone)->bool{use Phone::*;matches!(phone,P|T|K|B|D|G|CH|JH)}
 /// Original band-limited, asymmetrical open/closing glottal excitation.
@@ -302,7 +310,7 @@ impl Synthesizer {
         if self.position!=0||self.sample_rate()!=16000{return Err("E_SOURCE_ARTICULATION: original 16kHz spectral coordinates and initial speech clock required".into());}
         let (stream,receipt)=model.stream(&self.plan,memory)?;self.source_articulation=Some(stream);Ok(receipt)
     }
-    pub fn acoustic_mechanism_revision(&self)->&'static str{if self.source_articulation.as_ref().is_some_and(|stream|stream.has_excitation()){"native-source-acquired-articulatory-excitation-stream/2"}else if self.source_articulation.is_some(){"native-source-acquired-articulatory-stream/1"}else{"native-articulatory-source-filter-phrase-continuity/2"}}
+    pub fn acoustic_mechanism_revision(&self)->&'static str{if self.source_articulation.as_ref().is_some_and(|stream|stream.has_excitation()){"native-source-acquired-articulatory-excitation-stream/3"}else if self.source_articulation.is_some(){"native-source-acquired-articulatory-stream/2"}else{"native-articulatory-source-filter-phrase-continuity/3"}}
     pub fn plan(&self)->&PronunciationPlan{&self.plan}
     pub fn total_samples(&self)->u64{self.total_samples}
     pub fn generated_samples(&self)->u64{self.position}
@@ -358,32 +366,43 @@ impl Synthesizer {
         }
         let t=offset as f64/count as f64;
         let sr=self.options.sample_rate as f64;
-        let target=targets(phone,t);
-        let mut formants=target.formants;
-        // Short articulatory transitions are deterministic at the sample clock,
-        // so chunking and backpressure cannot change pronunciation or pitch.
-        let transition=(sr*0.015).min(count as f64*0.25);
-        if index>0&&(offset as f64)<transition {
-            let previous=targets(self.plan.units[index-1].phone,1.0);
-            if self.plan.units[index-1].phone!=Phone::Pause {
-                let a=offset as f64/transition;
-                for k in 0..3{formants[k]=previous.formants[k]*(1.0-a)+formants[k]*a;}
-            }
-        }
-        if index+1<self.plan.units.len()&&((count-offset)as f64)<transition {
-            let next=targets(self.plan.units[index+1].phone,0.0);
-            if self.plan.units[index+1].phone!=Phone::Pause {
-                let a=1.0-(count-offset)as f64/transition;
-                for k in 0..3{formants[k]=formants[k]*(1.0-a)+next.formants[k]*a;}
-            }
-        }
+        let mut target=targets(phone,t);
         let trajectory=self.trajectories[index];
-        let pitch=(self.options.pitch_hz*(unit.pitch_scale*(1.0-t)+unit.end_pitch_scale*t)*interpolate(trajectory.pitch,t)).clamp(50.,360.);
+        let mut nasal=nasal_amount(phone);
+        let mut pitch_factor=(unit.pitch_scale*(1.0-t)+unit.end_pitch_scale*t)*interpolate(trajectory.pitch,t);
+        let mut emphasis=(unit.pitch_scale-0.99).clamp(-0.2,0.22);
+        let mut phrase_gain=interpolate(trajectory.gain,t);
+        let mut phrase_air=interpolate(trajectory.air,t);
+        // Both rendered units approach the same original boundary knot.
+        // Adjust the complete filter (not only formant center frequency)
+        // and the independent pitch trajectory without smearing stop
+        // bursts or erasing the individual phone's interior evidence.
+        let transition=(sr*0.015).min(count as f64*0.25);
+        if let Some(previous)=index.checked_sub(1).and_then(|i|self.plan.units.get(i)).filter(|u|u.phone!=Phone::Pause&&(offset as f64)<transition){
+            let w=adjacent_boundary_weight(1.-offset as f64/transition);
+            target.blend_neighbor(targets(previous.phone,1.),w);
+            nasal=adjacent_blend(nasal,nasal_amount(previous.phone),w);
+            pitch_factor=adjacent_blend(pitch_factor,previous.end_pitch_scale*self.trajectories[index-1].pitch[1],w);
+            emphasis=adjacent_blend(emphasis,(previous.pitch_scale-0.99).clamp(-0.2,0.22),w);
+            phrase_gain=adjacent_blend(phrase_gain,self.trajectories[index-1].gain[1],w);
+            phrase_air=adjacent_blend(phrase_air,self.trajectories[index-1].air[1],w);
+        }
+        if let Some(next)=self.plan.units.get(index+1).filter(|u|u.phone!=Phone::Pause&&((count-offset)as f64)<transition){
+            let w=adjacent_boundary_weight(1.-(count-offset)as f64/transition);
+            target.blend_neighbor(targets(next.phone,0.),w);
+            nasal=adjacent_blend(nasal,nasal_amount(next.phone),w);
+            pitch_factor=adjacent_blend(pitch_factor,next.pitch_scale*self.trajectories[index+1].pitch[0],w);
+            emphasis=adjacent_blend(emphasis,(next.pitch_scale-0.99).clamp(-0.2,0.22),w);
+            phrase_gain=adjacent_blend(phrase_gain,self.trajectories[index+1].gain[0],w);
+            phrase_air=adjacent_blend(phrase_air,self.trajectories[index+1].air[0],w);
+        }
+        let formants=target.formants;
+        let pitch=(self.options.pitch_hz*pitch_factor).clamp(50.,360.);
         // Small deterministic cycle variation on the actual stream clock is
         // not random transcript or speaker inference.
         let cycle_variation=1.+0.002*(2.*PI*self.position as f64/sr*2.7).sin();
         self.phase=(self.phase+pitch*cycle_variation/sr).fract();
-        let emphasis=(unit.pitch_scale-0.99).clamp(-0.2,0.22);
+
         let excitation_gains=self.source_articulation.as_ref().and_then(|stream|stream.excitation_gains(index,t));let(voiced,source_voiced)=glottal_excitation_pair(self.phase,pitch,sr,(0.62-0.20*emphasis).clamp(0.54,0.69),excitation_gains);
         self.noise^=self.noise<<13;self.noise^=self.noise>>7;self.noise^=self.noise<<17;
         let noise=(self.noise as u32 as f64/u32::MAX as f64)*2.0-1.0;
@@ -392,12 +411,12 @@ impl Synthesizer {
         // Connected-speech transitions preserve the glottal and noise state
         // instead of inserting a zero-amplitude gap at every phone boundary.
         let smoothing=(1.-(-1./(sr*0.007)).exp()).clamp(0.,1.);
-        let airflow=friction+interpolate(trajectory.air,t)*voicing;
+        let airflow=friction+phrase_air*voicing;
         if stop_or_affricate(phone)&&voicing<0.2&&t<0.35{self.voice_mix*=1.-smoothing*2.;}
         self.voice_mix+=(voicing-self.voice_mix)*smoothing;
         self.air_mix+=(airflow-self.air_mix)*smoothing;
         let source=voiced*self.voice_mix+noise*self.air_mix;
-        let mut oral=0.0;let nasal=nasal_amount(phone);
+        let mut oral=0.0;
         for k in 0..3 {
             let frequency=formants[k].min(sr*0.45);
             oral+=self.resonators[k].run(source,frequency,target.bandwidths[k],sr)*target.gains[k];
@@ -416,7 +435,7 @@ impl Synthesizer {
         let ramp=(sr*0.009).min(count as f64/2.0).max(1.0);
         let onset=if index==0||self.plan.units[index-1].phone==Phone::Pause{(offset as f64/ramp).min(1.)}else{1.};
         let release=if index+1>=self.plan.units.len()||self.plan.units[index+1].phone==Phone::Pause{((count-offset)as f64/ramp).min(1.)}else{1.};
-        let envelope=onset*release*interpolate(trajectory.gain,t)*(1.+0.07*emphasis);
+        let envelope=onset*release*phrase_gain*(1.+0.07*emphasis);
         // Soft limiting avoids discontinuous clipping when consonant bursts
         // overlap a decaying vowel formant.
         let neutral=((radiation*1.48+direct_noise)*self.options.amplitude*envelope).tanh();
@@ -426,6 +445,12 @@ impl Synthesizer {
 
 #[derive(Clone,Copy)]
 struct Target{formants:[f64;3],bandwidths:[f64;3],gains:[f64;3],noise_gain:f64}
+impl Target{
+ fn blend_neighbor(&mut self,neighbor:Self,w:f64){
+  for k in 0..3{self.formants[k]=adjacent_blend(self.formants[k],neighbor.formants[k],w);self.bandwidths[k]=adjacent_blend(self.bandwidths[k],neighbor.bandwidths[k],w);self.gains[k]=adjacent_blend(self.gains[k],neighbor.gains[k],w);}
+  self.noise_gain=adjacent_blend(self.noise_gain,neighbor.noise_gain,w);
+ }
+}
 fn targets(phone:Phone,t:f64)->Target{
     use Phone::*;
     let (a,b)=match phone {

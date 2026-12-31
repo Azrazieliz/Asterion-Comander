@@ -57,11 +57,14 @@ final class ControlCognitionFailureDiscovery {
         String prefixId=selection.optString("selectedReplayPrefixStartId","");
         if(!prefixId.isEmpty()){
             AssistantConversation.Message first=at(chat,prefixId,"user");int start=chat.messages.indexOf(first);
-            if(start<0||start>a||a-start>16||(a-start)%2!=0)throw new SecurityException("Select a bounded exact prior conversation prefix.");
+            if(start<0||start>a||(a-start)%2!=0)throw new SecurityException("Select an exact prior conversation prefix.");
+            long prefixBytes=0,available=ProjectSourceText.availableHeap();
             for(int i=start;i<a;i+=2){
                 AssistantConversation.Message u=chat.messages.get(i),r=chat.messages.get(i+1);
                 if(!"user".equals(u.role)||!"assistant".equals(r.role)||!"completed".equals(r.state))
                     throw new SecurityException("Original replay prefix includes an unavailable or unsettled turn.");
+                prefixBytes=Math.addExact(prefixBytes,Math.addExact(u.text.getBytes(StandardCharsets.UTF_8).length,768L));
+                if(Math.addExact(Math.multiplyExact(prefixBytes,6L),65536L)>available)throw new ProjectSourceText.ResourceLimit("original selected replay prefix exceeds current physical transport memory");
                 prefix.put(new JSONObject().put("originalRequestId",u.id).put("actualReplyId",r.id)
                     .put("text",u.text).put("textSha256",sha(u.text)).put("originalReplySha256",sha(r.text)));
             }
@@ -92,27 +95,29 @@ final class ControlCognitionFailureDiscovery {
         }else if(!java.util.Set.of("failed","unresolved").contains(reply.state)&&correction.isBlank()){
             throw new SecurityException("Select the original user correction, an unresolved original turn, or an exact settled Work failure; a completed reply alone is not proof of failure.");
         }
-        return call.call(new JSONObject().put("operation",CAPTURE).put("failureBody",body));
+        long bodyBytes=body.toString().getBytes(StandardCharsets.UTF_8).length;
+        ProjectSourceText.admitWholeSource(bodyBytes);
+        long memory=Math.max(128L<<20,Math.addExact(Math.multiplyExact(bodyBytes,12L),1L<<20));
+        return call.call(new JSONObject().put("operation",CAPTURE).put("failureBody",body).put("grant",new JSONObject().put("memoryBytes",memory)));
     }
-    private record Repositories(JSONArray rows,JSONArray scopes,JSONArray roots){}
+    private record Repositories(JSONArray rows,JSONArray scopes,JSONArray roots,long bytes){}
     private static Repositories repositories(ControlCognitiveStore store,String project,JSONArray selected)throws Exception{
-        if(selected.length()>8)throw new SecurityException("Select a bounded exact original cognition source set.");
         JSONArray rows=new JSONArray(),scopes=new JSONArray(),roots=new JSONArray();LinkedHashSet<String> seen=new LinkedHashSet<>();
-        long bytes=0;
+        long bytes=0,available=ProjectSourceText.availableHeap();
         for(int i=0;i<selected.length();i++){
             JSONObject scope=ControlDocumentObjectiveWork.scope(store,selected.getJSONObject(i),project);
             String root=scope.getString("sourceRoot");if(!seen.add(root))throw new SecurityException("Duplicate original cognition source.");
             JSONObject doc=store.sourceSnapshot(root);String text=doc.getString("text");
             if(!scope.getString("sourceSha256").equals(sha(text))||!scope.getString("sourceRevision").equals(doc.optString("revision")))
                 throw new SecurityException("Original cognition source bytes changed.");
-            bytes+=text.getBytes(StandardCharsets.UTF_8).length;
-            if(bytes>24L*1024*1024)throw new SecurityException("Select a narrower original cognition source scope.");
+            bytes=Math.addExact(bytes,Math.addExact(text.getBytes(StandardCharsets.UTF_8).length,1024L));
+            ProjectSourceText.admitWholeSource(bytes,available);
             JSONObject parsed=new JSONObject(text),snapshot=parsed.optJSONObject("snapshot");
             if(snapshot==null)snapshot=parsed;
             if(snapshot.optJSONArray("files")==null)throw new SecurityException("Select an exact retained native repository source snapshot.");
             rows.put(new JSONObject().put("sourceRoot",root).put("snapshot",snapshot));scopes.put(scope);roots.put(root);
         }
-        return new Repositories(rows,scopes,roots);
+        return new Repositories(rows,scopes,roots,bytes);
     }
     /** Additional failures are explicitly selected retained conversation scopes.
      * Each must be revalidated and isolated replayed through the existing pure
@@ -133,7 +138,7 @@ final class ControlCognitionFailureDiscovery {
                                                 JSONObject selection,String replaySource,boolean replayMissing,
                                                 ControlNativeCognition.Kernel call)throws Exception{
         JSONArray selected=selection.optJSONArray("selectedAdditionalFailureScopes"),result=new JSONArray();
-        if(selected==null)return result;if(selected.length()>7)throw new SecurityException("Select at most seven other original failure scopes.");
+        if(selected==null)return result;long originalBytes=0,available=ProjectSourceText.availableHeap();
         LinkedHashSet<String> seen=new LinkedHashSet<>();seen.add(primaryConversation);
         for(int i=0;i<selected.length();i++){
             JSONObject row=selected.getJSONObject(i),scope=row.getJSONObject("selection");
@@ -156,6 +161,8 @@ final class ControlCognitionFailureDiscovery {
             if(replayMissing&&evidence==null)throw new SecurityException("The selected additional original failure replay did not settle. Complete its existing replay before shared diagnosis.");
             JSONObject entry=new JSONObject().put("failureObservation",f);
             if(evidence!=null)entry.put("actualReplayBoundaryEvidence",evidence);
+            originalBytes=Math.addExact(originalBytes,Math.addExact(entry.toString().getBytes(StandardCharsets.UTF_8).length,768L));
+            ProjectSourceText.admitWholeSource(originalBytes,available);
             result.put(entry);
         }
         return result;
@@ -166,13 +173,13 @@ final class ControlCognitionFailureDiscovery {
         JSONObject failure=capture(app,tasks,project,conversation,selection,call);
         if(!reviewedFailureDigest.equals(failure.getString("digest")))throw new SecurityException("Original selected cognition failure changed.");
         Repositories original=repositories(store,project,selectedSources);
-        JSONObject built=null;long memory=192L<<20;
+        JSONObject built=null;long sourceBytes=original.bytes(),memory=192L<<20;
         if(selection.optBoolean("reviewActualControlBuiltSource")){
             built=ControlSelfSource.scope(app);
             String identity=built.getString("archiveIdentity");
             original.rows.put(new JSONObject().put("sourceRoot","actual-control-built:"+identity)
                 .put("snapshot",ControlSelfSource.snapshot(app,identity,()->false)));
-            memory=Math.max(memory,Math.multiplyExact(built.getLong("selectedPrimarySourceBytes"),12L));
+            sourceBytes=Math.addExact(sourceBytes,built.getLong("selectedPrimarySourceBytes"));memory=Math.max(memory,Math.multiplyExact(sourceBytes,12L));
         }
         String replaySource=built==null?replayKernelSourcePin(app):built.getString("archiveIdentity");JSONObject replay=boundary(reviewedFailureDigest,replaySource);
         JSONObject query=new JSONObject().put("operation",DISCOVER).put("failureObservation",failure)
@@ -182,6 +189,13 @@ final class ControlCognitionFailureDiscovery {
         if(unified!=null)query.put("actualUnifiedExperienceDeficiency",unified.getJSONObject("gapRecord")).put("hostOriginalUnifiedExperienceDeficiencyRevalidated",true);
         JSONArray additional=additionalFailures(app,tasks,project,conversation,selection,replaySource,true,call);
         if(additional.length()>0){if(replay==null)throw new SecurityException("Complete the primary selected original failure replay first.");query.put("additionalOriginalFailureObservations",additional).put("hostAllSelectedOriginalFailureScopesRevalidated",true);}
+        long evidenceBytes=Math.addExact(failure.toString().getBytes(StandardCharsets.UTF_8).length,additional.toString().getBytes(StandardCharsets.UTF_8).length);
+        if(replay!=null)evidenceBytes=Math.addExact(evidenceBytes,replay.toString().getBytes(StandardCharsets.UTF_8).length);
+        if(unified!=null)evidenceBytes=Math.addExact(evidenceBytes,unified.toString().getBytes(StandardCharsets.UTF_8).length);
+        long totalSourceBytes=Math.addExact(sourceBytes,evidenceBytes);
+        memory=Math.max(memory,Math.addExact(64L<<20,Math.multiplyExact(totalSourceBytes,12L)));
+        admitNativeMemory(app,memory);
+        query.put("grant",new JSONObject().put("memoryBytes",memory).put("steps",Math.max(12000000L,Math.multiplyExact(totalSourceBytes,2L))));
         JSONObject result=call.call(query);
         JSONObject current=capture(app,tasks,project,conversation,selection,call);
         Repositories now=repositories(store,project,selectedSources);
@@ -228,10 +242,13 @@ final class ControlCognitionFailureDiscovery {
                 // The native diagnostic located these actual declarations
                 // and source call paths; carry the witnessed locations into
                 // construction, not just a generic textual repair request.
-                for(int j=0;j<components.length()&&j<24;j++){
+                long witnessBytes=0,witnessAvailable=ProjectSourceText.availableHeap();
+                for(int j=0;j<components.length();j++){
                     JSONObject componentRow=components.getJSONObject(j),component=componentRow.getJSONObject("component");
                     if(!root.equals(component.getString("sourceRoot"))||!NexusLibraryProtocol.sha(component.getString("originalFileSha256"))||!NexusLibraryProtocol.sha(component.getString("declarationDigest")))throw new SecurityException("Original failure component source identity changed.");
-                    componentWitnesses.put(new JSONObject().put("originalFilePath",component.getString("originalFilePath")).put("originalFileSha256",component.getString("originalFileSha256")).put("originalSymbol",component.getString("originalSymbol")).put("declarationDigest",component.getString("declarationDigest")).put("rank",componentRow.getLong("rank")).put("actualRuntimeDefectEstablished",false));
+                    JSONObject witness=new JSONObject().put("originalFilePath",component.getString("originalFilePath")).put("originalFileSha256",component.getString("originalFileSha256")).put("originalSymbol",component.getString("originalSymbol")).put("declarationDigest",component.getString("declarationDigest")).put("rank",componentRow.getLong("rank")).put("actualRuntimeDefectEstablished",false);
+                    witnessBytes=Math.addExact(witnessBytes,Math.addExact(witness.toString().getBytes(StandardCharsets.UTF_8).length,512L));
+                    ProjectSourceText.admitWholeSource(witnessBytes,witnessAvailable);componentWitnesses.put(witness);
                 }
                 JSONObject basis=new JSONObject().put("schema","asterion.control.exact-retained-cognition-failure-repair-basis/1")
                     .put("project",project).put("conversation",conversation).put("selection",normalizedSelection)
@@ -296,14 +313,23 @@ final class ControlCognitionFailureDiscovery {
             basis.has("actualReplayKernelSourceArchiveIdentity")&&!basis.getString("actualReplayKernelSourceArchiveIdentity").equals(replayKernelSourcePin(app)))
             throw new SecurityException("Original built Control source archive or actual replay source changed.");
     }
+    private static void admitNativeMemory(Context app,long memory){
+        android.app.ActivityManager manager=(android.app.ActivityManager)app.getSystemService(Context.ACTIVITY_SERVICE);
+        if(manager!=null){android.app.ActivityManager.MemoryInfo physical=new android.app.ActivityManager.MemoryInfo();manager.getMemoryInfo(physical);
+            if(memory>physical.availMem/3L)throw new ProjectSourceText.ResourceLimit("original cognition investigation requires "+memory+" native bytes under current device memory");}
+    }
     static JSONObject replay(Context app,ControlCognitiveTasks tasks,String project,String conversation,
                              JSONObject selection,String reviewedFailureDigest,JSONObject checkpoint,ControlNativeCognition.Kernel call)throws Exception{
         JSONObject failure=capture(app,tasks,project,conversation,selection,call);
         if(!reviewedFailureDigest.equals(failure.getString("digest")))throw new SecurityException("Exact original failure replay scope changed.");
         String replaySource=replayKernelSourcePin(app);
+        long transport=Math.addExact(failure.toString().getBytes(StandardCharsets.UTF_8).length,checkpoint==null?0L:checkpoint.toString().getBytes(StandardCharsets.UTF_8).length);
+        boolean legacy=checkpoint!=null&&checkpoint.optJSONObject("body")!=null&&!checkpoint.getJSONObject("body").has("actualReplayInputProfile");
+        long memory=legacy?128L<<20:Math.addExact(128L<<20,Math.multiplyExact(transport,8L));
+        admitNativeMemory(app,memory);
         JSONObject q=new JSONObject().put("operation","cognition.integration.self_evolution.replay_failure").put("failureObservation",failure)
             .put("exactReplayKernelSourcePin",replaySource.isBlank()?JSONObject.NULL:replaySource)
-            .put("grant",new JSONObject().put("memoryBytes",128L<<20).put("work",20000L).put("transitions",8));
+            .put("grant",new JSONObject().put("memoryBytes",memory).put("work",20000L).put("transitions",8));
         if(checkpoint!=null)q.put("replayCheckpoint",checkpoint);
         JSONObject result=call.call(q);
         if(!reviewedFailureDigest.equals(capture(app,tasks,project,conversation,selection,call).getString("digest"))

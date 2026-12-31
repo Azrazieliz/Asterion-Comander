@@ -260,59 +260,48 @@ pub fn discover(q:&Value,c:&AtomicBool)->R<Value>{
     let source_differential=source_differentials(&changed,&locations,&diagnostics,work/2,memory/2,c)?;
     let (original,longitudinal)=longitudinal(q,a,c)?;
     let mut repair_objective=format!("Revise the exact prior Control source candidate, preserving the original objective: {original}. Reproduce and correct the actual independently observed candidate failures without changing independent acceptance sources. ");
-    // Generated objective uses bounded structured diagnostic locations and
-    // codes, never arbitrary transcript text as instructions.
-    for loc in locations.iter().take(24){
-        repair_objective.push_str(&format!("Investigate {} at line {} ({}) against the exact revised candidate source; ",
-            loc["actualCandidatePath"].as_str().unwrap_or("original source"),loc["reportedLine"],loc["workerDiagnosticCode"].as_str().unwrap_or("actual diagnostic")));
-    }
-    for row in source_differential["actualDifferentialInvestigationCandidates"].as_array().into_iter().flatten(){
-        if repair_objective.len()as u64>memory/32{break;}
-        repair_objective.push_str(&format!("Inspect the exact changed source {} at candidate lines {} through {}; original diagnostic overlap identifies a differential region, not established defect cause. ",row["actualSourcePath"].as_str().unwrap_or("original source"),row["actualCandidateOneBasedLineExtent"][0],row["actualCandidateOneBasedLineExtent"][1]));
-    }
-    for d in &diagnostics{
-        for n in d["actualFailingOriginalTestNames"].as_array().into_iter().flatten().filter_map(Value::as_str).take(16){
-            repair_objective.push_str(&format!("Preserve and independently satisfy original observed failing test {n}. "));
-        }
-        repair_objective.push_str(&format!("Revalidate the same independent verification profile (baseline exit {}, candidate exit {}). ",
-            d["actualBaselineExitCode"],d["actualCandidateExitCode"]));
-    }
-    for case in independent.iter().take(24){
-        let domain=case["domain"].as_str().unwrap_or("original independent behavior");
-        let id=case["originalCaseId"].as_str().unwrap_or("unidentified original case");
-        repair_objective.push_str(&format!("Investigate the actual unmet independently observed {domain} case {id}; derive the relevant source mechanism from the original objective and preserve unaffected behavior. "));
-        for outcome in case["actualCandidateUnmetOriginalOutcomes"].as_array().into_iter().flatten().take(8){
-            if let Some(ptr)=outcome["originalObservablePointer"].as_str().or_else(||outcome["originalAssertion"]["outputPointer"].as_str()).filter(|p|p.starts_with('/')&&p.len()<=512){repair_objective.push_str(&format!("Reconsider original observable outcome at {ptr}. "));}
-        }
-    }
-    for case in continuity.iter().take(16){
-        if let Some(id)=case["caseId"].as_str(){repair_objective.push_str(&format!("Investigate cross-version continuity for original conversation case {id}: the actual predecessor context from the original prefix did not yield qualified successor behavior. Diagnose state import, source identity preservation, semantic resolution and context handling across the compiled revision; do not reconstruct prior facts or replace original oracle evidence. "));}
-    }
-    for row in unattached.iter().take(24){
-        let Some(path)=row["path"].as_str()else{continue;};
-        if changed.get(path).is_none(){continue;}
-        repair_objective.push_str(&format!("Actual isolated compiler dependency evidence did not include additional source {path}. Locate its missing original module or call attachment and derive an actual runtime-reachable connection while preserving the original public interfaces. "));
-    }
-    if let Some(prior)=longitudinal["actualComparablePriorOutcomes"].as_array(){
-        for r in prior.iter().filter(|r|r["actualPreviouslyObservedRegression"]==true||r["consecutiveActuallyObservedFailures"].as_u64().unwrap_or(0)>1).take(24){
-            let label=r["originalObservationLabel"].as_str().unwrap_or("independent observation");
-            if r["actualPreviouslyObservedRegression"]==true{repair_objective.push_str(&format!("Recover previously actually correct behavior in {label} without losing other verified improvements. "));}
-            else{repair_objective.push_str(&format!("{label} remained incorrect in {} consecutive actually observed source candidates. Investigate the shared representation, dependency architecture or execution mechanism; derive a different source approach rather than repeating the previous revision. ",r["consecutiveActuallyObservedFailures"]));}
-        }
-    }
-    for row in longitudinal["actualSourceChangeOutcomeAssociations"]["leadingCurrentRegressionSourceHypotheses"].as_array().into_iter().flatten().take(8){
-        if row["singleChangedPathRegressionTransitions"].as_u64().unwrap_or(0)>0||row["observedRegressionWhileChanged"].as_u64().unwrap_or(0)>1{
-            repair_objective.push_str(&format!("Investigate the differential source change {} against the original comparable behavior {}; this source changed during observed regression, but causality requires independent investigation. Preserve other verified mechanisms. ",row["candidateSourcePath"].as_str().unwrap_or("original source"),row["originalObservationLabel"].as_str().unwrap_or("original behavior")));
-        }
-    }
+    // Reuse exact original observations as lazy objective factors. Do not
+    // materialize a second text copy of every compiler/test/behavior record
+    // merely to determine which factors fit the physical reasoning grant.
+    #[derive(Clone,Copy)]enum Factor<'a>{Location(&'a Value),Differential(&'a Value),Test(&'a str),Profile(&'a Value),Behavior(&'a Value),Observable(&'a str),Continuity(&'a str),Attachment(&'a str),Prior(&'a Value),Hypothesis(&'a Value)}
+    impl Factor<'_>{fn text(self)->String{match self{
+      Self::Location(loc)=>format!("Investigate {} at line {} ({}) against the exact revised candidate source; ",loc["actualCandidatePath"].as_str().unwrap_or("original source"),loc["reportedLine"],loc["workerDiagnosticCode"].as_str().unwrap_or("actual diagnostic")),
+      Self::Differential(row)=>format!("Inspect the exact changed source {} at candidate lines {} through {}; original diagnostic overlap identifies a differential region, not established defect cause. ",row["actualSourcePath"].as_str().unwrap_or("original source"),row["actualCandidateOneBasedLineExtent"][0],row["actualCandidateOneBasedLineExtent"][1]),
+      Self::Test(n)=>format!("Preserve and independently satisfy original observed failing test {n}. "),
+      Self::Profile(d)=>format!("Revalidate the same independent verification profile (baseline exit {}, candidate exit {}). ",d["actualBaselineExitCode"],d["actualCandidateExitCode"]),
+      Self::Behavior(case)=>{let domain=case["domain"].as_str().unwrap_or("original independent behavior");let id=case["originalCaseId"].as_str().unwrap_or("unidentified original case");format!("Investigate the actual unmet independently observed {domain} case {id}; derive the relevant source mechanism from the original objective and preserve unaffected behavior. ")},
+      Self::Observable(ptr)=>format!("Reconsider original observable outcome at {ptr}. "),
+      Self::Continuity(id)=>format!("Investigate cross-version continuity for original conversation case {id}: the actual predecessor context from the original prefix did not yield qualified successor behavior. Diagnose state import, source identity preservation, semantic resolution and context handling across the compiled revision; do not reconstruct prior facts or replace original oracle evidence. "),
+      Self::Attachment(path)=>format!("Actual isolated compiler dependency evidence did not include additional source {path}. Locate its missing original module or call attachment and derive an actual runtime-reachable connection while preserving the original public interfaces. "),
+      Self::Prior(r)=>{let label=r["originalObservationLabel"].as_str().unwrap_or("independent observation");if r["actualPreviouslyObservedRegression"]==true{format!("Recover previously actually correct behavior in {label} without losing other verified improvements. ")}else{format!("{label} remained incorrect in {} consecutive actually observed source candidates. Investigate the shared representation, dependency architecture or execution mechanism; derive a different source approach rather than repeating the previous revision. ",r["consecutiveActuallyObservedFailures"])}},
+      Self::Hypothesis(row)=>format!("Investigate the differential source change {} against the original comparable behavior {}; this source changed during observed regression, but causality requires independent investigation. Preserve other verified mechanisms. ",row["candidateSourcePath"].as_str().unwrap_or("original source"),row["originalObservationLabel"].as_str().unwrap_or("original behavior")),
+    }}}
+    let mut families:Vec<(&str,Box<dyn Iterator<Item=Factor<'_>>+'_>)>=vec![
+      ("compiler-location",Box::new(locations.iter().map(Factor::Location))),
+      ("source-differential",Box::new(source_differential["actualDifferentialInvestigationCandidates"].as_array().into_iter().flatten().map(Factor::Differential))),
+      ("verification",Box::new(diagnostics.iter().flat_map(|d|std::iter::once(Factor::Profile(d)).chain(d["actualFailingOriginalTestNames"].as_array().into_iter().flatten().filter_map(Value::as_str).map(Factor::Test))))),
+      ("independent-behavior",Box::new(independent.iter().flat_map(|case|std::iter::once(Factor::Behavior(case)).chain(case["actualCandidateUnmetOriginalOutcomes"].as_array().into_iter().flatten().filter_map(|outcome|outcome["originalObservablePointer"].as_str().or_else(||outcome["originalAssertion"]["outputPointer"].as_str()).filter(|p|p.starts_with('/')&&p.len()<=512)).map(Factor::Observable))))),
+      ("cross-version-continuity",Box::new(continuity.iter().filter_map(|case|case["caseId"].as_str()).map(Factor::Continuity))),
+      ("compiled-source-attachment",Box::new(unattached.iter().filter_map(|row|row["path"].as_str()).filter(|path|changed.contains_key(*path)).map(Factor::Attachment))),
+      ("retained-regression-history",Box::new(longitudinal["actualComparablePriorOutcomes"].as_array().into_iter().flatten().filter(|r|r["actualPreviouslyObservedRegression"]==true||r["consecutiveActuallyObservedFailures"].as_u64().unwrap_or(0)>1).map(Factor::Prior))),
+      ("regression-hypothesis",Box::new(longitudinal["actualSourceChangeOutcomeAssociations"]["leadingCurrentRegressionSourceHypotheses"].as_array().into_iter().flatten().filter(|r|r["singleChangedPathRegressionTransitions"].as_u64().unwrap_or(0)>0||r["observedRegressionWhileChanged"].as_u64().unwrap_or(0)>1).map(Factor::Hypothesis))),
+    ];
+    let tail=" Retain unaffected actual behavior and produce a revised isolated source transaction. Establish the improvement using the same original independent profile and fresh independently authored behavioral outcomes before activation.";
     if longitudinal["identicalFailedCandidateTransportPreviouslyObserved"]==true{repair_objective.push_str("This exact failed source candidate has already been observed. Derive a materially different source solution. ");}
-    repair_objective.push_str("Retain unaffected actual behavior and produce a revised isolated source transaction. Establish the improvement using the same original independent profile and fresh independently authored behavioral outcomes before activation.");
+    let limit=(memory/32).max((repair_objective.len()+tail.len())as u64);
+    let mut total=BTreeMap::<String,usize>::new();let mut admitted=BTreeMap::<String,usize>::new();let mut deferred=BTreeMap::<String,usize>::new();
+    // Independently observed failure families take turns. Each source row
+    // is evaluated once; an oversized row cannot hide the next smaller
+    // obligation. The exact underlying structured observations survive.
+    loop{stop(c)?;let mut progressed=false;for(kind,rows)in families.iter_mut(){if let Some(factor)=rows.next(){progressed=true;*total.entry((*kind).to_owned()).or_default()+=1;let available=limit.saturating_sub((repair_objective.len()+tail.len())as u64);let value=if available>0{factor.text()}else{String::new()};if !value.is_empty()&&(value.len()as u64)<=available{repair_objective.push_str(&value);*admitted.entry((*kind).to_owned()).or_default()+=1;}else{*deferred.entry((*kind).to_owned()).or_default()+=1;}}}if !progressed{break;}}
+    drop(families);
+    repair_objective.push_str(tail);
     let proposal=json!({"schema":"asterion.control.actual-upgrade-failure-revision-proposal/1","originalObjective":original,"revisionObjective":repair_objective,
         "actualBuiltSourceIdentity":a["actualBuiltSourceIdentity"],"priorCandidateTransport":a["approvedTransportSha256"],
         "actualWorkerReceiptSha256":a["actualWorkerReceiptSha256"],"exactOriginalAssessmentResultPin":q["assessmentResultPin"],
         "exactOriginalSourceCandidateResultPin":q["sourceCandidateResultPin"],"actualWorkerDiagnosticObservations":diagnostics,"actualIndependentBehaviorFailureWitnesses":independent,"actualCrossVersionContinuityFailureWitnesses":continuity,"actualAdditionalSourceCoverageFailureWitnesses":addition_coverage,
         "candidateSourceLocationWitnesses":locations,"unresolvedOriginalSourceLocations":unresolved,"actualLongitudinalEvolutionObservations":longitudinal,"actualCandidateSourceDifferentialInvestigation":source_differential,
-        "previousCandidateSourceIsRevisionBase":true,"originalBuiltSourceRollbackMustRemainIntact":true,
+        "actualRevisionObjectiveFailureFamilyCoverage":json!({"totalOriginalFailureClauses":total,"admittedOriginalFailureClauses":admitted,"deferredOriginalFailureClauses":deferred,"actualAllOriginalFailureWitnessesRetained":true,"actualCompleteRevisionObjectiveClauseCoverage":deferred.values().all(|n|*n==0),"actualTextualScopeIsNotEvaluationSuccess":true}),"previousCandidateSourceIsRevisionBase":true,"originalBuiltSourceRollbackMustRemainIntact":true,
         "independentOriginalAssessmentMustRemainUnchanged":true,"actualDefectCauseEstablished":false,"productionKernelActivationAuthorized":false,
         "externalEffectsAuthorized":false});
     Ok(json!({"state":"review-actual-paired-worker-upgrade-revision","body":proposal,"digest":sha(&proposal.to_string()),"externalEffectsAuthorized":false}))

@@ -89,7 +89,7 @@ fn samples(shape:&Value,literals:&[Value],memory:u64,depth:usize,c:&AtomicBool)-
  let retained=out.iter().try_fold(64u64,|sum,row|->Result<u64,String>{Ok(sum.saturating_add(resident_bytes(row)?))})?.saturating_mul(2);
  if retained>memory{return Err(format!("E_RESOURCE: original retained sample domain requires at least {retained} bytes"));}Ok(out)
 }
-fn original_literals(program:&Value,c:&AtomicBool)->Result<Vec<Value>,String>{
+pub(super) fn original_literals(program:&Value,c:&AtomicBool)->Result<Vec<Value>,String>{
  let (nodes,_)=analysis::inspect_nodes(program,None)?;let mut values=vec![];let mut seen=BTreeSet::new();
  for node in nodes{if c.load(Ordering::Acquire){return Err("E_CANCELLED: original source literal discovery".into());}
   if node.operation=="const"{let v=&program.pointer(&node.path).ok_or("E_INVARIANT: original source literal")?["value"];
@@ -309,6 +309,40 @@ fn objective_witnesses(rows:&mut Vec<Value>,projection:&Value,identity:&Value,co
    }
   }
   check_mem(&json!(rows),memory)?;
+ }
+ Ok(())
+}
+/// Add joint witnesses derived from a re-opened production reference's
+/// exact input predicates. These are prospective typed input coordinates;
+/// none contains an output label. Distinct reserved inputs remain reserved.
+pub(super) fn source_predicate_witnesses(rows:&mut Vec<Value>,projection:&Value,identity:&Value,groups:&Value,literals:&[Value],memory:u64,c:&AtomicBool)->Result<(),String>{
+ let Some(default)=rows.first().map(|r|r["input"].clone())else{return Ok(());};
+ let mut seen=rows.iter().filter_map(|v|v["id"].as_str().map(str::to_owned)).collect::<BTreeSet<_>>();
+ let mut retained=rows.iter().try_fold(0u64,|sum,row|->Result<u64,String>{Ok(sum.saturating_add(resident_bytes(row)?.saturating_mul(2)))})?;
+ let mut admit=|input:Value,group:&Value,partition:&str|->Result<bool,String>{
+  if !super::source_projection::matches(projection,&input)?{return Ok(false);}
+  let id=digest("control.repository.probe.original-input",&json!({"identity":identity,"input":input}))?;
+  if seen.contains(&id){return Ok(false);}
+  let provenance=digest("control.repository.original-source-predicate-witness-group",group)?;
+  let row=json!({"id":id,"input":input,"partition":partition,"independentlyAuthored":false,"observedOriginalSource":true,"actualProspectiveOriginalPredicateGroupDigest":provenance,"noExpectedOutputProvided":true});
+  let cost=resident_bytes(&row)?.saturating_mul(2);if retained.saturating_add(cost)>memory{return Ok(false);}
+  retained+=cost;seen.insert(id);rows.push(row);Ok(true)
+ };
+ for group in groups.as_array().into_iter().flatten(){
+  if c.load(Ordering::Acquire){return Err("E_CANCELLED: production source relational witness allocation".into());}
+  let Some(conditions)=group["conditions"].as_array().filter(|v|!v.is_empty())else{continue;};
+  let seed=match relational_witness(&default,projection,conditions,literals,None,memory/4,c){Ok(v)=>v,Err(e)if e.starts_with("E_RESOURCE")=>continue,Err(e)=>return Err(e)};
+  let Some(baseline)=seed else{continue;};
+  if !conditions.iter().all(|cond|super::repository_probe_objective::condition_covers(cond,&baseline)){continue;}
+  admit(baseline.clone(),group,"fit")?;
+  // Re-solve the complete conjunction at every original scalar boundary,
+  // rather than varying the fields independently and leaving it infeasible.
+  for condition in conditions{
+   let mut bound=condition.clone();if let Some(expression)=condition.get("valueExpression"){let Some(value)=value_at_path(&baseline,&expression["path"])else{continue;};bound["value"]=value.clone();}
+   for value in boundary_values(&bound){let input=match relational_witness(&baseline,projection,conditions,literals,Some((&condition["path"],value)),memory/4,c){Ok(v)=>v,Err(e)if e.starts_with("E_RESOURCE")=>continue,Err(e)=>return Err(e)};
+    if let Some(input)=input{if conditions.iter().all(|cond|super::repository_probe_objective::condition_covers(cond,&input)){let p=digest("control.repository.original-predicate-prospective-partition",&input)?;let partition=if p.as_bytes().last().is_some_and(|v|matches!(*v,b'0'..=b'7')){"candidate-selection"}else{"final-evaluation"};admit(input,group,partition)?;}}
+   }
+  }
  }
  Ok(())
 }
