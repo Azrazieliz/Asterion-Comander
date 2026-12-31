@@ -24,7 +24,7 @@ pub fn register(q:&Value,c:&AtomicBool)->Result<Value>{
     // serialized checkpoint was verified; an unverified caller cannot switch it.
     let available=memory.saturating_sub(encoded.len()as u64);
     let mut magic=[0u8;8];packed::Decoder::new(encoded).read_exact(&mut magic).map_err(|_|"E_INTEGRITY: native learned dialogue format")?;
-    let(model,parameters,tokens,source,architecture)=if matches!(&magic,b"ASTTRF01"|b"ASTTRF02"){
+    let(model,parameters,tokens,source,architecture)=if matches!(&magic,b"ASTTRF01"|b"ASTTRF02"|b"ASTTRF03"){
       let(mut model,actual)=transformer_candidate::read(packed::Decoder::new(encoded),available,c)?;
       if actual!=pin||!model.completed()||model.target_count()==0||model.update_count()==0{return Err("E_INTEGRITY: complete exact original transformer did not bind".into());}
       let parameters=model.parameter_count();let tokens=model.target_count();let source=model.pin_source().to_owned();model.freeze_inference();
