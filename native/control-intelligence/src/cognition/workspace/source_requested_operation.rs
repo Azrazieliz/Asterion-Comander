@@ -74,6 +74,13 @@ fn cached_contract(s:&Interaction,revision:&str,memory:u64)->Option<Value>{
 pub(super) fn cached_current_contract(s:&Interaction)->Option<&Value>{
  let row=&s.discourse[FIELD];let contract=&row["actualOriginalRequestContract"];if row["actualOriginalRequestSha256"]==pin(&s.text)&&row["actualOriginalSource"]==s.source&&row["actualNativeStructureRevision"].is_string()&&current_pragmatic_profile(contract)&&value_pin(contract).is_ok_and(|v|row["actualOriginalRequestContractSha256"]==v){Some(contract)}else{None}
 }
+/// Admit the deeper analyst's exact common contract, so ordinary, document
+/// and subsequent reasoning paths do not rebuild identical source scope.
+pub(super) fn retain_analyzed_request_contract(s:&mut Interaction,revision:&str,contract:&Value){
+ if contract["originalObjective"]==s.text&&contract["originalSha256"]==pin(&s.text)&&contract["sourceStructureRevision"]==revision&&current_pragmatic_profile(contract){
+  store_contract(s,revision,contract);
+ }
+}
 pub(super) fn cached_contract_for_current_grant(s:&Interaction,memory:u64)->Option<&Value>{
  cached_current_contract(s).filter(|contract|reusable_pragmatic_profile(contract,memory))
 }

@@ -14,12 +14,13 @@ pub struct Study{pub architecture:Architecture,pub seed:u64,pub epochs:u64,pub l
 #[derive(Clone,Serialize,Deserialize)]
 pub struct Cursor{pub epoch:u64,pub row:usize,pub next_target:usize}
 #[derive(Clone,Serialize,Deserialize)]
-struct Identity{architecture:Architecture,pieces:Vec<Vec<u8>>,merges:Vec<(usize,usize)>,fitting_digest:String,source_ids:BTreeSet<String>,source_text_digests:BTreeSet<String>,trained_targets:u64,updates:u64,loss:f64,fit_complete:bool,study:Study,cursor:Cursor,#[serde(default,skip_serializing_if="Option::is_none")]source_prior:Option<PriorMetadata>}
+struct Identity{architecture:Architecture,pieces:Vec<Vec<u8>>,merges:Vec<(usize,usize)>,fitting_digest:String,#[serde(default,skip_serializing_if="Option::is_none")]active_fit_digest:Option<String>,source_ids:BTreeSet<String>,source_text_digests:BTreeSet<String>,trained_targets:u64,updates:u64,loss:f64,fit_complete:bool,study:Study,cursor:Cursor,#[serde(default,skip_serializing_if="Option::is_none")]source_prior:Option<PriorMetadata>}
 pub struct Model{identity:Identity,weights:Vec<f32>,first:Vec<f32>,second:Vec<f32>,prior:Option<Prior>}
 const MAGIC:&[u8;8]=b"ASTTRF01";
 
 fn mem_error()->String{"E_RESOURCE: native causal transformer physical extent".into()}
 impl Architecture{
+ pub fn inspect(&self,memory:u64,work:u64)->Result<Value>{let n=self.count(self.vocabulary)?;Ok(json!({"architecture":"owned-native-causal-transformer","parameterCountAtVocabularyLimit":n,"actualNativeTransformer":true,"actualEstimatedTrainingReservationBytes":self.resident(self.vocabulary,self.context,true),"actualWorkGrant":work,"actualMemoryGrant":memory,"externalEffectsAuthorized":false,"candidateActivated":false}))}
  fn stride(&self)->Option<usize>{let d=self.width;d.checked_mul(d)?.checked_mul(4)?.checked_add(d.checked_mul(self.feed_forward)?.checked_mul(2)?)}
  fn count(&self,v:usize)->Result<usize>{if self.width<8||self.heads==0||self.width%self.heads!=0||self.width/self.heads<2||self.layers==0||self.feed_forward<self.width||self.context<2||v<BASE||v>self.vocabulary{return Err("E_INPUT: native transformer architecture".into());}
   v.checked_mul(self.width).and_then(|n|n.checked_add(self.layers.checked_mul(self.stride()?)?)).and_then(|n|n.checked_add(v)).ok_or_else(mem_error)}
@@ -50,6 +51,12 @@ impl Model{
  /// add a cross-fitted original-source lexical foundation. The neural
  /// residual retains actual prior weights, subtracting only its original
  /// lexical bias to avoid double counting. No held selection is consulted.
+ pub fn has_original_source_prior(&self)->bool{self.prior.is_some()}
+ pub fn minimum_original_prior_work(&self,rows:&[Example])->u64{
+  let max=rows.iter().map(|r|r.text.len().max(r.prefix.len())).max().unwrap_or(0);
+  let encoder=indexed_tokenizer::Encoder::new(&self.identity.merges,max,true);
+  rows.iter().map(|r|encoder.work_extent(r.text.len()).saturating_add(encoder.work_extent(r.prefix.len())).saturating_add((r.text.len()+r.prefix.len()+2)as u64*128)).fold(0u64,u64::saturating_add).max(1)
+ }
  pub fn study_matches(&self,study:&Study)->bool{serde_json::to_value(&self.identity.study).ok()==serde_json::to_value(study).ok()}
  pub fn prepare_original_residual_prior(&mut self,rows:&[Example],memory:u64,mut work:u64,c:&AtomicBool)->Result<Value>{
   self.valid(memory,true)?;if self.prior.is_some()||digest_rows(rows)!=self.identity.fitting_digest{return Err("E_SCOPE: exact original transformer fitting source for residual prior".into());}
@@ -97,7 +104,7 @@ impl Model{
   let mut counts=vec![0.5f64;v];let mut source_ids=BTreeSet::new();let mut source_text_digests=BTreeSet::new();let max=rows.iter().map(|r|r.text.len().max(r.prefix.len())).max().unwrap_or(0);let encoder=indexed_tokenizer::Encoder::new(&merges,max,true);
   for row in rows{cancelled(c)?;take_work(&mut work,encoder.work_extent(row.text.len()))?;for id in encoder.encode(&row.text){counts[id]+=1.;}if row.original_terminal_target(){counts[EOS]+=1.;}source_ids.insert(hash(row.source.as_bytes()));source_text_digests.insert(hash(row.text.as_bytes()));if row.has_original_context(){source_text_digests.insert(hash(row.prefix.as_bytes()));}source_text_digests.insert(row.content_digest());}
   let total=counts.iter().sum::<f64>();for(i,count)in counts.into_iter().enumerate(){weights[n-v+i]=(count/total).ln()as f32;}
-  let identity=Identity{architecture:a.clone(),pieces,merges,fitting_digest:digest_rows(rows),source_ids,source_text_digests,trained_targets:0,updates:0,loss:0.,fit_complete:false,study,cursor:Cursor{epoch:0,row:0,next_target:0},source_prior:None};
+  let identity=Identity{architecture:a.clone(),pieces,merges,fitting_digest:digest_rows(rows),active_fit_digest:None,source_ids,source_text_digests,trained_targets:0,updates:0,loss:0.,fit_complete:false,study,cursor:Cursor{epoch:0,row:0,next_target:0},source_prior:None};
   let model=Self{identity,weights,first:vec![0.;n],second:vec![0.;n],prior:None};model.valid(memory,true)?;Ok(model)
  }
  fn forward(&self,ids:&[usize],offset:usize,c:&AtomicBool)->Result<Forward>{
@@ -151,7 +158,7 @@ impl Model{
  /// prior text as context and never supervise it a second time. The exact
  /// optimizer and source cursor settle at each actual batch boundary.
  pub fn fit_quantum(&mut self,rows:&[Example],memory:u64,mut work:u64,c:&AtomicBool)->Result<Value>{
-  self.valid(memory,true)?;if self.completed()||digest_rows(rows)!=self.identity.fitting_digest{return Err("E_REVISION: exact original transformer study source required".into());}
+  self.valid(memory,true)?;if self.completed()||digest_rows(rows)!=self.identity.active_fit_digest.as_deref().unwrap_or(&self.identity.fitting_digest){return Err("E_REVISION: exact original transformer study source required".into());}
   let a=self.identity.architecture.clone();let v=self.identity.pieces.len();if a.resident(v,a.context,true).saturating_add(source_resident_bytes(rows)).saturating_add(self.prior_resident())>memory{return Err(mem_error());}
   let max=rows.iter().map(|r|r.prefix.len().max(r.text.len())).max().unwrap_or(0);let merges=self.identity.merges.clone();let encoder=indexed_tokenizer::Encoder::new(&merges,max,true);let mut grad=vec![0.;self.weights.len()];let mut batch=0usize;let mut count=0usize;let mut correct=0usize;let mut loss=0f64;
   while self.identity.cursor.epoch<self.identity.study.epochs{cancelled(c)?;if self.identity.cursor.row>=rows.len(){self.identity.cursor.row=0;self.identity.cursor.next_target=0;self.identity.cursor.epoch+=1;continue;}
@@ -159,7 +166,7 @@ impl Model{
    let prefix=encoder.encode(&row.prefix);let anchor=prefix.len()+1;let mut ids=std::iter::once(BOS).chain(prefix).chain(encoder.encode(&row.text)).collect::<Vec<_>>();if row.original_terminal_target(){ids.push(EOS);}
    let pos=self.identity.cursor.next_target.max(anchor);if pos>=ids.len(){self.identity.cursor.row+=1;self.identity.cursor.next_target=0;continue;}
    let start=pos.saturating_sub((a.context/2).max(1));let end=ids.len().min(start+a.context+1);let n=end-start-1;let targets=end-pos;let charge=a.work(v,n,targets,true).saturating_add((self.weights.len()as u64).saturating_mul(32)).saturating_add(if self.prior.is_some(){(v as u64).saturating_mul(targets as u64).saturating_mul(32)}else{0});if charge>work{break;}work-=charge;
-   let forward=self.forward(&ids[start..end-1],start,c)?;let (l,trained,right)=self.backward(&ids[start..end-1],start,&ids[start+1..end],pos,&forward,&mut grad,c,Some(transformer_source_prior::fold(&row.source)))?;loss+=l;count+=trained;correct+=right;batch+=trained;
+   let forward=self.forward(&ids[start..end-1],start,c)?;let (l,trained,right)=self.backward(&ids[start..end-1],start,&ids[start+1..end],pos,&forward,&mut grad,c,self.prior.as_ref().and_then(|p|p.original_source_fold(&row.source)))?;loss+=l;count+=trained;correct+=right;batch+=trained;
    self.identity.cursor.next_target=end;if end>=ids.len(){self.identity.cursor.row+=1;self.identity.cursor.next_target=0;}
    if batch>=self.identity.study.batch_target_tokens{self.update(&grad,batch)?;grad.fill(0.);batch=0;}
   }
@@ -220,12 +227,13 @@ impl Model{
  }
  /// Independent next-token and matched source ablation evaluation through
  /// the exact same incremental native generation arithmetic.
- pub fn assess_reference(&self,fit:&[Example],held:&[Example],memory:u64,work:u64,c:&AtomicBool)->Result<Value>{
+ pub fn assess_reference(&self,fit:&[Example],held:&[Example],memory:u64,work:u64,c:&AtomicBool)->Result<Value>{self.assess_reference_with_ledger(fit,held,None,memory,work,c)}
+ pub fn assess_reference_with_ledger(&self,fit:&[Example],held:&[Example],cohorts:Option<&Value>,memory:u64,work:u64,c:&AtomicBool)->Result<Value>{
   self.valid(memory,false)?;
-  if !self.completed()||fit.is_empty()||held.is_empty()||digest_rows(fit)!=self.identity.fitting_digest||fit.iter().any(|r|!self.identity.source_ids.contains(&hash(r.source.as_bytes()))||!self.identity.source_text_digests.contains(&r.content_digest()))||held.iter().any(|r|self.identity.source_ids.contains(&hash(r.source.as_bytes()))||self.identity.source_text_digests.contains(&hash(r.text.as_bytes()))||self.identity.source_text_digests.contains(&r.content_digest())||r.has_original_context()&&self.identity.source_text_digests.contains(&hash(r.prefix.as_bytes()))){return Err("E_SCOPE: exact transformer comparison fit or independent source identity".into());}
-  let source=source_resident_bytes(fit).saturating_add(source_resident_bytes(held));let budget=memory.saturating_sub((self.weights.len()as u64).saturating_mul(12)).saturating_sub(source.saturating_mul(4));if budget<8<<20{return Err(mem_error());}
+  if !self.completed()||fit.is_empty()||held.is_empty()||!self.exact_reference_ledger(fit,cohorts)||fit.iter().any(|r|!self.identity.source_ids.contains(&hash(r.source.as_bytes()))||!self.identity.source_text_digests.contains(&r.content_digest()))||held.iter().any(|r|self.identity.source_ids.contains(&hash(r.source.as_bytes()))||self.identity.source_text_digests.contains(&hash(r.text.as_bytes()))||self.identity.source_text_digests.contains(&r.content_digest())||r.has_original_context()&&self.identity.source_text_digests.contains(&hash(r.prefix.as_bytes()))){return Err("E_SCOPE: exact transformer comparison fit or independent source identity".into());}
+  let source=source_resident_bytes(fit).saturating_add(source_resident_bytes(held));let budget=memory.saturating_sub((self.weights.len()as u64).saturating_mul(12)).saturating_sub(self.prior_resident()).saturating_sub(source.saturating_mul(4));if budget<8<<20{return Err(mem_error());}
   let max=fit.iter().chain(held).map(|r|r.text.len().max(r.prefix.len())).max().unwrap_or(0);let enc=indexed_tokenizer::Encoder::new(&self.identity.merges,max,indexed_tokenizer::Encoder::estimate(self.identity.merges.len(),max)<=budget/8);
-  super::empirical_reference::score_frozen_vocabulary(fit,held,&enc,self.identity.pieces.len(),budget,work,c,true,false)
+  super::empirical_reference::score_frozen_vocabulary(fit,held,&enc,self.identity.pieces.len(),budget,work,c,true,cohorts.is_some())
  }
  pub fn original_fit_residual_diagnostic(&self,rows:&[Example],memory:u64,c:&AtomicBool)->Result<Value>{
   self.valid(memory,false)?;let prior=self.prior.as_ref().ok_or("E_SCOPE: original source lexical residual resource unavailable")?;if digest_rows(rows)!=self.identity.fitting_digest{return Err("E_INTEGRITY: original residual diagnostic source differs".into());}
@@ -267,5 +275,57 @@ mod tests{
   let objective=|m:&Model|->f64{let f=m.forward(&ids,0,&c).unwrap();f.hidden.iter().zip(labels).map(|(h,id)|-f64::from(m.distribution(h).unwrap()[id].ln())).sum()};
   for i in indices{let old=m.weights[i];m.weights[i]=old+0.001;let plus=objective(&m);m.weights[i]=old-0.001;let minus=objective(&m);m.weights[i]=old;let numeric=(plus-minus)/0.002;assert!((numeric-f64::from(grad[i])).abs()<0.015+0.02*numeric.abs(),"coefficient {i}: exact {} numeric {}",grad[i],numeric);}
   let mut bytes=Vec::new();let pin=write(&m,&mut bytes,&c).unwrap();let(reopened,actual)=read(bytes.as_slice(),64<<20,&c).unwrap();assert_eq!(pin,actual);assert_eq!(m.weights,reopened.weights);assert_eq!(m.identity.merges,reopened.identity.merges);
+ }
+}
+
+#[derive(Clone,Default,Serialize,Deserialize)]
+struct ContextScore{tokens:u64,correct:u64,loss:f64,context_tokens:u64,conditional:f64,ablated:f64,groups:BTreeSet<String>}
+impl ContextScore{
+ fn add(&mut self,other:&Self){self.tokens=self.tokens.saturating_add(other.tokens);self.correct=self.correct.saturating_add(other.correct);self.loss+=other.loss;self.context_tokens=self.context_tokens.saturating_add(other.context_tokens);self.conditional+=other.conditional;self.ablated+=other.ablated;self.groups.extend(other.groups.iter().cloned());}
+ fn gain(&self)->Option<f64>{(self.context_tokens>0).then(||(self.ablated-self.conditional)/self.context_tokens as f64)}
+ fn valid(&self)->bool{self.correct<=self.tokens&&self.context_tokens<=self.tokens&&[self.loss,self.conditional,self.ablated].iter().all(|v|v.is_finite()&&*v>=0.)&&self.groups.iter().all(|g|g.len()==64&&g.bytes().all(|c|c.is_ascii_hexdigit()))}
+}
+#[derive(Clone,Serialize,Deserialize,PartialEq)]
+struct Qualification{tokens:u64,groups:u64,context_tokens:u64,gain:f64}
+impl Qualification{fn from(q:&Value)->Self{Self{tokens:q["qualification"]["minimumTargetTokens"].as_u64().unwrap_or(1024).max(1024),groups:q["qualification"]["minimumSourceGroups"].as_u64().unwrap_or(3).max(3),context_tokens:q["qualification"]["minimumContextualTargetTokens"].as_u64().unwrap_or(512).max(512),gain:q["qualification"]["minimumContextCrossEntropyGain"].as_f64().filter(|v|v.is_finite()).unwrap_or(0.05).max(0.05)}}fn qualifies(&self,s:&ContextScore,complete:bool)->bool{complete&&s.tokens>=self.tokens&&s.context_tokens>=self.context_tokens&&s.groups.len()as u64>=self.groups&&s.gain().is_some_and(|g|g>=self.gain)}}
+#[derive(Serialize,Deserialize)]struct AssessmentCursor{checkpoint:String,source_digest:String,policy:Qualification,row:usize,total:ContextScore,languages:BTreeMap<String,ContextScore>,kinds:BTreeMap<String,BTreeMap<String,ContextScore>>}
+impl Model{
+ /// Continue a completely new original source cohort from the exact previous
+ /// transformer without replacing its token identities, optimizer or
+ /// coefficients. Keep the cumulative ordered source ledger for comparison.
+ pub fn begin_fresh_original_acquisition(&mut self,rows:&[Example],study:Study,c:&AtomicBool)->Result<()>{
+  if !self.completed()||self.identity.architecture!=study.architecture||rows.is_empty()||study.epochs==0||!study.learning_rate.is_finite()||study.learning_rate<=0.||study.learning_rate>0.1||study.batch_target_tokens==0{return Err("E_REVISION: complete compatible transformer and fresh original study required".into());}
+  if rows.iter().any(|r|self.identity.source_ids.contains(&hash(r.source.as_bytes()))||self.identity.source_text_digests.contains(&r.content_digest())||self.identity.source_text_digests.contains(&hash(r.text.as_bytes()))||r.has_original_context()&&self.identity.source_text_digests.contains(&hash(r.prefix.as_bytes()))){return Err("E_SCOPE: fresh transformer source overlaps exact prior learning inventory".into());}
+  let digest=digest_rows(rows);for r in rows{cancelled(c)?;self.identity.source_ids.insert(hash(r.source.as_bytes()));self.identity.source_text_digests.insert(hash(r.text.as_bytes()));self.identity.source_text_digests.insert(r.content_digest());if r.has_original_context(){self.identity.source_text_digests.insert(hash(r.prefix.as_bytes()));}}
+  self.identity.fitting_digest=hash(format!("{}:{}",self.identity.fitting_digest,digest).as_bytes());self.identity.active_fit_digest=Some(digest);self.identity.study=study;self.identity.cursor=Cursor{epoch:0,row:0,next_target:0};self.identity.fit_complete=false;Ok(())
+ }
+ fn exact_reference_ledger(&self,rows:&[Example],cohorts:Option<&Value>)->bool{
+  if digest_rows(rows)==self.identity.fitting_digest{return true;}let Some(cohorts)=cohorts.and_then(Value::as_array).filter(|r|!r.is_empty())else{return false;};let mut at=0usize;let mut combined=None::<String>;
+  for cohort in cohorts{let Some(n)=cohort.as_u64().and_then(|v|usize::try_from(v).ok()).filter(|v|*v>0)else{return false;};let Some(end)=at.checked_add(n).filter(|v|*v<=rows.len())else{return false;};let pin=digest_rows(&rows[at..end]);combined=Some(match combined.take(){None=>pin,Some(prior)=>hash(format!("{prior}:{pin}").as_bytes())});at=end;}
+  at==rows.len()&&combined.as_deref()==Some(self.identity.fitting_digest.as_str())
+ }
+ pub fn minimum_fit_memory(&self,rows:&[Example])->u64{self.identity.architecture.resident(self.identity.pieces.len(),self.identity.architecture.context,true).saturating_add(source_resident_bytes(rows)).saturating_add(self.prior_resident()).saturating_add((self.weights.len()as u64).saturating_mul(16))}
+ pub fn minimum_fit_work(&self,rows:&[Example])->Result<u64>{if self.completed(){return Ok(0);}let a=&self.identity.architecture;let index=if self.identity.cursor.row>=rows.len(){0}else{self.identity.cursor.row};let row=rows.get(index).ok_or("E_INPUT: original transformer fitting source")?;let encoder=indexed_tokenizer::Encoder::new(&self.identity.merges,row.prefix.len().max(row.text.len()),true);let cost=encoder.work_extent(row.prefix.len()).saturating_add(encoder.work_extent(row.text.len()));let prefix=encoder.encode(&row.prefix).len();let target=encoder.encode(&row.text).len()+usize::from(row.original_terminal_target());let anchor=prefix+1;let pos=self.identity.cursor.next_target.max(anchor);let end=(anchor+target).min(pos.saturating_sub((a.context/2).max(1))+a.context+1);let start=pos.saturating_sub((a.context/2).max(1));Ok(cost.saturating_add(a.work(self.identity.pieces.len(),end.saturating_sub(start+1),end.saturating_sub(pos),true)).saturating_add((self.weights.len()as u64).saturating_mul(32)).max(1))}
+ fn score_original_row(&self,row:&Example,prefix:&[usize],role:&[usize],targets:&[usize],c:&AtomicBool)->Result<ContextScore>{
+  let mut result=ContextScore::default();if row.has_original_context(){result.groups.insert(hash(row.source.as_bytes()));}let mut full=self.state();let mut base=self.state();self.consume(&mut full,BOS,c)?;self.consume(&mut base,BOS,c)?;for &id in prefix{self.consume(&mut full,id,c)?;}for &id in role{self.consume(&mut base,id,c)?;}
+  for &id in targets{cancelled(c)?;let p=self.distribution_with_prior(&full.hidden,&full.history,None)?;let b=self.distribution_with_prior(&base.hidden,&base.history,None)?;let l=-f64::from(p[id].max(1e-20).ln());let ablated=-f64::from(b[id].max(1e-20).ln());result.tokens+=1;result.correct+=u64::from(p.iter().enumerate().max_by(|a,b|a.1.total_cmp(b.1)).is_some_and(|(j,_)|j==id));result.loss+=l;if row.has_original_context(){result.context_tokens+=1;result.conditional+=l;result.ablated+=ablated;}self.consume(&mut full,id,c)?;self.consume(&mut base,id,c)?;}Ok(result)
+ }
+ pub fn assess_quantum(&self,pin:&str,q:&Value,rows:&[Example],memory:u64,mut work:u64,c:&AtomicBool)->Result<Value>{
+  self.valid(memory,false)?;if !self.completed()||rows.is_empty()||rows.iter().any(|r|self.identity.source_ids.contains(&hash(r.source.as_bytes()))||self.identity.source_text_digests.contains(&hash(r.text.as_bytes()))||self.identity.source_text_digests.contains(&r.content_digest())||r.has_original_context()&&self.identity.source_text_digests.contains(&hash(r.prefix.as_bytes()))){return Err("E_SCOPE: exact independent transformer source overlaps fit or candidate incomplete".into());}
+  let source_digest=digest_rows(rows);let policy=Qualification::from(q);let mut cursor=if let Some(raw)=q.get("assessmentCursor").filter(|v|v.is_object()){let actual=hash(&serde_json::to_vec(raw).map_err(|e|e.to_string())?);if q["assessmentCursorSha256"]!=actual{return Err("E_INTEGRITY: native transformer assessment cursor fingerprint".into());}let prior:AssessmentCursor=serde_json::from_value(raw.clone()).map_err(|e|e.to_string())?;if prior.checkpoint!=pin||prior.source_digest!=source_digest||prior.policy!=policy||prior.row>=rows.len()||!prior.total.valid()||prior.languages.values().any(|s|!s.valid())||prior.languages.values().map(|s|s.tokens).sum::<u64>()!=prior.total.tokens||prior.kinds.values().flat_map(|m|m.values()).any(|s|!s.valid()){return Err("E_INTEGRITY: transformer original assessment continuation".into());}prior}else{AssessmentCursor{checkpoint:pin.into(),source_digest:source_digest.clone(),policy:policy.clone(),row:0,total:ContextScore::default(),languages:BTreeMap::new(),kinds:BTreeMap::new()}};
+  let max=rows.iter().map(|r|r.prefix.len().max(r.text.len())).max().unwrap_or(0);if self.inference_resident(2,max).saturating_add(source_resident_bytes(rows))>memory{return Err(mem_error());}
+  let enc=indexed_tokenizer::Encoder::new(&self.identity.merges,max,indexed_tokenizer::Encoder::estimate(self.identity.merges.len(),max)<=memory/8);let mut processed=0u64;let mut minimum=0u64;
+  while cursor.row<rows.len(){cancelled(c)?;let r=&rows[cursor.row];let encode_work=enc.work_extent(r.prefix.len()).saturating_add(enc.work_extent(r.text.len())).saturating_add(enc.work_extent(r.ablated_prefix().len()));
+   if encode_work>work{minimum=encode_work;break;}let prefix=enc.encode(&r.prefix);let role=enc.encode(r.ablated_prefix());let mut targets=enc.encode(&r.text);if r.original_terminal_target(){targets.push(EOS);}
+   let charge=encode_work.saturating_add(self.consume_work().saturating_mul((prefix.len()+role.len()+2*targets.len()+2)as u64)).saturating_add(self.predict_work().saturating_mul(2*targets.len()as u64));if charge>work{minimum=charge;break;}work-=charge;
+   let score=self.score_original_row(r,&prefix,&role,&targets,c)?;processed+=score.tokens;cursor.total.add(&score);cursor.languages.entry(r.language.clone()).or_default().add(&score);cursor.kinds.entry(r.language.clone()).or_default().entry(r.context_kind.clone()).or_default().add(&score);cursor.row+=1;
+  }
+  let complete=cursor.row==rows.len();let describe=|s:&ContextScore|json!({"tokens":s.tokens,"nextTokenAccuracy":s.correct as f64/s.tokens.max(1)as f64,"meanCrossEntropy":s.loss/s.tokens.max(1)as f64,"actualLanguageContextMetricsComplete":complete,"contextualTargetTokens":s.context_tokens,"contextAblationTargetTokens":s.context_tokens,"actualIndependentContextSourceGroupCount":s.groups.len(),"actualOriginalContextSourceGroups":s.groups,"conditionalCrossEntropy":(s.context_tokens>0).then(||s.conditional/s.context_tokens as f64),"contextAblationCrossEntropy":(s.context_tokens>0).then(||s.ablated/s.context_tokens as f64),"contextualCrossEntropyGain":s.gain(),"actualLanguageContextEvidenceQualified":policy.qualifies(s,complete)});
+  let languages=cursor.languages.iter().map(|(lang,s)|{let mut v=describe(s);v["language"]=json!(lang);v["originalSourceLanguageSpecificallyIdentified"]=json!(lang!="und"&&!lang.is_empty());v}).collect::<Vec<_>>();
+  let kinds=cursor.kinds.iter().map(|(language,kinds)|json!({"language":language,"originalSourceLanguageSpecificallyIdentified":language!="und"&&!language.is_empty(),"actualOriginalContextKinds":kinds.iter().map(|(kind,s)|{let mut row=describe(s);row["contextKind"]=json!(kind);row["actualContextKindEvidenceQualified"]=json!(policy.qualifies(s,complete));row}).collect::<Vec<_>>()})).collect::<Vec<_>>();
+  let qualified=languages.iter().filter(|v|v["actualLanguageContextEvidenceQualified"]==true&&v["originalSourceLanguageSpecificallyIdentified"]==true).map(|v|v["language"].clone()).collect::<Vec<_>>();
+  let mut result=describe(&cursor.total);result["schema"]=json!("asterion.control.frozen-native-transformer-assessment/1");result["checkpointSha256"]=json!(pin);result["evaluationSourceDigest"]=json!(source_digest);result["assessmentComplete"]=json!(complete);result["assessmentTokensProcessedThisGrant"]=json!(processed);result["minimumNextWork"]=json!(minimum);result["completedRows"]=json!(cursor.row);result["totalRows"]=json!(rows.len());result["sourceGroups"]=json!(rows.iter().map(|r|&r.source).collect::<BTreeSet<_>>().len());result["contextualCandidateEvidenceQualified"]=json!(policy.qualifies(&cursor.total,complete));result["actualAllAssessedLanguagesContextQualified"]=json!(!languages.is_empty()&&languages.iter().all(|r|r["actualLanguageContextEvidenceQualified"]==true));result["actualMatchedCurrentRoleContextAblation"]=json!(true);result["actualContextKindMeasuresByLanguage"]=json!(kinds);result["perLanguage"]=json!(languages);result["ablatedTargetTokens"]=json!(cursor.total.context_tokens);result["perplexity"]=json!((cursor.total.loss/cursor.total.tokens.max(1)as f64).exp());result["sourceIdentityOverlapRows"]=json!(0);result["exactTextOverlapRows"]=json!(0);result["freeformCommunicationQualityNotEstablishedByTokenMetrics"]=json!(true);result["weightsUpdated"]=json!(false);result["candidateActivated"]=json!(false);result["exactSourceAndTextDisjoint"]=json!(true);result["trainingSourceInventoryComplete"]=json!(true);result["generalLanguageQualified"]=json!(false);result["actualCausalTransformerPrecedingContextAssessment"]=json!({"schema":"asterion.control.native-transformer-preceding-context-assessment/1","checkpointSha256":pin,"evaluationSourceDigest":source_digest,"actualMatchedOriginalPrecedingContextAndCurrentRoleAblation":true,"actualExactIndependentSourceEvidence":true,"actualCompletedAssessment":complete,"actualQualifiedOriginalPrecedingContextLanguages":qualified,"externalEffectsAuthorized":false,"actualFreeformConversationEstablished":false});result["remainingWork"]=json!(work);
+  if !complete{let raw=serde_json::to_value(&cursor).map_err(|e|e.to_string())?;result["assessmentCursorSha256"]=json!(hash(&serde_json::to_vec(&raw).map_err(|e|e.to_string())?));result["assessmentCursor"]=raw;}
+  Ok(result)
  }
 }

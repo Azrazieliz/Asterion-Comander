@@ -17,7 +17,7 @@ pub(super) fn window_pairs(context:usize,prior:usize,steps:usize)->u64{
 }
 pub(super) fn work_extent(cfg:&Config,v:usize,prior:usize,span:usize)->u64{
  let n=span as u64;let d=cfg.width as u64;let l=cfg.depth as u64;let square=mul(d,d);
- let outputs=if cfg.factored_output{factored_output::group_extent(v)as u64}else{v as u64};
+ let outputs=if cfg.factored_output{cfg.output_group_extent(v)as u64}else{v as u64};
  let base=mul(outputs.saturating_add(cfg.structural_role_classes as u64),d).saturating_add(mul(mul(l,square),2))
   .saturating_add(if cfg.gated_memory{mul(mul(l,d),12)}else{0}).saturating_add(if cfg.normalized_recurrent{mul(mul(l,d),12)}else{0});
  let attention=if cfg.attention_heads>0{
@@ -57,8 +57,8 @@ pub(super) fn resident_extent(cfg:&Config,v:usize,prior:usize,span:usize)->u64{
 /// The fit quantum may extend a recurrent derivative beyond the configured
 /// attention window, but not beyond actual memory, native work, source
 /// record extent, or a numerically stable effective update step.
-pub(super) fn max_span(cfg:&Config,v:usize,prior:usize,remaining:usize,leading_prefix:usize,per_supervised_step:f64,memory:u64,work:u64)->usize{
- let allowable_targets=if per_supervised_step.is_finite()&&per_supervised_step>0.{(0.100001/per_supervised_step).floor().max(0.) as usize}else{0};
+pub(super) fn max_span(cfg:&Config,v:usize,prior:usize,remaining:usize,leading_prefix:usize,per_supervised_step:f64,per_update:bool,memory:u64,work:u64)->usize{
+ let allowable_targets=if per_supervised_step.is_finite()&&per_supervised_step>0.&&per_supervised_step<=0.100001{if per_update{remaining}else{(0.100001/per_supervised_step).floor().max(0.) as usize}}else{0};
  let high=remaining.min(leading_prefix.saturating_add(allowable_targets));
  let mut low=0usize;let mut high=high;while low<high{let mid=low+(high-low+1)/2;
   if resident_extent(cfg,v,prior,mid)<=memory&&work_extent(cfg,v,prior,mid)<=work{low=mid;}else{high=mid-1;}}

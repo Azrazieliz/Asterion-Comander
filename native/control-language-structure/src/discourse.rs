@@ -119,12 +119,36 @@ pub fn original_request_contract(structure:&StructureModel,original:&str,memory:
         analyze_document(structure,boundary,original,memory/2,c)?
     }else{analyze(structure,original,memory/2,c)?};
     let mut contract=crate::objective::source_contract_from_graph(structure,original,&graph,&Value::Null)?;
-    let competing=competing_structure_scopes(&contract,&graph,original);
-    // Expand only ambiguous source regions using the exact same already
-    // acquired sentence boundaries. Do not silently replace primary roles.
-    crate::objective::structural_alternatives(structure,original,&graph,&mut contract,memory,Some(&competing),c)?;
-    enrich_original_request_scope(structure,&graph,original,&mut contract,memory,c)?;
+    complete_original_request_contract_from_graph(structure,&graph,original,&mut contract,None,memory,c)?;
     Ok(contract)
+}
+
+/// The deeper ordinary analyst may already have acquired the exact original
+/// dependency graph and semantic annotations. Complete that same graph
+/// through the same structural alternative and pragmatic acquisition route,
+/// rather than returning a less capable bare source contract or reparsing
+/// unchanged source bytes. A prior source-bound result can supply only the
+/// independent scope fields, preserving this analyst's original semantic rows.
+pub fn complete_original_request_contract_from_graph(structure:&StructureModel,graph:&Value,original:&str,contract:&mut Value,retained:Option<&Value>,memory:u64,c:&AtomicBool)->Result<()>{
+    if graph["originalSha256"]!=hash(original.as_bytes())||graph["modelRevision"]!=structure.revision||
+       contract["originalObjective"]!=original||contract["originalSha256"]!=hash(original.as_bytes())||contract["sourceStructureRevision"]!=structure.revision{
+        return Err("E_INTEGRITY: original common source contract graph identity".into());
+    }
+    cancelled(c)?;
+    if let Some(prior)=retained.filter(|p|p["originalObjective"]==original&&p["originalSha256"]==contract["originalSha256"]&&p["sourceStructureRevision"]==structure.revision&&p["sourceTokens"]==contract["sourceTokens"]&&
+      p["actualSourcePragmaticCompositionProfile"]=="native-source-pragmatic-composition/4"&&p["actualSourceAdaptiveAlternativeCoverageProfile"]=="native-source-adaptive-structural-alternatives/1"&&
+      p["actualPragmaticDemandAcquisitionDeferred"].is_null()&&p["actualProjectedPragmaticScopeDeferred"]!=true&&
+      p["structuralAlternativeCoverage"]["unexaminedSourceSpans"].as_array().is_some_and(|r|r.is_empty())){
+        let exact_retained_extent=serde_json::to_vec(prior).map_err(|e|e.to_string())?.len()as u64;
+        if exact_retained_extent.saturating_mul(8)<=memory{
+        for key in ["actualOriginalScopedConceptualRoleProfiles","actualAlternativeConceptualProjectionDeferredToRelevantMechanism","alternativeStructuralReadings","unresolvedPotentialObligations","actualOriginalLexicallyGroundedCompetingCategoryEvidence","actualSourceAdaptiveAlternativeCoverageProfile","actualStructuralAlternativeAcquisitionGrantBytes","structuralAlternativeCoverage","actualSourceDiscourseSegmentationProfile","actualSourcePragmaticCompositionProfile","actualPragmaticDemandAcquisitionGrantBytes","actualNativeSentenceBoundaryModelRevision","actualOriginalRequestSentenceSegments","originalStructuralScopeGraph","actualAlternativeOriginalStructuralScopeGraphs"]{
+            if let Some(value)=prior.get(key){contract[key]=value.clone();}
+        }
+        contract["actualExactEarlierSharedScopeAcquisitionReused"]=json!(true);return Ok(());}
+    }
+    let competing=competing_structure_scopes(contract,graph,original);
+    crate::objective::structural_alternatives(structure,original,graph,contract,memory,Some(&competing),c)?;
+    enrich_original_request_scope(structure,graph,original,contract,memory,c)
 }
 
 /// Enrich the exact same acquired original syntax with productive pragmatic

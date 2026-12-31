@@ -12,7 +12,23 @@ fn satisfied(raw:&[u8],anchors:&[String])->bool{anchors.iter().all(|a|raw.window
 fn digest(cursor:&Cursor)->Result<String>{Ok(hash(&serde_json::to_vec(cursor).map_err(|e|e.to_string())?))}
 fn valid_tokens(m:&Checkpoint,tokens:&[usize],step:usize)->bool{tokens.len()<=step&&tokens.iter().all(|&id|id<m.pieces.len()&&id!=BOS&&id!=EOS)}
 fn normalized(f:&Finished)->f64{(f.log_probability-f.search_penalty)/(f.tokens.len().max(1)as f64).powf(0.7)}
-fn retain_finished(rows:&mut Vec<Finished>,k:usize){rows.sort_by(|a,b|normalized(b).total_cmp(&normalized(a)).then(a.tokens.cmp(&b.tokens)));rows.dedup_by(|a,b|a.tokens==b.tokens);rows.truncate(k);}
+fn dialogue_rate(f:&Finished)->f64{(f.log_probability-f.search_penalty)/(f.tokens.len()+usize::from(f.ended)).max(1)as f64}
+fn retain_finished(rows:&mut Vec<Finished>,k:usize,ordinary:bool,m:&Checkpoint){
+ if !ordinary{rows.sort_by(|a,b|normalized(b).total_cmp(&normalized(a)).then(a.tokens.cmp(&b.tokens)));rows.dedup_by(|a,b|a.tokens==b.tokens);rows.truncate(k);return;}
+ // An immediate EOS or whitespace is evidence of a failed realization,
+ // not a conversational response deserving one of the useful hypotheses.
+ // Compare actual per-token conditional likelihood (including termination)
+ // rather than a sublinear divisor that systematically rewards shorter
+ // output. Keep a distinct longer hypothesis as evidence for joint meaning
+ // evaluation; no minimum answer length or canned response is imposed.
+ rows.retain(|f|std::str::from_utf8(&bytes(m,&f.tokens)).is_ok_and(|s|!s.trim().is_empty()));
+ rows.sort_by(|a,b|dialogue_rate(b).total_cmp(&dialogue_rate(a)).then(b.ended.cmp(&a.ended)).then(a.tokens.cmp(&b.tokens)));
+ rows.dedup_by(|a,b|a.tokens==b.tokens);
+ if k>1&&rows.len()>k{let longest=rows.iter().enumerate().skip(k).max_by(|(_,a),(_,b)|a.tokens.len().cmp(&b.tokens.len()).then(dialogue_rate(a).total_cmp(&dialogue_rate(b)))).map(|(i,f)|(i,f.tokens.len()));
+  if let Some((i,len))=longest.filter(|(_,len)|*len>rows[..k].iter().map(|f|f.tokens.len()).max().unwrap_or(0)){let witness=rows.remove(i);rows.truncate(k-1);rows.push(witness);}
+ }
+ rows.truncate(k);
+}
 /// BPE pieces are arbitrary byte sequences. Preserve valid incremental
 /// Unicode, including an incomplete original character across token boundaries.
 fn utf8_tail(prior:&[u8],piece:&[u8])->Option<Vec<u8>>{
@@ -84,10 +100,10 @@ pub(super) fn run(q:&Value,m:&Checkpoint,mut work:u64,memory:u64,c:&AtomicBool)-
    if id==EOS{let raw=bytes(m,&h.tokens);if satisfied(&raw,&anchors)&&std::str::from_utf8(&raw).is_ok(){completed.push(Finished{tokens:h.tokens.clone(),log_probability:score,search_penalty,ended:true});}}
    else{choices.push((i,id,score,search_penalty));}}}
 
-  retain_finished(&mut completed,width);choices.sort_by(|a,b|(b.2-b.3).total_cmp(&(a.2-a.3)).then(a.0.cmp(&b.0)).then(a.1.cmp(&b.1)));choices.truncate(width);let mut next=Vec::new();for (parent,id,score,search_penalty) in choices{let old=&active[parent];let tail=if dialogue{utf8_tail(&old.utf8_tail,&m.pieces[id]).ok_or("E_INTEGRITY: generated native Unicode continuation changed")?}else{vec![]};let mut h=Hypothesis{tokens:old.tokens.clone(),score,search_penalty,utf8_tail:tail,recurrent:old.recurrent.clone(),cache:old.cache.clone()};h.tokens.push(id);consume(m,&mut h,id);next.push(h);}active=next;step+=1;completed_this_grant+=1;
+  retain_finished(&mut completed,width,dialogue,m);choices.sort_by(|a,b|(b.2-b.3).total_cmp(&(a.2-a.3)).then(a.0.cmp(&b.0)).then(a.1.cmp(&b.1)));choices.truncate(width);let mut next=Vec::new();for (parent,id,score,search_penalty) in choices{let old=&active[parent];let tail=if dialogue{utf8_tail(&old.utf8_tail,&m.pieces[id]).ok_or("E_INTEGRITY: generated native Unicode continuation changed")?}else{vec![]};let mut h=Hypothesis{tokens:old.tokens.clone(),score,search_penalty,utf8_tail:tail,recurrent:old.recurrent.clone(),cache:old.cache.clone()};h.tokens.push(id);consume(m,&mut h,id);next.push(h);}active=next;step+=1;completed_this_grant+=1;
  }
- let complete=prefill_at.is_none()&&(active.is_empty()||step==limit);let mut results=completed.clone();if complete{results.extend(active.iter().filter(|h|{let raw=bytes(m,&h.tokens);satisfied(&raw,&anchors)&&std::str::from_utf8(&raw).is_ok()}).map(|h|Finished{tokens:h.tokens.clone(),log_probability:h.score,search_penalty:h.search_penalty,ended:false}));retain_finished(&mut results,width);}
- let mut result=json!({"schema":"asterion.control.frozen-native-sequence-hypotheses/1","candidateDecodingComplete":complete,"actualWorkGrantExhausted":exhausted,"actualNativeStepsThisGrant":completed_this_grant,"actualPromptPositionsPrefilledThisGrant":prefilled_this_grant,"actualWholeOriginalPromptPrefillComplete":prefill_at.is_none(),"actualPendingOriginalPromptPosition":prefill_at,"actualExactVocabularyRowsScored":rows_scored,"beamWidth":width,"actualIncrementalUnicodeValidity":dialogue,"actualExactRepeatedCycleSearchPenaltyApplied":dialogue,"frozenCheckpointSha256":pin,"actualCandidateAlternatives":results.iter().map(|f|json!({"candidateText":String::from_utf8_lossy(&bytes(m,&f.tokens)),"logProbability":f.log_probability,"actualExactLearnedDistributionCycleSearchPenalty":f.search_penalty,"actualGeneratedTokens":f.tokens.len(),"endOfSequence":f.ended,"exactOriginalAnchorPresence":true,"meaningOrFactualTruthEstablished":false})).collect::<Vec<_>>(),"candidateActivated":false,"generalLanguageQualified":false,"externalEffectsAuthorized":false,"remainingWork":work});
+ let complete=prefill_at.is_none()&&(active.is_empty()||step==limit);let mut results=completed.clone();if complete{results.extend(active.iter().filter(|h|{let raw=bytes(m,&h.tokens);satisfied(&raw,&anchors)&&std::str::from_utf8(&raw).is_ok()}).map(|h|Finished{tokens:h.tokens.clone(),log_probability:h.score,search_penalty:h.search_penalty,ended:false}));retain_finished(&mut results,width,dialogue,m);}
+ let mut result=json!({"schema":"asterion.control.frozen-native-sequence-hypotheses/1","candidateDecodingComplete":complete,"actualWorkGrantExhausted":exhausted,"actualNativeStepsThisGrant":completed_this_grant,"actualPromptPositionsPrefilledThisGrant":prefilled_this_grant,"actualWholeOriginalPromptPrefillComplete":prefill_at.is_none(),"actualPendingOriginalPromptPosition":prefill_at,"actualExactVocabularyRowsScored":rows_scored,"beamWidth":width,"actualIncrementalUnicodeValidity":dialogue,"actualExactRepeatedCycleSearchPenaltyApplied":dialogue,"actualOrdinaryNonEmptyRealizationAndMeanConditionalLikelihood":dialogue,"frozenCheckpointSha256":pin,"actualCandidateAlternatives":results.iter().map(|f|json!({"candidateText":String::from_utf8_lossy(&bytes(m,&f.tokens)),"logProbability":f.log_probability,"actualExactLearnedDistributionCycleSearchPenalty":f.search_penalty,"actualGeneratedTokens":f.tokens.len(),"endOfSequence":f.ended,"exactOriginalAnchorPresence":true,"meaningOrFactualTruthEstablished":false})).collect::<Vec<_>>(),"candidateActivated":false,"generalLanguageQualified":false,"externalEffectsAuthorized":false,"remainingWork":work});
  if !complete{let mut packed=Vec::new();for h in active{packed.push(PackedHypothesis{tokens:h.tokens,log_probability:h.score,search_penalty:h.search_penalty,cache:h.cache.pack(m,c)?,recurrent:h.recurrent});}let cur=Cursor{schema:"asterion.control.causal-sequence-beam/1".into(),request_digest:identity,checkpoint:pin.into(),step,prefill_at,active:packed,completed,rows_scored};result["candidateDecodingCursorSha256"]=json!(digest(&cur)?);result["candidateDecodingCursor"]=json!(cur);result["objectiveComplete"]=json!(false);}
  Ok(result)
 }

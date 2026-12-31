@@ -92,7 +92,7 @@ pub(super) fn initialize(cfg:&Config,pieces:&[Vec<u8>],merges:&[(usize,usize)],l
   }else{false}
  }else{false};
  let bias=weights.len()-v;for id in 0..v{weights[bias+id]=(weighted_counts[id]+0.5).ln()as f32;}
- if cfg.factored_output{let group_count=factored_output::groups(v);let group_width=factored_output::group_width(v);let role_start=bias-cfg.structural_role_classes*(d+1);let group_bias=role_start-group_count;for g in 0..group_count{let lo=g*group_width;let hi=(lo+group_width).min(v);let mass=weighted_counts[lo..hi].iter().map(|n|*n+0.5).sum::<f64>();weights[group_bias+g]=mass.ln()as f32;for id in lo..hi{weights[bias+id]-=mass.ln()as f32;}}}
+ if cfg.factored_output{let group_count=cfg.output_groups(v);let group_width=cfg.output_group_width(v);let role_start=bias-cfg.structural_role_classes*(d+1);let group_bias=role_start-group_count;for g in 0..group_count{let lo=g*group_width;let hi=(lo+group_width).min(v);let mass=weighted_counts[lo..hi].iter().map(|n|*n+0.5).sum::<f64>();weights[group_bias+g]=mass.ln()as f32;for id in lo..hi{weights[bias+id]-=mass.ln()as f32;}}}
  else{let mass=weighted_total+v as f64*0.5;for id in 0..v{weights[bias+id]-=mass.ln()as f32;}}
  if !labels.is_empty(){let start=bias-labels.len()*(d+1);let count=role_counts.iter().sum::<f64>()+labels.len()as f64*0.5;for (i,label)in labels.iter().enumerate(){feature(&mut weights[start+i*d..start+(i+1)*d],text_id(label)^0x524f4c45,0.9);normalize(&mut weights[start+i*d..start+(i+1)*d],1.);weights[start+labels.len()*d+i]=((role_counts[i]+0.5)/count).ln()as f32;}}
  let frequency_digest={use sha2::{Digest,Sha256};let mut h=Sha256::new();for count in counts{h.update(count.to_le_bytes());}format!("{:x}",h.finalize())};

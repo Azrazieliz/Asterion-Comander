@@ -266,7 +266,10 @@ fn foreign_advance(s:&mut Interaction,language:&str,grant:&Value,cancel:&AtomicB
         discourse::analyze_document(model,b,&linguistic,working/2,cancel)?
     }else{control_language_structure::analyze(model,&linguistic,working/2,cancel)?};
     let mut contract=control_language_structure::objective::source_contract_from_graph(model,&linguistic,&graph,&Value::Null)?;
+    let retained=super::source_requested_operation::cached_contract_for_current_grant(s,working);
+    control_language_structure::discourse::complete_original_request_contract_from_graph(model,&graph,&linguistic,&mut contract,retained,working,cancel)?;
     super::source_requested_operation::bind_structured_source_contract(&s.text,&mut contract)?;
+    super::source_requested_operation::retain_analyzed_request_contract(s,&model.revision,&contract);
     contract["actualOriginalRequestSentenceSegments"]=if graph["sentenceSegments"].is_array(){graph["sentenceSegments"].clone()}else{json!([{"segment":0,"kind":"sentence-hypothesis","byteSpan":[0,linguistic.len()],"root":graph["root"],"questionPunctuation":graph["questionPunctuation"]}])};
     super::objective_executive::reconcile_analyzed_contract(s,&contract)?;
     let mut hypotheses=if valid{saved["hypotheses"].as_array().cloned().unwrap_or_default()}else{vec![]};
@@ -448,7 +451,9 @@ pub(super) fn advance(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Resul
     let mut result=if !descriptors.is_empty(){control_language_structure::objective::formulate_document(model,Some(semantic),Some(boundary),&linguistic,&descriptors,analyzer_memory,cancel)?}
         else{let graph=discourse::analyze_document(model,boundary,&linguistic,analyzer_memory,cancel)?;
             let annotation=discourse::annotate_document(semantic,model,&linguistic,&graph,analyzer_memory,cancel)?;
-            let contract=control_language_structure::objective::source_contract_from_graph(model,&linguistic,&graph,&annotation).unwrap_or(Value::Null);
+            let mut contract=control_language_structure::objective::source_contract_from_graph(model,&linguistic,&graph,&annotation)?;
+            let retained=super::source_requested_operation::cached_contract_for_current_grant(s,analyzer_memory);
+            control_language_structure::discourse::complete_original_request_contract_from_graph(model,&graph,&linguistic,&mut contract,retained,analyzer_memory,cancel)?;
             json!({"schema":"asterion.control.objective-understanding/1","modelRevision":model.revision,"structure":graph,"semanticGraph":annotation,"hypotheses":[],"sourceObligationContract":contract,"originalObjective":s.text,"meaningEstablished":false,"externalEffectsAuthorized":false})};
     // Reconcile the actual independent source graph before any route can
     // terminate; exact sentence scopes must accompany its clause proposals.
@@ -460,6 +465,7 @@ pub(super) fn advance(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Resul
     if result["sourceObligationContract"].is_object(){
         let segments=result["structure"]["sentenceSegments"].clone();
         if segments.is_array(){result["sourceObligationContract"]["actualOriginalRequestSentenceSegments"]=segments;}
+        super::source_requested_operation::retain_analyzed_request_contract(s,&model.revision,&result["sourceObligationContract"]);
         super::objective_executive::reconcile_analyzed_contract(s,&result["sourceObligationContract"])?;
     }
     // Retain original source-token sense hypotheses from the independently

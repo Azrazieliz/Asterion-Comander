@@ -41,6 +41,7 @@ impl Prior{
   Ok(Self{data,packed,metadata:meta.clone()})
  }
  pub(super) fn packed(&self)->&[u8]{&self.packed}
+ pub(super) fn original_source_fold(&self,source:&str)->Option<usize>{let f=fold(source);self.data.folds[f].groups.contains(&hash(source.as_bytes())).then_some(f)}
  pub(super) fn original_unigram_bias(&self)->Vec<f32>{let v=self.data.vocabulary_size;let total=self.data.folds.iter().map(|f|f.unigram.total).sum::<u64>()as f64+0.5*v as f64;(0..v).map(|i|{let count=self.data.folds.iter().map(|f|f.unigram.next.get(&(i as u32)).copied().unwrap_or(0)).sum::<u64>();((count as f64+0.5)/total).ln()as f32}).collect()}
  fn apply(p:&mut[f32],a:Option<&Counts>,b:Option<&Counts>){
   let total=a.map_or(0,|r|r.total).saturating_add(b.map_or(0,|r|r.total));if total==0{return;}

@@ -112,7 +112,7 @@ pub fn prepare(m:&mut Checkpoint,predecessor_pin:&str,rows:&[Example],rank:usize
  let mut actual_contrast_updates=0u64;
  let old_updates=adapter.updates;for _ in 0..epochs{pairs(m,rows,local,&mut work,c,Some(&selected),|i,t,target,h,z,history,_ablated_history,work|{
     let rivals=contrast.rivals.get(&(i,t)).map(Vec::as_slice).unwrap_or(&[]);
-    let output_extent=if m.config.factored_output{super::factored_output::group_extent(m.pieces.len())}else{m.pieces.len()};
+    let output_extent=if m.config.factored_output{m.config.output_group_extent(m.pieces.len())}else{m.pieces.len()};
     let raw_output=(output_extent as u64).saturating_mul(m.config.width as u64*4).saturating_add(m.expert_work()).saturating_add(if m.context_expert.is_some(){(m.pieces.len()as u64).saturating_mul(m.config.width as u64*2)}else{0});
     let update_work=raw_output.saturating_mul(1+rivals.len()as u64).saturating_add(adapter.parameters()as u64*12);
     charge(work,update_work)?;let ablated=m.adapted_output(z);

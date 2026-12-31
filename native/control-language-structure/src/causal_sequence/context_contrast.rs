@@ -171,20 +171,27 @@ pub(super) fn gradient_steps(rows:&[Vec<Rival>],head:bool)->usize{
 }
 pub(super) fn additional_gradient_memory(m:&Checkpoint,rows:&[Vec<Rival>],head:bool)->u64{
  let n=m.parameter_count();let v=m.pieces.len();let d=m.config.width;let factored=m.config.factored_output;
- gradient_storage::gradient_extent(n,v,d,gradient_steps(rows,head),factored).saturating_sub(gradient_storage::gradient_extent(n,v,d,rows.len(),factored))
+ let cache=rows.iter().filter(|r|!r.is_empty()).map(|r|{
+  let widths=if factored{m.config.output_group_width(v)}else{v};let groups=if factored{m.config.output_groups(v)}else{1};
+  let distinct=(r.len()+1).min(groups);let tokens=v.min(distinct.saturating_mul(widths));
+  let one=(tokens as u64).saturating_mul(8).saturating_add((distinct as u64).saturating_mul(d as u64*8+256)).saturating_add(groups as u64*8);
+  one.saturating_mul(if r[0].shared_original_history>0{2}else{1}).saturating_add((r.len()as u64).saturating_mul(192))
+ }).max().unwrap_or(0);
+ gradient_storage::gradient_extent(n,v,d,gradient_steps(rows,head),factored).saturating_sub(gradient_storage::gradient_extent(n,v,d,rows.len(),factored)).saturating_add(cache)
 }
 pub(super) fn fit_work(m:&Checkpoint,rows:&[Vec<Rival>],head:bool)->u64{
- let output=if m.config.factored_output{super::factored_output::group_extent(m.pieces.len())}else{m.pieces.len()};
- let per=(output as u64).saturating_mul(m.config.width as u64).saturating_mul(10).saturating_add(m.config.width as u64*8);
  let n=m.parameter_count();let v=m.pieces.len();let d=m.config.width;let factored=m.config.factored_output;
  let extra_update=gradient_storage::update_extent(n,v,d,gradient_steps(rows,head),factored).saturating_sub(gradient_storage::update_extent(n,v,d,rows.len(),factored));
- let derivative_work=rows.iter().map(|r|{
-  let history=r.first().map_or(0,|x|x.shared_original_history);
+ let groups=if factored{m.config.output_groups(v)}else{1};let width=if factored{m.config.output_group_width(v)}else{v};
+ let derivative_work=rows.iter().filter(|r|!r.is_empty()).map(|r|{
+  let history=r[0].shared_original_history;
+  let distinct=if factored{r.iter().map(|r|r.target/width).collect::<BTreeSet<_>>().len().saturating_add(1).min(groups)}else{1};
+  let leaves=v.min(distinct.saturating_mul(width))as u64;
+  let one=(groups as u64).saturating_mul(d as u64+8).saturating_mul(8).saturating_add(leaves.saturating_mul(d as u64+8).saturating_mul(16));
   let paired=if history>0{attention_cache::Cache::consume_cost(m).saturating_mul(history as u64+1)
-   .saturating_add(attention_cache::Cache::predict_cost(m,(history+1).min(m.config.context)))
-   .saturating_add(per.saturating_mul(r.len()as u64+2))}else{0};
-  let head_work=if head&&history>0{per.saturating_mul(4).saturating_mul(r.len()as u64)}else{0};
-  (r.len()as u64).saturating_mul(per).saturating_add(paired).saturating_add(head_work)
+   .saturating_add(attention_cache::Cache::predict_cost(m,(history+1).min(m.config.context))).saturating_add(one)}else{0};
+  let head_work=if head&&history>0{leaves.saturating_add(distinct as u64).saturating_mul(d as u64+8).saturating_mul(16)}else{0};
+  one.saturating_add(paired).saturating_add(head_work).saturating_add((r.len()as u64).saturating_mul(d as u64*8+192))
  }).fold(0u64,u64::saturating_add);
  derivative_work.saturating_add(extra_update.saturating_mul(if m.config.adaptive_optimizer{16}else{4}))
 }

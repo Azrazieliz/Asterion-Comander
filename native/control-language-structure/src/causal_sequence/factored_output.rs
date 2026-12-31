@@ -13,15 +13,15 @@ pub(super) fn group_extent(v:usize)->usize{groups(v)+group_width(v)}
 fn softmax(mut logits:Vec<f32>)->Vec<f32>{let max=logits.iter().copied().fold(f32::NEG_INFINITY,f32::max);let z=logits.iter_mut().map(|v|{*v=(*v-max).exp();*v}).sum::<f32>();for v in &mut logits{*v/=z;}logits}
 pub(super) struct Target{pub confidence:f32,group:Option<(usize,Vec<f32>)>,start:usize,tokens:Vec<f32>}
 impl Checkpoint{
- fn factor_offset(&self)->usize{self.structural_role_offset()-groups(self.pieces.len())*(self.config.width+1)}
- fn group_probabilities(&self,h:&[f32])->Vec<f32>{let v=self.pieces.len();let d=self.config.width;let n=groups(v);let start=self.factor_offset();softmax((0..n).map(|g|self.weight(start+n*d+g)+self.dot_weights(start+g*d,h)).collect())}
- fn token_range(&self,g:usize)->std::ops::Range<usize>{let width=group_width(self.pieces.len());let start=g*width;start..(start+width).min(self.pieces.len())}
- fn group_tokens(&self,h:&[f32],g:usize)->Vec<f32>{let d=self.config.width;let bias=self.bias();softmax(self.token_range(g).map(|i|self.weight(bias+i)+self.dot_weights(i*d,h)).collect())}
- fn dense_tokens(&self,h:&[f32])->Vec<f32>{let d=self.config.width;let bias=self.bias();softmax((0..self.pieces.len()).map(|i|self.weight(bias+i)+self.dot_weights(i*d,h)).collect())}
+ pub(super) fn factor_offset(&self)->usize{self.structural_role_offset()-self.config.output_groups(self.pieces.len())*(self.config.width+1)}
+ pub(super) fn group_probabilities(&self,h:&[f32])->Vec<f32>{let v=self.pieces.len();let d=self.config.width;let n=self.config.output_groups(v);let start=self.factor_offset();softmax((0..n).map(|g|self.weight(start+n*d+g)+self.dot_weights(start+g*d,h)).collect())}
+ fn token_range(&self,g:usize)->std::ops::Range<usize>{let width=self.config.output_group_width(self.pieces.len());let start=g*width;start..(start+width).min(self.pieces.len())}
+ pub(super) fn group_tokens(&self,h:&[f32],g:usize)->Vec<f32>{let d=self.config.width;let bias=self.bias();softmax(self.token_range(g).map(|i|self.weight(bias+i)+self.dot_weights(i*d,h)).collect())}
+ pub(super) fn dense_tokens(&self,h:&[f32])->Vec<f32>{let d=self.config.width;let bias=self.bias();softmax((0..self.pieces.len()).map(|i|self.weight(bias+i)+self.dot_weights(i*d,h)).collect())}
  pub(super) fn exact_target(&self,h:&[f32],target:usize)->Target{let adapted=self.adapted_output(h);self.exact_target_raw(&adapted,target)}
  pub(super) fn exact_target_raw(&self,h:&[f32],target:usize)->Target{
    if !self.config.factored_output{let p=self.dense_tokens(h);return Target{confidence:p[target],group:None,start:0,tokens:p};}
-   let g=target/group_width(self.pieces.len());let start=self.token_range(g).start;let gp=self.group_probabilities(h);let p=self.group_tokens(h,g);
+   let g=target/self.config.output_group_width(self.pieces.len());let start=self.token_range(g).start;let gp=self.group_probabilities(h);let p=self.group_tokens(h,g);
    Target{confidence:gp[g]*p[target-start],group:Some((g,gp)),start,tokens:p}
  }
  pub(super) fn exact_target_backward<G:Sink+?Sized>(&self,h:&[f32],target:usize,mut output:Target,grad:&mut G)->Vec<f32>{
@@ -76,7 +76,7 @@ impl Checkpoint{
  /// groups to preserve deterministic lowest-token-ID ties.
  pub(super) fn best_and_confidence(&self,h:&[f32],target:Option<usize>,exclude_bos:bool)->(usize,Option<f32>,usize){let adapted=self.adapted_output(h);let h=adapted.as_ref();
     if !self.config.factored_output{let p=self.dense_tokens(h);let best=(0..p.len()).filter(|&i|!exclude_bos||i!=BOS).max_by(|&a,&b|p[a].total_cmp(&p[b]).then(b.cmp(&a))).unwrap();return (best,target.map(|i|p[i]),p.len());}
-    let v=self.pieces.len();let gp=self.group_probabilities(h);let target_g=target.map(|i|i/group_width(v));let target_p=target_g.map(|g|self.group_tokens(h,g));let confidence=target.zip(target_g).zip(target_p.as_ref()).map(|((token,g),p)|gp[g]*p[token-self.token_range(g).start]);
+    let v=self.pieces.len();let gp=self.group_probabilities(h);let target_g=target.map(|i|i/self.config.output_group_width(v));let target_p=target_g.map(|g|self.group_tokens(h,g));let confidence=target.zip(target_g).zip(target_p.as_ref()).map(|((token,g),p)|gp[g]*p[token-self.token_range(g).start]);
     let mut group_order=(0..gp.len()).collect::<Vec<_>>();group_order.sort_by(|&a,&b|gp[b].total_cmp(&gp[a]).then(a.cmp(&b)));
     let mut best:Option<(usize,f32)>=None;let mut evaluated=if let Some(p)=&target_p{p.len()+gp.len()}else{gp.len()};
     for g in group_order{

@@ -55,6 +55,50 @@ fn obligation(source:&str,text:&str,span:[usize;2],kind:&str,required:bool,meani
     let pin=sha(original);let id=digest("control.original-objective-obligation",&json!([source,sha(text),span,kind,meaning["clauseId"],meaning["predicateSpan"]]))?;
     Ok(Obligation{id,original_span:span,original_clause_sha256:pin,kind:kind.into(),required,meaning,state:"unresolved".into(),evidence_digests:vec![],surface_state:"pending".into()})
 }
+/// Reconcile actual independently acquired structural alternatives with
+/// original predicate identity. An earlier greedy category is not a permanent
+/// ceiling on the objective. Preserve competing readings; only an exact
+/// original lexical category witness plus explicit alternate directive
+/// morphology can introduce a newly required unresolved action. Nothing here
+/// establishes operation authority or completion.
+fn retain_competing_source_obligations(source:&str,text:&str,contract:&Value,obligations:&mut Vec<Obligation>)->Result<Vec<Value>,String>{
+    let mut dependencies=Vec::new();
+    if contract["originalObjective"]!=text||contract["originalSha256"]!=sha(text)||contract["actualSourceAdaptiveAlternativeCoverageProfile"]!="native-source-adaptive-structural-alternatives/1"{return Ok(dependencies);}
+    let graph_pin=digest("control.original-objective-competing-structure",contract)?;
+    for alternate in contract["alternativeStructuralReadings"].as_array().into_iter().flatten(){
+        if alternate["actualCandidateMeaningNotEstablished"]!=true{continue;}
+        for row in alternate["alternativeOriginalObligations"].as_array().into_iter().flatten(){
+            let Some(span)=bounds(text,&row["predicateSpan"])else{continue;};
+            if text.get(span[0]..span[1])!=row["originalPredicate"].as_str()||row["alternativeSourceStructureOnly"]!=true||row["meaningEstablished"]!=false{continue;}
+            if let Some(old)=obligations.iter_mut().find(|o|o.meaning["predicateSpan"]==row["predicateSpan"]){
+                let mut readings=old.meaning["independentStructuralReadings"].as_array().cloned().unwrap_or_default();
+                if !readings.contains(row){readings.push(row.clone());old.meaning["independentStructuralReadings"]=json!(readings);}
+            }
+        }
+    }
+    for potential in contract["unresolvedPotentialObligations"].as_array().into_iter().flatten(){
+        let Some(predicate)=bounds(text,&potential["predicateSpan"])else{continue;};
+        if potential["requiredIndependentMeaningResolution"]!=true||potential["meaningEstablished"]!=false||text.get(predicate[0]..predicate[1])!=potential["originalPredicate"].as_str(){continue;}
+        let Some(token)=contract["sourceTokens"].as_array().into_iter().flatten().find(|r|r["originalSpan"]==potential["predicateSpan"]&&r["tokenId"]==potential["originalPrimaryTokenId"])else{continue;};
+        let lexical=contract["actualOriginalLexicallyGroundedCompetingCategoryEvidence"].as_array().into_iter().flatten().find(|r|
+            r["actualOriginalSourceSpan"]==potential["predicateSpan"]&&r["actualOriginalToken"]==*token&&r["actualOriginalLexicalVerbConceptIds"].as_array().is_some_and(|v|!v.is_empty())&&r["actualSourceLexicalCategoryNotFinalMeaning"]==true);
+        let readings=potential["competingActionReadings"].as_array().map(Vec::as_slice).unwrap_or(&[]);
+        let candidates=readings.iter().filter(|r|r["predicateSpan"]==potential["predicateSpan"]&&r["alternativeSourceStructureOnly"]==true&&r["meaningEstablished"]==false).cloned().collect::<Vec<_>>();
+        let mut candidate_spans=candidates.iter().filter_map(|r|row_bounds(text,r));let child=candidate_spans.next().unwrap_or(predicate);
+        let parent=candidates.first().and_then(|r|bounds(text,&r["sourceSentenceByteSpan"])).unwrap_or(child);
+        let exact=json!({"originalObjectiveSha256":sha(text),"originalStructureGraphDigest":graph_pin,"parentScope":parent,"childScope":child,
+          "actualStructuralAttachment":"competing-original-predicate-role","actualOriginalPredicateSpan":predicate,"actualOriginalCompetingActionReadings":candidates,
+          "actualExactOriginalLexicalCategoryWitness":lexical,"actualDependencyMayChangeWholeObjective":lexical.is_some(),"actualScopeHypothesisOnly":true,"externalEffectsAuthorized":false});
+        if !dependencies.contains(&exact){dependencies.push(exact);}
+        if lexical.is_none()||obligations.iter().any(|o|o.required&&o.meaning["predicateSpan"]==potential["predicateSpan"]){continue;}
+        let Some(chosen)=candidates.iter().find(|r|r["directiveMorphology"]==true&&matches!(r["parentRelation"].as_str(),Some("root"|"conj"|"parataxis"))&&r["originalPrimaryTokenId"]==token["tokenId"])else{continue;};
+        let Some(span)=row_bounds(text,chosen)else{continue;};let mut row=chosen.clone();row["clauseId"]=token["tokenId"].clone();
+        row["actualRequiredOriginalAlternativeResolution"]=true.into();row["independentStructuralReadings"]=json!(candidates);
+        let kind=if row["negativeDirectiveSignal"]==true{"constraint"}else{"requested-outcome"};
+        obligations.push(obligation(source,text,span,kind,true,row)?);
+    }
+    Ok(dependencies)
+}
 impl Executive{
     /// Conservative exact-content accounting over the common executive.
     /// Source-derived JSON proof contributions are counted directly without
@@ -116,6 +160,7 @@ impl Executive{
         // Leave the entire exact question available for ordinary reasoning
         // and for the alternative native scope agenda.
         retain_unmapped_questions(&self.original_source,&self.original_text,&segments,&mut next)?;
+        for evidence in retain_competing_source_obligations(&self.original_source,&self.original_text,contract,&mut next)?{if !self.meaning_dependencies.contains(&evidence){self.meaning_dependencies.push(evidence);}}
         if !next.iter().any(|r|r.required){return Ok(());}
         self.structural_contract_digest=Some(digest("control.original-objective-structure",contract)?);
         self.source_segments=segments;
@@ -286,6 +331,7 @@ pub(super) fn reconcile_analyzed_contract(s:&mut Interaction,contract:&Value)->R
         added.push(item.id.clone());e.obligations.push(item);
     }
     let before=e.obligations.len();
+    for evidence in retain_competing_source_obligations(&e.original_source,&e.original_text,contract,&mut e.obligations)?{if !e.meaning_dependencies.contains(&evidence){e.meaning_dependencies.push(evidence);}}
     retain_unmapped_questions(&e.original_source,&e.original_text,segments,&mut e.obligations)?;
     added.extend(e.obligations[before..].iter().map(|o|o.id.clone()));
     if e.source_segments.is_empty()&&!segments.is_empty(){e.source_segments=segments.to_vec();}

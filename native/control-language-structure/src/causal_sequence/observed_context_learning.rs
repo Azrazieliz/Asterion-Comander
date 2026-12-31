@@ -16,7 +16,7 @@ pub(super) fn suffix_range(m:&Checkpoint,ids:&[usize],target:usize,anchor:usize)
 fn forward_work(m:&Checkpoint,n:usize)->u64{consistent_prefix::step_work(m).saturating_mul(n as u64)}
 fn reverse_work(m:&Checkpoint,n:usize)->u64{forward_work(m,n).saturating_mul(4)}
 fn target_work(m:&Checkpoint,n:usize)->u64{
-    let v=if m.config.factored_output{factored_output::group_extent(m.pieces.len())}else{m.pieces.len()};
+    let v=if m.config.factored_output{m.config.output_group_extent(m.pieces.len())}else{m.pieces.len()};
     (m.config.width as u64).saturating_mul(v as u64).saturating_mul(n as u64).saturating_mul(5)
 }
 fn trajectory_bytes(m:&Checkpoint,n:usize)->u64{

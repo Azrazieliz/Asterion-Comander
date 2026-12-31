@@ -27,11 +27,11 @@ impl Index{
     let Some(entries)=self.positions.get_mut(&pair)else{return;};
     let Some(score)=self.scores.get_mut(&pair)else{return;};if entries.len()>=2{self.ranking.remove(&(*score,Reverse(pair)));}if entries.remove(&left){*score-=self.nodes[left as usize].weight as u128;}if entries.is_empty(){self.positions.remove(&pair);self.scores.remove(&pair);}else if entries.len()>=2{self.ranking.insert((*score,Reverse(pair)));}
  }
- fn build(rows:&[Example],pieces:&[Vec<u8>],cancel:&AtomicBool)->Result<Self>{
-    let mut index=Self::default();let weights=language_weights(rows);
+ fn build(rows:&[Example],pieces:&[Vec<u8>],merges:&[Pair],cancel:&AtomicBool)->Result<Self>{
+    let mut index=Self::default();let weights=language_weights(rows);let encoder=super::indexed_tokenizer::Encoder::new(merges,rows.iter().map(|r|r.text.len()).max().unwrap_or(0),true);
     for row in rows{
       cancelled(cancel)?;
-      let start=index.nodes.len();for b in row.text.bytes(){
+      let start=index.nodes.len();for b in encoder.encode(&row.text){
         let i=index.nodes.len();if i>=u32::MAX as usize{return Err("E_RESOURCE: source byte position index extent".into());}
         let previous=if i==start{NONE}else{(i-1)as u32};index.nodes.push(Node{token:b as u32,previous,next:NONE,alive:true,weight:weights[&row.language]});
         if previous!=NONE{index.nodes[previous as usize].next=i as u32;}
@@ -75,7 +75,7 @@ pub(super) fn acquire(rows:&[Example],limit:usize,work:&mut u64,memory:u64,cance
  // device, even though no model weights exist yet during vocabulary fit.
  if bytes>=u32::MAX as u64||bytes.saturating_mul(160)>memory/2||bytes.saturating_mul(8)>*work{return Ok(None);}
  let mut pieces=(0..256).map(|i|vec![i as u8]).chain([vec![],vec![]]).collect::<Vec<_>>();
- let mut merges=vec![];*work-=bytes*8;let mut index=Index::build(rows,&pieces,cancel)?;
+ let mut merges=vec![];*work-=bytes*8;let mut index=Index::build(rows,&pieces,&merges,cancel)?;
  while pieces.len()<limit{
     cancelled(cancel)?;
     let Some(&(_,Reverse(pair)))=index.ranking.last()else{break;};
@@ -89,4 +89,28 @@ pub(super) fn acquire(rows:&[Example],limit:usize,work:&mut u64,memory:u64,cance
     pieces.push(piece);merges.push(pair);index.merge(pair,id as u32,&pieces,cancel)?;
  }
  Ok(Some((pieces,merges)))
+}
+
+/// Continue BPE from the exact predecessor's original token IDs and ranks.
+/// Source exposure is the admitted fresh fitting corpus; no evaluation text
+/// or generated strings can define a newly acquired byte piece.
+pub(super) fn extend(rows:&[Example],old_pieces:&[Vec<u8>],old_merges:&[Pair],limit:usize,work:&mut u64,memory:u64,cancel:&AtomicBool)->Result<(Vec<Vec<u8>>,Vec<Pair>)>{
+ let bytes=rows.iter().map(|r|r.text.len()as u64).fold(0u64,u64::saturating_add);
+ let max=rows.iter().map(|r|r.text.len()).max().unwrap_or(0);
+ let encoder=super::indexed_tokenizer::Encoder::new(old_merges,max,true);
+ let cost=rows.iter().map(|r|encoder.work_extent(r.text.len())).fold(0u64,u64::saturating_add);
+ let physical=bytes.saturating_mul(160).saturating_add(super::indexed_tokenizer::Encoder::estimate(old_merges.len(),max));
+ if bytes>=u32::MAX as u64||physical>memory{return Err("E_RESOURCE: original source vocabulary continuation needs a larger renewable indexed workspace".into());}
+ super::take_work(work,cost.saturating_add(bytes.saturating_mul(8)))?;
+ let mut pieces=old_pieces.to_vec();let mut merges=old_merges.to_vec();
+ let mut index=Index::build(rows,&pieces,&merges,cancel)?;
+ while pieces.len()<limit{
+  cancelled(cancel)?;let Some(&(_,Reverse(pair)))=index.ranking.last()else{break;};
+  let count=index.positions[&pair].len();let charge=(count as u64).saturating_mul(64).saturating_add(32);
+  super::take_work(work,charge)?;
+  let id=u32::try_from(pieces.len()).map_err(|_|"E_RESOURCE: native token identity extent")?;
+  let mut piece=pieces[pair.0].clone();piece.extend_from_slice(&pieces[pair.1]);
+  pieces.push(piece);merges.push(pair);index.merge(pair,id,&pieces,cancel)?;
+ }
+ Ok((pieces,merges))
 }
