@@ -148,7 +148,7 @@ fn candidate_graph_mode(s:&Interaction,model:&control_language_structure::Struct
   if !ask&&!repair.is_null(){meaning["actualIndependentSourceCorrectionReplacement"]=json!(true);}
   // The actual source role receipts remain available to common meaning
   // graph and discourse without converting descriptions to individuals.
-  let roles=composer.witnesses.iter().filter_map(|row|row["actualCompleteSourceRoleWitnesses"].as_array()).flatten().map(|r|json!({"role":r["role"],"entity":r["operand"]["term"],"originalText":r["operand"]["display"],"sourceSpan":r["sourceWitness"]["actualOriginalRoleSourceSpan"],"originalSourceSpan":r["sourceWitness"]["actualOriginalRoleSourceSpan"],"sourceHeadTag":r["sourceWitness"]["actualOriginalRoleHead"]["tag"],"sourceHeadSurface":r["sourceWitness"]["actualOriginalRoleHead"]["surface"],"actualSourceScopedOperand":r["sourceWitness"]})).collect::<Vec<_>>();meaning["sourceRoleParticipants"]=json!(roles);let mut roots=BTreeSet::new();for witness in &composer.witnesses{reference_roots(&witness["actualReferenceWitness"],&mut roots);}if !roots.is_empty(){meaning["clarifiedBy"]=json!({"kind":"source-scoped-predication-reference","source":s.source,"referenceSources":roots});}if g["actualQualifiedRoleSearchEvidence"].is_object(){meaning["actualNativeRoleConditionedGrammarProposal"]=g["actualQualifiedRoleSearchEvidence"].clone();}candidates.push(json!({"meaning":meaning,"actualOriginalScopeStructureRank":rank,"actualCompleteSourceCoverage":true,"actualOwnerScopedPredicationCandidate":true}));}
+  let roles=composer.witnesses.iter().filter_map(|row|row["actualCompleteSourceRoleWitnesses"].as_array()).flatten().map(|r|json!({"role":r["role"],"entity":r["operand"]["term"],"originalText":r["operand"]["display"],"sourceSpan":r["sourceWitness"]["actualOriginalRoleSourceSpan"],"originalSourceSpan":r["sourceWitness"]["actualOriginalRoleSourceSpan"],"sourceHeadTag":r["sourceWitness"]["actualOriginalRoleHead"]["tag"],"sourceHeadSurface":r["sourceWitness"]["actualOriginalRoleHead"]["surface"],"actualSourceScopedOperand":r["sourceWitness"]})).collect::<Vec<_>>();meaning["sourceRoleParticipants"]=json!(roles);let mut roots=BTreeSet::new();for witness in &composer.witnesses{reference_roots(&witness["actualReferenceWitness"],&mut roots);}if !roots.is_empty(){meaning["clarifiedBy"]=json!({"kind":"source-scoped-predication-reference","source":s.source,"referenceSources":roots});}if g["actualQualifiedRoleSearchEvidence"].is_object(){meaning["actualNativeRoleConditionedGrammarProposal"]=g["actualQualifiedRoleSearchEvidence"].clone();}if g["actualMarkedSubordinateScopeProjectionEvidence"].is_object(){meaning["actualOriginalMarkedSubordinateScopeRecovery"]=g["actualMarkedSubordinateScopeProjectionEvidence"].clone();}candidates.push(json!({"meaning":meaning,"actualOriginalScopeStructureRank":rank,"actualCompleteSourceCoverage":true,"actualOwnerScopedPredicationCandidate":true}));}
  Ok(candidates)
 }
 fn candidate_graph(s:&Interaction,model:&control_language_structure::StructureModel,pack:Option<&control_language_structure::multilingual_pack::Pack>,g:&Value,rank:usize,grant:&Value,lex:&mut Lexical,repair:&Value,allow_simple:bool,c:&AtomicBool)->Result<Vec<Value>,String>{candidate_graph_mode(s,model,pack,g,rank,grant,lex,repair,allow_simple,false,c)}
@@ -172,7 +172,27 @@ pub(super) fn composed_leaf(s:&Interaction,model:&control_language_structure::St
 }
 pub(super) fn actual_scoped_goal_role_revision(prior:&Atom,replacement:&Atom)->Option<Value>{if prior.predicate==PREDICATE&&replacement.predicate==PREDICATE{revision::slots(prior,replacement)}else{None}}
 pub(super) fn scoped_atom_neutral_key(a:&Atom)->String{canonical_key(a)}
-fn admit_candidates(s:&mut Interaction,mut rows:Vec<Value>,language:&str)->Result<bool,String>{if rows.is_empty(){return Ok(false);}rows.sort_by_key(|r|r["actualOriginalScopeStructureRank"].as_u64().unwrap_or(u64::MAX));let mut neutral=BTreeMap::<String,Value>::new();for row in rows{let atom=decode::<Vec<Atom>>(&row["meaning"]["atoms"],"actual source scoped predication candidate")?;let Some(a)=atom.first()else{continue;};let repair=&row["meaning"]["actualSourceScopedPredication"]["actualSourceRepairOperator"];let key=json!([canonical_key(a),!repair.is_null(),repair["originalDelimitedScopeStart"]]).to_string();neutral.entry(key).or_insert(row);}if !neutral.is_empty()&&neutral.values().all(|r|r["meaning"]["actualIndependentSourceCorrectionReplacement"]==true){return revision::begin(s,neutral.into_values().collect(),language);}if neutral.len()>1{
+/// Within the same attributed original utterance, an argument's exact
+/// source-bound, childless attributive descriptor is not a new event
+/// merely because the acquired grammar tagged it ADJ instead of VERB.
+/// Never use this projection across independent original sources or for
+/// finite/nested event predicates. The raw competing source witnesses are
+/// retained in the chosen reading.
+fn source_local_scoped_identity(atom:&Atom)->String{
+ fn lexical_descriptor(v:&mut Value){
+  if v["relation"]=="amod"&&matches!(v["partOfSpeech"].as_str(),Some("ADJ"|"VERB"))&&v["children"].as_array().is_some_and(Vec::is_empty)&&v["sourceGrammaticalFeatures"].as_array().is_some_and(Vec::is_empty)&&v["lexicalIdentity"].is_object(){
+   v["partOfSpeech"]=json!("source-attributive-lexeme");
+  }
+ }
+ let mut projected=atom.clone();if let Some(frame)=projected.arguments.get_mut(1){if let Some(roles)=frame["roles"].as_array_mut(){for role in roles{
+  if let Some(operand)=role.get_mut("operand"){
+   if let Some(operands)=operand.get_mut("constraints").and_then(Value::as_array_mut){for descriptor in operands{lexical_descriptor(descriptor);}}
+   if let Some(operands)=operand.get_mut("term").and_then(|v|v.get_mut("descriptionConstraints")).and_then(Value::as_array_mut){for descriptor in operands{lexical_descriptor(descriptor);}}
+  }
+ }}}
+ canonical_key(&projected)
+}
+fn admit_candidates(s:&mut Interaction,mut rows:Vec<Value>,language:&str)->Result<bool,String>{if rows.is_empty(){return Ok(false);}rows.sort_by_key(|r|r["actualOriginalScopeStructureRank"].as_u64().unwrap_or(u64::MAX));let mut neutral=BTreeMap::<String,Value>::new();for row in rows{let atom=decode::<Vec<Atom>>(&row["meaning"]["atoms"],"actual source scoped predication candidate")?;let Some(a)=atom.first()else{continue;};let repair=&row["meaning"]["actualSourceScopedPredication"]["actualSourceRepairOperator"];let key=json!([source_local_scoped_identity(a),!repair.is_null(),repair["originalDelimitedScopeStart"]]).to_string();if let Some(prior)=neutral.get_mut(&key){let pin=asterion_store::persistence::hash(row.to_string().as_bytes());let proofs=prior.as_object_mut().expect("native scoped candidate object").entry("actualEquivalentOriginalSourceMeaningProofs").or_insert_with(||json!([]));if let Some(items)=proofs.as_array_mut(){if !items.iter().any(|r|r["actualOriginalReadingSha256"]==pin){items.push(json!({"actualOriginalReadingSha256":pin,"actualExactEquivalentOriginalReading":row}));}}}else{neutral.insert(key,row);}}if !neutral.is_empty()&&neutral.values().all(|r|r["meaning"]["actualIndependentSourceCorrectionReplacement"]==true){return revision::begin(s,neutral.into_values().collect(),language);}if neutral.len()>1{
  let alternatives=neutral.into_values().collect::<Vec<_>>();
  s.language=language.into();s.interpretations=json!(alternatives);
  s.meaning=json!({"act":"source-conversation-clarification","actualSourceScopedPredicationAmbiguous":true,"actualOriginalSource":s.source,"actualOriginalSourceTextSha256":asterion_store::persistence::hash(s.text.as_bytes()),"actualCompetingCompleteOriginalReadings":alternatives.len(),"actualNoScopeSelected":true});
@@ -192,7 +212,33 @@ pub(super) fn has_original_nominal_coordination(graph:&Value)->bool{
 }
 /// Reuse already acquired native original English structures only after
 /// incumbent ordinary exact source interpretations have not succeeded.
-pub(super) fn admit_existing(s:&mut Interaction,model:&control_language_structure::StructureModel,baseline:&Value,lattice:&Value,grant:&Value,c:&AtomicBool)->Result<bool,String>{if !registered_utterance(&s.source)||!s.meaning.is_null(){return Ok(false);}let memory=grant["memoryBytes"].as_u64().unwrap_or(64<<20);if grant["work"].as_u64().unwrap_or(0)==0||memory/4<control_language_structure::lexical_knowledge::minimum_verification_memory()?{return Ok(false);}let mut lex=Lexical::new(memory);let repair=super::cross_context_correction::factorized_marker(s,&model.language,grant,c)?.unwrap_or(Value::Null);let mut rows=vec![];let count=lattice["hypotheses"].as_array().map(Vec::len).unwrap_or(0).saturating_add(1);let mut local=grant.clone();local["work"]=json!(grant["work"].as_u64().unwrap_or(0)/(count as u64));for(rank,g)in std::iter::once(baseline).chain(lattice["hypotheses"].as_array().into_iter().flatten().map(|v|&v["graph"])).enumerate(){match candidate_graph(s,model,None,g,rank,&local,&mut lex,&repair,false,c){Ok(mut v)=>rows.append(&mut v),Err(e)if e.starts_with("E_RESOURCE")=>return Ok(false),Err(e)=>return Err(e)}}admit_candidates(s,rows,&model.language)}
+pub(super) fn admit_existing(s:&mut Interaction,model:&control_language_structure::StructureModel,baseline:&Value,lattice:&Value,grant:&Value,c:&AtomicBool)->Result<bool,String>{
+ if !registered_utterance(&s.source)||!s.meaning.is_null(){return Ok(false);}let memory=grant["memoryBytes"].as_u64().unwrap_or(64<<20);if grant["work"].as_u64().unwrap_or(0)==0||memory/4<control_language_structure::lexical_knowledge::minimum_verification_memory()?{return Ok(false);}
+ let mut lex=Lexical::new(memory);let repair=super::cross_context_correction::factorized_marker(s,&model.language,grant,c)?.unwrap_or(Value::Null);let mut rows=vec![];let mut recovered=vec![];
+ let graphs=std::iter::once(baseline).chain(lattice["hypotheses"].as_array().into_iter().flatten().map(|v|&v["graph"])).collect::<Vec<_>>();
+ let mut source_projections=BTreeMap::new();for(rank,g)in graphs.iter().enumerate(){if let Some(p)=control_language_structure::discourse::recover_marked_subordinate_projection(model,&s.text,g)?{source_projections.insert(rank,p);}}
+ let count=graphs.len().saturating_add(source_projections.len()).max(1);let mut local=grant.clone();local["work"]=json!(grant["work"].as_u64().unwrap_or(0)/(count as u64));
+ for(rank,g)in graphs.into_iter().enumerate(){
+  if let Some(projected)=source_projections.get(&rank){
+   match candidate_graph(s,model,None,projected,rank,&local,&mut lex,&repair,true,c){Ok(mut v)=>recovered.append(&mut v),Err(e)if e.starts_with("E_RESOURCE")=>return Ok(false),Err(e)=>return Err(e)}
+  }
+  // The exact source-scoped carrier is also available for simple complete
+  // propositions when the incumbent ordinary acquisition failed.
+  match candidate_graph(s,model,None,g,rank,&local,&mut lex,&repair,true,c){Ok(mut v)=>rows.append(&mut v),Err(e)if e.starts_with("E_RESOURCE")=>return Ok(false),Err(e)=>return Err(e)}
+ }
+ if recovered.is_empty(){return admit_candidates(s,rows,&model.language);}
+ // Keep competing actual source event attachments. The explicitly marked
+ // finite clausal operator is not a nominal description of the matrix
+ // object. Preserve the unrecovered original structural alternatives as
+ // provenance, rather than silently deleting them or declaring event truth.
+ let mut other=vec![];
+ for row in rows{
+  let nested=&row["meaning"]["atoms"][0]["arguments"][1]["scope"]["mandatoryEmbeddedClauseScopes"];
+  if nested.as_array().is_some_and(|v|v.iter().any(|r|r["role"]=="advcl")){recovered.push(row);}else{other.push(row);}
+ }
+ let alternatives=other.iter().map(|r|json!({"actualOriginalUnrecoveredMeaning":r["meaning"],"actualOriginalStructureRank":r["actualOriginalScopeStructureRank"],"actualOriginalExactAlternativeDigest":asterion_store::persistence::hash(r.to_string().as_bytes())})).collect::<Vec<_>>();if let Some(row)=recovered.first_mut(){row["actualOriginalUnrecoveredNominalAttachmentAlternatives"]=json!(alternatives);}
+ admit_candidates(s,recovered,&model.language)
+}
 /// Actual independently qualified foreign source grammar, not projection
 /// through an English rephrasing. Existing simple foreign roles retain
 /// priority; long scoped clauses use the same semantic carrier.

@@ -514,3 +514,46 @@ pub fn read_only_interrogative_arms(original:&str,tokens:&[Value])->Option<Value
  }
  Some(json!({"schema":"asterion.control.original-read-only-interrogative-arms/1","actualOriginalPrefatoryDiscourseScope":frame,"actualOriginalInterrogativeArms":arms,"actualOriginalSeparators":gaps,"actualOriginalTopicContextPreserved":true,"actualOriginalCompleteMeaningEstablished":false,"externalEffectsAuthorized":false}))
 }
+
+/// Reopen an adnominal attachment where the exact marked finite clause has
+/// its own subject and a source-attested clausal operator. A case/marker
+/// tagging error must not turn a whole temporal dependency into a noun
+/// description. The projected dependency remains an explicitly attributed
+/// source hypothesis; no event occurrence or logical guarantee is inferred.
+pub fn recover_marked_subordinate_projection(model:&StructureModel,original:&str,graph:&Value)->Result<Option<Value>>{
+ let Some(nodes)=graph["tokens"].as_array()else{return Ok(None);};
+ let span=|n:&Value|->Option<[usize;2]>{let p:[usize;2]=serde_json::from_value(n["byteSpan"].clone()).ok()?;if original.get(p[0]..p[1])?!=n["surface"].as_str()?{return None;}Some(p)};
+ if nodes.iter().any(|n|span(n).is_none()){return Ok(None);}
+ let roots=nodes.iter().filter(|n|n["head"]==0&&n["partOfSpeech"]=="VERB").collect::<Vec<_>>();let [matrix]=roots.as_slice()else{return Ok(None);};let mid=matrix["id"].as_u64().unwrap_or(0);
+ let finite=|n:&Value|matches!(n["partOfSpeech"].as_str(),Some("VERB"|"AUX"))&&n["tag"].as_str().is_some_and(|t|t.contains("VerbForm=Fin")||t.contains("Mood=Ind"));
+ let mut recovered=Vec::new();
+ for sub in nodes.iter().filter(|n|n["partOfSpeech"]=="VERB"&&n["relation"]=="acl"&&n["head"]!=mid){
+  let Some(sid)=sub["id"].as_u64()else{continue;};let Some(nominal)=nodes.iter().find(|n|n["id"]==sub["head"]&&n["head"]==mid&&matches!(n["partOfSpeech"].as_str(),Some("NOUN"|"PROPN"|"PRON"))&&matches!(n["relation"].as_str(),Some("nsubj"|"obj"|"iobj"|"obl")))else{continue;};
+  let subjects=nodes.iter().filter(|n|n["head"]==sid&&n["relation"]=="nsubj").collect::<Vec<_>>();let [subject]=subjects.as_slice()else{continue;};
+  if !finite(sub)&&!nodes.iter().any(|n|n["head"]==sid&&n["relation"]=="aux"&&finite(n)){continue;}
+  let Some(ns)=span(nominal)else{continue;};let Some(ss)=span(subject)else{continue;};let Some(vs)=span(sub)else{continue;};
+  if ns[1]>=ss[0]||ss[1]>vs[0]{continue;}
+  let marker_candidates=nodes.iter().filter(|n|matches!(n["partOfSpeech"].as_str(),Some("SCONJ"|"ADP"|"ADV"))&&
+      (n["head"]==sid&&n["relation"]=="mark"||n["head"]==subject["id"]&&n["relation"]=="case")&&
+      span(n).is_some_and(|m|m[0]>=ns[1]&&m[1]<=ss[0]&&original.get(m[1]..ss[0]).is_some_and(|v|v.trim().is_empty()))).collect::<Vec<_>>();
+  let [marker]=marker_candidates.as_slice()else{continue;};let Some(ms)=span(marker)else{continue;};let Some(marker_id)=marker["id"].as_u64()else{continue;};
+  // Every token between the nominal and marker must be an actual attached
+  // adverbial modifier of that clause or marker. Retain the original
+  // attachments explicitly, and never drop an intervening relative pronoun.
+  let modifiers=nodes.iter().filter(|n|span(n).is_some_and(|p|p[0]>=ns[1]&&p[1]<=ms[0])&&n["partOfSpeech"]!="PUNCT").collect::<Vec<_>>();
+  if modifiers.iter().any(|n|n["partOfSpeech"]!="ADV"||n["relation"]!="advmod"||!(n["head"]==sid||n["head"]==marker_id)){continue;}
+  let mut projected=graph.clone();let Some(rows)=projected["tokens"].as_array_mut()else{continue;};
+  let mut changed=Vec::new();for n in rows{let old=n.clone();if n["id"]==sid{n["head"]=json!(mid);n["relation"]=json!("advcl");}else if n["id"]==marker_id{n["head"]=json!(sid);n["relation"]=json!("mark");}else if modifiers.iter().any(|m|m["id"]==n["id"]){n["head"]=json!(marker_id);n["relation"]=json!("advmod");}if *n!=old{changed.push(json!({"actualOriginalToken":old,"actualRecoveredDependencyToken":n}));}}
+  let scope=crate::conceptual_roles::structural_scope(model,&projected,original,0)?;
+  let marker=scope["scopeEdges"].as_array().into_iter().flatten().find(|e|e["parentClauseTokenId"]==mid&&e["childClauseTokenId"]==sid&&e["actualPredictedAttachment"]=="advcl").and_then(|e|e["originalOperatorMarkers"].as_array()).and_then(|a|a.iter().find(|m|m["originalMarker"]["tokenId"]==marker_id));
+  let Some(marker)=marker else{continue;};let kinds=marker["candidateOperatorMeanings"].as_array().map(Vec::as_slice).unwrap_or(&[]);
+  if kinds.is_empty()||kinds.iter().any(|k|!matches!(k.as_str(),Some("main-before-subordinate"|"subordinate-before-main"|"temporal-overlap"|"temporal-association"|"conditional-trigger"|"necessary-condition"|"exception-condition"|"subordinate-reported-explanation"|"reported-contrast"))){continue;}
+  projected["actualMarkedSubordinateScopeProjectionEvidence"]=json!({"actualOriginalSourceSha256":hash(original.as_bytes()),"actualOriginalGraphSha256":hash(graph.to_string().as_bytes()),"actualOriginalFiniteMatrixPredicate":matrix,"actualOriginalNominalParent":nominal,"actualOriginalIndependentSubordinateSubject":subject,"actualOriginalClausalOperator":marker,"actualRecoveredExactDependencyChanges":changed,"actualOriginalNominalAttachmentPreservedAsAlternative":true,"actualOriginalClausalScopeProjectionNotEventTruth":true,"externalEffectsAuthorized":false});
+  projected["actualProjectedOriginalStructuralScope"]=scope;
+  // The original parser's frame summaries were not recomputed. Keep them
+  // as source evidence without advertising a stale projected frame list.
+  if let Some(fields)=projected.as_object_mut(){if let Some(frames)=fields.remove("frames"){fields.insert("actualUnprojectedOriginalFrameInventory".into(),frames);}}
+  recovered.push(projected);
+ }
+ if recovered.len()==1{Ok(recovered.pop())}else{Ok(None)}
+}

@@ -30,6 +30,21 @@ fn project(value:&Value,parent:Option<&str>)->Value{
    let mut result=serde_json::Map::new();
    for(key,child)in object{
     if acquisition_bookkeeping(key){continue;}
+    // A native parser may classify the same exact, already bound
+    // participant occurrence as NOUN or PROPN. If the role, original byte
+    // span, exact surface and actual entity value are identical, that POS
+    // uncertainty is acquisition evidence, not a competing proposition.
+    // Preserve all morphology beyond the coarse category and every
+    // semantic/reference field. Raw alternative readings remain attached
+    // by coalesce_readings; never generalize this across source utterances.
+    if parent==Some("sourceRoleParticipants")&&key=="sourceHeadTag"&&
+       object.get("grammaticalRoleNotWorldFact")==Some(&json!(true))&&
+       object.get("entity").is_some_and(|v|!v.is_null())&&
+       object.get("role").and_then(Value::as_str).is_some_and(|v|!v.is_empty())&&
+       object.get("sourceHeadSurface").and_then(Value::as_str).is_some_and(|v|!v.is_empty())&&
+       object.get("originalSourceSpan").and_then(Value::as_array).is_some_and(|a|a.len()==2&&a[0].as_u64().zip(a[1].as_u64()).is_some_and(|(x,z)|x<z)){
+       if let Some(tag)=child.as_str(){let mut parts=tag.splitn(2,'|');if matches!(parts.next(),Some("NOUN"|"PROPN")){let features=parts.next().unwrap_or("");result.insert(key.clone(),json!(if features.is_empty(){"NOMINAL".to_owned()}else{format!("NOMINAL|{features}")}));continue;}}
+    }
     // An observed count in an acquired morphological profile is support
     // for a grammatical reading, not the numerical meaning of a clause.
     // Never strip observation counts from arbitrary semantic operands.
