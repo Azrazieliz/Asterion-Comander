@@ -10,6 +10,15 @@ fn parent_language_candidate(s:&Interaction)->Option<(String,Value)>{
  if parent["actualParentExplicitLanguage"]!=true&&parent["actualParentNativeLanguageEvidence"]["relativeSourceEvidenceQualified"]!=true{return None;}
  Some((language.into(),row.clone()))
 }
+/// A fallback decoder must not reinterpret an explicitly selected source
+/// language as another language merely because the latter can invent a
+/// syntactically complete reading with unknown lexical operands. Preserve
+/// exact parent-child source language authority across ordinary clauses.
+pub(super) fn original_grammar_permitted(s:&Interaction,language:&str)->bool{
+ if let Some((parent,receipt))=parent_language_candidate(s){if receipt["actualParentSourceContext"]["actualParentExplicitLanguage"]==true{return language==parent.as_str();}}
+ let selected=s.language.split(['-','_']).next().unwrap_or("");
+ !matches!(selected,"fr"|"de"|"ja")||selected==language
+}
 pub(super) fn candidates(s:&Interaction,grant:&Value)->Result<Selection,String>{
  let lang=s.language.split(['-','_']).next().unwrap_or("");
  if matches!(lang,"fr"|"de"|"ja"){return Ok(Selection{languages:vec![lang.into()],explicit:true,evidence:json!({"explicitOwnerLanguage":lang})});}

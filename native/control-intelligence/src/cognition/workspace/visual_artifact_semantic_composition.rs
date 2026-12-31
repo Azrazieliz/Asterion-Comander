@@ -4,6 +4,12 @@
 //! source text span or explicitly labelled a conditional diagram convention.
 use super::super::*;
 #[path="source_visual_objective_semantics.rs"]mod source_visual_objective_semantics;
+/// Shared route-intent acquisition from the ordinary native original
+/// contract. Other source readers need not reconstruct that same grammar.
+pub(super) fn route_plan_from_acquired_contract(question:&str,original:&str,offset:usize,refs:&[control_perception_core::source_graph_reasoning::Reference],contract:&Value,memory:u64,c:&AtomicBool)->Result<Option<Vec<control_perception_core::source_graph_reasoning::SourceRouteConstraint>>,String>{
+ source_visual_objective_semantics::routes_from_current_contract(question,original,offset,refs,contract,memory,c)
+}
+
 use std::collections::{BTreeMap,BTreeSet};
 type Point=[f64;2];type Box2=[f64;4];
 #[derive(Clone)]struct Role{id:String,labels:Vec<String>,bounds:Box2,witness:Value,language_certain:bool}

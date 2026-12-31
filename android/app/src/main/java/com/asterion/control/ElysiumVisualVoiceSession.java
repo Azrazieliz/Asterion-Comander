@@ -194,7 +194,7 @@ final class ElysiumVisualVoiceSession implements AutoCloseable {
     private boolean runDialogue(long turn,long token,NativeVoiceRuntime.Dialogue.Reply reply,String input,NativeVoiceMicrophone.AcceptedPcmReceipt actualPcm,
                                 String acousticRevision,JSONObject interruption,NativeVoiceRuntime.Recognition accepted,boolean resume){
         try{pending=work.submit(()->{
-            String answer=null,nativeLocale="",expression=null,objectiveState="",progressiveFinal=null;JSONObject presencePlan=null,acousticClarification=null,frontier=null;boolean waiting=false,fulfilled=false,continuationDelivery=false;
+            String answer=null,nativeLocale="",expression=null,objectiveState="",progressiveFinal=null,failureReason="visual_meaning_unresolved";JSONObject presencePlan=null,acousticClarification=null,frontier=null;boolean waiting=false,fulfilled=false,continuationDelivery=false;
             BooleanSupplier stop=()->closed||dialogueGeneration.get()!=token||!lease.current();
             java.util.function.Consumer<ElysiumScreenUnderstanding.ProgressPresentation> observer=actual->post(()->{
                 if(dialogueGeneration.get()!=token||runtime==null||turn!=epoch||!visible())return;
@@ -252,8 +252,13 @@ final class ElysiumVisualVoiceSession implements AutoCloseable {
                         }
                     }
                 }
-            }catch(InterruptedException interrupted){Thread.currentThread().interrupt();if(stop.getAsBoolean())return;waiting=lease.resumeAvailable();}catch(Exception unavailable){}
-            String exact=answer,exactLocale=nativeLocale,exactExpression=expression,exactObjectiveState=objectiveState,exactProgressiveFinal=progressiveFinal;JSONObject exactPresence=presencePlan,exactAcousticClarification=acousticClarification,exactFrontier=frontier;
+                else {failureReason="native_dialogue_result_unavailable";waiting=lease.resumeAvailable();}
+            }catch(InterruptedException interrupted){Thread.currentThread().interrupt();if(stop.getAsBoolean())return;failureReason="native_dialogue_interrupted";waiting=lease.resumeAvailable();}
+            catch(SecurityException revoked){failureReason="native_dialogue_source_revoked";waiting=false;}
+            catch(Exception unavailable){failureReason="native_dialogue_transport_unavailable";waiting=lease.resumeAvailable();}
+            if(!"visual_meaning_unresolved".equals(failureReason)){answer=null;fulfilled=false;expression=null;progressiveFinal=null;presencePlan=null;frontier=null;acousticClarification=null;continuationDelivery=false;}
+            if(waiting&&answer==null){ElysiumScreenUnderstanding.ProgressPresentation retained=lease.resumableFailurePresentation();if(retained!=null&&!retained.nativePreview().isBlank())answer=retained.nativePreview();}
+            String exact=answer,exactLocale=nativeLocale,exactExpression=expression,exactObjectiveState=objectiveState,exactProgressiveFinal=progressiveFinal,exactFailure=failureReason;JSONObject exactPresence=presencePlan,exactAcousticClarification=acousticClarification,exactFrontier=frontier;
             boolean paused=waiting,exactFulfilled=fulfilled,exactContinuationDelivery=continuationDelivery;
             post(()->{
                 if(dialogueGeneration.get()!=token||runtime==null||turn!=epoch||!visible())return;
@@ -269,7 +274,7 @@ final class ElysiumVisualVoiceSession implements AutoCloseable {
                     view.resumable(false);reply.failed("no_current_resumable_source_checkpoint");return;
                 }
                 pausedReply=null;view.resumable(false);
-                if(!VoiceReplyPolicy.hasSpeechText(exact)){reply.failed("visual_meaning_unresolved");return;}
+                if(!VoiceReplyPolicy.hasSpeechText(exact)){reply.failed(exactFailure);return;}
                 view.reply(exact);if(exactAcousticClarification!=null)lease.recordPresentedAcousticClarification(exactAcousticClarification,exact);if(exactFrontier!=null)lease.recordPresentedSemanticFrontier(exactFrontier,exact);
                 if(!exactObjectiveState.isBlank())view.state(exactObjectiveState);view.presencePlan(exactPresence);
                 continuationDeliveryEpoch=exactContinuationDelivery?turn:0;

@@ -228,6 +228,36 @@ fn prior_event_revision(s:&Interaction,lemma:&str,roles:&[Value])->Option<Value>
 /// multi-argument language into unrelated binary facts. Each event identity
 /// comes from the original utterance and predicate span, not a domain schema.
 fn event_frame(s:&Interaction,model:&control_language_structure::StructureModel,graph:&Value,rank:usize,memory:u64,cancel:&AtomicBool,lex:&mut LexicalRecovery)->Result<Vec<Value>,String>{event_frame_mode(s,model,graph,rank,memory,cancel,lex,s.text.trim_end().ends_with('?'),false)}
+/// The lexical participle is the predicate of an explicitly sourced passive.
+/// The finite auxiliary supplies grammar; an unstated agent is not invented.
+fn passive_event_witness(model:&control_language_structure::StructureModel,nodes:&[Value],root:u64,text:&str)->Option<Value>{
+ let verb=nodes.iter().find(|n|n["id"].as_u64()==Some(root)&&n["head"]==0&&n["partOfSpeech"]=="VERB"&&n["tag"].as_str().is_some_and(|t|t.contains("VerbForm=Part")))?;
+ let literal=|n:&Value|->Option<String>{let(a,z)=n["byteSpan"][0].as_u64().zip(n["byteSpan"][1].as_u64())?;let v=text.get(a as usize..z as usize)?;(n["surface"].as_str()==Some(v)).then(||v.to_lowercase())};
+ let children=nodes.iter().filter(|n|n["head"].as_u64()==Some(root)).collect::<Vec<_>>();
+ let patients=children.iter().copied().filter(|n|n["relation"]=="nsubj:pass").collect::<Vec<_>>();
+ let auxiliaries=children.iter().copied().filter(|n|n["relation"]=="aux:pass"&&n["partOfSpeech"]=="AUX"&&n["tag"].as_str().is_some_and(|t|t.contains("VerbForm=Fin"))).collect::<Vec<_>>();
+ let ([patient],[aux])=(patients.as_slice(),auxiliaries.as_slice())else{return None;};
+ let agents=children.iter().copied().filter(|n|n["relation"]=="obl:agent").collect::<Vec<_>>();if agents.len()>1{return None;}
+ let aux_surface=literal(aux)?;literal(patient)?;literal(verb)?;
+ let aux_lemma=match model.language.as_str(){"en"=>"be","fr"=>"être","de"=>"werden",_=>return None};
+ if aux_surface!=aux_lemma&&!model.semantic.as_ref()?.lemmas(&aux_surface).iter().any(|v|v==aux_lemma){return None;}
+ let tag=aux["tag"].as_str()?;
+ let tense=if tag.contains("Tense=Past"){Some("past")}else if tag.contains("Tense=Pres"){Some("present")}else if model.language=="en"{match aux_surface.as_str(){"was"|"were"=>Some("past"),"am"|"is"|"are"=>Some("present"),_=>None}}else{None};
+ Some(json!({"actualOriginalPassivePredicate":verb,"actualOriginalFinitePassiveAuxiliary":aux,"actualOriginalPatient":patient,"actualOriginalExpressedAgent":agents.first(),"actualOriginalAuxiliaryLemma":aux_lemma,"actualOriginalFiniteTense":tense,"actualUnexpressedAgentNotInvented":agents.is_empty(),"actualOriginalPassiveRoleConstruction":true,"actualOriginalSourceOccurrenceNotIndependentWorldProof":true}))
+}
+/// Reject only categorical inversions of the exact source occurrences.
+fn remove_passive_category_inversions(proposals:&mut Vec<Value>){
+ let witnesses=proposals.iter().filter_map(|p|{let proof=&p["meaning"]["openEventFrame"]["actualOriginalPassiveEventWitness"];if proof["actualOriginalPassiveRoleConstruction"]!=true||p["completeSourceCoverage"]!=true||p["lexicalEvidence"]["sourceAttestedVerb"]!=true{return None;}Some(proof.clone())}).collect::<Vec<_>>();
+ if witnesses.is_empty(){return;}
+ let mut inversions=Vec::new();
+ proposals.retain(|p|{
+  let frame=&p["meaning"]["openEventFrame"];if frame["actualOriginalPassiveEventWitness"].is_object(){return true;}
+  let inverted=witnesses.iter().any(|w|p["sourceRoles"]["predicateSpan"]==w["actualOriginalFinitePassiveAuxiliary"]["byteSpan"]&&p["sourceRoles"]["objectSpan"]==w["actualOriginalPassivePredicate"]["byteSpan"]&&frame["predicate"]==w["actualOriginalAuxiliaryLemma"]&&frame["roles"].as_array().is_some_and(|rows|rows.iter().any(|r|r["role"]=="subject"&&r["sourceParticipantWitness"]["sourceHeadSurface"]==w["actualOriginalPatient"]["surface"])));
+  if inverted{inversions.push(p.clone());}!inverted
+ });
+ if !inversions.is_empty(){for p in proposals.iter_mut().filter(|p|p["meaning"]["openEventFrame"]["actualOriginalPassiveEventWitness"].is_object()){p["actualOriginalRejectedAuxiliaryCategoryInversions"]=json!(inversions);}}
+}
+
 fn event_frame_mode(s:&Interaction,model:&control_language_structure::StructureModel,graph:&Value,rank:usize,memory:u64,cancel:&AtomicBool,lex:&mut LexicalRecovery,ask:bool,force_description:bool)->Result<Vec<Value>,String>{
  let correction=!force_description&&correction_requested(s);if correction&&ask{return Ok(vec![]);}
  let mut correction_marker=false;
@@ -235,9 +265,11 @@ fn event_frame_mode(s:&Interaction,model:&control_language_structure::StructureM
  let Some(root)=graph["root"].as_u64().or_else(||nodes.iter().find(|n|n["head"]==0).and_then(|n|n["id"].as_u64()))else{return Ok(vec![]);};
  let Some(verb)=nodes.iter().find(|n|n["id"].as_u64()==Some(root)&&n["head"]==0&&n["partOfSpeech"]=="VERB")else{return Ok(vec![]);};
  let tag=verb["tag"].as_str().unwrap_or("");
- if tag.contains("Mood=Imp")||tag.contains("VerbForm=Ger")||tag.contains("VerbForm=Part"){return Ok(vec![]);}
+ let passive=passive_event_witness(model,nodes,root,&s.text);
+ if tag.contains("Mood=Imp")||tag.contains("VerbForm=Ger")||tag.contains("VerbForm=Part")&&passive.is_none(){return Ok(vec![]);}
  let mut covered=BTreeSet::from([root]);let mut roles=Vec::<Value>::new();let mut variable_count=0;let mut unique=BTreeSet::new();
  let mut tense=if tag.contains("Tense=Past"){Some("past")}else if tag.contains("Tense=Pres"){Some("present")}else{None};
+ if let Some(p)=&passive{tense=p["actualOriginalFiniteTense"].as_str();}
  for child in nodes.iter().filter(|n|n["head"].as_u64()==Some(root)){
   let Some(id)=child["id"].as_u64()else{return Ok(vec![]);};let rel=child["relation"].as_str().unwrap_or("");
   let surface=child["surface"].as_str().unwrap_or("").to_lowercase();
@@ -248,15 +280,17 @@ fn event_frame_mode(s:&Interaction,model:&control_language_structure::StructureM
   if primary=="punct"||primary=="aux"&&matches!(surface.as_str(),"do"|"does"|"did"){if surface=="did"{tense=Some("past");}else if matches!(surface.as_str(),"do"|"does"){tense=Some("present");}covered.insert(id);continue;}
   // Negated events, modifiers with unknown scope and passive-role
   // alternatives are not silently reduced to an affirmative event.
-  if primary=="neg"||surface=="not"||rel=="nsubj:pass"{return Ok(vec![]);}
+  if primary=="neg"||surface=="not"{return Ok(vec![]);}
+  if rel=="aux:pass"&&passive.as_ref().is_some_and(|p|p["actualOriginalFinitePassiveAuxiliary"]["id"]==json!(id)){covered.insert(id);continue;}
+  if rel=="nsubj:pass"&&passive.is_none(){return Ok(vec![]);}
   let mut case_ids=BTreeSet::new();let role=match primary{
-   "nsubj"=>"subject".to_owned(),"obj"=>"object".to_owned(),"iobj"=>"indirect-object".to_owned(),
+   "nsubj" if rel=="nsubj:pass"=>"object".to_owned(),"nsubj"=>"subject".to_owned(),"obj"=>"object".to_owned(),"iobj"=>"indirect-object".to_owned(),
    "obl"=>{
     let cases=nodes.iter().filter(|n|n["head"].as_u64()==Some(id)&&n["relation"]=="case").collect::<Vec<_>>();
     if cases.len()==1{
      let case=cases[0];let Some(cid)=case["id"].as_u64()else{return Ok(vec![]);};
      if nodes.iter().any(|n|n["head"].as_u64()==Some(cid)){return Ok(vec![]);}
-     case_ids.insert(cid);format!("oblique:{}",case["surface"].as_str().unwrap_or("").to_lowercase())
+     case_ids.insert(cid);if rel=="obl:agent"&&passive.is_some(){"subject".to_owned()}else{format!("oblique:{}",case["surface"].as_str().unwrap_or("").to_lowercase())}
     }else if cases.is_empty()&&rel=="obl:tmod"{"temporal".into()}else{return Ok(vec![]);}
    },
    // Source interrogative adverbs are scoped to a locative or temporal
@@ -286,7 +320,7 @@ fn event_frame_mode(s:&Interaction,model:&control_language_structure::StructureM
  // Use this richer representation for truly multi-role utterances, or
  // questions targeting a previously structured event. Binary predicates
  // remain ordinary open-dialogue facts and queries.
- if !has("subject")||ask&&variable_count!=1||!ask&&variable_count!=0||correction&&!correction_marker{return Ok(vec![]);}
+ if (!has("subject")&&passive.is_none()||passive.is_some()&&!has("object"))||ask&&variable_count!=1||!ask&&variable_count!=0||correction&&!correction_marker{return Ok(vec![]);}
  let Some(surface)=verb["surface"].as_str()else{return Ok(vec![]);};let mut out=vec![];
  let mut lexical_rows=lex.verbs(model,surface,memory,cancel)?;lexical_rows.extend(dialogue::owner_verb_candidates(s,model,surface,memory,cancel)?);
  for lexical in lexical_rows{
@@ -299,7 +333,7 @@ fn event_frame_mode(s:&Interaction,model:&control_language_structure::StructureM
   // than the literal lexical predicate 'happen' or generic action 'do'.
   let abstract_role=if ask&&lemma=="happen"{Some("subject")}else if ask&&lemma=="do"{Some("object")}else{None};
   let narrative=abstract_role.is_some_and(|role|roles.iter().any(|r|r["role"]==role&&r["value"]["var"]=="answer"))&&roles.iter().any(|r|r["value"].is_string());
-  if !narrative&&!force_description&&(!has("object")||roles.len()<3){continue;}
+  if !narrative&&!force_description&&passive.is_none()&&(!has("object")||roles.len()<3){continue;}
   let known=s.knowledge.bases.iter().any(|f|f.atom.predicate=="event_relation"&&(narrative||f.atom.arguments.get(1).and_then(Value::as_str)==Some(lemma))&&f.valid.contains(s.time));
   let event=if ask{json!({"var":"event"})}else{json!(format!("event:{}",digest("control.source-described-event",&json!({"source":s.source,"predicateSpan":[s.source_text_origin_offset.saturating_add(verb["byteSpan"][0].as_u64().unwrap_or(0)),s.source_text_origin_offset.saturating_add(verb["byteSpan"][1].as_u64().unwrap_or(0))],"lemma":lemma}))?))};
   let mut atoms=vec![Atom{predicate:"event_relation".into(),arguments:vec![event.clone(),if narrative{json!({"var":"reportedPredicate"})}else{json!(lemma)}],negative:false}];
@@ -325,6 +359,7 @@ fn event_frame_mode(s:&Interaction,model:&control_language_structure::StructureM
   if atoms.iter().any(|a|a.validate(!ask).is_err()){continue;}
   let spans=|role:&str|roles.iter().find(|r|r["role"]==role).map(|r|r["sourceSpan"].clone()).unwrap_or(Value::Null);
   let mut meaning=json!({"act":if ask{"query"}else{"assert"},"atoms":atoms,"composition":SCHEMA,"sourceRoleParticipants":roles.iter().map(|r|&r["sourceParticipantWitness"]).collect::<Vec<_>>(),"openEventFrame":{"predicate":lemma,"roles":roles,"event":event,"grammaticalTense":tense,"retrieveAttributedEvent":narrative}});
+  if let Some(w)=&passive{meaning["openEventFrame"]["actualOriginalPassiveEventWitness"]=w.clone();}
   if lexical["ownerLexicalSource"].is_object(){meaning["sourceOwnerLexicalEvidence"]=lexical["ownerLexicalSource"].clone();}
   if correction{let Some(revision)=prior_event_revision(s,lemma,&roles)else{continue;};meaning["eventCorrection"]=revision;}
   out.push(json!({"meaning":meaning,
@@ -682,7 +717,10 @@ fn structurally_admitted(p:&Value)->bool{
  // independent witness. No arbitrary rank cutoff or task vocabulary.
  let spans=&p["sourceRoles"];
  let exact_span=|span:&Value|span.as_array().is_some_and(|v|v.len()==2&&v[0].is_u64()&&v[1].is_u64());
- let roles=if p["meaning"]["openEventFrame"]["retrieveAttributedEvent"]==true{
+ let passive=&p["meaning"]["openEventFrame"]["actualOriginalPassiveEventWitness"];
+ let roles=if passive["actualOriginalPassiveRoleConstruction"]==true{
+  exact_span(&spans["predicateSpan"])&&spans["predicateSpan"]==passive["actualOriginalPassivePredicate"]["byteSpan"]&&exact_span(&spans["objectSpan"])&&p["meaning"]["openEventFrame"]["roles"].as_array().is_some_and(|rows|!rows.is_empty()&&rows.iter().all(|r|exact_span(&r["sourceSpan"]))&&rows.iter().any(|r|r["role"]=="object")&&(passive["actualUnexpressedAgentNotInvented"]!=true||rows.iter().all(|r|r["role"]!="subject")))
+ }else if p["meaning"]["openEventFrame"]["retrieveAttributedEvent"]==true{
   exact_span(&spans["predicateSpan"])&&p["meaning"]["openEventFrame"]["roles"].as_array().is_some_and(|rows|rows.len()>=2&&rows.iter().all(|r|exact_span(&r["sourceSpan"])))
  }else{["subjectSpan","predicateSpan","objectSpan"].iter().all(|k|exact_span(&spans[*k]))};
  p["sourceTokensCovered"].as_array().is_some_and(|v|!v.is_empty())&&(p["lexicalEvidence"]["sourceAttestedVerb"]==true||p["lexicalEvidence"]["actualSourceAttestedCopularClass"]==true&&p["meaning"]["originalForeignClassEvidence"]["completeSourceCoverage"]==true&&p["lexicalEvidence"]["actualOriginalClassSemanticEvidence"]==p["meaning"]["originalForeignClassEvidence"])&&roles
@@ -701,7 +739,7 @@ fn orthographic_recovery(s:&Interaction,model:&control_language_structure::Struc
 }
 pub(super) fn recover(s:&mut Interaction,model:&control_language_structure::StructureModel,baseline:&Value,lattice:&Value,memory:u64,cancel:&AtomicBool)->Result<bool,String>{recover_with_grant(s,model,baseline,lattice,memory,None,cancel)}
 pub(super) fn recover_with_grant(s:&mut Interaction,model:&control_language_structure::StructureModel,baseline:&Value,lattice:&Value,memory:u64,grant:Option<&Value>,cancel:&AtomicBool)->Result<bool,String>{
- if !registered_utterance(&s.source)||s.meaning.is_object(){return Ok(false);}
+ if !registered_utterance(&s.source)||s.meaning.is_object()||!dialogue::original_grammar_permitted(s,&model.language){return Ok(false);}
  if !correction_requested(s){if let Some(grant)=grant{let meanings=dialogue::relative_source_meanings(s,model,baseline,lattice,grant,cancel)?;if !meanings.is_empty()&&typed_role_query::evaluate_readings(s,&meanings,&model.language,grant,cancel)?{return Ok(true);}}}
  if joint_reference::begin(s,model,baseline,lattice,memory,cancel)?{return Ok(true);}
  let mut lex=LexicalRecovery::new(memory);let mut proposals=derive(s,model,baseline,0,memory,cancel,&mut lex)?;proposals.extend(event_frame(s,model,baseline,0,memory,cancel,&mut lex)?);proposals.extend(coordinated(s,model,baseline,0,memory,cancel,&mut lex)?);
@@ -743,6 +781,7 @@ pub(super) fn recover_with_grant(s:&mut Interaction,model:&control_language_stru
    }if verified{p["sourceQuestionRoleVerified"]=json!(true);}true
   });
  }
+ remove_passive_category_inversions(&mut proposals);
  // The same complete proposition may be reached by several structural
  // alternatives; retain its strongest (earliest) source interpretation.
  if correction_requested(s){proposals.retain(|p|p["meaning"]["supersedesFact"].is_string()||p["meaning"]["eventCorrection"].is_object());}
@@ -922,6 +961,7 @@ pub(super) fn inherited_question_marker_projection(s:&Interaction,g:&Value)->Opt
  Some(projected)
 }
 pub(super) fn independent_question_arm(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<bool,String>{
+ if !dialogue::original_grammar_permitted(s,"en"){return Ok(false);}
  let memory=grant["memoryBytes"].as_u64().unwrap_or(64<<20);let model=match control_language_structure::embedded::model(memory){Ok(m)=>m,Err(e)if e.starts_with("E_RESOURCE")=>return Ok(false),Err(e)=>return Err(e)};
  let graph=control_language_structure::analyze(model,&s.text,memory,cancel)?;let lattice=control_language_structure::joint_structure::analyze_hypotheses(model,&s.text,6,8,memory/4,cancel)?;
  let mut lex=LexicalRecovery::new(memory);let mut rows=vec![];

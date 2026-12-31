@@ -230,6 +230,17 @@ final class ElysiumScreenUnderstanding {
             return sourcePacketLeaseCurrent(conversation(),pending.nativeProgress().sourcePacketLease());
         }
         synchronized boolean resumeAvailable(){return activeInvocation==null&&pendingCurrent();}
+        /** A missing transport result is not proof that the original
+         * objective became meaningless. Retain only the exact independently
+         * accepted native cursor, with the current source packet and lease. */
+        private synchronized boolean currentCheckpointForMissingResult(JSONObject request,long generation){
+            PendingDialogue pending=pendingDialogue;if(pending==null||generation!=sourceGeneration||!pendingCurrent()||
+                !pending.original().optString("requestId").equals(request.optString("requestId")))return false;
+            try{return pending.nativeProgress().matches(request)&&pending.packetDigest().equals(packetPin(currentReviewedSources()));}catch(Exception revoked){return false;}
+        }
+        synchronized ProgressPresentation resumableFailurePresentation(){
+            return resumeAvailable()?pendingPresentation():null;
+        }
         synchronized String pendingQuestion(){return pendingCurrent()?pendingDialogue.original().optString("text",""):"";}
         synchronized ProgressPresentation pendingPresentation(){
             if(!pendingCurrent())return null;var p=pendingDialogue.nativeProgress();return new ProgressPresentation(p.preview(),p.label(),p.resumable(),p.resourcePaused(),null);
@@ -1247,7 +1258,7 @@ final class ElysiumScreenUnderstanding {
             // actual partial answer/clarification when that is all Control
             // established. A waiting action is never authorized by this
             // screen lease or turned into a successful external effect.
-            if(result==null){synchronized(this){pendingDialogue=null;}return null;}
+            if(result==null){synchronized(this){if(!currentCheckpointForMissingResult(request,exactSourceGeneration))pendingDialogue=null;}return null;}
             ControlObjectiveOutcome.View outcome=ControlObjectiveOutcome.inspectOwner(result,request,ControlNativeCognition.transientSourceIdentity(request));
             JSONObject grounding=result.optJSONObject("grounding");
             if(outcome.present()&&!outcome.valid()||grounding==null||!Boolean.FALSE.equals(grounding.opt("worldEffectsExecuted"))||

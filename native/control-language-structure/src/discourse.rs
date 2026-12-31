@@ -560,3 +560,37 @@ pub fn recover_marked_subordinate_projection(model:&StructureModel,original:&str
  }
  if recovered.len()==1{Ok(recovered.pop())}else{Ok(None)}
 }
+/// Project an exact nominal focus construction onto the predicate whose
+/// relative argument it supplies. The original matrix, grammatical
+/// expletive and relative marker remain proof units; no source word or
+/// lexical argument is invented. Focus alone does not establish exclusivity,
+/// an asserted event's occurrence, or a correction of any retained fact.
+pub fn focused_relative_predication(model:&StructureModel,original:&str,graph:&Value)->Option<Value>{
+ if graph["originalSha256"]!=hash(original.as_bytes()){return None;}
+ let rows=graph["tokens"].as_array()?;let mut identities=BTreeSet::new();let mut spans=Vec::new();
+ for r in rows{let id=r["id"].as_u64()?;if id==0||!identities.insert(id){return None;}let(a,z)=r["byteSpan"][0].as_u64().zip(r["byteSpan"][1].as_u64())?;if a>=z||original.get(a as usize..z as usize)!=r["surface"].as_str(){return None;}spans.push((a as usize,z as usize));}
+ spans.sort();let mut end=0;for(a,z)in spans{if a<end||!original.get(end..a)?.chars().all(char::is_whitespace){return None;}end=z;}if !original.get(end..)?.chars().all(char::is_whitespace){return None;}
+ let roots=rows.iter().filter(|n|n["head"]==0).collect::<Vec<_>>();let [focus]=roots.as_slice()else{return None;};if !matches!(focus["partOfSpeech"].as_str(),Some("NOUN"|"PROPN"|"PRON")){return None;}
+ let f=focus["id"].as_u64()?;let kids=|i:u64|rows.iter().filter(move|r|r["head"].as_u64()==Some(i));let children=kids(f).collect::<Vec<_>>();
+ let copulas=children.iter().copied().filter(|r|r["relation"]=="cop"&&r["partOfSpeech"]=="AUX"&&r["tag"].as_str().is_some_and(|t|t.contains("VerbForm=Fin"))).collect::<Vec<_>>();
+ let [cop]=copulas.as_slice()else{return None;};let cop_id=cop["id"].as_u64()?;let aux=cop["surface"].as_str()?.to_lowercase();
+ let lemma=match model.language.as_str(){"en"=>"be","fr"=>"être","de"=>"sein",_=>return None};
+ if aux!=lemma&&!model.semantic.as_ref()?.lemmas(&aux).iter().any(|v|v==lemma){return None;}
+ let expletives=children.iter().copied().filter(|r|r["partOfSpeech"]=="PRON"&&(r["relation"]=="expl:subj"||model.language=="en"&&r["relation"]=="nsubj"&&r["surface"].as_str().is_some_and(|v|v.eq_ignore_ascii_case("it"))&&r["tag"].as_str().is_some_and(|v|v.contains("PronType=Prs")))).collect::<Vec<_>>();
+ let [expletive]=expletives.as_slice()else{return None;};let ex=expletive["id"].as_u64()?;
+ let relatives=children.iter().copied().filter(|r|r["relation"]=="acl:relcl"&&r["partOfSpeech"]=="VERB").collect::<Vec<_>>();
+ let [predicate]=relatives.as_slice()else{return None;};let p=predicate["id"].as_u64()?;
+ let markers=kids(p).filter(|r|r["partOfSpeech"]=="PRON"&&r["tag"].as_str().is_some_and(|v|v.contains("PronType=Rel"))&&matches!(r["relation"].as_str(),Some("nsubj"|"obj"|"iobj"))).collect::<Vec<_>>();
+ let [marker]=markers.as_slice()else{return None;};let m=marker["id"].as_u64()?;let role=marker["relation"].as_str()?;
+ if kids(p).any(|n|n["id"]!=json!(m)&&n["relation"]==role){return None;}
+ let removed=BTreeSet::from([cop_id,ex,m]);if removed.iter().any(|id|kids(*id).next().is_some()){return None;}
+ if children.iter().any(|n|!matches!(n["relation"].as_str(),Some("cop"|"expl:subj"|"nsubj"|"acl:relcl"|"det"|"amod"|"compound"|"flat"|"nummod"|"nmod:poss"|"punct"))){return None;}
+ let mut projected=graph.clone();let mut tokens=Vec::new();
+ for r in rows{let id=r["id"].as_u64()?;if removed.contains(&id){continue;}let mut n=r.clone();if id==p{n["head"]=json!(0);n["relation"]=json!("root");}else if id==f{n["head"]=json!(p);n["relation"]=json!(role);}else if n["head"]==json!(f)&&n["relation"]=="punct"{n["head"]=json!(p);}tokens.push(n);}
+ let kept=tokens.iter().filter_map(|n|n["id"].as_u64()).collect::<BTreeSet<_>>();
+ if !removed.is_disjoint(&kept)||removed.union(&kept).copied().collect::<BTreeSet<_>>()!=identities||tokens.iter().any(|n|n["head"]!=0&&!n["head"].as_u64().is_some_and(|i|kept.contains(&i))){return None;}
+ projected["root"]=json!(p);projected["tokens"]=json!(tokens);
+ if let Some(fields)=projected.as_object_mut(){if let Some(frames)=fields.remove("frames"){fields.insert("actualUnprojectedOriginalFrameInventory".into(),frames);}}
+ projected["actualOriginalFocusedRelativePredicateProjection"]=json!({"actualOriginalGraphSha256":hash(graph.to_string().as_bytes()),"actualOriginalFocusedNominal":focus,"actualOriginalRelativePredicate":predicate,"actualOriginalRelativeArgumentMarker":marker,"actualOriginalFiniteMatrixCopula":cop,"actualOriginalMatrixExpletive":expletive,"actualFocusedOriginalArgumentRole":role,"actualOriginalGrammaticalFocusTokenIds":removed,"actualAllOriginalTokenIds":identities,"actualOriginalSourceSha256":hash(original.as_bytes()),"actualNoSourceTokenInvented":true,"actualOriginalFocusDoesNotProveExclusiveActorOrEvent":true,"actualOriginalFocusInterpretationNotExternallyQualified":true});
+ Some(projected)
+}

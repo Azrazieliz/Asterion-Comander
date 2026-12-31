@@ -208,7 +208,7 @@ fn finish_child_acquisition(mut c:Interaction,span:&Span,grant:&Value,cancel:&At
  // the exact exhausted parser boundary rather than repeating it.
  let recovered=(||->Result<(),String>{
   if !acquired&&c.meaning.is_null(){acquired=interpret(&mut c,&local,cancel)?;}
-  if !acquired&&c.meaning.is_null(){let model=match control_language_structure::embedded::model(memory){Ok(m)=>m,Err(e)=>return Err(e)};let graph=control_language_structure::analyze(model,&c.text,memory,cancel)?;let lattice=control_language_structure::joint_structure::analyze_hypotheses(model,&c.text,6,8,memory/4,cancel)?;let _=open_dialogue::recover_with_grant(&mut c,model,&graph,&lattice,memory,Some(&local),cancel)?;}
+  if !acquired&&c.meaning.is_null()&&super::original_grammar_permitted(&c,"en"){let model=match control_language_structure::embedded::model(memory){Ok(m)=>m,Err(e)=>return Err(e)};let graph=control_language_structure::analyze(model,&c.text,memory,cancel)?;let lattice=control_language_structure::joint_structure::analyze_hypotheses(model,&c.text,6,8,memory/4,cancel)?;let _=open_dialogue::recover_with_grant(&mut c,model,&graph,&lattice,memory,Some(&local),cancel)?;}
   if c.meaning.is_null()&&!cross_context_correction::admitted_continuation_pending(&c){let _=turn_synthesis::conceptual(&mut c,&local,cancel)?;}
   if c.meaning.is_null()&&!cross_context_correction::admitted_continuation_pending(&c){let _=social_act::recover(&mut c,&local,cancel)?;}
   Ok(())

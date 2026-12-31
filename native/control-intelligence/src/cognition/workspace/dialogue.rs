@@ -1571,6 +1571,7 @@ pub(super) fn clear_role_transfer_cursors(s:&mut Interaction){role_equivalence_l
 
 mod foreign_roles;
 pub(super) fn foreign_reference_choose(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<bool,String>{foreign_roles::choose_reference(s,grant,cancel)}
+pub(super) fn original_grammar_permitted(s:&Interaction,language:&str)->bool{automatic_language::original_grammar_permitted(s,language)}
 pub(super) fn foreign_first(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<bool,String>{foreign_roles::begin(s,grant,cancel)}
 pub(super) fn foreign_reply(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<Option<String>,String>{foreign_roles::reply(s,grant,cancel)}
 pub(super) fn role_equivalence_reply(s:&Interaction)->Option<String>{role_equivalence_learning::reply(s)}

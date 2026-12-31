@@ -39,6 +39,39 @@ fn predicate(w:&[String],fields:&[String],bank:&mut Bank,c:&AtomicBool,b:&mut Bu
  }
  if candidates.len()!=1{return Ok(None);}let ((field,truth),proof)=candidates.into_iter().next().unwrap();b.memory(&proof)?;Ok(Some((field,truth,proof)))
 }
+/// Productive Boolean domain restrictions use the same relation algebra
+/// as quantified relationships. Each source conjunct/disjunct is bound to
+/// a separately attained schema field. Mixed unparenthesized connectives
+/// remain alternatives, not an arbitrary assumed precedence.
+fn predicate_formula(w:&[String],fields:&[String],bank:&mut Bank,c:&AtomicBool,b:&mut Budget)->Result<Option<(Vec<Vec<(String,bool)>>,Value)>,String>{
+ let and=w.iter().any(|t|t=="and");let or=w.iter().any(|t|t=="or");
+ if and&&or{return Ok(None);}
+ let sep=if and{"and"}else if or{"or"}else{""};
+ let clauses=if sep.is_empty(){vec![w]}else{w.split(|t|t==sep).collect::<Vec<_>>()};
+ let mut parts=Vec::new();let mut proofs=Vec::new();let mut all_bound=true;
+ for clause in clauses{
+  if clause.is_empty(){return Ok(None);}
+  let Some((field,truth,proof))=predicate(clause,fields,bank,c,b)?else{return Ok(None);};
+  let bound=proof["actualSourcePredicate"].as_str().unwrap_or("");
+  let covered=clause.iter().all(|t|t==bound||matches!(t.as_str(),"the"|"a"|"an"|"all"|"both"|"either"|"not"|"never"|"non"));
+  all_bound&=covered;
+  if (and||or)&&!covered{return Ok(None);}
+  parts.push((field,truth));proofs.push(proof);
+ }
+ if or&&w.first().is_some_and(|v|matches!(v.as_str(),"not"|"never"|"non")){return Ok(None);}
+ let formula=if or{parts.into_iter().map(|p|vec![p]).collect::<Vec<_>>()}else{vec![parts]};
+ let mut formula=formula;for part in &mut formula{part.sort();part.dedup();}formula.sort();formula.dedup();
+ Ok(Some((formula,json!({"actualOriginalBooleanPredicateClauses":proofs,"actualOriginalBooleanComposition":if and{"conjunction"}else if or{"disjunction"}else{"single-condition"},"actualCanonicalNativeDisjunctivePredicate":true,"actualAllOriginalDomainModifierTokensBound":all_bound}))))
+}
+/// A Boolean domain is an identity-level relation defined by its exact
+/// source-bound field predicates. Reuse the canonical relation whether it
+/// constrains the selected population or the target of a quantified edge.
+fn formula_relation(role:&str,kind:&str,formula:&[Vec<(String,bool)>],relations:&BTreeMap<String,Value>,declared:&mut BTreeMap<String,Value>,rules:&mut Vec<Value>,source:usize)->String{
+ let field_relation=|field:&str,truth:bool|pred_name(&format!("{role}:{field}"),truth);
+ if let [single]=formula{if let [(field,truth)]=single.as_slice(){return field_relation(field,*truth);}}
+ let d=format!("source_domain_formula_{}",&hash(&json!([role,formula]).to_string())[..16]);
+ if !relations.contains_key(&d)&&!declared.contains_key(&d){declared.insert(d.clone(),port(kind,1,false));for part in formula{rules.push(rule(atom(&d,&["x"]),part.iter().map(|(field,truth)|atom(&field_relation(field,*truth),&["x"])).collect(),vec![],source));}}d
+}
 #[derive(Clone,Copy,PartialEq,Eq)]enum RelationQuantifier{All,Some,None,NotAll}
 impl RelationQuantifier{fn name(self)->&'static str{match self{Self::All=>"all",Self::Some=>"some",Self::None=>"none",Self::NotAll=>"not-all"}}}
 /// Compile the same four quantified relation meanings through a single
@@ -65,6 +98,32 @@ fn relation_quantifier(words:&[String])->Option<(RelationQuantifier,Value)>{
 fn reference_for<'a>(w:&[String],ports:&'a[ReferencePort])->Option<&'a ReferencePort>{
  let exact=ports.iter().filter(|p|contains_role(w,&p.field)).collect::<Vec<_>>();if exact.len()==1{return Some(exact[0]);}if !exact.is_empty(){return None;}
  let candidate=ports.iter().filter(|p|p.source_terms.iter().any(|t|contains_role(w,t))).collect::<Vec<_>>();if candidate.len()==1{return Some(candidate[0]);}if !candidate.is_empty(){return None;}let target=ports.iter().filter(|p|contains_role(w,&p.target)||contains_role(w,&p.target_element)).collect::<Vec<_>>();if target.len()==1{Some(target[0])}else{None}
+}
+#[derive(Clone,Copy)]enum AggregateOperator{Count,Sum}
+impl AggregateOperator{fn name(self)->&'static str{match self{Self::Count=>"count",Self::Sum=>"sum"}}}
+fn aggregate_operator(w:&[String])->Option<AggregateOperator>{
+ let body=w.iter().skip(while_copula(w)?+1).collect::<Vec<_>>();
+ let mut words=body.iter().map(|s|s.as_str()).filter(|w|*w!="the");
+ match (words.next()?,words.next()){
+  ("sum",Some("of"))|("total",Some("of"))=>Some(AggregateOperator::Sum),
+  ("number",Some("of"))|("count",Some("of"))=>Some(AggregateOperator::Count),
+  _=>None
+ }
+}
+fn while_copula(w:&[String])->Option<usize>{w.iter().position(|v|matches!(v.as_str(),"is"|"are"))}
+fn unique_values(values:Value,tag:&str)->Value{
+ let item=format!("unique_item_{tag}");let acc=format!("unique_acc_{tag}");
+ json!({"op":"fold","value":values,"initial":cn(json!([])),"itemName":item,"indexName":format!("unique_index_{tag}"),"accumulatorName":acc,
+ "body":{"op":"if","condition":cmp("in",v(&item),v(&acc)),"then":v(&acc),"else":{"op":"concat","args":[v(&acc),{"op":"array","items":[v(&item)]}]}}})
+}
+fn membership_negation(w:&[String],named:&str)->Option<bool>{
+ let i=w.iter().position(|x|x==named)?;
+ if i==0{return None;}
+ let bound=&w[i.saturating_sub(4)..i];
+ // A selected original output relation can be reused as a predicate only
+ // when the owner's clause actually connects membership to that relation.
+ if !bound.iter().any(|t|matches!(t.as_str(),"member"|"members"|"belong"|"belongs"|"in"|"contained")){return None;}
+ Some(bound.windows(2).any(|p|p[0]=="not"&&matches!(p[1].as_str(),"member"|"members"|"in"|"belong"|"belongs"|"contained")))
 }
 fn file(path:&str,source:String)->Value{json!({"path":path,"sha256":hash(&source),"source":source})}
 fn json_file_cli(objective:&str)->Option<(String,String,Value)>{let toks=objective.split_whitespace().map(|x|x.trim_matches(|c|matches!(c,'`'|'"'|'\''|'.'|','|';'|':'))).collect::<Vec<_>>();for t in toks.windows(4){if t[0]!="python"&&t[0]!="python3"{continue;}if !t[1].ends_with(".py")||!t[2].ends_with(".json")||!t[3].ends_with(".json"){continue;}if t[1].contains('/')||t[1].contains('\\')||t[1].contains("..")||!t[1].chars().all(|c|c.is_ascii_alphanumeric()||matches!(c,'_'|'-'|'.')){continue;}let source=r#"import argparse, json, os, sys, tempfile
@@ -136,23 +195,113 @@ pub(super) fn acquire(q:&Value,host:&HostPlan,objective:&str,root:&str,model:&Mo
   }
   for field in &domain.booleans{for truth in [false,true]{let n=domain_predicate(domain,field,truth);if relations.insert(n.clone(),port(&domain.kind,1,true)).is_some(){return Ok(None);}adapters.insert(n,map(filter(rows(domain),"source_row",cmp("eq",g(v("source_row"),field),cn(json!(truth)))),"source_row",rec([("entity".into(),g(v("source_row"),&domain.id))])));}}
  }
- let mut rules=vec![];let mut domain_by_output=BTreeMap::<String,String>::new();let mut output_identity_shapes=BTreeMap::<String,Value>::new();let mut derivations=vec![];let mut bank=Bank::new(b.memory_limit()/4);let mut consumed=BTreeSet::new();
+ let mut rules=vec![];let mut domain_by_output=BTreeMap::<String,String>::new();let mut entity_by_output=BTreeMap::<String,String>::new();let mut output_identity_shapes=BTreeMap::<String,Value>::new();let mut derivations=vec![];let mut bank=Bank::new(b.memory_limit()/4);let mut consumed=BTreeSet::new();
  // Named clauses are collected from source, then resolved as a dependency
  // graph. An earlier declaration need not appear before its consumer.
- let mut pending=Vec::<(String,usize,usize,String)>::new();for &(a,z) in &clauses{let text=host.core[a..z].trim().to_lowercase();for (i,name) in output_names.iter().enumerate(){if text.starts_with(&format!("{name} ")){let rest=&text[name.len()..];if rest.contains(" are ")||rest.starts_with(" is "){pending.push((format!("derived_{i}"),a,z,text.clone()));break;}}}}
- if pending.len()!=output_names.len(){return Ok(None);}while !pending.is_empty(){let mut next=vec![];let mut progress=false;for (name,a,z,text) in pending{let w=words(&text);let Some(copula)=w.iter().position(|v|matches!(v.as_str(),"is"|"are"))else{next.push((name,a,z,text));continue;};let stop=w.iter().skip(copula+1).position(|v|matches!(v.as_str(),"whose"|"that")).map(|i|copula+1+i).unwrap_or(w.len());let domain_words=&w[copula+1..stop];let selected=domains.values().filter(|e|contains_role(domain_words,&e.role)||contains_role(domain_words,&e.element)).collect::<Vec<_>>();let entity=match selected.as_slice(){[one]=>*one,[] if domains.len()==1=>domains.values().next().unwrap(),_=>{next.push((name,a,z,text));continue;}};let ports=&ports_by_domain[&entity.role];let kind=entity.kind.as_str();let near_identity=domain_words.iter().position(|v|singular(v)==singular(&entity.role)||singular(v)==singular(&entity.element)).filter(|i|*i>0).map(|i|&domain_words[i.saturating_sub(2)..i]);let Some((field,truth,grounding))=predicate(near_identity.unwrap_or(domain_words),&entity.booleans,&mut bank,c,b)?else{next.push((name,a,z,text));continue;};let domain=domain_predicate(entity,&field,truth);let mut additions=vec![];let mut new_relations=BTreeMap::new();let referenced=reference_for(&w,ports);
- if let Some(i)=w.iter().position(|v|v=="whose") {let rest=&w[i+1..];let Some(source)=reference_for(rest,ports)else{next.push((name,a,z,text));continue;};let Some((quantifier,quantifier_proof))=relation_quantifier(rest)else{next.push((name,a,z,text));continue;};let target=&domains[&source.target];let Some((other,other_truth,other_grounding))=predicate(rest.iter().position(|v|matches!(v.as_str(),"is"|"are")).map(|i|&rest[i+1..]).unwrap_or(rest),&target.booleans,&mut bank,c,b)?else{next.push((name,a,z,text));continue;};
-    let witness=format!("{name}_quantified_witness");new_relations.insert(witness.clone(),port(kind,1,false));let other=domain_predicate(target,&other,other_truth);let edge=atom(&source.relation,&["x","y"]);let target=atom(&other,&["y"]);let counterexample=matches!(quantifier,RelationQuantifier::All|RelationQuantifier::NotAll);let requires_witness=matches!(quantifier,RelationQuantifier::Some|RelationQuantifier::NotAll);
-    additions.push(rule(atom(&witness,&["x"]),if counterexample{vec![edge.clone()]}else{vec![edge,target.clone()]},if counterexample{vec![target]}else{vec![]},a));let domain_atom=atom(&domain,&["x"]);let witness_atom=atom(&witness,&["x"]);additions.push(rule(atom(&name,&["x"]),if requires_witness{vec![domain_atom,witness_atom.clone()]}else{vec![domain_atom]},if requires_witness{vec![]}else{vec![witness_atom]},a));
+ let mut pending=Vec::<(String,usize,usize,String)>::new();
+ let mut aggregate_pending=BTreeMap::<String,(usize,usize,String,AggregateOperator)>::new();
+ let mut declared=BTreeSet::new();
+ for &(a,z) in &clauses{
+  let text=host.core[a..z].trim().to_lowercase();
+  for (i,name) in output_names.iter().enumerate(){
+   if !text.starts_with(&format!("{name} ")){continue;}
+   let rest=&text[name.len()..];
+   if !rest.contains(" are ")&&!rest.starts_with(" is "){continue;}
+   let derived=format!("derived_{i}");if !declared.insert(derived.clone()){return Ok(None);}
+   if let Some(op)=aggregate_operator(&words(&text)){aggregate_pending.insert(derived,(a,z,text.clone(),op));}
+   else{pending.push((derived,a,z,text.clone()));}
+   break;
+  }
+ }
+ if declared.len()!=output_names.len()||pending.is_empty(){return Ok(None);}
+ while !pending.is_empty(){let mut next=vec![];let mut progress=false;for (name,a,z,text) in pending{let w=words(&text);let Some(copula)=w.iter().position(|v|matches!(v.as_str(),"is"|"are"))else{next.push((name,a,z,text));continue;};let stop=w.iter().skip(copula+1).position(|v|matches!(v.as_str(),"whose"|"that")).map(|i|copula+1+i).unwrap_or(w.len());let domain_words=&w[copula+1..stop];let selected=domains.values().filter(|e|contains_role(domain_words,&e.role)||contains_role(domain_words,&e.element)).collect::<Vec<_>>();let entity=match selected.as_slice(){[one]=>*one,[] if domains.len()==1=>domains.values().next().unwrap(),_=>{next.push((name,a,z,text));continue;}};let ports=&ports_by_domain[&entity.role];let kind=entity.kind.as_str();let near_identity=domain_words.iter().position(|v|singular(v)==singular(&entity.role)||singular(v)==singular(&entity.element)).filter(|i|*i>0).map(|i|&domain_words[..i]);let Some((formula,grounding))=predicate_formula(near_identity.unwrap_or(domain_words),&entity.booleans,&mut bank,c,b)?else{next.push((name,a,z,text));continue;};let mut additions=vec![];let mut new_relations=BTreeMap::new();
+ let domain=formula_relation(&entity.role,kind,&formula,&relations,&mut new_relations,&mut additions,a);let referenced=reference_for(&w,ports);
+ if let Some(i)=w.iter().position(|v|v=="whose") {let rest=&w[i+1..];let Some(source)=reference_for(rest,ports)else{next.push((name,a,z,text));continue;};let Some((quantifier,quantifier_proof))=relation_quantifier(rest)else{next.push((name,a,z,text));continue;};let target_entity=&domains[&source.target];
+    let named=output_names.iter().enumerate().filter(|(_,out)|rest.iter().any(|token|token==*out)).collect::<Vec<_>>();
+    let (other,condition_negated,other_grounding)=match named.as_slice(){
+     [(i,out)]=>{
+       let derived=format!("derived_{i}");let Some(domain)=entity_by_output.get(&derived)else{next.push((name,a,z,text));continue;};
+       if domain!=&source.target{next.push((name,a,z,text));continue;}
+       let Some(negative)=membership_negation(rest,out)else{next.push((name,a,z,text));continue;};
+       (derived,negative,json!({"actualOriginalNamedPredicateOutput":out,"actualOriginalDerivedPredicateDomain":domain,"actualMembershipNegation":negative,"actualSourceOriginalMembershipClause":text}))
+     }
+     []=>{
+       let Some((target_formula,grounding))=predicate_formula(rest.iter().position(|v|matches!(v.as_str(),"is"|"are")).map(|i|&rest[i+1..]).unwrap_or(rest),&target_entity.booleans,&mut bank,c,b)?else{next.push((name,a,z,text));continue;};
+       (formula_relation(&target_entity.role,&target_entity.kind,&target_formula,&relations,&mut new_relations,&mut additions,a),false,grounding)
+     }
+     _=>{next.push((name,a,z,text));continue;}
+    };
+    let witness=format!("{name}_quantified_witness");new_relations.insert(witness.clone(),port(kind,1,false));let edge=atom(&source.relation,&["x","y"]);let target=atom(&other,&["y"]);let counterexample=matches!(quantifier,RelationQuantifier::All|RelationQuantifier::NotAll);let requires_witness=matches!(quantifier,RelationQuantifier::Some|RelationQuantifier::NotAll);
+    let negative_witness=condition_negated^counterexample;
+    additions.push(rule(atom(&witness,&["x"]),if negative_witness{vec![edge.clone()]}else{vec![edge,target.clone()]},if negative_witness{vec![target]}else{vec![]},a));let domain_atom=atom(&domain,&["x"]);let witness_atom=atom(&witness,&["x"]);additions.push(rule(atom(&name,&["x"]),if requires_witness{vec![domain_atom,witness_atom.clone()]}else{vec![domain_atom]},if requires_witness{vec![]}else{vec![witness_atom]},a));
     derivations.push(json!({"actualQuantifier":quantifier.name(),"actualOriginalQuantifierProof":quantifier_proof,"actualSourcePredicateGrounding":other_grounding,"actualOriginalReferenceField":source.field,"actualOriginalReferenceDeclaration":source.proof,"actualNativeQuantifiedWitnessRelation":witness,"actualCounterexampleRatherThanSatisfyingWitness":counterexample,"actualEmptyReferenceSemantics":if requires_witness{"false"}else{"true"}}));
  }else if w.windows(2).any(|p|p[0]=="every"&&p[1]=="other"){let alternatives=domain_by_output.iter().filter(|(_,d)|*d==&domain).map(|(n,_)|n.clone()).collect::<Vec<_>>();if alternatives.len()!=1{next.push((name,a,z,text));continue;}additions.push(rule(atom(&name,&["x"]),vec![atom(&domain,&["x"])],vec![atom(&alternatives[0],&["x"])],a));
  }else if referenced.is_some()&&w.iter().any(|v|v=="cycle"||v=="cycles")&&w.iter().any(|v|v=="belongs"||v=="member"){let source=referenced.unwrap();if source.target!=entity.role{next.push((name,a,z,text));continue;}let restricted=format!("{name}_eligible_edges");let reach=format!("{name}_reachability");new_relations.insert(restricted.clone(),port(kind,2,false));new_relations.insert(reach.clone(),port(kind,2,false));additions.push(rule(atom(&restricted,&["x","y"]),vec![atom(&source.relation,&["x","y"]),atom(&domain,&["x"]),atom(&domain,&["y"])],vec![],a));additions.push(rule(atom(&reach,&["x","y"]),vec![atom(&restricted,&["x","y"])],vec![],a));additions.push(rule(atom(&reach,&["x","z"]),vec![atom(&reach,&["x","y"]),atom(&restricted,&["y","z"])],vec![],a));additions.push(rule(atom(&name,&["x"]),vec![atom(&reach,&["x","x"])],vec![],a));
+ }else if grounding["actualAllOriginalDomainModifierTokensBound"]==true&&stop==w.len()&&referenced.is_none()&&w.iter().filter(|v|singular(v)==singular(&entity.role)||singular(v)==singular(&entity.element)).count()==1{
+  // Restrict this direct projection to the explicitly bound nominal
+  // description: an unsupported post-nominal clause must remain unresolved.
+  let Some(noun)=w.iter().rposition(|v|singular(v)==singular(&entity.role)||singular(v)==singular(&entity.element))else{next.push((name,a,z,text));continue;};
+  if noun+1!=w.len(){next.push((name,a,z,text));continue;}
+  additions.push(rule(atom(&name,&["x"]),vec![atom(&domain,&["x"])],vec![],a));
  }else{next.push((name,a,z,text));continue;}
- new_relations.insert(name.clone(),port(kind,1,false));relations.extend(new_relations);rules.extend(additions);domain_by_output.insert(name.clone(),domain);output_identity_shapes.insert(name.clone(),entity.id_shape.clone());derivations.push(json!({"actualOriginalOutputRelation":name,"actualSourceClauseSpan":host.span((a,z)),"actualSourceClause":text,"actualPredicateGrounding":grounding}));consumed.insert((a,z));progress=true;}
+ new_relations.insert(name.clone(),port(kind,1,false));relations.extend(new_relations);rules.extend(additions);domain_by_output.insert(name.clone(),domain);entity_by_output.insert(name.clone(),entity.role.clone());output_identity_shapes.insert(name.clone(),entity.id_shape.clone());derivations.push(json!({"actualOriginalOutputRelation":name,"actualSourceClauseSpan":host.span((a,z)),"actualSourceClause":text,"actualPredicateGrounding":grounding}));consumed.insert((a,z));progress=true;}
  if !progress{return Ok(None);}pending=next;}
  derivations.push(json!({"actualOriginalDistinctReferenceRelations":ports_by_domain.iter().flat_map(|(domain,ports)|ports.iter().map(move |p|json!({"sourceEntityCollection":domain,"targetEntityCollection":p.target,"field":p.field,"relation":p.relation,"originalDeclaration":p.proof}))).collect::<Vec<_>>(),"actualOriginalRelationshipIdentityNotCollapsedByValueType":true}));
- let returns=(0..output_names.len()).map(|i|format!("derived_{i}")).collect::<Vec<_>>();let semantics=json!({"relations":relations,"rules":rules,"strata":{},"returns":returns});let output=rec(output_names.iter().enumerate().map(|(i,name)|(name.clone(),map(g(v("original_source_relation_results"),&returns[i]),"result_row",g(v("result_row"),"entity")))));
- let constructed=super::super::relational_fixed_point_invention::compile_source_bound_rules(&semantics,&adapters,&output,b,c)?;let p=&constructed["program"];let input_shape=json!({"kind":"record","fields":model.public,"additional":false});let output_shape=json!({"kind":"record","fields":output_names.iter().enumerate().map(|(i,n)|(n.clone(),json!({"kind":"array","items":output_identity_shapes[&returns[i]]}))).collect::<BTreeMap<_,_>>(),"additional":false});
+ // The relation solver returns named identity sets. A second native
+ // typed computation may consume those sets and actual source values.
+ // It is compiled into the same original program, not a host template.
+ let returns=(0..output_names.len()).map(|i|format!("derived_{i}")).filter(|n|entity_by_output.contains_key(n)).collect::<Vec<_>>();
+ let semantics=json!({"relations":relations,"rules":rules,"strata":{},"returns":returns});
+ let relation_ids=|name:&str|map(g(v("original_source_relation_results"),name),"result_row",g(v("result_row"),"entity"));
+ let mut projections=BTreeMap::<String,Value>::new();let mut shapes=BTreeMap::<String,Value>::new();let mut public_derivations=Vec::new();
+ for(i,label)in output_names.iter().enumerate(){
+  let derived=format!("derived_{i}");
+  if let Some(shape)=output_identity_shapes.get(&derived){
+   projections.insert(label.clone(),relation_ids(&derived));shapes.insert(label.clone(),json!({"kind":"array","items":shape}));
+   public_derivations.push(json!({"name":label,"actualNativeDerivedRelation":derived,"actualRelationalRulesFromOriginalObjective":true}));continue;
+  }
+  let Some((a,z,text,operator))=aggregate_pending.get(&derived)else{return Ok(None);};let w=words(text);let start=while_copula(&w).unwrap_or(0)+1;let body=&w[start..];
+  let referenced=output_names.iter().enumerate().filter(|(ix,n)|*ix!=i&&body.iter().any(|t|t==*n)).collect::<Vec<_>>();
+  let (mut current,mut ids,start_evidence)=match referenced.as_slice(){
+   [(ix,original)]=>{let set=format!("derived_{ix}");let Some(domain)=entity_by_output.get(&set)else{return Ok(None);};(domain.clone(),relation_ids(&set),json!({"actualStartingNamedRelation":original,"actualNativeRelation":set}))}
+   []=>{let candidates=domains.values().filter(|d|contains_role(body,&d.role)||contains_role(body,&d.element)).collect::<Vec<_>>();let [d]=candidates.as_slice()else{return Ok(None);};(d.role.clone(),source_ids(d),json!({"actualStartingOriginalCollection":d.role}))}
+   _=>return Ok(None)
+  };
+  let distinct=body.iter().any(|w|matches!(w.as_str(),"distinct"|"unique"));
+  let mut chain=Vec::new();
+  if let Some(at)=body.iter().position(|v|v=="through"){
+   // An exact directed chain follows each actual typed original
+   // reference declaration. Distinct terminal identity is a semantic
+   // requirement, not an accidental property of row order or value type.
+   if !distinct{return Ok(None);}
+   let path=body[at+1..].iter().filter(|x|!matches!(x.as_str(),"and"|"then"|"through")).collect::<Vec<_>>();
+   if path.is_empty(){return Ok(None);}
+   for (depth,role) in path.into_iter().enumerate(){
+    let Some(domain)=domains.get(&current)else{return Ok(None);};let candidates=ports_by_domain[&current].iter().filter(|p|singular(&p.field)==singular(role)).collect::<Vec<_>>();
+    let [port]=candidates.as_slice()else{return Ok(None);};
+    let item=format!("aggregate_source_{i}_{depth}");let member=format!("aggregate_member_{i}_{depth}");let acc=format!("aggregate_edges_{i}_{depth}");
+    let selected=filter(rows(domain),&item,cmp("in",g(v(&item),&domain.id),ids));
+    let edges=json!({"op":"fold","value":selected,"initial":cn(json!([])),"itemName":member,"indexName":format!("aggregate_edge_index_{i}_{depth}"),"accumulatorName":acc,"body":{"op":"concat","args":[v(&acc),g(v(&member),&port.field)]}});
+    ids=unique_values(edges,&format!("{i}_{depth}"));chain.push(json!({"actualSourceDomain":current,"actualOriginalReferenceField":port.field,"actualTargetDomain":port.target,"actualOriginalReferenceDeclaration":port.proof}));current=port.target.clone();
+   }
+  }
+  let (projection,shape,value_evidence)=match operator{
+   AggregateOperator::Count=>(len(ids),json!({"kind":"integer"}),json!({"actualOperation":"native-identity-set-cardinality"})),
+   AggregateOperator::Sum=>{
+    let Some(domain)=domains.get(&current)else{return Ok(None);};
+    let fields=domain.fields.as_object().unwrap().iter().filter(|(name,shape)|matches!(shape["kind"].as_str(),Some("integer"|"number"|"real"))&&contains_role(body,name)).collect::<Vec<_>>();
+    let [(field,shape)]=fields.as_slice()else{return Ok(None);};let integer=shape["kind"]=="integer";
+    let item=format!("aggregate_value_record_{i}");let sum=format!("aggregate_sum_{i}");let selected=filter(rows(domain),&item,cmp("in",g(v(&item),&domain.id),ids));
+    let value=json!({"op":"fold","value":selected,"initial":cn(if integer{json!(0)}else{json!(0.0)}),"itemName":item,"indexName":format!("aggregate_value_index_{i}"),"accumulatorName":sum,"body":{"op":if integer{"integer"}else{"arithmetic"},"operator":"add","args":[v(&sum),g(v(&item),field)]}});
+    (value,json!({"kind":if integer{"integer"}else{"number"}}),json!({"actualOperation":"native-additive-reduction","actualOriginalNumericValueField":field,"actualOriginalNumericFieldShape":shape}))
+   }
+  };
+  let evidence=json!({"actualOriginalAggregateOperator":operator.name(),"actualOriginalClauseSpan":host.span((*a,*z)),"actualOriginalClause":text,"actualOriginalStartingIdentitySource":start_evidence,"actualOriginalDirectedReferenceComposition":chain,"actualDistinctTerminalIdentityPreserved":distinct,"actualFinalEntityDomain":current,"actualOriginalAggregateValueBinding":value_evidence,"actualNativeComputedExpression":projection,"actualNoExpectedOutputValueSupplied":true});
+  public_derivations.push(json!({"name":label,"actualNativeDerivedAggregate":evidence}));derivations.push(evidence);projections.insert(label.clone(),projection);shapes.insert(label.clone(),shape);consumed.insert((*a,*z));
+ }
+ let output=rec(projections);
+ let constructed=super::super::relational_fixed_point_invention::compile_source_bound_rules(&semantics,&adapters,&output,b,c)?;
+ let p=&constructed["program"];let input_shape=json!({"kind":"record","fields":model.public,"additional":false});let output_shape=json!({"kind":"record","fields":shapes,"additional":false});
  let local_file_cli=json_file_cli(objective);let sort_requested=words(objective).iter().any(|w|w=="sorted");let explicit_target=q["targetLanguage"].as_str().and_then(super::super::source_backends::canonical);if q["targetLanguage"].is_string()&&explicit_target.is_none(){return Ok(None);}
  let (mut files,target,backend_complete)=if local_file_cli.is_some(){if explicit_target.is_some_and(|s|s!="python"){return Ok(None);}let files=super::super::repository_system_invention::package_ordinary_python_project("from source_program import solve\n",&input_shape,&output_shape,objective)?;(files,json!({"selectedLanguage":"python","actualOriginalFileCommandTarget":true}),true)}else{
    super::super::repository_system_invention::package_invented_algorithm(p,&input_shape,&output_shape,objective,&[])?
@@ -165,16 +314,23 @@ pub(super) fn acquire(q:&Value,host:&HostPlan,objective:&str,root:&str,model:&Mo
  let mut ordering_supported=!sort_requested;let mut cli_evidence=Value::Null;
  if target["selectedLanguage"]=="python"{
    let emitted=super::super::source_backends::emit(&json!({"program":p,"language":"python"}))?;if emitted["pythonInputAbi"]!="exact complete native input value"{return Ok(None);}let mut source=nonempty(&emitted["generatedFiles"][0],"source")?.to_owned();
-   if sort_requested{if !source.contains("def solve(argument):"){return Ok(None);}source=source.replacen("def solve(argument):","def _relation_result(argument):",1);source.push_str("\n\ndef solve(argument):\n    result=_relation_result(argument)\n    return {name: sorted(values) for name, values in result.items()}\n");ordering_supported=true;}
+   if sort_requested{if !source.contains("def solve(argument):"){return Ok(None);}source=source.replacen("def solve(argument):","def _relation_result(argument):",1);source.push_str("\n\ndef solve(argument):\n    result=_relation_result(argument)\n    return {name: sorted(values) if isinstance(values, list) else values for name, values in result.items()}\n");ordering_supported=true;}
    for (path,text) in [("source_program.py",source),("engine.py","from source_program import solve\n".to_owned())]{let replacement=file(path,text);if let Some(row)=files.iter_mut().find(|r|r["path"]==path){*row=replacement}else{files.push(replacement);}}
    if let Some((path,source,evidence))=local_file_cli{if files.iter().any(|r|r["path"]==path){return Ok(None);}files.push(file(&path,source));cli_evidence=evidence; if let Some(row)=files.iter_mut().find(|r|r["path"]=="README.md"){if let Some(usage)=cli_evidence["actualOriginalCommandTokens"].as_array(){let command=usage.iter().filter_map(Value::as_str).collect::<Vec<_>>().join(" ");let readme=format!("{}\n\nRequested file invocation: `{}`\nThe output path is replaced only after successful validation and computation.\n",row["source"].as_str().unwrap_or(""),command);*row=file("README.md",readme);}}}
  }
- let graph=output_names.iter().enumerate().map(|(i,name)|json!({"name":name,"actualNativeDerivedRelation":returns[i],"actualRelationalRulesFromOriginalObjective":true})).collect::<Vec<_>>();let host_candidate=super::application_computation_project::integrate(host,objective,&mut files,&target,&input_shape,&output_shape,p,&json!(graph))?;
+ let graph=public_derivations;let host_candidate=super::application_computation_project::integrate(host,objective,&mut files,&target,&input_shape,&output_shape,p,&json!(graph))?;
  let unreviewed=clauses.iter().filter(|s|!consumed.contains(s)&&Some(**s)!=output_span&&!model.consumed.iter().any(|(a,z)|*a<=s.0&&s.1<=*z)).map(|(a,z)|json!({"actualOriginalSpan":host.span((*a,*z)),"actualOriginalUnreviewedClause":&host.core[*a..*z]})).collect::<Vec<_>>();
  let out=json!({"schema":"asterion.control.original-invented-typed-project/1","state":"native-original-relational-source-candidate","originalObjective":objective,"sourceRoot":root,"actualOriginalDataModel":model.proof,"actualOriginalRelationalConstruction":constructed,"actualOriginalSourceRuleDerivations":derivations,"actualOriginalPackageBoundary":cli_evidence,"actualOriginalSourceComputationApplication":host_candidate,"targetLanguageSelection":target,"actualTargetBackendPackageGenerated":backend_complete,"actualOriginalOrderingRequested":sort_requested,"actualRequestedBackendOrderingConstructed":ordering_supported,"derivedPublicInputInterface":input_shape,"derivedPublicOutputInterface":output_shape,"program":p,"generatedFiles":files,"actualRemainingOriginalUnreviewedObligations":unreviewed,"actualWholeOriginalObjectiveFulfillmentEstablished":false,"completeTargetSourcePackage":false,"actualHostCompilationEstablished":false,"productionActivationAuthorized":false,"publicationAuthorized":false,"receipt":b.receipt()});b.memory(&out)?;Ok(Some(out))
 }
 
 pub(super) fn requires_generalized(host:&HostPlan,model:&Model)->bool{
+ let spans=super::super::repository_probe_objective::clause_spans(&host.core);
+ let names=spans.iter().filter_map(|(a,z)|{let original=host.core[*a..*z].trim().to_lowercase();let first=words(&original).first()?.clone();if !matches!(first.as_str(),"return"|"output"|"produce"|"emit"){return None;}original.split_once(" containing ").or_else(||original.split_once(" with ")).map(|(_,tail)|words(tail))}).flatten().filter(|v|v!="and").collect::<BTreeSet<_>>();
+ if spans.iter().any(|(a,z)|{
+  let w=words(&host.core[*a..*z]);if !w.first().is_some_and(|v|names.contains(v)){return false;}if aggregate_operator(&w).is_some(){return true;}
+  if let Some(i)=while_copula(&w){let description=&w[i+1..];if description.iter().any(|x|matches!(x.as_str(),"and"|"or"))||description.windows(2).any(|p|matches!(p[0].as_str(),"member"|"members")&&p[1]=="of"){return true;}}
+  false
+ }){return true;}
  let rows=model.proof["actualOriginalCollectionStructureHypotheses"].as_array().map(Vec::as_slice).unwrap_or(&[]);
  if rows.len()!=1{return true;}
  let refs=rows[0]["actualTypeConstraintsFromOriginalComputation"].as_object().into_iter().flatten().filter(|(_,r)|r.as_array().into_iter().flatten().any(|e|e["actualReferenceTargetTypeDerivedFromOriginalDeclaration"]==true)).count();

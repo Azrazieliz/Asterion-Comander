@@ -830,13 +830,21 @@ public final class ElysiumOverlayService extends Service {
                 if(nativeFrontier!=null)answer=nativeFrontier.getString("exactPrompt");
                 if(shown!=null&&!shown.objectiveComplete()&&!shown.completionLabel().isBlank())answer+="\n\n"+shown.completionLabel()+".";
                 if(result!=null&&result.optJSONObject("actualResumedLiveObservationRevision")!=null)answer+="\n\nI re-evaluated the original question using the newer authorized preview rather than replaying the old analysis.";
-                if(suspended&&lease.resumeAvailable())answer=(answer==null?"":answer+"\n\n")+"The exact current objective is paused; resume when resources are available.";
+                if((suspended||result==null)&&lease.resumeAvailable()){
+                    ElysiumScreenUnderstanding.ProgressPresentation retained=lease.resumableFailurePresentation();
+                    if((answer==null||answer.isBlank())&&retained!=null&&!retained.nativePreview().isBlank())answer="Provisional source answer:\n"+retained.nativePreview();
+                    answer=(answer==null?"":answer+"\n\n")+"The exact current objective is paused; resume when resources are available.";
+                }else if(result==null)answer="Native source processing did not return a result. No answer or objective completion was established.";
                 nativePresence=!suspended&&shown!=null&&shown.meaningful()&&!shown.exactActionProposal()?ControlAffect.nativePresencePlan(result):null;
                 JSONObject answers=result==null?null:result.optJSONObject("answers");if(!suspended&&shown!=null&&shown.meaningful()&&!shown.exactActionProposal()&&answers!=null)nativeTextContinuation=answers.optJSONObject("actualNativeTextDeliveryOffer");
             }catch(InterruptedException interrupted){
                 if(stopped.getAsBoolean())return;ElysiumScreenUnderstanding.ProgressPresentation retained=lease.pendingPresentation();
                 answer=retained==null?"Native source processing stopped before an exact checkpoint was retained.":(retained.nativePreview().isBlank()?"":retained.nativePreview()+"\n\n")+"The exact current objective is paused.";
-            }catch(Exception unavailable){answer=null;}
+            }catch(SecurityException revoked){nativePresence=null;nativeFrontier=null;nativeTextContinuation=null;answer="The original source or authority is no longer current. No answer was replayed.";}
+            catch(Exception unavailable){
+                nativePresence=null;nativeFrontier=null;nativeTextContinuation=null;ElysiumScreenUnderstanding.ProgressPresentation retained=lease.resumableFailurePresentation();
+                answer=retained==null?"Native source processing became unavailable before an exact resumable checkpoint could be established.":(retained.nativePreview().isBlank()?"":"Provisional source answer:\n"+retained.nativePreview()+"\n\n")+"The exact original objective is paused, not complete. You can resume its retained analysis.";
+            }
             if(stopped.getAsBoolean())return;
             ScreenTranslationResult returned=new ScreenTranslationResult(ticket,answer,nativePresence,nativeFrontier,nativeTextContinuation);screenTranslationReturn.set(returned);
             if(stopped.getAsBoolean()){screenTranslationReturn.compareAndSet(returned,null);return;}
