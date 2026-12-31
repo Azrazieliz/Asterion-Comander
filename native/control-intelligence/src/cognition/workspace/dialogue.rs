@@ -1785,5 +1785,6 @@ pub(super) fn quantified_role_context_relevant(s:&Interaction,readings:&Value)->
 pub(super) fn evaluate_contextual_quantifier_readings(s:&Interaction,readings:&Value,checkpoint:Option<&Value>,grant:&Value,c:&AtomicBool)->Result<Value,String>{composed_scope::evaluate_contextual_quantifier_readings(s,readings,checkpoint,grant,c)}
 
 // The learned sequence reads the exact common retained conversation graph.
-pub(super) fn native_dialogue_generation_prefix(s:&Interaction,attention_hint:u64,physical_budget:u64)->Result<(String,Value),String>{conversation_graph::native_language_prefix(s,attention_hint,physical_budget)}
+pub(super) fn native_mechanism_associations(s:&Interaction)->Value{conversation_graph::native_mechanism_associations(s)}
+pub(super) fn native_dialogue_generation_prefix(s:&Interaction,attention_hint:u64,physical_budget:u64,direct_attention_only:bool)->Result<(String,Value),String>{conversation_graph::native_language_prefix(s,attention_hint,physical_budget,direct_attention_only)}
 pub(super) fn retain_exact_native_dialogue_reply(s:&mut Interaction,answer:&str)->Result<(),String>{conversation_graph::retain_native_prepared_reply(s,answer)}

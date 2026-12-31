@@ -4,25 +4,28 @@
 //! still admit the full conservative shard cost under their own grant.
 use crate::{Result,cancelled};
 use serde_json::Value;
-use std::{collections::VecDeque,sync::{Arc,Mutex,OnceLock,atomic::AtomicBool}};
+use std::{cell::Cell,collections::{BTreeMap,BTreeSet,VecDeque},sync::{Arc,Mutex,OnceLock,atomic::AtomicBool}};
+thread_local!{static METRICS:Cell<[u64;7]>=const{Cell::new([0;7])};}
+fn bump(index:usize,amount:u64){METRICS.with(|m|{let mut rows=m.get();rows[index]=rows[index].saturating_add(amount);m.set(rows);});}
+pub(crate) fn metrics()->[u64;7]{METRICS.with(Cell::get)}
 struct Entry{digest:String,decoded_bytes:usize,estimate:u64,value:Arc<Value>}
 #[derive(Default)]struct State{rows:VecDeque<Entry>,resident:u64}
 static CACHE:OnceLock<Mutex<State>>=OnceLock::new();
-fn trim(state:&mut State,limit:u64){while state.resident>limit||state.rows.len()>16{if let Some(row)=state.rows.pop_front(){state.resident=state.resident.saturating_sub(row.estimate);}else{break;}}}
+fn trim(state:&mut State,limit:u64){while state.resident>limit{if let Some(row)=state.rows.pop_front(){state.resident=state.resident.saturating_sub(row.estimate);}else{break;}}}
 pub(crate) fn original_asset<F>(digest:&str,decoded_bytes:usize,estimate:u64,memory:u64,cancel:&AtomicBool,decode:F)->Result<Arc<Value>>
 where F:FnOnce()->Result<Value>{
     cancelled(cancel)?;
-    let limit=(memory/8).min(16<<20);
+    trim_all(memory);let limit=memory/8;
     let lock=CACHE.get_or_init(||Mutex::new(State::default()));
     if let Ok(mut state)=lock.lock(){
         trim(&mut state,limit);
         if estimate<=limit {
             if let Some(i)=state.rows.iter().position(|row|row.digest==digest&&row.decoded_bytes==decoded_bytes&&row.estimate==estimate){
-                let row=state.rows.remove(i).unwrap();let value=row.value.clone();state.rows.push_back(row);cancelled(cancel)?;return Ok(value);
+                let row=state.rows.remove(i).unwrap();let value=row.value.clone();state.rows.push_back(row);bump(0,1);cancelled(cancel)?;return Ok(value);
             }
         }
     }
-    let decoded=Arc::new(decode()?);cancelled(cancel)?;
+    bump(1,1);let decoded=Arc::new(decode()?);cancelled(cancel)?;
     if estimate<=limit{
         if let Ok(mut state)=lock.lock(){
             trim(&mut state,limit);
@@ -37,10 +40,11 @@ where F:FnOnce()->Result<Value>{
     Ok(decoded)
 }
 
-struct RecordEntry{digest:String,key:String,source_decoded_bytes:usize,estimate:u64,value:Arc<Value>}
-#[derive(Default)]struct RecordState{rows:VecDeque<RecordEntry>,resident:u64}
+#[derive(Clone,PartialEq,Eq,PartialOrd,Ord)]struct RecordKey{digest:String,key:String,source_decoded_bytes:usize}
+struct RecordEntry{estimate:u64,age:u64,value:Arc<Value>}
+#[derive(Default)]struct RecordState{rows:BTreeMap<RecordKey,RecordEntry>,lru:BTreeSet<(u64,RecordKey)>,resident:u64,age:u64}
 static RECORD_CACHE:OnceLock<Mutex<RecordState>>=OnceLock::new();
-fn trim_records(state:&mut RecordState,limit:u64){while state.resident>limit||state.rows.len()>2048{if let Some(row)=state.rows.pop_front(){state.resident=state.resident.saturating_sub(row.estimate);}else{break;}}}
+fn trim_records(state:&mut RecordState,limit:u64){while state.resident>limit{let Some((age,key))=state.lru.pop_first()else{break;};if let Some(row)=state.rows.remove(&key){debug_assert_eq!(row.age,age);state.resident=state.resident.saturating_sub(row.estimate);}}}
 /// Memoize exact individual *bundled immutable reference records* after the
 /// complete source shard has been authenticated once. No user text, context
 /// ranking, structure interpretation or generated answer enters this cache.
@@ -48,17 +52,14 @@ fn trim_records(state:&mut RecordState,limit:u64){while state.resident>limit||st
 pub(crate) fn original_record<F>(digest:&str,key:&str,decoded_bytes:usize,shard_estimate:u64,memory:u64,cancel:&AtomicBool,load:F)->Result<Value>
 where F:FnOnce()->Result<Value>{
     cancelled(cancel)?;if shard_estimate>memory{return Err(format!("E_RESOURCE: original source shard requires {shard_estimate} bytes"));}
-    let limit=(memory/16).min(8<<20);let lock=RECORD_CACHE.get_or_init(||Mutex::new(RecordState::default()));
-    if let Ok(mut state)=lock.lock(){trim_records(&mut state,limit);if let Some(i)=state.rows.iter().position(|r|r.digest==digest&&r.key==key&&r.source_decoded_bytes==decoded_bytes){let row=state.rows.remove(i).unwrap();let value=row.value.clone();state.rows.push_back(row);cancelled(cancel)?;return Ok((*value).clone());}}
-    let value=load()?;cancelled(cancel)?;
+    trim_all(memory);let limit=memory/16;let lock=RECORD_CACHE.get_or_init(||Mutex::new(RecordState::default()));let identity=RecordKey{digest:digest.into(),key:key.into(),source_decoded_bytes:decoded_bytes};
+    if let Ok(mut state)=lock.lock(){trim_records(&mut state,limit);if let Some(old)=state.rows.get(&identity){let value=old.value.clone();let age=old.age;state.lru.remove(&(age,identity.clone()));state.age=state.age.saturating_add(1);let current=state.age;state.rows.get_mut(&identity).unwrap().age=current;state.lru.insert((current,identity.clone()));drop(state);bump(2,1);cancelled(cancel)?;return Ok((*value).clone());}}
+    bump(3,1);let value=load()?;cancelled(cancel)?;
     // An absent lookup key can be arbitrary owner text, not an original
     // reference asset. Never persist its spelling in this shared cache.
     if value.is_null(){return Ok(value);}
-    // Estimate retained Value allocation without relying on compact sizes.
     let bytes=(serde_json::to_vec(&value).map_err(|e|e.to_string())?.len()as u64).saturating_mul(8).saturating_add((digest.len()+key.len())as u64).saturating_add(384);
-    if bytes<=limit&&bytes<=128<<10{if let Ok(mut state)=lock.lock(){trim_records(&mut state,limit.saturating_sub(bytes));
-      if !state.rows.iter().any(|r|r.digest==digest&&r.key==key&&r.source_decoded_bytes==decoded_bytes){state.resident=state.resident.saturating_add(bytes);state.rows.push_back(RecordEntry{digest:digest.into(),key:key.into(),source_decoded_bytes:decoded_bytes,estimate:bytes,value:Arc::new(value.clone())});trim_records(&mut state,limit);}
-    }}
+    if bytes<=limit{if let Ok(mut state)=lock.lock(){trim_records(&mut state,limit.saturating_sub(bytes));if !state.rows.contains_key(&identity){state.age=state.age.saturating_add(1);let age=state.age;state.resident=state.resident.saturating_add(bytes);state.lru.insert((age,identity.clone()));state.rows.insert(identity,RecordEntry{estimate:bytes,age,value:Arc::new(value.clone())});trim_records(&mut state,limit);}}}
     Ok(value)
 }
 
@@ -90,15 +91,24 @@ impl RawObject{
  }
  fn value(&self,key:&str,memory:u64)->Result<Value>{let Some((a,b))=self.spans.get(key).copied()else{return Ok(Value::Null);};let cost=((b-a)as u64).saturating_mul(8).saturating_add(256<<10);if self.estimate.saturating_add(cost)>memory{return Err("E_RESOURCE: exact original record decode exceeds lexical grant".into());}serde_json::from_slice(&self.bytes[a..b]).map_err(|e|format!("E_INTEGRITY: exact original record {e}"))}
 }
-fn trim_raw(s:&mut RawState,limit:u64){while s.resident>limit||s.rows.len()>64{if let Some((_,row))=s.rows.pop_front(){s.resident=s.resident.saturating_sub(row.estimate);}else{break;}}}
+fn trim_raw(s:&mut RawState,limit:u64){while s.resident>limit{if let Some((_,row))=s.rows.pop_front(){s.resident=s.resident.saturating_sub(row.estimate);}else{break;}}}
+/// Shared immutable cache capacity follows the actual current lexical grant.
+/// Reserve independent fractional working sets; a smaller later grant trims
+/// all three caches without losing any original evidence. No fixed row/byte
+/// ceiling silently forces re-authentication of already verified assets.
+fn trim_all(memory:u64){
+ if let Some(lock)=CACHE.get(){if let Ok(mut state)=lock.lock(){trim(&mut state,memory/8);}}
+ if let Some(lock)=RECORD_CACHE.get(){if let Ok(mut state)=lock.lock(){trim_records(&mut state,memory/16);}}
+ if let Some(lock)=RAW_CACHE.get(){if let Ok(mut state)=lock.lock(){trim_raw(&mut state,memory/4);}}
+}
 pub(crate) fn original_raw_record(digest:&str,key:&str,encoded:&[u8],decoded_bytes:usize,estimate:u64,keys:Option<usize>,memory:u64,cancel:&AtomicBool)->Result<Value>{
  use std::io::Read;use sha2::{Digest,Sha256};
  cancelled(cancel)?;if estimate>memory{return Err(format!("E_RESOURCE: original source shard requires {estimate} bytes"));}
- let limit=(memory/4).min(32<<20);let lock=RAW_CACHE.get_or_init(||Mutex::new(RawState::default()));
- if let Ok(mut state)=lock.lock(){trim_raw(&mut state,limit);if let Some(at)=state.rows.iter().position(|(id,row)|id==digest&&row.bytes.len()==decoded_bytes&&keys.is_none_or(|n|n==row.spans.len())){let row=state.rows.remove(at).unwrap();let value=row.1.clone();state.rows.push_back(row);drop(state);cancelled(cancel)?;return value.value(key,memory);}}
- if format!("{:x}",Sha256::digest(encoded))!=digest{return Err("E_INTEGRITY: original compressed record shard changed".into());}
+ trim_all(memory);let limit=memory/4;let lock=RAW_CACHE.get_or_init(||Mutex::new(RawState::default()));
+ if let Ok(mut state)=lock.lock(){trim_raw(&mut state,limit);if let Some(at)=state.rows.iter().position(|(id,row)|id==digest&&row.bytes.len()==decoded_bytes&&keys.is_none_or(|n|n==row.spans.len())){let row=state.rows.remove(at).unwrap();let value=row.1.clone();state.rows.push_back(row);drop(state);bump(4,1);cancelled(cancel)?;return value.value(key,memory);}}
+ bump(5,1);if format!("{:x}",Sha256::digest(encoded))!=digest{return Err("E_INTEGRITY: original compressed record shard changed".into());}
  let mut bytes=Vec::with_capacity(decoded_bytes);flate2::read::GzDecoder::new(encoded).take(decoded_bytes as u64+1).read_to_end(&mut bytes).map_err(|e|format!("E_LEXICAL_SOURCE: {e}"))?;
- if bytes.len()!=decoded_bytes{return Err("E_INTEGRITY: original source decoded extent".into());}
+ if bytes.len()!=decoded_bytes{return Err("E_INTEGRITY: original source decoded extent".into());}bump(6,decoded_bytes as u64);
  let row=Arc::new(RawObject::from_bytes(bytes,keys,cancel)?);cancelled(cancel)?;
  if row.estimate<=limit{if let Ok(mut state)=lock.lock(){trim_raw(&mut state,limit.saturating_sub(row.estimate));if !state.rows.iter().any(|(id,_)|id==digest){state.resident=state.resident.saturating_add(row.estimate);state.rows.push_back((digest.to_owned(),row.clone()));trim_raw(&mut state,limit);}}}
  row.value(key,memory)

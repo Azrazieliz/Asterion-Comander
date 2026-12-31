@@ -74,6 +74,16 @@ pub fn context_bytes(pin:&str)->Option<u64>{
     Some((match current.model.as_ref(){NativeDialogueModel::Recurrent(model)=>model.config.context,NativeDialogueModel::Transformer(model)=>model.context()}as u64).saturating_mul(24))
 }
 
+/// Architecture-specific exact attention inventory. Recurrent candidates
+/// carry a persistent state and retain their existing context policy.
+pub fn transformer_context_profile(pin:&str,text:&str,memory:u64,work:u64,c:&AtomicBool)->Result<Option<Value>>{
+    cancelled(c)?;
+    let (model,admitted)={let slot=resident().lock().map_err(|_|"E_RESOURCE: native dialogue candidate lock")?;
+        let current=slot.as_ref().filter(|m|m.pin==pin).ok_or("E_STALE: selected native dialogue candidate no longer resident")?;
+        (Arc::clone(&current.model),current.grant)};
+    match model.as_ref(){NativeDialogueModel::Transformer(m)=>m.context_profile(text,memory.min(admitted),work,c).map(Some),NativeDialogueModel::Recurrent(_)=>Ok(None)}
+}
+
 pub fn status(q:&Value)->Result<Value>{let pin=q["checkpointSha256"].as_str().filter(|v|valid_pin(v)).ok_or("E_INTEGRITY: exact native conversational model")?;Ok(json!({"checkpointSha256":pin,"actualReadOnlyNativeDialogueInferenceAvailable":available(pin),"externalEffectsAuthorized":false}))}
 
 /// Reuse the same actually learned recurrent/attention representation for

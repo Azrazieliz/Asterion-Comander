@@ -39,10 +39,11 @@ final class ControlSequenceWork {
         return Math.min(dense,add(mul(body,4),mul(touched,add(mul(width,4),192))));
     }
     private static boolean transformer(JSONObject cfg){return "owned-causal-transformer".equals(cfg.optString("nativeArchitectureKind"));}
+    private static double contextAlignmentWeight(JSONObject cfg)throws Exception{Object raw=cfg.opt("context_alignment_weight");if(raw==null||raw==JSONObject.NULL)return 0; if(!(raw instanceof Number))throw new IllegalArgumentException("Invalid native original context alignment weight.");double value=((Number)raw).doubleValue();if(!Double.isFinite(value)||value<0||!Float.isFinite((float)value))throw new IllegalArgumentException("Invalid native original context alignment weight.");return value;}
     static long parameterCount(JSONObject cfg)throws Exception{
         long d=cfg.getLong("width"),depth=cfg.getLong("depth"),vocab=cfg.getLong("vocabulary"),heads=cfg.getLong("attention_heads"),ctx=cfg.getLong("context"),roles=cfg.optLong("structural_role_classes",0);
         if(d<8||depth<1||vocab<258||heads<0||heads>d||heads>0&&d%heads!=0||ctx<2||roles<0)throw new IllegalArgumentException("Invalid native sequence dimensions.");
-        long square=mul(d,d);if(transformer(cfg)){long ff=cfg.getLong("feed_forward"),batch=cfg.getLong("batch_target_tokens");if(heads<1||d/heads<2||ff<d||batch<1||roles!=0)throw new IllegalArgumentException("Invalid native transformer architecture.");return add(mul(vocab,d),mul(depth,add(mul(4,square),mul(mul(2,d),ff))),vocab);}
+        long square=mul(d,d);if(transformer(cfg)){contextAlignmentWeight(cfg);if(cfg.has("adaptive_source_prior")&&!(cfg.opt("adaptive_source_prior") instanceof Boolean))throw new IllegalArgumentException("Invalid native adaptive source prior configuration.");long ff=cfg.getLong("feed_forward"),batch=cfg.getLong("batch_target_tokens");if(heads<1||d/heads<2||ff<d||batch<1||roles!=0)throw new IllegalArgumentException("Invalid native transformer architecture.");return add(mul(vocab,d),mul(depth,add(mul(4,square),mul(mul(2,d),ff))),vocab,cfg.optBoolean("adaptive_source_prior",false)?add(d,1):0);}
         long layer=add(mul(2,square),d,cfg.optBoolean("gated_memory",false)?mul(3,d):0);
         return add(mul(vocab,d),mul(depth,layer),vocab,heads>0?mul(4,square):0,cfg.optBoolean("factored_output",false)?mul(outputGroupCount(cfg,vocab),add(d,1)):0,mul(roles,add(d,1)));
     }
@@ -52,7 +53,7 @@ final class ControlSequenceWork {
     static long nativeReservation(JSONObject cfg,long sourceBytes)throws Exception{
         if(sourceBytes<0)throw new IllegalArgumentException("Invalid source extent.");
         long d=cfg.getLong("width"),ctx=cfg.getLong("context"),depth=cfg.getLong("depth"),heads=cfg.getLong("attention_heads"),vocab=cfg.getLong("vocabulary"),roles=cfg.optLong("structural_role_classes",0),params=parameterCount(cfg);
-        if(transformer(cfg)){long ff=cfg.getLong("feed_forward");long activations=mul(4,mul(depth,add(mul(ctx,add(mul(d,16),mul(ff,4))),mul(mul(ctx,ctx),heads))));long source=mul(sourceBytes,6),packed=add(mul(params,16),mul(sourceBytes,4),mul(vocab,160),4*MIB);return Math.max(32*MIB,add(mul(params,16),activations,mul(packed,2),source,mul(sourceBytes,48),8*MIB));}
+        if(transformer(cfg)){long ff=cfg.getLong("feed_forward");long activations=mul(4,mul(depth,add(mul(ctx,add(mul(d,16),mul(ff,4))),mul(mul(ctx,ctx),heads))));long source=mul(sourceBytes,6),packed=add(mul(params,16),mul(sourceBytes,4),mul(vocab,160),4*MIB);return Math.max(32*MIB,add(mul(params,contextAlignmentWeight(cfg)>0?32:16),mul(activations,contextAlignmentWeight(cfg)>0?4:1),mul(packed,2),source,mul(sourceBytes,48),8*MIB));}
         long cache=add(mul(mul(add(ctx,1),depth),add(mul(d,8),48)),mul(ctx,add(mul(d,16),96)),cfg.optBoolean("gated_memory",false)?mul(mul(ctx,depth),add(mul(d,8),96)):0,cfg.optBoolean("normalized_recurrent",false)?mul(mul(ctx,depth),add(mul(d,4),96)):0,heads>0?add(mul(mul(ctx,2),add(mul(d,24),mul(heads,8),192)),mul(mul(ctx,d),8),mul(d,64)):0);
         long optimizer=cfg.optBoolean("adaptive_optimizer",false)?mul((params/256+(params%256==0?0:1)),112):0;
         long sourceResident=add(mul(sourceBytes,4),2*MIB),metadata=add(mul(vocab,160),mul(roles,256),mul(sourceBytes,3),mul(add(mul(ctx,d),mul(depth,d)),20),optimizer,2*MIB);
@@ -240,6 +241,9 @@ final class ControlSequenceWork {
         else if("normalized-recurrence".equals(upgradeKind))configuration.put("normalized_recurrent",true);
         if(annotated&&transformer(configuration))throw new SecurityException("Original structural-role acquisition uses the retained qualified structural learner.");
         if(annotated){int capacity=reviewedSourceOptions.getInt("structural_role_classes");if(capacity<Math.max(1,configuration.optInt("structural_role_classes",0)))throw new SecurityException("Reviewed structural capacity cannot discard incumbent roles.");configuration.put("structural_role_classes",capacity).put("ownerOriginalAnnotatedSourceIds",annotations);}
+        if(transformer(configuration)&&reviewedSourceOptions.optBoolean("adaptive_source_prior",false))configuration.put("adaptive_source_prior",true);
+        if(transformer(configuration)&&reviewedSourceOptions.has("depth")){Object raw=reviewedSourceOptions.get("depth");long depth=reviewedSourceOptions.getLong("depth");if(!(raw instanceof Number)||((Number)raw).doubleValue()!=depth||depth<configuration.getLong("depth")||depth>Integer.MAX_VALUE)throw new IllegalArgumentException("Compatible transformer growth cannot discard existing residual layers.");configuration.put("depth",depth);}
+        if(transformer(configuration)&&reviewedSourceOptions.has("context_alignment_weight")){configuration.put("context_alignment_weight",reviewedSourceOptions.get("context_alignment_weight"));contextAlignmentWeight(configuration);}
         if(reviewedSourceOptions.optJSONObject("ownerOriginalLanguageBySource")!=null)configuration.put("ownerOriginalLanguageBySource",reviewedSourceOptions.getJSONObject("ownerOriginalLanguageBySource"));
         JSONObject request=request(app,store,project,language,fit,selection,heldout,configuration),scope=request.getJSONObject("sequenceScope");
         Set<String> old=new HashSet<>();JSONArray originalGroups=prior.getJSONArray("originalSourceGroups");

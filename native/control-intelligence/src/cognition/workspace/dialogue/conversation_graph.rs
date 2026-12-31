@@ -435,7 +435,31 @@ fn learned_association(current:&[f64],prior:&[f64])->Option<f64>{
  let dot=current.iter().zip(prior).map(|(a,b)|a*b).sum::<f64>();let a=current.iter().map(|x|x*x).sum::<f64>();let b=prior.iter().map(|x|x*x).sum::<f64>();
  let norm=(a*b).sqrt();(norm.is_finite()&&norm>0.&&dot.is_finite()).then(||(dot/norm).clamp(-1.,1.))
 }
-pub(super) fn native_language_prefix(s:&Interaction,attention_hint:u64,physical_budget:u64)->Result<(String,Value),String>{
+/// Actual learned representations can propose strategy transfer from the
+/// same project's earlier source-bound execution observations. They neither
+/// admit a missing prerequisite nor prove that an analogous objective is
+/// fulfilled. Distinct outcomes, including relevant unsuccessful attempts,
+/// modify only the marginal preference of an already applicable mechanism.
+pub(super) fn native_mechanism_associations(s:&Interaction)->Value{
+ let model=s.learned_dialogue["checkpointSha256"].as_str().unwrap_or("");let Some(current)=exact_learned_vector(&s.learned_dialogue["actualCurrentNativeLanguageRepresentation"],&s.text,model)else{return Value::Null;};
+ let mut observations=BTreeMap::<(String,String),(u8,f64,String)>::new();
+ for row in validated_entries(s){let Some(source)=row["originalSource"].as_str()else{continue;};let Some(text)=row["originalText"].as_str()else{continue;};if source==s.source||text==s.text{continue;}
+  let Some(old)=exact_learned_vector(&row["actualNativeLanguageRepresentation"],text,model)else{continue;};let Some(association)=learned_association(&current,&old)else{continue;};if association<=0.{continue;}
+  let Some(body)=own_process::validated_process_body(s,row)else{continue;};let strength=association*association;
+  for attempt in body["actualObservedMechanismAttempts"].as_array().into_iter().flatten(){let Some(id)=attempt["mechanism"].as_str()else{continue;};
+   let positive=attempt["actualLocalObligationComplete"]==true&&attempt["actualCurrentLocalProofSurfaceComplete"]==true;
+   let negative=attempt["actualSourceCandidateProduced"]==true&&attempt["actualLocalOutcomeRecorded"]==true&&attempt["actualLocalObligationComplete"]==false&&attempt["actualLocalAttributedEvidenceDelivered"]==false;
+   if !positive&&!negative{continue;}let Some(pin)=attempt["actualOriginalAttemptDigest"].as_str()else{continue;};let state=if positive{1}else{2};
+   observations.entry((id.to_owned(),source.to_owned())).and_modify(|previous|{if previous.0!=state{previous.0=3;}previous.1=previous.1.max(strength);}).or_insert((state,strength,pin.to_owned()));
+  }
+ }
+ let mut scores=BTreeMap::<String,(f64,f64,u64,u64)>::new();for ((mechanism,_),(state,weight,_))in &observations{let entry=scores.entry(mechanism.clone()).or_default();match state{1=>entry.0+=weight,2=>entry.1+=weight,_=>entry.3+=1};entry.2+=1;}
+ if scores.is_empty(){return Value::Null;}
+ let evidence=observations.iter().map(|((mechanism,source),(state,weight,pin))|json!({"actualObservedMechanism":mechanism,"actualOriginalHistoricalSource":source,"actualHistoricalOutcomeState":state,"actualLearnedContextStrength":weight,"actualOriginalMechanismAttemptDigest":pin})).collect::<Vec<_>>();
+ let mechanisms=scores.into_iter().map(|(id,(positive,negative,count,competing))|(id,json!({"actualPositiveWeightedSourceObservations":positive,"actualNegativeWeightedSourceObservations":negative,"actualDistinctSourceObservations":count,"actualCompetingObservationCount":competing,"actualLearnedStrategyMarginalPreference":1.+0.25*(positive-negative)/(positive+negative+4.),"actualCurrentCompetenceNotEstablishedByAssociation":true}))).collect::<serde_json::Map<String,Value>>();
+ json!({"schema":"asterion.control.native-learned-source-strategy-associations/1","actualModelCheckpointSha256":model,"actualCurrentOriginalSource":s.source,"actualCurrentOriginalTextSha256":asterion_store::persistence::hash(s.text.as_bytes()),"actualOriginalOutcomeEvidenceDigest":digest("control.native-learned-strategy-evidence",&json!(evidence)).ok(),"actualObservedMechanismSourceCount":evidence.len(),"actualMechanismAssociations":mechanisms,"actualSourcePrerequisitesOrEffectAuthorityChanged":false,"actualIndependentCompetenceEstablished":false})
+}
+pub(super) fn native_language_prefix(s:&Interaction,attention_hint:u64,physical_budget:u64,direct_attention_only:bool)->Result<(String,Value),String>{
  let mut rows=vec![];let mut seen=BTreeSet::new();let project=json!(super::super::meaning_context::project_identity(s));let model=s.learned_dialogue["checkpointSha256"].as_str().unwrap_or("");let current=exact_learned_vector(&s.learned_dialogue["actualCurrentNativeLanguageRepresentation"],&s.text,model);let terms=|v:&str|v.split(|c:char|!c.is_alphanumeric()).filter(|w|!w.is_empty()).map(str::to_lowercase).collect::<BTreeSet<_>>();let query=terms(&s.text);
  for (position,row) in validated_entries(s).enumerate(){
   let Some(source)=row["originalSource"].as_str()else{continue;};let Some(text)=row["originalText"].as_str()else{continue;};
@@ -445,29 +469,49 @@ pub(super) fn native_language_prefix(s:&Interaction,attention_hint:u64,physical_
   // Repeated native observations of one exact source occurrence are not
   // repeated utterances. Different clauses or spans remain independent.
   let occurrence=json!([source,row["originalUtteranceByteSpan"],digest]).to_string();if !seen.insert(occurrence){continue;}
-  let mut transcript=format!("\n[user]\n{text}\n");let reply=&row["actualNativePreparedReply"];
+  let mut transcript_bytes=("\n[user]\n\n".len()+text.len())as u64;let reply=&row["actualNativePreparedReply"];let mut actual_reply=None;
   if reply["actualOriginalSource"]==source&&reply["externalEffectsAuthorized"]==false{
-   if let Some(answer)=reply["actualPreparedText"].as_str().filter(|v|reply["actualPreparedTextSha256"]==asterion_store::persistence::hash(v.as_bytes())){transcript.push_str(&format!("\n[assistant]\n{answer}\n"));}
+   if let Some(answer)=reply["actualPreparedText"].as_str().filter(|v|reply["actualPreparedTextSha256"]==asterion_store::persistence::hash(v.as_bytes())){transcript_bytes=transcript_bytes.saturating_add(("\n[assistant]\n\n".len()+answer.len())as u64);actual_reply=Some(answer);}
   }
   let relevant=query.intersection(&terms(text)).count();let association=current.as_ref().and_then(|v|exact_learned_vector(&row["actualNativeLanguageRepresentation"],text,model).and_then(|old|learned_association(v,&old))).unwrap_or(0.);
-  rows.push((position,relevant,association,transcript,source.to_owned(),digest));
+  rows.push((position,relevant,association,transcript_bytes,source.to_owned(),digest,text,actual_reply));
  }
  // Distinguish the soft attention planning estimate from the actual physical
  // source admission. A long recent turn or most relevant original topic is
  // not silently thrown out just because it exceeds a small attention window.
  // The native recurrent prefill can renew work without losing these bytes.
- let latest=rows.iter().map(|r|r.0).min();let soft=attention_hint.min(physical_budget);
- rows.sort_by(|a,b|{let score=|r:&(usize,usize,f64,String,String,String)|((r.1+1)as f64*1024./(r.0+1)as f64)+r.2.max(0.)*512.;score(b).total_cmp(&score(a)).then(a.0.cmp(&b.0))});
+ let latest=rows.iter().map(|r|r.0).min();let soft=attention_hint.min(physical_budget);let capacity=if direct_attention_only{soft}else{physical_budget};
+ rows.sort_by(|a,b|{let score=|r:&(usize,usize,f64,u64,String,String,&str,Option<&str>)|((r.1+1)as f64*1024./(r.0+1)as f64)+r.2.max(0.)*512.;score(b).total_cmp(&score(a)).then(a.0.cmp(&b.0))});
  let best=rows.first().map(|r|r.0);let mut selected=vec![];let mut omitted=vec![];let mut extent=0u64;let mut soft_expanded=false;
  // Reserve the immediate prior original occurrence, then the best remaining
  // topic, before filling the soft context with the other ranked sources.
- rows.sort_by(|a,b|{let priority=|r:&(usize,usize,f64,String,String,String)|if Some(r.0)==latest{0}else if Some(r.0)==best{1}else{2};priority(a).cmp(&priority(b))});
- for (position,relevant,association,transcript,source,digest) in rows{
-  let cost=transcript.len()as u64;let total=extent.saturating_add(cost);let critical=Some(position)==latest||Some(position)==best;
-  if total<=physical_budget&&(total<=soft||critical){if total>soft{soft_expanded=true;}extent=total;selected.push((position,transcript,source,digest,relevant,association));}
-  else{omitted.push(json!({"originalSource":source,"actualOriginalTextSha256":digest,"actualExactContextBytes":cost,"actualNotIncludedInCurrentNativePrompt":true,"actualSourceStillRetained":true}));}
+ rows.sort_by(|a,b|{let priority=|r:&(usize,usize,f64,u64,String,String,&str,Option<&str>)|if Some(r.0)==latest{0}else if Some(r.0)==best{1}else{2};priority(a).cmp(&priority(b))});
+ for (position,relevant,association,original_cost,source,digest,text,reply) in rows{
+  let critical=Some(position)==latest||Some(position)==best;
+  let mut spans=Value::Null;let mut transcript=String::new();
+  if original_cost<=capacity.saturating_sub(extent)&&(extent.saturating_add(original_cost)<=soft||critical){transcript=format!("\n[user]\n{text}\n");if let Some(answer)=reply{transcript.push_str(&format!("\n[assistant]\n{answer}\n"));}}
+  if direct_attention_only&&original_cost>capacity.saturating_sub(extent)&&critical{
+   // A previous long original occurrence remains available in discourse.
+   // For direct-attention architectures, put a role-preserving exact relevant
+   // clause into the working window rather than silently dropping the entire
+   // occurrence or pretending the model still directly attends every byte.
+   let available=capacity.saturating_sub(extent);let mut candidates=Vec::new();
+   for(role,body)in [("user",Some(text)),("assistant",reply)]{let Some(body)=body else{continue;};let body_pin=asterion_store::persistence::hash(body.as_bytes());let mut at=0usize;
+    for part in body.split_inclusive(['.','!','?','\n','。','！','？']){let start=at;at+=part.len();if part.trim().is_empty(){continue;}
+     let fragment=format!("\n[{role}]\n{part}\n");if fragment.len()as u64>available{continue;}
+     let overlap=query.intersection(&terms(part)).count();candidates.push((overlap,start,at,fragment,role,body_pin.clone(),asterion_store::persistence::hash(part.as_bytes())));
+    }
+   }
+   candidates.sort_by(|a,b|b.0.cmp(&a.0).then(b.1.cmp(&a.1)));let mut chosen=vec![];let mut byte_count=0u64;
+   for row in candidates{let n=row.3.len()as u64;if byte_count.saturating_add(n)<=available{byte_count+=n;chosen.push(row);}}
+   chosen.sort_by(|a,b|(a.4!="user").cmp(&(b.4!="user")).then(a.1.cmp(&b.1)));transcript=chosen.iter().map(|r|r.3.as_str()).collect();
+   spans=json!(chosen.iter().map(|r|json!({"actualOriginalSpeakerRole":r.4,"actualOriginalSourceByteSpan":[r.1,r.2],"actualOriginalRoleTextSha256":r.5,"actualOriginalFragmentSha256":r.6})).collect::<Vec<_>>());
+  }
+  let cost=transcript.len()as u64;let total=extent.saturating_add(cost);
+  if cost>0&&total<=capacity&&(total<=soft||critical){if total>soft{soft_expanded=true;}extent=total;selected.push((position,transcript,source,digest,relevant,association,spans));}
+  else{omitted.push(json!({"originalSource":source,"actualOriginalTextSha256":digest,"actualExactContextBytes":original_cost,"actualNotIncludedInCurrentNativePrompt":true,"actualSourceStillRetained":true}));}
  }
- selected.sort_by_key(|r|std::cmp::Reverse(r.0));let receipts=selected.iter().map(|r|json!({"originalSource":r.2,"actualOriginalTextSha256":r.3,"actualExactContextBytes":r.1.len(),"actualLexicalOverlap":r.4,"actualNativeLearnedAssociation":r.5,"actualSourceMeaningNotReplacedByRelevance":true})).collect::<Vec<_>>();
+ selected.sort_by_key(|r|std::cmp::Reverse(r.0));let receipts=selected.iter().map(|r|json!({"originalSource":r.2,"actualOriginalTextSha256":r.3,"actualExactContextBytes":r.1.len(),"actualLexicalOverlap":r.4,"actualNativeLearnedAssociation":r.5,"actualSelectedOriginalRoleSpans":r.6,"actualSourceMeaningNotReplacedByRelevance":true})).collect::<Vec<_>>();
  let deferred_pin=digest("control.exact-deferred-native-dialogue-context",&json!(omitted))?;
- Ok((selected.into_iter().map(|r|r.1).collect(),json!({"actualSelectedOriginalContext":receipts,"actualDeferredOriginalContextCount":omitted.len(),"actualDeferredOriginalContextDigest":deferred_pin,"actualDeferredOriginalContextStillRetainedInCommonDiscourse":true,"actualContextBytes":extent,"attentionPlanningHintBytes":attention_hint,"actualPhysicalContextGrantBytes":physical_budget,"actualWholeOriginalContextBeyondAttentionHintRetained":soft_expanded,"actualSourceMeaningOrAuthorityChanged":false})))
+ Ok((selected.into_iter().map(|r|r.1).collect(),json!({"actualSelectedOriginalContext":receipts,"actualDeferredOriginalContextCount":omitted.len(),"actualDeferredOriginalContextDigest":deferred_pin,"actualDeferredOriginalContextStillRetainedInCommonDiscourse":true,"actualContextBytes":extent,"attentionPlanningHintBytes":attention_hint,"actualPhysicalContextGrantBytes":physical_budget,"actualWholeOriginalContextBeyondAttentionHintRetained":soft_expanded,"actualBoundedCausalWindowSelection":direct_attention_only,"actualSourceMeaningOrAuthorityChanged":false})))
 }

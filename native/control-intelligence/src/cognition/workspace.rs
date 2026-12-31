@@ -2599,7 +2599,7 @@ fn advance_reviewed_planning(s:&mut Interaction,grant:&Value)->Result<(),String>
     Ok(())
 }
 pub fn execute_cancelable(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
-    let native_request_started=std::time::Instant::now();let mut phase_wall_receipts=Vec::new();
+    let native_request_started=std::time::Instant::now();let original_reference_cache_before=control_language_structure::original_reference_cache_metrics();let mut phase_wall_receipts=Vec::new();
     let mut s=open(q,cancel)?;if !s.evidence.source_packet_generation_current(){return Err("E_STALE: retired original Elysium source generation".into());}rebase(&mut s,q)?;retract(&mut s,q)?;resume_reviewed_planning(&mut s,q)?;objective_executive::ensure(&mut s)?;
     // Never recover a capture from a serialized or process-local work cursor;
     // the real current foreground acoustic lease must be presented again.
@@ -2935,6 +2935,7 @@ pub fn execute_cancelable(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
     // construct no second potentially multi-megabyte JSON clone.
     fn top_value<'a>(compact:bool,checkpoint:&Value,key:&str,value:&'a Value)->&'a Value{if compact&&checkpoint["value"].get(key).is_some(){&Value::Null}else{value}}
     if !s.evidence.source_packet_generation_current(){return Err("E_STALE: original Elysium source generation changed before response delivery".into());}
+    let original_reference_cache_work={let after=control_language_structure::original_reference_cache_metrics();let d=|i:usize|after[i].saturating_sub(original_reference_cache_before[i]);json!({"actualDecodedAssetHits":d(0),"actualDecodedAssetMisses":d(1),"actualOriginalRecordHits":d(2),"actualOriginalRecordMisses":d(3),"actualVerifiedRawIndexHits":d(4),"actualVerifiedRawIndexMisses":d(5),"actualOriginalDecodedBytes":d(6),"actualSameNativeThreadMeasurement":true})};
     let mut result=json!({"schema":"asterion.control.interaction-result/1","state":status,"phase":s.phase,"objectiveId":s.id,"responseLanguage":s.language,"nativeSpeechExpression":native_speech_expression,"nativeSpeechExpressionEncoded":if native_speech_expression.is_null(){Value::Null}else{json!(native_speech_expression.to_string())},"nativeProgressiveSpeechDelivery":native_progressive_speech_delivery,"nativePresencePlan":native_presence_plan,
         "actualLiveAcousticMeaningComparison":if matches!(s.phase.as_str(),"done"|"blocked")&&!s.live_acoustic_source.is_null(){live_ordinary_voice_source::delivery(&s)}else{Value::Null},
         "objectiveComplete":completed,"objectiveOutcome":objective_outcome,"blocked":matches!(s.phase.as_str(),"blocked"|"awaiting-action")||zero_progress,
@@ -2963,7 +2964,7 @@ pub fn execute_cancelable(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
                 "factorizedComposition":s.meaning["contextModel"]["factorizedComposition"]==true,
                 "groundedRoleTransfer":s.meaning["contextModel"]["groundedRoleTransfer"]==true})
         }else{Value::Null},"context":{"knowledge":null,"nativeLearning":null,"discourse":if compact_discourse{Value::Null}else{discourse},"selfModel":null,"modelRevision":s.model["revision"],"sourceDependencies":sources,"sourceSemanticDependencies":s.learning.source_semantic.provenance()},
-        "progress":{"workThisGrant":s.total_work-before,"workTotal":s.total_work,"transitions":transitions,"revision":s.turn,"zeroProgress":zero_progress,"previousComputationalWorkReplayed":0,"terminalTurnObserversExecuted":observe_terminal_turn,"actualPhaseWallTimings":phase_wall_receipts,"actualTerminalObserverWallMs":observer_wall_ms,"actualNativeRequestWallMs":native_request_started.elapsed().as_secs_f64()*1000.,"actualExactHostContextValidationReused":s.exact_host_context_validation_reused},
+        "progress":{"workThisGrant":s.total_work-before,"workTotal":s.total_work,"transitions":transitions,"revision":s.turn,"zeroProgress":zero_progress,"previousComputationalWorkReplayed":0,"terminalTurnObserversExecuted":observe_terminal_turn,"actualPhaseWallTimings":phase_wall_receipts,"actualTerminalObserverWallMs":observer_wall_ms,"actualNativeRequestWallMs":native_request_started.elapsed().as_secs_f64()*1000.,"actualOriginalReferenceCacheWork":original_reference_cache_work,"actualExactHostContextValidationReused":s.exact_host_context_validation_reused},
         "grounding":{"utteranceSource":s.source,"worldEffectsExecuted":false,"independentRetentionApproved":false,
             "assertionAuthority":"source-attributed owner statement, not an external observation"},
         "generalLanguageQualified":false,"generalIntelligenceQualified":false});

@@ -72,6 +72,13 @@ pub(crate) fn ablated_prefix(&self)->&str{
   let Some((_,tail))=self.record.rsplit_once("#mixed-turn-span:")else{return "";};let Some((_,offset))=tail.rsplit_once(':')else{return "";};let Ok(offset)=offset.parse::<usize>()else{return "";};
   let Some(part)=self.prefix.get(offset..)else{return "";};if ["\n[assistant]\n","\n[owner-language]\n"].iter().any(|marker|part.starts_with(*marker)){return part;}return "";
  }
+ // Parallel original source pairs retain the requested output language in
+ // the matched baseline. The contextual comparison must not mistake mere
+ // language-label selection for understanding the original sentence.
+ if self.context_kind.ends_with("|parallel-original-context/1|matched-current-role-baseline/1"){
+  let marker=format!("\n[parallel-target:{}]\n[assistant]\n",self.language);
+  return self.prefix.strip_suffix(&marker).map(|p|&self.prefix[p.len()..]).unwrap_or("");
+ }
  if !self.context_kind.ends_with("|matched-current-role-baseline/1"){return "";}
  for marker in ["\n[assistant]\n","\n[owner-language]\n"]{if self.prefix.ends_with(marker){return &self.prefix[self.prefix.len()-marker.len()..];}}
  ""

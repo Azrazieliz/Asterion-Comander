@@ -8,22 +8,26 @@ use sha2::{Digest,Sha256};
 use super::transformer_source_prior::{self,Prior,Metadata as PriorMetadata};
 
 #[derive(Clone,Serialize,Deserialize,PartialEq,Eq)]
-pub struct Architecture{pub width:usize,pub layers:usize,pub heads:usize,pub feed_forward:usize,pub context:usize,pub vocabulary:usize}
+pub struct Architecture{pub width:usize,pub layers:usize,pub heads:usize,pub feed_forward:usize,pub context:usize,pub vocabulary:usize,#[serde(default,skip_serializing_if="false_gate")]pub adaptive_source_prior:bool}
+fn false_gate(v:&bool)->bool{!*v}
 #[derive(Clone,Serialize,Deserialize)]
-pub struct Study{pub architecture:Architecture,pub seed:u64,pub epochs:u64,pub learning_rate:f32,pub batch_target_tokens:usize}
+pub struct Study{pub architecture:Architecture,pub seed:u64,pub epochs:u64,pub learning_rate:f32,pub batch_target_tokens:usize,#[serde(default,skip_serializing_if="zero_alignment")]pub context_alignment_weight:f32}
+fn zero_alignment(v:&f32)->bool{*v==0.}
+fn correspondence_context(r:&Example)->&str{r.prefix.strip_suffix(r.ablated_prefix()).unwrap_or(&r.prefix)}
 #[derive(Clone,Serialize,Deserialize)]
 pub struct Cursor{pub epoch:u64,pub row:usize,pub next_target:usize}
 #[derive(Clone,Serialize,Deserialize)]
-struct Identity{architecture:Architecture,pieces:Vec<Vec<u8>>,merges:Vec<(usize,usize)>,fitting_digest:String,#[serde(default,skip_serializing_if="Option::is_none")]active_fit_digest:Option<String>,source_ids:BTreeSet<String>,source_text_digests:BTreeSet<String>,trained_targets:u64,updates:u64,loss:f64,fit_complete:bool,study:Study,cursor:Cursor,#[serde(default,skip_serializing_if="Option::is_none")]source_prior:Option<PriorMetadata>}
+struct Identity{architecture:Architecture,pieces:Vec<Vec<u8>>,merges:Vec<(usize,usize)>,fitting_digest:String,#[serde(default,skip_serializing_if="Option::is_none")]active_fit_digest:Option<String>,source_ids:BTreeSet<String>,source_text_digests:BTreeSet<String>,trained_targets:u64,updates:u64,loss:f64,fit_complete:bool,study:Study,cursor:Cursor,#[serde(default,skip_serializing_if="Option::is_none")]source_prior:Option<PriorMetadata>,#[serde(default,skip_serializing_if="zero_pairs")]context_alignment_pairs:u64,#[serde(default,skip_serializing_if="zero_pairs")]context_response_pairs:u64}
+fn zero_pairs(v:&u64)->bool{*v==0}
 pub struct Model{identity:Identity,weights:Vec<f32>,first:Vec<f32>,second:Vec<f32>,prior:Option<Prior>}
 const MAGIC:&[u8;8]=b"ASTTRF01";
 
 fn mem_error()->String{"E_RESOURCE: native causal transformer physical extent".into()}
 impl Architecture{
- pub fn inspect(&self,memory:u64,work:u64)->Result<Value>{let n=self.count(self.vocabulary)?;Ok(json!({"architecture":"owned-native-causal-transformer","parameterCountAtVocabularyLimit":n,"actualNativeTransformer":true,"actualEstimatedTrainingReservationBytes":self.resident(self.vocabulary,self.context,true),"actualWorkGrant":work,"actualMemoryGrant":memory,"externalEffectsAuthorized":false,"candidateActivated":false}))}
+ pub fn inspect(&self,memory:u64,work:u64)->Result<Value>{let n=self.count(self.vocabulary)?;Ok(json!({"architecture":"owned-native-causal-transformer","parameterCountAtVocabularyLimit":n,"actualNativeTransformer":true,"actualAdaptiveOriginalSourcePriorGate":self.adaptive_source_prior,"actualEstimatedTrainingReservationBytes":self.resident(self.vocabulary,self.context,true),"actualWorkGrant":work,"actualMemoryGrant":memory,"externalEffectsAuthorized":false,"candidateActivated":false}))}
  fn stride(&self)->Option<usize>{let d=self.width;d.checked_mul(d)?.checked_mul(4)?.checked_add(d.checked_mul(self.feed_forward)?.checked_mul(2)?)}
  fn count(&self,v:usize)->Result<usize>{if self.width<8||self.heads==0||self.width%self.heads!=0||self.width/self.heads<2||self.layers==0||self.feed_forward<self.width||self.context<2||v<BASE||v>self.vocabulary{return Err("E_INPUT: native transformer architecture".into());}
-  v.checked_mul(self.width).and_then(|n|n.checked_add(self.layers.checked_mul(self.stride()?)?)).and_then(|n|n.checked_add(v)).ok_or_else(mem_error)}
+  v.checked_mul(self.width).and_then(|n|n.checked_add(self.layers.checked_mul(self.stride()?)?)).and_then(|n|n.checked_add(if self.adaptive_source_prior{self.width.checked_add(1)?}else{0})).and_then(|n|n.checked_add(v)).ok_or_else(mem_error)}
  fn work(&self,v:usize,t:usize,targets:usize,training:bool)->u64{let d=self.width as u64;let f=self.feed_forward as u64;let l=self.layers as u64;let t=t as u64;let targets=targets as u64;let factor=if training{16}else{4};l.saturating_mul(t.saturating_mul(d*d*4+d*f*2).saturating_add(t.saturating_mul(t).saturating_mul(d))).saturating_mul(factor).saturating_add(targets.saturating_mul(v as u64).saturating_mul(d).saturating_mul(factor))}
  fn resident(&self,v:usize,t:usize,training:bool)->u64{let n=self.count(v).unwrap_or(usize::MAX)as u64;let d=self.width as u64;let f=self.feed_forward as u64;let t=t as u64;let l=self.layers as u64;
   let cache=l.saturating_mul(t.saturating_mul(d.saturating_mul(16).saturating_add(f.saturating_mul(4))).saturating_add(t.saturating_mul(t).saturating_mul(self.heads as u64))).saturating_mul(4);
@@ -52,15 +56,28 @@ impl Model{
  /// residual retains actual prior weights, subtracting only its original
  /// lexical bias to avoid double counting. No held selection is consulted.
  pub fn has_original_source_prior(&self)->bool{self.prior.is_some()}
+ pub fn original_source_prior_current(&self)->bool{self.identity.source_prior.as_ref().is_some_and(|p|p.source_digest==self.identity.fitting_digest)}
  pub fn minimum_original_prior_work(&self,rows:&[Example])->u64{
   let max=rows.iter().map(|r|r.text.len().max(r.prefix.len())).max().unwrap_or(0);
   let encoder=indexed_tokenizer::Encoder::new(&self.identity.merges,max,true);
-  rows.iter().map(|r|encoder.work_extent(r.text.len()).saturating_add(encoder.work_extent(r.prefix.len())).saturating_add((r.text.len()+r.prefix.len()+2)as u64*128)).fold(0u64,u64::saturating_add).max(1)
+  rows.iter().map(|r|encoder.work_extent(r.text.len()).saturating_add(encoder.work_extent(r.prefix.len())).saturating_add((r.text.len()+r.prefix.len()+2)as u64*128)).fold(0u64,u64::saturating_add).saturating_add(self.identity.source_prior.as_ref().map_or(0,|p|p.estimated_resident_bytes/16)).max(1)
  }
  pub fn study_matches(&self,study:&Study)->bool{serde_json::to_value(&self.identity.study).ok()==serde_json::to_value(study).ok()}
  pub fn prepare_original_residual_prior(&mut self,rows:&[Example],memory:u64,mut work:u64,c:&AtomicBool)->Result<Value>{
-  self.valid(memory,true)?;if self.prior.is_some()||digest_rows(rows)!=self.identity.fitting_digest{return Err("E_SCOPE: exact original transformer fitting source for residual prior".into());}
+  self.valid(memory,true)?;let active=self.identity.active_fit_digest.as_deref().unwrap_or(&self.identity.fitting_digest);
+  if digest_rows(rows)!=active||self.original_source_prior_current(){return Err("E_SCOPE: exact original transformer fitting source for residual prior".into());}
   let available=memory.saturating_sub(self.weights.len()as u64*12).saturating_sub(source_resident_bytes(rows));
+  if let Some(old)=&self.prior{
+   let previous=old.metadata.clone();let prior=old.extend(rows,&self.identity.pieces,&self.identity.merges,&self.identity.fitting_digest,available,&mut work,c)?;
+   // Translate only the lexical bias coordinates so the no-history combined
+   // distribution retains the exact earlier numerical basis. Contextual
+   // lexical changes arise exclusively from new original source observations.
+   let before=old.probabilities(&[],None);let after=prior.probabilities(&[],None);let bias=self.bias();
+   for(i,(&a,&b))in before.iter().zip(&after).enumerate(){self.weights[bias+i]+=a.max(1e-20).ln()-b.max(1e-20).ln();}
+   let report=json!({"schema":"asterion.control.native-transformer-cumulative-original-lexical-prior/1","actualPreviousFrozenOriginalPriorSha256":previous.packed_sha256,"actualCurrentOriginalPriorSha256":prior.metadata.packed_sha256,"actualFreshOriginalTargetCount":prior.metadata.original_targets.saturating_sub(previous.original_targets),"actualCumulativeOriginalTargetCount":prior.metadata.original_targets,"actualCumulativeOriginalSourceGroupCount":prior.metadata.original_source_groups,"actualOriginalSourceFoldMembershipPreserved":true,"actualPreviousNonBiasCoefficientsAndOptimizerPreserved":bias,"actualUnconditionalCombinedDistributionBiasTranslatedAtUnitGate":true,"actualAdaptivePriorGateIsLearned":self.identity.architecture.adaptive_source_prior,"actualPriorCandidateRemainsRecoverable":true,"remainingWork":work,"candidateActivated":false,"actualIndependentCompetenceEstablished":false});
+   self.identity.source_prior=Some(prior.metadata.clone());self.prior=Some(prior);self.valid(memory,true)?;return Ok(report);
+  }
+  if active!=self.identity.fitting_digest{return Err("E_SCOPE: initial lexical resource requires original full fitting ledger".into());}
   let prior=Prior::build(rows,&self.identity.pieces,&self.identity.merges,&self.identity.fitting_digest,available,&mut work,c)?;
   let mut report=self.install_prior(prior,memory)?;report["remainingWork"]=json!(work);report["actualSourcePriorConstructedFromOriginalFit"]=json!(true);Ok(report)
  }
@@ -79,6 +96,9 @@ impl Model{
 
  fn offsets(&self,layer:usize)->[usize;6]{let d=self.identity.architecture.width;let f=self.identity.architecture.feed_forward;let x=self.identity.pieces.len()*d+layer*self.identity.architecture.stride().unwrap();[x,x+d*d,x+2*d*d,x+3*d*d,x+4*d*d,x+4*d*d+f*d]}
  fn bias(&self)->usize{self.weights.len()-self.identity.pieces.len()}
+ fn prior_gate_offset(&self)->Option<usize>{self.identity.architecture.adaptive_source_prior.then(||self.bias()-self.identity.architecture.width-1)}
+ fn prior_strength(&self,h:&[f32])->f32{if let Some(at)=self.prior_gate_offset(){let d=self.identity.architecture.width;let z=numerics::dot(&self.weights[at..at+d],h)+self.weights[at+d];if z>=0.{2./(1.+(-z).exp())}else{let e=z.exp();2.*e/(1.+e)}}else{1.}}
+
  pub fn pin_source(&self)->&str{&self.identity.fitting_digest}
  pub fn target_count(&self)->u64{self.identity.trained_targets}
  pub fn update_count(&self)->u64{self.identity.updates}
@@ -88,14 +108,14 @@ impl Model{
  pub fn context(&self)->usize{self.identity.architecture.context}
  fn valid(&self,memory:u64,training:bool)->Result<()>{
   let a=&self.identity.architecture;let v=self.identity.pieces.len();let n=a.count(v)?;
-  if self.weights.len()!=n||self.weights.iter().any(|w|!w.is_finite())||training&&(self.first.len()!=n||self.second.len()!=n||self.first.iter().any(|v|!v.is_finite())||self.second.iter().any(|v|!v.is_finite()||*v<0.))||self.identity.fit_complete&&(self.identity.trained_targets==0||self.identity.updates==0||self.identity.source_ids.is_empty()||self.identity.source_text_digests.is_empty())||self.identity.pieces.len()!=BASE+self.identity.merges.len()||self.identity.fitting_digest.len()!=64||!self.identity.loss.is_finite()||self.identity.study.architecture!=*a{return Err("E_INTEGRITY: native transformer checkpoint".into());}
+  if self.weights.len()!=n||self.weights.iter().any(|w|!w.is_finite())||training&&(self.first.len()!=n||self.second.len()!=n||self.first.iter().any(|v|!v.is_finite())||self.second.iter().any(|v|!v.is_finite()||*v<0.))||self.identity.fit_complete&&(self.identity.trained_targets==0||self.identity.updates==0||self.identity.source_ids.is_empty()||self.identity.source_text_digests.is_empty())||self.identity.pieces.len()!=BASE+self.identity.merges.len()||self.identity.fitting_digest.len()!=64||!self.identity.loss.is_finite()||self.identity.study.architecture!=*a||!self.identity.study.context_alignment_weight.is_finite()||self.identity.study.context_alignment_weight<0.{return Err("E_INTEGRITY: native transformer checkpoint".into());}
   if self.prior.is_some()!=self.identity.source_prior.is_some()||self.prior.as_ref().is_some_and(|p|self.identity.source_prior.as_ref().is_none_or(|m|m.packed_sha256!=p.metadata.packed_sha256)){return Err("E_INTEGRITY: transformer source prior component changed".into());}if a.resident(v,1,training).saturating_add(self.prior_resident())>memory{return Err(mem_error());}
   for i in 0..BASE{if self.identity.pieces[i]!=(if i<256{vec![i as u8]}else{vec![]}){return Err("E_INTEGRITY: native transformer byte identity".into());}}
   for(i,&(x,y))in self.identity.merges.iter().enumerate(){let id=BASE+i;if x>=id||y>=id||x==BOS||x==EOS||y==BOS||y==EOS||self.identity.pieces[id]!=[self.identity.pieces[x].as_slice(),self.identity.pieces[y].as_slice()].concat(){return Err("E_INTEGRITY: native transformer original merge identity".into());}}
   Ok(())
  }
  pub fn initialize(rows:&[Example],study:Study,memory:u64,mut work:u64,c:&AtomicBool)->Result<Self>{
-  cancelled(c)?;if rows.is_empty()||rows.iter().any(|r|r.text.is_empty()||r.source.is_empty())||!study.learning_rate.is_finite()||study.learning_rate<=0.||study.learning_rate>0.1||study.epochs==0||study.batch_target_tokens==0{return Err("E_INPUT: exact original transformer acquisition policy".into());}
+  cancelled(c)?;if rows.is_empty()||rows.iter().any(|r|r.text.is_empty()||r.source.is_empty())||!study.learning_rate.is_finite()||study.learning_rate<=0.||study.learning_rate>0.1||study.epochs==0||study.batch_target_tokens==0||!study.context_alignment_weight.is_finite()||study.context_alignment_weight<0.{return Err("E_INPUT: exact original transformer acquisition policy".into());}
   let a=&study.architecture;let (pieces,merges)=vocab(rows,a.vocabulary,&mut work,memory,c)?;let v=pieces.len();let n=a.count(v)?;
   if a.resident(v,a.context,true).saturating_add(source_resident_bytes(rows))>memory{return Err(mem_error());}let d=a.width;let f=a.feed_forward;
   let mut rng=study.seed;let mut uniform=||{rng=rng.wrapping_add(0x9e3779b97f4a7c15);let mut z=rng;z=(z^(z>>30)).wrapping_mul(0xbf58476d1ce4e5b9);z=(z^(z>>27)).wrapping_mul(0x94d049bb133111eb);z^=z>>31;((z>>40) as f32/(1u32<<24)as f32*2.-1.)};
@@ -104,7 +124,7 @@ impl Model{
   let mut counts=vec![0.5f64;v];let mut source_ids=BTreeSet::new();let mut source_text_digests=BTreeSet::new();let max=rows.iter().map(|r|r.text.len().max(r.prefix.len())).max().unwrap_or(0);let encoder=indexed_tokenizer::Encoder::new(&merges,max,true);
   for row in rows{cancelled(c)?;take_work(&mut work,encoder.work_extent(row.text.len()))?;for id in encoder.encode(&row.text){counts[id]+=1.;}if row.original_terminal_target(){counts[EOS]+=1.;}source_ids.insert(hash(row.source.as_bytes()));source_text_digests.insert(hash(row.text.as_bytes()));if row.has_original_context(){source_text_digests.insert(hash(row.prefix.as_bytes()));}source_text_digests.insert(row.content_digest());}
   let total=counts.iter().sum::<f64>();for(i,count)in counts.into_iter().enumerate(){weights[n-v+i]=(count/total).ln()as f32;}
-  let identity=Identity{architecture:a.clone(),pieces,merges,fitting_digest:digest_rows(rows),active_fit_digest:None,source_ids,source_text_digests,trained_targets:0,updates:0,loss:0.,fit_complete:false,study,cursor:Cursor{epoch:0,row:0,next_target:0},source_prior:None};
+  let identity=Identity{architecture:a.clone(),pieces,merges,fitting_digest:digest_rows(rows),active_fit_digest:None,source_ids,source_text_digests,trained_targets:0,updates:0,loss:0.,fit_complete:false,study,cursor:Cursor{epoch:0,row:0,next_target:0},source_prior:None,context_alignment_pairs:0,context_response_pairs:0};
   let model=Self{identity,weights,first:vec![0.;n],second:vec![0.;n],prior:None};model.valid(memory,true)?;Ok(model)
  }
  fn forward(&self,ids:&[usize],offset:usize,c:&AtomicBool)->Result<Forward>{
@@ -127,10 +147,19 @@ impl Model{
   let(hidden,final_inv):(Vec<_>,Vec<_>)=x.iter().map(|v|rms(v)).unzip();Ok(Forward{layers,hidden,final_inv})
  }
  fn distribution(&self,h:&[f32])->Result<Vec<f32>>{self.distribution_with_prior(h,&[],None)}
- fn distribution_with_prior(&self,h:&[f32],history:&[usize],own_source_fold:Option<usize>)->Result<Vec<f32>>{let d=self.identity.architecture.width;let v=self.identity.pieces.len();let mut p=matrix_rows(&self.weights[..v*d],d).zip(&self.weights[self.bias()..]).map(|(row,&b)|numerics::dot(row,h)+b).collect::<Vec<_>>();if let Some(prior)=&self.prior{for(logit,p)in p.iter_mut().zip(prior.probabilities(history,own_source_fold)){*logit+=p.max(1e-20).ln();}}softmax(&mut p)?;Ok(p)}
+ fn distribution_with_prior(&self,h:&[f32],history:&[usize],own_source_fold:Option<usize>)->Result<Vec<f32>>{self.distribution_parts(h,history,own_source_fold).map(|p|p.0)}
+ fn distribution_parts(&self,h:&[f32],history:&[usize],own_source_fold:Option<usize>)->Result<(Vec<f32>,Option<Vec<f32>>,f32)>{
+  let d=self.identity.architecture.width;let v=self.identity.pieces.len();let mut p=matrix_rows(&self.weights[..v*d],d).zip(&self.weights[self.bias()..]).map(|(row,&b)|numerics::dot(row,h)+b).collect::<Vec<_>>();
+  let strength=self.prior_strength(h);let prior=self.prior.as_ref().map(|prior|prior.probabilities(history,own_source_fold).into_iter().map(|p|p.max(1e-20).ln()).collect::<Vec<_>>());
+  if let Some(logs)=&prior{for(logit,&log)in p.iter_mut().zip(logs){*logit+=strength*log;}}softmax(&mut p)?;Ok((p,prior,strength))
+ }
  fn backward(&self,ids:&[usize],offset:usize,labels:&[usize],first_target_index:usize,forward:&Forward,grad:&mut[f32],c:&AtomicBool,own_source_fold:Option<usize>)->Result<(f64,usize,usize)>{
-  let a=&self.identity.architecture;let d=a.width;let f=a.feed_forward;let t=ids.len();let v=self.identity.pieces.len();let heads=a.heads;let width=d/heads;let bias=self.bias();let mut dy=vec![vec![0.;d];t];let mut loss=0f64;let mut targets=0usize;let mut correct=0usize;
-  for i in 0..t{cancelled(c)?;if offset+i+1<first_target_index{continue;}let target=labels[i];let h=&forward.hidden[i];let mut p=self.distribution_with_prior(h,&ids[..=i],own_source_fold)?;let confidence=p[target];loss-=f64::from(confidence.max(1e-20).ln());if p.iter().enumerate().max_by(|a,b|a.1.total_cmp(b.1)).is_some_and(|(j,_)|j==target){correct+=1;}targets+=1;p[target]-=1.;let mut dh=vec![0.;d];for(id,&g)in p.iter().enumerate(){grad[bias+id]+=g;numerics::axpy(&mut grad[id*d..(id+1)*d],h,g);numerics::axpy(&mut dh,&self.weights[id*d..(id+1)*d],g);}dy[i]=rms_rev(&dh,h,forward.final_inv[i]);}
+  let d=self.identity.architecture.width;let t=ids.len();let bias=self.bias();let mut dy=vec![vec![0.;d];t];let mut loss=0f64;let mut targets=0usize;let mut correct=0usize;
+  for i in 0..t{cancelled(c)?;if offset+i+1<first_target_index{continue;}let target=labels[i];let h=&forward.hidden[i];let(mut p,prior_logs,prior_strength)=self.distribution_parts(h,&ids[..=i],own_source_fold)?;let confidence=p[target];loss-=f64::from(confidence.max(1e-20).ln());if p.iter().enumerate().max_by(|a,b|a.1.total_cmp(b.1)).is_some_and(|(j,_)|j==target){correct+=1;}targets+=1;p[target]-=1.;let mut dh=vec![0.;d];for(id,&g)in p.iter().enumerate(){grad[bias+id]+=g;numerics::axpy(&mut grad[id*d..(id+1)*d],h,g);numerics::axpy(&mut dh,&self.weights[id*d..(id+1)*d],g);}if let(Some(at),Some(logs))=(self.prior_gate_offset(),prior_logs){let dz=numerics::dot(&p,&logs)*prior_strength*(1.-prior_strength/2.);numerics::axpy(&mut grad[at..at+d],h,dz);grad[at+d]+=dz;numerics::axpy(&mut dh,&self.weights[at..at+d],dz);}dy[i]=rms_rev(&dh,h,forward.final_inv[i]);}
+  self.propagate_hidden(ids,offset,forward,grad,dy,c)?;Ok((loss,targets,correct))
+ }
+ fn propagate_hidden(&self,ids:&[usize],offset:usize,forward:&Forward,grad:&mut[f32],mut dy:Vec<Vec<f32>>,c:&AtomicBool)->Result<()>{
+  let a=&self.identity.architecture;let d=a.width;let f=a.feed_forward;let t=ids.len();let heads=a.heads;let width=d/heads;
   for l in (0..a.layers).rev(){cancelled(c)?;let tr=&forward.layers[l];let [oq,ok,ov,oo,of1,of2]=self.offsets(l);let mut dx=dy;let mut dmix=vec![vec![0.;d];t];
    for i in 0..t{let mut da=vec![0.;f];mat_rev(&self.weights[of2..of2+d*f],&tr.act[i],&dx[i],&mut grad[of2..of2+d*f],&mut da);
     for(j,g)in da.iter_mut().enumerate(){*g*=gelu_derivative(tr.pre[i][j]);}
@@ -145,7 +174,53 @@ impl Model{
    dy=dx;
   }
   for(i,&id)in ids.iter().enumerate(){sum_into(&mut grad[id*d..(id+1)*d],&dy[i]);}
-  Ok((loss,targets,correct))
+  Ok(())
+ }
+ /// Real original context-response alignment, independent of next-token
+ /// loss. Same-language correspondence negatives originate in different
+ /// source groups; this is a source pairing task, not a factual contradiction
+ /// or a manufactured reply. The exact shared transformer receives both
+ /// contextual and generation gradients. No held-out rows enter this path.
+ fn original_context_alignment(&self,segments:[&[usize];4],grad:&mut[f32],scale:f32,c:&AtomicBool)->Result<f64>{
+  let d=self.identity.architecture.width;let mut traces=Vec::with_capacity(4);let mut units=Vec::with_capacity(4);let mut norms=Vec::with_capacity(4);
+  for ids in segments{
+   let trace=self.forward(ids,0,c)?;let mut sum=vec![0.;d];for h in &trace.hidden{sum_into(&mut sum,h);}
+   let norm=numerics::dot(&sum,&sum).sqrt().max(1e-8);let unit=sum.into_iter().map(|x|x/norm).collect::<Vec<_>>();
+   traces.push(trace);units.push(unit);norms.push(norm);
+  }
+  let temperature=0.1f32;let mut derivative=vec![vec![0.;d];4];let mut loss=0f64;
+  // Match each of two original contexts to its response, and vice versa.
+  // The competing original response is not labeled false or impossible.
+  for direction in 0..2{let (left,right)=if direction==0{(0,2)}else{(2,0)};for i in 0..2{
+   let l=left+i;let mut p=(0..2).map(|j|numerics::dot(&units[l],&units[right+j])/temperature).collect::<Vec<_>>();softmax(&mut p)?;
+   loss-=f64::from(p[i].max(1e-20).ln())/4.;p[i]-=1.;
+   for(j,&g)in p.iter().enumerate(){let r=right+j;let g=g*scale/(4.*temperature);numerics::axpy(&mut derivative[l],&units[r],g);numerics::axpy(&mut derivative[r],&units[l],g);}
+  }}
+  for i in 0..4{let trace=&traces[i];let dot=numerics::dot(&derivative[i],&units[i]);let pooled=derivative[i].iter().zip(&units[i]).map(|(&g,&u)|(g-dot*u)/norms[i]).collect::<Vec<_>>();
+   let dy=trace.hidden.iter().zip(&trace.final_inv).map(|(h,&inv)|rms_rev(&pooled,h,inv)).collect::<Vec<_>>();
+   self.propagate_hidden(segments[i],0,trace,grad,dy,c)?;
+  }
+  Ok(loss)
+ }
+ /// Contrast actual conditional generation likelihood for the two original
+ /// context/response correspondences. Unlike a contextless language loss,
+ /// this differentiates the correct original answer from another real answer
+ /// drawn from a different source. Both source pairs receive positive
+ /// supervision; no generated answer or independent evaluation is fitted.
+ fn original_causal_response_correspondence(&self,contexts:[&[usize];2],targets:[&[usize];2],role:&[usize],folds:[Option<usize>;2],grad:&mut[f32],scale:f32,c:&AtomicBool)->Result<f64>{
+  let mut losses=[[0f64;2];2];let mut counts=[[0usize;2];2];let mut derivatives=Vec::with_capacity(4);
+  for i in 0..2{for j in 0..2{cancelled(c)?;
+   let mut sequence=Vec::with_capacity(contexts[i].len()+role.len()+targets[j].len());sequence.extend_from_slice(contexts[i]);sequence.extend_from_slice(role);let first=sequence.len();sequence.extend_from_slice(targets[j]);
+   if first==0||targets[j].is_empty()||sequence.len()-1>self.identity.architecture.context{return Err("E_RESOURCE: native original causal correspondence extent".into());}
+   let input=&sequence[..sequence.len()-1];let forward=self.forward(input,0,c)?;let mut derivative=vec![0.;self.weights.len()];let(loss,count,_)=self.backward(input,0,&sequence[1..],first,&forward,&mut derivative,c,folds[j])?;
+   if count!=targets[j].len(){return Err("E_INTEGRITY: original conditional response targets changed".into());}losses[i][j]=loss/count as f64;counts[i][j]=count;derivatives.push(derivative);
+  }}
+  let mut coefficients=[[0f32;2];2];let mut objective=0f64;
+  for direction in 0..2{for i in 0..2{let mut p=(0..2).map(|j|-(if direction==0{losses[i][j]}else{losses[j][i]})as f32).collect::<Vec<_>>();softmax(&mut p)?;objective-=f64::from(p[i].max(1e-20).ln())/4.;p[i]-=1.;
+   for(j,&g)in p.iter().enumerate(){if direction==0{coefficients[i][j]-=g/4.;}else{coefficients[j][i]-=g/4.;}}
+  }}
+  for i in 0..2{for j in 0..2{numerics::axpy(grad,&derivatives[i*2+j],scale*coefficients[i][j]/counts[i][j]as f32);}}
+  Ok(objective)
  }
  fn update(&mut self,gradient:&[f32],targets:usize)->Result<()>{
   if targets==0{return Ok(());}let inv=1./targets as f64;let norm=gradient.iter().map(|&g|(f64::from(g)*inv).powi(2)).sum::<f64>().sqrt();if !norm.is_finite(){return Err("E_NUMERIC: native transformer derivative norm".into());}
@@ -160,27 +235,67 @@ impl Model{
  pub fn fit_quantum(&mut self,rows:&[Example],memory:u64,mut work:u64,c:&AtomicBool)->Result<Value>{
   self.valid(memory,true)?;if self.completed()||digest_rows(rows)!=self.identity.active_fit_digest.as_deref().unwrap_or(&self.identity.fitting_digest){return Err("E_REVISION: exact original transformer study source required".into());}
   let a=self.identity.architecture.clone();let v=self.identity.pieces.len();if a.resident(v,a.context,true).saturating_add(source_resident_bytes(rows)).saturating_add(self.prior_resident())>memory{return Err(mem_error());}
-  let max=rows.iter().map(|r|r.prefix.len().max(r.text.len())).max().unwrap_or(0);let merges=self.identity.merges.clone();let encoder=indexed_tokenizer::Encoder::new(&merges,max,true);let mut grad=vec![0.;self.weights.len()];let mut batch=0usize;let mut count=0usize;let mut correct=0usize;let mut loss=0f64;
+  let max=rows.iter().map(|r|r.prefix.len().max(r.text.len())).max().unwrap_or(0);let merges=self.identity.merges.clone();let encoder=indexed_tokenizer::Encoder::new(&merges,max,true);let mut grad=vec![0.;self.weights.len()];let mut batch=0usize;let mut count=0usize;let mut correct=0usize;let mut loss=0f64;let mut alignment_loss=0f64;let mut alignment_pairs=0u64;let mut response_loss=0f64;let mut response_pairs=0u64;let mut batch_aligned=false;
+  let alignment_weight=self.identity.study.context_alignment_weight;let mut contexts=BTreeMap::<&str,Vec<usize>>::new();
+  if alignment_weight>0.{for (position,row) in rows.iter().enumerate(){if row.has_original_context(){contexts.entry(&row.language).or_default().push(position);}}}
+  let trace_memory=a.resident(v,a.context,true).saturating_sub(self.weights.len()as u64*16);
+  let alignment_memory=self.minimum_fit_memory(rows).saturating_add(trace_memory.saturating_mul(3));let response_memory=alignment_memory.saturating_add(self.weights.len()as u64*16);
   while self.identity.cursor.epoch<self.identity.study.epochs{cancelled(c)?;if self.identity.cursor.row>=rows.len(){self.identity.cursor.row=0;self.identity.cursor.next_target=0;self.identity.cursor.epoch+=1;continue;}
    let row=&rows[self.identity.cursor.row];let encode_work=encoder.work_extent(row.prefix.len()).saturating_add(encoder.work_extent(row.text.len()));if encode_work>work{break;}work-=encode_work;
    let prefix=encoder.encode(&row.prefix);let anchor=prefix.len()+1;let mut ids=std::iter::once(BOS).chain(prefix).chain(encoder.encode(&row.text)).collect::<Vec<_>>();if row.original_terminal_target(){ids.push(EOS);}
    let pos=self.identity.cursor.next_target.max(anchor);if pos>=ids.len(){self.identity.cursor.row+=1;self.identity.cursor.next_target=0;continue;}
    let start=pos.saturating_sub((a.context/2).max(1));let end=ids.len().min(start+a.context+1);let n=end-start-1;let targets=end-pos;let charge=a.work(v,n,targets,true).saturating_add((self.weights.len()as u64).saturating_mul(32)).saturating_add(if self.prior.is_some(){(v as u64).saturating_mul(targets as u64).saturating_mul(32)}else{0});if charge>work{break;}work-=charge;
    let forward=self.forward(&ids[start..end-1],start,c)?;let (l,trained,right)=self.backward(&ids[start..end-1],start,&ids[start+1..end],pos,&forward,&mut grad,c,self.prior.as_ref().and_then(|p|p.original_source_fold(&row.source)))?;loss+=l;count+=trained;correct+=right;batch+=trained;
+   if alignment_weight>0.&&!batch_aligned&&pos==anchor&&row.has_original_context()&&memory>=alignment_memory&&trained>0{
+    if let Some(pool)=contexts.get(row.language.as_str()){
+     let current=pool.partition_point(|&i|i<=self.identity.cursor.row);let partner=(0..pool.len()).map(|n|pool[(current+n)%pool.len()]).find(|&j|rows[j].source!=row.source&&rows[j].text!=row.text&&rows[j].ablated_prefix()==row.ablated_prefix());
+     if let Some(j)=partner{let other=&rows[j];
+      let texts=[correspondence_context(row),correspondence_context(other),row.text.as_str(),other.text.as_str()];let encode_charge=texts.iter().map(|t|encoder.work_extent(t.len())).fold(0u64,u64::saturating_add);
+      if encode_charge<=work{work-=encode_charge;let ids=texts.iter().enumerate().map(|(i,t)|{let mut ids=encoder.encode(t);if ids.len()>a.context{if i<2{ids.drain(..ids.len()-a.context);}else{ids.truncate(a.context);}}ids}).collect::<Vec<_>>();
+       if ids.iter().all(|v|!v.is_empty()){
+        let charge=ids.iter().map(|v|a.work(self.identity.pieces.len(),v.len(),0,true)).fold(0u64,u64::saturating_add);
+        if charge<=work{work-=charge;alignment_loss+=self.original_context_alignment([&ids[0],&ids[1],&ids[2],&ids[3]],&mut grad,alignment_weight*trained as f32,c)?;alignment_pairs+=1;batch_aligned=true;
+         if memory>=response_memory{
+          let role_cost=encoder.work_extent(row.ablated_prefix().len());if role_cost<=work{work-=role_cost;let role=encoder.encode(row.ablated_prefix());
+           let remaining=a.context.saturating_sub(role.len());let n=ids[0].len().min(ids[1].len()).min(remaining/2);let response_limit=remaining.saturating_sub(n);let t0=ids[2].len().min(response_limit);let t1=ids[3].len().min(response_limit);
+           if n>0&&t0>0&&t1>0{let cells=[t0,t1,t0,t1];let charge=cells.iter().map(|&t|a.work(v,n+role.len()+t-1,t,true).saturating_add(if self.prior.is_some(){(v as u64).saturating_mul(t as u64).saturating_mul(32)}else{0})).fold(0u64,u64::saturating_add);
+            if charge<=work{work-=charge;let folds=[self.prior.as_ref().and_then(|p|p.original_source_fold(&row.source)),self.prior.as_ref().and_then(|p|p.original_source_fold(&other.source))];response_loss+=self.original_causal_response_correspondence([&ids[0][ids[0].len()-n..],&ids[1][ids[1].len()-n..]],[&ids[2][..t0],&ids[3][..t1]],&role,folds,&mut grad,alignment_weight*trained as f32,c)?;response_pairs+=1;}
+           }
+          }
+         }
+        }
+       }
+      }
+     }
+    }
+   }
    self.identity.cursor.next_target=end;if end>=ids.len(){self.identity.cursor.row+=1;self.identity.cursor.next_target=0;}
-   if batch>=self.identity.study.batch_target_tokens{self.update(&grad,batch)?;grad.fill(0.);batch=0;}
+   if batch>=self.identity.study.batch_target_tokens{self.update(&grad,batch)?;grad.fill(0.);batch=0;batch_aligned=false;}
   }
   if batch>0{self.update(&grad,batch)?;}
+  self.identity.context_alignment_pairs=self.identity.context_alignment_pairs.saturating_add(alignment_pairs);self.identity.context_response_pairs=self.identity.context_response_pairs.saturating_add(response_pairs);
   if count>0{self.identity.loss=loss/count as f64;}
   self.identity.fit_complete=self.identity.cursor.epoch>=self.identity.study.epochs;
-  Ok(json!({"schema":"asterion.control.native-transformer-original-fit/1","actualNativeTrainedTargets":self.identity.trained_targets,"actualNativeUpdates":self.identity.updates,"actualTargetsThisGrant":count,"actualFitNextTokenAccuracyThisGrant":if count==0{0.}else{correct as f64/count as f64},"actualFitMeanCrossEntropyThisGrant":self.identity.loss,"actualFitComplete":self.completed(),"actualOriginalSourceCursor":self.identity.cursor,"actualParameters":self.weights.len(),"remainingWork":work,"candidateActivated":false,"independentConversationCompetenceEstablished":false}))
+  Ok(json!({"schema":"asterion.control.native-transformer-original-fit/1","actualNativeTrainedTargets":self.identity.trained_targets,"actualNativeUpdates":self.identity.updates,"actualTargetsThisGrant":count,"actualFitNextTokenAccuracyThisGrant":if count==0{0.}else{correct as f64/count as f64},"actualFitMeanCrossEntropyThisGrant":self.identity.loss,"actualFitComplete":self.completed(),"actualOriginalContextAlignmentPairsThisGrant":alignment_pairs,"actualTotalOriginalContextAlignmentPairs":self.identity.context_alignment_pairs,"actualMeanContextAlignmentLossThisGrant":(alignment_pairs>0).then(||alignment_loss/alignment_pairs as f64),"actualOriginalCausalResponseCorrespondencePairsThisGrant":response_pairs,"actualTotalOriginalCausalResponseCorrespondencePairs":self.identity.context_response_pairs,"actualMeanCausalResponseCorrespondenceLossThisGrant":(response_pairs>0).then(||response_loss/response_pairs as f64),"actualContextAlignmentWeight":alignment_weight,"actualContextAlignmentPhysicalGrantAvailable":memory>=alignment_memory,"actualContextAlignmentEstimatedMemoryBytes":alignment_memory,"actualCausalResponseCorrespondenceEstimatedMemoryBytes":response_memory,"actualContextAlignmentDoesNotEstablishConversationCompetence":true,"actualOriginalSourceCursor":self.identity.cursor,"actualParameters":self.weights.len(),"actualAdaptiveOriginalSourcePriorGate":self.identity.architecture.adaptive_source_prior,"remainingWork":work,"candidateActivated":false,"independentConversationCompetenceEstablished":false}))
  }
 }
 
 #[derive(Clone,Serialize,Deserialize)]struct LayerCache{keys:Vec<Vec<f32>>,values:Vec<Vec<f32>>}
-#[derive(Clone,Serialize,Deserialize)]struct State{layers:Vec<LayerCache>,position:usize,hidden:Vec<f32>,#[serde(default)]history:Vec<usize>}
+#[derive(Clone,Serialize,Deserialize)]struct State{layers:Vec<LayerCache>,position:usize,#[serde(default)]origin:usize,hidden:Vec<f32>,#[serde(default)]history:Vec<usize>}
 impl Model{
- fn state(&self)->State{State{layers:(0..self.identity.architecture.layers).map(|_|LayerCache{keys:Vec::new(),values:Vec::new()}).collect(),position:0,hidden:vec![],history:vec![]}}
+ fn state(&self)->State{State{layers:(0..self.identity.architecture.layers).map(|_|LayerCache{keys:Vec::new(),values:Vec::new()}).collect(),position:0,origin:0,hidden:vec![],history:vec![]}}
+ /// A stack of finite causal attention windows has a finite exact
+ /// receptive field. Retaining L*(C-1)+1 input positions is sufficient
+ /// for the final hidden state AND every retained key/value in every layer.
+ /// Use absolute rotary positions; earlier original source remains in the
+ /// common evidence/discourse, but the learned model cannot depend on it
+ /// beyond this computational field unless it is explicitly retrieved.
+ fn receptive_tokens(&self)->usize{let a=&self.identity.architecture;a.layers.saturating_mul(a.context.saturating_sub(1)).saturating_add(1).max(2)}
+ fn state_at(&self,origin:usize)->State{let mut state=self.state();state.origin=origin;state.position=origin;state}
+ fn prefill_retained_field(&self,prefix:&[usize],c:&AtomicBool)->Result<State>{
+  let total=prefix.len().saturating_add(1);let origin=total.saturating_sub(self.receptive_tokens());let mut state=self.state_at(origin);
+  for i in origin..total{self.consume(&mut state,if i==0{BOS}else{prefix[i-1]},c)?;}Ok(state)
+ }
  fn consume(&self,state:&mut State,id:usize,c:&AtomicBool)->Result<()> {
   cancelled(c)?;let a=&self.identity.architecture;let d=a.width;let f=a.feed_forward;let heads=a.heads;let width=d/heads;if id>=self.identity.pieces.len(){return Err("E_INTEGRITY: native transformer input token".into());}
   let mut x=self.weights[id*d..(id+1)*d].to_vec();let pos=state.position;
@@ -188,11 +303,19 @@ impl Model{
    sum_into(&mut x,&mat(&self.weights[oo..oo+d*d],&mix,d));let(n,_)=rms(&x);let f1=mat(&self.weights[of1..of1+f*d],&n,f).into_iter().map(gelu).collect::<Vec<_>>();sum_into(&mut x,&mat(&self.weights[of2..of2+d*f],&f1,d));
   }state.position=state.position.saturating_add(1);state.hidden=rms(&x).0;state.history.push(id);if state.history.len()>2{state.history.remove(0);}Ok(())
  }
- fn state_valid(&self,s:&State)->bool{let a=&self.identity.architecture;s.layers.len()==a.layers&&s.history.len()==s.position.min(2)&&s.history.iter().all(|&id|id<self.identity.pieces.len())&&(s.hidden.len()==a.width||s.position==0&&s.hidden.is_empty())&&s.hidden.iter().all(|v|v.is_finite())&&s.layers.iter().all(|l|l.keys.len()==l.values.len()&&l.keys.len()==s.position.min(a.context)&&l.keys.iter().chain(&l.values).all(|x|x.len()==a.width&&x.iter().all(|v|v.is_finite())))}
+ fn state_valid(&self,s:&State)->bool{let a=&self.identity.architecture;s.origin<=s.position&&s.layers.len()==a.layers&&s.history.len()==s.position.saturating_sub(s.origin).min(2)&&s.history.iter().all(|&id|id<self.identity.pieces.len())&&(s.hidden.len()==a.width||s.position==s.origin&&s.hidden.is_empty())&&s.hidden.iter().all(|v|v.is_finite())&&s.layers.iter().all(|l|l.keys.len()==l.values.len()&&l.keys.len()==s.position.saturating_sub(s.origin).min(a.context)&&l.keys.iter().chain(&l.values).all(|x|x.len()==a.width&&x.iter().all(|v|v.is_finite())))}
  fn inference_resident(&self,beams:usize,source_bytes:usize)->u64{let a=&self.identity.architecture;let cache=(a.layers as u64).saturating_mul(a.context as u64).saturating_mul(a.width as u64).saturating_mul(8).saturating_mul(beams as u64).saturating_mul(8);(self.weights.len()as u64).saturating_mul(4).saturating_add(cache).saturating_add((source_bytes as u64).saturating_mul(16)).saturating_add((self.identity.pieces.len()as u64).saturating_mul(64)).saturating_add(self.prior_resident())}
  fn consume_work(&self)->u64{let a=&self.identity.architecture;let d=a.width as u64;let f=a.feed_forward as u64;(a.layers as u64).saturating_mul(d*d*4+d*f*2+(a.context as u64)*d*4).saturating_mul(4)}
  fn predict_work(&self)->u64{(self.identity.pieces.len()as u64).saturating_mul(self.identity.architecture.width as u64+8).saturating_mul(4).saturating_add(if self.prior.is_some(){(self.identity.pieces.len()as u64).saturating_mul(32)}else{0})}
  fn original_ids(&self,text:&str,memory:u64,work:&mut u64)->Result<Vec<usize>>{let encoder=indexed_tokenizer::Encoder::new(&self.identity.merges,text.len(),indexed_tokenizer::Encoder::estimate(self.identity.merges.len(),text.len())<=memory/8);take_work(work,encoder.work_extent(text.len()))?;Ok(encoder.encode(text))}
+ /// Measure the actual frozen tokenizer extent without running the learned
+ /// matrix computation. The caller can allocate competing original contexts
+ /// against the real direct-attention window instead of an assumed byte ratio.
+ pub fn context_profile(&self,text:&str,memory:u64,mut work:u64,c:&AtomicBool)->Result<Value>{
+  cancelled(c)?;self.valid(memory,false)?;if self.inference_resident(1,text.len())>memory{return Err(mem_error());}
+  let tokens=self.original_ids(text,memory,&mut work)?.len();cancelled(c)?;
+  Ok(json!({"actualEncodedOriginalTokens":tokens,"actualDirectAttentionTokens":self.identity.architecture.context,"actualEffectiveCausalReceptiveFieldTokens":self.receptive_tokens(),"remainingWork":work}))
+ }
  pub fn represent(&self,pin:&str,text:&str,memory:u64,mut work:u64,c:&AtomicBool)->Result<Value>{self.valid(memory,false)?;if self.inference_resident(1,text.len())>memory{return Err(mem_error());}let ids=self.original_ids(text,memory,&mut work)?;let mut state=self.state();let d=self.identity.architecture.width;let mut pooled=vec![0f64;d];for(id_index,id)in std::iter::once(BOS).chain(ids.iter().copied()).enumerate(){take_work(&mut work,self.consume_work())?;self.consume(&mut state,id,c)?;if id_index>0{for(j,&v)in state.hidden.iter().enumerate(){pooled[j]+=f64::from(v);}}}
   let norm=|x:&[f64]|->Result<Vec<f32>>{let r=x.iter().map(|v|v*v).sum::<f64>().sqrt();if !r.is_finite()||r<=0.{return Err("E_NUMERIC: unresolved native transformer source vector".into());}Ok(x.iter().map(|v|(v/r)as f32).collect())};let vector=norm(&state.hidden.iter().map(|&x|f64::from(x)).collect::<Vec<_>>())?.into_iter().chain(norm(&pooled)?).collect::<Vec<_>>();
   Ok(json!({"schema":"asterion.control.native-learned-contextual-representation/2","checkpointSha256":pin,"originalTextSha256":hash(text.as_bytes()),"actualEncodedOriginalTokens":ids.len(),"actualOriginalPositionsRepresented":ids.len(),"actualFinalAndWholeSourcePooledComponents":true,"actualComponentWidth":d,"actualNativeStateVectorSha256":hash(&serde_json::to_vec(&vector).map_err(|e|e.to_string())?),"actualNativeStateVector":vector,"actualNativeNumericalContextObserved":true,"actualSemanticEquivalenceEstablished":false,"actualExternalEffectAuthorityChanged":false,"remainingWork":work}))
@@ -211,18 +334,18 @@ impl Model{
  /// original full prefix and every active key/value state. It has no effect
  /// authority or automatically asserted meaning.
  pub fn propose(&self,pin:&str,prompt:&str,cursor:Option<&Value>,memory:u64,mut work:u64,max_tokens:u64,c:&AtomicBool)->Result<Value>{
-  self.valid(memory,false)?;if self.inference_resident(2,prompt.len())>memory{return Err(mem_error());}if !self.completed()||max_tokens==0{return Err("E_SCOPE: exact frozen transformer candidate required".into());}let width=2usize;let limit=usize::try_from(max_tokens).map_err(|_|mem_error())?;let prefix=self.original_ids(prompt,memory,&mut work)?;let identity=hash(&serde_json::to_vec(&json!([pin,prompt,limit,"native-transformer-ordinary/1"])).map_err(|e|e.to_string())?);let mut decode=if let Some(cursor)=cursor{
+  self.valid(memory,false)?;if self.inference_resident(2,prompt.len())>memory{return Err(mem_error());}if !self.completed()||max_tokens==0{return Err("E_SCOPE: exact frozen transformer candidate required".into());}let width=2usize;let limit=usize::try_from(max_tokens).map_err(|_|mem_error())?;let prefix=self.original_ids(prompt,memory,&mut work)?;let initial_origin=prefix.len().saturating_add(1).saturating_sub(self.receptive_tokens());let identity=hash(&serde_json::to_vec(&json!([pin,prompt,limit,"native-transformer-ordinary/3"])).map_err(|e|e.to_string())?);let mut decode=if let Some(cursor)=cursor{
    let raw=cursor["candidateDecodingCursor"].clone();let digest=hash(&serde_json::to_vec(&raw).map_err(|e|e.to_string())?);if cursor["candidateDecodingCursorSha256"]!=digest{return Err("E_INTEGRITY: transformer exact continuation digest".into());}let x:Decode=serde_json::from_value(raw).map_err(|e|e.to_string())?;
-   if x.identity!=identity||x.step>limit||x.prefill>prefix.len()+1||x.beams.len()>width||x.completed.len()>width||x.beams.iter().any(|b|b.tokens.len()!=x.step||!self.state_valid(&b.state)||b.state.position!=x.prefill+b.tokens.len()||!b.log_probability.is_finite()||b.log_probability>0.||!b.cycle_penalty.is_finite()||b.cycle_penalty<0.||b.tokens.iter().any(|&i|i>=self.identity.pieces.len()||i==BOS||i==EOS))||x.completed.iter().any(|b|b.tokens.iter().any(|&i|i>=self.identity.pieces.len())){return Err("E_INTEGRITY: transformer original continuation state".into());}x
-  }else{Decode{identity,step:0,prefill:0,beams:vec![Beam{state:self.state(),tokens:vec![],log_probability:0.,cycle_penalty:0.,utf8_tail:vec![]}],completed:vec![],rows_scored:0}};
+   if x.identity!=identity||x.step>limit||x.prefill<initial_origin||x.prefill>prefix.len()+1||x.beams.len()>width||x.completed.len()>width||x.beams.iter().any(|b|b.tokens.len()!=x.step||!self.state_valid(&b.state)||b.state.origin!=initial_origin||b.state.position!=x.prefill+b.tokens.len()||!b.log_probability.is_finite()||b.log_probability>0.||!b.cycle_penalty.is_finite()||b.cycle_penalty<0.||b.tokens.iter().any(|&i|i>=self.identity.pieces.len()||i==BOS||i==EOS))||x.completed.iter().any(|b|b.tokens.iter().any(|&i|i>=self.identity.pieces.len())){return Err("E_INTEGRITY: transformer original continuation state".into());}x
+  }else{Decode{identity,step:0,prefill:initial_origin,beams:vec![Beam{state:self.state_at(initial_origin),tokens:vec![],log_probability:0.,cycle_penalty:0.,utf8_tail:vec![]}],completed:vec![],rows_scored:0}};
   let mut prefilled=0usize;let mut decoded=0usize;while decode.prefill<prefix.len()+1&&work>=self.consume_work(){cancelled(c)?;work-=self.consume_work();let id=if decode.prefill==0{BOS}else{prefix[decode.prefill-1]};self.consume(&mut decode.beams[0].state,id,c)?;decode.prefill+=1;prefilled+=1;}
   while decode.prefill==prefix.len()+1&&decode.step<limit&&!decode.beams.is_empty(){cancelled(c)?;let charge=(decode.beams.len()as u64).saturating_mul(self.predict_work()).saturating_add(width as u64*self.consume_work());if charge>work{break;}work-=charge;let mut candidates=Vec::<(usize,usize,f64,f64,Vec<u8>)>::new();
-   for (at,b)in decode.beams.iter().enumerate(){let probs=self.distribution_with_prior(&b.state.hidden,&b.state.history,None)?;decode.rows_scored=decode.rows_scored.saturating_add(probs.len()as u64);let penalties=cycle_penalties(&b.tokens);let mut best=Vec::<(usize,f64,f64,Vec<u8>)>::new();for(id,p)in probs.into_iter().enumerate(){if id==BOS||p<=0.{continue;}let penalty=if id==EOS{0.}else{penalties.get(&id).copied().unwrap_or(0.)};let log=b.log_probability+f64::from(p).ln();if id==EOS{if b.utf8_tail.is_empty()&&!b.tokens.is_empty(){decode.completed.push(Sentence{tokens:b.tokens.clone(),log_probability:log,cycle_penalty:b.cycle_penalty,ended:true});}continue;}let Some(t)=tail(&b.utf8_tail,&self.identity.pieces[id])else{continue;};let row=(id,log,b.cycle_penalty+penalty,t);if best.len()<width||best.last().is_some_and(|x|row.1-row.2>x.1-x.2){best.push(row);best.sort_by(|a,b|(b.1-b.2).total_cmp(&(a.1-a.2)).then(a.0.cmp(&b.0)));best.truncate(width);}}
+   for (at,b)in decode.beams.iter().enumerate(){let probs=self.distribution_with_prior(&b.state.hidden,&b.state.history,None)?;decode.rows_scored=decode.rows_scored.saturating_add(probs.len()as u64);let penalties=cycle_penalties(&b.tokens);let mut best=Vec::<(usize,f64,f64,Vec<u8>)>::new();for(id,p)in probs.into_iter().enumerate(){if id==BOS||p<=0.{continue;}let penalty=if id==EOS{0.}else{penalties.get(&id).copied().unwrap_or(0.)};let log=b.log_probability+f64::from(p).ln();let t=if id==EOS{if !b.utf8_tail.is_empty()||b.tokens.is_empty(){continue;}Vec::new()}else{let Some(t)=tail(&b.utf8_tail,&self.identity.pieces[id])else{continue;};t};let row=(id,log,b.cycle_penalty+penalty,t);if best.len()<width||best.last().is_some_and(|x|row.1-row.2>x.1-x.2){best.push(row);best.sort_by(|a,b|(b.1-b.2).total_cmp(&(a.1-a.2)).then(a.0.cmp(&b.0)));best.truncate(width);}}
     candidates.extend(best.into_iter().map(|(id,log,penalty,tail)|(at,id,log,penalty,tail)));}
-   self.retain(&mut decode.completed,width);candidates.sort_by(|a,b|(b.2-b.3).total_cmp(&(a.2-a.3)).then(a.1.cmp(&b.1)));candidates.truncate(width);let mut next=Vec::new();for(at,id,log,penalty,utf8)in candidates{let mut b=decode.beams[at].clone();b.tokens.push(id);b.log_probability=log;b.cycle_penalty=penalty;b.utf8_tail=utf8;self.consume(&mut b.state,id,c)?;next.push(b);}decode.beams=next;decode.step+=1;decoded+=1;
+   self.retain(&mut decode.completed,width);candidates.sort_by(|a,b|(b.2-b.3).total_cmp(&(a.2-a.3)).then(a.1.cmp(&b.1)));candidates.truncate(width);let mut next=Vec::new();for(at,id,log,penalty,utf8)in candidates{let mut b=decode.beams[at].clone();if id==EOS{decode.completed.push(Sentence{tokens:b.tokens,log_probability:log,cycle_penalty:penalty,ended:true});continue;}b.tokens.push(id);b.log_probability=log;b.cycle_penalty=penalty;b.utf8_tail=utf8;self.consume(&mut b.state,id,c)?;next.push(b);}self.retain(&mut decode.completed,width);decode.beams=next;decode.step+=1;decoded+=1;
   }
   let complete=decode.prefill==prefix.len()+1&&(decode.step==limit||decode.beams.is_empty());let mut results=decode.completed.clone();if complete{results.extend(decode.beams.iter().filter(|b|b.utf8_tail.is_empty()).map(|b|Sentence{tokens:b.tokens.clone(),log_probability:b.log_probability,cycle_penalty:b.cycle_penalty,ended:false}));self.retain(&mut results,width);}
-  let mut result=json!({"schema":"asterion.control.frozen-native-sequence-hypotheses/1","candidateDecodingComplete":complete,"actualWorkGrantExhausted":!complete,"actualNativeStepsThisGrant":decoded,"actualPromptPositionsPrefilledThisGrant":prefilled,"actualWholeOriginalPromptPrefillComplete":decode.prefill==prefix.len()+1,"actualExactVocabularyRowsScored":decode.rows_scored,"frozenCheckpointSha256":pin,"actualNativeArchitecture":"owned-causal-transformer","actualCandidateAlternatives":results.iter().map(|s|json!({"candidateText":String::from_utf8_lossy(&self.text(&s.tokens)),"logProbability":s.log_probability,"actualGeneratedTokens":s.tokens.len(),"endOfSequence":s.ended,"meaningOrFactualTruthEstablished":false})).collect::<Vec<_>>(),"candidateActivated":false,"generalLanguageQualified":false,"externalEffectsAuthorized":false,"remainingWork":work});
+  let mut result=json!({"schema":"asterion.control.frozen-native-sequence-hypotheses/1","candidateDecodingComplete":complete,"actualWorkGrantExhausted":!complete,"actualNativeStepsThisGrant":decoded,"actualPromptPositionsPrefilledThisGrant":prefilled,"actualWholeOriginalPromptPrefillComplete":initial_origin==0&&decode.prefill==prefix.len()+1,"actualExactCausalFieldPrefillComplete":decode.prefill==prefix.len()+1,"actualOriginalPositionsOutsideExactCausalField":initial_origin,"actualEffectiveCausalReceptiveFieldTokens":self.receptive_tokens(),"actualExactVocabularyRowsScored":decode.rows_scored,"frozenCheckpointSha256":pin,"actualNativeArchitecture":"owned-causal-transformer","actualAdaptiveOriginalSourcePriorGate":self.identity.architecture.adaptive_source_prior,"actualEndOfSequenceCompetedWithContinuation":true,"actualResponseHorizonReached":decode.step==limit,"actualAllActiveSequencesEnded":decode.beams.is_empty(),"actualCandidateAlternatives":results.iter().map(|s|json!({"candidateText":String::from_utf8_lossy(&self.text(&s.tokens)),"logProbability":s.log_probability,"actualGeneratedTokens":s.tokens.len(),"endOfSequence":s.ended,"meaningOrFactualTruthEstablished":false})).collect::<Vec<_>>(),"candidateActivated":false,"generalLanguageQualified":false,"externalEffectsAuthorized":false,"remainingWork":work});
   if !complete{let raw=serde_json::to_value(&decode).map_err(|e|e.to_string())?;result["candidateDecodingCursorSha256"]=json!(hash(&serde_json::to_vec(&raw).map_err(|e|e.to_string())?));result["candidateDecodingCursor"]=raw;result["objectiveComplete"]=json!(false);}Ok(result)
  }
  /// Independent next-token and matched source ablation evaluation through
@@ -240,16 +363,16 @@ impl Model{
   // A small fixed fitting-only diagnostic samples distinct original sources
   // from every language; no independent selection or held inputs are read.
   let mut chosen=BTreeMap::<String,BTreeSet<String>>::new();let max=rows.iter().map(|r|r.prefix.len().max(r.text.len())).max().unwrap_or(0);let enc=indexed_tokenizer::Encoder::new(&self.identity.merges,max,true);let mut tokens=0u64;let mut prior_loss=0f64;let mut combined_loss=0f64;let mut prior_correct=0u64;let mut combined_correct=0u64;
-  for row in rows{cancelled(c)?;let sources=chosen.entry(row.language.clone()).or_default();if !row.has_original_context()||sources.len()>=8||!sources.insert(row.source.clone()){continue;}let mut state=self.state();self.consume(&mut state,BOS,c)?;for id in enc.encode(&row.prefix){self.consume(&mut state,id,c)?;}let mut targets=enc.encode(&row.text);if row.original_terminal_target(){targets.push(EOS);}let fold=Some(transformer_source_prior::fold(&row.source));for id in targets{let p=prior.probabilities(&state.history,fold);let q=self.distribution_with_prior(&state.hidden,&state.history,fold)?;prior_loss-=f64::from(p[id].max(1e-20).ln());combined_loss-=f64::from(q[id].max(1e-20).ln());prior_correct+=u64::from(p.iter().enumerate().max_by(|a,b|a.1.total_cmp(b.1)).is_some_and(|(j,_)|j==id));combined_correct+=u64::from(q.iter().enumerate().max_by(|a,b|a.1.total_cmp(b.1)).is_some_and(|(j,_)|j==id));tokens+=1;self.consume(&mut state,id,c)?;}}
+  for row in rows{cancelled(c)?;let sources=chosen.entry(row.language.clone()).or_default();if !row.has_original_context()||sources.len()>=8||!sources.insert(row.source.clone()){continue;}let mut state=self.prefill_retained_field(&enc.encode(&row.prefix),c)?;let mut targets=enc.encode(&row.text);if row.original_terminal_target(){targets.push(EOS);}let fold=Some(transformer_source_prior::fold(&row.source));for id in targets{let p=prior.probabilities(&state.history,fold);let q=self.distribution_with_prior(&state.hidden,&state.history,fold)?;prior_loss-=f64::from(p[id].max(1e-20).ln());combined_loss-=f64::from(q[id].max(1e-20).ln());prior_correct+=u64::from(p.iter().enumerate().max_by(|a,b|a.1.total_cmp(b.1)).is_some_and(|(j,_)|j==id));combined_correct+=u64::from(q.iter().enumerate().max_by(|a,b|a.1.total_cmp(b.1)).is_some_and(|(j,_)|j==id));tokens+=1;self.consume(&mut state,id,c)?;}}
   Ok(json!({"schema":"asterion.control.fitting-only-native-transformer-source-residual-diagnostic/1","actualOriginalFitTargets":tokens,"actualOriginalSourceGroups":chosen.values().map(BTreeSet::len).sum::<usize>(),"actualOwnSourceFoldExcluded":true,"actualOriginalPriorLoss":prior_loss/tokens.max(1)as f64,"actualCombinedResidualLoss":combined_loss/tokens.max(1)as f64,"actualOriginalPriorAccuracy":prior_correct as f64/tokens.max(1)as f64,"actualCombinedResidualAccuracy":combined_correct as f64/tokens.max(1)as f64,"actualIndependentSelectionSourceOpened":false,"actualIndependentCompetenceEstablished":false,"candidateActivated":false}))
  }
  pub fn assess(&self,rows:&[Example],memory:u64,c:&AtomicBool)->Result<Value>{self.valid(memory,false)?;if self.inference_resident(2,rows.iter().map(|r|r.prefix.len().max(r.text.len())).max().unwrap_or(0)).saturating_add(source_resident_bytes(rows))>memory{return Err(mem_error());}if !self.completed()||rows.is_empty(){return Err("E_SCOPE: exact completed transformer and independent source required".into());}
   if rows.iter().any(|r|self.identity.source_ids.contains(&hash(r.source.as_bytes()))||self.identity.source_text_digests.contains(&hash(r.text.as_bytes()))||self.identity.source_text_digests.contains(&r.content_digest())||r.has_original_context()&&self.identity.source_text_digests.contains(&hash(r.prefix.as_bytes()))){return Err("E_SCOPE: independent transformer assessment source overlaps fit".into());}
   let max=rows.iter().map(|r|r.prefix.len().max(r.text.len())).max().unwrap_or(0);let enc=indexed_tokenizer::Encoder::new(&self.identity.merges,max,true);let mut counts=BTreeMap::<String,(u64,u64,f64,f64,u64)>::new();let mut all=(0u64,0u64,0f64,0f64,0u64);
-  for r in rows{cancelled(c)?;let prefix=enc.encode(&r.prefix);let mut target=enc.encode(&r.text);if r.original_terminal_target(){target.push(EOS);}let mut full=self.state();let mut base=self.state();self.consume(&mut full,BOS,c)?;self.consume(&mut base,BOS,c)?;for &id in &prefix{self.consume(&mut full,id,c)?;}
+  for r in rows{cancelled(c)?;let prefix=enc.encode(&r.prefix);let mut target=enc.encode(&r.text);if r.original_terminal_target(){target.push(EOS);}let mut full=self.prefill_retained_field(&prefix,c)?;
    // Preserve the actual final speaker delimiter for a matched current-role
    // baseline, rather than replacing an answer with an unrelated role.
-   let role=r.ablated_prefix();for id in enc.encode(role){self.consume(&mut base,id,c)?;}
+   let role=r.ablated_prefix();let mut base=self.prefill_retained_field(&enc.encode(role),c)?;
    let values=counts.entry(r.language.clone()).or_default();for id in target{cancelled(c)?;let p=self.distribution_with_prior(&full.hidden,&full.history,None)?;let b=self.distribution_with_prior(&base.hidden,&base.history,None)?;let loss=-f64::from(p[id].max(1e-20).ln());let ablated=-f64::from(b[id].max(1e-20).ln());let correct=u64::from(p.iter().enumerate().max_by(|a,b|a.1.total_cmp(b.1)).is_some_and(|(j,_)|j==id));for stat in [&mut *values,&mut all]{stat.0+=1;stat.1+=correct;stat.2+=loss;if r.has_original_context(){stat.3+=ablated-loss;stat.4+=1;}}self.consume(&mut full,id,c)?;self.consume(&mut base,id,c)?;}
   }
   let report=|(n,k,loss,gain,context):(u64,u64,f64,f64,u64)|json!({"tokens":n,"nextTokenAccuracy":k as f64/n.max(1)as f64,"meanCrossEntropy":loss/n.max(1)as f64,"contextualTargetTokens":context,"contextualCrossEntropyGain":gain/context.max(1)as f64});let mut result=report(all);result["perLanguage"]=json!(counts.into_iter().map(|(k,v)|(k,report(v))).collect::<BTreeMap<_,_>>());result["exactSourceAndTextDisjoint"]=json!(true);result["assessmentComplete"]=json!(true);result["weightsUpdated"]=json!(false);result["candidateActivated"]=json!(false);result["generalLanguageQualified"]=json!(false);Ok(result)
@@ -266,7 +389,7 @@ pub fn read(mut input:impl Read,memory:u64,c:&AtomicBool)->Result<(Model,String)
 mod tests{
  use super::*;
  fn fixture()->Model{let rows=vec![serde_json::from_value::<Example>(json!({"source":"derivative-fixture","text":"arb","prefix":"", "language":"en","context_kind":"native-numerical-fixture"})).unwrap()];
-  Model::initialize(&rows,Study{architecture:Architecture{width:8,layers:2,heads:2,feed_forward:16,context:8,vocabulary:BASE},seed:71,epochs:1,learning_rate:0.001,batch_target_tokens:8},64<<20,100_000_000,&AtomicBool::new(false)).unwrap()}
+  Model::initialize(&rows,Study{architecture:Architecture{width:8,layers:2,heads:2,feed_forward:16,context:8,vocabulary:BASE,adaptive_source_prior:false},seed:71,epochs:1,learning_rate:0.001,batch_target_tokens:8,context_alignment_weight:0.},64<<20,100_000_000,&AtomicBool::new(false)).unwrap()}
  #[test]fn transformer_actual_causal_gradient_and_stream_parity(){
   let mut m=fixture();let c=AtomicBool::new(false);let ids=[BOS,97,114,98];let labels=[97,114,98,EOS];
   let f=m.forward(&ids,0,&c).unwrap();let mut state=m.state();for(i,&id)in ids.iter().enumerate(){m.consume(&mut state,id,&c).unwrap();for(a,b)in state.hidden.iter().zip(&f.hidden[i]){assert!((a-b).abs()<2e-5,"stream parity {} {}",a,b);}}
@@ -276,6 +399,34 @@ mod tests{
   for i in indices{let old=m.weights[i];m.weights[i]=old+0.001;let plus=objective(&m);m.weights[i]=old-0.001;let minus=objective(&m);m.weights[i]=old;let numeric=(plus-minus)/0.002;assert!((numeric-f64::from(grad[i])).abs()<0.015+0.02*numeric.abs(),"coefficient {i}: exact {} numeric {}",grad[i],numeric);}
   let mut bytes=Vec::new();let pin=write(&m,&mut bytes,&c).unwrap();let(reopened,actual)=read(bytes.as_slice(),64<<20,&c).unwrap();assert_eq!(pin,actual);assert_eq!(m.weights,reopened.weights);assert_eq!(m.identity.merges,reopened.identity.merges);
  }
+ #[test]fn transformer_actual_original_alignment_gradient(){
+  let mut m=fixture();let c=AtomicBool::new(false);let a=[BOS,97,114];let b=[BOS,98,105];let x=[98,97,114];let y=[105,98,97];let segments=[a.as_slice(),b.as_slice(),x.as_slice(),y.as_slice()];
+  let mut grad=vec![0.;m.parameter_count()];let original=m.original_context_alignment(segments,&mut grad,1.,&c).unwrap();assert!(original.is_finite());
+  let [q,k,v,o,f1,f2]=m.offsets(0);for i in [97*8+3,q+7,k+9,v+19,o+15,f1+13,f2+27]{
+   let old=m.weights[i];let mut unused=vec![0.;m.parameter_count()];m.weights[i]=old+0.001;let plus=m.original_context_alignment(segments,&mut unused,1.,&c).unwrap();m.weights[i]=old-0.001;let minus=m.original_context_alignment(segments,&mut unused,1.,&c).unwrap();m.weights[i]=old;
+   let numeric=(plus-minus)/0.002;assert!((numeric-f64::from(grad[i])).abs()<0.025+0.03*numeric.abs(),"aligned coefficient {i}: exact {} numeric {}",grad[i],numeric);
+  }
+ }
+
+ #[test]fn native_context_generation_objective_and_exact_prior_gate_transfer(){
+  let c=AtomicBool::new(false);let mut m=fixture();let groups=(0..).map(|i|format!("native-gate-source-{i}")).take(32).collect::<Vec<_>>();let source0=groups.iter().find(|s|transformer_source_prior::fold(s)==0).unwrap();let source1=groups.iter().find(|s|transformer_source_prior::fold(s)==1).unwrap();
+  let original=[serde_json::from_value::<Example>(json!({"source":source0,"text":"alpha","prefix":"a","language":"en"})).unwrap(),serde_json::from_value::<Example>(json!({"source":source1,"text":"beta","prefix":"b","language":"en"})).unwrap()];
+  let study=m.identity.study.clone();m=Model::initialize(&original,study,64<<20,100_000_000,&c).unwrap();m.prepare_original_residual_prior(&original,64<<20,100_000_000,&c).unwrap();
+  let input=[BOS,97,114];let label=[97,114,98];let before=m.forward(&input,0,&c).unwrap();let old=m.distribution_with_prior(&before.hidden[2],&input,None).unwrap();let previous=m.weights.clone();let bias=m.bias();let mut architecture=m.identity.architecture.clone();architecture.adaptive_source_prior=true;m.enable_adaptive_original_prior_gate(&architecture).unwrap();
+  assert_eq!(&m.weights[..bias],&previous[..bias]);assert_eq!(&m.weights[m.bias()..],&previous[bias..]);assert_eq!(old,m.distribution_with_prior(&m.forward(&input,0,&c).unwrap().hidden[2],&input,None).unwrap());let mut grown=m.identity.architecture.clone();grown.layers+=2;let preserved=m.distribution_with_prior(&m.forward(&input,0,&c).unwrap().hidden[2],&input,None).unwrap();m.expand_compatible_architecture(&grown,71).unwrap();assert_eq!(preserved,m.distribution_with_prior(&m.forward(&input,0,&c).unwrap().hidden[2],&input,None).unwrap());
+  let at=m.prior_gate_offset().unwrap();let mut grad=vec![0.;m.parameter_count()];let forward=m.forward(&input,0,&c).unwrap();m.backward(&input,0,&label,1,&forward,&mut grad,&c,None).unwrap();
+  let objective=|m:&Model|->f64{let f=m.forward(&input,0,&c).unwrap();f.hidden.iter().enumerate().map(|(i,h)|-f64::from(m.distribution_with_prior(h,&input[..=i],None).unwrap()[label[i]].ln())).sum()};
+  for i in [at,at+3,at+m.identity.architecture.width]{let old=m.weights[i];m.weights[i]=old+0.001;let plus=objective(&m);m.weights[i]=old-0.001;let minus=objective(&m);m.weights[i]=old;let numeric=(plus-minus)/0.002;assert!((numeric-f64::from(grad[i])).abs()<0.025+0.03*numeric.abs());}
+  let ctx0=[97,114];let ctx1=[98,105];let reply0=[97,98];let reply1=[105,98];let role=[32];let segments=[ctx0.as_slice(),ctx1.as_slice()];let replies=[reply0.as_slice(),reply1.as_slice()];let mut grad=vec![0.;m.parameter_count()];m.original_causal_response_correspondence(segments,replies,&role,[None,None],&mut grad,1.,&c).unwrap();
+  let [q,k,_,_,_,_]=m.offsets(0);for i in [q+7,k+9,at+3,at+m.identity.architecture.width]{let old=m.weights[i];let mut unused=vec![0.;m.parameter_count()];m.weights[i]=old+0.001;let plus=m.original_causal_response_correspondence(segments,replies,&role,[None,None],&mut unused,1.,&c).unwrap();m.weights[i]=old-0.001;let minus=m.original_causal_response_correspondence(segments,replies,&role,[None,None],&mut unused,1.,&c).unwrap();m.weights[i]=old;let numeric=(plus-minus)/0.002;assert!((numeric-f64::from(grad[i])).abs()<0.025+0.03*numeric.abs(),"conditional coefficient {i} actual {} finite difference {}",grad[i],numeric);}
+ }
+
+ #[test]fn exact_retained_causal_field_matches_full_original_prefill(){
+  let m=fixture();let c=AtomicBool::new(false);let prefix=(0..60).map(|i|97+i%11).collect::<Vec<_>>();let mut full=m.state();m.consume(&mut full,BOS,&c).unwrap();for &i in &prefix{m.consume(&mut full,i,&c).unwrap();}let mut bounded=m.prefill_retained_field(&prefix,&c).unwrap();assert!(bounded.origin>0&&m.state_valid(&bounded));
+  let equal=|a:&State,b:&State|{assert_eq!(a.position,b.position);assert_eq!(a.history,b.history);for(x,y)in a.hidden.iter().zip(&b.hidden){assert!((x-y).abs()<2e-6);}for(x,y)in a.layers.iter().zip(&b.layers){assert_eq!(x.keys.len(),y.keys.len());for(x,y)in x.keys.iter().chain(&x.values).zip(y.keys.iter().chain(&y.values)){for(a,b)in x.iter().zip(y){assert!((a-b).abs()<2e-6);}}}};equal(&full,&bounded);
+  for token in [97,103,112,98]{m.consume(&mut full,token,&c).unwrap();m.consume(&mut bounded,token,&c).unwrap();equal(&full,&bounded);}
+ }
+
 }
 
 #[derive(Clone,Default,Serialize,Deserialize)]
@@ -293,9 +444,33 @@ impl Model{
  /// Continue a completely new original source cohort from the exact previous
  /// transformer without replacing its token identities, optimizer or
  /// coefficients. Keep the cumulative ordered source ledger for comparison.
- pub fn begin_fresh_original_acquisition(&mut self,rows:&[Example],study:Study,c:&AtomicBool)->Result<()>{
-  if !self.completed()||self.identity.architecture!=study.architecture||rows.is_empty()||study.epochs==0||!study.learning_rate.is_finite()||study.learning_rate<=0.||study.learning_rate>0.1||study.batch_target_tokens==0{return Err("E_REVISION: complete compatible transformer and fresh original study required".into());}
+ fn compatible_architecture_growth(&self,architecture:&Architecture)->bool{
+  let old=&self.identity.architecture;let mut expected=old.clone();expected.layers=architecture.layers;expected.adaptive_source_prior=architecture.adaptive_source_prior;
+  architecture.layers>=old.layers&&(!old.adaptive_source_prior||architecture.adaptive_source_prior)&&(!architecture.adaptive_source_prior||self.prior.is_some()||old.adaptive_source_prior)&&expected==*architecture
+ }
+ /// Preserve every existing computation while adding independently
+ /// trainable residual layers. A new block initially contributes exactly
+ /// zero through both residual output matrices. Earlier coefficients and
+ /// optimizer coordinates remain intact, rather than resetting acquisition.
+ fn expand_compatible_architecture(&mut self,architecture:&Architecture,seed:u64)->Result<()>{
+  if !self.compatible_architecture_growth(architecture){return Err("E_REVISION: compatible native transformer growth required".into());}
+  let old=self.identity.architecture.clone();let d=old.width;let f=old.feed_forward;let stride=old.stride().ok_or_else(mem_error)?;let mut additions=Vec::new();let mut rng=seed^self.identity.updates;
+  let mut uniform=||{rng=rng.wrapping_add(0x9e3779b97f4a7c15);let mut z=rng;z=(z^(z>>30)).wrapping_mul(0xbf58476d1ce4e5b9);z=(z^(z>>27)).wrapping_mul(0x94d049bb133111eb);z^=z>>31;(z>>40)as f32/(1u32<<24)as f32*2.-1.};
+  for _ in old.layers..architecture.layers{for i in 0..stride{let residual_output=(3*d*d..4*d*d).contains(&i)||i>=4*d*d+d*f;let denom=if i<4*d*d{d}else{d+f};additions.push(if residual_output{0.}else{uniform()*(6./denom as f32).sqrt()});}}
+  let insertion=self.prior_gate_offset().unwrap_or_else(||self.bias());let added=additions.len();let old_bias=self.bias();
+  if added>0{self.weights.splice(insertion..insertion,additions);self.first.splice(insertion..insertion,std::iter::repeat_n(0.,added));self.second.splice(insertion..insertion,std::iter::repeat_n(0.,added));}
+  if !old.adaptive_source_prior&&architecture.adaptive_source_prior{let at=old_bias+added;for values in [&mut self.weights,&mut self.first,&mut self.second]{values.splice(at..at,std::iter::repeat_n(0.,d+1));}}
+  if self.weights.len()!=architecture.count(self.identity.pieces.len())?{return Err("E_INTEGRITY: exact native transformer growth coordinates".into());}
+  self.identity.architecture=architecture.clone();self.identity.study.architecture=architecture.clone();Ok(())
+ }
+ fn enable_adaptive_original_prior_gate(&mut self,architecture:&Architecture)->Result<()>{
+  if self.identity.architecture.adaptive_source_prior||architecture.layers!=self.identity.architecture.layers||!architecture.adaptive_source_prior{return Err("E_REVISION: exact lexical gate-only transfer required".into());}self.expand_compatible_architecture(architecture,self.identity.study.seed)
+ }
+ pub fn begin_fresh_original_acquisition(&mut self,rows:&[Example],study:Study,memory:u64,c:&AtomicBool)->Result<()>{
+  let growth=self.identity.architecture!=study.architecture&&self.compatible_architecture_growth(&study.architecture);
+  if !self.completed()||self.identity.architecture!=study.architecture&&!growth||rows.is_empty()||study.epochs==0||!study.learning_rate.is_finite()||study.learning_rate<=0.||study.learning_rate>0.1||study.batch_target_tokens==0||!study.context_alignment_weight.is_finite()||study.context_alignment_weight<0.{return Err("E_REVISION: complete compatible transformer and fresh original study required".into());}
   if rows.iter().any(|r|self.identity.source_ids.contains(&hash(r.source.as_bytes()))||self.identity.source_text_digests.contains(&r.content_digest())||self.identity.source_text_digests.contains(&hash(r.text.as_bytes()))||r.has_original_context()&&self.identity.source_text_digests.contains(&hash(r.prefix.as_bytes()))){return Err("E_SCOPE: fresh transformer source overlaps exact prior learning inventory".into());}
+  if growth{let requested=study.architecture.resident(self.identity.pieces.len(),study.architecture.context,true).saturating_add(source_resident_bytes(rows)).saturating_add(self.prior_resident()).saturating_add(self.weights.len()as u64*12);if requested>memory{return Err(mem_error());}self.expand_compatible_architecture(&study.architecture,study.seed)?;}
   let digest=digest_rows(rows);for r in rows{cancelled(c)?;self.identity.source_ids.insert(hash(r.source.as_bytes()));self.identity.source_text_digests.insert(hash(r.text.as_bytes()));self.identity.source_text_digests.insert(r.content_digest());if r.has_original_context(){self.identity.source_text_digests.insert(hash(r.prefix.as_bytes()));}}
   self.identity.fitting_digest=hash(format!("{}:{}",self.identity.fitting_digest,digest).as_bytes());self.identity.active_fit_digest=Some(digest);self.identity.study=study;self.identity.cursor=Cursor{epoch:0,row:0,next_target:0};self.identity.fit_complete=false;Ok(())
  }
@@ -307,7 +482,7 @@ impl Model{
  pub fn minimum_fit_memory(&self,rows:&[Example])->u64{self.identity.architecture.resident(self.identity.pieces.len(),self.identity.architecture.context,true).saturating_add(source_resident_bytes(rows)).saturating_add(self.prior_resident()).saturating_add((self.weights.len()as u64).saturating_mul(16))}
  pub fn minimum_fit_work(&self,rows:&[Example])->Result<u64>{if self.completed(){return Ok(0);}let a=&self.identity.architecture;let index=if self.identity.cursor.row>=rows.len(){0}else{self.identity.cursor.row};let row=rows.get(index).ok_or("E_INPUT: original transformer fitting source")?;let encoder=indexed_tokenizer::Encoder::new(&self.identity.merges,row.prefix.len().max(row.text.len()),true);let cost=encoder.work_extent(row.prefix.len()).saturating_add(encoder.work_extent(row.text.len()));let prefix=encoder.encode(&row.prefix).len();let target=encoder.encode(&row.text).len()+usize::from(row.original_terminal_target());let anchor=prefix+1;let pos=self.identity.cursor.next_target.max(anchor);let end=(anchor+target).min(pos.saturating_sub((a.context/2).max(1))+a.context+1);let start=pos.saturating_sub((a.context/2).max(1));Ok(cost.saturating_add(a.work(self.identity.pieces.len(),end.saturating_sub(start+1),end.saturating_sub(pos),true)).saturating_add((self.weights.len()as u64).saturating_mul(32)).max(1))}
  fn score_original_row(&self,row:&Example,prefix:&[usize],role:&[usize],targets:&[usize],c:&AtomicBool)->Result<ContextScore>{
-  let mut result=ContextScore::default();if row.has_original_context(){result.groups.insert(hash(row.source.as_bytes()));}let mut full=self.state();let mut base=self.state();self.consume(&mut full,BOS,c)?;self.consume(&mut base,BOS,c)?;for &id in prefix{self.consume(&mut full,id,c)?;}for &id in role{self.consume(&mut base,id,c)?;}
+  let mut result=ContextScore::default();if row.has_original_context(){result.groups.insert(hash(row.source.as_bytes()));}let mut full=self.prefill_retained_field(prefix,c)?;let mut base=self.prefill_retained_field(role,c)?;
   for &id in targets{cancelled(c)?;let p=self.distribution_with_prior(&full.hidden,&full.history,None)?;let b=self.distribution_with_prior(&base.hidden,&base.history,None)?;let l=-f64::from(p[id].max(1e-20).ln());let ablated=-f64::from(b[id].max(1e-20).ln());result.tokens+=1;result.correct+=u64::from(p.iter().enumerate().max_by(|a,b|a.1.total_cmp(b.1)).is_some_and(|(j,_)|j==id));result.loss+=l;if row.has_original_context(){result.context_tokens+=1;result.conditional+=l;result.ablated+=ablated;}self.consume(&mut full,id,c)?;self.consume(&mut base,id,c)?;}Ok(result)
  }
  pub fn assess_quantum(&self,pin:&str,q:&Value,rows:&[Example],memory:u64,mut work:u64,c:&AtomicBool)->Result<Value>{
@@ -317,7 +492,7 @@ impl Model{
   let enc=indexed_tokenizer::Encoder::new(&self.identity.merges,max,indexed_tokenizer::Encoder::estimate(self.identity.merges.len(),max)<=memory/8);let mut processed=0u64;let mut minimum=0u64;
   while cursor.row<rows.len(){cancelled(c)?;let r=&rows[cursor.row];let encode_work=enc.work_extent(r.prefix.len()).saturating_add(enc.work_extent(r.text.len())).saturating_add(enc.work_extent(r.ablated_prefix().len()));
    if encode_work>work{minimum=encode_work;break;}let prefix=enc.encode(&r.prefix);let role=enc.encode(r.ablated_prefix());let mut targets=enc.encode(&r.text);if r.original_terminal_target(){targets.push(EOS);}
-   let charge=encode_work.saturating_add(self.consume_work().saturating_mul((prefix.len()+role.len()+2*targets.len()+2)as u64)).saturating_add(self.predict_work().saturating_mul(2*targets.len()as u64));if charge>work{minimum=charge;break;}work-=charge;
+   let charge=encode_work.saturating_add(self.consume_work().saturating_mul((prefix.len().saturating_add(1).min(self.receptive_tokens())+role.len().saturating_add(1).min(self.receptive_tokens())+2*targets.len())as u64)).saturating_add(self.predict_work().saturating_mul(2*targets.len()as u64));if charge>work{minimum=charge;break;}work-=charge;
    let score=self.score_original_row(r,&prefix,&role,&targets,c)?;processed+=score.tokens;cursor.total.add(&score);cursor.languages.entry(r.language.clone()).or_default().add(&score);cursor.kinds.entry(r.language.clone()).or_default().entry(r.context_kind.clone()).or_default().add(&score);cursor.row+=1;
   }
   let complete=cursor.row==rows.len();let describe=|s:&ContextScore|json!({"tokens":s.tokens,"nextTokenAccuracy":s.correct as f64/s.tokens.max(1)as f64,"meanCrossEntropy":s.loss/s.tokens.max(1)as f64,"actualLanguageContextMetricsComplete":complete,"contextualTargetTokens":s.context_tokens,"contextAblationTargetTokens":s.context_tokens,"actualIndependentContextSourceGroupCount":s.groups.len(),"actualOriginalContextSourceGroups":s.groups,"conditionalCrossEntropy":(s.context_tokens>0).then(||s.conditional/s.context_tokens as f64),"contextAblationCrossEntropy":(s.context_tokens>0).then(||s.ablated/s.context_tokens as f64),"contextualCrossEntropyGain":s.gain(),"actualLanguageContextEvidenceQualified":policy.qualifies(s,complete)});

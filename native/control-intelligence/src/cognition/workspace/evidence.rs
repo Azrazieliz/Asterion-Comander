@@ -1081,6 +1081,11 @@ impl Evidence{
     }
     pub(super) fn original_voice_facts(&self)->impl Iterator<Item=(&str,&[Fact])>{self.sources.iter().filter(|s|s.source_root.starts_with("reviewed-elysium-voice:")&&matches!(s.kind.as_str(),"local-preview-temporal-measurement"|"local-voice-measurement")).map(|s|(s.source_root.as_str(),s.facts.as_slice()))}
     pub(super) fn original_untranscribed_acoustic_facts(&self)->impl Iterator<Item=(&str,&[Fact])>{self.sources.iter().filter(|s|s.kind=="local-voice-measurement"&&s.source_root.starts_with("reviewed-elysium-acoustic:")).map(|s|(s.source_root.as_str(),s.facts.as_slice()))}
+    /// Revalidate the source generation and individual revocation before a
+    /// read-only learned proposal consumes an observation from the live packet.
+    pub(super) fn dialogue_perceptual_facts(&self)->impl Iterator<Item=(&str,&[Fact])>{
+        self.original_perceptual_facts().filter(|(root,_)|self.source_packet_generation_current()&&self.source_packet_lease().zip(self.source_packet_generation()).is_none_or(|(lease,g)|source_packet_cache::source_allowed(lease,g,root)))
+    }
     pub(super) fn original_perceptual_facts(&self)->impl Iterator<Item=(&str,&[Fact])>{self.sources.iter().filter(|s|visual_source_kind(&s.kind)||s.kind=="local-voice-measurement"&&(s.source_root.starts_with("reviewed-elysium-voice:")||s.source_root.starts_with("reviewed-elysium-acoustic:"))).map(|s|(s.source_root.as_str(),s.facts.as_slice()))}
     /// The common proof consumer includes exact acoustic/foreground-clock
     /// facts without presenting them as image observations. The active

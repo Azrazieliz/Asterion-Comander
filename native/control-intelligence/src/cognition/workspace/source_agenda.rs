@@ -359,14 +359,16 @@ pub(super) fn current_scope_capability_report(s:&Interaction)->Value{
  let profiles=objective_executive::unresolved_meaning_profiles(s);
  let context=super::meaning_context::current_native_context_association(s);
  let marginal=context["actualMarginalRetainedContextStrategyPreference"].as_f64().unwrap_or(1.);
+ let learned=dialogue::native_mechanism_associations(s);
  let mut available=Vec::new();let mut unavailable=BTreeMap::<String,Vec<&str>>::new();
  for m in mechanisms(){
     if !current.admits(m.need){unavailable.entry(m.need.prerequisite().to_owned()).or_default().push(m.identity);continue;}
     let base=preference(s,&m,&features,m.priority);let(adjustment,scope)=mechanism_scope_knowledge(s,m.identity,&profiles);
-    let contextual=if matches!(m.need,EvidenceNeed::RetainedReadObjective){marginal}else{1.};
+    let association=learned["actualMechanismAssociations"][m.identity]["actualLearnedStrategyMarginalPreference"].as_f64().unwrap_or(1.);
+    let contextual=(if matches!(m.need,EvidenceNeed::RetainedReadObjective){marginal}else{1.})*association;
     let observed=s.experiences.get(m.identity).and_then(|e|e.source_agenda_profiles.get("global"));
     available.push(json!({"actualNativeMechanism":m.identity,"actualInputPrerequisiteSatisfied":m.need.prerequisite(),
-        "actualOriginalMeaningScopeKnowledge":scope,"actualExpectedCurrentUsefulComputation":base*adjustment*contextual,"actualLearnedContextMarginalPreference":contextual,
+        "actualOriginalMeaningScopeKnowledge":scope,"actualExpectedCurrentUsefulComputation":base*adjustment*contextual,"actualLearnedContextMarginalPreference":contextual,"actualLearnedSpecificMechanismAssociation":learned["actualMechanismAssociations"][m.identity],
         "actualPriorInvocations":observed.map_or(0,|p|p.attempts),"actualPriorSourceProofs":observed.map_or(0,|p|p.fulfilled),
         "actualPriorWholeObjectiveProofs":observed.map_or(0,|p|p.whole_fulfilled),"actualPriorWholeObjectiveUnestablished":observed.map_or(0,|p|p.whole_unresolved),
         "actualPriorMeasurementsNotIndependentFrontierQualification":true,"actualPriorMeanInvocationMs":observed.filter(|p|p.attempts>0).map(|p|p.elapsed_micros as f64/p.attempts as f64/1000.),
@@ -381,7 +383,7 @@ pub(super) fn current_scope_capability_report(s:&Interaction)->Value{
       "livePerception":current.live_perception,"retained":current.retained,"observed":current.observed,"read":current.read,
       "meaningContext":current.meaning_context,"foreign":current.foreign,"skills":current.skills,"actualRevalidatedSourceQuantityRevisionScope":current.revalidated_quantity_revision_scope},
    "actualCurrentApplicableNativeMechanisms":available,"actualMechanismsWithMissingOriginalPrerequisites":unavailable,
-   "actualRevalidatedNumericalContextAssociation":context,"actualCurrentCapabilitiesAreConditionalOnOriginalScopeAndEvidence":true,"actualMechanismDispatched":false,"actualExternalEffectsAuthorized":false})
+   "actualRevalidatedNumericalContextAssociation":context,"actualLearnedStrategyAssociations":learned,"actualCurrentCapabilitiesAreConditionalOnOriginalScopeAndEvidence":true,"actualMechanismDispatched":false,"actualExternalEffectsAuthorized":false})
 }
 pub(super) fn is_mechanism(id:&str)->bool{mechanisms().iter().any(|m|m.identity==id)}
 pub(super) fn remaining(s:&Interaction)->bool{
@@ -445,14 +447,16 @@ pub(super) fn run(s:&mut Interaction,grant:&Value,c:&AtomicBool)->Result<bool,St
     let context=super::meaning_context::current_native_context_association(s);
     let context_pin=if context.is_object(){digest("control.exact-current-native-context-association",&context).ok()}else{None};
     let marginal=context["actualMarginalRetainedContextStrategyPreference"].as_f64().unwrap_or(1.);
+    let learned=dialogue::native_mechanism_associations(s);
     let ranks=candidates.iter().map(|m|{
         let base=preference(s,m,&features,tier(m));let (adjustment,scope)=mechanism_scope_knowledge(s,m.identity,&profiles);
-        let contextual=if matches!(m.need,EvidenceNeed::RetainedReadObjective){marginal}else{1.};
+        let association=learned["actualMechanismAssociations"][m.identity]["actualLearnedStrategyMarginalPreference"].as_f64().unwrap_or(1.);
+        let contextual=(if matches!(m.need,EvidenceNeed::RetainedReadObjective){marginal}else{1.})*association;
         (m.identity,(base*adjustment*contextual,json!({"actualMechanismIdentity":m.identity,"actualCurrentRequiredSourceRepresentationAdmitted":true,
             "actualMechanismInputPrerequisite":m.need.prerequisite(),"actualCurrentObjectiveRepresentations":{"visual":current.visual,"document":current.document,
               "livePerception":current.live_perception,"retained":current.retained,"observed":current.observed,"read":current.read,"meaningContext":current.meaning_context,"foreign":current.foreign,"skills":current.skills},
             "actualOriginalUnfulfilledMeaningScopeCapabilityKnowledge":scope,"actualBaseObservedYieldPerCost":base,
-            "actualScopeKnowledgeMarginalPreference":adjustment,"actualLearnedContextMarginalPreference":contextual,"actualRevalidatedNumericalContextAssociationDigest":if matches!(m.need,EvidenceNeed::RetainedReadObjective){json!(context_pin)}else{Value::Null},"actualExpectedCurrentMechanismUsefulness":base*adjustment*contextual,
+            "actualScopeKnowledgeMarginalPreference":adjustment,"actualLearnedContextMarginalPreference":contextual,"actualLearnedSpecificMechanismAssociation":learned["actualMechanismAssociations"][m.identity],"actualLearnedStrategyAssociationEvidenceDigest":learned["actualOriginalOutcomeEvidenceDigest"],"actualRevalidatedNumericalContextAssociationDigest":if matches!(m.need,EvidenceNeed::RetainedReadObjective){json!(context_pin)}else{Value::Null},"actualExpectedCurrentMechanismUsefulness":base*adjustment*contextual,
             "actualPriorCompetenceNotCurrentObjectiveProof":true,"externalEffectsAuthorized":false})))
     }).collect::<BTreeMap<_,_>>();
     let continuation_priority=|m:&Mechanism|current.revalidated_quantity_revision_scope&&m.identity=="original-visual-objective-proof";

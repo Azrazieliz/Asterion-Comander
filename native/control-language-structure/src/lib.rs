@@ -32,6 +32,11 @@ pub mod embedded_boundary;
 pub mod morphology;
 pub mod lexical_knowledge;
 mod shared_source_shard_cache;
+/// Actual immutable bundled-reference lookup work on this native thread.
+/// Order: decoded asset hits/misses, original record hits/misses, verified
+/// raw index hits/misses, actual decoded original bytes. No user data retained.
+pub fn original_reference_cache_metrics()->[u64;7]{shared_source_shard_cache::metrics()}
+
 pub mod contextual_sense;
 pub mod neural_pair;
 pub mod causal_sequence;
