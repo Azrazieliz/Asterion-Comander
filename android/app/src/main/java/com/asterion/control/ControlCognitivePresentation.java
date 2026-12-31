@@ -415,6 +415,11 @@ int shown=0;
             return new Reply("The exact temporal preview evidence could not be verified.","unresolved");
         }
         Reply reply=applyObjectiveOutcome(envelope,interactionCore(envelope));
+        // The user receives exactly the native candidate rather than a
+        // diagnostic inventory or an extra unrelated paraphrase prompt.
+        JSONObject nativeResult=ControlObjectiveOutcome.interaction(envelope);
+        if(nativeResult!=null&&verifiedLearnedDialogue(nativeResult)!=null)return reply;
+
         JSONObject nested=envelope.optJSONObject("result"),result=!INTERACTION.equals(envelope.opt("schema"))&&nested!=null&&INTERACTION.equals(nested.opt("schema"))?nested:envelope;
         JSONObject offer=result.optJSONObject("paraphraseFeedbackOffer"),grounding=result.optJSONObject("grounding");
         // A structural diagnostic remains in the Work evidence. It is not
@@ -442,6 +447,29 @@ int shown=0;
         return reviewableProposal(result,answers)!=null||!answer.isBlank()&&
             (observed.text().equals(inertAnswer(answer))||observed.text().equals(answer));
     }
+    /** The actual native generated surface is a conversational proposal,
+     * not an independent fact or qualified objective completion. */
+    private static String verifiedLearnedDialogue(JSONObject result){
+        try{
+            JSONObject answers=result.optJSONObject("answers"),grounding=result.optJSONObject("grounding");
+            if(answers==null||grounding==null||!"native-learned-conversation-candidate".equals(answers.opt("status"))||
+                !Boolean.FALSE.equals(grounding.opt("worldEffectsExecuted"))||!Boolean.FALSE.equals(answers.opt("externalEffectsAuthorized"))||
+                !("answered".equals(result.opt("state"))||"unresolved".equals(result.opt("state"))))return null;
+            JSONObject receipt=answers.getJSONObject("actualNativeLearnedDialogueResponse"),decode=receipt.getJSONObject("actualCandidateDecoding");
+            String text=result.getString("answer");
+            if(text.isBlank()||!"asterion.control.ordinary-native-learned-language-response/1".equals(receipt.opt("schema"))||
+                !grounding.optString("utteranceSource").equals(receipt.opt("originalSource"))||
+                !Boolean.FALSE.equals(receipt.opt("actualIndependentTruthOrCompetenceEstablished"))||
+                !Boolean.FALSE.equals(receipt.opt("actualExternalEffectExecuted"))||!Boolean.FALSE.equals(receipt.opt("externalEffectsAuthorized"))||
+                !receipt.optString("actualModelCheckpointSha256").matches("[a-f0-9]{64}")||
+                !receipt.optString("actualModelCheckpointSha256").equals(decode.opt("frozenCheckpointSha256"))||
+                !Boolean.TRUE.equals(decode.opt("candidateDecodingComplete"))||
+                !NexusLibraryProtocol.hash(text.getBytes(java.nio.charset.StandardCharsets.UTF_8)).equals(receipt.opt("actualExactCandidateTextSha256")))return null;
+            JSONArray alternatives=decode.getJSONArray("actualCandidateAlternatives");boolean found=false;
+            for(int i=0;i<alternatives.length();i++){JSONObject row=alternatives.getJSONObject(i);if(text.equals(row.opt("candidateText"))&&Boolean.FALSE.equals(row.opt("meaningOrFactualTruthEstablished")))found=true;}
+            return found?text:null;
+        }catch(Exception invalid){return null;}
+    }
     private static Reply applyObjectiveOutcome(JSONObject envelope,Reply rendered){
         JSONObject result=ControlObjectiveOutcome.interaction(envelope);
         ControlObjectiveOutcome.View outcome=ControlObjectiveOutcome.inspect(envelope);
@@ -461,6 +489,10 @@ int shown=0;
             return rendered;
         }
         if(!outcome.valid())return new Reply("The returned native completion evidence did not match the original objective. No completed result or action is established.","unresolved",outcome,false);
+        String learned=verifiedLearnedDialogue(result);
+        if(learned!=null&&!outcome.objectiveComplete()&&!outcome.suspended()&&"none".equals(outcome.effect()))
+            return new Reply(inertAnswer(learned),"unresolved",outcome,false);
+
         JSONObject objectiveAnswers=result.optJSONObject("answers");if(objectiveAnswers!=null&&"source-qualified-adaptive-concept-inference".equals(objectiveAnswers.opt("status"))&&verifiedAdaptiveContextInference(result,objectiveAnswers)==null)return new Reply("The current conditional source inference could not be verified.","unresolved");
         if(objectiveAnswers!=null&&"source-qualified-conditional-native-process-inference".equals(objectiveAnswers.opt("status"))&&verifiedSourceProcessInference(result,objectiveAnswers)==null)return new Reply("The current conditional process inference could not be verified.","unresolved");
         boolean exactProposal=proposal&&outcome.awaitingAction();

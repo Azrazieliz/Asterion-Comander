@@ -1308,6 +1308,57 @@ public final class ControlCognitiveTasks implements AutoCloseable {
         for(int i=0;i<y.length();i++)if(seen.contains(y.getString(i)))return false;
         return true;
     }
+    /** A numerical model may contribute read-only ordinary language proposals
+     * only from an exact already retained, independently assessed project study.
+     * Token/context evidence is not final conversational qualification. The
+     * selected architecture competition continues to own incumbent retention. */
+    synchronized JSONObject reviewedDialogueCandidate(String project,String conversation,boolean packed)throws Exception{
+        java.util.ArrayList<JSONObject> eligible=new java.util.ArrayList<>();
+        for(JSONObject row:tasks.values()){
+            JSONObject req=row.optJSONObject("request"),result=row.optJSONObject("result");
+            if(req==null||result==null||!ControlSequenceWork.OP.equals(req.optString("operation"))||
+                !project.equals(req.optString("project"))||!req.optString("conversation_id","").isEmpty()&&!conversation.equals(req.optString("conversation_id")))continue;
+            JSONObject scope=req.optJSONObject("sequenceScope");
+            // Ordinary proposal admission never resurrects the rejected
+            // 4%-accuracy predecessor or a numerical source with no actual
+            // held out comparison against the same empirical reference.
+            if(scope==null||!scope.optBoolean("empiricalReferenceRequired")||
+                result.optLong("corroboratedAssistantSourceTargets",0)<=0)continue;
+            try{
+                String id=row.getString("id"),digest=requestSha256(result);
+                JSONObject candidate=reviewedSequencePredecessor(id,digest,project,false);
+                if(candidate==null||candidate.optJSONArray("actualIndependentlyQualifiedOriginalPrecedingContextLanguages")==null||
+                    candidate.getJSONArray("actualIndependentlyQualifiedOriginalPrecedingContextLanguages").length()==0)continue;
+                eligible.add(new JSONObject().put("candidate",candidate).put("createdAt",row.optLong("createdAt",0))
+                    .put("architectureDecision",result.optJSONObject("architectureDecision")));
+            }catch(Exception unavailable){}
+        }
+        if(eligible.isEmpty())return null;
+        // Independent source partitions need not be comparable across studies.
+        // Keep the oldest still-qualified lineage until the already existing
+        // matched native competition establishes an actual successor. An
+        // unrelated later completion is not grounds to discard competence.
+        eligible.sort(java.util.Comparator.comparingLong((JSONObject r)->r.optLong("createdAt"))
+            .thenComparing(r->r.optJSONObject("candidate").optString("taskId")));
+        JSONObject selected=eligible.get(0).getJSONObject("candidate");
+        java.util.Set<String> lineage=new java.util.HashSet<>();lineage.add(selected.getString("taskId"));
+        boolean changed;do{changed=false;for(JSONObject row:eligible){
+            JSONObject next=row.getJSONObject("candidate"),decision=row.optJSONObject("architectureDecision");
+            if(lineage.contains(next.optString("taskId"))||decision==null||!"native-architecture-candidate-selected".equals(decision.optString("state"))||
+                !next.optString("checkpointSha256").equals(decision.optString("selectedCheckpointSha256"))||
+                !decision.optBoolean("sameFreshSourceComparisonsEstablished")||!decision.optBoolean("allNumericalNonRegressionCriteriaPassed")||
+                !decision.optBoolean("actualPriorQualifiedObservedContextLanguagesRetained")||!decision.optBoolean("actualPriorQualifiedOriginalContextKindsRetained"))continue;
+            JSONObject prior=decision.optJSONObject("exactPriorArchitectureWork");
+            if(prior==null||!selected.optString("taskId").equals(prior.optString("taskId"))||
+                !selected.optString("resultDigest").equals(prior.optString("resultDigest"))||
+                !selected.optString("checkpointSha256").equals(prior.optString("checkpointSha256"))||
+                next.optString("checkpointSha256").equals(selected.optString("checkpointSha256")))continue;
+            selected=next;lineage.add(next.getString("taskId"));changed=true;break;
+        }}while(changed);
+        if(!packed)return selected;
+        JSONObject current=reviewedSequencePredecessor(selected.getString("taskId"),selected.getString("resultDigest"),project,true);
+        current.put("request",copy(requireTask(selected.getString("taskId")).getJSONObject("request")));return current;
+    }
     synchronized JSONArray reviewedSequencePredecessorChoices(String project)throws Exception{
         JSONArray choices=new JSONArray();
         for(JSONObject row:tasks.values()){

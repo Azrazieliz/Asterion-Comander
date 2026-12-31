@@ -100,6 +100,7 @@ mod source_relational_event_principles;
 mod source_static_object_structure;
 mod research_compare;
 mod original_construction;
+mod learned_dialogue;
 mod paraphrase_feedback;
 mod objective_understanding;
 
@@ -130,6 +131,7 @@ struct Interaction{
     #[serde(default)] objective_analysis_authorized:bool,
     #[serde(default,skip_serializing_if="Value::is_null")] objective_analysis:Value,
     #[serde(default,skip_serializing_if="Option::is_none")] objective_parent:Option<String>,
+    #[serde(default,skip_serializing_if="Value::is_null")] learned_dialogue:Value,
     pending:Option<Value>,meaning:Value,interpretations:Value,answers:Value,
     response_meanings:Vec<Value>,response_index:usize,responses:Vec<Value>,
     plan:Value,#[serde(default)] capability_plans:Value,blocker:Value,turn:u64,total_work:u64,
@@ -202,7 +204,7 @@ pub(super) fn interaction_admission_extent(s:&Interaction)->Result<u64,String>{
     macro_rules! field{($($x:ident),+)=>{$(total=total.saturating_add(serialized_extent(&s.$x)?);)+};}
     macro_rules! value_field{($($x:ident),+)=>{$(total=total.saturating_add(json_wire_extent(&s.$x));)+};}
     field!(schema,id,text,language,source,operators,phase,source_text_origin_offset,learning,context_feedback_parent,paraphrase_parent,objective_analysis_authorized,
-      objective_parent,response_index,turn,total_work,experiences,input_bindings,time,context_revisions,latest_context_revision,image_projection,document_query_proof,document_preliminary_scope_attempted);
+      objective_parent,response_index,turn,total_work,experiences,input_bindings,time,context_revisions,latest_context_revision,image_projection,document_query_proof,document_preliminary_scope_attempted,learned_dialogue);
     value_field!(discourse,project_intent_continuity,project_competence_catalog,compound,context_learning_receipt,paraphrase_receipt,objective_catalog,integration_catalog,
       objective_analysis,meaning,interpretations,answers,plan,capability_plans,blocker,revision_receipt);
     for value in [&s.pending,&s.document_semantic_cursor]{total=total.saturating_add(value.as_ref().map(json_wire_extent).unwrap_or(4));}
@@ -225,10 +227,10 @@ fn seal(s:&Interaction)->Result<Value,String>{
 }
 fn input_hash(value:&Value)->Result<String,String>{digest("control.interaction.input",value)}
 fn validate_resumed_interaction(s:Interaction,q:&Value,host_resident:bool)->Result<Interaction,String>{
-        if s.schema!=SCHEMA||!objective_executive::valid(&s)||!document_native_query_proof::valid(&s,host_resident)?||(s.phase=="document-semantic-pending"&&s.document_semantic_cursor.is_none())||!compound::valid(&s)||!open_dialogue::mixed_execution_valid(&s)||!s.evidence.valid_cursor()||s.response_index>s.response_meanings.len()||!matches!(s.phase.as_str(),"source-composed-proof"|"source-structural-analogy"|"source-structural-analogy-inference"|"evidence-acquire"|"document-semantic-pending"|"document-original-query-proof"|"semantic-publication"|"visual-page-translation"|"parse"|"parse-native"|"cross-context-correction-resolve"|"typed-source-query-evaluate"|"source-owner-definition-evaluate"|"source-context-contrast"|"source-proposition-proof"|"source-revision-impact"|"adapt"|"context-adapt"|"joint-context-adapt"|"joint-source-adapt"|"paraphrase-adapt"|"paraphrase-parse"|"objective-understand"|"joint-discourse-acquire"|"mixed-source-acquire"|"original-native-construction"|"original-native-program-execution"|"native-computation-skill-execution"|"project-competence-workflow"|"source-goal-dependency-search"|"conversation-sequence"|"integration-document-report"|"research-claim-comparison"|"source-grounded-research-synthesis"|"original-native-acquisition"|"formal"|"translate"|"linguistic-investigate"|"linguistic-ground"|"linguistic-goal-ground"|"concept-catalog"|"grounded-concept"|"grounded-composition"|"grounded-goal"|"counterfactual"|"causal-evaluate"|"interpret"|"reason"|"verify"|"answer"|"answer-reviewed-source"|"semantic-discourse-realize"|"multilingual-event-realize"|"native-source-morphological-realize"|"compound-context-recover"|"formulate"|"explain"|"investigate"|"analogical-investigate"|"plan"|"regress"|"reviewed-prerequisite-admission"|"realize"|"done"|"blocked"|"awaiting-action"|"deleted"){
+        if s.schema!=SCHEMA||!objective_executive::valid(&s)||!document_native_query_proof::valid(&s,host_resident)?||(s.phase=="document-semantic-pending"&&s.document_semantic_cursor.is_none())||!compound::valid(&s)||!open_dialogue::mixed_execution_valid(&s)||!s.evidence.valid_cursor()||s.response_index>s.response_meanings.len()||!matches!(s.phase.as_str(),"source-composed-proof"|"source-structural-analogy"|"source-structural-analogy-inference"|"evidence-acquire"|"document-semantic-pending"|"document-original-query-proof"|"semantic-publication"|"visual-page-translation"|"parse"|"parse-native"|"cross-context-correction-resolve"|"typed-source-query-evaluate"|"source-owner-definition-evaluate"|"source-context-contrast"|"source-proposition-proof"|"source-revision-impact"|"adapt"|"context-adapt"|"joint-context-adapt"|"joint-source-adapt"|"paraphrase-adapt"|"paraphrase-parse"|"objective-understand"|"joint-discourse-acquire"|"mixed-source-acquire"|"original-native-construction"|"learned-native-conversation"|"original-native-program-execution"|"native-computation-skill-execution"|"project-competence-workflow"|"source-goal-dependency-search"|"conversation-sequence"|"integration-document-report"|"research-claim-comparison"|"source-grounded-research-synthesis"|"original-native-acquisition"|"formal"|"translate"|"linguistic-investigate"|"linguistic-ground"|"linguistic-goal-ground"|"concept-catalog"|"grounded-concept"|"grounded-composition"|"grounded-goal"|"counterfactual"|"causal-evaluate"|"interpret"|"reason"|"verify"|"answer"|"answer-reviewed-source"|"semantic-discourse-realize"|"multilingual-event-realize"|"native-source-morphological-realize"|"compound-context-recover"|"formulate"|"explain"|"investigate"|"analogical-investigate"|"plan"|"regress"|"reviewed-prerequisite-admission"|"realize"|"done"|"blocked"|"awaiting-action"|"deleted"){
             return Err("E_REVISION: interaction checkpoint shape".into());
         }
-        for key in ["text","sourceId","language","objectiveId","time","model","knowledge","facts","rules","operators","selfModel","discourse","nativeLearning","reviewedSources","objectiveCatalog","integrationCatalog","objectiveAnalysisAuthorized","projectIntentContinuity","projectCompetenceCatalog","sourceTextOriginOffset","sourcePacketLease","speechSourceLanguageHint"]{
+        for key in ["text","sourceId","language","objectiveId","time","model","knowledge","facts","rules","operators","selfModel","discourse","nativeLearning","reviewedSources","objectiveCatalog","integrationCatalog","objectiveAnalysisAuthorized","projectIntentContinuity","projectCompetenceCatalog","sourceTextOriginOffset","sourcePacketLease","speechSourceLanguageHint","nativeConversationModel"]{
             if let Some(value)=q.get(key){if s.input_bindings.get(key)!=Some(&input_hash(value)?){return Err(format!("E_REVISION: interaction {key} changed while resuming"));}}
         }
     // The local native cursor is a moved working object previously emitted
@@ -328,7 +330,7 @@ fn open(q:&Value,cancel:&AtomicBool)->Result<Interaction,String>{
     bind_input!("time",time);bind_input!("model",model);bind_input!("knowledge",knowledge);bind_input!("facts",knowledge.bases);
     bind_input!("rules",knowledge.rules);bind_input!("operators",operators);bind_input!("selfModel",experiences);
     bind_input!("discourse",discourse);bind_input!("nativeLearning",learning);
-    for key in ["reviewedSources","objectiveCatalog","integrationCatalog","objectiveAnalysisAuthorized","projectIntentContinuity","projectCompetenceCatalog","sourceTextOriginOffset","sourcePacketLease","speechSourceLanguageHint"]{
+    for key in ["reviewedSources","objectiveCatalog","integrationCatalog","objectiveAnalysisAuthorized","projectIntentContinuity","projectCompetenceCatalog","sourceTextOriginOffset","sourcePacketLease","speechSourceLanguageHint","nativeConversationModel"]{
         if let Some(value)=q.get(key){input_bindings.insert(key.to_owned(),input_hash(value)?);}
     }
     if let Some(hint)=q.get("speechSourceLanguageHint"){
@@ -337,9 +339,10 @@ fn open(q:&Value,cancel:&AtomicBool)->Result<Interaction,String>{
         if !discourse.is_object(){discourse=json!({});}
         discourse["actualCurrentSpeechSourceLanguageHint"]=json!({"actualOriginalSource":source,"actualOriginalTextSha256":asterion_store::persistence::hash(text.as_bytes()),"actualRecognitionLocaleCandidate":hint,"actualHostRecognitionLanguageNotOwnerInstruction":true,"externalEffectsAuthorized":false});
     }
+    let learned_dialogue=learned_dialogue::admit(q)?;
     Ok(Interaction{schema:SCHEMA.into(),id,text,language,source,model,knowledge,operators,discourse,source_text_origin_offset,project_intent_continuity,project_competence_catalog,learning,input_bindings,time,revision_receipt:Value::Null,
         context_feedback_parent,context_learning_receipt:Value::Null,paraphrase_receipt:Value::Null,paraphrase_parent,objective_catalog,integration_catalog,objective_analysis_authorized,objective_analysis:Value::Null,objective_parent,
-        executive:None,context_revisions:BTreeSet::new(),latest_context_revision:String::new(),phase:if evidence.is_empty(){"parse-native"}else{"evidence-acquire"}.into(),pending:None,meaning:Value::Null,interpretations:Value::Null,answers:Value::Null,
+        executive:None,learned_dialogue,context_revisions:BTreeSet::new(),latest_context_revision:String::new(),phase:if evidence.is_empty(){"parse-native"}else{"evidence-acquire"}.into(),pending:None,meaning:Value::Null,interpretations:Value::Null,answers:Value::Null,
         compound:Value::Null,response_meanings:vec![],response_index:0,responses:vec![],plan:Value::Null,capability_plans:Value::Null,blocker:Value::Null,turn:0,total_work:0,experiences,evidence,image_projection:None,document_semantic_cursor:None,document_query_proof:None,document_preliminary_scope_attempted:false,model_wire_extent:std::sync::OnceLock::new(),meaning_memory_grant:0,exact_host_context_validation_reused,live_acoustic_source:Value::Null,acoustic_context_preview_roots:BTreeSet::new(),acoustic_context_preview_project:None})
 }
 // Keep reusable source-bound solution hypotheses in the existing durable
@@ -375,6 +378,7 @@ fn dependencies(s:&Interaction)->BTreeSet<String>{
     sources.extend(s.learning.sources());
     sources.extend(s.learning.source_semantic.provenance());
     sources.extend(s.evidence.roots().map(str::to_owned));
+    if s.learned_dialogue["actualCurrentNativeLanguageRepresentation"].is_object()||matches!(s.learned_dialogue["state"].as_str(),Some("generating"|"settled")){sources.extend(s.learned_dialogue["sourceDependencies"].as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_owned));}
     let latest=&s.discourse["actualLatestNativeConversationSource"];
     if latest_native_conversation_source_valid(s,latest){if let Some(root)=latest["actualOriginalSource"].as_str(){sources.insert(root.to_owned());}}
 
@@ -473,6 +477,7 @@ fn retract(s:&mut Interaction,q:&Value)->Result<(),String>{
     // Every pending computation or cached response can contain copied deleted
     // values. Retain only independently surviving source-backed knowledge.
     if compound::active(s)||s.meaning["act"]=="compound-comprehension"||s.meaning["composition"]=="acquired-compound-goal/1"{compound::clear_restore(s);s.meaning=Value::Null;}
+    if s.learned_dialogue["sourceDependencies"].as_array().is_some_and(|roots|roots.iter().filter_map(Value::as_str).any(|root|removed.contains(root))){s.learned_dialogue=Value::Null;}
     s.pending=None;s.interpretations=Value::Null;s.answers=Value::Null;s.response_meanings.clear();s.response_index=0;s.responses.clear();s.plan=Value::Null;s.capability_plans=Value::Null;s.blocker=Value::Null;s.experiences.retain(|_,e|e.dependencies.is_disjoint(&removed));
     let history=dialogue::surviving_history(s,&removed);
     let latest_conversation=s.discourse.get("actualLatestNativeConversationSource").filter(|r|latest_native_conversation_source_valid(s,r)&&r["actualOriginalSource"].as_str().is_some_and(|source|!removed.contains(source))).cloned();
@@ -1262,6 +1267,7 @@ fn step(s:&mut Interaction,grant:&Value,time:Option<i64>,cancel:&AtomicBool)->Re
         "joint-discourse-acquire"=>open_dialogue::advance_joint_reference(s,grant,cancel)?,
         "mixed-source-acquire"=>open_dialogue::advance_mixed_source(s,grant,cancel)?,
         "original-native-construction"=>original_construction::advance(s,grant,cancel)?,
+        "learned-native-conversation"=>learned_dialogue::advance(s,grant,cancel)?,
         "original-native-program-execution"=>original_construction::advance_run(s,grant,cancel)?,
         "native-computation-skill-execution"=>native_skill_dialogue::advance(s,grant,cancel)?,
         "project-competence-workflow"=>project_competence_dialogue::advance(s,grant,cancel)?,
@@ -2613,6 +2619,7 @@ pub fn execute_cancelable(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
     let memory=grant.get("memoryBytes").map(|v|v.as_u64().filter(|&n|n>0).ok_or("E_TYPE: cognitive memory grant")).transpose()?.unwrap_or(64<<20);grant["memoryBytes"]=json!(memory);s.meaning_memory_grant=memory;
     if turns==0{return Err("E_RESOURCE: positive renewable cognitive transition grant".into());}
     let before=s.total_work;
+    learned_dialogue::observe_current_representation(&mut s,&grant,cancel)?;
     if !s.live_acoustic_source.is_null(){if let Err(error)=live_ordinary_voice_source::acquire_final(&mut s,q,limit/4,memory,cancel){if error.starts_with("E_CANCELLED")&&cancel.load(Ordering::Acquire){return Err(error);}s.live_acoustic_source=Value::Null;}}
     let _shared_source_graph_request=visual_context_graph::request_scope();
     let mut transitions=0;let mut zero_progress=false;
@@ -2668,6 +2675,10 @@ pub fn execute_cancelable(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
     }
     s.turn=s.turn.checked_add(1).ok_or("E_RESOURCE: exact cognitive continuation counter")?;
     if !s.evidence.source_packet_generation_current(){return Err("E_STALE: original Elysium source generation changed before response composition".into());}
+    if learned_dialogue::should_begin(&s){
+        let mut model_grant=grant.clone();model_grant["work"]=json!(limit.saturating_sub(s.total_work-before));
+        learned_dialogue::begin(&mut s,&model_grant,cancel)?;
+    }
     let original_delivery=objective_executive::capture_original_delivery(&s);
     let observer_started=std::time::Instant::now();let observe_terminal_turn=matches!(s.phase.as_str(),"done"|"blocked"|"awaiting-action")&&objective_executive::terminal_content_observers_needed(&s);
     if observe_terminal_turn{
@@ -2742,10 +2753,12 @@ pub fn execute_cancelable(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
         if error.starts_with("E_CANCELLED"){return Err(error);}
         s.answers["actualNativeRealtimeFormingResponseTransition"]=json!({"state":"native-original-interruption-revision-unresolved","actualBlocker":error,"oldResponseReplayed":false});
     }
+    let actual_verified_delivery=delivery.is_some();
     if let Some(d)=delivery{
         let receipt=d.receipt(&s,&answer,restored)?;
         if s.answers.is_object(){s.answers["actualOriginalNativeResponseDelivery"]=receipt;}
     }
+    if !actual_verified_delivery{if let Some(exact)=learned_dialogue::exact_unproven_surface(&s){answer=exact;}}
     let original_objective_answer=answer.clone();
     let native_presence_plan=match source_presence_state::plan(&mut s,&mut answer,&grant,cancel){Ok(v)if answer==original_objective_answer||v["actualIntegratedSpokenInitiative"]==true&&answer.starts_with(&original_objective_answer)=>v,_=>{answer=original_objective_answer.clone();Value::Null}};
     let native_speech_expression=if q["nativeSpeechExpressionRequested"]==true{source_speech_expression::plan(&mut s,&answer,&grant,cancel).unwrap_or(Value::Null)}else{Value::Null};
@@ -2757,6 +2770,9 @@ pub fn execute_cancelable(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
     if matches!(s.phase.as_str(),"done"|"blocked"|"awaiting-action")&&(registered_utterance(&s.source)||s.source.starts_with("transient:")&&current_live_lease.is_some()){
         if !s.discourse.is_object(){s.discourse=json!({});}
         s.discourse["actualLatestNativeConversationSource"]=json!({"actualOriginalSource":s.source,"actualOriginalSourceSha256":asterion_store::persistence::hash(s.text.as_bytes()),"actualProjectIdentity":meaning_context::project_identity(&s),"actualSourcePacketLease":if registered_utterance(&s.source){None}else{current_live_lease},"actualOriginalPhase":s.phase,"externalEffectsAuthorized":false});
+    }
+    if matches!(s.phase.as_str(),"done"|"blocked")&&s.learned_dialogue.is_object(){
+        dialogue::retain_exact_native_dialogue_reply(&mut s,&answer)?;
     }
     let sources=dependencies(&s);
     if !sources.is_disjoint(&s.evidence.current_scope_revoked_roots()){return Err("E_STALE: retired Elysium source dependency remained in result".into());}

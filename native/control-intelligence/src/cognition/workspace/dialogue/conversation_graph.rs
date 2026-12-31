@@ -337,6 +337,8 @@ fn compact_turn(row:&Value)->Result<Value,String>{
  if row["boundedSourceMeaningView"]==true{return Ok(row.clone());}
  let mut v=json!({"schema":SCHEMA,"actualPropositionFocus":row["actualPropositionFocus"],"actualComposedScopeFocus":row["actualComposedScopeFocus"],"actualContextualOperationSelectionObservation":row["actualContextualOperationSelectionObservation"],"originalSource":row["originalSource"],"originalText":row["originalText"],"originalLanguage":row["originalLanguage"],"actualLiveSourcePacketLease":row["actualLiveSourcePacketLease"],"actualOriginalProjectIdentity":row["actualOriginalProjectIdentity"],"actualOriginalTextSha256":row["actualOriginalTextSha256"],"originalUtteranceByteSpan":row["originalUtteranceByteSpan"],"actualAdmittedAct":row["actualAdmittedAct"],"sourceOnlyUnresolvedTurn":row["sourceOnlyUnresolvedTurn"],"semanticAtoms":row["semanticAtoms"],"actualSourceRoleParticipants":row["actualSourceRoleParticipants"],"actualOriginalSourceRoleOccurrences":row["actualOriginalSourceRoleOccurrences"],"independentClauseActs":row["independentClauseActs"],"sourceRoots":row["sourceRoots"],"actualOriginalIntentSourceRoots":row["actualOriginalIntentSourceRoots"],"actualIndependentAnswerProofSourceRoots":row["actualIndependentAnswerProofSourceRoots"],"actualAnswerProofSourceWithdrawalApplied":row["actualAnswerProofSourceWithdrawalApplied"],"priorTurnLinks":row["priorTurnLinks"],"actualTopicAffinityReconstructedFromSourceRoles":row["actualTopicAffinityReconstructedFromSourceRoles"],"verifiedAnswerStatus":row["verifiedAnswerStatus"],"responseDigest":row["responseDigest"],"fullSourceTurnReceiptDigest":row["digest"],"boundedSourceMeaningView":true,"omittedStructuresNotReconstructed":true,"effectAuthorityChanged":false});
  if row["actualObservedOwnObjectiveProcess"].is_object(){v["actualObservedOwnObjectiveProcess"]=row["actualObservedOwnObjectiveProcess"].clone();}
+ if row["actualNativePreparedReply"].is_object(){v["actualNativePreparedReply"]=row["actualNativePreparedReply"].clone();}
+ if row["actualNativeLanguageRepresentation"].is_object(){v["actualNativeLanguageRepresentation"]=row["actualNativeLanguageRepresentation"].clone();}
  if row["correctionReceipt"].is_object(){v["correctionReceipt"]=compact_field(&row["correctionReceipt"],4<<10);}
  if row["sourceSpeechIntent"].is_object(){v["sourceSpeechIntent"]=compact_field(&row["sourceSpeechIntent"],4<<10);}
  seal(v)
@@ -392,8 +394,68 @@ pub(super) fn surviving(s:&Interaction,removed:&BTreeSet<String>)->Value{let mut
  let Some(intent)=row["actualOriginalIntentSourceRoots"].as_array().map(|v|v.iter().filter_map(Value::as_str).map(str::to_owned).collect::<BTreeSet<_>>())else{continue;};let Some(source)=row["originalSource"].as_str()else{continue;};if !intent.contains(source)||!intent.is_disjoint(removed)||row["originalText"].as_str().is_none_or(|v|row["actualOriginalTextSha256"]!=asterion_store::persistence::hash(v.as_bytes())){continue;}
  // Drop every evidence-bearing answer projection before re-sealing an
  // original source turn. A later source inquiry must obtain fresh proof.
- if let Some(fields)=row.as_object_mut(){for key in ["actualPropositionFocus","actualComposedScopeFocus","actualObservedOwnObjectiveProcess","correctionReceipt","responseDigest","actualIndependentAnswerProofSourceRoots"]{fields.remove(key);}}
+ if let Some(fields)=row.as_object_mut(){for key in ["actualPropositionFocus","actualComposedScopeFocus","actualObservedOwnObjectiveProcess","correctionReceipt","responseDigest","actualIndependentAnswerProofSourceRoots","actualNativePreparedReply","actualNativeLanguageRepresentation"]{fields.remove(key);}}
  row["actualIndependentAnswerProofSourceRoots"]=json!([]);row["sourceRoots"]=json!(intent);row["verifiedAnswerStatus"]=json!("source-proof-withdrawn-original-meaning-retained");row["actualAnswerProofSourceWithdrawalApplied"]=json!(true);
  if let Some(links)=row["priorTurnLinks"].as_array_mut(){links.retain(|r|root_set(r).is_disjoint(removed));}
  if root_set(&row).is_disjoint(removed){if let Ok(record)=seal(row){rows.push(record);}}
  }let pending=&s.discourse["pendingConversationIntent"];json!({(FIELD):rows,"pendingConversationIntent":if root_set(pending).is_disjoint(removed){pending.clone()}else{Value::Null},"pendingPropositionDiscourseReference":super::discourse_proposition_context::surviving_pending(s,removed)})}
+
+/// Retain the native's exact final prepared response in its existing source
+/// conversation row. This is language context, not a verified world fact or
+/// a claim that the Android surface actually displayed it.
+pub(super) fn retain_native_prepared_reply(s:&mut Interaction,answer:&str)->Result<(),String>{
+ if answer.is_empty()||!matches!(s.phase.as_str(),"done"|"blocked")||!super::turn_synthesis::live_expression_source(s,&s.source){return Ok(());}
+ let mut rows=entries(s);let hash=asterion_store::persistence::hash(s.text.as_bytes());let project=json!(super::super::meaning_context::project_identity(s));
+ let Some(row)=rows.iter_mut().find(|r|r["originalSource"]==s.source&&r["actualOriginalTextSha256"]==hash&&r["actualOriginalProjectIdentity"]==project)else{return Ok(());};
+ let mut roots=root_set(&s.answers);roots.insert(s.source.clone());let existing=root_set(row);roots.extend(existing);
+ let n=(answer.len()as u64).saturating_mul(8);if super::super::serialized_extent(s)?.saturating_mul(8).saturating_add(n)>s.meaning_memory_grant{return Ok(());}
+ row["actualNativePreparedReply"]=json!({"actualPreparedText":answer,"actualPreparedTextSha256":asterion_store::persistence::hash(answer.as_bytes()),
+  "actualOriginalSource":s.source,"sourceRoots":roots,"actualNativeResponseNotWorldEvidence":true,"actualHostDeliveryNotEstablished":true,"externalEffectsAuthorized":false});
+ let representation=&s.learned_dialogue["actualCurrentNativeLanguageRepresentation"];
+ if s.learned_dialogue["checkpointSha256"].as_str().is_some_and(|pin|exact_learned_vector(representation,&s.text,pin).is_some()){
+  row["actualNativeLanguageRepresentation"]=representation.clone();let existing=root_set(row);let mut roots=existing;roots.extend(s.learned_dialogue["sourceDependencies"].as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_owned));row["sourceRoots"]=json!(roots);
+ }
+ *row=seal(row.clone())?;s.discourse[FIELD]=json!(rows);Ok(())
+}
+/// Source-aware chronological dialogue prefix for the native numerical
+/// model. Recent turns and relevant earlier source topics compete for the
+/// actual model context extent; source bytes and speaker boundaries are
+/// preserved, never paraphrased into invented owner/assistant turns.
+fn exact_learned_vector(row:&Value,text:&str,pin:&str)->Option<Vec<f64>>{
+ if row["schema"]!="asterion.control.native-learned-contextual-representation/1"||row["checkpointSha256"]!=pin||
+    row["originalTextSha256"]!=asterion_store::persistence::hash(text.as_bytes())||row["actualNativeNumericalContextObserved"]!=true||
+    row["actualSemanticEquivalenceEstablished"]!=false{return None;}
+ let values=row["actualNativeStateVector"].as_array()?;
+ let vector=values.iter().map(Value::as_f64).collect::<Option<Vec<_>>>()?;
+ if vector.is_empty()||vector.iter().any(|v|!v.is_finite())||row["actualNativeStateVectorSha256"]!=asterion_store::persistence::hash(&serde_json::to_vec(values).ok()?){return None;}Some(vector)
+}
+fn learned_association(current:&[f64],prior:&[f64])->Option<f64>{
+ if current.len()!=prior.len()||current.is_empty(){return None;}
+ let dot=current.iter().zip(prior).map(|(a,b)|a*b).sum::<f64>();let a=current.iter().map(|x|x*x).sum::<f64>();let b=prior.iter().map(|x|x*x).sum::<f64>();
+ let norm=(a*b).sqrt();(norm.is_finite()&&norm>0.&&dot.is_finite()).then(||(dot/norm).clamp(-1.,1.))
+}
+pub(super) fn native_language_prefix(s:&Interaction,budget:u64)->Result<String,String>{
+ let mut rows=vec![];let project=json!(super::super::meaning_context::project_identity(s));let model=s.learned_dialogue["checkpointSha256"].as_str().unwrap_or("");let current=exact_learned_vector(&s.learned_dialogue["actualCurrentNativeLanguageRepresentation"],&s.text,model);let terms=|v:&str|v.split(|c:char|!c.is_alphanumeric()).filter(|w|!w.is_empty()).map(str::to_lowercase).collect::<BTreeSet<_>>();let query=terms(&s.text);
+ for (position,row) in validated_entries(s).enumerate(){
+  let Some(source)=row["originalSource"].as_str()else{continue;};
+  let Some(text)=row["originalText"].as_str()else{continue;};
+  if source==s.source||row["actualOriginalProjectIdentity"]!=project||
+   row["actualOriginalTextSha256"]!=asterion_store::persistence::hash(text.as_bytes())||
+   !registered_utterance(source)&&!live_row_current(s,row){continue;}
+  let mut transcript=format!("\n[user]\n{text}\n");
+  let reply=&row["actualNativePreparedReply"];
+  if reply["actualOriginalSource"]==source&&reply["externalEffectsAuthorized"]==false{
+   if let Some(answer)=reply["actualPreparedText"].as_str().filter(|v|reply["actualPreparedTextSha256"]==asterion_store::persistence::hash(v.as_bytes())){
+    transcript.push_str(&format!("\n[assistant]\n{answer}\n"));
+   }
+  }
+  let relevant=query.intersection(&terms(text)).count();
+  let association=current.as_ref().and_then(|v|exact_learned_vector(&row["actualNativeLanguageRepresentation"],text,model).and_then(|old|learned_association(v,&old))).unwrap_or(0.);
+  rows.push((position,relevant,association,transcript));
+ }
+ // Preserve the actual immediate previous turn first, then prefer shared
+ // source topics while giving recency a continuous, not fixed, influence.
+ rows.sort_by(|a,b|{let score=|r:&(usize,usize,f64,String)|((r.1+1)as f64*1024./(r.0+1)as f64)+r.2.max(0.)*512.;score(b).total_cmp(&score(a)).then(a.0.cmp(&b.0))});
+ let mut selected=vec![];let mut extent=0u64;for (position,_,_,text) in rows{let cost=text.len()as u64;if extent.saturating_add(cost)<=budget{extent+=cost;selected.push((position,text));}}
+ selected.sort_by_key(|r|std::cmp::Reverse(r.0));Ok(selected.into_iter().map(|(_,text)|text).collect())
+}

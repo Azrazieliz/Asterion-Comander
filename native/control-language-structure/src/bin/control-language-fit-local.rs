@@ -21,6 +21,19 @@ fn atomic_json(path:&Path,value:&Value)->R<()>{
  if cfg!(windows)&&path.exists(){fs::remove_file(path)?;}fs::rename(temp,path)?;Ok(())
 }
 fn sync_directory(path:&Path){#[cfg(unix)] {let _=File::open(path).and_then(|f|f.sync_all());}#[cfg(not(unix))]let _=path;}
+/// The exact native binary is the recoverable model and fit cursor. The
+/// progress surface must not duplicate the entire renewable contrastive
+/// context inventory as tens or hundreds of MB of JSON on every quantum.
+fn compact_progress(result:&Value)->Value{
+ let Some(fields)=result.as_object()else{return result.clone();};
+ let mut value=serde_json::Map::new();
+ for (key,row) in fields{if !matches!(key.as_str(),"fitContinuation"|"checkpoint"|"checkpointPacked"){value.insert(key.clone(),row.clone());}}
+ if let Some(cursor)=fields.get("fitContinuation").filter(|v|v.is_object()){
+   value.insert("fitContinuationSummary".into(),json!({"sourceDigest":cursor["source_digest"],"epoch":cursor["epoch"],"epochs":cursor["epochs"],"row":cursor["row"],"nextToken":cursor["next_token"],"stateWeightsRevision":cursor["state_weights_revision"],"actualRenewableContextInventoryBytes":cursor["renewable_context_divergence"]["inventory_bytes"],"actualNativeContinuationRetainedInBinary":true}));
+ }
+ Value::Object(value)
+}
+
 fn checkpoint(dir:&Path,study:&Value,session:&LocalFitSession,result:&Value,ordinal:u64,cancel:&AtomicBool)->R<()>{
  let temp=dir.join(format!("candidate.{}.partial",std::process::id()));
  let latest=dir.join("candidate.latest.astseq");let previous=dir.join("candidate.predecessor.astseq");
@@ -38,7 +51,7 @@ fn checkpoint(dir:&Path,study:&Value,session:&LocalFitSession,result:&Value,ordi
  fs::rename(&temp,&latest)?;sync_directory(dir);
  let report=json!({"schema":"asterion.control.local-native-fit-checkpoint/1","study":study,"checkpointSha256":pin,
     "sourceDigest":session.source_digest(),"quantumOrdinal":ordinal,"fitComplete":session.complete(),"candidateActivated":false,
-    "retainedRecoverableFitCandidatePredecessorCount":u8::from(previous.exists()),"previousCandidateIndependentlyQualified":false,"previousCandidateNotActivationAuthority":true,"numericalProgress":result});
+    "retainedRecoverableFitCandidatePredecessorCount":u8::from(previous.exists()),"previousCandidateIndependentlyQualified":false,"previousCandidateNotActivationAuthority":true,"numericalProgress":compact_progress(result)});
  atomic_json(&dir.join("candidate.latest.json"),&report)?;sync_directory(dir);println!("{}",report);Ok(())
 }
 fn run()->R<()>{
@@ -80,13 +93,14 @@ fn run()->R<()>{
    if latest.exists()||previous.exists()||meta.exists()||resume{return Err("dedicated native fit directory is not a new exact study".into());}
    atomic_json(&identity,&study)?;sync_directory(&dir);
  }
+ fit_configuration["compactLocalFitProgress"]=json!(true);
  let mut session=LocalFitSession::new(rows,fit_configuration,prior,memory,work,&cancel)?;
  let every=configuration["checkpointEveryQuanta"].as_u64().unwrap_or(1).max(1);
  let maximum=configuration["maxQuanta"].as_u64().unwrap_or(u64::MAX);if maximum==0{return Err("positive explicit native acquisition quantum count required".into());}
  for q in 0..maximum{
    let result=session.advance(work,&cancel)?;ordinal=ordinal.checked_add(1).ok_or("native acquisition ordinal exhausted")?;
    if ordinal%every==0||session.complete()||q+1==maximum{checkpoint(&dir,&study,&session,&result,ordinal,&cancel)?;}
-   else{println!("{}",json!({"state":"native-fit-quantum-completed-in-memory","ordinal":ordinal,"progress":result,"candidateActivated":false,"durableCheckpointPending":true}));}
+   else{println!("{}",json!({"state":"native-fit-quantum-completed-in-memory","ordinal":ordinal,"progress":compact_progress(&result),"candidateActivated":false,"durableCheckpointPending":true}));}
    if session.complete(){break;}
  }
  Ok(())

@@ -86,7 +86,7 @@ fn preview(s:&Interaction,text:&str,memory:u64,roots:BTreeSet<String>,projected_
   project_intent_continuity:Value::Null,project_competence_catalog:Value::Null,compound:Value::Null,learning:adaptation::Learning::default(),
   context_feedback_parent:None,context_learning_receipt:Value::Null,paraphrase_receipt:Value::Null,paraphrase_parent:None,
   objective_catalog:Value::Null,integration_catalog:Value::Null,objective_analysis_authorized:false,objective_analysis:Value::Null,objective_parent:None,
-  pending:None,meaning:Value::Null,interpretations:Value::Null,answers:Value::Null,response_meanings:vec![],response_index:0,responses:vec![],
+  learned_dialogue:Value::Null,pending:None,meaning:Value::Null,interpretations:Value::Null,answers:Value::Null,response_meanings:vec![],response_index:0,responses:vec![],
   plan:Value::Null,capability_plans:Value::Null,blocker:Value::Null,turn:0,total_work:0,experiences:BTreeMap::new(),input_bindings:BTreeMap::new(),time:s.time,revision_receipt:Value::Null,
   context_revisions:BTreeSet::new(),latest_context_revision:String::new(),evidence:evidence::Evidence::default(),image_projection:None,document_semantic_cursor:None,document_query_proof:None,document_preliminary_scope_attempted:false,
   model_wire_extent:std::sync::OnceLock::new(),meaning_memory_grant:memory/2,exact_host_context_validation_reused:s.exact_host_context_validation_reused,

@@ -1037,7 +1037,7 @@ fn exact_isolated_project_artifact(a:&Value,source:&str,text:&str)->bool{
  for f in files{let(Some(path),Some(file),Some(pin))=(f["path"].as_str(),f["source"].as_str(),f["sha256"].as_str())else{return false;};if path.is_empty()||path.starts_with('/')||path.contains('\\')||path.split('/').any(|p|p.is_empty()||p=="."||p=="..")||sha(file)!=pin||identity.insert(path.into(),pin.into()).is_some(){return false;}}
  digest("control.conversation.isolated-project-source-preview",&json!(identity)).is_ok_and(|hash|v["actualSourceArtifactDigest"]==hash)
 }
-fn substantive_evidence(a:&Value)->bool{
+pub(super) fn substantive_evidence(a:&Value)->bool{
     let nonempty=|v:&Value|v.as_array().is_some_and(|r|!r.is_empty())||v.as_object().is_some_and(|r|!r.is_empty())||v.as_str().is_some_and(|r|!r.trim().is_empty());
     let mut pending=vec![a];
     while let Some(a)=pending.pop(){

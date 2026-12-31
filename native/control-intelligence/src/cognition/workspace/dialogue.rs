@@ -1783,3 +1783,7 @@ pub(super) fn prior_inquiry_for_continuation(s:&Interaction,id:&str)->Option<Val
 /// interpreter and composed scopes consume the same native branch.
 pub(super) fn quantified_role_context_relevant(s:&Interaction,readings:&Value)->bool{composed_scope::quantified_role_context_relevant(s,readings)}
 pub(super) fn evaluate_contextual_quantifier_readings(s:&Interaction,readings:&Value,checkpoint:Option<&Value>,grant:&Value,c:&AtomicBool)->Result<Value,String>{composed_scope::evaluate_contextual_quantifier_readings(s,readings,checkpoint,grant,c)}
+
+// The learned sequence reads the exact common retained conversation graph.
+pub(super) fn native_dialogue_generation_prefix(s:&Interaction,budget:u64)->Result<String,String>{conversation_graph::native_language_prefix(s,budget)}
+pub(super) fn retain_exact_native_dialogue_reply(s:&mut Interaction,answer:&str)->Result<(),String>{conversation_graph::retain_native_prepared_reply(s,answer)}

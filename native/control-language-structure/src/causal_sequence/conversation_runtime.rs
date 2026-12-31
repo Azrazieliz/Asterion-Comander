@@ -1,0 +1,93 @@
+//! Process-local native learned language candidate, shared by ordinary
+//! cognition. The exact frozen model is loaded once, not copied into every
+//! turn or treated as a source of authority. Generation and source-grounded
+//! reasoning remain different evidence dimensions.
+use super::*;
+use std::sync::{Arc,Mutex,OnceLock};
+
+struct Resident { pin:String, model:Arc<Checkpoint>, grant:u64 }
+static RESIDENT:OnceLock<Mutex<Option<Resident>>>=OnceLock::new();
+fn resident()->&'static Mutex<Option<Resident>>{RESIDENT.get_or_init(||Mutex::new(None))}
+fn valid_pin(pin:&str)->bool{pin.len()==64&&pin.bytes().all(|v|v.is_ascii_hexdigit())}
+pub fn register(q:&Value,c:&AtomicBool)->Result<Value>{
+    cancelled(c)?;
+    if q["readOnlyNativeDialogueCandidate"]!=true||q["externalEffectsAuthorized"]!=false||
+        q["productionActivationAuthorized"]!=false{return Err("E_SCOPE: explicit read-only frozen native dialogue candidate".into());}
+    let pin=q["checkpointSha256"].as_str().filter(|v|valid_pin(v)).ok_or("E_INTEGRITY: exact native conversational model pin")?;
+    let encoded=q["checkpointPacked"].as_str().ok_or("E_INPUT: exact frozen native conversational model")?;
+    let memory=q["grant"]["memoryBytes"].as_u64().unwrap_or(0);
+    let work=q["grant"]["work"].as_u64().unwrap_or(0);
+    if memory==0||work==0||(encoded.len()as u64)>memory/2{return Err("E_RESOURCE: native conversational model admission".into());}
+    // An exact already resident model is reused only after the new input's
+    // serialized checkpoint was verified; an unverified caller cannot switch it.
+    let available=memory.saturating_sub(encoded.len()as u64);
+    let (model,actual)=packed::read_checkpoint(packed::Decoder::new(encoded),available,work,false,c)?;
+    if actual!=pin||model.fit_cursor.is_some()||model.tokens==0||model.updates==0||!model.source_inventory_complete{
+        return Err("E_INTEGRITY: complete exact original learned candidate did not bind".into());
+    }
+    model.valid(available,work,false)?;
+    let parameters=model.parameter_count();let tokens=model.tokens;let source=model.source_digest.clone();
+    let mut slot=resident().lock().map_err(|_|"E_RESOURCE: native dialogue candidate lock")?;
+    cancelled(c)?;*slot=Some(Resident{pin:pin.into(),model:Arc::new(model),grant:memory});
+    Ok(json!({"schema":"asterion.control.resident-native-dialogue-candidate/1","checkpointSha256":pin,
+      "actualNumericalCoefficients":parameters,"actualOriginalTrainedTokens":tokens,"actualTrainingSourceDigest":source,
+      "actualReadOnlyNativeDialogueInferenceAvailable":true,"productionActivationAuthorized":false,
+      "independentConversationCompetenceEstablished":false,"externalEffectsAuthorized":false}))
+}
+pub fn retire(q:&Value)->Result<Value>{
+    let pin=q["checkpointSha256"].as_str().filter(|v|valid_pin(v)).ok_or("E_INTEGRITY: exact retiring native conversational model")?;
+    let mut slot=resident().lock().map_err(|_|"E_RESOURCE: native dialogue candidate lock")?;
+    let retired=slot.as_ref().is_some_and(|m|m.pin==pin);
+    if retired{*slot=None;}
+    Ok(json!({"checkpointSha256":pin,"actualReadOnlyCandidateRetired":retired,"externalEffectsAuthorized":false}))
+}
+pub fn available(pin:&str)->bool{resident().lock().ok().is_some_and(|slot|slot.as_ref().is_some_and(|m|m.pin==pin))}
+pub fn propose(pin:&str,prompt:&str,cursor:Option<&Value>,memory:u64,work:u64,max_tokens:u64,c:&AtomicBool)->Result<Value>{
+    cancelled(c)?;
+    let (model,admitted)={
+        let slot=resident().lock().map_err(|_|"E_RESOURCE: native dialogue candidate lock")?;
+        let current=slot.as_ref().filter(|m|m.pin==pin).ok_or("E_STALE: selected native dialogue candidate no longer resident")?;
+        (Arc::clone(&current.model),current.grant)
+    };
+    let memory=memory.min(admitted);
+    let mut request=json!({"checkpointSha256":pin,"prompt":prompt,"beamWidth":2,"maxNewTokens":max_tokens,"actualOrdinaryDialogueDecoding":true});
+    if let Some(cursor)=cursor{
+        request["candidateDecodingCursor"]=cursor["candidateDecodingCursor"].clone();
+        request["candidateDecodingCursorSha256"]=cursor["candidateDecodingCursorSha256"].clone();
+    }
+    candidate_decoding::run(&request,&model,work,memory,c)
+}
+
+/// Estimate useful original context bytes from the actual learned attention
+/// window. The full current utterance is never truncated by this estimate.
+pub fn context_bytes(pin:&str)->Option<u64>{
+    let slot=resident().lock().ok()?;let current=slot.as_ref().filter(|m|m.pin==pin)?;
+    Some((current.model.config.context as u64).saturating_mul(24))
+}
+
+pub fn status(q:&Value)->Result<Value>{let pin=q["checkpointSha256"].as_str().filter(|v|valid_pin(v)).ok_or("E_INTEGRITY: exact native conversational model")?;Ok(json!({"checkpointSha256":pin,"actualReadOnlyNativeDialogueInferenceAvailable":available(pin),"externalEffectsAuthorized":false}))}
+
+/// Reuse the same actually learned recurrent/attention representation for
+/// source relevance. This is a distributed numerical observation, not an
+/// independently established semantic equivalence, event or owner intent.
+pub fn represent(pin:&str,text:&str,memory:u64,mut work:u64,c:&AtomicBool)->Result<Value>{
+    cancelled(c)?;
+    let (model,admitted)={let slot=resident().lock().map_err(|_|"E_RESOURCE: native dialogue candidate lock")?;
+     let current=slot.as_ref().filter(|m|m.pin==pin).ok_or("E_STALE: selected native dialogue candidate no longer resident")?;(Arc::clone(&current.model),current.grant)};
+    let memory=memory.min(admitted);model.valid(memory,work,false)?;
+    let encoder=model.encoder(text.len(),memory,work,false);
+    take_work(&mut work,encoder.work_extent(text.len()))?;
+    let ids=encoder.encode(text);
+    let mut state=model.initial();let mut cache=attention_cache::Cache::new();
+    for token in std::iter::once(BOS).chain(ids.iter().copied()){cancelled(c)?;take_work(&mut work,attention_cache::Cache::consume_cost(&model))?;
+      state=model.step(token,&state);cache.append(&model,state.last().ok_or("E_INTEGRITY: native learned recurrent representation")?);}
+    take_work(&mut work,attention_cache::Cache::predict_cost(&model,cache.len()))?;
+    let vector=cache.output(&model,state.last().ok_or("E_INTEGRITY: native learned context state")?);
+    let norm=vector.iter().map(|&x|f64::from(x)*f64::from(x)).sum::<f64>().sqrt();
+    if !norm.is_finite()||norm<=0.||vector.iter().any(|v|!v.is_finite()){return Err("E_NUMERIC: unresolved native learned representation".into());}
+    let normalized=vector.iter().map(|&x|(f64::from(x)/norm)as f32).collect::<Vec<_>>();
+    let normalized=json!(normalized);let digest=hash(&serde_json::to_vec(&normalized).map_err(|e|e.to_string())?);
+    Ok(json!({"schema":"asterion.control.native-learned-contextual-representation/1","checkpointSha256":pin,"originalTextSha256":hash(text.as_bytes()),
+      "actualEncodedOriginalTokens":ids.len(),"actualNativeStateVector":normalized,"actualNativeStateVectorSha256":digest,"actualNativeNumericalContextObserved":true,
+      "actualSemanticEquivalenceEstablished":false,"actualExternalEffectAuthorityChanged":false,"remainingWork":work}))
+}

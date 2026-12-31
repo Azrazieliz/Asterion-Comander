@@ -2452,10 +2452,50 @@ public final class ControlCognitionRuntime {
     private void validateReviewedRoleProjections(List<ReviewedRoleProjectionLease> leases,String project,String conversation,boolean complete)throws Exception{
         for(ReviewedRoleProjectionLease lease:leases){if(!tasks.reviewedResultCurrent(lease.taskId(),lease.resultDigest(),project,conversation))throw new SecurityException("reviewed_structural_role_work_revoked");if(complete)ControlSequenceWork.verifySources(app,cognition,lease.sourceRequest());else ControlSequenceWork.verifyRoleSourceMetadata(cognition,lease.sourceRequest());}
     }
+    /** Native numerical proposals are part of the ordinary interaction.
+     * Use only a current, independently reviewed local Work candidate; the
+     * native model is not copied into every checkpoint and never authorizes
+     * a connector, source read, action or permanent model activation. */
+    private final java.util.concurrent.ConcurrentHashMap<String,JSONObject> ordinaryDialogueLeases=new java.util.concurrent.ConcurrentHashMap<>();
+    private JSONObject currentOrdinaryDialogueModel(String project,String conversation,long memory)throws Exception{
+        JSONObject candidate=tasks.reviewedDialogueCandidate(project,conversation,false);
+        if(candidate==null)return null;
+        String id=candidate.getString("taskId"),resultPin=candidate.getString("resultDigest"),modelPin=candidate.getString("checkpointSha256");
+        if(!tasks.reviewedResultCurrent(id,resultPin,project,conversation))return null;
+        JSONObject current=cognitiveQuantum(new JSONObject().put("operation",ControlSequenceWork.PREFIX+"dialogue_candidate_status")
+            .put("checkpointSha256",modelPin));
+        if(!current.optBoolean("actualReadOnlyNativeDialogueInferenceAvailable")){
+            candidate=tasks.reviewedDialogueCandidate(project,conversation,true);
+            if(candidate==null||!id.equals(candidate.opt("taskId"))||!resultPin.equals(candidate.opt("resultDigest"))||
+                !modelPin.equals(candidate.opt("checkpointSha256")))return null;
+            JSONObject original=candidate.getJSONObject("request");ControlSequenceWork.verifySources(app,cognition,original);
+            String packed=candidate.getString("checkpointPacked");
+            if(packed.length()>memory/2)return null;
+            JSONObject loaded=cognitiveQuantum(new JSONObject().put("operation",ControlSequenceWork.PREFIX+"register_dialogue_candidate")
+                .put("checkpointSha256",modelPin).put("checkpointPacked",packed)
+                .put("readOnlyNativeDialogueCandidate",true).put("productionActivationAuthorized",false).put("externalEffectsAuthorized",false)
+                .put("grant",new JSONObject().put("memoryBytes",memory).put("work",Long.MAX_VALUE/16)));
+            if(!modelPin.equals(loaded.opt("checkpointSha256"))||!loaded.optBoolean("actualReadOnlyNativeDialogueInferenceAvailable"))return null;
+        }
+        if(!tasks.reviewedResultCurrent(id,resultPin,project,conversation)){
+            cognitiveQuantum(new JSONObject().put("operation",ControlSequenceWork.PREFIX+"retire_dialogue_candidate").put("checkpointSha256",modelPin));return null;
+        }
+        return new JSONObject().put("checkpointSha256",modelPin).put("actualReviewedDialogueTaskId",id).put("actualReviewedDialogueResultDigest",resultPin)
+            .put("sourceDependencies",candidate.getJSONArray("sourceDependencies")).put("readOnlyNativeDialogueCandidate",true)
+            .put("productionActivationAuthorized",false).put("externalEffectsAuthorized",false);
+    }
+    private void verifyOrdinaryDialogueModel(JSONObject selection,String project,String conversation)throws Exception{
+        if(selection==null)return;
+        String id=selection.optString("actualReviewedDialogueTaskId"),result=selection.optString("actualReviewedDialogueResultDigest"),model=selection.optString("checkpointSha256");
+        if(id.isBlank()||!tasks.reviewedResultCurrent(id,result,project,conversation)){
+            if(!model.isBlank())cognitiveQuantum(new JSONObject().put("operation",ControlSequenceWork.PREFIX+"retire_dialogue_candidate").put("checkpointSha256",model));
+            throw new SecurityException("reviewed_native_dialogue_candidate_revoked");
+        }
+    }
     private JSONObject conversationQuantum(JSONObject owner,JSONObject request,java.util.List<AssistantActionRecord> live)throws Exception{
         JSONObject admitted=request;
-        JSONObject retainedProjectCatalog=null;
-        String project=owner.optString("project","General");
+        JSONObject retainedProjectCatalog=null,dialogueModel=null;
+        String project=owner.optString("project","General"),conversation=owner.optString("conversation_id",""),dialogueObjective=request.optString("objectiveId",owner.optString("objectiveId",""));
         if("cognition.interact".equals(request.opt("operation"))&&request.opt("checkpoint")==null&&request.opt("text") instanceof String){
             admitted=new JSONObject(request.toString());admitted.remove("integrationCatalog");admitted.remove("projectIntentContinuity");
             if(live==null)admitted.put("projectIntentContinuity",tasks.projectIntentContinuity(owner.optString("project","General"),owner.getString("conversation_id"),request.getString("text")));
@@ -2480,6 +2520,11 @@ public final class ControlCognitionRuntime {
             if(catalog==null&&!lookupObjective.equals(currentObjective))catalog=ControlIntegrationServices.contextCatalog(app,"integration "+lookupObjective,this::execute);
             if(catalog!=null)admitted.put("integrationCatalog",catalog);
             JSONObject physical=request.optJSONObject("grant");long grantMemory=physical==null?(8L<<20):physical.optLong("memoryBytes",8L<<20);
+            // Only host-selected candidates, never a request-supplied model.
+            admitted.remove("nativeConversationModel");
+            try{dialogueModel=currentOrdinaryDialogueModel(project,conversation,grantMemory);if(dialogueModel!=null){admitted.put("nativeConversationModel",dialogueModel);if(!dialogueObjective.isBlank())ordinaryDialogueLeases.put(dialogueObjective,dialogueModel);}}
+            catch(Exception unavailable){dialogueModel=null;}
+
             JSONObject projectCatalog=ControlProjectCompetence.catalog(tasks,cognition,project,lookupObjective,8,Math.min(2L<<20,grantMemory/8),this::cognitiveQuantum);
             if(projectCatalog.getJSONObject("capsules").length()>0||projectCatalog.getJSONObject("methods").length()>0){
                 retainedProjectCatalog=projectCatalog;admitted.put("projectCompetenceCatalog",projectCatalog);
@@ -2500,9 +2545,16 @@ public final class ControlCognitionRuntime {
         }else if("cognition.interact".equals(request.opt("operation"))){
             JSONObject checkpoint=request.optJSONObject("checkpoint"),value=checkpoint==null?null:checkpoint.optJSONObject("value");
             retainedProjectCatalog=value==null?null:value.optJSONObject("projectCompetenceCatalog");
+            JSONObject retainedLanguage=value==null?null:value.optJSONObject("learnedDialogue");
+            if(retainedLanguage!=null&&retainedLanguage.has("actualReviewedDialogueTaskId"))dialogueModel=retainedLanguage;
+            else if(!dialogueObjective.isBlank())dialogueModel=ordinaryDialogueLeases.get(dialogueObjective);
+            verifyOrdinaryDialogueModel(dialogueModel,project,conversation);
+
             if(retainedProjectCatalog!=null)ControlProjectCompetence.validateCatalog(tasks,cognition,project,retainedProjectCatalog,this::cognitiveQuantum);
         }
         JSONObject result=cognitiveQuantum(admitted);
+        verifyOrdinaryDialogueModel(dialogueModel,project,conversation);
+        if(!dialogueObjective.isBlank()&&java.util.Set.of("answered","unresolved","awaiting-action","deleted").contains(result.optString("state")))ordinaryDialogueLeases.remove(dialogueObjective);
         if(retainedProjectCatalog!=null)ControlProjectCompetence.validateCatalog(tasks,cognition,project,retainedProjectCatalog,this::cognitiveQuantum);
         if(!"cognition.interact".equals(request.opt("operation")))return result;
         ControlObjectiveOutcome.HostFrame hostFrame=ControlObjectiveOutcome.beforeHostResolution(result);
