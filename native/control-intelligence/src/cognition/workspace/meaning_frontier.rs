@@ -103,8 +103,18 @@ pub(super) fn communicate(s:&mut Interaction,grant:&Value,c:&AtomicBool)->Result
  let contract=super::source_requested_operation::cached_current_contract(s).unwrap_or(&s.objective_analysis["sourceObligationContract"]);let tokens=contract["sourceTokens"].as_array().map(Vec::as_slice).unwrap_or(&[]);
  let exact_contract=contract["originalObjective"]==s.text&&contract["originalSha256"]==hash(&s.text);
  let framing=exact_contract.then(||control_language_structure::discourse::read_only_prefatory_scope(&s.text,tokens)).flatten();
+ let selected_documents=s.evidence.explanatory_prose_document_refs()?;
  let mut candidates=candidates.into_values().filter(|candidate|{
   let span=&candidate["sourceSpan"];
+  // A named label in exact selected original material is a source
+  // reference, not a request for its dictionary definition. Its actual
+  // relation or function may still need reasoning. Preserve lexical
+  // alternatives without asking the owner to redefine the source label.
+  if let Some((form,_))=text_at(s,span){
+   let source_label=(form.chars().any(char::is_alphabetic)&&form.chars().filter(|c|c.is_alphabetic()).all(char::is_uppercase))
+     ||exact_contract&&tokens.iter().any(|t|t["originalSpan"]==*span&&t["partOfSpeech"]=="PROPN");
+   if source_label&&selected_documents.iter().any(|(_,_,_,text)|text.split(|ch:char|!ch.is_alphanumeric()&&ch!='_').any(|word|word==form)){return false;}
+  }
   if framing.as_ref().and_then(|f|f["actualOriginalInterrogativeFocusSpan"][0].as_u64()).is_some_and(|a|span[1].as_u64().is_some_and(|b|b<=a)){return false;}
   // An interrogative nominal is the role of the expected answer (e.g.
   // a temporal or spatial value), not itself an independently ambiguous

@@ -173,7 +173,12 @@ pub(super) fn advance_deferred(s:&mut Interaction,grant:&Value,c:&AtomicBool)->R
  let result=(||->Result<Option<Value>,String>{
    if cursor["schema"]!="asterion.control.deferred-original-document-semantic-reading/1"||cursor["originalQuestionSha256"]!=asterion_store::persistence::hash(s.text.as_bytes())||cursor["originalOwnerSource"]!=s.source{return Err("E_INTEGRITY: document semantic continuation scope changed".into());}
    let mut next=cursor["next"].as_u64().ok_or("E_INTEGRITY: source semantic continuation position")? as usize;
-   let mut cache: BTreeMap<String,Value>=serde_json::from_value(cursor["semanticCache"].clone()).map_err(|_|"E_INTEGRITY: exact source semantic continuation cache")?;
+   // The continuation already owns its exact immutable clause receipts.
+   // Move the existing JSON values into the local indexed cache instead
+   // of cloning/deserializing that entire document proof on every quantum.
+   let total=cursor["plan"]["deferredOriginalSemanticAcquisitionPlan"].as_array().ok_or("E_INTEGRITY: deferred original source semantic plan")?.len();
+   let Some(owned)=cursor["semanticCache"].as_object_mut()else{return Err("E_INTEGRITY: exact source semantic continuation cache".into());};
+   let mut cache:BTreeMap<String,Value>=std::mem::take(owned).into_iter().collect();
    // The former one-clause transport boundary serialized and resealed the
    // entire unchanged Interaction even for millisecond cache hits. Keep a
    // renewable work/transition allowance and a short cooperative delivery
@@ -182,28 +187,27 @@ pub(super) fn advance_deferred(s:&mut Interaction,grant:&Value,c:&AtomicBool)->R
    // exact next clause, and there is no cap on the total number of clauses.
    let start=std::time::Instant::now();
    let allowance=grant["work"].as_u64().unwrap_or(1).min(grant["transitions"].as_u64().unwrap_or(8)).max(1);
-   let total=cursor["plan"]["deferredOriginalSemanticAcquisitionPlan"].as_array().ok_or("E_INTEGRITY: deferred original source semantic plan")?.len();
    let mut consumed=0u64;
    loop {
       if next<total&&consumed>0&&(consumed>=allowance||start.elapsed()>=std::time::Duration::from_millis(100)){break;}
-      if !s.evidence.source_packet_generation_current(){cursor["semanticCache"]=json!(cache);return Err("E_STALE: original source generation changed during deferred interpretation".into());}
+      if !s.evidence.source_packet_generation_current(){cursor["semanticCache"]=Value::Object(cache.into_iter().collect());return Err("E_STALE: original source generation changed during deferred interpretation".into());}
       let progress=document_role_relevance::advance_deferred(s,&mut cursor["plan"],next,&mut cache,memory,c);
       match progress {
          Ok(Some(position))=>{
-            if position<=next{return Err("E_INTEGRITY: deferred source semantic cursor did not advance".into());}
+            if position<=next{cursor["semanticCache"]=Value::Object(cache.into_iter().collect());return Err("E_INTEGRITY: deferred source semantic cursor did not advance".into());}
             next=position;consumed+=1;
             s.total_work=s.total_work.saturating_add(1);
             cursor["next"]=json!(next);
          },
          Ok(None)=>{
             let completed=document_role_relevance::complete_deferred(s,cursor["plan"].clone(),&cache,c).map(Some);
-            if completed.is_err(){cursor["semanticCache"]=json!(cache);}
+            if completed.is_err(){cursor["semanticCache"]=Value::Object(cache.into_iter().collect());}
             return completed;
          },
-         Err(error)=>{cursor["semanticCache"]=json!(cache);return Err(error);}
+         Err(error)=>{cursor["semanticCache"]=Value::Object(cache.into_iter().collect());return Err(error);}
       }
    }
-   cursor["semanticCache"]=json!(cache);
+   cursor["semanticCache"]=Value::Object(cache.into_iter().collect());
    s.answers=json!({"status":"source-passages-found-semantic-reading-in-progress","actualSelectedSemanticClauseCount":total,"completedSemanticClauseCount":next,"sourceClaimTruthEstablished":false,"externalEffectsAuthorized":false});
    return Ok(None);
 

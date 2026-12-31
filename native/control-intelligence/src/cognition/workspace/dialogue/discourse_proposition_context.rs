@@ -5,6 +5,7 @@
 //! proposition, selected source authority, or consequence is asserted anew.
 #[path="source_reported_transition.rs"]mod source_reported_transition;
 use super::*;
+pub(super) fn validated_reported_endpoint(s:&Interaction,grant:&Value,c:&AtomicBool)->Result<Option<Value>,String>{source_reported_transition::validated_endpoint(s,grant,c)}
 mod contrast;
 mod continuation;
 pub(super) fn advance_contextual_proof(s:&mut Interaction,grant:&Value,c:&AtomicBool)->Result<(),String>{continuation::advance(s,grant,c)}
@@ -45,7 +46,25 @@ fn scoped_groups(s:&Interaction,meaning:&Value,answer:&Value,span:&Value,time:Op
  }
  Some(groups)
 }
-fn group(s:&Interaction,meaning:&Value,answer:&Value,span:&Value,time:Option<i64>)->Vec<Value>{if let Some(scoped)=scoped_groups(s,meaning,answer,span,time){return scoped;}let act=meaning["act"].as_str().unwrap_or("");if !matches!(act,"assert"|"query"|"source-typed-role-query")||(act!="assert"&&answer["closureComplete"]!=true)||answer["reviewedSourceQuery"].is_object()||answer["conditionalSolutions"].is_array(){return vec![];}if act=="assert"{
+/// Retain the actual attributed source proposition that supplied a reported
+/// endpoint. The derived response is a discourse referent, not a new
+/// assertion that the transition occurred in the physical world.
+fn reported_endpoint_groups(s:&Interaction,meaning:&Value,answer:&Value,span:&Value,time:Option<i64>)->Option<Vec<Value>>{
+ if meaning["actualOriginalContextOperation"]!="reported-directed-endpoint"{return None;}
+ let record=&answer["actualCommonOriginalProofContributions"]["native-attributed-endpoint"];let body=&record["body"];let proof=&body["actualIndependentlyReplayedSourceProof"];let supplied=&proof["actualCurrentAttributedEndpointProof"];
+ let(Some(a),Some(b))=(span[0].as_u64(),span[1].as_u64())else{return Some(vec![]);};
+ let local=a.checked_sub(s.source_text_origin_offset).zip(b.checked_sub(s.source_text_origin_offset)).and_then(|(a,b)|s.text.get(a as usize..b as usize));
+ let Some(local)=local else{return Some(vec![]);};
+ if body["schema"]!="asterion.control.common-original-source-result/1"||body["kind"]!="native-attributed-endpoint"||record["digest"].as_str()!=digest("control.common-original-source-result",body).ok().as_deref()||body["actualOriginalOwnerSource"]!=s.source||body["actualOriginalObjectiveSha256"]!=asterion_store::persistence::hash(local.as_bytes())||body["actualOriginalSourceOffset"]!=a||body["actualOriginalProofScopeComplete"]!=true||body["actualExternalEffectAuthorityChanged"]!=false||proof["actualOriginalQueryRole"]!=meaning["actualOriginalQueryRole"]||proof["actualLiveSourceInventoryReplayed"]!=true||proof["actualOriginalLexicalAndDirectionalRoleReplayed"]!=true||proof["actualExternalWorldValueIndependentlyEstablished"]!=false||proof["actualCurrentAttributedEndpointProof"]!=answer["actualAttributedReportedEndpoint"]{return Some(vec![]);}
+ let Ok(atom)=decode::<Atom>(&supplied["actualOriginalAttributedAtom"],"actual retained attributed endpoint proposition")else{return Some(vec![]);};
+ let Some(id)=supplied["actualOriginalLiveScopedFactId"].as_str()else{return Some(vec![]);};
+ let Some(base)=s.knowledge.bases.iter().find(|f|f.id==id&&f.atom==atom&&json!(f.sources)==supplied["actualOriginalSourceRoots"]&&f.valid.contains(time)&&!f.epistemic.conditional())else{return Some(vec![]);};
+ if s.knowledge.live_relation_beliefs(&atom.predicate,atom.arguments.len(),time).any(|b|b.atom==atom.opposite()&&!b.epistemic.conditional()&&b.valid.contains(time)){return Some(vec![]);}
+ let Some(belief)=s.knowledge.live_relation_beliefs(&atom.predicate,atom.arguments.len(),time).find(|b|b.atom==atom&&b.bases.contains(id)&&b.valid.contains(time)&&!b.epistemic.conditional()&&b.sources.len()==base.sources.len()&&base.sources.iter().all(|root|b.sources.contains(root)))else{return Some(vec![]);};
+ let Some(claim)=actual_claim(s,&atom,&json!({"belief":belief.id,"sources":belief.sources}),time)else{return Some(vec![]);};
+ Some(vec![json!({"actualOriginalSource":s.source,"actualOriginalSourceSpan":span,"actualOriginalAct":"source-proposition-discourse-query","actualOriginalAnswerBindings":{},"originalQuestionTime":time,"actualGroundedPropositions":[claim],"actualReportedEndpointSourceFocus":supplied["actualOriginalResultEndpoint"],"actualOriginalAttributedEndpointProofDigest":record["digest"],"originalSourceScopeNotExpanded":true,"sourceAttributionNotWorldTruth":true})])
+}
+fn group(s:&Interaction,meaning:&Value,answer:&Value,span:&Value,time:Option<i64>)->Vec<Value>{if let Some(endpoint)=reported_endpoint_groups(s,meaning,answer,span,time){return endpoint;}if let Some(scoped)=scoped_groups(s,meaning,answer,span,time){return scoped;}let act=meaning["act"].as_str().unwrap_or("");if !matches!(act,"assert"|"query"|"source-typed-role-query")||(act!="assert"&&answer["closureComplete"]!=true)||answer["reviewedSourceQuery"].is_object()||answer["conditionalSolutions"].is_array(){return vec![];}if act=="assert"{
  let Ok(asserted)=decode::<Vec<Atom>>(&meaning["atoms"],"retained asserted propositions")else{return vec![];};let mut claims=vec![];
  for atom in asserted.iter(){if atom.validate(true).is_err()||atom.predicate.starts_with("event_"){continue;}for b in s.knowledge.live_relation_beliefs(&atom.predicate,atom.arguments.len(),time).filter(|b|b.atom==*atom&&b.sources.contains(&s.source)&&!b.epistemic.conditional()){
   claims.push(json!({"atom":atom,"originalBeliefId":b.id,"sourceRoots":b.sources,"actualOriginalEpistemicScope":b.epistemic}));break;

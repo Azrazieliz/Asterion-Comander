@@ -38,10 +38,31 @@ fn original_frame(o:&Occurrence)->Option<&Value>{
   return Some(n);
  }None
 }
+/// The exact original crop wrapper can share its independently immutable
+/// glyph sequence with the canonical observation. Legacy full wrappers
+/// remain valid; a compact wrapper is rejoined to the exact sequence and
+/// original full-row digest before any source attachment is qualified.
+fn glyph_region_digest(row:&Value,sequence:&Value)->String{
+ let Some(fields)=row.as_object()else{return String::new();};
+ let mut original=fields.iter().map(|(k,v)|(k.as_str(),v)).collect::<BTreeMap<_,_>>();
+ if !original.contains_key("conditionalGlyphSequenceEvidence"){original.insert("conditionalGlyphSequenceEvidence",sequence);}
+ asterion_store::persistence::hash(serde_json::to_string(&original).unwrap_or_default().as_bytes())
+}
+fn complete_original_glyph_region(row:&Value,sequence:&Value,attributes:&Value)->bool{
+ if !row.is_object()||!sequence.is_object(){return false;}
+ if row["conditionalGlyphSequenceEvidence"].is_object(){return row["conditionalGlyphSequenceEvidence"]==*sequence;}
+ attributes["actualOriginalPixelGlyphObserverRegionSha256"].as_str().is_some_and(|p|valid_pin(p)&&p==glyph_region_digest(row,sequence))
+}
+fn original_frame_glyph_matches(original:&Value,projected:&Value,sequence:&Value)->bool{
+ if original["conditionalGlyphSequenceEvidence"]!=*sequence{return false;}
+ if original==projected{return true;}
+ let(Some(a),Some(b))=(original.as_object(),projected.as_object())else{return false;};
+ !b.contains_key("conditionalGlyphSequenceEvidence")&&a.len()==b.len()+1&&b.iter().all(|(k,v)|a.get(k)==Some(v))
+}
 fn original_glyph_crop(o:&Occurrence)->Option<(&Value,&Value)>{
  let Scope::Raster{pin,..}=&o.scope else{return None;};let bounds=o.normalized_bounds?;
  for a in &o.source_attributes{if a["actualOriginalSourceRasterSha256"]!=pin.as_str(){continue;}let r=&a["actualOriginalPixelGlyphObserverRegion"];let e=&a["actualOriginalPixelGlyphSequenceEvidence"];
-  if e["schema"]!="asterion.control.owned-generic-source-glyph-sequence/1"||e["actualOriginalTextIdentityEstablished"]!=false{continue;}
+  if e["schema"]!="asterion.control.owned-generic-source-glyph-sequence/1"||e["actualOriginalTextIdentityEstablished"]!=false||!complete_original_glyph_region(r,e,a){continue;}
   let Some(crop)=r["actualLabelCropInkSha256"].as_str().or_else(||r["actualOriginalResolutionCropInkSha256"].as_str()).filter(|p|valid_pin(p))else{continue;};
   if crop.is_empty(){continue;}let b=r.get("actualOriginalLabelPixelBounds").or_else(||r.get("actualOriginalTextRegionBounds"))?;
   let (Some(w),Some(h))=(a["actualOriginalSourceRasterDimensions"][0].as_u64(),a["actualOriginalSourceRasterDimensions"][1].as_u64())else{continue;};
@@ -52,9 +73,9 @@ fn original_glyph_crop(o:&Occurrence)->Option<(&Value,&Value)>{
 fn exact_original_frame_attachment(o:&Occurrence,t:&Occurrence,r:&Relation)->Option<Value>{
  if o.source_root!=t.source_root||o.scope!=t.scope||!explicit_attachment(r)||r.from!=o.id||r.to!=t.id{return None;}
  let frame=original_frame(t)?;let (glyph,sequence)=original_glyph_crop(o)?;let i=frame["nodeId"].as_u64()?;
- let j=frame["conditionalSourceNodeLabelEvidence"].as_array()?.iter().position(|row|row==glyph)?;
- if o.source_node!=format!("{}:direct-pixel-diagram-node:{i}:label:{j}",o.source_root)||glyph["conditionalGlyphSequenceEvidence"]!=*sequence{return None;}
- if !r.source_attributes.iter().any(|a|a["actualOriginalFramedSourceLabelRegionId"].as_u64()==Some(i)&&a["actualOriginalPixelGlyphObserverRegion"]==*glyph&&a["actualOriginalPixelGlyphSequenceEvidence"]==*sequence&&a["actualOriginalSourceLabelAssemblyWitness"]==frame["actualSourceRegionLocalTextHierarchy"]){return None;}
+ let j=frame["conditionalSourceNodeLabelEvidence"].as_array()?.iter().position(|row|original_frame_glyph_matches(row,glyph,sequence))?;
+ if o.source_node!=format!("{}:direct-pixel-diagram-node:{i}:label:{j}",o.source_root){return None;}
+ if !r.source_attributes.iter().any(|a|a["actualOriginalFramedSourceLabelRegionId"].as_u64()==Some(i)&&complete_original_glyph_region(&a["actualOriginalPixelGlyphObserverRegion"],sequence,a)&&glyph_region_digest(&a["actualOriginalPixelGlyphObserverRegion"],sequence)==glyph_region_digest(glyph,sequence)&&a["actualOriginalPixelGlyphSequenceEvidence"]==*sequence&&a["actualOriginalSourceLabelAssemblyWitness"]==frame["actualSourceRegionLocalTextHierarchy"]){return None;}
  Some(json!({"actualOriginalFrameSourceOccurrence":t.id,"actualOriginalGlyphCropOccurrence":o.id,"actualOriginalFrameNodeId":i,"actualOriginalFrameGlyphReadingUnitIndex":j,"actualOriginalFrameBounds":frame["originalPixelBounds"],"actualOriginalFrameStrokeIds":frame["rasterFrameStrokeIds"],"actualOriginalFrameContourWitnessDigest":fingerprint(&frame["actualOriginalClosedContourAnchor"]),"actualOriginalGlyphCropInkSha256":glyph["actualLabelCropInkSha256"],"actualOriginalGlyphSequenceDigest":fingerprint(sequence),"actualOriginalFrameAndGlyphDistinctSubwitnessesInSameSourceFact":true,"actualOriginalFrameTextAssemblyNotPhysicalIdentity":true}))
 }
 /// Independently observed original frame and original glyph crop may also

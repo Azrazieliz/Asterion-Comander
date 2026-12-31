@@ -116,7 +116,7 @@ pub(super) fn source_identity_cue_can_name(o:&Value,c:&Value)->bool{source_unifi
 pub(super) fn source_identity_is_prose_content(o:&Value)->bool{source_unified_scene::original_source_prose_content(o)}
 pub(super) fn learned_source_property_atoms(o:&Value)->Vec<Value>{source_unified_scene::learned_property_atoms(o)}
 pub(super) fn learned_source_typed_class_bridge(o:&Value,bridge:&Value)->Option<Value>{source_unified_scene::typed_learned_class_bridge(o,bridge)}
-pub(super) fn align_direct_pixel_reference(attributes:&[Value],phrase:&str,work:&mut u64,c:&AtomicBool)->Result<Vec<Value>,String>{source_direct_pixel_projection::align_reference(attributes,phrase,work,c)}
+pub(super) fn align_direct_pixel_reference(attributes:&[Value],phrase:&str,work:&mut u64,memory:u64,c:&AtomicBool)->Result<(Vec<Value>,bool),String>{source_direct_pixel_projection::align_reference(attributes,phrase,work,memory,c)}
 pub(super) fn owner_role_correction(s:&mut Interaction,grant:&Value,c:&AtomicBool)->Result<bool,String>{source_unified_scene::owner_role_correction(s,grant,c)}
 pub(super) fn live_goal_role_revision_rows(s:&Interaction)->Vec<Value>{source_unified_scene::live_goal_role_revision_rows(s)}
 pub(super) fn owner_role_correction_roots(s:&Interaction)->BTreeSet<String>{source_unified_scene::owner_role_correction_roots(s)}

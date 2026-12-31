@@ -27,6 +27,13 @@ final class ControlProjectCompilerContinuation {
         else if(ControlSourceSystemInvention.OP.equals(op)){ControlSourceSystemInvention.admit(store,request.getJSONObject("reviewedSystemInvention"));}
         else if(ControlIndexedSystemInvention.OP.equals(op)){ControlIndexedSystemInvention.admit(tasks,store,request.getJSONObject("reviewedIndexedSystemInvention"));}
         else if(ControlRepositoryAlgorithmExtension.OP.equals(op)){JSONObject scope=request.getJSONObject("reviewedRepositoryAlgorithmExtension");ControlRepositoryAlgorithmExtension.admit(store,scope);repo=scope.getJSONObject("reviewedDocuments").getJSONObject("originalRepository");}
+        else if(ControlRepositoryAcquisition.OBJECTIVE_REPAIR_OPERATION.equals(op)&&ControlRepositoryAcquisition.productionCandidateQualification(result)){
+            // Revalidate the exact original preimages and entire isolated
+            // candidate source inventory before either compile-only or
+            // independent acceptance plan preparation. The native candidate
+            // already contains the complete isolated snapshot.
+            ControlRepositoryAcquisition.reviewedDocumentedCandidateArtifact(tasks,store,id,pin);
+        }
         else throw new SecurityException("Original independently reviewed ordinary source Work required.");
         if(result.optBoolean("productionActivationAuthorized",false)||result.optBoolean("externalEffectsAuthorized",false)||result.optBoolean("publicationAuthorized",false))throw new SecurityException("Isolated source artifact required.");
         return new Root(t,result,request,repo,request.getString("project"));

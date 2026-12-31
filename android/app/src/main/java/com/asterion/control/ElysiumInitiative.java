@@ -175,6 +175,9 @@ final class ElysiumInitiative {
             Boolean.FALSE.equals(result.opt("candidateCompilerReexecutionObserved"))){
             title="I constructed a candidate source correction from compiler feedback";
             detail="The candidate follows the observed dependency signatures and source diagnostics. It has not been applied or independently recompiled yet.";
+        }else if(ControlRepositoryAcquisition.OBJECTIVE_REPAIR_OPERATION.equals(operation)&&ControlRepositoryAcquisition.productionCandidateQualification(result)){
+            title="I constructed a reviewable source repair from original production behavior";
+            detail="The native candidate reopens its exact original source contracts. The replacement bytes are available for the independently authorized host compiler and behavioral evaluation; no original source was changed.";
         }else if(ControlRepositoryAcquisition.OBJECTIVE_REPAIR_OPERATION.equals(operation)&&"objective-compiler-exception-frontier-proposed".equals(state)&&
             "asterion.control.original-exception-boundary-frontier/1".equals(result.opt("schema"))&&Boolean.TRUE.equals(result.opt("complete"))&&
             Boolean.FALSE.equals(result.opt("publicationAuthorized"))&&Boolean.FALSE.equals(result.opt("externalEffectsAuthorized"))&&

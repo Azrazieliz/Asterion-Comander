@@ -9,14 +9,29 @@ use std::{collections::BTreeMap,sync::{Arc,atomic::{AtomicBool,Ordering}}};
 
 #[derive(Clone,Copy,Debug)]
 struct Frame {start:u64,end:u64,log_energy:f32,periodicity:f32,pitch:Option<f32>}
+// Preserve immutable observed acoustic measurements once across live
+// partial/final snapshots. A bounded current block is copied on observation;
+// every sealed block is shared by exact source identity. This changes
+// retention/allocation, not the measured waveform or acoustic hypotheses.
+const FEATURE_BLOCK:usize=64;
+#[derive(Clone,Default)]
+struct FrameSeries{blocks:Vec<Arc<Vec<Frame>>>,len:usize}
+impl FrameSeries{
+ fn window(&self,lo:u64,hi:u64)->FrameWindow<'_>{let a=self.blocks.partition_point(|b|b.last().is_some_and(|f|f.end<=lo));let z=self.blocks.partition_point(|b|b.first().is_some_and(|f|f.start<hi));FrameWindow{blocks:&self.blocks[a.min(z)..z],lo,hi}}
+ fn len(&self)->usize{self.len}
+}
+struct FrameWindow<'a>{blocks:&'a[Arc<Vec<Frame>>],lo:u64,hi:u64}
+impl<'a> FrameWindow<'a>{fn iter(&self)->impl Iterator<Item=&Frame>+'_ {
+ self.blocks.iter().flat_map(move|b|{let a=b.partition_point(|f|f.end<=self.lo);let z=b.partition_point(|f|f.start<self.hi);b[a.min(z)..z].iter()})
+}}
 #[derive(Default)]
-pub(super) struct ProsodicTrack {frames:Vec<Frame>,previous:Vec<f32>}
+pub(super) struct ProsodicTrack {sealed:Vec<Arc<Vec<Frame>>>,tail:Vec<Frame>,count:usize,previous:Vec<f32>}
 impl ProsodicTrack {
  pub(super) fn push(&mut self,frame:&AudioFrame){
   // Use two contiguous 20ms input frames, decimated at 4kHz. Prior downsampled
   // samples live only in this active stream and are overwritten at every step.
   let now=frame.samples.chunks_exact(4).map(|p|p.iter().sum::<f32>()/4.).collect::<Vec<_>>();
-  let contiguous=self.frames.last().is_some_and(|f|f.end==frame.start_sample);
+  let contiguous=self.tail.last().or_else(||self.sealed.last().and_then(|b|b.last())).is_some_and(|f|f.end==frame.start_sample);
   let mut signal=if contiguous{self.previous.clone()}else{vec![]};signal.extend_from_slice(&now);
   self.previous.fill(0.);self.previous=now;
   let n=signal.len();let mean=signal.iter().sum::<f32>()/n.max(1)as f32;for x in &mut signal{*x-=mean;}
@@ -28,13 +43,14 @@ impl ProsodicTrack {
    if best>=0.58{if let Some(lag)=((lower+1)..upper).find(|&i|correlation[i]>=best*0.91&&correlation[i]>=correlation[i-1]&&correlation[i]>=correlation[i+1]){pitch=Some(4000./lag as f32);}}
   }
   signal.fill(0.);
-  self.frames.push(Frame{start:frame.start_sample,end:frame.end_sample,log_energy:frame.rms.max(1e-5).ln(),periodicity:best,pitch});
+  self.tail.push(Frame{start:frame.start_sample,end:frame.end_sample,log_energy:frame.rms.max(1e-5).ln(),periodicity:best,pitch});self.count=self.count.saturating_add(1);
+  if self.tail.len()==FEATURE_BLOCK{self.sealed.push(Arc::new(std::mem::replace(&mut self.tail,Vec::with_capacity(FEATURE_BLOCK))));}
  }
- pub(super) fn retire(&mut self){self.previous.fill(0.);self.previous.clear();self.frames.clear();}
- pub(super) fn snapshot(&self,model:Arc<Model>,paths:Vec<Alternative>,through:u64)->Snapshot{Snapshot{model,paths,frames:self.frames.clone(),through,clock:None}}
+ pub(super) fn retire(&mut self){self.previous.fill(0.);self.previous.clear();self.tail.clear();self.sealed.clear();self.count=0;}
+ pub(super) fn snapshot(&self,model:Arc<Model>,paths:Vec<Alternative>,through:u64)->Snapshot{let mut blocks=self.sealed.clone();if !self.tail.is_empty(){blocks.push(Arc::new(self.tail.clone()));}Snapshot{model,paths:Arc::from(paths),frames:FrameSeries{blocks,len:self.count},through,clock:None}}
 }
 #[derive(Clone)]
-pub struct Snapshot{model:Arc<Model>,paths:Vec<Alternative>,frames:Vec<Frame>,through:u64,clock:Option<super::source_profile::PrefixClock>}
+pub struct Snapshot{model:Arc<Model>,paths:Arc<[Alternative]>,frames:FrameSeries,through:u64,clock:Option<super::source_profile::PrefixClock>}
 #[derive(Clone)]
 struct Unit {symbol:char,ordinal:usize,start:u64,end:u64,boundary_before:Vec<usize>}
 #[derive(Clone)]
@@ -47,7 +63,7 @@ impl Path {fn score(&self)->f64{self.lexical_score+self.boundary_score+self.stre
 fn check(cancel:&AtomicBool)->Result<(),String>{if cancel.load(Ordering::Acquire){Err("E_CANCELLED: native acoustic lexical lattice".into())}else{Ok(())}}
 fn mean(xs:impl Iterator<Item=f32>)->Option<f32>{let(mut s,mut n)=(0.,0usize);for x in xs{s+=x;n+=1;}(n>0).then(||s/n as f32)}
 fn median(mut xs:Vec<f32>)->Option<f32>{if xs.is_empty(){return None;}xs.sort_by(f32::total_cmp);Some(xs[(xs.len()-1)/2])}
-fn window(frames:&[Frame],lo:u64,hi:u64)->&[Frame]{let a=frames.partition_point(|f|f.end<=lo);let b=frames.partition_point(|f|f.start<hi);&frames[a.min(b)..b]}
+fn window(frames:&FrameSeries,lo:u64,hi:u64)->FrameWindow<'_>{frames.window(lo,hi)}
 fn units(path:&Alternative,vocabulary:&[String],finalized:bool)->Option<Vec<Unit>>{
  if path.tokens.len()!=path.spans.len()||path.tokens.is_empty(){return None;}
  let end=if finalized{path.tokens.len()}else{path.tokens.iter().rposition(|&i|vocabulary.get(i).is_some_and(|v|v=="\u{e0ff}"))?};
@@ -60,11 +76,11 @@ fn units(path:&Alternative,vocabulary:&[String],finalized:bool)->Option<Vec<Unit
 }
 /// Real observed acoustic support around a possible lexical split. CTC blank
 /// gaps and periodicity changes are conditional, not human word boundaries.
-fn boundary(frames:&[Frame],units:&[Unit],i:usize)->(f64,Value){
+fn boundary(frames:&FrameSeries,units:&[Unit],i:usize)->(f64,Value){
  if i==0{return(0.,json!({"kind":"initial-observed-phone-or-grapheme"}));}
  let a=&units[i-1];let b=&units[i];let gap=b.start.saturating_sub(a.end);
  let left=window(frames,a.end.saturating_sub(1280),a.end);let right=window(frames,b.start,b.start.saturating_add(1280));let middle=window(frames,a.end,b.start);
- let reference=mean(left.iter().chain(right).map(|f|f.log_energy));let valley=middle.iter().map(|f|f.log_energy).min_by(f32::total_cmp).zip(reference).map(|(v,r)|(r-v).max(0.));
+ let reference=mean(left.iter().chain(right.iter()).map(|f|f.log_energy));let valley=middle.iter().map(|f|f.log_energy).min_by(f32::total_cmp).zip(reference).map(|(v,r)|(r-v).max(0.));
  let pitch_left=median(left.iter().filter(|f|f.periodicity>=0.58).filter_map(|f|f.pitch).collect());let pitch_right=median(right.iter().filter(|f|f.periodicity>=0.58).filter_map(|f|f.pitch).collect());
  let reset=pitch_left.zip(pitch_right).map(|(a,b)|(b/a).ln().abs());
  let explicit=!b.boundary_before.is_empty();
@@ -74,7 +90,7 @@ fn boundary(frames:&[Frame],units:&[Unit],i:usize)->(f64,Value){
  let score=if explicit{1.35+geometric}else{-0.85+geometric};
  (score,json!({"kind":if explicit{"observed-ctc-delimiter"}else{"conditional-lexical-boundary-without-delimiter"},"actualObservedBoundaryTokenOrdinals":b.boundary_before,"actualAlignmentGapAnalysisSamples":gap,"conditionalLocalEnergyValleyLogRatio":valley,"conditionalRelativeVoicingPeriodReset":reset,"conditionalUncalibratedBoundaryScore":score,"wordBoundaryTruthEstablished":false}))
 }
-fn stress(frames:&[Frame],units:&[Unit],stress:Option<&[u8]>)->(f64,Value){
+fn stress(frames:&FrameSeries,units:&[Unit],stress:Option<&[u8]>)->(f64,Value){
  let Some(pattern)=stress.filter(|v|v.len()==units.len())else{return(0.,Value::Null);};
  let mut primary=Vec::new();let mut weak=Vec::new();
  for(unit,&label)in units.iter().zip(pattern){if !matches!(label,0|1|2){continue;}
@@ -95,28 +111,37 @@ fn push(frontier:&mut Vec<Path>,candidate:Path,width:usize,pruned:&mut u64){
  frontier.push(candidate);if frontier.len()>width{frontier.sort_by(|a,b|b.score().total_cmp(&a.score()).then(a.word_count.cmp(&b.word_count)));frontier.pop();*pruned=pruned.saturating_add(1);}
 }
 impl Snapshot {
- pub(super) fn source_work_reservation(&self)->u64{(self.through.saturating_mul(self.model.spec.beam_width as u64).saturating_mul(2)).clamp(2048,50000)}
+ pub(super) fn source_work_reservation(&self,memory:u64)->u64{
+  let observed=self.paths.iter().map(|p|p.tokens.len()as u64).fold(0u64,u64::saturating_add);
+  let estimated=observed.saturating_mul(self.model.spec.beam_width as u64).saturating_mul(4).max(2048);
+  estimated.min(memory.checked_div(96).unwrap_or(0).max(1))
+ }
  pub(super) fn with_clock(mut self,clock:super::source_profile::PrefixClock)->Self{self.clock=Some(clock);self}
  pub(crate) fn matches_observation(&self,source:&Value)->bool{
-  source["actualScoredAnalysisFrames"].as_u64()==Some(self.through)&&source["actualRetainedBeamAlternatives"].as_array().is_some_and(|rows|rows.len()==self.paths.len()&&rows.iter().zip(&self.paths).all(|(r,p)|r["actualRetainedAcousticTokenSequence"]==json!(p.tokens)&&r["actualRetainedBeamLogMass"].as_f64()==Some(p.log_mass)&&r["conditionalBestAlignmentAnalysisSampleSpans"].as_array().is_some_and(|spans|spans.iter().zip(&p.spans).all(|(a,b)|a["token"]==b.token&&a["startSample"]==b.start_sample&&a["endSample"]==b.end_sample)) ))
+  source["actualScoredAnalysisFrames"].as_u64()==Some(self.through)&&source["actualRetainedBeamAlternatives"].as_array().is_some_and(|rows|rows.len()==self.paths.len()&&rows.iter().zip(self.paths.iter()).all(|(r,p)|r["actualRetainedAcousticTokenSequence"]==json!(p.tokens)&&r["actualRetainedBeamLogMass"].as_f64()==Some(p.log_mass)&&r["conditionalBestAlignmentAnalysisSampleSpans"].as_array().is_some_and(|spans|spans.len()==p.spans.len()&&spans.iter().zip(&p.spans).all(|(a,b)|a["token"]==b.token&&a["startSample"]==b.start_sample&&a["endSample"]==b.end_sample)) ))
  }
  pub fn compose(&self,finalized:bool,work:u64,memory:u64,cancel:&AtomicBool)->Result<Value,String>{
   let mut remaining=work;let mut pruned=0u64;let mut rows=Vec::new();let mut unresolved=Vec::new();let mut complete=true;let mut output_bytes=0u64;let mut deferred_output=0u64;
   let vocabulary=&self.model.spec.vocabulary;let prior=&self.model.spec.lexical_prior;
+  let mut prefix_cache=BTreeMap::<String,(bool,Vec<(String,Option<Vec<u8>>)> )>::new();let mut prefix_bytes=0u64;let mut prefix_reuses=0u64;
   let prior_mass=prior.values().map(|n|*n as f64).sum::<f64>()+prior.len()as f64+1.;
   let resident=(self.frames.len()as u64).saturating_mul(64).saturating_add(self.paths.iter().map(|p|p.tokens.len()as u64*40).sum::<u64>());
   if resident>=memory/2{return Ok(json!({"schema":"asterion.control.native-source-phonetic-lexical-lattice/1","completeSourceSearch":false,"actualWork":0,"conditionalLexicalAlternatives":[],"actualResourceBlocked":true,"activationAuthorized":false}));}
   for (index,acoustic) in self.paths.iter().enumerate(){check(cancel)?;
    let Some(units)=units(acoustic,vocabulary,finalized)else{complete=false;unresolved.push(index);continue;};
    let per_path=remaining/(self.paths.len()-index)as u64;let initial=remaining;let mut used=0u64;
-   let width=(self.model.spec.beam_width).min((memory.saturating_sub(resident)/(units.len()as u64+1)/2048).max(1)as usize).max(1);
+   let search_memory=memory.saturating_sub(resident).saturating_sub(memory/16).saturating_sub(output_bytes.saturating_mul(2));
+   let width=(self.model.spec.beam_width).min((search_memory/(units.len()as u64+1)/2048).max(1)as usize).max(1);
    let mut agenda=vec![Vec::<Path>::new();units.len()+1];let mut words=BTreeMap::<(usize,usize),Vec<(String,Option<Vec<u8>>)>>::new();let mut boundaries=BTreeMap::new();
    agenda[0].push(Path{last:None,lexical_score:0.,boundary_score:0.,stress_score:0.,word_count:0});let before_pruned=pruned;
    for start in 0..units.len(){check(cancel)?;if agenda[start].is_empty(){continue;}if used>=per_path{complete=false;break;}
     let phone=phonetic_units::is_phone(units[start].symbol);let mut sequence=String::new();let mut options=Vec::new();
     if phone{
       for end in start+1..=units.len(){if !phonetic_units::is_phone(units[end-1].symbol)||used>=per_path{if used>=per_path{complete=false;}break;}sequence.push(units[end-1].symbol);used+=1;
-       let(reachable,exact)=phonetic_units::source_phone_prefix(&sequence)?;if !reachable{break;}if !exact.is_empty(){words.insert((start,end),exact);options.push(end);}
+       let(reachable,exact)=if let Some(row)=prefix_cache.get(&sequence){prefix_reuses=prefix_reuses.saturating_add(1);row.clone()}else{
+        let row=phonetic_units::source_phone_prefix(&sequence)?;let charge=sequence.len()as u64+256+row.1.iter().map(|(word,stress)|word.len()as u64+stress.as_ref().map_or(0,|v|v.len()as u64)+96).sum::<u64>();
+        if prefix_bytes.saturating_add(charge)<=memory/16{prefix_bytes=prefix_bytes.saturating_add(charge);prefix_cache.insert(sequence.clone(),row.clone());}row
+       };if !reachable{break;}if !exact.is_empty(){words.insert((start,end),exact);options.push(end);}
       }
     }else{
       let mut end=start;while end<units.len()&&!phonetic_units::is_phone(units[end].symbol)&&(end==start||units[end].boundary_before.is_empty()){sequence.push(units[end].symbol);end+=1;}
@@ -149,6 +174,6 @@ impl Snapshot {
   rows.sort_by(|a,b|{let x=a["conditionalCombinedSourceOrdering"].as_f64().unwrap_or(f64::NEG_INFINITY)+a["actualOriginalRetainedAcousticLogMass"].as_f64().unwrap_or(f64::NEG_INFINITY);let y=b["conditionalCombinedSourceOrdering"].as_f64().unwrap_or(f64::NEG_INFINITY)+b["actualOriginalRetainedAcousticLogMass"].as_f64().unwrap_or(f64::NEG_INFINITY);y.total_cmp(&x).then_with(||a["conditionalExactSourceLexicalCandidate"].as_str().cmp(&b["conditionalExactSourceLexicalCandidate"].as_str()))});
   // Source rows never claim the acoustic path's spelling is a recognized
   // utterance. Preserve ambiguity from retained paths and bounded search.
-  Ok(json!({"schema":"asterion.control.native-source-phonetic-lexical-lattice/1","actualSourceAcousticPathCount":self.paths.len(),"actualObservedNativeAnalysisFrameCount":self.through,"actualCurrentAggregateAcousticFrames":self.frames.len(),"conditionalLexicalAlternatives":rows,"actualUnresolvedAcousticPathIndices":unresolved,"actualPrunedCompetingLexicalPaths":pruned,"actualDeferredOutputForMemory":deferred_output,"completeSourceSearch":complete,"actualWork":work-remaining,"conditionalOrderingNotCalibratedProbability":true,"allSourcePhoneSymbolsRetainedWithoutLexicalEdits":true,"unfinishedTrailingPhoneSequenceNotUsedForSemanticInput":!finalized,"recognitionAcquired":false,"activationAuthorized":false,"rawAudioRetained":false}))
+  Ok(json!({"schema":"asterion.control.native-source-phonetic-lexical-lattice/1","actualSourceAcousticPathCount":self.paths.len(),"actualObservedNativeAnalysisFrameCount":self.through,"actualCurrentAggregateAcousticFrames":self.frames.len(),"actualSharedImmutableAcousticFeatureBlocks":self.frames.blocks.len(),"actualExactOriginalDictionaryPrefixReuses":prefix_reuses,"actualRetainedOriginalDictionaryPrefixBytes":prefix_bytes,"conditionalLexicalAlternatives":rows,"actualUnresolvedAcousticPathIndices":unresolved,"actualPrunedCompetingLexicalPaths":pruned,"actualDeferredOutputForMemory":deferred_output,"completeSourceSearch":complete,"actualWork":work-remaining,"conditionalOrderingNotCalibratedProbability":true,"allSourcePhoneSymbolsRetainedWithoutLexicalEdits":true,"unfinishedTrailingPhoneSequenceNotUsedForSemanticInput":!finalized,"recognitionAcquired":false,"activationAuthorized":false,"rawAudioRetained":false}))
  }
 }

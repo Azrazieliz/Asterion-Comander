@@ -1537,6 +1537,7 @@ pub(super) fn group_original_pragmatic_demands(s:&Interaction,rows:&[Value])->Op
 pub(super) fn validate_current_pragmatic_review(s:&Interaction,delivered:&str,grant:&Value,c:&AtomicBool)->Result<Option<Value>,String>{intent_context::validate_current_pragmatic_review(s,delivered,grant,c)}
 pub(super) fn advance_contextual_proof(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<(),String>{discourse_proposition_context::advance_contextual_proof(s,grant,cancel)}
 pub(super) fn advance_context_contrast(s:&mut Interaction,grant:&Value,c:&AtomicBool)->Result<(),String>{discourse_proposition_context::advance_contrast(s,grant,c)}
+pub(super) fn validated_reported_endpoint(s:&Interaction,grant:&Value,c:&AtomicBool)->Result<Option<Value>,String>{discourse_proposition_context::validated_reported_endpoint(s,grant,c)}
 pub(super) fn proposition_context_first(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<bool,String>{discourse_proposition_context::begin(s,grant,cancel)}
 pub(super) fn conversation_graph_reply(s:&Interaction,grant:&Value,cancel:&AtomicBool)->Result<Option<String>,String>{conversation_graph::reply(s,grant,cancel)}
 pub(super) fn conversation_graph_choose(s:&mut Interaction)->Result<bool,String>{conversation_graph::choose(s)}

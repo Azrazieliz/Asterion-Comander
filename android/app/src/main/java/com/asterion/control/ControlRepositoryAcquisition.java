@@ -350,21 +350,64 @@ final class ControlRepositoryAcquisition {
             }return seen.size()==count&&observedUnknown==unknown;
         }catch(Exception invalid){return false;}
     }
+    /** Actual native source-derived candidate admission. A state label
+     * alone is insufficient: the frozen source proposal, original manifest,
+     * every reopened source contract, and original replacement hashes must
+     * agree. Independent host compilation/behavior remains unestablished. */
+    static boolean productionCandidateQualification(JSONObject result){
+        try{
+            if(result==null||!"asterion.control.original-source-production-contract-repair/1".equals(result.opt("schema"))||
+                !Set.of("native-frozen-source-derived-repository-repair-candidate","native-frozen-joint-original-source-derived-repository-repair-candidate").contains(result.optString("state"))||
+                !Boolean.TRUE.equals(result.opt("complete"))||!Boolean.FALSE.equals(result.opt("objectiveComplete"))||
+                !Boolean.FALSE.equals(result.opt("actualUnresolvedContradictedSourcePort"))||!Boolean.FALSE.equals(result.opt("actualHostCompilationEstablished"))||
+                !Boolean.FALSE.equals(result.opt("actualIndependentWholeObjectiveFulfillmentEstablished"))||!Boolean.FALSE.equals(result.opt("externalEffectsAuthorized"))||
+                !Boolean.FALSE.equals(result.opt("publicationAuthorized"))||!Boolean.FALSE.equals(result.opt("originalSnapshotModified")))return false;
+            JSONObject proposal=result.getJSONObject("sourceProposal"),artifact=result.getJSONObject("editableCandidateArtifact"),joint=result.getJSONObject("actualJointSourceContractRequalification");
+            String pin=proposal.getString("candidateDigest");
+            if(!"asterion.control.interprocedural-source-set/1".equals(proposal.opt("schema"))||!Boolean.TRUE.equals(proposal.opt("nativeAuthoredSource"))||
+                !Boolean.FALSE.equals(proposal.opt("publicationAuthorized"))||!Boolean.FALSE.equals(proposal.opt("originalSnapshotModified"))||
+                !pin.matches("[a-f0-9]{64}")||!pin.equals(result.opt("frozenSourceCandidateDigest"))||!pin.equals(joint.opt("actualCanonicalSourceProposalDigest"))||
+                !pin.equals(artifact.opt("candidateDigest"))||!"asterion.control.editable-repository-source-candidate/1".equals(artifact.opt("schema"))||
+                !result.optString("originalObjective").equals(artifact.opt("originalObjective"))||
+                !Boolean.TRUE.equals(artifact.opt("actualReplacementBytesRetainedInCanonicalSourceProposal"))||!Boolean.FALSE.equals(artifact.opt("externalHostExecutionAuthorized"))||
+                !Boolean.FALSE.equals(artifact.opt("publicationAuthorized"))||!Boolean.FALSE.equals(artifact.opt("originalSnapshotModified"))||
+                !artifact.optString("actualJointSourceContractReplayDigest").matches("[a-f0-9]{64}")||
+                !artifact.optString("actualJointSourceContractReplayDigest").equals(joint.opt("actualJointSourceContractReplayDigest")))return false;
+            JSONArray scopes=joint.getJSONArray("actualJointReopenedOriginalContractScopes");boolean changed=false;
+            if(scopes.length()==0||joint.optInt("actualJointSourceTransactionCoveredPorts",-1)!=scopes.length())return false;
+            for(int i=0;i<scopes.length();i++){JSONObject scope=scopes.getJSONObject(i);if(!scope.optString("actualJointCandidateReopenedProgramDigest").matches("[a-f0-9]{64}"))return false;
+                changed|=scope.optBoolean("sourceEditRequired",false);
+                JSONArray observations=scope.getJSONArray("actualJointSourceContractObservations");if(observations.length()==0)return false;
+                for(int j=0;j<observations.length();j++){JSONObject row=observations.getJSONObject(j);if(!Boolean.TRUE.equals(row.opt("matched"))||!row.has("actualJointCandidateOutput")||
+                    !row.has("actualOriginalSourceContract")||row.optJSONObject("actualJointCandidateExecutionReceipt")==null)return false;}
+            }
+            if(!changed)return false;
+            JSONArray edits=artifact.getJSONArray("sourceEdits"),nativeEdits=proposal.getJSONArray("sourceEdits");JSONObject manifest=artifact.getJSONObject("originalSourceManifest");Set<String> seen=new HashSet<>();
+            if(edits.length()==0||edits.length()!=nativeEdits.length()||manifest.length()==0)return false;
+            for(int i=0;i<edits.length();i++){JSONObject edit=edits.getJSONObject(i),origin=nativeEdits.getJSONObject(i);String path=edit.getString("path"),before=edit.getString("beforeSha256"),after=edit.getString("afterSha256");
+                if(!canonicalPath(path)||!seen.add(path)||!before.matches("[a-f0-9]{64}")||!after.matches("[a-f0-9]{64}")||before.equals(after)||!before.equals(manifest.opt(path))||
+                    !path.equals(origin.opt("path"))||!before.equals(origin.opt("beforeSha256"))||!after.equals(origin.opt("afterSha256"))||
+                    !after.equals(hash(origin.getString("replacementSource")))||!Boolean.TRUE.equals(edit.opt("actualReplacementBytesRetainedInSourceProposal")))return false;
+            }
+            return true;
+        }catch(Exception invalid){return false;}
+    }
     /** Exact reversible source artifact from the ordinary documented objective
      * path. It is not a host build grant, source publication, or a claim that
      * uncertain original intent has been established. */
     static JSONObject reviewedDocumentedCandidateArtifact(ControlCognitiveTasks tasks,ControlCognitiveStore store,String nativeTaskId,String resultDigest)throws Exception{
         JSONObject task=tasks.task(nativeTaskId),request=task.getJSONObject("request"),result=task.getJSONObject("result");
-        String state=result.optString("state");
+        String state=result.optString("state");boolean production=productionCandidateQualification(result);
+        boolean documented="asterion.control.documented-repository-objective-repair/1".equals(result.opt("schema"))&&
+            ("native-documentary-repository-source-repair-proposed".equals(state)||"native-documentary-repository-source-candidate-needs-independent-objective-evidence".equals(state))&&
+            Boolean.TRUE.equals(result.opt("allExplicitContractAndAuthoredChecksMatched"));
         if(!retained(request)||!OBJECTIVE_REPAIR_OPERATION.equals(request.opt("operation"))||
             !("completed".equals(task.opt("status"))||"blocked".equals(task.opt("status")))||task.optBoolean("workerActive",false)||
             task.optBoolean("deletionPending",false)||!task.optString("requestedControl","").isEmpty()||
             !ControlCognitiveTasks.requestSha256(result).equals(resultDigest)||
-            !"asterion.control.documented-repository-objective-repair/1".equals(result.opt("schema"))||
-            !("native-documentary-repository-source-repair-proposed".equals(state)||"native-documentary-repository-source-candidate-needs-independent-objective-evidence".equals(state))||
+            !(documented||production)||
             !Boolean.TRUE.equals(result.opt("complete"))||!Boolean.FALSE.equals(result.opt("publicationAuthorized"))||
-            !Boolean.FALSE.equals(result.opt("externalEffectsAuthorized"))||!Boolean.FALSE.equals(result.opt("originalSnapshotModified"))||
-            !Boolean.TRUE.equals(result.opt("allExplicitContractAndAuthoredChecksMatched")))throw new SecurityException("Original documented candidate evidence changed or is incomplete.");
+            !Boolean.FALSE.equals(result.opt("externalEffectsAuthorized"))||!Boolean.FALSE.equals(result.opt("originalSnapshotModified")))throw new SecurityException("Original native source candidate evidence changed or is incomplete.");
         validateCurrent(store,request);validateProbeCurrent(tasks,store,request);
         JSONObject artifact=result.getJSONObject("editableCandidateArtifact");
         if(!"asterion.control.editable-repository-source-candidate/1".equals(artifact.opt("schema"))||
@@ -376,14 +419,34 @@ final class ControlRepositoryAcquisition {
         for(int i=0;i<sources.length();i++){JSONObject ref=sources.getJSONObject(i);String path=ref.getString("path");if(!canonicalPath(path)||manifest.has(path))throw new SecurityException("Invalid retained source manifest.");manifest.put(path,effectiveSourceSha256(ref));}
         if(!ControlCognitiveTasks.requestSha256(manifest).equals(ControlCognitiveTasks.requestSha256(artifact.getJSONObject("originalSourceManifest"))))
             throw new SecurityException("Source artifact original manifest changed.");
-        JSONArray edits=artifact.getJSONArray("sourceEdits"),nativeEdits=result.getJSONObject("actualSourceTransaction").getJSONArray("sourceEdits");Set<String> seen=new HashSet<>();
+        JSONArray edits=artifact.getJSONArray("sourceEdits"),nativeEdits=result.getJSONObject(production?"sourceProposal":"actualSourceTransaction").getJSONArray("sourceEdits"),exportEdits=new JSONArray();Set<String> seen=new HashSet<>();
         if(edits.length()==0||edits.length()!=nativeEdits.length())throw new SecurityException("Candidate source transaction extent changed.");
         for(int i=0;i<edits.length();i++){JSONObject edit=edits.getJSONObject(i),origin=nativeEdits.getJSONObject(i);String path=edit.getString("path"),before=edit.getString("beforeSha256"),after=edit.getString("afterSha256");
-            if(!canonicalPath(path)||!seen.add(path)||!before.equals(manifest.opt(path))||before.equals(after)||!after.equals(hash(edit.getString("replacementSource")))||
+            String replacement=production?origin.getString("replacementSource"):edit.getString("replacementSource");
+            if(!canonicalPath(path)||!seen.add(path)||!before.equals(manifest.opt(path))||before.equals(after)||!after.equals(hash(replacement))||
                 !path.equals(origin.opt("path"))||!before.equals(origin.opt("beforeSha256"))||!after.equals(origin.opt("afterSha256"))||
-                !edit.getString("replacementSource").equals(origin.opt("afterSource")))throw new SecurityException("Documented candidate source preimage or exact replacement changed.");}
+                !replacement.equals(origin.opt(production?"replacementSource":"afterSource")))throw new SecurityException("Native candidate source preimage or exact replacement changed.");
+            JSONObject exported=new JSONObject(edit.toString()).put("replacementSource",replacement);
+            exportEdits.put(exported);
+        }
+        if(production){
+            // The authorized isolated host must receive exactly the generated
+            // candidate tree, not extra unreviewed files hidden alongside a
+            // valid edit. Every unchanged body is pinned against the original
+            // repository and every changed body against the native proposal.
+            JSONObject snapshot=result.getJSONObject("candidateSnapshot");JSONArray files=snapshot.getJSONArray("files");
+            if(files.length()!=manifest.length()||!snapshot.optString("revision").equals("isolated-joint-original-source-repair:"+artifact.getString("candidateDigest")))
+                throw new SecurityException("Frozen candidate source inventory changed.");
+            java.util.Map<String,String> changed=new java.util.HashMap<>();
+            for(int i=0;i<exportEdits.length();i++){JSONObject edit=exportEdits.getJSONObject(i);changed.put(edit.getString("path"),edit.getString("afterSha256"));}
+            Set<String> candidatePaths=new HashSet<>();
+            for(int i=0;i<files.length();i++){JSONObject file=files.getJSONObject(i);String path=file.getString("path"),actual=hash(file.getString("source"));
+                if(!canonicalPath(path)||!candidatePaths.add(path)||!manifest.has(path)||!actual.equals(changed.getOrDefault(path,manifest.getString(path)))||
+                    file.has("sha256")&&!actual.equals(file.opt("sha256")))throw new SecurityException("Exact isolated candidate file differs from its reviewed source transaction.");
+            }
+        }
         if(!ControlCognitiveTasks.requestSha256(tasks.task(nativeTaskId).getJSONObject("result")).equals(resultDigest))throw new SecurityException("Candidate changed during review.");
-        return new JSONObject(artifact.toString()).put("reviewedTaskId",nativeTaskId).put("reviewedResultDigest",resultDigest).put("ownerNeedsFurtherEvidence",!"native-documentary-repository-source-repair-proposed".equals(state)).put("hostExecutionAuthorized",false);
+        return new JSONObject(artifact.toString()).put("sourceEdits",exportEdits).put("reviewedTaskId",nativeTaskId).put("reviewedResultDigest",resultDigest).put("ownerNeedsFurtherEvidence",production||!"native-documentary-repository-source-repair-proposed".equals(state)).put("hostExecutionAuthorized",false);
     }
     static JSONObject reviewedNativeCandidateEnvelope(ControlCognitiveTasks tasks,ControlCognitiveStore store,String nativeTaskId,String resultDigest,String baseline,JSONArray reviewedPaths,String hostTaskId)throws Exception{
         if(baseline==null||!baseline.matches("[a-f0-9]{40}")||hostTaskId==null||!hostTaskId.matches("[a-z][a-z0-9_-]{3,79}")||reviewedPaths==null||reviewedPaths.length()==0)

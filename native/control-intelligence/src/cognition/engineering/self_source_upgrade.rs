@@ -21,15 +21,25 @@ fn alternative_suspend(q:&Value,prior:&Value,child:&Value,progress:&Value)->Resu
  let memory=q["grant"]["memoryBytes"].as_u64().unwrap_or(128<<20);let body=json!({"schema":ALTERNATIVE_CURSOR,"actualExactOriginalScopeDigest":alternative_scope(q)?,"actualPriorOperatorAmbiguity":prior,"actualAlternativeChildContinuation":child,"actualOriginalOperatorSearchExhausted":true,"externalEffectsAuthorized":false});
  let bytes=super::resident_bytes(&body)?.saturating_mul(2);if bytes>memory/3{return Err(format!("E_RESOURCE: retaining original self-evolution alternatives needs {bytes} bytes"));}
  let checkpoint=json!({"body":body,"digest":digest("control.self-source-alternative.cursor",&body)?});
- Ok(json!({"state":"suspended","schema":"asterion.control.self-source-evolution-alternative-portfolio/1","checkpoint":checkpoint,"progress":progress,"actualPreviousOperatorAmbiguityRetained":true,"actualNextIndependentNativeSourceArchitecturePending":true,"objectiveComplete":false,"publicationAuthorized":false,"externalEffectsAuthorized":false}))
+ Ok(json!({"state":"suspended","schema":"asterion.control.self-source-evolution-alternative-portfolio/1","checkpoint":checkpoint,"progress":progress,"actualPreviousOperatorAmbiguityRetained":prior["state"]=="native-novel-source-mechanism-alternatives-unresolved","actualPreviousWholeSourceDevelopmentConflictRetained":prior["state"]=="native-whole-owned-source-evolution-conflicting-candidates","actualNextIndependentNativeSourceArchitecturePending":true,"objectiveComplete":false,"publicationAuthorized":false,"externalEffectsAuthorized":false}))
 }
 fn resume_alternative(q:&Value,c:&AtomicBool)->Result<Value,String>{
  let cp=&q["checkpoint"];let body=&cp["body"];if body["schema"]!=ALTERNATIVE_CURSOR||cp["digest"]!=digest("control.self-source-alternative.cursor",body)?||body["actualExactOriginalScopeDigest"]!=alternative_scope(q)?||body["actualOriginalOperatorSearchExhausted"]!=true||body["externalEffectsAuthorized"]!=false{return Err("E_INTEGRITY: original owned self-evolution alternative scope changed".into());}
  let mut child=q.clone();child.as_object_mut().ok_or("E_SCOPE: original self-evolution scope")?.remove("checkpoint");child["actualOperatorSearchExhausted"]=json!(true);child["actualCompilerFeedbackExhausted"]=json!(true);
+ let prior=&body["actualPriorOperatorAmbiguity"];
+ // Whole-source candidate disagreement is not a terminal competence
+ // ceiling. Continue through independently applicable architecture and
+ // repository reasoning while retaining every original conflict.
+ let whole_conflict=prior["state"]=="native-whole-owned-source-evolution-conflicting-candidates";
+ if whole_conflict{child["actualWholeDevelopmentExhausted"]=json!(true);}
  if body["actualAlternativeChildContinuation"].is_object(){child["checkpoint"]=body["actualAlternativeChildContinuation"].clone();}
  let mut result=run(&child,c)?;let prior=&body["actualPriorOperatorAmbiguity"];
  if result["state"]=="suspended"{let next=&result["checkpoint"];if !next.is_object(){return Err("E_INTEGRITY: alternative self-evolution suspension lacks exact child continuation".into());}return alternative_suspend(q,prior,next,&result["progress"]);}
- result["actualPriorOperatorSearchAmbiguityPreserved"]=prior.clone();result["actualDistinctSelfEvolutionRouteAfterOperatorAmbiguity"]=json!(true);result["actualPriorAmbiguousOperatorNotSilentlyActivated"]=json!(true);Ok(result)
+ if whole_conflict{
+  result["actualPriorWholeOwnedSourceDevelopmentConflictPreserved"]=prior.clone();
+  result["actualDistinctSelfEvolutionRouteAfterWholeDevelopmentConflict"]=json!(true);
+  result["actualConflictingOriginalCandidateNotSilentlyActivated"]=json!(true);
+ }else{result["actualPriorOperatorSearchAmbiguityPreserved"]=prior.clone();result["actualDistinctSelfEvolutionRouteAfterOperatorAmbiguity"]=json!(true);result["actualPriorAmbiguousOperatorNotSilentlyActivated"]=json!(true);}Ok(result)
 }
 pub(super) fn run(q:&Value,c:&AtomicBool)->Result<Value,String>{
  if q["checkpoint"]["body"]["schema"]==ALTERNATIVE_CURSOR{return resume_alternative(q,c);}
@@ -113,9 +123,13 @@ pub(super) fn run(q:&Value,c:&AtomicBool)->Result<Value,String>{
     }
  }
  let mut whole_development_issue=Value::Null;let mut completed_index=Value::Null;let whole_cursor=q["checkpoint"]["body"]["schema"]=="asterion.control.self-source-whole-development-cursor/1";
- if whole_cursor||q["checkpoint"].is_null()&&(!prefer_alternative||previous_route!="whole-original-source-development-and-coordinated-evolution"){
+ if whole_cursor||q["checkpoint"].is_null()&&q["actualWholeDevelopmentExhausted"]!=true&&(!prefer_alternative||previous_route!="whole-original-source-development-and-coordinated-evolution"){
     let mut result=whole_development::run(q,&objective,&deficiency,c)?;result["actualEvolutionConstructionStrategy"]=strategy_receipt.clone();
-    if result["state"]=="suspended"||result["actualSourceTransaction"]["sourceEdits"].as_array().is_some_and(|r|!r.is_empty())||result["state"]=="native-whole-owned-source-evolution-conflicting-candidates"{return Ok(result);}
+    if result["state"]=="native-whole-owned-source-evolution-conflicting-candidates"{
+      let progress=json!({"actualPreviousWholeSourceDevelopmentSearchComplete":true,"actualOriginalCandidateConflictRetained":true,"actualDistinctArchitectureOrRepositoryRepairNeedsRenewedGrant":true});
+      return alternative_suspend(q,&result,&Value::Null,&progress);
+    }
+    if result["state"]=="suspended"||result["actualSourceTransaction"]["sourceEdits"].as_array().is_some_and(|r|!r.is_empty()){return Ok(result);}
     completed_index=result["actualCompletedOriginalIndexForFallback"].clone();if let Some(o)=result.as_object_mut(){o.remove("actualCompletedOriginalIndexForFallback");}whole_development_issue=result;
  }
  let mut architecture_issue=Value::Null;

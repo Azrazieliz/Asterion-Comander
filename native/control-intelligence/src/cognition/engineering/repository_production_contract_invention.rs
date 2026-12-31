@@ -356,6 +356,55 @@ fn probe_rows(shape:&Value,identity:&Value,oracles:&[Oracle],memory:u64,c:&Atomi
  Ok(rows)
 }
 
+/// Allocate source-directed *development* inputs by exact predicate
+/// boundaries instead of executing a large unrelated Cartesian inventory
+/// before constructing a candidate. The original, unchanged independent
+/// host evaluator is still mandatory. The omitted sample inventory is
+/// explicitly retained as a deferred exploration identity, not passed
+/// coverage or behavioral equivalence.
+fn source_predicate_portfolio(probes:Vec<Value>,oracles:&[Oracle],memory:u64,c:&AtomicBool)->R<(Vec<Value>,Value)>{
+ let mut predicates=BTreeMap::<String,Value>::new();
+ for oracle in oracles{
+  for group in oracle.contract["actualOriginalSourcePredicateWitnessGroups"].as_array().into_iter().flatten(){
+   for cond in group["conditions"].as_array().into_iter().flatten(){
+    // Distinguish both strict inequality boundaries and both sides of
+    // every original relation (including a candidate's potential <= bug).
+    for operator in ["eq","lt","gt"]{
+     let mut test=cond.clone();test["operator"]=json!(operator);predicates.entry(test.to_string()).or_insert(test);
+    }
+    predicates.entry(cond.to_string()).or_insert_with(||cond.clone());
+   }
+  }
+  for rule in oracle.contract["actualDerivedOriginalDocumentaryRules"].as_array().into_iter().flatten(){
+   for cond in rule["contract"]["conditions"].as_array().into_iter().flatten(){predicates.entry(cond.to_string()).or_insert_with(||cond.clone());}
+  }
+ }
+ if predicates.is_empty(){let count=probes.len();return Ok((probes,json!({"actualFullGenericDevelopmentInventoryRetained":true,"actualOriginalProspectiveInputCount":count,"actualSourceDirectedPortfolioApplied":false})));}
+ let predicates=predicates.into_values().collect::<Vec<_>>();
+ let mut signatures=BTreeSet::<(String,Vec<bool>)>::new();
+ let mut field_coverage=BTreeSet::<(String,String,String)>::new();
+ let mut selected=Vec::new();let mut deferred=Vec::new();
+ for row in probes{
+  if c.load(Ordering::Acquire){return Err("E_CANCELLED: original source predicate portfolio".into());}
+  let partition=row["partition"].as_str().unwrap_or("").to_owned();
+  let input=&row["input"];
+  let signature=predicates.iter().map(|cond|super::super::repository_probe_objective::condition_covers(cond,input)).collect::<Vec<_>>();
+  let new_signature=signatures.insert((partition.clone(),signature));
+  // Preserve every exact scalar/aggregate field representative at least
+  // once within its prospective partition; an independent source condition
+  // alone cannot establish that the other original parameters are inert.
+  let mut new_value=false;
+  if let Some(fields)=input.as_object(){for(k,v)in fields{new_value|=field_coverage.insert((partition.clone(),k.clone(),v.to_string()));}}
+  let explicit=!row["actualProspectiveOriginalPredicateGroupDigest"].is_null()||!row["coverageAllocation"].is_null()||row["actualOriginalDocumentaryContrastiveWitness"]==true;
+  if explicit||new_signature||new_value||partition=="finite-domain-probe"{selected.push(row);}else{deferred.push(row);}
+ }
+ let deferred_ids=deferred.iter().map(|r|r["id"].clone()).collect::<Vec<_>>();
+ let deferred_pin=digest("control.production-contract-deferred-prospective-inputs",&json!(deferred_ids))?;
+ let receipt=json!({"actualSourceDirectedPortfolioApplied":true,"actualOriginalProspectiveInputCount":selected.len()+deferred.len(),"actualSelectedProspectiveInputCount":selected.len(),"actualDeferredProspectiveInputCount":deferred.len(),"actualDeferredProspectiveInputDigest":deferred_pin,"actualDeferredProspectiveInputIds":deferred_ids,"actualExactSourceConditionPredicates":predicates,"actualPartitionedStructuralSignatures":signatures.len(),"actualPartitionedPerFieldRepresentatives":field_coverage.len(),"actualDeferredInputsExecuted":false,"actualOriginalIndependentEvaluationOpened":false,"actualSourceBehavioralEquivalenceProven":false});
+ if resident_bytes(&receipt)?.saturating_mul(2)>memory{return Err("E_RESOURCE: source predicate portfolio evidence requires renewed physical memory".into());}
+ Ok((selected,receipt))
+}
+
 /// Materialize an independently re-opened original production computation
 /// directly in its target's source when the generic IR emitter cannot
 /// preserve the callable identity across the two original modules.
@@ -620,6 +669,7 @@ pub(super) fn propose(q:&Value,discovery:&Value,c:&AtomicBool)->R<Option<Value>>
   if sources.is_empty(){continue;}prepare_cache(&sources,oracle_cache_per_scope);
   let identity=json!({"originalEntry":e,"originalSignature":signature,"originalProductionContracts":sources.iter().map(|o|o.contract.clone()).collect::<Vec<_>>()});
   let mut probes=probe_rows(&projection["shape"],&identity,&sources,memory/8,c)?;documentary::augment_probes(&mut probes,&sources,&projection)?;
+  let (probes,portfolio)=source_predicate_portfolio(probes,&sources,memory/8,c)?;
   let is_stub=stub_statement(declaration).is_some();let mut original_linked=false;
   let candidate=if is_stub{
    stub_source_candidates(q,snapshot,&modules[target.module],&target,&e,&sources,&probes,&signature["returnProjection"]["shape"],&mut b,memory/2,c)
@@ -629,12 +679,12 @@ pub(super) fn propose(q:&Value,discovery:&Value,c:&AtomicBool)->R<Option<Value>>
    source_candidates(q,snapshot,&e,&original,&sources,&probes,&mut b,memory/2,c)
   };
   let proposal=match candidate{
-   Ok(Some(v))=>{let proposal=v.get("sourceProposal").cloned();unresolved_contradiction|=proposal.is_none();diagnoses.push(v);proposal},Ok(None)=>{unresolved_contradiction|=is_stub;None},Err(x)if x.starts_with("E_CANCELLED")=>return Err(x),Err(x)=>{unresolved_contradiction=true;diagnoses.push(json!({"originalEntry":e,"actualProductionContractResourceOrConstructionUnresolved":x}));None}
+   Ok(Some(mut v))=>{v["actualSourceDirectedDevelopmentPortfolio"]=portfolio.clone();let proposal=v.get("sourceProposal").cloned();unresolved_contradiction|=proposal.is_none();diagnoses.push(v);proposal},Ok(None)=>{unresolved_contradiction|=is_stub;None},Err(x)if x.starts_with("E_CANCELLED")=>return Err(x),Err(x)=>{unresolved_contradiction=true;diagnoses.push(json!({"originalEntry":e,"actualProductionContractResourceOrConstructionUnresolved":x,"actualSourceDirectedDevelopmentPortfolio":portfolio}));None}
   };scopes.push(joint_transaction::Scope{entry:e,sources,probes,proposal,original_scope_linked:original_linked});
  }
  if diagnoses.is_empty(){return rust_production::propose(q,discovery,c);}
  let mut result=json!({"schema":"asterion.control.original-source-production-contract-repair/1","state":"native-source-derived-repository-diagnosis","entryDiscovery":discovery,"originalObjective":objective,"actualOriginalProductionContractDiagnoses":diagnoses,"actualOriginalSourceFilesModified":false,"actualExistingTestLabelsRead":false,"actualIndependentWholeObjectiveFulfillmentEstablished":false,"actualHostCompilationEstablished":false,"externalEffectsAuthorized":false,"publicationAuthorized":false,"receipt":b.receipt()});
  let proposals=diagnoses.iter().filter_map(|r|r.get("sourceProposal")).cloned().collect::<Vec<_>>();
- if !unresolved_contradiction&&!proposals.is_empty(){match joint_transaction::qualify(snapshot,&scopes,memory/2,&mut b,c){Ok(Some(joint))=>{result["state"]=json!(if proposals.len()==1{"native-frozen-source-derived-repository-repair-candidate"}else{"native-frozen-joint-original-source-derived-repository-repair-candidate"});result["sourceProposal"]=joint["sourceProposal"].clone();result["candidateSnapshot"]=joint["candidateSnapshot"].clone();result["actualJointSourceContractRequalification"]=joint;},Ok(None)=>{result["actualJointSourceContractRequalificationUnresolved"]=json!(true);},Err(e)if e.starts_with("E_CANCELLED")=>return Err(e),Err(e)=>result["actualJointSourceContractRequalificationUnresolved"]=json!(e)}}
+ if !unresolved_contradiction&&!proposals.is_empty(){match joint_transaction::qualify(snapshot,&scopes,memory/2,&mut b,c){Ok(Some(joint))=>{result["state"]=json!(if proposals.len()==1{"native-frozen-source-derived-repository-repair-candidate"}else{"native-frozen-joint-original-source-derived-repository-repair-candidate"});joint_transaction::retain_candidate(&mut result,snapshot,&objective,joint)?;},Ok(None)=>{result["actualJointSourceContractRequalificationUnresolved"]=json!(true);},Err(e)if e.starts_with("E_CANCELLED")=>return Err(e),Err(e)=>result["actualJointSourceContractRequalificationUnresolved"]=json!(e)}}
  result["actualUnresolvedContradictedSourcePort"]=json!(unresolved_contradiction);result["actualOriginalSourceOracleObservationCache"]=json!(scopes.iter().flat_map(|s|s.sources.iter().map(Oracle::cache_receipt)).collect::<Vec<_>>());result["receipt"]=b.receipt();Ok(Some(result))
 }

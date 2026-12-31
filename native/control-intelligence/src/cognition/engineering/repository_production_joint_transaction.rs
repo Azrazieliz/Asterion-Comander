@@ -35,3 +35,32 @@ pub(super) fn qualify(snapshot:&Value,scopes:&[Scope],memory:u64,b:&mut Budget,c
  }
  Ok(Some(json!({"sourceProposal":proposal,"candidateSnapshot":revised,"actualJointReopenedOriginalContractScopes":replay,"actualJointSourceTransactionCoveredPorts":replay.len(),"actualIndependentWholeObjectiveFulfillmentEstablished":false,"actualOriginalRepositoryModified":false})))
 }
+
+/// Deliver the same exact native transaction to ordinary Work and the
+/// reviewed host gate. The original source and replacement bytes remain in
+/// the canonical snapshot/proposal only once; the editable artifact carries
+/// exact pre/post pins and requires a separately authorized host operation.
+pub(super) fn retain_candidate(result:&mut Value,snapshot:&Value,objective:&str,mut joint:Value)->R<()>{
+ let proposal=std::mem::take(&mut joint["sourceProposal"]);let candidate=std::mem::take(&mut joint["candidateSnapshot"]);
+ let rows=proposal["sourceEdits"].as_array().filter(|v|!v.is_empty()).ok_or("E_INTEGRITY: exact joint original source edits missing")?;
+ let candidate_pin=proposal["candidateDigest"].as_str().ok_or("E_INTEGRITY: frozen joint source candidate identity")?.to_owned();
+ if digest("control.original-production-documentary-joint-source-transaction",&json!(rows))?!=candidate_pin{return Err("E_INTEGRITY: frozen joint source transaction identity changed".into());}
+ let mut manifest=BTreeMap::<String,String>::new();
+ for file in snapshot["files"].as_array().ok_or("E_SCOPE: original source inventory")?{
+  let path=file["path"].as_str().ok_or("E_SCOPE: exact source file path")?;let source=file["source"].as_str().ok_or("E_SCOPE: exact original source bytes")?;let pin=sha(source);
+  if file.get("sha256").is_some()&&file["sha256"]!=pin||manifest.insert(path.into(),pin).is_some(){return Err("E_INTEGRITY: original source manifest changed".into());}
+ }
+ let mut edit_pins=Vec::new();let mut seen=BTreeSet::new();
+ for r in rows{
+  let path=r["path"].as_str().ok_or("E_SCOPE: joint candidate edit path")?;let replacement=r["replacementSource"].as_str().ok_or("E_SCOPE: joint original replacement bytes")?;
+  if !seen.insert(path)||manifest.get(path).map(String::as_str)!=r["beforeSha256"].as_str()||r["afterSha256"]!=sha(replacement)||r["beforeSha256"]==r["afterSha256"]{return Err("E_INTEGRITY: original candidate edit changed".into());}
+  edit_pins.push(json!({"path":path,"beforeSha256":r["beforeSha256"],"afterSha256":r["afterSha256"],"actualReplacementBytesRetainedInSourceProposal":true}));
+ }
+ let replay=&joint["actualJointReopenedOriginalContractScopes"];let scopes=replay.as_array().filter(|v|!v.is_empty()).ok_or("E_INTEGRITY: missing reopened joint source proof")?;
+ if !scopes.iter().all(|scope|scope["actualJointSourceContractObservations"].as_array().is_some_and(|v|!v.is_empty()&&v.iter().all(|row|row["matched"]==true&&row["actualJointCandidateExecutionReceipt"].is_object())))||!scopes.iter().any(|scope|scope["sourceEditRequired"]==true){return Err("E_INTEGRITY: joint source replay incomplete".into());}
+ let proof_pin=digest("control.original-joint-native-source-contract-replay",replay)?;
+ joint["actualJointSourceContractReplayDigest"]=json!(proof_pin);joint["actualCanonicalSourceProposalDigest"]=json!(candidate_pin);joint["actualCanonicalCandidateSnapshotDigest"]=json!(digest("control.exact-isolated-joint-candidate-snapshot",&candidate)?);
+ if let Some(fields)=joint.as_object_mut(){fields.remove("sourceProposal");fields.remove("candidateSnapshot");}
+ result["editableCandidateArtifact"]=json!({"schema":"asterion.control.editable-repository-source-candidate/1","originalObjective":objective,"candidateDigest":candidate_pin,"sourceEdits":edit_pins,"originalSourceManifest":manifest,"actualSourceCandidateEvidenceKind":"joint-original-source-contract-replay","actualJointSourceContractReplayDigest":proof_pin,"actualReplacementBytesRetainedInCanonicalSourceProposal":true,"independentOriginalAuthoredQualificationEstablished":false,"objectiveMeaningUnresolved":true,"externalHostExecutionAuthorized":false,"publicationAuthorized":false,"originalSnapshotModified":false});
+ result["frozenSourceCandidateDigest"]=json!(candidate_pin);result["sourceProposal"]=proposal;result["candidateSnapshot"]=candidate;result["actualJointSourceContractRequalification"]=joint;result["originalSnapshotModified"]=json!(false);result["actualUnresolvedContradictedSourcePort"]=json!(false);Ok(())
+}

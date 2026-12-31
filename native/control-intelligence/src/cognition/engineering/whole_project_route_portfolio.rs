@@ -21,8 +21,31 @@ fn linked(v:&Value,objective:&str,ids:&mut BTreeSet<u64>,spans:&mut BTreeSet<(us
  if v["program"].is_object()&&v["actualOriginalExecutableRequirementContract"].is_object(){if let Some(s)=span(&v["actualOriginalUnchangedComputationClauseSpan"],objective){spans.insert(s);}}
  match v{Value::Object(o)=>for(k,val)in o{if !ignored(k)&&!matches!(k.as_str(),"program"|"generatedFiles"|"candidateSnapshot"|"candidateSourceFiles"|"source"|"sourceBytes"){linked(val,objective,ids,spans);}},Value::Array(a)=>for val in a{linked(val,objective,ids,spans)},_=>{}}
 }
+/// Recover original source scopes from the actual relational compiler
+/// derivations, which carry exact clause spans and executable expressions
+/// rather than a generic requirement-graph identifier. This is source
+/// construction scope only; no generated candidate qualifies itself.
+fn exact_relational_source_scopes(candidate:&Value,objective:&str,spans:&mut BTreeSet<(usize,usize)>){
+ if candidate["schema"]!="asterion.control.original-invented-typed-project/1"||candidate["originalObjective"]!=objective||candidate["publicationAuthorized"]!=false||candidate["productionActivationAuthorized"]!=false{return;}
+ let construction=&candidate["actualOriginalRelationalConstruction"];
+ if construction["schema"]!="asterion.control.source-bound-stratified-relational-program/1"||construction["actualOriginalDerivedRuleStrata"]!=true||!candidate["program"].is_object()||candidate["program"]!=construction["program"]{return;}
+ let Some(files)=candidate["generatedFiles"].as_array().filter(|v|!v.is_empty())else{return;};
+ let mut names=BTreeSet::new();if !files.iter().all(|f|f["path"].as_str().is_some_and(|p|!p.is_empty()&&names.insert(p))&&f["source"].as_str().is_some_and(|t|f["sha256"]==asterion_store::persistence::hash(t.as_bytes()))){return;}
+ let output=&construction["actualSourceOutputProjection"]["fields"];
+ let relations=&construction["actualOriginalTypedRuleSemantics"]["relations"];
+ for row in candidate["actualOriginalSourceRuleDerivations"].as_array().into_iter().flatten(){
+  let computed=&row["actualNativeComputedExpression"];
+  let exact_output=computed.is_object()&&output.as_object().is_some_and(|v|v.values().any(|expr|expr==computed));
+  let exact_relation=row["actualOriginalOutputRelation"].as_str().is_some_and(|r|relations[r].is_object()&&relations[r]["input"]==false)&&row["actualPredicateGrounding"]["actualOriginalBooleanExpressionDag"].as_array().is_some_and(|r|!r.is_empty());
+  if !exact_output&&!exact_relation{continue;}
+  let source_span=if exact_output{&row["actualOriginalClauseSpan"]}else{&row["actualSourceClauseSpan"]};
+  let source_text=if exact_output{&row["actualOriginalClause"]}else{&row["actualSourceClause"]};
+  let Some((a,z))=span(source_span,objective)else{continue;};
+  if source_text.as_str().is_some_and(|t|t.trim()==objective[a..z].trim()){spans.insert((a,z));}
+ }
+}
 pub(super) fn scope(candidate:&Value,requirements:&Value,objective:&str)->Value{
- let rows=requirements["body"]["originalRequirementNodes"].as_array();let mut ids=BTreeSet::new();let mut spans=BTreeSet::new();if reviewable(candidate){linked(candidate,objective,&mut ids,&mut spans);}
+ let rows=requirements["body"]["originalRequirementNodes"].as_array();let mut ids=BTreeSet::new();let mut spans=BTreeSet::new();if reviewable(candidate){linked(candidate,objective,&mut ids,&mut spans);exact_relational_source_scopes(candidate,objective,&mut spans);}
  let nodes=rows.into_iter().flatten().collect::<Vec<_>>();let mut covered=vec![];let mut pending=vec![];
  for req in &nodes{let Some(id)=req["sourceClauseId"].as_u64()else{continue;};let predicate=span(&req["predicateSpan"],objective);let explicit=ids.contains(&id)||predicate.is_some_and(|(a,z)|spans.iter().any(|(l,r)|*l<=a&&z<=*r));
   // Preserve the established simple-objective source workflow: a sole
@@ -31,7 +54,7 @@ pub(super) fn scope(candidate:&Value,requirements:&Value,objective:&str)->Value{
   let sole=nodes.len()==1&&candidate["originalObjective"]==objective&&reviewable(candidate)&&req["negativeDirectiveSignal"]!=true;
   if (explicit||sole)&&req["negativeDirectiveSignal"]!=true{covered.push(json!({"actualOriginalRequirement":id,"actualExactSourceMechanismScope":explicit,"actualSoleOriginalObjectiveScope":sole,"actualIndependentOriginalMeaningEstablished":false}));}
   else{pending.push(json!({"actualOriginalRequirement":id,"exactOriginalPredicate":req["originalPredicate"],"actualOriginalPredicateSpan":req["predicateSpan"],"actualOriginalArguments":req["exactOriginalArguments"],"actualNegativeDirectiveRetained":req["negativeDirectiveSignal"]}));}}
- let unresolved=candidate["unresolvedOriginalRequirements"].as_array().is_some_and(|r|!r.is_empty())||candidate["actualOriginalUnresolvedRequirementsPreserved"].as_array().is_some_and(|r|!r.is_empty());
+ let unresolved=candidate["unresolvedOriginalRequirements"].as_array().is_some_and(|r|!r.is_empty())||candidate["actualOriginalUnresolvedRequirementsPreserved"].as_array().is_some_and(|r|!r.is_empty())||candidate["actualRemainingOriginalUnreviewedObligations"].as_array().is_some_and(|r|!r.is_empty());
  json!({"actualOriginalSourceProposalReviewable":reviewable(candidate),"actualOriginalScopedMechanismRequirements":covered,"actualRemainingOriginalRequirementScope":pending,"actualCandidateUnresolvedOriginalRequirementsRetained":unresolved,"actualEveryOriginalRequirementHasScopedSourceProposal":rows.is_some()&&!nodes.is_empty()&&pending.is_empty()&&!unresolved,"actualOriginalWholeObjectiveFulfillmentEstablished":false})
 }
 pub(super) fn scope_closed(candidate:&Value,requirements:&Value,objective:&str)->bool{scope(candidate,requirements,objective)["actualEveryOriginalRequirementHasScopedSourceProposal"]==true}

@@ -8,7 +8,7 @@ use super::*;
 fn pin(v:&str)->bool{v.len()==64&&v.bytes().all(|b|b.is_ascii_hexdigit())}
 fn normalized(v:&Value,w:u64,h:u64)->Option<[f64;4]>{let b=serde_json::from_value::<[u64;4]>(v.clone()).ok()?;if b[0]>=b[2]||b[1]>=b[3]||b[2]>w||b[3]>h{return None;}Some([b[0]as f64/w as f64,b[1]as f64/h as f64,b[2]as f64/w as f64,b[3]as f64/h as f64])}
 fn text_candidate(e:&Value)->Option<&str>{if !control_perception_core::source_glyph_sequence::conditional_source_text_supported(e){return None;}e["conditionalSourceText"].as_str().filter(|v|!v.trim().is_empty())}
-fn glyph_attr(base:&Value,w:&Value,e:&Value)->Value{let mut a=base.clone();a["actualOriginalPixelGlyphObserverRegion"]=w.clone();a["actualOriginalPixelGlyphSequenceEvidence"]=e.clone();a["actualConditionalOriginalPixelGlyphText"]=text_candidate(e).map(|t|json!(t)).unwrap_or(Value::Null);a["actualReadableSourceTextIdentityEstablished"]=json!(false);a}
+fn glyph_attr(base:&Value,w:&Value,e:&Value)->Value{let mut a=base.clone();let mut region=w.clone();if region["conditionalGlyphSequenceEvidence"]==*e&&e.is_object(){if let Some(row)=region.as_object_mut(){row.remove("conditionalGlyphSequenceEvidence");}a["actualOriginalPixelGlyphObserverRegionSha256"]=json!(asterion_store::persistence::hash(w.to_string().as_bytes()));}a["actualOriginalPixelGlyphObserverRegion"]=region;a["actualOriginalPixelGlyphSequenceEvidence"]=e.clone();a["actualConditionalOriginalPixelGlyphText"]=text_candidate(e).map(|t|json!(t)).unwrap_or(Value::Null);a["actualReadableSourceTextIdentityEstablished"]=json!(false);a}
 /// The complete measured election is retained in the authenticated original
 /// observer fact. Each projected relation needs only its own exact globally
 /// accepted path row, not every unrelated path and conflicting component.
@@ -137,4 +137,19 @@ pub(super) fn original_connector_direction(relation:&Value,first:&Value,second:&
 /// A native original utterance role can be a conditional reference to an
 /// actual source glyph lattice, not a decoded/confirmed source label. Every
 /// requested character must be supported by original observed alternatives.
-pub(super) fn align_reference(attributes:&[Value],phrase:&str,work:&mut u64,c:&AtomicBool)->Result<Vec<Value>,String>{let mut out=Vec::new();for a in attributes{stop(c)?;let mut evidence=Vec::new();if a["actualOriginalPixelGlyphSequenceEvidence"].is_object(){evidence.push(&a["actualOriginalPixelGlyphSequenceEvidence"]);}for r in a["actualOriginalPixelDiagramFramedRegion"]["conditionalSourceNodeLabelEvidence"].as_array().into_iter().flatten(){if r["conditionalGlyphSequenceEvidence"].is_object(){evidence.push(&r["conditionalGlyphSequenceEvidence"]);}}for e in evidence{let glyphs=e["actualPixelGlyphCandidates"].as_array().map_or(0,Vec::len);let chars=phrase.chars().filter(|x|x.is_alphanumeric()).count();if chars==0||glyphs==0{continue;}let cost=(chars as u64).saturating_mul(glyphs as u64).max(1);if cost>*work{return Ok(out);}*work-=cost;for r in control_perception_core::source_lattice_alignment::compare_all(e,phrase){if r.unsupported!=0||r.supported!=chars||r.support_fraction<if chars==1{0.90}else{0.82}||r.score<0.72{continue;}out.push(json!({"actualOriginalNativeSourceReferencePhrase":phrase,"actualOriginalSourceGlyphSequenceEvidence":e,"actualOriginalPixelGlyphLatticeAlignment":control_perception_core::source_lattice_alignment::alignment_evidence(&r),"conditionalSourceRoleReferenceNotDecodedSourceLabel":true,"originalSourceTextNotReconstructed":true}));}}}Ok(out)}
+pub(super) fn align_reference(attributes:&[Value],phrase:&str,work:&mut u64,memory:u64,c:&AtomicBool)->Result<(Vec<Value>,bool),String>{
+ let mut out=Vec::new();let mut seen=BTreeSet::new();let mut complete=true;
+ for a in attributes{stop(c)?;let mut evidence=Vec::new();if a["actualOriginalPixelGlyphSequenceEvidence"].is_object(){evidence.push(&a["actualOriginalPixelGlyphSequenceEvidence"]);}for r in a["actualOriginalPixelDiagramFramedRegion"]["conditionalSourceNodeLabelEvidence"].as_array().into_iter().flatten(){if r["conditionalGlyphSequenceEvidence"].is_object(){evidence.push(&r["conditionalGlyphSequenceEvidence"]);}}
+  for e in evidence{let chars=phrase.chars().filter(|x|x.is_alphanumeric()).count();if chars==0{continue;}
+   let exact_digest=asterion_store::persistence::hash(e.to_string().as_bytes());if !seen.insert(exact_digest){continue;}
+   for lattice in control_perception_core::source_lattice_alignment::from_text_evidence(e){stop(c)?;
+    let Some(cost)=control_perception_core::source_lattice_alignment::alignment_work(&lattice,phrase)else{continue;};
+    let Some(bytes)=control_perception_core::source_lattice_alignment::alignment_memory(&lattice,phrase,true)else{complete=false;continue;};if cost>*work||bytes>memory{complete=false;continue;}*work-=cost;
+    if let Some(r)=control_perception_core::source_lattice_alignment::align_with_grant(&lattice,phrase,memory,cost){if r.unsupported!=0||r.supported!=chars||r.support_fraction<if chars==1{0.90}else{0.82}||r.score<0.72{continue;}
+     out.push(json!({"actualOriginalNativeSourceReferencePhrase":phrase,"actualOriginalSourceGlyphSequenceEvidence":e,"actualOriginalPixelGlyphLatticeAlignment":control_perception_core::source_lattice_alignment::alignment_evidence(&r),"conditionalSourceRoleReferenceNotDecodedSourceLabel":true,"originalSourceTextNotReconstructed":true}));
+    }
+   }
+  }
+ }
+ Ok((out,complete))
+}

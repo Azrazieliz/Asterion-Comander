@@ -476,7 +476,7 @@ pub(super) fn execute(q:&Value)->Result<Value,String>{
                     // Final audio is already closed. An additional exact source
                     // lexical search may expose candidates, never a recognized
                     // transcript or permission to submit one automatically.
-                    let conditional=lexical.compose(true,lexical.source_work_reservation(),16<<20,&slot.stopped);check(&slot)?;
+                    let conditional=lexical.compose(true,lexical.source_work_reservation(16<<20),16<<20,&slot.stopped);check(&slot)?;
                     if let Ok(conditional)=conditional{out["actualUnacceptedFinalSourceLexicalAlternatives"]=json!({"actualFinalOriginalAcousticSource":original,"lattice":conditional,"recognitionAcquired":false,"automaticDialogueDispatchAuthorized":false,"ownerMustConfirmCandidateText":true});}
                 }
             }

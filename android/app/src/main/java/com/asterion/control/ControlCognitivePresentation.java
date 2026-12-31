@@ -103,6 +103,12 @@ public final class ControlCognitivePresentation {
     }
     static String repositoryRepairPreview(JSONObject result,int budget){
         if(result==null)return null;
+        if(ControlRepositoryAcquisition.productionCandidateQualification(result)){
+            JSONObject proof=result.optJSONObject("actualJointSourceContractRequalification");JSONArray scopes=proof==null?null:proof.optJSONArray("actualJointReopenedOriginalContractScopes");int cases=0;
+            if(scopes!=null)for(int i=0;i<scopes.length();i++){JSONObject row=scopes.optJSONObject(i);JSONArray observed=row==null?null:row.optJSONArray("actualJointSourceContractObservations");if(observed!=null)cases+=observed.length();}
+            JSONArray edits=result.optJSONObject("sourceProposal").optJSONArray("sourceEdits");
+            return limitText("Constructed "+edits.length()+" isolated source file correction"+(edits.length()==1?"":"s")+" and matched "+cases+" native replayed original production-contract observations. The exact source candidate is available for review/export. Independent host compilation and full objective behavior remain unverified; the original repository has not changed.",budget);
+        }
         if("asterion.control.original-exception-boundary-frontier/1".equals(result.opt("schema"))&&
             "objective-compiler-exception-frontier-proposed".equals(result.opt("state"))&&Boolean.FALSE.equals(result.opt("publicationAuthorized"))&&
             Boolean.FALSE.equals(result.opt("originalSnapshotModified"))&&Boolean.FALSE.equals(result.opt("externalEffectsAuthorized"))){
@@ -926,7 +932,7 @@ int shown=0;
                 "answered".equals(result.opt("state"))&&("original-native-construction-unresolved".equals(status)||
                     candidate!=null&&Boolean.TRUE.equals(candidate.opt("complete"))&&meaning.optString("utteranceSource").equals(candidate.optString("sourceRoot"))&&
                     Boolean.FALSE.equals(candidate.opt("publicationAuthorized"))&&Boolean.FALSE.equals(candidate.opt("externalEffectsAuthorized")))&&
-                result.opt("answer") instanceof String text&&!text.isBlank())return new Reply(text,"completed");
+                result.opt("answer") instanceof String text&&!text.isBlank())return new Reply(text,Boolean.TRUE.equals(result.opt("objectiveComplete"))?"completed":"unresolved");
             message="The original source construction receipt could not be verified.";
         }else if("reviewed-local-work-results".equals(status)){
             String reviewed=reviewedLocalWorkResults(result,answers);

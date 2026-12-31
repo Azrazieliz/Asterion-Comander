@@ -23,7 +23,18 @@ fn anchor(name:&str,text:&str)->Option<(usize,usize)>{let t=tokens(text);let nam
 fn args(p:&source_port_inventory::Port)->Option<&serde_json::Map<String,Value>>{let s=&p.signature["inputProjection"]["shape"];let f=s["fields"].as_object()?;if s["kind"]!="record"||f.keys().any(|k|source_projection::record_field_optional(s,k)){return None;}Some(f)}
 fn output(p:&source_port_inventory::Port)->&Value{&p.signature["returnProjection"]["shape"]}
 fn name(p:&source_port_inventory::Port)->&str{p.declaration.entry["symbol"].as_str().unwrap_or("")}
-fn exact_type(t:&Value,d:usize)->bool{if d>10||matches!(t["kind"].as_str(),None|Some("any"|"union")){return false;}if t["kind"]=="record"{return t["fields"].as_object().is_some_and(|f|f.iter().all(|(k,v)|!source_projection::record_field_optional(t,k)&&exact_type(v,d+1)));}if t["kind"]=="array"{return exact_type(&t["items"],d+1);}source_projection::matches_value_shape(t,&Value::Null).is_ok()}
+fn exact_type(t:&Value,_depth:usize)->bool{
+ // An exact closed source type is not restricted to ten nested levels.
+ // Do not admit wildcard/union/optional interfaces into this existing
+ // deterministic postcondition solver until its role semantics can
+ // independently establish every alternative.
+ let mut pending=vec![t];while let Some(v)=pending.pop(){match v["kind"].as_str(){
+  None|Some("any"|"union")=>return false,
+  Some("record")=>{let Some(fields)=v["fields"].as_object()else{return false;};if fields.keys().any(|k|source_projection::record_field_optional(v,k)){return false;}pending.extend(fields.values());},
+  Some("array")=>{let Some(items)=v.get("items")else{return false;};pending.push(items);},
+  _=>{}
+ }}source_projection::matches_value_shape(t,&Value::Null).is_ok()
+}
 fn guards(text:&str,catalog:&[Owned])->Result<Vec<Guard>,Value>{if let Some(rows)=relational::parse_conditions(text,catalog)?{return Ok(rows.into_iter().map(|(relation,span)|Guard{index:relation.sources()[0],positive:true,span,relation:Some(relation)}).collect());}if tokens(text).iter().any(|(_,_,w)|matches!(w.as_str(),"or"|"unless"|"except")){return Err(json!({"compoundOriginalConditionUnresolved":text}));}let mut rows=vec![];for(i,o)in catalog.iter().enumerate(){let p=&o.port;if output(p)["kind"]!="boolean"||args(p).is_none()||analysis::pure_closed(&p.program).is_err(){continue;}if let Some(span)=anchor(name(p),text){let positive=!tokens(&text[..span.0]).last().is_some_and(|t|matches!(t.2.as_str(),"not"|"never"));rows.push(Guard{index:i,positive,span,relation:None});}}rows.sort_by_key(|r|r.span);if rows.windows(2).any(|p|p[0].span.1>p[1].span.0)||tokens(text).iter().filter(|(_,_,w)|matches!(w.as_str(),"not"|"never")).count()!=rows.iter().filter(|r|!r.positive).count(){return Err(json!({"actualOriginalGuardAttachmentUnresolved":text}));}Ok(rows)}
 fn derive(cl:Clause,catalog:&[Owned])->Result<Contract,Value>{derive_mode(cl,catalog,true)}
 fn derive_mode(cl:Clause,catalog:&[Owned],sample_legacy:bool)->Result<Contract,Value>{let candidates=guards(&cl.conditions,catalog)?;if candidates.is_empty()||sample_legacy&&candidates.len()>8{return Err(json!({"originalConditionSourcePredicateUnresolved":cl.conditions}));}let mut all=BTreeMap::<String,Value>::new();for r in &candidates{for(k,v)in r.fields(catalog).iter(){if !exact_type(v,0)||all.get(k).is_some_and(|a|a!=v){return Err(json!({"actualSourcePredicateParameterContractConflict":k}));}all.insert(k.clone(),v.clone());}}
@@ -34,8 +45,46 @@ fn derive_mode(cl:Clause,catalog:&[Owned],sample_legacy:bool)->Result<Contract,V
  if let Some(start)=tokens(&cl.before).iter().find(|(_,_,w)|matches!(w.as_str(),"when"|"requires"|"provided"|"assuming")).map(|t|t.1){for r in guards(&cl.before[start..],catalog)?{let fields=r.fields(catalog);let mut valid=true;for(k,t)in &fields{if names.contains(k)||!exact_type(t,0)||inputs.get(k).is_some_and(|v|v!=t){valid=false;break;}}if !valid{return Err(json!({"sourcePreconditionInputRoleUnresolved":owned_row(&catalog[r.index])}));}for(k,t)in &fields{inputs.insert(k.clone(),t.clone());}if !pre.iter().any(|x|x.report(catalog)==r.report(catalog)){pre.push(r);}}}
  let mut contract=Contract{inputs,outputs:results,pre,post,clause:cl};source_domain_dependencies::assign(&mut contract,catalog)?;Ok(contract)}
 fn input_shape(c:&Contract)->Value{json!({"kind":"record","fields":c.inputs,"additional":false})}fn output_shape(c:&Contract)->Value{json!({"kind":"record","fields":c.outputs.iter().map(|r|(&r.name,&r.shape)).collect::<BTreeMap<_,_>>(),"additional":false})}
-fn finite(shape:&Value,cap:usize,depth:usize)->Option<Vec<Value>>{if depth>8{return None;}match shape["kind"].as_str()?{"null"=>Some(vec![Value::Null]),"boolean"=>Some(vec![json!(false),json!(true)]),"integer"=>{let lo=shape.get("minimum")?.as_i64()?;let hi=shape.get("maximum")?.as_i64()?;if hi<lo||hi.checked_sub(lo)?as usize>=cap{return None;}Some((lo..=hi).map(|v|json!(v)).collect())},"record"=>{let mut rows=vec![serde_json::Map::new()];for(k,t)in shape["fields"].as_object()?{let values=finite(t,cap,depth+1)?;if rows.len().saturating_mul(values.len())>cap{return None;}let mut next=vec![];for row in rows{for v in &values{let mut r=row.clone();r.insert(k.clone(),v.clone());next.push(r);}}rows=next;}Some(rows.into_iter().map(Value::Object).collect())},"array"=>{let n=shape.get("length")?.as_u64()?as usize;if n>5{return None;}let values=finite(&shape["items"],cap,depth+1)?;let mut rows=vec![vec![]];for _ in 0..n{if rows.len().saturating_mul(values.len())>cap{return None;}let mut next=vec![];for prior in rows{for v in &values{let mut row=prior.clone();row.push(v.clone());next.push(row);}}rows=next;}Some(rows.into_iter().map(Value::Array).collect())},_=>None}}
-pub(super) fn input_cases(shape:&Value)->(Vec<Value>,Vec<Value>,bool){let mut cases=vec![];let complete=if let Some(values)=finite(shape,48,0){cases=values;true}else{for i in 0..8{if let Some(v)=boundary_value(shape,i,0){cases.push(v);}}if let Some(base)=cases.first().cloned(){for(k,t)in shape["fields"].as_object().into_iter().flatten(){for seed in 1..5{if let Some(v)=boundary_value(t,seed,0){let mut x=base.clone();x[k]=v;cases.push(x);if cases.len()>=24{break;}}}if cases.len()>=24{break;}}}false};let mut seen=BTreeSet::new();cases.retain(|v|source_projection::matches_value_shape(shape,v).unwrap_or(false)&&seen.insert(v.to_string()));cases.sort_by_cached_key(|v|hash(&v.to_string()));let mut fit=vec![];let mut held=vec![];for(i,row)in cases.into_iter().enumerate(){if i%3==0||fit.len()>=10{held.push(row);}else{fit.push(row);}}(fit,held,complete)}
+/// Exact finite source-domain enumeration for qualification, bounded by
+/// the requested number of cases and actual retained value memory. A
+/// deterministic one-valued array is not infinite merely because it has
+/// more than five items. Optional absence and union alternatives are
+/// counted as actual values; open records are never certified exhaustive.
+fn finite(shape:&Value,cap:usize,memory:u64)->Option<Vec<Value>>{
+ enum Task<'a>{Visit(&'a Value),Record(Vec<(String,bool)>),Array(usize),Union(usize)}
+ let mut tasks=vec![Task::Visit(shape)];let mut stack=Vec::<Vec<Value>>::new();let mut remaining=memory;
+ let charge=|left:&mut u64,values:&[Value]|->Option<()>{let bytes=values.iter().map(|v|control_perception_core::resource::resident_bytes(v).ok()).collect::<Option<Vec<_>>>()?.into_iter().fold(0u64,u64::saturating_add).saturating_add(values.len()as u64*128);*left=left.checked_sub(bytes)?;Some(())};
+ while let Some(task)=tasks.pop(){let rows=match task{
+  Task::Visit(t)=>match t["kind"].as_str()?{
+   "null"=>vec![Value::Null],"boolean"=>vec![json!(false),json!(true)],
+   "integer"=>{let lo=t.get("minimum")?.as_i64()?;let hi=t.get("maximum")?.as_i64()?;let count=(hi as i128-lo as i128+1);if count<=0||count>cap as i128{return None;}(lo..=hi).map(|v|json!(v)).collect()},
+   "unsignedInteger"=>{let lo=t.get("minimum")?.as_u64()?;let hi=t.get("maximum")?.as_u64()?;if hi<lo{return None;}let count=hi as u128+1u128-lo as u128;if count>cap as u128{return None;}(lo..=hi).map(|v|json!(v)).collect()},
+   "record"=>{if t["additional"]!=false{return None;}let fields=t["fields"].as_object()?;let roles=fields.keys().map(|k|(k.clone(),source_projection::record_field_optional(t,k))).collect();tasks.push(Task::Record(roles));for v in fields.values().rev(){tasks.push(Task::Visit(v));}continue;},
+   "array"=>{let n=usize::try_from(t.get("length")?.as_u64()?).ok()?;if n as u64>remaining/64{return None;}tasks.push(Task::Array(n));tasks.push(Task::Visit(t.get("items")?));continue;},
+   "union"=>{let options=t["options"].as_array().filter(|r|!r.is_empty())?;tasks.push(Task::Union(options.len()));for v in options.iter().rev(){tasks.push(Task::Visit(v));}continue;},
+   _=>return None
+  },
+  Task::Record(fields)=>{
+   let domains=stack.split_off(stack.len().checked_sub(fields.len())?);let mut count=1usize;let mut per_case=1088u64;
+   for((name,optional),domain)in fields.iter().zip(&domains){let cardinality=domain.len().checked_add(usize::from(*optional))?;count=count.checked_mul(cardinality)?;if count>cap||cardinality==0{return None;}
+    let largest=domain.iter().map(|v|control_perception_core::resource::resident_bytes(v).ok()).collect::<Option<Vec<_>>>()?.into_iter().max().unwrap_or(0);
+    per_case=per_case.saturating_add(largest).saturating_add(name.len()as u64+256);
+   }
+   if per_case.saturating_mul(count as u64)>remaining{return None;}
+   let mut rows=Vec::with_capacity(count);
+   for mut ordinal in 0..count{let mut map=serde_json::Map::new();for((name,optional),domain)in fields.iter().zip(&domains).rev(){let radix=domain.len()+usize::from(*optional);let digit=ordinal%radix;ordinal/=radix;if *optional&&digit==0{continue;}let item=digit-usize::from(*optional);map.insert(name.clone(),domain[item].clone());}rows.push(Value::Object(map));}rows
+  },
+  Task::Array(n)=>{
+   let domain=stack.pop()?;if domain.is_empty()&&n!=0{return None;}let mut count=1usize;for _ in 0..n{count=count.checked_mul(domain.len())?;if count>cap{return None;}}
+   let largest=domain.iter().map(|v|control_perception_core::resource::resident_bytes(v).ok()).collect::<Option<Vec<_>>>()?.into_iter().max().unwrap_or(0);
+   let per_case=64u64.saturating_add((n as u64).saturating_mul(largest.saturating_add(128)));if per_case.saturating_mul(count as u64)>remaining{return None;}
+   let mut rows=Vec::with_capacity(count);for mut ordinal in 0..count{let mut items=Vec::with_capacity(n);for _ in 0..n{let digit=ordinal%domain.len();ordinal/=domain.len();items.push(domain[digit].clone());}items.reverse();rows.push(Value::Array(items));}rows
+  },
+  Task::Union(n)=>{let domains=stack.split_off(stack.len().checked_sub(n)?);let mut seen=BTreeSet::new();let mut rows=Vec::new();for v in domains.into_iter().flatten(){if seen.insert(v.to_string()){if rows.len()>=cap{return None;}rows.push(v);}}rows}
+ };if rows.len()>cap{return None;}charge(&mut remaining,&rows)?;stack.push(rows);}
+ if stack.len()!=1{return None;}let rows=stack.pop()?;if rows.iter().any(|v|source_projection::matches_value_shape(shape,v).ok()!=Some(true)){return None;}Some(rows)
+}
+pub(super) fn input_cases(shape:&Value)->(Vec<Value>,Vec<Value>,bool){let mut cases=vec![];let complete=if let Some(values)=finite(shape,48,4<<20){cases=values;true}else{for i in 0..8{if let Some(v)=boundary_value(shape,i,0){cases.push(v);}}if let Some(base)=cases.first().cloned(){for(k,t)in shape["fields"].as_object().into_iter().flatten(){for seed in 1..5{if let Some(v)=boundary_value(t,seed,0){let mut x=base.clone();x[k]=v;cases.push(x);if cases.len()>=24{break;}}}if cases.len()>=24{break;}}}false};let mut seen=BTreeSet::new();cases.retain(|v|source_projection::matches_value_shape(shape,v).unwrap_or(false)&&seen.insert(v.to_string()));cases.sort_by_cached_key(|v|hash(&v.to_string()));let mut fit=vec![];let mut held=vec![];for(i,row)in cases.into_iter().enumerate(){if i%3==0||fit.len()>=10{held.push(row);}else{fit.push(row);}}(fit,held,complete)}
 fn source_args(port:&source_port_inventory::Port,input:&Value,results:&BTreeMap<String,Value>)->Option<Value>{Some(Value::Object(args(port)?.keys().map(|k|Some((k.clone(),results.get(k).or_else(||input.get(k))?.clone()))).collect::<Option<serde_json::Map<String,Value>>>()?))}
 fn source_run(catalog:&[Owned],index:usize,input:&Value,results:&BTreeMap<String,Value>,b:&mut Budget,c:&AtomicBool)->Result<Option<Value>,String>{let p=&catalog[index].port;let Some(x)=source_args(p,input,results)else{return Ok(None);};match b.run(&p.program,&x,c){Ok(actual)=>{if !source_projection::matches_value_shape(output(p),&actual["output"])?{return Err("E_INTEGRITY: original contract source output differs from declared shape".into());}Ok(Some(actual["output"].clone()))},Err(e)if e.starts_with("E_TYPE")||e.starts_with("E_EXECUTION")=>Ok(None),Err(e)=>Err(e)}}
 fn guard_eval(rows:&[Guard],catalog:&[Owned],input:&Value,results:&BTreeMap<String,Value>,partial:bool,b:&mut Budget,c:&AtomicBool)->Result<Option<bool>,String>{for r in rows{if let Some(relation)=&r.relation{if relation.fields.keys().any(|k|results.get(k).or_else(||input.get(k)).is_none()){if partial{continue;}return Ok(None);}match relation.evaluate(catalog,input,results,b,c)?{Some(true)=>continue,Some(false)=>return Ok(Some(false)),None=>return Ok(None)}}let p=&catalog[r.index].port;if source_args(p,input,results).is_none(){if partial{continue;}return Ok(None);}let Some(actual)=source_run(catalog,r.index,input,results,b,c)?else{return Ok(None);};if actual.as_bool()!=Some(r.positive){return Ok(Some(false));}}Ok(Some(true))}

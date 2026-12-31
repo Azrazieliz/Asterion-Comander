@@ -74,6 +74,68 @@ impl Composer<'_>{
   if let Some(cache)=&self.reference_memo{let mut cache=cache.borrow_mut();cache.misses=cache.misses.saturating_add(1);let extent=crate::cognition::workspace::serialized_extent(&value)?.saturating_mul(8).saturating_add(128);if cache.extent.saturating_add(extent)<=self.memory/16{cache.extent=cache.extent.saturating_add(extent);cache.rows.insert(key,value.clone());}}
   Ok(value)
  }
+ /// A prior nominal description is a genuine discourse referent even
+ /// when it is not a named scalar world entity. Re-open the exact live
+ /// source fact and preserve its complete typed operand. A grammatical
+ /// number alone never selects a description across unrelated topics.
+ fn descriptive_reference(&mut self,node:&Value,slot:usize,resolution:&ResolvedReference)->Result<Option<(Value,Value)>,String>{
+  if slot>1||!registered_utterance(&self.s.source)||self.surface_replay{return Ok(None);}
+  if matches!(resolution,Some(Ok(_)))||matches!(resolution,Some(Err(v))if v["options"].as_array().is_some_and(|v|!v.is_empty())){return Ok(None);}
+  let form=node["surface"].as_str().unwrap_or("").to_lowercase();let declared_person=feature(tag(node),"Person");let declared_number=feature(tag(node),"Number");
+  let inventory=if let Some(pack)=self.pack{&pack.surface}else if self.model.language=="en"{control_language_structure::compositional_surface::original_surface_inventory()?}else{return Ok(None);};
+  let mut profiles=BTreeSet::<(String,String)>::new();
+  for(key,count)in inventory["pronounProfiles"][&form].as_object().into_iter().flatten(){let Some((person,number))=key.split_once(':')else{continue;};if count.as_u64().unwrap_or(0)>0&&declared_person.is_none_or(|x|x==person)&&declared_number.is_none_or(|x|x==number){profiles.insert((person.into(),number.into()));}}
+  if profiles.is_empty()||profiles.iter().any(|(person,_)|person!="3"){return Ok(None);}
+  let requested_numbers=profiles.iter().filter(|(_,n)|matches!(n.as_str(),"Sing"|"Plur")).map(|(_,n)|n.clone()).collect::<BTreeSet<_>>();
+  let role=if slot==0{"subject"}else{"object"};
+  if !matches!((role,rel(node).split(':').next()),("subject",Some("nsubj"))|("object",Some("obj"))){return Ok(None);}
+  let root_forms=if let Some(root)=node["head"].as_u64().filter(|v|self.index.contains_key(v)){self.forms(root)?}else{BTreeMap::new()};
+  let prefix_end=super::exact_source_slice_offset(self.s,self.text).and_then(|v|usize::try_from(v).ok()).filter(|v|*v>0).or_else(||self.repair_end.filter(|v|self.text==self.s.text&&*v>0));
+  let prefix=prefix_end.and_then(|z|self.s.text.get(..z)).unwrap_or("");
+  let mut topic_forms=BTreeMap::<String,Value>::new();
+  for word in prefix.split(|c:char|!c.is_alphabetic()).filter(|v|!v.is_empty()){
+   if self.remaining==0{return Ok(None);}self.remaining-=1;
+   let forms=source_lexical_forms::surface_forms(self.model,word,self.memory)?;
+   for(lemma,proof)in forms{topic_forms.entry(lemma).or_insert_with(||json!({"actualOriginalTopicWord":word,"actualOriginalFormEvidence":proof}));}
+  }
+  let mut inter=control_language_structure::interlingual_bank::Bank::new(self.memory/2);
+  let mut english=control_language_structure::lexical_knowledge::Bank::new(self.memory/2);
+  let mut candidates=BTreeMap::<(String,String), (Value,Value)>::new();
+  for record in self.s.discourse["groundedDiscourseHistory"].as_array().into_iter().flatten(){
+   let Some(source)=record["utteranceSource"].as_str().filter(|v|registered_utterance(v)&&*v!=self.s.source)else{continue;};
+   for item in record["atoms"].as_array().into_iter().flatten(){
+    if self.c.load(Ordering::Acquire){return Err("E_CANCELLED: scoped descriptive antecedent".into());}if self.remaining==0{return Ok(None);}self.remaining-=1;
+    let Ok(atom)=decode::<Atom>(&item["atom"],"live source descriptive antecedent")else{continue;};
+    if atom.predicate!=PREDICATE{continue;}let Some(frame)=atom.arguments.get(1)else{continue;};let Some(predicate)=atom.arguments.first()else{continue;};
+    let prior_language=predicate["language"].as_str().unwrap_or("");
+    for witness in item["witnesses"].as_array().into_iter().flatten(){
+     let Some(fact)=self.s.knowledge.bases.iter().find(|f|witness["id"]==f.id&&witness["atom"]==json!(f.atom)&&f.atom==atom&&witness["sources"]==json!(f.sources)&&f.sources.iter().any(|v|v==source)&&f.valid.contains(self.s.time)&&!f.epistemic.conditional())else{continue;};
+     for prior in frame["roles"].as_array().into_iter().flatten().filter(|r|r["role"]==role){
+      let operand=&prior["operand"];if !operand["mode"].as_str().is_some_and(|m|m.ends_with("description"))||!operand["term"].is_object(){continue;}
+      if operand["grammaticalNumber"].as_str().is_some_and(|n|!requested_numbers.is_empty()&&!requested_numbers.contains(n)){continue;}
+      let predicate_match=prior_language==self.model.language&&predicate["lemma"].as_str().is_some_and(|lemma|root_forms.contains_key(lemma));
+      let mut topics=Vec::<Value>::new();
+      for old in operand["head"]["alternatives"].as_array().into_iter().flatten().filter_map(Value::as_str){
+       for(lemma,witness)in &topic_forms{
+        if self.remaining==0{return Ok(None);}self.remaining-=1;
+        if prior_language==self.model.language&&lemma==old{topics.push(witness.clone());continue;}
+        if prior_language==self.model.language||!matches!(prior_language,"en"|"fr"|"de"|"ja"){continue;}
+        match super::cross_context_correction::nominal_equivalence_between_measured(&self.model.language,prior_language,lemma,old,&mut inter,&mut english,&mut self.remaining,self.c){
+         Ok(Some(alignment))=>topics.push(json!({"actualOriginalTopicForm":witness,"actualIndependentNominalAlignment":alignment})),
+         Ok(None)=>{},Err(e)if e.starts_with("E_RESOURCE")=>return Ok(None),Err(e)=>return Err(e)
+        }
+       }
+      }
+      if !predicate_match&&topics.is_empty(){continue;}
+      let receipt=json!({"actualIndependentlyRetainedScopedDescriptionReference":true,"actualOriginalPronoun":node,"actualOriginalPronounProfiles":profiles,"actualOriginalRequestedNumberAlternatives":requested_numbers,"actualOriginalDescriptionNumber":operand["grammaticalNumber"],"actualDescriptionNumberNotIndependentlyEstablished":operand["grammaticalNumber"].is_null(),"actualExactOriginalSourceFactId":fact.id,"actualExactOriginalSourceAtom":fact.atom,"actualOriginalLiveDescriptionOperand":operand,"actualSameOriginalPredicateProven":predicate_match,"actualOriginalExplicitTopicAlignments":topics,"actualOriginalTopicPrefix":prefix,"referenceSources":fact.sources,"actualNoWorldEntityIdentityInvented":true});
+      candidates.entry((fact.id.clone(),role.into())).or_insert((operand.clone(),receipt));
+     }
+    }
+   }
+  }
+  if candidates.len()!=1{return Ok(None);}
+  Ok(candidates.into_values().next())
+ }
  fn nominal(&mut self,i:u64,outer_cases:&BTreeSet<u64>,slot:usize)->Result<Option<Value>,String>{if nominal_coordination::applies(self,i,outer_cases){return nominal_coordination::compose(self,i,outer_cases,slot);}let Some(n)=self.node(i)else{return Ok(None);};if !matches!(pos(&n),"NOUN"|"PROPN"|"PRON"|"NUM"|"ADJ"|"ADV"){return Ok(None);}if !self.claim(i)?{return Ok(None);}let before=self.covered.clone();let forms=self.forms(i)?;let mut descriptors=vec![];let mut simple_ids=BTreeSet::from([i]);let mut interrogative=self.ask&&(tag(&n).contains("PronType=Int")||tag(&n).contains("Mood=Int"));let mut definiteness=None::<String>;let mut nontrivial=false;
   for child in self.kids(i){if outer_cases.contains(&child){continue;}let t=self.node(child).unwrap();let relation=rel(&t).split(':').next().unwrap_or("");if relation=="punct"{if !self.claim(child)?{return Ok(None);}continue;}if relation=="det"&&feature(tag(&t),"Definite").is_some()&&!tag(&t).contains("Polarity=Neg")&&!tag(&t).contains("PronType=Int")&&self.kids(child).is_empty(){if !self.claim(child)?{return Ok(None);}definiteness=feature(tag(&t),"Definite").map(str::to_owned);simple_ids.insert(child);continue;}
    if relation=="det"&&tag(&t).contains("PronType=Int")&&self.ask&&self.kids(child).is_empty(){if !self.claim(child)?{return Ok(None);}interrogative=true;simple_ids.insert(child);continue;}
@@ -102,7 +164,7 @@ impl Composer<'_>{
    if !matches!(person.as_str(),"1"|"2")||number!="Sing"{return Ok(None);}
    value=json!(if person=="1"{"you"}else{"i"});reference=json!({"actualGeneratedSpeakerPerspective":true,"actualGeneratedOriginalGrammaticalRole":n,"actualGeneratedOriginalPerson":person,"actualGeneratedOriginalNumber":number,"actualReversibleSpeakerAddresseeMapping":true});mode="source-resolved-entity";
   }
-  else if pos(&n)=="PRON"{let surface=n["surface"].as_str().unwrap_or("");let resolved=self.resolved_reference(&n,surface,slot,true)?;if let Some(Ok((entity,witness)))=resolved{value=entity;reference=witness;mode="source-resolved-entity";}else if self.model.language=="en"&&matches!(feature(tag(&n),"Person"),Some("1"|"2")){let Ok(entity)=open_frame_term(self.s,surface,slot,self.ask)else{return Ok(None);};value=entity;reference=json!({"actualOriginalParticipantPerspective":true,"actualSourcePronounPerson":feature(tag(&n),"Person"),"actualOriginalSourcePronoun":n});mode="source-resolved-entity";}else{return Ok(None);}}
+  else if pos(&n)=="PRON"{let surface=n["surface"].as_str().unwrap_or("");let resolved=self.resolved_reference(&n,surface,slot,true)?;if let Some((operand,witness))=self.descriptive_reference(&n,slot,&resolved)?{let envelope=json!({"actualCanonicalOperand":operand,"actualOriginalRoleHead":n,"actualOriginalRoleSourceSpan":source_span,"actualOriginalRoleTokenIds":ids,"actualReferenceWitness":witness,"actualSourceRoleDescriptionNotUnqualifiedIdentity":true});self.witnesses.push(envelope.clone());return Ok(Some(envelope));}if let Some(Ok((entity,witness)))=resolved{value=entity;reference=witness;mode="source-resolved-entity";}else if self.model.language=="en"&&matches!(feature(tag(&n),"Person"),Some("1"|"2")){let Ok(entity)=open_frame_term(self.s,surface,slot,self.ask)else{return Ok(None);};value=entity;reference=json!({"actualOriginalParticipantPerspective":true,"actualSourcePronounPerson":feature(tag(&n),"Person"),"actualOriginalSourcePronoun":n});mode="source-resolved-entity";}else{return Ok(None);}}
   else if pos(&n)=="PROPN"{let mut name=simple_ids.iter().filter_map(|id|self.node(*id)).filter(|n|pos(n)!="DET").collect::<Vec<_>>();name.sort_by_key(|r|span(r).map(|v|v.0));let name=name.iter().filter_map(|n|n["surface"].as_str()).collect::<Vec<_>>().join(" ");if name.is_empty(){return Ok(None);}value=json!(normalized(&name));mode="named-entity";}
   else if pos(&n)=="NUM"{let raw=n["surface"].as_str().unwrap_or("");value=serde_json::from_str::<Value>(raw).ok().filter(Value::is_number).unwrap_or_else(||json!(normalized(raw)));mode="source-literal";}
   else if !self.surface_replay&&pos(&n)=="NOUN"{
@@ -189,7 +251,7 @@ fn candidate_graph_mode(s:&Interaction,model:&control_language_structure::Struct
   if !ask&&!repair.is_null(){meaning["actualIndependentSourceCorrectionReplacement"]=json!(true);}
   // The actual source role receipts remain available to common meaning
   // graph and discourse without converting descriptions to individuals.
-  let roles=composer.witnesses.iter().filter_map(|row|row["actualCompleteSourceRoleWitnesses"].as_array()).flatten().map(|r|json!({"role":r["role"],"entity":r["operand"]["term"],"originalText":r["operand"]["display"],"sourceSpan":r["sourceWitness"]["actualOriginalRoleSourceSpan"],"originalSourceSpan":r["sourceWitness"]["actualOriginalRoleSourceSpan"],"sourceHeadTag":r["sourceWitness"]["actualOriginalRoleHead"]["tag"],"sourceHeadSurface":r["sourceWitness"]["actualOriginalRoleHead"]["surface"],"actualSourceScopedOperand":r["sourceWitness"]})).collect::<Vec<_>>();meaning["sourceRoleParticipants"]=json!(roles);let mut roots=BTreeSet::new();for witness in &composer.witnesses{reference_roots(&witness["actualReferenceWitness"],&mut roots);}if !roots.is_empty(){meaning["clarifiedBy"]=json!({"kind":"source-scoped-predication-reference","source":s.source,"referenceSources":roots});}if g["actualQualifiedRoleSearchEvidence"].is_object(){meaning["actualNativeRoleConditionedGrammarProposal"]=g["actualQualifiedRoleSearchEvidence"].clone();}if g["actualMarkedSubordinateScopeProjectionEvidence"].is_object(){meaning["actualOriginalMarkedSubordinateScopeRecovery"]=g["actualMarkedSubordinateScopeProjectionEvidence"].clone();}candidates.push(json!({"meaning":meaning,"actualOriginalScopeStructureRank":rank,"actualCompleteSourceCoverage":true,"actualOwnerScopedPredicationCandidate":true}));}
+  let roles=composer.witnesses.iter().filter_map(|row|row["actualCompleteSourceRoleWitnesses"].as_array()).flatten().map(|r|json!({"role":r["role"],"entity":r["operand"]["term"],"originalText":r["sourceWitness"]["actualOriginalRoleSourceSpan"].as_array().and_then(|p|p.first()?.as_u64().zip(p.get(1)?.as_u64())).and_then(|(a,b)|s.text.get(a as usize..b as usize)).unwrap_or_else(||r["operand"]["display"].as_str().unwrap_or("")),"sourceSpan":r["sourceWitness"]["actualOriginalRoleSourceSpan"],"originalSourceSpan":r["sourceWitness"]["actualOriginalRoleSourceSpan"],"sourceHeadTag":r["sourceWitness"]["actualOriginalRoleHead"]["tag"],"sourceHeadSurface":r["sourceWitness"]["actualOriginalRoleHead"]["surface"],"actualSourceScopedOperand":r["sourceWitness"]})).collect::<Vec<_>>();meaning["sourceRoleParticipants"]=json!(roles);let mut roots=BTreeSet::new();for witness in &composer.witnesses{reference_roots(&witness["actualReferenceWitness"],&mut roots);}if !roots.is_empty(){meaning["clarifiedBy"]=json!({"kind":"source-scoped-predication-reference","source":s.source,"referenceSources":roots});}if g["actualQualifiedRoleSearchEvidence"].is_object(){meaning["actualNativeRoleConditionedGrammarProposal"]=g["actualQualifiedRoleSearchEvidence"].clone();}if g["actualMarkedSubordinateScopeProjectionEvidence"].is_object(){meaning["actualOriginalMarkedSubordinateScopeRecovery"]=g["actualMarkedSubordinateScopeProjectionEvidence"].clone();}candidates.push(json!({"meaning":meaning,"actualOriginalScopeStructureRank":rank,"actualCompleteSourceCoverage":true,"actualOwnerScopedPredicationCandidate":true}));}
  Ok(candidates)
 }
 fn candidate_graph(s:&Interaction,model:&control_language_structure::StructureModel,pack:Option<&control_language_structure::multilingual_pack::Pack>,g:&Value,rank:usize,grant:&Value,lex:&mut Lexical,repair:&Value,allow_simple:bool,c:&AtomicBool)->Result<Vec<Value>,String>{
@@ -529,6 +591,43 @@ pub(super) fn retained_topic_identity(source:&Value,requested:&Value,memory:u64,
  if source["language"]==requested["language"]{let shared=source["alternatives"].as_array().into_iter().flatten().filter(|v|requested["alternatives"].as_array().is_some_and(|r|r.contains(v))).cloned().collect::<Vec<_>>();return Ok((!shared.is_empty()).then(||(json!({"actualMatchedOriginalTopicLexemes":shared,"actualNoWorldEntityIdentityInferred":true}),false)));}
  let mut banks=concept_projection::Banks::new(memory);if let Some(proof)=banks.exact_tree_lexical(source,requested,"NOUN",c)?{return Ok(Some((proof,false)));}
  Ok(banks.conditional_nominal_identity(source,requested,c)?.map(|p|(p,true)))
+}
+/// Compare complete source-bound role descriptions using the same native
+/// operand and qualifier join as ordinary scoped queries and corrections.
+/// This is source-topic correspondence, not an asserted physical identity.
+pub(super) fn retained_property_topic_operand(source:&Value,requested:&Value,memory:u64,work:&mut u64,c:&AtomicBool)->Result<Option<Value>,String>{
+ let mut banks=concept_projection::Banks::new(memory);let mut join=operand_semantics::Join::start(source,requested,&Bindings::new(),operand_semantics::Mode::Query);
+ let descriptive=|o:&Value|o["mode"].as_str().is_some_and(|v|v.ends_with("description"));let mut exact=vec![];
+ loop{if *work==0{return Ok(None);}*work-=1;if c.load(Ordering::Acquire){return Err("E_CANCELLED: original complete topic correspondence".into());}
+  match join.step(&mut banks,c){
+   Ok(operand_semantics::Progress::Pending)=>{},
+   Ok(operand_semantics::Progress::Absent)=>break,
+   Ok(operand_semantics::Progress::Proved{bindings,identity_unresolved,scope_unresolved,proofs})=>{
+    if bindings.is_empty()&&!scope_unresolved&&(!identity_unresolved||descriptive(source)&&descriptive(requested)){exact.push(json!({"actualOriginalCompleteTopicOperandProof":proofs,"actualPhysicalReferentIdentityEstablished":!identity_unresolved}));}
+   },Err(e)if e.starts_with("E_RESOURCE")=>return Ok(None),Err(e)=>return Err(e)
+  }
+  if crate::cognition::engineering::serialized_resident_bytes(&join)?.saturating_mul(2)>memory/2{return Ok(None);}
+ }
+ if !exact.is_empty(){return Ok(Some(json!({"actualCompleteOriginalSourceTopicRoleCorrespondences":exact,"actualOriginalQualifierScopePreserved":true,"actualNoWorldEntityIdentityInferred":true})));}
+
+ // A compound nominal may be an independently lexicalized concept in one
+ // language and a single word in another. Only exact full phrase lexical
+ // identity is admitted; arbitrary adjectives or omitted modifiers cannot
+ // be silently discarded to create a match.
+ let phrase=|o:&Value|->Option<Value>{
+  if !descriptive(o){return None;}let language=o["head"]["language"].as_str()?;let constraints=o["constraints"].as_array()?;
+  if constraints.iter().any(|r|!matches!(r["relation"].as_str(),Some("det"|"compound"|"flat"|"amod"))||r["children"].as_array().is_none_or(|v|!v.is_empty())){return None;}
+  let display=o["display"].as_str()?.trim();let mut parts=display.split_whitespace().map(str::to_lowercase).collect::<Vec<_>>();
+  if constraints.iter().any(|r|r["relation"]=="det"&&r["partOfSpeech"]=="DET"){
+   let article=parts.first()?.as_str();let article_known=match language{"en"=>matches!(article,"the"|"a"|"an"),"fr"=>matches!(article,"le"|"la"|"les"|"un"|"une"|"des"),"de"=>matches!(article,"der"|"die"|"das"|"den"|"dem"|"des"|"ein"|"eine"),_=>false};
+   if !article_known{return None;}parts.remove(0);
+  }
+  let raw=parts.join(" ");if raw.is_empty()||parts.len()==1&&constraints.iter().any(|r|r["relation"]!="det"){return None;}
+  Some(json!({"language":language,"alternatives":[raw]}))
+ };
+ let(Some(a),Some(b))=(phrase(source),phrase(requested))else{return Ok(None);};
+ if let Some((proof,false))=retained_topic_identity(&a,&b,memory,c)?{return Ok(Some(json!({"actualExactOriginalLexicalizedTopicPhraseCorrespondence":proof,"actualCompleteSourceAndRequestedNominalPhrases":[a,b],"actualOriginalAllNonArticleQualifierWordsRetained":true,"actualNoWorldEntityIdentityInferred":true})));}
+ Ok(None)
 }
 pub(super) fn answer(s:&mut Interaction,grant:&Value,c:&AtomicBool)->Result<bool,String>{evaluation::advance(s,grant,c)}
 pub(super) fn revision_active(s:&Interaction)->bool{revision::active(s)}

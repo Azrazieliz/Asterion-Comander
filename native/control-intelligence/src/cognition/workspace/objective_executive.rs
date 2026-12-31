@@ -689,6 +689,16 @@ fn common_event_certificate_valid(s:&Interaction)->bool{
 fn common_event_certificate_current(s:&Interaction)->bool{
  common_event_certificate_valid(s)&&s.answers["actualCommonOriginalProofContributions"]["native-event-relation"]["body"]["actualOriginalProofScopeComplete"]==true
 }
+fn endpoint_scope_inputs(s:&Interaction)->Option<String>{
+ let a=&s.answers;local_proof_pin(s,&(&s.meaning["actualOriginalQueryRole"],&a["actualAttributedReportedEndpoint"],&a["actualCompetingRelatedSourceStatements"]))
+}
+fn common_endpoint_certificate_current(s:&Interaction)->bool{
+ let record=&s.answers["actualCommonOriginalProofContributions"]["native-attributed-endpoint"];let b=&record["body"];let proof=&b["actualIndependentlyReplayedSourceProof"];
+ common_original_result_valid(s,record,"native-attributed-endpoint",endpoint_scope_inputs(s))&&
+ proof["schema"]=="asterion.control.validated-native-attributed-endpoint/1"&&proof["actualOriginalSource"]==s.source&&proof["actualOriginalSourceTextSha256"]==sha(&s.text)&&proof["actualOriginalSourceOffset"]==s.source_text_origin_offset&&proof["actualKnowledgeRevision"]==s.knowledge.revision&&
+ proof["actualOriginalQueryRole"]==s.meaning["actualOriginalQueryRole"]&&proof["actualCurrentAttributedEndpointProof"]==s.answers["actualAttributedReportedEndpoint"]&&proof["actualCurrentCompetingSourceStatements"].as_array().is_some_and(Vec::is_empty)&&s.answers["actualCompetingRelatedSourceStatements"]==proof["actualCurrentCompetingSourceStatements"]&&
+ proof["actualLiveSourceInventoryReplayed"]==true&&proof["actualOriginalLexicalAndDirectionalRoleReplayed"]==true&&proof["actualCompleteOriginalAttributedEndpointRequest"]==true&&b["actualOriginalProofScopeComplete"]==true&&proof["actualExactDeliveryText"]==b["actualOriginalProofSurface"]&&proof["actualExactDeliverySha256"]==b["actualOriginalProofSurfaceSha256"]&&proof["actualExternalWorldValueIndependentlyEstablished"]==false&&proof["worldFactsAsserted"]==false&&proof["externalEffectsAuthorized"]==false
+}
 fn conditional_scope_inputs(s:&Interaction)->Option<String>{
  let a=&s.answers;local_proof_pin(s,&(&a["actualScopeReadings"],&a["actualNativeConditionalBindingDelivery"],&s.meaning["actualOriginalScopes"],s.evidence.roots().collect::<Vec<_>>()))
 }
@@ -836,6 +846,9 @@ pub(super) fn prepare_terminal_native_proof(s:&mut Interaction,grant:&Value,c:&A
  }else if s.meaning["act"]=="source-composed-scope-query"&&s.meaning["actualConditionalBindingProjection"]==true{
     if common_conditional_certificate_valid(s){return Ok(());}
     ("native-conditional-binding",conditional_scope_inputs(s),"actualAllOriginalAnswerScopesProvedAndDelivered","actualExactDeliveryText")
+ }else if s.meaning["act"]=="source-proposition-discourse-query"&&s.meaning["actualOriginalContextOperation"]=="reported-directed-endpoint"{
+    if common_endpoint_certificate_current(s){return Ok(());}
+    ("native-attributed-endpoint",endpoint_scope_inputs(s),"actualCompleteOriginalAttributedEndpointRequest","actualExactDeliveryText")
  }else if s.meaning["act"]=="source-context-review"&&s.answers["actualContextualPragmaticDemandReview"].is_object(){
     if common_pragmatic_certificate_valid(s){return Ok(());}
     ("native-pragmatic-demand",pragmatic_scope_inputs(s),"actualAllOriginalDemandsFulfilled","actualExactDeliveryText")
@@ -844,7 +857,7 @@ pub(super) fn prepare_terminal_native_proof(s:&mut Interaction,grant:&Value,c:&A
  let prior=&s.answers["actualCommonOriginalProofValidationAttempts"][kind];
  if prior["actualCurrentSourceInputsDigest"]==input&&prior["actualWorkGrant"].as_u64().unwrap_or(0)>=grant["work"].as_u64().unwrap_or(0)&&
     prior["actualMemoryGrant"].as_u64().unwrap_or(0)>=grant["memoryBytes"].as_u64().unwrap_or(0){return Ok(());}
- let validation=if kind=="native-event-relation"{dialogue::validated_source_event_result(s,grant,c)}else if kind=="native-pragmatic-demand"{
+ let validation=if kind=="native-event-relation"{dialogue::validated_source_event_result(s,grant,c)}else if kind=="native-attributed-endpoint"{dialogue::validated_reported_endpoint(s,grant,c)}else if kind=="native-pragmatic-demand"{
    let text=s.responses.iter().filter_map(|r|r["text"].as_str()).collect::<Vec<_>>().join("\n");
    dialogue::validate_current_pragmatic_review(s,&text,grant,c)
  }else{dialogue::validated_conditional_binding_result(s,grant,c)};
@@ -877,6 +890,7 @@ pub(super) fn local_proof_complete(s:&Interaction)->bool{
     if s.meaning["act"]=="source-foreground-attached-visual-continuation"{return super::source_elysium_av_context::validated_attached_visual_continuation(s,true);}
     if s.meaning["act"]=="source-context-review"&&a["actualContextualPragmaticDemandReview"].is_object(){return common_pragmatic_proof_current(s);}
     if s.meaning["act"]=="source-planned-activity-dependency-query"{return super::source_activity_lifecycle_context::validated(s,true);}
+    if s.meaning["act"]=="source-proposition-discourse-query"&&s.meaning["actualOriginalContextOperation"]=="reported-directed-endpoint"{return common_endpoint_certificate_current(s);}
     if s.meaning["act"]=="source-event-relation-query"{return common_event_certificate_current(s);}
     if s.meaning["act"]=="source-composed-scope-query"&&s.meaning["actualConditionalBindingProjection"]==true{return common_conditional_certificate_current(s);}
     if status=="compound-answered"{return a["allAnswered"]==true&&a["containsSourceInferredReadings"]!=true&&compound::verified_complete(s);}
@@ -1011,10 +1025,24 @@ pub(super) fn actual_research_source_evidence(a:&Value)->bool{
     b["exactOriginalPassages"].as_array().into_iter().flatten().any(|r|r["source"]["sourceId"].is_string()&&r["source"]["sourceSha256"].is_string()&&r["sourceSpan"].as_array().is_some_and(|v|v.len()==2)&&r["originalSpan"].as_str().is_some_and(|text|r["originalSpanSha256"]==sha(text)))||
     b["actualTypedFieldWitnesses"].as_array().into_iter().flatten().any(|r|r["source"]["sourceId"].is_string()&&r["source"]["sourceSha256"].is_string()&&r["fieldPath"].is_string()&&r["valueDigest"]==sha(&r["actualObservedValue"].to_string()))
 }
+/// A partial generated project is a concrete artifact, not proof of
+/// objective fulfillment. Reopen its exact source identity and file bytes
+/// before allowing another interpretation to displace it in ordinary delivery.
+fn exact_isolated_project_artifact(a:&Value,source:&str,text:&str)->bool{
+ let v=&a["candidate"];
+ if v["schema"]!="asterion.control.isolated-original-project-source-preview/1"||v["actualNativeProjectPreviewOnly"]!=true||v["sourceRoot"]!=source||v["originalObjective"]!=text||v["originalObjectiveSha256"]!=sha(text)||v["publicationAuthorized"]!=false||v["externalEffectsAuthorized"]!=false||v["productionActivationAuthorized"]!=false||!v["complete"].is_boolean(){return false;}
+ let Some(files)=v["generatedFiles"].as_array().filter(|v|!v.is_empty())else{return false;};
+ if v["actualNativeOriginalRouteCandidate"]["generatedFiles"]!=v["generatedFiles"]{return false;}
+ let mut identity=BTreeMap::<String,String>::new();
+ for f in files{let(Some(path),Some(file),Some(pin))=(f["path"].as_str(),f["source"].as_str(),f["sha256"].as_str())else{return false;};if path.is_empty()||path.starts_with('/')||path.contains('\\')||path.split('/').any(|p|p.is_empty()||p=="."||p=="..")||sha(file)!=pin||identity.insert(path.into(),pin.into()).is_some(){return false;}}
+ digest("control.conversation.isolated-project-source-preview",&json!(identity)).is_ok_and(|hash|v["actualSourceArtifactDigest"]==hash)
+}
 fn substantive_evidence(a:&Value)->bool{
     let nonempty=|v:&Value|v.as_array().is_some_and(|r|!r.is_empty())||v.as_object().is_some_and(|r|!r.is_empty())||v.as_str().is_some_and(|r|!r.trim().is_empty());
     let mut pending=vec![a];
     while let Some(a)=pending.pop(){
+        let attributed=&a["actualCommonOriginalProofContributions"]["native-attributed-endpoint"]["body"]["actualIndependentlyReplayedSourceProof"];
+        if attributed["actualLiveSourceInventoryReplayed"]==true&&attributed["actualOriginalLexicalAndDirectionalRoleReplayed"]==true&&nonempty(&attributed["actualCurrentAttributedEndpointProof"]["actualOriginalSourceRoots"])&&nonempty(&attributed["actualExactDeliveryText"]){return true;}
         if actual_research_source_evidence(a)||nonempty(&a["actualOriginalPassages"])||nonempty(&a["conditionalSolutions"])||nonempty(&a["solutions"])||
             a["actualOriginalSourceObligationOutcomeLedger"]["actualOriginalSourceObligationOutcomes"].as_array().into_iter().flatten().any(|r|r["originalEvidenceDigests"].as_array().is_some_and(|p|!p.is_empty()))||
             nonempty(&a["execution"]["stageReceipts"])&&nonempty(&a["execution"]["results"])||
@@ -1099,6 +1127,7 @@ fn admits_reconsideration(s:&Interaction,e:&Executive)->bool{
     // not replay already accepted statements/corrections. Its independent
     // read scopes are handled by the native mixed continuation itself.
     if mixed_assertion_operated(s){return false;}
+    if exact_isolated_project_artifact(&s.answers,&s.source,&s.text){return false;}
     if e.ordinary_reconsideration_attempted||!s.objective_analysis_authorized||!s.objective_analysis.is_null()||!matches!(s.phase.as_str(),"done"|"blocked"){return false;}
     let gap=gap_report(s,e);let hypotheses=gap["hypotheses"].as_array().map(Vec::as_slice).unwrap_or(&[]);
     if hypotheses.iter().any(|h|matches!(h["dimension"].as_str(),Some("authority"|"physical-computation"))){return false;}
@@ -1113,7 +1142,7 @@ pub(super) struct OriginalDelivery {source:String,objective:String,meaning:Strin
 pub(super) fn capture_original_delivery(s:&Interaction)->Option<OriginalDelivery>{
  if s.phase!="done"{return None;}
  let original=s.responses.iter().filter_map(|row|row["text"].as_str()).collect::<Vec<_>>().join("\n");
- if !(local_proof_complete(s)||combined_scope_proof_valid(s,&original)||substantive_evidence(&s.answers)||dialogue::verified_current_source_report_evidence(s,&original)||super::formal_discourse::verified_analysis(s)||common_event_certificate_valid(s)||common_conditional_certificate_valid(s)||integration_dialogue::validated_integration_proposal(s)||s.answers["candidate"]["actualOriginalAuthoringPlan"]["body"]["schema"]=="asterion.control.original-source-document-composition/1"){return None;}
+ if !(local_proof_complete(s)||combined_scope_proof_valid(s,&original)||exact_isolated_project_artifact(&s.answers,&s.source,&s.text)||substantive_evidence(&s.answers)||dialogue::verified_current_source_report_evidence(s,&original)||super::formal_discourse::verified_analysis(s)||common_event_certificate_valid(s)||common_conditional_certificate_valid(s)||integration_dialogue::validated_integration_proposal(s)||s.answers["candidate"]["actualOriginalAuthoringPlan"]["body"]["schema"]=="asterion.control.original-source-document-composition/1"){return None;}
  let surfaces=s.responses.iter().enumerate().filter_map(|(i,row)|{
    let text=row["text"].as_str().filter(|v|!v.trim().is_empty())?;
    Some((i,text.to_owned(),digest("control.source-turn-response",row).ok()?))
@@ -1591,12 +1620,14 @@ pub(super) fn advance(s:&mut Interaction,grant:&Value,c:&AtomicBool)->Result<(),
     if s.executive.as_ref().is_some_and(|e|e.ordinary_reconsideration_attempted&&e.original_contribution.is_some()){
         let prior=s.executive.as_mut().unwrap().original_contribution.take().unwrap();
         let ledger_improvement={let e=s.executive.as_mut().unwrap();let before=e.obligations.iter().filter(|o|o.required&&o.state=="fulfilled").count();apply_ledger(e,&s.answers,0)?;apply_compound(e,&s.answers)?;let after=e.obligations.iter().filter(|o|o.required&&o.state=="fulfilled").count();after>before};
-        let prior_supported=prior["actualLocalProofComplete"]==true||substantive_evidence(&prior["answers"]);
+        let prior_artifact=exact_isolated_project_artifact(&prior["answers"],&s.source,&s.text);
+        let alternate_artifact=exact_isolated_project_artifact(&s.answers,&s.source,&s.text);
+        let prior_supported=prior["actualLocalProofComplete"]==true||substantive_evidence(&prior["answers"])||prior_artifact;
         let alternate_supported=local_complete||ledger_improvement||substantive_evidence(&s.answers);
         // Keep the better source-bound result when a re-read yields only
         // unsupported prose. Opposing candidate evidence remains available
         // but is not concatenated into a seemingly settled answer.
-        if prior_supported&&!alternate_supported&&s.phase!="awaiting-action"{
+        if (prior_supported&&!alternate_supported||prior_artifact&&!alternate_artifact)&&s.phase!="awaiting-action"{
             let alternative=contribution(s,None,false);restore(s,prior);
             if s.answers.is_object(){s.answers["actualUnsuccessfulObjectiveReconsideration"]=alternative;}
         }else if s.answers.is_object(){s.answers["actualPriorObjectiveContribution"]=prior;}
@@ -1948,7 +1979,7 @@ fn exact_conditional_source_surfaces(a:&Value,text:&str,source:&str,live:&BTreeS
       b["actualExactSourceConstraintSurfaceSha256"]!=sha(surface)||b["actualIndependentReplayedGraphOrQuantityConsequence"]!=true||
       b["actualWholeClauseOrObjectiveFulfillmentEstablished"]!=false||b["externalEffectsAuthorized"]!=false||
       row["actualOriginalObjectiveSpan"]!=b["actualOriginalScope"]||row["actualOriginalObjectiveClause"]!=raw||
-      !row["actualOriginalSourceWitnesses"].as_array().is_some_and(|v|v.len()==1&&b["actualVerifiedLocalSourceWitnessDigest"]==sha(&v[0].to_string()))||
+      !row["actualOriginalSourceWitnesses"].as_array().is_some_and(|v|v.len()==1&&b["actualVerifiedLocalSourceWitnessDigest"]==sha(&v[0].to_string())||b["actualIndependentPixelNetworkReplay"]==true&&b["actualCanonicalSourceProofDigest"]==scene["actualCanonicalMeaningGraphProof"]["actualCanonicalMeaningGraphDigest"]&&b["actualVerifiedLocalSourceWitnessSetDigest"]==sha(&row["actualOriginalSourceWitnesses"].to_string()))||
       !b["actualVerifiedSourceRoots"].as_array().is_some_and(|v|!v.is_empty()&&v.iter().all(|r|r.as_str().is_some_and(|r|live.contains(r)))){continue;}
    if !out.iter().any(|(t,_)|t==surface){out.push((surface.to_owned(),record.clone()));}
  }

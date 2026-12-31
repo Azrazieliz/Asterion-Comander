@@ -9,20 +9,14 @@ fn hash(s:&str)->String{asterion_store::persistence::hash(s.as_bytes())}
 fn esc(s:&str)->String{s.replace('~',"~0").replace('/',"~1")}
 fn file(path:&str,source:String)->Value{json!({"path":path,"sha256":hash(&source),"source":source})}
 fn projected(s:&Value,p:&str,name:&str,out:&mut Vec<(String,String,Value)>){if !p.is_empty(){out.push((name.into(),p.into(),s.clone()));}if let Some(fs)=s["fields"].as_object(){for(n,t)in fs{if !source_projection::record_field_optional(s,n){projected(t,&format!("{p}/{}",esc(n)),n,out);}}}}
-fn compatible(a:&Value,b:&Value)->bool{fn check(a:&Value,b:&Value,d:usize)->bool{
- if d>32||a["kind"]=="any"||b["kind"]=="any"{return false;}
- if a["kind"]=="union"{return a["options"].as_array().is_some_and(|x|!x.is_empty()&&x.iter().all(|v|check(v,b,d+1)));}
- if b["kind"]=="union"{return b["options"].as_array().is_some_and(|x|x.iter().any(|v|check(a,v,d+1)));}
- if a["kind"]!=b["kind"]{return false;}
- match a["kind"].as_str(){
-  Some("integer")=>a["minimum"].as_i64().unwrap_or(i64::MIN)>=b["minimum"].as_i64().unwrap_or(i64::MIN)&&a["maximum"].as_i64().unwrap_or(i64::MAX)<=b["maximum"].as_i64().unwrap_or(i64::MAX),
-  Some("unsignedInteger")=>a["minimum"].as_u64().unwrap_or(0)>=b["minimum"].as_u64().unwrap_or(0)&&a["maximum"].as_u64().unwrap_or(u64::MAX)<=b["maximum"].as_u64().unwrap_or(u64::MAX),
-  Some("array")=>b.get("length").is_none_or(|v|a.get("length")==Some(v))&&check(&a["items"],&b["items"],d+1),
-  Some("record")=>{let(Some(af),Some(bf))=(a["fields"].as_object(),b["fields"].as_object())else{return false;};if b["additional"]==false&&(a["additional"]!=false||af.keys().any(|k|!bf.contains_key(k))){return false;}bf.iter().all(|(k,t)|match af.get(k){Some(v)=>(source_projection::record_field_optional(b,k)||!source_projection::record_field_optional(a,k))&&check(v,t,d+1),None=>source_projection::record_field_optional(b,k)&&a["additional"]==false})},
-  Some("number"|"boolean"|"string"|"null")=>a==b,
-  _=>false
- }
-}check(a,b,0)}
+/// Reuse exact shared producer-to-consumer value implication for retained
+/// executed procedures. Opaque wildcards may not become source roles,
+/// including inside otherwise structural types.
+fn compatible(a:&Value,b:&Value)->bool{
+ let concrete=|shape:&Value|{let mut pending=vec![shape];while let Some(v)=pending.pop(){match v["kind"].as_str(){None|Some("any")=>return false,Some("union")=>{let Some(rows)=v["options"].as_array()else{return false;};pending.extend(rows);},Some("record")=>{let Some(fields)=v["fields"].as_object()else{return false;};pending.extend(fields.values());},Some("array")=>pending.push(&v["items"]),_=>{}}}true};
+ concrete(a)&&concrete(b)&&control_source_compiler::value_projection::implies(a,b).unwrap_or(false)
+}
+
 fn safe_path(s:&str)->bool{!s.is_empty()&&!s.starts_with('/')&&!s.contains('\\')&&s.split('/').all(|p|!p.is_empty()&&p!="."&&p!=".."&&p.bytes().all(|b|b.is_ascii_alphanumeric()||matches!(b,b'_'|b'.'|b'-')))}
 fn unresolved(root:&str,objective:&str,reason:Value)->Value{json!({"schema":"asterion.control.executed-procedure-composition/1","sourceRoot":root,"originalObjective":objective,"state":"native-executed-procedure-composition-unresolved","unresolvedOriginalComposition":reason,"actualIndependentDestinationBehaviorEstablished":false,"actualWholeOriginalObjectiveFulfillmentEstablished":false,"productionActivationAuthorized":false,"publicationAuthorized":false,"externalEffectsAuthorized":false})}
 fn role_match(prior:&Value,objective:&str,graph:&Value)->Value{

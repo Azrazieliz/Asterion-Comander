@@ -155,7 +155,7 @@ fn network_frames(scene:&Value)->BTreeMap<String,NetworkFrame>{
   }
  }out
 }
-fn bind_network_reference(frames:&BTreeMap<String,NetworkFrame>,name:&str,work:&mut u64,c:&AtomicBool)->Result<Option<NetworkReference>,String>{
+fn bind_network_reference(frames:&BTreeMap<String,NetworkFrame>,name:&str,work:&mut u64,memory:u64,c:&AtomicBool)->Result<Option<NetworkReference>,String>{
  let chars=name.chars().filter(|x|x.is_alphanumeric()).count();
  if chars==0{return Ok(None);}
  let mut found=Vec::new();
@@ -165,11 +165,12 @@ fn bind_network_reference(frames:&BTreeMap<String,NetworkFrame>,name:&str,work:&
   // crop. A multi-line name is not collapsed into its first word.
   if f.readings.len()!=1{continue;}
   let g=&f.readings[0];let lattices=control_perception_core::source_lattice_alignment::from_text_evidence(g);
-  let cost=lattices.iter().map(|l|(l.glyphs.len() as u64).saturating_mul(chars as u64)).fold(0u64,u64::saturating_add);
-  if cost>*work{return Ok(None);}*work-=cost;
   let mut matches=Vec::new();
   for l in &lattices{
-   if let Some(alignment)=control_perception_core::source_lattice_alignment::align(l,name){
+   let Some(cost)=control_perception_core::source_lattice_alignment::alignment_work(l,name)else{continue;};
+   let Some(bytes)=control_perception_core::source_lattice_alignment::alignment_memory(l,name,true)else{return Ok(None);};
+   if cost>*work||bytes>memory{return Ok(None);}*work-=cost;
+   if let Some(alignment)=control_perception_core::source_lattice_alignment::align_with_grant(l,name,memory,cost){
     if alignment.unsupported==0&&alignment.supported==chars&&alignment.source_skipped==0&&alignment.source_start==0&&alignment.source_end==l.glyphs.len()&&alignment.score>=0.72{
      matches.push(control_perception_core::source_lattice_alignment::alignment_evidence(&alignment));
     }
@@ -180,6 +181,61 @@ fn bind_network_reference(frames:&BTreeMap<String,NetworkFrame>,name:&str,work:&
  // No ranking of two equal printed names into an invented identity.
  Ok(if found.len()==1{found.pop()}else{None})
 }
+/// Join original document and objective role names to the complete current
+/// original pixel-frame lattice. Geometry supplies canonical node identity
+/// and edges; text supplies exact candidate labels, never an invented path.
+fn document_bound_pixel_quantity_networks(s:&Interaction,scene:&Value,grant:&Value,c:&AtomicBool)->Result<Vec<(String,Vec<source_quantity_constraint_graph::Node>,Vec<source_quantity_constraint_graph::Edge>)>,String>{
+ use source_quantity_constraint_graph::{Node,Edge as QuantityEdge};
+ if scene["actualOrdinarySharedPerceptualSourceAcquisition"]["actualSourceGraphNotAdmittedOrInsufficient"]!=false{return Ok(vec![]);}
+ let docs=s.evidence.explanatory_prose_document_refs()?;if docs.is_empty(){return Ok(vec![]);}
+ let all=network_frames(scene);if all.is_empty(){return Ok(vec![]);}
+ let mut names=BTreeMap::<String,Vec<Value>>::new();let mut work=grant["work"].as_u64().unwrap_or(10000)/4;let memory=grant["memoryBytes"].as_u64().unwrap_or(64<<20)/8;
+ let mut collect=|root:&str,sha:&str,scope:&str,text:&str|->Result<(),String>{
+  let mut start=None;let mut spans=Vec::new();for(i,ch)in text.char_indices(){if ch.is_alphanumeric()||ch=='_'{if start.is_none(){start=Some(i);}}else if let Some(a)=start.take(){spans.push((a,i));}}if let Some(a)=start{spans.push((a,text.len()));}
+  for(a,z)in spans{if c.load(Ordering::Acquire){return Err("E_CANCELLED: current document pixel role candidates".into());}if work==0{return Ok(());}work-=1;let raw=&text[a..z];if raw.chars().count()<2||!raw.chars().any(char::is_alphabetic){continue;}names.entry(raw.to_lowercase()).or_default().push(json!({"actualOriginalSourceRoot":root,"actualOriginalSourceSha256":sha,"actualOriginalSelectedScopeDigest":scope,"actualOriginalSourceByteSpan":[a,z],"actualOriginalSourceText":raw,"actualOriginalSourceByteSha256":asterion_store::persistence::hash(raw.as_bytes())}));}Ok(())
+ };
+ for(root,pin,scope,text)in docs{collect(root,pin,&scope,text)?;}collect(&s.source,&asterion_store::persistence::hash(s.text.as_bytes()),"current-original-owner-objective",&s.text)?;drop(collect);
+ if work==0{return Ok(vec![]);}
+ let scopes=all.values().map(|f|f.scope.clone()).collect::<BTreeSet<_>>();let source_edges=edges(scene);let live=s.evidence.roots().map(str::to_owned).collect::<BTreeSet<_>>();
+ let exact_refs=|refs:&Value|refs.as_array().is_some_and(|v|!v.is_empty()&&v.iter().all(|r|{
+  let(Some(root),Some(id),Some(d))=(r["sourceRoot"].as_str(),r["sourceFactId"].as_str(),r["sourceFactDigest"].as_str())else{return false;};
+  live.contains(root)&&s.evidence.original_visual_fact_proofs(id,&BTreeSet::from([root.to_owned()]),s.time).iter().any(|(r,p)|r==root&&p==d)
+ }));
+ let mut out=Vec::new();
+ for scope in scopes{
+  let frames=all.iter().filter(|(_,f)|f.scope==scope).map(|(id,f)|(id.clone(),f.clone())).collect::<BTreeMap<_,_>>();
+  if frames.is_empty(){continue;}
+  let mut matched=BTreeMap::<String,BTreeMap<String,Value>>::new();
+  for(name,witnesses)in &names{
+   if work==0{return Ok(out);}let Some(binding)=bind_network_reference(&frames,name,&mut work,memory,c)?else{continue;};
+   matched.entry(binding.id.clone()).or_default().insert(name.clone(),json!({"actualCurrentSourceLabelTextWitnesses":witnesses,"actualOriginalSourcePixelGlyphBinding":binding.witness}));
+  }
+  if work==0{return Ok(out);}
+  let labels=matched.into_iter().filter_map(|(id,mut options)|if options.len()==1{options.pop_first().map(|(name,witness)|(id,(name,witness)))}else{None}).collect::<BTreeMap<_,_>>();
+  if labels.len()<2{continue;}
+  let mut edges=Vec::new();let mut used=BTreeSet::<String>::new();let mut invalid=false;
+  for e in &source_edges{
+   if !frames.contains_key(&e.from)||!frames.contains_key(&e.to){continue;}
+   if !e.directed||super::visual_context_graph::original_connector_direction(&e.source,&scene["occurrences"][&e.from],&scene["occurrences"][&e.to])!=Some(true)||!exact_refs(&e.source["sourceFacts"]){invalid=true;break;}
+   used.insert(e.from.clone());used.insert(e.to.clone());
+   edges.push(QuantityEdge{from:e.from.clone(),to:e.to.clone(),evidence:json!({"actualOriginalSourceRelationId":e.id,"actualSourceOccurrenceIds":[e.from,e.to],"actualExactOriginalSourceRelationDigest":asterion_store::persistence::hash(e.source.to_string().as_bytes()),"actualOriginalSourceRelation":{"id":e.id,"from":e.from,"to":e.to,"sourceRelation":e.source["sourceRelation"],"sourceFacts":e.source["sourceFacts"]},"actualKnownDirectionInOriginalRepresentation":true,"physicalDependencyOrFlowEstablished":false})});
+  }
+  if invalid||edges.is_empty(){continue;}
+  used.extend(labels.keys().cloned());
+  let mut nodes=Vec::new();let mut root=None::<String>;
+  for id in &used{
+   let f=&frames[id];let o=&scene["occurrences"][id];let Some(r)=o["sourceRoot"].as_str().filter(|r|live.contains(*r))else{invalid=true;break;};
+   if root.as_ref().is_some_and(|v|v!=r)||!exact_refs(&o["sourceFacts"]){invalid=true;break;}root=Some(r.to_owned());
+   let coverage=&f.coverage;let unresolved=coverage["actualOriginalCompetingAxisTerminalSets"].as_array().into_iter().flatten().chain(coverage["actualOriginalCompetingInkTerminalSets"].as_array().into_iter().flatten()).any(|row|row.as_array().into_iter().flatten().filter_map(Value::as_u64).any(|n|n==f.node));
+   if coverage["actualOriginalAxisSearchResourceDeferred"]!=false||coverage["actualOriginalGeodesicDeferredComponents"]!=0||coverage["actualOriginalGeodesicDeferredReceipts"]!=0||unresolved{invalid=true;break;}
+   let label=labels.get(id).map(|(name,_)|name.to_owned()).unwrap_or_default();
+   nodes.push(Node{id:id.clone(),label,evidence:json!({"actualOriginalSourceOccurrenceId":id,"actualOriginalCanonicalSourceOccurrence":o,"actualOriginalSourceFactReferences":o["sourceFacts"],"actualCurrentDocumentOrObjectiveSourceLabelBinding":labels.get(id).map(|(_,w)|w),"actualOriginalCompleteLocalConnectorObservation":true,"actualSourceRoleLabelNotPhysicalIdentity":true})});
+  }
+  if !invalid{if let Some(root)=root{out.push((root,nodes,edges));}}
+ }
+ Ok(out)
+}
+
 fn directed_network_routes(scene:&Value,frames:&BTreeMap<String,NetworkFrame>,edges:&[Edge],start:&NetworkReference,end:&NetworkReference,work:&mut u64,c:&AtomicBool)->Result<Option<Vec<(Vec<String>,Vec<String>)>>,String>{
  if start.id==end.id||frames[&start.id].scope!=frames[&end.id].scope{return Ok(None);}
  let mut adj=BTreeMap::<String,BTreeMap<String,String>>::new();
@@ -213,7 +269,7 @@ fn original_route_operands(clause:&str)->Option<(String,String)>{
 }
 fn source_network_answer(scene:&Value,edges:&[Edge],local:&str,objective:&str,grant:&Value,c:&AtomicBool)->Result<Option<(String,Vec<Value>)>,String>{
  let frames=network_frames(scene);if frames.is_empty(){return Ok(None);}
- let mut work=grant["work"].as_u64().unwrap_or(10000)/6;
+ let mut work=grant["work"].as_u64().unwrap_or(10000)/6;let memory=grant["memoryBytes"].as_u64().unwrap_or(64<<20)/8;
  let mut route_scope=original_route_operands(local);let local_route=route_scope.is_some();
  let query=words(local);
  if route_scope.is_none(){
@@ -224,8 +280,8 @@ fn source_network_answer(scene:&Value,edges:&[Edge],local:&str,objective:&str,gr
   if scopes.len()!=1{return Ok(None);}route_scope=scopes.into_iter().next();
  }
  let Some((a,b))=route_scope else{return Ok(None);};
- let Some(start)=bind_network_reference(&frames,&a,&mut work,c)?else{return Ok(None);};
- let Some(end)=bind_network_reference(&frames,&b,&mut work,c)?else{return Ok(None);};
+ let Some(start)=bind_network_reference(&frames,&a,&mut work,memory,c)?else{return Ok(None);};
+ let Some(end)=bind_network_reference(&frames,&b,&mut work,memory,c)?else{return Ok(None);};
  let Some(routes)=directed_network_routes(scene,&frames,edges,&start,&end,&mut work,c)?else{return Ok(None);};
  let mut witness=vec![start.witness.clone(),end.witness.clone()];
  let route_names=|id:&str|if id==start.id{start.name.to_uppercase()}else if id==end.id{end.name.to_uppercase()}else{frames[id].name.clone()};
@@ -243,7 +299,7 @@ fn source_network_answer(scene:&Value,edges:&[Edge],local:&str,objective:&str,gr
  if routes.is_empty(){return Ok(None);}
  let Some(connected)=query.iter().position(|v|matches!(v.as_str(),"connected"|"connection"))else{return Ok(None);};
  let prefix=&query[..connected];let name=prefix.iter().skip_while(|v|matches!(v.as_str(),"is"|"are"|"was"|"were"|"does"|"do"|"the")).cloned().collect::<Vec<_>>().join(" ");
- let Some(other)=bind_network_reference(&frames,&name,&mut work,c)?else{return Ok(None);};
+ let Some(other)=bind_network_reference(&frames,&name,&mut work,memory,c)?else{return Ok(None);};
  if frames[&other.id].scope!=frames[&start.id].scope{return Ok(None);}
  let route_nodes=routes.iter().flat_map(|(n,_)|n.iter().cloned()).collect::<BTreeSet<_>>();
  let mut adjacent=BTreeMap::<String,BTreeSet<String>>::new();let mut refs=BTreeSet::new();
@@ -412,6 +468,43 @@ pub(super) fn delivered_source_experience(s:&Interaction,scene:&Value,reading:&V
 
 pub(super) fn has_live_explanation_context(s:&Interaction)->bool{source_visual_explanatory_context::available(s)||source_quantity_network_context::available(s)}
 pub(super) fn has_live_quantity_context(s:&Interaction)->bool{source_quantity_network_context::available(s)}
+/// Independent local replay of a directed pixel network. Canonical source
+/// dependency presence is required for every original relation and frame;
+/// the more general language interpretation may still be unresolved.
+pub(super) fn verify_local_pixel_network(s:&Interaction,scene:&Value,reading:&mut Value,grant:&Value,c:&AtomicBool)->Result<(),String>{
+ let canonical=&scene["actualCanonicalMeaningGraphProof"];
+ if canonical["schema"]!="asterion.control.native-unified-scene-meaning-proof/1"{return Ok(());}
+ let live=s.evidence.roots().collect::<BTreeSet<_>>();
+ let roots=scene["actualSourceRoots"].as_array().into_iter().flatten().filter_map(Value::as_str).collect::<BTreeSet<_>>();
+ if roots.is_empty()||roots.iter().any(|r|!live.contains(r)){return Ok(());}
+ let relations=edges(scene);
+ let Some(rows)=reading["actualIndependentSourceObligationAnswers"].as_array_mut()else{return Ok(());};
+ let mut local_grant=grant.clone();let count=rows.iter().filter(|r|r["actualAcquiredObligationKind"]=="directed-source-connection"&&r["actualOriginalSourceWitnesses"].as_array().is_some_and(|v|v.iter().any(|w|w["actualOriginalSourceDirectedRouteInventory"].is_array()))).count();
+ if count==0{return Ok(());}local_grant["work"]=json!(grant["work"].as_u64().unwrap_or(10000).checked_div(count as u64).unwrap_or(0));
+ let mut cached=BTreeMap::<String,Option<(String,Vec<Value>)>>::new();
+ for (i,row) in rows.iter_mut().enumerate(){
+  if c.load(Ordering::Acquire){return Err("E_CANCELLED: local original pixel route replay".into());}
+  if row["actualAcquiredObligationKind"]!="directed-source-connection"{continue;}
+  let Some(witnesses)=row["actualOriginalSourceWitnesses"].as_array().filter(|v|v.iter().any(|w|w["actualOriginalSourceDirectedRouteInventory"].is_array()))else{continue;};
+  let Some((a,z))=span(&row["actualOriginalObjectiveSpan"])else{continue;};let Some(raw)=s.text.get(a..z)else{continue;};
+  if row["actualOriginalObjectiveClause"]!=raw||row["actualOriginalObjectiveClauseSha256"]!=asterion_store::persistence::hash(raw.as_bytes()){continue;}
+  let proofs=canonical["actualOriginalObligationProofs"].as_array().into_iter().flatten().filter(|p|p["actualOriginalSourceObligationRowOrdinal"]==json!(i)&&p["actualExactOriginalSourceObligationRowIdentity"]==row["actualExactOriginalSourceObligationRowIdentity"]&&p["actualOriginalObjectiveSpan"]==row["actualOriginalObjectiveSpan"]).collect::<Vec<_>>();
+  let [proof]=proofs.as_slice()else{continue;};
+  if proof["unresolvedOriginalOccurrenceIds"].as_array().is_none_or(|v|!v.is_empty())||proof["unresolvedOriginalRelationIds"].as_array().is_none_or(|v|!v.is_empty())||proof["actualCanonicalObligationReadingProof"]["actualIndependentSourceRuleContraryEvidence"]==true{continue;}
+  let ids=row["actualSelectedSourceRelationIds"].as_array().into_iter().flatten().filter_map(Value::as_str).collect::<BTreeSet<_>>();
+  if ids.iter().any(|id|!canonical["actualSelectedSourceRelationProofs"].as_array().into_iter().flatten().any(|p|p["actualOriginalSceneRelationId"]==*id&&p["actualTypedSourceProof"]["actualSourceCompositionClosureComplete"]==true&&p["actualTypedSourceProof"]["actualIndependentSourceRuleContraryEvidence"]!=true)){continue;}
+  let key=if let Some((start,end))=original_route_operands(raw){json!(["directed-route",start,end]).to_string()}else{raw.to_owned()};
+  let current=if let Some(previous)=cached.get(&key){previous.clone()}else{let found=source_network_answer(scene,&relations,raw,&s.text,&local_grant,c)?;cached.insert(key,found.clone());found};
+  let Some((surface,reopened))=current else{continue;};
+  if &reopened!=witnesses||surface.trim().is_empty(){continue;}
+  let digest=asterion_store::persistence::hash(&serde_json::to_vec(witnesses).map_err(|e|e.to_string())?);
+  let body=json!({"schema":"asterion.control.exact-local-source-constraint-replay/1","actualOriginalObjectiveSource":s.source,"actualOriginalObjectiveSha256":asterion_store::persistence::hash(s.text.as_bytes()),"actualOriginalScope":[a,z],"actualOriginalClauseSha256":asterion_store::persistence::hash(raw.as_bytes()),"actualVerifiedLocalSourceWitnessSetDigest":digest,"actualVerifiedSourceRoots":roots,"actualExactSourceConstraintSurface":surface,"actualExactSourceConstraintSurfaceSha256":asterion_store::persistence::hash(surface.as_bytes()),"actualIndependentReplayedGraphOrQuantityConsequence":true,"actualIndependentPixelNetworkReplay":true,"actualCanonicalSourceProofDigest":canonical["actualCanonicalMeaningGraphDigest"],"actualWholeClauseOrObjectiveFulfillmentEstablished":false,"externalEffectsAuthorized":false});
+  let pin=asterion_store::persistence::hash(&serde_json::to_vec(&body).map_err(|e|e.to_string())?);
+  row["actualVerifiedLocalSourceConstraintSurface"]=json!({"body":body,"digest":pin});
+ }
+ Ok(())
+}
+
 pub(super) fn verify_local_quantity_consequences(s:&Interaction,scene:&Value,reading:&mut Value,grant:&Value,c:&AtomicBool)->Result<(),String>{source_quantity_network_context::verify_local_consequences(s,scene,reading,grant,c)}
 pub(super) fn remember_explanation_context(s:&mut Interaction,scene:&Value,answer:&Value){source_visual_explanatory_context::remember(s,scene,answer);source_visual_reference_continuation::remember(s,scene,answer);source_visual_relational_comparison::remember(s,scene,answer)}
 /// Reuse the common scene discourse on a compact, exact endpoint-local

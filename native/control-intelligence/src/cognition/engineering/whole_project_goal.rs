@@ -137,17 +137,52 @@ fn graph(q:&Value,contract:&Value,objective:&str,catalog:&[Owned],semantic:&Valu
  json!({"fromSourceRole":catalog[a.1].port.declaration.name,"toSourceRole":catalog[z.1].port.declaration.name,"originalInterveningText":between,"explicitSequentialRelationSignal":stated,"semanticDependencyEstablished":false})}).collect::<Vec<_>>();
  let _=q;(rows,stages,edges.into_iter().chain(missing).collect())
 }
-fn compatible(a:&Value,b:&Value)->bool{
- if a==b{return true;}if b["kind"]=="any"{return true;}if a["kind"]!=b["kind"]{return false;}
- match a["kind"].as_str(){Some("record")=>{let(Some(x),Some(y))=(a["fields"].as_object(),b["fields"].as_object())else{return false;};(b["additional"]==true||x.keys().eq(y.keys()))&&y.iter().all(|(k,v)|x.get(k).is_some_and(|s|compatible(s,v)))},Some("array")=>compatible(&a["items"],&b["items"]),Some("integer")=>{let amin=a["minimum"].as_i64().unwrap_or(i64::MIN);let amax=a["maximum"].as_i64().unwrap_or(i64::MAX);amin>=b["minimum"].as_i64().unwrap_or(i64::MIN)&&amax<=b["maximum"].as_i64().unwrap_or(i64::MAX)},_=>false}
+/// Every possible original producer value must satisfy the exact consumer
+/// contract. Reuse the shared source type implication instead of ignoring
+/// fixed array extents, unsigned ranges and alternative/optional roles.
+fn compatible(a:&Value,b:&Value)->bool{control_source_compiler::value_projection::implies(a,b).unwrap_or(false)}
+/// Produce a concrete owned source value from its actual declared shape,
+/// not a fixed scalar example inventory. Explicit bounded ranges get their
+/// real endpoints and interior cases; nested records, arrays and unions
+/// are built iteratively within a physical reservation. Existing unbounded
+/// scalar seed order remains intact for established source comparisons.
+fn boundary_value(shape:&Value,seed:usize,_depth:usize)->Option<Value>{boundary_value_with_memory(shape,seed,4<<20)}
+pub(super) fn boundary_value_with_memory(shape:&Value,seed:usize,memory:u64)->Option<Value>{
+ enum Task<'a>{Build(&'a Value,usize),Record(Vec<String>),Array(usize)}
+ let mut tasks=vec![Task::Build(shape,seed)];let mut values=Vec::<Value>::new();let mut remaining=memory;
+ let reserve=|left:&mut u64,n:u64|->Option<()>{*left=left.checked_sub(n)?;Some(())};
+ while let Some(task)=tasks.pop(){match task{
+  Task::Record(keys)=>{let at=values.len().checked_sub(keys.len())?;let children=values.split_off(at);values.push(Value::Object(keys.into_iter().zip(children).collect()));}
+  Task::Array(n)=>{let at=values.len().checked_sub(n)?;let children=values.split_off(at);values.push(Value::Array(children));}
+  Task::Build(shape,seed)=>{
+   reserve(&mut remaining,128)?;
+   match shape["kind"].as_str()?{
+    "integer"=>{let minimum=shape["minimum"].as_i64();let maximum=shape["maximum"].as_i64();let lo=minimum.unwrap_or(i64::MIN);let hi=maximum.unwrap_or(i64::MAX);if lo>hi{return None;}
+     let original=[0,1,-1,7,23][seed%5] as i64;let value=match(minimum,maximum){
+      (None,None)=>original,
+      (Some(_),Some(_))=>{let mid=((lo as i128+hi as i128)/2)as i64;match seed%7{0=>lo,1=>hi,2=>mid,3=>lo.saturating_add(1).min(hi),4=>hi.saturating_sub(1).max(lo),5=>original.clamp(lo,hi),_=>{let width=hi as i128-lo as i128;(lo as i128+width/3)as i64}}},
+      (Some(_),None)=>match seed%5{0=>lo,1=>lo.saturating_add(1),2=>lo.saturating_add(7),_=>original.max(lo)},
+      (None,Some(_))=>match seed%5{0=>hi,1=>hi.saturating_sub(1),2=>hi.saturating_sub(7),_=>original.min(hi)}
+     };values.push(json!(value));
+    },
+    "unsignedInteger"=>{let lo=shape["minimum"].as_u64().unwrap_or(0);let hi=shape["maximum"].as_u64().unwrap_or(u64::MAX);if lo>hi{return None;}let value=if shape["maximum"].as_u64().is_some(){match seed%6{0=>lo,1=>hi,2=>lo+(hi-lo)/2,3=>lo.saturating_add(1).min(hi),4=>hi.saturating_sub(1).max(lo),_=>23u64.clamp(lo,hi)}}else{[0u64,1,7,23,255][seed%5].saturating_add(lo).min(hi)};values.push(json!(value));},
+    "number"=>{let v=if seed<5{[0.,1.,-1.,7.,23.][seed]}else{[0.5,-0.5,1.25,1024.,-1024.][(seed-5)%5]};values.push(json!(v));},
+    "boolean"=>values.push(json!(seed%2==0)),
+    "string"=>{let text=match seed%4{0=>String::new(),1=>"source".to_owned(),2=>"Ω".to_owned(),_=>format!("role-{seed}")};reserve(&mut remaining,text.len()as u64)?;values.push(json!(text));},
+    "null"=>values.push(Value::Null),"any"=>values.push(json!(seed)),
+    "record"=>{let fields=shape["fields"].as_object()?;let selected=fields.iter().enumerate().filter(|(i,(key,_))|!source_projection::record_field_optional(shape,key)||seed.saturating_add(*i)%2==0).collect::<Vec<_>>();
+     let keys=selected.iter().map(|(_, (key,_))|(*key).clone()).collect::<Vec<_>>();
+     reserve(&mut remaining,keys.iter().map(|k|k.len()as u64+256).sum::<u64>())?;tasks.push(Task::Record(keys));
+     for(i,(_,child))in selected.into_iter().rev(){tasks.push(Task::Build(child,seed.saturating_add(i)));}
+    },
+    "array"=>{let n=usize::try_from(shape["length"].as_u64().unwrap_or((seed%4)as u64)).ok()?;let child=shape.get("items")?;reserve(&mut remaining,(n as u64).checked_mul(64)?)?;if (n as u64).checked_mul(128)?>remaining{return None;}tasks.push(Task::Array(n));for i in(0..n).rev(){tasks.push(Task::Build(child,seed.saturating_add(i)));}},
+    "union"=>{let options=shape["options"].as_array().filter(|r|!r.is_empty())?;tasks.push(Task::Build(&options[seed%options.len()],seed/options.len()));},
+    _=>return None,
+   }
+  }
+ }}
+ if values.len()!=1{return None;}let value=values.pop()?;source_projection::matches_value_shape(shape,&value).ok().filter(|v|*v).map(|_|value)
 }
-fn boundary_value(shape:&Value,seed:usize,depth:usize)->Option<Value>{if depth>10{return None;}Some(match shape["kind"].as_str()?{
- "integer"=>{let lo=shape["minimum"].as_i64().unwrap_or(i64::MIN);let hi=shape["maximum"].as_i64().unwrap_or(i64::MAX);if lo>hi{return None;}json!(([0,1,-1,7,23][seed%5] as i64).clamp(lo,hi))},
- "number"=>json!(([0,1,-1,7,23][seed%5])as f64),
- "boolean"=>json!(seed%2==0),"string"=>json!(match seed%4{0=>String::new(),1=>"source".to_owned(),2=>"Ω".to_owned(),_=>format!("role-{seed}")}),
- "null"=>Value::Null,"any"=>json!(seed),
- "record"=>json!(shape["fields"].as_object()?.iter().enumerate().map(|(i,(k,v))|Some((k,boundary_value(v,seed+i,depth+1)?))).collect::<Option<BTreeMap<_,_>>>()?),
- "array"=>{let n=shape["length"].as_u64().unwrap_or((seed%4)as u64);if n>16{return None;}json!((0..n as usize).map(|i|boundary_value(&shape["items"],seed+i,depth+1)).collect::<Option<Vec<_>>>()?)},_=>return None})}
 /// Independent execution of the original owned source units establishes
 /// reference dataflow outcomes, not original user intent. Neither the fused
 /// candidate nor an invented oracle supplies these comparison targets.

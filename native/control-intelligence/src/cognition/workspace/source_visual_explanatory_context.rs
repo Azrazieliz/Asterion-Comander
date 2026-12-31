@@ -6,7 +6,15 @@ use super::*;
 #[path="source_visual_directed_network_consequence.rs"] mod source_visual_directed_network_consequence;
 pub(super) fn network_consequence_available(scene:&Value,cl:&Clause)->bool{source_visual_directed_network_consequence::available(scene,cl)}
 pub(super) fn network_consequence_answer(s:&Interaction,scene:&Value,cl:&Clause,contract:&Value,grant:&Value,c:&AtomicBool)->Result<Option<(Value,String)>,String>{source_visual_directed_network_consequence::answer(s,scene,cl,contract,grant,c)}
-pub(super) fn quantity_networks(s:&Interaction,scene:&Value,grant:&Value,c:&AtomicBool)->Result<Vec<(String,Vec<super::source_quantity_constraint_graph::Node>,Vec<super::source_quantity_constraint_graph::Edge>)>,String>{source_visual_directed_network_consequence::quantity_networks(s,scene,grant,c)}
+pub(super) fn quantity_networks(s:&Interaction,scene:&Value,grant:&Value,c:&AtomicBool)->Result<Vec<(String,Vec<super::source_quantity_constraint_graph::Node>,Vec<super::source_quantity_constraint_graph::Edge>)>,String>{{let mut native=source_visual_directed_network_consequence::quantity_networks(s,scene,grant,c)?;
+ for (root,nodes,edges) in super::document_bound_pixel_quantity_networks(s,scene,grant,c)?{
+  let names=nodes.iter().filter(|n|!n.label.is_empty()).count();let connections=edges.iter().map(|e|(&e.from,&e.to)).collect::<BTreeSet<_>>();
+  let mut replace=Vec::new();let mut compatible=true;
+  for (i,(r,old,old_edges)) in native.iter().enumerate(){if r!=&root{continue;}let old_connections=old_edges.iter().map(|e|(&e.from,&e.to)).collect::<BTreeSet<_>>();
+   if old_connections.is_subset(&connections)&&old.iter().all(|n|nodes.iter().any(|v|v.id==n.id))&&names>old.iter().filter(|n|!n.label.is_empty()&&nodes.iter().any(|v|v.id==n.id&&v.label.eq_ignore_ascii_case(&n.label))).count(){replace.push(i);}else if old_connections==connections{compatible=false;}
+  }
+  if compatible{for i in replace.into_iter().rev(){native.remove(i);}native.push((root,nodes,edges));}
+ }Ok(native)}}
 const KEY:&str="nativeVisualExplanationContext";
 const SCHEMA:&str="asterion.control.source-scoped-visual-explanation-context/1";
 fn hash(v:&Value)->String{asterion_store::persistence::hash(v.to_string().as_bytes())}

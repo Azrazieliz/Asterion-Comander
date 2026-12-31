@@ -3039,7 +3039,8 @@ public final class ControlCognitionActivity extends Activity {
             "project-competence-retained".equals(portable.opt("state"))&&portable.optJSONObject("descriptor")!=null&&
             java.util.Set.of("native-computation","source-work-method","conditional-research-method","conditional-source-synthesis-method","conditional-relation-abstraction").contains(portable.optJSONObject("descriptor").optString("artifactKind")))
             addAction(row,"Requalify in another project…",()->crossProjectCompetenceDestination(portable,sheet));
-        if(sheet!=null&&value instanceof JSONObject software&&java.util.Set.of("asterion.control.whole-project-original-goal/1","asterion.control.natural-source-project/1","asterion.control.invented-source-system/1","asterion.control.repository-algorithm-extension/1").contains(software.optString("schema")))
+        if(sheet!=null&&value instanceof JSONObject software&&(java.util.Set.of("asterion.control.whole-project-original-goal/1","asterion.control.natural-source-project/1","asterion.control.invented-source-system/1","asterion.control.repository-algorithm-extension/1").contains(software.optString("schema"))||
+            ControlRepositoryAcquisition.productionCandidateQualification(software)))
             addAction(row,"Prepare independent compiler verification…",()->prepareOriginalProjectCompiler(software,sheet));
         if(sheet!=null&&value instanceof JSONObject originalRepository&&originalRepository.optBoolean("actualOriginalCompilerDiagnosticAlternativeAvailable",false))
             addAction(row,"Prepare original source compiler diagnosis…",()->prepareOriginalCompilerDiagnostics(originalRepository,sheet));
@@ -3102,6 +3103,27 @@ public final class ControlCognitionActivity extends Activity {
         });
         dialog.show();
     }
+    private static JSONArray verifiedIsolatedProjectPreview(JSONObject draft){
+        if(!"asterion.control.isolated-original-project-source-preview/1".equals(draft.opt("schema"))||!Boolean.TRUE.equals(draft.opt("actualNativeProjectPreviewOnly"))||
+            !Boolean.FALSE.equals(draft.opt("publicationAuthorized"))||!Boolean.FALSE.equals(draft.opt("externalEffectsAuthorized"))||!Boolean.FALSE.equals(draft.opt("productionActivationAuthorized"))||
+            !(draft.opt("complete") instanceof Boolean)||!draft.optString("actualSourceArtifactDigest").matches("[a-f0-9]{64}"))return null;
+        try{
+            JSONArray files=draft.getJSONArray("generatedFiles"),actual=draft.getJSONObject("actualNativeOriginalRouteCandidate").getJSONArray("generatedFiles");
+            if(files.length()==0||actual.length()!=files.length()||!ControlCognitiveTasks.requestSha256(new JSONObject().put("files",files)).equals(ControlCognitiveTasks.requestSha256(new JSONObject().put("files",actual))))return null;
+            String objective=draft.getString("originalObjective");
+            StringBuilder objectiveHash=new StringBuilder();for(byte b:java.security.MessageDigest.getInstance("SHA-256").digest(objective.getBytes(StandardCharsets.UTF_8)))objectiveHash.append(String.format(Locale.ROOT,"%02x",b&255));
+            if(!objectiveHash.toString().equals(draft.getString("originalObjectiveSha256")))return null;
+            java.util.HashSet<String> seen=new java.util.HashSet<>();
+            for(int i=0;i<files.length();i++){
+                JSONObject file=files.getJSONObject(i);String path=file.getString("path"),source=file.getString("source");
+                if(path.startsWith("/")||path.contains("\\")||!seen.add(path))return null;
+                for(String part:path.split("/",-1))if(part.isEmpty()||part.equals(".")||part.equals("..")||!part.matches("[A-Za-z0-9_.-]+"))return null;
+                StringBuilder hash=new StringBuilder();for(byte b:java.security.MessageDigest.getInstance("SHA-256").digest(source.getBytes(StandardCharsets.UTF_8)))hash.append(String.format(Locale.ROOT,"%02x",b&255));
+                if(!hash.toString().equals(file.getString("sha256")))return null;
+            }
+            return files;
+        }catch(Exception invalid){return null;}
+    }
     private static JSONArray generatedSystemFiles(JSONObject result){
         if("asterion.control.whole-project-original-goal/1".equals(result.opt("schema"))&&Boolean.FALSE.equals(result.opt("publicationAuthorized"))&&Boolean.TRUE.equals(result.opt("exactReviewedOriginalSourcesStillLive"))){JSONObject selected=result.optJSONObject("selectedGeneratedPackage");return selected==null?null:selected.optJSONArray("generatedFiles");}
         JSONArray protocol=ControlCognitivePresentation.protocolProjectFiles(result);if(protocol!=null)return protocol;
@@ -3123,6 +3145,18 @@ public final class ControlCognitionActivity extends Activity {
                     for(java.util.Iterator<String> it=outputs.keys();it.hasNext();){JSONObject actual=outputs.optJSONObject(it.next());if(actual!=null&&"asterion.control.source-evidence-document/1".equals(actual.opt("schema"))&&exact.equals(ControlCognitiveTasks.requestSha256(actual))){if(matched)return null;matched=true;}}
                     return matched?generatedSystemFiles(candidate):null;
                 }catch(Exception invalid){return null;}
+            }
+            // A concrete isolated preview remains exportable for owner review even
+            // when some requirements are unqualified. Never treat it as an
+            // activated application or eligible compiler authorization.
+            if(answers!=null&&meaning!=null&&java.util.Set.of("original-native-source-constructed","original-native-construction-unresolved").contains(answers.optString("status"))&&
+                "construct-original-native-mechanism".equals(meaning.opt("act"))&&Boolean.FALSE.equals(answers.opt("publicationAuthorized"))&&Boolean.FALSE.equals(answers.opt("externalEffectsAuthorized"))){
+                JSONObject draft=answers.optJSONObject("candidate"),owner=result.optJSONObject("actualOriginalOwnerSourceIdentity");
+                if(draft!=null&&owner!=null&&"asterion.control.isolated-original-project-source-preview/1".equals(draft.opt("schema"))&&
+                    meaning.optString("utteranceSource").equals(draft.optString("sourceRoot"))&&draft.optString("sourceRoot").equals(owner.optString("actualOriginalOwnerSource"))&&
+                    draft.optString("originalObjectiveSha256").equals(owner.optString("actualOriginalOwnerTextSha256"))){
+                    JSONArray preview=verifiedIsolatedProjectPreview(draft);if(preview!=null)return preview;
+                }
             }
             if(answers==null||meaning==null||!java.util.Set.of("original-native-source-constructed","original-native-document-created").contains(answers.optString("status"))||
                 !java.util.Set.of("construct-original-native-mechanism","construct-original-native-document").contains(meaning.optString("act"))||!Boolean.FALSE.equals(answers.opt("publicationAuthorized"))||
