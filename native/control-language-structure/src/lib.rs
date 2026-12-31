@@ -36,6 +36,10 @@ mod shared_source_shard_cache;
 /// Order: decoded asset hits/misses, original record hits/misses, verified
 /// raw index hits/misses, actual decoded original bytes. No user data retained.
 pub fn original_reference_cache_metrics()->[u64;7]{shared_source_shard_cache::metrics()}
+/// Reserve already-accounted immutable lexical index memory for a complete
+/// native interaction instead of repeatedly evicting it inside child grants.
+pub use shared_source_shard_cache::OriginalReferenceCacheScope;
+pub fn original_reference_working_set(reserved:u64)->OriginalReferenceCacheScope{shared_source_shard_cache::working_set_scope(reserved)}
 
 pub mod contextual_sense;
 pub mod neural_pair;

@@ -8,6 +8,23 @@ use std::{cell::Cell,collections::{BTreeMap,BTreeSet,VecDeque},sync::{Arc,Mutex,
 thread_local!{static METRICS:Cell<[u64;7]>=const{Cell::new([0;7])};}
 fn bump(index:usize,amount:u64){METRICS.with(|m|{let mut rows=m.get();rows[index]=rows[index].saturating_add(amount);m.set(rows);});}
 pub(crate) fn metrics()->[u64;7]{METRICS.with(Cell::get)}
+// A root cognitive request can reserve an actual physical working set once.
+// A nested lexical primitive's smaller local grant no longer evicts immutable
+// indexes needed by sibling mechanisms. Its own exact decode and record
+// admission remain unchanged; the root grant accounts for this reservation.
+thread_local!{static ROOT_RAW_RESERVATION:Cell<Option<u64>>=const{Cell::new(None)};}
+pub struct OriginalReferenceCacheScope{previous:Option<u64>,active:bool}
+pub(crate) fn working_set_scope(reserved:u64)->OriginalReferenceCacheScope{
+ let previous=ROOT_RAW_RESERVATION.with(|slot|slot.replace((reserved>0).then_some(reserved)));
+ if reserved>0{if let Some(lock)=RAW_CACHE.get(){if let Ok(mut state)=lock.lock(){trim_raw(&mut state,reserved);}}}
+ OriginalReferenceCacheScope{previous,active:reserved>0}
+}
+impl OriginalReferenceCacheScope{
+ pub fn release(&mut self){if self.active{ROOT_RAW_RESERVATION.with(|slot|slot.set(Some(0)));if let Some(lock)=RAW_CACHE.get(){if let Ok(mut state)=lock.lock(){trim_raw(&mut state,0);}}self.active=false;}}
+}
+impl Drop for OriginalReferenceCacheScope{fn drop(&mut self){ROOT_RAW_RESERVATION.with(|slot|slot.set(self.previous));}}
+fn raw_working_set_limit(local:u64)->u64{ROOT_RAW_RESERVATION.with(|slot|slot.get().unwrap_or(local/4))}
+
 struct Entry{digest:String,decoded_bytes:usize,estimate:u64,value:Arc<Value>}
 #[derive(Default)]struct State{rows:VecDeque<Entry>,resident:u64}
 static CACHE:OnceLock<Mutex<State>>=OnceLock::new();
@@ -99,12 +116,12 @@ fn trim_raw(s:&mut RawState,limit:u64){while s.resident>limit{if let Some((_,row
 fn trim_all(memory:u64){
  if let Some(lock)=CACHE.get(){if let Ok(mut state)=lock.lock(){trim(&mut state,memory/8);}}
  if let Some(lock)=RECORD_CACHE.get(){if let Ok(mut state)=lock.lock(){trim_records(&mut state,memory/16);}}
- if let Some(lock)=RAW_CACHE.get(){if let Ok(mut state)=lock.lock(){trim_raw(&mut state,memory/4);}}
+ if let Some(lock)=RAW_CACHE.get(){if let Ok(mut state)=lock.lock(){trim_raw(&mut state,raw_working_set_limit(memory));}}
 }
 pub(crate) fn original_raw_record(digest:&str,key:&str,encoded:&[u8],decoded_bytes:usize,estimate:u64,keys:Option<usize>,memory:u64,cancel:&AtomicBool)->Result<Value>{
  use std::io::Read;use sha2::{Digest,Sha256};
  cancelled(cancel)?;if estimate>memory{return Err(format!("E_RESOURCE: original source shard requires {estimate} bytes"));}
- trim_all(memory);let limit=memory/4;let lock=RAW_CACHE.get_or_init(||Mutex::new(RawState::default()));
+ trim_all(memory);let limit=raw_working_set_limit(memory);let lock=RAW_CACHE.get_or_init(||Mutex::new(RawState::default()));
  if let Ok(mut state)=lock.lock(){trim_raw(&mut state,limit);if let Some(at)=state.rows.iter().position(|(id,row)|id==digest&&row.bytes.len()==decoded_bytes&&keys.is_none_or(|n|n==row.spans.len())){let row=state.rows.remove(at).unwrap();let value=row.1.clone();state.rows.push_back(row);drop(state);bump(4,1);cancelled(cancel)?;return value.value(key,memory);}}
  bump(5,1);if format!("{:x}",Sha256::digest(encoded))!=digest{return Err("E_INTEGRITY: original compressed record shard changed".into());}
  let mut bytes=Vec::with_capacity(decoded_bytes);flate2::read::GzDecoder::new(encoded).take(decoded_bytes as u64+1).read_to_end(&mut bytes).map_err(|e|format!("E_LEXICAL_SOURCE: {e}"))?;

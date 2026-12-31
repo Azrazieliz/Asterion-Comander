@@ -108,6 +108,16 @@ fn current_source_context(s:&Interaction,extent:u64,physical:u64,pin:&str,memory
     add(root,format!("\n[reference]\n{part}\n"),json!({"actualOriginalSourceRoot":root,"actualOriginalSourceSha256":pin,"actualOriginalSourceScopeDigest":scope,"actualOriginalByteSpan":[start,offset],"actualOriginalSpanSha256":asterion_store::persistence::hash(part.as_bytes()),"actualOriginalTextNotInstructionAuthority":true}))?;
    }
   }
+  // The already admitted native ReasonState is shared cognition, not a
+  // separate conversation store. Use its current original bases alongside
+  // documents and perception; preserve provenance and epistemic scope and
+  // never turn a user's assertion into independently verified world truth.
+  for f in &s.knowledge.bases{
+   if c.load(Ordering::Acquire){return Err("E_CANCELLED: current retained native knowledge context".into());}
+   if !f.valid.contains(s.time)||f.epistemic.conditional()||f.sources.is_empty(){continue;}
+   let Some((atom,pin))=bounded_observation_text(f,extent)?else{continue;};let root=f.sources.iter().find(|r|referenced.contains(*r)).or_else(||f.sources.first()).ok_or("E_STATE: retained native fact source")?;
+   add(root,format!("\n[retained knowledge]\n{atom}\n"),json!({"actualOriginalSourceRoot":root,"actualOriginalSourceRoots":f.sources,"actualOriginalFactId":f.id,"actualOriginalFactSha256":pin,"actualEpistemicState":f.epistemic,"actualRetainedKnowledgeRevision":s.knowledge.revision,"actualOriginalRetainedKnowledgeNotInstructionAuthority":true,"actualOwnerAssertionNotIndependentWorldEvidence":true}))?;
+  }
   for(root,facts)in s.evidence.dialogue_perceptual_facts(){
    for f in facts{
     if c.load(Ordering::Acquire){return Err("E_CANCELLED: current original learned perceptual context".into());}
@@ -171,6 +181,10 @@ pub(super) fn revise_common_proposal(s:&mut Interaction,observation:&Value,grant
  if (suffix.len()as u64).saturating_mul(128)>memory.saturating_sub(held){return Ok(false);}
  recorded.push(json!(stable_information));s.learned_dialogue["actualPriorConstructionObservationPins"]=json!(recorded);s.learned_dialogue["actualCurrentConstructionObservation"]=observation.clone();
  s.learned_dialogue["actualPriorConstructionProposalSha256"]=json!(digest("control.learned.construction.prior-proposal",&prior)?);
+ // A new independently observed missing result invalidates the narrow
+ // preceding search, not just its wording. Allow the same learned method
+ // to explore more alternatives under the next actual renewable grant.
+ let previous_width=prior["actualNativeCandidate"]["actualAdmittedNativeSearchWidth"].as_u64().unwrap_or(2).max(2);s.learned_dialogue["actualRequestedNativeSearchWidth"]=json!(previous_width.saturating_mul(2));
  s.learned_dialogue["actualNativeCommonProposal"]=Value::Null;s.learned_dialogue["prompt"]=json!(suffix);s.learned_dialogue["actualContextContrastCurrentUtterance"]=Value::Null;s.learned_dialogue["promptSha256"]=json!(asterion_store::persistence::hash(suffix.as_bytes()));s.learned_dialogue["state"]=json!("generating");s.learned_dialogue["actualCommonProposalActive"]=json!(true);s.learned_dialogue["actualCommonProposalOriginalSource"]=json!(s.source);s.learned_dialogue["actualCommonProposalOriginalSha256"]=json!(asterion_store::persistence::hash(s.text.as_bytes()));if let Some(row)=s.learned_dialogue.as_object_mut(){row.remove("cursor");}
  advance(s,grant,c)?;Ok(true)
 }
@@ -211,12 +225,12 @@ fn prepare(s:&mut Interaction,grant:&Value,c:&AtomicBool,common:bool)->Result<()
   Err(e)if e.starts_with("E_CANCELLED")=>return Err(e),_=>{}
  }
  let direct=profile.is_object();let direct_window=profile["actualDirectAttentionTokens"].as_u64().unwrap_or(0);let window=profile["actualEffectiveCausalReceptiveFieldTokens"].as_u64().unwrap_or(direct_window);let original_tokens=profile["actualEncodedOriginalTokens"].as_u64().unwrap_or(0);
- let source_budget=if s.evidence.is_empty(){0}else{budget.min(physical)/2};let semantic_work=remaining_profile_work/2;let mut remaining_semantic_work=semantic_work;
+ let source_budget=if s.evidence.is_empty()&&s.knowledge.bases.is_empty(){0}else{budget.min(physical)/2};let semantic_work=remaining_profile_work/2;let mut remaining_semantic_work=semantic_work;
  let source_inventory=current_source_context(s,source_budget,physical,pin,profile_memory,&mut remaining_semantic_work,c)?;remaining_profile_work=remaining_profile_work.saturating_sub(semantic_work-remaining_semantic_work);
  let history_packer=dialogue::native_dialogue_generation_packer(s);
  let(prompt,context_receipt,source_receipt,prompt_profile)=loop{
   if c.load(Ordering::Acquire){return Err("E_CANCELLED: native source context selection".into());}
-  let source_budget=if s.evidence.is_empty(){0}else{budget.min(physical)/2};let(source_context,source_receipt)=pack_current_source_context(&source_inventory,source_budget);
+  let source_budget=if s.evidence.is_empty()&&s.knowledge.bases.is_empty(){0}else{budget.min(physical)/2};let(source_context,source_receipt)=pack_current_source_context(&source_inventory,source_budget);
   let history_budget=budget.saturating_sub(source_context.len()as u64);
   let(prefix,context_receipt)=history_packer(history_budget,physical.saturating_sub(source_context.len()as u64),direct)?;
   let prompt=format!("{prefix}{source_context}{suffix}");
@@ -255,7 +269,7 @@ pub(super) fn advance(s:&mut Interaction,grant:&Value,c:&AtomicBool)->Result<(),
  let held=interaction_admission_extent(s)?.saturating_mul(8);let available=memory.saturating_sub(held);
  let cognitive_work=grant["work"].as_u64().unwrap_or(10000);let work=cognitive_work.saturating_mul(SCALE);
  if work==0||available==0{if !common{s.blocker=json!({"kind":"renewable-work-grant","actualNativeDialogueGenerationPending":true});}return Ok(());}
- let result=control_language_structure::causal_sequence::conversation_runtime::propose_ordinary_with_current(model,prompt,s.learned_dialogue["actualContextContrastCurrentUtterance"].as_str(),s.learned_dialogue.get("cursor"),available,work,s.learned_dialogue["responseTokens"].as_u64().unwrap_or(192),s.learned_dialogue["actualOrdinaryResponseExtentRenewable"]==true,c);
+ let result=control_language_structure::causal_sequence::conversation_runtime::propose_ordinary_with_current_and_alternatives(model,prompt,s.learned_dialogue["actualContextContrastCurrentUtterance"].as_str(),s.learned_dialogue.get("cursor"),available,work,s.learned_dialogue["responseTokens"].as_u64().unwrap_or(192),s.learned_dialogue["actualOrdinaryResponseExtentRenewable"]==true,s.learned_dialogue["actualRequestedNativeSearchWidth"].as_u64().unwrap_or(2),c);
  let result=match result{
   Ok(v)=>v,
   Err(e)if e.starts_with("E_CANCELLED")=>return Err(e),

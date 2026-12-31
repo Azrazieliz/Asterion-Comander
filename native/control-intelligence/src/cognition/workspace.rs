@@ -2623,7 +2623,9 @@ pub fn execute_cancelable(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
     if !grant.is_object(){return Err("E_TYPE: cognitive grant object".into());}
     let turns=grant.get("transitions").map(|v|v.as_u64().ok_or("E_TYPE: cognitive transition grant")).transpose()?.unwrap_or(8);
     let limit=grant.get("work").map(|v|v.as_u64().ok_or("E_TYPE: cognitive work grant")).transpose()?.unwrap_or(10000);
-    let memory=grant.get("memoryBytes").map(|v|v.as_u64().filter(|&n|n>0).ok_or("E_TYPE: cognitive memory grant")).transpose()?.unwrap_or(64<<20);grant["memoryBytes"]=json!(memory);s.meaning_memory_grant=memory;
+    let original_memory=grant.get("memoryBytes").map(|v|v.as_u64().filter(|&n|n>0).ok_or("E_TYPE: cognitive memory grant")).transpose()?.unwrap_or(64<<20);
+    let already_admitted=interaction_admission_extent(&s)?.saturating_mul(8);let prior_memory_block=s.blocker["kind"]=="memory"||s.blocker["minimumMemoryBytes"].is_number();let mut reference_reserve=if prior_memory_block{0}else{original_memory.saturating_sub(already_admitted)/8};
+    let mut reference_working_set=control_language_structure::original_reference_working_set(reference_reserve);let mut memory=original_memory.saturating_sub(reference_reserve);grant["memoryBytes"]=json!(memory);s.meaning_memory_grant=memory;
     if turns==0{return Err("E_RESOURCE: positive renewable cognitive transition grant".into());}
     let before=s.total_work;
     learned_dialogue::observe_current_representation(&mut s,&grant,cancel)?;
@@ -2642,12 +2644,14 @@ pub fn execute_cancelable(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
             learned_dialogue::advance_common_proposal(&mut s,&learned_grant,cancel)?;common_proposal_work=common_proposal_work.saturating_sub(s.total_work.saturating_sub(start));}
         let remaining=limit.saturating_sub(s.total_work-before);if remaining==0{s.blocker=json!({"kind":"renewable-work-grant"});break;}grant["work"]=json!(remaining);
         let admitted=interaction_admission_extent(&s)?.saturating_mul(8);
+        if admitted>memory&&reference_reserve>0{reference_working_set.release();reference_reserve=0;memory=original_memory;grant["memoryBytes"]=json!(memory);s.meaning_memory_grant=memory;}
         if admitted>memory{s.blocker=json!({"kind":"memory","minimumMemoryBytes":admitted});zero_progress=true;break;}
         let phase=s.phase.clone();let work=s.total_work;let time=s.time;let phase_started=std::time::Instant::now();
         let source_execution=objective_executive::active_source_execution(&s);
         let phase_result=step(&mut s,&grant,time,cancel);
         if !s.evidence.source_packet_generation_current(){return Err("E_STALE: original Elysium source generation changed during source computation".into());}
         let elapsed=phase_started.elapsed();
+        if reference_reserve>0&&(s.blocker["kind"]=="memory"||s.blocker["minimumMemoryBytes"].is_number()||phase_result.as_ref().err().is_some_and(|e|e.starts_with("E_RESOURCE")&&e.to_ascii_lowercase().contains("memory"))){reference_working_set.release();reference_reserve=0;memory=original_memory;grant["memoryBytes"]=json!(memory);s.meaning_memory_grant=memory;}
         if let Some((id,features))=source_execution{source_agenda::record_execution_cost(&mut s,&id,&features,elapsed.as_micros().min(u64::MAX as u128)as u64);}
         phase_wall_receipts.push(json!({"originalPhase":phase,"elapsedMs":elapsed.as_secs_f64()*1000.}));
         // Every ordinary child closure and alternative uses the same physical
