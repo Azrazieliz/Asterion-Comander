@@ -27,14 +27,14 @@ final class ControlSourceSystemInvention {
     /** Existing retained-document picker supports prior source-system results without a new mode.
      * All original repository and acceptance documents must also be explicitly selected. */
     private static JSONObject reviewCompositeSelections(ControlCognitiveStore store,String project,String objective,JSONArray selected,JSONObject independent)throws Exception{
-        if(selected==null||selected.length()==0||selected.length()>8)throw new SecurityException("Choose one to eight retained original source documents.");
+        if(selected==null||selected.length()==0)throw new SecurityException("Choose at least one retained original source document.");
+        requireSourceByteHeadroom((long)selected.toString().length()*8L);
         java.util.LinkedHashMap<String,JSONObject> docs=new java.util.LinkedHashMap<>();java.util.Map<String,JSONObject> artifacts=new java.util.LinkedHashMap<>();
         Set<String> hashes=new HashSet<>();
         for(int i=0;i<selected.length();i++){JSONObject doc=ControlDocumentObjectiveWork.scope(store,selected.getJSONObject(i),project);
             if(docs.put(doc.getString("sourceRoot"),doc)!=null||!hashes.add(doc.getString("sourceSha256")))throw new SecurityException("Distinct selected evidence required.");
             String text=load(store,doc);try{JSONObject value=new JSONObject(text);if("asterion.control.invented-source-system/1".equals(value.opt("schema")))artifacts.put(doc.getString("sourceRoot"),value);}catch(org.json.JSONException notJson){} }
         if(artifacts.isEmpty())return reviewInternal(store,project,objective,selected,independent,false);
-        if(artifacts.size()>2)throw new SecurityException("Choose at most two prior composite systems.");
         JSONArray compositeScopes=new JSONArray();Set<String> priorAcceptanceRoots=new HashSet<>();
         for(var entry:artifacts.entrySet()){
             JSONObject artifact=entry.getValue();if(!"native-independent-source-system-package-proposed".equals(artifact.opt("state"))||!Boolean.FALSE.equals(artifact.opt("productionActivationAuthorized"))||!Boolean.FALSE.equals(artifact.opt("publicationAuthorized"))||!Boolean.FALSE.equals(artifact.opt("externalEffectsAuthorized")))throw new SecurityException("Prior independently assessed source system required.");
@@ -56,8 +56,8 @@ final class ControlSourceSystemInvention {
         JSONObject r=reviewInternal(store,project,objective,repositories,independent,true);r.remove("reviewDigest");return r.put("selectedCompositeSourceDocuments",selected).put("reviewedCompositeAbstractionDocuments",compositeScopes).put("reviewDigest",ControlCognitiveTasks.requestSha256(r));
     }
     private static JSONObject reviewInternal(ControlCognitiveStore store,String project,String objective,JSONArray selected,JSONObject independent,boolean allowNoRepositories)throws Exception{
-        if(project==null||project.isBlank()||objective==null||objective.isBlank()||objective.length()>32768||selected==null||(!allowNoRepositories&&selected.length()==0)||selected.length()>8)
-            throw new SecurityException("Original objective and one to eight independently reviewed source repositories required.");
+        if(project==null||project.isBlank()||objective==null||objective.isBlank()||objective.length()>32768||selected==null||(!allowNoRepositories&&selected.length()==0))
+            throw new SecurityException("Original objective and independently reviewed source repositories required.");
         Set<String> roots=new HashSet<>(),hashes=new HashSet<>();JSONArray docs=new JSONArray();
         for(int i=0;i<selected.length();i++){JSONObject doc=ControlDocumentObjectiveWork.scope(store,selected.getJSONObject(i),project);
             if(!roots.add(doc.getString("sourceRoot"))||!hashes.add(doc.getString("sourceSha256")))throw new SecurityException("Distinct original repository documents required.");docs.put(doc);}
@@ -86,8 +86,8 @@ final class ControlSourceSystemInvention {
     /** All sources are retained owner-reviewed documents; callers cannot
      * inject programs, state selectors, operation dispatch wiring or grants. */
     static JSONObject reviewWithAlgorithms(ControlCognitiveStore store,String project,String objective,JSONArray selected,JSONObject independent,JSONObject service,JSONObject effects,JSONArray algorithms,JSONObject stateWorkflow)throws Exception{
-        if(algorithms==null)algorithms=new JSONArray();if(selected==null||selected.length()+algorithms.length()<1||selected.length()+algorithms.length()>8||algorithms.length()>4)
-            throw new SecurityException("One to eight original source or independently invented algorithm components required.");
+        if(algorithms==null)algorithms=new JSONArray();if(selected==null||selected.length()+algorithms.length()<1 )
+            throw new SecurityException("At least one original source or independently invented algorithm component required.");
         JSONObject r=reviewWithEffectsInternal(store,project,objective,selected,independent,service,effects,algorithms.length()>0);
         Set<String> roots=new HashSet<>(),hashes=new HashSet<>();JSONArray docs=r.getJSONArray("reviewedSourceRepositoryDocuments");
         for(int i=0;i<docs.length();i++){JSONObject doc=docs.getJSONObject(i);roots.add(doc.getString("sourceRoot"));hashes.add(doc.getString("sourceSha256"));}
@@ -123,19 +123,26 @@ final class ControlSourceSystemInvention {
         return new JSONObject().put("operation",OP).put("hostSourceSystemInventionAuthority",AUTH).put("reviewedSystemInvention",fresh).put("project",fresh.getString("project")).put("sourceDependencies",deps)
             .put("memory_bytes",Math.multiplyExact(fresh.getJSONObject("localBudget").getLong("memoryBytes"),4L));
     }
+    /** Actual memory admission rather than a fixed maximum source size or
+     * number of composite components. Bytes and scope still revalidate. */
+    static void requireSourceByteHeadroom(long bytes){
+        Runtime r=Runtime.getRuntime();long available=r.maxMemory()-(r.totalMemory()-r.freeMemory());
+        if(bytes<0||bytes>Math.max(0L,available))throw new IllegalStateException("Current source Work memory cannot retain the requested original bytes; renew its resource grant.");
+    }
     private static String load(ControlCognitiveStore store,JSONObject selected)throws Exception{
         if(!ControlDocumentObjectiveWork.current(store,selected))throw new SecurityException("Original source document revoked.");
-        JSONObject doc=store.sourceSnapshot(selected.getString("sourceRoot"));String text=doc.getString("text");byte[] bytes=text.getBytes(StandardCharsets.UTF_8);
-        if(bytes.length>1024*1024||!NexusLibraryProtocol.hash(bytes).equals(selected.opt("sourceSha256"))||!selected.getString("sourceRevision").equals(doc.opt("revision")))
+        JSONObject doc=store.sourceSnapshot(selected.getString("sourceRoot"));String text=doc.getString("text");requireSourceByteHeadroom((long)text.length()*8L);byte[] bytes=text.getBytes(StandardCharsets.UTF_8);
+        if(!NexusLibraryProtocol.hash(bytes).equals(selected.opt("sourceSha256"))||!selected.getString("sourceRevision").equals(doc.opt("revision")))
             throw new SecurityException("Original reviewed source document changed.");
         return text;
     }
     static void validateFiles(JSONObject result)throws Exception{
         JSONArray files=result.optJSONArray("generatedFiles");if(files==null)return;
         boolean complete=result.optBoolean("completeTargetSourcePackage",true);
-        if(files.length()>32||complete&&files.length()<5||!NexusLibraryProtocol.sha(result.optString("frozenProgramDigest")))throw new SecurityException("Unexpected source package extent.");
-        Set<String> paths=new HashSet<>();
+        if(complete&&files.length()<5||!NexusLibraryProtocol.sha(result.optString("frozenProgramDigest")))throw new SecurityException("Unexpected source package extent.");
+        Set<String> paths=new HashSet<>();long bytes=0;
         for(int i=0;i<files.length();i++){JSONObject f=files.getJSONObject(i);String path=f.getString("path"),source=f.getString("source");
+            bytes=Math.addExact(bytes,(long)source.length()*8L+(long)path.length()*4L);requireSourceByteHeadroom(bytes);
             if(path.isBlank()||path.startsWith("/")||path.contains("\\")||path.contains("..")||!paths.add(path)||
                 !NexusLibraryProtocol.hash(source.getBytes(StandardCharsets.UTF_8)).equals(f.opt("sha256")))
                 throw new SecurityException("Generated source package bytes or path changed.");}

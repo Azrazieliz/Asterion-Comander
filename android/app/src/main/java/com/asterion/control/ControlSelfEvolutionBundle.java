@@ -4,6 +4,8 @@ import org.json.JSONArray;
 import org.json.JSONObject;
 import java.nio.charset.StandardCharsets;
 import java.util.HashMap;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.HashSet;
 import java.util.Map;
 import java.util.Set;
@@ -22,42 +24,56 @@ final class ControlSelfEvolutionBundle {
             .put("maxObservationClasses",3000).put("maxCompositionDepth",3);
     }
     private record Prior(JSONObject task,JSONObject scope,JSONObject result,JSONArray sourceOverlays){}
-    private static Prior prior(ControlCognitiveTasks tasks,ControlCognitiveStore store,String id,String digest)throws Exception{return prior(tasks,store,id,digest,new HashSet<>());}
-    private static Prior prior(ControlCognitiveTasks tasks,ControlCognitiveStore store,String id,String digest,Set<String> lineage)throws Exception{
-        if(!lineage.add(id)||lineage.size()>16)throw new SecurityException("Original source evolution lineage cycle or extent exceeded.");
-        JSONObject task=tasks.task(id),request=task.getJSONObject("request"),result=task.getJSONObject("result");
-        if(!("completed".equals(task.opt("status"))||"blocked".equals(task.opt("status")))||
-            task.optBoolean("workerActive",false)||task.optBoolean("deletionPending",false)||!task.optString("requestedControl").isEmpty()||
-            !ControlCognitiveTasks.requestSha256(result).equals(digest)||!Boolean.FALSE.equals(result.opt("publicationAuthorized"))||
-            !Boolean.FALSE.equals(result.opt("externalEffectsAuthorized")))throw new SecurityException("Exact independently assessed predecessor source system required.");
-        if(OP.equals(request.opt("operation"))){
-            if(!"native-interconnected-self-evolution-independently-qualified".equals(result.opt("state"))||!Boolean.FALSE.equals(result.opt("productionKernelActivated"))||!Boolean.FALSE.equals(result.opt("productionKernelActivationAuthorized")))
-                throw new SecurityException("Only a previously independently qualified isolated evolution can succeed.");
-            JSONObject previousScope=request.getJSONObject("reviewedSelfEvolutionBundle"),scopeBody=new JSONObject(previousScope.toString());String scopePin=scopeBody.getString("reviewDigest");scopeBody.remove("reviewDigest");
-            if(!scopePin.equals(ControlCognitiveTasks.requestSha256(scopeBody)))throw new SecurityException("Original prior evolution review changed.");
-            Prior ancestor=prior(tasks,store,previousScope.getString("priorTaskId"),previousScope.getString("priorResultDigest"),lineage);
-            JSONArray upgrades=previousScope.getJSONArray("reviewedUpgrades");for(int i=0;i<upgrades.length();i++)if(!ControlDocumentObjectiveWork.current(store,upgrades.getJSONObject(i).getJSONObject("independentReference")))throw new SecurityException("Prior component reference revoked.");
-            for(String k:new String[]{"independentEvaluationDocument","independentEvolutionScenarioDocument","independentMigrationEvaluationDocument"}){JSONObject d=previousScope.optJSONObject(k);if(d!=null&&!ControlDocumentObjectiveWork.current(store,d))throw new SecurityException("Prior independent evolution assessment revoked.");}
+    private record EvolutionLink(JSONObject result){}
+    /** Resolve the exact predecessor chain iteratively. A long valid history
+     * is not a permanent source competence ceiling. Check every live source
+     * and every immutable successor pin, without recursive stack growth or
+     * repeatedly copying the accumulated overlay array. */
+    private static Prior prior(ControlCognitiveTasks tasks,ControlCognitiveStore store,String id,String digest)throws Exception{
+        Set<String> seen=new HashSet<>();List<EvolutionLink> links=new ArrayList<>();
+        long retained=0;Runtime runtime=Runtime.getRuntime();
+        JSONObject selected=null,scope=null,previous=null;
+        while(true){
+            if(!seen.add(id))throw new SecurityException("Original source evolution lineage cycle.");
+            JSONObject task=tasks.task(id),request=task.getJSONObject("request"),result=task.getJSONObject("result");
+            if(selected==null)selected=task;
+            if(!("completed".equals(task.opt("status"))||"blocked".equals(task.opt("status")))||
+                task.optBoolean("workerActive",false)||task.optBoolean("deletionPending",false)||!task.optString("requestedControl").isEmpty()||
+                !ControlCognitiveTasks.requestSha256(result).equals(digest)||!Boolean.FALSE.equals(result.opt("publicationAuthorized"))||
+                !Boolean.FALSE.equals(result.opt("externalEffectsAuthorized")))throw new SecurityException("Exact independently assessed predecessor source system required.");
+            // Approximate retained decoded JSON size conservatively. Resource
+            // exhaustion is deferred, not evidence that the chain is invalid.
+            retained=Math.addExact(retained,Math.multiplyExact((long)task.toString().length(),8L));
+            long available=runtime.maxMemory()-(runtime.totalMemory()-runtime.freeMemory());
+            if(retained>runtime.maxMemory()||available<0)throw new IllegalStateException("Resource grant cannot presently retain the original evolution lineage.");
+            if(OP.equals(request.opt("operation"))){
+                if(!"native-interconnected-self-evolution-independently-qualified".equals(result.opt("state"))||!Boolean.FALSE.equals(result.opt("productionKernelActivated"))||!Boolean.FALSE.equals(result.opt("productionKernelActivationAuthorized")))throw new SecurityException("Only a previously independently qualified isolated evolution can succeed.");
+                JSONObject priorScope=request.getJSONObject("reviewedSelfEvolutionBundle"),scopeBody=new JSONObject(priorScope.toString());String scopePin=scopeBody.getString("reviewDigest");scopeBody.remove("reviewDigest");
+                if(!scopePin.equals(ControlCognitiveTasks.requestSha256(scopeBody)))throw new SecurityException("Original prior evolution review changed.");
+                JSONArray upgrades=priorScope.getJSONArray("reviewedUpgrades");for(int i=0;i<upgrades.length();i++)if(!ControlDocumentObjectiveWork.current(store,upgrades.getJSONObject(i).getJSONObject("independentReference")))throw new SecurityException("Prior component reference revoked.");
+                for(String k:new String[]{"independentEvaluationDocument","independentEvolutionScenarioDocument","independentMigrationEvaluationDocument"}){JSONObject d=priorScope.optJSONObject(k);if(d!=null&&!ControlDocumentObjectiveWork.current(store,d))throw new SecurityException("Prior independent evolution assessment revoked.");}
+                links.add(new EvolutionLink(result));id=priorScope.getString("priorTaskId");digest=priorScope.getString("priorResultDigest");continue;
+            }
+            if(!ControlSourceSystemInvention.OP.equals(request.opt("operation"))||!"asterion.control.invented-source-system/1".equals(result.opt("schema"))||
+                !"native-independent-source-system-package-proposed".equals(result.opt("state"))||!Boolean.FALSE.equals(result.opt("productionActivationAuthorized"))||
+                !NexusLibraryProtocol.sha(result.optString("frozenProgramDigest")))throw new SecurityException("Exact independently assessed predecessor source system required.");
+            scope=request.getJSONObject("reviewedSystemInvention");ControlSourceSystemInvention.admit(store,scope);previous=result;break;
+        }
+        JSONArray overlays=new JSONArray();
+        for(int i=links.size()-1;i>=0;i--){EvolutionLink link=links.get(i);JSONObject result=link.result;
             JSONObject sealed=result.getJSONObject("qualifiedEvolutionBundle"),body=sealed.getJSONObject("body"),successor=body.getJSONObject("successorSystem");
             if(!NexusLibraryProtocol.sha(sealed.optString("digest"))||!Boolean.FALSE.equals(body.opt("productionKernelActivationAuthorized"))||
-                !ancestor.result.getString("frozenProgramDigest").equals(body.opt("predecessorProgramDigest"))||
+                !previous.getString("frozenProgramDigest").equals(body.opt("predecessorProgramDigest"))||
                 !successor.getString("frozenProgramDigest").equals(body.opt("successorProgramDigest"))||
-                !ControlCognitiveTasks.requestSha256(new JSONObject().put("rows",body.getJSONArray("componentUpgrades"))).equals(ControlCognitiveTasks.requestSha256(new JSONObject().put("rows",result.getJSONArray("actualComponentUpgrades")))))
-                throw new SecurityException("Isolated predecessor successor lineage changed.");
-            JSONArray overlays=new JSONArray(ancestor.sourceOverlays.toString()),changes=body.getJSONArray("componentUpgrades");
-            for(int i=0;i<changes.length();i++)overlays.put(changes.getJSONObject(i));
-            return new Prior(task,ancestor.scope,successor,overlays);
+                !ControlCognitiveTasks.requestSha256(new JSONObject().put("rows",body.getJSONArray("componentUpgrades"))).equals(ControlCognitiveTasks.requestSha256(new JSONObject().put("rows",result.getJSONArray("actualComponentUpgrades")))))throw new SecurityException("Isolated predecessor successor lineage changed.");
+            JSONArray changes=body.getJSONArray("componentUpgrades");for(int j=0;j<changes.length();j++)overlays.put(changes.getJSONObject(j));previous=successor;
         }
-        if(!ControlSourceSystemInvention.OP.equals(request.opt("operation"))||!"asterion.control.invented-source-system/1".equals(result.opt("schema"))||
-            !"native-independent-source-system-package-proposed".equals(result.opt("state"))||!Boolean.FALSE.equals(result.opt("productionActivationAuthorized"))||
-            !NexusLibraryProtocol.sha(result.optString("frozenProgramDigest")))throw new SecurityException("Exact independently assessed predecessor source system required.");
-        JSONObject scope=request.getJSONObject("reviewedSystemInvention");ControlSourceSystemInvention.admit(store,scope);
-        return new Prior(task,scope,result,new JSONArray());
+        return new Prior(selected,scope,previous,overlays);
     }
     static JSONObject review(ControlCognitiveTasks tasks,ControlCognitiveStore store,String priorTask,String priorDigest,String objective,
                               JSONArray upgrades,JSONObject acceptance,JSONObject scenarios,String migrationObjective,JSONObject migrationAcceptance)throws Exception{
         Prior p=prior(tasks,store,priorTask,priorDigest);String project=p.scope.getString("project");
-        if(objective==null||objective.isBlank()||objective.length()>32768||upgrades==null||upgrades.length()<2||upgrades.length()>8)
+        if(objective==null||objective.isBlank()||objective.length()>32768||upgrades==null||upgrades.length()<2)
             throw new SecurityException("Original interconnected evolution objective and at least two source upgrade objectives required.");
         JSONArray originals=p.scope.getJSONArray("reviewedSourceRepositoryDocuments");Map<String,JSONObject> byRoot=new HashMap<>();
         Set<String> used=new HashSet<>(),roots=new HashSet<>(),hashes=new HashSet<>();
@@ -106,8 +122,8 @@ final class ControlSelfEvolutionBundle {
     }
     private static String load(ControlCognitiveStore store,JSONObject selected)throws Exception{
         if(!ControlDocumentObjectiveWork.current(store,selected))throw new SecurityException("Original source evidence revoked.");
-        JSONObject doc=store.sourceSnapshot(selected.getString("sourceRoot"));String text=doc.getString("text");byte[] bytes=text.getBytes(StandardCharsets.UTF_8);
-        if(bytes.length>1024*1024||!NexusLibraryProtocol.hash(bytes).equals(selected.opt("sourceSha256"))||!selected.getString("sourceRevision").equals(doc.opt("revision")))
+        JSONObject doc=store.sourceSnapshot(selected.getString("sourceRoot"));String text=doc.getString("text");ControlSourceSystemInvention.requireSourceByteHeadroom((long)text.length()*8L);byte[] bytes=text.getBytes(StandardCharsets.UTF_8);
+        if(!NexusLibraryProtocol.hash(bytes).equals(selected.opt("sourceSha256"))||!selected.getString("sourceRevision").equals(doc.opt("revision")))
             throw new SecurityException("Original source evidence changed.");return text;
     }
     private static JSONObject manifest(JSONObject snapshot)throws Exception{

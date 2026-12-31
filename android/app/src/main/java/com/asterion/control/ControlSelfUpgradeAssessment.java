@@ -42,6 +42,7 @@ final class ControlSelfUpgradeAssessment {
             .put("originalConstructionContentPins",failure.getJSONArray("originalUnifiedExperienceConstructionSourcePins"))
             .put("sourceDependencies",failure.getJSONArray("originalUnifiedExperienceSourceDependencies"))
             .put("originalOwnerReviewedFailureBasisDigest",failure.getString("basisDigest")).put("externalEffectsAuthorized",false));
+        JSONObject actualGrant=request.optJSONObject("grant");if(actualGrant!=null&&actualGrant.optLong("memoryBytes")>0)query.put("grant",new JSONObject().put("memoryBytes",actualGrant.getLong("memoryBytes")));
         JSONObject result=call.call(query);
         admit(app,tasks,scope);if(!"asterion.control.self-upgrade-worker-assessment/1".equals(result.opt("schema"))||!Boolean.FALSE.equals(result.opt("productionKernelActivated"))||!Boolean.FALSE.equals(result.opt("actualWholeIntelligenceBehaviorEstablished")))throw new SecurityException("Unexpected independent self-upgrade observation.");
         return result.put("exactPairedWorkerReceiptRevalidated",true).put("actualOriginalSourceUpgradeTaskId",scope.getString("taskId")).put("complete",true).put("objectiveComplete",false);

@@ -79,8 +79,13 @@ class NativeSelfUpgradeGate:
         if behavior_gate is not None and any(p.is_relative_to(self.canonical) or p.is_relative_to(self.isolated) for p in (behavior_gate.suite_file,behavior_gate.comparator)):
             raise ValueError("independent oracle and trusted comparator must remain outside source candidate trees")
         self.behavior_gate=behavior_gate
-        if (not self.pairs and behavior_gate is None) or len(self.pairs)>8:
+        if not self.pairs and behavior_gate is None:
             raise ValueError("independent_whole_evolution_verification_profiles_required")
+        # Derive source transaction admission from the trusted isolated
+        # runtime configuration, never a request-supplied count or grant.
+        resources=[g for old,new,_ in self.pairs for g in (old,new)]
+        if behavior_gate is not None:resources.append(behavior_gate)
+        self.source_extent=min(min(g.memory_mb,g.work_mb) for g in resources)*1024*1024//4
 
     def verify(self, *, transaction, approved_transport_sha256, baseline_commit, trusted_built_source_identity):
         if not isinstance(transaction,dict) or not isinstance(transaction.get("body"),dict):
@@ -95,14 +100,17 @@ class NativeSelfUpgradeGate:
             or any(body.get(k) is not False for k in ("originalLocalSourceModified","candidateWholeBuildEstablished","productionActivationAuthorized","externalEffectsAuthorized"))):
             raise ValueError("owner_reviewed_self_evolution_scope_changed")
         original=body.get("originalBuiltSourcePins")
-        if not isinstance(original,dict) or not original or len(original)>8192:
+        if not isinstance(original,dict) or not original:
             raise ValueError("exact_original_built_source_manifest_required")
+        extent=0
         for path,pin in original.items():
             _source_path(path,generated=False)
             if not _valid_pin(pin) or any(ord(c)>127 for c in path):
                 raise ValueError("invalid_original_built_source_pin")
+            extent+=len(path.encode("utf-8"))+128
+            if extent>self.source_extent:raise ValueError("self_evolution_source_manifest_resource_grant_exhausted")
         edits=body.get("exactChangedFileTransaction")
-        if not isinstance(edits,list) or not edits or len(edits)>256:
+        if not isinstance(edits,list) or not edits:
             raise ValueError("exact_self_evolution_source_edits_required")
         changed={}; replacements={};affected=set();additions=set()
         for row in edits:
@@ -113,17 +121,21 @@ class NativeSelfUpgradeGate:
             before=row.get("beforeSource");after=row.get("afterSource")
             if not isinstance(after,str):raise ValueError("self_evolution_exact_source_content_required")
             new=after.encode('utf-8');p=PurePosixPath(path)
+            extent+=len(new)*2+len(path.encode("utf-8"))+256
+            if extent>self.source_extent:raise ValueError("self_evolution_source_transaction_resource_grant_exhausted")
             if path in original:
                 if not isinstance(before,str) or row.get("beforeSha256")!=original[path]:raise ValueError("self_evolution_source_preimage_changed")
                 old=before.encode('utf-8')
-                if len(old)>8*1024*1024 or old==new or _hash(old)!=original[path]:raise ValueError("self_evolution_exact_source_content_changed")
+                extent+=len(old)*2
+                if extent>self.source_extent:raise ValueError("self_evolution_source_transaction_resource_grant_exhausted")
+                if old==new or _hash(old)!=original[path]:raise ValueError("self_evolution_exact_source_content_changed")
             else:
                 if "beforeSource" not in row or "beforeSha256" not in row or before is not None or row["beforeSha256"] is not None:
                     raise ValueError("explicit_original_source_absence_required")
                 if not (path.startswith("native/control-") and "/src/" in path and p.suffix==".rs" or path.startswith("android/app/src/main/") and p.suffix in {".java",".kt",".xml"}):
                     raise ValueError("new_owned_implementation_source_required")
                 additions.add(path)
-            if len(new)>8*1024*1024 or _hash(new)!=row["afterSha256"]:raise ValueError("self_evolution_exact_source_content_changed")
+            if _hash(new)!=row["afterSha256"]:raise ValueError("self_evolution_exact_source_content_changed")
             if "tests" in p.parts or "androidTest" in p.parts or "test" in p.parts or p.name in {"Cargo.toml","Cargo.lock","build.gradle","build.gradle.kts","settings.gradle","settings.gradle.kts","independent_intelligence_suite.rs"}:
                 raise ValueError("independent_verification_or_build_authority_cannot_be_edited_by_same_candidate")
             if path.startswith("native/control-"):affected.add("rust")
@@ -146,7 +158,9 @@ class NativeSelfUpgradeGate:
             if op["candidate_sha256"]:
                 raise ValueError("baseline_must_not_include_candidate_source")
             profile_identity={"name":name,"kind":type(old).__name__,"configuration":{k:v for k,v in op.items() if k!="candidate_sha256"},"toolchainAndResources":{k:getattr(old,k) for k in ("image","timeout_s","memory_mb","work_mb","cpus")}}
-            profile_identities.append(_hash(json.dumps(profile_identity,sort_keys=True,ensure_ascii=False,separators=(',',':')).encode('utf-8')))
+            identity=_hash(json.dumps(profile_identity,sort_keys=True,ensure_ascii=False,separators=(',',':')).encode('utf-8'))
+            if identity in profile_identities:raise ValueError("duplicate_independent_evolution_verification_profile")
+            profile_identities.append(identity)
             covered.add("rust" if isinstance(old,IsolatedRustBuilds) else "android")
         if self.behavior_gate is not None:
             if original.get(self.behavior_gate.manifest_path)!=self.behavior_gate.original_manifest_sha256:raise ValueError("independent_intelligence_suite_original_manifest_changed")

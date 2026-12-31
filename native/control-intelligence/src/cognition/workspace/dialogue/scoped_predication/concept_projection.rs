@@ -50,6 +50,42 @@ impl Banks{
   Ok(Some(json!({"actualExactCommonOriginalLexicalConcept":a,"actualOriginalSourceLexicalWitnesses":ap,"actualOriginalQueryLexicalWitnesses":bp,"actualSharedIndependentCoreRoleOrientation":common,"actualAllOriginalSourceAndQuerySensesPreserved":true,"actualNoUniversalTranslationAsserted":true})))
  }
 }
+impl Banks{
+ // A source sense intersection is an explicitly conditional interpretation,
+ // not an equivalence or permission to replace a retained fact. Reacquire
+ // both original lexical inventories instead of trusting stored candidate IDs.
+ fn original_lexeme_senses(&mut self,language:&str,lemma:&str,part:&str,c:&AtomicBool)->Result<(BTreeSet<String>,Value),String>{
+  if language=="en"{let category=match part{"VERB"=>"v","NOUN"=>"n",_=>return Ok((BTreeSet::new(),Value::Null))};let original=self.english()?.original_candidates(lemma,category,c)?;return Ok((original.keys().cloned().collect(),json!({"actualOriginalSenseInventory":original})));}
+  if !matches!(language,"fr"|"de"|"ja"){return Ok((BTreeSet::new(),Value::Null));}
+  let original=self.foreign()?.source_lemma_evidence(language,lemma,Some(part),c)?;let rows=self.foreign()?.english_senses(language,lemma,Some(part),c)?;
+  let ids=rows.iter().filter_map(|r|r["englishSourceSynset"].as_str().map(str::to_owned)).collect();Ok((ids,json!({"actualOriginalSourceLemmaInventory":original,"actualMappedOriginalSenseWitnesses":rows})))
+ }
+ pub(super) fn conditional_nominal_identity(&mut self,source:&Value,requested:&Value,c:&AtomicBool)->Result<Option<Value>,String>{
+  if source["language"]==requested["language"]{return Ok(None);}
+  let mut inventories=vec![];let mut sides=vec![];
+  for head in [source,requested]{let Some(language)=head["language"].as_str()else{return Ok(None);};let Some(forms)=head["alternatives"].as_array().filter(|v|!v.is_empty())else{return Ok(None);};let mut all=BTreeSet::new();for form in forms{let Some(lemma)=form.as_str()else{return Ok(None);};let(ids,proof)=self.original_lexeme_senses(language,lemma,"NOUN",c)?;all.extend(ids);inventories.push(json!({"actualOriginalLanguage":language,"actualOriginalLemma":lemma,"actualOriginalLexicalEvidence":proof}));}sides.push(all);}
+  let common=sides[0].intersection(&sides[1]).cloned().collect::<BTreeSet<_>>();if common.is_empty(){return Ok(None);}
+  Ok(Some(json!({"actualConditionalOriginalSharedNounConcepts":common,"actualOriginalNominalSenseInventories":inventories,"actualSourceAndRequestedDescription": [source,requested],"actualContextMeaningAlternativesRemain":true,"actualNoReferentIdentityEstablished":true})))
+ }
+ pub(super) fn conditional_predicate_identity(&mut self,source:&Value,requested:&Value,source_roles:&[Value],requested_roles:&[Value],c:&AtomicBool)->Result<Option<Value>,String>{
+  let(Some(sl),Some(tl),Some(slemma),Some(tlemma))=(source["language"].as_str(),requested["language"].as_str(),source["lemma"].as_str(),requested["lemma"].as_str())else{return Ok(None);};
+  let (language,foreign,english,fr,er)=if sl=="en"{(tl,tlemma,slemma,requested_roles,source_roles)}else if tl=="en"{(sl,slemma,tlemma,source_roles,requested_roles)}else{return Ok(None);};
+  let inventory=|rows:&[Value]|rows.iter().map(|r|match r["role"].as_str()?{"subject"=>Some("nsubj".to_owned()),"object"=>Some("obj".to_owned()),"indirect-object"=>Some("iobj".to_owned()),_=>None}).collect::<Option<Vec<_>>>();
+  let (Some(a),Some(b))=(inventory(fr),inventory(er))else{return Ok(None);};if a.len()!=b.len()||a.is_empty(){return Ok(None);}
+  let (foreign_ids,foreign_proof)=self.original_lexeme_senses(language,foreign,"VERB",c)?;let(english_ids,english_proof)=self.original_lexeme_senses("en",english,"VERB",c)?;
+  let common=foreign_ids.intersection(&english_ids).cloned().collect::<BTreeSet<_>>();if common.is_empty(){return Ok(None);}
+  // The lexical source currently has independent intransitive and
+  // transitive frames. Unavailable frame evidence remains open rather
+  // than allowing a structurally unsupported proposition to become true.
+  let mut frames=vec![];for concept in common{if let Some(frame)=self.english()?.original_verb_role_witness(english,&concept,b.len(),c)?{frames.push(json!({"actualOriginalSharedConcept":concept,"actualOriginalEnglishFrameWitness":frame}));}}if frames.is_empty(){return Ok(None);}
+  let Some(role_proof)=control_language_structure::parallel_argument_runtime::source_disjoint_role_proposals(language,foreign,english,&a,&b,self.memory/4,c)?else{return Ok(None);};
+  let programs=role_proof["actualCompetingRolePrograms"].as_array().ok_or("E_INTEGRITY: source-disjoint role proposals")?;let mut same=vec![];
+  for program in programs{let agrees=program["actualMappedRoleInventory"].as_array().is_some_and(|rows|rows.iter().all(|r|r["sourceRole"]==r["targetRole"]));if agrees&&program["actualDistinctOriginalDocuments"].as_u64().unwrap_or(0)>1&&program["actualDistinctOtherPredicatePairs"].as_u64().unwrap_or(0)>1{same.push(program);}else if !agrees{return Ok(None);}}
+  if same.is_empty(){return Ok(None);}
+  Ok(Some(json!({"actualConditionalOriginalPredicateRoleTransfer":true,"actualOriginalForeignPredicateInventory":foreign_proof,"actualOriginalEnglishPredicateInventory":english_proof,"actualSharedOriginalSenseAndFrameAlternatives":frames,"actualSourceDisjointStructuralAnalogy":role_proof,"actualContextMeaningAlternativesRemain":true,"actualCurrentPredicateAndRoleIdentityNotEstablished":true})))
+ }
+}
+
 fn lexemes(head:&Value,source_side:bool)->Option<Vec<Lexeme>>{let language=head["language"].as_str()?;if !matches!(language,"en"|"fr"|"de"|"ja"){return None;}let values=head["alternatives"].as_array()?;if values.is_empty(){return None;}values.iter().map(|v|Some(Lexeme{language:language.into(),lemma:v.as_str()?.into(),source_side})).collect()}
 /// Composition supplies the monotonicity proof. Only native explicit
 /// existential noun operands (or typed existential question variable)

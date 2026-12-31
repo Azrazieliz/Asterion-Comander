@@ -66,7 +66,7 @@ pub struct Word{pub form:String,pub lemma:String,pub tag:String,pub head:usize,p
 #[derive(Clone,Debug,Serialize,Deserialize)]
 pub struct Sentence{pub source:String,pub text:String,pub words:Vec<Word>}
 #[derive(Clone,Debug,Default)]
-pub struct Corpus{pub sentences:Vec<Sentence>,pub splits:BTreeMap<String,Vec<String>>,pub malformed:usize}
+pub struct Corpus{pub sentences:Vec<Sentence>,pub splits:BTreeMap<String,Vec<String>>,pub split_counts:BTreeMap<String,BTreeMap<Vec<String>,u64>>,pub malformed:usize}
 fn morph(upos:&str,features:&str)->String{
     let fields=features.split('|').filter(|v|v.starts_with("Mood=")||v.starts_with("VerbForm=")||v.starts_with("Polarity=")||v.starts_with("PronType=")).collect::<Vec<_>>();
     if fields.is_empty(){upos.to_owned()}else{format!("{}|{}",upos,fields.join("|"))}
@@ -82,7 +82,7 @@ pub fn read_conllu(text:&str,c:&AtomicBool)->Result<Corpus>{
         if valid{
             for(a,b,surface)in ranges.drain(..){
                 if a>0&&a<=b&&b<=n{let forms=words[a-1..b].iter().map(|w|w.form.clone()).collect::<Vec<_>>();
-                    if forms.concat()==surface{corpus.splits.entry(surface.to_lowercase()).or_insert_with(||forms.iter().map(|s|s.to_lowercase()).collect());}}
+                    if forms.concat()==surface{let key=surface.to_lowercase();let parts=forms.iter().map(|s|s.to_lowercase()).collect::<Vec<_>>();corpus.splits.entry(key.clone()).or_insert_with(||parts.clone());let count=corpus.split_counts.entry(key).or_default().entry(parts).or_default();*count=count.saturating_add(1);}}
             }
             corpus.sentences.push(Sentence{source:std::mem::take(source),text:std::mem::take(sentence),words:std::mem::take(words)});
         }else{corpus.malformed+=1;source.clear();sentence.clear();words.clear();ranges.clear();}
@@ -279,6 +279,9 @@ pub fn train(fit:&Corpus,dev:&Corpus,language:&str,tag_epochs:usize,parse_epochs
         if best_tagger.is_none()||correct>best_tag_correct{best_tag_correct=correct;best_tagger=Some(frozen);}
     }
     let frozen=best_tagger.ok_or("E_STRUCTURE: tag fitting")?;let mut model=StructureModel{schema:SCHEMA.into(),revision:String::new(),language:language.into(),tags,relations,tagger:frozen,parser:SparseWeights::empty(2+2*relation_ids.len()),splits:fit.splits.clone(),affix,training:provenance,semantic:None};
+    // New fitting retains the exact split support instead of reducing every
+    // observed multiword boundary to a deterministic dictionary entry.
+    model.training["sourceMultiwordBoundaryCounts"]=json!(fit.split_counts.iter().map(|(surface,variants)|(surface.clone(),variants.iter().map(|(parts,count)|json!({"parts":parts,"count":count})).collect::<Vec<_>>())).collect::<BTreeMap<_,_>>());
     let cached=fit.sentences.iter().map(|s|{let tokens=corpus_tokens(s,affix);let tags=tags_for(&model,&tokens);let ranks=gold_order(&s.words);(tokens,tags,ranks)}).collect::<Vec<_>>();
     let mut parser=TrainWeights::new(model.parser.classes);let mut best_parser=None;let mut best_las=0u64;let mut history=vec![];
     for epoch in 0..parse_epochs{shuffle(&mut order,&mut random);let mut skipped=0u64;let mut transitions=0u64;
@@ -319,25 +322,55 @@ fn acquired_elision(model:&StructureModel,raw:&str,start:usize,end:usize)->Optio
  if !matches!(category,"DET"|"PRON"|"ADP"|"SCONJ"|"CCONJ"|"PART"|"AUX"|"ADV"){return None;}
  let [prefix,suffix]=probe;Some((prefix,suffix))
 }
-fn tokenize(text:&str,model:&StructureModel,memory:u64,cancel:&AtomicBool)->Result<Vec<Token>>{
+// A legacy split inventory records existence, not dominance. If the
+// independently retained exact same fitting source attests a whole word,
+// the least frequent component (adjusted for multiplicity) is an upper
+// bound on how many occurrences could have produced the recorded split.
+// This projects source observations without training or changing the model.
+fn original_boundary_support(model:&StructureModel,form:&str,parts:&[String])->(bool,bool,Value){
+ let raw=form.to_lowercase();let Some(space)=model.semantic.as_ref()else{return(false,false,Value::Null);};
+ let fit=model.training["fitSha256"].as_str();let source=&space.provenance["originalSource"];
+ let same_source=fit.is_some_and(|fit|source["sha256"].as_str().or_else(||source["fitSha256"].as_str())==Some(fit));
+ if !same_source{return(false,false,Value::Null);}
+ let surface_count=|key:&str|space.forms.get(key).map(|rows|rows.iter().map(|(_,n)|u64::from(*n)).fold(0u64,u64::saturating_add)).unwrap_or(0);
+ let whole=surface_count(&raw);if whole==0{return(false,false,Value::Null);}
+ let mut multiplicity=BTreeMap::<&str,u64>::new();for part in parts{*multiplicity.entry(part.as_str()).or_default()+=1;}
+ let upper=multiplicity.iter().map(|(key,n)|surface_count(key)/(*n)).min().unwrap_or(0);
+ let exact=model.training["sourceMultiwordBoundaryCounts"][&raw].as_array().into_iter().flatten().find(|r|r["parts"]==json!(parts)).and_then(|r|r["count"].as_u64());
+ // In the legacy source a recorded split did occur, even if a later
+ // distributional component lacks its spelling. Do not invent counts.
+ let support=exact.unwrap_or(upper.max(1));let prefer_whole=whole>support;
+ let ambiguous=if let Some(exact)=exact{whole>0&&exact>0}else{whole<=support};
+ (prefer_whole,ambiguous,json!({"actualOriginalWholeBoundaryCount":whole,"actualOriginalSplitCount":exact,"actualLegacySplitCountUpperBound":upper,"actualOriginalSplitComponents":parts,"actualSourceFitSha256":fit,"actualBoundaryAlternativesNotSemanticTruth":true}))
+}
+struct BoundaryAlternative{start:usize,end:usize,replacement:Vec<Token>,evidence:Value}
+fn source_tokenization(text:&str,model:&StructureModel,memory:u64,cancel:&AtomicBool)->Result<(Vec<Token>,Vec<BoundaryAlternative>,Vec<Value>)>{
     if let Some(profile)=model.training.get("sourceSegmentation"){
         let paths=source_segmentation::segment_with_grant(profile,text,1,memory,cancel)?;
-        return Ok(paths.first().map(|spans|spans.iter().map(|p|Token::new(&text[p.start..p.end],p.start,p.end,model.affix)).collect()).unwrap_or_default());
+        return Ok((paths.first().map(|spans|spans.iter().map(|p|Token::new(&text[p.start..p.end],p.start,p.end,model.affix)).collect()).unwrap_or_default(),vec![],vec![]));
     }
-    let mut raw=Vec::new();let mut iter=text.char_indices().peekable();
-    while let Some((start,ch))=iter.next(){if ch.is_whitespace(){continue;}let mut end=start+ch.len_utf8();
+    let mut raw=Vec::new();let mut alternatives=vec![];let mut evidence=vec![];let mut iter=text.char_indices().peekable();
+    while let Some((start,ch))=iter.next(){cancelled(cancel)?;if ch.is_whitespace(){continue;}let mut end=start+ch.len_utf8();
         if ch.is_alphanumeric()||ch=='_'{
             while let Some(&(i,c))=iter.peek(){if c.is_alphanumeric()||c=='_'||c=='\''||c=='’'{iter.next();end=i+c.len_utf8();}else{break;}}
         }
         let form=&text[start..end];if let Some(parts)=model.splits.get(&form.to_lowercase()){
             let mut offsets=vec![];let mut pos=start;let mut valid=true;
             for part in parts{let Some(next)=pos.checked_add(part.len())else{valid=false;break;};if next>end||text.get(pos..next).is_none_or(|v|v.to_lowercase()!=*part){valid=false;break;}offsets.push((pos,next));pos=next;}
-            if valid&&pos==end&&offsets.len()>1{for(a,b)in offsets{raw.push(Token::new(&text[a..b],a,b,model.affix));}continue;}
+            if valid&&pos==end&&offsets.len()>1{
+             let (whole,ambiguous,mut proof)=original_boundary_support(model,form,parts);
+             let unsplit=vec![Token::new(form,start,end,model.affix)];let split=offsets.into_iter().map(|(a,b)|Token::new(&text[a..b],a,b,model.affix)).collect::<Vec<_>>();
+             if proof.is_object(){proof["actualOriginalSpan"]=json!([start,end]);proof["actualSelectedWholeBoundary"]=json!(whole);proof["actualCompetingBoundaryRequiresSearch"]=json!(ambiguous);evidence.push(proof.clone());}
+             if ambiguous{alternatives.push(BoundaryAlternative{start,end,replacement:if whole{split.clone()}else{unsplit.clone()},evidence:proof});}
+             raw.extend(if whole{unsplit}else{split});continue;
+            }
         }
         if let Some((prefix,suffix))=acquired_elision(model,form,start,end){raw.push(prefix);raw.push(suffix);continue;}
         raw.push(Token::new(form,start,end,model.affix));
-    }Ok(raw)
+    }Ok((raw,alternatives,evidence))
 }
+fn tokenize(text:&str,model:&StructureModel,memory:u64,cancel:&AtomicBool)->Result<Vec<Token>>{source_tokenization(text,model,memory,cancel).map(|v|v.0)}
+
 fn clause_relation(label:&str)->bool{matches!(label.split(':').next().unwrap_or(label),"root"|"conj"|"ccomp"|"xcomp"|"advcl"|"acl"|"parataxis")}
 fn subtree(root:usize,children:&[Vec<usize>])->Vec<usize>{let mut out=vec![];let mut stack=vec![root];while let Some(n)=stack.pop(){out.push(n);stack.extend(children[n].iter().copied());}out.sort_unstable();out}
 /// Every node and role is tied to exact source offsets. This result is an
@@ -400,7 +433,7 @@ pub fn validate(model:&StructureModel)->Result<()> {
 pub fn compact(model:&mut StructureModel)->Result<()> {validate(model)?;model.training["unpackedPredecessorRevision"]=json!(model.revision);model.tagger.pack();model.parser.pack();model.tagger.narrow();model.parser.narrow();model.tagger.shrink();model.parser.shrink();model.training["exactPackedWeights"]=json!(true);model.revision=model_identity(model)?;Ok(())}
 pub fn resident_bytes(model:&StructureModel)->u64{
     let lexical=model.semantic.as_ref().map_or(0,|m|m.lexemes.iter().map(|(key,v)|key.capacity()as u64+64+v.capacity()as u64*2).sum::<u64>()+m.subwords.values().map(|v|64+v.capacity()as u64*2).sum::<u64>()+m.forms.iter().map(|(key,rows)|key.capacity()as u64+64+rows.iter().map(|(word,_)|word.capacity()as u64+32).sum::<u64>()).sum::<u64>());
-    model.tagger.resident().saturating_add(model.parser.resident()).saturating_add(lexical).saturating_add(model.training.get("sourceSegmentation").map(source_segmentation::resident_bytes).unwrap_or(0)).saturating_add((model.tags.len()+model.relations.len())as u64*128).saturating_add(model.splits.len()as u64*128).saturating_add(65536)
+    model.tagger.resident().saturating_add(model.parser.resident()).saturating_add(lexical).saturating_add(model.training.get("sourceSegmentation").map(source_segmentation::resident_bytes).unwrap_or(0)).saturating_add(model.training.get("sourceMultiwordBoundaryCounts").map(|v|serde_json::to_vec(v).map_or(0,|v|v.len()as u64*8)).unwrap_or(0)).saturating_add((model.tags.len()+model.relations.len())as u64*128).saturating_add(model.splits.len()as u64*128).saturating_add(65536)
 }
 pub fn write_gzip(model:&StructureModel,mut out:impl Write)->Result<()> {validate(model)?;let mut encoder=flate2::write::GzEncoder::new(&mut out,flate2::Compression::best());serde_json::to_writer(&mut encoder,model).map_err(|e|e.to_string())?;encoder.finish().map_err(|e|e.to_string())?;Ok(())}
 // Source-trained JSON is large. serde_json's streaming reader requests

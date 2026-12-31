@@ -7,11 +7,40 @@ static BANK:OnceLock<Result<Value,String>>=OnceLock::new();
 pub fn lookup(language:&str,source:&str,target:&str,grant:u64)->Result<Option<Value>,String>{
  if !matches!(language,"fr"|"de"|"ja")||source.is_empty()||target.is_empty()||source.len()>256||target.len()>256{return Ok(None);}
  if grant<(SOURCE.len()as u64).saturating_mul(16).saturating_add(1<<20){return Err("E_RESOURCE: original bilingual participant evidence".into());}
+ let b=source_bank()?;
+ let pair=&b["byLanguage"][language][source.to_lowercase().trim()][target.to_lowercase().trim()];if !pair.is_object(){return Ok(None);}
+ Ok(Some(json!({"schema":"asterion.control.actual-parallel-argument-occurrences/1","sourceLanguage":language,"targetLanguage":"en","observedSourcePredicate":source,"observedTargetPredicate":target,"actualSourceExamples":pair,"originalSourceAttribution":b["originalSourceAttribution"][language],"originalEnglishDictionarySha256":b["originalEnglishDictionarySha256"],"interlingualSourcePack":b["interlingualSourcePack"],"sourceRolesComparedOnlyAfterParticipantIdentity":true,"unmatchedSlotsAreNotNegativeFacts":true,"sameRolesOrSenseInCurrentUtteranceEstablished":false,"unconditionalTranslationQualified":false,"externalEffectsAuthorized":false})))
+}
+
+fn source_bank()->Result<&'static Value,String>{
  let b=BANK.get_or_init(||serde_json::from_slice::<Value>(SOURCE).map_err(|e|e.to_string()).and_then(|v|{
   if v["schema"]!="asterion.control.passage-anchored-original-argument-bank/1"||v["knownExamplesDoNotProveNewContext"]!=true{return Err("E_INTEGRITY: original parallel argument pack".into());}Ok(v)
  })).as_ref().map_err(Clone::clone)?;
- let pair=&b["byLanguage"][language][source.to_lowercase().trim()][target.to_lowercase().trim()];if !pair.is_object(){return Ok(None);}
- Ok(Some(json!({"schema":"asterion.control.actual-parallel-argument-occurrences/1","sourceLanguage":language,"targetLanguage":"en","observedSourcePredicate":source,"observedTargetPredicate":target,"actualSourceExamples":pair,"originalSourceAttribution":b["originalSourceAttribution"][language],"originalEnglishDictionarySha256":b["originalEnglishDictionarySha256"],"interlingualSourcePack":b["interlingualSourcePack"],"sourceRolesComparedOnlyAfterParticipantIdentity":true,"unmatchedSlotsAreNotNegativeFacts":true,"sameRolesOrSenseInCurrentUtteranceEstablished":false,"unconditionalTranslationQualified":false,"externalEffectsAuthorized":false})))
+ Ok(b)
+}
+/// Learn a structural proposal on original participant identities from
+/// *other* predicates. No spelling or role label establishes participant
+/// identity; both independently observed inventories must be complete.
+/// Preserve conflicting bijections and source-disjoint provenance.
+pub fn source_disjoint_role_proposals(language:&str,source:&str,target:&str,source_roles:&[String],target_roles:&[String],grant:u64,cancel:&AtomicBool)->Result<Option<Value>,String>{
+ if !matches!(language,"fr"|"de"|"ja")||source_roles.is_empty()||source_roles.len()!=target_roles.len(){return Ok(None);}
+ let required=(SOURCE.len()as u64).saturating_mul(16).saturating_add(1<<20);if grant<required{return Err("E_RESOURCE: source-disjoint participant evidence".into());}
+ let bank=source_bank()?;let left=source_roles.iter().cloned().collect::<BTreeSet<_>>();let right=target_roles.iter().cloned().collect::<BTreeSet<_>>();if left.len()!=source_roles.len()||right.len()!=target_roles.len(){return Ok(None);}
+ let mut mappings=BTreeMap::<BTreeMap<String,String>, Vec<Value>>::new();let mut retained=0u64;
+ for (sl,pairs) in bank["byLanguage"][language].as_object().into_iter().flatten(){if sl==source{continue;}for(tl,pair)in pairs.as_object().into_iter().flatten(){if tl==target{continue;}
+  for event in pair["shownEvents"].as_array().into_iter().flatten(){if cancel.load(Ordering::Acquire){return Err("E_CANCELLED: source-disjoint participant role evidence".into());}
+   if event["unmatchedSourceSlots"].as_array().is_none_or(|v|!v.is_empty())||event["unmatchedTargetSlots"].as_array().is_none_or(|v|!v.is_empty()){continue;}
+   let Some(roles)=event["roles"].as_array()else{continue;};if roles.len()!=left.len(){continue;}
+   let mut map=BTreeMap::new();let mut used=BTreeSet::new();let mut valid=true;
+   for row in roles{let(Some(a),Some(b))=(row["sourceRole"].as_str(),row["targetRole"].as_str())else{valid=false;break;};if !(row["independentAnchor"].is_object()||row["independentIdentityWitness"].is_object())||map.insert(a.to_owned(),b.to_owned()).is_some()||!used.insert(b.to_owned()){valid=false;break;}}
+   if !valid||map.keys().cloned().collect::<BTreeSet<_>>()!=left||used!=right{continue;}
+   let witness=json!({"actualSourcePredicate":sl,"actualTargetPredicate":tl,"actualOriginalDocument":event["document"],"actualOriginalSentence":event["sentence"],"actualSourceTextSha256":event["sourceTextSha256"],"actualTargetTextSha256":event["targetTextSha256"],"actualOriginalRoleOccurrences":roles});
+   let extent=(serde_json::to_vec(&witness).map_err(|e|e.to_string())?.len()as u64).saturating_mul(8);if retained.saturating_add(extent)>grant.saturating_sub(required){return Err("E_RESOURCE: source-disjoint role proposal witnesses".into());}retained+=extent;mappings.entry(map).or_default().push(witness);
+  }
+ }}
+ let programs=mappings.into_iter().map(|(map,witnesses)|{let documents=witnesses.iter().filter_map(|r|r["actualOriginalDocument"].as_str()).collect::<BTreeSet<_>>();let pairs=witnesses.iter().map(|r|json!([r["actualSourcePredicate"],r["actualTargetPredicate"]]).to_string()).collect::<BTreeSet<_>>();json!({"actualMappedRoleInventory":map_rows(&map),"actualDistinctOriginalDocuments":documents.len(),"actualDistinctOtherPredicatePairs":pairs.len(),"actualOriginalSourceDisjointWitnesses":witnesses})}).collect::<Vec<_>>();
+ if programs.is_empty(){return Ok(None);}
+ Ok(Some(json!({"actualSourceLanguage":language,"actualTargetLanguage":"en","actualExcludedSourceLemma":source,"actualExcludedTargetLemma":target,"actualOriginalSourceRoleInventory":left,"actualOriginalTargetRoleInventory":right,"actualCompetingRolePrograms":programs,"actualCompleteSourceRoleInventoryRequired":true,"actualSourcePackSha256":crate::hash(SOURCE),"actualOriginalSourceAttribution":bank["originalSourceAttribution"][language],"actualPredicateMeaningNotEstablished":true,"externalEffectsAuthorized":false})))
 }
 
 /// A role graph node is a language plus its complete exact grammatical
