@@ -1367,7 +1367,8 @@ final class ControlAssistantMemory {
     }
     /** One selected encrypted canonical conversation, not project-wide
      * recall. The row identity is only an ephemeral revalidation pin. */
-    record CanonicalOwnerHistory(String project,String conversation,String rowPin,java.util.List<HistoricalOwnerPassage> passages,boolean partial){CanonicalOwnerHistory{passages=java.util.List.copyOf(passages);}}
+    record CanonicalAssistantPassage(String conversation,String message,String ownerMessage,String ownerTextSha256,String replyTextSha256,int messageIndex,int start,int end,String text,boolean complete){}
+    record CanonicalOwnerHistory(String project,String conversation,String rowPin,java.util.List<HistoricalOwnerPassage> passages,java.util.List<CanonicalAssistantPassage> replies,boolean partial){CanonicalOwnerHistory{passages=java.util.List.copyOf(passages);replies=java.util.List.copyOf(replies);}}
     private static String canonicalOwnerRowPin(byte[] nonce,long size,long updated)throws Exception{return ControlReviewedEvidence.sha(NexusLibraryProtocol.hash(nonce)+":"+size+":"+updated);}
     static boolean canonicalOwnerHistoryCurrent(Context c,String project,String conversation,String rowPin)throws Exception{
         if(!ControlAssistantPreferences.reuseHistory(c)||BrowserResearchText.PROJECT.equals(project)||!rowPin.matches("[a-f0-9]{64}"))return false;
@@ -1389,6 +1390,11 @@ final class ControlAssistantMemory {
         }
         return true;
     }
+    private static boolean eligibleCanonicalAssistant(JSONArray messages,int at)throws Exception{
+        if(at<=0||!eligibleCanonicalOwner(messages,at-1))return false;
+        JSONObject m=messages.getJSONObject(at),outcome=ControlObjectiveOutcome.restorePresentationSummary(m.optJSONObject("native_objective_presentation"),m.optString("text"));
+        return "assistant".equals(m.opt("role"))&&"completed".equals(m.opt("state"))&&!m.optString("text").isBlank()&&m.optString("source_id").isEmpty()&&!m.has("reviewed_sources")&&!m.optBoolean("visual")&&!m.optBoolean("capture_comparison")&&!m.optBoolean("reviewed_evidence")&&!m.has("action_receipt")&&!m.has("native_visual")&&!m.has("native_publication")&&!m.has("interface_state")&&m.optString("reviewed_local_work_root").isEmpty()&&outcome!=null&&Boolean.TRUE.equals(outcome.opt("meaningfulAnswerDelivered"))&&!outcome.optBoolean("verifiedExternalEffect")&&!"awaiting-action".equals(outcome.optString("fulfillmentState"))&&AssistantCapabilities.proposal(m.optString("text"))==null;
+    }
     /** The same-conversation read-only source bridge shares the existing
      * exact original owner eligibility and UTF-16 passage contract. Recent
      * text remains available for pronouns; query relevance can also select
@@ -1408,6 +1414,8 @@ final class ControlAssistantMemory {
                 JSONObject m=messages.getJSONObject(i);String id=m.getString("id");eligible.put(id,i);
                 if(!search.empty())search.add(conversation+"/"+id,project,"",m.getString("text"),updated,true);
             }
+            long possibleReplyChars=0;for(int at=messages.length()-1;at>0&&possibleReplyChars<allowance/2;at--){if(cancelled.getAsBoolean())throw new InterruptedException("canonical_assistant_history_cancelled");if(eligibleCanonicalAssistant(messages,at))possibleReplyChars+=messages.getJSONObject(at).getString("text").length();}
+            final int ownerAllowance=allowance-(int)Math.min(allowance/2,possibleReplyChars);
             java.util.ArrayList<HistoricalOwnerPassage> chosen=new java.util.ArrayList<>();int used=0;boolean partial=search.deferred();
             java.util.HashSet<String> selectedMessages=new java.util.HashSet<>();
             for(AssistantMemorySearch.Hit hit:search.selectedHits()){
@@ -1421,7 +1429,7 @@ final class ControlAssistantMemory {
             }
             for(var entry:eligible.entrySet()){
                 if(cancelled.getAsBoolean())throw new InterruptedException("canonical_owner_history_cancelled");if(selectedMessages.contains(entry.getKey()))continue;
-                String text=messages.getJSONObject(entry.getValue()).getString("text");int remaining=allowance-used;
+                String text=messages.getJSONObject(entry.getValue()).getString("text");int remaining=ownerAllowance-used;
                 if(remaining<=0){partial=true;break;}
                 int end=text.length();
                 while(end>0&&remaining>0){
@@ -1433,7 +1441,26 @@ final class ControlAssistantMemory {
             }
             chosen.sort(java.util.Comparator.comparingInt(HistoricalOwnerPassage::messageIndex).thenComparingInt(HistoricalOwnerPassage::start));partial|=search.deferred();
             if(!ControlAssistantPreferences.reuseHistory(c)||cancelled.getAsBoolean())throw new InterruptedException("canonical_owner_history_revoked");
-            return new CanonicalOwnerHistory(project,conversation,pin,chosen,partial);
+            // Preserve the actual assistant role and the paired original owner identity.
+            // These are exact prior statements, not corroborating sources or current instructions.
+            java.util.ArrayList<CanonicalAssistantPassage> replies=new java.util.ArrayList<>();
+            java.util.Set<Integer> paired=new java.util.HashSet<>();for(var passage:chosen)paired.add(passage.messageIndex());
+            int replyAllowance=Math.max(0,allowance-used);
+            for(int at=messages.length()-1;at>0;at--){
+                if(cancelled.getAsBoolean())throw new InterruptedException("canonical_assistant_history_cancelled");
+                if(!paired.contains(at-1)||!eligibleCanonicalAssistant(messages,at))continue;
+                JSONObject m=messages.getJSONObject(at),owner=messages.getJSONObject(at-1);String text=m.getString("text"),digest=ControlReviewedEvidence.sha(text),ownerDigest=ControlReviewedEvidence.sha(owner.getString("text"));
+                if(replyAllowance<=0){partial=true;break;}
+                int end=text.length();while(end>0&&replyAllowance>0){
+                    int start=Math.max(0,end-Math.min(4096,replyAllowance));if(start>0&&Character.isLowSurrogate(text.charAt(start)))start++;if(start>=end)break;
+                    replies.add(new CanonicalAssistantPassage(conversation,m.getString("id"),owner.getString("id"),ownerDigest,digest,at,start,end,text.substring(start,end),start==0&&end==text.length()));
+                    replyAllowance-=end-start;end=start;
+                }
+                if(end>0)partial=true;
+            }
+            replies.sort(java.util.Comparator.comparingInt(CanonicalAssistantPassage::messageIndex).thenComparingInt(CanonicalAssistantPassage::start));
+            if(!ControlAssistantPreferences.reuseHistory(c)||cancelled.getAsBoolean())throw new InterruptedException("canonical_assistant_history_revoked");
+            return new CanonicalOwnerHistory(project,conversation,pin,chosen,replies,partial);
         }finally{helper.close();}}
     }
     /** A current approved retrieval may include several exact original

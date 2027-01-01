@@ -33,24 +33,29 @@ class CanonicalOwnerHistoryTests(unittest.TestCase):
                 public String toString(){return v.toString();}
             }""",encoding="utf-8")
             (dest/"JSONArray.java").write_text("""package org.json; public class JSONArray {
-                private final java.util.List<JSONObject> v=new java.util.ArrayList<>();
-                public JSONArray put(JSONObject x){v.add(x);return this;}
-                public int length(){return v.size();} public JSONObject getJSONObject(int i){return v.get(i);}
+                private final java.util.List<Object> v=new java.util.ArrayList<>();
+                public JSONArray put(Object x){v.add(x);return this;}
+                public int length(){return v.size();} public JSONObject getJSONObject(int i){return (JSONObject)v.get(i);}
+                public String toString(){return v.toString();}
             }""",encoding="utf-8")
             (dest/"Host.java").write_text(r"""package com.asterion.control; import org.json.*; import android.content.Context; import java.util.*; import java.util.function.BooleanSupplier;
                 final class ControlAssistantPreferences {static boolean allowed=true;static boolean reuseHistory(Context app){return allowed;}}
                 final class ControlCognitiveTasks {static String requestSha256(JSONObject o)throws Exception{return java.util.HexFormat.of().formatHex(java.security.MessageDigest.getInstance("SHA-256").digest(o.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8)));}}
+                final class ControlObjectiveOutcome {static JSONObject restorePresentationSummary(JSONObject outcome,String text){return outcome;}}
                 final class AssistantCapabilities {static JSONObject proposal(String s){return s.equals("action")?new JSONObject():null;}}
                 final class ControlAssistantMemory {
-                    record CanonicalOwnerHistory(String project,String conversation,String rowPin,List<String> passages,boolean partial){}
+                    record CanonicalAssistantPassage(String conversation,String message,String ownerMessage,String ownerTextSha256,String replyTextSha256,int messageIndex,int start,int end,String text,boolean complete){}
+                    record CanonicalOwnerHistory(String project,String conversation,String rowPin,List<String> passages,List<CanonicalAssistantPassage> replies,boolean partial){}
                     record HistoricalOwnerSearch(List<String> passages,boolean partial){}
                     static String currentPin="row";static String observedProject,observedConversation;static boolean invalidSource;
                     static boolean canonicalOwnerHistoryCurrent(Context c,String project,String conversation,String pin){return ControlAssistantPreferences.allowed&&currentPin.equals(pin)&&project.equals(observedProject)&&conversation.equals(observedConversation);}
-                    static CanonicalOwnerHistory canonicalOwnerHistory(Context c,String p,String s,String q,BooleanSupplier cancelled){observedProject=p;observedConversation=s;return new CanonicalOwnerHistory(p,s,"row",List.of("prior owner statement"),false);}
+                    static CanonicalOwnerHistory canonicalOwnerHistory(Context c,String p,String s,String q,BooleanSupplier cancelled){observedProject=p;observedConversation=s;return new CanonicalOwnerHistory(p,s,"row",List.of("prior owner statement"),List.of(new CanonicalAssistantPassage(s,"reply-1","owner-1","a".repeat(64),"b".repeat(64),1,0,5,"reply",true)),false);}
                 """+eligible+r"""
                     static boolean eligible(JSONArray rows)throws Exception{return eligibleCanonicalOwner(rows,0);}
+                    static boolean assistant(JSONArray rows)throws Exception{return eligibleCanonicalAssistant(rows,1);}
                 }
                 final class ControlReviewedEvidence {
+                    static String sha(String text)throws Exception{return java.util.HexFormat.of().formatHex(java.security.MessageDigest.getInstance("SHA-256").digest(text.getBytes(java.nio.charset.StandardCharsets.UTF_8)));}
                     private JSONArray rows=new JSONArray();ControlReviewedEvidence(Context c){}
                     void historicalOwnerPassages(String p,ControlAssistantMemory.HistoricalOwnerSearch s,BooleanSupplier c){
                         rows.put(new JSONObject().put("sourceRoot",ControlAssistantMemory.invalidSource?"reviewed-other:x":"reviewed-project:x").put("kind","document").put("text",s.passages().get(0)));
@@ -60,9 +65,13 @@ class CanonicalOwnerHistoryTests(unittest.TestCase):
                 public final class Host {
                     static void check(boolean yes){if(!yes)throw new AssertionError();}
                     static JSONObject owner(){return new JSONObject().put("role","user").put("state","completed").put("text","prior owner statement");}
-                    static JSONObject reply(){return new JSONObject().put("role","assistant").put("text","reply");}
+                    static JSONObject reply(){return new JSONObject().put("role","assistant").put("state","completed").put("text","reply").put("native_objective_presentation",new JSONObject().put("meaningfulAnswerDelivered",true));}
                     public static void main(String[] args)throws Exception {
                         check(ControlAssistantMemory.eligible(new JSONArray().put(owner()).put(reply())));
+                        check(ControlAssistantMemory.assistant(new JSONArray().put(owner()).put(reply())));
+                        check(!ControlAssistantMemory.assistant(new JSONArray().put(owner()).put(reply().put("visual",true))));
+                        check(!ControlAssistantMemory.assistant(new JSONArray().put(owner()).put(reply().put("state","unresolved"))));
+                        check(!ControlAssistantMemory.assistant(new JSONArray().put(owner()).put(reply().put("action_receipt",new JSONObject()))));
                         check(!ControlAssistantMemory.eligible(new JSONArray().put(owner()).put(reply().put("visual",true))));
                         check(!ControlAssistantMemory.eligible(new JSONArray().put(owner()).put(reply().put("reviewed_evidence",true))));
                         check(!ControlAssistantMemory.eligible(new JSONArray().put(owner()).put(reply().put("text","action"))));
@@ -71,6 +80,8 @@ class CanonicalOwnerHistoryTests(unittest.TestCase):
                         var app=new Context();var admission=ElysiumCanonicalHistory.open(app,"Project A","conversation-1","that issue",()->false);
                         check(admission.pin().current(app)&&admission.pin().project().equals("Project A")&&admission.pin().conversation().equals("conversation-1"));
                         check(admission.pin().matches(admission.sources().get(0)));
+                        check(admission.sources().size()==2&&admission.pin().matches(admission.sources().get(1)));
+                        check(admission.sources().get(1).getString("sourceRoot").startsWith("reviewed-elysium-assistant-history:")&&admission.sources().get(1).getString("text").contains("actualPriorAssistantRoleNotOwnerStatement=true"));
                         JSONObject altered=new JSONObject().put("sourceRoot","reviewed-project:x").put("kind","document").put("text","changed owner statement");
                         check(!admission.pin().matches(altered));
                         ControlAssistantMemory.currentPin="edited";check(!admission.pin().current(app));

@@ -640,7 +640,7 @@ public final class AssistantActivity extends Activity {
                 }
                 if(!user&&(m.state.equals("completed")||m.state.equals("unresolved"))&&m.nativePublication!=null){
                     for(AssistantNativePublication.Choice choice:AssistantNativePublication.choices(m)){
-                        android.widget.Button export=new android.widget.Button(this);export.setText(choice.label(!m.state.equals("completed")));
+                        android.widget.Button export=new android.widget.Button(this);export.setText(choice.label(!m.state.equals("completed")||AssistantNativeOfficePublication.supports(m.nativePublication)));
                         export.setOnClickListener(v->exportNativePublication(c,m,choice));answer.addView(export);
                     }
                 }
@@ -1858,6 +1858,7 @@ public final class AssistantActivity extends Activity {
         try{
             attempt=session.artifactExport.open(owner,source,artifact,publication);
             Intent intent=new Intent(Intent.ACTION_CREATE_DOCUMENT).setType(artifact.mime).addCategory(Intent.CATEGORY_OPENABLE);
+            if(attempt.localOffice)intent.putExtra(Intent.EXTRA_LOCAL_ONLY,true).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION|Intent.FLAG_GRANT_WRITE_URI_PERMISSION);
             intent.putExtra(Intent.EXTRA_TITLE,artifact.filename);
             artifactOutcomeLost=false;renderArtifactStatus(owner);
             startActivityForResult(intent,attempt.requestCode);return true;
@@ -1883,6 +1884,8 @@ public final class AssistantActivity extends Activity {
             valid="content".equals(destination.getScheme())&&android.provider.DocumentsContract.isDocumentUri(app,destination)&&
                 app.checkUriPermission(destination,android.os.Process.myPid(),android.os.Process.myUid(),Intent.FLAG_GRANT_WRITE_URI_PERMISSION)==
                     android.content.pm.PackageManager.PERMISSION_GRANTED;
+            if(attempt.localOffice)valid=valid&&ControlPrivateLabSkill.portableLocalDestination(destination.getScheme(),destination.getAuthority())&&
+                (data.getFlags()&(Intent.FLAG_GRANT_READ_URI_PERMISSION|Intent.FLAG_GRANT_WRITE_URI_PERMISSION))==(Intent.FLAG_GRANT_READ_URI_PERMISSION|Intent.FLAG_GRANT_WRITE_URI_PERMISSION);
         }catch(RuntimeException invalid){valid=false;}
         if(!session.artifactExport.selectDestination(attempt,session.conversation,valid)){
             renderArtifactStatus(session.conversation);return;

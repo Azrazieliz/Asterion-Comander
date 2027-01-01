@@ -34,7 +34,7 @@ final class AssistantNativeDocx {
         XmlPullParser x=android.util.Xml.newPullParser();x.setFeature(XmlPullParser.FEATURE_PROCESS_NAMESPACES,true);
         x.setFeature(XmlPullParser.FEATURE_PROCESS_DOCDECL,false);x.setInput(new StringReader(raw));return x;
     }
-    private static List<String> paragraphs(String raw)throws Exception{
+    private static List<String> paragraphs(String raw,boolean sourceDocument)throws Exception{
         XmlPullParser x=xml(raw);ArrayList<String> result=new ArrayList<>();StringBuilder paragraph=null;int paragraphDepth=-1;
         boolean root=false,body=false,bodySeen=false;
         for(int e=x.next();e!=XmlPullParser.END_DOCUMENT;e=x.next()){
@@ -44,10 +44,11 @@ final class AssistantNativeDocx {
                 if(W.equals(ns)&&"body".equals(name)&&depth==2){if(bodySeen)throw new SecurityException("native_docx_duplicate_body");body=true;bodySeen=true;}
                 if(W.equals(ns)&&"p".equals(name)){if(paragraph!=null||depth!=3||!body)throw new SecurityException("native_docx_unexpected_nested_paragraph");paragraph=new StringBuilder();paragraphDepth=depth;}
                 if(W.equals(ns)&&"t".equals(name)){if(paragraph==null)throw new SecurityException("native_docx_untraced_text");paragraph.append(x.nextText());}
+                if(sourceDocument&&W.equals(ns)&&Set.of("br","tab").contains(name)){if(paragraph==null||x.getAttributeCount()!=0)throw new SecurityException("native_docx_untraced_break");paragraph.append("br".equals(name)?'\n':'\t');}
                 // The native publication contract is prose/heading runs. A
                 // field, object, alternate content or hidden external text
                 // cannot masquerade as an exact traced paragraph.
-                if(W.equals(ns)&&Set.of("instrText","fldSimple","fldChar","object","drawing","altChunk","hyperlink","delText","vanish","br","tab","headerReference","footerReference").contains(name))throw new SecurityException("native_docx_untraced_content");
+                if(W.equals(ns)&&(Set.of("instrText","fldSimple","fldChar","object","drawing","altChunk","hyperlink","delText","vanish","headerReference","footerReference").contains(name)||!sourceDocument&&Set.of("br","tab").contains(name)))throw new SecurityException("native_docx_untraced_content");
             }else if(e==XmlPullParser.END_TAG&&W.equals(x.getNamespace())&&"p".equals(x.getName())&&x.getDepth()==paragraphDepth){result.add(paragraph.toString());paragraph=null;paragraphDepth=-1;}
             else if(e==XmlPullParser.END_TAG&&W.equals(x.getNamespace())&&"body".equals(x.getName())&&x.getDepth()==2)body=false;
         }
@@ -74,7 +75,9 @@ final class AssistantNativeDocx {
         }
         return !packageRoot||document;
     }
-    static AssistantArtifact exact(JSONObject row,List<String> expected)throws Exception{
+    static AssistantArtifact exact(JSONObject row,List<String> expected)throws Exception{return exact(row,expected,false);}
+    static AssistantArtifact exactSourceDocument(JSONObject row,List<String> expected)throws Exception{return exact(row,expected,true);}
+    private static AssistantArtifact exact(JSONObject row,List<String> expected,boolean sourceDocument)throws Exception{
         if(row==null||expected.isEmpty()||!Boolean.TRUE.equals(row.opt("actualOriginalTraceVerified"))||!Boolean.FALSE.equals(row.opt("publicationAuthorized"))||!MIME.equals(row.opt("mime"))||!"base64".equals(row.opt("encoding")))return null;
         String name=row.getString("filename"),pin=row.getString("sha256"),encoding=row.getString("bytes");
         long count=row.getLong("byteLength"),grant=ProjectSourceText.availableHeap()/8;
@@ -98,7 +101,7 @@ final class AssistantNativeDocx {
                         byte[] bytes=out.toByteArray();try{String xml=text(bytes);
                             if("[Content_Types].xml".equals(path))types=contentTypes(xml);
                             else if("_rels/.rels".equals(path))packageRel=relationships(xml,true);
-                            else if("word/document.xml".equals(path))document=paragraphs(xml).equals(expected);
+                            else if("word/document.xml".equals(path))document=paragraphs(xml,sourceDocument).equals(expected);
                             else if(path.endsWith(".rels")&&!relationships(xml,false))return null;
                             else if(xml.contains("<!DOCTYPE")||xml.contains("<!ENTITY"))return null;
                         }finally{java.util.Arrays.fill(bytes,(byte)0);}

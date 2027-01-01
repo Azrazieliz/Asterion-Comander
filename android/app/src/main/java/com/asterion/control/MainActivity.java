@@ -241,7 +241,9 @@ public final class MainActivity extends Activity {
       &&!entry.getBooleanExtra("open_schedules",false)&&!entry.getBooleanExtra("open_public_ip_settings",false);
   }
   @Override public void onCreate(Bundle b){super.onCreate(b);DesignSystem.configure(this);
+    if(getLastNonConfigurationInstance() instanceof IncidentDestination retainedIncident)incidentDestination=retainedIncident;
     if(b!=null){
+      ControlIncidentSnapshotExport.restoreFloor(b.getInt("incident_export_request_floor",ControlIncidentSnapshotExport.floor()));
       pendingProviderCountry=b.getString("pending_vpn_provider_country","");
       pendingVpnKeepLan=b.getBoolean("pending_vpn_keep_lan",false);
       pendingExitProfile=b.getString("pending_vpn_exit_profile","");
@@ -555,13 +557,10 @@ public final class MainActivity extends Activity {
   private String incidentTime(long when){
     return when>0?android.text.format.DateFormat.format("dd MMM yyyy · HH:mm:ss",new java.util.Date(when)).toString():"Time unavailable";
   }
-  private boolean requiresIncidentReview(JSONObject event){
-    String kind=event.optString("kind"),state=event.optString("state"),reason=event.optString("reason_code");
-    if("owner_requested".equals(reason)||"owner_policy_denied".equals(reason))return false;
-    return kind.endsWith("_error")||kind.endsWith("_failure")||
-      "failed".equals(state)||"error".equals(state)||"timeout".equals(state)||
-      "unavailable".equals(state)||"outcome_unknown".equals(state);
-  }
+  private boolean requiresIncidentReview(JSONObject event){return ControlIncidentSnapshotExport.forReview(event);}
+  private record IncidentDestination(int request,ControlIncidentSnapshotExport.Snapshot snapshot){}
+  private IncidentDestination incidentDestination;
+  private boolean incidentWriting;
   private void showLocalDiagnostics(){
     io.execute(()->{
       JSONObject log,exits;
@@ -569,11 +568,11 @@ public final class MainActivity extends Activity {
       catch(Exception e){runOnUiThread(()->{if(!destroyed)toast("Control event history unavailable.");});return;}
       try{exits=ControlCrashDiagnostics.recentExitHistory(this);}
       catch(Exception e){exits=new JSONObject();}
-      final JSONObject data=log,exitData=exits;
-      runOnUiThread(()->{if(!destroyed)renderLocalDiagnostics(data,exitData);});
+      final JSONObject data=log,exitData=exits;long capturedMs=System.currentTimeMillis();
+      runOnUiThread(()->{if(!destroyed)renderLocalDiagnostics(data,exitData,capturedMs);});
     });
   }
-  private void renderLocalDiagnostics(JSONObject data,JSONObject exits){
+  private void renderLocalDiagnostics(JSONObject data,JSONObject exits,long capturedMs){
     org.json.JSONArray events=data.optJSONArray("events"),history=exits.optJSONArray("exits");
     int n=events==null?0:events.length(),review=0,crashes=0;
     for(int i=0;i<n;i++){JSONObject e=events.optJSONObject(i);if(e!=null&&requiresIncidentReview(e))review++;}
@@ -592,6 +591,8 @@ public final class MainActivity extends Activity {
     android.widget.ArrayAdapter<String> options=new android.widget.ArrayAdapter<>(this,
       android.R.layout.simple_spinner_dropdown_item,new String[]{"All recorded activity","Events for review","Android process exits"});
     filter.setAdapter(options);wide(page,filter);gap(page,8);
+    button(page,"Export this incident view","storage",false,()->reviewIncidentExport(data,exits,filter.getSelectedItemPosition(),capturedMs));
+    gap(page,8);
     LinearLayout entries=v();wide(page,entries);
     Runnable render=()->{
       entries.removeAllViews();
@@ -633,6 +634,87 @@ public final class MainActivity extends Activity {
       .setPositiveButton("Refresh",(d,w)->showLocalDiagnostics())
       .setNeutralButton("Other apps",(d,w)->showCrossAppDiagnostics())
       .setNegativeButton("Close",null).show();
+  }
+  private void reviewIncidentExport(JSONObject journal,JSONObject exits,int filter,long capturedMs){
+    if(destroyed||incidentDestination!=null||incidentWriting){toast("An incident export is already open");return;}
+    ControlIncidentSnapshotExport.Snapshot snapshot;
+    try{snapshot=ControlIncidentSnapshotExport.prepare(journal,exits,filter,capturedMs);}catch(Exception unavailable){
+      toast("The selected historical evidence is unavailable; no export prepared");return;
+    }
+    try{
+      LinearLayout body=v();pad(body,16,10);
+      wide(body,t(snapshot.count+" records · "+eventLabel(snapshot.selection),16,DesignSystem.TEXT,true));
+      margin(body,t("Historical evidence only. Includes the selected redacted Control records and explicit numeric process exit detail if selected. No global logs, stack traces, exception messages, user files, or other-app content.",12,DesignSystem.MUTED,false),8);
+      TextView digest=t("Snapshot file SHA-256: "+snapshot.sha256+"\nPayload SHA-256: "+snapshot.payloadSha256,12,DesignSystem.TEXT,false);digest.setTextIsSelectable(true);margin(body,digest,8);
+      TextView exact=t(snapshot.preview(),12,DesignSystem.TEXT,false);exact.setTextIsSelectable(true);margin(body,exact,12);
+      ScrollView content=new ScrollView(this);content.addView(body);
+      final boolean[] handedOff={false};
+      AlertDialog review=new AlertDialog.Builder(this).setTitle("Review redacted incident evidence").setView(content)
+        .setNegativeButton("Cancel",null).setPositiveButton("Save local copy",(d,w)->{
+          if(destroyed||incidentDestination!=null||incidentWriting)return;
+          try{
+            int request=ControlIncidentSnapshotExport.next();
+            incidentDestination=new IncidentDestination(request,snapshot);handedOff[0]=true;
+            Intent create=new Intent(Intent.ACTION_CREATE_DOCUMENT).setType("application/json").addCategory(Intent.CATEGORY_OPENABLE)
+              .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION|Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
+              .putExtra(Intent.EXTRA_LOCAL_ONLY,true).putExtra(Intent.EXTRA_TITLE,snapshot.filename);
+            startActivityForResult(create,request);
+          }catch(Exception failure){
+            if(incidentDestination!=null&&incidentDestination.snapshot()==snapshot)incidentDestination=null;
+            snapshot.wipe();toast("Incident export could not open a destination");
+          }
+        }).create();
+      review.setOnDismissListener(d->{if(!handedOff[0])snapshot.wipe();});review.show();
+    }catch(Exception unavailable){snapshot.wipe();toast("Incident export preview unavailable");}
+  }
+  private void receiveIncidentExport(int request,int result,Intent data){
+    IncidentDestination staged=incidentDestination;
+    if(staged==null||staged.request()!=request){
+      if(result==RESULT_OK)toast("Incident export was interrupted; reopen the incident view. Nothing written by Control.");
+      return;
+    }
+    incidentDestination=null;
+    ControlIncidentSnapshotExport.Snapshot snapshot=staged.snapshot();
+    if(result!=RESULT_OK||destroyed||data==null){snapshot.wipe();return;}
+    Uri destination;
+    try{
+      destination=data.getData();
+      final int flags=Intent.FLAG_GRANT_READ_URI_PERMISSION|Intent.FLAG_GRANT_WRITE_URI_PERMISSION;
+      if(destination==null||!ControlIncidentSnapshotExport.localDestination(destination.getScheme(),destination.getAuthority())||
+          !android.provider.DocumentsContract.isDocumentUri(this,destination)||(data.getFlags()&flags)!=flags||
+          checkUriPermission(destination,android.os.Process.myPid(),android.os.Process.myUid(),flags)!=android.content.pm.PackageManager.PERMISSION_GRANTED)
+        throw new SecurityException("Choose local device storage");
+    }catch(Exception rejected){snapshot.wipe();toast("Choose Internal storage or Downloads with read and write access. Nothing written by Control.");return;}
+    incidentWriting=true;
+    try{io.execute(()->{
+      boolean written=false,verified=false;byte[] source=null,readback=null;
+      try{
+        if(destroyed||Thread.currentThread().isInterrupted())throw new InterruptedException();
+        source=snapshot.copy();
+        if(!snapshot.verifies(source))throw new SecurityException("Incident snapshot changed");
+        // The original reviewed bytes only; never reacquire newer private
+        // incidents or follow the selected destination through another app.
+        written=true;
+        try(java.io.OutputStream out=getContentResolver().openOutputStream(destination,"wt")){
+          if(out==null)throw new java.io.IOException("Destination unavailable");out.write(source);out.flush();
+        }
+        try(java.io.InputStream in=getContentResolver().openInputStream(destination)){
+          if(in==null)throw new java.io.IOException("Readback unavailable");
+          readback=in.readNBytes(source.length+1);verified=snapshot.verifies(readback);
+        }
+      }catch(Exception unavailable){/* A provider may have written partial bytes. Never report verified unless exact. */}
+      finally{
+        if(source!=null)java.util.Arrays.fill(source,(byte)0);if(readback!=null)java.util.Arrays.fill(readback,(byte)0);snapshot.wipe();
+      }
+      final boolean exact=verified,attempted=written;
+      runOnUiThread(()->{
+        incidentWriting=false;if(destroyed)return;
+        new AlertDialog.Builder(this).setTitle(exact?"Incident evidence saved and verified":"Incident export not verified")
+          .setMessage(exact?"The selected device-local snapshot was reopened and its bytes matched.\nSHA-256: "+snapshot.sha256:
+            attempted?"The selected file may contain partial or complete bytes. Inspect it before retrying. No verified export established.":"No incident data was written by Control.")
+          .setPositiveButton("Close",null).show();
+      });
+    });}catch(java.util.concurrent.RejectedExecutionException closed){incidentWriting=false;snapshot.wipe();toast("Incident export was not started.");}
   }
   /** A single readable incident UI, not competing raw JSON dialogs. */
   /** Phone-head diagnostics: query the installed Android partner catalog
@@ -6012,6 +6094,7 @@ public final class MainActivity extends Activity {
     }
   }
   @Override protected void onActivityResult(int request,int code,Intent data){super.onActivityResult(request,code,data);
+    if(ControlIncidentSnapshotExport.request(request)){receiveIncidentExport(request,code,data);return;}
     if(request==ACCOUNT_FREE_ROUTE_REQUEST){if(code==RESULT_OK)enableAccountFreeProtection();else{toast("Android network permission was not granted.");showVpnDetails();}return;}
     if(request==HUB_SETTINGS_REQUEST){
       handler.post(this::showPermissionsHub);
@@ -6142,7 +6225,14 @@ public final class MainActivity extends Activity {
   private static boolean sameOrigin(String a,String b){try{URL u=new URL(a),v=new URL(b);int p=u.getPort()<0?u.getDefaultPort():u.getPort();int q=v.getPort()<0?v.getDefaultPort():v.getPort();return u.getProtocol().equals(v.getProtocol())&&u.getHost().equalsIgnoreCase(v.getHost())&&p==q;}catch(Exception ex){return false;}}
   private static String ipAddress(){try{for(NetworkInterface n:Collections.list(NetworkInterface.getNetworkInterfaces())){if(!n.isUp()||n.isLoopback())continue;for(java.net.InetAddress a:Collections.list(n.getInetAddresses())){if(a instanceof Inet4Address&&!a.isLoopbackAddress()&&a.isSiteLocalAddress())return a.getHostAddress();}}}catch(Exception ignored){}return "Unavailable";}
   @Override public void onBackPressed(){if(currentTab==1&&web!=null&&web.canGoBack())web.goBack();else if(currentTab!=0)show(0);else super.onBackPressed();}
+  @Override public Object onRetainNonConfigurationInstance(){
+    // Retain the reviewed immutable bytes in memory across rotation while
+    // the owner chooses a destination; never put the actual evidence into
+    // the Bundle. Process death requires a new review, not a stale write.
+    IncidentDestination retainedIncident=incidentDestination;incidentDestination=null;return retainedIncident;
+  }
   @Override protected void onSaveInstanceState(Bundle out){
+    out.putInt("incident_export_request_floor",ControlIncidentSnapshotExport.floor());
     out.putString("pending_vpn_provider_country",pendingProviderCountry);
     out.putBoolean("pending_vpn_keep_lan",pendingVpnKeepLan);
     out.putString("pending_vpn_exit_profile",pendingExitProfile);
@@ -6166,6 +6256,7 @@ public final class MainActivity extends Activity {
     super.onPause();
   }
   @Override protected void onDestroy(){destroyed=true;
+    if(incidentDestination!=null){incidentDestination.snapshot().wipe();incidentDestination=null;}
     if(fileTransferWorkspace!=null)fileTransferWorkspace.dialog.dismiss();
     if(prefs!=null)prefs.unregisterOnSharedPreferenceChangeListener(hostPairingChanged);
     handler.removeCallbacks(ticker);io.shutdownNow();healthIo.shutdownNow();vpnObservationIo.shutdownNow();remoteLoadedToken="";if(web!=null){web.destroy();}super.onDestroy();}

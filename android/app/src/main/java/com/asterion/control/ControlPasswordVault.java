@@ -219,6 +219,39 @@ final class ControlPasswordVault {
                 throw new IllegalStateException("Vault write failed");
         }
     }
+    /** Android's owner-selected account change without a username control.
+     * The submitted current password must still match that exact vault
+     * account at the atomic write, including concurrent vault updates. */
+    static boolean updateIfCurrent(Context c,String url,String username,String expectedCurrent,String replacement)throws Exception{
+        if(username==null||username.isBlank()||username.length()>256||expectedCurrent==null||
+            expectedCurrent.isBlank()||expectedCurrent.length()>4096||replacement==null||replacement.isBlank()||replacement.length()>4096)return false;
+        String origin=exactOrigin(url);
+        synchronized(LOCK){
+            requireAccess(c);
+            SharedPreferences prefs=preferences(c);
+            String id=itemKey(origin,username),sealed=prefs.getString(id,null);
+            if(sealed==null)return false;
+            JSONObject value=new JSONObject(decrypt(sealed));
+            if(!origin.equals(value.getString("origin"))||!username.equals(value.getString("username")))return false;
+            String oldPassword=value.getString("password");
+            byte[] old=oldPassword.getBytes(StandardCharsets.UTF_8);
+            byte[] submitted=expectedCurrent.getBytes(StandardCharsets.UTF_8);
+            boolean exact;
+            try{exact=MessageDigest.isEqual(old,submitted)&&oldPassword.equals(expectedCurrent);}
+            finally{java.util.Arrays.fill(old,(byte)0);java.util.Arrays.fill(submitted,(byte)0);}
+            if(!exact)return false;
+            value.put("password",replacement).put("updated_ms",System.currentTimeMillis());
+            String updated=encrypt(value.toString());
+            requireAccess(c);
+            if(!prefs.edit().putString(id,updated).commit()){
+                // SharedPreferences can change memory before a failed
+                // disk commit. Restore the exact previous sealed record.
+                prefs.edit().putString(id,sealed).commit();
+                throw new IllegalStateException("Vault update failed");
+            }
+            return true;
+        }
+    }
     static List<Entry> accounts(Context context,String url)throws Exception{
         String origin=exactOrigin(url);
         synchronized(LOCK){

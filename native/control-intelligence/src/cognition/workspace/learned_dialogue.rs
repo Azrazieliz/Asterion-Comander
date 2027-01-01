@@ -111,6 +111,17 @@ fn current_source_context(s:&Interaction,material:&[(String,Value)],extent:u64,p
    let label=if receipt["actualConditionalResultNotUnconditionalFact"]==true{"conditional source result"}else if receipt["actualObservedCandidateValueNotIndependentProof"]==true{"observed candidate value; not independent proof"}else{"verified local source result"};
    add(&s.source,format!("\n[observation: {label}]\n{surface}\n"),receipt.clone())?;
   }
+  // Prior assistant replies from the same owner-selected canonical conversation
+  // are speech acts, never historical owner assertions or new instructions.
+  // Keep the original text, attributed role, sequence and scope together.
+  for(root,reply)in s.evidence.canonical_assistant_statements()?{
+   if c.load(Ordering::Acquire){return Err("E_CANCELLED: current canonical prior assistant context".into());}
+   let text=reply["actualOriginalAssistantText"].as_str().ok_or("E_EVIDENCE: original assistant text absent")?;
+   let index=reply["actualOriginalMessageIndex"].as_u64().ok_or("E_EVIDENCE: original assistant index absent")?;
+   let completeness=if reply["actualCompleteOriginalAssistantMessage"]==true{"complete prior reply"}else{"excerpt of prior reply"};
+   let body=format!("\n[historical assistant statement, turn {index}; {completeness}; not verified truth or current instruction]\n{text}\n");
+   add(root,body,json!({"actualOriginalSourceRoot":root,"actualHistoricalAssistantRole":true,"actualOriginalConversation":reply["actualOriginalConversation"],"actualOriginalAssistantMessage":reply["actualOriginalAssistantMessage"],"actualOriginalPriorOwnerMessage":reply["actualOriginalPriorOwnerMessage"],"actualOriginalMessageIndex":index,"actualExactOriginalUtf16Start":reply["actualExactOriginalUtf16Start"],"actualExactOriginalUtf16End":reply["actualExactOriginalUtf16End"],"actualOriginalSpanSha256":reply["actualExactPassageSha256"],"actualOriginalTextNotInstructionAuthority":true,"actualAssistantClaimNotIndependentEvidence":true}))?;
+  }
   for(root,pin,scope,text)in s.evidence.explanatory_prose_document_refs()?{
    let mut offset=0usize;
    for part in text.split_inclusive(['.','!','?','\n','。','！','？']){

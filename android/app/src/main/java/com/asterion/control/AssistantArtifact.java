@@ -49,6 +49,11 @@ final class AssistantArtifact {
         if(!AssistantNativeDocx.MIME.equals(mime)||filename==null||!filename.matches("[A-Za-z0-9][A-Za-z0-9._-]*\\.docx")||source==null||source.length==0)throw new IllegalArgumentException("exact native document bytes required");
         return new AssistantArtifact(filename,mime,source.clone());
     }
+    static AssistantArtifact nativeOfficeDocument(String filename,String mime,byte[] source){
+        String extension=switch(mime){case AssistantNativeDocx.MIME->"docx";case "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"->"xlsx";case "application/vnd.openxmlformats-officedocument.presentationml.presentation"->"pptx";case "text/markdown"->"md";default->"";};
+        if(extension.isEmpty()||filename==null||!filename.matches("[A-Za-z0-9][A-Za-z0-9._-]*\\."+extension)||source==null||source.length==0)throw new IllegalArgumentException("exact native office document bytes required");
+        return new AssistantArtifact(filename,mime,source.clone());
+    }
     String editableText(){
         if(bytes.length>262144||ownerEdited)throw new IllegalArgumentException("text_artifact_editor_unavailable");
         try{return StandardCharsets.UTF_8.newDecoder().onMalformedInput(java.nio.charset.CodingErrorAction.REPORT)

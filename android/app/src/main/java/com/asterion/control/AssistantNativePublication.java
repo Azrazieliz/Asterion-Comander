@@ -34,7 +34,7 @@ final class AssistantNativePublication {
             if(view.present()&&!view.valid()||view.valid()&&(view.suspended()||view.awaitingAction()||"deleted".equals(view.processing())))return null;
             if(!"answered".equals(r.opt("state"))&&!(view.present()&&view.valid()&&"unresolved".equals(view.processing())))return null;
             JSONObject answers=r.optJSONObject("answers");if(answers==null)return null;
-            JSONObject v=answers.optJSONObject("nativePublication"),safe=restore(v);if(safe==null)return null;
+            JSONObject v=answers.optJSONObject("nativePublication");if(v==null)return AssistantNativeOfficePublication.fromResult(r,exactQuestion);JSONObject safe=restore(v);if(safe==null)return null;
             JSONObject grounding=r.optJSONObject("grounding");if(grounding==null||!safe.optString("sourceRoot").equals(grounding.optString("utteranceSource")))return null;
             if(exactQuestion!=null&&!exactQuestion.isBlank()&&!safe.optString("originalObjectiveSha256").equals(hash(exactQuestion))&&!safe.optString("originalObjectiveSha256").equals(hash(exactQuestion.strip())))return null;
             if(!answers.optString("reportDigest").equals(safe.optString("reportDigest")))return null;
@@ -69,6 +69,11 @@ final class AssistantNativePublication {
     static JSONObject restore(JSONObject v){
         if(v==null)return null;
         try{
+            if(AssistantNativeOfficePublication.supports(v)){
+                JSONObject safe=AssistantNativeOfficePublication.restore(v);if(safe==null)return null;
+                JSONObject binding=safe.optJSONObject("deliveryBinding");if(binding!=null&&(!"asterion.control.host-reviewed-publication-delivery/1".equals(binding.opt("schema"))||!receiptDigest(safe).equals(binding.opt("nativePublicationReceiptSha256"))||!binding.optString("displaySha256").matches("[0-9a-f]{64}")||!no(binding,"externalEffectsAuthorized")))return null;
+                return safe;
+            }
             if(!"asterion.control.native-conversation-publication/1".equals(v.opt("schema"))||!yes(v,"actualSourceTraceVerified")||!yes(v,"allNativeSectionsPreserved")||!yes(v,"sourceAnswerPreserved")||!no(v,"originalObjectiveFulfillmentEstablished")||!no(v,"externalEffectsAuthorized")||!no(v,"publicationAuthorized"))return null;
             String root=v.getString("sourceRoot"),question=v.getString("originalObjectiveSha256"),report=v.getString("reportDigest");if(!root.matches("(utterance|transient):[0-9a-f]{64}")||!question.matches("[0-9a-f]{64}")||!report.matches("[0-9a-f]{64}"))return null;
             JSONObject candidate=v.getJSONObject("candidate");if(!"asterion.control.local-visual-document/1".equals(candidate.opt("schema"))||!"editorial-publication".equals(candidate.opt("sourceKind"))||!yes(candidate,"actualDocumentSourceCreated")||!no(candidate,"actualVisualRenderedInThisRequest")||!no(candidate,"externalEffectsAuthorized")||!no(candidate,"publicationAuthorized")||!root.equals(candidate.optString("sourceRoot")))return null;
@@ -98,6 +103,7 @@ final class AssistantNativePublication {
         }catch(Exception|OutOfMemoryError e){return null;}
     }
     private static String receiptDigest(JSONObject safe)throws Exception{
+        if(AssistantNativeOfficePublication.supports(safe))return AssistantNativeOfficePublication.receipt(safe);
         JSONArray inventory=new JSONArray();JSONObject html=safe.getJSONObject("candidate").getJSONArray("generatedFiles").getJSONObject(0);
         inventory.put(new JSONObject().put("filename","asterion.html").put("mime","text/html").put("sha256",html.getString("sha256")));
         JSONArray carriers=safe.optJSONArray("actualEditableDocumentArtifacts");for(int i=0;carriers!=null&&i<carriers.length();i++){JSONObject row=carriers.getJSONObject(i);inventory.put(new JSONObject().put("filename",row.getString("filename")).put("mime",row.getString("mime")).put("sha256",row.getString("sha256")).put("byteLength",row.getLong("byteLength")));}
@@ -112,8 +118,10 @@ final class AssistantNativePublication {
         JSONObject safe=restore(original);if(safe==null||source==null||!"assistant".equals(source.role)||!safe.has("nativeAnswerSha256")||!safe.has("sourceCopySha256"))return null;
         try{
             JSONObject current=ControlObjectiveOutcome.restorePresentationSummary(source.nativeOutcomePresentation,source.text);
-            boolean draft=!"completed".equals(source.state)||current!=null&&!Boolean.TRUE.equals(current.opt("objectiveComplete"));
-            if(draft&&(!"unresolved".equals(source.state)||current==null||Boolean.TRUE.equals(current.opt("objectiveComplete"))))return null;
+            boolean office=AssistantNativeOfficePublication.supports(safe);
+            boolean draft=office||!"completed".equals(source.state)||current!=null&&!Boolean.TRUE.equals(current.opt("objectiveComplete"));
+            if(office){if(!java.util.Set.of("completed","unresolved").contains(source.state)||current!=null&&Boolean.TRUE.equals(current.opt("objectiveComplete")))return null;}
+            else if(draft&&(!"unresolved".equals(source.state)||current==null||Boolean.TRUE.equals(current.opt("objectiveComplete"))))return null;
             String evidence=current==null?"":ControlCognitiveTasks.requestSha256(current);
             JSONObject binding=new JSONObject().put("schema","asterion.control.host-reviewed-publication-delivery/1").put("messageId",source.id).put("messageState",source.state)
                 .put("displaySha256",hash(source.text)).put("objectivePresentationSha256",evidence).put("nativePublicationReceiptSha256",receiptDigest(safe))
@@ -124,20 +132,22 @@ final class AssistantNativePublication {
     private static boolean currentBinding(JSONObject safe,AssistantConversation.Message source)throws Exception{
         if(!"assistant".equals(source.role)||!java.util.Set.of("completed","unresolved").contains(source.state))return false;
         JSONObject b=safe.optJSONObject("deliveryBinding");
-        if(b==null)return "completed".equals(source.state); // Encrypted historical v1 publication: no draft authority.
+        boolean office=AssistantNativeOfficePublication.supports(safe);
+        if(b==null)return !office&&"completed".equals(source.state); // Encrypted historical v1 publication: no draft authority.
         JSONObject current=ControlObjectiveOutcome.restorePresentationSummary(source.nativeOutcomePresentation,source.text);
         String evidence=current==null?"":ControlCognitiveTasks.requestSha256(current);
         return source.id.equals(b.opt("messageId"))&&source.state.equals(b.opt("messageState"))&&hash(source.text).equals(b.opt("displaySha256"))&&
             evidence.equals(b.opt("objectivePresentationSha256"))&&receiptDigest(safe).equals(b.opt("nativePublicationReceiptSha256"))&&
-            ("unresolved".equals(source.state)?yes(b,"draft")&&current!=null&&!yes(current,"objectiveComplete"):!yes(b,"draft"));
+            (office?yes(b,"draft")&&(current==null||!yes(current,"objectiveComplete")):"unresolved".equals(source.state)?yes(b,"draft")&&current!=null&&!yes(current,"objectiveComplete"):!yes(b,"draft"));
     }
     record Choice(String filename,String mime,String sha256,String receiptDigest){
-        String label(boolean draft){return (draft?"Save draft · ":"Save editable publication · ")+(AssistantNativeDocx.MIME.equals(mime)?"DOCX":"HTML");}
+        String label(boolean draft){String type=filename.substring(filename.lastIndexOf('.')+1).toUpperCase(java.util.Locale.ROOT);return (draft?"Save draft · ":"Save editable publication · ")+type;}
     }
     static List<Choice> choices(AssistantConversation.Message source){
         JSONObject safe=source==null?null:restore(source.nativePublication);if(safe==null)return List.of();
         try{
             if(!currentBinding(safe,source))return List.of();String exact=receiptDigest(safe);
+            if(AssistantNativeOfficePublication.supports(safe))return AssistantNativeOfficePublication.choices(safe,exact);
             ArrayList<Choice> out=new ArrayList<>();JSONObject html=safe.getJSONObject("candidate").getJSONArray("generatedFiles").getJSONObject(0);
             out.add(new Choice("asterion.html","text/html",html.getString("sha256"),exact));
             JSONArray editable=safe.optJSONArray("actualEditableDocumentArtifacts");for(int i=0;editable!=null&&i<editable.length();i++){JSONObject row=editable.getJSONObject(i);out.add(new Choice(row.getString("filename"),row.getString("mime"),row.getString("sha256"),exact));}
@@ -147,6 +157,7 @@ final class AssistantNativePublication {
     static AssistantArtifact selectedArtifact(AssistantConversation.Message source,Choice selected)throws Exception{
         if(selected==null||!choices(source).contains(selected))return null;
         JSONObject safe=restore(source.nativePublication);if(safe==null||!selected.receiptDigest().equals(receiptDigest(safe)))return null;
+        if(AssistantNativeOfficePublication.supports(safe))return AssistantNativeOfficePublication.selected(safe,selected);
         if("text/html".equals(selected.mime()))return AssistantArtifact.create("html",safe.getJSONObject("candidate").getJSONArray("generatedFiles").getJSONObject(0).getString("source"));
         JSONArray editable=safe.optJSONArray("actualEditableDocumentArtifacts");List<String> expected=paragraphs(safe);
         for(int i=0;editable!=null&&i<editable.length();i++){JSONObject row=editable.getJSONObject(i);if(selected.filename().equals(row.opt("filename"))&&selected.sha256().equals(row.opt("sha256"))&&selected.mime().equals(row.opt("mime")))return AssistantNativeDocx.exact(row,expected);}

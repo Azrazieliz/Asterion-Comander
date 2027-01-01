@@ -29,6 +29,7 @@ final class AssistantConversation{
         JSONObject nativeVisual,nativePublication;
     }
 }
+final class AssistantNativeOfficePublication{static boolean supports(JSONObject p){return false;}}
 final class AssistantNativePublication{
     record Choice(String filename,String mime,String sha256,String receiptDigest){}
     static List<Choice> choices(AssistantConversation.Message source){return List.of();}
@@ -91,3 +92,23 @@ def test_editor_uses_current_unsent_composer_and_original_export_owner():
     assert "session.send" not in editor and "submit()" not in editor
     assert "exportArtifact(edit.owner,edit.source,copy,false)" in editor
     assert 'field.setSaveEnabled(false)' in editor and "IMPORTANT_FOR_AUTOFILL_NO" in editor
+
+
+def test_source_authored_native_office_deliverables_reach_canonical_chat():
+    native=Path(__file__).resolve().parents[2]/"native/control-intelligence/src/cognition/workspace/source_document_authoring.rs"
+    native=native.read_text()
+    delivery=(ROOT/"AssistantNativeOfficePublication.java").read_text()
+    publication=(ROOT/"AssistantNativePublication.java").read_text()
+    session=(ROOT/"AssistantSession.java").read_text()
+    activity=(ROOT/"AssistantActivity.java").read_text()
+    assert '"composition":"original-source-document-composition/1"' in native and '"generatedArtifacts":artifacts' in native
+    assert 'AssistantNativeOfficePublication.fromResult(r,exactQuestion)' in publication
+    assert 'AssistantNativePublication.bindToMessage(nativePublication,response)' in session
+    assert 'AssistantNativeOfficePublication.selected(safe,selected)' in publication
+    assert 'root.equals(grounding.opt("utteranceSource"))' in delivery
+    assert 'digest.equals(NexusLibraryProtocol.hash(raw))' in delivery
+    assert 'AssistantNativeDocx.exactSourceDocument(row,expected)' in delivery
+    assert 'checkOfficePackage(raw,mime)' in delivery
+    assert 'attempt.localOffice)intent.putExtra(Intent.EXTRA_LOCAL_ONLY,true)' in activity
+    assert 'attempt.localOffice)valid=valid&&ControlPrivateLabSkill.portableLocalDestination' in activity
+    assert 'attempt.artifact.verified(readback)' in activity
