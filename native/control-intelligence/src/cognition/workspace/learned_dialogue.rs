@@ -344,6 +344,20 @@ pub(super) fn advance(s:&mut Interaction,grant:&Value,c:&AtomicBool)->Result<(),
  settle(s,result,c)
 }
 fn settle(s:&mut Interaction,result:Value,c:&AtomicBool)->Result<(),String>{
+ // The ordinary learned result must not remove a still-directed original
+ // construction objective simply because the structured interpretation
+ // reached a terminal dialogue state first. Reenter the same isolated
+ // project executive only under its existing source/effect authority.
+ let intent=&s.answers["wholeProjectIntent"];let owner_sha=asterion_store::persistence::hash(s.text.as_bytes());
+ let directed=s.objective_analysis_authorized&&s.source_text_origin_offset==0&&s.evidence.is_empty()&&s.learned_dialogue["partialSourceProposal"]!=true&&s.answers["candidate"].is_null()&&s.answers["objectiveComplete"]!=true&&intent["sourceRoot"]==s.source&&intent["originalObjective"]==s.text&&intent["originalObjectiveSha256"]==owner_sha&&intent["directedConstructionSignal"]==true&&intent["externalEffectsAuthorized"]==false&&intent["publicationAuthorized"]==false&&intent["productionActivationAuthorized"]==false&&result["candidateDecodingComplete"]==true&&result["frozenCheckpointSha256"]==s.learned_dialogue["checkpointSha256"]&&result["externalEffectsAuthorized"]==false;
+ if directed{
+  let pin=digest("control.learned.exact-source-proposal",&result)?;
+  if s.answers["actualLastAdmittedLearnedSourceProposalPin"]!=pin&&s.learned_dialogue["actualLastConstructionHandoffProposalPin"]!=pin{
+   let proposal=json!({"schema":"asterion.control.common-learned-objective-proposal/1","originalSource":s.source,"originalObjectiveSha256":owner_sha,"actualModelCheckpointSha256":s.learned_dialogue["checkpointSha256"],"actualOriginalPromptSha256":s.learned_dialogue["promptSha256"],"actualContextBasisAtGeneration":s.learned_dialogue["actualContextBasisAtGeneration"],"actualNativeCandidate":result,"actualCompetingHypothesisOnly":true,"actualObjectiveFulfillmentEstablished":false,"externalEffectsAuthorized":false,"publicationAuthorized":false});
+   s.learned_dialogue["actualNativeCommonProposal"]=proposal;s.learned_dialogue["actualLastConstructionHandoffProposalPin"]=json!(pin);s.learned_dialogue["state"]=json!("proposed");s.learned_dialogue["actualCommonProposalActive"]=json!(true);s.learned_dialogue["actualCommonProposalOriginalSource"]=json!(s.source);s.learned_dialogue["actualCommonProposalOriginalSha256"]=json!(owner_sha);if let Some(row)=s.learned_dialogue.as_object_mut(){row.remove("prompt");row.remove("cursor");}
+   s.answers["status"]=json!(if s.answers["actualWholeProjectPreviewResult"].is_object(){"original-whole-project-learned-source-refinement"}else{"original-whole-project-source-preview-in-progress"});s.answers["operation"]=json!("cognition.engineering.project.solve_original_goal");s.pending=None;s.blocker=Value::Null;s.phase="original-native-construction".into();s.responses.clear();s.response_meanings.clear();s.response_index=0;return Ok(());
+  }
+ }
  let learned_sources=if s.answers["wholeProjectIntent"].is_object()&&s.answers["candidate"].is_null(){original_construction::learned_project_source_candidates(s,&result,s.meaning_memory_grant,c)?}else{BTreeMap::new()};
  let answer=result["actualCandidateAlternatives"].as_array().into_iter().flatten().find_map(|r|r["candidateText"].as_str().filter(|v|!v.trim().is_empty()));
  if let Some(answer)=answer{
