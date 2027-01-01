@@ -137,6 +137,14 @@ final class VpnEvidencePolicy {
         return !before.isEmpty()&&!tor.isEmpty()&&torClaim&&!tor.equals(before)&&
             samePublicFamily(before,after)&&!after.equals(before);
     }
+    /** A restart under Android lockdown may have no lawful fresh direct
+     * measurement. An independent endpoint must then observe the same exact
+     * numeric exit as the official Tor authority. This proves these protected
+     * requests, not IP replacement relative to an unmeasured direct address. */
+    static boolean independentlyConfirmedTor(boolean torClaim,String torIp,String independent){
+        String tor=publicAddress(torIp),after=publicAddress(independent);
+        return torClaim&&!tor.isEmpty()&&tor.equals(after);
+    }
     static boolean sameExitProfile(String observed,String current){
         return observed!=null&&!observed.isEmpty()&&observed.equals(current);
     }

@@ -29,6 +29,8 @@ import org.torproject.jni.TorService;
 public final class EgressService extends Service {
     public static final int STATUS=1,ROTATE=2,STOP=3,START_TUN=4;
     private ParcelFileDescriptor protectedTun;
+    private String protectedAttachment="";
+    private final Handler main=new Handler(Looper.getMainLooper());
     private static final String CHANNEL="asterion_egress";
     private final ExecutorService io=Executors.newSingleThreadExecutor();
     private volatile TorService tor;
@@ -36,14 +38,25 @@ public final class EgressService extends Service {
     private final ServiceConnection connection=new ServiceConnection(){
         @Override public void onServiceConnected(ComponentName name,IBinder binder){if(binder instanceof TorService.LocalBinder b)tor=b.getService();}
         @Override public void onServiceDisconnected(ComponentName name){tor=null;}
-        @Override public void onBindingDied(ComponentName name){tor=null;}
+        @Override public void onBindingDied(ComponentName name){
+            tor=null;
+            if(bound){try{unbindService(this);}catch(Exception ignored){}bound=false;}
+            if(!closed)main.postDelayed(EgressService.this::bindTor,4000);
+        }
+        @Override public void onNullBinding(ComponentName name){onBindingDied(name);}
     };
     private final Messenger inbound=new Messenger(new Handler(Looper.getMainLooper(),this::receive));
     @Override public void onCreate(){super.onCreate();NotificationManager nm=getSystemService(NotificationManager.class);
         nm.createNotificationChannel(new NotificationChannel(CHANNEL,"Asterion network transport",NotificationManager.IMPORTANCE_LOW));
         startForeground(7811,new Notification.Builder(this,CHANNEL).setSmallIcon(android.R.drawable.ic_lock_lock)
             .setContentTitle("Asterion protection transport").setContentText("Account-free Tor relay connection").setOngoing(true).build());
-        bound=bindService(new Intent(this,TorService.class),connection,Context.BIND_AUTO_CREATE);
+        bindTor();
+    }
+    private void bindTor(){
+        if(closed||bound)return;
+        try{bound=bindService(new Intent(this,TorService.class),connection,Context.BIND_AUTO_CREATE);}
+        catch(RuntimeException unavailable){bound=false;}
+        if(!bound)main.postDelayed(this::bindTor,10000);
     }
     private boolean authorized(Message msg){
         if(msg.sendingUid<0)return false;
@@ -58,14 +71,28 @@ public final class EgressService extends Service {
         if(msg.replyTo==null)return true;
         final Messenger reply=msg.replyTo;final int what=msg.what;final long probe=msg.getData().getLong("status_probe",-1);
         final ParcelFileDescriptor proposed=what==START_TUN?msg.getData().getParcelable("tun"):null;
+        final String attachment=msg.getData().getString("tun_attachment","");
         io.execute(()->{
             Bundle result=new Bundle();TorService service=tor;int port=service==null?-1:service.getSocksPort();
             if(what==START_TUN){
+                result.putString("tun_attachment",attachment);
                 try{
                     if(closed||proposed==null||port<=0)throw new IllegalStateException("invalid system route handoff");
                     if(protectedTun!=null){
-                        if(TProxyService.TProxyIsRunning())throw new IllegalStateException("protected path already running");
-                        protectedTun.close();protectedTun=null;
+                        if(TProxyService.TProxyIsRunning()){
+                            if(!attachment.isEmpty()&&attachment.equals(protectedAttachment)){
+                                // Exact retry after an interrupted Binder reply:
+                                // preserve the existing live tunnel/streams.
+                                proposed.close();result.putBoolean("tunnel_running",true);
+                                Message response=Message.obtain(null,what);response.setData(result);try{reply.send(response);}catch(Exception gone){}return;
+                            }
+                            // A new owner-authorized TUN after process restart
+                            // must retire the stale native engine before use.
+                            // If shutdown cannot be verified, hold traffic.
+                            TProxyService.TProxyStopService();
+                            if(TProxyService.TProxyIsRunning())throw new IllegalStateException("previous protected path still running");
+                        }
+                        protectedTun.close();protectedTun=null;protectedAttachment="";
                     }
                     // The TUN engine and Tor daemon run in the same explicitly
                     // excluded, signature-bound UID. No routed app's sockets
@@ -75,7 +102,7 @@ public final class EgressService extends Service {
                     java.io.File file=new java.io.File(getFilesDir(),"account-free-route.yml");
                     try(FileOutputStream stream=new FileOutputStream(file)){stream.write(config.getBytes(StandardCharsets.UTF_8));stream.getFD().sync();}
                     if(!TProxyService.TProxyStartService(file.getAbsolutePath(),proposed.getFd()))throw new IllegalStateException("native route did not start");
-                    protectedTun=proposed;result.putBoolean("tunnel_running",TProxyService.TProxyIsRunning());
+                    protectedTun=proposed;protectedAttachment=attachment;result.putBoolean("tunnel_running",TProxyService.TProxyIsRunning());
                 }catch(Exception|LinkageError failure){
                     android.util.Log.w("AsterionEgress","Native path start failed",failure);
                     if(proposed!=null&&proposed!=protectedTun)try{proposed.close();}catch(Exception ignored){}
@@ -101,7 +128,7 @@ public final class EgressService extends Service {
     }
     @Override public IBinder onBind(Intent intent){return inbound.getBinder();}
     @Override public int onStartCommand(Intent intent,int flags,int startId){return START_NOT_STICKY;}
-    @Override public void onDestroy(){closed=true;tor=null;
+    @Override public void onDestroy(){closed=true;tor=null;main.removeCallbacksAndMessages(null);
         if(protectedTun!=null){try{if(TProxyService.TProxyIsRunning())TProxyService.TProxyStopService();}catch(Exception|LinkageError ignored){}try{protectedTun.close();}catch(Exception ignored){}protectedTun=null;}
         if(bound){try{unbindService(connection);}catch(Exception ignored){}}io.shutdownNow();stopForeground(STOP_FOREGROUND_REMOVE);super.onDestroy();}
 }

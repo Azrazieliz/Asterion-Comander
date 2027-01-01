@@ -16,6 +16,11 @@ public final class VpnEvidencePolicyTest {
         expect(false,identity.equals(VpnEvidencePolicy.pairingIdentity(phone,windows)));
         expect("",VpnEvidencePolicy.pairingIdentity(windows,""));
         expect("",VpnEvidencePolicy.pairingIdentity("",phone));
+        expect(true,VpnEvidencePolicy.independentlyConfirmedTor(true,"1.1.1.1","1.1.1.1"));
+        expect(false,VpnEvidencePolicy.independentlyConfirmedTor(false,"1.1.1.1","1.1.1.1"));
+        expect(false,VpnEvidencePolicy.independentlyConfirmedTor(true,"1.1.1.1","8.8.8.8"));
+        expect(false,VpnEvidencePolicy.independentlyConfirmedTor(true,"192.168.1.1","192.168.1.1"));
+        expect(true,VpnEvidencePolicy.independentlyConfirmedTor(true,"2606:4700:4700::1111","2606:4700:4700:0:0:0:0:1111"));
         String origin="http://192.168.1.42:8911";
         expect(true,VpnEvidencePolicy.retainsPairedLan(origin,origin,identity,identity,true));
         expect(false,VpnEvidencePolicy.retainsPairedLan(origin,origin,identity,identity,false));

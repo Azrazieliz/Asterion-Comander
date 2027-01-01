@@ -1453,7 +1453,7 @@ public final class MainActivity extends Activity {
     page.add(page.body,privacy);
     page.heading("Protection scope");
     if(!starting)page.row("globe","Private web · no setup","Use the already verified account-free browser route. Other apps remain direct.",()->{page.dialog.dismiss();startActivity(new Intent(this,TorActivity.class));});
-    else if(state.ipReplaced())page.row("globe","Open protected browser","Use the normal browser through the active account-free route.",()->{page.dialog.dismiss();startActivity(new Intent(this,BrowserActivity.class));});
+    else if("ip_verified".equals(state.phase()))page.row("globe","Open protected browser","Use the normal browser through the active account-free route.",()->{page.dialog.dismiss();startActivity(new Intent(this,BrowserActivity.class));});
     page.row("settings","Android network permission","Inspect the Android system routing authorization. GPS permissions remain separate.",()->{try{startActivity(new Intent(Settings.ACTION_VPN_SETTINGS));}catch(Exception ignored){toast("Android network settings unavailable.");}});
     // Existing owner-owned private links remain accessible, but are no
     // longer the automatic IP concealment system or a setup prerequisite.
@@ -1461,7 +1461,7 @@ public final class MainActivity extends Activity {
       page.row("settings","Existing private connection","Manage an earlier authorized connection separately.",()->{page.dialog.dismiss();showLegacyVpnDetails();});}catch(Exception unavailable){/* Unreadable legacy state is not a new account-free route. */}
     page.show();
     Runnable refresh=new Runnable(){public void run(){if(destroyed||!page.dialog.isShowing())return;ControlTorRouteService.State now=ControlTorRouteService.status();title.setText(now.detail());
-      verification.setText(now.ipReplaced()?"Observed public exit: "+now.ip()+" · "+now.country()+". DNS/IPv6 leak qualification remains separate.":"No verified whole-phone public exit yet.");handler.postDelayed(this,1500);}};
+      verification.setText("ip_verified".equals(now.phase())?"Observed public exit: "+now.ip()+" · "+now.country()+". "+(now.ipReplaced()?"Direct IP replacement measured. ":"No direct baseline measured during recovery. ")+"DNS/IPv6 leak qualification remains separate.":"No verified whole-phone public exit yet.");handler.postDelayed(this,1500);}};
     page.dialog.setOnDismissListener(d->handler.removeCallbacks(refresh));refresh.run();
   }
   private void beginAccountFreeProtection(){
