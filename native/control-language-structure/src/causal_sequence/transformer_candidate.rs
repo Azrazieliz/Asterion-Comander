@@ -5,6 +5,7 @@
 use super::*;
 #[path="transformer_preference.rs"] pub mod preference;
 #[path="owned_matrix.rs"] mod owned_matrix;
+#[path="owned_attention_schedule.rs"] mod owned_attention_schedule;
 use std::io::{Read,Write};
 use sha2::{Digest,Sha256};
 use super::transformer_source_prior::{self,Prior,Metadata as PriorMetadata};
@@ -60,7 +61,10 @@ fn rms(x:&[f32])->(Vec<f32>,f32){let mean=x.iter().map(|&v|f64::from(v)*f64::fro
 fn rms_rev(g:&[f32],normalized:&[f32],inv:f32)->Vec<f32>{let dot=g.iter().zip(normalized).map(|(&a,&b)|f64::from(a)*f64::from(b)).sum::<f64>()/g.len()as f64;g.iter().zip(normalized).map(|(&a,&b)|(f64::from(inv)*(f64::from(a)-f64::from(b)*dot))as f32).collect()}
 fn gelu(x:f32)->f32{let a=0.7978845608*(x+0.044715*x*x*x);0.5*x*(1.+a.tanh())}
 fn gelu_derivative(x:f32)->f32{let a=0.7978845608*(x+0.044715*x*x*x);let t=a.tanh();0.5*(1.+t)+0.5*x*(1.-t*t)*0.7978845608*(1.+0.134145*x*x)}
-fn rotate(x:&mut[f32],heads:usize,pos:usize,invert:bool){let width=x.len()/heads;for h in 0..heads{let row=&mut x[h*width..(h+1)*width];for i in (0..width-1).step_by(2){let angle=pos as f64/10000f64.powf(i as f64/width as f64);let (s,c)=angle.sin_cos();let s=if invert{-s}else{s}as f32;let c=c as f32;let a=row[i];let b=row[i+1];row[i]=a*c-b*s;row[i+1]=a*s+b*c;}}}
+fn rotate(x:&mut[f32],heads:usize,pos:usize,invert:bool){let width=x.len()/heads;
+ // Rotary phase depends on position and coordinate, not head identity.
+ // Evaluate each exact phase once, preserving each independent arithmetic.
+ for i in (0..width-1).step_by(2){let angle=pos as f64/10000f64.powf(i as f64/width as f64);let (s,c)=angle.sin_cos();let s=if invert{-s}else{s}as f32;let c=c as f32;for h in 0..heads{let at=h*width+i;let a=x[at];let b=x[at+1];x[at]=a*c-b*s;x[at+1]=a*s+b*c;}}}
 fn mat(w:&[f32],x:&[f32],output:usize)->Vec<f32>{let d=x.len();(0..output).map(|i|numerics::dot(&w[i*d..(i+1)*d],x)).collect()}
 fn mat_rev(w:&[f32],x:&[f32],dy:&[f32],grad:&mut[f32],dx:&mut[f32]){let d=x.len();for(i,&g)in dy.iter().enumerate(){if g==0.{continue;}numerics::axpy(&mut grad[i*d..(i+1)*d],x,g);numerics::axpy(dx,&w[i*d..(i+1)*d],g);}}
 // Each position has an independent dense forward observation. Reverse
@@ -358,10 +362,7 @@ impl Model{
    let mut dn=vec![vec![0.;d];t];mat_rev_batch(&self.weights[of1..of1+f*d],&tr.norm2,&da,&mut grad[of1..of1+f*d],&mut dn,self.identity.study.blocked_matrix_acquisition,c)?;drop(da);
    for i in 0..t{sum_into(&mut dx[i],&rms_rev(&dn[i],&tr.norm2[i],tr.inv2[i]));}drop(dn);
    mat_rev_batch(&self.weights[oo..oo+d*d],&tr.mix,&dx,&mut grad[oo..oo+d*d],&mut dmix,self.identity.study.blocked_matrix_acquisition,c)?;
-   let mut dq=vec![vec![0.;d];t];let mut dk=dq.clone();let mut dv=dq.clone();let scale=(width as f32).sqrt().recip();
-   for i in 0..t{cancelled(c)?;for h in 0..heads{let s=h*width;let z=s+width;let p=&tr.prob[i][h];let start=(i+1).saturating_sub(a.context);let mut dg=Vec::with_capacity(p.len());for(local,&weight)in p.iter().enumerate(){let j=start+local;dg.push(numerics::dot(&dmix[i][s..z],&tr.v[j][s..z]));numerics::axpy(&mut dv[j][s..z],&dmix[i][s..z],weight);}
-    let dot=numerics::dot(&dg,p);for(local,&weight)in p.iter().enumerate(){let j=start+local;let g=weight*(dg[local]-dot)*scale;numerics::axpy(&mut dq[i][s..z],&tr.k[j][s..z],g);numerics::axpy(&mut dk[j][s..z],&tr.q[i][s..z],g);}
-   }}
+   let (mut dq,mut dk,dv)=owned_attention_schedule::reverse(&tr.q,&tr.k,&tr.v,&tr.prob,&dmix,heads,a.context,dense_workers(t,a.context,d).min(heads),c)?;
    for i in 0..t{rotate(&mut dq[i],heads,offset+i,true);rotate(&mut dk[i],heads,offset+i,true);}
    let mut dn=vec![vec![0.;d];t];mat_rev_batch(&self.weights[oq..oq+d*d],&tr.norm,&dq,&mut grad[oq..oq+d*d],&mut dn,self.identity.study.blocked_matrix_acquisition,c)?;drop(dq);
    mat_rev_batch(&self.weights[ok..ok+d*d],&tr.norm,&dk,&mut grad[ok..ok+d*d],&mut dn,self.identity.study.blocked_matrix_acquisition,c)?;drop(dk);
