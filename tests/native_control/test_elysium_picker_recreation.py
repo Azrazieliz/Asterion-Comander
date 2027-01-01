@@ -51,6 +51,11 @@ public final class ElysiumPickerRecreationHost {
     static final class Chat extends Owner {
         private final ElysiumCharacterPicker landingCharacter=picker;
         private DeferredHistory pendingHistory;
+        static class Session{final Object conversation=new Object();}
+        static class AssistantArtifactEdit{boolean current(Object ignored){return true;}}
+        static class Editor{boolean isShowing(){return false;}}
+        final Session session=new Session();
+        AssistantArtifactEdit activeArtifactEdit;Editor artifactEditor;boolean reopenArtifactEditor;
         boolean canRestore(DeferredHistory history){return false;}
         void observeHistory(DeferredHistory history){throw new AssertionError();}
         void restore(){restoreSavedConversation(new Bundle());}

@@ -119,7 +119,7 @@ class FullscreenMediaTest(unittest.TestCase):
         self.assertIn("fullscreenMedia.end(before);",s)
         self.assertIn("fullscreenMedia.end(removed);",s)
         self.assertIn("fullscreenMedia.end(tab);",s[s.index("private boolean retireFailedRenderer("):])
-        self.assertIn("protected void onStop() {\n        fullscreenMedia.end();",s)
-        self.assertIn("protected void onDestroy() {\n        fullscreenMedia.end();",s)
+        self.assertIn("fullscreenMedia.end();",s[s.index("protected void onStop() {"):s.index("protected void onResume()")])
+        self.assertIn("fullscreenMedia.end();",s[s.index("protected void onDestroy() {"):])
 
 if __name__=="__main__":unittest.main()

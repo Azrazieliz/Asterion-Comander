@@ -25,6 +25,8 @@ REQUEST_ID = re.compile(r"[a-f0-9]{32}\Z")
 
 _EXACT = {
     ("GET", "/api/v1/device-health"),
+    ("GET", "/api/v1/performance/jobs"),
+    ("POST", "/api/v1/performance/jobs"),
     ("GET", "/api/v1/monitors"),
     ("GET", "/api/v1/phone"),
     ("GET", "/api/v1/phone/exports"),
@@ -39,6 +41,9 @@ _EXACT = {
     ("POST", "/api/v1/v2/laboratory/artifacts/control-flow"),
     ("POST", "/api/v1/v2/laboratory/artifacts/compatibility"),
     ("POST", "/api/v1/phone/file-picker"),
+    ("POST", "/api/v1/phone/file-safety/scans"),
+    ("POST", "/api/v1/phone/windows-ui/observe"),
+    ("POST", "/api/v1/phone/windows-ui/action"),
     ("POST", "/api/v1/phone/transfers"),
     ("POST", "/api/v1/phone/transfer-batches"),
     ("POST", "/api/v1/phone/exports/receive"),
@@ -49,6 +54,9 @@ _EXACT = {
 }
 _SCOPED = {
     "GET": (
+        r"/api/v1/phone/file-safety/scans/[a-f0-9]{32}",
+        r"/api/v1/phone/managed-jobs\?scope=(?:active|history)(?:&before=[a-f0-9]{32})?",
+        r"/api/v1/phone/managed-jobs/[a-f0-9]{32}(?:\?output=1)?",
         r"/api/v1/phone/transfers/[a-f0-9]{32}",
         r"/api/v1/phone/folder-operations/[a-f0-9]{32}",
         r"/api/v1/v2/skills/[a-z][a-z0-9_:-]{3,71}",
@@ -56,6 +64,8 @@ _SCOPED = {
         r"/api/v1/sessions/[a-f0-9]{32}",
     ),
     "POST": (
+        r"/api/v1/phone/file-safety/scans/[a-f0-9]{32}/cancel",
+        r"/api/v1/phone/managed-jobs/[a-f0-9]{32}/stop",
         r"/api/v1/phone/transfers/[a-f0-9]{32}/(?:resume|cancel)",
         r"/api/v1/phone/exports/[a-f0-9]{32}/resume",
         r"/api/v1/phone/folder-operations/[a-f0-9]{32}/cancel",
@@ -108,6 +118,24 @@ async def dispatch(command: Any, *, authorized) -> dict:
         return receipt(400, "Exact workflow approval and run identity required")
     if method=="POST" and "/partner-status/" in path and body!={}:
         return receipt(400, "Partner status never accepts a mutation body")
+    if method=="POST" and (path=="/api/v1/phone/file-safety/scans" or
+                           re.fullmatch(r"/api/v1/phone/file-safety/scans/[a-f0-9]{32}/cancel",path)):
+        from .windows_security_scan import ScanRequest,ScanCancel
+        from pydantic import ValidationError
+        try:(ScanCancel if path.endswith("/cancel") else ScanRequest).model_validate(body)
+        except ValidationError:return receipt(400,"Exact original file scan request required")
+    if method=="POST" and path in ("/api/v1/phone/windows-ui/observe","/api/v1/phone/windows-ui/action"):
+        from .windows_semantic_ui import Observe,Action
+        from pydantic import ValidationError
+        try:(Observe if path.endswith("/observe") else Action).model_validate(body)
+        except ValidationError:return receipt(400,"Exact Windows semantic request required")
+    if method=="POST" and path=="/api/v1/performance/jobs" and (
+            not isinstance(body,dict) or set(body)!={"mode"} or body["mode"] not in ("favor_foreground","restore")):
+        return receipt(400,"Only existing Windows managed-job priority modes are supported")
+    if method=="POST" and re.fullmatch(r"/api/v1/phone/managed-jobs/[a-f0-9]{32}/stop",path) and (
+            not isinstance(body,dict) or set(body)!={"request_fingerprint"} or
+            not isinstance(body["request_fingerprint"],str) or not re.fullmatch(r"[a-f0-9]{64}",body["request_fingerprint"])):
+        return receipt(400,"Exact selected Windows job fingerprint required")
     if method == "POST" and path == regional_vpn.API_PATH and not regional_vpn.valid_attempt(body):
         return receipt(400, "Exact regional VPN attempt and device public key required")
     try:

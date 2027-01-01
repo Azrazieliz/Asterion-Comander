@@ -17,12 +17,14 @@ import java.util.function.BooleanSupplier;
 
 /** One explicitly frozen, consent-bound screen preview. Elysium uses Control's
  * actual visual evidence pipeline and transient native cognition, never a
- * separate engine, saved conversation, arbitrary connector or action resolver.
- * The raster and derived source are destroyed when the overlay dialog retires. */
+ * separate engine, durable foreground conversation, arbitrary connector or action resolver.
+ * Exact selected canonical owner history can be read as revocable evidence;
+ * the raster and foreground sources are destroyed when the overlay retires. */
 final class ElysiumScreenUnderstanding {
     private ElysiumScreenUnderstanding(){}
     interface Engine {
         JSONObject ask(JSONObject request,JSONObject context,Set<String> priorTurns,BooleanSupplier cancelled)throws Exception;
+        default ElysiumCanonicalHistory.Admission canonicalOwnerHistory(String question,BooleanSupplier cancelled)throws Exception{return null;}
         default JSONObject observeLiveDemand(String exact,String acousticHint,JSONObject prior,BooleanSupplier cancelled)throws Exception{return null;}
         default JSONObject observeLiveDemand(String exact,String acousticHint,JSONObject prior,String invocation,String originalSource,String sourcePacketLease,JSONObject existingVoiceWindow,BooleanSupplier cancelled)throws Exception{return observeLiveDemand(exact,acousticHint,prior,cancelled);}
         default JSONObject observeVoicePrefix(NativeVoiceRuntime.ProvisionalHypothesis source,String invocation,JSONObject context,BooleanSupplier cancelled)throws Exception{return null;}
@@ -37,6 +39,8 @@ final class ElysiumScreenUnderstanding {
     // never pixels, text, source bodies or memory. A permission change
     // rotates the cache generation without changing the discourse identity.
     private static final java.util.concurrent.ConcurrentHashMap<String,String> CURRENT_SOURCE_CACHE_LEASES=new java.util.concurrent.ConcurrentHashMap<>();
+    private static final java.util.concurrent.ConcurrentHashMap<String,ElysiumCanonicalHistory.Pin> CURRENT_CANONICAL_OWNER_HISTORY=new java.util.concurrent.ConcurrentHashMap<>();
+    static ElysiumCanonicalHistory.Pin canonicalOwnerHistoryPin(String foreground){return CURRENT_CANONICAL_OWNER_HISTORY.get(foreground);}
     private static final java.util.concurrent.ConcurrentHashMap<String,String> CURRENT_CHARACTER_KNOWLEDGE=new java.util.concurrent.ConcurrentHashMap<>();
     static boolean characterKnowledgeCurrent(String conversation,String root){return root!=null&&root.equals(CURRENT_CHARACTER_KNOWLEDGE.get(conversation));}
     private static final java.util.concurrent.ConcurrentHashMap<String,String> CURRENT_CHARACTER_REPRESENTATION=new java.util.concurrent.ConcurrentHashMap<>();
@@ -184,6 +188,8 @@ final class ElysiumScreenUnderstanding {
         return "asterion.control.elysium-foreground-initiative-preference/1".equals(body.optString("schema"))&&conversation.equals(body.optString("actualForegroundConversation"))&&Boolean.TRUE.equals(body.opt("actualOwnerSelectedContextualInitiativeSpeech"))&&Boolean.TRUE.equals(body.opt("foregroundOnly"))&&Boolean.FALSE.equals(body.opt("newCaptureOrExternalExecutionAuthorized"))&&Boolean.FALSE.equals(body.opt("externalEffectsAuthorized"))&&"elysium_owner_explicit_foreground_initiative_preference".equals(atom.optString("predicate"))&&Boolean.FALSE.equals(atom.opt("negative"))&&"observed".equals(fact.optString("epistemic"))&&(root+":source:fact").equals(fact.optString("id"))&&roots.length()==1&&root.equals(roots.optString(0))&&args.length()==2&&root.equals(args.optString(0))&&body.toString().equals(args.getJSONObject(1).toString());
     }
     static boolean sourcePacketLeaseCurrent(String conversation,String scope){return scope!=null&&scope.equals(CURRENT_SOURCE_CACHE_LEASES.get(conversation));}
+    private static final java.util.concurrent.ConcurrentHashMap<String,ElysiumCameraSource.Pin> CURRENT_CAMERA_PHOTOS=new java.util.concurrent.ConcurrentHashMap<>();
+    static ElysiumCameraSource.Pin cameraPhotoPin(String conversation){return CURRENT_CAMERA_PHOTOS.get(conversation);}
     private static final java.util.concurrent.ConcurrentHashMap<String,String> CURRENT_NO_SCREEN_FOREGROUND=new java.util.concurrent.ConcurrentHashMap<>();
     private static final java.util.concurrent.ConcurrentHashMap<String,java.util.Set<String>> CURRENT_VISUAL_ATTACHMENT_RECEIPTS=new java.util.concurrent.ConcurrentHashMap<>();
     private static final java.util.concurrent.ConcurrentHashMap<String,String> ACTIVE_VISUAL_ATTACHMENT=new java.util.concurrent.ConcurrentHashMap<>();
@@ -202,6 +208,20 @@ final class ElysiumScreenUnderstanding {
         JSONObject b=new JSONObject(raw),f=source.getJSONArray("facts").getJSONObject(0),a=f.getJSONObject("atom");JSONArray args=a.getJSONArray("arguments"),roots=f.getJSONArray("sources");
         return "asterion.control.elysium-owner-opened-foreground-conversation/1".equals(b.optString("schema"))&&conversation.equals(b.optString("actualForegroundConversation"))&&b.optLong("actualForegroundConversationOpenedElapsedMs",-1)>=0&&Boolean.TRUE.equals(b.opt("actualOwnerOpenedForegroundConversation"))&&Boolean.FALSE.equals(b.opt("actualVisualObservationSelected"))&&Boolean.FALSE.equals(b.opt("newMicrophoneOrScreenCaptureAuthorized"))&&Boolean.FALSE.equals(b.opt("durableConversationRetentionAuthorized"))&&Boolean.FALSE.equals(b.opt("externalEffectsAuthorized"))&&
             "elysium_actual_owner_opened_foreground_conversation".equals(a.optString("predicate"))&&Boolean.FALSE.equals(a.opt("negative"))&&"observed".equals(f.optString("epistemic"))&&(root+":source:fact").equals(f.optString("id"))&&roots.length()==1&&root.equals(roots.optString(0))&&args.length()==2&&root.equals(args.optString(0))&&b.toString().equals(args.getJSONObject(1).toString());
+    }
+    /** Exact already-authorized capture scope observed at the owner's opening
+     * gesture. A later publication may enter the dialogue only within this
+     * same session and geometry generation; no display permission is minted. */
+    record OpeningVisualScope(long session,long generation,ControlScreenContext.Session capture){
+        static OpeningVisualScope current(){
+            CaptureService.Frame frame=CaptureService.currentFrame(ControlScreenContext.FRESH_MS);long session=CaptureService.activeSession();
+            ControlScreenContext.Session capture=CaptureService.observationSession(frame);
+            return frame==null||session<=0||capture==null?null:new OpeningVisualScope(session,frame.generation,capture);
+        }
+        CaptureService.Frame published(){
+            CaptureService.Frame frame=CaptureService.currentFrame(ControlScreenContext.FRESH_MS);
+            return frame!=null&&CaptureService.activeSession()==session&&frame.generation==generation&&CaptureService.observationSession(frame)==capture?frame:null;
+        }
     }
     static final class Lease implements AutoCloseable {
         private final Context app;
@@ -258,10 +278,65 @@ final class ElysiumScreenUnderstanding {
                 if(observer!=null&&!stop.getAsBoolean())observer.accept(new ProgressPresentation(result.preview(),result.label(),result.resumable(),result.resourcePaused(),original.optBoolean("nativeSpeechExpressionRequested")?result.progressiveSpeechOffer(original):null));
             }catch(Exception|OutOfMemoryError unavailable){/* No fabricated progress or checkpoint. */}
         }
+        private final LinkedHashMap<String,JSONObject> cameraSources=new LinkedHashMap<>();
+        private ElysiumCameraSource.Pin cameraPin;
+        synchronized boolean hasCameraPhoto(){return cameraPin!=null;}
+        boolean attachCameraPhoto(ElysiumCameraHandoff.Photo photo,BooleanSupplier cancelled)throws Exception{
+            final String anchor;
+            synchronized(this){if(!anchoredForeground()||!current()||hasVisualObservation()||sourceChangeInProgress||cancelled.getAsBoolean())return false;
+                sourceChangeInProgress=true;anchor=foregroundAnchor.getString("sourceRoot");}
+            try{
+                var admitted=ElysiumCameraSource.collect(app,photo,conversation(),anchor,foregroundOpened,()->cancelled.getAsBoolean()||!current());
+                synchronized(this){
+                    if(admitted==null||cancelled.getAsBoolean()||!current()||hasVisualObservation()||!ElysiumCameraSource.permission(app))return false;
+                    long bytes=0;for(JSONObject source:admitted.sources())bytes=Math.addExact(bytes,sourceBytes(source));if(bytes>additionalSourceBudget())return false;
+                    detachCameraPhoto();cancelActiveTurn();pendingDialogue=null;sourceGeneration++;
+                    for(JSONObject source:admitted.sources())cameraSources.put(source.getString("sourceRoot"),source);
+                    cameraPin=admitted.pin();CURRENT_CAMERA_PHOTOS.put(conversation(),cameraPin);return true;
+                }
+            }finally{synchronized(this){sourceChangeInProgress=false;}}
+        }
+        synchronized void detachCameraPhoto(){
+            if(cameraPin==null)return;CURRENT_CAMERA_PHOTOS.remove(conversation(),cameraPin);cameraPin=null;
+            cancelActiveTurn();pendingDialogue=null;sourceGeneration++;previousNativeVisualContext=null;
+            String before=sourceCacheScope;retireSources(cameraSources);
+            if(before!=null&&sourceCacheScope==null){discourse=null;lastCommittedUtteranceSource=null;utteranceSources.clear();voiceSources.clear();retireUntranscribedAcousticSources();presenceReceipts.clear();CURRENT_PRESENCE_RECEIPTS.remove(conversation());visualAttachmentReceipts.clear();CURRENT_VISUAL_ATTACHMENT_RECEIPTS.remove(conversation());formingVoice=null;interruptedVoice=null;interruptedNativeFrontier=null;}
+            try{prunePresenceReceipts();}catch(Exception unavailable){}
+        }
+        private final LinkedHashMap<String,JSONObject> canonicalOwnerSources=new LinkedHashMap<>();
+        private ElysiumCanonicalHistory.Pin canonicalOwnerPin;
+        private boolean canonicalOwnerAttempted;
+        private synchronized void retireCanonicalOwnerHistory(){
+            ElysiumCanonicalHistory.Pin old=canonicalOwnerPin;canonicalOwnerPin=null;if(old!=null)CURRENT_CANONICAL_OWNER_HISTORY.remove(conversation(),old);
+            String before=sourceCacheScope;if(!canonicalOwnerSources.isEmpty())retireSources(canonicalOwnerSources);
+            if(before!=null&&sourceCacheScope==null){ // No stale imported meaning on failed native retirement.
+                discourse=null;lastCommittedUtteranceSource=null;utteranceSources.clear();voiceSources.clear();retireUntranscribedAcousticSources();presenceReceipts.clear();CURRENT_PRESENCE_RECEIPTS.remove(conversation());formingVoice=null;interruptedVoice=null;interruptedNativeFrontier=null;previousNativeVisualContext=null;
+            }
+            try{prunePresenceReceipts();}catch(Exception unavailable){/* exact native retirement remains authoritative */}
+        }
+        /** Revalidate the exact selected encrypted row, not all private chat
+         * history. If edited/deleted, retract only the admitted canonical
+         * sources. A newly selected canonical history requires a new opening. */
+        private void refreshCanonicalOwnerHistory(String question,Engine engine,BooleanSupplier cancelled,boolean allowOpen)throws Exception{
+            if(!anchoredForeground())return;ElysiumCanonicalHistory.Pin old;
+            synchronized(this){check(cancelled);old=canonicalOwnerPin;if(old==null&&(!allowOpen||canonicalOwnerAttempted))return;canonicalOwnerAttempted=true;}
+            if(old!=null){boolean valid=false;try{valid=old.current(app);}catch(Exception unavailable){}
+                if(!valid)synchronized(this){if(canonicalOwnerPin==old)retireCanonicalOwnerHistory();}return;}
+            ElysiumCanonicalHistory.Admission opened;
+            try{opened=engine.canonicalOwnerHistory(question,cancelled);}catch(InterruptedException stopped){throw stopped;}catch(Exception|OutOfMemoryError unavailable){return;}
+            if(opened==null)return;
+            synchronized(this){check(cancelled);if(!opened.pin().current(app))return;
+                long bytes=0;for(JSONObject source:opened.sources())bytes=Math.addExact(bytes,sourceBytes(source));
+                if(bytes>additionalSourceBudget())return;
+                for(JSONObject source:opened.sources())canonicalOwnerSources.put(source.getString("sourceRoot"),source);
+                canonicalOwnerPin=opened.pin();CURRENT_CANONICAL_OWNER_HISTORY.put(conversation(),canonicalOwnerPin);
+            }
+        }
         private JSONArray currentReviewedSources()throws Exception{
             JSONArray current=new JSONArray();if(foregroundAnchor!=null)current.put(foregroundAnchor);if(reviewed!=null)current.put(reviewed);for(JSONObject a:visualAttachmentReceipts.values())current.put(a);
             for(JSONObject v:nativeVisualSources.values())current.put(v);for(JSONObject v:temporalSources.values())current.put(v);for(JSONObject v:semanticPairSources.values())current.put(v);for(JSONObject v:trackingSources.values())current.put(v);
             if(characterKnowledge!=null)current.put(characterKnowledge);if(characterRepresentation!=null)current.put(characterRepresentation);
+            for(JSONObject v:cameraSources.values())current.put(v);for(JSONObject v:canonicalOwnerSources.values())current.put(v);
             for(JSONObject v:voiceSources.values())current.put(v);for(JSONObject v:untranscribedAcousticSources.values())current.put(v);for(JSONObject v:presenceReceipts.values())current.put(v);if(initiativePreference!=null)current.put(initiativePreference);return current;
         }
 
@@ -660,7 +735,7 @@ final class ElysiumScreenUnderstanding {
         boolean current(){
             if(foregroundOnly!=null){try{
                 if(closed||!foregroundOnly.getAsBoolean()||foregroundAnchor==null||!foregroundAnchor.optString("sourceRoot").equals(CURRENT_NO_SCREEN_FOREGROUND.get(conversation())))return false;
-                if(hasVisualObservation()&&!visualCaptureCurrent())detachVisualObservation();
+                if(hasVisualObservation()&&!visualCaptureCurrent())detachVisualObservation();if(cameraPin!=null&&!ElysiumCameraSource.permission(app))detachCameraPhoto();
                 return !closed&&foregroundOnly.getAsBoolean();
             }catch(RuntimeException unavailable){return false;}}
             return visualCaptureCurrent();
@@ -669,10 +744,29 @@ final class ElysiumScreenUnderstanding {
          * screen preview. The existing dialogue lease and source graph do
          * not change identity; no capture session is opened. */
         boolean attachVisualObservation(BooleanSupplier cancelled)throws Exception{
-            final CaptureService.Frame frame=CaptureService.currentFrame(ControlScreenContext.FRESH_MS);if(frame==null||frame.jpeg==null||frame.jpeg.length==0||frame.jpeg.length>4*1024*1024||frame.capturedElapsedMs<foregroundOpened)return false;
-            final long session=CaptureService.activeSession();final ControlScreenContext.Session selected=CaptureService.observationSession(frame);if(session<=0||selected==null)return false;
+            final CaptureService.Frame frame=CaptureService.currentFrame(ControlScreenContext.FRESH_MS);
+            final long session=CaptureService.activeSession();final ControlScreenContext.Session selected=CaptureService.observationSession(frame);
+            return attachVisualObservation(frame,session,selected,cancelled);
+        }
+        /** A visual-first dialogue is really opened before its attachment.
+         * On a static screen the existing capture may not publish a later
+         * frame. Wait only within its actual fresh-observation window, never
+         * backdate the owner-opening event or switch capture authority. */
+        boolean attachOpeningVisualObservation(OpeningVisualScope scope,BooleanSupplier cancelled)throws Exception{
+            if(scope==null||!anchoredForeground())return false;
+            long wait=Math.min(ControlScreenContext.FRESH_MS,Math.max(250L,3L*PerformanceManager.captureIntervalMs()));
+            long deadline=android.os.SystemClock.elapsedRealtime()+wait;
+            while(!cancelled.getAsBoolean()&&current()){
+                CaptureService.Frame frame=scope.published();if(frame==null)return false;
+                if(frame.capturedElapsedMs>=foregroundOpened)return attachVisualObservation(frame,scope.session(),scope.capture(),cancelled);
+                long remaining=deadline-android.os.SystemClock.elapsedRealtime();if(remaining<=0)return false;Thread.sleep(Math.min(35L,remaining));
+            }
+            return false;
+        }
+        private boolean attachVisualObservation(CaptureService.Frame frame,long session,ControlScreenContext.Session selected,BooleanSupplier cancelled)throws Exception{
+            if(frame==null||frame.jpeg==null||frame.jpeg.length==0||frame.jpeg.length>4*1024*1024||frame.capturedElapsedMs<foregroundOpened||session<=0||selected==null||CaptureService.activeSession()!=session||CaptureService.observationSession(frame)!=selected)return false;
             byte[] selectedBytes=frame.jpeg.clone();
-            synchronized(this){if(!anchoredForeground()||!current()||hasVisualObservation()||sourceChangeInProgress||cancelled.getAsBoolean()){Arrays.fill(selectedBytes,(byte)0);return false;}
+            synchronized(this){if(!anchoredForeground()||!current()||hasVisualObservation()||hasCameraPhoto()||sourceChangeInProgress||cancelled.getAsBoolean()){Arrays.fill(selectedBytes,(byte)0);return false;}
                 sourceChangeInProgress=true;cancelActiveTurn();pendingDialogue=null;sourceGeneration++;captureSession=session;capture=selected;generation=frame.generation;frozenElapsed=frame.capturedElapsedMs;
                 originalWidth=frame.nativeWidth;originalHeight=frame.nativeHeight;expectedWidth=frame.width;expectedHeight=frame.height;encoded=selectedBytes;reviewed=null;
             }
@@ -703,7 +797,7 @@ final class ElysiumScreenUnderstanding {
             try{prunePresenceReceipts();}catch(Exception unavailable){/* native exact retirement remains authoritative */}
         }
         @Override public synchronized void close(){
-            if(closed)return;closed=true;clearSuspendedVoicePresentation();clearCharacterVoices();retireUntranscribedAcousticSources();selectedForegroundInputLanguage=null;if(foregroundOnly!=null){CURRENT_NO_SCREEN_FOREGROUND.remove(conversation());CURRENT_VISUAL_ATTACHMENT_RECEIPTS.remove(conversation());ACTIVE_VISUAL_ATTACHMENT.remove(conversation());visualAttachmentReceipts.clear();activeAttachment=null;foregroundAnchor=null;}cancelActiveTurn();retireSourceCache();retireCharacterKnowledge();CURRENT_PRESENCE_RECEIPTS.remove(conversation());presenceReceipts.clear();CURRENT_INITIATIVE_PREFERENCE.remove(conversation());initiativePreference=null;ElysiumSourceSelectionActivity.retire(sourceSelection);sourceSelection=null;
+            if(closed)return;closed=true;if(cameraPin!=null)CURRENT_CAMERA_PHOTOS.remove(conversation(),cameraPin);cameraPin=null;cameraSources.clear();ElysiumCanonicalHistory.Pin canonical=canonicalOwnerPin;canonicalOwnerPin=null;if(canonical!=null)CURRENT_CANONICAL_OWNER_HISTORY.remove(conversation(),canonical);canonicalOwnerSources.clear();clearSuspendedVoicePresentation();clearCharacterVoices();retireUntranscribedAcousticSources();selectedForegroundInputLanguage=null;if(foregroundOnly!=null){CURRENT_NO_SCREEN_FOREGROUND.remove(conversation());CURRENT_VISUAL_ATTACHMENT_RECEIPTS.remove(conversation());ACTIVE_VISUAL_ATTACHMENT.remove(conversation());visualAttachmentReceipts.clear();activeAttachment=null;foregroundAnchor=null;}cancelActiveTurn();retireSourceCache();retireCharacterKnowledge();CURRENT_PRESENCE_RECEIPTS.remove(conversation());presenceReceipts.clear();CURRENT_INITIATIVE_PREFERENCE.remove(conversation());initiativePreference=null;ElysiumSourceSelectionActivity.retire(sourceSelection);sourceSelection=null;
             if(encoded!=null){Arrays.fill(encoded,(byte)0);encoded=null;}if(decodedRaster!=null){Arrays.fill(decodedRaster,(byte)0);decodedRaster=null;}decodedRasterPin=null;retireReviewedEndpoint();reviewed=null;discourse=null;lastCommittedUtteranceSource=null;temporalSources.clear();nativeVisualSources.clear();utteranceSources.clear();acquiredAnalyses.clear();activeTurnAnalyses.clear();retiredSourceRoots.clear();lastSemanticPreviewElapsed=-1;semanticPairSources.clear();pairProjectionRoots.clear();trackingSources.clear();voiceSources.clear();formingVoice=null;interruptedVoice=null;interruptedNativeFrontier=null;samplingVoicePreview=null;acceptedVoicePreview=null;acceptedVoicePreviewInvocation=null;trackingScope=null;previousNativeVisualContext=null;
         }
         private void check(BooleanSupplier cancelled)throws InterruptedException{
@@ -1140,7 +1234,7 @@ final class ElysiumScreenUnderstanding {
         private JSONObject askCurrent(String question,NativeVoiceMicrophone.AcceptedPcmReceipt voicePcm,String nativeRevision,JSONObject previousInterruption,BooleanSupplier cancelled,Engine engine,String invocation,java.util.function.Consumer<ProgressPresentation> progress,NativeVoiceRuntime.Recognition recognition)throws Exception{return askCurrent(question,voicePcm,nativeRevision,previousInterruption,cancelled,engine,invocation,progress,recognition,false,false);}
         private JSONObject askCurrent(String question,NativeVoiceMicrophone.AcceptedPcmReceipt voicePcm,String nativeRevision,JSONObject previousInterruption,BooleanSupplier cancelled,Engine engine,String invocation,java.util.function.Consumer<ProgressPresentation> progress,NativeVoiceRuntime.Recognition recognition,boolean resumeLiveObservation,boolean retainSpeechExpression)throws Exception{
             if(question==null||question.isBlank())throw new IllegalArgumentException("elysium_screen_question");if(question.length()*8L>additionalSourceBudget())throw new ProjectSourceText.ResourceLimit("elysium original utterance exceeds available memory");
-            check(cancelled);JSONObject source;JSONArray sources=new JSONArray();
+            check(cancelled);refreshCanonicalOwnerHistory(question,engine,cancelled,!resumeLiveObservation);JSONObject source;JSONArray sources=new JSONArray();
             // Every turn retains the same frozen source root. Explicit later
             // observation requests compare the actually reviewed previous
             // endpoint; ordinary pronouns alone grant no new capture.
@@ -1221,12 +1315,12 @@ final class ElysiumScreenUnderstanding {
                         .put("actualReviewedEndpointPairRoot",pair==null?JSONObject.NULL:pair)
                         .put("actualOnlySourceObserverDemandNotCompleteMeaning",true).put("newCaptureOrExternalExecutionAuthorized",false);
                 }
-                VoiceScope scope=voiceScope();JSONObject voice=scope.source(voicePcm,question,ControlNativeCognition.transientSourceIdentity(request),nativeRevision,interruption,presentDemand);if(voice==null)throw new SecurityException("elysium_exact_accepted_acoustic_source_unavailable");trimVoiceSources(sourceBytes(voice));if(sourceBytes(voice)>additionalSourceBudget())throw new ProjectSourceText.ResourceLimit("accepted acoustic source exceeds current memory admission");voiceSources.put(voice.getString("sourceRoot"),voice);}else if(!resumeLiveObservation){prunePresenceReceipts(structureSource);try{recordOwnerInterruptionForText(structureSource,question);}catch(Exception|OutOfMemoryError unavailable){/* The original ordinary text still dispatches without an unavailable interruption proof. */}}if(foregroundAnchor!=null)sources.put(foregroundAnchor);if(reviewed!=null)sources.put(reviewed);for(JSONObject a:visualAttachmentReceipts.values())sources.put(a);for(JSONObject v:nativeVisualSources.values())sources.put(v);for(JSONObject v:temporalSources.values())sources.put(v);for(JSONObject v:semanticPairSources.values())sources.put(v);for(JSONObject v:trackingSources.values())sources.put(v);if(characterKnowledge!=null)sources.put(characterKnowledge);if(characterRepresentation!=null)sources.put(characterRepresentation);
+                VoiceScope scope=voiceScope();JSONObject voice=scope.source(voicePcm,question,ControlNativeCognition.transientSourceIdentity(request),nativeRevision,interruption,presentDemand);if(voice==null)throw new SecurityException("elysium_exact_accepted_acoustic_source_unavailable");trimVoiceSources(sourceBytes(voice));if(sourceBytes(voice)>additionalSourceBudget())throw new ProjectSourceText.ResourceLimit("accepted acoustic source exceeds current memory admission");voiceSources.put(voice.getString("sourceRoot"),voice);}else if(!resumeLiveObservation){prunePresenceReceipts(structureSource);try{recordOwnerInterruptionForText(structureSource,question);}catch(Exception|OutOfMemoryError unavailable){/* The original ordinary text still dispatches without an unavailable interruption proof. */}}if(foregroundAnchor!=null)sources.put(foregroundAnchor);if(reviewed!=null)sources.put(reviewed);for(JSONObject a:visualAttachmentReceipts.values())sources.put(a);for(JSONObject v:nativeVisualSources.values())sources.put(v);for(JSONObject v:temporalSources.values())sources.put(v);for(JSONObject v:semanticPairSources.values())sources.put(v);for(JSONObject v:trackingSources.values())sources.put(v);if(characterKnowledge!=null)sources.put(characterKnowledge);if(characterRepresentation!=null)sources.put(characterRepresentation);for(JSONObject v:cameraSources.values())sources.put(v);for(JSONObject v:canonicalOwnerSources.values())sources.put(v);
                 String currentTurn=ControlNativeCognition.transientSourceIdentity(request);var keep=voiceSources.entrySet().iterator();while(keep.hasNext()){var entry=keep.next();JSONObject body=new JSONObject(entry.getValue().getString("text"));String utterance=body.getJSONObject("actualNativeSpeechRecognitionCandidateReceipt").getString("actualNativeUtteranceSource");if(!utterance.equals(currentTurn)&&!utteranceSources.contains(utterance)){retireSource(entry.getKey());keep.remove();continue;}sources.put(entry.getValue());}
                 for(JSONObject audioObservation:untranscribedAcousticSources.values())sources.put(audioObservation);
                 prunePresenceReceipts(voicePcm==null?currentTurn:null);for(JSONObject receipt:presenceReceipts.values())sources.put(receipt);if(initiativePreference!=null)sources.put(initiativePreference);prior=discourse;priorTurns=Set.copyOf(utteranceSources);if(prior!=null&&!retiredSourceRoots.isEmpty()){JSONArray deps=prior.optJSONArray("sourceDependencies"),retired=new JSONArray();for(int i=0;deps!=null&&i<deps.length();i++){String dep=deps.optString(i);boolean active=false;for(int j=0;j<sources.length();j++)if(dep.equals(sources.getJSONObject(j).optString("sourceRoot"))){active=true;break;}if(!active&&retiredSourceRoots.contains(dep))retired.put(dep);}if(retired.length()>0)request.put("retiredElysiumSourceRoots",retired);}activeTracking=trackingSources.isEmpty()?null:trackingScope;}
             request.put("reviewedSources",sources);if(voicePcm!=null||retainSpeechExpression)request.put("nativeSpeechExpressionRequested",true);
-            request.put("actualLiveObservationScopeRequested",hasVisualObservation()&&(latestRequested||trackingObjective(question))).put("actualLiveObservationScopeReviewedThroughElapsedMs",lastSemanticPreviewElapsed);if(anchoredForeground()){request.put("actualAnchoredForegroundConversation",true);if(!hasVisualObservation())request.put("actualForegroundConversationWithoutVisualCapture",true);else if(activeAttachment!=null)request.put("actualActiveVisualAttachmentSourceRoot",activeAttachment.getString("sourceRoot"));}
+            request.put("actualLiveObservationScopeRequested",hasVisualObservation()&&(latestRequested||trackingObjective(question))).put("actualLiveObservationScopeReviewedThroughElapsedMs",lastSemanticPreviewElapsed);if(anchoredForeground()){request.put("actualAnchoredForegroundConversation",true);if(hasCameraPhoto())request.put("actualForegroundCameraPhotoOnly",true).put("actualActiveCameraPhotoSourceRoot",cameraPin.attachment());else if(!hasVisualObservation())request.put("actualForegroundConversationWithoutVisualCapture",true);else if(activeAttachment!=null)request.put("actualActiveVisualAttachmentSourceRoot",activeAttachment.getString("sourceRoot"));}
             final long exactSourceGeneration;
             synchronized(this){check(cancelled);
                 // A fresh explicitly reviewed immutable identity could be
@@ -1259,6 +1353,7 @@ final class ElysiumScreenUnderstanding {
         }
         private JSONObject resumeInternal(BooleanSupplier cancelled,Engine engine,java.util.function.Consumer<ProgressPresentation> progress,boolean allowReviewedPreviewRefresh)throws Exception{
             final PendingDialogue selected;final long generation;final String invocation;final boolean refreshLiveObservation;
+            refreshCanonicalOwnerHistory("",engine,cancelled,false);
             synchronized(this){
                 revalidateCharacterKnowledge();retireTrackingIfRevoked();check(cancelled);
                 if(!resumeAvailable())throw new SecurityException("elysium_original_checkpoint_not_current");
@@ -1353,11 +1448,11 @@ final class ElysiumScreenUnderstanding {
     static Lease foregroundConversation(Context app,BooleanSupplier visible){
         try{if(visible==null||!visible.getAsBoolean())return null;Lease lease=new Lease(app,visible);if(!lease.current()){lease.close();return null;}return lease;}catch(Exception|OutOfMemoryError unavailable){return null;}
     }
-    static Lease capture(Context app){
-        CaptureService.Frame frame=CaptureService.currentFrame(ControlScreenContext.FRESH_MS);
+    static Lease capture(Context app){return capture(app,OpeningVisualScope.current());}
+    static Lease capture(Context app,OpeningVisualScope scope){
+        if(scope==null)return null;CaptureService.Frame frame=scope.published();
         if(frame==null||frame.jpeg==null||frame.jpeg.length==0||frame.jpeg.length>4*1024*1024)return null;
-        long session=CaptureService.activeSession();ControlScreenContext.Session capture=CaptureService.observationSession(frame);
-        if(session<=0||capture==null)return null;Lease lease=new Lease(app,frame,capture,session);
+        Lease lease=new Lease(app,frame,scope.capture(),scope.session());
         if(!lease.current()){lease.close();return null;}return lease;
     }
 }

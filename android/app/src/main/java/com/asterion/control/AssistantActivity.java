@@ -71,9 +71,14 @@ public final class AssistantActivity extends Activity {
     static final String FROM_ELYSIUM_CAMERA="com.asterion.control.FROM_ELYSIUM_CAMERA";
     private final AssistantSourceIntake sourceIntake=new AssistantSourceIntake();
     private AssistantSourceIntake.Attempt cameraAttempt;
+    private ElysiumCameraHandoff.Pending elysiumCameraRequest;
+    private long elysiumCameraLaunchElapsed=-1,elysiumCameraResultElapsed=-1;
     private android.net.Uri cameraUri;
 
     private boolean artifactOutcomeLost;
+    private AssistantArtifactEdit activeArtifactEdit;
+    private AlertDialog artifactEditor;
+    private boolean reopenArtifactEditor;
     private AlertDialog sourceReviewDialog;
     private java.util.concurrent.Future<?> sourceReviewRead;
     private final AssistantTextAttachment textAttachment=new AssistantTextAttachment();
@@ -118,6 +123,16 @@ public final class AssistantActivity extends Activity {
     }
     private void confirmDraftChange(Runnable change){
         if(!idle())return;
+        AssistantArtifactEdit edit=activeArtifactEdit;
+        if(edit!=null&&edit.current(session.conversation)&&edit.unsaved()){
+            new AlertDialog.Builder(this).setTitle("Discard unsaved artifact edits?")
+                .setMessage("Save the edited copy or use it in your message before leaving this conversation if you want to keep it. The original answer is unchanged.")
+                .setPositiveButton("Discard edits",(d,w)->{
+                    if(activeArtifactEdit!=edit||!edit.current(session.conversation)||!idle())return;
+                    activeArtifactEdit=null;closeArtifactEditor();confirmDraftChange(change);
+                }).setNegativeButton("Stay here",null).show();
+            return;
+        }
         if(ControlAssistantPreferences.saveHistory(this)||composer.length()==0){change.run();return;}
         AssistantConversation.Review review=session.conversation.review();
         new AlertDialog.Builder(this).setTitle("Discard unsent draft?")
@@ -259,6 +274,8 @@ public final class AssistantActivity extends Activity {
         incoming.removeExtra("research_term");incoming.removeExtra("research_ids");incoming.removeExtra("research_digests");
         incoming.removeExtra("research_draft"); // Discard legacy untrusted pasted source text.
         boolean cameraObservation=state==null&&incoming.getBooleanExtra(FROM_ELYSIUM_CAMERA,false);
+        String cameraHandoff=incoming.getStringExtra(ElysiumCameraHandoff.EXTRA);incoming.removeExtra(ElysiumCameraHandoff.EXTRA);
+        if(cameraObservation&&cameraHandoff!=null)elysiumCameraRequest=ElysiumCameraHandoff.claim(cameraHandoff);
         incoming.removeExtra(FROM_ELYSIUM_CAMERA); // A restored Activity cannot replay an old camera request.
         if(state==null&&researchTerm!=null){
             try{offerResearchDraft(new AssistantResearchSelection(researchTerm,researchIds,researchDigests));}
@@ -270,13 +287,21 @@ public final class AssistantActivity extends Activity {
         if(state==null&&sharedWork!=null&&!sharedWork.isBlank()){
             openSharedWorkConversation(sharedWork);return;
         }
-        restoreSavedConversation(state);
-        if(cameraObservation)root.post(()->{
-            if(!alive||isFinishing())return;
-            new AlertDialog.Builder(this).setTitle("Observe one photo with Elysium?")
-                .setMessage("Open Android’s camera only if you choose. Review the photo here before local image measurements. The photo is discarded after use; no ongoing camera recording, object recognition or action is authorized.")
-                .setNegativeButton("Cancel",null).setPositiveButton("Open camera",(d,w)->chooseCameraImage()).show();
-        });
+        if(cameraObservation&&cameraHandoff!=null&&elysiumCameraRequest==null){notice("The original Elysium camera request is no longer current.");finish();return;}
+        if(elysiumCameraRequest==null)restoreSavedConversation(state);
+        if(cameraObservation)root.post(this::offerElysiumCamera);
+    }
+    private void offerElysiumCamera(){
+        if(!alive||isFinishing())return;
+        ElysiumCameraHandoff.Pending request=elysiumCameraRequest;if(request!=null&&!request.current()){finish();return;}
+        AlertDialog confirmation=new AlertDialog.Builder(this).setTitle("Observe one photo with Elysium?")
+            .setMessage(request!=null?"Open Android’s camera only if you choose. After reviewing the one photo and confirming your question, use it in the same live Elysium conversation. The private output is discarded after local source analysis; no background camera stream, shutter time, or action authority is established.":"Open Android’s camera only if you choose. Review the photo here before local image measurements. The photo is discarded after use; no ongoing camera recording, object recognition or action is authorized.")
+            .setNegativeButton("Cancel",(d,w)->cancelElysiumCamera(true)).setPositiveButton("Open camera",(d,w)->chooseCameraImage()).create();
+        confirmation.setOnCancelListener(d->cancelElysiumCamera(true));confirmation.show();
+    }
+    private void cancelElysiumCamera(boolean closeActivity){
+        ElysiumCameraHandoff.Pending pending=elysiumCameraRequest;elysiumCameraRequest=null;
+        if(pending!=null){pending.cancel();if(closeActivity&&!isFinishing())finish();}
     }
     private void openSharedWorkConversation(String taskId){
         // The Intent supplies only an existing task identity. Resolve its
@@ -394,6 +419,10 @@ public final class AssistantActivity extends Activity {
         super.onStart();landingCharacter.start();
         // Chat can be the only visible owner of the durable native queue.
         chatStartup.start();
+        if(reopenArtifactEditor&&activeArtifactEdit!=null){
+            reopenArtifactEditor=false;AssistantArtifactEdit edit=activeArtifactEdit;
+            audioUi.post(()->{if(alive&&activeArtifactEdit==edit&&edit.current(session.conversation))showArtifactEditor(edit);});
+        }
     }
     private final java.util.Set<String> watchingPartners=new java.util.HashSet<>();
     private void watchPartner(AssistantConversation owner,AssistantConversation.Message message){
@@ -418,6 +447,9 @@ public final class AssistantActivity extends Activity {
             landingCharacter.resumeLocalPickerAfterRecreation(handoff.characterPicker);
             DeferredHistory read=handoff.pending;handoff.pending=null;
             if(canRestore(read))observeHistory(read);
+            if(handoff.edit!=null&&handoff.edit.current(session.conversation)){
+                activeArtifactEdit=handoff.edit;reopenArtifactEditor=handoff.reopenEdit;
+            }
             return;
         }
         if(!ControlAssistantPreferences.saveHistory(this))return;
@@ -447,8 +479,10 @@ public final class AssistantActivity extends Activity {
     private static final class HistoryHandoff {
         DeferredHistory pending;
         final ElysiumCharacterPicker.LocalPickerHandoff characterPicker;
-        HistoryHandoff(DeferredHistory pending,ElysiumCharacterPicker.LocalPickerHandoff characterPicker){
-            this.pending=pending;this.characterPicker=characterPicker;
+        final AssistantArtifactEdit edit;
+        final boolean reopenEdit;
+        HistoryHandoff(DeferredHistory pending,ElysiumCharacterPicker.LocalPickerHandoff characterPicker,AssistantArtifactEdit edit,boolean reopenEdit){
+            this.pending=pending;this.characterPicker=characterPicker;this.edit=edit;this.reopenEdit=reopenEdit;
         }
     }
     private DeferredHistory pendingHistory;
@@ -459,9 +493,10 @@ public final class AssistantActivity extends Activity {
     @Override public Object onRetainNonConfigurationInstance(){
         DeferredHistory history=canRestore(pendingHistory)?pendingHistory:null;
         ElysiumCharacterPicker.LocalPickerHandoff characterPicker=landingCharacter.detachLocalPickerForRecreation();
-        if(history==null&&characterPicker==null)return null;
+        AssistantArtifactEdit edit=activeArtifactEdit!=null&&activeArtifactEdit.current(session.conversation)?activeArtifactEdit:null;
+        if(history==null&&characterPicker==null&&edit==null)return null;
         pendingHistory=null;
-        return new HistoryHandoff(history,characterPicker);
+        return new HistoryHandoff(history,characterPicker,edit,edit!=null&&artifactEditor!=null&&artifactEditor.isShowing());
     }
     private void observeHistory(DeferredHistory read){
         pendingHistory=read;
@@ -482,11 +517,11 @@ public final class AssistantActivity extends Activity {
         });
     }
     private void offerResearchDraft(AssistantResearchSelection selection){
-        if(!idle()||composer.length()>0||textAttachment.pending()){notice("Research handoff unavailable while a draft, attachment or response is active.");return;}
+        if(!idle()||composer.length()>0||textAttachment.pending()||activeArtifactEdit!=null&&activeArtifactEdit.unsaved()){notice("Research handoff unavailable while a draft, artifact edit, attachment or response is active.");return;}
         new AlertDialog.Builder(this).setTitle("Review browser research in new conversation")
             .setMessage("Open a new Browser Research conversation and load the comparison draft? The existing conversation is retained if encrypted history is enabled. Nothing is sent automatically.")
             .setPositiveButton("Prepare draft",(d,w)->{
-                if(!idle()||composer.length()>0||textAttachment.pending())return;
+                if(!idle()||composer.length()>0||textAttachment.pending()||activeArtifactEdit!=null&&activeArtifactEdit.unsaved())return;
                 session.save(this);
                 if(!session.persistenceIssue.isEmpty()){notice("Existing conversation could not be saved; handoff cancelled.");return;}
                 session.conversation=new AssistantConversation();session.conversation.project=BrowserResearchText.PROJECT;
@@ -530,7 +565,7 @@ public final class AssistantActivity extends Activity {
         persistDraftOnLeave();super.onPause();
     }
     @Override protected void onDestroy(){
-        closeNativeConversation();chatStartup.stop();alive=false;landingCharacter.destroy();discardPendingCamera();sourceIntake.close();cancelTextAttachment();attachmentReader.shutdownNow();
+        closeNativeConversation();chatStartup.stop();alive=false;closeArtifactEditor();activeArtifactEdit=null;landingCharacter.destroy();cancelElysiumCamera(false);discardPendingCamera();sourceIntake.close();cancelTextAttachment();attachmentReader.shutdownNow();
         stopDictation();session.listeners.remove(observer);
         stopAnswerSpeech();if(speech!=null)speech.shutdown();super.onDestroy();
     }
@@ -546,6 +581,7 @@ public final class AssistantActivity extends Activity {
     private void render(){
         if(!alive)return;
         AssistantConversation c=session.conversation;
+        if(activeArtifactEdit!=null&&!activeArtifactEdit.current(c)){activeArtifactEdit=null;closeArtifactEditor();}
         if(cameraAttempt!=null&&!cameraAttempt.belongsTo(c))discardPendingCamera();
         sourceIntake.retireIfMoved(c);
         if(textAttachment.pending()&&!textAttachment.owns(c,c.revision,c.project))cancelTextAttachment();
@@ -596,7 +632,7 @@ public final class AssistantActivity extends Activity {
                     comparison.setTextIsSelectable(true);answer.addView(comparison);
                 }else if(m.role.equals("assistant")&&m.state.equals("completed")&&!m.visual&&!sourced)
                     AssistantMarkdown.render(this,answer,m.text,text,muted,panel,selection->submitSelection(c,m,selection),
-                        artifact->exportArtifact(c,m,artifact),interfaceHost(c,m));
+                        artifact->exportArtifact(c,m,artifact),artifact->editArtifact(c,m,artifact),interfaceHost(c,m));
                 else AssistantMarkdown.render(this,answer,m.displayText(),text,muted,panel);
                 if(!user&&m.nativeVisual!=null&&(m.state.equals("completed")||m.state.equals("unresolved"))){
                     answer.addView(AssistantNativeVisualView.render(this,m.nativeVisual,text,muted,panel,
@@ -1207,8 +1243,9 @@ public final class AssistantActivity extends Activity {
     @Override public void onRequestPermissionsResult(int request,String[] permissions,int[] results){
         super.onRequestPermissionsResult(request,permissions,results);
         if(request==220){
-            if(alive&&!isFinishing())notice(results.length>0&&results[0]==android.content.pm.PackageManager.PERMISSION_GRANTED
-                ?"Camera permission granted. Tap Take a photo again to open the camera.":"Camera permission denied. No photo was taken.");
+            boolean granted=results.length>0&&results[0]==android.content.pm.PackageManager.PERMISSION_GRANTED;
+            if(elysiumCameraRequest!=null){if(granted&&alive&&!isFinishing())offerElysiumCamera();else cancelElysiumCamera(true);return;}
+            if(alive&&!isFinishing())notice(granted?"Camera permission granted. Tap Take a photo again to open the camera.":"Camera permission denied. No photo was taken.");
             return;
         }
         if(request!=219)return;
@@ -1733,20 +1770,100 @@ public final class AssistantActivity extends Activity {
             }catch(Exception|OutOfMemoryError unavailable){runOnUiThread(()->notice("The exact selected publication artifact could not be admitted."));}
         });}catch(java.util.concurrent.RejectedExecutionException unavailable){notice("The local artifact selection is unavailable.");}
     }
+    private void closeArtifactEditor(){
+        AlertDialog dialog=artifactEditor;artifactEditor=null;
+        if(dialog!=null)dialog.dismiss();
+    }
+    private void editArtifact(AssistantConversation owner,AssistantConversation.Message source,AssistantArtifact artifact){
+        if(!alive||!idle()||owner!=session.conversation||session.artifactExport.active())return;
+        AssistantArtifactEdit existing=activeArtifactEdit;
+        if(existing!=null&&existing.sameOriginal(owner,source,artifact)){showArtifactEditor(existing);return;}
+        Runnable open=()->{
+            if(!alive||!idle()||owner!=session.conversation)return;
+            try{activeArtifactEdit=new AssistantArtifactEdit(owner,source,artifact);showArtifactEditor(activeArtifactEdit);}
+            catch(RuntimeException changed){notice("The original answer or editable file changed.");}
+        };
+        if(existing!=null&&existing.current(owner)&&existing.unsaved()){
+            new AlertDialog.Builder(this).setTitle("Discard the other artifact draft?")
+                .setMessage("Your previous edits are not saved or in the composer. Opening this different artifact would replace that editing draft.")
+                .setPositiveButton("Discard and open",(d,w)->{if(activeArtifactEdit==existing)open.run();})
+                .setNegativeButton("Keep draft",null).show();
+        }else open.run();
+    }
+    private boolean currentArtifactEdit(AssistantArtifactEdit edit){
+        return alive&&activeArtifactEdit==edit&&edit.current(session.conversation);
+    }
+    private void showArtifactEditor(AssistantArtifactEdit edit){
+        if(!currentArtifactEdit(edit)||!idle())return;
+        closeArtifactEditor();
+        LinearLayout form=DesignSystem.vertical(this);form.setPadding(dp(18),dp(8),dp(18),dp(4));
+        form.addView(label("Your edited copy · "+edit.original.filename,15,text,true));
+        form.addView(label("The original answer is unchanged. Nothing is executed or sent. Save a separate document, or put your copy in the unsent message draft.",13,muted,false));
+        EditText field=new EditText(this);field.setTextColor(text);field.setTextSize(15);field.setTypeface(android.graphics.Typeface.MONOSPACE);
+        field.setText(edit.text());field.setMinLines(6);field.setMaxLines(12);
+        field.setInputType(android.text.InputType.TYPE_CLASS_TEXT|android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE|android.text.InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
+        field.setGravity(Gravity.TOP|Gravity.START);field.setSaveEnabled(false);
+        field.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO);
+        field.setContentDescription("Edit a separate copy of the generated text");
+        field.addTextChangedListener(new android.text.TextWatcher(){
+            public void beforeTextChanged(CharSequence value,int start,int count,int after){}
+            public void onTextChanged(CharSequence value,int start,int before,int count){if(currentArtifactEdit(edit))edit.replace(value.toString());}
+            public void afterTextChanged(android.text.Editable value){}
+        });
+        form.addView(field);
+        form.addView(control("Reset to original",()->{
+            if(!currentArtifactEdit(edit))return;
+            new AlertDialog.Builder(this).setTitle("Replace edited text with the original?")
+                .setPositiveButton("Reset",(d,w)->{if(currentArtifactEdit(edit)){edit.reset();field.setText(edit.text());}})
+                .setNegativeButton("Cancel",null).show();
+        }));
+        ScrollView scrolling=new ScrollView(this);scrolling.addView(form);
+        AlertDialog dialog=new AlertDialog.Builder(this).setTitle("Edit artifact copy").setView(scrolling)
+            .setPositiveButton("Save copy",null).setNeutralButton("Use in draft",null).setNegativeButton("Close",null).create();
+        artifactEditor=dialog;
+        dialog.setOnDismissListener(d->{if(artifactEditor==dialog)artifactEditor=null;});
+        dialog.setOnShowListener(v->{
+            dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(w->{
+                if(!currentArtifactEdit(edit)||!idle())return;
+                try{
+                    AssistantArtifact copy=edit.copy();
+                    if(exportArtifact(edit.owner,edit.source,copy,false))dialog.dismiss();
+                }catch(IllegalArgumentException invalid){field.setError("Save the entire edited copy as valid UTF-8, up to 256 KiB.");}
+            });
+            dialog.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener(w->{
+                if(!currentArtifactEdit(edit)||!idle()||composerOwner!=edit.owner||textAttachment.pending()||dictationAttempt.active()!=null){
+                    notice("Finish the current draft or speech operation before adding this copy.");return;
+                }
+                try{
+                    AssistantArtifact copy=edit.copy();String previous=composer.getText().toString();
+                    String next=edit.appendTo(previous,copy);
+                    composer.setText(next);composer.setSelection(composer.length());
+                    edit.markPreserved(copy);dialog.dismiss();composer.requestFocus();
+                    notice("Owner-edited copy added to the draft. Nothing was sent.");
+                }catch(IllegalArgumentException invalid){field.setError("The complete edited copy must be valid UTF-8, up to 256 KiB.");}
+            });
+            dialog.getButton(AlertDialog.BUTTON_NEGATIVE).setOnClickListener(w->{
+                dialog.dismiss();
+                if(currentArtifactEdit(edit)&&edit.unsaved())notice("Edits kept in this Chat session. Reopen Edit copy to continue or save.");
+            });
+        });
+        dialog.show();
+        if(dialog.getWindow()!=null)dialog.getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
+    }
     private void exportArtifact(AssistantConversation owner,AssistantConversation.Message source,AssistantArtifact artifact){exportArtifact(owner,source,artifact,false);}
-    private void exportArtifact(AssistantConversation owner,AssistantConversation.Message source,AssistantArtifact artifact,boolean publication){
-        if(!idle()||session.conversation!=owner)return;
-        if(session.artifactExport.active()){notice("Finish the current file selection or export first.");return;}
+    private boolean exportArtifact(AssistantConversation owner,AssistantConversation.Message source,AssistantArtifact artifact,boolean publication){
+        if(!idle()||session.conversation!=owner)return false;
+        if(session.artifactExport.active()){notice("Finish the current file selection or export first.");return false;}
         AssistantArtifactExport.Attempt attempt=null;
         try{
             attempt=session.artifactExport.open(owner,source,artifact,publication);
             Intent intent=new Intent(Intent.ACTION_CREATE_DOCUMENT).setType(artifact.mime).addCategory(Intent.CATEGORY_OPENABLE);
             intent.putExtra(Intent.EXTRA_TITLE,artifact.filename);
             artifactOutcomeLost=false;renderArtifactStatus(owner);
-            startActivityForResult(intent,attempt.requestCode);
+            startActivityForResult(intent,attempt.requestCode);return true;
         }catch(RuntimeException unavailable){
             if(attempt!=null){session.artifactExport.confirmOutcome(attempt,AssistantArtifactExport.Outcome.REFUSED);renderArtifactStatus(owner);}
-            notice("The answer changed or no document provider is available for this file.");
+            notice("The answer changed or no document provider is available for this file.");return false;
         }
     }
     private void onExportDestination(int request,int result,Intent data){
@@ -1772,6 +1889,7 @@ public final class AssistantActivity extends Activity {
         }
         renderArtifactStatus(session.conversation);
         AssistantSession ownerSession=session;
+        final AssistantArtifactEdit edited=attempt.artifact.ownerEdited?activeArtifactEdit:null;
         final Handler main=audioUi;
         try{
             ownerSession.artifactExportWork.execute(()->{
@@ -1800,7 +1918,13 @@ public final class AssistantActivity extends Activity {
                 }catch(Exception unavailable){/* A provider may have written some bytes; never claim success. */}
                 finally{if(source!=null)java.util.Arrays.fill(source,(byte)0);}
                 AssistantArtifactExport.Outcome observed=outcome;
-                main.post(()->{if(ownerSession.artifactExport.confirmOutcome(attempt,observed))ownerSession.changed();});
+                main.post(()->{
+                    if(ownerSession.artifactExport.confirmOutcome(attempt,observed)){
+                        if(observed==AssistantArtifactExport.Outcome.VERIFIED&&edited!=null&&edited.current(ownerSession.conversation))
+                            edited.markPreserved(attempt.artifact);
+                        ownerSession.changed();
+                    }
+                });
             });
         }catch(java.util.concurrent.RejectedExecutionException closed){
             session.artifactExport.confirmOutcome(attempt,AssistantArtifactExport.Outcome.REFUSED);
@@ -1832,8 +1956,9 @@ public final class AssistantActivity extends Activity {
         }catch(Exception unavailable){notice("Image picker unavailable.");}
     }
     private void chooseCameraImage(){
-        if(!idle())return;
-        if(sourceIntake.active()){notice("Finish or close the current source selection first.");return;}
+        if(elysiumCameraRequest!=null&&!elysiumCameraRequest.current()){cancelElysiumCamera(true);return;}
+        if(!idle()){cancelElysiumCamera(true);return;}
+        if(sourceIntake.active()){notice("Finish or close the current source selection first.");cancelElysiumCamera(true);return;}
         if(checkSelfPermission(android.Manifest.permission.CAMERA)!=android.content.pm.PackageManager.PERMISSION_GRANTED){
             requestPermissions(new String[]{android.Manifest.permission.CAMERA},220);return;
         }
@@ -1845,6 +1970,7 @@ public final class AssistantActivity extends Activity {
                 .putExtra(android.provider.MediaStore.EXTRA_OUTPUT,cameraUri)
                 .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION|Intent.FLAG_GRANT_WRITE_URI_PERMISSION);
             capture.setClipData(ClipData.newRawUri("Control camera output",cameraUri));
+            if(elysiumCameraRequest!=null){elysiumCameraLaunchElapsed=android.os.SystemClock.elapsedRealtime();elysiumCameraResultElapsed=-1;}
             startActivityForResult(capture,attempt.requestCode);
         }catch(Exception unavailable){
             if(attempt!=null)sourceIntake.cancel(attempt);
@@ -1854,13 +1980,13 @@ public final class AssistantActivity extends Activity {
     private void discardPendingCamera(){
         if(cameraAttempt!=null)sourceIntake.cancel(cameraAttempt);
         android.net.Uri uri=cameraUri;cameraAttempt=null;cameraUri=null;
-        ControlCameraCaptureProvider.discard(this,uri);
+        ControlCameraCaptureProvider.discard(this,uri);cancelElysiumCamera(true);
     }
     private boolean cameraOwns(AssistantSourceIntake.Attempt attempt,android.net.Uri uri){
         return cameraAttempt==attempt&&cameraUri!=null&&cameraUri.equals(uri);
     }
     private boolean readyCamera(AssistantSourceIntake.Attempt attempt,android.net.Uri uri){
-        return cameraOwns(attempt,uri)&&checkSelfPermission(android.Manifest.permission.CAMERA)==
+        return cameraOwns(attempt,uri)&&(elysiumCameraRequest==null||elysiumCameraRequest.current())&&checkSelfPermission(android.Manifest.permission.CAMERA)==
             android.content.pm.PackageManager.PERMISSION_GRANTED&&ControlCameraCaptureProvider.ready(this,uri);
     }
     private void acceptCameraPhoto(int code,int result){
@@ -1873,6 +1999,7 @@ public final class AssistantActivity extends Activity {
             if(result==RESULT_OK)notice("Photo unavailable, expired, too large, or camera permission changed. Nothing was sent.");
             return;
         }
+        if(elysiumCameraRequest!=null)elysiumCameraResultElapsed=android.os.SystemClock.elapsedRealtime();
         reviewImageSource(attempt,uri);
     }
     private void openSourcePicker(AssistantSourceIntake.Kind kind,Intent picker){
@@ -2466,10 +2593,11 @@ public final class AssistantActivity extends Activity {
         }));review.show();
     }
     private void reviewImageSource(AssistantSourceIntake.Attempt attempt,android.net.Uri uri){
-        EditText question=new EditText(this);question.setText(attempt.owner.draft().strip());
+        ElysiumCameraHandoff.Pending foreground=cameraOwns(attempt,uri)?elysiumCameraRequest:null;
+        EditText question=new EditText(this);question.setText(foreground==null?attempt.owner.draft().strip():foreground.draft().strip());
         if(question.length()==0)question.setText(ControlImageMeasurements.DEFAULT_QUESTION);
         LinearLayout fields=DesignSystem.vertical(this);fields.setPadding(dp(20),dp(10),dp(20),dp(10));
-        fields.addView(label("Control analyzes the selected image locally, including measured visual regions, source text candidates and conditional native scene interpretation. Ask about what matters in the image; exact pixel color is also available on the sampled raster. History can keep your question and derived evidence, not the original image.",14,muted,false));
+        fields.addView(label(foreground!=null?"This one reviewed camera photo and your question will return to the same live Elysium conversation. No photo or foreground transcript is saved. The host can establish the capture-request/result envelope, not exact shutter time or physical-world truth.":"Control analyzes the selected image locally, including measured visual regions, source text candidates and conditional native scene interpretation. Ask about what matters in the image; exact pixel color is also available on the sampled raster. History can keep your question and derived evidence, not the original image.",14,muted,false));
         fields.addView(question);
         AlertDialog review=new AlertDialog.Builder(this).setTitle("Ask about the selected image").setView(fields)
             .setPositiveButton("Analyze locally",null).setNegativeButton("Cancel",null).create();
@@ -2480,6 +2608,15 @@ public final class AssistantActivity extends Activity {
             String originalDraft=attempt.owner.draft();
             if(admitSource(attempt,uri)){
                 boolean captured=cameraOwns(attempt,uri);
+                if(foreground!=null){
+                    if(!captured||elysiumCameraRequest!=foreground||!attempt.takeAdmission(AssistantSourceIntake.Kind.IMAGE,session.conversation)||!foreground.current()){
+                        discardPendingCamera();review.dismiss();return;
+                    }
+                    boolean accepted=foreground.complete(uri,prompt,elysiumCameraLaunchElapsed,elysiumCameraResultElapsed,android.os.SystemClock.elapsedRealtime());
+                    cameraAttempt=null;cameraUri=null;elysiumCameraRequest=null;
+                    if(!accepted){foreground.cancel();ControlCameraCaptureProvider.discard(this,uri);}
+                    review.dismiss();if(!isFinishing())finish();return;
+                }
                 // Hand off before send changes the conversation revision.
                 // The worker owns disposal after a successful admission.
                 if(captured){cameraAttempt=null;cameraUri=null;}

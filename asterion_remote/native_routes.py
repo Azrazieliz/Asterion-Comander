@@ -5,7 +5,7 @@ import hmac
 import time
 from typing import Annotated, Literal
 
-from fastapi import APIRouter, Depends, Header, HTTPException, Request
+from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request
 from fastapi.responses import JSONResponse, Response
 from starlette.requests import ClientDisconnect
 from pydantic import AfterValidator, BaseModel, Field
@@ -15,6 +15,9 @@ from .native_transfer import (TransferRequest, ResumeTransferRequest, ExportRece
     start_transfer, resume_transfer, transfer_status, cancel_transfer, list_phone_exports, start_export_receive, ExportReceiptRequest, lookup_export_receive)
 from . import native_transfer_batch as batches
 from .windows_file_picker import PickerRequest, browse as browse_windows_picker
+from . import windows_managed_jobs as managed_jobs
+from . import windows_semantic_ui as semantic_ui
+from . import windows_security_scan as durable_scan
 from . import folder_operations as folders
 from . import vpn_regional_broker as regional_vpn
 from .pairing import is_authorized as windows_pairing_authorized
@@ -331,6 +334,84 @@ def cancel_folder_operation(key: str):
 def submit_phone_transfer(data: TransferRequest):
     from .app import safe_path
     return start_transfer(data,safe_path)
+
+@router.post('/phone/file-safety/scans')
+def submit_windows_security_scan(data:durable_scan.ScanRequest,authorization:str|None=Header(default=None)):
+    from .app import safe_path,RUNTIME
+    from .durable_commands import JobConflict,JobMissing,JobCapacity,JobUnavailable
+    require_token(authorization)
+    try:return durable_scan.submit(durable_scan.store_for(RUNTIME),data,authorization,safe_path)
+    except JobConflict as exc:raise HTTPException(409,str(exc)) from exc
+    except JobMissing as exc:raise HTTPException(404,str(exc)) from exc
+    except JobCapacity as exc:raise HTTPException(429,str(exc)) from exc
+    except JobUnavailable as exc:raise HTTPException(503,str(exc)) from exc
+
+
+@router.get('/phone/file-safety/scans/{ident}')
+def windows_security_scan_status(ident:str,authorization:str|None=Header(default=None)):
+    from .app import safe_path,RUNTIME
+    from .durable_commands import JobConflict,JobMissing,JobUnavailable
+    require_token(authorization)
+    if not re.fullmatch(r"[a-f0-9]{32}",ident):raise HTTPException(404,"Unknown security scan")
+    try:return durable_scan.status(durable_scan.store_for(RUNTIME),ident,authorization,safe_path)
+    except JobConflict as exc:raise HTTPException(409,str(exc)) from exc
+    except JobMissing as exc:raise HTTPException(404,str(exc)) from exc
+    except JobUnavailable as exc:raise HTTPException(503,str(exc)) from exc
+
+
+@router.post('/phone/file-safety/scans/{ident}/cancel')
+def cancel_windows_security_scan(ident:str,data:durable_scan.ScanCancel,authorization:str|None=Header(default=None)):
+    from .app import safe_path,RUNTIME
+    from .durable_commands import JobConflict,JobMissing,JobUnavailable
+    require_token(authorization)
+    if not re.fullmatch(r"[a-f0-9]{32}",ident):raise HTTPException(404,"Unknown security scan")
+    try:return durable_scan.cancel(durable_scan.store_for(RUNTIME),ident,data,authorization,safe_path)
+    except JobConflict as exc:raise HTTPException(409,str(exc)) from exc
+    except JobMissing as exc:raise HTTPException(404,str(exc)) from exc
+    except JobUnavailable as exc:raise HTTPException(503,str(exc)) from exc
+
+
+@router.post('/phone/windows-ui/observe')
+def observe_windows_semantics(data:semantic_ui.Observe,authorization:str|None=Header(default=None)):
+    require_token(authorization)
+    result=semantic_ui.observe(data,authorization)
+    require_token(authorization)
+    return result
+
+
+@router.post('/phone/windows-ui/action')
+def act_windows_semantics(data:semantic_ui.Action,authorization:str|None=Header(default=None)):
+    from .app import _DESKTOP_INPUT_LOCK
+    if not _DESKTOP_INPUT_LOCK.acquire(blocking=False):
+        raise HTTPException(429,"Another Windows input is in progress; inspect the foreground first")
+    try:
+        require_token(authorization)
+        result=semantic_ui.action(data,authorization)
+        require_token(authorization)
+        return result
+    finally:_DESKTOP_INPUT_LOCK.release()
+
+
+@router.get('/phone/managed-jobs')
+def managed_windows_jobs(scope:Literal["active","history"]="active",
+                         before:Annotated[str|None,Query(pattern=r"^[a-f0-9]{32}$")]=None):
+    from .app import _command_call
+    return _command_call(lambda store:managed_jobs.inventory(store,scope,before))
+
+
+@router.get('/phone/managed-jobs/{job_id}')
+def managed_windows_job_status(job_id:str,output:bool=False):
+    from .app import _command_call
+    if not re.fullmatch(r"[a-f0-9]{32}",job_id):raise HTTPException(404,"Unknown Windows job")
+    return _command_call(lambda store:managed_jobs.status(store,job_id,output))
+
+
+@router.post('/phone/managed-jobs/{job_id}/stop')
+def managed_windows_job_stop(job_id:str,data:managed_jobs.JobStop):
+    from .app import _command_call
+    if not re.fullmatch(r"[a-f0-9]{32}",job_id):raise HTTPException(404,"Unknown Windows job")
+    return _command_call(lambda store:managed_jobs.stop(store,job_id,data))
+
 
 @router.post('/phone/file-picker')
 def windows_file_picker(data: PickerRequest):

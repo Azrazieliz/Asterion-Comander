@@ -69,6 +69,9 @@ final class AssistantMarkdown {
         render(c,parent,source,text,muted,panel,send,export,null);
     }
     static void render(Context c,LinearLayout parent,String source,int text,int muted,int panel,java.util.function.Consumer<String> send,java.util.function.Consumer<AssistantArtifact> export,AssistantInterfaceView.Host interactive){
+        render(c,parent,source,text,muted,panel,send,export,null,interactive);
+    }
+    static void render(Context c,LinearLayout parent,String source,int text,int muted,int panel,java.util.function.Consumer<String> send,java.util.function.Consumer<AssistantArtifact> export,java.util.function.Consumer<AssistantArtifact> edit,AssistantInterfaceView.Host interactive){
         String[] lines=source.split("\n",-1);
         for(int at=0;at<lines.length;){
             String line=lineText(lines,at);
@@ -116,6 +119,12 @@ final class AssistantMarkdown {
                     save.setGravity(android.view.Gravity.CENTER);save.setPadding(dp(c,12),0,dp(c,12),0);
                     DesignSystem.clickable(save,c,panel,muted,10);
                     save.setOnClickListener(v->export.accept(artifact));actions.addView(save);
+                    if(edit!=null){
+                        TextView revise=DesignSystem.text(c,"Edit copy",14,text,true);revise.setMinHeight(dp(c,48));
+                        revise.setGravity(android.view.Gravity.CENTER);revise.setPadding(dp(c,8),0,dp(c,8),0);
+                        DesignSystem.clickable(revise,c,panel,muted,10);
+                        revise.setOnClickListener(v->edit.accept(artifact));actions.addView(revise);
+                    }
                 }
                 box.addView(actions);HorizontalScrollView scroll=new HorizontalScrollView(c);
                 TextView body=DesignSystem.text(c,value,14,text,false);body.setTypeface(Typeface.MONOSPACE);body.setTextIsSelectable(true);

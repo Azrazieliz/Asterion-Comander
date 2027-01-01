@@ -2402,6 +2402,7 @@ public final class MainActivity extends Activity {
     LinearLayout privacyTools=card();rowTitle(privacyTools,"Network & privacy","",icon("shield",DesignSystem.TEAL,23));gap(privacyTools,8);
     settingRow(privacyTools,"shield","IP protection","Conceal your public IP and check the connection",this::showVpnDetails);
     settingRow(privacyTools,"shield","Security","Current policy and remote permissions",this::showSecurityChoices);
+    settingRow(privacyTools,"shield","Inspect Windows file safety","Read-only scan and original worker evidence",this::showWindowsFileSafety);
     settingRow(privacyTools,"shield","Passwords & Sessions","Manage saved logins and device authentication",()->startActivity(new Intent(this,BrowserActivity.class).putExtra(BrowserActivity.EXTRA_OPEN_PASSWORDS,true)));
     settingRow(privacyTools,"settings","Android permissions","Review grants and running services",this::showPermissionsHub);
     wide(toolsBody,privacyTools);gap(toolsBody,10);
@@ -2434,6 +2435,7 @@ public final class MainActivity extends Activity {
   private void showRemoteWorkspaces(){
     OwnerWorkspace page=new OwnerWorkspace(this,"Windows workspaces");
     page.row("monitor","Desktop","Live Windows display and input",()->{page.dialog.dismiss();showRemoteSection("desktop");});
+    page.row("activity","Inspect Windows controls","Read foreground controls by name and confirm one exact action",()->{page.dialog.dismiss();showWindowsSemanticUi();});
     page.row("phone","Phone","Authorized Android display",()->{page.dialog.dismiss();showRemoteSection("android");});
     page.row("storage","File transfers","Send, receive and check verified file receipts",()->{
       page.dialog.dismiss();showFileTransferWorkspace();
@@ -2470,6 +2472,7 @@ public final class MainActivity extends Activity {
       page.row("activity","Temporary foreground boost","Preserve your selected base mode",()->{applyPerformanceAction("boost");page.dialog.dismiss();showPerformanceWorkspace();});
       page.heading("Windows");
       page.add(page.body,page.text("Priority changes affect only jobs started by Control.",13,DesignSystem.MUTED,false));
+      page.row("activity","Review Windows work","Control-owned durable jobs, results and explicit stop requests",this::showWindowsManagedJobs);
       pcPerformanceActionStatus=page.text("",13,DesignSystem.TEXT,false);
       page.row("activity","Favor foreground work","Reduce priority of Control's background jobs",()->managePcPerformance("favor_foreground"));
       page.row("settings","Restore job priority","Restore Control-started jobs' previous priority",()->managePcPerformance("restore"));
@@ -4442,38 +4445,227 @@ public final class MainActivity extends Activity {
       }else toast("Control performance action did not complete");
     }catch(Exception e){toast("Performance action rejected: "+e.getClass().getSimpleName());}
   }
-  private void managePcPerformance(String mode){
-    String url=prefs.getString("url","").replaceAll("/+$","");
-    String token=prefs.getString("token","");
-    if(url.isEmpty()||token.isEmpty()){
-      toast("Pair the Windows Control agent first");return;
+  private record WindowsWorkBinding(String url,String token,long generation){}
+  private WindowsWorkBinding captureWindowsWork(){
+    if(!retainedReadEnabled()||!ControlSecurityPolicy.canRemote(this,"GET","/health")){
+      toast("Enable authorized paired Windows status access first");return null;
     }
+    String url=prefs.getString("url",""),token=prefs.getString("token","");
+    if(url.isBlank()||token.isBlank())return null;
+    return new WindowsWorkBinding(url,token,hostPairingGeneration);
+  }
+  private boolean windowsWorkCurrent(WindowsWorkBinding binding){
+    return binding!=null&&!destroyed&&binding.generation()==hostPairingGeneration&&
+        binding.url().equals(prefs.getString("url",""))&&binding.token().equals(prefs.getString("token",""))&&
+        retainedReadEnabled()&&ControlSecurityPolicy.canRemote(this,"GET","/health");
+  }
+  private boolean windowsWorkOutput(WindowsWorkBinding binding){
+    return windowsWorkCurrent(binding)&&ControlSecurityPolicy.canRemote(this,"GET","/ui");
+  }
+  private boolean windowsWorkStop(WindowsWorkBinding binding){
+    return windowsWorkCurrent(binding)&&ControlSecurityPolicy.canRemote(this,"POST","/performance/optimize");
+  }
+  // The installed worker already owns the actual scanner. A dedicated
+  // read-only request queue avoids blocking ordinary file transfers or health
+  // reads during an optional local antivirus scan.
+  private static final ExecutorService WINDOWS_FILE_SAFETY_IO=Executors.newSingleThreadExecutor(job->{
+    Thread thread=new Thread(job,"control-windows-file-safety");thread.setDaemon(true);return thread;
+  });
+  private WindowsFileSafetyWorkspace windowsFileSafety;
+  private WindowsWorkBinding windowsSafetyBinding;
+  private String windowsSafetyPair(WindowsWorkBinding binding){
+    String phone=getSharedPreferences("agent",MODE_PRIVATE).getString("token","");
+    if(binding==null||phone.length()<32||binding.token().length()<32)return "";
+    return WindowsFolderWorkspace.pairingTag(binding.url(),binding.token()+"\0"+phone);
+  }
+  private boolean windowsSafetyCurrent(WindowsWorkBinding binding){
+    return windowsWorkOutput(binding)&&(useReverseWindowsRoute()? !authenticatedNativeRoute().isEmpty():ControlPrivateVpn.pairedLanStillValid(this));
+  }
+  private boolean windowsSafetyPairCurrent(WindowsWorkBinding binding,String pin){
+    return !pin.isEmpty()&&pin.equals(windowsSafetyPair(binding))&&windowsSafetyCurrent(binding);
+  }
+  private void showWindowsFileSafety(){
+    WindowsWorkBinding binding=captureWindowsWork();
+    if(binding==null)return;
+    if(!windowsWorkOutput(binding)){toast("The current security policy does not permit inspecting Windows file content");return;}
+    if(!windowsSafetyCurrent(binding)){toast("Connect the original paired Windows worker first");return;}
+    String pin=windowsSafetyPair(binding);
+    if(windowsFileSafety==null||!binding.equals(windowsSafetyBinding)||!pin.equals(windowsFileSafety.pairingPin())){
+      windowsSafetyBinding=binding;
+      windowsFileSafety=new WindowsFileSafetyWorkspace(this,io,WINDOWS_FILE_SAFETY_IO,()->windowsSafetyCurrent(binding),
+        query->pcFileSafetyRequest(binding,false,query),(path,profile)->pcFileSafetyRequest(binding,true,new JSONObject().put("path",path).put("profile",profile)),
+        getSharedPreferences("windows_file_safety",MODE_PRIVATE),pin,()->windowsSafetyPairCurrent(binding,pin),
+        this::useReverseWindowsRoute,(method,path,body)->pcDurableFileSafetyRequest(binding,pin,method,path,body));
+    }
+    windowsFileSafety.open();
+  }
+  static boolean validDurableFileSafetyRequest(String method,String path,JSONObject body){
+    if(path==null)return false;
+    if("GET".equals(method))return body==null&&path.matches("/api/v1/phone/file-safety/scans/[a-f0-9]{32}");
+    if(!"POST".equals(method)||body==null)return false;
+    if("/api/v1/phone/file-safety/scans".equals(path))
+      return body.length()==3&&body.opt("request_id") instanceof String id&&id.matches("[a-f0-9]{32}")&&
+        body.opt("path") instanceof String source&&WindowsFileSafetyWorkspace.validPath(source)&&
+        body.opt("profile") instanceof String profile&&WindowsFileSafetyWorkspace.validProfile(profile);
+    return path.matches("/api/v1/phone/file-safety/scans/[a-f0-9]{32}/cancel")&&body.length()==1&&
+      body.opt("request_fingerprint") instanceof String fingerprint&&fingerprint.matches("[a-f0-9]{64}");
+  }
+  private JSONObject pcDurableFileSafetyRequest(WindowsWorkBinding binding,String pin,String method,String path,JSONObject body)throws Exception{
+    if(!validDurableFileSafetyRequest(method,path,body))throw new SecurityException("Unsupported durable security scan operation");
+    return pcBoundWindowsRequest(binding,method,path,body,()->windowsSafetyPairCurrent(binding,pin));
+  }
+  static boolean validFileSafetyRequest(boolean scan,JSONObject body){
+    if(body==null)return false;
+    Object path=body.opt("path");
+    if(scan)return body.length()==2&&path instanceof String name&&WindowsFileSafetyWorkspace.validPath(name)&&
+      body.opt("profile") instanceof String profile&&WindowsFileSafetyWorkspace.validProfile(profile);
+    return body.length()==(body.has("after")?3:2)&&body.has("path")&&"files".equals(body.opt("mode"))&&
+      (path==JSONObject.NULL||path instanceof String name&&WindowsFileSafetyWorkspace.validPath(name))&&
+      (!body.has("after")||body.optJSONObject("after")!=null);
+  }
+  private JSONObject pcFileSafetyRequest(WindowsWorkBinding binding,boolean scan,JSONObject body)throws Exception{
+    if(!windowsSafetyCurrent(binding)||!validFileSafetyRequest(scan,body))
+      throw new SecurityException("Original file scan scope unavailable");
+    String route=scan?"/api/v1/v2/security/scan":"/api/v1/phone/file-picker";
+    if(!scan)return pcBoundWindowsRequest(binding,"POST",route,body,()->windowsSafetyCurrent(binding));
+    if(useReverseWindowsRoute()||!ControlPrivateVpn.pairedLanStillValid(this))
+      throw new SecurityException("Synchronous scan requires verified LAN");
+    HttpURLConnection connection=ControlPrivateVpn.openPairedPc(this,new URL(binding.url().replaceAll("/+$","")+route));
+    try{
+      connection.setRequestMethod("POST");connection.setConnectTimeout(4000);connection.setReadTimeout(120000);
+      connection.setInstanceFollowRedirects(false);connection.setRequestProperty("Authorization","Bearer "+binding.token());
+      connection.setRequestProperty("Content-Type","application/json");connection.setDoOutput(true);
+      byte[] payload=body.toString().getBytes(StandardCharsets.UTF_8);connection.setFixedLengthStreamingMode(payload.length);
+      if(!windowsSafetyCurrent(binding)||useReverseWindowsRoute())throw new SecurityException("Original file scan scope changed before dispatch");
+      try(OutputStream out=connection.getOutputStream()){out.write(payload);}
+      int status=connection.getResponseCode();
+      if(status<200||status>=300)throw new IllegalStateException("File safety request refused");
+      JSONObject receipt=TransferReceiptCodec.read(connection.getInputStream());
+      if(!windowsSafetyCurrent(binding)||useReverseWindowsRoute())throw new SecurityException("Original scan scope changed before receipt");
+      return receipt;
+    }finally{connection.disconnect();}
+  }
+  private boolean windowsSemanticRead(WindowsWorkBinding binding){return windowsWorkOutput(binding);}
+  private boolean windowsSemanticAct(WindowsWorkBinding binding){
+    return windowsSemanticRead(binding)&&ControlSecurityPolicy.canRemote(this,"POST","/input");
+  }
+  private void showWindowsSemanticUi(){
+    WindowsWorkBinding binding=captureWindowsWork();
+    if(binding==null)return;
+    if(!windowsSemanticRead(binding)){toast("The current security policy does not permit reading Windows UI content");return;}
+    WindowsSemanticUi.show(this,io,()->windowsSemanticRead(binding),()->windowsSemanticAct(binding),
+      (method,path,body)->pcWindowsSemanticRequest(binding,method,path,body));
+  }
+  static boolean validSemanticUiRequest(String method,String path,JSONObject body){
+    if(!"POST".equals(method)||body==null)return false;
+    Object ticket=body.opt("ticket");
+    boolean ticketPresent=ticket instanceof String pin&&pin.matches("[a-f0-9]{32}");
+    if("/api/v1/phone/windows-ui/observe".equals(path)){
+      if(body.length()!=(body.has("ticket")?1:0)+(body.has("after")?1:0))return false;
+      Object after=body.opt("after");
+      boolean ticketAbsent=ticket==null||ticket==JSONObject.NULL;
+      boolean afterAbsent=after==null||after==JSONObject.NULL;
+      return (ticketAbsent||ticketPresent)&&(afterAbsent||ticketPresent&&after instanceof String cursor&&cursor.matches("[a-f0-9]{32}"));
+    }
+    if(!"/api/v1/phone/windows-ui/action".equals(path)||!ticketPresent||!(body.opt("action") instanceof String action))return false;
+    if(body.length()!=(body.has("value")?3:2))return false;
+    Object value=body.opt("value");
+    if("set_value".equals(action))return value instanceof String text&&text.codePointCount(0,text.length())<=131072&&
+      text.codePoints().noneMatch(code->code>=0xd800&&code<=0xdfff);
+    return java.util.Set.of("focus","invoke","toggle").contains(action)&&(value==null||value==JSONObject.NULL);
+  }
+  private JSONObject pcWindowsSemanticRequest(WindowsWorkBinding binding,String method,String path,JSONObject body)throws Exception{
+    if(!validSemanticUiRequest(method,path,body))throw new SecurityException("Unsupported Windows semantic operation");
+    boolean action="/api/v1/phone/windows-ui/action".equals(path);
+    return pcBoundWindowsRequest(binding,method,path,body,()->action?windowsSemanticAct(binding):windowsSemanticRead(binding));
+  }
+  private void showWindowsManagedJobs(){
+    WindowsWorkBinding binding=captureWindowsWork();
+    if(binding==null)return;
+    WindowsManagedJobs.show(this,io,()->windowsWorkCurrent(binding),()->windowsWorkOutput(binding),
+      ()->windowsWorkStop(binding),(method,path,body)->pcManagedJobRequest(binding,method,path,body));
+  }
+  // The phone's existing capability meanings are reused, independently of
+  // file transfer permission. Only these owner-facing managed-job routes exist.
+  static String windowsWorkCapability(String method,String path,JSONObject body){
+    if(method==null||path==null)return "";
+    if("GET".equals(method)&&body==null){
+      if(path.matches("/api/v1/phone/managed-jobs\\?scope=(active|history)(&before=[a-f0-9]{32})?")||
+         path.matches("/api/v1/phone/managed-jobs/[a-f0-9]{32}")||"/api/v1/performance/jobs".equals(path))return "status";
+      if(path.matches("/api/v1/phone/managed-jobs/[a-f0-9]{32}\\?output=1"))return "content";
+    }
+    if("POST".equals(method)&&body!=null&&body.length()==1){
+      if(path.matches("/api/v1/phone/managed-jobs/[a-f0-9]{32}/stop")&&
+          body.opt("request_fingerprint") instanceof String pin&&pin.matches("[a-f0-9]{64}"))return "normal_only";
+      if("/api/v1/performance/jobs".equals(path)&&body.opt("mode") instanceof String mode&&
+          ("favor_foreground".equals(mode)||"restore".equals(mode)))return "normal_only";
+    }
+    return "";
+  }
+  private boolean windowsWorkPermitted(WindowsWorkBinding binding,String capability){
+    return switch(capability){
+      case "status"->windowsWorkCurrent(binding);
+      case "content"->windowsWorkOutput(binding);
+      case "normal_only"->windowsWorkStop(binding);
+      default->false;
+    };
+  }
+  private JSONObject pcManagedJobRequest(WindowsWorkBinding binding,String method,String path,JSONObject body)throws Exception{
+    String capability=windowsWorkCapability(method,path,body);
+    return pcBoundWindowsRequest(binding,method,path,body,()->windowsWorkPermitted(binding,capability));
+  }
+  /** Used only by narrow route validators, with their own
+   * independent current pairing and permission predicates. */
+  private JSONObject pcBoundWindowsRequest(WindowsWorkBinding binding,String method,String path,JSONObject body,java.util.function.BooleanSupplier permitted)throws Exception{
+    if(!permitted.getAsBoolean())throw new SecurityException("Windows operation not authorized");
+    JSONObject result;
+    if(useReverseWindowsRoute()){
+      if(!WindowsReverseRpc.supportsWindowsOperation(method,path)||!permitted.getAsBoolean())
+        throw new SecurityException("Original Windows operation scope changed");
+      JSONObject receipt=WindowsReverseRpc.requestWindows(this,method,path,binding.token(),body);
+      int code=receipt.getInt("status");
+      if(code<200||code>=300)throw new IllegalStateException("Windows HTTP "+code);
+      result=receipt.getJSONObject("body");
+    }else{
+      HttpURLConnection connection=ControlPrivateVpn.openPairedPc(this,new URL(binding.url().replaceAll("/+$","")+path));
+      try{
+        connection.setRequestMethod(method);connection.setConnectTimeout(4000);connection.setReadTimeout(9000);
+        connection.setInstanceFollowRedirects(false);connection.setRequestProperty("Authorization","Bearer "+binding.token());
+        if(!permitted.getAsBoolean())throw new SecurityException("Original Windows operation scope changed");
+        if(body!=null){
+          byte[] payload=body.toString().getBytes(StandardCharsets.UTF_8);
+          connection.setDoOutput(true);connection.setRequestProperty("Content-Type","application/json");
+          connection.setFixedLengthStreamingMode(payload.length);
+          if(!permitted.getAsBoolean())throw new SecurityException("Original Windows operation scope changed");
+          try(OutputStream out=connection.getOutputStream()){out.write(payload);}
+        }
+        int code=connection.getResponseCode();
+        if(code<200||code>=300)throw new IllegalStateException("Windows HTTP "+code);
+        result=TransferReceiptCodec.read(connection.getInputStream());
+      }finally{connection.disconnect();}
+    }
+    if(!permitted.getAsBoolean())throw new SecurityException("Original Windows operation scope changed");
+    return result;
+  }
+  private void managePcPerformance(String mode){
+    if(!"favor_foreground".equals(mode)&&!"restore".equals(mode))return;
+    WindowsWorkBinding binding=captureWindowsWork();
+    if(binding==null)return;
+    if(!windowsWorkStop(binding)){toast("The current security policy does not allow Windows priority changes");return;}
+    TextView target=pcPerformanceActionStatus;
     io.execute(()->{
       String result;
-      java.net.HttpURLConnection connection=null;
       try{
-        connection=ControlPrivateVpn.openPairedPc(this,new java.net.URL(
-          url+"/api/v1/performance/jobs"));
-        connection.setRequestMethod("POST");
-        connection.setConnectTimeout(4000);connection.setReadTimeout(6000);
-        connection.setDoOutput(true);
-        connection.setRequestProperty("Authorization","Bearer "+token);
-        connection.setRequestProperty("Content-Type","application/json");
-        byte[] payload=new JSONObject().put("mode",mode).toString()
-          .getBytes(java.nio.charset.StandardCharsets.UTF_8);
-        try(java.io.OutputStream out=connection.getOutputStream()){out.write(payload);}
-        if(connection.getResponseCode()!=200)throw new IllegalStateException(
-          "Windows denied priority change (HTTP "+connection.getResponseCode()+")");
-        JSONObject reply=new JSONObject(new String(connection.getInputStream().readNBytes(16384),
-          java.nio.charset.StandardCharsets.UTF_8));
-        if(!reply.optBoolean("ok"))throw new IllegalStateException("No confirmed priority action");
-        result="PC jobs adjusted: "+reply.optJSONArray("applied").length()+
-          " · unchanged: "+reply.optJSONArray("skipped").length()+
-          "\nScope: Control-started Windows processes only";
-      }catch(Exception e){result="PC job priority unavailable: "+e.getClass().getSimpleName();}
-      finally{if(connection!=null)connection.disconnect();}
+        JSONObject reply=pcManagedJobRequest(binding,"POST","/api/v1/performance/jobs",new JSONObject().put("mode",mode));
+        JSONArray applied=reply.optJSONArray("applied"),skipped=reply.optJSONArray("skipped");
+        if(!Boolean.TRUE.equals(reply.opt("ok"))||applied==null||skipped==null)throw new IllegalStateException("No confirmed priority action");
+        result="PC jobs adjusted: "+applied.length()+" · unchanged: "+skipped.length()+"\nScope: Control-started Windows processes only";
+      }catch(Exception e){result="PC job priority unconfirmed. Review the current Windows jobs before trying again.";}
       final String receipt=result;
-      runOnUiThread(()->{if(pcPerformanceActionStatus!=null)pcPerformanceActionStatus.setText(receipt);});
+      runOnUiThread(()->{
+        if(target!=null&&pcPerformanceActionStatus==target&&!destroyed)
+          target.setText(windowsWorkCurrent(binding)?receipt:"Pairing changed. No priority outcome from another worker is shown.");
+      });
     });
   }
   private String thermalName(int level){switch(level){case PowerManager.THERMAL_STATUS_NONE:return "Nominal";case PowerManager.THERMAL_STATUS_LIGHT:return "Light";case PowerManager.THERMAL_STATUS_MODERATE:return "Moderate";case PowerManager.THERMAL_STATUS_SEVERE:return "Severe";case PowerManager.THERMAL_STATUS_CRITICAL:return "Critical";case PowerManager.THERMAL_STATUS_EMERGENCY:return "Emergency";case PowerManager.THERMAL_STATUS_SHUTDOWN:return "Shutdown";default:return "Unavailable";}}

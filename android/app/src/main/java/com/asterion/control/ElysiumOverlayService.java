@@ -567,9 +567,38 @@ public final class ElysiumOverlayService extends Service {
         try{return alive&&!retiring&&registered&&screenOn&&displayReady()&&settings.getBoolean("visible",false)&&Settings.canDrawOverlays(this);}
         catch(RuntimeException unavailable){return false;}
     }
+    private ElysiumCameraHandoff.Pending pendingCameraPhoto;
+    private android.net.Uri cameraSourceUri;
+    private void requestCameraPhoto(long ticket,ElysiumScreenUnderstanding.Lease lease,String draft){
+        java.util.function.BooleanSupplier valid=()->ticket==screenTranslationEpoch.get()&&screenVisualLease==lease&&!passive&&translationVisible()&&lease.current();
+        if(!valid.getAsBoolean()||!lease.anchoredForeground()||lease.hasVisualObservation()||pendingCameraPhoto!=null||screenVisualAttachmentTurn!=-1)return;
+        ElysiumVisualVoiceSession voice=screenVisualVoice;screenVisualVoice=null;if(voice!=null)voice.handoffToText();
+        android.app.AlertDialog prior=screenTranslationDialog;screenTranslationDialog=null;if(prior!=null)prior.dismiss();ui.removeCallbacks(translationGrantCheck);
+        ElysiumCameraHandoff.Pending pending=ElysiumCameraHandoff.open(draft,valid,photo->{
+            pendingCameraPhoto=null;
+            if(!valid.getAsBoolean())return false;
+            if(photo==null){ui.post(()->{if(valid.getAsBoolean())questionVisualScreen(ticket,lease,draft);});return true;}
+            cameraSourceUri=photo.uri();long turn=screenVisualTurnEpoch.incrementAndGet();screenVisualAttachmentTurn=turn;
+            java.util.function.BooleanSupplier stopped=()->!valid.getAsBoolean()||turn!=screenVisualTurnEpoch.get();
+            try{
+                screenTranslationFuture=screenTranslationWork.submit(()->{
+                    boolean attached=false;try{attached=lease.attachCameraPhoto(photo,stopped);}catch(Exception|LinkageError|OutOfMemoryError unavailable){}finally{ControlCameraCaptureProvider.discard(this,photo.uri());}
+                    boolean ready=attached;ui.post(()->{
+                        if(photo.uri().equals(cameraSourceUri))cameraSourceUri=null;if(screenVisualAttachmentTurn==turn)screenVisualAttachmentTurn=-1;
+                        if(stopped.getAsBoolean())return;screenTranslationFuture=null;
+                        if(ready)reasonVisualScreen(ticket,lease,photo.question());else{Toast.makeText(this,"The reviewed photo could not be attached. Your question is retained.",Toast.LENGTH_LONG).show();questionVisualScreen(ticket,lease,photo.question());}
+                    });
+                });return true;
+            }catch(java.util.concurrent.RejectedExecutionException unavailable){cameraSourceUri=null;screenVisualAttachmentTurn=-1;ui.post(()->{if(valid.getAsBoolean())questionVisualScreen(ticket,lease,photo.question());});return false;}
+        });
+        if(pending==null){if(valid.getAsBoolean())questionVisualScreen(ticket,lease,draft);return;}
+        pendingCameraPhoto=pending;
+        try{startActivity(new Intent(this,AssistantActivity.class).putExtra(AssistantActivity.FROM_ELYSIUM_CAMERA,true).putExtra(ElysiumCameraHandoff.EXTRA,pending.id).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));}
+        catch(RuntimeException unavailable){pending.cancel();}
+    }
     private void retireScreenTranslation(){
         if(presence!=null&&screenVisualLease!=null)presence.bindNativePresence(screenVisualLease,null);
-        screenTranslationEpoch.incrementAndGet();screenVisualTurnEpoch.incrementAndGet();screenVisualAttachmentTurn=-1;retireScreenPointer();screenTranslationReturn.set(null);screenTranslationPin=null;ui.removeCallbacks(translationGrantCheck);
+        screenTranslationEpoch.incrementAndGet();screenVisualTurnEpoch.incrementAndGet();screenVisualAttachmentTurn=-1;ElysiumCameraHandoff.Pending cameraRequest=pendingCameraPhoto;pendingCameraPhoto=null;if(cameraRequest!=null)cameraRequest.cancel();android.net.Uri cameraUri=cameraSourceUri;cameraSourceUri=null;if(cameraUri!=null)ControlCameraCaptureProvider.discard(this,cameraUri);retireScreenPointer();screenTranslationReturn.set(null);screenTranslationPin=null;ui.removeCallbacks(translationGrantCheck);
         screenCharacterSelectionEpoch++;screenCharacterPresentation=null;
         ElysiumVisualVoiceSession voice=screenVisualVoice;screenVisualVoice=null;if(voice!=null)voice.close();
         ElysiumScreenUnderstanding.Lease visual=screenVisualLease;screenVisualLease=null;if(visual!=null)visual.close();
@@ -680,6 +709,10 @@ public final class ElysiumOverlayService extends Service {
     private ElysiumScreenUnderstanding.Engine visualLanguageEngine(){
         final ControlCognitionRuntime.ScreenLanguageScope selected=screenLanguageScope;
         return new ElysiumScreenUnderstanding.Engine(){
+            public ElysiumCanonicalHistory.Admission canonicalOwnerHistory(String question,java.util.function.BooleanSupplier cancelled)throws Exception{
+                if(selected==null||!selected.reuseAllowed().getAsBoolean()||cancelled.getAsBoolean())return null;
+                return ElysiumCanonicalHistory.open(ElysiumOverlayService.this,selected.project(),selected.conversation(),question,()->cancelled.getAsBoolean()||!selected.reuseAllowed().getAsBoolean());
+            }
             public JSONObject observeVoicePrefix(NativeVoiceRuntime.ProvisionalHypothesis source,String invocation,JSONObject current,java.util.function.BooleanSupplier cancelled)throws Exception{
                 boolean reuse=selected!=null&&selected.reuseAllowed().getAsBoolean()&&(current==null||current.optJSONObject("screenLanguagePin")!=null);
                 if(current!=null&&current.optJSONObject("screenLanguagePin")!=null&&!reuse)return null;
@@ -717,7 +750,7 @@ public final class ElysiumOverlayService extends Service {
         android.widget.LinearLayout content=new android.widget.LinearLayout(new android.view.ContextThemeWrapper(overlayContext,android.R.style.Theme_Material_Dialog_Alert));
         content.setOrientation(android.widget.LinearLayout.VERTICAL);content.setPadding(24,16,24,16);
         android.widget.TextView state=new android.widget.TextView(content.getContext()),heard=new android.widget.TextView(content.getContext()),answer=new android.widget.TextView(content.getContext());
-        state.setText((lease.hasVisualObservation()?"Start a local, foreground conversation about the already selected screen. ":"Start a local, foreground conversation with Elysium. No screen or camera is observed. ")+ "Requires an accepted native recognition model and uses the existing experimental local voice synthesis. Voice quality remains unqualified. The microphone closes before each answer. With history reuse enabled, Elysium uses Control’s current verified language model, not saved conversation content. No transcript or raster is saved.");
+        state.setText((lease.hasVisualObservation()?"Start a local, foreground conversation about the already selected screen. ":lease.hasCameraPhoto()?"Start a local conversation about the owner-reviewed still camera photo. No new capture occurs. ":"Start a local, foreground conversation with Elysium. No screen or camera is observed. ")+ "Requires an accepted native recognition model and uses the existing experimental local voice synthesis. Voice quality remains unqualified. The microphone closes before each answer. With history reuse enabled, Elysium can use prior ordinary owner statements from the selected Control conversation as read-only source evidence. Prior sensor, action and assistant-response content is not imported. No foreground transcript or raster is saved.");
         heard.setTextIsSelectable(true);answer.setTextIsSelectable(true);content.addView(state);content.addView(heard);content.addView(answer);
         android.widget.Button start=new android.widget.Button(content.getContext()),finish=new android.widget.Button(content.getContext()),stop=new android.widget.Button(content.getContext());
         start.setText("Start talking");finish.setText("Finish utterance");stop.setText("Stop microphone and speech");content.addView(start);
@@ -770,7 +803,7 @@ public final class ElysiumOverlayService extends Service {
         sourceOptions.setOnClickListener(v->{
             session.pauseForSourceChange();java.util.ArrayList<String> labels=new java.util.ArrayList<>();java.util.ArrayList<Runnable> actions=new java.util.ArrayList<>();
             labels.add("Input language · "+java.util.Locale.forLanguageTag(session.selectedInputLanguage()).getDisplayName());actions.add(()->chooseForegroundInputLanguage(ticket,lease,session,state::setText));
-            if(lease.anchoredForeground()){if(lease.hasVisualObservation()){labels.add("Remove current screen observation");actions.add(()->{lease.detachVisualObservation();state.setText("Screen observation removed. The same foreground conversation remains available.");});}else{labels.add("Attach current authorized screen preview");actions.add(()->attachVisualToForeground(ticket,lease,session,state::setText));}}
+            if(lease.anchoredForeground()){if(lease.hasVisualObservation()){labels.add("Remove current screen observation");actions.add(()->{lease.detachVisualObservation();state.setText("Screen observation removed. The same foreground conversation remains available.");});}else if(lease.hasCameraPhoto()){labels.add("Remove reviewed camera photo");actions.add(()->{lease.detachCameraPhoto();state.setText("Camera photo removed.");});labels.add("Replace reviewed camera photo");actions.add(()->requestCameraPhoto(ticket,lease,""));}else{labels.add("Attach current authorized screen preview");actions.add(()->attachVisualToForeground(ticket,lease,session,state::setText));labels.add("Take a camera photo");actions.add(()->requestCameraPhoto(ticket,lease,""));}}
             labels.add(session.sourceCandidateCurrent()?"Replace source-fitted generic voice candidate":"Select source-fitted generic voice candidate");
             actions.add(()->{
                 java.util.function.BooleanSupplier valid=()->ticket==screenTranslationEpoch.get()&&screenVisualLease==lease&&screenVisualVoice==session&&lease.current()&&translationVisible();
@@ -826,10 +859,10 @@ public final class ElysiumOverlayService extends Service {
     private void questionVisualScreen(long ticket,ElysiumScreenUnderstanding.Lease lease,String reviewedText){
         android.widget.EditText question=new android.widget.EditText(new android.view.ContextThemeWrapper(overlayContext,android.R.style.Theme_Material_Dialog_Alert));
         if(reviewedText!=null){question.setText(reviewedText);question.setSelection(question.length());}
-        question.setHint(lease.hasVisualObservation()?"What would you like to understand about this image?":"What would you like to discuss?");
+        question.setHint(lease.hasVisualObservation()||lease.hasCameraPhoto()?"What would you like to understand about this image?":"What would you like to discuss?");
         question.setInputType(android.text.InputType.TYPE_CLASS_TEXT|android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE);
         android.app.AlertDialog dialog=translationDialog().setTitle(lease.hasVisualObservation()?"Ask Elysium about the visual screen":"Talk with Elysium")
-            .setMessage(lease.hasVisualObservation()?"Uses the frozen, consented screen preview and Control’s local intelligence, including its current verified language model when history reuse is enabled. An explicit current-screen or comparison question uses one later preview within the same active consent session. Existing separately enabled pixel-change tracking may contribute bounded aggregate intervals only while its visible grant remains active. Nothing is saved or sent; no action is performed.":"Uses the same local Control intelligence and this current foreground conversation, without opening a screen, camera or microphone. Nothing is saved or sent; no action is performed.")
+            .setMessage(lease.hasCameraPhoto()?"Uses the owner-reviewed still camera photo. It is not a live feed or proof of scene truth. No new capture or action occurs.":lease.hasVisualObservation()?"Uses the frozen, consented screen preview and Control’s local intelligence. With history reuse enabled, prior ordinary owner statements from the selected Control conversation may be read as source evidence. An explicit current-screen or comparison question uses one later preview within the same active consent session. Existing separately enabled pixel-change tracking may contribute bounded aggregate intervals only while its visible grant remains active. Nothing is saved or sent; no action is performed.":"Uses the same local Control intelligence and this foreground conversation without opening a screen, camera or microphone. History reuse can provide prior ordinary owner statements from the selected Control conversation; no previous sensor or action authority is imported. Nothing is saved or sent; no action is performed.")
             .setView(question).setNegativeButton("Cancel",null).setNeutralButton("Dialogue sources…",null).setPositiveButton("Ask",(d,i)->{
                 String prompt=question.getText().toString().strip();if(!prompt.isEmpty())reasonVisualScreen(ticket,lease,prompt);
             }).create();
@@ -846,7 +879,11 @@ public final class ElysiumOverlayService extends Service {
                     labels.add("Remove current screen observation");actions.add(()->{
                         if(!valid.getAsBoolean())return;String draft=question.getText().toString();lease.detachVisualObservation();questionVisualScreen(ticket,lease,draft);
                     });
+                }else if(lease.hasCameraPhoto()){
+                    labels.add("Remove reviewed camera photo");actions.add(()->{if(valid.getAsBoolean()){String draft=question.getText().toString();lease.detachCameraPhoto();questionVisualScreen(ticket,lease,draft);}});
+                    labels.add("Replace reviewed camera photo");actions.add(()->{if(valid.getAsBoolean())requestCameraPhoto(ticket,lease,question.getText().toString());});
                 }else{
+                    labels.add("Take a camera photo");actions.add(()->{if(valid.getAsBoolean())requestCameraPhoto(ticket,lease,question.getText().toString());});
                     labels.add("Attach current authorized screen preview");actions.add(()->{
                         if(!valid.getAsBoolean())return;
                         dialog.getButton(android.app.AlertDialog.BUTTON_POSITIVE).setEnabled(false);dialog.getButton(android.app.AlertDialog.BUTTON_NEUTRAL).setEnabled(false);
@@ -880,7 +917,7 @@ public final class ElysiumOverlayService extends Service {
             JSONObject proposal=nativePlan.optJSONObject("actualCurrentInitiative");if(proposal!=null&&Boolean.TRUE.equals(proposal.opt("reviewOnly"))&&Boolean.FALSE.equals(proposal.opt("newCaptureOrExternalExecutionAuthorized"))){String note=proposal.optString("actualGroundedPresentationText");if(!note.isBlank()&&(answer==null||!answer.contains(note)))suggestion="\n\nSuggested next step: "+note;}
         }
         String text=answer==null?"The local native engine could not establish an answer.":answer;
-        String scope=!lease.hasVisualObservation()?"\n\nNo screen or camera observation was selected. No action was performed.":(ElysiumScreenUnderstanding.temporalObjective(question)||ElysiumScreenUnderstanding.currentVisualObjective(question)||ElysiumScreenUnderstanding.trackingObjective(question))?"\n\nBased on the frozen and later consented screen previews, not verified real-world events. No action was performed.":"\n\nBased on the original screen preview, not a new screenshot or verified real-world fact. No action was performed.";
+        String scope=lease.hasCameraPhoto()?"\n\nBased on the owner-reviewed still camera photo, not a live observation or verified real-world event. No action was performed.":!lease.hasVisualObservation()?"\n\nNo screen or camera observation was selected. No action was performed.":(ElysiumScreenUnderstanding.temporalObjective(question)||ElysiumScreenUnderstanding.currentVisualObjective(question)||ElysiumScreenUnderstanding.trackingObjective(question))?"\n\nBased on the frozen and later consented screen previews, not verified real-world events. No action was performed.":"\n\nBased on the original screen preview, not a new screenshot or verified real-world fact. No action was performed.";
         android.app.AlertDialog.Builder builder=translationDialog().setTitle(lease.hasVisualObservation()?"About the visual screen":"Elysium")
             .setMessage(text+suggestion+scope)
             .setNeutralButton("Follow up",(dialog,which)->questionVisualScreen(ticket,lease)).setPositiveButton("Talk",(dialog,which)->talkVisualScreen(ticket,lease));
@@ -895,7 +932,7 @@ public final class ElysiumOverlayService extends Service {
     private void reasonVisualScreen(long ticket,ElysiumScreenUnderstanding.Lease lease,String question,boolean resume){
         if(resume&&!lease.resumeAvailable()){showVisualAnswer(ticket,lease,question,"The original source checkpoint is no longer current. No answer was replayed.",null);return;}
         long turn=screenVisualTurnEpoch.incrementAndGet();
-        android.app.AlertDialog progress=translationDialog().setTitle("Elysium").setMessage(resume?"Resuming the exact original native objective…":"Considering the original visual screen locally.").setNegativeButton("Pause",null).create();
+        android.app.AlertDialog progress=translationDialog().setTitle("Elysium").setMessage(resume?"Resuming the exact original native objective…":lease.hasCameraPhoto()?"Considering the reviewed camera photo locally.":lease.hasVisualObservation()?"Considering the original visual screen locally.":"Considering your question locally.").setNegativeButton("Pause",null).create();
         if(!showVisualDialog(progress,ticket,lease)){retireScreenTranslation();return;}
         java.util.function.BooleanSupplier stopped=()->screenVisualTurnEpoch.get()!=turn||screenTranslationEpoch.get()!=ticket||!displayReady()||!Settings.canDrawOverlays(this)||!lease.current();
         progress.getButton(android.app.AlertDialog.BUTTON_NEGATIVE).setOnClickListener(v->{
@@ -1181,8 +1218,8 @@ public final class ElysiumOverlayService extends Service {
     }
     private void attachVisualToForeground(long ticket,ElysiumScreenUnderstanding.Lease lease,ElysiumVisualVoiceSession session,java.util.function.Consumer<String> status,Runnable finished){
         if(!translationVisible()||ticket!=screenTranslationEpoch.get()||screenVisualLease!=lease||!lease.anchoredForeground()||!lease.current()){finished.run();return;}
-        if(lease.hasVisualObservation()){status.accept("This foreground conversation already has a reviewed screen. Ask about it or remove it first.");finished.run();return;}
         if(screenVisualAttachmentTurn!=-1){status.accept("The previous selected preview is still being reviewed.");finished.run();return;}
+        if(lease.hasVisualObservation()||lease.hasCameraPhoto()){status.accept("This foreground conversation already has a reviewed visual source. Ask about it or remove it first.");finished.run();return;}
         if(session!=null)session.pauseForSourceChange();long turn=screenVisualTurnEpoch.incrementAndGet();screenVisualAttachmentTurn=turn;
         java.util.concurrent.Future<?> old=screenTranslationFuture;screenTranslationFuture=null;if(old!=null)old.cancel(true);
         java.util.function.BooleanSupplier retired=()->turn!=screenVisualTurnEpoch.get()||ticket!=screenTranslationEpoch.get()||screenVisualLease!=lease||!translationVisible();
@@ -1196,6 +1233,13 @@ public final class ElysiumOverlayService extends Service {
         ElysiumScreenUnderstanding.Lease active=screenVisualLease;
         if(active!=null&&active.anchoredForeground()&&active.current()&&!passive){attachVisualToForeground(screenTranslationEpoch.get(),active,screenVisualVoice,text->Toast.makeText(this,text,Toast.LENGTH_LONG).show());return;}
         retireScreenTranslation();long ticket=screenTranslationEpoch.get();
+        long openedCapture=CaptureService.activeSession();ElysiumScreenUnderstanding.OpeningVisualScope opening=ElysiumScreenUnderstanding.OpeningVisualScope.current();
+        // Observe itself is the owner's explicit opening gesture. Only a
+        // subsequent published frame from this same capture can join the
+        // anchored dialogue, and the original scoped raster-only path remains
+        // available if a static screen cannot provide that publication.
+        ElysiumScreenUnderstanding.Lease foreground=!passive&&openedCapture>0?ElysiumScreenUnderstanding.foregroundConversation(this,()->ticket==screenTranslationEpoch.get()&&!passive&&translationVisible()):null;
+        if(foreground!=null){screenVisualLease=foreground;screenVisualAttachmentTurn=screenVisualTurnEpoch.incrementAndGet();}
         java.util.concurrent.atomic.AtomicReference<ControlScreenTranslation.Pin> pin=new java.util.concurrent.atomic.AtomicReference<>();
         observation.request(reads,ui::post,()->{
             if(!displayReady()||!settings.getBoolean("visible",false)||!Settings.canDrawOverlays(this))return null;
@@ -1203,21 +1247,48 @@ public final class ElysiumOverlayService extends Service {
             return runtime.execute(new JSONObject().put("operation","perception.screen.sample"));
         },result->{
             if(!displayReady()||!translationVisible()||ticket!=screenTranslationEpoch.get())return;
+            ElysiumScreenUnderstanding.OpeningVisualScope exactOpening=opening==null?ElysiumScreenUnderstanding.OpeningVisualScope.current():opening;
+            JSONObject pixels=result==null?null:result.optJSONObject("pixels");
+            if(openedCapture<=0||exactOpening==null||exactOpening.session()!=openedCapture||CaptureService.activeSession()!=openedCapture||pixels==null||pixels.optLong("generation",-1)!=exactOpening.generation()){
+                finishOpeningScreen(foreground,null,java.util.List.of(),ticket,null,null);return;
+            }
             ControlScreenTranslation.Pin scope=pin.get();
+            if(scope!=null&&(scope.capture()!=exactOpening.capture()||scope.generation()!=exactOpening.generation()))scope=null;
             java.util.List<ControlScreenTranslation.Region> regions=new java.util.ArrayList<>(ControlScreenTranslation.regions(result,scope));
             ControlScreenTranslation.Region layout=ControlScreenTranslation.layout(result,scope);
             if(layout!=null)regions.add(0,layout);
-            if(!passive&&Observation.sampled(result)){
-                ElysiumScreenUnderstanding.Lease visual=ElysiumScreenUnderstanding.capture(this);
-                if(visual!=null){
-                    try{selectScreenUnderstanding(regions,ticket,scope,visual,result);return;}
-                    catch(RuntimeException inaccessible){visual.close();retireScreenTranslation();}
-                }
-                if(!regions.isEmpty())try{selectScreenTranslation(regions,ticket,scope,result);return;}
-                catch(RuntimeException inaccessible){retireScreenTranslation();}
+            if(!passive&&Observation.sampled(result)&&foreground!=null&&screenVisualLease==foreground&&foreground.current()){
+                attachOpeningScreen(foreground,exactOpening,regions,ticket,scope,result);return;
             }
-            Toast.makeText(this,observationMessage(result),Toast.LENGTH_LONG).show();
+            finishOpeningScreen(foreground,exactOpening,regions,ticket,scope,result);
         });
+    }
+    private void attachOpeningScreen(ElysiumScreenUnderstanding.Lease foreground,ElysiumScreenUnderstanding.OpeningVisualScope opening,java.util.List<ControlScreenTranslation.Region> regions,long ticket,ControlScreenTranslation.Pin scope,JSONObject receipt){
+        long turn=screenVisualAttachmentTurn;
+        java.util.function.BooleanSupplier retired=()->ticket!=screenTranslationEpoch.get()||turn!=screenVisualTurnEpoch.get()||screenVisualLease!=foreground||!translationVisible()||passive;
+        try{screenTranslationFuture=screenTranslationWork.submit(()->{
+            boolean attached=false;try{attached=foreground.attachOpeningVisualObservation(opening,retired);}catch(Exception|LinkageError|OutOfMemoryError unavailable){}
+            final boolean ready=attached;
+            ui.post(()->{if(retired.getAsBoolean())return;screenTranslationFuture=null;screenVisualAttachmentTurn=-1;
+                if(ready&&foreground.current()&&foreground.hasVisualObservation()){
+                    try{selectScreenUnderstanding(regions,ticket,scope,foreground,receipt);return;}catch(RuntimeException unavailable){/* exact fallback below */}
+                }
+                finishOpeningScreen(foreground,opening,regions,ticket,scope,receipt);
+            });
+        });}catch(java.util.concurrent.RejectedExecutionException destroyed){finishOpeningScreen(foreground,opening,regions,ticket,scope,receipt);}
+    }
+    private void finishOpeningScreen(ElysiumScreenUnderstanding.Lease foreground,ElysiumScreenUnderstanding.OpeningVisualScope opening,java.util.List<ControlScreenTranslation.Region> regions,long ticket,ControlScreenTranslation.Pin scope,JSONObject receipt){
+        if(ticket!=screenTranslationEpoch.get())return;
+        screenVisualAttachmentTurn=-1;
+        if(foreground!=null){if(screenVisualLease==foreground)screenVisualLease=null;foreground.close();}
+        if(!passive&&translationVisible()&&Observation.sampled(receipt)){
+            // Legacy fallback cannot borrow a new capture generation if the
+            // original opening scope ended while the first frame was reviewed.
+            ElysiumScreenUnderstanding.Lease visual=ElysiumScreenUnderstanding.capture(this,opening);
+            if(visual!=null){try{selectScreenUnderstanding(regions,ticket,scope,visual,receipt);return;}catch(RuntimeException unavailable){visual.close();retireScreenTranslation();return;}}
+            if(!regions.isEmpty())try{selectScreenTranslation(regions,ticket,scope,receipt);return;}catch(RuntimeException unavailable){retireScreenTranslation();}
+        }
+        Toast.makeText(this,observationMessage(receipt),Toast.LENGTH_LONG).show();
     }
     /** The embodiment is an entry to the existing AssistantSession, not
      * another chat mode, a new project or a screen/camera/microphone grant.
@@ -1332,7 +1403,7 @@ public final class ElysiumOverlayService extends Service {
     /** A coarse, silent cue outside Control; exact task content is only
      * displayed after a foreground owner tap and a fresh source recheck. */
     private boolean initiativeEligible(){
-        if(!translationVisible()||passive||settings.getBoolean("quiet",false)||screenTranslationDialog!=null)return false;
+        if(!translationVisible()||passive||settings.getBoolean("quiet",false)||screenTranslationDialog!=null||pendingCameraPhoto!=null||cameraSourceUri!=null)return false;
         try{NotificationManager manager=getSystemService(NotificationManager.class);PowerManager power=getSystemService(PowerManager.class);
             return manager!=null&&manager.getCurrentInterruptionFilter()==NotificationManager.INTERRUPTION_FILTER_ALL&&power!=null&&!power.isPowerSaveMode();
         }catch(RuntimeException unavailable){return false;}

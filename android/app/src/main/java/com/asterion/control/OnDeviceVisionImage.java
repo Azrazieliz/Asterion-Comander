@@ -12,8 +12,9 @@ import java.util.Arrays;
 final class OnDeviceVisionImage implements AutoCloseable {
     final int width,height,originalWidth,originalHeight;
     final byte[] rgb;
-    final String sha256;
-    private OnDeviceVisionImage(int w,int h,int originalWidth,int originalHeight,byte[] rgb)throws Exception{
+    final String sha256,encodedSha256;
+    private OnDeviceVisionImage(int w,int h,int originalWidth,int originalHeight,byte[] rgb,String encodedSha256)throws Exception{
+        this.encodedSha256=encodedSha256;
         this.originalWidth=originalWidth;this.originalHeight=originalHeight;
         this.width=w;this.height=h;this.rgb=rgb;
         MessageDigest hash=MessageDigest.getInstance("SHA-256");
@@ -22,9 +23,10 @@ final class OnDeviceVisionImage implements AutoCloseable {
         for(byte v:hash.digest(rgb))hex.append(String.format(java.util.Locale.ROOT,"%02x",v&255));
         sha256=hex.toString();
     }
-    static OnDeviceVisionImage read(Context c,Uri uri,int maxSide,InferenceGate.Request request)throws Exception{
+    static OnDeviceVisionImage read(Context c,Uri uri,int maxSide,InferenceGate.Request request)throws Exception{return read(c,uri,maxSide,request::isCancelled);}
+    static OnDeviceVisionImage read(Context c,Uri uri,int maxSide,java.util.function.BooleanSupplier cancelled)throws Exception{
         if(uri==null||!"content".equals(uri.getScheme()))throw new SecurityException("document_provider_required");
-        if(request.isCancelled())throw new InterruptedException("user_cancelled");
+        if(cancelled.getAsBoolean())throw new InterruptedException("user_cancelled");
         // A provider can return an unknown length or a short read. Keep
         // the compressed bytes bounded and wipe each replaced buffer too.
         final int limit=32<<20;
@@ -35,7 +37,7 @@ final class OnDeviceVisionImage implements AutoCloseable {
             try(InputStream input=c.getContentResolver().openInputStream(uri)){
                 if(input==null)throw new java.io.IOException("no_image_stream");
                 while(true){
-                    if(request.isCancelled())throw new InterruptedException("user_cancelled");
+                    if(cancelled.getAsBoolean())throw new InterruptedException("user_cancelled");
                     if(used==source.length){
                         if(used==limit){
                             if(input.read()!=-1)throw new IllegalArgumentException("image_input_budget");
@@ -51,8 +53,9 @@ final class OnDeviceVisionImage implements AutoCloseable {
                 }
             }
             if(used==0)throw new IllegalArgumentException("image_input_budget");
+            MessageDigest encoded=MessageDigest.getInstance("SHA-256");encoded.update(source,0,used);StringBuilder encodedPin=new StringBuilder(64);for(byte b:encoded.digest())encodedPin.append(String.format(java.util.Locale.ROOT,"%02x",b&255));
             int[] original=new int[2];
-            if(request.isCancelled())throw new InterruptedException("user_cancelled");
+            if(cancelled.getAsBoolean())throw new InterruptedException("user_cancelled");
             bitmap=ImageDecoder.decodeBitmap(ImageDecoder.createSource(ByteBuffer.wrap(source,0,used).slice()),(decoder,info,src)->{
                 int w=info.getSize().getWidth(),h=info.getSize().getHeight();
                 if(w<1||h<1||(long)w*h>64000000L)throw new IllegalArgumentException("image_dimension_budget");
@@ -69,7 +72,7 @@ final class OnDeviceVisionImage implements AutoCloseable {
             int[] row=new int[w];byte[] rgb=new byte[w*h*3];boolean complete=false;
             try{
                 for(int y=0;y<h;y++){
-                    if(request.isCancelled())throw new InterruptedException("user_cancelled");
+                    if(cancelled.getAsBoolean())throw new InterruptedException("user_cancelled");
                     bitmap.getPixels(row,0,w,0,y,w,1);
                     for(int x=0;x<w;x++){
                         int p=row[x],a=p>>>24,at=(y*w+x)*3;
@@ -78,7 +81,7 @@ final class OnDeviceVisionImage implements AutoCloseable {
                         rgb[at+2]=(byte)(((p&255)*a+255*(255-a)+127)/255);
                     }
                 }
-                OnDeviceVisionImage image=new OnDeviceVisionImage(w,h,original[0],original[1],rgb);complete=true;return image;
+                OnDeviceVisionImage image=new OnDeviceVisionImage(w,h,original[0],original[1],rgb,encodedPin.toString());complete=true;return image;
             }finally{Arrays.fill(row,0);if(!complete)Arrays.fill(rgb,(byte)0);}
         }finally{Arrays.fill(source,(byte)0);if(bitmap!=null)bitmap.recycle();}
     }

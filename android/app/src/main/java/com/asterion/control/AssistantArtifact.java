@@ -9,8 +9,10 @@ import java.util.Locale;
  */
 final class AssistantArtifact {
     final String filename,mime;
+    final boolean ownerEdited;
     private final byte[] bytes;
-    private AssistantArtifact(String filename,String mime,byte[] bytes){this.filename=filename;this.mime=mime;this.bytes=bytes;}
+    private AssistantArtifact(String filename,String mime,byte[] bytes){this(filename,mime,bytes,false);}
+    private AssistantArtifact(String filename,String mime,byte[] bytes,boolean ownerEdited){this.filename=filename;this.mime=mime;this.bytes=bytes;this.ownerEdited=ownerEdited;}
     static AssistantArtifact create(String language,String content){
         String ext,mime;
         switch(language.toLowerCase(Locale.ROOT)){
@@ -46,6 +48,26 @@ final class AssistantArtifact {
     static AssistantArtifact nativeDocument(String filename,String mime,byte[] source){
         if(!AssistantNativeDocx.MIME.equals(mime)||filename==null||!filename.matches("[A-Za-z0-9][A-Za-z0-9._-]*\\.docx")||source==null||source.length==0)throw new IllegalArgumentException("exact native document bytes required");
         return new AssistantArtifact(filename,mime,source.clone());
+    }
+    String editableText(){
+        if(bytes.length>262144||ownerEdited)throw new IllegalArgumentException("text_artifact_editor_unavailable");
+        try{return StandardCharsets.UTF_8.newDecoder().onMalformedInput(java.nio.charset.CodingErrorAction.REPORT)
+            .onUnmappableCharacter(java.nio.charset.CodingErrorAction.REPORT).decode(java.nio.ByteBuffer.wrap(bytes)).toString();}
+        catch(java.nio.charset.CharacterCodingException invalid){throw new IllegalArgumentException("text_artifact_editor_unavailable");}
+    }
+    AssistantArtifact editedCopy(String value){
+        // Apply the original chat text-artifact staging allowance, never
+        // truncate, normalize or silently replace a malformed character.
+        try{
+            byte[] updated;
+            java.nio.ByteBuffer encoded=StandardCharsets.UTF_8.newEncoder().onMalformedInput(java.nio.charset.CodingErrorAction.REPORT)
+                .onUnmappableCharacter(java.nio.charset.CodingErrorAction.REPORT).encode(java.nio.CharBuffer.wrap(value));
+            if(encoded.remaining()>262144)throw new IllegalArgumentException("edited_artifact_size");
+            updated=new byte[encoded.remaining()];encoded.get(updated);
+            int dot=filename.lastIndexOf('.');
+            String name=dot>0?filename.substring(0,dot)+"-edited"+filename.substring(dot):filename+"-edited";
+            return new AssistantArtifact(name,mime,updated,true);
+        }catch(java.nio.charset.CharacterCodingException invalid){throw new IllegalArgumentException("edited_artifact_encoding");}
     }
     String digest(){try{return java.util.HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(bytes));}catch(Exception unavailable){throw new IllegalStateException(unavailable);}}
     boolean same(AssistantArtifact other){return other!=null&&filename.equals(other.filename)&&mime.equals(other.mime)&&MessageDigest.isEqual(bytes,other.bytes);}

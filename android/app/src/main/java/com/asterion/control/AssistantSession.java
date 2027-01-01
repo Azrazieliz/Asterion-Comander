@@ -424,50 +424,55 @@ final class AssistantSession {
         return send(context,consume?draft:prompt,"",uri,consume,false,true);
     }
     private ControlImageMeasurements.Result collectReviewedImage(Context app,android.net.Uri image,String admittedPrompt,InferenceGate.Request request,ControlReviewedEvidence evidence,ControlReviewedEvidence duplicateAgainst,java.util.List<JSONObject> previousVisualMemory,java.util.List<JSONObject> producedVisualMemory)throws Exception{
-        ControlCameraCaptureProvider.freezeIfCaptured(app,image,request::isCancelled);
-        try(OnDeviceVisionImage frame=OnDeviceVisionImage.read(app,image,ControlImageMeasurements.MAX_SIDE,request)){
+        CollectedImage collected=collectReviewedImageSource(app,image,admittedPrompt,request::isCancelled,evidence,duplicateAgainst,previousVisualMemory,producedVisualMemory);
+        return collected==null?null:collected.measurement();
+    }
+    record CollectedImage(ControlImageMeasurements.Result measurement,String encodedSha256,String rasterSha256,int originalWidth,int originalHeight,int width,int height){}
+    static CollectedImage collectReviewedImageSource(Context app,android.net.Uri image,String admittedPrompt,java.util.function.BooleanSupplier cancelled,ControlReviewedEvidence evidence,ControlReviewedEvidence duplicateAgainst,java.util.List<JSONObject> previousVisualMemory,java.util.List<JSONObject> producedVisualMemory)throws Exception{
+        ControlCameraCaptureProvider.freezeIfCaptured(app,image,cancelled);
+        try(OnDeviceVisionImage frame=OnDeviceVisionImage.read(app,image,ControlImageMeasurements.MAX_SIDE,cancelled)){
             if(duplicateAgainst!=null&&duplicateAgainst.hasExactImage(frame.sha256))return null;
             ControlImageMeasurements.Result measurement=ControlImageMeasurements.inspect(admittedPrompt,frame.originalWidth,frame.originalHeight,
-                frame.width,frame.height,frame.rgb,request::isCancelled);
+                frame.width,frame.height,frame.rgb,cancelled);
             ControlVisualTextLines.Result recognition;
-            try{recognition=ControlImageTextRecognition.inspect(frame.width,frame.height,frame.rgb,request::isCancelled);}
+            try{recognition=ControlImageTextRecognition.inspect(frame.width,frame.height,frame.rgb,cancelled);}
             catch(InterruptedException stopped){throw stopped;}
             catch(OutOfMemoryError unavailable){recognition=new ControlVisualTextLines.Result(java.util.List.of(),null,"",false);}
             catch(RuntimeException unavailable){recognition=null;}
             ControlVisualIconRecognition.Result icons=null;
-            try{icons=ControlVisualIconAsset.inspect(app,frame.width,frame.height,frame.rgb,recognition,request::isCancelled);}
+            try{icons=ControlVisualIconAsset.inspect(app,frame.width,frame.height,frame.rgb,recognition,cancelled);}
             catch(InterruptedException stopped){throw stopped;}
             catch(OutOfMemoryError unavailable){icons=null;}
             catch(Exception unavailable){icons=null;}
             ControlVisualLayoutModel.Result layout=null;
-            try{layout=ControlVisualLayoutAsset.inspect(app,frame.width,frame.height,frame.rgb,measurement,recognition,request::isCancelled);}
+            try{layout=ControlVisualLayoutAsset.inspect(app,frame.width,frame.height,frame.rgb,measurement,recognition,cancelled);}
             catch(InterruptedException stopped){throw stopped;}
             catch(OutOfMemoryError unavailable){layout=null;}
             catch(Exception unavailable){layout=null;}
-            try{recognition=ControlImageTextRecognition.refineDiagramNodes(frame.width,frame.height,frame.rgb,layout,recognition,request::isCancelled);}
+            try{recognition=ControlImageTextRecognition.refineDiagramNodes(frame.width,frame.height,frame.rgb,layout,recognition,cancelled);}
             catch(InterruptedException stopped){throw stopped;}
             catch(OutOfMemoryError unavailable){/* Preserve original global recognition. */}
             catch(RuntimeException unavailable){/* Preserve original global recognition. */}
-            try{recognition=ControlImageTextRecognition.refineTable(frame.width,frame.height,frame.rgb,recognition,admittedPrompt,request::isCancelled);}
+            try{recognition=ControlImageTextRecognition.refineTable(frame.width,frame.height,frame.rgb,recognition,admittedPrompt,cancelled);}
             catch(InterruptedException stopped){throw stopped;}catch(Exception|OutOfMemoryError unavailable){/* Preserve independent global OCR. */}
             evidence.image(frame,measurement,recognition,icons,layout);
-            try{evidence.visualInterfaceFeedback(frame,measurement,admittedPrompt,request::isCancelled);}
+            try{evidence.visualInterfaceFeedback(frame,measurement,admittedPrompt,cancelled);}
             catch(InterruptedException stopped){throw stopped;}catch(Exception|OutOfMemoryError unavailable){/* Preserve other exact image evidence. */}
             boolean integratedVisual=false;
-            try{ControlSourceVisualObjectiveEvidence.Result actual=previousVisualMemory==null?ControlSourceVisualObjectiveEvidence.inspectStill(frame,admittedPrompt,request::isCancelled):
-                ControlSourceVisualObjectiveEvidence.inspectStillComparison(frame,admittedPrompt,previousVisualMemory,request::isCancelled);
+            try{ControlSourceVisualObjectiveEvidence.Result actual=previousVisualMemory==null?ControlSourceVisualObjectiveEvidence.inspectStill(frame,admittedPrompt,cancelled):
+                ControlSourceVisualObjectiveEvidence.inspectStillComparison(frame,admittedPrompt,previousVisualMemory,cancelled);
                 integratedVisual=evidence.visualSourceObjective(actual);
                 if(integratedVisual&&producedVisualMemory!=null&&actual.ephemeralMemoryCandidate()!=null)producedVisualMemory.add(actual.ephemeralMemoryCandidate());}
             catch(InterruptedException stopped){throw stopped;}catch(Exception|OutOfMemoryError unavailable){/* Preserve exact measurements and existing narrow visual observers. */}
-            if(!integratedVisual)try{evidence.visualNarrativeAnalogues(ControlVisualNarrativeEvidence.inspect(frame.width,frame.height,frame.rgb,admittedPrompt,request::isCancelled));}
+            if(!integratedVisual)try{evidence.visualNarrativeAnalogues(ControlVisualNarrativeEvidence.inspect(frame.width,frame.height,frame.rgb,admittedPrompt,cancelled));}
             catch(InterruptedException stopped){throw stopped;}
             catch(OutOfMemoryError unavailable){/* Preserve measured evidence without learned analogue retrieval. */}
             catch(Exception unavailable){/* Unsupported or unavailable native model does not erase existing image evidence. */}
-            if(!integratedVisual&&ControlVisualSceneEvidence.applicable(layout,admittedPrompt))try{evidence.visualSceneGraph(ControlVisualSceneEvidence.inspect(frame.width,frame.height,frame.rgb,request::isCancelled));}
+            if(!integratedVisual&&ControlVisualSceneEvidence.applicable(layout,admittedPrompt))try{evidence.visualSceneGraph(ControlVisualSceneEvidence.inspect(frame.width,frame.height,frame.rgb,cancelled));}
             catch(InterruptedException stopped){throw stopped;}
             catch(OutOfMemoryError unavailable){/* Keep verified measurements and narrower source hypotheses. */}
             catch(Exception unavailable){/* Preserve other original image evidence. */}
-            return measurement;
+            return new CollectedImage(measurement,frame.encodedSha256,frame.sha256,frame.originalWidth,frame.originalHeight,frame.width,frame.height);
         }
     }
     private boolean send(Context context,String prompt,String responseLocale,android.net.Uri image,boolean consumeDraft){

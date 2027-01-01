@@ -123,6 +123,9 @@ class SelectedTabProgress {
     static boolean normalWebsiteDataClearing;
     static class Fullscreen {boolean end(Object owner){return false;}}
     final Fullscreen fullscreenMedia=new Fullscreen();
+    void cancelFileUploadFor(Object owner){}
+    void cancelScriptDialogFor(Object owner){}
+    void cancelOfflineCaptureFor(Object owner){}
     static class android {static class view {static class ViewGroup {
         WebView child;
         int getChildCount(){return child==null?0:1;}
@@ -634,7 +637,8 @@ def test_completed_tab_keeps_its_history_and_restore_point_if_cookie_flush_fails
     failure = source[source.index("private void applyNavigationFailure("):source.index("private void actOnNavigationFailure()")]
     session = source[source.index("private JSONArray storedPages("):source.index("// Activity recreation only.")]
     history = source[source.index("private void rememberCommittedPage("):source.index("private void addHomeBookmark()")]
-    flushing = area(source, "super.onStop();\n    }", "@Override protected void onSaveInstanceState(")
+    start = source.index("private static void flushRegularCookies()")
+    flushing = source[start:source.index("@Override protected void onSaveInstanceState(",start)]
     run_json_fixture(tmp_path, "com.asterion.control.PageFinish", """
 package com.asterion.control;
 import org.json.*;
@@ -879,12 +883,13 @@ class PageFinish {
         if(!failures.isEmpty())throw new AssertionError(failures.toString());
     }
 }
-""", *(SRC.with_name(name+".java") for name in ("BrowserNavigationPolicy", "TorAddressPolicy", "TorRoutePolicy")))
+""", *(SRC.with_name(name+".java") for name in ("BrowserNavigationPolicy", "TorAddressPolicy", "TorRoutePolicy", "BrowserScriptDialogGate")))
 
 
 def test_browser_shutdown_retires_each_view_even_when_the_provider_stops(tmp_path):
     source = SRC.read_text(encoding="utf-8")
-    stop = source[source.index("@Override protected void onStop()"):source.index("@Override protected void onSaveInstanceState(")]
+    stop = source[source.index("@Override protected void onStop()"):source.index("@Override protected void onResume()")]
+    stop += source[source.index("private static void flushRegularCookies()"):source.index("@Override protected void onSaveInstanceState(")]
     destroy = source[source.index("@Override protected void onDestroy()"):source.index("private void releasePrivate(")]
     close = area(source, "public void onCloseWindow(WebView web){", "}")
     run_json_fixture(tmp_path, "BrowserShutdown", """
@@ -942,7 +947,13 @@ class BrowserShutdown extends Host {
     BrowserShutdown activeBrowser=this,protection=this,workerShield=this;
     BrowserTab firstTab=new BrowserTab(),sibling=new BrowserTab();
     Object shieldObserver,pendingArchive=new Object(),pendingSavedCopy=new Object(),homeWallpaper=new Object();
-    Pool vaultArchiveIo=new Pool(),appearanceIo=new Pool(),downloadReadbackIo=new Pool();
+    Pool vaultArchiveIo=new Pool(),appearanceIo=new Pool(),downloadReadbackIo=new Pool(),filePickerMetadataIo=new Pool();
+    Object pendingScriptDialog,pendingFileUpload,filePickerInFlight,pendingOfflineArchive;
+    void finishOfflineArchive(Object request){}
+    void finishScriptDialog(Object request,boolean approve){}
+    void finishFileUpload(Object request,Object files){}
+    static class Fullscreen {boolean end(){return false;}}
+    final Fullscreen fullscreenMedia=new Fullscreen();
     int active=0,closures,saves;
     void finishSiteRequest(boolean grant){if(grant)throw new AssertionError();}
     void removeObserver(Object o){}
@@ -960,7 +971,7 @@ class BrowserShutdown extends Host {
         if(stops!=1||destroys!=1||saves!=1||CookieManager.attempts!=1||closures!=0||activeBrowser!=null||
            !openBrowsers.isEmpty()||!tabs.isEmpty()||!regularSelectionOrder.isEmpty()||
            pendingArchive!=null||pendingSavedCopy!=null||
-           vaultArchiveIo.ends!=1||appearanceIo.ends!=1||downloadReadbackIo.ends!=1)
+           vaultArchiveIo.ends!=1||appearanceIo.ends!=1||downloadReadbackIo.ends!=1||filePickerMetadataIo.ends!=1)
             throw new AssertionError("Incomplete shutdown");
         for(BrowserTab tab:List.of(firstTab,sibling)){
             WebView web=tab.web;

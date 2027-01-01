@@ -9,6 +9,7 @@ import java.util.Set;
  * Per-wake work is still bounded so reminders cannot starve the device. */
 final class AssistantScheduleAdmission {
     private AssistantScheduleAdmission(){}
+    static final String DURABLE_NATIVE="control_native_durable/1";
     static long availableHeap(){
         Runtime runtime=Runtime.getRuntime();
         return Math.max(0,runtime.maxMemory()-(runtime.totalMemory()-runtime.freeMemory()));
@@ -79,4 +80,18 @@ final class AssistantScheduleAdmission {
         }
         return selected;
     }
+    /** Local notification alarms never select a native computation. The
+     * existing foreground service chooses the oldest due inference/check. */
+    static JSONObject nextInferenceDue(JSONArray rows,long now,Set<String> checked){
+        JSONObject selected=null;long earliest=Long.MAX_VALUE;String id="";
+        for(int i=0;i<rows.length();i++){
+            JSONObject row=rows.optJSONObject(i);if(row==null||active(row)||!row.optBoolean("enabled"))continue;
+            String kind=row.optString("kind");if(!"inference".equals(kind)&&!"conditional_inference".equals(kind))continue;
+            String candidate=row.optString("id");long due=row.optLong("next_ms");if(candidate.isBlank()||checked.contains(candidate)||due<=0||due>now)continue;
+            if(selected==null||due<earliest||due==earliest&&candidate.compareTo(id)<0){selected=row;earliest=due;id=candidate;}
+        }return selected;
+    }
+    /** A scheduled answer is prerequisite evidence only after the durable
+     * native route independently returned and bound both answer and cursor. */
+    static boolean verifiedNativeOccurrence(JSONObject occurrence){return occurrence!=null&&"completed".equals(occurrence.optString("state"))&&DURABLE_NATIVE.equals(occurrence.optString("execution_engine"))&&!occurrence.optBoolean("manual_retry")&&occurrence.optString("native_answer_sha256").matches("[0-9a-f]{64}")&&occurrence.optString("native_checkpoint_sha256").matches("[0-9a-f]{64}");}
 }

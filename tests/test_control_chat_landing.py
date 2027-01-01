@@ -98,6 +98,12 @@ def test_chat_character_binding_does_not_invent_or_retain_a_preview(tmp_path):
     static final class Conversation{final java.util.List<String> messages=new java.util.ArrayList<>();}
     static final class Session{final Conversation conversation=new Conversation();}
     final Session session=new Session();
+    boolean alive=true,reopenArtifactEditor;
+    static class AssistantArtifactEdit{boolean current(Conversation ignored){return true;}}
+    AssistantArtifactEdit activeArtifactEdit;
+    static class Ui{void post(Runnable action){action.run();}}
+    final Ui audioUi=new Ui();
+    void showArtifactEditor(AssistantArtifactEdit ignored){throw new AssertionError();}
     final Picker landingCharacter=new Picker();
     final Element landingCharacterRow=new Element();
     final Element landingCharacterImage=new Element(),landingCharacterInfo=new Element(),
@@ -210,7 +216,10 @@ final class HistoryHost extends Activity {
         }
     }
     final ElysiumCharacterPicker landingCharacter=new ElysiumCharacterPicker();
-    boolean alive=true,artifactOutcomeLost;
+    boolean alive=true,artifactOutcomeLost,reopenArtifactEditor;
+    static class AssistantArtifactEdit{boolean current(AssistantConversation ignored){return true;}}
+    static class Editor{boolean isShowing(){return false;}}
+    AssistantArtifactEdit activeArtifactEdit;Editor artifactEditor;
     HistoryHost(Session s){session=s;}
     Bundle getSharedPreferences(String name,int mode){return prefs;}
     Session getApplicationContext(){return session;}

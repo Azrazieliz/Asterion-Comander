@@ -173,7 +173,7 @@ public final class ControlCognitionRuntime {
                 operation.equals("competence.construct")?constructCompetence(request,execution):
                 operation.equals(ControlNativeCognition.OPERATION)?nativeCognition.run(request,execution,quantum->conversationQuantum(request,quantum,null)):
                 operation.equals(ControlHybridWork.OPERATION)?ControlNativeCognition.runComputation(request,execution,quantum->ControlHybridWork.quantum(app,quantum,this::cognitiveQuantum)):
-                operation.equals(ControlPublicResearchWork.OPERATION)?ControlNativeCognition.runComputation(request,execution,quantum->ControlPublicResearchWork.quantum(app,quantum,this::cognitiveQuantum)):
+                operation.equals(ControlPublicResearchWork.OPERATION)?ControlNativeCognition.runComputation(request,execution,quantum->{ControlResearchFollowup.validateRequest(tasks,quantum);JSONObject outcome=ControlPublicResearchWork.quantum(app,quantum,this::cognitiveQuantum);ControlResearchFollowup.validateRequest(tasks,quantum);return outcome;}):
                 operation.equals(ControlActiveProjectStudy.OP)?ControlNativeCognition.runComputation(request,execution,quantum->ControlActiveProjectStudy.quantum(tasks,nativeCognition,cognition,quantum,this::cognitiveQuantum)):
                 operation.equals(ControlRepositoryDifferentialStudy.OP)?ControlNativeCognition.runComputation(request,execution,quantum->ControlRepositoryDifferentialStudy.quantum(cognition,quantum,this::cognitiveQuantum)):
                 operation.equals(ControlProjectCompilerContinuation.OP)?ControlNativeCognition.runComputation(request,execution,quantum->ControlProjectCompilerContinuation.quantum(app,tasks,cognition,quantum,this::cognitiveQuantum)):
@@ -195,6 +195,7 @@ public final class ControlCognitionRuntime {
                 operation.equals(ControlObservedProjectStudy.OP)?ControlNativeCognition.runComputation(request,execution,quantum->ControlObservedProjectStudy.quantum(tasks,nativeCognition,cognition,quantum,this::cognitiveQuantum)):
                 operation.equals(ControlObservedProjectBuild.OPERATION)?ControlNativeCognition.runComputation(request,execution,quantum->ControlObservedProjectBuild.quantum(app,tasks,cognition,quantum,this::cognitiveQuantum)):
                 operation.equals(ControlPrivateLabSkill.OPERATION)?ControlNativeCognition.runComputation(request,execution,quantum->ControlPrivateLabSkill.quantum(tasks,cognition,quantum,this::cognitiveQuantum)):
+                operation.equals(ControlImportedPortableSkill.OPERATION)?ControlNativeCognition.runComputation(request,execution,quantum->ControlImportedPortableSkill.quantum(cognition,quantum,this::cognitiveQuantum)):
                 operation.equals(ControlMeasurementLabWork.OPERATION)?ControlNativeCognition.runComputation(request,execution,quantum->ControlMeasurementLabWork.quantum(cognition,quantum,this::cognitiveQuantum)):
                 operation.equals(ControlProjectIntervention.OP)?ControlNativeCognition.runComputation(request,execution,quantum->ControlProjectIntervention.quantum(tasks,nativeCognition,cognition,quantum,this::cognitiveQuantum)):
                 operation.equals(ControlContractWork.OP)?ControlContractWork.advance(app,tasks,cognition,request,execution,this::cognitiveQuantum):
@@ -1895,7 +1896,12 @@ public final class ControlCognitionRuntime {
     String submitObservedProjectStudy(JSONObject scope,JSONObject selected)throws Exception{JSONObject o=scope.getJSONObject("projectOrigin"),p=prepareObservedProjectStudy(o.getString("taskId"),o.getString("ownerResultDigest"),scope.getJSONObject("originalDocument"));ControlObservedProjectStudy.checkSelection(p,selected);JSONObject r=ControlObservedProjectStudy.admit(tasks,nativeCognition,cognition,scope,selected);return submit(new JSONObject().put("objective","Compare the exact original project with an independent dataset").put("request",r),false,false,false,false,false,false,false,false,ReviewedToolAuthority.OBSERVED_PROJECT_STUDY);}
     JSONArray observedBuildChoices(String id,String pin)throws Exception{return ControlObservedProjectBuild.choices(app,tasks,cognition,id,pin);}
     String observeExistingBuild(JSONObject s)throws Exception{JSONObject r=ControlObservedProjectBuild.admit(app,tasks,cognition,s);return submit(new JSONObject().put("objective","Inspect a previously authorized build for this exact product draft").put("request",r),false,false,false,false,false,false,false,false,ReviewedToolAuthority.PRIOR_PROJECT_BUILD);}
-    private enum ReviewedToolAuthority{NONE,ONE_PUBLIC_CONTRACT_GET,ORIGINAL_SERVICE_REPORT,MODEL_EXPERIMENT,ACTIVE_PROJECT_STUDY,ARCHIVED_RESEARCH_PAIR,APPROVED_SKILL,LOCAL_EVIDENCE,MEASUREMENT_LAB,MEASURED_SKILL,PRIOR_PROJECT_BUILD,OBSERVED_PROJECT_STUDY,DIFFERENTIAL_REPOSITORY_STUDY,SOURCE_SYSTEM_INVENTION,REPOSITORY_ALGORITHM_EXTENSION,NATURAL_SOURCE_PROJECT,WHOLE_PROJECT_GOAL,PROJECT_COMPILER_CONTINUATION,INDEXED_SYSTEM_INVENTION,SELF_EVOLUTION_BUNDLE,SELF_EVOLUTION_RUNTIME,SELF_SOURCE_OBJECTIVE,SELF_UPGRADE_ASSESSMENT,INDEPENDENT_INTELLIGENCE_SUITE,PROJECT_COMPETENCE_ACQUISITION,PROJECT_COMPETENCE_RETENTION,ORIGINAL_SOURCE_SYNTHESIS,ORIGINAL_GOAL_LEARNING_STUDY,CROSS_PROJECT_LEARNING_STUDY}
+    private enum ReviewedToolAuthority{NONE,ONE_PUBLIC_CONTRACT_GET,ORIGINAL_SERVICE_REPORT,MODEL_EXPERIMENT,ACTIVE_PROJECT_STUDY,ARCHIVED_RESEARCH_PAIR,APPROVED_SKILL,LOCAL_EVIDENCE,MEASUREMENT_LAB,MEASURED_SKILL,IMPORTED_PRIVATE_SKILL_TRIAL,PRIOR_PROJECT_BUILD,OBSERVED_PROJECT_STUDY,DIFFERENTIAL_REPOSITORY_STUDY,SOURCE_SYSTEM_INVENTION,REPOSITORY_ALGORITHM_EXTENSION,NATURAL_SOURCE_PROJECT,WHOLE_PROJECT_GOAL,PROJECT_COMPILER_CONTINUATION,INDEXED_SYSTEM_INVENTION,SELF_EVOLUTION_BUNDLE,SELF_EVOLUTION_RUNTIME,SELF_SOURCE_OBJECTIVE,SELF_UPGRADE_ASSESSMENT,INDEPENDENT_INTELLIGENCE_SUITE,PROJECT_COMPETENCE_ACQUISITION,PROJECT_COMPETENCE_RETENTION,ORIGINAL_SOURCE_SYNTHESIS,ORIGINAL_GOAL_LEARNING_STUDY,CROSS_PROJECT_LEARNING_STUDY}
+    ControlImportedPortableSkill.Review inspectImportedPortableSkill(String project,byte[] raw)throws Exception{return ControlImportedPortableSkill.inspect(project,raw,this::cognitiveQuantum);}
+    JSONObject retainImportedPortableSkill(ControlImportedPortableSkill.Review review)throws Exception{JSONObject retained=ControlImportedPortableSkill.retain(cognition,review);changed();return retained;}
+    JSONArray importedPortableSkillCandidates(String project)throws Exception{return ControlImportedPortableSkill.choices(cognition,project);}
+    JSONObject discardImportedPortableSkill(JSONObject selected)throws Exception{return forgetSource(ControlImportedPortableSkill.verifyDeletionSelection(cognition,selected));}
+    String runImportedPortableSkillTrial(JSONObject selected,JSONObject inputs)throws Exception{JSONObject review=ControlImportedPortableSkill.trialReview(cognition,selected,inputs),request=ControlImportedPortableSkill.admitTrial(cognition,review);return submit(new JSONObject().put("objective","Isolated trial of imported portable native candidate: "+selected.getString("title")).put("request",request),false,false,false,false,false,false,false,false,ReviewedToolAuthority.IMPORTED_PRIVATE_SKILL_TRIAL);}
     JSONArray privateMeasuredSkills(String project)throws Exception{return ControlPrivateLabSkill.choices(tasks,cognition,project);}
     String runPrivateMeasuredSkill(String project,JSONObject selected,JSONObject inputs)throws Exception{JSONObject s=ControlPrivateLabSkill.prepare(tasks,cognition,project,selected,inputs),request=ControlPrivateLabSkill.admit(tasks,cognition,s);return submit(new JSONObject().put("objective","Use my locally learned skill: "+selected.getString("title")).put("request",request),false,false,false,false,false,false,false,false,ReviewedToolAuthority.MEASURED_SKILL);}
     JSONObject prepareMeasurementLab(String project,JSONObject construction,JSONObject blind,String objective,boolean independent)throws Exception{return ControlMeasurementLabWork.prepare(cognition,project,construction,blind,objective,independent);}
@@ -1904,6 +1910,14 @@ public final class ControlCognitionRuntime {
     JSONObject preparePrivateStudy(String project,JSONObject publicSource,JSONArray docs,String question)throws Exception{return ControlPrivateResearchStudy.prepare(tasks,cognition,project,publicSource,docs,question);}
     String submitPrivateStudy(JSONObject reviewed)throws Exception{JSONObject request=ControlPrivateResearchStudy.admit(tasks,cognition,reviewed);return submit(new JSONObject().put("objective",reviewed.getString("question")).put("request",request),false,false,false,false,false,false,false,false,ReviewedToolAuthority.LOCAL_EVIDENCE);}
     JSONObject preparePublicResearch(JSONObject scope)throws Exception{return ControlPublicResearchWork.prepare(app,scope,this::execute);}
+    JSONArray crossOriginResearchChoices(String task,String pin)throws Exception{return ControlResearchFollowup.choices(tasks,task,pin);}
+    JSONObject prepareCrossOriginResearch(JSONObject selected,int pages,int depth)throws Exception{JSONObject reviewed=ControlResearchFollowup.review(tasks,selected,pages,depth);return new JSONObject().put("followup",reviewed).put("nativeReview",ControlPublicResearchWork.prepare(app,reviewed.getJSONObject("scope"),this::execute));}
+    String submitCrossOriginResearch(JSONObject prepared)throws Exception{
+        JSONObject reviewed=ControlResearchFollowup.revalidate(tasks,prepared.getJSONObject("followup")),selected=reviewed.getJSONObject("selected"),nativeReview=prepared.getJSONObject("nativeReview");
+        if(!ControlCognitiveTasks.requestSha256(reviewed.getJSONObject("scope")).equals(ControlCognitiveTasks.requestSha256(nativeReview.getJSONObject("scope"))))throw new SecurityException("The selected outside-origin native scope changed");
+        JSONObject request=ControlPublicResearchWork.admit(app,nativeReview,selected.getString("project"),this::execute).put(ControlResearchFollowup.FIELD,reviewed).put("hostEvidenceTaskDependencies",new JSONArray().put(selected.getString("parentTaskId")));
+        ControlResearchFollowup.validateRequest(tasks,request);return submit(new JSONObject().put("objective",selected.getString("originalObjective")).put("request",request),false,false,false,false,false,false,true);
+    }
     String submitPublicResearch(JSONObject reviewed,String project)throws Exception{
         JSONObject request=ControlPublicResearchWork.admit(app,reviewed,project,this::execute);
         return submit(new JSONObject().put("objective",request.getJSONObject("reviewedScope").getString("originalObjective")).put("request",request),false,false,false,false,false,false,true);
@@ -1923,6 +1937,7 @@ public final class ControlCognitionRuntime {
         else if(operation.startsWith(ControlSequenceWork.PREFIX)&&!operation.endsWith(".capacity")&&!operation.endsWith(".inspect"))throw new SecurityException("sequence_candidates_require_owner_selected_local_work");
         if(ControlHybridWork.OPERATION.equals(operation)!=hybridAuthority)throw new SecurityException("hybrid_work_requires_exact_owner_admission");
         if(ControlPublicResearchWork.OPERATION.equals(operation)!=publicResearchAuthority||(!publicResearchAuthority&&request.has("hostPublicResearchAuthority"))||(publicResearchAuthority&&!ControlPublicResearchWork.AUTHORITY.equals(request.opt("hostPublicResearchAuthority"))))throw new SecurityException("public_research_requires_exact_owner_admission");
+        if(request.has(ControlResearchFollowup.FIELD)){if(!publicResearchAuthority)throw new SecurityException("outside_origin_followup_requires_explicit_public_research_review");ControlResearchFollowup.validateRequest(tasks,request);}
         boolean experiment=reviewedToolAuthority==ReviewedToolAuthority.MODEL_EXPERIMENT;if(ControlProjectIntervention.OP.equals(operation)!=experiment||(!experiment&&request.has("hostProjectInterventionAuthority"))||(experiment&&!ControlProjectIntervention.AUTH.equals(request.opt("hostProjectInterventionAuthority"))))throw new SecurityException("separate_project_experiment_review_required");
         if(experiment){JSONObject a=ControlProjectIntervention.admit(tasks,nativeCognition,cognition,request.getJSONObject("reviewedInterventionOrigin"),request.getJSONObject("selectedExperiment"));for(String k:new String[]{"project","conversation_id","sourceDependencies","hostEvidenceTaskDependencies"})if(!a.get(k).toString().equals(request.get(k).toString()))throw new SecurityException("experiment basis changed");}
         boolean contractGet=reviewedToolAuthority==ReviewedToolAuthority.ONE_PUBLIC_CONTRACT_GET;if(ControlContractWork.OP.equals(operation)!=contractGet||(!contractGet&&request.has("hostContractGetAuthority"))||(contractGet&&!ControlContractWork.AUTH.equals(request.opt("hostContractGetAuthority"))))throw new SecurityException("separate_exact_public_get_approval_required");
@@ -2004,6 +2019,9 @@ public final class ControlCognitionRuntime {
         if(previousBuild){JSONObject a=ControlObservedProjectBuild.admit(app,tasks,cognition,request.getJSONObject("reviewedPreviousBuildScope"));if(!a.getString("project").equals(request.opt("project"))||!a.getJSONArray("sourceDependencies").toString().equals(request.getJSONArray("sourceDependencies").toString()))throw new SecurityException("previous_build_source_changed");}
         boolean labSkill=reviewedToolAuthority==ReviewedToolAuthority.MEASURED_SKILL;if(ControlPrivateLabSkill.OPERATION.equals(operation)!=labSkill||(!labSkill&&request.has("hostPrivateLabSkillAuthority"))||(labSkill&&!ControlPrivateLabSkill.AUTHORITY.equals(request.opt("hostPrivateLabSkillAuthority"))))throw new SecurityException("exact private predicted-input review required");
         if(labSkill){JSONObject expected=ControlPrivateLabSkill.admit(tasks,cognition,request.getJSONObject("reviewedPrivateLabSkill"));if(!expected.getString("project").equals(request.opt("project"))||!expected.getJSONArray("sourceDependencies").toString().equals(request.optJSONArray("sourceDependencies").toString()))throw new SecurityException("private skill originals changed");}
+        boolean importedTrial=reviewedToolAuthority==ReviewedToolAuthority.IMPORTED_PRIVATE_SKILL_TRIAL;
+        if(ControlImportedPortableSkill.OPERATION.equals(operation)!=importedTrial||(!importedTrial&&request.has("hostImportedSkillTrialAuthority"))||(importedTrial&&!ControlImportedPortableSkill.AUTHORITY.equals(request.opt("hostImportedSkillTrialAuthority"))))throw new SecurityException("exact_imported_candidate_trial_requires_separate_owner_review");
+        if(importedTrial)ControlImportedPortableSkill.validateTrialRequest(cognition,request);
         boolean labAuthority=reviewedToolAuthority==ReviewedToolAuthority.MEASUREMENT_LAB;
         if(ControlMeasurementLabWork.OPERATION.equals(operation)!=labAuthority||(!labAuthority&&request.has("hostMeasurementLabAuthority"))||(labAuthority&&!ControlMeasurementLabWork.AUTHORITY.equals(request.opt("hostMeasurementLabAuthority"))))throw new SecurityException("exact laboratory admission required");
         if(labAuthority){JSONObject expected=ControlMeasurementLabWork.admit(cognition,request.getJSONObject("reviewedLab"));if(!expected.getString("project").equals(request.opt("project"))||!expected.getJSONArray("sourceDependencies").toString().equals(request.optJSONArray("sourceDependencies").toString()))throw new SecurityException("laboratory original scope changed");}
@@ -2269,8 +2287,9 @@ public final class ControlCognitionRuntime {
     public JSONObject execute(JSONObject untrusted)throws Exception{
         JSONObject request=new JSONObject(untrusted.toString());normalizeConversation(request);String operation=operation(request);
         if(ControlHybridWork.OPERATION.equals(operation))throw new SecurityException("hybrid_work_requires_durable_owner_admission");
-        if(ControlPublicResearchWork.OPERATION.equals(operation)||request.has("hostPublicResearchAuthority"))throw new SecurityException("public_research_requires_durable_owner_admission");
+        if(ControlPublicResearchWork.OPERATION.equals(operation)||request.has("hostPublicResearchAuthority")||request.has(ControlResearchFollowup.FIELD))throw new SecurityException("public_research_requires_durable_owner_admission");
         if(ControlPrivateLabSkill.OPERATION.equals(operation)||request.has("hostPrivateLabSkillAuthority"))throw new SecurityException("private skill reuse requires durable owner review");
+        if(ControlImportedPortableSkill.OPERATION.equals(operation)||request.has("hostImportedSkillTrialAuthority"))throw new SecurityException("Imported candidate trial requires separate durable owner review");
         if(ControlProjectIntervention.OP.equals(operation)||request.has("hostProjectInterventionAuthority"))throw new SecurityException("choose a separate local experiment");
         if(ControlContractWork.OP.equals(operation)||request.has("hostContractGetAuthority"))throw new SecurityException("select and approve the concrete public GET");
         if(ControlContractEvidenceWork.OP.equals(operation)||ControlContractEvidenceWork.NATIVE.equals(operation)||request.has("hostContractEvidenceAuthority"))throw new SecurityException("select exact settled service evidence for a local report");
@@ -3489,6 +3508,9 @@ public final class ControlCognitionRuntime {
             .put("capsulePins",selected).put("sourceDependencies",new JSONArray(roots)).put("externalEffectsAuthorized",false);
         return new JSONObject().put("body",body).put("digest",ControlCognitiveTasks.requestSha256(body));
     }
+    private boolean cameraPhotoCurrent(JSONObject original,ElysiumCameraSource.Pin expected){
+        return expected==ElysiumScreenUnderstanding.cameraPhotoPin(original.optString("conversation_id"))&&ElysiumCameraSource.permission(app)&&ElysiumScreenUnderstanding.sourcePacketLeaseCurrent(original.optString("conversation_id"),original.optString("sourcePacketLease"));
+    }
     JSONObject answerElysiumVisualJob(JSONObject original,JSONObject context,java.util.Set<String> priorTurns,java.util.function.BooleanSupplier cancelled)throws Exception{
         return answerElysiumVisualJob(original,context,priorTurns,cancelled,null);
     }
@@ -3501,8 +3523,14 @@ public final class ControlCognitionRuntime {
         if(original.has("projectCompetenceCatalog")||original.has("screenPureCompetencePin"))throw new SecurityException("elysium_pure_competence_host_admission_required");
         if(original.has("sourcePacketLease")&&!ElysiumScreenUnderstanding.sourcePacketLeaseCurrent(original.getString("conversation_id"),original.getString("sourcePacketLease")))throw new SecurityException("elysium_ephemeral_source_lease_changed");
         JSONArray sources=original.getJSONArray("reviewedSources");java.util.HashSet<String> roots=new java.util.HashSet<>(),matchedProjections=new java.util.HashSet<>();boolean image=false;
+        final ElysiumCanonicalHistory.Pin canonicalOwner=ElysiumScreenUnderstanding.canonicalOwnerHistoryPin(original.getString("conversation_id"));
+        final boolean ownerHistory=canonicalOwner!=null&&!canonicalOwner.sourceDigests().isEmpty();
+        if(ownerHistory&&!canonicalOwnerHistoryCurrent(original,languageScope,canonicalOwner))throw new SecurityException("elysium_canonical_owner_history_revoked");
         if(sources.length()==0)throw new SecurityException("elysium_visual_original_source_missing");
-        boolean noScreen=original.optBoolean("actualForegroundConversationWithoutVisualCapture",false),anchored=original.optBoolean("actualAnchoredForegroundConversation",false)||noScreen;
+        final boolean cameraOnly=original.optBoolean("actualForegroundCameraPhotoOnly",false);
+        final ElysiumCameraSource.Pin camera=ElysiumScreenUnderstanding.cameraPhotoPin(original.getString("conversation_id"));
+        if(cameraOnly!=(camera!=null)||cameraOnly&&(!ElysiumCameraSource.permission(app)||!camera.attachment().equals(original.optString("actualActiveCameraPhotoSourceRoot"))||!original.optBoolean("actualAnchoredForegroundConversation")||original.optBoolean("actualForegroundConversationWithoutVisualCapture")))throw new SecurityException("elysium_camera_photo_scope_changed");
+        boolean noScreen=original.optBoolean("actualForegroundConversationWithoutVisualCapture",false)||cameraOnly,anchored=original.optBoolean("actualAnchoredForegroundConversation",false)||noScreen;
         JSONObject foreground=anchored?sources.getJSONObject(0):null;String anchorRoot=anchored?foreground.getString("sourceRoot"):"";long foregroundOpened=-1;
         java.util.Map<String,JSONObject> attachments=new java.util.HashMap<>();
         String activeAttachment=anchored&&!noScreen?original.optString("actualActiveVisualAttachmentSourceRoot"):null;
@@ -3534,7 +3562,9 @@ public final class ControlCognitionRuntime {
             boolean characterRepresentation=i>0&&root.startsWith("reviewed-elysium-character-representation:")&&ElysiumScreenUnderstanding.characterRepresentationCurrent(original.getString("conversation_id"),source);
             boolean initiativeDisplay=i>0&&root.startsWith("reviewed-elysium-presence:")&&ElysiumScreenUnderstanding.initiativeDisplayCurrent(original.getString("conversation_id"),source,priorTurns);
             boolean initiativePreference=i>0&&root.startsWith("reviewed-elysium-initiative-preference:")&&ElysiumScreenUnderstanding.initiativePreferenceCurrent(original.getString("conversation_id"),source);
-            if((!anchor&&!raster&&!attachment&&!pair&&!tracker&&!nativeProjection&&!pairProjection&&!voice&&!untranscribedAcoustic&&!character&&!characterRepresentation&&!initiativeDisplay&&!initiativePreference)||!revision.matches("[0-9a-f]{64}")||!roots.add(root)||!NexusLibraryProtocol.hash(source.getString("text").getBytes(java.nio.charset.StandardCharsets.UTF_8)).equals(source.opt("sourceSha256")))throw new SecurityException("elysium_visual_original_source_changed");
+            boolean historicalOwner=i>0&&ownerHistory&&canonicalOwner.matches(source);
+            boolean cameraSource=i>0&&cameraOnly&&camera.matches(source);
+            if((!anchor&&!raster&&!attachment&&!pair&&!tracker&&!nativeProjection&&!pairProjection&&!voice&&!untranscribedAcoustic&&!character&&!characterRepresentation&&!initiativeDisplay&&!initiativePreference&&!historicalOwner&&!cameraSource)||!revision.matches("[0-9a-f]{64}")||!roots.add(root)||!NexusLibraryProtocol.hash(source.getString("text").getBytes(java.nio.charset.StandardCharsets.UTF_8)).equals(source.opt("sourceSha256")))throw new SecurityException("elysium_visual_original_source_changed");
             if(pair){JSONArray pairFacts=source.getJSONArray("facts");for(int k=0;k<pairFacts.length();k++){JSONObject fact=pairFacts.getJSONObject(k),atom=fact.getJSONObject("atom");if(!"preview_original_same_lease_clock_receipt".equals(atom.optString("predicate")))continue;JSONArray args=atom.getJSONArray("arguments");JSONObject timing=args.getJSONObject(1);if(args.length()!=2||!root.equals(args.optString(0))||!originalRoot.equals(timing.optString("reviewedFrozenOriginalRasterRoot"))||timing.optLong("actualEarlierPreviewElapsedMs",-1)<0||timing.optLong("actualLaterPreviewElapsedMs",-1)<=timing.optLong("actualEarlierPreviewElapsedMs",-1)||timing.optLong("actualCaptureGeneration",-1)<0||timing.optInt("actualNativeWidth",0)<1||timing.optInt("actualNativeHeight",0)<1||!Boolean.TRUE.equals(timing.opt("bothPreviewRastersMapEntireSameNativeSourceViewport"))||!"observed".equals(fact.optString("epistemic")))throw new SecurityException("elysium_preview_pair_source_clock_changed");}}
             if(raster){if(image)throw new SecurityException("elysium_visual_mixed_capture_scope");image=true;}
             if(nativeProjection)matchedProjections.add(root);if(pairProjection)matchedPairProjections.add(root);
@@ -3543,6 +3573,8 @@ public final class ControlCognitionRuntime {
             JSONObject body=new JSONObject(source.getString("text"));if(!roots.contains(body.getString("exactOwnerReviewedCharacterDocumentSource")))throw new SecurityException("elysium_character_representation_document_scope_changed");
         }}
         for(int i=1;i<sources.length();i++){JSONObject source=sources.getJSONObject(i);if(!source.getString("sourceRoot").startsWith("reviewed-elysium-presence:")||attachments.containsKey(source.getString("sourceRoot")))continue;JSONObject body=new JSONObject(source.getString("text"));JSONArray deps=body.getJSONArray("actualSourceRoots");if(deps.length()==0)throw new SecurityException("empty native initiative display scope");String exactCurrentText=ControlNativeCognition.transientSourceIdentity(original);boolean typedInterruption="asterion.control.elysium-native-owner-interruption/1".equals(body.optString("schema"))&&exactCurrentText.equals(body.optString("actualTargetOrdinaryTextSource"))&&NexusLibraryProtocol.hash(original.getString("text").getBytes(java.nio.charset.StandardCharsets.UTF_8)).equals(body.optString("actualTargetOrdinaryTextSha256"));for(int j=0;j<deps.length();j++)if(!roots.contains(deps.getString(j))&&!priorTurns.contains(deps.getString(j))&&!(typedInterruption&&exactCurrentText.equals(deps.getString(j))))throw new SecurityException("native initiative display dependency retired");}
+        if(cameraOnly&&(!camera.anchor().equals(anchorRoot)||!roots.containsAll(camera.sourceDigests().keySet())||!cameraPhotoCurrent(original,camera)))throw new SecurityException("elysium_camera_photo_source_set_changed");
+        if(ownerHistory&&(!anchored||!roots.containsAll(canonicalOwner.sourceDigests().keySet())))throw new SecurityException("elysium_canonical_owner_history_source_set_changed");
         if(anchored){
             java.util.HashSet<String> voiceTurns=new java.util.HashSet<>(),pcmIdentities=new java.util.HashSet<>();
             for(int i=1;i<sources.length();i++){JSONObject source=sources.getJSONObject(i);String root=source.optString("sourceRoot");boolean voiceRoot=root.startsWith("reviewed-elysium-voice:");if(!voiceRoot&&!root.startsWith("reviewed-elysium-acoustic:"))continue;
@@ -3558,8 +3590,8 @@ public final class ControlCognitionRuntime {
         JSONObject priorPin=context==null?null:context.optJSONObject("screenLanguagePin"),selected=null;
         if(languageScope!=null&&languageScope.reuseAllowed().getAsBoolean()&&(context==null||priorPin!=null)){
             // Share the actual current Control language competence with Elysium;
-            // this screen lease does not import canonical conversation facts,
-            // discourse, memories, action context or private source bodies.
+            // Canonical owner history uses the distinct exact reviewed-source
+            // route above. Never copy canonical discourse or action context.
             JSONObject canonical=nativeCognition.reviewedContext(languageScope.project(),languageScope.conversation());
             if(canonical!=null)selected=canonical.optJSONObject("model");
         }
@@ -3591,7 +3623,7 @@ public final class ControlCognitionRuntime {
         // than repeatedly failing the same foreground checkpoint.
         long reservation=Math.addExact(Math.addExact(32L<<20,Math.multiplyExact(sourceExtent,20L)),Math.multiplyExact(competenceExtent,16L));
         if(languageScope!=null&&languageScope.reuseAllowed().getAsBoolean())reservation=sharedDialogueReservation(reservation,languageScope.project(),languageScope.conversation());original.put("memory_bytes",reservation);
-        java.util.function.BooleanSupplier stop=()->cancelled.getAsBoolean()||(pin!=null||competence.catalog()!=null||learnedPins.length()>0)&&!languageScope.reuseAllowed().getAsBoolean();
+        java.util.function.BooleanSupplier stop=()->cancelled.getAsBoolean()||cameraOnly&&!cameraPhotoCurrent(original,camera)||(pin!=null||competence.catalog()!=null||learnedPins.length()>0)&&!languageScope.reuseAllowed().getAsBoolean();
         if(resume!=null&&(!resume.matches(original)||!(model==null?"":ControlCognitiveTasks.requestSha256(model)).equals(resume.reviewedModelDigest())))throw new SecurityException("elysium_resume_original_source_or_model_revoked");
         JSONObject result;
         final java.util.concurrent.atomic.AtomicReference<JSONObject> selectedLearned=new java.util.concurrent.atomic.AtomicReference<>();
@@ -3609,6 +3641,8 @@ public final class ControlCognitionRuntime {
                 return "renew".equals(decision.optString("state"))?decision.getJSONObject("renewal"):null;
             };
             ControlNativeCognition.Kernel exactKernel=quantum->{
+                if(cameraOnly&&!cameraPhotoCurrent(original,camera))throw new InterruptedException("elysium_camera_photo_revoked");
+                if(ownerHistory&&!canonicalOwnerHistoryCurrent(original,languageScope,canonicalOwner))throw new InterruptedException("elysium_canonical_owner_history_revoked");
                 if(competence.catalog()!=null){
                     if(!pureElysiumScopeCurrent(original,languageScope,stop))throw new InterruptedException("elysium_pure_competence_scope_revoked");
                     ControlProjectCompetence.validateCatalog(tasks,cognition,languageScope.project(),competence.catalog(),this::cognitiveQuantum);
@@ -3619,11 +3653,16 @@ public final class ControlCognitionRuntime {
                     if(!pureElysiumScopeCurrent(original,languageScope,stop))throw new InterruptedException("elysium_pure_competence_scope_revoked");
                     ControlProjectCompetence.validateCatalog(tasks,cognition,languageScope.project(),competence.catalog(),this::cognitiveQuantum);
                 }
+                if(cameraOnly&&!cameraPhotoCurrent(original,camera))throw new InterruptedException("elysium_camera_photo_revoked");
+                if(ownerHistory&&!canonicalOwnerHistoryCurrent(original,languageScope,canonicalOwner))throw new InterruptedException("elysium_canonical_owner_history_revoked");
                 return computed;
             };
             result=ControlNativeCognition.runTransient(original,context,exactKernel,stop,model,foregroundAdmission,resume,progress,competence.catalog());
         }finally{conversationalCancellation.remove();}
         if(stop.getAsBoolean())throw new InterruptedException("elysium_visual_dialogue_retired");
+        if(cameraOnly&&!cameraPhotoCurrent(original,camera))throw new InterruptedException("elysium_camera_photo_revoked");
+                if(ownerHistory&&!canonicalOwnerHistoryCurrent(original,languageScope,canonicalOwner))throw new InterruptedException("elysium_canonical_owner_history_revoked");
+        if(ownerHistory)result.put("actualElysiumCanonicalOwnerHistory",new JSONObject().put("actualOriginalSourceCount",canonicalOwner.sourceDigests().size()).put("actualSelectedConversationOnly",true).put("actualPartialSourceCoverage",canonicalOwner.partial()).put("canonicalActionOrSensorContextImported",false).put("externalEffectsAuthorized",false));
         if("suspended".equals(result.optString("state"))){
             // A live checkpoint is not a committed discourse update. Do
             // not reimport retired sources or attach a new model to the old
@@ -3659,6 +3698,10 @@ public final class ControlCognitionRuntime {
         retainSharedDialogueContext(next,learnedPins);
         if(!validElysiumVisualContext(next,roots,currentTurns,pin,model,currentCompetenceRoots))throw new SecurityException("elysium_visual_return_source_changed");
         return result;
+    }
+    private boolean canonicalOwnerHistoryCurrent(JSONObject original,ScreenLanguageScope scope,ElysiumCanonicalHistory.Pin pin)throws Exception{
+        return scope!=null&&scope.reuseAllowed().getAsBoolean()&&scope.project().equals(pin.project())&&scope.conversation().equals(pin.conversation())&&
+            ElysiumScreenUnderstanding.canonicalOwnerHistoryPin(original.getString("conversation_id"))==pin&&pin.current(app);
     }
     private static boolean validElysiumVisualContext(JSONObject context,java.util.Set<String> roots,java.util.Set<String> turns,JSONObject pin,JSONObject model,java.util.Set<String> competenceRoots){
         if(context==null)return true;

@@ -269,6 +269,7 @@ class RecoveryCheckpoint {
         void stopLoading(){}
         void onResume(){}
     }
+    static class BrowserScriptDialogGate {}
 """ + method("private static final class BrowserTab {", "\n}") + """
     List<BrowserTab> tabs=new ArrayList<>();
     boolean interruptedRestore,normalWebsiteDataClearing;
@@ -277,6 +278,9 @@ class RecoveryCheckpoint {
     static class SiteRequest {BrowserTab tab;}
     SiteRequest pendingSiteRequest;
     void finishSiteRequest(boolean grant){throw new AssertionError();}
+    void cancelFileUploadFor(Object owner){}
+    void cancelScriptDialogFor(Object owner){}
+    void cancelOfflineCaptureFor(Object owner){}
     void finishSiteRequest(SiteRequest q,boolean grant){throw new AssertionError();}
     void applyViewportMode(BrowserTab tab){}
     void attachAddressToPage(){}

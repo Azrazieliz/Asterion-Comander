@@ -54,6 +54,20 @@ final class ScheduleResourceHost {
         }
         check(all.size()==96&&AssistantScheduleAdmission.nextConditionalDue(rows,2000,new HashSet<>())==null,
             "The original owner schedule collection was not fairly served within per-wake work limits");
+        JSONArray mixed=new JSONArray()
+            .put(new JSONObject().put("id","local").put("kind","conditional").put("enabled",true).put("next_ms",1))
+            .put(new JSONObject().put("id","timed").put("kind","inference").put("enabled",true).put("next_ms",3))
+            .put(new JSONObject().put("id","native-condition").put("kind","conditional_inference").put("enabled",true).put("next_ms",2))
+            .put(new JSONObject().put("id","reserved").put("kind","conditional_inference").put("enabled",true).put("next_ms",1).put("last_state","reserved"));
+        check("local".equals(AssistantScheduleAdmission.nextConditionalDue(mixed,10,new HashSet<>()).getString("id")),"Reminder alarm claimed native work");
+        check("native-condition".equals(AssistantScheduleAdmission.nextInferenceDue(mixed,10,new HashSet<>()).getString("id")),"Native service lost the oldest conditional inference");
+        check("timed".equals(AssistantScheduleAdmission.nextInferenceDue(mixed,10,java.util.Set.of("native-condition")).getString("id")),"A checked condition starved the older timed inference");
+        JSONObject proof=new JSONObject().put("state","completed").put("execution_engine",AssistantScheduleAdmission.DURABLE_NATIVE).put("native_answer_sha256","a".repeat(64)).put("native_checkpoint_sha256","b".repeat(64));
+        check(AssistantScheduleAdmission.verifiedNativeOccurrence(proof),"Exact completed native prerequisite missing");
+        check(!AssistantScheduleAdmission.verifiedNativeOccurrence(new JSONObject(proof.toString()).put("state","unresolved")),"Unresolved Work admitted as prerequisite");
+        check(!AssistantScheduleAdmission.verifiedNativeOccurrence(new JSONObject(proof.toString()).put("manual_retry",true)),"Manual retry admitted as native prerequisite");
+        check(!AssistantScheduleAdmission.verifiedNativeOccurrence(new JSONObject(proof.toString()).put("execution_engine","legacy")),"Legacy inference admitted as native prerequisite");
+        check(!AssistantScheduleAdmission.verifiedNativeOccurrence(new JSONObject(proof.toString()).put("native_checkpoint_sha256","")),"Missing computation pin admitted as prerequisite");
         System.out.println("schedule_resource_admission_passed");
     }
 }

@@ -27,6 +27,8 @@ final class ControlBinaryInspectionPanel {
     private int pending=-1;
     private boolean compare,busy;
     private Uri baseline;
+    private byte[] pendingSourceZip;
+    private AlertDialog choiceDialog;
     private String originalObjective="";
     private volatile boolean cancelled;
     private volatile String requestId;
@@ -52,6 +54,7 @@ final class ControlBinaryInspectionPanel {
     boolean receive(int code,int status,Intent data){
         if(pending<0||code!=pending)return false;
         pending=-1;
+        if(pendingSourceZip!=null){receiveSourceExport(status,data);return true;}
         Uri uri=data==null?null:data.getData();
         if(status!=Activity.RESULT_OK||uri==null){retire();return true;}
         if(compare&&baseline==null){baseline=uri;notice.accept("Select the second file to compare.");pick();return true;}
@@ -86,7 +89,7 @@ final class ControlBinaryInspectionPanel {
                     ||!Boolean.FALSE.equals(report.opt("executed"))||!Boolean.FALSE.equals(report.opt("externalEffectsAuthorized")))
                     throw new IllegalStateException("Exact original analysis was not established.");
                 boolean comparison=b!=null;String preview=preview(report,comparison);
-                owner.runOnUiThread(()->{busy=false;if(active.getAsBoolean()&&!cancelled){notice.accept("");result.show(comparison?"Software comparison":"Software inspection",report,preview);}});
+                owner.runOnUiThread(()->{busy=false;if(active.getAsBoolean()&&!cancelled){notice.accept("");if(comparison)result.show("Software comparison",report,preview);else offerReconstruction(first,report,preview);}});
             }catch(Exception|LinkageError failure){
                 String message=failure instanceof InterruptedException?"Inspection stopped.":failure.getMessage();
                 owner.runOnUiThread(()->{busy=false;if(active.getAsBoolean()&&!cancelled)notice.accept(message==null?"Static inspection unavailable.":message);});
@@ -96,6 +99,89 @@ final class ControlBinaryInspectionPanel {
                 if(a!=null)Arrays.fill(a,(byte)0);if(b!=null)Arrays.fill(b,(byte)0);
             }
         });}catch(java.util.concurrent.RejectedExecutionException e){retire();}
+    }
+    private void offerReconstruction(Uri original,JSONObject report,String preview){
+        try{
+            java.util.List<ControlBinaryReconstruction.Selection> choices=ControlBinaryReconstruction.selections(report);
+            if(choices.isEmpty()){result.show("Software inspection",report,preview);return;}
+            choiceDialog=new AlertDialog.Builder(owner).setTitle("Software inspection")
+                .setMessage(preview+"\n\n"+choices.size()+" uniquely observed function or method choices available for static source reconstruction. No original program will run.")
+                .setNegativeButton("Close",null).setNeutralButton("Exact report",(d,w)->result.show("Software inspection",report,preview))
+                .setPositiveButton("Reconstruct source…",(d,w)->chooseFunction(original,choices)).create();choiceDialog.show();
+        }catch(Exception invalid){result.show("Software inspection",report,preview);}
+    }
+    private void chooseFunction(Uri original,java.util.List<ControlBinaryReconstruction.Selection> choices){
+        if(!active.getAsBoolean()||pending())return;
+        android.widget.LinearLayout layout=new android.widget.LinearLayout(owner);layout.setOrientation(android.widget.LinearLayout.VERTICAL);
+        android.widget.EditText query=new android.widget.EditText(owner);query.setSingleLine(true);query.setHint("Find observed function or method");layout.addView(query);
+        android.widget.ListView list=new android.widget.ListView(owner);layout.addView(list,new android.widget.LinearLayout.LayoutParams(-1,0,1));
+        // ListView recycles its rows; filtering uses exact observed identities,
+        // never a guessed symbol or index derived from user-typed text.
+        java.util.ArrayList<ControlBinaryReconstruction.Selection> visible=new java.util.ArrayList<>(choices);
+        android.widget.ArrayAdapter<String> adapter=new android.widget.ArrayAdapter<>(owner,android.R.layout.simple_list_item_1);
+        for(var s:visible)adapter.add(s.label());list.setAdapter(adapter);
+        query.addTextChangedListener(new android.text.TextWatcher(){public void beforeTextChanged(CharSequence s,int st,int c,int a){}public void onTextChanged(CharSequence s,int st,int before,int count){
+            String term=s.toString().toLowerCase(java.util.Locale.ROOT);visible.clear();adapter.setNotifyOnChange(false);adapter.clear();for(var candidate:choices)if(candidate.label().toLowerCase(java.util.Locale.ROOT).contains(term)){visible.add(candidate);adapter.add(candidate.label());}adapter.notifyDataSetChanged();
+        }public void afterTextChanged(android.text.Editable e){}});
+        AlertDialog picker=new AlertDialog.Builder(owner).setTitle("Select an observed original")
+            .setView(layout).setNegativeButton("Cancel",null).create();choiceDialog=picker;
+        list.setOnItemClickListener((parent,view,position,id)->{if(position<0||position>=visible.size())return;var selected=visible.get(position);picker.dismiss();
+            choiceDialog=new AlertDialog.Builder(owner).setTitle("Review static source reconstruction")
+                .setMessage(selected.label()+"\n\nOriginal SHA-256: "+selected.root()+"\n\nControl will reopen and verify these exact original bytes, then attempt a native-derived editable source candidate. No original or generated program is launched. The candidate is not the recovered original source or independently qualified behavior.")
+                .setNegativeButton("Cancel",null).setPositiveButton("Reconstruct",(d,w)->reconstruct(original,selected)).create();choiceDialog.show();});
+        picker.show();if(picker.getWindow()!=null)picker.getWindow().setLayout(-1,(int)(owner.getResources().getDisplayMetrics().heightPixels*.75));
+    }
+    private void reconstruct(Uri original,ControlBinaryReconstruction.Selection selected){
+        if(!active.getAsBoolean()||pending())return;busy=true;cancelled=false;notice.accept("Reconstructing from the reviewed original bytes…");
+        try{work.execute(()->{byte[] raw=null;String id="binary-reconstruct-"+UUID.randomUUID();
+            try{
+                long heap=ProjectSourceText.availableHeap();int limit=(int)Math.min(MAX_BYTES,Math.max(0,(heap-(64L<<20))/16));
+                if(limit<1)throw new IllegalStateException("Not enough memory for exact original source reconstruction.");raw=read(original,limit);
+                JSONObject query=ControlBinaryReconstruction.request(selected,raw,id);
+                NativeControlKernel.call(new JSONObject().put("operation","foundation.prepare").put("requestId",id));requestId=id;
+                if(cancelled||Thread.currentThread().isInterrupted())throw new InterruptedException();
+                JSONObject report=NativeControlKernel.call(query);java.util.List<GeneratedWorkFiles.Entry> files=ControlBinaryReconstruction.validatedFiles(selected,report);
+                owner.runOnUiThread(()->{busy=false;if(active.getAsBoolean()&&!cancelled){notice.accept("");showReconstruction(selected,report,files);}});
+            }catch(Exception|LinkageError failure){owner.runOnUiThread(()->{busy=false;if(active.getAsBoolean()&&!cancelled)notice.accept(failure.getMessage()==null?"Original reconstruction unavailable.":failure.getMessage());});}
+            finally{requestId=null;try{NativeControlKernel.call(new JSONObject().put("operation","foundation.release").put("requestId",id));}catch(Exception ignored){}if(raw!=null)Arrays.fill(raw,(byte)0);}
+        });}catch(java.util.concurrent.RejectedExecutionException e){retire();}
+    }
+    private void showReconstruction(ControlBinaryReconstruction.Selection selected,JSONObject report,java.util.List<GeneratedWorkFiles.Entry> files){
+        StringBuilder preview=new StringBuilder(selected.label()).append("\n\nNative outcome: ").append(report.optString("state")).append("\nOriginal SHA-256: ").append(selected.root());
+        for(String key:new String[]{"reason","actualSourceLoweringBlocker","actualOriginalClosedTailGraphBlocker","actualLoopPreservingSourceLiftBlocker"})if(!report.isNull(key))preview.append("\n").append(report.optString(key));
+        preview.append("\n\nOriginal source was not recovered. Original runtime behavior and independent equivalence remain unestablished. No original binary launched.");
+        if(files.isEmpty()){preview.append("\nNo verified editable source files were produced.");result.show("Source reconstruction",report,preview.toString());return;}
+        for(var file:files)preview.append("\n• ").append(file.label());
+        choiceDialog=new AlertDialog.Builder(owner).setTitle("Native reconstructed source candidate").setMessage(preview)
+            .setNegativeButton("Close",null).setNeutralButton("Exact report",(d,w)->result.show("Source reconstruction",report,preview.toString()))
+            .setPositiveButton("Save editable source ZIP…",(d,w)->prepareSourceExport(selected,report)).create();choiceDialog.show();
+    }
+    private void prepareSourceExport(ControlBinaryReconstruction.Selection selected,JSONObject report){
+        if(pending()||!active.getAsBoolean())return;busy=true;cancelled=false;
+        try{work.execute(()->{byte[] payload=null;
+            try{var files=ControlBinaryReconstruction.validatedFiles(selected,report);if(files.isEmpty())throw new SecurityException("No verified editable source files");
+                java.io.ByteArrayOutputStream buffer=new java.io.ByteArrayOutputStream();try(java.util.zip.ZipOutputStream zip=new java.util.zip.ZipOutputStream(buffer)){
+                    for(var file:files){java.util.zip.ZipEntry entry=new java.util.zip.ZipEntry(file.path());entry.setTime(0L);zip.putNextEntry(entry);zip.write(GeneratedWorkFiles.checkedBytes(file));zip.closeEntry();}}
+                payload=buffer.toByteArray();byte[] exact=payload;owner.runOnUiThread(()->{busy=false;if(!active.getAsBoolean()||cancelled){Arrays.fill(exact,(byte)0);return;}
+                    try{pendingSourceZip=exact;pending=allocate.getAsInt();owner.startActivityForResult(new Intent(Intent.ACTION_CREATE_DOCUMENT).setType("application/zip").addCategory(Intent.CATEGORY_OPENABLE)
+                        .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION|Intent.FLAG_GRANT_WRITE_URI_PERMISSION).putExtra(Intent.EXTRA_LOCAL_ONLY,true).putExtra(Intent.EXTRA_TITLE,"reconstructed-source-"+selected.root().substring(0,12)+".zip"),pending);}
+                    catch(RuntimeException failure){retire();notice.accept("No source export destination available.");}});
+            }catch(Exception failure){if(payload!=null)Arrays.fill(payload,(byte)0);owner.runOnUiThread(()->{busy=false;if(active.getAsBoolean()&&!cancelled)notice.accept("The exact source candidate is no longer available.");});}
+        });}catch(java.util.concurrent.RejectedExecutionException e){retire();}
+    }
+    private void receiveSourceExport(int status,Intent data){
+        byte[] exact=pendingSourceZip;pendingSourceZip=null;Uri uri=data==null?null:data.getData();
+        if(status!=Activity.RESULT_OK||uri==null){Arrays.fill(exact,(byte)0);return;}
+        int flags=Intent.FLAG_GRANT_READ_URI_PERMISSION|Intent.FLAG_GRANT_WRITE_URI_PERMISSION;
+        if(!ControlPrivateLabSkill.portableLocalDestination(uri.getScheme(),uri.getAuthority())||!android.provider.DocumentsContract.isDocumentUri(owner,uri)||(data.getFlags()&flags)!=flags){Arrays.fill(exact,(byte)0);notice.accept("Choose a device-local Internal storage or Downloads document. Nothing was written.");return;}
+        busy=true;cancelled=false;try{work.execute(()->{String message;
+            try{if(cancelled||Thread.currentThread().isInterrupted())throw new InterruptedException();String digest=NexusLibraryProtocol.hash(exact);
+                try(java.io.OutputStream out=owner.getContentResolver().openOutputStream(uri,"wt")){if(out==null)throw new IllegalStateException("Source export unavailable");out.write(exact);}
+                try(InputStream in=owner.getContentResolver().openInputStream(uri)){if(in==null)throw new IllegalStateException("Saved source readback unavailable");byte[] read=in.readNBytes(exact.length+1);try{if(!digest.equals(NexusLibraryProtocol.hash(read)))throw new SecurityException("Saved source ZIP differs");}finally{Arrays.fill(read,(byte)0);}}
+                message="Editable candidate source ZIP saved and verified. Not independently qualified.";
+            }catch(Exception failure){message="Source export was not verified. The selected destination may contain incomplete data.";}finally{Arrays.fill(exact,(byte)0);}
+            String shown=message;owner.runOnUiThread(()->{busy=false;if(active.getAsBoolean()&&!cancelled)notice.accept(shown);});
+        });}catch(java.util.concurrent.RejectedExecutionException e){Arrays.fill(exact,(byte)0);retire();}
     }
     private static String preview(JSONObject report,boolean compare){
         JSONObject original=report.optJSONObject(compare?"original":"analysis");
@@ -134,7 +220,8 @@ final class ControlBinaryInspectionPanel {
         JSONObject flow=a.optJSONObject("sourceBoundControlTransferDecode");if(flow!=null)text.append("Function ranges: ").append(flow.optInt("actualFunctionSymbolRangesAnalyzed")).append('\n');
     }
     void suspendActive(){if(pending<0&&busy)stop();}
-    void close(){stop();pending=-1;baseline=null;}
+    void close(){stop();pending=-1;baseline=null;if(choiceDialog!=null){choiceDialog.dismiss();choiceDialog=null;}wipePendingSource();}
     private void stop(){cancelled=true;String id=requestId;if(id!=null)try{NativeControlKernel.call(new JSONObject().put("operation","foundation.cancel").put("requestId",id));}catch(Exception ignored){}}
-    private void retire(){pending=-1;baseline=null;originalObjective="";busy=false;cancelled=true;}
+    private void wipePendingSource(){if(pendingSourceZip!=null){Arrays.fill(pendingSourceZip,(byte)0);pendingSourceZip=null;}}
+    private void retire(){pending=-1;baseline=null;originalObjective="";busy=false;cancelled=true;wipePendingSource();}
 }

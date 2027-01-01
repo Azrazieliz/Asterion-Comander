@@ -116,6 +116,15 @@ public final class BrowserActivity extends Activity {
     private TextView status, counter, site, failureText, failureAction;
     private LinearLayout failureBanner;
     private static final int SITE_PERMISSION_CODE=4107;
+    private static final int FILE_UPLOAD_FIRST_CODE=0x5000,FILE_UPLOAD_LAST_CODE=0x7fff;
+    private static int nextFileUploadCode=FILE_UPLOAD_FIRST_CODE;
+    private FileUploadRequest pendingFileUpload,filePickerInFlight;
+    private static final int OFFLINE_EXPORT_FIRST_CODE=0x4000,OFFLINE_EXPORT_LAST_CODE=0x4fff;
+    private static int nextOfflineExportCode=OFFLINE_EXPORT_FIRST_CODE;
+    private OfflineArchiveRequest pendingOfflineArchive;
+    private ScriptDialogRequest pendingScriptDialog;
+    private boolean browserResumed;
+    private final java.util.concurrent.ExecutorService filePickerMetadataIo=java.util.concurrent.Executors.newSingleThreadExecutor();
     private static final int VAULT_AUTH_CODE=4108,HOME_WALLPAPER_CODE=4113;
     private final java.util.concurrent.ExecutorService appearanceIo=java.util.concurrent.Executors.newSingleThreadExecutor();
     private final java.util.concurrent.ExecutorService downloadReadbackIo=java.util.concurrent.Executors.newSingleThreadExecutor();
@@ -213,6 +222,7 @@ public final class BrowserActivity extends Activity {
         // The WebView suffix is process-global; recreating this Activity must not reset it.
         if(!webDirectoryConfigured){WebView.setDataDirectorySuffix("asterion_browser");webDirectoryConfigured=true;}
         BrowserPrivateProfiles.cleanPreviousProcess();
+        BrowserOfflineArchive.cleanOldStages(this);
         boolean dark=(getResources().getConfiguration().uiMode &
             android.content.res.Configuration.UI_MODE_NIGHT_MASK)==android.content.res.Configuration.UI_MODE_NIGHT_YES;
         getWindow().setStatusBarColor(Color.TRANSPARENT);getWindow().setNavigationBarColor(Color.TRANSPARENT);
@@ -443,6 +453,10 @@ public final class BrowserActivity extends Activity {
         if(privateProfile!=null){
             view.setSaveEnabled(false);view.setSaveFromParentEnabled(false);
             view.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS);
+        }else if(!BrowserThirdPartyCookies.apply(view,BrowserThirdPartyCookies.requested(browserPrefs))){
+            // An unconfirmed normal-cookie preference must not silently
+            // begin a new web session with a different policy.
+            throw new IllegalStateException("Regular WebView cookie preference unavailable");
         }
         // Match native chrome during a new document's initial paint. Sites
         // still supply their own document backgrounds and rendered colors.
@@ -461,6 +475,16 @@ public final class BrowserActivity extends Activity {
         s.setDisplayZoomControls(false);
         BrowserTab tab = new BrowserTab(view,privateProfile);
         tab.pageUrl=url;
+        // A new native tap or key press distinguishes an owner's next
+        // interaction from a script repeatedly reopening its own dialogs.
+        view.setOnTouchListener((v,event)->{
+            if(event.getActionMasked()==android.view.MotionEvent.ACTION_DOWN)tab.scriptDialogs.userInteraction();
+            return false;
+        });
+        view.setOnKeyListener((v,key,event)->{
+            if(event.getAction()==KeyEvent.ACTION_DOWN)tab.scriptDialogs.userInteraction();
+            return false;
+        });
         view.setWebViewClient(new WebViewClient() {
             @Override public boolean shouldOverrideUrlLoading(WebView web, WebResourceRequest request) {
                 if(tab.privateProfile==null&&normalWebsiteDataClearing&&!START.equals(request.getUrl().toString()))return true;
@@ -498,6 +522,9 @@ public final class BrowserActivity extends Activity {
                     android.graphics.Bitmap icon) {
                 if(!tabs.contains(tab))return;
                 fullscreenMedia.end(tab);
+                cancelFileUploadFor(tab);
+                cancelScriptDialogFor(tab);tab.scriptDialogs.newDocument();
+                cancelOfflineCaptureFor(tab);
                 if(tab.popupStart!=null&&!tab.popupStart.started(url,tab.navigationEpoch))tab.popupStart=null;
                 tab.navigationEpoch++;
                 protection.invalidateCosmetic(web);
@@ -583,6 +610,19 @@ public final class BrowserActivity extends Activity {
             }
         });
         view.setWebChromeClient(new WebChromeClient() {
+            @Override public boolean onJsAlert(WebView web,String url,String message,android.webkit.JsResult result){
+                return reviewScriptDialog(tab,web,url,message,null,result,0);
+            }
+            @Override public boolean onJsConfirm(WebView web,String url,String message,android.webkit.JsResult result){
+                return reviewScriptDialog(tab,web,url,message,null,result,1);
+            }
+            @Override public boolean onJsPrompt(WebView web,String url,String message,String initial,android.webkit.JsPromptResult result){
+                return reviewScriptDialog(tab,web,url,message,initial,result,2);
+            }
+            @Override public boolean onShowFileChooser(WebView web,android.webkit.ValueCallback<Uri[]> callback,
+                    WebChromeClient.FileChooserParams parameters){
+                return reviewFileUpload(tab,web,callback,parameters);
+            }
             @Override public void onShowCustomView(View media,WebChromeClient.CustomViewCallback callback){
                 fullscreenMedia.show(tab,root,media,callback,
                     current()==tab&&activeBrowser==BrowserActivity.this&&tabs.contains(tab)&&
@@ -812,6 +852,7 @@ public final class BrowserActivity extends Activity {
         if(before!=null&&before!=tabs.get(index)&&pendingSiteRequest!=null)finishSiteRequest(false);
         if(before!=null&&!keepMounted) {
             fullscreenMedia.end(before);
+            if(before!=tabs.get(index)){cancelFileUploadFor(before);cancelScriptDialogFor(before);cancelOfflineCaptureFor(before);}
             if(before!=tabs.get(index))captureTabPreview(before);
             if(before.web.getParent()==viewport)viewport.removeView(before.web);
             before.web.onPause();
@@ -857,6 +898,7 @@ public final class BrowserActivity extends Activity {
         int index=tabs.indexOf(tab);
         if(index<0||web!=tab.web)return true;
         fullscreenMedia.end(tab);
+        cancelFileUploadFor(tab);cancelScriptDialogFor(tab);cancelOfflineCaptureFor(tab);
         boolean selected=current()==tab;
         int selection=regularSelectionOrder.indexOf(tab);
         tab.committedUrl=null;
@@ -1023,6 +1065,7 @@ public final class BrowserActivity extends Activity {
      * implicitly loading a deferred location between batch removals. */
     private void removeTabView(BrowserTab removed){
         fullscreenMedia.end(removed);
+        cancelFileUploadFor(removed);cancelScriptDialogFor(removed);cancelOfflineCaptureFor(removed);
         if(pendingSiteRequest!=null&&pendingSiteRequest.tab==removed)finishSiteRequest(false);
         if(addressEditingTab==removed)endAddressFocus();
         viewport.removeView(removed.web);
@@ -1430,6 +1473,7 @@ public final class BrowserActivity extends Activity {
         }
         if(!START.equals(url)&&!BrowserNavigationPolicy.isWeb(url)){notice("Invalid destination");return;}
         if(pendingSiteRequest!=null)finishSiteRequest(false);
+        cancelFileUploadFor(tab);cancelScriptDialogFor(tab);cancelOfflineCaptureFor(tab);
         tab.navigationEpoch++;
         tab.failures.prepare();
         if(BrowserNavigationPolicy.sameDocument(tab.committedUrl,tab.web.getUrl())&&
@@ -1878,6 +1922,361 @@ public final class BrowserActivity extends Activity {
     private void addBrowserPermission(OwnerWorkspace page,String label,String state){
         page.add(page.body,page.text(label+" · "+state,14,DesignSystem.TEXT,false));
         page.gap(7);
+    }
+
+    private static final class ScriptDialogRequest {
+        final BrowserTab tab;
+        final long epoch;
+        final String document;
+        final android.webkit.JsResult result;
+        final int kind;
+        final boolean provisional;
+        AlertDialog dialog;
+        EditText prompt;
+        ScriptDialogRequest(BrowserTab tab,String document,android.webkit.JsResult result,int kind,boolean provisional){
+            this.tab=tab;epoch=tab.navigationEpoch;this.document=document;this.result=result;this.kind=kind;this.provisional=provisional;
+        }
+    }
+    private boolean scriptDialogCurrent(ScriptDialogRequest request){
+        return browserResumed&&current()==request.tab&&activeBrowser==this&&!isFinishing()&&!isDestroyed()&&
+            tabs.contains(request.tab)&&request.tab.navigationEpoch==request.epoch&&
+            request.tab.web.getParent()==viewport&&(request.document.equals(currentCommittedPageLink())||
+            request.provisional&&BrowserNavigationPolicy.sameDocument(request.document,request.tab.pageUrl)&&
+                BrowserNavigationPolicy.sameDocument(request.document,request.tab.web.getUrl()));
+    }
+    private static void cancelScriptResult(android.webkit.JsResult result){
+        if(result!=null)try{result.cancel();}
+        catch(RuntimeException expired){android.util.Log.w("ControlBrowser","Script dialog result expired");}
+    }
+    private boolean reviewScriptDialog(BrowserTab tab,WebView web,String source,String message,String initial,
+            android.webkit.JsResult result,int kind){
+        if(result==null)return false;
+        String document=currentCommittedPageLink();
+        boolean provisional=false;
+        // A normal on-load alert may pause rendering before the first
+        // commit callback. For that case require the exact admitted current
+        // navigation and native WebView URL, not an unrelated frame.
+        if(document==null&&current()==tab&&web==tab.web&&BrowserNavigationPolicy.isWeb(source)&&
+            BrowserNavigationPolicy.sameDocument(source,tab.pageUrl)&&BrowserNavigationPolicy.sameDocument(source,web.getUrl())){
+            document=source;provisional=true;
+        }
+        if(current()!=tab||web!=tab.web||tab.web.getParent()!=viewport||activeBrowser!=this||
+            !browserResumed||!hasWindowFocus()||isFinishing()||isDestroyed()||document==null||
+            !BrowserNavigationPolicy.isWeb(source)||pendingScriptDialog!=null||
+            (tab.privateProfile==null&&normalWebsiteDataClearing)){
+            tab.scriptDialogBlocks.incrementAndGet();cancelScriptResult(result);return true;
+        }
+        boolean shielded=protection.isEnabled()&&!protection.isAllowedSite(document);
+        if(!tab.scriptDialogs.admit(shielded)){
+            tab.scriptDialogBlocks.incrementAndGet();cancelScriptResult(result);
+            if(tab.scriptDialogs.firstSuppression())notice("Repeated page dialogs blocked. Change this page's dialog setting in Shields.");
+            return true;
+        }
+        ScriptDialogRequest request=new ScriptDialogRequest(tab,document,result,kind,provisional);
+        pendingScriptDialog=request;
+        Uri uri=Uri.parse(source);
+        String site=uri.getScheme()+"://"+uri.getHost()+(uri.getPort()>=0?":"+uri.getPort():"");
+        // Keep native chrome explicit. Message/default text is website
+        // supplied and is not retained in history, logs or credentials.
+        AlertDialog.Builder builder=new AlertDialog.Builder(this)
+            .setTitle((kind==0?"Website alert":kind==1?"Website confirmation":"Website input")+" · "+site)
+            .setMessage(message==null?"":message)
+            .setPositiveButton("OK",(d,w)->finishScriptDialog(request,true))
+            .setNegativeButton("Cancel",(d,w)->finishScriptDialog(request,false))
+            .setNeutralButton("Block more",(d,w)->{
+                if(scriptDialogCurrent(request))tab.scriptDialogs.setMode(BrowserScriptDialogGate.Mode.BLOCK_PAGE);
+                finishScriptDialog(request,false);
+            }).setOnCancelListener(d->finishScriptDialog(request,false));
+        if(kind==2){
+            EditText input=new EditText(this);input.setSingleLine(true);input.setText(initial==null?"":initial);
+            input.setInputType(InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
+            input.setSaveEnabled(false);input.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO);
+            request.prompt=input;builder.setView(input);
+        }
+        request.dialog=builder.create();
+        if(kind==2&&request.dialog.getWindow()!=null)
+            request.dialog.getWindow().addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE);
+        request.dialog.setOnDismissListener(d->finishScriptDialog(request,false));
+        try{request.dialog.show();}
+        catch(RuntimeException unavailable){finishScriptDialog(request,false);}
+        return true;
+    }
+    private void finishScriptDialog(ScriptDialogRequest request,boolean approve){
+        if(request==null||pendingScriptDialog!=request)return;
+        pendingScriptDialog=null;boolean accepted=approve&&scriptDialogCurrent(request);
+        String value=accepted&&request.prompt!=null?request.prompt.getText().toString():null;
+        if(request.prompt!=null){request.prompt.setText("");request.prompt=null;}
+        if(request.dialog!=null&&request.dialog.isShowing())request.dialog.dismiss();
+        if(!accepted){cancelScriptResult(request.result);return;}
+        try{
+            if(request.kind==2&&request.result instanceof android.webkit.JsPromptResult prompt)prompt.confirm(value==null?"":value);
+            else request.result.confirm();
+        }catch(RuntimeException expired){android.util.Log.w("ControlBrowser","Script dialog result expired");}
+    }
+    private void cancelScriptDialogFor(BrowserTab tab){
+        if(pendingScriptDialog!=null&&pendingScriptDialog.tab==tab)finishScriptDialog(pendingScriptDialog,false);
+    }
+    private void choosePageDialogMode(BrowserTab tab,String document,long epoch){
+        if(current()!=tab||tab.navigationEpoch!=epoch||!document.equals(currentCommittedPageLink()))return;
+        BrowserScriptDialogGate.Mode[] modes=BrowserScriptDialogGate.Mode.values();
+        new AlertDialog.Builder(this).setTitle("Script dialogs for this page")
+            .setSingleChoiceItems(new String[]{"Automatic spam protection","Allow repeated dialogs until navigation","Block page dialogs until navigation"},
+                tab.scriptDialogs.mode().ordinal(),(dialog,index)->{
+                    dialog.dismiss();
+                    if(current()==tab&&tab.navigationEpoch==epoch&&document.equals(currentCommittedPageLink()))
+                        tab.scriptDialogs.setMode(modes[index]);
+                    else notice("The page changed. Review Shields again.");
+                    showProtectionDetails();
+                }).setNegativeButton("Cancel",null).show();
+    }
+
+    private static final class FileUploadRequest {
+        final BrowserTab tab;
+        final long epoch;
+        final String document;
+        final BrowserUploadAccept accept;
+        final boolean multiple;
+        android.webkit.ValueCallback<Uri[]> callback;
+        AlertDialog review;
+        boolean pickerStarted,validated;
+        int requestCode;
+        Uri[] ready;
+        FileUploadRequest(BrowserTab tab,String document,BrowserUploadAccept accept,boolean multiple,
+                android.webkit.ValueCallback<Uri[]> callback){
+            this.tab=tab;this.epoch=tab.navigationEpoch;this.document=document;this.accept=accept;
+            this.multiple=multiple;this.callback=callback;
+        }
+    }
+    private boolean fileUploadDocumentMatches(FileUploadRequest request){
+        return !isFinishing()&&!isDestroyed()&&current()==request.tab&&tabs.contains(request.tab)&&
+            request.tab.navigationEpoch==request.epoch&&request.tab.web.getParent()==viewport&&
+            request.document.equals(currentCommittedPageLink())&&
+            (request.tab.privateProfile!=null||!normalWebsiteDataClearing);
+    }
+    private static void answerFileUpload(android.webkit.ValueCallback<Uri[]> callback,Uri[] result){
+        if(callback!=null)try{callback.onReceiveValue(result);}
+        catch(RuntimeException expired){android.util.Log.w("ControlBrowser","File selection callback expired");}
+    }
+    private boolean reviewFileUpload(BrowserTab tab,WebView web,android.webkit.ValueCallback<Uri[]> callback,
+            WebChromeClient.FileChooserParams parameters){
+        if(callback==null)return false;
+        String document=currentCommittedPageLink();
+        if(parameters==null||pendingFileUpload!=null||filePickerInFlight!=null||!browserResumed||!hasWindowFocus()||
+            current()!=tab||web!=tab.web||tab.web.getParent()!=viewport||activeBrowser!=this||document==null||
+            (tab.privateProfile==null&&normalWebsiteDataClearing)){
+            answerFileUpload(callback,null);return true;
+        }
+        int mode=parameters.getMode();
+        if(mode!=WebChromeClient.FileChooserParams.MODE_OPEN&&mode!=WebChromeClient.FileChooserParams.MODE_OPEN_MULTIPLE){
+            notice("This form is not requesting a file attachment.");answerFileUpload(callback,null);return true;
+        }
+        FileUploadRequest request=new FileUploadRequest(tab,document,BrowserUploadAccept.parse(parameters.getAcceptTypes()),
+            mode==WebChromeClient.FileChooserParams.MODE_OPEN_MULTIPLE,callback);
+        pendingFileUpload=request;
+        Uri page=Uri.parse(document);
+        String site=page.getScheme()+"://"+page.getHost()+(page.getPort()>=0?":"+page.getPort():"");
+        request.review=new AlertDialog.Builder(this).setTitle("Choose files for this page?")
+            .setMessage(site+"\nThe website or an embedded form can receive only the files you select. It may upload them immediately."+
+                ("https".equalsIgnoreCase(page.getScheme())?"":"\nThis page is not encrypted. Files may be exposed in transit.")+
+                (parameters.isCaptureEnabled()?"\nSelect an existing file in Android; Browser will not automatically activate a camera.":""))
+            .setPositiveButton("Choose files",(dialog,which)->startFileUploadPicker(request))
+            .setNegativeButton("Cancel",(d,w)->finishFileUpload(request,null))
+            .setOnCancelListener(d->finishFileUpload(request,null)).create();
+        request.review.setOnDismissListener(d->{if(!request.pickerStarted)finishFileUpload(request,null);});
+        request.review.show();
+        return true;
+    }
+    private void startFileUploadPicker(FileUploadRequest request){
+        if(pendingFileUpload!=request||!fileUploadDocumentMatches(request)||activeBrowser!=this||!browserResumed){
+            finishFileUpload(request,null);return;
+        }
+        request.requestCode=nextFileUploadCode;
+        nextFileUploadCode=nextFileUploadCode==FILE_UPLOAD_LAST_CODE?FILE_UPLOAD_FIRST_CODE:nextFileUploadCode+1;
+        request.pickerStarted=true;filePickerInFlight=request;
+        try{startActivityForResult(BrowserFileUpload.picker(request.accept,request.multiple),request.requestCode);}
+        catch(RuntimeException unavailable){
+            filePickerInFlight=null;finishFileUpload(request,null);notice("Android file picker unavailable.");
+        }
+    }
+    private void finishFileUpload(FileUploadRequest request,Uri[] files){
+        if(request==null||pendingFileUpload!=request)return;
+        pendingFileUpload=null;
+        android.webkit.ValueCallback<Uri[]> callback=request.callback;request.callback=null;request.ready=null;
+        AlertDialog review=request.review;request.review=null;
+        if(review!=null&&review.isShowing())review.dismiss();
+        answerFileUpload(callback,files);
+        // Keep filePickerInFlight until its own Activity result arrives.
+        // A replaced tab must not send an old picker result to a new request.
+    }
+    private void cancelFileUploadFor(BrowserTab tab){
+        FileUploadRequest request=pendingFileUpload;
+        if(request!=null&&request.tab==tab)finishFileUpload(request,null);
+    }
+    private void receiveFileUploadResult(int requestCode,int resultCode,Intent data){
+        FileUploadRequest request=filePickerInFlight;
+        if(request==null||request.requestCode!=requestCode)return;
+        filePickerInFlight=null;
+        if(pendingFileUpload!=request)return;
+        if(resultCode!=RESULT_OK||!fileUploadDocumentMatches(request)){
+            finishFileUpload(request,null);return;
+        }
+        Uri[] selected=BrowserFileUpload.selection(data,request.multiple);
+        if(selected==null){finishFileUpload(request,null);return;}
+        try{filePickerMetadataIo.execute(()->{
+            boolean accepted;
+            try{accepted=BrowserFileUpload.readableAndAccepted(this,selected,request.accept);}
+            catch(RuntimeException unavailable){accepted=false;}
+            boolean admissible=accepted;
+            runOnUiThread(()->{
+                if(pendingFileUpload!=request)return;
+                if(!admissible||!fileUploadDocumentMatches(request)){
+                    finishFileUpload(request,null);
+                    if(!admissible&&!isFinishing()&&!isDestroyed())notice("Selected files did not match the page's accepted types or read permission.");
+                    return;
+                }
+                request.ready=selected;request.validated=true;deliverFileUploadIfReady();
+            });
+        });}catch(java.util.concurrent.RejectedExecutionException unavailable){finishFileUpload(request,null);}
+    }
+    private void deliverFileUploadIfReady(){
+        FileUploadRequest request=pendingFileUpload;
+        if(request==null||!request.validated||!browserResumed||activeBrowser!=this||!hasWindowFocus())return;
+        finishFileUpload(request,fileUploadDocumentMatches(request)?request.ready:null);
+    }
+
+    private static final class OfflineArchiveRequest {
+        final BrowserTab tab;
+        final long epoch;
+        final String document;
+        final java.io.File stage;
+        final java.util.concurrent.atomic.AtomicBoolean cancelled=new java.util.concurrent.atomic.AtomicBoolean();
+        boolean capturePending,workerPending,pickerStarted;
+        int exportCode;
+        BrowserMhtmlArchive.Capture capture;
+        OfflineArchiveRequest(BrowserTab tab,String document,java.io.File stage){
+            this.tab=tab;epoch=tab.navigationEpoch;this.document=document;this.stage=stage;
+        }
+    }
+    private boolean offlineSourceMatches(BrowserTab tab,long epoch,String document){
+        return !isFinishing()&&!isDestroyed()&&activeBrowser==this&&current()==tab&&tabs.contains(tab)&&
+            tab.privateProfile==null&&!normalWebsiteDataClearing&&tab.navigationEpoch==epoch&&
+            tab.web.getParent()==viewport&&document.equals(currentCommittedPageLink());
+    }
+    private void reviewOfflineArchive(){
+        BrowserTab tab=current();String document=currentCommittedPageLink();
+        if(tab==null||document==null||tab.privateProfile!=null||!offlineSourceMatches(tab,tab.navigationEpoch,document))return;
+        if(pendingOfflineArchive!=null||downloadReadbackInFlight.get()){
+            notice("Finish the current Browser save or file check first.");return;
+        }
+        long epoch=tab.navigationEpoch;
+        new AlertDialog.Builder(this).setTitle("Save an offline copy?")
+            .setMessage(entryHost(document)+"\nCapture the current page and resources available to WebView as a WebArchive. "+
+                "The archive can include signed-in or personal page content and is not encrypted. Choose a trusted local destination. "+
+                "Some interactive or remote content may not work offline.")
+            .setPositiveButton("Save offline page",(d,w)->{
+                if(!offlineSourceMatches(tab,epoch,document)){notice("The page changed. Review it again before saving.");return;}
+                beginOfflineArchive(tab,document);
+            }).setNegativeButton("Cancel",null).show();
+    }
+    private void beginOfflineArchive(BrowserTab tab,String document){
+        if(pendingOfflineArchive!=null||!downloadReadbackInFlight.compareAndSet(false,true)){
+            notice("Another Browser save or file check is in progress.");return;
+        }
+        OfflineArchiveRequest request=null;
+        try{
+            request=new OfflineArchiveRequest(tab,document,BrowserOfflineArchive.stage(this));
+            pendingOfflineArchive=request;
+            OfflineArchiveRequest captured=request;captured.capturePending=true;
+            tab.web.saveWebArchive(captured.stage.getAbsolutePath(),false,returned->receiveOfflineCapture(captured,returned));
+        }catch(Exception unavailable){
+            if(request!=null){request.capturePending=false;finishOfflineArchive(request);}
+            else downloadReadbackInFlight.set(false);
+            notice("WebView could not start the offline page capture.");
+        }
+    }
+    private void receiveOfflineCapture(OfflineArchiveRequest request,String returned){
+        request.capturePending=false;
+        if(pendingOfflineArchive!=request||request.cancelled.get()){
+            BrowserOfflineArchive.discard(request.stage);return;
+        }
+        if(returned==null||!offlineSourceMatches(request.tab,request.epoch,request.document)){
+            finishOfflineArchive(request);notice("The offline capture failed or its source page changed.");return;
+        }
+        request.workerPending=true;
+        try{downloadReadbackIo.execute(()->{
+            BrowserMhtmlArchive.Capture capture=null;
+            try{capture=BrowserMhtmlArchive.verify(request.stage,returned,request.document,request.cancelled::get);}
+            catch(Exception unavailable){/* An unconfirmed archive must never reach the destination picker. */}
+            BrowserMhtmlArchive.Capture verified=capture;
+            runOnUiThread(()->{
+                request.workerPending=false;
+                if(pendingOfflineArchive!=request||request.cancelled.get()){
+                    BrowserOfflineArchive.discard(request.stage);return;
+                }
+                if(verified==null||!offlineSourceMatches(request.tab,request.epoch,request.document)){
+                    finishOfflineArchive(request);notice("The offline archive could not be verified or its page changed.");return;
+                }
+                request.capture=verified;launchOfflinePickerIfReady();
+            });
+        });}catch(java.util.concurrent.RejectedExecutionException unavailable){request.workerPending=false;finishOfflineArchive(request);}
+    }
+    private void launchOfflinePickerIfReady(){
+        OfflineArchiveRequest request=pendingOfflineArchive;
+        if(request==null||request.capture==null||request.pickerStarted||request.workerPending||
+            !browserResumed||!hasWindowFocus())return;
+        if(!offlineSourceMatches(request.tab,request.epoch,request.document)){
+            finishOfflineArchive(request);notice("The page changed before the offline archive destination was chosen.");return;
+        }
+        String host=entryHost(request.document).replaceAll("[^a-zA-Z0-9._-]","_");
+        String filename=(host.isBlank()?"page":host)+"-"+java.time.LocalDateTime.now()
+            .format(java.time.format.DateTimeFormatter.ofPattern("yyyyMMdd-HHmmss",java.util.Locale.ROOT))+".mhtml";
+        request.exportCode=nextOfflineExportCode;
+        nextOfflineExportCode=nextOfflineExportCode==OFFLINE_EXPORT_LAST_CODE?OFFLINE_EXPORT_FIRST_CODE:nextOfflineExportCode+1;
+        request.pickerStarted=true;
+        try{startActivityForResult(BrowserOfflineArchive.destination(filename),request.exportCode);}
+        catch(RuntimeException unavailable){finishOfflineArchive(request);notice("Android document picker unavailable.");}
+    }
+    private void receiveOfflineExport(int requestCode,int resultCode,Intent data){
+        OfflineArchiveRequest request=pendingOfflineArchive;
+        if(request==null||!request.pickerStarted||request.exportCode!=requestCode||request.capture==null||request.workerPending)return;
+        if(resultCode!=RESULT_OK||data==null||data.getData()==null){finishOfflineArchive(request);return;}
+        Uri destination=data.getData();
+        if(!"content".equals(destination.getScheme())){finishOfflineArchive(request);notice("Choose an Android document destination.");return;}
+        request.workerPending=true;
+        try{downloadReadbackIo.execute(()->{
+            BrowserDownloadContract.DestinationEvidence evidence=null;
+            try{evidence=BrowserOfflineArchive.export(this,destination,request.capture,request.cancelled::get);}
+            catch(Exception unavailable){/* The selected file may be incomplete; never claim it was saved. */}
+            BrowserDownloadContract.DestinationEvidence receipt=evidence;
+            runOnUiThread(()->{
+                request.workerPending=false;
+                if(pendingOfflineArchive!=request||request.cancelled.get()){
+                    BrowserOfflineArchive.discard(request.stage);return;
+                }
+                finishOfflineArchive(request);
+                if(isFinishing()||isDestroyed())return;
+                if(receipt==null){notice("Offline archive export could not be verified. The selected file may be incomplete.");return;}
+                new AlertDialog.Builder(this).setTitle("Offline page saved")
+                    .setMessage(entryHost(request.document)+"\n"+java.text.NumberFormat.getIntegerInstance().format(receipt.bytes)+
+                        " bytes saved and read-back verified.\nSHA-256: "+receipt.sha256+
+                        "\n\nOpen the .mhtml file with a compatible offline viewer. Captured bytes do not guarantee every embedded or interactive resource is available.")
+                    .setPositiveButton("Done",null).show();
+            });
+        });}catch(java.util.concurrent.RejectedExecutionException unavailable){request.workerPending=false;finishOfflineArchive(request);}
+    }
+    private void cancelOfflineCaptureFor(BrowserTab tab){
+        OfflineArchiveRequest request=pendingOfflineArchive;
+        if(request!=null&&request.tab==tab&&!request.pickerStarted){
+            finishOfflineArchive(request);
+            if(!isFinishing()&&!isDestroyed())notice("Offline capture cancelled because the page changed.");
+        }
+    }
+    private void finishOfflineArchive(OfflineArchiveRequest request){
+        if(request==null||pendingOfflineArchive!=request)return;
+        pendingOfflineArchive=null;request.cancelled.set(true);downloadReadbackInFlight.set(false);
+        // Only our private staging file is deleted. A late WebView/worker
+        // response also discards it, never a user-selected destination.
+        BrowserOfflineArchive.discard(request.stage);
     }
 
     private boolean selectedDownloadStillCurrent(BrowserTab tab,long epoch,long selection,String document){
@@ -2711,6 +3110,7 @@ public final class BrowserActivity extends Activity {
                 actionHeading(panel,privateTab?"Private page":"This page");
                 page("copy","Copy link",site,url,BrowserActivity.this::copyCurrentPageLink);
                 if(!privateTab)page("storage","Save bookmark",null,url,BrowserActivity.this::bookmarkCurrent);
+                if(!privateTab)page("storage","Save offline page","Export a WebArchive of this page",url,BrowserActivity.this::reviewOfflineArchive);
             }
             if(tab!=null&&tab.web.canGoForward()){
                 long epoch=tab.navigationEpoch;
@@ -2744,6 +3144,8 @@ public final class BrowserActivity extends Activity {
             if(url!=null)page("monitor",tab.desktop?"Use mobile layout":"Use desktop layout",null,url,
                 BrowserActivity.this::toggleDesktopSite);
             actionHeading(panel,"Privacy");
+            if(!privateTab)run("shield","Third-party cookies",normalCookiePreferenceStatus(),
+                BrowserActivity.this::showThirdPartyCookiePreference);
             run("globe","Website location",locationBlocked()?"Blocked":"Sites may ask",BrowserActivity.this::showLocationPrivacy);
             if(url!=null)page("settings","Site permissions",Uri.parse(url).getHost(),url,
                 BrowserActivity.this::showSitePermissions);
@@ -2766,6 +3168,38 @@ public final class BrowserActivity extends Activity {
             if(!privateTab)run("activity","Research board",null,()->startActivity(new Intent(BrowserActivity.this,BrowserResearchActivity.class)));
             run("activity","Assistant",null,()->startActivity(new Intent(BrowserActivity.this,AssistantActivity.class)));
         }
+    }
+    private String normalCookiePreferenceStatus(){
+        boolean allowed=BrowserThirdPartyCookies.requested(browserPrefs);
+        BrowserTab tab=current();
+        Boolean actual=tab==null||tab.privateProfile!=null?null:BrowserThirdPartyCookies.actual(tab.web);
+        if(actual==null)return "WebView policy unavailable";
+        if(actual!=allowed)return "Preference not applied";
+        return allowed?"Allowed in normal tabs":"Blocked in normal tabs";
+    }
+    private void showThirdPartyCookiePreference(){
+        if(!permissionCenterActive())return;
+        boolean allowed=BrowserThirdPartyCookies.requested(browserPrefs);
+        String requested=allowed?"Allowed":"Blocked";
+        new AlertDialog.Builder(this).setTitle("Third-party cookies")
+            .setMessage("Normal Browser preference: "+requested+"\nCurrent tab: "+normalCookiePreferenceStatus()+
+                "\n\nBlocking helps prevent cross-site cookie tracking. Allowing may be needed for some embedded sign-in or other website features."+
+                " This changes the cookie policy for regular tabs only, without clearing cookies, reloading pages, changing private profiles or disabling Shields.")
+            .setPositiveButton(allowed?"Block cookies":"Allow cookies",(dialog,which)->applyNormalCookiePreference(allowed,!allowed))
+            .setNeutralButton("Reapply "+(allowed?"allow":"block"),(dialog,which)->applyNormalCookiePreference(allowed,allowed))
+            .setNegativeButton("Cancel",null).show();
+    }
+    private void applyNormalCookiePreference(boolean previous,boolean allow){
+        if(!permissionCenterActive()||BrowserThirdPartyCookies.requested(browserPrefs)!=previous){
+            notice("The Browser preference changed. Review third-party cookies again.");return;
+        }
+        ArrayList<WebView> regularViews=new ArrayList<>();
+        for(BrowserActivity browser:new ArrayList<>(openBrowsers))
+            for(BrowserTab tab:browser.tabs)if(tab.privateProfile==null)regularViews.add(tab.web);
+        BrowserThirdPartyCookies.Change result=BrowserThirdPartyCookies.configure(browserPrefs,regularViews,allow);
+        if(result.saved())notice(allow?"Third-party cookies allowed in normal tabs.":"Third-party cookies blocked in normal tabs.");
+        else notice(result.restored()?"Cookie preference could not be changed. Previous settings kept.":
+            "Cookie preference could not be changed completely. Reopen Browser before relying on its cookie policy.");
     }
     private void showLocationPrivacy(){
         OwnerWorkspace page=new OwnerWorkspace(this,"Website location");
@@ -3614,6 +4048,7 @@ public final class BrowserActivity extends Activity {
             page.heading("Current tab");
             page.add(page.body,page.text((tab==null?0:tab.blocked.get())+" blocked requests",19,DesignSystem.TEXT,true));
             page.gap(7);page.add(page.body,page.text((tab==null?0:tab.popups.get())+" blocked popups",15,DesignSystem.TEXT,false));
+            page.gap(7);page.add(page.body,page.text((tab==null?0:tab.scriptDialogBlocks.get())+" blocked script dialogs",15,DesignSystem.TEXT,false));
             if(full&&!loading){
                 page.heading("Ad and tracker filters");
                 page.add(page.body,page.text(java.text.NumberFormat.getIntegerInstance().format(protection.subscriptionRules())+
@@ -3636,6 +4071,17 @@ public final class BrowserActivity extends Activity {
                 try{protection.allowSite(currentUrl,!protection.isAllowedSite(currentUrl));}
                 catch(Exception error){notice("Site exception unavailable");}
             });
+            if(tab!=null&&BrowserNavigationPolicy.isWeb(currentUrl)){
+                long reviewEpoch=tab.navigationEpoch;
+                String mode=switch(tab.scriptDialogs.mode()){
+                    case AUTOMATIC -> "Automatic spam protection";
+                    case ALLOW_PAGE -> "Allow repeated dialogs until navigation";
+                    case BLOCK_PAGE -> "Block dialogs until navigation";
+                };
+                page.row("shield","Page dialogs",mode,()->{
+                    page.dialog.dismiss();choosePageDialogMode(tab,currentUrl,reviewEpoch);
+                });
+            }
             if(!privateSite&&BrowserNavigationPolicy.isWeb(currentUrl)){
                 boolean scripted=protection.scriptedPopupAllowed(currentUrl);
                 page.row("globe",scripted?"Block scripted popups":"Allow scripted popups",
@@ -3736,6 +4182,12 @@ public final class BrowserActivity extends Activity {
     }
     @Override protected void onActivityResult(int requestCode,int resultCode,Intent data){
         super.onActivityResult(requestCode,resultCode,data);
+        if(requestCode>=OFFLINE_EXPORT_FIRST_CODE&&requestCode<=OFFLINE_EXPORT_LAST_CODE){
+            receiveOfflineExport(requestCode,resultCode,data);return;
+        }
+        if(requestCode>=FILE_UPLOAD_FIRST_CODE&&requestCode<=FILE_UPLOAD_LAST_CODE){
+            receiveFileUploadResult(requestCode,resultCode,data);return;
+        }
         if(requestCode==SAVED_COPY_CODE){finishSavedCopy(resultCode,data);return;}
         if(requestCode==HOME_WALLPAPER_CODE){if(resultCode==RESULT_OK&&data!=null&&data.getData()!=null&&current()!=null&&current().privateProfile==null)importHomeWallpaper(data.getData());return;}
         if(requestCode==VAULT_EXPORT_FILE||requestCode==VAULT_IMPORT_FILE){
@@ -4165,6 +4617,7 @@ public final class BrowserActivity extends Activity {
         }
     }
     @Override protected void onStop() {
+        finishScriptDialog(pendingScriptDialog,false);
         fullscreenMedia.end();
         finishSiteRequest(false);
         if(activeBrowser==this)activeBrowser=null;
@@ -4173,8 +4626,20 @@ public final class BrowserActivity extends Activity {
         super.onStop();
     }
     @Override protected void onResume(){
-        super.onResume();
+        super.onResume();browserResumed=true;
         consumePasswordCenterRequest();
+        deliverFileUploadIfReady();
+        launchOfflinePickerIfReady();
+    }
+    @Override public void onWindowFocusChanged(boolean focused){
+        super.onWindowFocusChanged(focused);
+        if(focused){deliverFileUploadIfReady();launchOfflinePickerIfReady();}
+    }
+    @Override protected void onPause(){
+        browserResumed=false;
+        FileUploadRequest request=pendingFileUpload;
+        if(request!=null&&!request.pickerStarted)finishFileUpload(request,null);
+        super.onPause();
     }
     private static void flushRegularCookies(){
         // Cookie-store availability is independent of page completion and
@@ -4200,6 +4665,10 @@ public final class BrowserActivity extends Activity {
         out.putInt("current",normalActiveIndex());
     }
     @Override protected void onDestroy() {
+        finishOfflineArchive(pendingOfflineArchive);
+        finishScriptDialog(pendingScriptDialog,false);
+        finishFileUpload(pendingFileUpload,null);filePickerInFlight=null;
+        filePickerMetadataIo.shutdownNow();
         fullscreenMedia.end();
         openBrowsers.remove(this);
         protection.removeObserver(shieldObserver);
@@ -4235,6 +4704,8 @@ public final class BrowserActivity extends Activity {
         volatile String pageUrl="";
         final AtomicInteger blocked=new AtomicInteger(0);
         final AtomicInteger popups=new AtomicInteger(0);
+        final AtomicInteger scriptDialogBlocks=new AtomicInteger(0);
+        final BrowserScriptDialogGate scriptDialogs=new BrowserScriptDialogGate();
         final BrowserNavigationPolicy.DocumentTitle title=new BrowserNavigationPolicy.DocumentTitle();
         final String mobileUserAgent,privateProfile;
         boolean desktop,popup;
