@@ -62,6 +62,16 @@ final class ControlPrivateVpn {
   private static volatile GoBackend backend;
   private static volatile boolean runtimeProfileUncertain;
   private static final java.util.concurrent.atomic.AtomicBoolean TRANSITION=new java.util.concurrent.atomic.AtomicBoolean(false);
+  // Keep the authenticated Nexus receipt synchronized with real route
+  // transitions, not only Android's default-network callback or five-second
+  // renewal timer. A WireGuard handle may survive a peer/underlay change.
+  private static boolean beginNexusObservedTransition(){
+    if(!TRANSITION.compareAndSet(false,true))return false;
+    ControlNexusRoutePublisher.changed();return true;
+  }
+  private static void endNexusObservedTransition(){
+    TRANSITION.set(false);ControlNexusRoutePublisher.changed();
+  }
   private static volatile String connectionState="off";
   private static final java.util.concurrent.atomic.AtomicLong TUNNEL_GENERATION=new java.util.concurrent.atomic.AtomicLong();
   // The VPN Network handle can survive a Wi-Fi/Ethernet/cellular handover.
@@ -99,6 +109,7 @@ final class ControlPrivateVpn {
         connectionState=state==State.UP?"tunnel_up":"off";
         if(state!=State.UP){activeLan=null;runtimeProfileUncertain=false;}
       }
+      ControlNexusRoutePublisher.changed();
     }
   };
   private ControlPrivateVpn(){}
@@ -868,7 +879,7 @@ final class ControlPrivateVpn {
   static void registerAndroidAlwaysOn(Context context){
     Context app=context.getApplicationContext();
     GoBackend.setAlwaysOnCallback(()->{
-      if(!TRANSITION.compareAndSet(false,true))return;
+      if(!beginNexusObservedTransition())return;
       WORKER.execute(()->{
         try{
           if(tunnelUp()||VpnService.prepare(app)!=null)return;
@@ -898,7 +909,7 @@ final class ControlPrivateVpn {
         }catch(Exception|LinkageError unavailable){
           lastErrorCode="always_on_restore_unverified";
         }finally{
-          TRANSITION.set(false);AgentService.refreshPairedAddress();PhoneDirectMcp.networkChanged();
+          endNexusObservedTransition();AgentService.refreshPairedAddress();PhoneDirectMcp.networkChanged();
         }
       });
     });
@@ -914,7 +925,7 @@ final class ControlPrivateVpn {
   static void switchProtected(Activity owner,RegionalExit choice,Consumer<String> report){
     requireLocal(owner);
     Context c=owner.getApplicationContext();
-    if(!canSwitchProtected(c)||!TRANSITION.compareAndSet(false,true)){
+    if(!canSwitchProtected(c)||!beginNexusObservedTransition()){
       report.accept("No switch started. Android’s block-without-VPN setting and a verified Windows relay are required.");return;
     }
     WORKER.execute(()->{
@@ -998,7 +1009,7 @@ final class ControlPrivateVpn {
           }
         }
       }finally{
-        TRANSITION.set(false);AgentService.refreshPairedAddress();PhoneDirectMcp.networkChanged();
+        endNexusObservedTransition();AgentService.refreshPairedAddress();PhoneDirectMcp.networkChanged();
       }
       if(completed&&refreshGeneration>=0){
         try{scheduleNativeRefresh(c,refreshGeneration,refreshIdentity,5L);}
@@ -1246,6 +1257,7 @@ final class ControlPrivateVpn {
   static long underlayGeneration(){return UNDERLAY_GENERATION.get();}
   static void observedPhysicalRouteChange(Context owner){
     UNDERLAY_GENERATION.incrementAndGet();
+    ControlNexusRoutePublisher.changed();
     if(backend!=null)queueUnderlayProbe(owner.getApplicationContext());
   }
   private static void queueUnderlayProbe(Context c){
@@ -1289,18 +1301,18 @@ final class ControlPrivateVpn {
     if(VpnService.prepare(owner)!=null){
       report.accept("Android VPN approval required");return;
     }
-    if(!TRANSITION.compareAndSet(false,true)){report.accept("VPN operation already in progress");return;}
+    if(!beginNexusObservedTransition()){report.accept("VPN operation already in progress");return;}
     try{
       android.net.ConnectivityManager cm=owner.getSystemService(android.net.ConnectivityManager.class);
       android.net.Network n=cm==null?null:cm.getActiveNetwork();
       android.net.NetworkCapabilities caps=n==null?null:cm.getNetworkCapabilities(n);
       if(tunnelUp()){
-        TRANSITION.set(false);report.accept("Asterion VPN is already active. Disconnect before changing routes.");return;
+        endNexusObservedTransition();report.accept("Asterion VPN is already active. Disconnect before changing routes.");return;
       }
       if(caps!=null&&caps.hasTransport(android.net.NetworkCapabilities.TRANSPORT_VPN)){
-        TRANSITION.set(false);report.accept("Disconnect the existing Android VPN before connecting Asterion");return;
+        endNexusObservedTransition();report.accept("Disconnect the existing Android VPN before connecting Asterion");return;
       }
-    }catch(Exception e){TRANSITION.set(false);report.accept("Could not verify existing VPN state");return;}
+    }catch(Exception e){endNexusObservedTransition();report.accept("Could not verify existing VPN state");return;}
     connectionState="starting";lastErrorCode="";coexistenceProof=null;
     WORKER.submit(()->{
       long started=android.os.SystemClock.elapsedRealtime();
@@ -1440,7 +1452,7 @@ final class ControlPrivateVpn {
             "Could not confirm the VPN stopped. Check Android VPN settings.":
             "Could not start the VPN. Check your connection and try again."));
       }finally{
-        TRANSITION.set(false);
+        endNexusObservedTransition();
         AgentService.refreshPairedAddress();PhoneDirectMcp.networkChanged();
         if(admittedGeneration>=0){
           final long exactGeneration=admittedGeneration;
@@ -1453,7 +1465,7 @@ final class ControlPrivateVpn {
 
   static void rejectUnverifiedDefault(Context context,String expectedProfile,long generation,Consumer<String> result){
     Context c=context.getApplicationContext();
-    if(expectedProfile.isEmpty()||generation<0||!TRANSITION.compareAndSet(false,true)){
+    if(expectedProfile.isEmpty()||generation<0||!beginNexusObservedTransition()){
       MAIN.post(()->result.accept("No automatic disconnect was confirmed."));return;
     }
     WORKER.execute(()->{
@@ -1477,7 +1489,7 @@ final class ControlPrivateVpn {
         lastErrorCode="default_exit_disconnect_unverified";
         message="Could not confirm the unverified connection stopped.";
       }finally{
-        TRANSITION.set(false);AgentService.refreshPairedAddress();PhoneDirectMcp.networkChanged();
+        endNexusObservedTransition();AgentService.refreshPairedAddress();PhoneDirectMcp.networkChanged();
       }
       final String outcome=message;
       MAIN.post(()->result.accept(outcome));
@@ -1486,7 +1498,7 @@ final class ControlPrivateVpn {
   static void disconnect(Activity owner,Consumer<String> report){
     requireLocal(owner);
     Context context=owner.getApplicationContext();
-    if(!TRANSITION.compareAndSet(false,true)){report.accept("VPN operation already in progress");return;}
+    if(!beginNexusObservedTransition()){report.accept("VPN operation already in progress");return;}
     WORKER.submit(()->{
       try{
         if(!pref(context).edit().remove(LOCKDOWN_PROFILE).commit())
@@ -1504,7 +1516,7 @@ final class ControlPrivateVpn {
       }catch(Exception e){
         lastErrorCode=e.getClass().getSimpleName();
         MAIN.post(()->report.accept("Could not confirm the VPN stopped. Check Android VPN settings."));
-      }finally{TRANSITION.set(false);}
+      }finally{endNexusObservedTransition();}
     });
   }
   private static String providerEnrollmentState(Context context){
