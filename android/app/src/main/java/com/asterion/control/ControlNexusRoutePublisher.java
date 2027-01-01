@@ -87,6 +87,13 @@ final class ControlNexusRoutePublisher {
         }catch(Exception|LinkageError unavailable){return null;}
         return null;
     }
+    /** Android qualification can observe the real local route candidate
+     * without implying the separately installed Nexus accepted its receipt. */
+    static boolean hasCurrentRoute(Context context){return observation(context)!=null;}
+    static boolean hasAcknowledgedCurrentRoute(Context context){
+        Snapshot current=observation(context);long age=SystemClock.elapsedRealtime()-lastSent;
+        return current!=null&&current.equals(admitted)&&lastSent>=0&&age>=0&&age<=30000L;
+    }
     private static JSONObject packet(Context context,Snapshot snapshot,String activation,String state)throws Exception{
         int boot=android.provider.Settings.Global.getInt(context.getContentResolver(),"boot_count",-1);
         if(boot<0)throw new SecurityException("Android boot identity unavailable");

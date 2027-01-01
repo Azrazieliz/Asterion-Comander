@@ -96,8 +96,13 @@ final class VpnEvidencePolicy {
         }catch(java.net.UnknownHostException|NumberFormatException invalid){return "";}
     }
 
-    static String[] traceObservation(String body){
-        String address=null,country=null;
+    /** Cloudflare may return an actual globally routable address while
+     * geography is unavailable (for example a Tor-specific T1 or XX code).
+     * Separate these independent statements. Duplicate IP fields always
+     * invalidate the address; ambiguous geography never qualifies country.
+     */
+    static String[] traceAddressObservation(String body){
+        String address=null,country=null;boolean countryConflict=false;
         if(body==null)return new String[]{"",""};
         for(String line:body.split("\\R")){
             if(line.startsWith("ip=")){
@@ -105,12 +110,32 @@ final class VpnEvidencePolicy {
                 String raw=line.substring(3);
                 address=observedPublicAddress(raw,raw.contains(":"));
             }else if(line.startsWith("loc=")){
-                if(country!=null)return new String[]{"",""};
+                if(country!=null)countryConflict=true;
                 country=line.substring(4);
             }
         }
-        if(address==null||address.isEmpty()||!validExitCountry(country))return new String[]{"",""};
-        return new String[]{address,country};
+        if(address==null||address.isEmpty())return new String[]{"",""};
+        return new String[]{address,!countryConflict&&validExitCountry(country)?country:""};
+    }
+    /** Existing geography-specific callers still require BOTH facts. */
+    static String[] traceObservation(String body){
+        String[] result=traceAddressObservation(body);
+        return result[1].isEmpty()?new String[]{"",""}:result;
+    }
+    static String publicAddress(String ip){
+        return ip==null?"":observedPublicAddress(ip,ip.contains(":"));
+    }
+    static boolean samePublicFamily(String first,String second){
+        String a=publicAddress(first),b=publicAddress(second);
+        return !a.isEmpty()&&!b.isEmpty()&&a.contains(":")==b.contains(":");
+    }
+    /** Both the actual Tor authority AND an independently observed changed
+     * address in the original address family are necessary. Unknown
+     * geography is not permission to accept an absent or unchanged IP. */
+    static boolean independentlyReplacedTor(String direct,boolean torClaim,String torIp,String independent){
+        String before=publicAddress(direct),tor=publicAddress(torIp),after=publicAddress(independent);
+        return !before.isEmpty()&&!tor.isEmpty()&&torClaim&&!tor.equals(before)&&
+            samePublicFamily(before,after)&&!after.equals(before);
     }
     static boolean sameExitProfile(String observed,String current){
         return observed!=null&&!observed.isEmpty()&&observed.equals(current);

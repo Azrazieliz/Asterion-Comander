@@ -209,7 +209,8 @@ public final class ControlTorRouteService extends VpnService {
     }
     private void bootstrap(int port,int http){
         try{
-            Proxy proxy=new Proxy(Proxy.Type.HTTP,new InetSocketAddress("127.0.0.1",http));JSONObject proof=torCheck(proxy);String exit=proof.optString("IP","");
+            Proxy proxy=new Proxy(Proxy.Type.HTTP,new InetSocketAddress("127.0.0.1",http));JSONObject proof=torCheck(proxy);
+            String exit=VpnEvidencePolicy.publicAddress(proof.optString("IP",""));
             if(!TorProofPolicy.isTor(proof.optBoolean("IsTor",false),exit)||directIp.equals(exit))throw new IllegalStateException("Tor exit not established");
             ui.post(()->{if(!closing)openRoute(port);});
         }catch(Exception pending){android.util.Log.d("ControlTorRoute","Tor bootstrap pending",pending);ui.post(()->{establishing=false;poll();});}
@@ -239,12 +240,25 @@ public final class ControlTorRouteService extends VpnService {
             try{
                 if(!routeRunning)throw new IllegalStateException("native transport stopped");
                 Network routed=awaitVpnNetwork();
-                JSONObject proof=new JSONObject(body(TorProofPolicy.CHECK_URL,Proxy.NO_PROXY,routed));String[] independent=VpnEvidencePolicy.traceObservation(body("https://www.cloudflare.com/cdn-cgi/trace",Proxy.NO_PROXY,routed));String ip=proof.optString("IP","");
-                android.util.Log.i("ControlTorRoute","VPN-bound proof: tor="+proof.optBoolean("IsTor",false)+"; torExit differs="+!directIp.equals(ip)+"; independent exit differs="+!directIp.equals(independent[0])+"; independent address observed="+!independent[0].isBlank());
-                if(!TorProofPolicy.isTor(proof.optBoolean("IsTor",false),ip)||ip.equals(directIp)||independent[0].isBlank()||independent[0].equals(directIp))throw new IllegalStateException("public exit not replaced");
+                JSONObject proof=new JSONObject(body(TorProofPolicy.CHECK_URL,Proxy.NO_PROXY,routed));
+                String ip=VpnEvidencePolicy.publicAddress(proof.optString("IP",""));
+                if(!TorProofPolicy.isTor(proof.optBoolean("IsTor",false),ip)||ip.equals(directIp))
+                    throw new IllegalStateException("official Tor exit not established");
+                IndependentExit measured=independentExit(this,routed,directIp);
+                String[] independent=new String[]{measured.ip(),measured.country()};
+                if(!currentVerifiedNetwork(routed,generation))throw new IllegalStateException("protected network changed during verification");
+                boolean comparable=VpnEvidencePolicy.samePublicFamily(directIp,independent[0]);
+                android.util.Log.i("ControlTorRoute","VPN-bound proof: tor="+proof.optBoolean("IsTor",false)+"; torExit differs="+!directIp.equals(ip)+
+                    "; independent source="+measured.provider()+"; independent address observed="+!independent[0].isBlank()+
+                    "; independent family comparable="+comparable+"; independent exit differs="+(comparable&&!directIp.equals(independent[0]))+
+                    "; independent geography observed="+!independent[1].isBlank());
+                if(!VpnEvidencePolicy.independentlyReplacedTor(directIp,proof.optBoolean("IsTor",false),ip,independent[0]))
+                    throw new IllegalStateException("independent public exit not replaced");
                 boolean foreign=!directCountry.isBlank()&&!independent[1].isBlank()&&!directCountry.equals(independent[1]);
                 ui.post(()->{
-                    if(closing||!routeRunning||!generation.equals(routeGeneration))return;rotating=false;
+                    if(closing||!generation.equals(routeGeneration))return;
+                    if(!currentVerifiedNetwork(routed,generation)){fail("Protected network changed during verification; the protected verification will retry.");return;}
+                    rotating=false;
                     // Do not request a particular country or encode the
                     // user's location. Compare independently observed exit
                     // geography with the actual direct baseline.
@@ -253,13 +267,52 @@ public final class ControlTorRouteService extends VpnService {
                         state("geographic_check","Public IP replaced. Seeking a different observed exit country ("+automaticExitAttempts+"/"+MAX_AUTOMATIC_EXIT_ATTEMPTS+").",true,true,independent[1],ip,false);
                         send(2);ui.postDelayed(()->verifyRoutedExit(ip),14000);return;
                     }
-                    String note=foreign?"Public IP and foreign exit verified; full leakage qualification pending.":previous!=null&&previous.equals(ip)?"Public IP replaced; Tor has not verified a changed exit or different country.":"Public IP replaced; a different country is not yet verified.";
+                    String note=foreign?"Public IP and foreign exit verified; full leakage qualification pending.":
+                        independent[1].isBlank()?"Public IP replaced; exit country unavailable. Full leakage qualification pending.":
+                        previous!=null&&previous.equals(ip)?"Public IP replaced; Tor has not verified a changed exit or different country.":"Public IP replaced; a different country is not yet verified.";
                     verifiedHandle=routed.getNetworkHandle();
                     state("ip_verified",note,true,true,independent[1],ip,foreign);
                 });
             }catch(Exception|LinkageError unavailable){android.util.Log.w("ControlTorRoute","Public exit verification unavailable",unavailable);ui.post(()->{if(!closing&&generation.equals(routeGeneration))fail("Public exit not verified. The route remains enabled without direct fallback; the protected verification will retry.");});}
             finally{verifying=false;}
         });
+    }
+    private static boolean controlOwnsCurrentNetwork(Context context,Network routed){
+        if(routed==null)return false;
+        try{
+            ConnectivityManager cm=context.getSystemService(ConnectivityManager.class);
+            NetworkCapabilities capability=cm.getNetworkCapabilities(routed);
+            return routed.equals(cm.getActiveNetwork())&&capability!=null&&capability.hasTransport(NetworkCapabilities.TRANSPORT_VPN)
+                &&capability.getOwnerUid()==context.getApplicationInfo().uid;
+        }catch(Exception invalid){return false;}
+    }
+    private boolean currentVerifiedNetwork(Network routed,String generation){
+        return !closing&&routeRunning&&generation.equals(routeGeneration)&&controlOwnsCurrentNetwork(this,routed);
+    }
+    record IndependentExit(String ip,String country,String provider){}
+    /** The Tor authority and independent public service both go through
+     * the exact admitted Android Network. If Cloudflare has a comparable
+     * address, including an unchanged one, never replace that observation
+     * to hide a leak. Only missing/mismatched-family evidence permits a
+     * fixed independent same-family endpoint. No direct or unbound fallback.
+     */
+    static IndependentExit independentExit(Context context,Network network,String baseline)throws Exception{
+        if(!controlOwnsCurrentNetwork(context,network)||VpnEvidencePolicy.publicAddress(baseline).isBlank())
+            throw new IllegalArgumentException("exact protected route and baseline required");
+        String[] trace=new String[]{"",""};
+        try{trace=VpnEvidencePolicy.traceAddressObservation(body("https://www.cloudflare.com/cdn-cgi/trace",Proxy.NO_PROXY,network));}
+        catch(Exception unavailable){android.util.Log.d("ControlTorRoute","Independent trace unavailable");}
+        if(!controlOwnsCurrentNetwork(context,network))throw new IllegalStateException("protected network changed");
+        if(VpnEvidencePolicy.samePublicFamily(baseline,trace[0]))
+            return new IndependentExit(trace[0],trace[1],"cloudflare");
+        boolean ipv6=baseline.contains(":");
+        String endpoint=ipv6?"https://api6.ipify.org?format=json":"https://api.ipify.org?format=json";
+        String alternate=VpnEvidencePolicy.publicAddress(new JSONObject(body(endpoint,Proxy.NO_PROXY,network)).optString("ip",""));
+        if(!controlOwnsCurrentNetwork(context,network)||!VpnEvidencePolicy.samePublicFamily(baseline,alternate))
+            throw new IllegalStateException("independent same-family protected address unavailable");
+        // Country from an incomparable or unavailable trace cannot be
+        // assigned to this alternate exit.
+        return new IndependentExit(alternate,"","ipify");
     }
     private Network awaitVpnNetwork()throws Exception{
         ConnectivityManager manager=getSystemService(ConnectivityManager.class);long end=android.os.SystemClock.elapsedRealtime()+15000;
@@ -278,7 +331,7 @@ public final class ControlTorRouteService extends VpnService {
         try{if(c.getResponseCode()!=200)throw new IllegalStateException("verification response unavailable");try(InputStream in=c.getInputStream()){ByteArrayOutputStream raw=new ByteArrayOutputStream();byte[] buffer=new byte[2048];for(int count;(count=in.read(buffer))!=-1;){if(raw.size()+count>8192)throw new IllegalStateException("verification response too large");raw.write(buffer,0,count);}return new String(raw.toByteArray(),StandardCharsets.UTF_8);}}finally{c.disconnect();}
     }
     private static JSONObject torCheck(Proxy proxy)throws Exception{return new JSONObject(body(TorProofPolicy.CHECK_URL,proxy));}
-    private static String[] trace(Proxy proxy)throws Exception{return VpnEvidencePolicy.traceObservation(body("https://www.cloudflare.com/cdn-cgi/trace",proxy));}
+    private static String[] trace(Proxy proxy)throws Exception{return VpnEvidencePolicy.traceAddressObservation(body("https://www.cloudflare.com/cdn-cgi/trace",proxy));}
     private void closeRoute(){if(closing)return;closing=true;ui.removeCallbacksAndMessages(null);
         routeRunning=false;verifiedHandle=0;lastRelayObservation=-1;
         current=new State("off","Protection off",false,false,"","",false);ControlNexusRoutePublisher.changed();

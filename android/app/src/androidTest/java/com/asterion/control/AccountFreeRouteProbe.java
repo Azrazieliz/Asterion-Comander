@@ -46,10 +46,10 @@ public final class AccountFreeRouteProbe extends Instrumentation {
     private static JSONObject torProof()throws Exception{return new JSONObject(body(TorProofPolicy.CHECK_URL));}
     private static String[] readyTrace()throws Exception{
         long deadline=SystemClock.elapsedRealtime()+60000;Exception last=null;
-        do{try{String[] observed=trace();if(!observed[0].isBlank()&&!observed[1].isBlank())return observed;}catch(Exception failure){last=failure;}SystemClock.sleep(1200);}while(SystemClock.elapsedRealtime()<deadline);
+        do{try{String[] observed=trace();if(!observed[0].isBlank())return observed;}catch(Exception failure){last=failure;}SystemClock.sleep(1200);}while(SystemClock.elapsedRealtime()<deadline);
         throw new IllegalStateException("Public network baseline unavailable",last);
     }
-    private static String[] trace()throws Exception{return VpnEvidencePolicy.traceObservation(body("https://www.cloudflare.com/cdn-cgi/trace"));}
+    private static String[] trace()throws Exception{return VpnEvidencePolicy.traceAddressObservation(body("https://www.cloudflare.com/cdn-cgi/trace"));}
     @Override public void onStart(){JSONObject result=new JSONObject();Bundle receipt=new Bundle();int code=Activity.RESULT_CANCELED;
         try{
             Context target=getTargetContext();if(!ControlTorRouteService.available(target))throw new AssertionError("signed relay component unavailable");
@@ -71,16 +71,32 @@ public final class AccountFreeRouteProbe extends Instrumentation {
             // or package permission is granted by the instrumentation code.
             boolean accepted=press("OK",15000)||press("Allow",3000);result.put("actualAndroidSystemPermissionClicked",accepted);
             long deadline=SystemClock.elapsedRealtime()+210000;ControlTorRouteService.State status=ControlTorRouteService.status();
-            while(SystemClock.elapsedRealtime()<deadline&&!"ip_verified".equals(status.phase())&&!"interrupted".equals(status.phase())){SystemClock.sleep(1500);status=ControlTorRouteService.status();}
+            while(SystemClock.elapsedRealtime()<deadline&&!"ip_verified".equals(status.phase())){SystemClock.sleep(1500);status=ControlTorRouteService.status();}
             result.put("actualRouteState",status.phase()).put("actualDetail",status.detail()).put("actualTun",status.tunnel()).put("actualNativeIpReplaced",status.ipReplaced()).put("actualForeignExit",status.foreign());
             if(!status.tunnel()||!status.ipReplaced())throw new AssertionError(status.detail());
-            String[] after=readyTrace();JSONObject proof=torProof();
-            result.put("actualProtectedTrace",new org.json.JSONArray(after)).put("actualTorProjectProof",proof);
             ConnectivityManager cm=target.getSystemService(ConnectivityManager.class);Network network=cm.getActiveNetwork();NetworkCapabilities cap=cm.getNetworkCapabilities(network);LinkProperties link=cm.getLinkProperties(network);
-            result.put("actualAndroidTunnelObserved",cap!=null&&cap.hasTransport(NetworkCapabilities.TRANSPORT_VPN)).put("actualRoutes",String.valueOf(link==null?null:link.getRoutes())).put("actualDnsServers",String.valueOf(link==null?null:link.getDnsServers()));
+            ControlTorRouteService.VerifiedRoute verified=ControlTorRouteService.verifiedRoute();
+            boolean sameOwner=cap!=null&&cap.hasTransport(NetworkCapabilities.TRANSPORT_VPN)&&cap.getOwnerUid()==target.getApplicationInfo().uid
+                &&verified!=null&&verified.handle()==network.getNetworkHandle();
+            boolean localCandidate=ControlNexusRoutePublisher.hasCurrentRoute(target);
+            result.put("actualAndroidTunnelObserved",cap!=null&&cap.hasTransport(NetworkCapabilities.TRANSPORT_VPN)).put("actualRoutes",String.valueOf(link==null?null:link.getRoutes())).put("actualDnsServers",String.valueOf(link==null?null:link.getDnsServers()))
+                .put("actualControlRouteOwnerAndHandle",sameOwner).put("actualNexusRouteCandidate",localCandidate)
+                .put("actualNexusPeerPresent",target.getPackageManager().resolveContentProvider("com.asterion.nexus.asterion.bridge",0)!=null)
+                .put("actualNexusPeerReceiptObserved",ControlNexusRoutePublisher.hasAcknowledgedCurrentRoute(target));
+            if(!sameOwner||!localCandidate)throw new AssertionError("Control authenticated route candidate missing");
+            // Obtain another actual public observation, rather than copying
+            // the successful service result. The request is pinned to the
+            // independently observed Control-owned Android Network.
+            ControlTorRouteService.IndependentExit independent=ControlTorRouteService.independentExit(target,network,baseline[0]);
+            String[] after=new String[]{independent.ip(),independent.country()};JSONObject proof=torProof();
+            result.put("actualProtectedTrace",new org.json.JSONArray(after)).put("actualIndependentProvider",independent.provider())
+                .put("actualIndependentGeographyAvailable",!after[1].isBlank()).put("actualTorProjectProof",proof);
             try{result.put("actualIpv6PublicExit",body("https://api6.ipify.org?format=json"));}catch(Exception unavailable){result.put("actualIpv6PublicExit","unavailable");}
             result.put("independentDnsLeakQualification",false).put("independentIpv6LeakQualification",false).put("ownerHandsetQualified",false);
-            if(proof.optString("IP").equals(direct.optString("IP"))||after[0].equals(baseline[0])||!TorProofPolicy.isTor(proof.optBoolean("IsTor",false),proof.optString("IP"))||!result.optBoolean("actualAndroidTunnelObserved"))throw new AssertionError("independent public IP route proof failed");
+            if(!VpnEvidencePolicy.independentlyReplacedTor(baseline[0],proof.optBoolean("IsTor",false),proof.optString("IP"),after[0])||
+                VpnEvidencePolicy.publicAddress(proof.optString("IP")).equals(VpnEvidencePolicy.publicAddress(direct.optString("IP")))||
+                !network.equals(cm.getActiveNetwork())||!result.optBoolean("actualAndroidTunnelObserved"))
+                throw new AssertionError("independent public IP route proof failed");
             result.put("status","public_ip_replacement_verified");code=Activity.RESULT_OK;
         }catch(Throwable failure){try{result.put("status","unqualified").put("failure",failure.getClass().getSimpleName()+": "+String.valueOf(failure.getMessage())+(failure.getCause()==null?"":"; "+failure.getCause()));}catch(Exception ignored){}}
         finally{

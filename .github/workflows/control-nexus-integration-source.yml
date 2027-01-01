@@ -8,6 +8,8 @@ on:
       - 'android/app/src/main/java/com/asterion/control/ControlNexus*.java'
       - 'android/app/src/main/java/com/asterion/control/AppBridge.java'
       - 'android/app/src/main/java/com/asterion/control/ControlTorRouteService.java'
+      - 'android/app/src/main/java/com/asterion/control/VpnEvidencePolicy.java'
+      - 'android/app/src/androidTest/java/com/asterion/control/AccountFreeRouteProbe.java'
       - 'android/app/src/main/java/com/asterion/control/ControlApplication.java'
       - 'android/app/src/main/java/com/asterion/control/ControlIntegrationServices.java'
       - 'android/app/src/main/java/com/asterion/control/ControlCognitionActivity.java'
@@ -47,8 +49,8 @@ jobs:
           mkdir -p /tmp/control-nexus-contracts
           SRC=android/app/src/main/java/com/asterion/control
           TEST=tests/java/com/asterion/control
-          javac -encoding UTF-8 -d /tmp/control-nexus-contracts "$SRC"/{VpnRouteScope,ControlNexusRoutePolicy,BrowserNavigationPolicy,TorAddressPolicy,TorRoutePolicy,BrowserDownloadContract,PartnerDispatchPolicy}.java "$TEST"/{ControlNexusRoutePolicyTest,BrowserDownloadContractTest,PartnerDispatchPolicyTest}.java
-          for test in ControlNexusRoutePolicyTest BrowserDownloadContractTest PartnerDispatchPolicyTest; do
+          javac -encoding UTF-8 -d /tmp/control-nexus-contracts "$SRC"/{VpnRouteScope,VpnEvidencePolicy,TorProofPolicy,ControlNexusRoutePolicy,BrowserNavigationPolicy,TorAddressPolicy,TorRoutePolicy,BrowserDownloadContract,PartnerDispatchPolicy}.java "$TEST"/{ControlNexusRoutePolicyTest,VpnEvidencePolicyTest,TorProofPolicyTest,BrowserDownloadContractTest,PartnerDispatchPolicyTest}.java
+          for test in ControlNexusRoutePolicyTest VpnEvidencePolicyTest TorProofPolicyTest BrowserDownloadContractTest PartnerDispatchPolicyTest; do
             java -ea -cp /tmp/control-nexus-contracts com.asterion.control.$test
           done
       - name: Verify the actual scoped library client, revocation and receipts

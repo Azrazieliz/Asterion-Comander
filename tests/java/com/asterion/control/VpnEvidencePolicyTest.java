@@ -79,6 +79,24 @@ public final class VpnEvidencePolicyTest {
         expect("JP",VpnEvidencePolicy.traceObservation("ip=1.1.1.1\nloc=JP\n")[1]);
         expect("",VpnEvidencePolicy.traceObservation("ip=1.1.1.1\nloc=JP\nloc=US\n")[1]);
         expect("",VpnEvidencePolicy.traceObservation("ip=192.168.0.1\nloc=JP\n")[1]);
+        // Numeric public IP and geography are independent observations.
+        expect("1.1.1.1",VpnEvidencePolicy.traceAddressObservation("ip=1.1.1.1\nloc=T1\n")[0]);
+        expect("",VpnEvidencePolicy.traceAddressObservation("ip=1.1.1.1\nloc=T1\n")[1]);
+        expect("1.1.1.1",VpnEvidencePolicy.traceAddressObservation("ip=1.1.1.1\nloc=XX\n")[0]);
+        expect("1.1.1.1",VpnEvidencePolicy.traceAddressObservation("ip=1.1.1.1\n")[0]);
+        expect("",VpnEvidencePolicy.traceObservation("ip=1.1.1.1\nloc=T1\n")[0]);
+        expect("",VpnEvidencePolicy.traceAddressObservation("ip=1.1.1.1\nip=8.8.8.8\nloc=JP\n")[0]);
+        expect("",VpnEvidencePolicy.traceAddressObservation("ip=127.0.0.1\nloc=T1\n")[0]);
+        expect("1.1.1.1",VpnEvidencePolicy.traceAddressObservation("ip=1.1.1.1\nloc=JP\nloc=US\n")[0]);
+        expect("",VpnEvidencePolicy.traceAddressObservation("ip=1.1.1.1\nloc=JP\nloc=US\n")[1]);
+        expect(true,VpnEvidencePolicy.independentlyReplacedTor("1.1.1.1",true,"8.8.8.8","8.8.4.4"));
+        expect(false,VpnEvidencePolicy.independentlyReplacedTor("1.1.1.1",true,"8.8.8.8",""));
+        expect(false,VpnEvidencePolicy.independentlyReplacedTor("1.1.1.1",true,"8.8.8.8","1.1.1.1"));
+        expect(false,VpnEvidencePolicy.independentlyReplacedTor("1.1.1.1",true,"8.8.8.8","2606:4700:4700::1111"));
+        expect(false,VpnEvidencePolicy.independentlyReplacedTor("1.1.1.1",false,"8.8.8.8","8.8.4.4"));
+        expect(false,VpnEvidencePolicy.independentlyReplacedTor("1.1.1.1",true,"127.0.0.1","8.8.4.4"));
+        expect(false,VpnEvidencePolicy.independentlyReplacedTor("2606:4700:4700::1111",true,"8.8.8.8","2606:4700:4700:0:0:0:0:1111"));
+
         expect(false,VpnEvidencePolicy.sameExitProfile("",""));
         expect(false,VpnEvidencePolicy.sameExitProfile("observed","changed"));
         expect(true,VpnEvidencePolicy.sameExitProfile("observed","observed"));
