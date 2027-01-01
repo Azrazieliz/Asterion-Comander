@@ -205,7 +205,9 @@ def owner_panel():
     source = (JAVA / "MainActivity.java").read_text(encoding="utf-8")
     panel = source[source.index("private void showAppIntegrationActions("):
                    source.index("private void showPartnerEvidence(")]
-    assert "showPhoneAiChat(){startActivity(new Intent(this,ControlCognitionActivity.class));}" in source
+    assert "showPhoneAiChat(){startActivity(new Intent(this,AssistantActivity.class)" in source
+    assert "showPhoneAiWork(){startActivity(new Intent(this,ControlCognitionActivity.class));}" in source
+    assert "dialog.dismiss();showPhoneAiWork();" in panel
     tools = source[source.index("private View scrollTools()"):source.index("return scroll(toolsBody);")]
     assert 'sectionTitle(toolsBody,"Tools"' in tools
     assert any('"Manage applications"' in line and "this::showAppBridgeApprovals" in line
@@ -242,7 +244,7 @@ def owner_panel():
             void margin(LinearLayout p,android.view.View item,int y){}
             void fitWorkspace(AlertDialog dialog,int height){}
             String observedNotice(JSONObject report){return nexusLibraryNotice(BrowserDownloadContract.NEXUS,report);}
-            void showPhoneAiChat(){localOpens++;}
+            void showPhoneAiWork(){localOpens++;}
             java.util.Set<String> trackedApps(){return java.util.Set.of();}
             boolean markTrackedApp(String pkg,boolean flag){throw new AssertionError(pkg);}
             void toast(String text){throw new AssertionError(text);}

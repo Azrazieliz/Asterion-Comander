@@ -66,6 +66,11 @@ public final class BrowserActivity extends Activity {
     // Only the real foreground WebView URL can authorize vault Autofill.
     // The OS AssistStructure's webDomain alone is not trusted.
     private static volatile BrowserActivity activeBrowser;
+    // Only the dedicated normal WebView profile has an explicit data wipe.
+    // Prevent new regular-page traffic while its asynchronous wipe is pending;
+    // private WebViews continue to use their separate profiles.
+    private static volatile boolean normalWebsiteDataClearing;
+    private static long normalWebsiteDataClearSequence;
     // Browser Activities share this process and permission policy. Keep
     // lifecycle-only membership to retire already-granted hidden tabs too.
     private static final java.util.Set<BrowserActivity> openBrowsers=
@@ -93,6 +98,8 @@ public final class BrowserActivity extends Activity {
         }
         return value[0];
     }
+    static final String EXTRA_OPEN_PASSWORDS="com.asterion.control.OPEN_PASSWORDS";
+    private static final String VAULT_MANAGER_SCOPE="vault-manager";
     private static final int MAX_TABS = 8;
     private static final String START = "about:blank";
     private final List<BrowserTab> tabs = new ArrayList<>();
@@ -102,6 +109,7 @@ public final class BrowserActivity extends Activity {
     private LinearLayout root, navigation, addressBar;
     private static boolean webDirectoryConfigured;
     private FrameLayout viewport;
+    private final BrowserFullscreenMedia fullscreenMedia=new BrowserFullscreenMedia(this);
     private EditText address;
     private BrowserTab addressEditingTab;
     private boolean updatingAddressText;
@@ -358,12 +366,14 @@ public final class BrowserActivity extends Activity {
     @Override protected void onNewIntent(Intent incoming){
         super.onNewIntent(incoming);setIntent(incoming);
         consumeAssistantSearch(incoming);
+        if(activeBrowser==this)consumePasswordCenterRequest();
     }
     private void consumeAssistantSearch(Intent incoming){
         if(incoming==null)return;
         String raw=incoming.getStringExtra("assistant_search_query");
         incoming.removeExtra("assistant_search_query");
         if(raw==null)return;
+        if(normalWebsiteDataClearing){notice("Website data is being cleared. Start the search again when it finishes.");return;}
         try{
             String query=AssistantResearchPlan.query(raw);
             if(tabs.size()>=MAX_TABS){notice("Close a tab before starting the reviewed search");return;}
@@ -453,6 +463,7 @@ public final class BrowserActivity extends Activity {
         tab.pageUrl=url;
         view.setWebViewClient(new WebViewClient() {
             @Override public boolean shouldOverrideUrlLoading(WebView web, WebResourceRequest request) {
+                if(tab.privateProfile==null&&normalWebsiteDataClearing&&!START.equals(request.getUrl().toString()))return true;
                 if(web==tab.web&&request.isForMainFrame()){
                     if(denyInitialPopup(tab,request))return true;
                     // WebView can create a provisional blank document before
@@ -476,6 +487,8 @@ public final class BrowserActivity extends Activity {
             }
             @Override public WebResourceResponse shouldInterceptRequest(
                     WebView web,WebResourceRequest request) {
+                if(tab.privateProfile==null&&normalWebsiteDataClearing)
+                    return new WebResourceResponse("text/plain","UTF-8",new java.io.ByteArrayInputStream(new byte[0]));
                 if(TorRoutePolicy.onionHost(request.getUrl().toString()))return new WebResourceResponse("text/plain","UTF-8",new java.io.ByteArrayInputStream(new byte[0]));
                 WebResourceResponse denied=protection.intercept(request,tab.pageUrl,tab.committedUrl);
                 if(denied!=null)tab.blocked.incrementAndGet();
@@ -484,6 +497,7 @@ public final class BrowserActivity extends Activity {
             @Override public void onPageStarted(WebView web,String url,
                     android.graphics.Bitmap icon) {
                 if(!tabs.contains(tab))return;
+                fullscreenMedia.end(tab);
                 if(tab.popupStart!=null&&!tab.popupStart.started(url,tab.navigationEpoch))tab.popupStart=null;
                 tab.navigationEpoch++;
                 protection.invalidateCosmetic(web);
@@ -569,6 +583,18 @@ public final class BrowserActivity extends Activity {
             }
         });
         view.setWebChromeClient(new WebChromeClient() {
+            @Override public void onShowCustomView(View media,WebChromeClient.CustomViewCallback callback){
+                fullscreenMedia.show(tab,root,media,callback,
+                    current()==tab&&activeBrowser==BrowserActivity.this&&tabs.contains(tab)&&
+                    tab.web.getParent()==viewport&&currentCommittedPageLink()!=null&&
+                    (tab.privateProfile!=null||!normalWebsiteDataClearing));
+            }
+            @Override public void onShowCustomView(View media,int requestedOrientation,WebChromeClient.CustomViewCallback callback){
+                // Keep Android's current orientation policy. The embedded
+                // media view fills the actual current window.
+                onShowCustomView(media,callback);
+            }
+            @Override public void onHideCustomView(){fullscreenMedia.end(tab);}
             @Override public boolean onCreateWindow(WebView web,boolean isDialog,
                     boolean isUserGesture,android.os.Message resultMsg) {
                 boolean shieldActive=protection.isEnabled()&&!protection.isAllowedSite(tab.pageUrl);
@@ -774,6 +800,10 @@ public final class BrowserActivity extends Activity {
     }
     private void showTab(int index) {
         if(index<0||index>=tabs.size()) return;
+        BrowserTab target=tabs.get(index);
+        if(normalWebsiteDataClearing&&target.privateProfile==null&&!START.equals(target.pageUrl)){
+            notice("Website data is being cleared. Choose the tab again when it finishes.");return;
+        }
         BrowserTab before=current();
         // Choosing the visible tab again (including after Add link) is a
         // chrome refresh, not a reason to interrupt an attached WebView.
@@ -781,6 +811,7 @@ public final class BrowserActivity extends Activity {
             !before.restorePending&&!START.equals(before.pageUrl)&&before.web.getParent()==viewport;
         if(before!=null&&before!=tabs.get(index)&&pendingSiteRequest!=null)finishSiteRequest(false);
         if(before!=null&&!keepMounted) {
+            fullscreenMedia.end(before);
             if(before!=tabs.get(index))captureTabPreview(before);
             if(before.web.getParent()==viewport)viewport.removeView(before.web);
             before.web.onPause();
@@ -825,6 +856,7 @@ public final class BrowserActivity extends Activity {
     private boolean retireFailedRenderer(BrowserTab tab,WebView web){
         int index=tabs.indexOf(tab);
         if(index<0||web!=tab.web)return true;
+        fullscreenMedia.end(tab);
         boolean selected=current()==tab;
         int selection=regularSelectionOrder.indexOf(tab);
         tab.committedUrl=null;
@@ -990,6 +1022,7 @@ public final class BrowserActivity extends Activity {
     /** Retire an exact authorized view without selecting another tab or
      * implicitly loading a deferred location between batch removals. */
     private void removeTabView(BrowserTab removed){
+        fullscreenMedia.end(removed);
         if(pendingSiteRequest!=null&&pendingSiteRequest.tab==removed)finishSiteRequest(false);
         if(addressEditingTab==removed)endAddressFocus();
         viewport.removeView(removed.web);
@@ -1374,6 +1407,9 @@ public final class BrowserActivity extends Activity {
     }
     private boolean navigate(String value) {
         if(current()==null)return false;
+        if(normalWebsiteDataClearing&&current().privateProfile==null){
+            notice("Website data is being cleared. Wait before opening another page.");return false;
+        }
         String onion=TorRoutePolicy.onionAddress(value);
         if(onion!=null){openEmbeddedTor(onion);return true;}
         if(TorAddressPolicy.looksOnion(value)){notice("Invalid onion address; not sent to search");return false;}
@@ -1389,6 +1425,9 @@ public final class BrowserActivity extends Activity {
     }
     private void navigateResolved(String url){
         BrowserTab tab=current();if(tab==null)return;
+        if(normalWebsiteDataClearing&&tab.privateProfile==null&&!START.equals(url)){
+            notice("Website data is being cleared. Wait before opening another page.");return;
+        }
         if(!START.equals(url)&&!BrowserNavigationPolicy.isWeb(url)){notice("Invalid destination");return;}
         if(pendingSiteRequest!=null)finishSiteRequest(false);
         tab.navigationEpoch++;
@@ -1577,6 +1616,9 @@ public final class BrowserActivity extends Activity {
                     }else confirmSiteDeviceBlock(tab,url,epoch,origin);
                 });
         }
+        if(tab.privateProfile==null)page.row("settings","All site permissions","Review and revoke access without reopening a site",()->{
+            page.dialog.dismiss();showSitePermissionCenter();
+        });
         page.heading("Android permissions");
         page.add(page.body,page.text("These device settings allow the browser to ask. They do not grant access to this site.",13,DesignSystem.MUTED,false));
         page.gap(10);
@@ -1599,6 +1641,175 @@ public final class BrowserActivity extends Activity {
         });
         page.show();
     }
+    /** A local view over the existing Browser exceptions and live grant
+     * holders. No new permission store or persistent private-site history. */
+    private java.util.SortedSet<String> permissionCenterOrigins(){
+        java.util.SortedSet<String> origins=BrowserSitePermissionIndex.blockedOrigins(browserPrefs.getAll(),
+            origin->origin.equals(siteDeviceOrigin(origin)));
+        for(BrowserActivity browser:new ArrayList<>(openBrowsers)){
+            for(BrowserTab tab:browser.tabs){
+                if(tab.privateProfile!=null)continue;
+                String visibleOrigin=siteDeviceOrigin(tab.committedUrl);
+                if(visibleOrigin!=null)origins.add(visibleOrigin);
+                for(String origin:tab.grantedDeviceOrigins.keySet())if(origin.equals(siteDeviceOrigin(origin)))origins.add(origin);
+            }
+        }
+        return origins;
+    }
+    private boolean permissionCenterActive(){
+        BrowserTab current=current();
+        return activeBrowser==this&&!isFinishing()&&!isDestroyed()&&current!=null&&current.privateProfile==null;
+    }
+    private void showSitePermissionCenter(){
+        if(!permissionCenterActive())return;
+        OwnerWorkspace page=new OwnerWorkspace(this,"Site permissions");
+        page.add(page.body,page.text("Site permissions are requested for a visible, verified HTTPS page only. Allow once does not create permanent access.",14,DesignSystem.MUTED,false));
+        page.heading("Sites");
+        try{
+            java.util.SortedSet<String> origins=permissionCenterOrigins();
+            if(origins.isEmpty())page.add(page.body,page.text("No blocked sites or open regular-site permission records.",14,DesignSystem.MUTED,false));
+            for(String origin:origins){
+                int holders=siteGrantHolders(origin).values().stream().mapToInt(List::size).sum();
+                String state=(siteDeviceBlocked(origin)?"Requests blocked":"May request each time")+
+                    (holders==0?" · No retained grant holders":" · "+holders+(holders==1?" previously granted tab":" previously granted tabs"));
+                page.row("shield",origin,state,()->{page.dialog.dismiss();showSiteOriginPermissionCenter(origin);});
+            }
+        }catch(RuntimeException unavailable){
+            page.add(page.body,page.text("Site settings could not be read. No policy was changed.",14,DesignSystem.MUTED,false));
+        }
+        page.heading("Android permissions");
+        page.add(page.body,page.text("These grants allow Browser to ask; they are not permissions for individual websites.",13,DesignSystem.MUTED,false));
+        addBrowserPermission(page,"Microphone",ControlSecurityPolicy.browserPermissionGranted(this,android.Manifest.permission.RECORD_AUDIO));
+        addBrowserPermission(page,"Camera",ControlSecurityPolicy.browserPermissionGranted(this,android.Manifest.permission.CAMERA));
+        addBrowserPermission(page,"Location",locationBlocked()?"Blocked by Browser":
+            ControlSecurityPolicy.browserPermissionGranted(this,android.Manifest.permission.ACCESS_COARSE_LOCATION)||
+            ControlSecurityPolicy.browserPermissionGranted(this,android.Manifest.permission.ACCESS_FINE_LOCATION)?"Allowed":"Not granted");
+        page.row("settings","Android app settings","Change phone permission grants",()->{
+            page.dialog.dismiss();startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,Uri.parse("package:"+getPackageName())));
+        });
+        page.topAction("Refresh",()->{page.dialog.dismiss();showSitePermissionCenter();});
+        page.show();
+    }
+    private boolean reviewPermissionCenterOrigin(String origin){
+        if(!permissionCenterActive()||origin==null||!origin.equals(siteDeviceOrigin(origin)))return false;
+        try{return permissionCenterOrigins().contains(origin);}
+        catch(RuntimeException unavailable){return false;}
+    }
+    private void showSiteOriginPermissionCenter(String origin){
+        if(!reviewPermissionCenterOrigin(origin)){notice("The site permission record changed. Review it again.");showSitePermissionCenter();return;}
+        OwnerWorkspace page=new OwnerWorkspace(this,"Site permission");
+        page.add(page.body,page.text(origin,20,DesignSystem.TEXT,true));
+        boolean blocked=siteDeviceBlocked(origin);
+        page.heading("Standing policy");
+        page.add(page.body,page.text(blocked?"Device requests blocked":"No permanent grant. This site may ask each time.",14,DesignSystem.TEXT,false));
+        page.row("shield",blocked?"Let this site ask again":"Block future device requests",
+            blocked?"Remove the site exception, not an Android permission":"Block camera, microphone and location requests",()->{
+                if(!reviewPermissionCenterOrigin(origin)||siteDeviceBlocked(origin)!=blocked){
+                    page.dialog.dismiss();notice("The site policy changed. Review it again.");showSitePermissionCenter();return;
+                }
+                page.dialog.dismiss();
+                if(blocked){
+                    if(browserPrefs.edit().remove("site_device_block:"+origin).commit())notice("This site may ask again. No device access was granted.");
+                    else notice("Site setting could not be saved.");
+                    showSitePermissionCenter();
+                }else confirmSiteDeviceBlock(origin,()->reviewPermissionCenterOrigin(origin)&&!siteDeviceBlocked(origin),this::showSitePermissionCenter);
+            });
+        page.heading("Previous page grants");
+        java.util.Map<BrowserActivity,java.util.List<BrowserTab>> holders=siteGrantHolders(origin);
+        java.util.Map<String,Integer> devices=new java.util.TreeMap<>();
+        for(List<BrowserTab> list:holders.values())for(BrowserTab tab:list)
+            for(String device:tab.grantedDeviceOrigins.get(origin))devices.merge(device,1,Integer::sum);
+        if(devices.isEmpty())page.add(page.body,page.text("No retained grant holders.",14,DesignSystem.MUTED,false));
+        else{
+            page.add(page.body,page.text("These tabs previously received Allow once. This is not a hardware usage indicator; the permission is not retained after the tab is closed.",13,DesignSystem.MUTED,false));
+            for(java.util.Map.Entry<String,Integer> item:devices.entrySet())
+                addBrowserPermission(page,item.getKey(),item.getValue()+(item.getValue()==1?" previously approved tab":" previously approved tabs"));
+            page.row("shield","End previous page access","Close the corresponding tabs without permanently blocking the site",()->{
+                page.dialog.dismiss();confirmSiteGrantRetirement(origin,holders);
+            });
+        }
+        page.topAction("Back",()->{page.dialog.dismiss();showSitePermissionCenter();});
+        page.show();
+    }
+    private void confirmSiteGrantRetirement(String origin,java.util.Map<BrowserActivity,java.util.List<BrowserTab>> reviewed){
+        int count=reviewed.values().stream().mapToInt(List::size).sum();
+        if(count==0||!reviewPermissionCenterOrigin(origin)||!reviewed.equals(siteGrantHolders(origin))){
+            notice("The grants changed. Review permissions again.");showSitePermissionCenter();return;
+        }
+        new AlertDialog.Builder(this).setTitle("End previous access?")
+            .setMessage(origin+" · Close "+count+(count==1?" previously granted tab.":" previously granted tabs.")+
+                " Unsaved work may be lost. Future requests will still follow the site's policy.")
+            .setPositiveButton("Close tabs",(dialog,which)->{
+                if(!reviewPermissionCenterOrigin(origin)||!reviewed.equals(siteGrantHolders(origin))){
+                    notice("The grants changed. Review permissions again.");showSitePermissionCenter();return;
+                }
+                boolean retired=true;
+                for(java.util.Map.Entry<BrowserActivity,java.util.List<BrowserTab>> holder:reviewed.entrySet())
+                    if(!holder.getKey().retireSiteGrantTabs(holder.getValue()))retired=false;
+                notice(retired?"Previously granted tabs closed.":"Some previously granted tabs could not be retired.");
+                showSitePermissionCenter();
+            }).setNegativeButton("Cancel",(d,w)->showSitePermissionCenter()).show();
+    }
+    private static java.util.Map<BrowserActivity,java.util.List<BrowserTab>> regularWebsiteDataTabs(){
+        java.util.Map<BrowserActivity,java.util.List<BrowserTab>> reviewed=new java.util.LinkedHashMap<>();
+        for(BrowserActivity browser:new ArrayList<>(openBrowsers))
+            for(BrowserTab tab:browser.tabs)if(tab.privateProfile==null)
+                reviewed.computeIfAbsent(browser,ignored->new ArrayList<>()).add(tab);
+        return reviewed;
+    }
+    private static boolean websiteDataSaveInFlight(){
+        if(BrowserDownloadReceipts.ACTIVE.get())return true;
+        for(BrowserActivity browser:new ArrayList<>(openBrowsers))
+            if(browser.downloadReadbackInFlight.get())return true;
+        return false;
+    }
+    private void confirmClearNormalWebsiteData(){
+        if(!permissionCenterActive())return;
+        if(normalWebsiteDataClearing){notice("Waiting for WebView to finish clearing website data.");return;}
+        if(!BrowserWebsiteDataClear.supported()){
+            notice("This WebView cannot fully clear website data. Update Android System WebView.");return;
+        }
+        if(websiteDataSaveInFlight()){
+            notice("Finish the Browser download or saved-file check before clearing website data.");return;
+        }
+        java.util.Map<BrowserActivity,java.util.List<BrowserTab>> reviewed=regularWebsiteDataTabs();
+        int count=reviewed.values().stream().mapToInt(List::size).sum();
+        new AlertDialog.Builder(this).setTitle("Clear all normal website data?")
+            .setMessage("Remove normal Browser cookies, website storage, service workers and network cache. Sites can require a new sign-in; remote sessions are not revoked. "+
+                count+(count==1?" regular tab will close.":" regular tabs will close.")+
+                " Unsaved work may be lost. Private profiles, saved passwords, bookmarks, browsing history and saved downloads stay intact.")
+            .setPositiveButton("Clear website data",(dialog,which)->{
+                if(!permissionCenterActive()||normalWebsiteDataClearing||
+                   !reviewed.equals(regularWebsiteDataTabs())||websiteDataSaveInFlight()){
+                    notice("Open tabs or downloads changed. Review before clearing website data again.");return;
+                }
+                if(!BrowserWebsiteDataClear.supported()){
+                    notice("Full website-data deletion is no longer available.");return;
+                }
+                normalWebsiteDataClearing=true;long operation=++normalWebsiteDataClearSequence;
+                try{
+                    // Close the owner-reviewed normal tabs before invoking
+                    // the default-profile wipe; an old document must not
+                    // recreate its session while storage is being cleared.
+                    for(java.util.Map.Entry<BrowserActivity,java.util.List<BrowserTab>> holder:reviewed.entrySet()){
+                        if(!holder.getKey().retireSiteGrantTabs(holder.getValue())){
+                            normalWebsiteDataClearing=false;
+                            notice("Some reviewed tabs could not be retired. Website data was not cleared.");return;
+                        }
+                    }
+                    BrowserWebsiteDataClear.clearDefaultProfile(()->{
+                        if(!normalWebsiteDataClearing||operation!=normalWebsiteDataClearSequence)return;
+                        normalWebsiteDataClearing=false;
+                        if(activeBrowser!=null&&!activeBrowser.isDestroyed())activeBrowser.notice(
+                            "WebView completed clearing normal website data. Saved logins, bookmarks and downloads were kept.");
+                    });
+                    if(normalWebsiteDataClearing)notice("Clearing normal website data. You can continue when WebView confirms completion.");
+                }catch(RuntimeException unavailable){
+                    normalWebsiteDataClearing=false;
+                    notice("Website-data deletion could not be confirmed. Existing tabs may have closed.");
+                }
+            }).setNegativeButton("Cancel",null).show();
+    }
     private boolean sameSiteReview(BrowserTab tab,String url,long epoch){
         return current()==tab&&activeBrowser==this&&tab.privateProfile==null&&!isFinishing()&&!isDestroyed()&&
             BrowserNavigationPolicy.samePermissionDocument(url,currentCommittedPageLink(),epoch,tab.navigationEpoch);
@@ -1614,17 +1825,20 @@ public final class BrowserActivity extends Activity {
         return holders;
     }
     private void confirmSiteDeviceBlock(BrowserTab tab,String url,long epoch,String origin){
+        confirmSiteDeviceBlock(origin,()->sameSiteReview(tab,url,epoch)&&!siteDeviceBlocked(origin),()->{});
+    }
+    private void confirmSiteDeviceBlock(String origin,java.util.function.BooleanSupplier stillReviewed,Runnable onReturn){
         java.util.Map<BrowserActivity,java.util.List<BrowserTab>> reviewed=siteGrantHolders(origin);
         int count=reviewed.values().stream().mapToInt(java.util.List::size).sum();
         new AlertDialog.Builder(this).setTitle("Block device access for this site?")
             .setMessage(origin+" will not be able to request your camera, microphone or location."+
                 (count==0?"":" "+count+(count==1?" tab has":" tabs have")+" previously received access and will close. Unsaved work may be lost."))
             .setPositiveButton("Block site",(dialog,which)->{
-                if(!sameSiteReview(tab,url,epoch)||!reviewed.equals(siteGrantHolders(origin))){
-                    notice("The site or its grants changed. Review permissions again.");return;
+                if(!stillReviewed.getAsBoolean()||!reviewed.equals(siteGrantHolders(origin))){
+                    notice("The site or its grants changed. Review permissions again.");onReturn.run();return;
                 }
                 if(!browserPrefs.edit().putBoolean("site_device_block:"+origin,true).commit()){
-                    notice("Site block could not be saved.");return;
+                    notice("Site block could not be saved.");onReturn.run();return;
                 }
                 for(BrowserActivity browser:new ArrayList<>(openBrowsers)){
                     SiteRequest pending=browser.pendingSiteRequest;
@@ -1634,7 +1848,8 @@ public final class BrowserActivity extends Activity {
                 for(java.util.Map.Entry<BrowserActivity,java.util.List<BrowserTab>> holder:reviewed.entrySet())
                     if(!holder.getKey().retireSiteGrantTabs(holder.getValue()))retired=false;
                 notice(retired?"Site requests blocked.":"Future requests blocked; some previously granted tabs could not be retired.");
-            }).setNegativeButton("Cancel",null).show();
+                onReturn.run();
+            }).setNegativeButton("Cancel",(d,w)->onReturn.run()).show();
     }
     private boolean retireSiteGrantTabs(java.util.List<BrowserTab> reviewed){
         BrowserTab selected=current();
@@ -2532,8 +2747,13 @@ public final class BrowserActivity extends Activity {
             run("globe","Website location",locationBlocked()?"Blocked":"Sites may ask",BrowserActivity.this::showLocationPrivacy);
             if(url!=null)page("settings","Site permissions",Uri.parse(url).getHost(),url,
                 BrowserActivity.this::showSitePermissions);
+            if(!privateTab)run("shield","All site permissions","Review blocked sites and prior grants",
+                BrowserActivity.this::showSitePermissionCenter);
+            if(!privateTab)run("shield","Clear website data","Remove normal-site cookies, storage and cache",
+                BrowserActivity.this::confirmClearNormalWebsiteData);
             if(url!=null&&!privateTab&&verifiedActiveHttpsOrigin()!=null)
                 page("shield","Encrypted vault",null,url,BrowserActivity.this::showVault);
+            if(!privateTab)run("shield","Passwords & Sessions","Find and manage saved logins",BrowserActivity.this::showPasswordCenter);
             run("globe","Hide IP · Tor",null,BrowserActivity.this::showTorOptions);
         }
         void research(String url){
@@ -3547,7 +3767,8 @@ public final class BrowserActivity extends Activity {
         if(policy==null||resultCode!=RESULT_OK){notice("Vault confirmation cancelled");return;}
         try{
             ControlPasswordVault.confirmDeviceAuth(this,policy);
-            if(origin!=null&&origin.equals(verifiedActiveHttpsOrigin()))showVault();
+            if(VAULT_MANAGER_SCOPE.equals(origin))showPasswordCenter();
+            else if(origin!=null&&origin.equals(verifiedActiveHttpsOrigin()))showVault();
             else notice("Vault policy confirmed. Open a verified HTTPS login to use it.");
         }catch(Exception failure){notice("Vault confirmation could not be applied");}
     }
@@ -3559,6 +3780,152 @@ public final class BrowserActivity extends Activity {
             .setSingleChoiceItems(new String[]{"Off","After 1 minute","After 5 minutes","After 15 minutes"},selected,
                 (dialog,which)->{dialog.dismiss();requestVaultAuth(values[which],origin);})
             .setNegativeButton("Cancel",null).show();
+    }
+    private void consumePasswordCenterRequest(){
+        Intent incoming=getIntent();
+        if(incoming==null||!incoming.getBooleanExtra(EXTRA_OPEN_PASSWORDS,false))return;
+        incoming.removeExtra(EXTRA_OPEN_PASSWORDS);
+        showPasswordCenter();
+    }
+    private boolean passwordCenterOwnerVisible(){
+        BrowserTab tab=current();
+        return !isFinishing()&&!isDestroyed()&&activeBrowser==this&&tab!=null&&tab.privateProfile==null;
+    }
+    private void showPasswordCenter(){
+        if(!passwordCenterOwnerVisible())return;
+        if(!ControlPasswordVault.canAccess(this)){
+            new AlertDialog.Builder(this).setTitle("Passwords & Sessions")
+                .setMessage("Confirm your Android device credential to review saved logins.")
+                .setPositiveButton("Unlock",(d,w)->requestVaultAuth(-1,VAULT_MANAGER_SCOPE))
+                .setNegativeButton("Cancel",null).show();return;
+        }
+        try{vaultArchiveIo.execute(()->{
+            try{
+                List<ControlPasswordVault.AccountSummary> rows=ControlPasswordVault.reviewAccounts(this);
+                runOnUiThread(()->{
+                    if(passwordCenterOwnerVisible()&&ControlPasswordVault.canAccess(this))renderPasswordCenter(rows);
+                });
+            }catch(Exception unavailable){runOnUiThread(()->{
+                if(passwordCenterOwnerVisible())notice("Saved logins could not be reviewed. No records were changed.");
+            });}
+        });}catch(java.util.concurrent.RejectedExecutionException unavailable){notice("Password manager unavailable");}
+    }
+    private void renderPasswordCenter(List<ControlPasswordVault.AccountSummary> rows){
+        OwnerWorkspace page=new OwnerWorkspace(this,"Passwords & Sessions");
+        if(page.dialog.getWindow()!=null)page.dialog.getWindow().addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE);
+        page.add(page.body,page.text("Manage the existing encrypted vault. Website sessions are retained separately; removing or editing a saved login does not sign out or change the site's password.",13,DesignSystem.MUTED,false));
+        page.heading("Find saved logins");
+        EditText query=new EditText(this);query.setSingleLine(true);query.setHint("Search site or account");
+        query.setSaveEnabled(false);query.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO);
+        page.add(page.body,query);
+        // Keep the search field and policy controls attached while replacing
+        // only the filtered account rows; the vault returned no passwords.
+        LinearLayout matches=DesignSystem.vertical(this);page.add(page.body,matches);
+        Runnable render=()->{
+            if(!passwordCenterOwnerVisible()||!ControlPasswordVault.canAccess(this)){
+                matches.removeAllViews();page.dialog.dismiss();return;
+            }
+            matches.removeAllViews();
+            String term=query.getText().toString().strip().toLowerCase(java.util.Locale.ROOT);
+            int found=0;
+            for(ControlPasswordVault.AccountSummary row:rows){
+                if(!row.origin().toLowerCase(java.util.Locale.ROOT).contains(term)&&
+                    !row.username().toLowerCase(java.util.Locale.ROOT).contains(term))continue;
+                found++;
+                TextView account=page.action(row.origin()+"\n"+row.username(),()->{
+                    page.dialog.dismiss();reviewPasswordAccount(row);
+                });
+                account.setGravity(Gravity.START|Gravity.CENTER_VERTICAL);matches.addView(account,new LinearLayout.LayoutParams(-1,-2));
+                String risk=row.weakness().isEmpty()?"No obvious weakness found":row.weakness();
+                if(row.reused())risk+=" · Password reused in this vault";
+                TextView note=label(risk,12,row.reused()||!row.weakness().isEmpty()?DesignSystem.PURPLE:DesignSystem.MUTED,false);
+                note.setPadding(dp(8),dp(2),dp(8),dp(10));matches.addView(note);
+            }
+            if(found==0)matches.addView(label(rows.isEmpty()?"No logins saved yet.":"No matching accounts.",14,DesignSystem.MUTED,false));
+        };
+        query.addTextChangedListener(new android.text.TextWatcher(){
+            public void beforeTextChanged(CharSequence s,int start,int count,int after){}
+            public void onTextChanged(CharSequence s,int start,int before,int count){render.run();}
+            public void afterTextChanged(android.text.Editable s){}
+        });
+        page.heading("Vault & session settings");
+        page.row("shield","Device authentication and timeout",null,()->{
+            page.dialog.dismiss();showVaultProtection(VAULT_MANAGER_SCOPE);
+        });
+        page.row("shield","Enable Android Autofill",null,()->{page.dialog.dismiss();enableSystemAutofill();});
+        page.row("shield","Android passkeys and credential providers",null,()->{page.dialog.dismiss();openCredentialProviderSettings();});
+        page.row("shield","Clear normal-site sessions","Remove local website data; saved logins remain",()->{
+            page.dialog.dismiss();confirmClearNormalWebsiteData();
+        });
+        page.row("storage","Encrypted vault import / export",null,()->{page.dialog.dismiss();showVaultArchive();});
+        page.row("shield","Lock vault now",null,()->{
+            page.dialog.dismiss();if(ControlPasswordVault.authTimeout(this)>0)ControlPasswordVault.lock();
+            else notice("Enable device authentication first");
+        });
+        page.add(page.body,page.text("Local warning checks are limited to obvious weakness and reuse. No breach database was checked and no password was transmitted.",12,DesignSystem.MUTED,false));
+        page.topAction("Refresh",()->{page.dialog.dismiss();showPasswordCenter();});
+        render.run();page.show();guardPasswordDialog(page.dialog);
+    }
+    // A visible metadata/editor surface must not outlive the configured
+    // authentication lease or remain open when the Browser leaves foreground.
+    private void guardPasswordDialog(android.app.Dialog dialog){
+        Handler handler=new Handler(Looper.getMainLooper());
+        Runnable check=new Runnable(){
+            @Override public void run(){
+                if(!dialog.isShowing())return;
+                if(!managePasswordAccountAllowed()){dialog.dismiss();return;}
+                handler.postDelayed(this,1000);
+            }
+        };
+        handler.postDelayed(check,1000);
+    }
+    private boolean managePasswordAccountAllowed(){
+        return passwordCenterOwnerVisible()&&ControlPasswordVault.canAccess(this);
+    }
+    private void reviewPasswordAccount(ControlPasswordVault.AccountSummary row){
+        if(!managePasswordAccountAllowed()){notice("Vault authorization expired");return;}
+        AlertDialog dialog=new AlertDialog.Builder(this).setTitle("Saved login")
+            .setMessage(row.origin()+"\n"+row.username()+"\n\nChange only the saved vault record, or remove it. Website sessions are unaffected.")
+            .setPositiveButton("Edit password",(d,w)->editReviewedPassword(row))
+            .setNeutralButton("Remove",(d,w)->confirmRemoveReviewedPassword(row))
+            .setNegativeButton("Back",(d,w)->showPasswordCenter()).create();
+        if(dialog.getWindow()!=null)dialog.getWindow().addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE);
+        dialog.show();guardPasswordDialog(dialog);
+    }
+    private void confirmRemoveReviewedPassword(ControlPasswordVault.AccountSummary row){
+        if(!managePasswordAccountAllowed())return;
+        AlertDialog dialog=new AlertDialog.Builder(this).setTitle("Remove saved login?")
+            .setMessage(row.origin()+"\n"+row.username()+"\nExisting website sessions will not be signed out.")
+            .setPositiveButton("Remove",(d,w)->{
+                if(!managePasswordAccountAllowed())return;
+                try{notice(ControlPasswordVault.removeReviewed(this,row)?"Saved login removed":"The saved login changed. Review it again.");}
+                catch(Exception unavailable){notice("The saved login could not be removed");}
+                showPasswordCenter();
+            }).setNegativeButton("Cancel",(d,w)->showPasswordCenter()).create();
+        if(dialog.getWindow()!=null)dialog.getWindow().addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE);
+        dialog.show();guardPasswordDialog(dialog);
+    }
+    private void editReviewedPassword(ControlPasswordVault.AccountSummary row){
+        if(!managePasswordAccountAllowed())return;
+        LinearLayout form=DesignSystem.vertical(this);form.setPadding(dp(22),dp(8),dp(22),dp(8));
+        EditText password=new EditText(this);password.setSingleLine(true);password.setHint("New saved password");
+        password.setInputType(InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_VARIATION_PASSWORD);
+        password.setSaveEnabled(false);password.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO);add(form,password);
+        add(form,control("Generate strong password",()->password.setText(ControlPasswordVault.generatePassword())));
+        AlertDialog dialog=new AlertDialog.Builder(this).setTitle("Edit saved login • "+row.origin())
+            .setView(form).setPositiveButton("Save",null).setNegativeButton("Cancel",(d,w)->showPasswordCenter()).create();
+        if(dialog.getWindow()!=null)dialog.getWindow().addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE);
+        dialog.setOnDismissListener(d->password.setText(""));
+        dialog.setOnShowListener(d->dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{
+            if(!managePasswordAccountAllowed()){dialog.dismiss();notice("Vault authorization expired");return;}
+            String value=password.getText().toString();
+            if(value.isBlank()||value.length()>4096){password.setError("Enter a password");return;}
+            try{
+                notice(ControlPasswordVault.replaceReviewed(this,row,value)?"Saved password updated":"The saved login changed. Review it again.");
+            }catch(Exception unavailable){notice("The saved password could not be changed");}
+            dialog.dismiss();showPasswordCenter();
+        }));
+        dialog.show();guardPasswordDialog(dialog);
     }
     private void showVault(){
         BrowserTab tab=current();
@@ -3582,7 +3949,7 @@ public final class BrowserActivity extends Activity {
         try{
             List<ControlPasswordVault.Entry> accounts=
                 ControlPasswordVault.accounts(this,origin);
-            String[] actions=new String[accounts.size()+6];
+            String[] actions=new String[accounts.size()+7];
             for(int i=0;i<accounts.size();i++)
                 actions[i]="Saved account • "+accounts.get(i).username;
             actions[accounts.size()]="Add HTTPS login";
@@ -3591,6 +3958,7 @@ public final class BrowserActivity extends Activity {
             actions[accounts.size()+3]="Lock vault now";
             actions[accounts.size()+4]="Android passkeys and credential providers";
             actions[accounts.size()+5]="Encrypted vault import / export";
+            actions[accounts.size()+6]="All passwords and sessions";
             new AlertDialog.Builder(this).setTitle("Encrypted Vault • "+origin)
                 .setMessage("One Android Keystore-encrypted vault. Existing authorized website cookies are kept. Passwords are never sent to AI, Windows or logs.")
                 .setItems(actions,(d,choice)->{
@@ -3611,6 +3979,7 @@ public final class BrowserActivity extends Activity {
                     else if(choice==accounts.size()+2)showVaultProtection(origin);
                     else if(choice==accounts.size()+4)openCredentialProviderSettings();
                     else if(choice==accounts.size()+5)showVaultArchive();
+                    else if(choice==accounts.size()+6)showPasswordCenter();
                     else if(ControlPasswordVault.authTimeout(this)>0){
                         ControlPasswordVault.lock();notice("Vault locked");
                     }else notice("Enable device authentication first");
@@ -3775,6 +4144,7 @@ public final class BrowserActivity extends Activity {
         return true;
     }
     @Override public void onBackPressed() {
+        if(fullscreenMedia.end())return;
         BrowserTab tab=current();
         if(address.hasFocus()&&tab!=null&&addressEditingTab==tab){
             tab.addressDraft.clear();leaveAddressEdit();return;
@@ -3795,11 +4165,16 @@ public final class BrowserActivity extends Activity {
         }
     }
     @Override protected void onStop() {
+        fullscreenMedia.end();
         finishSiteRequest(false);
         if(activeBrowser==this)activeBrowser=null;
         persistTabs();
         flushRegularCookies();
         super.onStop();
+    }
+    @Override protected void onResume(){
+        super.onResume();
+        consumePasswordCenterRequest();
     }
     private static void flushRegularCookies(){
         // Cookie-store availability is independent of page completion and
@@ -3825,6 +4200,7 @@ public final class BrowserActivity extends Activity {
         out.putInt("current",normalActiveIndex());
     }
     @Override protected void onDestroy() {
+        fullscreenMedia.end();
         openBrowsers.remove(this);
         protection.removeObserver(shieldObserver);
         finishSiteRequest(false);

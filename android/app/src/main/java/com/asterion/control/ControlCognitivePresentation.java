@@ -223,6 +223,14 @@ int shown=0;
             if(lead.length()<=budget)return lead;
             return budget==0?"":"…";
         }
+        JSONObject skillWork="asterion.control.reviewed-native-skill-work-result/1".equals(result.opt("schema"))?result:nested;
+        if(skillWork!=null&&"asterion.control.reviewed-native-skill-work-result/1".equals(skillWork.opt("schema"))&&Boolean.FALSE.equals(skillWork.opt("externalEffectsAuthorized"))&&Boolean.FALSE.equals(skillWork.opt("objectiveComplete"))){
+            String state=skillWork.optString("state"),id=skillWork.optString("skillId");JSONObject executed=skillWork.optJSONObject("nativeResult");
+            if("approved-skill-executed".equals(state)&&Boolean.TRUE.equals(skillWork.opt("actualNativeExecutionEstablished"))&&executed!=null&&"completed".equals(executed.opt("state"))&&Boolean.TRUE.equals(executed.opt("executionEstablished"))&&Boolean.FALSE.equals(executed.opt("externalEffectsAuthorized"))&&Boolean.FALSE.equals(executed.opt("publicationAuthorized"))&&skillWork.optString("skillDigest").equals(executed.opt("skillDigest"))&&executed.optJSONObject("results")!=null&&executed.optJSONArray("stageReceipts")!=null)
+                return limitText("Actual native result from approved skill "+id+":\n"+executed.optJSONObject("results")+"\n"+executed.optJSONArray("stageReceipts").length()+" native stage receipts. This establishes execution of the selected computation, not independent fulfillment of a broader objective.",budget);
+            if("approved-skill-unresolved".equals(state))return limitText("The approved skill "+id+" returned without an established complete native result.",budget);
+            if("suspended".equals(state))return limitText("The approved skill "+id+" is unfinished. Its exact continuation is retained; no completed result is claimed.",budget);
+        }
         JSONObject learnedInteraction="asterion.control.private-laboratory-skill-result/1".equals(result.opt("schema"))?result:nested;
         if(learnedInteraction!=null&&"asterion.control.private-laboratory-skill-result/1".equals(learnedInteraction.opt("schema"))&&"frozen-interaction-mechanism".equals(learnedInteraction.opt("skillKind"))&&Boolean.FALSE.equals(learnedInteraction.opt("externalEffectsAuthorized"))&&Boolean.FALSE.equals(learnedInteraction.opt("worldMeasurementPerformed"))){
             String prior=" Previous blind event results: "+learnedInteraction.optLong("priorMatches")+" matched, "+learnedInteraction.optLong("priorMismatches")+" differed.";

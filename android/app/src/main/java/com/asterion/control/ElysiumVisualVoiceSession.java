@@ -37,6 +37,8 @@ final class ElysiumVisualVoiceSession implements AutoCloseable {
     private String acceptedAcousticRevision;
     private NativeVoiceRuntime.Recognition acceptedAcousticRecognition;
     private long ownerInterruptedEpoch;
+    private volatile NativeWakeGate wakeGate;
+    private long wakeOnlyEpoch;
     private long continuationDeliveryEpoch;
     private long recoverableAcousticAbstentionEpoch,untranscribedObservationEpoch;
     private boolean acousticRetryUsed;
@@ -57,6 +59,7 @@ final class ElysiumVisualVoiceSession implements AutoCloseable {
 
     private Runnable unlink;
     private volatile ElysiumVoiceCandidate synthesisCandidate;
+    private ElysiumFloatingCharacter.ReviewedPresentation currentCharacter;
     private volatile ControlCognitionRuntime.ReadingPin dialogueReadingPin;
     boolean dialogueReadingsSelected(){return dialogueReadingPin!=null;}
     void selectDialogueReadings(ControlCognitionRuntime.ReadingPin pin){
@@ -80,6 +83,8 @@ final class ElysiumVisualVoiceSession implements AutoCloseable {
     void selectSynthesisCandidate(ElysiumVoiceCandidate selected){
         if(closed||selected!=null&&!selected.current()){if(selected!=null)selected.close();return;}
         retireReviewedLanguageCandidates();stopInternal(false);if(synthesisCandidate!=null)synthesisCandidate.close();synthesisCandidate=selected;
+        if(selected!=null&&selected.characterScope()!=null){currentCharacter=selected.characterScope();lease.rememberCharacterVoice(selected);}
+        else lease.forgetCharacterVoice(currentCharacter);
         if(selected!=null)view.state(selected.label()+" selected. Source applicability will be checked natively for every answer; not a qualified character voice.");
         else view.state("Generic experimental local synthesis selected.");
     }
@@ -98,6 +103,7 @@ final class ElysiumVisualVoiceSession implements AutoCloseable {
             if(current!=null&&current.characterScope()!=null){scoped=additional.forCharacter(current.characterScope());}
             ElysiumVoiceCandidate composed=ElysiumVoiceCandidate.combine(current,scoped==null?additional:scoped);
             if(current!=null)current.close();additional.close();synthesisCandidate=composed;
+            if(composed.characterScope()!=null)lease.rememberCharacterVoice(composed);
             view.state(composed.label()+" selected. Each applicable original source component is applied in the same native synthesis; no character-voice qualification.");
         }catch(Exception|OutOfMemoryError unavailable){additional.close();view.state("Select the complementary native source type. The current reviewed voice candidate was retained.");}
         finally{if(scoped!=null)scoped.close();}
@@ -133,10 +139,15 @@ final class ElysiumVisualVoiceSession implements AutoCloseable {
         // start() independently reopens the exact current signed binding.
         view.state("Input language: "+java.util.Locale.forLanguageTag(selected.language()).getDisplayName()+". The same conversation remains available. Start talking when ready.");
     }
-    void start(){
+    void start(){startWithWake(null);}
+    void startWake(String phrase){
+        try{startWithWake(new NativeWakeGate(phrase));}catch(IllegalArgumentException invalid){view.state("Choose one to three words for the wake phrase.");}
+    }
+    private void startWithWake(NativeWakeGate requestedWake){
         if(closed||runtime!=null||pending!=null)return;retireReviewedLanguageCandidates();
         if(synthesisCandidate!=null&&!synthesisCandidate.current()){synthesisCandidate.close();synthesisCandidate=null;view.state("The character voice source changed. Select a current source or explicitly start with generic voice.");return;}
         if(!visible()||!microphone.canBegin()){view.state("Native microphone permission or the foreground conversation is unavailable.");return;}
+        wakeGate=requestedWake;wakeOnlyEpoch=0;
         view.state("Checking the exact accepted local speech model…");
         long startToken=dialogueGeneration.incrementAndGet();
         pending=work.submit(()->{
@@ -146,15 +157,15 @@ final class ElysiumVisualVoiceSession implements AutoCloseable {
             post(()->{
                 if(dialogueGeneration.get()!=startToken)return;
                 pending=null;if(!visible()||!microphone.canBegin())return;
-                if(selected!=null&&!selected.language().equals(selectedInputLanguage())){start();return;}
-                if(selected==null){view.state("No accepted local speech model is available for this language. Continue with text.");return;}
+                if(selected!=null&&!selected.language().equals(selectedInputLanguage())){startWithWake(requestedWake);return;}
+                if(selected==null){wakeGate=null;view.state("No accepted local speech model is available for this language. Continue with text.");return;}
                 try{
                     binding=selected;capture=microphone.turnCapture(true);continuity.arm(lease,binding);
                     runtime=NativeVoiceControl.accepted(app,binding,capture,new NativeVoiceRuntime.Listener(){
                         public void changed(NativeVoiceRuntime.Status status){onStatus(status);}
-                        public boolean wantsProvisionalHypotheses(){return true;}
+                        public boolean wantsProvisionalHypotheses(){return wakeGate==null;}
                         public void provisional(long turn,NativeVoiceRuntime.ProvisionalHypothesis result){
-                            if(closed||runtime==null||turn!=epoch||!visible())return;
+                            if(closed||runtime==null||turn!=epoch||!visible()||wakeGate!=null)return;
                             view.heard("Provisional: "+result.leadingCandidate());
                             final long generation=dialogueGeneration.get();final JSONObject context=lease.currentVoicePrefixContext();
                             boolean changed=prefixUnderstanding.offer(result,(source,invocation,cancelled)->engine.observeVoicePrefix(source,invocation,context,cancelled),
@@ -165,6 +176,17 @@ final class ElysiumVisualVoiceSession implements AutoCloseable {
                         public void recognized(long turn,NativeVoiceRuntime.Recognition result){
                             if(closed||runtime==null||turn!=epoch)return;
                             prefixUnderstanding.reset();
+                            NativeWakeGate cue=wakeGate;
+                            if(cue!=null){
+                                // Before the exact accepted wake cue, never
+                                // publish provisional/ambient text or admit it
+                                // as experience in the common intelligence.
+                                NativeWakeGate.ForegroundMatch match=cue.foreground(result.acquired()&&result.finalSegment()?result.transcript():null);
+                                acceptedAcousticRevision=match.exactRequest()!=null?result.acousticRevisionReceipt():null;
+                                acceptedAcousticRecognition=match.exactRequest()!=null?result:null;
+                                view.heard(!match.matched()?"":match.cueOnly()?"Wake phrase accepted.":match.exactRequest());
+                                return;
+                            }
                             // A complete accepted transcript resets the repair
                             // opportunity. A native abstention with exact
                             // lexical evidence may request one fresh utterance,
@@ -185,6 +207,23 @@ final class ElysiumVisualVoiceSession implements AutoCloseable {
                     },new NativeVoiceRuntime.Dialogue(){
                         @Override public boolean submit(long turn,String text,String language,Reply reply){
                             if(!visible()||turn!=epoch)return false;
+                            NativeWakeGate cue=wakeGate;
+                            if(cue!=null){
+                                NativeWakeGate.ForegroundMatch match=cue.foreground(text);
+                                if(match.exactRequest()==null){
+                                    if(capture!=null)capture.retireSourceReceipt();acceptedAcousticRevision=null;acceptedAcousticRecognition=null;
+                                    if(!match.matched()){reply.failed("wake_not_matched");return true;}
+                                    // A cue without a request is not a failed
+                                    // cognitive task: only this explicitly armed
+                                    // foreground turn may open the next utterance.
+                                    wakeGate=null;wakeOnlyEpoch=turn;reply.failed("wake_cue_only");return true;
+                                }
+                                wakeGate=null;text=match.exactRequest();
+                                // The cue only gates dispatch. Keep the exact
+                                // full native transcript and PCM receipt for
+                                // cognition; never claim the stripped tail was
+                                // the accepted original acoustic source.
+                            }
                             long token=dialogueGeneration.incrementAndGet();NativeVoiceMicrophone.AcceptedPcmReceipt actualPcm=capture==null?null:capture.takeSourceReceipt(turn);String acousticRevision=acceptedAcousticRevision;acceptedAcousticRevision=null;JSONObject interruption=lease.pendingOwnerInterruption(actualPcm);
                             NativeVoiceRuntime.Recognition accepted=acceptedAcousticRecognition;acceptedAcousticRecognition=null;
                             lease.prepareVoiceInput(text,actualPcm,acousticRevision,interruption);
@@ -307,8 +346,8 @@ final class ElysiumVisualVoiceSession implements AutoCloseable {
     private void onStatus(NativeVoiceRuntime.Status status){
         if(closed||runtime==null||status.epoch()!=epoch)return;
         switch(status.state()){
-            case LISTENING -> view.state(status.microphoneActive()?"Listening locally. Speak and pause.":"Opening the exact accepted microphone route.");
-            case PROCESSING -> {prefixUnderstanding.reset();view.state(lease.hasVisualObservation()?"Microphone closing; understanding this screen and the utterance together.":"Microphone closing; understanding the original utterance and conversation.");}
+            case LISTENING -> view.state(status.microphoneActive()?(wakeGate==null?"Listening locally. Speak and pause.":"Listening once for “"+wakeGate.cue+"”. Say the phrase and your request, or just the phrase."): "Opening the exact accepted microphone route.");
+            case PROCESSING -> {prefixUnderstanding.reset();view.state(wakeGate!=null?"Microphone closing; checking the accepted local wake phrase.":lease.hasVisualObservation()?"Microphone closing; understanding this screen and the utterance together.":"Microphone closing; understanding the original utterance and conversation.");}
             case SPEAKING -> {
                 if(unlink==null)unlink=ElysiumOverlayService.linkSpeechArticulation(runtime,epoch);
                 view.state(synthesisCandidate==null?"Speaking the native answer. Voice quality remains unqualified.":"Speaking the source-grounded answer with "+synthesisCandidate.label()+". Voice quality remains unqualified.");
@@ -316,6 +355,8 @@ final class ElysiumVisualVoiceSession implements AutoCloseable {
             case FAILED,INTERRUPTED,STOPPED -> {
                 retireArticulation();
                 if(continuity.waiting())return;
+                boolean wakeOnly=status.state()==NativeVoiceRuntime.State.FAILED&&wakeOnlyEpoch==epoch&&"wake_cue_only".equals(status.reason());wakeOnlyEpoch=0;
+                if(wakeGate!=null){String reason=status.reason();stopInternal(false);view.state(status.microphoneStateUncertain()?"Microphone closure unconfirmed. Review Android microphone access.":"wake_not_matched".equals(reason)?"Wake phrase not recognized. No request submitted; microphone closed.":"No accepted wake request. Microphone closed.");return;}
                 if(status.state()==NativeVoiceRuntime.State.STOPPED&&"completed".equals(status.reason())&&visible()){JSONObject progressive=runtime.completedProgressiveDelivery(epoch);if(progressive!=null)lease.recordCompletedProgressiveVoiceDelivery(progressive,epoch);}
                 if(continuationDeliveryEpoch==epoch&&status.state()==NativeVoiceRuntime.State.STOPPED&&"completed".equals(status.reason())&&visible()){
                     JSONObject completed=runtime.completedExpressionDelivery(epoch);if(completed!=null)lease.recordCompletedVoiceDelivery(completed,epoch);
@@ -328,11 +369,12 @@ final class ElysiumVisualVoiceSession implements AutoCloseable {
                 boolean retryAcoustics=status.state()==NativeVoiceRuntime.State.FAILED&&"accepted_model_abstained".equals(status.reason())&&recoverableAcousticAbstentionEpoch==epoch&&!acousticRetryUsed;
                 recoverableAcousticAbstentionEpoch=0;
                 if(retryAcoustics){acousticRetryUsed=true;if(capture!=null)capture.retireSourceReceipt();}
-                long ticket=continuity.settled(status.state()==NativeVoiceRuntime.State.STOPPED&&"completed".equals(status.reason())||explicitInterrupted||retryAcoustics,
+                long ticket=continuity.settled(status.state()==NativeVoiceRuntime.State.STOPPED&&"completed".equals(status.reason())||explicitInterrupted||retryAcoustics||wakeOnly,
                     !status.microphoneActive()&&!status.microphoneStateUncertain()&&microphone.canBegin(),visible());
                 if(ticket==0&&status.state()==NativeVoiceRuntime.State.FAILED&&"accepted_model_abstained".equals(status.reason())&&untranscribedObservationEpoch==epoch&&visible()&&!status.microphoneActive()&&!status.microphoneStateUncertain()){
                     stopInternal(false);view.state("No accepted speech; the microphone is closed. The actual acoustic measurement is retained only in this foreground conversation.");return;
                 }
+                if(ticket==0&&wakeOnly){stopInternal(false);view.state(status.microphoneStateUncertain()?"Microphone closure unconfirmed. Review Android microphone access.":"Wake phrase accepted; no new microphone turn could safely open. Start talking when ready.");return;}
                 if(ticket==0){String why=status.reason();stop();view.state(status.microphoneStateUncertain()?"Microphone closure unconfirmed. Review Android microphone access.":"Visual voice session ended: "+why);return;}
                 // Actual native openAccepted is the authoritative generation
                 // and artifact check, and captureReady is false until it
@@ -342,7 +384,7 @@ final class ElysiumVisualVoiceSession implements AutoCloseable {
                 // The preceding device teardown is already confirmed above.
                 if(!continuity.claim(ticket,lease,binding,visible()&&microphone.canBegin())||synthesisCandidate!=null&&!synthesisCandidate.current()){stop();view.state("The selected source or character voice changed. Microphone closed.");return;}
                 if(!binding.language().equals(selectedInputLanguage())){rebindSelectedInputLanguage();return;}
-                try{begin();if(retryAcoustics)view.heard("I didn’t catch that reliably. Please repeat it.");}catch(RuntimeException changed){stop();view.state("The next local utterance could not open.");}
+                try{begin();if(wakeOnly)view.heard("Wake phrase accepted; now say your request.");else if(retryAcoustics)view.heard("I didn’t catch that reliably. Please repeat it.");}catch(RuntimeException changed){stop();view.state("The next local utterance could not open.");}
             }
         }
     }
@@ -352,11 +394,34 @@ final class ElysiumVisualVoiceSession implements AutoCloseable {
      * microphone turn is retired before asking the new accepted binding. */
     private void rebindSelectedInputLanguage(){
         if(closed||runtime==null||!visible())return;
-        stopInternal(false);view.state("Switching to the owner-selected input language in this conversation…");
-        if(visible()&&microphone.canBegin())start();else view.state("Previous microphone closure is not confirmed. Start only after Android microphone access is available.");
+        NativeWakeGate requestedWake=wakeGate;stopInternal(false);view.state("Switching to the owner-selected input language in this conversation…");
+        if(visible()&&microphone.canBegin())startWithWake(requestedWake);else view.state("Previous microphone closure is not confirmed. Start only after Android microphone access is available.");
+    }
+    /** A representation change retires only that presentation's voice and
+     * current physical turn. Previously reviewed owner speech remains part of
+     * the same dialogue; no new audio capture starts from a character switch. */
+    void bindCurrentCharacter(ElysiumFloatingCharacter.ReviewedPresentation displayed){
+        if(closed||displayed==null||!displayed.current().getAsBoolean())return;
+        currentCharacter=displayed;
+        ElysiumVoiceCandidate old=synthesisCandidate;
+        if(old!=null&&old.characterScope()!=null&&old.current())return;
+        ElysiumVoiceCandidate recovered=lease.recoverCharacterVoice(displayed);
+        if(recovered!=null){if(old!=null)old.close();synthesisCandidate=recovered;}
+    }
+    void onCharacterPresentationChanged(ElysiumFloatingCharacter.ReviewedPresentation displayed){
+        if(closed)return;retireReviewedLanguageCandidates();if(active())stopInternal(false);
+        ElysiumVoiceCandidate old=synthesisCandidate;
+        if(old!=null&&!old.current()){old.close();synthesisCandidate=null;}
+        bindCurrentCharacter(displayed);
+        view.state("Character presentation changed in this same conversation. "+retainedPresentationDescription()+". Start talking when ready.");
     }
     private void monitor(){
         if(closed||runtime==null)return;
+        ElysiumVoiceCandidate voice=synthesisCandidate;
+        // The character's exact appearance may retire before the next
+        // overlay reconciliation. Preserve the conversation in that case,
+        // but never confuse it with a revoked foreground/microphone grant.
+        try{if(voice!=null&&voice.characterScope()!=null&&!voice.current()&&lease.current()&&ownerVisible.getAsBoolean()&&NativeVoiceMicrophone.available(app)){onCharacterPresentationChanged(null);return;}}catch(RuntimeException unavailable){}
         boolean current=false;try{current=visible();}catch(RuntimeException revoked){}
         if(!current||synthesisCandidate!=null&&!synthesisCandidate.current()){stop();view.state("Visual voice session retired with the foreground, source, or selected character voice.");return;}
         if(runtime.status().state()==NativeVoiceRuntime.State.LISTENING&&!binding.language().equals(selectedInputLanguage())){rebindSelectedInputLanguage();return;}
@@ -409,7 +474,7 @@ final class ElysiumVisualVoiceSession implements AutoCloseable {
      * reviewed accepted source receipts and shared native meaning. */
     void pauseForSourceChange(){stopInternal(false);}
     private void stopInternal(boolean retireReviewedSpeech){
-        prefixUnderstanding.reset();ui.removeCallbacks(monitor);view.presencePlan(null);continuity.stop();cancelPending();retireArticulation();
+        prefixUnderstanding.reset();wakeGate=null;wakeOnlyEpoch=0;ui.removeCallbacks(monitor);view.presencePlan(null);continuity.stop();cancelPending();retireArticulation();
         NativeVoiceRuntime old=runtime;runtime=null;NativeVoiceMicrophone.TurnCapture oldCapture=capture;capture=null;epoch=0;acceptedAcousticRevision=null;acceptedAcousticRecognition=null;ownerInterruptedEpoch=0;continuationDeliveryEpoch=0;recoverableAcousticAbstentionEpoch=0;untranscribedObservationEpoch=0;acousticRetryUsed=false;if(oldCapture!=null)oldCapture.retireSourceReceipt();
         if(retireReviewedSpeech)lease.retireSpeechSources();else lease.discardPendingSpeechInputRetainingReviewedSources();
         if(old!=null)old.close();if(oldCapture!=null)oldCapture.retireSourceReceipt();

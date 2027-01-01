@@ -50,6 +50,11 @@ public final class ElysiumOverlayService extends Service {
     // Pending notification controls are specific to this service lifetime.
     private final String notificationGeneration=java.util.UUID.randomUUID().toString();
     private final FrameGate frames=new FrameGate();
+    private ElysiumInitiative.Proposal visibleInitiative,readerInitiative;
+    private volatile long nextInitiativeScan;
+    private boolean initiativeReviewPending;
+    private long initiativeReviewEpoch;
+    private android.app.AlertDialog initiativeDialog;
     private final Observation observation=new Observation();
     private final java.util.concurrent.atomic.AtomicLong screenTranslationEpoch=new java.util.concurrent.atomic.AtomicLong();
     private final java.util.concurrent.atomic.AtomicLong screenVisualTurnEpoch=new java.util.concurrent.atomic.AtomicLong();
@@ -58,8 +63,16 @@ public final class ElysiumOverlayService extends Service {
     private ControlScreenTranslation.Pin screenTranslationPin;
     private ElysiumScreenUnderstanding.Lease screenVisualLease;
     private ElysiumVisualVoiceSession screenVisualVoice;
+    private ElysiumFloatingCharacter.ReviewedPresentation screenCharacterPresentation;
+    private volatile long screenCharacterSelectionEpoch;
     private ControlScreenTranslation.Dialogue screenDialogue;
     private ControlCognitionRuntime.ScreenLanguageScope screenLanguageScope;
+    private View screenPointer;
+    private ElysiumScreenPointer.Target screenPointerTarget;
+    private ControlScreenTranslation.Pin screenPointerPin;
+    private long screenPointerTicket,screenPointerTurn,screenPointerExpires,screenPointerVerified;
+    private boolean screenPointerPending;
+    private volatile long screenPointerRequestEpoch;
     private record ScreenTranslationResult(long ticket,String text,JSONObject nativePresence,JSONObject nativeFrontier,JSONObject nativeTextContinuation){
         ScreenTranslationResult(long ticket,String text){this(ticket,text,null,null,null);}
         ScreenTranslationResult(long ticket,String text,JSONObject nativePresence){this(ticket,text,nativePresence,null,null);}
@@ -69,7 +82,7 @@ public final class ElysiumOverlayService extends Service {
         if(screenTranslationDialog==null)return;
         if(passive||!translationVisible()||(screenVisualLease!=null?!screenVisualLease.current():screenTranslationPin==null||!screenTranslationPin.current())||
             screenLanguageScope!=null&&!screenLanguageScope.reuseAllowed().getAsBoolean()){retireScreenTranslation();return;}
-        if(screenVisualLease!=null)screenVisualLease.revalidateCharacterKnowledge();
+        if(screenVisualLease!=null){screenVisualLease.revalidateCharacterKnowledge();reconcileCharacterPresentation(screenVisualLease);}
         ui.postDelayed(this,250);
     }};
     private ControlCognitionRuntime runtime;
@@ -161,7 +174,8 @@ public final class ElysiumOverlayService extends Service {
             float next=placementLayout.size(prefs::getFloat);
             if(next!=(float)placement.scale){cancelGesture(false);placement=placement.resized(next);reposition();}
         }
-        if("quiet".equals(key)&&presence!=null){boolean quiet=prefs.getBoolean("quiet",false);presence.setQuiet(quiet);if(quiet&&floating!=null)floating.pauseMotion();}
+        if("quiet".equals(key)&&presence!=null){boolean quiet=prefs.getBoolean("quiet",false);presence.setQuiet(quiet);if(quiet&&floating!=null)floating.pauseMotion();if(quiet)clearInitiative();else refresh();}
+        if("initiative_reviewed".equals(key)){nextInitiativeScan=0;refresh();}
     });
     private AppOpsManager overlayOps;
     private final AppOpsManager.OnOpChangedListener overlayGrantChanged=(op,packageName)->{
@@ -173,6 +187,7 @@ public final class ElysiumOverlayService extends Service {
             String action=intent.getAction();
             if(Intent.ACTION_SCREEN_OFF.equals(action)){setScreenAvailable(false);return;}
             if(retiring)return;
+            if(NotificationManager.ACTION_INTERRUPTION_FILTER_CHANGED.equals(action)){if(!initiativeEligible())clearInitiative();else refresh();return;}
             if((Intent.ACTION_SCREEN_ON.equals(action)||Intent.ACTION_USER_PRESENT.equals(action))&&
                setScreenAvailable(displayReady())){
                 reposition();refresh();
@@ -192,7 +207,7 @@ public final class ElysiumOverlayService extends Service {
         boolean changed=screenOn!=allowed;
         screenOn=allowed;
         if(!allowed){
-            observation.stop();retireScreenTranslation();
+            observation.stop();retireScreenTranslation();clearInitiative();
             if(floating!=null)floating.clear();
 
             if(changed){
@@ -255,12 +270,14 @@ public final class ElysiumOverlayService extends Service {
                 info.addAction(new AccessibilityNodeInfo.AccessibilityAction(0x01000005,"Toggle Elysium quiet mode"));
                 info.addAction(new AccessibilityNodeInfo.AccessibilityAction(0x01000006,"Open Work workspace"));
                 info.addAction(new AccessibilityNodeInfo.AccessibilityAction(0x01000007,"Talk with Elysium"));
+                if(visibleInitiative!=null)info.addAction(new AccessibilityNodeInfo.AccessibilityAction(0x01000008,"Review Elysium's suggestion"));
             }
             @Override public boolean performAccessibilityAction(View host,int action,android.os.Bundle args){
                 if(action==AccessibilityNodeInfo.ACTION_DISMISS){hide();return true;}
                 if(action==0x01000005){setQuiet(!settings.getBoolean("quiet",false));return true;}
                 if(action==0x01000006){openWorkspace();return true;}
                 if(action==0x01000007){openForegroundConversation();return true;}
+                if(action==0x01000008){reviewInitiative();return true;}
                 for(Gesture.Nudge direction:Gesture.Nudge.values())if(action==direction.action){
                     cancelGesture(true);
                     // Round the positive distance once. Rounding signed dp values
@@ -298,7 +315,7 @@ public final class ElysiumOverlayService extends Service {
         try{windows.addView(presence,layout);}catch(RuntimeException rejected){settings.edit().putBoolean("visible",false).apply();stopSelf();return;}
         settings.registerOnSharedPreferenceChangeListener(preferenceChanged);
         IntentFilter filter=new IntentFilter();filter.addAction(Intent.ACTION_SCREEN_OFF);
-        filter.addAction(Intent.ACTION_SCREEN_ON);filter.addAction(Intent.ACTION_USER_PRESENT);
+        filter.addAction(Intent.ACTION_SCREEN_ON);filter.addAction(Intent.ACTION_USER_PRESENT);filter.addAction(NotificationManager.ACTION_INTERRUPTION_FILTER_CHANGED);
         if(Build.VERSION.SDK_INT>=33)registerReceiver(screen,filter,RECEIVER_NOT_EXPORTED);else registerReceiver(screen,filter);
         registered=true;current=new java.lang.ref.WeakReference<>(this);runtime.attach();runtime.addObserver(observer);settings.edit().putBoolean("visible",true).putBoolean("passive",false).apply();
         checkOverlayGrant();if(retiring)return;
@@ -384,7 +401,12 @@ public final class ElysiumOverlayService extends Service {
                     presence.dragResponse(current.dx,current.dy,layout.x-current.startX,layout.y-current.startY);
             }
         }
-        if(action==MotionEvent.ACTION_UP)finishGesture(action,false);
+        if(action==MotionEvent.ACTION_UP){
+            finishGesture(action,false);
+            if(!captured&&view instanceof ElysiumFloatingView avatar&&avatar.initiativeHit(event.getX(),event.getY())){
+                view.cancelLongPress();view.setPressed(false);reviewInitiative();return true;
+            }
+        }
         return captured; // Single-finger tap and long press remain native actions.
     }
 
@@ -455,7 +477,7 @@ public final class ElysiumOverlayService extends Service {
                 if(alpha<=0)return false; // no visible pass-through when the OS permits none
             }
         }catch(RuntimeException unavailable){return false;}
-        if(requested){retireScreenTranslation();if(floating!=null)floating.disarmContext();}
+        if(requested){retireScreenTranslation();clearInitiative();if(floating!=null)floating.disarmContext();}
         cancelGesture(true);if(retiring)return false;
         layout.flags=requested?layout.flags|WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE:
             layout.flags&~WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE;
@@ -476,13 +498,13 @@ public final class ElysiumOverlayService extends Service {
         settings.edit().putBoolean("quiet",quiet).apply();
         if(quiet&&floating!=null)floating.pauseMotion();
         if(presence!=null)presence.setQuiet(quiet);
-        reportInteraction("quiet");
+        if(quiet)clearInitiative();else refresh();reportInteraction("quiet");
     }
     private void hide(){
         if(retiring)return;retiring=true;screenOn=false;
         if(presence!=null)presence.setVisibility(View.GONE);
         if(floating!=null)floating.clear();
-        observation.stop();retireScreenTranslation();frames.invalidate();cancelGesture(false);
+        observation.stop();retireScreenTranslation();clearInitiative();frames.invalidate();cancelGesture(false);
         settings.edit().putBoolean("visible",false).putBoolean("passive",false).apply();
         reportInteraction("hide");stopSelf();
     }
@@ -547,7 +569,8 @@ public final class ElysiumOverlayService extends Service {
     }
     private void retireScreenTranslation(){
         if(presence!=null&&screenVisualLease!=null)presence.bindNativePresence(screenVisualLease,null);
-        screenTranslationEpoch.incrementAndGet();screenVisualTurnEpoch.incrementAndGet();screenVisualAttachmentTurn=-1;screenTranslationReturn.set(null);screenTranslationPin=null;ui.removeCallbacks(translationGrantCheck);
+        screenTranslationEpoch.incrementAndGet();screenVisualTurnEpoch.incrementAndGet();screenVisualAttachmentTurn=-1;retireScreenPointer();screenTranslationReturn.set(null);screenTranslationPin=null;ui.removeCallbacks(translationGrantCheck);
+        screenCharacterSelectionEpoch++;screenCharacterPresentation=null;
         ElysiumVisualVoiceSession voice=screenVisualVoice;screenVisualVoice=null;if(voice!=null)voice.close();
         ElysiumScreenUnderstanding.Lease visual=screenVisualLease;screenVisualLease=null;if(visual!=null)visual.close();
         ControlScreenTranslation.Dialogue dialogue=screenDialogue;screenDialogue=null;screenLanguageScope=null;if(dialogue!=null)dialogue.retire();
@@ -559,7 +582,7 @@ public final class ElysiumOverlayService extends Service {
     private boolean showTranslationDialog(android.app.AlertDialog dialog,long ticket,ControlScreenTranslation.Pin pin){
         if(passive||ticket!=screenTranslationEpoch.get()||pin==null||!pin.current()||!translationVisible())return false;
         android.app.AlertDialog previous=screenTranslationDialog;
-        screenTranslationDialog=dialog;screenTranslationPin=pin;
+        clearInitiative();screenTranslationDialog=dialog;screenTranslationPin=pin;
         dialog.setOnDismissListener(ignored->{if(screenTranslationDialog==dialog)retireScreenTranslation();});
         try{
             if(previous!=null)previous.dismiss();
@@ -579,7 +602,7 @@ public final class ElysiumOverlayService extends Service {
     private boolean showVisualDialog(android.app.AlertDialog dialog,long ticket,ElysiumScreenUnderstanding.Lease lease){
         if(passive||ticket!=screenTranslationEpoch.get()||lease==null||lease!=screenVisualLease||!lease.current()||!translationVisible())return false;
         android.app.AlertDialog previous=screenTranslationDialog;
-        screenTranslationDialog=dialog;screenTranslationPin=null;
+        clearInitiative();screenTranslationDialog=dialog;screenTranslationPin=null;
         dialog.setOnDismissListener(ignored->{if(screenTranslationDialog==dialog)retireScreenTranslation();});
         try{
             if(previous!=null)previous.dismiss();
@@ -595,6 +618,7 @@ public final class ElysiumOverlayService extends Service {
             new ControlCognitionRuntime.ScreenLanguageScope(originalConversation.project,originalConversation.id,
                 ()->ControlAssistantPreferences.reuseHistory(this)&&AssistantSession.INSTANCE.conversation==originalConversation):null;
         ElysiumFloatingCharacter.ReviewedPresentation displayed=floating==null?null:floating.reviewPresentation();
+        screenCharacterSelectionEpoch++;screenCharacterPresentation=displayed;
         if(ElysiumCharacterKnowledgeReference.exists(this,displayed)){
             java.util.function.BooleanSupplier leaseValid=()->ticket==screenTranslationEpoch.get()&&screenVisualLease==lease&&lease.current()&&translationVisible();
             java.util.function.BooleanSupplier valid=()->leaseValid.getAsBoolean()&&(displayed==null||displayed.current().getAsBoolean());
@@ -612,6 +636,35 @@ public final class ElysiumOverlayService extends Service {
             return;
         }
         showScreenUnderstandingChoices(regions,ticket,pin,lease,receipt);
+    }
+    /** A previously owner-approved reference follows a newly selected exact
+     * Character presentation in the ordinary active lease. No asset read
+     * permission is requested, and independent/manual Knowledge is not replaced. */
+    private void reconcileCharacterPresentation(ElysiumScreenUnderstanding.Lease lease){
+        if(lease!=screenVisualLease||!lease.current()||!translationVisible()||floating==null)return;
+        ElysiumFloatingCharacter.ReviewedPresentation displayed=floating.reviewPresentation();
+        // Checking/hidden/expired artwork does not select a default Character.
+        if(displayed==null)return;
+        ElysiumFloatingCharacter.ReviewedPresentation previous=screenCharacterPresentation;
+        if(previous!=null&&previous.current().getAsBoolean())return;
+        screenCharacterPresentation=displayed;long change=++screenCharacterSelectionEpoch,ticket=screenTranslationEpoch.get();
+        ElysiumVisualVoiceSession voice=screenVisualVoice;if(voice!=null)voice.onCharacterPresentationChanged(displayed);
+        if(lease.hasIndependentCharacterKnowledge()||lease.hasCharacterKnowledge()||!ElysiumCharacterKnowledgeReference.exists(this,displayed))return;
+        long sourceGeneration=lease.characterSelectionGeneration();
+        java.util.function.BooleanSupplier valid=()->change==screenCharacterSelectionEpoch&&ticket==screenTranslationEpoch.get()&&screenVisualLease==lease&&lease.current()&&translationVisible()&&displayed.current().getAsBoolean()&&sourceGeneration==lease.characterSelectionGeneration();
+        try{reads.execute(()->{
+            ElysiumCharacterKnowledgeReference.Restored restored=null;try{restored=ElysiumCharacterKnowledgeReference.reopen(this,displayed,valid);}catch(Exception|OutOfMemoryError unavailable){}
+            final ElysiumCharacterKnowledgeReference.Restored exact=restored;if(exact==null)return;
+            if(!valid.getAsBoolean()){exact.lease().close();return;}
+            if(!ui.post(()->{
+                if(!valid.getAsBoolean()){exact.lease().close();return;}
+                // An owner may have resumed speech during reference readback;
+                // close that turn without starting another or erasing history.
+                ElysiumVisualVoiceSession active=screenVisualVoice;if(active!=null)active.onCharacterPresentationChanged(displayed);
+                try{lease.selectCharacterKnowledge(exact.original(),displayed);lease.bindPersistentCharacterReference(exact.lease());}
+                catch(Exception unavailable){exact.lease().close();}
+            }))exact.lease().close();
+        });}catch(java.util.concurrent.RejectedExecutionException destroyed){}
     }
     private void showScreenUnderstandingChoices(java.util.List<ControlScreenTranslation.Region> regions,long ticket,ControlScreenTranslation.Pin pin,ElysiumScreenUnderstanding.Lease lease,JSONObject receipt){
         if(!lease.hasVisualObservation()){talkVisualScreen(ticket,lease);return;}
@@ -667,7 +720,11 @@ public final class ElysiumOverlayService extends Service {
         state.setText((lease.hasVisualObservation()?"Start a local, foreground conversation about the already selected screen. ":"Start a local, foreground conversation with Elysium. No screen or camera is observed. ")+ "Requires an accepted native recognition model and uses the existing experimental local voice synthesis. Voice quality remains unqualified. The microphone closes before each answer. With history reuse enabled, Elysium uses Control’s current verified language model, not saved conversation content. No transcript or raster is saved.");
         heard.setTextIsSelectable(true);answer.setTextIsSelectable(true);content.addView(state);content.addView(heard);content.addView(answer);
         android.widget.Button start=new android.widget.Button(content.getContext()),finish=new android.widget.Button(content.getContext()),stop=new android.widget.Button(content.getContext());
-        start.setText("Start talking");finish.setText("Finish utterance");stop.setText("Stop microphone and speech");content.addView(start);content.addView(finish);content.addView(stop);android.widget.Button interrupt=new android.widget.Button(content.getContext());interrupt.setText("Interrupt reply and continue");content.addView(interrupt);
+        start.setText("Start talking");finish.setText("Finish utterance");stop.setText("Stop microphone and speech");content.addView(start);
+        android.widget.LinearLayout wakeControls=new android.widget.LinearLayout(content.getContext());wakeControls.setOrientation(android.widget.LinearLayout.HORIZONTAL);
+        android.widget.EditText wakePhrase=new android.widget.EditText(content.getContext());wakePhrase.setSingleLine(true);wakePhrase.setSaveEnabled(false);wakePhrase.setText("Elysium");wakePhrase.setContentDescription("Foreground wake phrase, one to three words");wakePhrase.setFilters(new android.text.InputFilter[]{new android.text.InputFilter.LengthFilter(96)});
+        android.widget.Button armWake=new android.widget.Button(content.getContext());armWake.setText("Arm wake once");wakeControls.addView(wakePhrase,new android.widget.LinearLayout.LayoutParams(0,android.widget.LinearLayout.LayoutParams.WRAP_CONTENT,1));wakeControls.addView(armWake);content.addView(wakeControls);
+        content.addView(finish);content.addView(stop);android.widget.Button interrupt=new android.widget.Button(content.getContext());interrupt.setText("Interrupt reply and continue");content.addView(interrupt);
         android.widget.Button resumeAnalysis=new android.widget.Button(content.getContext());resumeAnalysis.setText("Resume original analysis");resumeAnalysis.setVisibility(View.GONE);content.addView(resumeAnalysis);
         android.widget.Button languageAlternatives=new android.widget.Button(content.getContext());languageAlternatives.setText("Review alternate-language text");languageAlternatives.setVisibility(View.GONE);content.addView(languageAlternatives);
         android.widget.Button sourceOptions=new android.widget.Button(content.getContext());sourceOptions.setText("Dialogue sources…");content.addView(sourceOptions);
@@ -699,9 +756,10 @@ public final class ElysiumOverlayService extends Service {
                 }
             });
         ElysiumVisualVoiceSession old=screenVisualVoice;screenVisualVoice=session;if(old!=null)old.close();
+        session.bindCurrentCharacter(floating==null?null:floating.reviewPresentation());
         state.append("\nCurrent voice: "+session.retainedPresentationDescription());
         spokenInitiative.setOnClickListener(v->{boolean requested=spokenInitiative.isChecked();if(session.active()||!lease.setInitiativeSpeech(requested)){spokenInitiative.setChecked(lease.initiativeSpeechEnabled());state.setText("Stop the current voice session before changing this foreground preference.");}});
-        start.setOnClickListener(v->session.start());finish.setOnClickListener(v->session.finish());resumeAnalysis.setOnClickListener(v->session.resumePrevious());interrupt.setOnClickListener(v->session.interruptReplyAndContinue());stop.setOnClickListener(v->{session.stop();state.setText(lease.hasVisualObservation()?"Stopped. The selected screen remains available for a text or voice follow-up.":"Stopped. The foreground conversation remains available for a text or voice follow-up.");});
+        start.setOnClickListener(v->session.start());armWake.setOnClickListener(v->session.startWake(wakePhrase.getText().toString()));finish.setOnClickListener(v->session.finish());resumeAnalysis.setOnClickListener(v->session.resumePrevious());interrupt.setOnClickListener(v->session.interruptReplyAndContinue());stop.setOnClickListener(v->{session.stop();state.setText(lease.hasVisualObservation()?"Stopped. The selected screen remains available for a text or voice follow-up.":"Stopped. The foreground conversation remains available for a text or voice follow-up.");});
         languageAlternatives.setOnClickListener(v->{
             java.util.List<NativeVoicePrefixUnderstanding.ReviewedLanguageCandidate> choices=session.reviewedLanguageCandidates();if(choices.isEmpty()||session.active())return;String[] labels=new String[choices.size()];for(int i=0;i<choices.size();i++){var candidate=choices.get(i);labels[i]=java.util.Locale.forLanguageTag(candidate.language()).getDisplayName()+": "+candidate.text();}
             android.app.AlertDialog chooser=translationDialog().setTitle("Alternative text · not accepted speech").setItems(labels,(d,i)->{
@@ -898,8 +956,10 @@ public final class ElysiumOverlayService extends Service {
                 if(i<0||i>=regions.size())return;
                 ControlScreenTranslation.Region selected=regions.get(i);
                 if(selected.layout()){questionScreenRegion(selected,ticket,pin);return;}
+                ElysiumScreenPointer.Target point=ElysiumScreenPointer.selected(selected.text(),selected.label(),receipt,pin.generation());
+                String[] actions=point==null?new String[]{"Ask about this text","Translate"}:new String[]{"Ask about this text","Translate","Point to this visible region"};
                 showTranslationDialog(translationDialog().setTitle("Selected "+selected.label().toLowerCase(java.util.Locale.ROOT))
-                    .setItems(new String[]{"Ask about this text","Translate"},(picker,index)->{
+                    .setItems(actions,(picker,index)->{
                         if(index==0)questionScreenRegion(selected,ticket,pin);
                         else if(index==1){
                             String[] languages={"English","French","German","Japanese","Spanish","Italian","Portuguese","Chinese","Korean"};
@@ -907,7 +967,7 @@ public final class ElysiumOverlayService extends Service {
                             showTranslationDialog(translationDialog().setTitle("Translate sampled "+selected.label().toLowerCase(java.util.Locale.ROOT))
                                 .setItems(languages,(languagePicker,language)->translateScreenRegion(selected,codes[language],ticket,pin))
                                 .setNegativeButton("Cancel",null).create(),ticket,pin);
-                        }
+                        }else if(index==2&&point!=null)pointScreenRegion(point,ticket,pin);
                     }).setNegativeButton("Cancel",null).create(),ticket,pin);
             }).setNegativeButton("Close",null);
         if(!regions.isEmpty()&&regions.get(0).layout()){
@@ -918,6 +978,66 @@ public final class ElysiumOverlayService extends Service {
         }
         android.app.AlertDialog dialog=pickerBuilder.create();
         if(!showTranslationDialog(dialog,ticket,pin))Toast.makeText(this,"Screen observation expired.",Toast.LENGTH_SHORT).show();
+    }
+    /** An explicit selected-region pointer is a brief non-touchable border,
+     * not a new perception grant, click, scroll, or proof of visual alignment. */
+    private void pointScreenRegion(ElysiumScreenPointer.Target target,long ticket,ControlScreenTranslation.Pin pin){
+        if(ticket!=screenTranslationEpoch.get()||!translationVisible()||passive||pin==null||!pin.current()||target.generation()!=pin.generation())return;
+        retireScreenPointer();long request=screenPointerRequestEpoch,turn=screenVisualTurnEpoch.incrementAndGet();
+        android.app.AlertDialog previous=screenTranslationDialog;screenTranslationDialog=null;screenTranslationPin=null;ui.removeCallbacks(translationGrantCheck);
+        // The target app must regain focus before checking the actual exact
+        // window and region. No overlay/modal text is mistaken for that app.
+        if(previous!=null)previous.dismiss();
+        java.util.function.BooleanSupplier retired=()->request!=screenPointerRequestEpoch||ticket!=screenTranslationEpoch.get()||turn!=screenVisualTurnEpoch.get()||!translationVisible()||passive||!pin.current();
+        try{screenTranslationFuture=screenTranslationWork.submit(()->{
+            JSONObject page=null;long verified=0;
+            try{for(int attempt=0;attempt<3&&!retired.getAsBoolean();attempt++){
+                Thread.sleep(100);CaptureService.Frame frame=CaptureService.currentFrame(ControlScreenContext.FRESH_MS);
+                if(frame==null||retired.getAsBoolean())break;
+                page=pin.access().visibleScreen(frame);if(page!=null){verified=android.os.SystemClock.elapsedRealtime();break;}
+            }}catch(InterruptedException stopped){Thread.currentThread().interrupt();return;}
+            final long observed=verified;final boolean exact=ElysiumScreenPointer.current(target,page);
+            ui.post(()->{if(retired.getAsBoolean())return;screenTranslationFuture=null;
+                if(!exact||android.os.SystemClock.elapsedRealtime()-observed>400||!showScreenPointer(target,ticket,turn,pin,observed)){
+                    Toast.makeText(this,"This region is no longer uniquely verified, visible, or clear of Elysium. Select it again.",Toast.LENGTH_SHORT).show();retireScreenTranslation();
+                }
+            });
+        });}catch(java.util.concurrent.RejectedExecutionException destroyed){retireScreenTranslation();}
+    }
+    private boolean showScreenPointer(ElysiumScreenPointer.Target target,long ticket,long turn,ControlScreenTranslation.Pin pin,long observed){
+        if(!translationVisible()||passive||!pin.current())return false;
+        var b=target.bounds();Rect bounds=new Rect(b.left(),b.top(),b.right(),b.bottom());calculateBounds();
+        if(!bounds.intersect(usable)||bounds.isEmpty()||Rect.intersects(bounds,new Rect(layout.x,layout.y,layout.x+layout.width,layout.y+layout.height)))return false;
+        float opacity=.75f;
+        if(Build.VERSION.SDK_INT>=31){InputManager input=getSystemService(InputManager.class);opacity=ElysiumOverlayInput.passiveAlpha(input==null?Float.NaN:input.getMaximumObscuringOpacityForTouch());}
+        if(opacity<=0)return false;
+        View marker=new View(overlayContext);android.graphics.drawable.GradientDrawable border=new android.graphics.drawable.GradientDrawable();
+        border.setColor(android.graphics.Color.TRANSPARENT);border.setCornerRadius(DesignSystem.dp(overlayContext,5));border.setStroke(DesignSystem.dp(overlayContext,3),0xFF8BF0E8);marker.setBackground(border);
+        marker.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
+        WindowManager.LayoutParams ring=new WindowManager.LayoutParams(bounds.width(),bounds.height(),WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE|WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE|WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL|WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,PixelFormat.TRANSLUCENT);
+        ring.gravity=Gravity.TOP|Gravity.LEFT;ring.x=bounds.left;ring.y=bounds.top;ring.alpha=opacity;ring.setTitle("Elysium verified region pointer");
+        try{windows.addView(marker,ring);}catch(RuntimeException unavailable){return false;}
+        screenPointer=marker;screenPointerTarget=target;screenPointerPin=pin;screenPointerTicket=ticket;screenPointerTurn=turn;
+        screenPointerVerified=observed;screenPointerExpires=android.os.SystemClock.elapsedRealtime()+2200;screenPointerPending=false;
+        ui.post(pointerCheck);return true;
+    }
+    private final Runnable pointerCheck=new Runnable(){public void run(){
+        if(screenPointer==null)return;
+        long now=android.os.SystemClock.elapsedRealtime();ControlScreenTranslation.Pin pin=screenPointerPin;ElysiumScreenPointer.Target target=screenPointerTarget;
+        var b=target.bounds();Rect targetRect=new Rect(b.left(),b.top(),b.right(),b.bottom());
+        if(now>=screenPointerExpires||now-screenPointerVerified>500||!translationVisible()||passive||screenPointerTicket!=screenTranslationEpoch.get()||screenPointerTurn!=screenVisualTurnEpoch.get()||!pin.current()||Rect.intersects(targetRect,new Rect(layout.x,layout.y,layout.x+layout.width,layout.y+layout.height))){retireScreenPointer();return;}
+        if(!screenPointerPending){screenPointerPending=true;View exact=screenPointer;
+            try{reads.execute(()->{CaptureService.Frame frame=CaptureService.currentFrame(ControlScreenContext.FRESH_MS);JSONObject page=frame==null||!pin.current()?null:pin.access().visibleScreen(frame);
+                long observed=android.os.SystemClock.elapsedRealtime();boolean current=ElysiumScreenPointer.current(target,page);
+                ui.post(()->{if(screenPointer!=exact)return;screenPointerPending=false;if(!current||!pin.current()||android.os.SystemClock.elapsedRealtime()-observed>400){retireScreenPointer();return;}screenPointerVerified=observed;});
+            });}catch(java.util.concurrent.RejectedExecutionException unavailable){retireScreenPointer();return;}
+        }
+        ui.postDelayed(this,150);
+    }};
+    private void retireScreenPointer(){
+        screenPointerRequestEpoch++;ui.removeCallbacks(pointerCheck);View old=screenPointer;screenPointer=null;screenPointerPin=null;screenPointerTarget=null;screenPointerPending=false;
+        if(old!=null&&windows!=null)try{windows.removeViewImmediate(old);}catch(RuntimeException ignored){}
     }
     private void requestSearch(ControlScreenSearch.Scope scope,long ticket,ControlScreenTranslation.Pin pin){
         android.widget.EditText label=new android.widget.EditText(new android.view.ContextThemeWrapper(overlayContext,android.R.style.Theme_Material_Dialog_Alert));
@@ -1209,19 +1329,93 @@ public final class ElysiumOverlayService extends Service {
         boolean current(long ticket){return ticket!=0&&ticket==epoch.get();}
         void release(){pending.set(false);}
     }
-    private ElysiumPresenceView.Frame readPresence(){
-        try{return ElysiumPresenceView.project(runtime.snapshot());}
-        catch(RuntimeException unavailable){return ElysiumPresenceView.project(null);}
+    /** A coarse, silent cue outside Control; exact task content is only
+     * displayed after a foreground owner tap and a fresh source recheck. */
+    private boolean initiativeEligible(){
+        if(!translationVisible()||passive||settings.getBoolean("quiet",false)||screenTranslationDialog!=null)return false;
+        try{NotificationManager manager=getSystemService(NotificationManager.class);PowerManager power=getSystemService(PowerManager.class);
+            return manager!=null&&manager.getCurrentInterruptionFilter()==NotificationManager.INTERRUPTION_FILTER_ALL&&power!=null&&!power.isPowerSaveMode();
+        }catch(RuntimeException unavailable){return false;}
+    }
+    private JSONObject reviewedInitiatives(){try{return new JSONObject(settings.getString("initiative_reviewed","{}"));}catch(Exception malformed){return new JSONObject();}}
+    private boolean sameInitiative(ElysiumInitiative.Proposal a,ElysiumInitiative.Proposal b){
+        return a==b||a!=null&&b!=null&&a.created()==b.created()&&a.id().equals(b.id())&&a.digest().equals(b.digest())&&a.detail().equals(b.detail());
+    }
+    private void setInitiativeCue(ElysiumInitiative.Proposal proposal){
+        if(!sameInitiative(visibleInitiative,proposal)){
+            initiativeReviewEpoch++;initiativeReviewPending=false;
+            android.app.AlertDialog old=initiativeDialog;initiativeDialog=null;if(old!=null)try{old.dismiss();}catch(RuntimeException ignored){}
+        }
+        visibleInitiative=proposal;if(presence instanceof ElysiumFloatingView avatar)avatar.setInitiativeAvailable(proposal!=null);
+    }
+    private void clearInitiative(){
+        setInitiativeCue(null);initiativeReviewEpoch++;initiativeReviewPending=false;nextInitiativeScan=0;
+        android.app.AlertDialog old=initiativeDialog;initiativeDialog=null;if(old!=null)try{old.dismiss();}catch(RuntimeException ignored){}
+    }
+    private record PresenceRead(ElysiumPresenceView.Frame frame,ElysiumInitiative.Proposal initiative){}
+    private PresenceRead readPresence(boolean considerInitiative){
+        try{
+            JSONObject snapshot=runtime.snapshot();ElysiumInitiative.Proposal suggestion=null;
+            if(considerInitiative){
+                JSONObject reviewed=reviewedInitiatives();long now=android.os.SystemClock.elapsedRealtime();
+                if(readerInitiative!=null&&(!readerInitiative.current(snapshot)||readerInitiative.digest().equals(reviewed.opt(readerInitiative.id())))){readerInitiative=null;nextInitiativeScan=0;}
+                if(now>=nextInitiativeScan){
+                    // UI cadence only: the native selector receives the actual
+                    // current task graph and feedback, not a capped problem set.
+                    readerInitiative=ElysiumInitiative.selectAdaptive(snapshot,reviewed,false,runtime::selectPresenceInitiative);nextInitiativeScan=now+15_000;
+                }
+                suggestion=readerInitiative;
+            }
+            return new PresenceRead(ElysiumPresenceView.project(snapshot),suggestion);
+        }catch(RuntimeException unavailable){return new PresenceRead(ElysiumPresenceView.project(null),null);}
+    }
+    private void reviewInitiative(){
+        ElysiumInitiative.Proposal selected=visibleInitiative;
+        if(selected==null||!initiativeEligible()||initiativeReviewPending||initiativeDialog!=null)return;
+        initiativeReviewPending=true;long review=++initiativeReviewEpoch;
+        try{reads.execute(()->{
+            String resultPreview=null;
+            try{JSONObject snapshot=runtime.snapshot();if(selected.current(snapshot)&&!selected.digest().equals(reviewedInitiatives().opt(selected.id()))){
+                JSONObject result=snapshot.getJSONArray("tasks").getJSONObject(selected.index()).getJSONObject("result");
+                String answer=result.optString("answer","");String exact=answer.isBlank()?result.toString(2):answer;
+                resultPreview=exact.length()<=12000?exact:exact.substring(0,12000)+"\n… Open Work for the full source result.";
+            }}catch(Exception unavailable){}
+            final String preview=resultPreview;
+            ui.post(()->{if(review!=initiativeReviewEpoch)return;initiativeReviewPending=false;if(!initiativeEligible()||!sameInitiative(visibleInitiative,selected)||initiativeDialog!=null)return;
+                if(preview==null){setInitiativeCue(null);nextInitiativeScan=0;refresh();return;}
+                android.app.AlertDialog dialog=translationDialog().setTitle(selected.title()).setMessage(selected.detail()+"\n\nOriginal result preview:\n"+preview)
+                    .setPositiveButton("Open Work",(d,k)->settleInitiative(selected,true)).setNegativeButton("Dismiss suggestion",(d,k)->settleInitiative(selected,false)).setNeutralButton("Later",null).create();
+                initiativeDialog=dialog;dialog.setOnDismissListener(ignored->{if(initiativeDialog==dialog)initiativeDialog=null;});
+                try{dialog.getWindow().setType(WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY);dialog.getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);dialog.show();}
+                catch(RuntimeException unavailable){initiativeDialog=null;}
+            });
+        });}catch(java.util.concurrent.RejectedExecutionException destroyed){initiativeReviewPending=false;}
+    }
+    private void settleInitiative(ElysiumInitiative.Proposal selected,boolean opened){
+        if(!initiativeEligible()||!sameInitiative(visibleInitiative,selected))return;setInitiativeCue(null);nextInitiativeScan=0;
+        try{reads.execute(()->{
+            boolean reviewed=false;
+            try{JSONObject snapshot=runtime.snapshot();JSONObject previous=reviewedInitiatives();
+                if(selected.current(snapshot)&&!selected.digest().equals(previous.opt(selected.id()))){
+                    // The explicit owner choice, not mere badge or presentation,
+                    // is the observation. Native validates surviving result backing.
+                    runtime.recordInitiativeFeedback(selected,opened);
+                    settings.edit().putString("initiative_reviewed",selected.reviewed(reviewedInitiatives()).toString()).apply();reviewed=true;
+                }
+            }catch(Exception unavailable){}
+            final boolean accepted=reviewed;
+            ui.post(()->{if(!initiativeEligible())return;if(opened&&accepted)openWorkspace();refresh();});
+        });}catch(java.util.concurrent.RejectedExecutionException destroyed){}
     }
     private void refresh(){
         if(!alive||retiring||runtime==null||presence==null)return;
         if(screenOn&&!displayReady())setScreenAvailable(false);
         long ticket=frames.request(screenOn);
         if(!screenOn&&!Settings.canDrawOverlays(this)){hide();return;}
-        if(ticket==0)return;
+        if(ticket==0)return;boolean considerInitiative=initiativeEligible();if(!considerInitiative)clearInitiative();
         try{reads.execute(()->{
             // The serial reader may have been occupied when the display went dark.
-            ElysiumPresenceView.Frame captured=frames.current(ticket)&&displayReady()?readPresence():null;
+            PresenceRead captured=frames.current(ticket)&&displayReady()?readPresence(considerInitiative):null;
             if(!ui.post(()->{
                 frames.release();
                 if(!alive||retiring||presence==null)return;
@@ -1231,11 +1425,12 @@ public final class ElysiumOverlayService extends Service {
                 if(!frames.current(ticket)){refresh();return;}
                 if(captured==null)return;
                 boolean quiet=settings.getBoolean("quiet",false);
-                presence.bindFrame(captured,quiet);
+                presence.bindFrame(captured.frame(),quiet);
+                setInitiativeCue(initiativeEligible()?captured.initiative():null);
                 if(floating!=null){
                     if(quiet||passive)floating.disarmContext();
                     else{
-                        ElysiumPresenceView.Work work=captured.work();
+                        ElysiumPresenceView.Work work=captured.frame().work();
                         floating.observeWork(work.running(),work.queued(),work.blocked(),work.paused(),work.unknown());
                     }
                 }
@@ -1244,7 +1439,7 @@ public final class ElysiumOverlayService extends Service {
     }
     @Override public void onConfigurationChanged(Configuration configuration){
         super.onConfigurationChanged(configuration);
-        cancelGesture(false);
+        retireScreenPointer();cancelGesture(false);
         if(placement==null)return;
         // A keyboard or inset change only fits the existing frame. Never
         // choose an orientation from the size of the remaining usable area.
@@ -1255,7 +1450,7 @@ public final class ElysiumOverlayService extends Service {
         reposition();
     }
     @Override public void onDestroy(){
-        alive=false;stopWatchingOverlayGrant();if(current.get()==this)current.clear();if(floating!=null)floating.clear();frames.invalidate();observation.stop();retireScreenTranslation();cancelGesture(false);ui.removeCallbacksAndMessages(null);if(runtime!=null){runtime.removeObserver(observer);if(registered)runtime.detach();}
+        alive=false;stopWatchingOverlayGrant();if(current.get()==this)current.clear();if(floating!=null)floating.clear();frames.invalidate();observation.stop();retireScreenTranslation();clearInitiative();cancelGesture(false);ui.removeCallbacksAndMessages(null);if(runtime!=null){runtime.removeObserver(observer);if(registered)runtime.detach();}
         if(settings!=null){settings.unregisterOnSharedPreferenceChangeListener(preferenceChanged);settings.edit().putBoolean("visible",false).putBoolean("passive",false).apply();if(registered)reportInteraction("hide");}reads.shutdown();screenTranslationWork.shutdownNow();
         if(registered)unregisterReceiver(screen);
         // Completed gestures are saved on release. Writing the cached frame here

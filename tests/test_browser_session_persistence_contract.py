@@ -120,6 +120,9 @@ def test_page_progress_follows_the_selected_live_tab_and_stops_on_failure(tmp_pa
 import java.util.*;
 class SelectedTabProgress {
     static final String START="about:blank";
+    static boolean normalWebsiteDataClearing;
+    static class Fullscreen {boolean end(Object owner){return false;}}
+    final Fullscreen fullscreenMedia=new Fullscreen();
     static class android {static class view {static class ViewGroup {
         WebView child;
         int getChildCount(){return child==null?0:1;}
@@ -518,6 +521,7 @@ def test_interrupted_tab_restore_never_replaces_the_prior_session_with_a_prefix(
 import java.util.*;
 import org.json.*;
 class PartialSession {
+    static boolean normalWebsiteDataClearing;
     static final int MAX_TABS=8;
     static final String START="about:blank";
     static class BrowserNavigationPolicy {

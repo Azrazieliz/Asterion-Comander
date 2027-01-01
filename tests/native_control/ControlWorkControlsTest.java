@@ -167,8 +167,29 @@ public final class ControlWorkControlsTest {
         }
         System.out.println("129 workspace order and page fixtures passed");
     }
+    private static void filteredPages(){
+        var rows=new ControlCognitionActivity.WorkRows(10);
+        rows.index(0,"completed");rows.index(1,"queued");rows.index(2,"failed");
+        rows.index(3,"running");rows.index(4,"blocked");rows.index(6,"paused");
+        rows.index(7,"cancelled");rows.index(9,"unknown");
+        var active=ControlCognitionActivity.WorkRows.Filter.ACTIVE;
+        var attention=ControlCognitionActivity.WorkRows.Filter.ATTENTION;
+        var history=ControlCognitionActivity.WorkRows.Filter.HISTORY;
+        java.util.ArrayList<Integer> actual=new java.util.ArrayList<>();
+        if(rows.count(active)!=3||rows.display(active,2,actual::add)!=2||!actual.equals(java.util.List.of(3,6))||
+            rows.nextLimit(active,2)!=3)throw new AssertionError("active work filter");
+        actual.clear();
+        if(rows.count(attention)!=3||rows.display(attention,40,actual::add)!=3||
+            !actual.equals(java.util.List.of(9,4,2)))throw new AssertionError("attention work filter");
+        actual.clear();
+        if(rows.count(history)!=3||rows.display(history,40,actual::add)!=3||
+            !actual.equals(java.util.List.of(7,2,0)))throw new AssertionError("work history filter");
+        actual.clear();
+        if(rows.display(ControlCognitionActivity.WorkRows.Filter.ALL,40,actual::add)!=8||
+            !actual.equals(java.util.List.of(3,9,6,4,1,7,2,0)))throw new AssertionError("all work reachable");
+    }
     public static void main(String[] args)throws Exception{
-        pages();
+        pages();filteredPages();
         dependencyLabels();
         receipts();
         nativeReceipts();

@@ -1,0 +1,55 @@
+"""Shared local credential manager: no plaintext review, stale account updates refused."""
+from pathlib import Path
+import tempfile,shutil,subprocess,unittest
+
+SRC=Path(__file__).resolve().parents[1]/"android/app/src/main/java/com/asterion/control"
+
+class PasswordManagerTests(unittest.TestCase):
+    def test_local_password_quality(self):
+        java,javac=shutil.which("java"),shutil.which("javac")
+        if not java or not javac:self.skipTest("JDK required")
+        with tempfile.TemporaryDirectory() as work:
+            runner=Path(work)/"QualityProof.java"
+            runner.write_text('''
+package com.asterion.control;
+class QualityProof {
+    static void same(String actual,String expected){if(!actual.equals(expected))throw new AssertionError(actual);}
+    public static void main(String[] args){
+        same(ControlPasswordQuality.obviousWeakness("short","alice"),"Short password");
+        same(ControlPasswordQuality.obviousWeakness("password1234!","alice"),"Common password pattern");
+        same(ControlPasswordQuality.obviousWeakness("long-alice-123","alice@example.org"),"Includes account name");
+        same(ControlPasswordQuality.obviousWeakness("abcdabcdabcd","other"),"Repeated password pattern");
+        same(ControlPasswordQuality.obviousWeakness("m9X?Vy5#JA2!8rB4W","alice"),"");
+    }
+}
+''')
+            subprocess.run([javac,"-d",work,runner,SRC/"ControlPasswordQuality.java"],check=True,timeout=30)
+            subprocess.run([java,"-cp",work,"com.asterion.control.QualityProof"],check=True,timeout=15)
+
+    def test_shared_vault_identity_and_secret_free_summary(self):
+        source=(SRC/"ControlPasswordVault.java").read_text()
+        review=source[source.index("record AccountSummary("):source.index("private record AccountReview(")]
+        self.assertNotIn("String password",review)
+        assess=source[source.index("static List<AccountSummary> reviewAccounts("):source.index("static boolean replaceReviewed(")]
+        self.assertIn("requireAccess(c)",assess)
+        self.assertIn("itemKey(origin,username)",assess)
+        self.assertIn("digest.update(salt)",assess)
+        self.assertIn("java.util.Arrays.fill(secret,(byte)0)",assess)
+        self.assertIn("occurrences.get(row.fingerprint)>1",assess)
+        self.assertIn("occurrences.clear();reviewed.clear()",assess)
+        mutate=source[source.index("private static boolean mutateReviewed("):source.index("/** Local UI only, after a fresh Android credential confirmation.")]
+        self.assertIn("!revision(sealed).equals(reviewed.revision)",mutate)
+        self.assertIn("!reviewed.username.equals(value.getString(\"username\"))",mutate)
+        self.assertLess(mutate.index("requireAccess(c)"),mutate.index("prefs.edit()"))
+        self.assertIn("editor.putString(id,encrypt(value.toString()))",mutate)
+        self.assertIn("editor.commit()",mutate)
+        browser=(SRC/"BrowserActivity.java").read_text()
+        self.assertIn('if(VAULT_MANAGER_SCOPE.equals(origin))showPasswordCenter();',browser)
+        self.assertIn('incoming.removeExtra(EXTRA_OPEN_PASSWORDS)',browser)
+        self.assertIn("ControlPasswordVault.reviewAccounts(this)",browser)
+        self.assertIn("ControlPasswordVault.replaceReviewed(this,row,value)",browser)
+        self.assertIn("ControlPasswordVault.removeReviewed(this,row)",browser)
+        self.assertIn("guardPasswordDialog(page.dialog)",browser)
+        self.assertIn("!managePasswordAccountAllowed()",browser)
+
+if __name__=="__main__":unittest.main()

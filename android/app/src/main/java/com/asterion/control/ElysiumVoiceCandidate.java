@@ -50,6 +50,14 @@ final class ElysiumVoiceCandidate implements AutoCloseable {
     ElysiumVoiceCandidate copyForForegroundHandoff()throws Exception{
         Sources exact=snapshot();return new ElysiumVoiceCandidate(exact.profile(),exact.calibration(),exact.articulation(),characterScope);
     }
+    /** Save only the already reviewed, immutable candidate source while the
+     * selected Character is still current. The enclosing live Lease binds it
+     * back to the same exact Character key, never another presentation. */
+    ElysiumVoiceCandidate copyForCharacterRecovery()throws Exception{
+        if(characterScope==null)throw new SecurityException("no explicitly scoped character voice");
+        Sources exact=snapshot();return new ElysiumVoiceCandidate(exact.profile(),exact.calibration(),exact.articulation());
+    }
+    synchronized long retainedBytes(){return 128L+2L*((profile==null?0:profile.length())+(calibration==null?0:calibration.length())+(articulation==null?0:articulation.length()));}
     ElysiumFloatingCharacter.ReviewedPresentation characterScope(){return characterScope;}
     private static boolean sameScope(ElysiumFloatingCharacter.ReviewedPresentation a,ElysiumFloatingCharacter.ReviewedPresentation b){
         return a==null?b==null:b!=null&&a.current().getAsBoolean()&&b.current().getAsBoolean()&&java.util.Objects.equals(a.namespace(),b.namespace())&&java.util.Objects.equals(a.identity(),b.identity())&&java.util.Objects.equals(a.revision(),b.revision())&&java.util.Objects.equals(a.representation(),b.representation())&&java.util.Objects.equals(a.form(),b.form());

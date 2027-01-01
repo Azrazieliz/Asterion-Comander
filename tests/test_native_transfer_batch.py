@@ -11,6 +11,7 @@ import json
 from pathlib import Path
 
 import httpx
+from httpx import Client as BaseHttpClient
 import pytest
 from fastapi import HTTPException
 from pydantic import ValidationError
@@ -702,3 +703,64 @@ def test_reverse_destination_redirection_at_child_admission_is_refused(env):
     assert calls==3
     assert row["state"]=="failed" and row["children"][0]["state"]=="not_submitted"
     assert peer.reads==[] and not wanted.exists() and not alternative.exists()
+
+
+def test_detached_batch_status_reconciles_real_android_publication_without_replay(env,monkeypatch):
+    peer,safe,source,_,forward,_=env
+    deferred=Deferred()
+    monkeypatch.setattr(b,"_worker",deferred)
+    b.start(forward("one.bin"),safe)
+    # Simulate loss after the admitted child was dispatched and Android's
+    # finalization began, before the Windows parent could record completion.
+    revision,record=j.read_transfer_batch(BATCH)
+    child=record["children"][0]
+    child["state"]="dispatching"
+    record["state"]="transferring"
+    j.update_transfer_batch(record,revision)
+    b._active.clear()
+    deferred.pending.clear()
+    ident=child["id"]
+    payload=DATA["one.bin"]
+    digest=hashlib.sha256(payload).hexdigest()
+    j.save_transfer_receipt({"id":ident,"direction":"pc_to_phone","state":"verifying",
+        "batch_parent_id":BATCH,"pairing_key":record["pairing_key"],
+        "source_key":child["source_key"],"android_name":child["name"],"pc_name":child["name"],
+        "size":child["size"],"bytes_sent":child["size"],"sha256":digest,
+        "phone_transfer_id":ident,"transfer_protocol":2,"recovered_bytes":0})
+    calls=[]
+    def remote(req):
+        calls.append((req.method,req.url.path))
+        assert req.method=="GET" and req.url.path=="/transfer/status/"+ident
+        return httpx.Response(200,json={"id":ident,"name":child["name"],"sha256":digest,
+            "size":len(payload),"received":len(payload),"phase":"completed","verified":True,
+            "result":{"ok":True,"name":child["name"],"sha256":digest,"size":len(payload),
+                "location":"Downloads/Asterion Control/"+child["name"],"uri":"content://downloads/123","verified":True}})
+    monkeypatch.setattr(t.httpx,"Client",lambda **kw:BaseHttpClient(transport=httpx.MockTransport(remote),**kw))
+    status=b.status(BATCH)
+    assert status["state"]=="completed" and status["files_verified"]==1
+    assert status["children"][0]["verified"] is True
+    assert j.get_transfer_receipt(ident)["state"]=="completed"
+    assert b.status(BATCH)["state"]=="completed"
+    assert calls==[("GET","/transfer/status/"+ident)]
+    assert not peer.started and not peer.finished
+
+
+def test_batch_status_does_not_read_unmatched_child_receipt(env,monkeypatch):
+    peer,safe,_,_,forward,_=env
+    deferred=Deferred()
+    monkeypatch.setattr(b,"_worker",deferred)
+    b.start(forward("one.bin"),safe)
+    revision,record=j.read_transfer_batch(BATCH)
+    child=record["children"][0]
+    child["state"]="dispatching"
+    record["state"]="transferring"
+    j.update_transfer_batch(record,revision)
+    b._active.clear();deferred.pending.clear()
+    # Historical/orphan child receipt with the same ID but unbound parent.
+    j.save_transfer_receipt({"id":child["id"],"direction":"pc_to_phone","state":"verifying",
+        "pairing_key":record["pairing_key"],"source_key":child["source_key"],
+        "android_name":child["name"],"pc_name":child["name"],"size":child["size"],"bytes_sent":child["size"],
+        "sha256":hashlib.sha256(DATA["one.bin"]).hexdigest(),"phone_transfer_id":"other"})
+    monkeypatch.setattr(t,"transfer_status",lambda _:pytest.fail("Unbound child status must not dispatch"))
+    status=b.status(BATCH)
+    assert status["state"]=="outcome_unknown" and status["files_verified"]==0

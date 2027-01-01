@@ -33,6 +33,15 @@ final class NativeWakeGate {
         String remainder=accepted.substring(match.end()).strip();
         return remainder.codePoints().anyMatch(Character::isLetterOrDigit)?remainder:"";
     }
+    /** For evidence-bearing continuous dialogue, the wake prefix gates the
+     * final accepted native transcript but does not rewrite it. A cue alone
+     * has no cognitive request; the foreground host may open one successor
+     * only through its existing session-continuity authority. */
+    record ForegroundMatch(boolean matched,boolean cueOnly,String exactRequest){}
+    ForegroundMatch foreground(String accepted){
+        String tail=command(accepted);
+        return tail==null?new ForegroundMatch(false,false,null):tail.isEmpty()?new ForegroundMatch(true,true,null):new ForegroundMatch(true,false,accepted);
+    }
     NativeVoiceRuntime.Dialogue guard(NativeVoiceRuntime.Dialogue downstream){
         return new NativeVoiceRuntime.Dialogue(){
             private boolean used;

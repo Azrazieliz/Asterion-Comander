@@ -63,7 +63,7 @@ class ElysiumModeHost {
         Prefs edit(){return this;}Prefs putBoolean(String key,boolean v){values.put(key,v);return this;}void apply(){}
     }
     final Prefs settings=new Prefs();int stops,translationRetirements;
-    void retireScreenTranslation(){translationRetirements++;}
+    void clearInitiative(){}void retireScreenTranslation(){translationRetirements++;}
     <T>T getSystemService(Class<T> c){return c.cast(c==InputManager.class?input:c==AppOpsManager.class?ops:notices);}
     String getPackageName(){return "control";}void cancelGesture(boolean restore){}boolean notification(){return passive;}
     void reportInteraction(String name){}void stopSelf(){stops++;}

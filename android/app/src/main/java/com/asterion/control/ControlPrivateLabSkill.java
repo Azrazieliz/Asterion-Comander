@@ -49,6 +49,33 @@ final class ControlPrivateLabSkill{
   String raw=v.getString("frozenCapsuleJson");JSONObject cap=new JSONObject(raw),body=cap.getJSONObject("body");String sha=NexusLibraryProtocol.hash(raw.getBytes(StandardCharsets.UTF_8));if(!sha.equals(v.opt("frozenSha256"))||!cap.getString("digest").equals(v.opt("skillDigest"))||!Boolean.TRUE.equals(body.opt("portableStandaloneExecution"))||!Boolean.FALSE.equals(body.opt("externalEffectsAuthorized"))||!Boolean.FALSE.equals(body.opt("ambientCapabilitiesAllowed"))||!Boolean.FALSE.equals(body.opt("publicationAuthorized")))throw new SecurityException("frozen local skill changed or requires unreviewed external capabilities");
   JSONObject c=new JSONObject().put("project",project).put("labTaskId",id).put("labResultSha256",ControlCognitiveTasks.requestSha256(v)).put("labScopeDigest",original.getString("reviewDigest")).put("artifactSha256",sha).put("skillDigest",cap.getString("digest")).put("title",original.getString("objective")).put("externalInputShape",body.getJSONObject("externalInputShape")).put("types",v.getJSONObject("types")).put("predictorUnits",v.optJSONArray("predictorUnits")).put("responseUnit",v.optJSONObject("responseUnit")).put("observedConstructionRanges",v.optJSONArray("observedConstructionRanges")).put("blindRows",v.getInt("blindRows")).put("measuredRMSE",v.getDouble("rootMeanSquareError"));return new Origin(c,raw,original);
  }
+ /** A portable capsule is a native-generated file, not the Work report
+  * containing it. Export its original UTF-8 bytes; reserializing the parsed
+  * capsule changes numerical token identity and can invalidate its digest. */
+ static boolean portableExportSupported(JSONObject result){return result!=null&&"asterion.control.frozen-skill-blind-measured-assessment/1".equals(result.opt("schema"))&&"completed-local-blind-experiment".equals(result.opt("state"))&&Boolean.FALSE.equals(result.opt("publicationAuthorized"))&&Boolean.FALSE.equals(result.opt("externalEffectsAuthorized"))&&Boolean.FALSE.equals(result.opt("automaticSkillAdmission"))&&result.opt("frozenCapsuleJson") instanceof String raw&&!raw.isEmpty()&&NexusLibraryProtocol.sha(result.optString("frozenSha256"));}
+ static byte[] portableBytes(String raw,String expectedSha)throws Exception{
+  if(raw==null||raw.isEmpty()||!NexusLibraryProtocol.sha(expectedSha))throw new SecurityException("Exact portable capsule identity required");
+  byte[] bytes=raw.getBytes(StandardCharsets.UTF_8);if(!expectedSha.equals(NexusLibraryProtocol.hash(bytes))){java.util.Arrays.fill(bytes,(byte)0);throw new SecurityException("Portable capsule bytes changed");}return bytes;
+ }
+ private static Origin portableOrigin(ControlCognitiveTasks tasks,ControlCognitiveStore store,String id,String resultPin,String artifactPin)throws Exception{
+  JSONObject task=tasks.task(id),result=task.getJSONObject("result"),request=task.getJSONObject("request");
+  if(!portableExportSupported(result)||!task.optString("requestedControl").isEmpty()||!resultPin.equals(ControlCognitiveTasks.requestSha256(result)))throw new SecurityException("The selected completed portable Lab result is no longer available");
+  Origin o=origin(tasks,store,request.getString("project"),id);
+  if(interaction(o.choice)||!resultPin.equals(o.choice.opt("labResultSha256"))||artifactPin!=null&&!artifactPin.equals(o.choice.opt("artifactSha256")))throw new SecurityException("The exact selected native capsule or original sources changed");return o;
+ }
+ static JSONObject portableExport(ControlCognitiveTasks tasks,ControlCognitiveStore store,String id,String resultPin,ControlNativeCognition.Kernel call)throws Exception{
+  Origin o=portableOrigin(tasks,store,id,resultPin,null);String artifact=o.choice.getString("artifactSha256"),skill=o.choice.getString("skillDigest");
+  // Inspect the exact native JSON carrier, not Android's re-encoded numbers.
+  JSONObject inspected=call.call(new JSONObject().put("operation","cognition.integration.native_skill.exact_transport").put("mode","inspect").put("skillDigest",skill).put("capsuleJson",o.raw).put("artifactSha256",artifact));
+  if(!"valid-portable-native-computation-skill".equals(inspected.opt("state"))||!skill.equals(inspected.opt("skillDigest"))||!Boolean.FALSE.equals(inspected.opt("externalEffectsAuthorized")))throw new SecurityException("Exact portable capsule native inspection unavailable");
+  Origin current=portableOrigin(tasks,store,id,resultPin,artifact);
+  return new JSONObject().put("schema","asterion.control.private-portable-skill-export/1").put("rawCapsuleJson",current.raw).put("artifactSha256",artifact).put("skillDigest",skill).put("title",current.choice.getString("title")).put("filename","Control-skill-"+skill.substring(0,12)+".json").put("nativeCapsuleInspectionEstablished",true).put("publicationAuthorized",false).put("externalEffectsAuthorized",false);
+ }
+ static void verifyPortableOrigin(ControlCognitiveTasks tasks,ControlCognitiveStore store,String id,String resultPin,String artifactPin)throws Exception{portableOrigin(tasks,store,id,resultPin,artifactPin);}
+ /** This export is local-only, not a transfer to a cloud SAF provider.
+  * The picker also requests LOCAL_ONLY; these known system document
+  * providers are the independently identifiable device-storage destinations. */
+ static boolean portableLocalDestination(String scheme,String authority){return "content".equals(scheme)&&( "com.android.externalstorage.documents".equals(authority)||"com.android.providers.downloads.documents".equals(authority));}
  static JSONArray choices(ControlCognitiveTasks tasks,ControlCognitiveStore store,String project)throws Exception{
   JSONArray rows=tasks.snapshot().getJSONArray("tasks"),out=new JSONArray();for(int i=0;i<rows.length();i++){JSONObject t=rows.getJSONObject(i),r=t.optJSONObject("request");if(r==null||!project.equals(r.opt("project"))||!ControlMeasurementLabWork.OPERATION.equals(r.opt("operation"))||!t.has("result"))continue;try{out.put(origin(tasks,store,project,t.getString("id")).choice);}catch(SecurityException|JSONException changed){/* revoked/deleted or incomplete origin */}}return out;
  }

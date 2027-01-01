@@ -9,6 +9,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import re
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
@@ -34,6 +35,7 @@ class _BatchStop:
 
 
 _active: dict[str,_BatchStop]={}
+_reconciling: set[str]=set()
 _worker=ThreadPoolExecutor(max_workers=1,thread_name_prefix="asterion-transfer-batch")
 PathString=Annotated[str,Field(min_length=1,max_length=2048)]
 ExportId=Annotated[str,Field(pattern=r"^[a-f0-9]{32}$")]
@@ -299,10 +301,68 @@ def _public(record,active):
         **({"stop_requested":True} if record.get("stop_requested") is True else {})}
 
 
+def _recoverable_forward_child(record):
+    """Select the original admitted remote child, never a pending member."""
+    children=record.get("children")
+    if (record.get("direction")!="pc_to_phone"
+            or record.get("state") not in ("transferring","outcome_unknown")
+            or not isinstance(children,list)
+            or not all(isinstance(child,dict) and transfer._byte_count(child.get("size")) for child in children)
+            or not _retained_manifest_verified(record,children)):
+        return None
+    paired=transfer.phone_pairing()
+    if paired is None or transfer._pairing_key(paired)!=record.get("pairing_key"):
+        return None
+    eligible=[]
+    for child in children:
+        if (child.get("state") in ("pending","completed","cancelled","failed","not_submitted")
+                or child.get("verified") is not False or child.get("result") is not None):
+            continue
+        row=journal.get_transfer_receipt(child["id"])
+        if (row is None or row.get("state")!="outcome_unknown" or row.get("worker_active") is not False
+                or row.get("batch_parent_id")!=record["id"] or row.get("id")!=child["id"]
+                or not journal._batch_child_matches(record,row) or row.get("result") is not None
+                or not transfer._byte_count(row.get("bytes_sent"))
+                or not transfer._byte_count(child.get("bytes_sent"))
+                or not child["bytes_sent"]<=row["bytes_sent"]<=child["size"]):
+            continue
+        identity,digest=row.get("phone_transfer_id"),row.get("sha256")
+        if (not isinstance(identity,str) or not re.fullmatch(r"[a-zA-Z0-9_-]{1,64}",identity)
+                or not isinstance(digest,str) or not re.fullmatch(r"[a-f0-9]{64}",digest)
+                or ("transfer_protocol" in row and row["transfer_protocol"]==2 and identity!=row["id"])
+                or (child.get("expected_sha256") is not None
+                    and child["expected_sha256"]!=row.get("prepared_bundle_sha256"))
+                or (child.get("expected_sha256") is not None and child["expected_sha256"]!=digest)):
+            continue
+        eligible.append(child["id"])
+    # The coordinator executes child transfers serially. Several unresolved
+    # dispatches would not be a normal interrupted batch. Do not guess which
+    # child owns the original work or issue a fan-out of remote requests.
+    return eligible[0] if len(eligible)==1 else None
+
+
 def status(ident):
+    child_id=None
     with _guard:
         row=journal.read_transfer_batch(ident)
-        return _public(row[1],ident in _active) if row is not None else None
+        if row is None:return None
+        active=ident in _active
+        if not active and ident not in _reconciling:
+            child_id=_recoverable_forward_child(row[1])
+            if child_id is not None:_reconciling.add(ident)
+        if child_id is None:return _public(row[1],active)
+    try:
+        # The single-file reader verifies current paired remote status and
+        # records only proven publication, cancellation or exact progress.
+        # It never invokes a start/finish/resume and needs no source path.
+        transfer.transfer_status(child_id)
+    except HTTPException:
+        pass
+    finally:
+        with _guard:_reconciling.discard(ident)
+    with _guard:
+        latest=journal.read_transfer_batch(ident)
+        return _public(latest[1],ident in _active) if latest is not None else None
 
 
 def cancel(ident):

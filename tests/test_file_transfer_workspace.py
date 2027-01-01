@@ -20,7 +20,7 @@ def test_remote_more_reaches_both_existing_transfer_directions():
     assert '"File transfers"' in more and 'page.dialog.dismiss();showFileTransferWorkspace();' in more
     workspace = section("private void showFileTransferWorkspace(", "private boolean transferWritesAllowed(")
     for endpoint in ("this::promptWifiTransfer", "this::promptWindowsBatch", "pickPhoneFiles()", "this::promptPhoneExport",
-                     "this::showFolderTransferActions", "this::checkLastTransfer", "this::reviewLastBatch",
+                     "this::promptPhoneBatch", "this::showFolderTransferActions", "this::checkLastTransfer", "this::reviewLastBatch",
                      "this::promptResumeTransfer", "this::confirmTransferCancellation"):
         assert endpoint in workspace
     assert "transferFeedback.setAccessibilityLiveRegion" in workspace
@@ -31,7 +31,7 @@ def test_remote_more_reaches_both_existing_transfer_directions():
     assert picker.index('.setPositiveButton("Prepare"') < picker.index("PhoneExportStore.prepare")
     assert MAIN.index('if(request==PHONE_EXPORT_REQUEST)') < MAIN.index('preparePhoneExports(data);')
     destination = section("private void promptPhoneExportDestination(", "private boolean transferReady(")
-    assert '.setPositiveButton("Receive"' in destination and "submitPhoneExport(id,path,resumeId)" in destination
+    assert '.setPositiveButton("Receive"' in destination and "submitPhoneExport(id,path,resumeId,binding)" in destination
     assert '"/api/v1/phone/exports/receive"' in destination and '"/resume"' in destination
 
 
@@ -69,6 +69,87 @@ def test_lost_reverse_receive_uses_exact_readback_not_another_receive():
     assert '"/api/v1/phone/exports/receipt","POST"' in lookup
     assert '"receipt_only"' in lookup and 'beginTransferPolling(id,true)' in lookup
     assert submit.count("pcTransferRequest(")==1
-    assert 'if(resumeId.isEmpty()){' in submit and 'publishPhoneExportLookup(readPhoneExportReceipt(exportId,pcPath))' in submit
+    assert 'if(resumeId.isEmpty()){' in submit and 'publishPhoneExportLookup(readPhoneExportReceipt(exportId,pcPath,binding),binding)' in submit
     form=section("private void promptPhoneExportDestination(","private String readPhoneExportReceipt(")
     assert '.setNeutralButton("Check receipt"' in form
+
+
+def test_windows_picker_scope_is_bound_before_selection_and_dispatch(tmp_path):
+    import shutil
+    import subprocess
+    import pytest
+    java, javac = shutil.which("java"), shutil.which("javac")
+    if not java or not javac:
+        pytest.skip("JDK required")
+    helper = section("  /** A picker lease is only", "  private void promptWindowsBatch(){")
+    # Include the exact opening comment delimiter so extracted Java remains valid.
+    helper = "  /** A picker lease is only" + helper
+    path = "  static String windowsDestination(" + section(
+        "  static String windowsDestination(", "  private void promptPhoneExportDestinationManual(")
+    assert 'WindowsFilePicker.Mode.FILE' in section("private void promptWifiTransfer(", "private void promptResumeTransfer(")
+    assert 'WindowsFilePicker.Mode.FILES' in section("private void promptWindowsBatch(", "private void promptPhoneBatch(")
+    assert 'WindowsFilePicker.Mode.DIRECTORY' in section("private void promptPhoneExportDestination(", "private String readPhoneExportReceipt(")
+    assert 'WindowsFilePicker.Mode.DIRECTORY' in section("private void promptPhoneBatch(", "private void promptPhoneBatchDestinationManual(")
+    transport = section("private JSONObject pcTransferRequest(", "private static final class TransferRequestFailure")
+    assert 'binding.url()' in transport and 'binding.token()' in transport
+    assert 'binding!=null&&!pickerPairingCurrent(binding)' in transport
+    fixture = tmp_path / "PickerBindingHost.java"
+    fixture.write_text(r'''
+import java.util.*;
+import java.util.function.*;
+class PickerBindingHost {
+    boolean destroyed,transferSubmitting,policy=true,finishing;
+    String activeTransferId;long hostPairingGeneration=1;
+    Object io=new Object();int browseCalls,selectedCalls,manualCalls;
+    String notice="";
+    static class JSONObject{}
+    static class Prefs extends HashMap<String,String>{
+        String getString(String key,String fallback){return getOrDefault(key,fallback);}
+    }
+    Prefs prefs=new Prefs();
+    static class FolderLocalOperation{static boolean running;static boolean active(){return running;}}
+    boolean transferPolicyAllowsWrites(){return policy;}
+    boolean isFinishing(){return finishing;}
+    boolean transferReady(){return policy&&!transferSubmitting&&activeTransferId==null&&!FolderLocalOperation.active();}
+    void toast(String message){notice=message;}
+    static class WindowsFilePicker{
+        enum Mode{FILE,FILES,DIRECTORY}
+        interface Browse{JSONObject request(JSONObject query)throws Exception;}
+        static BooleanSupplier current;static Browse browse;static Consumer<List<String>> committed;static Runnable manual;
+        static void show(PickerBindingHost owner,Object worker,BooleanSupplier valid,Browse route,Mode mode,Consumer<List<String>> accept,Runnable fallback){
+            current=valid;browse=route;committed=accept;manual=fallback;
+        }
+    }
+    JSONObject pcTransferRequest(String route,String method,JSONObject query,TransferPickerBinding binding){
+        if(!"/api/v1/phone/file-picker".equals(route)||!"POST".equals(method)||!pickerPairingCurrent(binding))throw new AssertionError();
+        browseCalls++;return query;
+    }
+''' + helper + path + r'''
+    static void require(boolean value){if(!value)throw new AssertionError();}
+    public static void main(String[] args)throws Exception{
+        PickerBindingHost h=new PickerBindingHost();
+        h.prefs.put("url","https://original");h.prefs.put("token","original-key");
+        var binding=h.captureTransferPicker();require(binding!=null&&h.pickerCanSelect(binding));
+        h.openWindowsPicker(binding,WindowsFilePicker.Mode.FILE,paths->{require(paths.equals(List.of("original-file")));h.selectedCalls++;},()->h.manualCalls++);
+        JSONObject query=new JSONObject();require(WindowsFilePicker.browse.request(query)==query&&h.browseCalls==1&&h.selectedCalls==0);
+        WindowsFilePicker.committed.accept(List.of("original-file"));require(h.selectedCalls==1);
+        WindowsFilePicker.manual.run();require(h.manualCalls==1);
+        h.prefs.put("token","changed");require(!WindowsFilePicker.current.getAsBoolean());
+        try{WindowsFilePicker.browse.request(query);throw new AssertionError();}catch(SecurityException expected){}
+        WindowsFilePicker.committed.accept(List.of("original-file"));WindowsFilePicker.manual.run();
+        require(h.browseCalls==1&&h.selectedCalls==1&&h.manualCalls==1);
+        h.prefs.put("token","original-key");h.hostPairingGeneration++;
+        require(!h.pickerPairingCurrent(binding));
+        var fresh=h.captureTransferPicker();h.transferSubmitting=true;
+        require(!h.pickerCanSelect(fresh)&&h.pickerPairingCurrent(fresh));
+        h.policy=false;require(!h.pickerPairingCurrent(fresh));
+        require(windowsDestination("Downloads","résumé.txt").equals("Downloads\\résumé.txt"));
+        require(windowsDestination("C:\\","report.txt").equals("C:\\report.txt"));
+        require(windowsDestination("Folder","..")==null&&windowsDestination("Folder","../escape")==null);
+        require(windowsDestination("Folder","bad:name")==null&&windowsDestination("Folder\n","ok")==null);
+        System.out.println("Original pairing, stale selection and scoped Windows destination checks passed");
+    }
+}
+''', encoding="utf-8")
+    subprocess.run([javac, "-d", str(tmp_path), str(fixture)], check=True)
+    subprocess.run([java, "-cp", str(tmp_path), "PickerBindingHost"], check=True)

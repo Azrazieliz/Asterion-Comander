@@ -1,7 +1,7 @@
 //! Answer the actual private research question against the acquired corpus,
 //! not whichever relation has the most lexical overlap. The original source
 //! documents retain separate identities. No fetch/worker/effects on this path.
-use super::{private_study_sources,research_source_proof,language,source_rows,validate_private,pin,field,stop};
+use super::{private_study_sources,research_source_proof,language,private_public_rows,validate_private,pin,field,stop};
 use serde_json::{json,Value};use std::collections::{BTreeMap,BTreeSet};use std::sync::atomic::AtomicBool;
 type R<T>=Result<T,String>;
 #[path="research_question_roles.rs"]mod roles;
@@ -12,7 +12,7 @@ pub fn begin(q:&Value,c:&AtomicBool)->R<Value>{
  // Existing already settled pre-upgrade studies can still be validated, but
  // cannot supply complete original conditional leaves without rereading.
  if research["originalQuestionLeaves"].is_null(){return Ok(json!({"state":"verified-private-original-study","publicationAuthorized":false,"externalEffectsAuthorized":false}));}
- let receipts=q["observations"].as_array().ok_or("E_TYPE: captured originals")?;let (public,_)=source_rows(receipts)?;let pd:Vec<_>=receipts.iter().map(|r|r.get("observation").unwrap_or(r)["payloadSha256"].clone()).collect();let (sources,_,study)=private_study_sources::combine(q,&public,&pd)?;
+ let receipts=q["observations"].as_array().ok_or("E_TYPE: captured originals")?;let (public,_)=private_public_rows(q,receipts)?;let pd:Vec<_>=receipts.iter().map(|r|r.get("observation").unwrap_or(r)["payloadSha256"].clone()).collect();let (sources,_,study)=private_study_sources::combine(q,&public,&pd)?;
  let leaves=research["originalQuestionLeaves"].as_array().filter(|a|a.len()<=4096).ok_or("E_RESOURCE: original question leaf extent")?;research_source_proof::checked_leaves(&sources,leaves)?;
  if q["objective"]!=research["originalObjective"]{return Err("E_SCOPE: original private question changed".into());}let original=field(q,"objective")?;
  let originals=sources.iter().map(|s|json!({"sourceRoot":s["sourceRoot"],"sourceRevision":s["sourceRevision"],"sourceSha256":s["sourceSha256"],"receiptSha256":s["receiptSha256"],"url":s["url"]})).collect::<Vec<_>>();

@@ -153,7 +153,8 @@ public final class MainActivity extends Activity {
   // phone relay connection are separate observations. Never persist a key
   // to identify the receipt or renew its age when the UI thread wakes.
   private Network hostEvidenceNetwork;
-  private long hostEvidenceElapsed=-1,hostPairingGeneration;
+  private long hostEvidenceElapsed=-1;
+  private volatile long hostPairingGeneration;
   private boolean hostVerifiedPhone;
   private String lastHostPresentation="";
   private final SharedPreferences.OnSharedPreferenceChangeListener hostPairingChanged=(settings,key)->{
@@ -274,6 +275,7 @@ public final class MainActivity extends Activity {
     pages[0]=scrollHome();pages[1]=remotePage();pages[2]=scrollHealth();pages[3]=scrollDevices();pages[4]=scrollTools();
     for(View page:pages){page.setVisibility(View.GONE);stage.addView(page,new FrameLayout.LayoutParams(-1,-1));}
     buildNav();show(getIntent().getBooleanExtra("assistant_settings",false)?4:0);updateHealth();handler.postDelayed(ticker,3500);
+    if(b==null&&getIntent().getBooleanExtra("assistant_settings",false))handler.post(()->{if(!destroyed)showAssistantSettingsWorkspace();});
     if(getIntent().getBooleanExtra("open_schedules",false))handler.post(()->AssistantScheduleUi.show(this));
     if(b==null&&getIntent().getBooleanExtra("open_public_ip_settings",false))handler.post(this::showVpnDetails);
     String savedRepair=prefs.getString("pending_repair_receipt","");
@@ -356,6 +358,7 @@ public final class MainActivity extends Activity {
     LinearLayout everyday=card();
     rowTitle(everyday,"Open workspace","",icon("activity",DesignSystem.PURPLE,23));gap(everyday,8);
     settingRow(everyday,"activity","Assistant","Continue a conversation or start a task",this::showPhoneAiChat);
+    settingRow(everyday,"storage","Ongoing work","Review results, progress and task controls",this::showPhoneAiWork);
     settingRow(everyday,"globe","Browser","Open the web, bookmarks or private browsing",
       ()->startActivity(new Intent(this,BrowserActivity.class)));
     wide(homeBody,everyday);gap(homeBody,13);
@@ -2392,12 +2395,14 @@ public final class MainActivity extends Activity {
     LinearLayout quick=card();
     rowTitle(quick,"Workspace","",icon("activity",DesignSystem.PURPLE,24));gap(quick,8);
     settingRow(quick,"activity","Open assistant","Conversation and local knowledge",this::showPhoneAiChat);
+    settingRow(quick,"storage","Ongoing work","Results, progress and autonomous work",this::showPhoneAiWork);
     settingRow(quick,"globe","Asterion Browser","Web, bookmarks and downloads",()->startActivity(new Intent(this,BrowserActivity.class)));
     settingRow(quick,"activity","Tasks & approvals","Run approved workflows and manage schedules",this::showWorkflowWorkspace);
     wide(toolsBody,quick);gap(toolsBody,10);
     LinearLayout privacyTools=card();rowTitle(privacyTools,"Network & privacy","",icon("shield",DesignSystem.TEAL,23));gap(privacyTools,8);
     settingRow(privacyTools,"shield","IP protection","Conceal your public IP and check the connection",this::showVpnDetails);
     settingRow(privacyTools,"shield","Security","Current policy and remote permissions",this::showSecurityChoices);
+    settingRow(privacyTools,"shield","Passwords & Sessions","Manage saved logins and device authentication",()->startActivity(new Intent(this,BrowserActivity.class).putExtra(BrowserActivity.EXTRA_OPEN_PASSWORDS,true)));
     settingRow(privacyTools,"settings","Android permissions","Review grants and running services",this::showPermissionsHub);
     wide(toolsBody,privacyTools);gap(toolsBody,10);
     LinearLayout voice=card();rowTitle(voice,"Voice","",icon("activity",DesignSystem.TEAL,22));gap(voice,8);
@@ -2649,7 +2654,8 @@ public final class MainActivity extends Activity {
 
   /** Phone is the AI head. No PC or cloud model endpoint is consulted. */
   private void showPhoneAiStatus(){ModelStatusWorkspace.show(this,io);}
-  private void showPhoneAiChat(){startActivity(new Intent(this,ControlCognitionActivity.class));}
+  private void showPhoneAiChat(){startActivity(new Intent(this,AssistantActivity.class).putExtra(AssistantActivity.FROM_LAUNCHER,true));}
+  private void showPhoneAiWork(){startActivity(new Intent(this,ControlCognitionActivity.class));}
 
   private void showWindowsIntelligence(){
     String host=prefs.getString("url","").replaceAll("/+$","");
@@ -2910,6 +2916,7 @@ public final class MainActivity extends Activity {
       if(transferReady())pickPhoneFiles();
     });
     page.row("storage","Prepared phone files","Review file size and SHA-256, then choose the Windows destination.",this::promptPhoneExport);
+    page.row("storage","Send several prepared phone files","Select prepared copies and one authorized Windows folder.",this::promptPhoneBatch);
     page.row("storage","Transfer a folder","Prepare a folder for Windows or restore a received bundle.",this::showFolderTransferActions);
     page.heading("Status and recovery");
     transferFeedback=page.text(transferNotice.isEmpty()?"No transfer status checked in this session.":transferNotice,
@@ -3090,8 +3097,9 @@ public final class MainActivity extends Activity {
   private void showFolderTransferActions(){
     if(FolderLocalOperation.active()){reviewFolderOperation();return;}
     new AlertDialog.Builder(this).setTitle("Transfer a folder")
-      .setItems(new String[]{"Prepare a phone folder for Windows","Restore a received folder bundle on this phone","Review last folder operation"},(d,index)->{
+      .setItems(new String[]{"Prepare a phone folder for Windows","Restore a received folder bundle on this phone","Review last folder operation","Prepare or restore folders on Windows"},(d,index)->{
         if(index==2){reviewFolderOperation();return;}
+        if(index==3){showWindowsFolderWorkspace();return;}
         if(!localFolderReady())return;
         if(index==0){
           if(!transferReady())return;
@@ -3105,6 +3113,21 @@ public final class MainActivity extends Activity {
           catch(Exception unavailable){toast("Android document picker unavailable");}
         }
       }).setNegativeButton("Close",null).show();
+  }
+  private void showWindowsFolderWorkspace(){
+    TransferPickerBinding binding=captureTransferPicker();
+    if(binding==null)return;
+    WindowsFolderWorkspace.show(this,io,prefs,WindowsFolderWorkspace.pairingTag(binding.url(),binding.token()),
+      ()->pickerPairingCurrent(binding),()->pickerCanSelect(binding),
+      (method,path,body)->pcTransferRequest(path,method,body,binding),path->{
+        if(!pickerCanSelect(binding))return;
+        new AlertDialog.Builder(this).setTitle("Receive verified Windows folder bundle?")
+          .setMessage(path+"\n\nReceive in Downloads/Asterion Control, then restore using the phone folder workspace.")
+          .setPositiveButton("Transfer",(d,w)->{
+            if(pickerCanSelect(binding))submitWifiTransfer(path,binding);
+            else toast("Pairing or transfer state changed. Reopen the operation.");
+          }).setNegativeButton("Cancel",null).show();
+      });
   }
   private void launchFolderTree(int request,boolean write){
     Intent picker=new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE);
@@ -3280,38 +3303,68 @@ public final class MainActivity extends Activity {
       .setNegativeButton("Close",null).show();
   }
   private void promptPhoneExportDestination(JSONObject entry,String resumeId){
+    TransferPickerBinding binding=captureTransferPicker();
+    if(binding==null)return;
+    String name=entry.optString("name","phone-file");
+    String initial="Downloads\\"+name;
+    if(!resumeId.isEmpty()){
+      // Resume requires the original exact destination, not a new directory.
+      promptPhoneExportDestinationManual(entry,resumeId,initial,binding);return;
+    }
+    openWindowsPicker(binding,WindowsFilePicker.Mode.DIRECTORY,paths->{
+      String destination=windowsDestination(paths.get(0),name);
+      if(destination==null){toast("Choose a valid Windows destination");return;}
+      promptPhoneExportDestinationManual(entry,resumeId,destination,binding);
+    },()->promptPhoneExportDestinationManual(entry,resumeId,initial,binding));
+  }
+  static String windowsDestination(String folder,String name){
+    if(folder==null||folder.isBlank()||folder.length()>2048||folder.codePoints().anyMatch(Character::isISOControl)||name==null||name.isBlank()||".".equals(name)||"..".equals(name)
+      ||name.codePoints().anyMatch(c->Character.isISOControl(c)||"/\\:*?\"<>|".indexOf(c)>=0))return null;
+    String path=folder+(folder.endsWith("\\")||folder.endsWith("/")?"":"\\")+name;
+    return path.length()<=2048?path:null;
+  }
+  private void promptPhoneExportDestinationManual(JSONObject entry,String resumeId,String initial,TransferPickerBinding binding){
+    if(!pickerCanSelect(binding))return;
     String id=entry.optString("id");
-    EditText field=input("Downloads\\"+entry.optString("name","phone-file"),false,"Authorized Windows file path");
+    EditText field=input(initial,false,"Authorized Windows file path");
     AlertDialog.Builder choice=new AlertDialog.Builder(this).setTitle("Windows destination")
-      .setMessage("Enter an authorized Windows path, including the filename. Existing files are never overwritten. For an interrupted receive, select the same path.")
+      .setMessage("Review the authorized Windows path, including the filename. Existing files are never overwritten. For an interrupted receive, select the same path.")
       .setView(field).setPositiveButton("Receive",(dialog,which)->{
         String path=field.getText().toString().trim();
-        if(path.isEmpty()){toast("Choose a destination filename");return;}
-        submitPhoneExport(id,path,resumeId);
+        if(path.isEmpty()||path.length()>2048){toast("Choose a destination filename");return;}
+        if(!pickerCanSelect(binding)){toast("Pairing or transfer state changed. Reopen the selection.");return;}
+        submitPhoneExport(id,path,resumeId,binding);
       }).setNegativeButton("Cancel",null);
     if(resumeId.isEmpty())choice.setNeutralButton("Check receipt",(d,w)->{
       String path=field.getText().toString().trim();
       if(path.isEmpty()){toast("Enter the original Windows filename");return;}
-      if(!transferReady())return;
+      if(!pickerCanSelect(binding)||!transferReady())return;
       transferSubmitting=true;transferStatus("Reading the original Windows receipt…");
-      io.execute(()->publishPhoneExportLookup(readPhoneExportReceipt(id,path)));
+      io.execute(()->publishPhoneExportLookup(readPhoneExportReceipt(id,path,binding),binding));
     });
     choice.show();
   }
-  private String readPhoneExportReceipt(String exportId,String pcPath){
+  private String readPhoneExportReceipt(String exportId,String pcPath,TransferPickerBinding binding){
     try{
       JSONObject reply=pcTransferRequest("/api/v1/phone/exports/receipt","POST",
-        new JSONObject().put("export_id",exportId).put("pc_path",pcPath));
+        new JSONObject().put("export_id",exportId).put("pc_path",pcPath),binding);
       String id=reply.getString("id");
       if(Boolean.TRUE.equals(reply.opt("receipt_only"))&&"phone_to_pc".equals(reply.opt("direction"))&&
           id.matches("[a-f0-9]{32}"))return id;
     }catch(Exception unavailable){}
     return "";
   }
-  private void publishPhoneExportLookup(String id){
+  private void publishPhoneExportLookup(String id,TransferPickerBinding binding){
     runOnUiThread(()->{
       transferSubmitting=false;
       if(destroyed||!retainedReadEnabled()||activeTransferId!=null)return;
+      if(!pickerPairingCurrent(binding)){
+        if(!id.isEmpty()){
+          rememberTransfer(id);prefs.edit().putString("last_transfer_direction","phone_to_pc").commit();
+          transferStatus("Pairing changed. Receipt from the original Windows worker retained; no receive was resent.");
+        }else transferStatus("Pairing changed. Check the original Windows worker before retrying; no receive was resent.");
+        return;
+      }
       if(id.isEmpty()){
         transferStatus("Original Windows receipt unavailable. Check the exact destination; no receive was resent.");
         return;
@@ -3322,8 +3375,8 @@ public final class MainActivity extends Activity {
       beginTransferPolling(id,true);
     });
   }
-  private void submitPhoneExport(String exportId,String pcPath,String resumeId){
-    if(!transferReady())return;
+  private void submitPhoneExport(String exportId,String pcPath,String resumeId,TransferPickerBinding binding){
+    if(!pickerCanSelect(binding)||!transferReady())return;
     if(!resumeId.isEmpty()&&!resumeId.equals(prefs.getString("last_transfer_id",""))){
       toast("The retained receive changed. Check its receipt first.");return;
     }
@@ -3333,7 +3386,7 @@ public final class MainActivity extends Activity {
         String endpoint=resumeId.isEmpty()?"/api/v1/phone/exports/receive":
             "/api/v1/phone/exports/"+resumeId+"/resume";
         JSONObject result=pcTransferRequest(endpoint,"POST",
-            new JSONObject().put("export_id",exportId).put("pc_path",pcPath));
+            new JSONObject().put("export_id",exportId).put("pc_path",pcPath),binding);
         String id=result.getString("id");
         if(!id.matches("[a-f0-9]{32}")||(!resumeId.isEmpty()&&!resumeId.equals(id))||
             !"phone_to_pc".equals(result.optString("direction")))
@@ -3341,11 +3394,14 @@ public final class MainActivity extends Activity {
         runOnUiThread(()->{
           transferSubmitting=false;rememberTransfer(id);
           prefs.edit().putString("last_transfer_direction","phone_to_pc").commit();
-          if(!destroyed){transferStatus("Windows receive accepted · verifying file");beginTransferPolling(id,true);}
+          if(!destroyed){
+            if(pickerPairingCurrent(binding)){transferStatus("Windows receive accepted · verifying file");beginTransferPolling(id,true);}
+            else transferStatus("Pairing changed. Receive accepted on the original worker; receipt retained.");
+          }
         });
       }catch(Exception e){
         if(resumeId.isEmpty()){
-          publishPhoneExportLookup(readPhoneExportReceipt(exportId,pcPath));
+          publishPhoneExportLookup(readPhoneExportReceipt(exportId,pcPath,binding),binding);
         }else runOnUiThread(()->{
           transferSubmitting=false;
           if(!destroyed)transferStatus("Windows resume not confirmed. Check the retained receipt. Nothing was resent.");
@@ -3358,8 +3414,39 @@ public final class MainActivity extends Activity {
     if(transferSubmitting||activeTransferId!=null){toast("Check the active transfer first");return false;}
     return transferWritesAllowed();
   }
+  /** A picker lease is only the existing pairing, not additional file or
+   * transfer authority. Bind browse and final confirmation to its owner. */
+  private record TransferPickerBinding(String url,String token,long generation){}
+  private TransferPickerBinding captureTransferPicker(){
+    if(!transferReady())return null;
+    String url=prefs.getString("url",""),token=prefs.getString("token","");
+    if(url.isBlank()||token.isBlank()){toast("Pair Windows first");return null;}
+    return new TransferPickerBinding(url,token,hostPairingGeneration);
+  }
+  private boolean pickerPairingCurrent(TransferPickerBinding binding){
+    return binding!=null&&!destroyed&&binding.generation()==hostPairingGeneration&&
+        binding.url().equals(prefs.getString("url",""))&&binding.token().equals(prefs.getString("token",""))&&transferPolicyAllowsWrites();
+  }
+  private boolean pickerCanSelect(TransferPickerBinding binding){
+    return pickerPairingCurrent(binding)&&!isFinishing()&&!transferSubmitting&&activeTransferId==null&&!FolderLocalOperation.active();
+  }
+  private void openWindowsPicker(TransferPickerBinding binding,WindowsFilePicker.Mode mode,java.util.function.Consumer<java.util.List<String>> selected,Runnable manual){
+    if(!pickerCanSelect(binding))return;
+    WindowsFilePicker.show(this,io,()->pickerCanSelect(binding),query->{
+      if(!pickerCanSelect(binding))throw new SecurityException("Windows selection expired");
+      return pcTransferRequest("/api/v1/phone/file-picker","POST",query,binding);
+    },mode,paths->{
+      if(!pickerCanSelect(binding)){toast("Pairing or transfer state changed. Reopen the selection.");return;}
+      selected.accept(paths);
+    },()->{if(pickerCanSelect(binding))manual.run();});
+  }
   private void promptWindowsBatch(){
-    if(!transferReady())return;
+    TransferPickerBinding binding=captureTransferPicker();
+    if(binding==null)return;
+    openWindowsPicker(binding,WindowsFilePicker.Mode.FILES,paths->confirmWindowsBatch(paths,binding),()->promptWindowsBatchManual(binding));
+  }
+  private void promptWindowsBatchManual(TransferPickerBinding binding){
+    if(!pickerCanSelect(binding))return;
     EditText field=input("",false,"One authorized Windows file path per line");
     field.setSingleLine(false);
     field.setInputType(InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_FLAG_MULTI_LINE);
@@ -3367,19 +3454,24 @@ public final class MainActivity extends Activity {
     new AlertDialog.Builder(this).setTitle("Receive selected Windows files")
       .setMessage("Enter up to 64 existing file paths, one per line. Each file is verified separately in Downloads/Asterion Control. This selection does not include folders.")
       .setView(field).setPositiveButton("Review and receive",(d,w)->{
-        java.util.LinkedHashSet<String> paths=new java.util.LinkedHashSet<>();
-        for(String line:field.getText().toString().split("\\r?\\n")){
-          String value=line.trim();if(value.isEmpty())continue;
-          if(value.length()>2048||!paths.add(value)||paths.size()>64){
-            toast("Use at most 64 distinct valid file paths");return;
-          }
+        java.util.ArrayList<String> paths=new java.util.ArrayList<>();
+        for(String line:field.getText().toString().split("\r?\n")){
+          String value=line.trim();if(!value.isEmpty())paths.add(value);
         }
-        if(paths.isEmpty()){toast("Select at least one file");return;}
-        try{
-          JSONArray list=new JSONArray();for(String value:paths)list.put(value);
-          confirmBatch(new JSONObject().put("direction","pc_to_phone").put("paths",list),paths.size());
-        }catch(Exception e){toast("Invalid file selection");}
+        confirmWindowsBatch(paths,binding);
       }).setNegativeButton("Cancel",null).show();
+  }
+  private void confirmWindowsBatch(java.util.List<String> paths,TransferPickerBinding binding){
+    if(!pickerCanSelect(binding)||!transferReady())return;
+    java.util.LinkedHashSet<String> unique=new java.util.LinkedHashSet<>();
+    for(String path:paths)if(path==null||path.isBlank()||path.length()>2048||!unique.add(path)||unique.size()>64){
+      toast("Use at most 64 distinct valid file paths");return;
+    }
+    if(unique.isEmpty()){toast("Select at least one file");return;}
+    try{
+      JSONArray list=new JSONArray();for(String path:unique)list.put(path);
+      confirmBatch(new JSONObject().put("direction","pc_to_phone").put("paths",list),unique.size(),binding);
+    }catch(Exception e){toast("Invalid file selection");}
   }
   private void promptPhoneBatch(){
     if(!transferReady())return;
@@ -3405,26 +3497,39 @@ public final class MainActivity extends Activity {
               JSONArray ids=new JSONArray();
               for(int i=0;i<checked.length;i++)if(checked[i])ids.put(offers.optJSONObject(i).optString("id"));
               if(ids.length()==0){toast("Select at least one prepared file");return;}
-              EditText folder=input("Downloads",false,"Existing authorized Windows directory");
-              new AlertDialog.Builder(this).setTitle("Destination folder").setView(folder)
-                .setMessage("Existing files will not be overwritten. Files are saved under their prepared names.")
-                .setPositiveButton("Review and send",(d2,w2)->{
-                  String path=folder.getText().toString().trim();
-                  if(path.isEmpty()||path.length()>2048){toast("Choose a valid folder");return;}
-                  try{confirmBatch(new JSONObject().put("direction","phone_to_pc")
-                    .put("export_ids",ids).put("destination_folder",path),ids.length());}
-                  catch(Exception e){toast("Invalid file selection");}
-                }).setNegativeButton("Cancel",null).show();
+              TransferPickerBinding binding=captureTransferPicker();
+              if(binding==null)return;
+              openWindowsPicker(binding,WindowsFilePicker.Mode.DIRECTORY,paths->confirmPhoneBatchDestination(ids,paths.get(0),binding),
+                ()->promptPhoneBatchDestinationManual(ids,binding));
             }).setNegativeButton("Cancel",null).show();
         });
       }catch(Exception unavailable){runOnUiThread(()->toast("Prepared phone files unavailable"));}
     });
   }
-  private void confirmBatch(JSONObject body,int count){
-    if(!transferReady())return;
+  private void promptPhoneBatchDestinationManual(JSONArray ids,TransferPickerBinding binding){
+    if(!pickerCanSelect(binding))return;
+    EditText folder=input("Downloads",false,"Existing authorized Windows directory");
+    new AlertDialog.Builder(this).setTitle("Destination folder").setView(folder)
+      .setMessage("Existing files will not be overwritten. Files are saved under their prepared names.")
+      .setPositiveButton("Review and send",(d,w)->confirmPhoneBatchDestination(ids,folder.getText().toString().trim(),binding))
+      .setNegativeButton("Cancel",null).show();
+  }
+  private void confirmPhoneBatchDestination(JSONArray ids,String path,TransferPickerBinding binding){
+    if(!pickerCanSelect(binding)||!transferReady())return;
+    if(path==null||path.isBlank()||path.length()>2048||ids.length()==0){toast("Choose a valid folder and prepared files");return;}
+    try{confirmBatch(new JSONObject().put("direction","phone_to_pc").put("export_ids",ids).put("destination_folder",path),ids.length(),binding);}
+    catch(Exception e){toast("Invalid file selection");}
+  }
+  private void confirmBatch(JSONObject body,int count,TransferPickerBinding binding){
+    if(!pickerCanSelect(binding)||!transferReady())return;
+    StringBuilder review=new StringBuilder("The paired Windows worker checks all selected files first, then processes one at a time. Interrupted files have separate retained receipts. A batch is never automatically replayed.");
+    JSONArray paths=body.optJSONArray("paths");
+    if(paths!=null){review.append("\n\nSelected Windows files:\n");for(int i=0;i<paths.length();i++)review.append(paths.optString(i)).append('\n');}
+    String destination=body.optString("destination_folder");
+    if(!destination.isEmpty())review.append("\n\nWindows destination: ").append(destination).append("\nExisting files will not be overwritten.");
     new AlertDialog.Builder(this).setTitle("Transfer "+count+" selected file(s)?")
-      .setMessage("The paired Windows worker checks all selected files first, then processes one at a time. Interrupted files have separate retained receipts. A batch is never automatically replayed.")
-      .setPositiveButton("Transfer",(d,w)->submitBatch(body))
+      .setMessage(review.toString())
+      .setPositiveButton("Transfer",(d,w)->{if(pickerCanSelect(binding))submitBatch(body,binding);else toast("Pairing or transfer state changed. Reopen the selection.");})
       .setNegativeButton("Cancel",null).show();
   }
   private boolean retainBeforeDispatch(String id,String direction,boolean batch){
@@ -3434,8 +3539,8 @@ public final class MainActivity extends Activity {
     if(!edit.commit()){toast("Cannot retain transfer identity; nothing submitted");return false;}
     activeTransferId=id;return true;
   }
-  private void submitBatch(JSONObject body){
-    if(!transferReady())return;
+  private void submitBatch(JSONObject body,TransferPickerBinding binding){
+    if(!pickerCanSelect(binding)||!transferReady())return;
     String id=java.util.UUID.randomUUID().toString().replace("-","");
     String direction=body.optString("direction");
     try{body.put("request_id",id);}catch(Exception invalid){toast("Invalid batch");return;}
@@ -3443,18 +3548,23 @@ public final class MainActivity extends Activity {
     transferSubmitting=true;transferStatus("Checking selected files · Receipt "+id);
     io.execute(()->{
       try{
-        JSONObject ack=pcTransferRequest("/api/v1/phone/transfer-batches","POST",body);
+        JSONObject ack=pcTransferRequest("/api/v1/phone/transfer-batches","POST",body,binding);
         if(!id.equals(ack.optString("id"))||!"batch".equals(ack.optString("kind"))||
            !direction.equals(ack.optString("direction")))throw new IllegalStateException("Different batch receipt");
         runOnUiThread(()->{
           transferSubmitting=false;prefs.edit().putBoolean("transfer_submission_uncertain",false).commit();
-          if(!destroyed&&id.equals(activeTransferId)){transferStatus("Batch accepted · "+id);beginTransferPolling(id,true);}
+          if(!destroyed&&id.equals(activeTransferId)){
+            if(pickerPairingCurrent(binding)){transferStatus("Batch accepted · "+id);beginTransferPolling(id,true);}
+            else transferStatus("Pairing changed. Original batch receipt retained; reconnect the original worker.");
+          }
         });
       }catch(Exception e){runOnUiThread(()->{
         transferSubmitting=false;
         if(!destroyed&&id.equals(activeTransferId)){
-          transferStatus("Batch acknowledgement unconfirmed. Checking retained receipt; no resend.");
-          beginTransferPolling(id,true);
+          if(pickerPairingCurrent(binding)){
+            transferStatus("Batch acknowledgement unconfirmed. Checking retained receipt; no resend.");
+            beginTransferPolling(id,true);
+          }else transferStatus("Pairing changed. Original batch receipt retained; no resend.");
         }
       });}
     });
@@ -3495,7 +3605,20 @@ public final class MainActivity extends Activity {
     });
   }
   private void promptWifiTransfer(){
-    if(!transferReady())return;
+    TransferPickerBinding binding=captureTransferPicker();
+    if(binding==null)return;
+    openWindowsPicker(binding,WindowsFilePicker.Mode.FILE,paths->{
+      if(paths.size()!=1)return;
+      String path=paths.get(0);
+      if(path.isBlank()||path.length()>2048)return;
+      new AlertDialog.Builder(this).setTitle("Receive this Windows file?")
+        .setMessage(path+"\n\nReceive in Downloads/Asterion Control through the existing paired connection.")
+        .setPositiveButton("Transfer",(d,w)->{if(pickerCanSelect(binding))submitWifiTransfer(path,binding);else toast("Pairing or transfer state changed. Reopen the selection.");})
+        .setNegativeButton("Cancel",null).show();
+    },()->promptWifiTransferManual(binding));
+  }
+  private void promptWifiTransferManual(TransferPickerBinding binding){
+    if(!pickerCanSelect(binding))return;
     EditText field=input("",false,"PC path, for example Downloads\\report.zip");
     new AlertDialog.Builder(this)
       .setTitle("Send PC file over the paired connection")
@@ -3503,8 +3626,9 @@ public final class MainActivity extends Activity {
       .setView(field)
       .setPositiveButton("Transfer",(d,w)->{
         String pcPath=field.getText().toString().trim();
-        if(pcPath.isEmpty()){toast("Choose a Windows file path");return;}
-        submitWifiTransfer(pcPath);
+        if(pcPath.isEmpty()||pcPath.length()>2048){toast("Choose a Windows file path");return;}
+        if(pickerCanSelect(binding))submitWifiTransfer(pcPath,binding);
+        else toast("Pairing or transfer state changed. Reopen the selection.");
       })
       .setNegativeButton("Cancel",null).show();
   }
@@ -3571,13 +3695,18 @@ public final class MainActivity extends Activity {
     });
   }
   private JSONObject pcTransferRequest(String path,String method,JSONObject body)throws Exception{
+    return pcTransferRequest(path,method,body,null);
+  }
+  private JSONObject pcTransferRequest(String path,String method,JSONObject body,TransferPickerBinding binding)throws Exception{
+    if(binding!=null&&!pickerPairingCurrent(binding))throw new TransferRequestFailure(403,"Original Windows selection is no longer authorized");
     // Revocation between a phone confirmation and the queued Windows request
     // must not be bypassed. The worker independently enforces the paired scope.
     if("POST".equals(method)&&path.startsWith("/api/v1/phone/")&&!transferPolicyAllowsWrites())
       throw new TransferRequestFailure(403,"Current Control policy does not allow this file operation");
-    String url=prefs.getString("url","").replaceAll("/+$","");
-    String token=prefs.getString("token","");
+    String url=(binding==null?prefs.getString("url",""):binding.url()).replaceAll("/+$","");
+    String token=binding==null?prefs.getString("token",""):binding.token();
     if(url.isEmpty()||token.isEmpty())throw new IllegalStateException("Windows not paired");
+    if(binding!=null&&!pickerPairingCurrent(binding))throw new TransferRequestFailure(403,"Original Windows selection is no longer authorized");
     if(useReverseWindowsRoute()&&WindowsReverseRpc.supportsWindowsOperation(method,path)){
       JSONObject receipt=WindowsReverseRpc.requestWindows(this,method,path,token,body);
       int code=receipt.getInt("status");JSONObject parsed=receipt.getJSONObject("body");
@@ -3667,8 +3796,8 @@ public final class MainActivity extends Activity {
     }
     activeTransferId=id;transferStatus("Checking the original transfer receipt…");beginTransferPolling(id,true);
   }
-  private void submitWifiTransfer(String pcPath){
-    if(!transferReady())return;
+  private void submitWifiTransfer(String pcPath,TransferPickerBinding binding){
+    if(!pickerCanSelect(binding)||!transferReady())return;
     String id=java.util.UUID.randomUUID().toString().replace("-","");
     if(!retainBeforeDispatch(id,"pc_to_phone",false))return;
     transferSubmitting=true;
@@ -3676,15 +3805,15 @@ public final class MainActivity extends Activity {
     io.execute(()->{
       try{
         JSONObject out=pcTransferRequest("/api/v1/phone/transfers","POST",
-          new JSONObject().put("pc_path",pcPath).put("request_id",id));
+          new JSONObject().put("pc_path",pcPath).put("request_id",id),binding);
         if(!id.equals(out.getString("id")))throw new IllegalStateException("Invalid transfer identity");
         runOnUiThread(()->{
           transferSubmitting=false;
           rememberTransfer(id);
           prefs.edit().putString("last_transfer_direction","pc_to_phone").commit();
           if(destroyed)return;
-          transferStatus("Transfer accepted · awaiting first progress");
-          beginTransferPolling(id,true);
+          if(pickerPairingCurrent(binding)){transferStatus("Transfer accepted · awaiting first progress");beginTransferPolling(id,true);}
+          else transferStatus("Pairing changed. Original transfer accepted; receipt retained.");
         });
       }catch(Exception e){runOnUiThread(()->{
         transferSubmitting=false;
@@ -3695,8 +3824,10 @@ public final class MainActivity extends Activity {
           releaseTransferMonitor();
           if(!destroyed)transferStatus("Transfer refused: "+e.getMessage());
         }else if(!destroyed&&id.equals(activeTransferId)){
-          transferStatus("Submission outcome unknown. No automatic resend. Checking the retained receipt.");
-          beginTransferPolling(id,true);
+          if(pickerPairingCurrent(binding)){
+            transferStatus("Submission outcome unknown. No automatic resend. Checking the retained receipt.");
+            beginTransferPolling(id,true);
+          }else transferStatus("Pairing changed. Original transfer receipt retained; no resend.");
         }
       });}
     });
@@ -5306,7 +5437,7 @@ public final class MainActivity extends Activity {
     AlertDialog dialog=new AlertDialog.Builder(this).setView(scroll).setNegativeButton("Close",null).create();
     if(!library.isEmpty())settingRow(content,"storage","Open Assistant for local files",
       "Work → + New work → Import a text source (UTF-8, up to 8 MiB). To save JSON, open a result and choose Export result. You choose each file.",
-      ()->{dialog.dismiss();showPhoneAiChat();});
+      ()->{dialog.dismiss();showPhoneAiWork();});
     for(int index=0;index<actions.length;index++){
       final int selected=index;
       boolean requiresBridge=index==2||(writer&&index==3)||index==(writer?7:6);

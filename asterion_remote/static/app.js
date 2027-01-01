@@ -7,6 +7,7 @@ state.embeddedScreenVisible=!embedded;
 const api = '/api/v1';
 let frameTimer;let live=null;let liveRetry=null;
 let liveTarget=null,liveRequestId=0,liveStarted=0,screenEpoch=0;
+let desktopMonitors=new Map(),desktopMonitorToken='',liveDesktopBinding=null,liveDesktopText=false;
 const FRAME_MAX_AGE=5000,STREAM_START_GRACE=10000;
 const decodedQueues=new WeakMap();
 const livePending=new Map();
@@ -43,21 +44,26 @@ async function controlInput(source,payload,frameId=null){
     throw new Error('Remote screen is not active. No input was sent.');
   const boundPhoneGesture=source==='phone'&&['tap','swipe','long_press'].includes(payload.action);
   const targetSocket=live&&live.readyState===WebSocket.OPEN&&liveTarget===source?live:null;
+  if(source==='desktop'){
+    const binding=desktopInputBinding(targetSocket,frameId);
+    if(livePending.size)throw Error('Wait for the previous Windows input acknowledgement.');
+    payload={...payload,monitor:binding.index};
+  }
   if(boundPhoneGesture&&(!targetSocket||!Number.isSafeInteger(frameId)||frameId<1))
     throw new Error('Wait for a live Android preview before touching it. No input was sent.');
   // A coordinate gesture cannot fall back to a REST route without the
   // socket that authenticated the exact displayed frame.
   if(!targetSocket){
-    return request(source==='desktop'?'/input':'/phone/input',{method:'POST',body:payload});
+    return request('/phone/input',{method:'POST',body:payload});
   }
   const id=String(++liveRequestId);
   return new Promise((resolve,reject)=>{
     const started=performance.now();
     const timeout=setTimeout(()=>{
-      livePending.delete(id);reject(new Error('Live input outcome unknown; inspect the device before retrying'));
+      livePending.delete(id);if(source==='desktop')targetSocket.close();reject(new Error('Live input outcome unknown; inspect the device before retrying'));
     },source==='phone'?14000:5000);
     livePending.set(id,{resolve,reject,timeout,started});
-    try{targetSocket.send(JSON.stringify({type:'input',id,payload,...(boundPhoneGesture?{frame_id:frameId}:{})}));}
+    try{targetSocket.send(JSON.stringify({type:'input',id,payload,...(boundPhoneGesture||source==='desktop'?{frame_id:frameId}:{})}));}
     catch(e){clearTimeout(timeout);livePending.delete(id);reject(e);}
   });
 }
@@ -141,7 +147,7 @@ function freshFrame(img,now=performance.now()){
  const stamp=img.dataset.frameAt;
  if(typeof stamp!=='string'||stamp==='')return false;
  const age=now-Number(stamp);
- return Number.isFinite(age)&&age>=0&&age<=FRAME_MAX_AGE&&img.complete&&img.naturalWidth>0&&img.naturalHeight>0&&img.classList.contains('shown');
+ return Number.isFinite(age)&&age>=0&&age<=(img.id==='desktop-image'?1800:FRAME_MAX_AGE)&&img.complete&&img.naturalWidth>0&&img.naturalHeight>0&&img.classList.contains('shown');
 }
 function invalidateFrame(img,placeholder,key,message){
  if(img.id==='desktop-image'){desktopRaster='';resetDesktopZoom();}
@@ -182,13 +188,15 @@ async function drainFrameQueue(img,q){
     object=URL.createObjectURL(task.blob);
     const decoder=new Image();decoder.src=object;await decodeWithinBudget(decoder);
     if(q.generation!==task.generation||!task.current()||task.at<q.lastAt||
-       performance.now()-task.at>FRAME_MAX_AGE||!decoder.naturalWidth||!decoder.naturalHeight){
+       performance.now()-task.at>FRAME_MAX_AGE||!decoder.naturalWidth||!decoder.naturalHeight||
+       task.expectedRaster&&(decoder.naturalWidth!==task.expectedRaster.width||decoder.naturalHeight!==task.expectedRaster.height)){
      task.resolve(false);continue;
     }
     img.dataset.frameAt='';delete img.dataset.frameId; // neither old timing nor its ticket authorizes new pixels
     img.src=object;await decodeWithinBudget(img);
     if(q.generation!==task.generation||!task.current()||performance.now()-task.at>FRAME_MAX_AGE||
-       !img.naturalWidth||!img.naturalHeight||img.src!==object){
+       !img.naturalWidth||!img.naturalHeight||img.src!==object||
+       task.expectedRaster&&(img.naturalWidth!==task.expectedRaster.width||img.naturalHeight!==task.expectedRaster.height)){
      if(img.src===object){img.removeAttribute('src');img.dataset.frameAt='';img.classList.remove('shown');}
      task.resolve(false);continue;
     }
@@ -212,14 +220,14 @@ async function drainFrameQueue(img,q){
   }
  }finally{q.active=false;}
 }
-function showDecodedFrame(img,blob,placeholder,key,current,at=performance.now(),frameId=null){
+function showDecodedFrame(img,blob,placeholder,key,current,at=performance.now(),frameId=null,expectedRaster=null){
  if(!current()||!Number.isFinite(at)||at<0||at>performance.now()||!blob||typeof blob.size!=='number'||blob.size<4||blob.size>4_000_000||
     (blob.type&&blob.type!=='image/jpeg'&&blob.type!=='image/png'))return Promise.resolve(false);
  const q=frameQueue(img);
  if(at<q.lastAt||q.pending&&at<q.pending.at)return Promise.resolve(false);
  return new Promise(resolve=>{
   if(q.pending)q.pending.resolve(false);
-  q.pending={blob,placeholder,key,current,at,frameId,generation:q.generation,resolve};
+  q.pending={blob,placeholder,key,current,at,frameId,expectedRaster,generation:q.generation,resolve};
   drainFrameQueue(img,q);
  });
 }
@@ -247,7 +255,7 @@ async function screen(){
      if(!current.capture){phoneStatus('Phone connected · Screen sharing is paused. Start it in Control.');return;}
      if(!live)startLive();
    }
-   if(state.page==='desktop')await shot('/screen'+qp({monitor:$('#desktop-monitor').value}),$('#desktop-image'),'#desktop-empty','imageUrl');
+   if(state.page==='desktop'){if(!live){if(!desktopMonitors.size||desktopMonitorToken!==state.token)await discoverMonitors();startLive();}}
    else if(state.page==='android'&&state.device)await shot(state.device==='native'?'/phone/screen':'/android/'+encodeURIComponent(state.device)+'/screen',$('#android-image'),'#android-empty','phoneUrl');
  }catch(e){
    if(state.page==='android')phoneStatus(friendlyError(e));
@@ -687,11 +695,55 @@ async function loadDiagnostics(){
    $(sel).replaceChildren();
  }
 }
-async function discoverMonitors(){try{const data=await request('/monitors');const select=$('#desktop-monitor');select.replaceChildren();for(const m of data.items){const o=document.createElement('option');o.value=m.index;o.textContent=m.index===0?'All monitors':'Monitor '+m.index;select.append(o);}select.value=String(data.items.length>1?1:0);}catch(e){toast(e.message)}}
+function validDesktopBinding(row){
+ return row&&Object.keys(row).length===5&&['index','left','top','width','height'].every(k=>Number.isSafeInteger(row[k]))&&
+  row.index>=0&&row.index<=16&&row.width>0&&row.height>0&&row.width<=16384&&row.height<=16384&&row.width*row.height<=32000000;
+}
+function sameDesktopBinding(a,b){
+ return validDesktopBinding(a)&&validDesktopBinding(b)&&['index','left','top','width','height'].every(k=>a[k]===b[k]);
+}
+function desktopInputBinding(socket,frameId){
+ const img=$('#desktop-image'),displayed=Number(img.dataset.frameId);
+ if(!socket||socket!==live||socket.readyState!==WebSocket.OPEN||liveTarget!=='desktop'||
+    !liveDesktopBinding||desktopMonitorToken!==state.token||!sameDesktopBinding(liveDesktopBinding,desktopMonitors.get($('#desktop-monitor').value))||
+    !freshFrame(img)||!Number.isSafeInteger(frameId)||frameId<1||frameId>displayed||!Number.isSafeInteger(displayed)||
+    img.naturalWidth!==liveDesktopBinding.width||img.naturalHeight!==liveDesktopBinding.height)
+  throw Error('Wait for a current authenticated Windows display. No input was sent.');
+ return liveDesktopBinding;
+}
+function decodeDesktopEnvelope(buffer,binding,last){
+ if(!binding||!(buffer instanceof ArrayBuffer)||buffer.byteLength<12||buffer.byteLength>4000008)return null;
+ const view=new DataView(buffer);
+ const id=view.getBigUint64(0,false);
+ if(id<1n||id>BigInt(Number.MAX_SAFE_INTEGER)||Number(id)<=last||view.getUint16(8)!==0xffd8||
+    view.getUint16(buffer.byteLength-2)!==0xffd9)return null;
+ return {id:Number(id),blob:new Blob([buffer.slice(8)],{type:'image/jpeg'})};
+}
+async function discoverMonitors(){
+ const token=state.token,select=$('#desktop-monitor');
+ const prior=desktopMonitorToken===token?desktopMonitors.get(select.value):null;
+ const hadInventory=desktopMonitorToken===token&&desktopMonitors.size>0;
+ try{
+  const data=await request('/monitors');
+  if(token!==state.token)return false;
+  if(!Array.isArray(data.items)||!data.items.length||data.items.length>17||!data.items.every(validDesktopBinding)||
+    new Set(data.items.map(m=>m.index)).size!==data.items.length)throw Error('Windows monitor inventory invalid');
+  desktopMonitorToken=token;desktopMonitors=new Map(data.items.map(m=>[String(m.index),m]));
+  select.replaceChildren();
+  const blank=document.createElement('option');blank.value='';blank.textContent='Select display';select.append(blank);
+  for(const m of data.items){
+   const o=document.createElement('option');o.value=m.index;
+   o.textContent=(m.index===0?'All monitors':'Monitor '+m.index)+' · '+m.width+' × '+m.height;select.append(o);
+  }
+  select.value=prior&&sameDesktopBinding(prior,desktopMonitors.get(String(prior.index)))?String(prior.index):
+   hadInventory?'':String(data.items.find(m=>m.index===1)?.index??data.items[0].index);
+  return true;
+ }catch(e){if(token===state.token)toast(e.message);return false;}
+}
 function resetLiveScreen(){
  screenEpoch++;
  clearTimeout(liveRetry);clearPendingInputs(new Error('Live stream replaced; inspect the device before retrying'));
- if(live){live.onclose=null;live.close();live=null;}liveTarget=null;
+ if(live){live.onclose=null;live.close();live=null;}liveTarget=null;liveDesktopBinding=null;liveDesktopText=false;
  invalidateFrame($('#desktop-image'),'#desktop-empty','imageUrl','Waiting for fresh authorized Windows pixels.');
  invalidateFrame($('#android-image'),'#android-empty','phoneUrl','Waiting for fresh authorized phone pixels.');
 }
@@ -730,29 +782,34 @@ function startLive(){
  if(state.page==='android'&&state.device==='native'&&state.phoneInfo?.capture===false)return;
  const target=state.page==='desktop'?'desktop':state.page==='android'&&state.device==='native'?'phone':null;
  if(!target)return;
+ const selected=target==='desktop'&&desktopMonitorToken===state.token?desktopMonitors.get($('#desktop-monitor').value):null;
+ if(target==='desktop'&&!selected)return;
  const protocol=location.protocol==='https:'?'wss:':'ws:';
  const ws=new WebSocket(protocol+'//'+location.host+'/api/v1/stream/'+target);
- live=ws;liveTarget=target;liveStarted=performance.now();ws.binaryType='blob';
+ live=ws;liveTarget=target;liveStarted=performance.now();ws.binaryType=target==='desktop'?'arraybuffer':'blob';
  const ctx=screenContext(target),current=()=>live===ws&&contextCurrent(ctx);
  ws.onopen=()=>{if(current())ws.send(JSON.stringify({token:ctx.token,monitor:Number($('#desktop-monitor').value),
-   fps:Number($('#desktop-fps').value),...(target==='phone'?{frame_input_v1:true}:{})}));};
+   fps:Number($('#desktop-fps').value),...(target==='phone'?{frame_input_v1:true}:{monitor_binding:selected})}));};
  let continuous=true,pendingFrameId=null,lastFrameId=0;
  ws.onmessage=e=>{
    if(!current())return;
    if(typeof e.data==='string'){
      try{
        const data=JSON.parse(e.data);
-       if(data.type==='input_ack'){
+       if(data.type==='stream_binding'&&target==='desktop'){
+         if(liveDesktopBinding||!sameDesktopBinding(selected,data.monitor)){ws.close();return;}
+         liveDesktopBinding=selected;liveDesktopText=data.text_stream_v1===true;
+       }else if(data.type==='input_ack'){
          const entry=livePending.get(data.id);
          if(entry){
            livePending.delete(data.id);clearTimeout(entry.timeout);
-           if(data.ok){
+           if(data.ok===true){
              const rtt=Math.round(performance.now()-entry.started);
              const signal=document.querySelector('.signal');
              if(signal)signal.textContent=(freshFrame(target==='desktop'?$('#desktop-image'):$('#android-image'))?
                (continuous?'● LIVE':'● AUTHENTICATED SCREEN READS'):'INPUT ACK · DISPLAY UNVERIFIED')+' · input '+rtt+' ms';
-             entry.resolve({ok:true,rtt_ms:rtt,device_ms:data.device_ms});
-           }else entry.reject(new Error(data.error||'Input refused'));
+             entry.resolve({ok:true,rtt_ms:rtt,device_ms:data.device_ms,text_bytes:data.text_bytes,text_sha256:data.text_sha256,requested_characters:data.requested_characters});
+           }else {entry.reject(new Error(data.error||'Input refused'));if(target==='desktop')ws.close();}
          }
        }else if(data.type==='stream_frame'&&target==='phone'){
          pendingFrameId=null;
@@ -778,9 +835,14 @@ function startLive(){
    }
    if(state.page!==(target==='desktop'?'desktop':'android'))return;
    const img=target==='desktop'?$('#desktop-image'):$('#android-image');
-   const frameId=pendingFrameId;pendingFrameId=null;
-   showDecodedFrame(img,e.data,target==='desktop'?'#desktop-empty':'#android-empty',
-     target==='desktop'?'imageUrl':'phoneUrl',current,performance.now(),frameId).then(shown=>{
+   let frameId=pendingFrameId,pixels=e.data,raster=null;pendingFrameId=null;
+   if(target==='desktop'){
+     const decoded=decodeDesktopEnvelope(e.data,liveDesktopBinding,lastFrameId);
+     if(!decoded){ws.close();return;}
+     frameId=lastFrameId=decoded.id;pixels=decoded.blob;raster=liveDesktopBinding;
+   }
+   showDecodedFrame(img,pixels,target==='desktop'?'#desktop-empty':'#android-empty',
+     target==='desktop'?'imageUrl':'phoneUrl',current,performance.now(),frameId,raster).then(shown=>{
        if(shown&&current()){
          liveStarted=performance.now();
          if(target==='phone')phoneStatus(continuous?'Phone connected · Continuous screen sharing':'Phone connected · Authenticated screen updates','good');
@@ -788,7 +850,7 @@ function startLive(){
      });
  };
  ws.onclose=()=>{if(live===ws){
-   resetLiveScreen();liveRetry=setTimeout(startLive,2500);
+   resetLiveScreen();liveRetry=setTimeout(async()=>{if(target==='desktop')await discoverMonitors();startLive();},2500);
  }};
  ws.onerror=()=>{};
 }
@@ -842,7 +904,7 @@ function bindPointer(img,mode){
    const point=screenCoords(img,ev);
    if(!point||!fresh()||!ev.isPrimary){pressed=null;return;}
    const frameId=Number(img.dataset.frameId);
-   if(mode!=='desktop'&&state.device==='native'&&(!Number.isSafeInteger(frameId)||frameId<1)){pressed=null;return;}
+   if((mode==='desktop'||state.device==='native')&&(!Number.isSafeInteger(frameId)||frameId<1)){pressed=null;return;}
    pressed={...point,time:performance.now(),epoch:screenEpoch,frameGeneration:frameQueue(img).generation,frameId,
      pointer:ev.pointerId,w:img.naturalWidth,h:img.naturalHeight,
      monitor:Number($('#desktop-monitor').value),device:state.device,page:state.page};
@@ -881,9 +943,9 @@ function bindPointer(img,mode){
    const elapsed=performance.now()-begin.time,distance=Math.hypot(end.x-begin.x,end.y-begin.y);
    try{
      if(mode==='desktop'){
-       if(begin.monitor!==Number($('#desktop-monitor').value))return;
-       if(distance>18)await controlInput('desktop',{action:'drag',monitor:begin.monitor,x:begin.x,y:begin.y,to_x:end.x,to_y:end.y,seconds:Math.max(.2,Math.min(3,elapsed/1000))});
-       else await controlInput('desktop',{action:state.desktopRight?'right_click':'click',monitor:begin.monitor,...end});
+       if(begin.monitor!==Number($('#desktop-monitor').value)||elapsed>1800)return;
+       if(distance>18)await controlInput('desktop',{action:'drag',monitor:begin.monitor,x:begin.x,y:begin.y,to_x:end.x,to_y:end.y,seconds:Math.max(.2,Math.min(3,elapsed/1000))},begin.frameId);
+       else await controlInput('desktop',{action:state.desktopRight?'right_click':'click',monitor:begin.monitor,...end},begin.frameId);
      }else if(state.device==='native'){
        const action=distance>30?'swipe':elapsed>600?'long_press':'tap';
        let info=state.phoneInfo;
@@ -956,6 +1018,73 @@ function formatPhoneInfo(info){
 // BEGIN acknowledged remote text submission
 // A successful input acknowledgement consumes only the exact submitted draft.
 // An uncertain or rejected operation retains the text and is never replayed.
+async function desktopTextDigest(bytes){
+ // The original LAN dashboard may be HTTP, where SubtleCrypto is not
+ // available. Reuse the bundled incremental SHA-256 engine rather than
+ // dropping digest validation or transmitting the draft elsewhere.
+ if(globalThis.crypto?.subtle){
+  const digest=await globalThis.crypto.subtle.digest('SHA-256',bytes);
+  return Array.from(new Uint8Array(digest),n=>n.toString(16).padStart(2,'0')).join('');
+ }
+ if(typeof NexusSha256!=='function')throw Error('Local text checksum unavailable');
+ const digest=new NexusSha256();digest.update(bytes);return digest.hex();
+}
+function desktopTextBase64(bytes){
+ let text='';
+ for(let i=0;i<bytes.length;i+=8192)text+=String.fromCharCode(...bytes.subarray(i,i+8192));
+ return btoa(text);
+}
+async function submitDesktopBoundText(draft){
+ const bytes=new TextEncoder().encode(draft);
+ if(new TextDecoder('utf-8',{fatal:true}).decode(bytes)!==draft)
+  throw Error('Text contains an invalid Unicode surrogate');
+ const socket=live,img=$('#desktop-image'),token=state.token,frame=()=>Number(img.dataset.frameId);
+ let binding=desktopInputBinding(socket,frame());
+ if(!liveDesktopText)throw Error('The paired Windows worker does not support verified text streaming');
+ const digest=await desktopTextDigest(bytes);
+ binding=desktopInputBinding(socket,frame());
+ if(state.token!==token||livePending.size)throw Error('Wait for a current display and confirmed previous input');
+ const requestId=String(++liveRequestId),initial=frame();
+ const current=()=>live===socket&&socket.readyState===WebSocket.OPEN&&state.token===token&&state.page==='desktop'&&
+  screenVisible()&&sameDesktopBinding(binding,liveDesktopBinding);
+ let timer;
+ const acknowledged=new Promise((resolve,reject)=>{
+  timer=setTimeout(()=>{
+   livePending.delete(requestId);socket.close();
+   reject(Error('Windows text outcome unknown; inspect the device before retrying'));
+  },Math.max(7000,7000+draft.length/2));
+  livePending.set(requestId,{resolve,reject,timeout:timer,started:performance.now()});
+ });
+ // An upload rejection can arrive while there are still staged parts.
+ acknowledged.catch(()=>{});
+ const send=(ticket,payload)=>{
+  if(!current()||!livePending.has(requestId))throw Error('Windows session changed during text staging');
+  socket.send(JSON.stringify({type:'input',id:requestId,frame_id:ticket,payload:{...payload,monitor:binding.index}}));
+ };
+ try{
+  send(initial,{action:'text_stage',bytes:bytes.length,sha256:digest});
+  for(let offset=0,sequence=0;offset<bytes.length;offset+=65536,sequence++){
+   while(socket.bufferedAmount>512*1024){
+    if(!current()||!livePending.has(requestId))throw Error('Windows session changed during text staging');
+    await new Promise(resolve=>setTimeout(resolve,10));
+   }
+   send(initial,{action:'text_part',sequence,data:desktopTextBase64(bytes.subarray(offset,offset+65536))});
+   // Allow display updates, acknowledgements and disconnect events to run.
+   await new Promise(resolve=>setTimeout(resolve,0));
+  }
+  const ticket=frame();
+  desktopInputBinding(socket,ticket);
+  send(ticket,{action:'text_apply'});
+  const result=await acknowledged;
+  if(result?.ok!==true||result.text_sha256!==digest||result.text_bytes!==bytes.length||
+      result.requested_characters!==Array.from(draft).length)
+   throw Error('Windows text checksum or extent was not acknowledged');
+  return result;
+ }catch(error){
+  if(live===socket)socket.close();
+  throw error;
+ }finally{clearTimeout(timer);livePending.delete(requestId);}
+}
 async function submitRemoteText(source){
  const field=$(source==='desktop'?'#desktop-text':'#android-text');
  const button=$(source==='desktop'?'#desktop-type':'#android-type');
@@ -974,12 +1103,7 @@ async function submitRemoteText(source){
  try{
   let result;
   if(source==='desktop'){
-   const body=new Blob([draft],{type:'text/plain;charset=utf-8'});
-   // A Unicode string is transferred as exact UTF-8; a lone UTF-16
-   // surrogate would otherwise silently become the replacement character.
-   if(new TextDecoder('utf-8',{fatal:true}).decode(new TextEncoder().encode(draft))!==draft)throw Error('Text contains an invalid Unicode surrogate');
-   result=await request('/input/text-stream',{method:'POST',body});
-   if(result?.text_bytes!==body.size||result?.requested_characters!==Array.from(draft).length)throw Error('Windows text extent was not acknowledged');
+   result=await submitDesktopBoundText(draft);
   }else result=await controlInput(source,{action:'type',text:draft});
   if(result?.ok!==true)throw Error('Input was not acknowledged; inspect the device before retrying');
   // A tab switch neither changes the already-dispatched target nor makes
@@ -1618,12 +1742,12 @@ document.addEventListener('visibilitychange',()=>{
 });
 function desktopKey(key){
  if(!screenVisible()||state.page!=='desktop')throw Error('Remote screen is not active. No input was sent.');
- return request('/input',{method:'POST',body:{action:'press',keys:[key]}});
+ return controlInput('desktop',{action:'press',keys:[key]},Number($('#desktop-image').dataset.frameId));
 }
 function bind(id,fn){$(id).addEventListener('click',async()=>{try{await fn()}catch(e){toast(e.message)}})}
 document.querySelectorAll('.tabs button').forEach(b=>b.addEventListener('click',()=>showPage(b.dataset.page)));
 bind('#connect',connect);bind('#reconnect',connect);$('#token').addEventListener('keydown',e=>{if(e.key==='Enter')connect()});
-bind('#desktop-shot',screen);$('#desktop-monitor').addEventListener('change',startLive);bind('#android-shot',screen);bind('#refresh-devices',discover);
+bind('#desktop-shot',async()=>{if(await discoverMonitors())startLive();});$('#desktop-monitor').addEventListener('change',startLive);bind('#android-shot',screen);bind('#refresh-devices',discover);
 $('#device-select').addEventListener('change',e=>{state.device=e.target.value;startLive();if(!live)screen()});
 $('#desktop-fps').addEventListener('change',startLive);
 bind('#desktop-backspace',()=>desktopKey('backspace'));

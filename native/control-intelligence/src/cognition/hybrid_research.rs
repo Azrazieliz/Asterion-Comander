@@ -19,7 +19,8 @@ use super::super::{engineering,language,semantic::{Fact,Epistemic}};
 fn stop(c:&AtomicBool)->Result<(),String>{if c.load(Ordering::Acquire){Err("E_CANCELLED: native research source acquisition".into())}else{Ok(())}}
 fn seal(v:Value)->Result<Value,String>{Ok(json!({"body":v,"digest":pin("control.hybrid-research.cursor",&v)?}))}
 #[path="research_revision.rs"]pub mod revision;
-fn source_rows(receipts:&[Value])->Result<(Vec<Value>,Vec<Value>),String>{
+fn source_rows(receipts:&[Value])->Result<(Vec<Value>,Vec<Value>),String>{source_rows_mode(receipts,false)}
+fn source_rows_mode(receipts:&[Value],explicit_versions:bool)->Result<(Vec<Value>,Vec<Value>),String>{
  let mut sources=BTreeMap::new();let mut failures=Vec::new();
  for wrapper in receipts{let r=wrapper.get("observation").unwrap_or(wrapper);let raw=field(r,"payloadJson")?;
   if r["schema"]!="asterion.control.integration-observation/1"||r["observedOnly"]!=true||r["externalEffectsAuthorized"]!=false||r["generalTruthEstablished"]!=false||!matches!(r["capability"].as_str(),Some("crawler.research"|"crawler.capture"|"crawler.scoped_capture"))||r["payloadSha256"]!=asterion_store::persistence::hash(raw.as_bytes()){
@@ -33,11 +34,26 @@ fn source_rows(receipts:&[Value])->Result<(Vec<Value>,Vec<Value>),String>{
    if !url.starts_with("https://")||content.len()!=64||!content.bytes().all(|v|v.is_ascii_hexdigit())||text.trim().is_empty(){return Err("E_EVIDENCE: invalid original captured source identity".into());}
    let sha=asterion_store::persistence::hash(text.as_bytes());let source=format!("crawler-source:{}",pin("control.original-captured-source",&json!({"url":url,"content":content,"text":sha}))?);
    let row=json!({"url":url,"sourceRoot":source,"sourceRevision":content,"sourceSha256":sha,"sourceText":text,"receiptSha256":r["payloadSha256"],"citation":c["citation_id"]});
-   if let Some(old)=sources.insert(url.to_owned(),row.clone()){if old!=row{return Err("E_EVIDENCE: multiple different captures of one URL require explicit selection".into());}}
+   if explicit_versions{
+    // Distinct revisions of the same URL are independently addressed only
+    // when the owner explicitly selected their settled source studies. An
+    // identical captured original contributes once, not as false agreement;
+    // its original receipt remains part of the complete selected ledger.
+    let key=field(&row,"sourceRoot")?.to_owned();sources.entry(key).or_insert(row);
+   }else if let Some(old)=sources.insert(url.to_owned(),row.clone()){if old!=row{return Err("E_EVIDENCE: multiple different captures of one URL require explicit selection".into());}}
   }
  }
  if sources.is_empty()||sources.len()>16{return Err("E_SCOPE: native research source extent".into());}
  Ok((sources.into_values().collect(),failures))
+}
+/// Only an owner-reviewed local v2 study can have no public observations.
+/// Public standalone research keeps its original nonempty source requirement.
+fn private_public_rows(q:&Value,receipts:&[Value])->Result<(Vec<Value>,Vec<Value>),String>{
+ if q["localStudy"]["schema"]=="asterion.control.project-local-evidence-study/2"{
+  if receipts.is_empty(){return Ok((Vec::new(),Vec::new()));}
+  return source_rows_mode(receipts,true);
+ }
+ source_rows(receipts)
 }
 fn valid_source(row:&Value)->Result<(),String>{if row["sourceKind"]=="reviewed-project-original"{return private_study_sources::valid_source(row);}let text=field(row,"sourceText")?;let url=field(row,"url")?;let content=field(row,"sourceRevision")?;let sha=asterion_store::persistence::hash(text.as_bytes());if row["sourceSha256"]!=sha||row["sourceRoot"]!=format!("crawler-source:{}",pin("control.original-captured-source",&json!({"url":url,"content":content,"text":sha}))?){return Err("E_INTEGRITY: retained original research source changed".into());}Ok(())}
 #[path="research_source_language.rs"] mod source_language;
@@ -62,18 +78,22 @@ fn finish(v:&Value,cancel:&AtomicBool)->Result<Value,String>{
  if !v["crossSourceProof"].is_null(){result["crossSourceProof"]=v["crossSourceProof"].clone();if v["originalObjective"].is_string(){result["crossSourceSynthesis"]=research_source_synthesis::reconcile(v["originalObjective"].as_str().unwrap(),&v["crossSourceProof"],claims,v["sources"].as_array().ok_or("E_TYPE: original proof source labels")?)?;}}
  Ok(result)
 }
-pub fn start(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
- stop(cancel)?;let receipts=q["observations"].as_array().ok_or("E_TYPE: original crawler observation list")?;let (sources,failures)=source_rows(receipts)?;
- let receipt_digests=receipts.iter().map(|r|r.get("observation").unwrap_or(r)["payloadSha256"].clone()).collect::<Vec<_>>();
+fn start_with_sources(q:&Value,sources:Vec<Value>,failures:Vec<Value>,receipt_digests:Vec<Value>)->Result<Value,String>{
  if q["objective"].as_str().is_some_and(|s|s.len()>16_384){return Err("E_RESOURCE: original research objective extent".into());}
  let cursor=json!({"originalObjective":q["objective"],"sources":sources,"failures":failures,"receiptDigests":receipt_digests,"nextSource":0,"proofLeaves":[],"jointProofCursor":null,"claims":[],"coverage":[],"child":null,"totalWork":0,"language":q.get("language").cloned().unwrap_or(json!("en")),"model":q["model"]});
  Ok(json!({"state":"suspended","checkpoint":seal(cursor)?,"externalEffectsAuthorized":false}))
 }
+pub fn start(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
+ stop(cancel)?;let receipts=q["observations"].as_array().ok_or("E_TYPE: original crawler observation list")?;let (sources,failures)=source_rows(receipts)?;
+ let receipt_digests=receipts.iter().map(|r|r.get("observation").unwrap_or(r)["payloadSha256"].clone()).collect::<Vec<_>>();start_with_sources(q,sources,failures,receipt_digests)
+}
 /// No additional public reads: join receipts already contained in the
 /// reviewed public Work result with exact local private project originals.
 pub fn start_private(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
- let mut opened=start(q,cancel)?;let mut v=opened["checkpoint"]["body"].take();let (sources,digests,study)=private_study_sources::combine(q,v["sources"].as_array().ok_or("E_TYPE: original public scope")?,v["receiptDigests"].as_array().ok_or("E_TYPE: actual public receipts")?)?;
- v["sources"]=json!(sources);v["receiptDigests"]=json!(digests);v["privateStudy"]=study;opened["checkpoint"]=seal(v)?;Ok(opened)
+ stop(cancel)?;let receipts=q["observations"].as_array().ok_or("E_TYPE: retained public receipts")?;let (public,failures)=private_public_rows(q,receipts)?;
+ let receipt_digests=receipts.iter().map(|r|r.get("observation").unwrap_or(r)["payloadSha256"].clone()).collect::<Vec<_>>();
+ let (sources,digests,study)=private_study_sources::combine(q,&public,&receipt_digests)?;
+ let mut opened=start_with_sources(q,sources,failures,digests)?;let mut v=opened["checkpoint"]["body"].take();v["privateStudy"]=study;opened["checkpoint"]=seal(v)?;Ok(opened)
 }
 pub fn advance(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
  stop(cancel)?;let cp=&q["checkpoint"];if cp["digest"]!=pin("control.hybrid-research.cursor",&cp["body"])?{return Err("E_INTEGRITY: native research cursor changed".into());}let mut v=cp["body"].clone();
@@ -119,7 +139,7 @@ pub fn validate_result(result:&Value,receipts:&[Value])->Result<(),String>{
  if !result["privateStudy"].is_null()||!result["visibility"].is_null(){return Err("E_SCOPE: private study cannot be consumed as an ordinary public research result".into());}validate_against(result,sources,failures,digests,Value::Null)
 }
 pub fn validate_private(q:&Value,result:&Value)->Result<(),String>{
- let receipts=q["observations"].as_array().ok_or("E_TYPE: actual retained public receipts")?;let (public,failures)=source_rows(receipts)?;let public_digests=receipts.iter().map(|r|r.get("observation").unwrap_or(r)["payloadSha256"].clone()).collect::<Vec<_>>();let (all,digests,study)=private_study_sources::combine(q,&public,&public_digests)?;
+ let receipts=q["observations"].as_array().ok_or("E_TYPE: actual retained public receipts")?;let (public,failures)=private_public_rows(q,receipts)?;let public_digests=receipts.iter().map(|r|r.get("observation").unwrap_or(r)["payloadSha256"].clone()).collect::<Vec<_>>();let (all,digests,study)=private_study_sources::combine(q,&public,&public_digests)?;
  if result["visibility"]!="project-private"||result["publicationAuthorized"]!=false||result["privateStudy"]!=study{return Err("E_SCOPE: private original study lineage required".into());}validate_against(result,all,failures,digests,study)
 }
 fn validate_against(result:&Value,sources:Vec<Value>,failures:Vec<Value>,digests:Vec<Value>,study:Value)->Result<(),String>{

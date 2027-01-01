@@ -6,6 +6,8 @@ const vm=require('node:vm');
 const path=require('node:path');
 const source=fs.readFileSync(path.join(__dirname,'../../asterion_remote/static/app.js'),'utf8');
 const frames=source.split('// BEGIN authenticated frame admission')[1].split('// END authenticated frame admission')[0];
+const control=source.slice(source.indexOf('async function controlInput('),source.indexOf('function friendlyError('));
+const bindingHelpers=source.slice(source.indexOf('function validDesktopBinding('),source.indexOf('async function discoverMonitors('));
 const live=source.slice(source.indexOf('function resetLiveScreen(){'),source.indexOf('function screenCoords('));
 function fixture(){
  let now=1000,serial=0;const deferred=[],nodes=new Map(),urls=new Map(),revoked=[],sockets=[];
@@ -27,19 +29,20 @@ function fixture(){
  $('#desktop-monitor').value='1';$('#desktop-fps').value='12';
  const state={token:'owner-key',page:'desktop',device:'',imageUrl:null,phoneUrl:null};
  class Socket{
-  constructor(url){this.url=url;this.readyState=0;this.closed=false;sockets.push(this);}
+  constructor(url){this.url=url;this.readyState=0;this.closed=false;this.sent=[];sockets.push(this);}
   close(){this.closed=true;this.readyState=3;}
-  send(){}
+  send(body){this.sent.push(JSON.parse(body));}
  }
- const context=vm.createContext({$,state,Image:function(){return image(true);},
+ Socket.OPEN=1;
+ const context=vm.createContext({$,state,Image:function(){return image(true);},ArrayBuffer,DataView,Uint8Array,Blob:class {constructor(parts,options){this.size=parts[0].byteLength;this.type=options.type;this.width=640;this.height=480;}} ,
   URL:{createObjectURL:blob=>{const url='blob:'+(++serial);urls.set(url,blob);return url;},revokeObjectURL:url=>{revoked.push(url);urls.delete(url);}},
   performance:{now:()=>now},setTimeout:()=>1,clearTimeout:()=>{},setInterval:()=>1,clearInterval:()=>{},
   WebSocket:Socket,location:{protocol:'http:',host:'localhost:8765'},clearPendingInputs:()=>{},phoneStatus:()=>{},
   document:{querySelector:()=>null},toast:()=>{},screen:()=>{},friendlyError:e=>String(e)});
- vm.runInContext('let live=null,liveTarget=null,liveStarted=0,liveRetry=null,screenEpoch=0,frameTimer;const FRAME_MAX_AGE=5000,STREAM_START_GRACE=10000,decodedQueues=new WeakMap();'+frames+live+
-  ';globalThis.ui={showDecodedFrame,invalidateFrame,freshFrame,screenContext,contextCurrent,startLive,checkScreenRefresh,resetLiveScreen,setEmbeddedScreenVisible};',context);
+ vm.runInContext('let live=null,liveTarget=null,liveStarted=0,liveRetry=null,screenEpoch=0,frameTimer,liveRequestId=0;const livePending=new Map();let desktopMonitorToken=state.token,desktopMonitors=new Map([["1",{index:1,left:-100,top:0,width:640,height:480}]]),liveDesktopBinding=null,liveDesktopText=false;const FRAME_MAX_AGE=5000,STREAM_START_GRACE=10000,decodedQueues=new WeakMap();let desktopRaster="";function resetDesktopZoom(){};'+frames+bindingHelpers+live+control+
+  ';globalThis.ui={showDecodedFrame,invalidateFrame,freshFrame,screenContext,contextCurrent,startLive,checkScreenRefresh,resetLiveScreen,setEmbeddedScreenVisible,decodeDesktopEnvelope,desktopInputBinding,controlInput};',context);
  function blob(width=640,height=480,extra={}){return {size:200,type:'image/jpeg',width,height,...extra};}
- const img=$('#desktop-image');
+ const img=$('#desktop-image');img.id='desktop-image';
  function submit(data,at=now,current=()=>true){return context.ui.showDecodedFrame(img,data,'#desktop-empty','imageUrl',current,at);}
  return {ui:context.ui,$,state,img,submit,blob,deferred,urls,revoked,sockets,
   advance:ms=>{now+=ms;},now:()=>now};
@@ -201,4 +204,32 @@ test('hiding the embedded viewer drops its socket and delayed decode, then opens
  f.ui.setEmbeddedScreenVisible(true);
  assert.equal(f.sockets.length,2);
  assert.equal(f.ui.contextCurrent(ctx),false);
+});
+
+test('Windows LAN viewer binds actual decoded monitor frames and sends only ticketed input',async()=>{
+ const f=fixture();f.ui.startLive();const socket=f.sockets[0];socket.readyState=1;socket.onopen();
+ const monitor={index:1,left:-100,top:0,width:640,height:480};
+ assert.deepEqual(socket.sent[0].monitor_binding,monitor);
+ await assert.rejects(f.ui.controlInput('desktop',{action:'press',keys:['enter']},1),/No input was sent/);
+ socket.onmessage({data:JSON.stringify({type:'stream_binding',monitor,text_stream_v1:true})});
+ const binary=new ArrayBuffer(16),view=new DataView(binary);
+ view.setBigUint64(0,7n);view.setUint16(8,0xffd8);view.setUint16(14,0xffd9);
+ socket.onmessage({data:binary});await new Promise(resolve=>setImmediate(resolve));
+ assert.equal(f.img.dataset.frameId,'7');
+ const pending=f.ui.controlInput('desktop',{action:'click',x:13,y:14},7);
+ assert.deepEqual(socket.sent[1],{type:'input',id:'1',payload:{action:'click',x:13,y:14,monitor:1},frame_id:7});
+ await assert.rejects(f.ui.controlInput('desktop',{action:'press',keys:['enter']},7),/previous Windows input/);
+ socket.onmessage({data:JSON.stringify({type:'input_ack',id:'1',ok:true})});
+ assert.equal((await pending).ok,true);
+ f.advance(1801);
+ await assert.rejects(f.ui.controlInput('desktop',{action:'press',keys:['enter']},7),/No input was sent/);
+ assert.equal(socket.sent.length,2);
+ socket.onmessage({data:binary});assert.equal(socket.closed,true); // duplicate ticket
+});
+
+test('wrong monitor binding cannot publish or authorize a desktop gesture',async()=>{
+ const f=fixture();f.ui.startLive();const socket=f.sockets[0];socket.readyState=1;
+ socket.onmessage({data:JSON.stringify({type:'stream_binding',monitor:{index:1,left:0,top:0,width:640,height:480}})});
+ assert.equal(socket.closed,true);
+ await assert.rejects(f.ui.controlInput('desktop',{action:'click',x:10,y:10},1),/No input was sent/);
 });

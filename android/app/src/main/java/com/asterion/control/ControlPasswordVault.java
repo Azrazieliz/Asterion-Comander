@@ -248,6 +248,79 @@ final class ControlPasswordVault {
             return true;
         }
     }
+    /** Metadata for the owner-local manager, deliberately without a password.
+     * Revision represents encrypted-entry identity, not a password hash. */
+    record AccountSummary(String origin,String username,long updatedMillis,
+                          String weakness,boolean reused,String revision){}
+    private record AccountReview(String origin,String username,long updatedMillis,
+                                 String weakness,String fingerprint,String revision){}
+    private static String revision(String sealed)throws Exception{
+        return hex(MessageDigest.getInstance("SHA-256").digest(sealed.getBytes(StandardCharsets.UTF_8)));
+    }
+    static List<AccountSummary> reviewAccounts(Context c)throws Exception{
+        synchronized(LOCK){
+            requireAccess(c);
+            Map<String,Integer> occurrences=new java.util.HashMap<>();
+            List<AccountReview> reviewed=new ArrayList<>();
+            byte[] salt=new byte[32];RNG.nextBytes(salt);
+            try{
+                for(Map.Entry<String,?> entry:preferences(c).getAll().entrySet()){
+                    requireAccess(c);
+                    if(!entry.getKey().startsWith(PREFIX))continue;
+                    if(!(entry.getValue() instanceof String sealed))throw new IllegalStateException("Vault entry unavailable");
+                    JSONObject value=new JSONObject(decrypt(sealed));
+                    String origin=exactOrigin(value.getString("origin")),username=value.getString("username"),password=value.getString("password");
+                    if(!origin.equals(value.getString("origin"))||!entry.getKey().equals(itemKey(origin,username)))
+                        throw new IllegalStateException("Vault entry identity mismatch");
+                    MessageDigest digest=MessageDigest.getInstance("SHA-256");digest.update(salt);
+                    byte[] secret=password.getBytes(StandardCharsets.UTF_8);
+                    String fingerprint;
+                    try{fingerprint=hex(digest.digest(secret));}finally{java.util.Arrays.fill(secret,(byte)0);}
+                    occurrences.merge(fingerprint,1,Integer::sum);
+                    reviewed.add(new AccountReview(origin,username,value.optLong("updated_ms",0),
+                        ControlPasswordQuality.obviousWeakness(password,username),fingerprint,revision(sealed)));
+                }
+                List<AccountSummary> result=new ArrayList<>();
+                for(AccountReview row:reviewed)result.add(new AccountSummary(row.origin,row.username,row.updatedMillis,
+                    row.weakness,occurrences.get(row.fingerprint)>1,row.revision));
+                result.sort(Comparator.comparing(AccountSummary::origin).thenComparing(AccountSummary::username,String.CASE_INSENSITIVE_ORDER));
+                requireAccess(c);
+                return Collections.unmodifiableList(result);
+            }finally{java.util.Arrays.fill(salt,(byte)0);occurrences.clear();reviewed.clear();}
+        }
+    }
+    /** A local explicit edit cannot replace another account or one changed
+     * since review. Never fills a website or changes a remote password. */
+    static boolean replaceReviewed(Context c,AccountSummary reviewed,String newPassword)throws Exception{
+        if(newPassword==null||newPassword.isBlank()||newPassword.length()>4096)
+            throw new IllegalArgumentException("Invalid password");
+        return mutateReviewed(c,reviewed,newPassword);
+    }
+    static boolean removeReviewed(Context c,AccountSummary reviewed)throws Exception{
+        return mutateReviewed(c,reviewed,null);
+    }
+    private static boolean mutateReviewed(Context c,AccountSummary reviewed,String replacement)throws Exception{
+        synchronized(LOCK){
+            requireAccess(c);
+            String origin=exactOrigin(reviewed.origin),id=itemKey(origin,reviewed.username);
+            if(!origin.equals(reviewed.origin))return false;
+            SharedPreferences prefs=preferences(c);
+            String sealed=prefs.getString(id,null);
+            if(sealed==null||!revision(sealed).equals(reviewed.revision))return false;
+            JSONObject value=new JSONObject(decrypt(sealed));
+            if(!origin.equals(value.getString("origin"))||!reviewed.username.equals(value.getString("username")))return false;
+            requireAccess(c);
+            SharedPreferences.Editor editor=prefs.edit();
+            if(replacement==null)editor.remove(id);
+            else{
+                value.put("password",replacement).put("updated_ms",System.currentTimeMillis());
+                editor.putString(id,encrypt(value.toString()));
+            }
+            requireAccess(c);
+            if(!editor.commit())throw new IllegalStateException("Vault change failed");
+            return true;
+        }
+    }
     /** Local UI only, after a fresh Android credential confirmation. No plaintext file. */
     static byte[] exportEncrypted(Context c,char[] passphrase)throws Exception{
         byte[] plain;

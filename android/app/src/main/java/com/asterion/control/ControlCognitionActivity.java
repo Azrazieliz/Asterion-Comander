@@ -85,6 +85,7 @@ public final class ControlCognitionActivity extends Activity {
     private volatile String memoryProject="*";
     private volatile String tab="Work";
     private int memoryVisible=MemoryPage.VISIBLE,tasksVisible=40,memoryLimit=MemoryPage.BATCH;
+    private WorkRows.Filter workFilter=WorkRows.Filter.ALL;
     private volatile boolean alive;
     private boolean observing,started;
     private PendingExport pendingExport;
@@ -103,6 +104,7 @@ public final class ControlCognitionActivity extends Activity {
             // Preserve only the high-water mark, never ownership of a retired selection.
             restoredImportFloor=nextImportRequest=Math.max(IMPORT_SOURCE,saved.getInt("nextSourcePicker",IMPORT_SOURCE));
             tab=saved.getString("tab","Work");memoryProject=saved.getString("memoryProject","*");
+            try{workFilter=WorkRows.Filter.valueOf(saved.getString("workFilter","ALL"));}catch(IllegalArgumentException obsolete){workFilter=WorkRows.Filter.ALL;}
             memoryInput=new MemoryInput(saved.getString("query",""),saved.getString("memoryDraft",null));
         }
         DesignSystem.configure(this);getWindow().setStatusBarColor(DesignSystem.BG);getWindow().setNavigationBarColor(DesignSystem.BG);
@@ -196,6 +198,7 @@ public final class ControlCognitionActivity extends Activity {
         rememberMemoryDraft();
         out.putInt("nextSourcePicker",nextImportRequest);
         out.putString("tab",tab);out.putString("query",memoryInput.submitted());out.putString("memoryProject",memoryProject);
+        out.putString("workFilter",workFilter.name());
         if(!memoryInput.draft().equals(memoryInput.submitted()))out.putString("memoryDraft",memoryInput.draft());
         super.onSaveInstanceState(out);
     }
@@ -208,7 +211,7 @@ public final class ControlCognitionActivity extends Activity {
         if(repositoryProgress!=null){repositoryProgress.dismiss();repositoryProgress=null;}
         alive=false;observation.stop();characters.destroy();if(runtime!=null&&observing){runtime.removeObserver(observer);runtime.detach();}
         getSharedPreferences(ElysiumOverlayService.PREFERENCES,MODE_PRIVATE).unregisterOnSharedPreferenceChangeListener(presencePreference);
-        reads.shutdownNow();ui.removeCallbacksAndMessages(null);pendingExport=null;super.onDestroy();
+        reads.shutdownNow();ui.removeCallbacksAndMessages(null);if(pendingExport!=null)pendingExport.wipePrivateCapsule();pendingExport=null;super.onDestroy();
     }
     private int dp(float value){return DesignSystem.dp(this,value);}
     private LinearLayout.LayoutParams lp(int width,int height){return new LinearLayout.LayoutParams(width<0?width:dp(width),height<0?height:dp(height));}
@@ -239,6 +242,7 @@ public final class ControlCognitionActivity extends Activity {
             characterTransform=null;
             old.dismiss();
         }
+        if("Work".equals(selection)){workFilter=WorkRows.Filter.ALL;tasksVisible=40;}
         tab=selection;renderTabs();renderBody();
     }
     private void renderTabs(){
@@ -400,8 +404,7 @@ public final class ControlCognitionActivity extends Activity {
                 boolean samePage="Memory".equals(tab)&&memoryQuery!=null&&!invalidate&&!read.lookup()&&memoryMatches==null&&memoryRevision(captured)>=0;
                 memorySearchPending=false;
                 // Retire the bytes but reserve this picker until its callback is consumed.
-                if(pendingExport!=null&&pendingExport.owner()!=null&&!pendingExport.owner().current(captured))
-                    pendingExport=PendingExport.WITHDRAWN;
+                if(pendingExport!=null&&pendingExport.owner()!=null&&!pendingExport.owner().current(captured)){pendingExport.wipePrivateCapsule();pendingExport=PendingExport.WITHDRAWN;}
                 if(!evidenceDialogs.isEmpty())for(AlertDialog dialog:new ArrayList<>(evidenceDialogs.keySet())){
                     WorkEvidence work=evidenceDialogs.get(dialog);
                     if(removed||(work!=null&&previous!=captured&&!work.current(previous,captured))){
@@ -427,10 +430,17 @@ public final class ControlCognitionActivity extends Activity {
      * endpoint index is bounded separately. Only the snapshot owns task data. */
     static final class WorkRows {
         final WorkLinks links=new WorkLinks();
+        enum Filter {
+            ALL("All work",0), ACTIVE("In progress",1), ATTENTION("Needs attention",2), HISTORY("History",4);
+            final String label;final int mask;
+            Filter(String label,int mask){this.label=label;this.mask=mask;}
+        }
         private final int[] older;
+        private final byte[] filterMask;
         private final int[] newest={-1,-1,-1};
+        private final int[] filterCount=new int[Filter.values().length];
         private int size,running;
-        WorkRows(int length){older=new int[length];}
+        WorkRows(int length){older=new int[length];filterMask=new byte[length];}
         void visit(int row,String status,JSONObject task){
             // Observe duplicate IDs even on withheld rows. A retired row
             // cannot be shown again as a card or through a dependency link.
@@ -441,14 +451,32 @@ public final class ControlCognitionActivity extends Activity {
             int group="running".equals(status)?0:terminal(status)?2:1;
             older[row]=newest[group];newest[group]=row;
             if(group==0)running++;
+            int membership=switch(status==null?"":status){
+                case "running","queued","paused" -> Filter.ACTIVE.mask;
+                case "blocked" -> Filter.ATTENTION.mask;
+                case "failed" -> Filter.ATTENTION.mask|Filter.HISTORY.mask;
+                case "completed","succeeded","cancelled","canceled" -> Filter.HISTORY.mask;
+                default -> Filter.ATTENTION.mask;
+            };
+            filterMask[row]=(byte)membership;
+            filterCount[Filter.ALL.ordinal()]++;
+            if((membership&Filter.ACTIVE.mask)!=0)filterCount[Filter.ACTIVE.ordinal()]++;
+            if((membership&Filter.ATTENTION.mask)!=0)filterCount[Filter.ATTENTION.ordinal()]++;
+            if((membership&Filter.HISTORY.mask)!=0)filterCount[Filter.HISTORY.ordinal()]++;
             size++;
         }
         int size(){return size;}
         int nextLimit(int shown){return shown+Math.min(40,size-shown);}
-        int display(int limit,java.util.function.IntConsumer render){
-            int shown=0;limit=Math.max(running,limit);
+        int display(int limit,java.util.function.IntConsumer render){return display(Filter.ALL,limit,render);}
+        int count(Filter filter){return filterCount[filter.ordinal()];}
+        int nextLimit(Filter filter,int shown){return shown+Math.min(40,count(filter)-shown);}
+        int display(Filter filter,int limit,java.util.function.IntConsumer render){
+            if(count(filter)==0)return 0;
+            int shown=0;
+            if(filter==Filter.ALL||filter==Filter.ACTIVE)limit=Math.max(running,limit);
             for(int first:newest){
                 for(int row=first;row>=0&&shown<limit;row=older[row]){
+                    if(filter!=Filter.ALL&&(filterMask[row]&filter.mask)==0)continue;
                     render.accept(row);shown++;
                 }
             }
@@ -559,9 +587,11 @@ public final class ControlCognitionActivity extends Activity {
             catch(Exception unavailable){return false;}
         }
     }
-    record PendingExport(byte[] bytes,WorkOwner owner,boolean privateWorkbook){
-        PendingExport(byte[] bytes,WorkOwner owner){this(bytes,owner,false);}
+    record PendingExport(byte[] bytes,WorkOwner owner,boolean privateWorkbook,String privateCapsuleSha256){
+        PendingExport(byte[] bytes,WorkOwner owner){this(bytes,owner,false,null);}
+        PendingExport(byte[] bytes,WorkOwner owner,boolean privateWorkbook){this(bytes,owner,privateWorkbook,null);}
         static final PendingExport WITHDRAWN=new PendingExport(null,null);
+        void wipePrivateCapsule(){if(privateCapsuleSha256!=null&&bytes!=null)java.util.Arrays.fill(bytes,(byte)0);}
         boolean write(java.util.function.Supplier<JSONObject> latest,java.util.function.BooleanSupplier active,
                       java.util.concurrent.Callable<OutputStream> open)throws Exception{
             // Opening "wt" alone can truncate a document. Validate before opening it.
@@ -616,7 +646,11 @@ public final class ControlCognitionActivity extends Activity {
         }
     }
     private void renderWork(){
-        LinearLayout top=DesignSystem.horizontal(this);top.setPadding(dp(3),dp(8),dp(3),dp(14));top.addView(text("Ongoing work",20,DesignSystem.TEXT,true),new LinearLayout.LayoutParams(0,-2,1));top.addView(button("Ask Asterion",()->startActivity(new Intent(this,AssistantActivity.class))));body.addView(top);gap(body,14);
+        LinearLayout top=DesignSystem.horizontal(this);top.setPadding(dp(3),dp(8),dp(3),dp(10));top.addView(text("Ongoing work",20,DesignSystem.TEXT,true),new LinearLayout.LayoutParams(0,-2,1));body.addView(top);
+        LinearLayout create=DesignSystem.horizontal(this);
+        create.addView(button("Ask Asterion",()->startActivity(new Intent(this,AssistantActivity.class))),new LinearLayout.LayoutParams(0,-2,1));
+        LinearLayout.LayoutParams newWorkParams=new LinearLayout.LayoutParams(0,-2,1);newWorkParams.setMarginStart(dp(8));
+        create.addView(button("+ New work",this::newWork),newWorkParams);body.addView(create);gap(body,14);
         WorkRows rows=workRows;
         if(rows==null){card(card(runtime==null?"Work status unavailable":"Loading work",null));return;}
         JSONArray tasks=state.optJSONArray("tasks");
@@ -631,10 +665,24 @@ public final class ControlCognitionActivity extends Activity {
         }
         if(tasks.length()==0){LinearLayout empty=card("No ongoing work","Start a task in Chat. Its progress and results will appear here.");card(empty);return;}
         if(rows.links.limited)body.addView(text("Partial dependency map. Open Evidence for each task’s recorded inputs.",13,DesignSystem.WARNING,false));
-        int shown=rows.display(tasksVisible,index->renderTask(index,tasks.optJSONObject(index)));
-        if(rows.size()>shown)body.addView(button("Show more work ("+(rows.size()-shown)+")",()->{
-            if(!alive||!started||rows!=workRows||!"Work".equals(tab))return;
-            tasksVisible=rows.nextLimit(shown);
+        WorkRows.Filter filter=workFilter;
+        body.addView(button(filter.label+" · "+rows.count(filter)+" of "+rows.size()+" — Change view",()->{
+            if(!alive||!started||!"Work".equals(tab))return;
+            WorkRows current=workRows;if(current==null)return;
+            WorkRows.Filter[] choices=WorkRows.Filter.values();
+            String[] labels=new String[choices.length];
+            for(int i=0;i<choices.length;i++)labels[i]=choices[i].label+" · "+current.count(choices[i]);
+            new AlertDialog.Builder(this).setTitle("Show work").setSingleChoiceItems(labels,workFilter.ordinal(),(d,i)->{
+                d.dismiss();if(!alive||!started||!"Work".equals(tab))return;
+                workFilter=choices[i];tasksVisible=40;renderBody();
+            }).setNegativeButton("Cancel",null).show();
+        }));
+        gap(body,10);
+        int shown=rows.display(filter,tasksVisible,index->renderTask(index,tasks.optJSONObject(index)));
+        if(shown==0)card(card("No matching work","Choose another view to see your other tasks."));
+        if(rows.count(filter)>shown)body.addView(button("Show more work ("+(rows.count(filter)-shown)+")",()->{
+            if(!alive||!started||rows!=workRows||!"Work".equals(tab)||filter!=workFilter)return;
+            tasksVisible=rows.nextLimit(filter,shown);
             renderBody();
         }));
     }
@@ -762,7 +810,7 @@ public final class ControlCognitionActivity extends Activity {
         String steps=TaskControls.savedProofSteps(task);
         if(!steps.isEmpty()){gap(c,10);c.addView(text(steps,14,DesignSystem.MUTED,false));}
         JSONObject checkpoint=task.optJSONObject("checkpoint");if(checkpoint!=null){String detail=checkpoint.optString("message",checkpoint.optString("stage",""));if(!detail.isBlank()){gap(c,10);c.addView(text(detail,14,DesignSystem.MUTED,false));}}
-        Object result=task.opt("result");if(result!=null&&result!=JSONObject.NULL){gap(c,12);TextView summary=text(workResultPreview(operation,task,1200),14,DesignSystem.TEXT,false);summary.setTextIsSelectable(true);c.addView(summary);}
+        Object result=task.opt("result");if(result!=null&&result!=JSONObject.NULL){gap(c,12);TextView summary=text(workResultPreview(operation,task,1200),14,DesignSystem.TEXT,false);summary.setMaxLines(5);summary.setEllipsize(android.text.TextUtils.TruncateAt.END);summary.setTextIsSelectable(true);c.addView(summary);}
         if(request!=null&&Boolean.TRUE.equals(request.opt("reviewedDraftContinuationAuthorized"))){
             String progress=task.has("reviewedDraftContinuationChild")?
                 (ControlRepositoryAcquisition.MAINTENANCE_OPERATION.equals(operation)?"Assessed candidate assembly recorded in Work.":"Isolated candidate indexing recorded in Work."):
@@ -770,18 +818,17 @@ public final class ControlCognitionActivity extends Activity {
                 "Approved isolated candidate preparation. No publication.";
             gap(c,8);c.addView(text(progress,13,DesignSystem.MUTED,false));
         }
-        gap(c,12);HorizontalScrollView actionsScroll=new HorizontalScrollView(this);actionsScroll.setHorizontalScrollBarEnabled(false);LinearLayout actions=DesignSystem.horizontal(this);
-        if(!controls.primary().isBlank())addAction(actions,human(controls.primary()),()->taskAction(id,controls.primary()));
+        gap(c,12);WorkRows snapshot=workRows;WorkActions actions=new WorkActions(()->alive&&started&&"Work".equals(tab)&&snapshot==workRows);
+        if(!controls.primary().isBlank())actions.primary(human(controls.primary()),()->taskAction(id,controls.primary()));
         if(!controls.requested().isBlank()){
             TextView pending=text(human(controls.requested())+" requested",13,DesignSystem.MUTED,false);
-            pending.setPadding(dp(8),0,dp(8),0);actions.addView(pending);
+            pending.setPadding(dp(8),0,dp(8),0);c.addView(pending);
         }
-        if(controls.cancel())addAction(actions,"Cancel",()->new AlertDialog.Builder(this).setTitle("Cancel this task?").setMessage("Completed evidence is retained. The task receives a cancellation request and releases its working resources when it reaches a safe checkpoint.")
+        if(controls.cancel())actions.primary("Cancel",()->new AlertDialog.Builder(this).setTitle("Cancel this task?").setMessage("Completed evidence is retained. The task receives a cancellation request and releases its working resources when it reaches a safe checkpoint.")
             .setNegativeButton("Keep working",null).setPositiveButton("Cancel task",(d,w)->taskAction(id,"cancel")).show());
         dependencyAction(actions,task);
-        WorkRows snapshot=workRows;
         if(request!=null&&request.optString("conversation_id","").matches("[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"))
-            addAction(actions,"Continue in shared conversation",()->{
+            actions.primary("Continue in shared conversation",()->{
                 if(!alive||!started||snapshot!=workRows)return;
                 perform(()->{runtime.workConversationScope(id);return new JSONObject();},r->{
                     if(alive&&started&&snapshot==workRows)startActivity(new Intent(this,AssistantActivity.class).putExtra("shared_work_task",id));
@@ -792,7 +839,7 @@ public final class ControlCognitionActivity extends Activity {
             addAction(actions,"Try another repository",()->{
                 if(alive&&started&&"Work".equals(tab)&&snapshot==workRows)continueReviewedRepositoryGoal(id,goalResult);
             });
-        if(result!=null&&result!=JSONObject.NULL)addAction(actions,"Open result",()->{
+        if(result!=null&&result!=JSONObject.NULL)actions.primary("Open result",()->{
             if(alive&&started&&"Work".equals(tab)&&snapshot==workRows)showResult(objective,result,new WorkEvidence(index),workResultPreview(operation,task,50000));
         });
         if(ControlCorpusAcquisition.READING_OPERATION.equals(operation)&&WorkLinks.published(task)&&result instanceof JSONObject report){
@@ -879,14 +926,52 @@ public final class ControlCognitionActivity extends Activity {
         if(localObjective!=null&&WorkLinks.published(task)&&result instanceof JSONObject localResult&&Boolean.FALSE.equals(localResult.opt("externalEffectsAuthorized"))&&
             ControlReviewedLocalWork.capability(localObjective.optJSONObject("plan"))!=null&&!task.optBoolean("workerActive",false))
             addAction(actions,"Learn across Work",()->{if(alive&&started&&"Work".equals(tab)&&snapshot==workRows)learnAcrossWork(task);});
-        addAction(actions,"Evidence",()->{
+        actions.primary("Evidence",()->{
             if(alive&&started&&"Work".equals(tab)&&snapshot==workRows)showEvidence(objective,task,new WorkEvidence(index));
         });
-        actionsScroll.addView(actions);c.addView(actionsScroll);card(c);
+        c.addView(actions.view());card(c);
     }
+    private record WorkChoice(String label,Runnable action){}
+    /** Keep owner controls and deliverables visible. Every additional
+     * source-specific action remains in an explicit, full-width list. */
+    private final class WorkActions {
+        private final java.util.List<WorkChoice> primary=new java.util.ArrayList<>(),more=new java.util.ArrayList<>();
+        private final java.util.function.BooleanSupplier current;
+        WorkActions(java.util.function.BooleanSupplier current){this.current=current;}
+        void primary(String label,Runnable action){primary.add(new WorkChoice(label,action));}
+        void more(String label,Runnable action){more.add(new WorkChoice(label,action));}
+        private void add(LinearLayout parent,WorkChoice item){
+            LinearLayout.LayoutParams params=lp(-1,-2);params.topMargin=dp(parent.getChildCount()==0?0:6);
+            parent.addView(button(item.label(),()->{
+                if(!current.getAsBoolean()){showNotice("Work changed. Reopen its current result to continue.");return;}
+                item.action().run();
+            }),params);
+        }
+        LinearLayout view(){
+            LinearLayout container=DesignSystem.vertical(ControlCognitionActivity.this);
+            for(WorkChoice item:primary)add(container,item);
+            if(!more.isEmpty()){
+                LinearLayout list=DesignSystem.vertical(ControlCognitionActivity.this);
+                list.setVisibility(View.GONE);
+                TextView toggle=button("More actions ("+more.size()+")",()->{});
+                toggle.setOnClickListener(v->{
+                    boolean opening=list.getVisibility()!=View.VISIBLE;
+                    if(opening&&list.getChildCount()==0)for(WorkChoice item:more)add(list,item);
+                    list.setVisibility(opening?View.VISIBLE:View.GONE);
+                    toggle.setText(opening?"Hide additional actions":"More actions ("+more.size()+")");
+                    toggle.setContentDescription(toggle.getText());
+                });
+                LinearLayout.LayoutParams params=lp(-1,-2);params.topMargin=dp(6);
+                container.addView(toggle,params);
+                container.addView(list,lp(-1,-2));
+            }
+            return container;
+        }
+    }
+    private void addAction(WorkActions row,String title,Runnable action){row.more(title,action);}
     private void addAction(LinearLayout row,String title,Runnable action){LinearLayout.LayoutParams p=lp(-2,48);p.rightMargin=dp(8);row.addView(button(title,action),p);}
     private void taskAction(String id,String action){perform(()->{runtime.taskAction(id,action);return new JSONObject().put("accepted",true);},r->{toast(human(action)+" requested");refresh();});}
-    private void dependencyAction(LinearLayout actions,JSONObject task){
+    private void dependencyAction(WorkActions actions,JSONObject task){
         WorkRows snapshot=workRows;
         if(snapshot==null||!(task.opt("id") instanceof String id)||snapshot.links.resolved(id)==null)return;
         addAction(actions,"Dependencies",()->{
@@ -2034,16 +2119,109 @@ public final class ControlCognitionActivity extends Activity {
         JSONObject world=state.optJSONObject("world");if(world!=null&&world.length()>0){LinearLayout c=card("Observed environment","Facts, observations and inferences remain distinguishable in the persistent world representation.");gap(c,10);c.addView(button("Inspect observations",()->showResult("Observed environment",world)));card(c);}
         JSONArray evolution=state.optJSONArray("evolution");if(evolution!=null&&evolution.length()>0){LinearLayout c=card("Evolution history",evolution.length()+" recorded candidate events");gap(c,10);c.addView(button("Review candidate evidence",()->showResult("Evolution history",evolution)));card(c);}
     }
+    /** Work selects an exact project, never the Memory list's wildcard or
+     * unrelated browsing filter. Only original project names enter here;
+     * document, repository and action authority stays with each owner panel. */
+    static boolean exactWorkProject(String name){
+        return name!=null&&!name.isBlank()&&!"*".equals(name)&&name.codePoints().noneMatch(Character::isISOControl);
+    }
+    static void addWorkProject(java.util.Set<String> projects,String name){
+        if(exactWorkProject(name))projects.add(name);
+    }
+    static java.util.List<String> workProjects(JSONObject snapshot,String conversationProject){
+        java.util.TreeSet<String> projects=new java.util.TreeSet<>();projects.add("General");
+        if(snapshot!=null){
+            for(String project:MemoryPage.projects(snapshot))addWorkProject(projects,project);
+            JSONObject sources=snapshot.optJSONObject("sources");
+            if(sources!=null)for(var it=sources.keys();it.hasNext();){
+                JSONObject source=sources.optJSONObject(it.next());
+                if(source!=null&&("project".equals(source.opt("kind"))||"conversation".equals(source.opt("kind")))&&source.opt("project") instanceof String name)
+                    addWorkProject(projects,name);
+            }
+            JSONArray tasks=snapshot.optJSONArray("tasks");
+            for(int i=0;tasks!=null&&i<tasks.length();i++){
+                JSONObject task=tasks.optJSONObject(i);
+                if(task==null||!WorkLinks.published(task))continue;
+                JSONObject request=task.optJSONObject("request");
+                if(task.opt("project") instanceof String name)addWorkProject(projects,name);
+                if(request!=null&&request.opt("project") instanceof String name)addWorkProject(projects,name);
+            }
+        }
+        addWorkProject(projects,conversationProject);
+        java.util.ArrayList<String> ordered=new java.util.ArrayList<>(projects);
+        if(exactWorkProject(conversationProject)){ordered.remove(conversationProject);ordered.add(0,conversationProject);}
+        return java.util.List.copyOf(ordered);
+    }
+    private String currentConversationProject(){
+        AssistantConversation conversation=AssistantSession.INSTANCE.conversation;
+        return conversation!=null&&exactWorkProject(conversation.project)?conversation.project:"General";
+    }
+    private void chooseWorkProject(String purpose,java.util.function.Consumer<String> open){
+        if(!alive||!started||runtime==null)return;
+        String conversationProject=currentConversationProject();
+        java.util.List<String> projects=workProjects(state,conversationProject);
+        String[] labels=projects.stream().map(p->p.equals(conversationProject)?p+" · current conversation":p).toArray(String[]::new);
+        new AlertDialog.Builder(this).setTitle("Choose project · "+purpose).setItems(labels,(d,i)->{
+            if(alive&&started&&runtime!=null&&i>=0&&i<projects.size())open.accept(projects.get(i));
+        }).setNegativeButton("Cancel",null).show();
+    }
     private ControlParallelObjectivePanel parallelObjectivePanel;
-    private void parallelObjective(){if(parallelObjectivePanel==null)parallelObjectivePanel=new ControlParallelObjectivePanel(this,reads,()->alive&&started,this::showNotice,runtime);parallelObjectivePanel.open(memoryProject);}
+    private void parallelObjective(){
+        chooseWorkProject("Parallel scoped objectives",project->{
+            if(parallelObjectivePanel==null)parallelObjectivePanel=new ControlParallelObjectivePanel(this,reads,()->alive&&started,this::showNotice,runtime);
+            parallelObjectivePanel.open(project);
+        });
+    }
     private ControlArtifactLabPanel artifactLabPanel;
-    private void artifactLab(){if(artifactLabPanel==null)artifactLabPanel=new ControlArtifactLabPanel(this,reads,()->alive&&started,this::showNotice,runtime);artifactLabPanel.open(memoryProject);}
+    private void artifactLab(){
+        chooseWorkProject("Laboratory",project->{
+            if(artifactLabPanel==null)artifactLabPanel=new ControlArtifactLabPanel(this,reads,()->alive&&started,this::showNotice,runtime);
+            artifactLabPanel.open(project);
+        });
+    }
     private ControlPublicResearchPanel publicResearchPanel;
-    private void publicResearch(){if(publicResearchPanel==null)publicResearchPanel=new ControlPublicResearchPanel(this,reads,()->alive&&started,this::showNotice,runtime);publicResearchPanel.open(memoryProject);}
+    private void publicResearch(){
+        chooseWorkProject("Public research",project->{
+            if(publicResearchPanel==null)publicResearchPanel=new ControlPublicResearchPanel(this,reads,()->alive&&started,this::showNotice,runtime);
+            publicResearchPanel.open(project);
+        });
+    }
+    private record SpecialistTool(String label,Runnable open){}
+    private void specialistGroup(String title,SpecialistTool... tools){
+        if(!alive||!started||runtime==null)return;
+        String[] labels=java.util.Arrays.stream(tools).map(SpecialistTool::label).toArray(String[]::new);
+        new AlertDialog.Builder(this).setTitle(title).setItems(labels,(d,i)->{
+            if(alive&&started&&runtime!=null&&i>=0&&i<tools.length)tools[i].open().run();
+        }).setNegativeButton("Specialized new work".equals(title)?"Cancel":"Back",(d,w)->{
+            if(!"Specialized new work".equals(title))newWork();
+        }).show();
+    }
     private void newWork(){
+        if(!alive||!started)return;
         if(runtime==null){showNotice("The cognitive runtime is unavailable.");return;}
-        String[] choices={"Import and index repository folder","Index retained repository sources","Understand source structure","Reason from facts and rules","Construct a reusable mechanism","Import a text source","Inspect Control's implementation","Solve a system of equations","Learn from annotated language corpora","Acquire Japanese lexeme readings","Invent a mechanism from an objective","Invent an interactive interface","Inspect paired binary artifact","Parallel scoped objectives","Discover and compare public sources","Train native communication on selected local sources","Advanced typed task"};
-        new AlertDialog.Builder(this).setTitle("Specialized tools").setItems(choices,(d,item)->{switch(item){case 0:pickRepositoryFolder();break;case 1:repositoryTask();break;case 2:sourceTask();break;case 3:deductionTask();break;case 4:constructMechanism();break;case 5:importSource();break;case 6:selfSourceWorkspace();break;case 7:linearTask();break;case 8:corpusTask(false);break;case 9:corpusTask(true);break;case 10:inventMechanismTask();break;case 11:inventInterfaceTask();break;case 12:artifactLab();break;case 13:parallelObjective();break;case 14:publicResearch();break;case 15:sequenceWork();break;default:advancedTask();}}).setNegativeButton("Cancel",null).show();
+        specialistGroup("Specialized new work",
+            new SpecialistTool("Import a text source",this::importSource),
+            new SpecialistTool("Engineering & creation",()->specialistGroup("Engineering & creation",
+                new SpecialistTool("Import and index repository folder",this::pickRepositoryFolder),
+                new SpecialistTool("Index retained repository sources",this::repositoryTask),
+                new SpecialistTool("Understand source structure",this::sourceTask),
+                new SpecialistTool("Construct a reusable mechanism",this::constructMechanism),
+                new SpecialistTool("Invent a mechanism from an objective",this::inventMechanismTask),
+                new SpecialistTool("Invent an interactive interface",this::inventInterfaceTask))),
+            new SpecialistTool("Research & language learning",()->specialistGroup("Research & language learning",
+                new SpecialistTool("Discover and compare public sources",this::publicResearch),
+                new SpecialistTool("Learn from annotated language corpora",()->corpusTask(false)),
+                new SpecialistTool("Acquire Japanese lexeme readings",()->corpusTask(true)),
+                new SpecialistTool("Train native communication on selected local sources",this::sequenceWork))),
+            new SpecialistTool("Laboratory, skills & parallel work",()->specialistGroup("Laboratory, skills & parallel work",
+                new SpecialistTool("Laboratory & Skill Studio",this::artifactLab),
+                new SpecialistTool("Parallel scoped objectives",this::parallelObjective))),
+            new SpecialistTool("Mathematics & formal reasoning",()->specialistGroup("Mathematics & formal reasoning",
+                new SpecialistTool("Reason from facts and rules",this::deductionTask),
+                new SpecialistTool("Solve a system of equations",this::linearTask))),
+            new SpecialistTool("Control development & advanced tasks",()->specialistGroup("Control development & advanced tasks",
+                new SpecialistTool("Inspect Control's implementation",this::selfSourceWorkspace),
+                new SpecialistTool("Advanced typed task",this::advancedTask))));
     }
     private record RepositoryChoice(String id,String project,String name,String sha,String revision){}
     private void trialLanguageModel(String taskId,String revision){
@@ -2571,10 +2749,14 @@ public final class ControlCognitionActivity extends Activity {
     }
     private void sequenceWork(){
         JSONObject sources=state.optJSONObject("sources");java.util.TreeSet<String> projects=new java.util.TreeSet<>();
-        if(sources!=null)for(java.util.Iterator<String> it=sources.keys();it.hasNext();){JSONObject row=sources.optJSONObject(it.next());if(row!=null&&( "project".equals(row.opt("kind"))||"conversation".equals(row.opt("kind"))))projects.add(row.optString("project","General"));}
+        if(sources!=null)for(java.util.Iterator<String> it=sources.keys();it.hasNext();){JSONObject row=sources.optJSONObject(it.next());if(row!=null&&("project".equals(row.opt("kind"))||"conversation".equals(row.opt("kind"))))addWorkProject(projects,row.optString("project","General"));}
         if(projects.isEmpty()){showNotice("Import local project documents, or save your local conversations, before selecting source evidence.");return;}
-        if(!"*".equals(memoryProject)&&projects.contains(memoryProject)){sequenceWorkProject(memoryProject);return;}
-        String[] names=projects.toArray(new String[0]);new AlertDialog.Builder(this).setTitle("Choose local project for communication learning").setItems(names,(d,i)->sequenceWorkProject(names[i])).setNegativeButton("Cancel",null).show();
+        String current=currentConversationProject();java.util.ArrayList<String> names=new java.util.ArrayList<>(projects);
+        if(names.remove(current))names.add(0,current);
+        String[] labels=names.stream().map(p->p.equals(current)?p+" · current conversation":p).toArray(String[]::new);
+        new AlertDialog.Builder(this).setTitle("Choose local project for communication learning").setItems(labels,(d,i)->{
+            if(alive&&started&&runtime!=null&&i>=0&&i<names.size())sequenceWorkProject(names.get(i));
+        }).setNegativeButton("Cancel",null).show();
     }
     private void sequenceWorkProject(String project){
         JSONObject sources=state.optJSONObject("sources");ArrayList<CorpusChoice> choices=new ArrayList<>();java.util.HashSet<String> groups=new java.util.HashSet<>();
@@ -2844,26 +3026,52 @@ public final class ControlCognitionActivity extends Activity {
     }
     private void importSource(){
         new AlertDialog.Builder(this).setTitle("Sources and Knowledge").setItems(new String[]{"Import local text source","Ask about Nexus source","Publish signed Knowledge to Nexus","Analyze or revise an Office document","Inspect or compare software files"},(d,w)->{
-            if(w==0){new AlertDialog.Builder(this).setTitle("Import a text source").setMessage("Choose a UTF-8 text document up to 8 MiB. Control saves the text and its source details in the General project. Deleting a conversation won’t remove this copy.").setNegativeButton("Cancel",null).setPositiveButton("Select document",(x,y)->pickSource()).show();return;}
+            if(w==0){chooseTextImportProject();return;}
             if(!alive||!started||runtime==null||pendingImportRequest!=-1||pendingRepositoryRequest!=-1||readingImport||nexusOperationalPanel!=null&&nexusOperationalPanel.pending()||officeRevisionPanel!=null&&officeRevisionPanel.pending()||binaryInspectionPanel!=null&&binaryInspectionPanel.pending()){showNotice("Finish the current source action first.");return;}
-            if(w==1)nexusOperationalPanel().startRead();else if(w==2)nexusOperationalPanel().startWrite(memoryProject);else if(w==3)officeRevisionPanel().start();else binaryInspectionPanel().start();
+            if(w==1)nexusOperationalPanel().startRead();else if(w==2)nexusOperationalPanel().startWrite(currentConversationProject());else if(w==3)officeRevisionPanel().start();else binaryInspectionPanel().start();
         }).setNegativeButton("Cancel",null).show();
     }
     private int nextImportRequest=IMPORT_SOURCE,pendingImportRequest=-1,restoredImportFloor=IMPORT_SOURCE;
+    private String pendingImportProject="";
     private volatile boolean readingImport,repositoryImporting;
     private int pendingRepositoryRequest=-1;
     private AlertDialog repositoryProgress;
-    private void pickSource(){
-        if(!alive||!started)return;
+    private void chooseTextImportProject(){
+        if(!alive||!started||runtime==null)return;
+        EditText project=editor("Destination project",false);
+        project.setText(currentConversationProject());
+        AlertDialog dialog=new AlertDialog.Builder(this).setTitle("Import a text source")
+            .setMessage("Choose the exact destination project for a UTF-8 document up to 8 MiB. Its private source copy will be retained independently of any conversation.")
+            .setView(project).setNegativeButton("Cancel",null)
+            .setNeutralButton("Existing projects",(d,w)->chooseWorkProject("Import text",this::confirmTextImportProject))
+            .setPositiveButton("Select document",null).create();
+        dialog.setOnShowListener(v->dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(w->{
+            String name=project.getText().toString().strip();
+            // The same names as ordinary Chat projects, not the Memory wildcard.
+            if(!exactWorkProject(name)||!name.matches("[A-Za-z0-9_. -]{1,80}")){
+                project.setError("Enter a project name of up to 80 letters, numbers, spaces or . _ -");return;
+            }
+            dialog.dismiss();pickSource(name);
+        }));
+        dialog.show();
+    }
+    private void confirmTextImportProject(String project){
+        if(!alive||!started||runtime==null||!exactWorkProject(project))return;
+        new AlertDialog.Builder(this).setTitle("Import text into "+project+"?")
+            .setMessage("Choose one UTF-8 text document up to 8 MiB. Its private project copy will remain even if you delete a conversation.")
+            .setNegativeButton("Cancel",null).setPositiveButton("Select document",(d,w)->pickSource(project)).show();
+    }
+    private void pickSource(String project){
+        if(!alive||!started||runtime==null||!exactWorkProject(project))return;
         if(pendingImportRequest!=-1||pendingRepositoryRequest!=-1||readingImport||nexusOperationalPanel!=null&&nexusOperationalPanel.pending()||officeRevisionPanel!=null&&officeRevisionPanel.pending()||binaryInspectionPanel!=null&&binaryInspectionPanel.pending()){showNotice("Finish the current source import first.");return;}
         // Android activity results have a 16-bit request code. Never reuse a
         // consumed code in this workspace, including after recreation.
         if(nextImportRequest>0xffff){showNotice("Reopen the workspace to select another document.");return;}
         Intent choose=new Intent(Intent.ACTION_OPEN_DOCUMENT).setType("*/*").addCategory(Intent.CATEGORY_OPENABLE)
             .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
-        pendingImportRequest=nextImportRequest++;
+        pendingImportRequest=nextImportRequest++;pendingImportProject=project;
         try{startActivityForResult(choose,pendingImportRequest);}
-        catch(RuntimeException unavailable){pendingImportRequest=-1;showNotice("No document picker is available.");}
+        catch(RuntimeException unavailable){pendingImportRequest=-1;pendingImportProject="";showNotice("No document picker is available.");}
     }
     private void pickRepositoryFolder(){
         if(!alive||!started||runtime==null)return;
@@ -3010,10 +3218,39 @@ public final class ControlCognitionActivity extends Activity {
         }catch(RuntimeException unavailable){return false;}
     }
     private record SourceImport(JSONObject report,String issue){}
-    private SourceImport readSelectedSource(Uri uri){
+    /** The receipt establishes the actual source write, not inferred meaning
+     * or project identity by itself. Match exactly one current source in the
+     * explicitly requested project, including its original hash and revision. */
+    static boolean confirmedImportReceipt(JSONObject report){
+        if(report==null)return false;
+        JSONObject receipt=report.optJSONObject("receipt");
+        JSONArray affected=receipt==null?null:receipt.optJSONArray("affected");
+        return receipt!=null&&Boolean.TRUE.equals(receipt.opt("ok"))&&Boolean.TRUE.equals(receipt.opt("committed"))
+            &&"source.put".equals(receipt.opt("kind"))&&"project".equals(report.opt("retention"))
+            &&report.opt("source_id") instanceof String id&&!id.isBlank()&&id.length()<=200
+            &&affected!=null&&affected.length()==1&&id.equals(affected.opt(0))
+            &&report.opt("sha256") instanceof String digest&&digest.matches("[0-9a-f]{64}");
+    }
+    static boolean sameImportedSource(JSONObject report,JSONObject source){
+        return confirmedImportReceipt(report)&&source!=null&&ControlDocumentObjectiveWork.SOURCE_KIND.equals(source.opt("sourceKind"))
+            &&report.opt("source_id").equals(source.opt("sourceRoot"))&&report.opt("sha256").equals(source.opt("sourceSha256"))
+            &&report.opt("sha256").equals(source.opt("sourceRevision"));
+    }
+    static JSONObject confirmedRetainedImport(JSONObject report,JSONArray projectSources){
+        JSONObject found=null;
+        if(!confirmedImportReceipt(report))return null;
+        for(int i=0;projectSources!=null&&i<projectSources.length();i++){
+            JSONObject source=projectSources.optJSONObject(i);
+            if(!sameImportedSource(report,source))continue;
+            if(found!=null)return null; // ambiguous duplicate identity, never claim a scope match
+            found=source;
+        }
+        return found;
+    }
+    private SourceImport readSelectedSource(Uri uri,String project){
         String issue="Could not read the selected document. Select a readable text file and try again.";
         try{
-            if(!readingImport||!readableSource(uri)||Thread.currentThread().isInterrupted())return new SourceImport(null,issue);
+            if(!exactWorkProject(project)||!readingImport||!readableSource(uri)||Thread.currentThread().isInterrupted())return new SourceImport(null,issue);
             ByteArrayOutputStream bytes=new ByteArrayOutputStream();
             try(InputStream input=getContentResolver().openInputStream(uri)){
                 if(input==null)return new SourceImport(null,issue);
@@ -3032,16 +3269,26 @@ public final class ControlCognitionActivity extends Activity {
             StringBuilder hash=new StringBuilder();
             for(byte b:java.security.MessageDigest.getInstance("SHA-256").digest(original))hash.append(String.format(Locale.ROOT,"%02x",b&255));
             JSONObject request=new JSONObject().put("operation","source.acquire").put("content",source)
-                .put("title",uri.getLastPathSegment()).put("uri",uri.toString()).put("sha256",hash.toString()).put("retention","project");
+                .put("title",uri.getLastPathSegment()).put("uri",uri.toString()).put("sha256",hash.toString()).put("retention","project").put("project",project);
             if(!readableSource(uri)||!readingImport||Thread.currentThread().isInterrupted())return new SourceImport(null,issue);
             // A storage error can occur after a partial commit. Do not retry
             // automatically or echo provider/runtime diagnostics into the UI.
-            issue="Text import not confirmed. Check General before trying again.";
+            issue="Text import not confirmed. Check "+project+" before trying again.";
             JSONObject report=runtime.execute(request);
             if(report==null||report.has("ok")&&!Boolean.TRUE.equals(report.opt("ok"))
                 ||!hash.toString().equals(report.opt("sha256")))return new SourceImport(null,issue);
-            if(ControlContractWork.looksLikeSource(source))report.put("reviewableOriginalOpenApi",true);
-            if(ControlRepositoryDifferentialStudy.looksLikeRepositorySnapshot(source))report.put("reviewableOriginalRepositorySnapshot",true);
+            report.put("hostRequestedProject",project);
+            JSONObject matched=null;
+            // Keep the original write receipt even when the subsequent scope
+            // read is unavailable; a successful write must never be replayed automatically.
+            try{matched=confirmedRetainedImport(report,runtime.reviewedParallelDocumentChoices(project));}
+            catch(Exception unavailable){/* exact scope not observed */}
+            if(matched!=null){
+                report.put("project",project).put("hostVerifiedRetainedProject",project)
+                    .put("hostReviewedRetainedSource",matched);
+                if(ControlContractWork.looksLikeSource(source))report.put("reviewableOriginalOpenApi",true);
+                if(ControlRepositoryDifferentialStudy.looksLikeRepositorySnapshot(source))report.put("reviewableOriginalRepositorySnapshot",true);
+            }
             return new SourceImport(report,null);
         }catch(Exception unavailable){return new SourceImport(null,issue);}
     }
@@ -3051,9 +3298,10 @@ public final class ControlCognitionActivity extends Activity {
                 showNotice("This selection expired when the workspace reopened. Select the text document again.");
             return;
         }
-        pendingImportRequest=-1;
+        final String project=pendingImportProject;pendingImportProject="";pendingImportRequest=-1;
         if(!alive||!started)return;
         if(result!=RESULT_OK){showNotice("Selection canceled. No document was imported.");return;}
+        if(!exactWorkProject(project)){showNotice("This project's selection expired. Select its destination and document again.");return;}
         if(runtime==null){showNotice("The cognitive runtime is unavailable.");return;}
         final Uri uri;
         try{uri=data==null?null:data.getData();}
@@ -3061,7 +3309,7 @@ public final class ControlCognitionActivity extends Activity {
         if(uri==null){showNotice("No document was returned. Please select a text file.");return;}
         readingImport=true;
         try{reads.execute(()->{
-            SourceImport outcome=readSelectedSource(uri);
+            SourceImport outcome=readSelectedSource(uri,project);
             ui.post(()->{
                 readingImport=false;
                 if(!alive||!started)return;
@@ -3090,18 +3338,20 @@ public final class ControlCognitionActivity extends Activity {
             catch(Exception failure){String message=failure.getMessage();if(message==null||message.isBlank())message="The operation could not be completed.";final String issue=message;ui.post(()->{if(alive)showNotice(issue);});}
         });}catch(java.util.concurrent.RejectedExecutionException destroyed){}
     }
-    // This picker requests project retention without a project override (General).
-    // Keep its receipt ahead of potentially thousands of structure-analysis rows.
+    // Keep the verified write and exact project scope ahead of potentially
+    // thousands of analysis rows. Earlier General-only reports remain readable.
     static String importPreview(JSONObject report){
-        JSONObject receipt=report.optJSONObject("receipt");
-        JSONArray affected=receipt==null?null:receipt.optJSONArray("affected");
-        if(receipt==null||!Boolean.TRUE.equals(receipt.opt("ok"))||!Boolean.TRUE.equals(receipt.opt("committed"))
-            ||!"source.put".equals(receipt.opt("kind"))||!"project".equals(report.opt("retention"))
-            ||!(report.opt("source_id") instanceof String id)||id.isBlank()||id.length()>200
-            ||affected==null||affected.length()!=1||!id.equals(affected.opt(0))
-            ||!(report.opt("sha256") instanceof String digest)||!digest.matches("[0-9a-f]{64}"))
-            return "Text import not confirmed. Open Exact evidence to review the report.";
-        String lead="Text saved in the General project. Deleting a conversation won’t remove this copy.\n"
+        if(!confirmedImportReceipt(report))return "Text import not confirmed. Open Exact evidence to review the report.";
+        String id=report.optString("source_id"),digest=report.optString("sha256");
+        String project="General";
+        if(report.has("hostRequestedProject")){
+            String requested=report.optString("hostRequestedProject","");
+            if(!exactWorkProject(requested)||!requested.equals(report.opt("hostVerifiedRetainedProject"))
+                ||!requested.equals(report.opt("project"))||!sameImportedSource(report,report.optJSONObject("hostReviewedRetainedSource")))
+                return "A source write receipt was recorded, but the exact destination project could not be revalidated. Review the requested project and Exact evidence before trying again. Do not re-import automatically.\n\nSource ID: "+id+"\nSHA-256: "+digest;
+            project=requested;
+        }
+        String lead="Text saved in the "+project+" project. Deleting a conversation won’t remove this copy.\n"
             +"The JSON export saves the import report, not the original file.\n\nSource ID: "+id+"\nSHA-256: "+digest+"\n\n";
         JSONObject analysis=report.optJSONObject("analysis");
         if("native_document_acquisition".equals(report.opt("analysis_status"))&&report.opt("analysis_task_id") instanceof String work&&!work.isBlank())
@@ -3121,11 +3371,11 @@ public final class ControlCognitionActivity extends Activity {
     private void showResult(String title,Object value,WorkEvidence work,String preview){
         WorkEvidence sheet=work==null?null:work.resultPreview();
         LinearLayout content=form();
-        HorizontalScrollView actions=new HorizontalScrollView(this);LinearLayout row=DesignSystem.horizontal(this);
-        addAction(row,"Exact evidence",()->{
+        WorkActions row=new WorkActions(()->alive&&(sheet==null||evidenceDialogs.containsValue(sheet)));
+        row.primary("Exact evidence",()->{
             if(sheet==null||evidenceDialogs.containsValue(sheet))showEvidence(title,value,work);
         });
-        addAction(row,"Export result (JSON)",()->export(title,value,sheet));
+        row.primary("Export result (JSON)",()->export(title,value,sheet));
         if(sheet!=null&&value instanceof JSONObject localProject){
             boolean compare=ControlObservedProjectStudy.supported(localProject),active=ControlActiveProjectStudy.supported(localProject);
             if(compare&&active)addAction(row,"Study this project…",()->{if(!evidenceDialogs.containsValue(sheet))return;track(new AlertDialog.Builder(this).setTitle("Study the selected project").setItems(new String[]{"Compare with independent observations","Investigate how the project works"},(d,k)->{if(k==0)observedProjectSources(localProject,sheet);else activeProjectReview(localProject,sheet);}).setNegativeButton("Cancel",null).create(),sheet);});
@@ -3152,13 +3402,14 @@ public final class ControlCognitionActivity extends Activity {
         }
         if(sheet!=null&&value instanceof JSONObject follow&&"asterion.control.one-approved-contract-get-result/1".equals(follow.opt("schema"))&&"review-next-concrete-service-get".equals(follow.opt("state")))addAction(row,"Review next read…",()->continueOriginalContract(follow,sheet));
         if(sheet!=null&&value instanceof JSONObject acquired&&acquired.optJSONObject("sourceWorkSkill")!=null&&"asterion.control.source-evidence-document/1".equals(acquired.opt("schema")))addAction(row,"Reuse learned workflow…",()->reuseOriginalServiceSkill(acquired,sheet));
-        if(sheet!=null&&value instanceof JSONObject candidate&&candidate.optJSONObject("editableCandidateArtifact")!=null)addAction(row,"Export source candidate…",()->exportDocumentedCandidate(candidate,sheet));
+        if(sheet!=null&&value instanceof JSONObject candidate&&candidate.optJSONObject("editableCandidateArtifact")!=null)row.primary("Export source candidate…",()->exportDocumentedCandidate(candidate,sheet));
         if(sheet!=null&&value instanceof JSONObject repair&&NexusImprovementInvestigation.hasBinding(this,
             sheet.row(state)==null?"":sheet.row(state).optString("id"))&&(sourceDraftChanges(repair)!=null||repair.optJSONObject("editableCandidateArtifact")!=null))
-            addAction(row,"Export reviewed Nexus repair…",()->exportNexusRepairPackage(repair,sheet));
+            row.primary("Export reviewed Nexus repair…",()->exportNexusRepairPackage(repair,sheet));
         if(sheet!=null&&value instanceof JSONObject captured&&ControlArchivedResearchStudy.supported(captured))addAction(row,"Compare earlier capture…",()->earlierResearchSources(captured,sheet));
         if(sheet!=null&&value instanceof JSONObject built&&ControlObservedProjectBuild.supported(built))addAction(row,"Check prior builds…",()->previousBuildForDraft(built,sheet));
         if(sheet!=null&&value instanceof JSONObject local&&ControlPrivateEvidenceWorkbook.supported(local))addAction(row,"Create private workbook…",()->privateWorkbookChoices(local,sheet));
+        if(sheet!=null&&value instanceof JSONObject capsule&&ControlPrivateLabSkill.portableExportSupported(capsule))addAction(row,"Export exact portable skill…",()->privatePortableSkillExport(capsule,sheet));
         if(sheet!=null&&value instanceof JSONObject failed&&ControlCompetenceAcquisitionWork.supportsRevision(failed))
             addAction(row,"Revise failed competence with fresh evidence…",()->reviseFailedProjectCompetence(failed,sheet));
         if(sheet!=null&&value instanceof JSONObject learned&&ControlProjectCompetence.supportsRetention(learned))
@@ -3187,18 +3438,19 @@ public final class ControlCognitionActivity extends Activity {
         if(sheet!=null&&value instanceof JSONObject composite&&"asterion.control.invented-source-system/1".equals(composite.opt("schema"))&&"native-independent-source-system-package-proposed".equals(composite.opt("state"))&&composite.optJSONArray("derivedCompositeSourceAbstractions")!=null&&composite.optJSONArray("derivedCompositeSourceAbstractions").length()>0)
             addAction(row,"Retain reusable source system…",()->retainCompositeSourceSystem(composite,sheet));
         if(sheet!=null&&value instanceof JSONObject generated&&generatedSystemFiles(generated)!=null){
-            addAction(row,"asterion.control.mechanism-invention/1".equals(generated.opt("schema"))?"Export invented mechanism source ZIP":"asterion.control.interface-invention/1".equals(generated.opt("schema"))?"Export interactive application source ZIP":"Export generated project ZIP",()->exportGeneratedSystem(generated,sheet));
+            row.primary("Browse generated files",()->browseGeneratedSystem(generated,sheet));
+            row.primary("asterion.control.mechanism-invention/1".equals(generated.opt("schema"))?"Export invented mechanism source ZIP":"asterion.control.interface-invention/1".equals(generated.opt("schema"))?"Export interactive application source ZIP":"Export generated project ZIP",()->exportGeneratedSystem(generated,sheet));
         }
         if(sheet!=null&&value instanceof JSONObject result&&sourceDraftChanges(result)!=null){
             if("asterion.control.repository-assembly/1".equals(result.opt("schema")))addAction(row,"Index isolated draft",()->indexAssessedDraft(result,sheet));
-            addAction(row,"Export source file",()->chooseDraftSource(result,sheet));
+            row.primary("Export source file",()->chooseDraftSource(result,sheet));
             if("asterion.control.objective-source-repair/1".equals(result.opt("schema"))&&("objective-derived-isolated-repair-proposed".equals(result.opt("state"))||ControlRepositoryAcquisition.authoredNeedsEvidenceQualification(result))&&
                 Boolean.FALSE.equals(result.opt("ownerSuppliedEntryPoints")))addAction(row,"Export qualification bundle",()->exportNativeQualification(result,sheet));
         }
         if(sheet!=null&&value instanceof JSONObject authored&&"asterion.control.original-source-behavior-probes/1".equals(authored.opt("schema"))&&
             "source-probes-observed".equals(authored.opt("state"))&&Boolean.FALSE.equals(authored.opt("ownerSuppliedEntryPoints"))&&authored.optInt("repositoryAuthoredEvidenceContradictions",0)>0)
             addAction(row,"Prepare correction from original tests",()->prepareAuthoredSourceRepair(authored,sheet));
-        actions.addView(row);content.addView(actions);
+        content.addView(row.view());
         gap(content,12);TextView result=text(preview,15,DesignSystem.TEXT,false);
         result.setTextIsSelectable(true);content.addView(result);
         ScrollView scroll=new ScrollView(this);scroll.addView(content);track(new AlertDialog.Builder(this).setTitle(title).setView(scroll).setPositiveButton("Close",null).create(),sheet);
@@ -3405,26 +3657,124 @@ public final class ControlCognitionActivity extends Activity {
             !Boolean.FALSE.equals(result.opt("publicationAuthorized"))||!Boolean.FALSE.equals(result.opt("originalSnapshotModified")))return null;
         JSONArray files=result.optJSONArray("files");return files==null||files.length()==0?null:files;
     }
+    private void browseGeneratedSystem(JSONObject result,WorkEvidence sheet){
+        if(!alive||!started||!evidenceDialogs.containsValue(sheet))return;
+        try{
+            WorkOwner selected=sheet.exportOwner(state);
+            if(selected==null)throw new SecurityException("Generated source withdrawn");
+            WorkOwner owner=selected.exactResult(ControlCognitiveTasks.requestSha256(result));
+            if(!owner.current(state))throw new SecurityException("Generated source changed");
+            java.util.List<GeneratedWorkFiles.Entry> files=GeneratedWorkFiles.manifest(generatedSystemFiles(result));
+            String[] labels=files.stream().map(GeneratedWorkFiles.Entry::label).toArray(String[]::new);
+            track(new AlertDialog.Builder(this).setTitle("Generated files · "+files.size())
+                .setItems(labels,(d,i)->{
+                    if(i>=0&&i<files.size()&&alive&&started&&evidenceDialogs.containsValue(sheet)&&owner.current(state))
+                        openGeneratedFile(files.get(i),owner,sheet);
+                }).setNegativeButton("Close",null).create(),sheet);
+        }catch(Exception invalid){showNotice("The retained generated file manifest changed or is unavailable.");}
+    }
+    private void openGeneratedFile(GeneratedWorkFiles.Entry file,WorkOwner owner,WorkEvidence sheet){
+        if(!alive||!started||!evidenceDialogs.containsValue(sheet)||!owner.current(state))return;
+        try{reads.execute(()->{
+            try{
+                byte[] original=GeneratedWorkFiles.checkedBytes(file);
+                String source=GeneratedWorkFiles.previewText(file,original);
+                android.graphics.Bitmap image=null;
+                if(source==null&&java.util.Set.of("image/png","image/jpeg","image/webp").contains(file.mime())){
+                    try{
+                        android.graphics.BitmapFactory.Options info=new android.graphics.BitmapFactory.Options();
+                        info.inJustDecodeBounds=true;android.graphics.BitmapFactory.decodeByteArray(original,0,original.length,info);
+                        if(info.outWidth>0&&info.outHeight>0){
+                            int sample=1;while(Math.max(info.outWidth,info.outHeight)/(long)sample>1600)sample*=2;
+                            android.graphics.BitmapFactory.Options display=new android.graphics.BitmapFactory.Options();display.inSampleSize=sample;
+                            image=android.graphics.BitmapFactory.decodeByteArray(original,0,original.length,display);
+                        }
+                    }catch(RuntimeException|OutOfMemoryError unavailable){/* exact original remains exportable */}
+                }
+                android.graphics.Bitmap previewImage=image;
+                ui.post(()->{
+                    if(!alive||!started||!evidenceDialogs.containsValue(sheet)||!owner.current(state))return;
+                    showGeneratedFile(file,original,source,previewImage,owner,sheet);
+                });
+            }catch(Exception invalid){ui.post(()->{if(alive&&started)showNotice("Generated file bytes do not match the retained result.");});}
+        });}catch(java.util.concurrent.RejectedExecutionException destroyed){showNotice("Generated file review unavailable.");}
+    }
+    private void showGeneratedFile(GeneratedWorkFiles.Entry file,byte[] original,String source,android.graphics.Bitmap image,WorkOwner owner,WorkEvidence sheet){
+        if(!alive||!started||!owner.current(state)||!evidenceDialogs.containsValue(sheet))return;
+        LinearLayout content=form();
+        content.addView(text(file.path(),16,DesignSystem.TEXT,true));gap(content,8);
+        TextView metadata=text(file.mime()+" · "+original.length+" bytes\nSHA-256: "+file.sha256(),12,DesignSystem.MUTED,false);
+        metadata.setTextIsSelectable(true);content.addView(metadata);
+        gap(content,10);content.addView(button("Export exact file",()->exportGeneratedFile(file,original,owner,sheet)));
+        if(source!=null){
+            if("text/html".equals(file.mime())){gap(content,8);content.addView(button("Static HTML preview",()->showGeneratedHtml(file,source,owner,sheet)));}
+            gap(content,12);
+            TextView position=text("",12,DesignSystem.MUTED,false);content.addView(position);
+            TextView page=text("",14,DesignSystem.TEXT,false);page.setTypeface(android.graphics.Typeface.MONOSPACE);page.setTextIsSelectable(true);content.addView(page);
+            java.util.ArrayList<Integer> offsets=new java.util.ArrayList<>();int[] start={0},end={0};
+            LinearLayout paging=DesignSystem.horizontal(this);
+            TextView previous=button("Previous",()->{}),next=button("Next",()->{});
+            paging.addView(previous,new LinearLayout.LayoutParams(0,-2,1));paging.addView(next,new LinearLayout.LayoutParams(0,-2,1));
+            content.addView(paging);
+            Runnable refresh=()->{
+                end[0]=GeneratedWorkFiles.pageEnd(source,start[0],32000);
+                page.setText(source.substring(start[0],end[0]));
+                position.setText(source.isEmpty()?"Empty text file":"Source characters "+(start[0]+1)+"–"+end[0]+" of "+source.length());
+                previous.setEnabled(!offsets.isEmpty());next.setEnabled(end[0]<source.length());
+            };
+            previous.setOnClickListener(v->{if(!offsets.isEmpty()&&owner.current(state)){start[0]=offsets.remove(offsets.size()-1);refresh.run();}});
+            next.setOnClickListener(v->{if(end[0]<source.length()&&owner.current(state)){offsets.add(start[0]);start[0]=end[0];refresh.run();}});
+            refresh.run();
+        }else if(image!=null){
+            gap(content,12);ImageView view=new ImageView(this);view.setAdjustViewBounds(true);view.setScaleType(ImageView.ScaleType.FIT_CENTER);
+            view.setImageBitmap(image);view.setContentDescription("Verified local generated image preview");content.addView(view,new LinearLayout.LayoutParams(-1,-2));
+            content.addView(text("Scaled preview. Export the exact original bytes.",12,DesignSystem.MUTED,false));
+        }else{
+            gap(content,12);content.addView(text("The exact original is available for export; this binary format has no local preview here.",13,DesignSystem.MUTED,false));
+        }
+        ScrollView scroll=new ScrollView(this);scroll.addView(content);
+        track(new AlertDialog.Builder(this).setTitle("Generated file").setView(scroll).setPositiveButton("Close",null).create(),sheet);
+    }
+    private void showGeneratedHtml(GeneratedWorkFiles.Entry file,String source,WorkOwner owner,WorkEvidence sheet){
+        if(!alive||!started||!owner.current(state)||!evidenceDialogs.containsValue(sheet))return;
+        android.webkit.WebView preview=new android.webkit.WebView(this);
+        android.webkit.WebSettings settings=preview.getSettings();
+        settings.setJavaScriptEnabled(false);settings.setJavaScriptCanOpenWindowsAutomatically(false);settings.setSupportMultipleWindows(false);
+        settings.setAllowFileAccess(false);settings.setAllowContentAccess(false);settings.setDomStorageEnabled(false);settings.setBlockNetworkLoads(true);
+        settings.setMixedContentMode(android.webkit.WebSettings.MIXED_CONTENT_NEVER_ALLOW);
+        preview.setWebViewClient(new android.webkit.WebViewClient(){
+            @Override public boolean shouldOverrideUrlLoading(android.webkit.WebView view,android.webkit.WebResourceRequest request){return true;}
+            @Override public boolean shouldOverrideUrlLoading(android.webkit.WebView view,String url){return true;}
+        });
+        LinearLayout content=form();content.addView(text("Static local rendering · scripts, interaction, links and network disabled.",13,DesignSystem.MUTED,false));
+        content.addView(preview,new LinearLayout.LayoutParams(-1,dp(360)));
+        AlertDialog dialog=new AlertDialog.Builder(this).setTitle(file.filename()).setView(content).setPositiveButton("Close",null).create();
+        evidenceDialogs.put(dialog,sheet);dialog.setOnDismissListener(d->{evidenceDialogs.remove(dialog);preview.stopLoading();preview.destroy();});
+        dialog.show();preview.loadDataWithBaseURL(null,source,"text/html","UTF-8",null);
+    }
+    private void exportGeneratedFile(GeneratedWorkFiles.Entry file,byte[] original,WorkOwner owner,WorkEvidence sheet){
+        if(pendingExport!=null){toast("Finish the current export first.");return;}
+        if(!alive||!started||!evidenceDialogs.containsValue(sheet)||!owner.current(state))return;
+        try{
+            // Exact bytes already verified on the worker; pending export rechecks
+            // the retained Work identity before opening the Android destination.
+            pendingExport=new PendingExport(original,owner);
+            startActivityForResult(new Intent(Intent.ACTION_CREATE_DOCUMENT).setType(file.mime()).addCategory(Intent.CATEGORY_OPENABLE)
+                .putExtra(Intent.EXTRA_TITLE,file.filename()),EXPORT_RESULT);
+        }catch(Exception unavailable){pendingExport=null;showNotice("The generated file export destination is no longer available.");}
+    }
     private void exportGeneratedSystem(JSONObject result,WorkEvidence sheet){
         if(pendingExport!=null){toast("Finish the current export first.");return;}
         if(!alive||!started||!evidenceDialogs.containsValue(sheet))return;
         try{
-            JSONArray files=generatedSystemFiles(result);if(files==null)throw new SecurityException("Generated source unavailable");
+            java.util.List<GeneratedWorkFiles.Entry> files=GeneratedWorkFiles.manifest(generatedSystemFiles(result));
             WorkOwner selected=sheet.exportOwner(state);if(selected==null)throw new SecurityException("Generated source withdrawn");
             WorkOwner owner=selected.exactResult(ControlCognitiveTasks.requestSha256(result));if(!owner.current(state))throw new SecurityException("Generated source changed");
-            java.io.ByteArrayOutputStream buffer=new java.io.ByteArrayOutputStream();java.util.HashSet<String> seen=new java.util.HashSet<>();
+            java.io.ByteArrayOutputStream buffer=new java.io.ByteArrayOutputStream();
             try(java.util.zip.ZipOutputStream zip=new java.util.zip.ZipOutputStream(buffer)){
-                for(int i=0;i<files.length();i++){
-                    JSONObject file=files.getJSONObject(i);String path=file.getString("path");
-                    if(path.startsWith("/")||path.contains("\\")||!seen.add(path))throw new SecurityException("Noncanonical generated source path");
-                    for(String part:path.split("/",-1))if(part.isEmpty()||part.equals(".")||part.equals("..")||!part.matches("[A-Za-z0-9_.-]+"))throw new SecurityException("Noncanonical generated source path");
-                    byte[] bytes;if(file.opt("source") instanceof String source)bytes=source.getBytes(StandardCharsets.UTF_8);else{
-                        JSONArray binary=file.getJSONArray("bytes");if(binary.length()>4*1024*1024)throw new SecurityException("Generated artifact too large");
-                        bytes=new byte[binary.length()];for(int b=0;b<binary.length();b++){int value=binary.getInt(b);if(value<0||value>255)throw new SecurityException("Invalid generated document byte");bytes[b]=(byte)value;}}
-StringBuilder digest=new StringBuilder(64);
-                    for(byte b:java.security.MessageDigest.getInstance("SHA-256").digest(bytes))digest.append(String.format(Locale.ROOT,"%02x",b&255));
-                    if(!digest.toString().equals(file.getString("sha256")))throw new SecurityException("Generated source bytes changed");
-                    java.util.zip.ZipEntry entry=new java.util.zip.ZipEntry(path);entry.setTime(0L);zip.putNextEntry(entry);zip.write(bytes);zip.closeEntry();
+                for(GeneratedWorkFiles.Entry file:files){
+                    byte[] bytes=GeneratedWorkFiles.checkedBytes(file);
+                    java.util.zip.ZipEntry entry=new java.util.zip.ZipEntry(file.path());entry.setTime(0L);zip.putNextEntry(entry);zip.write(bytes);zip.closeEntry();
                 }
             }
             if(!owner.current(state))throw new SecurityException("Generated source changed before export");
@@ -4175,20 +4525,38 @@ StringBuilder digest=new StringBuilder(64);
         try{WorkOwner s=sheet.exportOwner(state);if(s==null)return;String pin=ControlCognitiveTasks.requestSha256(result);WorkOwner owner=s.exactResult(pin);if(!owner.current(state))return;perform(()->runtime.privateEvidenceWorkbook(owner.id(),pin,null,null),p->{try{JSONArray a=p.getJSONObject("scope").getJSONArray("sheets");String[] names=new String[a.length()];boolean[] checked=new boolean[a.length()];for(int i=0;i<names.length;i++){JSONObject z=a.getJSONObject(i);names[i]=z.getString("title")+" · "+z.getInt("rowCount")+" rows · "+z.getJSONArray("columns");}
           if(!owner.current(state)||!evidenceDialogs.containsValue(sheet))return;track(new AlertDialog.Builder(this).setTitle("Choose the exact sheets and fields").setMultiChoiceItems(names,checked,(d,j,on)->checked[j]=on).setNegativeButton("Cancel",null).setPositiveButton("Prepare selected sheets",(d,w)->{try{JSONArray ids=new JSONArray();for(int j=0;j<a.length();j++)if(checked[j])ids.put(a.getJSONObject(j).getString("viewDigest"));if(ids.length()==0||!owner.current(state))return;perform(()->runtime.privateEvidenceWorkbook(owner.id(),pin,p.getString("scopeDigest"),ids),v->{try{if(pendingExport!=null||!owner.current(state))return;JSONArray numbers=v.getJSONArray("bytes");byte[] bytes=new byte[numbers.length()];for(int j=0;j<bytes.length;j++){int n=numbers.getInt(j);if(n<0||n>255)throw new SecurityException();bytes[j]=(byte)n;}if(!NexusLibraryProtocol.hash(bytes).equals(v.opt("bytesSha256")))throw new SecurityException();runtime.verifyPrivateWorkbookOrigin(owner.id(),pin);pendingExport=new PendingExport(bytes,owner,true);startActivityForResult(new Intent(Intent.ACTION_CREATE_DOCUMENT).setType("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet").addCategory(Intent.CATEGORY_OPENABLE).putExtra(Intent.EXTRA_TITLE,"selected-evidence.xlsx"),EXPORT_RESULT);}catch(Exception stale){pendingExport=null;showNotice("The selected source or destination changed.");}});}catch(Exception stale){showNotice("The selected sheet review changed.");}}).create(),sheet);
         }catch(Exception changed){showNotice("The selected private result is unavailable.");}});}catch(Exception changed){showNotice("Reopen the private result.");}}
+    private void privatePortableSkillExport(JSONObject result,WorkEvidence sheet){if(pendingExport!=null||!alive||!started||!evidenceDialogs.containsValue(sheet))return;
+        try{WorkOwner s=sheet.exportOwner(state);if(s==null)return;String pin=ControlCognitiveTasks.requestSha256(result);WorkOwner owner=s.exactResult(pin);if(!owner.current(state))return;
+            perform(()->runtime.privatePortableSkillExport(owner.id(),pin),prepared->{try{
+                if(!owner.current(state)||!evidenceDialogs.containsValue(sheet)||!"asterion.control.private-portable-skill-export/1".equals(prepared.opt("schema"))||!Boolean.TRUE.equals(prepared.opt("nativeCapsuleInspectionEstablished"))||!Boolean.FALSE.equals(prepared.opt("publicationAuthorized"))||!Boolean.FALSE.equals(prepared.opt("externalEffectsAuthorized")))return;
+                String artifact=prepared.getString("artifactSha256"),filename=prepared.getString("filename");if(!NexusLibraryProtocol.sha(artifact)||!filename.matches("Control-skill-[0-9a-f]{12}\\.json"))throw new SecurityException("Portable skill export identity changed");
+                track(new AlertDialog.Builder(this).setTitle("Save the exact portable skill locally?").setMessage(prepared.optString("title")+"\n\nSHA-256: "+artifact+"\n\nThis JSON contains the learned executable and its embedded construction examples, source identities and typed contract. It is not a full Work report, and is not an approval, installation or activation. Select Internal storage or Downloads; this export does not transfer it to a registry, worker or cloud provider.").setNegativeButton("Cancel",null).setPositiveButton("Choose device storage",(dialog,which)->{
+                    if(pendingExport!=null||!owner.current(state)||!evidenceDialogs.containsValue(sheet))return;
+                    try{byte[] bytes=ControlPrivateLabSkill.portableBytes(prepared.getString("rawCapsuleJson"),artifact);pendingExport=new PendingExport(bytes,owner,false,artifact);Intent create=new Intent(Intent.ACTION_CREATE_DOCUMENT).setType("application/json").addCategory(Intent.CATEGORY_OPENABLE).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION|Intent.FLAG_GRANT_WRITE_URI_PERMISSION).putExtra(Intent.EXTRA_LOCAL_ONLY,true).putExtra(Intent.EXTRA_TITLE,filename);startActivityForResult(create,EXPORT_RESULT);}
+                    catch(Exception changed){if(pendingExport!=null)pendingExport.wipePrivateCapsule();pendingExport=null;showNotice("The exact portable capsule or device-local destination changed.");}
+                }).create(),sheet);
+            }catch(Exception invalid){showNotice("The exact portable capsule could not be prepared for export.");}});
+        }catch(Exception stale){showNotice("The original Lab result changed. Reopen Work before exporting.");}
+    }
     private void receiveExport(int resultCode,Intent data){
         final PendingExport staged=pendingExport;pendingExport=null;
-        if(resultCode!=RESULT_OK||!alive)return;
+        if(resultCode!=RESULT_OK||!alive){if(staged!=null)staged.wipePrivateCapsule();return;}
         if(staged==null||staged==PendingExport.WITHDRAWN){showNotice("The export was interrupted. Open the result and choose Export again.");return;}
         final Uri uri;
         try{uri=data==null?null:data.getData();}
-        catch(RuntimeException malformed){showNotice("The selected destination is unavailable.");return;}
-        if(uri==null){showNotice("No export destination was selected.");return;}
-        perform(()->{
+        catch(RuntimeException malformed){staged.wipePrivateCapsule();showNotice("The selected destination is unavailable.");return;}
+        if(uri==null){staged.wipePrivateCapsule();showNotice("No export destination was selected.");return;}
+        final boolean capsule=staged.privateCapsuleSha256()!=null;
+        if(capsule&&(!ControlPrivateLabSkill.portableLocalDestination(uri.getScheme(),uri.getAuthority())||!android.provider.DocumentsContract.isDocumentUri(this,uri)||(data.getFlags()&(Intent.FLAG_GRANT_READ_URI_PERMISSION|Intent.FLAG_GRANT_WRITE_URI_PERMISSION))!=(Intent.FLAG_GRANT_READ_URI_PERMISSION|Intent.FLAG_GRANT_WRITE_URI_PERMISSION))){staged.wipePrivateCapsule();showNotice("Choose a device-local Internal storage or Downloads document with read and write access. Nothing was written.");return;}
+        perform(()->{try{
             if(!staged.write(runtime::snapshot,()->alive&&runtime==ControlCognitionRuntime.existing()&&!Thread.currentThread().isInterrupted(),
-                ()->{if(staged.privateWorkbook())runtime.verifyPrivateWorkbookOrigin(staged.owner().id(),staged.owner().exactResultDigest());return getContentResolver().openOutputStream(uri,"wt");}))
+                ()->{if(staged.privateWorkbook())runtime.verifyPrivateWorkbookOrigin(staged.owner().id(),staged.owner().exactResultDigest());if(capsule){runtime.verifyPrivatePortableSkillOrigin(staged.owner().id(),staged.owner().exactResultDigest(),staged.privateCapsuleSha256());if(!staged.privateCapsuleSha256().equals(NexusLibraryProtocol.hash(staged.bytes())))throw new SecurityException("The exact portable capsule bytes changed before saving");}return getContentResolver().openOutputStream(uri,"wt");}))
                 throw new IllegalStateException("The task could not be confirmed. Reopen Work before exporting.");
+            if(capsule){try(InputStream reopened=getContentResolver().openInputStream(uri)){if(reopened==null)throw new java.io.IOException("Destination could not be reopened");NexusVerifiedStream.verify(reopened,staged.bytes().length,staged.privateCapsuleSha256(),()->{if(!alive||runtime!=ControlCognitionRuntime.existing()||Thread.currentThread().isInterrupted())throw new InterruptedException("Portable export interrupted");});}
+                catch(Exception unavailable){throw new java.io.IOException("The new local file was written but its exact bytes could not be verified; inspect the destination before retrying.",unavailable);}
+                runtime.verifyPrivatePortableSkillOrigin(staged.owner().id(),staged.owner().exactResultDigest(),staged.privateCapsuleSha256());}
             return new JSONObject().put("written",true);
-        },result->toast("Exported "+staged.bytes().length+" bytes."));
+        }finally{staged.wipePrivateCapsule();}},result->toast(capsule?"Saved and reopened exact portable skill ("+staged.bytes().length+" bytes).":"Exported "+staged.bytes().length+" bytes."));
     }
     // Picker suggestion only. Distinguish same-title reports without looking up source names or IDs.
     static String suggestedJsonName(String title,byte[] staged){

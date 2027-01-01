@@ -25,6 +25,7 @@ def test_overlay_never_starts_visible_over_a_locked_display(tmp_path):
         String getAction(){return action;}
     }
     abstract static class BroadcastReceiver{public abstract void onReceive(Context context,Intent intent);}
+    static final class NotificationManager{static final String ACTION_INTERRUPTION_FILTER_CHANGED="dnd";}
     static final class PowerManager{
         boolean interactive; boolean isInteractive(){return interactive;}
     }
@@ -51,7 +52,10 @@ def test_overlay_never_starts_visible_over_a_locked_display(tmp_path):
     final FrameGate frames=new FrameGate();
     static final class Settings{boolean getBoolean(String name,boolean otherwise){return otherwise;}}
     final Settings settings=new Settings();
-    int reads,layouts,cancels,translationRetirements;
+    int reads,layouts,cancels,translationRetirements,initiativeRetirements;
+    boolean initiativeAllowed;
+    boolean initiativeEligible(){return initiativeAllowed;}
+    void clearInitiative(){initiativeRetirements++;}
     void retireScreenTranslation(){translationRetirements++;}
     void refresh(){if(screenOn)reads++;}
     void reposition(){layouts++;}
@@ -78,6 +82,9 @@ def test_overlay_never_starts_visible_over_a_locked_display(tmp_path):
         host.event(Intent.ACTION_USER_PRESENT);
         check(host.reads==1,"duplicate unlock must not restart manifestation");
 
+        int cues=host.initiativeRetirements;
+        host.event(NotificationManager.ACTION_INTERRUPTION_FILTER_CHANGED);
+        check(host.initiativeRetirements==cues+1,"DND revokes private initiative cue");
         host.event(Intent.ACTION_SCREEN_OFF);
         check(!host.screenOn&&!host.observation.active&&host.presence.visibility==View.GONE&&
             host.cancels>=1&&host.frames.invalidations>=1&&host.presence.clears>=1&&host.translationRetirements>=1,"screen off discards the frame and translation");

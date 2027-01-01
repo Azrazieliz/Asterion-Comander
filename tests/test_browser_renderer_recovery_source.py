@@ -271,7 +271,7 @@ class RecoveryCheckpoint {
     }
 """ + method("private static final class BrowserTab {", "\n}") + """
     List<BrowserTab> tabs=new ArrayList<>();
-    boolean interruptedRestore;
+    boolean interruptedRestore,normalWebsiteDataClearing;
     android.view.ViewGroup viewport=new android.view.ViewGroup();
     int active;
     static class SiteRequest {BrowserTab tab;}

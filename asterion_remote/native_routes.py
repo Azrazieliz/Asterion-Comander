@@ -14,6 +14,7 @@ from .phone_bridge import PairPhone, PhoneInput, register, request, load, probe_
 from .native_transfer import (TransferRequest, ResumeTransferRequest, ExportReceiveRequest,
     start_transfer, resume_transfer, transfer_status, cancel_transfer, list_phone_exports, start_export_receive, ExportReceiptRequest, lookup_export_receive)
 from . import native_transfer_batch as batches
+from .windows_file_picker import PickerRequest, browse as browse_windows_picker
 from . import folder_operations as folders
 from . import vpn_regional_broker as regional_vpn
 from .pairing import is_authorized as windows_pairing_authorized
@@ -330,6 +331,11 @@ def cancel_folder_operation(key: str):
 def submit_phone_transfer(data: TransferRequest):
     from .app import safe_path
     return start_transfer(data,safe_path)
+
+@router.post('/phone/file-picker')
+def windows_file_picker(data: PickerRequest):
+    from .app import safe_path, relative, ROOT, EXTRA_ROOTS
+    return browse_windows_picker(data,safe_path,relative,[ROOT,*EXTRA_ROOTS])
 
 @router.post('/phone/transfer-batches')
 def submit_transfer_batch(data: batches.BatchRequest):

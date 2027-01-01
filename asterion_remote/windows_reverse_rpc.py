@@ -38,6 +38,7 @@ _EXACT = {
     ("POST", "/api/v1/v2/laboratory/artifacts/inspect"),
     ("POST", "/api/v1/v2/laboratory/artifacts/control-flow"),
     ("POST", "/api/v1/v2/laboratory/artifacts/compatibility"),
+    ("POST", "/api/v1/phone/file-picker"),
     ("POST", "/api/v1/phone/transfers"),
     ("POST", "/api/v1/phone/transfer-batches"),
     ("POST", "/api/v1/phone/exports/receive"),

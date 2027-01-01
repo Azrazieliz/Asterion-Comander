@@ -13,7 +13,7 @@ function fixture(send,page='desktop'){
    request:async(...args)=>{calls.push(args);return send(...args);}});
  const draftDecl=app.slice(app.indexOf('const DESKTOP_TEXT_LIMIT='),app.indexOf('let desktopZoom='));
  const draftFunctions=app.slice(app.indexOf('function updateDesktopDraft('),app.indexOf('function clearPendingInputs('));
- vm.runInContext(draftDecl+draftFunctions+region+'\nglobalThis.submit=submitRemoteText;',ctx);
+ vm.runInContext(draftDecl+draftFunctions+region+'\nsubmitDesktopBoundText=async draft=>controlInput("desktop",{action:"verified_text",text:draft});globalThis.submit=submitRemoteText;',ctx);
  return {field,button,calls,state,status,submit:ctx.submit,editDesktop:text=>{
    field.value=text;vm.runInContext('desktopDraftRevision++;updateDesktopDraft()',ctx);
  }};
@@ -70,4 +70,37 @@ test('a same-text edit is a new draft and is not reported as sent',async()=>{
  const first=f.submit('desktop');f.editDesktop('entered text');finish({ok:true});
  await first;assert.equal(f.field.value,'entered text');
  assert.match(f.status.textContent,/new draft retained/i);
+});
+
+test('actual bound desktop text stages >128K exact Unicode bytes and checks the independent receipt',async()=>{
+ const crypto=require('node:crypto'),field={dataset:{frameId:'12'}},messages=[],pending=new Map();
+ const text='! § café\n😀'.repeat(14000),expected=Buffer.from(text,'utf8'),digest=crypto.createHash('sha256').update(expected).digest('hex');
+ const binding={index:1,left:0,top:0,width:3840,height:2160};
+ let badDigest=false;
+ const socket={readyState:1,bufferedAmount:0,closed:false,close(){this.closed=true;this.readyState=3;},send(raw){
+  const msg=JSON.parse(raw);messages.push(msg);
+  if(msg.payload.action==='text_apply'){
+   const parts=messages.filter(m=>m.payload.action==='text_part').map(m=>Buffer.from(m.payload.data,'base64'));
+   assert.deepEqual(Buffer.concat(parts),expected);
+   pending.get(msg.id).resolve({ok:true,text_bytes:expected.length,requested_characters:Array.from(text).length,
+     text_sha256:badDigest?'0'.repeat(64):digest});
+  }
+ }};
+ const context=vm.createContext({TextEncoder,TextDecoder,Uint8Array,crypto:crypto.webcrypto,btoa,Array,
+  livePending:pending,live:socket,liveDesktopText:true,liveDesktopBinding:binding,liveRequestId:0,
+  state:{page:'desktop',token:'original'},screenVisible:()=>true,WebSocket:{OPEN:1},
+  desktopInputBinding:(sock,id)=>{assert.equal(sock,socket);assert.equal(id,12);return binding;},
+  sameDesktopBinding:(x,y)=>x===y,$:()=>field,setTimeout,clearTimeout,performance});
+ vm.runInContext(region+'\nglobalThis.send=submitDesktopBoundText;',context);
+ const result=await context.send(text);
+ assert.equal(result.ok,true);
+ assert.equal(messages[0].payload.action,'text_stage');
+ assert.equal(messages[0].payload.sha256,digest);
+ assert.equal(messages[0].payload.bytes,expected.length);
+ assert.equal(messages.at(-1).payload.action,'text_apply');
+ assert.equal(messages.at(-1).frame_id,12);
+ assert.equal(pending.size,0);
+ messages.length=0;badDigest=true;
+ await assert.rejects(context.send(text),/checksum or extent/);
+ assert.equal(socket.closed,true);
 });

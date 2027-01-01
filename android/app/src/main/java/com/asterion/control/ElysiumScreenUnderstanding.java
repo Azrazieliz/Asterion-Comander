@@ -329,7 +329,38 @@ final class ElysiumScreenUnderstanding {
             if(!current()){clearSuspendedVoicePresentation();return null;}
             revalidateSuspendedVoicePresentation();VoicePresentation result=suspendedVoicePresentation;suspendedVoicePresentation=null;return result;
         }
+        /** Owner-selected voice sources live only inside this one dialogue,
+         * independently of transient artwork. A new exact display authority
+         * must be current before any source can be rebound for synthesis. */
+        private record CharacterVoiceKey(String namespace,String identity,String revision,String representation,String form){
+            static CharacterVoiceKey of(ElysiumFloatingCharacter.ReviewedPresentation value){return value==null?null:new CharacterVoiceKey(value.namespace(),value.identity(),value.revision(),value.representation(),value.form());}
+        }
+        private final LinkedHashMap<CharacterVoiceKey,ElysiumVoiceCandidate> characterVoices=new LinkedHashMap<>(16,.75f,true);
+        synchronized void rememberCharacterVoice(ElysiumVoiceCandidate selected){
+            if(!current()||selected==null||selected.characterScope()==null||!selected.current())return;
+            CharacterVoiceKey key=CharacterVoiceKey.of(selected.characterScope());ElysiumVoiceCandidate remembered=null;
+            try{remembered=selected.copyForCharacterRecovery();
+                ElysiumVoiceCandidate replaced=characterVoices.remove(key);if(replaced!=null)replaced.close();
+                long budget=Math.max(0,ProjectSourceText.availableHeap()/16),used=remembered.retainedBytes();
+                for(ElysiumVoiceCandidate value:characterVoices.values())used+=value.retainedBytes();
+                for(var it=characterVoices.entrySet().iterator();used>budget&&it.hasNext();){ElysiumVoiceCandidate old=it.next().getValue();it.remove();used-=old.retainedBytes();old.close();}
+                if(used<=budget){characterVoices.put(key,remembered);remembered=null;}
+            }catch(Exception|OutOfMemoryError unavailable){/* keep only admitted sources */}
+            finally{if(remembered!=null)remembered.close();}
+        }
+        synchronized ElysiumVoiceCandidate recoverCharacterVoice(ElysiumFloatingCharacter.ReviewedPresentation displayed){
+            if(!current()||displayed==null||!displayed.current().getAsBoolean())return null;
+            ElysiumVoiceCandidate selected=characterVoices.get(CharacterVoiceKey.of(displayed));
+            if(selected==null)return null;try{return selected.forCharacter(displayed);}catch(Exception|OutOfMemoryError unavailable){return null;}
+        }
+        synchronized void forgetCharacterVoice(ElysiumFloatingCharacter.ReviewedPresentation displayed){
+            if(displayed==null||!displayed.current().getAsBoolean())return;ElysiumVoiceCandidate old=characterVoices.remove(CharacterVoiceKey.of(displayed));if(old!=null)old.close();
+        }
+        private void clearCharacterVoices(){for(ElysiumVoiceCandidate source:characterVoices.values())source.close();characterVoices.clear();}
         private JSONObject characterKnowledge,characterRepresentation;
+        private long characterSelectionGeneration;
+        synchronized long characterSelectionGeneration(){return characterSelectionGeneration;}
+        synchronized boolean hasIndependentCharacterKnowledge(){return characterKnowledge!=null&&characterPresentation==null;}
         private final LinkedHashMap<String,JSONObject> presenceReceipts=new LinkedHashMap<>();
         private JSONObject initiativePreference;
         synchronized boolean initiativeSpeechEnabled(){return initiativePreference!=null&&current();}
@@ -371,7 +402,7 @@ final class ElysiumScreenUnderstanding {
                 selectedRepresentation=new JSONObject().put("sourceRoot",representationRoot).put("sourceRevision",pin).put("sourceSha256",pin).put("kind","typed-observation").put("text",raw).put("facts",new JSONArray().put(fact)).put("rules",new JSONArray());
             }
             if(!current()||displayed!=null&&!displayed.current().getAsBoolean())throw new InterruptedException("elysium_character_source_revoked_before_admission");
-            cancelActiveTurn();pendingDialogue=null;
+            characterSelectionGeneration++;cancelActiveTurn();pendingDialogue=null;
             if(characterKnowledge!=null&&!root.equals(characterKnowledge.getString("sourceRoot")))retireSource(characterKnowledge.getString("sourceRoot"));
             String selectedRoot=selectedRepresentation==null?null:selectedRepresentation.getString("sourceRoot");
             if(characterRepresentation!=null&&!characterRepresentation.optString("sourceRoot").equals(selectedRoot))retireSource(characterRepresentation.optString("sourceRoot"));
@@ -385,7 +416,7 @@ final class ElysiumScreenUnderstanding {
         }
         synchronized void revalidateCharacterKnowledge(){revalidateSuspendedVoicePresentation();if(characterPresentation!=null&&!characterPresentation.current().getAsBoolean()||characterReference!=null&&!characterReference.current())retireCharacterKnowledge();}
         synchronized void retireCharacterKnowledge(){
-            cancelActiveTurn();if(characterKnowledge!=null)retireSource(characterKnowledge.optString("sourceRoot"));if(characterRepresentation!=null)retireSource(characterRepresentation.optString("sourceRoot"));
+            characterSelectionGeneration++;cancelActiveTurn();if(characterKnowledge!=null)retireSource(characterKnowledge.optString("sourceRoot"));if(characterRepresentation!=null)retireSource(characterRepresentation.optString("sourceRoot"));
             if(characterReference!=null){characterReference.close();characterReference=null;}characterKnowledge=null;characterRepresentation=null;characterPresentation=null;CURRENT_CHARACTER_KNOWLEDGE.remove(conversation());CURRENT_CHARACTER_REPRESENTATION.remove(conversation());
         }
 
@@ -672,7 +703,7 @@ final class ElysiumScreenUnderstanding {
             try{prunePresenceReceipts();}catch(Exception unavailable){/* native exact retirement remains authoritative */}
         }
         @Override public synchronized void close(){
-            if(closed)return;closed=true;clearSuspendedVoicePresentation();retireUntranscribedAcousticSources();selectedForegroundInputLanguage=null;if(foregroundOnly!=null){CURRENT_NO_SCREEN_FOREGROUND.remove(conversation());CURRENT_VISUAL_ATTACHMENT_RECEIPTS.remove(conversation());ACTIVE_VISUAL_ATTACHMENT.remove(conversation());visualAttachmentReceipts.clear();activeAttachment=null;foregroundAnchor=null;}cancelActiveTurn();retireSourceCache();retireCharacterKnowledge();CURRENT_PRESENCE_RECEIPTS.remove(conversation());presenceReceipts.clear();CURRENT_INITIATIVE_PREFERENCE.remove(conversation());initiativePreference=null;ElysiumSourceSelectionActivity.retire(sourceSelection);sourceSelection=null;
+            if(closed)return;closed=true;clearSuspendedVoicePresentation();clearCharacterVoices();retireUntranscribedAcousticSources();selectedForegroundInputLanguage=null;if(foregroundOnly!=null){CURRENT_NO_SCREEN_FOREGROUND.remove(conversation());CURRENT_VISUAL_ATTACHMENT_RECEIPTS.remove(conversation());ACTIVE_VISUAL_ATTACHMENT.remove(conversation());visualAttachmentReceipts.clear();activeAttachment=null;foregroundAnchor=null;}cancelActiveTurn();retireSourceCache();retireCharacterKnowledge();CURRENT_PRESENCE_RECEIPTS.remove(conversation());presenceReceipts.clear();CURRENT_INITIATIVE_PREFERENCE.remove(conversation());initiativePreference=null;ElysiumSourceSelectionActivity.retire(sourceSelection);sourceSelection=null;
             if(encoded!=null){Arrays.fill(encoded,(byte)0);encoded=null;}if(decodedRaster!=null){Arrays.fill(decodedRaster,(byte)0);decodedRaster=null;}decodedRasterPin=null;retireReviewedEndpoint();reviewed=null;discourse=null;lastCommittedUtteranceSource=null;temporalSources.clear();nativeVisualSources.clear();utteranceSources.clear();acquiredAnalyses.clear();activeTurnAnalyses.clear();retiredSourceRoots.clear();lastSemanticPreviewElapsed=-1;semanticPairSources.clear();pairProjectionRoots.clear();trackingSources.clear();voiceSources.clear();formingVoice=null;interruptedVoice=null;interruptedNativeFrontier=null;samplingVoicePreview=null;acceptedVoicePreview=null;acceptedVoicePreviewInvocation=null;trackingScope=null;previousNativeVisualContext=null;
         }
         private void check(BooleanSupplier cancelled)throws InterruptedException{
