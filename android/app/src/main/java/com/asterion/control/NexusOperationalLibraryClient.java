@@ -95,6 +95,30 @@ final class NexusOperationalLibraryClient {
         }
         @Override public void close(){if(closed.compareAndSet(false,true))staged.delete();}
     }
+    /** Direct seekable read of the revocable Nexus proxy. Only requested
+     * blocks are fetched; no host file or unverified complete copy exists.
+     * Nexus verifies every returned range against the exact admitted digest. */
+    static final class ScopedStream implements AutoCloseable{
+        final NexusOperationalLibraryProtocol.Item item;
+        private final ReadLease lease;private final CancellationSignal stop;private final ParcelFileDescriptor fd;
+        private final ParcelFileDescriptor.AutoCloseInputStream input;private boolean closed;
+        ScopedStream(ReadLease lease,NexusOperationalLibraryProtocol.Item item,ParcelFileDescriptor fd,CancellationSignal stop)throws Exception{
+            this.lease=lease;this.item=item;this.stop=stop;this.fd=fd;this.input=new ParcelFileDescriptor.AutoCloseInputStream(fd);
+        }
+        private void check()throws Exception{if(closed)throw new IOException("Nexus scoped stream closed");lease.check(stop);}
+        synchronized byte[] range(long offset,int extent)throws Exception{
+            check();NexusLibraryProtocol.require(offset>=0&&extent>0&&extent<=256*1024&&offset<=item.bytes-extent,"Exact bounded Nexus range required");
+            // FileInputStream's seekable channel is backed by the Android
+            // revocable proxy descriptor, not a local copied original.
+            try{android.system.Os.lseek(fd.getFileDescriptor(),offset,android.system.OsConstants.SEEK_SET);byte[] bytes=input.readNBytes(extent);if(bytes.length!=extent)throw new IOException("Nexus exact range truncated");check();return bytes;}
+            catch(Exception unavailable){close();throw unavailable;}
+        }
+        synchronized long verifyTo(java.io.OutputStream target)throws Exception{
+            check();try{android.system.Os.lseek(fd.getFileDescriptor(),0,android.system.OsConstants.SEEK_SET);long count=NexusVerifiedStream.copy(input,target,item.bytes,item.sha,()->check());lease.requireCurrent(stop);check();return count;}
+            catch(Exception unavailable){close();throw unavailable;}
+        }
+        @Override public synchronized void close(){if(!closed){closed=true;try{input.close();}catch(IOException ignored){}}}
+    }
     static final class ReadLease extends Lease{
         final String mode;private Map<String,NexusOperationalLibraryProtocol.Item> pinned;
         ReadLease(Context app,String signer,String mode,NexusLibraryProtocol.Grant grant){super(app,signer,grant);this.mode=mode;}
@@ -105,12 +129,19 @@ final class NexusOperationalLibraryClient {
         boolean current(CancellationSignal stop){try{check(stop);return true;}catch(Exception ended){return false;}}
         void requireCurrent(CancellationSignal stop)throws Exception{list(stop);check(stop);}
         JSONArray metadata(CancellationSignal stop)throws Exception{JSONArray rows=new JSONArray();for(var item:list(stop).values())rows.put(item.metadata());return rows;}
+        ScopedStream openStream(String id,String revision,CancellationSignal stop)throws Exception{
+            NexusOperationalLibraryProtocol.Item item=list(stop).get(id);NexusLibraryProtocol.require(item!=null&&item.revision.equals(revision),"Nexus item is not in exact selected scope");check(stop);
+            Uri uri=Uri.parse("content://"+NexusLibraryProtocol.AUTHORITY+"/v1/read/"+grant.token+"/"+item.id+"/"+item.revision);
+            ParcelFileDescriptor remote=app.getContentResolver().openFileDescriptor(uri,"r",stop);if(remote==null)throw new IOException("Nexus file unavailable");
+            try{check(stop);return new ScopedStream(this,item,remote,stop);}catch(Exception failed){remote.close();throw failed;}
+        }
         VerifiedSource read(String id,String revision,CancellationSignal stop)throws Exception{
             NexusOperationalLibraryProtocol.Item item=list(stop).get(id);NexusLibraryProtocol.require(item!=null&&item.revision.equals(revision),"Nexus item is not in exact selected scope");check(stop);
             File stage=File.createTempFile("nexus-operational-",".stage",app.getCacheDir());boolean success=false;
-            try{NexusLibraryProtocol.require(app.getCacheDir().getUsableSpace()>=item.bytes,"Transient exact source staging unavailable");Uri uri=Uri.parse("content://"+NexusLibraryProtocol.AUTHORITY+"/v1/read/"+grant.token+"/"+item.id+"/"+item.revision);
-                try(ParcelFileDescriptor remote=app.getContentResolver().openFileDescriptor(uri,"r",stop);FileOutputStream write=new FileOutputStream(stage)){
-                    if(remote==null)throw new IOException("Nexus file unavailable");try(var stream=new ParcelFileDescriptor.AutoCloseInputStream(ParcelFileDescriptor.dup(remote.getFileDescriptor()))){NexusVerifiedStream.copy(stream,write,item.bytes,item.sha,()->check(stop));write.getFD().sync();}}
+            try{long usable=app.getCacheDir().getUsableSpace(),reserve=Math.max(64L*1024*1024,usable/20);
+                NexusLibraryProtocol.require(item.bytes<=Math.max(0,usable-reserve),"Transient exact source staging unavailable; scoped range access remains available");
+                try(ScopedStream stream=openStream(id,revision,stop);FileOutputStream write=new FileOutputStream(stage)){
+                    stream.verifyTo(write);write.getFD().sync();}
                 NexusLibraryProtocol.require(item.same(list(stop).get(id)),"Nexus source changed after read");check(stop);success=true;return new VerifiedSource(item,stage);
             }finally{if(!success)stage.delete();}
         }

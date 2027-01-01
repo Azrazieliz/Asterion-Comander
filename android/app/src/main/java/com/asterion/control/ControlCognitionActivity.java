@@ -63,6 +63,8 @@ public final class ControlCognitionActivity extends Activity {
     private volatile NexusPreferenceClient.Offer nexusPreferenceOffer;
     private volatile long nextNexusPreferenceCheck;
     private volatile String nexusAnswerStatus="";
+    private volatile String nexusImprovementStatus="";
+    private volatile long nextNexusImprovementCheck;
     private ElysiumContextReflection.Proposal contextReflection;
     private SeekBar presenceSize;
     // The Activity is recreated on rotation. Late slider callbacks belong
@@ -363,6 +365,10 @@ public final class ControlCognitionActivity extends Activity {
             SharedPreferences presence=getSharedPreferences(ElysiumOverlayService.PREFERENCES,MODE_PRIVATE);
             final ElysiumInitiative.Proposal suggestion=ElysiumInitiative.selectAdaptive(captured,initiativeReviewed(presence),presence.getBoolean("quiet",false),runtime::selectPresenceInitiative);
             final ElysiumContextReflection.Proposal reflection=ElysiumContextReflection.select(captured,reflectionReviewed(presence),presence.getBoolean("quiet",false),runtime::selectPresenceReflection);
+            if(android.os.SystemClock.elapsedRealtime()>=nextNexusImprovementCheck){
+                nextNexusImprovementCheck=android.os.SystemClock.elapsedRealtime()+60_000;
+                try{String result=NexusImprovementInvestigation.recover(this,runtime);if(!result.isBlank())nexusImprovementStatus=result;}catch(Exception unavailable){/* independent Work retained for later receipt delivery */}
+            }
             if("Presence".equals(tab)&&!presence.getBoolean("quiet",false)&&nexusPreferenceOffer==null&&
                 android.os.SystemClock.elapsedRealtime()>=nextNexusPreferenceCheck){
                 nextNexusPreferenceCheck=android.os.SystemClock.elapsedRealtime()+60_000;
@@ -1820,6 +1826,7 @@ public final class ControlCognitionActivity extends Activity {
             gap(optional,8);optional.addView(button(report?"Dismiss":"Skip",()->reviewNexusPreference(nexusOffer,false)));card(optional);
         }
         if(!nexusAnswerStatus.isBlank())card(card("Nexus answer receipt",nexusAnswerStatus));
+        if(!nexusImprovementStatus.isBlank())card(card("Nexus investigation",nexusImprovementStatus));
         JSONObject affect=state.optJSONObject("affect");
         JSONObject personality=affect==null?null:affect.optJSONObject("personality");
         LinearLayout continuity=card("Continuity","Computational affect shapes expression. Task verification, permissions and factual evidence retain their separate authority.");
@@ -1852,6 +1859,7 @@ public final class ControlCognitionActivity extends Activity {
             AlertDialog report=new AlertDialog.Builder(this).setTitle("Nexus improvement report")
                 .setMessage(offer.prompt())
                 .setNegativeButton("Close",(d,w)->clearNexusOffer(offer))
+                .setNeutralButton("Investigate source",(d,w)->chooseNexusImprovementSource(offer))
                 .setPositiveButton("Inspect exact evidence",(d,w)->{showEvidence("Actual Nexus improvement report",offer.detail());clearNexusOffer(offer);}).create();
             report.setOnCancelListener(d->clearNexusOffer(offer));report.show();dispositionNexus(offer,"presented",false);return;
         }
@@ -1875,6 +1883,27 @@ public final class ControlCognitionActivity extends Activity {
             catch(NumberFormatException invalid){score.setError("Enter an explicit score from −100 to +100");}
         }));
         answer.setOnCancelListener(d->clearNexusOffer(offer));answer.show();dispositionNexus(offer,"presented",false);
+    }
+    private void chooseNexusImprovementSource(NexusPreferenceClient.Offer report){
+        perform(()->new JSONObject().put("choices",NexusImprovementInvestigation.choices(runtime)),response->{
+            if(!alive||!started||nexusPreferenceOffer!=report)return;
+            JSONArray rows=response.optJSONArray("choices");
+            if(rows==null||rows.length()==0){showNotice("No retained owner-reviewed source project is available. The Nexus report grants no repository access.");clearNexusOffer(report);return;}
+            String[] labels=new String[rows.length()];for(int i=0;i<rows.length();i++){JSONObject row=rows.optJSONObject(i);labels[i]=row.optString("project")+" / "+row.optString("name")+" · "+row.optString("snapshotDigest").substring(0,12);}
+            new AlertDialog.Builder(this).setTitle("Choose the actual Nexus source snapshot")
+                .setItems(labels,(d,i)->{
+                    JSONObject choice=rows.optJSONObject(i);if(choice==null)return;
+                    new AlertDialog.Builder(this).setTitle("Authorize isolated investigation once")
+                        .setMessage(report.prompt()+"\n\nRetained project: "+choice.optString("project")+"\n"+choice.optString("name")+"\nExact snapshot: "+choice.optString("snapshotDigest")+"\n\nConfirm this source is relevant to the Nexus issue. Control may investigate and propose a separate candidate; the original, live app and publication rights remain unchanged.")
+                        .setNegativeButton("Cancel",(dd,w)->clearNexusOffer(report)).setPositiveButton("Authorize once",(dd,w)->{
+                            if(nexusPreferenceOffer!=report||!alive||!started)return;
+                            perform(()->new JSONObject().put("job",NexusImprovementInvestigation.submit(this,runtime,report,choice)),accepted->{
+                                nexusImprovementStatus="Actual Native Work queued. No improvement is claimed until a verified result is retained.";
+                                clearNexusOffer(report);select("Work");refresh();
+                            });
+                        }).show();
+                }).setNegativeButton("Cancel",(d,w)->clearNexusOffer(report)).show();
+        });
     }
     private void prepareNexusAnswer(NexusPreferenceClient.Offer offer,Integer score,String action,String purpose){
         try{reads.execute(()->{try{

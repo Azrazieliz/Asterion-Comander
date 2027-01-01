@@ -2,6 +2,24 @@ name: Control Nexus integration source qualification
 on:
   push:
     branches: [dot/control-native-ai-20261219]
+    paths:
+      - '.github/workflows/control-nexus-integration-source.yml'
+      - 'android/app/src/main/java/com/asterion/control/Nexus*.java'
+      - 'android/app/src/main/java/com/asterion/control/ControlNexus*.java'
+      - 'android/app/src/main/java/com/asterion/control/AppBridge.java'
+      - 'android/app/src/main/java/com/asterion/control/ControlTorRouteService.java'
+      - 'android/app/src/main/java/com/asterion/control/ControlApplication.java'
+      - 'android/app/src/main/java/com/asterion/control/ControlIntegrationServices.java'
+      - 'android/app/src/main/java/com/asterion/control/ControlCognitionActivity.java'
+      - 'android/app/src/main/java/com/asterion/control/BrowserDownload*.java'
+      - 'android/app/src/main/java/com/asterion/control/PartnerDispatchPolicy.java'
+      - 'android/tor-egress/**'
+      - 'native/control-intelligence/src/cognition/integration.rs'
+      - 'tests/native_control/NexusOperational*.java'
+      - 'tests/native_control/test_nexus_operational_client.py'
+      - 'tests/java/com/asterion/control/ControlNexusRoutePolicyTest.java'
+      - 'tests/java/com/asterion/control/BrowserDownloadContractTest.java'
+      - 'tests/java/com/asterion/control/PartnerDispatchPolicyTest.java'
   workflow_dispatch:
 permissions:
   contents: read

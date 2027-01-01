@@ -16,6 +16,8 @@ public final class NexusOperationalProtocolHost{
   }
   denied(()->NexusOperationalLibraryProtocol.inventory(catalog(item(A,B,"native.K07","application/x-asterion",300,C)),NexusOperationalLibraryProtocol.REQUEST_NATIVE));
   denied(()->NexusOperationalLibraryProtocol.inventory(catalog(item(A,B,"native.E01","image/png",300,C)),NexusOperationalLibraryProtocol.REQUEST_NATIVE));
+  JSONObject big=item(A,B,"library.original","video/mp4",4L*1024*1024*1024,sha);
+  require(NexusOperationalLibraryProtocol.inventory(catalog(big),NexusOperationalLibraryProtocol.REQUEST_ORIGINAL).get(A).bytes==4L*1024*1024*1024);
   JSONObject independent=item(A,B,"library.original","text/plain",text.length,sha);
   require(NexusOperationalLibraryProtocol.inventory(catalog(independent),NexusOperationalLibraryProtocol.REQUEST_ORIGINAL).get(A).parentId==null);
   denied(()->NexusOperationalLibraryProtocol.inventory(catalog(independent),NexusLibraryProtocol.READ));

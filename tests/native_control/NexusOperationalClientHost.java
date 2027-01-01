@@ -31,6 +31,11 @@ public final class NexusOperationalClientHost{
   r.receipt=NexusOperationalProtocolHost.catalog(NexusOperationalProtocolHost.item(D,C,"library.original","text/plain",bytes.length,sha));
   try(var independent=NexusOperationalLibraryClient.originalConsent(app).acceptRead(consent())){
    require(independent.metadata(stop).length()==1);
+   try(var range=independent.openStream(D,C,stop)){
+    require(new String(range.range(6,4),StandardCharsets.UTF_8).equals("uses"));
+    require(new String(range.range(0,5),StandardCharsets.UTF_8).equals("Nexus"));
+    require(range.verifyTo(null)==bytes.length);
+   }
    try(var exact=independent.read(D,C,stop)){require(exact.exactText(128).getJSONObject("reviewedSource").getString("text").equals("Nexus uses memory."));}
    r.refusal="REVOKED";denied(()->independent.read(D,C,stop));r.refusal=null;
   }

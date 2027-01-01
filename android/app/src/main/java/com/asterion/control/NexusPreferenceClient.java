@@ -268,4 +268,13 @@ final class NexusPreferenceClient {
         return "";
     }
 
+    static String peerIdentity(Context c)throws Exception{return identity(c);}
+    static JSONObject deliverImprovementResult(Context c,String pin,JSONObject receipt)throws Exception{
+        JSONObject r=request(c.getApplicationContext(),pin,PREFIX+"improvement_receipt",new JSONObject().put("profile",receipt.getString("profile"))
+            .put("reportId",receipt.getString("reportId")).put("disposition","investigation-result").put("result",receipt)
+            .put("receiptSha256",NexusSpecialistDelivery.digest(receipt)),new CancellationSignal());
+        NexusLibraryProtocol.require(receipt.getString("reportId").equals(r.opt("reportId"))&&receipt.getString("jobId").equals(r.opt("jobId"))&&receipt.getString("resultDigest").equals(r.opt("resultDigest"))&&Boolean.FALSE.equals(r.opt("softwareChangeAuthorized")),"Exact improvement receipt not accepted");
+        return r;
+    }
+
 }

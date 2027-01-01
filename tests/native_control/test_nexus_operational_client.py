@@ -8,7 +8,8 @@ from test_elysium_character import DOUBLES, SRC
 def test_scope_and_single_create(tmp_path):
     home=Path(os.environ["ASTERION_JAVA_HOME"])
     jar=os.environ["ASTERION_JSON_JAR"]
-    doubles={k:v for k,v in BOUNDARY.items() if not k.startswith("android/system/") and "Handler" not in k}
+    doubles={k:v for k,v in BOUNDARY.items() if "Handler" not in k}
+    doubles["android/system/Os.java"]=doubles["android/system/Os.java"].replace("whence!=0||off!=0","whence!=0||off<0")
     doubles["android/os/Bundle.java"]=doubles["android/os/Bundle.java"].replace("public void putString","public String getString(String k){return getString(k,null);} public long getLong(String k){return ((Number)get(k)).longValue();} public void putParcelable(String k,Object v){put(k,v);} public void putString")
     doubles["android/content/Context.java"]=doubles["android/content/Context.java"].replace("public java.io.File getCacheDir()", "public java.io.File getFilesDir(){return getCacheDir();} public java.io.File getCacheDir()")
     doubles["android/content/Intent.java"]=DOUBLES["android/content/Intent.java"].replace("    public Intent(String action)", """    public static final int FLAG_GRANT_WRITE_URI_PERMISSION=2; public final android.os.Bundle extras=new android.os.Bundle();

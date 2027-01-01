@@ -18,7 +18,7 @@ final class NexusLibraryProtocol {
     static final String READ="asterion.control.library.v1.request_read";
     static final String LIST="asterion.control.library.v1.list";
     static final String CLOSE="asterion.control.library.v1.close";
-    static final long TTL=15*60_000L,MAX_READ=512L*1024*1024;
+    static final long TTL=15*60_000L,MAX_READ=Long.MAX_VALUE;
     private NexusLibraryProtocol(){}
 
     static void require(boolean value,String reason){if(!value)throw new SecurityException(reason);}
