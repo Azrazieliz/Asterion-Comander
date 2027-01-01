@@ -305,23 +305,43 @@ final class NexusPreferenceClient {
         AssistantCapabilities.validate(c,proposal); // same signed action admission as Assistant's review
         return new ReviewedAnswer(offer,proposal,id,label);
     }
-    static JSONObject submitReviewedAnswer(Context c,ReviewedAnswer reviewed)throws Exception{
+    static synchronized JSONObject submitReviewedAnswer(Context c,ReviewedAnswer reviewed)throws Exception{
         Offer offer=reviewed.offer();
         NexusLibraryProtocol.require(offer.peerPin().equals(identity(c)),"Original reviewed Nexus peer changed");
         JSONObject proposal=new JSONObject(reviewed.proposal().toString()).put("request_id",reviewed.requestId());
-        // Retain original request identity for status-only recovery; the existing AppBridge
-        // journals the exact payload digest, signed authority, initial intent and terminal state.
         android.content.SharedPreferences prefs=c.getSharedPreferences("nexus-preference-communication",Context.MODE_PRIVATE);
-        NexusLibraryProtocol.require(prefs.edit().putString("pendingAnswer:"+reviewed.requestId(),offer.peerPin()).commit(),"Cannot retain answer receipt identity");
-        JSONObject receipt=AppBridge.invokePinned(c,proposal);
-        if(!receipt.optBoolean("ok")||!"completed".equals(receipt.optString("status"))){
-            // Status is allowed only for a journaled admission. A crash or
-            // denial before that point must never replay or invent an effect.
-            if(AppBridge.reviewedPreferenceJournalCurrent(c,reviewed.requestId()))receipt=AppBridge.operation(c,PACKAGE,reviewed.requestId(),false);
+        String key="pendingAnswer:"+reviewed.requestId(),saved=prefs.getString(key,"");
+        if(NexusPreferenceOutbox.sealed(saved)){
+            JSONObject retained=NexusPreferenceOutbox.open(reviewed.requestId(),saved),exact=retained.getJSONObject("proposal");
+            JSONObject comparable=new JSONObject(exact.toString());comparable.getJSONObject("payload").remove("observedAt");
+            NexusLibraryProtocol.require(offer.peerPin().equals(retained.opt("peerPin"))&&NexusSpecialistDelivery.digest(comparable).equals(NexusSpecialistDelivery.digest(proposal)),"Conflicting exact reviewed answer");
+            proposal=exact;
+        }else{
+            // A prior identical reviewed answer may have already settled
+            // and discarded its clear-text delivery bytes. Its request ID
+            // binds the original semantic answer, not a later observation
+            // clock; recover its receipt instead of manufacturing new bytes.
+            if(AppBridge.hasReviewedPreferenceJournal(c,reviewed.requestId())){
+                JSONObject receipt=AppBridge.operation(c,PACKAGE,reviewed.requestId(),false);
+                settleAnswer(prefs,key,receipt,reviewed.requestId());return receipt;
+            }
+            // Legacy pending marker without any admitted operation contains
+            // no payload. This is a new explicit review of the identical
+            // answer, so a fresh exact admission is now authorized.
+            proposal.getJSONObject("payload").put("observedAt",System.currentTimeMillis());
+            JSONObject exact=new JSONObject().put("peerPin",offer.peerPin()).put("proposal",proposal);
+            NexusLibraryProtocol.require(prefs.edit().putString(key,NexusPreferenceOutbox.seal(reviewed.requestId(),exact)).commit(),"Cannot retain exact approved answer");
         }
-        JSONObject verified=verifyAnswer(receipt,reviewed.requestId());
-        if(verified!=null||Set.of("rejected","not_dispatched","failed","cancelled").contains(receipt.optString("status")))prefs.edit().remove("pendingAnswer:"+reviewed.requestId()).commit();
-        return receipt;
+        JSONObject receipt=AppBridge.resumeReviewedPreference(c,proposal,offer.peerPin());
+        settleAnswer(prefs,key,receipt,reviewed.requestId());return receipt;
+    }
+    private static String settleAnswer(android.content.SharedPreferences prefs,String key,JSONObject receipt,String id)throws Exception{
+        String status=verifyAnswer(receipt,id)!=null?"Nexus confirmed your previous answer.":
+            Set.of("rejected","failed","cancelled","request_id_collision").contains(receipt.optString("status"))||
+            "not_dispatched".equals(receipt.optString("status"))&&!receipt.optBoolean("retry_safe",false)?
+            "Nexus did not accept your previous answer. No confirmation was recorded.":"";
+        if(!status.isBlank())NexusLibraryProtocol.require(prefs.edit().remove(key).putString("lastAnswerStatus",status).commit(),"Preference receipt settlement not retained");
+        return status;
     }
     private static JSONObject verifyAnswer(JSONObject receipt,String id)throws Exception{
         if(!receipt.optBoolean("ok")||!"completed".equals(receipt.optString("status")))return null;
@@ -331,28 +351,39 @@ final class NexusPreferenceClient {
     }
     static boolean completedAnswer(JSONObject receipt,String id)throws Exception{return verifyAnswer(receipt,id)!=null;}
 
-    static String recoverAnswer(Context c)throws Exception{
-        // Reopening validates the currently installed approved peer, then
-        // status-only recovery uses the same original signer and approval
-        // epoch. A compatible package upgrade need not strand an exact receipt.
-        identity(c);
+    static boolean hasPendingAnswers(Context c){
+        for(String key:c.getSharedPreferences("nexus-preference-communication",Context.MODE_PRIVATE).getAll().keySet())if(key.startsWith("pendingAnswer:"))return true;
+        return false;
+    }
+    static synchronized String recoverAnswer(Context c)throws Exception{
+        // An answer already approved by the owner is a durable outbox item,
+        // not another personal preference. Only this same current peer and
+        // exact reviewed payload can be admitted; uncertain sends require an
+        // explicit receiver absence proof. Upgraded peers are status-only.
+        String current=identity(c);
         android.content.SharedPreferences prefs=c.getSharedPreferences("nexus-preference-communication",Context.MODE_PRIVATE);
         String pending="";
         for(java.util.Map.Entry<String,?> entry:prefs.getAll().entrySet()){
-            if(!entry.getKey().startsWith("pendingAnswer:")||!(entry.getValue() instanceof String))continue;
-            String id=entry.getKey().substring("pendingAnswer:".length());
-            if(!AppBridge.hasReviewedPreferenceJournal(c,id)){
-                prefs.edit().remove(entry.getKey()).commit();pending="A previous Nexus answer was not admitted for delivery.";continue;
-            }
-            if(!AppBridge.reviewedPreferenceJournalCurrent(c,id)){pending="A previous Nexus answer belongs to an older approval. No operation was replayed.";continue;}
+            if(!entry.getKey().startsWith("pendingAnswer:")||!(entry.getValue() instanceof String raw))continue;
+            String key=entry.getKey(),id=key.substring("pendingAnswer:".length());
             try{
-                JSONObject receipt=AppBridge.operation(c,PACKAGE,id,false);
-                if(verifyAnswer(receipt,id)!=null){prefs.edit().remove(entry.getKey()).commit();return "Nexus confirmed your previous answer.";}
-                if(Set.of("rejected","not_dispatched","failed","cancelled").contains(receipt.optString("status"))){prefs.edit().remove(entry.getKey()).commit();return "Nexus did not accept your previous answer. No confirmation was recorded.";}
+                boolean journal=AppBridge.hasReviewedPreferenceJournal(c,id);
+                JSONObject receipt;
+                if(NexusPreferenceOutbox.sealed(raw)){
+                    JSONObject retained=NexusPreferenceOutbox.open(id,raw),proposal=retained.getJSONObject("proposal");
+                    NexusLibraryProtocol.require(id.equals(proposal.opt("request_id"))&&NexusPreferenceWire.reviewed(proposal.getString("package"),proposal.getString("action")),"Exact pending answer changed");
+                    if(current.equals(retained.opt("peerPin")))receipt=AppBridge.resumeReviewedPreference(c,proposal,current);
+                    else if(journal&&AppBridge.reviewedPreferenceJournalCurrent(c,id))receipt=AppBridge.operation(c,PACKAGE,id,false);
+                    else {pending="A previous Nexus answer belongs to an older approval. No operation was replayed.";
+                        NexusLibraryProtocol.require(prefs.edit().remove(key).putString("lastAnswerStatus",pending).commit(),"Revoked answer retention could not be retired");continue;}
+                }else if(journal&&AppBridge.reviewedPreferenceJournalCurrent(c,id))receipt=AppBridge.operation(c,PACKAGE,id,false);
+                else if(!journal){prefs.edit().remove(key).putString("lastAnswerStatus","A previous Nexus answer was not admitted for delivery.").commit();continue;}
+                else{pending="A previous Nexus answer belongs to an older approval. No operation was replayed.";continue;}
+                String settled=settleAnswer(prefs,key,receipt,id);if(!settled.isBlank())return settled;
                 pending="The previous Nexus answer is awaiting its exact receipt.";
             }catch(Exception unavailable){pending="The previous Nexus answer is awaiting its exact receipt.";}
         }
-        return pending;
+        return pending.isBlank()?prefs.getString("lastAnswerStatus",""):pending;
     }
 
     static String peerIdentity(Context c)throws Exception{return identity(c);}

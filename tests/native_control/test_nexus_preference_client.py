@@ -57,7 +57,13 @@ public class ContentResolver {
     doubles["com/asterion/control/AppBridge.java"] = """package com.asterion.control;
 import android.content.Context;import org.json.*;
 final class AppBridge {
-    static volatile String version="a".repeat(64);
+    static volatile String version="a".repeat(64);static boolean deferNext;static JSONObject attempted;static int submissions;
+    static JSONObject resumeReviewedPreference(Context c,JSONObject proposal,String pin)throws Exception{
+        if(!pin.equals(version))throw new SecurityException("Peer changed");submissions++;
+        if(deferNext){deferNext=false;attempted=new JSONObject(proposal.toString());return new JSONObject().put("ok",false).put("status","outcome_unknown");}
+        if(attempted!=null){if(!attempted.toString().equals(proposal.toString()))throw new AssertionError("Exact originally approved payload changed on retry");attempted=null;}
+        return invokePinned(c,proposal);
+    }
     static String approvedExternalIdentity(Context c,String pkg){return version;}
     static JSONObject invokePinned(Context c,JSONObject proposal)throws Exception{
         String id=proposal.getString("request_id"),action=proposal.getString("action");
@@ -70,6 +76,8 @@ final class AppBridge {
     static boolean reviewedPreferenceJournalCurrent(Context c,String requestId){return false;}
     static JSONObject operation(Context c,String pkg,String requestId,boolean cancel){throw new AssertionError("Unexpected repeat or status query");}
 }"""
+    doubles["com/asterion/control/NexusPreferenceOutboxKey.java"] = """package com.asterion.control;
+final class NexusPreferenceOutboxKey { static javax.crypto.SecretKey key(boolean create){return new javax.crypto.spec.SecretKeySpec(new byte[32],"AES");} }"""
     doubles["com/asterion/control/AssistantCapabilities.java"] = "package com.asterion.control; final class AssistantCapabilities { static void validate(android.content.Context c,org.json.JSONObject p) throws Exception { p.put(\"expected_authority_revision\",\"a\".repeat(64)); }}"
     doubles["com/asterion/control/NexusSpecialistDelivery.java"] = "package com.asterion.control; final class NexusSpecialistDelivery { static String digest(org.json.JSONObject p) throws Exception { return NexusLibraryProtocol.hash(p.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8)); }}"
     doubles["com/asterion/control/ControlNativeCognition.java"] = "package com.asterion.control; final class ControlNativeCognition { interface Kernel { org.json.JSONObject call(org.json.JSONObject q) throws Exception; } }"
@@ -79,7 +87,7 @@ final class AppBridge {
         p.parent.mkdir(parents=True, exist_ok=True)
         p.write_text(body)
         files.append(p)
-    files.extend(SRC / f"{name}.java" for name in ("NexusPreferenceClient", "NexusPreferenceWire", "NexusLibraryProtocol", "PartnerDispatchPolicy"))
+    files.extend(SRC / f"{name}.java" for name in ("NexusPreferenceClient", "NexusPreferenceWire", "NexusLibraryProtocol", "PartnerDispatchPolicy", "NexusPreferenceOutbox"))
     files.append(Path(__file__).with_name("NexusPreferenceClientHost.java"))
     subprocess.run([home/"bin/javac", "--release", "17", "-cp", jar, "-d", tmp_path, *files], check=True)
     subprocess.run([home/"bin/java", "-cp", os.pathsep.join((str(tmp_path), jar)), "com.asterion.control.NexusPreferenceClientHost"], check=True, timeout=100)

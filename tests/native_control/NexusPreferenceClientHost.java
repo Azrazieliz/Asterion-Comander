@@ -100,7 +100,23 @@ public final class NexusPreferenceClientHost {
         check(NexusPreferenceClient.completedAnswer(NexusPreferenceClient.submitReviewedAnswer(c,answer),answer.requestId()));
         var purpose=NexusPreferenceClient.prepareAnswer(c,usage,null,"read","inspection");
         check(NexusPreferenceClient.completedAnswer(NexusPreferenceClient.submitReviewedAnswer(c,purpose),purpose.requestId()));
-        AppBridge.version="c".repeat(64);denied(()->NexusPreferenceClient.acknowledge(c,calibration,"presented",stop));
+        // The real encrypted outbox survives an uncertain transport. Only the
+        // same exact approved payload is supplied to the receiver on recovery.
+        var delayed=NexusPreferenceClient.prepareAnswer(c,calibration,23,null,null);AppBridge.deferNext=true;
+        check("outcome_unknown".equals(NexusPreferenceClient.submitReviewedAnswer(c,delayed).opt("status")));
+        String owed=c.getSharedPreferences("nexus-preference-communication",0).getString("pendingAnswer:"+delayed.requestId(),"");
+        check(NexusPreferenceOutbox.sealed(owed)&&!owed.contains("measured")&&!owed.contains("expectedAuthority"));
+        JSONObject opened=NexusPreferenceOutbox.open(delayed.requestId(),owed);
+        check(opened.getJSONObject("proposal").getJSONObject("payload").getInt("score")==23);
+        try{NexusPreferenceOutbox.open("wrong-id",owed);throw new AssertionError("Wrong AAD accepted");}catch(javax.crypto.AEADBadTagException expected){}
+        check(NexusPreferenceClient.hasPendingAnswers(c));
+        check(NexusPreferenceClient.recoverAnswer(c).contains("confirmed")&&!NexusPreferenceClient.hasPendingAnswers(c));
+        var revoked=NexusPreferenceClient.prepareAnswer(c,calibration,41,null,null);AppBridge.deferNext=true;
+        check("outcome_unknown".equals(NexusPreferenceClient.submitReviewedAnswer(c,revoked).opt("status")));
+        int beforeRevocation=AppBridge.submissions;
+        AppBridge.version="c".repeat(64);
+        check(NexusPreferenceClient.recoverAnswer(c).contains("older approval")&&AppBridge.submissions==beforeRevocation&&!NexusPreferenceClient.hasPendingAnswers(c));
+        denied(()->NexusPreferenceClient.acknowledge(c,calibration,"presented",stop));
         stop.cancel();denied(()->NexusPreferenceClient.read(c,"snapshot",scoped(),stop));
         System.out.println("NexusPreferenceClient: ten reads, nine reviewed prep/receipt policies, three real delivery callers, signed zero/purpose, fencing, revocation and fair scheduling passed");
         System.exit(0);

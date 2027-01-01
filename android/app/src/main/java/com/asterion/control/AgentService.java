@@ -127,6 +127,7 @@ public final class AgentService extends Service {
     nexusRepairReceipts.scheduleWithFixedDelay(()->{
       if(!alive)return;
       try{NexusOperationalLibraryClient.recoverPendingAsync(this,result->{});}catch(Exception unavailable){/* exact Knowledge receipt remains pending */}
+      try{if(NexusPreferenceClient.hasPendingAnswers(this))NexusPreferenceClient.recoverAnswer(getApplicationContext());}catch(Exception unavailable){/* approved preference outbox remains sealed for reconnect */}
       try{
         if(!alive||!NexusImprovementInvestigation.hasPending(this))return;
         ControlCognitionRuntime cognitive=ControlCognitionRuntime.existing();

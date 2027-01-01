@@ -14,6 +14,7 @@ import org.json.JSONArray;
 import org.json.JSONObject;
 import org.json.JSONException;
 import java.security.MessageDigest;
+import java.nio.charset.StandardCharsets;
 import java.util.Map;
 import java.util.regex.Pattern;
 import java.util.concurrent.ThreadPoolExecutor;
@@ -100,7 +101,9 @@ final class AppBridge {
   /** Identity continuity for a separately consented public partner channel.
    * This is not a Library grant and never calls a partner's private provider. */
   static String approvedExternalIdentity(Context ctx,String pkg)throws Exception{
-    Approval a=currentApproval(ctx,pkg);
+    return approvalIdentity(pkg,currentApproval(ctx,pkg));
+  }
+  private static String approvalIdentity(String pkg,Approval a)throws Exception{
     JSONObject binding=new JSONObject().put("package",pkg).put("signer",a.signer)
         .put("epoch",a.epoch).put("version",a.version).put("lastUpdate",a.lastUpdate);
     byte[] digest=MessageDigest.getInstance("SHA-256").digest(binding.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8));
@@ -409,6 +412,9 @@ final class AppBridge {
     return invoke(ctx,input,null,null,0);
   }
   static JSONObject invoke(Context ctx,JSONObject input,String selectedIntent,String selectedModule,int selectedPack)throws Exception{
+    return invoke(ctx,input,selectedIntent,selectedModule,selectedPack,null);
+  }
+  private static JSONObject invoke(Context ctx,JSONObject input,String selectedIntent,String selectedModule,int selectedPack,String originalPreferencePeer)throws Exception{
     if(!(input.opt("package") instanceof String)||!(input.opt("action") instanceof String)||
        !(input.opt("request_id") instanceof String))throw new IllegalArgumentException("Invalid partner invocation identity");
     String pkg=input.getString("package"),action=input.getString("action"),
@@ -430,6 +436,8 @@ final class AppBridge {
     StringBuilder payloadHash=new StringBuilder(64);
     for(byte part:payloadBytes)payloadHash.append(String.format(java.util.Locale.ROOT,"%02x",part&255));
     Approval expected=currentApproval(ctx,pkg);
+    if(originalPreferencePeer!=null&&(!NexusPreferenceWire.reviewed(pkg,action)||!originalPreferencePeer.equals(approvalIdentity(pkg,expected))))
+      throw new SecurityException("Original approved Nexus preference peer changed");
     String receiptKey="request:"+requestId;
     String signerKey="request_signer:"+requestId;
     String payloadKey="request_payload:"+requestId;
@@ -680,6 +688,58 @@ final class AppBridge {
     if(!hasReviewedPreferenceJournal(ctx,id))return false;
     Approval approved=currentApproval(ctx,NexusPreferenceWire.PACKAGE);SharedPreferences p=prefs(ctx);
     return approved.signer.equals(p.getString("request_signer:"+id,""))&&approved.epoch.equals(p.getString("request_epoch:"+id,""));
+  }
+  /** Recovery is restricted to the exact, encrypted, owner-reviewed Nexus
+   * preference payload. The general partner dispatcher never retries an
+   * uncertain side effect. Only the authenticated receiver's own idempotent
+   * journal can establish that this exact preference request was not admitted. */
+  static JSONObject resumeReviewedPreference(Context ctx,JSONObject input,String originalPeerPin)throws Exception{
+    String pkg=input.getString("package"),action=input.getString("action"),id=input.getString("request_id");
+    if(input.length()!=5||!(input.opt("expected_authority_revision") instanceof String)||!input.optString("expected_authority_revision").matches("[a-f0-9]{64}")||
+       !NexusPreferenceWire.reviewed(pkg,action)||!REQUEST_ID.matcher(id).matches()||
+       !originalPeerPin.equals(approvedExternalIdentity(ctx,pkg)))throw new SecurityException("Original reviewed preference authority changed");
+    JSONObject payload=input.getJSONObject("payload");NexusPreferenceWire.requireMutation(action,payload);
+    String digest=NexusLibraryProtocol.hash(payload.toString().getBytes(StandardCharsets.UTF_8)),binding=pkg+"/"+action;
+    Approval approved=currentApproval(ctx,pkg);String status;
+    if(!originalPeerPin.equals(approvalIdentity(pkg,approved)))throw new SecurityException("Original approved Nexus preference peer changed");
+    synchronized(LOCK){
+      requireCurrentApproval(ctx,pkg,approved);SharedPreferences p=prefs(ctx);
+      String saved=p.getString("request:"+id,"");
+      if(saved.isEmpty())status="never_admitted";
+      else{
+        if(!saved.startsWith(binding+"|")||!digest.equals(p.getString("request_payload:"+id,""))||
+            !approved.signer.equals(p.getString("request_signer:"+id,""))||!sameOperationAuthority(p,id,approved))
+          throw new SecurityException("Original reviewed preference request changed");
+        status=saved.substring(binding.length()+1);
+      }
+    }
+    if("never_admitted".equals(status)||"not_dispatched".equals(status))return invoke(ctx,input,null,null,0,originalPeerPin);
+    if(PartnerDispatchPolicy.terminal(status))return operation(ctx,pkg,id,false);
+    Bundle probe=new Bundle();probe.putInt("protocol_version",1);probe.putString("request_id",id);
+    probe.putString("action",action);probe.putString("payload_sha256",digest);
+    Future<Bundle> pending=submitApproved(ctx,pkg,approved,"asterion.v1.status",id,probe);Bundle response;
+    try{response=pending.get(6L,TimeUnit.SECONDS);}catch(TimeoutException timeout){pending.cancel(true);CALLS.purge();throw new IllegalStateException("Exact preference receipt still unavailable");}
+    if(response==null)throw new IllegalStateException("Exact preference receiver unavailable");
+    String raw=response.getString("result_json","");
+    if(!NexusPreferenceWire.receiptFits(pkg,action,raw))throw new SecurityException("Invalid exact preference receiver result extent");
+    JSONObject observed=validatedReceipt(raw,id,pkg,action);requireCurrentApproval(ctx,pkg,approved);
+    if("request_id_collision".equals(observed.opt("status")))
+      return new JSONObject().put("ok",false).put("status","request_id_collision").put("request_id",id);
+    if(!Boolean.TRUE.equals(observed.opt("preference_delivery_absent")))return operation(ctx,pkg,id,false);
+    NexusLibraryProtocol.require(Boolean.FALSE.equals(observed.opt("ok"))&&"not_found".equals(observed.opt("status"))&&
+        id.equals(observed.opt("request_id"))&&pkg.equals(observed.opt("package"))&&action.equals(observed.opt("action"))&&
+        digest.equals(observed.opt("payload_sha256")),"Exact receiver absence proof changed");
+    synchronized(LOCK){
+      requireCurrentApproval(ctx,pkg,approved);SharedPreferences p=prefs(ctx);
+      // A late terminal receipt from the original invocation always wins.
+      // The Receiver's exact-ID insert is also atomic, so a delayed original
+      // invocation cannot cause the owner event to be applied twice.
+      String current=p.getString("request:"+id,"");
+      if(!current.equals(binding+"|"+status)||!sameOperationAuthority(p,id,approved)||!digest.equals(p.getString("request_payload:"+id,"")))
+        return new JSONObject().put("ok",false).put("status","outcome_unknown").put("request_id",id);
+      if(!p.edit().putString("request:"+id,binding+"|not_dispatched").commit())throw new IllegalStateException("Exact preference receiver admission proof was not retained");
+    }
+    return invoke(ctx,input,null,null,0,originalPeerPin);
   }
   /** Query an already submitted operation; no action replay occurs. */
   static JSONObject operation(Context ctx,String pkg,String requestId,boolean cancel)throws Exception{
