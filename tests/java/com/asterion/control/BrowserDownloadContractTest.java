@@ -97,6 +97,11 @@ public final class BrowserDownloadContractTest {
         expect(BrowserDownloadContract.previewSampleSize(22000,22000)==0,true);
         expect(BrowserDownloadContract.previewSampleSize(Integer.MAX_VALUE,Integer.MAX_VALUE)==0,true);
         expect(BrowserDownloadContract.previewSampleSize(0,-1)==0,true);
+        String sha="a".repeat(64),architecture="native-download-v11",schema="nexus.control.download-publication/1";
+        expect(BrowserDownloadContract.verifiedNativePublication(architecture,"",sha,sha,"Books","Books",2,2,2,1,4096,sha),false);
+        expect(BrowserDownloadContract.verifiedNativePublication(architecture,schema,sha,sha,"Books","Books",2,2,2,1,4096,sha),true);
+        expect(BrowserDownloadContract.verifiedNativePublication(architecture,schema,sha,sha,"Books","Books",2,2,1,1,4096,sha),false);
+        expect(BrowserDownloadContract.verifiedNativePublication(architecture,schema,sha,sha,"Games","Books",2,2,2,1,4096,sha),false);
         System.out.println("BrowserDownloadContract: "+checks+" assertions passed");
     }
 }

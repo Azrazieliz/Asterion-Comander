@@ -53,6 +53,8 @@ public final class PartnerDispatchPolicyTest {
     check(PartnerDispatchPolicy.canObserve("accepted","running"));
     check(PartnerDispatchPolicy.canObserve("running","completed"));
     check(!PartnerDispatchPolicy.canObserve("running","queued"));
+    check(PartnerDispatchPolicy.canObserve("running","queued","com.asterion.nexus","download.enqueue"));
+    check(!PartnerDispatchPolicy.canObserve("completed","queued","com.asterion.nexus","download.enqueue"));
     check(!PartnerDispatchPolicy.canObserve("completed","running"));
     check(!PartnerDispatchPolicy.canObserve("completed","failed"));
     check(PartnerDispatchPolicy.canObserve("cancel_requested","cancelled"));

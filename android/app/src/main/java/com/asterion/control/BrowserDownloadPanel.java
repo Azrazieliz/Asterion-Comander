@@ -73,7 +73,7 @@ final class BrowserDownloadPanel {
                         .setItems(names.toArray(new String[0]),(d,n)->{
                             if(!alive()||n<0||n>=offered.size()||!selected.compareAndSet(false,true))return;
                             if(!stillCurrent.getAsBoolean()){notice("The page changed. No transfer was sent.");return;}
-                            submit(url,offered.get(n));
+                            chooseReceivingModule(url,offered.get(n),stillCurrent);
                         })
                         .setNegativeButton("Cancel",(d,w)->selected.set(true))
                         .setOnDismissListener(d->selected.set(true)).show();
@@ -111,7 +111,17 @@ final class BrowserDownloadPanel {
         try{return journal.edit().putString("specialist_download_receipts",encoded).commit();}
         catch(RuntimeException unavailable){return false;}
     }
-    private void submit(String url,JSONObject engine){
+    private void chooseReceivingModule(String url,JSONObject engine,java.util.function.BooleanSupplier stillCurrent){
+        JSONArray receivers=engine.optJSONArray("receiving_modules");
+        if(receivers==null||receivers.length()==0){notice("Nexus does not advertise any receiving modules.");return;}
+        String[] names=new String[receivers.length()];for(int i=0;i<names.length;i++)names[i]=receivers.optString(i);
+        java.util.concurrent.atomic.AtomicBoolean selected=new java.util.concurrent.atomic.AtomicBoolean();
+        new AlertDialog.Builder(owner).setTitle("Send to Nexus")
+            .setItems(names,(d,n)->{if(!alive()||n<0||n>=names.length||!selected.compareAndSet(false,true))return;
+                if(stillCurrent.getAsBoolean())submit(url,engine,names[n]);else notice("The page changed. No transfer was sent.");})
+            .setNegativeButton("Cancel",(d,w)->selected.set(true)).setOnDismissListener(d->selected.set(true)).show();
+    }
+    private void submit(String url,JSONObject engine,String receiver){
         final String pkg=engine.optString("package"),action=engine.optString("action"),id="browser-"+UUID.randomUUID();
         if(!BrowserDownloadContract.canDispatch(pkg,"download",url,id)){notice("Invalid signed transfer");return;}
         IO.execute(()->{
@@ -119,10 +129,11 @@ final class BrowserDownloadPanel {
             try{
                 JSONObject row=new JSONObject().put("request_id",id).put("package",pkg)
                     .put("host",Uri.parse(url).getHost()).put("created_ms",System.currentTimeMillis())
-                    .put("status","submission_unknown");
+                    .put("receiving_module",receiver).put("status","submission_unknown");
                 Bundle request=args(row);request.putString("url",url);request.putString("action",action);
                 request.putString("expected_authority_revision",engine.getString("authority_revision"));
                 request.putString("module",engine.getString("module"));
+                request.putString("receiving_module",receiver);
                 request.putInt("pack_version",engine.getInt("pack_version"));
                 if(!store(row))throw new IllegalStateException("Cannot save durable transfer receipt");
                 attempted=true;

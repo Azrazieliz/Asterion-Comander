@@ -60,6 +60,8 @@ public final class ControlCognitionActivity extends Activity {
     private ElysiumPresenceView.Frame presenceFrame=ElysiumPresenceView.project(null);
     private WorkRows workRows;
     private ElysiumInitiative.Proposal initiative;
+    private volatile NexusPreferenceClient.Offer nexusPreferenceOffer;
+    private volatile long nextNexusPreferenceCheck;
     private ElysiumContextReflection.Proposal contextReflection;
     private SeekBar presenceSize;
     // The Activity is recreated on rotation. Late slider callbacks belong
@@ -76,7 +78,7 @@ public final class ControlCognitionActivity extends Activity {
     // Only Search submits editor text. Redraws, navigation and lifecycle save the draft separately.
     private volatile MemoryInput memoryInput=new MemoryInput("",null);
     private volatile String memoryProject="*";
-    private String tab="Work";
+    private volatile String tab="Work";
     private int memoryVisible=MemoryPage.VISIBLE,tasksVisible=40,memoryLimit=MemoryPage.BATCH;
     private volatile boolean alive;
     private boolean observing,started;
@@ -360,6 +362,12 @@ public final class ControlCognitionActivity extends Activity {
             SharedPreferences presence=getSharedPreferences(ElysiumOverlayService.PREFERENCES,MODE_PRIVATE);
             final ElysiumInitiative.Proposal suggestion=ElysiumInitiative.selectAdaptive(captured,initiativeReviewed(presence),presence.getBoolean("quiet",false),runtime::selectPresenceInitiative);
             final ElysiumContextReflection.Proposal reflection=ElysiumContextReflection.select(captured,reflectionReviewed(presence),presence.getBoolean("quiet",false),runtime::selectPresenceReflection);
+            if("Presence".equals(tab)&&!presence.getBoolean("quiet",false)&&nexusPreferenceOffer==null&&
+                android.os.SystemClock.elapsedRealtime()>=nextNexusPreferenceCheck){
+                nextNexusPreferenceCheck=android.os.SystemClock.elapsedRealtime()+60_000;
+                try{nexusPreferenceOffer=NexusPreferenceClient.nextOffer(this,new android.os.CancellationSignal());}
+                catch(Exception unavailable){/* independent Control Presence remains available */}
+            }
             final JSONArray capturedMatches=matches;
             final String issue=error;
             final boolean memoryFailed=!issue.isEmpty()||(matches==null&&captured.optJSONArray("memory")==null);
@@ -1802,10 +1810,37 @@ public final class ControlCognitionActivity extends Activity {
             gap(shared,12);shared.addView(button("Review observations",()->reviewReflection(reflection,prefs,true)));
             gap(shared,8);shared.addView(button("Dismiss",()->reviewReflection(reflection,prefs,false)));card(shared);
         }
+        NexusPreferenceClient.Offer nexusOffer=nexusPreferenceOffer;
+        if(nexusOffer!=null&&!prefs.getBoolean("quiet",false)){
+            LinearLayout optional=card("An optional question from Nexus","Nexus has prepared a specific uncertainty based on existing evidence. You can inspect or skip it.");
+            gap(optional,12);optional.addView(button("Review question",()->reviewNexusPreference(nexusOffer,true)));
+            gap(optional,8);optional.addView(button("Skip",()->reviewNexusPreference(nexusOffer,false)));card(optional);
+        }
         JSONObject affect=state.optJSONObject("affect");
         JSONObject personality=affect==null?null:affect.optJSONObject("personality");
         LinearLayout continuity=card("Continuity","Computational affect shapes expression. Task verification, permissions and factual evidence retain their separate authority.");
         if(affect!=null){gap(continuity,12);continuity.addView(button("View current state",()->showEvidence("Shared computational state",affect)));}if(personality!=null&&personality.length()>0){gap(continuity,8);continuity.addView(button("View developing personality",()->showResult("Developing personality",personality)));}card(continuity);
+    }
+    private void reviewNexusPreference(NexusPreferenceClient.Offer offer,boolean review){
+        if(!alive||!started||!"Presence".equals(tab)||nexusPreferenceOffer!=offer)return;
+        try{reads.execute(()->{
+            try{
+                android.os.CancellationSignal stop=new android.os.CancellationSignal();
+                if(!NexusPreferenceClient.currentOffer(this,offer,stop))throw new IllegalStateException("Offer changed");
+                if(!review){NexusPreferenceClient.acknowledge(this,offer,"skipped",stop);ui.post(()->{if(nexusPreferenceOffer==offer)nexusPreferenceOffer=null;if(alive&&started)renderBody();});return;}
+                ui.post(()->{
+                    if(!alive||!started||!"Presence".equals(tab)||nexusPreferenceOffer!=offer)return;
+                    AlertDialog dialog=new AlertDialog.Builder(this).setTitle("Nexus would like to understand")
+                        .setMessage(offer.prompt()).setPositiveButton("Continue conversation",(d,w)->{
+                            try{startActivity(new Intent(this,AssistantActivity.class));}catch(RuntimeException unavailable){showNotice("Open Control Chat to provide an answer.");}
+                        }).setNegativeButton("Close",null).create();
+                    dialog.show();
+                    try{reads.execute(()->{try{NexusPreferenceClient.acknowledge(this,offer,"presented",new android.os.CancellationSignal());
+                        ui.post(()->{if(nexusPreferenceOffer==offer)nexusPreferenceOffer=null;if(alive&&started&&"Presence".equals(tab))renderBody();});
+                    }catch(Exception unavailable){ui.post(()->{if(alive&&started)showNotice("Nexus has not acknowledged the presentation yet.");});}});}catch(java.util.concurrent.RejectedExecutionException destroyed){}
+                });
+            }catch(Exception stale){ui.post(()->{if(nexusPreferenceOffer==offer)nexusPreferenceOffer=null;if(alive&&started){showNotice("The Nexus question is unavailable or has changed.");renderBody();}});}
+        });}catch(java.util.concurrent.RejectedExecutionException destroyed){}
     }
     private static JSONArray reflectionReviewed(SharedPreferences prefs){
         try{return new JSONArray(prefs.getString("reflection_reviewed","[]"));}catch(Exception malformed){return new JSONArray();}

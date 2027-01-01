@@ -107,6 +107,33 @@ final class AppBridge {
     StringBuilder hex=new StringBuilder();for(byte b:digest)hex.append(String.format(java.util.Locale.US,"%02x",b&255));
     return hex.toString();
   }
+  /** Renewable, idempotent route observation, not an external effect or
+   * a durable acquisition request. Use the same exact installed signer and
+   * current owner peer approval as the public bridge. Never allocate one
+   * permanent dispatch journal entry for every ten-second heartbeat. */
+  static JSONObject observeNexusDownloadRoute(Context context,JSONObject observation)throws Exception{
+    Context app=context.getApplicationContext();String pkg="com.asterion.nexus";
+    Approval expected=currentApproval(app,pkg);
+    Bundle args=new Bundle();args.putInt("protocol_version",1);
+    args.putString("request_id","route-"+java.util.UUID.randomUUID());
+    args.putString("action","download.route.observe");
+    args.putString("payload_json",observation.toString());
+    Future<Bundle> pending=submitApproved(app,pkg,expected,"asterion.v1.invoke",null,args,()->{
+      long age=android.os.SystemClock.elapsedRealtime()-observation.getLong("elapsed_realtime_ms");
+      if(age<0||age>10000L)throw new SecurityException("route observation expired before dispatch");
+      if("active".equals(observation.getString("state"))&&!ControlNexusRoutePublisher.stillCurrent(app,observation))
+        throw new SecurityException("route changed before dispatch");
+    });
+    try{
+      Bundle result=pending.get(4,TimeUnit.SECONDS);
+      if(result==null)throw new IllegalStateException("Route observation not acknowledged");
+      String raw=result.getString("result_json","");
+      if(raw.isEmpty()||raw.length()>8192)throw new IllegalStateException("Invalid route observation response");
+      JSONObject receipt=new JSONObject(raw);requireCurrentApproval(app,pkg,expected);
+      if(!Boolean.TRUE.equals(receipt.opt("ok"))||!"completed".equals(receipt.opt("status")))throw new SecurityException("Nexus did not admit route evidence");
+      return receipt;
+    }finally{if(!pending.isDone())pending.cancel(true);CALLS.purge();}
+  }
   private static boolean sameOperationAuthority(SharedPreferences p,String id,Approval expected){
     return PartnerDispatchPolicy.sameOperationAuthority(p.getString("request_epoch:"+id,""),
         p.getLong("request_version:"+id,-1),p.getLong("request_update:"+id,0),
@@ -265,6 +292,18 @@ final class AppBridge {
         if(!(module instanceof String)||!ACTION.matcher((String)module).matches())return incompleteInventory(pkg);
         supported.put("module",module);
       }
+      if(PartnerDispatchPolicy.nexusDownloader(pkg,action)&&entry.has("receiving_modules")){
+        JSONArray listed=entry.optJSONArray("receiving_modules");
+        if(listed==null)return incompleteInventory(pkg);
+        JSONArray receivers=new JSONArray();java.util.HashSet<String> seenReceivers=new java.util.HashSet<>();
+        for(int j=0;j<listed.length();j++){
+          Object receiver=listed.opt(j);
+          if(!(receiver instanceof String)||((String)receiver).isBlank()||((String)receiver).length()>128||
+             ((String)receiver).codePoints().anyMatch(Character::isISOControl)||!seenReceivers.add((String)receiver))return incompleteInventory(pkg);
+          receivers.put(receiver);
+        }
+        supported.put("receiving_modules",receivers);
+      }
       if(entry.has("typed_contract")){
         JSONObject advertised=entry.optJSONObject("typed_contract");
         if(advertised==null)return incompleteInventory(pkg);
@@ -383,6 +422,7 @@ final class AppBridge {
        !expectedRevision.matches("[a-f0-9]{64}")))throw new IllegalArgumentException("Invalid partner authority revision");
     JSONObject data=input.optJSONObject("payload");
     if(data==null)data=new JSONObject();
+    String receivingModule=PartnerDispatchPolicy.nexusDownloader(pkg,action)?data.optString("module", ""):"";
     String payload=data.toString();
     if(payload.length()>4096)throw new IllegalArgumentException("Payload exceeds 4096 characters");
     byte[] payloadBytes=MessageDigest.getInstance("SHA-256").digest(payload.getBytes(java.nio.charset.StandardCharsets.UTF_8));
@@ -410,7 +450,7 @@ final class AppBridge {
     }
     JSONObject pack=capabilities(ctx,pkg,expected);
     boolean matchingRoute=false;
-    JSONObject typedContract=null;
+    JSONObject typedContract=null;JSONArray receiverInventory=null;
     int routesWithAction=0;
     JSONArray actions=pack.optJSONArray("actions");
     boolean available=pack.optBoolean("ok",false)&&pack.optBoolean("capabilities_available",false)&&actions!=null;
@@ -423,7 +463,7 @@ final class AppBridge {
         routesWithAction++;
         if(selectedIntent==null||(selectedIntent.equals(offered.optString("intent",""))&&
             java.util.Objects.equals(selectedModule,offered.optString("module","")))){
-          matchingRoute=true;typedContract=offered.optJSONObject("typed_contract");
+          matchingRoute=true;typedContract=offered.optJSONObject("typed_contract");receiverInventory=offered.optJSONArray("receiving_modules");
         }
       }
     // Binder v1 receives just the action name. Owner selection does not
@@ -434,6 +474,11 @@ final class AppBridge {
       .put("request_id",requestId).put("status","not_dispatched").put("reason",reason)
       .put("capability_reason",available?null:pack.optString("reason",""))
       .put("dispatch_attempted",false).put("retry_safe",true);
+    if(PartnerDispatchPolicy.nexusDownloader(pkg,action)&&!receivingModule.isEmpty()){
+      boolean listed=false;if(receiverInventory!=null)for(int i=0;i<receiverInventory.length();i++)if(receivingModule.equals(receiverInventory.opt(i)))listed=true;
+      if(!listed)return new JSONObject().put("ok",false).put("package",pkg).put("request_id",requestId).put("status","not_dispatched")
+        .put("reason","receiving_module_not_advertised").put("dispatch_attempted",false).put("retry_safe",false);
+    }
     if(typedContract!=null&&!PartnerTypedContract.accepts(typedContract.getJSONObject("input"),data))
       return new JSONObject().put("ok",false).put("package",pkg).put("request_id",requestId)
         .put("status","not_dispatched").put("reason","reviewed_payload_does_not_match_current_typed_contract")
@@ -471,6 +516,7 @@ final class AppBridge {
       if(typedContract!=null)journal.putString("typed_contract:"+requestId,typedContract.toString())
           .putString("typed_revision:"+requestId,pack.getString("authority_revision"));
       else journal.remove("typed_contract:"+requestId).remove("typed_revision:"+requestId);
+      if(PartnerDispatchPolicy.nexusDownloader(pkg,action))journal.putString("download_receiver:"+requestId,receivingModule);
       if(!journal.commit())throw new IllegalStateException("Unable to save durable operation receipt");
     }
     Bundle args=new Bundle();
@@ -499,6 +545,7 @@ final class AppBridge {
       String raw=result.getString("result_json","");
       if(raw.length()>8192)throw new IllegalStateException("Partner result exceeds size limit");
       JSONObject receipt=validatedReceipt(raw,requestId,pkg,action);
+      validateDownloadBinding(ctx,pkg,action,requestId,receipt);
       status=receipt.getString("status");
       requireCurrentApproval(ctx,pkg,expected);
       if(!exactPartnerReceipt(receipt,requestId))
@@ -598,7 +645,21 @@ final class AppBridge {
        !PartnerDispatchPolicy.matchingOptionalReceiptField(pkg,value.has("package"),value.opt("package"))||
        !PartnerDispatchPolicy.matchingOptionalReceiptField(action,value.has("action"),value.opt("action")))
       throw new IllegalStateException("Invalid partner receipt identity or state");
+    if(PartnerDispatchPolicy.nexusDownloader(pkg,action)&&"completed".equals(status)){
+      JSONObject p=value.optJSONObject("publication");
+      if(p==null||!BrowserDownloadContract.verifiedNativePublication(value.optString("architecture"),p.optString("schema"),
+          p.optString("work"),value.optString("engine_receipt"),p.optString("module"),value.optString("receiving_module"),
+          p.opt("members"),value.opt("members_total"),value.opt("members_verified"),p.opt("outputs"),p.opt("bytes"),p.optString("manifestSha256")))
+        throw new IllegalStateException("Nexus has not supplied an exact native publication receipt");
+    }
     return value;
+  }
+  private static void validateDownloadBinding(Context ctx,String pkg,String action,String requestId,JSONObject receipt)throws Exception{
+    if(!PartnerDispatchPolicy.nexusDownloader(pkg,action)||!"native-download-v11".equals(receipt.opt("architecture")))return;
+    String expectedWork=NexusLibraryProtocol.hash(("control-exact-work\u0000control-browser:"+requestId).getBytes(java.nio.charset.StandardCharsets.UTF_8));
+    String expectedReceiver=prefs(ctx).getString("download_receiver:"+requestId,"");
+    if(!expectedWork.equals(receipt.opt("engine_receipt"))||!expectedReceiver.isEmpty()&&!expectedReceiver.equals(receipt.opt("receiving_module")))
+      throw new SecurityException("Nexus reported a different durable work or receiving module");
   }
   // Separate from the provider's last operation state: a status reply of
   // "running" does not prove a previously submitted cancellation was rejected.
@@ -617,8 +678,16 @@ final class AppBridge {
     String binding=saved.substring(0,saved.indexOf('|'));
     String action=binding.substring(pkg.length()+1);
     String prior=saved.substring(binding.length()+1);
-    if(!sameOperationAuthority(prefs(ctx),requestId,cert))
-      return retainedAuthorityMismatch(pkg,requestId,prior);
+    boolean recoveryAfterUpgrade=!sameOperationAuthority(prefs(ctx),requestId,cert);
+    if(recoveryAfterUpgrade){
+      // A replacement approval or another partner cannot recover this job.
+      // Same signer/approval epoch may query the durable native one-off only;
+      // resume a cancellation only after that exact status proves continuity.
+      if(cancel||!PartnerDispatchPolicy.nexusDownloader(pkg,action)||!cert.epoch.equals(prefs(ctx).getString("request_epoch:"+requestId,""))||
+          prefs(ctx).getString("download_receiver:"+requestId,"").isBlank())return retainedAuthorityMismatch(pkg,requestId,prior);
+      JSONObject pack=capabilities(ctx,pkg,cert);JSONArray actions=pack.optJSONArray("actions");
+      if(!pack.optBoolean("ok")||pack.optInt("pack_version")<2||actions==null||!uniqueAction(actions,action))return retainedAuthorityMismatch(pkg,requestId,prior);
+    }
     if("not_dispatched".equals(prior)||"partner_not_dispatched".equals(prior))
       return new JSONObject().put("ok",false).put("package",pkg).put("request_id",requestId)
         .put("status",prior).put("reason","No admitted partner operation to query or cancel");
@@ -669,6 +738,7 @@ final class AppBridge {
       String raw=reply.getString("result_json","");
       if(raw.length()>8192)throw new IllegalStateException("Partner response too long");
       JSONObject result=validatedReceipt(raw,requestId,pkg,action);
+      validateDownloadBinding(ctx,pkg,action,requestId,result);
       String outcome=result.getString("status");
       requireCurrentApproval(ctx,pkg,cert);
       if(!exactPartnerReceipt(result,requestId))
@@ -691,6 +761,8 @@ final class AppBridge {
       }
       // A cancellation acknowledgement is not proof of cancellation.
       // Store its explicit state, subject to the same monotonic rule.
+      if(recoveryAfterUpgrade&&!"native-download-v11".equals(result.opt("architecture")))
+        return retainedAuthorityMismatch(pkg,requestId,prior);
       if(result.getBoolean("ok")||PartnerDispatchPolicy.terminal(outcome)){
         synchronized(LOCK){
           requireCurrentApproval(ctx,pkg,cert);
@@ -701,8 +773,9 @@ final class AppBridge {
             return new JSONObject().put("ok",false).put("package",pkg)
               .put("request_id",requestId).put("status",previousStatus)
               .put("reason","stale_or_conflicting_partner_observation");
-          if(!prefs(ctx).edit().putString(key,binding+"|"+outcome).commit())
-            throw new IllegalStateException("Partner observation could not be persisted");
+          SharedPreferences.Editor observation=prefs(ctx).edit().putString(key,binding+"|"+outcome);
+          if(recoveryAfterUpgrade)observation.putLong("request_version:"+requestId,cert.version).putLong("request_update:"+requestId,cert.lastUpdate);
+          if(!observation.commit())throw new IllegalStateException("Partner observation could not be persisted");
         }
       }
       JSONObject observed=observedResult(cert,pkg,action,requestId,result);

@@ -27,6 +27,14 @@ public final class NexusOperationalClientHost{
    if(System.getProperty("control.kernel")!=null){JSONObject answer=NexusOperationalAcquisition.askText(lease,D,C,"What does Nexus use?",1024,stop,NexusOperationalClientHost::nativeAsk);JSONObject nativeResult=answer.getJSONObject("nativeResult");require(nativeResult.getString("answer").contains("Nexus uses memory.")&&nativeResult.getJSONObject("reviewedEvidence").getJSONArray("sourceReceipts").getJSONObject(0).getString("sourceSha256").equals(sha));require(r.opens==2);System.out.println("actual Nexus verified byte stream fed same native conditional source reasoning; exact receipt and answer verified");}
    r.refusal="REVOKED";denied(()->lease.read(D,C,stop));r.refusal=null;
   }
+  // Independent ordinary source must work without fabricating a parent Character.
+  r.receipt=NexusOperationalProtocolHost.catalog(NexusOperationalProtocolHost.item(D,C,"library.original","text/plain",bytes.length,sha));
+  try(var independent=NexusOperationalLibraryClient.originalConsent(app).acceptRead(consent())){
+   require(independent.metadata(stop).length()==1);
+   try(var exact=independent.read(D,C,stop)){require(exact.exactText(128).getJSONObject("reviewedSource").getString("text").equals("Nexus uses memory."));}
+   r.refusal="REVOKED";denied(()->independent.read(D,C,stop));r.refusal=null;
+  }
+  NexusOperationalProtocolHost.main(new String[0]);
   String operation="12345678-1234-4234-8234-123456789abc",namespace="87654321-4321-4321-8321-cba987654321";
   bytes=new byte[300];java.util.Arrays.fill(bytes,(byte)72);sha=NexusLibraryProtocol.hash(bytes);var request=new NexusOperationalLibraryProtocol.WriteRequest(operation,"K02",namespace,B,bytes.length,sha);
   r.writeReceipt=new JSONObject().put("contract",NexusLibraryProtocol.CONTRACT).put("state","committed").put("operationId",operation).put("projectId","Control").put("collectionId","nexus-control-v1-"+A).put("itemId",D).put("profile","K02").put("namespace",namespace).put("revision",B).put("sha256",sha).put("bytes",bytes.length);

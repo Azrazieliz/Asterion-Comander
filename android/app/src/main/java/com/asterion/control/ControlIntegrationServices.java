@@ -83,7 +83,7 @@ final class ControlIntegrationServices {
     static JSONObject contextCatalog(Context app,String original,ControlNativeCognition.Kernel invoke){
         try{
             Cached old=cached;String lower=original.toLowerCase(Locale.ROOT);
-            boolean relevant=lower.matches("(?s).*\\b(skill[s]?|plug[- ]?in[s]?|connector[s]?|integrations?|laborator(y|ies)|labs?|crawl(er|ers|ing)?|research|experiment[s]?|sources?|website[s]?|capabilities)\\b.*")
+            boolean relevant=lower.matches("(?s).*\\b(skill[s]?|plug[- ]?in[s]?|connector[s]?|integrations?|laborator(y|ies)|labs?|crawl(er|ers|ing)?|research|experiment[s]?|sources?|website[s]?|capabilities|nexus|preferences?|ratings?|appreciation|objectives?|calibration|improvements?)\\b.*")
                 ||lower.startsWith("integration ")||lower.startsWith("confirm integration")||lower.startsWith("build hybrid workflow ")||lower.startsWith("create hybrid workflow ")||lower.startsWith("complete hybrid workflow ")||lower.startsWith("continue hybrid workflow ")||lower.startsWith("review hybrid draft ");
             if(old==null&&!relevant)return null;
             if((lower.startsWith("integration ")||lower.startsWith("confirm integration"))&&recentCombined!=null&&pairing(app).equals(recentCombinedPairing)&&System.currentTimeMillis()-recentCombinedTime<60000)
@@ -102,9 +102,12 @@ final class ControlIntegrationServices {
                     partners.put(new JSONObject().put("package",entry.getString("package")).put("name",entry.optString("name"))
                         .put("authorityRevision",pack.getString("authority_revision")).put("ownerApproved",true).put("actions",unique));}
             }catch(Exception unavailable){}
-            if(partners.length()==0){if(worker!=null){recentCombined=new JSONObject(worker.toString());recentCombinedPairing=pairing(app);recentCombinedTime=System.currentTimeMillis();}return worker;}
+            JSONObject nexus=null;
+            if(relevant)try{nexus=NexusPreferenceClient.catalogOffer(app);}catch(Exception unavailable){}
+            if(partners.length()==0&&nexus==null){if(worker!=null){recentCombined=new JSONObject(worker.toString());recentCombinedPairing=pairing(app);recentCombinedTime=System.currentTimeMillis();}return worker;}
             JSONObject merged=invoke.call(new JSONObject().put("operation","cognition.integration.catalog.compose")
-                .put("worker",worker==null?JSONObject.NULL:worker).put("partners",partners));
+                .put("worker",worker==null?JSONObject.NULL:worker).put("partners",partners)
+                .put("nexusPreference",nexus==null?JSONObject.NULL:nexus));
             if(CATALOG_SCHEMA.equals(merged.opt("schema"))){recentCombined=new JSONObject(merged.toString());recentCombinedPairing=pairing(app);recentCombinedTime=System.currentTimeMillis();return merged;}return worker;
         }catch(Exception unavailable){return null;}
     }
@@ -320,7 +323,7 @@ final class ControlIntegrationServices {
             String utterance=result.getJSONObject("meaning").getString("utteranceSource");boolean transientTurn=utterance.startsWith("transient:");
             String sourceRoot=transientTurn?utterance:"acquired:"+ControlReviewedEvidence.sha(conversation+"\n"+receipt.getString("requestId")+"\n"+receipt.getString("payloadSha256"));
             if(!transientTurn)store.apply("source.put",new JSONObject().put("id",sourceRoot).put("kind","conversation").put("project",project).put("conversation_id",conversation)
-                .put("text",receipt.getString("payloadJson")).put("sha256",receipt.getString("payloadSha256")).put("uri","asterion-worker://integration/"+receipt.getString("capability"))
+                .put("text",receipt.getString("payloadJson")).put("sha256",receipt.getString("payloadSha256")).put("uri",(NexusPreferenceClient.readCapability(receipt.getString("capability"))?"asterion-nexus://preference/":"asterion-worker://integration/")+receipt.getString("capability"))
                 .put("revision",receipt.getString("revision")),"conversation:"+conversation);
             admitted=invoke.call(new JSONObject().put("operation","cognition.integration.observe").put("plan",plan).put("receipt",receipt).put("sourceRoot",sourceRoot)
                 .put("knowledge",context.getJSONObject("knowledge")).put("grant",new JSONObject().put("memoryBytes",Math.max(1L<<20,owner.optLong("memory_bytes",32L<<20)/4))));
@@ -371,6 +374,17 @@ final class ControlIntegrationServices {
     static JSONObject finish(Context app,ControlCognitiveStore store,JSONObject owner,JSONObject result,ControlNativeCognition.Kernel invoke)throws Exception{
         JSONObject plan=result.getJSONObject("plan");
         String user=owner.optString("text","").trim().toLowerCase(Locale.ROOT).replaceAll("[.!]$","");
+        if(NexusPreferenceClient.readCapability(plan.optString("capability"))){
+            if(!"integration-read".equals(plan.opt("kind"))||!plan.optString("originalSource").matches("(utterance|transient):[0-9a-f]{64}"))
+                throw new SecurityException("source_bound_Nexus_preference_plan_required");
+            JSONObject receipt=NexusPreferenceClient.observe(app,plan,invoke);
+            JSONObject admitted=admit(app,store,owner,result,invoke,plan,receipt);
+            JSONObject data=receipt.getJSONObject("payload");
+            return result.put("state","answered").put("phase","done").put("blocked",false).put("blockKind",JSONObject.NULL).put("blocker",JSONObject.NULL)
+                .put("objectiveComplete",false).put("answers",new JSONObject().put("status","integration-observation").put("observed",receipt)
+                    .put("nativeObservationAdmission",new JSONObject().put("state",admitted.optString("state")).put("addedSourceAttributedFacts",admitted.optInt("addedSourceAttributedFacts")))
+                    .put("externalEffectsAuthorized",false)).put("answer",NexusPreferencePresentation.describe(plan.getString("capability"),data));
+        }
         if(!user.equals("confirm integration")&&!user.matches("integration [1-9][0-9]*"))throw new SecurityException("explicit_integration_selection_required");
         if(!"integration-read".equals(plan.opt("kind"))||!plan.optString("originalSource").matches("(utterance|transient):[0-9a-f]{64}"))
             throw new SecurityException("source_bound_integration_plan_required");

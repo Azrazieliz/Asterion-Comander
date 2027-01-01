@@ -52,10 +52,19 @@ final class NexusOperationalLibraryClient {
             NexusLibraryProtocol.require(signer.equals(identity(app)),"Nexus installed signer changed");Bundle b=result.getExtras();NexusLibraryProtocol.require(b!=null&&b.keySet().equals(java.util.Set.of("scope","contract","authority","expires_at_ms")),"Unexpected Nexus consent record");
             JSONObject row=new JSONObject().put("scope",b.getString("scope")).put("contract",b.getString("contract")).put("authority",b.getString("authority")).put("expires_at_ms",b.getLong("expires_at_ms"));return NexusLibraryProtocol.Grant.accept(row,System.currentTimeMillis(),SystemClock.elapsedRealtime());
         }
-        ReadLease acceptRead(Intent result)throws Exception{NexusLibraryProtocol.require(!NexusOperationalLibraryProtocol.REQUEST_WRITE.equals(mode),"Write consent is not a read scope");return new ReadLease(app,signer,mode,accept(result));}
+        JSONObject acceptPlan(Intent result)throws Exception{
+            NexusLibraryProtocol.require(NexusOperationalLibraryProtocol.REQUEST_ANIMATION.equals(mode)&&accepted.compareAndSet(false,true)&&result!=null&&
+                result.getData()==null&&result.getClipData()==null&&signer.equals(identity(app)),"Exact signed Animation plan result required");
+            Bundle e=result.getExtras();NexusLibraryProtocol.require(e!=null&&e.keySet().equals(java.util.Set.of("contract","brief","state")),"Unexpected Nexus plan result");
+            String hash=NexusSpecialistDelivery.digest(new JSONObject(brief).getJSONObject("body"));
+            NexusLibraryProtocol.require(NexusLibraryProtocol.CONTRACT.equals(e.getString("contract"))&&hash.equals(e.getString("brief"))&&"private-plan-retained".equals(e.getString("state")),"Exact private Animation plan not established");
+            return new JSONObject().put("contract",e.getString("contract")).put("brief",hash).put("state",e.getString("state"));
+        }
+        ReadLease acceptRead(Intent result)throws Exception{NexusLibraryProtocol.require(!NexusOperationalLibraryProtocol.REQUEST_WRITE.equals(mode)&&!NexusOperationalLibraryProtocol.REQUEST_ANIMATION.equals(mode),"Write or plan consent is not a read scope");return new ReadLease(app,signer,mode,accept(result));}
         WriteLease acceptWrite(Intent result)throws Exception{NexusLibraryProtocol.require(NexusOperationalLibraryProtocol.REQUEST_WRITE.equals(mode),"Read consent is not a write scope");return new WriteLease(app,signer,accept(result));}
     }
     static Consent readConsent(Context app)throws Exception{return new Consent(app,NexusLibraryProtocol.READ,null);}
+    static Consent originalConsent(Context app)throws Exception{return new Consent(app,NexusOperationalLibraryProtocol.REQUEST_ORIGINAL,null);}
     static Consent writeConsent(Context app)throws Exception{return new Consent(app,NexusOperationalLibraryProtocol.REQUEST_WRITE,null);}
     /** The specialist brief must be an existing owner-authorized exact signed
      * brief supplied by the existing producer. Nexus validates it again. */

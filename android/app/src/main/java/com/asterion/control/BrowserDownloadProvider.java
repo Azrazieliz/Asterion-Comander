@@ -44,9 +44,12 @@ public final class BrowserDownloadProvider extends ContentProvider {
                     int version=extras.getInt("pack_version",0);
                     if(!revision.matches("[a-f0-9]{64}")||version<1)
                         throw new SecurityException("Missing signed transfer selection");
+                    String receiver=extras.getString("receiving_module", "");
+                    JSONObject payload=new JSONObject().put("url",url);
+                    if(!receiver.isBlank())payload.put("module",receiver);
                     result=AppBridge.invoke(c,new JSONObject().put("package",pkg).put("action",action)
                         .put("expected_authority_revision",revision).put("request_id",id)
-                        .put("payload",new JSONObject().put("url",url)),"download",module,version);
+                        .put("payload",payload),"download",module,version);
                 }else if("status".equals(method)||"cancel".equals(method)){
                     result=AppBridge.operation(c,pkg,id,"cancel".equals(method));
                     // Local write-ahead evidence, never a claim from the remote provider.
@@ -87,7 +90,8 @@ public final class BrowserDownloadProvider extends ContentProvider {
                     choices.put(new JSONObject().put("package",pkg).put("name",app.optString("name",pkg))
                         .put("action",row.getString("name")).put("module",row.optString("module",""))
                         .put("pack_version",pack.getInt("pack_version"))
-                        .put("authority_revision",pack.getString("authority_revision")));
+                        .put("authority_revision",pack.getString("authority_revision"))
+                        .put("receiving_modules",row.optJSONArray("receiving_modules")));
                 }
             }catch(Exception e){reason="capability_unavailable";}
             break;

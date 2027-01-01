@@ -126,6 +126,7 @@ final class BrowserDownloadContract {
             case "partner_queue_busy" -> "Control’s partner queue is busy. Check again when a slot is free.";
             case "unsupported_partner_pack","invalid_partner_capabilities" -> "Nexus returned an unsupported action list.";
             case "incomplete_partner_action_inventory" -> "Nexus returned an incomplete action list. Control cannot safely choose a download action.";
+            case "receiving_module_not_advertised" -> "The selected Nexus receiving module changed. Choose a current module before sending.";
             case "signed_download_not_advertised" -> "The current Nexus connection offers no download action.";
             case "ambiguous_partner_action_name" -> "Nexus assigned the same download name to more than one action. Control cannot choose between them.";
             default -> "Control could not verify the current Nexus download options.";
@@ -143,6 +144,15 @@ final class BrowserDownloadContract {
             case "completed" -> "completed (reported by the owning app)";
             default -> state==null?"outcome unknown":state.replace('_',' ');
         };
+    }
+    /** Completion is a signed provider's exact valid native publication summary, not a queued job or byte count. */
+    static boolean verifiedNativePublication(String architecture,String schema,String work,String engine,String module,String receiver,
+            Object memberCount,Object totalCount,Object verifiedCount,Object outputCount,Object bytes,String digest){
+        long members=counter(memberCount),total=counter(totalCount);
+        return "native-download-v11".equals(architecture)&&"nexus.control.download-publication/1".equals(schema)&&
+            work!=null&&work.matches("[a-f0-9]{64}")&&work.equals(engine)&&module!=null&&!module.isBlank()&&module.equals(receiver)&&
+            members>0&&members==total&&members==counter(verifiedCount)&&counter(outputCount)>0&&counter(bytes)>0&&
+            digest!=null&&digest.matches("[a-f0-9]{64}");
     }
     static boolean terminal(String status){
         return "completed".equals(status)||"failed".equals(status)||"rejected".equals(status)||

@@ -9,6 +9,7 @@ import java.util.Set;
  * Nexus provider source. This does not pretend the provider exposes a
  * broad catalog, arbitrary originals or reusable write authorization. */
 final class NexusOperationalLibraryProtocol {
+    static final String REQUEST_ORIGINAL="asterion.control.library.v1.request_original";
     static final String REQUEST_WRITE="asterion.control.library.v1.request_write";
     static final String REQUEST_ASSET="asterion.control.library.v1.request_asset";
     static final String REQUEST_ANIMATION="asterion.control.library.v1.request_animation";
@@ -20,11 +21,11 @@ final class NexusOperationalLibraryProtocol {
     static final class Item {
         final String id,revision,type,sha,mime,parentId,parentRevision;final long bytes;
         Item(JSONObject source)throws Exception{
-            type=NexusLibraryProtocol.text(source,"type");boolean original="original".equals(type);
+            type=NexusLibraryProtocol.text(source,"type");boolean original="original".equals(type), independent="library.original".equals(type);
             if(original)NexusLibraryProtocol.keys(source,"itemId","revision","type","bytes","sha256","mime","parentItemId","parentRevision");else NexusLibraryProtocol.keys(source,"itemId","revision","type","bytes","sha256","mime");
             id=NexusLibraryProtocol.text(source,"itemId");revision=NexusLibraryProtocol.text(source,"revision");sha=NexusLibraryProtocol.text(source,"sha256");mime=NexusLibraryProtocol.text(source,"mime");bytes=NexusLibraryProtocol.integer(source,"bytes");
-            NexusLibraryProtocol.require((original||MIME.containsKey(type))&&NexusLibraryProtocol.sha(id)&&NexusLibraryProtocol.sha(revision)&&NexusLibraryProtocol.sha(sha)&&bytes>=("K01".equals(type)?200:1)&&bytes<=NexusLibraryProtocol.MAX_READ,"Exact advertised Nexus item pin required");
-            NexusLibraryProtocol.require(mime.length()<=128&&mime.matches("[A-Za-z0-9.+_-]+/[A-Za-z0-9.+_-]+")&&(original||mime.equals(MIME.get(type))),"Nexus item MIME changed");
+            NexusLibraryProtocol.require((original||independent||MIME.containsKey(type))&&NexusLibraryProtocol.sha(id)&&NexusLibraryProtocol.sha(revision)&&NexusLibraryProtocol.sha(sha)&&bytes>=("K01".equals(type)?200:1)&&bytes<=NexusLibraryProtocol.MAX_READ,"Exact advertised Nexus item pin required");
+            NexusLibraryProtocol.require(mime.length()<=128&&mime.matches("[A-Za-z0-9.+_-]+/[A-Za-z0-9.+_-]+")&&(original||independent||mime.equals(MIME.get(type))),"Nexus item MIME changed");
             parentId=original?NexusLibraryProtocol.text(source,"parentItemId"):null;parentRevision=original?NexusLibraryProtocol.text(source,"parentRevision"):null;
             NexusLibraryProtocol.require(!original||NexusLibraryProtocol.sha(parentId)&&NexusLibraryProtocol.sha(parentRevision),"Exact original parent pin required");
         }
@@ -35,7 +36,9 @@ final class NexusOperationalLibraryProtocol {
         NexusLibraryProtocol.keys(reply,"contract","items");NexusLibraryProtocol.require(NexusLibraryProtocol.CONTRACT.equals(NexusLibraryProtocol.text(reply,"contract")),"Nexus scope contract changed");
         JSONArray array=reply.getJSONArray("items");NexusLibraryProtocol.require(array.length()>0&&array.length()<=64,"Unsupported Nexus scope item extent");Map<String,Item> byId=new LinkedHashMap<>();
         for(int i=0;i<array.length();i++){Item item=new Item(array.getJSONObject(i));NexusLibraryProtocol.require(byId.put(item.id,item)==null,"Duplicate Nexus source identity");}
-        if(NexusLibraryProtocol.READ.equals(mode)){
+        if(REQUEST_ORIGINAL.equals(mode)){
+            NexusLibraryProtocol.require(byId.values().stream().allMatch(item->"library.original".equals(item.type)&&item.parentId==null),"Only independently approved Library originals are available");
+        }else if(NexusLibraryProtocol.READ.equals(mode)){
             NexusLibraryProtocol.require(byId.values().stream().allMatch(item->"K01".equals(item.type)||"original".equals(item.type)),"Read scope cannot include specialist delivery");
             for(Item item:byId.values())if(item.parentId!=null){Item parent=byId.get(item.parentId);NexusLibraryProtocol.require(parent!=null&&"K01".equals(parent.type)&&parent.revision.equals(item.parentRevision),"Original not linked to exact owner-approved Character");}
             NexusLibraryProtocol.require(byId.values().stream().anyMatch(item->"K01".equals(item.type)),"Owner-selected Character source required");

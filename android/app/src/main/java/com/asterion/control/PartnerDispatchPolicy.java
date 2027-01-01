@@ -59,6 +59,7 @@ final class PartnerDispatchPolicy {
     return validReceipt(ok,status)||(ok&&nexusDownloadGate(pkg,action,status));
   }
   static boolean canObserve(String previous,String next,String pkg,String action){
+    if(nexusDownloader(pkg,action)&&"queued".equals(next)&&java.util.Set.of("running","in_progress","paused").contains(previous))return true;
     if(nexusDownloadGate(pkg,action,next))
       return previous!=null&&!terminal(previous)&&!"cancel_requested".equals(previous)&&!"not_dispatched".equals(previous);
     return canObserve(previous,next);

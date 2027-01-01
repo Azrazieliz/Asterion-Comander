@@ -47,19 +47,26 @@ public final class EgressService extends Service {
     }
     private boolean authorized(Message msg){
         if(msg.sendingUid<0)return false;
-        return getPackageManager().checkSignatures(android.os.Process.myUid(),msg.sendingUid)==PackageManager.SIGNATURE_MATCH;
+        try{
+            return msg.sendingUid==getPackageManager().getPackageUid("com.asterion.control",0)&&
+                getPackageManager().checkSignatures(android.os.Process.myUid(),msg.sendingUid)==PackageManager.SIGNATURE_MATCH;
+        }catch(Exception invalid){return false;}
     }
     private boolean receive(Message msg){
         if(closed||!authorized(msg))return true;
         if(msg.what==STOP){stopSelf();return true;}
         if(msg.replyTo==null)return true;
-        final Messenger reply=msg.replyTo;final int what=msg.what;
+        final Messenger reply=msg.replyTo;final int what=msg.what;final long probe=msg.getData().getLong("status_probe",-1);
         final ParcelFileDescriptor proposed=what==START_TUN?msg.getData().getParcelable("tun"):null;
         io.execute(()->{
             Bundle result=new Bundle();TorService service=tor;int port=service==null?-1:service.getSocksPort();
             if(what==START_TUN){
                 try{
-                    if(closed||proposed==null||port<=0||protectedTun!=null)throw new IllegalStateException("invalid system route handoff");
+                    if(closed||proposed==null||port<=0)throw new IllegalStateException("invalid system route handoff");
+                    if(protectedTun!=null){
+                        if(TProxyService.TProxyIsRunning())throw new IllegalStateException("protected path already running");
+                        protectedTun.close();protectedTun=null;
+                    }
                     // The TUN engine and Tor daemon run in the same explicitly
                     // excluded, signature-bound UID. No routed app's sockets
                     // are used to reach the relay. The descriptor grants access
@@ -74,6 +81,14 @@ public final class EgressService extends Service {
                     if(proposed!=null&&proposed!=protectedTun)try{proposed.close();}catch(Exception ignored){}
                     result.putBoolean("tunnel_running",false);
                 }
+            }
+            if(what==STATUS){
+                boolean running=false;
+                try{running=!closed&&service!=null&&protectedTun!=null&&TProxyService.TProxyIsRunning();}
+                catch(Exception|LinkageError unavailable){}
+                result.putBoolean("tunnel_running",running);
+                result.putLong("status_probe",probe);
+                result.putLong("observed_elapsed",android.os.SystemClock.elapsedRealtime());
             }
             result.putInt("socks_port",port);result.putInt("http_port",service==null?-1:service.getHttpTunnelPort());result.putBoolean("daemon_bound",service!=null);
             if(what==ROTATE&&service!=null&&service.getTorControlConnection()!=null){

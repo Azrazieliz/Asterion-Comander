@@ -3,6 +3,7 @@
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE"/>
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE"/>
+    <queries><package android:name="com.asterion.control"/></queries>
     <permission android:name="com.asterion.control.permission.TOR_EGRESS" android:protectionLevel="signature"/>
     <application android:allowBackup="false" android:label="Asterion network component" android:usesCleartextTraffic="false">
         <service android:name=".EgressService" android:exported="true" android:permission="com.asterion.control.permission.TOR_EGRESS" android:foregroundServiceType="specialUse" android:process=":egress">

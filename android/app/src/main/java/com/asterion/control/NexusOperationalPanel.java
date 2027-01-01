@@ -21,11 +21,41 @@ import java.util.function.Consumer;
  * technical surface. Nexus remains the consent and publication authority. */
 final class NexusOperationalPanel implements AutoCloseable {
     private final Activity owner;private final Executor work;private final IntSupplier allocate;private final BooleanSupplier active;private final Consumer<String> notice;private final ControlCognitionRuntime runtime;
-    private int pending=-1;private String mode,project;private NexusOperationalLibraryClient.Consent consent;private NexusOperationalLibraryClient.ReadLease read;
+    private int pending=-1;private String mode,project,specialistMode;private JSONObject specialistBrief;private NexusOperationalLibraryClient.Consent consent;private NexusOperationalLibraryClient.ReadLease read;
     private CancellationSignal stop;private File staged;private NexusOperationalLibraryProtocol.WriteRequest writeRequest;private boolean busy;
     NexusOperationalPanel(Activity owner,Executor work,IntSupplier allocate,BooleanSupplier active,Consumer<String> notice,ControlCognitionRuntime runtime){this.owner=owner;this.work=work;this.allocate=allocate;this.active=active;this.notice=notice;this.runtime=runtime;}
     boolean pending(){return pending>=0||busy;}
-    void startRead(){if(pending())return;try{consent=NexusOperationalLibraryClient.readConsent(owner);mode="read";pending=allocate.getAsInt();owner.startActivityForResult(consent.intent(),pending);}catch(Exception unavailable){pending=-1;notice.accept("The signed Nexus Library or its owner consent screen is unavailable.");}}
+    void startRead(){if(pending())return;new AlertDialog.Builder(owner).setTitle("Choose Nexus source")
+        .setItems(new String[]{"Library original","Character Knowledge","Signed creative asset delivery","Signed Animation plan","Signed Animation result"},(d,which)->{if(which<2)startScopedRead(which==0);else selectSpecialist(which==2?NexusOperationalLibraryProtocol.REQUEST_ASSET:which==3?NexusOperationalLibraryProtocol.REQUEST_ANIMATION:NexusOperationalLibraryProtocol.REQUEST_ANIMATION_RESULT);}).setNegativeButton("Cancel",null).show();}
+    private void selectSpecialist(String requestedMode){if(pending())return;specialistMode=requestedMode;mode="select-specialist";pending=allocate.getAsInt();
+        try{owner.startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT).setType("*/*").addCategory(Intent.CATEGORY_OPENABLE).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION),pending);}
+        catch(RuntimeException missing){pending=-1;retire();notice.accept("No signed brief picker is available.");}}
+    private void prepareSpecialist(Uri uri){busy=true;stop=new CancellationSignal();CancellationSignal cancel=stop;String selected=specialistMode;
+        work.execute(()->{try{
+            byte[] raw;try(InputStream input=owner.getContentResolver().openInputStream(uri)){if(input==null)throw new java.io.IOException("Missing exact signed brief");raw=input.readNBytes(96*1024+1);}
+            if(raw.length==0||raw.length>96*1024)throw new SecurityException("Unsupported signed brief extent");
+            String wire=java.nio.charset.StandardCharsets.UTF_8.newDecoder().onMalformedInput(java.nio.charset.CodingErrorAction.REPORT).decode(java.nio.ByteBuffer.wrap(raw)).toString();
+            JSONObject brief=new JSONObject(wire);NexusLibraryProtocol.require(wire.equals(NexusSpecialistDelivery.canonical(brief)),"Canonical signed brief required");
+            boolean asset=NexusOperationalLibraryProtocol.REQUEST_ASSET.equals(selected);NexusSpecialistDelivery.verifiedSigner(brief,"asterion.control.library.v1."+(asset?"asset":"animation")+".brief\n");
+            cancel.throwIfCanceled();JSONObject body=brief.getJSONObject("body");
+            owner.runOnUiThread(()->{busy=false;if(!active.getAsBoolean()||cancel.isCanceled()){retire();return;}specialistBrief=brief;
+                new AlertDialog.Builder(owner).setTitle("Review exact signed brief").setMessage(body.optString("project")+" · "+body.optString("name")+"\nNexus checks the signed project and asks for its own owner consent. No generic access is granted.")
+                    .setNegativeButton("Cancel",(d,w)->retire()).setOnCancelListener(d->retire()).setPositiveButton("Open in Nexus",(d,w)->{try{
+                        consent=NexusOperationalLibraryClient.specialistConsent(owner,selected,wire);mode="specialist";pending=allocate.getAsInt();owner.startActivityForResult(consent.intent(),pending);
+                    }catch(Exception unavailable){pending=-1;retire();notice.accept("Nexus specialist consent unavailable.");}}).show();});
+        }catch(Exception failed){failed("The selected signed project brief is invalid or unavailable.");}});
+    }
+    private void receiveSpecialist(Intent result){try{
+        if(NexusOperationalLibraryProtocol.REQUEST_ANIMATION.equals(specialistMode)){
+            JSONObject receipt=consent.acceptPlan(result);notice.accept("Private Animation plan retained in Nexus · "+receipt.optString("brief").substring(0,12)+". No finished result claimed.");retire();return;
+        }
+        read=consent.acceptRead(result);consent=null;busy=true;stop=new CancellationSignal();CancellationSignal cancel=stop;var lease=read;JSONObject brief=specialistBrief;
+        work.execute(()->{try(var pair=NexusSpecialistDelivery.read(lease,brief,cancel)){
+            String text="Exact signed delivery verified · "+pair.media.item.mime+"\n"+pair.media.item.bytes+" bytes · "+pair.media.item.sha+"\nThe actual media and accompanying receipt were both read and checked. Quality and engine integration were not established.";
+            owner.runOnUiThread(()->{busy=false;if(active.getAsBoolean()&&!cancel.isCanceled())new AlertDialog.Builder(owner).setTitle("Verified Nexus specialist delivery").setMessage(text).setPositiveButton("Done",null).show();retire();});
+        }catch(Exception unavailable){failed("No exact matching media and signed receipt could be verified.");}});
+    }catch(Exception unavailable){retire();notice.accept("No exact Nexus specialist scope or plan receipt was returned.");}}
+    private void startScopedRead(boolean original){if(pending())return;try{consent=original?NexusOperationalLibraryClient.originalConsent(owner):NexusOperationalLibraryClient.readConsent(owner);mode="read";pending=allocate.getAsInt();owner.startActivityForResult(consent.intent(),pending);}catch(Exception unavailable){pending=-1;notice.accept("The signed Nexus Library or its owner consent screen is unavailable.");}}
     void startWrite(String proposedProject){if(pending())return;EditText id=new EditText(owner);id.setSingleLine(true);id.setText(proposedProject==null||!proposedProject.matches("[A-Za-z0-9][A-Za-z0-9_-]{0,63}")?"General":proposedProject);
         new AlertDialog.Builder(owner).setTitle("Publish one signed Knowledge artifact to Nexus").setMessage("Select an existing signed native Asterion Knowledge file (K01–K07). Nexus will require its own owner-selected project and public signing trust. No overwrite or Library read access is granted.").setView(id).setNegativeButton("Cancel",null).setPositiveButton("Select signed file",(dialog,which)->{
             String value=id.getText().toString().trim();if(!value.matches("[A-Za-z0-9][A-Za-z0-9_-]{0,63}")){notice.accept("Enter a valid Nexus project ID.");return;}
@@ -34,6 +64,8 @@ final class NexusOperationalPanel implements AutoCloseable {
     }
     boolean receive(int request,int result,Intent data){if(request!=pending)return false;pending=-1;String selected=mode;mode=null;if(result!=Activity.RESULT_OK||data==null){retire();return true;}
         if("read".equals(selected)){try{read=consent.acceptRead(data);consent=null;loadItems();}catch(Exception denied){notice.accept("Nexus did not return an exact current owner-selected read scope.");retire();}}
+        else if("select-specialist".equals(selected)){Uri uri=data.getData();if(uri==null||!"content".equals(uri.getScheme())||(data.getFlags()&Intent.FLAG_GRANT_READ_URI_PERMISSION)==0){retire();return true;}prepareSpecialist(uri);}
+        else if("specialist".equals(selected)){receiveSpecialist(data);}
         else if("select-write".equals(selected)){Uri uri=data.getData();if(uri==null||!"content".equals(uri.getScheme())||(data.getFlags()&Intent.FLAG_GRANT_READ_URI_PERMISSION)==0){notice.accept("No exact owner-selected native file was granted.");retire();}else prepareWrite(uri);}
         else if("write".equals(selected)){try{var lease=consent.acceptWrite(data);consent=null;publish(lease);}catch(Exception denied){notice.accept("Nexus did not return a current single-use owner write scope.");retire();}}return true;}
     private void loadItems(){busy=true;stop=new CancellationSignal();CancellationSignal cancel=stop;var lease=read;work.execute(()->{try{JSONArray items=lease.metadata(cancel);owner.runOnUiThread(()->{busy=false;if(!active.getAsBoolean()||cancel.isCanceled()){retire();return;}String[] labels=new String[items.length()];for(int i=0;i<labels.length;i++){JSONObject r=items.optJSONObject(i);labels[i]=r.optString("type")+" · "+r.optLong("bytes")+" bytes · "+r.optString("revision").substring(0,12);}new AlertDialog.Builder(owner).setTitle("Owner-selected Nexus sources").setItems(labels,(d,which)->choose(items.optJSONObject(which))).setNegativeButton("Close access",(d,w)->retire()).setOnCancelListener(d->retire()).show();});}catch(Exception unavailable){failed("The exact selected Nexus sources could not be verified.");}});}
@@ -48,6 +80,6 @@ final class NexusOperationalPanel implements AutoCloseable {
     private void publish(NexusOperationalLibraryClient.WriteLease lease){busy=true;stop=new CancellationSignal();CancellationSignal cancel=stop;File file=staged;NexusOperationalLibraryProtocol.WriteRequest request=writeRequest;String ownerProject=project;work.execute(()->{try(lease){JSONObject receipt=lease.create(file,request,ownerProject,cancel);owner.runOnUiThread(()->{busy=false;if(active.getAsBoolean()&&!cancel.isCanceled())new AlertDialog.Builder(owner).setTitle("Nexus Knowledge publication verified").setMessage("Project "+receipt.optString("projectId")+"\nCollection "+receipt.optString("collectionId")+"\nExact committed revision "+receipt.optString("revision")).setPositiveButton("Done",null).show();retire();});}catch(Exception unavailable){failed("No exact committed Nexus receipt was obtained. The create will not be replayed. Check the existing Nexus collection/approval before any new attempt.");}});}
     private void failed(String text){owner.runOnUiThread(()->{busy=false;if(active.getAsBoolean())notice.accept(text);retire();});}
     void suspendActive(){if(busy&&stop!=null)stop.cancel();else if(read!=null&&pending<0)retire();}
-    private void retire(){if(stop!=null)stop.cancel();stop=null;busy=false;if(read!=null)read.close();read=null;consent=null;mode=null;if(staged!=null)staged.delete();staged=null;writeRequest=null;project=null;}
+    private void retire(){if(stop!=null)stop.cancel();stop=null;busy=false;if(read!=null)read.close();read=null;consent=null;mode=null;if(staged!=null)staged.delete();staged=null;writeRequest=null;project=null;specialistMode=null;specialistBrief=null;}
     @Override public void close(){pending=-1;retire();}
 }

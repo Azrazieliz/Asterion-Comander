@@ -24,6 +24,36 @@ pub fn compose_catalog(q:&Value)->Result<Value,String>{
  let mut rows=vec![];let mut delegated=vec![];let mut worker_revision=Value::Null;
  if !q["worker"].is_null(){rows.extend(catalog(&q["worker"])?.clone());delegated=q["worker"]["delegated"].as_array().cloned().unwrap_or_default();worker_revision=q["worker"]["catalogRevision"].clone();}
  let mut ids=rows.iter().filter_map(|r|r["id"].as_str().map(str::to_owned)).collect::<BTreeSet<_>>();
+ let local=&q["nexusPreference"];
+ if !local.is_null(){
+    if local["schema"]!="asterion.control.preference/1"||local["authoritativeOwner"]!="Nexus"{return Err("E_SCOPE: Nexus preference source authority".into());}
+    let authority=local["authorityRevision"].as_str().filter(|v|v.len()==64&&v.bytes().all(|c|c.is_ascii_hexdigit())).ok_or("E_EVIDENCE: exact signed Nexus preference authority")?;
+    let actual=local["readMethods"].as_array().ok_or("E_TYPE: actual Nexus preference methods")?;
+    let descriptions=[
+        ("snapshot","Personal preference understanding","Consult current Nexus personal preferences, conclusions, confidence, domain and circumstances"),
+        ("evidence","Personal preference supporting evidence","Consult relevant actual owner evidence or exact evidence identities, not a suggested rating as feedback"),
+        ("calibration","Preference calibration questions","Inspect optional actual uncertainty, individual questions or voluntary comparisons"),
+        ("calibration_agenda","Prepared preference questions","Consult the current prepared Nexus calibration agenda"),
+        ("usage_agenda","Consumption purpose questions","Consult actual optional Nexus usage context questions"),
+        ("objective_query","Nexus autonomous objectives","Consult actual acquisition, creative, character, research or learning objectives and retained progress"),
+        ("maintenance_query","Character Knowledge maintenance","Consult the actual identified character and series maintenance work"),
+        ("unknown_subject_query","Unresolved Knowledge subjects","Consult actual unknown repeated subjects and source-bound unresolved recurrence"),
+        ("improvement_query","Executable improvement reports","Consult actual retained specialist improvements, weaknesses, learning and validation"),
+        ("work_assessment","Personal appreciation of exact works","Consult predicted and personal appreciation for verified existing work SHA identities")
+    ];
+    let prefix="asterion.control.preference.v1.";
+    for method in actual{
+        let id=method.as_str().ok_or("E_TYPE: preference method")?;
+        let name=id.strip_prefix(prefix).ok_or("E_SCOPE: preference method namespace")?;
+        let (_,title,description)=descriptions.iter().find(|r|r.0==name).ok_or("E_SCOPE: preference read method")?;
+        if !ids.insert(id.into()){return Err("E_EVIDENCE: duplicate Nexus preference method".into());}
+        let mut row=json!({"id":id,"provider":"nexus-personal-knowledge","authorityRevision":authority,"category":"preferences",
+            "title":title,"description":description,"access":"local-read","inputSchema":{"type":"object","properties":{"payload":{"type":"object"}},
+            "required":["payload"],"additionalProperties":false},"argumentRoles":{"payload":"original-json-object"},
+            "availableMechanism":true,"externalEffectsAuthorized":false,"independentlyQualified":false});
+        row["revision"]=json!(hash(&row)?);rows.push(row);
+    }
+ }
  for partner in q["partners"].as_array().into_iter().flatten(){
   if partner["ownerApproved"]!=true{continue;}
   let package=partner["package"].as_str().filter(|v|!v.is_empty()&&v.chars().all(|c|c.is_ascii_alphanumeric()||c=='.'||c=='_')).ok_or("E_TYPE: partner package")?;
@@ -266,4 +296,25 @@ pub fn create_skill(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
  Ok(json!({"schema":"asterion.control.native-skill-creator/1","state":"typed-workflow-source-proposed","workflow":workflow,"workflowDigest":hash(&workflow)?,
  "selectedSourceCapabilities":selected,"actualNativeSourceWorkflowInference":source_workflow_evidence,"ownerProvidedCapabilitySelection":q["selectedCapabilities"].is_array(),"originalObjectivePreserved":true,"executableDefinitionGenerated":true,"ownerApprovalRequired":true,
  "actualExecutionEstablished":false,"externalEffectsAuthorized":false}))
+}
+
+#[cfg(test)]
+mod nexus_preference_contract_tests {
+    use super::*;
+    #[test]
+    fn signed_nexus_preference_catalog_contains_only_current_read_methods(){
+        let prefix="asterion.control.preference.v1.";
+        let names=["snapshot","evidence","calibration","calibration_agenda","usage_agenda","objective_query","maintenance_query","unknown_subject_query","improvement_query","work_assessment"];
+        let actual:Vec<_>=names.iter().map(|name|format!("{prefix}{name}")).collect();
+        let offer=json!({"schema":"asterion.control.preference/1","authoritativeOwner":"Nexus","authorityRevision":"a".repeat(64),"readMethods":actual});
+        let q=json!({"worker":null,"partners":[],"nexusPreference":offer});
+        let composed=compose_catalog(&q).expect("signed local read catalogue");
+        let rows=catalog(&composed).expect("verified descriptor revisions");
+        assert_eq!(rows.len(),10);
+        assert!(rows.iter().all(|row|row["provider"]=="nexus-personal-knowledge"&&row["access"]=="local-read"&&row["externalEffectsAuthorized"]==false));
+        let mut bad=q.clone();bad["nexusPreference"]["readMethods"]=json!([format!("{prefix}statement")]);
+        assert!(compose_catalog(&bad).is_err());
+        let absent=compose_catalog(&json!({"worker":null,"partners":[]})).unwrap();
+        assert_eq!(absent["state"],"unavailable");
+    }
 }
