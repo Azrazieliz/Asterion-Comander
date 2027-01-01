@@ -3013,6 +3013,31 @@ public final class ControlCognitionRuntime {
      * native objective. Originals stay in their owning store; the temporary
      * combined reasoning context is not silently promoted into canonical
      * memory or routed into the external action resolver. */
+    /** The same native reviewed-source computation as ordinary cognition,
+     * without any retained context, provider dispatch, Work offers, project
+     * learning or source acquisition. The sole original is a process-owned
+     * read-only historical Windows snapshot. */
+    JSONObject conversePrivateWindowsObservation(JSONObject original,JSONObject context,WindowsTransientObservation lease,
+            java.util.function.BooleanSupplier cancelled)throws Exception{
+        if(lease==null||!lease.current()||!ControlNativeCognition.OPERATION.equals(original.opt("operation")))throw new SecurityException("private_windows_source_revoked");
+        JSONObject source=lease.source();String root=source.getString("sourceRoot");
+        if(!root.startsWith("reviewed-windows-observation:")||!"typed-observation".equals(source.opt("kind"))||
+            !ControlReviewedEvidence.sha(source.getString("text")).equals(source.opt("sourceSha256")))throw new SecurityException("private_windows_source_changed");
+        JSONObject request=new JSONObject().put("operation",ControlNativeCognition.OPERATION).put("text",original.getString("text"))
+            .put("objectiveId",original.getString("objectiveId")).put("requestId",original.getString("requestId"))
+            .put("project",original.getString("project")).put("conversation_id",original.getString("conversation_id"))
+            .put("language","auto").put("reviewedSources",new JSONArray().put(source));
+        request.put("memory_bytes",resourceReservation(request));
+        java.util.function.BooleanSupplier stop=()->cancelled.getAsBoolean()||!lease.current();
+        java.util.concurrent.atomic.AtomicReference<JSONObject> learner=new java.util.concurrent.atomic.AtomicReference<>();
+        JSONObject result=transientInteraction(request,context,stop,quantum->{
+            if(stop.getAsBoolean())throw new InterruptedException("private_windows_source_revoked");
+            JSONObject computed=executeReviewedDialogueQuantum(quantum,request.getString("project"),request.getString("conversation_id"),true,learner,null);
+            if(stop.getAsBoolean())throw new InterruptedException("private_windows_source_revoked");return computed;
+        });
+        if(stop.getAsBoolean())throw new InterruptedException("private_windows_source_revoked");
+        return result.put("retention","private-transient-windows-observation").put("externalEffectsAuthorized",false);
+    }
     JSONObject converseReviewedEvidence(JSONObject original,JSONObject context,JSONArray sources,
                                       java.util.function.BooleanSupplier current,boolean useSavedContext,
                                       java.util.function.BooleanSupplier cancelled)throws Exception{

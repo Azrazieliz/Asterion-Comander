@@ -138,7 +138,7 @@ final class AssistantSession {
      * save/reuse state. Native context is not copied: exact source admission
      * on the next ordinary native turn supplies both roles. */
     boolean retainElysiumOrdinaryExchange(Context context,AssistantConversation owner,long revision,ElysiumOrdinaryHandoff.Exchange exchange){
-        if(busy()||conversation!=owner||owner.revision!=revision||exchange==null||!ControlAssistantPreferences.reuseHistory(context)||BrowserResearchText.PROJECT.equals(owner.project))return false;
+        if(busy()||conversation!=owner||owner.privateWindows()||owner.revision!=revision||exchange==null||!ControlAssistantPreferences.reuseHistory(context)||BrowserResearchText.PROJECT.equals(owner.project))return false;
         int originalSize=owner.messages.size();String oldTitle=owner.title;
         try{
             if(!exchange.valid())return false;
@@ -218,7 +218,7 @@ final class AssistantSession {
     private long lastNotification;
     void changed(){for(Runnable listener:listeners)listener.run();}
     void save(Context c){
-        if(deletingConversation())return;
+        if(conversation.privateWindows()||deletingConversation())return;
         try{ControlAssistantMemory.saveConversation(c,conversation);persistenceIssue="";}
         catch(Exception failure){persistenceIssue="History could not be saved. Keep this conversation open.";}
     }
@@ -508,8 +508,61 @@ final class AssistantSession {
     private boolean send(Context context,String prompt,String responseLocale,android.net.Uri image,boolean consumeDraft,boolean recording,boolean visualPdf,java.util.List<android.net.Uri> multipleImages){
         return send(context,prompt,responseLocale,image,consumeDraft,recording,visualPdf,multipleImages,null);
     }
+    private AssistantConversation privateWindowsReturn;
+    AssistantConversation newPrivateWindows(WindowsTransientObservation source){
+        if(busy()||conversation.privateWindows()||source==null||!source.current())return null;
+        AssistantConversation owner=new AssistantConversation();
+        try{owner.attachPrivateWindows(source);}catch(SecurityException unavailable){source.close();return null;}
+        privateWindowsReturn=conversation;
+        source.onRevoked(()->main.post(()->{if(conversation==owner){if(owner.running())cancel();owner.retirePrivateWindows();status="Original Windows pairing or content permission was revoked. Private discussion discarded.";changed();}else owner.retirePrivateWindows();}));
+        return owner;
+    }
+    void leavePrivateWindows(AssistantConversation owner){
+        if(owner==null||!owner.privateWindows())return;
+        if(owner==conversation&&owner.running())cancel();owner.retirePrivateWindows();privateWindowsReturn=null;
+    }
+    void closePrivateWindowsView(AssistantConversation owner){
+        if(owner==null||!owner.privateWindows()||conversation!=owner)return;
+        AssistantConversation original=privateWindowsReturn;leavePrivateWindows(owner);
+        conversation=original==null?new AssistantConversation():original;status="";changed();
+    }
+    private boolean sendPrivateWindows(Context context,String prompt,boolean consumeDraft){
+        final AssistantConversation target=conversation;final WindowsTransientObservation lease=target.windowsObservation;
+        if(busy()||!target.privateWindows()||lease==null||!lease.current()||prompt==null||prompt.isBlank()){status="Original private desktop observation unavailable. Reopen it from Windows controls.";changed();return false;}
+        final long generation=consumeDraft?target.beginDraft(prompt):target.begin(prompt);if(generation<0)return false;
+        final Context app=context.getApplicationContext();final JSONObject prior=target.windowsPrivateContext;
+        final String invocation="private-windows:"+UUID.randomUUID();final InferenceGate.Request request=new InferenceGate.Request();
+        activeRequest=request;activeNativeInvocation=invocation;status="Reasoning over the original historical desktop observation · private";changed();
+        try{work.execute(()->{
+            String answer="Private desktop reasoning did not complete.";String state="unresolved";JSONObject next=null;
+            try{
+                nativeRequests.begin(request);
+                JSONObject input=new JSONObject().put("operation",ControlNativeCognition.OPERATION).put("text",prompt.strip()).put("project",target.project)
+                    .put("conversation_id",target.id).put("objectiveId",invocation).put("requestId",invocation);
+                JSONObject result=ControlCognitionRuntime.get(app).conversePrivateWindowsObservation(input,prior,lease,request::isCancelled);
+                if(!request.isCancelled()&&lease.current()){
+                    ControlCognitivePresentation.Reply shown=ControlCognitiveResult.reply(ControlNativeCognition.OPERATION,result);
+                    if(shown.exactActionProposal()||"awaiting-action".equals(result.opt("state"))){answer="This private historical observation can be discussed, but no action was authorized. Use the paired Windows controls for any exact action review.";state="unresolved";}
+                    else{answer=shown.text();state=shown.state();next=result.optJSONObject("context");}
+                }
+            }catch(InterruptedException stopped){state="cancelled";answer="Private desktop reasoning stopped.";}
+            catch(Exception unavailable){/* No fabricated evidence or result. */}
+            finally{nativeRequests.end(request);}
+            final String output=answer,settled=state;final JSONObject continuation=next;
+            main.post(()->{
+                if(activeRequest!=request)return;activeRequest=null;activeNativeInvocation="";
+                if(conversation==target&&target.windowsObservation==lease&&lease.current()){
+                    boolean stopped=request.isCancelled();
+                    if(target.update(generation,stopped?"Private desktop reasoning stopped.":output,stopped?"cancelled":settled)&&!stopped)target.windowsPrivateContext=continuation;
+                    status="Private historical desktop observation · no external action or retained history";
+                }else{target.retirePrivateWindows();if(conversation==target)status="Original private observation unavailable; result discarded.";}
+                changed();
+            });
+        });}catch(java.util.concurrent.RejectedExecutionException unavailable){activeRequest=null;activeNativeInvocation="";target.update(generation,"Private desktop reasoning unavailable.","unresolved");changed();}
+        return true;
+    }
     private boolean send(Context context,String prompt,String responseLocale,android.net.Uri image,boolean consumeDraft,boolean recording,boolean visualPdf,java.util.List<android.net.Uri> multipleImages,NativeConversationAcousticSource.Lease acoustic){
-
+        if(conversation.privateWindows())return image==null&&multipleImages==null&&acoustic==null&&!recording&&sendPrivateWindows(context,prompt,consumeDraft);
         if(busy())return false;
         Context app=context.getApplicationContext();
         final AssistantConversation target=conversation;

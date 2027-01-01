@@ -40,6 +40,8 @@ public final class AssistantActivity extends Activity {
     private LinearLayout root,body,landingCharacterRow;
     private ScrollView transcript;
     private TextView title,status,send,model,project,selectedDocument,artifactStatus;
+    private final java.util.ArrayList<View> unavailableInPrivateWindows=new java.util.ArrayList<>();
+    private boolean ownsPrivateWindowsView;
     private EditText composer;
     private int bg,text,muted,panel,accent,edge;
     private TextToSpeech speech;
@@ -111,6 +113,7 @@ public final class AssistantActivity extends Activity {
         tools.addView(more);
     }
     private void copyMessage(AssistantConversation owner,AssistantConversation.Message message){
+        if(owner.privateWindows())return;
         if(session.conversation!=owner||!owner.messages.contains(message)||message.text.isBlank())return;
         ClipboardManager clipboard=getSystemService(ClipboardManager.class);
         if(clipboard==null){notice("Clipboard unavailable.");return;}
@@ -141,6 +144,7 @@ public final class AssistantActivity extends Activity {
             .setNegativeButton("Stay here",null).show();
     }
     private void rememberConversation(AssistantConversation current){
+        if(current.privateWindows())return;
         android.content.SharedPreferences.Editor last=getSharedPreferences("control",MODE_PRIVATE).edit();
         if(ControlAssistantPreferences.saveHistory(this)&&current.recoverable())last.putString("assistant_last_conversation",current.id);
         else last.remove("assistant_last_conversation");
@@ -153,8 +157,9 @@ public final class AssistantActivity extends Activity {
     }
     private void showConversation(AssistantConversation target){
         cancelTextAttachment();
+        if(session.conversation!=target&&session.conversation.privateWindows())session.leavePrivateWindows(session.conversation);
         session.conversation=target;session.status="";session.persistenceIssue="";
-        if(chatStartup.ready())session.recoverNativeWork(this);
+        if(chatStartup.ready()&&!target.privateWindows())session.recoverNativeWork(this);
         rememberConversation(target);render();
     }
     private void syncComposer(AssistantConversation owner){
@@ -191,6 +196,7 @@ public final class AssistantActivity extends Activity {
     }
     private void updateStatus(String value){status.setText(value);status.setVisibility(value==null||value.isBlank()?View.GONE:View.VISIBLE);}
     @Override public void onCreate(Bundle state){super.onCreate(state);ControlCameraCaptureProvider.clearOrphans(this);
+        ownsPrivateWindowsView=state!=null&&session.processInstance.equals(state.getString("assistant_process",""))&&state.getBoolean("private_windows_view",false);
         artifactOutcomeLost=state!=null&&state.getBoolean("artifact_export_in_progress",false)&&
             !session.processInstance.equals(state.getString("assistant_process",""));
         if(state!=null){
@@ -224,10 +230,10 @@ public final class AssistantActivity extends Activity {
         bar.addView(iconControl("edit","New conversation",this::newConversation));root.addView(bar);
         LinearLayout meta=DesignSystem.horizontal(this);meta.setPadding(dp(16),0,dp(16),dp(8));
         project=control("General",this::changeProject);project.setSingleLine(true);project.setEllipsize(android.text.TextUtils.TruncateAt.END);meta.addView(project,new LinearLayout.LayoutParams(0,-2,1));
-        meta.addView(iconControl("activity","Work and assistant settings",this::showChatWorkspace));
+        View workSettings=iconControl("activity","Work and assistant settings",this::showChatWorkspace);meta.addView(workSettings);unavailableInPrivateWindows.add(workSettings);
         root.addView(meta);
         model=control("",this::openNativeWork);model.setSingleLine(true);model.setEllipsize(android.text.TextUtils.TruncateAt.END);root.addView(model);
-        addLandingCharacter();
+        addLandingCharacter();unavailableInPrivateWindows.add(landingCharacterRow);
         body=DesignSystem.vertical(this);transcript=new ScrollView(this);transcript.setFillViewport(true);
         body.setPadding(dp(20),dp(8),dp(20),dp(20));transcript.addView(body);
         root.addView(transcript,new LinearLayout.LayoutParams(-1,0,1));
@@ -253,9 +259,9 @@ public final class AssistantActivity extends Activity {
         });
         LinearLayout actions=DesignSystem.horizontal(this);actions.setGravity(Gravity.BOTTOM);
         actions.setBackground(DesignSystem.shape(this,panel,edge,24));actions.setPadding(dp(3),dp(3),dp(3),dp(3));
-        actions.addView(iconControl("plus","Attach or manage sources",this::attach));
+        View attachAction=iconControl("plus","Attach or manage sources",this::attach);actions.addView(attachAction);unavailableInPrivateWindows.add(attachAction);
         actions.addView(composer,new LinearLayout.LayoutParams(0,-2,1));
-        actions.addView(iconControl("mic","Native conversation",this::openNativeConversation));
+        View voiceAction=iconControl("mic","Native conversation",this::openNativeConversation);actions.addView(voiceAction);unavailableInPrivateWindows.add(voiceAction);
         send=control("↑",()->{if(session.conversation.running()||session.importingModel())session.cancel();else submit();});
         send.setTextColor(Color.WHITE);send.setTextSize(24);send.setPadding(0,0,0,0);send.setGravity(Gravity.CENTER);
         DesignSystem.clickable(send,this,0xFF6546C7,0,22);actions.addView(send,new LinearLayout.LayoutParams(dp(48),dp(48)));
@@ -268,6 +274,16 @@ public final class AssistantActivity extends Activity {
         // Elysium owns the new vocal surface; no hidden system speech fallback.
         session.listeners.add(observer);render();
         Intent incoming=getIntent();
+        String privateWindowsId=incoming.getStringExtra(WindowsTransientObservation.EXTRA);incoming.removeExtra(WindowsTransientObservation.EXTRA);
+        if(state==null&&privateWindowsId!=null){
+            WindowsTransientObservation source=WindowsTransientObservation.claim(privateWindowsId);
+            if(source==null){notice("Original private Windows observation unavailable.");return;}
+            if(!idle()||session.conversation.privateWindows()||!session.conversation.draft().isBlank()||textAttachment.pending()||
+                activeArtifactEdit!=null&&activeArtifactEdit.unsaved()||!preserveBeforeSwitch()){source.close();notice("Finish the active conversation or draft before opening this private observation.");return;}
+            AssistantConversation privateConversation=session.newPrivateWindows(source);
+            if(privateConversation==null){source.close();notice("Original private Windows observation unavailable.");return;}
+            ownsPrivateWindowsView=true;showConversation(privateConversation);notice("Private historical Windows observation ready. Ask a question; nothing will be retained or executed.");return;
+        }
         String researchTerm=incoming.getStringExtra("research_term");
         java.util.ArrayList<String> researchIds=incoming.getStringArrayListExtra("research_ids"),
             researchDigests=incoming.getStringArrayListExtra("research_digests");
@@ -399,6 +415,7 @@ public final class AssistantActivity extends Activity {
             chatStartup.state()==AssistantChatStartup.State.NATIVE_UNAVAILABLE)chatStartup.start();
     }
     private void showChatWorkspace(){
+        if(session.conversation.privateWindows()){notice("This private discussion does not expose saved Work, sources or actions.");return;}
         AssistantConversation owner=session.conversation;
         OwnerWorkspace page=new OwnerWorkspace(this,"Work and assistant settings");
         page.row("activity","Work","Open projects, work and intelligence tools",()->{
@@ -443,6 +460,7 @@ public final class AssistantActivity extends Activity {
         landingCharacter.stop();reportLandingCharacter("");super.onStop();
     }
     private void restoreSavedConversation(Bundle state){
+        if(session.conversation.privateWindows())return;
         if(getLastNonConfigurationInstance() instanceof HistoryHandoff handoff){
             landingCharacter.resumeLocalPickerAfterRecreation(handoff.characterPicker);
             DeferredHistory read=handoff.pending;handoff.pending=null;
@@ -487,7 +505,7 @@ public final class AssistantActivity extends Activity {
     }
     private DeferredHistory pendingHistory;
     private boolean canRestore(DeferredHistory read){
-        return read!=null&&alive&&read.owner().matches(session.conversation)&&!session.conversation.recoverable()
+        return read!=null&&alive&&read.owner().matches(session.conversation)&&!session.conversation.privateWindows()&&!session.conversation.recoverable()
             &&!session.busy()&&!textAttachment.pending()&&ControlAssistantPreferences.saveHistory(this);
     }
     @Override public Object onRetainNonConfigurationInstance(){
@@ -532,7 +550,8 @@ public final class AssistantActivity extends Activity {
     @Override protected void onSaveInstanceState(Bundle state){
         persistDraftOnLeave();
         state.putString("assistant_process",session.processInstance);
-        if(ControlAssistantPreferences.saveHistory(this)&&session.conversation.recoverable())
+        if(ownsPrivateWindowsView&&session.conversation.privateWindows())state.putBoolean("private_windows_view",true);
+        if(!session.conversation.privateWindows()&&ControlAssistantPreferences.saveHistory(this)&&session.conversation.recoverable())
             state.putString("assistant_conversation_id",session.conversation.id);
         else if(canRestore(pendingHistory))state.putString("assistant_conversation_id",pendingHistory.id());
         state.putInt("draft_attachment_request_floor",AssistantTextAttachment.requestFloor());
@@ -552,6 +571,7 @@ public final class AssistantActivity extends Activity {
         if(nativeVoicePanel!=null){nativeVoicePanel.close();nativeVoicePanel=null;}
     }
     private void openNativeConversation(){
+        if(session.conversation.privateWindows()){notice("This private discussion does not expose saved Work, sources or actions.");return;}
         if(!alive||!idle())return;
         if(dictationAttempt.active()!=null||dictationPermissionPending||VoiceDialogueService.active!=null){
             notice("Stop the current voice or dictation session first.");return;
@@ -567,7 +587,8 @@ public final class AssistantActivity extends Activity {
     @Override protected void onDestroy(){
         closeNativeConversation();chatStartup.stop();alive=false;closeArtifactEditor();activeArtifactEdit=null;landingCharacter.destroy();cancelElysiumCamera(false);discardPendingCamera();sourceIntake.close();cancelTextAttachment();attachmentReader.shutdownNow();
         stopDictation();session.listeners.remove(observer);
-        stopAnswerSpeech();if(speech!=null)speech.shutdown();super.onDestroy();
+        stopAnswerSpeech();if(speech!=null)speech.shutdown();
+        if(ownsPrivateWindowsView&&isFinishing()&&!isChangingConfigurations()&&session.conversation.privateWindows())session.closePrivateWindowsView(session.conversation);super.onDestroy();
     }
     private void submit(){
         if(!chatStartup.ready()||!idle())return;
@@ -581,6 +602,8 @@ public final class AssistantActivity extends Activity {
     private void render(){
         if(!alive)return;
         AssistantConversation c=session.conversation;
+        if(c.privateWindows())getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);else getWindow().clearFlags(WindowManager.LayoutParams.FLAG_SECURE);
+        for(View control:unavailableInPrivateWindows)control.setVisibility(c.privateWindows()?View.GONE:View.VISIBLE);
         if(activeArtifactEdit!=null&&!activeArtifactEdit.current(c)){activeArtifactEdit=null;closeArtifactEditor();}
         if(cameraAttempt!=null&&!cameraAttempt.belongsTo(c))discardPendingCamera();
         sourceIntake.retireIfMoved(c);
@@ -589,15 +612,20 @@ public final class AssistantActivity extends Activity {
         AssistantDictation.Attempt capture=dictationAttempt.active();
         if(capture!=null&&(!capture.belongsTo(c,c.revision,c.draftVersion(),VoiceLanguageSettings.locale(this))||session.busy()))stopDictation();
         syncComposer(c);
-        composer.setEnabled(!session.deletingConversation());
+        composer.setEnabled(!session.deletingConversation()&&(!c.privateWindows()||c.windowsObservation!=null&&c.windowsObservation.current()));
+        int normalInput=android.text.InputType.TYPE_CLASS_TEXT|android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE|android.text.InputType.TYPE_TEXT_FLAG_CAP_SENTENCES;
+        int wantedInput=normalInput|(c.privateWindows()?android.text.InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS:0);
+        if(composer.getInputType()!=wantedInput)composer.setInputType(wantedInput);
+        composer.setImeOptions(c.privateWindows()?android.view.inputmethod.EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING:0);
+        composer.setImportantForAutofill(c.privateWindows()?View.IMPORTANT_FOR_AUTOFILL_NO:View.IMPORTANT_FOR_AUTOFILL_AUTO);
         if(!session.deletingConversation()&&ControlAssistantPreferences.saveHistory(this)&&c.recoverable()&&!c.unsavedDraftChange())rememberConversation(c);
-        title.setText(c.title);project.setText(c.project+(c.researchSelection==null?"":" · "+c.researchSelection.ids.size()+" sources"));
-        bindLandingCharacter();
+        title.setText(c.privateWindows()?"Private Windows discussion":c.title);project.setText(c.privateWindows()?"Historical observation · not saved":c.project+(c.researchSelection==null?"":" · "+c.researchSelection.ids.size()+" sources"));
+        bindLandingCharacter();if(c.privateWindows())landingCharacterRow.setVisibility(View.GONE);
         bindDraftSource(c);
         AssistantChatStartup.State startup=chatStartup.state();
         model.setText(startup.label);model.setContentDescription(startup.label);
-        model.setVisibility(startup==AssistantChatStartup.State.STORAGE_UNAVAILABLE||
-            startup==AssistantChatStartup.State.NATIVE_UNAVAILABLE?View.VISIBLE:View.GONE);
+        model.setVisibility(!c.privateWindows()&&(startup==AssistantChatStartup.State.STORAGE_UNAVAILABLE||
+            startup==AssistantChatStartup.State.NATIVE_UNAVAILABLE)?View.VISIBLE:View.GONE);
         refreshSendAction();
         updateStatus(!startup.notice.isEmpty()?startup.notice:
             !session.persistenceIssue.isEmpty()?session.persistenceIssue:session.status);
@@ -627,7 +655,8 @@ public final class AssistantActivity extends Activity {
                 if(m.reviewedSources!=null)turn.addView(label(m.reviewedSources.summary(),13,accent,true));
                 LinearLayout answer=DesignSystem.vertical(this);turn.addView(answer);
                 if(m.state.equals("running")){liveAnswer=answer;liveText=m.displayText();}
-                if(m.captureComparison){
+                if(c.privateWindows()){TextView privateText=label(m.displayText(),15,text,false);privateText.setTextIsSelectable(false);answer.addView(privateText);}
+                else if(m.captureComparison){
                     TextView comparison=label(m.text,15,text,false);
                     comparison.setTextIsSelectable(true);answer.addView(comparison);
                 }else if(m.role.equals("assistant")&&m.state.equals("completed")&&!m.visual&&!sourced)
@@ -644,7 +673,7 @@ public final class AssistantActivity extends Activity {
                         export.setOnClickListener(v->exportNativePublication(c,m,choice));answer.addView(export);
                     }
                 }
-                if(!m.state.equals("running")){
+                if(!c.privateWindows()&&!m.state.equals("running")){
                     LinearLayout tools=DesignSystem.horizontal(this);
                     java.util.List<TurnAction> secondary=new java.util.ArrayList<>();
                     if(!m.text.isBlank())tools.addView(iconControl("copy","Copy message",()->copyMessage(c,m)));
@@ -760,7 +789,7 @@ public final class AssistantActivity extends Activity {
             drawnConversation=c.id;drawnRevision=c.revision;drawnCount=c.messages.size();drawnRunning=c.running();
         }else if(liveAnswer!=null&&c.running()){
             String current=c.messages.get(c.messages.size()-1).displayText();
-            if(!current.equals(liveText)){liveAnswer.removeAllViews();AssistantMarkdown.render(this,liveAnswer,current,text,muted,panel);liveText=current;}
+            if(!current.equals(liveText)){liveAnswer.removeAllViews();if(c.privateWindows())liveAnswer.addView(label(current,15,text,false));else AssistantMarkdown.render(this,liveAnswer,current,text,muted,panel);liveText=current;}
         }
         if(conversationChanged||atBottom)transcript.post(()->{
             if(alive&&session.conversation==c)
@@ -768,6 +797,7 @@ public final class AssistantActivity extends Activity {
         });
     }
     private boolean submitSelection(AssistantConversation owner,AssistantConversation.Message message,String selection){
+        if(owner.privateWindows())return false;
         if(session.conversation!=owner||!owner.messages.contains(message)||!message.state.equals("completed")||!readyForConversationTurn())return false;
         return session.send(this,selection);
     }
@@ -800,7 +830,10 @@ public final class AssistantActivity extends Activity {
     }
     private void notice(String value){updateStatus(value);}
     private boolean idle(){if(session.busy()){notice("Finish or stop the active response or receipt check first.");return false;}return true;}
-    private void newConversation(){confirmDraftChange(()->{if(preserveBeforeSwitch())showConversation(new AssistantConversation());});}
+    private void newConversation(){
+        if(session.conversation.privateWindows()){if(idle())session.closePrivateWindowsView(session.conversation);return;}
+        confirmDraftChange(()->{if(preserveBeforeSwitch())showConversation(new AssistantConversation());});
+    }
     private boolean managementCurrent(AssistantConversation.Review review){
         if(!alive||!idle())return false;
         if(review.matches(session.conversation))return true;
@@ -808,6 +841,7 @@ public final class AssistantActivity extends Activity {
         return false;
     }
     private void rename(){
+        if(session.conversation.privateWindows()){notice("This private discussion does not expose saved Work, sources or actions.");return;}
         if(!idle())return;
         AssistantConversation.Review review=session.conversation.review();
         input("Conversation title",review.owner().title,value->{
@@ -891,6 +925,7 @@ public final class AssistantActivity extends Activity {
         });
     }
     private void changeProject(){
+        if(session.conversation.privateWindows()){notice("This private discussion does not expose saved Work, sources or actions.");return;}
         if(!idle())return;
         AssistantConversation.Review review=session.conversation.review();
         AssistantConversation owner=review.owner();
@@ -945,7 +980,10 @@ public final class AssistantActivity extends Activity {
             }catch(RuntimeException failure){notice("This conversation has no response to regenerate.");}
         });
     }
-    private void history(){historyPage("",null,java.util.List.of());}
+    private void history(){
+        if(session.conversation.privateWindows()){if(idle())session.closePrivateWindowsView(session.conversation);return;}
+        historyPage("",null,java.util.List.of());
+    }
     private void historyPage(String query,ControlAssistantMemory.HistoryCursor after,
                              java.util.List<ControlAssistantMemory.HistoryCursor> previous){
         if(!idle())return;
@@ -2017,6 +2055,7 @@ public final class AssistantActivity extends Activity {
         }
     }
     private void attach(){
+        if(session.conversation.privateWindows()){notice("This private discussion does not expose saved Work, sources or actions.");return;}
         if(textAttachment.pending()){
             new AlertDialog.Builder(this).setTitle("Text attachment in progress")
                 .setMessage("Keep waiting, or cancel without changing the draft.")
@@ -2585,7 +2624,7 @@ public final class AssistantActivity extends Activity {
         EditText question=new EditText(this);question.setText(attempt.owner.draft().strip());
         if(question.length()==0)question.setText("What do the important figures, text and visual relationships in this document mean?");
         LinearLayout fields=DesignSystem.vertical(this);fields.setPadding(dp(20),dp(10),dp(20),dp(10));
-        fields.addView(label(office?"Control reads the selected PowerPoint’s actual slide text, native shape geometry and internal raster pictures. Ask about a slide or figure to focus analysis. Exact picture relationships are preserved; full-slide rendering, animation and unsupported media are not established. Only this selected file is used; history can retain derived answer/evidence, not the original archive.":"Control renders relevant pages in the local isolated PDF worker and analyzes their actual grayscale visuals and original text geometry when available. Ask about a figure or page to focus the analysis. Only this selected file is used; history can retain derived answer/evidence, not the original PDF.",14,DesignSystem.MUTED,false));fields.addView(question);
+        fields.addView(label(office?"Control reads the selected PowerPoint’s actual ordered slide element composition, declared shape transforms and internal raster pictures. Ask about a slide or figure to focus analysis. Exact picture relationships are preserved; full-slide rendering, animation and unsupported media are not established. Only this selected file is used; history can retain derived answer/evidence, not the original archive.":"Control renders relevant pages in the local isolated PDF worker and analyzes their actual grayscale visuals and original text geometry when available. Ask about a figure or page to focus the analysis. Only this selected file is used; history can retain derived answer/evidence, not the original PDF.",14,DesignSystem.MUTED,false));fields.addView(question);
         AlertDialog review=new AlertDialog.Builder(this).setTitle(office?"Ask about the selected PowerPoint":"Ask about the selected PDF").setView(fields).setPositiveButton("Analyze locally",null).setNegativeButton("Cancel",null).create();
         review.setOnDismissListener(d->sourceIntake.cancel(attempt));
         review.setOnShowListener(d->review.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{

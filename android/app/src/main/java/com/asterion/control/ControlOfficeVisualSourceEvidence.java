@@ -20,7 +20,7 @@ import org.json.JSONObject;
  * a link, execute a macro, or retain original encoded package/image bytes. */
 final class ControlOfficeVisualSourceEvidence {
     static final String DOCUMENT_PREFIX="reviewed-selected-office-document:";
-    record Result(ControlSourceVisualObjectiveEvidence.Result evidence,String originalSha256,int slides,int admittedImages,int totalImages,int unresolvedPictures){}
+    record Result(ControlSourceVisualObjectiveEvidence.Result evidence,String originalSha256,int slides,int admittedImages,int totalImages,int unresolvedPictures,int sourceCompositions,int partialCompositions,int deferredCompositions){}
     private ControlOfficeVisualSourceEvidence(){}
     private static void permit(Context app,Uri uri,BooleanSupplier stop)throws Exception{
         if(stop.getAsBoolean()||Thread.currentThread().isInterrupted())throw new InterruptedException("office_visual_source_cancelled");
@@ -60,6 +60,8 @@ final class ControlOfficeVisualSourceEvidence {
             // ordinals; all remaining selected media stay eligible under
             // the actual aggregate source evidence/working-memory budget.
             java.util.Set<Integer> requested=ControlPdfPageSelection.explicit(objective.replaceAll("(?i)\\bslides?\\b","page").replaceAll("(?i)\\bdiapositives?\\b","page"),slides.length());
+            ControlOfficeCompositionEvidence.Result composition=ControlOfficeCompositionEvidence.reviewed(projection.model(),original,documentRoot,requested,Math.max(0,Math.min((12L<<20)/3,ProjectSourceText.availableHeap()/16)));
+            for(JSONObject source:composition.sources()){roots.add(source.getString("sourceRoot"));output.add(source);}retained+=composition.retainedBytes();
             ArrayList<JSONObject> ordered=new ArrayList<>();for(int i=0;i<rows.length();i++)ordered.add(rows.getJSONObject(i));ordered.sort(java.util.Comparator.comparingInt(r->priority(r,requested)));
             for(JSONObject row:ordered){permit(app,uri,stop);String part=row.getString("part"),pin=row.getString("originalMediaSha256");JSONArray placements=verifiedPlacements.get(part);JSONArray octets=row.optJSONArray("bytes");
                 if(!Boolean.TRUE.equals(row.opt("actualOriginalMediaBytesAdmitted"))||octets==null||octets.length()!=row.getLong("byteLength")||retained>=12L<<20){unresolved+=placements.length();continue;}
@@ -89,7 +91,7 @@ final class ControlOfficeVisualSourceEvidence {
                 finally{Arrays.fill(encoded,(byte)0);}
             }
             permit(app,uri,stop);
-            return new Result(new ControlSourceVisualObjectiveEvidence.Result(List.copyOf(output),""),original,slides.length(),admitted,rows.length(),unresolved);
+            return new Result(new ControlSourceVisualObjectiveEvidence.Result(List.copyOf(output),""),original,slides.length(),admitted,rows.length(),unresolved,composition.observed(),composition.partial(),composition.deferred());
         }finally{Arrays.fill(raw,(byte)0);}
     }
     private static int priority(JSONObject row,java.util.Set<Integer> wanted){JSONArray a=row.optJSONArray("placements");if(a!=null)for(int i=0;i<a.length();i++)if(wanted.contains(a.optJSONObject(i).optInt("slideOrdinal")))return 0;return 1;}

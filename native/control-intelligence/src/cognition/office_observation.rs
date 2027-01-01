@@ -7,6 +7,7 @@ use serde_json::{json,Value};use std::collections::{BTreeMap,BTreeSet};use std::
 #[path="office_observation/table_regions.rs"]mod table_regions;
 #[path="office_observation/report.rs"]mod report;
 #[path="office_observation/formula_graph.rs"]mod formula_graph;
+#[path="office_observation/slide_composition.rs"]mod slide_composition;
 use xml::{Tree,local};
 const SHEET:&str="http://schemas.openxmlformats.org/spreadsheetml/2006/main";
 const PRESENTATION:&str="http://schemas.openxmlformats.org/presentationml/2006/main";
@@ -142,7 +143,7 @@ pub(crate) fn execute(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
    let result=result.and_then(|_|budget.reserve(before["nativePureFormulaGraph"].to_string().len()as u64*4+128).map_err(|e|e.to_string()));
    if let Err(reason)=result{stop(cancel)?;before["nativePureFormulaGraph"]=json!({"state":"resource-or-interpretation-unresolved","unresolvedReason":reason,"originalCachedValuesUnchanged":true,"externalRetrievalPerformed":false});}
  }
- if q["operation"]=="cognition.integration.office.observe"{if q["includeEmbeddedRasterSources"]==true&&before["kind"]=="presentation"{let embedded=embedded_presentation_rasters(&package,&before,&mut budget,cancel)?;before["actualOriginalEmbeddedRasterSources"]=embedded;}return Ok(json!({"schema":"asterion.control.conventional-office-observation/1","state":"observed","originalSource":original_source,"originalSha256":sha,"mime":mime,"actualPartCount":package.len(),"model":before,"externalRetrievalPerformed":false,"externalEffectsAuthorized":false,"fullPackageInterpretationEstablished":false}));}
+ if q["operation"]=="cognition.integration.office.observe"{if q["includeEmbeddedRasterSources"]==true&&before["kind"]=="presentation"{let embedded=embedded_presentation_rasters(&package,&before,&mut budget,cancel)?;before["actualOriginalEmbeddedRasterSources"]=embedded;if q["includeSlideCompositions"]==true{before["actualOriginalSlideCompositions"]=match slide_composition::observe(&package,&before,&mut budget,cancel){Ok(v)=>v,Err(e)if e.starts_with("E_CANCELLED")=>return Err(e),Err(e)=>json!({"schema":"asterion.control.original-presentation-slide-compositions/1","state":"original-composition-unresolved","reason":e,"actualRenderedAppearanceEstablished":false,"externalEffectsAuthorized":false,"externalRetrievalPerformed":false})};}}return Ok(json!({"schema":"asterion.control.conventional-office-observation/1","state":"observed","originalSource":original_source,"originalSha256":sha,"mime":mime,"actualPartCount":package.len(),"model":before,"externalRetrievalPerformed":false,"externalEffectsAuthorized":false,"fullPackageInterpretationEstablished":false}));}
  if q["operation"]=="cognition.integration.office.plan"{return revision_objective::plan(q,&before);}
  if q["operation"]=="cognition.integration.office.analyze"{return analysis::answer(q,&before,memory,cancel);}
  if q["operation"]=="cognition.integration.office.report"{return report::build(q,&before,memory,&mut budget,cancel);}

@@ -30,7 +30,10 @@ final class WindowsSemanticUi {
   private final Rpc rpc;
   private final LinearLayout body,rows;
   private final TextView message;
-  private final Button root,more,back;
+  private final Button root,more,back,discuss;
+  private WindowsTransientObservation.Scope observationScope;
+  private JSONObject observedPage;
+  private long observedAt;
   private final ArrayList<String> ancestors=new ArrayList<>();
   private AlertDialog dialog;
   private Node parent;
@@ -49,6 +52,7 @@ final class WindowsSemanticUi {
     more=button("More",()->{if(parent!=null&&after!=null)observe(parent.ticket,after);});
     nav.addView(root,new LinearLayout.LayoutParams(0,-2,1));nav.addView(back,new LinearLayout.LayoutParams(0,-2,1));
     nav.addView(more,new LinearLayout.LayoutParams(0,-2,1));body.addView(nav);
+    discuss=button("Discuss this page privately",this::discuss);body.addView(discuss);
     ScrollView scroll=new ScrollView(owner);rows=DesignSystem.vertical(owner);scroll.addView(rows);
     body.addView(scroll,new LinearLayout.LayoutParams(-1,dp(360)));
   }
@@ -63,11 +67,12 @@ final class WindowsSemanticUi {
   private void open(){
     dialog=new AlertDialog.Builder(owner).setTitle("Inspect Windows controls").setView(body)
       .setNegativeButton("Close",null).create();
-    dialog.setOnDismissListener(ignored->{closed=true;generation++;});
+    dialog.setOnDismissListener(ignored->{closed=true;generation++;retireObservation();});
     dialog.show();observe(null,null);
   }
   private void controls(){
     root.setEnabled(!busy);back.setEnabled(!busy&&!ancestors.isEmpty());more.setEnabled(!busy&&after!=null&&parent!=null);
+    discuss.setEnabled(!busy&&observedPage!=null&&observationScope!=null&&observationScope.current());
   }
   private static boolean flag(JSONObject row,String name)throws Exception{
     if(!(row.get(name) instanceof Boolean))throw new IllegalStateException("Invalid semantic flag");
@@ -110,7 +115,27 @@ final class WindowsSemanticUi {
       }catch(Exception e){owner.runOnUiThread(()->{if(valid()&&issued==generation)unknown();});}
     });}catch(Exception e){unknown();}
   }
+  private void retireObservation(){
+    observedPage=null;observedAt=0;if(observationScope!=null){observationScope.close();observationScope=null;}
+  }
+  private void discuss(){
+    if(!valid()||busy||observedPage==null||observationScope==null||!observationScope.current())return;
+    JSONObject exact=observedPage;WindowsTransientObservation.Scope scope=observationScope;long time=observedAt;
+    new AlertDialog.Builder(owner).setTitle("Discuss this Windows page privately?")
+      .setMessage("Use this exact observed accessibility page as historical evidence in a private Control conversation. Names and relationships remain in this process only. No desktop action, screen stream, file operation, history, learning or export is authorized.")
+      .setPositiveButton("Open private conversation",(d,w)->{
+        if(!valid()||busy||exact!=observedPage||scope!=observationScope||!scope.current())return;
+        WindowsTransientObservation source=null;
+        try{
+          source=WindowsTransientObservation.capture(scope,exact,time);String id=source.offer();
+          if(id.isEmpty())throw new IllegalStateException("Original observation unavailable");
+          observationScope=null;observedPage=null;owner.startActivity(new android.content.Intent(owner,AssistantActivity.class).putExtra(WindowsTransientObservation.EXTRA,id).putExtra(AssistantActivity.FROM_LAUNCHER,true));
+          if(dialog!=null)dialog.dismiss();
+        }catch(Exception unavailable){if(source!=null)source.close();unknown();}
+      }).setNegativeButton("Cancel",null).show();
+  }
   private void unknown(){
+    retireObservation();
     busy=false;parent=null;after=null;ancestors.clear();rows.removeAllViews();
     message.setText("Windows semantic control unavailable or changed. Inspect the current foreground again. No action was replayed.");
     controls();
@@ -118,6 +143,9 @@ final class WindowsSemanticUi {
   private void observe(String ticket,String cursor){
     if(!valid()||busy)return;
     try{
+      retireObservation();
+      WindowsTransientObservation.Scope scope=new WindowsTransientObservation.Scope(owner);
+      observationScope=scope;
       JSONObject query=new JSONObject();
       if(ticket!=null)query.put("ticket",ticket);
       if(cursor!=null)query.put("after",cursor);
@@ -140,6 +168,7 @@ final class WindowsSemanticUi {
         String next=result.isNull("next_after")?null:result.getString("next_after");
         if(next!=null&&(nodes.isEmpty()||!next.equals(nodes.get(nodes.size()-1).ticket)))throw new IllegalStateException("Invalid semantic cursor");
         parent=selected;after=next;
+        if(observationScope==scope&&scope.current()){observedPage=new JSONObject(result.toString());observedAt=System.currentTimeMillis();}
         message.setText("Actual Windows foreground: "+label(selected)+
           "\nObserve a child or explicitly select one supported action.");
         rows.addView(button("Selected control: "+label(selected),()->choose(selected)));
@@ -184,7 +213,7 @@ final class WindowsSemanticUi {
         try{
           JSONObject body=new JSONObject().put("ticket",selected.ticket).put("action",action);
           if(value!=null)body.put("value",value);
-          parent=null;after=null;ancestors.clear();rows.removeAllViews();message.setText("Submitting exact semantic action…");
+          retireObservation();parent=null;after=null;ancestors.clear();rows.removeAllViews();message.setText("Submitting exact semantic action…");
           request(ACT,body,true,result->{
             if(!Boolean.TRUE.equals(result.get("submitted"))||!Boolean.TRUE.equals(result.get("ok"))||
                !"windows_ui_automation".equals(result.get("source"))||

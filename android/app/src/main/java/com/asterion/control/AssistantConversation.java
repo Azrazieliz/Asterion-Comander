@@ -104,6 +104,18 @@ final class AssistantConversation {
         return null;
     }
     final String id;
+    private boolean privateWindows;
+    WindowsTransientObservation windowsObservation;
+    JSONObject windowsPrivateContext;
+    boolean privateWindows(){return privateWindows;}
+    void attachPrivateWindows(WindowsTransientObservation observation){
+        if(privateWindows||observation==null||!observation.current()||!messages.isEmpty()||!draft.isEmpty())throw new SecurityException("private_windows_scope_required");
+        privateWindows=true;windowsObservation=observation;title="Private Windows discussion";
+    }
+    void retirePrivateWindows(){
+        if(!privateWindows)return;WindowsTransientObservation source=windowsObservation;windowsObservation=null;windowsPrivateContext=null;
+        if(source!=null)source.close();messages.clear();replaceDraft("");revision++;
+    }
     String title="New conversation",project="General";
     boolean titleCustomized;
     /** Exact in-memory state observed by a management or draft-discard dialog. */
@@ -196,7 +208,7 @@ final class AssistantConversation {
     String draft(){return draft;}
     long draftVersion(){return draftVersion;}
     boolean unsavedDraftChange(){return draftDirty;}
-    boolean recoverable(){return titleCustomized||!"General".equals(project)||!messages.isEmpty()||!pendingSourceId.isEmpty()||!draft.isEmpty()||researchSelection!=null||pendingReviewedSources!=null||pinnedReviewedSources!=null||selectedNativeModel!=null;}
+    boolean recoverable(){return !privateWindows&&(titleCustomized||!"General".equals(project)||!messages.isEmpty()||!pendingSourceId.isEmpty()||!draft.isEmpty()||researchSelection!=null||pendingReviewedSources!=null||pinnedReviewedSources!=null||selectedNativeModel!=null);}
     void replaceDraft(String value){
         if(value==null)throw new IllegalArgumentException("draft_size");
         if(!value.equals(draft)){draft=value;preparedResearchReply="";draftVersion++;draftDirty=true;}
@@ -204,7 +216,7 @@ final class AssistantConversation {
     void restoreDraft(String value){replaceDraft(value);draftDirty=false;}
     void markDraftSaved(long persistedVersion){if(draftVersion==persistedVersion)draftDirty=false;}
     boolean stillEmptyForRestore(long observedRevision,long observedDraftVersion){
-        return revision==observedRevision&&draftVersion==observedDraftVersion&&!recoverable();
+        return !privateWindows&&revision==observedRevision&&draftVersion==observedDraftVersion&&!recoverable();
     }
     private void restoreSource(Message message){
         if(!message.sourceId.isEmpty()&&!project.equals(message.sourceProject))throw new IllegalStateException("selected_document_scope");
@@ -238,6 +250,7 @@ final class AssistantConversation {
         return generation;
     }
     AssistantConversation fork(){
+        if(privateWindows)throw new SecurityException("Private desktop discussion cannot be forked");
         AssistantConversation copy=new AssistantConversation();
         copy.pendingSourceId=pendingSourceId;copy.pendingSourceName=pendingSourceName;copy.pendingReviewedSources=pendingReviewedSources;copy.pinnedReviewedSources=pinnedReviewedSources;copy.selectedNativeModel=selectedNativeModel;
         copy.title=title+" · revision";copy.project=project;copy.researchSelection=researchSelection;

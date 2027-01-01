@@ -590,7 +590,7 @@ final class ControlAssistantMemory {
         return new ProjectSearch(rendered,coverage,java.util.List.copyOf(chosen));
     }
     static void saveConversation(Context context,AssistantConversation conversation)throws Exception{
-        if(!ControlAssistantPreferences.saveHistory(context))return;
+        if(conversation.privateWindows()||!ControlAssistantPreferences.saveHistory(context))return;
         synchronized(LOCK){
             conversation.pruneOriginalLanguageReviewMetadata();JSONArray messages=new JSONArray();
             for(AssistantConversation.Message m:conversation.messages){
