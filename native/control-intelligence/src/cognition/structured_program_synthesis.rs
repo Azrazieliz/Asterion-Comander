@@ -14,18 +14,20 @@ fn seal(v:&Value)->Value{json!({"body":v,"digest":sha(&v.to_string())})}
 fn unseal(v:&Value)->R<Value>{if v["digest"].as_str()!=Some(sha(&v["body"].to_string()).as_str()){return Err("E_INTEGRITY: structured source construction cursor".into());}Ok(v["body"].clone())}
 fn stop(c:&AtomicBool)->R<()>{if c.load(Ordering::Acquire){Err("E_CANCELLED: structured original mechanism synthesis".into())}else{Ok(())}}
 fn escape(s:&str)->String{s.replace('~',"~0").replace('/',"~1")}
-fn leaves(shape:&Value,path:&str,out:&mut Vec<Value>,depth:u8)->bool{
- if depth>8||shape["optional"]==true||shape["nullable"]==true{return false;}
- if shape["kind"]=="record"{
-  let Some(fields)=shape["fields"].as_object()else{return false;};if fields.is_empty(){return false;}
-  return fields.iter().all(|(k,s)|leaves(s,&format!("{path}/{}",escape(k)),out,depth+1));
- }
- let kind=match shape["kind"].as_str(){Some("integer")=>"integer",Some("number")=>"number",Some("boolean")=>"boolean",Some("string")=>"string",Some("array")=>"array",_=>return false};
- out.push(json!({"outputRolePath":path,"resultType":kind,"originalObservedOutputShape":shape}));true
+fn leaves(shape:&Value,out:&mut Vec<Value>)->bool{
+ // A record's original structure determines the number and depth of roles.
+ // Use an explicit traversal rather than a fixed depth/role ceiling or a
+ // recursive call stack. Unsupported optional/nullable structure still
+ // goes to the existing whole-program search rather than being misclaimed.
+ let mut pending=vec![(shape,String::new())];while let Some((shape,path))=pending.pop(){
+  if shape["optional"]==true||shape["nullable"]==true{return false;}
+  if shape["kind"]=="record"{let Some(fields)=shape["fields"].as_object()else{return false;};if fields.is_empty(){return false;}for(k,s)in fields.iter().rev(){pending.push((s,format!("{path}/{}",escape(k))));}continue;}
+  let kind=match shape["kind"].as_str(){Some("integer")=>"integer",Some("number")=>"number",Some("boolean")=>"boolean",Some("string")=>"string",Some("array")=>"array",_=>return false};out.push(json!({"outputRolePath":path,"resultType":kind,"originalObservedOutputShape":shape}));
+ }true
 }
 pub fn start(grammar:&Value,fit:&Value,shape:&Value)->R<Option<Value>>{
  if shape["kind"]!="record"{return Ok(None);}
- let mut roles=Vec::new();if !leaves(shape,"",&mut roles,0)||roles.len()<2||roles.len()>24{return Ok(None);}
+ let mut roles=Vec::new();if !leaves(shape,&mut roles)||roles.len()<2{return Ok(None);}
  let rows=fit.as_array().ok_or("E_TYPE: actual original structured construction observations")?;
  if rows.is_empty()||rows.iter().any(|r|r["partition"]!="fit"||roles.iter().any(|p|p["outputRolePath"].as_str().is_none_or(|path|r["output"].pointer(path).is_none()))){
   return Err("E_EVIDENCE: exact original structured fit output roles unavailable".into());
@@ -62,11 +64,15 @@ fn leaf_grammar(grammar:&Value,kind:&str,path:&str,fit:&[Value])->R<Value>{
  Ok(out)
 }
 fn assemble(shape:&Value,path:&str,bodies:&BTreeMap<String,Value>)->R<Value>{
- if shape["kind"]=="record"{
-  let mut fields=BTreeMap::new();for(k,v)in shape["fields"].as_object().ok_or("E_TYPE: original observed record structure")?{
-    fields.insert(k.clone(),assemble(v,&format!("{path}/{}",escape(k)),bodies)?);
-  }Ok(json!({"op":"record","fields":fields}))
- }else{bodies.get(path).cloned().ok_or("E_EVIDENCE: independently constructed original output role missing".into())}
+ // Postorder construction uses a renewable search's already-admitted role
+ // inventory; nested original results are assembled without recursive depth
+ // assumptions. Every child is consumed once and its original key retained.
+ let mut pending=vec![(shape,path.to_owned(),false)];let mut built=BTreeMap::<String,Value>::new();while let Some((shape,path,ready))=pending.pop(){
+  if shape["kind"]!="record"{built.insert(path.clone(),bodies.get(&path).cloned().ok_or("E_EVIDENCE: independently constructed original output role missing")?);continue;}
+  let fields=shape["fields"].as_object().ok_or("E_TYPE: original observed record structure")?;
+  if !ready{pending.push((shape,path.clone(),true));for(k,v)in fields.iter().rev(){pending.push((v,format!("{path}/{}",escape(k)),false));}continue;}
+  let mut output=BTreeMap::new();for k in fields.keys(){let child=format!("{path}/{}",escape(k));output.insert(k.clone(),built.remove(&child).ok_or("E_EVIDENCE: independently constructed original nested output role missing")?);}built.insert(path,json!({"op":"record","fields":output}));
+ }built.remove(path).ok_or("E_EVIDENCE: assembled original output unavailable".into())
 }
 fn composed(state:&Value,fit:&Value)->R<Value>{
  let roles=state["outputRoles"].as_array().ok_or("E_INTEGRITY: original structured output roles")?;
@@ -129,7 +135,7 @@ pub fn resume(cursor:&Value,grammar:&Value,fit:&Value,grant:&Value,c:&AtomicBool
   super::goal_competence_acquisition::reset_acquired_fit_priority(&mut v);
  }
  let memory=grant["memoryBytes"].as_u64().unwrap_or(64<<20);
- let held=(v["actualFieldCandidates"].to_string().len()as u64).saturating_mul(4).saturating_add(65536);
+ let held=(v.to_string().len()as u64).saturating_mul(4).saturating_add(65536);
  let available=memory.checked_sub(held).filter(|m|*m>0).ok_or("E_RESOURCE: actual independently derived field candidate memory")?;
  let mut quantum=grant.clone();quantum["memoryBytes"]=json!(available);
  let result=super::goal_competence_acquisition::resume_acquired_fit_search(&mut v,&local,&json!(observations),&quantum,c)?;

@@ -1249,7 +1249,7 @@ pub fn acquire(q:&Value,c:&AtomicBool)->R<Value>{
                 }
                 let grammar_pin=sha(&grammar.to_string());
                 if prior_scope.is_null(){if let Some(plan)=graph_operator::partial_composition_plan(&v["corpus"],&v["fit"])?{if v["actualPartialGraphCompositionPlan"]["digest"]!=plan["digest"]{v["actualPartialGraphCompositionPlan"]=plan;v["actualPartialGraphCompositionCursor"]=Value::Null;v["actualPartialGraphCompositionDone"]=json!(false);v["actualPartialGraphCompositionTurn"]=json!(true);v["actualGenericConstructionExhausted"]=json!(false);}}}
-                if prior_scope.is_object(){if let Some(search)=prior_repair::start(&prior_executable,&effective_mapping,&grammar,&v["fit"])?{v["constructionGrammar"]=grammar;v["phase"]=json!("repair-prior-executable-from-fresh-fit");v["child"]=search;return Ok(suspended(&v,Value::Null));}v["actualPriorStructuralRepairDisposition"]=json!("prior-typed-interface-not-exactly-established");}
+                if prior_scope.is_object(){if let Some(search)=prior_repair::start(&prior_executable,&effective_mapping,&grammar,&v["fit"])?{v["constructionGrammar"]=grammar;v["actualPriorResidualAttempted"]=json!(false);v["actualPriorStructuralFrontier"]=Value::Null;v["actualPriorResidualFrontier"]=Value::Null;v["phase"]=json!("repair-prior-executable-from-fresh-fit");v["child"]=search;return Ok(suspended(&v,Value::Null));}v["actualPriorStructuralRepairDisposition"]=json!("prior-typed-interface-not-exactly-established");}
                 if v["actualOrdinaryEvolutionParent"].is_object()&&v["actualOrdinaryEvolutionAttemptedGrammarPin"]!=grammar_pin{
                     v["actualOrdinaryEvolutionAttemptedGrammarPin"]=json!(grammar_pin);
                     if let Some(search)=ordinary_evolution::start(&v["actualOrdinaryEvolutionParent"],&effective_mapping,&grammar,&v["fit"])?{
@@ -1336,7 +1336,23 @@ pub fn acquire(q:&Value,c:&AtomicBool)->R<Value>{
                 v["actualPartialGraphCompositionDone"]=json!(true);v["actualPartialGraphCompositionCursor"]=Value::Null;
                 if search["state"]!="candidate"{v["actualPartialGraphCompositionDisposition"]=search;if v["actualGenericConstructionExhausted"]==true&&v["actualPartialGraphRemainingFrontier"].is_object(){v["child"]=v["actualPartialGraphRemainingFrontier"].take();v["phase"]=json!("construct-qualified-graph-from-fit-only");}return Ok(suspended(&v,Value::Null));}
             }
-            if repairing&&!ordinary_repair&&search["state"]=="suspended"&&search["receipt"]["expandedTotal"].as_u64().unwrap_or(0)>=4096&&search["checkpoint"]["state"]["baseline"]["allObservedCasesMatched"]==false{search["state"]=json!("bounded-prior-structural-repair-exhausted");}
+            // The prior structural repair and residual invention are
+            // competing renewable fit-only strategies, not a serial search
+            // with a permanent expansion ceiling. A physical suspension is
+            // never evidence that the original search is exhausted. Retain
+            // the exact original frontier while the alternative receives its
+            // own computation, then renew whichever remains available.
+            if repairing&&!ordinary_repair&&search["state"]=="suspended"{
+                let baseline=&search["checkpoint"]["state"]["baseline"];
+                if baseline["sourceDigest"]==prior_executable["programDigest"]&&baseline["allObservedCasesMatched"]==false{
+                    if v["actualPriorResidualAttempted"]!=true{
+                        v["actualPriorResidualAttempted"]=json!(true);
+                        if let Some(cursor)=residual_evolution::prepare(&prior_executable,&prior_scope,&q["priorFailureLearningReceipt"],&effective_mapping,&v["constructionGrammar"],&v["fit"],baseline)?{v["actualPriorResidualFrontier"]=cursor;}
+                    }
+                    if v["actualPriorResidualFrontier"].is_object(){v["actualPriorStructuralFrontier"]=search["checkpoint"].clone();v["child"]=v["actualPriorResidualFrontier"].take();v["phase"]=json!("evolve-prior-executable-from-actual-computed-result");return Ok(suspended(&v,Value::Null));}
+                }
+            }
+            if residual&&!ordinary_residual&&search["state"]=="suspended"&&v["actualPriorStructuralFrontier"].is_object(){v["actualPriorResidualFrontier"]=search["checkpoint"].clone();v["child"]=v["actualPriorStructuralFrontier"].take();v["phase"]=json!("repair-prior-executable-from-fresh-fit");return Ok(suspended(&v,Value::Null));}
             let search_reason=search["reason"].clone();
             // Competing fit-only correction strategies renew their work
             // independently. Native structural edit search must not consume
@@ -1550,18 +1566,16 @@ pub fn acquire(q:&Value,c:&AtomicBool)->R<Value>{
                 let baseline=&search["checkpoint"]["state"]["baseline"];
                 if search["state"]=="already-satisfies-evidence"{return Ok(json!({"state":"competence-prior-failure-needs-discriminating-fresh-fit","selectedMapping":mapping,"actualPriorFreshFitAllMatched":true,"actualPriorFreshFitReceiptDigest":sha(&baseline.to_string()),"freshIndependentAssessmentConsumed":false,"externalEffectsAuthorized":false,"activationAuthorized":false}));}
                 if baseline["sourceDigest"]!=prior_executable["programDigest"]||baseline["allObservedCasesMatched"]!=false{return Ok(json!({"state":"competence-prior-structural-repair-baseline-unresolved","actualRepairSearchReceipt":search["receipt"],"freshIndependentAssessmentConsumed":false,"externalEffectsAuthorized":false,"activationAuthorized":false}));}
-                v["actualPriorStructuralRepairDisposition"]=json!({"state":"bounded-structural-repair-unresolved-derive-alternative-from-current-fit","actualBaselineFitReceiptDigest":sha(&baseline.to_string()),"independentLabelsConsulted":false});
-                // The old exact independent failure plus actual new baseline
-                // execution reveals an independently recurring deficiency.
-                // Retain valuable prior computation as an intermediate and
-                // derive new corrective machinery before discarding it.
-                if let Some(cursor)=residual_evolution::prepare(&prior_executable,&prior_scope,&q["priorFailureLearningReceipt"],&effective_mapping,&v["constructionGrammar"],&v["fit"],baseline)?{
-                    v["child"]=cursor;v["phase"]=json!("evolve-prior-executable-from-actual-computed-result");return Ok(suspended(&v,Value::Null));
-                }
+                v["actualPriorStructuralRepairDisposition"]=json!({"state":"structural-repair-frontier-finished-derive-alternative-from-current-fit","actualNativeSearchState":search["state"],"actualBaselineFitReceiptDigest":sha(&baseline.to_string()),"independentLabelsConsulted":false});
+                // An actually completed structural frontier may yield to a
+                // separate prior-computation abstraction. Do not restart an
+                // existing residual cursor or discard it after suspension.
+                if v["actualPriorResidualAttempted"]!=true{v["actualPriorResidualAttempted"]=json!(true);if let Some(cursor)=residual_evolution::prepare(&prior_executable,&prior_scope,&q["priorFailureLearningReceipt"],&effective_mapping,&v["constructionGrammar"],&v["fit"],baseline)?{v["actualPriorResidualFrontier"]=cursor;}}
+                if v["actualPriorResidualFrontier"].is_object(){v["actualPriorStructuralFrontier"]=Value::Null;v["child"]=v["actualPriorResidualFrontier"].take();v["phase"]=json!("evolve-prior-executable-from-actual-computed-result");return Ok(suspended(&v,Value::Null));}
                 v["child"]=engineering::start_search(&json!({"grammar":v["constructionGrammar"],"observations":v["fit"]}),false)?;v["phase"]=json!("construct-from-fit-only");reset_acquired_fit_priority(&mut v);
             }
             else if residual{
-                v["actualPriorResidualEvolutionDisposition"]=search["receipt"].clone();v["child"]=engineering::start_search(&json!({"grammar":v["constructionGrammar"],"observations":v["fit"]}),false)?;v["phase"]=json!("construct-from-fit-only");reset_acquired_fit_priority(&mut v);
+                v["actualPriorResidualEvolutionDisposition"]=search["receipt"].clone();if v["actualPriorStructuralFrontier"].is_object(){v["actualPriorResidualFrontier"]=Value::Null;v["child"]=v["actualPriorStructuralFrontier"].take();v["phase"]=json!("repair-prior-executable-from-fresh-fit");return Ok(suspended(&v,Value::Null));}v["child"]=engineering::start_search(&json!({"grammar":v["constructionGrammar"],"observations":v["fit"]}),false)?;v["phase"]=json!("construct-from-fit-only");reset_acquired_fit_priority(&mut v);
             }
             else if stateful{
                 let next=engineering::start_search(&json!({"grammar":v["constructionGrammar"],"observations":v["fit"]}),false)?;
