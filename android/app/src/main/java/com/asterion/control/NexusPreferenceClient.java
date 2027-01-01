@@ -191,8 +191,8 @@ final class NexusPreferenceClient {
             String prompt=profile+" reports "+issue.optLong("distinctOutcomes")+" distinct observed outcomes requiring "+issue.optString("route").replace('-',' ')+". The cause and any proposed software change have not been independently established.";
             return new Offer("",0,"improvement","",new JSONObject(),issue.getString("reportId"),offset,profile,prompt,issue,peerPin);
         }
-        int next=report.isNull("nextOffset")?0:report.optInt("nextOffset",0);
-        scan.edit().putInt("offset:"+profile,next).putInt("profile",next==0?profileNumber%9+1:profileNumber).apply();
+        int nextOffset=report.isNull("nextOffset")?0:report.optInt("nextOffset",0);
+        scan.edit().putInt("offset:"+profile,nextOffset).putInt("profile",nextOffset==0?profileNumber%9+1:profileNumber).apply();
         return null;
     }
     static boolean currentOffer(Context c,Offer offer,CancellationSignal stop)throws Exception{
