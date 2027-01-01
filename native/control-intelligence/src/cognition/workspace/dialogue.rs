@@ -1791,5 +1791,6 @@ pub(super) fn native_mechanism_associations(s:&Interaction)->Value{conversation_
 pub(super) fn exact_native_language_vector(row:&Value,text:&str,pin:&str)->Option<Vec<f64>>{conversation_graph::exact_learned_vector(row,text,pin)}
 pub(super) fn native_language_association(current:&[f64],prior:&[f64])->Option<f64>{conversation_graph::learned_association(current,prior)}
 
+pub(super) fn refresh_historical_native_context(s:&mut Interaction,pin:&str,memory:u64,work:u64,c:&AtomicBool)->Result<u64,String>{conversation_graph::refresh_historical_native_context(s,pin,memory,work,c)}
 pub(super) fn native_dialogue_generation_packer(s:&Interaction)->impl Fn(u64,u64,bool)->Result<(String,Value),String>+'_ {conversation_graph::native_language_prefix_packer(s)}
 pub(super) fn retain_exact_native_dialogue_reply(s:&mut Interaction,answer:&str)->Result<(),String>{conversation_graph::retain_native_prepared_reply(s,answer)}

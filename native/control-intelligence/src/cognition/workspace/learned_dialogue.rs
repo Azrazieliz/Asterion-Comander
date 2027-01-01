@@ -237,7 +237,7 @@ pub(super) fn advance_common_proposal(s:&mut Interaction,grant:&Value,c:&AtomicB
 }
 fn prepare(s:&mut Interaction,grant:&Value,c:&AtomicBool,common:bool)->Result<(),String>{
  let memory=grant["memoryBytes"].as_u64().unwrap_or(64<<20);
- let pin=s.learned_dialogue["checkpointSha256"].as_str().ok_or("E_INTEGRITY: native learned dialogue model identity")?;
+ let pin_owned=s.learned_dialogue["checkpointSha256"].as_str().ok_or("E_INTEGRITY: native learned dialogue model identity")?.to_owned();let pin=pin_owned.as_str();
  let mut budget=control_language_structure::causal_sequence::conversation_runtime::context_bytes(pin).unwrap_or(0);
  let physical=memory.saturating_sub(interaction_admission_extent(s)?.saturating_mul(8))/128;
  let suffix=format!("\n[user]\n{}\n\n[assistant]\n",s.text);
@@ -253,6 +253,7 @@ fn prepare(s:&mut Interaction,grant:&Value,c:&AtomicBool,common:bool)->Result<()
    budget=window.saturating_sub(tokens).saturating_mul(suffix.len()as u64).checked_div(tokens.max(1)).unwrap_or(0);profile=row;},
   Err(e)if e.starts_with("E_CANCELLED")=>return Err(e),_=>{}
  }
+ let history_work=remaining_profile_work/4;let refreshed_work=dialogue::refresh_historical_native_context(s,pin,memory,history_work,c)?;remaining_profile_work=remaining_profile_work.saturating_sub(refreshed_work);
  let direct=profile.is_object();let direct_window=profile["actualDirectAttentionTokens"].as_u64().unwrap_or(0);let window=profile["actualEffectiveCausalReceptiveFieldTokens"].as_u64().unwrap_or(direct_window);let original_tokens=profile["actualEncodedOriginalTokens"].as_u64().unwrap_or(0);
  let source_budget=if s.evidence.is_empty()&&s.knowledge.bases.is_empty(){0}else{budget.min(physical)/2};let semantic_work=remaining_profile_work/2;let mut remaining_semantic_work=semantic_work;
  let source_inventory=current_source_context(s,source_budget,physical,pin,profile_memory,&mut remaining_semantic_work,c)?;remaining_profile_work=remaining_profile_work.saturating_sub(semantic_work-remaining_semantic_work);

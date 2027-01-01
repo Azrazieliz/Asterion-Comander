@@ -339,6 +339,7 @@ fn compact_turn(row:&Value)->Result<Value,String>{
  if row["actualObservedOwnObjectiveProcess"].is_object(){v["actualObservedOwnObjectiveProcess"]=row["actualObservedOwnObjectiveProcess"].clone();}
  if row["actualNativePreparedReply"].is_object(){v["actualNativePreparedReply"]=row["actualNativePreparedReply"].clone();}
  if row["actualNativeLanguageRepresentation"].is_object(){v["actualNativeLanguageRepresentation"]=row["actualNativeLanguageRepresentation"].clone();}
+ if row["actualRecoverablePreviousNativeLanguageRepresentation"].is_object(){v["actualRecoverablePreviousNativeLanguageRepresentation"]=row["actualRecoverablePreviousNativeLanguageRepresentation"].clone();}
  if row["correctionReceipt"].is_object(){v["correctionReceipt"]=compact_field(&row["correctionReceipt"],4<<10);}
  if row["sourceSpeechIntent"].is_object(){v["sourceSpeechIntent"]=compact_field(&row["sourceSpeechIntent"],4<<10);}
  seal(v)
@@ -386,7 +387,7 @@ pub(super) fn observe(s:&mut Interaction)->Result<(),String>{
 
  Ok(())
 }
-pub(super) fn roots(s:&Interaction)->BTreeSet<String>{let mut r=entries(s).iter().flat_map(|v|root_set(v)).collect::<BTreeSet<_>>();r.extend(root_set(&s.discourse["pendingConversationIntent"]));r.extend(super::discourse_proposition_context::pending_roots(s));r}
+pub(super) fn roots(s:&Interaction)->BTreeSet<String>{let mut r=entries(s).iter().flat_map(|v|root_set(v)).collect::<BTreeSet<_>>();r.extend(root_set(&s.discourse["pendingConversationIntent"]));r.extend(super::discourse_proposition_context::pending_roots(s));r.extend(root_set(&s.discourse["actualHistoricalNativeRepresentationRenewal"]));r}
 pub(super) fn surviving(s:&Interaction,removed:&BTreeSet<String>)->Value{let mut rows=vec![];for mut row in entries(s){if root_set(&row).is_disjoint(removed){rows.push(row);continue;}
  // The original owner reference/intent survives withdrawal of an answer
  // proof only when all independently retained original meaning roots
@@ -394,11 +395,11 @@ pub(super) fn surviving(s:&Interaction,removed:&BTreeSet<String>)->Value{let mut
  let Some(intent)=row["actualOriginalIntentSourceRoots"].as_array().map(|v|v.iter().filter_map(Value::as_str).map(str::to_owned).collect::<BTreeSet<_>>())else{continue;};let Some(source)=row["originalSource"].as_str()else{continue;};if !intent.contains(source)||!intent.is_disjoint(removed)||row["originalText"].as_str().is_none_or(|v|row["actualOriginalTextSha256"]!=asterion_store::persistence::hash(v.as_bytes())){continue;}
  // Drop every evidence-bearing answer projection before re-sealing an
  // original source turn. A later source inquiry must obtain fresh proof.
- if let Some(fields)=row.as_object_mut(){for key in ["actualPropositionFocus","actualComposedScopeFocus","actualObservedOwnObjectiveProcess","correctionReceipt","responseDigest","actualIndependentAnswerProofSourceRoots","actualNativePreparedReply","actualNativeLanguageRepresentation"]{fields.remove(key);}}
+ if let Some(fields)=row.as_object_mut(){for key in ["actualPropositionFocus","actualComposedScopeFocus","actualObservedOwnObjectiveProcess","correctionReceipt","responseDigest","actualIndependentAnswerProofSourceRoots","actualNativePreparedReply","actualNativeLanguageRepresentation","actualRecoverablePreviousNativeLanguageRepresentation"]{fields.remove(key);}}
  row["actualIndependentAnswerProofSourceRoots"]=json!([]);row["sourceRoots"]=json!(intent);row["verifiedAnswerStatus"]=json!("source-proof-withdrawn-original-meaning-retained");row["actualAnswerProofSourceWithdrawalApplied"]=json!(true);
  if let Some(links)=row["priorTurnLinks"].as_array_mut(){links.retain(|r|root_set(r).is_disjoint(removed));}
  if root_set(&row).is_disjoint(removed){if let Ok(record)=seal(row){rows.push(record);}}
- }let pending=&s.discourse["pendingConversationIntent"];json!({(FIELD):rows,"pendingConversationIntent":if root_set(pending).is_disjoint(removed){pending.clone()}else{Value::Null},"pendingPropositionDiscourseReference":super::discourse_proposition_context::surviving_pending(s,removed)})}
+ }let pending=&s.discourse["pendingConversationIntent"];let renewal=&s.discourse["actualHistoricalNativeRepresentationRenewal"];let renewal_roots=root_set(renewal);let keep_renewal=renewal.is_object()&&!renewal_roots.is_empty()&&renewal_roots.is_disjoint(removed)&&rows.iter().any(|r|r["originalSource"]==renewal["actualOriginalSource"]&&r["actualOriginalTextSha256"]==renewal["actualRenewalIdentity"][2]&&r["actualOriginalProjectIdentity"]==renewal["actualRenewalIdentity"][4]);json!({(FIELD):rows,"pendingConversationIntent":if root_set(pending).is_disjoint(removed){pending.clone()}else{Value::Null},"pendingPropositionDiscourseReference":super::discourse_proposition_context::surviving_pending(s,removed),"actualHistoricalNativeRepresentationRenewal":if keep_renewal{renewal.clone()}else{Value::Null}})}
 
 /// Retain the native's exact final prepared response in its existing source
 /// conversation row. This is language context, not a verified world fact or
@@ -429,6 +430,60 @@ pub(super) fn exact_learned_vector(row:&Value,text:&str,pin:&str)->Option<Vec<f6
  if row["schema"]=="asterion.control.native-learned-contextual-representation/2"&&(!row["actualFinalAndWholeSourcePooledComponents"].as_bool().unwrap_or(false)||row["actualComponentWidth"].as_u64().and_then(|v|v.checked_mul(2))!=Some(values.len()as u64)||row["actualOriginalPositionsRepresented"]!=row["actualEncodedOriginalTokens"]){return None;}
  let vector=values.iter().map(Value::as_f64).collect::<Option<Vec<_>>>()?;
  if vector.is_empty()||vector.iter().any(|v|!v.is_finite())||row["actualNativeStateVectorSha256"]!=asterion_store::persistence::hash(&serde_json::to_vec(values).ok()?){return None;}Some(vector)
+}
+/// Re-derive an earlier exact original conversation source when the native
+/// learned checkpoint evolves. Coordinates from different learned spaces
+/// are never compared. A recoverable previous representation remains
+/// available for exact rollback; source withdrawal removes both.
+/// A partially processed long source keeps its own renewable causal state
+/// in the same discourse scope, not an unbound process-local cache.
+pub(super) fn refresh_historical_native_context(s:&mut Interaction,pin:&str,memory:u64,work:u64,c:&AtomicBool)->Result<u64,String>{
+ if work==0||pin.is_empty()||exact_learned_vector(&s.learned_dialogue["actualCurrentNativeLanguageRepresentation"],&s.text,pin).is_none(){return Ok(0);}
+ let project=json!(super::super::meaning_context::project_identity(s));let referenced=super::grounded_reference_sources(s);
+ let allocated=super::super::serialized_extent(s)?.saturating_mul(8);let free=memory.saturating_sub(allocated);
+ if free==0{return Ok(0);}
+ let mut rows=entries(s);let original_rows_extent=super::super::serialized_extent(&rows)?;let row_bytes=original_rows_extent.saturating_mul(4);if row_bytes>free{return Ok(0);}
+ let query=s.text.split(|c:char|!c.is_alphanumeric()).filter(|w|!w.is_empty()).map(str::to_lowercase).collect::<BTreeSet<_>>();
+ let lease=s.discourse["actualHistoricalNativeRepresentationRenewal"].clone();
+ let mut candidates=Vec::new();
+ for(i,row)in rows.iter_mut().enumerate(){
+  let Some(source)=row["originalSource"].as_str()else{continue;};let Some(text)=row["originalText"].as_str()else{continue;};
+  if source==s.source||row["actualOriginalProjectIdentity"]!=project||row["actualOriginalTextSha256"]!=asterion_store::persistence::hash(text.as_bytes())||(!registered_utterance(source)&&!live_row_current(s,row)){continue;}
+  if exact_learned_vector(&row["actualNativeLanguageRepresentation"],text,pin).is_some(){continue;}
+  // Exact rollback needs no numerical recomputation.
+  if exact_learned_vector(&row["actualRecoverablePreviousNativeLanguageRepresentation"],text,pin).is_some(){
+   let current=row["actualNativeLanguageRepresentation"].clone();row["actualNativeLanguageRepresentation"]=row["actualRecoverablePreviousNativeLanguageRepresentation"].clone();row["actualRecoverablePreviousNativeLanguageRepresentation"]=current;*row=seal(row.clone())?;continue;
+  }
+  let preceding=&row["actualNativeLanguageRepresentation"];let Some(old_pin)=preceding["checkpointSha256"].as_str()else{continue;};if exact_learned_vector(preceding,text,old_pin).is_none(){continue;}
+  let id=json!([source,row["originalUtteranceByteSpan"],row["actualOriginalTextSha256"],pin,project]);
+  let words=text.split(|c:char|!c.is_alphanumeric()).filter(|w|!w.is_empty()).map(str::to_lowercase).collect::<BTreeSet<_>>();
+  let overlap=query.intersection(&words).count();let continued=lease["actualRenewalIdentity"]==id;
+  candidates.push((continued,referenced.contains(source),overlap,i,id));
+ }
+ candidates.sort_by(|a,b|b.0.cmp(&a.0).then(b.1.cmp(&a.1)).then(b.2.cmp(&a.2)).then(a.3.cmp(&b.3)));
+ let mut remaining=work;let mut continuation=Value::Null;let mut refreshed=0u64;let mut added=0u64;
+ for(_,_,_,i,id)in candidates{
+  if c.load(Ordering::Acquire){return Err("E_CANCELLED: native retained source representation renewal".into());}if remaining==0{break;}
+  let text=rows[i]["originalText"].as_str().ok_or("E_INTEGRITY: exact historical source text")?.to_owned();
+  let cursor=(lease["actualRenewalIdentity"]==id).then(||lease.get("actualOriginalRepresentationCursor")).flatten();
+  let available=free.saturating_sub(row_bytes).saturating_sub(added);let before=remaining;
+  match control_language_structure::causal_sequence::conversation_runtime::represent_resumable(pin,&text,cursor,available,remaining,c){
+   Ok(mut receipt)=>{remaining=receipt["remainingWork"].as_u64().filter(|v|*v<=before).ok_or("E_EVIDENCE: exact historical numerical work")?;
+    if receipt["actualNativeRepresentationComplete"]==false{
+     let saved=receipt.as_object_mut().and_then(|v|v.remove("actualRepresentationContinuation")).filter(Value::is_object).ok_or("E_INTEGRITY: historical numerical renewal cursor")?;
+     let mut roots=root_set(&rows[i]);roots.extend(s.learned_dialogue["sourceDependencies"].as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_owned));if let Some(source)=rows[i]["originalSource"].as_str(){roots.insert(source.to_owned());}let next=json!({"actualRenewalIdentity":id,"actualOriginalSource":rows[i]["originalSource"],"sourceRoots":roots,"actualOriginalRepresentationCursor":saved,"actualOriginalSourceRetained":true,"externalEffectsAuthorized":false});
+     if super::super::serialized_extent(&next)?.saturating_mul(8)<=available{continuation=next;}break;
+    }
+    if exact_learned_vector(&receipt,&text,pin).is_none(){return Err("E_INTEGRITY: renewed historical native representation".into());}
+    let additional=super::super::serialized_extent(&receipt)?.saturating_mul(8);if additional>available{break;}added=added.saturating_add(additional);
+    let row=&mut rows[i];row["actualRecoverablePreviousNativeLanguageRepresentation"]=row["actualNativeLanguageRepresentation"].clone();row["actualNativeLanguageRepresentation"]=receipt;let mut roots=root_set(row);roots.extend(s.learned_dialogue["sourceDependencies"].as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_owned));row["sourceRoots"]=json!(roots);*row=seal(row.clone())?;refreshed+=1;
+   },
+   Err(e)if e.starts_with("E_CANCELLED")=>return Err(e),
+   Err(_)=>{remaining=0;break;}
+  }
+ }
+ let delta=super::super::serialized_extent(&rows)?.saturating_sub(original_rows_extent).saturating_mul(8);let continuation_extent=super::super::serialized_extent(&continuation)?.saturating_mul(8);if delta.saturating_add(continuation_extent)<=free{s.discourse[FIELD]=json!(rows);s.discourse["actualHistoricalNativeRepresentationRenewal"]=continuation;s.learned_dialogue["actualHistoricalNativeRepresentationsRenewed"]=json!(refreshed);}
+ Ok(work.saturating_sub(remaining))
 }
 pub(super) fn learned_association(current:&[f64],prior:&[f64])->Option<f64>{
  if current.len()!=prior.len()||current.is_empty(){return None;}
