@@ -186,6 +186,18 @@ final class ControlObjectiveOutcome {
             return new JSONObject(summary.toString());
         }catch(Exception invalid){return null;}
     }
+    /** A settled communicative surface can be delivered or read explicitly
+     * without claiming meaningful answer, objective fulfillment or truth. */
+    static boolean communicativeSurface(String processing,String answerState,String fulfillment,String effect,boolean meaningful){
+        return !"suspended".equals(processing)&&!"deleted".equals(processing)&&!"awaiting-action".equals(processing)&&
+            !"in-progress".equals(fulfillment)&&!"awaiting-action".equals(fulfillment)&&
+            (meaningful||"partial".equals(answerState)&&"none".equals(effect));
+    }
+    static boolean presentationCommunicative(JSONObject summary,String displayed){
+        JSONObject retained=restorePresentationSummary(summary,displayed);
+        return retained!=null&&!displayed.isBlank()&&communicativeSurface(retained.optString("processingState"),retained.optString("answerState"),
+            retained.optString("fulfillmentState"),retained.optString("effectState"),Boolean.TRUE.equals(retained.opt("meaningfulAnswerDelivered")));
+    }
     static String presentationLabel(JSONObject summary,String displayed){
         JSONObject retained=restorePresentationSummary(summary,displayed);if(retained==null)return "";
         String state=retained.optString("fulfillmentState");

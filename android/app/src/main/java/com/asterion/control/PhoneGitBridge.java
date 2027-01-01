@@ -52,6 +52,7 @@ final class PhoneGitBridge {
       "voice_ack","cycle_status","network_status"};
     for(String name:names) OPS.put("phone_"+name,"control_phone_"+name);
   }
+  private static volatile long bridgeConfiguration;
   private static volatile boolean busy=false;
   private static volatile String lastError="",lastCommand="";
   private static volatile long lastPollMs=0,lastSuccessMs=0;
@@ -118,6 +119,7 @@ final class PhoneGitBridge {
   }
   private static boolean tokenExists(Context ctx){return secretFile(ctx).isFile();}
   static synchronized JSONObject configure(Context ctx,String token,boolean enabled)throws Exception{
+    bridgeConfiguration++;
     if(enabled){
       if(token!=null&&!token.trim().isEmpty()){
         String normalized=token.trim();
@@ -132,6 +134,7 @@ final class PhoneGitBridge {
     return status(ctx);
   }
   static synchronized JSONObject revoke(Context ctx)throws Exception{
+    bridgeConfiguration++;
     pref(ctx).edit().putBoolean("enabled",false).commit();
     secretFile(ctx).delete();
     lastError="";return status(ctx);
@@ -231,7 +234,7 @@ final class PhoneGitBridge {
     Arrays.sort(files,(a,b)->a.getName().compareTo(b.getName()));
     for(int i=0;i<Math.min(files.length,4);i++)publish(ctx,pat,files[i]);
   }
-  private static JSONObject execute(AgentService owner,String id,JSONObject instruction)throws Exception{
+  private static JSONObject execute(AgentService owner,String id,JSONObject instruction,java.util.function.BooleanSupplier bridgeCurrent)throws Exception{
     String op=instruction.optString("op","");
     String tool=OPS.get(op);
     if(tool==null)throw new SecurityException("Disallowed Android bridge operation");
@@ -240,7 +243,10 @@ final class PhoneGitBridge {
     JSONObject request=new JSONObject().put("jsonrpc","2.0").put("id",id)
       .put("method","tools/call").put("params",
         new JSONObject().put("name",tool).put("arguments",params));
-    JSONObject response=AndroidMcp.handle(owner,request);
+    long expiry=instruction.optLong("expires_at_ms",0L);
+    JSONObject response=PartnerRemoteAuthority.incoming(owner,
+      ()->bridgeCurrent.getAsBoolean()&&expiry>=System.currentTimeMillis(),
+      ()->AndroidMcp.handle(owner,request));
     JSONObject error=response.optJSONObject("error");
     if(error!=null)return new JSONObject().put("id",id).put("ok",false)
       .put("status","failed").put("error",error.optString("message","Native tool error"));
@@ -275,14 +281,24 @@ final class PhoneGitBridge {
     // the phone-owned bridge merely because NET_CAPABILITY_VALIDATED is late.
     busy=true;lastPollMs=System.currentTimeMillis();
     try{
-      String pat=token(owner);
+      final String pat,phonePairing;
+      final long configured,serviceRevision;
+      synchronized(PhoneGitBridge.class){
+        if(!enabled(owner)||!owner.ownsAuthorizedService())return;
+        configured=bridgeConfiguration;serviceRevision=owner.remoteAuthorityRevision();
+        phonePairing=owner.getSharedPreferences("agent",Context.MODE_PRIVATE).getString("token","");
+        pat=token(owner);
+      }
+      java.util.function.BooleanSupplier bridgeCurrent=()->configured==bridgeConfiguration&&serviceRevision==owner.remoteAuthorityRevision()&&
+          enabled(owner)&&owner.authenticatedSessionActive(phonePairing);
+      if(!bridgeCurrent.getAsBoolean())return;
       if(pat.isEmpty())throw new IllegalStateException("Missing private GitHub credential");
       flush(owner,pat);
       // Prefer the isolated phone-owned queue. The legacy android-* queue
       // remains supported for commands already issued before this upgrade.
       // Only the explicitly configured phone-owned queue is accepted.
       // Never execute abandoned legacy Windows or historical root commands.
-      processDirectory(owner,pat,"commands/android/",true);
+      processDirectory(owner,pat,"commands/android/",true,bridgeCurrent);
       lastSuccessMs=System.currentTimeMillis();lastError="";
     }catch(Exception e){
       lastError=e.getClass().getSimpleName()+": "+String.valueOf(e.getMessage());
@@ -307,7 +323,7 @@ final class PhoneGitBridge {
         "Command archive retry needed: "+e.getClass().getSimpleName());
     }
   }
-  private static boolean processDirectory(AgentService owner,String pat,String folder,boolean isolated)throws Exception{
+  private static boolean processDirectory(AgentService owner,String pat,String folder,boolean isolated,java.util.function.BooleanSupplier bridgeCurrent)throws Exception{
     JSONArray files=directory(pat,folder,isolated);
     if(files==null)return false;
     int examined=0, archived=0;
@@ -366,13 +382,22 @@ final class PhoneGitBridge {
             .put("status","expired").put("error",
               "The remote request expired before Android received it; no action executed");
         }else{
-          receipt=execute(owner,id,command);
+          receipt=execute(owner,id,command,bridgeCurrent);
         }
       }catch(Exception e){
         receipt=new JSONObject().put("id",id).put("ok",false).put("status","failed")
           .put("error",e.getClass().getSimpleName()+": "+String.valueOf(e.getMessage()));
       }
+      JSONObject authorityChanged=new JSONObject().put("id",id).put("ok",false)
+        .put("status","uncertain").put("error","Original phone bridge authority changed; inspect the retained operation");
+      if(!bridgeCurrent.getAsBoolean()){
+        // Preserve the prior no-replay reservation, but never export a
+        // private result over an obsolete bridge configuration.
+        savePending(pending,authorityChanged);return true;
+      }
       savePending(pending,receipt);
+      // The durable write itself can outlast the original authority.
+      if(!bridgeCurrent.getAsBoolean()){savePending(pending,authorityChanged);return true;}
       lastCommand=id;
       if(publish(owner,pat,pending))
         pruneFinishedCommand(pat,folder,name,entry.optString("sha",""),isolated);

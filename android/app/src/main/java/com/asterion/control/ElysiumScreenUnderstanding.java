@@ -11,6 +11,8 @@ import java.security.MessageDigest;
 import java.util.Arrays;
 import java.util.UUID;
 import java.util.LinkedHashMap;
+import java.util.ArrayList;
+import java.util.Map;
 import java.util.Set;
 import java.util.HashSet;
 import java.util.function.BooleanSupplier;
@@ -281,28 +283,86 @@ final class ElysiumScreenUnderstanding {
         }
         private final LinkedHashMap<String,JSONObject> cameraSources=new LinkedHashMap<>();
         private ElysiumCameraSource.Pin cameraPin;
+        private ElysiumCameraSource.WorkingRaster cameraWorkingRaster;
+        private String firstCameraObjective;
+        private final HashSet<String> cameraAcquiredObjectives=new HashSet<>();
+        synchronized boolean cameraRasterAvailable(){return cameraWorkingRaster!=null;}
+        private void wipeCameraRaster(){if(cameraWorkingRaster!=null)cameraWorkingRaster.close();cameraWorkingRaster=null;firstCameraObjective=null;cameraAcquiredObjectives.clear();}
+
         synchronized boolean hasCameraPhoto(){return cameraPin!=null;}
         boolean attachCameraPhoto(ElysiumCameraHandoff.Photo photo,BooleanSupplier cancelled)throws Exception{
             final String anchor;
             synchronized(this){if(!anchoredForeground()||!current()||hasVisualObservation()||sourceChangeInProgress||cancelled.getAsBoolean())return false;
                 sourceChangeInProgress=true;anchor=foregroundAnchor.getString("sourceRoot");}
+            ElysiumCameraSource.Admission admitted=null;boolean committed=false;
             try{
-                var admitted=ElysiumCameraSource.collect(app,photo,conversation(),anchor,foregroundOpened,()->cancelled.getAsBoolean()||!current());
+                admitted=ElysiumCameraSource.collect(app,photo,conversation(),anchor,foregroundOpened,()->cancelled.getAsBoolean()||!current());
                 synchronized(this){
                     if(admitted==null||cancelled.getAsBoolean()||!current()||hasVisualObservation()||!ElysiumCameraSource.permission(app))return false;
                     long bytes=0;for(JSONObject source:admitted.sources())bytes=Math.addExact(bytes,sourceBytes(source));if(bytes>additionalSourceBudget())return false;
                     detachCameraPhoto();cancelActiveTurn();pendingDialogue=null;sourceGeneration++;
                     for(JSONObject source:admitted.sources())cameraSources.put(source.getString("sourceRoot"),source);
-                    cameraPin=admitted.pin();CURRENT_CAMERA_PHOTOS.put(conversation(),cameraPin);return true;
+                    cameraPin=admitted.pin();cameraWorkingRaster=admitted.workingRaster();firstCameraObjective=ControlReviewedEvidence.sha(photo.question());CURRENT_CAMERA_PHOTOS.put(conversation(),cameraPin);committed=true;return true;
                 }
-            }finally{synchronized(this){sourceChangeInProgress=false;}}
+            }finally{if(!committed&&admitted!=null)admitted.close();synchronized(this){sourceChangeInProgress=false;}}
         }
         synchronized void detachCameraPhoto(){
-            if(cameraPin==null)return;CURRENT_CAMERA_PHOTOS.remove(conversation(),cameraPin);cameraPin=null;
+            if(cameraPin==null)return;CURRENT_CAMERA_PHOTOS.remove(conversation(),cameraPin);cameraPin=null;wipeCameraRaster();
             cancelActiveTurn();pendingDialogue=null;sourceGeneration++;previousNativeVisualContext=null;
             String before=sourceCacheScope;retireSources(cameraSources);
             if(before!=null&&sourceCacheScope==null){discourse=null;lastCommittedUtteranceSource=null;utteranceSources.clear();voiceSources.clear();retireUntranscribedAcousticSources();presenceReceipts.clear();CURRENT_PRESENCE_RECEIPTS.remove(conversation());visualAttachmentReceipts.clear();CURRENT_VISUAL_ATTACHMENT_RECEIPTS.remove(conversation());formingVoice=null;interruptedVoice=null;interruptedNativeFrontier=null;}
             try{prunePresenceReceipts();}catch(Exception unavailable){}
+        }
+        /** Acquire additional exact observations of the owner-selected still,
+         * never a new camera frame and never a screen source. The encoded
+         * camera output is already gone; only this bounded decoded original
+         * may be borrowed while the foreground photo permission remains. */
+        private void enrichCameraPhoto(String question,BooleanSupplier cancelled)throws Exception{
+            final String key=ControlReviewedEvidence.sha(question);final ElysiumCameraSource.Pin selected;final ElysiumCameraSource.WorkingRaster raster;final JSONObject original;
+            synchronized(this){
+                check(cancelled);selected=cameraPin;raster=cameraWorkingRaster;
+                if(selected==null||raster==null)return;
+                if(key.equals(firstCameraObjective)){firstCameraObjective=null;return;}
+                firstCameraObjective=null;
+                if(cameraAcquiredObjectives.contains(key))return;
+                original=cameraSources.get(selected.image());if(original==null||!("reviewed-image:"+raster.pin).equals(selected.image()))throw new SecurityException("elysium_camera_original_raster_changed");
+            }
+            byte[] rgb=raster.copy();if(rgb==null)return;
+            BooleanSupplier stop=()->cancelled.getAsBoolean()||!current()||cameraPhotoPin(conversation())!=selected||!ElysiumCameraSource.permission(app);
+            try{
+                if(stop.getAsBoolean())throw new InterruptedException("elysium_camera_photo_revoked");
+                JSONObject enriched=new JSONObject(original.toString());
+                boolean pixel=ControlImageMeasurements.exactPixelObjective(question);
+                if(pixel){
+                    ControlImageMeasurements.Result actual=ControlImageMeasurements.inspect(question,raster.originalWidth,raster.originalHeight,raster.width,raster.height,rgb,stop);
+                    addFacts(enriched,ControlImageEvidence.source(raster.pin,raster.originalWidth,raster.originalHeight,raster.width,raster.height,actual));
+                }
+                ControlSourceVisualObjectiveEvidence.Result computed=null;
+                try{computed=ControlSourceVisualObjectiveEvidence.inspectDecoded(rgb,raster.width,raster.height,raster.pin,question,stop);}
+                catch(InterruptedException stopped){throw stopped;}catch(Exception|OutOfMemoryError unavailable){/* Keep independently measured original facts and existing camera observations. */}
+                synchronized(this){
+                    check(stop);if(cameraPin!=selected||cameraWorkingRaster!=raster||cameraSources.get(selected.image())!=original)throw new InterruptedException("elysium_camera_photo_revoked");
+                    LinkedHashMap<String,JSONObject> next=new LinkedHashMap<>(cameraSources);long remaining=additionalSourceBudget();
+                    boolean deferred=computed==null||computed.sourceObservationDeferred();ArrayList<JSONObject> added=new ArrayList<>();
+                    if(computed!=null)for(JSONObject source:computed.sources()){
+                        String root=source.getString("sourceRoot");JSONObject previous=next.get(root);
+                        if(previous!=null){if(!ControlCognitiveTasks.requestSha256(previous).equals(ControlCognitiveTasks.requestSha256(source)))throw new SecurityException("same camera projection changed");continue;}
+                        long bytes=sourceBytes(source);if(bytes>remaining){deferred=true;continue;}remaining-=bytes;added.add(source);
+                    }
+                    if(computed!=null)ControlSourceVisualObjectiveEvidence.bindSameRaster(enriched,computed.sameDecodedRaster(),added);
+                    long extra=Math.max(0,sourceBytes(enriched)-sourceBytes(original));
+                    if(extra>remaining)return;
+                    next.put(selected.image(),enriched);
+                    for(JSONObject source:added)next.put(source.getString("sourceRoot"),source);
+                    var binding=ControlSourceVisualObjectiveEvidence.screenBinding(enriched);Set<String> peers=new HashSet<>();
+                    for(JSONObject candidate:next.values())if(ControlSourceVisualObjectiveEvidence.verifyBoundScreenProjection(candidate,binding))peers.add(candidate.getString("sourceRoot"));
+                    if(!peers.equals(binding.projectionRoots()))throw new SecurityException("elysium_camera_projection_lineage_changed");
+                    Map<String,String> digests=new LinkedHashMap<>();for(var entry:next.entrySet())digests.put(entry.getKey(),ControlCognitiveTasks.requestSha256(entry.getValue()));
+                    var successor=new ElysiumCameraSource.Pin(selected.conversation(),selected.anchor(),selected.attachment(),selected.image(),Map.copyOf(digests));
+                    if(!CURRENT_CAMERA_PHOTOS.replace(conversation(),selected,successor))throw new InterruptedException("elysium_camera_photo_revoked");
+                    cameraSources.clear();cameraSources.putAll(next);cameraPin=successor;if(!deferred)cameraAcquiredObjectives.add(key);
+                }
+            }finally{Arrays.fill(rgb,(byte)0);}
         }
         private final LinkedHashMap<String,JSONObject> canonicalOwnerSources=new LinkedHashMap<>();
         private ElysiumCanonicalHistory.Pin canonicalOwnerPin;
@@ -800,7 +860,7 @@ final class ElysiumScreenUnderstanding {
             try{prunePresenceReceipts();}catch(Exception unavailable){/* native exact retirement remains authoritative */}
         }
         @Override public synchronized void close(){
-            if(closed)return;closed=true;ordinaryExchange=null;pausedVoiceTextHandoffInvocation=null;if(cameraPin!=null)CURRENT_CAMERA_PHOTOS.remove(conversation(),cameraPin);cameraPin=null;cameraSources.clear();ElysiumCanonicalHistory.Pin canonical=canonicalOwnerPin;canonicalOwnerPin=null;if(canonical!=null)CURRENT_CANONICAL_OWNER_HISTORY.remove(conversation(),canonical);canonicalOwnerSources.clear();clearSuspendedVoicePresentation();clearCharacterVoices();retireUntranscribedAcousticSources();selectedForegroundInputLanguage=null;if(foregroundOnly!=null){CURRENT_NO_SCREEN_FOREGROUND.remove(conversation());CURRENT_VISUAL_ATTACHMENT_RECEIPTS.remove(conversation());ACTIVE_VISUAL_ATTACHMENT.remove(conversation());visualAttachmentReceipts.clear();activeAttachment=null;foregroundAnchor=null;}cancelActiveTurn();retireSourceCache();retireCharacterKnowledge();CURRENT_PRESENCE_RECEIPTS.remove(conversation());presenceReceipts.clear();CURRENT_INITIATIVE_PREFERENCE.remove(conversation());initiativePreference=null;ElysiumSourceSelectionActivity.retire(sourceSelection);sourceSelection=null;
+            if(closed)return;closed=true;ordinaryExchange=null;pausedVoiceTextHandoffInvocation=null;if(cameraPin!=null)CURRENT_CAMERA_PHOTOS.remove(conversation(),cameraPin);cameraPin=null;wipeCameraRaster();cameraSources.clear();ElysiumCanonicalHistory.Pin canonical=canonicalOwnerPin;canonicalOwnerPin=null;if(canonical!=null)CURRENT_CANONICAL_OWNER_HISTORY.remove(conversation(),canonical);canonicalOwnerSources.clear();clearSuspendedVoicePresentation();clearCharacterVoices();retireUntranscribedAcousticSources();selectedForegroundInputLanguage=null;if(foregroundOnly!=null){CURRENT_NO_SCREEN_FOREGROUND.remove(conversation());CURRENT_VISUAL_ATTACHMENT_RECEIPTS.remove(conversation());ACTIVE_VISUAL_ATTACHMENT.remove(conversation());visualAttachmentReceipts.clear();activeAttachment=null;foregroundAnchor=null;}cancelActiveTurn();retireSourceCache();retireCharacterKnowledge();CURRENT_PRESENCE_RECEIPTS.remove(conversation());presenceReceipts.clear();CURRENT_INITIATIVE_PREFERENCE.remove(conversation());initiativePreference=null;ElysiumSourceSelectionActivity.retire(sourceSelection);sourceSelection=null;
             if(encoded!=null){Arrays.fill(encoded,(byte)0);encoded=null;}if(decodedRaster!=null){Arrays.fill(decodedRaster,(byte)0);decodedRaster=null;}decodedRasterPin=null;retireReviewedEndpoint();reviewed=null;discourse=null;lastCommittedUtteranceSource=null;temporalSources.clear();nativeVisualSources.clear();utteranceSources.clear();acquiredAnalyses.clear();activeTurnAnalyses.clear();retiredSourceRoots.clear();lastSemanticPreviewElapsed=-1;semanticPairSources.clear();pairProjectionRoots.clear();trackingSources.clear();voiceSources.clear();formingVoice=null;interruptedVoice=null;interruptedNativeFrontier=null;samplingVoicePreview=null;acceptedVoicePreview=null;acceptedVoicePreviewInvocation=null;trackingScope=null;previousNativeVisualContext=null;
         }
         private void check(BooleanSupplier cancelled)throws InterruptedException{
@@ -1302,6 +1362,7 @@ final class ElysiumScreenUnderstanding {
             // Do not repeatedly reinterpret the frozen initial raster as
             // current when the user explicitly asks for a later observation.
             if(hasVisualObservation()){if(!latestRequested)enrich(question,cancelled);reviewContinuousTracking(question,temporalFollowup,cancelled);}
+            if(hasCameraPhoto()&&!resumeLiveObservation)enrichCameraPhoto(question,cancelled);
             if(latestRequested){
                 // Prefer the actual already-published endpoint observed while
                 // this accepted utterance was being captured. For an explicit
@@ -1422,7 +1483,7 @@ final class ElysiumScreenUnderstanding {
             finally{synchronized(this){if(generation==turnGeneration&&invocation.equals(activeInvocation))activeInvocation=null;}}
         }
         private synchronized JSONObject currentNativeVisualContext(){
-            if(!hasVisualObservation())return null;
+            if(!hasVisualObservation()&&!hasCameraPhoto())return null;
             revalidateCharacterKnowledge();if(previousNativeVisualContext==null||!current())return null;JSONArray roots=previousNativeVisualContext.optJSONArray("actualPriorSourceRoots");if(roots==null)return null;try{Set<String> live=new HashSet<>(utteranceSources);JSONArray current=currentReviewedSources();for(int i=0;i<current.length();i++)live.add(current.getJSONObject(i).getString("sourceRoot"));for(int i=0;i<roots.length();i++)if(!live.contains(roots.getString(i))||retiredSourceRoots.contains(roots.getString(i)))return null;return previousNativeVisualContext;}catch(Exception unavailable){return null;}
         }
         private JSONObject nativeVisualContext(JSONObject result,JSONObject request,ControlObjectiveOutcome.View outcome)throws Exception{

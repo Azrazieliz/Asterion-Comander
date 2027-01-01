@@ -43,6 +43,7 @@ public final class ControlCameraCaptureProvider extends ContentProvider {
             .appendPath(leases(context).issue()).build();
     }
     static boolean ready(Context context,Uri uri){return leases(context).ready(name(context,uri));}
+    static boolean sealedReady(Context context,Uri uri){return leases(context).sealedReady(name(context,uri));}
     static void revoke(Context context,Uri uri){
         String name=name(context,uri);if(name==null)return;
         leases(context).review(name);

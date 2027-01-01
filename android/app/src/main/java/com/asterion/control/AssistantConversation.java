@@ -14,6 +14,9 @@ final class AssistantConversation {
         String text,state;
         // Volatile exact-source provisional presentation; never serialized or reused as a final answer.
         String nativeProvisionalText="";
+        // Host observations stay outside the actual conversational wording,
+        // native speech expression, source promotion and later context.
+        String nativeDeliveryWarning="",nativeReferenceHypothesis="";
         String displayText(){return "running".equals(state)&&!nativeProvisionalText.isEmpty()?nativeProvisionalText:text;}
         String sourceId="",sourceName="",sourceProject="";
         // An immutable owner objective identity, not copies of task results.
@@ -43,6 +46,9 @@ final class AssistantConversation {
         }
         String nativeOutcomeLabel(){return ControlObjectiveOutcome.presentationLabel(nativeOutcomePresentation,text);}
         boolean nativeMeaningful(){return nativeOutcomePresentation!=null&&Boolean.TRUE.equals(nativeOutcomePresentation.opt("meaningfulAnswerDelivered"));}
+        boolean nativeCommunicative(){return "assistant".equals(role)&&"unresolved".equals(state)&&nativeActionProposalDigest.isEmpty()&&
+            ControlObjectiveOutcome.presentationCommunicative(nativeOutcomePresentation,text);}
+        boolean readableResponse(){return "assistant".equals(role)&&!text.isBlank()&&("completed".equals(state)||nativeCommunicative());}
 
         // A reviewed-source research proposal is actionable only with its
         // live native source lease. Never restore this from message text.
@@ -257,14 +263,14 @@ final class AssistantConversation {
         copy.title=title+" · revision";copy.project=project;copy.researchSelection=researchSelection;
         for(Message m:messages){Message cloned=new Message(m.id,m.role,m.text,m.state);
             cloned.sourceId=m.sourceId;cloned.sourceName=m.sourceName;cloned.sourceProject=m.sourceProject;cloned.reviewedSources=m.reviewedSources;
-            cloned.omittedContextMessages=m.omittedContextMessages;cloned.omittedReferenceBlocks=m.omittedReferenceBlocks;cloned.actionRecord=m.actionRecord;cloned.interfaceState=m.interfaceState;cloned.captureComparison=m.captureComparison;cloned.reviewedEvidence=m.reviewedEvidence;cloned.visual=m.visual;cloned.visualEvidence=m.visualEvidence;cloned.nativeVisual=AssistantNativeVisual.restore(m.nativeVisual);cloned.nativePublication=AssistantNativePublication.restore(m.nativePublication);cloned.nativeOutcomePresentation=ControlObjectiveOutcome.restorePresentationSummary(m.nativeOutcomePresentation,m.text);copy.messages.add(cloned);}
+            cloned.omittedContextMessages=m.omittedContextMessages;cloned.omittedReferenceBlocks=m.omittedReferenceBlocks;cloned.actionRecord=m.actionRecord;cloned.interfaceState=m.interfaceState;cloned.captureComparison=m.captureComparison;cloned.reviewedEvidence=m.reviewedEvidence;cloned.visual=m.visual;cloned.visualEvidence=m.visualEvidence;cloned.nativeVisual=AssistantNativeVisual.restore(m.nativeVisual);cloned.nativePublication=AssistantNativePublication.restore(m.nativePublication);cloned.nativeOutcomePresentation=ControlObjectiveOutcome.restorePresentationSummary(m.nativeOutcomePresentation,m.text);cloned.nativeDeliveryWarning=m.nativeDeliveryWarning;cloned.nativeReferenceHypothesis=m.nativeReferenceHypothesis;copy.messages.add(cloned);}
         return copy;
     }
     boolean running(){return !messages.isEmpty()&&messages.get(messages.size()-1).state.equals("running");}
     boolean update(long generation,String text,String state){
         if(generation!=revision||!running())return false;
         Message last=messages.get(messages.size()-1);
-        last.text=text;last.nativeProvisionalText="";last.nativeOutcomePresentation=null;last.nativeActionProposalDigest="";last.nativeSpeechExpression="";last.nativeResponseLanguage="";last.state=state;return true;
+        last.text=text;last.nativeProvisionalText="";last.nativeDeliveryWarning="";last.nativeReferenceHypothesis="";last.nativeOutcomePresentation=null;last.nativeActionProposalDigest="";last.nativeSpeechExpression="";last.nativeResponseLanguage="";last.state=state;return true;
     }
     void recover(){
         for(Message m:messages)if(m.state.equals("running")){m.state="interrupted";m.nativeProvisionalText="";}

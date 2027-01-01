@@ -13,15 +13,15 @@ final class AssistantArtifactExport {
         private final AssistantConversation.Message source;
         private final String sourceText,sourceState,sourceVisualReceipt,artifactSha256,publicationChoiceReceipt,project;
         private final org.json.JSONObject originalPublication;
-        final boolean publication,draft,localOffice,localVisual;
+        final boolean publication,draft,localOffice,localVisual,localSkill;
         Attempt(int requestCode,AssistantConversation owner,AssistantConversation.Message source,AssistantArtifact artifact,boolean publication){
             this.requestCode=requestCode;this.owner=owner;this.source=source;this.artifact=artifact;this.sourceText=source.text;this.sourceState=source.state;this.project=owner.project;
-            this.sourceVisualReceipt=source.nativeVisual==null?"":source.nativeVisual.toString();this.originalPublication=source.nativePublication;this.publication=publication;this.localOffice=publication&&AssistantNativeOfficePublication.supports(source.nativePublication);this.localVisual=publication&&AssistantNativeVisualDocumentPublication.supports(source.nativePublication);this.draft=publication&&(localOffice||localVisual||!"completed".equals(sourceState));this.artifactSha256=artifact.digest();
+            this.sourceVisualReceipt=source.nativeVisual==null?"":source.nativeVisual.toString();this.originalPublication=source.nativePublication;this.publication=publication;this.localOffice=publication&&AssistantNativeOfficePublication.supports(source.nativePublication);this.localVisual=publication&&AssistantNativeVisualDocumentPublication.supports(source.nativePublication);this.localSkill=publication&&AssistantNativeSkillPublication.supports(source.nativePublication);this.draft=publication&&(localOffice||localVisual||localSkill||!"completed".equals(sourceState));this.artifactSha256=artifact.digest();
             String bound="";if(publication)for(var choice:AssistantNativePublication.choices(source))if(choice.filename().equals(artifact.filename)&&choice.mime().equals(artifact.mime)&&choice.sha256().equals(artifactSha256)){bound=choice.receiptDigest();break;}
             this.publicationChoiceReceipt=bound;
         }
         boolean belongsTo(AssistantConversation visible){
-            if(owner!=visible||artifact.ownerEdited&&!project.equals(visible.project)||!visible.messages.contains(source)||!sourceState.equals(source.state)||!sourceText.equals(source.text)||!artifactSha256.equals(artifact.digest())||
+            if(owner!=visible||(artifact.ownerEdited||localSkill)&&!project.equals(visible.project)||!visible.messages.contains(source)||!sourceState.equals(source.state)||!sourceText.equals(source.text)||!artifactSha256.equals(artifact.digest())||
                 !sourceVisualReceipt.equals(source.nativeVisual==null?"":source.nativeVisual.toString()))return false;
             if(!publication)return "completed".equals(source.state)&&originalPublication==source.nativePublication;
             if(publicationChoiceReceipt.isEmpty())return false;

@@ -36,9 +36,12 @@ class InitiativeOverlayTests(unittest.TestCase):
         self.assertIn('setNeutralButton("Later",null)', review)
         self.assertNotIn("runtime.recordInitiativeFeedback", review)
         settle = section("private void settleInitiative(", "private void refresh()")
-        self.assertIn("selected.current(snapshot)", settle)
-        self.assertIn("runtime.recordInitiativeFeedback(selected,opened)", settle)
-        self.assertIn("selected.reviewed(reviewedInitiatives())", settle)
+        self.assertIn("selected.rebind(snapshot)", settle)
+        self.assertIn("runtime.recordInitiativeFeedback(exact,false)", settle)
+        self.assertIn("ElysiumInitiativeHandoff.open(selected",settle)
+        self.assertIn("putExtra(ElysiumInitiativeHandoff.EXTRA,handoff.id)",settle)
+        self.assertNotIn("openWorkspace()",settle)
+        self.assertIn("exact.reviewed(reviewedInitiatives())", settle)
 
     def test_quiet_dnd_or_revocation_retires_cue_and_review(self):
         eligible = section("private boolean initiativeEligible()", "private JSONObject reviewedInitiatives()")

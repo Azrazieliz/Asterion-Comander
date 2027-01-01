@@ -51,6 +51,10 @@ final class ControlCameraCaptureLease {
         try{long bytes=file(name).length();return issued.get(name)==Phase.REVIEW&&bytes>0&&bytes<=IMAGE_INPUT_BYTES;}
         catch(IOException unavailable){return false;}
     }
+    synchronized boolean sealedReady(String name){
+        try{long bytes=file(name).length();return issued.get(name)==Phase.SEALED&&bytes>0&&bytes<=IMAGE_INPUT_BYTES;}
+        catch(IOException unavailable){return false;}
+    }
     synchronized boolean discard(String name){
         if(!nameAllowed(name)||issued.remove(name)==null)return false;
         new File(directory,name).delete();return true;
@@ -74,6 +78,7 @@ final class ControlCameraCaptureLease {
      * descriptor from changing the photo consumed by native analysis.
      */
     synchronized void freeze(String name,BooleanSupplier cancelled)throws Exception{
+        if(cancelled.getAsBoolean())throw new InterruptedException("user_cancelled");if(sealedReady(name))return;
         if(!ready(name))throw new IOException("camera_capture_not_reviewed");
         File original=file(name);
         File snapshot=new File(directory,"snapshot-"+UUID.randomUUID().toString().replace("-","")+".tmp");

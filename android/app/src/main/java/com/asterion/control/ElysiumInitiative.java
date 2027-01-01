@@ -41,6 +41,15 @@ final class ElysiumInitiative {
             try{return digest.equals(ControlCognitiveTasks.requestSha256(candidate.result))&&(linkedWork==null||currentDependencyPath(snapshot,id,linkedWork));}
             catch(Exception unavailable){return false;}
         }
+        /** The Work list may reorder between actual owner review and the
+         * opened workspace. Rebind only one surviving exact original task,
+         * never infer the chosen result from its old row position. */
+        Proposal rebind(JSONObject snapshot){
+            if(snapshot==null||snapshot.has("error"))return null;JSONArray rows=snapshot.optJSONArray("tasks");int found=-1;
+            for(int i=0;rows!=null&&i<rows.length();i++){JSONObject row=rows.optJSONObject(i);if(row==null||!id.equals(row.opt("id")))continue;if(found>=0)return null;found=i;}
+            if(found<0)return null;Proposal exact=new Proposal(found,id,created,digest,title,detail,linkedWork);
+            return exact.current(snapshot)?exact:null;
+        }
         JSONObject reviewed(JSONObject prior)throws Exception{
             JSONObject copy=prior==null?new JSONObject():new JSONObject(prior.toString());
             return copy.put(id,digest);

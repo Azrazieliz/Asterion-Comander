@@ -33,7 +33,7 @@ def test_exact_reviewed_preference_recovery(tmp_path):
         class AgentService extends Context{boolean authenticatedSessionActive(String s){throw new AssertionError("Remote service not exercised");}}
         class MainActivity{static MainActivity foregroundActivity(){throw new AssertionError("UI not exercised");}}
         class ControlSecurityPolicy{static boolean canTool(Context c,String n){throw new AssertionError("Remote permission not exercised");}}
-        class ControlNexusRoutePublisher{static boolean stillCurrent(Context c,JSONObject o){throw new AssertionError("Route not exercised");}static void changed(){}}
+        class ControlNexusRoutePublisher{static boolean stillCurrent(Context c,JSONObject o){throw new AssertionError("Route not exercised");}static void changed(){}static boolean matchesBrowserDownloadRoute(Context c,String r){throw new AssertionError("Browser route not exercised");}}
         class ControlCognitiveTasks{static String requestSha256(JSONObject o){throw new AssertionError("Unrelated typed outcome not exercised");}}
     """
     files=[]

@@ -25,6 +25,8 @@ final class PhoneDisplayRelay implements AutoCloseable {
   private volatile boolean closed;
   private volatile Socket active;
   private volatile Network boundNetwork;
+  private volatile long boundCaptureSession;
+  private volatile String boundPairing="";
   private volatile long writingSince=-1L,lastSentAt=-1L;
   private volatile boolean authenticated;
   private Thread worker;
@@ -41,11 +43,14 @@ final class PhoneDisplayRelay implements AutoCloseable {
     Socket sock=active;Network source=boundNetwork;
     if(sock!=null&&source!=null&&!source.equals(PhoneDirectMcp.authenticatedNetwork(owner)))closeSocket(sock);
   }
-  void retireCapture(){authenticated=false;closeSocket(active);}
+  synchronized void retireCapture(long session){
+    if(session<=0||session!=boundCaptureSession)return;
+    authenticated=false;closeSocket(active);
+  }
   org.json.JSONObject status()throws Exception{
     Network network=boundNetwork;
     boolean connected=authenticated&&authorized(network,
-        PhoneDirectMcp.eligibleRoute(networkManager,network),existingPairing());
+        PhoneDirectMcp.eligibleRoute(networkManager,network),boundPairing,boundCaptureSession);
     long sent=lastSentAt;
     long age=sent<0L?-1L:SystemClock.elapsedRealtime()-sent;
     return new org.json.JSONObject().put("separate_authenticated_wss",connected)
@@ -67,15 +72,15 @@ final class PhoneDisplayRelay implements AutoCloseable {
   private static void closeSocket(Socket sock){
     if(sock!=null)try{sock.close();}catch(IOException ignored){}
   }
-  private synchronized void bind(Socket sock,Network network)throws IOException{
-    if(closed){closeSocket(sock);throw new IOException("Phone display stopped");}
-    boundNetwork=network;active=sock;
+  private synchronized void bind(Socket sock,Network network,String route,String pairing,long session)throws IOException{
+    if(!authorized(network,route,pairing,session)){closeSocket(sock);throw new IOException("Phone display consent changed");}
+    boundCaptureSession=session;boundPairing=pairing;boundNetwork=network;active=sock;
   }
   private String existingPairing(){
     return owner.getSharedPreferences("agent",Context.MODE_PRIVATE).getString("token","");
   }
-  private boolean authorized(Network network,String route,String pairing){
-    return !closed&&CaptureService.active&&owner.authenticatedSessionActive(pairing)&&
+  private boolean authorized(Network network,String route,String pairing,long session){
+    return !closed&&session>0&&session==CaptureService.activeSession()&&owner.authenticatedSessionActive(pairing)&&
         ControlSecurityPolicy.canRemote(owner,"GET","/stream")&&
         ControlSecurityPolicy.canTool(owner,"control_phone_screen")&&
         network!=null&&!route.isEmpty()&&PhoneDirectMcp.boundToNetwork(owner,network,route);
@@ -85,36 +90,37 @@ final class PhoneDisplayRelay implements AutoCloseable {
     while(!closed&&!Thread.currentThread().isInterrupted()){
       try{
         String pairing=existingPairing();
+        long session=CaptureService.activeSession();
         Network network=PhoneDirectMcp.authenticatedNetwork(owner);
         String route=PhoneDirectMcp.eligibleRoute(networkManager,network);
-        if(!authorized(network,route,pairing)||CaptureService.currentFrame(2500L)==null){
+        if(!authorized(network,route,pairing,session)||CaptureService.currentFrame(2500L)==null){
           retry=500L;Thread.sleep(retry);continue;
         }
-        try(SSLSocket connection=dial(network,route,pairing)){
+        try(SSLSocket connection=dial(network,route,pairing,session)){
           retry=500L;lastSentAt=-1L;authenticated=true;
-          publish(connection,network,route,pairing);
-        }finally{authenticated=false;active=null;boundNetwork=null;}
+          publish(connection,network,route,pairing,session);
+        }finally{authenticated=false;active=null;boundNetwork=null;boundCaptureSession=0L;boundPairing="";}
       }catch(InterruptedException stopped){Thread.currentThread().interrupt();return;}
-      catch(Exception unavailable){active=null;boundNetwork=null;}
+      catch(Exception unavailable){active=null;boundNetwork=null;boundCaptureSession=0L;boundPairing="";}
       if(closed)return;
       try{Thread.sleep(retry);retry=Math.min(12000L,retry*2);}
       catch(InterruptedException stopped){Thread.currentThread().interrupt();return;}
     }
   }
-  private SSLSocket dial(Network network,String route,String pairing)throws Exception{
+  private SSLSocket dial(Network network,String route,String pairing,long session)throws Exception{
     CellularEndpoint endpoint=CellularEndpoint.load(owner);
     for(InetAddress address:endpoint.addresses(network)){
       Socket plain=null;SSLSocket tls=null;
       try{
-        if(!authorized(network,route,pairing))throw new IOException("Phone display authorization changed");
+        if(!authorized(network,route,pairing,session))throw new IOException("Phone display authorization changed");
         plain=network.getSocketFactory().createSocket();
-        bind(plain,network);plain.setTcpNoDelay(true);
+        bind(plain,network,route,pairing,session);plain.setTcpNoDelay(true);
         plain.connect(new InetSocketAddress(address,endpoint.port),4000);
         tls=(SSLSocket)endpoint.factory.createSocket(plain,endpoint.host,endpoint.port,true);
-        bind(tls,network);
+        bind(tls,network,route,pairing,session);
         SSLParameters parameters=tls.getSSLParameters();parameters.setEndpointIdentificationAlgorithm("HTTPS");
         tls.setSSLParameters(parameters);tls.setSoTimeout(5000);tls.startHandshake();
-        if(!authorized(network,route,pairing))throw new IOException("Phone display authorization changed");
+        if(!authorized(network,route,pairing,session))throw new IOException("Phone display authorization changed");
         PhoneDirectMcp.handshake(tls,pairing,endpoint.authority(),"/phone/display");
         tls.setSoTimeout(2000);return tls;
       }catch(Exception unavailable){
@@ -124,10 +130,10 @@ final class PhoneDisplayRelay implements AutoCloseable {
     }
     throw new IOException("No owner-pinned display route");
   }
-  private CaptureService.Frame awaitFrame(Network network,String route,String pairing,long lastSent)
+  private CaptureService.Frame awaitFrame(Network network,String route,String pairing,long session,long lastSent)
       throws InterruptedException{
     long deadline=SystemClock.elapsedRealtime()+600L;
-    while(authorized(network,route,pairing)){
+    while(authorized(network,route,pairing,session)){
       CaptureService.Frame frame=CaptureService.currentFrame(2500L);
       long now=SystemClock.elapsedRealtime();
       if(frame!=null&&CaptureService.currentCaptureGeneration(frame)&&PhoneDisplayPolicy.admit(
@@ -139,14 +145,14 @@ final class PhoneDisplayRelay implements AutoCloseable {
     }
     return null;
   }
-  private void publish(SSLSocket source,Network network,String route,String pairing)throws Exception{
+  private void publish(SSLSocket source,Network network,String route,String pairing,long session)throws Exception{
     InputStream input=source.getInputStream();OutputStream output=source.getOutputStream();
     long lastSent=-1;
-    while(authorized(network,route,pairing)){
+    while(authorized(network,route,pairing,session)){
       final PhoneDirectMcp.Frame demand;
       try{demand=PhoneDirectMcp.readFrame(input,125);}
       catch(SocketTimeoutException idle){continue;}
-      if(!authorized(network,route,pairing)||demand.opcode==8)break;
+      if(!authorized(network,route,pairing,session)||demand.opcode==8)break;
       if(demand.opcode==9){PhoneDirectMcp.writeMasked(output,10,demand.payload);continue;}
       if(demand.opcode==10)continue;
       if(!PhoneDisplayPolicy.frameDemand(demand.opcode,demand.payload))
@@ -154,11 +160,11 @@ final class PhoneDisplayRelay implements AutoCloseable {
       // Camera delivery and the host's demand clock are independent. Wait
       // briefly for a different admissible capture rather than dropping a
       // valid demand just because it landed between two previews.
-      CaptureService.Frame frame=awaitFrame(network,route,pairing,lastSent);
+      CaptureService.Frame frame=awaitFrame(network,route,pairing,session,lastSent);
       if(frame==null)continue;
       byte[] payload=ByteBuffer.allocate(8+frame.jpeg.length)
           .putLong(frame.capturedElapsedMs).put(frame.jpeg).array();
-      if(!authorized(network,route,pairing)||!CaptureService.currentCaptureGeneration(frame))break;
+      if(!authorized(network,route,pairing,session)||!CaptureService.currentCaptureGeneration(frame))break;
       writingSince=SystemClock.elapsedRealtime();
       try{PhoneDirectMcp.writeMasked(output,2,payload);}
       finally{writingSince=-1L;}

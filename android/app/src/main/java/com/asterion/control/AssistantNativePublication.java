@@ -34,7 +34,7 @@ final class AssistantNativePublication {
             if(view.present()&&!view.valid()||view.valid()&&(view.suspended()||view.awaitingAction()||"deleted".equals(view.processing())))return null;
             if(!"answered".equals(r.opt("state"))&&!(view.present()&&view.valid()&&"unresolved".equals(view.processing())))return null;
             JSONObject answers=r.optJSONObject("answers");if(answers==null)return null;
-            JSONObject v=answers.optJSONObject("nativePublication");if(v==null){JSONObject visual=AssistantNativeVisualDocumentPublication.fromResult(r,exactQuestion);return visual!=null?visual:AssistantNativeOfficePublication.fromResult(r,exactQuestion);}JSONObject safe=restore(v);if(safe==null)return null;
+            JSONObject v=answers.optJSONObject("nativePublication");if(v==null){JSONObject skill=AssistantNativeSkillPublication.fromResult(r,exactQuestion);if(skill!=null)return skill;JSONObject visual=AssistantNativeVisualDocumentPublication.fromResult(r,exactQuestion);return visual!=null?visual:AssistantNativeOfficePublication.fromResult(r,exactQuestion);}JSONObject safe=restore(v);if(safe==null)return null;
             JSONObject grounding=r.optJSONObject("grounding");if(grounding==null||!safe.optString("sourceRoot").equals(grounding.optString("utteranceSource")))return null;
             if(exactQuestion!=null&&!exactQuestion.isBlank()&&!safe.optString("originalObjectiveSha256").equals(hash(exactQuestion))&&!safe.optString("originalObjectiveSha256").equals(hash(exactQuestion.strip())))return null;
             if(!answers.optString("reportDigest").equals(safe.optString("reportDigest")))return null;
@@ -69,8 +69,8 @@ final class AssistantNativePublication {
     static JSONObject restore(JSONObject v){
         if(v==null)return null;
         try{
-            if(AssistantNativeOfficePublication.supports(v)||AssistantNativeVisualDocumentPublication.supports(v)){
-                JSONObject safe=AssistantNativeOfficePublication.supports(v)?AssistantNativeOfficePublication.restore(v):AssistantNativeVisualDocumentPublication.restore(v);if(safe==null)return null;
+            if(AssistantNativeOfficePublication.supports(v)||AssistantNativeVisualDocumentPublication.supports(v)||AssistantNativeSkillPublication.supports(v)){
+                JSONObject safe=AssistantNativeOfficePublication.supports(v)?AssistantNativeOfficePublication.restore(v):AssistantNativeSkillPublication.supports(v)?AssistantNativeSkillPublication.restore(v):AssistantNativeVisualDocumentPublication.restore(v);if(safe==null)return null;
                 JSONObject binding=safe.optJSONObject("deliveryBinding");if(binding!=null&&(!"asterion.control.host-reviewed-publication-delivery/1".equals(binding.opt("schema"))||!receiptDigest(safe).equals(binding.opt("nativePublicationReceiptSha256"))||!binding.optString("displaySha256").matches("[0-9a-f]{64}")||!no(binding,"externalEffectsAuthorized")))return null;
                 return safe;
             }
@@ -103,6 +103,7 @@ final class AssistantNativePublication {
         }catch(Exception|OutOfMemoryError e){return null;}
     }
     private static String receiptDigest(JSONObject safe)throws Exception{
+        if(AssistantNativeSkillPublication.supports(safe))return AssistantNativeSkillPublication.receipt(safe);
         if(AssistantNativeOfficePublication.supports(safe))return AssistantNativeOfficePublication.receipt(safe);
         if(AssistantNativeVisualDocumentPublication.supports(safe))return AssistantNativeVisualDocumentPublication.receipt(safe);
         JSONArray inventory=new JSONArray();JSONObject html=safe.getJSONObject("candidate").getJSONArray("generatedFiles").getJSONObject(0);
@@ -120,8 +121,10 @@ final class AssistantNativePublication {
         try{
             JSONObject current=ControlObjectiveOutcome.restorePresentationSummary(source.nativeOutcomePresentation,source.text);
             boolean office=AssistantNativeOfficePublication.supports(safe)||AssistantNativeVisualDocumentPublication.supports(safe);
-            boolean draft=office||!"completed".equals(source.state)||current!=null&&!Boolean.TRUE.equals(current.opt("objectiveComplete"));
-            if(office){if(!java.util.Set.of("completed","unresolved").contains(source.state)||current!=null&&Boolean.TRUE.equals(current.opt("objectiveComplete")))return null;}
+            boolean skill=AssistantNativeSkillPublication.supports(safe);
+            boolean draft=skill||office||!"completed".equals(source.state)||current!=null&&!Boolean.TRUE.equals(current.opt("objectiveComplete"));
+            if(skill){if(!java.util.Set.of("completed","unresolved").contains(source.state))return null;}
+            else if(office){if(!java.util.Set.of("completed","unresolved").contains(source.state)||current!=null&&Boolean.TRUE.equals(current.opt("objectiveComplete")))return null;}
             else if(draft&&(!"unresolved".equals(source.state)||current==null||Boolean.TRUE.equals(current.opt("objectiveComplete"))))return null;
             String evidence=current==null?"":ControlCognitiveTasks.requestSha256(current);
             JSONObject binding=new JSONObject().put("schema","asterion.control.host-reviewed-publication-delivery/1").put("messageId",source.id).put("messageState",source.state)
@@ -134,12 +137,13 @@ final class AssistantNativePublication {
         if(!"assistant".equals(source.role)||!java.util.Set.of("completed","unresolved").contains(source.state))return false;
         JSONObject b=safe.optJSONObject("deliveryBinding");
         boolean office=AssistantNativeOfficePublication.supports(safe)||AssistantNativeVisualDocumentPublication.supports(safe);
-        if(b==null)return !office&&"completed".equals(source.state); // Encrypted historical v1 publication: no draft authority.
+        boolean skill=AssistantNativeSkillPublication.supports(safe);
+        if(b==null)return !office&&!skill&&"completed".equals(source.state); // Encrypted historical v1 publication: no draft authority.
         JSONObject current=ControlObjectiveOutcome.restorePresentationSummary(source.nativeOutcomePresentation,source.text);
         String evidence=current==null?"":ControlCognitiveTasks.requestSha256(current);
         return source.id.equals(b.opt("messageId"))&&source.state.equals(b.opt("messageState"))&&hash(source.text).equals(b.opt("displaySha256"))&&
             evidence.equals(b.opt("objectivePresentationSha256"))&&receiptDigest(safe).equals(b.opt("nativePublicationReceiptSha256"))&&
-            (office?yes(b,"draft")&&(current==null||!yes(current,"objectiveComplete")):"unresolved".equals(source.state)?yes(b,"draft")&&current!=null&&!yes(current,"objectiveComplete"):!yes(b,"draft"));
+            (skill?yes(b,"draft"):office?yes(b,"draft")&&(current==null||!yes(current,"objectiveComplete")):"unresolved".equals(source.state)?yes(b,"draft")&&current!=null&&!yes(current,"objectiveComplete"):!yes(b,"draft"));
     }
     record Choice(String filename,String mime,String sha256,String receiptDigest){
         String label(boolean draft){String type=filename.substring(filename.lastIndexOf('.')+1).toUpperCase(java.util.Locale.ROOT);return (draft?"Save draft · ":"Save editable publication · ")+type;}
@@ -148,6 +152,7 @@ final class AssistantNativePublication {
         JSONObject safe=source==null?null:restore(source.nativePublication);if(safe==null)return List.of();
         try{
             if(!currentBinding(safe,source))return List.of();String exact=receiptDigest(safe);
+            if(AssistantNativeSkillPublication.supports(safe))return AssistantNativeSkillPublication.choices(safe,exact);
             if(AssistantNativeOfficePublication.supports(safe))return AssistantNativeOfficePublication.choices(safe,exact);
             if(AssistantNativeVisualDocumentPublication.supports(safe))return AssistantNativeVisualDocumentPublication.choices(safe,exact);
             ArrayList<Choice> out=new ArrayList<>();JSONObject html=safe.getJSONObject("candidate").getJSONArray("generatedFiles").getJSONObject(0);
@@ -159,6 +164,7 @@ final class AssistantNativePublication {
     static AssistantArtifact selectedArtifact(AssistantConversation.Message source,Choice selected)throws Exception{
         if(selected==null||!choices(source).contains(selected))return null;
         JSONObject safe=restore(source.nativePublication);if(safe==null||!selected.receiptDigest().equals(receiptDigest(safe)))return null;
+        if(AssistantNativeSkillPublication.supports(safe))return AssistantNativeSkillPublication.selected(safe,selected);
         if(AssistantNativeOfficePublication.supports(safe))return AssistantNativeOfficePublication.selected(safe,selected);
         if(AssistantNativeVisualDocumentPublication.supports(safe))return AssistantNativeVisualDocumentPublication.selected(safe,selected);
         if("text/html".equals(selected.mime()))return AssistantArtifact.nativeVisualDocument(selected.filename(),safe.getJSONObject("candidate").getJSONArray("generatedFiles").getJSONObject(0).getString("source"));
@@ -167,7 +173,7 @@ final class AssistantNativePublication {
         return null;
     }
     static JSONObject currentVisualCandidate(AssistantConversation.Message source){
-        try{JSONObject safe=source==null?null:restore(source.nativePublication);if(safe==null||!currentBinding(safe,source)||AssistantNativeOfficePublication.supports(safe))return null;JSONObject candidate=safe.optJSONObject("candidate");return AssistantNativeVisualDocumentPublication.file(candidate)!=null?candidate:null;}catch(Exception invalid){return null;}
+        try{JSONObject safe=source==null?null:restore(source.nativePublication);if(safe==null||!currentBinding(safe,source)||AssistantNativeOfficePublication.supports(safe)||AssistantNativeSkillPublication.supports(safe))return null;JSONObject candidate=safe.optJSONObject("candidate");return AssistantNativeVisualDocumentPublication.file(candidate)!=null?candidate:null;}catch(Exception invalid){return null;}
     }
     static boolean exactCurrentArtifact(AssistantConversation.Message source,AssistantArtifact artifact){
         if(artifact==null)return false;String pin=artifact.digest();

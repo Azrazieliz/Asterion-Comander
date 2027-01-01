@@ -48,4 +48,40 @@ final class ControlContractWork{
     .put("sourceRoot",doc.getString("sourceRoot")).put("originalReadTasks",refs);
  }
 
+ /** Ordinary follow-up on exactly the original captured public response
+  * bytes. Replaying a pure native contract checks the prior receipt chain;
+  * neither this method nor the transient reasoner can open a connector. */
+ interface TransientReasoner{JSONObject ask(JSONObject request,java.util.function.BooleanSupplier cancelled)throws Exception;}
+ static JSONObject answerCaptured(Context app,ControlCognitiveTasks ts,ControlCognitiveStore st,String project,String id,String resultPin,String question,ControlNativeCognition.Kernel call,TransientReasoner reasoner,java.util.function.BooleanSupplier cancelled)throws Exception{
+  if(question==null||question.isBlank())throw new IllegalArgumentException("Enter a question about the captured data.");
+  if(cancelled.getAsBoolean())throw new InterruptedException("captured connector question cancelled");
+  JSONObject selected=currentEvidence(app,ts,st,project,id,resultPin,call),original=selected.getJSONObject("contractQuery"),expected=selected.getJSONObject("expectedNativeResult");
+  if(!pin(call.call(original)).equals(pin(expected)))throw new SecurityException("The original captured service result no longer reconstructs.");
+  if(cancelled.getAsBoolean())throw new InterruptedException("captured connector question cancelled");
+  JSONArray reads=original.getJSONArray("observations"),lineage=selected.getJSONArray("originalReadTasks"),sources=new JSONArray(),sourceReceipts=new JSONArray();long bytes=question.getBytes(StandardCharsets.UTF_8).length;
+  if(reads.length()==0||reads.length()!=lineage.length())throw new SecurityException("Exact original observed read chain required.");
+  for(int i=0;i<reads.length();i++){
+   if(cancelled.getAsBoolean())throw new InterruptedException("captured connector question cancelled");
+   JSONObject held=reads.getJSONObject(i),approved=held.getJSONObject("approvedConcreteRead"),receipt=held.getJSONObject("observation"),ancestor=lineage.getJSONObject(i);
+   String rawPayload=receipt.getString("payloadJson"),receiptSha=receipt.getString("payloadSha256");JSONObject payload=new JSONObject(rawPayload);String text=payload.getString("responseText"),responseSha=payload.getString("responseSha256"),url=approved.getString("url");
+   if(!"asterion.control.integration-observation/1".equals(receipt.opt("schema"))||!"contract.public_json_read".equals(receipt.opt("capability"))||!"public-source-read".equals(receipt.opt("access"))||!Boolean.TRUE.equals(receipt.opt("observedOnly"))||!Boolean.FALSE.equals(receipt.opt("externalEffectsAuthorized"))||!receiptSha.equals(ControlReviewedEvidence.sha(rawPayload))||!pin(payload).equals(pin(receipt.getJSONObject("payload")))||
+       !"asterion.control.reviewed-get-original/1".equals(payload.opt("schema"))||!"GET".equals(payload.opt("method"))||!url.equals(payload.opt("url"))||!approved.getString("same_origin").equals(payload.opt("origin"))||!approved.getString("request_digest").equals(payload.opt("requestSha256"))||!Boolean.TRUE.equals(payload.opt("observedOnly"))||!Boolean.FALSE.equals(payload.opt("credentialsSent"))||!Boolean.FALSE.equals(payload.opt("redirectsFollowed"))||!Boolean.FALSE.equals(payload.opt("furtherReadsAuthorized"))||!Boolean.FALSE.equals(payload.opt("externalEffectsAuthorized"))||!responseSha.equals(ControlReviewedEvidence.sha(text)))throw new SecurityException("Original captured connector response or authority changed.");
+   bytes=Math.addExact(bytes,text.getBytes(StandardCharsets.UTF_8).length);ProjectSourceText.admitWholeSource(bytes);
+   String root="reviewed-contract-response:"+ControlReviewedEvidence.sha(ancestor.getString("taskId")+"\n"+ancestor.getString("resultPin")+"\n"+i+"\n"+receiptSha);
+   sources.put(new JSONObject().put("sourceRoot",root).put("sourceRevision",ancestor.getString("resultPin")).put("sourceSha256",responseSha).put("kind","document").put("text",text).put("label","Previously captured public GET "+url));
+   sourceReceipts.put(new JSONObject().put("sourceRoot",root).put("sourceRevision",ancestor.getString("resultPin")).put("sourceSha256",responseSha).put("originalWorkId",ancestor.getString("taskId")).put("url",url).put("connectorReceiptSha256",receiptSha));
+  }
+  String invocation="captured-contract-"+java.util.UUID.randomUUID();JSONObject answer=reasoner.ask(new JSONObject().put("operation","cognition.interact").put("text",question).put("language","auto").put("objectiveId",invocation).put("requestId",invocation).put("conversation_id",invocation).put("project",project).put("reviewedSources",sources),cancelled);
+  if(cancelled.getAsBoolean())throw new InterruptedException("captured connector question cancelled");
+  // Re-open current task/source/ancestor authority, without any further read.
+  if(!pin(currentEvidence(app,ts,st,project,id,resultPin,call)).equals(pin(selected)))throw new SecurityException("The original connector chain changed during reasoning.");
+  if(cancelled.getAsBoolean())throw new InterruptedException("captured connector question cancelled");
+  JSONObject reviewed=answer.optJSONObject("reviewedEvidence"),grounding=answer.optJSONObject("grounding");JSONArray returned=reviewed==null?null:reviewed.optJSONArray("sourceReceipts");
+  if(!"volatile-history-disabled".equals(answer.opt("retention"))||reviewed==null||reviewed.optInt("sourcesIntegrated")!=sources.length()||returned==null||returned.length()!=sources.length()||grounding==null||!Boolean.FALSE.equals(grounding.opt("worldEffectsExecuted")))throw new SecurityException("Actual transient captured-source reasoning required.");
+  java.util.HashSet<String> seen=new java.util.HashSet<>();for(int i=0;i<returned.length();i++){
+   JSONObject actual=returned.getJSONObject(i);boolean matched=false;for(int j=0;j<sourceReceipts.length();j++){JSONObject bound=sourceReceipts.getJSONObject(j);if(bound.getString("sourceRoot").equals(actual.opt("sourceRoot"))&&bound.getString("sourceRevision").equals(actual.opt("sourceRevision"))&&bound.getString("sourceSha256").equals(actual.opt("sourceSha256"))){matched=seen.add(bound.getString("sourceRoot"));break;}}if(!matched)throw new SecurityException("Original connector source receipt changed.");
+  }
+  return new JSONObject().put("schema","asterion.control.captured-connector-source-understanding/1").put("workId",id).put("resultPin",resultPin).put("originalDefinitionSourceRoot",selected.getString("sourceRoot")).put("capturedSourceReceipts",sourceReceipts).put("nativeResult",answer).put("newNetworkReadExecuted",false).put("credentialsSent",false).put("separateRetentionAuthorized",false).put("externalEffectsAuthorized",false);
+ }
+
 }

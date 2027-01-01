@@ -450,6 +450,9 @@ final class AssistantSession {
     }
     record CollectedImage(ControlImageMeasurements.Result measurement,String encodedSha256,String rasterSha256,int originalWidth,int originalHeight,int width,int height){}
     static CollectedImage collectReviewedImageSource(Context app,android.net.Uri image,String admittedPrompt,java.util.function.BooleanSupplier cancelled,ControlReviewedEvidence evidence,ControlReviewedEvidence duplicateAgainst,java.util.List<JSONObject> previousVisualMemory,java.util.List<JSONObject> producedVisualMemory)throws Exception{
+        return collectReviewedImageSource(app,image,admittedPrompt,cancelled,evidence,duplicateAgainst,previousVisualMemory,producedVisualMemory,null);
+    }
+    static CollectedImage collectReviewedImageSource(Context app,android.net.Uri image,String admittedPrompt,java.util.function.BooleanSupplier cancelled,ControlReviewedEvidence evidence,ControlReviewedEvidence duplicateAgainst,java.util.List<JSONObject> previousVisualMemory,java.util.List<JSONObject> producedVisualMemory,java.util.function.Consumer<OnDeviceVisionImage> volatileRaster)throws Exception{
         ControlCameraCaptureProvider.freezeIfCaptured(app,image,cancelled);
         try(OnDeviceVisionImage frame=OnDeviceVisionImage.read(app,image,ControlImageMeasurements.MAX_SIDE,cancelled)){
             if(duplicateAgainst!=null&&duplicateAgainst.hasExactImage(frame.sha256))return null;
@@ -493,6 +496,7 @@ final class AssistantSession {
             catch(InterruptedException stopped){throw stopped;}
             catch(OutOfMemoryError unavailable){/* Keep verified measurements and narrower source hypotheses. */}
             catch(Exception unavailable){/* Preserve other original image evidence. */}
+            if(volatileRaster!=null&&!cancelled.getAsBoolean())volatileRaster.accept(frame);
             return new CollectedImage(measurement,frame.encodedSha256,frame.sha256,frame.originalWidth,frame.originalHeight,frame.width,frame.height);
         }
     }
@@ -1090,7 +1094,11 @@ final class AssistantSession {
                 final AssistantRetainedGeneratedSource.Digests generatedPins=retain?AssistantRetainedGeneratedSource.digests(result,wholeProject,response.nativeTaskId):null;
                 final JSONObject nativePublication=AssistantNativePublication.fromResult(result,exact);
                 String antecedents="";
-                if("unresolved".equals(reply.state())&&!request.isCancelled()){
+                // An available exact native conversational surface is not
+                // a failed attempt at answering merely because independent
+                // fulfillment is absent. Do not start a second lexical
+                // interpretation or contaminate that response's wording.
+                if("unresolved".equals(reply.state())&&!reply.communicative()&&!request.isCancelled()){
                     try{antecedents=ControlConversationAntecedents.possibleReferences(antecedentHistory,exact,"auto",request::isCancelled);}
                     catch(InterruptedException stopped){throw stopped;}catch(OutOfMemoryError|Exception|LinkageError unavailable){/* Preserve original unresolved reply. */}
                 }
@@ -1099,11 +1107,12 @@ final class AssistantSession {
                 main.post(()->{
                     if(activeRequest!=request)return;activeRequest=null;activeNativeInvocation="";
                     ControlCognitivePresentation.Reply shown=reply.forDelivery(request.isCancelled());
-                    boolean delivered=target.update(generation,shown.text()+
-                        (!request.isCancelled()?priorReferenceNote:"")+
-                        (incompleteRetrieval&&!request.isCancelled()?"\n\nProject memory retrieval was incomplete this turn.":"")+
-                        (incompleteWorkRecall.get()&&!request.isCancelled()?"\n\nWork recall was incomplete this turn.":""),shown.state());
-                    if(delivered&&!request.isCancelled()&&conversation==target&&project.equals(target.project)){if(retain){if(originalOwnerSourceIdentity!=null)target.associateOriginalOwnerSourceIdentity(response,originalOwnerSourceIdentity);if(originalOwnerCorrectionLanguage!=null)target.associateOriginalOwnerCorrectionLanguage(response,originalOwnerCorrectionLanguage);}response.associateNativeOutcome(shown,response.text);if(shown.exactActionProposal())response.nativeActionProposalDigest=actualActionDigest;response.nativeVisual=nativeVisual;response.nativePublication=AssistantNativePublication.bindToMessage(nativePublication,response);response.nativeWholeProjectProposal=wholeProject;if(retain)response.retainedGeneratedSource=AssistantRetainedGeneratedSource.bind(target,source,response,generatedPins);response.nativeResponseLanguage=shown.communicative()&&response.text.equals(nativeSpeechText)?nativeSpeechLanguage:"";response.nativeSpeechExpression=shown.communicative()&&response.text.equals(nativeSpeechText)&&nativeSpeechExpression!=null?nativeSpeechExpression:"";}
+                    boolean delivered=target.update(generation,shown.text(),shown.state());
+                    if(delivered&&!request.isCancelled()&&conversation==target&&project.equals(target.project)){
+                        response.nativeReferenceHypothesis=priorReferenceNote.strip();
+                        response.nativeDeliveryWarning=((incompleteRetrieval?"Project memory retrieval was incomplete this turn.\n":"")+
+                            (incompleteWorkRecall.get()?"Work recall was incomplete this turn.":"")).strip();
+                        if(retain){if(originalOwnerSourceIdentity!=null)target.associateOriginalOwnerSourceIdentity(response,originalOwnerSourceIdentity);if(originalOwnerCorrectionLanguage!=null)target.associateOriginalOwnerCorrectionLanguage(response,originalOwnerCorrectionLanguage);}response.associateNativeOutcome(shown,response.text);if(shown.exactActionProposal())response.nativeActionProposalDigest=actualActionDigest;response.nativeVisual=nativeVisual;response.nativePublication=AssistantNativePublication.bindToMessage(nativePublication,response);response.nativeWholeProjectProposal=wholeProject;if(retain)response.retainedGeneratedSource=AssistantRetainedGeneratedSource.bind(target,source,response,generatedPins);response.nativeResponseLanguage=shown.communicative()&&response.text.equals(nativeSpeechText)?nativeSpeechLanguage:"";response.nativeSpeechExpression=shown.communicative()&&response.text.equals(nativeSpeechText)&&nativeSpeechExpression!=null?nativeSpeechExpression:"";}
                     // Stop can win after native return but before this callback. Do not remember
                     // a turn that the owner never received, or discard history on a contextless reply.
                     if(delivered&&conversation==target&&project.equals(target.project)&&scope.equals(transientConversation)

@@ -599,6 +599,10 @@ final class ControlAssistantMemory {
                     .put("capture_comparison",m.captureComparison).put("reviewed_evidence",m.reviewedEvidence).put("visual",m.visual).put("visual_evidence",m.visualEvidence)
                     .put("native_task_id",m.nativeTaskId).put("reviewed_local_work_root",m.reviewedLocalWorkRoot)
                     .put("source_id",m.sourceId).put("source_name",m.sourceName).put("source_project",m.sourceProject);
+                if("assistant".equals(m.role)){
+                    if(!m.nativeDeliveryWarning.isBlank())entry.put("native_delivery_warning",m.nativeDeliveryWarning);
+                    if(!m.nativeReferenceHypothesis.isBlank())entry.put("native_reference_hypothesis",m.nativeReferenceHypothesis);
+                }
                 if(m.retainedGeneratedSource!=null&&"assistant".equals(m.role)){
                     int at=conversation.messages.indexOf(m);if(at>0&&AssistantRetainedGeneratedSource.current(m.retainedGeneratedSource,conversation,conversation.messages.get(at-1),m))
                         entry.put("retained_generated_source",m.retainedGeneratedSource);
@@ -1154,6 +1158,10 @@ final class ControlAssistantMemory {
                     out.messages.get(out.messages.size()-1).omittedContextMessages=m.optInt("omitted_context_messages",0);
                     out.messages.get(out.messages.size()-1).omittedReferenceBlocks=m.optInt("omitted_reference_blocks",0);
                     AssistantConversation.Message loaded=out.messages.get(out.messages.size()-1);
+                    if("assistant".equals(loaded.role)){
+                        if(m.opt("native_delivery_warning") instanceof String warning)loaded.nativeDeliveryWarning=warning;
+                        if(m.opt("native_reference_hypothesis") instanceof String hypothesis)loaded.nativeReferenceHypothesis=hypothesis;
+                    }
                     loaded.sourceId=m.optString("source_id");loaded.sourceName=m.optString("source_name");loaded.sourceProject=m.optString("source_project");
                     loaded.reviewedSources=decodeReviewedSelection(m.optJSONObject("reviewed_sources"));
                     if(loaded.reviewedSources!=null&&!loaded.sourceId.isEmpty()&&!loaded.sourceProject.equals(loaded.reviewedSources.project))

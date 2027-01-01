@@ -203,6 +203,12 @@ async def local_phone_rpc(data: LocalPhoneRequest, request: Request):
         # reinterpret them as evidence that the WSS path is unavailable.
         error = answer.get("error")
         reason = error.get("message", "Native tool failed") if isinstance(error, dict) else "Native tool failed"
+        if (isinstance(error,dict) and type(error.get("code")) is int and error.get("code")==-32052
+                and reason=="Native phone command busy before admission" and isinstance(error.get("data"),dict)
+                and set(error["data"])=={"effect_dispatched"} and error["data"]["effect_dispatched"] is False):
+            # The request reached the authenticated wire, but no tool was
+            # invoked and no delayed command was queued. Never auto-replay.
+            raise HTTPException(503,detail={"state":"phone_command_busy","dispatched":True,"effect_dispatched":False})
         recovering_tools={"control_phone_transfer_start","control_phone_transfer_chunk","control_phone_transfer_status",
                           "control_phone_transfer_finish","control_phone_transfer_cancel","control_phone_continuation_status",
                           "control_phone_continuation_queue","control_phone_continuation_dispatch","control_phone_continuation_ack",

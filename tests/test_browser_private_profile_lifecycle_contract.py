@@ -19,7 +19,8 @@ def test_worker_client_is_shared_by_profile_and_only_retirement_blocks_all():
     match = area(worker, "private static WebResourceResponse intercept(", "void attach(")
     assert "policyOwner.policy!=page.policy" in match
     assert "policyOwner.policy.interceptWorker(request,document)" in match
-    assert "scope.privateProfile&&scope.retired" in match
+    assert "guardedWorkerResult(scope," in match
+    assert "if(scope.privateProfile)return scope.retired?closedPrivateProfile():result;" in worker
     detach = worker.split("void detach(", 1)[1]
     assert detach.index("if(!existing.pages.isEmpty())return;") < detach.index("existing.retired=true;")
     assert "existing.privateProfile?RETIRED_PRIVATE_CLIENT:ORDINARY_GUARD" in detach

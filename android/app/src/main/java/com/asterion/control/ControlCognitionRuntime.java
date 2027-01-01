@@ -1773,6 +1773,9 @@ public final class ControlCognitionRuntime {
         return ControlGoalWorkflowSynthesis.discover(app,tasks,cognition,nativeCognition,project,conversation,objective,selectedSources,priorDraft,reviewedDraftDigest,originalConstraintsReviewed,this::cognitiveQuantum);
     }
     JSONArray originalServiceEvidenceChoices(String project,String task,String pin)throws Exception{return ControlContractEvidenceWork.choices(tasks,project,task,pin);}
+    JSONObject answerCapturedContract(String taskId,String resultPin,String question,java.util.function.BooleanSupplier cancelled)throws Exception{
+        String project=tasks.task(taskId).getJSONObject("request").getString("project");return ControlContractWork.answerCaptured(app,tasks,cognition,project,taskId,resultPin,question,this::cognitiveQuantum,this::answerTextJob,cancelled);
+    }
     JSONObject prepareOriginalServiceEvidence(String project,JSONArray selectedResults,String objective)throws Exception{return ControlContractEvidenceWork.prepare(app,tasks,cognition,project,selectedResults,objective,this::cognitiveQuantum);}
     JSONArray originalServiceSkillFreshChoices(String project,String acquiredReportTask,String acquiredReportPin)throws Exception{
         return ControlContractEvidenceWork.freshChoices(app,tasks,cognition,project,acquiredReportTask,acquiredReportPin,this::cognitiveQuantum);
@@ -2195,6 +2198,13 @@ public final class ControlCognitionRuntime {
         if("pause".equals(action))tasks.pause(id);else if("resume".equals(action))tasks.resume(id);else if("cancel".equals(action))tasks.cancel(id);
         else throw new IllegalArgumentException("unsupported_work_action");
         String invocation=nativeCalls.get(id);if(invocation!=null&&(action.equals("pause")||action.equals("cancel")))signalNative(invocation);changed();
+    }
+    /** Atomically apply the owner-selected durable Work identity and return
+     * the scheduler's actual resulting state, not an unconditional toast. */
+    JSONObject reviewedTaskAction(String id,String action,long createdAt,String operation)throws Exception{
+        JSONObject result=tasks.reviewedOwnerControl(id,action,createdAt,operation);
+        String invocation=nativeCalls.get(id);if(invocation!=null&&(action.equals("pause")||action.equals("cancel"))&&action.equals(result.opt("requestedControl")))signalNative(invocation);
+        changed();return result;
     }
     public JSONObject renewTaskResources(String id,JSONObject renewal)throws Exception{
         if(renewal==null)throw new IllegalArgumentException("resource_renewal_required");

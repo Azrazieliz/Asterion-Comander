@@ -114,6 +114,10 @@ final class BrowserDownloadContract {
     // free-form text. Missing visibility is not proof of uninstallation.
     static String transferIssue(String reason){
         return switch(reason==null?"":reason){
+            case "browser_download_protection_unverified" ->
+                "Control's IP protection is active or requested, but Nexus has not acknowledged the current route. Wait for verification; this download was not sent.";
+            case "browser_download_protection_changed" ->
+                "The route selected for this transfer changed or is no longer verified. Reopen the Browser download chooser. No download was silently sent through an unprotected route.";
             case "nexus_bridge_not_visible" -> "Control cannot see a Nexus transfer bridge. Check that Nexus is installed and visible to Control.";
             case "bridge_inventory_truncated" -> "The list of visible bridges was incomplete. Control could not confirm Nexus access.";
             case "owner_approval_required","signed_partner_local_approval_required" ->

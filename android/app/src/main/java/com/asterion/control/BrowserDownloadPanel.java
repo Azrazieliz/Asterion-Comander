@@ -64,7 +64,10 @@ final class BrowserDownloadPanel {
                         JSONObject item=choices.optJSONObject(i);
                         if(item==null)continue;offered.add(item);
                         String module=item.optString("module","");
-                        names.add(item.optString("name")+" · "+(module.isEmpty()?"":module+" / ")+item.optString("action"));
+                        String route=item.optString("browser_route_review","");
+                        names.add(item.optString("name")+" · "+(module.isEmpty()?"":module+" / ")+item.optString("action")+
+                            (route.startsWith("protected:")?" · Current protected route acknowledged":
+                            "ordinary".equals(route)?" · No Control IP protection requested":""));
                     }
                     // One visible offer authorizes at most one transfer, even if a stale
                     // list callback arrives again after dispatch acquired a fresh job ID.
@@ -132,6 +135,7 @@ final class BrowserDownloadPanel {
                     .put("receiving_module",receiver).put("status","submission_unknown");
                 Bundle request=args(row);request.putString("url",url);request.putString("action",action);
                 request.putString("expected_authority_revision",engine.getString("authority_revision"));
+                request.putString("browser_route_review",engine.getString("browser_route_review"));
                 request.putString("module",engine.getString("module"));
                 request.putString("receiving_module",receiver);
                 request.putInt("pack_version",engine.getInt("pack_version"));

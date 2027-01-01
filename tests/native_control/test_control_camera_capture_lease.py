@@ -46,7 +46,9 @@ class CameraLeaseHost {
             denied(()->lease.open(photo,true,"r"));
             lease.freeze(photo,()->false);
             check(!lease.ready(photo),"sealed snapshot reopened as pending capture");
+            check(lease.sealedReady(photo),"exact sealed camera preview source not available");
             external.seek(0);external.write(new byte[]{9,9,9,9,9});
+            lease.freeze(photo,()->false); // Analyze must reuse the already sealed preview inode, never copy again.
             check(Arrays.equals(Files.readAllBytes(lease.open(photo,true,"r").toPath()),exact),
                 "old external descriptor rewrote the captured snapshot");
             denied(()->lease.open(photo,false,"r"));

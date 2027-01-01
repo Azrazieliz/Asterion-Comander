@@ -331,8 +331,7 @@ int shown=0;
         boolean communicative(){
             if("cancelled".equals(state)||exactActionProposal||text.isBlank())return false;
             if(outcome==null||!outcome.present())return meaningful();
-            return outcome.valid()&&!outcome.suspended()&&!outcome.awaitingAction()&&!"deleted".equals(outcome.processing())&&
-                (outcome.meaningful()||"partial".equals(outcome.answerState())&&"none".equals(outcome.effect()));
+            return outcome.valid()&&ControlObjectiveOutcome.communicativeSurface(outcome.processing(),outcome.answerState(),outcome.fulfillment(),outcome.effect(),outcome.meaningful());
         }
         boolean objectiveComplete(){return outcome!=null&&outcome.present()?outcome.valid()&&outcome.objectiveComplete():"completed".equals(state);}
         boolean partial(){return outcome!=null&&outcome.partiallyAnswered();}

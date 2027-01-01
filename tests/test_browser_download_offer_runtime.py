@@ -32,6 +32,7 @@ class OfferProof {
     }
     long enqueue(Request r){return ++android;}
   }
+  static final class BrowserDownloadRisk{static String offered(String filename,String mime){return "";}}
   static final class BrowserNavigationPolicy{static boolean isWeb(String url){return true;}}
   static final class BrowserDownloadContract{
     static String httpsOriginOf(String s){return "https://example.test";}

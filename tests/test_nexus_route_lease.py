@@ -64,15 +64,16 @@ import java.net.InetAddress;import java.lang.reflect.*;import java.util.*;
 class ControlTorRouteService{
     record VerifiedRoute(long handle,String generation,boolean lockdown){}
     record State(boolean tunnel){}
-    static VerifiedRoute route;static State state=new State(false);
+    static VerifiedRoute route;static State state=new State(false);static boolean requested;
+    static boolean ownerProtectionRequested(Context c){return requested;}
     static VerifiedRoute verifiedRoute(){return route;}static State status(){return state;}
 }
 class ControlPrivateVpn {
-    static boolean up=true;
+    static boolean up=true,full=true,transition;
     static JSONObject status(Context c){
         return new JSONObject().put("tunnel_generation",5).put("verified_active_tunnel",up)
             .put("active",up).put("android_validated_vpn_route",true).put("active_profile_verified",true)
-            .put("full_tunnel_owner_approved",true).put("transition_in_progress",false)
+            .put("full_tunnel_owner_approved",full).put("transition_in_progress",transition)
             .put("paired_private_host_exception",false).put("android_blocks_traffic_without_vpn",true);
     }
     static long underlayGeneration(){return 4;}
@@ -110,8 +111,13 @@ class RouteProof {
         var tick=ControlNexusRoutePublisher.class.getDeclaredMethod("tick");tick.setAccessible(true);
         check(ControlNexusRoutePublisher.hasCurrentRoute(context));
         tick(tick,1000);String first=id(last());check(ControlNexusRoutePublisher.hasAcknowledgedCurrentRoute(context));
+        ControlTorRouteService.requested=true;
+        String reviewed=ControlNexusRoutePublisher.browserDownloadRouteReview(context);
+        check(reviewed.equals("protected:"+first)&&ControlNexusRoutePublisher.matchesBrowserDownloadRoute(context,reviewed));
         int sent=AppBridge.sent.size();
         AppBridge.authority="";check(!ControlNexusRoutePublisher.hasAcknowledgedCurrentRoute(context));
+        check(ControlNexusRoutePublisher.browserDownloadRouteReview(context).isEmpty()&&
+              !ControlNexusRoutePublisher.matchesBrowserDownloadRoute(context,reviewed));
         tick(tick,1001);check(AppBridge.sent.size()==sent);
         AppBridge.authority="approval-b";tick(tick,1002);
         String second=id(last());check(!first.equals(second)&&ControlNexusRoutePublisher.hasAcknowledgedCurrentRoute(context));
@@ -122,9 +128,12 @@ class RouteProof {
         check(ControlNexusRoutePublisher.hasAcknowledgedCurrentRoute(context));
         ControlTorRouteService.route=null; // Tor TUN retained, fresh exit proof unavailable.
         check(!ControlNexusRoutePublisher.hasCurrentRoute(context));
+        check(ControlNexusRoutePublisher.browserDownloadRouteReview(context).isEmpty());
         tick(tick,1004);check("lost".equals(last().optString("state"))&&!ControlNexusRoutePublisher.hasAcknowledgedCurrentRoute(context));
         ControlTorRouteService.state=new ControlTorRouteService.State(false);
         context.manager.links.dns=List.of(InetAddress.getByName("1.1.1.1"));
+        check(ControlNexusRoutePublisher.browserDownloadRouteReview(context).isEmpty());
+        ControlTorRouteService.requested=false;
         AppBridge.omitDns=true;tick(tick,1005);
         check("wireguard".equals(last().optString("kind"))&&ControlNexusRoutePublisher.hasAcknowledgedCurrentRoute(context));
         ControlTorRouteService.route=new ControlTorRouteService.VerifiedRoute(77,"tor-3",true);
@@ -140,6 +149,22 @@ class RouteProof {
         tick(tick,35009);
         check(!oldAuthorityActivation.equals(id(last()))&&ControlNexusRoutePublisher.hasAcknowledgedCurrentRoute(context));
         SystemClock.now=65010;check(!ControlNexusRoutePublisher.hasAcknowledgedCurrentRoute(context));
+        context.manager.network=null;ControlTorRouteService.route=null;ControlTorRouteService.state=new ControlTorRouteService.State(false);ControlPrivateVpn.up=false;
+        ControlTorRouteService.requested=true;
+        check(ControlNexusRoutePublisher.browserDownloadRouteReview(context).isEmpty()); // process restore before route start
+        ControlTorRouteService.requested=false;
+        check("ordinary".equals(ControlNexusRoutePublisher.browserDownloadRouteReview(context)));
+        check(!ControlNexusRoutePublisher.matchesBrowserDownloadRoute(context,reviewed));
+        check(ControlNexusRoutePublisher.matchesBrowserDownloadRoute(context,"ordinary"));
+        ControlPrivateVpn.up=true;ControlPrivateVpn.full=false;
+        check(ControlNexusRoutePublisher.matchesBrowserDownloadRoute(context,"ordinary")); // private-only VPN not IP concealment
+        ControlPrivateVpn.full=true;
+        check(!ControlNexusRoutePublisher.matchesBrowserDownloadRoute(context,"ordinary"));
+        ControlPrivateVpn.up=false;ControlPrivateVpn.transition=true;
+        check(!ControlNexusRoutePublisher.matchesBrowserDownloadRoute(context,"ordinary"));
+        ControlPrivateVpn.transition=false;
+        ControlTorRouteService.requested=true;
+        check(!ControlNexusRoutePublisher.matchesBrowserDownloadRoute(context,"ordinary"));
     }
 }
 '''
@@ -168,5 +193,21 @@ class RouteProof {
         self.assertNotIn(".establish(",publisher)
         self.assertNotIn("startService(",publisher)
         self.assertNotIn("VpnService.prepare(",publisher)
+
+        provider=(SRC/"BrowserDownloadProvider.java").read_text()
+        panel=(SRC/"BrowserDownloadPanel.java").read_text()
+        tor=(SRC/"ControlTorRouteService.java").read_text()
+        self.assertIn('getSharedPreferences(INTENT_PREF,MODE_PRIVATE).getBoolean("enabled",false)',tor)
+        self.assertIn("ControlTorRouteService.ownerProtectionRequested(context)",publisher)
+        self.assertIn('put("browser_route_review",routeReview)',provider)
+        self.assertIn('request.putString("browser_route_review",engine.getString("browser_route_review"))',panel)
+        self.assertIn("matchesBrowserDownloadRoute(c,routeReview)",provider)
+        self.assertIn("AppBridge.invokeBrowserDownload(c",provider)
+        self.assertIn("throws Exception",bridge[bridge.index("static JSONObject invokeBrowserDownload("):])
+        dispatch=bridge[bridge.index('try{executing=submitApproved(ctx,pkg,expected,"asterion.v1.invoke",null,args,()->{'):]
+        self.assertLess(dispatch.index("matchesBrowserDownloadRoute(ctx,browserRouteReview)"),dispatch.index("executing.get(7L"))
+        self.assertIn("throw new BrowserRouteNotDispatched()",dispatch)
+        self.assertIn('retained.edit().putString(receiptKey,binding+"|not_dispatched").commit()',dispatch)
+        self.assertIn('put("dispatch_attempted",false)',bridge)
 
 if __name__=="__main__":unittest.main()

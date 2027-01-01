@@ -48,6 +48,11 @@ final class BrowserWorkerShield {
         return new WebResourceResponse("text/plain","UTF-8",410,"Private browser profile closed",
             Collections.singletonMap("Cache-Control","no-store"),new ByteArrayInputStream(new byte[0]));
     }
+    private static WebResourceResponse pendingNormalClear(){
+        return BrowserActivity.normalWebsiteDataClearPending()?
+            new WebResourceResponse("text/plain","UTF-8",503,"Normal Browser website data clearing",
+                Collections.singletonMap("Cache-Control","no-store"),new ByteArrayInputStream(new byte[0])):null;
+    }
     private static final ServiceWorkerClient RETIRED_PRIVATE_CLIENT=new ServiceWorkerClient(){
         @Override public WebResourceResponse shouldInterceptRequest(WebResourceRequest request){
             return request==null?null:closedPrivateProfile();
@@ -55,31 +60,40 @@ final class BrowserWorkerShield {
     };
     private static final ServiceWorkerClient ORDINARY_GUARD=new ServiceWorkerClient(){
         @Override public WebResourceResponse shouldInterceptRequest(WebResourceRequest request){
-            return request==null?null:onionDenied(request);
+            if(request==null)return null;
+            WebResourceResponse clearing=pendingNormalClear();
+            return clearing==null?onionDenied(request):clearing;
         }
     };
+    private static WebResourceResponse guardedWorkerResult(Scope scope,WebResourceResponse result){
+        if(scope.privateProfile)return scope.retired?closedPrivateProfile():result;
+        WebResourceResponse clearing=pendingNormalClear();
+        return clearing==null?result:clearing;
+    }
     private static WebResourceResponse intercept(Scope scope,WebResourceRequest request){
         if(request==null)return null;
-        if(scope.privateProfile&&scope.retired)return closedPrivateProfile();
+        WebResourceResponse fenced=guardedWorkerResult(scope,null);
+        if(fenced!=null)return fenced;
         WebResourceResponse onion=onionDenied(request);
         if(onion!=null)return onion;
         String referrer=BrowserNavigationPolicy.exactWorkerReferrer(request.getRequestHeaders());
-        if(referrer.isEmpty())return null;
+        if(referrer.isEmpty())return guardedWorkerResult(scope,null);
         BrowserNavigationPolicy.WorkerContext<Page> context=new BrowserNavigationPolicy.WorkerContext<>(referrer);
         Page policyOwner=null;
         for(Page page:scope.pages.values())if(context.include(page,page.url.get())){
             if(policyOwner==null)policyOwner=page;
             // Browser Activities share their browser-process policy. Reject
             // any foreign policy attached to the same apparent context.
-            else if(policyOwner.policy!=page.policy)return null;
+            else if(policyOwner.policy!=page.policy)return guardedWorkerResult(scope,null);
         }
         String document=context.document();
-        if(document==null||policyOwner==null||!document.equals(policyOwner.url.get())||!scope.pages.containsValue(policyOwner))return null;
+        if(document==null||policyOwner==null||!document.equals(policyOwner.url.get())||!scope.pages.containsValue(policyOwner))return guardedWorkerResult(scope,null);
         WebResourceResponse denied=policyOwner.policy.interceptWorker(request,document);
-        if(scope.privateProfile&&scope.retired)return closedPrivateProfile();
+        WebResourceResponse result=guardedWorkerResult(scope,denied);
+        // Temporary clearing and retirement are not ad-block decisions.
         Page exact=context.uniqueSource();
-        if(denied!=null&&exact!=null&&document.equals(exact.url.get())&&scope.pages.containsValue(exact))exact.blocked.run();
-        return denied;
+        if(result==denied&&denied!=null&&exact!=null&&document.equals(exact.url.get())&&scope.pages.containsValue(exact))exact.blocked.run();
+        return result;
     }
     void attach(WebView view,String profile,Supplier<String> page,Runnable blocked){
         String key=scope(profile);

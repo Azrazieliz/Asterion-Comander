@@ -48,11 +48,11 @@ final class VoiceNativeAssistant {
         if(last==null){done.failed("missing");return;}
         if(!"assistant".equals(last.role)){done.failed("invalid_role");return;}
         org.json.JSONObject outcome=ControlObjectiveOutcome.restorePresentationSummary(last.nativeOutcomePresentation,last.text);
-        boolean settledUseful="completed".equals(last.state)||"unresolved".equals(last.state)&&outcome!=null&&Boolean.TRUE.equals(outcome.opt("meaningfulAnswerDelivered"))&&
-            !"suspended".equals(outcome.opt("processingState"))&&!"deleted".equals(outcome.opt("processingState"));
+        boolean settledSurface=last.readableResponse()&&(!"unresolved".equals(last.state)||outcome!=null&&
+            !"suspended".equals(outcome.opt("processingState"))&&!"deleted".equals(outcome.opt("processingState")));
         boolean reviewRequired=outcome!=null&&"awaiting-action".equals(outcome.opt("fulfillmentState"))||!last.nativeActionProposalDigest.isEmpty()||last.text.contains("```asterion_action");
         if(reviewRequired){done.completed("",true,last.nativeResponseLanguage,null,false);return;}
-        if(!settledUseful){
+        if(!settledSurface){
             boolean known="cancelled".equals(last.state)||"interrupted".equals(last.state)||"truncated".equals(last.state)||"suspended".equals(last.state)||"unresolved".equals(last.state);
             done.failed(known?last.state:"failed");return;
         }
@@ -60,8 +60,8 @@ final class VoiceNativeAssistant {
         boolean objectiveFulfilled=outcome==null?"completed".equals(last.state):Boolean.TRUE.equals(outcome.opt("objectiveComplete"));
         String expression=AssistantNativeSpeech.expressionForText(last.nativeSpeechExpression,speech);
         // Visible chat completion and exact spoken delivery remain distinct.
-        // Useful settled partial answers are speakable, native suspended
-        // provisional answers and proposals are not.
+        // A settled communicative surface is speakable, even if not yet
+        // independently meaningful. Provisional or action proposals are not.
         done.completed(speech,false,last.nativeResponseLanguage,expression,objectiveFulfilled);
     }
     void interrupt(){

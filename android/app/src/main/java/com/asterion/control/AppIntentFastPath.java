@@ -40,6 +40,7 @@ final class AppIntentFastPath {
   }
 
   static JSONObject route(Context owner,JSONObject input)throws Exception {
+    PartnerRemoteAuthority.Scope original=PartnerRemoteAuthority.capture(owner);
     String intent=input.optString("intent","").toLowerCase(java.util.Locale.ROOT);
     String requestId=input.optString("request_id","");
     String selected=input.optString("package","");
@@ -86,7 +87,7 @@ final class AppIntentFastPath {
     try{
       PROBES.purge();
       for(String pkg:packages){
-        try{tasks.add(completed.submit(()->AppBridge.capabilities(owner,pkg)));}
+        try{tasks.add(completed.submit(()->PartnerRemoteAuthority.with(original,()->AppBridge.capabilities(owner,pkg))));}
         catch(java.util.concurrent.RejectedExecutionException busy){break;}
       }
       for(int i=0;i<tasks.size();i++){
@@ -147,6 +148,7 @@ final class AppIntentFastPath {
         .put("payload",payload)
         .put("request_id",requestId);
     // Single, owner-approved typed action, already idempotent before Binder.
+    PartnerRemoteAuthority.check(original);
     JSONObject receipt=AppBridge.invoke(owner,invocation,intent,approved.module,approved.version);
     boolean routed=receipt.optBoolean("dispatch_attempted",true)&&!"not_dispatched".equals(receipt.optString("status"))&&
       !receipt.optBoolean("duplicate",false);

@@ -114,6 +114,33 @@ final class ControlNexusRoutePublisher {
         return lease!=null&&lease.current(observation(context),peerAuthority(context))&&
             lease.acknowledged(SystemClock.elapsedRealtime())&&admitted==lease;
     }
+    /** Ephemeral route authority for one Browser owner review, not a proof
+     * that Nexus transferred any bytes. Persisted owner Tor intent survives
+     * process restart, even before a new route or peer receipt is available. */
+    static String browserDownloadRouteReview(Context context){
+        try{
+            ControlNexusRouteLease.Activation<Snapshot> lease=admitted;
+            Snapshot actual=observation(context);
+            boolean torRequested=ControlTorRouteService.ownerProtectionRequested(context);
+            if(actual!=null){
+                if(torRequested&&!"tor".equals(actual.kind()))return "";
+                if(lease!=null&&lease.current(actual,peerAuthority(context))&&
+                    lease.acknowledged(SystemClock.elapsedRealtime())&&admitted==lease)
+                    return "protected:"+lease.id();
+                return "";
+            }
+            if(torRequested||ControlTorRouteService.status().tunnel())return "";
+            JSONObject wg=ControlPrivateVpn.status(context);
+            if(wg.optBoolean("full_tunnel_owner_approved")&&
+                (wg.optBoolean("active")||wg.optBoolean("transition_in_progress")))return "";
+            // This means no Control-owned protection is presently requested
+            // or active, not that no unrelated Android VPN is in use.
+            return "ordinary";
+        }catch(Exception|LinkageError unavailable){return "";}
+    }
+    static boolean matchesBrowserDownloadRoute(Context context,String reviewed){
+        return reviewed!=null&&!reviewed.isBlank()&&reviewed.equals(browserDownloadRouteReview(context));
+    }
     private static JSONObject packet(Context context,Snapshot snapshot,String activation,String state)throws Exception{
         int boot=android.provider.Settings.Global.getInt(context.getContentResolver(),"boot_count",-1);
         if(boot<0)throw new SecurityException("Android boot identity unavailable");

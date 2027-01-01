@@ -14,7 +14,10 @@ import java.util.function.Predicate;
 final class ElysiumCameraHandoff {
     private ElysiumCameraHandoff(){}
     static final String EXTRA="com.asterion.control.ELYSIUM_CAMERA_REQUEST";
-    record Photo(Uri uri,String question,String requestId,long requestedElapsed,long launchElapsed,long resultElapsed,long reviewedElapsed){}
+    record PreviewProof(String encodedSha256,String decodedSha256,int sampledWidth,int sampledHeight,int previewWidth,int previewHeight,long presentedElapsed){
+        boolean valid(long returned,long reviewed){return encodedSha256!=null&&encodedSha256.matches("[a-f0-9]{64}")&&decodedSha256!=null&&decodedSha256.matches("[a-f0-9]{64}")&&sampledWidth>0&&sampledHeight>0&&previewWidth>0&&previewHeight>0&&previewWidth<=sampledWidth&&previewHeight<=sampledHeight&&presentedElapsed>=returned&&presentedElapsed<=reviewed;}
+    }
+    record Photo(Uri uri,String question,String requestId,long requestedElapsed,long launchElapsed,long resultElapsed,long reviewedElapsed,PreviewProof preview){}
     private static final ConcurrentHashMap<String,Pending> REQUESTS=new ConcurrentHashMap<>();
     static final class Pending {
         final String id=UUID.randomUUID().toString();final long requested=SystemClock.elapsedRealtime();
@@ -24,10 +27,10 @@ final class ElysiumCameraHandoff {
         Pending(String draft,BooleanSupplier ownerCurrent,Predicate<Photo> completion){this.draft=draft;this.ownerCurrent=ownerCurrent;this.completion=completion;}
         String draft(){return draft;}
         boolean current(){return !finished.get()&&REQUESTS.get(id)==this&&ownerCurrent.getAsBoolean();}
-        boolean complete(Uri uri,String question,long launch,long returned,long reviewed){
-            if(!current()||!claimed.get()||uri==null||question==null||question.isBlank()||launch<requested||returned<launch||reviewed<returned||reviewed>SystemClock.elapsedRealtime()||!finished.compareAndSet(false,true))return false;
+        boolean complete(Uri uri,String question,long launch,long returned,long reviewed,PreviewProof preview){
+            if(!current()||!claimed.get()||uri==null||question==null||question.isBlank()||launch<requested||returned<launch||reviewed<returned||reviewed>SystemClock.elapsedRealtime()||preview==null||!preview.valid(returned,reviewed)||!finished.compareAndSet(false,true))return false;
             REQUESTS.remove(id,this);draft="";
-            try{return completion.test(new Photo(uri,question,id,requested,launch,returned,reviewed));}catch(RuntimeException unavailable){return false;}
+            try{return completion.test(new Photo(uri,question,id,requested,launch,returned,reviewed,preview));}catch(RuntimeException unavailable){return false;}
         }
         void cancel(){
             if(!finished.compareAndSet(false,true))return;REQUESTS.remove(id,this);draft="";

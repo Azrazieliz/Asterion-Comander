@@ -70,6 +70,9 @@ public final class BrowserActivity extends Activity {
     // Prevent new regular-page traffic while its asynchronous wipe is pending;
     // private WebViews continue to use their separate profiles.
     private static volatile boolean normalWebsiteDataClearing;
+    // Service worker callbacks run outside a WebView/Activity and may
+    // survive closing every reviewed tab. Use the same process-wide fence.
+    static boolean normalWebsiteDataClearPending(){return normalWebsiteDataClearing;}
     private static long normalWebsiteDataClearSequence;
     // Browser Activities share this process and permission policy. Keep
     // lifecycle-only membership to retire already-granted hidden tabs too.

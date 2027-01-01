@@ -47,9 +47,14 @@ public final class BrowserDownloadProvider extends ContentProvider {
                     String receiver=extras.getString("receiving_module", "");
                     JSONObject payload=new JSONObject().put("url",url);
                     if(!receiver.isBlank())payload.put("module",receiver);
-                    result=AppBridge.invoke(c,new JSONObject().put("package",pkg).put("action",action)
+                    String routeReview=extras.getString("browser_route_review","");
+                    if(!ControlNexusRoutePublisher.matchesBrowserDownloadRoute(c,routeReview))
+                        result=new JSONObject().put("ok",false).put("package",pkg).put("request_id",id)
+                            .put("status","not_dispatched").put("reason","browser_download_protection_changed")
+                            .put("dispatch_attempted",false).put("retry_safe",false);
+                    else result=AppBridge.invokeBrowserDownload(c,new JSONObject().put("package",pkg).put("action",action)
                         .put("expected_authority_revision",revision).put("request_id",id)
-                        .put("payload",payload),"download",module,version);
+                        .put("payload",payload),module,version,routeReview);
                 }else if("status".equals(method)||"cancel".equals(method)){
                     result=AppBridge.operation(c,pkg,id,"cancel".equals(method));
                     // Local write-ahead evidence, never a claim from the remote provider.
@@ -65,6 +70,10 @@ public final class BrowserDownloadProvider extends ContentProvider {
         }
     }
     private static JSONObject discover(Context c)throws Exception{
+        String routeReview=ControlNexusRoutePublisher.browserDownloadRouteReview(c);
+        if(routeReview.isEmpty())return new JSONObject().put("ok",true).put("choices",new JSONArray())
+            .put("unavailable",new JSONArray().put(new JSONObject().put("package",BrowserDownloadContract.NEXUS)
+                .put("reason","browser_download_protection_unverified")));
         JSONObject inventory=AppBridge.list(c);
         JSONArray installed=inventory.getJSONArray("apps");
         JSONArray choices=new JSONArray(),unavailable=new JSONArray();
@@ -91,10 +100,14 @@ public final class BrowserDownloadProvider extends ContentProvider {
                         .put("action",row.getString("name")).put("module",row.optString("module",""))
                         .put("pack_version",pack.getInt("pack_version"))
                         .put("authority_revision",pack.getString("authority_revision"))
-                        .put("receiving_modules",row.optJSONArray("receiving_modules")));
+                        .put("receiving_modules",row.optJSONArray("receiving_modules"))
+                        .put("browser_route_review",routeReview));
                 }
             }catch(Exception e){reason="capability_unavailable";}
             break;
+        }
+        if(!ControlNexusRoutePublisher.matchesBrowserDownloadRoute(c,routeReview)){
+            choices=new JSONArray();reason="browser_download_protection_changed";
         }
         if(choices.length()==0)unavailable.put(new JSONObject()
             .put("package",BrowserDownloadContract.NEXUS).put("reason",reason));

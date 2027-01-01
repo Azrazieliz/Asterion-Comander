@@ -620,6 +620,8 @@ public final class MainActivity extends Activity {
           margin(item,t("Stage: "+eventLabel(e.optString("stage")),12,DesignSystem.TEXT,false),6);
           margin(item,t("Recorded reason: "+eventLabel(e.optString("reason_code"))+
             (e.optLong("duration_ms")>0?" · "+e.optLong("duration_ms")+" ms":""),12,DesignSystem.MUTED,false),4);
+          String actionable=ConnectionDiagnostics.eventDetail(e.optString("kind"),e.optString("stage"),e.optString("reason_code"),e.optString("state"));
+          if(!actionable.isEmpty())margin(item,t(actionable,13,DesignSystem.TEXT,false),7);
           wide(entries,item);gap(entries,8);shown++;
         }
       }
@@ -2370,15 +2372,15 @@ public final class MainActivity extends Activity {
         if("verified".equals(state)){
           fullRepairInProgress=false;
           setPairingFeedback("RECOVERY CHECKS VERIFIED\n"+summary);
-          ConnectionDiagnostics.success(this);checkHost();updateConnectionIssue();
+          checkHost();updateConnectionIssue();
         }else if("permission_required".equals(state)){
           fullRepairInProgress=false;
           setPairingFeedback("Windows/phone link verified. Android consent required.\n"+summary);
-          ConnectionDiagnostics.success(this);checkHost();updateConnectionIssue();
+          checkHost();updateConnectionIssue();
         }else if("link_verified".equals(state)){
           fullRepairInProgress=false;
           setPairingFeedback("Control link verified. Remaining components not verified.\n"+summary);
-          ConnectionDiagnostics.success(this);checkHost();updateConnectionIssue();
+          checkHost();updateConnectionIssue();
         }else if("partial".equals(state)||"failed".equals(state)||"unrecorded".equals(state)||"stale".equals(state)||attempt>=45){
           fullRepairInProgress=false;
           setPairingFeedback("Full repair NOT verified. Pairing preserved.\n"+summary);
@@ -4865,7 +4867,7 @@ public final class MainActivity extends Activity {
       boolean effectiveReverse=reverse;
       long observedAt=-1;
       String status="Windows status unverified · Check connection",metric="Windows telemetry unavailable";
-      String peer="Worker not reachable",hostLabel="Paired Windows computer";
+      String peer="Worker not reachable",hostLabel="Paired Windows computer",failureCode="";
       try{
         {
           JSONObject receipt;
@@ -4898,7 +4900,7 @@ public final class MainActivity extends Activity {
             status="Windows rejected request · HTTP "+code;
             peer=code==401||code==403?"Windows rejected the saved authorization (HTTP "+code+")"
               :"Windows worker health returned HTTP "+code;
-            ConnectionDiagnostics.failure(this,"windows_http_"+code,peer);
+            failureCode="windows_http_"+code;
           }
         }
         if(status.startsWith("Online")){
@@ -4910,25 +4912,25 @@ public final class MainActivity extends Activity {
               if(p.optBoolean("reachable")&&(!effectiveReverse||"native_wss".equals(p.optString("transport")))){
                 phoneVerified=true;
                 peer="Windows verified native phone agent reachable";
-                ConnectionDiagnostics.success(this);
+                failureCode="";
               }else{
                 String why=p.optString("reason","");
                 peer=why.isEmpty()?"Windows worker cannot reach Android agent":why;
-                ConnectionDiagnostics.failure(this,"worker_phone_unreachable",peer);
+                failureCode="worker_phone_unreachable";
               }
             }else{
               peer="Windows-to-phone status returned HTTP "+code;
-              ConnectionDiagnostics.failure(this,"worker_probe_http_"+code,peer);
+              failureCode="worker_probe_http_"+code;
             }
           }
         }
       }catch(Exception ex){
         peer="Windows link probe failed: "+ex.getClass().getSimpleName();
-        ConnectionDiagnostics.failure(this,"worker_probe_failed",peer);
+        failureCode="worker_probe_failed";
       }
       final boolean checkedPhone=phoneVerified,verifiedReverse=effectiveReverse;
       final long receivedAt=observedAt;
-      final String state=status,details=metric,phoneStatus=peer,computer=hostLabel;
+      final String state=status,details=metric,phoneStatus=peer,computer=hostLabel,incidentCode=failureCode;
       runOnUiThread(()->{
         hostRefreshing=false;if(destroyed)return;
         if(checkedPairing!=hostPairingGeneration||
@@ -4942,6 +4944,11 @@ public final class MainActivity extends Activity {
         }
         // A live phone WSS still appears in updateConnectionIssue. It does
         // not supply Windows telemetry or override a Windows HTTP rejection.
+        // The accepted exact pairing/network generation owns its own
+        // failure or recovery receipt. Never classify any other component
+        // or a discarded old probe as recovered.
+        if(checkedPhone)ConnectionDiagnostics.success(this);
+        else if(!incidentCode.isEmpty())ConnectionDiagnostics.failure(this,incidentCode,phoneStatus);
         hostEvidenceNetwork=checkedNetwork;
         hostEvidenceElapsed=receivedAt;
         hostVerifiedPhone=checkedPhone;

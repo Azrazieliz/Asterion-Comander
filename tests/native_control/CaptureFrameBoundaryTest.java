@@ -99,7 +99,7 @@ public final class CaptureFrameBoundaryTest {
         boolean saved=mode.endsWith("_ok");
         String expected=startup?"capture_failed":resize?"capture_resize_failed":"capture_revoked";
         require(service.diagnostics.opens==1&&service.diagnostics.saves==(saved?1:0)
-            &&(saved?expected:"").equals(service.diagnostics.getString("last_code","")),"Wrong diagnostic receipt");
+            &&(saved?expected:"").equals(service.diagnostics.getString("screen_capture:code","")),"Wrong diagnostic receipt");
         service.grants.current.events.onStop();
         if(!startup)Handler.tick(1000); // Pending heartbeat cannot revive retired tracking.
         ImageReader.current.emit(BLUE,0,0);denied();refusedDetail();

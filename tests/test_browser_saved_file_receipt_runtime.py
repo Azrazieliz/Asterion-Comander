@@ -122,6 +122,6 @@ def test_published_bytes_not_merely_the_same_local_path_and_length(tmp_path):
         files.append(str(dest))
     runner = tmp_path / "ReceiptReview.java"
     runner.write_text("package com.asterion.control;\n" + RUN)
-    src = ["BrowserSavedFileReview", "BrowserDownloadContract", "BrowserNavigationPolicy", "TorAddressPolicy", "TorRoutePolicy"]
+    src = ["BrowserSavedFileReview", "BrowserDownloadRisk", "BrowserDownloadContract", "BrowserNavigationPolicy", "TorAddressPolicy", "TorRoutePolicy"]
     subprocess.run([javac, "-d", str(tmp_path), *files, str(runner), *(str(JAVA / (n+".java")) for n in src)], check=True)
     subprocess.run([java, "-cp", str(tmp_path), "com.asterion.control.ReceiptReview", str(tmp_path)], check=True)

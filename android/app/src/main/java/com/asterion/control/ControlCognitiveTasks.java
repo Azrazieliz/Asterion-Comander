@@ -329,9 +329,11 @@ public final class ControlCognitiveTasks implements AutoCloseable {
     }
     public JSONObject pause(String id)throws Exception{return requestControl(id,"pause");}
     public JSONObject cancel(String id)throws Exception{return requestControl(id,"cancel");}
-    private JSONObject requestControl(String id,String control)throws Exception{
+    private JSONObject requestControl(String id,String control)throws Exception{return requestControl(id,control,null);}
+    private JSONObject requestControl(String id,String control,OwnerControlReview review)throws Exception{
         JSONObject result;
         synchronized(this){
+            if(review!=null)requireReviewedOwnerControl(id,control,review);
             try{requestControlLocked(id,control);}
             catch(Exception failure){
                 // An owner stop that did not seal cannot be acknowledged. Do not
@@ -367,8 +369,10 @@ public final class ControlCognitiveTasks implements AutoCloseable {
             task.put("updatedAt",System.currentTimeMillis());
         });
     }
-    public JSONObject resume(String id)throws Exception{
+    public JSONObject resume(String id)throws Exception{return resume(id,null);}
+    private JSONObject resume(String id,OwnerControlReview review)throws Exception{
         JSONObject result;synchronized(this){ensureOpen();JSONObject task=requireTask(id);
+            if(review!=null)requireReviewedOwnerControl(id,"resume",review);
             if("paused".equals(task.optString("status")))mutateLocked(()->{
                 if(resourceSuspension(task)){
                     // Resume waiting for the grant, not running the old grant.
@@ -396,6 +400,45 @@ public final class ControlCognitiveTasks implements AutoCloseable {
             }
             scheduleLocked();result=publicTask(tasks.get(id));
         }changed();return result;
+    }
+    /** Shared owner controls: the same scheduler-admitted waits are offered
+     * by Work and revalidated atomically when the owner touches a card. */
+    record OwnerTaskControls(String primary,String requested,boolean cancel){}
+    record OwnerControlReview(long createdAt,String operation){}
+    static OwnerTaskControls ownerTaskControls(JSONObject task,boolean liveWorker){
+        if(task==null)return new OwnerTaskControls("","",false);
+        String status=task.optString("status"),reason=task.optString("reason");
+        if(!(task.opt("id") instanceof String id)||id.isBlank()||
+            !("queued".equals(status)||"running".equals(status)||"paused".equals(status)||"blocked".equals(status))||
+            "reconciliation_required".equals(reason)||"durability_uncertain".equals(reason))
+            return new OwnerTaskControls("","",false);
+        String requested=task.optString("requestedControl");
+        if(task.optBoolean("deletionPending"))return new OwnerTaskControls("",requested,false);
+        if(!requested.isBlank())
+            return new OwnerTaskControls("pause".equals(requested)&&liveWorker?"resume":"",requested,!"cancel".equals(requested));
+        // These exact waits can really be paused and resumed by the scheduler.
+        // Never relabel a stopped evidence report as a replayable checkpoint.
+        if(resourceSuspension(task)||unstartedDependencyWait(task))
+            return new OwnerTaskControls("paused".equals(status)?"resume":"pause","",true);
+        boolean nativePending=Boolean.TRUE.equals(task.opt("cognitiveContinuationPending"))&&
+            Boolean.FALSE.equals(task.opt("objectiveComplete"))&&Boolean.TRUE.equals(task.opt("replaySafe"))&&task.optString("operation").startsWith("cognition.");
+        boolean incomplete=task.has("objectiveComplete")&&!task.optBoolean("objectiveComplete",true)&&
+            !Boolean.TRUE.equals(task.opt("continuationPending"))&&!nativePending;
+        boolean waiting="blocked".equals(status)&&(!"device_admission".equals(task.optString("blockKind"))||"dependency_unsatisfied".equals(reason));
+        String primary=incomplete||waiting?"":"paused".equals(status)?"resume":"pause";
+        return new OwnerTaskControls(primary,"",true);
+    }
+    private void requireReviewedOwnerControl(String id,String action,OwnerControlReview review)throws Exception{
+        JSONObject task=publicTask(requireTask(id));OwnerTaskControls controls=ownerTaskControls(task,active.containsKey(id));
+        if(review.createdAt()<=0||task.optLong("createdAt",-1)!=review.createdAt()||review.operation().isBlank()||
+            !review.operation().equals(task.opt("operation"))||!("cancel".equals(action)?controls.cancel():action.equals(controls.primary())))
+            throw new SecurityException("This work changed. Review its current status before controlling it.");
+    }
+    JSONObject reviewedOwnerControl(String id,String action,long createdAt,String operation)throws Exception{
+        OwnerControlReview review=new OwnerControlReview(createdAt,operation);
+        if("pause".equals(action)||"cancel".equals(action))return requestControl(id,action,review);
+        if("resume".equals(action))return resume(id,review);
+        throw new IllegalArgumentException("unsupported_work_action");
     }
     private static boolean uncertainInput(JSONObject task){
         return "reconciliation_required".equals(task.opt("reason"))

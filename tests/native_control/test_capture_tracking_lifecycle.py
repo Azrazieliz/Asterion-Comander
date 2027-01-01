@@ -15,6 +15,9 @@ ROOT = Path(__file__).resolve().parents[2]
 
 # These are test-only, per-run sources, not APK classes.
 ADAPTERS = {
+    "com.asterion.control.ControlEventJournal": """class ControlEventJournal{
+      static void write(android.content.Context c,String kind,String stage,String state,String reason,long duration){}
+    }""",
     "android.content.Context": """
 public class Context {
     public static final String MEDIA_PROJECTION_SERVICE="projection",WINDOW_SERVICE="window";
@@ -204,7 +207,7 @@ public class Icon{public static Icon createWithResource(android.content.Context 
 public class Log{public static void w(String tag,String s){}public static void e(String tag,String s,Exception e){}}""",
     "com.asterion.control.LocalBorders": """
 class PerformanceManager{static int captureIntervalMs(){return 65;}static int jpegQuality(){return 62;}}
-class AgentService{static int retirements;static void retirePhoneDisplayCapture(){retirements++;}}
+class AgentService{static int retirements;static void retirePhoneDisplayCapture(long session){if(session<=0)throw new AssertionError("Invalid stop session");retirements++;}}
 class ControlAccessibilityService{
     static ControlAccessibilityService active;
     org.json.JSONObject visibleScreen(CaptureService.Frame frame){throw new AssertionError("No accessibility read authorized");}

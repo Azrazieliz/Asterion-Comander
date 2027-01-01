@@ -312,7 +312,7 @@ public final class AssistantActivity extends Activity {
         if(!alive||isFinishing())return;
         ElysiumCameraHandoff.Pending request=elysiumCameraRequest;if(request!=null&&!request.current()){finish();return;}
         AlertDialog confirmation=new AlertDialog.Builder(this).setTitle("Observe one photo with Elysium?")
-            .setMessage(request!=null?"Open Android’s camera only if you choose. After reviewing the one photo and confirming your question, use it in the same live Elysium conversation. The private output is discarded after local source analysis; no background camera stream, shutter time, or action authority is established.":"Open Android’s camera only if you choose. Review the photo here before local image measurements. The photo is discarded after use; no ongoing camera recording, object recognition or action is authorized.")
+            .setMessage(request!=null?"Open Android’s camera only if you choose. After reviewing the one photo and confirming your question, use it in the same live Elysium conversation. The private encoded output is discarded after local analysis. A bounded decoded working image may remain only in this open foreground conversation for follow-up questions; remove the photo or close the dialogue to discard it. No background stream, exact shutter time or action authority is established.":"Open Android’s camera only if you choose. Review the photo here before local image measurements. The photo is discarded after use; no ongoing camera recording, object recognition or action is authorized.")
             .setNegativeButton("Cancel",(d,w)->cancelElysiumCamera(true)).setPositiveButton("Open camera",(d,w)->chooseCameraImage()).create();
         confirmation.setOnCancelListener(d->cancelElysiumCamera(true));confirmation.show();
     }
@@ -458,12 +458,14 @@ public final class AssistantActivity extends Activity {
     }
     private NativeVisualDocumentPreview visualDocumentPreview;
     private ControlOfficeRevisionPanel generatedOfficeRevision;
+    private ControlArtifactLabPanel generatedSkillReview;
     private static final int GENERATED_OFFICE_FIRST=0x8000,GENERATED_OFFICE_LAST=0x8fff;
     private static final java.util.concurrent.atomic.AtomicInteger GENERATED_OFFICE_NEXT=new java.util.concurrent.atomic.AtomicInteger(GENERATED_OFFICE_FIRST);
     private static int allocateGeneratedOfficeRequest(){int code=GENERATED_OFFICE_NEXT.getAndUpdate(v->v<=GENERATED_OFFICE_LAST?v+1:v);if(code>GENERATED_OFFICE_LAST)throw new IllegalStateException("Office review picker exhausted; reopen Control");return code;}
     @Override protected void onStop(){
         if(visualDocumentPreview!=null)visualDocumentPreview.suspend();
         if(generatedOfficeRevision!=null)generatedOfficeRevision.suspendActive();
+        if(generatedSkillReview!=null)generatedSkillReview.suspendActive();
         closeSourceReview();chatStartup.stop();
         landingCharacter.stop();reportLandingCharacter("");super.onStop();
     }
@@ -594,7 +596,7 @@ public final class AssistantActivity extends Activity {
         persistDraftOnLeave();super.onPause();
     }
     @Override protected void onDestroy(){
-        closeNativeConversation();chatStartup.stop();alive=false;if(generatedOfficeRevision!=null){generatedOfficeRevision.close();generatedOfficeRevision=null;}if(visualDocumentPreview!=null){visualDocumentPreview.close();visualDocumentPreview=null;}closeArtifactEditor();activeArtifactEdit=null;landingCharacter.destroy();cancelElysiumCamera(false);discardPendingCamera();sourceIntake.close();cancelTextAttachment();attachmentReader.shutdownNow();
+        closeNativeConversation();chatStartup.stop();alive=false;if(generatedSkillReview!=null){generatedSkillReview.close();generatedSkillReview=null;}if(generatedOfficeRevision!=null){generatedOfficeRevision.close();generatedOfficeRevision=null;}if(visualDocumentPreview!=null){visualDocumentPreview.close();visualDocumentPreview=null;}closeArtifactEditor();activeArtifactEdit=null;landingCharacter.destroy();cancelElysiumCamera(false);discardPendingCamera();sourceIntake.close();cancelTextAttachment();attachmentReader.shutdownNow();
         stopDictation();session.listeners.remove(observer);
         stopAnswerSpeech();if(speech!=null)speech.shutdown();
         if(ownsPrivateWindowsView&&isFinishing()&&!isChangingConfigurations()&&session.conversation.privateWindows())session.closePrivateWindowsView(session.conversation);super.onDestroy();
@@ -677,10 +679,11 @@ public final class AssistantActivity extends Activity {
                         m.state.equals("completed")?artifact->exportArtifact(c,m,artifact):null));
                 }
                 if(!user&&(m.state.equals("completed")||m.state.equals("unresolved"))&&m.nativePublication!=null){
-                    if(AssistantNativeVisualDocumentPublication.supports(m.nativePublication)||m.nativePublication.optJSONObject("candidate")!=null&&!AssistantNativeOfficePublication.supports(m.nativePublication)){android.widget.Button preview=new android.widget.Button(this);preview.setText("Open native visual locally…");preview.setOnClickListener(v->previewNativeVisualDocument(c,m));answer.addView(preview);}
+                    if(AssistantNativeVisualDocumentPublication.supports(m.nativePublication)||m.nativePublication.optJSONObject("candidate")!=null&&!AssistantNativeOfficePublication.supports(m.nativePublication)&&!AssistantNativeSkillPublication.supports(m.nativePublication)){android.widget.Button preview=new android.widget.Button(this);preview.setText("Open native visual locally…");preview.setOnClickListener(v->previewNativeVisualDocument(c,m));answer.addView(preview);}
                     for(AssistantNativePublication.Choice choice:AssistantNativePublication.choices(m)){
-                        android.widget.Button export=new android.widget.Button(this);export.setText(choice.label(!m.state.equals("completed")||AssistantNativeOfficePublication.supports(m.nativePublication)||AssistantNativeVisualDocumentPublication.supports(m.nativePublication)));
+                        android.widget.Button export=new android.widget.Button(this);export.setText(AssistantNativeSkillPublication.supports(m.nativePublication)?"Save exact native skill capsule…":choice.label(!m.state.equals("completed")||AssistantNativeOfficePublication.supports(m.nativePublication)||AssistantNativeVisualDocumentPublication.supports(m.nativePublication)));
                         export.setOnClickListener(v->exportNativePublication(c,m,choice));answer.addView(export);
+                        if(AssistantNativeSkillPublication.supports(m.nativePublication)&&!c.privateWindows()&&!c.project.isBlank()){android.widget.Button useSkill=new android.widget.Button(this);useSkill.setText("Keep as an inactive Work skill…");useSkill.setOnClickListener(v->reviewGeneratedSkill(c,m,choice));answer.addView(useSkill);}
                         if(AssistantNativeOfficePublication.supports(m.nativePublication)&&ControlOfficeSourceProjection.supports(choice.mime())){android.widget.Button reviseOffice=new android.widget.Button(this);reviseOffice.setText("Analyze or revise "+choice.filename()+" locally…");reviseOffice.setOnClickListener(v->reviewGeneratedOffice(c,m,choice));answer.addView(reviseOffice);}
                     }
                 }
@@ -712,7 +715,16 @@ public final class AssistantActivity extends Activity {
                                      else turn.addView(control("Continue exact generated source",()->reviewLearnedSourceArtifact(c,original,m,learned)));}
                             }catch(Exception invalid){}
                         }
-                        if(!m.text.isBlank()&&(m.state.equals("completed")||m.nativeMeaningful()))tools.addView(answerAudioControl(c,m));
+                        if(m.readableResponse())tools.addView(answerAudioControl(c,m));
+                        if(!m.nativeDeliveryWarning.isBlank())turn.addView(label("Host delivery notice: "+m.nativeDeliveryWarning,12,muted,false));
+                        if(!m.nativeReferenceHypothesis.isBlank()){
+                            String hypothesis=m.nativeReferenceHypothesis;
+                            secondary.add(new TurnAction("Review possible earlier references",()->{
+                                if(alive&&session.conversation==c&&c.messages.contains(m)&&hypothesis.equals(m.nativeReferenceHypothesis))
+                                    new AlertDialog.Builder(this).setTitle("Host reference hypotheses — not applied")
+                                        .setMessage(hypothesis).setPositiveButton("Close",null).show();
+                            }));
+                        }
                         if(m.visual){
                             if(!m.visualEvidence.isBlank()){
                                 String exactEvidence=m.visualEvidence;
@@ -1437,8 +1449,8 @@ public final class AssistantActivity extends Activity {
     /** Explicit experimental generic speech; no microphone, system TTS,
      * Character identity, network or implicit recognition admission. */
     private void requestNativeReadback(AssistantConversation owner,AssistantConversation.Message message,TextView button){
-        if(!("completed".equals(message.state)||message.nativeMeaningful())||!"assistant".equals(message.role)){
-            notice("An established answer or useful partial answer is required.");return;
+        if(!message.readableResponse()){
+            notice("A settled readable response is required.");return;
         }
         if(dictationAttempt.active()!=null||dictationPermissionPending||VoiceDialogueService.active!=null){
             notice("Stop the current voice or dictation session first.");return;
@@ -1473,7 +1485,7 @@ public final class AssistantActivity extends Activity {
             if(nativeReadbackConsent!=dialog)return;
             nativeReadbackConsent=null;
             if(!alive||session.conversation!=owner||owner.revision!=revision||!owner.messages.contains(message)
-                ||!original.equals(message.text)||!("completed".equals(message.state)||message.nativeMeaningful())||!tag.equals(VoiceLanguageSettings.locale(this))
+                ||!original.equals(message.text)||!message.readableResponse()||!tag.equals(VoiceLanguageSettings.locale(this))
                 ||dictationAttempt.active()!=null||dictationPermissionPending||VoiceDialogueService.active!=null)return;
             if(chosen!=null&&ElysiumOverlayService.selectedReadbackClip()!=chosen){
                 notice("Selected clip changed or became unavailable. Nothing was played.");return;
@@ -1526,7 +1538,7 @@ public final class AssistantActivity extends Activity {
         }
     }
     private void readAnswer(AssistantConversation owner,AssistantConversation.Message message,TextView button){
-        if(!alive||session.conversation!=owner||!owner.messages.contains(message)||message.text.isBlank())return;
+        if(!alive||session.conversation!=owner||!owner.messages.contains(message)||!message.readableResponse())return;
         if(answerSpeech.isFor(owner,message)){stopAnswerSpeech();notice("Playback stop requested.");return;}
         if(speech==null){requestNativeReadback(owner,message,button);return;}
         if(!speechReady){notice("Speech is not ready on this device.");return;}
@@ -1587,7 +1599,7 @@ public final class AssistantActivity extends Activity {
             if(selected==null){
                 notice("No permitted installed voice for "+tag+". Check speech packs and privacy settings.");return;
             }
-            String content=original;
+            String content="completed".equals(message.state)?original:NativeReadbackText.prose(original);
             boolean preview=content.length()>TextToSpeech.getMaxSpeechInputLength();
             if(preview)content=VoiceReplyPolicy.speech(content,false,tag);
             if(content.isBlank()){notice("No localized spoken preview is available. The full answer remains visible.");return;}
@@ -1828,6 +1840,15 @@ public final class AssistantActivity extends Activity {
                 JSONObject receipt=AssistantNativeVisualDocumentPublication.verifyPreview(candidate);runOnUiThread(()->{if(!current.getAsBoolean()||!idle())return;try{if(visualDocumentPreview!=null)visualDocumentPreview.close();visualDocumentPreview=NativeVisualDocumentPreview.show(this,session.artifactExportWork,current,this::notice,null,true,candidate,receipt);}catch(Exception unavailable){notice("The verified local visual preview could not be opened.");}});
             }catch(Exception|OutOfMemoryError unavailable){runOnUiThread(()->{if(current.getAsBoolean())notice("The current compiled native renderer could not be verified. The exact visual source remains exportable; regenerate it if the renderer revision changed.");});}});}catch(java.util.concurrent.RejectedExecutionException unavailable){notice("Native visual preview unavailable.");}}).show();
     }
+    private void reviewGeneratedSkill(AssistantConversation owner,AssistantConversation.Message source,AssistantNativePublication.Choice choice){
+        if(!idle()||session.conversation!=owner||session.artifactExport.active()||!AssistantNativeSkillPublication.supports(source.nativePublication)||owner.project.isBlank()||owner.privateWindows())return;
+        JSONObject binding=source.nativePublication;String text=source.text,state=source.state,project=owner.project;
+        java.util.function.BooleanSupplier current=()->alive&&chatStartup.attached()&&session.conversation==owner&&project.equals(owner.project)&&owner.messages.contains(source)&&source.nativePublication==binding&&source.text.equals(text)&&source.state.equals(state);
+        try{session.artifactExportWork.execute(()->{try{if(!current.getAsBoolean())return;AssistantArtifact exact=AssistantNativePublication.selectedArtifact(source,choice);if(exact==null||!choice.sha256().equals(exact.digest()))throw new SecurityException("Generated capsule identity changed");
+            runOnUiThread(()->{if(!current.getAsBoolean()||!idle())return;try{if(generatedSkillReview!=null)generatedSkillReview.close();generatedSkillReview=new ControlArtifactLabPanel(this,session.artifactExportWork,()->{throw new IllegalStateException("No file picker is admitted for this exact generated capsule");},current,this::notice,ControlCognitionRuntime.get(this));generatedSkillReview.reviewGeneratedCapsule(project,exact,choice.sha256());}
+                catch(Exception|OutOfMemoryError unavailable){if(generatedSkillReview!=null){generatedSkillReview.close();generatedSkillReview=null;}notice("The exact generated capsule could not reach the private Work review.");}});
+        }catch(Exception|OutOfMemoryError unavailable){runOnUiThread(()->{if(current.getAsBoolean())notice("The exact generated native capsule could not be verified.");});}});}catch(java.util.concurrent.RejectedExecutionException unavailable){notice("Local skill review unavailable.");}
+    }
     private void reviewGeneratedOffice(AssistantConversation owner,AssistantConversation.Message source,AssistantNativePublication.Choice choice){
         if(!idle()||session.conversation!=owner||session.artifactExport.active()||generatedOfficeRevision!=null&&generatedOfficeRevision.pending()||!ControlOfficeSourceProjection.supports(choice.mime()))return;
         JSONObject binding=source.nativePublication;String text=source.text,state=source.state,project=owner.project;
@@ -1942,7 +1963,7 @@ public final class AssistantActivity extends Activity {
         try{
             attempt=session.artifactExport.open(owner,source,artifact,publication);
             Intent intent=new Intent(Intent.ACTION_CREATE_DOCUMENT).setType(artifact.mime).addCategory(Intent.CATEGORY_OPENABLE);
-            if(attempt.localOffice||attempt.localVisual)intent.putExtra(Intent.EXTRA_LOCAL_ONLY,true).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION|Intent.FLAG_GRANT_WRITE_URI_PERMISSION);
+            if(attempt.localOffice||attempt.localVisual||attempt.localSkill)intent.putExtra(Intent.EXTRA_LOCAL_ONLY,true).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION|Intent.FLAG_GRANT_WRITE_URI_PERMISSION);
             intent.putExtra(Intent.EXTRA_TITLE,artifact.filename);
             artifactOutcomeLost=false;renderArtifactStatus(owner);
             startActivityForResult(intent,attempt.requestCode);return true;
@@ -1950,6 +1971,10 @@ public final class AssistantActivity extends Activity {
             if(attempt!=null){session.artifactExport.confirmOutcome(attempt,AssistantArtifactExport.Outcome.REFUSED);renderArtifactStatus(owner);}
             notice("The answer changed or no document provider is available for this file.");return false;
         }
+    }
+    private static boolean artifactUriPermission(android.content.Context app,android.net.Uri uri,int flags){
+        try{return app.checkUriPermission(uri,android.os.Process.myPid(),android.os.Process.myUid(),flags)==android.content.pm.PackageManager.PERMISSION_GRANTED;}
+        catch(RuntimeException denied){return false;}
     }
     private void onExportDestination(int request,int result,Intent data){
         AssistantArtifactExport.Attempt attempt=session.artifactExport.pendingPicker(request);
@@ -1968,8 +1993,9 @@ public final class AssistantActivity extends Activity {
             valid="content".equals(destination.getScheme())&&android.provider.DocumentsContract.isDocumentUri(app,destination)&&
                 app.checkUriPermission(destination,android.os.Process.myPid(),android.os.Process.myUid(),Intent.FLAG_GRANT_WRITE_URI_PERMISSION)==
                     android.content.pm.PackageManager.PERMISSION_GRANTED;
-            if(attempt.localOffice||attempt.localVisual)valid=valid&&ControlPrivateLabSkill.portableLocalDestination(destination.getScheme(),destination.getAuthority())&&
-                (data.getFlags()&(Intent.FLAG_GRANT_READ_URI_PERMISSION|Intent.FLAG_GRANT_WRITE_URI_PERMISSION))==(Intent.FLAG_GRANT_READ_URI_PERMISSION|Intent.FLAG_GRANT_WRITE_URI_PERMISSION);
+            if(attempt.localOffice||attempt.localVisual||attempt.localSkill)valid=valid&&ControlPrivateLabSkill.portableLocalDestination(destination.getScheme(),destination.getAuthority())&&
+                (data.getFlags()&(Intent.FLAG_GRANT_READ_URI_PERMISSION|Intent.FLAG_GRANT_WRITE_URI_PERMISSION))==(Intent.FLAG_GRANT_READ_URI_PERMISSION|Intent.FLAG_GRANT_WRITE_URI_PERMISSION)&&
+                artifactUriPermission(app,destination,Intent.FLAG_GRANT_READ_URI_PERMISSION);
         }catch(RuntimeException invalid){valid=false;}
         if(!session.artifactExport.selectDestination(attempt,session.conversation,valid)){
             renderArtifactStatus(session.conversation);return;
@@ -1986,7 +2012,8 @@ public final class AssistantActivity extends Activity {
                     // The explicit chosen destination applies only to the
                     // same current artifact/source. A revoked draft never
                     // silently writes an older candidate before I/O starts.
-                    if(!attempt.belongsTo(ownerSession.conversation)){
+                    boolean privateLocal=attempt.localOffice||attempt.localVisual||attempt.localSkill;
+                    if(!attempt.belongsTo(ownerSession.conversation)||!artifactUriPermission(app,destination,Intent.FLAG_GRANT_WRITE_URI_PERMISSION)||privateLocal&&!artifactUriPermission(app,destination,Intent.FLAG_GRANT_READ_URI_PERMISSION)){
                         main.post(()->{if(ownerSession.artifactExport.confirmOutcome(attempt,AssistantArtifactExport.Outcome.REFUSED))ownerSession.changed();});return;
                     }
                     source=attempt.artifact.data();android.content.ContentResolver provider=app.getContentResolver();
@@ -1994,8 +2021,8 @@ public final class AssistantActivity extends Activity {
                         if(out==null)throw new java.io.IOException("no_output_stream");
                         out.write(source);out.flush();
                     }
-                    boolean matches;
-                    try(java.io.InputStream in=provider.openInputStream(destination)){
+                    boolean matches=false;
+                    if(attempt.belongsTo(ownerSession.conversation)&&artifactUriPermission(app,destination,Intent.FLAG_GRANT_READ_URI_PERMISSION))try(java.io.InputStream in=provider.openInputStream(destination)){
                         if(in==null)throw new java.io.IOException("no_readback_stream");
                         byte[] readback=in.readNBytes(source.length+1);
                         try{matches=attempt.artifact.verified(readback);}
@@ -2074,7 +2101,7 @@ public final class AssistantActivity extends Activity {
     }
     private boolean readyCamera(AssistantSourceIntake.Attempt attempt,android.net.Uri uri){
         return cameraOwns(attempt,uri)&&(elysiumCameraRequest==null||elysiumCameraRequest.current())&&checkSelfPermission(android.Manifest.permission.CAMERA)==
-            android.content.pm.PackageManager.PERMISSION_GRANTED&&ControlCameraCaptureProvider.ready(this,uri);
+            android.content.pm.PackageManager.PERMISSION_GRANTED&&(ControlCameraCaptureProvider.ready(this,uri)||elysiumCameraRequest!=null&&ControlCameraCaptureProvider.sealedReady(this,uri));
     }
     private void acceptCameraPhoto(int code,int result){
         AssistantSourceIntake.Attempt attempt=sourceIntake.pendingPicker(code);
@@ -2686,22 +2713,62 @@ public final class AssistantActivity extends Activity {
         EditText question=new EditText(this);question.setText(foreground==null?attempt.owner.draft().strip():foreground.draft().strip());
         if(question.length()==0)question.setText(ControlImageMeasurements.DEFAULT_QUESTION);
         LinearLayout fields=DesignSystem.vertical(this);fields.setPadding(dp(20),dp(10),dp(20),dp(10));
-        fields.addView(label(foreground!=null?"This one reviewed camera photo and your question will return to the same live Elysium conversation. No photo or foreground transcript is saved. The host can establish the capture-request/result envelope, not exact shutter time or physical-world truth.":"Control analyzes the selected image locally, including measured visual regions, source text candidates and conditional native scene interpretation. Ask about what matters in the image; exact pixel color is also available on the sampled raster. History can keep your question and derived evidence, not the original image.",14,muted,false));
-        fields.addView(question);
-        AlertDialog review=new AlertDialog.Builder(this).setTitle("Ask about the selected image").setView(fields)
+        fields.addView(label(foreground!=null?"Inspect this exact sealed photo preview before confirming your question. Its encoded output is discarded after local analysis; a bounded decoded working image may remain only in the open foreground dialogue for follow-up questions. No photo or transcript is saved durably. Capture/result timestamps are not exact shutter time or proof of scene truth.":"Control analyzes the selected image locally, including measured visual regions, source text candidates and conditional native scene interpretation. Ask about what matters in the image; exact pixel color is also available on the sampled raster. History can keep your question and derived evidence, not the original image.",14,muted,false));
+        android.widget.ImageView photoPreview=foreground==null?null:new android.widget.ImageView(this);
+        android.widget.TextView photoStatus=foreground==null?null:label("Preparing the exact private photo preview…",14,muted,false);
+        if(photoPreview!=null){photoPreview.setAdjustViewBounds(true);photoPreview.setScaleType(android.widget.ImageView.ScaleType.FIT_CENTER);photoPreview.setContentDescription("Owner-selected sealed camera photo preview");fields.addView(photoStatus);fields.addView(photoPreview,new LinearLayout.LayoutParams(-1,dp(250)));}
+        fields.addView(question);android.view.View content=fields;
+        if(foreground!=null){android.widget.ScrollView scroll=new android.widget.ScrollView(this);scroll.addView(fields);content=scroll;}
+        java.util.concurrent.atomic.AtomicBoolean previewCancelled=new java.util.concurrent.atomic.AtomicBoolean();
+        java.util.concurrent.atomic.AtomicReference<ElysiumCameraPreview> previewOwner=new java.util.concurrent.atomic.AtomicReference<>();
+        java.util.concurrent.atomic.AtomicReference<ElysiumCameraHandoff.PreviewProof> previewProof=new java.util.concurrent.atomic.AtomicReference<>();
+        java.util.concurrent.atomic.AtomicReference<java.util.concurrent.Future<?>> previewTask=new java.util.concurrent.atomic.AtomicReference<>();
+        AlertDialog review=new AlertDialog.Builder(this).setTitle(foreground==null?"Ask about the selected image":"Review this camera photo").setView(content)
             .setPositiveButton("Analyze locally",null).setNegativeButton("Cancel",null).create();
-        review.setOnDismissListener(d->{sourceIntake.cancel(attempt);if(cameraOwns(attempt,uri))discardPendingCamera();});
-        review.setOnShowListener(d->review.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{
+        if(foreground!=null)review.getWindow().addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE);
+        review.setOnDismissListener(d->{
+            previewCancelled.set(true);java.util.concurrent.Future<?> future=previewTask.getAndSet(null);if(future!=null)future.cancel(true);
+            if(photoPreview!=null)photoPreview.setImageDrawable(null);ElysiumCameraPreview preview=previewOwner.getAndSet(null);if(preview!=null)preview.close();
+            previewProof.set(null);sourceIntake.cancel(attempt);if(cameraOwns(attempt,uri))discardPendingCamera();
+        });
+        review.setOnShowListener(d->{
+            android.widget.Button approve=review.getButton(AlertDialog.BUTTON_POSITIVE);
+            if(foreground!=null){
+                approve.setEnabled(false);java.util.function.BooleanSupplier retired=()->previewCancelled.get()||!alive||!foreground.current()||!cameraOwns(attempt,uri)||!ElysiumCameraSource.permission(this);
+                try{previewTask.set(attachmentReader.submit(()->{
+                    ElysiumCameraPreview prepared=null;try{prepared=ElysiumCameraPreview.open(getApplicationContext(),uri,retired);}catch(Exception|OutOfMemoryError unavailable){}
+                    final ElysiumCameraPreview exact=prepared;
+                    if(exact!=null){if(retired.getAsBoolean()){exact.close();return;}previewOwner.set(exact);if(retired.getAsBoolean()){if(previewOwner.compareAndSet(exact,null))exact.close();return;}}
+                    runOnUiThread(()->{
+                        if(retired.getAsBoolean()||!review.isShowing()||exact!=null&&previewOwner.get()!=exact){if(exact!=null&&previewOwner.compareAndSet(exact,null))exact.close();return;}
+                        if(exact==null){photoStatus.setText("The exact photo preview is unavailable. Cancel and select a new photo; nothing will be analyzed.");return;}
+                        photoPreview.setImageBitmap(exact.bitmap);
+                        android.view.ViewTreeObserver.OnDrawListener actualDraw=new android.view.ViewTreeObserver.OnDrawListener(){
+                            boolean queued;
+                            public void onDraw(){android.graphics.Rect visibleRect=new android.graphics.Rect();if(queued||retired.getAsBoolean()||!photoPreview.isShown()||!photoPreview.getGlobalVisibleRect(visibleRect)||visibleRect.width()<photoPreview.getWidth()||visibleRect.height()<photoPreview.getHeight())return;queued=true;photoPreview.post(()->{
+                                if(retired.getAsBoolean()||!review.isShowing()||previewOwner.get()!=exact||!ControlCameraCaptureProvider.sealedReady(AssistantActivity.this,uri)){if(photoPreview.getViewTreeObserver().isAlive())photoPreview.getViewTreeObserver().removeOnDrawListener(this);return;}
+                                if(!photoPreview.hasWindowFocus()||!photoPreview.isShown()){queued=false;return;}
+                                if(photoPreview.getViewTreeObserver().isAlive())photoPreview.getViewTreeObserver().removeOnDrawListener(this);
+                                ElysiumCameraHandoff.PreviewProof observed=exact.presented(android.os.SystemClock.elapsedRealtime());if(observed==null)return;
+                                previewProof.set(observed);photoStatus.setText("Exact sealed photo preview ready. Review it and confirm your question.");approve.setEnabled(true);
+                            });}
+                        };
+                        photoPreview.getViewTreeObserver().addOnDrawListener(actualDraw);photoPreview.invalidate();
+                    });
+                }));}catch(java.util.concurrent.RejectedExecutionException destroyed){photoStatus.setText("Photo preview worker unavailable. Cancel; nothing will be analyzed.");}
+            }
+            approve.setOnClickListener(v->{
             String prompt=question.getText().toString().strip();
             if(prompt.isBlank()||prompt.getBytes(StandardCharsets.UTF_8).length>8192){question.setError("Enter a question up to 8192 UTF-8 bytes");return;}
             String originalDraft=attempt.owner.draft();
             if(admitSource(attempt,uri)){
                 boolean captured=cameraOwns(attempt,uri);
                 if(foreground!=null){
-                    if(!captured||elysiumCameraRequest!=foreground||!attempt.takeAdmission(AssistantSourceIntake.Kind.IMAGE,session.conversation)||!foreground.current()){
+                    ElysiumCameraHandoff.PreviewProof selectedPreview=previewProof.get();
+                    if(selectedPreview==null||!captured||elysiumCameraRequest!=foreground||!attempt.takeAdmission(AssistantSourceIntake.Kind.IMAGE,session.conversation)||!foreground.current()){
                         discardPendingCamera();review.dismiss();return;
                     }
-                    boolean accepted=foreground.complete(uri,prompt,elysiumCameraLaunchElapsed,elysiumCameraResultElapsed,android.os.SystemClock.elapsedRealtime());
+                    boolean accepted=foreground.complete(uri,prompt,elysiumCameraLaunchElapsed,elysiumCameraResultElapsed,android.os.SystemClock.elapsedRealtime(),selectedPreview);
                     cameraAttempt=null;cameraUri=null;elysiumCameraRequest=null;
                     if(!accepted){foreground.cancel();ControlCameraCaptureProvider.discard(this,uri);}
                     review.dismiss();if(!isFinishing())finish();return;
@@ -2718,7 +2785,7 @@ public final class AssistantActivity extends Activity {
                         composer.getText().toString().equals(originalDraft))composer.setText("");
             }
             review.dismiss();
-        }));
+        });});
         review.show();
     }
     private void reviewPdfSource(AssistantSourceIntake.Attempt attempt,android.net.Uri uri){

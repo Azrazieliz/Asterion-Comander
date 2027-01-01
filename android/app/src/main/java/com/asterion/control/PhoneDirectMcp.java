@@ -29,6 +29,27 @@ final class PhoneDirectMcp {
   private static final String GUID="258EAFA5-E914-47DA-95CA-C5AB0DC85B11";
   private static final SecureRandom RANDOM=new SecureRandom();
   private static final AtomicBoolean STARTED=new AtomicBoolean(false);
+  // One process-wide inbound tool, with no waiting queue. A phone operation
+  // admitted on a lost connection may still have an uncertain effect; a
+  // successor wire cannot run another inbound tool until that call returns.
+  private static final InboundCommandSlot INBOUND=new InboundCommandSlot();
+  private static final class InboundCommandSlot {
+    private final AtomicBoolean occupied=new AtomicBoolean();
+    boolean submit(Runnable work){
+      if(!occupied.compareAndSet(false,true))return false;
+      try{
+        Thread command=new Thread(()->{
+          try{work.run();}finally{occupied.set(false);}
+        },"asterion-inbound-rpc");
+        command.setDaemon(true);command.start();return true;
+      }catch(RuntimeException unavailable){occupied.set(false);return false;}
+    }
+  }
+  private static final java.util.concurrent.ScheduledThreadPoolExecutor RESPONSE_DEADLINES=
+      new java.util.concurrent.ScheduledThreadPoolExecutor(1,r->{
+        Thread thread=new Thread(r,"asterion-native-rpc-deadline");thread.setDaemon(true);return thread;
+      });
+  static { RESPONSE_DEADLINES.setRemoveOnCancelPolicy(true); }
   private static volatile boolean stop=false,connected=false;
   private static volatile Socket active;
   private static volatile String phase="stopped",lastError="",lastStage="idle",lastErrorDetail="";
@@ -203,7 +224,7 @@ final class PhoneDirectMcp {
     ConnectivityManager manager=(ConnectivityManager)owner.getSystemService(Context.CONNECTIVITY_SERVICE);
     long retry=1000;
     try{
-      while(!stop&&requestedOwner==owner){
+      while(!stop&&requestedOwner==owner&&owner.ownsAuthorizedService()){
         long revision=networkRevision;
         java.util.List<Network> candidates=candidateNetworks(manager);
         if(candidates.isEmpty()){
@@ -215,7 +236,8 @@ final class PhoneDirectMcp {
         // Same Android-owned bearer credential registered with the Windows
         // Control gateway through /api/v1/phone/register. Do not require the
         // unrelated PC pairing preference for phone-first cellular access.
-        String key=AgentService.token(owner);
+        if(!owner.ownsAuthorizedService())break;
+        String key=owner.getSharedPreferences("agent",Context.MODE_PRIVATE).getString("token","");
         if(key==null||key.length()<32){
           phase="unpaired";pause(owner,7000,revision);continue;
         }
@@ -261,7 +283,7 @@ final class PhoneDirectMcp {
         // Android may recreate the service before its previous thread exits.
         // Start exactly one successor, not a second concurrent session.
         AgentService next=requestedOwner;
-        if(next!=null)start(next);
+        if(next!=null&&next.ownsAuthorizedService())start(next);
       }
     }
   }
@@ -386,43 +408,90 @@ final class PhoneDirectMcp {
       throw new IOException("Incomplete authenticated WebSocket frame",partial);
     }
   }
-  private static SSLSocket openBoundTlsSocket(ConnectivityManager manager,Network network,
-      CellularEndpoint endpoint)throws Exception{
+  private static boolean dialCurrent(AgentService owner,ConnectivityManager manager,Network network,
+      String route,String pairing){
+    return !stop&&requestedOwner==owner&&owner.authenticatedSessionActive(pairing)&&
+        routeAllowed(manager,network)&&route.equals(eligibleRoute(manager,network));
+  }
+  private static void bindDialSocket(AgentService owner,ConnectivityManager manager,Network network,
+      String route,String pairing,Socket socket)throws IOException{
+    synchronized(RETRY){
+      if(!dialCurrent(owner,manager,network,route,pairing)){
+        socket.close();throw new IOException("Authenticated native owner or route changed");
+      }
+      socketNetwork=network;socketRoute=route;active=socket;
+    }
+  }
+  private static SSLSocket openBoundTlsSocket(AgentService owner,ConnectivityManager manager,Network network,
+      CellularEndpoint endpoint,String route,String pairing)throws Exception{
     lastStage="dns";
     IOException failure=null;
     for(InetAddress address:endpoint.addresses(network)){
-      Socket plain=null;
+      Socket plain=null;SSLSocket tls=null;
       try{
-        if(stop||!routeAllowed(manager,network))
-          throw new IOException("Authenticated native route changed");
+        if(!dialCurrent(owner,manager,network,route,pairing))
+          throw new IOException("Authenticated native owner or route changed");
         lastStage="tcp";
         plain=network.getSocketFactory().createSocket();
-        socketNetwork=network;
-        active=plain;
+        bindDialSocket(owner,manager,network,route,pairing,plain);
         plain.setTcpNoDelay(true);plain.setKeepAlive(true);
         plain.connect(new InetSocketAddress(address,endpoint.port),4000);
+        if(!dialCurrent(owner,manager,network,route,pairing))
+          throw new IOException("Authenticated native owner or route changed");
         lastStage="tls_handshake";
-        SSLSocket tls=(SSLSocket)endpoint.factory.createSocket(
+        tls=(SSLSocket)endpoint.factory.createSocket(
           plain,endpoint.host,endpoint.port,true);
-        active=tls;
+        bindDialSocket(owner,manager,network,route,pairing,tls);
         SSLParameters options=tls.getSSLParameters();
         options.setEndpointIdentificationAlgorithm("HTTPS");
         tls.setSSLParameters(options);
         tls.setSoTimeout(10000);
         tls.startHandshake();
+        if(!dialCurrent(owner,manager,network,route,pairing))
+          throw new IOException("Authenticated native owner or route changed");
         return tls;
       }catch(IOException e){
         failure=e;
+        if(tls!=null)try{tls.close();}catch(Exception ignored){}
         if(plain!=null)try{plain.close();}catch(Exception ignored){}
+        if(!dialCurrent(owner,manager,network,route,pairing))throw e;
       }
     }
     if(failure!=null)throw failure;
     throw new IOException("No route to the authenticated Control endpoint");
   }
+  private static void writeSessionFrame(ConnectivityManager manager,SessionWitness witness,OutputStream out,
+      int opcode,byte[] payload)throws Exception{
+    // The existing relay has a bounded response deadline. A TLS write (or
+    // waiting for another writer) must not hold that exact wire forever.
+    java.util.concurrent.ScheduledFuture<?> deadline=RESPONSE_DEADLINES.schedule(()->{
+      try{witness.socket().close();}catch(IOException ignored){}
+    },22,java.util.concurrent.TimeUnit.SECONDS);
+    try{
+      synchronized(out){
+        if(!admittedSession(manager,witness))throw new IOException("Original authenticated session changed");
+        writeFrame(out,opcode,payload);
+      }
+    }finally{deadline.cancel(false);}
+  }
+  private static JSONObject inboundBusy(JSONObject rpc)throws Exception{
+    return new JSONObject().put("jsonrpc","2.0").put("id",rpc.opt("id"))
+        .put("error",new JSONObject().put("code",-32052)
+          .put("message","Native phone command busy before admission")
+          .put("data",new JSONObject().put("effect_dispatched",false)));
+  }
+  private static void replyInbound(ConnectivityManager manager,SessionWitness witness,OutputStream out,
+      String requestId,JSONObject rpc,JSONObject answer)throws Exception{
+    if(answer==null)answer=new JSONObject().put("jsonrpc","2.0")
+        .put("id",rpc.opt("id")).put("result",new JSONObject());
+    JSONObject response=new JSONObject().put("id",requestId).put("rpc",answer);
+    writeSessionFrame(manager,witness,out,1,response.toString().getBytes(StandardCharsets.UTF_8));
+    if(admittedSession(manager,witness))lastSuccess=System.currentTimeMillis();
+  }
   private static void session(AgentService owner,ConnectivityManager manager,Network network,
       CellularEndpoint endpoint,String pairedToken,String route)throws Exception{
-    try(SSLSocket sock=openBoundTlsSocket(manager,network,endpoint)){
-      if(stop||!routeAllowed(manager,network))
+    try(SSLSocket sock=openBoundTlsSocket(owner,manager,network,endpoint,route,pairedToken)){
+      if(!dialCurrent(owner,manager,network,route,pairedToken))
         throw new IOException("Authenticated native route changed");
       sock.setSoTimeout(20000);
       lastStage="wss_upgrade";handshake(sock,pairedToken,endpoint.authority());
@@ -451,7 +520,7 @@ final class PhoneDirectMcp {
           if(health.pingExpired(now,HEARTBEAT_GRACE_MS))
             throw new IOException("Authenticated WSS heartbeat was not acknowledged");
           if(!health.awaitingPing()&&WIRE.ping(witness,System.currentTimeMillis(),now))
-            writeMasked(out,9,new byte[0]);
+            writeSessionFrame(manager,witness,out,9,new byte[0]);
           continue;
         }
         if(!admittedSession(manager,witness))break;
@@ -459,7 +528,7 @@ final class PhoneDirectMcp {
         long wireWall=System.currentTimeMillis(),wireElapsed=android.os.SystemClock.elapsedRealtime();
         if(frame.opcode==9){
           if(!WIRE.frame(witness,wireWall,wireElapsed,false,false))break;
-          writeMasked(out,10,frame.payload);continue;
+          writeSessionFrame(manager,witness,out,10,frame.payload);continue;
         }
         if(frame.opcode==10){
           if(!WIRE.frame(witness,wireWall,wireElapsed,true,true))break;
@@ -473,14 +542,27 @@ final class PhoneDirectMcp {
         JSONObject rpc=event.optJSONObject("rpc");
         if(!id.matches("[a-f0-9]{32}")||rpc==null)continue;
         if(!admittedSession(manager,witness))break;
-        JSONObject answer=AndroidMcp.handle(owner,rpc);
-        // Never release a result through a stopped or rotated pairing.
-        if(!admittedSession(manager,witness))break;
-        if(answer==null)answer=new JSONObject().put("jsonrpc","2.0")
-          .put("id",rpc.opt("id")).put("result",new JSONObject());
-        JSONObject response=new JSONObject().put("id",id).put("rpc",answer);
-        writeMasked(out,1,response.toString().getBytes(StandardCharsets.UTF_8));
-        lastSuccess=System.currentTimeMillis();
+        // A ping is wire liveness only. All other inbound calls preserve
+        // the original one-operation admission and never queue behind an
+        // already-dispatched effect. The reader remains available for the
+        // Windows reverse receipts on which that operation may depend.
+        if("ping".equals(rpc.optString("method",""))){
+          replyInbound(manager,witness,out,id,rpc,AndroidMcp.handle(owner,rpc));
+          continue;
+        }
+        boolean accepted=INBOUND.submit(()->{
+          try{
+            if(!admittedSession(manager,witness))return;
+            JSONObject answer=PartnerRemoteAuthority.incoming(owner,()->admittedSession(manager,witness),()->AndroidMcp.handle(owner,rpc));
+            if(!admittedSession(manager,witness))return;
+            replyInbound(manager,witness,out,id,rpc,answer);
+          }catch(Exception unavailable){
+            // Exact prior wire only. The caller must reconcile any admitted
+            // operation; do not synthesize a receipt or resend on reconnect.
+            try{witness.socket().close();}catch(IOException ignored){}
+          }
+        });
+        if(!accepted)replyInbound(manager,witness,out,id,rpc,inboundBusy(rpc));
       }}finally{
         WIRE.retire(witness);WindowsReverseRpc.detach(reverse);
       }

@@ -39,6 +39,8 @@ public final class AgentService extends Service {
   public static volatile boolean running = false;
   public static volatile boolean listenerReady = false;
   private volatile boolean alive = false;
+  private final java.util.concurrent.atomic.AtomicLong remoteAuthorityRevision=new java.util.concurrent.atomic.AtomicLong();
+  long remoteAuthorityRevision(){return remoteAuthorityRevision.get();}
   private volatile ServerSocket server;
   private static volatile AgentService listenerOwner;
   private Thread acceptThread;
@@ -50,6 +52,49 @@ public final class AgentService extends Service {
   // Continuous native screen-sharing sessions cannot exhaust command workers.
   private final java.util.concurrent.atomic.AtomicInteger liveStreamClients=
       new java.util.concurrent.atomic.AtomicInteger(0);
+  // These are actual admitted output sockets, not capture grants. Each
+  // lease belongs to exactly one existing MediaProjection session and service.
+  private static final java.util.concurrent.ConcurrentHashMap<Socket,ScreenOutputLease> screenOutputs=
+      new java.util.concurrent.ConcurrentHashMap<>();
+  private static final class ScreenOutputLease {
+    final AgentService owner;
+    final Socket socket;
+    final long session;
+    final String auth,path;
+    volatile long writingSince=-1L;
+    ScreenOutputLease(AgentService owner,Socket socket,long session,String auth,String path){
+      this.owner=owner;this.socket=socket;this.session=session;this.auth=auth;this.path=path;
+    }
+    boolean current(){
+      try{
+        return session>0&&session==CaptureService.activeSession()&&!socket.isClosed()&&
+            owner.requestAuthorized(auth,"GET",path);
+      }catch(RuntimeException unavailable){return false;}
+    }
+    void close(){try{socket.close();}catch(java.io.IOException ignored){}}
+    void beginWrite()throws java.io.IOException{
+      writingSince=android.os.SystemClock.elapsedRealtime();
+      if(!current()){close();throw new java.io.IOException("Screen sharing consent changed");}
+    }
+    void endWrite(){writingSince=-1L;}
+    boolean stalled(long now){
+      long start=writingSince;return start>=0L&&now-start>2500L;
+    }
+  }
+  private ScreenOutputLease admitScreenOutput(Socket socket,long session,String auth,String path)throws java.io.IOException{
+    ScreenOutputLease lease=new ScreenOutputLease(this,socket,session,auth,path);
+    if(!lease.current())throw new java.io.IOException("Screen sharing consent changed");
+    screenOutputs.put(socket,lease);
+    // Revocation can happen between the first check and registration.
+    if(!lease.current()){screenOutputs.remove(socket,lease);lease.close();throw new java.io.IOException("Screen sharing consent changed");}
+    return lease;
+  }
+  private void watchdogScreenOutputs(){
+    long now=android.os.SystemClock.elapsedRealtime();
+    for(ScreenOutputLease lease:screenOutputs.values()){
+      if(lease.owner==this&&(!lease.current()||lease.stalled(now)))lease.close();
+    }
+  }
   // A restored journal and its publisher have one process owner, even if
   // Android recreates this foreground service before a pending publication
   // settles. A process restart still performs the normal durable recovery.
@@ -138,10 +183,12 @@ public final class AgentService extends Service {
     AgentService owner=listenerOwner;
     if(owner!=null&&owner.ownsAuthorizedService()&&owner.lanRefresh!=null)owner.lanRefresh.retryNow();
   }
-  static void retirePhoneDisplayCapture(){
+  static void retirePhoneDisplayCapture(long session){
+    if(session<=0)return;
+    for(ScreenOutputLease lease:screenOutputs.values())if(lease.session==session)lease.close();
     AgentService owner=listenerOwner;
     PhoneDisplayRelay relay=owner==null?null:owner.displayRelay;
-    if(relay!=null)relay.retireCapture();
+    if(relay!=null)relay.retireCapture(session);
   }
   private android.net.ConnectivityManager.NetworkCallback networkCallback,physicalLanCallback;
   private void wakePrivateBridge(){
@@ -164,6 +211,8 @@ public final class AgentService extends Service {
       try{if(ownsAuthorizedService())AssistantSchedules.tick(this);}catch(Exception e){android.util.Log.w("AsterionCycle","Local scheduled task deferred");}
     },5,4,java.util.concurrent.TimeUnit.SECONDS);
     observer.scheduleWithFixedDelay(()->{
+      // Closing an expired output lease is safe even after this owner lost access.
+      watchdogScreenOutputs();
       if(!ownsAuthorizedService())return;
       try{ensureListener();if(ownsAuthorizedService()&&displayRelay!=null)displayRelay.watchdog();}catch(Exception ignored){}
       try{if(ownsAuthorizedService())PerformanceManager.tick(this);if(ownsAuthorizedService())AppObservation.sample(this);}catch(Exception ignored){}
@@ -320,6 +369,7 @@ public final class AgentService extends Service {
         s.bind(new java.net.InetSocketAddress(PORT));
         if(!alive||listenerOwner!=this)break;
         listenerReady=true;
+        if(ownsAuthorizedService())ConnectionDiagnostics.success(this,"phone_agent");
         if(ownsAuthorizedService()&&lanRefresh!=null)lanRefresh.networkChanged();
         while(alive){
           Socket client=s.accept();
@@ -392,7 +442,25 @@ public final class AgentService extends Service {
     return auth.startsWith("Bearer ")&&authenticatedSessionActive(auth.substring(7))&&
       ControlSecurityPolicy.canRemote(this,method,path);
   }
+  private void partnerHttp(Socket socket,OutputStream out,String auth,String method,String path,
+      java.util.concurrent.Callable<JSONObject> operation)throws Exception{
+    java.util.function.BooleanSupplier original=()->requestAuthorized(auth,method,path)&&!socket.isClosed();
+    try{
+      JSONObject result=PartnerRemoteAuthority.incoming(this,original,operation);
+      // A revoked controller must not receive the old private receipt. An
+      // already invoked action remains queryable under its durable receipt.
+      if(!original.getAsBoolean()){socket.close();return;}
+      json(out,200,result);
+    }catch(SecurityException denied){
+      if(!original.getAsBoolean()){socket.close();return;}
+      json(out,403,error(denied.getMessage()));
+    }catch(Exception unavailable){
+      if(!original.getAsBoolean()){socket.close();return;}
+      json(out,400,error(path.equals("/app-bridge/apps")?"App bridge discovery unavailable":unavailable.getMessage()));
+    }
+  }
   private void closeRemoteSockets(){
+    remoteAuthorityRevision.incrementAndGet();
     alive=false;
     try{if(server!=null)server.close();}catch(Exception ignored){}
     for(Socket client:openClients)try{client.close();}catch(Exception ignored){}
@@ -539,34 +607,23 @@ public final class AgentService extends Service {
       return;
     }
     if(method.equals("POST")&&path.equals("/app-bridge/operation")){
-      try{json(out,200,AppBridge.operation(this,body.getString("package"),
-        body.getString("request_id"),body.optBoolean("cancel",false)));}
-      catch(SecurityException e){json(out,403,error(e.getMessage()));}
-      catch(Exception e){json(out,400,error(e.getMessage()));}return;
+      partnerHttp(s,out,auth,method,path,()->AppBridge.operation(this,body.getString("package"),
+        body.getString("request_id"),body.optBoolean("cancel",false)));return;
     }
     if(method.equals("GET")&&path.equals("/app-bridge/apps")){
-      try{json(out,200,AppBridge.list(this));}
-      catch(Exception e){json(out,400,error("App bridge discovery unavailable"));}return;
+      partnerHttp(s,out,auth,method,path,()->AppBridge.list(this));return;
     }
     if(method.equals("POST")&&path.equals("/app-bridge/capabilities")){
-      try{json(out,200,AppBridge.capabilities(this,body.getString("package")));}
-      catch(SecurityException e){json(out,403,error(e.getMessage()));}
-      catch(Exception e){json(out,400,error(e.getMessage()));}return;
+      partnerHttp(s,out,auth,method,path,()->AppBridge.capabilities(this,body.getString("package")));return;
     }
     if(method.equals("POST")&&path.equals("/app-bridge/invoke-pinned")){
-      try{json(out,200,AppBridge.invokePinned(this,body));}
-      catch(SecurityException e){json(out,403,error(e.getMessage()));}
-      catch(Exception e){json(out,400,error(e.getMessage()));}return;
+      partnerHttp(s,out,auth,method,path,()->AppBridge.invokePinned(this,body));return;
     }
     if(method.equals("POST")&&path.equals("/app-bridge/invoke")){
-      try{json(out,200,AppBridge.invoke(this,body));}
-      catch(SecurityException e){json(out,403,error(e.getMessage()));}
-      catch(Exception e){json(out,400,error(e.getMessage()));}return;
+      partnerHttp(s,out,auth,method,path,()->AppBridge.invoke(this,body));return;
     }
     if(method.equals("POST")&&path.equals("/intent/dispatch")){
-      try{json(out,200,AppIntentFastPath.route(this,body));}
-      catch(SecurityException e){json(out,403,error(e.getMessage()));}
-      catch(Exception e){json(out,400,error(e.getMessage()));}return;
+      partnerHttp(s,out,auth,method,path,()->AppIntentFastPath.route(this,body));return;
     }
     if(method.equals("GET")&&path.equals("/apps")){
       try{json(out,200,AppCatalog.list(this));}
@@ -762,53 +819,88 @@ public final class AgentService extends Service {
     }
     if(method.equals("GET")&&path.matches("/screen/detail/[0-9]{1,5}/[0-9]{1,5}/[0-9]{1,5}/[0-9]{1,5}")){
       String[] bounds=path.substring("/screen/detail/".length()).split("/");
+      long session=CaptureService.activeSession();
+      CaptureService.Frame geometry=CaptureService.currentFrame(5000L);
+      byte[] png;
       try{
-        byte[] png=CaptureService.detailPng(Integer.parseInt(bounds[0]),Integer.parseInt(bounds[1]),
+        if(geometry==null)throw new IllegalStateException("Screen unavailable");
+        png=CaptureService.detailPng(Integer.parseInt(bounds[0]),Integer.parseInt(bounds[1]),
           Integer.parseInt(bounds[2]),Integer.parseInt(bounds[3]));
-        if(!requestAuthorized(auth,method,path)){json(out,403,error("Screen authorization changed"));return;}
+      }catch(IllegalArgumentException invalid){json(out,400,error("Invalid native-pixel region"));return;}
+      catch(Exception unavailable){json(out,503,error("Fresh authorized native screen detail unavailable"));return;}
+      if(!requestAuthorized(auth,method,path)){json(out,403,error("Screen authorization changed"));return;}
+      if(session!=CaptureService.activeSession()||!CaptureService.currentCaptureGeneration(geometry)){
+        json(out,503,error("Screen sharing consent or geometry changed"));return;
+      }
+      ScreenOutputLease lease=admitScreenOutput(s,session,auth,path);
+      try{
+        lease.beginWrite();
+        if(!CaptureService.currentCaptureGeneration(geometry)){lease.close();return;}
         write(out,200,"image/png",png);
-      }catch(IllegalArgumentException invalid){json(out,400,error("Invalid native-pixel region"));}
-      catch(Exception unavailable){json(out,503,error("Fresh authorized native screen detail unavailable"));}
+      }finally{lease.endWrite();screenOutputs.remove(s,lease);}
       return;
     }
     if(method.equals("GET")&&path.equals("/screen")){
+      long session=CaptureService.activeSession();
       CaptureService.Frame frame=CaptureService.currentFrame(5000L);
       if(frame==null){json(out,503,error(CaptureService.active?
         "No fresh screen frame; wait for live capture":"Start screen sharing on the phone"));return;}
       if(!requestAuthorized(auth,method,path)){json(out,403,error("Screen authorization changed"));return;}
-      write(out,200,"image/jpeg",frame.jpeg);return;
+      if(session!=CaptureService.activeSession()||!CaptureService.currentCaptureGeneration(frame)){
+        json(out,503,error("Screen sharing consent or geometry changed"));return;
+      }
+      ScreenOutputLease lease=admitScreenOutput(s,session,auth,path);
+      try{
+        lease.beginWrite();
+        if(!CaptureService.currentCaptureGeneration(frame)){lease.close();return;}
+        write(out,200,"image/jpeg",frame.jpeg);
+      }finally{lease.endWrite();screenOutputs.remove(s,lease);}
+      return;
     }
     if(method.equals("GET")&&path.equals("/stream/status")){
       json(out,200,nativeStreamStatus());return;
     }
     if(method.equals("GET")&&path.equals("/stream")){
-      if(!nativeStreamStatus().optBoolean("stream_ready",false)){
+      long session=CaptureService.activeSession();
+      if(session<=0||CaptureService.currentFrame(5000L)==null){
         json(out,503,error("Native MediaProjection stream is inactive or stale"));return;
       }
       if(liveStreamClients.incrementAndGet()>2){
         liveStreamClients.decrementAndGet();
         json(out,503,error("Live stream viewer limit reached; commands remain available"));return;
       }
+      ScreenOutputLease lease=null;
       try{
+        lease=admitScreenOutput(s,session,auth,path);
+        lease.beginWrite();
         out.write(("HTTP/1.1 200 OK\r\n"
           +"Content-Type: multipart/x-mixed-replace; boundary=asterionframe\r\n"
           +"Cache-Control: no-store\r\nX-Content-Type-Options: nosniff\r\n"
           +"Connection: close\r\n\r\n").getBytes(StandardCharsets.UTF_8));
-        out.flush();
+        out.flush();lease.endWrite();
         CaptureService.Frame lastSent=null;
-        while(CaptureService.active&&!s.isClosed()&&requestAuthorized(auth,method,path)){
+        while(lease.current()){
           CaptureService.Frame frame=CaptureService.currentFrame(5000L);
           if(frame==null)break;
           if(frame!=lastSent){
-            String headers="--asterionframe\r\nContent-Type: image/jpeg\r\nContent-Length: "
-              +frame.jpeg.length+"\r\n\r\n";
-            out.write(headers.getBytes(StandardCharsets.UTF_8));
-            out.write(frame.jpeg);out.write("\r\n".getBytes(StandardCharsets.UTF_8));
-            out.flush();lastSent=frame;
+            if(!CaptureService.currentCaptureGeneration(frame))continue;
+            lease.beginWrite();
+            try{
+              String headers="--asterionframe\r\nContent-Type: image/jpeg\r\nContent-Length: "
+                +frame.jpeg.length+"\r\n\r\n";
+              if(!CaptureService.currentCaptureGeneration(frame))break;
+              out.write(headers.getBytes(StandardCharsets.UTF_8));
+              if(!lease.current()||!CaptureService.currentCaptureGeneration(frame)){lease.close();break;}
+              out.write(frame.jpeg);out.write("\r\n".getBytes(StandardCharsets.UTF_8));
+              out.flush();lastSent=frame;
+            }finally{lease.endWrite();}
           }
           Thread.sleep(35);
         }
-      }finally{liveStreamClients.decrementAndGet();}
+      }finally{
+        if(lease!=null){lease.endWrite();screenOutputs.remove(s,lease);}
+        liveStreamClients.decrementAndGet();
+      }
       return;
     }
     json(out,404,error("Unknown endpoint"));

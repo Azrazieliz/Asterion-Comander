@@ -180,7 +180,7 @@ DOUBLES = {
             }
             static org.json.JSONObject requestLaunch(Context c,String pkg){throw new AssertionError(pkg);}
         }
-        class AgentService extends Context {boolean authenticatedSessionActive(String s){return false;}}
+        class AgentService extends Context {boolean authenticatedSessionActive(String s){return false;}long remoteAuthorityRevision(){return 0;}}
         class ControlSecurityPolicy {static boolean canTool(Context c,String name){return false;}}
         class MainActivity {static MainActivity foregroundActivity(){return null;}}
         class DesignSystem {
@@ -362,7 +362,7 @@ def test_control_partner_scope(tmp_path):
         stub.write_text(f"package {package};\n{body}\n", encoding="utf-8")
         sources.append(stub)
     sources.extend(JAVA / (name + ".java") for name in (
-        "AppBridge", "AppIntentFastPath", "PartnerDispatchPolicy", "AssistantCapabilities",
+        "AppBridge", "AppIntentFastPath", "PartnerDispatchPolicy", "PartnerRemoteAuthority", "AssistantCapabilities",
         "AssistantStructured", "BrowserDownloadPanel", "BrowserDownloadProvider", "BrowserDownloadContract",
         "BrowserNavigationPolicy", "TorAddressPolicy", "TorRoutePolicy",
         "AssistantPartnerEvidence", "AssistantActionRecord",

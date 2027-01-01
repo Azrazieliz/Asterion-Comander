@@ -49,7 +49,10 @@ public final class ControlTorRouteService extends VpnService {
     private long nextAttachAt,lastProofAttempt;
     private static final String INTENT_PREF="owner_account_free_route";
     private boolean starting;
-    private boolean ownerEnabled(){return getSharedPreferences(INTENT_PREF,MODE_PRIVATE).getBoolean("enabled",false);}
+    static boolean ownerProtectionRequested(Context context){
+        return context.getSharedPreferences(INTENT_PREF,MODE_PRIVATE).getBoolean("enabled",false);
+    }
+    private boolean ownerEnabled(){return ownerProtectionRequested(this);}
     private boolean saveOwnerEnabled(boolean enabled){return getSharedPreferences(INTENT_PREF,MODE_PRIVATE).edit().putBoolean("enabled",enabled).commit();}
     private boolean attachPending;
     private volatile boolean verifying;

@@ -163,23 +163,27 @@ final class AppBridge {
       String method,String argument,Bundle extras,BeforeDispatch guard){
     // Local owner UI retains its own authority. A service-originated
     // request must still be authorized when the bounded Binder worker runs.
-    AgentService remote=ctx instanceof AgentService?(AgentService)ctx:null;
-    String paired=remote==null?null:ctx.getSharedPreferences("agent",Context.MODE_PRIVATE).getString("token","");
+    PartnerRemoteAuthority.Scope original=PartnerRemoteAuthority.capture(ctx);
     CALLS.purge();
     return CALLS.submit(()->{
       requireCurrentApproval(ctx,pkg,expected);
-      if(remote!=null&&(!remote.authenticatedSessionActive(paired)||
-         !ControlSecurityPolicy.canTool(ctx,"control_phone_app_invoke")))
-        throw new SecurityException("Remote partner permission changed");
+      checkRemotePartner(ctx,original);
       guard.check();
+      // The route-specific guard can itself wait or commit a cancellation
+      // claim. Recheck original authority immediately before Binder.
+      checkRemotePartner(ctx,original);
       Bundle reply=ctx.getContentResolver().call(Uri.parse("content://"+authority(pkg)),method,argument,extras);
-      // A late reply from an obsolete approval or installed build is not evidence.
+      // A late reply from an obsolete approval, transport or installed build is not evidence.
       requireCurrentApproval(ctx,pkg,expected);
-      if(remote!=null&&(!remote.authenticatedSessionActive(paired)||
-         !ControlSecurityPolicy.canTool(ctx,"control_phone_app_invoke")))
-        throw new SecurityException("Remote partner permission changed");
+      checkRemotePartner(ctx,original);
       return reply;
     });
+  }
+  private static void checkRemotePartner(Context ctx,PartnerRemoteAuthority.Scope original){
+    PartnerRemoteAuthority.check(original);
+    if(original!=null&&!ControlSecurityPolicy.canTool(ctx,"control_phone_app_invoke")){
+      original.retire();throw new SecurityException("Remote partner permission changed");
+    }
   }
   // A v1 partner inventory is not a WP09 corpus lease, a same-APK
   // Library context or an asset-action grant. This describes this channel
@@ -195,6 +199,7 @@ final class AppBridge {
     return observation;
   }
   static JSONObject list(Context ctx)throws Exception{
+    PartnerRemoteAuthority.capture(ctx);
     JSONArray found=new JSONArray();
     boolean truncated=false;
     for(Map.Entry<String,String> app:AppCatalog.launchable(ctx).entrySet()){
@@ -219,6 +224,7 @@ final class AppBridge {
    * Legacy providers missing this contract remain visible but not routable.
    */
   static JSONObject capabilities(Context ctx,String pkg)throws Exception{
+    PartnerRemoteAuthority.capture(ctx);
     provider(ctx,pkg);
     String expected=prefs(ctx).getString("approved:"+pkg,"");
     if(expected.isEmpty()||!expected.equals(signer(ctx,pkg)))
@@ -418,6 +424,21 @@ final class AppBridge {
     return invoke(ctx,input,selectedIntent,selectedModule,selectedPack,null);
   }
   private static JSONObject invoke(Context ctx,JSONObject input,String selectedIntent,String selectedModule,int selectedPack,String originalPreferencePeer)throws Exception{
+    return invoke(ctx,input,selectedIntent,selectedModule,selectedPack,originalPreferencePeer,null);
+  }
+  static JSONObject invokeBrowserDownload(Context ctx,JSONObject input,String selectedModule,int selectedPack,String routeReview)throws Exception{
+    if(!BrowserDownloadContract.NEXUS.equals(input.optString("package"))||routeReview==null||routeReview.isBlank())
+      throw new SecurityException("Exact Browser download route review required");
+    return invoke(ctx,input,"download",selectedModule,selectedPack,null,routeReview);
+  }
+  private static final class BrowserRouteNotDispatched extends Exception {}
+  private static JSONObject browserRouteRefusal(String pkg,String id,boolean retained)throws Exception{
+    return new JSONObject().put("ok",false).put("package",pkg).put("request_id",id)
+      .put("status",retained?"not_dispatched":"outcome_unknown")
+      .put("reason","browser_download_protection_changed").put("dispatch_attempted",false).put("retry_safe",false);
+  }
+  private static JSONObject invoke(Context ctx,JSONObject input,String selectedIntent,String selectedModule,int selectedPack,String originalPreferencePeer,String browserRouteReview)throws Exception{
+    PartnerRemoteAuthority.Scope original=PartnerRemoteAuthority.capture(ctx);
     if(!(input.opt("package") instanceof String)||!(input.opt("action") instanceof String)||
        !(input.opt("request_id") instanceof String))throw new IllegalArgumentException("Invalid partner invocation identity");
     String pkg=input.getString("package"),action=input.getString("action"),
@@ -496,6 +517,8 @@ final class AppBridge {
         .put("status","not_dispatched").put("reason","reviewed_payload_does_not_match_current_typed_contract")
         .put("dispatch_attempted",false).put("retry_safe",false);
     requireCurrentApproval(ctx,pkg,expected);
+    if(browserRouteReview!=null&&!ControlNexusRoutePublisher.matchesBrowserDownloadRoute(ctx,browserRouteReview))
+      return browserRouteRefusal(pkg,requestId,true);
     synchronized(LOCK){
       requireCurrentApproval(ctx,pkg,expected);
       String old=prefs(ctx).getString(receiptKey,"");
@@ -517,6 +540,7 @@ final class AppBridge {
           return new JSONObject().put("ok",false).put("duplicate",true)
               .put("status",oldStatus).put("request_id",requestId);
       }
+      checkRemotePartner(ctx,original);
       // Commit prior to Binder call: an uncertain timeout MUST NOT replay a side effect.
       SharedPreferences.Editor journal=prefs(ctx).edit().putString(receiptKey,binding+"|submitted_unknown")
           .putString(payloadKey,payloadHash.toString()).putString(signerKey,expected.signer)
@@ -539,7 +563,10 @@ final class AppBridge {
     String status="outcome_unknown";
     try{
       Future<Bundle> executing;
-      try{executing=submitApproved(ctx,pkg,expected,"asterion.v1.invoke",null,args);}
+      try{executing=submitApproved(ctx,pkg,expected,"asterion.v1.invoke",null,args,()->{
+        if(browserRouteReview!=null&&!ControlNexusRoutePublisher.matchesBrowserDownloadRoute(ctx,browserRouteReview))
+          throw new BrowserRouteNotDispatched();
+      });}
       catch(RejectedExecutionException busy){
         boolean saved;
         synchronized(LOCK){saved=prefs(ctx).edit().putString(receiptKey,binding+"|not_dispatched").commit();}
@@ -549,6 +576,16 @@ final class AppBridge {
       }
       Bundle result;
       try{result=executing.get(7L,TimeUnit.SECONDS);}
+      catch(ExecutionException failed){
+        if(!(failed.getCause() instanceof BrowserRouteNotDispatched))throw failed;
+        boolean saved;
+        synchronized(LOCK){
+          SharedPreferences retained=prefs(ctx);
+          saved=(binding+"|submitted_unknown").equals(retained.getString(receiptKey,""))&&
+            retained.edit().putString(receiptKey,binding+"|not_dispatched").commit();
+        }
+        return browserRouteRefusal(pkg,requestId,saved);
+      }
       catch(TimeoutException timeout){
         executing.cancel(true);CALLS.purge();
         throw new IllegalStateException("Partner bridge timed out; outcome uncertain");
@@ -746,6 +783,7 @@ final class AppBridge {
   }
   /** Query an already submitted operation; no action replay occurs. */
   static JSONObject operation(Context ctx,String pkg,String requestId,boolean cancel)throws Exception{
+    PartnerRemoteAuthority.capture(ctx);
     if(!REQUEST_ID.matcher(requestId).matches())throw new IllegalArgumentException("Invalid request ID");
     Approval cert=currentApproval(ctx,pkg);
     if(!cert.signer.equals(prefs(ctx).getString("request_signer:"+requestId,"")))

@@ -875,7 +875,7 @@ public final class ElysiumOverlayService extends Service {
         question.setHint(lease.hasVisualObservation()||lease.hasCameraPhoto()?"What would you like to understand about this image?":"What would you like to discuss?");
         question.setInputType(android.text.InputType.TYPE_CLASS_TEXT|android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE);
         android.app.AlertDialog dialog=translationDialog().setTitle(lease.hasVisualObservation()?"Ask Elysium about the visual screen":"Talk with Elysium")
-            .setMessage(lease.hasCameraPhoto()?"Uses the owner-reviewed still camera photo. It is not a live feed or proof of scene truth. No new capture or action occurs.":lease.hasVisualObservation()?"Uses the frozen, consented screen preview and Control’s local intelligence. With history reuse enabled, prior ordinary owner statements and eligible assistant replies from the selected Control conversation may be read as attributed text; replies are not verified facts. An explicit current-screen or comparison question uses one later preview within the same active consent session. Existing separately enabled pixel-change tracking may contribute bounded aggregate intervals only while its visible grant remains active. Nothing is saved or sent; no action is performed.":"Uses the same local Control intelligence and this foreground conversation without opening a screen, camera or microphone. History reuse can provide prior ordinary statements and eligible assistant replies from the selected Control conversation, not verified claims; no previous sensor or action authority is imported. Nothing is saved or sent; no action is performed.")
+            .setMessage(lease.hasCameraPhoto()?"Uses the owner-reviewed still camera photo. When its bounded original decoded working image is retained, follow-up questions can obtain additional local observations. It is not a live feed or proof of scene truth; no new capture or action occurs.":lease.hasVisualObservation()?"Uses the frozen, consented screen preview and Control’s local intelligence. With history reuse enabled, prior ordinary owner statements and eligible assistant replies from the selected Control conversation may be read as attributed text; replies are not verified facts. An explicit current-screen or comparison question uses one later preview within the same active consent session. Existing separately enabled pixel-change tracking may contribute bounded aggregate intervals only while its visible grant remains active. Nothing is saved or sent; no action is performed.":"Uses the same local Control intelligence and this foreground conversation without opening a screen, camera or microphone. History reuse can provide prior ordinary statements and eligible assistant replies from the selected Control conversation, not verified claims; no previous sensor or action authority is imported. Nothing is saved or sent; no action is performed.")
             .setView(question).setNegativeButton("Cancel",null).setNeutralButton("Dialogue sources…",null).setPositiveButton("Ask",(d,i)->{
                 String prompt=question.getText().toString().strip();if(!prompt.isEmpty())reasonVisualScreen(ticket,lease,prompt);
             }).create();
@@ -1435,7 +1435,9 @@ public final class ElysiumOverlayService extends Service {
     }
     /** A coarse, silent cue outside Control; exact task content is only
      * displayed after a foreground owner tap and a fresh source recheck. */
+    private ElysiumInitiativeHandoff.Pending pendingInitiativeHandoff;
     private boolean initiativeEligible(){
+        if(pendingInitiativeHandoff!=null){if(pendingInitiativeHandoff.current())return false;pendingInitiativeHandoff.cancel();pendingInitiativeHandoff=null;}
         if(!translationVisible()||passive||settings.getBoolean("quiet",false)||screenTranslationDialog!=null||pendingCameraPhoto!=null||cameraSourceUri!=null)return false;
         try{NotificationManager manager=getSystemService(NotificationManager.class);PowerManager power=getSystemService(PowerManager.class);
             return manager!=null&&manager.getCurrentInterruptionFilter()==NotificationManager.INTERRUPTION_FILTER_ALL&&power!=null&&!power.isPowerSaveMode();
@@ -1481,7 +1483,7 @@ public final class ElysiumOverlayService extends Service {
             String resultPreview=null;
             try{JSONObject snapshot=runtime.snapshot();if(selected.current(snapshot)&&!selected.digest().equals(reviewedInitiatives().opt(selected.id()))){
                 JSONObject result=snapshot.getJSONArray("tasks").getJSONObject(selected.index()).getJSONObject("result");
-                String answer=result.optString("answer","");String exact=answer.isBlank()?result.toString(2):answer;
+                String answer=result.optString("answer","");String exact=answer.isBlank()?"The original Work result and its exact source evidence are available in the Work review.":answer;
                 resultPreview=exact.length()<=12000?exact:exact.substring(0,12000)+"\n… Open Work for the full source result.";
             }}catch(Exception unavailable){}
             final String preview=resultPreview;
@@ -1496,19 +1498,28 @@ public final class ElysiumOverlayService extends Service {
         });}catch(java.util.concurrent.RejectedExecutionException destroyed){initiativeReviewPending=false;}
     }
     private void settleInitiative(ElysiumInitiative.Proposal selected,boolean opened){
-        if(!initiativeEligible()||!sameInitiative(visibleInitiative,selected))return;setInitiativeCue(null);nextInitiativeScan=0;
+        if(!initiativeEligible()||!sameInitiative(visibleInitiative,selected))return;
+        if(opened){
+            // Opening a generic workspace is not an observed review of this
+            // exact result. Pass only a one-shot identity; destination must
+            // independently reopen it and actually show its Work sheet.
+            var handoff=ElysiumInitiativeHandoff.open(selected,()->translationVisible()&&!passive&&!settings.getBoolean("quiet",false));
+            if(handoff==null)return;pendingInitiativeHandoff=handoff;setInitiativeCue(null);nextInitiativeScan=0;
+            try{startActivity(new Intent(this,ControlCognitionActivity.class).putExtra(ElysiumInitiativeHandoff.EXTRA,handoff.id).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK|Intent.FLAG_ACTIVITY_SINGLE_TOP));}
+            catch(RuntimeException unavailable){handoff.cancel();pendingInitiativeHandoff=null;Toast.makeText(this,"The original Work review could not open.",Toast.LENGTH_LONG).show();refresh();}
+            return;
+        }
+        setInitiativeCue(null);nextInitiativeScan=0;
         try{reads.execute(()->{
-            boolean reviewed=false;
-            try{JSONObject snapshot=runtime.snapshot();JSONObject previous=reviewedInitiatives();
-                if(selected.current(snapshot)&&!selected.digest().equals(previous.opt(selected.id()))){
-                    // The explicit owner choice, not mere badge or presentation,
+            try{JSONObject snapshot=runtime.snapshot();JSONObject previous=reviewedInitiatives();ElysiumInitiative.Proposal exact=selected.rebind(snapshot);
+                if(exact!=null&&!exact.digest().equals(previous.opt(exact.id()))){
+                    // The explicit owner dismissal, not mere badge or presentation,
                     // is the observation. Native validates surviving result backing.
-                    runtime.recordInitiativeFeedback(selected,opened);
-                    settings.edit().putString("initiative_reviewed",selected.reviewed(reviewedInitiatives()).toString()).apply();reviewed=true;
+                    runtime.recordInitiativeFeedback(exact,false);
+                    settings.edit().putString("initiative_reviewed",exact.reviewed(reviewedInitiatives()).toString()).apply();
                 }
             }catch(Exception unavailable){}
-            final boolean accepted=reviewed;
-            ui.post(()->{if(!initiativeEligible())return;if(opened&&accepted)openWorkspace();refresh();});
+            ui.post(()->{if(!initiativeEligible())return;refresh();});
         });}catch(java.util.concurrent.RejectedExecutionException destroyed){}
     }
     private void refresh(){
@@ -1554,7 +1565,7 @@ public final class ElysiumOverlayService extends Service {
         reposition();
     }
     @Override public void onDestroy(){
-        alive=false;stopWatchingOverlayGrant();if(current.get()==this)current.clear();if(floating!=null)floating.clear();frames.invalidate();observation.stop();retireScreenTranslation();clearInitiative();cancelGesture(false);ui.removeCallbacksAndMessages(null);if(runtime!=null){runtime.removeObserver(observer);if(registered)runtime.detach();}
+        alive=false;if(pendingInitiativeHandoff!=null){pendingInitiativeHandoff.cancel();pendingInitiativeHandoff=null;}stopWatchingOverlayGrant();if(current.get()==this)current.clear();if(floating!=null)floating.clear();frames.invalidate();observation.stop();retireScreenTranslation();clearInitiative();cancelGesture(false);ui.removeCallbacksAndMessages(null);if(runtime!=null){runtime.removeObserver(observer);if(registered)runtime.detach();}
         if(settings!=null){settings.unregisterOnSharedPreferenceChangeListener(preferenceChanged);settings.edit().putBoolean("visible",false).putBoolean("passive",false).apply();if(registered)reportInteraction("hide");}reads.shutdown();screenTranslationWork.shutdownNow();
         if(registered)unregisterReceiver(screen);
         // Completed gestures are saved on release. Writing the cached frame here

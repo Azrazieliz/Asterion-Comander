@@ -164,6 +164,7 @@ public final class PartnerAuthorityTest {
             args.putString("package",PKG);args.putString("action",ACTION);
             args.putString("request_id","browser-"+UUID.randomUUID());args.putString("url","https://example.org/a");
             if(!change.equals("missing"))args.putString(PIN,revision);
+            args.putString("browser_route_review",selected.getString("browser_route_review"));
             args.putString("module",change.equals("module")?"other":selected.getString("module"));
             args.putInt("pack_version",change.equals("version")?7:selected.getInt("pack_version"));
             if(change.equals("approval"))host.getSharedPreferences("app_bridge_v1",0).edit()

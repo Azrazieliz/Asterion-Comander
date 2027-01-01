@@ -58,6 +58,10 @@ final class AssistantArtifact {
         if(!java.util.Set.of("visual.html","asterion.html").contains(filename)||content==null||content.isEmpty())return null;
         byte[] source=content.getBytes(StandardCharsets.UTF_8);return source.length==0?null:new AssistantArtifact(filename,"text/html",source);
     }
+    static AssistantArtifact nativeSkillCapsule(String filename,String raw){
+        if(filename==null||!filename.matches("native-skill-[A-Za-z0-9_:-]{1,72}\\.json")||raw==null||raw.isEmpty())throw new IllegalArgumentException("exact native skill capsule required");
+        return new AssistantArtifact(filename,"application/json",raw.getBytes(StandardCharsets.UTF_8));
+    }
     String editableText(){
         if(bytes.length>262144||ownerEdited)throw new IllegalArgumentException("text_artifact_editor_unavailable");
         try{return StandardCharsets.UTF_8.newDecoder().onMalformedInput(java.nio.charset.CodingErrorAction.REPORT)
