@@ -38,18 +38,34 @@ final class NexusImprovementInvestigation {
         }
         return goal.append(" Reviewed request identity ").append(authorization).append('.').toString();
     }
-    static synchronized String submit(Context c,ControlCognitionRuntime runtime,NexusPreferenceClient.Offer report,JSONObject choice)throws Exception{
+    static synchronized String submit(Context c,ControlCognitionRuntime runtime,NexusPreferenceClient.Offer report,JSONObject choice,boolean allowIsolatedRevisions)throws Exception{
         NexusLibraryProtocol.require("improvement".equals(report.kind())&&NexusPreferenceClient.currentOffer(c,report,new android.os.CancellationSignal()),"Exact signed report changed");
         String project=choice.getString("project"),index=choice.getString("taskId"),snapshot=choice.getString("snapshotDigest");
         var source=runtime.reviewedRepository(project,index,snapshot);NexusLibraryProtocol.require(source.lease().current(),"Reviewed source expired");
         SharedPreferences store=prefs(c);String selected=key(report);NexusLibraryProtocol.require(!store.contains(selected),"This exact report already has a retained investigation; check its receipt");
         String authorization=UUID.randomUUID().toString(),goal=objective(report,authorization);
         JSONObject binding=new JSONObject().put("profile",report.profile()).put("reportId",report.id()).put("peerPin",report.peerPin())
-            .put("project",project).put("index",index).put("snapshot",snapshot).put("authorization",authorization).put("goalSha256",digest(goal));
+            .put("project",project).put("index",index).put("snapshot",snapshot).put("authorization",authorization).put("goalSha256",digest(goal))
+            .put("goal",goal).put("originalGoal",goal).put("job",authorization).put("admissionPending",true)
+            .put("allowIsolatedRevisions",allowIsolatedRevisions);
         NexusLibraryProtocol.require(store.edit().putString(selected,binding.toString()).commit(),"Investigation authorization could not be retained");
         // Existing real source job: no alternate engine or new write grant.
-        String job=runtime.submitRepositoryObjectiveRepair(index,snapshot,goal);
-        binding.put("job",job);NexusLibraryProtocol.require(store.edit().putString(selected,binding.toString()).commit(),"Job identity retention uncertain; inspect exact Work");
+        return dispatchRetained(c,runtime,store,selected,binding);
+    }
+    /** A crash between approval and task insertion is recoverable using the
+     * exact durable admission. A retired admission is never submitted again. */
+    private static String dispatchRetained(Context c,ControlCognitionRuntime runtime,SharedPreferences store,String key,JSONObject binding)throws Exception{
+        String job=binding.getString("job"),goal=binding.getString("goal");
+        NexusLibraryProtocol.require(job.equals(binding.getString("authorization"))&&digest(goal).equals(binding.getString("goalSha256"))&&
+            binding.getString("peerPin").equals(NexusPreferenceClient.peerIdentity(c)),"Original investigation scope changed");
+        var source=runtime.reviewedRepository(binding.getString("project"),binding.getString("index"),binding.getString("snapshot"));
+        NexusLibraryProtocol.require(source.lease().current(),"Original source permission changed");
+        if(!runtime.nexusInvestigationAdmitted(job)){
+            String submitted=runtime.submitNexusInvestigation(binding.getString("index"),binding.getString("snapshot"),goal,job);
+            NexusLibraryProtocol.require(job.equals(submitted),"Exact Work admission identity changed");
+        }
+        binding.put("admissionPending",false);
+        NexusLibraryProtocol.require(store.edit().putString(key,binding.toString()).commit(),"Job identity retention uncertain; inspect exact Work");
         return job;
     }
     private static boolean matches(JSONObject request,JSONObject binding)throws Exception{
@@ -138,9 +154,31 @@ final class NexusImprovementInvestigation {
             .put("qualificationReceiptDigest",receipt).put("hostObservationJson",raw).put("sourceModified",host.getBoolean("sourceModified"))
             .put("behaviorQualified",!failed);
     }
+    /** The owner-authorized investigation may include follow-up isolated
+     * candidates on the exact same source snapshot. Journal closure of the
+     * failed attempt and the new prepared admission atomically. The failed
+     * host receipt is already accepted by Nexus before this path is called. */
+    private static boolean prepareRevision(Context c,SharedPreferences store,String bindingKey,JSONObject binding,JSONObject host,String content)throws Exception{
+        if(!binding.optBoolean("allowIsolatedRevisions")||content.isEmpty())return false;
+        String failure=NexusImprovementRevision.failureFingerprint(host);
+        JSONArray previousFailures=binding.optJSONArray("previousFailures"),previousContents=binding.optJSONArray("previousContents");
+        if(failure==null||NexusImprovementRevision.contains(previousFailures,failure)||NexusImprovementRevision.contains(previousContents,content))return false;
+        NexusLibraryProtocol.require(binding.getString("peerPin").equals(NexusPreferenceClient.peerIdentity(c)),"Original investigation scope changed");
+        String authorization=UUID.randomUUID().toString(),original=binding.getString("originalGoal"),goal=NexusImprovementRevision.objective(original,host,content);
+        JSONObject next=new JSONObject();
+        for(String field:new String[]{"profile","reportId","peerPin","project","index","snapshot"})next.put(field,binding.getString(field));
+        next.put("authorization",authorization).put("job",authorization).put("admissionPending",true)
+            .put("originalGoal",original).put("goal",goal).put("goalSha256",digest(goal)).put("allowIsolatedRevisions",true)
+            .put("parentJob",binding.getString("job")).put("priorHostReceipt",binding.getString("hostReceipt"))
+            .put("previousFailures",(previousFailures==null?new JSONArray():new JSONArray(previousFailures.toString())).put(failure))
+            .put("previousContents",(previousContents==null?new JSONArray():new JSONArray(previousContents.toString())).put(content));
+        binding.put("hostClosed",true).put("successorJob",authorization);
+        NexusLibraryProtocol.require(store.edit().putString(bindingKey,binding.toString()).putString(bindingKey+":"+authorization,next.toString()).commit(),"Exact revised investigation not retained");
+        return true;
+    }
     static boolean hasPending(Context c){
         for(Object value:prefs(c).getAll().values())if(value instanceof String raw)try{
-            JSONObject row=new JSONObject(raw);if(!row.optBoolean("delivered")||!row.optBoolean("hostClosed"))return true;
+            JSONObject row=new JSONObject(raw);if(!row.optBoolean("hostClosed"))return true;
         }catch(Exception invalid){}
         return false;
     }
@@ -164,16 +202,35 @@ final class NexusImprovementInvestigation {
                 if(binding.has("job")&&!binding.getString("job").equals(row.opt("id")))continue;
                 NexusLibraryProtocol.require(task==null,"Ambiguous retained exact Work");task=row;
             }
-            if(task==null){pending="Nexus investigation submission is unconfirmed; its original authorization was retained.";continue;}
+            if(task==null){
+                if(binding.optBoolean("admissionPending")){
+                    if(runtime.nexusInvestigationAdmitted(binding.getString("job"))){
+                        binding.put("admissionPending",false).put("retiredWithoutReceipt",true).put("hostClosed",true);
+                        NexusLibraryProtocol.require(store.edit().putString(entry.getKey(),binding.toString()).commit(),"Retired Work identity could not be retained");
+                        pending="An original investigation was admitted but is no longer retained. It will not be recreated.";
+                    }else{
+                        dispatchRetained(c,runtime,store,entry.getKey(),binding);
+                        pending="Recovered the exact authorized investigation admission.";
+                    }
+                }else if(binding.has("job")&&runtime.nexusInvestigationAdmitted(binding.getString("job"))){
+                    binding.put("retiredWithoutReceipt",true).put("hostClosed",true);
+                    NexusLibraryProtocol.require(store.edit().putString(entry.getKey(),binding.toString()).commit(),"Retired Work identity could not be retained");
+                }else pending="Nexus investigation submission is unconfirmed; its original authorization was retained.";
+                continue;
+            }
             String job=task.getString("id");
+            if(binding.optBoolean("admissionPending")){
+                binding.put("admissionPending",false);
+                NexusLibraryProtocol.require(store.edit().putString(entry.getKey(),binding.toString()).commit(),"Exact Work admission could not be retained");
+            }
             if(!binding.has("job")){binding.put("job",job);store.edit().putString(entry.getKey(),binding.toString()).commit();}
             String status=task.optString("status");JSONObject result=task.optJSONObject("result");
             if(task.optBoolean("workerActive")||task.optBoolean("deletionPending")||!task.optString("requestedControl").isEmpty()||!Set.of("completed","blocked").contains(status)||result==null){pending="Nexus investigation: "+status+" in Native Work.";continue;}
             NexusLibraryProtocol.require(Boolean.FALSE.equals(result.opt("originalSnapshotModified"))&&Boolean.FALSE.equals(result.opt("publicationAuthorized"))&&Boolean.FALSE.equals(result.opt("externalEffectsAuthorized")),"Actual isolated result authority could not be established");
             var source=runtime.reviewedRepository(binding.getString("project"),binding.getString("index"),binding.getString("snapshot"));
             NexusLibraryProtocol.require(source.lease().current(),"Original source permission changed");
-            String resultDigest=ControlCognitiveTasks.requestSha256(result),candidate="";
-            try{JSONObject verified=verifiedCandidate(runtime,task,resultDigest);candidate=verified.getString("candidateDigest");NexusLibraryProtocol.require(NexusLibraryProtocol.sha(candidate),"Invalid exact candidate");}
+            String resultDigest=ControlCognitiveTasks.requestSha256(result),candidate="",candidateContent="";
+            try{JSONObject verified=verifiedCandidate(runtime,task,resultDigest);candidate=verified.getString("candidateDigest");NexusLibraryProtocol.require(NexusLibraryProtocol.sha(candidate),"Invalid exact candidate");candidateContent=NexusImprovementRevision.contentIdentity(verified);}
             catch(Exception notQualified){
                 // If real candidate bytes exist but the source lease or
                 // exact result validation has not completed, retain the job
@@ -212,6 +269,11 @@ final class NexusImprovementInvestigation {
                 binding.put("hostClosed",true);store.edit().putString(entry.getKey(),binding.toString()).commit();
                 pending="Nexus received an actual unresolved investigation result.";continue;
             }
+            if(!candidateContent.isEmpty()&&NexusImprovementRevision.contains(binding.optJSONArray("previousContents"),candidateContent)){
+                binding.put("hostClosed",true).put("repeatedRejectedCandidate",candidateContent);
+                NexusLibraryProtocol.require(store.edit().putString(entry.getKey(),binding.toString()).commit(),"Repeated candidate rejection not retained");
+                pending="Revised Work produced the same independently rejected replacement. No new qualification or integration is claimed.";continue;
+            }
             try{
                 int prior=binding.optInt("hostSequence");
                 JSONObject progress=hostProgress(c,receipt,prior);String qualified=progress.getString("qualificationReceiptDigest");
@@ -226,7 +288,13 @@ final class NexusImprovementInvestigation {
                     NexusLibraryProtocol.require(source.lease().current()&&pin.equals(NexusPreferenceClient.peerIdentity(c)),"Source or peer permission changed");
                     JSONObject accepted=NexusPreferenceClient.deliverImprovementResult(c,pin,progress);
                     NexusLibraryProtocol.require(qualified.equals(accepted.opt("qualificationReceiptDigest")),"Worker qualification receipt not acknowledged");
-                    binding.put("hostReceipt",qualified).put("hostSequence",sequence).put("hostClosed",sequence==3||!progress.getBoolean("behaviorQualified"));
+                    binding.put("hostReceipt",qualified).put("hostSequence",sequence).put("hostClosed",sequence==3);
+                    if(!progress.getBoolean("behaviorQualified")){
+                        if(prepareRevision(c,store,entry.getKey(),binding,new JSONObject(progress.getString("hostObservationJson")),candidateContent)){
+                            pending="Independent qualification rejected the correction. A new isolated investigation of the same authorized source is prepared using its actual failure receipt.";continue;
+                        }
+                        binding.put("hostClosed",true);
+                    }
                     NexusLibraryProtocol.require(store.edit().putString(entry.getKey(),binding.toString()).commit(),"Exact worker receipt not retained");
                 }
                 pending=!progress.getBoolean("behaviorQualified")?"Independent worker qualification failed on the exact candidate. No source was activated; its actual test receipt is retained.":switch(sequence){

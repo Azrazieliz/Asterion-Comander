@@ -1457,6 +1457,13 @@ public final class ControlCognitionRuntime {
         JSONObject request=ControlRepositoryAcquisition.objectiveRepairRequest(tasks,cognition,indexId,digest,objective);
         return submit(new JSONObject().put("objective",objective).put("request",request),false,true);
     }
+    /** Dedicated admission identity for a reviewed Nexus investigation.
+     * Its encrypted Work journal retains the ID even if the task is deleted. */
+    String submitNexusInvestigation(String indexId,String digest,String objective,String admission)throws Exception{
+        JSONObject request=ControlRepositoryAcquisition.objectiveRepairRequest(tasks,cognition,indexId,digest,objective);
+        return submit(new JSONObject().put("id",admission).put("nexusInvestigationAdmission",admission).put("objective",objective).put("request",request),false,true);
+    }
+    boolean nexusInvestigationAdmitted(String admission){return tasks.nexusInvestigationAdmitted(admission);}
     String submitRepositoryAuthoredRepair(String probeId,String resultDigest)throws Exception{
         JSONObject request=ControlRepositoryAcquisition.authoredRepairRequest(tasks,cognition,probeId,resultDigest);
         return submit(new JSONObject().put("objective","Prepare an isolated correction from original repository-authored test evidence").put("request",request),false,true);

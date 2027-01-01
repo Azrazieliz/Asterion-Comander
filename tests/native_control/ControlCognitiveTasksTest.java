@@ -577,7 +577,33 @@ public final class ControlCognitiveTasksTest {
             check(parentRuns.get()==1&&childRuns.get()==1,"Reopening replayed a settled original goal or ran duplicate successors");
         }
     }
+    private static void nexusInvestigationAdmission(File directory)throws Exception{
+        String id=java.util.UUID.randomUUID().toString();
+        JSONObject request=specification(id,ControlRepositoryAcquisition.OBJECTIVE_REPAIR_OPERATION,true)
+            .put("nexusInvestigationAdmission",id).put("conversationId","nexus-investigation-fixture");
+        request.getJSONObject("request").put("ownerRepositoryPermission",true);
+        try(ControlCognitiveTasks tasks=new ControlCognitiveTasks(directory,(r,e)->success(1),codec())){
+            check(!tasks.nexusInvestigationAdmitted(id),"Unsubmitted approval was marked admitted");
+            tasks.submit(request);
+            check(tasks.nexusInvestigationAdmitted(id),"Exact approval insertion not retained");
+        }
+        try(ControlCognitiveTasks tasks=new ControlCognitiveTasks(directory,(r,e)->success(1),codec())){
+            check(tasks.nexusInvestigationAdmitted(id)&&id.equals(tasks.task(id).getString("id")),"Restart lost exact admission");
+            boolean duplicate=false;try{tasks.submit(request);}catch(IllegalArgumentException expected){duplicate=true;}
+            check(duplicate,"Exact approval submitted twice after restart");
+            check(tasks.discardConversation("nexus-investigation-fixture").getBoolean("complete"),"Fixture deletion did not settle");
+        }
+        try(ControlCognitiveTasks tasks=new ControlCognitiveTasks(directory,(r,e)->success(1),codec())){
+            check(tasks.nexusInvestigationAdmitted(id)&&tasks.snapshot().getJSONArray("tasks").length()==0,"Deleted investigation lost its opaque admission or retained deleted data");
+            boolean duplicate=false;try{tasks.submit(request);}catch(IllegalArgumentException expected){duplicate=true;}
+            check(duplicate,"Deleted investigation was recreated from original approval");
+        }
+    }
     public static void main(String[] args)throws Exception{
+        if(args.length>0&&args[0].equals("nexus-admission")){
+            nexusInvestigationAdmission(Files.createTempDirectory("control-nexus-admission-").toFile());
+            System.out.println(checks+" exact Nexus investigation admission assertions passed");return;
+        }
         if(args.length>0&&args[0].equals("goal-claim")){
             goalContinuationClaim(Files.createTempDirectory("control-goal-claim-").toFile());
             System.out.println(checks+" durable goal continuation assertions passed; scheduler recovery only");
@@ -596,6 +622,7 @@ public final class ControlCognitiveTasksTest {
         conversationDeletion(new File(base,"deletion"));uncertainEffects(new File(base,"effects"));writerLeaseAndTamper(new File(base,"tamper"));durabilityFailure(new File(base,"outage"));crashDuringDeletion(new File(base,"crash-deletion"));
         incompleteObjectiveRetainsEvidence(new File(base,"incomplete-objective"));
         goalContinuationClaim(new File(base,"goal-continuation"));
+        nexusInvestigationAdmission(new File(base,"nexus-investigation"));
         for(String mode:new String[]{"thermal","stale","memory","battery","closed"})
             pressureDuringWriteOutage(new File(base,"pressure-outage-"+mode),mode);
         for(String mode:new String[]{"pair","memory","aggregate","pause","cancel","memory-drop","idle","thermal","dependency","reopen"})

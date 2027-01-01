@@ -54,6 +54,10 @@ public final class ControlCognitiveTasks implements AutoCloseable {
     private final Map<String,Execution> active=new HashMap<>();
     private final Set<String> revokedConversations=new HashSet<>();
     private final Set<String> revokedEvidenceDigests=new HashSet<>();
+    // Small opaque admission tombstones only; deleting a Work result must
+    // not let a disconnected preference receipt recreate its old job.
+    private final Set<String> nexusInvestigationAdmissions=new HashSet<>();
+    synchronized boolean nexusInvestigationAdmitted(String id){return nexusInvestigationAdmissions.contains(id);}
     /** Derived index of immutable settled pure computation receipts. Keep
      * only weak references to the original owner objects and opaque hashes;
      * every lookup still checks status, scope and current revocation. */
@@ -167,7 +171,7 @@ public final class ControlCognitiveTasks implements AutoCloseable {
         synchronized(this){
             ensureOpen();if(specification==null)throw new IllegalArgumentException("task_specification_required");
             JSONObject spec=copy(specification);String id=spec.optString("id",UUID.randomUUID().toString());requireIdentifier(id);
-            if(tasks.containsKey(id))throw new IllegalArgumentException("task_id_already_exists");
+            if(tasks.containsKey(id)||nexusInvestigationAdmissions.contains(id))throw new IllegalArgumentException("task_id_already_exists");
             String objective=spec.optString("objective","").trim();JSONObject request=spec.optJSONObject("request");
             if(objective.isEmpty()||request==null)throw new IllegalArgumentException("objective_and_typed_request_required");
             JSONObject continuationTask=continuationParent==null?null:requireTask(continuationParent);
@@ -191,6 +195,10 @@ public final class ControlCognitiveTasks implements AutoCloseable {
             }
             String operation=request.optString("operation",request.optString("op","")).trim();
             if(operation.isEmpty())throw new IllegalArgumentException("typed_operation_required");
+            boolean nexusAdmission=spec.has("nexusInvestigationAdmission");
+            if(nexusAdmission&&(!id.equals(spec.opt("nexusInvestigationAdmission"))||!java.util.UUID.fromString(id).toString().equals(id)||
+                !ControlRepositoryAcquisition.OBJECTIVE_REPAIR_OPERATION.equals(operation)||!Boolean.TRUE.equals(request.opt("ownerRepositoryPermission"))))
+                throw new SecurityException("exact_nexus_investigation_admission_required");
             JSONArray dependencies=stringSet(spec.optJSONArray("dependencies"),"dependency");
             for(int i=0;i<dependencies.length();i++){
                 String dependency=dependencies.getString(i);JSONObject parent=tasks.get(dependency);
@@ -219,7 +227,7 @@ public final class ControlCognitiveTasks implements AutoCloseable {
             // The parent claim and successor insertion are one durable
             // mutation. Cancellation or deletion of that child cannot cause
             // automatic re-creation on a later service wake.
-            mutateLocked(()->{tasks.put(id,task);if(continuationTask!=null)continuationTask.put(marker,id);});
+            mutateLocked(()->{tasks.put(id,task);if(nexusAdmission)nexusInvestigationAdmissions.add(id);if(continuationTask!=null)continuationTask.put(marker,id);});
             scheduleLocked();result=publicTask(tasks.get(id));
         }changed();return result;
     }
@@ -2249,7 +2257,8 @@ public final class ControlCognitiveTasks implements AutoCloseable {
     }
     private JSONObject state()throws Exception{
         JSONArray rows=new JSONArray();for(JSONObject task:tasks.values())rows.put(copy(task));return new JSONObject().put("schema",SCHEMA).put("revision",revision).put("dispatchTurn",dispatchTurn)
-            .put("tasks",rows).put("revokedConversations",new JSONArray(revokedConversations)).put("revokedEvidenceDigests",new JSONArray(revokedEvidenceDigests));
+            .put("tasks",rows).put("revokedConversations",new JSONArray(revokedConversations)).put("revokedEvidenceDigests",new JSONArray(revokedEvidenceDigests))
+            .put("nexusInvestigationAdmissions",new JSONArray(nexusInvestigationAdmissions));
     }
     private void readState(byte[] ciphertext)throws Exception{
         byte[] plain=codec.open(ciphertext);if(plain==null)throw new IOException("task_decryption_failed");
@@ -2288,6 +2297,10 @@ public final class ControlCognitiveTasks implements AutoCloseable {
         JSONArray revoked=content.optJSONArray("revokedConversations");if(revoked!=null)for(int i=0;i<revoked.length();i++)revokedConversations.add(revoked.getString(i));
         revokedEvidenceDigests.clear();JSONArray evidence=content.optJSONArray("revokedEvidenceDigests");
         if(evidence!=null)for(int i=0;i<evidence.length();i++)revokedEvidenceDigests.add(evidence.getString(i));
+        nexusInvestigationAdmissions.clear();JSONArray admissions=content.optJSONArray("nexusInvestigationAdmissions");
+        if(admissions!=null)for(int i=0;i<admissions.length();i++){
+            String id=admissions.getString(i);if(!UUID.fromString(id).toString().equals(id)||!nexusInvestigationAdmissions.add(id))throw new IOException("invalid_nexus_investigation_admission");
+        }
     }
     private static JSONArray conversationSources(JSONObject spec,JSONObject request)throws Exception{
         Set<String> sources=new HashSet<>();JSONArray declared=spec.optJSONArray("conversationSources");if(declared!=null)for(int i=0;i<declared.length();i++)sources.add(declared.getString(i));

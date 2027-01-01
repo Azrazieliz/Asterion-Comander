@@ -1902,11 +1902,11 @@ public final class ControlCognitionActivity extends Activity {
             new AlertDialog.Builder(this).setTitle("Choose the actual Nexus source snapshot")
                 .setItems(labels,(d,i)->{
                     JSONObject choice=rows.optJSONObject(i);if(choice==null)return;
-                    new AlertDialog.Builder(this).setTitle("Authorize isolated investigation once")
-                        .setMessage(report.prompt()+"\n\nRetained project: "+choice.optString("project")+"\n"+choice.optString("name")+"\nExact snapshot: "+choice.optString("snapshotDigest")+"\n\nConfirm this source is relevant to the Nexus issue. Control may investigate and propose a separate candidate; the original, live app and publication rights remain unchanged.")
-                        .setNegativeButton("Cancel",(dd,w)->clearNexusOffer(report)).setPositiveButton("Authorize once",(dd,w)->{
+                    new AlertDialog.Builder(this).setTitle("Authorize isolated investigation")
+                        .setMessage(report.prompt()+"\n\nRetained project: "+choice.optString("project")+"\n"+choice.optString("name")+"\nExact snapshot: "+choice.optString("snapshotDigest")+"\n\nConfirm this source is relevant to the Nexus issue. Control may investigate and propose a separate candidate. If its independent test rejects the correction, Control may prepare a materially different isolated candidate against this same reviewed source. Repeated failures stop; each host test and source activation still requires separate review. The original, live app and publication rights remain unchanged.")
+                        .setNegativeButton("Cancel",(dd,w)->clearNexusOffer(report)).setPositiveButton("Authorize investigation",(dd,w)->{
                             if(nexusPreferenceOffer!=report||!alive||!started)return;
-                            perform(()->new JSONObject().put("job",NexusImprovementInvestigation.submit(this,runtime,report,choice)),accepted->{
+                            perform(()->new JSONObject().put("job",NexusImprovementInvestigation.submit(this,runtime,report,choice,true)),accepted->{
                                 nexusImprovementStatus="Actual Native Work queued. No improvement is claimed until a verified result is retained.";
                                 clearNexusOffer(report);select("Work");refresh();
                             });
