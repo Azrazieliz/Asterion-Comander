@@ -412,9 +412,10 @@ final class ElysiumScreenUnderstanding {
             static CharacterVoiceKey of(ElysiumFloatingCharacter.ReviewedPresentation value){return value==null?null:new CharacterVoiceKey(value.namespace(),value.identity(),value.revision(),value.representation(),value.form());}
         }
         private final LinkedHashMap<CharacterVoiceKey,ElysiumVoiceCandidate> characterVoices=new LinkedHashMap<>(16,.75f,true);
+        private final HashSet<CharacterVoiceKey> suppressedCharacterVoiceReferences=new HashSet<>();
         synchronized void rememberCharacterVoice(ElysiumVoiceCandidate selected){
             if(!current()||selected==null||selected.characterScope()==null||!selected.current())return;
-            CharacterVoiceKey key=CharacterVoiceKey.of(selected.characterScope());ElysiumVoiceCandidate remembered=null;
+            CharacterVoiceKey key=CharacterVoiceKey.of(selected.characterScope());suppressedCharacterVoiceReferences.remove(key);ElysiumVoiceCandidate remembered=null;
             try{remembered=selected.copyForCharacterRecovery();
                 ElysiumVoiceCandidate replaced=characterVoices.remove(key);if(replaced!=null)replaced.close();
                 long budget=Math.max(0,ProjectSourceText.availableHeap()/16),used=remembered.retainedBytes();
@@ -430,9 +431,10 @@ final class ElysiumScreenUnderstanding {
             if(selected==null)return null;try{return selected.forCharacter(displayed);}catch(Exception|OutOfMemoryError unavailable){return null;}
         }
         synchronized void forgetCharacterVoice(ElysiumFloatingCharacter.ReviewedPresentation displayed){
-            if(displayed==null||!displayed.current().getAsBoolean())return;ElysiumVoiceCandidate old=characterVoices.remove(CharacterVoiceKey.of(displayed));if(old!=null)old.close();
+            if(displayed==null||!displayed.current().getAsBoolean())return;CharacterVoiceKey key=CharacterVoiceKey.of(displayed);suppressedCharacterVoiceReferences.add(key);ElysiumVoiceCandidate old=characterVoices.remove(key);if(old!=null)old.close();
         }
-        private void clearCharacterVoices(){for(ElysiumVoiceCandidate source:characterVoices.values())source.close();characterVoices.clear();}
+        synchronized boolean rememberedVoiceReferenceAllowed(ElysiumFloatingCharacter.ReviewedPresentation displayed){return displayed!=null&&displayed.current().getAsBoolean()&&!suppressedCharacterVoiceReferences.contains(CharacterVoiceKey.of(displayed));}
+        private void clearCharacterVoices(){for(ElysiumVoiceCandidate source:characterVoices.values())source.close();characterVoices.clear();suppressedCharacterVoiceReferences.clear();}
         private JSONObject characterKnowledge,characterRepresentation;
         private long characterSelectionGeneration;
         synchronized long characterSelectionGeneration(){return characterSelectionGeneration;}

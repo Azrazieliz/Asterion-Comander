@@ -13,7 +13,7 @@ import java.util.Set;
  * This host route cannot start a compiler, write an original repo or activate. */
 final class ControlProjectCompilerContinuation {
     static final String OP="cognition.integration.project_compiler_continuation.work",NATIVE="cognition.engineering.project.compiler_repair_continuation",AUTH="asterion.control.owner-reviewed-project-compiler-continuation/1";
-    private record Root(JSONObject task,JSONObject result,JSONObject request,JSONObject repository,String project){}
+    private record Root(JSONObject task,JSONObject result,JSONObject request,JSONObject repository,String project,JSONObject indexedSnapshot){}
     private static JSONObject budget()throws Exception{return new JSONObject().put("memoryBytes",224L<<20).put("steps",8000000).put("primitiveWork",250000000);}
     private static String hash(String x)throws Exception{return NexusLibraryProtocol.hash(x.getBytes(StandardCharsets.UTF_8));}
     private static JSONObject settled(ControlCognitiveTasks tasks,String id,String pin)throws Exception{
@@ -21,22 +21,35 @@ final class ControlProjectCompilerContinuation {
         return t;
     }
     private static Root root(ControlCognitiveTasks tasks,ControlCognitiveStore store,String id,String pin)throws Exception{
-        JSONObject t=settled(tasks,id,pin),request=t.getJSONObject("request"),result=t.getJSONObject("result");String op=request.getString("operation");JSONObject repo=null;
+        JSONObject t=settled(tasks,id,pin),request=t.getJSONObject("request"),result=t.getJSONObject("result");String op=request.getString("operation");JSONObject repo=null,indexedSnapshot=null;
         if(ControlNaturalSourceProject.OP.equals(op)){JSONObject scope=request.getJSONObject("reviewedNaturalSourceProject");ControlNaturalSourceProject.admit(store,scope);repo=scope.optJSONObject("reviewedRepository");}
         else if(ControlWholeProjectGoal.OP.equals(op)){JSONObject scope=request.getJSONObject("reviewedWholeProjectGoal");ControlWholeProjectGoal.admit(store,scope);repo=scope.getJSONObject("reviewedDocuments").optJSONObject("originalRepository");}
         else if(ControlSourceSystemInvention.OP.equals(op)){ControlSourceSystemInvention.admit(store,request.getJSONObject("reviewedSystemInvention"));}
         else if(ControlIndexedSystemInvention.OP.equals(op)){ControlIndexedSystemInvention.admit(tasks,store,request.getJSONObject("reviewedIndexedSystemInvention"));}
         else if(ControlRepositoryAlgorithmExtension.OP.equals(op)){JSONObject scope=request.getJSONObject("reviewedRepositoryAlgorithmExtension");ControlRepositoryAlgorithmExtension.admit(store,scope);repo=scope.getJSONObject("reviewedDocuments").getJSONObject("originalRepository");}
         else if(ControlRepositoryAcquisition.OBJECTIVE_REPAIR_OPERATION.equals(op)&&ControlRepositoryAcquisition.productionCandidateQualification(result)){
-            // Revalidate the exact original preimages and entire isolated
-            // candidate source inventory before either compile-only or
-            // independent acceptance plan preparation. The native candidate
-            // already contains the complete isolated snapshot.
+            // Preserve the established native-replayed production candidate
+            // qualification path. It already reopens the entire source basis.
             ControlRepositoryAcquisition.reviewedDocumentedCandidateArtifact(tasks,store,id,pin);
+        }
+        else if(ControlRepositoryAcquisition.OBJECTIVE_REPAIR_OPERATION.equals(op)){
+            boolean staticCandidate=ControlExactCompilerSource.staticCandidateAvailable(result),diagnostic=ControlExactCompilerSource.originalDiagnosticAvailable(result);
+            if(!staticCandidate&&!diagnostic)throw new SecurityException("Original independently reviewed ordinary source Work required.");
+            if(!ControlRepositoryAcquisition.retained(request)||!Boolean.TRUE.equals(request.opt("ownerRepositoryPermission"))||
+                !request.getString("probeObjective").equals(result.opt("originalObjective"))||
+                !tasks.reviewedResultCurrent(id,pin,request.getString("project"),request.optString("conversation_id","")))
+                throw new SecurityException("Original retained repository objective or evidence changed.");
+            // The original retained source/index must still exist. Lack of
+            // executable native representation is not a compiler prerequisite.
+            ControlRepositoryAcquisition.validateCurrent(store,request);ControlRepositoryAcquisition.validateContractCurrent(tasks,store,request);
+            indexedSnapshot=ControlRepositoryAcquisition.hydrate(tasks,store,request);
+            if(staticCandidate)ControlExactCompilerSource.verifyStaticCandidate(indexedSnapshot,result,request.getString("probeObjective"));
+            if(!tasks.reviewedResultCurrent(id,pin,request.getString("project"),request.optString("conversation_id","")))
+                throw new SecurityException("Original static source Work was withdrawn.");
         }
         else throw new SecurityException("Original independently reviewed ordinary source Work required.");
         if(result.optBoolean("productionActivationAuthorized",false)||result.optBoolean("externalEffectsAuthorized",false)||result.optBoolean("publicationAuthorized",false))throw new SecurityException("Isolated source artifact required.");
-        return new Root(t,result,request,repo,request.getString("project"));
+        return new Root(t,result,request,repo,request.getString("project"),indexedSnapshot);
     }
     private static String load(ControlCognitiveStore store,JSONObject pin)throws Exception{if(!ControlDocumentObjectiveWork.current(store,pin))throw new SecurityException("Original assessment/source evidence revoked.");
         JSONObject d=store.sourceSnapshot(pin.getString("sourceRoot"));String text=d.getString("text");if(text.getBytes(StandardCharsets.UTF_8).length>1024*1024||!hash(text).equals(pin.opt("sourceSha256"))||!pin.getString("sourceRevision").equals(d.opt("revision")))throw new SecurityException("Original source evidence bytes changed.");return text;}
@@ -87,9 +100,15 @@ final class ControlProjectCompilerContinuation {
     }
     static JSONArray candidateChoices(ControlCognitiveTasks tasks,ControlCognitiveStore store,String candidateTask,String candidatePin)throws Exception{
         Root r=root(tasks,store,candidateTask,candidatePin);JSONArray choices=new JSONArray(),routes=r.result.optJSONArray("nativeEngineeringRouteResults");
-        if(routes==null){choices.put(new JSONObject().put("selector","").put("name","Original isolated source candidate"));return choices;}
-        for(int i=0;i<routes.length();i++){JSONObject row=routes.getJSONObject(i),candidate=row.optJSONObject("result");if(candidate==null)continue;JSONArray generated=candidate.optJSONArray("generatedFiles");JSONObject snapshot=candidate.optJSONObject("candidateSnapshot"),tx=candidate.optJSONObject("actualSourceTransaction");JSONArray files=snapshot==null?null:snapshot.optJSONArray("files"),edits=tx==null?null:tx.optJSONArray("sourceEdits");
-            if((generated==null||generated.length()==0)&&(files==null||files.length()==0)&&(edits==null||edits.length()==0))continue;
+        if(routes==null){
+            boolean originalOnly=ControlRepositoryAcquisition.OBJECTIVE_REPAIR_OPERATION.equals(r.request.opt("operation"))&&
+                !ControlRepositoryAcquisition.productionCandidateQualification(r.result)&&!ControlExactCompilerSource.staticCandidateAvailable(r.result);
+            if(!originalOnly&&ControlExactCompilerSource.hasSource(r.result))choices.put(new JSONObject().put("selector","").put("name","Original isolated source candidate"));
+            return choices;
+        }
+        for(int i=0;i<routes.length();i++){
+            JSONObject row=routes.getJSONObject(i),candidate=row.optJSONObject("result");
+            if(!ControlExactCompilerSource.hasSource(candidate))continue;
             String selector=row.optString("reviewableOriginalSourceCandidateDigest","");choices.put(new JSONObject().put("selector",selector).put("name",row.optString("route","Original source strategy")));
         }
         if(choices.length()>1)for(int i=0;i<choices.length();i++)if(!NexusLibraryProtocol.sha(choices.getJSONObject(i).optString("selector")))throw new SecurityException("Original source candidate needs exact reviewed identity.");
@@ -121,6 +140,13 @@ final class ControlProjectCompilerContinuation {
     private record DiagnosticSource(JSONObject snapshot,JSONObject document,JSONObject indexed){}
     private static DiagnosticSource diagnosticSource(ControlCognitiveTasks tasks,ControlCognitiveStore store,Root r)throws Exception{
         if(r.repository!=null)return new DiagnosticSource(new JSONObject(load(store,r.repository)),r.repository,null);
+        if(r.indexedSnapshot!=null){
+            String indexId=r.request.getString("indexedFromTaskId");JSONObject index=tasks.task(indexId),originalRequest=index.getJSONObject("request");
+            JSONObject binding=new JSONObject().put("taskId",indexId).put("requestDigest",ControlCognitiveTasks.requestSha256(originalRequest))
+                .put("objectiveWorkRequestDigest",ControlCognitiveTasks.requestSha256(r.request))
+                .put("originalSourceManifestSha256",ControlCognitiveTasks.requestSha256(ControlExactCompilerSource.sourceManifest(r.indexedSnapshot)));
+            return new DiagnosticSource(r.indexedSnapshot,null,binding);
+        }
         if(ControlIndexedSystemInvention.OP.equals(r.request.optString("operation"))){JSONObject review=r.request.getJSONObject("reviewedIndexedSystemInvention");JSONArray indexes=review.getJSONArray("originalIndexes");if(indexes.length()==1){JSONObject index=indexes.getJSONObject(0),origin=tasks.task(index.getString("taskId")),originalRequest=origin.getJSONObject("request");if(!index.getString("requestDigest").equals(ControlCognitiveTasks.requestSha256(originalRequest)))throw new SecurityException("Exact original indexed diagnostic repository changed.");return new DiagnosticSource(ControlRepositoryAcquisition.hydrate(tasks,store,originalRequest),null,index);}}
         throw new SecurityException("Exact single reviewed original repository source required.");
     }
@@ -489,11 +515,13 @@ final class ControlProjectCompilerContinuation {
         }else if("prepare-candidate-diagnostics".equals(scope.getString("stage"))){Root r=root(tasks,store,scope.getString("candidateTask"),scope.getString("candidateResultPin"));
             q.put("candidateArtifact",r.result).put("reviewedOriginalSourceCandidateDigest",scope.optString("reviewedOriginalSourceCandidateDigest",""));
             if(r.repository!=null)q.put("originalSourceFiles",new JSONObject(load(store,r.repository)).getJSONArray("files"));
+            else if(r.indexedSnapshot!=null)q.put("originalSourceFiles",r.indexedSnapshot.getJSONArray("files"));
             JSONObject plan=call.call(q),body=checkedPlan(plan);if(!"original-source-compiler-diagnostics-only".equals(body.opt("diagnosticMode"))||!Boolean.TRUE.equals(body.opt("actualGeneratedCandidateDiagnosticOnly"))||!Boolean.FALSE.equals(body.opt("independentBehaviorQualificationPermitted"))||body.getJSONArray("independentProbePlan").length()!=0)throw new SecurityException("Original candidate compile-only plan changed.");
             result=new JSONObject().put("schema","asterion.control.project-compiler-review-plan/1").put("state","native-owner-reviewed-generated-source-diagnostic-plan-proposed").put("plan",plan).put("actualOriginalCompilerDiagnosticOnly",true).put("actualHostCompilationEstablished",false).put("actualOriginalBehaviorStillUnresolved",true).put("productionActivationAuthorized",false).put("externalEffectsAuthorized",false).put("publicationAuthorized",false);
         }else if("prepare".equals(scope.getString("stage"))){Root r=root(tasks,store,scope.getString("candidateTask"),scope.getString("candidateResultPin"));
             q.put("candidateArtifact",r.result).put("independentEvaluationDocument",document(store,scope.getJSONObject("independentEvaluationDocument"))).put("reviewedOriginalSourceCandidateDigest",scope.optString("reviewedOriginalSourceCandidateDigest","")).put("actualInitialAssessmentReusesOriginalCaseMaterial",scope.optBoolean("actualInitialAssessmentReusesOriginalCaseMaterial",false));
             if(r.repository!=null)q.put("originalSourceFiles",new JSONObject(load(store,r.repository)).getJSONArray("files"));
+            else if(r.indexedSnapshot!=null)q.put("originalSourceFiles",r.indexedSnapshot.getJSONArray("files"));
             else if(ControlIndexedSystemInvention.OP.equals(r.request.optString("operation"))){
                 JSONObject review=r.request.getJSONObject("reviewedIndexedSystemInvention");JSONArray indexes=review.getJSONArray("originalIndexes");
                 if(indexes.length()==1){JSONObject index=indexes.getJSONObject(0),origin=tasks.task(index.getString("taskId")),originalRequest=origin.getJSONObject("request");

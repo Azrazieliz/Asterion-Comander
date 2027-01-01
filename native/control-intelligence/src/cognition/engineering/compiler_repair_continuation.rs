@@ -14,17 +14,24 @@ use serde_json::{json,Value};use std::{collections::{BTreeMap,BTreeSet},sync::at
 #[path="compiler_revision_incumbent.rs"] mod revision_incumbent;
 #[path="compiler_causal_objective_review.rs"] mod causal_review;
 const PLAN:&str="asterion.control.reviewed-project-verification-plan/1";
+fn source_rows(value:&Value)->bool{value.as_array().is_some_and(|rows|!rows.is_empty())}
+fn source_transaction(a:&Value)->Option<&Value>{
+ ["isolatedSourceTransaction","actualSourceTransaction","sourceProposal"].iter().find_map(|key|a.get(*key).filter(|v|source_rows(&v["sourceEdits"])))
+}
+fn candidate_source(a:&Value)->bool{
+ source_rows(&a["candidateSnapshot"]["files"])||source_rows(&a["generatedFiles"])||source_rows(&a["candidateSourceFiles"])||source_transaction(a).is_some()
+}
 fn select_artifact(a:&Value,reviewed:&Value)->Result<Value,String>{
- if a["schema"]=="asterion.control.whole-project-original-goal/1"{let rows=a["nativeEngineeringRouteResults"].as_array().into_iter().flatten().filter_map(|r|r.get("result")).filter(|r|r["generatedFiles"].as_array().is_some_and(|x|!x.is_empty())||r["candidateSnapshot"]["files"].as_array().is_some_and(|x|!x.is_empty())||r["actualSourceTransaction"]["sourceEdits"].as_array().is_some_and(|x|!x.is_empty())).collect::<Vec<_>>();
+ if a["schema"]=="asterion.control.whole-project-original-goal/1"{let rows=a["nativeEngineeringRouteResults"].as_array().into_iter().flatten().filter_map(|r|r.get("result")).filter(|r|candidate_source(r)).collect::<Vec<_>>();
  if let Some(identity)=reviewed.as_str().filter(|v|!v.is_empty()){let mut matching=Vec::new();for row in &rows{if digest("control.original-engineering-candidate-review",row)?==identity&&!matching.contains(row){matching.push(*row);}}if matching.len()!=1{return Err("E_INTEGRITY: reviewed original source candidate absent or ambiguous".into());}return Ok(matching[0].clone());}if rows.len()!=1{return Err("E_SCOPE: original whole-project result requires explicit exact candidate review among competing source alternatives".into());}return Ok(rows[0].clone());}
  Ok(a.clone())
 }
 fn snapshot(q:&Value,a:&Value,b:&mut Budget,c:&AtomicBool)->Result<BTreeMap<String,String>,String>{
- if let Some(rows)=a["candidateSnapshot"].get("files"){let f=adapter::sources_admitted(rows,b,c,true)?;if a.get("candidateSourceManifest").is_some()&&a["candidateSourceManifest"]!=json!(adapter::manifest(&f)){return Err("E_INTEGRITY: original candidate source manifest changed".into());}return Ok(f);}
+ if let Some(rows)=a["candidateSnapshot"].get("files").filter(|v|source_rows(v)){let f=adapter::sources_admitted(rows,b,c,true)?;if a.get("candidateSourceManifest").is_some()&&a["candidateSourceManifest"]!=json!(adapter::manifest(&f)){return Err("E_INTEGRITY: original candidate source manifest changed".into());}return Ok(f);}
  if let Some(rows)=a.get("generatedFiles").filter(|v|v.as_array().is_some_and(|x|!x.is_empty())){return adapter::sources_admitted(rows,b,c,false);}
  if let Some(rows)=a.get("candidateSourceFiles").filter(|v|v.as_array().is_some_and(|x|!x.is_empty())){let f=adapter::sources_admitted(rows,b,c,false)?;if a["candidateSourceManifest"]!=json!(adapter::manifest(&f)){return Err("E_INTEGRITY: exact isolated source candidate manifest changed".into());}return Ok(f);}
  let mut f=adapter::sources_admitted(&q["originalSourceFiles"],b,c,false)?;
- let tx=a.get("isolatedSourceTransaction").or_else(||a.get("actualSourceTransaction")).or_else(||a.get("sourceProposal")).ok_or("E_SCOPE: concrete original source candidate transaction required")?;
+ let tx=source_transaction(a).ok_or("E_SCOPE: concrete original source candidate transaction required")?;
  let edits=tx["sourceEdits"].as_array().filter(|x|!x.is_empty()).ok_or("E_SCOPE: exact source edit inventory")?;let mut seen=BTreeSet::new();
  for e in edits{if c.load(std::sync::atomic::Ordering::Acquire){return Err("E_CANCELLED: exact reviewed compiler source transaction".into());}let p=nonempty(e,"path")?;let after=e["afterSource"].as_str().or_else(||e["replacementSource"].as_str()).ok_or("E_SCOPE: exact candidate source bytes")?;b.spend(1,after.len()as u64/64+1)?;if !seen.insert(p.clone())||e["afterSha256"]!=adapter::sha(after)||f.get(&p).map(|s|adapter::sha(s))!=e["beforeSha256"].as_str().map(str::to_owned)||e["beforeSource"].as_str().is_some_and(|before|f.get(&p).map(String::as_str)!=Some(before)){return Err("E_INTEGRITY: original source transaction preimage changed".into());}f.insert(p,after.into());}
  adapter::verify_admitted_source_map(&f,b,c)?;Ok(f)
@@ -349,3 +356,22 @@ fn advance(q:&Value,b:&mut Budget,c:&AtomicBool)->Result<Value,String>{
 }
 fn recover_incumbent(q:&Value,b:&mut Budget,c:&AtomicBool)->Result<Value,String>{let(body,current)=open(&q["plan"],b,c)?;let history=body["priorCompilerAndBehaviorReceipts"].as_array().ok_or("E_SCOPE: original source recovery history")?;let Some(incumbent)=revision_incumbent::reopen(&body,&current,history)?else{return Ok(json!({"state":"native-original-source-incumbent-recovery-unresolved","actualOriginalPriorSourceBytesUnavailable":true,"externalEffectsAuthorized":false}));};let result=revision_incumbent::recovery(&incumbent,&current,&body)?.unwrap_or_else(||json!({"state":"native-current-source-is-retained-observed-incumbent","actualOriginalSourceIncumbentObservation":incumbent.observation(),"actualNewCompilerOrBehaviorExecutionEstablished":false,"externalEffectsAuthorized":false}));b.memory(&result)?;Ok(result)}
 pub(super) fn run(q:&Value,c:&AtomicBool)->Result<Value,String>{let mut b=Budget::new(q)?;b.memory(q)?;match q["stage"].as_str(){Some("recover-incumbent")=>recover_incumbent(q,&mut b,c),Some("prepare")=>prepare(q,&mut b,c),Some("prepare-fresh-assessment")=>fresh_phase(q,&mut b,c),Some("prepare-candidate-diagnostics")=>candidate_diagnostic_plan(q,&mut b,c),Some("prepare-original-diagnostics")=>original_diagnostic_plan(&q["snapshot"],&nonempty(q,"objective")?,&q["originalObligationContract"],&q["targetLanguage"],&mut b,c),Some("advance")=>advance(q,&mut b,c),_=>Err("E_SCOPE: original project compiler continuation stage required".into())}}
+
+
+#[cfg(test)]
+mod source_candidate_admission_tests{
+ use super::*;
+ #[test]
+ fn exact_source_representations_remain_selectable(){
+  let candidates=[json!({"candidateSourceFiles":[{"path":"src/main.rs"}]}),json!({"isolatedSourceTransaction":{"sourceEdits":[{"path":"lib.py"}]}}),json!({"isolatedSourceTransaction":null,"actualSourceTransaction":{"sourceEdits":[]},"sourceProposal":{"sourceEdits":[{"path":"b.py"}]}})];
+  assert!(source_transaction(&candidates[2]).is_some());
+  for candidate in &candidates{
+   assert!(candidate_source(candidate));
+   let pin=digest("control.original-engineering-candidate-review",candidate).unwrap();
+   let portfolio=json!({"schema":"asterion.control.whole-project-original-goal/1","nativeEngineeringRouteResults":candidates.iter().map(|r|json!({"result":r})).collect::<Vec<_>>()});
+   assert_eq!(&select_artifact(&portfolio,&json!(pin)).unwrap(),candidate);
+   assert!(select_artifact(&portfolio,&Value::Null).is_err());
+  }
+  assert!(!candidate_source(&json!({"candidateSnapshot":{"files":[]},"isolatedSourceTransaction":null})));
+ }
+}

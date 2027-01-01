@@ -292,9 +292,18 @@ public final class ControlCognitionRuntime {
     private void changed(){main.post(()->{for(Runnable listener:observers)listener.run();});}
     public synchronized void attach(){visibleOwners.incrementAndGet();availabilityChanged();}
     public synchronized void detach(){visibleOwners.updateAndGet(value->Math.max(0,value-1));availabilityChanged();}
-    static void serviceAvailability(Context context,boolean available){
+    static void serviceAvailability(Context context,boolean available){serviceAvailability(context,available,()->true);}
+    static boolean serviceAvailability(Context context,boolean available,java.util.function.BooleanSupplier ownerCurrent){
+        if(!ownerCurrent.getAsBoolean())return false;
         ControlCognitionRuntime current=available?get(context):instance;
-        if(current!=null)synchronized(current){current.serviceAvailable=available;current.availabilityChanged();}
+        if(current==null)return false;
+        synchronized(current){
+            // Opening private state may finish after the originating service
+            // stops or a successor has taken ownership. Never re-enable Work
+            // on behalf of that stale lifecycle.
+            if(!ownerCurrent.getAsBoolean())return false;
+            current.serviceAvailable=available;current.availabilityChanged();return true;
+        }
     }
     private void availabilityChanged(){
         boolean available=serviceAvailable||visibleOwners.get()>0;
@@ -3910,6 +3919,37 @@ public final class ControlCognitionRuntime {
         for(int i=0;origins!=null&&i<origins.length();i++)if(conversation.equals(origins.optString(i)))associated=true;
         if(!associated)throw new SecurityException("work_conversation_scope_changed");
         return new WorkConversationScope(conversation,project);
+    }
+    /** Reattach only to the same original ordinary request. The stored task
+     * is the source of truth, not a reconstruction from the displayed reply. */
+    static boolean retainedConversationRequestMatches(JSONObject task,String id,String conversation,String project,String original){
+        if(task==null||id==null||conversation==null||project==null||original==null||original.isBlank()||
+            !id.equals(task.opt("id"))||task.optBoolean("deletionPending"))return false;
+        JSONObject request=task.optJSONObject("request");
+        if(request==null||!ControlNativeCognition.OPERATION.equals(request.opt("operation"))||
+            !id.equals(request.opt("objectiveId"))||!conversation.equals(request.opt("conversation_id"))||
+            !project.equals(request.opt("project"))||!original.equals(request.opt("text")))return false;
+        JSONArray provenance=task.optJSONArray("conversationSources");
+        for(int i=0;provenance!=null&&i<provenance.length();i++)if(conversation.equals(provenance.opt(i)))return true;
+        return false;
+    }
+    void verifyRetainedConversationRequest(String id,String conversation,String project,String original)throws Exception{
+        if(!retainedConversationRequestMatches(tasks.task(id),id,conversation,project,original))
+            throw new SecurityException("conversation_task_scope_changed");
+    }
+    /** Read a settled original ordinary result without awaiting, replaying or
+     * resuming it. The exact delivery and live evidence pins must both remain. */
+    JSONObject reopenRetainedGeneratedSource(JSONObject receipt,String id,String conversation,String project,String original)throws Exception{
+        JSONObject task=tasks.task(id),result=task.optJSONObject("result");
+        if(receipt==null||!id.equals(receipt.opt("task"))||!conversation.equals(receipt.opt("conversation"))||!project.equals(receipt.opt("project"))||
+            !retainedConversationRequestMatches(task,id,conversation,project,original)||result==null||
+            !tasks.reviewedResultCurrent(id,ControlCognitiveTasks.requestSha256(result),project,conversation))
+            throw new SecurityException("original_generated_source_unavailable");
+        JSONObject delivered=new JSONObject(result.toString()).put("taskId",id).put("taskState",task.optString("status"));
+        JSONObject proposal=ControlCognitivePresentation.wholeProjectProposal(delivered,original);
+        if(!AssistantRetainedGeneratedSource.exactPortfolio(receipt,delivered,proposal))
+            throw new SecurityException("original_generated_portfolio_changed");
+        return proposal;
     }
     public JSONObject awaitConversation(String id,String conversation,java.util.function.BooleanSupplier cancelled)throws Exception{
         // A state change can arrive after the snapshot but before we park.

@@ -39,10 +39,11 @@ public class SharedPreferences {
         if(extras.size()!=1)throw new AssertionError("scope widened");
         if(action.equals("asterion.control.library.v1.close"))''')
     doubles["com/asterion/control/ControlNativeCognition.java"]="package com.asterion.control; final class ControlNativeCognition { interface Kernel { org.json.JSONObject call(org.json.JSONObject q) throws Exception; } }"
+    doubles["com/asterion/control/ControlCognitiveTasks.java"]="package com.asterion.control; final class ControlCognitiveTasks {static String requestSha256(org.json.JSONObject q)throws Exception{return NexusSpecialistDelivery.digest(q);}}"
     files=[]
     for rel,source in doubles.items():
         p=tmp_path/rel;p.parent.mkdir(parents=True,exist_ok=True);p.write_text(source);files.append(p)
-    files.extend(SRC/f"{name}.java" for name in ("NexusLibraryProtocol","NexusVerifiedStream","NexusOperationalLibraryProtocol","NexusOperationalLibraryClient","NexusOperationalAcquisition","NexusSpecialistDelivery","NexusSpecialistProjectExport","FolderBundle","PartnerDispatchPolicy"))
+    files.extend(SRC/f"{name}.java" for name in ("NexusLibraryProtocol","NexusVerifiedStream","NexusOperationalLibraryProtocol","NexusOperationalLibraryClient","NexusOperationalAcquisition","NexusNativeKnowledgeSession","ProjectSourceText","NexusSpecialistDelivery","NexusSpecialistProjectExport","FolderBundle","PartnerDispatchPolicy"))
     files.extend(Path(__file__).with_name(name+".java") for name in ("NexusOperationalProtocolHost","NexusOperationalClientHost","NexusSpecialistProjectExportHost"))
     subprocess.run([home/"bin/javac","--release","17","-cp",jar,"-d",tmp_path,*files],check=True)
     kernel=os.environ.get("CONTROL_KERNEL")

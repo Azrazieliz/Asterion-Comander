@@ -130,6 +130,7 @@ def install_stream(app, desktop_capture, desktop_input, desktop_monitors=None, *
         # stream is required. Never replay a command after an uncertain ACK.
         seen_inputs=set()
         recent_frames={}
+        desktop_admission=FrameAdmission(_monotonic)
         frame_sequence=0
         text_upload=None
         text_upload_id=None
@@ -358,16 +359,18 @@ def install_stream(app, desktop_capture, desktop_input, desktop_monitors=None, *
                 return
             if binding is not None:
                 verify_session();await verify_monitor()
-                await report({'type':'stream_binding','monitor':binding,**({'text_stream_v1':True} if desktop_text_upload is not None else {})})
+                await report({'type':'stream_binding','monitor':binding,'post_input_frame_v1':True,**({'text_stream_v1':True} if desktop_text_upload is not None else {})})
             while not closed.is_set():
                 verify_session()
                 start=time.perf_counter()
                 if binding is not None and desktop_capture_bound is not None:
-                    captured=_monotonic()
+                    admission=desktop_admission.capture_display()
+                    captured=admission[1]
                     frame=await asyncio.to_thread(desktop_capture_bound,monitor,dict(binding))
                 else:
                     await verify_monitor()
-                    captured=_monotonic()
+                    admission=desktop_admission.capture_display()
+                    captured=admission[1]
                     frame=await asyncio.to_thread(desktop_capture,monitor)
                 # Revalidate separately after encoding: matching capture
                 # bounds alone cannot establish that the monitor remains bound.
@@ -383,9 +386,11 @@ def install_stream(app, desktop_capture, desktop_input, desktop_monitors=None, *
                         # encoding, monitor revalidation, or socket queuing.
                         for key_ in list(recent_frames):
                             if not _frame_current(recent_frames[key_]):recent_frames.pop(key_)
-                        if _frame_current(captured):
+                        if desktop_admission.display_current(admission) and _frame_current(captured):
                             frame_sequence+=1
-                            recent_frames[frame_sequence]=captured
+                            # Pixels acquired during a long mutation keep the
+                            # view alive but cannot authorize another input.
+                            if desktop_admission.current(admission):recent_frames[frame_sequence]=captured
                             await websocket.send_bytes(struct.pack('>Q',frame_sequence)+frame)
                 await asyncio.sleep(max(.005,interval-(time.perf_counter()-start)))
 
@@ -448,6 +453,7 @@ def install_stream(app, desktop_capture, desktop_input, desktop_monitors=None, *
                 last_action=now
                 phone_dispatched=False
                 admitted_input=None
+                admitted_desktop=None
                 try:
                     verify_session()
                     payload=request.get('payload')
@@ -456,16 +462,22 @@ def install_stream(app, desktop_capture, desktop_input, desktop_monitors=None, *
                     if source=='desktop':
                         if binding is not None:
                             frame_id=request.get('frame_id')
-                            if (type(frame_id) is not int or frame_id not in recent_frames or
-                                    not _frame_current(recent_frames[frame_id]) or
-                                    payload.get('monitor')!=monitor or payload.get('action') in ('mouse_down','mouse_up')):
-                                raise HTTPException(409,'Fresh displayed frame and selected monitor required')
-                            captured=recent_frames[frame_id]
+                            async with outgoing:
+                                if (type(frame_id) is not int or frame_id not in recent_frames or
+                                        not _frame_current(recent_frames[frame_id]) or
+                                        payload.get('monitor')!=monitor or payload.get('action') in ('mouse_down','mouse_up')):
+                                    raise HTTPException(409,'Fresh displayed frame and selected monitor required')
+                                captured=recent_frames[frame_id]
+                                # Retire every pre-mutation frame before any OS
+                                # dispatch. In-flight captures belong to an old
+                                # generation even if encoding finishes later.
+                                admitted_desktop=desktop_admission.begin_input()
+                                recent_frames.clear()
                             await verify_monitor()
                             payload=dict(payload,expected_monitor=binding)
                             def preflight():
                                 verify_session()
-                                if not _frame_current(captured):
+                                if not desktop_admission.input_current(admitted_desktop) or not _frame_current(captured):
                                     raise HTTPException(409,'Displayed frame expired before input dispatch')
                             applying_upload=None
                             if payload.get('action')=='text_apply':
@@ -546,8 +558,20 @@ def install_stream(app, desktop_capture, desktop_input, desktop_monitors=None, *
                     if not isinstance(result,dict) or result.get('ok') is not True:
                         raise ValueError('Device did not confirm the requested input')
                     receipt={k:result[k] for k in ('text_bytes','text_sha256','requested_characters') if k in result} if source=='desktop' and action=='text_apply' else {}
-                    await report({'type':'input_ack','id':ident,'ok':True,
-                                  'device_ms':round((time.perf_counter()-started)*1000,1),**receipt})
+                    ack={'type':'input_ack','id':ident,'ok':True,
+                         'device_ms':round((time.perf_counter()-started)*1000,1),**receipt}
+                    if admitted_desktop is not None:
+                        # Commit the causal frame floor in the same outgoing
+                        # sequence as displayed frames. A later valid frame
+                        # must have begun acquisition after OS acknowledgement.
+                        async with outgoing:
+                            verify_session()
+                            if not desktop_admission.end_input(admitted_desktop):
+                                raise ValueError('Original desktop input admission changed')
+                            recent_frames.clear()
+                            ack['after_frame_id']=frame_sequence
+                            await websocket.send_json(ack)
+                    else:await report(ack)
                 except Exception as exc:
                     await report({'type':'input_ack','id':ident,'ok':False,
                                   'error':type(exc).__name__+': '+str(exc)[:160]})
@@ -555,6 +579,7 @@ def install_stream(app, desktop_capture, desktop_input, desktop_monitors=None, *
                         # An uncertain dispatch cannot be followed by queued
                         # gestures intended for the screen before that action.
                         # Require a fresh stream; never send those inputs again.
+                        closed.set()
                         return
                 finally:
                     if admitted_input is not None:

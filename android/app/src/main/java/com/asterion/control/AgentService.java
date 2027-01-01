@@ -50,13 +50,68 @@ public final class AgentService extends Service {
   // Continuous native screen-sharing sessions cannot exhaust command workers.
   private final java.util.concurrent.atomic.AtomicInteger liveStreamClients=
       new java.util.concurrent.atomic.AtomicInteger(0);
-  private TransferStore transfers;
-  TransferStore transferStore(){
-    if(transfers==null)throw new IllegalStateException("Transfer service unavailable");
-    return transfers;
+  // A restored journal and its publisher have one process owner, even if
+  // Android recreates this foreground service before a pending publication
+  // settles. A process restart still performs the normal durable recovery.
+  private static final Object TRANSFER_RECOVERY_LOCK=new Object();
+  private static TransferStore processTransferStore;
+  private volatile TransferStore transfers;
+  private volatile ContinuationLedger continuation;
+  private volatile ContinuationCycle cycles;
+  private volatile boolean stopping,runtimeRegistered;
+  private boolean loggedStartup;
+  private boolean transportInfrastructureStarted;
+  private final java.util.concurrent.ScheduledExecutorService durableRecovery=java.util.concurrent.Executors.newSingleThreadScheduledExecutor();
+  private final java.util.concurrent.atomic.AtomicBoolean recoveryScheduled=new java.util.concurrent.atomic.AtomicBoolean();
+  static final class SubsystemRecoveringException extends IllegalStateException {
+    SubsystemRecoveringException(){super("Phone service recovering authorized durable state");}
   }
-  private ContinuationLedger continuation;
-  private ContinuationCycle cycles;
+  TransferStore transferStore(){
+    if(!ownsAuthorizedService())throw new SecurityException("Original phone service authorization changed");
+    TransferStore ready=transfers;if(ready==null)throw new SubsystemRecoveringException();return ready;
+  }
+  ContinuationLedger continuationStore(){
+    if(!ownsAuthorizedService())throw new SecurityException("Original phone service authorization changed");
+    ContinuationLedger ready=continuation;if(ready==null)throw new SubsystemRecoveringException();return ready;
+  }
+  boolean ownsAuthorizedService(){
+    return !stopping&&listenerOwner==this&&getSharedPreferences("agent",MODE_PRIVATE).getBoolean(PREF_REMOTE_ENABLED,false);
+  }
+  private TransferStore restoreProcessTransfers(){
+    synchronized(TRANSFER_RECOVERY_LOCK){
+      if(!ownsAuthorizedService())throw new SubsystemRecoveringException();
+      if(processTransferStore==null)processTransferStore=new TransferStore(getApplicationContext());
+      return processTransferStore;
+    }
+  }
+  JSONObject recoveryStatus()throws Exception{
+    boolean current=ownsAuthorizedService();
+    return new JSONObject().put("transport_service_running",current&&running).put("lan_listener_ready",current&&listenerReady)
+      .put("transfer_journal_loaded",current&&transfers!=null).put("continuation_recovered",current&&continuation!=null)
+      .put("cycle_recovered",current&&cycles!=null).put("native_work_host_registered",current&&runtimeRegistered)
+      .put("durable_recovery_pending",current&&(transfers==null||continuation==null||cycles==null||!runtimeRegistered));
+  }
+  private void scheduleDurableRecovery(long delay){
+    if(!ownsAuthorizedService()||transfers!=null&&continuation!=null&&cycles!=null&&runtimeRegistered||!recoveryScheduled.compareAndSet(false,true))return;
+    try{durableRecovery.schedule(()->{
+      try{recoverDurableServices();}finally{recoveryScheduled.set(false);scheduleDurableRecovery(5000);}
+    },delay,java.util.concurrent.TimeUnit.MILLISECONDS);}
+    catch(java.util.concurrent.RejectedExecutionException stopped){recoveryScheduled.set(false);}
+  }
+  private void recoverDurableServices(){
+    if(!ownsAuthorizedService())return;
+    if(!loggedStartup){loggedStartup=true;ControlEventJournal.write(this,"service_started","lifecycle","running","user_enabled",0);}
+    if(transfers==null)try{TransferStore loaded=restoreProcessTransfers();if(ownsAuthorizedService())transfers=loaded;}
+      catch(Exception unavailable){android.util.Log.w("AsterionAgent","Private transfer receipt recovery deferred");}
+    if(continuation==null&&ownsAuthorizedService())try{ContinuationLedger ledger=ContinuationLedger.get(this);ledger.recover();if(ownsAuthorizedService())continuation=ledger;}
+      catch(Exception unavailable){android.util.Log.w("AsterionAgent","Continuation recovery deferred");}
+    if(cycles==null&&continuation!=null&&ownsAuthorizedService())try{ContinuationCycle cycle=ContinuationCycle.get(this);cycle.recover();if(ownsAuthorizedService())cycles=cycle;}
+      catch(Exception unavailable){android.util.Log.w("AsterionAgent","Cycle recovery deferred");}
+    // Native Work initialization can be expensive or unavailable. It never
+    // owns the already started authenticated socket or phone display route.
+    if(!runtimeRegistered&&ownsAuthorizedService())try{runtimeRegistered=ControlCognitionRuntime.serviceAvailability(this,true,this::ownsAuthorizedService);}
+      catch(RuntimeException failure){android.util.Log.w("AsterionCognition","Private native work remains unavailable");}
+  }
   private final java.util.concurrent.ScheduledExecutorService observer =
       java.util.concurrent.Executors.newSingleThreadScheduledExecutor();
   private final java.util.concurrent.ScheduledExecutorService cycleSupervisor =
@@ -81,7 +136,7 @@ public final class AgentService extends Service {
   }
   static void refreshPairedAddress(){
     AgentService owner=listenerOwner;
-    if(owner!=null&&owner.lanRefresh!=null)owner.lanRefresh.retryNow();
+    if(owner!=null&&owner.ownsAuthorizedService()&&owner.lanRefresh!=null)owner.lanRefresh.retryNow();
   }
   static void retirePhoneDisplayCapture(){
     AgentService owner=listenerOwner;
@@ -90,52 +145,49 @@ public final class AgentService extends Service {
   }
   private android.net.ConnectivityManager.NetworkCallback networkCallback,physicalLanCallback;
   private void wakePrivateBridge(){
+    if(!ownsAuthorizedService())return;
     // The bound socket itself filters duplicate notifications. Throttling all
     // callbacks can suppress the actual second handover inside a five-second window.
     PhoneDirectMcp.networkChanged();
-    if(displayRelay!=null)displayRelay.networkChanged();
-    if(lanRefresh!=null)lanRefresh.networkChanged();
+    if(ownsAuthorizedService()&&displayRelay!=null)displayRelay.networkChanged();
+    if(ownsAuthorizedService()&&lanRefresh!=null)lanRefresh.networkChanged();
   }
-  private void initializeAuthorizedService(){
-    ControlEventJournal.write(this,"service_started","lifecycle","running","user_enabled",0);
-    transfers=new TransferStore(this);
-    try{ControlCognitionRuntime.serviceAvailability(this,true);}
-    catch(RuntimeException failure){android.util.Log.w("AsterionCognition","Private native work remains unavailable");}
-    continuation=ContinuationLedger.get(this);
-    try{continuation.recover();}catch(Exception ignored){}
-    cycles=ContinuationCycle.get(this);
-    try{cycles.recover();}catch(Exception ignored){}
+  private void initializeTransportInfrastructure(){
+    if(transportInfrastructureStarted)return;transportInfrastructureStarted=true;
     // Control owns the durable transport cycle; ChatGPT supplies the actual
     // reasoning and explicit ACK/DONE marker. Never infer success from a tap.
     cycleSupervisor.scheduleWithFixedDelay(()->{
-      try{if(cycles!=null)cycles.tick();}
+      try{if(ownsAuthorizedService()&&cycles!=null)cycles.tick();}
       catch(Exception e){android.util.Log.w("AsterionCycle","Cycle tick deferred",e);}
-      try{AssistantSchedules.tick(this);}catch(Exception e){android.util.Log.w("AsterionCycle","Local scheduled task deferred");}
+      // Cycle work may have outlasted this service owner. The independent
+      // reminder alarm still calls runDueReminders itself.
+      try{if(ownsAuthorizedService())AssistantSchedules.tick(this);}catch(Exception e){android.util.Log.w("AsterionCycle","Local scheduled task deferred");}
     },5,4,java.util.concurrent.TimeUnit.SECONDS);
     observer.scheduleWithFixedDelay(()->{
-      try{if(displayRelay!=null)displayRelay.watchdog();}catch(Exception ignored){}
-      try{PerformanceManager.tick(this);AppObservation.sample(this);}catch(Exception ignored){}
-      ControlCognitionRuntime cognitive=ControlCognitionRuntime.existing();if(cognitive!=null)cognitive.updateDeviceHealth();
+      if(!ownsAuthorizedService())return;
+      try{ensureListener();if(ownsAuthorizedService()&&displayRelay!=null)displayRelay.watchdog();}catch(Exception ignored){}
+      try{if(ownsAuthorizedService())PerformanceManager.tick(this);if(ownsAuthorizedService())AppObservation.sample(this);}catch(Exception ignored){}
+      ControlCognitionRuntime cognitive=ControlCognitionRuntime.existing();if(ownsAuthorizedService()&&cognitive!=null)cognitive.updateDeviceHealth();
     },3,3,java.util.concurrent.TimeUnit.SECONDS);
     // Optional direct phone-to-GitHub transport. No Windows worker, MCP or
     // tunnel required. All commands run inside AndroidMcp with local consent.
     // This scheduler is separate from performance sampling and survives UI close.
     phoneBridgePoller.scheduleWithFixedDelay(()->{
-      try { PhoneGitBridge.poll(this); }
+      try { if(ownsAuthorizedService()&&transfers!=null&&continuation!=null&&cycles!=null)PhoneGitBridge.poll(this); }
       catch(Exception e){android.util.Log.w("AsterionAgent","Phone bridge poll failed",e);}
     },1,3,java.util.concurrent.TimeUnit.SECONDS);
     nexusRepairReceipts.scheduleWithFixedDelay(()->{
-      if(!alive)return;
+      if(!alive||!ownsAuthorizedService())return;
       try{NexusOperationalLibraryClient.recoverPendingAsync(this,result->{});}catch(Exception unavailable){/* exact Knowledge receipt remains pending */}
-      try{if(NexusPreferenceClient.hasPendingAnswers(this))NexusPreferenceClient.recoverAnswer(getApplicationContext());}catch(Exception unavailable){/* approved preference outbox remains sealed for reconnect */}
+      try{if(ownsAuthorizedService()&&NexusPreferenceClient.hasPendingAnswers(this)&&ownsAuthorizedService())NexusPreferenceClient.recoverAnswer(getApplicationContext());}catch(Exception unavailable){/* approved preference outbox remains sealed for reconnect */}
       try{
-        if(!alive||!NexusImprovementInvestigation.hasPending(this))return;
+        if(!alive||!ownsAuthorizedService()||!NexusImprovementInvestigation.hasPending(this)||!ownsAuthorizedService())return;
         ControlCognitionRuntime cognitive=ControlCognitionRuntime.existing();
-        if(cognitive!=null)NexusImprovementInvestigation.recover(this,cognitive);
+        if(ownsAuthorizedService()&&cognitive!=null)NexusImprovementInvestigation.recover(this,cognitive);
       }catch(Exception unavailable){/* exact Work and delivery state retained for reconnect */}
     },30,60,java.util.concurrent.TimeUnit.SECONDS);
     // The standard phone-initiated TLS transport remains separately available.
-    lanRefresh=new PairedLanRefresh(this);
+    lanRefresh=new PairedLanRefresh(this);lanRefresh.retryNow();
     try{
       networkManager=(android.net.ConnectivityManager)getSystemService(CONNECTIVITY_SERVICE);
       networkCallback=new android.net.ConnectivityManager.NetworkCallback(){
@@ -143,7 +195,7 @@ public final class AgentService extends Service {
         @Override public void onLost(android.net.Network network){wakePrivateBridge();}
         @Override public void onLinkPropertiesChanged(android.net.Network network,
             android.net.LinkProperties properties){
-          if(lanRefresh!=null)lanRefresh.networkChanged();
+          if(ownsAuthorizedService()&&lanRefresh!=null)lanRefresh.networkChanged();
         }
         @Override public void onCapabilitiesChanged(android.net.Network network,
             android.net.NetworkCapabilities caps){
@@ -158,22 +210,24 @@ public final class AgentService extends Service {
       physicalLanCallback=new android.net.ConnectivityManager.NetworkCallback(){
         private final java.util.Map<android.net.Network,Boolean> validated=new java.util.HashMap<>();
         @Override public void onAvailable(android.net.Network network){
+          if(!ownsAuthorizedService())return;
           ControlPrivateVpn.observedPhysicalRouteChange(AgentService.this);
           wakePrivateBridge();
         }
         @Override public void onLost(android.net.Network network){
           validated.remove(network);
+          if(!ownsAuthorizedService())return;
           ControlPrivateVpn.observedPhysicalLanLoss(network);
-          ControlPrivateVpn.observedPhysicalRouteChange(AgentService.this);
+          if(ownsAuthorizedService())ControlPrivateVpn.observedPhysicalRouteChange(AgentService.this);
           wakePrivateBridge();
         }
         @Override public void onLinkPropertiesChanged(android.net.Network network,android.net.LinkProperties properties){
-          if(lanRefresh!=null)lanRefresh.networkChanged();
+          if(ownsAuthorizedService()&&lanRefresh!=null)lanRefresh.networkChanged();
         }
         @Override public void onCapabilitiesChanged(android.net.Network network,android.net.NetworkCapabilities caps){
           boolean next=caps.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_VALIDATED);
           Boolean prior=validated.put(network,next);
-          if(prior!=null&&prior!=next)ControlPrivateVpn.observedPhysicalRouteChange(AgentService.this);
+          if(ownsAuthorizedService()&&prior!=null&&prior!=next)ControlPrivateVpn.observedPhysicalRouteChange(AgentService.this);
           wakePrivateBridge();
         }
       };
@@ -187,19 +241,19 @@ public final class AgentService extends Service {
     }
   }
   public static final String PREF_REMOTE_ENABLED="remote_enabled";
-  public static String token(Context c){
+  public static synchronized String token(Context c){
     SharedPreferences p=c.getSharedPreferences("agent",MODE_PRIVATE);
     String saved=p.getString("token",null);
     if(saved!=null && saved.length()>32)return saved;
     byte[] random=new byte[32];new SecureRandom().nextBytes(random);
     saved=Base64.getUrlEncoder().withoutPadding().encodeToString(random);
-    p.edit().putString("token",saved).apply();return saved;
+    if(!p.edit().putString("token",saved).commit())throw new IllegalStateException("Phone pairing identity could not be retained");return saved;
   }
   /** Revoke leaked/old access keys without displaying the replacement in UI. */
-  public static String rotateToken(Context c){
+  public static synchronized String rotateToken(Context c){
     byte[] random=new byte[32];new SecureRandom().nextBytes(random);
     String value=Base64.getUrlEncoder().withoutPadding().encodeToString(random);
-    c.getSharedPreferences("agent",MODE_PRIVATE).edit().putString("token",value).apply();
+    if(!c.getSharedPreferences("agent",MODE_PRIVATE).edit().putString("token",value).commit())throw new IllegalStateException("Replacement phone pairing could not be retained");
     return value;
   }
   private Notification notification(){
@@ -216,25 +270,35 @@ public final class AgentService extends Service {
   @Override public synchronized int onStartCommand(Intent i,int f,int id){
     SharedPreferences remotePrefs=getSharedPreferences("agent",MODE_PRIVATE);
     if(i!=null&&"STOP".equals(i.getAction())){
-      remotePrefs.edit().putBoolean(PREF_REMOTE_ENABLED,false).apply();
+      stopping=true;remotePrefs.edit().putBoolean(PREF_REMOTE_ENABLED,false).commit();
       closeRemoteSockets();
       PhoneDirectMcp.stop(this);
-      if(displayRelay!=null)displayRelay.close();
-      stopSelf();return START_NOT_STICKY;
+      if(displayRelay!=null){displayRelay.close();displayRelay=null;}
+      if(listenerOwner==this){running=false;listenerReady=false;}
+      stopSelf(id);return START_NOT_STICKY;
     }
     // START_STICKY is only honored for a service deliberately enabled by the owner.
     if(!remotePrefs.getBoolean(PREF_REMOTE_ENABLED,false)){
-      stopSelf();return START_NOT_STICKY;
+      stopping=true;closeRemoteSockets();PhoneDirectMcp.stop(this);stopSelf(id);return START_NOT_STICKY;
     }
     startForeground(2101,notification(),ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE);
-    if(transfers==null)initializeAuthorizedService();
-    if(!alive||acceptThread==null||!acceptThread.isAlive()){
-      listenerOwner=this;alive=true;acceptThread=new Thread(this::serve,"asterion-agent");
-      acceptThread.start();
-    }
-    running=true;PhoneDirectMcp.start(this);
+    try{token(this);}catch(RuntimeException unavailable){stopSelf(id);return START_NOT_STICKY;}
+    if(!remotePrefs.getBoolean(PREF_REMOTE_ENABLED,false)){stopSelf(id);return START_NOT_STICKY;}
+    stopping=false;
+    if(listenerOwner!=this){listenerOwner=this;listenerReady=false;}
+    // Bind independent private transport before opening native cognition or
+    // restoring file/work journals. Auth and owner opt-in are already live.
+    ensureListener();PhoneDirectMcp.start(this);
     if(displayRelay==null)displayRelay=new PhoneDisplayRelay(this);
-    displayRelay.start();return START_STICKY;
+    displayRelay.start();
+    initializeTransportInfrastructure();scheduleDurableRecovery(0);
+    return START_STICKY;
+  }
+  private synchronized void ensureListener(){
+    if(!ownsAuthorizedService())return;
+    if(acceptThread!=null&&acceptThread.isAlive())return;
+    alive=true;running=true;listenerReady=false;
+    acceptThread=new Thread(this::serve,"asterion-agent");acceptThread.start();
   }
   /** Recover from a transient socket failure; do not silently disable the owner's session. */
   private boolean privatePeer(java.net.InetAddress peer){
@@ -256,7 +320,7 @@ public final class AgentService extends Service {
         s.bind(new java.net.InetSocketAddress(PORT));
         if(!alive||listenerOwner!=this)break;
         listenerReady=true;
-        if(lanRefresh!=null)lanRefresh.networkChanged();
+        if(ownsAuthorizedService()&&lanRefresh!=null)lanRefresh.networkChanged();
         while(alive){
           Socket client=s.accept();
           if(!privatePeer(client.getInetAddress())){
@@ -320,7 +384,7 @@ public final class AgentService extends Service {
   boolean authenticatedSessionActive(String pairedToken){
     SharedPreferences p=getSharedPreferences("agent",MODE_PRIVATE);
     String saved=p.getString("token","");
-    return alive&&listenerOwner==this&&p.getBoolean(PREF_REMOTE_ENABLED,false)&&
+    return !stopping&&alive&&listenerOwner==this&&p.getBoolean(PREF_REMOTE_ENABLED,false)&&
       pairedToken!=null&&saved.length()>32&&java.security.MessageDigest.isEqual(
         saved.getBytes(StandardCharsets.UTF_8),pairedToken.getBytes(StandardCharsets.UTF_8));
   }
@@ -354,6 +418,10 @@ public final class AgentService extends Service {
       ControlEventJournal.write(this,"security_failure","remote_api","rejected",
         "owner_policy_denied",0);
       json(out,403,error("Denied by owner's local Control security level"));return;
+    }
+    if((path.startsWith("/transfer/")&&!path.startsWith("/transfer/export/")&&transfers==null)||
+       (path.startsWith("/continuation/")&&continuation==null)||(path.startsWith("/cycles/")&&(continuation==null||cycles==null))){
+      json(out,503,error("Phone service recovering authorized durable state"));return;
     }
     if(method.equals("PUT")&&path.startsWith("/transfer/chunk/")){
       String id=path.substring("/transfer/chunk/".length());
@@ -798,14 +866,16 @@ public final class AgentService extends Service {
       .put("battery",b).put("memory_available",mem.availMem).put("memory_total",mem.totalMem)
       .put("storage_available",disk.getAvailableBytes()).put("storage_total",disk.getTotalBytes())
       .put("thermals",thermals).put("performance",PerformanceManager.status(this))
-      .put("remote_transport",TransportConnectivity.report(this));
+      .put("remote_transport",TransportConnectivity.report(this)).put("service_recovery",recoveryStatus());
   }
   @Override public void onDestroy(){
-    ControlCognitionRuntime.serviceAvailability(this,false);
+    stopping=true;durableRecovery.shutdownNow();
     if(getSharedPreferences("agent",MODE_PRIVATE).getBoolean(PREF_REMOTE_ENABLED,false))
       ConnectionDiagnostics.failure(this,"agent_stopped","Android stopped the phone control service");
     closeRemoteSockets();
     if(listenerOwner==this){listenerOwner=null;running=false;listenerReady=false;}
+    PhoneDirectMcp.stop(this);if(displayRelay!=null)displayRelay.close();
+    ControlCognitionRuntime.serviceAvailability(this,false,()->listenerOwner==null);
     if(lanRefresh!=null)lanRefresh.close();
     if(networkManager!=null&&networkCallback!=null){
       try{networkManager.unregisterNetworkCallback(networkCallback);}catch(Exception ignored){}
@@ -813,8 +883,7 @@ public final class AgentService extends Service {
     if(networkManager!=null&&physicalLanCallback!=null){
       try{networkManager.unregisterNetworkCallback(physicalLanCallback);}catch(Exception ignored){}
     }
-    if(displayRelay!=null)displayRelay.close();
-    PhoneDirectMcp.stop(this);clients.shutdownNow();observer.shutdownNow();
+    clients.shutdownNow();observer.shutdownNow();
     cycleSupervisor.shutdownNow();phoneBridgePoller.shutdownNow();nexusRepairReceipts.shutdownNow();super.onDestroy();}
   @Override public IBinder onBind(Intent i){return null;}
 }

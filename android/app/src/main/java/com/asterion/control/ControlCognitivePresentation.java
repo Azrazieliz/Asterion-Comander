@@ -132,7 +132,9 @@ public final class ControlCognitivePresentation {
         if(("asterion.control.objective-source-repair/1".equals(result.opt("schema"))||"asterion.control.source-autodiscovered-repair/1".equals(result.opt("schema")))&&Boolean.FALSE.equals(result.opt("publicationAuthorized"))){
             JSONObject discovery=result.optJSONObject("entryDiscovery"),candidate=result.optJSONObject("candidate");
             String state=result.optString("state"),lead;
-            if("objective-derived-isolated-repair-proposed".equals(state)&&candidate!=null&&Boolean.FALSE.equals(result.opt("originalSnapshotModified")))
+            if(ControlExactCompilerSource.staticCandidateAvailable(result))
+                lead="Constructed "+result.optJSONObject("sourceProposal").optJSONArray("sourceEdits").length()+" exact static source correction(s) for review. The original source candidate can enter separate compiler-only diagnosis or independent behavior verification; the native interpreter did not qualify it.";
+            else if("objective-derived-isolated-repair-proposed".equals(state)&&candidate!=null&&Boolean.FALSE.equals(result.opt("originalSnapshotModified")))
                 lead="Proposed isolated source correction: "+candidate.optString("sourcePath","original source")+". The generated objective cases are not independent validation.";
             else if("source-entry-discovery-unresolved".equals(state))lead="The original objective did not establish an unambiguous source function. No source was changed.";
             else if("objective-repair-not-supported".equals(state))lead="No contradiction was observed in the covered explicit original conditions. Complete intended behavior has not been established.";

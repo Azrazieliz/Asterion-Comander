@@ -1087,6 +1087,7 @@ final class AssistantSession {
                 final String nativeSpeechLanguage=AssistantNativeSpeech.language(result,nativeSpeechText);
                     final String nativeSpeechExpression=AssistantNativeSpeech.expression(result,NativeReadbackText.prose(nativeSpeechText));
                 final JSONObject wholeProject=ControlCognitivePresentation.wholeProjectProposal(result,exact);
+                final AssistantRetainedGeneratedSource.Digests generatedPins=retain?AssistantRetainedGeneratedSource.digests(result,wholeProject,response.nativeTaskId):null;
                 final JSONObject nativePublication=AssistantNativePublication.fromResult(result,exact);
                 String antecedents="";
                 if("unresolved".equals(reply.state())&&!request.isCancelled()){
@@ -1102,7 +1103,7 @@ final class AssistantSession {
                         (!request.isCancelled()?priorReferenceNote:"")+
                         (incompleteRetrieval&&!request.isCancelled()?"\n\nProject memory retrieval was incomplete this turn.":"")+
                         (incompleteWorkRecall.get()&&!request.isCancelled()?"\n\nWork recall was incomplete this turn.":""),shown.state());
-                    if(delivered&&!request.isCancelled()&&conversation==target&&project.equals(target.project)){if(retain){if(originalOwnerSourceIdentity!=null)target.associateOriginalOwnerSourceIdentity(response,originalOwnerSourceIdentity);if(originalOwnerCorrectionLanguage!=null)target.associateOriginalOwnerCorrectionLanguage(response,originalOwnerCorrectionLanguage);}response.associateNativeOutcome(shown,response.text);if(shown.exactActionProposal())response.nativeActionProposalDigest=actualActionDigest;response.nativeVisual=nativeVisual;response.nativePublication=AssistantNativePublication.bindToMessage(nativePublication,response);response.nativeWholeProjectProposal=wholeProject;response.nativeResponseLanguage=shown.communicative()&&response.text.equals(nativeSpeechText)?nativeSpeechLanguage:"";response.nativeSpeechExpression=shown.communicative()&&response.text.equals(nativeSpeechText)&&nativeSpeechExpression!=null?nativeSpeechExpression:"";}
+                    if(delivered&&!request.isCancelled()&&conversation==target&&project.equals(target.project)){if(retain){if(originalOwnerSourceIdentity!=null)target.associateOriginalOwnerSourceIdentity(response,originalOwnerSourceIdentity);if(originalOwnerCorrectionLanguage!=null)target.associateOriginalOwnerCorrectionLanguage(response,originalOwnerCorrectionLanguage);}response.associateNativeOutcome(shown,response.text);if(shown.exactActionProposal())response.nativeActionProposalDigest=actualActionDigest;response.nativeVisual=nativeVisual;response.nativePublication=AssistantNativePublication.bindToMessage(nativePublication,response);response.nativeWholeProjectProposal=wholeProject;if(retain)response.retainedGeneratedSource=AssistantRetainedGeneratedSource.bind(target,source,response,generatedPins);response.nativeResponseLanguage=shown.communicative()&&response.text.equals(nativeSpeechText)?nativeSpeechLanguage:"";response.nativeSpeechExpression=shown.communicative()&&response.text.equals(nativeSpeechText)&&nativeSpeechExpression!=null?nativeSpeechExpression:"";}
                     // Stop can win after native return but before this callback. Do not remember
                     // a turn that the owner never received, or discard history on a contextless reply.
                     if(delivered&&conversation==target&&project.equals(target.project)&&scope.equals(transientConversation)
@@ -1316,28 +1317,45 @@ final class AssistantSession {
         return (failure instanceof IllegalArgumentException&&"task_not_found".equals(reason))
             ||(failure instanceof SecurityException&&"conversation_task_scope_changed".equals(reason));
     }
+    static boolean canRecoverNativeWork(AssistantConversation owner,AssistantConversation.Message response){
+        int n=owner.messages.size();
+        if(owner.privateWindows()||n<2||owner.messages.get(n-1)!=response||
+            !"assistant".equals(response.role)||response.nativeTaskId.isEmpty()||
+            !java.util.Set.of("interrupted","suspended").contains(response.state)||response.visual||response.reviewedEvidence||response.captureComparison)return false;
+        AssistantConversation.Message original=owner.messages.get(n-2);
+        return "user".equals(original.role)&&!original.text.isBlank()&&original.sourceId.isEmpty()&&original.reviewedSources==null;
+    }
     void recoverNativeWork(Context context){
-        if(busy()||activeRequest!=null||conversation.messages.isEmpty())return;
-        AssistantConversation owner=conversation;AssistantConversation.Message response=owner.messages.get(owner.messages.size()-1);
-        if(response.nativeTaskId.isEmpty()||!java.util.Set.of("interrupted","suspended").contains(response.state))return;
+        if(busy()||activeRequest!=null||!ControlAssistantPreferences.saveHistory(context)||conversation.privateWindows()||conversation.messages.size()<2)return;
+        AssistantConversation owner=conversation;
+        AssistantConversation.Message response=owner.messages.get(owner.messages.size()-1),original=owner.messages.get(owner.messages.size()-2);
+        if(!canRecoverNativeWork(owner,response))return;
+        String exact=original.text.strip(),project=owner.project;
         Context app=context.getApplicationContext();InferenceGate.Request request=new InferenceGate.Request();activeRequest=request;
         String taskId=response.nativeTaskId,previousText=response.text;
-        response.state="running";long generation=++owner.revision;status="Resuming retained native work";changed();
+        response.state="running";long generation=++owner.revision;status="Reopening retained native work";changed();
         work.execute(()->{try{
-            JSONObject result=ControlCognitionRuntime.get(app).awaitConversation(taskId,owner.id,request::isCancelled);
+            ControlCognitionRuntime runtime=ControlCognitionRuntime.get(app);
+            runtime.verifyRetainedConversationRequest(taskId,owner.id,project,exact);
+            JSONObject result=runtime.awaitConversation(taskId,owner.id,request::isCancelled);
+            if(!taskId.equals(result.opt("taskId")))throw new SecurityException("conversation_task_scope_changed");
+            runtime.verifyRetainedConversationRequest(taskId,owner.id,project,exact);
             ControlCognitivePresentation.Reply reply=ControlCognitiveResult.reply(ControlNativeCognition.OPERATION,result);
             JSONObject actualAction=ControlCognitivePresentation.exactActionProposal(result);
             String actionDigest=actualAction==null?"":ControlCognitiveTasks.requestSha256(actualAction);
-            final JSONObject nativeVisual=AssistantNativeVisual.fromResult(result,null);
+            final JSONObject nativeVisual=AssistantNativeVisual.fromResult(result,exact);
             final String nativeSpeechText=result.optString("answer","");
                     final JSONObject originalOwnerCorrectionLanguage=result.optJSONObject("actualOriginalOwnerCorrectionLanguageObservation");final JSONObject originalOwnerSourceIdentity=result.optJSONObject("actualOriginalOwnerSourceIdentity");
             final String nativeSpeechLanguage=AssistantNativeSpeech.language(result,nativeSpeechText);
                     final String nativeSpeechExpression=AssistantNativeSpeech.expression(result,NativeReadbackText.prose(nativeSpeechText));
-                final JSONObject nativePublication=AssistantNativePublication.fromResult(result,null);
+                final JSONObject nativePublication=AssistantNativePublication.fromResult(result,exact);
+            final JSONObject wholeProject=ControlCognitivePresentation.wholeProjectProposal(result,exact);
+            final AssistantRetainedGeneratedSource.Digests generatedPins=AssistantRetainedGeneratedSource.digests(result,wholeProject,taskId);
             main.post(()->{if(activeRequest!=request)return;activeRequest=null;
                 ControlCognitivePresentation.Reply shown=reply.forDelivery(request.isCancelled());
-                if(conversation!=owner||!owner.update(generation,shown.text(),shown.state()))return;
-                if(!request.isCancelled()){if(ControlAssistantPreferences.saveHistory(app)){if(originalOwnerSourceIdentity!=null)owner.associateOriginalOwnerSourceIdentity(response,originalOwnerSourceIdentity);if(originalOwnerCorrectionLanguage!=null)owner.associateOriginalOwnerCorrectionLanguage(response,originalOwnerCorrectionLanguage);}response.associateNativeOutcome(shown,response.text);if(shown.exactActionProposal())response.nativeActionProposalDigest=actionDigest;response.nativeVisual=nativeVisual;response.nativePublication=AssistantNativePublication.bindToMessage(nativePublication,response);response.nativeResponseLanguage=shown.communicative()&&response.text.equals(nativeSpeechText)?nativeSpeechLanguage:"";response.nativeSpeechExpression=shown.communicative()&&response.text.equals(nativeSpeechText)&&nativeSpeechExpression!=null?nativeSpeechExpression:"";}
+                if(conversation!=owner||!project.equals(owner.project)||!taskId.equals(response.nativeTaskId)||
+                    !owner.messages.contains(original)||!exact.equals(original.text.strip())||!owner.update(generation,shown.text(),shown.state()))return;
+                if(!request.isCancelled()&&ControlAssistantPreferences.saveHistory(app)){if(originalOwnerSourceIdentity!=null)owner.associateOriginalOwnerSourceIdentity(response,originalOwnerSourceIdentity);if(originalOwnerCorrectionLanguage!=null)owner.associateOriginalOwnerCorrectionLanguage(response,originalOwnerCorrectionLanguage);response.associateNativeOutcome(shown,response.text);if(shown.exactActionProposal())response.nativeActionProposalDigest=actionDigest;response.nativeVisual=nativeVisual;response.nativePublication=AssistantNativePublication.bindToMessage(nativePublication,response);response.nativeWholeProjectProposal=wholeProject;response.retainedGeneratedSource=AssistantRetainedGeneratedSource.bind(owner,original,response,generatedPins);response.nativeResponseLanguage=shown.communicative()&&response.text.equals(nativeSpeechText)?nativeSpeechLanguage:"";response.nativeSpeechExpression=shown.communicative()&&response.text.equals(nativeSpeechText)&&nativeSpeechExpression!=null?nativeSpeechExpression:"";}
                 status=shown.settledLabel("Retained native objective fulfilled","Retained work remains unresolved");save(app);changed();});
         }catch(Exception|LinkageError failure){
             boolean unavailable=missingRetainedTurn(failure);

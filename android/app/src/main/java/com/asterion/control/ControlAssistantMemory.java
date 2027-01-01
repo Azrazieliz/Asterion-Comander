@@ -599,6 +599,10 @@ final class ControlAssistantMemory {
                     .put("capture_comparison",m.captureComparison).put("reviewed_evidence",m.reviewedEvidence).put("visual",m.visual).put("visual_evidence",m.visualEvidence)
                     .put("native_task_id",m.nativeTaskId).put("reviewed_local_work_root",m.reviewedLocalWorkRoot)
                     .put("source_id",m.sourceId).put("source_name",m.sourceName).put("source_project",m.sourceProject);
+                if(m.retainedGeneratedSource!=null&&"assistant".equals(m.role)){
+                    int at=conversation.messages.indexOf(m);if(at>0&&AssistantRetainedGeneratedSource.current(m.retainedGeneratedSource,conversation,conversation.messages.get(at-1),m))
+                        entry.put("retained_generated_source",m.retainedGeneratedSource);
+                }
                 if(m.retainedElysiumOrdinaryExchange!=null&&"assistant".equals(m.role)){
                     int at=conversation.messages.indexOf(m);if(at>0){var prior=conversation.messages.get(at-1);
                         if("user".equals(prior.role)&&ElysiumOrdinaryHandoff.storedCurrent(m.retainedElysiumOrdinaryExchange,conversation.project,conversation.id,prior.id,prior.text,m.id,m.text,m.nativeOutcomePresentation))entry.put("elysium_ordinary_handoff",m.retainedElysiumOrdinaryExchange);}
@@ -1168,6 +1172,8 @@ final class ControlAssistantMemory {
 
                     if("user".equals(loaded.role)){loaded.nativeOriginalOwnerSourceIdentity=AssistantConversation.currentOriginalOwnerSourceIdentity(m.optJSONObject("native_original_owner_source_identity"),loaded.text);loaded.nativeOriginalOwnerCorrectionLanguage=AssistantConversation.currentOwnerCorrectionLanguage(m.optJSONObject("native_original_owner_correction_language"),loaded.text);loaded.explicitOwnerReplyOutcomeReviews=m.optJSONArray("explicit_owner_reply_outcome_reviews");}
                     loaded.nativeTaskId=m.optString("native_task_id","");
+                    JSONObject generated=m.optJSONObject("retained_generated_source");
+                    if(i>0&&AssistantRetainedGeneratedSource.current(generated,out,out.messages.get(i-1),loaded))loaded.retainedGeneratedSource=generated;
                     String localRoot=m.optString("reviewed_local_work_root","");
                     if(loaded.reviewedEvidence&&localRoot.matches("transient:[0-9a-f]{64}"))loaded.reviewedLocalWorkRoot=localRoot;
                     if(loaded.visualEvidence.length()>2048)throw new IllegalStateException("invalid_visual_evidence");

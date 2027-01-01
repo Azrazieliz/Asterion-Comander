@@ -30,6 +30,7 @@ final class AssistantConversation {
         JSONObject nativePublication; // exact source-bound native publication export
         JSONObject nativeVisual; // bounded, data-only visual from an actual delivered native answer
         JSONObject nativeWholeProjectProposal; // current process exact native source proposal, never restored from text
+        JSONObject retainedGeneratedSource; // exact task and portfolio pins, never source text or authority
         JSONObject nativeOutcomePresentation; // delivered display accounting only; no action authority
         JSONObject retainedElysiumOrdinaryExchange; // exact owner-approved original typed exchange; never copied in a fork
         JSONObject nativeOriginalOwnerSourceIdentity; // exact current native input source identity, never correctness

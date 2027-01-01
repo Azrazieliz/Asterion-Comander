@@ -17,6 +17,14 @@ class FrameAdmission:
             return None
         return self._generation, self._clock()
 
+    def capture_display(self):
+        # A long input may continue to display pixels without making them
+        # actionable. Only the exact generation can display those pixels.
+        return self._generation, self._clock()
+
+    def display_current(self, stamp):
+        return stamp is not None and stamp[0] == self._generation
+
     def current(self, stamp):
         return (stamp is not None and self._active is None
                 and stamp[0] == self._generation)

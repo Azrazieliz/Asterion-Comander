@@ -150,13 +150,12 @@ final class AndroidMcp {
   private static JSONObject invoke(AgentService owner,String name,JSONObject args)throws Exception{
     if(!ControlSecurityPolicy.canTool(owner,name))
       throw new SecurityException("Remote tool denied by local owner security level");
-    ContinuationLedger ledger=ContinuationLedger.get(owner);
     switch(name){
       case "control_phone_status":
         return textContent(new JSONObject().put("ok",true).put("android",Build.VERSION.RELEASE)
           .put("device",Build.MODEL).put("capture",CaptureService.active)
           .put("accessibility",ControlAccessibilityService.active!=null)
-          .put("version",owner.getPackageManager().getPackageInfo(owner.getPackageName(),0).versionName));
+          .put("version",owner.getPackageManager().getPackageInfo(owner.getPackageName(),0).versionName).put("service_recovery",owner.recoveryStatus()));
       case "control_phone_bridge_status":
       case "control_phone_direct_status":return textContent(PhoneDirectMcp.status());
       case "control_phone_installed_identity":{
@@ -256,13 +255,13 @@ final class AndroidMcp {
         return textContent(service.requestNewChat());
       }
       case "control_phone_continuation_status":{
-        JSONObject state=ledger.status();state.remove("pending");return textContent(state);
+        JSONObject state=owner.continuationStore().status();state.remove("pending");return textContent(state);
       }
-      case "control_phone_continuation_queue":return textContent(ledger.queue(args));
-      case "control_phone_continuation_dispatch":return textContent(ledger.dispatch());
-      case "control_phone_continuation_ack":return textContent(ledger.acknowledge(
+      case "control_phone_continuation_queue":return textContent(owner.continuationStore().queue(args));
+      case "control_phone_continuation_dispatch":return textContent(owner.continuationStore().dispatch());
+      case "control_phone_continuation_ack":return textContent(owner.continuationStore().acknowledge(
         args.getString("checkpoint_id"),args.getString("response_receipt")));
-      case "control_phone_continuation_cancel":return textContent(ledger.cancel());
+      case "control_phone_continuation_cancel":return textContent(owner.continuationStore().cancel());
       case "control_phone_observation_status":return textContent(AppObservation.status(owner));
       case "control_phone_observation_events":return textContent(AppObservation.recentEvents(owner,80));
       case "control_phone_observation_frame":return imageContent(AppObservation.latestRecordedFrame(owner));
@@ -272,7 +271,7 @@ final class AndroidMcp {
       case "control_phone_network_status":return textContent(TransportConnectivity.report(owner));
       case "control_phone_cycle_status":return textContent(new JSONObject()
         .put("controller","chatgpt").put("android_autonomous_cycle",false)
-        .put("checkpoint",ledger.status()));
+        .put("checkpoint",owner.continuationStore().status()));
       case "control_phone_cycle_start":
       case "control_phone_cycle_pause":
       case "control_phone_cycle_resume":
@@ -348,6 +347,10 @@ final class AndroidMcp {
         default:result.put("error",new JSONObject().put("code",-32601)
           .put("message","Unknown MCP method"));break;
       }
+    }catch(AgentService.SubsystemRecoveringException recovering){
+      try{result.put("error",new JSONObject().put("code",-32051)
+        .put("message","Phone service recovering authorized durable state").put("data",new JSONObject().put("effect_dispatched",false)));}
+      catch(Exception ignored){}
     }catch(Exception e){
       try{result.put("error",new JSONObject().put("code",-32000)
         .put("message",e.getClass().getSimpleName()+": "+String.valueOf(e.getMessage())));}

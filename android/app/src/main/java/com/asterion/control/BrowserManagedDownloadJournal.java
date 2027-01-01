@@ -56,6 +56,26 @@ final class BrowserManagedDownloadJournal {
             });
         }
     }
+    record CancelIdentity(long id,String host,long queuedMs){}
+    static CancelIdentity cancelIdentity(SharedPreferences prefs,long id)throws Exception{
+        synchronized(LOCK){
+            JSONObject row=find(new JSONArray(prefs.getString(KEY,"[]")),id);
+            if(row.has(BASELINE)||row.has("cancelled_ms"))throw new IOException("This transfer is not available for cancellation.");
+            Object stamp=row.opt("queued_ms"),host=row.opt("host");
+            if(!(host instanceof String)||!(stamp instanceof Number)||((Number)stamp).longValue()<=0)
+                throw new IOException("Original Browser download identity unavailable.");
+            return new CancelIdentity(id,(String)host,((Number)stamp).longValue());
+        }
+    }
+    static void retainCancellation(SharedPreferences prefs,CancelIdentity reviewed,long now)throws Exception{
+        synchronized(LOCK){
+            if(!reviewed.equals(cancelIdentity(prefs,reviewed.id())))throw new IOException("Browser download changed.");
+            JSONArray entries=new JSONArray(prefs.getString(KEY,"[]"));
+            JSONObject row=find(entries,reviewed.id());
+            row.put("cancelled_ms",now);
+            commit(prefs,entries);
+        }
+    }
     private static BrowserDownloadContract.DestinationEvidence retained(JSONObject row,String uri,long expected)throws IOException{
         if(!row.has(BASELINE))return null;
         JSONObject checkpoint=row.optJSONObject(BASELINE);

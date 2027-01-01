@@ -27,7 +27,7 @@ final class BrowserSavedFileReview {
                 throw new IllegalArgumentException("Invalid saved-file checksum receipt.");
         }
     }
-    record Reviewed(Identity identity,StructStat stat,Bitmap preview){}
+    record Reviewed(Identity identity,StructStat stat,Bitmap preview,BrowserDownloadRisk.Kind kind){}
     interface Source {
         Identity identity() throws Exception;
         ParcelFileDescriptor open() throws Exception;
@@ -43,21 +43,32 @@ final class BrowserSavedFileReview {
         try(ParcelFileDescriptor file=source.open()){
             StructStat stat=readStat(file,before);
             verifyOriginal(file,before,cancelled);
+            BrowserDownloadRisk.Kind kind=headerKind(file,cancelled);
             Bitmap preview=null;
             try{
-                if(stat.st_size>0&&stat.st_size<=IMAGE_BYTES&&BITMAP_TYPES.contains(before.mime()))
+                if(!BrowserDownloadRisk.active(kind)&&stat.st_size>0&&stat.st_size<=IMAGE_BYTES&&BITMAP_TYPES.contains(before.mime()))
                     preview=preview(file);
                 if(!same(stat,readStat(file,before))||!before.equals(source.identity()))
                     throw new IOException("The saved file changed while opening.");
                 try(ParcelFileDescriptor reopened=source.open()){
                     if(!same(stat,readStat(reopened,before)))throw new IOException("The saved file was replaced.");
                 }
-                return new Reviewed(before,stat,preview);
+                return new Reviewed(before,stat,preview,kind);
             }catch(Exception changed){
                 if(preview!=null)preview.recycle();
                 throw changed;
             }
         }
+    }
+    private static BrowserDownloadRisk.Kind headerKind(ParcelFileDescriptor file,
+            java.util.function.BooleanSupplier cancelled)throws Exception{
+        if(cancelled.getAsBoolean())throw new java.util.concurrent.CancellationException();
+        Os.lseek(file.getFileDescriptor(),0,OsConstants.SEEK_SET);
+        byte[] prefix;
+        try(java.io.InputStream in=new ParcelFileDescriptor.AutoCloseInputStream(ParcelFileDescriptor.dup(file.getFileDescriptor()))){
+            prefix=in.readNBytes(4096);
+        }finally{Os.lseek(file.getFileDescriptor(),0,OsConstants.SEEK_SET);}
+        return BrowserDownloadRisk.kind(prefix);
     }
     // A public Downloads row can be edited in place without changing its size;
     // row/descriptor identity alone cannot authenticate its publication contents.
@@ -81,7 +92,11 @@ final class BrowserSavedFileReview {
         if(!reviewed.identity().equals(before))throw new IOException("The saved download record changed.");
         try(ParcelFileDescriptor file=source.open()){
             if(!same(reviewed.stat(),readStat(file,before)))throw new IOException("The reviewed file changed.");
-            if(checkContent)verifyOriginal(file,before,cancelled);
+            if(checkContent){
+                verifyOriginal(file,before,cancelled);
+                if(headerKind(file,cancelled)!=reviewed.kind())
+                    throw new IOException("File format changed after review.");
+            }
             if(cancelled.getAsBoolean())throw new java.util.concurrent.CancellationException();
             if(!same(reviewed.stat(),readStat(file,before))||!before.equals(source.identity()))
                 throw new IOException("The saved file changed. Review it again before opening.");

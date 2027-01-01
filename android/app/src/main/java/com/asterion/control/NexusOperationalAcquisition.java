@@ -35,10 +35,10 @@ final class NexusOperationalAcquisition {
     static JSONObject inspectPackageIdentity(File exact,ControlNativeCognition.Kernel nativeKernel)throws Exception{
         File canonical=exact.getCanonicalFile();NexusLibraryProtocol.require(canonical.equals(exact)&&canonical.isFile(),"Exact host-reviewed native package required");
         JSONObject opened=nativeKernel.call(new JSONObject().put("operation","foundation.package.open").put("path",canonical.getAbsolutePath()).put("options",new JSONObject().put("inspectUntrusted",true).put("compute",false).put("edit",false)));
-        if(!Boolean.TRUE.equals(opened.opt("opened"))||!Boolean.FALSE.equals(opened.opt("computeGranted"))||!Boolean.FALSE.equals(opened.opt("editGranted")))throw new SecurityException("Read-only package inspection required");long handle=opened.getLong("handle");
-        try{JSONObject identity=nativeKernel.call(new JSONObject().put("operation","foundation.package.request").put("handle",handle).put("request",new JSONObject().put("method","capabilities")));
+        long handle=opened.optLong("handle",0);
+        try{if(handle<=0||!Boolean.TRUE.equals(opened.opt("opened"))||!Boolean.FALSE.equals(opened.opt("computeGranted"))||!Boolean.FALSE.equals(opened.opt("editGranted")))throw new SecurityException("Read-only package inspection required");JSONObject identity=nativeKernel.call(new JSONObject().put("operation","foundation.package.request").put("handle",handle).put("request",new JSONObject().put("method","capabilities")));
             NexusLibraryProtocol.require("asterion.native/1".equals(identity.opt("protocol"))&&Boolean.FALSE.equals(identity.opt("compute"))&&Boolean.FALSE.equals(identity.opt("edit"))&&Boolean.FALSE.equals(identity.opt("tasks"))&&NexusLibraryProtocol.sha(identity.optString("revision")),"Exact native package identity inspection required");return identity;
-        }finally{nativeKernel.call(new JSONObject().put("operation","foundation.package.close").put("handle",handle));}
+        }finally{if(handle>0)nativeKernel.call(new JSONObject().put("operation","foundation.package.close").put("handle",handle));}
     }
 
 }

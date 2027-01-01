@@ -203,6 +203,16 @@ async def local_phone_rpc(data: LocalPhoneRequest, request: Request):
         # reinterpret them as evidence that the WSS path is unavailable.
         error = answer.get("error")
         reason = error.get("message", "Native tool failed") if isinstance(error, dict) else "Native tool failed"
+        recovering_tools={"control_phone_transfer_start","control_phone_transfer_chunk","control_phone_transfer_status",
+                          "control_phone_transfer_finish","control_phone_transfer_cancel","control_phone_continuation_status",
+                          "control_phone_continuation_queue","control_phone_continuation_dispatch","control_phone_continuation_ack",
+                          "control_phone_continuation_cancel","control_phone_cycle_status"}
+        if (tool in recovering_tools and isinstance(error,dict) and error.get("code")==-32051
+                and reason=="Phone service recovering authorized durable state" and isinstance(error.get("data"),dict)
+                and set(error["data"])=={"effect_dispatched"} and error["data"]["effect_dispatched"] is False):
+            # RPC reached the phone; the specific journal was not admitted.
+            # Safe reads can wait/recheck; this does not authorize mutation replay.
+            raise HTTPException(503,detail={"state":"phone_subsystem_recovering","dispatched":True,"effect_dispatched":False})
         raise HTTPException(424, detail={"state": "phone_tool_error", "dispatched": True,
                                          "reason": str(reason)[:240]})
     result = answer.get("result")

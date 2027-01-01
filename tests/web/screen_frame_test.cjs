@@ -233,3 +233,24 @@ test('wrong monitor binding cannot publish or authorize a desktop gesture',async
  assert.equal(socket.closed,true);
  await assert.rejects(f.ui.controlInput('desktop',{action:'click',x:10,y:10},1),/No input was sent/);
 });
+
+test('Windows input receipt retires pre-acknowledgement decoded frames until the exact next frame is displayed',async()=>{
+ const f=fixture();f.ui.startLive();const socket=f.sockets[0];socket.readyState=1;socket.onopen();
+ const monitor={index:1,left:-100,top:0,width:640,height:480};
+ socket.onmessage({data:JSON.stringify({type:'stream_binding',monitor,post_input_frame_v1:true,text_stream_v1:true})});
+ const frame=id=>{const binary=new ArrayBuffer(16),view=new DataView(binary);view.setBigUint64(0,BigInt(id));view.setUint16(8,0xffd8);view.setUint16(14,0xffd9);return binary;};
+ socket.onmessage({data:frame(1)});await new Promise(resolve=>setImmediate(resolve));
+ const pending=f.ui.controlInput('desktop',{action:'click',x:13,y:14},1);
+ socket.onmessage({data:frame(2)});await new Promise(resolve=>setImmediate(resolve)); // pixels during OS input
+ socket.onmessage({data:JSON.stringify({type:'input_ack',id:'1',ok:true,after_frame_id:2})});
+ assert.equal((await pending).ok,true);
+ await assert.rejects(f.ui.controlInput('desktop',{action:'click',x:13,y:14},2),/No input was sent/);
+ assert.equal(socket.sent.length,2);
+ socket.onmessage({data:frame(3)});await new Promise(resolve=>setImmediate(resolve));
+ await assert.rejects(f.ui.controlInput('desktop',{action:'click',x:13,y:14},2),/No input was sent/);
+ const following=f.ui.controlInput('desktop',{action:'click',x:13,y:14},3);
+ assert.equal(socket.sent.at(-1).frame_id,3);
+ socket.onmessage({data:JSON.stringify({type:'input_ack',id:'2',ok:true,after_frame_id:2})}); // impossible causal floor
+ await assert.rejects(following,/post-input frame receipt not verified/);
+ assert.equal(socket.closed,true);
+});

@@ -2355,6 +2355,7 @@ public final class BrowserActivity extends Activity {
         String host=uri.getHost()==null?"website":uri.getHost();
         String filename=browserDownloadName(url,disposition,mime);
         String size=length>=0?(" · "+(length/1024)+" KB"):"";
+        String warning=BrowserDownloadRisk.offered(filename,mime);
         BrowserTab originTab=current();
         long epoch=originTab==null?-1:originTab.navigationEpoch;
         String origin=privateDownload?"":BrowserDownloadContract.httpsOriginOf(url);
@@ -2377,7 +2378,8 @@ public final class BrowserActivity extends Activity {
             .setMessage(filename+"\n"+host+size+"\n\n"+(signedIn?
                 "Save using this site’s signed-in session. The session won’t be forwarded to another site.":
                 "Save with Android Downloads without sharing Browser sign-in.")+
-                (privateDownload?" The file and its Android download record remain outside private browsing.":""))
+                (privateDownload?" The file and its Android download record remain outside private browsing.":"")+
+                (warning.isEmpty()?"":"\n\n"+warning))
             .setPositiveButton("Save", (dialog,which)->{
                 if(!claimReview.getAsBoolean())return;
                 if(signedIn){
@@ -2449,7 +2451,9 @@ public final class BrowserActivity extends Activity {
         receipts.addView(info);
         add(pane,receipts);
         receipts.getLayoutParams().height=Math.min(dp(325),getResources().getDisplayMetrics().heightPixels/3);
-        List<SavedBrowserDownload> completed=new ArrayList<>();
+        List<SavedBrowserDownload> completed=new ArrayList<>(),cancelable=new ArrayList<>();
+        TextView cancel=control("Cancel an active download",()->chooseDownloadCancellation(manager,cancelable));
+        cancel.setEnabled(false);add(pane,cancel);
         TextView open=control("Open or preview a saved file",()->chooseDownloadReadback(manager,completed,true));
         TextView verify=control("Verify a saved file",()->chooseDownloadReadback(manager,completed,false));
         open.setEnabled(false);verify.setEnabled(false);
@@ -2468,19 +2472,25 @@ public final class BrowserActivity extends Activity {
         final Runnable[] runner=new Runnable[1];
         runner[0]=()->{
             if(!dialog.isShowing())return;
-            completed.clear();open.setEnabled(false);verify.setEnabled(false);
+            completed.clear();cancelable.clear();cancel.setEnabled(false);open.setEnabled(false);verify.setEnabled(false);
             try{
                 JSONArray saved=new JSONArray(browserPrefs.getString("downloads","[]"));
                 List<Long> ids=new ArrayList<>();
                 List<String> hosts=new ArrayList<>();
+                StringBuilder cancelledRows=new StringBuilder();
                 for(int i=0;i<saved.length()&&i<40;i++){
                     JSONObject entry=saved.optJSONObject(i);
                     if(entry!=null&&entry.optLong("id",0)>0){
-                        ids.add(entry.optLong("id"));
-                        hosts.add(entry.optString("host","Download"));
+                        if(entry.optLong("cancelled_ms",0)>0){
+                            if(cancelledRows.length()>0)cancelledRows.append("\n\n");
+                            cancelledRows.append(entry.optString("host","Download")).append(" • Cancelled by owner");
+                        }else{
+                            ids.add(entry.optLong("id"));
+                            hosts.add(entry.optString("host","Download"));
+                        }
                     }
                 }
-                if(ids.isEmpty()){info.setText("No browser downloads queued.");}
+                if(ids.isEmpty()){info.setText(cancelledRows.length()==0?"No browser downloads queued.":cancelledRows.toString());}
                 else{
                     long[] filters=new long[ids.size()];
                     for(int i=0;i<ids.size();i++)filters[i]=ids.get(i);
@@ -2515,15 +2525,17 @@ public final class BrowserActivity extends Activity {
                                 if(status==DownloadManager.STATUS_RUNNING)
                                     rows.append(" • ").append(received*100/total).append("%");
                             }
-                            if(status==DownloadManager.STATUS_SUCCESSFUL){
-                                String name=cursor.getString(cursor.getColumnIndexOrThrow(DownloadManager.COLUMN_TITLE));
+                            String name=cursor.getString(cursor.getColumnIndexOrThrow(DownloadManager.COLUMN_TITLE));
+                            if(status==DownloadManager.STATUS_SUCCESSFUL)
                                 completed.add(new SavedBrowserDownload(id,hosts.get(ix),name));
-                            }
+                            else if(activeDownloadStatus(status))
+                                cancelable.add(new SavedBrowserDownload(id,hosts.get(ix),name));
                             displayed++;
                         }
                     }
-                    open.setEnabled(!completed.isEmpty());verify.setEnabled(!completed.isEmpty());
-                    if(displayed==0)rows.append("No matching Android download receipts.");
+                    open.setEnabled(!completed.isEmpty());verify.setEnabled(!completed.isEmpty());cancel.setEnabled(!cancelable.isEmpty());
+                    if(displayed==0&&cancelledRows.length()==0)rows.append("No matching Android download receipts.");
+                    if(cancelledRows.length()>0){if(rows.length()>0)rows.append("\n\n");rows.append(cancelledRows);}
                     info.setText(rows.toString());
                 }
             }catch(Exception failure){info.setText("Android download status unavailable: "+
@@ -2533,6 +2545,68 @@ public final class BrowserActivity extends Activity {
         dialog.setOnDismissListener(d->updater.removeCallbacks(runner[0]));
         dialog.show();
         updater.post(runner[0]);
+    }
+
+    private static boolean activeDownloadStatus(int status){
+        return status==DownloadManager.STATUS_PENDING||status==DownloadManager.STATUS_RUNNING||status==DownloadManager.STATUS_PAUSED;
+    }
+    private static BrowserManagedDownloadCancellation.Status cancellationStatus(DownloadManager manager,long id){
+        try(Cursor row=manager.query(new DownloadManager.Query().setFilterById(id))){
+            if(row==null)return BrowserManagedDownloadCancellation.Status.UNKNOWN;
+            if(!row.moveToFirst())return BrowserManagedDownloadCancellation.Status.ABSENT;
+            if(row.getLong(row.getColumnIndexOrThrow(DownloadManager.COLUMN_ID))!=id)return BrowserManagedDownloadCancellation.Status.UNKNOWN;
+            int status=row.getInt(row.getColumnIndexOrThrow(DownloadManager.COLUMN_STATUS));
+            if(row.moveToNext())return BrowserManagedDownloadCancellation.Status.UNKNOWN;
+            return activeDownloadStatus(status)?BrowserManagedDownloadCancellation.Status.ACTIVE:
+                (status==DownloadManager.STATUS_SUCCESSFUL||status==DownloadManager.STATUS_FAILED?
+                    BrowserManagedDownloadCancellation.Status.TERMINAL:BrowserManagedDownloadCancellation.Status.UNKNOWN);
+        }
+    }
+    private void chooseDownloadCancellation(DownloadManager manager,List<SavedBrowserDownload> recent){
+        List<SavedBrowserDownload> choices=new ArrayList<>(recent);
+        if(choices.isEmpty()){notice("No active Browser download to cancel");return;}
+        CharSequence[] labels=new CharSequence[choices.size()];
+        for(int i=0;i<choices.size();i++)labels[i]=choices.get(i).label();
+        new AlertDialog.Builder(this).setTitle("Choose download to cancel")
+            .setItems(labels,(d,which)->{
+                if(which<0||which>=choices.size())return;
+                SavedBrowserDownload selected=choices.get(which);
+                try{
+                    BrowserManagedDownloadJournal.CancelIdentity review=BrowserManagedDownloadJournal.cancelIdentity(browserPrefs,selected.id);
+                    if(!selected.host.equals(review.host())||cancellationStatus(manager,selected.id)!=BrowserManagedDownloadCancellation.Status.ACTIVE){
+                        notice("This download is no longer active.");return;
+                    }
+                    new AlertDialog.Builder(this).setTitle("Cancel download?")
+                        .setMessage(selected.label()+"\n\nAndroid removes the partial file when cancelling. "
+                            +"If the download finishes at the exact moment you cancel, Android may remove that file too. "
+                            +"A download already reported as complete will not be removed.")
+                        .setPositiveButton("Cancel download",(confirmation,w)->cancelManagedDownload(manager,review))
+                        .setNegativeButton("Keep downloading",null).show();
+                }catch(Exception unavailable){notice("Download is no longer available for cancellation.");}
+            }).setNegativeButton("Close",null).show();
+    }
+    private void cancelManagedDownload(DownloadManager manager,BrowserManagedDownloadJournal.CancelIdentity review){
+        if(isFinishing()||isDestroyed())return;
+        try{downloadReadbackIo.execute(()->{
+            String message="Android cancellation could not be confirmed.";
+            try{
+                var result=BrowserManagedDownloadCancellation.cancel(review.id(),
+                    ()->review.equals(BrowserManagedDownloadJournal.cancelIdentity(browserPrefs,review.id())),
+                    new BrowserManagedDownloadCancellation.Provider(){
+                        public BrowserManagedDownloadCancellation.Status status(long id){return cancellationStatus(manager,id);}
+                        public int remove(long id){return manager.remove(id);}
+                    });
+                if(result==BrowserManagedDownloadCancellation.Result.NO_LONGER_ACTIVE)
+                    message="Download is no longer active. Nothing was removed.";
+                else if(result==BrowserManagedDownloadCancellation.Result.CANCELLED){
+                    message="Download cancelled by Android; Browser receipt could not be saved.";
+                    BrowserManagedDownloadJournal.retainCancellation(browserPrefs,review,System.currentTimeMillis());
+                    message="Download cancelled.";
+                }
+            }catch(Exception unavailable){/* No retry: removal may already have occurred. */}
+            String outcome=message;
+            runOnUiThread(()->{if(!isFinishing()&&!isDestroyed())notice(outcome);});
+        });}catch(java.util.concurrent.RejectedExecutionException stopped){notice("Download cancellation could not start.");}
     }
 
     private void showSignedInSaves(){
@@ -2681,6 +2755,10 @@ public final class BrowserActivity extends Activity {
                 }
                 info.setText(android.text.format.Formatter.formatFileSize(this,result.stat().st_size)+
                     " · "+(result.preview()!=null?"Local image preview":"Local file, no inline preview"));
+                String filename=title.contains(" • ")?title.substring(0,title.lastIndexOf(" • ")):title;
+                String warning=BrowserDownloadRisk.observed(filename,result.identity().mime(),result.kind());
+                if(!warning.isEmpty())page.add(page.body,page.text(warning,14,DesignSystem.WARNING,false));
+                else page.add(page.body,page.text("Local file type reviewed; no malware scan was performed.",12,DesignSystem.MUTED,false));
                 if(result.preview()!=null){
                     android.widget.ImageView image=new android.widget.ImageView(this);
                     image.setImageBitmap(result.preview());image.setAdjustViewBounds(true);
@@ -4321,11 +4399,14 @@ public final class BrowserActivity extends Activity {
     // A visible metadata/editor surface must not outlive the configured
     // authentication lease or remain open when the Browser leaves foreground.
     private void guardPasswordDialog(android.app.Dialog dialog){
+        guardPasswordDialog(dialog,this::managePasswordAccountAllowed);
+    }
+    private void guardPasswordDialog(android.app.Dialog dialog,java.util.function.BooleanSupplier valid){
         Handler handler=new Handler(Looper.getMainLooper());
         Runnable check=new Runnable(){
             @Override public void run(){
                 if(!dialog.isShowing())return;
-                if(!managePasswordAccountAllowed()){dialog.dismiss();return;}
+                if(!valid.getAsBoolean()){dialog.dismiss();return;}
                 handler.postDelayed(this,1000);
             }
         };
@@ -4335,49 +4416,55 @@ public final class BrowserActivity extends Activity {
         return passwordCenterOwnerVisible()&&ControlPasswordVault.canAccess(this);
     }
     private void reviewPasswordAccount(ControlPasswordVault.AccountSummary row){
-        if(!managePasswordAccountAllowed()){notice("Vault authorization expired");return;}
+        reviewPasswordAccount(row,this::managePasswordAccountAllowed,this::showPasswordCenter);
+    }
+    private void reviewPasswordAccount(ControlPasswordVault.AccountSummary row,
+            java.util.function.BooleanSupplier valid,Runnable resume){
+        if(!valid.getAsBoolean()){notice("Vault authorization expired");return;}
         AlertDialog dialog=new AlertDialog.Builder(this).setTitle("Saved login")
             .setMessage(row.origin()+"\n"+row.username()+"\n\nChange only the saved vault record, or remove it. Website sessions are unaffected.")
-            .setPositiveButton("Edit password",(d,w)->editReviewedPassword(row))
-            .setNeutralButton("Remove",(d,w)->confirmRemoveReviewedPassword(row))
-            .setNegativeButton("Back",(d,w)->showPasswordCenter()).create();
+            .setPositiveButton("Edit password",(d,w)->editReviewedPassword(row,valid,resume))
+            .setNeutralButton("Remove",(d,w)->confirmRemoveReviewedPassword(row,valid,resume))
+            .setNegativeButton("Back",(d,w)->resume.run()).create();
         if(dialog.getWindow()!=null)dialog.getWindow().addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE);
-        dialog.show();guardPasswordDialog(dialog);
+        dialog.show();guardPasswordDialog(dialog,valid);
     }
-    private void confirmRemoveReviewedPassword(ControlPasswordVault.AccountSummary row){
-        if(!managePasswordAccountAllowed())return;
+    private void confirmRemoveReviewedPassword(ControlPasswordVault.AccountSummary row,
+            java.util.function.BooleanSupplier valid,Runnable resume){
+        if(!valid.getAsBoolean())return;
         AlertDialog dialog=new AlertDialog.Builder(this).setTitle("Remove saved login?")
             .setMessage(row.origin()+"\n"+row.username()+"\nExisting website sessions will not be signed out.")
             .setPositiveButton("Remove",(d,w)->{
-                if(!managePasswordAccountAllowed())return;
+                if(!valid.getAsBoolean())return;
                 try{notice(ControlPasswordVault.removeReviewed(this,row)?"Saved login removed":"The saved login changed. Review it again.");}
                 catch(Exception unavailable){notice("The saved login could not be removed");}
-                showPasswordCenter();
-            }).setNegativeButton("Cancel",(d,w)->showPasswordCenter()).create();
+                resume.run();
+            }).setNegativeButton("Cancel",(d,w)->resume.run()).create();
         if(dialog.getWindow()!=null)dialog.getWindow().addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE);
-        dialog.show();guardPasswordDialog(dialog);
+        dialog.show();guardPasswordDialog(dialog,valid);
     }
-    private void editReviewedPassword(ControlPasswordVault.AccountSummary row){
-        if(!managePasswordAccountAllowed())return;
+    private void editReviewedPassword(ControlPasswordVault.AccountSummary row,
+            java.util.function.BooleanSupplier valid,Runnable resume){
+        if(!valid.getAsBoolean())return;
         LinearLayout form=DesignSystem.vertical(this);form.setPadding(dp(22),dp(8),dp(22),dp(8));
         EditText password=new EditText(this);password.setSingleLine(true);password.setHint("New saved password");
         password.setInputType(InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_VARIATION_PASSWORD);
         password.setSaveEnabled(false);password.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO);add(form,password);
         add(form,control("Generate strong password",()->password.setText(ControlPasswordVault.generatePassword())));
         AlertDialog dialog=new AlertDialog.Builder(this).setTitle("Edit saved login • "+row.origin())
-            .setView(form).setPositiveButton("Save",null).setNegativeButton("Cancel",(d,w)->showPasswordCenter()).create();
+            .setView(form).setPositiveButton("Save",null).setNegativeButton("Cancel",(d,w)->resume.run()).create();
         if(dialog.getWindow()!=null)dialog.getWindow().addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE);
         dialog.setOnDismissListener(d->password.setText(""));
         dialog.setOnShowListener(d->dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{
-            if(!managePasswordAccountAllowed()){dialog.dismiss();notice("Vault authorization expired");return;}
+            if(!valid.getAsBoolean()){dialog.dismiss();notice("Vault authorization expired");return;}
             String value=password.getText().toString();
             if(value.isBlank()||value.length()>4096){password.setError("Enter a password");return;}
             try{
                 notice(ControlPasswordVault.replaceReviewed(this,row,value)?"Saved password updated":"The saved login changed. Review it again.");
             }catch(Exception unavailable){notice("The saved password could not be changed");}
-            dialog.dismiss();showPasswordCenter();
+            dialog.dismiss();resume.run();
         }));
-        dialog.show();guardPasswordDialog(dialog);
+        dialog.show();guardPasswordDialog(dialog,valid);
     }
     private void showVault(){
         BrowserTab tab=current();
@@ -4398,49 +4485,53 @@ public final class BrowserActivity extends Activity {
                 .setNeutralButton("Protection",(d,w)->showVaultProtection(origin))
                 .setNegativeButton("Cancel",null).show();return;
         }
-        try{
-            List<ControlPasswordVault.Entry> accounts=
-                ControlPasswordVault.accounts(this,origin);
-            String[] actions=new String[accounts.size()+7];
-            for(int i=0;i<accounts.size();i++)
-                actions[i]="Saved account • "+accounts.get(i).username;
-            actions[accounts.size()]="Add HTTPS login";
-            actions[accounts.size()+1]="Enable Android Autofill";
-            actions[accounts.size()+2]="Device authentication and timeout";
-            actions[accounts.size()+3]="Lock vault now";
-            actions[accounts.size()+4]="Android passkeys and credential providers";
-            actions[accounts.size()+5]="Encrypted vault import / export";
-            actions[accounts.size()+6]="All passwords and sessions";
-            new AlertDialog.Builder(this).setTitle("Encrypted Vault • "+origin)
-                .setMessage("One Android Keystore-encrypted vault. Existing authorized website cookies are kept. Passwords are never sent to AI, Windows or logs.")
-                .setItems(actions,(d,choice)->{
-                    if(choice<accounts.size()){
-                        ControlPasswordVault.Entry item=accounts.get(choice);
-                        new AlertDialog.Builder(this).setTitle("Remove saved account?")
-                            .setMessage("Delete the saved login for "+item.username+
-                                " on "+origin+"? This does not sign out an existing website session.")
-                            .setPositiveButton("Remove",(confirm,which)->{
-                                try{
-                                    if(ControlPasswordVault.delete(this,origin,item.username))
-                                        notice("Account removed from encrypted vault");
-                                }catch(Exception failure){notice("Unable to delete this login");}
-                            })
-                            .setNegativeButton("Cancel",null).show();
-                    }else if(choice==accounts.size())addVaultAccount(origin);
-                    else if(choice==accounts.size()+1)enableSystemAutofill();
-                    else if(choice==accounts.size()+2)showVaultProtection(origin);
-                    else if(choice==accounts.size()+4)openCredentialProviderSettings();
-                    else if(choice==accounts.size()+5)showVaultArchive();
-                    else if(choice==accounts.size()+6)showPasswordCenter();
-                    else if(ControlPasswordVault.authTimeout(this)>0){
-                        ControlPasswordVault.lock();notice("Vault locked");
-                    }else notice("Enable device authentication first");
-                }).setNegativeButton("Close",null).show();
-        }catch(Exception failure){
-            notice("Encrypted vault unavailable: "+failure.getClass().getSimpleName());
-        }
+        String document=tab.committedUrl;
+        long epoch=tab.navigationEpoch;
+        java.util.function.BooleanSupplier valid=()->managePasswordAccountAllowed()&&current()==tab&&
+            tab.navigationEpoch==epoch&&document.equals(tab.committedUrl)&&origin.equals(verifiedActiveHttpsOrigin());
+        try{vaultArchiveIo.execute(()->{
+            try{
+                List<ControlPasswordVault.AccountSummary> accounts=new ArrayList<>();
+                for(var row:ControlPasswordVault.reviewAccounts(this))if(origin.equals(row.origin()))accounts.add(row);
+                runOnUiThread(()->{
+                    if(valid.getAsBoolean())showSiteVaultAccounts(origin,accounts,valid);
+                });
+            }catch(Exception unavailable){runOnUiThread(()->{if(valid.getAsBoolean())notice("Saved site logins could not be reviewed");});}
+        });}catch(java.util.concurrent.RejectedExecutionException unavailable){notice("Encrypted vault unavailable");}
     }
-    private void addVaultAccount(String origin){
+    private void showSiteVaultAccounts(String origin,List<ControlPasswordVault.AccountSummary> accounts,
+            java.util.function.BooleanSupplier valid){
+        if(!valid.getAsBoolean())return;
+        String[] actions=new String[accounts.size()+7];
+        for(int i=0;i<accounts.size();i++)actions[i]="Saved account • "+accounts.get(i).username();
+        actions[accounts.size()]="Add HTTPS login";
+        actions[accounts.size()+1]="Enable Android Autofill";
+        actions[accounts.size()+2]="Device authentication and timeout";
+        actions[accounts.size()+3]="Lock vault now";
+        actions[accounts.size()+4]="Android passkeys and credential providers";
+        actions[accounts.size()+5]="Encrypted vault import / export";
+        actions[accounts.size()+6]="All passwords and sessions";
+        AlertDialog dialog=new AlertDialog.Builder(this).setTitle("Encrypted Vault • "+origin)
+            .setMessage("One Android Keystore-encrypted vault. Existing authorized website cookies are kept. Passwords are never sent to AI, Windows or logs.")
+            .setItems(actions,(d,choice)->{
+                if(!valid.getAsBoolean()){notice("The page or vault authorization changed. Reopen Vault.");return;}
+                if(choice<accounts.size()){
+                    reviewPasswordAccount(accounts.get(choice),valid,()->{if(valid.getAsBoolean())showVault();});
+                }else if(choice==accounts.size())addVaultAccount(origin,valid);
+                else if(choice==accounts.size()+1)enableSystemAutofill();
+                else if(choice==accounts.size()+2)showVaultProtection(origin);
+                else if(choice==accounts.size()+4)openCredentialProviderSettings();
+                else if(choice==accounts.size()+5)showVaultArchive();
+                else if(choice==accounts.size()+6)showPasswordCenter();
+                else if(ControlPasswordVault.authTimeout(this)>0){
+                    ControlPasswordVault.lock();notice("Vault locked");
+                }else notice("Enable device authentication first");
+            }).setNegativeButton("Close",null).create();
+        if(dialog.getWindow()!=null)dialog.getWindow().addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE);
+        dialog.show();guardPasswordDialog(dialog,valid);
+    }
+    private void addVaultAccount(String origin,java.util.function.BooleanSupplier valid){
+        if(!valid.getAsBoolean())return;
         LinearLayout form=DesignSystem.vertical(this);
         form.setPadding(dp(24),dp(8),dp(24),dp(8));
         EditText username=new EditText(this);
@@ -4463,23 +4554,24 @@ public final class BrowserActivity extends Activity {
         generate.setText("Generate strong password");
         generate.setOnClickListener(v->password.setText(ControlPasswordVault.generatePassword()));
         add(form,generate);
-        new AlertDialog.Builder(this).setTitle("Save login • "+origin)
-            .setView(form)
-            .setPositiveButton("Save",(d,which)->{
-                try{
-                    if(!origin.equals(verifiedActiveHttpsOrigin()))throw new SecurityException("Site changed");
-                    ControlPasswordVault.save(this,origin,
-                        username.getText().toString(),password.getText().toString());
-                    notice("Encrypted login saved for this site");
-                }catch(Exception failure){
-                    notice("Unable to save login: "+failure.getClass().getSimpleName());
-                }finally{
-                    password.setText("");
-                    username.setText("");
+        AlertDialog dialog=new AlertDialog.Builder(this).setTitle("Save login • "+origin)
+            .setView(form).setPositiveButton("Save",null).setNegativeButton("Cancel",null).create();
+        if(dialog.getWindow()!=null)dialog.getWindow().addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE);
+        dialog.setOnDismissListener(d->{password.setText("");username.setText("");});
+        dialog.setOnShowListener(d->dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{
+            if(!valid.getAsBoolean()){dialog.dismiss();notice("The page or vault authorization changed.");return;}
+            String user=username.getText().toString(),secret=password.getText().toString();
+            if(user.isBlank()||user.length()>256){username.setError("Enter a username or email");return;}
+            if(secret.isBlank()||secret.length()>4096){password.setError("Enter a password");return;}
+            try{
+                if(!ControlPasswordVault.addNew(this,origin,user,secret)){
+                    username.setError("This login already exists. Edit the existing saved account instead.");return;
                 }
-            }).setNegativeButton("Cancel",(d,which)->{
-                password.setText("");
-            }).show();
+                notice("Encrypted login saved for this site");dialog.dismiss();
+                if(valid.getAsBoolean())showVault();
+            }catch(Exception failure){notice("Unable to save login");}
+        }));
+        dialog.show();guardPasswordDialog(dialog,valid);
     }
     private void showVaultArchive(){
         if(archiveBusy||pendingArchive!=null){notice("Archive operation already active");return;}

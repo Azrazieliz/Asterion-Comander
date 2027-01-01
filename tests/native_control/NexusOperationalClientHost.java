@@ -39,6 +39,31 @@ public final class NexusOperationalClientHost{
    try(var exact=independent.read(D,C,stop)){require(exact.exactText(128).getJSONObject("reviewedSource").getString("text").equals("Nexus uses memory."));}
    r.refusal="REVOKED";denied(()->independent.read(D,C,stop));r.refusal=null;
   }
+  // Host contract only: a controlled immutable-query receiver proves selected
+  // record transport, revalidation, and no ambient compute; not native competence.
+  byte[] packageBytes="exact controlled package bytes".getBytes(StandardCharsets.UTF_8);String packageSha=NexusLibraryProtocol.hash(packageBytes),ns="87654321-4321-4321-8321-cba987654321";
+  r.content=packageBytes;r.receipt=NexusOperationalProtocolHost.catalog(NexusOperationalProtocolHost.item(D,C,"native.K02","application/x-asterion",packageBytes.length,packageSha));
+  JSONObject row=new JSONObject().put("id","concept-A").put("type","concept").put("payload",new JSONObject().put("statement","A prism disperses light."));
+  JSONObject other=new JSONObject().put("id","concept-B").put("type","concept").put("payload",new JSONObject().put("statement","Unselected record."));
+  boolean[] changed={false};int[] closes={0};File[] stage={null};
+  ControlNativeCognition.Kernel receiver=q->{String op=q.getString("operation");
+    if("foundation.package.open".equals(op)){stage[0]=new File(q.getString("path"));require(java.util.Arrays.equals(java.nio.file.Files.readAllBytes(stage[0].toPath()),packageBytes));JSONObject options=q.getJSONObject("options");require(options.length()==3&&options.getBoolean("inspectUntrusted")&&!options.getBoolean("compute")&&!options.getBoolean("edit"));return new JSONObject().put("opened",true).put("handle",1).put("computeGranted",false).put("editGranted",false);}
+    require(q.getLong("handle")==1);if("foundation.package.close".equals(op)){closes[0]++;return new JSONObject();}require("foundation.package.request".equals(op));JSONObject request=q.getJSONObject("request");
+    if("capabilities".equals(request.getString("method")))return new JSONObject().put("protocol","asterion.native/1").put("revision",C).put("namespace",ns).put("profile","K02").put("compute",false).put("edit",false).put("tasks",false);
+    require("nativeQuery".equals(request.getString("method"))&&"objects".equals(request.getString("kind"))&&C.equals(request.getString("revision"))&&ns.equals(request.getString("namespace")));
+    JSONArray records;JSONObject next=null;boolean complete=true;if("scan".equals(request.getString("operation"))){if(request.has("cursor")){require("concept-A".equals(request.getJSONObject("cursor").getString("after")));records=new JSONArray().put(other);}else{records=new JSONArray().put(row);complete=false;next=new JSONObject().put("revision",C).put("kind","objects").put("after","concept-A").put("query",B);}}
+    else{require("get".equals(request.getString("operation"))&&"concept-A".equals(request.getString("id")));records=new JSONArray().put(changed[0]?new JSONObject(row.toString()).put("payload","changed physical record"):row);}
+    return new JSONObject().put("revision",C).put("namespace",ns).put("records",records).put("complete",complete).put("next",next==null?JSONObject.NULL:next);
+  };
+  try(var lease=NexusOperationalLibraryClient.nativeRevisionConsent(app).acceptRead(consent());var session=NexusNativeKnowledgeSession.open(lease,D,C,stop,receiver)){
+    var page=session.page("objects",null,1);require(!page.complete()&&page.records().size()==1);require(session.page("objects",page.next(),1).complete());
+    var selected=page.records();JSONObject answer=session.ask(selected,"What does a prism do?",(request,cancelled)->{require(!cancelled.getAsBoolean());JSONArray sources=request.getJSONArray("reviewedSources");require(sources.length()==1);JSONObject source=sources.getJSONObject(0);String text=source.getString("text");require(text.contains("A prism disperses light.")&&!text.contains("Unselected record.")&&text.contains(packageSha)&&source.getString("sourceSha256").equals(NexusLibraryProtocol.hash(text.getBytes(StandardCharsets.UTF_8))));return new JSONObject().put("retention","volatile-history-disabled").put("reviewedEvidence",new JSONObject().put("sourcesIntegrated",1).put("sourceReceipts",new JSONArray().put(new JSONObject().put("sourceRoot",source.getString("sourceRoot")).put("sourceRevision",C).put("sourceSha256",source.getString("sourceSha256"))))).put("grounding",new JSONObject().put("worldEffectsExecuted",false));});
+    require(!answer.getBoolean("wholePackageUnderstood")&&!answer.getBoolean("contentExecutionAuthorized")&&packageSha.equals(answer.getJSONObject("sourceReceipt").getString("sourceSha256"))&&answer.getJSONArray("actualSelectedRecordReceipts").length()==1);
+    changed[0]=true;denied(()->session.exact(selected.get(0)));changed[0]=false;
+    r.refusal="REVOKED";denied(()->session.exact(selected.get(0)));r.refusal=null;
+  }
+  require(closes[0]==1&&!stage[0].exists());
+  System.out.println("Nexus exact selected native record paging, re-get digest refusal, transient source/receipt binding, revocation and handle/private-stage cleanup passed in controlled receiver fixture");
   NexusOperationalProtocolHost.main(new String[0]);
   String operation="12345678-1234-4234-8234-123456789abc",namespace="87654321-4321-4321-8321-cba987654321";
   bytes=new byte[300];java.util.Arrays.fill(bytes,(byte)72);sha=NexusLibraryProtocol.hash(bytes);var request=new NexusOperationalLibraryProtocol.WriteRequest(operation,"K02",namespace,B,bytes.length,sha);

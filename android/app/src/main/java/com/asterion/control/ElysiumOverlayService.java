@@ -820,6 +820,16 @@ public final class ElysiumOverlayService extends Service {
                     String token=ElysiumSourceSelectionActivity.chooseVoice(this,valid,source->session.selectCharacterSynthesisCandidate(source,voiceCharacter));lease.trackSourceSelection(token);
                     if(token==null)state.setText("Current character voice source selection is unavailable.");
                 });
+                if(session.canRememberCharacterVoice(voiceCharacter)){
+                    labels.add("Remember exact voice sources for this Character");actions.add(()->{
+                        String exact=session.rememberedVoiceDescription(voiceCharacter);if(exact.isBlank())return;
+                        android.app.AlertDialog review=translationDialog().setTitle("Remember these exact Character voice references?")
+                            .setMessage(voiceCharacter.displayName()+" · "+voiceCharacter.revision()+"\n\n"+exact+"\nOnly original document references and SHA-256 identities are retained. The existing read grants will be rechecked; no raw audio, Character speaker qualification or microphone activation is established.")
+                            .setNegativeButton("Cancel",null).setPositiveButton("Remember references",(d,i)->{if(ticket==screenTranslationEpoch.get()&&screenVisualLease==lease&&screenVisualVoice==session&&lease.current())session.rememberCharacterVoice(voiceCharacter);}).create();
+                        review.getWindow().setType(WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY);review.getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);review.show();
+                    });
+                }
+                if(ElysiumCharacterVoiceReference.exists(this,voiceCharacter)){labels.add("Forget remembered Character voice references");actions.add(()->session.forgetRememberedCharacterVoice(voiceCharacter));}
             }
             if(session.complementaryVoiceSourceAvailable()){
                 labels.add("Combine with complementary reviewed voice source");actions.add(()->{

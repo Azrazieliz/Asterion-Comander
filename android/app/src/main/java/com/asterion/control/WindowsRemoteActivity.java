@@ -52,6 +52,10 @@ public final class WindowsRemoteActivity extends Activity {
   private boolean inventoryActive=false,uncertainInput=false,selectionRequired=false;
   private Monitor selectedMonitor;
   private String sessionWindows="",sessionPhone="";
+  private boolean explicitReconnectRequired;
+  /** Rotation keeps only the process-local owner draft, original pairing and
+   * monitor selection. No input request or displayed frame is ever restored. */
+  private record ViewContinuity(String windows,String phone,Monitor monitor,String draft,long revision,boolean uncertain,int tapMode,boolean reconnectRequired){}
   private final DesktopReconnectPolicy retry=new DesktopReconnectPolicy();
   private final Runnable watchdog=new Runnable(){
     public void run(){
@@ -95,6 +99,12 @@ public final class WindowsRemoteActivity extends Activity {
     getWindow().setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
     pcPrefs=getSharedPreferences("control",MODE_PRIVATE);agentPrefs=getSharedPreferences("agent",MODE_PRIVATE);
     manager=getSystemService(ConnectivityManager.class);
+    ViewContinuity previous=getLastNonConfigurationInstance() instanceof ViewContinuity savedView?savedView:null;
+    if(previous!=null){
+      sessionWindows=previous.windows();sessionPhone=previous.phone();selectedMonitor=previous.monitor();
+      uncertainInput=previous.uncertain();tapMode=previous.tapMode();
+      explicitReconnectRequired=previous.reconnectRequired()||!sessionWindows.equals(savedPc())||!sessionPhone.equals(savedPhone());
+    }
     LinearLayout root=new LinearLayout(this);root.setOrientation(LinearLayout.VERTICAL);
     root.setBackgroundColor(DesignSystem.BG);root.setPadding(dp(12),dp(10),dp(12),dp(8));
     LinearLayout header=row();button(header,"Back",this::finish);
@@ -121,7 +131,7 @@ public final class WindowsRemoteActivity extends Activity {
     root.addView(zoomBar);
     controls=new LinearLayout(this);controls.setOrientation(LinearLayout.VERTICAL);
     LinearLayout pointer=strip(controls);
-    Button mode=new Button(this);mode.setAllCaps(false);mode.setText("Tap: left");mode.setTextColor(DesignSystem.TEXT);
+    Button mode=new Button(this);mode.setAllCaps(false);mode.setText(new String[]{"Tap: left","Tap: right","Tap: double"}[tapMode]);mode.setTextColor(DesignSystem.TEXT);
     mode.setTextSize(12);mode.setBackground(DesignSystem.shape(this,DesignSystem.SURFACE2,DesignSystem.EDGE,10));
     pointer.addView(mode,new LinearLayout.LayoutParams(-2,dp(42)));
     mode.setOnClickListener(v->{tapMode=(tapMode+1)%3;mode.setText(new String[]{"Tap: left","Tap: right","Tap: double"}[tapMode]);});
@@ -145,7 +155,7 @@ public final class WindowsRemoteActivity extends Activity {
     quickText.setTextSize(15);quickText.setTextColor(DesignSystem.TEXT);quickText.setHintTextColor(DesignSystem.MUTED);
     quickText.setPadding(dp(12),dp(10),dp(12),dp(10));
     quickText.setBackground(DesignSystem.shape(this,DesignSystem.BG,DesignSystem.EDGE,12));
-    quickText.setFilters(new InputFilter[0]);
+    quickText.setFilters(new InputFilter[0]);quickText.setSaveEnabled(false);
     quickText.setHorizontallyScrolling(false);quickText.setVerticalScrollBarEnabled(true);
     composer.addView(quickText,new LinearLayout.LayoutParams(-1,-2));
     LinearLayout footer=row();
@@ -160,6 +170,7 @@ public final class WindowsRemoteActivity extends Activity {
       public void afterTextChanged(Editable value){}
     });
     composer.addView(footer);root.addView(composer,new LinearLayout.LayoutParams(-1,-2));
+    if(previous!=null){quickText.setText(previous.draft());quickText.setSelection(quickText.length());draftRevision=previous.revision();}
     refreshQuickComposer();
     setContentView(root);
     selector.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener(){
@@ -176,8 +187,15 @@ public final class WindowsRemoteActivity extends Activity {
     image.setOnTouchListener(this::touch);
   }
 
+  @Override public Object onRetainNonConfigurationInstance(){
+    Connection connection=current;
+    return new ViewContinuity(sessionWindows,sessionPhone,selectedMonitor,quickText.getText().toString(),draftRevision,
+      uncertainInput||connection!=null&&connection.pending!=null,tapMode,explicitReconnectRequired);
+  }
   @Override protected void onResume(){
-    super.onResume();visible=true;loadMonitors();
+    super.onResume();visible=true;
+    if(!explicitReconnectRequired&&sessionWindows.isEmpty()&&sessionPhone.isEmpty())loadMonitors();
+    else{retry.reset();maintainSession();}
     ui.removeCallbacks(watchdog);ui.post(watchdog);
   }
   @Override protected void onPause(){
@@ -201,24 +219,27 @@ public final class WindowsRemoteActivity extends Activity {
     if(old!=null){if(old.pending!=null)uncertainInput=true;old.close();}
     if(image!=null)clearImage();
   }
-  private boolean pairingCurrent(){
-    return remoteEnabled()&&sessionWindows.length()>=32&&sessionPhone.length()>=32&&
-        sessionWindows.equals(savedPc())&&sessionPhone.equals(savedPhone());
+  private boolean originalPairingCurrent(){
+    return sessionWindows.length()>=32&&sessionPhone.length()>=32&&sessionWindows.equals(savedPc())&&sessionPhone.equals(savedPhone());
   }
+  private boolean pairingCurrent(){return remoteEnabled()&&originalPairingCurrent();}
   private Network activeNetwork(){return manager==null?null:PhoneDirectMcp.authenticatedNetwork(this);}
   private void loadMonitors(){
     if(!visible)return;
-    generation++;stopCurrent();selectionRequired=false;
-    sessionWindows=savedPc();sessionPhone=savedPhone();retry.reset();
+    generation++;stopCurrent();selectionRequired=false;explicitReconnectRequired=false;
+    String windows=savedPc(),phone=savedPhone();
+    if(!sessionWindows.isEmpty()&&(!windows.equals(sessionWindows)||!phone.equals(sessionPhone)))selectedMonitor=null;
+    sessionWindows=windows;sessionPhone=phone;retry.reset();
     maintainSession();
   }
   private void maintainSession(){
     if(!visible)return;
-    if(!pairingCurrent()){
-      if(current!=null)stopCurrent();
+    if(explicitReconnectRequired||!originalPairingCurrent()||!agentPrefs.getBoolean(AgentService.PREF_REMOTE_ENABLED,false)){
+      if(current!=null)stopCurrent();explicitReconnectRequired=true;
       note("Pairing or remote access changed. Reconnect explicitly after authorizing access.");
       return;
     }
+    if(!AgentService.running){if(current!=null)stopCurrent();note("Waiting for the existing authorized phone remote service…");return;}
     Connection c=current;
     if(c!=null){
       long now=SystemClock.elapsedRealtime();
@@ -332,7 +353,9 @@ public final class WindowsRemoteActivity extends Activity {
     volatile String pending=null;
     volatile DesktopTextDraft pendingDraft;
     volatile String pendingTextDigest;volatile long pendingTextBytes;
-    boolean bound=false;volatile boolean textStream=false;long lastSequence=0;
+    volatile long pendingFrameId,afterInputFloor;
+    volatile boolean waitingPostInput;
+    boolean bound=false,postInputFrame=false;volatile boolean textStream=false;long lastSequence=0;
     final long openedAt=SystemClock.elapsedRealtime();
     volatile long lastFrameAt=0;
     volatile double decodeScreenScale=0;
@@ -394,11 +417,19 @@ public final class WindowsRemoteActivity extends Activity {
           if(frame.opcode==1){
             JSONObject event=new JSONObject(new String(frame.payload,StandardCharsets.UTF_8));
             String type=event.optString("type","");
-            if("stream_binding".equals(type)&&!bound&&monitor.matches(event.getJSONObject("monitor"))){bound=true;textStream=event.optBoolean("text_stream_v1",false);ui.post(()->refreshQuickComposer());continue;}
+            if("stream_binding".equals(type)&&!bound&&monitor.matches(event.getJSONObject("monitor"))){bound=true;textStream=event.optBoolean("text_stream_v1",false);postInputFrame=Boolean.TRUE.equals(event.opt("post_input_frame_v1"));ui.post(()->refreshQuickComposer());continue;}
             if("input_ack".equals(type)){
               String id=event.getString("id");Object ok=event.opt("ok");
               if(!(ok instanceof Boolean)||!id.equals(pending))throw new IOException("Unmatched input acknowledgement");
               final boolean applied=(Boolean)ok&&(!textStream||pendingDraft==null||(pendingTextDigest!=null&&pendingTextDigest.equals(event.optString("text_sha256"))&&pendingTextBytes==event.optLong("text_bytes",-1)&&pendingDraft.value.codePointCount(0,pendingDraft.value.length())==event.optLong("requested_characters",-1)));
+              if(applied){
+                // The worker floor is ordered with the wire frames. It does
+                // not say the client has displayed any post-acknowledgement pixels.
+                Object floor=event.opt("after_frame_id");
+                if(postInputFrame&&(!(floor instanceof Integer||floor instanceof Long)||((Number)floor).longValue()!=lastSequence||lastSequence<pendingFrameId))
+                  throw new IOException("Unbound post-input frame receipt");
+                afterInputFloor=lastSequence;waitingPostInput=true;
+              }
               ui.post(()->{
                 if(current!=this||!id.equals(pending))return;
                 pending=null;pendingTextDigest=null;pendingTextBytes=0;
@@ -406,8 +437,9 @@ public final class WindowsRemoteActivity extends Activity {
                 if(applied){
                   if(submitted!=null&&submitted.consume(quickText.getText().toString(),draftRevision,true))
                     quickText.setText("");
-                  note(submitted==null?"Input acknowledged by Windows · "+monitor.label():
-                    "Text acknowledged by Windows · "+monitor.label());
+                  gestureStart=null;
+                  note((submitted==null?"Input":"Text")+" acknowledged by Windows · waiting for refreshed display");
+                  if(displayed!=null&&displayed.id>afterInputFloor){waitingPostInput=false;note("Live · "+monitor.label());}
                 }else {uncertainInput=true;terminate("Input not confirmed. Draft retained; inspect Windows before retrying.");}
                 refreshQuickComposer();
               });continue;
@@ -452,6 +484,7 @@ public final class WindowsRemoteActivity extends Activity {
           boolean first=displayed==null;displayed=frame;image.setImageBitmap(frame.bitmap);
           updateViewport();refreshQuickComposer();
           if(first){retry.reset();note("Live · "+monitor.label());}
+          if(waitingPostInput&&pending==null&&frame.id>afterInputFloor){waitingPostInput=false;note("Live · "+monitor.label());}
         }else frame.bitmap.recycle();
       }
       rendering.set(false);
@@ -465,10 +498,10 @@ public final class WindowsRemoteActivity extends Activity {
       return new JSONObject().put("type","input").put("id",id).put("frame_id",frame).put("payload",payload.put("monitor",monitor.index));
     }
     void dispatchTextStream(DesktopTextDraft draft,long frame,long received)throws Exception{
-      if(!valid()||output==null||pending!=null||!textStream||SystemClock.elapsedRealtime()-received>1800)
+      if(!valid()||output==null||pending!=null||!textStream||frame<=afterInputFloor||SystemClock.elapsedRealtime()-received>1800)
         throw new IOException("Current display and previous acknowledgement required");
       String id=UUID.randomUUID().toString().replace("-","");
-      pendingDraft=draft;uncertainInput=false;pending=id;
+      pendingDraft=draft;uncertainInput=false;pendingFrameId=frame;pending=id;
       note("Staging exact Unicode text…");refreshQuickComposer();
       writer.execute(()->{
         try{
@@ -488,9 +521,9 @@ public final class WindowsRemoteActivity extends Activity {
             sendJson(textEnvelope(id,frame,new JSONObject().put("action","text_part").put("sequence",sequence).put("data",chunk)));offset+=count;
           }
           FrameData latestShown=displayed;
-          if(latestShown==null||!valid()||!id.equals(pending)||SystemClock.elapsedRealtime()-latestShown.received>1800)
+          if(latestShown==null||!valid()||!id.equals(pending)||latestShown.id<=afterInputFloor||SystemClock.elapsedRealtime()-latestShown.received>1800)
             throw new IOException("No current display to apply staged text");
-          sendJson(textEnvelope(id,latestShown.id,new JSONObject().put("action","text_apply")));
+          pendingFrameId=latestShown.id;sendJson(textEnvelope(id,latestShown.id,new JSONObject().put("action","text_apply")));
         }catch(Exception error){ui.post(()->terminate("Text input not confirmed. Draft retained; inspect Windows before retrying."));}
       });
       ui.postDelayed(()->{if(current==this&&id.equals(pending))terminate("Input outcome unknown. Draft retained. Inspect the screen; no replay.");},draft.ackTimeout());
@@ -499,12 +532,12 @@ public final class WindowsRemoteActivity extends Activity {
       dispatch(payload,frameId,received,null);
     }
     void dispatch(JSONObject payload,long frameId,long received,DesktopTextDraft draft)throws Exception{
-      if(!valid()||output==null||pending!=null||SystemClock.elapsedRealtime()-received>1800)
+      if(!valid()||output==null||pending!=null||frameId<=afterInputFloor||SystemClock.elapsedRealtime()-received>1800)
         throw new IOException("Current display and previous acknowledgement required");
       String id=UUID.randomUUID().toString().replace("-","");
       JSONObject request=new JSONObject().put("type","input").put("id",id).put("frame_id",frameId)
         .put("payload",payload.put("monitor",monitor.index));
-      pendingDraft=draft;uncertainInput=false;pending=id;
+      pendingDraft=draft;uncertainInput=false;pendingFrameId=frameId;pending=id;
       note(draft==null?"Applying input…":"Sending text · awaiting Windows acknowledgement…");
       refreshQuickComposer();
       writer.execute(()->{
@@ -518,7 +551,7 @@ public final class WindowsRemoteActivity extends Activity {
   }
 
   private boolean fresh(){
-    Connection c=current;return c!=null&&c.valid()&&displayed!=null&&SystemClock.elapsedRealtime()-displayed.received<=1800;
+    Connection c=current;return c!=null&&c.valid()&&displayed!=null&&displayed.id>c.afterInputFloor&&SystemClock.elapsedRealtime()-displayed.received<=1800;
   }
   private int[] point(MotionEvent event){
     Connection c=current;FrameData f=displayed;

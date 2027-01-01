@@ -8,6 +8,7 @@ const api = '/api/v1';
 let frameTimer;let live=null;let liveRetry=null;
 let liveTarget=null,liveRequestId=0,liveStarted=0,screenEpoch=0;
 let desktopMonitors=new Map(),desktopMonitorToken='',liveDesktopBinding=null,liveDesktopText=false;
+let liveDesktopFloor=0,liveDesktopPostInput=false;
 const FRAME_MAX_AGE=5000,STREAM_START_GRACE=10000;
 const decodedQueues=new WeakMap();
 const livePending=new Map();
@@ -62,7 +63,7 @@ async function controlInput(source,payload,frameId=null){
     const timeout=setTimeout(()=>{
       livePending.delete(id);if(source==='desktop')targetSocket.close();reject(new Error('Live input outcome unknown; inspect the device before retrying'));
     },source==='phone'?14000:5000);
-    livePending.set(id,{resolve,reject,timeout,started});
+    livePending.set(id,{resolve,reject,timeout,started,frameId});
     try{targetSocket.send(JSON.stringify({type:'input',id,payload,...(boundPhoneGesture||source==='desktop'?{frame_id:frameId}:{})}));}
     catch(e){clearTimeout(timeout);livePending.delete(id);reject(e);}
   });
@@ -706,7 +707,7 @@ function desktopInputBinding(socket,frameId){
  const img=$('#desktop-image'),displayed=Number(img.dataset.frameId);
  if(!socket||socket!==live||socket.readyState!==WebSocket.OPEN||liveTarget!=='desktop'||
     !liveDesktopBinding||desktopMonitorToken!==state.token||!sameDesktopBinding(liveDesktopBinding,desktopMonitors.get($('#desktop-monitor').value))||
-    !freshFrame(img)||!Number.isSafeInteger(frameId)||frameId<1||frameId>displayed||!Number.isSafeInteger(displayed)||
+    !freshFrame(img)||!Number.isSafeInteger(frameId)||frameId<=liveDesktopFloor||frameId>displayed||!Number.isSafeInteger(displayed)||
     img.naturalWidth!==liveDesktopBinding.width||img.naturalHeight!==liveDesktopBinding.height)
   throw Error('Wait for a current authenticated Windows display. No input was sent.');
  return liveDesktopBinding;
@@ -743,7 +744,7 @@ async function discoverMonitors(){
 function resetLiveScreen(){
  screenEpoch++;
  clearTimeout(liveRetry);clearPendingInputs(new Error('Live stream replaced; inspect the device before retrying'));
- if(live){live.onclose=null;live.close();live=null;}liveTarget=null;liveDesktopBinding=null;liveDesktopText=false;
+ if(live){live.onclose=null;live.close();live=null;}liveTarget=null;liveDesktopBinding=null;liveDesktopText=false;liveDesktopFloor=0;liveDesktopPostInput=false;
  invalidateFrame($('#desktop-image'),'#desktop-empty','imageUrl','Waiting for fresh authorized Windows pixels.');
  invalidateFrame($('#android-image'),'#android-empty','phoneUrl','Waiting for fresh authorized phone pixels.');
 }
@@ -798,15 +799,24 @@ function startLive(){
        const data=JSON.parse(e.data);
        if(data.type==='stream_binding'&&target==='desktop'){
          if(liveDesktopBinding||!sameDesktopBinding(selected,data.monitor)){ws.close();return;}
-         liveDesktopBinding=selected;liveDesktopText=data.text_stream_v1===true;
+         liveDesktopBinding=selected;liveDesktopText=data.text_stream_v1===true;liveDesktopPostInput=data.post_input_frame_v1===true;
        }else if(data.type==='input_ack'){
          const entry=livePending.get(data.id);
          if(entry){
            livePending.delete(data.id);clearTimeout(entry.timeout);
            if(data.ok===true){
+             if(target==='desktop'){
+               if(liveDesktopPostInput&&(!Number.isSafeInteger(data.after_frame_id)||data.after_frame_id!==lastFrameId||data.after_frame_id<entry.frameId)){
+                 entry.reject(Error('Windows post-input frame receipt not verified; inspect the device before retrying'));ws.close();return;
+               }
+               // Even a legacy worker acknowledgement must not immediately
+               // reauthorize an already displayed frame. New workers provide
+               // the exact causal post-acknowledgement capture fence.
+               liveDesktopFloor=lastFrameId;
+             }
              const rtt=Math.round(performance.now()-entry.started);
              const signal=document.querySelector('.signal');
-             if(signal)signal.textContent=(freshFrame(target==='desktop'?$('#desktop-image'):$('#android-image'))?
+             if(signal)signal.textContent=(target==='desktop'?'INPUT ACK · WAITING FOR REFRESHED DISPLAY':freshFrame($('#android-image'))?
                (continuous?'● LIVE':'● AUTHENTICATED SCREEN READS'):'INPUT ACK · DISPLAY UNVERIFIED')+' · input '+rtt+' ms';
              entry.resolve({ok:true,rtt_ms:rtt,device_ms:data.device_ms,text_bytes:data.text_bytes,text_sha256:data.text_sha256,requested_characters:data.requested_characters});
            }else {entry.reject(new Error(data.error||'Input refused'));if(target==='desktop')ws.close();}
@@ -846,6 +856,7 @@ function startLive(){
        if(shown&&current()){
          liveStarted=performance.now();
          if(target==='phone')phoneStatus(continuous?'Phone connected · Continuous screen sharing':'Phone connected · Authenticated screen updates','good');
+         else if(!livePending.size&&Number(img.dataset.frameId)>liveDesktopFloor){const signal=document.querySelector('.signal');if(signal)signal.textContent='● LIVE';}
        }
      });
  };
@@ -1053,7 +1064,7 @@ async function submitDesktopBoundText(draft){
    livePending.delete(requestId);socket.close();
    reject(Error('Windows text outcome unknown; inspect the device before retrying'));
   },Math.max(7000,7000+draft.length/2));
-  livePending.set(requestId,{resolve,reject,timeout:timer,started:performance.now()});
+  livePending.set(requestId,{resolve,reject,timeout:timer,started:performance.now(),frameId:initial});
  });
  // An upload rejection can arrive while there are still staged parts.
  acknowledged.catch(()=>{});
@@ -1074,6 +1085,7 @@ async function submitDesktopBoundText(draft){
   }
   const ticket=frame();
   desktopInputBinding(socket,ticket);
+  livePending.get(requestId).frameId=ticket;
   send(ticket,{action:'text_apply'});
   const result=await acknowledged;
   if(result?.ok!==true||result.text_sha256!==digest||result.text_bytes!==bytes.length||

@@ -3427,7 +3427,7 @@ public final class ControlCognitionActivity extends Activity {
             java.util.Set.of("native-computation","source-work-method","conditional-research-method","conditional-source-synthesis-method","conditional-relation-abstraction").contains(portable.optJSONObject("descriptor").optString("artifactKind")))
             addAction(row,"Requalify in another project…",()->crossProjectCompetenceDestination(portable,sheet));
         if(sheet!=null&&value instanceof JSONObject software&&(java.util.Set.of("asterion.control.whole-project-original-goal/1","asterion.control.natural-source-project/1","asterion.control.invented-source-system/1","asterion.control.repository-algorithm-extension/1").contains(software.optString("schema"))||
-            ControlRepositoryAcquisition.productionCandidateQualification(software)))
+            ControlRepositoryAcquisition.productionCandidateQualification(software)||ControlExactCompilerSource.staticCandidateAvailable(software)))
             addAction(row,"Prepare independent compiler verification…",()->prepareOriginalProjectCompiler(software,sheet));
         if(sheet!=null&&value instanceof JSONObject originalRepository&&originalRepository.optBoolean("actualOriginalCompilerDiagnosticAlternativeAvailable",false))
             addAction(row,"Prepare original source compiler diagnosis…",()->prepareOriginalCompilerDiagnostics(originalRepository,sheet));

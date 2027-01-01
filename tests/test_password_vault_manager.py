@@ -50,6 +50,28 @@ class QualityProof {
         self.assertIn("ControlPasswordVault.replaceReviewed(this,row,value)",browser)
         self.assertIn("ControlPasswordVault.removeReviewed(this,row)",browser)
         self.assertIn("guardPasswordDialog(page.dialog)",browser)
-        self.assertIn("!managePasswordAccountAllowed()",browser)
+        self.assertIn("guardPasswordDialog(dialog,this::managePasswordAccountAllowed)",browser)
+
+    def test_site_vault_uses_reviewed_account_and_insert_only_save(self):
+        vault=(SRC/"ControlPasswordVault.java").read_text()
+        write=vault[vault.index("static boolean addNew("):vault.index("/** Android's owner-selected")]
+        self.assertIn("saveCredential(context,url,username,password,true)",write)
+        self.assertLess(write.index("if(insertOnly&&prefs.contains(id))return false"),write.index("encrypt(value.toString())"))
+        self.assertIn("restore.putString(id,previous)",write)
+        self.assertIn("restore.remove(id)",write)
+        browser=(SRC/"BrowserActivity.java").read_text()
+        site=browser[browser.index("private void showVault(){"):browser.index("private void showVaultArchive()")]
+        self.assertIn("ControlPasswordVault.reviewAccounts(this)",site)
+        self.assertIn("current()==tab",site)
+        self.assertIn("tab.navigationEpoch==epoch",site)
+        self.assertIn("document.equals(tab.committedUrl)",site)
+        self.assertIn("origin.equals(verifiedActiveHttpsOrigin())",site)
+        self.assertIn("reviewPasswordAccount(accounts.get(choice),valid,",site)
+        self.assertIn("ControlPasswordVault.addNew(this,origin,user,secret)",site)
+        self.assertNotIn("ControlPasswordVault.accounts(",site)
+        self.assertNotIn("ControlPasswordVault.delete(",site)
+        self.assertNotIn("ControlPasswordVault.save(",site)
+        self.assertIn("dialog.setOnDismissListener(d->{password.setText(",site)
+        self.assertIn("FLAG_SECURE",site)
 
 if __name__=="__main__":unittest.main()

@@ -42,7 +42,7 @@ def test_bound_stream_uses_real_display_frame_and_binds_input(monkeypatch):
     with TestClient(app) as client:
         with client.websocket_connect("/api/v1/stream/desktop") as ws:
             ws.send_json(initial)
-            assert ws.receive_json()=={"type":"stream_binding","monitor":BINDING}
+            assert ws.receive_json()=={"type":"stream_binding","monitor":BINDING,"post_input_frame_v1":True}
             frame=ws.receive_bytes()
             seq=struct.unpack(">Q",frame[:8])[0]
             assert seq==1 and Image.open(io.BytesIO(frame[8:])).size==(32,24)
@@ -299,3 +299,64 @@ def test_bound_text_continuation_revoked_on_disconnect_even_when_video_stalls(mo
     finally:
         advance.set()
         video_release.set()
+
+
+def test_bound_desktop_post_input_fence_retires_old_and_crossing_captures(monkeypatch):
+    monkeypatch.setattr(live_stream,"configured_token",lambda:KEY)
+    monkeypatch.setattr(live_stream,"is_authorized",lambda _:False)
+    old=io.BytesIO();new=io.BytesIO()
+    Image.new("RGB",(32,24),(12,34,56)).save(old,format="JPEG")
+    Image.new("RGB",(32,24),(210,34,56)).save(new,format="JPEG")
+    started=threading.Event();release=threading.Event();effect=threading.Event()
+    crossing=threading.Event();release_crossing=threading.Event();during=[0];sent=[]
+    def capture(monitor):
+        if started.is_set() and not effect.is_set():
+            during[0]+=1
+            if during[0]>1:
+                crossing.set()
+                if not release_crossing.wait(5):raise RuntimeError("crossing capture fixture expired")
+            return old.getvalue() # Captured before effect, even if encoding returns afterward.
+        return new.getvalue() if effect.is_set() else old.getvalue()
+    def execute(payload):
+        sent.append(payload)
+        if len(sent)==1:
+            started.set()
+            if not release.wait(5):raise RuntimeError("input fixture expired")
+            effect.set()
+        return {"ok":True}
+    app=FastAPI();live_stream.install_stream(app,capture,execute,lambda:{"items":[dict(BINDING)]})
+    payload={"action":"click","monitor":1,"x":10,"y":10}
+    import json
+    def sequence(raw):return struct.unpack(">Q",raw[:8])[0]
+    try:
+        with TestClient(app) as client:
+            with client.websocket_connect("/api/v1/stream/desktop") as ws:
+                ws.send_json({"token":KEY,"monitor":1,"fps":10,"monitor_binding":BINDING})
+                assert ws.receive_json()["post_input_frame_v1"] is True
+                first=sequence(ws.receive_bytes())
+                ws.send_json({"type":"input","id":"first","frame_id":first,"payload":payload})
+                assert started.wait(3)
+                active_pixels=sequence(ws.receive_bytes())
+                assert active_pixels>first and crossing.wait(3)
+                release.set()
+                ack=ws.receive_json()
+                assert ack["id"]=="first" and ack["ok"] and ack["after_frame_id"]==active_pixels
+                assert effect.is_set()
+                release_crossing.set()
+                post=ws.receive_bytes()
+                # The in-flight old capture completed after the successful
+                # ACK, but must be dropped, not mislabeled as post-acknowledgement.
+                assert sequence(post)>ack["after_frame_id"] and post[8:]==new.getvalue()
+                ws.send_json({"type":"input","id":"fresh","frame_id":sequence(post),"payload":payload})
+                while True:
+                    event=ws.receive()
+                    if "text" in event and (next_ack:=json.loads(event["text"])).get("type")=="input_ack":break
+                assert next_ack["ok"] and len(sent)==2
+                time.sleep(.04) # distinguish a stale frame refusal from the existing input rate limiter
+                ws.send_json({"type":"input","id":"old","frame_id":active_pixels,"payload":payload})
+                while True:
+                    event=ws.receive()
+                    if "text" in event and (refusal:=json.loads(event["text"])).get("type")=="input_ack":break
+                assert refusal["id"]=="old" and not refusal["ok"] and "Fresh displayed frame" in refusal["error"] and len(sent)==2
+    finally:
+        release.set();release_crossing.set()

@@ -204,19 +204,35 @@ final class ControlPasswordVault {
         return new String(cipher.doFinal(encrypted),StandardCharsets.UTF_8);
     }
     static void save(Context context,String url,String username,String password)throws Exception{
+        saveCredential(context,url,username,password,false);
+    }
+    /** Manual Add is an insert, not permission to replace a different
+     * sealed revision. Use the reviewed-record edit for an existing login. */
+    static boolean addNew(Context context,String url,String username,String password)throws Exception{
+        return saveCredential(context,url,username,password,true);
+    }
+    private static boolean saveCredential(Context context,String url,String username,String password,boolean insertOnly)throws Exception{
         String origin=exactOrigin(url);
         if(username==null||username.isBlank()||username.length()>256||
             password==null||password.isBlank()||password.length()>4096)
             throw new IllegalArgumentException("Invalid credential length");
         synchronized(LOCK){
             requireAccess(context);
+            SharedPreferences prefs=preferences(context);
+            String id=itemKey(origin,username),previous=prefs.getString(id,null);
+            if(insertOnly&&prefs.contains(id))return false;
             JSONObject value=new JSONObject().put("origin",origin)
                 .put("username",username).put("password",password)
                 .put("updated_ms",System.currentTimeMillis());
-            String id=itemKey(origin,username);
             String sealed=encrypt(value.toString());
-            if(!preferences(context).edit().putString(id,sealed).commit())
+            requireAccess(context);
+            if(!prefs.edit().putString(id,sealed).commit()){
+                SharedPreferences.Editor restore=prefs.edit();
+                if(previous==null)restore.remove(id);else restore.putString(id,previous);
+                restore.commit();
                 throw new IllegalStateException("Vault write failed");
+            }
+            return true;
         }
     }
     /** Android's owner-selected account change without a username control.
@@ -350,7 +366,10 @@ final class ControlPasswordVault {
                 editor.putString(id,encrypt(value.toString()));
             }
             requireAccess(c);
-            if(!editor.commit())throw new IllegalStateException("Vault change failed");
+            if(!editor.commit()){
+                prefs.edit().putString(id,sealed).commit();
+                throw new IllegalStateException("Vault change failed");
+            }
             return true;
         }
     }

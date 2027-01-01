@@ -27,7 +27,7 @@ public final class ElysiumSourceSelectionActivity extends Activity {
     record CharacterSelection(String original,boolean includeDisplayedRepresentation,Uri persistentReference){}
     private record Pending(String kind,BooleanSupplier current,Consumer<ElysiumVoiceCandidate> voice,Consumer<CharacterSelection> character,ElysiumFloatingCharacter.ReviewedPresentation displayed){}
     private static final ConcurrentHashMap<String,Pending> requests=new ConcurrentHashMap<>();
-    private String token;private volatile String profile;
+    private String token;private volatile String profile;private volatile Uri voiceProfileUri;
     private volatile Pending pending;
     private static final int FIRST=71,CALIBRATION=72;
     static String chooseVoice(Context context,BooleanSupplier current,Consumer<ElysiumVoiceCandidate> receiver){return choose(context,new Pending(VOICE,current,receiver,null,null));}
@@ -66,10 +66,11 @@ public final class ElysiumSourceSelectionActivity extends Activity {
                 String source=readExact(uri,maximum);
                 if(character){runOnUiThread(()->reviewCharacter(source,uri));return;}
                 if(requestCode==FIRST&&"asterion.control.original-source-relative-prosody/1".equals(ElysiumVoiceCandidate.schema(source))){
-                    runOnUiThread(()->{if(!current()){finish();return;}profile=source;new AlertDialog.Builder(this).setTitle("Independent calibration required")
+                    runOnUiThread(()->{if(!current()){finish();return;}profile=source;voiceProfileUri=uri;new AlertDialog.Builder(this).setTitle("Independent calibration required")
                         .setMessage("Select the independently measured calibration file for this exact generic prosody profile. The profile is not a character voice.").setNegativeButton("Cancel",(d,i)->finish()).setPositiveButton("Select calibration",(d,i)->pick(CALIBRATION)).setOnCancelListener(d->finish()).show();});return;
                 }
                 ElysiumVoiceCandidate selected=requestCode==CALIBRATION?ElysiumVoiceCandidate.prosody(profile,source):ElysiumVoiceCandidate.articulation(source);
+                selected.bindSelectedDocumentOrigins(requestCode==CALIBRATION?voiceProfileUri:null,requestCode==CALIBRATION?uri:null,requestCode==CALIBRATION?null:uri);
                 runOnUiThread(()->reviewVoice(selected));
             }catch(Exception|OutOfMemoryError unavailable){runOnUiThread(()->fail("This exact source could not be admitted. Select its original native artifact or a UTF-8 character description."));}
         },"Elysium reviewed source selection").start();
@@ -119,5 +120,5 @@ public final class ElysiumSourceSelectionActivity extends Activity {
             }).setOnCancelListener(d->finish()).create();confirm.getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);confirm.show();
     }
     private void fail(String text){if(isFinishing())return;new AlertDialog.Builder(this).setTitle("Source not selected").setMessage(text).setPositiveButton("Close",(d,i)->finish()).setOnCancelListener(d->finish()).show();}
-    @Override protected void onDestroy(){retire(token);profile=null;pending=null;super.onDestroy();}
+    @Override protected void onDestroy(){retire(token);profile=null;voiceProfileUri=null;pending=null;super.onDestroy();}
 }
