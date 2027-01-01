@@ -7,6 +7,7 @@ on:
       - 'android/app/build.gradle'
       - 'android/settings.gradle'
       - 'android/app/src/main/java/com/asterion/control/ControlTorRouteService.java'
+      - 'android/app/src/main/java/com/asterion/control/ControlPrivateVpn.java'
       - 'android/app/src/main/java/com/asterion/control/ControlNexusRoutePublisher.java'
       - 'android/app/src/androidTest/java/com/asterion/control/AccountFreeRouteProbe.java'
       - '.github/workflows/control-account-free-route.yml'
