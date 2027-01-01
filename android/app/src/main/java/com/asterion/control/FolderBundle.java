@@ -364,7 +364,7 @@ final class FolderBundle {
         long dataExtent=extent(file);
         try(ZipFile zip=new ZipFile(file,StandardCharsets.UTF_8)){return inspect(zip,dataExtent,progress).summary;}
     }
-    private static Node checkedCreate(Destination dest,Node parent,String name,boolean directory,Set<String> created)throws Exception{
+    static Node checkedCreate(Destination dest,Node parent,String name,boolean directory,Set<String> created)throws Exception{
         checkpoint();
         Node current=dest.stat(parent.id);
         if(current==null||!current.directory||!current.id.equals(parent.id)||!current.name.equals(parent.name))

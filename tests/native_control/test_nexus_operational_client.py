@@ -30,8 +30,8 @@ def test_scope_and_single_create(tmp_path):
     files=[]
     for rel,source in doubles.items():
         p=tmp_path/rel;p.parent.mkdir(parents=True,exist_ok=True);p.write_text(source);files.append(p)
-    files.extend(SRC/f"{name}.java" for name in ("NexusLibraryProtocol","NexusVerifiedStream","NexusOperationalLibraryProtocol","NexusOperationalLibraryClient","NexusOperationalAcquisition","NexusSpecialistDelivery","PartnerDispatchPolicy"))
-    files.extend(Path(__file__).with_name(name+".java") for name in ("NexusOperationalProtocolHost","NexusOperationalClientHost"))
+    files.extend(SRC/f"{name}.java" for name in ("NexusLibraryProtocol","NexusVerifiedStream","NexusOperationalLibraryProtocol","NexusOperationalLibraryClient","NexusOperationalAcquisition","NexusSpecialistDelivery","NexusSpecialistProjectExport","FolderBundle","PartnerDispatchPolicy"))
+    files.extend(Path(__file__).with_name(name+".java") for name in ("NexusOperationalProtocolHost","NexusOperationalClientHost","NexusSpecialistProjectExportHost"))
     subprocess.run([home/"bin/javac","--release","17","-cp",jar,"-d",tmp_path,*files],check=True)
     kernel=os.environ.get("CONTROL_KERNEL")
     props=["-Dcontrol.kernel="+kernel] if kernel else []

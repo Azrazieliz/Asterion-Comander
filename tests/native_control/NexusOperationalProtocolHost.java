@@ -29,7 +29,7 @@ public final class NexusOperationalProtocolHost{
   String operation="12345678-1234-4234-8234-123456789abc",namespace="87654321-4321-4321-8321-cba987654321";var q=new NexusOperationalLibraryProtocol.WriteRequest(operation,"K02",namespace,B,300,C);JSONObject receipt=new JSONObject().put("contract",NexusLibraryProtocol.CONTRACT).put("state","committed").put("operationId",operation).put("projectId","Control").put("collectionId","nexus-control-v1-"+A).put("itemId",D).put("profile","K02").put("namespace",namespace).put("revision",B).put("sha256",C).put("bytes",300);require(q.verifyReceipt(receipt,"Control").getString("itemId").equals(D));denied(()->q.verifyReceipt(receipt,"Other"));denied(()->q.verifyReceipt(new JSONObject(receipt.toString()).put("revision",D),"Control"));denied(()->q.verifyReceipt(new JSONObject(receipt.toString()).put("state","submitted"),"Control"));denied(()->new NexusOperationalLibraryProtocol.WriteRequest(operation,"E02",namespace,B,300,C));
   // Real ECDSA signed fixture detects a mismatched exact request, byte hash and result revision.
   var kpg=java.security.KeyPairGenerator.getInstance("EC");kpg.initialize(new java.security.spec.ECGenParameterSpec("secp256r1"));var key=kpg.generateKeyPair();
-  JSONObject briefBody=new JSONObject().put("schema","asterion.control.library.asset-brief/1").put("project","Fixture");
+  JSONObject briefBody=new JSONObject().put("schema","asterion.control.library.asset-brief/1").put("project","Fixture").put("profile","E07").put("constraints",new JSONObject().put("format","text/plain"));
   JSONObject request=sign(briefBody,key,"asterion.control.library.v1.asset.brief\n");
   JSONObject deliveryBody=new JSONObject().put("schema","asterion.control.library.asset-delivery/1").put("brief",briefBody)
       .put("issuer",NexusLibraryProtocol.hash(key.getPublic().getEncoded())).put("sha256",sha).put("bytes",text.length)
@@ -41,6 +41,15 @@ public final class NexusOperationalProtocolHost{
   require(NexusSpecialistDelivery.verify(request,signed,manifestItem,mediaItem,false).getString("sha256").equals(sha));
   denied(()->NexusSpecialistDelivery.verify(request,new JSONObject(signed.toString()).put("signature","00"),manifestItem,mediaItem,false));
   denied(()->NexusSpecialistDelivery.verify(request,signed,manifestItem,new NexusOperationalLibraryProtocol.Item(item(D,version,"asset.E07","text/plain",text.length,A)),false));
+  NexusSpecialistProjectExportHost.run(request,signed,text,mediaItem);
+  JSONObject animationBriefBody=new JSONObject().put("schema","asterion.control.library.e04-brief/2").put("project","Fixture");
+  JSONObject animationRequest=sign(animationBriefBody,key,"asterion.control.library.v1.animation.brief\n");
+  JSONObject animationBody=new JSONObject().put("schema","asterion.control.library.e04-delivery/2").put("brief",animationBriefBody)
+      .put("issuer",NexusLibraryProtocol.hash(key.getPublic().getEncoded())).put("sha256",sha).put("bytes",text.length).put("plan",B).put("producer","E04").put("mime","video/quicktime")
+      .put("qualityAccepted",false).put("engineValidated",false).put("trainingAuthorized",false);
+  JSONObject animationSigned=sign(animationBody,key,"asterion.control.library.v1.animation.receipt\n");
+  // Neutral bytes test delivery transport and signature binding, not video decoding or quality.
+  NexusSpecialistProjectExportHost.run(animationRequest,animationSigned,text,new NexusOperationalLibraryProtocol.Item(item(D,B,"E04.mov","video/quicktime",text.length,sha)),true);
   System.out.println("verified actual Java Nexus v1 compatible scope/pair/parent validation, revocable exact byte stream, and exact single committed Knowledge receipt validation; provider transport fixture only");
  }
 }

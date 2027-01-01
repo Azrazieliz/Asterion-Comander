@@ -9,6 +9,7 @@ import java.security.spec.X509EncodedKeySpec;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Map;
+import java.util.Set;
 import org.json.JSONArray;
 import org.json.JSONObject;
 
@@ -32,6 +33,9 @@ final class NexusSpecialistDelivery implements AutoCloseable {
     static String verifiedSigner(JSONObject envelope,String domain)throws Exception{
         NexusLibraryProtocol.keys(envelope,"body","publicKey","signature");byte[] raw=unhex(envelope.getString("publicKey"),256);
         var key=KeyFactory.getInstance("EC").generatePublic(new X509EncodedKeySpec(raw));
+        NexusLibraryProtocol.require(key instanceof java.security.interfaces.ECPublicKey,"Expected P-256 project key");
+        var ec=(java.security.interfaces.ECPublicKey)key;var params=java.security.AlgorithmParameters.getInstance("EC");params.init(new java.security.spec.ECGenParameterSpec("secp256r1"));var expected=params.getParameterSpec(java.security.spec.ECParameterSpec.class);
+        NexusLibraryProtocol.require(java.util.Arrays.equals(raw,ec.getEncoded())&&ec.getParams().getOrder().equals(expected.getOrder())&&ec.getParams().getCurve().equals(expected.getCurve())&&ec.getParams().getGenerator().equals(expected.getGenerator())&&ec.getParams().getCofactor()==expected.getCofactor(),"Expected canonical P-256 project key");
         var verifier=Signature.getInstance("SHA256withECDSA");verifier.initVerify(key);verifier.update((domain+canonical(envelope.getJSONObject("body"))).getBytes(StandardCharsets.UTF_8));
         try{NexusLibraryProtocol.require(verifier.verify(unhex(envelope.getString("signature"),160)),"Invalid exact project signature");}catch(java.security.SignatureException malformed){throw new SecurityException("Invalid exact project signature",malformed);}
         return NexusLibraryProtocol.hash(raw);
@@ -46,6 +50,11 @@ final class NexusSpecialistDelivery implements AutoCloseable {
             canonical(brief).equals(canonical(body.getJSONObject("brief")))&&issuer.equals(body.get("issuer"))&&metadata.revision.equals(output.revision)&&
             output.sha.equals(body.get("sha256"))&&output.bytes==NexusLibraryProtocol.integer(body,"bytes")&&
             Boolean.FALSE.equals(body.get("qualityAccepted"))&&Boolean.FALSE.equals(body.get("engineValidated"))&&Boolean.FALSE.equals(body.get("trainingAuthorized")),"Signed delivery does not match the authorized exact brief and media");
+        if(animation)NexusLibraryProtocol.require("E04.edit".equals(metadata.type)&&"E04".equals(body.opt("producer"))&&Set.of("E04.mov","E04.apng").contains(output.type),"Wrong animation result profile");
+        else{
+            String profile=brief.getString("profile");boolean motion="E04".equals(profile)&&"model/gltf-binary".equals(brief.getJSONObject("constraints").opt("format"));
+            NexusLibraryProtocol.require("asset.receipt".equals(metadata.type)&&output.type.equals(motion?"asset.E04.motion":"asset."+profile),"Wrong specialist result profile");
+        }
         NexusLibraryProtocol.require(animation?(metadata.revision.equals(body.optString("plan"))&&output.mime.equals(body.optString("mime"))):metadata.revision.equals(digest(body)),"Exact result revision changed");
         return body;
     }
@@ -56,12 +65,13 @@ final class NexusSpecialistDelivery implements AutoCloseable {
         NexusOperationalLibraryProtocol.Item info=items.values().stream().filter(i->i.type.equals(metadataType)).findFirst().orElseThrow(),data=items.values().stream().filter(i->!i.type.equals(metadataType)).findFirst().orElseThrow();
         NexusOperationalLibraryClient.VerifiedSource manifest=null,media=null;
         try{
-            manifest=scope.read(info.id,info.revision,stop);media=scope.read(data.id,data.revision,stop);
-            // Metadata is already SHA-verified. Read only the bounded signed
-            // receipt metadata; original media is kept in transient staging.
-            NexusLibraryProtocol.require(info.bytes<=16L*1024*1024,"Signed receipt exceeds supported metadata working extent");
+            // Verify the exact signed brief and advertised media before
+            // staging even one byte of the specialist result.
+            NexusLibraryProtocol.require(info.bytes<=Math.max(1,(Runtime.getRuntime().maxMemory()-(Runtime.getRuntime().totalMemory()-Runtime.getRuntime().freeMemory()))/8),"Signed receipt exceeds current metadata working extent");
+            manifest=scope.read(info.id,info.revision,stop);
             JSONObject signed=new JSONObject(Files.readString(manifest.exactFile().toPath(),StandardCharsets.UTF_8));
             JSONObject body=verify(brief,signed,info,data,animation);scope.requireCurrent(stop);
+            media=scope.read(data.id,data.revision,stop);scope.requireCurrent(stop);
             NexusSpecialistDelivery pair=new NexusSpecialistDelivery(manifest,media,body);manifest=null;media=null;return pair;
         }finally{if(manifest!=null)manifest.close();if(media!=null)media.close();}
     }

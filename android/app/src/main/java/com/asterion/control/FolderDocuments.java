@@ -44,6 +44,12 @@ final class FolderDocuments implements FolderBundle.Destination {
             throw new SecurityException("Verified restored root changed or left its granted parent");
     }
     private Uri document(String id){return DocumentsContract.buildDocumentUriUsingTree(tree,id);}
+    /** For a separately owner-selected, checked child only. Caller must
+     * revalidate the exact direct membership and grant before offering it. */
+    Uri checkedDocument(String parent,String id)throws Exception{
+        FolderBundle.Node node=stat(id);if(node.directory||children(parent).stream().noneMatch(n->n.id.equals(id)&&n.name.equals(node.name)&&!n.directory))
+            throw new SecurityException("Document left its verified authorized parent");return document(id);
+    }
     private static long optionalLong(Cursor cursor,String column){
         int index=cursor.getColumnIndex(column);
         return index<0||cursor.isNull(index)?-1:cursor.getLong(index);
