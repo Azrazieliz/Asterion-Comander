@@ -266,16 +266,22 @@ public final class AssistantInterfaceProbe extends Instrumentation {
         JSONObject[] reviewed = {null};
         AssistantInterfaceView.Host host = new AssistantInterfaceView.Host() {
             public AssistantInterfaceState snapshot() { return message.interfaceState; }
-            public boolean commit(AssistantInterfaceState next) {
+            public boolean commit(AssistantInterfaceState expected, AssistantInterfaceState next) {
+                if(!java.util.Objects.equals(message.interfaceState,expected))return false;
                 message.interfaceState = next;
                 try { ControlAssistantMemory.saveConversation(context, conversation); }
                 catch (Exception error) { throw new AssertionError(error); }
                 return true;
             }
-            public void submit(String event) { throw new AssertionError("unexpected assistant submission"); }
-            public void review(JSONObject proposal) { reviewed[0] = proposal; }
+            public boolean submit(AssistantInterfaceState expected,String event) { throw new AssertionError("unexpected assistant submission"); }
+            public boolean review(AssistantInterfaceState expected,JSONObject proposal) {
+                if(!java.util.Objects.equals(message.interfaceState,expected))return false;
+                reviewed[0] = proposal;return true;
+            }
         };
         View view = AssistantInterfaceView.render(context, spec, 0xffeeeeee, 0xff999999, 0xff223344, host);
+        View stale = AssistantInterfaceView.render(context, spec, 0xffeeeeee, 0xff999999, 0xff223344, host);
+        require(AssistantInterfaceView.horizontalFits(400,2,140,10)&&!AssistantInterfaceView.horizontalFits(280,2,140,10),"responsive native row admission");
         require(find(view, "54 MB") != null && find(view, "4.5 s") != null, "initial native bindings");
         require(find(view, "Current  ·  54") != null && find(view, "Capacity  ·  180") != null, "initial native chart");
         require(find(view, "Large batch") == null && reviewed[0] == null, "initial condition and review isolation");
@@ -283,6 +289,9 @@ public final class AssistantInterfaceProbe extends Instrumentation {
         require(find(view, "144 MB") != null && find(view, "12 s") != null, "recomputed native bindings");
         require(find(view, "Current  ·  144") != null && find(view, "Current  ·  54") == null, "chart recomputed after state change");
         require(find(view, "Large batch") != null && reviewed[0] == null, "updated condition without tool submission");
+        ((Button)find(stale, "Use 8 files")).performClick();
+        ((Button)find(stale, "Review queue")).performClick();
+        require(reviewed[0]==null&&find(stale,"54 MB")!=null,"stale widget neither overwrote state nor reviewed outdated values");
         AssistantConversation recovered = ControlAssistantMemory.loadConversation(context, conversation.id);
         require(spec.restore(recovered.messages.get(1).interfaceState).get("files") == 8, "encrypted state restoration");
         ((Button)find(view, "Review queue")).performClick();

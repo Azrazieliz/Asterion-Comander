@@ -19,7 +19,7 @@ PROFILE=json.loads((ROOT/"android/app/src/main/assets/models/control-model.json"
 class PhoneHeadTests(unittest.TestCase):
     def test_model_runs_only_in_phone(self):
         self.assertIn('new Intent(this,AssistantActivity.class)',MAIN)
-        self.assertIn('session.send(this,prompt)',WORKSPACE)
+        self.assertIn('session.sendDraft(this,owner,exactDraft)',WORKSPACE)
         self.assertIn('runtime.converseTransient(computation,previousContext,request::isCancelled,liveReceipts)',SESSION)
         self.assertNotIn('OnDeviceLlm.generate(app,project,messages,',SESSION)
         # Keep the previous local model integrity checks as historical

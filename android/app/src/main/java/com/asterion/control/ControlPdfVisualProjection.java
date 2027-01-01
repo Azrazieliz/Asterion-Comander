@@ -66,7 +66,7 @@ final class ControlPdfVisualProjection {
     static byte[] project(PdfRenderer pdf,String documentPin,String objective)throws Exception{
         if(!documentPin.matches("[0-9a-f]{64}")||objective.isBlank())throw new IllegalArgumentException("invalid_pdf_visual_objective");
         int count=pdf.getPageCount();if(count<=0)throw new IllegalArgumentException("invalid_pdf_range_or_size");
-        Set<String> q=terms(objective);TreeSet<Integer> explicit=new TreeSet<>();java.util.regex.Matcher m=java.util.regex.Pattern.compile("(?:page|p\\.)\\s*(\\d{1,6})",java.util.regex.Pattern.CASE_INSENSITIVE).matcher(objective);while(m.find()){try{int n=Integer.parseInt(m.group(1));if(n>=1&&n<=count)explicit.add(n);}catch(NumberFormatException ignored){}}
+        Set<String> q=terms(objective);TreeSet<Integer> explicit=ControlPdfPageSelection.explicit(objective,count);
         java.util.ArrayDeque<Integer> explicitOrder=new java.util.ArrayDeque<>(explicit);explicitOrder.add(1);if(count>1)explicitOrder.add(count);
         long scanDeadline=System.nanoTime()+java.util.concurrent.TimeUnit.SECONDS.toNanos(22);
         // Progressive interval subdivision does not allocate an inventory of
@@ -79,7 +79,7 @@ final class ControlPdfVisualProjection {
             score+=covered.size()*4+local*2+(figureHead?8:0)+(n==1?0.2:0);chosen.add(new Candidate(n,pw,ph,Set.copyOf(covered),score,rows.length()));extractedPages++;
         }}
         ArrayList<Candidate> textCandidates=new ArrayList<>(chosen);ArrayList<Candidate> pending=new ArrayList<>(chosen);chosen=new ArrayList<>();HashSet<String> alreadyCovered=new HashSet<>();java.util.HashMap<Integer,Integer> distance=new java.util.HashMap<>();
-        JSONArray pages=new JSONArray();long bytes=0;long rasterBudget=MAX_BYTES-(2L<<20);
+        JSONArray pages=new JSONArray();long bytes=0;long rasterBudget=MAX_BYTES-(2L<<20);int remainingExplicit=explicit.size();
         // Cover distinct original objective terms and spread unresolved
         // source views before adding redundant adjacent pages. Reconsider
         // priorities only for the source pages that can actually fit the
@@ -88,12 +88,19 @@ final class ControlPdfVisualProjection {
             Candidate best=null;double bestPriority=Double.NEGATIVE_INFINITY;
             for(Candidate c:pending){long novelty=c.covered.stream().filter(t->!alreadyCovered.contains(t)).count();int separation=distance.getOrDefault(c.page,count);
                 double priority=c.score+novelty*8.0+(chosen.isEmpty()?0.0:Math.min(3.0,3.0*separation/Math.max(1,count-1)));
-                if(best==null||priority>bestPriority||priority==bestPriority&&c.page<best.page){best=c;bestPriority=priority;}}
+                if(best==null||explicit.contains(c.page)&&!explicit.contains(best.page)||explicit.contains(c.page)==explicit.contains(best.page)&&(priority>bestPriority||priority==bestPriority&&c.page<best.page)){best=c;bestPriority=priority;}}
             Candidate c=best;pending.remove(c);try(PdfRenderer.Page page=pdf.openPage(c.page-1)){
                 if(c.pointsW!=page.getWidth()||c.pointsH!=page.getHeight())throw new SecurityException("original_pdf_page_geometry_changed");
-                double scale=Math.min(2.,960./Math.max(c.pointsW,c.pointsH));int w=Math.max(1,(int)Math.round(c.pointsW*scale)),h=Math.max(1,(int)Math.round(c.pointsH*scale));
-                if(w<48||h<48||w>1700||h>2200||(long)w*h*2+512>rasterBudget-bytes)continue;JSONArray actualText=sourceText(page,c.pointsW,c.pointsH);long cost=(long)w*h*2+actualText.toString().getBytes(StandardCharsets.UTF_8).length+512;
-                if(cost>rasterBudget-bytes)continue;byte[] gray=render(page,w,h);
+                boolean requested=explicit.contains(c.page);long available=rasterBudget-bytes;
+                // A long explicitly selected range must not be crowded out by
+                // full-resolution first pages. Share the actual remaining
+                // transport allowance between requested pages; unrelated pages
+                // use only the remainder and retain the established quality.
+                long share=requested?available/Math.max(1,remainingExplicit--):available;
+                JSONArray actualText=sourceText(page,c.pointsW,c.pointsH);long overhead=actualText.toString().getBytes(StandardCharsets.UTF_8).length+512L;
+                ControlPdfPageSelection.Extent extent=ControlPdfPageSelection.extent(c.pointsW,c.pointsH,share-overhead);
+                if(extent==null)continue;int w=extent.width(),h=extent.height();long cost=extent.rasterBytes()+overhead;
+                if(cost>available)continue;byte[] gray=render(page,w,h);
                 try{bytes+=cost;pages.put(new JSONObject().put("page",c.page).put("width",w).put("height",h).put("gray",hex(gray)).put("graySha256",digest(gray)).put("textLines",actualText));}
                 finally{Arrays.fill(gray,(byte)0);}
                 chosen.add(c);alreadyCovered.addAll(c.covered);for(Candidate rest:pending)distance.merge(rest.page,Math.abs(c.page-rest.page),Math::min);

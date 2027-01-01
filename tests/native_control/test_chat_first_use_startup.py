@@ -26,9 +26,22 @@ def test_normal_chat_lifecycle_uses_background_bootstrap_and_real_jni():
         "private void showConversation(", "private void syncComposer(")
     assert 'if(chatStartup.ready())session.recoverNativeWork(this);' in section(
         "private void bindChatStartup()", "private void openNativeWork()")
-    assert 'AssistantChatStartup.State.STORAGE_UNAVAILABLE' in section(
-        "private void openNativeWork()", "protected void onStart()")
+    retry = section("private void openNativeWork()", "private void showChatWorkspace()")
+    assert 'AssistantChatStartup.State.STORAGE_UNAVAILABLE' in retry
+    assert 'AssistantChatStartup.State.NATIVE_UNAVAILABLE' in retry
+    assert 'chatStartup.start();' in retry and 'startActivity(' not in retry
     assert 'startup.notice' in section("private void render()", "boolean atBottom=")
+
+
+def test_edit_and_retry_preserve_original_and_use_ordinary_composer_admission():
+    edit = section("private void edit(int index)", "private void retry()")
+    retry = section("private void retry()", "private void history()")
+    for route, prompt in ((edit, "value"), (retry, "prompt")):
+        assert route.count("readyForConversationTurn()") == 2
+        assert route.index("preserveBeforeSwitch()") < route.index("original.fork()")
+        assert route.index("revised.replaceDraft(" + prompt + ")") < route.index("showConversation(revised)")
+        assert "showConversation(revised);submit();" in route
+        assert "session.send(" not in route
 
 
 HARNESS = """
@@ -118,6 +131,12 @@ class ChatFirstUseProof {
         cannotSend();
         session.conversation.running=true;
         refreshSendAction();check(send.enabled&&send.description.equals("Stop response"));
+        session.conversation.running=false;
+        host.linked=true;host.missingSymbol=false;
+        chatStartup.start();io.run();ui.run();
+        check(chatStartup.ready()&&host.opens==2&&host.attaches==1);
+        refreshSendAction();check(send.enabled);
+        submit();check(session.sent==1&&composer.value.isEmpty());
     }
     void testStopWhileOpening(){
         host.duringOpen=chatStartup::stop;

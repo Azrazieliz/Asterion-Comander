@@ -1066,6 +1066,9 @@ def test_stopped_forward_transfer_cannot_resume_after_restart(tmp_path,monkeypat
     import pytest
     from fastapi import HTTPException
     t,j,src,ident,_=_resume_fixture(tmp_path,monkeypatch)
+    real=httpx.Client
+    def offline(req):raise httpx.ConnectError("Offline",request=req)
+    monkeypatch.setattr(t.httpx,"Client",lambda **kw:real(transport=httpx.MockTransport(offline)))
     assert t.cancel_transfer(ident)["stop_requested"] is True
     monkeypatch.setattr(j,"_EPOCH","new-worker")
     monkeypatch.setattr(t.httpx,"Client",lambda **kw:pytest.fail("Stopped transfer must not contact phone"))
@@ -1073,3 +1076,51 @@ def test_stopped_forward_transfer_cannot_resume_after_restart(tmp_path,monkeypat
         t.resume_transfer(ident,t.ResumeTransferRequest(pc_path=str(src)),lambda _:src)
     assert stopped.value.status_code==409
     assert j.get_transfer_receipt(ident)["bytes_sent"]==2
+
+
+def test_explicit_stop_after_worker_restart_cancels_exact_retained_phone_transfer(tmp_path,monkeypatch):
+    t,j,_,ident,digest=_resume_fixture(tmp_path,monkeypatch)
+    calls=[]
+    def handler(req):
+        calls.append((req.method,req.url.path))
+        if req.url.path=="/transfer/status/phone-identifier":
+            return httpx.Response(200,json={"id":"phone-identifier","name":"test.txt",
+                "sha256":digest,"size":4,"received":3,"phase":"receiving"})
+        if req.url.path=="/transfer/cancel/phone-identifier":
+            # Never dispatch before both durable Stop and the one-shot claim.
+            row=j.get_transfer_receipt(ident)
+            assert row["stop_requested"] and row["remote_cancel_dispatched"]
+            return httpx.Response(200,json={"id":"phone-identifier","cancelled":True,"staging_removed":True})
+        raise AssertionError(req.url.path)
+    real=httpx.Client
+    monkeypatch.setattr(t.httpx,"Client",lambda **kw:real(transport=httpx.MockTransport(handler)))
+    stopped=t.cancel_transfer(ident)
+    assert stopped=={"ok":True,"state":"cancelled","stop_requested":True}
+    assert j.get_transfer_receipt(ident)["bytes_sent"]==3
+    assert t.cancel_transfer(ident)=={"ok":False,"state":"cancelled"}
+    assert calls==[("GET","/transfer/status/phone-identifier"),("POST","/transfer/cancel/phone-identifier")]
+
+
+def test_detached_stop_does_not_repeat_uncertain_cancel_or_stop_other_transfer(tmp_path,monkeypatch):
+    t,j,_,ident,digest=_resume_fixture(tmp_path,monkeypatch)
+    calls=[]
+    mismatch=True
+    def handler(req):
+        calls.append((req.method,req.url.path))
+        if req.url.path=="/transfer/status/phone-identifier":
+            return httpx.Response(200,json={"id":"phone-identifier","name":"other.txt" if mismatch else "test.txt",
+                "sha256":digest,"size":4,"received":2,"phase":"receiving"})
+        if req.url.path=="/transfer/cancel/phone-identifier":
+            raise httpx.ReadTimeout("Lost cancel acknowledgement",request=req)
+        raise AssertionError(req.url.path)
+    real=httpx.Client
+    monkeypatch.setattr(t.httpx,"Client",lambda **kw:real(transport=httpx.MockTransport(handler)))
+    assert t.cancel_transfer(ident)["state"]=="outcome_unknown"
+    assert j.get_transfer_receipt(ident).get("remote_cancel_dispatched") is not True
+    assert calls==[("GET","/transfer/status/phone-identifier")]
+    mismatch=False
+    assert t.cancel_transfer(ident)["state"]=="outcome_unknown"
+    assert j.get_transfer_receipt(ident)["remote_cancel_dispatched"] is True
+    assert t.cancel_transfer(ident)["state"]=="outcome_unknown"
+    assert calls==[("GET","/transfer/status/phone-identifier"),("GET","/transfer/status/phone-identifier"),
+                   ("POST","/transfer/cancel/phone-identifier")]

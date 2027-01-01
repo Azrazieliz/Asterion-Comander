@@ -17,9 +17,9 @@ import org.json.JSONObject;
 final class AssistantInterfaceView {
     interface Host {
         AssistantInterfaceState snapshot();
-        boolean commit(AssistantInterfaceState next);
-        void submit(String event);
-        void review(JSONObject proposal);
+        boolean commit(AssistantInterfaceState expected, AssistantInterfaceState next);
+        boolean submit(AssistantInterfaceState expected, String event);
+        boolean review(AssistantInterfaceState expected, JSONObject proposal);
     }
 
     private final Context context;
@@ -29,6 +29,7 @@ final class AssistantInterfaceView {
     private final LinearLayout root, content;
     private final TextView feedback;
     private Map<String, Integer> state;
+    private AssistantInterfaceState accepted;
 
     static View render(Context context, AssistantInterface spec, int text, int muted, int panel, Host host) {
         return new AssistantInterfaceView(context, spec, text, muted, panel, host).root;
@@ -41,7 +42,8 @@ final class AssistantInterfaceView {
         this.text = text;
         this.muted = muted;
         this.panel = panel;
-        this.state = spec.restore(host.snapshot());
+        this.accepted = host.snapshot();
+        this.state = spec.restore(accepted);
         root = DesignSystem.vertical(context);
         root.setPadding(dp(16), dp(14), dp(16), dp(14));
         root.setBackground(DesignSystem.shape(context, panel, 0, 18));
@@ -58,24 +60,68 @@ final class AssistantInterfaceView {
     }
 
     private void refresh() {
+        View focus = content.findFocus();
+        Object key = focus == null ? null : focus.getTag();
         content.removeAllViews();
-        content.addView(node(spec.layout));
+        content.addView(node(spec.layout, "root"));
+        if (key != null) {
+            View replacement = content.findViewWithTag(key);
+            if (replacement != null) replacement.requestFocus();
+        }
     }
 
-    private View node(AssistantInterface.Node item) {
+    /** Choose columns from the actual measured space, including nested groups
+     * and enlarged system text. Preserve every child and its existing state. */
+    static boolean horizontalFits(int width, int childCount, int minimumChild, int spacing) {
+        return childCount <= 1 || (long) childCount * minimumChild + (long)(childCount - 1) * spacing <= width;
+    }
+
+    private final class AdaptiveRow extends LinearLayout {
+        private boolean horizontal = true;
+        AdaptiveRow() {
+            super(context);
+            setOrientation(HORIZONTAL);
+        }
+        @Override protected void onMeasure(int widthSpec, int heightSpec) {
+            int limit = MeasureSpec.getSize(widthSpec) - getPaddingLeft() - getPaddingRight();
+            int gap = dp(10);
+            float scale = Math.max(1f, context.getResources().getConfiguration().fontScale);
+            int childSpace = Math.round(dp(140) * scale);
+            boolean fits = MeasureSpec.getMode(widthSpec) == MeasureSpec.UNSPECIFIED ||
+                horizontalFits(limit, getChildCount(), childSpace, gap);
+            if (fits != horizontal) {
+                horizontal = fits;
+                setOrientation(horizontal ? HORIZONTAL : VERTICAL);
+                for (int i = 0; i < getChildCount(); i++) {
+                    View child = getChildAt(i);
+                    LayoutParams params = new LayoutParams(horizontal ? 0 : -1, -2, horizontal ? 1f : 0f);
+                    if (i > 0) {
+                        if (horizontal) params.setMarginStart(gap);
+                        else params.topMargin = gap;
+                    }
+                    child.setLayoutParams(params);
+                }
+            }
+            super.onMeasure(widthSpec, heightSpec);
+        }
+    }
+
+    private View node(AssistantInterface.Node item, String path) {
         if (item instanceof AssistantInterface.Group group) {
             boolean horizontal = group.type().equals("row");
-            LinearLayout box = horizontal ? DesignSystem.horizontal(context) : DesignSystem.vertical(context);
+            LinearLayout box = horizontal ? new AdaptiveRow() : DesignSystem.vertical(context);
             if (group.type().equals("panel")) {
                 box.setPadding(dp(12), dp(10), dp(12), dp(10));
                 box.setBackground(DesignSystem.shape(context, panel, muted, 12));
             }
-            for (var child : group.children()) {
+            for (int i = 0; i < group.children().size(); i++) {
+                var child = group.children().get(i);
+                String childPath = path + "/" + i;
                 if (horizontal) {
                     LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(0, -2, 1);
                     if (box.getChildCount() > 0) params.setMarginStart(dp(10));
-                    box.addView(node(child), params);
-                } else spacing(box, node(child), box.getChildCount() == 0 ? 0 : 10);
+                    box.addView(node(child, childPath), params);
+                } else spacing(box, node(child, childPath), box.getChildCount() == 0 ? 0 : 10);
             }
             return box;
         }
@@ -89,19 +135,26 @@ final class AssistantInterfaceView {
                 return DesignSystem.text(context, chart.label() + " · Chart unavailable", 14, muted, false);
             }
         }
-        if (item instanceof AssistantInterface.Range control) return range(control);
+        if (item instanceof AssistantInterface.Range control) return range(control, path);
         if (item instanceof AssistantInterface.SetValue control)
-            return button(control.label(), () -> update(control.field(), decimal(control.formula()).intValueExact()));
+            return button(control.label(), path, () -> update(control.field(), decimal(control.formula()).intValueExact()));
         if (item instanceof AssistantInterface.Event event)
-            return button(event.label(), () -> host.submit("I activated interface event " + event.name() +
-                ". Use the current interface values " + new JSONObject(state) + " to continue this task."));
+            return button(event.label(), path, () -> {
+                if (!host.submit(accepted, "I activated interface event " + event.name() +
+                    ". Use the current interface values " + new JSONObject(state) + " to continue this task."))
+                    show("This event was not sent. Reopen the current response or wait for Chat.");
+            });
         if (item instanceof AssistantInterface.Review review)
-            return button(review.label(), () -> host.review(review.proposal(state)));
+            return button(review.label(), path, () -> {
+                if (!host.review(accepted, review.proposal(state)))
+                    show("This action is not current or available for review. Nothing was submitted.");
+            });
         if (item instanceof AssistantInterface.When condition) {
             LinearLayout box = DesignSystem.vertical(context);
             try {
                 if (decimal(condition.formula()).signum() > 0)
-                    for (var child : condition.children()) spacing(box, node(child), 8);
+                    for (int i = 0; i < condition.children().size(); i++)
+                        spacing(box, node(condition.children().get(i), path + "/" + i), 8);
                 else box.setVisibility(View.GONE);
             } catch (IllegalArgumentException | ArithmeticException badCalculation) {
                 box.addView(DesignSystem.text(context, "Condition unavailable", 13, muted, false));
@@ -131,13 +184,14 @@ final class AssistantInterfaceView {
         return box;
     }
 
-    private View range(AssistantInterface.Range range) {
+    private View range(AssistantInterface.Range range, String path) {
         LinearLayout box = DesignSystem.vertical(context);
         AssistantInterface.Field field = spec.fields.get(range.field());
         TextView label = DesignSystem.text(context, range.label() + " · " + state.get(range.field()), 14, text, true);
         box.addView(label);
         SeekBar slider = new SeekBar(context);
         slider.setContentDescription(range.label());
+        slider.setTag(path);
         slider.setMinimumHeight(dp(48));
         slider.setMax(field.max() - field.min());
         slider.setProgress(state.get(range.field()) - field.min());
@@ -173,10 +227,11 @@ final class AssistantInterfaceView {
     private boolean update(String field, int value) {
         if (state.get(field) == value) return true;
         AssistantInterfaceState next = spec.update(state, field, value);
-        if (!host.commit(next)) {
-            show("This change could not be saved.");
+        if (!host.commit(accepted, next)) {
+            show("This change was not saved. Reopen the current response to retry.");
             return false;
         }
+        accepted = next;
         state = spec.restore(next);
         feedback.setVisibility(View.GONE);
         refresh();
@@ -185,12 +240,13 @@ final class AssistantInterfaceView {
 
     private interface Press { void run() throws JSONException; }
 
-    private Button button(String label, Press handler) {
+    private Button button(String label, String path, Press handler) {
         Button button = new Button(context);
         button.setAllCaps(false);
         button.setMinHeight(dp(48));
         button.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
         button.setText(label);
+        button.setTag(path);
         button.setTextColor(text);
         DesignSystem.clickable(button, context, panel, muted, 10);
         button.setOnClickListener(view -> {

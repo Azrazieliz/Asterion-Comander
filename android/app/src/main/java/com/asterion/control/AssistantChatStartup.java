@@ -9,7 +9,7 @@ final class AssistantChatStartup<T> {
         STOPPED("Native Chat", ""),
         OPENING("Opening native Chat…", "Opening private on-device Chat. You can draft a message while it loads."),
         STORAGE_UNAVAILABLE("Retry native Chat", "Couldn’t open private on-device Chat. Tap Retry native Chat. Your draft is unchanged."),
-        NATIVE_UNAVAILABLE("Native Chat unavailable", "Couldn’t verify the local Chat engine. There’s no remote fallback. Your draft is unchanged."),
+        NATIVE_UNAVAILABLE("Retry native Chat", "Couldn’t verify the local Chat engine. Retry native Chat; there is no remote fallback. Your draft is unchanged."),
         READY("Asterion", "");
 
         final String label,notice;

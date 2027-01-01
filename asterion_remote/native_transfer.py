@@ -988,6 +988,75 @@ def transfer_status(key: str):
                 return dict(_jobs[key],worker_active=False)
     return dict(observed,**fresh_status) if fresh_status and observed.get("id")==key else observed
 
+def _cancel_detached_forward(key,stopped):
+    """Stop an exact previously admitted Android transfer after worker loss.
+
+    Explicit Stop grants only cancellation of this original transfer, never
+    a second start, finish, publication, or retry of an uncertain cancel.
+    Resolve current paired status before claiming the one remote mutation.
+    """
+    if (stopped.get("direction","pc_to_phone")!="pc_to_phone"
+            or stopped.get("remote_cancel_dispatched") is True
+            or stopped.get("stop_requested") is not True):
+        return
+    identity=stopped.get("phone_transfer_id")
+    checksum=stopped.get("sha256")
+    size=stopped.get("size")
+    paired=phone_pairing()
+    if (not paired or not _paired_receipt(stopped,paired)
+            or not isinstance(identity,str) or not re.fullmatch(r"[a-zA-Z0-9_-]{1,64}",identity)
+            or not isinstance(checksum,str) or not re.fullmatch(r"[a-f0-9]{64}",checksum)
+            or not _byte_count(size)):
+        return
+    base=paired["base_url"]
+    headers={"Authorization":"Bearer "+paired["token"]}
+    try:
+        with httpx.Client(timeout=httpx.Timeout(5.0,connect=2.0),trust_env=False,follow_redirects=False) as http:
+            route=_TransferTransport(http,base,paired["token"],phone_pairing)
+            # Select and verify a route with the exact source identity. A
+            # terminal/unknown status must never be treated as cancellable.
+            current=_resume_remote(route,base,headers,stopped,checksum,size)
+            phase=current.get("phase")
+            if phase not in ("receiving","verifying","publishing"):
+                return
+            if (current.get("cancellation_requested",False) is not False
+                    or current.get("verified",False) is not False
+                    or current.get("result") is not None):
+                return
+            with _guard:
+                if key in _cancels:return
+                claim=session_journal.request_transfer_stop(key,claim_remote_cancel=True)
+                if (claim is None or claim.get("phone_transfer_id")!=identity
+                        or claim.get("sha256")!=checksum or claim.get("size")!=size
+                        or claim.get("android_name")!=stopped.get("android_name")
+                        or not _paired_receipt(claim,paired)):
+                    return
+                if key in _jobs:
+                    _jobs[key].update(claim,state="outcome_unknown")
+            # A committed claim is never repeated, including after a lost
+            # reply or another Windows restart. Pairing is checked at send.
+            reply=route.post(base+"/transfer/cancel/"+identity,json={},headers=headers)
+            reply.raise_for_status()
+            receipt=reply.json()
+            if isinstance(receipt,dict) and receipt.get("id")==identity:
+                if receipt.get("cancelled") is True and receipt.get("cancellation_requested",False) is False:
+                    observed=dict(claim,state="cancelled",bytes_sent=current["received"],error=None,
+                                  cancellation_requested=False,updated_at=time.time())
+                elif receipt.get("cancelled") is False and receipt.get("cancellation_requested") is True:
+                    observed=dict(claim,state="outcome_unknown",bytes_sent=current["received"],
+                                  cancellation_requested=True,error="Android cancellation requested; awaiting exact cleanup receipt",
+                                  updated_at=time.time())
+                else:return
+                with _guard:
+                    durable=session_journal.save_transfer_receipt(observed)
+                    if key in _jobs:_jobs[key].update(durable)
+                return durable
+    except Exception:
+        # Keep the durable stop and any single dispatch claim. A subsequent
+        # status request may reconcile; no automatic remote mutation replay.
+        return
+
+
 def cancel_transfer(key: str):
     with _guard:
         job=_jobs.get(key)
@@ -1009,8 +1078,13 @@ def cancel_transfer(key: str):
         if active:_cancels[key].set()
         if stopped["state"] in ("completed","failed","cancelled"):
             return {"ok":False,"state":stopped["state"]}
-        if not active:
-            return {"ok":True,"state":"outcome_unknown","stop_requested":True}
+    if not active:
+        # Do not hold the Windows worker lock while waiting for the phone.
+        # The durable stop already fences every local resume.
+        observed=_cancel_detached_forward(key,stopped)
+        if observed is not None and observed.get("state")=="cancelled":
+            return {"ok":True,"state":"cancelled","stop_requested":True}
+        return {"ok":True,"state":"outcome_unknown","stop_requested":True}
     return {"ok":True,"state":"cancelling"}
 
 

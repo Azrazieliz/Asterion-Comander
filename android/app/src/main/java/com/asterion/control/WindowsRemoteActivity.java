@@ -330,11 +330,12 @@ public final class WindowsRemoteActivity extends Activity {
     volatile OutputStream output;
     volatile boolean closed=false;
     volatile String pending=null;
-    DesktopTextDraft pendingDraft;
+    volatile DesktopTextDraft pendingDraft;
     volatile String pendingTextDigest;volatile long pendingTextBytes;
     boolean bound=false;volatile boolean textStream=false;long lastSequence=0;
     final long openedAt=SystemClock.elapsedRealtime();
     volatile long lastFrameAt=0;
+    volatile double decodeScreenScale=0;
     Connection(Monitor monitor,Network network,String windows,String phone){
       this.monitor=monitor;this.network=network;this.windows=windows;this.phone=phone;
     }
@@ -421,9 +422,9 @@ public final class WindowsRemoteActivity extends Activity {
           BitmapFactory.Options options=new BitmapFactory.Options();options.inJustDecodeBounds=true;
           BitmapFactory.decodeByteArray(frame.payload,8,frame.payload.length-8,options);
           if(options.outWidth!=monitor.width||options.outHeight!=monitor.height)throw new IOException("Monitor geometry changed");
-          options.inJustDecodeBounds=false;options.inSampleSize=1;
-          while((long)Math.ceil((double)monitor.width/options.inSampleSize)*Math.ceil((double)monitor.height/options.inSampleSize)>3_000_000L)
-            options.inSampleSize*=2;
+          options.inJustDecodeBounds=false;
+          options.inSampleSize=DesktopViewport.decodeSample(monitor.width,monitor.height,
+              decodeScreenScale,Runtime.getRuntime().maxMemory());
           Bitmap pixels=BitmapFactory.decodeByteArray(frame.payload,8,frame.payload.length-8,options);
           if(pixels==null)throw new IOException("Desktop pixels could not be decoded");
           pixels.setDensity(Bitmap.DENSITY_NONE);
@@ -467,7 +468,7 @@ public final class WindowsRemoteActivity extends Activity {
       if(!valid()||output==null||pending!=null||!textStream||SystemClock.elapsedRealtime()-received>1800)
         throw new IOException("Current display and previous acknowledgement required");
       String id=UUID.randomUUID().toString().replace("-","");
-      pending=id;pendingDraft=draft;uncertainInput=false;
+      pendingDraft=draft;uncertainInput=false;pending=id;
       note("Staging exact Unicode text…");refreshQuickComposer();
       writer.execute(()->{
         try{
@@ -503,7 +504,7 @@ public final class WindowsRemoteActivity extends Activity {
       String id=UUID.randomUUID().toString().replace("-","");
       JSONObject request=new JSONObject().put("type","input").put("id",id).put("frame_id",frameId)
         .put("payload",payload.put("monitor",monitor.index));
-      pending=id;pendingDraft=draft;uncertainInput=false;
+      pendingDraft=draft;uncertainInput=false;pending=id;
       note(draft==null?"Applying input…":"Sending text · awaiting Windows acknowledgement…");
       refreshQuickComposer();
       writer.execute(()->{
@@ -527,9 +528,16 @@ public final class WindowsRemoteActivity extends Activity {
   private void updateViewport(){
     if(image==null)return;
     FrameData f=displayed;
-    if(f!=null&&image.getDrawable()!=null){
-      viewport.configure(image.getWidth(),image.getHeight(),f.bitmap.getWidth(),f.bitmap.getHeight());
-      Matrix matrix=new Matrix();matrix.setScale((float)viewport.scale(),(float)viewport.scale());
+    Connection c=current;
+    if(c!=null&&f!=null&&image.getDrawable()!=null){
+      // Geometry belongs to the physical monitor, not to an intermediate
+      // JPEG sample; changing decode resolution must never reset a pinch/pan
+      // or alter a pointer target.
+      viewport.configure(image.getWidth(),image.getHeight(),c.monitor.width,c.monitor.height);
+      c.decodeScreenScale=viewport.scale();
+      Matrix matrix=new Matrix();
+      matrix.setScale((float)viewport.sampledScaleX(f.bitmap.getWidth()),
+                      (float)viewport.sampledScaleY(f.bitmap.getHeight()));
       matrix.postTranslate((float)viewport.left(),(float)viewport.top());image.setImageMatrix(matrix);
     }
     if(zoomLabel!=null)zoomLabel.setText(Math.round(viewport.zoom*100)+"% · Pinch / two-finger pan");
@@ -585,8 +593,10 @@ public final class WindowsRemoteActivity extends Activity {
   private void scroll(int amount){
     try{
       Connection c=current;if(c==null)return;
+      int[] focus=viewport.point(image.getWidth()/2f,image.getHeight()/2f,c.monitor.width,c.monitor.height);
+      if(focus==null){note("Wait for a current screen before scrolling.");return;}
       action(new JSONObject().put("action","scroll").put("amount",amount)
-        .put("x",c.monitor.width/2).put("y",c.monitor.height/2));
+        .put("x",focus[0]).put("y",focus[1]));
     }catch(Exception ignored){}
   }
   private void key(String mode,String... values){

@@ -337,6 +337,10 @@ public final class BrowserActivity extends Activity {
                     try{restoreRegularSelection(saved.getIntegerArrayList("regular_selection"),selected);}
                     catch(ClassCastException unreadable){/* Keep the selected tab without an inferred return order. */}
                 }
+                if(tabs.size()==restoredUrls.size()&&saved.containsKey("regular_groups")){
+                    try{restoreTabGroups(saved.getStringArrayList("regular_groups"));}
+                    catch(ClassCastException unreadable){/* Keep tabs ungrouped. */}
+                }
                 showTab(selected);
             }
         }
@@ -585,7 +589,7 @@ public final class BrowserActivity extends Activity {
                 if(!(resultMsg.obj instanceof WebView.WebViewTransport))return false;
                 try{addTab(START,false,tab.privateProfile);}catch(RuntimeException failure){notice("New window unavailable");return false;}
                 BrowserTab child=tabs.get(tabs.size()-1);
-                child.popup=true;
+                child.popup=true;child.group=tab.group;
                 child.popupLinkedDestination=shieldActive&&!scriptedAllowed?clickedLink:null;
                 child.popupOpener=new java.lang.ref.WeakReference<>(tab);
                 ((WebView.WebViewTransport)resultMsg.obj).setWebView(child.web);
@@ -636,6 +640,10 @@ public final class BrowserActivity extends Activity {
         view.setDownloadListener((address,agent,disposition,type,size) -> {
             if(current()==tab&&tab.web.getParent()==viewport)confirmDownload(address,agent,disposition,type,size,tab.privateProfile!=null);
         });
+        // An inline image or linked file is not necessarily marked as an
+        // attachment by the site. Native WebView hit testing exposes those
+        // owner-selected resources without scraping the whole document.
+        view.setOnLongClickListener(ignored->offerSelectedPageDownload(tab));
         tabs.add(tab);
         workerShield.attach(view,privateProfile,()->tab.committedUrl,tab.blocked::incrementAndGet);
         if(load)view.loadUrl(url);
@@ -846,7 +854,7 @@ public final class BrowserActivity extends Activity {
                 // is exported from a dead renderer. No load in restoreTab.
                 BrowserTab replacement=restoreTab(tab.completedRestoreUrl,true);
                 tabs.remove(tabs.size()-1);tabs.add(index,replacement);
-                replacement.desktop=tab.desktop;
+                replacement.desktop=tab.desktop;replacement.group=tab.group;
                 if(tab.addressDraft.typed()!=null){
                     replacement.addressDraft.edit(tab.addressDraft.typed());
                     replacement.addressDraft.selection(tab.addressDraft.start(),tab.addressDraft.end());
@@ -1069,10 +1077,23 @@ public final class BrowserActivity extends Activity {
         LinearLayout grid=DesignSystem.vertical(this);scroll.addView(grid);
         page.addView(scroll,new LinearLayout.LayoutParams(-1,0,1));
         int columns=getResources().getConfiguration().screenWidthDp>=600?3:2,shown=0;
-        LinearLayout row=null;
-        for(BrowserTab item:tabs){
-            if((item.privateProfile!=null)!=privateMode)continue;
-            if(shown%columns==0){
+        java.util.LinkedHashMap<String,List<BrowserTab>> sections=new java.util.LinkedHashMap<>();
+        for(BrowserTab item:tabs)if((item.privateProfile!=null)==privateMode)
+            sections.computeIfAbsent(item.group,key->new ArrayList<>()).add(item);
+        for(java.util.Map.Entry<String,List<BrowserTab>> section:sections.entrySet()){
+            String group=section.getKey();
+            if(sections.size()>1||!group.isEmpty()){
+                LinearLayout header=DesignSystem.horizontal(this);header.setGravity(Gravity.CENTER_VERTICAL);
+                TextView groupTitle=label(group.isEmpty()?"Ungrouped":group,16,DesignSystem.TEXT,true);
+                groupTitle.setMaxLines(2);groupTitle.setEllipsize(android.text.TextUtils.TruncateAt.END);
+                header.addView(groupTitle,new LinearLayout.LayoutParams(0,-2,1));
+                if(!group.isEmpty())header.addView(control("Manage",()->manageTabGroup(dialog,scroll,privateMode,group)),new LinearLayout.LayoutParams(-2,dp(44)));
+                add(grid,header);
+            }
+            LinearLayout row=null;
+            int groupShown=0;
+            for(BrowserTab item:section.getValue()){
+            if(groupShown%columns==0){
                 row=DesignSystem.horizontal(this);row.setGravity(Gravity.TOP);
                 LinearLayout.LayoutParams rp=new LinearLayout.LayoutParams(-1,-2);rp.bottomMargin=dp(10);grid.addView(row,rp);
             }
@@ -1123,10 +1144,14 @@ public final class BrowserActivity extends Activity {
             };
             preview.setOnClickListener(v->open.run());title.setOnClickListener(v->open.run());domain.setOnClickListener(v->open.run());
             preview.setFocusable(true);preview.setContentDescription("Open "+description);
-            LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,-2,1);if(shown%columns!=columns-1)lp.rightMargin=dp(10);
-            row.addView(tile,lp);shown++;
+            TextView groupAction=control(item.group.isEmpty()?"Group tab":"Move to group",()->chooseTabGroup(dialog,scroll,privateMode,item));
+            groupAction.setContentDescription("Change group for "+description);groupAction.setTextSize(12);
+            tile.addView(groupAction,new LinearLayout.LayoutParams(-1,dp(44)));
+            LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,-2,1);if(groupShown%columns!=columns-1)lp.rightMargin=dp(10);
+            row.addView(tile,lp);shown++;groupShown++;
+            }
+            if(row!=null&&groupShown%columns!=0)for(int n=groupShown%columns;n<columns;n++)row.addView(new View(this),new LinearLayout.LayoutParams(0,1,1));
         }
-        if(row!=null&&shown%columns!=0)for(int n=shown%columns;n<columns;n++)row.addView(new View(this),new LinearLayout.LayoutParams(0,1,1));
         if(shown==0){TextView empty=label(privateMode?"No private tabs":"No normal tabs",17,DesignSystem.MUTED,false);empty.setGravity(Gravity.CENTER);empty.setPadding(0,dp(40),0,0);add(grid,empty);}
         TextView plus=control(privateMode?"+ New private tab":"+ New tab",()->{dialog.dismiss();if(privateMode)newPrivateTab();else newTab();});
         plus.setTextColor(DesignSystem.TEAL);plus.setTextSize(16);add(page,plus);
@@ -1135,6 +1160,73 @@ public final class BrowserActivity extends Activity {
             dialog.getWindow().setLayout(-1,-1);dialog.getWindow().setStatusBarColor(DesignSystem.BG);dialog.getWindow().setNavigationBarColor(DesignSystem.BG);
             if(!dark)dialog.getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR|View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR);
         }
+    }
+    private boolean tabGroupTargetLive(android.app.Dialog switcher,boolean privateMode,BrowserTab item){
+        return switcher.isShowing()&&!isFinishing()&&!isDestroyed()&&tabs.contains(item)&&(item.privateProfile!=null)==privateMode;
+    }
+    private List<String> tabGroupNames(boolean privateMode){
+        java.util.LinkedHashSet<String> names=new java.util.LinkedHashSet<>();
+        for(BrowserTab tab:tabs)if((tab.privateProfile!=null)==privateMode&&!tab.group.isEmpty())names.add(tab.group);
+        return new ArrayList<>(names);
+    }
+    private void refreshGroupedTabs(android.app.Dialog switcher,ScrollView scroll,boolean privateMode){
+        if(!switcher.isShowing()||isFinishing()||isDestroyed())return;
+        persistTabs();int position=scroll.getScrollY();switcher.dismiss();showTabSwitcher(privateMode,position);
+    }
+    private void chooseTabGroup(android.app.Dialog switcher,ScrollView scroll,boolean privateMode,BrowserTab item){
+        if(!tabGroupTargetLive(switcher,privateMode,item))return;
+        List<String> names=tabGroupNames(privateMode);
+        ArrayList<String> choices=new ArrayList<>();choices.add("Create group…");choices.add("Ungroup tab");
+        for(String name:names)choices.add("Move to "+name);
+        new AlertDialog.Builder(this).setTitle("Tab group").setItems(choices.toArray(new String[0]),(d,index)->{
+            if(!tabGroupTargetLive(switcher,privateMode,item))return;
+            if(index==0){
+                editTabGroupName("Create tab group","",raw->{
+                    if(!tabGroupTargetLive(switcher,privateMode,item))return "This tab changed. Reopen the tab switcher.";
+                    String name=BrowserTabGroups.existingName(raw,tabGroupNames(privateMode));
+                    if(name!=null)return "A group with this name exists. Choose it in Move to group.";
+                    item.group=raw;refreshGroupedTabs(switcher,scroll,privateMode);return null;
+                });return;
+            }
+            if(index==1)item.group="";
+            else{
+                String requested=names.get(index-2);
+                if(!tabGroupNames(privateMode).contains(requested)){notice("This group changed. Reopen the tab switcher.");return;}
+                item.group=requested;
+            }
+            refreshGroupedTabs(switcher,scroll,privateMode);
+        }).setNegativeButton("Cancel",null).show();
+    }
+    private void manageTabGroup(android.app.Dialog switcher,ScrollView scroll,boolean privateMode,String group){
+        if(!switcher.isShowing()||!tabGroupNames(privateMode).contains(group))return;
+        new AlertDialog.Builder(this).setTitle(group).setItems(new String[]{"Rename group","Ungroup all tabs"},(d,index)->{
+            if(!switcher.isShowing()||isFinishing()||isDestroyed()||!tabGroupNames(privateMode).contains(group))return;
+            if(index==0)editTabGroupName("Rename tab group",group,raw->{
+                if(!switcher.isShowing()||!tabGroupNames(privateMode).contains(group))return "This group changed. Reopen the tab switcher.";
+                String existing=BrowserTabGroups.existingName(raw,tabGroupNames(privateMode));
+                if(existing!=null&&!existing.equals(group))return "Another group has this name.";
+                for(BrowserTab tab:tabs)if((tab.privateProfile!=null)==privateMode&&tab.group.equals(group))tab.group=raw;
+                refreshGroupedTabs(switcher,scroll,privateMode);return null;
+            });
+            else{
+                for(BrowserTab tab:tabs)if((tab.privateProfile!=null)==privateMode&&tab.group.equals(group))tab.group="";
+                refreshGroupedTabs(switcher,scroll,privateMode);
+            }
+        }).setNegativeButton("Cancel",null).show();
+    }
+    private interface GroupNameChange{String apply(String name);}
+    private void editTabGroupName(String title,String initial,GroupNameChange apply){
+        EditText input=new EditText(this);input.setSingleLine(true);input.setText(initial);input.setSelectAllOnFocus(true);
+        input.setHint("Group name");input.setInputType(InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_FLAG_CAP_SENTENCES);
+        AlertDialog editor=new AlertDialog.Builder(this).setTitle(title).setView(input)
+            .setPositiveButton("Save",null).setNegativeButton("Cancel",null).create();
+        editor.setOnShowListener(ignored->editor.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{
+            String name=BrowserTabGroups.validName(input.getText().toString());
+            if(name==null){input.setError("Enter a name of 1–60 characters.");return;}
+            String error=apply.apply(name);
+            if(error==null)editor.dismiss();else input.setError(error);
+        }));
+        editor.show();
     }
     private void showSiteInfo(){
         BrowserTab t=current();
@@ -1571,6 +1663,67 @@ public final class BrowserActivity extends Activity {
     private void addBrowserPermission(OwnerWorkspace page,String label,String state){
         page.add(page.body,page.text(label+" · "+state,14,DesignSystem.TEXT,false));
         page.gap(7);
+    }
+
+    private boolean selectedDownloadStillCurrent(BrowserTab tab,long epoch,long selection,String document){
+        return current()==tab&&tab.navigationEpoch==epoch&&tab.downloadSelection==selection&&
+            activeBrowser==this&&!isFinishing()&&!isDestroyed()&&document.equals(currentCommittedPageLink());
+    }
+    private boolean offerSelectedPageDownload(BrowserTab tab){
+        if(current()!=tab||tab.web.getParent()!=viewport||activeBrowser!=this||isFinishing()||isDestroyed())return false;
+        String document=currentCommittedPageLink();
+        if(document==null)return false;
+        WebView.HitTestResult hit=tab.web.getHitTestResult();
+        if(hit==null)return false;
+        int kind=hit.getType();String pressed=hit.getExtra();
+        long epoch=tab.navigationEpoch,selection=++tab.downloadSelection;
+        if(kind==WebView.HitTestResult.SRC_ANCHOR_TYPE||kind==WebView.HitTestResult.IMAGE_TYPE){
+            List<BrowserPageDownloadTarget.Item> items=BrowserPageDownloadTarget.direct(
+                pressed,kind==WebView.HitTestResult.IMAGE_TYPE);
+            if(items.isEmpty())return false;
+            showSelectedPageDownloads(tab,epoch,selection,document,items);return true;
+        }
+        if(kind!=WebView.HitTestResult.SRC_IMAGE_ANCHOR_TYPE)return false;
+        // A linked image has two independent URLs. Never mistake its href
+        // for its source. Accept the asynchronous answer only if it agrees
+        // with the exact native hit and the same visible document/selection.
+        if(pressed==null||pressed.isEmpty())return false;
+        Handler response=new Handler(Looper.getMainLooper()){
+            @Override public void handleMessage(android.os.Message message){
+                if(!selectedDownloadStillCurrent(tab,epoch,selection,document))return;
+                Bundle node=message.getData();
+                List<BrowserPageDownloadTarget.Item> items=BrowserPageDownloadTarget.linkedImage(
+                    pressed,node.getString("url"),node.getString("src"));
+                if(items.isEmpty())notice("The selected image and link could not be resolved. Long-press again.");
+                else showSelectedPageDownloads(tab,epoch,selection,document,items);
+            }
+        };
+        try{tab.web.requestFocusNodeHref(response.obtainMessage());return true;}
+        catch(RuntimeException unavailable){return false;}
+    }
+    private void showSelectedPageDownloads(BrowserTab tab,long epoch,long selection,String document,
+            List<BrowserPageDownloadTarget.Item> items){
+        if(!selectedDownloadStillCurrent(tab,epoch,selection,document))return;
+        if(items.size()==1){reviewSelectedPageDownload(tab,epoch,selection,document,items.get(0));return;}
+        ArrayList<String> labels=new ArrayList<>();
+        for(BrowserPageDownloadTarget.Item item:items)
+            labels.add((item.image()?"Save image":"Download linked file")+" · "+entryHost(item.url()));
+        new AlertDialog.Builder(this).setTitle("Save selected item").setItems(labels.toArray(new String[0]),(dialog,index)->
+            reviewSelectedPageDownload(tab,epoch,selection,document,items.get(index)))
+            .setNegativeButton("Cancel",null).show();
+    }
+    private void reviewSelectedPageDownload(BrowserTab tab,long epoch,long selection,String document,
+            BrowserPageDownloadTarget.Item item){
+        if(!selectedDownloadStillCurrent(tab,epoch,selection,document)){
+            notice("The page or selection changed. Long-press again.");return;
+        }
+        // The existing one-shot download consent, session-origin check,
+        // Android Downloads and signed Nexus handoff remain authoritative.
+        String extension=android.webkit.MimeTypeMap.getFileExtensionFromUrl(item.url());
+        String mime=extension==null||extension.isEmpty()?null:android.webkit.MimeTypeMap.getSingleton()
+            .getMimeTypeFromExtension(extension.toLowerCase(java.util.Locale.ROOT));
+        if(item.image()&&mime!=null&&!mime.startsWith("image/"))mime=null;
+        confirmDownload(item.url(),tab.web.getSettings().getUserAgentString(),null,mime,-1,tab.privateProfile!=null);
     }
 
     private static String browserDownloadName(String url,String disposition,String mime){
@@ -2357,7 +2510,7 @@ public final class BrowserActivity extends Activity {
                 run("shield","New private tab",null,BrowserActivity.this::newPrivateTab);
                 run("storage","Bookmarks",null,BrowserActivity.this::showSavedPages);
                 run("activity","History",null,()->showEntryList("history","Recent history"));
-                run("storage","Downloads","Status and saved-file verification",BrowserActivity.this::showDownloadProgress);
+                run("storage","Downloads","Long-press a link or image to save it",BrowserActivity.this::showDownloadProgress);
             }
             actionHeading(panel,"Privacy and settings");
             run("shield","Shields",protection.isEnabled()?
@@ -2715,12 +2868,12 @@ public final class BrowserActivity extends Activity {
     }
     private void persistTabs(){
         if(interruptedRestore)return;
-        JSONArray saved=new JSONArray(),recovery=new JSONArray();
+        JSONArray saved=new JSONArray(),recovery=new JSONArray(),groups=new JSONArray();
         for(BrowserTab tab:tabs)if(tab.privateProfile==null){
-            saved.put(safeSessionUrl(tab.completedRestoreUrl));recovery.put(tab.manualCheckpoint);
+            saved.put(safeSessionUrl(tab.completedRestoreUrl));recovery.put(tab.manualCheckpoint);groups.put(tab.group);
         }
         browserPrefs.edit().putString("tabs",saved.toString()).putString("renderer_recovery",recovery.toString())
-            .putInt("active",normalActiveIndex()).apply();
+            .putString("regular_groups",groups.toString()).putInt("active",normalActiveIndex()).apply();
     }
     private int normalActiveIndex(){
         BrowserTab selected=regularSelectionOrder.isEmpty()?null:regularSelectionOrder.get(regularSelectionOrder.size()-1);
@@ -2779,6 +2932,13 @@ public final class BrowserActivity extends Activity {
                 if(!restoreInitialTab(stored.optString(i,START),BrowserNavigationPolicy.diskRecovery(hasRecovery,stored.length(),
                     recovery==null?0:recovery.length(),recovery==null?null:recovery.opt(i))))return;
             }
+            if(tabs.size()==stored.length()&&browserPrefs.contains("regular_groups")){
+                try{
+                    JSONArray groups=new JSONArray(browserPrefs.getString("regular_groups","[]"));
+                    List<Object> values=new ArrayList<>();for(int i=0;i<groups.length();i++)values.add(groups.opt(i));
+                    restoreTabGroups(values);
+                }catch(org.json.JSONException|ClassCastException unreadable){/* Keep the restored tabs ungrouped. */}
+            }
             if(!tabs.isEmpty()){
                 // Remember the previous selection even if a reviewed search
                 // takes its place. The other restored tabs remain deferred.
@@ -2786,6 +2946,12 @@ public final class BrowserActivity extends Activity {
                 regularSelectionOrder.add(tabs.get(previous));
             }
         }catch(Exception ignored){}
+    }
+    private void restoreTabGroups(List<?> values){
+        List<String> restored=BrowserTabGroups.restore(values,tabs.size());
+        if(restored==null)return;
+        for(BrowserTab tab:tabs)if(tab.privateProfile!=null)return;
+        for(int i=0;i<tabs.size();i++)tabs.get(i).group=restored.get(i);
     }
     // An unavailable WebView during startup must not turn a restored
     // prefix (or a new Home tab) into the owner's entire saved session.
@@ -3644,13 +3810,14 @@ public final class BrowserActivity extends Activity {
     @Override protected void onSaveInstanceState(Bundle out) {
         super.onSaveInstanceState(out);
         if(interruptedRestore)return;
-        ArrayList<String> urls=new ArrayList<>();
+        ArrayList<String> urls=new ArrayList<>(),groups=new ArrayList<>();
         ArrayList<Integer> recovery=new ArrayList<>(),desktop=new ArrayList<>();
         for(BrowserTab tab:tabs)if(tab.privateProfile==null){
             urls.add(safeSessionUrl(tab.completedRestoreUrl));recovery.add(tab.manualCheckpoint?1:0);
-            desktop.add(tab.desktop?1:0);
+            desktop.add(tab.desktop?1:0);groups.add(tab.group);
         }
         out.putStringArrayList("urls",urls);
+        out.putStringArrayList("regular_groups",groups);
         out.putIntegerArrayList("renderer_recovery",recovery);
         if(desktop.contains(1))out.putIntegerArrayList("regular_desktop",desktop);
         ArrayList<Integer> order=regularSelectionSlots();
@@ -3695,6 +3862,7 @@ public final class BrowserActivity extends Activity {
         final BrowserNavigationPolicy.DocumentTitle title=new BrowserNavigationPolicy.DocumentTitle();
         final String mobileUserAgent,privateProfile;
         boolean desktop,popup;
+        String group="";
         String popupLinkedDestination;
         // A child may outlive its opener. Do not retain a closed WebView.
         java.lang.ref.WeakReference<BrowserTab> popupOpener;
@@ -3706,7 +3874,7 @@ public final class BrowserActivity extends Activity {
         final BrowserNavigationPolicy.NavigationFailures failures=new BrowserNavigationPolicy.NavigationFailures();
         BrowserNavigationPolicy.NavigationFailure failure;
         String failedUrl(){return failure==null?null:failure.url;}
-        long navigationEpoch;
+        long navigationEpoch,downloadSelection;
         android.graphics.Bitmap preview;
         String savedUrl=START,priorSavedUrl=START;
         String completedRestoreUrl=START,priorCompletedRestoreUrl=START;

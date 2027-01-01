@@ -90,7 +90,7 @@ class CapabilitySurfaceTests(unittest.TestCase):
         self.assertIn('new Intent(this,AssistantActivity.class)',source)
         workspace=(ROOT/"android/app/src/main/java/com/asterion/control/AssistantActivity.java").read_text("utf8")
         session=(ROOT/"android/app/src/main/java/com/asterion/control/AssistantSession.java").read_text("utf8")
-        self.assertIn('session.send(this,prompt)',workspace)
+        self.assertIn('session.sendDraft(this,owner,exactDraft)',workspace)
         self.assertIn('runtime.converseTransient(computation,previousContext,request::isCancelled,liveReceipts)',session)
         self.assertNotIn('OnDeviceLlm.generate(app,project,messages,',session)
 

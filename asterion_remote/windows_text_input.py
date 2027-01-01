@@ -104,12 +104,18 @@ def _focus_observer(user32):
     return observe
 
 
-def _send_batches(chunks,send,observe_focus,*,expected_focus=None,pause=time.sleep):
+def _send_batches(chunks,send,observe_focus,*,expected_focus=None,pause=time.sleep,continue_authorized=None):
     focus=expected_focus if expected_focus is not None else observe_focus()
     if focus is None or observe_focus()!=focus:
         raise RuntimeError("No matching Windows keyboard focus; nothing submitted")
     dispatched=0
     pending=[]
+    def check_authority():
+        if continue_authorized is None:return
+        try:continue_authorized()
+        except Exception as exc:
+            raise RuntimeError(f"Windows input authority ended after {dispatched} UTF-16 code units; do not automatically replay") from exc
+    check_authority()
     def flush(batch):
         nonlocal dispatched
         if observe_focus()!=focus:
@@ -118,10 +124,12 @@ def _send_batches(chunks,send,observe_focus,*,expected_focus=None,pause=time.sle
         for index,unit in enumerate(batch):
             events[2*index]=_keyboard_event(unit,False)
             events[2*index+1]=_keyboard_event(unit,True)
+        check_authority()
         count=int(send(len(events),events,ctypes.sizeof(_INPUT)))
         if count!=len(events) or observe_focus()!=focus:
             raise RuntimeError(f"Windows keyboard injection outcome unknown after {dispatched} UTF-16 code units; do not automatically replay the text")
         dispatched+=len(batch)
+        check_authority()
     for units in chunks:
         pending.extend(units)
         while len(pending)>MAX_BATCH_UNITS:
@@ -141,7 +149,7 @@ def capture_focus():
     return _focus_observer(ctypes.WinDLL("user32",use_last_error=True))()
 
 
-def insert_text_chunks(chunks,*,expected_focus=None):
+def insert_text_chunks(chunks,*,expected_focus=None,continue_authorized=None):
     """Stream already-validated original text, keeping one exact focus binding."""
     if os.name != "nt":
         raise RuntimeError("Native Unicode keyboard injection requires Windows")
@@ -156,15 +164,15 @@ def insert_text_chunks(chunks,*,expected_focus=None):
             if not isinstance(text,str):raise ValueError("Text input requires Unicode")
             characters+=len(text)
             yield _utf16_units(text)
-    dispatched=_send_batches(units(),send,_focus_observer(user32),expected_focus=expected_focus)
+    dispatched=_send_batches(units(),send,_focus_observer(user32),expected_focus=expected_focus,continue_authorized=continue_authorized)
     return {"submitted_utf16_units":dispatched,"requested_characters":characters,
             "focus_binding_preserved":True,"target_state_verified":False}
 
 
-def insert_text(text: str) -> dict[str, int | bool]:
+def insert_text(text: str, *, continue_authorized=None) -> dict[str, int | bool]:
     """Compatibility path; new text-stream transport removes total-size cap."""
     if not isinstance(text, str) or len(text) > MAX_TEXT_CHARS:
         raise ValueError("Remote text exceeds the 131072-character compatibility request limit")
     if not text:
         return {"submitted_utf16_units":0,"requested_characters":0,"target_state_verified":False}
-    return insert_text_chunks([text])
+    return insert_text_chunks([text],continue_authorized=continue_authorized)

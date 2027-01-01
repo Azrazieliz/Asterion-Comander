@@ -45,6 +45,11 @@ final class ElysiumVoiceCandidate implements AutoCloseable {
         if(displayed==null||characterScope!=null||!displayed.current().getAsBoolean())throw new SecurityException("exact current character selection required");
         Sources exact=snapshot();return new ElysiumVoiceCandidate(exact.profile(),exact.calibration(),exact.articulation(),displayed);
     }
+    /** New volatile ownership for a same-lease modality handoff. Closing the
+     * preceding runtime's candidate still invalidates its outstanding work. */
+    ElysiumVoiceCandidate copyForForegroundHandoff()throws Exception{
+        Sources exact=snapshot();return new ElysiumVoiceCandidate(exact.profile(),exact.calibration(),exact.articulation(),characterScope);
+    }
     ElysiumFloatingCharacter.ReviewedPresentation characterScope(){return characterScope;}
     private static boolean sameScope(ElysiumFloatingCharacter.ReviewedPresentation a,ElysiumFloatingCharacter.ReviewedPresentation b){
         return a==null?b==null:b!=null&&a.current().getAsBoolean()&&b.current().getAsBoolean()&&java.util.Objects.equals(a.namespace(),b.namespace())&&java.util.Objects.equals(a.identity(),b.identity())&&java.util.Objects.equals(a.revision(),b.revision())&&java.util.Objects.equals(a.representation(),b.representation())&&java.util.Objects.equals(a.form(),b.form());

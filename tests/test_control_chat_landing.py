@@ -95,7 +95,11 @@ def test_chat_character_binding_does_not_invent_or_retain_a_preview(tmp_path):
         void start(){started=true;}
         void stop(){started=false;selected=null;image=null;busy=false;}
     }
+    static final class Conversation{final java.util.List<String> messages=new java.util.ArrayList<>();}
+    static final class Session{final Conversation conversation=new Conversation();}
+    final Session session=new Session();
     final Picker landingCharacter=new Picker();
+    final Element landingCharacterRow=new Element();
     final Element landingCharacterImage=new Element(),landingCharacterInfo=new Element(),
         landingCharacterChoose=new Element(),landingCharacterClear=new Element();
     String landingCharacterIssue="";
@@ -103,8 +107,12 @@ def test_chat_character_binding_does_not_invent_or_retain_a_preview(tmp_path):
     public static void main(String[] args) {
         ChatHost host=new ChatHost();host.onStart();host.bindLandingCharacter();
         if(!host.landingCharacter.started||host.landingCharacterImage.image!=null||
-            host.landingCharacterImage.visibility!=View.GONE||!host.landingCharacterChoose.enabled)
-            throw new AssertionError("Opening chat created or hid a selection action");
+            host.landingCharacterImage.visibility!=View.GONE||!host.landingCharacterChoose.enabled||
+            host.landingCharacterRow.visibility!=View.VISIBLE)
+            throw new AssertionError("Opening chat created a preview or hid its selection action");
+        host.session.conversation.messages.add("First turn");host.bindLandingCharacter();
+        if(host.landingCharacterRow.visibility!=View.GONE)
+            throw new AssertionError("Unconfigured character row should not occupy active conversation space");
         host.landingCharacter.busy=true;host.bindLandingCharacter();
         if(host.landingCharacterChoose.enabled||host.landingCharacterClear.visibility!=View.VISIBLE)
             throw new AssertionError("Pending native rendering cannot be cleared");

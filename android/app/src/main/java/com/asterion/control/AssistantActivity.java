@@ -209,7 +209,9 @@ public final class AssistantActivity extends Activity {
         bar.addView(iconControl("edit","New conversation",this::newConversation));root.addView(bar);
         LinearLayout meta=DesignSystem.horizontal(this);meta.setPadding(dp(16),0,dp(16),dp(8));
         project=control("General",this::changeProject);project.setSingleLine(true);project.setEllipsize(android.text.TextUtils.TruncateAt.END);meta.addView(project,new LinearLayout.LayoutParams(0,-2,1));
-        model=control("",this::openNativeWork);model.setSingleLine(true);model.setEllipsize(android.text.TextUtils.TruncateAt.END);meta.addView(model,new LinearLayout.LayoutParams(0,-2,1));root.addView(meta);
+        meta.addView(iconControl("activity","Work and assistant settings",this::showChatWorkspace));
+        root.addView(meta);
+        model=control("",this::openNativeWork);model.setSingleLine(true);model.setEllipsize(android.text.TextUtils.TruncateAt.END);root.addView(model);
         addLandingCharacter();
         body=DesignSystem.vertical(this);transcript=new ScrollView(this);transcript.setFillViewport(true);
         body.setPadding(dp(20),dp(8),dp(20),dp(20));transcript.addView(body);
@@ -239,7 +241,6 @@ public final class AssistantActivity extends Activity {
         actions.addView(iconControl("plus","Attach or manage sources",this::attach));
         actions.addView(composer,new LinearLayout.LayoutParams(0,-2,1));
         actions.addView(iconControl("mic","Native conversation",this::openNativeConversation));
-        actions.addView(iconControl("activity","Workspace",()->startActivity(new Intent(this,ControlCognitionActivity.class))));
         send=control("↑",()->{if(session.conversation.running()||session.importingModel())session.cancel();else submit();});
         send.setTextColor(Color.WHITE);send.setTextSize(24);send.setPadding(0,0,0,0);send.setGravity(Gravity.CENTER);
         DesignSystem.clickable(send,this,0xFF6546C7,0,22);actions.addView(send,new LinearLayout.LayoutParams(dp(48),dp(48)));
@@ -329,7 +330,7 @@ public final class AssistantActivity extends Activity {
         ElysiumCharacter.Selected selected=landingCharacter.selected();
         android.graphics.Bitmap image=landingCharacter.image();
         boolean shown=selected!=null&&image!=null,busy=landingCharacter.busy();
-        landingCharacterRow.setVisibility(shown||busy||!landingCharacterIssue.isBlank()?View.VISIBLE:View.GONE);
+        landingCharacterRow.setVisibility(shown||busy||session.conversation.messages.isEmpty()||!landingCharacterIssue.isBlank()?View.VISIBLE:View.GONE);
         landingCharacterImage.setImageBitmap(shown?image:null);
         landingCharacterImage.setVisibility(shown?View.VISIBLE:View.GONE);
         landingCharacterImage.setContentDescription(shown?"Elysium: "+selected.displayName():null);
@@ -369,8 +370,25 @@ public final class AssistantActivity extends Activity {
             if(m.actionRecord!=null)watchPartner(session.conversation,m);
     }
     private void openNativeWork(){
-        if(chatStartup.state()==AssistantChatStartup.State.STORAGE_UNAVAILABLE){chatStartup.start();return;}
-        startActivity(new Intent(this,ControlCognitionActivity.class));
+        if(chatStartup.state()==AssistantChatStartup.State.STORAGE_UNAVAILABLE||
+            chatStartup.state()==AssistantChatStartup.State.NATIVE_UNAVAILABLE)chatStartup.start();
+    }
+    private void showChatWorkspace(){
+        AssistantConversation owner=session.conversation;
+        OwnerWorkspace page=new OwnerWorkspace(this,"Work and assistant settings");
+        page.row("activity","Work","Open projects, work and intelligence tools",()->{
+            if(!alive||session.conversation!=owner)return;
+            page.dialog.dismiss();startActivity(new Intent(this,ControlCognitionActivity.class));
+        });
+        page.row("speaker","Elysium character","Choose or change the Character file",()->{
+            if(!alive||session.conversation!=owner)return;
+            page.dialog.dismiss();landingCharacter.choose();
+        });
+        page.row("settings","Assistant settings","Reasoning, voice, privacy and advanced configuration",()->{
+            if(!alive||session.conversation!=owner)return;
+            page.dialog.dismiss();modelSettings();
+        });
+        page.show();
     }
     @Override protected void onStart(){
         super.onStart();landingCharacter.start();
@@ -538,17 +556,20 @@ public final class AssistantActivity extends Activity {
         composer.setEnabled(!session.deletingConversation());
         if(!session.deletingConversation()&&ControlAssistantPreferences.saveHistory(this)&&c.recoverable()&&!c.unsavedDraftChange())rememberConversation(c);
         title.setText(c.title);project.setText(c.project+(c.researchSelection==null?"":" · "+c.researchSelection.ids.size()+" sources"));
+        bindLandingCharacter();
         bindDraftSource(c);
         AssistantChatStartup.State startup=chatStartup.state();
         model.setText(startup.label);model.setContentDescription(startup.label);
-        model.setVisibility(startup==AssistantChatStartup.State.READY?View.GONE:View.VISIBLE);
+        model.setVisibility(startup==AssistantChatStartup.State.STORAGE_UNAVAILABLE||
+            startup==AssistantChatStartup.State.NATIVE_UNAVAILABLE?View.VISIBLE:View.GONE);
         refreshSendAction();
         updateStatus(!startup.notice.isEmpty()?startup.notice:
             !session.persistenceIssue.isEmpty()?session.persistenceIssue:session.status);
         session.artifactExport.abandonPickerIfMoved(c);
         renderArtifactStatus(c);
         boolean atBottom=transcript.getChildCount()==0||body.getHeight()-transcript.getScrollY()-transcript.getHeight()<dp(120);
-        boolean rebuild=!drawnConversation.equals(c.id)||drawnRevision!=c.revision||drawnCount!=c.messages.size()||drawnRunning!=c.running();
+        boolean conversationChanged=!drawnConversation.equals(c.id);
+        boolean rebuild=conversationChanged||drawnRevision!=c.revision||drawnCount!=c.messages.size()||drawnRunning!=c.running();
         if(rebuild){
             body.removeAllViews();liveAnswer=null;liveText="";
             if(c.messages.isEmpty()){
@@ -628,7 +649,7 @@ public final class AssistantActivity extends Activity {
                                     if(!idle()||session.conversation!=c||!c.project.equals(previous.sourceProject))return;
                                     c.selectSource(previous.sourceId,previous.sourceName);session.save(this);render();composer.requestFocus();
                                 }));
-                            }else if(!m.captureComparison&&(m.state.equals("completed")||m.state.equals("truncated")))secondary.add(new TurnAction("Continue",()->{if(idle())session.send(this,"Continue the previous answer from where it ended, avoiding repetition.");}));
+                            }else if(!m.captureComparison&&(m.state.equals("completed")||m.state.equals("truncated")))secondary.add(new TurnAction("Continue",()->{if(readyForConversationTurn())session.send(this,"Continue the previous answer from where it ended, avoiding repetition.");}));
                         }
                         if(sourced&&m.state.equals("completed")&&!m.sourceId.isEmpty()&&m.sourceProject.equals(c.project)){
                             AssistantConversation.Message before=c.messages.get(index-1);
@@ -679,7 +700,19 @@ public final class AssistantActivity extends Activity {
                     }
                     addMessageOverflow(tools,c,m,secondary);
                     if(tools.getChildCount()>0)turn.addView(tools,new LinearLayout.LayoutParams(-1,-2));
-                    if(m.actionRecord!=null)turn.addView(label(m.actionRecord.evidence(),12,muted,false));
+                    if(m.actionRecord!=null){
+                        AssistantActionRecord receipt=m.actionRecord;
+                        String summary="Partner action · "+receipt.observation.replace('_',' ')+" · output not independently verified";
+                        if(!receipt.ownerStep().isEmpty())summary+="\n"+receipt.ownerStep();
+                        TextView details=label(summary+"\nView exact receipt",12,muted,false);
+                        details.setContentDescription(summary+". View exact receipt");
+                        details.setOnClickListener(v->{
+                            if(!alive||session.conversation!=c||!c.messages.contains(m)||m.actionRecord!=receipt)return;
+                            new AlertDialog.Builder(this).setTitle("Exact partner receipt")
+                                .setMessage(receipt.evidence()).setPositiveButton("Close",null).show();
+                        });
+                        turn.addView(details);
+                    }
                     else if(!m.nativeOutcomeLabel().isBlank()&&!m.state.equals("completed"))turn.addView(label(m.nativeOutcomeLabel(),12,muted,false));
                     if(m.omittedContextMessages>0)turn.addView(label(m.omittedContextMessages+" earlier messages remain in history outside this response's context",12,muted,false));
                     if(m.omittedReferenceBlocks>0)turn.addView(label(m.omittedReferenceBlocks+" retrieved reference blocks did not fit this response",12,muted,false));
@@ -693,20 +726,24 @@ public final class AssistantActivity extends Activity {
             String current=c.messages.get(c.messages.size()-1).displayText();
             if(!current.equals(liveText)){liveAnswer.removeAllViews();AssistantMarkdown.render(this,liveAnswer,current,text,muted,panel);liveText=current;}
         }
-        if(atBottom)transcript.post(()->{
+        if(conversationChanged||atBottom)transcript.post(()->{
             if(alive&&session.conversation==c)
                 transcript.scrollTo(0,Math.max(0,body.getHeight()-transcript.getHeight()));
         });
     }
-    private void submitSelection(AssistantConversation owner,AssistantConversation.Message message,String selection){
-        if(session.conversation!=owner||!owner.messages.contains(message)||!message.state.equals("completed")||!idle())return;
-        session.send(this,selection);
+    private boolean submitSelection(AssistantConversation owner,AssistantConversation.Message message,String selection){
+        if(session.conversation!=owner||!owner.messages.contains(message)||!message.state.equals("completed")||!readyForConversationTurn())return false;
+        return session.send(this,selection);
     }
     private AssistantInterfaceView.Host interfaceHost(AssistantConversation owner,AssistantConversation.Message message){
         return new AssistantInterfaceView.Host(){
             public AssistantInterfaceState snapshot(){return message.interfaceState;}
-            public boolean commit(AssistantInterfaceState next){
-                if(session.conversation!=owner||!owner.messages.contains(message)||!idle())return false;
+            private boolean current(AssistantInterfaceState expected){
+                return alive&&session.conversation==owner&&owner.messages.contains(message)&&message.state.equals("completed")&&
+                    java.util.Objects.equals(message.interfaceState,expected);
+            }
+            public boolean commit(AssistantInterfaceState expected,AssistantInterfaceState next){
+                if(!current(expected)||!idle())return false;
                 AssistantInterfaceState previous=message.interfaceState;
                 message.interfaceState=next;
                 try{
@@ -717,9 +754,11 @@ public final class AssistantActivity extends Activity {
                     return false;
                 }
             }
-            public void submit(String event){submitSelection(owner,message,event);}
-            public void review(JSONObject proposal){
-                if(owner.messages.contains(message))reviewAction(owner,message,proposal);
+            public boolean submit(AssistantInterfaceState expected,String event){
+                return current(expected)&&submitSelection(owner,message,event);
+            }
+            public boolean review(AssistantInterfaceState expected,JSONObject proposal){
+                return current(expected)&&reviewAction(owner,message,proposal,()->current(expected));
             }
         };
     }
@@ -827,9 +866,9 @@ public final class AssistantActivity extends Activity {
                 if(!session.updateConversationMetadata(this,review,null,value))
                     notice("The project could not be saved. The conversation stayed in its original project.");
             };
-            if(owner.pendingSourceId.isEmpty()&&owner.researchSelection==null&&owner.pendingReviewedSources==null&&owner.selectedNativeModel==null){move.run();return;}
+            if(owner.pendingSourceId.isEmpty()&&owner.researchSelection==null&&owner.pendingReviewedSources==null&&owner.pinnedReviewedSources==null&&owner.selectedNativeModel==null){move.run();return;}
             new AlertDialog.Builder(this).setTitle("Move conversation to "+value+"?")
-                .setMessage("Attachments and the reviewed model selected for this conversation will be cleared. Imported files and past source references stay in their original project.")
+                .setMessage("Attachments, pinned sources and the reviewed model selected for this conversation will be cleared. Imported files and past source references stay in their original project.")
                 .setNegativeButton("Stay here",null).setPositiveButton("Move",(d,w)->move.run()).show();
         });
     }
@@ -839,27 +878,34 @@ public final class AssistantActivity extends Activity {
         AlertDialog dialog=new AlertDialog.Builder(this).setTitle(title).setView(field).setNegativeButton("Cancel",null).setPositiveButton("Save",null).create();
         dialog.setOnShowListener(v->dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(w->{String value=field.getText().toString().trim();if(value.isEmpty()){field.setError("Enter a value");return;}accept.accept(value);dialog.dismiss();}));dialog.show();
     }
+    private boolean readyForConversationTurn(){
+        if(!idle())return false;
+        if(chatStartup.ready())return true;
+        notice("Native Chat is not ready. Retry native Chat before sending or revising a response.");
+        return false;
+    }
     private void edit(int index){
-        if(!idle())return;
+        if(!readyForConversationTurn())return;
         AssistantConversation original=session.conversation;
         AssistantConversation.Message selected=original.messages.get(index);
         input("Edit message",selected.text,value->confirmDraftChange(()->{
-            if(session.conversation!=original||index>=original.messages.size()||original.messages.get(index)!=selected||!preserveBeforeSwitch())return;
+            if(session.conversation!=original||index>=original.messages.size()||original.messages.get(index)!=selected||
+                !readyForConversationTurn()||!preserveBeforeSwitch())return;
             try{
                 AssistantConversation revised=original.fork();revised.editFrom(index,value);
-                showConversation(revised);session.send(this,value);
+                revised.replaceDraft(value);showConversation(revised);submit();
             }catch(RuntimeException invalid){notice("This message could not be edited. The original conversation was retained.");}
         }));
     }
     private void retry(){
-        if(!idle())return;
+        if(!readyForConversationTurn())return;
         AssistantConversation original=session.conversation;
         if(!original.messages.isEmpty()&&original.messages.get(original.messages.size()-1).visual){chooseImage();return;}
         confirmDraftChange(()->{
-            if(session.conversation!=original||!preserveBeforeSwitch())return;
+            if(session.conversation!=original||!readyForConversationTurn()||!preserveBeforeSwitch())return;
             try{
                 AssistantConversation revised=original.fork();String prompt=revised.retry();
-                showConversation(revised);session.send(this,prompt);
+                revised.replaceDraft(prompt);showConversation(revised);submit();
             }catch(RuntimeException failure){notice("This conversation has no response to regenerate.");}
         });
     }
@@ -1851,38 +1897,52 @@ public final class AssistantActivity extends Activity {
         if(!idle())return;
         if(sourceIntake.active()){notice("Finish or close the current source selection first.");return;}
         AssistantConversation original=session.conversation;
-        new AlertDialog.Builder(this).setTitle("Attach or manage project sources")
-            .setItems(new String[]{"Build shared objective context","Attach small text to next message","Import project text or software source","Manage imported project sources","Import PDF text by page range","Analyze a selected image or video locally","Take a photo for local analysis","Select multiple project sources for analysis","Attach indexed repositories","Attach native work results","Use acquired native model in Chat"},(dialog,choice)->{
+        new AlertDialog.Builder(this).setTitle("Add to conversation")
+            .setItems(new String[]{"Text file for this message","Image or video","Take a photo","Import document or software source","Import PDF pages","Project context and sources"},(dialog,choice)->{
                 if(!idle()||original!=session.conversation)return;
-                if(choice==0){showUnifiedObjectiveContext(original.project);return;}
-                int which=choice-1;
-                if(which==2){showProjectSources(session.conversation.project);return;}
-                if(which==6){showReviewedProjectSelection(original.project);return;}
-                if(which==7){showReviewedRepositorySelection(original.project);return;}
-                if(which==8){showReviewedWorkSelection(original.project);return;}
-                if(which==9){showReviewedModelSelection(original.project);return;}
-                if(which==4){chooseImage();return;}
-                if(which==5){chooseCameraImage();return;}
-                if(which==3){
-                    if(android.os.Build.VERSION.SDK_INT<35){notice("PDF text extraction requires Android 15 or newer.");return;}
-                    openSourcePicker(AssistantSourceIntake.Kind.PDF,new Intent(Intent.ACTION_OPEN_DOCUMENT).setType("application/pdf")
-                        .addCategory(Intent.CATEGORY_OPENABLE));
-                    return;
-                }
-                Intent picker=new Intent(Intent.ACTION_OPEN_DOCUMENT).setType("*/*").addCategory(Intent.CATEGORY_OPENABLE);
-                picker.putExtra(Intent.EXTRA_MIME_TYPES,new String[]{"text/*","application/json","application/xml"});
-                if(which==0){
-                    if(textAttachment.pending())return;
-                    try{
-                        int request=textAttachment.open(original,original.revision,original.project);
-                        refreshSendAction();startActivityForResult(picker,request);
+                switch(choice){
+                    case 0 -> attachTextOrProject(original,true);
+                    case 1 -> chooseImage();
+                    case 2 -> chooseCameraImage();
+                    case 3 -> attachTextOrProject(original,false);
+                    case 4 -> {
+                        if(android.os.Build.VERSION.SDK_INT<35){notice("PDF text extraction requires Android 15 or newer.");return;}
+                        openSourcePicker(AssistantSourceIntake.Kind.PDF,new Intent(Intent.ACTION_OPEN_DOCUMENT).setType("application/pdf")
+                            .addCategory(Intent.CATEGORY_OPENABLE));
                     }
-                    catch(RuntimeException failure){cancelTextAttachment();notice("Document picker unavailable.");}
-                    return;
+                    case 5 -> showProjectAttachmentChoices(original);
                 }
-                picker.putExtra(Intent.EXTRA_MIME_TYPES,new String[]{"text/*","application/json","application/xml","application/vnd.openxmlformats-officedocument.wordprocessingml.document","application/octet-stream","application/zip","application/vnd.android.package-archive","application/x-executable","application/wasm","application/x-msdownload"});
-                openSourcePicker(AssistantSourceIntake.Kind.TEXT,picker);
             }).setNegativeButton("Cancel",null).show();
+    }
+    private void showProjectAttachmentChoices(AssistantConversation owner){
+        if(!idle()||owner!=session.conversation||sourceIntake.active())return;
+        new AlertDialog.Builder(this).setTitle("Project context and sources")
+            .setItems(new String[]{"Review shared context","Manage imported sources","Select project sources","Select indexed repositories","Select native work results","Choose acquired native model"},(dialog,choice)->{
+                if(!idle()||owner!=session.conversation||sourceIntake.active())return;
+                switch(choice){
+                    case 0 -> showUnifiedObjectiveContext(owner.project);
+                    case 1 -> showProjectSources(owner.project);
+                    case 2 -> showReviewedProjectSelection(owner.project);
+                    case 3 -> showReviewedRepositorySelection(owner.project);
+                    case 4 -> showReviewedWorkSelection(owner.project);
+                    case 5 -> showReviewedModelSelection(owner.project);
+                }
+            }).setNegativeButton("Back",(d,w)->{if(idle()&&owner==session.conversation)attach();}).show();
+    }
+    private void attachTextOrProject(AssistantConversation owner,boolean draftOnly){
+        if(!idle()||owner!=session.conversation||sourceIntake.active())return;
+        Intent picker=new Intent(Intent.ACTION_OPEN_DOCUMENT).setType("*/*").addCategory(Intent.CATEGORY_OPENABLE);
+        if(draftOnly){
+            if(textAttachment.pending())return;
+            picker.putExtra(Intent.EXTRA_MIME_TYPES,new String[]{"text/*","application/json","application/xml"});
+            try{
+                int request=textAttachment.open(owner,owner.revision,owner.project);
+                refreshSendAction();startActivityForResult(picker,request);
+            }catch(RuntimeException failure){cancelTextAttachment();notice("Document picker unavailable.");}
+            return;
+        }
+        picker.putExtra(Intent.EXTRA_MIME_TYPES,new String[]{"text/*","application/json","application/xml","application/vnd.openxmlformats-officedocument.wordprocessingml.document","application/octet-stream","application/zip","application/vnd.android.package-archive","application/x-executable","application/wasm","application/x-msdownload"});
+        openSourcePicker(AssistantSourceIntake.Kind.TEXT,picker);
     }
     private enum ContextKind { DOCUMENT, REPOSITORY, WORK, CAPTURE, MODEL, DEFAULT_MODEL, NOTE }
     private record ContextChoice(ContextKind kind,String label,Object identity,boolean selected,boolean available){}
@@ -2910,7 +2970,7 @@ public final class AssistantActivity extends Activity {
             }).show();
     }
     private void interpretReceipt(AssistantConversation owner,AssistantConversation.Message message){
-        if(!idle()||session.conversation!=owner||message.actionRecord==null)return;
+        if(!readyForConversationTurn()||session.conversation!=owner||message.actionRecord==null)return;
         String id=message.actionRecord.requestId;
         // A new local inference turn interprets existing evidence only. No
         // new app action, re-dispatch or automatic permission is granted.
@@ -2928,12 +2988,17 @@ public final class AssistantActivity extends Activity {
             }).show();
     }
     private void reviewAction(AssistantConversation owner,AssistantConversation.Message message,JSONObject proposal){
-        if(!idle()||session.conversation!=owner||message.actionRecord!=null||!session.nativeActionProposalCurrent(message,proposal)||
-            message.reviewedEvidence&&session.reviewedActionLease(owner,message,proposal)==null)return;
+        reviewAction(owner,message,proposal,()->alive&&session.conversation==owner&&owner.messages.contains(message));
+    }
+    private boolean reviewAction(AssistantConversation owner,AssistantConversation.Message message,JSONObject proposal,java.util.function.BooleanSupplier current){
+        if(!current.getAsBoolean()||!idle()||session.conversation!=owner||message.actionRecord!=null||!session.nativeActionProposalCurrent(message,proposal)||
+            message.reviewedEvidence&&session.reviewedActionLease(owner,message,proposal)==null)return false;
         new AlertDialog.Builder(this).setTitle("Review application action").setMessage(proposal.optString("package")+"\n"+proposal.optString("action")+"\n\n"+proposal.optJSONObject("payload").toString())
             .setNegativeButton("Cancel",null).setPositiveButton("Authorize once",(d,w)->{
+                if(!current.getAsBoolean()){notice("The response or interface values changed. Nothing was submitted.");return;}
                 try{session.authorize(this,owner,message,proposal);}
                 catch(IllegalArgumentException invalid){notice("Invalid application action proposal; not submitted.");}
             }).show();
+        return true;
     }
 }

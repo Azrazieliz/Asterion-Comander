@@ -154,6 +154,7 @@ class SelectedTabProgress {
         String pageUrl="https://reader.example.test/",committedUrl=pageUrl,savedUrl=pageUrl,privateProfile;
         Object failure;
         boolean rendererRecovery,restorePending,popup,desktop;
+        String group="",popupLinkedDestination;
         java.lang.ref.WeakReference<BrowserTab> popupOpener;
         void emit(int n){web.amount=n;onProgressChanged(web,n);}
         BrowserTab tab=this;
@@ -300,7 +301,11 @@ class SelectedTabProgress {
         BrowserTab opener=new BrowserTab(),sibling=new BrowserTab(),other=new BrowserTab(),child=new BrowserTab();
         select(sibling);select(opener);select(other);select(opener);
         BrowserTab tab=opener;
+        boolean shieldActive=true,scriptedAllowed=false;String clickedLink="https://reader.example.test/next";
+        opener.group="Reading";
 """ + popup_binding + """
+        if(!"Reading".equals(child.group)||!clickedLink.equals(child.popupLinkedDestination))
+            throw new AssertionError("Popup lost opener group or approved destination");
         select(child);
         BrowserTab expected=opener;
         if(mode.equals("shifted"))closeTab(tabs.indexOf(sibling));
@@ -507,6 +512,8 @@ def test_interrupted_tab_restore_never_replaces_the_prior_session_with_a_prefix(
     new_tab = source[source.index("private BrowserTab current()"):source.index("private void newPrivateTab()")]
     start = area(source, "super.onStart();", "@Override protected void onStop()")
     save = area(source, "super.onSaveInstanceState(out);", "ArrayList<String> urls=")
+    groups = tmp_path / "BrowserTabGroups.java"
+    groups.write_text(SRC.with_name("BrowserTabGroups.java").read_text(encoding="utf-8").replace("package com.asterion.control;", ""), encoding="utf-8")
     run_json_fixture(tmp_path, "PartialSession", """
 import java.util.*;
 import org.json.*;
@@ -523,7 +530,7 @@ class PartialSession {
         String getStringExtra(String key){return raw;}
         void removeExtra(String key){raw=null;}
     }
-    class BrowserTab {String privateProfile,completedRestoreUrl;boolean manualCheckpoint,desktop;}
+    class BrowserTab {String privateProfile,completedRestoreUrl,group="";boolean manualCheckpoint,desktop;}
     List<BrowserTab> tabs=new ArrayList<>(),regularSelectionOrder=new ArrayList<>();
     int failAt,actions;
     boolean finished,reported;
@@ -606,7 +613,7 @@ class PartialSession {
         for(int i=0;i<3;i++)for(boolean rotation:new boolean[]{false,true})new PartialSession().check(i,rotation);
     }
 }
-""")
+""", groups)
 
 
 def test_completed_tab_keeps_its_history_and_restore_point_if_cookie_flush_fails(tmp_path):

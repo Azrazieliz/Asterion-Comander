@@ -18,7 +18,7 @@ from pathlib import Path
 from threading import Lock
 from typing import Annotated, Literal
 
-from fastapi import Depends, FastAPI, HTTPException, Query, Request
+from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request
 from fastapi.responses import FileResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
@@ -712,8 +712,9 @@ _DESKTOP_INPUT_LOCK=Lock()
 
 
 @app.post('/api/v1/input', dependencies=[Depends(require_token)])
-def desktop_input(data: DesktopInput):
-    return _serialized_desktop_input(data)
+def desktop_input(data: DesktopInput, authorization: Annotated[str | None, Header()] = None):
+    continuation=(lambda:require_token(authorization)) if authorization is not None else None
+    return _serialized_desktop_input(data,continuation=continuation)
 
 
 @app.post('/api/v1/input/text-stream',dependencies=[Depends(require_token)])
@@ -721,6 +722,8 @@ async def desktop_text_stream(request: Request):
     # Stage exact raw UTF-8 in a spooled file. Disk/memory resources are the
     # actual bound, not a caller-visible fixed character limit.
     import asyncio
+    import contextlib
+    from threading import Event
     from .desktop_text_stream import DesktopTextUpload
     from .windows_text_input import capture_focus
     upload=None
@@ -730,20 +733,48 @@ async def desktop_text_stream(request: Request):
         upload=DesktopTextUpload(capture_focus())
         async for chunk in request.stream():upload.add(chunk)
         upload.finish()
-        return await asyncio.to_thread(_serialized_desktop_text_upload,upload,None)
+        revoked=Event()
+        authority=request.headers.get('authorization')
+        def continuation():
+            if revoked.is_set():raise HTTPException(409,'Desktop text request ended')
+            require_token(authority)
+        async def watch_disconnect():
+            while True:
+                message=await request.receive()
+                if message['type']=='http.disconnect':
+                    revoked.set()
+                    return
+        staged=upload
+        upload=None
+        def apply_staged():
+            try:return _serialized_desktop_text_upload(staged,None,continuation)
+            finally:staged.close()
+        dispatch=asyncio.create_task(asyncio.to_thread(apply_staged))
+        dispatch.add_done_callback(lambda finished:None if finished.cancelled() else finished.exception())
+        watcher=asyncio.create_task(watch_disconnect())
+        try:
+            return await asyncio.shield(dispatch)
+        finally:
+            # Cancellation of the asyncio waiter cannot stop an OS thread.
+            # Withdraw its authority and let it release the input/file lane
+            # before disposing of the staged text.
+            revoked.set()
+            watcher.cancel()
+            with contextlib.suppress(Exception,asyncio.CancelledError):await watcher
+            with contextlib.suppress(Exception,asyncio.CancelledError):await asyncio.shield(dispatch)
     except HTTPException:raise
     except Exception as exc:raise api_error(exc,'Desktop text stream')
     finally:
         if upload is not None:upload.close()
 
 
-def _serialized_desktop_text_upload(upload,preflight=None):
+def _serialized_desktop_text_upload(upload,preflight=None,continuation=None):
     if not _DESKTOP_INPUT_LOCK.acquire(blocking=False):
         raise HTTPException(429,"Another Windows input is in progress; inspect the desktop before retrying")
     try:
         if preflight is not None:preflight()
         from .windows_text_input import insert_text_chunks
-        result=insert_text_chunks(upload.chunks(),expected_focus=upload.focus)
+        result=insert_text_chunks(upload.chunks(),expected_focus=upload.focus,continue_authorized=continuation)
         receipt=upload.receipt()
         if result['requested_characters']!=receipt['requested_characters']:
             raise RuntimeError('Windows text extent differs; do not replay automatically')
@@ -751,18 +782,18 @@ def _serialized_desktop_text_upload(upload,preflight=None):
     finally:_DESKTOP_INPUT_LOCK.release()
 
 
-def _serialized_desktop_input(data: DesktopInput, preflight=None):
+def _serialized_desktop_input(data: DesktopInput, preflight=None,continuation=None):
     # All callers share one dispatch lane. A drag and a key sequence must
     # never interleave merely because they arrived on REST and WSS.
     if not _DESKTOP_INPUT_LOCK.acquire(blocking=False):
         raise HTTPException(429,"Another Windows input is in progress; inspect the desktop before retrying")
     try:
         if preflight is not None:preflight()
-        return _dispatch_desktop_input(data,preflight)
+        return _dispatch_desktop_input(data,preflight,continuation)
     finally:_DESKTOP_INPUT_LOCK.release()
 
 
-def _dispatch_desktop_input(data: DesktopInput, preflight):
+def _dispatch_desktop_input(data: DesktopInput, preflight,continuation=None):
     try:
         import pyautogui as pg
         pg.FAILSAFE = True  # mouse upper-left corner aborts
@@ -809,7 +840,7 @@ def _dispatch_desktop_input(data: DesktopInput, preflight):
             pg.scroll(data.amount)
         elif data.action == 'type':
             from .windows_text_input import insert_text
-            return {'ok': True, **insert_text(data.text)}
+            return {'ok': True, **insert_text(data.text,continue_authorized=continuation)}
         elif data.action in ('press', 'hotkey'):
             keys=[key.lower() for key in data.keys]
             if (not keys or (data.action=='press' and len(keys)!=1) or
@@ -1023,8 +1054,8 @@ def _desktop_bound_jpeg(monitor:int,binding:dict):
 def _desktop_ws_input(payload: dict):
     return desktop_input(DesktopInput(**payload))
 
-def _desktop_ws_bound_input(payload:dict,preflight):
-    return _serialized_desktop_input(DesktopInput(**payload),preflight)
+def _desktop_ws_bound_input(payload:dict,preflight,continuation):
+    return _serialized_desktop_input(DesktopInput(**payload),preflight,continuation)
 
 
 install_stream(app,_desktop_jpeg,_desktop_ws_input,monitors,desktop_capture_bound=_desktop_bound_jpeg,

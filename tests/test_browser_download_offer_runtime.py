@@ -40,6 +40,7 @@ class OfferProof {
   static final class Bundle {}
   static final class JSONArray {
     int length(){return 1;}JSONObject optJSONObject(int i){return new JSONObject();}
+    String optString(int i){return "receiver";}
   }
   static final class JSONObject {
     JSONArray optJSONArray(String k){return new JSONArray();}
@@ -63,7 +64,7 @@ class OfferProof {
     OfferProof owner; BrowserDownloadPanel(OfferProof a){owner=a;}
     boolean alive(){return !owner.isDestroyed()&&!owner.isFinishing();}void notice(String s){}
     JSONObject call(String m,Bundle b){discoveries++;return new JSONObject();}
-    void submit(String url,JSONObject item){nexus++;}
+    void submit(String url,JSONObject item,String receiver){check("receiver".equals(receiver));nexus++;}
     static ConsumerQueue IO=new ConsumerQueue();static class ConsumerQueue{void execute(Runnable r){r.run();}}
 """
 ACTIVITY = r"""
@@ -110,7 +111,7 @@ CASES = r"""
       }
     }
     var priv=a.offer(true,true);check(priv.neutral==null);priv.positive.hit(null,0);check(android==1&&signed==0);
-    for(String state:new String[]{"current","before-discovery","before-display","before-submit","chooser-cancel","chooser-dismiss"}){
+    for(String state:new String[]{"current","before-discovery","before-display","before-submit","chooser-cancel","chooser-dismiss","before-receiver","receiver-cancel","receiver-dismiss"}){
       var b=a.offer(false,false);
       if(state.equals("before-discovery"))a.tab.navigationEpoch++;
       b.neutral.hit(null,0);b.positive.hit(null,0);b.neutral.hit(null,0);
@@ -124,6 +125,13 @@ CASES = r"""
       if(state.equals("chooser-cancel"))chooser.negative.hit(null,0);
       if(state.equals("chooser-dismiss"))chooser.dismiss.hit(null);
       chooser.item.hit(null,0);chooser.item.hit(null,0);
+      var receiver=AlertDialog.shown;
+      if(receiver!=chooser){
+        if(state.equals("before-receiver"))a.tab.navigationEpoch++;
+        if(state.equals("receiver-cancel"))receiver.negative.hit(null,0);
+        if(state.equals("receiver-dismiss"))receiver.dismiss.hit(null);
+        receiver.item.hit(null,0);receiver.item.hit(null,0);
+      }
       check(nexus==(state.equals("current")?1:0));
     }
     System.out.println("Browser download offers: "+checks+" assertions");
@@ -141,10 +149,11 @@ class DownloadOfferTest(unittest.TestCase):
         if not javac and subprocess.run([*compiler,"-version"],capture_output=True).returncode:
             self.skipTest("JDK compiler required")
         chooser=method("BrowserDownloadPanel.java","    void choose(","    private JSONArray records()")
+        receiver=method("BrowserDownloadPanel.java","    private void chooseReceivingModule(","    private void submit(")
         confirm=method("BrowserActivity.java","    private void confirmDownload(","    private void saveSignedInDownload(")
         with tempfile.TemporaryDirectory() as work:
             runner=Path(work)/"OfferProof.java"
-            runner.write_text(DOUBLES+chooser+ACTIVITY+confirm+CASES)
+            runner.write_text(DOUBLES+chooser+receiver+ACTIVITY+confirm+CASES)
             subprocess.run([*compiler,"-d",work,str(runner)],check=True)
             subprocess.run([java,"-cp",work,"OfferProof"],check=True)
 

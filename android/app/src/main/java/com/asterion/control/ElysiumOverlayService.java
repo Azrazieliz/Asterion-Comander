@@ -53,6 +53,7 @@ public final class ElysiumOverlayService extends Service {
     private final Observation observation=new Observation();
     private final java.util.concurrent.atomic.AtomicLong screenTranslationEpoch=new java.util.concurrent.atomic.AtomicLong();
     private final java.util.concurrent.atomic.AtomicLong screenVisualTurnEpoch=new java.util.concurrent.atomic.AtomicLong();
+    private long screenVisualAttachmentTurn=-1;
     private android.app.AlertDialog screenTranslationDialog;
     private ControlScreenTranslation.Pin screenTranslationPin;
     private ElysiumScreenUnderstanding.Lease screenVisualLease;
@@ -546,7 +547,7 @@ public final class ElysiumOverlayService extends Service {
     }
     private void retireScreenTranslation(){
         if(presence!=null&&screenVisualLease!=null)presence.bindNativePresence(screenVisualLease,null);
-        screenTranslationEpoch.incrementAndGet();screenVisualTurnEpoch.incrementAndGet();screenTranslationReturn.set(null);screenTranslationPin=null;ui.removeCallbacks(translationGrantCheck);
+        screenTranslationEpoch.incrementAndGet();screenVisualTurnEpoch.incrementAndGet();screenVisualAttachmentTurn=-1;screenTranslationReturn.set(null);screenTranslationPin=null;ui.removeCallbacks(translationGrantCheck);
         ElysiumVisualVoiceSession voice=screenVisualVoice;screenVisualVoice=null;if(voice!=null)voice.close();
         ElysiumScreenUnderstanding.Lease visual=screenVisualLease;screenVisualLease=null;if(visual!=null)visual.close();
         ControlScreenTranslation.Dialogue dialogue=screenDialogue;screenDialogue=null;screenLanguageScope=null;if(dialogue!=null)dialogue.retire();
@@ -673,7 +674,8 @@ public final class ElysiumOverlayService extends Service {
         android.widget.CheckBox spokenInitiative=new android.widget.CheckBox(content.getContext());spokenInitiative.setText("Speak relevant next-step suggestions in my voice conversation");spokenInitiative.setChecked(lease.initiativeSpeechEnabled());content.addView(spokenInitiative);
         android.widget.ScrollView scroll=new android.widget.ScrollView(content.getContext());scroll.addView(content);
         android.app.AlertDialog dialog=translationDialog().setTitle(lease.hasVisualObservation()?"Elysium · visual conversation":"Elysium · live conversation").setView(scroll).setNegativeButton("Close",null).setNeutralButton("Text follow-up",(d,k)->{
-            ElysiumVisualVoiceSession old=screenVisualVoice;screenVisualVoice=null;if(old!=null)old.close();
+            if(ticket!=screenTranslationEpoch.get()||screenVisualLease!=lease||!lease.current())return;
+            ElysiumVisualVoiceSession old=screenVisualVoice;screenVisualVoice=null;if(old!=null)old.handoffToText();
             questionVisualScreen(ticket,lease);
         }).create();
         if(!showVisualDialog(dialog,ticket,lease)){retireScreenTranslation();return;}
@@ -697,6 +699,7 @@ public final class ElysiumOverlayService extends Service {
                 }
             });
         ElysiumVisualVoiceSession old=screenVisualVoice;screenVisualVoice=session;if(old!=null)old.close();
+        state.append("\nCurrent voice: "+session.retainedPresentationDescription());
         spokenInitiative.setOnClickListener(v->{boolean requested=spokenInitiative.isChecked();if(session.active()||!lease.setInitiativeSpeech(requested)){spokenInitiative.setChecked(lease.initiativeSpeechEnabled());state.setText("Stop the current voice session before changing this foreground preference.");}});
         start.setOnClickListener(v->session.start());finish.setOnClickListener(v->session.finish());resumeAnalysis.setOnClickListener(v->session.resumePrevious());interrupt.setOnClickListener(v->session.interruptReplyAndContinue());stop.setOnClickListener(v->{session.stop();state.setText(lease.hasVisualObservation()?"Stopped. The selected screen remains available for a text or voice follow-up.":"Stopped. The foreground conversation remains available for a text or voice follow-up.");});
         languageAlternatives.setOnClickListener(v->{
@@ -769,18 +772,44 @@ public final class ElysiumOverlayService extends Service {
         question.setInputType(android.text.InputType.TYPE_CLASS_TEXT|android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE);
         android.app.AlertDialog dialog=translationDialog().setTitle(lease.hasVisualObservation()?"Ask Elysium about the visual screen":"Talk with Elysium")
             .setMessage(lease.hasVisualObservation()?"Uses the frozen, consented screen preview and Control’s local intelligence, including its current verified language model when history reuse is enabled. An explicit current-screen or comparison question uses one later preview within the same active consent session. Existing separately enabled pixel-change tracking may contribute bounded aggregate intervals only while its visible grant remains active. Nothing is saved or sent; no action is performed.":"Uses the same local Control intelligence and this current foreground conversation, without opening a screen, camera or microphone. Nothing is saved or sent; no action is performed.")
-            .setView(question).setNegativeButton("Cancel",null).setNeutralButton("Character Knowledge",null).setPositiveButton("Ask",(d,i)->{
+            .setView(question).setNegativeButton("Cancel",null).setNeutralButton("Dialogue sources…",null).setPositiveButton("Ask",(d,i)->{
                 String prompt=question.getText().toString().strip();if(!prompt.isEmpty())reasonVisualScreen(ticket,lease,prompt);
             }).create();
         if(!showVisualDialog(dialog,ticket,lease)){retireScreenTranslation();return;}
         dialog.getButton(android.app.AlertDialog.BUTTON_NEUTRAL).setOnClickListener(v->{
-            if(!lease.hasCharacterKnowledge()){chooseCharacterKnowledge(ticket,lease,()->Toast.makeText(this,"Character Knowledge attached to this dialogue.",Toast.LENGTH_SHORT).show());return;}
-            ElysiumFloatingCharacter.ReviewedPresentation currentCharacter=floating==null?null:floating.reviewPresentation();boolean saved=ElysiumCharacterKnowledgeReference.exists(this,currentCharacter);
-            android.app.AlertDialog source=translationDialog().setTitle("Character Knowledge · current dialogue")
-                .setItems(saved?new String[]{"Replace reviewed text","Remove current character Knowledge","Forget saved character Knowledge reference"}:new String[]{"Replace reviewed text","Remove current character Knowledge"},(d,i)->{
-                    if(i==0)chooseCharacterKnowledge(ticket,lease,()->Toast.makeText(this,"Character Knowledge attached to this dialogue.",Toast.LENGTH_SHORT).show());
-                    else{if(i==2)ElysiumCharacterKnowledgeReference.forget(this,currentCharacter);lease.retireCharacterKnowledge();Toast.makeText(this,i==2?"Saved character source reference removed.":"Character Knowledge retired.",Toast.LENGTH_SHORT).show();}
-                }).setNegativeButton("Close",null).create();
+            // Changing the observed source need not start a voice session or
+            // destroy an in-progress text draft. Every option uses this exact
+            // foreground lease; no new screen capture grant is opened here.
+            java.util.function.BooleanSupplier valid=()->ticket==screenTranslationEpoch.get()&&screenVisualLease==lease&&lease.current()&&screenTranslationDialog==dialog&&dialog.isShowing()&&translationVisible();
+            if(!valid.getAsBoolean())return;
+            java.util.ArrayList<String> labels=new java.util.ArrayList<>();java.util.ArrayList<Runnable> actions=new java.util.ArrayList<>();
+            if(lease.anchoredForeground()){
+                if(lease.hasVisualObservation()){
+                    labels.add("Remove current screen observation");actions.add(()->{
+                        if(!valid.getAsBoolean())return;String draft=question.getText().toString();lease.detachVisualObservation();questionVisualScreen(ticket,lease,draft);
+                    });
+                }else{
+                    labels.add("Attach current authorized screen preview");actions.add(()->{
+                        if(!valid.getAsBoolean())return;
+                        dialog.getButton(android.app.AlertDialog.BUTTON_POSITIVE).setEnabled(false);dialog.getButton(android.app.AlertDialog.BUTTON_NEUTRAL).setEnabled(false);
+                        attachVisualToForeground(ticket,lease,null,status->{if(valid.getAsBoolean())dialog.setMessage(status);},()->{
+                            if(!valid.getAsBoolean())return;
+                            String draft=question.getText().toString();if(!lease.hasVisualObservation())Toast.makeText(this,"No current authorized preview was attached. Your draft is retained.",Toast.LENGTH_SHORT).show();questionVisualScreen(ticket,lease,draft);
+                        });
+                    });
+                }
+            }
+            labels.add(lease.hasCharacterKnowledge()?"Replace character Knowledge text":"Select character Knowledge text");
+            actions.add(()->chooseCharacterKnowledge(ticket,lease,()->Toast.makeText(this,"Character Knowledge attached to this dialogue.",Toast.LENGTH_SHORT).show()));
+            if(lease.hasCharacterKnowledge()){
+                labels.add("Remove current character Knowledge");actions.add(()->{lease.retireCharacterKnowledge();Toast.makeText(this,"Character Knowledge retired.",Toast.LENGTH_SHORT).show();});
+                ElysiumFloatingCharacter.ReviewedPresentation currentCharacter=floating==null?null:floating.reviewPresentation();
+                if(ElysiumCharacterKnowledgeReference.exists(this,currentCharacter)){
+                    labels.add("Forget saved character Knowledge reference");actions.add(()->{ElysiumCharacterKnowledgeReference.forget(this,currentCharacter);lease.retireCharacterKnowledge();Toast.makeText(this,"Saved character Knowledge reference removed.",Toast.LENGTH_SHORT).show();});
+                }
+            }
+            android.app.AlertDialog source=translationDialog().setTitle("Dialogue sources · current lease")
+                .setItems(labels.toArray(new String[0]),(d,i)->{if(valid.getAsBoolean())actions.get(i).run();}).setNegativeButton("Close",null).create();
             source.getWindow().setType(WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY);source.getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);source.show();
         });
     }
@@ -796,8 +825,9 @@ public final class ElysiumOverlayService extends Service {
         String scope=!lease.hasVisualObservation()?"\n\nNo screen or camera observation was selected. No action was performed.":(ElysiumScreenUnderstanding.temporalObjective(question)||ElysiumScreenUnderstanding.currentVisualObjective(question)||ElysiumScreenUnderstanding.trackingObjective(question))?"\n\nBased on the frozen and later consented screen previews, not verified real-world events. No action was performed.":"\n\nBased on the original screen preview, not a new screenshot or verified real-world fact. No action was performed.";
         android.app.AlertDialog.Builder builder=translationDialog().setTitle(lease.hasVisualObservation()?"About the visual screen":"Elysium")
             .setMessage(text+suggestion+scope)
-            .setNeutralButton("Follow up",(dialog,which)->questionVisualScreen(ticket,lease)).setPositiveButton(lease.hasVisualObservation()?"Done":"Talk",(dialog,which)->{if(!lease.hasVisualObservation())talkVisualScreen(ticket,lease);});
+            .setNeutralButton("Follow up",(dialog,which)->questionVisualScreen(ticket,lease)).setPositiveButton("Talk",(dialog,which)->talkVisualScreen(ticket,lease));
         if(lease.resumeAvailable())builder.setNegativeButton("Resume analysis",(dialog,which)->reasonVisualScreen(ticket,lease,lease.pendingQuestion(),true));
+        else builder.setNegativeButton("Close",null);
         if(!showVisualDialog(builder.create(),ticket,lease))retireScreenTranslation();else {
             if(!suggestion.isBlank())lease.recordPresentedInitiative(nativePlan);
             if(nativeFrontier!=null)lease.recordPresentedSemanticFrontier(nativeFrontier,text);
@@ -1027,15 +1057,19 @@ public final class ElysiumOverlayService extends Service {
         if(lease==null)return;selectScreenUnderstanding(java.util.List.of(),ticket,null,lease,null);
     }
     private void attachVisualToForeground(long ticket,ElysiumScreenUnderstanding.Lease lease,ElysiumVisualVoiceSession session,java.util.function.Consumer<String> status){
-        if(!translationVisible()||ticket!=screenTranslationEpoch.get()||screenVisualLease!=lease||!lease.anchoredForeground()||!lease.current())return;
-        if(lease.hasVisualObservation()){status.accept("This foreground conversation already has a reviewed screen. Ask about it or remove it first.");return;}
-        if(session!=null)session.pauseForSourceChange();screenVisualTurnEpoch.incrementAndGet();
+        attachVisualToForeground(ticket,lease,session,status,()->{});
+    }
+    private void attachVisualToForeground(long ticket,ElysiumScreenUnderstanding.Lease lease,ElysiumVisualVoiceSession session,java.util.function.Consumer<String> status,Runnable finished){
+        if(!translationVisible()||ticket!=screenTranslationEpoch.get()||screenVisualLease!=lease||!lease.anchoredForeground()||!lease.current()){finished.run();return;}
+        if(lease.hasVisualObservation()){status.accept("This foreground conversation already has a reviewed screen. Ask about it or remove it first.");finished.run();return;}
+        if(screenVisualAttachmentTurn!=-1){status.accept("The previous selected preview is still being reviewed.");finished.run();return;}
+        if(session!=null)session.pauseForSourceChange();long turn=screenVisualTurnEpoch.incrementAndGet();screenVisualAttachmentTurn=turn;
         java.util.concurrent.Future<?> old=screenTranslationFuture;screenTranslationFuture=null;if(old!=null)old.cancel(true);
-        java.util.function.BooleanSupplier retired=()->ticket!=screenTranslationEpoch.get()||screenVisualLease!=lease||!translationVisible();
+        java.util.function.BooleanSupplier retired=()->turn!=screenVisualTurnEpoch.get()||ticket!=screenTranslationEpoch.get()||screenVisualLease!=lease||!translationVisible();
         status.accept("Reviewing the explicitly selected existing screen preview. The microphone remains closed.");
         try{screenTranslationFuture=screenTranslationWork.submit(()->{boolean attached=false;try{attached=lease.attachVisualObservation(retired);}catch(Exception|LinkageError|OutOfMemoryError unavailable){}boolean ready=attached;
-            ui.post(()->{if(retired.getAsBoolean())return;screenTranslationFuture=null;status.accept(ready?"Screen attached to this same conversation. Continue with text or Start talking.":"A current independently authorized preview could not be attached. The foreground conversation is still available.");});
-        });}catch(java.util.concurrent.RejectedExecutionException unavailable){status.accept("The screen review worker is unavailable. The foreground conversation is unchanged.");}
+            ui.post(()->{if(screenVisualAttachmentTurn==turn)screenVisualAttachmentTurn=-1;if(retired.getAsBoolean())return;screenTranslationFuture=null;status.accept(ready?"Screen attached to this same conversation. Continue with text or Start talking.":"A current independently authorized preview could not be attached. The foreground conversation is still available.");finished.run();});
+        });}catch(java.util.concurrent.RejectedExecutionException unavailable){if(screenVisualAttachmentTurn==turn)screenVisualAttachmentTurn=-1;status.accept("The screen review worker is unavailable. The foreground conversation is unchanged.");finished.run();}
     }
     private void observeScreen(){
         if(runtime==null||!alive||retiring||!registered||!screenOn||!displayReady())return;

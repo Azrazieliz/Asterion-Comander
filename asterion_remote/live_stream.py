@@ -11,6 +11,7 @@ import base64
 import contextlib
 import secrets
 import struct
+import threading
 import time
 import httpx
 from fastapi import WebSocket, WebSocketDisconnect
@@ -123,7 +124,7 @@ def install_stream(app, desktop_capture, desktop_input, desktop_monitors=None, *
 
         headers={'Authorization':'Bearer '+phone['token']} if phone else None
         outgoing=asyncio.Lock()
-        closed=asyncio.Event()
+        closed=threading.Event()
         last_action=0.0
         # Bound per-session input IDs; when exhausted, a new authenticated
         # stream is required. Never replay a command after an uncertain ACK.
@@ -466,17 +467,54 @@ def install_stream(app, desktop_capture, desktop_input, desktop_monitors=None, *
                                 verify_session()
                                 if not _frame_current(captured):
                                     raise HTTPException(409,'Displayed frame expired before input dispatch')
+                            applying_upload=None
+                            if payload.get('action')=='text_apply':
+                                if text_upload is None or text_upload_id!=ident or desktop_text_upload is None:
+                                    raise HTTPException(409,'No original staged text')
+                                applying_upload=text_upload
+                                text_upload=None;text_upload_id=None
                             def dispatch_bound():
-                                if payload.get('action')=='text_apply':
-                                    if text_upload is None or text_upload_id!=ident or desktop_text_upload is None:
-                                        raise HTTPException(409,'No original staged text')
-                                    text_upload.finish()
-                                    return desktop_text_upload(text_upload,preflight)
+                                if applying_upload is not None:
+                                    try:
+                                        applying_upload.finish()
+                                        return desktop_text_upload(applying_upload,preflight,verify_session)
+                                    finally:applying_upload.close()
                                 if desktop_input_bound is not None:
-                                    return desktop_input_bound(payload,preflight)
+                                    return desktop_input_bound(payload,preflight,verify_session)
                                 preflight()
                                 return desktop_input(payload)
-                            result=await asyncio.to_thread(dispatch_bound)
+                            task=asyncio.create_task(asyncio.to_thread(dispatch_bound))
+                            # Shutdown may cancel the waiter repeatedly. The
+                            # worker owns its staged file and its exception is
+                            # retrieved even if no live peer remains to ACK.
+                            task.add_done_callback(lambda finished:None if finished.cancelled() else finished.exception())
+                            peer=None
+                            async def watch_text_peer():
+                                # The protocol permits one unacknowledged input.
+                                # A text apply cannot delegate disconnect detection
+                                # solely to frame capture, which may be stalled.
+                                await websocket.receive()
+                                closed.set()
+                            try:
+                                if payload.get('action') in ('type','text_apply'):
+                                    peer=asyncio.create_task(watch_text_peer())
+                                    await asyncio.wait({task,peer},return_when=asyncio.FIRST_COMPLETED)
+                                    # Propagate transport failure and withdraw
+                                    # authority before waiting for OS dispatch.
+                                    if peer.done():
+                                        closed.set()
+                                        await peer
+                                result=await asyncio.shield(task)
+                            except BaseException:
+                                closed.set()
+                                # No further physical text batches may execute;
+                                # wait before closing the staged upload handle.
+                                with contextlib.suppress(Exception,asyncio.CancelledError):await asyncio.shield(task)
+                                raise
+                            finally:
+                                if peer is not None:
+                                    peer.cancel()
+                                    with contextlib.suppress(Exception,asyncio.CancelledError):await peer
                         else:
                             result=await asyncio.to_thread(desktop_input,payload)
                     else:
@@ -504,8 +542,6 @@ def install_stream(app, desktop_capture, desktop_input, desktop_monitors=None, *
                             return phone_request('/input','POST',action.model_dump(exclude_none=True),9,
                                                  expected_pairing=phone)
                         result=(await asyncio.to_thread(dispatch_phone_input)).json()
-                    if source=='desktop' and action=='text_apply' and text_upload is not None:
-                        text_upload.close();text_upload=None;text_upload_id=None
                     verify_session()
                     if not isinstance(result,dict) or result.get('ok') is not True:
                         raise ValueError('Device did not confirm the requested input')
@@ -532,6 +568,7 @@ def install_stream(app, desktop_capture, desktop_input, desktop_monitors=None, *
             first=asyncio.create_task(push_frames())
             second=asyncio.create_task(pull_actions())
             done,pending=await asyncio.wait({first,second},return_when=asyncio.FIRST_COMPLETED)
+            closed.set()
             for task in done:
                 try: await task
                 except (WebSocketDisconnect,asyncio.CancelledError): pass

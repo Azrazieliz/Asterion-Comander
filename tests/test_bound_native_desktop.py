@@ -248,3 +248,54 @@ def test_idle_desktop_relay_retires_slot_when_pairing_is_revoked(monkeypatch):
             with pytest.raises(WebSocketDisconnect) as stopped:ws.receive_text()
             assert stopped.value.code==1008
         assert not native_desktop_relay._ACTIVE
+
+
+def test_bound_text_continuation_revoked_on_disconnect_even_when_video_stalls(monkeypatch):
+    from asterion_remote import windows_text_input as native
+    monkeypatch.setattr(live_stream,"configured_token",lambda:KEY)
+    monkeypatch.setattr(live_stream,"is_authorized",lambda _:False)
+    first_capture=True
+    video_release=threading.Event()
+    dispatched=threading.Event()
+    advance=threading.Event()
+    finished=threading.Event()
+    batches=[]
+    def capture(monitor):
+        nonlocal first_capture
+        if first_capture:
+            first_capture=False
+        else:
+            video_release.wait(5)
+        return b'\xff\xd8mock\xff\xd9'
+    def execute(payload,preflight,continuation):
+        preflight()
+        def send(size,events,abi):
+            batches.append(size//2)
+            dispatched.set()
+            return size
+        try:
+            native._send_batches([[ord("x")]*200],send,lambda:(10,20,30,40),
+                                 pause=lambda _:advance.wait(5),continue_authorized=continuation)
+        finally:finished.set()
+        return {"ok":True}
+    app=FastAPI()
+    live_stream.install_stream(app,capture,lambda _:{"ok":False},
+                               lambda:{"items":[BINDING]},desktop_input_bound=execute)
+    try:
+        with TestClient(app) as client:
+            with client.websocket_connect("/api/v1/stream/desktop") as ws:
+                ws.send_json({"token":KEY,"monitor":1,"fps":5,"monitor_binding":BINDING})
+                ws.receive_json()
+                seq=struct.unpack(">Q",ws.receive_bytes()[:8])[0]
+                ws.send_json({"type":"input","id":"one","frame_id":seq,"payload":{"action":"type","monitor":1,"text":"x"*200}})
+                assert dispatched.wait(3)
+                # Revoke the peer before the thread resumes. A next input
+                # while the original is pending is equally forbidden.
+                ws.close()
+                time.sleep(.15)
+                advance.set()
+            assert finished.wait(3)
+            assert batches==[96]
+    finally:
+        advance.set()
+        video_release.set()

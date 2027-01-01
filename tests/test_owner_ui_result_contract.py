@@ -116,7 +116,7 @@ def test_assistant_layout_preserves_encrypted_conversation_and_send():
     a=source("AssistantActivity.java")
     assert 'iconControl("menu","Conversation history",this::history)' in a
     assert 'actions.addView(composer,new LinearLayout.LayoutParams(0,-2,1))' in a
-    assert 'session.send(this,prompt)' in a
+    assert 'session.sendDraft(this,owner,exactDraft)' in a
     drawer=method(a,"private void historyPage(String query,","private void deleteConversation(){")
     assert "window.setGravity(Gravity.START|Gravity.TOP)" in drawer
     assert "ControlAssistantMemory.searchHistory(this,query,after)" in drawer

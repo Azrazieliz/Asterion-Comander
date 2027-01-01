@@ -60,9 +60,9 @@ final class ElysiumVisualVoiceSession implements AutoCloseable {
     private volatile ControlCognitionRuntime.ReadingPin dialogueReadingPin;
     boolean dialogueReadingsSelected(){return dialogueReadingPin!=null;}
     void selectDialogueReadings(ControlCognitionRuntime.ReadingPin pin){
-        if(closed)return;stop();
+        if(closed)return;
         if(pin!=null&&!pin.equals(ControlCognitionRuntime.selectedReadingPin(app))){view.state("The reviewed Japanese reading source changed. Select a current source first.");return;}
-        dialogueReadingPin=pin;
+        retireReviewedLanguageCandidates();stopInternal(false);dialogueReadingPin=pin;
         view.state(pin==null?"Dialogue uses its existing local pronunciation.":"Reviewed Japanese readings selected for this foreground conversation only. Pronunciation quality remains unverified.");
     }
     private NativeVoiceKernelEngine.ReadingSource foregroundReadingSource(){
@@ -79,7 +79,7 @@ final class ElysiumVisualVoiceSession implements AutoCloseable {
     }
     void selectSynthesisCandidate(ElysiumVoiceCandidate selected){
         if(closed||selected!=null&&!selected.current()){if(selected!=null)selected.close();return;}
-        stop();if(synthesisCandidate!=null)synthesisCandidate.close();synthesisCandidate=selected;
+        retireReviewedLanguageCandidates();stopInternal(false);if(synthesisCandidate!=null)synthesisCandidate.close();synthesisCandidate=selected;
         if(selected!=null)view.state(selected.label()+" selected. Source applicability will be checked natively for every answer; not a qualified character voice.");
         else view.state("Generic experimental local synthesis selected.");
     }
@@ -92,7 +92,7 @@ final class ElysiumVisualVoiceSession implements AutoCloseable {
     boolean complementaryVoiceSourceAvailable(){return synthesisCandidate!=null&&synthesisCandidate.complementarySourceCanBeAdded();}
     void addSynthesisCandidate(ElysiumVoiceCandidate additional){
         if(closed||additional==null){if(additional!=null)additional.close();return;}
-        stop();ElysiumVoiceCandidate current=synthesisCandidate;
+        retireReviewedLanguageCandidates();stopInternal(false);ElysiumVoiceCandidate current=synthesisCandidate;
         ElysiumVoiceCandidate scoped=null;
         try{
             if(current!=null&&current.characterScope()!=null){scoped=additional.forCharacter(current.characterScope());}
@@ -107,6 +107,12 @@ final class ElysiumVisualVoiceSession implements AutoCloseable {
     private final Runnable monitor=this::monitor;
     ElysiumVisualVoiceSession(Context owner,ElysiumScreenUnderstanding.Lease lease,ElysiumScreenUnderstanding.Engine engine,BooleanSupplier ownerVisible,View view){
         app=owner.getApplicationContext();this.lease=lease;this.engine=engine;this.ownerVisible=ownerVisible;this.view=view;microphone=new NativeVoiceMicrophone(app);
+        ElysiumScreenUnderstanding.Lease.VoicePresentation restored=lease.takeVoicePresentation();
+        if(restored!=null){synthesisCandidate=restored.candidate();dialogueReadingPin=restored.readings();}
+    }
+    String retainedPresentationDescription(){
+        String voice=sourceCandidateCurrent()?synthesisCandidate.label():"Generic experimental local synthesis";
+        return voice+(dialogueReadingsSelected()?" · reviewed Japanese readings":"");
     }
     private boolean visible(){
         ElysiumVoiceCandidate selected=synthesisCandidate;
@@ -363,21 +369,39 @@ final class ElysiumVisualVoiceSession implements AutoCloseable {
     }
     private void retireArticulation(){Runnable old=unlink;unlink=null;if(old!=null)old.run();}
     void finish(){if(!closed&&runtime!=null)microphone.finish(epoch);}
-    /** A visible explicit owner tap, not acoustic barge-in inference. The
-     * existing foreground voice consent remains active for the successor. */
-    void interruptReplyAndContinue(){
-        NativeVoiceRuntime exact=runtime;if(closed||exact==null||!visible()||!(exact.status().state()==NativeVoiceRuntime.State.SPEAKING||exact.status().state()==NativeVoiceRuntime.State.PROCESSING))return;
-        long turn=epoch;JSONObject progressive=exact.progressiveInterruption(turn);boolean forming=exact.status().state()==NativeVoiceRuntime.State.PROCESSING||progressive!=null;NativeVoicePlayback.Presentation played=exact.presentation(turn);
+    /** Capture only the interruption that was actually observed at the
+     * foreground device. Both speech and text successors use this same receipt;
+     * neither assumes that the owner heard the remainder of the reply. */
+    private long observeOwnerInterruption(NativeVoiceRuntime exact){
+        if(closed||exact==null||!visible()||!(exact.status().state()==NativeVoiceRuntime.State.SPEAKING||exact.status().state()==NativeVoiceRuntime.State.PROCESSING))return 0;
+        long turn=epoch;
         try{
+            JSONObject progressive=exact.progressiveInterruption(turn);boolean forming=exact.status().state()==NativeVoiceRuntime.State.PROCESSING||progressive!=null;NativeVoicePlayback.Presentation played=exact.presentation(turn);
             JSONObject observed=new JSONObject().put("actualPreviousHostVoiceTurnEpoch",turn).put("actualOwnerInterruptionElapsedMs",android.os.SystemClock.elapsedRealtime()).put("actualPlayedFramesAtOwnerInterruption",Math.max(0,played.playedFrames())).put("actualPlaybackSampleRateHz",Math.max(0,played.sampleRate())).put("actualForegroundOwnerInterruptionTap",true).put("actualPreviousReplyFullyHeardEstablished",false).put("wordLevelPlaybackTimingEstablished",false);
             if(forming){
-                String candidate=lease.markInterruptedVoiceInput(turn);if(candidate==null)return;
+                String candidate=lease.markInterruptedVoiceInput(turn);if(candidate==null)return 0;
                 observed.put("actualNativeInterruptedHostStage",progressive==null?"forming-response":"forming-with-progressive-delivery").put("actualInterruptedPriorCandidateInputSha256",candidate);
                 if(progressive!=null){JSONObject boundary=progressive.optJSONObject("actualCurrentSegmentDeviceBoundary");observed.put("actualProgressiveProofDeliveryAtInterruption",progressive).put("actualPlayedFramesAtOwnerInterruption",boundary==null?0:boundary.getLong("actualPlaybackFramePosition")).put("actualPlaybackSampleRateHz",progressive.optInt("actualCurrentSegmentSampleRateHz",0));}
             }else{observed.put("actualNativeInterruptedHostStage","speaking");JSONObject delivery=exact.expressionDelivery(turn);if(delivery!=null)observed.put("actualNativeSemanticExpressionDelivery",delivery);}
-            lease.rememberOwnerInterruption(observed);ownerInterruptedEpoch=turn;view.presencePlan(null);
+            lease.rememberOwnerInterruption(observed);return turn;
+        }catch(Exception unavailable){lease.unmarkInterruptedVoiceInput(turn);return 0;}
+    }
+    /** A visible explicit owner tap, not acoustic barge-in inference. The
+     * existing foreground voice consent remains active for the successor. */
+    void interruptReplyAndContinue(){
+        NativeVoiceRuntime exact=runtime;long turn=observeOwnerInterruption(exact);if(turn==0)return;
+        try{
+            ownerInterruptedEpoch=turn;view.presencePlan(null);
             if(!exact.ownerInterruption(turn,true,true)){ownerInterruptedEpoch=0;lease.unmarkInterruptedVoiceInput(turn);}
         }catch(Exception unavailable){ownerInterruptedEpoch=0;lease.unmarkInterruptedVoiceInput(turn);}
+    }
+    /** Switching input modality is an explicit interruption, not withdrawal
+     * of the current conversation's already reviewed evidence. Close all
+     * physical capture/playback now; the ordinary submitted text will bind
+     * the pending exact interruption in the same source lease. Never rearm
+     * the microphone from this transition. */
+    void handoffToText(){
+        try{observeOwnerInterruption(runtime);}finally{closeInternal(false);}
     }
     void stop(){retireReviewedLanguageCandidates();stopInternal(true);}
     /** An explicit source selection closes the active microphone and
@@ -393,7 +417,15 @@ final class ElysiumVisualVoiceSession implements AutoCloseable {
     @Override public void close(){closeInternal(true);}
     void closeForReviewedTextFollowup(){closeInternal(false);}
     private void closeInternal(boolean retireReviewedSpeech){
-        if(closed)return;retireReviewedLanguageCandidates();closed=true;prefixUnderstanding.close();stopInternal(retireReviewedSpeech);if(synthesisCandidate!=null)synthesisCandidate.close();synthesisCandidate=null;dialogueReadingPin=null;ui.removeCallbacksAndMessages(null);work.shutdownNow();
+        if(closed)return;retireReviewedLanguageCandidates();closed=true;prefixUnderstanding.close();stopInternal(retireReviewedSpeech);
+        // A text-mode handoff retains only the selected presentation, never
+        // the microphone, an engine handle or the old candidate's authority.
+        if(!retireReviewedSpeech){
+            ElysiumVoiceCandidate successor=null;
+            try{if(synthesisCandidate!=null&&synthesisCandidate.current())successor=synthesisCandidate.copyForForegroundHandoff();}catch(Exception|OutOfMemoryError unavailable){/* revoked or unavailable source is not carried */}
+            lease.retainVoicePresentation(successor,dialogueReadingPin);
+        }
+        if(synthesisCandidate!=null)synthesisCandidate.close();synthesisCandidate=null;dialogueReadingPin=null;ui.removeCallbacksAndMessages(null);work.shutdownNow();
         try{microphone.close();}catch(RuntimeException uncertain){android.widget.Toast.makeText(app,"Microphone closure could not be confirmed. Review Android microphone access.",android.widget.Toast.LENGTH_LONG).show();}
     }
 }

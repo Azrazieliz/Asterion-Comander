@@ -102,3 +102,28 @@ def test_native_display_message_budget_admits_full_unicode_text():
     envelope={"type":"input","id":"a"*32,"frame_id":1,
               "payload":{"action":"type","monitor":1,"text":"\u0001"*native.MAX_TEXT_CHARS}}
     assert len(json.dumps(envelope).encode("utf-8"))<=MAX_COMMAND
+
+
+def test_long_text_dispatch_stops_after_session_revocation():
+    batches=[]
+    authorized=True
+    def send(size,events,abi):
+        batches.append(size//2)
+        return size
+    def check():
+        if not authorized:raise PermissionError("Session revoked")
+    def revoke(delay):
+        nonlocal authorized
+        authorized=False
+    with pytest.raises(RuntimeError,match=r"authority ended after 96 UTF-16"):
+        native._send_batches([[ord("x")] * 200],send,lambda:(10,20,30,40),
+                             pause=revoke,continue_authorized=check)
+    assert batches==[96]
+
+
+def test_revoked_authority_before_first_batch_has_no_side_effect():
+    def check():
+        raise PermissionError("Session revoked")
+    with pytest.raises(RuntimeError,match=r"authority ended after 0 UTF-16"):
+        native._send_batches([[ord("x")]],lambda *_:pytest.fail("Unexpected injection"),
+                             lambda:(10,20,30,40),continue_authorized=check)
