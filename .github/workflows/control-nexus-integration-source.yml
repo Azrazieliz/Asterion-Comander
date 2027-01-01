@@ -34,7 +34,7 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: control-nexus-source-${{ github.ref }}
+  group: control-nexus-source-${{ github.ref }}-${{ github.sha }}
   cancel-in-progress: false
 jobs:
   contracts:
