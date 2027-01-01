@@ -1306,9 +1306,12 @@ final class AssistantSession {
                 if(reviewed!=null&&!reviewed.current(app,proposal))throw new SecurityException("reviewed_action_source_revoked");
                 JSONObject request=new JSONObject(proposal.toString()).put("request_id",initial.requestId);
                 invoking=true;
-                JSONObject receipt=AppBridge.invoke(app,request);
+                boolean reviewedNexusPreference=reviewed==null&&NexusPreferenceWire.reviewed(initial.appPackage,initial.action);
+                JSONObject receipt=reviewedNexusPreference?NexusPreferenceClient.submitReviewedMutation(app,request,NexusPreferenceClient.peerIdentity(app)):AppBridge.invoke(app,request);
                 observed=observed.submitted(receipt.optString("status","outcome_unknown"));
                 observed=observation(observed,receipt);
+                // No second send on this initial review. The exact Nexus
+                // outbox independently reconciles on a later wake.
                 JSONObject state=AppBridge.operation(app,initial.appPackage,initial.requestId,false);
                 observed=observation(observed,state);
             }catch(Exception failure){
@@ -1324,7 +1327,8 @@ final class AssistantSession {
         work.execute(()->{
             AssistantActionRecord observed=initial;
             try{
-                JSONObject state=AppBridge.operation(app,initial.appPackage,initial.requestId,false);
+                JSONObject state=NexusPreferenceWire.reviewed(initial.appPackage,initial.action)?NexusPreferenceClient.recoverReviewedMutation(app,initial.requestId):null;
+                if(state==null)state=AppBridge.operation(app,initial.appPackage,initial.requestId,false);
                 observed=observation(initial,state);
             }catch(Exception failure){observed=initial;}
             finishAction(app,owner,message,observed);

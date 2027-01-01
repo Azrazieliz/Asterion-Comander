@@ -58,6 +58,7 @@ public class ContentResolver {
 import android.content.Context;import org.json.*;
 final class AppBridge {
     static volatile String version="a".repeat(64);static boolean deferNext;static JSONObject attempted;static int submissions;
+    static java.util.Map<String,JSONObject> settled=new java.util.HashMap<>();
     static JSONObject resumeReviewedPreference(Context c,JSONObject proposal,String pin)throws Exception{
         if(!pin.equals(version))throw new SecurityException("Peer changed");submissions++;
         if(deferNext){deferNext=false;attempted=new JSONObject(proposal.toString());return new JSONObject().put("ok",false).put("status","outcome_unknown");}
@@ -70,11 +71,11 @@ final class AppBridge {
         NexusPreferenceWire.requireMutation(action,proposal.getJSONObject("payload"));
         JSONObject body=new JSONObject().put("revision",8L);
         JSONObject result=new JSONObject().put("package",NexusPreferenceWire.PACKAGE).put("request_id",id).put("action",action).put("ok",true).put("status","completed").put("preference_receipt",body).put("result_sha256",NexusLibraryProtocol.hash(body.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8)));
-        return new JSONObject().put("request_id",id).put("ok",true).put("status","completed").put("result",result);
+        JSONObject receipt=new JSONObject().put("request_id",id).put("ok",true).put("status","completed").put("result",result);settled.put(id,receipt);return receipt;
     }
-    static boolean hasReviewedPreferenceJournal(Context c,String requestId){return false;}
-    static boolean reviewedPreferenceJournalCurrent(Context c,String requestId){return false;}
-    static JSONObject operation(Context c,String pkg,String requestId,boolean cancel){throw new AssertionError("Unexpected repeat or status query");}
+    static boolean hasReviewedPreferenceJournal(Context c,String requestId){return settled.containsKey(requestId);}
+    static boolean reviewedPreferenceJournalCurrent(Context c,String requestId){return settled.containsKey(requestId)&&"a".repeat(64).equals(version);}
+    static JSONObject operation(Context c,String pkg,String requestId,boolean cancel){if(cancel||!settled.containsKey(requestId))throw new AssertionError("Unexpected status query");return settled.get(requestId);}
 }"""
     doubles["com/asterion/control/NexusPreferenceOutboxKey.java"] = """package com.asterion.control;
 final class NexusPreferenceOutboxKey { static javax.crypto.SecretKey key(boolean create){return new javax.crypto.spec.SecretKeySpec(new byte[32],"AES");} }"""

@@ -82,6 +82,13 @@ public final class NexusPreferenceClientHost {
             check(NexusPreferenceWire.completedReceipt(raw,PREFIX+method,req).getLong("revision")==8L);
             denied(()->NexusPreferenceWire.completedReceipt(raw,PREFIX+method,"wrong-request-id"));
             body.put("revision",9L);denied(()->NexusPreferenceWire.completedReceipt(raw,PREFIX+method,req));
+            // Every direct reviewed mutation enters the actual sealed
+            // producer/receiver client path, not just the wire validator.
+            AssistantCapabilities.validate(c,proposal);proposal.put("request_id",req);
+            JSONObject delivered=NexusPreferenceClient.submitReviewedMutation(c,proposal,PIN);
+            check(NexusPreferenceClient.completedAnswer(delivered,req));
+            int submitted=AppBridge.submissions;
+            check(NexusPreferenceClient.completedAnswer(NexusPreferenceClient.submitReviewedMutation(c,proposal,PIN),req)&&AppBridge.submissions==submitted);
         }
         denied(()->NexusPreferenceClient.read(c,"snapshot",scoped().put("expectedRevision",6L),stop));
         denied(()->NexusPreferenceClient.read(c,"statement",scoped(),stop));

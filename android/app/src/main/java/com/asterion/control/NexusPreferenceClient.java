@@ -308,32 +308,42 @@ final class NexusPreferenceClient {
     static synchronized JSONObject submitReviewedAnswer(Context c,ReviewedAnswer reviewed)throws Exception{
         Offer offer=reviewed.offer();
         NexusLibraryProtocol.require(offer.peerPin().equals(identity(c)),"Original reviewed Nexus peer changed");
-        JSONObject proposal=new JSONObject(reviewed.proposal().toString()).put("request_id",reviewed.requestId());
+        return submitReviewedMutation(c,new JSONObject(reviewed.proposal().toString()).put("request_id",reviewed.requestId()),offer.peerPin());
+    }
+    /** All nine direct owner-reviewed preference mutations use the same
+     * sealed outbox. Callers with an additional source-evidence lease must
+     * use their own lease-bound receipt route, not this replayable admission. */
+    static synchronized JSONObject submitReviewedMutation(Context c,JSONObject approved,String peerPin)throws Exception{
+        NexusLibraryProtocol.require(peerPin.equals(identity(c))&&NexusPreferenceWire.reviewed(approved.getString("package"),approved.getString("action")),"Original reviewed Nexus peer changed");
+        JSONObject proposal=new JSONObject(approved.toString());String id=proposal.getString("request_id"),action=proposal.getString("action");
+        NexusLibraryProtocol.require(id.matches("[A-Za-z0-9_.:-]{8,100}")&&proposal.length()==5&&proposal.optString("expected_authority_revision").matches("[a-f0-9]{64}"),"Exact reviewed Nexus mutation scope required");
+        NexusPreferenceWire.requireMutation(action,proposal.getJSONObject("payload"));
         android.content.SharedPreferences prefs=c.getSharedPreferences("nexus-preference-communication",Context.MODE_PRIVATE);
-        String key="pendingAnswer:"+reviewed.requestId(),saved=prefs.getString(key,"");
+        String key="pendingAnswer:"+id,saved=prefs.getString(key,"");
         if(NexusPreferenceOutbox.sealed(saved)){
-            JSONObject retained=NexusPreferenceOutbox.open(reviewed.requestId(),saved),exact=retained.getJSONObject("proposal");
-            JSONObject comparable=new JSONObject(exact.toString());comparable.getJSONObject("payload").remove("observedAt");
-            NexusLibraryProtocol.require(offer.peerPin().equals(retained.opt("peerPin"))&&NexusSpecialistDelivery.digest(comparable).equals(NexusSpecialistDelivery.digest(proposal)),"Conflicting exact reviewed answer");
+            JSONObject retained=NexusPreferenceOutbox.open(id,saved),exact=retained.getJSONObject("proposal");
+            JSONObject comparable=new JSONObject(exact.toString());if(!proposal.getJSONObject("payload").has("observedAt"))comparable.getJSONObject("payload").remove("observedAt");
+            NexusLibraryProtocol.require(peerPin.equals(retained.opt("peerPin"))&&NexusSpecialistDelivery.digest(comparable).equals(NexusSpecialistDelivery.digest(proposal)),"Conflicting exact reviewed answer");
             proposal=exact;
         }else{
             // A prior identical reviewed answer may have already settled
             // and discarded its clear-text delivery bytes. Its request ID
             // binds the original semantic answer, not a later observation
             // clock; recover its receipt instead of manufacturing new bytes.
-            if(AppBridge.hasReviewedPreferenceJournal(c,reviewed.requestId())){
-                JSONObject receipt=AppBridge.operation(c,PACKAGE,reviewed.requestId(),false);
-                settleAnswer(prefs,key,receipt,reviewed.requestId());return receipt;
+            if(AppBridge.hasReviewedPreferenceJournal(c,id)){
+                JSONObject receipt=AppBridge.operation(c,PACKAGE,id,false);
+                settleAnswer(prefs,key,receipt,id);return receipt;
             }
             // Legacy pending marker without any admitted operation contains
             // no payload. This is a new explicit review of the identical
             // answer, so a fresh exact admission is now authorized.
-            proposal.getJSONObject("payload").put("observedAt",System.currentTimeMillis());
-            JSONObject exact=new JSONObject().put("peerPin",offer.peerPin()).put("proposal",proposal);
-            NexusLibraryProtocol.require(prefs.edit().putString(key,NexusPreferenceOutbox.seal(reviewed.requestId(),exact)).commit(),"Cannot retain exact approved answer");
+            JSONObject payload=proposal.getJSONObject("payload");String method=action.substring(PREFIX.length());
+            if(!Set.of("objective_mutate","retract").contains(method)&&!payload.has("observedAt"))payload.put("observedAt",System.currentTimeMillis());
+            JSONObject exact=new JSONObject().put("peerPin",peerPin).put("proposal",proposal);
+            NexusLibraryProtocol.require(prefs.edit().putString(key,NexusPreferenceOutbox.seal(id,exact)).commit(),"Cannot retain exact approved answer");
         }
-        JSONObject receipt=AppBridge.resumeReviewedPreference(c,proposal,offer.peerPin());
-        settleAnswer(prefs,key,receipt,reviewed.requestId());return receipt;
+        JSONObject receipt=AppBridge.resumeReviewedPreference(c,proposal,peerPin);
+        settleAnswer(prefs,key,receipt,id);return receipt;
     }
     private static String settleAnswer(android.content.SharedPreferences prefs,String key,JSONObject receipt,String id)throws Exception{
         String status=verifyAnswer(receipt,id)!=null?"Nexus confirmed your previous answer.":
@@ -351,6 +361,15 @@ final class NexusPreferenceClient {
     }
     static boolean completedAnswer(JSONObject receipt,String id)throws Exception{return verifyAnswer(receipt,id)!=null;}
 
+    /** One contextual recheck, preserving the existing Assistant request ID. */
+    static synchronized JSONObject recoverReviewedMutation(Context c,String id)throws Exception{
+        android.content.SharedPreferences prefs=c.getSharedPreferences("nexus-preference-communication",Context.MODE_PRIVATE);
+        String key="pendingAnswer:"+id,raw=prefs.getString(key,"");if(!NexusPreferenceOutbox.sealed(raw))return null;
+        JSONObject retained=NexusPreferenceOutbox.open(id,raw),proposal=retained.getJSONObject("proposal");
+        NexusLibraryProtocol.require(id.equals(proposal.opt("request_id"))&&NexusPreferenceWire.reviewed(proposal.getString("package"),proposal.getString("action")),"Exact pending answer changed");
+        String current=identity(c);if(!current.equals(retained.opt("peerPin")))return null;
+        JSONObject receipt=AppBridge.resumeReviewedPreference(c,proposal,current);settleAnswer(prefs,key,receipt,id);return receipt;
+    }
     static boolean hasPendingAnswers(Context c){
         for(String key:c.getSharedPreferences("nexus-preference-communication",Context.MODE_PRIVATE).getAll().keySet())if(key.startsWith("pendingAnswer:"))return true;
         return false;
