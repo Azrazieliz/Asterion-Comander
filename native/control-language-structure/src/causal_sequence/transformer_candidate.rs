@@ -47,7 +47,7 @@ impl Architecture{
  fn work(&self,v:usize,t:usize,targets:usize,training:bool)->u64{let d=self.width as u64;let f=self.feed_forward as u64;let l=self.layers as u64;let t=t as u64;let targets=targets as u64;let factor=if training{16}else{4};l.saturating_mul(t.saturating_mul(d*d*4+d*f*2).saturating_add(t.saturating_mul(t.min(self.context as u64)).saturating_mul(d))).saturating_mul(factor).saturating_add(targets.saturating_mul(v as u64).saturating_mul(d).saturating_mul(factor))}
  fn resident(&self,v:usize,t:usize,training:bool)->u64{let n=self.count(v).unwrap_or(usize::MAX)as u64;let d=self.width as u64;let f=self.feed_forward as u64;let t=t as u64;let l=self.layers as u64;
   let cache=l.saturating_mul(t.saturating_mul(d.saturating_mul(16).saturating_add(f.saturating_mul(4))).saturating_add(t.saturating_mul(t.min(self.context as u64)).saturating_mul(self.heads as u64))).saturating_mul(4);
-  n.saturating_mul(if training{16}else{4}).saturating_add(cache).saturating_add((v as u64).saturating_mul(64)).saturating_add(4<<20)}
+  n.saturating_mul(if training{16}else{4}).saturating_add(cache).saturating_add((v as u64).saturating_mul(64)).saturating_add(4<<20).saturating_add(if training{t.saturating_mul(d.saturating_add(f)).saturating_mul(4).saturating_add((dense_workers(t as usize,self.width,self.feed_forward)as u64).saturating_mul(2<<20))}else{0})}
 }
 fn softmax(x:&mut[f32])->Result<()>{
  let max=x.iter().copied().fold(f32::NEG_INFINITY,f32::max);if !max.is_finite(){return Err("E_NUMERIC: original transformer logits".into());}
@@ -60,6 +60,47 @@ fn gelu_derivative(x:f32)->f32{let a=0.7978845608*(x+0.044715*x*x*x);let t=a.tan
 fn rotate(x:&mut[f32],heads:usize,pos:usize,invert:bool){let width=x.len()/heads;for h in 0..heads{let row=&mut x[h*width..(h+1)*width];for i in (0..width-1).step_by(2){let angle=pos as f64/10000f64.powf(i as f64/width as f64);let (s,c)=angle.sin_cos();let s=if invert{-s}else{s}as f32;let c=c as f32;let a=row[i];let b=row[i+1];row[i]=a*c-b*s;row[i+1]=a*s+b*c;}}}
 fn mat(w:&[f32],x:&[f32],output:usize)->Vec<f32>{let d=x.len();(0..output).map(|i|numerics::dot(&w[i*d..(i+1)*d],x)).collect()}
 fn mat_rev(w:&[f32],x:&[f32],dy:&[f32],grad:&mut[f32],dx:&mut[f32]){let d=x.len();for(i,&g)in dy.iter().enumerate(){if g==0.{continue;}numerics::axpy(&mut grad[i*d..(i+1)*d],x,g);numerics::axpy(dx,&w[i*d..(i+1)*d],g);}}
+// Each position has an independent dense forward observation. Reverse
+// weight rows and input positions can likewise be evaluated independently;
+// within each cell retain the original arithmetic/accumulation order. This
+// is an exact CPU scheduling improvement, not another learning mechanism.
+thread_local!{static SERIAL_DENSE:std::cell::Cell<bool>=const{std::cell::Cell::new(false)};}
+fn with_serial_dense<T>(f:impl FnOnce()->T)->T{
+ SERIAL_DENSE.with(|v|{let old=v.replace(true);struct Restore<'a>(&'a std::cell::Cell<bool>,bool);impl Drop for Restore<'_>{fn drop(&mut self){self.0.set(self.1);}}let _restore=Restore(v,old);f()})
+}
+fn dense_workers(positions:usize,input:usize,output:usize)->usize{
+ if SERIAL_DENSE.with(|v|v.get()){return 1;}
+ let cells=positions.saturating_mul(input).saturating_mul(output);
+ // Small matrices cost less than dispatching a physical worker. This only
+ // selects execution strategy, never changes admitted tokens or outputs.
+ let available=std::thread::available_parallelism().map_or(1,usize::from);
+ available.min(positions.max(1)).min((cells/4_000_000).max(1))
+}
+fn mat_batch(w:&[f32],xs:&[Vec<f32>],output:usize)->Vec<Vec<f32>>{
+ let d=xs.first().map_or(0,Vec::len);let workers=dense_workers(xs.len(),d,output);
+ if workers<=1{return xs.iter().map(|x|mat(w,x,output)).collect();}
+ let chunk=xs.len().div_ceil(workers);
+ std::thread::scope(|scope|{
+  let handles=xs.chunks(chunk).map(|part|scope.spawn(move||part.iter().map(|x|mat(w,x,output)).collect::<Vec<_>>())).collect::<Vec<_>>();
+  handles.into_iter().flat_map(|h|h.join().unwrap_or_else(|p|std::panic::resume_unwind(p))).collect()
+ })
+}
+fn mat_rev_batch(w:&[f32],xs:&[Vec<f32>],dy:&[Vec<f32>],grad:&mut[f32],dx:&mut[Vec<f32>]){
+ if xs.is_empty(){return;}let d=xs[0].len();let output=dy[0].len();let workers=dense_workers(xs.len(),d,output);
+ if workers<=1{for i in 0..xs.len(){mat_rev(w,&xs[i],&dy[i],grad,&mut dx[i]);}return;}
+ // Each destination weight row is disjoint. Preserve its exact original
+ // position order, including all earlier gradient contributions.
+ let rows=output.div_ceil(workers);
+ std::thread::scope(|scope|{for (part,g) in grad.chunks_mut(rows*d).enumerate(){scope.spawn(move||{
+  for (local,dst) in g.chunks_exact_mut(d).enumerate(){let row=part*rows+local;for (input,delta) in xs.iter().zip(dy){let v=delta[row];if v!=0.{numerics::axpy(dst,input,v);}}}
+ });}});
+ // Likewise each input gradient is disjoint. Preserve output row order
+ // and any previous q/k/v or residual contribution without a reduction.
+ let positions=xs.len().div_ceil(workers);
+ std::thread::scope(|scope|{for (part,dest) in dx.chunks_mut(positions).enumerate(){scope.spawn(move||{
+  for (local,dst) in dest.iter_mut().enumerate(){for(i,&g)in dy[part*positions+local].iter().enumerate(){if g!=0.{numerics::axpy(dst,&w[i*d..(i+1)*d],g);}}}
+ });}});
+}
 fn sum_into(a:&mut[f32],b:&[f32]){for (x,&y)in a.iter_mut().zip(b){*x+=y;}}
 fn matrix_rows(flat:&[f32],d:usize)->impl Iterator<Item=&[f32]>{flat.chunks_exact(d)}
 
@@ -195,16 +236,17 @@ impl Model{
   let mut x=ids.iter().map(|&id|self.weights[id*d..(id+1)*d].to_vec()).collect::<Vec<_>>();let mut layers=Vec::with_capacity(a.layers);
   for l in 0..a.layers{cancelled(c)?;let [oq,ok,ov,oo,of1,of2]=self.offsets(l);
    let (norm,inv):(Vec<_>,Vec<_>)=x.iter().map(|v|rms(v)).unzip();
-   let mut q=Vec::with_capacity(t);let mut k=Vec::with_capacity(t);let mut v=Vec::with_capacity(t);
-   for (i,u)in norm.iter().enumerate(){let mut qq=mat(&self.weights[oq..oq+d*d],u,d);let mut kk=mat(&self.weights[ok..ok+d*d],u,d);rotate(&mut qq,heads,offset+i,false);rotate(&mut kk,heads,offset+i,false);q.push(qq);k.push(kk);v.push(mat(&self.weights[ov..ov+d*d],u,d));}
+   let mut q=mat_batch(&self.weights[oq..oq+d*d],&norm,d);let mut k=mat_batch(&self.weights[ok..ok+d*d],&norm,d);let v=mat_batch(&self.weights[ov..ov+d*d],&norm,d);
+   for (i,(qq,kk)) in q.iter_mut().zip(k.iter_mut()).enumerate(){rotate(qq,heads,offset+i,false);rotate(kk,heads,offset+i,false);}
    let mut probs=Vec::with_capacity(t);let mut mix=Vec::with_capacity(t);let scale=(width as f32).sqrt().recip();
    for i in 0..t{cancelled(c)?;let mut p=Vec::with_capacity(heads);let mut y=vec![0.;d];
     for h in 0..heads{let s=h*width;let z=s+width;let start=(i+1).saturating_sub(a.context);let mut scores=(start..=i).map(|j|numerics::dot(&q[i][s..z],&k[j][s..z])*scale).collect::<Vec<_>>();softmax(&mut scores)?;for(j,&w)in scores.iter().enumerate(){numerics::axpy(&mut y[s..z],&v[start+j][s..z],w);}p.push(scores);}
     probs.push(p);mix.push(y);
    }
-   let mut residual=x;for(i,vector)in residual.iter_mut().enumerate(){sum_into(vector,&mat(&self.weights[oo..oo+d*d],&mix[i],d));}
-   let(norm2,inv2):(Vec<_>,Vec<_>)=residual.iter().map(|v|rms(v)).unzip();let mut pre=Vec::with_capacity(t);let mut act=Vec::with_capacity(t);
-   for(i,y)in residual.iter_mut().enumerate(){let z=mat(&self.weights[of1..of1+f*d],&norm2[i],f);let b=z.iter().copied().map(gelu).collect::<Vec<_>>();sum_into(y,&mat(&self.weights[of2..of2+d*f],&b,d));pre.push(z);act.push(b);}
+   let mut residual=x;for(vector,projection)in residual.iter_mut().zip(mat_batch(&self.weights[oo..oo+d*d],&mix,d)){sum_into(vector,&projection);}
+   let(norm2,inv2):(Vec<_>,Vec<_>)=residual.iter().map(|v|rms(v)).unzip();
+   let pre=mat_batch(&self.weights[of1..of1+f*d],&norm2,f);let act=pre.iter().map(|z|z.iter().copied().map(gelu).collect::<Vec<_>>()).collect::<Vec<_>>();
+   for(y,projection)in residual.iter_mut().zip(mat_batch(&self.weights[of2..of2+d*f],&act,d)){sum_into(y,&projection);}
    x=residual;layers.push(BlockTrace{norm,inv,q,k,v,prob:probs,mix,norm2,inv2,pre,act});
   }
   let(hidden,final_inv):(Vec<_>,Vec<_>)=x.iter().map(|v|rms(v)).unzip();Ok(Forward{layers,hidden,final_inv})
@@ -232,16 +274,20 @@ impl Model{
  fn propagate_hidden(&self,ids:&[usize],offset:usize,forward:&Forward,grad:&mut[f32],mut dy:Vec<Vec<f32>>,c:&AtomicBool)->Result<()>{
   let a=&self.identity.architecture;let d=a.width;let f=a.feed_forward;let t=ids.len();let heads=a.heads;let width=d/heads;
   for l in (0..a.layers).rev(){cancelled(c)?;let tr=&forward.layers[l];let [oq,ok,ov,oo,of1,of2]=self.offsets(l);let mut dx=dy;let mut dmix=vec![vec![0.;d];t];
-   for i in 0..t{let mut da=vec![0.;f];mat_rev(&self.weights[of2..of2+d*f],&tr.act[i],&dx[i],&mut grad[of2..of2+d*f],&mut da);
-    for(j,g)in da.iter_mut().enumerate(){*g*=gelu_derivative(tr.pre[i][j]);}
-    let mut dn=vec![0.;d];mat_rev(&self.weights[of1..of1+f*d],&tr.norm2[i],&da,&mut grad[of1..of1+f*d],&mut dn);sum_into(&mut dx[i],&rms_rev(&dn,&tr.norm2[i],tr.inv2[i]));
-    mat_rev(&self.weights[oo..oo+d*d],&tr.mix[i],&dx[i],&mut grad[oo..oo+d*d],&mut dmix[i]);
-   }
+   let mut da=vec![vec![0.;f];t];mat_rev_batch(&self.weights[of2..of2+d*f],&tr.act,&dx,&mut grad[of2..of2+d*f],&mut da);
+   for (row,pre) in da.iter_mut().zip(&tr.pre){for(g,&p)in row.iter_mut().zip(pre){*g*=gelu_derivative(p);}}
+   let mut dn=vec![vec![0.;d];t];mat_rev_batch(&self.weights[of1..of1+f*d],&tr.norm2,&da,&mut grad[of1..of1+f*d],&mut dn);drop(da);
+   for i in 0..t{sum_into(&mut dx[i],&rms_rev(&dn[i],&tr.norm2[i],tr.inv2[i]));}drop(dn);
+   mat_rev_batch(&self.weights[oo..oo+d*d],&tr.mix,&dx,&mut grad[oo..oo+d*d],&mut dmix);
    let mut dq=vec![vec![0.;d];t];let mut dk=dq.clone();let mut dv=dq.clone();let scale=(width as f32).sqrt().recip();
    for i in 0..t{cancelled(c)?;for h in 0..heads{let s=h*width;let z=s+width;let p=&tr.prob[i][h];let start=(i+1).saturating_sub(a.context);let mut dg=Vec::with_capacity(p.len());for(local,&weight)in p.iter().enumerate(){let j=start+local;dg.push(numerics::dot(&dmix[i][s..z],&tr.v[j][s..z]));numerics::axpy(&mut dv[j][s..z],&dmix[i][s..z],weight);}
     let dot=numerics::dot(&dg,p);for(local,&weight)in p.iter().enumerate(){let j=start+local;let g=weight*(dg[local]-dot)*scale;numerics::axpy(&mut dq[i][s..z],&tr.k[j][s..z],g);numerics::axpy(&mut dk[j][s..z],&tr.q[i][s..z],g);}
    }}
-   for i in 0..t{rotate(&mut dq[i],heads,offset+i,true);rotate(&mut dk[i],heads,offset+i,true);let mut dn=vec![0.;d];mat_rev(&self.weights[oq..oq+d*d],&tr.norm[i],&dq[i],&mut grad[oq..oq+d*d],&mut dn);mat_rev(&self.weights[ok..ok+d*d],&tr.norm[i],&dk[i],&mut grad[ok..ok+d*d],&mut dn);mat_rev(&self.weights[ov..ov+d*d],&tr.norm[i],&dv[i],&mut grad[ov..ov+d*d],&mut dn);sum_into(&mut dx[i],&rms_rev(&dn,&tr.norm[i],tr.inv[i]));}
+   for i in 0..t{rotate(&mut dq[i],heads,offset+i,true);rotate(&mut dk[i],heads,offset+i,true);}
+   let mut dn=vec![vec![0.;d];t];mat_rev_batch(&self.weights[oq..oq+d*d],&tr.norm,&dq,&mut grad[oq..oq+d*d],&mut dn);drop(dq);
+   mat_rev_batch(&self.weights[ok..ok+d*d],&tr.norm,&dk,&mut grad[ok..ok+d*d],&mut dn);drop(dk);
+   mat_rev_batch(&self.weights[ov..ov+d*d],&tr.norm,&dv,&mut grad[ov..ov+d*d],&mut dn);drop(dv);
+   for i in 0..t{sum_into(&mut dx[i],&rms_rev(&dn[i],&tr.norm[i],tr.inv[i]));}
    dy=dx;
   }
   for(i,&id)in ids.iter().enumerate(){sum_into(&mut grad[id*d..(id+1)*d],&dy[i]);}
@@ -260,7 +306,7 @@ impl Model{
   let workers=std::thread::available_parallelism().map_or(1,usize::from).min(segments.len());
   let mut original_traces=Vec::with_capacity(segments.len());
   for group in segments.chunks(workers){let result=std::thread::scope(|scope|{
-   let handles=group.iter().map(|&ids|scope.spawn(move||self.forward(ids,0,c))).collect::<Vec<_>>();
+   let handles=group.iter().map(|&ids|scope.spawn(move||with_serial_dense(||self.forward(ids,0,c)))).collect::<Vec<_>>();
    handles.into_iter().map(|h|h.join().map_err(|_|"E_NUMERIC: original context observation worker terminated".to_owned())?).collect::<Result<Vec<_>>>()
   })?;original_traces.extend(result);}
   for trace in original_traces{
@@ -318,7 +364,7 @@ impl Model{
   // availability permits. Collect in original row-major order so reductions
   // retain the same reproducible numerical semantics.
   let workers=std::thread::available_parallelism().map_or(1,usize::from).min(4);let cells=[(0,0),(0,1),(1,0),(1,1)];
-  for group in cells.chunks(workers){let result=std::thread::scope(|scope|{let cell=&cell;let handles=group.iter().map(|&(i,j)|scope.spawn(move||cell(i,j))).collect::<Vec<_>>();handles.into_iter().map(|h|h.join().map_err(|_|"E_NUMERIC: original conditional response worker terminated".to_owned())?).collect::<Result<Vec<_>>>()})?;
+  for group in cells.chunks(workers){let result=std::thread::scope(|scope|{let cell=&cell;let handles=group.iter().map(|&(i,j)|scope.spawn(move||with_serial_dense(||cell(i,j)))).collect::<Vec<_>>();handles.into_iter().map(|h|h.join().map_err(|_|"E_NUMERIC: original conditional response worker terminated".to_owned())?).collect::<Result<Vec<_>>>()})?;
    for (&(i,j),(loss,count,derivative)) in group.iter().zip(result){losses[i][j]=loss;counts[i][j]=count;derivatives.push(derivative);}}
 
   let mut coefficients=[[0f32;2];2];let mut objective=0f64;
