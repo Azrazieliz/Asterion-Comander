@@ -90,10 +90,10 @@ struct SourceContextInventory{rows:Vec<SourceCandidate>,total:u64,learned_scored
 /// Collect one actual source working set, then reuse it as exact tokenizer
 /// measurement changes the optional prompt extent. Neither ranking nor a
 /// learned association changes a fact, source authority or source scope.
-fn current_source_context(s:&Interaction,extent:u64,physical:u64,pin:&str,memory:u64,work:&mut u64,c:&AtomicBool)->Result<SourceContextInventory,String>{
+fn current_source_context(s:&Interaction,material:&[(String,Value)],extent:u64,physical:u64,pin:&str,memory:u64,work:&mut u64,c:&AtomicBool)->Result<SourceContextInventory,String>{
  use std::cmp::Reverse;
  let terms=|v:&str|v.split(|c:char|!c.is_alphanumeric()).filter(|w|!w.is_empty()).map(str::to_lowercase).collect::<BTreeSet<_>>();
- let query=terms(&s.text);let referenced=dialogue::grounded_reference_sources(s);
+ let query=terms(&s.text);let mut referenced=dialogue::grounded_reference_sources(s);if !material.is_empty(){referenced.insert(s.source.clone());}
  let working_extent=physical;let mut rows=BTreeMap::<(usize,Reverse<u64>,u64),SourceCandidate>::new();let mut total=0u64;let mut resident=0u64;
  let mut add=|root:&str,body:String,receipt:Value|->Result<(),String>{
   total=total.saturating_add(1);let cost=body.len()as u64;if cost>extent||cost==0{return Ok(());}
@@ -107,6 +107,10 @@ fn current_source_context(s:&Interaction,extent:u64,physical:u64,pin:&str,memory
   while resident>working_extent{if let Some(((_,Reverse(n),_),_))=rows.pop_first(){resident=resident.saturating_sub(n);}else{break;}}Ok(())
  };
  if extent>0{
+  for(surface,receipt)in material{if c.load(Ordering::Acquire){return Err("E_CANCELLED: current verified native result context".into());}
+   let label=if receipt["actualConditionalResultNotUnconditionalFact"]==true{"conditional source result"}else if receipt["actualObservedCandidateValueNotIndependentProof"]==true{"observed candidate value; not independent proof"}else{"verified local source result"};
+   add(&s.source,format!("\n[observation: {label}]\n{surface}\n"),receipt.clone())?;
+  }
   for(root,pin,scope,text)in s.evidence.explanatory_prose_document_refs()?{
    let mut offset=0usize;
    for part in text.split_inclusive(['.','!','?','\n','。','！','？']){
@@ -162,13 +166,14 @@ fn pack_current_source_context(inventory:&SourceContextInventory,extent:u64)->(S
 /// The numerical proposal is competing material, not an immutable answer.
 /// A source-backed correction or newly resolved distant reference can change
 /// the relevant original context after early learned generation began.
-fn current_context_basis(s:&Interaction)->Value{let roots=dialogue::grounded_reference_sources(s);json!({"actualReferenceRoots":roots,"actualLatestContextRevision":s.latest_context_revision,"actualOriginalSource":s.source,"actualOriginalOwnerTextSha256":asterion_store::persistence::hash(s.text.as_bytes())})}
-fn current_context_materially_changed(s:&Interaction)->bool{
- let prior=&s.learned_dialogue["actualContextBasisAtGeneration"];if !prior.is_object(){return false;}let now=current_context_basis(s);if prior["actualLatestContextRevision"]!=now["actualLatestContextRevision"]&&now["actualLatestContextRevision"].as_str().is_some_and(|v|!v.is_empty()){return true;}
+fn current_context_basis(s:&Interaction,material:&[(String,Value)])->Value{let roots=dialogue::grounded_reference_sources(s);let results=material.iter().map(|(_,receipt)|receipt.clone()).collect::<Vec<_>>();json!({"actualReferenceRoots":roots,"actualLatestContextRevision":s.latest_context_revision,"actualOriginalSource":s.source,"actualOriginalOwnerTextSha256":asterion_store::persistence::hash(s.text.as_bytes()),"actualCurrentNativeResultMaterial":results})}
+fn current_context_materially_changed(s:&Interaction,now:&Value)->bool{
+ let prior=&s.learned_dialogue["actualContextBasisAtGeneration"];if !prior.is_object(){return false;}
+ if prior["actualCurrentNativeResultMaterial"]!=now["actualCurrentNativeResultMaterial"]&&(prior["actualCurrentNativeResultMaterial"].as_array().is_some_and(|v|!v.is_empty())||now["actualCurrentNativeResultMaterial"].as_array().is_some_and(|v|!v.is_empty())){return true;}if prior["actualLatestContextRevision"]!=now["actualLatestContextRevision"]&&now["actualLatestContextRevision"].as_str().is_some_and(|v|!v.is_empty()){return true;}
  let prior_roots=prior["actualReferenceRoots"].as_array().into_iter().flatten().filter_map(Value::as_str).collect::<BTreeSet<_>>();let old_history=s.learned_dialogue["actualSelectedNativeDialogueContext"]["actualSelectedOriginalContext"].as_array().into_iter().flatten().filter_map(|r|r["originalSource"].as_str());let old_evidence=s.learned_dialogue["actualSelectedCurrentSourceContext"]["actualSelectedOriginalEvidence"].as_array().into_iter().flatten().filter_map(|r|r["actualOriginalSourceRoot"].as_str());let included=old_history.chain(old_evidence).collect::<BTreeSet<_>>();now["actualReferenceRoots"].as_array().into_iter().flatten().filter_map(Value::as_str).any(|r|!prior_roots.contains(r)&&!included.contains(r))
 }
 fn renew_after_actual_context_correction(s:&mut Interaction,grant:&Value,c:&AtomicBool)->Result<bool,String>{
- if !current_context_materially_changed(s)||!matches!(s.learned_dialogue["state"].as_str(),Some("proposed"|"generating")){return Ok(false);}let basis=current_context_basis(s);let pin=digest("control.learned.conversation.context-basis",&basis)?;if s.learned_dialogue["actualRenewedContextBasisSha256"]==pin{return Ok(false);}
+ if !matches!(s.learned_dialogue["state"].as_str(),Some("proposed"|"generating")){return Ok(false);}let extent=grant["memoryBytes"].as_u64().unwrap_or(64<<20).saturating_sub(interaction_admission_extent(s)?.saturating_mul(8))/128;let material=objective_executive::learned_current_result_material(s,extent);let basis=current_context_basis(s,&material);if !current_context_materially_changed(s,&basis){return Ok(false);}let pin=digest("control.learned.conversation.context-basis",&basis)?;if s.learned_dialogue["actualRenewedContextBasisSha256"]==pin{return Ok(false);}
  let mut earlier=s.learned_dialogue["actualSupersededContextProposals"].as_array().cloned().unwrap_or_default();let prior=s.learned_dialogue["actualNativeCommonProposal"].clone();if prior.is_object(){earlier.push(json!({"actualPreviousLearnedProposal":prior,"actualEarlierContextBasis":s.learned_dialogue["actualContextBasisAtGeneration"],"actualContextCorrectedBeforeDelivery":true}));}s.learned_dialogue["actualSupersededContextProposals"]=json!(earlier);s.learned_dialogue["actualNativeCommonProposal"]=Value::Null;s.learned_dialogue["actualRenewedContextBasisSha256"]=json!(pin);s.learned_dialogue["state"]=json!("admitted");s.learned_dialogue["actualCommonProposalActive"]=json!(false);if let Some(row)=s.learned_dialogue.as_object_mut(){row.remove("cursor");row.remove("prompt");}prepare(s,grant,c,false)?;Ok(true)
 }
 pub(super) fn common_proposal(s:&Interaction)->Option<&Value>{
@@ -255,12 +260,12 @@ fn prepare(s:&mut Interaction,grant:&Value,c:&AtomicBool,common:bool)->Result<()
  }
  let history_work=remaining_profile_work/4;let refreshed_work=dialogue::refresh_historical_native_context(s,pin,memory,history_work,c)?;remaining_profile_work=remaining_profile_work.saturating_sub(refreshed_work);
  let direct=profile.is_object();let direct_window=profile["actualDirectAttentionTokens"].as_u64().unwrap_or(0);let window=profile["actualEffectiveCausalReceptiveFieldTokens"].as_u64().unwrap_or(direct_window);let original_tokens=profile["actualEncodedOriginalTokens"].as_u64().unwrap_or(0);
- let source_budget=if s.evidence.is_empty()&&s.knowledge.bases.is_empty(){0}else{budget.min(physical)/2};let semantic_work=remaining_profile_work/2;let mut remaining_semantic_work=semantic_work;
- let source_inventory=current_source_context(s,source_budget,physical,pin,profile_memory,&mut remaining_semantic_work,c)?;remaining_profile_work=remaining_profile_work.saturating_sub(semantic_work-remaining_semantic_work);
+ let material=objective_executive::learned_current_result_material(s,physical);let source_budget=if s.evidence.is_empty()&&s.knowledge.bases.is_empty()&&material.is_empty(){0}else{budget.min(physical)/2};let semantic_work=remaining_profile_work/2;let mut remaining_semantic_work=semantic_work;
+ let source_inventory=current_source_context(s,&material,source_budget,physical,pin,profile_memory,&mut remaining_semantic_work,c)?;remaining_profile_work=remaining_profile_work.saturating_sub(semantic_work-remaining_semantic_work);
  let history_packer=dialogue::native_dialogue_generation_packer(s);
  let(prompt,context_receipt,source_receipt,prompt_profile)=loop{
   if c.load(Ordering::Acquire){return Err("E_CANCELLED: native source context selection".into());}
-  let source_budget=if s.evidence.is_empty()&&s.knowledge.bases.is_empty(){0}else{budget.min(physical)/2};let(source_context,source_receipt)=pack_current_source_context(&source_inventory,source_budget);
+  let source_budget=if s.evidence.is_empty()&&s.knowledge.bases.is_empty()&&material.is_empty(){0}else{budget.min(physical)/2};let(source_context,source_receipt)=pack_current_source_context(&source_inventory,source_budget);
   let history_budget=budget.saturating_sub(source_context.len()as u64);
   let(prefix,context_receipt)=history_packer(history_budget,physical.saturating_sub(source_context.len()as u64),direct)?;
   let prompt=format!("{prefix}{source_context}{suffix}");
@@ -282,7 +287,7 @@ fn prepare(s:&mut Interaction,grant:&Value,c:&AtomicBool,common:bool)->Result<()
  drop(history_packer);
  let charged=(profile_work-remaining_profile_work).div_ceil(SCALE);
  s.learned_dialogue["actualSelectedNativeDialogueContext"]=context_receipt;s.learned_dialogue["actualSelectedCurrentSourceContext"]=source_receipt;s.learned_dialogue["actualCurrentTokenizerProfile"]=profile;s.learned_dialogue["actualPackedPromptTokenizerProfile"]=prompt_profile;
- let basis=current_context_basis(s);s.learned_dialogue["actualContextBasisAtGeneration"]=basis;let previous=s.phase.clone();s.learned_dialogue["partialSourceProposal"]=json!(partial_source_conversation(s));s.learned_dialogue["priorPhase"]=json!(previous);s.learned_dialogue["priorBlocker"]=s.blocker.clone();s.learned_dialogue["prompt"]=json!(prompt);
+ let basis=current_context_basis(s,&material);s.learned_dialogue["actualContextBasisAtGeneration"]=basis;let previous=s.phase.clone();s.learned_dialogue["partialSourceProposal"]=json!(partial_source_conversation(s));s.learned_dialogue["priorPhase"]=json!(previous);s.learned_dialogue["priorBlocker"]=s.blocker.clone();s.learned_dialogue["prompt"]=json!(prompt);
  s.total_work=s.total_work.saturating_add(charged);
  s.learned_dialogue["promptSha256"]=json!(asterion_store::persistence::hash(prompt.as_bytes()));
  // This is a new exact prompt basis, not a resumption of the prior frontier.

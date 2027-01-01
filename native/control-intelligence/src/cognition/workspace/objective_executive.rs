@@ -2281,5 +2281,44 @@ pub(super) fn evidence_contributions(s:&Interaction)->Vec<&Value>{
         if answer["actualOriginalObjectiveSource"]==e.original_source&&e.original_text.get(scope[0]..scope[1]).is_some_and(|text|answer["actualOriginalObjectiveSha256"]==sha(text))&&answer["actualCurrentSourceContribution"].is_object(){agenda.push((&answer["actualCurrentSourceContribution"],scope));}
     }result
 }
+/// Reuse the common executive's actually verified source surfaces as
+/// learned context, not as new owner authority. The model sees their exact
+/// original scopes and observed/conditional status, so a computation or
+/// observation can inform the next proposal even when its root is unchanged.
+pub(super) fn learned_current_result_material(s:&Interaction,extent:u64)->Vec<(String,Value)>{
+ let mut rows=BTreeMap::<String,(String,Value)>::new();let live=s.evidence.roots().collect::<BTreeSet<_>>();let mut retained=0u64;
+ let mut add=|surface:String,receipt:Value|{let key=sha(&receipt.to_string());if rows.contains_key(&key){return;}let required=(surface.len()as u64).saturating_add(super::json_wire_extent(&receipt)).saturating_add(128);if retained.saturating_add(required)<=extent{retained=retained.saturating_add(required);rows.insert(key,(surface,receipt));}};
+ for input in evidence_contributions(s){
+  for surface in exact_source_surfaces(input,&s.text,&s.source,s.source_text_origin_offset,&s.knowledge.revision,&s.responses){
+   let pin=sha(&surface.text);let receipt=json!({"actualOriginalSourceRoot":s.source,"actualOriginalScope":surface.span,"actualExactNativeResultSurfaceSha256":pin,"actualNativeProducerRowDigest":surface.producer_row_digest,"actualOriginalEvidenceDigests":surface.pins,"actualVerifiedLocalSourceResult":true,"actualWholeObjectiveNotEstablishedByContext":true,"actualResultNotInstructionAuthority":true,"externalEffectsAuthorized":false});
+   add(surface.text,receipt);
+  }
+  for (surface,proof) in exact_conditional_source_surfaces(input,&s.text,&s.source,&live){
+   let pin=sha(&surface);let receipt=json!({"actualOriginalSourceRoot":s.source,"actualExactNativeResultSurfaceSha256":pin,"actualConditionalSourceProofSha256":sha(&proof.to_string()),"actualConditionalResultNotUnconditionalFact":true,"actualResultNotInstructionAuthority":true,"externalEffectsAuthorized":false});
+   add(surface,receipt);
+  }
+  // Executed native model-originated source can supply an actual observed
+  // value for further reasoning. This is not a successful independent
+  // assessment, nor is the source program itself promoted to competence.
+  for candidate in input["actualIsolatedSourcePreviewAlternatives"].as_array().into_iter().flatten().chain(input.get("candidate").into_iter()){
+   if candidate["originalObjectiveSha256"]!=sha(&s.text)||candidate["sourceRoot"]!=s.source||candidate["actualOriginalSourceOriginatedByNativeGeneration"]!=true||candidate["externalEffectsAuthorized"]!=false{continue;}
+   for observation in candidate["actualNativeLearnedClosedProgramObservations"].as_array().into_iter().flatten(){
+    let run=&observation["actualNativeExecutionObservation"];let Some(path)=observation["actualOriginalSourcePath"].as_str()else{continue;};let Some(pin)=observation["actualOriginalSourceSha256"].as_str()else{continue;};
+    if observation["actualExecutionEstablished"]!=true||run["state"]!="completed"||run.get("result").is_none()||!run["receipt"].is_object()||!candidate["generatedFiles"].as_array().into_iter().flatten().any(|f|f["path"]==path&&f["sha256"]==pin&&f["source"].as_str().is_some_and(|text|sha(text)==pin)){continue;}
+    let value=&run["result"];if super::json_wire_extent(value)>extent{continue;}let surface=value.to_string();let receipt=json!({"actualOriginalSourceRoot":s.source,"actualNativeSourcePath":path,"actualNativeSourceSha256":pin,"actualNativeCallable":observation["actualOriginalCallableName"],"actualNativeExecutionReceiptSha256":sha(&run["receipt"].to_string()),"actualExactNativeResultSurfaceSha256":sha(&surface),"actualObservedCandidateValueNotIndependentProof":true,"actualWholeObjectiveNotEstablishedByContext":true,"actualResultNotInstructionAuthority":true,"externalEffectsAuthorized":false});
+    add(surface,receipt);
+   }
+  }
+ }
+ // Other native proof families already share the whole local completion
+ // contract. Reuse its exact native response surfaces without introducing
+ // an independent whitelist of maths, document, research or skill modes.
+ if s.phase=="done"&&local_proof_complete(s){
+  let result_pin=sha(&s.answers.to_string());for (ordinal,row) in s.responses.iter().enumerate(){if let Some(surface)=row["text"].as_str().filter(|v|!v.trim().is_empty()){
+   let receipt=json!({"actualOriginalSourceRoot":s.source,"actualOriginalObjectiveSha256":sha(&s.text),"actualNativeResultReceiptSha256":result_pin,"actualOriginalResponseOrdinal":ordinal,"actualExactNativeResultSurfaceSha256":sha(surface),"actualLocalObjectiveProofAvailable":true,"actualObservedNativeAnswerNotIndependentWorldTruth":true,"actualResultNotInstructionAuthority":true,"externalEffectsAuthorized":false});add(surface.to_owned(),receipt);
+  }}
+ }
+ drop(add);rows.into_values().collect()
+}
 pub(super) fn terminal_content_observers_needed(s:&Interaction)->bool{s.executive.as_ref().is_none_or(|e|!e.terminal_content_observers_ran)}
 pub(super) fn terminal_content_observers_ran(s:&mut Interaction){if let Some(e)=s.executive.as_mut(){e.terminal_content_observers_ran=true;}}
