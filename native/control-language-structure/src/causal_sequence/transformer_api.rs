@@ -3,7 +3,7 @@
 //! renewable assessment, and independent reference remain distinct.
 use super::*;
 use std::io::Read;
-fn packed_transformer(q:&Value)->bool{let Some(encoded)=q["checkpointPacked"].as_str()else{return false;};let mut magic=[0u8;8];packed::Decoder::new(encoded).read_exact(&mut magic).is_ok()&&matches!(&magic,b"ASTTRF01"|b"ASTTRF02"|b"ASTTRF03")}
+fn packed_transformer(q:&Value)->bool{let Some(encoded)=q["checkpointPacked"].as_str()else{return false;};let mut magic=[0u8;8];packed::Decoder::new(encoded).read_exact(&mut magic).is_ok()&&matches!(&magic,b"ASTTRF01"|b"ASTTRF02"|b"ASTTRF03"|b"ASTTRF06")}
 pub(super) fn selected(q:&Value)->bool{q["config"]["nativeArchitectureKind"]=="owned-causal-transformer"||packed_transformer(q)}
 fn candidate(q:&Value,memory:u64,c:&AtomicBool)->Result<(transformer_candidate::Model,String)>{
  let encoded=q["checkpointPacked"].as_str().ok_or("E_INPUT: exact original transformer checkpoint")?;let pin=q["checkpointSha256"].as_str().ok_or("E_INPUT: native transformer checkpoint pin")?;
