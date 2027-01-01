@@ -761,7 +761,7 @@ final class ControlSequenceWork {
         if(packed==null||packed.length()<12)throw new SecurityException("Missing exact native transformer checkpoint header.");
         byte[] prefix=android.util.Base64.decode(packed.substring(0,12),android.util.Base64.DEFAULT);
         String magic=new String(prefix,0,8,java.nio.charset.StandardCharsets.US_ASCII);
-        if(!magic.equals("ASTTRF01")&&!magic.equals("ASTTRF02")&&!magic.equals("ASTTRF03")&&!magic.equals("ASTTRF06")&&!magic.equals("ASTTRF07"))throw new SecurityException("Unrecognized exact native transformer checkpoint format.");
+        if(!magic.equals("ASTTRF01")&&!magic.equals("ASTTRF02")&&!magic.equals("ASTTRF03")&&!magic.equals("ASTTRF06")&&!magic.equals("ASTTRF07")&&!magic.equals("ASTTRF08"))throw new SecurityException("Unrecognized exact native transformer checkpoint format.");
         return magic+"-f32";
     }
     private static String precisionFormat(JSONObject checkpoint,boolean mixed){String dense=denseFormat(checkpoint);if(!dense.endsWith("-f32"))throw new SecurityException("Frozen dense candidate packed format changed.");return dense.substring(0,dense.length()-4)+(mixed?"-mixed-int8-f32-block64":"-int8-block64");}
