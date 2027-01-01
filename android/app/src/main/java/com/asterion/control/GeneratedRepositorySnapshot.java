@@ -29,7 +29,9 @@ final class GeneratedRepositorySnapshot {
         if(resultDigest==null||!resultDigest.matches("[a-f0-9]{64}"))throw new IllegalArgumentException("Invalid generated result identity");
         return "generated-result-sha256:"+resultDigest;
     }
-    static Inventory inspect(JSONArray files,String task,String resultDigest)throws Exception{
+    static Inventory inspect(JSONArray files,String task,String resultDigest)throws Exception{return inspect(files,task,resultDigest,null);}
+    static Inventory inspect(JSONArray files,String task,String resultDigest,String packagePin)throws Exception{
+        if(packagePin!=null&&!packagePin.matches("[a-f0-9]{64}"))throw new IllegalArgumentException("Invalid generated candidate identity");
         List<GeneratedWorkFiles.Entry> entries=GeneratedWorkFiles.manifest(files);
         ArrayList<Row> rows=new ArrayList<>(entries.size());long bytes=0,largest=0;
         for(var file:entries){
@@ -45,7 +47,12 @@ final class GeneratedRepositorySnapshot {
             }
             rows.add(new Row(file.path(),file.mime(),file.sha256(),extent,omission));
         }
-        return new Inventory(repository(task),revision(resultDigest),List.copyOf(rows),bytes,largest);
+        return new Inventory(repository(task),revision(resultDigest)+(packagePin==null?"":"/candidate-sha256:"+packagePin),List.copyOf(rows),bytes,largest);
+    }
+    static Inventory inspectConversation(JSONArray files,String conversationId,String messageId,String artifactPin)throws Exception{
+        if(conversationId==null||messageId==null||conversationId.isBlank()||messageId.isBlank())throw new IllegalArgumentException("Invalid generated conversation identity");
+        Inventory source=inspect(files,"chat-"+conversationId+"-"+messageId,artifactPin);
+        return new Inventory("Control-generated-chat:"+conversationId+":"+messageId,"generated-artifact-sha256:"+artifactPin,source.rows(),source.bytes(),source.largest());
     }
     private static String decode(GeneratedWorkFiles.Entry file,byte[] original)throws Exception{
         String text=StandardCharsets.UTF_8.newDecoder().onMalformedInput(CodingErrorAction.REPORT)

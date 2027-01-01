@@ -293,7 +293,7 @@ public final class MainActivity extends Activity {
         byte[] evidence=b!=null&&savedTransfer.equals(prefs.getString("last_transfer_id",""))
           ?b.getByteArray(TRANSFER_EVIDENCE):null;
         beginTransferPolling(savedTransfer,true,evidence);
-      }else transferStatus("Original transfer retained. Automatic checks need paired access.");
+      }else transferStatus("Original transfer retained. Automatic checks need the original paired access.");
     }else if(prefs.getBoolean("transfer_submission_uncertain",false)){
       transferStatus(TransferCapacityPolicy.unconfirmedReceipt(prefs.getString("last_transfer_id",""),
         prefs.getString("last_transfer_direction","")));
@@ -3443,12 +3443,8 @@ public final class MainActivity extends Activity {
     runOnUiThread(()->{
       transferSubmitting=false;
       if(destroyed||!retainedReadEnabled()||activeTransferId!=null)return;
-      if(!pickerPairingCurrent(binding)){
-        if(!id.isEmpty()){
-          rememberTransfer(id);prefs.edit().putString("last_transfer_direction","phone_to_pc").commit();
-          transferStatus("Pairing changed. Receipt from the original Windows worker retained; no receive was resent.");
-        }else transferStatus("Pairing changed. Check the original Windows worker before retrying; no receive was resent.");
-        return;
+      if(!pickerPairingCurrent(binding)||!id.isEmpty()&&!phoneReceivePinCurrent(id)){
+        transferStatus("Pairing changed. Check the original Windows worker before retrying; no receive was resent.");return;
       }
       if(id.isEmpty()){
         transferStatus("Original Windows receipt unavailable. Check the exact destination; no receive was resent.");
@@ -3460,38 +3456,97 @@ public final class MainActivity extends Activity {
       beginTransferPolling(id,true);
     });
   }
+  // The worker canonicalizes a Windows path; Android cannot safely derive
+  // that identity from the typed path. Resolve it read-only first and keep
+  // only the canonical receipt/parent and original paired scope, not the path.
+  private String phoneReceivePair(TransferPickerBinding binding){
+    String phone=getSharedPreferences("agent",MODE_PRIVATE).getString("token","");
+    String url=binding==null?prefs.getString("url",""):binding.url();
+    String token=binding==null?prefs.getString("token",""):binding.token();
+    return url.isEmpty()||token.length()<32||phone.length()<32?"":WindowsFolderWorkspace.pairingTag(url,token+"\0"+phone);
+  }
+  private boolean phoneReceivePinCurrent(String id){
+    String saved=prefs.getString("phone_receive_pair_v1:"+id,"");
+    // Legacy receipts retain their original explicit review path; new
+    // receives never replace an existing admission's original pair pin.
+    return saved.isEmpty()||saved.equals(phoneReceivePair(null));
+  }
+  private boolean retainResolvedPhoneReceive(String id,String parent,String pair){
+    if(!id.matches("[a-f0-9]{32}")||!parent.matches("[a-f0-9]{64}")||!pair.matches("[a-f0-9]{64}")||
+        !pair.equals(phoneReceivePair(null))||!phoneReceivePinCurrent(id))return false;
+    String previousParent=prefs.getString("phone_receive_parent_v1:"+id,"");
+    if(!previousParent.isEmpty()&&!parent.equals(previousParent))return false;
+    if(!prefs.edit().putString("active_transfer_id",id).putString("last_transfer_id",id).putString("last_transfer_direction","phone_to_pc")
+        .putString("phone_receive_pair_v1:"+id,pair).putString("phone_receive_parent_v1:"+id,parent)
+        .putBoolean("transfer_submission_uncertain",true).commit())return false;
+    activeTransferId=id;return true;
+  }
   private void submitPhoneExport(String exportId,String pcPath,String resumeId,TransferPickerBinding binding){
     if(!pickerCanSelect(binding)||!transferReady())return;
-    if(!resumeId.isEmpty()&&!resumeId.equals(prefs.getString("last_transfer_id",""))){
-      toast("The retained receive changed. Check its receipt first.");return;
+    if(!resumeId.isEmpty()&&(!resumeId.equals(prefs.getString("last_transfer_id",""))||!phoneReceivePinCurrent(resumeId))){
+      toast("The retained receive or original pairing changed. Check its receipt first.");return;
     }
-    transferSubmitting=true;transferStatus("Requesting a verified Windows receive…");
+    String pair=phoneReceivePair(binding);
+    if(pair.isEmpty()||!pair.equals(phoneReceivePair(null))){toast("Original phone and Windows pairing unavailable");return;}
+    transferSubmitting=true;
+    if(!resumeId.isEmpty()){
+      // This is the same known receipt, never a new operation. Persist the
+      // monitor before an explicitly approved resume too.
+      if(!retainBeforeDispatch(resumeId,"phone_to_pc",false)){transferSubmitting=false;return;}
+      transferStatus("Checking the original Windows receive…");
+      dispatchResolvedPhoneExport(exportId,pcPath,resumeId,binding,pair,null,null,true);return;
+    }
+    transferStatus("Resolving exact Windows destination and recoverable receipt…");
     io.execute(()->{
       try{
-        String endpoint=resumeId.isEmpty()?"/api/v1/phone/exports/receive":
-            "/api/v1/phone/exports/"+resumeId+"/resume";
-        JSONObject result=pcTransferRequest(endpoint,"POST",
+        JSONObject identity=pcTransferRequest("/api/v1/phone/exports/identity","POST",
             new JSONObject().put("export_id",exportId).put("pc_path",pcPath),binding);
-        String id=result.getString("id");
-        if(!id.matches("[a-f0-9]{32}")||(!resumeId.isEmpty()&&!resumeId.equals(id))||
-            !"phone_to_pc".equals(result.optString("direction")))
+        String id=identity.getString("id"),parent=identity.getString("destination_parent_key"),scope=identity.getString("scope_pin");
+        if(!Boolean.TRUE.equals(identity.opt("identity_only"))||!"phone_to_pc".equals(identity.opt("direction"))||
+            !id.matches("[a-f0-9]{32}")||!parent.matches("[a-f0-9]{64}")||!scope.matches("[a-f0-9]{64}"))
+          throw new IllegalStateException("Invalid canonical receive identity");
+        runOnUiThread(()->{
+          if(destroyed||!pickerPairingCurrent(binding)||!pair.equals(phoneReceivePair(null))||activeTransferId!=null||
+              !prefs.getString("active_transfer_id","").isEmpty()||!retainResolvedPhoneReceive(id,parent,pair)){
+            transferSubmitting=false;if(!destroyed)transferStatus("Original destination or pairing changed; no receive submitted.");return;
+          }
+          transferStatus("Original Windows receipt retained · "+id);
+          dispatchResolvedPhoneExport(exportId,pcPath,id,binding,pair,parent,scope,false);
+        });
+      }catch(Exception unavailable){runOnUiThread(()->{
+        transferSubmitting=false;if(!destroyed)transferStatus("Canonical Windows receive identity unavailable. No receive submitted; reconnect the original worker.");
+      });}
+    });
+  }
+  private void dispatchResolvedPhoneExport(String exportId,String pcPath,String id,TransferPickerBinding binding,String pair,String parent,String scope,boolean resume){
+    io.execute(()->{
+      try{
+        if(!pickerPairingCurrent(binding)||!pair.equals(phoneReceivePair(null))||!phoneReceivePinCurrent(id)||
+            !id.equals(prefs.getString("last_transfer_id",""))||!id.equals(prefs.getString("active_transfer_id","")))throw new SecurityException("Original receive scope changed before dispatch");
+        String endpoint=resume?"/api/v1/phone/exports/"+id+"/resume":"/api/v1/phone/exports/receive";
+        JSONObject request=new JSONObject().put("export_id",exportId).put("pc_path",pcPath);
+        if(!resume){
+          if(!id.equals(prefs.getString("active_transfer_id",""))||!parent.equals(prefs.getString("phone_receive_parent_v1:"+id,"")))
+            throw new SecurityException("Original durable receive admission missing");
+          request.put("expected_id",id).put("destination_parent_key",parent).put("scope_pin",scope);
+        }
+        JSONObject result=pcTransferRequest(endpoint,"POST",request,binding);
+        if(!id.equals(result.optString("id"))||!"phone_to_pc".equals(result.optString("direction")))
           throw new IllegalStateException("Invalid receive receipt");
         runOnUiThread(()->{
-          transferSubmitting=false;rememberTransfer(id);
-          prefs.edit().putString("last_transfer_direction","phone_to_pc").commit();
-          if(!destroyed){
-            if(pickerPairingCurrent(binding)){transferStatus("Windows receive accepted · verifying file");beginTransferPolling(id,true);}
-            else transferStatus("Pairing changed. Receive accepted on the original worker; receipt retained.");
+          transferSubmitting=false;
+          if(!id.equals(prefs.getString("last_transfer_id",""))||!phoneReceivePinCurrent(id))return;
+          if(id.equals(prefs.getString("active_transfer_id","")))prefs.edit().putBoolean("transfer_submission_uncertain",false).commit();
+          if(!destroyed&&pickerPairingCurrent(binding)&&pair.equals(phoneReceivePair(null))&&id.equals(activeTransferId)){
+            transferStatus("Windows receive accepted · verifying file");beginTransferPolling(id,true);
           }
         });
-      }catch(Exception e){
-        if(resumeId.isEmpty()){
-          publishPhoneExportLookup(readPhoneExportReceipt(exportId,pcPath,binding),binding);
-        }else runOnUiThread(()->{
-          transferSubmitting=false;
-          if(!destroyed)transferStatus("Windows resume not confirmed. Check the retained receipt. Nothing was resent.");
-        });
-      }
+      }catch(Exception failure){runOnUiThread(()->{
+        transferSubmitting=false;if(destroyed)return;
+        if(id.equals(activeTransferId)&&phoneReceivePinCurrent(id)&&pickerPairingCurrent(binding)){
+          transferStatus("Receive acknowledgement unconfirmed. Checking retained original receipt; no resend.");beginTransferPolling(id,true);
+        }else transferStatus("Original Windows receive unconfirmed. Check its retained receipt; nothing was resent.");
+      });}
     });
   }
   private boolean transferReady(){
@@ -3783,6 +3838,9 @@ public final class MainActivity extends Activity {
     return pcTransferRequest(path,method,body,null);
   }
   private JSONObject pcTransferRequest(String path,String method,JSONObject body,TransferPickerBinding binding)throws Exception{
+    java.util.regex.Matcher retainedPhoneReceive=java.util.regex.Pattern.compile("/api/v1/phone/(?:transfers|exports)/([a-f0-9]{32})(?:/(?:cancel|resume))?").matcher(path);
+    String retainedId=retainedPhoneReceive.matches()?retainedPhoneReceive.group(1):"";
+    if(!retainedId.isEmpty()&&!phoneReceivePinCurrent(retainedId))throw new TransferRequestFailure(403,"Original Windows receive pairing unavailable");
     if(binding!=null&&!pickerPairingCurrent(binding))throw new TransferRequestFailure(403,"Original Windows selection is no longer authorized");
     // Revocation between a phone confirmation and the queued Windows request
     // must not be bypassed. The worker independently enforces the paired scope.
@@ -3795,6 +3853,7 @@ public final class MainActivity extends Activity {
     if(useReverseWindowsRoute()&&WindowsReverseRpc.supportsWindowsOperation(method,path)){
       JSONObject receipt=WindowsReverseRpc.requestWindows(this,method,path,token,body);
       int code=receipt.getInt("status");JSONObject parsed=receipt.getJSONObject("body");
+      if(!retainedId.isEmpty()&&!phoneReceivePinCurrent(retainedId))throw new TransferRequestFailure(403,"Original Windows receive pairing changed");
       if(code<200||code>=300)throw new TransferRequestFailure(code,parsed.optString("detail","transfer request refused"));
       return parsed;
     }
@@ -3811,6 +3870,7 @@ public final class MainActivity extends Activity {
       int code=conn.getResponseCode();
       java.io.InputStream input=code<400?conn.getInputStream():conn.getErrorStream();
       JSONObject parsed=TransferReceiptCodec.read(input);
+      if(!retainedId.isEmpty()&&!phoneReceivePinCurrent(retainedId))throw new TransferRequestFailure(403,"Original Windows receive pairing changed");
       if(code<200||code>=300)throw new TransferRequestFailure(code,parsed.optString("detail","transfer request refused"));
       return parsed;
     }finally{conn.disconnect();}
@@ -3847,7 +3907,7 @@ public final class MainActivity extends Activity {
       !prefs.getString("url","").isEmpty()&&!prefs.getString("token","").isEmpty();
   }
   private boolean retainedReadAllowed(String id){
-    return retainedReadEnabled()&&id.equals(prefs.getString("active_transfer_id",""));
+    return retainedReadEnabled()&&phoneReceivePinCurrent(id)&&id.equals(prefs.getString("active_transfer_id",""));
   }
   private void recheckPausedTransfer(){
     if(destroyed||transferSubmitting||transferWindow==null||!transferWindow.paused()||prefs==null||
@@ -3871,6 +3931,7 @@ public final class MainActivity extends Activity {
     if(!retainedReadEnabled()){toast("Paired access is required to read remote receipts");return;}
     String id=activeTransferId!=null?activeTransferId:prefs.getString("last_transfer_id","");
     if(!id.matches("[a-f0-9]{32}")){toast("No retained transfer receipt to check");return;}
+    if(!phoneReceivePinCurrent(id)){toast("Reconnect the original Windows and phone pairing before checking this receipt");return;}
     if(transferWindow!=null&&!transferWindow.paused()){
       toast("The original transfer receipt is already being checked.");return;
     }
@@ -4088,14 +4149,14 @@ public final class MainActivity extends Activity {
 
   private void confirmTransferCancellation(){
     String id=activeTransferId;
-    if(id==null||!id.equals(observedActiveTransferId)||transferSubmitting||!transferWritesAllowed())return;
+    if(id==null||!id.equals(observedActiveTransferId)||transferSubmitting||!phoneReceivePinCurrent(id)||!transferWritesAllowed())return;
     new AlertDialog.Builder(this).setTitle("Request cancellation?")
       .setMessage("Stop the transfer with receipt "+id+"? Check its final status before selecting another file.")
       .setNegativeButton("Keep transfer",null).setPositiveButton("Request cancellation",(d,w)->cancelWifiTransfer(id)).show();
   }
   private void cancelWifiTransfer(String id){
     if(destroyed||transferSubmitting||!id.equals(activeTransferId)||!id.equals(observedActiveTransferId)||
-        !transferWritesAllowed())return;
+        !phoneReceivePinCurrent(id)||!transferWritesAllowed())return;
     if(id.equals(prefs.getString("transfer_cancel_claim_v1",""))){
       toast("Cancellation was already requested. Check the retained receipt.");return;
     }

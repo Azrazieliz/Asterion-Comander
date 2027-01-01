@@ -784,3 +784,95 @@ def test_original_receive_metadata_route_is_authenticated_and_scope_bound(receiv
         github_bridge.run({"op":"phone_export_receipt","params":{**body,"action":"receive"}},"local-fixture")
     assert calls==[(endpoint,"local-fixture","POST",body)]
     assert peer.routes==observed and dest.read_bytes()==DATA
+
+
+def test_fresh_receive_canonical_identity_precedes_durable_work_and_never_replays(receiver,tmp_path,monkeypatch):
+    peer,_=receiver
+    folder=tmp_path/"selected";folder.mkdir();dest=folder/"résumé.bin"
+    safe=lambda name:Path(name).resolve()
+    worker="a"*64
+    original=t.ExportReceiptRequest(export_id=ID,pc_path=str(dest))
+    identity=t.resolve_export_receive_identity(original,safe,worker)
+    assert identity["id"]==t.export_receive_id(ID,dest) and identity["identity_only"] is True
+    assert not dest.exists() and not t._jobs and not peer.routes and not (tmp_path/"journal.db").exists()
+    def admission(identity=identity):
+        return t.ExportReceiveAdmissionRequest(export_id=ID,pc_path=str(dest),expected_id=identity["id"],
+            destination_parent_key=identity["destination_parent_key"],scope_pin=identity["scope_pin"])
+    with pytest.raises(HTTPException) as changed_worker:
+        t.start_export_receive(admission(),safe,worker_key="b"*64)
+    assert changed_worker.value.status_code==409
+    monkeypatch.setattr(t,"phone_pairing",lambda:{**PAIR,"token":"y"*64})
+    with pytest.raises(HTTPException) as changed_phone:
+        t.start_export_receive(admission(),safe,worker_key=worker)
+    assert changed_phone.value.status_code==409
+    monkeypatch.setattr(t,"phone_pairing",lambda:dict(PAIR))
+    folder.rename(tmp_path/"original-selected");folder.mkdir()
+    with pytest.raises(HTTPException) as changed_parent:
+        t.start_export_receive(admission(),safe,worker_key=worker)
+    assert changed_parent.value.status_code==409
+    new_identity=t.resolve_export_receive_identity(original,safe,worker)
+    assert new_identity["id"]==identity["id"] and new_identity["scope_pin"]!=identity["scope_pin"]
+    assert not dest.exists() and not t._jobs and not peer.routes
+    ack=t.start_export_receive(admission(new_identity),safe,worker_key=worker)
+    assert ack["id"]==new_identity["id"] and dest.read_bytes()==DATA
+    routes=list(peer.routes);t._jobs.clear() # process restart with only the durable receipt
+    row=t.transfer_status(ack["id"])
+    assert row["state"]=="completed" and row["result"]["sha256"]==SHA
+    assert t.start_export_receive(admission(new_identity),safe,worker_key=worker)["status"]=="completed"
+    assert peer.routes==routes and dest.read_bytes()==DATA
+    completed_dir=tmp_path/"original-published";folder.rename(completed_dir);folder.mkdir()
+    with pytest.raises(HTTPException) as replaced_after_completion:
+        t.start_export_receive(t.ExportReceiveRequest(export_id=ID,pc_path=str(dest)),safe,expected_id=ack["id"],worker_key=worker)
+    assert replaced_after_completion.value.status_code==409
+    assert peer.routes==routes and not dest.exists() and (completed_dir/dest.name).read_bytes()==DATA
+
+
+def test_fresh_receive_identity_route_is_exact_authenticated_read_only(receiver,tmp_path,monkeypatch):
+    from fastapi.testclient import TestClient
+    from asterion_remote import app as application, windows_reverse_rpc
+    peer,_=receiver;dest=tmp_path/"planned.bin"
+    monkeypatch.setattr(application,"safe_path",lambda name:Path(name).resolve())
+    client=TestClient(application.app);route="/api/v1/phone/exports/identity"
+    body={"export_id":ID,"pc_path":str(dest)}
+    headers={"Authorization":"Bearer "+os.environ["ASTERION_API_TOKEN"]}
+    assert client.post(route,json=body).status_code in (401,403)
+    identity=client.post(route,json=body,headers=headers)
+    assert identity.status_code==200 and identity.json()["identity_only"] is True
+    assert identity.json()["id"]==t.export_receive_id(ID,dest)
+    assert client.post(route,json={**body,"action":"receive"},headers=headers).status_code==422
+    assert windows_reverse_rpc.allowed("POST",route) and not windows_reverse_rpc.allowed("GET",route)
+    assert not dest.exists() and not peer.routes and not t._jobs and not (tmp_path/"journal.db").exists()
+
+
+def test_resolved_receive_receipt_recovery_remains_bound_after_worker_restart(receiver,tmp_path,monkeypatch):
+    from fastapi.testclient import TestClient
+    from asterion_remote import app as application, pairing
+    peer,_=receiver;dest=tmp_path/"exact-receive.bin"
+    monkeypatch.setattr(application,"safe_path",lambda name:Path(name).resolve())
+    client=TestClient(application.app);root="/api/v1/phone/exports"
+    body={"export_id":ID,"pc_path":str(dest)}
+    first=os.environ["ASTERION_API_TOKEN"];alternate="another-authorized-fixture-"+"b"*32
+    monkeypatch.setattr(pairing,"is_authorized",lambda value:value==alternate)
+    headers={"Authorization":"Bearer "+first};other={"Authorization":"Bearer "+alternate}
+    resolved=client.post(root+"/identity",json=body,headers=headers).json();ident=resolved["id"]
+    admitted={**body,"expected_id":ident,"destination_parent_key":resolved["destination_parent_key"],"scope_pin":resolved["scope_pin"]}
+    assert client.post(root+"/receive",json=admitted,headers=other).status_code==409
+    assert client.post(root+"/receive",json=admitted,headers=headers).status_code==200
+    assert dest.read_bytes()==DATA
+    original=journal.get_transfer_receipt(ident)
+    assert original["receive_worker_key"]==hashlib.sha256(first.encode()).hexdigest()
+    assert first not in json.dumps(original) and alternate not in json.dumps(original)
+    finished_routes=list(peer.routes);t._jobs.clear();status="/api/v1/phone/transfers/"+ident
+    response=client.get(status,headers=headers)
+    assert response.status_code==200 and response.json()["state"]=="completed"
+    assert "receive_worker_key" not in response.json()
+    assert client.get(status,headers=other).status_code==404
+    assert client.post(status+"/cancel",json={},headers=other).status_code==404
+    assert client.post(root+"/"+ident+"/resume",json=body,headers=other).status_code==404
+    assert client.post(root+"/receipt",json=body,headers=other).status_code==404
+    monkeypatch.setattr(t,"phone_pairing",lambda:{**PAIR,"token":"y"*64})
+    assert client.get(status,headers=headers).status_code==404
+    assert client.post(status+"/cancel",json={},headers=headers).status_code==404
+    assert client.post(root+"/"+ident+"/resume",json=body,headers=headers).status_code==404
+    assert client.post(root+"/receipt",json=body,headers=headers).status_code==404
+    assert peer.routes==finished_routes and dest.read_bytes()==DATA

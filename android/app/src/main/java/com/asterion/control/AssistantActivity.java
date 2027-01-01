@@ -455,7 +455,9 @@ public final class AssistantActivity extends Activity {
             watchPartner(owner,message);
         },3000);
     }
+    private NativeVisualDocumentPreview visualDocumentPreview;
     @Override protected void onStop(){
+        if(visualDocumentPreview!=null)visualDocumentPreview.suspend();
         closeSourceReview();chatStartup.stop();
         landingCharacter.stop();reportLandingCharacter("");super.onStop();
     }
@@ -585,7 +587,7 @@ public final class AssistantActivity extends Activity {
         persistDraftOnLeave();super.onPause();
     }
     @Override protected void onDestroy(){
-        closeNativeConversation();chatStartup.stop();alive=false;closeArtifactEditor();activeArtifactEdit=null;landingCharacter.destroy();cancelElysiumCamera(false);discardPendingCamera();sourceIntake.close();cancelTextAttachment();attachmentReader.shutdownNow();
+        closeNativeConversation();chatStartup.stop();alive=false;if(visualDocumentPreview!=null){visualDocumentPreview.close();visualDocumentPreview=null;}closeArtifactEditor();activeArtifactEdit=null;landingCharacter.destroy();cancelElysiumCamera(false);discardPendingCamera();sourceIntake.close();cancelTextAttachment();attachmentReader.shutdownNow();
         stopDictation();session.listeners.remove(observer);
         stopAnswerSpeech();if(speech!=null)speech.shutdown();
         if(ownsPrivateWindowsView&&isFinishing()&&!isChangingConfigurations()&&session.conversation.privateWindows())session.closePrivateWindowsView(session.conversation);super.onDestroy();
@@ -668,8 +670,9 @@ public final class AssistantActivity extends Activity {
                         m.state.equals("completed")?artifact->exportArtifact(c,m,artifact):null));
                 }
                 if(!user&&(m.state.equals("completed")||m.state.equals("unresolved"))&&m.nativePublication!=null){
+                    if(AssistantNativeVisualDocumentPublication.supports(m.nativePublication)||m.nativePublication.optJSONObject("candidate")!=null&&!AssistantNativeOfficePublication.supports(m.nativePublication)){android.widget.Button preview=new android.widget.Button(this);preview.setText("Open native visual locally…");preview.setOnClickListener(v->previewNativeVisualDocument(c,m));answer.addView(preview);}
                     for(AssistantNativePublication.Choice choice:AssistantNativePublication.choices(m)){
-                        android.widget.Button export=new android.widget.Button(this);export.setText(choice.label(!m.state.equals("completed")||AssistantNativeOfficePublication.supports(m.nativePublication)));
+                        android.widget.Button export=new android.widget.Button(this);export.setText(choice.label(!m.state.equals("completed")||AssistantNativeOfficePublication.supports(m.nativePublication)||AssistantNativeVisualDocumentPublication.supports(m.nativePublication)));
                         export.setOnClickListener(v->exportNativePublication(c,m,choice));answer.addView(export);
                     }
                 }
@@ -691,7 +694,10 @@ public final class AssistantActivity extends Activity {
                             AssistantConversation.Message original=c.messages.get(index-1);
                             try{String pin=NexusLibraryProtocol.hash(original.text.getBytes(java.nio.charset.StandardCharsets.UTF_8));
                                 if(pin.equals(m.nativeWholeProjectProposal.optString("originalObjectiveSha256"))||NexusLibraryProtocol.hash(original.text.strip().getBytes(java.nio.charset.StandardCharsets.UTF_8)).equals(m.nativeWholeProjectProposal.optString("originalObjectiveSha256")))
-                                    {JSONObject learned=m.nativeWholeProjectProposal.optJSONObject("reviewedLearnedSourceArtifact");if(learned==null)turn.addView(control("Develop original software",()->developOriginalProject(c,original)));else turn.addView(control("Continue exact generated source",()->reviewLearnedSourceArtifact(c,original,m,learned)));}
+                                    {JSONArray alternatives=m.nativeWholeProjectProposal.optJSONArray("reviewedGeneratedSourceAlternatives");JSONObject learned=m.nativeWholeProjectProposal.optJSONObject("reviewedLearnedSourceArtifact");
+                                     if(alternatives!=null&&alternatives.length()>0)turn.addView(control("Review generated source",()->chooseChatGeneratedSource(c,original,m)));
+                                     else if(learned==null)turn.addView(control("Develop original software",()->developOriginalProject(c,original)));
+                                     else turn.addView(control("Continue exact generated source",()->reviewLearnedSourceArtifact(c,original,m,learned)));}
                             }catch(Exception invalid){}
                         }
                         if(!m.text.isBlank()&&(m.state.equals("completed")||m.nativeMeaningful()))tools.addView(answerAudioControl(c,m));
@@ -1795,6 +1801,16 @@ public final class AssistantActivity extends Activity {
             }catch(Exception unavailable){runOnUiThread(()->notice("The selected revision is no longer available."));}
         });
     }
+    private void previewNativeVisualDocument(AssistantConversation owner,AssistantConversation.Message source){
+        if(!alive||!idle()||session.conversation!=owner||visualDocumentPreview!=null&&visualDocumentPreview.pendingPicker())return;
+        JSONObject candidate=AssistantNativePublication.currentVisualCandidate(source);if(candidate==null){notice("The exact native visual source is no longer available.");return;}
+        JSONObject binding=source.nativePublication;String text=source.text,state=source.state,project=owner.project;
+        java.util.function.BooleanSupplier current=()->alive&&session.conversation==owner&&owner.project.equals(project)&&owner.messages.contains(source)&&source.nativePublication==binding&&source.text.equals(text)&&source.state.equals(state);
+        new AlertDialog.Builder(this).setTitle("Open the exact local native renderer?").setMessage("This runs only the fixed verified Control visual program from the selected answer, with network, external links, file and content access disabled. New local inputs and output saves will require a separate explicit selection. The result is not independently qualified.")
+            .setNegativeButton("Cancel",null).setPositiveButton("Open locally",(d,w)->{if(!current.getAsBoolean())return;try{session.artifactExportWork.execute(()->{try{
+                JSONObject receipt=AssistantNativeVisualDocumentPublication.verifyPreview(candidate);runOnUiThread(()->{if(!current.getAsBoolean()||!idle())return;try{if(visualDocumentPreview!=null)visualDocumentPreview.close();visualDocumentPreview=NativeVisualDocumentPreview.show(this,session.artifactExportWork,current,this::notice,null,true,candidate,receipt);}catch(Exception unavailable){notice("The verified local visual preview could not be opened.");}});
+            }catch(Exception|OutOfMemoryError unavailable){runOnUiThread(()->{if(current.getAsBoolean())notice("The current compiled native renderer could not be verified. The exact visual source remains exportable; regenerate it if the renderer revision changed.");});}});}catch(java.util.concurrent.RejectedExecutionException unavailable){notice("Native visual preview unavailable.");}}).show();
+    }
     private void exportNativePublication(AssistantConversation owner,AssistantConversation.Message source,AssistantNativePublication.Choice choice){
         if(!idle()||session.conversation!=owner||session.artifactExport.active())return;
         try{session.artifactExportWork.execute(()->{
@@ -1896,7 +1912,7 @@ public final class AssistantActivity extends Activity {
         try{
             attempt=session.artifactExport.open(owner,source,artifact,publication);
             Intent intent=new Intent(Intent.ACTION_CREATE_DOCUMENT).setType(artifact.mime).addCategory(Intent.CATEGORY_OPENABLE);
-            if(attempt.localOffice)intent.putExtra(Intent.EXTRA_LOCAL_ONLY,true).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION|Intent.FLAG_GRANT_WRITE_URI_PERMISSION);
+            if(attempt.localOffice||attempt.localVisual)intent.putExtra(Intent.EXTRA_LOCAL_ONLY,true).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION|Intent.FLAG_GRANT_WRITE_URI_PERMISSION);
             intent.putExtra(Intent.EXTRA_TITLE,artifact.filename);
             artifactOutcomeLost=false;renderArtifactStatus(owner);
             startActivityForResult(intent,attempt.requestCode);return true;
@@ -1922,7 +1938,7 @@ public final class AssistantActivity extends Activity {
             valid="content".equals(destination.getScheme())&&android.provider.DocumentsContract.isDocumentUri(app,destination)&&
                 app.checkUriPermission(destination,android.os.Process.myPid(),android.os.Process.myUid(),Intent.FLAG_GRANT_WRITE_URI_PERMISSION)==
                     android.content.pm.PackageManager.PERMISSION_GRANTED;
-            if(attempt.localOffice)valid=valid&&ControlPrivateLabSkill.portableLocalDestination(destination.getScheme(),destination.getAuthority())&&
+            if(attempt.localOffice||attempt.localVisual)valid=valid&&ControlPrivateLabSkill.portableLocalDestination(destination.getScheme(),destination.getAuthority())&&
                 (data.getFlags()&(Intent.FLAG_GRANT_READ_URI_PERMISSION|Intent.FLAG_GRANT_WRITE_URI_PERMISSION))==(Intent.FLAG_GRANT_READ_URI_PERMISSION|Intent.FLAG_GRANT_WRITE_URI_PERMISSION);
         }catch(RuntimeException invalid){valid=false;}
         if(!session.artifactExport.selectDestination(attempt,session.conversation,valid)){
@@ -2706,6 +2722,7 @@ public final class AssistantActivity extends Activity {
         review.setOnDismissListener(d->sourceIntake.cancel(attempt));review.show();
     }
     @Override protected void onActivityResult(int request,int result,Intent data){super.onActivityResult(request,result,data);
+        if(visualDocumentPreview!=null&&visualDocumentPreview.receive(request,result,data))return;
         if(request==ElysiumCharacterPicker.REQUEST){landingCharacter.receive(result,data);return;}
         if(AssistantTextAttachment.isPickerRequest(request)){onDraftTextSelection(request,result,data);return;}
         if(AssistantArtifactExport.isPickerRequest(request)){onExportDestination(request,result,data);return;}
@@ -2899,6 +2916,146 @@ public final class AssistantActivity extends Activity {
             });
         });
     }
+    private static java.util.List<ControlGeneratedSourcePortfolio.Choice> chatGeneratedChoices(AssistantConversation.Message original,AssistantConversation.Message reply)throws Exception{
+        JSONObject proposal=reply.nativeWholeProjectProposal;if(proposal==null)return java.util.List.of();JSONArray alternatives=proposal.optJSONArray("reviewedGeneratedSourceAlternatives");
+        if(alternatives==null)return java.util.List.of();
+        java.util.ArrayList<ControlGeneratedSourcePortfolio.Choice> choices=new java.util.ArrayList<>();
+        for(int i=0;i<alternatives.length();i++){
+            JSONObject candidate=alternatives.getJSONObject(i);String objective=candidate.getString("originalObjective");
+            if(!objective.equals(original.text)&&!objective.equals(original.text.strip()))throw new SecurityException("Original construction objective changed");
+            choices.add(ControlGeneratedSourcePortfolio.preview(candidate,objective,proposal.getString("sourceRoot"),
+                Boolean.TRUE.equals(candidate.opt("actualOriginalSourceOriginatedByNativeGeneration"))?"native learned source":"native structured source"));
+        }
+        return java.util.List.copyOf(choices);
+    }
+    private void chooseChatGeneratedSource(AssistantConversation owner,AssistantConversation.Message original,AssistantConversation.Message reply){
+        if(!idle()||session.conversation!=owner||!owner.messages.contains(original)||!owner.messages.contains(reply))return;
+        AssistantConversation.Review review=owner.review();session.work.execute(()->{
+            java.util.List<ControlGeneratedSourcePortfolio.Choice> choices;try{choices=chatGeneratedChoices(original,reply);}catch(Exception changed){choices=java.util.List.of();}
+            final var ready=choices;runOnUiThread(()->{
+                if(!alive||!idle()||!review.matches(session.conversation))return;
+                if(ready.isEmpty()){notice("Original generated source alternatives unavailable.");return;}
+                String[] labels=ready.stream().map(ControlGeneratedSourcePortfolio.Choice::label).toArray(String[]::new);
+                new AlertDialog.Builder(this).setTitle("Choose the exact generated source").setItems(labels,(d,i)->{
+                    if(idle()&&review.matches(session.conversation)&&i>=0&&i<ready.size())reviewChatGeneratedSource(owner,original,reply,ready.get(i),review);
+                }).setNegativeButton("Cancel",null).show();
+            });
+        });
+    }
+    /** The native proposal is process-local exact source evidence. It is
+     * never reconstructed from visible prose, nor auto-picked by route order. */
+    private static ControlGeneratedSourcePortfolio.Choice currentChatGeneratedChoice(AssistantConversation.Message original,AssistantConversation.Message reply,String pin)throws Exception{
+        JSONObject proposal=reply.nativeWholeProjectProposal;JSONArray alternatives=proposal==null?null:proposal.optJSONArray("reviewedGeneratedSourceAlternatives");JSONObject selected=null;
+        for(int i=0;alternatives!=null&&i<alternatives.length();i++){
+            JSONObject row=alternatives.getJSONObject(i);
+            if(pin.equals(row.opt("actualSourceArtifactDigest"))){if(selected!=null)throw new SecurityException("Ambiguous generated source identity");selected=row;}
+        }
+        if(selected==null)throw new SecurityException("Original generated alternative changed");
+        String objective=selected.getString("originalObjective");
+        if(!objective.equals(original.text)&&!objective.equals(original.text.strip()))throw new SecurityException("Original construction objective changed");
+        return ControlGeneratedSourcePortfolio.preview(selected,objective,proposal.getString("sourceRoot"),
+            Boolean.TRUE.equals(selected.opt("actualOriginalSourceOriginatedByNativeGeneration"))?"native learned source":"native structured source");
+    }
+    private void reviewChatGeneratedSource(AssistantConversation owner,AssistantConversation.Message original,AssistantConversation.Message reply,ControlGeneratedSourcePortfolio.Choice choice,AssistantConversation.Review review){
+        if(!idle()||!review.matches(session.conversation))return;
+        session.work.execute(()->{
+            try{
+                String pin=choice.pin();var candidate=currentChatGeneratedChoice(original,reply,pin);
+                java.util.List<GeneratedWorkFiles.Entry> entries=GeneratedWorkFiles.manifest(candidate.files());
+                String[] labels=entries.stream().map(GeneratedWorkFiles.Entry::label).toArray(String[]::new);
+                runOnUiThread(()->{
+                    if(!alive||!idle()||!review.matches(session.conversation))return;
+                    AlertDialog.Builder dialog=new AlertDialog.Builder(this).setTitle("Exact generated source · "+pin.substring(0,12))
+                        .setItems(labels,(d,i)->{
+                            if(!idle()||!review.matches(session.conversation)||i<0||i>=entries.size())return;
+                            session.work.execute(()->{
+                                try{
+                                    var current=currentChatGeneratedChoice(original,reply,pin);
+                                    var file=GeneratedWorkFiles.manifest(current.files()).get(i);
+                                    byte[] bytes=GeneratedWorkFiles.checkedBytes(file);String source=GeneratedWorkFiles.previewText(file,bytes);
+                                    java.util.Arrays.fill(bytes,(byte)0);if(source==null)throw new SecurityException("Exact text preview unavailable");
+                                    runOnUiThread(()->{if(alive&&idle()&&review.matches(session.conversation))showChatGeneratedFile(owner,original,reply,choice,review,file.path(),source);});
+                                }catch(Exception changed){runOnUiThread(()->{if(alive)notice("Original generated file changed.");});}
+                            });
+                        }).setNegativeButton("Close",null);
+                    if(Boolean.TRUE.equals(candidate.preview().opt("actualOriginalSourceOriginatedByNativeGeneration")))
+                        dialog.setPositiveButton("Keep exact candidate in Work",(d,k)->reviewLearnedSourceArtifact(owner,original,reply,candidate.preview()));
+                    else dialog.setPositiveButton("Continue in project",(d,k)->reviewChatGeneratedRepository(owner,original,reply,pin,review));
+                    dialog.show();
+                });
+            }catch(Exception changed){runOnUiThread(()->{if(alive)notice("Original generated file inventory changed.");});}
+        });
+    }
+    private void showChatGeneratedFile(AssistantConversation owner,AssistantConversation.Message original,AssistantConversation.Message reply,ControlGeneratedSourcePortfolio.Choice choice,AssistantConversation.Review review,String path,String source){
+        if(!idle()||!review.matches(session.conversation))return;
+        android.widget.LinearLayout body=DesignSystem.vertical(this);
+        android.widget.TextView position=label("",12,muted,false),detail=label("",14,text,false);detail.setTextIsSelectable(true);detail.setTypeface(android.graphics.Typeface.MONOSPACE);
+        body.addView(position);android.widget.LinearLayout paging=DesignSystem.horizontal(this);
+        android.widget.Button previous=new android.widget.Button(this),next=new android.widget.Button(this);previous.setText("Previous");next.setText("Next");
+        paging.addView(previous,new android.widget.LinearLayout.LayoutParams(0,-2,1));paging.addView(next,new android.widget.LinearLayout.LayoutParams(0,-2,1));body.addView(paging);body.addView(detail);
+        java.util.ArrayList<Integer> offsets=new java.util.ArrayList<>();int[] start={0},end={0};
+        Runnable refresh=()->{
+            end[0]=GeneratedWorkFiles.pageEnd(source,start[0],32000);detail.setText(source.substring(start[0],end[0]));
+            position.setText(source.isEmpty()?"Empty text file":"Source characters "+(start[0]+1)+"–"+end[0]+" of "+source.length());
+            previous.setEnabled(!offsets.isEmpty());next.setEnabled(end[0]<source.length());
+        };
+        previous.setOnClickListener(v->{if(review.matches(session.conversation)&&!offsets.isEmpty()){start[0]=offsets.remove(offsets.size()-1);refresh.run();}});
+        next.setOnClickListener(v->{if(review.matches(session.conversation)&&end[0]<source.length()){offsets.add(start[0]);start[0]=end[0];refresh.run();}});
+        refresh.run();android.widget.ScrollView scroll=new android.widget.ScrollView(this);scroll.addView(body);
+        new AlertDialog.Builder(this).setTitle(path).setView(scroll).setPositiveButton("Back to source",(x,k)->reviewChatGeneratedSource(owner,original,reply,choice,review)).setNegativeButton("Close",null).show();
+    }
+    private void reviewChatGeneratedRepository(AssistantConversation owner,AssistantConversation.Message original,AssistantConversation.Message reply,String pin,AssistantConversation.Review review){
+        if(!idle()||!review.matches(session.conversation)||owner.project.isBlank()||"*".equals(owner.project))return;
+        String project=owner.project;session.work.execute(()->{
+            GeneratedRepositorySnapshot.Inventory inventory=null;
+            try{var choice=currentChatGeneratedChoice(original,reply,pin);inventory=GeneratedRepositorySnapshot.inspectConversation(choice.files(),owner.id,reply.id,pin);}catch(Exception changed){}
+            final var ready=inventory;runOnUiThread(()->{
+                if(!alive||!idle()||!review.matches(session.conversation)||!project.equals(owner.project))return;
+                if(ready==null||ready.included()==0){notice("No eligible generated repository source remains.");return;}
+                android.widget.LinearLayout form=DesignSystem.vertical(this);
+                form.addView(label("Original project: "+project+"\n"+ready.included()+" exact textual files · "+(ready.rows().size()-ready.included())+" omitted",15,text,true));
+                form.addView(label("Retain the selected generated source as a new candidate snapshot, then queue native repository indexing. No source executes, no Git revision or qualification claimed.",13,muted,false));
+                android.widget.EditText moduleRoot=new android.widget.EditText(this);moduleRoot.setHint("Python import root (optional)");moduleRoot.setSingleLine(true);form.addView(moduleRoot);
+                for(var row:ready.rows())form.addView(label(row.label(),12,row.included()?text:muted,false));
+                android.widget.ScrollView scroll=new android.widget.ScrollView(this);scroll.addView(form);
+                AlertDialog dialog=new AlertDialog.Builder(this).setTitle("Retain exactly this source candidate?").setView(scroll)
+                    .setNegativeButton("Cancel",null).setPositiveButton("Retain and index",null).create();
+                dialog.setOnShowListener(d->dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{
+                    if(!idle()||!review.matches(session.conversation)||!project.equals(owner.project))return;
+                    try{
+                        var modules=GeneratedRepositorySnapshot.modules(ready,moduleRoot.getText().toString().strip());
+                        if(ready.largest()>RepositoryFolderIntake.currentStagingAllowance()||ready.bytes()>getNoBackupFilesDir().getUsableSpace()/2)throw new IllegalStateException("Insufficient source staging resources");
+                        dialog.dismiss();retainChatGeneratedRepository(owner,original,reply,pin,project,review,ready,modules);
+                    }catch(Exception invalid){moduleRoot.setError("Invalid import root or insufficient source staging resources");}
+                }));dialog.show();
+            });
+        });
+    }
+    private void retainChatGeneratedRepository(AssistantConversation owner,AssistantConversation.Message original,AssistantConversation.Message reply,String pin,String project,AssistantConversation.Review review,GeneratedRepositorySnapshot.Inventory inventory,java.util.List<String> modules){
+        if(!idle()||!review.matches(session.conversation)||!project.equals(owner.project))return;
+        notice("Retaining exact generated source in the original project.");session.work.execute(()->{
+            java.util.ArrayList<ControlRepositoryAcquisition.Selection> sources=new java.util.ArrayList<>();String submitted=null;boolean submissionStarted=false;
+            try{
+                if(!review.matches(session.conversation)||!project.equals(owner.project))throw new SecurityException("Original project changed");
+                var choice=currentChatGeneratedChoice(original,reply,pin);
+                var actual=GeneratedRepositorySnapshot.inspectConversation(choice.files(),owner.id,reply.id,pin);
+                if(!inventory.equals(actual))throw new SecurityException("Original generated source changed");
+                var files=GeneratedWorkFiles.manifest(choice.files());ControlCognitionRuntime runtime=ControlCognitionRuntime.get(this);
+                for(int i=0;i<inventory.rows().size();i++){
+                    var row=inventory.rows().get(i);if(!row.included())continue;
+                    if(!review.matches(session.conversation)||!project.equals(owner.project)||Thread.currentThread().isInterrupted())throw new InterruptedException("Original source review changed");
+                    String source=GeneratedRepositorySnapshot.read(files.get(i),row);
+                    JSONObject receipt=runtime.retainRepositoryFile(project,inventory.repository(),inventory.revision(),row.path(),source,row.sha256()),retained=receipt.optJSONObject("receipt");
+                    if(!row.sha256().equals(receipt.opt("sha256"))||!"project".equals(receipt.opt("retention"))||retained==null||!Boolean.TRUE.equals(retained.opt("committed")))throw new SecurityException("Generated source retention not confirmed");
+                    sources.add(new ControlRepositoryAcquisition.Selection(receipt.getString("source_id"),inventory.revision(),row.sha256(),row.path(),modules.get(i)));
+                }
+                if(sources.size()!=inventory.included()||!review.matches(session.conversation)||!project.equals(owner.project))throw new SecurityException("Incomplete reviewed source");
+                submissionStarted=true;submitted=runtime.submitRetainedRepository(project,inventory.repository(),inventory.revision(),java.util.List.copyOf(sources));
+            }catch(Exception changed){}
+            final String task=submitted;final boolean uncertain=submissionStarted;final int retained=sources.size();
+            runOnUiThread(()->{if(alive&&review.matches(session.conversation))notice(task!=null?"Exact generated candidate retained: "+retained+" files. Native repository indexing queued in Work.":uncertain?"Index submission unconfirmed. Inspect Work before retrying. Confirmed source files: "+retained:"Source continuation stopped. Confirmed individual files remain; no partial repository index queued. Confirmed: "+retained);});
+        });
+    }
     /** Use the very source bytes supplied by the ordinary native intelligence
      * in existing whole-project Work. The owner sees the exact artifact review
      * before it is retained; isolated compiler/acceptance is a separate review. */
@@ -2906,7 +3063,11 @@ public final class AssistantActivity extends Activity {
         if(!idle()||session.conversation!=owner||!owner.messages.contains(original)||!owner.messages.contains(reply)||reply.nativeWholeProjectProposal==null)return;AssistantConversation.Review review=owner.review();
         try{String objective=candidate.getString("originalObjective");if(!objective.equals(original.text)&&!objective.equals(original.text.strip()))return;JSONObject exact=ControlWholeProjectGoal.exactLearnedSourceArtifact(candidate,objective);String candidatePin=ControlCognitiveTasks.requestSha256(exact);int files=exact.getJSONArray("generatedFiles").length();
             new AlertDialog.Builder(this).setTitle("Continue the exact generated source?").setMessage("Keep the "+files+" source files already generated by Control as the reviewed project candidate. This does not claim that they work or run a compiler, publish, or install anything. The existing independent compiler and behavior review remains separate.").setNegativeButton("Cancel",null).setPositiveButton("Keep exact candidate in Work",(d,k)->{
-                if(!idle()||!review.matches(session.conversation)||reply.nativeWholeProjectProposal==null)return;try{JSONObject current=reply.nativeWholeProjectProposal.getJSONObject("reviewedLearnedSourceArtifact");if(!candidatePin.equals(ControlCognitiveTasks.requestSha256(current)))return;}catch(Exception changed){return;}
+                if(!idle()||!review.matches(session.conversation)||reply.nativeWholeProjectProposal==null)return;try{JSONObject current=reply.nativeWholeProjectProposal.optJSONObject("reviewedLearnedSourceArtifact");
+                    if(current==null||!candidatePin.equals(ControlCognitiveTasks.requestSha256(current))){
+                        current=currentChatGeneratedChoice(original,reply,exact.getString("actualSourceArtifactDigest")).preview();
+                        if(!candidatePin.equals(ControlCognitiveTasks.requestSha256(current)))return;
+                    }}catch(Exception changed){return;}
                 session.work.execute(()->{String id=null;try{ControlCognitionRuntime runtime=ControlCognitionRuntime.get(this);JSONObject selected=new JSONObject().put("reviewedLearnedSourceArtifact",exact);JSONObject scope=runtime.reviewWholeProjectGoal(owner.project,objective,new JSONArray(),selected);id=runtime.submitWholeProjectGoal(scope);}catch(Exception unavailable){}final String queued=id;runOnUiThread(()->{if(alive&&review.matches(session.conversation))notice(queued==null?"Exact generated source could not be admitted.":"Exact native-generated source retained in reviewed Work.");});});
             }).show();
         }catch(Exception invalid){notice("Exact original native source candidate unavailable.");}

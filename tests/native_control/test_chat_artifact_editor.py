@@ -30,6 +30,7 @@ final class AssistantConversation{
     }
 }
 final class AssistantNativeOfficePublication{static boolean supports(JSONObject p){return false;}}
+final class AssistantNativeVisualDocumentPublication{static boolean supports(JSONObject p){return false;}}
 final class AssistantNativePublication{
     record Choice(String filename,String mime,String sha256,String receiptDigest){}
     static List<Choice> choices(AssistantConversation.Message source){return List.of();}
@@ -109,6 +110,6 @@ def test_source_authored_native_office_deliverables_reach_canonical_chat():
     assert 'digest.equals(NexusLibraryProtocol.hash(raw))' in delivery
     assert 'AssistantNativeDocx.exactSourceDocument(row,expected)' in delivery
     assert 'checkOfficePackage(raw,mime)' in delivery
-    assert 'attempt.localOffice)intent.putExtra(Intent.EXTRA_LOCAL_ONLY,true)' in activity
-    assert 'attempt.localOffice)valid=valid&&ControlPrivateLabSkill.portableLocalDestination' in activity
+    assert 'attempt.localOffice||attempt.localVisual)intent.putExtra(Intent.EXTRA_LOCAL_ONLY,true)' in activity
+    assert 'attempt.localOffice||attempt.localVisual)valid=valid&&ControlPrivateLabSkill.portableLocalDestination' in activity
     assert 'attempt.artifact.verified(readback)' in activity

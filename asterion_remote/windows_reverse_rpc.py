@@ -47,6 +47,7 @@ _EXACT = {
     ("POST", "/api/v1/phone/transfers"),
     ("POST", "/api/v1/phone/transfer-batches"),
     ("POST", "/api/v1/phone/exports/receive"),
+    ("POST", "/api/v1/phone/exports/identity"),
     ("POST", "/api/v1/phone/exports/receipt"),
     ("POST", "/api/v1/phone/folder-operations"),
     ("POST", regional_vpn.API_PATH),

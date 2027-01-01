@@ -68,8 +68,14 @@ def test_lost_reverse_receive_uses_exact_readback_not_another_receive():
     assert lookup.count("pcTransferRequest(")==1
     assert '"/api/v1/phone/exports/receipt","POST"' in lookup
     assert '"receipt_only"' in lookup and 'beginTransferPolling(id,true)' in lookup
-    assert submit.count("pcTransferRequest(")==1
-    assert 'if(resumeId.isEmpty()){' in submit and 'publishPhoneExportLookup(readPhoneExportReceipt(exportId,pcPath,binding),binding)' in submit
+    assert submit.count("pcTransferRequest(")==2  # one identity read, then one reviewed dispatch
+    assert '"/api/v1/phone/exports/identity","POST"' in submit
+    identity=submit.index('retainResolvedPhoneReceive(id,parent,pair)')
+    dispatch=submit.index('dispatchResolvedPhoneExport(exportId,pcPath,id,binding,pair,parent,scope,false)')
+    assert identity<dispatch and 'request.put("expected_id",id).put("destination_parent_key",parent).put("scope_pin",scope)' in submit
+    assert 'beginTransferPolling(id,true)' in submit and 'publishPhoneExportLookup(' not in submit
+    assert 'putString("phone_receive_pair_v1:"+id,pair)' in lookup and 'putString("phone_receive_parent_v1:"+id,parent)' in lookup
+    assert 'putBoolean("transfer_submission_uncertain",true).commit()' in lookup
     form=section("private void promptPhoneExportDestination(","private String readPhoneExportReceipt(")
     assert '.setNeutralButton("Check receipt"' in form
 

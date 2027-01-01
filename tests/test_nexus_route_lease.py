@@ -1,0 +1,172 @@
+"""Actual Control route publication under independent Android/peer boundary doubles."""
+from pathlib import Path
+import tempfile,shutil,subprocess,unittest
+
+SRC=Path(__file__).resolve().parents[1]/"android/app/src/main/java/com/asterion/control"
+
+class NexusRouteLeaseTest(unittest.TestCase):
+    def test_actual_route_publisher_authority_rotation_and_tor_transition(self):
+        java,javac=shutil.which("java"),shutil.which("javac")
+        if not java or not javac:self.skipTest("JDK required")
+        doubles={
+            "android/os/Process.java":"package android.os;public class Process{public static int myUid(){return 42;}}",
+            "android/os/SystemClock.java":"package android.os;public class SystemClock{public static long now=1000;public static long elapsedRealtime(){return now;}}",
+            "android/os/Build.java":"package android.os;public class Build{public static class VERSION{public static int SDK_INT=35;}}",
+            "android/provider/Settings.java":'package android.provider;public class Settings{public static class Global{public static int getInt(Object r,String k,int d){return 9;}}}',
+            "android/content/Context.java":'''package android.content;import android.net.*;
+                public class Context {public ConnectivityManager manager=new ConnectivityManager();
+                    public Context getApplicationContext(){return this;}public <T>T getSystemService(Class<T> c){return c.cast(manager);}
+                    public Object getContentResolver(){return this;}}''',
+            "android/net/Network.java":"package android.net;public class Network{long handle;public Network(long h){handle=h;}public long getNetworkHandle(){return handle;}}",
+            "android/net/NetworkCapabilities.java":'''package android.net;public class NetworkCapabilities{
+                public static final int TRANSPORT_VPN=1,NET_CAPABILITY_NOT_VPN=2,NET_CAPABILITY_INTERNET=3;
+                public boolean vpn=true,internet=true;public int uid=42;
+                public boolean hasTransport(int t){return t==TRANSPORT_VPN&&vpn;}
+                public boolean hasCapability(int c){return c==NET_CAPABILITY_INTERNET&&internet||c==NET_CAPABILITY_NOT_VPN&&!vpn;}
+                public int getOwnerUid(){return uid;}
+            }''',
+            "android/net/IpPrefix.java":'''package android.net;import java.net.*;
+                public class IpPrefix {InetAddress address;int prefix;public IpPrefix(byte[] bytes,int p){try{address=InetAddress.getByAddress(bytes);}catch(Exception e){throw new RuntimeException(e);}prefix=p;}
+                    public InetAddress getAddress(){return address;}public int getPrefixLength(){return prefix;}}''',
+            "android/net/RouteInfo.java":'''package android.net;public class RouteInfo{
+                public static final int RTN_UNICAST=1,RTN_UNREACHABLE=7;IpPrefix destination;
+                public RouteInfo(IpPrefix p){destination=p;}public int getType(){return RTN_UNICAST;}
+                public IpPrefix getDestination(){return destination;}}''',
+            "android/net/LinkProperties.java":'''package android.net;import java.net.*;import java.util.*;
+                public class LinkProperties{public List<InetAddress> dns=new ArrayList<>();public List<RouteInfo> routes=new ArrayList<>();
+                    public List<InetAddress> getDnsServers(){return dns;}public List<RouteInfo> getRoutes(){return routes;}}''',
+            "android/net/ConnectivityManager.java":'''package android.net;
+                public class ConnectivityManager{
+                    public Network network=new Network(77);public NetworkCapabilities caps=new NetworkCapabilities();public LinkProperties links=new LinkProperties();
+                    public Network getActiveNetwork(){return network;}public NetworkCapabilities getNetworkCapabilities(Network n){return caps;}
+                    public LinkProperties getLinkProperties(Network n){return links;}
+                    public static class NetworkCallback{
+                        public void onAvailable(Network n){}public void onLost(Network n){}
+                        public void onCapabilitiesChanged(Network n,NetworkCapabilities caps){}public void onLinkPropertiesChanged(Network n,LinkProperties p){}
+                    }public void registerDefaultNetworkCallback(NetworkCallback c){}
+                }''',
+            "org/json/JSONObject.java":'''package org.json;import java.util.*;
+                public class JSONObject{
+                    private final Map<String,Object> fields=new HashMap<>();
+                    public JSONObject put(String k,Object v){fields.put(k,v);return this;}
+                    public Object opt(String k){return fields.get(k);} public boolean has(String k){return fields.containsKey(k);}
+                    public boolean optBoolean(String k){return Boolean.TRUE.equals(fields.get(k));}
+                    public String optString(String k){return fields.get(k) instanceof String s?s:"";}
+                    public long optLong(String k){return fields.get(k) instanceof Number n?n.longValue():0;}
+                    public int optInt(String k){return (int)optLong(k);}
+                    public long getLong(String k){return ((Number)fields.get(k)).longValue();}
+                    public String getString(String k){return (String)fields.get(k);}
+                }''',
+        }
+        fixture='''package com.asterion.control;
+import android.content.Context;import android.net.*;import android.os.SystemClock;import org.json.JSONObject;
+import java.net.InetAddress;import java.lang.reflect.*;import java.util.*;
+class ControlTorRouteService{
+    record VerifiedRoute(long handle,String generation,boolean lockdown){}
+    record State(boolean tunnel){}
+    static VerifiedRoute route;static State state=new State(false);
+    static VerifiedRoute verifiedRoute(){return route;}static State status(){return state;}
+}
+class ControlPrivateVpn {
+    static boolean up=true;
+    static JSONObject status(Context c){
+        return new JSONObject().put("tunnel_generation",5).put("verified_active_tunnel",up)
+            .put("active",up).put("android_validated_vpn_route",true).put("active_profile_verified",true)
+            .put("full_tunnel_owner_approved",true).put("transition_in_progress",false)
+            .put("paired_private_host_exception",false).put("android_blocks_traffic_without_vpn",true);
+    }
+    static long underlayGeneration(){return 4;}
+}
+class AppBridge {
+    static String authority="approval-a";static boolean omitDns,changeAuthorityDuringReply;
+    static final List<JSONObject> sent=new ArrayList<>();
+    static String approvedExternalIdentity(Context c,String pkg){if(authority.isBlank())throw new SecurityException();return authority;}
+    static JSONObject observeNexusDownloadRoute(Context c,JSONObject observation,String identity){
+        if(!authority.equals(identity))throw new SecurityException();
+        if("active".equals(observation.optString("state"))&&!ControlNexusRoutePublisher.stillCurrent(c,observation))
+            throw new SecurityException("Route changed before dispatch");
+        sent.add(observation);
+        JSONObject result=new JSONObject().put("full_tunnel",true).put("control_owner_verified",true)
+            .put("activation_id",observation.getString("activation_id")).put("network_handle",observation.getLong("network_handle"))
+            .put("observation_elapsed_realtime_ms",observation.getLong("elapsed_realtime_ms"));
+        if(!omitDns)result.put("dns_mode",observation.getString("dns_mode"));
+        if(changeAuthorityDuringReply){authority="approval-replaced-during-binder";changeAuthorityDuringReply=false;}
+        return result;
+    }
+}
+class RouteProof {
+    static void check(boolean value){if(!value)throw new AssertionError();}
+    static JSONObject last(){return AppBridge.sent.get(AppBridge.sent.size()-1);}
+    static String id(JSONObject o){return o.getString("activation_id");}
+    static void tick(Method tick,long now)throws Exception{SystemClock.now=now;tick.invoke(null);}
+    public static void main(String[] args)throws Exception{
+        Context context=new Context();
+        context.manager.links.routes.add(new RouteInfo(new IpPrefix(new byte[4],0)));
+        context.manager.links.routes.add(new RouteInfo(new IpPrefix(new byte[16],0)));
+        context.manager.links.dns.add(InetAddress.getByName("198.18.0.2"));
+        ControlTorRouteService.route=new ControlTorRouteService.VerifiedRoute(77,"tor-1",true);
+        ControlTorRouteService.state=new ControlTorRouteService.State(true);
+        var app=ControlNexusRoutePublisher.class.getDeclaredField("app");app.setAccessible(true);app.set(null,context);
+        var tick=ControlNexusRoutePublisher.class.getDeclaredMethod("tick");tick.setAccessible(true);
+        check(ControlNexusRoutePublisher.hasCurrentRoute(context));
+        tick(tick,1000);String first=id(last());check(ControlNexusRoutePublisher.hasAcknowledgedCurrentRoute(context));
+        int sent=AppBridge.sent.size();
+        AppBridge.authority="";check(!ControlNexusRoutePublisher.hasAcknowledgedCurrentRoute(context));
+        tick(tick,1001);check(AppBridge.sent.size()==sent);
+        AppBridge.authority="approval-b";tick(tick,1002);
+        String second=id(last());check(!first.equals(second)&&ControlNexusRoutePublisher.hasAcknowledgedCurrentRoute(context));
+        ControlTorRouteService.route=new ControlTorRouteService.VerifiedRoute(77,"tor-2",true);
+        tick(tick,1003);
+        check("lost".equals(AppBridge.sent.get(AppBridge.sent.size()-2).optString("state"))&&
+            second.equals(id(AppBridge.sent.get(AppBridge.sent.size()-2)))&&!second.equals(id(last())));
+        check(ControlNexusRoutePublisher.hasAcknowledgedCurrentRoute(context));
+        ControlTorRouteService.route=null; // Tor TUN retained, fresh exit proof unavailable.
+        check(!ControlNexusRoutePublisher.hasCurrentRoute(context));
+        tick(tick,1004);check("lost".equals(last().optString("state"))&&!ControlNexusRoutePublisher.hasAcknowledgedCurrentRoute(context));
+        ControlTorRouteService.state=new ControlTorRouteService.State(false);
+        context.manager.links.dns=List.of(InetAddress.getByName("1.1.1.1"));
+        AppBridge.omitDns=true;tick(tick,1005);
+        check("wireguard".equals(last().optString("kind"))&&ControlNexusRoutePublisher.hasAcknowledgedCurrentRoute(context));
+        ControlTorRouteService.route=new ControlTorRouteService.VerifiedRoute(77,"tor-3",true);
+        ControlTorRouteService.state=new ControlTorRouteService.State(true);
+        context.manager.links.dns=List.of(InetAddress.getByName("198.18.0.2"));
+        tick(tick,1006);String unack=id(last());
+        check(ControlNexusRoutePublisher.hasCurrentRoute(context)&&!ControlNexusRoutePublisher.hasAcknowledgedCurrentRoute(context));
+        AppBridge.omitDns=false;tick(tick,27007);
+        check(!unack.equals(id(last()))&&ControlNexusRoutePublisher.hasAcknowledgedCurrentRoute(context));
+        String oldAuthorityActivation=id(last());
+        AppBridge.changeAuthorityDuringReply=true;tick(tick,35008);
+        check(!ControlNexusRoutePublisher.hasAcknowledgedCurrentRoute(context));
+        tick(tick,35009);
+        check(!oldAuthorityActivation.equals(id(last()))&&ControlNexusRoutePublisher.hasAcknowledgedCurrentRoute(context));
+        SystemClock.now=65010;check(!ControlNexusRoutePublisher.hasAcknowledgedCurrentRoute(context));
+    }
+}
+'''
+        with tempfile.TemporaryDirectory() as work:
+            root=Path(work);files=[]
+            for name,data in doubles.items():
+                target=root/name;target.parent.mkdir(parents=True,exist_ok=True);target.write_text(data);files.append(target)
+            runner=root/"RouteProof.java";runner.write_text(fixture)
+            sources=[SRC/name for name in ("ControlNexusRoutePublisher.java","ControlNexusRouteLease.java","ControlNexusRoutePolicy.java","VpnRouteScope.java")]
+            subprocess.run([javac,"-d",work,runner,*files,*sources],check=True,timeout=30)
+            subprocess.run([java,"-cp",work,"com.asterion.control.RouteProof"],check=True,timeout=15)
+
+    def test_actual_bridge_scope_and_no_route_activation_side_effect(self):
+        bridge=(SRC/"AppBridge.java").read_text()
+        publisher=(SRC/"ControlNexusRoutePublisher.java").read_text()
+        lease=(SRC/"ControlNexusRouteLease.java").read_text()
+        self.assertIn("approvalIdentity(pkg,expected).equals(peerIdentity)",bridge)
+        self.assertIn('if("com.asterion.nexus".equals(pkg))ControlNexusRoutePublisher.changed()',bridge)
+        self.assertIn("AppBridge.approvedExternalIdentity(context,NEXUS_PACKAGE)",publisher)
+        self.assertIn("lease.current(observation(context),peerAuthority(context))",publisher)
+        self.assertIn("admitted==lease&&stillCurrent(context,request)",publisher)
+        self.assertIn("lostUnderSameAuthority(old,authority)",publisher)
+        self.assertIn("if(mapDnsPresent||ControlTorRouteService.status().tunnel())return null;",publisher)
+        self.assertIn("wireguard.equals(locallyAdmitted)",publisher)
+        self.assertIn("dnsReceiptMatches",lease)
+        self.assertNotIn(".establish(",publisher)
+        self.assertNotIn("startService(",publisher)
+        self.assertNotIn("VpnService.prepare(",publisher)
+
+if __name__=="__main__":unittest.main()

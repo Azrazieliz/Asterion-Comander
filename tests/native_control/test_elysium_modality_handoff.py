@@ -21,7 +21,7 @@ class ModalityHandoffTests(unittest.TestCase):
         self.assertIn("old.handoffToText()", route)
         self.assertIn("questionVisualScreen(ticket,lease)", route)
         self.assertNotIn("old.close()", route)
-        handoff = section("ElysiumVisualVoiceSession.java", "void handoffToText()", "void stop()")
+        handoff = section("ElysiumVisualVoiceSession.java", "boolean handoffToText()", "void stop()")
         self.assertIn("observeOwnerInterruption(runtime)", handoff)
         self.assertIn("finally{closeInternal(false);}", handoff)
         self.assertNotIn("ownerInterruption(turn", handoff)
@@ -35,6 +35,28 @@ class ModalityHandoffTests(unittest.TestCase):
         self.assertIn("retainInterruptedVoice(event)", successor)
         self.assertIn('actualOrdinaryTextContinuationNotSpeech",true', successor)
         self.assertIn('externalEffectsAuthorized",false', successor)
+
+    def test_paused_exact_accepted_voice_checkpoint_transfers_to_text(self):
+        session = section("ElysiumVisualVoiceSession.java", "boolean handoffToText()", "void stop()")
+        self.assertIn("paused.generation()==dialogueGeneration.get()", session)
+        self.assertIn("!status.microphoneActive()&&!status.microphoneStateUncertain()", session)
+        self.assertIn('!status.replyOrigin().startsWith("canonical_control_dialogue_progressive")', session)
+        self.assertIn("lease.transferPausedVoiceCheckpointToText(paused.turn())", session)
+        self.assertIn("closeInternal(false,true)", session)
+        self.assertIn("lease.pausedVoiceTextCheckpointCurrent()", session)
+        transferred = section("ElysiumScreenUnderstanding.java", "synchronized boolean transferPausedVoiceCheckpointToText(", "synchronized void discardPendingSpeechInputRetainingReviewedSources()")
+        self.assertIn("!pending.nativeProgress().matches(pending.original())", transferred)
+        self.assertIn("!pending.packetDigest().equals(packetPin(currentReviewedSources()))", transferred)
+        self.assertIn('pcm.optLong("actualNativeVoiceTurnEpoch",-1)==hostEpoch', transferred)
+        self.assertIn('actualAcceptedNativeRecognitionDispatch', transferred)
+        self.assertNotIn("pendingDialogue=null", transferred)
+        self.assertIn("pausedVoiceTextHandoffInvocation.equals(pendingDialogue.original()", transferred)
+        resume = section("ElysiumScreenUnderstanding.java", "private JSONObject resumeInternal(", "private synchronized JSONObject currentNativeVisualContext()")
+        self.assertIn("allowReviewedPreviewRefresh&&!exactTransferredVoice", resume)
+        route = section("ElysiumOverlayService.java", 'setNeutralButton("Text follow-up"', ".create();")
+        self.assertIn("lease.pausedVoiceTextCheckpointCurrent()", route)
+        self.assertIn("showVisualAnswer(ticket,lease,lease.pendingQuestion()", route)
+        self.assertIn("resumeAvailable()", (SRC/"ElysiumOverlayService.java").read_text())
 
     def test_text_to_voice_keeps_lease_without_implicit_microphone_consent(self):
         answer = section("ElysiumOverlayService.java", "private void showVisualAnswer(long ticket,ElysiumScreenUnderstanding.Lease lease,String question,String answer,JSONObject nativePlan,JSONObject", "private void reasonVisualScreen(")
@@ -87,7 +109,7 @@ class ModalityHandoffTests(unittest.TestCase):
 
     def test_explicit_retirement_still_retires_reviewed_speech_and_capture(self):
         stop = section("ElysiumVisualVoiceSession.java", "private void stopInternal(", "private void closeInternal(")
-        self.assertIn("if(retireReviewedSpeech)lease.retireSpeechSources();else lease.discardPendingSpeechInputRetainingReviewedSources()", stop)
+        self.assertIn("if(retireReviewedSpeech)lease.retireSpeechSources();else if(!retainPausedCheckpoint)lease.discardPendingSpeechInputRetainingReviewedSources()", stop)
         self.assertIn("if(old!=null)old.close()", stop)
         self.assertIn("public void close(){closeInternal(true);}", stop)
         revoke = section("ElysiumOverlayService.java", "private void retireScreenTranslation()", "private boolean showTranslationDialog(")

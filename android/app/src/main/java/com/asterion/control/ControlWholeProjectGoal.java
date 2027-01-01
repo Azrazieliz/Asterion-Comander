@@ -52,8 +52,10 @@ final class ControlWholeProjectGoal {
     }
     private static JSONObject document(ControlCognitiveStore store,JSONObject pin)throws Exception{return new JSONObject().put("sourceRoot",pin.getString("sourceRoot")).put("sha256",pin.getString("sourceSha256")).put("text",load(store,pin));}
     static void validateSourceFiles(JSONObject result)throws Exception{
-        JSONArray files=result.optJSONArray("generatedFiles");if(files!=null){if(files.length()>64)throw new SecurityException("Whole-project source package extent.");Set<String> paths=new HashSet<>();for(int i=0;i<files.length();i++){JSONObject row=files.getJSONObject(i);String path=row.getString("path"),source=row.getString("source");if(path.startsWith("/")||path.contains("..")||path.contains("\\")||!paths.add(path)||!NexusLibraryProtocol.hash(source.getBytes(StandardCharsets.UTF_8)).equals(row.opt("sha256")))throw new SecurityException("Whole-project generated source bytes changed.");}}
-        if(result.optBoolean("productionActivationAuthorized",false)||result.optBoolean("externalEffectsAuthorized",false)||result.optBoolean("publicationAuthorized",false))throw new SecurityException("Unexpected whole-project construction authority.");
+        JSONArray files=result.optJSONArray("generatedFiles");
+        if(files!=null&&files.length()>0)ControlGeneratedSourcePortfolio.artifactDigest(files);
+        if(Boolean.TRUE.equals(result.opt("productionActivationAuthorized"))||Boolean.TRUE.equals(result.opt("externalEffectsAuthorized"))||
+            Boolean.TRUE.equals(result.opt("publicationAuthorized")))throw new SecurityException("Unexpected whole-project construction authority.");
     }
     static JSONObject assessmentInput(ControlCognitiveStore store,JSONObject request)throws Exception{
         JSONObject scope=request.getJSONObject("reviewedWholeProjectGoal");admit(store,scope);
@@ -116,8 +118,13 @@ final class ControlWholeProjectGoal {
             agendas.sort(java.util.Comparator.<JSONObject>comparingInt(a->a.optJSONArray("originalPredicates").length()).reversed());
             r.put("hostOriginalRequirementGraphRevalidated",true).put("originalRequirementGraphDigest",graph.getString("digest")).put("nextOriginalMechanismAcquisitionProposals",new JSONArray(agendas));
         }
-        JSONArray routes=r.optJSONArray("nativeEngineeringRouteResults");JSONObject chosen=null;int packages=0;if(routes!=null)for(int i=0;i<routes.length();i++){JSONObject row=routes.getJSONObject(i),nested=row.optJSONObject("result");if(nested!=null){validateSourceFiles(nested);JSONArray files=nested.optJSONArray("generatedFiles");if(files!=null&&files.length()>0){packages++;chosen=new JSONObject().put("route",row.getString("route")).put("generatedFiles",files).put("actualTargetCompilationEstablished",false);}}}
-        if(packages==1)r.put("selectedGeneratedPackage",chosen);
+        JSONArray routes=r.optJSONArray("nativeEngineeringRouteResults");
+        if(routes!=null)for(int i=0;i<routes.length();i++){JSONObject nested=routes.getJSONObject(i).optJSONObject("result");if(nested!=null)validateSourceFiles(nested);}
+        java.util.List<ControlGeneratedSourcePortfolio.Choice> packages=ControlGeneratedSourcePortfolio.work(r);
+        r.remove("selectedGeneratedPackage");
+        if(packages.size()==1){var chosen=packages.get(0);r.put("selectedGeneratedPackage",new JSONObject().put("route",chosen.route())
+            .put("candidatePin",chosen.pin()).put("generatedFiles",chosen.files()).put("actualTargetCompilationEstablished",false));}
+        r.put("reviewableGeneratedSourceAlternatives",packages.size());
         return r.put("exactReviewedOriginalSourcesStillLive",true).put("complete",true).put("objectiveComplete",false);
     }
 }

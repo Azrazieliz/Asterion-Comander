@@ -243,6 +243,7 @@ final class ElysiumScreenUnderstanding {
         private record PendingDialogue(JSONObject original,JSONObject prior,Set<String> priorTurns,Object tracking,long sourceGeneration,String packetDigest,
                                        ControlNativeCognition.EphemeralProgress nativeProgress){}
         private PendingDialogue pendingDialogue;
+        private String pausedVoiceTextHandoffInvocation;
         private static String packetPin(JSONArray sources)throws Exception{return ControlCognitiveTasks.requestSha256(new JSONObject().put("reviewedSources",sources));}
         private synchronized boolean pendingCurrent(){
             PendingDialogue pending=pendingDialogue;if(pending==null||!pending.nativeProgress().resumable()||!current()||pending.sourceGeneration()!=sourceGeneration||discourse!=pending.prior()||
@@ -797,7 +798,7 @@ final class ElysiumScreenUnderstanding {
             try{prunePresenceReceipts();}catch(Exception unavailable){/* native exact retirement remains authoritative */}
         }
         @Override public synchronized void close(){
-            if(closed)return;closed=true;ordinaryExchange=null;if(cameraPin!=null)CURRENT_CAMERA_PHOTOS.remove(conversation(),cameraPin);cameraPin=null;cameraSources.clear();ElysiumCanonicalHistory.Pin canonical=canonicalOwnerPin;canonicalOwnerPin=null;if(canonical!=null)CURRENT_CANONICAL_OWNER_HISTORY.remove(conversation(),canonical);canonicalOwnerSources.clear();clearSuspendedVoicePresentation();clearCharacterVoices();retireUntranscribedAcousticSources();selectedForegroundInputLanguage=null;if(foregroundOnly!=null){CURRENT_NO_SCREEN_FOREGROUND.remove(conversation());CURRENT_VISUAL_ATTACHMENT_RECEIPTS.remove(conversation());ACTIVE_VISUAL_ATTACHMENT.remove(conversation());visualAttachmentReceipts.clear();activeAttachment=null;foregroundAnchor=null;}cancelActiveTurn();retireSourceCache();retireCharacterKnowledge();CURRENT_PRESENCE_RECEIPTS.remove(conversation());presenceReceipts.clear();CURRENT_INITIATIVE_PREFERENCE.remove(conversation());initiativePreference=null;ElysiumSourceSelectionActivity.retire(sourceSelection);sourceSelection=null;
+            if(closed)return;closed=true;ordinaryExchange=null;pausedVoiceTextHandoffInvocation=null;if(cameraPin!=null)CURRENT_CAMERA_PHOTOS.remove(conversation(),cameraPin);cameraPin=null;cameraSources.clear();ElysiumCanonicalHistory.Pin canonical=canonicalOwnerPin;canonicalOwnerPin=null;if(canonical!=null)CURRENT_CANONICAL_OWNER_HISTORY.remove(conversation(),canonical);canonicalOwnerSources.clear();clearSuspendedVoicePresentation();clearCharacterVoices();retireUntranscribedAcousticSources();selectedForegroundInputLanguage=null;if(foregroundOnly!=null){CURRENT_NO_SCREEN_FOREGROUND.remove(conversation());CURRENT_VISUAL_ATTACHMENT_RECEIPTS.remove(conversation());ACTIVE_VISUAL_ATTACHMENT.remove(conversation());visualAttachmentReceipts.clear();activeAttachment=null;foregroundAnchor=null;}cancelActiveTurn();retireSourceCache();retireCharacterKnowledge();CURRENT_PRESENCE_RECEIPTS.remove(conversation());presenceReceipts.clear();CURRENT_INITIATIVE_PREFERENCE.remove(conversation());initiativePreference=null;ElysiumSourceSelectionActivity.retire(sourceSelection);sourceSelection=null;
             if(encoded!=null){Arrays.fill(encoded,(byte)0);encoded=null;}if(decodedRaster!=null){Arrays.fill(decodedRaster,(byte)0);decodedRaster=null;}decodedRasterPin=null;retireReviewedEndpoint();reviewed=null;discourse=null;lastCommittedUtteranceSource=null;temporalSources.clear();nativeVisualSources.clear();utteranceSources.clear();acquiredAnalyses.clear();activeTurnAnalyses.clear();retiredSourceRoots.clear();lastSemanticPreviewElapsed=-1;semanticPairSources.clear();pairProjectionRoots.clear();trackingSources.clear();voiceSources.clear();formingVoice=null;interruptedVoice=null;interruptedNativeFrontier=null;samplingVoicePreview=null;acceptedVoicePreview=null;acceptedVoicePreviewInvocation=null;trackingScope=null;previousNativeVisualContext=null;
         }
         private void check(BooleanSupplier cancelled)throws InterruptedException{
@@ -1198,11 +1199,34 @@ final class ElysiumScreenUnderstanding {
                 String root=source.getString("sourceRoot");if(!trackingSources.containsKey(root)){if(sourceBytes(source)>additionalSourceBudget())retireSources(trackingSources);if(sourceBytes(source)<=additionalSourceBudget())trackingSources.put(root,source);}
             }
         }
+        /** Transfer a genuinely paused accepted voice objective to typed
+         * delivery. Its original request, source packet and checkpoint remain
+         * immutable; no microphone, newer preview or uncertain playback is
+         * used to reconstruct the old input. */
+        synchronized boolean transferPausedVoiceCheckpointToText(long hostEpoch){
+            if(hostEpoch<=0||!resumeAvailable())return false;
+            PendingDialogue pending=pendingDialogue;
+            try{
+                if(!pending.original().optBoolean("nativeSpeechExpressionRequested")||!pending.nativeProgress().matches(pending.original())||!pending.packetDigest().equals(packetPin(currentReviewedSources())))return false;
+                String owner=ControlNativeCognition.transientSourceIdentity(pending.original());boolean accepted=false;
+                for(JSONObject source:voiceSources.values()){
+                    JSONObject body=new JSONObject(source.getString("text")),pcm=body.getJSONObject("actualForegroundPcmCaptureReceipt"),recognition=body.getJSONObject("actualNativeSpeechRecognitionCandidateReceipt");
+                    if(pcm.optLong("actualNativeVoiceTurnEpoch",-1)==hostEpoch&&owner.equals(recognition.optString("actualNativeUtteranceSource"))&&Boolean.TRUE.equals(recognition.opt("actualAcceptedNativeRecognitionDispatch"))){accepted=true;break;}
+                }
+                if(!accepted)return false;
+                pausedVoiceTextHandoffInvocation=pending.original().getString("requestId");
+                formingVoice=null;interruptedVoice=null;interruptedNativeFrontier=null;samplingVoicePreview=null;acceptedVoicePreview=null;acceptedVoicePreviewInvocation=null;
+                return true;
+            }catch(Exception|OutOfMemoryError unavailable){return false;}
+        }
+        synchronized boolean pausedVoiceTextCheckpointCurrent(){
+            return pausedVoiceTextHandoffInvocation!=null&&resumeAvailable()&&pausedVoiceTextHandoffInvocation.equals(pendingDialogue.original().optString("requestId"));
+        }
         synchronized void discardPendingSpeechInputRetainingReviewedSources(){
-            cancelActiveTurn();pendingDialogue=null;formingVoice=null;interruptedVoice=null;interruptedNativeFrontier=null;samplingVoicePreview=null;acceptedVoicePreview=null;acceptedVoicePreviewInvocation=null;
+            cancelActiveTurn();pendingDialogue=null;pausedVoiceTextHandoffInvocation=null;formingVoice=null;interruptedVoice=null;interruptedNativeFrontier=null;samplingVoicePreview=null;acceptedVoicePreview=null;acceptedVoicePreviewInvocation=null;
         }
         synchronized void retireSpeechSources(){
-            cancelActiveTurn();formingVoice=null;interruptedVoice=null;interruptedNativeFrontier=null;pendingOwnerInterruptions.clear();samplingVoicePreview=null;acceptedVoicePreview=null;acceptedVoicePreviewInvocation=null;
+            cancelActiveTurn();pausedVoiceTextHandoffInvocation=null;formingVoice=null;interruptedVoice=null;interruptedNativeFrontier=null;pendingOwnerInterruptions.clear();samplingVoicePreview=null;acceptedVoicePreview=null;acceptedVoicePreviewInvocation=null;
             // Keep the accepted, delivered language discourse in this
             // still-current screen lease. Audio source evidence is revoked,
             // not reinterpreted as a reason to erase all previous text.
@@ -1360,7 +1384,8 @@ final class ElysiumScreenUnderstanding {
                 if(!resumeAvailable())throw new SecurityException("elysium_original_checkpoint_not_current");
                 selected=pendingDialogue;if(!selected.packetDigest().equals(packetPin(currentReviewedSources()))||!selected.nativeProgress().matches(selected.original())){pendingDialogue=null;throw new SecurityException("elysium_original_resume_source_changed");}
                 invocation=selected.nativeProgress().requestId();generation=++turnGeneration;activeInvocation=invocation;
-                CaptureService.Frame available=allowReviewedPreviewRefresh&&hasVisualObservation()?CaptureService.currentFrame(ControlScreenContext.FRESH_MS):null;
+                boolean exactTransferredVoice=pausedVoiceTextHandoffInvocation!=null&&pausedVoiceTextHandoffInvocation.equals(invocation);
+                CaptureService.Frame available=allowReviewedPreviewRefresh&&!exactTransferredVoice&&hasVisualObservation()?CaptureService.currentFrame(ControlScreenContext.FRESH_MS):null;
                 long through=selected.original().optLong("actualLiveObservationScopeReviewedThroughElapsedMs",-1);
                 // The original objective explicitly used the live foreground
                 // preview, and this explicit Resume tap continues that same
@@ -1454,7 +1479,7 @@ final class ElysiumScreenUnderstanding {
             JSONObject next=result.optJSONObject("context");
             if(!"suspended".equals(result.opt("state")))synchronized(this){
                 check(cancelled);if(exactSourceGeneration!=sourceGeneration)throw new InterruptedException("elysium_turn_superseded");
-                pendingDialogue=null;if(next!=null){acknowledgeInterruptionConsumption(result);discourse=next;retiredSourceRoots.clear();lastCommittedUtteranceSource=ControlNativeCognition.transientSourceIdentity(request);utteranceSources.add(lastCommittedUtteranceSource);previousNativeVisualContext=nativeVisualContext(result,request,outcome);retainOrdinaryCandidate(request,result,outcome);}
+                pendingDialogue=null;if(request.optString("requestId").equals(pausedVoiceTextHandoffInvocation))pausedVoiceTextHandoffInvocation=null;if(next!=null){acknowledgeInterruptionConsumption(result);discourse=next;retiredSourceRoots.clear();lastCommittedUtteranceSource=ControlNativeCognition.transientSourceIdentity(request);utteranceSources.add(lastCommittedUtteranceSource);previousNativeVisualContext=nativeVisualContext(result,request,outcome);retainOrdinaryCandidate(request,result,outcome);}
             }
             return result;
         }

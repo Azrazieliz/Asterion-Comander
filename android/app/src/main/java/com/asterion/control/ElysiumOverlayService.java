@@ -572,7 +572,7 @@ public final class ElysiumOverlayService extends Service {
     private void requestCameraPhoto(long ticket,ElysiumScreenUnderstanding.Lease lease,String draft){
         java.util.function.BooleanSupplier valid=()->ticket==screenTranslationEpoch.get()&&screenVisualLease==lease&&!passive&&translationVisible()&&lease.current();
         if(!valid.getAsBoolean()||!lease.anchoredForeground()||lease.hasVisualObservation()||pendingCameraPhoto!=null||screenVisualAttachmentTurn!=-1)return;
-        ElysiumVisualVoiceSession voice=screenVisualVoice;screenVisualVoice=null;if(voice!=null)voice.handoffToText();
+        ElysiumVisualVoiceSession voice=screenVisualVoice;screenVisualVoice=null;if(voice!=null)voice.handoffToText(false);
         android.app.AlertDialog prior=screenTranslationDialog;screenTranslationDialog=null;if(prior!=null)prior.dismiss();ui.removeCallbacks(translationGrantCheck);
         ElysiumCameraHandoff.Pending pending=ElysiumCameraHandoff.open(draft,valid,photo->{
             pendingCameraPhoto=null;
@@ -765,8 +765,11 @@ public final class ElysiumOverlayService extends Service {
         android.widget.ScrollView scroll=new android.widget.ScrollView(content.getContext());scroll.addView(content);
         android.app.AlertDialog dialog=translationDialog().setTitle(lease.hasVisualObservation()?"Elysium · visual conversation":"Elysium · live conversation").setView(scroll).setNegativeButton("Close",null).setNeutralButton("Text follow-up",(d,k)->{
             if(ticket!=screenTranslationEpoch.get()||screenVisualLease!=lease||!lease.current())return;
-            ElysiumVisualVoiceSession old=screenVisualVoice;screenVisualVoice=null;if(old!=null)old.handoffToText();
-            questionVisualScreen(ticket,lease);
+            ElysiumVisualVoiceSession old=screenVisualVoice;screenVisualVoice=null;boolean transferred=old!=null&&old.handoffToText();
+            if(transferred&&lease.pausedVoiceTextCheckpointCurrent()){
+                var checkpoint=lease.resumableFailurePresentation();String preview=checkpoint==null?"":checkpoint.nativePreview();
+                showVisualAnswer(ticket,lease,lease.pendingQuestion(),(preview.isBlank()?"":preview+"\n\n")+"The original accepted voice objective remains paused. Resume its exact analysis as text; microphone and speech are closed.",null);
+            }else questionVisualScreen(ticket,lease);
         }).create();
         if(!showVisualDialog(dialog,ticket,lease)){retireScreenTranslation();return;}
         ElysiumVisualVoiceSession session=new ElysiumVisualVoiceSession(this,lease,visualLanguageEngine(),

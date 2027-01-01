@@ -54,6 +54,10 @@ final class AssistantArtifact {
         if(extension.isEmpty()||filename==null||!filename.matches("[A-Za-z0-9][A-Za-z0-9._-]*\\."+extension)||source==null||source.length==0)throw new IllegalArgumentException("exact native office document bytes required");
         return new AssistantArtifact(filename,mime,source.clone());
     }
+    static AssistantArtifact nativeVisualDocument(String filename,String content){
+        if(!java.util.Set.of("visual.html","asterion.html").contains(filename)||content==null||content.isEmpty())return null;
+        byte[] source=content.getBytes(StandardCharsets.UTF_8);return source.length==0?null:new AssistantArtifact(filename,"text/html",source);
+    }
     String editableText(){
         if(bytes.length>262144||ownerEdited)throw new IllegalArgumentException("text_artifact_editor_unavailable");
         try{return StandardCharsets.UTF_8.newDecoder().onMalformedInput(java.nio.charset.CodingErrorAction.REPORT)

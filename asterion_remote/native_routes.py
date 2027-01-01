@@ -2,6 +2,7 @@
 import re
 import json
 import hmac
+import hashlib
 import time
 from typing import Annotated, Literal
 
@@ -12,7 +13,7 @@ from pydantic import AfterValidator, BaseModel, Field
 from .security import configured_token, require_token
 from .phone_bridge import PairPhone, PhoneInput, register, request, load, probe_native_wss_roundtrip, request_native_only
 from .native_transfer import (TransferRequest, ResumeTransferRequest, ExportReceiveRequest,
-    start_transfer, resume_transfer, transfer_status, cancel_transfer, list_phone_exports, start_export_receive, ExportReceiptRequest, lookup_export_receive)
+    start_transfer, resume_transfer, transfer_status, cancel_transfer, list_phone_exports, start_export_receive, ExportReceiptRequest, lookup_export_receive, ExportReceiveAdmissionRequest, resolve_export_receive_identity, verify_resolved_receive_pair)
 from . import native_transfer_batch as batches
 from .windows_file_picker import PickerRequest, browse as browse_windows_picker
 from . import windows_managed_jobs as managed_jobs
@@ -424,14 +425,20 @@ def submit_transfer_batch(data: batches.BatchRequest):
     return batches.start(data,safe_path,MAX_UPLOAD)
 
 @router.get('/phone/transfers/{key}')
-def phone_transfer_status(key: str):
+def phone_transfer_status(key: str,authorization: str | None=Header(default=None)):
     batch=batches.status(key)
-    return batch if batch is not None else transfer_status(key)
+    if batch is not None:return batch
+    worker_key=_export_worker_key(authorization)
+    verify_resolved_receive_pair(key,worker_key)
+    result=transfer_status(key)
+    verify_resolved_receive_pair(key,worker_key)
+    # The durable binding remains private; status exposes no bearer hash.
+    return {k:v for k,v in result.items() if k!="receive_worker_key"}
 
 @router.post('/phone/transfers/{key}/cancel')
-def phone_transfer_cancel(key: str):
+def phone_transfer_cancel(key: str,authorization: str | None=Header(default=None)):
     batch=batches.cancel(key)
-    return batch if batch is not None else cancel_transfer(key)
+    return batch if batch is not None else cancel_transfer(key,worker_key=_export_worker_key(authorization))
 
 @router.post('/phone/transfers/{key}/resume')
 def phone_transfer_resume(key: str,data: ResumeTransferRequest):
@@ -447,24 +454,33 @@ def phone_transfer_resume(key: str,data: ResumeTransferRequest):
 def phone_exports():
     return list_phone_exports()
 
+def _export_worker_key(authorization):
+    require_token(authorization)
+    return hashlib.sha256(authorization[7:].encode()).hexdigest()
+
 @router.post('/phone/exports/receive')
-def receive_phone_export(data: ExportReceiveRequest):
+def receive_phone_export(data: ExportReceiveAdmissionRequest,authorization: str | None=Header(default=None)):
     from .app import safe_path, MAX_UPLOAD
-    return start_export_receive(data,safe_path,MAX_UPLOAD)
+    return start_export_receive(data,safe_path,MAX_UPLOAD,worker_key=_export_worker_key(authorization))
+
+@router.post('/phone/exports/identity')
+def resolve_phone_export_identity(data: ExportReceiptRequest,authorization: str | None=Header(default=None)):
+    from .app import safe_path
+    return resolve_export_receive_identity(data,safe_path,_export_worker_key(authorization))
 
 @router.post('/phone/exports/receipt')
-def lookup_phone_export_receipt(data: ExportReceiptRequest):
+def lookup_phone_export_receipt(data: ExportReceiptRequest,authorization: str | None=Header(default=None)):
     # Use a body so the private Windows destination is not in routing logs.
     from .app import safe_path
-    return lookup_export_receive(data,safe_path)
+    return lookup_export_receive(data,safe_path,_export_worker_key(authorization))
 
 
 @router.post('/phone/exports/{key}/resume')
-def resume_phone_export(key: str,data: ExportReceiveRequest):
+def resume_phone_export(key: str,data: ExportReceiveRequest,authorization: str | None=Header(default=None)):
     from .app import safe_path, MAX_UPLOAD
     if not re.fullmatch(r"[a-f0-9]{32}",key):
         raise HTTPException(422,"Invalid retained transfer identity")
-    return start_export_receive(data,safe_path,MAX_UPLOAD,expected_id=key)
+    return start_export_receive(data,safe_path,MAX_UPLOAD,expected_id=key,worker_key=_export_worker_key(authorization))
 
 
 # A session executes explicitly authorized UI steps locally without a ChatGPT turn per gesture.

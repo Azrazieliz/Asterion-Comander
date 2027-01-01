@@ -56,6 +56,13 @@ class ExportReceiveRequest(BaseModel):
 class ExportReceiptRequest(ExportReceiveRequest):
     model_config = {"extra": "forbid"}
 
+class ExportReceiveAdmissionRequest(ExportReceiveRequest):
+    # Existing clients may omit all three fields. New phone clients resolve
+    # the exact canonical receipt identity before sending any mutation.
+    expected_id: str | None = Field(default=None,pattern=r"^[a-f0-9]{32}$")
+    destination_parent_key: str | None = Field(default=None,pattern=r"^[a-f0-9]{64}$")
+    scope_pin: str | None = Field(default=None,pattern=r"^[a-f0-9]{64}$")
+
 
 def _name(value: str) -> str:
     if not value or len(value)>180 or value in (".","..") or value.startswith(".") or any(
@@ -960,6 +967,22 @@ def _reconcile_receipt(job: dict, *, fresh_status: dict | None = None) -> dict:
     except Exception:
         return job
 
+def _require_resolved_receive_pair(row,worker_key):
+    # Only new canonical pre-admission receives have this immutable marker.
+    # Legacy clients and batch children keep the original receipt protocol.
+    if row.get("receive_worker_key") is None:return
+    paired=phone_pairing()
+    if (not isinstance(worker_key,str) or row.get("receive_worker_key")!=worker_key
+            or not paired or not _paired_receipt(row,paired)):
+        raise HTTPException(404,"Original resolved receive pairing unavailable")
+
+
+def verify_resolved_receive_pair(key,worker_key):
+    with _guard:
+        row=_jobs.get(key) or session_journal.get_transfer_receipt(key)
+        if row is not None:_require_resolved_receive_pair(row,worker_key)
+
+
 def transfer_status(key: str):
     with _guard:
         job=_jobs.get(key)
@@ -1057,12 +1080,13 @@ def _cancel_detached_forward(key,stopped):
         return
 
 
-def cancel_transfer(key: str):
+def cancel_transfer(key: str,*,worker_key=None):
     with _guard:
         job=_jobs.get(key)
         if job is None:
             job=session_journal.get_transfer_receipt(key)
             if job is None:raise HTTPException(404,"Unknown transfer")
+        _require_resolved_receive_pair(job,worker_key)
         if job["state"] in ("completed","failed","cancelled"):
             return {"ok":False,"state":job["state"]}
         active=key in _cancels
@@ -1431,7 +1455,46 @@ def export_receive_id(export_id,dest):
     return hashlib.sha256(("phone-export:"+export_id+":"+destination_key).encode()).hexdigest()[:32]
 
 
-def lookup_export_receive(data:ExportReceiptRequest,safe_path):
+def _export_receive_scope(data,safe_path):
+    try:
+        dest=safe_path(data.pc_path)
+        parent_key=_receive_parent_key(dest.parent)
+    except PermissionError as exc:
+        raise HTTPException(403,"Destination path access denied") from exc
+    except (OSError,ValueError) as exc:
+        raise HTTPException(422,"Select a Windows filename in an existing authorized directory") from exc
+    if dest.is_dir():raise HTTPException(422,"Select a Windows filename in an existing authorized directory")
+    paired=phone_pairing()
+    if not paired:raise HTTPException(503,"Phone not paired")
+    destination_key=hashlib.sha256(os.path.normcase(str(dest)).encode()).hexdigest()
+    pairing_key=hashlib.sha256(paired["token"].encode()).hexdigest()
+    key=export_receive_id(data.export_id,dest)
+    return dest,parent_key,paired,destination_key,pairing_key,key
+
+
+def _export_scope_pin(key,parent_key,pairing_key,worker_key):
+    # An opaque equality witness, not a credential and not operation authority.
+    return hashlib.sha256(("phone-export-receive-scope/1\0"+key+"\0"+parent_key+"\0"+pairing_key+"\0"+worker_key).encode()).hexdigest()
+
+
+def resolve_export_receive_identity(data:ExportReceiptRequest,safe_path,worker_key):
+    """Resolve existing authorized Windows path identity, without creating a
+    file/job, contacting the phone, reserving execution or dispatching work."""
+    if not isinstance(worker_key,str) or not re.fullmatch(r"[a-f0-9]{64}",worker_key):
+        raise HTTPException(401,"Original authenticated Windows bearer required")
+    dest,parent_key,paired,destination_key,pairing_key,key=_export_receive_scope(data,safe_path)
+    # Do not touch the job ledger at resolution time. Collision and existing
+    # receipt checks belong to the independently authorized actual admission.
+    current=phone_pairing()
+    try:parent_current=_receive_parent_key(dest.parent)==parent_key
+    except (OSError,ValueError):parent_current=False
+    if not current or current.get("token")!=paired.get("token") or not parent_current:
+        raise HTTPException(409,"Selected destination or phone authorization changed")
+    return {"id":key,"direction":"phone_to_pc","destination_parent_key":parent_key,
+            "scope_pin":_export_scope_pin(key,parent_key,pairing_key,worker_key),"identity_only":True}
+
+
+def lookup_export_receive(data:ExportReceiptRequest,safe_path,worker_key=None):
     """Find one retained local receive without calling Android or dispatching work."""
     try:
         dest=safe_path(data.pc_path)
@@ -1453,6 +1516,7 @@ def lookup_export_receive(data:ExportReceiptRequest,safe_path):
                 or row.get("export_id")!=data.export_id or row.get("destination_key")!=destination_key
                 or row.get("pairing_key")!=pairing_key or row.get("destination_parent_key",parent_key)!=parent_key):
             raise HTTPException(404,"Original export receipt unavailable; nothing submitted")
+        _require_resolved_receive_pair(row,worker_key)
         state=row.get("state")
         if state not in ("queued","hashing","starting","transferring","verifying","publishing","cancelling",
                          "completed","failed","cancelled","outcome_unknown"):
@@ -1463,28 +1527,19 @@ def lookup_export_receive(data:ExportReceiptRequest,safe_path):
 def start_export_receive(data:ExportReceiveRequest,safe_path,max_upload=0,expected_id=None,*,
                          expected_pairing_key=None,expected_export=None,expected_destination_key=None,
                          expected_destination_parent_key=None,require_new=False,
-                         worker_stop: threading.Event | None=None,batch_parent_id=None):
-    try:
-        dest=safe_path(data.pc_path)
-    except PermissionError as exc:
-        raise HTTPException(403,"Destination path access denied") from exc
-    try:
-        parent_key=_receive_parent_key(dest.parent)
-    except (OSError,ValueError) as exc:
-        raise HTTPException(422,"Select a Windows filename in an existing authorized directory") from exc
-    if dest.is_dir():
-        raise HTTPException(422,"Select a Windows filename in an existing authorized directory")
+                         worker_stop: threading.Event | None=None,batch_parent_id=None,worker_key=None):
+    dest,parent_key,paired,destination_key,pairing_key,key=_export_receive_scope(data,safe_path)
     if expected_destination_parent_key is not None and parent_key!=expected_destination_parent_key:
         raise HTTPException(409,"Batch destination directory changed before dispatch")
-    paired=phone_pairing()
-    if not paired:raise HTTPException(503,"Phone not paired")
-    destination_key=hashlib.sha256(os.path.normcase(str(dest)).encode()).hexdigest()
-    pairing_key=hashlib.sha256(paired["token"].encode()).hexdigest()
     if expected_pairing_key is not None and pairing_key!=expected_pairing_key:
         raise HTTPException(409,"Batch phone authorization changed")
     if expected_destination_key is not None and destination_key!=expected_destination_key:
         raise HTTPException(409,"Batch destination changed before dispatch")
-    key=export_receive_id(data.export_id,dest)
+    admitted=(getattr(data,"expected_id",None),getattr(data,"destination_parent_key",None),getattr(data,"scope_pin",None))
+    if any(value is not None for value in admitted):
+        if (expected_id is not None or not isinstance(worker_key,str) or not re.fullmatch(r"[a-f0-9]{64}",worker_key)
+                or admitted!=(key,parent_key,_export_scope_pin(key,parent_key,pairing_key,worker_key))):
+            raise HTTPException(409,"Original resolved export identity or scope changed; nothing submitted")
     # Explicit resume must prove the original export and exact destination
     # before any queue entry, path creation or network transfer is possible.
     if expected_id is not None and expected_id!=key:
@@ -1494,10 +1549,13 @@ def start_export_receive(data:ExportReceiveRequest,safe_path,max_upload=0,expect
         if expected_id is not None and prior is None:
             raise HTTPException(404,"Original export receipt unavailable; no new transfer submitted")
         if prior is not None:
+            _require_resolved_receive_pair(prior,worker_key)
             if require_new:
                 raise HTTPException(409,"Child receipt already exists; no batch dispatch")
             if (prior.get("direction")!="phone_to_pc" or prior.get("export_id")!=data.export_id
-                or prior.get("destination_key")!=destination_key or prior.get("pairing_key")!=pairing_key):
+                or prior.get("destination_key")!=destination_key or prior.get("pairing_key")!=pairing_key
+                or prior.get("receive_worker_key") is not None and prior.get("destination_parent_key")!=parent_key
+                or admitted[0] is not None and prior.get("destination_parent_key",parent_key)!=parent_key):
                 raise HTTPException(409,"Retained export authorization changed")
             if key in _cancels or prior.get("state")=="completed" or expected_id is None:
                 # A lost acknowledgement followed by the same Receive request
@@ -1524,6 +1582,13 @@ def start_export_receive(data:ExportReceiveRequest,safe_path,max_upload=0,expect
         if expected_export is not None:
             record.update(expected_export_name=expected_export[0],expected_export_size=expected_export[1],
                           expected_export_sha256=expected_export[2])
+        if admitted[0] is not None:
+            record["receive_worker_key"]=worker_key
+            current=phone_pairing()
+            try:parent_current=_receive_parent_key(dest.parent)==parent_key
+            except (OSError,ValueError):parent_current=False
+            if not current or current.get("token")!=paired.get("token") or not parent_current:
+                raise HTTPException(409,"Original resolved export scope changed before admission")
         try:
             saved=session_journal.save_transfer_receipt(record)
             if saved.get("state")!="queued" or saved.get("stop_requested") is True:raise RuntimeError("Retained receipt advanced")

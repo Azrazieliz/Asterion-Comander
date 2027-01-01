@@ -15,10 +15,15 @@ def test_generated_manifest_exact_bytes_and_complete_unicode_pages(tmp_path):
     (json / "JSONObject.java").write_text(r'''
 package org.json;
 public class JSONObject extends java.util.LinkedHashMap<String,Object>{
+    public JSONObject(){}
+    public JSONObject(String value){throw new UnsupportedOperationException("parse not used in host");}
     public JSONObject put(String name,Object value){super.put(name,value);return this;}
     public String getString(String key){return (String)get(key);}
     public String optString(String key,String fallback){return get(key) instanceof String s?s:fallback;}
+    public String optString(String key){return optString(key,"");}
     public Object opt(String key){return get(key);}
+    public JSONObject optJSONObject(String key){return get(key) instanceof JSONObject j?j:null;}
+    public JSONObject getJSONObject(String key){return (JSONObject)get(key);}
     public JSONArray optJSONArray(String key){return get(key) instanceof JSONArray j?j:null;}
     public JSONArray getJSONArray(String key){return (JSONArray)get(key);}
 }
@@ -39,6 +44,16 @@ public class JSONArray extends java.util.ArrayList<Object>{
         "class FolderBundle {static class Node {String name;boolean directory;Node(String id,String name,boolean directory,long size,long modified){this.name=name;this.directory=directory;}}}\n"+
         "class RepositoryFolderIntake {\n"+intake[intake.index("    private static String segment("):intake.index("    static Inventory inventory(")]+
         intake[intake.index("    static String module("):])
+    scope_host=tmp_path/"ScopeHost.java"
+    scope_host.write_text(r'''package com.asterion.control;
+class NexusLibraryProtocol{
+  static boolean sha(String p){return p!=null&&p.matches("[0-9a-f]{64}");}
+  static String hash(byte[] bytes)throws Exception{return java.util.HexFormat.of().formatHex(java.security.MessageDigest.getInstance("SHA-256").digest(bytes));}
+}
+class ControlCognitiveTasks{
+  static String requestSha256(org.json.JSONObject object)throws Exception{return NexusLibraryProtocol.hash(object.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8));}
+}
+''')
     host = tmp_path / "GeneratedFilesHost.java"
     host.write_text(r'''
 package com.asterion.control;
@@ -104,12 +119,42 @@ class GeneratedFilesHost{
         denied(()->GeneratedRepositorySnapshot.inspect(new JSONArray().put(source("src/file.rs","\uD800")),"work-id",resultPin));
         var conflict=GeneratedRepositorySnapshot.inspect(new JSONArray().put(source("src/pkg.py","")).put(source("src/pkg/__init__.py","")),"work-id",resultPin);
         denied(()->GeneratedRepositorySnapshot.modules(conflict,"src"));
-        System.out.println("Generated exact file identities, Unicode, source-only continuation, original exclusions, immutable inventory and module binding passed");
+        // Independent expected pin from the pinned native domain/canonical convention.
+        String objective="Construct an original project",root="utterance:"+"a".repeat(64);
+        var manifestA=new JSONArray().put(source("src/main.rs","fn main(){}")).put(source("README.md","Example"));
+        var manifestB=new JSONArray().put(source("src/main.rs","fn main(){println!(\"other\");}"));
+        String aPin=ControlGeneratedSourcePortfolio.artifactDigest(manifestA),bPin=ControlGeneratedSourcePortfolio.artifactDigest(manifestB);
+        check(aPin.equals("7d6d51a12177a2a462af03bdc8d443d360a7a81f83c368443253e83d453ef801")&&!aPin.equals(bPin));
+        JSONObject structured=new JSONObject().put("schema","asterion.control.isolated-original-project-source-preview/1").put("actualNativeProjectPreviewOnly",true)
+            .put("publicationAuthorized",false).put("externalEffectsAuthorized",false).put("productionActivationAuthorized",false)
+            .put("actualIndependentWholeObjectiveFulfillmentEstablished",false).put("complete",true).put("originalObjective",objective)
+            .put("originalObjectiveSha256",hash(objective.getBytes(StandardCharsets.UTF_8))).put("sourceRoot",root).put("actualSourceArtifactDigest",aPin)
+            .put("generatedFiles",manifestA).put("actualNativeOriginalRouteCandidate",new JSONObject().put("generatedFiles",manifestA));
+        JSONObject learned=new JSONObject();learned.putAll(structured);learned.remove("actualNativeOriginalRouteCandidate");
+        learned.put("actualOriginalSourceOriginatedByNativeGeneration",true).put("actualNativeModelCheckpointSha256","4".repeat(64))
+            .put("actualNativeLearnedProposalSourceSha256","5".repeat(64)).put("complete",false).put("generatedFiles",manifestB).put("actualSourceArtifactDigest",bPin);
+        check(ControlGeneratedSourcePortfolio.preview(structured,objective,root,"structured").files().length()==2);
+        // No structured-route metadata is required for actual learned source.
+        check(ControlGeneratedSourcePortfolio.preview(learned,objective,root,"learned").files().length()==1);
+        JSONObject outcome=new JSONObject().put("answers",new JSONObject().put("publicationAuthorized",false).put("externalEffectsAuthorized",false)
+            .put("candidate",structured).put("actualOtherOriginalProjectSourceCandidates",new JSONArray().put(learned)))
+            .put("meaning",new JSONObject().put("utteranceSource",root)).put("grounding",new JSONObject().put("utteranceSource",root).put("worldEffectsExecuted",false));
+        var ordinary=ControlGeneratedSourcePortfolio.interaction(outcome,objective,root);
+        check(ordinary.size()==2&&ordinary.get(0).pin().equals(aPin)&&ordinary.get(1).pin().equals(bPin));
+        JSONObject whole=new JSONObject().put("schema","asterion.control.whole-project-original-goal/1").put("publicationAuthorized",false)
+            .put("externalEffectsAuthorized",false).put("productionActivationAuthorized",false)
+            .put("nativeEngineeringRouteResults",new JSONArray().put(new JSONObject().put("route","first").put("result",structured)).put(new JSONObject().put("route","second").put("result",learned)));
+        var work=ControlGeneratedSourcePortfolio.work(whole);
+        check(work.size()==2&&work.get(0).files().length()==2&&work.get(1).files().length()==1&&!work.get(0).pin().equals(work.get(1).pin()));
+        check(!GeneratedRepositorySnapshot.inspect(manifestA,"work-id",resultPin,work.get(0).pin()).revision().equals(
+            GeneratedRepositorySnapshot.inspect(manifestB,"work-id",resultPin,work.get(1).pin()).revision()));
+        denied(()->ControlGeneratedSourcePortfolio.preview(learned.put("actualSourceArtifactDigest",aPin),objective,root,"learned"));
+        System.out.println("Generated exact file identities, original exclusions, independent native artifact pin and distinct multi-candidate delivery passed");
     }
 }
 ''')
     subprocess.run([javac, "-d", str(tmp_path), str(json/"JSONObject.java"), str(json/"JSONArray.java"),
-                    str(ROOT/"GeneratedWorkFiles.java"), str(ROOT/"GeneratedRepositorySnapshot.java"), str(intake_host), str(host)], check=True)
+                    str(ROOT/"GeneratedWorkFiles.java"), str(ROOT/"GeneratedRepositorySnapshot.java"), str(ROOT/"ControlGeneratedSourcePortfolio.java"), str(intake_host), str(scope_host), str(host)], check=True)
     subprocess.run([java, "-cp", str(tmp_path), "com.asterion.control.GeneratedFilesHost"], check=True)
 
 
@@ -119,7 +164,7 @@ def test_preview_is_exact_retained_work_and_never_activates_html():
     preview=code[code.index("    private void browseGeneratedSystem("):code.index("    private static JSONArray sourceDraftChanges(")]
     assert "owner.current(state)" in preview and "GeneratedWorkFiles.checkedBytes(file)" in preview
     assert "new PendingExport(original,owner)" in preview
-    assert "GeneratedWorkFiles.manifest(generatedSystemFiles(result))" in preview
+    assert "GeneratedWorkFiles.manifest(selectedGeneratedFiles(result,candidatePin))" in preview
     assert "settings.setJavaScriptEnabled(false)" in preview and "settings.setBlockNetworkLoads(true)" in preview
     assert "settings.setAllowFileAccess(false)" in preview and "settings.setAllowContentAccess(false)" in preview
 
@@ -137,3 +182,13 @@ def test_generated_repository_continuation_reuses_exact_native_project_index():
     assert "tasks.reviewedResultCurrent(taskId,digest,project,conversation)" in guard
     assert "digest.equals(ControlCognitiveTasks.requestSha256(result))" in guard
     assert "project.equals(request.optString" in guard and "conversation.equals(request.optString" in guard
+
+def test_exact_native_source_alternatives_are_not_silently_discarded():
+    code=(ROOT/"ControlCognitionActivity.java").read_text()
+    chat=(ROOT/"AssistantActivity.java").read_text()
+    projection=(ROOT/"ControlCognitivePresentation.java").read_text()
+    assert "Review generated source alternatives" in code and "chooseGeneratedPortfolio" in code
+    assert "selectedGeneratedFiles(reopened,origin.candidatePin())" in code
+    assert "reviewedGeneratedSourceAlternatives" in projection and "savedPreviews(candidates)" in projection
+    assert "chooseChatGeneratedSource" in chat and "currentChatGeneratedChoice" in chat
+    assert "Retain exactly this source candidate?" in chat and "runtime.submitRetainedRepository(project,inventory.repository(),inventory.revision()" in chat

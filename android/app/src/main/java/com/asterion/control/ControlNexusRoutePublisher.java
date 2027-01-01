@@ -26,9 +26,11 @@ final class ControlNexusRoutePublisher {
     });
     private static final AtomicBoolean installed=new AtomicBoolean(),queued=new AtomicBoolean();
     private static volatile Context app;
-    private static volatile Snapshot admitted;
-    private static volatile String activation="";
-    private static volatile long lastSent=-1;
+    private static final String NEXUS_PACKAGE="com.asterion.nexus";
+    // Local route continuity is separate from the peer's permission and
+    // acknowledgement. The immutable activation binds all three values.
+    private static volatile Snapshot locallyAdmitted;
+    private static volatile ControlNexusRouteLease.Activation<Snapshot> admitted;
     private record Snapshot(long handle,String kind,String ownerGeneration,boolean lockdown,String dnsMode){}
     static void install(Context context){
         app=context.getApplicationContext();
@@ -67,13 +69,20 @@ final class ControlNexusRoutePublisher {
             if(!ControlNexusRoutePolicy.fullTunnel(addresses,lengths))return null;
             long handle=network.getNetworkHandle();
             ControlTorRouteService.VerifiedRoute tor=ControlTorRouteService.verifiedRoute();
+            boolean mapDnsPresent=props.getDnsServers().stream().anyMatch(address->"198.18.0.2".equals(address.getHostAddress()));
+            boolean mappedDns=props.getDnsServers().size()==1&&mapDnsPresent;
             if(tor!=null&&tor.handle()==handle){
                 // The signed Tor companion intentionally maps hostname DNS
                 // answers into 240/4. Attest this only when Android exposes
                 // the exact private map-DNS endpoint installed by that path.
-                if(props.getDnsServers().size()!=1||!"198.18.0.2".equals(props.getDnsServers().get(0).getHostAddress()))return null;
+                if(!mappedDns)return null;
                 return new Snapshot(handle,"tor",tor.generation(),tor.lockdown(),"tor_mapdns_v1");
             }
+            // Both native backends belong to the same Android UID. A Tor
+            // TUN awaiting fresh proof (including a rotating/recovering
+            // circuit) is not evidence that an old WireGuard backend's
+            // handshake describes Android's currently selected route.
+            if(mapDnsPresent||ControlTorRouteService.status().tunnel())return null;
             // WireGuard has its own real userspace backend, independently
             // verified handshake and approved full-route configuration. Never
             // mistake an unrelated generic VPN or a split private-host route
@@ -86,7 +95,7 @@ final class ControlNexusRoutePublisher {
             // request waiting for itself to refresh peer traffic. The actual
             // Android route, backend, and underlay all still have to agree.
             boolean established=wg.optBoolean("verified_active_tunnel")||
-                wireguard.equals(admitted)&&wg.optBoolean("active")&&wg.optBoolean("android_validated_vpn_route");
+                wireguard.equals(locallyAdmitted)&&wg.optBoolean("active")&&wg.optBoolean("android_validated_vpn_route");
             if(established&&wg.optBoolean("active_profile_verified")&&
                 wg.optBoolean("full_tunnel_owner_approved")&&!wg.optBoolean("transition_in_progress")&&
                 !wg.optBoolean("paired_private_host_exception"))return wireguard;
@@ -96,9 +105,14 @@ final class ControlNexusRoutePublisher {
     /** Android qualification can observe the real local route candidate
      * without implying the separately installed Nexus accepted its receipt. */
     static boolean hasCurrentRoute(Context context){return observation(context)!=null;}
+    private static String peerAuthority(Context context){
+        try{return AppBridge.approvedExternalIdentity(context,NEXUS_PACKAGE);}
+        catch(Exception|LinkageError unavailable){return "";}
+    }
     static boolean hasAcknowledgedCurrentRoute(Context context){
-        Snapshot current=observation(context);long age=SystemClock.elapsedRealtime()-lastSent;
-        return current!=null&&current.equals(admitted)&&lastSent>=0&&age>=0&&age<=30000L;
+        ControlNexusRouteLease.Activation<Snapshot> lease=admitted;
+        return lease!=null&&lease.current(observation(context),peerAuthority(context))&&
+            lease.acknowledged(SystemClock.elapsedRealtime())&&admitted==lease;
     }
     private static JSONObject packet(Context context,Snapshot snapshot,String activation,String state)throws Exception{
         int boot=android.provider.Settings.Global.getInt(context.getContentResolver(),"boot_count",-1);
@@ -110,39 +124,51 @@ final class ControlNexusRoutePublisher {
             .put("transport",snapshot.kind.equals("tor")?"tcp_only":"ip").put("dns_mode",snapshot.dnsMode);
     }
     static boolean stillCurrent(Context context,JSONObject packet){
+        ControlNexusRouteLease.Activation<Snapshot> lease=admitted;
         Snapshot current=observation(context);
-        return current!=null&&current.equals(admitted)&&activation.equals(packet.optString("activation_id"))
+        return lease!=null&&lease.current(current,peerAuthority(context))&&lease.id().equals(packet.optString("activation_id"))
+            &&"active".equals(packet.optString("state"))&&packet.optInt("version")==1&&packet.optLong("owner_uid")==Process.myUid()
             &&current.handle==packet.optLong("network_handle")&&current.kind.equals(packet.optString("kind"))
-            &&current.lockdown==packet.optBoolean("system_lockdown")&&current.dnsMode.equals(packet.optString("dns_mode"));
+            &&current.lockdown==packet.optBoolean("system_lockdown")&&current.dnsMode.equals(packet.optString("dns_mode"))
+            &&(current.kind.equals("tor")?"tcp_only":"ip").equals(packet.optString("transport"))&&admitted==lease;
     }
     private static void tick(){
         Context context=app;if(context==null)return;
         try{
-            Snapshot observed=observation(context);
-            Snapshot old=admitted;
-            if(old!=null&&!old.equals(observed)){
-                String prior=activation;admitted=null;activation="";lastSent=-1;
-                // The old exact activation is a tombstone; a delayed loss
-                // cannot invalidate a newer observed handle.
-                try{AppBridge.observeNexusDownloadRoute(context,packet(context,old,prior,"lost"));}catch(Exception ignored){}
+            Snapshot observed=observation(context);locallyAdmitted=observed;
+            ControlNexusRouteLease.Activation<Snapshot> old=admitted;
+            if(observed==null&&old==null)return;
+            String authority=peerAuthority(context);
+            if(old!=null&&!old.current(observed,authority)){
+                admitted=null;
+                // The old exact activation is a tombstone. Deliver a loss
+                // only to the same still-approved peer authority. Revoking
+                // approval immediately invalidates our local receipt; the
+                // peer's authoritative lease expiry covers an unavailable
+                // or no-longer-authorized Binder endpoint.
+                if(ControlNexusRouteLease.lostUnderSameAuthority(old,authority))
+                    try{AppBridge.observeNexusDownloadRoute(context,packet(context,old.route(),old.id(),"lost"),old.authority());}
+                    catch(Exception ignored){}
             }
-            if(observed==null)return;
-            if(!observed.equals(admitted)){
-                admitted=observed;activation=UUID.randomUUID().toString();lastSent=-1;
-            }
+            if(observed==null||authority.isBlank())return;
             long now=SystemClock.elapsedRealtime();
-            // After a prolonged provider/approval failure use a fresh
-            // activation. A local owner revocation tombstone cannot be
-            // overwritten by replaying the old activation after reapproval.
-            if(lastSent>=0&&now-lastSent>25000L){activation=UUID.randomUUID().toString();lastSent=-1;}
-            if(lastSent>=0&&now-lastSent<8000L)return;
-            JSONObject request=packet(context,observed,activation,"active");
-            JSONObject receipt=AppBridge.observeNexusDownloadRoute(context,request);
-            if(receipt.optBoolean("full_tunnel")&&receipt.optBoolean("control_owner_verified")&&
+            ControlNexusRouteLease.Activation<Snapshot> lease=admitted;
+            if(lease==null||lease.rotate(now)){
+                lease=ControlNexusRouteLease.fresh(observed,authority,UUID.randomUUID().toString(),now);
+                admitted=lease;
+            }
+            if(!lease.renew(now))return;
+            JSONObject request=packet(context,observed,lease.id(),"active");
+            JSONObject receipt=AppBridge.observeNexusDownloadRoute(context,request,lease.authority());
+            // A late route receipt cannot survive a changed local route,
+            // approval epoch, installed peer build, or activation.
+            if(Boolean.TRUE.equals(receipt.opt("full_tunnel"))&&Boolean.TRUE.equals(receipt.opt("control_owner_verified"))&&
                 request.getString("activation_id").equals(receipt.optString("activation_id"))&&
                 request.getLong("network_handle")==receipt.optLong("network_handle")&&
-                (!receipt.has("dns_mode")||request.getString("dns_mode").equals(receipt.optString("dns_mode")))&&
-                request.getLong("elapsed_realtime_ms")==receipt.optLong("observation_elapsed_realtime_ms"))lastSent=now;
+                ControlNexusRouteLease.dnsReceiptMatches(request.getString("dns_mode"),receipt.has("dns_mode"),receipt.optString("dns_mode"))&&
+                request.getLong("elapsed_realtime_ms")==receipt.optLong("observation_elapsed_realtime_ms")&&
+                admitted==lease&&stillCurrent(context,request))
+                admitted=lease.confirmed(request.getLong("elapsed_realtime_ms"));
         }catch(Exception|LinkageError unavailable){
             // Expiry on Nexus is authoritative. Never manufacture an
             // acknowledgement to extend a disconnected or rejected lease.

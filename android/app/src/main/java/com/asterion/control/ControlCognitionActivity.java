@@ -47,6 +47,7 @@ public final class ControlCognitionActivity extends Activity {
     private final ElysiumOverlayService.Observation observation=new ElysiumOverlayService.Observation();
     private final java.util.concurrent.atomic.AtomicLong refreshEpoch=new java.util.concurrent.atomic.AtomicLong();
     private final Runnable observer=this::refresh;
+    private NativeVisualDocumentPreview visualDocumentPreview;
     private final java.util.LinkedHashMap<AlertDialog,WorkEvidence> evidenceDialogs=new java.util.LinkedHashMap<>();
     private ControlCognitionRuntime runtime;
     private LinearLayout root,body,tabs,memoryResults;
@@ -178,6 +179,7 @@ public final class ControlCognitionActivity extends Activity {
         observation.start();bindPresence();if(workRows!=null)refresh();}
     @Override protected void onPause(){if(voiceTurn!=null){voiceTurn.close();voiceTurn=null;}observation.stop();super.onPause();}
     @Override protected void onStop(){
+        if(visualDocumentPreview!=null){visualDocumentPreview.close();visualDocumentPreview=null;}
         if(nexusOperationalPanel!=null)nexusOperationalPanel.suspendActive();
         if(officeRevisionPanel!=null)officeRevisionPanel.suspendActive();
         if(binaryInspectionPanel!=null)binaryInspectionPanel.suspendActive();
@@ -203,6 +205,7 @@ public final class ControlCognitionActivity extends Activity {
         super.onSaveInstanceState(out);
     }
     @Override protected void onDestroy(){
+        if(visualDocumentPreview!=null){visualDocumentPreview.close();visualDocumentPreview=null;}
         if(nexusOperationalPanel!=null){nexusOperationalPanel.close();nexusOperationalPanel=null;}
         if(officeRevisionPanel!=null){officeRevisionPanel.close();officeRevisionPanel=null;}
         if(binaryInspectionPanel!=null){binaryInspectionPanel.close();binaryInspectionPanel=null;}
@@ -587,11 +590,12 @@ public final class ControlCognitionActivity extends Activity {
             catch(Exception unavailable){return false;}
         }
     }
-    record PendingExport(byte[] bytes,WorkOwner owner,boolean privateWorkbook,String privateCapsuleSha256){
-        PendingExport(byte[] bytes,WorkOwner owner){this(bytes,owner,false,null);}
-        PendingExport(byte[] bytes,WorkOwner owner,boolean privateWorkbook){this(bytes,owner,privateWorkbook,null);}
+    record PendingExport(byte[] bytes,WorkOwner owner,boolean privateWorkbook,String privateCapsuleSha256,String localPreviewSha256){
+        PendingExport(byte[] bytes,WorkOwner owner){this(bytes,owner,false,null,null);}
+        PendingExport(byte[] bytes,WorkOwner owner,boolean privateWorkbook){this(bytes,owner,privateWorkbook,null,null);}
+        PendingExport(byte[] bytes,WorkOwner owner,boolean privateWorkbook,String privateCapsuleSha256){this(bytes,owner,privateWorkbook,privateCapsuleSha256,null);}
         static final PendingExport WITHDRAWN=new PendingExport(null,null);
-        void wipePrivateCapsule(){if(privateCapsuleSha256!=null&&bytes!=null)java.util.Arrays.fill(bytes,(byte)0);}
+        void wipePrivateCapsule(){if((privateCapsuleSha256!=null||localPreviewSha256!=null)&&bytes!=null)java.util.Arrays.fill(bytes,(byte)0);}
         boolean write(java.util.function.Supplier<JSONObject> latest,java.util.function.BooleanSupplier active,
                       java.util.concurrent.Callable<OutputStream> open)throws Exception{
             // Opening "wt" alone can truncate a document. Validate before opening it.
@@ -3439,6 +3443,9 @@ public final class ControlCognitionActivity extends Activity {
             addAction(row,"Compose executed source procedures…",()->composeExecutedSourceProcedures(procedure,sheet));
         if(sheet!=null&&value instanceof JSONObject composite&&"asterion.control.invented-source-system/1".equals(composite.opt("schema"))&&"native-independent-source-system-package-proposed".equals(composite.opt("state"))&&composite.optJSONArray("derivedCompositeSourceAbstractions")!=null&&composite.optJSONArray("derivedCompositeSourceAbstractions").length()>0)
             addAction(row,"Retain reusable source system…",()->retainCompositeSourceSystem(composite,sheet));
+        if(sheet!=null&&value instanceof JSONObject alternative&&hasUnselectedGeneratedPortfolio(alternative))
+            row.primary("Review generated source alternatives",()->chooseGeneratedPortfolio(alternative,sheet));
+        if(sheet!=null&&value instanceof JSONObject visual&&nativeVisualPreviewCandidate(visual)!=null)addAction(row,"Open native visual locally…",()->previewWorkVisual(visual,sheet));
         if(sheet!=null&&value instanceof JSONObject generated&&generatedSystemFiles(generated)!=null){
             row.primary("Browse generated files",()->browseGeneratedSystem(generated,sheet));
             addAction(row,"Continue from generated project source…",()->reviewGeneratedRepository(generated,sheet));
@@ -3489,25 +3496,62 @@ public final class ControlCognitionActivity extends Activity {
         dialog.show();
     }
     private static JSONArray verifiedIsolatedProjectPreview(JSONObject draft){
-        if(!"asterion.control.isolated-original-project-source-preview/1".equals(draft.opt("schema"))||!Boolean.TRUE.equals(draft.opt("actualNativeProjectPreviewOnly"))||
-            !Boolean.FALSE.equals(draft.opt("publicationAuthorized"))||!Boolean.FALSE.equals(draft.opt("externalEffectsAuthorized"))||!Boolean.FALSE.equals(draft.opt("productionActivationAuthorized"))||
-            !(draft.opt("complete") instanceof Boolean)||!draft.optString("actualSourceArtifactDigest").matches("[a-f0-9]{64}"))return null;
+        try{return ControlGeneratedSourcePortfolio.preview(draft,draft.getString("originalObjective"),draft.getString("sourceRoot"),"native original source").files();}
+        catch(Exception invalid){return null;}
+    }
+    private static java.util.List<ControlGeneratedSourcePortfolio.Choice> generatedProjectChoices(JSONObject result)throws Exception{
+        if("asterion.control.whole-project-original-goal/1".equals(result.opt("schema"))&&Boolean.TRUE.equals(result.opt("exactReviewedOriginalSourcesStillLive")))
+            return ControlGeneratedSourcePortfolio.work(result);
+        if("asterion.control.interaction-result/1".equals(result.opt("schema"))&&"answered".equals(result.opt("state"))){
+            JSONObject answers=result.optJSONObject("answers"),intent=answers==null?null:answers.optJSONObject("wholeProjectIntent");
+            if(intent!=null)return ControlGeneratedSourcePortfolio.interaction(result,intent.getString("originalObjective"),intent.getString("sourceRoot"));
+        }
+        return java.util.List.of();
+    }
+    private static JSONArray selectedGeneratedFiles(JSONObject result,String candidatePin)throws Exception{
+        if(candidatePin==null)return generatedSystemFiles(result);
+        for(var choice:generatedProjectChoices(result))if(candidatePin.equals(choice.pin()))return choice.files();
+        throw new SecurityException("The selected original source candidate changed.");
+    }
+    private static boolean hasUnselectedGeneratedPortfolio(JSONObject result){
+        if("asterion.control.whole-project-original-goal/1".equals(result.opt("schema"))&&Boolean.TRUE.equals(result.opt("exactReviewedOriginalSourcesStillLive"))){
+            JSONArray routes=result.optJSONArray("nativeEngineeringRouteResults");int packages=0;
+            for(int i=0;routes!=null&&i<routes.length();i++){JSONObject route=routes.optJSONObject(i),candidate=route==null?null:route.optJSONObject("result");JSONArray files=candidate==null?null:candidate.optJSONArray("generatedFiles");if(files!=null&&files.length()>0)packages++;}
+            return packages>1||packages==1&&result.optJSONObject("selectedGeneratedPackage")==null;
+        }
+        JSONObject answers=result.optJSONObject("answers");
+        if(!"asterion.control.interaction-result/1".equals(result.opt("schema"))||answers==null)return false;
+        for(String key:new String[]{"actualOtherOriginalProjectSourceCandidates","actualIsolatedSourcePreviewAlternatives"}){
+            JSONArray rows=answers.optJSONArray(key);if(rows!=null&&rows.length()>0)return true;
+        }
+        return false;
+    }
+    private void chooseGeneratedPortfolio(JSONObject result,WorkEvidence sheet){
+        if(!alive||!started||!evidenceDialogs.containsValue(sheet))return;
         try{
-            JSONArray files=draft.getJSONArray("generatedFiles"),actual=draft.getJSONObject("actualNativeOriginalRouteCandidate").getJSONArray("generatedFiles");
-            if(files.length()==0||actual.length()!=files.length()||!ControlCognitiveTasks.requestSha256(new JSONObject().put("files",files)).equals(ControlCognitiveTasks.requestSha256(new JSONObject().put("files",actual))))return null;
-            String objective=draft.getString("originalObjective");
-            StringBuilder objectiveHash=new StringBuilder();for(byte b:java.security.MessageDigest.getInstance("SHA-256").digest(objective.getBytes(StandardCharsets.UTF_8)))objectiveHash.append(String.format(Locale.ROOT,"%02x",b&255));
-            if(!objectiveHash.toString().equals(draft.getString("originalObjectiveSha256")))return null;
-            java.util.HashSet<String> seen=new java.util.HashSet<>();
-            for(int i=0;i<files.length();i++){
-                JSONObject file=files.getJSONObject(i);String path=file.getString("path"),source=file.getString("source");
-                if(path.startsWith("/")||path.contains("\\")||!seen.add(path))return null;
-                for(String part:path.split("/",-1))if(part.isEmpty()||part.equals(".")||part.equals("..")||!part.matches("[A-Za-z0-9_.-]+"))return null;
-                StringBuilder hash=new StringBuilder();for(byte b:java.security.MessageDigest.getInstance("SHA-256").digest(source.getBytes(StandardCharsets.UTF_8)))hash.append(String.format(Locale.ROOT,"%02x",b&255));
-                if(!hash.toString().equals(file.getString("sha256")))return null;
-            }
-            return files;
-        }catch(Exception invalid){return null;}
+            WorkOwner selected=sheet.exportOwner(state);if(selected==null)return;WorkOwner owner=selected.exactResult(ControlCognitiveTasks.requestSha256(result));
+            if(!owner.current(state))return;
+            reads.execute(()->{
+                try{
+                    java.util.List<ControlGeneratedSourcePortfolio.Choice> choices=generatedProjectChoices(result);
+                    ui.post(()->{
+                        if(!alive||!started||!evidenceDialogs.containsValue(sheet)||!owner.current(state))return;
+                        if(choices.isEmpty()){showNotice("No reviewable exact generated source candidate remains.");return;}
+                        String[] labels=choices.stream().map(ControlGeneratedSourcePortfolio.Choice::label).toArray(String[]::new);
+                        track(new AlertDialog.Builder(this).setTitle("Choose the exact generated source candidate").setItems(labels,(d,i)->{
+                            if(!owner.current(state)||!evidenceDialogs.containsValue(sheet)||i<0||i>=choices.size())return;
+                            String pin=choices.get(i).pin();track(new AlertDialog.Builder(this).setTitle(choices.get(i).label())
+                                .setItems(new String[]{"Browse exact source files","Export exact candidate ZIP","Continue in original project"},(x,k)->{
+                                    if(!owner.current(state)||!evidenceDialogs.containsValue(sheet))return;
+                                    if(k==0)browseGeneratedSystem(result,sheet,pin);
+                                    else if(k==1)exportGeneratedSystem(result,sheet,pin);
+                                    else if(k==2)reviewGeneratedRepository(result,sheet,pin);
+                                }).setNegativeButton("Cancel",null).create(),sheet);
+                        }).setNegativeButton("Cancel",null).create(),sheet);
+                    });
+                }catch(Exception changed){ui.post(()->{if(alive&&started)showNotice("Original candidate portfolio could not be verified.");});}
+            });
+        }catch(Exception unavailable){showNotice("Original generated portfolio unavailable.");}
     }
     private static JSONArray generatedSystemFiles(JSONObject result){
         if("asterion.control.whole-project-original-goal/1".equals(result.opt("schema"))&&Boolean.FALSE.equals(result.opt("publicationAuthorized"))&&Boolean.TRUE.equals(result.opt("exactReviewedOriginalSourcesStillLive"))){JSONObject selected=result.optJSONObject("selectedGeneratedPackage");return selected==null?null:selected.optJSONArray("generatedFiles");}
@@ -3660,13 +3704,14 @@ public final class ControlCognitionActivity extends Activity {
             !Boolean.FALSE.equals(result.opt("publicationAuthorized"))||!Boolean.FALSE.equals(result.opt("originalSnapshotModified")))return null;
         JSONArray files=result.optJSONArray("files");return files==null||files.length()==0?null:files;
     }
-    private record GeneratedRepositoryOwner(WorkOwner work,String project,String conversation){
+    private record GeneratedRepositoryOwner(WorkOwner work,String project,String conversation,String candidatePin){
         boolean current(ControlCognitionRuntime runtime){
             return runtime!=null&&runtime==ControlCognitionRuntime.existing()&&
                 runtime.generatedWorkSnapshotCurrent(work.id(),work.exactResultDigest(),project,conversation);
         }
     }
-    private void reviewGeneratedRepository(JSONObject result,WorkEvidence sheet){
+    private void reviewGeneratedRepository(JSONObject result,WorkEvidence sheet){reviewGeneratedRepository(result,sheet,null);}
+    private void reviewGeneratedRepository(JSONObject result,WorkEvidence sheet,String candidatePin){
         if(!alive||!started||repositoryImporting||readingImport||!evidenceDialogs.containsValue(sheet))return;
         try{
             WorkOwner selected=sheet.exportOwner(state);JSONObject task=sheet.row(state);
@@ -3674,13 +3719,13 @@ public final class ControlCognitionActivity extends Activity {
             WorkOwner work=selected.exactResult(ControlCognitiveTasks.requestSha256(result));JSONObject request=task.getJSONObject("request");
             String project=request.optString("project","General"),conversation=request.optString("conversation_id","");
             if(!exactWorkProject(project)||!work.current(state))throw new SecurityException("Generated source scope changed");
-            GeneratedRepositoryOwner origin=new GeneratedRepositoryOwner(work,project,conversation);
+            GeneratedRepositoryOwner origin=new GeneratedRepositoryOwner(work,project,conversation,candidatePin);
             ControlCognitionRuntime currentRuntime=runtime;
             showNotice("Reviewing exact generated source inventory…");
             reads.execute(()->{
                 try{
                     JSONObject reopened=currentRuntime.reviewGeneratedWorkSnapshot(work.id(),work.exactResultDigest(),project,conversation);
-                    GeneratedRepositorySnapshot.Inventory inventory=GeneratedRepositorySnapshot.inspect(generatedSystemFiles(reopened),work.id(),work.exactResultDigest());
+                    GeneratedRepositorySnapshot.Inventory inventory=GeneratedRepositorySnapshot.inspect(selectedGeneratedFiles(reopened,candidatePin),work.id(),work.exactResultDigest(),candidatePin);
                     ui.post(()->{
                         if(!alive||!started||!work.current(state)||!evidenceDialogs.containsValue(sheet)||repositoryImporting||readingImport)return;
                         if(inventory.included()==0){showNotice("This generated result has no eligible repository text sources. Its exact files remain exportable.");return;}
@@ -3731,8 +3776,8 @@ public final class ControlCognitionActivity extends Activity {
                 WorkOwner owner=origin.work();
                 if(!alive||!repositoryImporting||!origin.current(currentRuntime))throw new InterruptedException("Generated source selection ended");
                 JSONObject reopened=currentRuntime.reviewGeneratedWorkSnapshot(owner.id(),owner.exactResultDigest(),origin.project(),origin.conversation());
-                JSONArray files=generatedSystemFiles(reopened);
-                GeneratedRepositorySnapshot.Inventory current=GeneratedRepositorySnapshot.inspect(files,owner.id(),owner.exactResultDigest());
+                JSONArray files=selectedGeneratedFiles(reopened,origin.candidatePin());
+                GeneratedRepositorySnapshot.Inventory current=GeneratedRepositorySnapshot.inspect(files,owner.id(),owner.exactResultDigest(),origin.candidatePin());
                 if(!inventory.equals(current)||modules.size()!=inventory.rows().size())throw new SecurityException("Original generated inventory changed");
                 java.util.List<GeneratedWorkFiles.Entry> entries=GeneratedWorkFiles.manifest(files);
                 for(int i=0;i<inventory.rows().size();i++){
@@ -3763,14 +3808,32 @@ public final class ControlCognitionActivity extends Activity {
             readingImport=false;repositoryImporting=false;if(repositoryProgress!=null){repositoryProgress.dismiss();repositoryProgress=null;}showNotice("Generated source continuation could not start.");
         }
     }
-    private void browseGeneratedSystem(JSONObject result,WorkEvidence sheet){
+    private static JSONObject nativeVisualPreviewCandidate(JSONObject result){
+        try{JSONObject c=result;if("asterion.control.interaction-result/1".equals(result.opt("schema"))){JSONObject a=result.optJSONObject("answers"),m=result.optJSONObject("meaning");if(a==null||m==null||!"original-native-document-created".equals(a.opt("status"))||!Boolean.FALSE.equals(a.opt("publicationAuthorized"))||!Boolean.FALSE.equals(a.opt("externalEffectsAuthorized")))return null;c=a.optJSONObject("candidate");if(c==null||!c.getString("sourceRoot").equals(m.opt("utteranceSource")))return null;}
+            return AssistantNativeVisualDocumentPublication.file(c)!=null?c:null;
+        }catch(Exception unavailable){return null;}
+    }
+    private void previewWorkVisual(JSONObject result,WorkEvidence sheet){if(!alive||!started||!evidenceDialogs.containsValue(sheet))return;
+        try{WorkOwner selected=sheet.exportOwner(state);if(selected==null)return;WorkOwner owner=selected.exactResult(ControlCognitiveTasks.requestSha256(result));JSONObject candidate=nativeVisualPreviewCandidate(result);if(candidate==null||!owner.current(state))return;
+            java.util.function.BooleanSupplier current=()->alive&&started&&evidenceDialogs.containsValue(sheet)&&owner.current(state);
+            track(new AlertDialog.Builder(this).setTitle("Open exact native visual locally?").setMessage("Control runs its currently verified fixed visual renderer only, with no network or other file access. This Work view allows local rendering, editing and explicitly reviewed output saves; new source inputs and printing are disabled here. Actual quality remains unverified.")
+                .setNegativeButton("Cancel",null).setPositiveButton("Open locally",(d,w)->{if(current.getAsBoolean())perform(()->AssistantNativeVisualDocumentPublication.verifyPreview(candidate),receipt->{if(!current.getAsBoolean())return;try{if(visualDocumentPreview!=null)visualDocumentPreview.close();visualDocumentPreview=NativeVisualDocumentPreview.show(this,reads,current,this::showNotice,out->stageRenderedWorkOutput(out,owner,sheet),false,candidate,receipt);}catch(Exception unavailable){showNotice("The verified local visual preview is unavailable.");}});}).create(),sheet);
+        }catch(Exception changed){showNotice("Reopen the exact native visual result.");}}
+    private void stageRenderedWorkOutput(NativeVisualDocumentPreview.Output out,WorkOwner owner,WorkEvidence sheet){
+        if(out==null)return;PendingExport staged=null;try{
+            if(pendingExport!=null||!alive||!started||!owner.current(state)||!evidenceDialogs.containsValue(sheet)||!out.sha256().equals(NexusLibraryProtocol.hash(out.bytes())))throw new SecurityException("Rendered output source changed");
+            staged=new PendingExport(out.bytes().clone(),owner,false,null,out.sha256());pendingExport=staged;startActivityForResult(new Intent(Intent.ACTION_CREATE_DOCUMENT).setType(out.mime()).addCategory(Intent.CATEGORY_OPENABLE).putExtra(Intent.EXTRA_LOCAL_ONLY,true).putExtra(Intent.EXTRA_TITLE,out.filename()).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION|Intent.FLAG_GRANT_WRITE_URI_PERMISSION),EXPORT_RESULT);
+        }catch(Exception unavailable){if(staged!=null&&pendingExport==staged){staged.wipePrivateCapsule();pendingExport=null;}showNotice("The actual local visual output or destination could not be admitted.");}finally{out.wipe();}
+    }
+    private void browseGeneratedSystem(JSONObject result,WorkEvidence sheet){browseGeneratedSystem(result,sheet,null);}
+    private void browseGeneratedSystem(JSONObject result,WorkEvidence sheet,String candidatePin){
         if(!alive||!started||!evidenceDialogs.containsValue(sheet))return;
         try{
             WorkOwner selected=sheet.exportOwner(state);
             if(selected==null)throw new SecurityException("Generated source withdrawn");
             WorkOwner owner=selected.exactResult(ControlCognitiveTasks.requestSha256(result));
             if(!owner.current(state))throw new SecurityException("Generated source changed");
-            java.util.List<GeneratedWorkFiles.Entry> files=GeneratedWorkFiles.manifest(generatedSystemFiles(result));
+            java.util.List<GeneratedWorkFiles.Entry> files=GeneratedWorkFiles.manifest(selectedGeneratedFiles(result,candidatePin));
             String[] labels=files.stream().map(GeneratedWorkFiles.Entry::label).toArray(String[]::new);
             track(new AlertDialog.Builder(this).setTitle("Generated files · "+files.size())
                 .setItems(labels,(d,i)->{
@@ -3869,11 +3932,12 @@ public final class ControlCognitionActivity extends Activity {
                 .putExtra(Intent.EXTRA_TITLE,file.filename()),EXPORT_RESULT);
         }catch(Exception unavailable){pendingExport=null;showNotice("The generated file export destination is no longer available.");}
     }
-    private void exportGeneratedSystem(JSONObject result,WorkEvidence sheet){
+    private void exportGeneratedSystem(JSONObject result,WorkEvidence sheet){exportGeneratedSystem(result,sheet,null);}
+    private void exportGeneratedSystem(JSONObject result,WorkEvidence sheet,String candidatePin){
         if(pendingExport!=null){toast("Finish the current export first.");return;}
         if(!alive||!started||!evidenceDialogs.containsValue(sheet))return;
         try{
-            java.util.List<GeneratedWorkFiles.Entry> files=GeneratedWorkFiles.manifest(generatedSystemFiles(result));
+            java.util.List<GeneratedWorkFiles.Entry> files=GeneratedWorkFiles.manifest(selectedGeneratedFiles(result,candidatePin));
             WorkOwner selected=sheet.exportOwner(state);if(selected==null)throw new SecurityException("Generated source withdrawn");
             WorkOwner owner=selected.exactResult(ControlCognitiveTasks.requestSha256(result));if(!owner.current(state))throw new SecurityException("Generated source changed");
             java.io.ByteArrayOutputStream buffer=new java.io.ByteArrayOutputStream();
@@ -3885,7 +3949,7 @@ public final class ControlCognitionActivity extends Activity {
             }
             if(!owner.current(state))throw new SecurityException("Generated source changed before export");
             pendingExport=new PendingExport(buffer.toByteArray(),owner);
-            Intent create=new Intent(Intent.ACTION_CREATE_DOCUMENT).setType("application/zip").addCategory(Intent.CATEGORY_OPENABLE).putExtra(Intent.EXTRA_TITLE,"generated-system-source.zip");
+            Intent create=new Intent(Intent.ACTION_CREATE_DOCUMENT).setType("application/zip").addCategory(Intent.CATEGORY_OPENABLE).putExtra(Intent.EXTRA_TITLE,candidatePin==null?"generated-system-source.zip":"generated-source-"+candidatePin.substring(0,12)+".zip");
             startActivityForResult(create,EXPORT_RESULT);
         }catch(Exception unavailable){pendingExport=null;showNotice("The exact generated project or export destination is no longer available.");}
     }
@@ -4668,17 +4732,18 @@ public final class ControlCognitionActivity extends Activity {
         try{uri=data==null?null:data.getData();}
         catch(RuntimeException malformed){staged.wipePrivateCapsule();showNotice("The selected destination is unavailable.");return;}
         if(uri==null){staged.wipePrivateCapsule();showNotice("No export destination was selected.");return;}
-        final boolean capsule=staged.privateCapsuleSha256()!=null;
-        if(capsule&&(!ControlPrivateLabSkill.portableLocalDestination(uri.getScheme(),uri.getAuthority())||!android.provider.DocumentsContract.isDocumentUri(this,uri)||(data.getFlags()&(Intent.FLAG_GRANT_READ_URI_PERMISSION|Intent.FLAG_GRANT_WRITE_URI_PERMISSION))!=(Intent.FLAG_GRANT_READ_URI_PERMISSION|Intent.FLAG_GRANT_WRITE_URI_PERMISSION))){staged.wipePrivateCapsule();showNotice("Choose a device-local Internal storage or Downloads document with read and write access. Nothing was written.");return;}
+        final boolean capsule=staged.privateCapsuleSha256()!=null,preview=staged.localPreviewSha256()!=null;
+        if((capsule||preview)&&(!ControlPrivateLabSkill.portableLocalDestination(uri.getScheme(),uri.getAuthority())||!android.provider.DocumentsContract.isDocumentUri(this,uri)||(data.getFlags()&(Intent.FLAG_GRANT_READ_URI_PERMISSION|Intent.FLAG_GRANT_WRITE_URI_PERMISSION))!=(Intent.FLAG_GRANT_READ_URI_PERMISSION|Intent.FLAG_GRANT_WRITE_URI_PERMISSION))){staged.wipePrivateCapsule();showNotice("Choose a device-local Internal storage or Downloads document with read and write access. Nothing was written.");return;}
         perform(()->{try{
             if(!staged.write(runtime::snapshot,()->alive&&runtime==ControlCognitionRuntime.existing()&&!Thread.currentThread().isInterrupted(),
-                ()->{if(staged.privateWorkbook())runtime.verifyPrivateWorkbookOrigin(staged.owner().id(),staged.owner().exactResultDigest());if(capsule){runtime.verifyPrivatePortableSkillOrigin(staged.owner().id(),staged.owner().exactResultDigest(),staged.privateCapsuleSha256());if(!staged.privateCapsuleSha256().equals(NexusLibraryProtocol.hash(staged.bytes())))throw new SecurityException("The exact portable capsule bytes changed before saving");}return getContentResolver().openOutputStream(uri,"wt");}))
+                ()->{if(staged.privateWorkbook())runtime.verifyPrivateWorkbookOrigin(staged.owner().id(),staged.owner().exactResultDigest());if(capsule){runtime.verifyPrivatePortableSkillOrigin(staged.owner().id(),staged.owner().exactResultDigest(),staged.privateCapsuleSha256());if(!staged.privateCapsuleSha256().equals(NexusLibraryProtocol.hash(staged.bytes())))throw new SecurityException("The exact portable capsule bytes changed before saving");}if(preview&&!staged.localPreviewSha256().equals(NexusLibraryProtocol.hash(staged.bytes())))throw new SecurityException("Actual local renderer output changed before saving");return getContentResolver().openOutputStream(uri,"wt");}))
                 throw new IllegalStateException("The task could not be confirmed. Reopen Work before exporting.");
             if(capsule){try(InputStream reopened=getContentResolver().openInputStream(uri)){if(reopened==null)throw new java.io.IOException("Destination could not be reopened");NexusVerifiedStream.verify(reopened,staged.bytes().length,staged.privateCapsuleSha256(),()->{if(!alive||runtime!=ControlCognitionRuntime.existing()||Thread.currentThread().isInterrupted())throw new InterruptedException("Portable export interrupted");});}
                 catch(Exception unavailable){throw new java.io.IOException("The new local file was written but its exact bytes could not be verified; inspect the destination before retrying.",unavailable);}
                 runtime.verifyPrivatePortableSkillOrigin(staged.owner().id(),staged.owner().exactResultDigest(),staged.privateCapsuleSha256());}
+            if(preview){try(InputStream reopened=getContentResolver().openInputStream(uri)){if(reopened==null)throw new java.io.IOException("Destination could not be reopened");NexusVerifiedStream.verify(reopened,staged.bytes().length,staged.localPreviewSha256(),()->{if(!alive||runtime!=ControlCognitionRuntime.existing()||Thread.currentThread().isInterrupted())throw new InterruptedException("Local visual export interrupted");});}if(!staged.owner().current(runtime.snapshot()))throw new SecurityException("Original native result changed");}
             return new JSONObject().put("written",true);
-        }finally{staged.wipePrivateCapsule();}},result->toast(capsule?"Saved and reopened exact portable skill ("+staged.bytes().length+" bytes).":"Exported "+staged.bytes().length+" bytes."));
+        }finally{staged.wipePrivateCapsule();}},result->toast(capsule?"Saved and reopened exact portable skill ("+staged.bytes().length+" bytes).":preview?"Actual local visual output saved and reopened with exact bytes; quality unqualified.":"Exported "+staged.bytes().length+" bytes."));
     }
     // Picker suggestion only. Distinguish same-title reports without looking up source names or IDs.
     static String suggestedJsonName(String title,byte[] staged){

@@ -465,24 +465,39 @@ final class ElysiumVisualVoiceSession implements AutoCloseable {
      * physical capture/playback now; the ordinary submitted text will bind
      * the pending exact interruption in the same source lease. Never rearm
      * the microphone from this transition. */
-    void handoffToText(){
+    boolean handoffToText(){return handoffToText(true);}
+    boolean handoffToText(boolean permitPausedCheckpoint){
+        // A paused native request is not an interrupted spoken answer.
+        // Transfer only a settled, exact checkpoint with a confirmed closed
+        // microphone and no progressive output. Active playback continues
+        // through the existing actual interruption-receipt path instead.
+        PausedReply paused=pausedReply;NativeVoiceRuntime exact=runtime;boolean checkpointTransferred=false;
+        if(permitPausedCheckpoint&&paused!=null&&exact!=null&&pending==null&&paused.turn()==epoch&&paused.generation()==dialogueGeneration.get()&&visible()){
+            NativeVoiceRuntime.Status status=exact.status();
+            if(status.state()==NativeVoiceRuntime.State.PROCESSING&&!status.microphoneActive()&&!status.microphoneStateUncertain()&&!status.replyOrigin().startsWith("canonical_control_dialogue_progressive"))
+                checkpointTransferred=lease.transferPausedVoiceCheckpointToText(paused.turn());
+        }
+        if(checkpointTransferred){closeInternal(false,true);return lease.pausedVoiceTextCheckpointCurrent();}
         try{observeOwnerInterruption(runtime);}finally{closeInternal(false);}
+        return false;
     }
     void stop(){retireReviewedLanguageCandidates();stopInternal(true);}
     /** An explicit source selection closes the active microphone and
      * synthesis, but this same foreground conversation retains its already
      * reviewed accepted source receipts and shared native meaning. */
     void pauseForSourceChange(){stopInternal(false);}
-    private void stopInternal(boolean retireReviewedSpeech){
+    private void stopInternal(boolean retireReviewedSpeech){stopInternal(retireReviewedSpeech,false);}
+    private void stopInternal(boolean retireReviewedSpeech,boolean retainPausedCheckpoint){
         prefixUnderstanding.reset();wakeGate=null;wakeOnlyEpoch=0;ui.removeCallbacks(monitor);view.presencePlan(null);continuity.stop();cancelPending();retireArticulation();
         NativeVoiceRuntime old=runtime;runtime=null;NativeVoiceMicrophone.TurnCapture oldCapture=capture;capture=null;epoch=0;acceptedAcousticRevision=null;acceptedAcousticRecognition=null;ownerInterruptedEpoch=0;continuationDeliveryEpoch=0;recoverableAcousticAbstentionEpoch=0;untranscribedObservationEpoch=0;acousticRetryUsed=false;if(oldCapture!=null)oldCapture.retireSourceReceipt();
-        if(retireReviewedSpeech)lease.retireSpeechSources();else lease.discardPendingSpeechInputRetainingReviewedSources();
+        if(retireReviewedSpeech)lease.retireSpeechSources();else if(!retainPausedCheckpoint)lease.discardPendingSpeechInputRetainingReviewedSources();
         if(old!=null)old.close();if(oldCapture!=null)oldCapture.retireSourceReceipt();
     }
     @Override public void close(){closeInternal(true);}
     void closeForReviewedTextFollowup(){closeInternal(false);}
-    private void closeInternal(boolean retireReviewedSpeech){
-        if(closed)return;retireReviewedLanguageCandidates();closed=true;prefixUnderstanding.close();stopInternal(retireReviewedSpeech);
+    private void closeInternal(boolean retireReviewedSpeech){closeInternal(retireReviewedSpeech,false);}
+    private void closeInternal(boolean retireReviewedSpeech,boolean retainPausedCheckpoint){
+        if(closed)return;retireReviewedLanguageCandidates();closed=true;prefixUnderstanding.close();stopInternal(retireReviewedSpeech,retainPausedCheckpoint);
         // A text-mode handoff retains only the selected presentation, never
         // the microphone, an engine handle or the old candidate's authority.
         if(!retireReviewedSpeech){

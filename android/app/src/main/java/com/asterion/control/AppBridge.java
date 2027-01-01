@@ -114,9 +114,11 @@ final class AppBridge {
    * a durable acquisition request. Use the same exact installed signer and
    * current owner peer approval as the public bridge. Never allocate one
    * permanent dispatch journal entry for every ten-second heartbeat. */
-  static JSONObject observeNexusDownloadRoute(Context context,JSONObject observation)throws Exception{
+  static JSONObject observeNexusDownloadRoute(Context context,JSONObject observation,String peerIdentity)throws Exception{
     Context app=context.getApplicationContext();String pkg="com.asterion.nexus";
     Approval expected=currentApproval(app,pkg);
+    if(!approvalIdentity(pkg,expected).equals(peerIdentity))
+      throw new SecurityException("Route activation belongs to another peer approval");
     Bundle args=new Bundle();args.putInt("protocol_version",1);
     args.putString("request_id","route-"+java.util.UUID.randomUUID());
     args.putString("action","download.route.observe");
@@ -399,6 +401,7 @@ final class AppBridge {
         .putString("approval_epoch:"+pkg,java.util.UUID.randomUUID().toString()).commit();
       if(!saved)throw new IllegalStateException("Could not persist local owner approval");
     }
+    if("com.asterion.nexus".equals(pkg))ControlNexusRoutePublisher.changed();
     return new JSONObject().put("package",pkg).put("approved",approve)
       .put("protocol","asterion.v1");
   }

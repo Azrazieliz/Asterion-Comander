@@ -298,7 +298,7 @@ def save_transfer_receipt(row: dict) -> dict:
             "phone_transfer_id","sha256","direction","export_id","destination_key","destination_parent_key","pairing_key",
             "publication_pending","staging_file_key","prefix_sha256","source_key","transfer_protocol","prepared_bundle_sha256",
             "cancellation_requested","stop_requested","stop_requested_at","remote_cancel_dispatched","batch_parent_id",
-            "expected_export_name","expected_export_size","expected_export_sha256")
+            "expected_export_name","expected_export_size","expected_export_sha256","receive_worker_key")
     record={k:row[k] for k in fields if k in row}
     if record.get("error"):
         record["error"]="Transfer requires status review"
@@ -322,7 +322,7 @@ def save_transfer_receipt(row: dict) -> dict:
                     # silently replace the authorized source or phone.
                     for field in ("direction","source_key","pairing_key","destination_key","destination_parent_key","export_id",
                                   "phone_transfer_id","sha256","transfer_protocol","staging_file_key","prepared_bundle_sha256",
-                                  "expected_export_name","expected_export_size","expected_export_sha256","batch_parent_id"):
+                                  "expected_export_name","expected_export_size","expected_export_sha256","batch_parent_id","receive_worker_key"):
                         if field in previous and previous[field]!=record.get(field):
                             raise ValueError("Transfer receipt identity changed")
                     # Stop survives stale progress and worker epochs. A queued
