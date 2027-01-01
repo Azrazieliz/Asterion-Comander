@@ -3441,6 +3441,7 @@ public final class ControlCognitionActivity extends Activity {
             addAction(row,"Retain reusable source system…",()->retainCompositeSourceSystem(composite,sheet));
         if(sheet!=null&&value instanceof JSONObject generated&&generatedSystemFiles(generated)!=null){
             row.primary("Browse generated files",()->browseGeneratedSystem(generated,sheet));
+            addAction(row,"Continue from generated project source…",()->reviewGeneratedRepository(generated,sheet));
             row.primary("asterion.control.mechanism-invention/1".equals(generated.opt("schema"))?"Export invented mechanism source ZIP":"asterion.control.interface-invention/1".equals(generated.opt("schema"))?"Export interactive application source ZIP":"Export generated project ZIP",()->exportGeneratedSystem(generated,sheet));
         }
         if(sheet!=null&&value instanceof JSONObject result&&sourceDraftChanges(result)!=null){
@@ -3658,6 +3659,109 @@ public final class ControlCognitionActivity extends Activity {
             !"isolated-interconnected-system-source-constructed".equals(result.opt("state"))||
             !Boolean.FALSE.equals(result.opt("publicationAuthorized"))||!Boolean.FALSE.equals(result.opt("originalSnapshotModified")))return null;
         JSONArray files=result.optJSONArray("files");return files==null||files.length()==0?null:files;
+    }
+    private record GeneratedRepositoryOwner(WorkOwner work,String project,String conversation){
+        boolean current(ControlCognitionRuntime runtime){
+            return runtime!=null&&runtime==ControlCognitionRuntime.existing()&&
+                runtime.generatedWorkSnapshotCurrent(work.id(),work.exactResultDigest(),project,conversation);
+        }
+    }
+    private void reviewGeneratedRepository(JSONObject result,WorkEvidence sheet){
+        if(!alive||!started||repositoryImporting||readingImport||!evidenceDialogs.containsValue(sheet))return;
+        try{
+            WorkOwner selected=sheet.exportOwner(state);JSONObject task=sheet.row(state);
+            if(selected==null||task==null)return;
+            WorkOwner work=selected.exactResult(ControlCognitiveTasks.requestSha256(result));JSONObject request=task.getJSONObject("request");
+            String project=request.optString("project","General"),conversation=request.optString("conversation_id","");
+            if(!exactWorkProject(project)||!work.current(state))throw new SecurityException("Generated source scope changed");
+            GeneratedRepositoryOwner origin=new GeneratedRepositoryOwner(work,project,conversation);
+            ControlCognitionRuntime currentRuntime=runtime;
+            showNotice("Reviewing exact generated source inventory…");
+            reads.execute(()->{
+                try{
+                    JSONObject reopened=currentRuntime.reviewGeneratedWorkSnapshot(work.id(),work.exactResultDigest(),project,conversation);
+                    GeneratedRepositorySnapshot.Inventory inventory=GeneratedRepositorySnapshot.inspect(generatedSystemFiles(reopened),work.id(),work.exactResultDigest());
+                    ui.post(()->{
+                        if(!alive||!started||!work.current(state)||!evidenceDialogs.containsValue(sheet)||repositoryImporting||readingImport)return;
+                        if(inventory.included()==0){showNotice("This generated result has no eligible repository text sources. Its exact files remain exportable.");return;}
+                        showGeneratedRepositoryReview(origin,inventory,sheet);
+                    });
+                }catch(Exception changed){ui.post(()->{if(alive&&started)showNotice("The original generated source inventory could not be verified. No material retained.");});}
+            });
+        }catch(Exception unavailable){showNotice("The exact generated Work source is not available for continuation.");}
+    }
+    private void showGeneratedRepositoryReview(GeneratedRepositoryOwner origin,GeneratedRepositorySnapshot.Inventory inventory,WorkEvidence sheet){
+        if(!alive||!started||!origin.work().current(state)||!evidenceDialogs.containsValue(sheet)||readingImport||repositoryImporting)return;
+        LinearLayout form=form();
+        form.addView(text("Original project: "+origin.project(),16,DesignSystem.TEXT,true));gap(form,8);
+        form.addView(text(inventory.repository()+"\n"+inventory.revision(),12,DesignSystem.MUTED,false));gap(form,8);
+        form.addView(text(inventory.included()+" source files to retain · "+(inventory.rows().size()-inventory.included())+" omitted · "+inventory.bytes()+" bytes",14,DesignSystem.TEXT,true));
+        form.addView(text("Control will retain only the listed exact textual sources as a generated candidate snapshot in this original project. It is not a Git revision, a qualified implementation, a complete binary artifact or an authorization to run, compile, publish or replace the original. Omitted assets remain in the original Work result.",13,DesignSystem.MUTED,false));
+        EditText moduleRoot=editor("Python import root (optional; . = generated root)",false);form.addView(moduleRoot);gap(form,8);
+        for(var row:inventory.rows()){
+            TextView detail=text(row.label(),12,row.included()?DesignSystem.TEXT:DesignSystem.MUTED,false);detail.setTextIsSelectable(true);form.addView(detail);
+        }
+        ScrollView scroll=new ScrollView(this);scroll.addView(form);
+        AlertDialog confirm=new AlertDialog.Builder(this).setTitle("Retain generated source for continued engineering").setView(scroll)
+            .setNegativeButton("Cancel",null).setPositiveButton("Retain and index",null).create();
+        confirm.setOnShowListener(ignored->confirm.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{
+            if(!alive||!started||!origin.work().current(state)||!evidenceDialogs.containsValue(sheet)||readingImport||repositoryImporting)return;
+            try{
+                String root=moduleRoot.getText().toString().strip();
+                java.util.List<String> modules=GeneratedRepositorySnapshot.modules(inventory,root);
+                if(inventory.largest()>RepositoryFolderIntake.currentStagingAllowance()||inventory.bytes()>getNoBackupFilesDir().getUsableSpace()/2){
+                    showNotice("The reviewed source snapshot exceeds current staging memory or available storage. No file was retained.");return;
+                }
+                confirm.dismiss();retainGeneratedRepository(origin,inventory,modules);
+            }catch(Exception invalid){moduleRoot.setError("Invalid import root or duplicate Python module identity");}
+        }));
+        evidenceDialogs.put(confirm,sheet);confirm.setOnDismissListener(d->evidenceDialogs.remove(confirm));confirm.show();
+    }
+    private void retainGeneratedRepository(GeneratedRepositoryOwner origin,GeneratedRepositorySnapshot.Inventory inventory,java.util.List<String> modules){
+        if(!alive||!started||readingImport||repositoryImporting||!origin.work().current(state))return;
+        readingImport=true;repositoryImporting=true;
+        ControlCognitionRuntime currentRuntime=runtime;
+        repositoryProgress=new AlertDialog.Builder(this).setTitle("Retaining generated source snapshot")
+            .setMessage("Verifying original candidate bytes, retaining selected sources and queuing the existing native repository index. No source executes.")
+            .setNegativeButton("Cancel",(d,w)->repositoryImporting=false).setCancelable(false).create();repositoryProgress.show();
+        try{reads.execute(()->{
+            ArrayList<ControlRepositoryAcquisition.Selection> sources=new ArrayList<>();
+            String issue="",id="";boolean submitted=false;
+            try{
+                WorkOwner owner=origin.work();
+                if(!alive||!repositoryImporting||!origin.current(currentRuntime))throw new InterruptedException("Generated source selection ended");
+                JSONObject reopened=currentRuntime.reviewGeneratedWorkSnapshot(owner.id(),owner.exactResultDigest(),origin.project(),origin.conversation());
+                JSONArray files=generatedSystemFiles(reopened);
+                GeneratedRepositorySnapshot.Inventory current=GeneratedRepositorySnapshot.inspect(files,owner.id(),owner.exactResultDigest());
+                if(!inventory.equals(current)||modules.size()!=inventory.rows().size())throw new SecurityException("Original generated inventory changed");
+                java.util.List<GeneratedWorkFiles.Entry> entries=GeneratedWorkFiles.manifest(files);
+                for(int i=0;i<inventory.rows().size();i++){
+                    GeneratedRepositorySnapshot.Row row=inventory.rows().get(i);if(!row.included())continue;
+                    if(!alive||!repositoryImporting||Thread.currentThread().isInterrupted()||!origin.current(currentRuntime))
+                        throw new InterruptedException("Generated source selection ended");
+                    String original=GeneratedRepositorySnapshot.read(entries.get(i),row);
+                    if(row.extent()>getNoBackupFilesDir().getUsableSpace()/2)throw new java.io.IOException("Insufficient source storage");
+                    JSONObject receipt=currentRuntime.retainRepositoryFile(origin.project(),inventory.repository(),inventory.revision(),row.path(),original,row.sha256());
+                    JSONObject retained=receipt.optJSONObject("receipt");
+                    if(!row.sha256().equals(receipt.opt("sha256"))||!"project".equals(receipt.opt("retention"))||
+                        retained==null||!Boolean.TRUE.equals(retained.opt("committed")))throw new java.io.IOException("Generated source retention not confirmed");
+                    sources.add(new ControlRepositoryAcquisition.Selection(receipt.getString("source_id"),inventory.revision(),row.sha256(),row.path(),modules.get(i)));
+                }
+                if(sources.size()!=inventory.included()||!alive||!repositoryImporting||!origin.current(currentRuntime))
+                    throw new InterruptedException("Generated source selection ended");
+                submitted=true;id=currentRuntime.submitRetainedRepository(origin.project(),inventory.repository(),inventory.revision(),java.util.List.copyOf(sources));
+            }catch(InterruptedException stopped){issue="Retention stopped. Confirmed individual candidate files remain in the original project; no partial repository index was queued.";}
+            catch(Exception unavailable){issue=submitted?"Index submission was not confirmed. Inspect Native Work before retrying. Confirmed source files remain retained.":"The complete reviewed generated source selection could not be confirmed. Individual confirmed files remain retained; no partial repository index was queued.";}
+            String resultId=id,resultIssue=issue;int retained=sources.size();
+            ui.post(()->{
+                readingImport=false;repositoryImporting=false;if(repositoryProgress!=null){repositoryProgress.dismiss();repositoryProgress=null;}
+                if(!alive||!started)return;
+                if(!resultId.isEmpty()){select("Work");showNotice("Generated candidate snapshot retained in "+origin.project()+": "+retained+" source files. Native repository indexing queued; no execution or qualification.");refresh();}
+                else{showNotice(resultIssue+" Confirmed files: "+retained+" of "+inventory.included());refresh();}
+            });
+        });}catch(java.util.concurrent.RejectedExecutionException destroyed){
+            readingImport=false;repositoryImporting=false;if(repositoryProgress!=null){repositoryProgress.dismiss();repositoryProgress=null;}showNotice("Generated source continuation could not start.");
+        }
     }
     private void browseGeneratedSystem(JSONObject result,WorkEvidence sheet){
         if(!alive||!started||!evidenceDialogs.containsValue(sheet))return;

@@ -133,6 +133,27 @@ final class AssistantSession {
     final ExecutorService artifactExportWork=Executors.newSingleThreadExecutor();
     private AssistantConversation deletingConversation;
     boolean deletingConversation(){return deletingConversation!=null;}
+    /** Owner explicitly retained one exact ordinary typed Elysium exchange.
+     * Append only after confirming the original selected canonical object and
+     * save/reuse state. Native context is not copied: exact source admission
+     * on the next ordinary native turn supplies both roles. */
+    boolean retainElysiumOrdinaryExchange(Context context,AssistantConversation owner,long revision,ElysiumOrdinaryHandoff.Exchange exchange){
+        if(busy()||conversation!=owner||owner.revision!=revision||exchange==null||!ControlAssistantPreferences.reuseHistory(context)||BrowserResearchText.PROJECT.equals(owner.project))return false;
+        int originalSize=owner.messages.size();String oldTitle=owner.title;
+        try{
+            if(!exchange.valid())return false;
+            for(var prior:owner.messages)if(prior.retainedElysiumOrdinaryExchange!=null&&exchange.ownerSource().equals(prior.retainedElysiumOrdinaryExchange.optString("actualOriginalElysiumOwnerSource")))return false;
+            var question=new AssistantConversation.Message(UUID.randomUUID().toString(),"user",exchange.ownerText(),"completed");
+            var reply=new AssistantConversation.Message(UUID.randomUUID().toString(),"assistant",exchange.replyText(),"completed");
+            reply.nativeOutcomePresentation=ControlObjectiveOutcome.restorePresentationSummary(exchange.presentation(),exchange.replyText());
+            reply.retainedElysiumOrdinaryExchange=exchange.stored(owner.project,owner.id,question.id,reply.id);
+            if(originalSize==0&&!owner.titleCustomized){String title=exchange.ownerText().strip().replace('\n',' ');owner.title=title.substring(0,Math.min(64,title.length()));}
+            owner.messages.add(question);owner.messages.add(reply);
+            if(!ControlAssistantPreferences.reuseHistory(context))throw new SecurityException("elysium_handoff_history_revoked");
+            ControlAssistantMemory.saveConversation(context,owner);
+        }catch(Exception failure){owner.messages.subList(originalSize,owner.messages.size()).clear();owner.title=oldTitle;return false;}
+        owner.revision++;persistenceIssue="";status="";changed();return true;
+    }
     /** Persist the observed metadata as one history update, or leave all original data intact. */
     boolean updateConversationMetadata(Context context,AssistantConversation.Review review,
                                        String title,String project){
@@ -546,6 +567,7 @@ final class AssistantSession {
         response.reviewedEvidence=reviewedTurn;
         boolean conversationTurn=source.sourceId.isEmpty()&&image==null&&captures==null&&!reviewedTurn;
         final java.util.List<String> antecedentHistory=conversationTurn?ControlConversationAntecedents.history(target.messages,source.id):java.util.List.of();
+        final boolean hasSelectedElysiumRetention=conversationTurn&&retain&&target.messages.stream().anyMatch(m->m.retainedElysiumOrdinaryExchange!=null);
         java.util.List<AssistantActionRecord> liveReceipts=new java.util.ArrayList<>();
         if(!retain)for(AssistantConversation.Message m:target.messages)if(m.actionRecord!=null)liveReceipts.add(m.actionRecord);
         if(conversationTurn&&retain)response.nativeTaskId="conversation-work:"+UUID.randomUUID();
@@ -623,6 +645,11 @@ final class AssistantSession {
                     }catch(InterruptedException stopped){throw stopped;}
                     catch(Exception unavailable){if(retrieved==null||retrieved.passages().isEmpty())retrieved=new ControlAssistantMemory.ProjectSearch("","unavailable",java.util.List.of());}
                 }
+                ControlAssistantMemory.ElysiumHandoffSearch retainedElysium=null;
+                if(hasSelectedElysiumRetention&&ControlAssistantPreferences.reuseHistory(app)){
+                    try{retainedElysium=ControlAssistantMemory.retainedElysiumHistory(app,project,target.id,request::isCancelled);}
+                    catch(InterruptedException stopped){throw stopped;}catch(Exception unavailable){retainedElysium=new ControlAssistantMemory.ElysiumHandoffSearch(java.util.List.of(),true);}
+                }
                 ControlAssistantMemory.HistoricalOwnerSearch historicalOwner=null;
                 if(automaticLookup){
                     try{historicalOwner=ControlAssistantMemory.historicalOwnerEvidence(app,project,target.id,admittedPrompt+(historicalRetrievalHint.isBlank()?"":" "+historicalRetrievalHint),request);}
@@ -666,9 +693,11 @@ final class AssistantSession {
                 final boolean hasAutomaticSources=automaticSources!=null&&!automaticSources.passages().isEmpty();
                 final ControlAssistantMemory.HistoricalOwnerSearch historicalOriginalOwner=historicalOwner;
                 final boolean hasHistoricalOwner=historicalOriginalOwner!=null&&!historicalOriginalOwner.passages().isEmpty();
+                final ControlAssistantMemory.ElysiumHandoffSearch handoff=retainedElysium;
+                final boolean hasRetainedElysium=handoff!=null&&!handoff.passages().isEmpty();
                 final String searchCoverage=automaticSources==null?"":automaticSources.coverage();
-                final boolean incompleteRetrieval=java.util.Set.of("bounded/partial","incomplete/damaged","unavailable").contains(searchCoverage)||(historicalOriginalOwner!=null&&historicalOriginalOwner.partial());
-                reviewedPath=reviewedTurn||hasAutomaticSources||hasAutomaticWork||hasArchivedRepresentations||hasHistoricalOwner||connection!=null;
+                final boolean incompleteRetrieval=java.util.Set.of("bounded/partial","incomplete/damaged","unavailable").contains(searchCoverage)||(historicalOriginalOwner!=null&&historicalOriginalOwner.partial())||(handoff!=null&&handoff.partial());
+                reviewedPath=reviewedTurn||hasAutomaticSources||hasAutomaticWork||hasArchivedRepresentations||hasHistoricalOwner||hasRetainedElysium||connection!=null;
                 if(reviewedPath){
                     ControlReviewedEvidence evidence=new ControlReviewedEvidence(app);
                     ControlCognitionRuntime runtime=ControlCognitionRuntime.get(app);
@@ -685,6 +714,7 @@ final class AssistantSession {
                     final java.util.List<ControlAssistantMemory.ProjectPassage> initialPassages=hasAutomaticSources?
                         evidence.projectPassages(project,automaticSources,request::isCancelled):java.util.List.of();
                     if(hasHistoricalOwner)evidence.historicalOwnerPassages(project,historicalOriginalOwner,request::isCancelled);
+                    if(hasRetainedElysium)evidence.retainedElysiumPassages(project,target.id,handoff,request::isCancelled);
                     final boolean initialSpecialistImageOnly=imageOnly&&initialPassages.isEmpty()&&!hasHistoricalOwner;
                     final ControlCognitionRuntime.AutomaticWorkRecall admittedAutomaticWork=hasAutomaticWork?evidence.automaticWork(project,target.id,automaticWork,request::isCancelled):new ControlCognitionRuntime.AutomaticWorkRecall(java.util.List.of(),false);
                     if(admittedAutomaticWork.partial())incompleteWorkRecall.set(true);
@@ -713,7 +743,8 @@ final class AssistantSession {
                         inSessionVisualMemory.clear();
                         evidence.selectedImageComparisonSummary(multipleImages.size(),summaries,pins,unresolved);
                     }else if(image!=null&&visualPdf){
-                        evidence.visualDocument(ControlPdfVisualSourceEvidence.inspect(app,image,admittedPrompt,request::isCancelled));
+                        if(ControlOfficeSourceProjection.PPTX.equals(app.getContentResolver().getType(image)))evidence.visualOfficeDocument(ControlOfficeVisualSourceEvidence.inspect(app,image,admittedPrompt,request::isCancelled),image);
+                        else evidence.visualDocument(ControlPdfVisualSourceEvidence.inspect(app,image,admittedPrompt,request::isCancelled));
                     }else if(image!=null&&recording){
                         JSONObject temporal=ControlVideoRecordingEvidence.analyze(app,image,admittedPrompt,request::isCancelled);
                         evidence.recording(temporal);

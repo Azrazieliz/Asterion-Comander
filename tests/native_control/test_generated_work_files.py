@@ -31,6 +31,14 @@ public class JSONArray extends java.util.ArrayList<Object>{
     public JSONObject getJSONObject(int i){return (JSONObject)get(i);}
 }
 ''')
+    # Reuse the production path/credential/cache exclusions and optional
+    # Python import identity, without mocking the eligibility logic.
+    intake=(ROOT/"RepositoryFolderIntake.java").read_text()
+    intake_host=tmp_path/"RepositoryFolderIntake.java"
+    intake_host.write_text("package com.asterion.control;\nimport java.io.*;import java.nio.charset.StandardCharsets;import java.util.*;\n"+
+        "class FolderBundle {static class Node {String name;boolean directory;Node(String id,String name,boolean directory,long size,long modified){this.name=name;this.directory=directory;}}}\n"+
+        "class RepositoryFolderIntake {\n"+intake[intake.index("    private static String segment("):intake.index("    static Inventory inventory(")]+
+        intake[intake.index("    static String module("):])
     host = tmp_path / "GeneratedFilesHost.java"
     host.write_text(r'''
 package com.asterion.control;
@@ -75,12 +83,33 @@ class GeneratedFilesHost{
         denied(()->GeneratedWorkFiles.checkedBytes(GeneratedWorkFiles.manifest(new JSONArray().put(second.put("bytes",new JSONArray().put(0).put(1).put("255")))).get(0)));
         var html=GeneratedWorkFiles.manifest(new JSONArray().put(source("preview.html","<h1>Local</h1>"))).get(0);
         check(html.mime().equals("text/html"));
-        System.out.println("Generated file identities, exact text/binary bytes, malformed inputs and complete Unicode pagination passed");
+        String resultPin="1".repeat(64);
+        var files=new JSONArray().put(source("src/main.rs","fn main(){}")).put(source("src/newlang.zig","hello")).put(source("src/empty.py",""))
+            .put(source(".git/config","private metadata")).put(source("src/.env","password=secret")).put(source("node_modules/x.js","cache"))
+            .put(new JSONObject().put("path","assets/image.png").put("bytes",new JSONArray().put(0).put(1).put(255)).put("sha256",hash(binary)));
+        var inventory=GeneratedRepositorySnapshot.inspect(files,"work-id",resultPin);
+        check(inventory.included()==3&&inventory.rows().size()==7&&inventory.repository().equals("Control-generated-work:work-id")&&
+            inventory.revision().equals("generated-result-sha256:"+resultPin));
+        check(inventory.rows().get(3).omitted().contains("metadata")&&inventory.rows().get(4).omitted().contains("credential")&&
+            inventory.rows().get(5).omitted().contains("cache")&&!inventory.rows().get(6).included());
+        var candidateEntries=GeneratedWorkFiles.manifest(files);
+        check(GeneratedRepositorySnapshot.read(candidateEntries.get(0),inventory.rows().get(0)).equals("fn main(){}"));
+        check(GeneratedRepositorySnapshot.read(candidateEntries.get(2),inventory.rows().get(2)).isEmpty());
+        denied(()->GeneratedRepositorySnapshot.read(candidateEntries.get(1),inventory.rows().get(0)));
+        denied(()->GeneratedRepositorySnapshot.read(candidateEntries.get(4),inventory.rows().get(4)));
+        check(GeneratedRepositorySnapshot.modules(inventory,"src").get(2).equals("empty"));
+        var changed=new JSONArray().put(source("src/main.rs","fn main(){println!(\"different\");}"));
+        check(!GeneratedRepositorySnapshot.inspect(changed,"work-id",resultPin).equals(inventory));
+        denied(()->GeneratedRepositorySnapshot.inspect(new JSONArray().put(source("src/file.rs","bad").put("sha256","0".repeat(64))),"work-id",resultPin));
+        denied(()->GeneratedRepositorySnapshot.inspect(new JSONArray().put(source("src/file.rs","\uD800")),"work-id",resultPin));
+        var conflict=GeneratedRepositorySnapshot.inspect(new JSONArray().put(source("src/pkg.py","")).put(source("src/pkg/__init__.py","")),"work-id",resultPin);
+        denied(()->GeneratedRepositorySnapshot.modules(conflict,"src"));
+        System.out.println("Generated exact file identities, Unicode, source-only continuation, original exclusions, immutable inventory and module binding passed");
     }
 }
 ''')
     subprocess.run([javac, "-d", str(tmp_path), str(json/"JSONObject.java"), str(json/"JSONArray.java"),
-                    str(ROOT/"GeneratedWorkFiles.java"), str(host)], check=True)
+                    str(ROOT/"GeneratedWorkFiles.java"), str(ROOT/"GeneratedRepositorySnapshot.java"), str(intake_host), str(host)], check=True)
     subprocess.run([java, "-cp", str(tmp_path), "com.asterion.control.GeneratedFilesHost"], check=True)
 
 
@@ -93,3 +122,18 @@ def test_preview_is_exact_retained_work_and_never_activates_html():
     assert "GeneratedWorkFiles.manifest(generatedSystemFiles(result))" in preview
     assert "settings.setJavaScriptEnabled(false)" in preview and "settings.setBlockNetworkLoads(true)" in preview
     assert "settings.setAllowFileAccess(false)" in preview and "settings.setAllowContentAccess(false)" in preview
+
+def test_generated_repository_continuation_reuses_exact_native_project_index():
+    code=(ROOT/"ControlCognitionActivity.java").read_text()
+    runtime=(ROOT/"ControlCognitionRuntime.java").read_text()
+    assert 'addAction(row,"Continue from generated project source…",()->reviewGeneratedRepository(generated,sheet))' in code
+    route=code[code.index("    private record GeneratedRepositoryOwner("):code.index("    private void browseGeneratedSystem(")]
+    assert "reviewGeneratedWorkSnapshot" in route and "inventory.equals(current)" in route
+    assert "currentRuntime.retainRepositoryFile(origin.project(),inventory.repository(),inventory.revision(),row.path(),original,row.sha256())" in route
+    assert "currentRuntime.submitRetainedRepository(origin.project(),inventory.repository(),inventory.revision(),java.util.List.copyOf(sources))" in route
+    assert "sources.size()!=inventory.included()" in route and "origin.current(currentRuntime)" in route
+    assert "No source executes" in route and "original project" in route
+    guard=runtime[runtime.index("    JSONObject reviewGeneratedWorkSnapshot("):runtime.index("    JSONObject retainRepositoryFile(")]
+    assert "tasks.reviewedResultCurrent(taskId,digest,project,conversation)" in guard
+    assert "digest.equals(ControlCognitiveTasks.requestSha256(result))" in guard
+    assert "project.equals(request.optString" in guard and "conversation.equals(request.optString" in guard

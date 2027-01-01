@@ -92,6 +92,41 @@ fn presentation(p:&Package,main:&str,deep:bool)->Result<Value,String>{
  slides.push(json!({"slideId":id,"part":path,"partSha256":hash(p.get(&path).ok_or_else(||fail("slide missing"))?),"shapes":shapes}));}
  Ok(json!({"kind":"presentation","slides":slides,"renderedAppearanceEstablished":false,"animationOrMediaExecuted":false}))
 }
+/// Exact embedded raster relationships in owner-selected PPTX. This
+/// reuses the already pinned package, slide identities and XML namespace
+/// reader. Repeated placements are retained independently from image bytes.
+fn embedded_presentation_rasters(p:&Package,model:&Value,budget:&mut asterion_store::owned_inference::Budget,cancel:&AtomicBool)->Result<Value,String>{
+ const DRAWING:&str="http://schemas.openxmlformats.org/drawingml/2006/main";
+ let mut images=BTreeMap::<String,(String,Vec<Value>)>::new();let mut unresolved=vec![];
+ for (ordinal,slide) in model["slides"].as_array().into_iter().flatten().enumerate(){stop(cancel)?;
+  let path=required(slide,"part")?;let slide_sha=required(slide,"partSha256")?;let tree=part_tree(p,path,PRESENTATION,"sld")?;
+  let pics=tree.desc(tree.root,"pic");if pics.is_empty(){continue;}
+  let rels=match relations(p,path){Ok(v)=>v,Err(e)=>{unresolved.push(json!({"slideOrdinal":ordinal+1,"reason":e}));continue}};
+  let mut counts=BTreeMap::<String,usize>::new();for &i in &pics{if tree.namespace(i)==Some(PRESENTATION){if let Some(id)=tree.first(i,"cNvPr").and_then(|n|tree.attr(n,"id")){*counts.entry(id.to_owned()).or_default()+=1;}}}for i in pics{stop(cancel)?;if tree.namespace(i)!=Some(PRESENTATION){continue;}
+   let Some(meta)=tree.first(i,"cNvPr").filter(|n|tree.namespace(*n)==Some(PRESENTATION))else{unresolved.push(json!({"slideOrdinal":ordinal+1,"reason":"original picture metadata missing"}));continue;};
+   let Some(id)=tree.attr(meta,"id").filter(|s|s.parse::<u32>().is_ok_and(|id|id>0))else{unresolved.push(json!({"slideOrdinal":ordinal+1,"reason":"original picture identity absent"}));continue;};
+   if counts.get(id)!=Some(&1)||slide["shapes"].as_array().into_iter().flatten().any(|v|v["shapeId"]==id){unresolved.push(json!({"slideOrdinal":ordinal+1,"shapeId":id,"reason":"ambiguous original slide picture identity"}));continue;}
+   let candidates=tree.desc(i,"blip").into_iter().filter(|n|tree.namespace(*n)==Some(DRAWING)).filter_map(|n|{
+    tree.nodes[n].attrs.iter().find_map(|(key,value)|{let(prefix,local)=key.split_once(':')?;if local!="embed"{return None;}let ns=format!("xmlns:{prefix}");let mut at=Some(n);while let Some(k)=at{if let Some(v)=tree.attr(k,&ns){return (v==OFFICE_REL).then_some(value.as_str());}at=tree.nodes[k].parent;}None})}).collect::<Vec<_>>();
+   let [rid]=candidates.as_slice()else{unresolved.push(json!({"slideOrdinal":ordinal+1,"shapeId":id,"reason":"no unique internal embedded raster relationship"}));continue;};
+   let media=match by_id(&rels,rid,"image"){Ok(v)=>v,Err(e)=>{unresolved.push(json!({"slideOrdinal":ordinal+1,"shapeId":id,"reason":e}));continue;}};
+   let Some(raw)=p.get(&media)else{unresolved.push(json!({"slideOrdinal":ordinal+1,"shapeId":id,"reason":"embedded image part missing"}));continue;};
+   let format=if raw.starts_with(b"\x89PNG\r\n\x1a\n"){"png"}else if raw.starts_with(b"\xff\xd8\xff"){"jpeg"}else if raw.starts_with(b"RIFF")&&raw.get(8..12)==Some(b"WEBP".as_slice()){"webp"}else{unresolved.push(json!({"slideOrdinal":ordinal+1,"shapeId":id,"reason":"embedded source is not an admitted still PNG, JPEG or WebP raster"}));continue;};
+   let placement=json!({"slideOrdinal":ordinal+1,"slideId":slide["slideId"],"slidePart":path,"slidePartSha256":slide_sha,"pictureShapeId":id,"pictureName":tree.attr(meta,"name"),"pictureDescription":tree.attr(meta,"descr"),"imageRelationshipId":rid,
+      "originalLocalPictureGeometryEmu":tree.first(i,"xfrm").filter(|n|tree.namespace(*n)==Some(DRAWING)).map(|n|{let a=tree.child(n,"off");let b=tree.child(n,"ext");json!({"x":a.and_then(|m|tree.attr(m,"x")),"y":a.and_then(|m|tree.attr(m,"y")),"width":b.and_then(|m|tree.attr(m,"cx")),"height":b.and_then(|m|tree.attr(m,"cy"))})}),
+      "renderedSlidePlacementEstablished":false});
+   budget.reserve(super::engineering::resident_bytes(&placement)?).map_err(|e|e.to_string())?;images.entry(media).or_insert_with(||(format.into(),vec![])).1.push(placement);
+  }
+ }
+ let mut admitted=vec![];let mut pending=0usize;let mut available=budget.max_bytes.saturating_sub(budget.live_bytes)/2;
+ for (part,(format,placements)) in images{stop(cancel)?;let raw=p.get(&part).ok_or_else(||fail("exact embedded media part"))?;
+  // Native JSON byte arrays consume substantially more than the archive.
+  // Keep the entire placement inventory even when no byte carrier fits.
+  let required=(raw.len() as u64).saturating_mul(32);let allowed=required<=available&&budget.max_work.saturating_sub(budget.work)>=raw.len() as u64;
+  let row=if allowed{budget.reserve(required).map_err(|e|e.to_string())?;budget.charge(raw.len()as u64,cancel).map_err(|e|e.to_string())?;available=available.saturating_sub(required);json!({"part":part,"format":format,"originalMediaSha256":hash(raw),"byteLength":raw.len(),"placements":placements,"bytes":raw,"actualOriginalMediaBytesAdmitted":true})}else{pending+=1;json!({"part":part,"format":format,"originalMediaSha256":hash(raw),"byteLength":raw.len(),"placements":placements,"actualOriginalMediaBytesAdmitted":false})};admitted.push(row);
+ }
+ Ok(json!({"schema":"asterion.control.original-presentation-embedded-raster-sources/1","actualSourceMedia":admitted,"actualUnresolvedPictureReferences":unresolved,"actualResourceDeferredMediaCount":pending,"fullSlideRendered":false,"externalRetrievalPerformed":false,"externalEffectsAuthorized":false}))
+}
 fn model(p:&Package,mime:&str,deep:bool)->Result<Value,String>{let roots=relations(p,"")?;let main=relation_kind(&roots,"officeDocument")?;
  match mime{"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"=>spreadsheet(p,&main,deep),"application/vnd.openxmlformats-officedocument.presentationml.presentation"=>presentation(p,&main,deep),_=>Err(fail("supported ordinary XLSX or PPTX MIME required"))}
 }
@@ -107,7 +142,7 @@ pub(crate) fn execute(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
    let result=result.and_then(|_|budget.reserve(before["nativePureFormulaGraph"].to_string().len()as u64*4+128).map_err(|e|e.to_string()));
    if let Err(reason)=result{stop(cancel)?;before["nativePureFormulaGraph"]=json!({"state":"resource-or-interpretation-unresolved","unresolvedReason":reason,"originalCachedValuesUnchanged":true,"externalRetrievalPerformed":false});}
  }
- if q["operation"]=="cognition.integration.office.observe"{return Ok(json!({"schema":"asterion.control.conventional-office-observation/1","state":"observed","originalSource":original_source,"originalSha256":sha,"mime":mime,"actualPartCount":package.len(),"model":before,"externalRetrievalPerformed":false,"externalEffectsAuthorized":false,"fullPackageInterpretationEstablished":false}));}
+ if q["operation"]=="cognition.integration.office.observe"{if q["includeEmbeddedRasterSources"]==true&&before["kind"]=="presentation"{let embedded=embedded_presentation_rasters(&package,&before,&mut budget,cancel)?;before["actualOriginalEmbeddedRasterSources"]=embedded;}return Ok(json!({"schema":"asterion.control.conventional-office-observation/1","state":"observed","originalSource":original_source,"originalSha256":sha,"mime":mime,"actualPartCount":package.len(),"model":before,"externalRetrievalPerformed":false,"externalEffectsAuthorized":false,"fullPackageInterpretationEstablished":false}));}
  if q["operation"]=="cognition.integration.office.plan"{return revision_objective::plan(q,&before);}
  if q["operation"]=="cognition.integration.office.analyze"{return analysis::answer(q,&before,memory,cancel);}
  if q["operation"]=="cognition.integration.office.report"{return report::build(q,&before,memory,&mut budget,cancel);}
@@ -140,4 +175,18 @@ fn revise(q:&Value,cancel:&AtomicBool,budget:&mut asterion_store::owned_inferenc
  for(path,bytes)in p.iter(){stop(cancel)?;budget.charge((bytes.len()as u64).saturating_mul(6)+1,cancel).map_err(|e|e.to_string())?;if path.ends_with('/'){writer.add_directory(path,options).map_err(|e|e.to_string())?;}else{writer.start_file(path,options).map_err(|e|e.to_string())?;writer.write_all(bytes).map_err(|e|e.to_string())?;}}
  let bytes=writer.finish().map_err(|e|e.to_string())?.into_inner();let sha=hash(&bytes);
  Ok(json!({"schema":"asterion.control.conventional-office-revision/1","state":"isolated-revision-created","originalSource":q["sourceRoot"],"originalSha256":q["sha256"],"candidateSha256":sha,"mime":mime,"candidateBytes":bytes,"changedParts":changed,"unchangedParts":untouched,"actualReopenedCandidateModel":after,"originalModified":false,"formulaExecuted":false,"externalRetrievalPerformed":false,"externalEffectsAuthorized":false,"publicationAuthorized":false}))
+}
+
+#[cfg(test)]
+mod embedded_picture_tests{
+ use super::*;
+ #[test]fn exact_source_picture_relationships_preserve_distinct_placements_and_ignore_external(){
+  let mut package=Package::new();let path="ppt/slides/slide4.xml";
+  let slide=format!(r#"<p:sld xmlns:p="{PRESENTATION}" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:r="{OFFICE_REL}"><p:cSld><p:spTree><p:pic><p:nvPicPr><p:cNvPr id="2" name="Left"/></p:nvPicPr><p:blipFill><a:blip r:embed="rId1"/></p:blipFill></p:pic><p:pic><p:nvPicPr><p:cNvPr id="3" name="Right"/></p:nvPicPr><p:blipFill><a:blip r:embed="rId1"/></p:blipFill></p:pic><p:pic><p:nvPicPr><p:cNvPr id="4"/></p:nvPicPr><p:blipFill><a:blip r:embed="rId2"/></p:blipFill></p:pic></p:spTree></p:cSld></p:sld>"#);
+  package.insert(path.into(),slide.as_bytes().to_vec());package.insert(rel_path(path),format!(r#"<Relationships xmlns="{REL_NS}"><Relationship Id="rId1" Type="{OFFICE_REL}/image" Target="../media/image3.png"/><Relationship Id="rId2" Type="{OFFICE_REL}/image" Target="https://example.invalid/never-fetch" TargetMode="External"/></Relationships>"#).into_bytes());
+  // Original compressed image carrier bytes, not a decoded raster or a semantic result.
+  let png=b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR\0\0\0\x01\0\0\0\x01\x08\x02\0\0\0\x90wS\xde\0\0\0\x0cIDAT\x08\xd7c\xf8\xcf\xc0\0\0\x03\x01\x01\0\x18\xdd\x8d\xb0\0\0\0\0IEND\xaeB`\x82";package.insert("ppt/media/image3.png".into(),png.to_vec());
+  let model=json!({"kind":"presentation","slides":[{"slideId":"260","part":path,"partSha256":hash(slide.as_bytes()),"shapes":[]} ]});let cancel=AtomicBool::new(false);let mut budget=asterion_store::owned_inference::Budget::new(1<<20,10000000);
+  let result=embedded_presentation_rasters(&package,&model,&mut budget,&cancel).unwrap();let media=result["actualSourceMedia"].as_array().unwrap();assert_eq!(media.len(),1);assert_eq!(media[0]["originalMediaSha256"],hash(png));assert_eq!(media[0]["bytes"],json!(png.as_slice()));assert_eq!(media[0]["placements"][0]["pictureShapeId"],"2");assert_eq!(media[0]["placements"][1]["pictureShapeId"],"3");assert_eq!(result["actualUnresolvedPictureReferences"].as_array().unwrap().len(),1);assert_eq!(result["fullSlideRendered"],false);assert_eq!(result["externalRetrievalPerformed"],false);
+ }
 }

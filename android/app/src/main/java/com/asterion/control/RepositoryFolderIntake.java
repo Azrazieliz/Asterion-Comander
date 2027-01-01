@@ -64,6 +64,20 @@ final class RepositoryFolderIntake {
             ||Set.of("makefile","dockerfile","license","readme","notice",".gitignore",".gitattributes",".editorconfig").contains(name))return null;
         return "not a recognized textual repository source";
     }
+    /** Apply exactly the existing repository exclusions to a canonical
+     * generated manifest path, including every parent directory. Explicit
+     * generated text sources may use unfamiliar extensions; credential and
+     * cache exclusions still apply. */
+    static String generatedSourceOmission(String path,boolean declaredText)throws IOException{
+        if(path==null||path.isBlank())throw new IOException("Invalid generated source path");
+        String[] parts=path.split("/",-1);
+        for(int i=0;i<parts.length;i++){
+            String name=segment(parts[i]);boolean directory=i<parts.length-1;
+            String reason=omission(new FolderBundle.Node(path,name,directory,0,-1));
+            if(reason!=null&&!(declaredText&&!directory&&"not a recognized textual repository source".equals(reason)))return reason;
+        }
+        return null;
+    }
     static Inventory inventory(FolderBundle.Tree tree,String root,BooleanSupplier active)throws Exception{
         current(active);FolderBundle.Node rootNode=tree.stat(root);
         if(!rootNode.directory||!root.equals(rootNode.id))throw new IOException("Selected root is not a directory");

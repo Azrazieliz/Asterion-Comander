@@ -797,7 +797,7 @@ final class ElysiumScreenUnderstanding {
             try{prunePresenceReceipts();}catch(Exception unavailable){/* native exact retirement remains authoritative */}
         }
         @Override public synchronized void close(){
-            if(closed)return;closed=true;if(cameraPin!=null)CURRENT_CAMERA_PHOTOS.remove(conversation(),cameraPin);cameraPin=null;cameraSources.clear();ElysiumCanonicalHistory.Pin canonical=canonicalOwnerPin;canonicalOwnerPin=null;if(canonical!=null)CURRENT_CANONICAL_OWNER_HISTORY.remove(conversation(),canonical);canonicalOwnerSources.clear();clearSuspendedVoicePresentation();clearCharacterVoices();retireUntranscribedAcousticSources();selectedForegroundInputLanguage=null;if(foregroundOnly!=null){CURRENT_NO_SCREEN_FOREGROUND.remove(conversation());CURRENT_VISUAL_ATTACHMENT_RECEIPTS.remove(conversation());ACTIVE_VISUAL_ATTACHMENT.remove(conversation());visualAttachmentReceipts.clear();activeAttachment=null;foregroundAnchor=null;}cancelActiveTurn();retireSourceCache();retireCharacterKnowledge();CURRENT_PRESENCE_RECEIPTS.remove(conversation());presenceReceipts.clear();CURRENT_INITIATIVE_PREFERENCE.remove(conversation());initiativePreference=null;ElysiumSourceSelectionActivity.retire(sourceSelection);sourceSelection=null;
+            if(closed)return;closed=true;ordinaryExchange=null;if(cameraPin!=null)CURRENT_CAMERA_PHOTOS.remove(conversation(),cameraPin);cameraPin=null;cameraSources.clear();ElysiumCanonicalHistory.Pin canonical=canonicalOwnerPin;canonicalOwnerPin=null;if(canonical!=null)CURRENT_CANONICAL_OWNER_HISTORY.remove(conversation(),canonical);canonicalOwnerSources.clear();clearSuspendedVoicePresentation();clearCharacterVoices();retireUntranscribedAcousticSources();selectedForegroundInputLanguage=null;if(foregroundOnly!=null){CURRENT_NO_SCREEN_FOREGROUND.remove(conversation());CURRENT_VISUAL_ATTACHMENT_RECEIPTS.remove(conversation());ACTIVE_VISUAL_ATTACHMENT.remove(conversation());visualAttachmentReceipts.clear();activeAttachment=null;foregroundAnchor=null;}cancelActiveTurn();retireSourceCache();retireCharacterKnowledge();CURRENT_PRESENCE_RECEIPTS.remove(conversation());presenceReceipts.clear();CURRENT_INITIATIVE_PREFERENCE.remove(conversation());initiativePreference=null;ElysiumSourceSelectionActivity.retire(sourceSelection);sourceSelection=null;
             if(encoded!=null){Arrays.fill(encoded,(byte)0);encoded=null;}if(decodedRaster!=null){Arrays.fill(decodedRaster,(byte)0);decodedRaster=null;}decodedRasterPin=null;retireReviewedEndpoint();reviewed=null;discourse=null;lastCommittedUtteranceSource=null;temporalSources.clear();nativeVisualSources.clear();utteranceSources.clear();acquiredAnalyses.clear();activeTurnAnalyses.clear();retiredSourceRoots.clear();lastSemanticPreviewElapsed=-1;semanticPairSources.clear();pairProjectionRoots.clear();trackingSources.clear();voiceSources.clear();formingVoice=null;interruptedVoice=null;interruptedNativeFrontier=null;samplingVoicePreview=null;acceptedVoicePreview=null;acceptedVoicePreviewInvocation=null;trackingScope=null;previousNativeVisualContext=null;
         }
         private void check(BooleanSupplier cancelled)throws InterruptedException{
@@ -1321,6 +1321,7 @@ final class ElysiumScreenUnderstanding {
                 prunePresenceReceipts(voicePcm==null?currentTurn:null);for(JSONObject receipt:presenceReceipts.values())sources.put(receipt);if(initiativePreference!=null)sources.put(initiativePreference);prior=discourse;priorTurns=Set.copyOf(utteranceSources);if(prior!=null&&!retiredSourceRoots.isEmpty()){JSONArray deps=prior.optJSONArray("sourceDependencies"),retired=new JSONArray();for(int i=0;deps!=null&&i<deps.length();i++){String dep=deps.optString(i);boolean active=false;for(int j=0;j<sources.length();j++)if(dep.equals(sources.getJSONObject(j).optString("sourceRoot"))){active=true;break;}if(!active&&retiredSourceRoots.contains(dep))retired.put(dep);}if(retired.length()>0)request.put("retiredElysiumSourceRoots",retired);}activeTracking=trackingSources.isEmpty()?null:trackingScope;}
             request.put("reviewedSources",sources);if(voicePcm!=null||retainSpeechExpression)request.put("nativeSpeechExpressionRequested",true);
             request.put("actualLiveObservationScopeRequested",hasVisualObservation()&&(latestRequested||trackingObjective(question))).put("actualLiveObservationScopeReviewedThroughElapsedMs",lastSemanticPreviewElapsed);if(anchoredForeground()){request.put("actualAnchoredForegroundConversation",true);if(hasCameraPhoto())request.put("actualForegroundCameraPhotoOnly",true).put("actualActiveCameraPhotoSourceRoot",cameraPin.attachment());else if(!hasVisualObservation())request.put("actualForegroundConversationWithoutVisualCapture",true);else if(activeAttachment!=null)request.put("actualActiveVisualAttachmentSourceRoot",activeAttachment.getString("sourceRoot"));}
+            observeOrdinaryRetentionScope(request);
             final long exactSourceGeneration;
             synchronized(this){check(cancelled);
                 // A fresh explicitly reviewed immutable identity could be
@@ -1403,6 +1404,36 @@ final class ElysiumScreenUnderstanding {
             java.util.TreeSet<String> roots=new java.util.TreeSet<>();boolean visual=false;JSONArray dependencies=context.optJSONArray("sourceDependencies");Set<String> known=new HashSet<>();for(int i=0;dependencies!=null&&i<dependencies.length();i++)known.add(dependencies.getString(i));for(int i=0;i<selected.length();i++){String root=selected.getString(i);if(!known.contains(root))continue;roots.add(root);visual|=root.startsWith("reviewed-image:")||root.startsWith("reviewed-preview:");}
             if(!visual)return null;return new JSONObject().put("actualPriorNativeVisualSourceBound",true).put("actualPriorOriginalUtteranceSource",ControlNativeCognition.transientSourceIdentity(request)).put("actualPriorNativeMeaningSha256",ControlCognitiveTasks.requestSha256(meaning)).put("actualPriorSourceRoots",new JSONArray(roots)).put("externalEffectsAuthorized",false);
         }
+        private boolean nonOrdinaryConversationUsed;
+        private ElysiumOrdinaryHandoff.Exchange ordinaryExchange;private long ordinaryExchangeGeneration;
+        /** Only actual completed typed dialogue, never an acoustic candidate,
+         * sensor interpretation, Work, initiative/action or imported graph. */
+        private synchronized void observeOrdinaryRetentionScope(JSONObject request){
+            ordinaryExchange=null;if(nonOrdinaryConversationUsed)return;
+            if(!anchoredForeground()||!request.optBoolean("actualForegroundConversationWithoutVisualCapture")||request.optBoolean("nativeSpeechExpressionRequested")||request.has("actualForegroundCameraPhotoOnly")||hasCameraPhoto()||hasVisualObservation()||foregroundAnchor==null||characterKnowledge!=null||characterRepresentation!=null||!voiceSources.isEmpty()||!untranscribedAcousticSources.isEmpty()){nonOrdinaryConversationUsed=true;return;}
+            JSONArray sources=request.optJSONArray("reviewedSources");if(sources==null){nonOrdinaryConversationUsed=true;return;}
+            for(int i=0;i<sources.length();i++){JSONObject source=sources.optJSONObject(i);String root=source==null?"":source.optString("sourceRoot");
+                if(!foregroundAnchor.optString("sourceRoot").equals(root)&&!canonicalOwnerSources.containsKey(root)){nonOrdinaryConversationUsed=true;return;}}
+        }
+        private void retainOrdinaryCandidate(JSONObject request,JSONObject result,ControlObjectiveOutcome.View outcome){
+            ordinaryExchange=null;JSONObject context=result.optJSONObject("context"),answers=result.optJSONObject("answers");
+            if(context!=null&&context.has("screenPureCompetencePin")||answers!=null&&answers.has("projectCompetenceBinding")&&!answers.isNull("projectCompetenceBinding")){nonOrdinaryConversationUsed=true;return;}
+            if(nonOrdinaryConversationUsed||!outcome.valid()||!outcome.objectiveComplete()||!outcome.meaningful()||!ControlAssistantPreferences.reuseHistory(app))return;
+            try{
+                var shown=ControlCognitivePresentation.interaction(result);
+                if(shown==null||!shown.objectiveComplete()||!shown.communicative()||shown.exactActionProposal()||!"completed".equals(shown.state())||answers==null||answers.has("nativePublication")&&!answers.isNull("nativePublication")||answers.has("execution")&&!answers.isNull("execution")||answers.has("candidate")&&!answers.isNull("candidate")||answers.has("nativeVisual")&&!answers.isNull("nativeVisual")||AssistantCapabilities.proposal(shown.text())!=null)return;
+                JSONObject summary=ControlObjectiveOutcome.presentationSummary(outcome,shown.text());
+                var candidate=new ElysiumOrdinaryHandoff.Exchange(conversation(),ControlNativeCognition.transientSourceIdentity(request),request.getString("text"),shown.text(),summary,ControlCognitiveTasks.requestSha256(result));
+                if(candidate.valid()){ordinaryExchange=candidate;ordinaryExchangeGeneration=sourceGeneration;}
+            }catch(Exception|OutOfMemoryError unavailable){/* No retention offer without exact original proof. */}
+        }
+        synchronized ElysiumOrdinaryHandoff.Exchange ordinaryExchangePresented(String question,String shown){
+            var candidate=ordinaryExchange;return ordinaryExchangeCurrent(candidate)&&candidate.ownerText().equals(question)&&candidate.replyText().equals(shown)?candidate:null;
+        }
+        synchronized boolean ordinaryExchangeCurrent(ElysiumOrdinaryHandoff.Exchange candidate){
+            if(candidate==null||ordinaryExchange!=candidate||ordinaryExchangeGeneration!=sourceGeneration||!current()||!ControlAssistantPreferences.reuseHistory(app)||!candidate.ownerSource().equals(lastCommittedUtteranceSource))return false;
+            try{return canonicalOwnerPin==null||canonicalOwnerPin.current(app);}catch(Exception unavailable){return false;}
+        }
         private JSONObject commitResult(JSONObject request,JSONObject result,long exactSourceGeneration,Object activeTracking,BooleanSupplier cancelled)throws Exception{
             check(cancelled);if(activeTracking!=null&&!capture.trackingReviewCurrent(activeTracking)){synchronized(this){retireTrackingIfRevoked();}throw new InterruptedException("elysium_continuous_tracking_revoked");}
             // No saved conversation, no action resolver, no imported memory:
@@ -1423,7 +1454,7 @@ final class ElysiumScreenUnderstanding {
             JSONObject next=result.optJSONObject("context");
             if(!"suspended".equals(result.opt("state")))synchronized(this){
                 check(cancelled);if(exactSourceGeneration!=sourceGeneration)throw new InterruptedException("elysium_turn_superseded");
-                pendingDialogue=null;if(next!=null){acknowledgeInterruptionConsumption(result);discourse=next;retiredSourceRoots.clear();lastCommittedUtteranceSource=ControlNativeCognition.transientSourceIdentity(request);utteranceSources.add(lastCommittedUtteranceSource);previousNativeVisualContext=nativeVisualContext(result,request,outcome);}
+                pendingDialogue=null;if(next!=null){acknowledgeInterruptionConsumption(result);discourse=next;retiredSourceRoots.clear();lastCommittedUtteranceSource=ControlNativeCognition.transientSourceIdentity(request);utteranceSources.add(lastCommittedUtteranceSource);previousNativeVisualContext=nativeVisualContext(result,request,outcome);retainOrdinaryCandidate(request,result,outcome);}
             }
             return result;
         }

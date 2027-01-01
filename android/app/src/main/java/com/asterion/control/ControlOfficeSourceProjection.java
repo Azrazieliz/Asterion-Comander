@@ -23,12 +23,13 @@ final class ControlOfficeSourceProjection {
         for(int i=0;i<witnesses.length();i++){JSONObject source=witnesses.getJSONObject(i).getJSONObject("originalCellOrRowEvidence");if(!NexusLibraryProtocol.sha(source.optString("partSha256"))||!source.has("sheet")||!source.has("value"))throw new SecurityException("invalid original workbook witness");}
         return result;
     }
-    static Projection observe(String root,String mime,byte[] raw,ControlNativeCognition.Kernel kernel,BooleanSupplier cancelled)throws Exception{
+    static Projection observe(String root,String mime,byte[] raw,ControlNativeCognition.Kernel kernel,BooleanSupplier cancelled)throws Exception{return observe(root,mime,raw,kernel,cancelled,false);}
+    static Projection observe(String root,String mime,byte[] raw,ControlNativeCognition.Kernel kernel,BooleanSupplier cancelled,boolean embeddedRasters)throws Exception{
         if(!supports(mime)||root==null||root.isBlank()||raw==null||raw.length==0)throw new IllegalArgumentException("exact_original_office_source_required");
         long grant=ProjectSourceText.availableHeap()/3,required=Math.multiplyExact((long)raw.length,32L);if(grant<required)throw new ProjectSourceText.ResourceLimit("original_office_projection_resource_not_admitted");
         String hash=NexusLibraryProtocol.hash(raw);if(cancelled.getAsBoolean())throw new InterruptedException("office_source_retired");
         JSONArray bytes=new JSONArray();for(int i=0;i<raw.length;i++){if((i&4095)==0&&cancelled.getAsBoolean())throw new InterruptedException("office_source_retired");bytes.put(raw[i]&255);}
-        JSONObject result=kernel.call(new JSONObject().put("operation","cognition.integration.office.observe").put("sourceRoot",root).put("mime",mime).put("sha256",hash).put("bytes",bytes)
+        JSONObject result=kernel.call(new JSONObject().put("operation","cognition.integration.office.observe").put("includeEmbeddedRasterSources",embeddedRasters).put("sourceRoot",root).put("mime",mime).put("sha256",hash).put("bytes",bytes)
             .put("grant",new JSONObject().put("memoryBytes",grant).put("work",Math.max(10000000L,Math.multiplyExact((long)raw.length,1024L)))));
         if(cancelled.getAsBoolean())throw new InterruptedException("office_source_retired");
         if(!"asterion.control.conventional-office-observation/1".equals(result.opt("schema"))||!"observed".equals(result.opt("state"))||!hash.equals(result.opt("originalSha256"))||!root.equals(result.opt("originalSource"))||!mime.equals(result.opt("mime"))||!Boolean.FALSE.equals(result.opt("externalRetrievalPerformed"))||!Boolean.FALSE.equals(result.opt("externalEffectsAuthorized")))throw new SecurityException("actual_original_office_observation_required");

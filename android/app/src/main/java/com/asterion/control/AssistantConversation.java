@@ -31,6 +31,7 @@ final class AssistantConversation {
         JSONObject nativeVisual; // bounded, data-only visual from an actual delivered native answer
         JSONObject nativeWholeProjectProposal; // current process exact native source proposal, never restored from text
         JSONObject nativeOutcomePresentation; // delivered display accounting only; no action authority
+        JSONObject retainedElysiumOrdinaryExchange; // exact owner-approved original typed exchange; never copied in a fork
         JSONObject nativeOriginalOwnerSourceIdentity; // exact current native input source identity, never correctness
         JSONObject nativeOriginalOwnerCorrectionLanguage; // exact current original owner wording; not an assistant correctness receipt
         JSONArray explicitOwnerReplyOutcomeReviews; // owner-selected original reply + later exact original review turn

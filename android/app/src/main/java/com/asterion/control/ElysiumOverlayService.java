@@ -909,6 +909,21 @@ public final class ElysiumOverlayService extends Service {
         });
     }
     private void reasonVisualScreen(long ticket,ElysiumScreenUnderstanding.Lease lease,String question){reasonVisualScreen(ticket,lease,question,false);}
+    private void offerRetainOrdinaryExchange(long ticket,ElysiumScreenUnderstanding.Lease lease,ElysiumOrdinaryHandoff.Exchange exchange){
+        var selected=screenLanguageScope;var owner=AssistantSession.INSTANCE.conversation;
+        if(selected==null||owner==null||!selected.reuseAllowed().getAsBoolean()||!owner.id.equals(selected.conversation())||!owner.project.equals(selected.project())||!lease.ordinaryExchangeCurrent(exchange)){questionVisualScreen(ticket,lease);return;}
+        long revision=owner.revision;
+        android.app.AlertDialog review=translationDialog().setTitle("Retain this exact exchange in Control?")
+            .setMessage("Selected conversation: "+owner.title+" · "+owner.project+"\n\nYou: "+exchange.ownerText()+"\n\nElysium: "+exchange.replyText()+"\n\nOnly these two ordinary texts and their original roles are retained in the encrypted selected chat. No live source, action permission or native graph is transferred. You can delete the conversation or disable history reuse.")
+            .setNegativeButton("Cancel",(d,i)->questionVisualScreen(ticket,lease)).setPositiveButton("Retain and continue",(d,i)->{
+                if(ticket!=screenTranslationEpoch.get()||screenVisualLease!=lease||!lease.ordinaryExchangeCurrent(exchange)||!selected.reuseAllowed().getAsBoolean()||!AssistantSession.INSTANCE.retainElysiumOrdinaryExchange(this,owner,revision,exchange)){
+                    Toast.makeText(this,"The original selected conversation or exchange changed. Nothing was retained.",Toast.LENGTH_LONG).show();questionVisualScreen(ticket,lease);return;
+                }
+                retireScreenTranslation();
+                try{startActivity(new Intent(this,AssistantActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));}catch(RuntimeException unavailable){Toast.makeText(this,"Exchange retained in the selected Control chat.",Toast.LENGTH_LONG).show();}
+            }).create();
+        if(!showVisualDialog(review,ticket,lease))retireScreenTranslation();
+    }
     private void showVisualAnswer(long ticket,ElysiumScreenUnderstanding.Lease lease,String question,String answer,JSONObject nativePlan){showVisualAnswer(ticket,lease,question,answer,nativePlan,null,null);}
     private void showVisualAnswer(long ticket,ElysiumScreenUnderstanding.Lease lease,String question,String answer,JSONObject nativePlan,JSONObject nativeFrontier,JSONObject nativeTextContinuation){
         if(ticket!=screenTranslationEpoch.get()||!lease.current())return;String suggestion="";
@@ -917,10 +932,15 @@ public final class ElysiumOverlayService extends Service {
             JSONObject proposal=nativePlan.optJSONObject("actualCurrentInitiative");if(proposal!=null&&Boolean.TRUE.equals(proposal.opt("reviewOnly"))&&Boolean.FALSE.equals(proposal.opt("newCaptureOrExternalExecutionAuthorized"))){String note=proposal.optString("actualGroundedPresentationText");if(!note.isBlank()&&(answer==null||!answer.contains(note)))suggestion="\n\nSuggested next step: "+note;}
         }
         String text=answer==null?"The local native engine could not establish an answer.":answer;
+        var ordinary=lease.ordinaryExchangePresented(question,text);boolean retentionOffered=ordinary!=null&&screenLanguageScope!=null&&screenLanguageScope.reuseAllowed().getAsBoolean();
         String scope=lease.hasCameraPhoto()?"\n\nBased on the owner-reviewed still camera photo, not a live observation or verified real-world event. No action was performed.":!lease.hasVisualObservation()?"\n\nNo screen or camera observation was selected. No action was performed.":(ElysiumScreenUnderstanding.temporalObjective(question)||ElysiumScreenUnderstanding.currentVisualObjective(question)||ElysiumScreenUnderstanding.trackingObjective(question))?"\n\nBased on the frozen and later consented screen previews, not verified real-world events. No action was performed.":"\n\nBased on the original screen preview, not a new screenshot or verified real-world fact. No action was performed.";
         android.app.AlertDialog.Builder builder=translationDialog().setTitle(lease.hasVisualObservation()?"About the visual screen":"Elysium")
             .setMessage(text+suggestion+scope)
-            .setNeutralButton("Follow up",(dialog,which)->questionVisualScreen(ticket,lease)).setPositiveButton("Talk",(dialog,which)->talkVisualScreen(ticket,lease));
+            .setNeutralButton(retentionOffered?"Retain / follow up…":"Follow up",(dialog,which)->{
+                if(!retentionOffered){questionVisualScreen(ticket,lease);return;}
+                android.app.AlertDialog choice=translationDialog().setTitle("Continue this conversation").setItems(new String[]{"Follow up here","Review retention in selected Control chat"},(d,i)->{if(i==0)questionVisualScreen(ticket,lease);else offerRetainOrdinaryExchange(ticket,lease,ordinary);}).setNegativeButton("Cancel",(d,i)->questionVisualScreen(ticket,lease)).create();
+                if(!showVisualDialog(choice,ticket,lease))retireScreenTranslation();
+            }).setPositiveButton("Talk",(dialog,which)->talkVisualScreen(ticket,lease));
         if(lease.resumeAvailable())builder.setNegativeButton("Resume analysis",(dialog,which)->reasonVisualScreen(ticket,lease,lease.pendingQuestion(),true));
         else builder.setNegativeButton("Close",null);
         if(!showVisualDialog(builder.create(),ticket,lease))retireScreenTranslation();else {

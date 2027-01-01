@@ -4068,6 +4068,21 @@ public final class ControlCognitionRuntime {
             .put("rawOtherConversationContextCopied",false).put("actualNativeMeaningRequiresSourceAcquisition",true)
             .put("olderConflictingClaimsNotSilentlyDeleted",true).put("externalEffectsAuthorized",false);
     }
+    /** Reopen the exact settled owner-selected Work material, not a
+     * surrounding conversation, another project or a mutable draft. The
+     * caller still validates the generated source manifest and eligibility. */
+    JSONObject reviewGeneratedWorkSnapshot(String taskId,String digest,String project,String conversation)throws Exception{
+        if(!generatedWorkSnapshotCurrent(taskId,digest,project,conversation))throw new SecurityException("Original generated Work result changed");
+        JSONObject row=tasks.task(taskId),request=row.getJSONObject("request"),result=row.getJSONObject("result");
+        if(!project.equals(request.optString("project","General"))||!conversation.equals(request.optString("conversation_id",""))||
+            !digest.equals(ControlCognitiveTasks.requestSha256(result))||!generatedWorkSnapshotCurrent(taskId,digest,project,conversation))
+            throw new SecurityException("Original generated Work scope changed");
+        return result;
+    }
+    boolean generatedWorkSnapshotCurrent(String taskId,String digest,String project,String conversation){
+        return taskId!=null&&!taskId.isBlank()&&NexusLibraryProtocol.sha(digest)&&project!=null&&!project.isBlank()&&!"*".equals(project)&&
+            conversation!=null&&tasks.reviewedResultCurrent(taskId,digest,project,conversation);
+    }
     JSONObject retainRepositoryFile(String project,String repository,String revision,String path,String original,String digest)throws Exception{
         if(project==null||project.isBlank()||repository==null||repository.isBlank()||revision==null||revision.isBlank()||path==null||path.isBlank()||original==null||digest==null||!digest.matches("[a-f0-9]{64}"))
             throw new IllegalArgumentException("Exact repository source identity required");

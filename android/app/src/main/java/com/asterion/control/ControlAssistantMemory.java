@@ -599,6 +599,10 @@ final class ControlAssistantMemory {
                     .put("capture_comparison",m.captureComparison).put("reviewed_evidence",m.reviewedEvidence).put("visual",m.visual).put("visual_evidence",m.visualEvidence)
                     .put("native_task_id",m.nativeTaskId).put("reviewed_local_work_root",m.reviewedLocalWorkRoot)
                     .put("source_id",m.sourceId).put("source_name",m.sourceName).put("source_project",m.sourceProject);
+                if(m.retainedElysiumOrdinaryExchange!=null&&"assistant".equals(m.role)){
+                    int at=conversation.messages.indexOf(m);if(at>0){var prior=conversation.messages.get(at-1);
+                        if("user".equals(prior.role)&&ElysiumOrdinaryHandoff.storedCurrent(m.retainedElysiumOrdinaryExchange,conversation.project,conversation.id,prior.id,prior.text,m.id,m.text,m.nativeOutcomePresentation))entry.put("elysium_ordinary_handoff",m.retainedElysiumOrdinaryExchange);}
+                }
                 if(m.reviewedSources!=null)entry.put("reviewed_sources",encodeReviewedSelection(m.reviewedSources));
                 if(m.interfaceState!=null)entry.put("interface_state",AssistantInterface.saveState(m.interfaceState));
                 JSONObject nativeVisual=AssistantNativeVisual.restore(m.nativeVisual);if(nativeVisual!=null)entry.put("native_visual",nativeVisual);
@@ -1157,6 +1161,11 @@ final class ControlAssistantMemory {
                     if("assistant".equals(loaded.role))loaded.nativeVisual=AssistantNativeVisual.restore(m.optJSONObject("native_visual"));
                     if("assistant".equals(loaded.role))loaded.nativePublication=AssistantNativePublication.restore(m.optJSONObject("native_publication"));
                     if("assistant".equals(loaded.role))loaded.nativeOutcomePresentation=ControlObjectiveOutcome.restorePresentationSummary(m.optJSONObject("native_objective_presentation"),loaded.text);
+                    if("assistant".equals(loaded.role)&&i>0&&m.has("elysium_ordinary_handoff")){
+                        var before=out.messages.get(i-1);JSONObject marker=m.optJSONObject("elysium_ordinary_handoff");
+                        if("user".equals(before.role)&&ElysiumOrdinaryHandoff.storedCurrent(marker,out.project,out.id,before.id,before.text,loaded.id,loaded.text,loaded.nativeOutcomePresentation))loaded.retainedElysiumOrdinaryExchange=marker;
+                    }
+
                     if("user".equals(loaded.role)){loaded.nativeOriginalOwnerSourceIdentity=AssistantConversation.currentOriginalOwnerSourceIdentity(m.optJSONObject("native_original_owner_source_identity"),loaded.text);loaded.nativeOriginalOwnerCorrectionLanguage=AssistantConversation.currentOwnerCorrectionLanguage(m.optJSONObject("native_original_owner_correction_language"),loaded.text);loaded.explicitOwnerReplyOutcomeReviews=m.optJSONArray("explicit_owner_reply_outcome_reviews");}
                     loaded.nativeTaskId=m.optString("native_task_id","");
                     String localRoot=m.optString("reviewed_local_work_root","");
@@ -1461,6 +1470,81 @@ final class ControlAssistantMemory {
             replies.sort(java.util.Comparator.comparingInt(CanonicalAssistantPassage::messageIndex).thenComparingInt(CanonicalAssistantPassage::start));
             if(!ControlAssistantPreferences.reuseHistory(c)||cancelled.getAsBoolean())throw new InterruptedException("canonical_assistant_history_revoked");
             return new CanonicalOwnerHistory(project,conversation,pin,chosen,replies,partial);
+        }finally{helper.close();}}
+    }
+    record ElysiumHandoffPassage(String project,String conversation,String message,String role,String ownerMessage,String ownerDigest,String replyDigest,int messageIndex,int start,int end,String text,boolean complete,String markerDigest,String originalOwnerSource,String originalResultDigest){
+        String pinDigest()throws Exception{return ControlReviewedEvidence.sha(markerDigest+"\n"+sourceDigest());}
+        String identity(){return conversation+"/"+message;}
+        String sourceDigest(){return "user".equals(role)?ownerDigest:replyDigest;}
+        String passageDigest()throws Exception{return ControlReviewedEvidence.sha(text);}
+    }
+    record ElysiumHandoffSearch(java.util.List<ElysiumHandoffPassage> passages,boolean partial){ElysiumHandoffSearch{passages=java.util.List.copyOf(passages);}}
+    private static boolean eligibleRetainedElysiumExchange(JSONObject saved,String project,String conversation,int replyIndex)throws Exception{
+        JSONArray rows=saved.getJSONArray("messages");if(!project.equals(saved.optString("project"))||replyIndex<1||replyIndex>=rows.length())return false;
+        JSONObject assistant=rows.getJSONObject(replyIndex),owner=rows.getJSONObject(replyIndex-1),marker=assistant.optJSONObject("elysium_ordinary_handoff");
+        return marker!=null&&eligibleCanonicalAssistant(rows,replyIndex)&&"user".equals(owner.opt("role"))&&ElysiumOrdinaryHandoff.storedCurrent(marker,project,conversation,owner.getString("id"),owner.getString("text"),assistant.getString("id"),assistant.getString("text"),assistant.optJSONObject("native_objective_presentation"));
+    }
+    private static ElysiumHandoffPassage exactRetainedElysiumPassage(JSONObject saved,String project,String conversation,int replyIndex,boolean ownerRole,int start,int end)throws Exception{
+        if(!eligibleRetainedElysiumExchange(saved,project,conversation,replyIndex))return null;
+        JSONArray rows=saved.getJSONArray("messages");JSONObject owner=rows.getJSONObject(replyIndex-1),assistant=rows.getJSONObject(replyIndex),selected=ownerRole?owner:assistant,marker=assistant.getJSONObject("elysium_ordinary_handoff");String text=selected.getString("text");
+        if(start<0||end>text.length()||start>=end||end-start>4096||start>0&&Character.isLowSurrogate(text.charAt(start))||end<text.length()&&Character.isLowSurrogate(text.charAt(end)))return null;
+        return new ElysiumHandoffPassage(project,conversation,selected.getString("id"),ownerRole?"user":"assistant",owner.getString("id"),marker.getString("actualOriginalOwnerTextSha256"),marker.getString("actualOriginalAssistantTextSha256"),ownerRole?replyIndex-1:replyIndex,start,end,text.substring(start,end),start==0&&end==text.length(),ControlCognitiveTasks.requestSha256(marker),marker.getString("actualOriginalElysiumOwnerSource"),marker.getString("actualNativeResultSha256"));
+    }
+    /** Reopen approved ordinary Elysium exchanges from the selected encrypted
+     * canonical row. No graph, raw audio, camera, Work or action content enters. */
+    static ElysiumHandoffSearch retainedElysiumHistory(Context c,String project,String conversation,java.util.function.BooleanSupplier stopped)throws Exception{
+        if(!ControlAssistantPreferences.reuseHistory(c)||BrowserResearchText.PROJECT.equals(project))return new ElysiumHandoffSearch(java.util.List.of(),false);
+        if(stopped.getAsBoolean())throw new InterruptedException("elysium_retained_dialogue_cancelled");
+        synchronized(LOCK){Database helper=new Database(c.getApplicationContext());try(SQLiteDatabase db=helper.getReadableDatabase();Cursor row=db.rawQuery("SELECT nonce,length(payload) FROM conversation WHERE id=?",new String[]{conversation})){
+            if(!row.moveToFirst())return new ElysiumHandoffSearch(java.util.List.of(),false);
+            long size=row.getLong(1);if(size<1||size>16L*1024*1024||size>ProjectSourceText.availableHeap()/8L)return new ElysiumHandoffSearch(java.util.List.of(),true);
+            JSONObject saved=openHistoricalConversation(db,key(),conversation,row.getBlob(0),(int)size);if(!project.equals(saved.optString("project")))return new ElysiumHandoffSearch(java.util.List.of(),false);
+            JSONArray messages=saved.getJSONArray("messages");long available=ProjectSourceText.availableHeap()/256L;boolean partial=false;java.util.ArrayList<ElysiumHandoffPassage> out=new java.util.ArrayList<>();
+            for(int at=messages.length()-1;at>0;at--){
+                if(stopped.getAsBoolean())throw new InterruptedException("elysium_retained_dialogue_cancelled");
+                if(!eligibleRetainedElysiumExchange(saved,project,conversation,at))continue;
+                int ownerLength=messages.getJSONObject(at-1).getString("text").length(),replyLength=messages.getJSONObject(at).getString("text").length();
+                if((long)ownerLength+replyLength>available){partial=true;continue;}
+                for(boolean ownerRole:new boolean[]{true,false}){
+                    String text=messages.getJSONObject(ownerRole?at-1:at).getString("text");int start=0;
+                    while(start<text.length()){int end=Math.min(text.length(),start+4096);if(end<text.length()&&Character.isLowSurrogate(text.charAt(end)))end--;
+                        ElysiumHandoffPassage part=exactRetainedElysiumPassage(saved,project,conversation,at,ownerRole,start,end);if(part==null)throw new SecurityException("elysium_retained_dialogue_passage_changed");out.add(part);start=end;}
+                }
+                available-=ownerLength+replyLength;
+            }
+            if(!ControlAssistantPreferences.reuseHistory(c)||stopped.getAsBoolean())throw new InterruptedException("elysium_retained_dialogue_revoked");
+            out.sort(java.util.Comparator.comparingInt(ElysiumHandoffPassage::messageIndex).thenComparingInt(ElysiumHandoffPassage::start));return new ElysiumHandoffSearch(out,partial);
+        }finally{helper.close();}}
+    }
+    record ElysiumHandoffPin(String project,String identity,String digest,boolean ownerRole,int start,int end,String passageDigest){}
+    /** One exact decryption per canonical row during ongoing source validation,
+     * not one encrypted-history read for every paired span on every quantum. */
+    static boolean retainedElysiumPinsCurrent(Context c,java.util.List<ElysiumHandoffPin> pins)throws Exception{
+        if(pins.isEmpty())return true;if(!ControlAssistantPreferences.reuseHistory(c))return false;
+        java.util.Map<String,java.util.List<ElysiumHandoffPin>> grouped=new java.util.LinkedHashMap<>();
+        for(var pin:pins){String[] parts=pin.identity().split("/",-1);if(parts.length!=2||!parts[0].matches("[A-Za-z0-9._:-]{1,200}")||!parts[1].matches("[A-Za-z0-9._:-]{1,200}")||BrowserResearchText.PROJECT.equals(pin.project()))return false;grouped.computeIfAbsent(parts[0],x->new java.util.ArrayList<>()).add(pin);}
+        synchronized(LOCK){Database helper=new Database(c.getApplicationContext());try(SQLiteDatabase db=helper.getReadableDatabase()){
+            for(var group:grouped.entrySet())try(Cursor row=db.rawQuery("SELECT nonce,length(payload) FROM conversation WHERE id=?",new String[]{group.getKey()})){
+                if(!row.moveToFirst()||row.getLong(1)>16L*1024*1024||row.getLong(1)>ProjectSourceText.availableHeap()/8L)return false;
+                JSONObject saved=openHistoricalConversation(db,key(),group.getKey(),row.getBlob(0),row.getInt(1));JSONArray messages=saved.getJSONArray("messages");java.util.Map<String,Integer> indices=new java.util.HashMap<>();
+                for(int i=0;i<messages.length();i++)if(indices.put(messages.getJSONObject(i).getString("id"),i)!=null)return false;
+                for(var pin:group.getValue()){
+                    String message=pin.identity().split("/",-1)[1];Integer index=indices.get(message);if(index==null)return false;
+                    var actual=exactRetainedElysiumPassage(saved,pin.project(),group.getKey(),pin.ownerRole()?index+1:index,pin.ownerRole(),pin.start(),pin.end());
+                    if(actual==null||!message.equals(actual.message())||!pin.digest().equals(actual.pinDigest())||!pin.passageDigest().equals(actual.passageDigest()))return false;
+                }
+            }
+            return ControlAssistantPreferences.reuseHistory(c);
+        }finally{helper.close();}}
+    }
+    static ElysiumHandoffPassage readPinnedElysiumHandoff(Context c,String project,String identity,String digest,boolean ownerRole,int start,int end,String passageDigest)throws Exception{
+        if(!ControlAssistantPreferences.reuseHistory(c)||BrowserResearchText.PROJECT.equals(project))return null;
+        String[] parts=identity.split("/",-1);if(parts.length!=2||!parts[0].matches("[A-Za-z0-9._:-]{1,200}")||!parts[1].matches("[A-Za-z0-9._:-]{1,200}"))return null;
+        synchronized(LOCK){Database helper=new Database(c.getApplicationContext());try(SQLiteDatabase db=helper.getReadableDatabase();Cursor row=db.rawQuery("SELECT nonce,length(payload) FROM conversation WHERE id=?",new String[]{parts[0]})){
+            if(!row.moveToFirst()||row.getLong(1)>16L*1024*1024||row.getLong(1)>ProjectSourceText.availableHeap()/8L)return null;
+            JSONObject saved=openHistoricalConversation(db,key(),parts[0],row.getBlob(0),row.getInt(1));JSONArray messages=saved.getJSONArray("messages");ElysiumHandoffPassage selected=null;boolean found=false;
+            for(int i=0;i<messages.length();i++){if(!parts[1].equals(messages.getJSONObject(i).optString("id")))continue;if(found)return null;found=true;selected=exactRetainedElysiumPassage(saved,project,parts[0],ownerRole?i+1:i,ownerRole,start,end);}
+            return selected!=null&&parts[1].equals(selected.message())&&digest.equals(selected.pinDigest())&&passageDigest.equals(selected.passageDigest())&&ControlAssistantPreferences.reuseHistory(c)?selected:null;
         }finally{helper.close();}}
     }
     /** A current approved retrieval may include several exact original

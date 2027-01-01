@@ -31,7 +31,6 @@ final class OnDeviceVisionImage implements AutoCloseable {
         // the compressed bytes bounded and wipe each replaced buffer too.
         final int limit=32<<20;
         byte[] source=new byte[65536];
-        Bitmap bitmap=null;
         try{
             int used=0;
             try(InputStream input=c.getContentResolver().openInputStream(uri)){
@@ -53,6 +52,16 @@ final class OnDeviceVisionImage implements AutoCloseable {
                 }
             }
             if(used==0)throw new IllegalArgumentException("image_input_budget");
+            return decodeOriginal(source,used,maxSide,cancelled);
+        }finally{Arrays.fill(source,(byte)0);}
+    }
+    /** Already owner-selected exact embedded image part; no URI, file or
+     * additional access. Same decoder and pixel identity as ordinary image. */
+    static OnDeviceVisionImage decodeEmbedded(byte[] original,int maxSide,java.util.function.BooleanSupplier cancelled)throws Exception{
+        if(original==null||original.length==0||original.length>32<<20)throw new IllegalArgumentException("image_input_budget");return decodeOriginal(original,original.length,maxSide,cancelled);
+    }
+    private static OnDeviceVisionImage decodeOriginal(byte[] source,int used,int maxSide,java.util.function.BooleanSupplier cancelled)throws Exception{
+        Bitmap bitmap=null;try{
             MessageDigest encoded=MessageDigest.getInstance("SHA-256");encoded.update(source,0,used);StringBuilder encodedPin=new StringBuilder(64);for(byte b:encoded.digest())encodedPin.append(String.format(java.util.Locale.ROOT,"%02x",b&255));
             int[] original=new int[2];
             if(cancelled.getAsBoolean())throw new InterruptedException("user_cancelled");
@@ -83,7 +92,7 @@ final class OnDeviceVisionImage implements AutoCloseable {
                 }
                 OnDeviceVisionImage image=new OnDeviceVisionImage(w,h,original[0],original[1],rgb,encodedPin.toString());complete=true;return image;
             }finally{Arrays.fill(row,0);if(!complete)Arrays.fill(rgb,(byte)0);}
-        }finally{Arrays.fill(source,(byte)0);if(bitmap!=null)bitmap.recycle();}
+        }finally{if(bitmap!=null)bitmap.recycle();}
     }
     @Override public void close(){Arrays.fill(rgb,(byte)0);}
 }
