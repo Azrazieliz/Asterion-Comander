@@ -13,6 +13,14 @@ import pytest
 from test_elysium_character import DOUBLES, SRC
 
 BOUNDARY = {
+    "android/os/Looper.java": """package android.os;
+public final class Looper {
+    private static volatile Thread mainThread;
+    private static final Looper main=new Looper();
+    public static void prepareMainLooper(){mainThread=Thread.currentThread();}
+    public static Looper myLooper(){return Thread.currentThread()==mainThread?main:null;}
+    public static Looper getMainLooper(){return main;}
+}""",
     "android/os/Handler.java": """package android.os;
 public final class Handler {
     public final java.util.ArrayDeque<Runnable> posted=new java.util.ArrayDeque<>();

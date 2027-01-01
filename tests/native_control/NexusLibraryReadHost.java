@@ -154,6 +154,11 @@ public final class NexusLibraryReadHost {
                 overlay.show(frame,true);require(overlay.clipToken()==null);
                 jobs.remove().run();h.posted.remove().run();
                 Object selection=overlay.clipToken();require(selection!=null&&image[0]==frame.pixels());
+                var reviewed=overlay.reviewPresentation();
+                require(reviewed!=null&&reviewed.identity().equals(frame.selected().identity())&&reviewed.current().getAsBoolean());
+                var offUi=new java.util.concurrent.atomic.AtomicReference<ElysiumFloatingCharacter.ReviewedPresentation>();
+                var background=new Thread(()->offUi.set(overlay.reviewPresentation()));
+                background.start();background.join();require(offUi.get()==null);
                 // A queued ambient draw or failure must not outlive quiet mode.
                 overlay.pauseMotion();
                 require(ambient.stops==1);
@@ -170,6 +175,7 @@ public final class NexusLibraryReadHost {
                 require(b.stops==0&&image[0]==frame.pixels()&&overlay.clipToken()==selection);
                 eligible[0]=false;require(overlay.clipToken()==null);
                 unlinkB.run();unlinkB.run();require(b.stops==1&&image[0]==null&&overlay.clipToken()==null);
+                require(overlay.reviewPresentation()==null&&!reviewed.current().getAsBoolean());
             }
             case "float-contextual"->{
                 visible();picker.sample(picker.selected(),0,500);settle();visible();
@@ -247,6 +253,7 @@ public final class NexusLibraryReadHost {
         }
     }
     public static void main(String[] args)throws Exception{
+        android.os.Looper.prepareMainLooper();
         NexusLibraryReadHost test=new NexusLibraryReadHost();
         try{test.run(args[0]);}finally{test.picker.destroy();}
     }
