@@ -28,7 +28,7 @@ final class NexusOperationalAcquisition {
         try(NexusOperationalLibraryClient.VerifiedSource source=scope.read(itemId,revision,stop)){
             NexusLibraryProtocol.require("application/x-asterion".equals(source.item.mime),"Original native Asterion Knowledge expected");File exact=source.exactFile();
             JSONObject inspected=inspectPackageIdentity(exact,nativeKernel);scope.requireCurrent(stop);
-            NexusLibraryProtocol.require(revision.equals(inspected.opt("revision"))&&Boolean.FALSE.equals(inspected.opt("compute"))&&Boolean.FALSE.equals(inspected.opt("edit"))&&Boolean.FALSE.equals(inspected.opt("tasks")),"Exact native package inspection required");
+            NexusLibraryProtocol.require(revision.equals(inspected.opt("revision"))&&(!NexusOperationalLibraryProtocol.nativeRevision(source.item.type)||source.item.type.substring("native.".length()).equals(inspected.opt("profile")))&&Boolean.FALSE.equals(inspected.opt("compute"))&&Boolean.FALSE.equals(inspected.opt("edit"))&&Boolean.FALSE.equals(inspected.opt("tasks")),"Exact native package inspection required");
             return new JSONObject().put("schema","asterion.control.nexus-native-knowledge-observation/1").put("sourceReceipt",source.evidence()).put("nativeInspection",inspected).put("sourceReadEstablished",true).put("contentExecutionAuthorized",false).put("separateRetentionAuthorized",false).put("externalEffectsAuthorized",false);
         }
     }

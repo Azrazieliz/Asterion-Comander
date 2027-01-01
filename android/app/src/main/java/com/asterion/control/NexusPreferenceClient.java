@@ -131,7 +131,7 @@ final class NexusPreferenceClient {
     }
     /** Exact presented/declined proposal, never a personal score. This
      * type can only be obtained from the current signed agenda result. */
-    record Offer(String authority,long revision,String kind,String domain,JSONObject context,String id,long observedAt,String profile,String prompt){
+    record Offer(String authority,long revision,String kind,String domain,JSONObject context,String id,long observedAt,String profile,String prompt,JSONObject detail,String peerPin){
         JSONObject receipt(String disposition)throws Exception{
             NexusLibraryProtocol.require(Set.of("presented","dismissed","skipped").contains(disposition),"Actual presentation disposition required");
             JSONObject out=new JSONObject().put("disposition",disposition);
@@ -141,33 +141,66 @@ final class NexusPreferenceClient {
         }
         String method(){return kind.equals("usage")?"usage_receipt":kind.equals("improvement")?"improvement_receipt":"calibration_receipt";}
     }
+    private record AgendaProgress(String pin,String authority,long revision,JSONObject after){}
+    private static volatile AgendaProgress agendaProgress;
     static Offer nextOffer(Context c,CancellationSignal stop)throws Exception{
-        JSONObject page=read(c,"calibration_agenda",new JSONObject().put("limit",4),stop);
+        String peerPin=identity(c);
+        JSONObject request=new JSONObject().put("limit",4);
+        AgendaProgress frontier=agendaProgress;
+        if(frontier!=null&&peerPin.equals(frontier.pin()))request.put("expectedAuthority",frontier.authority()).put("expectedRevision",frontier.revision()).put("after",frontier.after());
+        JSONObject page;
+        try{page=read(c,"calibration_agenda",request,stop);}catch(Exception changed){
+            // Replaced or revised Knowledge invalidates an old cursor, not the source itself.
+            agendaProgress=null;if(frontier==null)throw changed;
+            page=read(c,"calibration_agenda",new JSONObject().put("limit",4),stop);
+        }
         String authority=page.getString("knowledgeAuthority");long revision=page.getLong("revision");
         JSONArray proposals=page.getJSONArray("proposals");
         for(int i=0;i<proposals.length();i++){
             JSONObject scope=proposals.getJSONObject(i);JSONArray entries=scope.getJSONArray("candidates");
             for(int j=0;j<entries.length();j++){
                 JSONObject candidate=entries.getJSONObject(j);
-                String value=candidate.optString("value");
-                String reason=candidate.optString("reason");
+                String value=candidate.optString("value");String reason=candidate.optString("reason");
                 String prompt=value.isBlank()||reason.isBlank()?"":"Nexus found uncertainty about "+value+". "+reason+". Which circumstances change your appreciation?";
                 if(prompt.isBlank())continue;
-                return new Offer(authority,revision,"calibration",scope.getString("domain"),scope.optJSONObject("context")==null?new JSONObject():scope.getJSONObject("context"),candidate.getString("id"),0,"",prompt);
+                // Leave the cursor on this page until all actual candidates are delivered.
+                return new Offer(authority,revision,"calibration",scope.getString("domain"),scope.optJSONObject("context")==null?new JSONObject():scope.getJSONObject("context"),candidate.getString("id"),0,"",prompt,candidate,peerPin);
             }
         }
+        JSONObject next=page.optJSONObject("next");agendaProgress=next==null?null:new AgendaProgress(peerPin,authority,revision,next);
         JSONObject usage=read(c,"usage_agenda",new JSONObject().put("limit",4),stop);
         JSONArray rows=usage.getJSONArray("proposals");
         for(int i=0;i<rows.length();i++){
-            JSONObject row=rows.getJSONObject(i);String prompt=row.optString("prompt");
-            if(!prompt.isBlank()&&row.optBoolean("optional")&&!row.optBoolean("appreciationEstablished",true))
+            JSONObject row=rows.getJSONObject(i);String name=row.optString("displayName", "");String prompt=row.optString("prompt");
+            if(!name.isBlank()&&!"null".equals(name)&&!prompt.isBlank()&&row.optBoolean("optional")&&!row.optBoolean("appreciationEstablished",true))
                 return new Offer(usage.getString("knowledgeAuthority"),usage.getLong("revision"),"usage",row.getString("domain"),
-                    row.optJSONObject("context")==null?new JSONObject():row.getJSONObject("context"),row.getString("sha256"),row.getLong("observedAt"),"",prompt);
+                    row.optJSONObject("context")==null?new JSONObject():row.getJSONObject("context"),row.getString("sha256"),row.getLong("observedAt"),"",name+"\n\n"+prompt,row,peerPin);
         }
+        // Continue a bounded scan of actual specialist reports, not a second
+        // improvement model. Each profile is independently paged to exhaustion.
+        android.content.SharedPreferences scan=c.getSharedPreferences("nexus-preference-communication",Context.MODE_PRIVATE);
+        int profileNumber=Math.max(1,Math.min(9,scan.getInt("profile",1)));
+        String profile="E0"+profileNumber;
+        int offset=Math.max(0,scan.getInt("offset:"+profile,0));
+        JSONObject report=read(c,"improvement_query",new JSONObject().put("profile",profile).put("offset",offset).put("limit",4),stop);
+        JSONArray issues=report.getJSONArray("issues");
+        for(int i=0;i<issues.length();i++){
+            JSONObject issue=issues.getJSONObject(i);
+            if(!issue.isNull("communicationReceipt")||issue.optString("route").equals("recorded-scope-recovery-observed"))continue;
+            if(!issue.optString("reportId").matches("[0-9a-f]{64}"))continue;
+            String prompt=profile+" reports "+issue.optLong("distinctOutcomes")+" distinct observed outcomes requiring "+issue.optString("route").replace('-',' ')+". The cause and any proposed software change have not been independently established.";
+            return new Offer("",0,"improvement","",new JSONObject(),issue.getString("reportId"),offset,profile,prompt,issue,peerPin);
+        }
+        int next=report.isNull("nextOffset")?0:report.optInt("nextOffset",0);
+        scan.edit().putInt("offset:"+profile,next).putInt("profile",next==0?profileNumber%9+1:profileNumber).apply();
         return null;
     }
     static boolean currentOffer(Context c,Offer offer,CancellationSignal stop)throws Exception{
-        if(offer.kind().equals("improvement"))return true; // actual report identity checked by receipt authority
+        if(!offer.peerPin().equals(identity(c)))return false;
+        if(offer.kind().equals("improvement")){
+            JSONObject page=read(c,"improvement_query",new JSONObject().put("profile",offer.profile()).put("offset",offer.observedAt()).put("limit",4),stop);
+            JSONArray rows=page.getJSONArray("issues");for(int i=0;i<rows.length();i++){JSONObject row=rows.getJSONObject(i);if(offer.id().equals(row.optString("reportId")))return true;}return false;
+        }
         JSONObject state=read(c,"snapshot",new JSONObject().put("domain",offer.domain()).put("context",offer.context()).put("limit",1)
             .put("expectedAuthority",offer.authority()).put("expectedRevision",offer.revision()),stop);
         return offer.authority().equals(state.opt("knowledgeAuthority"))&&offer.revision()==state.optLong("revision",-1);
@@ -175,8 +208,64 @@ final class NexusPreferenceClient {
     static JSONObject acknowledge(Context c,Offer offer,String disposition,CancellationSignal stop)throws Exception{
         NexusLibraryProtocol.require(offer!=null&&DELIVERY.contains(offer.method()),"Actual Nexus proposal is required");
         if(offer.kind().equals("improvement"))NexusLibraryProtocol.require(!"skipped".equals(disposition),"Improvement receipt disposition");
-        String pin=identity(c.getApplicationContext());JSONObject result=request(c.getApplicationContext(),pin,PREFIX+offer.method(),offer.receipt(disposition),stop);
+        String pin=identity(c.getApplicationContext());NexusLibraryProtocol.require(pin.equals(offer.peerPin()),"Original Nexus peer changed");JSONObject result=request(c.getApplicationContext(),pin,PREFIX+offer.method(),offer.receipt(disposition),stop);
         if(!offer.kind().equals("improvement"))NexusLibraryProtocol.require(offer.authority().equals(result.opt("knowledgeAuthority")),"Preference receipt authority changed");
         return result;
     }
+    record ReviewedAnswer(Offer offer,JSONObject proposal,String requestId,String label){}
+    static ReviewedAnswer prepareAnswer(Context c,Offer offer,Integer score,String action,String purpose)throws Exception{
+        NexusLibraryProtocol.require(currentOffer(c,offer,new CancellationSignal()),"The original Nexus question changed");
+        JSONObject payload=new JSONObject().put("domain",offer.domain()).put("context",offer.context())
+            .put("expectedAuthority",offer.authority()).put("expectedRevision",offer.revision());
+        String method,label;
+        if(offer.kind().equals("calibration")){
+            NexusLibraryProtocol.require(score!=null&&score>=-100&&score<=100,"Signed personal rating required");
+            JSONObject facet=new JSONObject().put("role",offer.detail().getString("role")).put("key",offer.detail().getString("key")).put("value",offer.detail().getString("value"));
+            payload.put("facet",facet).put("score",score).put("ratingScale","asterion.personal-rating.signed/1");
+            method="statement";label="Personal appreciation of "+facet.getString("value")+": "+(score>0?"+":"")+score;
+        }else{
+            NexusLibraryProtocol.require(offer.kind().equals("usage")&&Set.of("read","replay","return","choose","finish").contains(action)&&Set.of("personal-appreciation","inspection","translation","reference","work-task","other").contains(purpose),"Explicit consumption action and purpose required");
+            payload.put("sha256",offer.id()).put("action",action).put("purpose",purpose);method="consumption_purpose";label="Your confirmed purpose: "+purpose.replace('-',' ')+" ("+action+")";
+        }
+        String id="nexus-question-"+NexusLibraryProtocol.hash((offer.peerPin()+"\n"+offer.id()+"\n"+offer.revision()+"\n"+payload).getBytes(StandardCharsets.UTF_8));
+        JSONObject proposal=new JSONObject().put("package",PACKAGE).put("action",PREFIX+method).put("payload",payload);
+        AssistantCapabilities.validate(c,proposal); // same signed action admission as Assistant's review
+        return new ReviewedAnswer(offer,proposal,id,label);
+    }
+    static JSONObject submitReviewedAnswer(Context c,ReviewedAnswer reviewed)throws Exception{
+        Offer offer=reviewed.offer();
+        NexusLibraryProtocol.require(offer.peerPin().equals(identity(c)),"Original reviewed Nexus peer changed");
+        JSONObject proposal=new JSONObject(reviewed.proposal().toString()).put("request_id",reviewed.requestId());
+        // Retain original request identity for status-only recovery; the existing AppBridge
+        // journals the exact payload digest, signed authority, initial intent and terminal state.
+        android.content.SharedPreferences prefs=c.getSharedPreferences("nexus-preference-communication",Context.MODE_PRIVATE);
+        NexusLibraryProtocol.require(prefs.edit().putString("pendingAnswer:"+reviewed.requestId(),offer.peerPin()).commit(),"Cannot retain answer receipt identity");
+        JSONObject receipt=AppBridge.invokePinned(c,proposal);
+        if(!receipt.optBoolean("ok")||!"completed".equals(receipt.optString("status")))receipt=AppBridge.operation(c,PACKAGE,reviewed.requestId(),false);
+        JSONObject verified=verifyAnswer(receipt,reviewed.requestId());
+        if(verified!=null)prefs.edit().remove("pendingAnswer:"+reviewed.requestId()).commit();
+        return receipt;
+    }
+    private static JSONObject verifyAnswer(JSONObject receipt,String id)throws Exception{
+        if(!receipt.optBoolean("ok")||!"completed".equals(receipt.optString("status")))return null;
+        JSONObject raw=receipt.getJSONObject("result"),body=raw.getJSONObject("preference_receipt");
+        NexusLibraryProtocol.require(id.equals(receipt.optString("request_id"))&&id.equals(raw.optString("request_id"))&&raw.optString("result_sha256").equals(NexusLibraryProtocol.hash(body.toString().getBytes(StandardCharsets.UTF_8))),"Exact Nexus answer receipt is invalid");
+        return body;
+    }
+    static boolean completedAnswer(JSONObject receipt,String id)throws Exception{return verifyAnswer(receipt,id)!=null;}
+
+    static String recoverAnswer(Context c)throws Exception{
+        String pin=identity(c);
+        android.content.SharedPreferences prefs=c.getSharedPreferences("nexus-preference-communication",Context.MODE_PRIVATE);
+        for(java.util.Map.Entry<String,?> entry:prefs.getAll().entrySet()){
+            if(!entry.getKey().startsWith("pendingAnswer:")||!pin.equals(entry.getValue()))continue;
+            String id=entry.getKey().substring("pendingAnswer:".length());
+            JSONObject receipt=AppBridge.operation(c,PACKAGE,id,false);
+            if(verifyAnswer(receipt,id)!=null){prefs.edit().remove(entry.getKey()).commit();return "Nexus confirmed your previous answer.";}
+            if(Set.of("rejected","not_dispatched","failed","cancelled").contains(receipt.optString("status"))){prefs.edit().remove(entry.getKey()).commit();return "Nexus did not accept your previous answer. No confirmation was recorded.";}
+            return "The previous Nexus answer is awaiting its exact receipt.";
+        }
+        return "";
+    }
+
 }

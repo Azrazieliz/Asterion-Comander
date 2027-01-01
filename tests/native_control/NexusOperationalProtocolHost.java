@@ -9,6 +9,13 @@ public final class NexusOperationalProtocolHost{
  public static void main(String[] args)throws Exception{
   byte[] text="Nexus uses memory.".getBytes(StandardCharsets.UTF_8);String sha=NexusLibraryProtocol.hash(text);JSONObject k01=item(A,B,"K01","application/x-asterion",300,C),original=item(D,C,"original","text/plain",text.length,sha).put("parentItemId",A).put("parentRevision",B);var scoped=NexusOperationalLibraryProtocol.inventory(catalog(k01,original),NexusLibraryProtocol.READ);require(scoped.size()==2&&scoped.get(D).revision.equals(C));
   denied(()->NexusOperationalLibraryProtocol.inventory(catalog(original),NexusLibraryProtocol.READ));denied(()->NexusOperationalLibraryProtocol.inventory(catalog(k01,new JSONObject(original.toString()).put("parentRevision",D)),NexusLibraryProtocol.READ));denied(()->NexusOperationalLibraryProtocol.inventory(catalog(item(A,B,"arbitrary-catalog","application/json",1,C)),NexusLibraryProtocol.READ));
+  for(String profile:new String[]{"K02","K03","K04","K05","K06","E01","E02","E03","E04","E05","E06","E07","E09"}){
+   JSONObject revision=item(A,B,"native."+profile,"application/x-asterion",300,C);
+   require(NexusOperationalLibraryProtocol.inventory(catalog(revision),NexusOperationalLibraryProtocol.REQUEST_NATIVE).get(A).type.equals("native."+profile));
+   denied(()->NexusOperationalLibraryProtocol.inventory(catalog(revision),NexusLibraryProtocol.READ));
+  }
+  denied(()->NexusOperationalLibraryProtocol.inventory(catalog(item(A,B,"native.K07","application/x-asterion",300,C)),NexusOperationalLibraryProtocol.REQUEST_NATIVE));
+  denied(()->NexusOperationalLibraryProtocol.inventory(catalog(item(A,B,"native.E01","image/png",300,C)),NexusOperationalLibraryProtocol.REQUEST_NATIVE));
   JSONObject independent=item(A,B,"library.original","text/plain",text.length,sha);
   require(NexusOperationalLibraryProtocol.inventory(catalog(independent),NexusOperationalLibraryProtocol.REQUEST_ORIGINAL).get(A).parentId==null);
   denied(()->NexusOperationalLibraryProtocol.inventory(catalog(independent),NexusLibraryProtocol.READ));

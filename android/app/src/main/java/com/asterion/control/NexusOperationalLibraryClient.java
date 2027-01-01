@@ -65,6 +65,7 @@ final class NexusOperationalLibraryClient {
     }
     static Consent readConsent(Context app)throws Exception{return new Consent(app,NexusLibraryProtocol.READ,null);}
     static Consent originalConsent(Context app)throws Exception{return new Consent(app,NexusOperationalLibraryProtocol.REQUEST_ORIGINAL,null);}
+    static Consent nativeRevisionConsent(Context app)throws Exception{return new Consent(app,NexusOperationalLibraryProtocol.REQUEST_NATIVE,null);}
     static Consent writeConsent(Context app)throws Exception{return new Consent(app,NexusOperationalLibraryProtocol.REQUEST_WRITE,null);}
     /** The specialist brief must be an existing owner-authorized exact signed
      * brief supplied by the existing producer. Nexus validates it again. */

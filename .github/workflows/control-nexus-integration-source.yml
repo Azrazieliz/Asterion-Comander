@@ -29,7 +29,7 @@ jobs:
           mkdir -p /tmp/control-nexus-contracts
           SRC=android/app/src/main/java/com/asterion/control
           TEST=tests/java/com/asterion/control
-          javac -encoding UTF-8 -d /tmp/control-nexus-contracts "$SRC"/{VpnRouteScope,ControlNexusRoutePolicy,BrowserDownloadContract,PartnerDispatchPolicy}.java "$TEST"/{ControlNexusRoutePolicyTest,BrowserDownloadContractTest,PartnerDispatchPolicyTest}.java
+          javac -encoding UTF-8 -d /tmp/control-nexus-contracts "$SRC"/{VpnRouteScope,ControlNexusRoutePolicy,BrowserNavigationPolicy,TorAddressPolicy,TorRoutePolicy,BrowserDownloadContract,PartnerDispatchPolicy}.java "$TEST"/{ControlNexusRoutePolicyTest,BrowserDownloadContractTest,PartnerDispatchPolicyTest}.java
           for test in ControlNexusRoutePolicyTest BrowserDownloadContractTest PartnerDispatchPolicyTest; do
             java -ea -cp /tmp/control-nexus-contracts com.asterion.control.$test
           done

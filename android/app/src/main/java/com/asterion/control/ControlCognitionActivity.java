@@ -62,6 +62,7 @@ public final class ControlCognitionActivity extends Activity {
     private ElysiumInitiative.Proposal initiative;
     private volatile NexusPreferenceClient.Offer nexusPreferenceOffer;
     private volatile long nextNexusPreferenceCheck;
+    private volatile String nexusAnswerStatus="";
     private ElysiumContextReflection.Proposal contextReflection;
     private SeekBar presenceSize;
     // The Activity is recreated on rotation. Late slider callbacks belong
@@ -365,6 +366,7 @@ public final class ControlCognitionActivity extends Activity {
             if("Presence".equals(tab)&&!presence.getBoolean("quiet",false)&&nexusPreferenceOffer==null&&
                 android.os.SystemClock.elapsedRealtime()>=nextNexusPreferenceCheck){
                 nextNexusPreferenceCheck=android.os.SystemClock.elapsedRealtime()+60_000;
+                try{String recovered=NexusPreferenceClient.recoverAnswer(this);if(!recovered.isBlank())nexusAnswerStatus=recovered;}catch(Exception unavailable){}
                 try{nexusPreferenceOffer=NexusPreferenceClient.nextOffer(this,new android.os.CancellationSignal());}
                 catch(Exception unavailable){/* independent Control Presence remains available */}
             }
@@ -1812,14 +1814,27 @@ public final class ControlCognitionActivity extends Activity {
         }
         NexusPreferenceClient.Offer nexusOffer=nexusPreferenceOffer;
         if(nexusOffer!=null&&!prefs.getBoolean("quiet",false)){
-            LinearLayout optional=card("An optional question from Nexus","Nexus has prepared a specific uncertainty based on existing evidence. You can inspect or skip it.");
-            gap(optional,12);optional.addView(button("Review question",()->reviewNexusPreference(nexusOffer,true)));
-            gap(optional,8);optional.addView(button("Skip",()->reviewNexusPreference(nexusOffer,false)));card(optional);
+            boolean report="improvement".equals(nexusOffer.kind());
+            LinearLayout optional=card(report?"Nexus improvement report":"An optional question from Nexus",report?"Nexus identified a repeated limitation. Inspect the actual source-bound findings without initiating a software change.":"Nexus has prepared a specific uncertainty based on existing evidence. You can inspect or skip it.");
+            gap(optional,12);optional.addView(button(report?"Inspect report":"Review question",()->reviewNexusPreference(nexusOffer,true)));
+            gap(optional,8);optional.addView(button(report?"Dismiss":"Skip",()->reviewNexusPreference(nexusOffer,false)));card(optional);
         }
+        if(!nexusAnswerStatus.isBlank())card(card("Nexus answer receipt",nexusAnswerStatus));
         JSONObject affect=state.optJSONObject("affect");
         JSONObject personality=affect==null?null:affect.optJSONObject("personality");
         LinearLayout continuity=card("Continuity","Computational affect shapes expression. Task verification, permissions and factual evidence retain their separate authority.");
         if(affect!=null){gap(continuity,12);continuity.addView(button("View current state",()->showEvidence("Shared computational state",affect)));}if(personality!=null&&personality.length()>0){gap(continuity,8);continuity.addView(button("View developing personality",()->showResult("Developing personality",personality)));}card(continuity);
+    }
+    private void clearNexusOffer(NexusPreferenceClient.Offer offer){
+        if(nexusPreferenceOffer==offer)nexusPreferenceOffer=null;
+        nextNexusPreferenceCheck=0;
+        if(alive&&started&&"Presence".equals(tab))renderBody();
+    }
+    private void dispositionNexus(NexusPreferenceClient.Offer offer,String disposition,boolean clear){
+        try{reads.execute(()->{try{
+            NexusPreferenceClient.acknowledge(this,offer,disposition,new android.os.CancellationSignal());
+            if(clear)ui.post(()->clearNexusOffer(offer));
+        }catch(Exception unavailable){ui.post(()->{if(alive&&started)showNotice("Nexus has not acknowledged the disposition yet.");});}});}catch(java.util.concurrent.RejectedExecutionException destroyed){}
     }
     private void reviewNexusPreference(NexusPreferenceClient.Offer offer,boolean review){
         if(!alive||!started||!"Presence".equals(tab)||nexusPreferenceOffer!=offer)return;
@@ -1827,20 +1842,59 @@ public final class ControlCognitionActivity extends Activity {
             try{
                 android.os.CancellationSignal stop=new android.os.CancellationSignal();
                 if(!NexusPreferenceClient.currentOffer(this,offer,stop))throw new IllegalStateException("Offer changed");
-                if(!review){NexusPreferenceClient.acknowledge(this,offer,"skipped",stop);ui.post(()->{if(nexusPreferenceOffer==offer)nexusPreferenceOffer=null;if(alive&&started)renderBody();});return;}
-                ui.post(()->{
-                    if(!alive||!started||!"Presence".equals(tab)||nexusPreferenceOffer!=offer)return;
-                    AlertDialog dialog=new AlertDialog.Builder(this).setTitle("Nexus would like to understand")
-                        .setMessage(offer.prompt()).setPositiveButton("Continue conversation",(d,w)->{
-                            try{startActivity(new Intent(this,AssistantActivity.class));}catch(RuntimeException unavailable){showNotice("Open Control Chat to provide an answer.");}
-                        }).setNegativeButton("Close",null).create();
-                    dialog.show();
-                    try{reads.execute(()->{try{NexusPreferenceClient.acknowledge(this,offer,"presented",new android.os.CancellationSignal());
-                        ui.post(()->{if(nexusPreferenceOffer==offer)nexusPreferenceOffer=null;if(alive&&started&&"Presence".equals(tab))renderBody();});
-                    }catch(Exception unavailable){ui.post(()->{if(alive&&started)showNotice("Nexus has not acknowledged the presentation yet.");});}});}catch(java.util.concurrent.RejectedExecutionException destroyed){}
-                });
-            }catch(Exception stale){ui.post(()->{if(nexusPreferenceOffer==offer)nexusPreferenceOffer=null;if(alive&&started){showNotice("The Nexus question is unavailable or has changed.");renderBody();}});}
+                if(!review){NexusPreferenceClient.acknowledge(this,offer,"improvement".equals(offer.kind())?"dismissed":"skipped",stop);ui.post(()->clearNexusOffer(offer));return;}
+                ui.post(()->{if(alive&&started&&"Presence".equals(tab)&&nexusPreferenceOffer==offer)showNexusQuestion(offer);});
+            }catch(Exception stale){ui.post(()->{clearNexusOffer(offer);if(alive&&started)showNotice("The Nexus question is unavailable or has changed.");});}
         });}catch(java.util.concurrent.RejectedExecutionException destroyed){}
+    }
+    private void showNexusQuestion(NexusPreferenceClient.Offer offer){
+        if("improvement".equals(offer.kind())){
+            AlertDialog report=new AlertDialog.Builder(this).setTitle("Nexus improvement report")
+                .setMessage(offer.prompt())
+                .setNegativeButton("Close",(d,w)->clearNexusOffer(offer))
+                .setPositiveButton("Inspect exact evidence",(d,w)->{showEvidence("Actual Nexus improvement report",offer.detail());clearNexusOffer(offer);}).create();
+            report.setOnCancelListener(d->clearNexusOffer(offer));report.show();dispositionNexus(offer,"presented",false);return;
+        }
+        if("usage".equals(offer.kind())){
+            String[] labels={"Personal enjoyment","Inspection","Translation","Reference","Work task","Other"};
+            String[] purposes={"personal-appreciation","inspection","translation","reference","work-task","other"};
+            AlertDialog usage=new AlertDialog.Builder(this).setTitle(offer.prompt())
+                .setItems(labels,(d,i)->prepareNexusAnswer(offer,null,"return",purposes[i]))
+                .setNegativeButton("Skip",(d,w)->dispositionNexus(offer,"skipped",true)).create();
+            usage.setOnCancelListener(d->clearNexusOffer(offer));usage.show();dispositionNexus(offer,"presented",false);return;
+        }
+        LinearLayout form=DesignSystem.vertical(this);form.setPadding(dp(20),dp(10),dp(20),dp(10));
+        form.addView(text(offer.prompt(),15,DesignSystem.TEXT,false));
+        form.addView(text("Optional personal rating of this feature in the stated context, not a rating of the whole work. −100 dislike, 0 neutral, +100 appreciation.",13,DesignSystem.MUTED,false));
+        if(offer.context().length()>0)form.addView(text("Context: "+offer.context(),13,DesignSystem.MUTED,false));
+        EditText score=editor("Enter a signed score",false);score.setInputType(android.text.InputType.TYPE_CLASS_NUMBER|android.text.InputType.TYPE_NUMBER_FLAG_SIGNED);form.addView(score);
+        AlertDialog answer=new AlertDialog.Builder(this).setTitle("Nexus: clarify a preference").setView(form)
+            .setNegativeButton("Skip",(d,w)->dispositionNexus(offer,"skipped",true)).setPositiveButton("Review answer",null).create();
+        answer.setOnShowListener(d->answer.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{
+            try{int rating=Integer.parseInt(score.getText().toString().strip());if(rating< -100||rating>100)throw new NumberFormatException();answer.dismiss();prepareNexusAnswer(offer,rating,null,null);}
+            catch(NumberFormatException invalid){score.setError("Enter an explicit score from −100 to +100");}
+        }));
+        answer.setOnCancelListener(d->clearNexusOffer(offer));answer.show();dispositionNexus(offer,"presented",false);
+    }
+    private void prepareNexusAnswer(NexusPreferenceClient.Offer offer,Integer score,String action,String purpose){
+        try{reads.execute(()->{try{
+            NexusPreferenceClient.ReviewedAnswer answer=NexusPreferenceClient.prepareAnswer(this,offer,score,action,purpose);
+            ui.post(()->{
+                if(!alive||!started||!"Presence".equals(tab)||nexusPreferenceOffer!=offer)return;
+                new AlertDialog.Builder(this).setTitle("Authorize Nexus answer once")
+                    .setMessage(answer.label()+"\n\nThis writes only your explicit answer to the current Nexus Knowledge revision. No other action is authorized.")
+                    .setNegativeButton("Cancel",(d,w)->clearNexusOffer(offer)).setPositiveButton("Authorize once",(d,w)->submitNexusAnswer(answer)).show();
+            });
+        }catch(Exception unavailable){ui.post(()->{clearNexusOffer(offer);if(alive&&started)showNotice("The exact preference question or signed capability changed. Nothing was submitted.");});}});}catch(java.util.concurrent.RejectedExecutionException destroyed){}
+    }
+    private void submitNexusAnswer(NexusPreferenceClient.ReviewedAnswer answer){
+        if(!alive||!started||!"Presence".equals(tab)||nexusPreferenceOffer!=answer.offer())return;
+        nexusPreferenceOffer=null;
+        try{reads.execute(()->{try{
+            JSONObject receipt=NexusPreferenceClient.submitReviewedAnswer(this,answer);
+            nexusAnswerStatus=NexusPreferenceClient.completedAnswer(receipt,answer.requestId())?"Nexus confirmed your answer.":"The submitted answer has not been confirmed. Its exact receipt will be checked; it will not be replayed.";
+        }catch(Exception unavailable){nexusAnswerStatus="Nexus did not confirm the answer. Its receipt will be checked if submission started.";}
+            ui.post(()->clearNexusOffer(answer.offer()));});}catch(java.util.concurrent.RejectedExecutionException destroyed){}
     }
     private static JSONArray reflectionReviewed(SharedPreferences prefs){
         try{return new JSONArray(prefs.getString("reflection_reviewed","[]"));}catch(Exception malformed){return new JSONArray();}
