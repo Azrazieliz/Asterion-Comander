@@ -304,7 +304,7 @@ fn bind_learned_original_input(formals:&Value,projection:&Value,input:&Value,wor
  for name in &names{let shape=field_shapes.and_then(|m|m.get(name));let mut row=vec![];for(i,key)in keys.iter().enumerate(){if *work==0{return Ok((None,json!({"actualOriginalTypedRoleSearchDeferred":true})));}*work-=1;let compatible=if let Some(shape)=shape{control_source_compiler::value_projection::matches_value_shape(shape,&values[key]).unwrap_or(false)}else{true};if compatible{row.push(i);}}if let Some(exact)=row.iter().copied().find(|&i|keys[i]==*name){row=vec![exact];}edges.push(row);}
  fn augment(i:usize,edges:&[Vec<usize>],owners:&mut[Option<usize>],seen:&mut[bool],forbidden:Option<(usize,usize)>,work:&mut u64)->Option<bool>{for &j in &edges[i]{if *work==0{return None;}*work-=1;if forbidden==Some((i,j))||seen[j]{continue;}seen[j]=true;if owners[j].is_none()||augment(owners[j]?,edges,owners,seen,forbidden,work)?{owners[j]=Some(i);return Some(true);}}Some(false)}
  fn matching(edges:&[Vec<usize>],forbidden:Option<(usize,usize)>,work:&mut u64)->Option<Option<Vec<usize>>>{let n=edges.len();let mut owners=vec![None;n];for i in 0..n{if !augment(i,edges,&mut owners,&mut vec![false;n],forbidden,work)?{return Some(None);}}let mut result=vec![0;n];for(j,i)in owners.into_iter().enumerate(){result[i?]=j;}Some(Some(result))}
- let Some(Some(chosen))=matching(&edges,None,work)else{return Ok((None,json!({"actualOriginalTypedBindingUnresolvedOrDeferred":true,"actualOriginalFormalCandidates":names.iter().zip(&edges).map(|(n,e)|json!({"formal":n,"originalInputCandidates":e.iter().map(|&i|&keys[i]).collect::<Vec<_>>() })).collect::<Vec<_>>()})));};
+ let chosen=match matching(&edges,None,work){None=>return Ok((None,json!({"actualOriginalTypedRoleSearchDeferred":true}))),Some(None)=>return Ok((None,json!({"actualOriginalTypedBindingUnresolved":true,"actualOriginalFormalCandidates":names.iter().zip(&edges).map(|(n,e)|json!({"formal":n,"originalInputCandidates":e.iter().map(|&i|&keys[i]).collect::<Vec<_>>() })).collect::<Vec<_>>()}))),Some(Some(chosen))=>chosen};
  for(i,&j)in chosen.iter().enumerate(){match matching(&edges,Some((i,j)),work){Some(None)=>{},Some(Some(_))=>return Ok((None,json!({"actualCompetingTypedInputBindingsRemain":true,"actualOriginalInputRoleBindingEstablished":false}))),None=>return Ok((None,json!({"actualOriginalTypedRoleSearchDeferred":true})))}}
  let mut bound=serde_json::Map::new();let mut bindings=vec![];for(i,&j)in chosen.iter().enumerate(){bound.insert(names[i].clone(),values[&keys[j]].clone());bindings.push(json!({"actualOriginalOwnerInputRole":keys[j],"actualSourceFormalRole":names[i],"actualExactRoleSpellingMatched":keys[j]==names[i]}));}Ok((Some(Value::Object(bound)),json!({"actualUniqueTypedOriginalInputBinding":true,"actualRoleBindings":bindings,"actualMeaningOrOutcomeEstablishedByBinding":false})))
 }
@@ -316,32 +316,87 @@ fn bind_learned_original_input(formals:&Value,projection:&Value,input:&Value,wor
 /// Neither a successful import nor a locally returned value proves that the
 /// original objective was satisfied. Retain all contrary outcomes for the
 /// common executive and later source revision.
-fn observe_learned_closed_programs(s:&mut Interaction,candidate:&mut Value,grant:&Value,cancel:&AtomicBool)->Result<(),String>{
- let owner_sha=asterion_store::persistence::hash(s.text.as_bytes());if candidate["originalObjectiveSha256"]!=owner_sha||candidate["sourceRoot"]!=s.source||candidate["actualOriginalSourceOriginatedByNativeGeneration"]!=true||candidate["externalEffectsAuthorized"]!=false||candidate["publicationAuthorized"]!=false{return Ok(());}
- let input=crate::cognition::goal_workflow_discovery::original_structured_literal_tail(&s.text).map(|(_,v)|v).filter(Value::is_object);let total=grant["work"].as_u64().unwrap_or(0);let memory=grant["memoryBytes"].as_u64().unwrap_or(64<<20);let mut spent=0u64;let mut observations=Vec::new();
- for file in candidate["generatedFiles"].as_array().into_iter().flatten(){if cancel.load(std::sync::atomic::Ordering::Acquire){return Err("E_CANCELLED: native learned closed source candidate compilation".into());}let(Some(path),Some(source),Some(pin))=(file["path"].as_str(),file["source"].as_str(),file["sha256"].as_str())else{continue;};if asterion_store::persistence::hash(source.as_bytes())!=pin{continue;}let parsing_extent=source.len()as u64*4+1;if parsing_extent>total.saturating_sub(spent){break;}spent+=parsing_extent;
-  // Source formats are existing compiler resources, not solution families.
-  // Discover declarations from actual source and use the same common native
-  // value execution interface for both currently supported importers.
-  let (operation,entries)=if path.ends_with(".py"){
-   let parsed=crate::cognition::engineering::execute_cancelable(&json!({"operation":"cognition.engineering.python.parse","source":source,"grant":{"memoryBytes":memory/4}}),cancel);let parsed=match parsed{Ok(v)=>v,Err(e)if e.starts_with("E_CANCELLED")=>return Err(e),Err(e)=>{observations.push(json!({"actualOriginalSourcePath":path,"actualOriginalSourceSha256":pin,"actualOriginalSourceSyntaxDiagnostic":e,"actualSyntaxDiagnosticIsPhysicalOrRepresentationBoundary":e.starts_with("E_RESOURCE")||e.starts_with("E_LIMIT")||e.starts_with("E_UNSUPPORTED"),"actualExecutionEstablished":false}));continue;}};
-   if parsed["state"]!="parsed"||parsed["sourceSha256"]!=pin||parsed["ambientCodeExecuted"]!=false{return Err("E_INTEGRITY: native learned source parse identity".into());}
-   ("cognition.engineering.python.import",parsed["syntax"]["body"].as_array().into_iter().flatten().filter(|v|matches!(v["_type"].as_str(),Some("FunctionDef"|"AsyncFunctionDef"))).filter_map(|v|v["name"].as_str().map(str::to_owned)).collect::<BTreeSet<_>>())
-  }else if path.ends_with(".rs"){
-   let syntax=match syn::parse_file(source){Ok(v)=>v,Err(e)=>{observations.push(json!({"actualOriginalSourcePath":path,"actualOriginalSourceSha256":pin,"actualOriginalSourceSyntaxDiagnostic":e.to_string(),"actualSyntaxDiagnosticIsPhysicalOrRepresentationBoundary":false,"actualExecutionEstablished":false}));continue;}};
-   ("cognition.engineering.rust.import",syntax.items.into_iter().filter_map(|item|if let syn::Item::Fn(f)=item{Some(f.sig.ident.to_string())}else{None}).collect::<BTreeSet<_>>())
-  }else{continue;};
-  if entries.is_empty(){observations.push(json!({"actualOriginalSourcePath":path,"actualOriginalSourceSha256":pin,"actualNoClosedCallableDeclarationFound":true,"actualExecutionEstablished":false}));}
-  for entry in entries{if cancel.load(std::sync::atomic::Ordering::Acquire){return Err("E_CANCELLED: native learned source entry discovery".into());}let charge=source.len()as u64*4+1;if charge>total.saturating_sub(spent){break;}spent+=charge;let imported=crate::cognition::engineering::execute_cancelable(&json!({"operation":operation,"source":source,"sourcePath":path,"entry":entry,"grant":{"memoryBytes":memory/4}}),cancel);
-   let imported=match imported{Ok(v)=>v,Err(e)if e.starts_with("E_CANCELLED")=>return Err(e),Err(e)=>{observations.push(json!({"actualOriginalSourcePath":path,"actualOriginalSourceSha256":pin,"actualOriginalCallableName":entry,"actualNativeRepresentationUnresolved":e,"actualExternalLanguageCompilerStillRequired":true,"actualOriginalSourceDefectNotEstablishedByInternalImport":true,"actualExecutionEstablished":false}));continue;}};
-   if imported["state"]!="imported"||imported["binding"]["sourceSha256"]!=pin||imported["binding"]["entry"]!=entry||!imported["program"].is_object(){continue;}let program=&imported["program"];let mut observation=json!({"actualOriginalSourcePath":path,"actualOriginalSourceSha256":pin,"actualOriginalCallableName":entry,"actualSourceDerivedExecutableProgram":program,"actualNativeSourceBinding":imported["binding"],"actualClosedProgramImportEstablished":true,"actualExecutionEstablished":false,"actualOriginalObjectiveFulfillmentEstablished":false,"externalEffectsAuthorized":false});
-   if let Err(e)=crate::cognition::engineering::validate_owned_execution(program){observation["actualPureExecutionUnresolved"]=json!(e);observations.push(observation);continue;}
-   let no_arguments=json!({});let actual_input=input.as_ref().or_else(||imported["binding"]["parameters"].as_array().is_some_and(Vec::is_empty).then_some(&no_arguments));
-   if let Some(input)=actual_input{let before=total.saturating_sub(spent);let mut work=before;let (bound,binding)=bind_learned_original_input(&imported["binding"]["parameters"],&imported["binding"]["inputProjection"],input,&mut work)?;spent=spent.saturating_add(before-work);observation["actualOriginalInputRoleAlternatives"]=binding;if let Some(bound)=bound{if total>spent{let g=json!({"steps":total-spent,"primitiveWork":(total-spent).saturating_mul(32),"memoryBytes":memory/4});match crate::cognition::continuation::run(program,&bound,&g,cancel){Ok(outcome)=>{let used=outcome["receipt"]["stepsThisGrant"].as_u64().unwrap_or(0);if used>total-spent{return Err("E_INTEGRITY: native learned source observation work exceeded grant".into());}spent=spent.saturating_add(used.max(1));observation["actualOriginalExecutionInputSha256"]=json!(digest("control.native-learned-owned-source-input",input)?);let zero_arguments=imported["binding"]["parameters"].as_array().is_some_and(Vec::is_empty);observation["actualSourceDeclaredZeroArgumentExecution"]=json!(zero_arguments);observation["actualOriginalExplicitOwnerInputUsed"]=json!(!zero_arguments);observation["actualNativeExecutionObservation"]=outcome.clone();observation["actualExecutionEstablished"]=json!(outcome["state"]=="completed");},Err(e)if e.starts_with("E_CANCELLED")=>return Err(e),Err(e)=>{let limitation=e.starts_with("E_RESOURCE")||e.starts_with("E_LIMIT")||e.starts_with("E_SCOPE")||e.starts_with("E_PERMISSION")||e.starts_with("E_UNSUPPORTED");observation["actualNativeExecutionUnresolved"]=json!(e);observation["actualNativeExecutionDefectNotEstablishedByLimitation"]=json!(limitation);if !limitation{observation["actualObservedNativeExecutionFailure"]=json!(e);}}}}}}
-   observations.push(observation);
-  }
+fn observe_learned_closed_programs(s:&mut Interaction,candidate:&mut Value,grant:&Value,cancel:&AtomicBool)->Result<Option<Value>,String>{
+ let owner_sha=asterion_store::persistence::hash(s.text.as_bytes());if candidate["originalObjectiveSha256"]!=owner_sha||candidate["sourceRoot"]!=s.source||candidate["actualOriginalSourceOriginatedByNativeGeneration"]!=true||candidate["externalEffectsAuthorized"]!=false||candidate["publicationAuthorized"]!=false{return Ok(None);}
+ if candidate["actualNativeLearnedClosedProgramObservationComplete"]==true{return Ok(None);}
+ let input=crate::cognition::goal_workflow_discovery::original_structured_literal_tail(&s.text).map(|(_,v)|v).filter(Value::is_object);
+ let scope=digest("control.learned.original-source-observation-scope",&json!([s.source,owner_sha,candidate["actualSourceArtifactDigest"],input]))?;
+ let total=grant["work"].as_u64().unwrap_or(0);let memory=grant["memoryBytes"].as_u64().unwrap_or(64<<20);let mut spent=0u64;
+ let mut observations=candidate["actualNativeLearnedClosedProgramObservations"].as_array().cloned().unwrap_or_default();
+ let mut cursor=candidate["actualNativeLearnedClosedProgramCursor"].clone();
+ if cursor.is_null(){
+  // Old serialized interactions may contain an observed result without an
+  // exact remaining frontier. Preserve it as predecessor evidence, rather
+  // than guessing which declarations or program frames were skipped.
+  if !observations.is_empty(){candidate["actualLegacyClosedProgramObservations"]=json!(observations);observations=Vec::new();}
+  cursor=json!({"schema":"asterion.control.native-learned-source-observation-cursor/1","scope":scope,"file":0,"entries":null,"entry":0,"pending":null,"vm":null,"bindingMinimumWork":0});
  }
- s.total_work=s.total_work.saturating_add(spent);candidate["actualNativeLearnedClosedProgramObservations"]=json!(observations);candidate["actualObservedPureProgramWork"]=json!(spent);candidate["actualOriginalOwnerInputAvailable"]=json!(input.is_some());Ok(())
+ if cursor["schema"]!="asterion.control.native-learned-source-observation-cursor/1"||cursor["scope"]!=scope{return Err("E_INTEGRITY: exact native learned source observation continuation changed".into());}
+ // The physical grant cannot turn a viable candidate into a terminal
+ // failure. Persist each admitted source declaration and the exact native
+ // execution checkpoint; already completed file/entry observations survive.
+ macro_rules! suspend {($blocker:expr)=>{{
+  s.total_work=s.total_work.saturating_add(spent);candidate["actualNativeLearnedClosedProgramObservations"]=json!(observations);
+  candidate["actualObservedPureProgramWork"]=json!(candidate["actualObservedPureProgramWork"].as_u64().unwrap_or(0).saturating_add(spent));
+  candidate["actualOriginalOwnerInputAvailable"]=json!(input.is_some());candidate["actualNativeLearnedClosedProgramCursor"]=cursor;
+  candidate["actualNativeLearnedClosedProgramObservationComplete"]=json!(false);return Ok(Some($blocker));
+ }};}
+ let files=candidate["generatedFiles"].as_array().ok_or("E_INTEGRITY: native learned source artifact inventory")?;
+ loop{
+  if cancel.load(std::sync::atomic::Ordering::Acquire){return Err("E_CANCELLED: native learned closed source candidate compilation".into());}
+  let at=cursor["file"].as_u64().ok_or("E_INTEGRITY: native learned source file cursor")? as usize;if at>files.len(){return Err("E_INTEGRITY: native learned source file cursor extent".into());}if at==files.len(){break;}
+  let file=&files[at];let(Some(path),Some(source),Some(pin))=(file["path"].as_str(),file["source"].as_str(),file["sha256"].as_str())else{return Err("E_INTEGRITY: native learned source file identity".into());};if asterion_store::persistence::hash(source.as_bytes())!=pin{return Err("E_INTEGRITY: native learned source file bytes changed".into());}
+  let advance_file=|v:&mut Value|{v["file"]=json!(at+1);v["entries"]=Value::Null;v["entry"]=json!(0);v["pending"]=Value::Null;v["vm"]=Value::Null;v["bindingMinimumWork"]=json!(0);};
+  if cursor["entries"].is_null(){
+   let parsing_extent=(source.len()as u64).saturating_mul(4).saturating_add(1);if parsing_extent>total.saturating_sub(spent){suspend!(json!({"kind":"renewable-work-grant","minimumWork":parsing_extent,"actualOriginalLearnedSourceFileObservationPending":true}));}spent+=parsing_extent;
+   let (operation,entries)=if path.ends_with(".py"){
+    let parsed=match crate::cognition::engineering::execute_cancelable(&json!({"operation":"cognition.engineering.python.parse","source":source,"grant":{"memoryBytes":memory/4}}),cancel){Ok(v)=>v,Err(e)if e.starts_with("E_CANCELLED")=>return Err(e),Err(e)if e.starts_with("E_RESOURCE")=>{suspend!(json!({"kind":"resource","detail":e,"actualOriginalLearnedSourceFileObservationPending":true}));},Err(e)=>{observations.push(json!({"actualOriginalSourcePath":path,"actualOriginalSourceSha256":pin,"actualOriginalSourceSyntaxDiagnostic":e,"actualSyntaxDiagnosticIsPhysicalOrRepresentationBoundary":e.starts_with("E_LIMIT")||e.starts_with("E_UNSUPPORTED"),"actualExecutionEstablished":false}));advance_file(&mut cursor);continue;}};
+    if parsed["state"]!="parsed"||parsed["sourceSha256"]!=pin||parsed["ambientCodeExecuted"]!=false{return Err("E_INTEGRITY: native learned source parse identity".into());}
+    ("cognition.engineering.python.import",parsed["syntax"]["body"].as_array().into_iter().flatten().filter(|v|matches!(v["_type"].as_str(),Some("FunctionDef"|"AsyncFunctionDef"))).filter_map(|v|v["name"].as_str().map(str::to_owned)).collect::<BTreeSet<_>>())
+   }else if path.ends_with(".rs"){
+    let syntax=match syn::parse_file(source){Ok(v)=>v,Err(e)=>{observations.push(json!({"actualOriginalSourcePath":path,"actualOriginalSourceSha256":pin,"actualOriginalSourceSyntaxDiagnostic":e.to_string(),"actualSyntaxDiagnosticIsPhysicalOrRepresentationBoundary":false,"actualExecutionEstablished":false}));advance_file(&mut cursor);continue;}};
+    ("cognition.engineering.rust.import",syntax.items.into_iter().filter_map(|item|if let syn::Item::Fn(f)=item{Some(f.sig.ident.to_string())}else{None}).collect::<BTreeSet<_>>())
+   }else{observations.push(json!({"actualOriginalSourcePath":path,"actualOriginalSourceSha256":pin,"actualExternalLanguageCompilerStillRequired":true,"actualExecutionEstablished":false}));advance_file(&mut cursor);continue;};
+   if entries.is_empty(){observations.push(json!({"actualOriginalSourcePath":path,"actualOriginalSourceSha256":pin,"actualNoClosedCallableDeclarationFound":true,"actualExecutionEstablished":false}));advance_file(&mut cursor);continue;}
+   cursor["entries"]=json!(entries);cursor["operation"]=json!(operation);cursor["entry"]=json!(0);
+  }
+  let entries=cursor["entries"].as_array().ok_or("E_INTEGRITY: native learned source declarations")?;let index=cursor["entry"].as_u64().ok_or("E_INTEGRITY: native learned declaration cursor")? as usize;
+  if index>entries.len(){return Err("E_INTEGRITY: native learned declaration extent".into());}if index==entries.len(){advance_file(&mut cursor);continue;}
+  let entry=entries[index].as_str().ok_or("E_INTEGRITY: native learned source declaration")?.to_owned();
+  let advance_entry=|v:&mut Value|{v["entry"]=json!(index+1);v["pending"]=Value::Null;v["vm"]=Value::Null;v["bindingMinimumWork"]=json!(0);};
+  if cursor["pending"].is_null(){
+   let charge=(source.len()as u64).saturating_mul(4).saturating_add(1);if charge>total.saturating_sub(spent){suspend!(json!({"kind":"renewable-work-grant","minimumWork":charge,"actualOriginalLearnedSourceDeclarationPending":true}));}spent+=charge;
+   let operation=cursor["operation"].as_str().filter(|op|matches!(*op,"cognition.engineering.python.import"|"cognition.engineering.rust.import")).ok_or("E_INTEGRITY: native learned source importer")?;
+   let imported=match crate::cognition::engineering::execute_cancelable(&json!({"operation":operation,"source":source,"sourcePath":path,"entry":entry,"grant":{"memoryBytes":memory/4}}),cancel){Ok(v)=>v,Err(e)if e.starts_with("E_CANCELLED")=>return Err(e),Err(e)if e.starts_with("E_RESOURCE")=>{suspend!(json!({"kind":"resource","detail":e,"actualOriginalLearnedSourceDeclarationPending":true}));},Err(e)=>{observations.push(json!({"actualOriginalSourcePath":path,"actualOriginalSourceSha256":pin,"actualOriginalCallableName":entry,"actualNativeRepresentationUnresolved":e,"actualExternalLanguageCompilerStillRequired":true,"actualOriginalSourceDefectNotEstablishedByInternalImport":true,"actualExecutionEstablished":false}));advance_entry(&mut cursor);continue;}};
+   if imported["state"]!="imported"{observations.push(json!({"actualOriginalSourcePath":path,"actualOriginalSourceSha256":pin,"actualOriginalCallableName":entry,"actualNativeRepresentationUnresolved":imported["state"],"actualExternalLanguageCompilerStillRequired":true,"actualOriginalSourceDefectNotEstablishedByInternalImport":true,"actualExecutionEstablished":false}));advance_entry(&mut cursor);continue;}
+   if imported["binding"]["sourceSha256"]!=pin||imported["binding"]["entry"]!=entry||!imported["program"].is_object(){return Err("E_INTEGRITY: native learned source import identity".into());}
+   let mut observation=json!({"actualOriginalSourcePath":path,"actualOriginalSourceSha256":pin,"actualOriginalCallableName":entry,"actualSourceDerivedExecutableProgram":imported["program"],"actualNativeSourceBinding":imported["binding"],"actualClosedProgramImportEstablished":true,"actualExecutionEstablished":false,"actualOriginalObjectiveFulfillmentEstablished":false,"externalEffectsAuthorized":false});
+   if let Err(e)=crate::cognition::engineering::validate_owned_execution(&observation["actualSourceDerivedExecutableProgram"]){observation["actualPureExecutionUnresolved"]=json!(e);observations.push(observation);advance_entry(&mut cursor);continue;}
+   cursor["pending"]=observation;
+  }
+  let mut observation=cursor["pending"].clone();if observation["actualOriginalSourceSha256"]!=pin||observation["actualOriginalCallableName"]!=entry||observation["externalEffectsAuthorized"]!=false{return Err("E_INTEGRITY: retained native learned source declaration changed".into());}
+  let binding=&observation["actualNativeSourceBinding"];let no_arguments=json!({});let actual_input=input.as_ref().or_else(||binding["parameters"].as_array().is_some_and(Vec::is_empty).then_some(&no_arguments));
+  let Some(actual_input)=actual_input else{observations.push(observation);advance_entry(&mut cursor);continue;};
+  if cursor["vm"].is_null(){
+   let remaining=total.saturating_sub(spent);let minimum=cursor["bindingMinimumWork"].as_u64().unwrap_or(0);if remaining<minimum||remaining==0{suspend!(json!({"kind":"renewable-work-grant","minimumWork":minimum.max(1),"actualOriginalLearnedInputBindingPending":true}));}
+   let mut work=remaining;let(bound,roles)=bind_learned_original_input(&binding["parameters"],&binding["inputProjection"],actual_input,&mut work)?;spent=spent.saturating_add(remaining-work);
+   if roles["actualOriginalTypedRoleSearchDeferred"]==true{let next=remaining.saturating_mul(2).max(remaining.saturating_add(1));cursor["bindingMinimumWork"]=json!(next);suspend!(json!({"kind":"renewable-work-grant","minimumWork":next,"actualOriginalLearnedInputBindingPending":true}));}
+   let zero_arguments=binding["parameters"].as_array().is_some_and(Vec::is_empty);observation["actualOriginalInputRoleAlternatives"]=roles;let Some(bound)=bound else{observations.push(observation);advance_entry(&mut cursor);continue;};
+   observation["actualOriginalExecutionInputSha256"]=json!(digest("control.native-learned-owned-source-input",actual_input)?);observation["actualSourceDeclaredZeroArgumentExecution"]=json!(zero_arguments);observation["actualOriginalExplicitOwnerInputUsed"]=json!(!zero_arguments);
+   observation["actualNativeBoundInputSha256"]=json!(digest("control.native-learned-owned-bound-input",&bound)?);cursor["vm"]=crate::cognition::continuation::start(&observation["actualSourceDerivedExecutableProgram"],&bound)?;cursor["pending"]=observation.clone();
+  }
+  let remaining=total.saturating_sub(spent);if remaining==0{suspend!(json!({"kind":"renewable-work-grant","minimumWork":1,"actualOriginalLearnedExecutionPending":true}));}
+  let vm=&cursor["vm"];if vm["state"]["program"]!=observation["actualSourceDerivedExecutableProgram"]||observation["actualNativeBoundInputSha256"]!=digest("control.native-learned-owned-bound-input",&vm["state"]["input"])?{return Err("E_INTEGRITY: retained model-originated executable program or original bound input changed".into());}
+  let g=json!({"steps":remaining,"primitiveWork":remaining.saturating_mul(32),"memoryBytes":memory/4});
+  match crate::cognition::continuation::resume(vm,&g,cancel){
+   Ok(outcome)=>{let used=outcome["receipt"]["stepsThisGrant"].as_u64().ok_or("E_EVIDENCE: exact native learned execution work")?;if used>remaining{return Err("E_INTEGRITY: native learned source observation work exceeded grant".into());}spent=spent.saturating_add(used.max(1).min(remaining));
+    if outcome["state"]=="suspended"{if !outcome["checkpoint"].is_object(){return Err("E_INTEGRITY: suspended model-originated program continuation absent".into());}cursor["vm"]=outcome["checkpoint"].clone();let mut blocker=outcome["blocker"].clone();if !blocker.is_object(){blocker=json!({"kind":"renewable-work-grant"});}blocker["actualOriginalLearnedExecutionPending"]=json!(true);suspend!(blocker);}
+    observation["actualNativeExecutionObservation"]=outcome.clone();observation["actualExecutionEstablished"]=json!(outcome["state"]=="completed");
+   },Err(e)if e.starts_with("E_CANCELLED")=>return Err(e),Err(e)if e.starts_with("E_RESOURCE")=>{suspend!(json!({"kind":"resource","detail":e,"actualOriginalLearnedExecutionPending":true}));},Err(e)=>{let limitation=e.starts_with("E_LIMIT")||e.starts_with("E_SCOPE")||e.starts_with("E_PERMISSION")||e.starts_with("E_UNSUPPORTED");observation["actualNativeExecutionUnresolved"]=json!(e);observation["actualNativeExecutionDefectNotEstablishedByLimitation"]=json!(limitation);if !limitation{observation["actualObservedNativeExecutionFailure"]=json!(e);}}
+  }
+  observations.push(observation);advance_entry(&mut cursor);
+ }
+ s.total_work=s.total_work.saturating_add(spent);candidate["actualNativeLearnedClosedProgramObservations"]=json!(observations);candidate["actualObservedPureProgramWork"]=json!(candidate["actualObservedPureProgramWork"].as_u64().unwrap_or(0).saturating_add(spent));candidate["actualOriginalOwnerInputAvailable"]=json!(input.is_some());candidate["actualNativeLearnedClosedProgramCursor"]=Value::Null;candidate["actualNativeLearnedClosedProgramObservationComplete"]=json!(true);Ok(None)
 }
 /// New-source-only construction through the same actual native project
 /// portfolio used in reviewed Work, without that Work's source admission
@@ -407,6 +462,8 @@ fn advance_learned_source_refinement(s:&mut Interaction,grant:&Value,available:u
  if !s.objective_analysis_authorized||intent["sourceRoot"]!=s.source||intent["originalObjectiveSha256"]!=owner_sha||intent["externalEffectsAuthorized"]!=false{return Err("E_SCOPE: original learned construction refinement identity".into());}
  let prior=s.answers["actualIsolatedSourcePreviewAlternatives"].as_array().cloned().unwrap_or_default();let mut candidates=BTreeMap::new();for row in prior{if let Some(id)=row["actualSourceArtifactDigest"].as_str(){candidates.insert(id.to_owned(),row.clone());}}
  let portfolio_receipt=s.answers["actualWholeProjectPreviewResult"].clone();let total=grant["work"].as_u64().unwrap_or(0);let before=s.total_work;
+ if s.answers["actualPendingLearnedConstructionFeedback"].is_object(){let observation=s.answers["actualPendingLearnedConstructionFeedback"].clone();if total==0{s.blocker=json!({"kind":"renewable-work-grant","actualOriginalLearnedConstructionRevisionPending":true});return Ok(());}let mut g=grant.clone();g["memoryBytes"]=json!(available);if learned_dialogue::revise_common_proposal(s,&observation,&g,cancel)?{s.answers["actualPendingLearnedConstructionFeedback"]=Value::Null;s.blocker=json!({"kind":"renewable-work-grant","actualOriginalLearnedConstructionRevisionPending":true});return Ok(());}s.answers["actualPendingLearnedConstructionFeedback"]=Value::Null;return finish_whole_project_preview(s,candidates,BTreeSet::new(),portfolio_receipt);}
+
  if learned_dialogue::common_proposal(s).is_none(){learned_dialogue::advance_common_proposal(s,grant,cancel)?;}
  let Some(proposal)=learned_dialogue::common_proposal(s).map(|p|p["actualNativeCandidate"].clone())else{
   if matches!(s.learned_dialogue["state"].as_str(),Some("admitted"|"generating")){s.blocker=if s.learned_dialogue["actualNativeLanguageResourcePending"].is_object(){let mut pending=s.learned_dialogue["actualNativeLanguageResourcePending"].clone();pending["actualOriginalLearnedConstructionPending"]=json!(true);pending}else{let minimum=s.learned_dialogue["actualNextNativeProposalMinimumWork"].as_u64().unwrap_or(0);json!({"kind":"renewable-work-grant","actualOriginalLearnedConstructionPending":true,"actualMinimumNativeNumericalWork":minimum,"minimumWork":minimum.div_ceil(1024)})};return Ok(());}
@@ -415,15 +472,23 @@ fn advance_learned_source_refinement(s:&mut Interaction,grant:&Value,available:u
  };
  let mut residual=grant.clone();residual["work"]=json!(total.saturating_sub(s.total_work.saturating_sub(before)));residual["memoryBytes"]=json!(available);
  if residual["work"]==0{s.blocker=json!({"kind":"renewable-work-grant","actualOriginalLearnedSourceObservationPending":true});return Ok(());}
- let mut failures=Vec::new();let mut new_candidate=false;
- let produced=learned_project_source_candidates(s,&proposal,available,cancel)?;let missing_artifact=produced.is_empty()&&candidates.is_empty();
- for(id,mut candidate)in produced{
-  if candidates.contains_key(&id){continue;}new_candidate=true;
-  let begin=s.total_work;observe_learned_closed_programs(s,&mut candidate,&residual,cancel)?;residual["work"]=json!(residual["work"].as_u64().unwrap_or(0).saturating_sub(s.total_work.saturating_sub(begin)));
-  for obs in candidate["actualNativeLearnedClosedProgramObservations"].as_array().into_iter().flatten(){let failure=obs["actualOriginalSourceSyntaxDiagnostic"].as_str().filter(|_|obs["actualSyntaxDiagnosticIsPhysicalOrRepresentationBoundary"]==false).or_else(||obs["actualObservedNativeExecutionFailure"].as_str());if let Some(error)=failure{failures.push(json!({"actualSourceArtifactDigest":id,"actualSourcePath":obs["actualOriginalSourcePath"],"actualSourceSha256":obs["actualOriginalSourceSha256"],"actualCallable":obs["actualOriginalCallableName"],"actualCompilerOrExecutionFailure":error}));}}
-  candidates.insert(id,candidate);
+ let mut failures=s.answers["actualPendingLearnedConstructionFailures"].as_array().cloned().unwrap_or_default();let mut newly_observed=s.answers["actualNewLearnedConstructionObservationPending"]==true;
+ let proposal_pin=digest("control.learned.exact-source-proposal",&proposal)?;
+ // A renewal without new numerical output must not rescan and parse the
+ // same generated source. Preserve actual existing candidate identities.
+ let missing_artifact=if s.answers["actualLastAdmittedLearnedSourceProposalPin"]==proposal_pin{candidates.is_empty()}else{let produced=learned_project_source_candidates(s,&proposal,available,cancel)?;let missing=produced.is_empty()&&candidates.is_empty();for(id,candidate)in produced{candidates.entry(id).or_insert(candidate);}s.answers["actualLastAdmittedLearnedSourceProposalPin"]=json!(proposal_pin);missing};
+ let mut pending=None;
+ for (id,candidate) in &mut candidates{
+  if candidate["actualOriginalSourceOriginatedByNativeGeneration"]!=true||candidate["actualNativeLearnedClosedProgramObservationComplete"]==true{continue;}
+  let begin=s.total_work;let outcome=observe_learned_closed_programs(s,candidate,&residual,cancel)?;residual["work"]=json!(residual["work"].as_u64().unwrap_or(0).saturating_sub(s.total_work.saturating_sub(begin)));
+  if let Some(blocker)=outcome{pending=Some(blocker);break;}
+  newly_observed=true;
+  for obs in candidate["actualNativeLearnedClosedProgramObservations"].as_array().into_iter().flatten(){let failure=obs["actualOriginalSourceSyntaxDiagnostic"].as_str().filter(|_|obs["actualSyntaxDiagnosticIsPhysicalOrRepresentationBoundary"]==false).or_else(||obs["actualObservedNativeExecutionFailure"].as_str());if let Some(error)=failure{failures.push(json!({"actualSourceArtifactDigest":id,"actualOriginalSourcePath":obs["actualOriginalSourcePath"],"actualOriginalSourceSha256":obs["actualOriginalSourceSha256"],"actualOriginalCallableName":obs["actualOriginalCallableName"],"actualCompilerOrExecutionFailure":error}));}}
  }
  s.answers["actualIsolatedSourcePreviewAlternatives"]=json!(candidates.values().collect::<Vec<_>>());
+ s.answers["actualPendingLearnedConstructionFailures"]=json!(failures);s.answers["actualNewLearnedConstructionObservationPending"]=json!(newly_observed);
+ if let Some(mut blocker)=pending{if !blocker.is_object(){blocker=json!({"kind":"renewable-work-grant"});}if let Some(child)=blocker["minimumMemoryBytes"].as_u64(){blocker["minimumMemoryBytes"]=json!(child.saturating_mul(4).saturating_add(grant["memoryBytes"].as_u64().unwrap_or(available).saturating_sub(available)));}blocker["actualOriginalLearnedSourceObservationPending"]=json!(true);s.blocker=blocker;return Ok(());}
+ s.answers["actualPendingLearnedConstructionFailures"]=Value::Null;s.answers["actualNewLearnedConstructionObservationPending"]=Value::Null;
  // A complete learned linguistic response is not a completed construction.
  // Actual absence of the requested artifact is itself an observed outcome,
  // even when there is no source to compile. Its stable obligation identity
@@ -434,11 +499,11 @@ fn advance_learned_source_refinement(s:&mut Interaction,grant:&Value,available:u
   let identity=digest("control.learned.construction.missing-outcome",&obligation)?;
   let observation=json!({"schema":"asterion.control.common-native-construction-observation/1","originalSource":s.source,"originalObjectiveSha256":owner_sha,"actualObservedCandidateFailure":true,"actualObservedMissingRequiredOutcome":obligation,"actualInformationGainIdentity":identity,"actualOriginalCandidateProposalDigest":digest("control.learned.construction.observed-candidate",&proposal)?,"actualIndependentObjectiveFulfillmentEstablished":false,"externalEffectsAuthorized":false});
   s.answers["actualObservedRequiredArtifactOutcome"]=observation.clone();
-  if learned_dialogue::revise_common_proposal(s,&observation,&residual,cancel)?{s.blocker=json!({"kind":"renewable-work-grant","actualOriginalLearnedConstructionRevisionPending":true});return Ok(());}
+  if residual["work"]==0{s.answers["actualPendingLearnedConstructionFeedback"]=observation;s.blocker=json!({"kind":"renewable-work-grant","actualOriginalLearnedConstructionRevisionPending":true});return Ok(());}if learned_dialogue::revise_common_proposal(s,&observation,&residual,cancel)?{s.blocker=json!({"kind":"renewable-work-grant","actualOriginalLearnedConstructionRevisionPending":true});return Ok(());}
   s.answers["actualFurtherCapabilityAcquisitionRequired"]=json!({"actualReason":"no executable source proposal after observed missing outcome","actualOriginalObjectiveRetained":true,"actualRepeatedEquivalentObservationNotNewEvidence":true});
  }
- if new_candidate&&!failures.is_empty(){let observation=json!({"schema":"asterion.control.common-native-construction-observation/1","originalSource":s.source,"originalObjectiveSha256":owner_sha,"actualObservedCandidateFailure":true,"actualImmutableCompilerAndExecutionFailures":failures,"actualIndependentObjectiveFulfillmentEstablished":false,"externalEffectsAuthorized":false});
-  if learned_dialogue::revise_common_proposal(s,&observation,&residual,cancel)?{s.blocker=json!({"kind":"renewable-work-grant","actualOriginalLearnedConstructionRevisionPending":true});return Ok(());}
+ if newly_observed&&!failures.is_empty(){let observation=json!({"schema":"asterion.control.common-native-construction-observation/1","originalSource":s.source,"originalObjectiveSha256":owner_sha,"actualObservedCandidateFailure":true,"actualImmutableCompilerAndExecutionFailures":failures,"actualIndependentObjectiveFulfillmentEstablished":false,"externalEffectsAuthorized":false});
+  if residual["work"]==0{s.answers["actualPendingLearnedConstructionFeedback"]=observation;s.blocker=json!({"kind":"renewable-work-grant","actualOriginalLearnedConstructionRevisionPending":true});return Ok(());}if learned_dialogue::revise_common_proposal(s,&observation,&residual,cancel)?{s.blocker=json!({"kind":"renewable-work-grant","actualOriginalLearnedConstructionRevisionPending":true});return Ok(());}
  }
  finish_whole_project_preview(s,candidates,BTreeSet::new(),portfolio_receipt)
 }
