@@ -84,6 +84,14 @@ public final class AccountFreeRouteProbe extends Instrumentation {
                 .put("actualNexusPeerPresent",target.getPackageManager().resolveContentProvider("com.asterion.nexus.asterion.bridge",0)!=null)
                 .put("actualNexusPeerReceiptObserved",ControlNexusRoutePublisher.hasAcknowledgedCurrentRoute(target));
             if(!sameOwner||!localCandidate)throw new AssertionError("Control authenticated route candidate missing");
+            // The account-free route actually installs map-DNS. Inspect the
+            // exact Android Network resolver, not the direct/default host
+            // resolver or a fabricated alias. This does not certify DNS leaks.
+            java.net.InetAddress[] mapped=network.getAllByName("check.torproject.org");
+            boolean mapAlias=false;
+            for(java.net.InetAddress address:mapped){byte[] raw=address.getAddress();if(raw.length==4&&(raw[0]&255)>=240)mapAlias=true;}
+            result.put("actualMapDnsAliasObserved",mapAlias);
+            if(!mapAlias)throw new AssertionError("Tor map-DNS hostname token not observed on the admitted Network");
             // Obtain another actual public observation, rather than copying
             // the successful service result. The request is pinned to the
             // independently observed Control-owned Android Network.
@@ -97,6 +105,18 @@ public final class AccountFreeRouteProbe extends Instrumentation {
                 VpnEvidencePolicy.publicAddress(proof.optString("IP")).equals(VpnEvidencePolicy.publicAddress(direct.optString("IP")))||
                 !network.equals(cm.getActiveNetwork())||!result.optBoolean("actualAndroidTunnelObserved"))
                 throw new AssertionError("independent public IP route proof failed");
+            // Actual circuit rotation must retire the previously admitted
+            // activation and establish a new one with a fresh exit proof.
+            String priorGeneration=verified.generation();
+            target.startService(new Intent(target,ControlTorRouteService.class).setAction(ControlTorRouteService.ACTION_ROTATE));
+            long rotationDeadline=SystemClock.elapsedRealtime()+120000;
+            ControlTorRouteService.VerifiedRoute rotated=null;
+            while(SystemClock.elapsedRealtime()<rotationDeadline){
+                SystemClock.sleep(1200);ControlTorRouteService.VerifiedRoute candidate=ControlTorRouteService.verifiedRoute();
+                if(candidate!=null&&!priorGeneration.equals(candidate.generation())&&ControlNexusRoutePublisher.hasCurrentRoute(target)){rotated=candidate;break;}
+            }
+            result.put("actualRotationRequalified",rotated!=null);
+            if(rotated==null)throw new AssertionError("Control route did not requalify a new activation after circuit rotation");
             result.put("status","public_ip_replacement_verified");code=Activity.RESULT_OK;
         }catch(Throwable failure){try{result.put("status","unqualified").put("failure",failure.getClass().getSimpleName()+": "+String.valueOf(failure.getMessage())+(failure.getCause()==null?"":"; "+failure.getCause()));}catch(Exception ignored){}}
         finally{

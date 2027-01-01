@@ -19,6 +19,10 @@ on:
       - 'native/control-intelligence/src/cognition/integration.rs'
       - 'tests/native_control/NexusOperational*.java'
       - 'tests/native_control/test_nexus_operational_client.py'
+      - 'tests/native_control/NexusPreferenceClientHost.java'
+      - 'tests/native_control/test_nexus_preference_client.py'
+      - 'android/app/src/main/java/com/asterion/control/AssistantCapabilities.java'
+      - 'android/app/src/main/java/com/asterion/control/ControlNativeActions.java'
       - 'tests/java/com/asterion/control/ControlNexusRoutePolicyTest.java'
       - 'tests/java/com/asterion/control/BrowserDownloadContractTest.java'
       - 'tests/java/com/asterion/control/PartnerDispatchPolicyTest.java'
@@ -61,7 +65,7 @@ jobs:
           echo "3ea61b2a06e31edf1c91134fe9106b0ebb16628be169f3db75bc7a2b06b45796  $RUNNER_TEMP/control-json.jar" | sha256sum --check
           export ASTERION_JAVA_HOME="$JAVA_HOME" ASTERION_JSON_JAR="$RUNNER_TEMP/control-json.jar"
           python -m pip install pytest
-          python -m pytest -q tests/native_control/test_nexus_operational_client.py
+          python -m pytest -q tests/native_control/test_nexus_operational_client.py tests/test_nexus_improvement_gate.py tests/native_control/test_nexus_preference_client.py
   android-source:
     if: github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[nexus-integration-qualify]')
     runs-on: ubuntu-latest

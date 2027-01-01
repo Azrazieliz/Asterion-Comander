@@ -16,7 +16,7 @@ final class NexusOperationalLibraryProtocol {
     static final String REQUEST_ANIMATION="asterion.control.library.v1.request_animation";
     static final String REQUEST_ANIMATION_RESULT="asterion.control.library.v1.request_animation_result";
     static final String CREATE="asterion.control.library.v1.create",RECEIPT="asterion.control.library.v1.receipt";
-    static final long OWNER_WRITE_MAX=32L*1024*1024;
+    static final long OWNER_WRITE_MAX=Long.MAX_VALUE; // exact positive extent, owner grant and actual free storage bind each create
     private static final Map<String,String> MIME=Map.ofEntries(Map.entry("K01","application/x-asterion"),Map.entry("asset.receipt","application/json"),Map.entry("asset.E01","image/png"),Map.entry("asset.E02","image/png"),Map.entry("asset.E03","model/gltf-binary"),Map.entry("asset.E04","video/quicktime"),Map.entry("asset.E04.motion","model/gltf-binary"),Map.entry("asset.E05","audio/wav"),Map.entry("asset.E06","audio/wav"),Map.entry("asset.E07","text/plain"),Map.entry("E04.edit","application/json"),Map.entry("E04.mov","video/quicktime"),Map.entry("E04.apng","image/apng"));
     private NexusOperationalLibraryProtocol(){}
     static boolean nativeRevision(String type){return type!=null&&type.matches("native\\.(K0[2-6]|E0[1-7]|E09)");}
@@ -60,6 +60,11 @@ final class NexusOperationalLibraryProtocol {
             String uuid="[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}";
             NexusLibraryProtocol.require(operationId.matches(uuid)&&namespace.matches(uuid)&&profile.matches("K0[1-7]")&&NexusLibraryProtocol.sha(revision)&&NexusLibraryProtocol.sha(sha)&&bytes>=200&&bytes<=OWNER_WRITE_MAX,"Existing Nexus owner-write extent and native Knowledge identity required");
         }
+        static WriteRequest parse(JSONObject row)throws Exception{
+            NexusLibraryProtocol.keys(row,"operationId","profile","namespace","revision","bytes","sha256");
+            return new WriteRequest(NexusLibraryProtocol.text(row,"operationId"),NexusLibraryProtocol.text(row,"profile"),NexusLibraryProtocol.text(row,"namespace"),NexusLibraryProtocol.text(row,"revision"),NexusLibraryProtocol.integer(row,"bytes"),NexusLibraryProtocol.text(row,"sha256"));
+        }
+        boolean same(WriteRequest other){return other!=null&&operationId.equals(other.operationId)&&profile.equals(other.profile)&&namespace.equals(other.namespace)&&revision.equals(other.revision)&&sha.equals(other.sha)&&bytes==other.bytes;}
         JSONObject json()throws Exception{return new JSONObject().put("operationId",operationId).put("profile",profile).put("namespace",namespace).put("revision",revision).put("bytes",bytes).put("sha256",sha);}
         JSONObject verifyReceipt(JSONObject receipt,String ownerProject)throws Exception{
             NexusLibraryProtocol.keys(receipt,"contract","state","operationId","projectId","collectionId","itemId","profile","namespace","revision","sha256","bytes");

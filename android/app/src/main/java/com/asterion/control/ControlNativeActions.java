@@ -991,14 +991,14 @@ final class ControlNativeActions {
         if(matches.isEmpty())return unresolved(result,"No approved plugin matches "+partner+".");
         if(matches.size()!=1)return unresolved(result,"The plugin name is ambiguous. Use its exact package ID.");
         String selected=matches.first();
-        JSONObject payload=plan.getJSONObject("payload");
-        if(payload.toString().length()>4096)return unresolved(result,"The plugin payload is too large for the signed action interface.");
+        JSONObject payload=new JSONObject(plan.getJSONObject("payload").toString());
+        if(!NexusPreferenceWire.payloadFits(selected,action,payload.toString()))return unresolved(result,"The plugin payload is too large for the signed action interface.");
         JSONObject pending=new JSONObject().put("package",selected).put("action",action).put("payload",payload);
         if(plan.has("expected_authority_revision"))pending.put("expected_authority_revision",plan.getString("expected_authority_revision"));
         // Keep the opaque pack revision that was actually validated. The
         // single-use review and invoke path must not silently bind a new pack.
-        try{AssistantCapabilities.validate(app,pending);}
-        catch(SecurityException unavailable){return unresolved(result,"The requested action is not currently advertised by "+selected+".");}
+        try{NexusPreferenceClient.prepareForReview(app,pending);AssistantCapabilities.validate(app,pending);}
+        catch(Exception unavailable){return unresolved(result,"The requested action or its exact reviewed input is not currently established by "+selected+".");}
         String revision=pending.optString("expected_authority_revision","");
         if(!revision.matches("[a-f0-9]{64}"))return unresolved(result,"The plugin did not provide a verifiable action revision.");
         String text="Review "+action+" for "+selected+". No action has run.\n\n```asterion_action\n"+pending+"\n```";

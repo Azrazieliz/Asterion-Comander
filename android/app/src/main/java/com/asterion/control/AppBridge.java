@@ -422,9 +422,10 @@ final class AppBridge {
        !expectedRevision.matches("[a-f0-9]{64}")))throw new IllegalArgumentException("Invalid partner authority revision");
     JSONObject data=input.optJSONObject("payload");
     if(data==null)data=new JSONObject();
+    if(NexusPreferenceWire.reviewed(pkg,action))NexusPreferenceWire.requireMutation(action,data);
     String receivingModule=PartnerDispatchPolicy.nexusDownloader(pkg,action)?data.optString("module", ""):"";
     String payload=data.toString();
-    if(payload.length()>4096)throw new IllegalArgumentException("Payload exceeds 4096 characters");
+    if(!NexusPreferenceWire.payloadFits(pkg,action,payload))throw new IllegalArgumentException("Payload exceeds the signed partner transport extent");
     byte[] payloadBytes=MessageDigest.getInstance("SHA-256").digest(payload.getBytes(java.nio.charset.StandardCharsets.UTF_8));
     StringBuilder payloadHash=new StringBuilder(64);
     for(byte part:payloadBytes)payloadHash.append(String.format(java.util.Locale.ROOT,"%02x",part&255));
@@ -543,7 +544,7 @@ final class AppBridge {
       }
       if(result==null)throw new IllegalStateException("App returned no result");
       String raw=result.getString("result_json","");
-      if(raw.length()>8192)throw new IllegalStateException("Partner result exceeds size limit");
+      if(!NexusPreferenceWire.receiptFits(pkg,action,raw))throw new IllegalStateException("Partner result exceeds size limit");
       JSONObject receipt=validatedReceipt(raw,requestId,pkg,action);
       validateDownloadBinding(ctx,pkg,action,requestId,receipt);
       status=receipt.getString("status");
@@ -636,7 +637,7 @@ final class AppBridge {
     return PartnerDispatchPolicy.exactReceiptIdentity(requested,value.opt("request_id"));
   }
   private static JSONObject validatedReceipt(String raw,String requestId,String pkg,String action)throws Exception{
-    if(raw==null||raw.isEmpty()||raw.length()>8192)throw new IllegalStateException("Missing partner receipt");
+    if(!NexusPreferenceWire.receiptFits(pkg,action,raw))throw new IllegalStateException("Missing or oversized partner receipt");
     JSONObject value=new JSONObject(raw);
     Object ok=value.opt("ok"),status=value.opt("status");
     if(!(ok instanceof Boolean)||!(status instanceof String)||
@@ -645,6 +646,7 @@ final class AppBridge {
        !PartnerDispatchPolicy.matchingOptionalReceiptField(pkg,value.has("package"),value.opt("package"))||
        !PartnerDispatchPolicy.matchingOptionalReceiptField(action,value.has("action"),value.opt("action")))
       throw new IllegalStateException("Invalid partner receipt identity or state");
+    if(NexusPreferenceWire.reviewed(pkg,action)&&"completed".equals(status))NexusPreferenceWire.completedReceipt(value,action,requestId);
     if(PartnerDispatchPolicy.nexusDownloader(pkg,action)&&"completed".equals(status)){
       JSONObject p=value.optJSONObject("publication");
       if(p==null||!BrowserDownloadContract.verifiedNativePublication(value.optString("architecture"),p.optString("schema"),
@@ -666,6 +668,19 @@ final class AppBridge {
   static boolean cancellationClaimed(Context ctx,String id){
     return !prefs(ctx).getString("cancel_claim:"+id,"").isEmpty();
   }
+  /** Local delivery journal only. This never grants a new action and never
+   * contacts a provider. The caller can distinguish a crash before admission
+   * from a genuinely uncertain Binder result. */
+  static boolean hasReviewedPreferenceJournal(Context ctx,String id){
+    String retained=prefs(ctx).getString("request:"+id,"");int cut=retained.indexOf('|');
+    String prefix=NexusPreferenceWire.PACKAGE+"/";
+    return cut>prefix.length()&&retained.startsWith(prefix)&&NexusPreferenceWire.reviewed(NexusPreferenceWire.PACKAGE,retained.substring(prefix.length(),cut));
+  }
+  static boolean reviewedPreferenceJournalCurrent(Context ctx,String id)throws Exception{
+    if(!hasReviewedPreferenceJournal(ctx,id))return false;
+    Approval approved=currentApproval(ctx,NexusPreferenceWire.PACKAGE);SharedPreferences p=prefs(ctx);
+    return approved.signer.equals(p.getString("request_signer:"+id,""))&&approved.epoch.equals(p.getString("request_epoch:"+id,""));
+  }
   /** Query an already submitted operation; no action replay occurs. */
   static JSONObject operation(Context ctx,String pkg,String requestId,boolean cancel)throws Exception{
     if(!REQUEST_ID.matcher(requestId).matches())throw new IllegalArgumentException("Invalid request ID");
@@ -683,8 +698,10 @@ final class AppBridge {
       // A replacement approval or another partner cannot recover this job.
       // Same signer/approval epoch may query the durable native one-off only;
       // resume a cancellation only after that exact status proves continuity.
-      if(cancel||!PartnerDispatchPolicy.nexusDownloader(pkg,action)||!cert.epoch.equals(prefs(ctx).getString("request_epoch:"+requestId,""))||
-          prefs(ctx).getString("download_receiver:"+requestId,"").isBlank())return retainedAuthorityMismatch(pkg,requestId,prior);
+      boolean preference=NexusPreferenceWire.reviewed(pkg,action);
+      boolean download=PartnerDispatchPolicy.nexusDownloader(pkg,action)&&!prefs(ctx).getString("download_receiver:"+requestId,"").isBlank();
+      if(cancel||!(preference||download)||!cert.epoch.equals(prefs(ctx).getString("request_epoch:"+requestId,""))||
+          !prefs(ctx).getString("request_payload:"+requestId,"").matches("[a-f0-9]{64}"))return retainedAuthorityMismatch(pkg,requestId,prior);
       JSONObject pack=capabilities(ctx,pkg,cert);JSONArray actions=pack.optJSONArray("actions");
       if(!pack.optBoolean("ok")||pack.optInt("pack_version")<2||actions==null||!uniqueAction(actions,action))return retainedAuthorityMismatch(pkg,requestId,prior);
     }
@@ -736,7 +753,7 @@ final class AppBridge {
       }
       if(reply==null)throw new IllegalStateException("No partner response");
       String raw=reply.getString("result_json","");
-      if(raw.length()>8192)throw new IllegalStateException("Partner response too long");
+      if(!NexusPreferenceWire.receiptFits(pkg,action,raw))throw new IllegalStateException("Partner response too long");
       JSONObject result=validatedReceipt(raw,requestId,pkg,action);
       validateDownloadBinding(ctx,pkg,action,requestId,result);
       String outcome=result.getString("status");
@@ -761,8 +778,14 @@ final class AppBridge {
       }
       // A cancellation acknowledgement is not proof of cancellation.
       // Store its explicit state, subject to the same monotonic rule.
-      if(recoveryAfterUpgrade&&!"native-download-v11".equals(result.opt("architecture")))
-        return retainedAuthorityMismatch(pkg,requestId,prior);
+      if(recoveryAfterUpgrade){
+        if(NexusPreferenceWire.reviewed(pkg,action)){
+          // Only a completed hash-bound receipt establishes continuity across
+          // an update. A missing request or refusal is not a new authorization.
+          if(!"completed".equals(outcome))return retainedAuthorityMismatch(pkg,requestId,prior);
+          NexusPreferenceWire.completedReceipt(result,action,requestId);
+        }else if(!"native-download-v11".equals(result.opt("architecture")))return retainedAuthorityMismatch(pkg,requestId,prior);
+      }
       if(result.getBoolean("ok")||PartnerDispatchPolicy.terminal(outcome)){
         synchronized(LOCK){
           requireCurrentApproval(ctx,pkg,cert);

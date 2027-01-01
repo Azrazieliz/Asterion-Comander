@@ -61,6 +61,17 @@ def previous_self_upgrade(a):
     from . import self_upgrade_observations as records
     try:return (records.observe if isinstance(a,ExactSelfUpgradeReceipt) else records.choices)(**a.model_dump())
     except (OSError,records.sqlite3.Error) as exc:raise ValueError("Existing self upgrade evidence unavailable") from exc
+class ExactNexusImprovementReceipt(Args):
+    profile:str=Field(min_length=1,max_length=64)
+    report_id:str=Field(pattern=r"^[a-f0-9]{64}$")
+    authorization_id:str=Field(pattern=r"^[a-f0-9-]{36}$")
+    job_id:str=Field(pattern=r"^[A-Za-z0-9._:-]{1,200}$")
+    result_digest:str=Field(pattern=r"^[a-f0-9]{64}$")
+    candidate_digest:str=Field(pattern=r"^[a-f0-9]{64}$")
+def previous_nexus_improvement(a):
+    from . import nexus_improvement_gate as records
+    try:return records.observe(**a.model_dump())
+    except (OSError,records.sqlite3.Error) as exc:raise ValueError("Existing Nexus repair evidence unavailable") from exc
 class Research(Args):
     urls:list[str]=Field(min_length=1,max_length=4)
     terms:list[str]=Field(default_factory=list,max_length=12)
@@ -114,11 +125,12 @@ class Service:
                "description":self.description,"access":self.access,"inputSchema":self.args.model_json_schema(),
                "argumentRoles":self.roles,"availableMechanism":True,"externalEffectsAuthorized":False,
                "independentlyQualified":False}
-        if self.ident in ("contract.public_json_read","crawler.scoped_capture","projects.verification_choices","projects.verification_receipt","projects.self_upgrade_choices","projects.self_upgrade_receipt","projects.whole_project_compiler_choices","projects.whole_project_compiler_receipt"):value["ownerScopeReviewRequired"]=True
+        if self.ident in ("contract.public_json_read","crawler.scoped_capture","projects.verification_choices","projects.verification_receipt","projects.self_upgrade_choices","projects.self_upgrade_receipt","projects.whole_project_compiler_choices","projects.whole_project_compiler_receipt","projects.nexus_improvement_receipt"):value["ownerScopeReviewRequired"]=True
         return {**value,"revision":pin(value)}
 
 SERVICES=(
     Service("contract.public_json_read","Observe exactly one public JSON document","Read the single explicitly reviewed original URI without cookies, redirects or credentials. This descriptor does not grant any read. A new review is required for every subsequent URI.","connectors","public-source-read",ReviewedContractJson,reviewed_contract_read,{"url":"exact-owner-reviewed-concrete-get","same_origin":"exact-reviewed-public-origin","request_digest":"reviewed-get-identity"}),
+    Service("projects.nexus_improvement_receipt","Observe exact reviewed Nexus correction","Read the retained owner-reviewed worker qualification or local source activation and rollback; never initiate a build, modify a repository, sign or install.","repository","local-read",ExactNexusImprovementReceipt,previous_nexus_improvement,{"profile":"exact-nexus-profile","report_id":"exact-report","authorization_id":"exact-review","job_id":"exact-work","result_digest":"exact-native-result","candidate_digest":"exact-candidate"}),
     Service("projects.verification_choices","Find existing build receipts","Read only the already retained verification identities for an exactly matched original project, baseline, snapshot and plan. Does not build or write anything.","repository","local-read",ExactProductPlan,previous_project_build,{"repository":"exact-reviewed-repository","revision":"exact-baseline-commit","snapshot":"exact-reviewed-snapshot","plan":"exact-reviewed-plan"}),
     Service("projects.verification_receipt","Read a previously authorized build","Retrieve an exact previously produced isolation receipt for that selected plan. Does not run any process or change a project.","repository","local-read",ExactProductReceipt,previous_project_build,{"repository":"exact-reviewed-repository","revision":"exact-baseline-commit","snapshot":"exact-reviewed-snapshot","plan":"exact-reviewed-plan","receipt_sha":"exact-reviewed-build-observation"}),
     Service("projects.whole_project_compiler_choices","Find exact prior whole-project compiler receipts","Read only retained previously authorized isolated compiler observations matching the exact approved plan and candidate source manifest. Does not launch a tool or change source.","repository","local-read",ExactWholeProjectCompilerPlan,previous_whole_project_compiler,{"plan":"exact-owner-reviewed-compiler-plan","manifest":"exact-candidate-source-manifest"}),

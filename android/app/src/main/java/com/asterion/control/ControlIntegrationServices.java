@@ -83,7 +83,7 @@ final class ControlIntegrationServices {
     static JSONObject contextCatalog(Context app,String original,ControlNativeCognition.Kernel invoke){
         try{
             Cached old=cached;String lower=original.toLowerCase(Locale.ROOT);
-            boolean relevant=lower.matches("(?s).*\\b(skill[s]?|plug[- ]?in[s]?|connector[s]?|integrations?|laborator(y|ies)|labs?|crawl(er|ers|ing)?|research|experiment[s]?|sources?|website[s]?|capabilities|nexus|preferences?|ratings?|appreciation|objectives?|calibration|improvements?)\\b.*")
+            boolean relevant=lower.matches("(?s).*\\b(skill[s]?|plug[- ]?in[s]?|connector[s]?|integrations?|laborator(y|ies)|labs?|crawl(er|ers|ing)?|research|experiment[s]?|sources?|website[s]?|capabilities|nexus|preferences?|ratings?|appreciation|objectives?|calibration|improvements?|comparison[s]?|feature rating[s]?|ambition[s]?)\\b.*")
                 ||lower.startsWith("integration ")||lower.startsWith("confirm integration")||lower.startsWith("build hybrid workflow ")||lower.startsWith("create hybrid workflow ")||lower.startsWith("complete hybrid workflow ")||lower.startsWith("continue hybrid workflow ")||lower.startsWith("review hybrid draft ");
             if(old==null&&!relevant)return null;
             if((lower.startsWith("integration ")||lower.startsWith("confirm integration"))&&recentCombined!=null&&pairing(app).equals(recentCombinedPairing)&&System.currentTimeMillis()-recentCombinedTime<60000)
@@ -92,18 +92,30 @@ final class ControlIntegrationServices {
             if(WindowsReverseRpc.currentSession()!=null||ControlPrivateVpn.pairedLanStillValid(app))try{worker=catalog(app,false);}catch(Exception unavailable){}
             JSONArray partners=new JSONArray();
             boolean connectors=lower.matches("(?s).*\\b(plug[- ]?in[s]?|connector[s]?|integrations?|specialist[s]?|apps?)\\b.*")||lower.startsWith("integration ")||lower.startsWith("confirm integration")||lower.startsWith("build hybrid workflow ")||lower.startsWith("create hybrid workflow ")||lower.startsWith("complete hybrid workflow ")||lower.startsWith("continue hybrid workflow ")||lower.startsWith("review hybrid draft ");
-            if(connectors)try{
+            // The Nexus preference authority advertises reviewed mutations through
+            // the signed application bridge, not its read-only preference catalogue.
+            // Include these actions for a relevant preference goal even when the
+            // owner never says "plugin" or "connector".
+            boolean preferenceGoal=lower.matches("(?s).*\\b(nexus|preferences?|ratings?|appreciation|objectives?|calibration|improvements?|comparison[s]?|feature rating[s]?|ambition[s]?)\\b.*");
+            if(connectors||preferenceGoal)try{
                 JSONArray apps=AppBridge.list(app).getJSONArray("apps");
                 for(int i=0;i<apps.length();i++){JSONObject entry=apps.getJSONObject(i);if(!entry.optBoolean("approved"))continue;
-                    JSONObject pack=AppBridge.capabilities(app,entry.getString("package"));
+                    String pkg=entry.getString("package");
+                    if(!connectors&&!NexusLibraryProtocol.PACKAGE.equals(pkg))continue;
+                    JSONObject pack=AppBridge.capabilities(app,pkg);
                     if(!pack.optBoolean("ok")||!pack.optBoolean("owner_approved")||!pack.optBoolean("capabilities_available"))continue;
                     JSONArray actions=pack.getJSONArray("actions"),unique=new JSONArray();
-                    for(int j=0;j<actions.length();j++){JSONObject action=actions.getJSONObject(j);if(AppBridge.uniqueAction(actions,action.getString("name")))unique.put(action);}
+                    for(int j=0;j<actions.length();j++){JSONObject action=actions.getJSONObject(j);String name=action.getString("name");
+                        // Route telemetry belongs exclusively to the authenticated
+                        // VPN publisher. It must not be surfaced as an owner action.
+                        if(NexusLibraryProtocol.PACKAGE.equals(pkg)&&"download.route.observe".equals(name))continue;
+                        if(!connectors&&!NexusPreferenceClient.reviewedAction(pkg,name))continue;
+                        if(AppBridge.uniqueAction(actions,name))unique.put(action);}
                     partners.put(new JSONObject().put("package",entry.getString("package")).put("name",entry.optString("name"))
                         .put("authorityRevision",pack.getString("authority_revision")).put("ownerApproved",true).put("actions",unique));}
             }catch(Exception unavailable){}
             JSONObject nexus=null;
-            if(relevant)try{nexus=NexusPreferenceClient.catalogOffer(app);}catch(Exception unavailable){}
+            if(relevant||preferenceGoal)try{nexus=NexusPreferenceClient.catalogOffer(app);}catch(Exception unavailable){}
             if(partners.length()==0&&nexus==null){if(worker!=null){recentCombined=new JSONObject(worker.toString());recentCombinedPairing=pairing(app);recentCombinedTime=System.currentTimeMillis();}return worker;}
             JSONObject merged=invoke.call(new JSONObject().put("operation","cognition.integration.catalog.compose")
                 .put("worker",worker==null?JSONObject.NULL:worker).put("partners",partners)
@@ -119,7 +131,7 @@ final class ControlIntegrationServices {
         if(found==null)throw new SecurityException("live_worker_service_contract_changed");return found;
     }
     static JSONObject read(Context app,JSONObject catalog,JSONObject plan)throws Exception{
-        if(Set.of("contract.public_json_read","crawler.scoped_capture","projects.verification_choices","projects.verification_receipt","projects.self_upgrade_choices","projects.self_upgrade_receipt","projects.whole_project_compiler_choices","projects.whole_project_compiler_receipt").contains(plan.optString("capability")))throw new SecurityException("scoped_crawler_requires_exact_owner_review");return readInternal(app,catalog,plan);
+        if(Set.of("contract.public_json_read","crawler.scoped_capture","projects.verification_choices","projects.verification_receipt","projects.self_upgrade_choices","projects.self_upgrade_receipt","projects.whole_project_compiler_choices","projects.whole_project_compiler_receipt","projects.nexus_improvement_receipt").contains(plan.optString("capability")))throw new SecurityException("scoped_crawler_requires_exact_owner_review");return readInternal(app,catalog,plan);
     }
     static JSONObject reviewedContractRead(Context app,String pair,JSONObject approved)throws Exception{
         String id="contract.public_json_read",url=approved.getString("url"),origin=approved.getString("same_origin");if(!pair.equals(pairedScope(app))||!"GET".equals(approved.opt("method"))||!Boolean.TRUE.equals(approved.opt("requiresSeparateOwnerApproval"))||!Boolean.FALSE.equals(approved.opt("credentialsSent"))||!Boolean.FALSE.equals(approved.opt("redirectsFollowed"))||!origin.equals(ControlPublicResearchWork.origin(url))||!ControlReviewedEvidence.sha("GET\n"+origin+"\n"+url).equals(approved.opt("request_digest")))throw new SecurityException("Exact public GET approval changed.");
@@ -127,7 +139,7 @@ final class ControlIntegrationServices {
         JSONObject z=readInternal(app,catalog,new JSONObject().put("capability",id).put("revision",found.getString("revision")).put("access","public-source-read").put("request_id","contract-"+java.util.UUID.randomUUID()).put("inputs",new JSONObject().put("url",url).put("same_origin",origin).put("request_digest",approved.getString("request_digest"))));if(!pair.equals(pairedScope(app)))throw new SecurityException("Worker changed.");return z;
     }
     static JSONObject priorBuildRead(Context app,String pair,String id,JSONObject inputs)throws Exception{
-        if(!Set.of("projects.verification_choices","projects.verification_receipt","projects.self_upgrade_choices","projects.self_upgrade_receipt","projects.whole_project_compiler_choices","projects.whole_project_compiler_receipt").contains(id)||!pair.equals(pairedScope(app)))throw new SecurityException("exact_paired_build_observation_required");JSONObject catalog=catalog(app,true);JSONArray ds=catalog.getJSONArray("descriptors");JSONObject selected=null;for(int i=0;i<ds.length();i++){JSONObject d=ds.getJSONObject(i);if(id.equals(d.opt("id"))&&"local-read".equals(d.opt("access"))&&Boolean.TRUE.equals(d.opt("ownerScopeReviewRequired"))){if(selected!=null)throw new SecurityException("Ambiguous paired previous build");selected=d;}}if(selected==null)throw new SecurityException("No prior build reader");JSONObject z=readInternal(app,catalog,new JSONObject().put("capability",id).put("revision",selected.getString("revision")).put("access","local-read").put("request_id","prior-build-"+java.util.UUID.randomUUID()).put("inputs",inputs));if(!pair.equals(pairedScope(app)))throw new SecurityException("Worker changed");return z;
+        if(!Set.of("projects.verification_choices","projects.verification_receipt","projects.self_upgrade_choices","projects.self_upgrade_receipt","projects.whole_project_compiler_choices","projects.whole_project_compiler_receipt","projects.nexus_improvement_receipt").contains(id)||!pair.equals(pairedScope(app)))throw new SecurityException("exact_paired_build_observation_required");JSONObject catalog=catalog(app,true);JSONArray ds=catalog.getJSONArray("descriptors");JSONObject selected=null;for(int i=0;i<ds.length();i++){JSONObject d=ds.getJSONObject(i);if(id.equals(d.opt("id"))&&"local-read".equals(d.opt("access"))&&Boolean.TRUE.equals(d.opt("ownerScopeReviewRequired"))){if(selected!=null)throw new SecurityException("Ambiguous paired previous build");selected=d;}}if(selected==null)throw new SecurityException("No prior build reader");JSONObject z=readInternal(app,catalog,new JSONObject().put("capability",id).put("revision",selected.getString("revision")).put("access","local-read").put("request_id","prior-build-"+java.util.UUID.randomUUID()).put("inputs",inputs));if(!pair.equals(pairedScope(app)))throw new SecurityException("Worker changed");return z;
     }
     static JSONObject scopedRead(Context app,JSONObject catalog,JSONObject plan,JSONObject reviewedScope,String pairedPin)throws Exception{
         if(!"crawler.scoped_capture".equals(plan.opt("capability"))||!pairedPin.equals(pairedScope(app))||!Boolean.TRUE.equals(reviewedScope.opt("sameOriginOnly"))||!Boolean.FALSE.equals(reviewedScope.opt("externalEffectsAuthorized")))throw new SecurityException("exact_scoped_crawler_owner_authority_required");

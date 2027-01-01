@@ -65,6 +65,10 @@ public final class AgentService extends Service {
   // Does nothing until the owner explicitly enables the encrypted private bridge.
   private final java.util.concurrent.ScheduledExecutorService phoneBridgePoller =
       java.util.concurrent.Executors.newSingleThreadScheduledExecutor();
+  // Recover the existing owner-approved Nexus Work and paired worker receipts
+  // separately from perception and transfers. No new authorization is inferred.
+  private final java.util.concurrent.ScheduledExecutorService nexusRepairReceipts =
+      java.util.concurrent.Executors.newSingleThreadScheduledExecutor();
   private android.net.ConnectivityManager networkManager;
   private volatile PairedLanRefresh lanRefresh;
   private volatile PhoneDisplayRelay displayRelay;
@@ -120,6 +124,15 @@ public final class AgentService extends Service {
       try { PhoneGitBridge.poll(this); }
       catch(Exception e){android.util.Log.w("AsterionAgent","Phone bridge poll failed",e);}
     },1,3,java.util.concurrent.TimeUnit.SECONDS);
+    nexusRepairReceipts.scheduleWithFixedDelay(()->{
+      if(!alive)return;
+      try{NexusOperationalLibraryClient.recoverPendingAsync(this,result->{});}catch(Exception unavailable){/* exact Knowledge receipt remains pending */}
+      try{
+        if(!alive||!NexusImprovementInvestigation.hasPending(this))return;
+        ControlCognitionRuntime cognitive=ControlCognitionRuntime.existing();
+        if(cognitive!=null)NexusImprovementInvestigation.recover(this,cognitive);
+      }catch(Exception unavailable){/* exact Work and delivery state retained for reconnect */}
+    },30,60,java.util.concurrent.TimeUnit.SECONDS);
     // The standard phone-initiated TLS transport remains separately available.
     lanRefresh=new PairedLanRefresh(this);
     try{
@@ -801,6 +814,6 @@ public final class AgentService extends Service {
     }
     if(displayRelay!=null)displayRelay.close();
     PhoneDirectMcp.stop(this);clients.shutdownNow();observer.shutdownNow();
-    cycleSupervisor.shutdownNow();phoneBridgePoller.shutdownNow();super.onDestroy();}
+    cycleSupervisor.shutdownNow();phoneBridgePoller.shutdownNow();nexusRepairReceipts.shutdownNow();super.onDestroy();}
   @Override public IBinder onBind(Intent i){return null;}
 }

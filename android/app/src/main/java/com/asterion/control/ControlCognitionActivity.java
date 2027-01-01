@@ -62,6 +62,8 @@ public final class ControlCognitionActivity extends Activity {
     private ElysiumInitiative.Proposal initiative;
     private volatile NexusPreferenceClient.Offer nexusPreferenceOffer;
     private volatile long nextNexusPreferenceCheck;
+    private volatile long nextNexusKnowledgeReceiptCheck;
+    private volatile String nexusKnowledgeReceiptStatus="";
     private volatile String nexusAnswerStatus="";
     private volatile String nexusImprovementStatus="";
     private volatile long nextNexusImprovementCheck;
@@ -368,6 +370,12 @@ public final class ControlCognitionActivity extends Activity {
             if(android.os.SystemClock.elapsedRealtime()>=nextNexusImprovementCheck){
                 nextNexusImprovementCheck=android.os.SystemClock.elapsedRealtime()+60_000;
                 try{String result=NexusImprovementInvestigation.recover(this,runtime);if(!result.isBlank())nexusImprovementStatus=result;}catch(Exception unavailable){/* independent Work retained for later receipt delivery */}
+            }
+            if(android.os.SystemClock.elapsedRealtime()>=nextNexusKnowledgeReceiptCheck){
+                nextNexusKnowledgeReceiptCheck=android.os.SystemClock.elapsedRealtime()+60_000;
+                String retainedKnowledgeReceipt=NexusOperationalLibraryClient.latestRecoveryStatus(this);
+                if(!retainedKnowledgeReceipt.isBlank())nexusKnowledgeReceiptStatus=retainedKnowledgeReceipt;
+                NexusOperationalLibraryClient.recoverPendingAsync(this,result->nexusKnowledgeReceiptStatus=result);
             }
             if("Presence".equals(tab)&&!presence.getBoolean("quiet",false)&&nexusPreferenceOffer==null&&
                 android.os.SystemClock.elapsedRealtime()>=nextNexusPreferenceCheck){
@@ -1826,6 +1834,7 @@ public final class ControlCognitionActivity extends Activity {
             gap(optional,8);optional.addView(button(report?"Dismiss":"Skip",()->reviewNexusPreference(nexusOffer,false)));card(optional);
         }
         if(!nexusAnswerStatus.isBlank())card(card("Nexus answer receipt",nexusAnswerStatus));
+        if(!nexusKnowledgeReceiptStatus.isBlank())card(card("Nexus Knowledge publication",nexusKnowledgeReceiptStatus));
         if(!nexusImprovementStatus.isBlank())card(card("Nexus investigation",nexusImprovementStatus));
         JSONObject affect=state.optJSONObject("affect");
         JSONObject personality=affect==null?null:affect.optJSONObject("personality");
@@ -3144,6 +3153,9 @@ public final class ControlCognitionActivity extends Activity {
         if(sheet!=null&&value instanceof JSONObject follow&&"asterion.control.one-approved-contract-get-result/1".equals(follow.opt("schema"))&&"review-next-concrete-service-get".equals(follow.opt("state")))addAction(row,"Review next read…",()->continueOriginalContract(follow,sheet));
         if(sheet!=null&&value instanceof JSONObject acquired&&acquired.optJSONObject("sourceWorkSkill")!=null&&"asterion.control.source-evidence-document/1".equals(acquired.opt("schema")))addAction(row,"Reuse learned workflow…",()->reuseOriginalServiceSkill(acquired,sheet));
         if(sheet!=null&&value instanceof JSONObject candidate&&candidate.optJSONObject("editableCandidateArtifact")!=null)addAction(row,"Export source candidate…",()->exportDocumentedCandidate(candidate,sheet));
+        if(sheet!=null&&value instanceof JSONObject repair&&NexusImprovementInvestigation.hasBinding(this,
+            sheet.row(state)==null?"":sheet.row(state).optString("id"))&&(sourceDraftChanges(repair)!=null||repair.optJSONObject("editableCandidateArtifact")!=null))
+            addAction(row,"Export reviewed Nexus repair…",()->exportNexusRepairPackage(repair,sheet));
         if(sheet!=null&&value instanceof JSONObject captured&&ControlArchivedResearchStudy.supported(captured))addAction(row,"Compare earlier capture…",()->earlierResearchSources(captured,sheet));
         if(sheet!=null&&value instanceof JSONObject built&&ControlObservedProjectBuild.supported(built))addAction(row,"Check prior builds…",()->previousBuildForDraft(built,sheet));
         if(sheet!=null&&value instanceof JSONObject local&&ControlPrivateEvidenceWorkbook.supported(local))addAction(row,"Create private workbook…",()->privateWorkbookChoices(local,sheet));
@@ -3949,6 +3961,23 @@ StringBuilder digest=new StringBuilder(64);
     private void observedProjectSources(JSONObject result,WorkEvidence sheet){if(!alive||!started||!evidenceDialogs.containsValue(sheet))return;try{WorkOwner s=sheet.exportOwner(state);if(s==null)return;String pin=ControlCognitiveTasks.requestSha256(result);WorkOwner owner=s.exactResult(pin);if(!owner.current(state))return;perform(()->new JSONObject().put("documents",runtime.observedProjectDocuments(owner.id(),pin)),v->{try{JSONArray a=v.getJSONArray("documents");if(a.length()==0){showNotice("No independent project dataset is retained.");return;}String[] labels=new String[a.length()];for(int i=0;i<a.length();i++)labels[i]=a.getJSONObject(i).getString("name");if(!owner.current(state))return;track(new AlertDialog.Builder(this).setTitle("Choose the independent JSON dataset").setItems(labels,(d,j)->track(new AlertDialog.Builder(this).setTitle("Was this original obtained separately?").setMessage("Control will inspect field shapes without running the project. Its own generated examples do not count as independent observations.").setNegativeButton("Cancel",null).setPositiveButton("Yes, compare fields",(dd,w)->perform(()->runtime.prepareObservedProjectStudy(owner.id(),pin,a.getJSONObject(j)),p->{try{JSONArray z=p.getJSONArray("choices");if(z.length()==0){showNotice("No supported structural mapping was found. No program was run.");return;}String[] fields=new String[z.length()];for(int k=0;k<z.length();k++){JSONObject b=z.getJSONObject(k);fields[k]=b.getString("inputPath")+" → "+b.getString("observedPath")+" vs program output "+b.getString("outputPath");}if(!owner.current(state)||!evidenceDialogs.containsValue(sheet))return;track(new AlertDialog.Builder(this).setTitle("Choose the mapping to run locally").setItems(fields,(ddd,k)->{if(owner.current(state))perform(()->new JSONObject().put("id",runtime.submitObservedProjectStudy(p.getJSONObject("review"),z.getJSONObject(k))),rr->toast("Project comparison started in Work."));}).setNegativeButton("Cancel",null).create(),sheet);}catch(Exception changed){showNotice("The original mapping changed.");}})).create(),sheet)).setNegativeButton("Cancel",null).create(),sheet);}catch(Exception changed){showNotice("Original data unavailable.");}});}catch(Exception changed){showNotice("Reopen the completed project.");}}
     private void chooseProjectExperiment(JSONObject result,WorkEvidence sheet){if(!alive||!started||!evidenceDialogs.containsValue(sheet))return;try{WorkOwner s=sheet.exportOwner(state);if(s==null)return;String pin=ControlCognitiveTasks.requestSha256(result);WorkOwner owner=s.exactResult(pin);if(!owner.current(state))return;perform(()->runtime.projectExperimentChoices(owner.id(),pin),v->{try{JSONArray a=v.getJSONArray("choices");if(!owner.current(state)||!evidenceDialogs.containsValue(sheet))return;if(a.length()==0){showNotice("No independent comparable row supports a bounded experiment.");return;}String[] labels=new String[a.length()];for(int i=0;i<a.length();i++){JSONObject p=a.getJSONObject(i);labels[i]="Rows "+p.getInt("mismatchRow")+" + "+p.getInt("controlRow")+" · "+p.getJSONArray("differingInputPaths")+" · "+p.getInt("plannedExecutions")+" local runs";}track(new AlertDialog.Builder(this).setTitle("Run which controlled model experiment?").setItems(labels,(d,j)->{if(owner.current(state))perform(()->new JSONObject().put("id",runtime.runProjectExperiment(v.getJSONObject("scope"),a.getJSONObject(j))),res->toast("Local experiment started. Original data is unchanged."));}).setNegativeButton("Cancel",null).create(),sheet);}catch(Exception changed){showNotice("The original evidence changed.");}});}catch(Exception changed){showNotice("Reopen the completed comparison.");}}
     private void originalContractDesign(JSONObject doc){if(!alive||!started)return;LinearLayout form=form();EditText goal=editor("What should the original service data tell you?",false),args=editor("Public named inputs as JSON, e.g. {}",true);form.addView(goal);form.addView(args);track(new AlertDialog.Builder(this).setTitle("Plan from this service definition").setView(form).setMessage("Use only public inputs, never tokens or personal data. Planning is local. Review the exact public URI before each read.").setNegativeButton("Cancel",null).setPositiveButton("Find read plans",(d,w)->perform(()->runtime.sourceContractDesigns(doc.getString("source_id"),doc.getString("sha256"),goal.getText().toString(),new JSONObject(args.getText().toString().isBlank()?"{}":args.getText().toString())),v->{try{JSONArray a=v.getJSONObject("designs").getJSONArray("choices");if(a.length()==0){showNotice("No supported response-linked plan was found. Nothing was contacted.");return;}String[] labels=new String[a.length()];for(int i=0;i<a.length();i++){JSONObject p=a.getJSONObject(i);JSONArray steps=p.getJSONArray("steps");java.util.List<String> parts=new java.util.ArrayList<>();for(int j=0;j<steps.length();j++){JSONObject step=steps.getJSONObject(j),params=step.getJSONObject("parameters");java.util.Set<Integer> deps=new java.util.TreeSet<>();java.util.Iterator<String> keys=params.keys();while(keys.hasNext()){JSONObject arg=params.getJSONObject(keys.next());if("response".equals(arg.optString("source")))deps.add(arg.getInt("step")+1);}parts.add((j+1)+". "+step.getString("operationId")+(deps.isEmpty()?"":" (uses "+deps+")"));}JSONObject output=p.getJSONObject("output");if("observed-field-bundle".equals(output.optString("kind"))){JSONArray fields=output.getJSONArray("fields");java.util.List<String> names=new java.util.ArrayList<>();for(int k=0;k<fields.length();k++){JSONObject f=fields.getJSONObject(k);names.add(f.getString("name")+" (read "+(f.getInt("step")+1)+")");}labels[i]=String.join("\n",parts)+"\nResults: "+String.join(", ",names);}else labels[i]=String.join("\n",parts)+"\nResult: "+output.getString("pointer");}track(new AlertDialog.Builder(this).setTitle("Choose the source-derived plan").setItems(labels,(dd,j)->perform(()->runtime.nextContractGet(v.getJSONObject("purpose"),a.getJSONObject(j)),r->contractGetApproval(r,null,null))).setNegativeButton("Cancel",null).create());}catch(Exception changed){showNotice("The selected definition changed.");}})).create());}
+    private void exportNexusRepairPackage(JSONObject result,WorkEvidence sheet){
+        if(pendingExport!=null||!alive||!started||!evidenceDialogs.containsValue(sheet))return;
+        try{
+            WorkOwner selected=sheet.exportOwner(state);if(selected==null)return;
+            String pin=ControlCognitiveTasks.requestSha256(result);WorkOwner owner=selected.exactResult(pin);
+            if(!owner.current(state))return;
+            perform(()->NexusImprovementInvestigation.repairPackage(this,runtime,owner.id(),pin,null),artifact->{
+                if(pendingExport!=null||!owner.current(state)||!evidenceDialogs.containsValue(sheet))return;
+                try{
+                    if(!"asterion.control.nexus-repair-package/1".equals(artifact.opt("schema")))throw new SecurityException("The exact Nexus approval changed");
+                    pendingExport=new PendingExport(pretty(artifact).getBytes(StandardCharsets.UTF_8),owner);
+                    startActivityForResult(new Intent(Intent.ACTION_CREATE_DOCUMENT).setType("application/json").addCategory(Intent.CATEGORY_OPENABLE)
+                        .putExtra(Intent.EXTRA_TITLE,"Nexus-reviewed-repair-package.json"),EXPORT_RESULT);
+                }catch(Exception changed){pendingExport=null;showNotice("The selected candidate or save destination changed.");}
+            });
+        }catch(Exception changed){showNotice("Reopen the original candidate evidence.");}
+    }
     private void exportDocumentedCandidate(JSONObject result,WorkEvidence sheet){
         if(pendingExport!=null||!alive||!started||!evidenceDialogs.containsValue(sheet))return;
         try{

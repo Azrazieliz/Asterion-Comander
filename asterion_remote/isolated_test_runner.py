@@ -533,4 +533,8 @@ class IsolatedRustBuilds:
                 "verification_profile":"reviewed-locked-offline-rust-integration-v1","test_targets":list(profile["test_targets"]),
                 "qualificationFailed":code==101,"transcript":transcript,
                 "output_tail":records["stderr"][0][-1000:].decode("utf-8","replace"),
+                # Cargo's actual test outcomes are on stdout. Keep a bounded
+                # observed local tail for independent witness checks; the
+                # published repair receipt carries only its reviewed marker.
+                "test_output_tail":records["stdout"][0][-8192:].decode("utf-8","replace"),
                 "installation_executed":False,"publication_executed":False}

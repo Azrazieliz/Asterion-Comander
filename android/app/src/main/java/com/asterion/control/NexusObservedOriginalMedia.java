@@ -18,7 +18,7 @@ import org.json.JSONObject;
  * and native document mechanisms, transiently; no second source store. */
 final class NexusObservedOriginalMedia {
     static final String DOCX="application/vnd.openxmlformats-officedocument.wordprocessingml.document";
-    static boolean supports(String mime){return DOCX.equals(mime)||ControlOfficeSourceProjection.supports(mime)||java.util.Set.of("image/png","image/jpeg","image/webp").contains(mime);}
+    static boolean supports(String mime){return DOCX.equals(mime)||ControlOfficeSourceProjection.supports(mime)||java.util.Set.of("image/png","image/jpeg","image/webp","image/gif","image/bmp","image/x-ms-bmp","image/heif","image/heic","image/avif","image/vnd.wap.wbmp").contains(mime);}
     private NexusObservedOriginalMedia(){}
     static JSONObject ask(Context app,NexusOperationalLibraryClient.ReadLease scope,String itemId,String revision,String question,CancellationSignal stop,
                           NexusOperationalAcquisition.Reasoner reasoner,ControlNativeCognition.Kernel nativeKernel)throws Exception{
@@ -59,8 +59,12 @@ final class NexusObservedOriginalMedia {
         File file=original.exactFile();check(stop);try(FileInputStream input=new FileInputStream(file)){NexusVerifiedStream.verify(input,original.item.bytes,original.item.sha,()->check(stop));}
         BitmapFactory.Options bounds=new BitmapFactory.Options();bounds.inJustDecodeBounds=true;BitmapFactory.decodeFile(file.getAbsolutePath(),bounds);int ow=bounds.outWidth,oh=bounds.outHeight;
         if(ow<1||oh<1)throw new IllegalStateException("unknown_original_image_dimensions");int sampling=1;
-        while((long)Math.ceil((double)ow/sampling)>ControlImageMeasurements.MAX_SIDE||(long)Math.ceil((double)oh/sampling)>ControlImageMeasurements.MAX_SIDE){sampling=Math.multiplyExact(sampling,2);}
-        long estimated=(long)Math.ceil((double)ow/sampling)*(long)Math.ceil((double)oh/sampling)*12L;if(estimated>ProjectSourceText.availableHeap()/3)throw new ProjectSourceText.ResourceLimit("original_image_sample_resource_not_admitted");
+        long budget=ProjectSourceText.availableHeap()/3;
+        for(;;){long sw=(ow+(long)sampling-1)/sampling,sh=(oh+(long)sampling-1)/sampling;
+            if(sw<=ControlImageMeasurements.MAX_SIDE&&sh<=ControlImageMeasurements.MAX_SIDE&&sw*sh<=budget/12)break;
+            if(sampling>=Math.max(ow,oh)||sampling>Integer.MAX_VALUE/2)throw new ProjectSourceText.ResourceLimit("original_image_sample_resource_not_admitted");
+            sampling*=2;
+        }
         BitmapFactory.Options options=new BitmapFactory.Options();options.inSampleSize=sampling;options.inPreferredConfig=Bitmap.Config.ARGB_8888;Bitmap bitmap=BitmapFactory.decodeFile(file.getAbsolutePath(),options);if(bitmap==null)throw new IllegalStateException("verified_image_decode_unavailable");byte[] rgb=null;int[] row=null;
         try{int w=bitmap.getWidth(),h=bitmap.getHeight();if(w<1||h<1||w>ow||h>oh||w>ControlImageMeasurements.MAX_SIDE||h>ControlImageMeasurements.MAX_SIDE)throw new SecurityException("sample_dimensions_invalid");rgb=new byte[Math.multiplyExact(Math.multiplyExact(w,h),3)];row=new int[w];
             for(int y=0;y<h;y++){check(stop);bitmap.getPixels(row,0,w,0,y,w,1);for(int x=0;x<w;x++){int pixel=row[x],at=(y*w+x)*3;rgb[at]=(byte)(pixel>>>16);rgb[at+1]=(byte)(pixel>>>8);rgb[at+2]=(byte)pixel;}}
@@ -74,7 +78,7 @@ final class NexusObservedOriginalMedia {
             JSONObject evidence=ControlImageEvidence.source(pin,ow,oh,w,h,measurements,text,icons,layout);
             if(ControlVisualInterfaceEvidence.applicable(question))try{ControlVisualInterfaceEvidence.append(evidence,w,h,rgb,measurements,stop);}catch(InterruptedException stopped){throw stopped;}catch(Exception|OutOfMemoryError unavailable){}
             if(ControlVisualSceneEvidence.applicable(layout,question))try{ControlVisualSceneEvidence.appendToReviewedSource(evidence,ControlVisualSceneEvidence.inspect(w,h,rgb,stop));}catch(InterruptedException stopped){throw stopped;}catch(Exception|OutOfMemoryError unavailable){}
-            check(stop);try(FileInputStream input=new FileInputStream(file)){NexusVerifiedStream.verify(input,original.item.bytes,original.item.sha,()->check(stop));}receipt.put("nativeRasterSha256",pin).put("nativeRasterSourceRoot",evidence.getString("sourceRoot")).put("sampledWidth",w).put("sampledHeight",h).put("originalWidth",ow).put("originalHeight",oh);return evidence;
+            check(stop);try(FileInputStream input=new FileInputStream(file)){NexusVerifiedStream.verify(input,original.item.bytes,original.item.sha,()->check(stop));}receipt.put("nativeRasterSha256",pin).put("nativeRasterSourceRoot",evidence.getString("sourceRoot")).put("sampledWidth",w).put("sampledHeight",h).put("originalWidth",ow).put("originalHeight",oh).put("rasterObservationOnly",true).put("temporalCoverageEstablished",false);return evidence;
         }finally{if(rgb!=null)Arrays.fill(rgb,(byte)0);if(row!=null)Arrays.fill(row,0);bitmap.recycle();}
     }
 }

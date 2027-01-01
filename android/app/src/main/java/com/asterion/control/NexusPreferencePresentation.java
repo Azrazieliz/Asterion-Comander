@@ -14,8 +14,9 @@ final class NexusPreferencePresentation {
         for(String key:new String[]{"conclusions","evidence","works","objectives","candidates","proposals","issues","reports"}){
             JSONArray rows=result.optJSONArray(key);if(rows==null)continue;
             text.append("\n").append(rows.length()).append(' ').append(key).append(" in this returned page.");
-            // Avoid an unbounded spoken reply; the signed evidence receipt retains the entire page.
-            for(int i=0;i<Math.min(5,rows.length());i++){
+            // The provider page is already transport-bounded. Present every
+            // returned row, not an arbitrary first-five slice.
+            for(int i=0;i<rows.length();i++){
                 JSONObject row=rows.optJSONObject(i);if(row==null)continue;
                 JSONObject facet=row.optJSONObject("facet");if(facet==null)facet=row;
                 String label=facet.optString("value",row.optString("title",row.optString("definition",row.optString("prompt",row.optString("id","")))));
@@ -27,7 +28,7 @@ final class NexusPreferencePresentation {
                 if(row.has("phase"))text.append("; ").append(row.optString("phase"));
             }
         }
-        if(result.has("next")&&!result.isNull("next"))text.append(" Further results are available from the source.");
+        if(java.util.Set.of("next","nextOffset","outcomeNextOffset","continuation").stream().anyMatch(k->result.has(k)&&!result.isNull(k)))text.append(" Further results are available from the source.");
         return text.toString();
     }
 }

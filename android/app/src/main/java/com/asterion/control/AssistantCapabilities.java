@@ -43,18 +43,20 @@ final class AssistantCapabilities {
         try{
             JSONArray apps=AppBridge.list(context).getJSONArray("apps");
             String terms=(query+" "+project).toLowerCase(java.util.Locale.ROOT);
+            boolean preferenceGoal=terms.matches("(?s).*\\b(nexus|preferences?|ratings?|appreciation|objectives?|calibration|improvements?|comparison[s]?|feature rating[s]?|ambition[s]?)\\b.*");
             java.util.ArrayList<JSONObject> ranked=new java.util.ArrayList<>();
             for(int i=0;i<apps.length();i++){
                 JSONObject app=apps.getJSONObject(i);
                 if(app.optBoolean("approved"))ranked.add(app);
             }
-            ranked.sort((a,b)->Integer.compare(rank(b,terms),rank(a,terms)));
+            ranked.sort((a,b)->Integer.compare(rank(b,terms)+(preferenceGoal&&NexusPreferenceWire.PACKAGE.equals(b.optString("package"))?20:0),rank(a,terms)+(preferenceGoal&&NexusPreferenceWire.PACKAGE.equals(a.optString("package"))?20:0)));
             JSONArray packs=new JSONArray();
             int attempted=0,omitted=0;
             for(JSONObject app:ranked){
                 if(attempted>=4){omitted++;continue;}
                 // Do not block ordinary conversation on unrelated Binder calls.
-                if(rank(app,terms)==0&&!terms.matches("(?s).*\\b(apps|applications|capabilities|tools|integrations|outils)\\b.*")){omitted++;continue;}
+                boolean preferencePeer=preferenceGoal&&NexusPreferenceWire.PACKAGE.equals(app.optString("package"));
+                if(!preferencePeer&&rank(app,terms)==0&&!terms.matches("(?s).*\\b(apps|applications|capabilities|tools|integrations|outils)\\b.*")){omitted++;continue;}
                 attempted++;
                 String pkg=app.getString("package");
                 JSONObject entry=new JSONObject().put("package",pkg).put("name",app.optString("name"));
@@ -63,9 +65,15 @@ final class AssistantCapabilities {
                     JSONObject verified=AppBridge.capabilities(context,pkg);
                     if(verified.optBoolean("ok")&&verified.optBoolean("owner_approved")){
                         JSONArray offered=verified.getJSONArray("actions"),selected=new JSONArray();
-                        for(int i=0;i<offered.length()&&selected.length()<12;i++){
-                            JSONObject action=offered.getJSONObject(i);
-                            if(AppBridge.uniqueAction(offered,action.getString("name")))selected.put(action);
+                        // Preference requests expose every reviewed Nexus mutation,
+                        // not the first 12 actions in provider enumeration order.
+                        // Route telemetry is reserved to the actual VPN publisher.
+                        for(int i=0;i<offered.length();i++){
+                            JSONObject action=offered.getJSONObject(i);String name=action.getString("name");
+                            if(NexusPreferenceWire.PACKAGE.equals(pkg)&&"download.route.observe".equals(name))continue;
+                            if(preferencePeer&&!NexusPreferenceWire.reviewed(pkg,name))continue;
+                            if(!preferencePeer&&selected.length()>=12)break;
+                            if(AppBridge.uniqueAction(offered,name))selected.put(action);
                         }
                         entry.put("actions",selected).put("omitted_actions",offered.length()-selected.length())
                             .put("pack_version",verified.optInt("pack_version"))
@@ -88,7 +96,12 @@ final class AssistantCapabilities {
                         if(missing!=null)entry.put("unpublished_knowledge_categories",missing);
                     }else entry.put("unavailable",verified.optString("reason","not_verified"));
                 }catch(Exception unavailable){entry.put("unavailable","provider_unavailable");}
-                if(packs.toString().length()+entry.toString().length()>3200){omitted++;continue;}
+                if(packs.toString().length()+entry.toString().length()>3200){
+                    // The reviewed mutation list is small; trim only optional
+                    // reference metadata rather than dropping the whole authority.
+                    if(preferencePeer){entry.remove("knowledge_reference_only");entry.remove("unpublished_knowledge_categories");}
+                    if(packs.toString().length()+entry.toString().length()>3200){omitted++;continue;}
+                }
                 packs.put(entry);
             }
             if(attempted==0)return "";
@@ -118,10 +131,12 @@ final class AssistantCapabilities {
     }
     static JSONObject proposal(String response)throws Exception{
         String raw=AssistantStructured.singleBlock(response,"asterion_action");
-        if(raw==null||raw.length()>5000)return null;
+        if(raw==null||raw.getBytes(java.nio.charset.StandardCharsets.UTF_8).length>NexusPreferenceWire.REQUEST_BYTES+2048)return null;
         JSONObject object=new JSONObject(raw);
         if(!(object.opt("package") instanceof String)||!(object.opt("action") instanceof String)||
             !(object.opt("payload") instanceof JSONObject))return null;
+        if(!NexusPreferenceWire.payloadFits(object.getString("package"),object.getString("action"),object.getJSONObject("payload").toString()))return null;
+        if(!NexusPreferenceWire.reviewed(object.getString("package"),object.getString("action"))&&raw.length()>5000)return null;
         if(object.length()==3)return object;
         // Native proposals carry the exact signed pack the host checked. Legacy
         // text-only proposals still get normal review and live validation.

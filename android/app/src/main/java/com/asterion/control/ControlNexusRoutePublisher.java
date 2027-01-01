@@ -29,7 +29,7 @@ final class ControlNexusRoutePublisher {
     private static volatile Snapshot admitted;
     private static volatile String activation="";
     private static volatile long lastSent=-1;
-    private record Snapshot(long handle,String kind,String ownerGeneration,boolean lockdown){}
+    private record Snapshot(long handle,String kind,String ownerGeneration,boolean lockdown,String dnsMode){}
     static void install(Context context){
         app=context.getApplicationContext();
         if(!installed.compareAndSet(false,true))return;
@@ -67,14 +67,20 @@ final class ControlNexusRoutePublisher {
             if(!ControlNexusRoutePolicy.fullTunnel(addresses,lengths))return null;
             long handle=network.getNetworkHandle();
             ControlTorRouteService.VerifiedRoute tor=ControlTorRouteService.verifiedRoute();
-            if(tor!=null&&tor.handle()==handle)return new Snapshot(handle,"tor",tor.generation(),tor.lockdown());
+            if(tor!=null&&tor.handle()==handle){
+                // The signed Tor companion intentionally maps hostname DNS
+                // answers into 240/4. Attest this only when Android exposes
+                // the exact private map-DNS endpoint installed by that path.
+                if(props.getDnsServers().size()!=1||!"198.18.0.2".equals(props.getDnsServers().get(0).getHostAddress()))return null;
+                return new Snapshot(handle,"tor",tor.generation(),tor.lockdown(),"tor_mapdns_v1");
+            }
             // WireGuard has its own real userspace backend, independently
             // verified handshake and approved full-route configuration. Never
             // mistake an unrelated generic VPN or a split private-host route
             // for that backend.
             JSONObject wg=ControlPrivateVpn.status(context);
             Snapshot wireguard=new Snapshot(handle,"wireguard",wg.getLong("tunnel_generation")+":"+ControlPrivateVpn.underlayGeneration(),
-                wg.optBoolean("android_blocks_traffic_without_vpn"));
+                wg.optBoolean("android_blocks_traffic_without_vpn"),"ordinary_ip");
             // A previously admitted exact still-UP tunnel can be idle long
             // enough to age its handshake. Do not deadlock the next protected
             // request waiting for itself to refresh peer traffic. The actual
@@ -101,13 +107,13 @@ final class ControlNexusRoutePublisher {
             .put("boot_count",boot).put("elapsed_realtime_ms",SystemClock.elapsedRealtime())
             .put("network_handle",snapshot.handle).put("kind",snapshot.kind)
             .put("activation_id",activation).put("system_lockdown",snapshot.lockdown)
-            .put("transport",snapshot.kind.equals("tor")?"tcp_only":"ip");
+            .put("transport",snapshot.kind.equals("tor")?"tcp_only":"ip").put("dns_mode",snapshot.dnsMode);
     }
     static boolean stillCurrent(Context context,JSONObject packet){
         Snapshot current=observation(context);
         return current!=null&&current.equals(admitted)&&activation.equals(packet.optString("activation_id"))
             &&current.handle==packet.optLong("network_handle")&&current.kind.equals(packet.optString("kind"))
-            &&current.lockdown==packet.optBoolean("system_lockdown");
+            &&current.lockdown==packet.optBoolean("system_lockdown")&&current.dnsMode.equals(packet.optString("dns_mode"));
     }
     private static void tick(){
         Context context=app;if(context==null)return;
@@ -135,6 +141,7 @@ final class ControlNexusRoutePublisher {
             if(receipt.optBoolean("full_tunnel")&&receipt.optBoolean("control_owner_verified")&&
                 request.getString("activation_id").equals(receipt.optString("activation_id"))&&
                 request.getLong("network_handle")==receipt.optLong("network_handle")&&
+                (!receipt.has("dns_mode")||request.getString("dns_mode").equals(receipt.optString("dns_mode")))&&
                 request.getLong("elapsed_realtime_ms")==receipt.optLong("observation_elapsed_realtime_ms"))lastSent=now;
         }catch(Exception|LinkageError unavailable){
             // Expiry on Nexus is authoritative. Never manufacture an

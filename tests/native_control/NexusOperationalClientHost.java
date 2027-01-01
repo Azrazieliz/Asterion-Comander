@@ -45,11 +45,29 @@ public final class NexusOperationalClientHost{
   r.writeReceipt=new JSONObject().put("contract",NexusLibraryProtocol.CONTRACT).put("state","committed").put("operationId",operation).put("projectId","Control").put("collectionId","nexus-control-v1-"+A).put("itemId",D).put("profile","K02").put("namespace",namespace).put("revision",B).put("sha256",sha).put("bytes",bytes.length);
   r.writeRequest=request.json().toString();
   File file=File.createTempFile("nexus-write-", ".fixture",app.getCacheDir());
-  try{java.nio.file.Files.write(file.toPath(),bytes);try(var lease=NexusOperationalLibraryClient.writeConsent(app).acceptWrite(consent())){
+  try{java.nio.file.Files.write(file.toPath(),bytes);try(var lease=NexusOperationalLibraryClient.writeConsent(app,request,"Control").acceptWrite(consent())){
    require(lease.create(file.getCanonicalFile(),request,"Control",stop).getString("itemId").equals(D));require(r.creates==1&&r.receipts==1);
    denied(()->lease.create(file.getCanonicalFile(),request,"Control",stop));require(r.creates==1);r.writeReceipt.put("projectId","Different");denied(()->lease.receipt(stop));require(r.creates==1);
   }}finally{file.delete();}
-  System.out.println("actual Control Nexus client: exact scope and original bytes, revoked read refused, one CREATE uncertain reply recovered only by RECEIPT, mismatched committed receipt rejected; controlled provider and Android transport fixture.");
+  // Separate exact publication, interrupted after the only submitted CREATE.
+  String second="12345678-1234-4234-8234-123456789abf";
+  var secondRequest=new NexusOperationalLibraryProtocol.WriteRequest(second,"K02",namespace,B,bytes.length,sha);
+  r.writeReceipt.put("operationId",second).put("projectId","Control");r.writeRequest=secondRequest.json().toString();
+  File secondFile=File.createTempFile("nexus-write-interrupted-",".fixture",app.getCacheDir());
+  try{java.nio.file.Files.write(secondFile.toPath(),bytes);r.receiptOffline=true;
+    var approval=NexusOperationalLibraryClient.writeConsent(app,secondRequest,"Control");
+    require(approval.intent().getExtras().getString("write_request_json").equals(secondRequest.json().toString()));
+    try(var lease=approval.acceptWrite(consent())){denied(()->lease.create(secondFile.getCanonicalFile(),secondRequest,"Control",stop));}
+    int creates=r.creates;require(creates==2);
+    r.receiptOffline=false;String recovered=NexusOperationalLibraryClient.recoverPending(app,stop);require(recovered.contains("Nexus verified")&&r.creates==creates);
+    require(NexusOperationalLibraryClient.recoverPending(app,stop).isEmpty());
+  }finally{secondFile.delete();}
+  // Old 32 MiB cap is not a fabricated transfer test; verify exact consent
+  // carries the actual larger byte extent instead of an arbitrary ceiling.
+  var large=new NexusOperationalLibraryProtocol.WriteRequest("12345678-1234-4234-8234-123456789abe","K02",namespace,B,768L*1024*1024,C);
+  var exactLarge=NexusOperationalLibraryClient.writeConsent(app,large,"Control").intent().getExtras().getString("write_request_json");
+  require(NexusOperationalLibraryProtocol.WriteRequest.parse(new JSONObject(exactLarge)).same(large));
+  System.out.println("actual Control Nexus client: exact scope and original bytes, revoked read refused, one CREATE uncertain reply recovered only by RECEIPT, interrupted status recovery without another write, mismatched committed receipt rejected and large exact request carried; controlled provider and Android transport fixture.");
   System.exit(0);
  }
 }

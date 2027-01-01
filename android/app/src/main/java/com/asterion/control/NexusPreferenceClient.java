@@ -25,10 +25,10 @@ final class NexusPreferenceClient {
     private static final Uri AUTHORITY=Uri.parse("content://"+NexusLibraryProtocol.AUTHORITY);
     static final Set<String> READS=Set.of("snapshot","evidence","calibration","calibration_agenda","usage_agenda","objective_query","maintenance_query","unknown_subject_query","improvement_query","work_assessment");
     static final Set<String> DELIVERY=Set.of("usage_receipt","calibration_receipt","improvement_receipt");
-    static final Set<String> REVIEWED=Set.of("statement","retract","objective_mutate","comparison","work_comparison","work_feature_rating","proposition","consumption_purpose","creative_ambition");
+    static final Set<String> REVIEWED=NexusPreferenceWire.REVIEWED;
     private static final ThreadPoolExecutor CALLS=PartnerDispatchPolicy.executor();
     private NexusPreferenceClient(){}
-    static boolean reviewedAction(String pkg,String action){return PACKAGE.equals(pkg)&&action!=null&&action.startsWith(PREFIX)&&REVIEWED.contains(action.substring(PREFIX.length()));}
+    static boolean reviewedAction(String pkg,String action){return NexusPreferenceWire.reviewed(pkg,action);}
     static boolean readCapability(String id){return id!=null&&id.startsWith(PREFIX)&&READS.contains(id.substring(PREFIX.length()));}
     private static String identity(Context c)throws Exception {
         ProviderInfo provider=c.getPackageManager().resolveContentProvider(NexusLibraryProtocol.AUTHORITY,0);
@@ -87,8 +87,22 @@ final class NexusPreferenceClient {
     static JSONObject read(Context c,String name,JSONObject payload,CancellationSignal stop)throws Exception{
         NexusLibraryProtocol.require(READS.contains(name),"Only read operations are admitted without reviewed owner action");
         Context app=c.getApplicationContext();String pin=identity(app);
-        JSONObject result=request(app,pin,PREFIX+name,payload,stop);
-        validateFence(name,payload,result);return result;
+        return readAt(app,pin,name,payload,stop);
+    }
+    private static JSONObject readAt(Context app,String pin,String name,JSONObject payload,CancellationSignal stop)throws Exception{
+        JSONObject admitted=new JSONObject(payload.toString());
+        boolean paged=Set.of("snapshot","evidence","calibration","calibration_agenda","usage_agenda","objective_query","improvement_query").contains(name)&&!admitted.has("evidenceIds");
+        for(;;){
+            try{JSONObject result=request(app,pin,PREFIX+name,admitted,stop);validateFence(name,payload,result);return result;}
+            catch(java.io.IOException tooLarge){
+                // A page is a transport window, not a feature ceiling. Retry
+                // ONLY a provider-declared oversized read, with the same
+                // offset/cursor/fence and no mutation or partial splice.
+                int limit=admitted.optInt("limit",10);
+                if(!paged||!"Nexus preference observation: PAGE_TOO_LARGE".equals(tooLarge.getMessage())||limit<=1)throw tooLarge;
+                admitted.put("limit",Math.max(1,limit/2));
+            }
+        }
     }
     static void validateFence(String name,JSONObject request,JSONObject result)throws Exception{
         if("objective_query".equals(name)){
@@ -117,18 +131,47 @@ final class NexusPreferenceClient {
         JSONObject payload=new JSONObject(plan.getJSONObject("inputs").getJSONObject("payload").toString());
         if(method.equals(PREFIX+"work_assessment")&&(!payload.has("expectedAuthority")||!payload.has("expectedRevision"))){
             JSONObject scope=new JSONObject().put("domain",payload.getString("domain")).put("context",payload.optJSONObject("context")==null?new JSONObject():payload.getJSONObject("context")).put("limit",1);
-            JSONObject pinned=request(c.getApplicationContext(),offer.getString("authorityRevision"),PREFIX+"snapshot",scope,new CancellationSignal());
+            JSONObject pinned=readAt(c.getApplicationContext(),offer.getString("authorityRevision"),"snapshot",scope,new CancellationSignal());
             if(!payload.has("expectedAuthority"))payload.put("expectedAuthority",pinned.getString("knowledgeAuthority"));
             if(!payload.has("expectedRevision"))payload.put("expectedRevision",pinned.getLong("revision"));
         }
-        JSONObject data=request(c.getApplicationContext(),offer.getString("authorityRevision"),method,payload,new CancellationSignal());
-        validateFence(method.substring(PREFIX.length()),payload,data);
+        JSONObject data=readAt(c.getApplicationContext(),offer.getString("authorityRevision"),method.substring(PREFIX.length()),payload,new CancellationSignal());
         String raw=data.toString();
         return new JSONObject().put("schema","asterion.control.integration-observation/1")
             .put("capability",method).put("revision",plan.getString("revision")).put("access","local-read").put("requestId",plan.getString("request_id"))
             .put("payloadJson",raw).put("payloadSha256",NexusLibraryProtocol.hash(raw.getBytes(StandardCharsets.UTF_8))).put("payload",data)
             .put("observedOnly",true).put("externalEffectsAuthorized",false);
     }
+    /** Obtain authority and optimistic revision before the normal native
+     * action review. Never replace a supplied (possibly stale) fence when
+     * the user later presses Authorize. The actual mutation remains the
+     * signer's reviewed AppBridge operation, not a local preference store. */
+    static void prepareForReview(Context c,JSONObject proposal)throws Exception{
+        String action=proposal.getString("action"),pkg=proposal.getString("package");
+        if(!reviewedAction(pkg,action))return;
+        JSONObject input=proposal.getJSONObject("payload");String method=action.substring(PREFIX.length());
+        if("objective_mutate".equals(method)){
+            if("create".equals(input.opt("action"))){
+                JSONObject observed=read(c,"objective_query",new JSONObject().put("kind",input.getJSONObject("definition").getString("kind")).put("limit",1),new CancellationSignal());
+                if(!input.has("expectedAuthority"))input.put("expectedAuthority",observed.getString("objectiveAuthority"));
+                if(!input.has("expectedRevision"))input.put("expectedRevision",0);
+                NexusLibraryProtocol.require(input.getString("expectedAuthority").equals(observed.getString("objectiveAuthority"))&&NexusLibraryProtocol.integer(input,"expectedRevision")==0,"Objective creation authority changed");
+            }
+            // Correct/pause/resume/cancel must already carry the exact selected
+            // objective's revision. The global list revision is not that pin.
+        }else{
+            String domain=input.optString("domain","personal");
+            JSONObject scope=new JSONObject().put("domain",domain).put("limit",1);
+            if(input.has("context"))scope.put("context",input.getJSONObject("context"));
+            if(input.has("expectedAuthority"))scope.put("expectedAuthority",input.getString("expectedAuthority"));
+            if(input.has("expectedRevision"))scope.put("expectedRevision",input.getLong("expectedRevision"));
+            JSONObject observed=read(c,"snapshot",scope,new CancellationSignal());
+            if(!input.has("expectedAuthority"))input.put("expectedAuthority",observed.getString("knowledgeAuthority"));
+            if(!input.has("expectedRevision"))input.put("expectedRevision",observed.getLong("revision"));
+        }
+        NexusPreferenceWire.requireMutation(action,input);
+    }
+
     /** Exact presented/declined proposal, never a personal score. This
      * type can only be obtained from the current signed agenda result. */
     record Offer(String authority,long revision,String kind,String domain,JSONObject context,String id,long observedAt,String profile,String prompt,JSONObject detail,String peerPin){
@@ -142,17 +185,38 @@ final class NexusPreferenceClient {
         String method(){return kind.equals("usage")?"usage_receipt":kind.equals("improvement")?"improvement_receipt":"calibration_receipt";}
     }
     private record AgendaProgress(String pin,String authority,long revision,JSONObject after){}
-    private static volatile AgendaProgress agendaProgress;
-    static Offer nextOffer(Context c,CancellationSignal stop)throws Exception{
-        String peerPin=identity(c);
+    private static AgendaProgress agendaProgress(android.content.SharedPreferences scan,String slot){
+        try{String raw=scan.getString(slot,"");if(raw.isBlank())return null;JSONObject row=new JSONObject(raw);return new AgendaProgress(row.getString("pin"),row.getString("authority"),row.getLong("revision"),row.getJSONObject("after"));}catch(Exception invalid){return null;}
+    }
+    private static void saveAgendaProgress(android.content.SharedPreferences scan,String slot,AgendaProgress progress)throws Exception{
+        var edit=scan.edit();if(progress==null)edit.remove(slot);else edit.putString(slot,new JSONObject().put("pin",progress.pin()).put("authority",progress.authority()).put("revision",progress.revision()).put("after",progress.after()).toString());
+        NexusLibraryProtocol.require(edit.commit(),"Could not retain Nexus agenda continuation");
+    }
+    /** Fair, durable progress across the three genuine offer streams. A busy
+     * calibration stream cannot indefinitely hide usage or improvement work. */
+    static synchronized Offer nextOffer(Context c,CancellationSignal stop)throws Exception{
+        String peerPin=identity(c);var scan=c.getSharedPreferences("nexus-preference-communication",Context.MODE_PRIVATE);
+        int first=Math.floorMod(scan.getInt("offerLane",0),3);Exception unavailable=null;
+        for(int i=0;i<3;i++){
+            int lane=(first+i)%3;stop.throwIfCanceled();
+            try{
+                Offer offer=switch(lane){case 0->calibrationOffer(c,peerPin,scan,stop);case 1->usageOffer(c,peerPin,scan,stop);default->improvementOffer(c,peerPin,scan,stop);};
+                if(offer!=null){NexusLibraryProtocol.require(scan.edit().putInt("offerLane",(lane+1)%3).commit(),"Could not retain offer scheduling progress");return offer;}
+            }catch(Exception failure){unavailable=failure;}
+        }
+        NexusLibraryProtocol.require(scan.edit().putInt("offerLane",(first+1)%3).commit(),"Could not retain offer scheduling progress");
+        if(unavailable!=null)throw unavailable;return null;
+    }
+    private static Offer calibrationOffer(Context c,String peerPin,android.content.SharedPreferences scan,CancellationSignal stop)throws Exception{
         JSONObject request=new JSONObject().put("limit",4);
-        AgendaProgress frontier=agendaProgress;
+        AgendaProgress frontier=agendaProgress(scan,"calibrationFrontier");
         if(frontier!=null&&peerPin.equals(frontier.pin()))request.put("expectedAuthority",frontier.authority()).put("expectedRevision",frontier.revision()).put("after",frontier.after());
         JSONObject page;
         try{page=read(c,"calibration_agenda",request,stop);}catch(Exception changed){
-            // Replaced or revised Knowledge invalidates an old cursor, not the source itself.
-            agendaProgress=null;if(frontier==null)throw changed;
-            page=read(c,"calibration_agenda",new JSONObject().put("limit",4),stop);
+            // A transient disconnect or transport failure must not discard the
+            // durable cursor. Only an authoritative revision conflict does.
+            if(frontier==null||!(changed.getMessage()!=null&&(changed.getMessage().contains("REVISION_CONFLICT")||changed.getMessage().contains("AUTHORITY_CONFLICT"))))throw changed;
+            saveAgendaProgress(scan,"calibrationFrontier",null);page=read(c,"calibration_agenda",new JSONObject().put("limit",4),stop);
         }
         String authority=page.getString("knowledgeAuthority");long revision=page.getLong("revision");
         JSONArray proposals=page.getJSONArray("proposals");
@@ -163,12 +227,19 @@ final class NexusPreferenceClient {
                 String value=candidate.optString("value");String reason=candidate.optString("reason");
                 String prompt=value.isBlank()||reason.isBlank()?"":"Nexus found uncertainty about "+value+". "+reason+". Which circumstances change your appreciation?";
                 if(prompt.isBlank())continue;
-                // Leave the cursor on this page until all actual candidates are delivered.
                 return new Offer(authority,revision,"calibration",scope.getString("domain"),scope.optJSONObject("context")==null?new JSONObject():scope.getJSONObject("context"),candidate.getString("id"),0,"",prompt,candidate,peerPin);
             }
         }
-        JSONObject next=page.optJSONObject("next");agendaProgress=next==null?null:new AgendaProgress(peerPin,authority,revision,next);
-        JSONObject usage=read(c,"usage_agenda",new JSONObject().put("limit",4),stop);
+        JSONObject next=page.optJSONObject("next");saveAgendaProgress(scan,"calibrationFrontier",next==null?null:new AgendaProgress(peerPin,authority,revision,next));return null;
+    }
+    private static Offer usageOffer(Context c,String peerPin,android.content.SharedPreferences scan,CancellationSignal stop)throws Exception{
+        JSONObject request=new JSONObject().put("limit",4);AgendaProgress frontier=agendaProgress(scan,"usageFrontier");
+        if(frontier!=null&&peerPin.equals(frontier.pin()))request.put("expectedAuthority",frontier.authority()).put("expectedRevision",frontier.revision()).put("after",frontier.after());
+        JSONObject usage;
+        try{usage=read(c,"usage_agenda",request,stop);}catch(Exception changed){
+            if(frontier==null||!(changed.getMessage()!=null&&(changed.getMessage().contains("REVISION_CONFLICT")||changed.getMessage().contains("AUTHORITY_CONFLICT"))))throw changed;
+            saveAgendaProgress(scan,"usageFrontier",null);usage=read(c,"usage_agenda",new JSONObject().put("limit",4),stop);
+        }
         JSONArray rows=usage.getJSONArray("proposals");
         for(int i=0;i<rows.length();i++){
             JSONObject row=rows.getJSONObject(i);String name=row.optString("displayName", "");String prompt=row.optString("prompt");
@@ -176,9 +247,10 @@ final class NexusPreferenceClient {
                 return new Offer(usage.getString("knowledgeAuthority"),usage.getLong("revision"),"usage",row.getString("domain"),
                     row.optJSONObject("context")==null?new JSONObject():row.getJSONObject("context"),row.getString("sha256"),row.getLong("observedAt"),"",name+"\n\n"+prompt,row,peerPin);
         }
-        // Continue a bounded scan of actual specialist reports, not a second
-        // improvement model. Each profile is independently paged to exhaustion.
-        android.content.SharedPreferences scan=c.getSharedPreferences("nexus-preference-communication",Context.MODE_PRIVATE);
+        JSONObject next=usage.optJSONObject("next");saveAgendaProgress(scan,"usageFrontier",next==null?null:new AgendaProgress(peerPin,usage.getString("knowledgeAuthority"),usage.getLong("revision"),next));
+        return null;
+    }
+    private static Offer improvementOffer(Context c,String peerPin,android.content.SharedPreferences scan,CancellationSignal stop)throws Exception{
         int profileNumber=Math.max(1,Math.min(9,scan.getInt("profile",1)));
         String profile="E0"+profileNumber;
         int offset=Math.max(0,scan.getInt("offset:"+profile,0));
@@ -192,7 +264,7 @@ final class NexusPreferenceClient {
             return new Offer("",0,"improvement","",new JSONObject(),issue.getString("reportId"),offset,profile,prompt,issue,peerPin);
         }
         int nextOffset=report.isNull("nextOffset")?0:report.optInt("nextOffset",0);
-        scan.edit().putInt("offset:"+profile,nextOffset).putInt("profile",nextOffset==0?profileNumber%9+1:profileNumber).apply();
+        NexusLibraryProtocol.require(scan.edit().putInt("offset:"+profile,nextOffset).putInt("profile",nextOffset==0?profileNumber%9+1:profileNumber).commit(),"Could not retain improvement continuation");
         return null;
     }
     static boolean currentOffer(Context c,Offer offer,CancellationSignal stop)throws Exception{
@@ -209,7 +281,8 @@ final class NexusPreferenceClient {
         NexusLibraryProtocol.require(offer!=null&&DELIVERY.contains(offer.method()),"Actual Nexus proposal is required");
         if(offer.kind().equals("improvement"))NexusLibraryProtocol.require(!"skipped".equals(disposition),"Improvement receipt disposition");
         String pin=identity(c.getApplicationContext());NexusLibraryProtocol.require(pin.equals(offer.peerPin()),"Original Nexus peer changed");JSONObject result=request(c.getApplicationContext(),pin,PREFIX+offer.method(),offer.receipt(disposition),stop);
-        if(!offer.kind().equals("improvement"))NexusLibraryProtocol.require(offer.authority().equals(result.opt("knowledgeAuthority")),"Preference receipt authority changed");
+        if(offer.kind().equals("improvement"))NexusLibraryProtocol.require(offer.profile().equals(result.opt("profile"))&&offer.id().equals(result.opt("reportId"))&&Boolean.FALSE.equals(result.opt("softwareChangeAuthorized")),"Exact improvement presentation receipt changed");
+        else NexusLibraryProtocol.require(offer.authority().equals(result.opt("knowledgeAuthority"))&&offer.id().equals(result.opt(offer.kind().equals("usage")?"sha256":"candidateId")),"Exact preference receipt authority or offer changed");
         return result;
     }
     record ReviewedAnswer(Offer offer,JSONObject proposal,String requestId,String label){}
@@ -241,31 +314,45 @@ final class NexusPreferenceClient {
         android.content.SharedPreferences prefs=c.getSharedPreferences("nexus-preference-communication",Context.MODE_PRIVATE);
         NexusLibraryProtocol.require(prefs.edit().putString("pendingAnswer:"+reviewed.requestId(),offer.peerPin()).commit(),"Cannot retain answer receipt identity");
         JSONObject receipt=AppBridge.invokePinned(c,proposal);
-        if(!receipt.optBoolean("ok")||!"completed".equals(receipt.optString("status")))receipt=AppBridge.operation(c,PACKAGE,reviewed.requestId(),false);
+        if(!receipt.optBoolean("ok")||!"completed".equals(receipt.optString("status"))){
+            // Status is allowed only for a journaled admission. A crash or
+            // denial before that point must never replay or invent an effect.
+            if(AppBridge.reviewedPreferenceJournalCurrent(c,reviewed.requestId()))receipt=AppBridge.operation(c,PACKAGE,reviewed.requestId(),false);
+        }
         JSONObject verified=verifyAnswer(receipt,reviewed.requestId());
-        if(verified!=null)prefs.edit().remove("pendingAnswer:"+reviewed.requestId()).commit();
+        if(verified!=null||Set.of("rejected","not_dispatched","failed","cancelled").contains(receipt.optString("status")))prefs.edit().remove("pendingAnswer:"+reviewed.requestId()).commit();
         return receipt;
     }
     private static JSONObject verifyAnswer(JSONObject receipt,String id)throws Exception{
         if(!receipt.optBoolean("ok")||!"completed".equals(receipt.optString("status")))return null;
-        JSONObject raw=receipt.getJSONObject("result"),body=raw.getJSONObject("preference_receipt");
-        NexusLibraryProtocol.require(id.equals(receipt.optString("request_id"))&&id.equals(raw.optString("request_id"))&&raw.optString("result_sha256").equals(NexusLibraryProtocol.hash(body.toString().getBytes(StandardCharsets.UTF_8))),"Exact Nexus answer receipt is invalid");
-        return body;
+        JSONObject raw=receipt.getJSONObject("result");
+        NexusLibraryProtocol.require(id.equals(receipt.optString("request_id")),"Exact Nexus answer receipt is invalid");
+        return NexusPreferenceWire.completedReceipt(raw,raw.getString("action"),id);
     }
     static boolean completedAnswer(JSONObject receipt,String id)throws Exception{return verifyAnswer(receipt,id)!=null;}
 
     static String recoverAnswer(Context c)throws Exception{
-        String pin=identity(c);
+        // Reopening validates the currently installed approved peer, then
+        // status-only recovery uses the same original signer and approval
+        // epoch. A compatible package upgrade need not strand an exact receipt.
+        identity(c);
         android.content.SharedPreferences prefs=c.getSharedPreferences("nexus-preference-communication",Context.MODE_PRIVATE);
+        String pending="";
         for(java.util.Map.Entry<String,?> entry:prefs.getAll().entrySet()){
-            if(!entry.getKey().startsWith("pendingAnswer:")||!pin.equals(entry.getValue()))continue;
+            if(!entry.getKey().startsWith("pendingAnswer:")||!(entry.getValue() instanceof String))continue;
             String id=entry.getKey().substring("pendingAnswer:".length());
-            JSONObject receipt=AppBridge.operation(c,PACKAGE,id,false);
-            if(verifyAnswer(receipt,id)!=null){prefs.edit().remove(entry.getKey()).commit();return "Nexus confirmed your previous answer.";}
-            if(Set.of("rejected","not_dispatched","failed","cancelled").contains(receipt.optString("status"))){prefs.edit().remove(entry.getKey()).commit();return "Nexus did not accept your previous answer. No confirmation was recorded.";}
-            return "The previous Nexus answer is awaiting its exact receipt.";
+            if(!AppBridge.hasReviewedPreferenceJournal(c,id)){
+                prefs.edit().remove(entry.getKey()).commit();pending="A previous Nexus answer was not admitted for delivery.";continue;
+            }
+            if(!AppBridge.reviewedPreferenceJournalCurrent(c,id)){pending="A previous Nexus answer belongs to an older approval. No operation was replayed.";continue;}
+            try{
+                JSONObject receipt=AppBridge.operation(c,PACKAGE,id,false);
+                if(verifyAnswer(receipt,id)!=null){prefs.edit().remove(entry.getKey()).commit();return "Nexus confirmed your previous answer.";}
+                if(Set.of("rejected","not_dispatched","failed","cancelled").contains(receipt.optString("status"))){prefs.edit().remove(entry.getKey()).commit();return "Nexus did not accept your previous answer. No confirmation was recorded.";}
+                pending="The previous Nexus answer is awaiting its exact receipt.";
+            }catch(Exception unavailable){pending="The previous Nexus answer is awaiting its exact receipt.";}
         }
-        return "";
+        return pending;
     }
 
     static String peerIdentity(Context c)throws Exception{return identity(c);}
@@ -274,6 +361,7 @@ final class NexusPreferenceClient {
             .put("reportId",receipt.getString("reportId")).put("disposition","investigation-result").put("result",receipt)
             .put("receiptSha256",NexusSpecialistDelivery.digest(receipt)),new CancellationSignal());
         NexusLibraryProtocol.require(receipt.getString("reportId").equals(r.opt("reportId"))&&receipt.getString("jobId").equals(r.opt("jobId"))&&receipt.getString("resultDigest").equals(r.opt("resultDigest"))&&Boolean.FALSE.equals(r.opt("softwareChangeAuthorized")),"Exact improvement receipt not accepted");
+        if(receipt.has("qualificationReceiptDigest"))NexusLibraryProtocol.require(receipt.getString("qualificationReceiptDigest").equals(r.opt("qualificationReceiptDigest"))&&Boolean.valueOf(receipt.getBoolean("behaviorQualified")).equals(r.opt("behaviorQualified"))&&Boolean.FALSE.equals(r.opt("currentPhoneBehaviorReverified")),"Independent worker qualification not retained");
         return r;
     }
 
