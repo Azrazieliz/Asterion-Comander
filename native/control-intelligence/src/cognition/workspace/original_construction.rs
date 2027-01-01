@@ -409,7 +409,8 @@ fn advance_learned_source_refinement(s:&mut Interaction,grant:&Value,available:u
  let portfolio_receipt=s.answers["actualWholeProjectPreviewResult"].clone();let total=grant["work"].as_u64().unwrap_or(0);let before=s.total_work;
  if learned_dialogue::common_proposal(s).is_none(){learned_dialogue::advance_common_proposal(s,grant,cancel)?;}
  let Some(proposal)=learned_dialogue::common_proposal(s).map(|p|p["actualNativeCandidate"].clone())else{
-  if matches!(s.learned_dialogue["state"].as_str(),Some("admitted"|"generating")){s.blocker=json!({"kind":"renewable-work-grant","actualOriginalLearnedConstructionPending":true});return Ok(());}
+  if matches!(s.learned_dialogue["state"].as_str(),Some("admitted"|"generating")){s.blocker=if s.learned_dialogue["actualNativeLanguageResourcePending"].is_object(){let mut pending=s.learned_dialogue["actualNativeLanguageResourcePending"].clone();pending["actualOriginalLearnedConstructionPending"]=json!(true);pending}else{let minimum=s.learned_dialogue["actualNextNativeProposalMinimumWork"].as_u64().unwrap_or(0);json!({"kind":"renewable-work-grant","actualOriginalLearnedConstructionPending":true,"actualMinimumNativeNumericalWork":minimum,"minimumWork":minimum.div_ceil(1024)})};return Ok(());}
+  if s.learned_dialogue["actualNativeLanguageBlocker"].is_string(){s.answers["actualNativeLearnedConstructionUnresolved"]=s.learned_dialogue["actualNativeLanguageBlocker"].clone();}
   return finish_whole_project_preview(s,candidates,BTreeSet::new(),portfolio_receipt);
  };
  let mut residual=grant.clone();residual["work"]=json!(total.saturating_sub(s.total_work.saturating_sub(before)));residual["memoryBytes"]=json!(available);

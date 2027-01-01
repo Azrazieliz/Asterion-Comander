@@ -92,6 +92,12 @@ pub fn status(q:&Value)->Result<Value>{let pin=q["checkpointSha256"].as_str().fi
 /// Reuse the same actually learned recurrent/attention representation for
 /// source relevance. This is a distributed numerical observation, not an
 /// independently established semantic equivalence, event or owner intent.
+/// Native exact causal representation with a renewable original-state cursor.
+/// Legacy recurrent checkpoints retain their previous representation path.
+pub fn represent_resumable(pin:&str,text:&str,cursor:Option<&Value>,memory:u64,work:u64,c:&AtomicBool)->Result<Value>{
+ cancelled(c)?;let (model,admitted)={let slot=resident().lock().map_err(|_|"E_RESOURCE: native dialogue candidate lock")?;let current=slot.as_ref().filter(|m|m.pin==pin).ok_or("E_STALE: selected native dialogue candidate no longer resident")?;(Arc::clone(&current.model),current.grant)};match model.as_ref(){NativeDialogueModel::Transformer(model)=>model.represent_resumable(pin,text,cursor,memory.min(admitted),work,c),NativeDialogueModel::Recurrent(_)=>{if cursor.is_some(){return Err("E_INTEGRITY: recurrent candidate cannot consume transformer representation cursor".into());}represent(pin,text,memory.min(admitted),work,c)}}
+}
+
 pub fn represent(pin:&str,text:&str,memory:u64,mut work:u64,c:&AtomicBool)->Result<Value>{
     cancelled(c)?;
     let (model,admitted)={let slot=resident().lock().map_err(|_|"E_RESOURCE: native dialogue candidate lock")?;
