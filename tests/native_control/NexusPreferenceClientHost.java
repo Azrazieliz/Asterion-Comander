@@ -64,8 +64,8 @@ public final class NexusPreferenceClientHost {
                 case "statement"->input.put("facet",facet).put("score",0);
                 case "proposition"->input.put("facet",facet).put("affirmed",true);
                 case "retract"->input.put("eventId","123e4567-e89b-12d3-a456-426614174001");
-                case "comparison"->input.put("preferredEventId","source-A").put("otherEventId","source-B");
-                case "work_comparison"->input.put("preferredSha256",SHA).put("otherSha256","c".repeat(64));
+                case "comparison"->input.put("preferredEventId","source-A").put("otherEventId","source-B").put("equal",true);
+                case "work_comparison"->input.put("preferredSha256",SHA).put("otherSha256","c".repeat(64)).put("equal",true);
                 case "work_feature_rating"->input.put("sha256",SHA).put("facet",facet).put("featureSource","owner-described").put("score",-50);
                 case "consumption_purpose"->input.put("sha256",SHA).put("action","read").put("purpose","inspection");
                 case "creative_ambition"->input.put("profile","E07").put("direction","An ongoing mystery").put("affirmed",true).put("context",new JSONObject().put("recipient","nexus").put("purpose","creation").put("horizon","ongoing"));
@@ -75,6 +75,7 @@ public final class NexusPreferenceClientHost {
             JSONObject proposal=new JSONObject().put("package",NexusPreferenceWire.PACKAGE).put("action",PREFIX+method).put("payload",input);
             NexusPreferenceClient.prepareForReview(c,proposal);NexusPreferenceWire.requireMutation(PREFIX+method,input);
             check(input.getString("expectedAuthority").equals(AUTH));
+            if(Set.of("comparison","work_comparison").contains(method))denied(()->NexusPreferenceWire.requireMutation(PREFIX+method,new JSONObject(input.toString()).put("equal","true")));
             denied(()->NexusPreferenceWire.requireMutation(PREFIX+method,new JSONObject(input.toString()).put("ownerConfirmed",false)));check(input.getLong("expectedRevision")== (method.equals("objective_mutate")?0:7));
             String req="test-operation-"+method;
             JSONObject body=new JSONObject().put("revision",8L).put("eventId","123e4567-e89b-12d3-a456-426614174001");

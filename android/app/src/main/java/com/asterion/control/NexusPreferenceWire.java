@@ -36,8 +36,8 @@ final class NexusPreferenceWire {
             case "statement"->{facet(p);score(p,false);}
             case "proposition"->{facet(p);booleanField(p,"affirmed");}
             case "retract"->{String id=text(p,"eventId");uuid(id.startsWith("control:")?id.substring(8):id);}
-            case "comparison"->{different(text(p,"preferredEventId"),text(p,"otherEventId"));}
-            case "work_comparison"->{different(sha(p,"preferredSha256"),sha(p,"otherSha256"));}
+            case "comparison"->{different(text(p,"preferredEventId"),text(p,"otherEventId"));if(p.has("equal"))booleanField(p,"equal");}
+            case "work_comparison"->{different(sha(p,"preferredSha256"),sha(p,"otherSha256"));if(p.has("equal"))booleanField(p,"equal");}
             case "work_feature_rating"->{sha(p,"sha256");facet(p);oneOf(p,"featureSource",Set.of("verified-facet","owner-described"));score(p,true);}
             case "consumption_purpose"->{sha(p,"sha256");oneOf(p,"action",Set.of("read","replay","return","choose","finish"));oneOf(p,"purpose",Set.of("personal-appreciation","inspection","translation","reference","work-task","other"));if(p.has("reason"))text(p,"reason");}
             case "creative_ambition"->{NexusLibraryProtocol.require(text(p,"profile").matches("E0[1-7]"),"Executable profile required");text(p,"direction");booleanField(p,"affirmed");JSONObject q=p.getJSONObject("context");NexusLibraryProtocol.require(q.length()==3&&"nexus".equals(q.opt("recipient"))&&"creation".equals(q.opt("purpose"))&&"ongoing".equals(q.opt("horizon")),"Specific ongoing Nexus creation context required");}
