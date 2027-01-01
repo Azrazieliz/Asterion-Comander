@@ -58,8 +58,34 @@ mod x86_wide{
  // physical vector has sixteen coordinates, not a different reduction.
  #[target_feature(enable="avx512f,fma")]
  pub unsafe fn compute(a:&[f32],b:&[f32],out:&mut[f32],k:usize,n:usize,c:&AtomicBool)->R<()>{
-  let m=a.len()/k;for tile in (0..n).step_by(64){cancelled(c)?;let limit=(tile+64).min(n);let full=tile+(limit-tile)/16*16;
-   for i in (0..m).step_by(4){if i%64==0{cancelled(c)?;}let rc=(m-i).min(4);let mut j=tile;while j+32<=full{
+  let m=a.len()/k;
+  // Wider register reuse pays off on substantial expanding projections,
+  // not contraction shapes or small worker shards. No additional buffers,
+  // altered reduction order, or changed admission/worker scheduling.
+  let expand_tile=m>=128 && n%64==0 && n>=k.saturating_mul(4);
+  for tile in (0..n).step_by(64){
+   cancelled(c)?;let limit=(tile+64).min(n);let full=tile+(limit-tile)/16*16;
+   let mut i=0;
+   if expand_tile && full-tile==64{
+    while i+6<=m{
+     if i%48==0{cancelled(c)?;}
+     let mut acc=[[_mm512_setzero_ps();4];6];
+     for l in 0..k{
+      let w0=_mm512_loadu_ps(b.as_ptr().add(l*n+tile));
+      let w1=_mm512_loadu_ps(b.as_ptr().add(l*n+tile+16));
+      let w2=_mm512_loadu_ps(b.as_ptr().add(l*n+tile+32));
+      let w3=_mm512_loadu_ps(b.as_ptr().add(l*n+tile+48));
+      for r in 0..6{let x=_mm512_set1_ps(*a.get_unchecked((i+r)*k+l));
+       acc[r][0]=_mm512_fmadd_ps(x,w0,acc[r][0]);
+       acc[r][1]=_mm512_fmadd_ps(x,w1,acc[r][1]);
+       acc[r][2]=_mm512_fmadd_ps(x,w2,acc[r][2]);
+       acc[r][3]=_mm512_fmadd_ps(x,w3,acc[r][3]);}
+     }
+     for r in 0..6{for q in 0..4{_mm512_storeu_ps(out.as_mut_ptr().add((i+r)*n+tile+q*16),acc[r][q]);}}
+     i+=6;
+    }
+   }
+   for i in (i..m).step_by(4){if i%64==0{cancelled(c)?;}let rc=(m-i).min(4);let mut j=tile;while j+32<=full{
     let mut acc=[[_mm512_setzero_ps();2];4];for l in 0..k{let w0=_mm512_loadu_ps(b.as_ptr().add(l*n+j));let w1=_mm512_loadu_ps(b.as_ptr().add(l*n+j+16));for r in 0..rc{let x=_mm512_set1_ps(*a.get_unchecked((i+r)*k+l));acc[r][0]=_mm512_fmadd_ps(x,w0,acc[r][0]);acc[r][1]=_mm512_fmadd_ps(x,w1,acc[r][1]);}}for r in 0..rc{_mm512_storeu_ps(out.as_mut_ptr().add((i+r)*n+j),acc[r][0]);_mm512_storeu_ps(out.as_mut_ptr().add((i+r)*n+j+16),acc[r][1]);}j+=32;
    }if j<full{let mut acc=[_mm512_setzero_ps();4];for l in 0..k{let w=_mm512_loadu_ps(b.as_ptr().add(l*n+j));for r in 0..rc{let x=_mm512_set1_ps(*a.get_unchecked((i+r)*k+l));acc[r]=_mm512_fmadd_ps(x,w,acc[r]);}}for r in 0..rc{_mm512_storeu_ps(out.as_mut_ptr().add((i+r)*n+j),acc[r]);}}
    for r in 0..rc{for j in full..limit{let mut value=0.;for l in 0..k{value+=a[(i+r)*k+l]*b[l*n+j];}out[(i+r)*n+j]=value;}}}
