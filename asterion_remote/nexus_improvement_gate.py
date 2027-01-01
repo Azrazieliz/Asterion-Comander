@@ -168,6 +168,11 @@ class NexusImprovementGate:
         with self.connect() as db:
             db.execute("CREATE TABLE IF NOT EXISTS repair (id TEXT PRIMARY KEY, phase TEXT NOT NULL, body BLOB NOT NULL)")
             db.execute("CREATE TABLE IF NOT EXISTS observed (id TEXT PRIMARY KEY, sequence INTEGER NOT NULL, receipt TEXT NOT NULL, body BLOB NOT NULL)")
+            db.execute("""CREATE TABLE IF NOT EXISTS observation_history(id TEXT NOT NULL, sequence INTEGER NOT NULL,
+                receipt TEXT NOT NULL, body BLOB NOT NULL, PRIMARY KEY(id, sequence)) WITHOUT ROWID""")
+            # Old deployments retained only the newest phase. Preserve that
+            # actual evidence without inventing phases already overwritten.
+            db.execute("INSERT OR IGNORE INTO observation_history SELECT id,sequence,receipt,body FROM observed")
 
     def connect(self):
         db = sqlite3.connect(self.path, timeout=30)
@@ -202,8 +207,14 @@ class NexusImprovementGate:
                 "targetBaseline": data["targetBaseline"], "regressionBaseline": data["regressionBaseline"],
                 "targetCandidate": data["targetCandidate"], "regressionCandidate": data["regressionCandidate"]}
         receipt = pin(observation)
+        sequence = _PHASES[phase]
+        raw = canonical(observation)
+        previous = db.execute("SELECT receipt,body FROM observation_history WHERE id=? AND sequence=?", (key, sequence)).fetchone()
+        if previous is not None and previous != (receipt, raw):
+            raise ValueError("conflicting_exact_repair_phase")
+        db.execute("INSERT OR IGNORE INTO observation_history VALUES(?,?,?,?)", (key, sequence, receipt, raw))
         db.execute("INSERT INTO observed VALUES(?,?,?,?) ON CONFLICT(id) DO UPDATE SET sequence=excluded.sequence,receipt=excluded.receipt,body=excluded.body WHERE excluded.sequence > observed.sequence",
-                   (key, _PHASES[phase], receipt, canonical(observation)))
+                   (key, sequence, receipt, raw))
         return {"observation": observation, "receiptSha256": receipt}
 
     def qualify(self, package, approval, *, package_sha, approval_sha):
@@ -385,7 +396,7 @@ class NexusImprovementGate:
             return self._observe(db, key, after, data)
 
 
-def observe(*, profile, report_id, authorization_id, job_id, result_digest, candidate_digest):
+def observe(*, profile, report_id, authorization_id, job_id, result_digest, candidate_digest, after_sequence=None):
     """Authenticated worker read projection; no operation may run here."""
     path = ledger_path()
     if not path.is_file():
@@ -394,7 +405,20 @@ def observe(*, profile, report_id, authorization_id, job_id, result_digest, cand
              "jobId": job_id, "resultDigest": result_digest, "candidateDigest": candidate_digest}
     with sqlite3.connect(path.as_uri() + "?mode=ro", uri=True) as db:
         db.execute("PRAGMA query_only=ON")
-        row = db.execute("SELECT receipt,body FROM observed WHERE id=?", (pin(exact),)).fetchone()
+        key = pin(exact)
+        if after_sequence is None:
+            # Backward-compatible read of the latest phase.
+            row = db.execute("SELECT receipt,body FROM observed WHERE id=?", (key,)).fetchone()
+        else:
+            if type(after_sequence) is not int or not 0 <= after_sequence <= 3:
+                raise ValueError("invalid_repair_resume_sequence")
+            table = db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='observation_history'").fetchone()
+            row = db.execute("SELECT receipt,body FROM observation_history WHERE id=? AND sequence>? ORDER BY sequence LIMIT 1", (key, after_sequence)).fetchone() if table else None
+            if row is None:
+                # No newer phase: return latest so the peer can distinguish
+                # verified inactivity from a disconnected worker. A migrated
+                # ledger may lack old phases; never synthesize them.
+                row = db.execute("SELECT receipt,body FROM observed WHERE id=?", (key,)).fetchone()
     if row is None:
         raise KeyError("No previous owner-reviewed repair")
     receipt, raw = row

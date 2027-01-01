@@ -116,11 +116,11 @@ final class NexusImprovementInvestigation {
         }
         return null;
     }
-    static JSONObject hostProgress(Context c,JSONObject initial)throws Exception{
+    static JSONObject hostProgress(Context c,JSONObject initial,int afterSequence)throws Exception{
         String pair=ControlIntegrationServices.pairedScope(c);
         JSONObject request=new JSONObject().put("profile",initial.getString("profile")).put("report_id",initial.getString("reportId"))
             .put("authorization_id",initial.getString("authorizationId")).put("job_id",initial.getString("jobId"))
-            .put("result_digest",initial.getString("resultDigest")).put("candidate_digest",initial.getString("candidateDigest"));
+            .put("result_digest",initial.getString("resultDigest")).put("candidate_digest",initial.getString("candidateDigest")).put("after_sequence",afterSequence);
         JSONObject reply=ControlIntegrationServices.priorBuildRead(c,pair,"projects.nexus_improvement_receipt",request).getJSONObject("payload");
         String raw=reply.getString("exactObservationJson"),receipt=reply.getString("receiptSha256");
         JSONObject host=new JSONObject(raw);
@@ -213,11 +213,14 @@ final class NexusImprovementInvestigation {
                 pending="Nexus received an actual unresolved investigation result.";continue;
             }
             try{
-                JSONObject progress=hostProgress(c,receipt);String qualified=progress.getString("qualificationReceiptDigest");
-                int sequence=new JSONObject(progress.getString("hostObservationJson")).getInt("sequence");
                 int prior=binding.optInt("hostSequence");
+                JSONObject progress=hostProgress(c,receipt,prior);String qualified=progress.getString("qualificationReceiptDigest");
+                int sequence=new JSONObject(progress.getString("hostObservationJson")).getInt("sequence");
                 if(sequence<prior||sequence==prior&&!qualified.equals(binding.opt("hostReceipt")))throw new SecurityException("Worker receipt regressed or changed");
                 if(sequence>prior){
+                    // Current hosts retain every actual phase. Older hosts
+                    // may have lost intermediate receipts; do not invent them.
+                    if(sequence!=prior+1){pending="The worker has a later repair phase but no retained intermediate receipt. Qualification history is incomplete.";continue;}
                     // Exact original source & signed peer still current after
                     // the worker observation, before forwarding its result.
                     NexusLibraryProtocol.require(source.lease().current()&&pin.equals(NexusPreferenceClient.peerIdentity(c)),"Source or peer permission changed");

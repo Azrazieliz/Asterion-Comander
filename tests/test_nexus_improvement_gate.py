@@ -100,6 +100,17 @@ def test_reviewed_exact_correction_advances_and_rolls_back_local_branch(repair,m
     assert received["receiptSha256"]==restored["receiptSha256"]
     assert not received["newExecutionAuthorized"]
 
+    # A phone may disconnect between qualification, activation, and rollback.
+    # The worker must serve each actual phase in order, not silently lose the
+    # intervening qualified/active observations when delivering the last one.
+    scope=dict(profile=pkg["profile"],report_id=pkg["reportId"],authorization_id=pkg["authorizationId"],
+        job_id=pkg["jobId"],result_digest=pkg["resultDigest"],candidate_digest=pkg["candidateDigest"])
+    for cursor, exact in enumerate((qualified, active, restored)):
+        item=observe(**scope,after_sequence=cursor)
+        assert item["observation"] == exact["observation"]
+        assert item["receiptSha256"] == exact["receiptSha256"]
+    assert observe(**scope,after_sequence=3)==received
+
     # Real worker-side typed receipt operation; this test deliberately does
     # not stand in for live paired authentication and transport.
     from asterion_remote.intelligence_services import BY_ID, ReadRequest, read
@@ -109,6 +120,8 @@ def test_reviewed_exact_correction_advances_and_rolls_back_local_branch(repair,m
         "job_id":pkg["jobId"],"result_digest":pkg["resultDigest"],"candidate_digest":pkg["candidateDigest"]}
     published=read(ReadRequest(capability=capability,revision=descriptor["revision"],request_id="read-fixture-01",inputs=request))
     assert published["payload"]==received and published["observedOnly"]
+    caught_up=read(ReadRequest(capability=capability,revision=descriptor["revision"],request_id="read-fixture-03",inputs={**request,"after_sequence":0}))
+    assert caught_up["payload"]["receiptSha256"]==qualified["receiptSha256"]
     assert descriptor["ownerScopeReviewRequired"] and not published["externalEffectsAuthorized"]
     with pytest.raises(Exception) as rejected:
         read(ReadRequest(capability=capability,revision=descriptor["revision"],request_id="read-fixture-02",inputs={**request,"candidate_digest":"0"*64}))

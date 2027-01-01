@@ -68,6 +68,7 @@ class ExactNexusImprovementReceipt(Args):
     job_id:str=Field(pattern=r"^[A-Za-z0-9._:-]{1,200}$")
     result_digest:str=Field(pattern=r"^[a-f0-9]{64}$")
     candidate_digest:str=Field(pattern=r"^[a-f0-9]{64}$")
+    after_sequence:int|None=Field(default=None,ge=0,le=3)
 def previous_nexus_improvement(a):
     from . import nexus_improvement_gate as records
     try:return records.observe(**a.model_dump())
