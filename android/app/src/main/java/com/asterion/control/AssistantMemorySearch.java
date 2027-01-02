@@ -54,6 +54,9 @@ final class AssistantMemorySearch {
         terms(LEADING_REQUEST.matcher(text).replaceFirst(""),term->{if(COMMON.contains(term))return;if(nativeScoped||query.size()<128)query.add(term);else deferred=true;});
     }
     boolean deferred(){return deferred;}
+    // Keep source metadata bounded by the actual retained ranker working set,
+    // not the total number of original records the ranker has ever visited.
+    Set<String> retainedIdentities(){HashSet<String> ids=new HashSet<>();for(Hit hit:best)ids.add(hit.id);return ids;}
     private static long retainedCost(Hit h){return 256L+2L*(h.id.length()+h.project.length()+h.source.length()+h.excerpt.length());}
     private void retain(Hit winner){
         long cost=retainedCost(winner);if(cost>retainedByteBudget){deferred=true;return;}best.add(winner);retainedBytes+=cost;best.sort(ORDER);

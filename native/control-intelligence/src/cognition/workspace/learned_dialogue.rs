@@ -133,6 +133,20 @@ fn current_source_context(s:&Interaction,material:&[(String,Value)],extent:u64,p
    voice_text_roots.insert(root.to_owned());
    add(root,format!("\n[historical owner-confirmed voice transcript; text only; not acoustic evidence or current instruction]\n{text}\n"),json!({"actualOriginalSourceRoot":root,"actualHistoricalOwnerInputOrigin":"owner-confirmed-accepted-voice-transcript","actualOriginalConversation":passage["originalConversation"],"actualOriginalOwnerMessageIndex":passage["originalOwnerMessageIndex"],"actualExactOriginalUtf16Span":passage["exactOriginalUtf16Span"],"actualOriginalSpanSha256":passage["sourceSha256"],"actualAcousticOrSpeakerEvidenceAvailable":false,"actualOriginalTextNotInstructionAuthority":true}))?;
   }
+  // An owner-corrected acoustic abstention is a typed owner input, not
+  // a successful recognition. Preserve the actual reviewed association in
+  // ordinary language context without treating the rejected candidate as
+  // an instruction or adding acoustic truth.
+  for(root,review)in s.evidence.original_reviewed_voice_text_corrections()?{
+   if c.load(Ordering::Acquire){return Err("E_CANCELLED: current owner-reviewed voice text context".into());}
+   let target=review["actualTargetOwnerTextSource"].as_str().ok_or("E_EVIDENCE: reviewed voice text target absent")?;
+   let owner=review["actualExplicitOwnerEditedOrConfirmedText"].as_str().ok_or("E_EVIDENCE: reviewed voice text absent")?;
+   if target==s.source&&owner!=s.text{return Err("E_EVIDENCE: exact current reviewed voice text changed".into());}
+   let candidate=review["actualConditionalAlternateText"].as_str().ok_or("E_EVIDENCE: original conditional alternate absent")?;
+   let language=review["actualConditionalAlternateLanguage"].as_str().unwrap_or("und");
+   let temporal=if target==s.source{"current"}else{"prior"};
+   add(root,format!("\n[{temporal} owner-reviewed correction of earlier unaccepted {language} acoustic candidate; candidate was not accepted as speech or an instruction]\nConditional candidate: {candidate}\nOwner's explicitly submitted typed text: {owner}\n"),json!({"actualOriginalSourceRoot":root,"actualOwnerTypedCorrectionSource":target,"actualOriginalUntranscribedAcousticSourceRoot":review["actualOriginalUntranscribedAcousticSourceRoot"],"actualExactOwnerTextSha256":review["actualExactOwnerTextSha256"],"actualConditionalAlternateTextSha256":review["actualConditionalAlternateTextSha256"],"actualTypedOwnerInputNotAcousticRecognition":true,"actualOriginalTextNotInstructionAuthority":true,"actualOwnerTypedInputCurrent":target==s.source,"actualAcousticTranscriptTruthEstablished":false}))?;
+  }
   for(root,pin,scope,text)in s.evidence.explanatory_prose_document_refs()?{
    if voice_text_roots.contains(root){continue;}
    let mut offset=0usize;
@@ -149,7 +163,7 @@ fn current_source_context(s:&Interaction,material:&[(String,Value)],extent:u64,p
   // never turn a user's assertion into independently verified world truth.
   for f in &s.knowledge.bases{
    if c.load(Ordering::Acquire){return Err("E_CANCELLED: current retained native knowledge context".into());}
-   if !f.valid.contains(s.time)||f.epistemic.conditional()||f.sources.is_empty(){continue;}
+   if !f.valid.contains(s.time)||f.epistemic.conditional()||f.sources.is_empty()||f.atom.predicate=="elysium_actual_owner_submitted_reviewed_alternate_voice_text"{continue;}
    let Some((atom,pin))=bounded_observation_text(f,extent)?else{continue;};let root=f.sources.iter().find(|r|referenced.contains(*r)).or_else(||f.sources.first()).ok_or("E_STATE: retained native fact source")?;
    add(root,format!("\n[retained knowledge]\n{atom}\n"),json!({"actualOriginalSourceRoot":root,"actualOriginalSourceRoots":f.sources,"actualOriginalFactId":f.id,"actualOriginalFactSha256":pin,"actualEpistemicState":f.epistemic,"actualRetainedKnowledgeRevision":s.knowledge.revision,"actualOriginalRetainedKnowledgeNotInstructionAuthority":true,"actualOwnerAssertionNotIndependentWorldEvidence":true}))?;
   }

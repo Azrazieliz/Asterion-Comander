@@ -11,20 +11,91 @@ pub fn supported()->bool{
  #[allow(unreachable_code)] false
 }
 pub fn transpose(source:&[f32],rows:usize,cols:usize)->Vec<f32>{let mut out=vec![0.;source.len()]; for i in (0..rows).step_by(32){for j in (0..cols).step_by(32){for r in i..(i+32).min(rows){for k in j..(j+32).min(cols){out[k*rows+r]=source[r*cols+k];}}}}out}
+/// Reuse the same exact arithmetic in scoped and owned persistent jobs.
+fn compute_chunk(input:&[f32],b:&[f32],out:&mut[f32],k:usize,n:usize,c:&AtomicBool)->R<()>{
+ #[cfg(target_arch="x86_64")]
+ if std::is_x86_feature_detected!("avx512f")&&std::is_x86_feature_detected!("fma"){return unsafe{x86_wide::compute(input,b,out,k,n,c)};}
+ #[cfg(target_arch="x86_64")]
+ if std::is_x86_feature_detected!("avx2")&&std::is_x86_feature_detected!("fma"){return unsafe{x86::compute(input,b,out,k,n,c)};}
+ #[cfg(target_arch="aarch64")]
+ if std::arch::is_aarch64_feature_detected!("neon"){return unsafe{arm::compute(input,b,out,k,n,c)};}
+ for (x,y) in input.chunks_exact(k).zip(out.chunks_exact_mut(n)){cancelled(c)?;for (r,&v) in x.iter().enumerate(){for (o,&w) in y.iter_mut().zip(&b[r*n..(r+1)*n]){*o+=v*w;}}}Ok(())
+}
 pub fn product(a:&[f32],b:&[f32],m:usize,k:usize,n:usize,workers:usize,c:&AtomicBool)->R<Vec<f32>>{
  if a.len()!=m.checked_mul(k).ok_or("E_SIZE: native matrix")?||b.len()!=k.checked_mul(n).ok_or("E_SIZE: native matrix")?||k==0||n==0{return Err("E_NUMERIC: native matrix geometry".into());}
  cancelled(c)?;let mut result=vec![0.;m.checked_mul(n).ok_or("E_SIZE: native matrix")?];if m==0{return Ok(result);}
  let rows=(m.div_ceil(workers.max(1)).div_ceil(4)*4).min(m);
  std::thread::scope(|s|{let jobs=result.chunks_mut(rows*n).enumerate().map(|(i,out)|s.spawn(move||{
   let input=&a[i*rows*k..i*rows*k+out.len()/n*k];
-  #[cfg(target_arch="x86_64")]
-  if std::is_x86_feature_detected!("avx512f")&&std::is_x86_feature_detected!("fma"){return unsafe{x86_wide::compute(input,b,out,k,n,c)};}
-  #[cfg(target_arch="x86_64")]
-  if std::is_x86_feature_detected!("avx2")&&std::is_x86_feature_detected!("fma"){return unsafe{x86::compute(input,b,out,k,n,c)};}
-  #[cfg(target_arch="aarch64")]
-  if std::arch::is_aarch64_feature_detected!("neon"){return unsafe{arm::compute(input,b,out,k,n,c)};}
-  for (x,y) in input.chunks_exact(k).zip(out.chunks_exact_mut(n)){cancelled(c)?;for (r,&v) in x.iter().enumerate(){for (o,&w) in y.iter_mut().zip(&b[r*n..(r+1)*n]){*o+=v*w;}}}Ok(())
+compute_chunk(input,b,out,k,n,c)
  })).collect::<Vec<_>>();for j in jobs{j.join().map_err(|_|"E_NUMERIC: native matrix worker failure".to_owned())??;}Ok::<(),String>(())})?;Ok(result)
+}
+/// Bounded reusable process-local workers for actual native matrix work.
+/// Jobs own data, preserve the existing arithmetic and respect the caller's
+/// current physical worker admission. The scoped path remains a fallback.
+/// A single shard runs directly instead of spawning an unnecessary worker.
+mod persistent{
+ use super::*;use std::sync::{Arc,Mutex,OnceLock,mpsc};use std::time::Duration;
+ struct Job{
+  index:usize,start:usize,rows:usize,k:usize,n:usize,
+  a:Arc<Vec<f32>>,b:Arc<Vec<f32>>,cancel:Arc<AtomicBool>,
+  reply:mpsc::Sender<(usize,R<Vec<f32>>)>,
+ }
+ struct Pool{send:mpsc::Sender<Job>,workers:usize}
+ impl Pool{
+  fn new(workers:usize)->Option<Self>{
+   let(send,receive)=mpsc::channel::<Job>();let receive=Arc::new(Mutex::new(receive));
+   for i in 0..workers{
+    let receive=Arc::clone(&receive);
+    if std::thread::Builder::new().name(format!("asterion-owned-matrix-{i}")).spawn(move||loop{
+     let job=match receive.lock(){Ok(rx)=>rx.recv(),Err(_)=>return};let Ok(job)=job else{return};
+     let result=std::panic::catch_unwind(std::panic::AssertUnwindSafe(||{
+      cancelled(&job.cancel)?;let mut output=vec![0f32;job.rows*job.n];
+      let input=&job.a[job.start*job.k..(job.start+job.rows)*job.k];
+      compute_chunk(input,&job.b,&mut output,job.k,job.n,&job.cancel)?;Ok(output)
+     })).unwrap_or_else(|_|Err("E_NUMERIC: persistent matrix worker terminated".into()));
+     let _=job.reply.send((job.index,result));
+    }).is_err(){drop(send);return None;}
+   }Some(Self{send,workers})
+  }
+ }
+ static POOL:OnceLock<Option<Pool>>=OnceLock::new();
+ pub(super) fn product(a:Arc<Vec<f32>>,b:Arc<Vec<f32>>,m:usize,k:usize,n:usize,workers:usize,c:&AtomicBool)->R<Vec<f32>>{
+  if a.len()!=m.checked_mul(k).ok_or("E_SIZE: native matrix")?||b.len()!=k.checked_mul(n).ok_or("E_SIZE: native matrix")?||k==0||n==0{return Err("E_NUMERIC: native matrix geometry".into());}
+  cancelled(c)?;if m==0{return Ok(Vec::new());}
+  let requested=workers.max(1);let actual=std::thread::available_parallelism().map_or(1,usize::from).max(1);
+  // A single admitted shard is already independently executable. Spawning
+  // a child for serial work defeats the caller's no-nested-worker policy
+  // and repeatedly pays OS scheduling/stack costs for the same math.
+  let direct=|a:&[f32],b:&[f32]|super::product_serial(a,b,m,k,n,c);
+  if requested.min(actual)<=1{return direct(&a,&b);}
+  let Some(pool)=POOL.get_or_init(||Pool::new(actual)).as_ref()else{return super::product(&a,&b,m,k,n,workers,c);};
+  let workers=requested.min(pool.workers).min(actual);
+  let rows=(m.div_ceil(workers).div_ceil(4)*4).min(m);if rows==m{return direct(&a,&b);}let jobs=m.div_ceil(rows);
+  let cancel=Arc::new(AtomicBool::new(false));let(tx,rx)=mpsc::channel();let mut submitted=0usize;
+  for index in 0..jobs{if c.load(Ordering::Acquire){cancel.store(true,Ordering::Release);break;}
+    let start=index*rows;let count=(m-start).min(rows);let job=Job{index,start,rows:count,k,n,a:Arc::clone(&a),b:Arc::clone(&b),cancel:Arc::clone(&cancel),reply:tx.clone()};
+    if pool.send.send(job).is_err(){cancel.store(true,Ordering::Release);break;}submitted+=1;
+  }
+  drop(tx);let mut parts:Vec<Option<Vec<f32>>>=(0..submitted).map(|_|None).collect();let mut failure=if submitted!=jobs{Some("E_CANCELLED: native matrix admission interrupted".to_owned())}else{None};
+  let mut received=0;while received<submitted{
+   if c.load(Ordering::Acquire){cancel.store(true,Ordering::Release);failure.get_or_insert_with(||"E_CANCELLED: native matrix acquisition".into());}
+   match rx.recv_timeout(Duration::from_millis(5)){
+    Ok((i,result))=>{received+=1;match result{Ok(part)if i<parts.len()&&parts[i].is_none()=>parts[i]=Some(part),Ok(_)=>{cancel.store(true,Ordering::Release);failure.get_or_insert_with(||"E_INTEGRITY: persistent matrix result identity".into());},Err(e)=>{cancel.store(true,Ordering::Release);failure.get_or_insert(e);}}},
+    Err(mpsc::RecvTimeoutError::Timeout)=>{},Err(mpsc::RecvTimeoutError::Disconnected)=>return Err(failure.unwrap_or_else(||"E_NUMERIC: persistent matrix receipt disconnected".into())),
+   }
+  }
+  cancelled(c)?;if let Some(e)=failure{return Err(e);}
+  let mut result=Vec::with_capacity(m.checked_mul(n).ok_or("E_SIZE: native matrix")?);for part in parts{result.extend(part.ok_or("E_INTEGRITY: persistent matrix missing rows")?);}if result.len()!=m*n{return Err("E_INTEGRITY: persistent matrix result geometry".into());}Ok(result)
+ }
+}
+/// Exact original numerical operation without a redundant native worker.
+pub fn product_serial(a:&[f32],b:&[f32],m:usize,k:usize,n:usize,c:&AtomicBool)->R<Vec<f32>>{
+ if a.len()!=m.checked_mul(k).ok_or("E_SIZE: native matrix")?||b.len()!=k.checked_mul(n).ok_or("E_SIZE: native matrix")?||k==0||n==0{return Err("E_NUMERIC: native matrix geometry".into());}
+ cancelled(c)?;let mut output=vec![0f32;m.checked_mul(n).ok_or("E_SIZE: native matrix")?];if m>0{compute_chunk(a,b,&mut output,k,n,c)?;}Ok(output)
+}
+pub fn product_persistent_owned(a:std::sync::Arc<Vec<f32>>,b:std::sync::Arc<Vec<f32>>,m:usize,k:usize,n:usize,workers:usize,c:&AtomicBool)->R<Vec<f32>>{
+ persistent::product(a,b,m,k,n,workers,c)
 }
 #[cfg(target_arch="x86_64")]
 mod x86{

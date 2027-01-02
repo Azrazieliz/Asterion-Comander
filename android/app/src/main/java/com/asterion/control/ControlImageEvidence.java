@@ -276,8 +276,16 @@ final class ControlImageEvidence {
     }
     static JSONObject source(String pin,int originalWidth,int originalHeight,int width,int height,
                              ControlImageMeasurements.Result measured,ControlVisualTextLines.Result recognition,ControlVisualIconRecognition.Result icons,ControlVisualLayoutModel.Result layout)throws Exception{
+        return sourceAt("reviewed-image:"+pin,pin,originalWidth,originalHeight,width,height,measured,recognition,icons,layout);
+    }
+    static JSONObject pdfPageSource(String document,int page,String pin,int width,int height,ControlImageMeasurements.Result measured,ControlVisualTextLines.Result recognition)throws Exception{
+        if(document==null||!document.matches("[a-f0-9]{64}")||page<1||!pin.matches("[a-f0-9]{64}"))throw new SecurityException("Original PDF page identity");
+        return sourceAt("reviewed-pdf-page-image:"+sha(document+"\n"+page+"\n"+pin),pin,width,height,width,height,measured,recognition,null,null);
+    }
+    private static JSONObject sourceAt(String root,String pin,int originalWidth,int originalHeight,int width,int height,
+                                       ControlImageMeasurements.Result measured,ControlVisualTextLines.Result recognition,ControlVisualIconRecognition.Result icons,ControlVisualLayoutModel.Result layout)throws Exception{
         if(measured==null||width<1||height<1||width>originalWidth||height>originalHeight)throw new IllegalArgumentException("invalid_measured_frame");
-        String root="reviewed-image:"+pin,body=ControlImageMeasurements.bindFrameEvidence(measured.evidence(),pin)+"\n"+measured.answer();
+        String body=ControlImageMeasurements.bindFrameEvidence(measured.evidence(),pin)+"\n"+measured.answer();
         JSONArray rules=new JSONArray();JSONArray facts=new JSONArray().put(observed(root,"width","width",new JSONArray().put(root).put(originalWidth)))
             .put(observed(root,"height","height",new JSONArray().put(root).put(originalHeight)))
             .put(observed(root,"sample_width","sample_width",new JSONArray().put(root).put(width)))

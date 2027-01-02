@@ -88,17 +88,17 @@ def test_encrypted_memory_contract_and_owner_review_controls():
     assert 'AES/GCM/NoPadding' in code
     assert 'setKeySize(256)' in code
     assert 'if(!explicitlyOwnerApproved)' in code
-    assert 'db.delete("memory","id=?",new String[]{id})' in code
+    assert 'db.delete("memory","id=?",new String[]{actual.id()})' in code
     assert 'SELECT id,project,origin,nonce,length(payload),created_ms FROM memory' in code
     assert 'SELECT substr(payload,?,?)' in code
     assert 'readMemory(db,secret,cursor)' in code
     assert "ControlAssistantMemory.relevant(context,userPrompt,project)" in model
     assert "ControlAssistantMemory.remember" in ui
-    assert "ControlAssistantMemory.recent" in ui
-    assert "ControlAssistantMemory.forget" in ui
+    assert "ControlAssistantMemory.ownerMemoryPage" in ui
+    assert "ControlAssistantMemory.changeReviewedMemory" in ui
     assert "new AlertDialog.Builder(owner)" in ui
     assert 'setPositiveButton("Delete"' in ui
-    assert "ControlAssistantMemory.forget(owner,id,true)" in ui
+    assert "ControlAssistantMemory.changeReviewedMemory(owner,row,replacement,true)" in ui
 
 
 def test_workspace_uses_existing_encrypted_store_and_retains_failed_turns():

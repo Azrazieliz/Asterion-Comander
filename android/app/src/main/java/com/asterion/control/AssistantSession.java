@@ -719,6 +719,11 @@ final class AssistantSession {
                     try{retainedElysium=ControlAssistantMemory.retainedElysiumHistory(app,project,target.id,request::isCancelled);}
                     catch(InterruptedException stopped){throw stopped;}catch(Exception unavailable){retainedElysium=new ControlAssistantMemory.ElysiumHandoffSearch(java.util.List.of(),true);}
                 }
+                ControlAssistantMemory.ExplicitMemorySearch savedOwnerMemory=null;
+                if(automaticLookup){
+                    try{savedOwnerMemory=ControlAssistantMemory.explicitMemoryEvidence(app,project,admittedPrompt+(historicalRetrievalHint.isBlank()?"":" "+historicalRetrievalHint),request);}
+                    catch(InterruptedException stopped){throw stopped;}catch(Exception unavailable){savedOwnerMemory=new ControlAssistantMemory.ExplicitMemorySearch(java.util.List.of(),true);}
+                }
                 ControlAssistantMemory.HistoricalOwnerSearch historicalOwner=null;
                 if(automaticLookup){
                     try{historicalOwner=ControlAssistantMemory.historicalOwnerEvidence(app,project,target.id,admittedPrompt+(historicalRetrievalHint.isBlank()?"":" "+historicalRetrievalHint),request,forkAncestors);}
@@ -775,13 +780,15 @@ final class AssistantSession {
                 final boolean usedSemanticHints=semanticHints;
                 final ControlAssistantMemory.ProjectSearch automaticSources=retrieved;
                 final boolean hasAutomaticSources=automaticSources!=null&&!automaticSources.passages().isEmpty();
+                final ControlAssistantMemory.ExplicitMemorySearch originalSavedMemory=savedOwnerMemory;
+                final boolean hasExplicitMemory=originalSavedMemory!=null&&!originalSavedMemory.passages().isEmpty();
                 final ControlAssistantMemory.HistoricalOwnerSearch historicalOriginalOwner=historicalOwner;
                 final boolean hasHistoricalOwner=historicalOriginalOwner!=null&&!historicalOriginalOwner.passages().isEmpty();
                 final ControlAssistantMemory.ElysiumHandoffSearch handoff=retainedElysium;
                 final boolean hasRetainedElysium=handoff!=null&&!handoff.passages().isEmpty();
                 final String searchCoverage=automaticSources==null?"":automaticSources.coverage();
-                final boolean incompleteRetrieval=java.util.Set.of("bounded/partial","incomplete/damaged","unavailable").contains(searchCoverage)||(historicalOriginalOwner!=null&&historicalOriginalOwner.partial())||(handoff!=null&&handoff.partial());
-                reviewedPath=reviewedTurn||hasAutomaticSources||hasAutomaticWork||hasArchivedRepresentations||hasHistoricalOwner||hasRetainedElysium||connection!=null;
+                final boolean incompleteRetrieval=java.util.Set.of("bounded/partial","incomplete/damaged","unavailable").contains(searchCoverage)||(originalSavedMemory!=null&&originalSavedMemory.partial())||(historicalOriginalOwner!=null&&historicalOriginalOwner.partial())||(handoff!=null&&handoff.partial());
+                reviewedPath=reviewedTurn||hasAutomaticSources||hasAutomaticWork||hasArchivedRepresentations||hasHistoricalOwner||hasExplicitMemory||hasRetainedElysium||connection!=null;
                 if(reviewedPath){
                     ControlReviewedEvidence evidence=new ControlReviewedEvidence(app);
                     ControlCognitionRuntime runtime=ControlCognitionRuntime.get(app);
@@ -797,9 +804,10 @@ final class AssistantSession {
                     evidence.documents(project,target.id,reviewedSources,request::isCancelled);
                     final java.util.List<ControlAssistantMemory.ProjectPassage> initialPassages=hasAutomaticSources?
                         evidence.projectPassages(project,automaticSources,request::isCancelled):java.util.List.of();
+                    if(hasExplicitMemory)evidence.explicitMemoryPassages(project,originalSavedMemory,request::isCancelled);
                     if(hasHistoricalOwner)evidence.historicalOwnerPassages(project,historicalOriginalOwner,request::isCancelled);
                     if(hasRetainedElysium)evidence.retainedElysiumPassages(project,target.id,handoff,request::isCancelled);
-                    final boolean initialSpecialistImageOnly=imageOnly&&initialPassages.isEmpty()&&!hasHistoricalOwner;
+                    final boolean initialSpecialistImageOnly=imageOnly&&initialPassages.isEmpty()&&!hasHistoricalOwner&&!hasExplicitMemory;
                     final ControlCognitionRuntime.AutomaticWorkRecall admittedAutomaticWork=hasAutomaticWork?evidence.automaticWork(project,target.id,automaticWork,request::isCancelled):new ControlCognitionRuntime.AutomaticWorkRecall(java.util.List.of(),false);
                     if(admittedAutomaticWork.partial())incompleteWorkRecall.set(true);
                     if(hasArchivedRepresentations&&evidence.automaticContextRepresentations(project,target.id,archivedRepresentations,request::isCancelled))incompleteWorkRecall.set(true);
@@ -950,6 +958,10 @@ final class AssistantSession {
                                     (usedSemanticHints?" (native semantic query hints, exact lexical selection; not complete understanding).":" (lexical selection, not complete understanding).");
                                 for(ControlAssistantMemory.ProjectPassage part:admittedPassages)
                                     sourceDetails+="\n• "+part.name()+" · UTF-16 ["+part.start()+","+part.end()+") · "+part.digest().substring(0,12);
+                            }
+                            if(hasExplicitMemory){
+                                sourceDetails+="\n\nOwner-saved local memory: "+originalSavedMemory.passages().size()+" exact retained passage(s), not current authorization or independently established facts.";
+                                for(var part:originalSavedMemory.passages())sourceDetails+="\n• Memory "+part.identity()+" · UTF-16 ["+part.start()+","+part.end()+") · "+part.sourceDigest().substring(0,12);
                             }
                             if(incompleteRetrieval)deliveryWarning+="\nProject memory retrieval was incomplete this turn.";
                             if(forkPrefixIncomplete)deliveryWarning+="\nSome original pre-edit owner context could not be admitted. The earlier conversation is preserved; its abandoned later turns are excluded from automatic history recall.";

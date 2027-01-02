@@ -96,6 +96,7 @@ public final class MainActivity extends Activity {
   private boolean pendingVpnApproved;
   private final Handler handler=new Handler(Looper.getMainLooper());
   private final ExecutorService io=Executors.newSingleThreadExecutor();
+  private final RounderOriginalDocumentWorkspace originalRounderDocument=new RounderOriginalDocumentWorkspace(this,io,()->foregroundActivity()==this);
   // The one-time claim must finish or fail on its original request
   // even when Android recreates the Connections screen.
   private static final java.util.concurrent.atomic.AtomicBoolean PAIRING_REQUEST_ACTIVE=
@@ -3025,6 +3026,9 @@ public final class MainActivity extends Activity {
     page.row("storage","Prepared phone files","Review file size and SHA-256, then choose the Windows destination.",this::promptPhoneExport);
     page.row("storage","Send several prepared phone files","Select prepared copies and one authorized Windows folder.",this::promptPhoneBatch);
     page.row("storage","Transfer a folder","Prepare a folder for Windows or restore a received bundle.",this::showFolderTransferActions);
+    page.heading("Manage Windows files");
+    page.row("storage","Read a Windows text file","Read exact original text without saving a phone copy.",this::showWindowsFilePreview);
+    page.row("storage","Rename or move a Windows file","Select an exact file and destination, then confirm. No overwrite.",this::showWindowsFileMove);
     page.heading("Status and recovery");
     transferFeedback=page.text(transferNotice.isEmpty()?"No transfer status checked in this session.":transferNotice,
       14,DesignSystem.TEXT,false);
@@ -3222,6 +3226,72 @@ public final class MainActivity extends Activity {
           catch(Exception unavailable){toast("Android document picker unavailable");}
         }
       }).setNegativeButton("Close",null).show();
+  }
+  private WindowsFilePreviewWorkspace windowsFilePreview;
+  private void closeWindowsFilePreview(){
+    WindowsFilePreviewWorkspace old=windowsFilePreview;windowsFilePreview=null;
+    if(old!=null)old.close();
+  }
+  private void showWindowsFilePreview(){
+    closeWindowsFilePreview();
+    WindowsWorkBinding binding=captureWindowsWork();
+    if(binding==null)return;
+    String pair=windowsSafetyPair(binding),phone=getSharedPreferences("agent",MODE_PRIVATE).getString("token","");
+    WindowsTransientObservation.Scope scope=new WindowsTransientObservation.Scope(this);
+    java.util.function.BooleanSupplier read=()->scope.current()&&windowsSafetyPairCurrent(binding,pair)&&foregroundActivity()==this;
+    if(!read.getAsBoolean()){scope.close();toast("Connect the original authorized Windows worker first");return;}
+    String scopePin;
+    try{scopePin=windowsFileScopePin(binding.token(),phone);}catch(Exception unavailable){scope.close();return;}
+    windowsFilePreview=WindowsFilePreviewWorkspace.show(this,io,scopePin,read,scope,(path,body)->{
+      if(!WindowsFilePreviewWorkspace.validRequest(path,body)||!WindowsFilePreviewWorkspace.PICKER.equals(path)&&!scopePin.equals(body.opt("scope_pin")))
+        throw new SecurityException("Unsupported Windows text operation");
+      return pcVerifiedWindowsFileRequest(binding,phone,path,body,read);
+    });
+  }
+  private static String windowsFileScopePin(String windows,String phone)throws Exception{
+    return NexusLibraryProtocol.hash((NexusLibraryProtocol.hash(windows.getBytes(StandardCharsets.UTF_8))+"\0"+phone).getBytes(StandardCharsets.UTF_8));
+  }
+  private void showWindowsFileMove(){
+    WindowsWorkBinding binding=captureWindowsWork();
+    if(binding==null)return;
+    String pair=windowsSafetyPair(binding);
+    WindowsTransientObservation.Scope scope=new WindowsTransientObservation.Scope(this);
+    java.util.function.BooleanSupplier read=()->scope.current()&&windowsSafetyPairCurrent(binding,pair)&&foregroundActivity()==this;
+    java.util.function.BooleanSupplier move=()->read.getAsBoolean()&&transferPolicyAllowsWrites()&&!transferSubmitting&&!transferClaimed()&&!FolderLocalOperation.active();
+    if(!read.getAsBoolean()){scope.close();toast("Connect the original authorized Windows worker first");return;}
+    String scopePin;
+    String phone=getSharedPreferences("agent",MODE_PRIVATE).getString("token","");
+    try{
+      scopePin=windowsFileScopePin(binding.token(),phone);
+    }catch(Exception unavailable){scope.close();return;}
+    WindowsFileMoveWorkspace.show(this,io,getSharedPreferences("windows_file_move",MODE_PRIVATE),pair,scopePin,read,move,scope,(path,body)->{
+      if(!WindowsFileMoveWorkspace.validRequest(path,body)||!WindowsFileMoveWorkspace.PICKER.equals(path)&&!scopePin.equals(body.opt("scope_pin")))throw new SecurityException("Unsupported Windows file operation");
+      return pcVerifiedWindowsFileRequest(binding,phone,path,body,WindowsFileMoveWorkspace.STATUS.equals(path)?read:move);
+    });
+  }
+  /** An exact owner file request must not send its reusable Windows bearer
+   * to a reassigned private IP. Prove the paired worker before every direct
+   * request, or use the existing pinned reverse route. Only a read-only
+   * identity probe may fall back; a dispatched move is never retried. */
+  private JSONObject pcVerifiedWindowsFileRequest(WindowsWorkBinding binding,String phone,String path,JSONObject body,
+      java.util.function.BooleanSupplier permitted)throws Exception{
+    if(!permitted.getAsBoolean())throw new SecurityException("Original file operation authorization changed");
+    String origin=binding.url().replaceAll("/+$","");
+    if(!useReverseWindowsRoute()){
+      ControlPrivateVpn.DesktopLanRoute lan=null;
+      try{lan=ControlPrivateVpn.reviewDesktopLan(this,origin,binding.token(),phone,permitted);}
+      catch(Exception unavailable){/* only the read-only identity challenge may fall back */}
+      if(lan!=null){
+        ControlPrivateVpn.DesktopLanRoute verified=lan;
+        return pcBoundWindowsRequest(binding,"POST",path,body,false,
+          ()->permitted.getAsBoolean()&&ControlPrivateVpn.desktopLanCurrent(this,verified,binding.token(),phone));
+      }
+    }
+    WindowsReverseRpc.Session reverse=WindowsReverseRpc.currentSession();
+    if(reverse==null||PhoneDirectMcp.authenticatedNetwork(this)==null||!permitted.getAsBoolean())
+      throw new SecurityException("Original authenticated Windows route unavailable");
+    return pcBoundWindowsRequest(binding,"POST",path,body,true,
+      ()->permitted.getAsBoolean()&&reverse==WindowsReverseRpc.currentSession()&&PhoneDirectMcp.authenticatedNetwork(this)!=null);
   }
   private void showWindowsFolderWorkspace(){
     TransferPickerBinding binding=captureTransferPicker();
@@ -5020,9 +5090,13 @@ public final class MainActivity extends Activity {
   /** Used only by narrow route validators, with their own
    * independent current pairing and permission predicates. */
   private JSONObject pcBoundWindowsRequest(WindowsWorkBinding binding,String method,String path,JSONObject body,java.util.function.BooleanSupplier permitted)throws Exception{
+    return pcBoundWindowsRequest(binding,method,path,body,useReverseWindowsRoute(),permitted);
+  }
+  private JSONObject pcBoundWindowsRequest(WindowsWorkBinding binding,String method,String path,JSONObject body,boolean reverse,
+      java.util.function.BooleanSupplier permitted)throws Exception{
     if(!permitted.getAsBoolean())throw new SecurityException("Windows operation not authorized");
     JSONObject result;
-    if(useReverseWindowsRoute()){
+    if(reverse){
       if(!WindowsReverseRpc.supportsWindowsOperation(method,path)||!permitted.getAsBoolean())
         throw new SecurityException("Original Windows operation scope changed");
       JSONObject receipt=WindowsReverseRpc.requestWindows(this,method,path,binding.token(),body);
@@ -6140,6 +6214,8 @@ public final class MainActivity extends Activity {
         if(!library.isEmpty()){wide(panel,t(library,13,DesignSystem.WARNING,true));gap(panel,12);}
         // The signed registry exposes actual owner operations before technical
         // inventory. Selecting this view does not read the granted folder yet.
+        if(RounderInventoryContract.PACKAGE.equals(pkg)&&Boolean.TRUE.equals(data.opt("owner_approved")))
+          settingRow(panel,"storage","Open an original document in Rounder","Select one local PDF, Office, EPUB or text file. Review before sharing read access.",originalRounderDocument::begin);
         if(RounderInventoryWorkspace.supports(data))
           settingRow(panel,"storage","Review granted Rounder inventory","Read only the original folder metadata grant; no files are opened.",()->{
             if(!destroyed&&foregroundActivity()==this)RounderInventoryWorkspace.show(this,io,data);
@@ -6418,6 +6494,7 @@ public final class MainActivity extends Activity {
     super.onResume();
     remoteHostResumed=true;updateEmbeddedScreenVisibility();
     visibleActivity = new java.lang.ref.WeakReference<>(this);
+    originalRounderDocument.resume();
     resumeApprovedVpn();
     // Restore approved local reminder deadlines even when the owner has
     // deliberately stopped remote Control access.
@@ -6496,6 +6573,7 @@ public final class MainActivity extends Activity {
     }
   }
   @Override protected void onActivityResult(int request,int code,Intent data){super.onActivityResult(request,code,data);
+    if(request==RounderOriginalDocumentWorkspace.REQUEST){originalRounderDocument.result(code,data);return;}
     if(ControlIncidentSnapshotExport.request(request)){receiveIncidentExport(request,code,data);return;}
     if(request==ACCOUNT_FREE_ROUTE_REQUEST){if(code==RESULT_OK)enableAccountFreeProtection();else{toast("Android network permission was not granted.");showVpnDetails();}return;}
     if(request==HUB_SETTINGS_REQUEST){
@@ -6652,12 +6730,15 @@ public final class MainActivity extends Activity {
     super.onSaveInstanceState(out);
   }
   @Override protected void onPause(){
+    originalRounderDocument.pause();
+    closeWindowsFilePreview();
     if(permissionHub!=null)permissionHub.dialog.dismiss();
     remoteHostResumed=false;updateEmbeddedScreenVisibility();
     if(visibleActivity.get()==this)visibleActivity = new java.lang.ref.WeakReference<>(null);
     super.onPause();
   }
-  @Override protected void onDestroy(){destroyed=true;
+  @Override protected void onDestroy(){destroyed=true;originalRounderDocument.close();
+    closeWindowsFilePreview();
     if(incidentDestination!=null){incidentDestination.snapshot().wipe();incidentDestination=null;}
     if(fileTransferWorkspace!=null)fileTransferWorkspace.dialog.dismiss();
     if(prefs!=null)prefs.unregisterOnSharedPreferenceChangeListener(hostPairingChanged);

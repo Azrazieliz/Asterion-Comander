@@ -268,6 +268,35 @@ impl Source{
         let spans=p["actualAcceptedAcousticEnergySpans"].as_array().ok_or_else(invalid)?;if spans.is_empty()||spans.len()>151{return Err(invalid());}let mut at=0u64;for span in spans{let a=span["actualFirstAcceptedSampleFrame"].as_u64().ok_or_else(invalid)?;let z=span["actualEndExclusiveAcceptedSampleFrame"].as_u64().ok_or_else(invalid)?;let sum=span["actualSumSquaredPcm16Samples"].as_u64().ok_or_else(invalid)?;let peak=span["actualAbsolutePeakPcm16"].as_u64().ok_or_else(invalid)?;if a!=at||z<=a||z>frames||z-a>(rate/5).max(1)||peak>32768||sum<peak*peak||sum>(z-a)*channels*1073741824{return Err(invalid());}at=z;}if at!=frames{return Err(invalid());}
         Ok(())
     }
+    /// The owner's typed correction is an observed selection event, not an
+    /// accepted acoustic transcript. The separately admitted earlier
+    /// untranscribed measurement and chosen native conditional row remain
+    /// distinct exact sources and carry no new authority.
+    fn elysium_reviewed_voice_text_correction(&self)->Result<Option<Value>,String>{
+        if !self.source_root.starts_with("reviewed-elysium-voice-text-correction:"){return Ok(None);}
+        let invalid=||"E_EVIDENCE: exact owner-reviewed alternate voice text source differs".to_owned();
+        let b:Value=serde_json::from_str(&self.text).map_err(|_|invalid())?;
+        let pin=|v:&Value|v.as_str().is_some_and(|p|p.len()==64&&p.bytes().all(|v|v.is_ascii_hexdigit()));
+        let root=|v:&Value,p:&str|v.as_str().and_then(|x|x.strip_prefix(p)).is_some_and(|h|h.len()==64&&h.bytes().all(|v|v.is_ascii_hexdigit()));
+        if self.kind!="typed-observation"||self.facts.len()!=1||!self.rules.is_empty()||self.source_root!=format!("reviewed-elysium-voice-text-correction:{}",self.source_revision)||
+           self.source_revision!=self.source_sha256||asterion_store::persistence::hash(self.text.as_bytes())!=self.source_revision||b["schema"]!="asterion.control.elysium-owner-reviewed-alternate-voice-text/1"||
+           !b["actualForegroundConversation"].as_str().is_some_and(|v|v.starts_with("elysium-screen:")&&v.len()==51)||!root(&b["actualForegroundConversationSourceRoot"],"reviewed-elysium-presence:")||
+           !root(&b["actualOriginalUntranscribedAcousticSourceRoot"],"reviewed-elysium-acoustic:")||!root(&b["actualTargetOwnerTextSource"],"transient:")||
+           ["actualOriginalAcceptedPcmSourceFrames","actualOriginalHostVoiceTurnEpoch","actualOriginalSelectedBindingGeneration"].iter().any(|k|b[*k].as_u64().is_none_or(|v|v==0))||
+           ["actualOriginalAcceptedPcmSha256","actualConditionalAlternateAcceptanceId","actualConditionalAlternateArtifactSha256","actualExactNativeAlternateRowSha256"].iter().any(|k|!pin(&b[*k]))||
+           b["actualConditionalAlternateLanguage"].as_str().is_none_or(|v|v.is_empty())||b["actualOwnerExplicitlySubmittedTypedText"]!=true||
+           ["speechRecognitionAcquired","speakerIdentityEstablished","acousticTranscriptTruthEstablished","newMicrophoneOrScreenCaptureAuthorized","durableAudioOrConversationRetentionAuthorized","externalEffectsAuthorized"].iter().any(|k|b[*k]!=false){return Err(invalid());}
+        let candidate=b["actualConditionalAlternateText"].as_str().filter(|v|!v.trim().is_empty()).ok_or_else(invalid)?;
+        let owner=b["actualExplicitOwnerEditedOrConfirmedText"].as_str().filter(|v|!v.trim().is_empty()).ok_or_else(invalid)?;
+        if b["actualConditionalAlternateTextSha256"]!=asterion_store::persistence::hash(candidate.as_bytes())||b["actualExactOwnerTextSha256"]!=asterion_store::persistence::hash(owner.as_bytes())||b["actualEditedFromConditionalCandidate"]!=(candidate!=owner){return Err(invalid());}
+        let raw=b["actualExactNativeAlternateRowEncoded"].as_str().ok_or_else(invalid)?;if b["actualExactNativeAlternateRowSha256"]!=asterion_store::persistence::hash(raw.as_bytes()){return Err(invalid());}
+        let row:Value=serde_json::from_str(raw).map_err(|_|invalid())?;
+        if row["actualAlternateSelectedLanguage"]!=b["actualConditionalAlternateLanguage"]||row["actualAlternateAcceptanceId"]!=b["actualConditionalAlternateAcceptanceId"]||row["actualAlternateArtifactSha256"]!=b["actualConditionalAlternateArtifactSha256"]||
+           row["actualConditionalCandidateText"]!=candidate||row["actualConditionalCandidateSha256"]!=b["actualConditionalAlternateTextSha256"]||row["actualIndependentModelGateProducedCandidate"]!=true||
+           row["speechRecognitionAcquired"]!=false||row["ownerIntentEstablished"]!=false||row["automaticDialogueDispatchAuthorized"]!=false{return Err(invalid());}
+        let f=&self.facts[0];if f.epistemic!=Epistemic::Observed||f.atom.negative||f.id!=format!("{}:source:fact",self.source_root)||f.atom.predicate!="elysium_actual_owner_submitted_reviewed_alternate_voice_text"||!exact_reviewed_source_pair(&f.atom.arguments,&self.source_root,&b)||f.sources!=vec![self.source_root.clone()]{return Err(invalid());}
+        Ok(Some(b))
+    }
     fn elysium_untranscribed_acoustic_source_provenance(&self)->Result<(),String>{
         let rows=self.facts.iter().filter(|f|f.atom.predicate=="elysium_actual_untranscribed_foreground_acoustic_observation").collect::<Vec<_>>();
         if rows.is_empty()&&!self.source_root.starts_with("reviewed-elysium-acoustic:"){return Ok(());}
@@ -423,6 +452,27 @@ impl Source{
         }Ok(())
     }
     fn original_pdf_grayscale_replication_provenance(&self)->Result<(),String>{let facts=self.facts.iter().filter(|f|f.atom.predicate=="image_original_pdf_page_grayscale_replication_receipt").collect::<Vec<_>>();if facts.is_empty(){return Ok(());}let invalid=||"E_EVIDENCE: original selected PDF page grayscale replication receipt differs".to_owned();let pin=|v:&Value|v.as_str().is_some_and(|s|s.len()==64&&s.bytes().all(|b|b.is_ascii_hexdigit()));if self.kind!="local-image-measurement"||self.source_root!=format!("reviewed-image:{}",self.source_revision)||facts.len()!=1{return Err(invalid());}let f=facts[0];let a=&f.atom.arguments;if f.epistemic!=Epistemic::Observed||f.atom.negative||f.id!=format!("{}:actual-original-pdf-grayscale-replication",self.source_root)||f.sources.as_slice()!=[self.source_root.as_str()]||a.len()!=8||a[0]!=self.source_root||!pin(&a[1])||!pin(&a[3])||!pin(&a[4])||a[2].as_u64().is_none_or(|n|n==0){return Err(invalid());}let dim=|p:&str|self.facts.iter().find(|f|f.atom.predicate==p&&f.epistemic==Epistemic::Observed&&!f.atom.negative&&f.atom.arguments.first().and_then(Value::as_str)==Some(self.source_root.as_str())).and_then(|f|f.atom.arguments.get(1)).and_then(Value::as_u64);if a[5].as_u64()!=dim("sample_width")||a[6].as_u64()!=dim("sample_height")||a[5].as_u64().is_none_or(|v|!(48..=1700).contains(&v))||a[6].as_u64().is_none_or(|v|!(48..=2200).contains(&v)){return Err(invalid());}let peers=a[7].as_array().ok_or_else(invalid)?;if peers.is_empty()||peers.len()>8{return Err(invalid());}let mut unique=BTreeSet::new();for p in peers{let peer=p.as_str().ok_or_else(invalid)?;if !["reviewed-original-document-layout:","reviewed-document-diagram:","reviewed-document-visual-panels:"].iter().any(|prefix|peer.strip_prefix(*prefix).is_some_and(|s|s.len()==64&&s.bytes().all(|b|b.is_ascii_hexdigit())))||!unique.insert(peer){return Err(invalid());}}Ok(())}
+    /// The PDF page occurrence is distinct from its decoded RGB content.
+    /// The host has verified the same captured render's gray derivative,
+    /// exact RGB bytes and the original document/page scope before admission.
+    fn original_pdf_rgb_page_provenance(&self)->Result<(),String>{
+        let rows=self.facts.iter().filter(|f|f.atom.predicate=="image_original_pdf_page_rgb_receipt").collect::<Vec<_>>();
+        if rows.is_empty()&&!self.source_root.starts_with("reviewed-pdf-page-image:"){return Ok(());}
+        let invalid=||"E_EVIDENCE: exact original selected PDF RGB page occurrence differs".to_owned();
+        let [f]=rows.as_slice()else{return Err(invalid());};let a=&f.atom.arguments;
+        let pin=|v:&Value|v.as_str().is_some_and(|s|s.len()==64&&s.bytes().all(|b|b.is_ascii_hexdigit()));
+        if self.kind!="local-image-measurement"||!self.rules.is_empty()||f.epistemic!=Epistemic::Observed||f.atom.negative||f.sources.as_slice()!=[self.source_root.as_str()]||
+            f.id!=format!("{}:actual-original-pdf-rgb-page",self.source_root)||a.len()!=9||a[0]!=self.source_root||!pin(&a[1])||!pin(&a[3])||!pin(&a[4])||!pin(&a[5])||a[5]!=self.source_revision{return Err(invalid());}
+        let page=a[2].as_u64().filter(|n|*n>0).ok_or_else(invalid)?;let w=a[6].as_u64().filter(|n|(48..=2048).contains(n)).ok_or_else(invalid)?;let h=a[7].as_u64().filter(|n|(48..=2048).contains(n)).ok_or_else(invalid)?;
+        let identity=asterion_store::persistence::hash(format!("{}\n{page}\n{}",a[1].as_str().ok_or_else(invalid)?,self.source_revision).as_bytes());
+        if self.source_root!=format!("reviewed-pdf-page-image:{identity}"){return Err(invalid());}
+        let dim=|p:&str|self.facts.iter().find(|f|f.epistemic==Epistemic::Observed&&!f.atom.negative&&f.atom.predicate==p&&f.atom.arguments.first()==Some(&json!(self.source_root))).and_then(|f|f.atom.arguments.get(1)).and_then(Value::as_u64);
+        if dim("width")!=Some(w)||dim("sample_width")!=Some(w)||dim("height")!=Some(h)||dim("sample_height")!=Some(h){return Err(invalid());}
+        let peers=a[8].as_array().ok_or_else(invalid)?;let mut unique=BTreeSet::new();
+        if peers.len()>8{return Err(invalid());}for p in peers{let peer=p.as_str().ok_or_else(invalid)?;
+            if !["reviewed-original-document-layout:","reviewed-document-diagram:","reviewed-document-visual-panels:"].iter().any(|prefix|peer.strip_prefix(*prefix).is_some_and(|s|s.len()==64&&s.bytes().all(|b|b.is_ascii_hexdigit())))||!unique.insert(peer){return Err(invalid());}}
+        Ok(())
+    }
     /// Native screen detail is a different raster on the same captured
     /// viewport. Its candidates are projected, never declared pixel-equal
     /// to the compressed preview or treated as a later temporal endpoint.
@@ -766,7 +816,7 @@ fn validate_current_foreground_voice_lineage(sources:&[Arc<Source>],scope:Option
  // ordinary uploaded image or a durable acquired knowledge source.
  let has_detail=sources.iter().any(|s|s.facts.iter().any(|f|matches!(f.atom.predicate.as_str(),"image_original_screen_native_detail_projection_receipt"|"local_ocr_native_detail_projection")));
  if has_detail&&scope.is_none_or(|v|!v.starts_with("elysium-screen:")){return Err("E_EVIDENCE: exact transient native screen detail lease required".into());}
- let voices=sources.iter().filter(|s|s.source_root.starts_with("reviewed-elysium-voice:")&&s.kind=="local-voice-measurement").collect::<Vec<_>>();let untranscribed=sources.iter().filter(|s|s.source_root.starts_with("reviewed-elysium-acoustic:")&&s.kind=="local-voice-measurement").collect::<Vec<_>>();if anchors.is_empty()&&voices.is_empty()&&attachments.is_empty()&&cameras.is_empty()&&assistant_history.is_empty()&&untranscribed.is_empty(){return Ok(());}
+ let voices=sources.iter().filter(|s|s.source_root.starts_with("reviewed-elysium-voice:")&&s.kind=="local-voice-measurement").collect::<Vec<_>>();let untranscribed=sources.iter().filter(|s|s.source_root.starts_with("reviewed-elysium-acoustic:")&&s.kind=="local-voice-measurement").collect::<Vec<_>>();let corrections=sources.iter().filter(|s|s.source_root.starts_with("reviewed-elysium-voice-text-correction:")).collect::<Vec<_>>();if anchors.is_empty()&&voices.is_empty()&&attachments.is_empty()&&cameras.is_empty()&&assistant_history.is_empty()&&untranscribed.is_empty()&&corrections.is_empty(){return Ok(());}
  let invalid=||"E_EVIDENCE: anchored foreground voice or visual attachment lost its exact original owner-opened scope".to_owned();
  let [anchor]=anchors.as_slice()else{return Err(invalid());};if scope.is_none_or(|v|!v.starts_with("elysium-screen:"))||sources.iter().any(|s|s.source_root.starts_with("reviewed-elysium-voice:")&&s.kind!="local-voice-measurement"){return Err(invalid());}
  // An assistant passage can only accompany the actual corresponding owner
@@ -804,6 +854,15 @@ fn validate_current_foreground_voice_lineage(sources:&[Arc<Source>],scope:Option
   if v["actualForegroundConversationSourceRoot"]!=anchor.source_root||v["actualForegroundConversationOpenedElapsedMs"]!=b["actualForegroundConversationOpenedElapsedMs"]||!turns.insert(r["actualNativeUtteranceSource"].as_str().ok_or_else(invalid)?.to_owned())||!pcm.insert((p["actualPcm16LittleEndianSha256"].as_str().ok_or_else(invalid)?.to_owned(),p["actualNativeVoiceTurnEpoch"].as_u64().ok_or_else(invalid)?)){return Err(invalid());}
   if v["schema"]=="asterion.control.elysium-reviewed-attached-voice-source/3"{let Some(a)=v["actualReviewedVisualAttachmentSourceRoot"].as_str().and_then(|root|attached.get(root))else{return Err(invalid());};if a["actualReviewedFrozenOriginalRasterRoot"]!=v["reviewedFrozenOriginalRasterRoot"]||["actualFrozenPreviewElapsedMs","actualCaptureGeneration","actualNativeWidth","actualNativeHeight"].iter().any(|k|a[*k]!=v[*k]){return Err(invalid());}}
  }
+ let mut correction_targets=BTreeSet::new();
+ for source in corrections{
+  let Some(v)=source.elysium_reviewed_voice_text_correction()?else{return Err(invalid());};
+  let Some(acoustic)=untranscribed.iter().find(|r|v["actualOriginalUntranscribedAcousticSourceRoot"]==r.source_root)else{return Err(invalid());};
+  let original:Value=serde_json::from_str(&acoustic.text).map_err(|_|invalid())?;let p=&original["actualForegroundPcmCaptureReceipt"];
+  if v["actualForegroundConversationSourceRoot"]!=anchor.source_root||v["actualForegroundConversation"]!=b["actualForegroundConversation"]||
+     v["actualOriginalAcceptedPcmSha256"]!=p["actualPcm16LittleEndianSha256"]||v["actualOriginalAcceptedPcmSourceFrames"]!=p["actualAcceptedPcmFrameCount"]||v["actualOriginalHostVoiceTurnEpoch"]!=p["actualNativeVoiceTurnEpoch"]||
+     v["actualOriginalSelectedBindingGeneration"]!=original["actualAcceptedBindingGeneration"]||!correction_targets.insert(v["actualTargetOwnerTextSource"].as_str().ok_or_else(invalid)?.to_owned()){return Err(invalid());}
+ }
  for source in untranscribed{let v=serde_json::from_str::<Value>(&source.text).map_err(|_|invalid())?;let p=&v["actualForegroundPcmCaptureReceipt"];
   if v["actualForegroundConversationSourceRoot"]!=anchor.source_root||v["actualForegroundConversationOpenedElapsedMs"]!=b["actualForegroundConversationOpenedElapsedMs"]||!pcm.insert((p["actualPcm16LittleEndianSha256"].as_str().ok_or_else(invalid)?.to_owned(),p["actualNativeVoiceTurnEpoch"].as_u64().ok_or_else(invalid)?)){return Err(invalid());}
  }Ok(())
@@ -813,6 +872,14 @@ fn validate_current_original_visual_peer_lineage(sources:&[Arc<Source>])->Result
  for source in sources{if office_composition_source(source){let b:Value=serde_json::from_str(&source.text).map_err(|_|"E_EVIDENCE: exact original slide composition text".to_owned())?;let Some(document)=b["actualOriginalDocumentSourceRoot"].as_str().and_then(|root|by_root.get(root))else{return Err("E_EVIDENCE: original selected presentation text source absent".into());};if document.kind!="document"||b["actualOriginalPresentationSha256"]!=document.source_revision{return Err("E_EVIDENCE: original composition belongs to a different presentation".into());}}
  for f in &source.facts{let a=&f.atom.arguments;
   if matches!(f.atom.predicate.as_str(),"image_original_office_embedded_picture_reference"|"image_original_docx_embedded_picture_reference")&&a.len()==2{let b=&a[1];let docx=f.atom.predicate=="image_original_docx_embedded_picture_reference";let Some(document)=b["actualOriginalDocumentSourceRoot"].as_str().and_then(|root|by_root.get(root))else{return Err("E_EVIDENCE: original selected Office text source absent".into());};if document.kind!="document"||b[if docx{"actualOriginalDocxSha256"}else{"actualOriginalPresentationSha256"}]!=document.source_revision||!document.text.starts_with(if docx{"Original selected DOCX SHA-256: "}else{"Original selected PPTX SHA-256: "}){return Err("E_EVIDENCE: embedded source belongs to a different document".into());}}
+  if f.atom.predicate=="image_original_pdf_page_rgb_receipt"&&a.len()==9{
+    for peer in a[8].as_array().into_iter().flatten().filter_map(Value::as_str){
+      let Some(current)=by_root.get(peer)else{continue;};
+      let body:Value=serde_json::from_str(&current.text).map_err(|_|"E_EVIDENCE: exact RGB page geometry peer source".to_owned())?;
+      let (pages,raster)=match body["schema"].as_str(){Some("asterion.control.source-layout-composition/1")=>("projectedPages","originalRasterSha256"),Some("asterion.control.original-document-diagram-topology/1")=>("actualPages","originalRasterSha256"),Some("asterion.control.original-document-multimodal-panel-context/1")=>("actualProjectedPages","originalPageRasterSha256"),_=>return Err("E_EVIDENCE: RGB page geometry peer kind differs".into())};
+      if body["originalDocumentSha256"]!=a[1]||!body[pages].as_array().is_some_and(|rows|rows.iter().any(|p|p["page"]==a[2]&&p[raster]==a[3])){return Err("E_EVIDENCE: RGB page geometry belongs to a different original document/page".into());}
+    }
+  }
   let (peers,pins)=match f.atom.predicate.as_str(){
   "image_original_source_same_decoded_raster_projection_receipt" if a.len()==5=>(a[4].as_array(),vec![a[1].as_str()]),
   "preview_original_sample_pair_projection_receipt" if a.len()==6=>(a[5].as_array(),vec![a[1].as_str(),a[2].as_str()]),
@@ -1284,6 +1351,10 @@ impl Evidence{
         if self.original_image_facts().next().is_some(){return None;}self.foreground_conversation_anchor(time)
     }
     pub(super) fn original_voice_facts(&self)->impl Iterator<Item=(&str,&[Fact])>{self.sources.iter().filter(|s|s.source_root.starts_with("reviewed-elysium-voice:")&&matches!(s.kind.as_str(),"local-preview-temporal-measurement"|"local-voice-measurement")).map(|s|(s.source_root.as_str(),s.facts.as_slice()))}
+    pub(super) fn original_reviewed_voice_text_corrections(&self)->Result<Vec<(&str,Value)>,String>{
+        let (Some(lease),Some(generation))=(self.source_packet_lease(),self.source_packet_generation())else{return Ok(vec![]);};
+        let mut rows=Vec::new();for source in self.sources.iter(){if !source_packet_cache::source_allowed(lease,generation,&source.source_root){continue;}if let Some(row)=source.elysium_reviewed_voice_text_correction()?{if row["actualOriginalUntranscribedAcousticSourceRoot"].as_str().is_some_and(|r|source_packet_cache::source_allowed(lease,generation,r)){rows.push((source.source_root.as_str(),row));}}}Ok(rows)
+    }
     pub(super) fn original_untranscribed_acoustic_facts(&self)->impl Iterator<Item=(&str,&[Fact])>{self.sources.iter().filter(|s|s.kind=="local-voice-measurement"&&s.source_root.starts_with("reviewed-elysium-acoustic:")).map(|s|(s.source_root.as_str(),s.facts.as_slice()))}
     /// Revalidate the source generation and individual revocation before a
     /// read-only learned proposal consumes an observation from the live packet.
@@ -1428,7 +1499,7 @@ impl Evidence{
                 let mut source:Source=decode(row,"reviewed source evidence")?;
                 materialize_exact_visual_source_body_references(&source.source_root,&source.source_revision,&source.source_sha256,&source.kind,&source.text,&mut source.facts,memory)?;
                 if source.source_sha256!=asterion_store::persistence::hash(source.text.as_bytes()){return Err("E_EVIDENCE: exact reviewed source bytes required".into());}
-            source.historical_owner_provenance()?;source.elysium_canonical_assistant_provenance()?;source.browser_provenance()?;source.transition()?;source.local_work_result()?;source.relative_scene_provenance()?;source.semantic_scene_provenance()?;source.diagram_topology_provenance()?;source.visual_language_context_provenance()?;source.scene_continuity_provenance()?;source.open_visual_concept_provenance()?;source.visual_source_memory_provenance()?;source.source_objective_projection_provenance()?;source.original_pixel_source_provenance()?;source.document_visual_panel_provenance()?;source.highres_projected_video_provenance()?;source.audiovisual_source_context_provenance()?;source.stereo_source_depth_provenance()?;source.stereo_spatial_map_provenance()?;source.original_source_visibility_provenance()?;source.exact_decoded_raster_equivalence_provenance()?;source.native_screen_detail_projection_provenance()?;source.original_pdf_grayscale_replication_provenance()?;source.selected_pdf_text_source_provenance()?;source.selected_office_document_provenance()?;source.original_office_composition_provenance()?;source.original_office_embedded_picture_provenance()?;source.articulated_source_part_provenance()?;source.original_recording_attention_provenance()?;source.original_recording_visual_text_provenance()?;source.original_recording_speech_source_provenance()?;source.original_recording_visual_working_clock_provenance()?;source.original_source_contour_layering_provenance()?;source.original_source_layout_affordance_provenance()?;source.original_source_reflection_provenance()?;source.original_source_monocular_perspective_provenance()?;source.elysium_foreground_conversation_provenance()?;source.elysium_visual_attachment_provenance()?;source.elysium_camera_photo_provenance()?;source.elysium_voice_source_provenance()?;source.elysium_untranscribed_acoustic_source_provenance()?;source.explicit_preview_endpoint_provenance()?;source.continuous_screen_tracker_provenance()?;
+            source.historical_owner_provenance()?;source.elysium_canonical_assistant_provenance()?;source.browser_provenance()?;source.transition()?;source.local_work_result()?;source.relative_scene_provenance()?;source.semantic_scene_provenance()?;source.diagram_topology_provenance()?;source.visual_language_context_provenance()?;source.scene_continuity_provenance()?;source.open_visual_concept_provenance()?;source.visual_source_memory_provenance()?;source.source_objective_projection_provenance()?;source.original_pixel_source_provenance()?;source.document_visual_panel_provenance()?;source.highres_projected_video_provenance()?;source.audiovisual_source_context_provenance()?;source.stereo_source_depth_provenance()?;source.stereo_spatial_map_provenance()?;source.original_source_visibility_provenance()?;source.exact_decoded_raster_equivalence_provenance()?;source.native_screen_detail_projection_provenance()?;source.original_pdf_grayscale_replication_provenance()?;source.original_pdf_rgb_page_provenance()?;source.selected_pdf_text_source_provenance()?;source.selected_office_document_provenance()?;source.original_office_composition_provenance()?;source.original_office_embedded_picture_provenance()?;source.articulated_source_part_provenance()?;source.original_recording_attention_provenance()?;source.original_recording_visual_text_provenance()?;source.original_recording_speech_source_provenance()?;source.original_recording_visual_working_clock_provenance()?;source.original_source_contour_layering_provenance()?;source.original_source_layout_affordance_provenance()?;source.original_source_reflection_provenance()?;source.original_source_monocular_perspective_provenance()?;source.elysium_foreground_conversation_provenance()?;source.elysium_visual_attachment_provenance()?;source.elysium_camera_photo_provenance()?;source.elysium_voice_source_provenance()?;source.elysium_untranscribed_acoustic_source_provenance()?;source.elysium_reviewed_voice_text_correction()?;source.explicit_preview_endpoint_provenance()?;source.continuous_screen_tracker_provenance()?;
             if source.kind=="reviewed-static-artifact"{if !source.facts.is_empty()||!source.rules.is_empty()||source.text.len()>8*1024*1024{return Err("E_EVIDENCE: exact reviewed static source extent and scope".into());}let row:Value=serde_json::from_str(&source.text).map_err(|e|e.to_string())?;super::binary_meaning::validate_source(&row,&source.source_root,&source.source_revision)?;}
             if source.kind=="retained-conditional-document"{
                 let grammar=source.grammar_sources.iter().map(String::as_str).collect::<BTreeSet<_>>();
@@ -1508,7 +1579,7 @@ impl Evidence{
     fn visual_text_rows(&self)->Vec<(String,String,String)>{
         let mut rows=vec![];
         for source in self.sources.iter(){
-            if source.kind!="local-image-measurement"||!source.source_root.starts_with("reviewed-image:"){continue;}
+            if source.kind!="local-image-measurement"||!(source.source_root.starts_with("reviewed-image:")||source.source_root.starts_with("reviewed-pdf-page-image:")){continue;}
             let emitted=source.facts.iter().filter(|f|f.epistemic==Epistemic::Observed&&!f.atom.negative&&f.atom.predicate=="local_ocr_tentative_text"&&f.atom.arguments.len()==2)
                 .filter_map(|f|Some((f.atom.arguments[0].as_str()?,f.atom.arguments[1].as_str()?))).collect::<BTreeSet<_>>();
             for fact in &source.facts{

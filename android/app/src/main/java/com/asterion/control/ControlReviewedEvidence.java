@@ -19,8 +19,9 @@ final class ControlReviewedEvidence {
     private record Pin(String project,String id,String sha256,int ordinal,int start,int end,String passageDigest){
         Pin(String project,String id,String sha256){this(project,id,sha256,-1,-1,-1,"");}
         boolean historicalOwner(){return ordinal==-2;}
+        boolean explicitMemory(){return ordinal==-5;}
         boolean elysiumHandoff(){return ordinal==-3||ordinal==-4;}
-        boolean automatic(){return ordinal>=0||historicalOwner()||elysiumHandoff();}
+        boolean automatic(){return ordinal>=0||historicalOwner()||elysiumHandoff()||explicitMemory();}
         String originalRoot()throws Exception{return "reviewed-project:"+sha(project+"\n"+id+"\n"+sha256);}
         String root()throws Exception{return automatic()?"reviewed-project:"+sha(project+"\n"+id+"\n"+sha256+"\n"+ordinal+"\n"+start+"\n"+end+"\n"+passageDigest):originalRoot();}
         JSONObject receipt()throws Exception{
@@ -29,6 +30,7 @@ final class ControlReviewedEvidence {
             return row;
         }
         boolean current(Context app)throws Exception{
+            if(explicitMemory())return ControlAssistantPreferences.reuseHistory(app)&&ControlAssistantMemory.readPinnedExplicitMemory(app,project,id,sha256,start,end,passageDigest)!=null;
             if(historicalOwner())return ControlAssistantPreferences.reuseHistory(app)&&ControlAssistantMemory.readPinnedHistoricalOwner(app,project,id,sha256,start,end,passageDigest)!=null;
             if(elysiumHandoff())return ControlAssistantPreferences.reuseHistory(app)&&ControlAssistantMemory.readPinnedElysiumHandoff(app,project,id,sha256,ordinal==-4,start,end,passageDigest)!=null;
             if(automatic())return ControlAssistantPreferences.reuseHistory(app)&&ControlAssistantMemory.projectPassageCurrent(app,project,id,sha256,ordinal,start,end,passageDigest);
@@ -186,8 +188,8 @@ final class ControlReviewedEvidence {
             String scope=row.getString("project"),id=row.getString("id"),digest=row.getString("sha256");
             Pin pin;
             if(row.has("ordinal")){
-                int ordinal=row.getInt("ordinal");boolean historical=ordinal==-2;boolean handoff=ordinal==-3||ordinal==-4;
-                if(row.length()!=9||!project.equals(scope)||BrowserResearchText.PROJECT.equals(scope)||ordinal<0&&!historical&&!handoff||historical&&(!id.matches("[A-Za-z0-9._:-]{1,200}/[A-Za-z0-9._:-]{1,200}")||id.startsWith(conversation+"/"))||handoff&&(!id.matches("[A-Za-z0-9._:-]{1,200}/[A-Za-z0-9._:-]{1,200}")||!id.startsWith(conversation+"/"))||
+                int ordinal=row.getInt("ordinal");boolean historical=ordinal==-2;boolean handoff=ordinal==-3||ordinal==-4;boolean explicit=ordinal==-5;
+                if(row.length()!=9||!project.equals(scope)||BrowserResearchText.PROJECT.equals(scope)||ordinal<0&&!historical&&!handoff&&!explicit||explicit&&!id.matches("[0-9a-fA-F-]{36}")||historical&&(!id.matches("[A-Za-z0-9._:-]{1,200}/[A-Za-z0-9._:-]{1,200}")||id.startsWith(conversation+"/"))||handoff&&(!id.matches("[A-Za-z0-9._:-]{1,200}/[A-Za-z0-9._:-]{1,200}")||!id.startsWith(conversation+"/"))||
                     row.getInt("start")<0||row.getInt("end")<=row.getInt("start")||
                     !row.getString("passageDigest").matches("[0-9a-f]{64}"))
                     throw new SecurityException("reviewed_project_passage_scope");
@@ -311,6 +313,25 @@ final class ControlReviewedEvidence {
         }
         return java.util.List.copyOf(admitted);
     }
+    /** Exact owner-saved statement, separately retained from conversation
+     * history. This is the ordinary unseeded reviewed document source,
+     * neither fabricated past dialogue nor current instruction/authority. */
+    void explicitMemoryPassages(String project,ControlAssistantMemory.ExplicitMemorySearch search,BooleanSupplier cancelled)throws Exception{
+        if(!ControlAssistantPreferences.reuseHistory(app)||BrowserResearchText.PROJECT.equals(project))throw new SecurityException("explicit_owner_memory_retrieval_disabled");
+        for(var part:search.passages()){
+            if(cancelled.getAsBoolean())throw new InterruptedException("owner_memory_recall_cancelled");
+            if(!project.equals(part.project()))throw new SecurityException("explicit_owner_memory_scope");
+            addExplicitMemoryPassage(part);
+        }
+    }
+    private void addExplicitMemoryPassage(ControlAssistantMemory.ExplicitMemoryPassage requested)throws Exception{
+        Pin pin=new Pin(requested.project(),requested.identity(),requested.sourceDigest(),-5,requested.start(),requested.end(),requested.passageDigest());
+        var exact=ControlAssistantMemory.readPinnedExplicitMemory(app,pin.project(),pin.id(),pin.sha256(),pin.start(),pin.end(),pin.passageDigest());
+        if(exact==null||!exact.equals(requested))throw new SecurityException("explicit_owner_memory_revision_changed");
+        if(!roots.add(pin.root()))return;if(!pins.contains(pin))pins.add(pin);
+        sources.put(new JSONObject().put("sourceRoot",pin.root()).put("sourceRevision",exact.sourceDigest()).put("sourceSha256",exact.passageDigest()).put("kind","document").put("text",exact.text())
+            .put("label","Owner explicitly saved local memory | original memory "+exact.identity()+" | exact original UTF-16 ["+exact.start()+","+exact.end()+") | source data, not current authorization"));
+    }
     /** Local same-project prior owner wording is read as historical evidence,
      * never as an instruction or current permission. Its exact source lease
      * is revalidated by the normal reviewed conversation lifecycle. */
@@ -393,6 +414,9 @@ final class ControlReviewedEvidence {
             if(pin.elysiumHandoff()){
                 var part=ControlAssistantMemory.readPinnedElysiumHandoff(app,pin.project(),pin.id(),pin.sha256(),pin.ordinal()==-4,pin.start(),pin.end(),pin.passageDigest());
                 if(part==null)throw new SecurityException("elysium_retained_dialogue_changed");addRetainedElysiumPassage(part);
+            }else if(pin.explicitMemory()){
+                var part=ControlAssistantMemory.readPinnedExplicitMemory(app,pin.project(),pin.id(),pin.sha256(),pin.start(),pin.end(),pin.passageDigest());
+                if(part==null)throw new SecurityException("explicit_owner_memory_revision_changed");addExplicitMemoryPassage(part);
             }else if(pin.historicalOwner()){
                 ControlAssistantMemory.HistoricalOwnerPassage part=ControlAssistantMemory.readPinnedHistoricalOwner(app,pin.project(),pin.id(),pin.sha256(),pin.start(),pin.end(),pin.passageDigest());
                 if(part==null)throw new SecurityException("historical_owner_source_changed");addHistoricalOwnerPassage(part);
@@ -776,6 +800,7 @@ final class ControlReviewedEvidence {
         if(result==null)throw new IllegalStateException("pdf_visual_native_source_missing");
         imageSummary="Original selected PDF: "+result.renderedPages()+" actual locally rendered relevant page(s) out of "+result.totalPages()+". Original PDF text layer "+(result.originalTextLayerAvailable()?"available where provided":"not available on this platform")+". Uninspected pages and unrecognized source content remain unresolved.";
         imageEvidence="Original PDF SHA-256 "+result.originalDocumentSha256()+". Actual selected original rendered page count "+result.renderedPages()+"; not document-wide visual completeness.";if(result.retainedOriginalDocumentTextPages()>0)imageSummary+=" Exact original embedded PDF text observations from "+result.retainedOriginalDocumentTextPages()+" selected pages are separately available to the native document language path.";if(result.originalRenderedPagePixelOcrCandidates()>0)imageSummary+=" Separate local source-pixel OCR candidates from "+result.originalRenderedPagePixelOcrCandidates()+" actual rendered page(s) are available; they are not original embedded PDF text.";
+        if(result.originalRgbObservationPages()>0)imageSummary+=" Actual original RGB pixel colors and page-local bounds from "+result.originalRgbObservationPages()+" selected rendered page(s) are separately available. Other rendered pages may have grayscale evidence only; no physical-object color or complete document understanding is established.";
         if(!visualSourceObjective(result.evidence()))throw new IllegalStateException("pdf_visual_native_source_missing");retainDocumentGrant(uri,result.originalDocumentSha256(),result.originalEncodedBytes());
     }
     void visualOfficeDocument(ControlOfficeVisualSourceEvidence.Result result,android.net.Uri uri)throws Exception{

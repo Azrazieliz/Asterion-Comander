@@ -114,7 +114,17 @@ final class ControlPublicResearchWork {
             frontier=validatedFrontier(req,scope,observed,stream.getJSONObject("frontier"));
             if((frontier.getJSONArray("nextCandidates").length()>0)!=phase.equals("source-read-required"))throw new SecurityException("incremental research frontier and phase differ");
         }else{frontier=plan(req,scope,observed,call);validate(app,req);}
-        if(finalFrontier!=null&&!ControlCognitiveTasks.requestSha256(frontier).equals(ControlCognitiveTasks.requestSha256(finalFrontier)))throw new SecurityException("retained exact discovery result changed");
+        if(finalFrontier!=null){
+            // A pre-renewal legacy cursor never retained this additive
+            // witness inventory. Compare every original field unchanged;
+            // current continuation proposals are freshly derived from the
+            // same actual retained receipts, never copied from caller data.
+            JSONObject comparable=frontier;
+            if(!finalFrontier.has("sameOriginContinuationProposals")&&frontier.has("sameOriginContinuationProposals")){
+                comparable=new JSONObject(frontier.toString());comparable.remove("sameOriginContinuationProposals");
+            }
+            if(!ControlCognitiveTasks.requestSha256(comparable).equals(ControlCognitiveTasks.requestSha256(finalFrontier)))throw new SecurityException("retained exact discovery result changed");
+        }
         JSONArray next=frontier.getJSONArray("nextCandidates");if(next.length()>0){if((!incremental&&analysis!=null)||finalFrontier!=null||!"reviewed-frontier-ready".equals(frontier.opt("state"))||observed.length()>=scope.getInt("maxPages"))throw new SecurityException("invalid public discovery frontier extent");JSONObject candidate=next.getJSONObject(0);String url=candidate.getString("url"),origin=scope.getString("origin");if(!origin.equals(origin(url))||!origin.equals(candidate.opt("origin"))||candidate.getInt("depth")>scope.getInt("maxDepth"))throw new SecurityException("native discovery exceeded reviewed origin or depth");
             // Actual receipt is persisted by the scheduler before the next
             // native discovery or analysis quantum consumes it.

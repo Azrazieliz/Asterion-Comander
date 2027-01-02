@@ -195,7 +195,7 @@ fn mat_rev_batch_exact(w:&[f32],xs:&[Vec<f32>],dy:&[Vec<f32>],grad:&mut[f32],dx:
 fn use_blocked_matrix(enabled:bool,positions:usize,input:usize,output:usize)->bool{enabled&&owned_matrix::supported()&&positions>=16&&positions.saturating_mul(input).saturating_mul(output)>=4_000_000}
 fn mat_batch(w:&[f32],xs:&[Vec<f32>],output:usize,blocked:bool,c:&AtomicBool)->Result<Vec<Vec<f32>>>{
  let d=xs.first().map_or(0,Vec::len);if !use_blocked_matrix(blocked,xs.len(),d,output){return Ok(mat_batch_exact(w,xs,output));}
- let packed:Vec<f32>=xs.iter().flatten().copied().collect();let weights=owned_matrix::transpose(w,output,d);let result=owned_matrix::product(&packed,&weights,xs.len(),d,output,dense_workers(xs.len(),d,output),c)?;Ok(result.chunks_exact(output).map(<[f32]>::to_vec).collect())
+ let packed:Vec<f32>=xs.iter().flatten().copied().collect();let weights=owned_matrix::transpose(w,output,d);let workers=dense_workers(xs.len(),d,output);let result=if workers<=1{owned_matrix::product_serial(&packed,&weights,xs.len(),d,output,c)?}else{owned_matrix::product_persistent_owned(std::sync::Arc::new(packed),std::sync::Arc::new(weights),xs.len(),d,output,workers,c)?};Ok(result.chunks_exact(output).map(<[f32]>::to_vec).collect())
 }
 fn mat_rev_batch(w:&[f32],xs:&[Vec<f32>],dy:&[Vec<f32>],grad:&mut[f32],dx:&mut[Vec<f32>],blocked:bool,c:&AtomicBool)->Result<()>{
  if xs.is_empty(){return Ok(());}let d=xs[0].len();let output=dy[0].len();if !use_blocked_matrix(blocked,xs.len(),d,output){mat_rev_batch_exact(w,xs,dy,grad,dx);return Ok(());}
@@ -203,8 +203,14 @@ fn mat_rev_batch(w:&[f32],xs:&[Vec<f32>],dy:&[Vec<f32>],grad:&mut[f32],dx:&mut[V
  // The two actual reverse products are W gradient = dY^T X and
  // activation gradient = dY W. Accumulate into an existing derivative;
  // never reset shared residual, Q/K/V or earlier source contributions.
- let xt=owned_matrix::transpose(&x,n,d);drop(x);let delta=owned_matrix::product(&xt,&y,d,n,output,workers,c)?;drop(xt);let delta=owned_matrix::transpose(&delta,d,output);sum_into(grad,&delta);drop(delta);
- let delta=owned_matrix::product(&y,w,n,output,d,workers,c)?;for(dst,src)in dx.iter_mut().zip(delta.chunks_exact(d)){sum_into(dst,src);}Ok(())
+ let xt=owned_matrix::transpose(&x,n,d);drop(x);
+ let delta=if workers<=1{
+  let delta=owned_matrix::product_serial(&xt,&y,d,n,output,c)?;drop(xt);let delta=owned_matrix::transpose(&delta,d,output);sum_into(grad,&delta);drop(delta);
+  owned_matrix::product_serial(&y,w,n,output,d,c)?
+ }else{
+  let y=std::sync::Arc::new(y);let delta=owned_matrix::product_persistent_owned(std::sync::Arc::new(xt),std::sync::Arc::clone(&y),d,n,output,workers,c)?;let delta=owned_matrix::transpose(&delta,d,output);sum_into(grad,&delta);drop(delta);
+  owned_matrix::product_persistent_owned(y,std::sync::Arc::new(w.to_vec()),n,output,d,workers,c)?
+ };for(dst,src)in dx.iter_mut().zip(delta.chunks_exact(d)){sum_into(dst,src);}Ok(())
 }
 fn sum_into(a:&mut[f32],b:&[f32]){for (x,&y)in a.iter_mut().zip(b){*x+=y;}}
 fn matrix_rows(flat:&[f32],d:usize)->impl Iterator<Item=&[f32]>{flat.chunks_exact(d)}

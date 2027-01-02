@@ -16,7 +16,7 @@ import java.util.function.BooleanSupplier;
  * automatic screen capture, background microphone, separate intelligence,
  * durable conversation or connector/action dispatch. */
 final class ElysiumVisualVoiceSession implements AutoCloseable {
-    interface View {void state(String text);void heard(String text);void reply(String text);default void presencePlan(JSONObject plan){}default void resumable(boolean available){}default void languageAlternatives(boolean available){}default void ordinaryVoiceExchange(ElysiumOrdinaryHandoff.Exchange exchange){}}
+    interface View {void state(String text);void heard(String text);void reply(String text);default void presencePlan(JSONObject plan){}default void resumable(boolean available){}default void languageAlternatives(boolean available){}default void ordinaryVoiceExchange(ElysiumOrdinaryHandoff.Exchange exchange){}default void nativeVisual(ElysiumDialogueVisual.Presentation visual){}}
     private final Context app;
     private final Handler ui=new Handler(Looper.getMainLooper());
     private final ElysiumScreenUnderstanding.Lease lease;
@@ -39,20 +39,21 @@ final class ElysiumVisualVoiceSession implements AutoCloseable {
     private long ownerInterruptedEpoch,ownerInterruptionWithoutSourceEpoch;
     private volatile NativeWakeGate wakeGate;
     private long wakeOnlyEpoch;
-    private long continuationDeliveryEpoch;
+    private long continuationDeliveryEpoch;private long visualOnlyEpoch;
     private long recoverableAcousticAbstentionEpoch,untranscribedObservationEpoch;
     private boolean acousticRetryUsed;
     private java.util.List<NativeVoicePrefixUnderstanding.ReviewedLanguageCandidate> reviewedLanguageCandidates=java.util.List.of();
+    private long reviewedLanguageHostEpoch;
     java.util.List<NativeVoicePrefixUnderstanding.ReviewedLanguageCandidate> reviewedLanguageCandidates(){return reviewedLanguageCandidates;}
-    private void retireReviewedLanguageCandidates(){reviewedLanguageCandidates=java.util.List.of();presentation(()->view.languageAlternatives(false));}
-    String consumeReviewedLanguageCandidate(NativeVoicePrefixUnderstanding.ReviewedLanguageCandidate selected){
+    private void retireReviewedLanguageCandidates(){reviewedLanguageHostEpoch=0;reviewedLanguageCandidates=java.util.List.of();presentation(()->view.languageAlternatives(false));}
+    ElysiumVoiceTextCorrection.Draft consumeReviewedLanguageCandidate(NativeVoicePrefixUnderstanding.ReviewedLanguageCandidate selected){
         if(closed||runtime!=null||pending!=null||!lease.current()||selected==null||!reviewedLanguageCandidates.contains(selected))return null;
         // The owner chooses editable text, not an accepted acoustic
         // interpretation or automatic submission. Native dialogue sees the
         // eventual explicitly submitted text as a new ordinary source.
         try{NativeVoiceKernelEngine.ActiveBinding binding=NativeVoiceKernelEngine.activeBinding(selected.language());if(binding.generation()!=selected.generation()||!binding.id().equals(selected.acceptance())||!binding.artifact().equals(selected.artifact())){retireReviewedLanguageCandidates();view.state("That alternate recognition source is no longer current.");return null;}}
         catch(Exception|LinkageError revoked){retireReviewedLanguageCandidates();view.state("That alternate recognition source is no longer current.");return null;}
-        String text=selected.text();retireReviewedLanguageCandidates();return text;
+        ElysiumVoiceTextCorrection.Draft draft=lease.reviewAlternateVoiceText(selected,reviewedLanguageHostEpoch);retireReviewedLanguageCandidates();return draft;
     }
     private record PausedReply(long turn,long generation,NativeVoiceRuntime.Dialogue.Reply reply){}
     private PausedReply pausedReply;
@@ -243,7 +244,7 @@ final class ElysiumVisualVoiceSession implements AutoCloseable {
                             if(untranscribedPcm!=null&&result.untranscribedAcousticObservationReceipt()!=null&&lease.recordUntranscribedAcousticObservation(untranscribedPcm,result.untranscribedAcousticObservationReceipt()))untranscribedObservationEpoch=turn;
                             if(recoverableAcousticAbstentionEpoch==turn&&result.unacceptedFinalLexicalReceipt().contains("actualConditionalSelectedLanguageRecovery")&&untranscribedPcm!=null){
                                 reviewedLanguageCandidates=NativeVoicePrefixUnderstanding.sameOriginalLanguageCandidates(result,untranscribedPcm);
-                                if(!reviewedLanguageCandidates.isEmpty()){recoverableAcousticAbstentionEpoch=0;view.languageAlternatives(true);}
+                                if(!reviewedLanguageCandidates.isEmpty()){reviewedLanguageHostEpoch=untranscribedPcm.epoch();recoverableAcousticAbstentionEpoch=0;view.languageAlternatives(true);}
                             }
                             acceptedAcousticRevision=result.acquired()&&result.finalSegment()?result.acousticRevisionReceipt():null;
                             acceptedAcousticRecognition=result.acquired()&&result.finalSegment()?result:null;
@@ -354,6 +355,8 @@ final class ElysiumVisualVoiceSession implements AutoCloseable {
             post(()->{
                 if(dialogueGeneration.get()!=token||runtime==null||turn!=epoch||!visible())return;
                 pending=null;
+                ElysiumDialogueVisual.Presentation actualVisual=paused||!"visual_meaning_unresolved".equals(exactFailure)?null:lease.dialogueVisual();
+                presentation(()->view.nativeVisual(actualVisual));
                 if(paused){
                     view.presencePlan(null);if(exact!=null&&!exact.isBlank())view.reply("Provisional source answer:\n"+exact);
                     if(lease.resumeAvailable()){
@@ -365,7 +368,15 @@ final class ElysiumVisualVoiceSession implements AutoCloseable {
                     view.resumable(false);reply.failed("no_current_resumable_source_checkpoint");return;
                 }
                 pausedReply=null;view.resumable(false);
-                if(!VoiceReplyPolicy.hasSpeechText(exact)){reply.failed(exactFailure);return;}
+                if(!VoiceReplyPolicy.hasSpeechText(exact)){
+                    if(actualVisual!=null&&lease.dialogueVisualCurrent(actualVisual)){
+                        continuity.stop();visualOnlyEpoch=turn;view.reply("");view.ordinaryVoiceExchange(null);view.state("Native visual answer available; no reply audio was produced. Settling the current voice route.");
+                        // Settles the exact accepted voice route without
+                        // inventing a spoken sentence or re-opening capture.
+                        reply.reviewRequired();
+                    }else reply.failed(exactFailure);
+                    return;
+                }
                 view.reply(exact+(exactContextualNote.isBlank()?"":"\n\n"+exactContextualNote));
                 view.ordinaryVoiceExchange(exactContextualNote.isBlank()?lease.voiceExchangePresented(exact):null);if(exactAcousticClarification!=null)lease.recordPresentedAcousticClarification(exactAcousticClarification,exact);if(exactFrontier!=null)lease.recordPresentedSemanticFrontier(exactFrontier,exact);
                 if(!exactObjectiveState.isBlank())view.state(exactObjectiveState);view.presencePlan(exactPresence);
@@ -401,6 +412,10 @@ final class ElysiumVisualVoiceSession implements AutoCloseable {
             }
             case FAILED,INTERRUPTED,STOPPED -> {
                 retireArticulation();
+                if(visualOnlyEpoch==epoch){visualOnlyEpoch=0;
+                    if(status.state()==NativeVoiceRuntime.State.STOPPED&&"owner_review_required".equals(status.reason())&&!status.microphoneActive()&&!status.microphoneStateUncertain()){
+                        stopInternal(false);view.state("Native visual answer remains available. No speech was produced. Start talking again when ready.");return;}
+                }
                 if(continuity.waiting())return;
                 boolean wakeOnly=status.state()==NativeVoiceRuntime.State.FAILED&&wakeOnlyEpoch==epoch&&"wake_cue_only".equals(status.reason());wakeOnlyEpoch=0;
                 if(wakeGate!=null){String reason=status.reason();stopInternal(false);view.state(status.microphoneStateUncertain()?"Microphone closure unconfirmed. Review Android microphone access.":"wake_not_matched".equals(reason)?"Wake phrase not recognized. No request submitted; microphone closed.":"No accepted wake request. Microphone closed.");return;}
@@ -598,13 +613,14 @@ final class ElysiumVisualVoiceSession implements AutoCloseable {
      * synthesis, but this same foreground conversation retains its already
      * reviewed accepted source receipts and shared native meaning. */
     void pauseForSourceChange(){stopInternal(false);}
+    boolean settleForVisualDocument(){stopInternal(false);boolean settled=!closed&&runtime==null&&microphone.canBegin()&&lease.current();if(settled)presentation(()->view.state("Voice route stopped for the local visual. Start talking again when ready."));return settled;}
     private void stopInternal(boolean retireReviewedSpeech){stopInternal(retireReviewedSpeech,false);}
     private void stopInternal(boolean retireReviewedSpeech,boolean retainPausedCheckpoint){
         // Stop is a physical I/O decision. First fence the host epoch and
         // pending result, then close device I/O before a native source-cache
         // retirement or optional UI callback can block it.
         wakeGate=null;wakeOnlyEpoch=0;ui.removeCallbacks(monitor);continuity.stop();fencePending();
-        NativeVoiceRuntime old=runtime;runtime=null;NativeVoiceMicrophone.TurnCapture oldCapture=capture;capture=null;epoch=0;acceptedAcousticRevision=null;acceptedAcousticRecognition=null;ownerInterruptedEpoch=0;ownerInterruptionWithoutSourceEpoch=0;continuationDeliveryEpoch=0;recoverableAcousticAbstentionEpoch=0;untranscribedObservationEpoch=0;acousticRetryUsed=false;
+        NativeVoiceRuntime old=runtime;runtime=null;NativeVoiceMicrophone.TurnCapture oldCapture=capture;capture=null;epoch=0;acceptedAcousticRevision=null;acceptedAcousticRecognition=null;ownerInterruptedEpoch=0;ownerInterruptionWithoutSourceEpoch=0;continuationDeliveryEpoch=0;visualOnlyEpoch=0;recoverableAcousticAbstentionEpoch=0;untranscribedObservationEpoch=0;acousticRetryUsed=false;
         try{
             if(old!=null){old.close();NativeVoiceRuntime.Status retired=old.status();if(retired.microphoneActive()||retired.microphoneStateUncertain())throw new IllegalStateException("native capture closure not confirmed");}
         }catch(RuntimeException|LinkageError uncertain){
@@ -616,7 +632,7 @@ final class ElysiumVisualVoiceSession implements AutoCloseable {
                 presentation(()->view.presencePlan(null));presentation(()->view.resumable(false));
             }finally{
                 try{retirePendingVoiceReferences();}finally{
-                    if(retireReviewedSpeech)lease.retireSpeechSources();else if(!retainPausedCheckpoint)lease.discardPendingSpeechInputRetainingReviewedSources();else lease.cancelActiveTurn();
+                    if(retireReviewedSpeech){lease.retireSpeechSources();presentation(()->view.nativeVisual(null));}else if(!retainPausedCheckpoint)lease.discardPendingSpeechInputRetainingReviewedSources();else lease.cancelActiveTurn();
                 }
             }
         }

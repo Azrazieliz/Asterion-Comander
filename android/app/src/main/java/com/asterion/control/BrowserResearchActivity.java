@@ -29,6 +29,9 @@ public final class BrowserResearchActivity extends Activity {
     private final java.util.concurrent.atomic.AtomicLong revisionGeneration=new java.util.concurrent.atomic.AtomicLong();
     private static final int REVISION_PAGE=8;
     private static final int SEARCH_PAGE=10;
+    private static final int EXPORT_CAPTURE_REQUEST=510;
+    private record CaptureExport(java.util.List<BrowserResearchExport.Ref> refs){}
+    private volatile CaptureExport pendingCaptureExport;
     private record SearchResult(String query,java.util.List<BrowserResearchSearch.Hit> hits,int scanned,int unavailable){}
     private int dp(int x){return DesignSystem.dp(this,x);}
     private TextView label(String t,int size,int color,boolean bold){return DesignSystem.text(this,t,size,color,bold);}
@@ -40,6 +43,7 @@ public final class BrowserResearchActivity extends Activity {
     }
     @Override public void onCreate(Bundle state){
         super.onCreate(state);DesignSystem.configure(this);
+        BrowserResearchExport.cleanOldStages(getCacheDir());
         LinearLayout root=DesignSystem.vertical(this);root.setBackgroundColor(DesignSystem.BG);
         root.setPadding(dp(16),dp(12),dp(16),dp(12));
         if(android.os.Build.VERSION.SDK_INT>=30){
@@ -85,6 +89,7 @@ public final class BrowserResearchActivity extends Activity {
         if(!alive||isFinishing()||sources.length()==0)return;
         ArrayList<String> labels=new ArrayList<>();ArrayList<Runnable> operations=new ArrayList<>();
         labels.add("Use captures in Chat");operations.add(this::attachToChat);
+        labels.add("Save selected captures…");operations.add(this::chooseCaptureExport);
         if(sources.length()>=2){
             labels.add("Compare a term across captures");operations.add(this::compare);
             labels.add("Compare earlier and later versions");operations.add(this::chooseRevisionPair);
@@ -219,6 +224,98 @@ public final class BrowserResearchActivity extends Activity {
     private void finishAttach(AssistantSession session,AssistantConversation.Review review,java.util.List<AssistantProjectSelection.Ref> refs,String reply){
         if(!alive||!session.attachBrowserCaptures(this,review,refs,reply)){status.setText("The conversation or its reviewed sources changed. Nothing attached.");return;}
         startActivity(new Intent(this,AssistantActivity.class).addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT));
+    }
+    private void chooseCaptureExport(){
+        if(!alive||isFinishing()||pendingCaptureExport!=null||sources.length()==0)return;
+        long generation=boardGeneration.get();JSONArray rows=sources;
+        String[] names=new String[rows.length()];boolean[] checked=new boolean[rows.length()];
+        for(int i=0;i<names.length;i++){JSONObject row=rows.optJSONObject(i);String digest=row.optString("sha256");
+            names[i]=row.optString("name")+" · "+(digest.length()>=12?digest.substring(0,12):"Digest unavailable");}
+        AlertDialog picker=new AlertDialog.Builder(this).setTitle("Choose saved originals to export")
+            .setMultiChoiceItems(names,checked,(d,i,on)->checked[i]=on)
+            .setNegativeButton("Cancel",null).setPositiveButton("Review export",null).show();
+        picker.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{
+            if(!alive||isFinishing()||generation!=boardGeneration.get()||pendingCaptureExport!=null){picker.dismiss();return;}
+            try{
+                ArrayList<BrowserResearchExport.Ref> chosen=new ArrayList<>();StringBuilder review=new StringBuilder();
+                for(int i=0;i<checked.length;i++)if(checked[i]){JSONObject row=rows.getJSONObject(i);
+                    BrowserResearchExport.Ref ref=new BrowserResearchExport.Ref(row.getString("id"),row.getString("sha256"),row.getString("name"));
+                    chosen.add(ref);review.append("\n• ").append(ref.name()).append(" · ").append(ref.digest().substring(0,12));}
+                if(chosen.isEmpty()){picker.setTitle("Select at least one captured original");return;}
+                picker.dismiss();CaptureExport request=new CaptureExport(java.util.List.copyOf(chosen));
+                new AlertDialog.Builder(this).setTitle("Review portable source evidence")
+                    .setMessage("Save "+chosen.size()+" exact retained captures, their recorded provenance and SHA-256 manifest as a ZIP?"+review+
+                        "\n\nThe export contains the selected full retained text (which may be sensitive), not the encrypted vault format. Choose a trusted document location; any provider sync is outside Control. No page is fetched and nothing is automatically sent to a partner.")
+                    .setNegativeButton("Cancel",null).setPositiveButton("Choose destination",(d,w)->{
+                        if(!alive||isFinishing()||generation!=boardGeneration.get()||pendingCaptureExport!=null)return;
+                        pendingCaptureExport=request;
+                        Intent save=new Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
+                            .setType("application/zip").putExtra(Intent.EXTRA_TITLE,"Asterion-research-sources.zip")
+                            .putExtra(Intent.EXTRA_LOCAL_ONLY,true).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION|Intent.FLAG_GRANT_WRITE_URI_PERMISSION);
+                        try{startActivityForResult(save,EXPORT_CAPTURE_REQUEST);}
+                        catch(Exception unavailable){pendingCaptureExport=null;status.setText("Document destination unavailable. Nothing exported.");}
+                    }).show();
+            }catch(Exception changed){picker.dismiss();status.setText("One or more selected captures changed. Nothing exported.");}
+        });
+    }
+    @Override protected void onActivityResult(int requestCode,int resultCode,Intent data){
+        super.onActivityResult(requestCode,resultCode,data);
+        if(requestCode!=EXPORT_CAPTURE_REQUEST)return;
+        CaptureExport request=pendingCaptureExport;
+        if(request==null||resultCode!=RESULT_OK||data==null||data.getData()==null){pendingCaptureExport=null;return;}
+        android.net.Uri destination=data.getData();
+        if(!"content".equals(destination.getScheme())||destination.getAuthority()==null||
+            checkUriPermission(destination,android.os.Process.myPid(),android.os.Process.myUid(),
+                Intent.FLAG_GRANT_READ_URI_PERMISSION|Intent.FLAG_GRANT_WRITE_URI_PERMISSION)!=android.content.pm.PackageManager.PERMISSION_GRANTED){
+            pendingCaptureExport=null;status.setText("Selected document permissions unavailable. Nothing written.");return;
+        }
+        status.setText("Preparing exact portable source evidence…");
+        io.execute(()->{
+            java.io.File stage=null;String report;boolean writeStarted=false;
+            java.util.function.BooleanSupplier cancelled=()->!alive||pendingCaptureExport!=request;
+            BrowserResearchExport.Sources original=new BrowserResearchExport.Sources(){
+                public String read(BrowserResearchExport.Ref ref)throws Exception{return ControlAssistantMemory.readProjectSource(BrowserResearchActivity.this,BrowserResearchText.PROJECT,ref.id());}
+                public boolean current(BrowserResearchExport.Ref ref)throws Exception{return ControlAssistantMemory.projectSourceRevisionCurrent(BrowserResearchActivity.this,BrowserResearchText.PROJECT,ref.id(),ref.digest());}
+            };
+            try{
+                BrowserResearchExport.requireCurrent(request.refs(),original,cancelled);
+                stage=BrowserResearchExport.stage(getCacheDir());
+                try(java.io.OutputStream out=new java.io.FileOutputStream(stage)){BrowserResearchExport.writeBundle(out,request.refs(),original,cancelled);}
+                BrowserDownloadContract.DestinationEvidence expected;
+                try(java.io.InputStream in=new java.io.FileInputStream(stage)){
+                    expected=BrowserDownloadContract.readDestination(in,stage.length(),cancelled);
+                }
+                // Owner can delete/revise a retained capture while the
+                // destination picker is open or private staging runs.
+                BrowserResearchExport.requireCurrent(request.refs(),original,cancelled);
+                if(cancelled.getAsBoolean())throw new java.util.concurrent.CancellationException();
+                writeStarted=true;
+                BrowserDownloadContract.DestinationEvidence written;
+                try(java.io.InputStream in=new java.io.FileInputStream(stage);
+                    java.io.OutputStream out=getContentResolver().openOutputStream(destination,"wt")){
+                    if(out==null)throw new java.io.IOException("Selected document unavailable");
+                    written=BrowserDownloadContract.copyTo(in,out,expected.bytes,cancelled);out.flush();
+                }
+                if(!expected.sha256.equals(written.sha256))throw new java.io.IOException("Staged archive changed");
+                BrowserDownloadContract.DestinationEvidence verified;
+                try(java.io.InputStream reopened=getContentResolver().openInputStream(destination)){
+                    verified=BrowserDownloadContract.verifyCopy(reopened,written,cancelled);
+                }
+                if(!expected.sha256.equals(verified.sha256))throw new java.io.IOException("Destination changed");
+                BrowserResearchExport.requireCurrent(request.refs(),original,cancelled);
+                report="Saved "+request.refs().size()+" original captures. Reopened and verified "+verified.bytes+" ZIP bytes. SHA-256: "+verified.sha256;
+            }catch(Exception invalid){
+                report=writeStarted?"Export not verified. The selected location may contain an incomplete or previously reviewed copy; check before using it.":"Selected source export could not be prepared. No source bytes were written.";
+            }finally{BrowserResearchExport.discard(stage);}
+            String finalReport=report;
+            runOnUiThread(()->{
+                if(pendingCaptureExport==request)pendingCaptureExport=null;
+                if(!alive||isFinishing())return;
+                status.setText(finalReport);
+                new AlertDialog.Builder(this).setTitle("Source evidence export").setMessage(finalReport)
+                    .setPositiveButton("Close",null).show();
+            });
+        });
     }
     private boolean searchCurrent(long generation){
         return alive&&!isFinishing()&&searchGeneration.get()==generation;

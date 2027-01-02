@@ -7,12 +7,17 @@ import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.content.pm.ResolveInfo;
 import android.net.Uri;
+import android.database.Cursor;
+import android.provider.OpenableColumns;
+import java.security.MessageDigest;
+import java.util.Arrays;
+import java.util.HexFormat;
 import java.io.InputStream;
 import java.util.Locale;
 import java.util.function.BooleanSupplier;
 
 /** Explicit S06 document façade. Rounder owns rendering/editing: this grants
- * only the selected, locally exported document URI to the exact approved
+ * only the selected original or locally exported document URI to the exact approved
  * installed viewer. No guessed provider operation, write grant or file copy. */
 final class RounderDocumentHandoff {
     private static final String PACKAGE=RounderInventoryContract.PACKAGE;
@@ -34,10 +39,53 @@ final class RounderDocumentHandoff {
             default->false;
         };
     }
-    private static boolean canRead(Context app,Uri uri){
+    static boolean canRead(Context app,Uri uri){
         return uri!=null&&ControlPrivateLabSkill.portableLocalDestination(uri.getScheme(),uri.getAuthority())&&
             android.provider.DocumentsContract.isDocumentUri(app,uri)&&app.checkUriPermission(uri,android.os.Process.myPid(),android.os.Process.myUid(),
                 Intent.FLAG_GRANT_READ_URI_PERMISSION)==PackageManager.PERMISSION_GRANTED;
+    }
+    record OriginalMetadata(String filename,String mime){}
+    record Fingerprint(long bytes,String sha256){}
+    static OriginalMetadata originalMetadata(Context app,Uri uri)throws Exception{
+        if(!canRead(app,uri))throw new SecurityException("Only a locally selected readable document is allowed");
+        String mime=app.getContentResolver().getType(uri);
+        try(Cursor row=app.getContentResolver().query(uri,new String[]{OpenableColumns.DISPLAY_NAME},null,null,null)){
+            if(row==null||!row.moveToFirst())throw new SecurityException("Selected document metadata unavailable");
+            String name=row.getString(0);
+            if(name==null||name.isBlank()||name.length()>512||name.contains("/")||name.contains("\\")||name.codePoints().anyMatch(Character::isISOControl)||!supported(name,mime)||row.moveToNext())
+                throw new SecurityException("Select one supported local document with its declared format");
+            return new OriginalMetadata(name,mime);
+        }
+    }
+    /** Stream an owner-selected original without copying/decoding it or
+     * trusting its provider-reported byte size. Cancel and recheck the grant
+     * between each bounded read. */
+    static Fingerprint fingerprint(InputStream input,NexusVerifiedStream.Gate gate)throws Exception{
+        if(input==null)throw new java.io.IOException("Selected original could not be opened");
+        MessageDigest digest=MessageDigest.getInstance("SHA-256");byte[] block=new byte[65536];long bytes=0;
+        try{
+            while(true){gate.check();int n=input.read(block);gate.check();if(n<0)break;if(n==0)throw new java.io.IOException("Selected original made no progress");bytes=Math.addExact(bytes,n);digest.update(block,0,n);}
+            gate.check();return new Fingerprint(bytes,HexFormat.of().formatHex(digest.digest()));
+        }finally{Arrays.fill(block,(byte)0);}
+    }
+    static Review inspectOriginal(Context app,Uri uri,BooleanSupplier active)throws Exception{
+        String peer=authority(app);OriginalMetadata metadata=originalMetadata(app,uri);
+        NexusVerifiedStream.Gate gate=()->{
+            if(!active.getAsBoolean()||Thread.currentThread().isInterrupted())throw new InterruptedException("Document selection cancelled");
+            if(!canRead(app,uri))throw new SecurityException("Selected document read access withdrawn");
+        };
+        Fingerprint actual;
+        gate.check();try(InputStream input=app.getContentResolver().openInputStream(uri)){actual=fingerprint(input,gate);}gate.check();
+        if(!metadata.equals(originalMetadata(app,uri)))throw new SecurityException("Selected document metadata changed");
+        Review review=inspect(app,uri,metadata.filename(),metadata.mime(),actual.bytes(),actual.sha256());
+        if(!review.partnerIdentity().equals(peer))throw new SecurityException("Approved Rounder identity changed");
+        return review;
+    }
+    static void verifyOriginal(Context app,Review review,BooleanSupplier active)throws Exception{
+        OriginalMetadata expected=new OriginalMetadata(review.filename(),review.mime());
+        if(!expected.equals(originalMetadata(app,review.uri())))throw new SecurityException("Original document format changed");
+        verify(app,review,active);
+        if(!expected.equals(originalMetadata(app,review.uri())))throw new SecurityException("Original document metadata changed");
     }
     private static String authority(Context app)throws Exception{
         if(!ControlSecurityPolicy.canTool(app,"control_phone_app_invoke")||!ControlSecurityPolicy.canTool(app,"control_phone_app_launch"))

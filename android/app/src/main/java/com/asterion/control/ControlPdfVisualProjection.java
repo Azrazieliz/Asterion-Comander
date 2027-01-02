@@ -55,13 +55,12 @@ final class ControlPdfVisualProjection {
         }
         return lines;
     }
-    private static byte[] render(PdfRenderer.Page page,int w,int h)throws Exception{
-        Bitmap bmp=Bitmap.createBitmap(w,h,Bitmap.Config.ARGB_8888);int[] row=new int[w];byte[] gray=new byte[w*h];boolean complete=false;
+    private static byte[] renderRgb(PdfRenderer.Page page,int w,int h)throws Exception{
+        Bitmap bmp=Bitmap.createBitmap(w,h,Bitmap.Config.ARGB_8888);int[] row=new int[w];byte[] rgb=new byte[w*h*3];boolean complete=false;
         try{bmp.eraseColor(Color.WHITE);Matrix matrix=new Matrix();matrix.setScale((float)w/page.getWidth(),(float)h/page.getHeight());page.render(bmp,null,matrix,PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY);
-            for(int y=0;y<h;y++){bmp.getPixels(row,0,w,0,y,w,1);for(int x=0;x<w;x++){
-                int p=row[x],a=p>>>24,r=(p>>>16)&255,g=(p>>>8)&255,b=p&255;int l=(r*54+g*183+b*19+128)/256;gray[y*w+x]=(byte)((a*l+255*(255-a)+127)/255);}}
-            complete=true;return gray;
-        }finally{Arrays.fill(row,0);if(!complete)Arrays.fill(gray,(byte)0);bmp.recycle();}
+            for(int y=0;y<h;y++){bmp.getPixels(row,0,w,0,y,w,1);for(int x=0;x<w;x++)ControlPdfPageRgb.composite(row[x],rgb,(y*w+x)*3);}
+            complete=true;return rgb;
+        }finally{Arrays.fill(row,0);if(!complete)Arrays.fill(rgb,(byte)0);bmp.recycle();}
     }
     static byte[] project(PdfRenderer pdf,String documentPin,String objective)throws Exception{
         if(!documentPin.matches("[0-9a-f]{64}")||objective.isBlank())throw new IllegalArgumentException("invalid_pdf_visual_objective");
@@ -100,9 +99,15 @@ final class ControlPdfVisualProjection {
                 JSONArray actualText=sourceText(page,c.pointsW,c.pointsH);long overhead=actualText.toString().getBytes(StandardCharsets.UTF_8).length+512L;
                 ControlPdfPageSelection.Extent extent=ControlPdfPageSelection.extent(c.pointsW,c.pointsH,share-overhead);
                 if(extent==null)continue;int w=extent.width(),h=extent.height();long cost=extent.rasterBytes()+overhead;
-                if(cost>available)continue;byte[] gray=render(page,w,h);
-                try{bytes+=cost;pages.put(new JSONObject().put("page",c.page).put("width",w).put("height",h).put("gray",hex(gray)).put("graySha256",digest(gray)).put("textLines",actualText));}
-                finally{Arrays.fill(gray,(byte)0);}
+                if(cost>available)continue;byte[] rgb=renderRgb(page,w,h),gray=null;
+                try{gray=ControlPdfPageRgb.gray(rgb,w,h);JSONObject row=new JSONObject().put("page",c.page).put("width",w).put("height",h).put("graySha256",digest(gray)).put("textLines",actualText);
+                    String packed=ControlPdfPageRgb.pack(rgb,w,h);long colorCost=overhead+packed.length()+160L;
+                    // Compressed RGB replaces (rather than duplicates) gray
+                    // transport. Preserve previous grayscale coverage when a
+                    // high-entropy page cannot fit the actual selected share.
+                    if(colorCost<=share&&colorCost<=available){row.put("rgbDeflate",packed).put("rgbSha256",ControlPdfPageRgb.sha(rgb));bytes+=Math.max(cost,colorCost);}
+                    else{row.put("gray",hex(gray));bytes+=cost;}pages.put(row);}
+                finally{Arrays.fill(rgb,(byte)0);if(gray!=null)Arrays.fill(gray,(byte)0);}
                 chosen.add(c);alreadyCovered.addAll(c.covered);for(Candidate rest:pending)distance.merge(rest.page,Math.abs(c.page-rest.page),Math::min);
             }
         }

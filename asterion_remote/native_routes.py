@@ -20,6 +20,8 @@ from . import windows_managed_jobs as managed_jobs
 from . import windows_semantic_ui as semantic_ui
 from . import windows_desktop_windows as desktop_windows
 from . import windows_installed_apps as installed_apps
+from . import windows_file_move as file_move
+from . import windows_file_preview as file_preview
 from . import windows_security_scan as durable_scan
 from . import folder_operations as folders
 from . import vpn_regional_broker as regional_vpn
@@ -460,6 +462,40 @@ def managed_windows_job_stop(job_id:str,data:managed_jobs.JobStop):
     from .app import _command_call
     if not re.fullmatch(r"[a-f0-9]{32}",job_id):raise HTTPException(404,"Unknown Windows job")
     return _command_call(lambda store:managed_jobs.stop(store,job_id,data))
+
+
+@router.post('/phone/windows-files/text-preview')
+def start_windows_text_preview(data:file_preview.PreviewRequest,authorization:str|None=Header(default=None)):
+    from .app import safe_path,relative
+    return file_preview.start(data,authorization,safe_path,relative,lambda:require_token(authorization))
+
+
+@router.post('/phone/windows-files/text-page')
+def read_windows_text_page(data:file_preview.PageRequest,authorization:str|None=Header(default=None)):
+    from .app import safe_path,relative
+    return file_preview.page(data,authorization,safe_path,relative,lambda:require_token(authorization))
+
+
+@router.post('/phone/windows-files/move-review')
+def review_windows_file_move(data:file_move.MoveReview,authorization:str|None=Header(default=None)):
+    from .app import safe_path,relative
+    return file_move.review(data,authorization,safe_path,relative,lambda:require_token(authorization))
+
+
+@router.post('/phone/windows-files/move-apply')
+def apply_windows_file_move(data:file_move.MoveTicket,authorization:str|None=Header(default=None)):
+    from .app import safe_path,relative
+    from .worker_restart_admission import admission
+    # Hold the activity inside the actual worker thread, even if the request
+    # transport disconnects. Recovery may not stop an in-flight rename.
+    return admission.call("windows_file_move",file_move.execute,data,authorization,safe_path,relative,
+                          lambda:require_token(authorization))
+
+
+@router.post('/phone/windows-files/move-status')
+def check_windows_file_move(data:file_move.MoveTicket,authorization:str|None=Header(default=None)):
+    from .app import relative
+    return file_move.status(data,authorization,relative,lambda:require_token(authorization))
 
 
 @router.post('/phone/file-picker')

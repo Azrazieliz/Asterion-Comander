@@ -9,8 +9,6 @@ import android.widget.EditText;
 import android.widget.LinearLayout;
 import android.widget.Spinner;
 import android.widget.Toast;
-import org.json.JSONArray;
-import org.json.JSONObject;
 import java.util.concurrent.Executor;
 import java.util.function.BooleanSupplier;
 
@@ -35,8 +33,8 @@ final class AssistantPreferencesWorkspace {
     }
     void addMemory(OwnerWorkspace page){
         page.heading("Memory");
-        page.row("storage","Remember","Save an explicit fact or correction",()->{if(!editable())return;page.dialog.dismiss();remember();});
-        page.row("storage","Review memories","Manage saved local knowledge",()->{if(!current())return;page.dialog.dismiss();review();});
+        page.row("storage","Remember","Save a new explicit private fact",()->{if(!editable())return;page.dialog.dismiss();remember();});
+        page.row("storage","Review memories","Find, correct or forget saved facts",()->{if(!current())return;page.dialog.dismiss();review();});
     }
     private boolean current(){return !owner.isDestroyed()&&!owner.isFinishing()&&active.getAsBoolean();}
     private boolean editable(){return current()&&mayEdit.getAsBoolean();}
@@ -78,43 +76,66 @@ final class AssistantPreferencesWorkspace {
         EditText content=input("","Fact or correction for local Asterion to remember");content.setSingleLine(false);content.setMinLines(4);content.setMaxLines(7);
         content.setInputType(InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_FLAG_MULTI_LINE);panel.addView(content);
         new AlertDialog.Builder(owner).setTitle("Save private assistant memory")
-            .setMessage("Only what you explicitly save is retained. Stored encrypted on this phone; never sent to ChatGPT or GitHub.").setView(panel)
+            .setMessage("This memory is separate from conversation history and stored encrypted on this phone. It may be used for relevant questions in its exact project when automatic memory retrieval is enabled. Saving it does not authorize actions.").setView(panel)
             .setPositiveButton("Remember",(dialog,which)->{
                 if(!editable())return;
                 try{ControlAssistantMemory.remember(owner,project.getText().toString().trim(),"explicit_owner_memory",content.getText().toString().trim(),true);toast("Saved in encrypted local memory");}
                 catch(Exception e){toast("Memory not saved: "+e.getClass().getSimpleName());}
             }).setNegativeButton("Cancel",null).show();
     }
-    private void review(){
-        // Preserve the existing encrypted-memory review query and exact owner-confirmed deletion.
+    private void review(){reviewPage(null,java.util.List.of());}
+    private void reviewPage(ControlAssistantMemory.HistoryCursor after,java.util.List<ControlAssistantMemory.HistoryCursor> back){
+        if(!current())return;
         try{worker.execute(()->{
-            JSONArray rows=null;String error="";
-            try{rows=ControlAssistantMemory.recent(owner,80);}catch(Exception e){error=e.getClass().getSimpleName();}
-            final JSONArray memories=rows;final String failure=error;
+            ControlAssistantMemory.OwnerMemoryPage result=null;String error="";
+            try{result=ControlAssistantMemory.ownerMemoryPage(owner,after);}catch(Exception e){error=e.getClass().getSimpleName();}
+            final ControlAssistantMemory.OwnerMemoryPage page=result;final String failure=error;
             owner.runOnUiThread(()->{
                 if(!current())return;
-                if(!failure.isEmpty()){new AlertDialog.Builder(owner).setTitle("Encrypted memory unavailable").setMessage(failure).setPositiveButton("Close",null).show();return;}
-                if(memories==null||memories.length()==0){new AlertDialog.Builder(owner).setTitle("Local assistant memory").setMessage("No owner-approved memories saved yet.").setPositiveButton("Close",null).show();return;}
-                String[] descriptions=new String[memories.length()];
-                for(int i=0;i<memories.length();i++){
-                    JSONObject row=memories.optJSONObject(i);
-                    if(row==null){descriptions[i]="Unavailable memory";continue;}
-                    String plain=row.optString("content","");descriptions[i]=row.optString("project","General")+" · "+(plain.length()>75?plain.substring(0,75)+"…":plain);
-                }
-                new AlertDialog.Builder(owner).setTitle("Review encrypted memories").setItems(descriptions,(dialog,which)->{
-                    if(!current())return;JSONObject row=memories.optJSONObject(which);if(row==null)return;String id=row.optString("id","");
-                    new AlertDialog.Builder(owner).setTitle("Owner-saved memory").setMessage(row.optString("content",""))
-                        .setPositiveButton("Forget",(d,w)->{
-                            if(!editable())return;
-                            new AlertDialog.Builder(owner).setTitle("Forget this memory?").setMessage("Deletion is permanent for this saved entry.")
-                                .setPositiveButton("Delete",(confirm,chosen)->{
-                                    if(!editable())return;
-                                    try{toast(ControlAssistantMemory.forget(owner,id,true)?"Memory deleted":"Memory no longer exists");}
-                                    catch(Exception e){toast("Memory deletion failed: "+e.getClass().getSimpleName());}
-                                }).setNegativeButton("Cancel",null).show();
-                        }).setNegativeButton("Close",null).show();
-                }).setNegativeButton("Close",null).show();
+                if(page==null){new AlertDialog.Builder(owner).setTitle("Encrypted memory unavailable").setMessage(failure).setPositiveButton("Close",null).show();return;}
+                java.util.List<ControlAssistantMemory.OwnerMemoryReview> rows=page.rows();
+                OwnerWorkspace list=new OwnerWorkspace(owner,"Review encrypted memories");
+                list.add(list.body,list.text((rows.isEmpty()?"No readable records in this page. ":"")+(page.unreadable()>0?page.unreadable()+" unavailable record(s). ":"")+
+                    "Saved facts survive conversation history changes. "+(ControlAssistantPreferences.reuseHistory(owner)?"Relevant same-project reuse enabled.":"Automatic reuse currently off."),13,DesignSystem.MUTED,false));
+                list.gap(12);
+                for(var row:rows){String plain=row.content();if(plain.codePointCount(0,plain.length())>100)plain=plain.substring(0,plain.offsetByCodePoints(0,100))+"…";
+                    list.row("storage",plain,row.project(),()->{if(!current())return;list.dialog.dismiss();reviewRecord(row,after,back);});}
+                // A fixed page size is a working set, not a memory ceiling.
+                // Navigation contains only row identities, never private text.
+                if(!back.isEmpty())list.bottomAction("Previous",()->{list.dialog.dismiss();var trail=new java.util.ArrayList<>(back);var cursor=trail.remove(trail.size()-1);reviewPage(cursor,trail);});
+                if(page.next()!=null)list.bottomAction("Next page",()->{list.dialog.dismiss();var trail=new java.util.ArrayList<>(back);trail.add(after);reviewPage(page.next(),trail);});
+                list.show();
             });
         });}catch(RuntimeException unavailable){if(current())toast("Encrypted memory unavailable");}
+    }
+    private void reviewRecord(ControlAssistantMemory.OwnerMemoryReview row,ControlAssistantMemory.HistoryCursor after,java.util.List<ControlAssistantMemory.HistoryCursor> back){
+        if(!current())return;AlertDialog.Builder review=new AlertDialog.Builder(owner).setTitle("Owner-saved memory · "+row.project())
+            .setMessage(row.content()).setPositiveButton("Forget",(d,w)->{
+                if(!editable())return;new AlertDialog.Builder(owner).setTitle("Forget this exact memory?")
+                    .setMessage("The saved fact and its dependent native reuse will be removed. Independent conversations and other sources are preserved.")
+                    .setPositiveButton("Delete",(confirm,chosen)->changeMemory(row,null,after,back)).setNegativeButton("Cancel",null).show();
+            }).setNegativeButton("Back",(d,w)->reviewPage(after,back));
+        if("explicit_owner_memory".equals(row.origin()))review.setNeutralButton("Correct",(d,w)->correctMemory(row,after,back));
+        review.show();
+    }
+    private void correctMemory(ControlAssistantMemory.OwnerMemoryReview row,ControlAssistantMemory.HistoryCursor after,java.util.List<ControlAssistantMemory.HistoryCursor> back){
+        if(!editable())return;LinearLayout panel=form();EditText value=input(row.content(),"Corrected remembered statement");value.setSingleLine(false);value.setMinLines(4);value.setMaxLines(8);value.setInputType(InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_FLAG_MULTI_LINE);panel.addView(value);
+        AlertDialog confirm=new AlertDialog.Builder(owner).setTitle("Correct memory in "+row.project())
+            .setMessage("Replace this exact saved fact with a corrected version in the same project. Its old source revision and dependent recalled context will no longer be reused. Other sources remain unchanged.")
+            .setView(panel).setPositiveButton("Replace reviewed memory",null).setNegativeButton("Cancel",null).create();
+        confirm.setOnShowListener(ignored->confirm.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{
+            if(!editable()){confirm.dismiss();return;}String replacement=value.getText().toString().strip();if(replacement.isBlank()||replacement.equals(row.content())){value.setError("Enter the corrected statement");return;}
+            confirm.dismiss();changeMemory(row,replacement,after,back);
+        }));confirm.show();
+    }
+    private void changeMemory(ControlAssistantMemory.OwnerMemoryReview row,String replacement,ControlAssistantMemory.HistoryCursor after,java.util.List<ControlAssistantMemory.HistoryCursor> back){
+        if(!editable())return;
+        try{worker.execute(()->{
+            boolean changed=false;String error="";try{if(!editable())return;changed=ControlAssistantMemory.changeReviewedMemory(owner,row,replacement,true);}catch(Exception e){error=e.getClass().getSimpleName();}
+            final boolean complete=changed;final String failure=error;owner.runOnUiThread(()->{
+                if(!current())return;toast(!failure.isEmpty()?"Memory change failed: "+failure:complete?(replacement==null?"Memory deleted":"Corrected memory saved"):"Original memory changed; review again");
+                if(complete)saved.run();reviewPage(null,java.util.List.of());
+            });
+        });}catch(RuntimeException unavailable){if(current())toast("Memory change unavailable");}
     }
 }
