@@ -47,6 +47,9 @@ class CanonicalOwnerHistoryTests(unittest.TestCase):
                     record CanonicalAssistantPassage(String conversation,String message,String ownerMessage,String ownerTextSha256,String replyTextSha256,int messageIndex,int start,int end,String text,boolean complete){}
                     record CanonicalOwnerHistory(String project,String conversation,String rowPin,List<String> passages,List<CanonicalAssistantPassage> replies,boolean partial){}
                     record HistoricalOwnerSearch(List<String> passages,boolean partial){}
+                    record ElysiumHandoffPassage(String originalInputOrigin){}
+                    record ElysiumHandoffSearch(List<ElysiumHandoffPassage> passages,boolean partial){}
+                    static ElysiumHandoffSearch retainedElysiumHistory(Context c,String p,String s,BooleanSupplier cancelled){return new ElysiumHandoffSearch(List.of(new ElysiumHandoffPassage(ElysiumOrdinaryHandoff.VOICE)),false);}
                     static String currentPin="row";static String observedProject,observedConversation;static boolean invalidSource;
                     static boolean canonicalOwnerHistoryCurrent(Context c,String project,String conversation,String pin){return ControlAssistantPreferences.allowed&&currentPin.equals(pin)&&project.equals(observedProject)&&conversation.equals(observedConversation);}
                     static CanonicalOwnerHistory canonicalOwnerHistory(Context c,String p,String s,String q,BooleanSupplier cancelled){observedProject=p;observedConversation=s;return new CanonicalOwnerHistory(p,s,"row",List.of("prior owner statement"),List.of(new CanonicalAssistantPassage(s,"reply-1","owner-1","a".repeat(64),"b".repeat(64),1,0,5,"reply",true)),false);}
@@ -60,6 +63,7 @@ class CanonicalOwnerHistoryTests(unittest.TestCase):
                     void historicalOwnerPassages(String p,ControlAssistantMemory.HistoricalOwnerSearch s,BooleanSupplier c){
                         rows.put(new JSONObject().put("sourceRoot",ControlAssistantMemory.invalidSource?"reviewed-other:x":"reviewed-project:x").put("kind","document").put("text",s.passages().get(0)));
                     }
+                    void retainedElysiumPassages(String p,String s,ControlAssistantMemory.ElysiumHandoffSearch search,BooleanSupplier cancelled){if(!search.passages().isEmpty())rows.put(new JSONObject().put("sourceRoot","reviewed-project:voice").put("kind","typed-observation").put("text","owner-confirmed voice-origin pair"));}
                     JSONArray sources(){return rows;}
                 }
                 public final class Host {
@@ -76,11 +80,12 @@ class CanonicalOwnerHistoryTests(unittest.TestCase):
                         check(!ControlAssistantMemory.eligible(new JSONArray().put(owner()).put(reply().put("reviewed_evidence",true))));
                         check(!ControlAssistantMemory.eligible(new JSONArray().put(owner()).put(reply().put("text","action"))));
                         check(!ControlAssistantMemory.eligible(new JSONArray().put(owner().put("reviewed_local_work_root","task")).put(reply())));
+                        check(!ControlAssistantMemory.eligible(new JSONArray().put(owner().put("elysium_voice_origin_text",true)).put(reply())));
                         check(!ControlAssistantMemory.eligible(new JSONArray().put(owner()).put(reply().put("native_objective_presentation",new JSONObject().put("fulfillmentState","awaiting-action")))));
                         var app=new Context();var admission=ElysiumCanonicalHistory.open(app,"Project A","conversation-1","that issue",()->false);
                         check(admission.pin().current(app)&&admission.pin().project().equals("Project A")&&admission.pin().conversation().equals("conversation-1"));
                         check(admission.pin().matches(admission.sources().get(0)));
-                        check(admission.sources().size()==2&&admission.pin().matches(admission.sources().get(1)));
+                        check(admission.sources().size()==3&&admission.pin().matches(admission.sources().get(1))&&admission.pin().matches(admission.sources().get(2)));
                         check(admission.sources().get(1).getString("sourceRoot").startsWith("reviewed-elysium-assistant-history:")&&admission.sources().get(1).getString("text").contains("actualPriorAssistantRoleNotOwnerStatement=true"));
                         JSONObject altered=new JSONObject().put("sourceRoot","reviewed-project:x").put("kind","document").put("text","changed owner statement");
                         check(!admission.pin().matches(altered));
@@ -92,7 +97,7 @@ class CanonicalOwnerHistoryTests(unittest.TestCase):
                     }
                 }
             """,encoding="utf-8")
-            subprocess.run([javac,"-d",output,str(dest/"Context.java"),str(dest/"JSONObject.java"),str(dest/"JSONArray.java"),str(dest/"Host.java"),str(SRC/"ElysiumCanonicalHistory.java")],check=True,timeout=30)
+            subprocess.run([javac,"-d",output,str(dest/"Context.java"),str(dest/"JSONObject.java"),str(dest/"JSONArray.java"),str(dest/"Host.java"),str(SRC/"ElysiumCanonicalHistory.java"),str(SRC/"ElysiumOrdinaryHandoff.java")],check=True,timeout=30)
             subprocess.run([java,"-cp",output,"com.asterion.control.Host"],check=True,timeout=30)
 
     def test_production_source_lease_and_native_historical_contract_are_exact(self):

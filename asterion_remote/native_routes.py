@@ -18,6 +18,7 @@ from . import native_transfer_batch as batches
 from .windows_file_picker import PickerRequest, browse as browse_windows_picker
 from . import windows_managed_jobs as managed_jobs
 from . import windows_semantic_ui as semantic_ui
+from . import windows_desktop_windows as desktop_windows
 from . import windows_security_scan as durable_scan
 from . import folder_operations as folders
 from . import vpn_regional_broker as regional_vpn
@@ -393,6 +394,25 @@ def act_windows_semantics(data:semantic_ui.Action,authorization:str|None=Header(
     finally:_DESKTOP_INPUT_LOCK.release()
 
 
+@router.post('/phone/windows-tasks/observe')
+def observe_windows_tasks(data:desktop_windows.WindowPage,authorization:str|None=Header(default=None)):
+    require_token(authorization)
+    result=desktop_windows.observe(data,authorization)
+    require_token(authorization)
+    return result
+
+
+@router.post('/phone/windows-tasks/action')
+def act_windows_task(data:desktop_windows.WindowAction,authorization:str|None=Header(default=None)):
+    from .app import _DESKTOP_INPUT_LOCK
+    if not _DESKTOP_INPUT_LOCK.acquire(blocking=False):
+        raise HTTPException(429,"Another Windows input is in progress; refresh the task list")
+    try:
+        require_token(authorization)
+        return desktop_windows.action(data,authorization,authority=lambda:require_token(authorization))
+    finally:_DESKTOP_INPUT_LOCK.release()
+
+
 @router.get('/phone/managed-jobs')
 def managed_windows_jobs(scope:Literal["active","history"]="active",
                          before:Annotated[str|None,Query(pattern=r"^[a-f0-9]{32}$")]=None):
@@ -420,15 +440,18 @@ def windows_file_picker(data: PickerRequest):
     return browse_windows_picker(data,safe_path,relative,[ROOT,*EXTRA_ROOTS])
 
 @router.post('/phone/transfer-batches')
-def submit_transfer_batch(data: batches.BatchRequest):
+def submit_transfer_batch(data: batches.BatchRequest,authorization: str | None=Header(default=None)):
     from .app import safe_path, MAX_UPLOAD
-    return batches.start(data,safe_path,MAX_UPLOAD)
+    return batches.start(data,safe_path,MAX_UPLOAD,worker_key=_export_worker_key(authorization),
+                         authority=lambda:require_token(authorization))
 
 @router.get('/phone/transfers/{key}')
 def phone_transfer_status(key: str,authorization: str | None=Header(default=None)):
-    batch=batches.status(key)
-    if batch is not None:return batch
     worker_key=_export_worker_key(authorization)
+    batch=batches.status(key,worker_key=worker_key)
+    if batch is not None:
+        require_token(authorization)
+        return batch
     verify_resolved_receive_pair(key,worker_key)
     result=transfer_status(key)
     verify_resolved_receive_pair(key,worker_key)
@@ -437,12 +460,13 @@ def phone_transfer_status(key: str,authorization: str | None=Header(default=None
 
 @router.post('/phone/transfers/{key}/cancel')
 def phone_transfer_cancel(key: str,authorization: str | None=Header(default=None)):
-    batch=batches.cancel(key)
-    return batch if batch is not None else cancel_transfer(key,worker_key=_export_worker_key(authorization))
+    worker_key=_export_worker_key(authorization)
+    batch=batches.cancel(key,worker_key=worker_key)
+    return batch if batch is not None else cancel_transfer(key,worker_key=worker_key)
 
 @router.post('/phone/transfers/{key}/resume')
-def phone_transfer_resume(key: str,data: ResumeTransferRequest):
-    if batches.status(key) is not None:
+def phone_transfer_resume(key: str,data: ResumeTransferRequest,authorization: str | None=Header(default=None)):
+    if batches.status(key,worker_key=_export_worker_key(authorization)) is not None:
         raise HTTPException(409,"Inspect individual receipts; resume an interrupted file by its child identity")
     from .app import safe_path
     return resume_transfer(key,data,safe_path)

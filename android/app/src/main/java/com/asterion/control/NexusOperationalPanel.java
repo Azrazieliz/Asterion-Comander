@@ -23,7 +23,7 @@ import java.util.function.Consumer;
 final class NexusOperationalPanel implements AutoCloseable {
     private final Activity owner;private final Executor work;private final IntSupplier allocate;private final BooleanSupplier active;private final Consumer<String> notice;private final ControlCognitionRuntime runtime;
     private int pending=-1;private String mode,project,specialistMode;private JSONObject specialistBrief;private NexusOperationalLibraryClient.Consent consent;private NexusOperationalLibraryClient.ReadLease read;
-    private CancellationSignal stop;private NexusNativeKnowledgeSession knowledge;private NexusSpecialistDelivery specialistPair;private File staged;private NexusOperationalLibraryProtocol.WriteRequest writeRequest;private boolean busy;
+    private CancellationSignal stop;private NexusNativeKnowledgeSession knowledge;private final java.util.LinkedHashMap<String,NexusNativeKnowledgeSession.Selection> knowledgeSelection=new java.util.LinkedHashMap<>();private NexusSpecialistDelivery specialistPair;private File staged;private NexusOperationalLibraryProtocol.WriteRequest writeRequest;private boolean busy;
     NexusOperationalPanel(Activity owner,Executor work,IntSupplier allocate,BooleanSupplier active,Consumer<String> notice,ControlCognitionRuntime runtime){this.owner=owner;this.work=work;this.allocate=allocate;this.active=active;this.notice=notice;this.runtime=runtime;}
     boolean pending(){return pending>=0||busy||knowledge!=null;}
     void startRead(){if(pending())return;new AlertDialog.Builder(owner).setTitle("Choose Nexus source")
@@ -149,12 +149,14 @@ final class NexusOperationalPanel implements AutoCloseable {
     // and fixed read-only helper alone construct the native package requests.
     private void openKnowledge(JSONObject item){busy=true;stop=new CancellationSignal();CancellationSignal cancel=stop;var lease=read;
         work.execute(()->{try{NexusNativeKnowledgeSession opened=NexusNativeKnowledgeSession.open(lease,item.getString("itemId"),item.getString("revision"),cancel,NativeControlKernel::call);
-            owner.runOnUiThread(()->{if(read!=lease||stop!=cancel||cancel.isCanceled()||!active.getAsBoolean()){closeKnowledge(opened);if(read==lease)retire();return;}busy=false;knowledge=opened;knowledgeCategories(opened);});
+            owner.runOnUiThread(()->{if(read!=lease||stop!=cancel||cancel.isCanceled()||!active.getAsBoolean()){closeKnowledge(opened);if(read==lease)retire();return;}busy=false;knowledge=opened;knowledgeSelection.clear();knowledgeCategories(opened);});
         }catch(Exception unavailable){knowledgeFailure(lease,cancel,"The exact native package could not be opened for read-only inspection.");}});
     }
+    private static String recordKey(NexusNativeKnowledgeSession.Selection record){return record.kind()+"\n"+record.id();}
+    private static String recordLabel(NexusNativeKnowledgeSession.Selection r){return r.kind()+" · "+r.id()+(r.type().isBlank()?"":" · "+r.type())+" · "+r.digest().substring(0,12);}
     private void knowledgeCategories(NexusNativeKnowledgeSession session){if(knowledge!=session||!session.current()||!active.getAsBoolean()){retire();return;}
-        new AlertDialog.Builder(owner).setTitle("Nexus native Knowledge records").setMessage(session.identity()+"\nRead the actual selected records; mechanisms are source data, never executed. No conversation or local copy is retained.")
-            .setItems(new String[]{"Objects","Assertions","Relations","Mechanism definitions"},(d,w)->browseKnowledge(session,NexusNativeKnowledgeSession.KINDS.get(w),null,8))
+        new AlertDialog.Builder(owner).setTitle("Nexus native records · "+knowledgeSelection.size()+" selected\n"+session.identity())
+            .setItems(new String[]{"Objects","Assertions","Relations","Mechanism definitions","Review "+knowledgeSelection.size()+" selected records"},(d,w)->{if(w==4)reviewKnowledgeSelection(session);else browseKnowledge(session,NexusNativeKnowledgeSession.KINDS.get(w),null,8);})
             .setNegativeButton("Close access",(d,w)->retire()).setOnCancelListener(d->retire()).show();
     }
     private void browseKnowledge(NexusNativeKnowledgeSession session,String kind,JSONObject cursor,int pageSize){if(knowledge!=session||!session.current()){retire();return;}busy=true;var lease=read;CancellationSignal cancel=stop;
@@ -163,18 +165,46 @@ final class NexusOperationalPanel implements AutoCloseable {
         }catch(Exception unavailable){knowledgeFailure(lease,cancel,"The exact native record page is unavailable within the active read and memory grant.");}});
     }
     private void chooseKnowledgeRecords(NexusNativeKnowledgeSession session,NexusNativeKnowledgeSession.Page page){
-        String[] labels=new String[page.records().size()];boolean[] checked=new boolean[labels.length];for(int i=0;i<labels.length;i++){var r=page.records().get(i);labels[i]=r.id()+(r.type().isBlank()?"":" · "+r.type())+" · "+r.digest().substring(0,12);}
+        if(knowledge!=session||!session.current()||!active.getAsBoolean()){retire();return;}
+        String[] labels=new String[page.records().size()];boolean[] checked=new boolean[labels.length];for(int i=0;i<labels.length;i++){var r=page.records().get(i);labels[i]=recordLabel(r);checked[i]=r.equals(knowledgeSelection.get(recordKey(r)));}
         AlertDialog.Builder dialog=new AlertDialog.Builder(owner).setTitle(page.kind()+" · exact records");
         if(labels.length==0)dialog.setMessage(page.complete()?"No records in this category.":"No records in this page; more remain.");
-        else dialog.setMultiChoiceItems(labels,checked,(d,i,value)->checked[i]=value).setPositiveButton("Ask about selected",(d,w)->{
-            java.util.ArrayList<NexusNativeKnowledgeSession.Selection> records=new java.util.ArrayList<>();for(int i=0;i<checked.length;i++)if(checked[i])records.add(page.records().get(i));if(records.isEmpty()){chooseKnowledgeRecords(session,page);return;}questionKnowledge(session,java.util.List.copyOf(records));});
+        else dialog.setMultiChoiceItems(labels,checked,(d,i,value)->{if(knowledge!=session||!session.current()||!active.getAsBoolean())return;var record=page.records().get(i);if(value)knowledgeSelection.put(recordKey(record),record);else knowledgeSelection.remove(recordKey(record));});
+        dialog.setPositiveButton("Review selected",(d,w)->reviewKnowledgeSelection(session));
         if(!page.complete())dialog.setNeutralButton("Next page",(d,w)->browseKnowledge(session,page.kind(),page.next(),8));
         dialog.setNegativeButton("Categories",(d,w)->knowledgeCategories(session)).setOnCancelListener(d->retire()).show();
     }
-    private void questionKnowledge(NexusNativeKnowledgeSession session,java.util.List<NexusNativeKnowledgeSession.Selection> records){if(knowledge!=session||!session.current()){retire();return;}
-        EditText question=new EditText(owner);question.setHint("Ask Control about these records");StringBuilder summary=new StringBuilder("The following exact record content will be used in a transient native conversation. No executable or external operation is authorized.\n");for(var r:records)summary.append("\n").append(r.kind()).append(" / ").append(r.id()).append(" · ").append(r.digest().substring(0,12));
+    private void reviewKnowledgeSelection(NexusNativeKnowledgeSession session){
+        if(knowledge!=session||!session.current()||!active.getAsBoolean()){retire();return;}
+        if(knowledgeSelection.isEmpty()){notice.accept("Choose at least one original record across the available categories.");knowledgeCategories(session);return;}
+        var records=java.util.List.copyOf(knowledgeSelection.values());String[] labels=records.stream().map(NexusOperationalPanel::recordLabel).toArray(String[]::new);boolean[] selected=new boolean[labels.length];java.util.Arrays.fill(selected,true);
+        AlertDialog.Builder review=new AlertDialog.Builder(owner).setTitle(records.size()+" exact selected records").setMultiChoiceItems(labels,selected,(d,i,on)->selected[i]=on)
+            .setPositiveButton("Ask about selected",(d,w)->{applyKnowledgeSelection(session,records,selected);if(knowledge==session)questionKnowledge(session,java.util.List.copyOf(knowledgeSelection.values()));})
+            .setNegativeButton("Add more records",(d,w)->{applyKnowledgeSelection(session,records,selected);if(knowledge==session)knowledgeCategories(session);}).setOnCancelListener(d->retire());
+        if(records.stream().anyMatch(x->"objects".equals(x.kind())||"relations".equals(x.kind())))review.setNeutralButton("Find linked records",(d,w)->{applyKnowledgeSelection(session,records,selected);if(knowledge==session)expandKnowledgeSelection(session);});
+        review.show();
+    }
+    private void applyKnowledgeSelection(NexusNativeKnowledgeSession session,java.util.List<NexusNativeKnowledgeSession.Selection> records,boolean[] checked){
+        if(knowledge!=session||!session.current()||!active.getAsBoolean()){retire();return;}for(int i=0;i<records.size();i++)if(!checked[i])knowledgeSelection.remove(recordKey(records.get(i)));
+    }
+    private void expandKnowledgeSelection(NexusNativeKnowledgeSession session){
+        if(knowledge!=session||!session.current()||!active.getAsBoolean()){retire();return;}var selected=java.util.List.copyOf(knowledgeSelection.values());
+        if(selected.stream().noneMatch(r->"objects".equals(r.kind())||"relations".equals(r.kind()))){notice.accept("Choose an actual object or relation before discovering neighboring records.");reviewKnowledgeSelection(session);return;}
+        busy=true;var lease=read;CancellationSignal cancel=stop;work.execute(()->{try{var expansion=session.linked(selected);owner.runOnUiThread(()->{if(read!=lease||stop!=cancel||knowledge!=session||!session.current()||!active.getAsBoolean()){if(read==lease)retire();return;}busy=false;reviewLinkedKnowledge(session,expansion);});}
+        catch(Exception unavailable){owner.runOnUiThread(()->{if(read!=lease||stop!=cancel||knowledge!=session)return;busy=false;if(!session.current()||!active.getAsBoolean()){retire();return;}notice.accept("The exact graph neighborhood could not be established within the current read grant. Existing selections are unchanged.");reviewKnowledgeSelection(session);});}});
+    }
+    private void reviewLinkedKnowledge(NexusNativeKnowledgeSession session,NexusNativeKnowledgeSession.Expansion expansion){
+        if(knowledge!=session||!session.current()||!active.getAsBoolean()){retire();return;}var records=expansion.records();String coverage=expansion.complete()?"Actual one-hop original native relations and local endpoint objects.":"Partial neighborhood: "+expansion.limitedRoots()+" traversal(s) reached the native page grant; "+expansion.unresolvedReferences()+" unsupported, missing or foreign endpoint reference(s). No absence beyond inspected records is established.";
+        String[] labels=records.stream().map(NexusOperationalPanel::recordLabel).toArray(String[]::new);boolean[] checked=new boolean[labels.length];
+        AlertDialog.Builder dialog=new AlertDialog.Builder(owner).setTitle("Linked original records").setMessage(coverage+"\nOnly explicitly selected records will enter the question.");
+        if(labels.length==0)dialog.setMessage(coverage+"\nNo additional admitted records returned.");
+        else {android.widget.LinearLayout view=new android.widget.LinearLayout(owner);view.setOrientation(android.widget.LinearLayout.VERTICAL);android.widget.TextView detail=new android.widget.TextView(owner);detail.setText(coverage+"\nSelect exact originals to add.");view.addView(detail);android.widget.ScrollView scroll=new android.widget.ScrollView(owner);android.widget.LinearLayout choices=new android.widget.LinearLayout(owner);choices.setOrientation(android.widget.LinearLayout.VERTICAL);for(int i=0;i<labels.length;i++){final int index=i;android.widget.CheckBox box=new android.widget.CheckBox(owner);box.setText(labels[i]);box.setOnCheckedChangeListener((v,on)->checked[index]=on);choices.addView(box);}scroll.addView(choices);int height=Math.min(owner.getResources().getDisplayMetrics().heightPixels/2,(int)(360*owner.getResources().getDisplayMetrics().density));view.addView(scroll,new android.widget.LinearLayout.LayoutParams(-1,height));dialog.setMessage(null).setView(view);}
+        dialog.setPositiveButton("Add selected records",(d,w)->{if(knowledge!=session||!session.current()||!active.getAsBoolean()){retire();return;}for(int i=0;i<checked.length;i++)if(checked[i])knowledgeSelection.put(recordKey(records.get(i)),records.get(i));reviewKnowledgeSelection(session);}).setNegativeButton("Back",(d,w)->reviewKnowledgeSelection(session)).setOnCancelListener(d->retire()).show();
+    }
+    private void questionKnowledge(NexusNativeKnowledgeSession session,java.util.List<NexusNativeKnowledgeSession.Selection> records){if(knowledge!=session||!session.current()){retire();return;}if(records.isEmpty()){knowledgeCategories(session);return;}
+        EditText question=new EditText(owner);question.setHint("Ask Control about these records");StringBuilder summary=new StringBuilder("The following exact record content will be used in a transient native conversation. No executable or external operation is authorized.\n");for(var r:records)summary.append("\n").append(recordLabel(r));
         new AlertDialog.Builder(owner).setTitle("Ask about native Knowledge").setMessage(summary.toString()).setView(question)
-            .setNegativeButton("Close access",(d,w)->retire()).setOnCancelListener(d->retire()).setPositiveButton("Ask",(d,w)->{String q=question.getText().toString().trim();if(q.isEmpty()){retire();return;}askKnowledge(session,records,q);}).show();
+            .setNegativeButton("Back to selection",(d,w)->reviewKnowledgeSelection(session)).setOnCancelListener(d->retire()).setPositiveButton("Ask",(d,w)->{String q=question.getText().toString().trim();if(q.isEmpty()){reviewKnowledgeSelection(session);return;}askKnowledge(session,records,q);}).show();
     }
     private void askKnowledge(NexusNativeKnowledgeSession session,java.util.List<NexusNativeKnowledgeSession.Selection> records,String question){if(knowledge!=session||!session.current()){retire();return;}busy=true;var lease=read;CancellationSignal cancel=stop;
         work.execute(()->{try{JSONObject answer=session.ask(records,question,runtime::answerTextJob);String text=ControlCognitivePresentation.interaction(answer.getJSONObject("nativeResult")).text();JSONObject original=answer.getJSONObject("sourceReceipt");StringBuilder trace=new StringBuilder("\n\nOriginal package revision: "+original.getString("sourceRevision")+"\nOriginal package SHA-256: "+original.getString("sourceSha256")+"\nReviewed record digests:");JSONArray receipts=answer.getJSONArray("actualSelectedRecordReceipts");for(int i=0;i<receipts.length();i++){JSONObject r=receipts.getJSONObject(i);trace.append("\n").append(r.getString("recordKind")).append(" / ").append(r.getString("recordId")).append(" · ").append(r.getString("recordDigest"));}trace.append("\nSelected records only; no whole-package understanding, retention or execution established.");
@@ -192,6 +222,6 @@ final class NexusOperationalPanel implements AutoCloseable {
     private void publish(NexusOperationalLibraryClient.WriteLease lease){busy=true;stop=new CancellationSignal();CancellationSignal cancel=stop;File file=staged;NexusOperationalLibraryProtocol.WriteRequest request=writeRequest;String ownerProject=project;work.execute(()->{try(lease){JSONObject receipt=lease.create(file,request,ownerProject,cancel);owner.runOnUiThread(()->{busy=false;if(active.getAsBoolean()&&!cancel.isCanceled())new AlertDialog.Builder(owner).setTitle("Nexus Knowledge publication verified").setMessage("Project "+receipt.optString("projectId")+"\nCollection "+receipt.optString("collectionId")+"\nExact committed revision "+receipt.optString("revision")).setPositiveButton("Done",null).show();retire();});}catch(Exception unavailable){failed("No exact committed Nexus receipt was obtained. The create will not be replayed. Check the existing Nexus collection/approval before any new attempt.");}});}
     private void failed(String text){owner.runOnUiThread(()->{busy=false;if(active.getAsBoolean())notice.accept(text);retire();});}
     void suspendActive(){if(knowledge!=null){retire();return;}if(busy&&stop!=null)stop.cancel();else if(read!=null&&pending<0)retire();}
-    private void retire(){if(stop!=null)stop.cancel();NexusNativeKnowledgeSession opened=knowledge;knowledge=null;if(opened!=null)closeKnowledge(opened);if(specialistPair!=null){specialistPair.close();specialistPair=null;}stop=null;busy=false;if(read!=null)read.close();read=null;consent=null;mode=null;if(staged!=null)staged.delete();staged=null;writeRequest=null;project=null;specialistMode=null;specialistBrief=null;}
+    private void retire(){if(stop!=null)stop.cancel();NexusNativeKnowledgeSession opened=knowledge;knowledge=null;knowledgeSelection.clear();if(opened!=null)closeKnowledge(opened);if(specialistPair!=null){specialistPair.close();specialistPair=null;}stop=null;busy=false;if(read!=null)read.close();read=null;consent=null;mode=null;if(staged!=null)staged.delete();staged=null;writeRequest=null;project=null;specialistMode=null;specialistBrief=null;}
     @Override public void close(){pending=-1;retire();}
 }

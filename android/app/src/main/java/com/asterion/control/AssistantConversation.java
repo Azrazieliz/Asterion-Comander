@@ -35,7 +35,8 @@ final class AssistantConversation {
         JSONObject nativeWholeProjectProposal; // current process exact native source proposal, never restored from text
         JSONObject retainedGeneratedSource; // exact task and portfolio pins, never source text or authority
         JSONObject nativeOutcomePresentation; // delivered display accounting only; no action authority
-        JSONObject retainedElysiumOrdinaryExchange; // exact owner-approved original typed exchange; never copied in a fork
+        JSONObject retainedElysiumOrdinaryExchange; // exact owner-approved original exchange; never copied in a fork
+        boolean retainedElysiumVoiceText; // text provenance only, never raw acoustic or identity evidence
         JSONObject nativeOriginalOwnerSourceIdentity; // exact current native input source identity, never correctness
         JSONObject nativeOriginalOwnerCorrectionLanguage; // exact current original owner wording; not an assistant correctness receipt
         JSONArray explicitOwnerReplyOutcomeReviews; // owner-selected original reply + later exact original review turn
@@ -263,7 +264,7 @@ final class AssistantConversation {
         copy.title=title+" · revision";copy.project=project;copy.researchSelection=researchSelection;
         for(Message m:messages){Message cloned=new Message(m.id,m.role,m.text,m.state);
             cloned.sourceId=m.sourceId;cloned.sourceName=m.sourceName;cloned.sourceProject=m.sourceProject;cloned.reviewedSources=m.reviewedSources;
-            cloned.omittedContextMessages=m.omittedContextMessages;cloned.omittedReferenceBlocks=m.omittedReferenceBlocks;cloned.actionRecord=m.actionRecord;cloned.interfaceState=m.interfaceState;cloned.captureComparison=m.captureComparison;cloned.reviewedEvidence=m.reviewedEvidence;cloned.visual=m.visual;cloned.visualEvidence=m.visualEvidence;cloned.nativeVisual=AssistantNativeVisual.restore(m.nativeVisual);cloned.nativePublication=AssistantNativePublication.restore(m.nativePublication);cloned.nativeOutcomePresentation=ControlObjectiveOutcome.restorePresentationSummary(m.nativeOutcomePresentation,m.text);cloned.nativeDeliveryWarning=m.nativeDeliveryWarning;cloned.nativeReferenceHypothesis=m.nativeReferenceHypothesis;copy.messages.add(cloned);}
+            cloned.omittedContextMessages=m.omittedContextMessages;cloned.omittedReferenceBlocks=m.omittedReferenceBlocks;cloned.actionRecord=m.actionRecord;cloned.interfaceState=m.interfaceState;cloned.captureComparison=m.captureComparison;cloned.reviewedEvidence=m.reviewedEvidence;cloned.visual=m.visual;cloned.visualEvidence=m.visualEvidence;cloned.nativeVisual=AssistantNativeVisual.restore(m.nativeVisual);cloned.nativePublication=AssistantNativePublication.restore(m.nativePublication);cloned.nativeOutcomePresentation=ControlObjectiveOutcome.restorePresentationSummary(m.nativeOutcomePresentation,m.text);cloned.nativeDeliveryWarning=m.nativeDeliveryWarning;cloned.nativeReferenceHypothesis=m.nativeReferenceHypothesis;cloned.retainedElysiumVoiceText=m.retainedElysiumVoiceText;copy.messages.add(cloned);}
         return copy;
     }
     boolean running(){return !messages.isEmpty()&&messages.get(messages.size()-1).state.equals("running");}

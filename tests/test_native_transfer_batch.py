@@ -764,3 +764,112 @@ def test_batch_status_does_not_read_unmatched_child_receipt(env,monkeypatch):
     monkeypatch.setattr(t,"transfer_status",lambda _:pytest.fail("Unbound child status must not dispatch"))
     status=b.status(BATCH)
     assert status["state"]=="outcome_unknown" and status["files_verified"]==0
+
+
+def test_bound_reverse_batch_child_receipt_survives_recovery_only_for_original_pair(env):
+    peer,safe,_,dest,_,reverse=env
+    original="a"*64; replacement="b"*64
+    peer.change_export=True
+    b.start(reverse(),safe,worker_key=original)
+    row=b.status(BATCH,worker_key=original)
+    child=row["children"][0]
+    assert row["state"]=="outcome_unknown" and child["state"]=="outcome_unknown"
+    assert j.read_transfer_batch(BATCH)[1]["worker_key"]==original
+    assert j.get_transfer_receipt(child["id"])["receive_worker_key"]==original
+    assert original not in json.dumps(row) and peer.reads==[]
+    request=t.ExportReceiveRequest(export_id=child["export_id"],pc_path=str(dest/child["name"]))
+    for operation in (lambda:b.status(BATCH,worker_key=replacement),
+                      lambda:b.cancel(BATCH,worker_key=replacement),
+                      lambda:b.start(reverse(),safe,worker_key=replacement),
+                      lambda:t.verify_resolved_receive_pair(child["id"],replacement),
+                      lambda:t.start_export_receive(request,safe,expected_id=child["id"],worker_key=replacement)):
+        with pytest.raises(HTTPException):operation()
+    assert not j.read_transfer_batch(BATCH)[1].get("stop_requested") and peer.reads==[]
+    peer.pair["token"]="y"*64
+    with pytest.raises(HTTPException):b.status(BATCH,worker_key=original)
+    with pytest.raises(HTTPException):t.start_export_receive(request,safe,expected_id=child["id"],worker_key=original)
+    peer.pair["token"]=PAIR["token"]
+    # Reconnect the original worker and explicitly resume the exact child;
+    # neither parent nor its unsubmitted siblings are replayed.
+    t._jobs.clear();peer.change_export=False
+    assert t.start_export_receive(request,safe,expected_id=child["id"],worker_key=original)["id"]==child["id"]
+    row=b.status(BATCH,worker_key=original)
+    assert row["files_verified"]==1 and [c["state"] for c in row["children"]]==["completed","not_submitted","not_submitted"]
+    assert {f.name:f.read_bytes() for f in dest.iterdir()}=={child["name"]:DATA[child["name"]]}
+    before=list(peer.reads)
+    b.start(reverse(),safe,worker_key=original)
+    assert peer.reads==before
+
+
+def test_bound_parent_revocation_prevents_later_child_dispatch(env,monkeypatch):
+    peer,safe,_,dest,_,reverse=env
+    allowed=True
+    def authority():
+        if not allowed:raise HTTPException(401,"Original bearer revoked")
+    original=b._accept
+    def revoke(child,row):
+        nonlocal allowed
+        original(child,row)
+        allowed=False
+    monkeypatch.setattr(b,"_accept",revoke)
+    b.start(reverse(),safe,worker_key="a"*64,authority=authority)
+    row=b.status(BATCH,worker_key="a"*64)
+    assert row["files_verified"]==1
+    assert [c["state"] for c in row["children"]]==["completed","not_submitted","not_submitted"]
+    assert {f.name:f.read_bytes() for f in dest.iterdir()}=={"one.bin":DATA["one.bin"]}
+    assert {ident for ident,_ in peer.reads}=={"1"*32}
+
+
+def test_original_batch_scope_refuses_successor_pair_before_any_admission(env,monkeypatch):
+    peer,safe,_,dest,_,reverse=env
+    worker=hashlib.sha256(("w"*48).encode()).hexdigest()
+    pin=b._batch_scope_pin(BATCH,"phone_to_pc",t._pairing_key(peer.pair),worker)
+    original=b.BatchRequest.model_validate({**reverse().model_dump(exclude_none=True),"scope_pin":pin})
+    peer.pair["token"]="y"*64 # changed during the Android request's flight
+    with pytest.raises(HTTPException) as exc:b.start(original,safe,worker_key=worker)
+    assert exc.value.status_code==409 and peer.list_calls==0 and peer.reads==[]
+    assert j.read_transfer_batch(BATCH) is None and not list(dest.iterdir())
+    peer.pair["token"]=PAIR["token"]
+    with pytest.raises(HTTPException):b.start(original,safe,worker_key="f"*64)
+    with pytest.raises(HTTPException):b.start(original,safe)
+    assert peer.list_calls==0 and j.read_transfer_batch(BATCH) is None
+    # Change while planning, after actual read-only inventory but before the
+    # durable parent admission. No child is admitted or dispatched.
+    prepare=b._prepare
+    def changed(*args,**kwargs):
+        plans=prepare(*args,**kwargs)
+        peer.pair["token"]="y"*64
+        return plans
+    monkeypatch.setattr(b,"_prepare",changed)
+    with pytest.raises(HTTPException):b.start(original,safe,worker_key=worker)
+    assert j.read_transfer_batch(BATCH) is None and peer.reads==[] and not list(dest.iterdir())
+    monkeypatch.setattr(b,"_prepare",prepare);peer.pair["token"]=PAIR["token"]
+    b.start(original,safe,worker_key=worker)
+    assert b.status(BATCH,worker_key=worker)["files_verified"]==3
+    previous=list(peer.reads)
+    b.start(original,safe,worker_key=worker)
+    assert peer.reads==previous
+    with pytest.raises(HTTPException):b.start(reverse(),safe,worker_key=worker)
+    assert peer.reads==previous
+
+
+def test_android_and_worker_batch_scope_pin_match_exact_bytes(tmp_path):
+    import os,shutil,subprocess
+    jdk=os.environ.get("CONTROL_JDK")
+    java=str(Path(jdk)/"bin/java") if jdk else shutil.which("java")
+    javac=str(Path(jdk)/"bin/javac") if jdk else shutil.which("javac")
+    if not java or not javac:pytest.skip("JDK required")
+    base=Path(__file__).resolve().parents[1]/"android/app/src/main/java/com/asterion/control"
+    main=(base/"MainActivity.java").read_text()
+    protocol=(base/"NexusLibraryProtocol.java").read_text()
+    helper=main[main.index("  static String batchScopePin("):main.index("  private void submitBatch(",main.index("  static String batchScopePin("))]
+    hashing=protocol[protocol.index("    static String hash("):protocol.index("    static final class Grant")]
+    (tmp_path/"Scope.java").write_text("import java.nio.charset.StandardCharsets;import java.security.MessageDigest;\n"+
+        "class NexusLibraryProtocol{"+hashing+"}\npublic class Scope{"+helper+
+        "public static void main(String[] args)throws Exception{System.out.println(batchScopePin(args[0],args[1],args[2],args[3]));}}")
+    subprocess.run([javac,"-d",str(tmp_path),str(tmp_path/"Scope.java")],check=True,timeout=20)
+    phone,windows="p"*48+"é","w"*48
+    for direction in ("pc_to_phone","phone_to_pc"):
+        observed=subprocess.check_output([java,"-cp",str(tmp_path),"Scope",BATCH,direction,phone,windows],text=True,timeout=10).strip()
+        expected=b._batch_scope_pin(BATCH,direction,hashlib.sha256(phone.encode()).hexdigest(),hashlib.sha256(windows.encode()).hexdigest())
+        assert observed==expected

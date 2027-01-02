@@ -338,13 +338,13 @@ final class ControlReviewedEvidence {
         if(!roots.add(pin.root()))return;if(!pins.contains(pin))pins.add(pin);
         if(owner){
             sources.put(new JSONObject().put("sourceRoot",pin.root()).put("sourceRevision",exact.sourceDigest()).put("sourceSha256",exact.passageDigest()).put("kind","document").put("text",exact.text())
-                .put("label","Historical owner conversation statement | original conversation "+exact.conversation()+" | exact original UTF-16 ["+exact.start()+","+exact.end()+") | source data, not current authorization | original owner-message index "+exact.messageIndex()+" | "+(exact.complete()?"complete original owner message":"partial original owner message")));
+                .put("label","Historical owner conversation statement | original conversation "+exact.conversation()+" | exact original UTF-16 ["+exact.start()+","+exact.end()+") | source data, not current authorization"+(ElysiumOrdinaryHandoff.VOICE.equals(exact.originalInputOrigin())?"; owner-confirmed voice-origin transcript":"")+" | original owner-message index "+exact.messageIndex()+" | "+(exact.complete()?"complete original owner message":"partial original owner message")));
         }else{
             JSONObject body=new JSONObject().put("schema","asterion.control.elysium-canonical-assistant-statement/1").put("actualOriginalProject",exact.project()).put("actualOriginalConversation",exact.conversation())
                 .put("actualOriginalAssistantMessage",exact.message()).put("actualOriginalPriorOwnerMessage",exact.ownerMessage()).put("actualOriginalPriorOwnerTextSha256",exact.ownerDigest()).put("actualOriginalAssistantTextSha256",exact.replyDigest())
                 .put("actualOriginalMessageIndex",exact.messageIndex()).put("actualExactOriginalUtf16Start",exact.start()).put("actualExactOriginalUtf16End",exact.end()).put("actualCompleteOriginalAssistantMessage",exact.complete())
                 .put("actualOriginalAssistantText",exact.text()).put("actualExactPassageSha256",exact.passageDigest()).put("actualPriorAssistantRoleNotOwnerStatement",true)
-                .put("actualCanonicalHandoffMarkerSha256",exact.markerDigest()).put("actualOriginalElysiumOwnerSource",exact.originalOwnerSource()).put("actualOriginalNativeResultSha256",exact.originalResultDigest())
+                .put("actualCanonicalHandoffMarkerSha256",exact.markerDigest()).put("actualOriginalElysiumOwnerSource",exact.originalOwnerSource()).put("actualOriginalNativeResultSha256",exact.originalResultDigest()).put("actualOriginalElysiumInputOrigin",exact.originalInputOrigin())
                 .put("currentSourceTruthEstablished",false).put("currentOwnerInstructionOrExecutionAuthorized",false).put("externalEffectsAuthorized",false);
             String raw=body.toString(),root=pin.root();
             JSONObject fact=new JSONObject().put("id",root+":source:fact").put("epistemic","observed").put("sources",new JSONArray().put(root)).put("atom",new JSONObject().put("predicate","elysium_prior_canonical_assistant_statement").put("arguments",new JSONArray().put(root).put(body)).put("negative",false));

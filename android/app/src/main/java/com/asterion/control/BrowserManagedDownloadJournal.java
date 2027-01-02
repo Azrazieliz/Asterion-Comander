@@ -76,6 +76,52 @@ final class BrowserManagedDownloadJournal {
             commit(prefs,entries);
         }
     }
+    /** A terminal failure may be retried only once through this original
+     * receipt. The reservation precedes OS dispatch; uncertainty never
+     * authorizes a duplicate enqueue after a restart. */
+    static CancelIdentity retryIdentity(SharedPreferences prefs,long id)throws Exception{
+        synchronized(LOCK){
+            CancelIdentity identity=cancelIdentity(prefs,id);
+            JSONObject row=find(new JSONArray(prefs.getString(KEY,"[]")),id);
+            if(row.has("retry_started_ms")||row.has("retry_id"))
+                throw new IOException("Retry already attempted. Check Android Downloads.");
+            return identity;
+        }
+    }
+    static void reserveRetry(SharedPreferences prefs,CancelIdentity review,long now)throws Exception{
+        synchronized(LOCK){
+            if(!review.equals(retryIdentity(prefs,review.id())))throw new IOException("Download changed.");
+            JSONArray entries=new JSONArray(prefs.getString(KEY,"[]"));
+            find(entries,review.id()).put("retry_started_ms",now);
+            commit(prefs,entries);
+        }
+    }
+    static void releaseUndispatchedRetry(SharedPreferences prefs,CancelIdentity review)throws Exception{
+        synchronized(LOCK){
+            JSONArray entries=new JSONArray(prefs.getString(KEY,"[]"));
+            JSONObject row=find(entries,review.id());
+            if(!review.equals(cancelIdentity(prefs,review.id()))||!row.has("retry_started_ms")||row.has("retry_id"))
+                throw new IOException("Retry reservation changed.");
+            row.remove("retry_started_ms");
+            commit(prefs,entries);
+        }
+    }
+    static void retainRetry(SharedPreferences prefs,CancelIdentity review,long newId,long now)throws Exception{
+        synchronized(LOCK){
+            JSONArray previous=new JSONArray(prefs.getString(KEY,"[]")),next=new JSONArray();
+            JSONObject old=find(previous,review.id());
+            if(!review.equals(cancelIdentity(prefs,review.id()))||!old.has("retry_started_ms")||old.has("retry_id")||newId<=0)
+                throw new IOException("Retry reservation changed.");
+            for(int i=0;i<previous.length();i++)if(sameId(previous.optJSONObject(i),newId))
+                throw new IOException("Retry identity already recorded.");
+            old.put("retry_id",newId);
+            next.put(new JSONObject().put("id",newId).put("host",review.host()).put("queued_ms",now));
+            next.put(old);
+            for(int i=0;i<previous.length()&&next.length()<LIMIT;i++)
+                if(!sameId(previous.optJSONObject(i),review.id()))next.put(previous.get(i));
+            commit(prefs,next);
+        }
+    }
     private static BrowserDownloadContract.DestinationEvidence retained(JSONObject row,String uri,long expected)throws IOException{
         if(!row.has(BASELINE))return null;
         JSONObject checkpoint=row.optJSONObject(BASELINE);

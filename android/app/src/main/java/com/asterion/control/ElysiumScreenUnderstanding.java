@@ -1540,14 +1540,30 @@ final class ElysiumScreenUnderstanding {
         }
         private boolean nonOrdinaryConversationUsed;
         private ElysiumOrdinaryHandoff.Exchange ordinaryExchange;private long ordinaryExchangeGeneration;
-        /** Only actual completed typed dialogue, never an acoustic candidate,
-         * sensor interpretation, Work, initiative/action or imported graph. */
+        /** Retention is only ordinary text. The exact accepted voice
+         * transcript is separately owner-reviewed before saving; no original
+         * acoustic source, sensor, Work, initiative/action or graph transfers. */
         private synchronized void observeOrdinaryRetentionScope(JSONObject request){
             ordinaryExchange=null;if(nonOrdinaryConversationUsed)return;
-            if(!anchoredForeground()||!request.optBoolean("actualForegroundConversationWithoutVisualCapture")||request.optBoolean("nativeSpeechExpressionRequested")||request.has("actualForegroundCameraPhotoOnly")||hasCameraPhoto()||hasVisualObservation()||foregroundAnchor==null||characterKnowledge!=null||characterRepresentation!=null||!voiceSources.isEmpty()||!untranscribedAcousticSources.isEmpty()){nonOrdinaryConversationUsed=true;return;}
+            if(!anchoredForeground()||!request.optBoolean("actualForegroundConversationWithoutVisualCapture")||request.has("actualForegroundCameraPhotoOnly")||hasCameraPhoto()||hasVisualObservation()||foregroundAnchor==null||characterKnowledge!=null||characterRepresentation!=null||!untranscribedAcousticSources.isEmpty()){nonOrdinaryConversationUsed=true;return;}
             JSONArray sources=request.optJSONArray("reviewedSources");if(sources==null){nonOrdinaryConversationUsed=true;return;}
             for(int i=0;i<sources.length();i++){JSONObject source=sources.optJSONObject(i);String root=source==null?"":source.optString("sourceRoot");
-                if(!foregroundAnchor.optString("sourceRoot").equals(root)&&!canonicalOwnerSources.containsKey(root)){nonOrdinaryConversationUsed=true;return;}}
+                if(!foregroundAnchor.optString("sourceRoot").equals(root)&&!canonicalOwnerSources.containsKey(root)&&!voiceSources.containsKey(root)){nonOrdinaryConversationUsed=true;return;}}
+        }
+        private boolean exactCurrentVoiceTranscript(JSONObject request)throws Exception{
+            String ownerSource=ControlNativeCognition.transientSourceIdentity(request),text=request.getString("text");int matches=0;
+            for(JSONObject source:voiceSources.values()){
+                JSONObject body=new JSONObject(source.getString("text"));
+                if(!"asterion.control.elysium-reviewed-foreground-voice-source/2".equals(body.opt("schema"))||
+                    !Boolean.TRUE.equals(body.opt("actualNoScreenObservationSelected"))||!foregroundAnchor.optString("sourceRoot").equals(body.opt("actualForegroundConversationSourceRoot")))return false;
+                JSONObject accepted=body.getJSONObject("actualNativeSpeechRecognitionCandidateReceipt");
+                if(ownerSource.equals(accepted.opt("actualNativeUtteranceSource"))){
+                    if(!text.equals(accepted.opt("actualRecognitionCandidateText"))||!ControlReviewedEvidence.sha(text).equals(accepted.opt("actualRecognitionCandidateTextSha256"))||
+                        !Boolean.TRUE.equals(accepted.opt("actualAcceptedNativeRecognitionDispatch"))||!ElysiumReviewedVoiceSource.valid(source,foregroundAnchor.getString("sourceRoot"),utteranceSources,ownerSource,text))return false;
+                    matches++;
+                }
+            }
+            return matches==1;
         }
         private void retainOrdinaryCandidate(JSONObject request,JSONObject result,ControlObjectiveOutcome.View outcome){
             ordinaryExchange=null;JSONObject context=result.optJSONObject("context"),answers=result.optJSONObject("answers");
@@ -1556,17 +1572,36 @@ final class ElysiumScreenUnderstanding {
             try{
                 var shown=ControlCognitivePresentation.interaction(result);
                 if(shown==null||!shown.objectiveComplete()||!shown.communicative()||shown.exactActionProposal()||!"completed".equals(shown.state())||answers==null||answers.has("nativePublication")&&!answers.isNull("nativePublication")||answers.has("execution")&&!answers.isNull("execution")||answers.has("candidate")&&!answers.isNull("candidate")||answers.has("nativeVisual")&&!answers.isNull("nativeVisual")||AssistantCapabilities.proposal(shown.text())!=null)return;
-                JSONObject summary=ControlObjectiveOutcome.presentationSummary(outcome,shown.text());
-                var candidate=new ElysiumOrdinaryHandoff.Exchange(conversation(),ControlNativeCognition.transientSourceIdentity(request),request.getString("text"),shown.text(),summary,ControlCognitiveTasks.requestSha256(result));
+                boolean voice=request.optBoolean("nativeSpeechExpressionRequested");
+                if(voice&&(!exactCurrentVoiceTranscript(request)||answers.has("actualNativeConditionalAcousticClarification")&&!answers.isNull("actualNativeConditionalAcousticClarification")||
+                    AssistantNativeSpeech.distinctConditionalAcousticMeaning(result)))return;
+                String displayed=shown.text();
+                if(voice){
+                    String exactNative=result.optString("answer","");
+                    String speechText=NativeReadbackText.prose(shown.communicative()&&!exactNative.isBlank()?exactNative:shown.text());
+                    // The speech host can remove code/structured content.
+                    // Offer retention only when the displayed native answer
+                    // remains exactly the ordinary response, not a rewrite.
+                    if(!displayed.equals(speechText))return;
+                }
+                JSONObject summary=ControlObjectiveOutcome.presentationSummary(outcome,displayed);
+                var candidate=new ElysiumOrdinaryHandoff.Exchange(conversation(),ControlNativeCognition.transientSourceIdentity(request),request.getString("text"),displayed,summary,ControlCognitiveTasks.requestSha256(result),voice?ElysiumOrdinaryHandoff.VOICE:ElysiumOrdinaryHandoff.TYPED);
                 if(candidate.valid()){ordinaryExchange=candidate;ordinaryExchangeGeneration=sourceGeneration;}
             }catch(Exception|OutOfMemoryError unavailable){/* No retention offer without exact original proof. */}
         }
         synchronized ElysiumOrdinaryHandoff.Exchange ordinaryExchangePresented(String question,String shown){
-            var candidate=ordinaryExchange;return ordinaryExchangeCurrent(candidate)&&candidate.ownerText().equals(question)&&candidate.replyText().equals(shown)?candidate:null;
+            var candidate=ordinaryExchange;return ordinaryExchangeCurrent(candidate)&&!candidate.voiceOrigin()&&candidate.ownerText().equals(question)&&candidate.replyText().equals(shown)?candidate:null;
+        }
+        synchronized ElysiumOrdinaryHandoff.Exchange voiceExchangePresented(String displayed){
+            var candidate=ordinaryExchange;
+            return ordinaryExchangeCurrent(candidate)&&candidate.voiceOrigin()&&candidate.replyText().equals(displayed)?candidate:null;
         }
         synchronized boolean ordinaryExchangeCurrent(ElysiumOrdinaryHandoff.Exchange candidate){
             if(candidate==null||ordinaryExchange!=candidate||ordinaryExchangeGeneration!=sourceGeneration||!current()||!ControlAssistantPreferences.reuseHistory(app)||!candidate.ownerSource().equals(lastCommittedUtteranceSource))return false;
-            try{return canonicalOwnerPin==null||canonicalOwnerPin.current(app);}catch(Exception unavailable){return false;}
+            try{
+                if(candidate.voiceOrigin()){int matches=0;for(JSONObject source:voiceSources.values()){JSONObject b=new JSONObject(source.getString("text")),r=b.getJSONObject("actualNativeSpeechRecognitionCandidateReceipt");if(candidate.ownerSource().equals(r.opt("actualNativeUtteranceSource"))&&candidate.ownerText().equals(r.opt("actualRecognitionCandidateText"))&&"asterion.control.elysium-reviewed-foreground-voice-source/2".equals(b.opt("schema")))matches++;}if(matches!=1)return false;}
+                return canonicalOwnerPin==null||canonicalOwnerPin.current(app);
+            }catch(Exception unavailable){return false;}
         }
         private JSONObject commitResult(JSONObject request,JSONObject result,long exactSourceGeneration,Object activeTracking,BooleanSupplier cancelled)throws Exception{
             check(cancelled);if(activeTracking!=null&&!capture.trackingReviewCurrent(activeTracking)){synchronized(this){retireTrackingIfRevoked();}throw new InterruptedException("elysium_continuous_tracking_revoked");}

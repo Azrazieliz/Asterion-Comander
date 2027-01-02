@@ -51,6 +51,15 @@ public final class ElysiumOverlayService extends Service {
     private final String notificationGeneration=java.util.UUID.randomUUID().toString();
     private final FrameGate frames=new FrameGate();
     private ElysiumInitiative.Proposal visibleInitiative,readerInitiative;
+    private ElysiumContextReflection.Proposal visibleReflection,readerReflection;
+    private ElysiumContextReflection.Scope visibleReflectionScope,readerReflectionScope;
+    private volatile long nextReflectionScan;
+    private final Runnable reflectionCueGrantCheck=new Runnable(){public void run(){
+        if(visibleReflection==null)return;
+        if(!reflectionOwnerCurrent(visibleReflectionScope)){setInitiativeCue(null);refresh();return;}
+        ui.postDelayed(this,250);
+    }};
+    private ElysiumReflectionHandoff.Pending pendingReflectionHandoff;
     private volatile long nextInitiativeScan;
     private boolean initiativeReviewPending;
     private long initiativeReviewEpoch;
@@ -73,9 +82,10 @@ public final class ElysiumOverlayService extends Service {
     private long screenPointerTicket,screenPointerTurn,screenPointerExpires,screenPointerVerified;
     private boolean screenPointerPending;
     private volatile long screenPointerRequestEpoch;
-    private record ScreenTranslationResult(long ticket,String text,JSONObject nativePresence,JSONObject nativeFrontier,JSONObject nativeTextContinuation){
-        ScreenTranslationResult(long ticket,String text){this(ticket,text,null,null,null);}
-        ScreenTranslationResult(long ticket,String text,JSONObject nativePresence){this(ticket,text,nativePresence,null,null);}
+    private record ScreenTranslationResult(long ticket,String text,JSONObject nativePresence,JSONObject nativeFrontier,JSONObject nativeTextContinuation,JSONObject contextualReview){
+        ScreenTranslationResult(long ticket,String text){this(ticket,text,null,null,null,null);}
+        ScreenTranslationResult(long ticket,String text,JSONObject nativePresence){this(ticket,text,nativePresence,null,null,null);}
+        ScreenTranslationResult(long ticket,String text,JSONObject nativePresence,JSONObject nativeFrontier,JSONObject nativeTextContinuation){this(ticket,text,nativePresence,nativeFrontier,nativeTextContinuation,null);}
     }
     private final java.util.concurrent.atomic.AtomicReference<ScreenTranslationResult> screenTranslationReturn=new java.util.concurrent.atomic.AtomicReference<>();
     private final Runnable translationGrantCheck=new Runnable(){public void run(){
@@ -282,6 +292,7 @@ public final class ElysiumOverlayService extends Service {
         }
         if("quiet".equals(key)&&presence!=null){boolean quiet=prefs.getBoolean("quiet",false);presence.setQuiet(quiet);if(quiet&&floating!=null)floating.pauseMotion();if(quiet){clearInitiative();retireWorkerPresence();}else refresh();}
         if("initiative_reviewed".equals(key)){nextInitiativeScan=0;refresh();}
+        if("reflection_reviewed".equals(key)){nextReflectionScan=0;refresh();}
     });
     private AppOpsManager overlayOps;
     private final AppOpsManager.OnOpChangedListener overlayGrantChanged=(op,packageName)->{
@@ -376,7 +387,7 @@ public final class ElysiumOverlayService extends Service {
                 info.addAction(new AccessibilityNodeInfo.AccessibilityAction(0x01000005,"Toggle Elysium quiet mode"));
                 info.addAction(new AccessibilityNodeInfo.AccessibilityAction(0x01000006,"Open Work workspace"));
                 info.addAction(new AccessibilityNodeInfo.AccessibilityAction(0x01000007,"Talk with Elysium"));
-                if(visibleInitiative!=null)info.addAction(new AccessibilityNodeInfo.AccessibilityAction(0x01000008,"Review Elysium's suggestion"));
+                if(visibleInitiative!=null||visibleReflection!=null)info.addAction(new AccessibilityNodeInfo.AccessibilityAction(0x01000008,"Review Elysium's suggestion"));
             }
             @Override public boolean performAccessibilityAction(View host,int action,android.os.Bundle args){
                 if(action==AccessibilityNodeInfo.ACTION_DISMISS){hide();return true;}
@@ -856,7 +867,7 @@ public final class ElysiumOverlayService extends Service {
         android.widget.LinearLayout content=new android.widget.LinearLayout(new android.view.ContextThemeWrapper(overlayContext,android.R.style.Theme_Material_Dialog_Alert));
         content.setOrientation(android.widget.LinearLayout.VERTICAL);content.setPadding(24,16,24,16);
         android.widget.TextView state=new android.widget.TextView(content.getContext()),heard=new android.widget.TextView(content.getContext()),answer=new android.widget.TextView(content.getContext());
-        state.setText((lease.hasVisualObservation()?"Start a local, foreground conversation about the already selected screen. ":lease.hasCameraPhoto()?"Start a local conversation about the owner-reviewed still camera photo. No new capture occurs. ":"Start a local, foreground conversation with Elysium. No screen or camera is observed. ")+ "Requires an accepted native recognition model and uses the existing experimental local voice synthesis. Voice quality remains unqualified. The microphone closes before each answer. With history reuse enabled, Elysium can use prior ordinary owner statements and their eligible prior assistant replies from the selected Control conversation as read-only attributed text. Sensor and action content is not imported. Prior assistant claims are not verified facts. No foreground transcript or raster is saved.");
+        state.setText((lease.hasVisualObservation()?"Start a local, foreground conversation about the already selected screen. ":lease.hasCameraPhoto()?"Start a local conversation about the owner-reviewed still camera photo. No new capture occurs. ":"Start a local, foreground conversation with Elysium. No screen or camera is observed. ")+ "Requires an accepted native recognition model and uses the existing experimental local voice synthesis. Voice quality remains unqualified. The microphone closes before each answer. With history reuse enabled, Elysium can use prior ordinary owner statements and their eligible prior assistant replies from the selected Control conversation as read-only attributed text. Sensor and action content is not imported. Prior assistant claims are not verified facts. No foreground transcript or raster is saved automatically. Exact ordinary voice-origin text may be retained only after your explicit review.");
         heard.setTextIsSelectable(true);answer.setTextIsSelectable(true);content.addView(state);content.addView(heard);content.addView(answer);
         android.widget.Button start=new android.widget.Button(content.getContext()),finish=new android.widget.Button(content.getContext()),stop=new android.widget.Button(content.getContext());
         start.setText("Start talking");finish.setText("Finish utterance");stop.setText("Stop microphone and speech");content.addView(start);
@@ -866,6 +877,7 @@ public final class ElysiumOverlayService extends Service {
         content.addView(finish);content.addView(stop);android.widget.Button interrupt=new android.widget.Button(content.getContext());interrupt.setText("Interrupt reply and continue");content.addView(interrupt);
         android.widget.Button resumeAnalysis=new android.widget.Button(content.getContext());resumeAnalysis.setText("Resume original analysis");resumeAnalysis.setVisibility(View.GONE);content.addView(resumeAnalysis);
         android.widget.Button languageAlternatives=new android.widget.Button(content.getContext());languageAlternatives.setText("Review alternate-language text");languageAlternatives.setVisibility(View.GONE);content.addView(languageAlternatives);
+        android.widget.Button retainVoiceExchange=new android.widget.Button(content.getContext());retainVoiceExchange.setText("Review retaining this voice exchange as text");retainVoiceExchange.setVisibility(View.GONE);content.addView(retainVoiceExchange);
         android.widget.Button sourceOptions=new android.widget.Button(content.getContext());sourceOptions.setText("Dialogue sources…");content.addView(sourceOptions);
         android.widget.CheckBox spokenInitiative=new android.widget.CheckBox(content.getContext());spokenInitiative.setText("Speak relevant next-step suggestions in my voice conversation");spokenInitiative.setChecked(lease.initiativeSpeechEnabled());content.addView(spokenInitiative);
         android.widget.ScrollView scroll=new android.widget.ScrollView(content.getContext());scroll.addView(content);
@@ -886,6 +898,17 @@ public final class ElysiumOverlayService extends Service {
                 public void reply(String value){answer.setText(value);}
                 public void resumable(boolean available){resumeAnalysis.setVisibility(available?View.VISIBLE:View.GONE);}
                 public void languageAlternatives(boolean available){languageAlternatives.setVisibility(available?View.VISIBLE:View.GONE);}
+                public void ordinaryVoiceExchange(ElysiumOrdinaryHandoff.Exchange exchange){
+                    boolean eligible=exchange!=null&&screenLanguageScope!=null&&screenLanguageScope.reuseAllowed().getAsBoolean()&&answer.getText().toString().equals(exchange.replyText());
+                    retainVoiceExchange.setVisibility(eligible?View.VISIBLE:View.GONE);
+                    retainVoiceExchange.setOnClickListener(v->{
+                        if(!eligible||ticket!=screenTranslationEpoch.get()||screenVisualLease!=lease||!lease.ordinaryExchangeCurrent(exchange)){retainVoiceExchange.setVisibility(View.GONE);return;}
+                        ElysiumVisualVoiceSession active=screenVisualVoice;screenVisualVoice=null;
+                        if(active!=null)active.closeForReviewedTextFollowup();
+                        if(lease.ordinaryExchangeCurrent(exchange))offerRetainOrdinaryExchange(ticket,lease,exchange);else questionVisualScreen(ticket,lease);
+                    });
+                }
+
                 public void presencePlan(JSONObject plan){
                     if(plan==null){if(presence!=null)presence.bindNativePresence(lease,null);return;}
                     if(ticket!=screenTranslationEpoch.get()||screenVisualLease!=lease||!lease.current()||!dialog.isShowing()||settings.getBoolean("quiet",false))return;
@@ -1046,9 +1069,9 @@ public final class ElysiumOverlayService extends Service {
         if(selected==null||owner==null||!selected.reuseAllowed().getAsBoolean()||!owner.id.equals(selected.conversation())||!owner.project.equals(selected.project())||!lease.ordinaryExchangeCurrent(exchange)){questionVisualScreen(ticket,lease);return;}
         long revision=owner.revision;
         android.app.AlertDialog review=translationDialog().setTitle("Retain this exact exchange in Control?")
-            .setMessage("Selected conversation: "+owner.title+" · "+owner.project+"\n\nYou: "+exchange.ownerText()+"\n\nElysium: "+exchange.replyText()+"\n\nOnly these two ordinary texts and their original roles are retained in the encrypted selected chat. No live source, action permission or native graph is transferred. You can delete the conversation or disable history reuse.")
+            .setMessage("Selected conversation: "+owner.title+" · "+owner.project+"\n\n"+(exchange.voiceOrigin()?"Accepted voice transcript (confirm this exact text): ":"You: ")+exchange.ownerText()+"\n\nElysium: "+exchange.replyText()+"\n\n"+(exchange.voiceOrigin()?"Confirm these two exact texts only. The retained owner message is explicitly marked as voice-origin text; no audio, acoustic timing, speaker identity or sensor evidence is retained. ":"Only these two ordinary texts and their original roles are retained. ")+"The selected chat is encrypted. No live source, action permission or native graph is transferred. You can delete the conversation or disable history reuse.")
             .setNegativeButton("Cancel",(d,i)->questionVisualScreen(ticket,lease)).setPositiveButton("Retain and continue",(d,i)->{
-                if(ticket!=screenTranslationEpoch.get()||screenVisualLease!=lease||!lease.ordinaryExchangeCurrent(exchange)||!selected.reuseAllowed().getAsBoolean()||!AssistantSession.INSTANCE.retainElysiumOrdinaryExchange(this,owner,revision,exchange)){
+                if(ticket!=screenTranslationEpoch.get()||screenVisualLease!=lease||AssistantSession.INSTANCE.conversation!=owner||!owner.id.equals(selected.conversation())||!owner.project.equals(selected.project())||!lease.ordinaryExchangeCurrent(exchange)||!selected.reuseAllowed().getAsBoolean()||!AssistantSession.INSTANCE.retainElysiumOrdinaryExchange(this,owner,revision,exchange)){
                     Toast.makeText(this,"The original selected conversation or exchange changed. Nothing was retained.",Toast.LENGTH_LONG).show();questionVisualScreen(ticket,lease);return;
                 }
                 retireScreenTranslation();
@@ -1057,7 +1080,8 @@ public final class ElysiumOverlayService extends Service {
         if(!showVisualDialog(review,ticket,lease))retireScreenTranslation();
     }
     private void showVisualAnswer(long ticket,ElysiumScreenUnderstanding.Lease lease,String question,String answer,JSONObject nativePlan){showVisualAnswer(ticket,lease,question,answer,nativePlan,null,null);}
-    private void showVisualAnswer(long ticket,ElysiumScreenUnderstanding.Lease lease,String question,String answer,JSONObject nativePlan,JSONObject nativeFrontier,JSONObject nativeTextContinuation){
+    private void showVisualAnswer(long ticket,ElysiumScreenUnderstanding.Lease lease,String question,String answer,JSONObject nativePlan,JSONObject nativeFrontier,JSONObject nativeTextContinuation){showVisualAnswer(ticket,lease,question,answer,nativePlan,nativeFrontier,nativeTextContinuation,null);}
+    private void showVisualAnswer(long ticket,ElysiumScreenUnderstanding.Lease lease,String question,String answer,JSONObject nativePlan,JSONObject nativeFrontier,JSONObject nativeTextContinuation,JSONObject contextualReview){
         if(ticket!=screenTranslationEpoch.get()||!lease.current())return;String suggestion="";
         if(nativePlan!=null&&!settings.getBoolean("quiet",false)){
             if(presence!=null)presence.bindNativePresence(lease,nativePlan);
@@ -1065,7 +1089,7 @@ public final class ElysiumOverlayService extends Service {
         }
         String text=answer==null?"The local native engine could not establish an answer.":answer;
         var ordinary=lease.ordinaryExchangePresented(question,text);boolean retentionOffered=ordinary!=null&&screenLanguageScope!=null&&screenLanguageScope.reuseAllowed().getAsBoolean();
-        String scope=lease.hasCameraPhoto()?"\n\nBased on the owner-reviewed still camera photo, not a live observation or verified real-world event. No action was performed.":!lease.hasVisualObservation()?"\n\nNo screen or camera observation was selected. No action was performed.":(ElysiumScreenUnderstanding.temporalObjective(question)||ElysiumScreenUnderstanding.currentVisualObjective(question)||ElysiumScreenUnderstanding.trackingObjective(question))?"\n\nBased on the frozen and later consented screen previews, not verified real-world events. No action was performed.":"\n\nBased on the original screen preview, not a new screenshot or verified real-world fact. No action was performed.";
+        String scope=lease.hasCameraPhoto()?"\n\nBased on the owner-reviewed still camera photo, not a live observation or verified real-world event. No action was performed.":!lease.hasVisualObservation()?"\n\nNo screen or camera observation was selected. No action was performed.":contextualReview!=null&&"asterion.control.same-lease-contextual-turn-preview/1".equals(contextualReview.opt("schema"))?(contextualReview.optBoolean("actualCurrentEndpointReviewed")?"\n\nA current same-consent contextual preview was reviewed for this turn. No verified physical event or action is established.":"\n\nOnly earlier reviewed screen evidence is available for this turn. No action was performed."):(ElysiumScreenUnderstanding.temporalObjective(question)||ElysiumScreenUnderstanding.currentVisualObjective(question)||ElysiumScreenUnderstanding.trackingObjective(question))?"\n\nBased on the frozen and later consented screen previews, not verified real-world events. No action was performed.":"\n\nBased on the original screen preview, not a new screenshot or verified real-world fact. No action was performed.";
         android.app.AlertDialog.Builder builder=translationDialog().setTitle(lease.hasVisualObservation()?"About the visual screen":"Elysium")
             .setMessage(text+suggestion+scope)
             .setNeutralButton(retentionOffered?"Retain / follow up…":"Follow up",(dialog,which)->{
@@ -1097,7 +1121,7 @@ public final class ElysiumOverlayService extends Service {
             String candidate=actual.nativePreview();progress.setMessage((candidate.isBlank()?"Considering the original visual source…":candidate)+"\n\n"+(actual.awaitingResources()?"Original source checkpoint awaiting a current resource grant.":actual.label().isBlank()?"Native source processing continues.":actual.label()));
         });
         try{screenTranslationFuture=screenTranslationWork.submit(()->{
-            String answer;JSONObject nativePresence=null,nativeFrontier=null,nativeTextContinuation=null;
+            String answer;JSONObject nativePresence=null,nativeFrontier=null,nativeTextContinuation=null,contextualReview=null;
             try{
                 JSONObject result=resume?lease.resume(stopped,visualLanguageEngine(),observer):lease.ask(question,stopped,visualLanguageEngine(),observer);
                 ControlCognitivePresentation.Reply shown=result==null?null:ControlCognitivePresentation.interaction(result);
@@ -1106,7 +1130,7 @@ public final class ElysiumOverlayService extends Service {
                 nativeFrontier=!suspended&&shown!=null&&!shown.exactActionProposal()?ElysiumScreenUnderstanding.semanticFrontierPrompt(result):null;
                 if(nativeFrontier!=null)answer=nativeFrontier.getString("exactPrompt");
                 if(shown!=null&&!shown.objectiveComplete()&&!shown.completionLabel().isBlank())answer+="\n\n"+shown.completionLabel()+".";
-                String contextualNote=ElysiumScreenUnderstanding.contextualPreviewNote(result);if(!contextualNote.isBlank()&&answer!=null)answer+="\n\n"+contextualNote;
+                contextualReview=result==null?null:result.optJSONObject("actualContextualTurnPreviewReview");
                 if(result!=null&&result.optJSONObject("actualResumedLiveObservationRevision")!=null)answer+="\n\nI re-evaluated the original question using the newer authorized preview rather than replaying the old analysis.";
                 if((suspended||result==null)&&lease.resumeAvailable()){
                     ElysiumScreenUnderstanding.ProgressPresentation retained=lease.resumableFailurePresentation();
@@ -1124,11 +1148,11 @@ public final class ElysiumOverlayService extends Service {
                 answer=retained==null?"Native source processing became unavailable before an exact resumable checkpoint could be established.":(retained.nativePreview().isBlank()?"":"Provisional source answer:\n"+retained.nativePreview()+"\n\n")+"The exact original objective is paused, not complete. You can resume its retained analysis.";
             }
             if(stopped.getAsBoolean())return;
-            ScreenTranslationResult returned=new ScreenTranslationResult(ticket,answer,nativePresence,nativeFrontier,nativeTextContinuation);screenTranslationReturn.set(returned);
+            ScreenTranslationResult returned=new ScreenTranslationResult(ticket,answer,nativePresence,nativeFrontier,nativeTextContinuation,contextualReview);screenTranslationReturn.set(returned);
             if(stopped.getAsBoolean()){screenTranslationReturn.compareAndSet(returned,null);return;}
             boolean posted=ui.post(()->{
                 if(stopped.getAsBoolean()||screenTranslationDialog!=progress||!screenTranslationReturn.compareAndSet(returned,null))return;
-                screenTranslationFuture=null;showVisualAnswer(ticket,lease,question,returned.text(),returned.nativePresence(),returned.nativeFrontier(),returned.nativeTextContinuation());
+                screenTranslationFuture=null;showVisualAnswer(ticket,lease,question,returned.text(),returned.nativePresence(),returned.nativeFrontier(),returned.nativeTextContinuation(),returned.contextualReview());
             });
             if(!posted)screenTranslationReturn.compareAndSet(returned,null);
         });}catch(java.util.concurrent.RejectedExecutionException destroyed){retireScreenTranslation();}
@@ -1558,29 +1582,45 @@ public final class ElysiumOverlayService extends Service {
      * displayed after a foreground owner tap and a fresh source recheck. */
     private ElysiumInitiativeHandoff.Pending pendingInitiativeHandoff;
     private boolean initiativeEligible(){
+        if(pendingReflectionHandoff!=null){if(pendingReflectionHandoff.current())return false;pendingReflectionHandoff.cancel();pendingReflectionHandoff=null;}
         if(pendingInitiativeHandoff!=null){if(pendingInitiativeHandoff.current())return false;pendingInitiativeHandoff.cancel();pendingInitiativeHandoff=null;}
         if(!translationVisible()||passive||settings.getBoolean("quiet",false)||screenTranslationDialog!=null||pendingCameraPhoto!=null||cameraSourceUri!=null)return false;
         try{NotificationManager manager=getSystemService(NotificationManager.class);PowerManager power=getSystemService(PowerManager.class);
             return manager!=null&&manager.getCurrentInterruptionFilter()==NotificationManager.INTERRUPTION_FILTER_ALL&&power!=null&&!power.isPowerSaveMode();
         }catch(RuntimeException unavailable){return false;}
     }
+    private boolean reflectionOwnerCurrent(ElysiumContextReflection.Scope scope){
+        if(scope==null||!scope.current()||!ControlAssistantPreferences.reuseHistory(this)||!translationVisible()||passive||settings.getBoolean("quiet",false)||screenTranslationDialog!=null)return false;
+        try{NotificationManager manager=getSystemService(NotificationManager.class);PowerManager power=getSystemService(PowerManager.class);
+            return manager!=null&&manager.getCurrentInterruptionFilter()==NotificationManager.INTERRUPTION_FILTER_ALL&&power!=null&&!power.isPowerSaveMode();
+        }catch(RuntimeException unavailable){return false;}
+    }
+    private org.json.JSONArray reviewedReflections(){try{return new org.json.JSONArray(settings.getString("reflection_reviewed","[]"));}catch(Exception malformed){return new org.json.JSONArray();}}
+    private boolean reflectionReviewed(ElysiumContextReflection.Proposal p,org.json.JSONArray reviewed){
+        if(p==null)return false;for(int i=0;i<reviewed.length();i++)if(p.pairPin().equals(reviewed.optString(i)))return true;return false;
+    }
+    private boolean sameReflection(ElysiumContextReflection.Proposal p,ElysiumContextReflection.Scope scope){
+        return p==visibleReflection&&java.util.Objects.equals(scope,visibleReflectionScope)||p!=null&&visibleReflection!=null&&java.util.Objects.equals(scope,visibleReflectionScope)&&p.pairPin().equals(visibleReflection.pairPin())&&p.result().toString().equals(visibleReflection.result().toString());
+    }
     private JSONObject reviewedInitiatives(){try{return new JSONObject(settings.getString("initiative_reviewed","{}"));}catch(Exception malformed){return new JSONObject();}}
     private boolean sameInitiative(ElysiumInitiative.Proposal a,ElysiumInitiative.Proposal b){
         return a==b||a!=null&&b!=null&&a.created()==b.created()&&a.id().equals(b.id())&&a.digest().equals(b.digest())&&a.detail().equals(b.detail());
     }
-    private void setInitiativeCue(ElysiumInitiative.Proposal proposal){
-        if(!sameInitiative(visibleInitiative,proposal)){
+    private void setInitiativeCue(ElysiumInitiative.Proposal proposal){setInitiativeCue(proposal,null,null);}
+    private void setInitiativeCue(ElysiumInitiative.Proposal proposal,ElysiumContextReflection.Proposal reflection,ElysiumContextReflection.Scope scope){
+        if(proposal!=null){reflection=null;scope=null;}
+        if(!sameInitiative(visibleInitiative,proposal)||!sameReflection(reflection,scope)){
             initiativeReviewEpoch++;initiativeReviewPending=false;
             android.app.AlertDialog old=initiativeDialog;initiativeDialog=null;if(old!=null)try{old.dismiss();}catch(RuntimeException ignored){}
         }
-        visibleInitiative=proposal;if(presence instanceof ElysiumFloatingView avatar)avatar.setInitiativeAvailable(proposal!=null);
+        visibleInitiative=proposal;visibleReflection=reflection;visibleReflectionScope=scope;ui.removeCallbacks(reflectionCueGrantCheck);if(reflection!=null)ui.post(reflectionCueGrantCheck);if(presence instanceof ElysiumFloatingView avatar)avatar.setInitiativeAvailable(proposal!=null||reflection!=null);
     }
     private void clearInitiative(){
-        setInitiativeCue(null);initiativeReviewEpoch++;initiativeReviewPending=false;nextInitiativeScan=0;
+        setInitiativeCue(null);initiativeReviewEpoch++;initiativeReviewPending=false;nextInitiativeScan=0;nextReflectionScan=0;
         android.app.AlertDialog old=initiativeDialog;initiativeDialog=null;if(old!=null)try{old.dismiss();}catch(RuntimeException ignored){}
     }
-    private record PresenceRead(ElysiumPresenceView.Frame frame,ElysiumInitiative.Proposal initiative,WorkerPresence worker,boolean workerActive){}
-    private PresenceRead readPresence(boolean considerInitiative,WorkerPresence worker){
+    private record PresenceRead(ElysiumPresenceView.Frame frame,ElysiumInitiative.Proposal initiative,WorkerPresence worker,boolean workerActive,ElysiumContextReflection.Proposal reflection,ElysiumContextReflection.Scope reflectionScope){}
+    private PresenceRead readPresence(boolean considerInitiative,WorkerPresence worker,ElysiumContextReflection.Scope scope){
         try{
             JSONObject snapshot=runtime.snapshot();ElysiumInitiative.Proposal suggestion=null;
             if(considerInitiative){
@@ -1593,12 +1633,25 @@ public final class ElysiumOverlayService extends Service {
                 }
                 suggestion=readerInitiative;
             }
-            return new PresenceRead(ElysiumPresenceView.project(snapshot),suggestion,worker,worker!=null&&worker.pin.index(snapshot,true)>=0);
-        }catch(RuntimeException unavailable){return new PresenceRead(ElysiumPresenceView.project(null),null,worker,false);}
+            ElysiumContextReflection.Proposal reflection=null;
+            // Do not surface private world or goal content outside Control.
+            // Only one coarse cue competes with the existing actual Work cue.
+            if(considerInitiative&&suggestion==null&&scope!=null&&scope.current()&&ControlAssistantPreferences.reuseHistory(this)){
+                org.json.JSONArray reviewed=reviewedReflections();long now=android.os.SystemClock.elapsedRealtime();
+                if(!scope.equals(readerReflectionScope)){readerReflectionScope=scope;readerReflection=null;nextReflectionScan=0;}
+                if(readerReflection!=null&&(!readerReflection.scopedCurrent(snapshot,scope)||reflectionReviewed(readerReflection,reviewed))){readerReflection=null;nextReflectionScan=0;}
+                if(now>=nextReflectionScan){
+                    readerReflection=ElysiumContextReflection.select(snapshot,reviewed,false,runtime::selectPresenceReflection,scope);nextReflectionScan=now+60_000L;
+                }
+                reflection=readerReflection;
+            }else{readerReflection=null;readerReflectionScope=null;}
+            return new PresenceRead(ElysiumPresenceView.project(snapshot),suggestion,worker,worker!=null&&worker.pin.index(snapshot,true)>=0,reflection,reflection==null?null:scope);
+        }catch(RuntimeException unavailable){return new PresenceRead(ElysiumPresenceView.project(null),null,worker,false,null,null);}
     }
     private void reviewInitiative(){
         ElysiumInitiative.Proposal selected=visibleInitiative;
-        if(selected==null||!initiativeEligible()||initiativeReviewPending||initiativeDialog!=null)return;
+        if(selected==null){reviewReflectionCue();return;}
+        if(!initiativeEligible()||initiativeReviewPending||initiativeDialog!=null)return;
         initiativeReviewPending=true;long review=++initiativeReviewEpoch;
         try{reads.execute(()->{
             String resultPreview=null;
@@ -1615,6 +1668,25 @@ public final class ElysiumOverlayService extends Service {
                 initiativeDialog=dialog;dialog.setOnDismissListener(ignored->{if(initiativeDialog==dialog)initiativeDialog=null;});
                 try{dialog.getWindow().setType(WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY);dialog.getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);dialog.show();}
                 catch(RuntimeException unavailable){initiativeDialog=null;}
+            });
+        });}catch(java.util.concurrent.RejectedExecutionException destroyed){initiativeReviewPending=false;}
+    }
+    /** Owner tap is a read-only navigation to the exact original native
+     * reflection in Control. No witness text crosses the outside-app overlay. */
+    private void reviewReflectionCue(){
+        ElysiumContextReflection.Proposal selected=visibleReflection;ElysiumContextReflection.Scope scope=visibleReflectionScope;
+        if(selected==null||!initiativeEligible()||!reflectionOwnerCurrent(scope)||initiativeReviewPending||initiativeDialog!=null)return;
+        initiativeReviewPending=true;long review=++initiativeReviewEpoch;
+        try{reads.execute(()->{
+            boolean exact=false;try{exact=selected.scopedCurrent(runtime.snapshot(),scope)&&!reflectionReviewed(selected,reviewedReflections());}catch(Exception unavailable){}
+            final boolean current=exact;ui.post(()->{
+                if(review!=initiativeReviewEpoch)return;initiativeReviewPending=false;
+                if(!initiativeEligible()||!reflectionOwnerCurrent(scope)||!sameReflection(selected,scope))return;
+                if(!current){setInitiativeCue(null);nextReflectionScan=0;refresh();return;}
+                ElysiumReflectionHandoff.Pending handoff=ElysiumReflectionHandoff.open(selected,scope,()->reflectionOwnerCurrent(scope));
+                if(handoff==null)return;pendingReflectionHandoff=handoff;setInitiativeCue(null);nextReflectionScan=0;
+                try{startActivity(new Intent(this,ControlCognitionActivity.class).putExtra(ElysiumReflectionHandoff.EXTRA,handoff.id).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK|Intent.FLAG_ACTIVITY_SINGLE_TOP));}
+                catch(RuntimeException unavailable){handoff.cancel();pendingReflectionHandoff=null;refresh();}
             });
         });}catch(java.util.concurrent.RejectedExecutionException destroyed){initiativeReviewPending=false;}
     }
@@ -1649,9 +1721,9 @@ public final class ElysiumOverlayService extends Service {
         long ticket=frames.request(screenOn);
         if(!screenOn&&!Settings.canDrawOverlays(this)){hide();return;}
         if(ticket==0)return;boolean considerInitiative=initiativeEligible();if(!considerInitiative)clearInitiative();
-        WorkerPresence worker=workerPresence;try{reads.execute(()->{
+        WorkerPresence worker=workerPresence;ElysiumContextReflection.Scope reflectionScope=considerInitiative&&ControlAssistantPreferences.reuseHistory(this)?ElysiumContextReflection.Scope.capture():null;try{reads.execute(()->{
             // The serial reader may have been occupied when the display went dark.
-            PresenceRead captured=frames.current(ticket)&&displayReady()?readPresence(considerInitiative,worker):null;
+            PresenceRead captured=frames.current(ticket)&&displayReady()?readPresence(considerInitiative,worker,reflectionScope):null;
             if(!ui.post(()->{
                 frames.release();
                 if(!alive||retiring||presence==null)return;
@@ -1663,7 +1735,7 @@ public final class ElysiumOverlayService extends Service {
                 if(captured.worker()!=null&&captured.worker()==workerPresence){if(!captured.workerActive()||!workerPresence.scopeCurrent())retireWorkerPresence();else workerPresence.checked=android.os.SystemClock.elapsedRealtime();}
                 boolean quiet=settings.getBoolean("quiet",false);
                 presence.bindFrame(captured.frame(),quiet);
-                setInitiativeCue(initiativeEligible()?captured.initiative():null);
+                if(initiativeEligible())setInitiativeCue(captured.initiative(),reflectionOwnerCurrent(captured.reflectionScope())?captured.reflection():null,reflectionOwnerCurrent(captured.reflectionScope())?captured.reflectionScope():null);else setInitiativeCue(null);
                 if(floating!=null){
                     if(quiet||passive)floating.disarmContext();
                     else{
@@ -1687,7 +1759,7 @@ public final class ElysiumOverlayService extends Service {
         reposition();
     }
     @Override public void onDestroy(){
-        alive=false;retireWorkerPresence();if(pendingInitiativeHandoff!=null){pendingInitiativeHandoff.cancel();pendingInitiativeHandoff=null;}stopWatchingOverlayGrant();if(current.get()==this)current.clear();if(floating!=null)floating.clear();frames.invalidate();observation.stop();retireScreenTranslation();clearInitiative();cancelGesture(false);ui.removeCallbacksAndMessages(null);if(runtime!=null){runtime.removeObserver(observer);if(registered)runtime.detach();}
+        alive=false;retireWorkerPresence();if(pendingReflectionHandoff!=null){pendingReflectionHandoff.cancel();pendingReflectionHandoff=null;}if(pendingInitiativeHandoff!=null){pendingInitiativeHandoff.cancel();pendingInitiativeHandoff=null;}stopWatchingOverlayGrant();if(current.get()==this)current.clear();if(floating!=null)floating.clear();frames.invalidate();observation.stop();retireScreenTranslation();clearInitiative();cancelGesture(false);ui.removeCallbacksAndMessages(null);if(runtime!=null){runtime.removeObserver(observer);if(registered)runtime.detach();}
         if(settings!=null){settings.unregisterOnSharedPreferenceChangeListener(preferenceChanged);settings.edit().putBoolean("visible",false).putBoolean("passive",false).apply();if(registered)reportInteraction("hide");}reads.shutdown();screenTranslationWork.shutdownNow();
         if(registered)unregisterReceiver(screen);
         // Completed gestures are saved on release. Writing the cached frame here

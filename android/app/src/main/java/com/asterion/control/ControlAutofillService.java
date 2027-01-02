@@ -25,7 +25,8 @@ import java.util.Locale;
 import java.util.Set;
 
 /** The Android system-approved Autofill service backed by one Control vault.
- * Browser forms are scoped to the real foreground HTTPS origin. Explicit
+ * Browser forms are scoped to the real foreground HTTPS origin; native
+ * apps require exact current package/signers and owner-specific opt-in. Explicit
  * HTML forms, focus and password roles prevent mixing unrelated login fields
  * or inserting an existing password into a signup/change-password field. */
 public final class ControlAutofillService extends AutofillService {
@@ -38,6 +39,7 @@ public final class ControlAutofillService extends AutofillService {
         final Set<String> domains=new HashSet<>();
         final List<BrowserCredentialFormPolicy.Group<AutofillId>> groups=new ArrayList<>();
         boolean invalidScheme;
+        ControlAppCredentialIdentity.Identity app;
         BrowserCredentialFormPolicy.Group<AutofillId> group(){
             BrowserCredentialFormPolicy.Group<AutofillId> group=new BrowserCredentialFormPolicy.Group<>();
             groups.add(group);return group;
@@ -81,7 +83,31 @@ public final class ControlAutofillService extends AutofillService {
             }
             for(int i=0;i<view.getChildCount();i++)observe(view.getChildAt(i),domain,group,frame);
         }
+        void observeNative(AssistStructure.ViewNode view,BrowserCredentialFormPolicy.Group<AutofillId> group){
+            if(view==null||view.getVisibility()!=View.VISIBLE)return;
+            String className=view.getClassName(),webDomain=view.getWebDomain(),webScheme=view.getWebScheme();
+            // Android app credentials never enter an embedded website/frame,
+            // even if the native app embeds a login for the same company.
+            if(view.getHtmlInfo()!=null||webDomain!=null&&!webDomain.isBlank()||webScheme!=null&&!webScheme.isBlank()||
+                className!=null&&(className.equals("android.webkit.WebView")||className.endsWith(".WebView")))return;
+            AutofillId id=view.getAutofillId();
+            if(id!=null&&view.getAutofillType()==View.AUTOFILL_TYPE_TEXT){
+                int input=view.getInputType(),variation=input&InputType.TYPE_MASK_VARIATION;
+                boolean text=(input&InputType.TYPE_MASK_CLASS)==InputType.TYPE_CLASS_TEXT;
+                boolean password=text&&(variation==InputType.TYPE_TEXT_VARIATION_PASSWORD||
+                    variation==InputType.TYPE_TEXT_VARIATION_WEB_PASSWORD||variation==InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD);
+                boolean email=text&&variation==InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS;
+                var role=BrowserCredentialFormPolicy.classify(view.getAutofillHints(),null,password,email);
+                if(role!=BrowserCredentialFormPolicy.Role.NONE){
+                    if(view.isFocused())group.focused=true;
+                    AutofillValue value=view.getAutofillValue();
+                    group.add(new BrowserCredentialFormPolicy.Field<>(id,role,value!=null&&value.isText()?value.getTextValue().toString():""));
+                }
+            }
+            for(int i=0;i<view.getChildCount();i++)observeNative(view.getChildAt(i),group);
+        }
         String exactOrigin(){
+            if(app!=null)return app.key();
             if(invalidScheme||domains.size()!=1)return null;
             try{
                 String origin=ControlPasswordVault.exactOrigin("https://"+domains.iterator().next());
@@ -100,18 +126,39 @@ public final class ControlAutofillService extends AutofillService {
     }
     private static final class ReviewedForm {
         final String origin;
+        final ControlAppCredentialIdentity.Identity app;
         final BrowserCredentialFormPolicy.Form<AutofillId> fields;
-        ReviewedForm(String origin,BrowserCredentialFormPolicy.Form<AutofillId> fields){this.origin=origin;this.fields=fields;}
+        ReviewedForm(String origin,ControlAppCredentialIdentity.Identity app,BrowserCredentialFormPolicy.Form<AutofillId> fields){
+            this.origin=origin;this.app=app;this.fields=fields;
+        }
     }
     private Inventory parse(AssistStructure structure){
         if(structure==null)return null;
         ComponentName source=structure.getActivityComponent();
-        if(source==null||!getPackageName().equals(source.getPackageName())||
-            !BrowserActivity.class.getName().equals(source.getClassName()))return null;
+        if(source==null)return null;
         Inventory inventory=new Inventory();
-        for(int i=0;i<structure.getWindowNodeCount();i++)
-            inventory.observe(structure.getWindowNodeAt(i).getRootViewNode(),null,inventory.group(),false);
+        if(getPackageName().equals(source.getPackageName())){
+            // Never fill unrelated Control pairing, vault editor or other
+            // privileged fields. Browser HTTPS trust remains unchanged.
+            if(!BrowserActivity.class.getName().equals(source.getClassName()))return null;
+            for(int i=0;i<structure.getWindowNodeCount();i++)
+                inventory.observe(structure.getWindowNodeAt(i).getRootViewNode(),null,inventory.group(),false);
+        }else{
+            // The component is the OS-supplied activity identity, not a
+            // string advertised by the target's form. Require exact current
+            // signers and explicit local app-specific approval before fields.
+            try{
+                inventory.app=ControlAppCredentialIdentity.installed(this,source.getPackageName());
+                if(!ControlPasswordVault.appAutofillAllowed(this,inventory.app))return null;
+            }catch(Exception unavailable){return null;}
+            for(int i=0;i<structure.getWindowNodeCount();i++)
+                inventory.observeNative(structure.getWindowNodeAt(i).getRootViewNode(),inventory.group());
+        }
         return inventory;
+    }
+    private boolean verified(ReviewedForm form){
+        return form!=null&&(form.app==null?form.origin.equals(BrowserActivity.verifiedActiveHttpsOrigin()):
+            form.origin.equals(form.app.key())&&ControlPasswordVault.appAutofillAllowed(this,form.app));
     }
     private ReviewedForm latest(List<android.service.autofill.FillContext> contexts,Bundle saveReview){
         if(contexts==null||contexts.isEmpty())return null;
@@ -138,7 +185,7 @@ public final class ControlAutofillService extends AutofillService {
                     if(selected!=null)return null;selected=candidate;
                 }
         }
-        return selected==null?null:new ReviewedForm(origin,selected);
+        return selected==null?null:new ReviewedForm(origin,inventory.app,selected);
     }
     private RemoteViews presentation(String title){
         RemoteViews row=new RemoteViews(getPackageName(),android.R.layout.simple_list_item_1);
@@ -180,13 +227,17 @@ public final class ControlAutofillService extends AutofillService {
             ReviewedForm form=latest(request.getFillContexts(),null);
             if(form==null){callback.onSuccess(null);return;}
             var fields=form.fields;
+            List<ControlPasswordVault.Entry> nativeEntries=form.app==null?List.of():ControlPasswordVault.appAccounts(this,form.app);
+            // Do not admit a native Save dialog merely because of a stale
+            // approval preference without a previously owner-saved app record.
+            if(form.app!=null&&nativeEntries.isEmpty()){callback.onSuccess(null);return;}
             FillResponse.Builder response=new FillResponse.Builder();
             boolean offered=fields.canIdentifyAccount();
             if(offered)saveInfo(response,form);
             boolean selectedChange=fields.canSelectAccountForChange();
             ArrayList<String> offeredIds=new ArrayList<>(),offeredAccounts=new ArrayList<>();
             if(fields.current!=null){
-                List<ControlPasswordVault.Entry> entries=ControlPasswordVault.accounts(this,form.origin);
+                List<ControlPasswordVault.Entry> entries=form.app==null?ControlPasswordVault.accounts(this,form.origin):nativeEntries;
                 for(ControlPasswordVault.Entry entry:entries){
                     if(signal!=null&&signal.isCanceled()){callback.onSuccess(null);return;}
                     Dataset.Builder row=new Dataset.Builder(presentation("Asterion Vault · "+entry.username));
@@ -224,7 +275,7 @@ public final class ControlAutofillService extends AutofillService {
             if(signal!=null&&signal.isCanceled()){callback.onSuccess(null);return;}
             // The actual owner-visible origin is rechecked immediately
             // before any credential datasets are returned to Android.
-            if(!form.origin.equals(BrowserActivity.verifiedActiveHttpsOrigin())||!ControlPasswordVault.canAccess(this)){
+            if(!verified(form)||!ControlPasswordVault.canAccess(this)){
                 callback.onSuccess(null);return;
             }
             callback.onSuccess(offered?response.build():null);
@@ -234,21 +285,23 @@ public final class ControlAutofillService extends AutofillService {
         try{
             Bundle review=request.getClientState();
             ReviewedForm form=review==null?null:latest(request.getFillContexts(),review);
-            if(form==null||!form.origin.equals(BrowserActivity.verifiedActiveHttpsOrigin())){
-                callback.onFailure("No matching reviewed HTTPS login");return;
+            if(!verified(form)){
+                callback.onFailure("No matching reviewed login identity");return;
             }
             if(review.getBoolean(STATE_SELECTED,false)){
                 String account=identifySelectedAccount(review,request.getDatasetIds());
                 String password=form.fields.selectedAccountNewPassword();
-                if(account==null||password==null||!ControlPasswordVault.updateIfCurrent(this,form.origin,account,
-                    form.fields.current.value,password)){
+                if(account==null||password==null||!(form.app==null?
+                    ControlPasswordVault.updateIfCurrent(this,form.origin,account,form.fields.current.value,password):
+                    ControlPasswordVault.updateAppIfCurrent(this,form.app,account,form.fields.current.value,password))){
                     callback.onFailure("The selected account, current password or confirmation no longer matches");return;
                 }
             }else{
                 String password=form.fields.passwordToSave();
                 if(password==null){callback.onFailure("No matching account, or new passwords differ");return;}
                 // Android's Save UI is the owner's explicit authorization.
-                ControlPasswordVault.save(this,form.origin,form.fields.username.value,password);
+                if(form.app==null)ControlPasswordVault.save(this,form.origin,form.fields.username.value,password);
+                else ControlPasswordVault.saveApp(this,form.app,form.fields.username.value,password);
             }
             callback.onSuccess();
         }catch(Exception unavailable){callback.onFailure("Asterion Vault could not save this login");}

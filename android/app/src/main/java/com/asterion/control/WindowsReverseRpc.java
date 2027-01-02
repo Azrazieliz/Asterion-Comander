@@ -46,6 +46,7 @@ final class WindowsReverseRpc {
       path.equals("/api/v1/v2/intelligence/native-skills/draft")||path.equals("/api/v1/v2/intelligence/native-skills/load-approved")||
       path.equals("/api/v1/v2/laboratory/artifacts/inspect")||path.equals("/api/v1/v2/laboratory/artifacts/control-flow")||path.equals("/api/v1/v2/laboratory/artifacts/compatibility")||
       path.equals("/api/v1/phone/windows-ui/observe")||path.equals("/api/v1/phone/windows-ui/action")||
+      path.equals("/api/v1/phone/windows-tasks/observe")||path.equals("/api/v1/phone/windows-tasks/action")||
       path.equals("/api/v1/phone/file-safety/scans")||path.matches("/api/v1/phone/file-safety/scans/[a-f0-9]{32}/cancel")||
       path.equals("/api/v1/phone/file-picker")||path.equals("/api/v1/phone/transfers")||path.equals("/api/v1/phone/transfer-batches")||
       path.equals("/api/v1/phone/exports/receive")||path.equals("/api/v1/phone/exports/identity")||path.equals("/api/v1/phone/exports/receipt")||

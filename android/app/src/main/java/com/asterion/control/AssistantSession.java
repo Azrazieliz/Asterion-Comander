@@ -133,7 +133,7 @@ final class AssistantSession {
     final ExecutorService artifactExportWork=Executors.newSingleThreadExecutor();
     private AssistantConversation deletingConversation;
     boolean deletingConversation(){return deletingConversation!=null;}
-    /** Owner explicitly retained one exact ordinary typed Elysium exchange.
+    /** Owner explicitly retained one exact ordinary Elysium text exchange.
      * Append only after confirming the original selected canonical object and
      * save/reuse state. Native context is not copied: exact source admission
      * on the next ordinary native turn supplies both roles. */
@@ -146,6 +146,7 @@ final class AssistantSession {
             var question=new AssistantConversation.Message(UUID.randomUUID().toString(),"user",exchange.ownerText(),"completed");
             var reply=new AssistantConversation.Message(UUID.randomUUID().toString(),"assistant",exchange.replyText(),"completed");
             reply.nativeOutcomePresentation=ControlObjectiveOutcome.restorePresentationSummary(exchange.presentation(),exchange.replyText());
+            question.retainedElysiumVoiceText=exchange.voiceOrigin();reply.retainedElysiumVoiceText=exchange.voiceOrigin();
             reply.retainedElysiumOrdinaryExchange=exchange.stored(owner.project,owner.id,question.id,reply.id);
             if(originalSize==0&&!owner.titleCustomized){String title=exchange.ownerText().strip().replace('\n',' ');owner.title=title.substring(0,Math.min(64,title.length()));}
             owner.messages.add(question);owner.messages.add(reply);

@@ -7,7 +7,10 @@ use std::sync::{Arc,Mutex,OnceLock};
 use std::io::Read;
 
 enum NativeDialogueModel{Recurrent(Checkpoint),Transformer(transformer_candidate::Model)}
-struct Resident { pin:String, model:Arc<NativeDialogueModel>, grant:u64 }
+#[derive(Clone,Copy,PartialEq,Eq)]
+enum ResponseObjective{CombinedOriginalPrior,IndependentLearned}
+impl ResponseObjective{fn name(self)->&'static str{match self{Self::CombinedOriginalPrior=>"combined-original-prior",Self::IndependentLearned=>"independent-learned"}}}
+struct Resident { pin:String, model:Arc<NativeDialogueModel>, grant:u64, response_objective:ResponseObjective }
 static RESIDENT:OnceLock<Mutex<Option<Resident>>>=OnceLock::new();
 fn resident()->&'static Mutex<Option<Resident>>{RESIDENT.get_or_init(||Mutex::new(None))}
 fn valid_pin(pin:&str)->bool{pin.len()==64&&pin.bytes().all(|v|v.is_ascii_hexdigit())}
@@ -16,6 +19,11 @@ pub fn register(q:&Value,c:&AtomicBool)->Result<Value>{
     if q["readOnlyNativeDialogueCandidate"]!=true||q["externalEffectsAuthorized"]!=false||
         q["productionActivationAuthorized"]!=false{return Err("E_SCOPE: explicit read-only frozen native dialogue candidate".into());}
     let pin=q["checkpointSha256"].as_str().filter(|v|valid_pin(v)).ok_or("E_INTEGRITY: exact native conversational model pin")?;
+    // Bind the selected read-only response objective to the resident native
+    // carrier, including the exact decoder's continuation identity. Legacy
+    // callers preserve their original behavior. A proposal objective is not
+    // model qualification or production activation.
+    let objective=match q.get("nativeResponseObjective"){None=>ResponseObjective::CombinedOriginalPrior,Some(v)=>match v.as_str(){Some("combined-original-prior")=>ResponseObjective::CombinedOriginalPrior,Some("independent-learned")=>ResponseObjective::IndependentLearned,_=>return Err("E_SCOPE: exact supported native response objective required".into())}};
     let encoded=q["checkpointPacked"].as_str().ok_or("E_INPUT: exact frozen native conversational model")?;
     let memory=q["grant"]["memoryBytes"].as_u64().unwrap_or(0);
     let work=q["grant"]["work"].as_u64().unwrap_or(0);
@@ -30,16 +38,17 @@ pub fn register(q:&Value,c:&AtomicBool)->Result<Value>{
       let parameters=model.parameter_count();let tokens=model.target_count();let source=model.pin_source().to_owned();model.freeze_inference();
       (NativeDialogueModel::Transformer(model),parameters,tokens,source,"owned-causal-transformer")
     }else{
+      if objective==ResponseObjective::IndependentLearned{return Err("E_SCOPE: independent learned response objective requires the native Transformer".into());}
       let(model,actual)=packed::read_checkpoint(packed::Decoder::new(encoded),available,work,false,c)?;
       if actual!=pin||model.fit_cursor.is_some()||model.tokens==0||model.updates==0||!model.source_inventory_complete{return Err("E_INTEGRITY: complete exact original learned candidate did not bind".into());}
       model.valid(available,work,false)?;let parameters=model.parameter_count();let tokens=model.tokens;let source=model.source_digest.clone();
       (NativeDialogueModel::Recurrent(model),parameters,tokens,source,"owned-recurrent-attention")
     };
     let mut slot=resident().lock().map_err(|_|"E_RESOURCE: native dialogue candidate lock")?;
-    cancelled(c)?;*slot=Some(Resident{pin:pin.into(),model:Arc::new(model),grant:memory});
+    cancelled(c)?;*slot=Some(Resident{pin:pin.into(),model:Arc::new(model),grant:memory,response_objective:objective});
     Ok(json!({"schema":"asterion.control.resident-native-dialogue-candidate/1","checkpointSha256":pin,
       "actualNativeArchitecture":architecture,"actualNumericalCoefficients":parameters,"actualOriginalTrainedTokens":tokens,"actualTrainingSourceDigest":source,
-      "actualReadOnlyNativeDialogueInferenceAvailable":true,"productionActivationAuthorized":false,
+      "actualReadOnlyNativeDialogueInferenceAvailable":true,"actualNativeResponseObjective":objective.name(),"productionActivationAuthorized":false,
       "independentConversationCompetenceEstablished":false,"externalEffectsAuthorized":false}))
 }
 pub fn retire(q:&Value)->Result<Value>{
@@ -55,13 +64,13 @@ pub fn propose_ordinary(pin:&str,prompt:&str,cursor:Option<&Value>,memory:u64,wo
 pub fn propose_ordinary_with_current(pin:&str,prompt:&str,current:Option<&str>,cursor:Option<&Value>,memory:u64,work:u64,max_tokens:u64,renewable:bool,c:&AtomicBool)->Result<Value>{propose_ordinary_with_current_and_alternatives(pin,prompt,current,cursor,memory,work,max_tokens,renewable,2,c)}
 pub fn propose_ordinary_with_current_and_alternatives(pin:&str,prompt:&str,current:Option<&str>,cursor:Option<&Value>,memory:u64,work:u64,max_tokens:u64,renewable:bool,alternatives:u64,c:&AtomicBool)->Result<Value>{
     cancelled(c)?;
-    let (model,admitted)={
+    let (model,admitted,objective)={
         let slot=resident().lock().map_err(|_|"E_RESOURCE: native dialogue candidate lock")?;
         let current=slot.as_ref().filter(|m|m.pin==pin).ok_or("E_STALE: selected native dialogue candidate no longer resident")?;
-        (Arc::clone(&current.model),current.grant)
+        (Arc::clone(&current.model),current.grant,current.response_objective)
     };
     let memory=memory.min(admitted);
-    let model=match model.as_ref(){NativeDialogueModel::Transformer(model)=>return model.propose_ordinary_with_current_and_alternatives(pin,prompt,current,cursor,memory,work,max_tokens,renewable,alternatives,c),NativeDialogueModel::Recurrent(model)=>model};
+    let model=match model.as_ref(){NativeDialogueModel::Transformer(model)=>return match objective{ResponseObjective::CombinedOriginalPrior=>model.propose_ordinary_with_current_and_alternatives(pin,prompt,current,cursor,memory,work,max_tokens,renewable,alternatives,c),ResponseObjective::IndependentLearned=>model.propose_ordinary_independent_with_current(pin,prompt,current,cursor,memory,work,max_tokens,renewable,alternatives,c)},NativeDialogueModel::Recurrent(model)=>model};
     let mut request=json!({"checkpointSha256":pin,"prompt":prompt,"beamWidth":2,"maxNewTokens":max_tokens,"actualOrdinaryDialogueDecoding":true});
     if let Some(cursor)=cursor{
         request["candidateDecodingCursor"]=cursor["candidateDecodingCursor"].clone();
@@ -87,7 +96,7 @@ pub fn transformer_context_profile(pin:&str,text:&str,memory:u64,work:u64,c:&Ato
     match model.as_ref(){NativeDialogueModel::Transformer(m)=>m.context_profile(text,memory.min(admitted),work,c).map(Some),NativeDialogueModel::Recurrent(_)=>Ok(None)}
 }
 
-pub fn status(q:&Value)->Result<Value>{let pin=q["checkpointSha256"].as_str().filter(|v|valid_pin(v)).ok_or("E_INTEGRITY: exact native conversational model")?;Ok(json!({"checkpointSha256":pin,"actualReadOnlyNativeDialogueInferenceAvailable":available(pin),"externalEffectsAuthorized":false}))}
+pub fn status(q:&Value)->Result<Value>{let pin=q["checkpointSha256"].as_str().filter(|v|valid_pin(v)).ok_or("E_INTEGRITY: exact native conversational model")?;let slot=resident().lock().map_err(|_|"E_RESOURCE: native dialogue candidate lock")?;let selected=slot.as_ref().filter(|v|v.pin==pin);Ok(json!({"checkpointSha256":pin,"actualReadOnlyNativeDialogueInferenceAvailable":selected.is_some(),"actualNativeResponseObjective":selected.map(|v|v.response_objective.name()),"externalEffectsAuthorized":false}))}
 
 /// Reuse the same actually learned recurrent/attention representation for
 /// source relevance. This is a distributed numerical observation, not an

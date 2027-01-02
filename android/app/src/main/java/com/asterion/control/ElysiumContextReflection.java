@@ -9,6 +9,13 @@ import java.util.TreeSet;
  * not another memory, authorization, outreach or inferred fact. */
 final class ElysiumContextReflection {
  interface Native {JSONObject reflect(JSONObject request)throws Exception;}
+ record Scope(String project,String conversation){
+  static Scope capture(){AssistantConversation owner=AssistantSession.INSTANCE.conversation;return owner==null||owner.privateWindows()?null:new Scope(owner.project,owner.id);}
+  boolean current(){AssistantConversation owner=AssistantSession.INSTANCE.conversation;return owner!=null&&!owner.privateWindows()&&project.equals(owner.project)&&conversation.equals(owner.id)&&!AssistantSession.INSTANCE.deletingConversation();}
+  boolean allows(String p,String scope){return project.equals(p)&&(("project:"+project).equals(scope)||("conversation:"+conversation).equals(scope));}
+  boolean allowsRecord(JSONObject row){return row!=null&&allows(row.optString("project"),row.optString("scope"));}
+  boolean allowsTask(JSONObject task){JSONObject r=task==null?null:task.optJSONObject("request");if(r==null)return false;String p=ElysiumInitiative.project(task),c=r.optString("conversation_id",r.optString("conversationId",""));return allows(p,c.isEmpty()?"project:"+p:"conversation:"+c);}
+ }
  record Proposal(String pairPin,JSONObject result){
   boolean current(JSONObject snapshot){
    try{
@@ -26,6 +33,20 @@ final class ElysiumContextReflection {
      for(int i=0;tasks!=null&&i<tasks.length();i++){JSONObject t=tasks.optJSONObject(i);if(t!=null&&goal.getString("id").equals(t.optString("id"))&&ElysiumInitiative.visible(t)&&goal.getString("digest").equals(digest(t))){found=true;break;}}
      if(!found)return false;
     }return true;
+   }catch(Exception unavailable){return false;}
+  }
+  boolean scopedCurrent(JSONObject snapshot,Scope scope){
+   if(scope==null||!scope.current()||!current(snapshot))return false;
+   try{
+    JSONArray witnesses=result.getJSONArray("witnesses");
+    for(int i=0;i<witnesses.length();i++)if(!scope.allowsRecord(witnesses.getJSONObject(i)))return false;
+    JSONObject goal=result.optJSONObject("linkedGoal");
+    if(goal!=null){
+     JSONArray tasks=snapshot.getJSONArray("tasks");int matches=0;
+     for(int i=0;i<tasks.length();i++){JSONObject row=tasks.optJSONObject(i);if(row!=null&&goal.getString("id").equals(row.optString("id"))){if(!scope.allowsTask(row))return false;matches++;}}
+     if(matches!=1)return false;
+    }
+    return true;
    }catch(Exception unavailable){return false;}
   }
   JSONObject evidence(JSONObject snapshot)throws Exception{
@@ -100,11 +121,13 @@ final class ElysiumContextReflection {
    return known;
   }
  }
- static Proposal select(JSONObject snapshot,JSONArray reviewed,boolean quiet,Native adapter){
+ static Proposal select(JSONObject snapshot,JSONArray reviewed,boolean quiet,Native adapter){return select(snapshot,reviewed,quiet,adapter,null);}
+ static Proposal select(JSONObject snapshot,JSONArray reviewed,boolean quiet,Native adapter,Scope scope){
+  if(scope!=null&&!scope.current())return null;
   if(quiet||snapshot==null||snapshot.has("error"))return null;
   try{
    JSONObject records=snapshot.optJSONObject("records");if(records==null)return null;LineageIndex lineage=new LineageIndex(snapshot);JSONArray descriptors=new JSONArray(),goals=new JSONArray();ArrayList<JSONObject> eligible=new ArrayList<>();
-   for(var it=records.keys();it.hasNext();){JSONObject r=records.optJSONObject(it.next());if(!visible(r)||!"world".equals(r.optString("category"))||r.optString("subject").isBlank()||r.optString("predicate").isBlank())continue;Object v=r.opt("value");if(v==null||JSONObject.NULL.equals(v))continue;eligible.add(r);}
+   for(var it=records.keys();it.hasNext();){JSONObject r=records.optJSONObject(it.next());if(!visible(r)||scope!=null&&!scope.allowsRecord(r)||!"world".equals(r.optString("category"))||r.optString("subject").isBlank()||r.optString("predicate").isBlank())continue;Object v=r.opt("value");if(v==null||JSONObject.NULL.equals(v))continue;eligible.add(r);}
    eligible.sort((a,b)->Long.compare(b.optLong("created_ms"),a.optLong("created_ms")));
    Runtime runtime=Runtime.getRuntime();long extent=0,available=Math.max(0,runtime.maxMemory()-(runtime.totalMemory()-runtime.freeMemory()));boolean complete=true;
    for(JSONObject r:eligible){TreeSet<String> roots=new TreeSet<>(),parents=new TreeSet<>();Lineage proof=lineage.forRecord(r);if(proof==null)continue;roots.addAll(proof.roots);parents.addAll(proof.parents);if(roots.isEmpty())continue;
@@ -112,13 +135,13 @@ final class ElysiumContextReflection {
     descriptors.put(new JSONObject().put("id",r.getString("id")).put("digest",digest(r)).put("project",r.getString("project")).put("scope",r.getString("scope")).put("subject",r.getString("subject")).put("predicate",r.getString("predicate")).put("epistemic",r.getString("epistemic")).put("observedMs",r.getLong("created_ms")).put("value",r.get("value")).put("sourceIds",new JSONArray(roots)).put("recordIds",new JSONArray(parents)));
    }
    JSONArray tasks=snapshot.optJSONArray("tasks");
-   for(int i=0;tasks!=null&&i<tasks.length();i++){JSONObject t=tasks.optJSONObject(i);if(!ElysiumInitiative.visible(t)||!Set.of("queued","running","paused","blocked").contains(t.optString("status")))continue;JSONObject r=t.optJSONObject("request");if(r==null)continue;String conversation=r.optString("conversation_id",r.optString("conversationId",""));String text=r.optString("text",r.optString("objective",t.optString("objective","")));if(text.isBlank())continue;long required=text.length()*8L+512;if(required>available-extent){complete=false;continue;}extent+=required;
-    String project=ElysiumInitiative.project(t),scope=conversation.isEmpty()?"project:"+project:"conversation:"+conversation;
-    goals.put(new JSONObject().put("id",t.getString("id")).put("digest",digest(t)).put("project",project).put("scope",scope).put("priority",t.optLong("priority",0)).put("text",text));}
+   for(int i=0;tasks!=null&&i<tasks.length();i++){JSONObject t=tasks.optJSONObject(i);if(!ElysiumInitiative.visible(t)||scope!=null&&!scope.allowsTask(t)||!Set.of("queued","running","paused","blocked").contains(t.optString("status")))continue;JSONObject r=t.optJSONObject("request");if(r==null)continue;String conversation=r.optString("conversation_id",r.optString("conversationId",""));String text=r.optString("text",r.optString("objective",t.optString("objective","")));if(text.isBlank())continue;long required=text.length()*8L+512;if(required>available-extent){complete=false;continue;}extent+=required;
+    String project=ElysiumInitiative.project(t),goalScope=conversation.isEmpty()?"project:"+project:"conversation:"+conversation;
+    goals.put(new JSONObject().put("id",t.getString("id")).put("digest",digest(t)).put("project",project).put("scope",goalScope).put("priority",t.optLong("priority",0)).put("text",text));}
    if(descriptors.length()<2)return null;
    JSONObject v=adapter.reflect(new JSONObject().put("operation","cognition.presence.reflect").put("quiet",false).put("observedAtMs",snapshot.optLong("observed_at_ms",System.currentTimeMillis())).put("records",descriptors).put("goals",goals).put("actualHostSourceInventoryComplete",complete).put("grant",new JSONObject().put("memoryBytes",Math.max(1,available)).put("work",Math.max(1,available/1024))).put("reviewedPairPins",reviewed==null?new JSONArray():reviewed));
    if(v==null||!"asterion.control.shared-presence-reflection/1".equals(v.optString("schema"))||!Boolean.FALSE.equals(v.opt("externalEffectsAuthorized"))||!Boolean.FALSE.equals(v.opt("sourceFactsChanged")))return null;
-   JSONObject result=v.optJSONObject("proposal");if(result==null||!Boolean.TRUE.equals(result.opt("reviewOnly")))return null;Proposal p=new Proposal(result.getString("pairPin"),result);return p.current(snapshot)?p:null;
+   JSONObject result=v.optJSONObject("proposal");if(result==null||!Boolean.TRUE.equals(result.opt("reviewOnly")))return null;Proposal p=new Proposal(result.getString("pairPin"),result);return (scope==null?p.current(snapshot):p.scopedCurrent(snapshot,scope))?p:null;
   }catch(Exception unavailable){return null;}
  }
 }

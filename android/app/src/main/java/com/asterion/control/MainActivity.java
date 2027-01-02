@@ -2557,6 +2557,7 @@ public final class MainActivity extends Activity {
     OwnerWorkspace page=new OwnerWorkspace(this,"Windows workspaces");
     page.row("monitor","Desktop","Live Windows display and input",()->{page.dialog.dismiss();showRemoteSection("desktop");});
     page.row("activity","Inspect Windows controls","Read foreground controls by name and confirm one exact action",()->{page.dialog.dismiss();showWindowsSemanticUi();});
+    page.row("activity","Windows tasks","Switch to an actual window or request its normal close",()->{page.dialog.dismiss();showWindowsDesktopTasks();});
     page.row("phone","Phone","Authorized Android display",()->{page.dialog.dismiss();showRemoteSection("android");});
     page.row("storage","File transfers","Send, receive and check verified file receipts",()->{
       page.dialog.dismiss();showFileTransferWorkspace();
@@ -2640,8 +2641,8 @@ public final class MainActivity extends Activity {
   /** Explicit owner action. Preferences stay in this signed app's private data. */
   /** Phone is the AI head. No PC or cloud model endpoint is consulted. */
   private void showPhoneAiStatus(){ModelStatusWorkspace.show(this,io);}
-  private void showPhoneAiChat(){startActivity(new Intent(this,AssistantActivity.class).putExtra(AssistantActivity.FROM_LAUNCHER,true));}
-  private void showPhoneAiWork(){startActivity(new Intent(this,ControlCognitionActivity.class));}
+  private void showPhoneAiChat(){startActivity(AssistantActivity.conversationIntent(this));}
+  private void showPhoneAiWork(){startActivity(ControlCognitionActivity.overviewIntent(this));}
 
   private void showWindowsIntelligence(){
     String host=prefs.getString("url","").replaceAll("/+$","");
@@ -3580,6 +3581,15 @@ public final class MainActivity extends Activity {
   }
   private void confirmBatch(JSONObject body,int count,TransferPickerBinding binding){
     if(!pickerCanSelect(binding)||!transferReady())return;
+    final String pair,id,scopePin;
+    try{
+      String phone=getSharedPreferences("agent",MODE_PRIVATE).getString("token","");
+      if(phone.length()<32||binding.token().length()<32)throw new SecurityException("Original pairing unavailable");
+      pair=WindowsFolderWorkspace.pairingTag(binding.url(),binding.token()+"\0"+phone);
+      if(!pair.equals(phoneReceivePair(null)))throw new SecurityException("Original pairing changed");
+      id=java.util.UUID.randomUUID().toString().replace("-","");
+      scopePin=batchScopePin(id,body.getString("direction"),phone,binding.token());
+    }catch(Exception invalid){toast("Original phone and Windows pairing unavailable");return;}
     StringBuilder review=new StringBuilder("The paired Windows worker checks all selected files first, then processes one at a time. Interrupted files have separate retained receipts. A batch is never automatically replayed.");
     JSONArray paths=body.optJSONArray("paths");
     if(paths!=null){review.append("\n\nSelected Windows files:\n");for(int i=0;i<paths.length();i++)review.append(paths.optString(i)).append('\n');}
@@ -3587,39 +3597,54 @@ public final class MainActivity extends Activity {
     if(!destination.isEmpty())review.append("\n\nWindows destination: ").append(destination).append("\nExisting files will not be overwritten.");
     new AlertDialog.Builder(this).setTitle("Transfer "+count+" selected file(s)?")
       .setMessage(review.toString())
-      .setPositiveButton("Transfer",(d,w)->{if(pickerCanSelect(binding))submitBatch(body,binding);else toast("Pairing or transfer state changed. Reopen the selection.");})
+      .setPositiveButton("Transfer",(d,w)->{if(pickerCanSelect(binding)&&pair.equals(phoneReceivePair(null)))submitBatch(body,binding,pair,id,scopePin);else toast("Pairing or transfer state changed. Reopen the selection.");})
       .setNegativeButton("Cancel",null).show();
   }
   private boolean retainBeforeDispatch(String id,String direction,boolean batch){
+    return retainBeforeDispatch(id,direction,batch,"");
+  }
+  private boolean retainBeforeDispatch(String id,String direction,boolean batch,String pair){
+    if(batch&&(!pair.matches("[a-f0-9]{64}")||!pair.equals(phoneReceivePair(null))))return false;
     SharedPreferences.Editor edit=prefs.edit().putString("active_transfer_id",id).putString("last_transfer_id",id)
       .putString("last_transfer_direction",direction).putBoolean("transfer_submission_uncertain",true);
-    if(batch)edit.putString("last_batch_id",id);
+    if(batch)edit.putString("last_batch_id",id).putString("phone_receive_pair_v1:"+id,pair);
     if(!edit.commit()){toast("Cannot retain transfer identity; nothing submitted");return false;}
     activeTransferId=id;return true;
   }
-  private void submitBatch(JSONObject body,TransferPickerBinding binding){
-    if(!pickerCanSelect(binding)||!transferReady())return;
-    String id=java.util.UUID.randomUUID().toString().replace("-","");
+  // Cross-language equality witness for the worker's actual registered
+  // phone and authenticated bearer. No raw phone credential is transmitted.
+  static String batchScopePin(String id,String direction,String phone,String windows)throws Exception{
+    if(!id.matches("[a-f0-9]{32}")||!("phone_to_pc".equals(direction)||"pc_to_phone".equals(direction))||
+        phone.length()<32||windows.length()<32)throw new SecurityException("Invalid reviewed batch pairing");
+    String phoneKey=NexusLibraryProtocol.hash(phone.getBytes(StandardCharsets.UTF_8));
+    String windowsKey=NexusLibraryProtocol.hash(windows.getBytes(StandardCharsets.UTF_8));
+    return NexusLibraryProtocol.hash(("phone-transfer-batch-scope/1\0"+id+"\0"+direction+"\0"+phoneKey+"\0"+windowsKey).getBytes(StandardCharsets.UTF_8));
+  }
+  private void submitBatch(JSONObject body,TransferPickerBinding binding,String pair,String id,String scopePin){
+    if(!pickerCanSelect(binding)||!transferReady()||!pair.equals(phoneReceivePair(null)))return;
     String direction=body.optString("direction");
-    try{body.put("request_id",id);}catch(Exception invalid){toast("Invalid batch");return;}
-    if(!retainBeforeDispatch(id,direction,true))return;
+    try{body.put("request_id",id).put("scope_pin",scopePin);}catch(Exception invalid){toast("Invalid batch");return;}
+    if(!retainBeforeDispatch(id,direction,true,pair))return;
     transferSubmitting=true;transferStatus("Checking selected files · Receipt "+id);
     io.execute(()->{
       try{
+        if(!pair.equals(phoneReceivePair(null))||!phoneReceivePinCurrent(id))throw new SecurityException("Original batch pairing changed");
         JSONObject ack=pcTransferRequest("/api/v1/phone/transfer-batches","POST",body,binding);
         if(!id.equals(ack.optString("id"))||!"batch".equals(ack.optString("kind"))||
            !direction.equals(ack.optString("direction")))throw new IllegalStateException("Different batch receipt");
         runOnUiThread(()->{
-          transferSubmitting=false;prefs.edit().putBoolean("transfer_submission_uncertain",false).commit();
+          transferSubmitting=false;
+          if(id.equals(prefs.getString("active_transfer_id",""))&&phoneReceivePinCurrent(id))
+            prefs.edit().putBoolean("transfer_submission_uncertain",false).commit();
           if(!destroyed&&id.equals(activeTransferId)){
-            if(pickerPairingCurrent(binding)){transferStatus("Batch accepted · "+id);beginTransferPolling(id,true);}
+            if(pickerPairingCurrent(binding)&&phoneReceivePinCurrent(id)){transferStatus("Batch accepted · "+id);beginTransferPolling(id,true);}
             else transferStatus("Pairing changed. Original batch receipt retained; reconnect the original worker.");
           }
         });
       }catch(Exception e){runOnUiThread(()->{
         transferSubmitting=false;
         if(!destroyed&&id.equals(activeTransferId)){
-          if(pickerPairingCurrent(binding)){
+          if(pickerPairingCurrent(binding)&&phoneReceivePinCurrent(id)){
             transferStatus("Batch acknowledgement unconfirmed. Checking retained receipt; no resend.");
             beginTransferPolling(id,true);
           }else transferStatus("Pairing changed. Original batch receipt retained; no resend.");
@@ -3627,14 +3652,23 @@ public final class MainActivity extends Activity {
       });}
     });
   }
+  private boolean batchReviewCurrent(TransferPickerBinding binding,String id){
+    return !destroyed&&retainedReadEnabled()&&binding.generation()==hostPairingGeneration&&
+        binding.url().equals(prefs.getString("url",""))&&binding.token().equals(prefs.getString("token",""))&&phoneReceivePinCurrent(id);
+  }
   private void reviewLastBatch(){
     if(!retainedReadEnabled()){toast("Paired access is required to read remote receipts");return;}
     String id=prefs.getString("last_batch_id","");
     if(!id.matches("[a-f0-9]{32}")){toast("No retained batch receipt");return;}
+    String originalPair=prefs.getString("phone_receive_pair_v1:"+id,"");
+    if(!phoneReceivePinCurrent(id)){toast("Reconnect the original batch pairing");return;}
+    TransferPickerBinding binding=new TransferPickerBinding(prefs.getString("url",""),prefs.getString("token",""),hostPairingGeneration);
     OwnerWorkspace ownerView=fileTransferWorkspace;
     io.execute(()->{
       try{
+        if(!batchReviewCurrent(binding,id))return;
         JSONObject job=pcTransferRequest("/api/v1/phone/transfers/"+id,"GET",null);
+        if(!batchReviewCurrent(binding,id))return;
         if(!id.equals(job.optString("id")))throw new IllegalStateException("Different receipt");
         String summary=TransferReceiptCodec.summarizeBatch(job);
         JSONArray files=job.getJSONArray("children");
@@ -3644,7 +3678,7 @@ public final class MainActivity extends Activity {
           labels[i]=row.getString("name")+" · "+row.getString("state")+" · "+row.getLong("bytes_sent")+"/"+row.getLong("size")+" bytes";
         }
         runOnUiThread(()->{
-          if(destroyed||!mayShowTransferPrompt(ownerView))return;
+          if(destroyed||!mayShowTransferPrompt(ownerView)||!batchReviewCurrent(binding,id))return;
           new AlertDialog.Builder(this).setTitle(summary).setItems(labels,(d,i)->{
             JSONObject child=files.optJSONObject(i);
             String childId=child.optString("id"),phase=child.optString("state");
@@ -3654,8 +3688,17 @@ public final class MainActivity extends Activity {
             if("not_submitted".equals(phase)||"pending".equals(phase)){
               toast("This file was not submitted. Select it in a new operation if needed.");return;
             }
-            rememberTransfer(childId);
-            prefs.edit().putString("last_transfer_direction",job.optString("direction")).commit();
+            if(!batchReviewCurrent(binding,id)||!phoneReceivePinCurrent(childId)||
+                !childId.matches("[a-f0-9]{32}")||!id.equals(prefs.getString("last_batch_id",""))||
+                !originalPair.equals(prefs.getString("phone_receive_pair_v1:"+id,""))){
+              toast("Original batch or child pairing changed");return;
+            }
+            SharedPreferences.Editor childReceipt=prefs.edit().putString("active_transfer_id",childId)
+              .putString("last_transfer_id",childId).putString("last_transfer_direction",job.optString("direction"))
+              .putBoolean("transfer_submission_uncertain",false);
+            if(!originalPair.isEmpty())childReceipt.putString("phone_receive_pair_v1:"+childId,originalPair);
+            if(!childReceipt.commit()){toast("Cannot retain the original child receipt");return;}
+            activeTransferId=childId;
             transferStatus("Checking the original file receipt "+childId);beginTransferPolling(childId,true);
           }).setNegativeButton("Close",null).show();
         });
@@ -4616,6 +4659,18 @@ public final class MainActivity extends Activity {
     if(!windowsSemanticRead(binding)){toast("The current security policy does not permit reading Windows UI content");return;}
     WindowsSemanticUi.show(this,io,()->windowsSemanticRead(binding),()->windowsSemanticAct(binding),
       (method,path,body)->pcWindowsSemanticRequest(binding,method,path,body));
+  }
+  private void showWindowsDesktopTasks(){
+    WindowsWorkBinding binding=captureWindowsWork();
+    if(binding==null)return;
+    if(!windowsSemanticRead(binding)){toast("The current security policy does not permit reading Windows tasks");return;}
+    WindowsTransientObservation.Scope scope=new WindowsTransientObservation.Scope(this);
+    java.util.function.BooleanSupplier read=()->scope.current()&&windowsSemanticRead(binding)&&foregroundActivity()==this;
+    java.util.function.BooleanSupplier act=()->read.getAsBoolean()&&windowsSemanticAct(binding);
+    WindowsDesktopWindows.show(this,io,read,act,scope,(method,path,body)->{
+      if(!WindowsDesktopWindows.validRequest(method,path,body))throw new SecurityException("Unsupported Windows task operation");
+      return pcBoundWindowsRequest(binding,method,path,body,path.endsWith("/action")?act:read);
+    });
   }
   static boolean validSemanticUiRequest(String method,String path,JSONObject body){
     if(!"POST".equals(method)||body==null)return false;
@@ -5776,6 +5831,11 @@ public final class MainActivity extends Activity {
     }
     wide(panel,t("Advertised actions · "+rows.size(),15,DesignSystem.TEXT,true));
     for(String row:rows)wide(panel,t(row,13,DesignSystem.TEXT,false));
+    // The existing one-use partner bridge can actually execute an explicitly
+    // reviewed signed typed observation; specialized grants stay elsewhere.
+    try{JSONArray actions=data.getJSONArray("actions");for(int i=0;i<actions.length();i++){JSONObject action=actions.getJSONObject(i);if(ControlPartnerActionPanel.eligible(data,action)){
+      settingRow(panel,"info","Use "+action.getString("name"),"Review exact typed inputs and one original partner receipt.",()->{if(!destroyed&&foregroundActivity()==this)ControlPartnerActionPanel.show(this,io,()->!destroyed&&foregroundActivity()==this,message->new AlertDialog.Builder(this).setMessage(message).setPositiveButton("Close",null).show(),data,action);});
+    }}}catch(Exception unavailable){/* keep original verified inventory */}
     if(ambiguous)wide(panel,t("Some entries are hidden because they share the same action name. Control cannot choose between them.",13,DesignSystem.WARNING,false));
   }
 

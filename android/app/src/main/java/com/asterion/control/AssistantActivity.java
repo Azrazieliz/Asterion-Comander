@@ -32,6 +32,11 @@ import java.util.UUID;
 public final class AssistantActivity extends Activity {
     static final String SHARED_WORK_RESULT="com.asterion.control.SHARED_WORK_RESULT";
     static final String FROM_LAUNCHER="com.asterion.control.CHAT_LANDING";
+    /** Reuse a conversation surface in the same Android task for ordinary
+     * navigation only. Exact source/result handoffs still use explicit intents. */
+    static Intent conversationIntent(android.content.Context owner){
+        return new Intent(owner,AssistantActivity.class).addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT|Intent.FLAG_ACTIVITY_SINGLE_TOP);
+    }
     private final AssistantSession session=AssistantSession.INSTANCE;
     private final Runnable observer=this::render;
     private final ElysiumCharacterPicker landingCharacter=new ElysiumCharacterPicker(this,this::bindLandingCharacter,this::reportLandingCharacter);
@@ -223,8 +228,11 @@ public final class AssistantActivity extends Activity {
         setContentView(root);root.requestApplyInsets();
         if(!dark)root.setSystemUiVisibility(View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR|View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR);
         LinearLayout bar=DesignSystem.horizontal(this);bar.setPadding(dp(12),dp(8),dp(12),dp(8));
-        if(getIntent().getBooleanExtra(FROM_LAUNCHER,false))
-            bar.addView(iconControl("settings","Control devices and tools",this::finish));
+        View devices=iconControl("settings","Control devices and tools",()->{
+            if(!alive||session.conversation.privateWindows())return;
+            startActivity(new Intent(this,MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT|Intent.FLAG_ACTIVITY_SINGLE_TOP));
+        });
+        bar.addView(devices);unavailableInPrivateWindows.add(devices);
         bar.addView(iconControl("menu","Conversation history",this::history));
         title=label("",19,text,true);title.setSingleLine(true);title.setEllipsize(android.text.TextUtils.TruncateAt.END);
         title.setPadding(dp(12),0,dp(8),0);title.setMinHeight(dp(48));title.setGravity(Gravity.CENTER_VERTICAL);
@@ -479,7 +487,7 @@ public final class AssistantActivity extends Activity {
         OwnerWorkspace page=new OwnerWorkspace(this,"Work and assistant settings");
         page.row("activity","Work","Open projects, work and intelligence tools",()->{
             if(!alive||session.conversation!=owner)return;
-            page.dialog.dismiss();startActivity(new Intent(this,ControlCognitionActivity.class));
+            page.dialog.dismiss();startActivity(ControlCognitionActivity.overviewIntent(this));
         });
         page.row("speaker","Elysium character","Choose or change the Character file",()->{
             if(!alive||session.conversation!=owner)return;
@@ -719,6 +727,7 @@ public final class AssistantActivity extends Activity {
                 LinearLayout turn=DesignSystem.vertical(this);turn.setPadding(dp(user?14:3),dp(10),dp(user?14:3),dp(10));
                 if(user)turn.setBackground(DesignSystem.shape(this,panel,0,18));
                 if(!user){TextView role=label(m.visual?"Asterion · image":"Asterion",12,muted,true);role.setPadding(0,0,0,dp(6));turn.addView(role);}
+                if(m.retainedElysiumVoiceText)turn.addView(label(user?"Owner-confirmed voice transcript · text only":"Retained Elysium voice-origin response · text only",12,muted,false));
                 boolean sourced=m.role.equals("assistant")&&index>0&&!c.messages.get(index-1).sourceId.isEmpty();
                 if(!m.sourceName.isEmpty())turn.addView(label(m.sourceName,13,accent,true));
                 if(m.reviewedSources!=null)turn.addView(label(m.reviewedSources.summary(),13,accent,true));
@@ -728,7 +737,7 @@ public final class AssistantActivity extends Activity {
                 else if(m.captureComparison){
                     TextView comparison=label(m.text,15,text,false);
                     comparison.setTextIsSelectable(true);answer.addView(comparison);
-                }else if(m.role.equals("assistant")&&m.state.equals("completed")&&!m.visual&&!sourced)
+                }else if(m.role.equals("assistant")&&m.state.equals("completed")&&!m.visual&&!sourced&&!m.retainedElysiumVoiceText)
                     AssistantMarkdown.render(this,answer,m.text,text,muted,panel,selection->submitSelection(c,m,selection),
                         artifact->exportArtifact(c,m,artifact),artifact->editArtifact(c,m,artifact),interfaceHost(c,m));
                 else AssistantMarkdown.render(this,answer,m.displayText(),text,muted,panel);
@@ -2243,16 +2252,9 @@ public final class AssistantActivity extends Activity {
     private void showProjectAttachmentChoices(AssistantConversation owner){
         if(!idle()||owner!=session.conversation||sourceIntake.active())return;
         new AlertDialog.Builder(this).setTitle("Project context and sources")
-            .setItems(new String[]{"Review shared context","Manage imported sources","Select project sources","Select indexed repositories","Select native work results","Choose acquired native model"},(dialog,choice)->{
+            .setItems(new String[]{"Review and choose context","Manage imported sources"},(dialog,choice)->{
                 if(!idle()||owner!=session.conversation||sourceIntake.active())return;
-                switch(choice){
-                    case 0 -> showUnifiedObjectiveContext(owner.project);
-                    case 1 -> showProjectSources(owner.project);
-                    case 2 -> showReviewedProjectSelection(owner.project);
-                    case 3 -> showReviewedRepositorySelection(owner.project);
-                    case 4 -> showReviewedWorkSelection(owner.project);
-                    case 5 -> showReviewedModelSelection(owner.project);
-                }
+                if(choice==0)showUnifiedObjectiveContext(owner.project);else showProjectSources(owner.project);
             }).setNegativeButton("Back",(d,w)->{if(idle()&&owner==session.conversation)attach();}).show();
     }
     private void attachTextOrProject(AssistantConversation owner,boolean draftOnly){
@@ -2270,14 +2272,14 @@ public final class AssistantActivity extends Activity {
         picker.putExtra(Intent.EXTRA_MIME_TYPES,new String[]{"text/*","application/json","application/xml","application/vnd.openxmlformats-officedocument.wordprocessingml.document","application/octet-stream","application/zip","application/vnd.android.package-archive","application/x-executable","application/wasm","application/x-msdownload"});
         openSourcePicker(AssistantSourceIntake.Kind.TEXT,picker);
     }
-    private enum ContextKind { DOCUMENT, REPOSITORY, WORK, CAPTURE, MODEL, DEFAULT_MODEL, NOTE }
-    private record ContextChoice(ContextKind kind,String label,Object identity,boolean selected,boolean available){}
     private static String contextIdentity(AssistantProjectSelection.Ref ref){return ref.id()+"|"+ref.sha256()+"|"+ref.bytes();}
     private static String contextIdentity(AssistantProjectSelection.RepositoryRef ref){return ref.taskId()+"|"+ref.snapshotDigest();}
     private static String contextIdentity(AssistantProjectSelection.WorkRef ref){return ref.taskId()+"|"+ref.resultDigest()+"|"+ref.modelRevision();}
-    /** One owner review for the actual shared native objective context.
-     * Sources remain with their current specialist owners; this only stores
-     * exact identities and never executes a task or activates a model. */
+    private static boolean contextDocumentValid(AssistantProjectSelection.Ref ref){return ref.id().matches("[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")&&!ref.name().isBlank()&&NexusLibraryProtocol.sha(ref.sha256())&&ref.bytes()>=0;}
+    private static boolean contextWorkValid(AssistantProjectSelection.WorkRef ref){return ControlTaskIdentity.valid(ref.taskId())&&!ref.name().isBlank()&&NexusLibraryProtocol.sha(ref.resultDigest());}
+    private static JSONArray contextRead(java.util.concurrent.Callable<JSONArray> read){try{return read.call();}catch(Exception|LinkageError unavailable){return null;}}
+    /** One exact review replaces the four earlier independent attachment
+     * selectors. Separate acquisition failure never loses another category. */
     private void showUnifiedObjectiveContext(String scope){
         AssistantConversation owner=session.conversation;AssistantConversation.Review review=owner.review();
         AssistantProjectSelection prior=owner.pendingReviewedSources,pinned=owner.pinnedReviewedSources;
@@ -2285,11 +2287,14 @@ public final class AssistantActivity extends Activity {
         String individual=owner.pendingSourceId;
         session.work.execute(()->{
             try{
-                ControlCognitionRuntime runtime=ControlCognitionRuntime.get(this);
-                JSONArray documents=ControlAssistantMemory.projectSources(this,scope),repositories=runtime.reviewedRepositoryChoices(scope),
-                    work=runtime.reviewedWorkChoices(scope,owner.id),models=runtime.reviewedNativeModelChoices(scope,owner.id);
-                JSONArray browser=prior==null||prior.captures.isEmpty()?new JSONArray():ControlAssistantMemory.projectSources(this,BrowserResearchText.PROJECT);
-                java.util.ArrayList<ContextChoice> rows=new java.util.ArrayList<>();
+                JSONArray documents=contextRead(()->ControlAssistantMemory.projectSources(this,scope));
+                ControlCognitionRuntime opened=null;try{opened=ControlCognitionRuntime.get(this);}catch(Exception|LinkageError unavailable){}
+                final ControlCognitionRuntime runtime=opened;
+                JSONArray repositories=runtime==null?null:contextRead(()->runtime.reviewedRepositoryChoices(scope));
+                JSONArray work=runtime==null?null:contextRead(()->runtime.reviewedWorkChoices(scope,owner.id));
+                JSONArray models=runtime==null?null:contextRead(()->runtime.reviewedNativeModelChoices(scope,owner.id));
+                JSONArray browser=prior==null||prior.captures.isEmpty()?new JSONArray():contextRead(()->ControlAssistantMemory.projectSources(this,BrowserResearchText.PROJECT));
+                java.util.ArrayList<AssistantContextReview.Choice> rows=new java.util.ArrayList<>();
                 java.util.HashSet<String> selectedDocs=new java.util.HashSet<>(),selectedRepos=new java.util.HashSet<>(),selectedWork=new java.util.HashSet<>();
                 java.util.HashSet<String> foundDocs=new java.util.HashSet<>(),foundRepos=new java.util.HashSet<>(),foundWork=new java.util.HashSet<>();
                 if(prior!=null){
@@ -2297,308 +2302,105 @@ public final class AssistantActivity extends Activity {
                     for(var ref:prior.repositories)selectedRepos.add(contextIdentity(ref));
                     for(var ref:prior.work)if(!ref.modelSelected())selectedWork.add(contextIdentity(ref));
                 }
-                if(pinned!=null)rows.add(new ContextChoice(ContextKind.NOTE,
-                    "Pinned context kept · "+pinned.summary(),null,false,false));
+                if(pinned!=null)rows.add(new AssistantContextReview.Choice(AssistantContextReview.Kind.NOTE,"Pinned context kept · "+pinned.summary(),null,false,false));
+                if(documents==null)rows.add(new AssistantContextReview.Choice(AssistantContextReview.Kind.DOCUMENT,"Document inventory unavailable · retry to discover more",null,false,false));
+                if(repositories==null)rows.add(new AssistantContextReview.Choice(AssistantContextReview.Kind.REPOSITORY,"Repository inventory unavailable · retry to discover more",null,false,false));
+                if(work==null)rows.add(new AssistantContextReview.Choice(AssistantContextReview.Kind.WORK,"Work inventory unavailable · retry to discover more",null,false,false));
+                if(models==null)rows.add(new AssistantContextReview.Choice(AssistantContextReview.Kind.MODEL,"Acquired model inventory unavailable · retry to discover more",null,false,false));
                 boolean individualFound=individual.isEmpty();
-                for(int i=0;i<documents.length();i++){
-                    JSONObject row=documents.getJSONObject(i);
-                    var ref=new AssistantProjectSelection.Ref(row.getString("id"),row.getString("name"),row.getString("sha256"),row.getLong("bytes"));
-                    String key=contextIdentity(ref);foundDocs.add(key);individualFound|=individual.equals(ref.id());
-                    rows.add(new ContextChoice(ContextKind.DOCUMENT,"Document · "+ref.name(),ref,selectedDocs.contains(key)||individual.equals(ref.id()),true));
-                }
-                for(int i=0;i<repositories.length();i++){
+                boolean invalidDocument=false,invalidRepository=false,invalidWork=false,invalidModel=false;
+                for(int i=0;documents!=null&&i<documents.length();i++)try{
+                    JSONObject row=documents.getJSONObject(i);var ref=new AssistantProjectSelection.Ref(row.getString("id"),row.getString("name"),row.getString("sha256"),row.getLong("bytes"));
+                    if(!contextDocumentValid(ref))throw new SecurityException("invalid source identity");
+                    String key=contextIdentity(ref);if(!foundDocs.add(key))continue;individualFound|=individual.equals(ref.id());
+                    rows.add(new AssistantContextReview.Choice(AssistantContextReview.Kind.DOCUMENT,"Document · "+ref.name()+" · "+ref.bytes()+" bytes",ref,selectedDocs.contains(key)||individual.equals(ref.id()),true));
+                }catch(Exception invalid){invalidDocument=true;}
+                for(int i=0;repositories!=null&&i<repositories.length();i++)try{
                     JSONObject row=repositories.getJSONObject(i);var ref=new AssistantProjectSelection.RepositoryRef(row.getString("taskId"),row.getString("name"),row.getString("snapshotDigest"));
-                    String key=contextIdentity(ref);foundRepos.add(key);
-                    rows.add(new ContextChoice(ContextKind.REPOSITORY,"Repository · "+ref.name(),ref,selectedRepos.contains(key),true));
-                }
-                for(int i=0;i<work.length();i++){
+                    if(!ControlTaskIdentity.valid(ref.taskId())||ref.name().isBlank()||!NexusLibraryProtocol.sha(ref.snapshotDigest()))throw new SecurityException("invalid repository identity");
+                    String key=contextIdentity(ref);if(!foundRepos.add(key))continue;
+                    rows.add(new AssistantContextReview.Choice(AssistantContextReview.Kind.REPOSITORY,"Repository · "+ref.name(),ref,selectedRepos.contains(key),true));
+                }catch(Exception invalid){invalidRepository=true;}
+                for(int i=0;work!=null&&i<work.length();i++)try{
                     JSONObject row=work.getJSONObject(i);var ref=new AssistantProjectSelection.WorkRef(row.getString("taskId"),row.getString("name"),row.getString("resultDigest"));
-                    String key=contextIdentity(ref);foundWork.add(key);
-                    rows.add(new ContextChoice(ContextKind.WORK,"Work · "+ref.name(),ref,selectedWork.contains(key),true));
-                }
+                    if(!contextWorkValid(ref))throw new SecurityException("invalid Work identity");String key=contextIdentity(ref);if(!foundWork.add(key))continue;
+                    rows.add(new AssistantContextReview.Choice(AssistantContextReview.Kind.WORK,"Work · "+ref.name()+" · "+row.optString("state"),ref,selectedWork.contains(key),true));
+                }catch(Exception invalid){invalidWork=true;}
                 java.util.HashSet<String> captures=new java.util.HashSet<>();
-                for(int i=0;i<browser.length();i++){JSONObject row=browser.getJSONObject(i);
-                    captures.add(contextIdentity(new AssistantProjectSelection.Ref(row.getString("id"),row.getString("name"),row.getString("sha256"),row.getLong("bytes"))));}
+                for(int i=0;browser!=null&&i<browser.length();i++)try{JSONObject row=browser.getJSONObject(i);var ref=new AssistantProjectSelection.Ref(row.getString("id"),row.getString("name"),row.getString("sha256"),row.getLong("bytes"));if(contextDocumentValid(ref))captures.add(contextIdentity(ref));}catch(Exception invalid){/* original captured selection remains explicitly withdrawable */}
                 if(prior!=null){
-                    for(var ref:prior.captures){
-                        boolean live=captures.contains(contextIdentity(ref));
-                        rows.add(new ContextChoice(ContextKind.CAPTURE,(live?"Browser · ":"Unavailable browser · ")+ref.name(),ref,live,live));
-                    }
-                    for(var ref:prior.refs)if(!foundDocs.contains(contextIdentity(ref)))rows.add(new ContextChoice(ContextKind.NOTE,"Unavailable document · "+ref.name(),null,false,false));
-                    for(var ref:prior.repositories)if(!foundRepos.contains(contextIdentity(ref)))rows.add(new ContextChoice(ContextKind.NOTE,"Unavailable repository · "+ref.name(),null,false,false));
-                    for(var ref:prior.work)if(!ref.modelSelected()&&!foundWork.contains(contextIdentity(ref)))rows.add(new ContextChoice(ContextKind.NOTE,"Unavailable work · "+ref.name(),null,false,false));
+                    for(var ref:prior.captures){boolean live=captures.contains(contextIdentity(ref));rows.add(new AssistantContextReview.Choice(AssistantContextReview.Kind.CAPTURE,(live?"Browser · ":"Unavailable browser · uncheck to detach · ")+ref.name(),ref,true,live));}
+                    for(var ref:prior.refs)if(!foundDocs.contains(contextIdentity(ref)))rows.add(new AssistantContextReview.Choice(AssistantContextReview.Kind.DOCUMENT,"Unavailable document · uncheck to detach · "+ref.name(),ref,true,false));
+                    for(var ref:prior.repositories)if(!foundRepos.contains(contextIdentity(ref)))rows.add(new AssistantContextReview.Choice(AssistantContextReview.Kind.REPOSITORY,"Unavailable repository · uncheck to detach · "+ref.name(),ref,true,false));
+                    for(var ref:prior.work)if(!ref.modelSelected()&&!foundWork.contains(contextIdentity(ref)))rows.add(new AssistantContextReview.Choice(AssistantContextReview.Kind.WORK,"Unavailable Work · uncheck to detach · "+ref.name(),ref,true,false));
                 }
-                if(!individualFound)rows.add(new ContextChoice(ContextKind.NOTE,"Unavailable previous document · select a current original",null,false,false));
+                if(!individualFound)rows.add(new AssistantContextReview.Choice(AssistantContextReview.Kind.DOCUMENT,"Original individual document unavailable · review or detach it in Chat first",null,false,false));
                 AssistantProjectSelection.WorkRef chosenModel=priorModel;
                 if(chosenModel==null&&prior!=null)for(var ref:prior.work)if(ref.modelSelected()){chosenModel=ref;break;}
-                rows.add(new ContextChoice(ContextKind.DEFAULT_MODEL,"Model · Default native intelligence",null,chosenModel==null,true));
+                rows.add(new AssistantContextReview.Choice(AssistantContextReview.Kind.DEFAULT_MODEL,"Model · Default native intelligence",null,chosenModel==null,true));
                 boolean modelFound=chosenModel==null;
-                for(int i=0;i<models.length();i++){
+                java.util.HashSet<String> foundModels=new java.util.HashSet<>();
+                for(int i=0;models!=null&&i<models.length();i++)try{
                     JSONObject row=models.getJSONObject(i);var ref=new AssistantProjectSelection.WorkRef(row.getString("taskId"),row.getString("name"),row.getString("resultDigest"),row.getString("revision"));
+                    if(!contextWorkValid(ref)||!NexusLibraryProtocol.sha(ref.modelRevision()))throw new SecurityException("invalid model identity");if(!foundModels.add(contextIdentity(ref)))continue;
                     boolean selected=chosenModel!=null&&contextIdentity(chosenModel).equals(contextIdentity(ref));modelFound|=selected;
-                    rows.add(new ContextChoice(ContextKind.MODEL,"Model · "+ref.name()+" (reviewed, not activated)",ref,selected,true));
-                }
-                if(!modelFound)rows.add(new ContextChoice(ContextKind.NOTE,"Previous model unavailable · select a current model or default",null,false,false));
+                    rows.add(new AssistantContextReview.Choice(AssistantContextReview.Kind.MODEL,"Model · "+ref.name()+" (reviewed, not activated)",ref,selected,true));
+                }catch(Exception invalid){invalidModel=true;}
+                if(invalidDocument)rows.add(new AssistantContextReview.Choice(AssistantContextReview.Kind.DOCUMENT,"Some document identities unavailable",null,false,false));
+                if(invalidRepository)rows.add(new AssistantContextReview.Choice(AssistantContextReview.Kind.REPOSITORY,"Some repository identities unavailable",null,false,false));
+                if(invalidWork)rows.add(new AssistantContextReview.Choice(AssistantContextReview.Kind.WORK,"Some Work identities unavailable",null,false,false));
+                if(invalidModel)rows.add(new AssistantContextReview.Choice(AssistantContextReview.Kind.MODEL,"Some model identities unavailable",null,false,false));
+                if(!modelFound)rows.add(new AssistantContextReview.Choice(AssistantContextReview.Kind.MODEL,"Previous model unavailable · kept until you choose another · "+chosenModel.name(),chosenModel,true,false));
+                final boolean originalIndividualAvailable=individualFound;
                 runOnUiThread(()->{
                     if(!alive||session.busy()||!review.matches(session.conversation)||!scope.equals(owner.project))return;
-                    String[] labels=new String[rows.size()];boolean[] checked=new boolean[rows.size()];
-                    for(int i=0;i<rows.size();i++){labels[i]=rows.get(i).label();checked[i]=rows.get(i).selected();}
-                    AlertDialog dialog=new AlertDialog.Builder(this).setTitle("Shared objective context · "+scope)
-                        .setMultiChoiceItems(labels,checked,(d,index,on)->{
-                            ContextChoice choice=rows.get(index);android.widget.ListView list=((AlertDialog)d).getListView();
-                            if(!choice.available()){checked[index]=false;list.setItemChecked(index,false);return;}
-                            boolean model=choice.kind()==ContextKind.MODEL||choice.kind()==ContextKind.DEFAULT_MODEL;
-                            if(model){
-                                for(int j=0;j<rows.size();j++)if(rows.get(j).kind()==ContextKind.MODEL||rows.get(j).kind()==ContextKind.DEFAULT_MODEL){
-                                    checked[j]=j==index;list.setItemChecked(j,j==index);
-                                }
-                            }else checked[index]=on;
-                        }).setNegativeButton("Cancel",null).setPositiveButton("Use context",null).create();
-                    dialog.setOnShowListener(ignored->dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{
-                        if(!managementCurrent(review)||!scope.equals(owner.project)){dialog.dismiss();return;}
-                        try{
-                            java.util.ArrayList<AssistantProjectSelection.Ref> docs=new java.util.ArrayList<>(),selectedCaptures=new java.util.ArrayList<>();
-                            java.util.ArrayList<AssistantProjectSelection.RepositoryRef> repos=new java.util.ArrayList<>();
-                            java.util.ArrayList<AssistantProjectSelection.WorkRef> results=new java.util.ArrayList<>();
-                            AssistantProjectSelection.WorkRef model=null;boolean modelChosen=false;
-                            for(int i=0;i<rows.size();i++){
-                                ContextChoice row=rows.get(i);if(!checked[i]||!row.available())continue;
-                                switch(row.kind()){
-                                    case DOCUMENT->docs.add((AssistantProjectSelection.Ref)row.identity());
-                                    case REPOSITORY->repos.add((AssistantProjectSelection.RepositoryRef)row.identity());
-                                    case WORK->results.add((AssistantProjectSelection.WorkRef)row.identity());
-                                    case CAPTURE->selectedCaptures.add((AssistantProjectSelection.Ref)row.identity());
-                                    case MODEL->{model=(AssistantProjectSelection.WorkRef)row.identity();modelChosen=true;}
-                                    case DEFAULT_MODEL->{model=null;modelChosen=true;}
-                                    case NOTE->{}
-                                }
-                            }
-                            if(!modelChosen){notice("Select a current reviewed model or the default native intelligence.");return;}
-                            if(model!=null){
-                                var exact=model;
-                                for(var ref:results)if(ref.taskId().equals(exact.taskId())&&!ref.resultDigest().equals(exact.resultDigest()))
-                                    throw new SecurityException("selected_model_result_changed");
-                                results.removeIf(ref->ref.taskId().equals(exact.taskId()));results.add(exact);
-                            }
-                            AssistantProjectSelection selected=docs.isEmpty()&&repos.isEmpty()&&results.isEmpty()&&selectedCaptures.isEmpty()?null:
-                                new AssistantProjectSelection(scope,docs,repos,results,selectedCaptures);
-                            // Detect conflicts with the independently pinned
-                            // evidence before mutating or saving conversation.
-                            AssistantProjectSelection.combine(pinned,selected);
-                            String oldId=owner.pendingSourceId,oldName=owner.pendingSourceName;var oldContext=owner.savedReviewedContinuation;
-                            AssistantProjectSelection before=owner.pendingReviewedSources;var beforeModel=owner.selectedNativeModel;
-                            owner.selectReviewedSources(selected);owner.selectNativeModel(model);session.save(this);
-                            if(!session.persistenceIssue.isEmpty()){
-                                owner.pendingReviewedSources=before;owner.pendingSourceId=oldId;owner.pendingSourceName=oldName;
-                                owner.selectedNativeModel=beforeModel;owner.savedReviewedContinuation=oldContext;
-                                notice("Could not save your context. The previous selection was kept.");dialog.dismiss();render();return;
-                            }
-                            session.clearReviewedContext(owner);dialog.dismiss();render();composer.requestFocus();
-                        }catch(Exception invalid){notice("The selected source identities changed. Review the current context again.");}
-                    }));
-                    dialog.show();
+                    showContextReview(scope,owner,review,pinned,new AssistantContextReview(rows),originalIndividualAvailable);
                 });
-            }catch(Exception unavailable){runOnUiThread(()->{if(alive&&review.matches(session.conversation))notice("Shared source context unavailable. Individual source options remain available.");});}
+            }catch(Exception unavailable){runOnUiThread(()->{if(alive&&review.matches(session.conversation))notice("Shared source context unavailable. Earlier selections remain unchanged.");});}
         });
     }
-    private void showReviewedProjectSelection(String scope){
-        AssistantConversation owner=session.conversation;AssistantConversation.Review review=owner.review();
-        session.work.execute(()->{
+    private void showContextReview(String scope,AssistantConversation owner,AssistantConversation.Review review,AssistantProjectSelection pinned,AssistantContextReview selection,boolean originalIndividualAvailable){
+        LinearLayout form=DesignSystem.vertical(this);form.setPadding(dp(16),dp(10),dp(16),0);
+        android.widget.Spinner category=new android.widget.Spinner(this);
+        String[] names={"All sources","Documents","Repositories","Work results","Browser captures","Model"};
+        AssistantContextReview.Kind[] kinds={null,AssistantContextReview.Kind.DOCUMENT,AssistantContextReview.Kind.REPOSITORY,AssistantContextReview.Kind.WORK,AssistantContextReview.Kind.CAPTURE,AssistantContextReview.Kind.MODEL};
+        android.widget.ArrayAdapter<String> categories=new android.widget.ArrayAdapter<>(this,android.R.layout.simple_spinner_item,names);categories.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);category.setAdapter(categories);category.setSaveEnabled(false);form.addView(category);
+        TextView summary=label("",12,muted,false);summary.setPadding(0,dp(8),0,dp(8));form.addView(summary);
+        android.widget.ListView list=new android.widget.ListView(this);list.setChoiceMode(android.widget.ListView.CHOICE_MODE_MULTIPLE);list.setSaveEnabled(false);
+        int height=Math.max(dp(120),Math.min(dp(460),getResources().getDisplayMetrics().heightPixels/2));form.addView(list,new LinearLayout.LayoutParams(-1,height));
+        java.util.ArrayList<Integer> visible=new java.util.ArrayList<>();
+        Runnable bindChecks=()->{for(int i=0;i<visible.size();i++)list.setItemChecked(i,selection.checked(visible.get(i)));summary.setText(selection.sourcesSelected()+" source(s) selected across categories · one model choice");};
+        Runnable rebuild=()->{
+            int index=Math.max(0,category.getSelectedItemPosition());visible.clear();visible.addAll(selection.visible(kinds[index]));
+            java.util.ArrayList<String> labels=new java.util.ArrayList<>();for(int row:visible)labels.add(selection.row(row).label());
+            if(labels.isEmpty()){labels.add("No matching current or retained source in this category");}
+            list.clearChoices();list.setAdapter(new android.widget.ArrayAdapter<>(this,android.R.layout.simple_list_item_multiple_choice,labels));bindChecks.run();
+        };
+        category.setOnItemSelectedListener(new android.widget.AdapterView.OnItemSelectedListener(){public void onItemSelected(android.widget.AdapterView<?> a,View v,int pos,long id){rebuild.run();}public void onNothingSelected(android.widget.AdapterView<?> a){}});
+        list.setOnItemClickListener((parent,view,index,id)->{if(index>=0&&index<visible.size())selection.toggle(visible.get(index));else list.setItemChecked(index,false);bindChecks.run();});
+        AlertDialog dialog=new AlertDialog.Builder(this).setTitle("Shared objective context · "+scope).setView(form).setNegativeButton("Cancel",null).setPositiveButton("Use context",null).create();
+        dialog.setOnShowListener(ignored->{rebuild.run();dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{
+            if(!managementCurrent(review)||!scope.equals(owner.project)){dialog.dismiss();return;}
+            if(!originalIndividualAvailable){notice("The original individual document could not be revalidated. Review or detach it from the composer first.");return;}
             try{
-                JSONArray sources=ControlAssistantMemory.projectSources(this,scope);
-                runOnUiThread(()->{
-                    if(!alive||session.busy()||!review.matches(session.conversation)||!scope.equals(owner.project))return;
-                    if(sources.length()==0){notice("No imported sources in this project.");return;}
-                    String[] labels=new String[sources.length()];boolean[] checked=new boolean[sources.length()];
-                    for(int i=0;i<labels.length;i++){
-                        JSONObject row=sources.optJSONObject(i);
-                        labels[i]=row.optString("name")+" · "+row.optLong("bytes")+" bytes";
-                        checked[i]=owner.pendingSourceId.equals(row.optString("id"))||owner.pendingReviewedSources!=null&&owner.pendingReviewedSources.contains(row.optString("id"));
-                    }
-                    new AlertDialog.Builder(this).setTitle("Sources for one shared objective")
-                        .setMultiChoiceItems(labels,checked,(d,index,selected)->checked[index]=selected)
-                        .setPositiveButton("Use selected",(d,w)->{
-                            if(!managementCurrent(review)||!scope.equals(owner.project))return;
-                            try{
-                                java.util.ArrayList<AssistantProjectSelection.Ref> chosen=new java.util.ArrayList<>();
-                                for(int i=0;i<checked.length;i++)if(checked[i]){
-                                    JSONObject row=sources.getJSONObject(i);
-                                    chosen.add(new AssistantProjectSelection.Ref(row.getString("id"),row.getString("name"),
-                                        row.getString("sha256"),row.getLong("bytes")));
-                                }
-                                AssistantProjectSelection prior=owner.pendingReviewedSources;
-                                java.util.List<AssistantProjectSelection.RepositoryRef> repos=prior==null?java.util.List.of():prior.repositories;
-                                java.util.List<AssistantProjectSelection.WorkRef> work=prior==null?java.util.List.of():prior.work;
-                                if(chosen.isEmpty()&&repos.isEmpty()&&work.isEmpty()&&(prior==null||prior.captures.isEmpty())){notice("Select at least one source, or cancel.");return;}
-                                String id=owner.pendingSourceId,name=owner.pendingSourceName;
-                                var priorContinuation=owner.savedReviewedContinuation;
-                                owner.selectReviewedSources(new AssistantProjectSelection(scope,chosen,repos,work,prior==null?java.util.List.of():prior.captures));session.save(this);
-                                if(!session.persistenceIssue.isEmpty()){
-                                    owner.pendingReviewedSources=prior;owner.pendingSourceId=id;owner.pendingSourceName=name;owner.savedReviewedContinuation=priorContinuation;
-                                    notice("Could not save your selection. Previous attachments were kept.");
-                                }else session.clearReviewedContext(owner);
-                                render();composer.requestFocus();
-                            }catch(Exception invalid){notice("Selected source identities could not be saved.");}
-                        }).setNegativeButton("Cancel",null).show();
-                });
-            }catch(Exception unavailable){runOnUiThread(()->{if(alive&&review.matches(session.conversation))notice("Encrypted sources unavailable.");});}
-        });
-    }
-    private void showReviewedRepositorySelection(String scope){
-        AssistantConversation owner=session.conversation;AssistantConversation.Review review=owner.review();String pendingId=owner.pendingSourceId;
-        session.work.execute(()->{
-            try{
-                JSONArray choices=ControlCognitionRuntime.get(this).reviewedRepositoryChoices(scope);
-                AssistantProjectSelection.Ref individual=null;
-                if(!pendingId.isEmpty()){
-                    JSONArray documents=ControlAssistantMemory.projectSources(this,scope);
-                    for(int i=0;i<documents.length();i++){JSONObject row=documents.getJSONObject(i);
-                        if(pendingId.equals(row.opt("id"))){individual=new AssistantProjectSelection.Ref(pendingId,row.getString("name"),row.getString("sha256"),row.getLong("bytes"));break;}
-                    }
+                AssistantContextReview.Selection chosen=selection.selection(scope);AssistantProjectSelection selected=chosen.context();var model=chosen.model();
+                AssistantProjectSelection.combine(pinned,selected);
+                String oldId=owner.pendingSourceId,oldName=owner.pendingSourceName;var oldContext=owner.savedReviewedContinuation;
+                AssistantProjectSelection before=owner.pendingReviewedSources;var beforeModel=owner.selectedNativeModel;
+                boolean sameOrdinaryContext=oldId.isEmpty()&&AssistantContextReview.sameContext(before==null?null:before.withoutNativeModel(),selected==null?null:selected.withoutNativeModel());
+                if(sameOrdinaryContext&&java.util.Objects.equals(beforeModel,model)){dialog.dismiss();return;}
+                boolean onlyModelChanged=sameOrdinaryContext&&!java.util.Objects.equals(beforeModel,model);
+                owner.selectReviewedSources(selected);owner.selectNativeModel(model);session.save(this);
+                if(!session.persistenceIssue.isEmpty()){
+                    owner.pendingReviewedSources=before;owner.pendingSourceId=oldId;owner.pendingSourceName=oldName;owner.selectedNativeModel=beforeModel;owner.savedReviewedContinuation=oldContext;
+                    dialog.dismiss();render();notice("Could not save your context. The previous selection was kept.");return;
                 }
-                final AssistantProjectSelection.Ref existingIndividual=individual;
-                runOnUiThread(()->{
-                    if(!alive||session.busy()||!review.matches(session.conversation)||!scope.equals(owner.project))return;
-                    if(choices.length()==0){notice("No current indexed repositories in this project. Index the original sources in Native work first.");return;}
-                    String[] labels=new String[choices.length()];boolean[] checked=new boolean[choices.length()];
-                    for(int i=0;i<labels.length;i++){
-                        JSONObject row=choices.optJSONObject(i);labels[i]=row.optString("name");
-                        if(owner.pendingReviewedSources!=null)for(AssistantProjectSelection.RepositoryRef ref:owner.pendingReviewedSources.repositories)
-                            if(ref.taskId().equals(row.opt("taskId"))&&ref.snapshotDigest().equals(row.opt("snapshotDigest")))checked[i]=true;
-                    }
-                    new AlertDialog.Builder(this).setTitle("Indexed repositories for this objective")
-                        .setMultiChoiceItems(labels,checked,(d,i,on)->checked[i]=on)
-                        .setPositiveButton("Use selected",(d,w)->{
-                            if(!managementCurrent(review)||!scope.equals(owner.project))return;
-                            try{
-                                java.util.ArrayList<AssistantProjectSelection.RepositoryRef> repos=new java.util.ArrayList<>();
-                                for(int i=0;i<checked.length;i++)if(checked[i]){
-                                    JSONObject row=choices.getJSONObject(i);
-                                    repos.add(new AssistantProjectSelection.RepositoryRef(row.getString("taskId"),row.getString("name"),row.getString("snapshotDigest")));
-                                }
-                                AssistantProjectSelection prior=owner.pendingReviewedSources;
-                                java.util.ArrayList<AssistantProjectSelection.Ref> documents=new java.util.ArrayList<>(prior==null?java.util.List.of():prior.refs);
-                                if(existingIndividual!=null)documents.add(existingIndividual);
-                                java.util.List<AssistantProjectSelection.WorkRef> work=prior==null?java.util.List.of():prior.work;
-                                if(repos.isEmpty()&&documents.isEmpty()&&work.isEmpty()&&(prior==null||prior.captures.isEmpty())){notice("Select at least one repository, or cancel.");return;}
-                                String id=owner.pendingSourceId,name=owner.pendingSourceName;
-                                // A previously selected individual document remains
-                                // selected as a reviewed exact identity when possible.
-                                if(!id.isEmpty()&&existingIndividual==null){notice("The selected document is no longer available. Review it before changing the attachments.");return;}
-                                var priorContinuation=owner.savedReviewedContinuation;
-                                owner.selectReviewedSources(new AssistantProjectSelection(scope,documents,repos,work,prior==null?java.util.List.of():prior.captures));session.save(this);
-                                if(!session.persistenceIssue.isEmpty()){
-                                    owner.pendingReviewedSources=prior;owner.pendingSourceId=id;owner.pendingSourceName=name;owner.savedReviewedContinuation=priorContinuation;
-                                    notice("Could not save your selection. Previous attachments were kept.");
-                                }else session.clearReviewedContext(owner);
-                                render();composer.requestFocus();
-                            }catch(Exception invalid){notice("Selected repository identities could not be saved.");}
-                        }).setNegativeButton("Cancel",null).show();
-                });
-            }catch(Exception unavailable){runOnUiThread(()->{if(alive&&review.matches(session.conversation))notice("Native repository indexes unavailable.");});}
-        });
-    }
-    private void showReviewedModelSelection(String scope){
-        AssistantConversation owner=session.conversation;AssistantConversation.Review review=owner.review();String pendingId=owner.pendingSourceId;
-        session.work.execute(()->{
-            try{
-                JSONArray choices=ControlCognitionRuntime.get(this).reviewedNativeModelChoices(scope,owner.id);
-                AssistantProjectSelection.Ref individual=null;
-                if(!pendingId.isEmpty()){
-                    JSONArray documents=ControlAssistantMemory.projectSources(this,scope);
-                    for(int i=0;i<documents.length();i++){JSONObject row=documents.getJSONObject(i);
-                        if(pendingId.equals(row.opt("id"))){individual=new AssistantProjectSelection.Ref(pendingId,row.getString("name"),row.getString("sha256"),row.getLong("bytes"));break;}}
-                }
-                final AssistantProjectSelection.Ref existingIndividual=individual;
-                runOnUiThread(()->{
-                    if(!alive||session.busy()||!review.matches(session.conversation)||!scope.equals(owner.project))return;
-                    String[] labels=new String[choices.length()+1];labels[0]="Default native model (clear reviewed model)";
-                    for(int i=0;i<choices.length();i++)labels[i+1]=choices.optJSONObject(i).optString("name","Acquired native model");
-                    new AlertDialog.Builder(this).setTitle("Model for reviewed Chat")
-                        .setItems(labels,(d,which)->{
-                            if(!managementCurrent(review)||!scope.equals(owner.project))return;
-                            try{
-                                AssistantProjectSelection prior=owner.pendingReviewedSources;
-                                java.util.ArrayList<AssistantProjectSelection.Ref> documents=new java.util.ArrayList<>(prior==null?java.util.List.of():prior.refs);
-                                if(existingIndividual!=null)documents.add(existingIndividual);
-                                if(!owner.pendingSourceId.isEmpty()&&existingIndividual==null){notice("Review your current document again before changing attachments.");return;}
-                                java.util.List<AssistantProjectSelection.RepositoryRef> repositories=prior==null?java.util.List.of():prior.repositories;
-                                java.util.ArrayList<AssistantProjectSelection.WorkRef> work=new java.util.ArrayList<>();
-                                JSONObject picked=which==0?null:choices.getJSONObject(which-1);
-                                if(prior!=null)for(AssistantProjectSelection.WorkRef ref:prior.work)
-                                    if(!ref.modelSelected()&&(picked==null||!ref.taskId().equals(picked.getString("taskId"))))work.add(ref);
-                                AssistantProjectSelection.WorkRef priorModel=owner.selectedNativeModel;
-                                AssistantProjectSelection.WorkRef newModel=picked==null?null:new AssistantProjectSelection.WorkRef(picked.getString("taskId"),picked.getString("name"),picked.getString("resultDigest"),picked.getString("revision"));
-                                if(newModel!=null)work.add(newModel);
-                                String id=owner.pendingSourceId,name=owner.pendingSourceName;
-                                var priorContinuation=owner.savedReviewedContinuation;
-                                owner.selectReviewedSources((prior==null||prior.captures.isEmpty())&&documents.isEmpty()&&repositories.isEmpty()&&work.isEmpty()?null:new AssistantProjectSelection(scope,documents,repositories,work,prior==null?java.util.List.of():prior.captures));
-                                owner.selectNativeModel(newModel);session.save(this);
-                                if(!session.persistenceIssue.isEmpty()){
-                                    owner.pendingReviewedSources=prior;owner.pendingSourceId=id;owner.pendingSourceName=name;owner.selectedNativeModel=priorModel;owner.savedReviewedContinuation=priorContinuation;notice("Could not save your selection. Previous attachments were kept.");
-                                }else if(picked==null)session.clearReviewedContext(owner);
-                                else{session.clearReviewedAction(owner);notice("Reviewed model selected for this conversation until you clear it. Sources are rechecked every turn; no default activation.");}
-                                render();composer.requestFocus();
-                            }catch(Exception invalid){notice("The exact acquired model could not be selected.");}
-                        }).setNegativeButton("Cancel",null).show();
-                });
-            }catch(Exception unavailable){runOnUiThread(()->{if(alive&&review.matches(session.conversation))notice("Acquired native models unavailable.");});}
-        });
-    }
-    private void showReviewedWorkSelection(String scope){
-        AssistantConversation owner=session.conversation;AssistantConversation.Review review=owner.review();String pendingId=owner.pendingSourceId;
-        session.work.execute(()->{
-            try{
-                JSONArray choices=ControlCognitionRuntime.get(this).reviewedWorkChoices(scope,owner.id);
-                AssistantProjectSelection.Ref individual=null;
-                if(!pendingId.isEmpty()){
-                    JSONArray documents=ControlAssistantMemory.projectSources(this,scope);
-                    for(int i=0;i<documents.length();i++){JSONObject row=documents.getJSONObject(i);
-                        if(pendingId.equals(row.opt("id"))){individual=new AssistantProjectSelection.Ref(pendingId,row.getString("name"),row.getString("sha256"),row.getLong("bytes"));break;}
-                    }
-                }
-                final AssistantProjectSelection.Ref existingIndividual=individual;
-                runOnUiThread(()->{
-                    if(!alive||session.busy()||!review.matches(session.conversation)||!scope.equals(owner.project))return;
-                    if(choices.length()==0){notice("No current, reviewable native work results in this conversation or project.");return;}
-                    String[] labels=new String[choices.length()];boolean[] checked=new boolean[choices.length()];
-                    for(int i=0;i<labels.length;i++){
-                        JSONObject row=choices.optJSONObject(i);labels[i]=row.optString("name")+" · "+row.optString("state");
-                        if(owner.pendingReviewedSources!=null)for(AssistantProjectSelection.WorkRef ref:owner.pendingReviewedSources.work)
-                            if(ref.taskId().equals(row.opt("taskId"))&&ref.resultDigest().equals(row.opt("resultDigest")))checked[i]=true;
-                    }
-                    new AlertDialog.Builder(this).setTitle("Native work results for this objective")
-                        .setMultiChoiceItems(labels,checked,(d,i,on)->checked[i]=on)
-                        .setPositiveButton("Use selected",(d,w)->{
-                            if(!managementCurrent(review)||!scope.equals(owner.project))return;
-                            try{
-                                java.util.ArrayList<AssistantProjectSelection.WorkRef> work=new java.util.ArrayList<>();
-                                for(int i=0;i<checked.length;i++)if(checked[i]){
-                                    JSONObject row=choices.getJSONObject(i);
-                                    AssistantProjectSelection.WorkRef priorModel=null;
-                                    if(owner.pendingReviewedSources!=null)for(AssistantProjectSelection.WorkRef existing:owner.pendingReviewedSources.work)
-                                        if(existing.modelSelected()&&existing.taskId().equals(row.opt("taskId"))&&existing.resultDigest().equals(row.opt("resultDigest")))priorModel=existing;
-                                    work.add(priorModel==null?new AssistantProjectSelection.WorkRef(row.getString("taskId"),row.getString("name"),row.getString("resultDigest")):priorModel);
-                                }
-                                AssistantProjectSelection prior=owner.pendingReviewedSources;
-                                java.util.ArrayList<AssistantProjectSelection.Ref> documents=new java.util.ArrayList<>(prior==null?java.util.List.of():prior.refs);
-                                if(existingIndividual!=null)documents.add(existingIndividual);
-                                java.util.List<AssistantProjectSelection.RepositoryRef> repos=prior==null?java.util.List.of():prior.repositories;
-                                if(work.isEmpty()&&documents.isEmpty()&&repos.isEmpty()&&(prior==null||prior.captures.isEmpty())){notice("Select at least one result, or cancel.");return;}
-                                String id=owner.pendingSourceId,name=owner.pendingSourceName;
-                                if(!id.isEmpty()&&existingIndividual==null){notice("The selected document is no longer available.");return;}
-                                var priorContinuation=owner.savedReviewedContinuation;
-                                owner.selectReviewedSources(new AssistantProjectSelection(scope,documents,repos,work,prior==null?java.util.List.of():prior.captures));session.save(this);
-                                if(!session.persistenceIssue.isEmpty()){
-                                    owner.pendingReviewedSources=prior;owner.pendingSourceId=id;owner.pendingSourceName=name;owner.savedReviewedContinuation=priorContinuation;
-                                    notice("Could not save your selection. Previous attachments were kept.");
-                                }else session.clearReviewedContext(owner);
-                                render();composer.requestFocus();
-                            }catch(Exception invalid){notice("Selected work identities could not be saved.");}
-                        }).setNegativeButton("Cancel",null).show();
-                });
-            }catch(Exception unavailable){runOnUiThread(()->{if(alive&&review.matches(session.conversation))notice("Native work results unavailable.");});}
-        });
+                if(onlyModelChanged&&model!=null)session.clearReviewedAction(owner);else session.clearReviewedContext(owner);
+                dialog.dismiss();render();composer.requestFocus();
+                if(onlyModelChanged&&model!=null)notice("Reviewed model selected for this conversation. Sources are rechecked every turn; no default activation.");
+            }catch(Exception invalid){notice("The selected source identities changed. Review the current context again.");}
+        });});
+        dialog.show();
     }
     private void showProjectSources(String scope){
         AssistantConversation owner=session.conversation;
@@ -3474,7 +3276,7 @@ public final class AssistantActivity extends Activity {
                                 notice(lease.localWork()?completedQueue+" local Work objective(s) queued"+(notQueued>0?"; "+notQueued+" could not be queued.":".")+
                                     (learning&&notQueued==0?" Independent workflow learning will begin when the exact Work set settles.":""):
                                     "Source acquisition queued in Native work. Review the resulting candidate before use.");
-                                startActivity(new Intent(this,ControlCognitionActivity.class));
+                                startActivity(ControlCognitionActivity.overviewIntent(this));
                             });
                         });
                 };

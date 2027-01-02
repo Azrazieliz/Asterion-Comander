@@ -60,6 +60,18 @@ public final class ControlCognitionActivity extends Activity {
     private AlertDialog characterTransform;
     private ElysiumPresenceView.Frame presenceFrame=ElysiumPresenceView.project(null);
     private WorkRows workRows;
+    static final String OPEN_WORK_OVERVIEW="com.asterion.control.OPEN_WORK_OVERVIEW";
+    /** Neutral navigation only. A receipt, camera, research or worker handoff
+     * retains its own original Intent and review path. */
+    static Intent overviewIntent(android.content.Context owner){
+        return new Intent(owner,ControlCognitionActivity.class).addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT|Intent.FLAG_ACTIVITY_SINGLE_TOP).putExtra(OPEN_WORK_OVERVIEW,true);
+    }
+    private void acceptWorkOverview(Intent incoming){
+        if(incoming==null||!incoming.getBooleanExtra(OPEN_WORK_OVERVIEW,false))return;
+        incoming.removeExtra(OPEN_WORK_OVERVIEW);
+        // Clear only presentation focus; do not cancel, replay or alter any task.
+        retireInitiativeHandoff();retireReflectionHandoff();closeWorkerDiscussion();focusedWorker=null;focusedBundle=null;select("Work");
+    }
     private ElysiumWorkerManifestation.Pin focusedWorker;
     private ControlParallelBundleView.Scope focusedBundle;
     private ElysiumWorkerDiscussionPanel workerDiscussion;
@@ -77,6 +89,73 @@ public final class ControlCognitionActivity extends Activity {
         return owner!=null&&pin.project().equals(owner.project)&&(pin.conversation().isEmpty()||pin.conversation().equals(owner.id));
     }
 
+    private ElysiumReflectionHandoff.Pending reflectionHandoff;
+    private AlertDialog reflectionReviewDialog;
+    private long reflectionMinimumEpoch;
+    private final Runnable reflectionReviewGrantCheck=new Runnable(){public void run(){
+        if(reflectionReviewDialog==null)return;var pending=reflectionHandoff;
+        if(!alive||!started||pending==null||!ControlAssistantPreferences.reuseHistory(ControlCognitionActivity.this)||!pending.current()){retireReflectionHandoff();return;}
+        ui.postDelayed(this,250);
+    }};
+    private void retireReflectionHandoff(){
+        ui.removeCallbacks(reflectionReviewGrantCheck);var pending=reflectionHandoff;reflectionHandoff=null;if(pending!=null)pending.cancel();
+        AlertDialog old=reflectionReviewDialog;reflectionReviewDialog=null;if(old!=null)old.dismiss();
+    }
+    private void acceptReflectionHandoffIntent(Intent incoming){
+        String id=incoming.getStringExtra(ElysiumReflectionHandoff.EXTRA);if(id==null)return;incoming.removeExtra(ElysiumReflectionHandoff.EXTRA);
+        retireReflectionHandoff();reflectionHandoff=ElysiumReflectionHandoff.claim(id);
+        if(reflectionHandoff==null){showNotice("The original contextual reflection expired.");return;}
+        reflectionMinimumEpoch=refreshEpoch.incrementAndGet();select("Presence");
+    }
+    private void deliverReflectionHandoff(JSONObject fresh,long readEpoch,boolean searchOnly){
+        var pending=reflectionHandoff;if(pending==null||searchOnly||readEpoch<reflectionMinimumEpoch||!alive||!started||!"Presence".equals(tab))return;
+        ElysiumContextReflection.Proposal exact=pending.exact(fresh);
+        if(exact==null||!ControlAssistantPreferences.reuseHistory(this)){retireReflectionHandoff();showNotice("The original contextual observation changed or is no longer available.");return;}
+        if(reflectionReviewDialog!=null||!hasWindowFocus())return;
+        try{
+            JSONObject proof=exact.evidence(fresh);LinearLayout content=form();
+            content.addView(text(proof.getString("question"),17,DesignSystem.TEXT,true));
+            content.addView(text("Source-grounded reflection for review, not an established contradiction, factual correction or permission to act.",13,DesignSystem.MUTED,false));
+            JSONArray observations=proof.getJSONArray("records");
+            for(int i=0;i<observations.length();i++){
+                JSONObject row=observations.getJSONObject(i);gap(content,12);
+                String heading=row.optString("subject")+" · "+row.optString("predicate");
+                content.addView(text(heading,15,DesignSystem.TEXT,true));
+                String value=String.valueOf(row.opt("observedValue"));
+                if(value.length()>4096){int end=4096;if(Character.isHighSurrogate(value.charAt(end-1)))end--;value=value.substring(0,end)+"… (source excerpt)";}
+                TextView observed=text(value,14,DesignSystem.TEXT,false);observed.setTextIsSelectable(true);observed.setSaveEnabled(false);content.addView(observed);
+                content.addView(text("Recorded as "+row.optString("epistemic","unknown")+"; original source identity revalidated.",12,DesignSystem.MUTED,false));
+            }
+            ScrollView scroll=new ScrollView(this);scroll.setSaveEnabled(false);scroll.addView(content);
+            AlertDialog dialog=new AlertDialog.Builder(this).setTitle("Elysium · contextual reflection").setView(scroll).setPositiveButton("Reviewed",null).setNeutralButton("Dismiss suggestion",null).setNegativeButton("Later",null).create();
+            reflectionReviewDialog=dialog;
+            dialog.setOnDismissListener(d->{if(reflectionReviewDialog==dialog){reflectionReviewDialog=null;retireReflectionHandoff();}});
+            dialog.setOnShowListener(d->{
+                if(reflectionHandoff!=pending||pending.exact(state)!=exact){retireReflectionHandoff();return;}
+                dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->settleReflectionReview(pending,exact,dialog));
+                dialog.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener(v->settleReflectionReview(pending,exact,dialog));
+            });
+            dialog.getWindow().addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE);dialog.show();ui.post(reflectionReviewGrantCheck);
+        }catch(Exception unavailable){retireReflectionHandoff();showNotice("The exact reflection evidence is unavailable.");}
+    }
+    private void settleReflectionReview(ElysiumReflectionHandoff.Pending pending,ElysiumContextReflection.Proposal exact,AlertDialog dialog){
+        if(!alive||!started||reflectionHandoff!=pending||reflectionReviewDialog!=dialog||!dialog.isShowing()||
+            !ControlAssistantPreferences.reuseHistory(this)||pending.exact(state)!=exact){retireReflectionHandoff();return;}
+        dialog.getButton(AlertDialog.BUTTON_POSITIVE).setEnabled(false);dialog.getButton(AlertDialog.BUTTON_NEUTRAL).setEnabled(false);
+        try{reads.execute(()->{
+            JSONObject current=null;try{current=runtime.snapshot();}catch(Exception unavailable){}
+            JSONObject fresh=current;ui.post(()->{
+                if(!alive||!started||reflectionHandoff!=pending||reflectionReviewDialog!=dialog||!dialog.isShowing())return;
+                if(!ControlAssistantPreferences.reuseHistory(this)||!pending.reviewed(exact,fresh)){retireReflectionHandoff();showNotice("The original observations changed before review. No dismissal was saved.");return;}
+                SharedPreferences prefs=getSharedPreferences(ElysiumOverlayService.PREFERENCES,MODE_PRIVATE);
+                try{JSONArray old=reflectionReviewed(prefs),next=new JSONArray();
+                    for(int i=Math.max(0,old.length()-4094);i<old.length();i++)next.put(old.getString(i));
+                    next.put(exact.pairPin());prefs.edit().putString("reflection_reviewed",next.toString()).apply();
+                }catch(Exception unavailable){showNotice("The reflection review could not be saved.");}
+                retireReflectionHandoff();refresh();
+            });
+        });}catch(RuntimeException unavailable){retireReflectionHandoff();}
+    }
     private ElysiumInitiative.Proposal initiative;
     private ElysiumInitiativeHandoff.Pending initiativeHandoff;
     private long initiativeHandoffMinimumEpoch;private boolean initiativeHandoffPresenting;
@@ -194,7 +273,7 @@ public final class ControlCognitionActivity extends Activity {
     }
     private static final String RUNTIME_OPEN_ERROR="Cognitive state could not be opened. Existing Control operations remain available.";
     @Override protected void onStart(){
-        super.onStart();started=true;characters.start();
+        super.onStart();started=true;characters.start();acceptWorkOverview(getIntent());
         // The floating overlay can reopen this same Activity rather than
         // recreate it. Recover private runtime access on foreground entry.
         if(runtime==null)try{
@@ -213,7 +292,7 @@ public final class ControlCognitionActivity extends Activity {
         // after that turn; every change during an actual read still invalidates it.
         ui.post(()->{
             if(!alive||!started||pendingForeground!=ticket)return;
-            pendingForeground=-1;acceptInitiativeHandoffIntent(getIntent());acceptWorkerReview(getIntent());refresh();
+            pendingForeground=-1;acceptInitiativeHandoffIntent(getIntent());acceptWorkerReview(getIntent());acceptReflectionHandoffIntent(getIntent());refresh();
             String receipt=getIntent().getStringExtra(FolderLocalOperation.REPOSITORY_RECEIPT_EXTRA);
             if(receipt!=null){
                 getIntent().removeExtra(FolderLocalOperation.REPOSITORY_RECEIPT_EXTRA);
@@ -227,9 +306,10 @@ public final class ControlCognitionActivity extends Activity {
     }
     @Override protected void onNewIntent(Intent incoming){
         super.onNewIntent(incoming);setIntent(incoming);
-        if(alive&&started&&pendingForeground<0){acceptInitiativeHandoffIntent(incoming);acceptWorkerReview(incoming);refresh();}
+        if(alive&&started){acceptWorkOverview(incoming);if(pendingForeground<0){acceptInitiativeHandoffIntent(incoming);acceptWorkerReview(incoming);acceptReflectionHandoffIntent(incoming);refresh();}}
     }
     @Override public void onWindowFocusChanged(boolean focused){super.onWindowFocusChanged(focused);
+        if(focused&&alive&&started&&reflectionHandoff!=null&&reflectionReviewDialog==null){reflectionMinimumEpoch=refreshEpoch.incrementAndGet();refresh();}
         if(focused&&alive&&started&&focusedWorker!=null){workerMinimumEpoch=refreshEpoch.incrementAndGet();refresh();}
         if(focused&&alive&&started&&initiativeHandoff!=null){initiativeHandoffMinimumEpoch=refreshEpoch.incrementAndGet();refresh();}
     }
@@ -241,7 +321,7 @@ public final class ControlCognitionActivity extends Activity {
         observation.start();bindPresence();if(workRows!=null)refresh();}
     @Override protected void onPause(){if(voiceTurn!=null){voiceTurn.close();voiceTurn=null;}observation.stop();super.onPause();}
     @Override protected void onStop(){
-        retireInitiativeHandoff();closeWorkerDiscussion();focusedWorker=null;
+        retireInitiativeHandoff();retireReflectionHandoff();closeWorkerDiscussion();focusedWorker=null;
         if(visualDocumentPreview!=null){visualDocumentPreview.close();visualDocumentPreview=null;}
         if(nexusOperationalPanel!=null)nexusOperationalPanel.suspendActive();
         if(officeRevisionPanel!=null)officeRevisionPanel.suspendActive();
@@ -269,7 +349,7 @@ public final class ControlCognitionActivity extends Activity {
         super.onSaveInstanceState(out);
     }
     @Override protected void onDestroy(){
-        retireInitiativeHandoff();closeWorkerDiscussion();
+        retireInitiativeHandoff();retireReflectionHandoff();closeWorkerDiscussion();
         if(visualDocumentPreview!=null){visualDocumentPreview.close();visualDocumentPreview=null;}
         if(nexusOperationalPanel!=null){nexusOperationalPanel.close();nexusOperationalPanel=null;}
         if(officeRevisionPanel!=null){officeRevisionPanel.close();officeRevisionPanel=null;}
@@ -303,6 +383,7 @@ public final class ControlCognitionActivity extends Activity {
     }
     private void rememberMemoryDraft(){if(memoryQuery!=null)memoryInput=memoryInput.edit(memoryQuery.getText());}
     private void select(String selection){
+        if(!"Presence".equals(selection))retireReflectionHandoff();
         if(!"Work".equals(selection)){retireInitiativeHandoff();closeWorkerDiscussion();focusedWorker=null;focusedBundle=null;}
         // A delayed Work submission can navigate during a Character edit.
         // Retire that unconfirmed action synchronously, not the selected view.
@@ -493,7 +574,7 @@ public final class ControlCognitionActivity extends Activity {
                 if(samePage)refreshMemoryPage(previous,binding==MemoryRead.Binding.UNCHANGED);
                 else if(binding==MemoryRead.Binding.WORKSPACE)renderBody();
                 else if(binding==MemoryRead.Binding.ROWS)renderMemoryRows();
-                deliverInitiativeHandoff(captured,read.epoch(),searchOnly);
+                deliverInitiativeHandoff(captured,read.epoch(),searchOnly);deliverReflectionHandoff(captured,read.epoch(),searchOnly);
                 if(read.epoch()!=refreshEpoch.get())refresh();
             });
         });}catch(java.util.concurrent.RejectedExecutionException destroyed){refreshing.set(false);}
@@ -738,7 +819,7 @@ public final class ControlCognitionActivity extends Activity {
     private void renderWork(){
         LinearLayout top=DesignSystem.horizontal(this);top.setPadding(dp(3),dp(8),dp(3),dp(10));top.addView(text("Ongoing work",20,DesignSystem.TEXT,true),new LinearLayout.LayoutParams(0,-2,1));body.addView(top);
         LinearLayout create=DesignSystem.horizontal(this);
-        create.addView(button("Ask Asterion",()->startActivity(new Intent(this,AssistantActivity.class))),new LinearLayout.LayoutParams(0,-2,1));
+        create.addView(button("Ask Asterion",()->startActivity(AssistantActivity.conversationIntent(this))),new LinearLayout.LayoutParams(0,-2,1));
         LinearLayout.LayoutParams newWorkParams=new LinearLayout.LayoutParams(0,-2,1);newWorkParams.setMarginStart(dp(8));
         create.addView(button("+ New work",this::newWork),newWorkParams);body.addView(create);gap(body,14);
         WorkRows rows=workRows;

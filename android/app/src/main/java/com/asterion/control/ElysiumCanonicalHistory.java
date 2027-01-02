@@ -18,7 +18,7 @@ final class ElysiumCanonicalHistory {
         Pin{sourceDigests=Map.copyOf(sourceDigests);}
         boolean current(Context app)throws Exception{return ControlAssistantMemory.canonicalOwnerHistoryCurrent(app,project,conversation,rowPin);}
         boolean matches(JSONObject source)throws Exception{
-            String root=source.getString("sourceRoot");return (root.startsWith("reviewed-project:")&&"document".equals(source.opt("kind"))||root.startsWith("reviewed-elysium-assistant-history:")&&"typed-observation".equals(source.opt("kind")))&&
+            String root=source.getString("sourceRoot");return (root.startsWith("reviewed-project:")&&("document".equals(source.opt("kind"))||"typed-observation".equals(source.opt("kind")))||root.startsWith("reviewed-elysium-assistant-history:")&&"typed-observation".equals(source.opt("kind")))&&
                 ControlCognitiveTasks.requestSha256(source).equals(sourceDigests.get(root));
         }
     }
@@ -49,7 +49,20 @@ final class ElysiumCanonicalHistory {
             JSONObject source=new JSONObject().put("sourceRoot",root).put("sourceRevision",digest).put("sourceSha256",digest).put("kind","typed-observation").put("text",raw).put("facts",new org.json.JSONArray().put(fact)).put("rules",new org.json.JSONArray());
             if(digests.put(root,ControlCognitiveTasks.requestSha256(source))!=null)throw new SecurityException("elysium_canonical_assistant_source_changed");sources.add(source);
         }
-        Pin pin=new Pin(project,conversation,history.rowPin(),digests,history.partial());
+        // Voice-origin transcripts are intentionally excluded from the
+        // unlabelled historical-owner search. Reopen their exact approved
+        // role pairs in this selected canonical row, with the original
+        // marker/revision and source provenance, just as ordinary Control.
+        var retained=ControlAssistantMemory.retainedElysiumHistory(app,project,conversation,cancelled);
+        var voiceOnly=new ControlAssistantMemory.ElysiumHandoffSearch(retained.passages().stream().filter(p->ElysiumOrdinaryHandoff.VOICE.equals(p.originalInputOrigin())).toList(),retained.partial());
+        ControlReviewedEvidence exactVoice=new ControlReviewedEvidence(app);exactVoice.retainedElysiumPassages(project,conversation,voiceOnly,cancelled);
+        for(int i=0;i<exactVoice.sources().length();i++){
+            JSONObject row=exactVoice.sources().getJSONObject(i);String root=row.getString("sourceRoot");
+            if(!root.startsWith("reviewed-project:")||!("document".equals(row.opt("kind"))||"typed-observation".equals(row.opt("kind")))||digests.put(root,ControlCognitiveTasks.requestSha256(row))!=null)
+                throw new SecurityException("elysium_canonical_voice_text_origin_changed");
+            sources.add(row);
+        }
+        Pin pin=new Pin(project,conversation,history.rowPin(),digests,history.partial()||voiceOnly.partial());
         if(cancelled.getAsBoolean()||!pin.current(app))throw new InterruptedException("elysium_canonical_owner_history_revoked");
         return new Admission(pin,sources);
     }

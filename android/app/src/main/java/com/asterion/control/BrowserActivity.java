@@ -2473,9 +2473,11 @@ public final class BrowserActivity extends Activity {
         receipts.addView(info);
         add(pane,receipts);
         receipts.getLayoutParams().height=Math.min(dp(325),getResources().getDisplayMetrics().heightPixels/3);
-        List<SavedBrowserDownload> completed=new ArrayList<>(),cancelable=new ArrayList<>();
+        List<SavedBrowserDownload> completed=new ArrayList<>(),cancelable=new ArrayList<>(),retryable=new ArrayList<>();
         TextView cancel=control("Cancel an active download",()->chooseDownloadCancellation(manager,cancelable));
         cancel.setEnabled(false);add(pane,cancel);
+        TextView retry=control("Retry a failed download",()->chooseDownloadRetry(manager,retryable));
+        retry.setEnabled(false);add(pane,retry);
         TextView open=control("Open or preview a saved file",()->chooseDownloadReadback(manager,completed,true));
         TextView verify=control("Verify a saved file",()->chooseDownloadReadback(manager,completed,false));
         open.setEnabled(false);verify.setEnabled(false);
@@ -2494,7 +2496,7 @@ public final class BrowserActivity extends Activity {
         final Runnable[] runner=new Runnable[1];
         runner[0]=()->{
             if(!dialog.isShowing())return;
-            completed.clear();cancelable.clear();cancel.setEnabled(false);open.setEnabled(false);verify.setEnabled(false);
+            completed.clear();cancelable.clear();retryable.clear();retry.setEnabled(false);cancel.setEnabled(false);open.setEnabled(false);verify.setEnabled(false);
             try{
                 JSONArray saved=new JSONArray(browserPrefs.getString("downloads","[]"));
                 List<Long> ids=new ArrayList<>();
@@ -2540,6 +2542,16 @@ public final class BrowserActivity extends Activity {
                             if(status==DownloadManager.STATUS_FAILED||status==DownloadManager.STATUS_PAUSED){
                                 int reason=cursor.getInt(cursor.getColumnIndexOrThrow(DownloadManager.COLUMN_REASON));
                                 rows.append(" (Android reason ").append(reason).append(")");
+                                if(status==DownloadManager.STATUS_PAUSED)rows.append(" • Android manages resumption");
+                                if(status==DownloadManager.STATUS_FAILED&&BrowserManagedDownloadRetry.recoverable(reason)){
+                                    try{
+                                        BrowserManagedDownloadJournal.retryIdentity(browserPrefs,id);
+                                        String original=cursor.getString(cursor.getColumnIndexOrThrow(DownloadManager.COLUMN_URI));
+                                        if(BrowserManagedDownloadRetry.publicSource(original,hosts.get(ix)))
+                                            retryable.add(new SavedBrowserDownload(id,hosts.get(ix),
+                                                cursor.getString(cursor.getColumnIndexOrThrow(DownloadManager.COLUMN_TITLE))));
+                                    }catch(Exception notAdmitted){rows.append(" • Check Android Downloads for any earlier retry");}
+                                }
                             }
                             if(total>0){
                                 rows.append("\n").append(received/1024).append(" / ")
@@ -2555,7 +2567,7 @@ public final class BrowserActivity extends Activity {
                             displayed++;
                         }
                     }
-                    open.setEnabled(!completed.isEmpty());verify.setEnabled(!completed.isEmpty());cancel.setEnabled(!cancelable.isEmpty());
+                    open.setEnabled(!completed.isEmpty());verify.setEnabled(!completed.isEmpty());cancel.setEnabled(!cancelable.isEmpty());retry.setEnabled(!retryable.isEmpty());
                     if(displayed==0&&cancelledRows.length()==0)rows.append("No matching Android download receipts.");
                     if(cancelledRows.length()>0){if(rows.length()>0)rows.append("\n\n");rows.append(cancelledRows);}
                     info.setText(rows.toString());
@@ -2567,6 +2579,77 @@ public final class BrowserActivity extends Activity {
         dialog.setOnDismissListener(d->updater.removeCallbacks(runner[0]));
         dialog.show();
         updater.post(runner[0]);
+    }
+
+    private record DownloadRetryReview(BrowserManagedDownloadJournal.CancelIdentity original,
+            String url,String title,String mime,int reason){}
+    private DownloadRetryReview reviewDownloadRetry(DownloadManager manager,long id)throws Exception{
+        BrowserManagedDownloadJournal.CancelIdentity original=BrowserManagedDownloadJournal.retryIdentity(browserPrefs,id);
+        try(Cursor row=manager.query(new DownloadManager.Query().setFilterById(id))){
+            if(row==null||!row.moveToFirst()||row.getLong(row.getColumnIndexOrThrow(DownloadManager.COLUMN_ID))!=id||
+                row.getInt(row.getColumnIndexOrThrow(DownloadManager.COLUMN_STATUS))!=DownloadManager.STATUS_FAILED)
+                throw new java.io.IOException("No matching failed Android download.");
+            int reason=row.getInt(row.getColumnIndexOrThrow(DownloadManager.COLUMN_REASON));
+            String url=row.getString(row.getColumnIndexOrThrow(DownloadManager.COLUMN_URI));
+            String name=row.getString(row.getColumnIndexOrThrow(DownloadManager.COLUMN_TITLE));
+            String mime=row.getString(row.getColumnIndexOrThrow(DownloadManager.COLUMN_MEDIA_TYPE));
+            if(row.moveToNext()||!BrowserManagedDownloadRetry.recoverable(reason)||
+                !BrowserManagedDownloadRetry.publicSource(url,original.host()))
+                throw new java.io.IOException("Retry from the original webpage instead.");
+            return new DownloadRetryReview(original,url,name,mime,reason);
+        }
+    }
+    private void chooseDownloadRetry(DownloadManager manager,List<SavedBrowserDownload> recent){
+        List<SavedBrowserDownload> choices=new ArrayList<>(recent);
+        if(choices.isEmpty()){notice("No recoverable failed public downloads.");return;}
+        CharSequence[] labels=choices.stream().map(SavedBrowserDownload::label).toArray(CharSequence[]::new);
+        new AlertDialog.Builder(this).setTitle("Choose download to retry").setItems(labels,(d,which)->{
+            if(which<0||which>=choices.size())return;
+            try{
+                DownloadRetryReview review=reviewDownloadRetry(manager,choices.get(which).id);
+                // DownloadManager cannot bind a queued retry to a specific
+                // protected network. Keep the requested route intact and
+                // recommend the existing signed Nexus routing workflow.
+                if(!"ordinary".equals(ControlNexusRoutePublisher.browserDownloadRouteReview(this))){
+                    notice("Privacy protection is requested or active. Reopen the source and use the protected transfer workflow.");return;
+                }
+                String filename=BrowserManagedDownloadRetry.newFilename(review.title(),
+                    java.util.UUID.randomUUID().toString());
+                new AlertDialog.Builder(this).setTitle("Retry download?")
+                    .setMessage(review.original().host()+"\n"+filename+"\n\nStart a new ordinary Android download without Browser sign-in. The original receipt and any existing file remain untouched.")
+                    .setPositiveButton("Start again",(a,b)->retryManagedDownload(manager,review,filename))
+                    .setNegativeButton("Cancel",null).show();
+            }catch(Exception unavailable){notice("Retry is no longer available. Reopen its original webpage.");}
+        }).setNegativeButton("Cancel",null).show();
+    }
+    private void retryManagedDownload(DownloadManager manager,DownloadRetryReview review,String filename){
+        boolean reserved=false;
+        try{
+            if(activeBrowser!=this||isFinishing()||isDestroyed()||
+                !"ordinary".equals(ControlNexusRoutePublisher.browserDownloadRouteReview(this))||
+                !review.equals(reviewDownloadRetry(manager,review.original().id()))){
+                notice("The download or privacy route changed. Review it again.");return;
+            }
+            DownloadManager.Request request=new DownloadManager.Request(Uri.parse(review.url()));
+            request.setTitle(filename);
+            request.setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS,filename);
+            request.setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED);
+            if(review.mime()!=null&&!review.mime().isBlank())request.setMimeType(review.mime());
+            // No cookie, Referer, opaque session header or original private
+            // profile is replayed. A new filename cannot overwrite old output.
+            BrowserManagedDownloadJournal.reserveRetry(browserPrefs,review.original(),System.currentTimeMillis());
+            reserved=true;
+            if(!"ordinary".equals(ControlNexusRoutePublisher.browserDownloadRouteReview(this))){
+                BrowserManagedDownloadJournal.releaseUndispatchedRetry(browserPrefs,review.original());
+                notice("Privacy route changed. No retry was queued. Reopen the original webpage.");return;
+            }
+            long id=manager.enqueue(request);
+            BrowserManagedDownloadJournal.retainRetry(browserPrefs,review.original(),id,System.currentTimeMillis());
+            notice("New download queued. Original receipt retained.");
+        }catch(Exception unavailable){
+            notice(reserved?"Retry could not be reconciled. Check Android Downloads before starting again.":
+                "Could not prepare retry. Reopen the original webpage.");
+        }
     }
 
     private static boolean activeDownloadStatus(int status){
@@ -4382,9 +4465,9 @@ public final class BrowserActivity extends Activity {
     private void renderPasswordCenter(List<ControlPasswordVault.AccountSummary> rows){
         OwnerWorkspace page=new OwnerWorkspace(this,"Passwords & Sessions");
         if(page.dialog.getWindow()!=null)page.dialog.getWindow().addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE);
-        page.add(page.body,page.text("Manage the existing encrypted vault. Website sessions are retained separately; removing or editing a saved login does not sign out or change the site's password.",13,DesignSystem.MUTED,false));
+        page.add(page.body,page.text("Manage website and verified signed-app logins in the existing encrypted vault. Removing or editing a saved login does not change remote passwords or sign-in sessions.",13,DesignSystem.MUTED,false));
         page.heading("Find saved logins");
-        EditText query=new EditText(this);query.setSingleLine(true);query.setHint("Search site or account");
+        EditText query=new EditText(this);query.setSingleLine(true);query.setHint("Search site, app or account");
         query.setSaveEnabled(false);query.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO);
         page.add(page.body,query);
         // Keep the search field and policy controls attached while replacing
@@ -4401,7 +4484,7 @@ public final class BrowserActivity extends Activity {
                 if(!row.origin().toLowerCase(java.util.Locale.ROOT).contains(term)&&
                     !row.username().toLowerCase(java.util.Locale.ROOT).contains(term))continue;
                 found++;
-                TextView account=page.action(row.origin()+"\n"+row.username(),()->{
+                TextView account=page.action(ControlAppCredentialIdentity.label(row.origin())+"\n"+row.username(),()->{
                     page.dialog.dismiss();reviewPasswordAccount(row);
                 });
                 account.setGravity(Gravity.START|Gravity.CENTER_VERTICAL);matches.addView(account,new LinearLayout.LayoutParams(-1,-2));
@@ -4416,6 +4499,13 @@ public final class BrowserActivity extends Activity {
             public void beforeTextChanged(CharSequence s,int start,int count,int after){}
             public void onTextChanged(CharSequence s,int start,int before,int count){render.run();}
             public void afterTextChanged(android.text.Editable s){}
+        });
+        page.heading("Signed app logins");
+        page.row("devices","Add app login","Save for one exact installed app and its current signer set",()->{
+            page.dialog.dismiss();chooseAppVaultLogin();
+        });
+        page.row("shield","App-specific Autofill approvals","Review or revoke each signed app independently",()->{
+            page.dialog.dismiss();showAppVaultApprovals(rows);
         });
         page.heading("Vault & session settings");
         page.row("shield","Device authentication and timeout",null,()->{
@@ -4434,6 +4524,66 @@ public final class BrowserActivity extends Activity {
         page.add(page.body,page.text("Local warning checks are limited to obvious weakness and reuse. No breach database was checked and no password was transmitted.",12,DesignSystem.MUTED,false));
         page.topAction("Refresh",()->{page.dialog.dismiss();showPasswordCenter();});
         render.run();page.show();guardPasswordDialog(page.dialog);
+    }
+    private void chooseAppVaultLogin(){
+        if(!managePasswordAccountAllowed())return;
+        try{
+            java.util.Map<String,String> installed=AppCatalog.launchable(this);
+            List<String> packages=new ArrayList<>(),labels=new ArrayList<>();
+            for(var entry:installed.entrySet()){
+                if(getPackageName().equals(entry.getKey()))continue;
+                packages.add(entry.getKey());labels.add(entry.getValue()+"\n"+entry.getKey());
+            }
+            if(packages.isEmpty()){notice("No other installed launcher apps are visible");showPasswordCenter();return;}
+            AlertDialog dialog=new AlertDialog.Builder(this).setTitle("Choose an installed app")
+                .setItems(labels.toArray(new String[0]),(d,which)->{
+                    if(!managePasswordAccountAllowed()||which<0||which>=packages.size())return;
+                    try{
+                        ControlAppCredentialIdentity.Identity app=ControlAppCredentialIdentity.installed(this,packages.get(which));
+                        showNewVaultAccount(app.key(),()->managePasswordAccountAllowed()&&ControlAppCredentialIdentity.current(this,app),
+                            app,this::showPasswordCenter);
+                    }catch(Exception unavailable){notice("Installed app signing identity could not be verified");showPasswordCenter();}
+                }).setNegativeButton("Back",(d,w)->showPasswordCenter()).create();
+            if(dialog.getWindow()!=null)dialog.getWindow().addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE);
+            dialog.show();guardPasswordDialog(dialog);
+        }catch(Exception unavailable){notice("Installed app list unavailable");showPasswordCenter();}
+    }
+    private void showAppVaultApprovals(List<ControlPasswordVault.AccountSummary> rows){
+        if(!managePasswordAccountAllowed())return;
+        List<ControlAppCredentialIdentity.Identity> apps=new ArrayList<>();List<String> labels=new ArrayList<>();
+        for(var row:rows){
+            ControlAppCredentialIdentity.Identity app=ControlAppCredentialIdentity.parse(row.origin());
+            if(app==null||apps.contains(app))continue;
+            apps.add(app);
+            boolean retained=ControlPasswordVault.appApprovalRetained(this,app);
+            labels.add(app.packageName()+"\n"+(retained?"Autofill approved for saved signer":"Autofill not approved")+
+                (ControlAppCredentialIdentity.current(this,app)?"":" · Installed signer unavailable or changed"));
+        }
+        if(apps.isEmpty()){notice("No signed app logins saved yet");showPasswordCenter();return;}
+        AlertDialog dialog=new AlertDialog.Builder(this).setTitle("App-specific Autofill")
+            .setItems(labels.toArray(new String[0]),(d,which)->{
+                if(!managePasswordAccountAllowed()||which<0||which>=apps.size())return;
+                ControlAppCredentialIdentity.Identity app=apps.get(which);
+                boolean approved=ControlPasswordVault.appApprovalRetained(this,app);
+                if(!approved&&!ControlAppCredentialIdentity.current(this,app)){
+                    notice("This saved signer is no longer available. Autofill was not enabled.");showPasswordCenter();return;
+                }
+                AlertDialog review=new AlertDialog.Builder(this).setTitle(approved?"Disable app Autofill?":"Allow this signed app?")
+                    .setMessage(app.packageName()+"\nSigner-set SHA-256: "+app.signerSet()+"\n\n"+
+                        (approved?"Keep the encrypted saved logins, but stop offering them through Android Autofill for this signer.":
+                        "Only native login fields in this exact signed app can receive its own saved credentials through your Android Autofill provider. Website and other app passwords remain separate."))
+                    .setPositiveButton(approved?"Disable":"Allow",(confirm,w)->{
+                        if(!managePasswordAccountAllowed())return;
+                        try{ControlPasswordVault.setAppAutofill(this,app,!approved);
+                            notice(approved?"App Autofill disabled":"Signed app Autofill approved");}
+                        catch(Exception unavailable){notice("App Autofill approval could not be changed.");}
+                        showPasswordCenter();
+                    }).setNegativeButton("Cancel",(d2,w)->showPasswordCenter()).create();
+                if(review.getWindow()!=null)review.getWindow().addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE);
+                review.show();guardPasswordDialog(review);
+            }).setNegativeButton("Back",(d,w)->showPasswordCenter()).create();
+        if(dialog.getWindow()!=null)dialog.getWindow().addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE);
+        dialog.show();guardPasswordDialog(dialog);
     }
     // A visible metadata/editor surface must not outlive the configured
     // authentication lease or remain open when the Browser leaves foreground.
@@ -4472,7 +4622,7 @@ public final class BrowserActivity extends Activity {
             java.util.function.BooleanSupplier valid,Runnable resume){
         if(!valid.getAsBoolean())return;
         AlertDialog dialog=new AlertDialog.Builder(this).setTitle("Remove saved login?")
-            .setMessage(row.origin()+"\n"+row.username()+"\nExisting website sessions will not be signed out.")
+            .setMessage(row.origin()+"\n"+row.username()+"\nExisting sign-in sessions will not be signed out.")
             .setPositiveButton("Remove",(d,w)->{
                 if(!valid.getAsBoolean())return;
                 try{notice(ControlPasswordVault.removeReviewed(this,row)?"Saved login removed":"The saved login changed. Review it again.");}
@@ -4513,7 +4663,7 @@ public final class BrowserActivity extends Activity {
         try{origin=verifiedActiveHttpsOrigin();if(origin==null)throw new SecurityException("No verified visible HTTPS document");}
         catch(Exception error){
             new AlertDialog.Builder(this).setTitle("Encrypted password vault")
-                .setMessage("Passwords can only be saved and filled for a verified HTTPS origin. Open a secure login page.")
+                .setMessage("Website passwords can only be saved and filled for a verified HTTPS origin. Open a secure login page; signed app logins are reviewed in Passwords & Sessions.")
                 .setPositiveButton("Close",null).show();
             return;
         }
@@ -4570,9 +4720,21 @@ public final class BrowserActivity extends Activity {
         dialog.show();guardPasswordDialog(dialog,valid);
     }
     private void addVaultAccount(String origin,java.util.function.BooleanSupplier valid){
+        showNewVaultAccount(origin,valid,null,this::showVault);
+    }
+    private void showNewVaultAccount(String origin,java.util.function.BooleanSupplier valid,
+            ControlAppCredentialIdentity.Identity app,Runnable resume){
         if(!valid.getAsBoolean())return;
         LinearLayout form=DesignSystem.vertical(this);
         form.setPadding(dp(24),dp(8),dp(24),dp(8));
+        android.widget.CheckBox optIn=null;
+        if(app!=null){
+            add(form,label(app.packageName()+"\nSigner-set SHA-256: "+app.signerSet(),13,DesignSystem.MUTED,false));
+            add(form,label("This login stays separate from website credentials. No app is opened or signed in.",13,DesignSystem.MUTED,false));
+            optIn=new android.widget.CheckBox(this);optIn.setText("Allow native Android Autofill for this exact signed app");
+            optIn.setChecked(false);optIn.setSaveEnabled(false);add(form,optIn);
+        }
+        final android.widget.CheckBox approval=optIn;
         EditText username=new EditText(this);
         username.setSingleLine(true);
         username.setHint("Username or email");
@@ -4593,7 +4755,7 @@ public final class BrowserActivity extends Activity {
         generate.setText("Generate strong password");
         generate.setOnClickListener(v->password.setText(ControlPasswordVault.generatePassword()));
         add(form,generate);
-        AlertDialog dialog=new AlertDialog.Builder(this).setTitle("Save login • "+origin)
+        AlertDialog dialog=new AlertDialog.Builder(this).setTitle("Save login • "+ControlAppCredentialIdentity.label(origin))
             .setView(form).setPositiveButton("Save",null).setNegativeButton("Cancel",null).create();
         if(dialog.getWindow()!=null)dialog.getWindow().addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE);
         dialog.setOnDismissListener(d->{password.setText("");username.setText("");});
@@ -4603,11 +4765,13 @@ public final class BrowserActivity extends Activity {
             if(user.isBlank()||user.length()>256){username.setError("Enter a username or email");return;}
             if(secret.isBlank()||secret.length()>4096){password.setError("Enter a password");return;}
             try{
-                if(!ControlPasswordVault.addNew(this,origin,user,secret)){
+                boolean saved=app==null?ControlPasswordVault.addNew(this,origin,user,secret):
+                    ControlPasswordVault.addAppNew(this,app,user,secret,approval!=null&&approval.isChecked());
+                if(!saved){
                     username.setError("This login already exists. Edit the existing saved account instead.");return;
                 }
-                notice("Encrypted login saved for this site");dialog.dismiss();
-                if(valid.getAsBoolean())showVault();
+                notice(app==null?"Encrypted login saved for this site":"Encrypted signed-app login saved");dialog.dismiss();
+                if(valid.getAsBoolean())resume.run();
             }catch(Exception failure){notice("Unable to save login");}
         }));
         dialog.show();guardPasswordDialog(dialog,valid);

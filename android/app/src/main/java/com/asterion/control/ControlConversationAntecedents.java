@@ -14,6 +14,9 @@ final class ControlConversationAntecedents {
         String pending=null;
         for(var message:messages){
             if(message.id.equals(currentUserId))break;
+            // Voice-origin retained text enters the exact reviewed role-pair
+            // source path, not this unlabelled lexical-history shortcut.
+            if(message.retainedElysiumVoiceText){pending=null;continue;}
             if(message.role.equals("user")){
                 if(pending!=null){rows.add(pending);rows.add("");}pending=message.text;
             }else if(pending!=null){

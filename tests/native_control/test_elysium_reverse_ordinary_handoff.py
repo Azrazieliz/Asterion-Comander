@@ -34,6 +34,13 @@ class ReverseHandoff(unittest.TestCase):
                         require(!ElysiumOrdinaryHandoff.storedCurrent(marker,"project","conversation","owner","changed","assistant","reply",outcome));
                         require(!ElysiumOrdinaryHandoff.storedCurrent(marker,"project","conversation","owner","question","assistant","different",outcome));
                         marker.put("actualSensorWorkActionDataCopied",true);require(!ElysiumOrdinaryHandoff.storedCurrent(marker,"project","conversation","owner","question","assistant","reply",outcome));
+                        var voice=new ElysiumOrdinaryHandoff.Exchange(exchange.foreground(),exchange.ownerSource(),exchange.ownerText(),exchange.replyText(),outcome,exchange.resultDigest(),ElysiumOrdinaryHandoff.VOICE);
+                        JSONObject v=voice.stored("project","conversation","owner","assistant");
+                        require(voice.voiceOrigin()&&ElysiumOrdinaryHandoff.VOICE.equals(ElysiumOrdinaryHandoff.storedOrigin(v))&&Boolean.FALSE.equals(v.opt("actualOrdinaryTypedExchangeOnly")));
+                        require(Boolean.TRUE.equals(v.opt("actualOwnerConfirmedAcceptedTranscriptText"))&&Boolean.FALSE.equals(v.opt("actualRawAudioAcousticOrSpeakerEvidenceCopied")));
+                        require(ElysiumOrdinaryHandoff.storedCurrent(v,"project","conversation","owner","question","assistant","reply",outcome));
+                        v.put("actualOwnerConfirmedAcceptedTranscriptText",false);require(!ElysiumOrdinaryHandoff.storedCurrent(v,"project","conversation","owner","question","assistant","reply",outcome));
+                        v=voice.stored("project","conversation","owner","assistant").put("actualOrdinaryTypedExchangeOnly",true);require(!ElysiumOrdinaryHandoff.storedCurrent(v,"project","conversation","owner","question","assistant","reply",outcome));
                         outcome.put("verifiedExternalEffect",true);require(!exchange.valid());
                     }
                 }""")
@@ -52,6 +59,15 @@ class ReverseHandoff(unittest.TestCase):
         self.assertIn("owner?-4:-3",evidence)
         self.assertIn("actualPriorAssistantRoleNotOwnerStatement",evidence)
         self.assertIn("retainedElysiumPinsCurrent(app,retained)",evidence)
+        self.assertIn("owner-confirmed voice-origin transcript",evidence)
+        self.assertIn("actualOriginalElysiumInputOrigin",evidence)
+        self.assertIn("elysium_voice_origin_text",memory)
+        self.assertIn("actualHistoricalInputOrigin", (NATIVE/"evidence.rs").read_text())
+        lease=(SRC/"ElysiumScreenUnderstanding.java").read_text()
+        self.assertIn("exactCurrentVoiceTranscript(request)",lease)
+        self.assertIn("actualAcceptedNativeRecognitionDispatch",lease)
+        self.assertIn("!candidate.voiceOrigin()",lease)
+        self.assertIn("voiceExchangePresented(exact)",(SRC/"ElysiumVisualVoiceSession.java").read_text())
         native=(NATIVE/"evidence.rs").read_text()
         self.assertIn("validate_retained_ordinary_elysium_lineage(&sources)?",native)
         self.assertIn("retained_ordinary_elysium_root(&reply,true",native)

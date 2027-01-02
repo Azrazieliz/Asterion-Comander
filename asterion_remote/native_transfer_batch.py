@@ -7,6 +7,7 @@ Every started child has its own ordinary resumable transfer receipt.
 from __future__ import annotations
 
 import hashlib
+import hmac
 import json
 import os
 import re
@@ -45,6 +46,9 @@ class BatchRequest(BaseModel):
     model_config=ConfigDict(extra="forbid")
     request_id: ExportId
     direction: Literal["pc_to_phone","phone_to_pc"]
+    # Optional only for existing clients. New owner-reviewed Android batches
+    # carry the original phone/worker scope, not the current successor pair.
+    scope_pin: str | None=Field(default=None,pattern=r"^[a-f0-9]{64}$")
     paths: list[PathString] | None=Field(default=None,min_length=1,max_length=MAX_FILES)
     export_ids: list[ExportId] | None=Field(default=None,min_length=1,max_length=MAX_FILES)
     destination_folder: PathString | None=None
@@ -62,6 +66,19 @@ class BatchRequest(BaseModel):
 def _fingerprint(data):
     return hashlib.sha256(json.dumps(data.model_dump(exclude_none=True),sort_keys=True,
         separators=(",",":"),ensure_ascii=False).encode("utf-8")).hexdigest()
+
+
+def _batch_scope_pin(request_id,direction,pairing_key,worker_key):
+    # Like the canonical single receive scope, this is an equality witness
+    # for the original admission, not a credential or execution authority.
+    return hashlib.sha256(("phone-transfer-batch-scope/1\0"+request_id+"\0"+direction+
+                           "\0"+pairing_key+"\0"+worker_key).encode()).hexdigest()
+
+
+def _require_admission_scope(data,pairing_key,worker_key):
+    if data.scope_pin is not None and (worker_key is None or not hmac.compare_digest(
+            data.scope_pin,_batch_scope_pin(data.request_id,data.direction,pairing_key,worker_key))):
+        raise HTTPException(409,"Original reviewed transfer batch pairing changed; nothing submitted")
 
 
 def _pair_key():
@@ -150,7 +167,7 @@ def _prepare(data,safe_path,pairing,max_upload):
     return plans,total
 
 
-def _verified(row,plan,direction,pairing):
+def _verified(row,plan,direction,pairing,worker_key=None):
     result=row.get("result")
     digest=row.get("sha256")
     if not (row.get("state")=="completed" and row.get("worker_active") is False
@@ -162,7 +179,8 @@ def _verified(row,plan,direction,pairing):
         and type(result.get("size")) is int and result["size"]==plan["size"] and result.get("sha256")==digest):
         return False
     if direction=="phone_to_pc":
-        return (row.get("export_id")==plan["export_id"] and digest==plan["expected_sha256"]
+        return ((worker_key is None or row.get("receive_worker_key")==worker_key)
+            and row.get("export_id")==plan["export_id"] and digest==plan["expected_sha256"]
             and row.get("destination_key")==plan["destination_key"]
             and ("destination_parent_key" not in plan or
                  row.get("destination_parent_key")==plan["destination_parent_key"])
@@ -240,7 +258,8 @@ def _retained_child_checkpoint(row,child,record):
     # Its final prefix must match the admitted whole-file digest. Staging
     # every byte still does not verify destination publication.
     admitted=row.get("expected_export_size")
-    return (transfer._byte_count(admitted) and admitted==size
+    return ((record.get("worker_key") is None or row.get("receive_worker_key")==record["worker_key"])
+            and transfer._byte_count(admitted) and admitted==size
             and (sent<size or row["prefix_sha256"]==row["sha256"])
             and all(row[k]==child.get(k) for k in ("export_id","destination_key","destination_parent_key"))
             and row["sha256"]==row.get("expected_export_sha256")==child.get("expected_sha256")
@@ -263,7 +282,7 @@ def _public(record,active):
                 # _accept strips the original publication intent and digest
                 # bindings. Check them first, as the single-file reader does.
                 # Older Windows receipts can use the admitted plan name.
-                if (row and _verified(row,child,record["direction"],record["pairing_key"])
+                if (row and _verified(row,child,record["direction"],record["pairing_key"],record.get("worker_key"))
                         and transfer._retained_publication_verified({"name":child["name"],**row},record["direction"])):
                     _accept(child,row)
                 elif row and _retained_child_checkpoint(row,child,record):
@@ -341,11 +360,20 @@ def _recoverable_forward_child(record):
     return eligible[0] if len(eligible)==1 else None
 
 
-def status(ident):
+def _require_batch_pair(record,worker_key):
+    # Old receipts are not silently upgraded to a different owner. New
+    # admissions bind the original authenticated Windows and phone together.
+    if record.get("worker_key") is not None and (worker_key!=record["worker_key"]
+            or _pair_key()!=record["pairing_key"]):
+        raise HTTPException(404,"Original transfer batch pairing unavailable")
+
+
+def status(ident,*,worker_key=None):
     child_id=None
     with _guard:
         row=journal.read_transfer_batch(ident)
         if row is None:return None
+        _require_batch_pair(row[1],worker_key)
         active=ident in _active
         if not active and ident not in _reconciling:
             child_id=_recoverable_forward_child(row[1])
@@ -362,13 +390,16 @@ def status(ident):
         with _guard:_reconciling.discard(ident)
     with _guard:
         latest=journal.read_transfer_batch(ident)
-        return _public(latest[1],ident in _active) if latest is not None else None
+        if latest is None:return None
+        _require_batch_pair(latest[1],worker_key)
+        return _public(latest[1],ident in _active)
 
 
-def cancel(ident):
+def cancel(ident,*,worker_key=None):
     with _guard:
         current=journal.read_transfer_batch(ident)
         if current is None:return None
+        _require_batch_pair(current[1],worker_key)
         stop=_active.get(ident)
         try:
             retained=journal.request_transfer_batch_stop(ident)
@@ -386,28 +417,35 @@ def cancel(ident):
         return {"ok":True,"state":"cancelling","kind":"batch"}
 
 
-def _prior(record,data,pairing,fingerprint):
+def _prior(record,data,pairing,fingerprint,worker_key=None):
+    _require_batch_pair(record,worker_key)
     if record["request_fingerprint"]!=fingerprint or record["pairing_key"]!=pairing:
         raise HTTPException(409,"Batch identity belongs to another request or pairing")
     return {"id":data.request_id,"kind":"batch","direction":data.direction,
             "status":_public(record,data.request_id in _active)["state"]}
 
 
-def start(data:BatchRequest,safe_path,max_upload=0):
-    pairing=_pair_key();fingerprint=_fingerprint(data)
+def start(data:BatchRequest,safe_path,max_upload=0,*,worker_key=None,authority=None):
+    if worker_key is not None and not re.fullmatch(r"[a-f0-9]{64}",worker_key):raise HTTPException(403,"Invalid batch pairing")
+    if authority is not None:authority()
+    pairing=_pair_key();_require_admission_scope(data,pairing,worker_key)
+    fingerprint=_fingerprint(data)
     with _guard:
         old=journal.read_transfer_batch(data.request_id)
-        if old is not None:return _prior(old[1],data,pairing,fingerprint)
+        if old is not None:return _prior(old[1],data,pairing,fingerprint,worker_key)
         if _active:
             raise HTTPException(429,"Another multi-file transfer is active")
     plans,total=_prepare(data,safe_path,pairing,max_upload)
     with _guard:
         old=journal.read_transfer_batch(data.request_id)
-        if old is not None:return _prior(old[1],data,pairing,fingerprint)
+        if old is not None:return _prior(old[1],data,pairing,fingerprint,worker_key)
         if _active:
             raise HTTPException(429,"Another multi-file transfer is active")
-        if _pair_key()!=pairing:
+        if authority is not None:authority()
+        current_pair=_pair_key()
+        if current_pair!=pairing:
             raise HTTPException(409,"Phone authorization changed")
+        _require_admission_scope(data,current_pair,worker_key)
         children=[]
         for plan in plans:
             child={k:plan[k] for k in ("id","name","size","source_key","destination_key","destination_parent_key",
@@ -417,23 +455,24 @@ def start(data:BatchRequest,safe_path,max_upload=0):
         record={"id":data.request_id,"kind":"batch","state":"queued","direction":data.direction,
             "pairing_key":pairing,"request_fingerprint":fingerprint,"size":total,
             "created_at":time.time(),"updated_at":time.time(),"error":None,"children":children}
+        if worker_key is not None:record["worker_key"]=worker_key
         try:revision,retained,created=journal.reserve_transfer_batch(record)
         except ValueError as exc:
             raise HTTPException(409,"Transfer batch identity or receipt invalid") from exc
         except Exception as exc:
             raise HTTPException(503,"Batch receipt storage unavailable; nothing submitted") from exc
-        if not created:return _prior(retained,data,pairing,fingerprint)
+        if not created:return _prior(retained,data,pairing,fingerprint,worker_key)
         stop=_BatchStop();_active[data.request_id]=stop
-    try:_worker.submit(_run,record,revision,plans,safe_path,max_upload,stop)
+    try:_worker.submit(_run,record,revision,plans,safe_path,max_upload,stop,authority)
     except Exception as exc:
         with _guard:_active.pop(data.request_id,None)
         raise HTTPException(503,"Batch worker unavailable; no replay") from exc
     return {"id":data.request_id,"kind":"batch","direction":data.direction,"status":"queued"}
 
 
-def _run(record,revision,plans,safe_path,max_upload,stop):
+def _run(record,revision,plans,safe_path,max_upload,stop,authority=None):
     event=stop.requested
-    direction=record["direction"];pairing=record["pairing_key"]
+    direction=record["direction"];pairing=record["pairing_key"];worker_key=record.get("worker_key")
     def persist(**changes):
         nonlocal revision
         record.update(changes,updated_at=time.time())
@@ -444,6 +483,7 @@ def _run(record,revision,plans,safe_path,max_upload,stop):
         persist(state="transferring")
         for child,plan in zip(record["children"],plans):
             current=child
+            if authority is not None:authority()
             retained=journal.read_transfer_batch(record["id"])
             if event.is_set() or retained is None or retained[1].get("stop_requested") is True:
                 event.set();failure="cancelled";break
@@ -468,6 +508,7 @@ def _run(record,revision,plans,safe_path,max_upload,stop):
                     failure="cancelled";break
                 worker_stop=stop.current=threading.Event()
             try:
+                if authority is not None:authority()
                 if direction=="pc_to_phone":
                     ack=transfer.start_transfer(transfer.TransferRequest(pc_path=plan["raw"],
                         name=plan["name"],request_id=plan["id"]),safe_path,
@@ -475,11 +516,17 @@ def _run(record,revision,plans,safe_path,max_upload,stop):
                         expected_source_key=plan["source_key"],expected_bundle_sha256=plan["expected_sha256"],
                         require_new=True,worker_stop=worker_stop,batch_parent_id=record["id"])
                 else:
-                    ack=transfer.start_export_receive(plan["receive"],safe_path,max_upload,
+                    receive=plan["receive"]
+                    if worker_key is not None:
+                        receive=transfer.ExportReceiveAdmissionRequest(
+                            pc_path=receive.pc_path,export_id=receive.export_id,expected_id=plan["id"],
+                            destination_parent_key=plan["destination_parent_key"],
+                            scope_pin=transfer._export_scope_pin(plan["id"],plan["destination_parent_key"],pairing,worker_key))
+                    ack=transfer.start_export_receive(receive,safe_path,max_upload,
                         expected_pairing_key=pairing,expected_export=plan["export"],
                         expected_destination_key=plan["destination_key"],
                         expected_destination_parent_key=plan["destination_parent_key"],
-                        require_new=True,worker_stop=worker_stop,batch_parent_id=record["id"])
+                        require_new=True,worker_stop=worker_stop,batch_parent_id=record["id"],worker_key=worker_key)
             except HTTPException as exc:
                 # Read only; even a server error may follow durable admission.
                 if journal.get_transfer_receipt(plan["id"]) is None and exc.status_code in (400,403,404,409,422,429):
@@ -496,6 +543,12 @@ def _run(record,revision,plans,safe_path,max_upload,stop):
                 failure="outcome_unknown";break
             child["state"]="queued";persist()
             while True:
+                if authority is not None:
+                    try:authority()
+                    except HTTPException:
+                        # Withdraw ongoing worker on loss of the original
+                        # authorization. Its receipt remains independently inspectable.
+                        event.set();worker_stop.set()
                 row=transfer.transfer_status(plan["id"])
                 if row.get("id")!=plan["id"]:
                     raise ValueError("Unexpected child receipt")
@@ -511,7 +564,7 @@ def _run(record,revision,plans,safe_path,max_upload,stop):
                         child.update(state=visible,bytes_sent=received);persist()
                     time.sleep(0.5)
                     continue
-                if _verified(row,plan,direction,pairing):
+                if _verified(row,plan,direction,pairing,worker_key):
                     _accept(child,row);persist()
                     break
                 phase=row.get("state")

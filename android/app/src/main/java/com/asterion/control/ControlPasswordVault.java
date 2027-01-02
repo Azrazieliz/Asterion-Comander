@@ -149,6 +149,11 @@ final class ControlPasswordVault {
         }catch(IllegalArgumentException invalid){throw invalid;}
         catch(Exception failure){throw new IllegalArgumentException("Invalid HTTPS origin");}
     }
+    private static String storedIdentity(String value){
+        ControlAppCredentialIdentity.Identity app=ControlAppCredentialIdentity.parse(value);
+        return app==null?exactOrigin(value):app.key();
+    }
+    private static String appApprovalKey(ControlAppCredentialIdentity.Identity app){return "app_autofill:"+app.key();}
     private static SharedPreferences preferences(Context c){
         return c.getApplicationContext().getSharedPreferences(STORE,Context.MODE_PRIVATE);
     }
@@ -212,13 +217,27 @@ final class ControlPasswordVault {
         return saveCredential(context,url,username,password,true);
     }
     private static boolean saveCredential(Context context,String url,String username,String password,boolean insertOnly)throws Exception{
-        String origin=exactOrigin(url);
+        return saveIdentity(context,exactOrigin(url),username,password,insertOnly,null,false);
+    }
+    static boolean addAppNew(Context c,ControlAppCredentialIdentity.Identity app,String user,String password,boolean approve)throws Exception{
+        if(!ControlAppCredentialIdentity.current(c,app))throw new SecurityException("Installed signer changed");
+        return saveIdentity(c,app.key(),user,password,true,app,approve);
+    }
+    static void saveApp(Context c,ControlAppCredentialIdentity.Identity app,String user,String password)throws Exception{
+        synchronized(LOCK){
+            if(!appAutofillAllowed(c,app))throw new SecurityException("App Autofill is not approved");
+            saveIdentity(c,app.key(),user,password,false,app,false);
+        }
+    }
+    private static boolean saveIdentity(Context context,String origin,String username,String password,boolean insertOnly,
+            ControlAppCredentialIdentity.Identity app,boolean approve)throws Exception{
         if(username==null||username.isBlank()||username.length()>256||
             password==null||password.isBlank()||password.length()>4096)
             throw new IllegalArgumentException("Invalid credential length");
         synchronized(LOCK){
             requireAccess(context);
             SharedPreferences prefs=preferences(context);
+            if(app!=null&&!ControlAppCredentialIdentity.current(context,app))throw new SecurityException("Installed signer changed");
             String id=itemKey(origin,username),previous=prefs.getString(id,null);
             if(insertOnly&&prefs.contains(id))return false;
             JSONObject value=new JSONObject().put("origin",origin)
@@ -226,24 +245,75 @@ final class ControlPasswordVault {
                 .put("updated_ms",System.currentTimeMillis());
             String sealed=encrypt(value.toString());
             requireAccess(context);
-            if(!prefs.edit().putString(id,sealed).commit()){
+            if(app!=null&&!ControlAppCredentialIdentity.current(context,app))throw new SecurityException("Installed signer changed");
+            String approval=app==null?"":appApprovalKey(app);
+            boolean priorApproval=app!=null&&prefs.getBoolean(approval,false),hadApproval=app!=null&&prefs.contains(approval);
+            SharedPreferences.Editor change=prefs.edit().putString(id,sealed);
+            if(approve&&app!=null)change.putBoolean(approval,true);
+            if(!change.commit()){
                 SharedPreferences.Editor restore=prefs.edit();
                 if(previous==null)restore.remove(id);else restore.putString(id,previous);
-                restore.commit();
-                throw new IllegalStateException("Vault write failed");
+                if(approve&&app!=null){if(hadApproval)restore.putBoolean(approval,priorApproval);else restore.remove(approval);}
+                restore.commit();throw new IllegalStateException("Vault write failed");
             }
             return true;
         }
+    }
+    static boolean appAutofillAllowed(Context c,ControlAppCredentialIdentity.Identity app){
+        synchronized(LOCK){
+            return app!=null&&canAccess(c)&&ControlAppCredentialIdentity.current(c,app)&&
+                preferences(c).getBoolean(appApprovalKey(app),false);
+        }
+    }
+    static boolean appApprovalRetained(Context c,ControlAppCredentialIdentity.Identity app){
+        synchronized(LOCK){return canAccess(c)&&app!=null&&preferences(c).getBoolean(appApprovalKey(app),false);}
+    }
+    static void setAppAutofill(Context c,ControlAppCredentialIdentity.Identity app,boolean enabled)throws Exception{
+        synchronized(LOCK){
+            requireAccess(c);
+            if(app==null)throw new IllegalArgumentException("Missing reviewed app");
+            SharedPreferences prefs=preferences(c);
+            if(enabled&&(!ControlAppCredentialIdentity.current(c,app)||!hasOtherIdentity(prefs,app.key(),"")))
+                throw new SecurityException("No saved login for the current installed signer");
+            String key=appApprovalKey(app);
+            boolean had=prefs.contains(key),prior=prefs.getBoolean(key,false);
+            SharedPreferences.Editor edit=prefs.edit();
+            if(enabled)edit.putBoolean(key,true);else edit.remove(key);
+            requireAccess(c);
+            if(enabled&&!ControlAppCredentialIdentity.current(c,app))throw new SecurityException("Installed signer changed");
+            if(!edit.commit()){
+                SharedPreferences.Editor restore=prefs.edit();if(had)restore.putBoolean(key,prior);else restore.remove(key);
+                restore.commit();throw new IllegalStateException("App Autofill approval was not saved");
+            }
+        }
+    }
+    private static boolean hasOtherIdentity(SharedPreferences prefs,String identity,String excludedId)throws Exception{
+        for(Map.Entry<String,?> entry:prefs.getAll().entrySet()){
+            if(!entry.getKey().startsWith(PREFIX)||entry.getKey().equals(excludedId)||!(entry.getValue() instanceof String sealed))continue;
+            JSONObject data=new JSONObject(decrypt(sealed));
+            if(identity.equals(data.getString("origin"))&&entry.getKey().equals(itemKey(identity,data.getString("username"))))return true;
+        }
+        return false;
     }
     /** Android's owner-selected account change without a username control.
      * The submitted current password must still match that exact vault
      * account at the atomic write, including concurrent vault updates. */
     static boolean updateIfCurrent(Context c,String url,String username,String expectedCurrent,String replacement)throws Exception{
+        return updateIdentityIfCurrent(c,exactOrigin(url),username,expectedCurrent,replacement,null);
+    }
+    static boolean updateAppIfCurrent(Context c,ControlAppCredentialIdentity.Identity app,String username,String expectedCurrent,String replacement)throws Exception{
+        synchronized(LOCK){
+            if(!appAutofillAllowed(c,app))return false;
+            return updateIdentityIfCurrent(c,app.key(),username,expectedCurrent,replacement,app);
+        }
+    }
+    private static boolean updateIdentityIfCurrent(Context c,String origin,String username,String expectedCurrent,String replacement,
+            ControlAppCredentialIdentity.Identity app)throws Exception{
         if(username==null||username.isBlank()||username.length()>256||expectedCurrent==null||
             expectedCurrent.isBlank()||expectedCurrent.length()>4096||replacement==null||replacement.isBlank()||replacement.length()>4096)return false;
-        String origin=exactOrigin(url);
         synchronized(LOCK){
             requireAccess(c);
+            if(app!=null&&!appAutofillAllowed(c,app))return false;
             SharedPreferences prefs=preferences(c);
             String id=itemKey(origin,username),sealed=prefs.getString(id,null);
             if(sealed==null)return false;
@@ -259,6 +329,7 @@ final class ControlPasswordVault {
             value.put("password",replacement).put("updated_ms",System.currentTimeMillis());
             String updated=encrypt(value.toString());
             requireAccess(c);
+            if(app!=null&&!appAutofillAllowed(c,app))return false;
             if(!prefs.edit().putString(id,updated).commit()){
                 // SharedPreferences can change memory before a failed
                 // disk commit. Restore the exact previous sealed record.
@@ -269,7 +340,15 @@ final class ControlPasswordVault {
         }
     }
     static List<Entry> accounts(Context context,String url)throws Exception{
-        String origin=exactOrigin(url);
+        return accountsForIdentity(context,exactOrigin(url));
+    }
+    static List<Entry> appAccounts(Context context,ControlAppCredentialIdentity.Identity app)throws Exception{
+        synchronized(LOCK){
+            if(!appAutofillAllowed(context,app))return List.of();
+            return accountsForIdentity(context,app.key());
+        }
+    }
+    private static List<Entry> accountsForIdentity(Context context,String origin)throws Exception{
         synchronized(LOCK){
             requireAccess(context);
             List<Entry> found=new ArrayList<>();
@@ -278,6 +357,7 @@ final class ControlPasswordVault {
                     continue;
                 JSONObject value=new JSONObject(decrypt((String)item.getValue()));
                 if(!origin.equals(value.optString("origin")))continue;
+                if(!item.getKey().equals(itemKey(origin,value.getString("username"))))throw new SecurityException("Vault account identity mismatch");
                 found.add(new Entry(origin,value.getString("username"),
                     value.getString("password")));
             }
@@ -318,7 +398,7 @@ final class ControlPasswordVault {
                     if(!entry.getKey().startsWith(PREFIX))continue;
                     if(!(entry.getValue() instanceof String sealed))throw new IllegalStateException("Vault entry unavailable");
                     JSONObject value=new JSONObject(decrypt(sealed));
-                    String origin=exactOrigin(value.getString("origin")),username=value.getString("username"),password=value.getString("password");
+                    String origin=storedIdentity(value.getString("origin")),username=value.getString("username"),password=value.getString("password");
                     if(!origin.equals(value.getString("origin"))||!entry.getKey().equals(itemKey(origin,username)))
                         throw new IllegalStateException("Vault entry identity mismatch");
                     MessageDigest digest=MessageDigest.getInstance("SHA-256");digest.update(salt);
@@ -351,7 +431,7 @@ final class ControlPasswordVault {
     private static boolean mutateReviewed(Context c,AccountSummary reviewed,String replacement)throws Exception{
         synchronized(LOCK){
             requireAccess(c);
-            String origin=exactOrigin(reviewed.origin),id=itemKey(origin,reviewed.username);
+            String origin=storedIdentity(reviewed.origin),id=itemKey(origin,reviewed.username);
             if(!origin.equals(reviewed.origin))return false;
             SharedPreferences prefs=preferences(c);
             String sealed=prefs.getString(id,null);
@@ -360,14 +440,20 @@ final class ControlPasswordVault {
             if(!origin.equals(value.getString("origin"))||!reviewed.username.equals(value.getString("username")))return false;
             requireAccess(c);
             SharedPreferences.Editor editor=prefs.edit();
-            if(replacement==null)editor.remove(id);
+            ControlAppCredentialIdentity.Identity app=ControlAppCredentialIdentity.parse(origin);
+            String approval=app==null?"":appApprovalKey(app);
+            boolean revoke=replacement==null&&app!=null&&!hasOtherIdentity(prefs,origin,id);
+            boolean hadApproval=revoke&&prefs.contains(approval),priorApproval=revoke&&prefs.getBoolean(approval,false);
+            if(replacement==null){editor.remove(id);if(revoke)editor.remove(approval);}
             else{
                 value.put("password",replacement).put("updated_ms",System.currentTimeMillis());
                 editor.putString(id,encrypt(value.toString()));
             }
             requireAccess(c);
             if(!editor.commit()){
-                prefs.edit().putString(id,sealed).commit();
+                SharedPreferences.Editor restore=prefs.edit().putString(id,sealed);
+                if(revoke){if(hadApproval)restore.putBoolean(approval,priorApproval);else restore.remove(approval);}
+                restore.commit();
                 throw new IllegalStateException("Vault change failed");
             }
             return true;
@@ -379,16 +465,19 @@ final class ControlPasswordVault {
         synchronized(LOCK){
             requireAccess(c);
             org.json.JSONArray items=new org.json.JSONArray();
+            boolean includesApps=false;
             for(Map.Entry<String,?> entry:preferences(c).getAll().entrySet()){
                 if(!entry.getKey().startsWith(PREFIX))continue;
                 if(!(entry.getValue() instanceof String)||items.length()>=256)
                     throw new IllegalStateException("Vault archive entry budget exceeded");
                 JSONObject data=new JSONObject(decrypt((String)entry.getValue()));
-                if(!entry.getKey().equals(itemKey(exactOrigin(data.getString("origin")),data.getString("username"))))
+                String identity=storedIdentity(data.getString("origin"));
+                if(!identity.equals(data.getString("origin"))||!entry.getKey().equals(itemKey(identity,data.getString("username"))))
                     throw new IllegalStateException("Vault entry identity mismatch");
+                includesApps|=ControlAppCredentialIdentity.parse(identity)!=null;
                 items.put(data);
             }
-            plain=new JSONObject().put("schema","asterion.control.vault-portable/1").put("entries",items)
+            plain=new JSONObject().put("schema",includesApps?"asterion.control.vault-portable/2":"asterion.control.vault-portable/1").put("entries",items)
                 .toString().getBytes(StandardCharsets.UTF_8);
         }
         try{return VaultArchive.seal(plain,passphrase);}
@@ -400,7 +489,9 @@ final class ControlPasswordVault {
         byte[] plain=VaultArchive.open(archive,passphrase);
         try{
             JSONObject data=new JSONObject(new String(plain,StandardCharsets.UTF_8));
-            if(data.length()!=2||!"asterion.control.vault-portable/1".equals(data.getString("schema")))
+            String schema=data.getString("schema");
+            boolean includesApps="asterion.control.vault-portable/2".equals(schema);
+            if(data.length()!=2||!includesApps&&!"asterion.control.vault-portable/1".equals(schema))
                 throw new IllegalArgumentException("Unsupported archive schema");
             org.json.JSONArray items=data.getJSONArray("entries");
             if(items.length()>256)throw new IllegalArgumentException("Archive entry budget exceeded");
@@ -416,7 +507,7 @@ final class ControlPasswordVault {
                        !(item.opt("password") instanceof String)||item.length()!=4||
                        !(item.opt("updated_ms") instanceof Number))
                         throw new IllegalArgumentException("Invalid archive entry");
-                    String origin=exactOrigin(item.getString("origin")),user=item.getString("username"),
+                    String origin=includesApps?storedIdentity(item.getString("origin")):exactOrigin(item.getString("origin")),user=item.getString("username"),
                         password=item.getString("password");
                     if(!origin.equals(item.getString("origin"))||user.isBlank()||user.length()>256||
                         password.isBlank()||password.length()>4096)
@@ -430,7 +521,14 @@ final class ControlPasswordVault {
                 requireAccess(c);
                 SharedPreferences.Editor editor=prefs.edit();
                 for(Map.Entry<String,String> item:additions.entrySet())editor.putString(item.getKey(),item.getValue());
-                if(!editor.commit())throw new IllegalStateException("Vault merge could not be confirmed");
+                if(!editor.commit()){
+                    // These exact entries were absent under LOCK before the
+                    // merge. A failed disk commit must not leave new in-memory
+                    // credentials or silently enable imported identities.
+                    SharedPreferences.Editor restore=prefs.edit();
+                    for(String id:additions.keySet())restore.remove(id);
+                    restore.commit();throw new IllegalStateException("Vault merge could not be confirmed");
+                }
                 return new int[]{additions.size(),skipped};
             }
         }finally{java.util.Arrays.fill(plain,(byte)0);}

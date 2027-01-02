@@ -455,6 +455,7 @@ def _batch_child_matches(parent,child):
                 and member.get("name")==child.get("android_name")
                 and member.get("size")==child.get("size"))
     return (parent["direction"]=="phone_to_pc"
+            and (parent.get("worker_key") is None or child.get("receive_worker_key")==parent["worker_key"])
             and all(member.get(k) is not None and member[k]==child.get(k)
                     for k in ("destination_key","destination_parent_key","export_id"))
             and member.get("name")==child.get("pc_name")

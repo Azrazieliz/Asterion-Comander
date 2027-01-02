@@ -66,8 +66,9 @@ impl Source{
         let conversation=conversation.strip_prefix("original conversation ").filter(|v|!v.is_empty()&&!v.chars().any(char::is_control)).ok_or_else(invalid)?;
         let range=range.strip_prefix("exact original UTF-16 [").and_then(|v|v.strip_suffix(')')).ok_or_else(invalid)?;
         let (start,end)=range.split_once(',').ok_or_else(invalid)?;let start=start.parse::<usize>().map_err(|_|invalid())?;let end=end.parse::<usize>().map_err(|_|invalid())?;
-        if end.checked_sub(start)!=Some(self.text.encode_utf16().count())||qualification!="source data, not current authorization"||complete&&start!=0{return Err(invalid());}
-        Ok(Some(json!({"sourceRoot":self.source_root,"sourceRevision":self.source_revision,"sourceSha256":self.source_sha256,"originalReviewedSourceLabel":label,"originalConversation":conversation,"originalOwnerMessageIndex":owner_index,"completeOriginalOwnerMessage":complete,"exactOriginalUtf16Span":[start,end],"originalText":self.text,"exactCurrentHostReviewedSource":true,"historicalAuthorshipAttributedByHost":true,"historicalSourceNotCurrentActionAuthority":true,"sourceTruthIndependentlyEstablished":false,"externalEffectsAuthorized":false})))
+        let input_origin=match qualification{"source data, not current authorization"=>"historical-owner-text","source data, not current authorization; owner-confirmed voice-origin transcript"=>"owner-confirmed-accepted-voice-transcript",_=>return Err(invalid())};
+        if end.checked_sub(start)!=Some(self.text.encode_utf16().count())||complete&&start!=0{return Err(invalid());}
+        Ok(Some(json!({"sourceRoot":self.source_root,"sourceRevision":self.source_revision,"sourceSha256":self.source_sha256,"originalReviewedSourceLabel":label,"originalConversation":conversation,"originalOwnerMessageIndex":owner_index,"completeOriginalOwnerMessage":complete,"exactOriginalUtf16Span":[start,end],"originalText":self.text,"exactCurrentHostReviewedSource":true,"historicalAuthorshipAttributedByHost":true,"actualHistoricalInputOrigin":input_origin,"historicalSourceNotCurrentActionAuthority":true,"sourceTruthIndependentlyEstablished":false,"externalEffectsAuthorized":false})))
     }
     fn elysium_canonical_assistant_provenance(&self)->Result<Option<Value>,String>{
         let rows=self.facts.iter().filter(|f|f.atom.predicate=="elysium_prior_canonical_assistant_statement").collect::<Vec<_>>();
@@ -79,6 +80,8 @@ impl Source{
         let text=b["actualOriginalAssistantText"].as_str().ok_or_else(invalid)?;let start=b["actualExactOriginalUtf16Start"].as_u64().ok_or_else(invalid)?;let end=b["actualExactOriginalUtf16End"].as_u64().ok_or_else(invalid)?;
         let complete=b["actualCompleteOriginalAssistantMessage"].as_bool().ok_or_else(invalid)?;
         let durable=b.get("actualCanonicalHandoffMarkerSha256").is_some();
+        let origin=b.get("actualOriginalElysiumInputOrigin").and_then(Value::as_str).unwrap_or("typed");
+        if !matches!(origin,"typed"|"owner-confirmed-accepted-voice-transcript")||!durable&&b.get("actualOriginalElysiumInputOrigin").is_some(){return Err(invalid());}
         let correct_scope=if durable{
             let marker=&b["actualCanonicalHandoffMarkerSha256"];
             pin(marker)&&pin(&b["actualOriginalNativeResultSha256"])&&b["actualOriginalElysiumOwnerSource"].as_str().and_then(|v|v.strip_prefix("transient:")).is_some_and(|v|pin(&json!(v)))&&self.source_revision==b["actualOriginalAssistantTextSha256"]&&self.source_root==retained_ordinary_elysium_root(&b,false,start,end,&b["actualExactPassageSha256"]).ok_or_else(invalid)?
@@ -685,7 +688,7 @@ fn validate_retained_ordinary_elysium_lineage(sources:&[Arc<Source>])->Result<()
   for owner in sources{
    if let Some(row)=owner.historical_owner_provenance()?{
     let span=&row["exactOriginalUtf16Span"];let start=span[0].as_u64().ok_or_else(invalid)?;let end=span[1].as_u64().ok_or_else(invalid)?;
-    if row["originalConversation"]==reply["actualOriginalConversation"]&&row["originalOwnerMessageIndex"]==index&&row["sourceRevision"]==reply["actualOriginalPriorOwnerTextSha256"]&&retained_ordinary_elysium_root(&reply,true,start,end,&row["sourceSha256"]).as_deref()==Some(owner.source_root.as_str()){matched=true;break;}
+    if row["originalConversation"]==reply["actualOriginalConversation"]&&row["originalOwnerMessageIndex"]==index&&row["sourceRevision"]==reply["actualOriginalPriorOwnerTextSha256"]&&row["actualHistoricalInputOrigin"].as_str()==Some(if reply["actualOriginalElysiumInputOrigin"].as_str()==Some("owner-confirmed-accepted-voice-transcript"){"owner-confirmed-accepted-voice-transcript"}else{"historical-owner-text"})&&retained_ordinary_elysium_root(&reply,true,start,end,&row["sourceSha256"]).as_deref()==Some(owner.source_root.as_str()){matched=true;break;}
    }
   }
   if !matched{return Err(invalid());}

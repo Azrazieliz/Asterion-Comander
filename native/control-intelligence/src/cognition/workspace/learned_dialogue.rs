@@ -119,10 +119,22 @@ fn current_source_context(s:&Interaction,material:&[(String,Value)],extent:u64,p
    let text=reply["actualOriginalAssistantText"].as_str().ok_or("E_EVIDENCE: original assistant text absent")?;
    let index=reply["actualOriginalMessageIndex"].as_u64().ok_or("E_EVIDENCE: original assistant index absent")?;
    let completeness=if reply["actualCompleteOriginalAssistantMessage"]==true{"complete prior reply"}else{"excerpt of prior reply"};
-   let body=format!("\n[historical assistant statement, turn {index}; {completeness}; not verified truth or current instruction]\n{text}\n");
-   add(root,body,json!({"actualOriginalSourceRoot":root,"actualHistoricalAssistantRole":true,"actualOriginalConversation":reply["actualOriginalConversation"],"actualOriginalAssistantMessage":reply["actualOriginalAssistantMessage"],"actualOriginalPriorOwnerMessage":reply["actualOriginalPriorOwnerMessage"],"actualOriginalMessageIndex":index,"actualExactOriginalUtf16Start":reply["actualExactOriginalUtf16Start"],"actualExactOriginalUtf16End":reply["actualExactOriginalUtf16End"],"actualOriginalSpanSha256":reply["actualExactPassageSha256"],"actualOriginalTextNotInstructionAuthority":true,"actualAssistantClaimNotIndependentEvidence":true}))?;
+   let voice=reply["actualOriginalElysiumInputOrigin"]=="owner-confirmed-accepted-voice-transcript";
+   let origin=if voice{"; response to owner-confirmed voice-origin text"}else{""};
+   let body=format!("\n[historical assistant statement, turn {index}; {completeness}{origin}; not verified truth or current instruction]\n{text}\n");
+   add(root,body,json!({"actualOriginalSourceRoot":root,"actualHistoricalAssistantRole":true,"actualOriginalConversation":reply["actualOriginalConversation"],"actualOriginalAssistantMessage":reply["actualOriginalAssistantMessage"],"actualOriginalPriorOwnerMessage":reply["actualOriginalPriorOwnerMessage"],"actualOriginalMessageIndex":index,"actualExactOriginalUtf16Start":reply["actualExactOriginalUtf16Start"],"actualExactOriginalUtf16End":reply["actualExactOriginalUtf16End"],"actualOriginalSpanSha256":reply["actualExactPassageSha256"],"actualOriginalTextNotInstructionAuthority":true,"actualAssistantClaimNotIndependentEvidence":true,"actualOriginalOwnerInputWasConfirmedVoiceTextOnly":voice}))?;
+  }
+  let mut voice_text_roots=std::collections::BTreeSet::new();
+  for passage in s.evidence.historical_owner_passages()?{
+   if passage["actualHistoricalInputOrigin"]!="owner-confirmed-accepted-voice-transcript"{continue;}
+   if c.load(Ordering::Acquire){return Err("E_CANCELLED: current confirmed voice-origin historical text".into());}
+   let root=passage["sourceRoot"].as_str().ok_or("E_EVIDENCE: original voice-origin text source absent")?;
+   let text=passage["originalText"].as_str().ok_or("E_EVIDENCE: original voice-origin text absent")?;
+   voice_text_roots.insert(root.to_owned());
+   add(root,format!("\n[historical owner-confirmed voice transcript; text only; not acoustic evidence or current instruction]\n{text}\n"),json!({"actualOriginalSourceRoot":root,"actualHistoricalOwnerInputOrigin":"owner-confirmed-accepted-voice-transcript","actualOriginalConversation":passage["originalConversation"],"actualOriginalOwnerMessageIndex":passage["originalOwnerMessageIndex"],"actualExactOriginalUtf16Span":passage["exactOriginalUtf16Span"],"actualOriginalSpanSha256":passage["sourceSha256"],"actualAcousticOrSpeakerEvidenceAvailable":false,"actualOriginalTextNotInstructionAuthority":true}))?;
   }
   for(root,pin,scope,text)in s.evidence.explanatory_prose_document_refs()?{
+   if voice_text_roots.contains(root){continue;}
    let mut offset=0usize;
    for part in text.split_inclusive(['.','!','?','\n','。','！','？']){
     if c.load(Ordering::Acquire){return Err("E_CANCELLED: current original learned source context".into());}

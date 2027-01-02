@@ -16,7 +16,7 @@ import java.util.function.BooleanSupplier;
  * automatic screen capture, background microphone, separate intelligence,
  * durable conversation or connector/action dispatch. */
 final class ElysiumVisualVoiceSession implements AutoCloseable {
-    interface View {void state(String text);void heard(String text);void reply(String text);default void presencePlan(JSONObject plan){}default void resumable(boolean available){}default void languageAlternatives(boolean available){}}
+    interface View {void state(String text);void heard(String text);void reply(String text);default void presencePlan(JSONObject plan){}default void resumable(boolean available){}default void languageAlternatives(boolean available){}default void ordinaryVoiceExchange(ElysiumOrdinaryHandoff.Exchange exchange){}}
     private final Context app;
     private final Handler ui=new Handler(Looper.getMainLooper());
     private final ElysiumScreenUnderstanding.Lease lease;
@@ -366,7 +366,8 @@ final class ElysiumVisualVoiceSession implements AutoCloseable {
                 }
                 pausedReply=null;view.resumable(false);
                 if(!VoiceReplyPolicy.hasSpeechText(exact)){reply.failed(exactFailure);return;}
-                view.reply(exact+(exactContextualNote.isBlank()?"":"\n\n"+exactContextualNote));if(exactAcousticClarification!=null)lease.recordPresentedAcousticClarification(exactAcousticClarification,exact);if(exactFrontier!=null)lease.recordPresentedSemanticFrontier(exactFrontier,exact);
+                view.reply(exact+(exactContextualNote.isBlank()?"":"\n\n"+exactContextualNote));
+                view.ordinaryVoiceExchange(exactContextualNote.isBlank()?lease.voiceExchangePresented(exact):null);if(exactAcousticClarification!=null)lease.recordPresentedAcousticClarification(exactAcousticClarification,exact);if(exactFrontier!=null)lease.recordPresentedSemanticFrontier(exactFrontier,exact);
                 if(!exactObjectiveState.isBlank())view.state(exactObjectiveState);view.presencePlan(exactPresence);
                 continuationDeliveryEpoch=exactContinuationDelivery?turn:0;
                 reply.completeProgressive(exact,exactLocale,exactExpression,exactFulfilled,exactProgressiveFinal);
