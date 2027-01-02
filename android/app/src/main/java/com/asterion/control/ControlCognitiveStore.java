@@ -351,6 +351,32 @@ public final class ControlCognitiveStore {
     }
 
 
+    /** Exact UTF-8 extent for one reviewed project original. Count one
+     * authenticated page at a time (preserving a split surrogate pair),
+     * before the Work scheduler admits a whole-source native operation. */
+    long reviewedProjectSourceUtf8Extent(JSONObject scope)throws Exception{
+        String id=scope.getString("sourceRoot");
+        synchronized(processLock){
+            try(FileChannel channel=FileChannel.open(lockFile,StandardOpenOption.CREATE,StandardOpenOption.WRITE);
+                FileLock ignored=channel.lock()){
+                Image image=liveImage();JSONObject source=image.data.getJSONObject("sources").optJSONObject(id);
+                if(source==null||!"project".equals(source.opt("kind"))||!scope.getString("project").equals(source.opt("project"))||
+                    !source.optString("conversation_id","").isEmpty()||!scope.getString("sourceRevision").equals(source.opt("revision"))||
+                    !scope.getString("sourceSha256").equals(source.opt("sha256"))||source.optLong("expiry_ms",Long.MAX_VALUE)<=System.currentTimeMillis())
+                    throw new SecurityException("Exact original source changed");
+                int length=image.length(source),start=0;long bytes=0;
+                while(start<length){
+                    if(Thread.currentThread().isInterrupted())throw new InterruptedException("Original source extent cancelled");
+                    int end=start+Math.min(PAGE_UNITS,length-start);if(end<length&&image.splitsPair(source,end))end++;
+                    byte[] page=image.text(source,start,end).getBytes(StandardCharsets.UTF_8);
+                    try{bytes=Math.addExact(bytes,page.length);}finally{Arrays.fill(page,(byte)0);}
+                    start=end;
+                }
+                return bytes;
+            }
+        }
+    }
+
     /** Read one immutable source for a host-side revision or equality check. */
     JSONObject sourceSnapshot(String id)throws Exception{
         if(id==null||id.isBlank())throw new IllegalArgumentException("source_id_required");

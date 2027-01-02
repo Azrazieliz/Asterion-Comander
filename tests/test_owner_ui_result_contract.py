@@ -299,6 +299,12 @@ def test_signed_in_browser_download_is_not_delegated_with_credentials():
     assert 'connection.setInstanceFollowRedirects(false)' in transfer
     assert 'BrowserDownloadContract.authenticatedRedirect(' in transfer
     assert 'network.openConnection(new URL(source),Proxy.NO_PROXY)' in transfer
+    assert 'BrowserDownloadRouteClient.matches(context,route)' in transfer
+    assert 'if(signedIn)connection.setRequestProperty("Cookie",cookie)' in transfer
+    assert 'BrowserDownloadContract.publicRedirect(' in transfer
+    assert 'route.protectedRoute()&&network.getNetworkHandle()!=route.networkHandle()' in transfer
+    assert 'signedIn||route.protectedRoute()' in flow
+    assert flow.index("BrowserDownloadRouteClient.matches(this,route)")<flow.index("manager.enqueue(req)")
     assert transfer.index('IS_PENDING,1') < transfer.index('readDestination(saved,bytes,cancelled)') < transfer.index('IS_PENDING,0')
     assert 'if(!releaseAttempted)' in transfer and 'BrowserDownloadReceipts.dropStillPending(context,destination)' in transfer
 
@@ -309,15 +315,18 @@ def test_signed_in_download_recovers_exact_pending_or_visible_publication():
     assert 'dropStillPending(context,uri)' in recovery
     assert 'delete(scoped(uri),EXACT_PENDING,pendingArgs(context,pending))' in receipts
     assert 'recordVisible(context,output)' in recovery
+    retain=method(receipts,"static void recordVisible(","static List<Row> saved(")
+    assert 'pending.optBoolean("private_save",false)' in retain
+    assert retain.index('pending.optBoolean("private_save",false)')<retain.index('next.put(new JSONObject()')
     ownership=method(receipts,"static Destination identity(","static void admit(")
     assert 'OWNER_PACKAGE_NAME' in ownership and 'context.getPackageName().equals(row.getString(3))' in ownership
     save=source("BrowserOriginDownload.java")
-    assert save.index('BrowserDownloadReceipts.admit(context,destination)')<save.index('files.openFileDescriptor(scoped,"w")')
+    assert save.index('BrowserDownloadReceipts.admit(context,destination,privateSave)')<save.index('files.openFileDescriptor(scoped,"w")')
     assert save.index('BrowserDownloadReceipts.beforeRelease(')<save.index('releaseAttempted=true')<save.index('files.update(scoped,visible')
     assert "Publication outcome uncertain" in save
     assert 'receipt.sha256().equals(check.sha256)' in receipts and 'sameFile(opened,regular(reopened))' in receipts
     ui=source("BrowserActivity.java")
-    assert 'control("Signed-in saves",this::showSignedInSaves)' in ui
+    assert 'control("Verified Browser saves",this::showSignedInSaves)' in ui
     assert 'BrowserDownloadReceipts.verify(getApplicationContext(),row,cancelled::get)' in ui
 
 def test_regional_vpn_import_checks_equivalent_prefix_coverage_then_installed_routes():

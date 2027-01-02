@@ -27,12 +27,22 @@ public final class ControlAttentionPolicy {
         boolean stale=observed>0&&(observed>now+5000||now-observed>120000);if(stale)workers=1;
         int thermal=(int)number(health,"thermalStatus","thermal_status",-1),battery=(int)number(health,"batteryPercent","battery_percent",-1);
         boolean charging=bool(health,"charging","charging",false),foreground=task.optBoolean("foreground",false);
+        // A task originally launched from a visible screen does not retain
+        // that battery-reserve exception after the UI is actually hidden.
+        if(health.optBoolean("device_observation_required",false))foreground&=health.optBoolean("foreground",false);
         boolean pressure=bool(health,"foregroundPressure","foreground_pressure",false)||health.optBoolean("memory_pressure",false);
         boolean saver=bool(health,"powerSave","power_save",false);
         long runtimeFree=Math.max(0,Runtime.getRuntime().maxMemory()-(Runtime.getRuntime().totalMemory()-Runtime.getRuntime().freeMemory()));
         long available=number(health,"availableMemoryBytes","available_memory_bytes",runtimeFree);
         long reserve=number(health,"reserveMemoryBytes","reserve_memory_bytes",0),need=task.optLong("memoryBytes",0);
         long usable=Math.max(0,available-Math.max(0,reserve));
+        // Production local-host admission requires an actual fresh physical
+        // sample. Test/legacy callers without this contract keep their
+        // previous conservative behavior; missing or stale telemetry is
+        // never permission to start/restart a production worker.
+        if(health.optBoolean("device_observation_required",false)&&
+            (!health.optBoolean("device_observation_available",false)||observed<=0||stale))
+            return new Decision(false,"device_unavailable",effort,1,usable);
         if(!bool(health,"deviceAvailable","device_available",true))return new Decision(false,"device_unavailable",effort,workers,usable);
         if(thermal>=4)return new Decision(false,"thermal_critical",effort,1,usable);
         if(thermal>=3||pressure||saver||(battery>=0&&battery<=20&&!charging))workers=1;

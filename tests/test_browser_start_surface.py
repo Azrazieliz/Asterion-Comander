@@ -49,11 +49,12 @@ class AddressChrome {
     boolean focus;void setVisibility(int v){visibility=v;}void setBackground(Object b){background=b;}boolean hasFocus(){return focus;}}
   static class DesignSystem {static int SURFACE2=2;static Object shape(Object ignored,int a,int b,int c){return new Object();}}
   static final String START="about:blank";boolean addressSurfaceKnown,addressOnHome;
-  View homeSearchIcon=new View(),site=new View(),addressAction=new View(),address=new View();
+  View homeSearchIcon=new View(),site=new View(),addressAction=new View(),addressCancel=new View(),address=new View();
 """ + render + """
   void check(BrowserTab t,boolean focused,boolean home){
     address.focus=focused;refreshStartEntryChrome(t);
-    if((site.visibility==View.GONE)!=home||(homeSearchIcon.visibility==View.VISIBLE)!=home||
+    if((site.visibility==View.VISIBLE)!=(!home&&!focused)||(homeSearchIcon.visibility==View.VISIBLE)!=(home&&!focused)||
+       (addressCancel.visibility==View.VISIBLE)!=focused||
        (addressAction.visibility==View.VISIBLE)!=(focused||!home)||(address.background==null)!=home)
       throw new AssertionError("stale or absent field control");
     Object bg=address.background;refreshStartEntryChrome(t);

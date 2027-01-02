@@ -16,7 +16,18 @@ class NexusRouteLeaseTest(unittest.TestCase):
             "android/content/Context.java":'''package android.content;import android.net.*;
                 public class Context {public ConnectivityManager manager=new ConnectivityManager();
                     public Context getApplicationContext(){return this;}public <T>T getSystemService(Class<T> c){return c.cast(manager);}
-                    public Object getContentResolver(){return this;}}''',
+                    public final Resolver resolver=new Resolver();
+                    public Resolver getContentResolver(){return resolver;}
+                    public static class Resolver{
+                        public java.util.function.Supplier<android.os.Bundle> reply=()->null;
+                        public int calls;
+                        public android.os.Bundle call(android.net.Uri uri,String method,String arg,android.os.Bundle extras){
+                            if(!"local_route".equals(method))throw new AssertionError("Wrong internal route endpoint");
+                            calls++;return reply.get();
+                        }
+                    }}''',
+            "android/os/Bundle.java":"package android.os;public class Bundle{private String result;public void putString(String k,String v){result=v;}public String getString(String k){return result;}}",
+            "android/net/Uri.java":"package android.net;public class Uri{public static Uri parse(String value){return new Uri();}}",
             "android/net/Network.java":"package android.net;public class Network{long handle;public Network(long h){handle=h;}public long getNetworkHandle(){return handle;}}",
             "android/net/NetworkCapabilities.java":'''package android.net;public class NetworkCapabilities{
                 public static final int TRANSPORT_VPN=1,NET_CAPABILITY_NOT_VPN=2,NET_CAPABILITY_INTERNET=3;
@@ -48,6 +59,10 @@ class NexusRouteLeaseTest(unittest.TestCase):
             "org/json/JSONObject.java":'''package org.json;import java.util.*;
                 public class JSONObject{
                     private final Map<String,Object> fields=new HashMap<>();
+                    private static final Map<String,Map<String,Object>> wire=new HashMap<>();
+                    public JSONObject(){}
+                    public JSONObject(String data){if(!wire.containsKey(data))throw new IllegalArgumentException("Invalid fixture JSON");fields.putAll(wire.get(data));}
+                    public String toString(){String data=new TreeMap<>(fields).toString();wire.put(data,new HashMap<>(fields));return data;}
                     public JSONObject put(String k,Object v){fields.put(k,v);return this;}
                     public Object opt(String k){return fields.get(k);} public boolean has(String k){return fields.containsKey(k);}
                     public boolean optBoolean(String k){return Boolean.TRUE.equals(fields.get(k));}
@@ -95,7 +110,17 @@ class AppBridge {
         return result;
     }
 }
+class BrowserDownloadProvider {
+    static Uri uri(Context c){return Uri.parse("content://fixture.browser.download.internal");}
+}
 class RouteProof {
+    static android.os.Bundle routeReply(Context main){
+        try{
+            android.os.Bundle reply=new android.os.Bundle();
+            reply.putString("result_json",ControlNexusRoutePublisher.localBrowserRouteReceipt(main).toString());
+            return reply;
+        }catch(Exception invalid){throw new IllegalStateException(invalid);}
+    }
     static void check(boolean value){if(!value)throw new AssertionError();}
     static JSONObject last(){return AppBridge.sent.get(AppBridge.sent.size()-1);}
     static String id(JSONObject o){return o.getString("activation_id");}
@@ -115,19 +140,39 @@ class RouteProof {
         String reviewed=ControlNexusRoutePublisher.browserDownloadRouteReview(context);
         check(reviewed.equals("protected:"+first)&&ControlNexusRoutePublisher.matchesBrowserDownloadRoute(context,reviewed));
         int sent=AppBridge.sent.size();
+        var local=ControlNexusRoutePublisher.localBrowserDownloadRoute(context);
+        check(local!=null&&local.protectedRoute()&&local.networkHandle()==77);
+        // The isolated Browser fixture has no own active network proof.
+        // Its actual client must use the live main process's route receipt.
+        Context browser=new Context();browser.manager.network=null;
+        browser.resolver.reply=()->routeReply(context);
+        var browserReview=BrowserDownloadRouteClient.read(browser);
+        check(browserReview!=null&&browserReview.protectedRoute()&&browserReview.networkHandle()==77&&browser.resolver.calls==1);
+        check(BrowserDownloadRouteClient.matches(browser,browserReview));
+        check(BrowserDownloadRouteClient.decode(new JSONObject().put("ok","true").put("mode","ordinary").put("identity","ordinary").put("network_handle",0L))==null);
+        check(BrowserDownloadRouteClient.decode(new JSONObject().put("ok",true).put("mode","protected").put("identity","bad").put("network_handle",77L))==null);
+        check(BrowserDownloadRouteClient.decode(new JSONObject().put("ok",true).put("mode","ordinary").put("identity","ordinary").put("network_handle",77L))==null);
+        check(BrowserDownloadRouteClient.decode(new JSONObject().put("ok",true).put("mode","ordinary").put("identity","ordinary").put("network_handle","0"))==null);
+
         AppBridge.authority="";check(!ControlNexusRoutePublisher.hasAcknowledgedCurrentRoute(context));
+        check(ControlNexusRoutePublisher.matchesLocalBrowserDownloadRoute(context,local)); // no Nexus approval required for own save
+        check(BrowserDownloadRouteClient.matches(browser,browserReview));
         check(ControlNexusRoutePublisher.browserDownloadRouteReview(context).isEmpty()&&
               !ControlNexusRoutePublisher.matchesBrowserDownloadRoute(context,reviewed));
         tick(tick,1001);check(AppBridge.sent.size()==sent);
         AppBridge.authority="approval-b";tick(tick,1002);
         String second=id(last());check(!first.equals(second)&&ControlNexusRoutePublisher.hasAcknowledgedCurrentRoute(context));
         ControlTorRouteService.route=new ControlTorRouteService.VerifiedRoute(77,"tor-2",true);
+        check(!ControlNexusRoutePublisher.matchesLocalBrowserDownloadRoute(context,local)); // same handle, different route generation
+        check(!BrowserDownloadRouteClient.matches(browser,browserReview));
         tick(tick,1003);
         check("lost".equals(AppBridge.sent.get(AppBridge.sent.size()-2).optString("state"))&&
             second.equals(id(AppBridge.sent.get(AppBridge.sent.size()-2)))&&!second.equals(id(last())));
         check(ControlNexusRoutePublisher.hasAcknowledgedCurrentRoute(context));
         ControlTorRouteService.route=null; // Tor TUN retained, fresh exit proof unavailable.
         check(!ControlNexusRoutePublisher.hasCurrentRoute(context));
+        check(ControlNexusRoutePublisher.localBrowserDownloadRoute(context)==null);
+        check(BrowserDownloadRouteClient.read(browser)==null&&!BrowserDownloadRouteClient.ordinary(browser));
         check(ControlNexusRoutePublisher.browserDownloadRouteReview(context).isEmpty());
         tick(tick,1004);check("lost".equals(last().optString("state"))&&!ControlNexusRoutePublisher.hasAcknowledgedCurrentRoute(context));
         ControlTorRouteService.state=new ControlTorRouteService.State(false);
@@ -154,6 +199,9 @@ class RouteProof {
         check(ControlNexusRoutePublisher.browserDownloadRouteReview(context).isEmpty()); // process restore before route start
         ControlTorRouteService.requested=false;
         check("ordinary".equals(ControlNexusRoutePublisher.browserDownloadRouteReview(context)));
+        var ordinary=ControlNexusRoutePublisher.localBrowserDownloadRoute(context);
+        check(ordinary!=null&&!ordinary.protectedRoute()&&ControlNexusRoutePublisher.matchesLocalBrowserDownloadRoute(context,ordinary));
+        check(BrowserDownloadRouteClient.ordinary(browser));
         check(!ControlNexusRoutePublisher.matchesBrowserDownloadRoute(context,reviewed));
         check(ControlNexusRoutePublisher.matchesBrowserDownloadRoute(context,"ordinary"));
         ControlPrivateVpn.up=true;ControlPrivateVpn.full=false;
@@ -165,6 +213,11 @@ class RouteProof {
         ControlPrivateVpn.transition=false;
         ControlTorRouteService.requested=true;
         check(!ControlNexusRoutePublisher.matchesBrowserDownloadRoute(context,"ordinary"));
+        check(!ControlNexusRoutePublisher.matchesLocalBrowserDownloadRoute(context,ordinary));
+        check(!BrowserDownloadRouteClient.ordinary(browser));
+        browser.resolver.reply=()->null;check(BrowserDownloadRouteClient.read(browser)==null);
+        browser.resolver.reply=()->{throw new SecurityException("Provider unavailable");};check(BrowserDownloadRouteClient.read(browser)==null);
+        System.out.println("Main-process route proof across isolated Browser boundary passed");
     }
 }
 '''
@@ -173,7 +226,7 @@ class RouteProof {
             for name,data in doubles.items():
                 target=root/name;target.parent.mkdir(parents=True,exist_ok=True);target.write_text(data);files.append(target)
             runner=root/"RouteProof.java";runner.write_text(fixture)
-            sources=[SRC/name for name in ("ControlNexusRoutePublisher.java","ControlNexusRouteLease.java","ControlNexusRoutePolicy.java","VpnRouteScope.java")]
+            sources=[SRC/name for name in ("ControlNexusRoutePublisher.java","ControlNexusRouteLease.java","ControlNexusRoutePolicy.java","VpnRouteScope.java","BrowserDownloadRouteClient.java")]
             subprocess.run([javac,"-d",work,runner,*files,*sources],check=True,timeout=30)
             subprocess.run([java,"-cp",work,"com.asterion.control.RouteProof"],check=True,timeout=15)
 
@@ -199,6 +252,22 @@ class RouteProof {
         tor=(SRC/"ControlTorRouteService.java").read_text()
         self.assertIn('getSharedPreferences(INTENT_PREF,MODE_PRIVATE).getBoolean("enabled",false)',tor)
         self.assertIn("ControlTorRouteService.ownerProtectionRequested(context)",publisher)
+        client=(SRC/"BrowserDownloadRouteClient.java").read_text()
+        browser=(SRC/"BrowserActivity.java").read_text()
+        transfer=(SRC/"BrowserOriginDownload.java").read_text()
+        manifest=(SRC.parents[3]/"AndroidManifest.xml").read_text()
+        self.assertIn('if("local_route".equals(method))result=ControlNexusRoutePublisher.localBrowserRouteReceipt(c)',provider)
+        self.assertLess(provider.index("Binder.getCallingUid()!=Process.myUid()"),provider.index('if("local_route".equals(method))'))
+        self.assertIn('android:name=".BrowserActivity"',manifest)
+        self.assertIn('android:process=":asterion_browser"',manifest)
+        self.assertIn('android:name=".BrowserDownloadProvider"',manifest)
+        self.assertIn('android:exported="false"',manifest[manifest.index('android:name=".BrowserDownloadProvider"'):])
+        self.assertIn('"local_route"',client)
+        self.assertNotIn("ControlTorRouteService",client)
+        self.assertNotIn("ControlNexusRoutePublisher",browser)
+        self.assertNotIn("ControlNexusRoutePublisher",transfer)
+        self.assertIn("BrowserDownloadRouteClient.ordinary(this)",browser)
+        self.assertIn("BrowserDownloadRouteClient.matches(context,route)",transfer)
         self.assertIn('put("browser_route_review",routeReview)',provider)
         self.assertIn('request.putString("browser_route_review",engine.getString("browser_route_review"))',panel)
         self.assertIn("matchesBrowserDownloadRoute(c,routeReview)",provider)

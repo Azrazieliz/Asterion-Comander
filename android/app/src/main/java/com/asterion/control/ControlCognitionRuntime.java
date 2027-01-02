@@ -39,6 +39,11 @@ public final class ControlCognitionRuntime {
     private final Handler main=new Handler(Looper.getMainLooper());
     private final CopyOnWriteArrayList<Runnable> observers=new CopyOnWriteArrayList<>();
     private final AtomicInteger visibleOwners=new AtomicInteger();
+    // An owner-approved overlay may keep the existing host alive while
+    // hidden or passive. That is not foreground battery-reserve authority.
+    private final java.util.IdentityHashMap<Object,Boolean> overlayResourceOwners=new java.util.IdentityHashMap<>();
+    private record OverlayResourcePresence(int attached,int visible){}
+    private volatile OverlayResourcePresence overlayResourcePresence=new OverlayResourcePresence(0,0);
     private final java.util.concurrent.ConcurrentHashMap<String,String> nativeCalls=new java.util.concurrent.ConcurrentHashMap<>();
     private record ReviewedGoalScope(String project,String conversation){}
     private record ReviewedGoalOffer(String invocation,String contextDigest,JSONObject objective){}
@@ -56,7 +61,10 @@ public final class ControlCognitionRuntime {
     private final AtomicInteger writeAttempts=new AtomicInteger();
     private volatile boolean serviceAvailable;
     private volatile String persistenceIssue="";
-    private volatile long lastHealthSample;
+    private static final long RESOURCE_SAMPLE_MS=3000;
+    private final Object resourceGate=new Object(),nativeResourceSignalGate=new Object();
+    private final ControlResourcePulse resourcePulse=new ControlResourcePulse(RESOURCE_SAMPLE_MS,this::observeActiveResources);
+    private long lastHealthSample=-1;
     private volatile JSONObject health=new JSONObject();
     private volatile int nativeThermal=-1;
     private final JSONObject nativeState;
@@ -196,6 +204,7 @@ public final class ControlCognitionRuntime {
                 operation.equals(ControlObservedProjectBuild.OPERATION)?ControlNativeCognition.runComputation(request,execution,quantum->ControlObservedProjectBuild.quantum(app,tasks,cognition,quantum,this::cognitiveQuantum)):
                 operation.equals(ControlPrivateLabSkill.OPERATION)?ControlNativeCognition.runComputation(request,execution,quantum->ControlPrivateLabSkill.quantum(tasks,cognition,quantum,this::cognitiveQuantum)):
                 operation.equals(ControlImportedPortableSkill.OPERATION)?ControlNativeCognition.runComputation(request,execution,quantum->ControlImportedPortableSkill.quantum(cognition,quantum,this::cognitiveQuantum)):
+                operation.equals(ControlScientificTableWork.OP)?ControlNativeCognition.runComputation(request,execution,quantum->ControlScientificTableWork.quantum(cognition,quantum,this::cognitiveQuantum)):
                 operation.equals(ControlMeasurementLabWork.OPERATION)?ControlNativeCognition.runComputation(request,execution,quantum->ControlMeasurementLabWork.quantum(cognition,quantum,this::cognitiveQuantum)):
                 operation.equals(ControlProjectIntervention.OP)?ControlNativeCognition.runComputation(request,execution,quantum->ControlProjectIntervention.quantum(tasks,nativeCognition,cognition,quantum,this::cognitiveQuantum)):
                 operation.equals(ControlContractWork.OP)?ControlContractWork.advance(app,tasks,cognition,request,execution,this::cognitiveQuantum):
@@ -292,6 +301,31 @@ public final class ControlCognitionRuntime {
     private void changed(){main.post(()->{for(Runnable listener:observers)listener.run();});}
     public synchronized void attach(){visibleOwners.incrementAndGet();availabilityChanged();}
     public synchronized void detach(){visibleOwners.updateAndGet(value->Math.max(0,value-1));availabilityChanged();}
+    private boolean hostOwnerPresent(){return serviceAvailable||visibleOwners.get()>0||overlayResourcePresence.attached()>0;}
+    private boolean foregroundOwnerPresent(){return visibleOwners.get()>0||overlayResourcePresence.visible()>0;}
+    private void updateOverlayResourcePresence(){
+        int foreground=0;for(Boolean visible:overlayResourceOwners.values())if(Boolean.TRUE.equals(visible))foreground++;
+        overlayResourcePresence=new OverlayResourcePresence(overlayResourceOwners.size(),foreground);
+    }
+    synchronized void attachOverlayResourceOwner(Object exactOwner){
+        if(exactOwner==null||overlayResourceOwners.containsKey(exactOwner))return;
+        overlayResourceOwners.put(exactOwner,false);updateOverlayResourcePresence();availabilityChanged();
+    }
+    synchronized void setOverlayResourceForeground(Object exactOwner,boolean foreground){
+        Boolean original=overlayResourceOwners.get(exactOwner);
+        if(original==null||original==foreground)return; // Retired/stale overlay cannot acquire an owner.
+        overlayResourceOwners.put(exactOwner,foreground);updateOverlayResourcePresence();
+        JSONObject observed=null;
+        synchronized(resourceGate){
+            if(hostActive.get())try{observed=sampleDeviceHealthLocked(true);}
+            catch(Exception unavailable){persistenceIssue="Device resource observation unavailable";}
+        }
+        if(observed!=null)publishNativeResourceSignals(observed);
+    }
+    synchronized void detachOverlayResourceOwner(Object exactOwner){
+        if(overlayResourceOwners.remove(exactOwner)==null)return;
+        updateOverlayResourcePresence();availabilityChanged();
+    }
     static void serviceAvailability(Context context,boolean available){serviceAvailability(context,available,()->true);}
     static boolean serviceAvailability(Context context,boolean available,java.util.function.BooleanSupplier ownerCurrent){
         if(!ownerCurrent.getAsBoolean())return false;
@@ -306,33 +340,95 @@ public final class ControlCognitionRuntime {
         }
     }
     private void availabilityChanged(){
-        boolean available=serviceAvailable||visibleOwners.get()>0;
-        hostActive.set(available);
-        try{recoverPendingDeletions();tasks.setExecutionAvailable(serviceAvailable||visibleOwners.get()>0);signalSuspendedWork();updateDeviceHealth();}
-        catch(Exception failure){
-            try{tasks.setExecutionAvailable(false);signalSuspendedWork();}catch(Exception unavailable){}
-            persistenceIssue="Work is waiting for private state and deletion recovery";
+        JSONObject observed=null;
+        boolean available=hostOwnerPresent();
+        synchronized(resourceGate){
+            boolean previously=hostActive.getAndSet(available);
+            // Retire actual dispatch before deletion recovery or any other
+            // potentially lengthy work on a closing owner.
+            resourcePulse.setActive(available);
+            try{
+                if(!available)tasks.setExecutionAvailable(false);
+                recoverPendingDeletions();
+                if(available){
+                    // The initial/reattached host must not start a retained
+                    // task using an old thermal/memory/battery reading.
+                    observed=sampleDeviceHealthLocked(!previously||health.optBoolean("foreground",false)!=foregroundOwnerPresent());
+                    tasks.setExecutionAvailable(true);
+                }
+            }catch(Exception failure){
+                try{tasks.setExecutionAvailable(false);}catch(Exception unavailable){}
+                persistenceIssue="Work is waiting for private state and deletion recovery";
+            }
         }
+        publishNativeResourceSignals(observed);
         scheduleStorageRecovery();scheduleReviewedGoalRecovery();changed();
     }
+    private void observeActiveResources(){
+        JSONObject observed=null;
+        synchronized(resourceGate){
+            if(!hostActive.get())return;
+            try{observed=sampleDeviceHealthLocked(false);}
+            catch(Exception unavailable){persistenceIssue="Device resource observation unavailable";}
+        }
+        if(observed!=null)publishNativeResourceSignals(observed);
+    }
     public void updateDeviceHealth(){
-        long now=android.os.SystemClock.elapsedRealtime();if(now-lastHealthSample<3000)return;lastHealthSample=now;
+        JSONObject observed=null;
+        synchronized(resourceGate){
+            try{observed=sampleDeviceHealthLocked(false);}
+            catch(Exception unavailable){persistenceIssue="Device resource observation unavailable";}
+        }
+        if(observed!=null)publishNativeResourceSignals(observed);
+    }
+    /** Sample and publish to the existing durable scheduler under one
+     * ownership gate. Failed Android telemetry is an actual wait condition,
+     * not a healthy zero/default value or permission to replay. */
+    private JSONObject sampleDeviceHealthLocked(boolean force)throws Exception{
+        long now=android.os.SystemClock.elapsedRealtime();
+        if(!force&&lastHealthSample>=0&&now>=lastHealthSample&&now-lastHealthSample<RESOURCE_SAMPLE_MS)return null;
+        lastHealthSample=now;
+        JSONObject observed=new JSONObject().put("observed_at_ms",System.currentTimeMillis())
+            .put("device_observation_required",true).put("foreground",false)
+            .put("execution_available",hostActive.get());
         try{
             ActivityManager.MemoryInfo memory=new ActivityManager.MemoryInfo();
             ((ActivityManager)app.getSystemService(Context.ACTIVITY_SERVICE)).getMemoryInfo(memory);
             BatteryManager battery=(BatteryManager)app.getSystemService(Context.BATTERY_SERVICE);
             PowerManager power=(PowerManager)app.getSystemService(Context.POWER_SERVICE);
-            JSONObject observed=new JSONObject().put("observed_at_ms",System.currentTimeMillis())
-                .put("available_memory_bytes",memory.availMem).put("total_memory_bytes",memory.totalMem).put("reserve_memory_bytes",memory.threshold)
-                .put("memory_pressure",memory.lowMemory).put("thermal_status",power.getCurrentThermalStatus())
-                .put("battery_percent",battery.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY)).put("charging",battery.isCharging())
-                .put("foreground",visibleOwners.get()>0).put("execution_available",serviceAvailable||visibleOwners.get()>0)
-                .put("available_processors",Runtime.getRuntime().availableProcessors());
-            health=observed;tasks.updateHealth(observed);signalSuspendedWork();
-            if(NativeControlKernel.available()&&nativeThermal!=power.getCurrentThermalStatus()){
-                NativeControlKernel.call(new JSONObject().put("operation","foundation.thermal").put("status",power.getCurrentThermalStatus()));nativeThermal=power.getCurrentThermalStatus();}
-            if(NativeControlKernel.available()&&memory.lowMemory)NativeControlKernel.call(new JSONObject().put("operation","foundation.trim"));
-        }catch(Exception unavailable){persistenceIssue="Device resource observation unavailable";}
+            int thermal=power.getCurrentThermalStatus(),percent=battery.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY);
+            if(memory.availMem<0||memory.totalMem<=0||memory.threshold<0||thermal<0||thermal>6||percent<0||percent>100)
+                throw new IllegalStateException("Physical Android resource measurement unavailable");
+            observed.put("foreground",foregroundOwnerPresent()&&power.isInteractive())
+                .put("available_memory_bytes",memory.availMem).put("total_memory_bytes",memory.totalMem)
+                .put("reserve_memory_bytes",memory.threshold).put("memory_pressure",memory.lowMemory)
+                .put("thermal_status",thermal).put("battery_percent",percent).put("charging",battery.isCharging())
+                .put("power_save",power.isPowerSaveMode()).put("available_processors",Runtime.getRuntime().availableProcessors())
+                .put("device_observation_available",true).put("device_available",true);
+        }catch(Exception unavailable){
+            // Preserve the actual failure as a denied production sample.
+            // A future observed healthy sample can readmit the same cursor.
+            observed.put("device_observation_available",false).put("device_available",false);
+        }
+        health=observed;tasks.updateHealth(observed);return observed;
+    }
+    private void publishNativeResourceSignals(JSONObject observed){
+        try{signalSuspendedWork();}
+        catch(Exception unavailable){persistenceIssue="Native stop signal was not acknowledged; the task retains its stop request";}
+        if(observed==null)return;
+        // Don't hold the host ownership/resource gate while invoking native
+        // controls. A stale sample cannot replace the newest thermal state.
+        synchronized(nativeResourceSignalGate){
+            if(observed!=health||!observed.optBoolean("device_observation_available",false))return;
+            try{
+                int thermal=observed.getInt("thermal_status");
+                if(NativeControlKernel.available()&&nativeThermal!=thermal){
+                    NativeControlKernel.call(new JSONObject().put("operation","foundation.thermal").put("status",thermal));nativeThermal=thermal;
+                }
+                if(NativeControlKernel.available()&&observed.optBoolean("memory_pressure"))
+                    NativeControlKernel.call(new JSONObject().put("operation","foundation.trim"));
+            }catch(Exception unavailable){persistenceIssue="Native resource control observation unavailable";}
+        }
     }
     private void observeImplementation()throws Exception{
         String identity="control:wp09:0fdb60ae13975f1c1f4b2d9d5e711a82123082fe";
@@ -912,7 +1008,14 @@ public final class ControlCognitionRuntime {
         JSONObject scope=ControlApprovedSkillWork.scope(app,selected,project,this::execute),request=ControlApprovedSkillWork.admitStandalone(app,scope,project);
         return submit(new JSONObject().put("objective","Run approved local skill: "+scope.getString("alias")).put("request",request),false,false,false,false,false,false,false,false,ReviewedToolAuthority.APPROVED_SKILL);
     }
-    JSONObject searchWorkspaceSources(String project,String literal,JSONObject cursor)throws Exception{return cognition.searchWorkspaceSources(project,literal,cursor);}
+    JSONArray assistantWorkspaceSourceProjects()throws Exception{return ControlAssistantMemory.projectSourceProjects(app);}
+    JSONObject searchWorkspaceSources(String project,String literal,JSONObject cursor)throws Exception{
+        return ControlWorkspaceSearchFlow.page(project,literal,cursor,cognition::searchWorkspaceSources,
+            (p,q,c)->ControlAssistantMemory.searchWorkspaceSources(app,p,q,c));
+    }
+    JSONObject askWorkspaceSearchSource(String project,String literal,JSONObject hit,String question,java.util.function.BooleanSupplier cancelled)throws Exception{
+        return ControlWorkspaceSearchAnswer.ask(app,cognition,project,literal,hit,question,this::answerTextJob,cancelled);
+    }
     JSONArray reviewedParallelDocumentChoices(String project)throws Exception{return ControlDocumentObjectiveWork.choices(cognition,project);}
     /** Owner-selected indexed repository sources -> native multi-objective
      * supervisor plan. Same pure repository registry; no new task authority. */
@@ -1953,7 +2056,7 @@ public final class ControlCognitionRuntime {
     String submitObservedProjectStudy(JSONObject scope,JSONObject selected)throws Exception{JSONObject o=scope.getJSONObject("projectOrigin"),p=prepareObservedProjectStudy(o.getString("taskId"),o.getString("ownerResultDigest"),scope.getJSONObject("originalDocument"));ControlObservedProjectStudy.checkSelection(p,selected);JSONObject r=ControlObservedProjectStudy.admit(tasks,nativeCognition,cognition,scope,selected);return submit(new JSONObject().put("objective","Compare the exact original project with an independent dataset").put("request",r),false,false,false,false,false,false,false,false,ReviewedToolAuthority.OBSERVED_PROJECT_STUDY);}
     JSONArray observedBuildChoices(String id,String pin)throws Exception{return ControlObservedProjectBuild.choices(app,tasks,cognition,id,pin);}
     String observeExistingBuild(JSONObject s)throws Exception{JSONObject r=ControlObservedProjectBuild.admit(app,tasks,cognition,s);return submit(new JSONObject().put("objective","Inspect a previously authorized build for this exact product draft").put("request",r),false,false,false,false,false,false,false,false,ReviewedToolAuthority.PRIOR_PROJECT_BUILD);}
-    private enum ReviewedToolAuthority{NONE,ONE_PUBLIC_CONTRACT_GET,ORIGINAL_SERVICE_REPORT,MODEL_EXPERIMENT,ACTIVE_PROJECT_STUDY,ARCHIVED_RESEARCH_PAIR,APPROVED_SKILL,LOCAL_EVIDENCE,MEASUREMENT_LAB,MEASURED_SKILL,IMPORTED_PRIVATE_SKILL_TRIAL,PRIOR_PROJECT_BUILD,OBSERVED_PROJECT_STUDY,DIFFERENTIAL_REPOSITORY_STUDY,SOURCE_SYSTEM_INVENTION,REPOSITORY_ALGORITHM_EXTENSION,NATURAL_SOURCE_PROJECT,WHOLE_PROJECT_GOAL,PROJECT_COMPILER_CONTINUATION,INDEXED_SYSTEM_INVENTION,SELF_EVOLUTION_BUNDLE,SELF_EVOLUTION_RUNTIME,SELF_SOURCE_OBJECTIVE,SELF_UPGRADE_ASSESSMENT,INDEPENDENT_INTELLIGENCE_SUITE,PROJECT_COMPETENCE_ACQUISITION,PROJECT_COMPETENCE_RETENTION,ORIGINAL_SOURCE_SYNTHESIS,ORIGINAL_GOAL_LEARNING_STUDY,CROSS_PROJECT_LEARNING_STUDY}
+    private enum ReviewedToolAuthority{NONE,ONE_PUBLIC_CONTRACT_GET,ORIGINAL_SERVICE_REPORT,MODEL_EXPERIMENT,ACTIVE_PROJECT_STUDY,ARCHIVED_RESEARCH_PAIR,APPROVED_SKILL,LOCAL_EVIDENCE,MEASUREMENT_LAB,SCIENTIFIC_TABLE,MEASURED_SKILL,IMPORTED_PRIVATE_SKILL_TRIAL,PRIOR_PROJECT_BUILD,OBSERVED_PROJECT_STUDY,DIFFERENTIAL_REPOSITORY_STUDY,SOURCE_SYSTEM_INVENTION,REPOSITORY_ALGORITHM_EXTENSION,NATURAL_SOURCE_PROJECT,WHOLE_PROJECT_GOAL,PROJECT_COMPILER_CONTINUATION,INDEXED_SYSTEM_INVENTION,SELF_EVOLUTION_BUNDLE,SELF_EVOLUTION_RUNTIME,SELF_SOURCE_OBJECTIVE,SELF_UPGRADE_ASSESSMENT,INDEPENDENT_INTELLIGENCE_SUITE,PROJECT_COMPETENCE_ACQUISITION,PROJECT_COMPETENCE_RETENTION,ORIGINAL_SOURCE_SYNTHESIS,ORIGINAL_GOAL_LEARNING_STUDY,CROSS_PROJECT_LEARNING_STUDY}
     ControlImportedPortableSkill.Review inspectImportedPortableSkill(String project,byte[] raw)throws Exception{return ControlImportedPortableSkill.inspect(project,raw,this::cognitiveQuantum);}
     JSONObject retainImportedPortableSkill(ControlImportedPortableSkill.Review review)throws Exception{JSONObject retained=ControlImportedPortableSkill.retain(cognition,review);changed();return retained;}
     JSONArray importedPortableSkillCandidates(String project)throws Exception{return ControlImportedPortableSkill.choices(cognition,project);}
@@ -1968,6 +2071,11 @@ public final class ControlCognitionRuntime {
     String runImportedPortableSkillTrial(JSONObject selected,JSONObject inputs)throws Exception{JSONObject review=ControlImportedPortableSkill.trialReview(cognition,selected,inputs),request=ControlImportedPortableSkill.admitTrial(cognition,review);return submit(new JSONObject().put("objective","Isolated trial of imported portable native candidate: "+selected.getString("title")).put("request",request),false,false,false,false,false,false,false,false,ReviewedToolAuthority.IMPORTED_PRIVATE_SKILL_TRIAL);}
     JSONArray privateMeasuredSkills(String project)throws Exception{return ControlPrivateLabSkill.choices(tasks,cognition,project);}
     String runPrivateMeasuredSkill(String project,JSONObject selected,JSONObject inputs)throws Exception{JSONObject s=ControlPrivateLabSkill.prepare(tasks,cognition,project,selected,inputs),request=ControlPrivateLabSkill.admit(tasks,cognition,s);return submit(new JSONObject().put("objective","Use my locally learned skill: "+selected.getString("title")).put("request",request),false,false,false,false,false,false,false,false,ReviewedToolAuthority.MEASURED_SKILL);}
+    String submitScientificTable(String project,JSONObject selected,String objective,String sourceColumn,boolean independent)throws Exception{
+        JSONObject review=ControlScientificTableWork.review(cognition,project,selected,objective,sourceColumn,independent);
+        JSONObject request=ControlScientificTableWork.admit(cognition,review);
+        return submit(new JSONObject().put("objective",objective).put("request",request),false,false,false,false,false,false,false,false,ReviewedToolAuthority.SCIENTIFIC_TABLE);
+    }
     JSONObject prepareMeasurementLab(String project,JSONObject construction,JSONObject blind,String objective,boolean independent)throws Exception{return ControlMeasurementLabWork.prepare(cognition,project,construction,blind,objective,independent);}
     String submitMeasurementLab(JSONObject reviewed)throws Exception{JSONObject request=ControlMeasurementLabWork.admit(cognition,reviewed);return submit(new JSONObject().put("objective",reviewed.getString("objective")).put("request",request),false,false,false,false,false,false,false,false,ReviewedToolAuthority.MEASUREMENT_LAB);}
     JSONArray privateResearchSources(String project)throws Exception{return ControlPrivateResearchStudy.choices(tasks,project);}
@@ -2086,6 +2194,11 @@ public final class ControlCognitionRuntime {
         boolean importedTrial=reviewedToolAuthority==ReviewedToolAuthority.IMPORTED_PRIVATE_SKILL_TRIAL;
         if(ControlImportedPortableSkill.OPERATION.equals(operation)!=importedTrial||(!importedTrial&&request.has("hostImportedSkillTrialAuthority"))||(importedTrial&&!ControlImportedPortableSkill.AUTHORITY.equals(request.opt("hostImportedSkillTrialAuthority"))))throw new SecurityException("exact_imported_candidate_trial_requires_separate_owner_review");
         if(importedTrial)ControlImportedPortableSkill.validateTrialRequest(cognition,request);
+        boolean scientificTable=reviewedToolAuthority==ReviewedToolAuthority.SCIENTIFIC_TABLE;
+        if(ControlScientificTableWork.OP.equals(operation)!=scientificTable||(!scientificTable&&request.has("hostScientificTableAuthority"))||
+            (scientificTable&&!ControlScientificTableWork.AUTH.equals(request.opt("hostScientificTableAuthority"))))throw new SecurityException("exact_scientific_table_review_required");
+        if(scientificTable){JSONObject exact=ControlScientificTableWork.admit(cognition,request.getJSONObject("reviewedScientificTable"));
+            if(!exact.getString("project").equals(request.opt("project"))||!exact.getJSONArray("sourceDependencies").toString().equals(request.getJSONArray("sourceDependencies").toString()))throw new SecurityException("exact original table scope changed");}
         boolean labAuthority=reviewedToolAuthority==ReviewedToolAuthority.MEASUREMENT_LAB;
         if(ControlMeasurementLabWork.OPERATION.equals(operation)!=labAuthority||(!labAuthority&&request.has("hostMeasurementLabAuthority"))||(labAuthority&&!ControlMeasurementLabWork.AUTHORITY.equals(request.opt("hostMeasurementLabAuthority"))))throw new SecurityException("exact laboratory admission required");
         if(labAuthority){JSONObject expected=ControlMeasurementLabWork.admit(cognition,request.getJSONObject("reviewedLab"));if(!expected.getString("project").equals(request.opt("project"))||!expected.getJSONArray("sourceDependencies").toString().equals(request.optJSONArray("sourceDependencies").toString()))throw new SecurityException("laboratory original scope changed");}
@@ -2282,10 +2395,13 @@ public final class ControlCognitionRuntime {
         try{NativeControlKernel.call(new JSONObject().put("operation","foundation.cancel").put("requestId",invocation));}
         catch(Exception unavailable){persistenceIssue="Native stop signal was not acknowledged; the task retains its stop request";}
     }
-    private void signalSuspendedWork()throws Exception{
-        JSONArray all=tasks.snapshot().optJSONArray("tasks");if(all==null)return;
-        for(int i=0;i<all.length();i++){JSONObject row=all.getJSONObject(i);
-            if("suspend".equals(row.optString("requestedControl"))){String id=nativeCalls.get(row.getString("id"));if(id!=null)signalNative(id);}}
+    private void signalSuspendedWork(){
+        for(String invocation:tasks.suspendedNativeInvocations()){
+            // The exact active attempt must have registered its invocation;
+            // it is never appropriate to stop a successor or an unrelated ID.
+            int separator=invocation.lastIndexOf(':');String taskId=invocation.substring("work:".length(),separator);
+            if(invocation.equals(nativeCalls.get(taskId)))signalNative(invocation);
+        }
     }
     private long resourceReservation(JSONObject request){
         String operation=operation(request);long bytes=request.toString().getBytes(StandardCharsets.UTF_8).length;
@@ -2340,6 +2456,7 @@ public final class ControlCognitionRuntime {
         if(!(operation.startsWith("cognition.")||operation.startsWith("reasoning.")||operation.startsWith("foundation.")||operation.startsWith("evolution.")||operation.equals("competence.construct")||operation.equals(SCREEN_SAMPLE)))return -1;
         long working=Math.max(32L<<20,Math.min(Long.MAX_VALUE/64,bytes)*64);JSONArray matrix=request.optJSONArray("matrix");
         if(ControlNativeCognition.OPERATION.equals(operation)||"cognition.interact".equals(operation))working=sharedDialogueReservation(working,request.optString("project","General"),request.optString("conversation_id",""));
+        if(ControlScientificTableWork.OP.equals(operation)){try{working=ControlScientificTableWork.reservation(request,working);}catch(Exception invalid){return -1;}}
         if(ControlRepositoryAcquisition.retained(request)){
             long largest=request.optLong("largestRepositorySourceBytes",-1);
             if(request.has("draftAssemblyTaskId"))largest=Math.max(largest,request.optLong("largestDraftRepositorySourceBytes",-1));
@@ -2389,6 +2506,7 @@ public final class ControlCognitionRuntime {
         if(ControlActiveProjectStudy.OP.equals(operation)||request.has("hostActiveProjectStudyAuthority"))throw new SecurityException("exact_independently_reviewed_original_required");
         if(ControlObservedProjectStudy.OP.equals(operation)||request.has("hostObservedProjectAuthority"))throw new SecurityException("literal_program_dataset_binding_must_be_reviewed");
         if(ControlObservedProjectBuild.OPERATION.equals(operation)||request.has("hostPreviousBuildReadAuthority"))throw new SecurityException("prior_build_read_must_be_reviewed");
+        if(ControlScientificTableWork.OP.equals(operation)||request.has("hostScientificTableAuthority"))throw new SecurityException("exact scientific table requires durable owner admission");
         if(ControlMeasurementLabWork.OPERATION.equals(operation)||request.has("hostMeasurementLabAuthority"))throw new SecurityException("laboratory requires durable owner admission");
         if(ControlPrivateResearchStudy.OPERATION.equals(operation)||request.has("hostPrivateStudyAuthority"))throw new SecurityException("local_study_requires_durable_owner_scope");
         if(ControlApprovedSkillWork.OPERATION.equals(operation)||request.has("hostApprovedSkillAuthority"))throw new SecurityException("approved_skill_requires_durable_owner_admission");
@@ -4725,11 +4843,18 @@ public final class ControlCognitionRuntime {
         }
     }
     private synchronized void recoverWorkAdmission()throws Exception{
-        // Recovery and foreground admission share the same monitor.
+        // Recovery and foreground admission share the same physical sample
+        // gate; recovery cannot bypass a resource wait or resume a retired host.
         if(instance!=this)return;
-        recoverPendingDeletions();
-        tasks.setExecutionAvailable(serviceAvailable||visibleOwners.get()>0);
-        if(persistenceIssue.startsWith("Deletion is checkpointed")||persistenceIssue.startsWith("Work is waiting"))persistenceIssue="";
+        JSONObject observed=null;
+        synchronized(resourceGate){
+            recoverPendingDeletions();
+            boolean available=hostActive.get()&&hostOwnerPresent();
+            if(available)observed=sampleDeviceHealthLocked(false);
+            tasks.setExecutionAvailable(available);
+            if(persistenceIssue.startsWith("Deletion is checkpointed")||persistenceIssue.startsWith("Work is waiting"))persistenceIssue="";
+        }
+        if(observed!=null)publishNativeResourceSignals(observed);
     }
     private void scheduleStorageRecovery(){
         if(instance!=this||!hostActive.get()||!tasks.transientWritePending()

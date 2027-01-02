@@ -334,9 +334,9 @@ def cancel_folder_operation(key: str):
 
 # Direct private-Wi-Fi file transfer. Source paths are confined to the authorized PC root.
 @router.post('/phone/transfers')
-def submit_phone_transfer(data: TransferRequest):
+def submit_phone_transfer(data: TransferRequest,authorization:str|None=Header(default=None)):
     from .app import safe_path
-    return start_transfer(data,safe_path)
+    return start_transfer(data,safe_path,worker_key=_export_worker_key(authorization),authority=lambda:require_token(authorization))
 
 @router.post('/phone/file-safety/scans')
 def submit_windows_security_scan(data:durable_scan.ScanRequest,authorization:str|None=Header(default=None)):
@@ -484,7 +484,7 @@ def phone_transfer_status(key: str,authorization: str | None=Header(default=None
     result=transfer_status(key)
     verify_resolved_receive_pair(key,worker_key)
     # The durable binding remains private; status exposes no bearer hash.
-    return {k:v for k,v in result.items() if k!="receive_worker_key"}
+    return {k:v for k,v in result.items() if k not in ("receive_worker_key","admission_worker_key")}
 
 @router.post('/phone/transfers/{key}/cancel')
 def phone_transfer_cancel(key: str,authorization: str | None=Header(default=None)):
@@ -497,7 +497,7 @@ def phone_transfer_resume(key: str,data: ResumeTransferRequest,authorization: st
     if batches.status(key,worker_key=_export_worker_key(authorization)) is not None:
         raise HTTPException(409,"Inspect individual receipts; resume an interrupted file by its child identity")
     from .app import safe_path
-    return resume_transfer(key,data,safe_path)
+    return resume_transfer(key,data,safe_path,worker_key=_export_worker_key(authorization),authority=lambda:require_token(authorization))
 
 
 # Reverse direction: the source is selected and authorized on Android.

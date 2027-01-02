@@ -29,6 +29,9 @@ final class ControlNexusRoutePublisher {
     private static final String NEXUS_PACKAGE="com.asterion.nexus";
     // Local route continuity is separate from the peer's permission and
     // acknowledgement. The immutable activation binds all three values.
+    // Even if an Android handle or backend generation is reused after
+    // main-process restart, an old protected Browser receipt cannot revive.
+    private static final String LOCAL_ROUTE_EPOCH=UUID.randomUUID().toString();
     private static volatile Snapshot locallyAdmitted;
     private static volatile ControlNexusRouteLease.Activation<Snapshot> admitted;
     private record Snapshot(long handle,String kind,String ownerGeneration,boolean lockdown,String dnsMode){}
@@ -114,28 +117,65 @@ final class ControlNexusRoutePublisher {
         return lease!=null&&lease.current(observation(context),peerAuthority(context))&&
             lease.acknowledged(SystemClock.elapsedRealtime())&&admitted==lease;
     }
-    /** Ephemeral route authority for one Browser owner review, not a proof
-     * that Nexus transferred any bytes. Persisted owner Tor intent survives
-     * process restart, even before a new route or peer receipt is available. */
-    static String browserDownloadRouteReview(Context context){
+    /** Browser's local reviewed route is independent of Nexus approval.
+     * Null means requested/transitioning protection is not locally verified.
+     * An ordinary value means no Control-owned public-IP protection is
+     * requested; it is not proof of an Internet connection or public IP. */
+    record LocalBrowserRoute(Snapshot observed){
+        boolean protectedRoute(){return observed!=null;}
+        long networkHandle(){return observed==null?0:observed.handle();}
+    }
+    static LocalBrowserRoute localBrowserDownloadRoute(Context context){
         try{
-            ControlNexusRouteLease.Activation<Snapshot> lease=admitted;
             Snapshot actual=observation(context);
             boolean torRequested=ControlTorRouteService.ownerProtectionRequested(context);
             if(actual!=null){
-                if(torRequested&&!"tor".equals(actual.kind()))return "";
-                if(lease!=null&&lease.current(actual,peerAuthority(context))&&
-                    lease.acknowledged(SystemClock.elapsedRealtime())&&admitted==lease)
-                    return "protected:"+lease.id();
-                return "";
+                if(torRequested&&!"tor".equals(actual.kind()))return null;
+                return new LocalBrowserRoute(actual);
             }
-            if(torRequested||ControlTorRouteService.status().tunnel())return "";
+            if(torRequested||ControlTorRouteService.status().tunnel())return null;
             JSONObject wg=ControlPrivateVpn.status(context);
             if(wg.optBoolean("full_tunnel_owner_approved")&&
-                (wg.optBoolean("active")||wg.optBoolean("transition_in_progress")))return "";
-            // This means no Control-owned protection is presently requested
-            // or active, not that no unrelated Android VPN is in use.
-            return "ordinary";
+                (wg.optBoolean("active")||wg.optBoolean("transition_in_progress")))return null;
+            return new LocalBrowserRoute(null);
+        }catch(Exception|LinkageError unavailable){return null;}
+    }
+    static boolean matchesLocalBrowserDownloadRoute(Context context,LocalBrowserRoute reviewed){
+        return reviewed!=null&&reviewed.equals(localBrowserDownloadRoute(context));
+    }
+    /** Same-UID Browser provider response from the process that owns the
+     * actual tunnels and peer proof. No source URL, IP, peer invocation or
+     * tunnel activation is needed. Browser cannot construct this proof from
+     * its isolated process's copies of the service statics/preferences. */
+    static JSONObject localBrowserRouteReceipt(Context context)throws Exception{
+        LocalBrowserRoute route=localBrowserDownloadRoute(context);
+        if(route==null)return new JSONObject().put("ok",false).put("mode","unavailable");
+        if(!route.protectedRoute())return new JSONObject().put("ok",true).put("mode","ordinary")
+            .put("identity","ordinary").put("network_handle",0L);
+        Snapshot observed=route.observed();
+        JSONObject identity=new JSONObject().put("epoch",LOCAL_ROUTE_EPOCH).put("handle",observed.handle())
+            .put("kind",observed.kind()).put("generation",observed.ownerGeneration())
+            .put("lockdown",observed.lockdown()).put("dns",observed.dnsMode());
+        byte[] digest=java.security.MessageDigest.getInstance("SHA-256")
+            .digest(identity.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        StringBuilder hex=new StringBuilder(64);
+        for(byte b:digest)hex.append(Character.forDigit((b&255)>>>4,16)).append(Character.forDigit(b&15,16));
+        return new JSONObject().put("ok",true).put("mode","protected").put("identity",hex.toString())
+            .put("network_handle",route.networkHandle());
+    }
+    /** Ephemeral route authority for one Nexus Browser owner review, not
+     * proof that Nexus transferred any bytes. Local protection alone does
+     * not establish peer acknowledgement. */
+    static String browserDownloadRouteReview(Context context){
+        try{
+            LocalBrowserRoute local=localBrowserDownloadRoute(context);
+            if(local==null)return "";
+            if(!local.protectedRoute())return "ordinary";
+            ControlNexusRouteLease.Activation<Snapshot> lease=admitted;
+            if(lease!=null&&lease.current(local.observed(),peerAuthority(context))&&
+                lease.acknowledged(SystemClock.elapsedRealtime())&&admitted==lease)
+                return "protected:"+lease.id();
+            return "";
         }catch(Exception|LinkageError unavailable){return "";}
     }
     static boolean matchesBrowserDownloadRoute(Context context,String reviewed){

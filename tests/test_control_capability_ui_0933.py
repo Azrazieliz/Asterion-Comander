@@ -63,10 +63,17 @@ class CapabilitySurfaceTests(unittest.TestCase):
         main_tools=tools.split("private void showWorkflowWorkspace()",1)[0]
         for item in ('"Voice"','"Applications"','"Check for updates"','"Network & privacy"'):
             self.assertIn(item,main_tools)
-        for route in ("this::showPhoneAiChat","this::showAssistantSettingsWorkspace",
-                      "this::showAppBridgeApprovals","this::showVpnVerification",
+        for route in ("this::showAssistantSettingsWorkspace",
+                      "this::showAppBridgeApprovals","this::showVpnDetails",
                       "this::showWorkflowWorkspace"):
             self.assertIn(route,main_tools)
+        home=source.split("private View scrollHome()",1)[1].split("private TextView smallMetric(",1)[0]
+        self.assertIn("this::showPhoneAiChat",home)
+        self.assertIn("this::showPhoneAiWork",home)
+        self.assertNotIn("this::showPhoneAiChat",main_tools)
+        self.assertNotIn("this::showPhoneAiWork",main_tools)
+        protection=source.split("private void showVpnDetails()",1)[1].split("private void beginAccountFreeProtection()",1)[0]
+        self.assertIn("page.dialog.dismiss();showVpnVerification();",protection)
         # Development controls belong in their task context, not primary navigation.
         self.assertNotIn("showCycleStatus",main_tools)
         task_workspace=tools.split("private void showWorkflowWorkspace()",1)[1].split(

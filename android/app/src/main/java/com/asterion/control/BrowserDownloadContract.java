@@ -26,7 +26,14 @@ final class BrowserDownloadContract {
         return NEXUS.equals(pkg)&&"download".equals(intent)&&requestId(id)&&supportedUrl(url);
     }
     static String authenticatedRedirect(String requested,String location,String ownerOrigin){
-        if(!supportedUrl(requested)||location==null||location.isBlank()||location.length()>3500)return null;
+        if(!supportedUrl(requested)||location==null||location.length()>3500)return null;
+        String next=publicRedirect(requested,location);
+        return next!=null&&supportedUrl(next)&&ownerOrigin.equals(httpsOriginOf(next))?next:null;
+    }
+    /** Ordinary Browser GET may follow a legitimate public HTTP(S) redirect
+     * without forwarding cookies, authorization or referrer to another site. */
+    static String publicRedirect(String requested,String location){
+        if(!BrowserNavigationPolicy.isWeb(requested)||location==null||location.isBlank())return null;
         try{
             java.net.URI base=java.net.URI.create(requested),target=java.net.URI.create(location);
             String current=withoutFragment(base.toASCIIString()),next;
@@ -40,9 +47,7 @@ final class BrowserDownloadContract {
             }else{
                 next=withoutFragment(base.resolve(target).toASCIIString());
             }
-            // Fragments are not sent to the server. A same-resource redirect
-            // cannot advance the save, so don't reissue an authenticated GET.
-            if(current.equals(next)||!supportedUrl(next)||!ownerOrigin.equals(httpsOriginOf(next)))return null;
+            if(current.equals(next)||!BrowserNavigationPolicy.isWeb(next))return null;
             return next;
         }catch(IllegalArgumentException invalid){return null;}
     }

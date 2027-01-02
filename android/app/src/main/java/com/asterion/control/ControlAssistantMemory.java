@@ -235,6 +235,88 @@ final class ControlAssistantMemory {
             return out;
         }
     }
+    /** Metadata-only inventory for the unified project search. No message,
+     * source text, other project bodies or new retention are opened. */
+    static JSONArray projectSourceProjects(Context c)throws Exception{
+        synchronized(LOCK){
+            Database helper=new Database(c.getApplicationContext());JSONArray projects=new JSONArray();
+            try(SQLiteDatabase db=helper.getReadableDatabase();Cursor rows=db.rawQuery("SELECT DISTINCT project FROM project_source ORDER BY project",null)){
+                while(rows.moveToNext())projects.put(rows.getString(0));
+            }finally{helper.close();}
+            return projects;
+        }
+    }
+    private record WorkspaceSource(String id,String name,String sha,int chars,int bytes){}
+    /** The Chat owner store holds original text or verified document
+     * projections. Search authenticated passage spans without re-importing
+     * these documents or pretending a PDF/Office projection is the binary. */
+    static JSONObject searchWorkspaceSources(Context c,String project,String literal,JSONObject cursor)throws Exception{
+        if(project==null||project.isBlank()||"*".equals(project)||literal==null||literal.isEmpty()||literal.length()>4096)
+            throw new IllegalArgumentException("Choose an exact project and literal text.");
+        synchronized(LOCK){
+            Database helper=new Database(c.getApplicationContext());SecretKey secret=key();
+            try(SQLiteDatabase db=helper.getReadableDatabase()){
+                List<WorkspaceSource> sources=new ArrayList<>();JSONArray manifest=new JSONArray();
+                try(Cursor rows=db.rawQuery("SELECT id,sha256,chars,bytes,nonce,payload FROM project_source WHERE project=? ORDER BY id",new String[]{project})){
+                    while(rows.moveToNext()){
+                        if(Thread.currentThread().isInterrupted())throw new InterruptedException("workspace_search_cancelled");
+                        String id=rows.getString(0),sha=rows.getString(1);int chars=rows.getInt(2),bytes=rows.getInt(3);
+                        if(!NexusLibraryProtocol.sha(sha)||!ProjectSourceText.validMetadata(chars,bytes))throw new SecurityException("Invalid retained Chat source identity.");
+                        String name=openSource(secret,sourceAad(id,project,sha,"name"),rows.getBlob(4),rows.getBlob(5));
+                        sources.add(new WorkspaceSource(id,name,sha,chars,bytes));
+                        manifest.put(new JSONObject().put("id",id).put("name",name).put("sha256",sha).put("chars",chars).put("bytes",bytes));
+                    }
+                }
+                String identity=ControlCognitiveTasks.requestSha256(new JSONObject().put("sources",manifest)),query=ControlReviewedEvidence.sha(literal);
+                ControlWorkspaceSourceSearch.Position start=new ControlWorkspaceSourceSearch.Position(0,0);
+                if(cursor!=null){
+                    if(!"asterion.control.assistant-workspace-search-cursor/1".equals(cursor.opt("schema"))||!project.equals(cursor.opt("project"))||
+                        !query.equals(cursor.opt("querySha256"))||!identity.equals(cursor.opt("sourceManifestSha256")))
+                        throw new SecurityException("The selected Chat source set changed; start a new search.");
+                    start=new ControlWorkspaceSourceSearch.Position(cursor.getInt("sourceOrdinal"),cursor.getInt("offsetUtf16"));
+                }
+                var scanned=ControlWorkspaceSourceSearch.page(new ControlWorkspaceSourceSearch.Sources(){
+                    public int count(){return sources.size();}
+                    public int length(int index){return sources.get(index).chars;}
+                    public String read(int index,int lo,int hi)throws Exception{return workspaceSourceSpan(db,secret,project,sources.get(index),lo,hi);}
+                },literal,start);
+                JSONArray hits=new JSONArray();
+                for(var hit:scanned.hits()){
+                    WorkspaceSource source=sources.get(hit.source());
+                    hits.put(new JSONObject().put("sourceRoot",source.id).put("name",source.name).put("sourceRevision",source.sha).put("sourceSha256",source.sha)
+                        .put("sourceLengthUtf16",source.chars).put("matchStartUtf16",hit.start()).put("matchEndUtf16",hit.end())
+                        .put("excerptStartUtf16",hit.excerptStart()).put("excerptEndUtf16",hit.excerptEnd()).put("exactExcerpt",hit.excerpt()));
+                }
+                var next=scanned.next();
+                JSONObject result=new JSONObject().put("schema","asterion.control.workspace-original-search/1").put("project",project)
+                    .put("querySha256",query).put("sourceManifestSha256",identity).put("sourceCount",sources.size()).put("examinedStartsThisPage",scanned.scanned())
+                    .put("hits",hits).put("complete",next==null).put("externalEffectsAuthorized",false);
+                if(next!=null)result.put("cursor",new JSONObject().put("schema","asterion.control.assistant-workspace-search-cursor/1").put("project",project)
+                    .put("querySha256",query).put("sourceManifestSha256",identity).put("sourceOrdinal",next.source()).put("offsetUtf16",next.offset()));
+                return result;
+            }finally{helper.close();}
+        }
+    }
+    private static String workspaceSourceSpan(SQLiteDatabase db,SecretKey secret,String project,WorkspaceSource source,int lo,int hi)throws Exception{
+        if(lo<0||hi<lo||hi>source.chars)throw new SecurityException("Invalid exact Chat passage span.");
+        if(lo==hi)return "";
+        StringBuilder text=new StringBuilder(hi-lo);int expected=-1;
+        try(Cursor passages=db.rawQuery("SELECT ordinal,start_char,end_char,nonce,payload FROM project_source_passage WHERE source_id=? AND start_char<? AND end_char>? ORDER BY ordinal",
+                new String[]{source.id,Integer.toString(hi),Integer.toString(lo)})){
+            while(passages.moveToNext()){
+                if(Thread.currentThread().isInterrupted())throw new InterruptedException("workspace_search_cancelled");
+                int ordinal=passages.getInt(0),a=passages.getInt(1),b=passages.getInt(2);
+                if(ordinal<0||expected>=0&&ordinal!=expected||a<0||a>=b||b>source.chars)throw new SecurityException("Invalid authenticated source passage extent.");
+                expected=ordinal+1;
+                String part=openSource(secret,sourceAad(source.id,project,source.sha,ordinal+":"+a+":"+b),passages.getBlob(3),passages.getBlob(4));
+                if(part.length()!=b-a)throw new SecurityException("Authenticated source passage length changed.");
+                ControlWorkspacePassageJoin.append(text,lo,hi,a,b,part);
+            }
+        }
+        if(text.length()!=hi-lo)throw new SecurityException("Original Chat source span incomplete.");
+        return text.toString();
+    }
+
     /** A transient native reader must retain the exact selected source,
      * without reopening an unrelated filename or copying it into history. */
     static boolean projectSourceRevisionCurrent(Context c,String project,String id,String sha)throws Exception{

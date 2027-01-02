@@ -23,7 +23,10 @@ final class NativeVoiceTurnPanel implements AutoCloseable {
         Thread t=new Thread(r,"Control speech acceptance readiness");t.setDaemon(true);return t;
     });
     private final AlertDialog dialog;
-    private final TextView readiness,state,heard;
+    private final TextView readiness,readinessDetail,state,heard,voiceSummary;
+    private final LinearLayout settingsPanel;
+    private final Button settingsToggle;
+    private boolean settingsExpanded,recoverySettingsNeeded;
     private final Button start,continuousStart,wakeButton,finish,stop,grant,review,voiceSource,resumeSpeech;
     private final AssistantConversation canonicalOwner;
     private final String canonicalProject,canonicalConversation;
@@ -84,45 +87,52 @@ final class NativeVoiceTurnPanel implements AutoCloseable {
     NativeVoiceTurnPanel(Activity owner,ElysiumPresenceView workspacePresence,java.util.function.Supplier<ElysiumRoomPanel.Resident> roomResident,boolean fromRoom){
         this.roomResident=roomResident;
         this.owner=owner;this.workspacePresence=workspacePresence;canonicalOwner=AssistantSession.INSTANCE.conversation;canonicalProject=canonicalOwner.project;canonicalConversation=canonicalOwner.id;microphone=new NativeVoiceMicrophone(owner);
-        LinearLayout content=DesignSystem.vertical(owner);content.setPadding(24,16,24,16);
-        content.addView(DesignSystem.text(owner,"Foreground native conversation",18,DesignSystem.TEXT,true));
-        content.addView(DesignSystem.text(owner,"Requires an independently accepted local speech model. Start explicitly enables this microphone turn. Finish submits only a current accepted final to the existing conversation. Responses use local experimental PCM. A current reviewed source may be explicitly selected for the displayed Character; character fidelity remains unqualified. Unfamiliar words may be pronounced approximately. No system speech fallback. Continuous mode is a separate explicit choice.",14,DesignSystem.MUTED,false));
-        readiness=DesignSystem.text(owner,"Checking signed native recognition…",14,DesignSystem.MUTED,false);content.addView(readiness);
-        state=DesignSystem.text(owner,"Microphone closed.",15,DesignSystem.TEXT,true);content.addView(state);
-        state.setAccessibilityLiveRegion(android.view.View.ACCESSIBILITY_LIVE_REGION_POLITE);
-        heard=DesignSystem.text(owner,"",14,DesignSystem.TEXT,false);heard.setSaveEnabled(false);content.addView(heard);
-        micEnabled=new android.widget.CheckBox(owner);micEnabled.setText("Allow microphone for explicit native turns");
-        micEnabled.setChecked(NativeVoiceMicrophone.ownerEnabled(owner));content.addView(micEnabled);
-        grant=new Button(owner);grant.setText("Grant Android microphone access");
-        grant.setVisibility(android.view.View.GONE);content.addView(grant);
+        LinearLayout content=DesignSystem.vertical(owner);int inset=DesignSystem.dp(owner,16);content.setPadding(inset,DesignSystem.dp(owner,8),inset,DesignSystem.dp(owner,10));
+        // The conversation actions remain outside the scrolling settings and
+        // transcript. Stop cannot be buried below a long candidate or wake form.
+        readiness=DesignSystem.text(owner,"Checking local recognition…",13,DesignSystem.MUTED,false);content.addView(readiness);
+        readiness.setAccessibilityLiveRegion(android.view.View.ACCESSIBILITY_LIVE_REGION_POLITE);
+        LinearLayout actions=DesignSystem.vertical(owner);content.addView(actions,new LinearLayout.LayoutParams(-1,-2));
+        review=conversationButton("Review request in Chat",true,false);review.setVisibility(android.view.View.GONE);addAction(actions,review);
+        resumeSpeech=conversationButton("Replay remaining answer",true,false);resumeSpeech.setVisibility(android.view.View.GONE);addAction(actions,resumeSpeech);resumeSpeech.setOnClickListener(v->replayInterruptedAnswer());
+        continuousStart=conversationButton("Start continuous conversation",true,false);continuousStart.setEnabled(false);addAction(actions,continuousStart);
+        start=conversationButton("One turn",false,false);start.setEnabled(false);addAction(actions,start);
+        finish=conversationButton("Finish listening",true,false);finish.setEnabled(false);finish.setVisibility(android.view.View.GONE);addAction(actions,finish);
+        stop=conversationButton("Stop / interrupt",false,true);stop.setEnabled(false);stop.setVisibility(android.view.View.GONE);addAction(actions,stop);
+        grant=conversationButton("Grant microphone access",false,false);grant.setVisibility(android.view.View.GONE);addAction(actions,grant);
         grant.setOnClickListener(v->{
             if(closed||binding==null||NativeVoiceMicrophone.permission(owner))return;
             close(); // Neither a permission result nor returning to Control opens a turn.
             owner.requestPermissions(new String[]{android.Manifest.permission.RECORD_AUDIO},21707);
             android.widget.Toast.makeText(owner,"After granting access, reopen Native conversation and choose Start.",android.widget.Toast.LENGTH_LONG).show();
         });
+        // This is the only scrollable area; natural transcript size and large
+        // font preferences do not push the active Stop action out of the sheet.
+        LinearLayout detail=DesignSystem.vertical(owner);detail.setPadding(0,DesignSystem.dp(owner,12),0,DesignSystem.dp(owner,6));
+        LinearLayout sessionCard=DesignSystem.card(owner);sessionCard.addView(DesignSystem.eyebrow(owner,"SESSION"));
+        state=DesignSystem.text(owner,"Microphone closed.",15,DesignSystem.TEXT,true);state.setAccessibilityLiveRegion(android.view.View.ACCESSIBILITY_LIVE_REGION_POLITE);sessionCard.addView(state);
+        heard=DesignSystem.text(owner,"",14,DesignSystem.TEXT,false);heard.setSaveEnabled(false);heard.setVisibility(android.view.View.GONE);heard.setPadding(0,DesignSystem.dp(owner,10),0,0);sessionCard.addView(heard);
+        heard.addTextChangedListener(new android.text.TextWatcher(){public void beforeTextChanged(CharSequence value,int start,int count,int after){}public void onTextChanged(CharSequence value,int start,int before,int count){heard.setVisibility(value.length()==0?android.view.View.GONE:android.view.View.VISIBLE);}public void afterTextChanged(android.text.Editable value){}});
+        voiceSummary=DesignSystem.text(owner,"Voice: local experimental synthesis",12,DesignSystem.MUTED,false);voiceSummary.setPadding(0,DesignSystem.dp(owner,8),0,0);sessionCard.addView(voiceSummary);detail.addView(sessionCard);
+        settingsToggle=conversationButton("Voice & source settings ▸",false,false);addAction(detail,settingsToggle);
+        settingsPanel=DesignSystem.vertical(owner);settingsPanel.setPadding(DesignSystem.dp(owner,8),0,DesignSystem.dp(owner,8),0);detail.addView(settingsPanel);
+        micEnabled=new android.widget.CheckBox(owner);micEnabled.setText("Allow microphone for explicit native turns");micEnabled.setMinHeight(DesignSystem.dp(owner,48));
+        micEnabled.setChecked(NativeVoiceMicrophone.ownerEnabled(owner));settingsPanel.addView(micEnabled);
+        voiceSource=conversationButton("Choose voice source",false,false);addAction(settingsPanel,voiceSource);updateVoiceSourceLabel();voiceSource.setOnClickListener(v->chooseVoiceSource());
         offeredClip=roomResident==null?ElysiumOverlayService.selectedReadbackClip():null;
-        animateReply=new android.widget.CheckBox(owner);animateReply.setSaveEnabled(false);
-        animateReply.setText("Animate the selected Elysium clip during this reply");
+        animateReply=new android.widget.CheckBox(owner);animateReply.setSaveEnabled(false);animateReply.setMinHeight(DesignSystem.dp(owner,48));
+        animateReply.setText("Animate selected Elysium clip during reply");
         animateReply.setContentDescription("Animate the current signed Elysium clip once using device playback frames, not a Character voice or lip sync");
-        animateReply.setVisibility(offeredClip==null?android.view.View.GONE:android.view.View.VISIBLE);
-        content.addView(animateReply);
-        voiceSource=new Button(owner);content.addView(voiceSource);updateVoiceSourceLabel();
-        voiceSource.setOnClickListener(v->chooseVoiceSource());
-        start=new Button(owner);start.setText("Start native turn");start.setEnabled(false);content.addView(start);
-        continuousStart=new Button(owner);continuousStart.setText("Start continuous conversation");continuousStart.setEnabled(false);content.addView(continuousStart);
-        content.addView(DesignSystem.text(owner,"Continuous mode listens for one utterance at a time, closes the microphone during the reply, then reopens it only after confirmed playback and a fresh check of the same accepted model and conversation. Stop, close, leave this screen, or disable microphone access to end the session. No background listening.",14,DesignSystem.MUTED,false));
-        content.addView(DesignSystem.text(owner,"Optional one-utterance wake: start with this phrase and your request, then pause. Recording stops after one utterance, at 30 seconds, or at the model's earlier limit. Unknown phrases may not be recognized. No background listening, speaker authentication or automatic re-arm.",14,DesignSystem.MUTED,false));
-        wakeWord=new android.widget.EditText(owner);wakeWord.setSingleLine(true);wakeWord.setSaveEnabled(false);
-        wakeWord.setFilters(new android.text.InputFilter[]{new android.text.InputFilter.LengthFilter(96)});
-        wakeWord.setContentDescription("Wake phrase, one to three words");wakeWord.setText("Asterion");content.addView(wakeWord);
-        wakeButton=new Button(owner);wakeButton.setText("Listen for wake phrase once");wakeButton.setEnabled(false);content.addView(wakeButton);
-        finish=new Button(owner);finish.setText("Finish listening");finish.setEnabled(false);content.addView(finish);
-        stop=new Button(owner);stop.setText("Stop / interrupt");stop.setEnabled(false);content.addView(stop);
-        resumeSpeech=new Button(owner);resumeSpeech.setText("Replay remaining answer");resumeSpeech.setVisibility(android.view.View.GONE);content.addView(resumeSpeech);
-        resumeSpeech.setOnClickListener(v->replayInterruptedAnswer());
-        review=new Button(owner);review.setText("Open Chat to review");review.setVisibility(android.view.View.GONE);
-        content.addView(review);
+        animateReply.setVisibility(offeredClip==null?android.view.View.GONE:android.view.View.VISIBLE);settingsPanel.addView(animateReply);
+        TextView wakeLabel=DesignSystem.text(owner,"Optional wake phrase (English only)",14,DesignSystem.TEXT,true);wakeLabel.setPadding(0,DesignSystem.dp(owner,12),0,0);settingsPanel.addView(wakeLabel);
+        wakeWord=new android.widget.EditText(owner);wakeWord.setSingleLine(true);wakeWord.setSaveEnabled(false);wakeWord.setMinHeight(DesignSystem.dp(owner,48));
+        wakeWord.setFilters(new android.text.InputFilter[]{new android.text.InputFilter.LengthFilter(96)});wakeWord.setContentDescription("Wake phrase, one to three words");wakeWord.setText("Asterion");settingsPanel.addView(wakeWord);
+        wakeButton=conversationButton("Listen for wake phrase once",false,false);wakeButton.setEnabled(false);addAction(settingsPanel,wakeButton);
+        settingsPanel.addView(DesignSystem.text(owner,"Say the phrase and your request, then pause. One utterance only (30 seconds or the accepted model's earlier limit). No background listening, speaker authentication or automatic re-arm.",12,DesignSystem.MUTED,false));
+        readinessDetail=DesignSystem.text(owner,"Checking independently accepted recognition binding…",12,DesignSystem.MUTED,false);readinessDetail.setPadding(0,DesignSystem.dp(owner,12),0,0);settingsPanel.addView(readinessDetail);
+        settingsPanel.addView(DesignSystem.text(owner,"Speech requires a current independently accepted local recognizer. Responses use experimental native PCM; Character fidelity and intelligibility are unqualified. No system speech fallback. Only an accepted final transcript is submitted to the existing conversation.",12,DesignSystem.MUTED,false));
+        settingsToggle.setOnClickListener(v->setSettingsExpanded(!settingsExpanded));setSettingsExpanded(false);
+        TextView hint=DesignSystem.text(owner,"Continuous conversation listens one turn at a time and reopens only after confirmed playback. One turn stops after one response. Stop or close ends listening; nothing records in the background.",12,DesignSystem.MUTED,false);hint.setPadding(0,DesignSystem.dp(owner,10),0,0);detail.addView(hint);
         review.setOnClickListener(v->{
             if(closed||runtime!=null)return;
             close();
@@ -134,8 +144,9 @@ final class NativeVoiceTurnPanel implements AutoCloseable {
                 android.widget.Toast.makeText(owner,"Open Chat in Control to review the request.",android.widget.Toast.LENGTH_LONG).show();
             }
         });
-        android.widget.ScrollView scroll=new android.widget.ScrollView(owner);scroll.addView(content);
-        dialog=new AlertDialog.Builder(owner).setTitle("Native speech").setView(scroll).setNegativeButton(fromRoom&&roomResident!=null?"Close · return to room":"Close",null).create();
+        android.widget.ScrollView scroll=new android.widget.ScrollView(owner);scroll.setFillViewport(false);scroll.addView(detail);
+        content.addView(scroll,new LinearLayout.LayoutParams(-1,0,1));
+        dialog=new AlertDialog.Builder(owner).setTitle("Talk with Elysium").setView(content).setNegativeButton(fromRoom&&roomResident!=null?"Close · return to room":"Close",null).create();
         dialog.setOnDismissListener(d->close());
         micEnabled.setOnCheckedChangeListener((v,enabled)->{
             if(restoringMicPreference)return;
@@ -161,7 +172,32 @@ final class NativeVoiceTurnPanel implements AutoCloseable {
         });
         finish.setOnClickListener(v->{if(runtime!=null){microphone.finish(epoch);finish.setEnabled(false);state.setText("Closing the owner utterance…");}});
         stop.setOnClickListener(v->stopRequested());
-        content.setFocusableInTouchMode(true);content.requestFocus();dialog.show();refreshBinding();
+        content.setFocusableInTouchMode(true);content.requestFocus();dialog.show();updateActionVisibility();refreshBinding();
+    }
+    private Button conversationButton(String label,boolean primary,boolean stopAction){
+        Button button=new Button(owner);button.setAllCaps(false);button.setText(label);button.setTextSize(primary?16:14);
+        button.setTextColor(new android.content.res.ColorStateList(new int[][]{new int[]{-android.R.attr.state_enabled},new int[]{}},new int[]{DesignSystem.MUTED,DesignSystem.TEXT}));
+        button.setMinWidth(0);button.setMinimumWidth(0);button.setMinHeight(DesignSystem.dp(owner,48));button.setMinimumHeight(DesignSystem.dp(owner,48));
+        button.setSingleLine(false);button.setPadding(DesignSystem.dp(owner,12),DesignSystem.dp(owner,8),DesignSystem.dp(owner,12),DesignSystem.dp(owner,8));
+        DesignSystem.clickable(button,owner,primary?DesignSystem.SURFACE2:DesignSystem.SURFACE,stopAction?DesignSystem.BAD:primary?DesignSystem.PURPLE:DesignSystem.EDGE,12);
+        android.graphics.drawable.StateListDrawable availability=new android.graphics.drawable.StateListDrawable();
+        availability.addState(new int[]{-android.R.attr.state_enabled},DesignSystem.shape(owner,DesignSystem.SURFACE,DesignSystem.EDGE,12));
+        availability.addState(new int[]{},button.getBackground());button.setBackground(availability);
+        return button;
+    }
+    private void addAction(LinearLayout parent,Button button){LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,-2);lp.topMargin=DesignSystem.dp(owner,6);parent.addView(button,lp);}
+    private void setSettingsExpanded(boolean expanded){
+        settingsExpanded=expanded;settingsPanel.setVisibility(expanded?android.view.View.VISIBLE:android.view.View.GONE);
+        settingsToggle.setText(expanded?"Voice & source settings ▾":"Voice & source settings ▸");settingsToggle.setContentDescription("Voice and source settings, "+(expanded?"expanded":"collapsed"));
+    }
+    private void updateActionVisibility(){
+        boolean active=runtime!=null;
+        start.setVisibility(active?android.view.View.GONE:android.view.View.VISIBLE);
+        continuousStart.setVisibility(active?android.view.View.GONE:android.view.View.VISIBLE);
+        boolean listening=active&&!replayingRemainder&&!continuity.waiting()&&runtime.status().state()==NativeVoiceRuntime.State.LISTENING;
+        finish.setVisibility(listening?android.view.View.VISIBLE:android.view.View.GONE);
+        stop.setVisibility(active?android.view.View.VISIBLE:android.view.View.GONE);
+        if(active)resumeSpeech.setVisibility(android.view.View.GONE);
     }
     private void refreshBinding(){
         if(closed)return;
@@ -175,11 +211,11 @@ final class NativeVoiceTurnPanel implements AutoCloseable {
             final NativeVoiceKernelEngine.ActiveBinding result=found;final String notice=reason;
             ui.post(()->{
                 if(closed)return;binding=result;
-                readiness.setText(result==null?notice:("Accepted model "+result.id().substring(0,12)+" · "+
-                    result.language()+" · "+result.rate()+" Hz / "+result.channels()+" channel(s) · up to "+result.maximumSeconds()+" seconds"));
+                readiness.setText(result==null?notice:("Accepted local recognition · "+java.util.Locale.forLanguageTag(result.language()).getDisplayLanguage()+" · up to "+result.maximumSeconds()+" s"));
+                readinessDetail.setText(result==null?notice:("Accepted model "+result.id().substring(0,12)+" · "+result.language()+" · "+result.rate()+" Hz / "+result.channels()+" channel(s)"));
                 updateStart();
             });
-        });}catch(RuntimeException unavailable){readiness.setText("Speech readiness unavailable.");}
+        });}catch(RuntimeException unavailable){readiness.setText("Speech readiness unavailable.");readinessDetail.setText("Reopen this conversation to retry the local recognition check.");}
     }
     private boolean canonicalScopeCurrent(){
         return AssistantSession.INSTANCE.conversation==canonicalOwner&&canonicalProject.equals(canonicalOwner.project)&&canonicalConversation.equals(canonicalOwner.id)&&!AssistantSession.INSTANCE.deletingConversation();
@@ -219,6 +255,7 @@ final class NativeVoiceTurnPanel implements AutoCloseable {
         boolean withdrawn=NativeConversationVoiceSource.requiresReview(canonicalOwner);
         voiceSource.setText(voiceSourceLoading?"Checking remembered source…":withdrawn?"Speech source · review required":source==null?"Speech source…":source.characterScope()!=null?"Speech source · "+source.characterScope().displayName():"Speech source · reviewed candidate");
         voiceSource.setContentDescription(source==null?"Choose a current native synthesis source or explicitly use generic voice":source.label());
+        voiceSummary.setText(voiceSourceLoading?"Voice: checking remembered source…":withdrawn?"Voice: selected source withdrawn; review required":source==null?"Voice: generic local experimental synthesis":source.label());
     }
     private void chooseVoiceSource(){
         if(closed||runtime!=null||voiceSourceLoading||!canonicalScopeCurrent())return;
@@ -277,7 +314,9 @@ final class NativeVoiceTurnPanel implements AutoCloseable {
         start.setEnabled(allowed);continuousStart.setEnabled(allowed);wakeButton.setEnabled(allowed&&binding.language().equals("en"));
         wakeWord.setEnabled(runtime==null);
         animateReply.setEnabled(runtime==null&&offeredClip!=null);voiceSource.setEnabled(runtime==null&&!voiceSourceLoading&&canonicalScopeCurrent());updateVoiceSourceLabel();
-        grant.setVisibility(!closed&&binding!=null&&!NativeVoiceMicrophone.permission(owner)?android.view.View.VISIBLE:android.view.View.GONE);updateResumeSpeech();
+        grant.setVisibility(!closed&&binding!=null&&!NativeVoiceMicrophone.permission(owner)?android.view.View.VISIBLE:android.view.View.GONE);updateResumeSpeech();updateActionVisibility();
+        boolean recover=runtime==null&&(withdrawn||!sameRoomVoice||!NativeVoiceMicrophone.ownerEnabled(owner));
+        if(recover&&!recoverySettingsNeeded)setSettingsExpanded(true);recoverySettingsNeeded=recover;
         if(withdrawn&&runtime==null)state.setText("The selected source was withdrawn. Choose a current source or explicitly select generic voice before recording.");
         else if(!sameRoomVoice&&runtime==null)state.setText("The selected voice belongs to another Character presentation. Explicitly select a current matching source or generic voice before recording.");
         else if(binding!=null&&runtime==null&&!allowed&&!voiceSourceLoading)
@@ -319,7 +358,7 @@ final class NativeVoiceTurnPanel implements AutoCloseable {
         replyMotion.bind(epoch,approvedClip);
         animateReply.setChecked(false);animateReply.setEnabled(false);
         start.setEnabled(false);continuousStart.setEnabled(false);wakeButton.setEnabled(false);wakeWord.setEnabled(false);voiceSource.setEnabled(false);
-        stop.setEnabled(true);heard.setText("");state.setText("Opening exact accepted native speech session…");
+        stop.setEnabled(true);heard.setText("");state.setText("Opening exact accepted native speech session…");updateActionVisibility();
         microphone.begin(capture,runtime,epoch,binding,this::voiceAllowed,wake!=null||continuity.armed());
         ui.removeCallbacks(monitor);ui.post(monitor);
     }
@@ -442,7 +481,7 @@ final class NativeVoiceTurnPanel implements AutoCloseable {
     }
     private void changed(NativeVoiceRuntime.Status status){
         if(closed||runtime==null||status.epoch()!=epoch)return;
-        switch(status.state()){
+        try{switch(status.state()){
             case LISTENING -> {
                 state.setText(status.microphoneActive()?(wake==null?(continuity.armed()?"Continuous session: listening locally. Speak and pause, or press Stop.":"Listening locally. Finish when you have spoken.") :
                     "Listening once. Say “"+wake.cue+"” and your request, then pause.") :"Waiting for native model and exact microphone route.");
@@ -482,7 +521,7 @@ final class NativeVoiceTurnPanel implements AutoCloseable {
                 if(!"completed".equals(reason))heard.setText("");
                 refreshBinding();
             }
-        }
+        }}finally{updateActionVisibility();}
     }
     private static void unlinkPresentation(Runnable old){if(old!=null)try{old.run();}catch(RuntimeException|LinkageError unavailable){/* optional view cannot impede physical audio closure */}}
     private void retireSpeechPresentation(){
@@ -503,7 +542,7 @@ final class NativeVoiceTurnPanel implements AutoCloseable {
             android.widget.Toast.makeText(owner,"Native audio closure could not be confirmed. Review Android microphone access.",android.widget.Toast.LENGTH_LONG).show();
         }finally{
             if(oldCapture!=null)oldCapture.retireSourceReceipt();prefixUnderstanding.reset();
-            replyMotion.retire();retireSpeechPresentation();finish.setEnabled(false);stop.setEnabled(false);
+            replyMotion.retire();retireSpeechPresentation();finish.setEnabled(false);stop.setEnabled(false);updateActionVisibility();
         }
     }
     boolean closed(){return closed;}

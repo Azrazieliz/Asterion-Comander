@@ -21,7 +21,8 @@ import java.util.concurrent.Executors;
 public final class BrowserResearchActivity extends Activity {
     private final ExecutorService io=Executors.newSingleThreadExecutor();
     private LinearLayout body;
-    private TextView status,compareButton,attachButton;
+    private TextView status,searchButton,workButton;
+    private final java.util.concurrent.atomic.AtomicLong boardGeneration=new java.util.concurrent.atomic.AtomicLong();
     private volatile boolean alive=true;
     private JSONArray sources=new JSONArray();
     private final java.util.concurrent.atomic.AtomicLong searchGeneration=new java.util.concurrent.atomic.AtomicLong();
@@ -48,16 +49,21 @@ public final class BrowserResearchActivity extends Activity {
                 root.setPadding(bars.left+dp(16),bars.top+dp(12),bars.right+dp(16),bars.bottom+dp(12));return insets;
             });
         }
-        root.addView(label("Research board",24,DesignSystem.TEXT,true));
-        root.addView(label("Saved browser sources · exact captures and local comparisons",13,DesignSystem.MUTED,false));
-        LinearLayout bar=DesignSystem.horizontal(this);
-        compareButton=action("Compare sources",this::compare);compareButton.setEnabled(false);
-        bar.addView(compareButton,new LinearLayout.LayoutParams(0,-2,1));
-        attachButton=action("Use in Chat",this::attachToChat);attachButton.setEnabled(false);bar.addView(attachButton,new LinearLayout.LayoutParams(0,-2,1));
-        bar.addView(action("Back",this::finish),new LinearLayout.LayoutParams(0,-2,1));root.addView(bar);
-        root.addView(action("Search captured evidence",this::searchEvidence));
-        root.addView(action("Compare captured revisions",this::chooseRevisionPair));
-        status=label("",13,DesignSystem.MUTED,false);root.addView(status);
+        LinearLayout header=DesignSystem.horizontal(this);header.setGravity(Gravity.CENTER_VERTICAL);
+        TextView heading=label("Research board",24,DesignSystem.TEXT,true);heading.setAccessibilityHeading(true);
+        header.addView(heading,new LinearLayout.LayoutParams(0,-2,1));
+        header.addView(action("Back",this::finish),new LinearLayout.LayoutParams(-2,-2));
+        root.addView(header);
+        searchButton=action("Search captured evidence",this::searchEvidence);
+        searchButton.setEnabled(false);root.addView(searchButton);
+        LinearLayout commands=DesignSystem.horizontal(this);commands.setGravity(Gravity.CENTER_VERTICAL);
+        status=label("Reading saved captures…",13,DesignSystem.MUTED,false);
+        status.setAccessibilityLiveRegion(android.view.View.ACCESSIBILITY_LIVE_REGION_POLITE);
+        commands.addView(status,new LinearLayout.LayoutParams(0,-2,1));
+        workButton=action("Use captures",this::showCaptureActions);workButton.setEnabled(false);
+        workButton.setContentDescription("Work with saved captures");
+        commands.addView(workButton,new LinearLayout.LayoutParams(-2,-2));
+        root.addView(commands);
         ScrollView scroll=new ScrollView(this);body=DesignSystem.vertical(this);scroll.addView(body);
         root.addView(scroll,new LinearLayout.LayoutParams(-1,0,1));setContentView(root);root.requestApplyInsets();
         Intent incoming=getIntent();String capture=incoming.getStringExtra("capture"),name=incoming.getStringExtra("source_name");
@@ -73,35 +79,75 @@ public final class BrowserResearchActivity extends Activity {
             });
         }else refresh("");
     }
+    /** Comparisons and Chat handoff concern combinations of reviewed
+     * captures. Keep them out of the primary source-reading surface. */
+    private void showCaptureActions(){
+        if(!alive||isFinishing()||sources.length()==0)return;
+        ArrayList<String> labels=new ArrayList<>();ArrayList<Runnable> operations=new ArrayList<>();
+        labels.add("Use captures in Chat");operations.add(this::attachToChat);
+        if(sources.length()>=2){
+            labels.add("Compare a term across captures");operations.add(this::compare);
+            labels.add("Compare earlier and later versions");operations.add(this::chooseRevisionPair);
+        }
+        long generation=boardGeneration.get();
+        new AlertDialog.Builder(this).setTitle("Work with saved captures")
+            .setItems(labels.toArray(new String[0]),(d,i)->{
+                if(!alive||isFinishing()||generation!=boardGeneration.get()||i<0||i>=operations.size()){
+                    status.setText("Saved captures changed. Choose an action again.");return;
+                }
+                operations.get(i).run();
+            }).setNegativeButton("Cancel",null).show();
+    }
+    private void updateBoardActions(boolean available){
+        searchButton.setEnabled(available);workButton.setEnabled(available);
+    }
+    private android.view.View sourceRow(JSONObject row,String citation){
+        String name=row.optString("name"),digest=row.optString("sha256");
+        String shortDigest=digest.length()>=12?digest.substring(0,12):"Digest unavailable";
+        String detail=row.optLong("chars")+" characters · "+shortDigest;
+        LinearLayout item=DesignSystem.horizontal(this);item.setGravity(Gravity.CENTER_VERTICAL);
+        item.setMinimumHeight(dp(64));item.setPadding(dp(12),dp(10),dp(10),dp(10));
+        DesignSystem.clickable(item,this,DesignSystem.SURFACE,DesignSystem.EDGE,12);
+        LinearLayout content=DesignSystem.vertical(this);content.setPadding(0,0,dp(8),0);
+        content.addView(label(citation+" · "+name,16,DesignSystem.TEXT,true));
+        content.addView(label(detail,12,DesignSystem.MUTED,false));
+        content.setImportantForAccessibility(android.view.View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
+        item.addView(content,new LinearLayout.LayoutParams(0,-2,1));
+        item.addView(new DesignSystem.Icon(this,"arrow",DesignSystem.MUTED),new LinearLayout.LayoutParams(dp(19),dp(19)));
+        item.setContentDescription("Open captured source "+citation+", "+name+", "+detail);
+        item.setFocusable(true);item.setOnClickListener(v->show(row,citation));
+        return item;
+    }
     private void refresh(String message){
         if(!alive||io.isShutdown())return;
+        long generation=boardGeneration.incrementAndGet();
+        runOnUiThread(()->{
+            if(!alive||isFinishing()||generation!=boardGeneration.get())return;
+            sources=new JSONArray();body.removeAllViews();updateBoardActions(false);
+            status.setText((message.isEmpty()?"":message+" ")+"Reading saved captures…");
+        });
         io.execute(()->{
             try{
                 JSONArray rows=ControlAssistantMemory.projectSources(this,BrowserResearchText.PROJECT);
                 runOnUiThread(()->{
-                    if(!alive||isFinishing())return;
-                    sources=rows;body.removeAllViews();compareButton.setEnabled(true);attachButton.setEnabled(rows.length()>0);
+                    if(!alive||isFinishing()||generation!=boardGeneration.get())return;
+                    sources=rows;body.removeAllViews();updateBoardActions(rows.length()>0);
                     status.setText(message.isEmpty()?rows.length()+" saved sources":message+" "+rows.length()+" saved sources.");
-                    if(rows.length()==0)body.addView(label("Pin a committed non-private page from Browser → Pin page to research board.",15,DesignSystem.MUTED,false));
+                    if(rows.length()==0)body.addView(label("No saved sources yet. Return to Browser, open a regular page, and choose Research → Pin research source.",15,DesignSystem.MUTED,false));
                     for(int i=0;i<rows.length();i++){
                         JSONObject r=rows.optJSONObject(i);String citation="S"+(i+1);
-                        LinearLayout card=DesignSystem.vertical(this);card.setPadding(dp(12),dp(12),dp(12),dp(12));
-                        card.setBackground(DesignSystem.shape(this,DesignSystem.SURFACE,DesignSystem.EDGE,14));
-                        card.addView(label(citation+" · "+r.optString("name"),16,DesignSystem.TEXT,true));
-                        card.addView(label(r.optLong("chars")+" characters · "+r.optString("sha256").substring(0,12),12,DesignSystem.MUTED,false));
-                        card.addView(action("View source",()->show(r,citation)));
-                        LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,-2);lp.topMargin=dp(8);body.addView(card,lp);
+                        LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,-2);lp.topMargin=dp(6);
+                        body.addView(sourceRow(r,citation),lp);
                     }
                 });
             }catch(Exception failure){runOnUiThread(()->{
-                if(!alive||isFinishing())return;
+                if(!alive||isFinishing()||generation!=boardGeneration.get())return;
                 // The preceding pin or deletion may already have completed.
                 // Discard the old list and retry only the listing on request.
-                sources=new JSONArray();body.removeAllViews();compareButton.setEnabled(false);
+                sources=new JSONArray();body.removeAllViews();updateBoardActions(false);
                 status.setText((message.isEmpty()?"":message+" ")+"Encrypted research sources unavailable.");
                 body.addView(action("Reload sources",()->{
                     if(!alive||isFinishing())return;
-                    body.removeAllViews();status.setText("Reloading saved sources…");
                     refresh(message);
                 }));
             });}
@@ -110,7 +156,11 @@ public final class BrowserResearchActivity extends Activity {
     private void show(JSONObject row,String citation){
         io.execute(()->{
             try{
-                String content=ControlAssistantMemory.readProjectSource(this,BrowserResearchText.PROJECT,row.getString("id"));
+                String id=row.getString("id"),digest=row.getString("sha256");
+                String content=ControlAssistantMemory.readProjectSource(this,BrowserResearchText.PROJECT,id);
+                if(!digest.equals(BrowserResearchText.sha(content))||
+                    !ControlAssistantMemory.projectSourceRevisionCurrent(this,BrowserResearchText.PROJECT,id,digest))
+                    throw new SecurityException("Selected capture changed");
                 runOnUiThread(()->{
                     if(!alive)return;
                     String visible=content.length()>40000?content.substring(0,40000)+"\n\n[Preview limited; the complete encrypted source is retained.]":content;
@@ -554,5 +604,5 @@ public final class BrowserResearchActivity extends Activity {
         }
         return shifted?key.append('\n').append(verified).toString():verified;
     }
-    @Override public void onDestroy(){alive=false;searchGeneration.incrementAndGet();revisionGeneration.incrementAndGet();io.shutdown();super.onDestroy();}
+    @Override public void onDestroy(){alive=false;boardGeneration.incrementAndGet();searchGeneration.incrementAndGet();revisionGeneration.incrementAndGet();io.shutdown();super.onDestroy();}
 }

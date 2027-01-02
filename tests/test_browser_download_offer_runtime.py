@@ -20,7 +20,7 @@ DOUBLES = r"""
 import java.util.*;
 import java.util.function.*;
 class OfferProof {
-  static int checks, android, signed, nexus, discoveries;
+  static int checks, android, signed, nexus, discoveries, protectedPublic, privateProtected, protectionReviews;
   static void check(boolean yes){checks++;if(!yes)throw new AssertionError("case "+checks);}
   static final class Uri {static Uri parse(String s){return new Uri();}String getHost(){return "example.test";}}
   static final class Environment {static final String DIRECTORY_DOWNLOADS="Downloads";}
@@ -31,6 +31,11 @@ class OfferProof {
       void setNotificationVisibility(int v){} void setMimeType(String t){} void addRequestHeader(String k,String v){}
     }
     long enqueue(Request r){return ++android;}
+  }
+  static final class BrowserDownloadRouteClient{
+    record Review(String token){boolean protectedRoute(){return !token.equals("ordinary");}}
+    static Review read(OfferProof owner){return owner.route;}
+    static boolean matches(OfferProof owner,Review reviewed){return reviewed!=null&&reviewed.equals(owner.route);}
   }
   static final class BrowserDownloadRisk{static String offered(String filename,String mime){return "";}}
   static final class BrowserNavigationPolicy{static boolean isWeb(String url){return true;}}
@@ -73,18 +78,29 @@ ACTIVITY = r"""
   static OfferProof activeBrowser;
   BrowserTab tab=new BrowserTab();Object viewport=new Object();boolean cookies,destroyed,finishing;
   String origin="https://example.test"; Runnable display;
+  BrowserDownloadRouteClient.Review route=new BrowserDownloadRouteClient.Review("ordinary");
+  boolean changeRouteAtEnqueue;
   BrowserTab current(){return tab;}String verifiedActiveHttpsOrigin(){return origin;}
   boolean isDestroyed(){return destroyed;}boolean isFinishing(){return finishing;}
   void notice(String t){}String browserDownloadName(String a,String b,String c){return "file";}
   boolean hasBrowserDownloadSession(String s){return cookies;}
-  void saveSignedInDownload(String a,String b,String c,String d,String e){signed++;}
+  void saveVerifiedBrowserDownload(String a,String b,String c,String d,String e,BrowserDownloadRouteClient.Review reviewed,boolean priv){
+    check(reviewed.equals(route));
+    if(b.isEmpty()){protectedPublic++;if(priv)privateProtected++;}else signed++;
+  }
+  void reviewDownloadProtection(){protectionReviews++;}
   boolean rememberDownload(long id,String host){return true;}
-  int DOWNLOAD_SERVICE=1;Object getSystemService(int service){return new DownloadManager();}
+  int DOWNLOAD_SERVICE=1;Object getSystemService(int service){
+    if(changeRouteAtEnqueue)route=new BrowserDownloadRouteClient.Review("protected:changed");
+    return new DownloadManager();
+  }
   void runOnUiThread(Runnable r){display=r;}
-  AlertDialog.Builder offer(boolean loggedIn,boolean priv){
+  AlertDialog.Builder offer(boolean loggedIn,boolean priv){return offer(loggedIn,priv,new BrowserDownloadRouteClient.Review("ordinary"));}
+  AlertDialog.Builder offer(boolean loggedIn,boolean priv,BrowserDownloadRouteClient.Review offeredRoute){
+    route=offeredRoute;changeRouteAtEnqueue=false;
     activeBrowser=this;cookies=loggedIn;destroyed=finishing=false;tab=new BrowserTab();
     tab.web.parent=viewport;display=null;origin="https://example.test";
-    android=signed=nexus=discoveries=0;
+    android=signed=nexus=discoveries=protectedPublic=privateProtected=protectionReviews=0;
     confirmDownload("https://example.test/file","Agent","","application/octet-stream",12,priv);
     return AlertDialog.shown;
   }
@@ -135,6 +151,28 @@ CASES = r"""
       }
       check(nexus==(state.equals("current")?1:0));
     }
+    // A verified local route is not permission to hand a protected save to
+    // an ordinary unbound Android queue, even when Nexus is unavailable.
+    var protectedRoute=new BrowserDownloadRouteClient.Review("protected:one");
+    var protectedOffer=a.offer(false,false,protectedRoute);protectedOffer.positive.hit(null,0);
+    check(android==0&&protectedPublic==1&&signed==0);
+    protectedOffer=a.offer(true,false,protectedRoute);protectedOffer.positive.hit(null,0);
+    check(android==0&&protectedPublic==0&&signed==1);
+    protectedOffer=a.offer(true,true,protectedRoute);check(protectedOffer.neutral==null);
+    protectedOffer.positive.hit(null,0);check(android==0&&protectedPublic==1&&privateProtected==1&&signed==0);
+    var unavailable=a.offer(false,false,null);unavailable.positive.hit(null,0);
+    check(android==0&&protectedPublic==0&&protectionReviews==1);
+    for(boolean signedIn:new boolean[]{false,true}){
+      var changed=a.offer(signedIn,false,protectedRoute);
+      a.route=new BrowserDownloadRouteClient.Review("protected:two");changed.positive.hit(null,0);
+      check(android==0&&protectedPublic==0&&signed==0);
+      changed=a.offer(signedIn,false,protectedRoute);a.route=new BrowserDownloadRouteClient.Review("ordinary");
+      changed.positive.hit(null,0);check(android==0&&protectedPublic==0&&signed==0);
+      changed=a.offer(signedIn,false);a.route=protectedRoute;changed.positive.hit(null,0);
+      check(android==0&&protectedPublic==0&&signed==0);
+    }
+    var changedAtQueue=a.offer(false,false);a.changeRouteAtEnqueue=true;changedAtQueue.positive.hit(null,0);
+    check(android==0&&protectedPublic==0);
     System.out.println("Browser download offers: "+checks+" assertions");
   }
 }
@@ -151,7 +189,7 @@ class DownloadOfferTest(unittest.TestCase):
             self.skipTest("JDK compiler required")
         chooser=method("BrowserDownloadPanel.java","    void choose(","    private JSONArray records()")
         receiver=method("BrowserDownloadPanel.java","    private void chooseReceivingModule(","    private void submit(")
-        confirm=method("BrowserActivity.java","    private void confirmDownload(","    private void saveSignedInDownload(")
+        confirm=method("BrowserActivity.java","    private void confirmDownload(","    private void reviewDownloadProtection(")
         with tempfile.TemporaryDirectory() as work:
             runner=Path(work)/"OfferProof.java"
             runner.write_text(DOUBLES+chooser+receiver+ACTIVITY+confirm+CASES)

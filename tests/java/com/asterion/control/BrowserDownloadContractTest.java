@@ -89,6 +89,11 @@ public final class BrowserDownloadContractTest {
             "https://example.com@evil.example/file","https://evil.example/?example.com","data:text/plain,file","\\evil.example",""}){
             expect(BrowserDownloadContract.authenticatedRedirect(original,target,origin)==null,true);
         }
+        expect("https://cdn.example.net/file".equals(BrowserDownloadContract.publicRedirect(original,"//cdn.example.net/file")),true);
+        expect("http://example.com/file".equals(BrowserDownloadContract.publicRedirect(original,"http://example.com/file")),true);
+        expect((encodedPath+"?download=1").equals(BrowserDownloadContract.publicRedirect(encodedPath+"?preview=1","?download=1")),true);
+        for(String target:new String[]{"https://user:pass@example.com/file","file:///tmp/other","data:text/plain,file","#again","\\evil.example",""})
+            expect(BrowserDownloadContract.publicRedirect(original,target)==null,true);
         expect(BrowserDownloadContract.previewSampleSize(1280,720)==1,true);
         expect(BrowserDownloadContract.previewSampleSize(1281,720)==2,true);
         expect(BrowserDownloadContract.previewSampleSize(4000,3000)==4,true);

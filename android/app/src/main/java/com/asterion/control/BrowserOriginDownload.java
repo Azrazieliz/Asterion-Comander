@@ -19,8 +19,9 @@ import java.security.MessageDigest;
 import java.util.concurrent.CancellationException;
 import java.util.function.BooleanSupplier;
 
-/** Foreground signed-in Browser save. Never hands cookies to DownloadManager or
- * another origin. A pending destination stays invisible until local byte verification. */
+/** Foreground generic Browser save on the exact locally reviewed route.
+ * Signed-in cookies remain at the original HTTPS origin; public saves
+ * carry no Browser credentials. Pending bytes are never published before readback. */
 final class BrowserOriginDownload {
     record Saved(Uri uri,long bytes,String sha256){}
     static final class SaveFailure extends IOException {
@@ -30,69 +31,93 @@ final class BrowserOriginDownload {
     private static final int REDIRECT_LIMIT=5;
     private BrowserOriginDownload(){}
 
-    private static void check(BooleanSupplier cancelled,ConnectivityManager manager,Network network)throws IOException{
+    private static void check(Context context,BrowserDownloadRouteClient.Review route,
+                              BooleanSupplier cancelled,ConnectivityManager manager,Network network)throws IOException{
         if(cancelled.getAsBoolean()||Thread.currentThread().isInterrupted())throw new CancellationException();
-        if(!network.equals(manager.getActiveNetwork()))throw new SaveFailure("Network changed. No partial file was published.");
+        if(!network.equals(manager.getActiveNetwork())||
+            route.protectedRoute()&&network.getNetworkHandle()!=route.networkHandle()||
+            !BrowserDownloadRouteClient.matches(context,route))
+            throw new SaveFailure("Network or reviewed IP protection changed. No partial file was published.");
     }
     private static boolean redirect(int status){
         return status==301||status==302||status==303||status==307||status==308;
     }
     static Saved save(Context context,String requested,String ownerOrigin,String filename,String agent,
-                      String mime,BooleanSupplier cancelled)throws Exception{
+                      String mime,BrowserDownloadRouteClient.Review route,boolean privateSave,
+                      BooleanSupplier cancelled)throws Exception{
         if(!BrowserDownloadReceipts.ACTIVE.compareAndSet(false,true))
-            throw new SaveFailure("Another signed-in download is still closing.");
+            throw new SaveFailure("Another verified Browser save is still closing.");
         try{
             BrowserDownloadReceipts.recover(context);
-            return saveAdmitted(context,requested,ownerOrigin,filename,agent,mime,cancelled);
+            return saveAdmitted(context,requested,ownerOrigin,filename,agent,mime,route,privateSave,cancelled);
         }finally{BrowserDownloadReceipts.ACTIVE.set(false);}
     }
     private static Saved saveAdmitted(Context context,String requested,String ownerOrigin,String filename,String agent,
-                                      String mime,BooleanSupplier cancelled)throws Exception{
-        if(ownerOrigin.isEmpty()||!ownerOrigin.equals(BrowserDownloadContract.httpsOriginOf(requested)))
+                                      String mime,BrowserDownloadRouteClient.Review route,boolean privateSave,
+                                      BooleanSupplier cancelled)throws Exception{
+        boolean signedIn=ownerOrigin!=null&&!ownerOrigin.isEmpty();
+        if(route==null||!BrowserDownloadRouteClient.matches(context,route))
+            throw new SaveFailure("The reviewed IP protection is no longer available.");
+        if(signedIn&&(privateSave||!ownerOrigin.equals(BrowserDownloadContract.httpsOriginOf(requested))))
             throw new SaveFailure("Open the download from its original HTTPS site.");
+        if(!signedIn&&(!route.protectedRoute()||!BrowserNavigationPolicy.isWeb(requested)))
+            throw new SaveFailure("A public foreground save requires the reviewed protected route.");
         ConnectivityManager manager=context.getSystemService(ConnectivityManager.class);
         Network network=manager==null?null:manager.getActiveNetwork();
         if(network==null)throw new SaveFailure("No active network.");
+        check(context,route,cancelled,manager,network);
         String source=requested;
         for(int hops=0;hops<=REDIRECT_LIMIT;hops++){
-            check(cancelled,manager,network);
-            if(!ownerOrigin.equals(BrowserDownloadContract.httpsOriginOf(source)))throw new SaveFailure("Download changed sites.");
-            String cookie=CookieManager.getInstance().getCookie(source);
-            if(cookie==null||cookie.isBlank()||cookie.length()>32768||cookie.indexOf('\r')>=0||cookie.indexOf('\n')>=0)
-                throw new SaveFailure("This site no longer has a usable signed-in session for the file.");
+            check(context,route,cancelled,manager,network);
+            String cookie=null;
+            if(signedIn){
+                if(!ownerOrigin.equals(BrowserDownloadContract.httpsOriginOf(source)))throw new SaveFailure("Download changed sites.");
+                cookie=CookieManager.getInstance().getCookie(source);
+                if(cookie==null||cookie.isBlank()||cookie.length()>32768||cookie.indexOf('\r')>=0||cookie.indexOf('\n')>=0)
+                    throw new SaveFailure("This site no longer has a usable signed-in session for the file.");
+            }
             HttpURLConnection connection=(HttpURLConnection)network.openConnection(new URL(source),Proxy.NO_PROXY);
             try{
                 connection.setInstanceFollowRedirects(false);
                 connection.setConnectTimeout(8000);
                 connection.setReadTimeout(10000);
                 connection.setUseCaches(false);
-                connection.setRequestProperty("Cookie",cookie);
+                if(signedIn)connection.setRequestProperty("Cookie",cookie);
                 connection.setRequestProperty("Accept-Encoding","identity");
                 if(agent!=null&&!agent.isBlank()&&agent.length()<1024&&agent.indexOf('\r')<0&&agent.indexOf('\n')<0)
                     connection.setRequestProperty("User-Agent",agent);
+                // Network.openConnection binds DNS and sockets to the exact
+                // Android Network; recheck the reviewed route before its
+                // lazy connection actually transmits any request.
+                check(context,route,cancelled,manager,network);
                 int status=connection.getResponseCode();
                 if(redirect(status)){
-                    source=BrowserDownloadContract.authenticatedRedirect(source,connection.getHeaderField("Location"),ownerOrigin);
-                    if(source==null)throw new SaveFailure("The download redirects to another site. No session cookies were sent there.");
+                    source=signedIn?BrowserDownloadContract.authenticatedRedirect(source,connection.getHeaderField("Location"),ownerOrigin):
+                        BrowserDownloadContract.publicRedirect(source,connection.getHeaderField("Location"));
+                    if(source==null)throw new SaveFailure(signedIn?"The download redirects to another site. No session cookies were sent there.":
+                        "The site did not provide a valid public download redirect.");
                     continue;
                 }
                 if(status!=200)throw new SaveFailure("Site did not provide the requested file (HTTP "+status+").");
                 String encoding=connection.getContentEncoding();
                 if(encoding!=null&&!"identity".equalsIgnoreCase(encoding))throw new SaveFailure("Site did not provide an identity-encoded file.");
                 long length=connection.getContentLengthLong();
-                if(length>BYTE_LIMIT)throw new SaveFailure("File exceeds the signed-in download size limit.");
-                if((mime==null||!mime.toLowerCase(java.util.Locale.ROOT).startsWith("text/html"))&&
+                // Preserve the established signed-in limit. Protected public
+                // files use actual storage/stream extent, not a new fixed cap.
+                if(signedIn&&length>BYTE_LIMIT)throw new SaveFailure("File exceeds the signed-in download size limit.");
+                if(signedIn&&(mime==null||!mime.toLowerCase(java.util.Locale.ROOT).startsWith("text/html"))&&
                     connection.getContentType()!=null&&connection.getContentType().toLowerCase(java.util.Locale.ROOT).startsWith("text/html")&&
                     !String.valueOf(connection.getHeaderField("Content-Disposition")).strip().toLowerCase(java.util.Locale.ROOT).startsWith("attachment"))
                     throw new SaveFailure("Site returned a web page instead of the selected file. Sign in again.");
-                return stage(context,connection,filename,mime,length,manager,network,cancelled);
+                return stage(context,connection,filename,mime,length,manager,network,route,privateSave,signedIn,cancelled);
             }finally{connection.disconnect();}
         }
         throw new SaveFailure("The download redirected too many times.");
     }
     private static Saved stage(Context context,HttpURLConnection connection,String filename,String mime,long expected,
-                               ConnectivityManager manager,Network network,BooleanSupplier cancelled)throws Exception{
-        check(cancelled,manager,network);
+                               ConnectivityManager manager,Network network,BrowserDownloadRouteClient.Review route,
+                               boolean privateSave,boolean signedIn,BooleanSupplier cancelled)throws Exception{
+        check(context,route,cancelled,manager,network);
         ContentResolver files=context.getContentResolver();
         ContentValues meta=new ContentValues();
         meta.put(MediaStore.MediaColumns.DISPLAY_NAME,filename);
@@ -105,11 +130,12 @@ final class BrowserOriginDownload {
         boolean releaseAttempted=false;
         Uri scoped=MediaStore.setIncludePending(destination);
         try{
-            BrowserDownloadReceipts.admit(context,destination);
+            BrowserDownloadReceipts.admit(context,destination,privateSave);
             BrowserDownloadReceipts.Destination pending=BrowserDownloadReceipts.identity(context,destination);
             if(pending==null||!pending.pending())throw new SaveFailure("Could not verify ownership of the pending file.");
             MessageDigest source=MessageDigest.getInstance("SHA-256");
             long bytes=0;
+            check(context,route,cancelled,manager,network);
             ParcelFileDescriptor fd=files.openFileDescriptor(scoped,"w");
             if(fd==null)throw new SaveFailure("Could not open the pending Downloads file.");
             try(ParcelFileDescriptor.AutoCloseOutputStream out=new ParcelFileDescriptor.AutoCloseOutputStream(fd);
@@ -119,8 +145,8 @@ final class BrowserOriginDownload {
                 for(int n;(n=in.read(buffer))!=-1;){
                     if(cancelled.getAsBoolean()||Thread.currentThread().isInterrupted())throw new CancellationException();
                     long now=android.os.SystemClock.elapsedRealtime();
-                    if(now>=nextRouteCheck){check(cancelled,manager,network);nextRouteCheck=now+500;}
-                    if(n==0||n>BYTE_LIMIT-bytes||expected>=0&&n>expected-bytes)
+                    if(now>=nextRouteCheck){check(context,route,cancelled,manager,network);nextRouteCheck=now+500;}
+                    if(n==0||n>Long.MAX_VALUE-bytes||signedIn&&n>BYTE_LIMIT-bytes||expected>=0&&n>expected-bytes)
                         throw new SaveFailure("Downloaded bytes exceed the admitted extent.");
                     out.write(buffer,0,n);source.update(buffer,0,n);bytes+=n;
                 }
@@ -137,9 +163,9 @@ final class BrowserOriginDownload {
             }
             if(!pending.equals(BrowserDownloadReceipts.identity(context,destination)))
                 throw new SaveFailure("The pending destination changed before publication.");
-            check(cancelled,manager,network);
+            check(context,route,cancelled,manager,network);
             BrowserDownloadReceipts.beforeRelease(context,destination,bytes,readback.sha256);
-            check(cancelled,manager,network);
+            check(context,route,cancelled,manager,network);
             ContentValues visible=new ContentValues();
             visible.put(MediaStore.MediaColumns.IS_PENDING,0);
             releaseAttempted=true;
@@ -153,7 +179,7 @@ final class BrowserOriginDownload {
                     new BrowserDownloadReceipts.Row(destination,output.name(),bytes,readback.sha256));
                 return new Saved(destination,bytes,readback.sha256);
             }catch(Exception uncertain){
-                throw new SaveFailure("Publication outcome uncertain. Open Signed-in saves to reconcile it before retrying.");
+                throw new SaveFailure("Publication outcome uncertain. Check Android Downloads before retrying.");
             }
         }finally{
             // After a release request, never delete an already visible object.

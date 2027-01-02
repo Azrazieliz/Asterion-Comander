@@ -18,7 +18,7 @@ final class ControlArtifactLabPanel implements AutoCloseable{
     private final Activity owner;private final Executor work;private final java.util.function.IntSupplier allocate;private final BooleanSupplier active;private final Consumer<String> notice;private final ControlCognitionRuntime runtime;
     private WindowsArtifactDependencyPanel dependencyPanel;private CancellationSignal stop;private boolean busy;private int pendingPortableImport=-1;private String pendingPortableProject;
     ControlArtifactLabPanel(Activity owner,Executor work,java.util.function.IntSupplier allocate,BooleanSupplier active,Consumer<String> notice,ControlCognitionRuntime runtime){this.owner=owner;this.work=work;this.allocate=allocate;this.active=active;this.notice=notice;this.runtime=runtime;}
-    void open(String project){if(busy||pendingPortableImport>=0)return;new AlertDialog.Builder(owner).setTitle("Laboratory").setItems(new String[]{"Analyze an exact ordinary PE/ELF artifact","Compare two exact ordinary PE/ELF artifacts","Create and blind-test a skill from original measurements","Use a previously tested private skill","Run an approved Skill Studio computation", "Import or review portable candidates","Inspect selected Windows consumer/library dependency fit"},(d,w)->{if(w==6)openDependencies();else if(w==2)chooseMeasured(project);else if(w==3)useMeasured(project);else if(w==4)chooseApprovedSkill(project);else if(w==5)portableMenu(project);else entry(w==1);}).setNegativeButton("Cancel",null).show();}
+    void open(String project){if(busy||pendingPortableImport>=0)return;new AlertDialog.Builder(owner).setTitle("Laboratory").setItems(new String[]{"Analyze an exact ordinary PE/ELF artifact","Compare two exact ordinary PE/ELF artifacts","Create and blind-test a skill from original measurements","Use a previously tested private skill","Run an approved Skill Studio computation", "Import or review portable candidates","Inspect selected Windows consumer/library dependency fit","Analyze a single original measurement CSV"},(d,w)->{if(w==7)chooseScientificTable(project);else if(w==6)openDependencies();else if(w==2)chooseMeasured(project);else if(w==3)useMeasured(project);else if(w==4)chooseApprovedSkill(project);else if(w==5)portableMenu(project);else entry(w==1);}).setNegativeButton("Cancel",null).show();}
     private void openDependencies(){if(busy)return;if(dependencyPanel!=null)dependencyPanel.close();try{dependencyPanel=new WindowsArtifactDependencyPanel(owner,work,active,notice,runtime);dependencyPanel.open();}catch(Exception unavailable){notice.accept("Original paired Windows artifact access unavailable.");}}
     private void portableMenu(String project){new AlertDialog.Builder(owner).setTitle("Private portable skill candidates").setItems(new String[]{"Import an exact local capsule","Review retained candidates"},(d,w)->{if(w==0)pickPortable(project);else reviewImportedCandidates(project);}).setNegativeButton("Cancel",null).show();}
     private void pickPortable(String project){if(busy||pendingPortableImport>=0)return;try{pendingPortableImport=allocate.getAsInt();pendingPortableProject=project;android.content.Intent intent=new android.content.Intent(android.content.Intent.ACTION_OPEN_DOCUMENT).setType("*/*").addCategory(android.content.Intent.CATEGORY_OPENABLE).addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION).putExtra(android.content.Intent.EXTRA_LOCAL_ONLY,true).putExtra(android.content.Intent.EXTRA_MIME_TYPES,new String[]{"application/json","text/plain","application/octet-stream"});owner.startActivityForResult(intent,pendingPortableImport);}catch(RuntimeException unavailable){pendingPortableImport=-1;pendingPortableProject=null;notice.accept("No device-local portable capsule picker is available.");}}
@@ -70,6 +70,36 @@ final class ControlArtifactLabPanel implements AutoCloseable{
         dialog.setOnShowListener(ignored->dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(view->{if(busy)return;JSONObject input;try{org.json.JSONTokener parser=new org.json.JSONTokener(events.getText().toString());Object parsed=parser.nextValue();if(parser.nextClean()!=0||!(parsed instanceof JSONArray array))throw new IllegalArgumentException("events array");input=new JSONObject().put("events",array);ControlPrivateLabSkill.interactionInputs(input);}catch(Exception invalid){events.setError("Enter a nonempty JSON array of event objects.");return;}
             busy=true;dialog.dismiss();JSONObject reviewed=input;work.execute(()->{try{runtime.runPrivateMeasuredSkill(project,selected,reviewed);owner.runOnUiThread(()->{busy=false;if(active.getAsBoolean())notice.accept("Frozen interaction skill queued in Work using your new events.");});}catch(Exception changed){owner.runOnUiThread(()->{busy=false;if(active.getAsBoolean())notice.accept("The frozen program or original evidence changed.");});}});
         }));dialog.show();
+    }
+    private void chooseScientificTable(String project){
+        if(busy||!active.getAsBoolean())return;busy=true;
+        work.execute(()->{try{
+            JSONArray docs=runtime.reviewedParallelDocumentChoices(project);String[] labels=new String[docs.length()];
+            for(int i=0;i<docs.length();i++){JSONObject row=docs.getJSONObject(i);labels[i]=row.getString("name")+" · "+row.getString("sourceSha256").substring(0,12);}
+            owner.runOnUiThread(()->{busy=false;if(!active.getAsBoolean())return;
+                if(docs.length()==0){notice.accept("Import a UTF-8 CSV using Import a text source in this exact project first.");return;}
+                new AlertDialog.Builder(owner).setTitle("Select original CSV from "+project).setItems(labels,(d,i)->scientificTableObjective(project,docs.optJSONObject(i))).setNegativeButton("Cancel",null).show();
+            });
+        }catch(Exception unavailable){failed("Original project source choices unavailable.");}});
+    }
+    private void scientificTableObjective(String project,JSONObject selected){
+        if(busy||!active.getAsBoolean()||selected==null)return;
+        LinearLayout fields=new LinearLayout(owner);fields.setOrientation(LinearLayout.VERTICAL);
+        EditText objective=field(fields,"What measurement should be predicted, using which observed variables?");
+        EditText identity=field(fields,"Exact source identifier column (optional if recognized)");
+        AlertDialog dialog=new AlertDialog.Builder(owner).setTitle("Review one original measurement table")
+            .setMessage(selected.optString("name")+"\nSHA-256: "+selected.optString("sourceSha256")+
+                "\n\nNative Control requires a rectangular comma-separated table, independently acquired unique row source identifiers, at least 16 original rows and usable measured uncertainty. One-quarter of rows are reserved by source identity, not outcomes. This local predictive study is not a physical experiment or causal proof. No automatic skill activation or publication.")
+            .setView(fields).setNegativeButton("Cancel",null).setPositiveButton("Confirm independent rows and run",null).create();
+        dialog.show();dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{
+            if(busy||!active.getAsBoolean())return;String question=objective.getText().toString(),column=identity.getText().toString();
+            if(question.isBlank()){objective.setError("Enter the actual predictive objective");return;}
+            dialog.dismiss();busy=true;work.execute(()->{try{
+                if(!active.getAsBoolean())throw new SecurityException("Selection retired");
+                runtime.submitScientificTable(project,selected,question,column,true);
+                owner.runOnUiThread(()->{busy=false;if(active.getAsBoolean())notice.accept("Exact original scientific table study queued in Work. No new measurements were created.");});
+            }catch(Exception unavailable){failed("The original table, objective or project scope changed.");}});
+        });
     }
     private void chooseMeasured(String project){if(busy)return;busy=true;work.execute(()->{try{JSONArray docs=runtime.reviewedParallelDocumentChoices(project);String[] labels=new String[docs.length()];for(int i=0;i<docs.length();i++)labels[i]=docs.getJSONObject(i).getString("name");owner.runOnUiThread(()->{busy=false;if(!active.getAsBoolean())return;if(docs.length()<2){notice.accept("Add separate original measurement or typed relational evidence documents to this project first.");return;}
         boolean[] selected=new boolean[labels.length];new AlertDialog.Builder(owner).setTitle("Construction originals").setMessage("One numeric table, or at least two separately identified typed relation record documents (id, facts, outcome). Blind observations stay unopened until all candidate mechanisms are frozen.").setMultiChoiceItems(labels,selected,(d,i,v)->selected[i]=v).setNegativeButton("Cancel",null).setPositiveButton("Choose blind sources",(d,w)->{

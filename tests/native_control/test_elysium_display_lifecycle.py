@@ -52,6 +52,9 @@ def test_overlay_never_starts_visible_over_a_locked_display(tmp_path):
     final FrameGate frames=new FrameGate();
     static final class Settings{boolean getBoolean(String name,boolean otherwise){return otherwise;}}
     final Settings settings=new Settings();
+    static final class Runtime{boolean foreground;void setOverlayResourceForeground(Object exact,boolean visible){foreground=visible;}}
+    final Runtime runtime=new Runtime();
+    void retireWorkerPresence(){}
     int reads,layouts,cancels,translationRetirements,initiativeRetirements;
     boolean initiativeAllowed;
     boolean initiativeEligible(){return initiativeAllowed;}
@@ -77,7 +80,7 @@ def test_overlay_never_starts_visible_over_a_locked_display(tmp_path):
         check(!host.screenOn&&host.presence.visibility==View.GONE,"device remains locked");
         host.lock.device=false;
         host.event(Intent.ACTION_USER_PRESENT);
-        check(host.screenOn&&host.observation.active&&host.reads==1&&host.presence.visibility==View.VISIBLE,
+        check(host.screenOn&&host.observation.active&&host.reads==1&&host.presence.visibility==View.VISIBLE&&host.runtime.foreground,
             "actual unlock reveals presence");
         host.event(Intent.ACTION_USER_PRESENT);
         check(host.reads==1,"duplicate unlock must not restart manifestation");
@@ -86,7 +89,7 @@ def test_overlay_never_starts_visible_over_a_locked_display(tmp_path):
         host.event(NotificationManager.ACTION_INTERRUPTION_FILTER_CHANGED);
         check(host.initiativeRetirements==cues+1,"DND revokes private initiative cue");
         host.event(Intent.ACTION_SCREEN_OFF);
-        check(!host.screenOn&&!host.observation.active&&host.presence.visibility==View.GONE&&
+        check(!host.screenOn&&!host.observation.active&&host.presence.visibility==View.GONE&&!host.runtime.foreground&&
             host.cancels>=1&&host.frames.invalidations>=1&&host.presence.clears>=1&&host.translationRetirements>=1,"screen off discards the frame and translation");
         host.event(Intent.ACTION_SCREEN_ON);
         check(host.screenOn&&host.reads==2,"no-keyguard wake does not require user-present signal");

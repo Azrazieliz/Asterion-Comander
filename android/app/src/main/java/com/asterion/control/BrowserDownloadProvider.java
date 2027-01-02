@@ -25,7 +25,8 @@ public final class BrowserDownloadProvider extends ContentProvider {
             Context c=getContext();
             if(c==null)throw new IllegalStateException("Control context unavailable");
             JSONObject result;
-            if("discover".equals(method))result=discover(c);
+            if("local_route".equals(method))result=ControlNexusRoutePublisher.localBrowserRouteReceipt(c);
+            else if("discover".equals(method))result=discover(c);
             else{
                 if(extras==null)throw new IllegalArgumentException("Missing request");
                 String pkg=extras.getString("package","");

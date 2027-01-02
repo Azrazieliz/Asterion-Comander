@@ -69,6 +69,7 @@ public final class WindowsRemoteActivity extends Activity {
   private long gestureFrame=0,gestureTime=0;
   private int[] gestureStart;
   private float gestureX,gestureY;
+  private int gestureMode;
   private final DesktopViewport viewport=new DesktopViewport();
   private boolean multiTouch=false;
   private float pinchX,pinchY,pinchSpan;
@@ -85,7 +86,7 @@ public final class WindowsRemoteActivity extends Activity {
   private Button button(LinearLayout parent,String text,Runnable action){
     Button b=new Button(this);b.setText(text);b.setAllCaps(false);b.setTextSize(12);b.setTextColor(DesignSystem.TEXT);
     b.setBackground(DesignSystem.shape(this,DesignSystem.SURFACE2,DesignSystem.EDGE,10));
-    LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-2,dp(42));lp.setMargins(dp(3),0,dp(3),0);
+    LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-2,dp(48));lp.setMargins(dp(3),0,dp(3),0);
     parent.addView(b,lp);b.setOnClickListener(v->action.run());return b;
   }
   private LinearLayout strip(LinearLayout root){
@@ -103,7 +104,7 @@ public final class WindowsRemoteActivity extends Activity {
     ViewContinuity previous=getLastNonConfigurationInstance() instanceof ViewContinuity savedView?savedView:null;
     if(previous!=null){
       sessionWindows=previous.windows();sessionPhone=previous.phone();selectedMonitor=previous.monitor();
-      uncertainInput=previous.uncertain();tapMode=previous.tapMode();
+      uncertainInput=previous.uncertain();tapMode=DesktopPointerGesture.mode(previous.tapMode());
       explicitReconnectRequired=previous.reconnectRequired()||!sessionWindows.equals(savedPc())||!sessionPhone.equals(savedPhone());
       viewContinuity.restore(previous.view());
       if(!sessionWindows.equals(savedPc())||!sessionPhone.equals(savedPhone()))viewContinuity.resetIdentity();
@@ -123,7 +124,7 @@ public final class WindowsRemoteActivity extends Activity {
     root.addView(selector,new LinearLayout.LayoutParams(-1,dp(46)));
     image=new ImageView(this);image.setBackground(DesignSystem.shape(this,0xFF080B10,DesignSystem.EDGE,16));
     image.setClipToOutline(true);image.setScaleType(ImageView.ScaleType.MATRIX);
-    image.setContentDescription("Live Windows screen. Pinch to zoom and use two fingers to pan.");
+    image.setContentDescription("Live Windows screen. Pinch to zoom and use two fingers to pan. Choose a pointer mode for click, hover or targeted scrolling.");
     LinearLayout.LayoutParams displayParams=new LinearLayout.LayoutParams(-1,0,1);
     displayParams.setMargins(0,dp(8),0,0);root.addView(image,displayParams);
     image.addOnLayoutChangeListener((v,l,t,r,b,ol,ot,orr,ob)->{if(r-l!=orr-ol||b-t!=ob-ot){gestureStart=null;updateViewport();}});
@@ -131,15 +132,24 @@ public final class WindowsRemoteActivity extends Activity {
     zoomLabel=label("100% · Pinch to zoom",12,DesignSystem.MUTED);
     zoomBar.addView(zoomLabel,new LinearLayout.LayoutParams(0,-2,1));
     button(zoomBar,"Reset zoom",()->{gestureStart=null;viewport.reset();updateViewport();});
-    root.addView(zoomBar);
+    root.addView(zoomBar);updateViewport();
     controls=new LinearLayout(this);controls.setOrientation(LinearLayout.VERTICAL);
     LinearLayout pointer=strip(controls);
-    Button mode=new Button(this);mode.setAllCaps(false);mode.setText(new String[]{"Tap: left","Tap: right","Tap: double"}[tapMode]);mode.setTextColor(DesignSystem.TEXT);
+    Button mode=new Button(this);mode.setAllCaps(false);mode.setText("Pointer: "+DesktopPointerGesture.SHORT[tapMode]);mode.setTextColor(DesignSystem.TEXT);
+    mode.setContentDescription("Select pointer mode. Current: "+DesktopPointerGesture.LABELS[tapMode]);
     mode.setTextSize(12);mode.setBackground(DesignSystem.shape(this,DesignSystem.SURFACE2,DesignSystem.EDGE,10));
-    pointer.addView(mode,new LinearLayout.LayoutParams(-2,dp(42)));
-    mode.setOnClickListener(v->{tapMode=(tapMode+1)%3;mode.setText(new String[]{"Tap: left","Tap: right","Tap: double"}[tapMode]);});
-    button(pointer,"Scroll ↑",()->scroll(3));button(pointer,"Scroll ↓",()->scroll(-3));
-    button(pointer,"Fit screen",()->{gestureStart=null;viewport.reset();updateViewport();});
+    pointer.addView(mode,new LinearLayout.LayoutParams(-2,dp(48)));
+    mode.setOnClickListener(v->{
+      gestureStart=null;
+      new AlertDialog.Builder(this).setTitle("Pointer interaction")
+        .setSingleChoiceItems(DesktopPointerGesture.LABELS,tapMode,(dialog,selected)->{
+          gestureStart=null;tapMode=DesktopPointerGesture.mode(selected);
+          mode.setText("Pointer: "+DesktopPointerGesture.SHORT[tapMode]);
+          mode.setContentDescription("Select pointer mode. Current: "+DesktopPointerGesture.LABELS[tapMode]);
+          updateViewport();dialog.dismiss();
+        }).setNegativeButton("Cancel",null).show();
+    });
+    button(pointer,"Center ↑",()->scroll(3));button(pointer,"Center ↓",()->scroll(-3));
     LinearLayout keys=strip(controls);
     for(String k:new String[]{"enter","esc","tab","backspace","left","right","up","down","delete"})
       button(keys,k,()->key("press",k));
@@ -604,7 +614,11 @@ public final class WindowsRemoteActivity extends Activity {
                       (float)viewport.sampledScaleY(f.bitmap.getHeight()));
       matrix.postTranslate((float)viewport.left(),(float)viewport.top());image.setImageMatrix(matrix);
     }
-    if(zoomLabel!=null)zoomLabel.setText(Math.round(viewport.zoom*100)+"% · Pinch / two-finger pan");
+    if(zoomLabel!=null){
+      String hint=tapMode==DesktopPointerGesture.WHEEL?"Swipe on the pane to scroll":
+        tapMode==DesktopPointerGesture.HOVER?"Tap where the pointer should hover":"Pinch / two-finger pan";
+      zoomLabel.setText(Math.round(viewport.zoom*100)+"% · "+hint);
+    }
   }
   private void readPinch(MotionEvent e,boolean apply){
     if(e.getPointerCount()!=2){pinchSpan=0;return;}
@@ -631,17 +645,19 @@ public final class WindowsRemoteActivity extends Activity {
     if(eventType==MotionEvent.ACTION_DOWN){
       if(!fresh()||current.pending!=null){gestureStart=null;return true;}
       gestureStart=point(event);gestureFrame=displayed.id;gestureTime=displayed.received;
-      gestureX=event.getX();gestureY=event.getY();return true;
+      gestureX=event.getX();gestureY=event.getY();gestureMode=tapMode;return true;
     }
     if(event.getActionMasked()==MotionEvent.ACTION_UP){
       int[] start=gestureStart;gestureStart=null;
       int[] end=point(event);
-      if(start==null||end==null||!fresh()||SystemClock.elapsedRealtime()-gestureTime>1800)return true;
-      boolean moved=Math.hypot(event.getX()-gestureX,event.getY()-gestureY)>dp(9);
+      if(start==null||!fresh()||SystemClock.elapsedRealtime()-gestureTime>1800)return true;
+      DesktopPointerGesture.Command command=DesktopPointerGesture.finish(gestureMode,start,end,
+        event.getX()-gestureX,event.getY()-gestureY,getResources().getDisplayMetrics().density);
+      if(command==null)return true;
       try{
-        JSONObject p=new JSONObject().put("action",moved?"drag":new String[]{"click","right_click","double_click"}[tapMode])
-          .put("x",start[0]).put("y",start[1]);
-        if(moved)p.put("to_x",end[0]).put("to_y",end[1]).put("seconds",.25);
+        JSONObject p=new JSONObject().put("action",command.action()).put("x",command.x()).put("y",command.y());
+        if("drag".equals(command.action()))p.put("to_x",command.toX()).put("to_y",command.toY()).put("seconds",.25);
+        if("scroll".equals(command.action()))p.put("amount",command.amount());
         current.dispatch(p,gestureFrame,gestureTime);
       }catch(Exception e){note("Wait for a current screen and confirmed previous input.");}
       view.performClick();return true;

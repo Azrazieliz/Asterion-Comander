@@ -256,6 +256,39 @@ pub(super) fn begin(s:&mut Interaction,grant:&Value,c:&AtomicBool)->Result<(),St
 /// not a terminal fallback. The ordinary executive keeps running on the
 /// rest of the physical grant and may use the exact proposal as material for
 /// an original solution. No model output is owner authority or a source fact.
+/// Admit the exact minimum numerical continuation rather than repeatedly
+/// giving an already known impossible early-proposal slice. The converted
+/// amount is a physical requirement, not a model's self-assessed usefulness.
+pub(super) fn pending_common_minimum(s:&Interaction)->Option<(u64,u64)>{
+ if !s.objective_analysis_authorized||s.learned_dialogue["state"]!="generating"||s.learned_dialogue["actualCommonProposalActive"]!=true||s.learned_dialogue["actualCommonProposalOriginalSource"]!=s.source||s.learned_dialogue["actualCommonProposalOriginalSha256"]!=asterion_store::persistence::hash(s.text.as_bytes()){return None;}
+ let minimum=s.learned_dialogue["actualNextNativeProposalMinimumWork"].as_u64().filter(|v|*v>0)?.div_ceil(SCALE);
+ let preferred=s.learned_dialogue["actualNextNativeProposalSuggestedWork"].as_u64().unwrap_or(0).div_ceil(SCALE).max(minimum);Some((minimum,preferred))
+}
+/// The ordinary early share is soft. One exact pending native step can
+/// borrow beyond it if the full renewable grant actually permits that
+/// step and a remaining structured executive turn. This neither discards
+/// a numerical cursor nor makes a learned alternative monopolize the turn.
+pub(super) fn common_proposal_grant(soft:u64,remaining:u64,minimum:Option<(u64,u64)>,renewal_available:bool)->(u64,bool){
+ let available=remaining.saturating_sub(1);let ordinary=soft.min(available);
+ match minimum{
+  Some((required,preferred)) if required>ordinary=>if renewal_available&&required<=available{(preferred.max(required).min(available),true)}else{(0,false)},
+  _=>(ordinary,false),
+ }
+}
+#[cfg(test)]
+mod early_proposal_grant_tests{
+ use super::common_proposal_grant;
+ #[test]fn renewable_native_minimum_is_not_a_quarter_grant_ceiling(){
+  assert_eq!(common_proposal_grant(25,100,Some((60,60)),true),(60,true));
+  assert_eq!(common_proposal_grant(0,40,Some((30,30)),true),(30,true));
+  assert_eq!(common_proposal_grant(25,100,Some((20,20)),true),(25,false));
+  assert_eq!(common_proposal_grant(25,60,Some((60,60)),true),(0,false));
+  assert_eq!(common_proposal_grant(0,40,Some((30,30)),false),(0,false));
+  assert_eq!(common_proposal_grant(25,1,None,true),(0,false));
+  assert_eq!(common_proposal_grant(25,100,Some((26,55)),true),(55,true));
+  assert_eq!(common_proposal_grant(25,40,Some((26,55)),true),(39,true));
+ }
+}
 pub(super) fn advance_common_proposal(s:&mut Interaction,grant:&Value,c:&AtomicBool)->Result<(),String>{
  if !s.objective_analysis_authorized||!matches!(s.phase.as_str(),"parse-native"|"parse"|"original-native-construction"|"original-whole-project-source-preview"|"goal"|"plan")&&!s.learned_dialogue["actualCommonProposalActive"].as_bool().unwrap_or(false)||!(s.source.starts_with("utterance:")||s.source.starts_with("transient:")){return Ok(());}
  if grant["work"].as_u64().unwrap_or(0)==0{return Ok(());}
@@ -314,7 +347,7 @@ fn prepare(s:&mut Interaction,grant:&Value,c:&AtomicBool,common:bool)->Result<()
  s.total_work=s.total_work.saturating_add(charged);
  s.learned_dialogue["promptSha256"]=json!(asterion_store::persistence::hash(prompt.as_bytes()));
  // This is a new exact prompt basis, not a resumption of the prior frontier.
- s.learned_dialogue.as_object_mut().map(|o|{o.remove("actualNextNativeProposalMinimumWork");o.remove("actualNativeLanguageResourcePending");});
+ s.learned_dialogue.as_object_mut().map(|o|{o.remove("actualNextNativeProposalMinimumWork");o.remove("actualNextNativeProposalSuggestedWork");o.remove("actualNativeLanguageResourcePending");});
  s.learned_dialogue["actualContextContrastCurrentUtterance"]=json!(suffix);
  s.learned_dialogue["state"]=json!("generating");s.learned_dialogue["actualCommonProposalActive"]=json!(common);s.learned_dialogue["actualCommonProposalOriginalSource"]=json!(s.source);s.learned_dialogue["actualCommonProposalOriginalSha256"]=json!(asterion_store::persistence::hash(s.text.as_bytes()));if !common{s.phase="learned-native-conversation".into();}
  let mut remaining=grant.clone();remaining["work"]=json!(grant["work"].as_u64().unwrap_or(10000).saturating_sub(charged));advance(s,&remaining,c)
@@ -341,7 +374,15 @@ pub(super) fn advance(s:&mut Interaction,grant:&Value,c:&AtomicBool)->Result<(),
     // valid. Physical exhaustion is not a failed linguistic hypothesis.
     let next=e.strip_prefix("E_RESOURCE: causal sequence needs ").and_then(|v|v.strip_suffix(" additional work units")).and_then(|v|v.parse::<u64>().ok());
     let kind=if next.is_some(){"renewable-work-grant"}else{"memory"};
-    if let Some(required)=next{s.learned_dialogue["actualNextNativeProposalMinimumWork"]=json!(required.max(work.saturating_add(1)));}
+    if let Some(required)=next{
+      // The failed call may have spent earlier preflight work, but returned
+      // no spent-work receipt. The exact next operation and failed grant
+      // give a lower bound; adding both gives a conservative preference
+      // for renewal without claiming that the unknown spent work was exact.
+      let lower=required.max(work.saturating_add(1));
+      s.learned_dialogue["actualNextNativeProposalMinimumWork"]=json!(lower);
+      s.learned_dialogue["actualNextNativeProposalSuggestedWork"]=json!(work.saturating_add(required).max(lower));
+    }
     s.learned_dialogue["actualNativeLanguageResourcePending"]=json!({"kind":kind,"actualPhysicalRefusal":e,"actualExactOriginalProposalCursorPreserved":s.learned_dialogue["cursor"].is_object(),"actualObjectiveFulfillmentEstablished":false});
     // No error receipt proves which partial preflight operations ran. Charge
     // the admitted physical slice conservatively instead of replaying it
@@ -353,7 +394,7 @@ pub(super) fn advance(s:&mut Interaction,grant:&Value,c:&AtomicBool)->Result<(),
  };
  if result["schema"]!="asterion.control.frozen-native-sequence-hypotheses/1"||result["frozenCheckpointSha256"]!=model||result["externalEffectsAuthorized"]!=false{
   return Err("E_INTEGRITY: native learned conversational hypothesis identity changed".into());}
- s.learned_dialogue.as_object_mut().map(|o|{o.remove("actualNativeLanguageResourcePending");o.remove("actualNextNativeProposalMinimumWork");});
+ s.learned_dialogue.as_object_mut().map(|o|{o.remove("actualNativeLanguageResourcePending");o.remove("actualNextNativeProposalMinimumWork");o.remove("actualNextNativeProposalSuggestedWork");});
  let remaining=result["remainingWork"].as_u64().filter(|v|*v<=work).ok_or("E_EVIDENCE: exact native dialogue spent-work receipt")?;
  let charged=(work-remaining).div_ceil(SCALE).max(1);s.total_work=s.total_work.saturating_add(charged);
  if result["candidateDecodingComplete"]!=true{

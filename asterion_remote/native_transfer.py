@@ -7,6 +7,7 @@ MediaStore only after a matching SHA-256 checksum is verified.
 """
 from __future__ import annotations
 import hashlib
+import hmac
 import json
 import base64
 import os
@@ -45,6 +46,9 @@ class TransferRequest(BaseModel):
     pc_path: str = Field(min_length=1,max_length=2048)
     name: str | None = Field(default=None,max_length=180)
     request_id: str | None = Field(default=None,pattern=r"^[a-f0-9]{32}$")
+    # Optional only for existing clients; new owner-reviewed phone sends
+    # retain the exact original phone/worker pairing before dispatch.
+    scope_pin: str | None = Field(default=None,pattern=r"^[a-f0-9]{64}$")
 
 class ResumeTransferRequest(BaseModel):
     pc_path: str = Field(min_length=1,max_length=2048)
@@ -82,6 +86,17 @@ def _require_android_name_extent(name: str) -> None:
 
 def _pairing_key(paired:dict)->str:
     return hashlib.sha256(paired["token"].encode()).hexdigest()
+
+def _forward_scope_pin(key,pairing_key,worker_key):
+    return hashlib.sha256(("phone-transfer-forward-scope/1\0"+key+"\0"+pairing_key+"\0"+worker_key).encode()).hexdigest()
+
+
+def _require_forward_scope(data,pairing_key,worker_key):
+    if data.scope_pin is not None and (data.request_id is None or not isinstance(worker_key,str)
+            or not re.fullmatch(r"[a-f0-9]{64}",worker_key)
+            or not hmac.compare_digest(data.scope_pin,_forward_scope_pin(data.request_id,pairing_key,worker_key))):
+        raise HTTPException(409,"Original reviewed transfer pairing changed; nothing submitted")
+
 
 def _source_key(source:Path,name:str)->str:
     # Private path binding, not a persisted raw path or credential.
@@ -760,7 +775,12 @@ def _run_copy(key,path,name,paired,cancel,signature=None,resume=None):
 
 def start_transfer(data: TransferRequest,safe_path,*,expected_signature=None,expected_pairing_key=None,
                    expected_source_key=None,expected_bundle_sha256=None,require_new=False,
-                   worker_stop: threading.Event | None=None,batch_parent_id=None):
+                   worker_stop: threading.Event | None=None,batch_parent_id=None,worker_key=None,authority=None):
+    if data.scope_pin is not None:
+        initial_pair=phone_pairing()
+        if not initial_pair:raise HTTPException(503,"Phone not paired")
+        _require_forward_scope(data,_pairing_key(initial_pair),worker_key)
+        if authority is not None:authority()
     try:
         source=safe_path(data.pc_path)
         signature=_admit_source(source)
@@ -773,6 +793,7 @@ def start_transfer(data: TransferRequest,safe_path,*,expected_signature=None,exp
     key=data.request_id or uuid.uuid4().hex
     source_key=_source_key(source,name)
     pairing_key=_pairing_key(paired)
+    _require_forward_scope(data,pairing_key,worker_key)
     if ((expected_signature is not None and signature!=expected_signature) or
         (expected_source_key is not None and source_key!=expected_source_key) or
         (expected_bundle_sha256 is not None and prepared_digest!=expected_bundle_sha256)):
@@ -780,8 +801,16 @@ def start_transfer(data: TransferRequest,safe_path,*,expected_signature=None,exp
     if expected_pairing_key is not None and pairing_key!=expected_pairing_key:
         raise HTTPException(409,"Batch phone authorization changed")
     with _guard:
+        if data.scope_pin is not None:
+            current=phone_pairing()
+            if not current or _pairing_key(current)!=pairing_key:
+                raise HTTPException(409,"Original reviewed transfer pairing changed; nothing submitted")
+            _require_forward_scope(data,_pairing_key(current),worker_key)
+            if authority is not None:authority()
+            paired=current
         prior=_jobs.get(key) or session_journal.get_transfer_receipt(key)
         if prior is not None:
+            _require_resolved_receive_pair(prior,worker_key)
             if require_new:
                 raise HTTPException(409,"Child receipt already exists; no batch dispatch")
             if (prior.get("direction")!="pc_to_phone" or prior.get("source_key")!=source_key
@@ -806,12 +835,13 @@ def start_transfer(data: TransferRequest,safe_path,*,expected_signature=None,exp
                     "pc_name":source.name,"android_name":name,
                     "bytes_sent":0,"size":signature[2],
                     "created_at":time.time(),"updated_at":time.time(),"result":None,"error":None}
+        if data.scope_pin is not None:record["admission_worker_key"]=worker_key
         if prepared_digest is not None:
             record["prepared_bundle_sha256"]=prepared_digest
         if batch_parent_id is not None:record["batch_parent_id"]=batch_parent_id
         try:
             saved=session_journal.save_transfer_receipt(record)
-            if saved.get("state")!="queued" or saved.get("stop_requested") is True or saved.get("source_key")!=source_key or saved.get("pairing_key")!=pairing_key:
+            if saved.get("state")!="queued" or saved.get("stop_requested") is True or saved.get("source_key")!=source_key or saved.get("pairing_key")!=pairing_key or saved.get("admission_worker_key")!=record.get("admission_worker_key"):
                 raise RuntimeError("Transfer receipt already exists")
         except session_journal.BatchStopConflict as exc:
             raise HTTPException(409,"Transfer batch was stopped; nothing submitted") from exc
@@ -830,7 +860,9 @@ def start_transfer(data: TransferRequest,safe_path,*,expected_signature=None,exp
         raise HTTPException(503,'Transfer worker unavailable')
     return {"id":key,"status":"queued","transport":"PC-to-Android paired LAN / native WSS"}
 
-def resume_transfer(key: str,data: ResumeTransferRequest,safe_path):
+def resume_transfer(key: str,data: ResumeTransferRequest,safe_path,*,worker_key=None,authority=None):
+    verify_resolved_receive_pair(key,worker_key)
+    if authority is not None:authority()
     try:
         source=safe_path(data.pc_path)
         signature=_admit_source(source)
@@ -844,6 +876,8 @@ def resume_transfer(key: str,data: ResumeTransferRequest,safe_path):
             raise HTTPException(409,"Transfer already has an active worker")
         record=_jobs.get(key) or session_journal.get_transfer_receipt(key)
         if record is None:raise HTTPException(404,"Unknown transfer")
+        _require_resolved_receive_pair(record,worker_key)
+        if authority is not None:authority()
         if not _paired_receipt(record,paired):
             raise HTTPException(409,"Original transfer pairing cannot be verified; no resume dispatched")
         if record.get("stop_requested") is True:
@@ -858,6 +892,8 @@ def resume_transfer(key: str,data: ResumeTransferRequest,safe_path):
         if signature[2]!=record.get("size"):
             raise HTTPException(409,"Selected source size does not match retained transfer")
         name=_name(record["android_name"])
+        if record.get("admission_worker_key") is not None and _source_key(source,name)!=record.get("source_key"):
+            raise HTTPException(409,"Resume requires the original reviewed Windows file")
         if record.get("prepared_bundle_sha256") is not None and (
             prepared_digest!=record["prepared_bundle_sha256"] or _source_key(source,name)!=record.get("source_key")):
             raise HTTPException(409,"Resume requires the original verified folder bundle")
@@ -968,13 +1004,24 @@ def _reconcile_receipt(job: dict, *, fresh_status: dict | None = None) -> dict:
         return job
 
 def _require_resolved_receive_pair(row,worker_key):
-    # Only new canonical pre-admission receives have this immutable marker.
-    # Legacy clients and batch children keep the original receipt protocol.
-    if row.get("receive_worker_key") is None:return
+    # New canonical singles and reviewed batch children keep their original
+    # authenticated worker identity, even after the parent ceases to be latest.
+    # Truly legacy records retain the original protocol.
+    expected=row.get("receive_worker_key") or row.get("admission_worker_key")
+    parent_id=row.get("batch_parent_id")
+    if parent_id is not None:
+        parent=session_journal.read_transfer_batch(parent_id)
+        if parent is None:
+            raise HTTPException(404,"Original transfer batch unavailable")
+        parent_key=parent[1].get("worker_key")
+        if parent[1].get("pairing_key")!=row.get("pairing_key") or expected is not None and parent_key is not None and expected!=parent_key:
+            raise HTTPException(404,"Original transfer batch pairing unavailable")
+        expected=expected or parent_key
+    if expected is None:return
     paired=phone_pairing()
-    if (not isinstance(worker_key,str) or row.get("receive_worker_key")!=worker_key
+    if (not isinstance(worker_key,str) or expected!=worker_key
             or not paired or not _paired_receipt(row,paired)):
-        raise HTTPException(404,"Original resolved receive pairing unavailable")
+        raise HTTPException(404,"Original resolved transfer pairing unavailable")
 
 
 def verify_resolved_receive_pair(key,worker_key):

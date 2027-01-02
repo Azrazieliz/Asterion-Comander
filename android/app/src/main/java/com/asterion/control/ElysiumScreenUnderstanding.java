@@ -287,9 +287,9 @@ final class ElysiumScreenUnderstanding {
         private ElysiumCameraSource.Pin cameraPin;
         private ElysiumCameraSource.WorkingRaster cameraWorkingRaster;
         private String firstCameraObjective;
-        private final HashSet<String> cameraAcquiredObjectives=new HashSet<>();
+        private final HashSet<String> cameraAcquiredObjectives=new HashSet<>(),cameraLocalAnalyses=new HashSet<>();
         synchronized boolean cameraRasterAvailable(){return cameraWorkingRaster!=null;}
-        private void wipeCameraRaster(){if(cameraWorkingRaster!=null)cameraWorkingRaster.close();cameraWorkingRaster=null;firstCameraObjective=null;cameraAcquiredObjectives.clear();}
+        private void wipeCameraRaster(){if(cameraWorkingRaster!=null)cameraWorkingRaster.close();cameraWorkingRaster=null;firstCameraObjective=null;cameraAcquiredObjectives.clear();cameraLocalAnalyses.clear();}
 
         synchronized boolean hasCameraPhoto(){return cameraPin!=null;}
         boolean attachCameraPhoto(ElysiumCameraHandoff.Photo photo,BooleanSupplier cancelled)throws Exception{
@@ -320,14 +320,14 @@ final class ElysiumScreenUnderstanding {
          * camera output is already gone; only this bounded decoded original
          * may be borrowed while the foreground photo permission remains. */
         private void enrichCameraPhoto(String question,BooleanSupplier cancelled)throws Exception{
-            final String key=ControlReviewedEvidence.sha(question);final ElysiumCameraSource.Pin selected;final ElysiumCameraSource.WorkingRaster raster;final JSONObject original;
+            final String key=ControlReviewedEvidence.sha(question);final ElysiumCameraSource.Pin selected;final ElysiumCameraSource.WorkingRaster raster;final JSONObject original;final Set<String> priorLocal;final boolean nativePrior;
             synchronized(this){
                 check(cancelled);selected=cameraPin;raster=cameraWorkingRaster;
                 if(selected==null||raster==null)return;
                 if(key.equals(firstCameraObjective)){firstCameraObjective=null;return;}
                 firstCameraObjective=null;
-                if(cameraAcquiredObjectives.contains(key))return;
-                original=cameraSources.get(selected.image());if(original==null||!("reviewed-image:"+raster.pin).equals(selected.image()))throw new SecurityException("elysium_camera_original_raster_changed");
+                original=cameraSources.get(selected.image());if(original==null||!("reviewed-image:"+raster.pin).equals(selected.image()))throw new SecurityException("elysium_camera_original_raster_changed");priorLocal=Set.copyOf(cameraLocalAnalyses);nativePrior=cameraAcquiredObjectives.contains(key);
+                if(nativePrior&&!ElysiumFrozenSourceReobservation.needed(original,question,priorLocal))return;
             }
             byte[] rgb=raster.copy();if(rgb==null)return;
             BooleanSupplier stop=()->cancelled.getAsBoolean()||!current()||cameraPhotoPin(conversation())!=selected||!ElysiumCameraSource.permission(app);
@@ -339,17 +339,18 @@ final class ElysiumScreenUnderstanding {
                     ControlImageMeasurements.Result actual=ControlImageMeasurements.inspect(question,raster.originalWidth,raster.originalHeight,raster.width,raster.height,rgb,stop);
                     addFacts(enriched,ControlImageEvidence.source(raster.pin,raster.originalWidth,raster.originalHeight,raster.width,raster.height,actual));
                 }
+                ElysiumFrozenSourceReobservation.Outcome local=ElysiumFrozenSourceReobservation.needed(enriched,question,priorLocal)?ElysiumFrozenSourceReobservation.observe(enriched,raster.originalWidth,raster.originalHeight,raster.width,raster.height,rgb,question,priorLocal,stop):new ElysiumFrozenSourceReobservation.Outcome(Set.of(),false);
                 ControlSourceVisualObjectiveEvidence.Result computed=null;
-                try{computed=ControlSourceVisualObjectiveEvidence.inspectDecoded(rgb,raster.width,raster.height,raster.pin,question,stop);}
+                try{if(!nativePrior)computed=ControlSourceVisualObjectiveEvidence.inspectDecoded(rgb,raster.width,raster.height,raster.pin,question,stop);}
                 catch(InterruptedException stopped){throw stopped;}catch(Exception|OutOfMemoryError unavailable){/* Keep independently measured original facts and existing camera observations. */}
                 synchronized(this){
                     check(stop);if(cameraPin!=selected||cameraWorkingRaster!=raster||cameraSources.get(selected.image())!=original)throw new InterruptedException("elysium_camera_photo_revoked");
                     LinkedHashMap<String,JSONObject> next=new LinkedHashMap<>(cameraSources);long remaining=additionalSourceBudget();
-                    boolean deferred=computed==null||computed.sourceObservationDeferred();ArrayList<JSONObject> added=new ArrayList<>();
+                    boolean nativeDeferred=!nativePrior&&(computed==null||computed.sourceObservationDeferred());ArrayList<JSONObject> added=new ArrayList<>();
                     if(computed!=null)for(JSONObject source:computed.sources()){
                         String root=source.getString("sourceRoot");JSONObject previous=next.get(root);
                         if(previous!=null){if(!ControlCognitiveTasks.requestSha256(previous).equals(ControlCognitiveTasks.requestSha256(source)))throw new SecurityException("same camera projection changed");continue;}
-                        long bytes=sourceBytes(source);if(bytes>remaining){deferred=true;continue;}remaining-=bytes;added.add(source);
+                        long bytes=sourceBytes(source);if(bytes>remaining){nativeDeferred=true;continue;}remaining-=bytes;added.add(source);
                     }
                     if(computed!=null)ControlSourceVisualObjectiveEvidence.bindSameRaster(enriched,computed.sameDecodedRaster(),added);
                     long extra=Math.max(0,sourceBytes(enriched)-sourceBytes(original));
@@ -362,7 +363,7 @@ final class ElysiumScreenUnderstanding {
                     Map<String,String> digests=new LinkedHashMap<>();for(var entry:next.entrySet())digests.put(entry.getKey(),ControlCognitiveTasks.requestSha256(entry.getValue()));
                     var successor=new ElysiumCameraSource.Pin(selected.conversation(),selected.anchor(),selected.attachment(),selected.image(),Map.copyOf(digests));
                     if(!CURRENT_CAMERA_PHOTOS.replace(conversation(),selected,successor))throw new InterruptedException("elysium_camera_photo_revoked");
-                    cameraSources.clear();cameraSources.putAll(next);cameraPin=successor;if(!deferred)cameraAcquiredObjectives.add(key);
+                    cameraSources.clear();cameraSources.putAll(next);cameraPin=successor;cameraLocalAnalyses.addAll(local.observed());if(!nativeDeferred)cameraAcquiredObjectives.add(key);
                 }
             }finally{Arrays.fill(rgb,(byte)0);}
         }
@@ -1118,20 +1119,29 @@ final class ElysiumScreenUnderstanding {
         }
         private void trimVoiceSources(long incoming){Set<String> retired=new HashSet<>(),needed=new HashSet<>();for(var p:pendingOwnerInterruptions.values()){String root=p.observed().optString("actualPreviousReviewedVoiceSourceRoot");if(!root.isBlank())needed.add(root);}JSONArray nativeDependencies=discourse==null?null:discourse.optJSONArray("sourceDependencies");for(int i=0;nativeDependencies!=null&&i<nativeDependencies.length();i++)needed.add(nativeDependencies.optString(i));while(!voiceSources.isEmpty()&&incoming>additionalSourceBudget()){String root=null;for(String candidate:voiceSources.keySet())if(!needed.contains(candidate)){root=candidate;break;}if(root==null)root=voiceSources.keySet().iterator().next();voiceSources.remove(root);retired.add(root);}retireSourceRoots(retired);}
         private String nativeObjectiveKey(String question)throws Exception{return "native-visual:"+NexusLibraryProtocol.hash(question.getBytes(java.nio.charset.StandardCharsets.UTF_8));}
-        private void nativeVisual(JSONObject original,byte[] rgb,int w,int h,String shapedPin,String question,BooleanSupplier cancelled)throws Exception{
+        private record NativeRasterObservation(String key,ControlSourceVisualObjectiveEvidence.Result result){}
+        /** Native acquisition may outlive local observation or be cancelled.
+         * Do not publish projection roots before the original's binding facts
+         * are committed under the same exact foreground/source gate. */
+        private NativeRasterObservation acquireNativeVisual(byte[] rgb,int w,int h,String shapedPin,String question,BooleanSupplier cancelled)throws Exception{
             String key=nativeObjectiveKey(question);
             final String lease,invocation;
-            synchronized(this){check(cancelled);if(acquiredAnalyses.contains(key)||!activeTurnAnalyses.add(key))return;String scope=prepareSourceCache(cancelled);lease=sourceCacheRegistered?scope:null;invocation=activeInvocation;}
-            ControlSourceVisualObjectiveEvidence.Result result=ControlSourceVisualObjectiveEvidence.inspectFrozen(rgb,w,h,shapedPin,question,rawTransport,lease,invocation,()->cancelled.getAsBoolean()||!current());
-            synchronized(this){check(cancelled);long remaining=additionalSourceBudget();
-                java.util.ArrayList<JSONObject> added=new java.util.ArrayList<>();boolean deferred=result.sourceObservationDeferred();
-                for(JSONObject p:result.sources()){String root=p.getString("sourceRoot");if(nativeVisualSources.containsKey(root)||semanticPairSources.containsKey(root))continue;long bytes=sourceBytes(p);if(bytes>remaining){deferred=true;continue;}remaining-=bytes;added.add(p);}
-                ControlSourceVisualObjectiveEvidence.bindSameRaster(original,result.sameDecodedRaster(),added);
-                for(JSONObject p:added)nativeVisualSources.put(p.getString("sourceRoot"),p);
-                // No evidence because a memory/observer grant was exhausted
-                // is not a completed source qualification or cached absence.
-                if(!deferred)acquiredAnalyses.add(key);
-            }
+            synchronized(this){check(cancelled);if(acquiredAnalyses.contains(key)||!activeTurnAnalyses.add(key))return null;String scope=prepareSourceCache(cancelled);lease=sourceCacheRegistered?scope:null;invocation=activeInvocation;}
+            return new NativeRasterObservation(key,ControlSourceVisualObjectiveEvidence.inspectFrozen(rgb,w,h,shapedPin,question,rawTransport,lease,invocation,()->cancelled.getAsBoolean()||!current()));
+        }
+        /** Caller holds the session lock and has rechecked the exact source. */
+        private void admitNativeVisual(JSONObject original,NativeRasterObservation observation)throws Exception{
+            if(observation==null)return;
+            var result=observation.result();long remaining=additionalSourceBudget();
+            java.util.ArrayList<JSONObject> added=new java.util.ArrayList<>();boolean deferred=result.sourceObservationDeferred();
+            for(JSONObject p:result.sources()){String root=p.getString("sourceRoot");if(nativeVisualSources.containsKey(root)||semanticPairSources.containsKey(root))continue;long bytes=sourceBytes(p);if(bytes>remaining){deferred=true;continue;}remaining-=bytes;added.add(p);}
+            ControlSourceVisualObjectiveEvidence.bindSameRaster(original,result.sameDecodedRaster(),added);
+            for(JSONObject p:added)nativeVisualSources.put(p.getString("sourceRoot"),p);
+            if(!deferred)acquiredAnalyses.add(observation.key());
+        }
+        private void nativeVisual(JSONObject original,byte[] rgb,int w,int h,String shapedPin,String question,BooleanSupplier cancelled)throws Exception{
+            NativeRasterObservation observation=acquireNativeVisual(rgb,w,h,shapedPin,question,cancelled);
+            synchronized(this){check(cancelled);admitNativeVisual(original,observation);}
         }
         private JSONObject inspect(String question,BooleanSupplier cancelled)throws Exception{return inspect(question,cancelled,true);}
         private JSONObject inspect(String question,BooleanSupplier cancelled,boolean nativeAnalysis)throws Exception{
@@ -1155,10 +1165,11 @@ final class ElysiumScreenUnderstanding {
                 try{icons=ControlVisualIconAsset.inspect(app,w,h,rgb,text,stop);}catch(InterruptedException stopped){throw stopped;}catch(Exception|OutOfMemoryError unavailable){}
                 try{layout=ControlVisualLayoutAsset.inspect(app,w,h,rgb,measurements,text,stop);}catch(InterruptedException stopped){throw stopped;}catch(Exception|OutOfMemoryError unavailable){}
                 try{text=ControlImageTextRecognition.refineDiagramNodes(w,h,rgb,layout,text,stop);}catch(InterruptedException stopped){throw stopped;}catch(RuntimeException|OutOfMemoryError unavailable){}
-                try{text=ControlImageTextRecognition.refineTable(w,h,rgb,text,question,stop);}catch(InterruptedException stopped){throw stopped;}catch(Exception|OutOfMemoryError unavailable){}
+                boolean refinedText=false;
+                try{text=ControlImageTextRecognition.refineTable(w,h,rgb,text,question,stop);refinedText=ControlVisualTableRefinement.applicable(question)&&text!=null&&text.resourceAdmitted();}catch(InterruptedException stopped){throw stopped;}catch(Exception|OutOfMemoryError unavailable){}
                 JSONObject source=ControlImageEvidence.source(hex.toString(),originalWidth,originalHeight,w,h,measurements,text,icons,layout);
                 if(nativeAnalysis)try{nativeVisual(source,rgb,w,h,hex.toString(),question,cancelled);}catch(InterruptedException stopped){throw stopped;}catch(Exception|OutOfMemoryError unavailable){/* Original frozen measurements remain available. */}
-                retainDecodedRaster(rgb,hex.toString(),cancelled);check(cancelled);return source;
+                retainDecodedRaster(rgb,hex.toString(),cancelled);synchronized(this){check(cancelled);if(refinedText)acquiredAnalyses.add(ElysiumFrozenSourceReobservation.textKey(question));}return source;
             }finally{Arrays.fill(jpeg,(byte)0);if(rgb!=null)Arrays.fill(rgb,(byte)0);if(row!=null)Arrays.fill(row,0);if(bitmap!=null)bitmap.recycle();}
         }
         private static void addFacts(JSONObject target,JSONObject added)throws Exception{
@@ -1173,25 +1184,35 @@ final class ElysiumScreenUnderstanding {
          * needs a previously unobserved mechanism, using the original pixels. */
         private void enrich(String question,BooleanSupplier cancelled)throws Exception{
             String pixelKey=ControlImageMeasurements.exactPixelObjective(question)?"pixel:"+NexusLibraryProtocol.hash(question.getBytes(java.nio.charset.StandardCharsets.UTF_8)):"";
-            boolean uiNeed=ControlVisualInterfaceEvidence.applicable(question),sceneNeed=ControlVisualSceneEvidence.applicable(null,question);
-            JSONObject original;boolean pixel,ui,scene,nativeNeed;
-            synchronized(this){check(cancelled);original=reviewed;pixel=!pixelKey.isEmpty()&&!acquiredAnalyses.contains(pixelKey);ui=uiNeed&&!acquiredAnalyses.contains("interface");scene=sceneNeed&&!acquiredAnalyses.contains("scene");nativeNeed=!acquiredAnalyses.contains(nativeObjectiveKey(question));}
-            if(!pixel&&!ui&&!scene&&!nativeNeed)return;
-            byte[] jpeg=null,rgb=copyDecodedRaster(original.getString("sourceRevision"),cancelled);Bitmap bitmap=null;int[] row=null;
+            JSONObject original;boolean pixel,nativeNeed;Set<String> priorLocal;ControlScreenContext.Session exactCapture;long exactFrozen,exactGeneration;int exactWidth,exactHeight,exactOriginalWidth,exactOriginalHeight;
+            synchronized(this){check(cancelled);original=reviewed;pixel=!pixelKey.isEmpty()&&!acquiredAnalyses.contains(pixelKey);nativeNeed=!acquiredAnalyses.contains(nativeObjectiveKey(question));priorLocal=Set.copyOf(acquiredAnalyses);exactCapture=capture;exactFrozen=frozenElapsed;exactGeneration=generation;exactWidth=expectedWidth;exactHeight=expectedHeight;exactOriginalWidth=originalWidth;exactOriginalHeight=originalHeight;}
+            BooleanSupplier exactStop=()->{synchronized(this){return cancelled.getAsBoolean()||!current()||reviewed!=original||capture!=exactCapture||frozenElapsed!=exactFrozen||generation!=exactGeneration;}};
+            boolean localNeed=ElysiumFrozenSourceReobservation.needed(original,question,priorLocal);
+            if(!pixel&&!localNeed&&!nativeNeed)return;
+            byte[] jpeg=null,rgb=copyDecodedRaster(original.getString("sourceRevision"),exactStop);Bitmap bitmap=null;int[] row=null;
             try{
-                int w=expectedWidth,h=expectedHeight;
-                if(rgb==null){jpeg=copyFrame(cancelled);bitmap=BitmapFactory.decodeByteArray(jpeg,0,jpeg.length);if(bitmap==null||bitmap.getWidth()!=w||bitmap.getHeight()!=h)throw new SecurityException("frozen_visual_raster_changed");
+                int w=exactWidth,h=exactHeight;
+                if(rgb==null){jpeg=copyFrame(exactStop);bitmap=BitmapFactory.decodeByteArray(jpeg,0,jpeg.length);if(bitmap==null||bitmap.getWidth()!=w||bitmap.getHeight()!=h)throw new SecurityException("frozen_visual_raster_changed");
                 rgb=new byte[w*h*3];row=new int[w];
-                for(int y=0;y<h;y++){check(cancelled);bitmap.getPixels(row,0,w,0,y,w,1);for(int x=0;x<w;x++){int v=row[x],i=(y*w+x)*3;rgb[i]=(byte)(v>>>16);rgb[i+1]=(byte)(v>>>8);rgb[i+2]=(byte)v;}}}
+                for(int y=0;y<h;y++){check(exactStop);bitmap.getPixels(row,0,w,0,y,w,1);for(int x=0;x<w;x++){int v=row[x],i=(y*w+x)*3;rgb[i]=(byte)(v>>>16);rgb[i+1]=(byte)(v>>>8);rgb[i+2]=(byte)v;}}}
                 MessageDigest hash=MessageDigest.getInstance("SHA-256");hash.update(ByteBuffer.allocate(8).putInt(w).putInt(h).array());StringBuilder hex=new StringBuilder();for(byte v:hash.digest(rgb))hex.append(String.format(java.util.Locale.ROOT,"%02x",v&255));
                 if(!original.getString("sourceRevision").equals(hex.toString()))throw new SecurityException("frozen_visual_raster_changed");
-                retainDecodedRaster(rgb,hex.toString(),cancelled);
-                JSONObject enriched=new JSONObject(original.toString());BooleanSupplier stop=()->cancelled.getAsBoolean()||!current();Set<String> done=new HashSet<>();
-                if(pixel){var specific=ControlImageMeasurements.inspect(question,originalWidth,originalHeight,w,h,rgb,stop);addFacts(enriched,ControlImageEvidence.source(hex.toString(),originalWidth,originalHeight,w,h,specific));done.add(pixelKey);}
-                if(ui)try{var measurements=ControlImageMeasurements.inspect(ControlImageMeasurements.DEFAULT_QUESTION,originalWidth,originalHeight,w,h,rgb,stop);ControlVisualInterfaceEvidence.append(enriched,w,h,rgb,measurements,stop);done.add("interface");}catch(InterruptedException stopped){throw stopped;}catch(Exception|OutOfMemoryError unavailable){}
-                if(scene)try{ControlVisualSceneEvidence.appendToReviewedSource(enriched,ControlVisualSceneEvidence.inspect(w,h,rgb,stop));done.add("scene");}catch(InterruptedException stopped){throw stopped;}catch(Exception|OutOfMemoryError unavailable){}
-                if(nativeNeed)try{nativeVisual(enriched,rgb,w,h,hex.toString(),question,cancelled);}catch(InterruptedException stopped){throw stopped;}catch(Exception|OutOfMemoryError unavailable){}
-                synchronized(this){check(cancelled);reviewed=enriched;acquiredAnalyses.addAll(done);}
+                retainDecodedRaster(rgb,hex.toString(),exactStop);
+                JSONObject enriched=new JSONObject(original.toString());Set<String> done=new HashSet<>();
+                if(pixel){var specific=ControlImageMeasurements.inspect(question,exactOriginalWidth,exactOriginalHeight,w,h,rgb,exactStop);addFacts(enriched,ControlImageEvidence.source(hex.toString(),exactOriginalWidth,exactOriginalHeight,w,h,specific));done.add(pixelKey);}
+                if(localNeed){var local=ElysiumFrozenSourceReobservation.observe(enriched,exactOriginalWidth,exactOriginalHeight,w,h,rgb,question,priorLocal,exactStop);done.addAll(local.observed());}
+                if(Math.max(0,sourceBytes(enriched)-sourceBytes(original))>additionalSourceBudget()){enriched=new JSONObject(original.toString());done.clear();}
+                NativeRasterObservation observation=null;
+                if(nativeNeed)try{observation=acquireNativeVisual(rgb,w,h,hex.toString(),question,exactStop);}catch(InterruptedException stopped){throw stopped;}catch(Exception|OutOfMemoryError unavailable){}
+                synchronized(this){
+                    check(exactStop);
+                    // Both the binding on the original and the corresponding
+                    // projection source map become visible together. A Stop
+                    // before this point cannot leave orphan native roots in
+                    // the still-open foreground session's next turn.
+                    try{admitNativeVisual(enriched,observation);}catch(Exception|OutOfMemoryError unavailable){}
+                    reviewed=enriched;acquiredAnalyses.addAll(done);
+                }
             }finally{if(jpeg!=null)Arrays.fill(jpeg,(byte)0);if(rgb!=null)Arrays.fill(rgb,(byte)0);if(row!=null)Arrays.fill(row,0);if(bitmap!=null)bitmap.recycle();}
         }
         private synchronized void retireReviewedEndpoint(){if(lastReviewedEndpoint!=null){Arrays.fill(lastReviewedEndpoint,(byte)0);lastReviewedEndpoint=null;}lastReviewedEndpointPairRoot=null;lastReviewedEndpointSamplePin=null;lastSemanticPreviewElapsed=-1;}

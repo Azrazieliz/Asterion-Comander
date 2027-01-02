@@ -20,7 +20,8 @@ import java.util.List;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.BooleanSupplier;
 
-/** Local private journal for signed-in Downloads, with no network or session material. */
+/** Local journal for verified foreground Browser saves, with no source URL
+ * or session material. Private-tab saves leave only their owner-selected file. */
 final class BrowserDownloadReceipts {
     static final String DIRECTORY=Environment.DIRECTORY_DOWNLOADS+"/Asterion Browser/";
     static final String EXACT_PENDING=MediaStore.MediaColumns.IS_PENDING+"=? AND "+
@@ -62,9 +63,9 @@ final class BrowserDownloadReceipts {
         int removed=context.getContentResolver().delete(scoped(uri),EXACT_PENDING,pendingArgs(context,pending));
         if(removed!=1&&identity(context,uri)!=null)throw new IOException("Pending Downloads cleanup not verified.");
     }
-    static void admit(Context context,Uri uri)throws Exception{
+    static void admit(Context context,Uri uri,boolean privateSave)throws Exception{
         if(!validUri(uri))throw new IOException("Unrecognized pending Downloads destination.");
-        JSONObject pending=new JSONObject().put("uri",uri.toString());
+        JSONObject pending=new JSONObject().put("uri",uri.toString()).put("private_save",privateSave);
         if(!prefs(context).edit().putString(ACTIVE_KEY,pending.toString()).commit())
             throw new IOException("Could not record the pending download.");
     }
@@ -99,6 +100,14 @@ final class BrowserDownloadReceipts {
     }
     static void recordVisible(Context context,Row output)throws Exception{
         SharedPreferences store=prefs(context);
+        JSONObject pending=new JSONObject(store.getString(ACTIVE_KEY,"{}"));
+        if(!output.uri().toString().equals(pending.optString("uri")))throw new IOException("Pending receipt changed.");
+        // A private save is explicitly retained as an Android file, not as
+        // a persistent Browser receipt. Recovery applies the same rule.
+        if(pending.optBoolean("private_save",false)){
+            if(!store.edit().remove(ACTIVE_KEY).commit())throw new IOException("Private download cleanup not confirmed.");
+            return;
+        }
         JSONArray old=new JSONArray(store.getString(SAVED_KEY,"[]")),next=new JSONArray();
         next.put(new JSONObject().put("uri",output.uri().toString()).put("name",output.name())
             .put("bytes",output.bytes()).put("sha256",output.sha256()));

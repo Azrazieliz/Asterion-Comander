@@ -336,6 +336,7 @@ public final class ElysiumOverlayService extends Service {
 
         }
         if(presence!=null)presence.setVisibility(allowed?View.VISIBLE:View.GONE);
+        if(runtime!=null&&registered)runtime.setOverlayResourceForeground(this,allowed&&!passive&&!retiring);
         return changed&&allowed;
     }
     @Override public void onCreate(){
@@ -434,7 +435,7 @@ public final class ElysiumOverlayService extends Service {
         IntentFilter filter=new IntentFilter();filter.addAction(Intent.ACTION_SCREEN_OFF);
         filter.addAction(Intent.ACTION_SCREEN_ON);filter.addAction(Intent.ACTION_USER_PRESENT);filter.addAction(NotificationManager.ACTION_INTERRUPTION_FILTER_CHANGED);
         if(Build.VERSION.SDK_INT>=33)registerReceiver(screen,filter,RECEIVER_NOT_EXPORTED);else registerReceiver(screen,filter);
-        registered=true;current=new java.lang.ref.WeakReference<>(this);runtime.attach();runtime.addObserver(observer);settings.edit().putBoolean("visible",true).putBoolean("passive",false).apply();
+        registered=true;current=new java.lang.ref.WeakReference<>(this);runtime.attachOverlayResourceOwner(this);runtime.addObserver(observer);settings.edit().putBoolean("visible",true).putBoolean("passive",false).apply();
         checkOverlayGrant();if(retiring)return;
         setScreenAvailable(displayReady());
         reportInteraction("show");refresh();
@@ -603,6 +604,7 @@ public final class ElysiumOverlayService extends Service {
             windows.updateViewLayout(presence,layout);
             presence.setImportantForAccessibility(requested?View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS:View.IMPORTANT_FOR_ACCESSIBILITY_AUTO);
             passive=requested;
+            if(runtime!=null)runtime.setOverlayResourceForeground(this,screenOn&&!passive&&!retiring&&displayReady());
             // Keep a tangible way to reach the controls when the window itself no longer receives input.
             if(notices!=null)notices.notify(NOTICE,notification());
             settings.edit().putBoolean("passive",requested).apply();
@@ -618,7 +620,9 @@ public final class ElysiumOverlayService extends Service {
         if(quiet){clearInitiative();retireWorkerPresence();}else refresh();reportInteraction("quiet");
     }
     private void hide(){
-        if(retiring)return;retiring=true;screenOn=false;retireWorkerPresence();
+        if(retiring)return;retiring=true;screenOn=false;
+        if(runtime!=null&&registered)runtime.setOverlayResourceForeground(this,false);
+        retireWorkerPresence();
         if(presence!=null)presence.setVisibility(View.GONE);
         if(floating!=null)floating.clear();
         observation.stop();retireScreenTranslation();clearInitiative();frames.invalidate();cancelGesture(false);
@@ -1781,7 +1785,7 @@ public final class ElysiumOverlayService extends Service {
         reposition();
     }
     @Override public void onDestroy(){
-        alive=false;retireWorkerPresence();if(pendingReflectionHandoff!=null){pendingReflectionHandoff.cancel();pendingReflectionHandoff=null;}if(pendingInitiativeHandoff!=null){pendingInitiativeHandoff.cancel();pendingInitiativeHandoff=null;}stopWatchingOverlayGrant();if(current.get()==this)current.clear();if(floating!=null)floating.clear();frames.invalidate();observation.stop();retireScreenTranslation();clearInitiative();cancelGesture(false);ui.removeCallbacksAndMessages(null);if(runtime!=null){runtime.removeObserver(observer);if(registered)runtime.detach();}
+        alive=false;retireWorkerPresence();if(pendingReflectionHandoff!=null){pendingReflectionHandoff.cancel();pendingReflectionHandoff=null;}if(pendingInitiativeHandoff!=null){pendingInitiativeHandoff.cancel();pendingInitiativeHandoff=null;}stopWatchingOverlayGrant();if(current.get()==this)current.clear();if(floating!=null)floating.clear();frames.invalidate();observation.stop();retireScreenTranslation();clearInitiative();cancelGesture(false);ui.removeCallbacksAndMessages(null);if(runtime!=null){runtime.removeObserver(observer);if(registered)runtime.detachOverlayResourceOwner(this);}
         if(settings!=null){settings.unregisterOnSharedPreferenceChangeListener(preferenceChanged);settings.edit().putBoolean("visible",false).putBoolean("passive",false).apply();if(registered)reportInteraction("hide");}reads.shutdown();screenTranslationWork.shutdownNow();
         if(registered)unregisterReceiver(screen);
         // Completed gestures are saved on release. Writing the cached frame here

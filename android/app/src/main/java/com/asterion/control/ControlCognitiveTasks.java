@@ -1041,6 +1041,18 @@ public final class ControlCognitiveTasks implements AutoCloseable {
                 .put("suspensionReason",stop.getValue()).put("updatedAt",now);
         });
     }
+    /** Exact active native invocation IDs, without allocating a snapshot of
+     * historical requests/results during actual memory pressure. A successor
+     * attempt on the same task never inherits an older stop signal. */
+    synchronized java.util.List<String> suspendedNativeInvocations(){
+        java.util.ArrayList<String> stopped=new java.util.ArrayList<>();
+        for(Execution execution:active.values()){
+            JSONObject task=tasks.get(execution.id);
+            if(task!=null&&"suspend".equals(task.optString("requestedControl"))&&
+                task.optLong("attempts")==execution.attempt)stopped.add("work:"+execution.id+":"+execution.attempt);
+        }
+        return java.util.List.copyOf(stopped);
+    }
     public void updateHealth(JSONObject telemetry)throws Exception{
         synchronized(this){
             // Device pressure can change while the task store is unavailable.

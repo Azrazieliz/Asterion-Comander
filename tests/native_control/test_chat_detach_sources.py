@@ -15,8 +15,9 @@ def test_detach_preserves_draft_and_scope_and_rejects_stale_clicks(tmp_path):
     src = Path(__file__).resolve().parents[2] / "android/app/src/main/java/com/asterion/control"
     activity = (src / "AssistantActivity.java").read_text()
     create = activity[activity.index('        selectedDocument=control('):activity.index('        box.addView(selectedDocument);')]
+    create = create.split('\n        selectedDocument.setSingleLine')[0]+'\n'
     methods = activity[activity.index('    private boolean managementCurrent('):activity.index('    private void rename()')]
-    start = activity.index('        bindDraftSource(c);', activity.index('        title.setText(c.title);'))
+    start = activity.index('        bindDraftSource(c);')
     # This fixture drives the production source-binding callback, not the
     # unrelated native runtime status label in the surrounding render method.
     render = activity[start:activity.index('\n', start)]
@@ -39,6 +40,14 @@ final class DetachHost {
         void setOnClickListener(java.util.function.Consumer<View> callback){click=callback;}
         Runnable capture(){var handler=click;return ()->handler.accept(this);}
     }
+    static class TurnAction {
+        final String label;final Runnable run;
+        TurnAction(String label,Runnable run){this.label=label;this.run=run;}
+    }
+    static class SourceIntake { boolean active(){return false;} }
+    final SourceIntake sourceIntake=new SourceIntake();
+    void showUnifiedObjectiveContext(String scope){}
+    void reviewSelectedResearch(AssistantConversation owner){}
     static class AlertDialog {
         static class Builder {
             DetachHost host;
@@ -46,6 +55,11 @@ final class DetachHost {
             Builder setTitle(String value){return this;}
             Builder setMessage(String value){return this;}
             Builder setNegativeButton(String value,Runnable unused){return this;}
+            Builder setItems(String[] labels,java.util.function.BiConsumer<Object,Integer> action){
+                host.menu=new LinkedHashMap<>();
+                for(int i=0;i<labels.length;i++){int index=i;host.menu.put(labels[i],()->action.accept(null,index));}
+                return this;
+            }
             Builder setNeutralButton(String label,java.util.function.BiConsumer<Object,Integer> action){
                 host.pin=()->action.accept(null,1);return this;
             }
@@ -62,6 +76,15 @@ final class DetachHost {
     int saves,changed;
     View selectedDocument;
     Runnable confirm,pin;
+    Map<String,Runnable> menu=new LinkedHashMap<>();
+    void choose(String prefix){
+        Runnable action=menu.entrySet().stream().filter(e->e.getKey().startsWith(prefix)).map(Map.Entry::getValue).findFirst().orElseThrow();
+        menu.clear();action.run();
+    }
+    void detach(Runnable tap,boolean browser){
+        tap.run();choose(browser?"Detach browser captures":"Detach project context");
+        check(confirm!=null,"Missing explicit detach confirmation");confirm.run();confirm=null;
+    }
     boolean idle(){return !busy;}
     boolean canLeaveFileEdit(){return !editing;}
     void notice(String value){notice=value;}
@@ -100,18 +123,18 @@ final class DetachHost {
         check(saves==0&&confirm==null,"Busy source changed");
         alive=false;tap.run();alive=true;
         check(saves==0&&confirm==null,"Destroyed Activity detached a source");
-        if(research){
-            tap.run();check(confirm!=null&&saves==0,"Capture detachment should require confirmation");
-            var prior=confirm;confirm=null;
-            owner.replaceDraft("changed");prior.run();owner.replaceDraft(draft);
-            check(saves==0&&owner.researchSelection==selection,"Stale confirmation removed reviewed captures");
-            review=owner.review();
-        }
-        fail=true;tap.run();if(research){confirm.run();confirm=null;}
+        tap.run();check(confirm==null&&saves==0,"Context review itself must not detach sources");
+        choose(research?"Detach browser captures":"Detach project context");
+        check(confirm!=null&&saves==0,"Detachment should require confirmation");
+        var prior=confirm;confirm=null;
+        owner.replaceDraft("changed");prior.run();owner.replaceDraft(draft);
+        check(saves==0&&owner.researchSelection==selection,"Stale confirmation removed reviewed captures");
+        review=owner.review();
+        fail=true;detach(tap,research);
         check(saves==1&&review.matches(owner)&&owner.researchSelection==selection&&
             (research||owner.pendingSourceId.equals("document-1")&&owner.pendingSourceName.equals("Local.txt"))&&
             owner.draft().equals(draft),"Save failure lost source, draft or edit identity");
-        fail=false;tap.run();if(research){check(confirm!=null,"Missing fresh confirmation");confirm.run();confirm=null;}
+        fail=false;detach(tap,research);
         check(saves==2&&owner.researchSelection==null&&owner.pendingSourceId.isEmpty()&&owner.pendingSourceName.isEmpty()&&
             owner.draft().equals(draft)&&owner.draftVersion()==review.draftVersion()&&owner.project.equals(project)&&
             owner.revision==review.revision()+1&&owner.messages.isEmpty()&&selectedDocument.visibility==View.GONE,
@@ -127,21 +150,23 @@ final class DetachHost {
         DetachHost h=new DetachHost();var owner=h.conversation;
         var pin=new AssistantProjectSelection.WorkRef(UUID.randomUUID().toString(),"Reviewed acquired model","a".repeat(64),"b".repeat(64));
         owner.selectNativeModel(pin);var previousContext=new org.json.JSONObject();owner.savedReviewedContinuation=previousContext;h.render();
-        check(h.selectedDocument.visibility==View.VISIBLE&&h.selectedDocument.desc.contains("Reviewed model"),"Persistent model choice is not visible or detachable");
-        var tap=h.selectedDocument.capture();h.fail=true;tap.run();
+        check(h.selectedDocument.visibility==View.VISIBLE&&h.selectedDocument.desc.toLowerCase(java.util.Locale.ROOT).contains("reviewed"),"Persistent model choice is not visible or detachable");
+        var tap=h.selectedDocument.capture();h.fail=true;h.detach(tap,false);
         check(owner.selectedNativeModel.equals(pin)&&owner.savedReviewedContinuation==previousContext,"Failed save lost persistent model pin or its saved continuation");
-        h.fail=false;tap.run();
+        h.fail=false;h.detach(tap,false);
         check(owner.selectedNativeModel==null&&owner.savedReviewedContinuation==null&&h.selectedDocument.visibility==View.GONE,"Detach did not clear reviewed model identity and history continuation");
         DetachHost sources=new DetachHost();var pinnedOwner=sources.conversation;
         var selection=new AssistantProjectSelection(pinnedOwner.project,List.of(
             new AssistantProjectSelection.Ref(UUID.randomUUID().toString(),"Project original","a".repeat(64),22)));
         pinnedOwner.selectReviewedSources(selection);sources.render();
-        sources.selectedDocument.capture().run();check(sources.pin!=null&&sources.confirm!=null,"Missing explicit pin or detach option");
-        sources.fail=true;sources.pin.run();check(pinnedOwner.pinnedReviewedSources==null,"Failed history save installed a persistent source pin");
-        sources.fail=false;sources.pin.run();check(pinnedOwner.pinnedReviewedSources!=null&&pinnedOwner.pinnedReviewedSources.refs.equals(selection.refs),"Exact reviewed source pin not saved");
+        sources.selectedDocument.capture().run();check(sources.menu.keySet().stream().anyMatch(x->x.startsWith("Keep reviewed sources"))&&sources.menu.keySet().stream().anyMatch(x->x.startsWith("Detach project context")),"Missing explicit pin or detach option");
+        sources.fail=true;sources.choose("Keep reviewed sources");sources.confirm.run();sources.confirm=null;
+        check(pinnedOwner.pinnedReviewedSources==null,"Failed history save installed a persistent source pin");
+        sources.fail=false;sources.selectedDocument.capture().run();sources.choose("Keep reviewed sources");sources.confirm.run();sources.confirm=null;
+        check(pinnedOwner.pinnedReviewedSources!=null&&pinnedOwner.pinnedReviewedSources.refs.equals(selection.refs),"Exact reviewed source pin not saved");
         pinnedOwner.pendingReviewedSources=null;sources.render();
         check(sources.selectedDocument.desc.contains("Pinned:"),"Pinned reviewed source identity not visible");
-        sources.selectedDocument.capture().run();
+        sources.detach(sources.selectedDocument.capture(),false);
         check(pinnedOwner.pinnedReviewedSources==null&&sources.selectedDocument.visibility==View.GONE,"Detach did not remove persistent reviewed evidence pin");
         // Native research records carry only the original wording digest.
         // Capture return must prepare the actual earlier owner question,

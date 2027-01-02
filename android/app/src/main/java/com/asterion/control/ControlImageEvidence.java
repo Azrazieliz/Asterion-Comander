@@ -29,6 +29,42 @@ final class ControlImageEvidence {
         JSONArray arguments=new JSONArray(java.util.Arrays.asList(values));
         facts.put(observed(root,predicate+":"+sha(arguments.toString()),predicate,arguments));
     }
+    /** New observations of exact raster text regions use spatial identity,
+     * never the position of a line in a newly sorted recognizer result. An
+     * overlapping candidate is not another physical label. */
+    private record OcrRegion(String identity,int left,int top,int right,int bottom,String text) {
+        boolean overlaps(ControlVisualTextLines.Line line){return Math.min(right,line.right())>Math.max(left,line.left())&&Math.min(bottom,line.bottom())>Math.max(top,line.top());}
+    }
+    static void appendReobservedText(JSONObject source,int width,int height,ControlVisualTextLines.Result result,String objectivePin)throws Exception{
+        String root=source.getString("sourceRoot");if(!root.equals("reviewed-image:"+source.getString("sourceRevision"))||!objectivePin.matches("[0-9a-f]{64}")||!result.resourceAdmitted()||!result.modelRevision().matches("[0-9a-f]{64}"))throw new SecurityException("original_ocr_reobservation_scope");
+        JSONArray facts=source.getJSONArray("facts");java.util.Map<String,String> words=new java.util.HashMap<>();java.util.List<JSONArray> bounds=new java.util.ArrayList<>();java.util.Set<String> ids=new java.util.HashSet<>();
+        for(int i=0;i<facts.length();i++){JSONObject fact=facts.getJSONObject(i),atom=fact.getJSONObject("atom");ids.add(fact.getString("id"));JSONArray a=atom.getJSONArray("arguments");if("local_ocr_candidate_text".equals(atom.optString("predicate"))&&a.length()==2)words.put(a.getString(0),a.getString(1));else if("local_ocr_candidate_bounds".equals(atom.optString("predicate"))&&a.length()==5)bounds.add(a);}
+        java.util.List<OcrRegion> regions=new java.util.ArrayList<>();for(JSONArray a:bounds)regions.add(new OcrRegion(a.getString(0),a.getInt(1),a.getInt(2),a.getInt(3),a.getInt(4),words.get(a.getString(0))));
+        JSONArray receipt=new JSONArray().put(root).put(objectivePin).put(result.modelRevision()).put(result.lines().size());JSONObject scoped=observed(root,"local_ocr_original_raster_reobservation_scope:"+sha(receipt.toString()),"local_ocr_original_raster_reobservation_scope",receipt);if(ids.add(scoped.getString("id")))facts.put(scoped);
+        for(var line:result.lines()){
+            if(line.left()<0||line.top()<0||line.right()>width||line.bottom()>height||line.left()>=line.right()||line.top()>=line.bottom()||line.admitted()<2||line.admitted()>line.total()||line.text().isBlank())continue;
+            JSONArray box=new JSONArray().put(line.left()).put(line.top()).put(line.right()).put(line.bottom());
+            java.util.List<OcrRegion> overlap=regions.stream().filter(r->r.overlaps(line)).toList();
+            if(!overlap.isEmpty()){
+                // Keep the existing entity. Record a competing actual reading
+                // only as a hypothesis, not a second independently located object.
+                if(overlap.size()==1&&!line.text().equals(overlap.get(0).text())){
+                    JSONArray args=new JSONArray().put(overlap.get(0).identity()).put(box).put(line.text()).put(line.tentative()).put(line.admitted()).put(line.total()).put(result.modelRevision()).put(objectivePin);
+                    JSONObject f=observed(root,"ocr-reobservation-alternative:"+sha(args.toString()),"local_ocr_reobserved_alternative_hypothesis",args).put("epistemic","hypothesis");if(ids.add(f.getString("id")))facts.put(f);
+                }
+                continue;
+            }
+            String regionPin=sha(box.toString()),entity=root+":ocr-line:reobserved-"+regionPin;
+            // The same exact region keeps its identity across objectives; an
+            // equal label at a different non-overlapping region is distinct.
+            relation(facts,root,"local_ocr_candidate",root,entity);relation(facts,root,"local_ocr_candidate_text",entity,line.text());relation(facts,root,"local_ocr_tentative_text",entity,line.tentative());
+            relation(facts,root,"local_ocr_candidate_bounds",entity,line.left(),line.top(),line.right(),line.bottom());relation(facts,root,"local_ocr_candidate_support",entity,line.admitted(),line.total());
+            if(!line.recognitionContext().isEmpty()&&line.contextualModelRevision().matches("[a-f0-9]{64}")&&line.contextualEvaluationExamples()>0&&line.contextualEvaluationWrong()>=0&&line.contextualEvaluationWrong()<=line.contextualEvaluationExamples())relation(facts,root,"local_ocr_contextual_reading",entity,line.recognitionContext(),line.contextualModelRevision(),line.contextualEvaluationExamples(),line.contextualEvaluationWrong());
+            relation(facts,root,"local_ocr_original_raster_reobservation",entity,root,objectivePin,result.modelRevision(),box);
+            facts.put(observed(root,"ocr-reobserved-hypothesis:"+regionPin,"image_text_hypothesis",new JSONArray().put(entity).put(line.tentative())).put("epistemic","hypothesis"));
+            regions.add(new OcrRegion(entity,line.left(),line.top(),line.right(),line.bottom(),line.text()));
+        }
+    }
     static JSONObject source(String pin,int originalWidth,int originalHeight,int width,int height,
                              ControlImageMeasurements.Result measured)throws Exception{
         return source(pin,originalWidth,originalHeight,width,height,measured,null);

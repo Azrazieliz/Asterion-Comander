@@ -255,6 +255,8 @@ public final class AssistantActivity extends Activity {
         artifactStatus.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);root.addView(artifactStatus);
         LinearLayout box=DesignSystem.vertical(this);box.setPadding(dp(12),dp(6),dp(12),dp(10));
         selectedDocument=control("",()->{}); // Bound to the displayed source during render.
+        selectedDocument.setSingleLine(true);
+        selectedDocument.setEllipsize(android.text.TextUtils.TruncateAt.END);
         box.addView(selectedDocument);
         composer=new EditText(this);composer.setTextColor(text);composer.setTextSize(16);composer.setHintTextColor(muted);composer.setHint("Message Asterion");
         composer.setMaxLines(7);composer.setMinLines(1);composer.setPadding(dp(14),dp(12),dp(14),dp(12));
@@ -761,10 +763,6 @@ public final class AssistantActivity extends Activity {
                 TextView empty=label("Asterion Control",26,text,true);empty.setPadding(0,dp(60),0,dp(8));body.addView(empty);
                 body.addView(label("Start a conversation or ask for help with a task.",14,muted,false));
             }
-            if(c.researchSelection!=null){
-                TextView selectedSources=control("Review "+c.researchSelection.ids.size()+" selected captures",()->reviewSelectedResearch(c));
-                body.addView(selectedSources);
-            }
             for(int i=0;i<c.messages.size();i++){
                 AssistantConversation.Message m=c.messages.get(i);final int index=i;
                 boolean user=m.role.equals("user");
@@ -795,7 +793,7 @@ public final class AssistantActivity extends Activity {
                         android.widget.Button export=new android.widget.Button(this);export.setText(AssistantNativeSkillPublication.supports(m.nativePublication)?"Save exact native skill capsule…":choice.label(!m.state.equals("completed")||AssistantNativeOfficePublication.supports(m.nativePublication)||AssistantNativeVisualDocumentPublication.supports(m.nativePublication)));
                         export.setOnClickListener(v->exportNativePublication(c,m,choice));answer.addView(export);
                         if(AssistantNativeSkillPublication.supports(m.nativePublication)&&!c.privateWindows()&&!c.project.isBlank()){android.widget.Button useSkill=new android.widget.Button(this);useSkill.setText("Keep as an inactive Work skill…");useSkill.setOnClickListener(v->reviewGeneratedSkill(c,m,choice));answer.addView(useSkill);}
-                        if(AssistantNativeOfficePublication.supports(m.nativePublication)&&ControlOfficeSourceProjection.supports(choice.mime())){android.widget.Button reviseOffice=new android.widget.Button(this);reviseOffice.setText("Analyze or revise "+choice.filename()+" locally…");reviseOffice.setOnClickListener(v->reviewGeneratedOffice(c,m,choice));answer.addView(reviseOffice);}
+                        if(AssistantNativeOfficePublication.supports(m.nativePublication)&&ControlOfficeSourceProjection.ordinaryDocumentSupports(choice.mime())){android.widget.Button reviseOffice=new android.widget.Button(this);reviseOffice.setText((ControlOfficeSourceProjection.DOCX.equals(choice.mime())?"Revise ":"Analyze or revise ")+choice.filename()+" locally…");reviseOffice.setOnClickListener(v->reviewGeneratedOffice(c,m,choice));answer.addView(reviseOffice);}
                     }
                 }
                 if(!c.privateWindows()&&!m.state.equals("running")){
@@ -1028,19 +1026,24 @@ public final class AssistantActivity extends Activity {
             documentLabel+=(documentLabel.isEmpty()?"":" + ")+"Reviewed model: "+model.name();
         String label=captures==null?documentLabel:captures.ids.size()+" browser captures"+(documents?" + "+documentLabel:"");
         selectedDocument.setVisibility(attached?View.VISIBLE:View.GONE);
-        selectedDocument.setText(attached?label+"   ×":"");
-        selectedDocument.setContentDescription(!attached?"":captures==null?"Remove "+documentLabel:"Detach "+label);
+        String compact=documents&&captures!=null?"Project context + "+captures.ids.size()+" browser captures":
+            captures!=null?captures.ids.size()+" browser captures":documentLabel;
+        selectedDocument.setText(attached?"Context · "+compact+"  ›":"");
+        selectedDocument.setContentDescription(!attached?"":"Review attached context: "+label);
+        String exactDocumentLabel=documentLabel;
         selectedDocument.setOnClickListener(!attached?null:v->{
             if(!alive||session.conversation!=owner||owner.revision!=revision||owner.researchSelection!=captures||owner.pendingReviewedSources!=reviewed||
                 owner.pinnedReviewedSources!=pinned||owner.selectedNativeModel!=model||!owner.pendingSourceId.equals(id)||!idle())return;
             // Editing the draft since render is normal. Once a dialog opens,
             // however, its confirmation must still refer to that exact draft.
             AssistantConversation.Review review=owner.review();
-            Runnable detach=()->{
-                if(!managementCurrent(review)||owner.researchSelection!=captures||owner.pendingReviewedSources!=reviewed||
-                    owner.pinnedReviewedSources!=pinned||owner.selectedNativeModel!=model||!owner.pendingSourceId.equals(id))return;
+            java.util.function.BooleanSupplier current=()->managementCurrent(review)&&!sourceIntake.active()&&
+                owner.researchSelection==captures&&owner.pendingReviewedSources==reviewed&&owner.pinnedReviewedSources==pinned&&
+                owner.selectedNativeModel==model&&owner.pendingSourceId.equals(id);
+            java.util.function.Consumer<Boolean> detach=browserOnly->{
+                if(!current.getAsBoolean())return;
                 var priorContinuation=owner.savedReviewedContinuation;
-                if(captures!=null)owner.researchSelection=null;
+                if(browserOnly)owner.researchSelection=null;
                 else{owner.pendingSourceId="";owner.pendingSourceName="";owner.pendingReviewedSources=null;owner.pinnedReviewedSources=null;owner.selectedNativeModel=null;}
                 owner.savedReviewedContinuation=null;
                 session.save(this);
@@ -1049,25 +1052,48 @@ public final class AssistantActivity extends Activity {
                     notice("Could not save this change. Your source and draft were kept.");return;
                 }
                 owner.revision++;session.clearReviewedContext(owner);
-                session.status="Detached. Review the draft before sending. Saved sources are unchanged.";
+                session.status=browserOnly?"Browser captures detached. Other attached context and draft are unchanged.":
+                    "Project context detached. Other attached context and draft are unchanged.";
                 session.changed();
             };
-            if(captures==null){
-                if(reviewed==null||reviewed.withoutNativeModel()==null){detach.run();return;}
-                new AlertDialog.Builder(this).setTitle("Reviewed source options")
-                    .setMessage("Keep these exact project source and native Work references attached to future conversation turns, or detach the currently attached references. Every turn checks that the original evidence is still available.")
-                    .setNeutralButton("Keep attached",(d,w)->{
-                        if(!managementCurrent(review)||owner.pendingReviewedSources!=reviewed||owner.pinnedReviewedSources!=pinned)return;
+            // The chip opens a context-specific review, never a detachment.
+            // Separate browser capture and project context withdrawals even
+            // when both are attached. Neither operation resubmits the draft.
+            java.util.List<TurnAction> actions=new java.util.ArrayList<>();
+            actions.add(new TurnAction(documents?"Review project context · "+exactDocumentLabel:"Choose project context",()->{
+                if(current.getAsBoolean())showUnifiedObjectiveContext(owner.project);
+            }));
+            if(captures!=null)actions.add(new TurnAction("Review "+captures.ids.size()+" selected browser captures",()->{
+                if(current.getAsBoolean())reviewSelectedResearch(owner);
+            }));
+            if(reviewed!=null&&reviewed.withoutNativeModel()!=null)actions.add(new TurnAction("Keep reviewed sources attached to future turns",()->{
+                if(!current.getAsBoolean())return;
+                new AlertDialog.Builder(this).setTitle("Keep these reviewed sources attached?")
+                    .setMessage("Future turns will reacquire live evidence from the exact selected project and Work references. This does not pin a model or send a message.")
+                    .setNegativeButton("Cancel",null).setPositiveButton("Keep attached",(d,w)->{
+                        if(!current.getAsBoolean())return;
                         try{owner.pinReviewedSources();session.save(this);}
                         catch(Exception invalid){owner.pinnedReviewedSources=pinned;notice("Could not pin these exact sources. Review the existing selection.");return;}
                         if(!session.persistenceIssue.isEmpty()){owner.pinnedReviewedSources=pinned;notice("Could not save the pinned source references.");return;}
                         owner.revision++;session.status="Exact reviewed sources will remain attached to this conversation.";session.changed();
-                    }).setNegativeButton("Cancel",null).setPositiveButton("Detach",(d,w)->detach.run()).show();
-                return;
-            }
-            new AlertDialog.Builder(this).setTitle("Detach browser captures?")
-                .setMessage("Remove the browser references from this conversation only. Any attached document, saved captures and draft stay intact. Nothing will be sent.")
-                .setNegativeButton("Keep attached",null).setPositiveButton("Detach",(d,w)->detach.run()).show();
+                    }).show();
+            }));
+            if(documents)actions.add(new TurnAction("Detach project context…",()->{
+                if(!current.getAsBoolean())return;
+                new AlertDialog.Builder(this).setTitle("Detach project context?")
+                    .setMessage("Remove the currently attached individual document, reviewed sources, pinned context and selected model from this conversation only. Browser research captures, saved sources and draft stay intact. Nothing will be sent.")
+                    .setNegativeButton("Keep attached",null).setPositiveButton("Detach",(d,w)->detach.accept(false)).show();
+            }));
+            if(captures!=null)actions.add(new TurnAction("Detach browser captures…",()->{
+                if(!current.getAsBoolean())return;
+                new AlertDialog.Builder(this).setTitle("Detach browser captures?")
+                    .setMessage("Remove the browser references from this conversation only. Any attached document, saved captures and draft stay intact. Nothing will be sent.")
+                    .setNegativeButton("Keep attached",null).setPositiveButton("Detach",(d,w)->detach.accept(true)).show();
+            }));
+            String[] labels=actions.stream().map(action->action.label).toArray(String[]::new);
+            new AlertDialog.Builder(this).setTitle("Attached context").setItems(labels,(d,i)->{
+                if(i>=0&&i<actions.size()&&current.getAsBoolean())actions.get(i).run.run();
+            }).setNegativeButton("Cancel",null).show();
         });
     }
     private void changeProject(){
@@ -1998,7 +2024,7 @@ public final class AssistantActivity extends Activity {
         }catch(Exception|OutOfMemoryError unavailable){runOnUiThread(()->{if(current.getAsBoolean())notice("The exact generated native capsule could not be verified.");});}});}catch(java.util.concurrent.RejectedExecutionException unavailable){notice("Local skill review unavailable.");}
     }
     private void reviewGeneratedOffice(AssistantConversation owner,AssistantConversation.Message source,AssistantNativePublication.Choice choice){
-        if(!idle()||session.conversation!=owner||session.artifactExport.active()||generatedOfficeRevision!=null&&generatedOfficeRevision.pending()||!ControlOfficeSourceProjection.supports(choice.mime()))return;
+        if(!idle()||session.conversation!=owner||session.artifactExport.active()||generatedOfficeRevision!=null&&generatedOfficeRevision.pending()||!ControlOfficeSourceProjection.ordinaryDocumentSupports(choice.mime()))return;
         JSONObject binding=source.nativePublication;String text=source.text,state=source.state,project=owner.project;
         java.util.function.BooleanSupplier current=()->alive&&session.conversation==owner&&owner.project.equals(project)&&owner.messages.contains(source)&&source.nativePublication==binding&&source.text.equals(text)&&source.state.equals(state);
         try{session.artifactExportWork.execute(()->{try{
