@@ -209,6 +209,63 @@ int shown=0;
         for(int i=0;findings!=null&&i<findings.length()&&shown<4;i++){JSONObject f=findings.optJSONObject(i),sig=f==null?null:f.optJSONObject("signature");if(sig==null)continue;String kind=f.optString("status");out.append("\n\n").append(switch(kind){case "direct-source-opposes-conditional-derivation"->"A direct statement conflicts with a conditional inference";case "conditional-derivations-oppose-one-another"->"The sources support opposing conditional inferences";case "direct-source-and-derivation-agree-in-polarity"->"A direct statement agrees with a conditional inference";default->"Conditional inference";}).append(": ").append(sig.optString("predicate")).append(" ").append(sig.optJSONArray("arguments")).append(".");java.util.LinkedHashSet<String> seen=new java.util.LinkedHashSet<>();JSONArray direct=f.optJSONArray("actualDirectStatements");for(int n=0;direct!=null&&n<direct.length()&&seen.size()<4;n++)studyCitation(seen,direct.optJSONObject(n));JSONArray proofs=f.optJSONArray("actualConditionalProofs");for(int n=0;proofs!=null&&n<proofs.length()&&seen.size()<8;n++){JSONObject pr=proofs.optJSONObject(n);JSONArray supports=pr==null?null:pr.optJSONArray("originalSupports");for(int k=0;supports!=null&&k<supports.length()&&seen.size()<8;k++)studyCitation(seen,supports.optJSONObject(k));}for(String line:seen)out.append("\n").append(line);shown++;}
         if(shown==0)out.append("\nNo verified cross-source inference was found in the selected material.");out.append("\n\nThese are readings of the selected sources, not independent proof of what happened. No further public requests were made.");return limitText(out.toString(),budget);
     }
+    /** Public research is delivered from the native objective assessment and
+     * exact retained claims, not a generic recursive JSON preview. Both
+     * polarities of an opposing cluster are indivisible in the preview. */
+    private static String publicStudyPreview(JSONObject result,int budget){
+        if(result==null||!"asterion.control.public-discovery-work-task/1".equals(result.opt("schema")))return null;
+        if(!Boolean.TRUE.equals(result.opt("complete"))||!Boolean.FALSE.equals(result.opt("objectiveComplete"))||!Boolean.FALSE.equals(result.opt("externalEffectsAuthorized")))return limitText("This public research has not produced settled source evidence.",budget);
+        JSONObject discovery=result.optJSONObject("discovery");JSONArray reads=discovery==null?null:discovery.optJSONArray("actualCompletedObservations");
+        if(discovery==null||reads==null||!"frontier-exhausted".equals(discovery.opt("state"))||!Boolean.FALSE.equals(discovery.opt("sourceTruthIndependentlyEstablished")))return limitText("The original public research scope could not be established.",budget);
+        String objective=discovery.optString("originalObjective");if(objective.isBlank())return limitText("Original public research objective unavailable.",budget);
+        if("completed-with-unavailable-sources".equals(result.opt("state")))
+            return limitText("Public research: "+objective+"\n\nNo source body could be captured within the reviewed scope ("+reads.length()+" attempted sources). The requested answer could not be established. Open Exact evidence for the original failure receipts.",budget);
+        JSONObject research=result.optJSONObject("research"),evaluation=research==null?null:research.optJSONObject("objectiveEvaluation");
+        if(!"completed-source-comparison".equals(result.opt("state"))||research==null||!"asterion.control.hybrid-research-comparison/1".equals(research.opt("schema"))||!"completed".equals(research.opt("state"))||!objective.equals(research.opt("originalObjective"))||!Boolean.FALSE.equals(result.opt("crossOriginFetchAuthorized"))||!Boolean.FALSE.equals(research.opt("sourceTruthIndependentlyEstablished"))||!Boolean.FALSE.equals(research.opt("externalEffectsAuthorized")))return limitText("The retained public source comparison is not established.",budget);
+        if(evaluation==null||!"asterion.control.objective-grounded-research-claim-graph/1".equals(evaluation.opt("schema"))||!objective.equals(evaluation.opt("originalObjective"))||!Boolean.FALSE.equals(evaluation.opt("objectiveTruthEstablished"))||!Boolean.FALSE.equals(evaluation.opt("fullObjectiveCoverageEstablished")))return limitText("Public research: "+objective+"\n\nOriginal source comparison retained, but no objective-specific conclusion has been established. Open Exact evidence.",budget);
+        JSONArray clusters=evaluation.optJSONArray("rankedClaimClusters"),claims=research.optJSONArray("claims");
+        if(clusters==null||claims==null)return limitText("Public research: exact claim evidence unavailable.",budget);
+        String summary=switch(evaluation.optString("state")){
+            case "relevant-source-opposition-retained" -> "The captured sources make opposing relevant claims.";
+            case "relevant-source-claims-retained" -> "The captured sources contain relevant claims.";
+            default -> "No direct relevant source claim was established.";
+        };
+        StringBuilder out=new StringBuilder("Public research: ").append(summary)
+            .append(" ").append(reads.length()).append(" source reads; ").append(evaluation.optInt("actualFailedSourceCount")).append(" failed. ")
+            .append(evaluation.optInt("actualUnresolvedSourceSegmentCount")).append(" unresolved source segments. Full answer and independent source truth are not established.");
+        String evidenceNote="\n\nOpen Exact evidence for the retained original claims, full citations, and source failures.";
+        if(out.length()+evidenceNote.length()>budget)return limitText(out.toString(),budget);
+        for(int i=0;i<clusters.length();i++){
+            JSONObject cluster=clusters.optJSONObject(i);if(cluster==null||cluster.optLong("objectiveDirectEvidenceScore")<=0||!Boolean.FALSE.equals(cluster.opt("sourceTruthEstablished"))||!Boolean.FALSE.equals(cluster.opt("sourceIndependenceEstablished")))continue;
+            String positive=publicClaimQuote(claims,cluster.optJSONArray("affirmedWitnesses"),false),negative=publicClaimQuote(claims,cluster.optJSONArray("deniedWitnesses"),true);
+            boolean opposed="opposed-source-claims".equals(cluster.opt("sourceAgreementStatus"));
+            String finding;
+            if(opposed){if(positive==null||negative==null)continue;finding="\n\nOpposing source claims:\n"+positive+"\n"+negative;}
+            else if(positive!=null)finding="\n\nSource claim:\n"+positive;
+            else if(negative!=null)finding="\n\nSource claim:\n"+negative;
+            else continue;
+            // Do not truncate an original or display only one side of an
+            // opposition when it does not fit. The full evidence is reachable.
+            if(out.length()+finding.length()+evidenceNote.length()>budget)continue;
+            out.append(finding);
+        }
+        return out.append(evidenceNote).toString();
+    }
+    private static String publicClaimQuote(JSONArray claims,JSONArray witnesses,boolean negative){
+        if(witnesses==null)return null;
+        for(int j=0;j<witnesses.length();j++){
+            JSONObject witness=witnesses.optJSONObject(j);if(witness==null)continue;
+            for(int i=0;i<claims.length();i++){
+                JSONObject claim=claims.optJSONObject(i);if(claim==null||claim.optJSONObject("atom")==null||!Boolean.valueOf(negative).equals(claim.optJSONObject("atom").opt("negative")))continue;
+                if(!claim.optString("factId").equals(witness.optString("factId"))||!claim.optString("sourceRoot").equals(witness.optString("sourceRoot"))||!claim.optString("sourceReceiptSha256").equals(witness.optString("sourceReceiptSha256"))||!claim.optString("url").equals(witness.optString("url"))||claim.optJSONArray("sourceSpan")==null||witness.optJSONArray("sourceSpan")==null||!claim.optJSONArray("sourceSpan").toString().equals(witness.optJSONArray("sourceSpan").toString()))continue;
+                String original=claim.optString("originalSpan"),preview=witness.optString("originalSpan"),url=claim.optString("url");
+                if(original.isBlank()||preview.isBlank()||!url.startsWith("https://")||claim.optString("sourceReceiptSha256").isBlank())continue;
+                if(Boolean.TRUE.equals(witness.opt("originalSpanPreviewTruncated"))?!original.startsWith(preview):!original.equals(preview))continue;
+                return url+" reports: “"+original+"”";
+            }
+        }
+        return null;
+    }
     private static String labFollowUp(JSONObject lab){JSONObject follow=lab.optJSONObject("nextExperimentSuggestion");if(follow==null||!Boolean.FALSE.equals(follow.opt("externalEffectsAuthorized"))||!Boolean.FALSE.equals(follow.opt("actualNewMeasurement")))return "";if("independent-repeat-at-unexpected-blind-input".equals(follow.opt("kind")))return "\n\nSuggested next check (not executed): independently repeat the settings for "+follow.optString("originalMeasurementSource")+". Of "+lab.optInt("blindRows")+" blind measurements, "+follow.optInt("blindRowsAtOrAboveThreeSuppliedDeviations")+" differed from prediction by at least three reported standard deviations.";if("compare-still-plausible-construction-hypotheses".equals(follow.opt("kind")))return "\n\nThe study also identified new settings where its candidate models might disagree; no measurement was made.";return "";}
     private static void studyCitation(java.util.Set<String> seen,JSONObject row){if(row==null||row.optString("originalSpan").isBlank()||row.optString("url").isBlank())return;String text=row.optString("originalSpan");seen.add("• "+row.optString("url")+": “"+(text.length()>360?text.substring(0,360)+"…":text)+"”");}
     public static String render(Object value,int maxChars){
@@ -251,6 +308,7 @@ int shown=0;
         }
         JSONObject lab="asterion.control.frozen-skill-blind-measured-assessment/1".equals(result.opt("schema"))?result:nested;if(lab!=null&&"asterion.control.frozen-skill-blind-measured-assessment/1".equals(lab.opt("schema"))&&"completed-local-blind-experiment".equals(lab.opt("state"))&&Boolean.FALSE.equals(lab.opt("automaticSkillAdmission"))&&Boolean.FALSE.equals(lab.opt("blindOutcomesUsedToSelectOrFitMechanism")))return limitText("Local measurement experiment: "+lab.optString("originalObjective")+"\n\nControl created and froze a skill from "+lab.optInt("constructionRows")+" source measurements, then ran it on "+lab.optInt("blindRows")+" separately supplied measurements. Mean absolute error: "+lab.optString("meanAbsoluteError")+"; root-mean-square error: "+lab.optString("rootMeanSquareError")+" (native response units). Error acceptability and source independence are not independently established. The skill is not registered or published."+labFollowUp(lab),budget);
         JSONObject projectData="asterion.control.independent-project-observation-assessment/1".equals(result.opt("schema"))?result:nested;if(projectData!=null&&"completed-original-dataset-comparison".equals(projectData.opt("state"))&&Boolean.FALSE.equals(projectData.opt("mechanismChanged"))&&Boolean.FALSE.equals(projectData.opt("externalEffectsAuthorized")))return "Compared "+projectData.optInt("distinctInputs")+" distinct inputs: "+projectData.optInt("matchesOnInputsNotInConstructionExamples")+" new inputs matched, "+projectData.optInt("disagreedInputs")+" differed, and "+projectData.optInt("internallyInconsistentObservedInputs")+" had conflicting original observations. No source was changed.";
+        String publicStudy=publicStudyPreview(result,budget);if(publicStudy==null)publicStudy=publicStudyPreview(nested,budget);if(publicStudy!=null)return publicStudy;
         String privateStudy=localStudyPreview(result,budget);if(privateStudy==null)privateStudy=localStudyPreview(nested,budget);if(privateStudy!=null)return privateStudy;
         if(INTERACTION.equals(result.opt("schema"))||nested!=null&&INTERACTION.equals(nested.opt("schema"))){
             Reply reply=interaction(result);

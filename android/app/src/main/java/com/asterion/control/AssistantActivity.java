@@ -826,6 +826,16 @@ public final class AssistantActivity extends Activity {
                         }
                         if(m.readableResponse())tools.addView(answerAudioControl(c,m));
                         if(!m.nativeDeliveryWarning.isBlank())turn.addView(label("Host delivery notice: "+m.nativeDeliveryWarning,12,muted,false));
+                        if(m.reviewedEvidence&&!m.nativeReviewedEvidenceNote.isBlank()){
+                            String details=m.nativeReviewedEvidenceNote;
+                            TextView sourceNote=control("Review source evidence",()->{
+                                if(alive&&session.conversation==c&&c.messages.contains(m)&&m.reviewedEvidence&&details.equals(m.nativeReviewedEvidenceNote))
+                                    new AlertDialog.Builder(this).setTitle("Source evidence recorded for this response")
+                                        .setMessage(details+"\n\nHistorical host observations, not the native answer, current source authorization or independent truth.")
+                                        .setPositiveButton("Close",null).show();
+                            });
+                            turn.addView(sourceNote);
+                        }
                         if(!m.nativeReferenceHypothesis.isBlank()){
                             String hypothesis=m.nativeReferenceHypothesis;
                             secondary.add(new TurnAction("Review possible earlier references",()->{

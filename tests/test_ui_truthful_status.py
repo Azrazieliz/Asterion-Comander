@@ -83,7 +83,7 @@ def test_remote_view_never_displays_internal_error_document_as_dashboard():
 
 def test_explicit_remote_view_retry_can_use_existing_native_pc_display():
     retry=MAIN.split("private void retryRemoteView(){",1)[1].split("private void showRemoteSection(String section)",1)[0]
-    assert '!remoteReady&&!authenticatedNativeRoute().isEmpty()' in retry
+    assert '!legacyDesktopRequested' in retry
     assert 'showRemoteSection("desktop");return;' in retry
     assert 'refresh.setOnClickListener(w->retryRemoteView())' in MAIN
     assert 'this::retryRemoteView' in MAIN

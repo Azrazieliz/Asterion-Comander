@@ -45,17 +45,25 @@ public final class WindowsRemoteActivity extends Activity {
   private ImageView image;
   private LinearLayout controls;
   private SharedPreferences pcPrefs,agentPrefs;
+  private final java.util.concurrent.atomic.AtomicLong authorityEpoch=new java.util.concurrent.atomic.AtomicLong();
+  private final SharedPreferences.OnSharedPreferenceChangeListener authorityChanged=(store,key)->{
+    if(!(store==pcPrefs&&(key==null||"token".equals(key)||"url".equals(key))||
+        store==agentPrefs&&(key==null||"token".equals(key)||AgentService.PREF_REMOTE_ENABLED.equals(key))))return;
+    authorityEpoch.incrementAndGet();
+    ui.post(this::retireChangedAuthority);
+  };
   private ConnectivityManager manager;
   private volatile Connection current;
   private volatile boolean visible;
   private int generation=0,tapMode=0;
   private boolean inventoryActive=false,uncertainInput=false,selectionRequired=false;
   private Monitor selectedMonitor;
-  private String sessionWindows="",sessionPhone="";
-  private boolean explicitReconnectRequired;
+  private String sessionWindows="",sessionPhone="",sessionOrigin="";
+  private volatile DisplayRoute admittedRoute;
+  private boolean explicitReconnectRequired,preferReverseForNextInventory;
   /** Rotation keeps only the process-local owner draft, original pairing and
    * monitor selection. No input request or displayed frame is ever restored. */
-  private record ViewContinuity(String windows,String phone,Monitor monitor,String draft,long revision,boolean uncertain,int tapMode,boolean reconnectRequired,DesktopViewContinuity.State view){}
+  private record ViewContinuity(String windows,String phone,String origin,Monitor monitor,String draft,long revision,boolean uncertain,int tapMode,boolean reconnectRequired,DesktopViewContinuity.State view){}
   private final DesktopViewContinuity viewContinuity=new DesktopViewContinuity();
   private final DesktopReconnectPolicy retry=new DesktopReconnectPolicy();
   private final Runnable watchdog=new Runnable(){
@@ -75,8 +83,9 @@ public final class WindowsRemoteActivity extends Activity {
   private float pinchX,pinchY,pinchSpan;
   private TextView zoomLabel,draftCount;
   private EditText quickText;
-  private Button quickSend;
+  private Button quickSend,quickClipboard;
   private long draftRevision=0;
+  private boolean draftHasNul;
 
   private int dp(float value){return DesignSystem.dp(this,value);}
   private LinearLayout row(){LinearLayout r=new LinearLayout(this);r.setGravity(Gravity.CENTER_VERTICAL);return r;}
@@ -100,14 +109,15 @@ public final class WindowsRemoteActivity extends Activity {
     DesignSystem.configure(this);
     getWindow().setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
     pcPrefs=getSharedPreferences("control",MODE_PRIVATE);agentPrefs=getSharedPreferences("agent",MODE_PRIVATE);
+    pcPrefs.registerOnSharedPreferenceChangeListener(authorityChanged);agentPrefs.registerOnSharedPreferenceChangeListener(authorityChanged);
     manager=getSystemService(ConnectivityManager.class);
     ViewContinuity previous=getLastNonConfigurationInstance() instanceof ViewContinuity savedView?savedView:null;
     if(previous!=null){
-      sessionWindows=previous.windows();sessionPhone=previous.phone();selectedMonitor=previous.monitor();
+      sessionWindows=previous.windows();sessionPhone=previous.phone();sessionOrigin=previous.origin();selectedMonitor=previous.monitor();
       uncertainInput=previous.uncertain();tapMode=DesktopPointerGesture.mode(previous.tapMode());
-      explicitReconnectRequired=previous.reconnectRequired()||!sessionWindows.equals(savedPc())||!sessionPhone.equals(savedPhone());
+      explicitReconnectRequired=previous.reconnectRequired()||!sessionWindows.equals(savedPc())||!sessionPhone.equals(savedPhone())||!sessionOrigin.equals(savedOrigin());
       viewContinuity.restore(previous.view());
-      if(!sessionWindows.equals(savedPc())||!sessionPhone.equals(savedPhone()))viewContinuity.resetIdentity();
+      if(!sessionWindows.equals(savedPc())||!sessionPhone.equals(savedPhone())||!sessionOrigin.equals(savedOrigin()))viewContinuity.resetIdentity();
     }
     LinearLayout root=new LinearLayout(this);root.setOrientation(LinearLayout.VERTICAL);
     root.setBackgroundColor(DesignSystem.BG);root.setPadding(dp(12),dp(10),dp(12),dp(8));
@@ -153,7 +163,7 @@ public final class WindowsRemoteActivity extends Activity {
     LinearLayout keys=strip(controls);
     for(String k:new String[]{"enter","esc","tab","backspace","left","right","up","down","delete"})
       button(keys,k,()->key("press",k));
-    button(keys,"Copy",()->key("hotkey","ctrl","c"));
+    button(keys,"Ctrl+C",()->key("hotkey","ctrl","c"));
     button(keys,"Paste",()->key("hotkey","ctrl","v"));
     button(keys,"Switch",()->key("hotkey","alt","tab"));
     button(keys,"Keyboard…",this::showKeyboard);
@@ -175,12 +185,15 @@ public final class WindowsRemoteActivity extends Activity {
     LinearLayout footer=row();
     draftCount=label("0 characters",11,DesignSystem.MUTED);
     footer.addView(draftCount,new LinearLayout.LayoutParams(0,-2,1));
+    quickClipboard=button(footer,"Copy on PC",this::reviewClipboardWrite);
+    quickClipboard.setContentDescription("Review copying this exact phone draft onto Windows clipboard");
+    quickClipboard.setVisibility(View.GONE);
     quickSend=button(footer,"Send →",this::sendQuickText);
     quickSend.setTextColor(android.graphics.Color.WHITE);
     quickSend.setBackground(DesignSystem.gradient(this,0xFF6546C7,0xFF357CA6,12));
     quickText.addTextChangedListener(new TextWatcher(){
       public void beforeTextChanged(CharSequence value,int start,int count,int after){}
-      public void onTextChanged(CharSequence value,int start,int before,int count){draftRevision++;refreshQuickComposer();}
+      public void onTextChanged(CharSequence value,int start,int before,int count){draftRevision++;draftHasNul=android.text.TextUtils.indexOf(value,'\0')>=0;refreshQuickComposer();}
       public void afterTextChanged(Editable value){}
     });
     composer.addView(footer);root.addView(composer,new LinearLayout.LayoutParams(-1,-2));
@@ -203,7 +216,7 @@ public final class WindowsRemoteActivity extends Activity {
 
   @Override public Object onRetainNonConfigurationInstance(){
     Connection connection=current;
-    return new ViewContinuity(sessionWindows,sessionPhone,selectedMonitor,quickText.getText().toString(),draftRevision,
+    return new ViewContinuity(sessionWindows,sessionPhone,sessionOrigin,selectedMonitor,quickText.getText().toString(),draftRevision,
       uncertainInput||connection!=null&&connection.pending!=null,tapMode,explicitReconnectRequired,viewContinuity.snapshot());
   }
   @Override protected void onResume(){
@@ -215,10 +228,21 @@ public final class WindowsRemoteActivity extends Activity {
   @Override protected void onPause(){
     visible=false;generation++;ui.removeCallbacks(watchdog);stopCurrent();super.onPause();
   }
-  @Override protected void onDestroy(){inventory.shutdownNow();ui.removeCallbacksAndMessages(null);stopCurrent();super.onDestroy();}
+  @Override protected void onDestroy(){
+    authorityEpoch.incrementAndGet();
+    if(pcPrefs!=null)pcPrefs.unregisterOnSharedPreferenceChangeListener(authorityChanged);
+    if(agentPrefs!=null)agentPrefs.unregisterOnSharedPreferenceChangeListener(authorityChanged);
+    inventory.shutdownNow();ui.removeCallbacksAndMessages(null);stopCurrent();super.onDestroy();
+  }
   private String savedPc(){return pcPrefs.getString("token","");}
   private String savedPhone(){return agentPrefs.getString("token","");}
+  private String savedOrigin(){return pcPrefs.getString("url","").replaceAll("/+$","");}
   private boolean remoteEnabled(){return AgentService.running&&agentPrefs.getBoolean(AgentService.PREF_REMOTE_ENABLED,false);}
+  private void retireChangedAuthority(){
+    if(isDestroyed())return;
+    generation++;admittedRoute=null;stopCurrent();explicitReconnectRequired=true;
+    note("Original pairing or remote grant changed. Reconnect explicitly before sending input.");
+  }
   private void note(String text){status.setText(uncertainInput?text+" · Previous input unconfirmed; inspect the screen before acting.":text);}
   private void clearImage(){
     gestureStart=null;gestureFrame=0;
@@ -234,18 +258,74 @@ public final class WindowsRemoteActivity extends Activity {
     if(image!=null)clearImage();
   }
   private boolean originalPairingCurrent(){
-    return sessionWindows.length()>=32&&sessionPhone.length()>=32&&sessionWindows.equals(savedPc())&&sessionPhone.equals(savedPhone());
+    return sessionWindows.length()>=32&&sessionPhone.length()>=32&&sessionWindows.equals(savedPc())&&
+      sessionPhone.equals(savedPhone())&&sessionOrigin.equals(savedOrigin());
   }
   private boolean pairingCurrent(){return remoteEnabled()&&originalPairingCurrent();}
   private Network activeNetwork(){return manager==null?null:PhoneDirectMcp.authenticatedNetwork(this);}
+  /** Exactly one independently admitted route supplies both the monitor
+   * inventory and fresh frame stream. Never transfer an input attempt or
+   * fallback within an already opened stream. */
+  private final class DisplayRoute {
+    final ControlPrivateVpn.DesktopLanRoute lan;
+    final Network reverse;
+    final String windows,phone,origin;
+    final long epoch;
+    DisplayRoute(ControlPrivateVpn.DesktopLanRoute lan,Network reverse,String windows,String phone,String origin,long epoch){
+      this.lan=lan;this.reverse=reverse;this.windows=windows;this.phone=phone;this.origin=origin;this.epoch=epoch;
+    }
+    boolean isLan(){return lan!=null;}
+    boolean current(){
+      if(!visible||epoch!=authorityEpoch.get()||!pairingCurrent()||!windows.equals(sessionWindows)||!phone.equals(sessionPhone)||!origin.equals(sessionOrigin))return false;
+      return isLan()?ControlPrivateVpn.desktopLanCurrent(WindowsRemoteActivity.this,lan,windows,phone):
+        reverse!=null&&reverse.equals(activeNetwork());
+    }
+    String label(){return isLan()?"Verified private LAN":"Pinned secure WSS";}
+  }
+  private record InventoryReceipt(DisplayRoute route,JSONObject body){}
+  private InventoryReceipt acquireDisplayInventory(String windows,String phone,String origin,long epoch,boolean preferReverse)throws Exception{
+    java.util.function.BooleanSupplier permit=()->visible&&epoch==authorityEpoch.get()&&pairingCurrent();
+    if(!permit.getAsBoolean())throw new IOException("Original desktop authority changed");
+    Exception lanFailure=null,reverseFailure=null;
+    if(preferReverse&&activeNetwork()!=null){
+      try{return readReverseInventory(windows,phone,origin,epoch);}
+      catch(Exception unavailable){reverseFailure=unavailable;}
+    }
+    if(!permit.getAsBoolean())throw new IOException("Original desktop authority changed");
+    try{
+      ControlPrivateVpn.DesktopLanRoute lan=ControlPrivateVpn.reviewDesktopLan(this,origin,windows,phone,permit);
+      if(lan!=null){
+        DisplayRoute route=new DisplayRoute(lan,null,windows,phone,origin,epoch);
+        if(!route.current())throw new IOException("Original desktop LAN changed");
+        JSONObject receipt=ControlPrivateVpn.desktopLanInventory(this,lan,windows,phone,route::current);
+        if(receipt.getInt("status")!=200||!route.current())throw new IOException("Original desktop LAN inventory unavailable");
+        return new InventoryReceipt(route,receipt.getJSONObject("body"));
+      }
+    }catch(Exception unavailable){lanFailure=unavailable;}
+    // Inventory is a read, not a possibly executed input. It may independently
+    // use the other existing authenticated route before a fresh stream opens.
+    if(!permit.getAsBoolean())throw new IOException("Original desktop authority changed");
+    if(preferReverse&&reverseFailure!=null)throw reverseFailure;
+    if(activeNetwork()!=null)return readReverseInventory(windows,phone,origin,epoch);
+    throw lanFailure==null?new IOException("No verified private LAN or pinned WSS"):lanFailure;
+  }
+  private InventoryReceipt readReverseInventory(String windows,String phone,String origin,long epoch)throws Exception{
+    Network network=activeNetwork();
+    if(network==null)throw new IOException("No pinned secure WSS");
+    DisplayRoute route=new DisplayRoute(null,network,windows,phone,origin,epoch);
+    if(!route.current())throw new IOException("Original secure WSS changed");
+    JSONObject receipt=WindowsReverseRpc.requestWindows(this,"GET","/api/v1/monitors",windows,null);
+    if(receipt.getInt("status")!=200||!route.current())throw new IOException("Original secure inventory unavailable");
+    return new InventoryReceipt(route,receipt.getJSONObject("body"));
+  }
   private void loadMonitors(){
     if(!visible)return;
-    generation++;stopCurrent();selectionRequired=false;explicitReconnectRequired=false;
-    String windows=savedPc(),phone=savedPhone();
-    if(!sessionWindows.isEmpty()&&(!windows.equals(sessionWindows)||!phone.equals(sessionPhone))){
+    generation++;stopCurrent();admittedRoute=null;selectionRequired=false;explicitReconnectRequired=false;
+    String windows=savedPc(),phone=savedPhone(),origin=savedOrigin();
+    if(!sessionWindows.isEmpty()&&(!windows.equals(sessionWindows)||!phone.equals(sessionPhone)||!origin.equals(sessionOrigin))){
       selectedMonitor=null;viewContinuity.resetIdentity();
     }else viewContinuity.reprobe();
-    sessionWindows=windows;sessionPhone=phone;retry.reset();
+    sessionWindows=windows;sessionPhone=phone;sessionOrigin=origin;preferReverseForNextInventory=false;retry.reset();
     maintainSession();
   }
   private void maintainSession(){
@@ -265,22 +345,24 @@ public final class WindowsRemoteActivity extends Activity {
       return;
     }
     if(selectionRequired||inventoryActive)return;
-    if(activeNetwork()==null){note("Waiting for an active network…");return;}
+    if(activeNetwork()==null&&!ControlPrivateVpn.desktopLanPossible(this,sessionOrigin,sessionWindows,sessionPhone)){
+      note("Waiting for the original verified LAN or pinned secure connection…");return;
+    }
     if(retry.ready(SystemClock.elapsedRealtime()))refreshMonitors();
   }
   private void refreshMonitors(){
     if(!visible||inventoryActive||!pairingCurrent())return;
-    Network route=activeNetwork();
-    if(route==null)return;
-    int ticket=++generation;stopCurrent();monitors.clear();selector.setAdapter(null);
-    String windows=sessionWindows,phone=sessionPhone;
+    int ticket=++generation;stopCurrent();admittedRoute=null;monitors.clear();selector.setAdapter(null);
+    String windows=sessionWindows,phone=sessionPhone,origin=sessionOrigin;
+    long epoch=authorityEpoch.get();
+    boolean preferReverse=preferReverseForNextInventory;
     inventoryActive=true;
-    note("Reading the paired Windows displays…");
+    note("Verifying paired Windows and reading its displays…");
     inventory.execute(()->{
       try{
-        JSONObject receipt=WindowsReverseRpc.requestWindows(this,"GET","/api/v1/monitors",windows,null);
-        if(receipt.getInt("status")!=200)throw new IOException("Monitor enumeration refused");
-        JSONArray items=receipt.getJSONObject("body").getJSONArray("items");
+        InventoryReceipt receipt=acquireDisplayInventory(windows,phone,origin,epoch,preferReverse);
+        DisplayRoute route=receipt.route();
+        JSONArray items=receipt.body().getJSONArray("items");
         if(items.length()<1||items.length()>17)throw new IOException("Invalid monitor inventory");
         ArrayList<Monitor> found=new ArrayList<>();java.util.HashSet<Integer> ids=new java.util.HashSet<>();
         for(int i=0;i<items.length();i++){
@@ -289,10 +371,10 @@ public final class WindowsRemoteActivity extends Activity {
           found.add(m);
         }
         ui.post(()->{
-          if(!visible||generation!=ticket||!pairingCurrent()||!windows.equals(sessionWindows)||
-              !phone.equals(sessionPhone)||!route.equals(activeNetwork())){
+          if(!visible||generation!=ticket||!route.current()){
             inventoryActive=false;return;
           }
+          admittedRoute=route;
           monitors.addAll(found);ArrayList<String> names=new ArrayList<>();int chosen=-1,primary=0;
           names.add("Select a display");
           for(int i=0;i<found.size();i++){
@@ -326,11 +408,11 @@ public final class WindowsRemoteActivity extends Activity {
     Connection existing=current;
     if(existing!=null&&existing.valid()&&existing.monitor.same(monitor))return;
     stopCurrent();
-    Network network=activeNetwork();
-    if(network==null){note("No active network.");return;}
+    DisplayRoute route=admittedRoute;
     selectedMonitor=monitor;
-    Connection connection=new Connection(monitor,network,sessionWindows,sessionPhone,viewContinuity.nextAttempt());
-    current=connection;note("Opening "+monitor.label()+"…");
+    if(route==null||!route.current()){admittedRoute=null;note("Rechecking the original paired display route…");maintainSession();return;}
+    Connection connection=new Connection(monitor,route,sessionWindows,sessionPhone,viewContinuity.nextAttempt());
+    current=connection;note("Opening "+monitor.label()+" · "+route.label()+"…");
     Thread reader=new Thread(connection::read,"asterion-native-desktop");reader.setDaemon(true);reader.start();
   }
 
@@ -359,7 +441,7 @@ public final class WindowsRemoteActivity extends Activity {
   }
 
   private final class Connection {
-    final Monitor monitor;final Network network;final String windows,phone,viewAttempt;
+    final Monitor monitor;final DisplayRoute route;final Network network;final String windows,phone,viewAttempt;
     final AtomicReference<FrameData> latest=new AtomicReference<>();
     final AtomicBoolean rendering=new AtomicBoolean(false);
     final ExecutorService writer=Executors.newSingleThreadExecutor(r->{Thread t=new Thread(r,"asterion-desktop-input");t.setDaemon(true);return t;});
@@ -369,17 +451,18 @@ public final class WindowsRemoteActivity extends Activity {
     volatile String pending=null;
     volatile DesktopTextDraft pendingDraft;
     volatile String pendingTextDigest;volatile long pendingTextBytes;
+    volatile boolean pendingClipboard;
     volatile long pendingFrameId,afterInputFloor;
     volatile boolean waitingPostInput;
-    boolean bound=false,postInputFrame=false;volatile boolean textStream=false;long lastSequence=0;
+    boolean bound=false,postInputFrame=false;volatile boolean textStream=false,clipboardWrite=false;long lastSequence=0;
     final long openedAt=SystemClock.elapsedRealtime();
     volatile long lastFrameAt=0;
     volatile double decodeScreenScale=0;
-    Connection(Monitor monitor,Network network,String windows,String phone,String viewAttempt){
-      this.monitor=monitor;this.network=network;this.windows=windows;this.phone=phone;this.viewAttempt=viewAttempt;
+    Connection(Monitor monitor,DisplayRoute route,String windows,String phone,String viewAttempt){
+      this.monitor=monitor;this.route=route;this.network=route.reverse;this.windows=windows;this.phone=phone;this.viewAttempt=viewAttempt;
     }
     boolean valid(){
-      return !closed&&visible&&current==this&&network.equals(activeNetwork())&&
+      return !closed&&visible&&current==this&&route.current()&&
         windows.length()>=32&&phone.length()>=32&&windows.equals(savedPc())&&phone.equals(savedPhone())&&remoteEnabled();
     }
     void close(){
@@ -392,7 +475,17 @@ public final class WindowsRemoteActivity extends Activity {
     private final class ContinuityUpgradeRefused extends IOException{
       ContinuityUpgradeRefused(IOException cause){super("Desktop view continuity upgrade unavailable",cause);}
     }
-    SSLSocket dial()throws Exception{
+    Socket dial()throws Exception{
+      if(route.isLan()){
+        Socket opened=ControlPrivateVpn.openDesktopLanSocket(WindowsRemoteActivity.this,route.lan,windows,phone,this::valid,openedSocket->socket=openedSocket);
+        socket=opened;
+        try{
+          if(!valid())throw new IOException("Original native LAN changed");
+          PhoneDirectMcp.handshakePairedDesktopLan(opened,route.lan.authority());
+          if(!valid())throw new IOException("Original native LAN changed");
+          return opened;
+        }catch(Exception failure){try{opened.close();}catch(IOException ignored){}throw failure;}
+      }
       boolean offer=viewContinuity.offer(viewAttempt);
       try{return dialRoute(offer);}
       catch(ContinuityUpgradeRefused unavailable){
@@ -443,12 +536,12 @@ public final class WindowsRemoteActivity extends Activity {
     }
     void read(){
       String reason="Secure display disconnected. Reconnect for a fresh screen.";
-      try(SSLSocket tls=dial()){
+      try(Socket stream=dial()){
         if(!valid())return;
-        output=tls.getOutputStream();
+        output=stream.getOutputStream();
         sendJson(new JSONObject().put("token",windows).put("monitor",monitor.index).put("fps",10)
           .put("monitor_binding",monitor.json()));
-        InputStream input=tls.getInputStream();
+        InputStream input=stream.getInputStream();
         while(valid()){
           PhoneDirectMcp.Frame frame=PhoneDirectMcp.readFrame(input);
           if(!valid())break;
@@ -458,11 +551,13 @@ public final class WindowsRemoteActivity extends Activity {
           if(frame.opcode==1){
             JSONObject event=new JSONObject(new String(frame.payload,StandardCharsets.UTF_8));
             String type=event.optString("type","");
-            if("stream_binding".equals(type)&&!bound&&monitor.matches(event.getJSONObject("monitor"))){bound=true;textStream=event.optBoolean("text_stream_v1",false);postInputFrame=Boolean.TRUE.equals(event.opt("post_input_frame_v1"));ui.post(()->refreshQuickComposer());continue;}
+            if("stream_binding".equals(type)&&!bound&&monitor.matches(event.getJSONObject("monitor"))){bound=true;textStream=event.optBoolean("text_stream_v1",false);clipboardWrite=textStream&&Boolean.TRUE.equals(event.opt("clipboard_write_v1"));postInputFrame=Boolean.TRUE.equals(event.opt("post_input_frame_v1"));ui.post(()->refreshQuickComposer());continue;}
             if("input_ack".equals(type)){
               String id=event.getString("id");Object ok=event.opt("ok");
               if(!(ok instanceof Boolean)||!id.equals(pending))throw new IOException("Unmatched input acknowledgement");
-              final boolean applied=(Boolean)ok&&(!textStream||pendingDraft==null||(pendingTextDigest!=null&&pendingTextDigest.equals(event.optString("text_sha256"))&&pendingTextBytes==event.optLong("text_bytes",-1)&&pendingDraft.value.codePointCount(0,pendingDraft.value.length())==event.optLong("requested_characters",-1)));
+              final boolean clipboard=pendingClipboard;
+              final boolean applied=(Boolean)ok&&(!textStream||pendingDraft==null||(pendingTextDigest!=null&&pendingTextDigest.equals(event.optString("text_sha256"))&&pendingTextBytes==event.optLong("text_bytes",-1)&&pendingDraft.value.codePointCount(0,pendingDraft.value.length())==event.optLong("requested_characters",-1)))&&
+                (!clipboard||pendingDraft!=null&&Boolean.TRUE.equals(event.opt("clipboard_write_admitted"))&&Boolean.FALSE.equals(event.opt("clipboard_readback_verified"))&&pendingDraft.value.length()==event.optLong("clipboard_utf16_units",-1));
               if(applied){
                 // The worker floor is ordered with the wire frames. It does
                 // not say the client has displayed any post-acknowledgement pixels.
@@ -473,14 +568,15 @@ public final class WindowsRemoteActivity extends Activity {
               }
               ui.post(()->{
                 if(current!=this||!id.equals(pending))return;
-                pending=null;pendingTextDigest=null;pendingTextBytes=0;
+                pending=null;pendingTextDigest=null;pendingTextBytes=0;pendingClipboard=false;
                 DesktopTextDraft submitted=pendingDraft;pendingDraft=null;
                 if(applied){
-                  if(submitted!=null&&submitted.consume(quickText.getText().toString(),draftRevision,true))
+                  if(!clipboard&&submitted!=null&&submitted.consume(quickText.getText().toString(),draftRevision,true))
                     quickText.setText("");
                   gestureStart=null;
-                  note((submitted==null?"Input":"Text")+" acknowledged by Windows · waiting for refreshed display");
-                  if(displayed!=null&&displayed.id>afterInputFloor){waitingPostInput=false;note("Live · "+monitor.label());}
+                  note((clipboard?"Windows accepted clipboard write · paste explicitly; draft retained":(submitted==null?"Input":"Text")+" acknowledged by Windows")+" · waiting for refreshed display");
+                  if(clipboard)android.widget.Toast.makeText(WindowsRemoteActivity.this,"Windows accepted the clipboard write. Draft retained; paste explicitly.",android.widget.Toast.LENGTH_LONG).show();
+                  if(displayed!=null&&displayed.id>afterInputFloor){waitingPostInput=false;note("Live · "+monitor.label()+" · "+route.label());}
                 }else {uncertainInput=true;terminate("Input not confirmed. Draft retained; inspect Windows before retrying.");}
                 refreshQuickComposer();
               });continue;
@@ -524,8 +620,8 @@ public final class WindowsRemoteActivity extends Activity {
         if(valid()){
           boolean first=displayed==null;displayed=frame;image.setImageBitmap(frame.bitmap);
           updateViewport();refreshQuickComposer();
-          if(first){retry.reset();note("Live · "+monitor.label());}
-          if(waitingPostInput&&pending==null&&frame.id>afterInputFloor){waitingPostInput=false;note("Live · "+monitor.label());}
+          if(first){retry.reset();note("Live · "+monitor.label()+" · "+route.label());}
+          if(waitingPostInput&&pending==null&&frame.id>afterInputFloor){waitingPostInput=false;note("Live · "+monitor.label()+" · "+route.label());}
         }else frame.bitmap.recycle();
       }
       rendering.set(false);
@@ -533,17 +629,33 @@ public final class WindowsRemoteActivity extends Activity {
     }
     void terminate(String reason){
       if(current!=this)return;
+      // A failed stream is never reused. A later fresh view may admit the
+      // alternate route, but may not replay any uncertain input.
+      preferReverseForNextInventory=route.isLan();
       stopCurrent();retry.failed(SystemClock.elapsedRealtime());note(reason);
     }
     private JSONObject textEnvelope(String id,long frame,JSONObject payload)throws Exception{
       return new JSONObject().put("type","input").put("id",id).put("frame_id",frame).put("payload",payload.put("monitor",monitor.index));
     }
     void dispatchTextStream(DesktopTextDraft draft,long frame,long received)throws Exception{
+      dispatchTextStream(draft,frame,received,false);
+    }
+    private JSONObject scopedTextPayload(JSONObject payload,boolean clipboard,String scope)throws Exception{
+      return clipboard?payload.put("purpose","clipboard").put("scope_pin",scope):payload;
+    }
+    private String clipboardScope(String id)throws Exception{
+      return NexusLibraryProtocol.hash(("desktop-clipboard-write/1\0"+id+"\0"+
+        NexusLibraryProtocol.hash(phone.getBytes(StandardCharsets.UTF_8))+"\0"+
+        NexusLibraryProtocol.hash(windows.getBytes(StandardCharsets.UTF_8))).getBytes(StandardCharsets.UTF_8));
+    }
+    void dispatchTextStream(DesktopTextDraft draft,long frame,long received,boolean clipboard)throws Exception{
+      if(clipboard&&(!clipboardWrite||draft.value.indexOf('\0')>=0))throw new IOException("Clipboard text unavailable");
       if(!valid()||output==null||pending!=null||!textStream||frame<=afterInputFloor||SystemClock.elapsedRealtime()-received>1800)
         throw new IOException("Current display and previous acknowledgement required");
       String id=UUID.randomUUID().toString().replace("-","");
-      pendingDraft=draft;uncertainInput=false;pendingFrameId=frame;pending=id;
-      note("Staging exact Unicode text…");refreshQuickComposer();
+      String scope=clipboard?clipboardScope(id):"";
+      pendingDraft=draft;pendingClipboard=clipboard;uncertainInput=false;pendingFrameId=frame;pending=id;
+      note(clipboard?"Staging exact Windows clipboard text…":"Staging exact Unicode text…");refreshQuickComposer();
       writer.execute(()->{
         try{
           java.nio.ByteBuffer encoded=StandardCharsets.UTF_8.newEncoder()
@@ -554,17 +666,17 @@ public final class WindowsRemoteActivity extends Activity {
           StringBuilder sha=new StringBuilder();for(byte b:digest)sha.append(String.format(java.util.Locale.ROOT,"%02x",b&255));
           pendingTextDigest=sha.toString();pendingTextBytes=bytes.length;
           if(!id.equals(pending)||SystemClock.elapsedRealtime()-received>1800)throw new IOException("Displayed frame expired");
-          sendJson(textEnvelope(id,frame,new JSONObject().put("action","text_stage").put("bytes",bytes.length).put("sha256",sha.toString())));
+          sendJson(textEnvelope(id,frame,scopedTextPayload(new JSONObject().put("action","text_stage").put("bytes",bytes.length).put("sha256",sha.toString()),clipboard,scope)));
           for(int offset=0,sequence=0;offset<bytes.length;sequence++){
             if(!valid()||!id.equals(pending))throw new IOException("Connection changed");
             int count=Math.min(64*1024,bytes.length-offset);
             String chunk=android.util.Base64.encodeToString(bytes,offset,count,android.util.Base64.NO_WRAP);
-            sendJson(textEnvelope(id,frame,new JSONObject().put("action","text_part").put("sequence",sequence).put("data",chunk)));offset+=count;
+            sendJson(textEnvelope(id,frame,scopedTextPayload(new JSONObject().put("action","text_part").put("sequence",sequence).put("data",chunk),clipboard,scope)));offset+=count;
           }
           FrameData latestShown=displayed;
           if(latestShown==null||!valid()||!id.equals(pending)||latestShown.id<=afterInputFloor||SystemClock.elapsedRealtime()-latestShown.received>1800)
             throw new IOException("No current display to apply staged text");
-          pendingFrameId=latestShown.id;sendJson(textEnvelope(id,latestShown.id,new JSONObject().put("action","text_apply")));
+          pendingFrameId=latestShown.id;sendJson(textEnvelope(id,latestShown.id,scopedTextPayload(new JSONObject().put("action","text_apply"),clipboard,scope)));
         }catch(Exception error){ui.post(()->terminate("Text input not confirmed. Draft retained; inspect Windows before retrying."));}
       });
       ui.postDelayed(()->{if(current==this&&id.equals(pending))terminate("Input outcome unknown. Draft retained. Inspect the screen; no replay.");},draft.ackTimeout());
@@ -578,7 +690,7 @@ public final class WindowsRemoteActivity extends Activity {
       String id=UUID.randomUUID().toString().replace("-","");
       JSONObject request=new JSONObject().put("type","input").put("id",id).put("frame_id",frameId)
         .put("payload",payload.put("monitor",monitor.index));
-      pendingDraft=draft;uncertainInput=false;pendingFrameId=frameId;pending=id;
+      pendingDraft=draft;pendingClipboard=false;uncertainInput=false;pendingFrameId=frameId;pending=id;
       note(draft==null?"Applying input…":"Sending text · awaiting Windows acknowledgement…");
       refreshQuickComposer();
       writer.execute(()->{
@@ -740,6 +852,29 @@ public final class WindowsRemoteActivity extends Activity {
     Connection c=current;
     boolean enabled=count>0&&fresh()&&c!=null&&c.pending==null&&(c.textStream||count<=DesktopTextDraft.MAX_CHARS);
     quickSend.setEnabled(enabled);quickSend.setAlpha(enabled?1f:.45f);
+    if(quickClipboard!=null){
+      boolean available=c!=null&&c.clipboardWrite;
+      quickClipboard.setVisibility(available?View.VISIBLE:View.GONE);
+      quickClipboard.setEnabled(available&&enabled&&!draftHasNul);
+    }
+  }
+  private void reviewClipboardWrite(){
+    Connection original=current;
+    if(original==null||!original.clipboardWrite||!fresh()||original.pending!=null)return;
+    String selected=quickText.getText().toString();long revision=draftRevision;
+    if(selected.isEmpty()||selected.indexOf('\0')>=0)return;
+    DesktopTextDraft draft=new DesktopTextDraft(selected,revision);
+    AlertDialog review=new AlertDialog.Builder(this).setTitle("Copy this draft onto Windows?")
+      .setMessage(selected.codePointCount(0,selected.length())+" characters. This replaces the current Windows clipboard with this exact draft. Control will not read the previous clipboard, paste the text, or clear this phone draft.")
+      .setNegativeButton("Cancel",null).setPositiveButton("Copy on PC",(dialog,which)->{
+        if(current!=original||!fresh()||original.pending!=null||draftRevision!=revision||!selected.equals(quickText.getText().toString())){
+          note("Original display or draft changed. Reopen clipboard review.");return;
+        }
+        try{original.dispatchTextStream(draft,displayed.id,displayed.received,true);}
+        catch(Exception unavailable){note("Clipboard write not sent. Draft retained.");}
+      }).create();
+    review.show();
+    if(review.getWindow()!=null)review.getWindow().addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE);
   }
   private void sendQuickText(){
     try{

@@ -161,6 +161,24 @@ public final class CaptureService extends Service {
       return png;
     }finally{crop.recycle();}
   }
+  /** Borrow only the native pixels paired with the exact selected immutable
+   * preview publication; a newer publication never substitutes for it.
+   * Row padding is excluded and no new capture or permission is initiated. */
+  static ElysiumNativeScreenDetail.Snapshot samePublicationNativeDetail(Frame selected,ControlScreenContext.Session scope,long session){
+    synchronized(FRAME_LOCK){
+      if(selected==null||selected!=published||scope==null||scope!=observation||session<=0||session!=captureSession||
+          observationSession(selected)!=scope||nativePixels==null||selected.nativeWidth<selected.width||selected.nativeHeight<selected.height)return null;
+      int w=selected.nativeWidth,h=selected.nativeHeight;long bytes=(long)w*h*3;
+      if(w<1||h<1||bytes>Integer.MAX_VALUE||bytes+(long)w*4>ProjectSourceText.availableHeap()/8)return null;
+      byte[] rgb=null;int[] row=null;boolean committed=false;
+      try{rgb=new byte[(int)bytes];row=new int[w];
+        for(int y=0;y<h;y++){nativePixels.getPixels(row,0,w,0,y,w,1);for(int x=0;x<w;x++){int v=row[x],i=(y*w+x)*3;rgb[i]=(byte)(v>>>16);rgb[i+1]=(byte)(v>>>8);rgb[i+2]=(byte)v;}}
+        if(observationSession(selected)!=scope)return null;
+        ElysiumNativeScreenDetail.Snapshot detail=new ElysiumNativeScreenDetail.Snapshot(w,h,selected.width,selected.height,selected.generation,selected.capturedElapsedMs,rgb);committed=true;return detail;
+      }catch(RuntimeException|OutOfMemoryError unavailable){return null;}
+      finally{if(row!=null)java.util.Arrays.fill(row,0);if(!committed&&rgb!=null)java.util.Arrays.fill(rgb,(byte)0);}
+    }
+  }
   /** A stale frame must not be reported as a successful current screen read. */
   static Frame currentFrame(long maxAgeMs){
     synchronized(FRAME_LOCK){

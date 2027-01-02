@@ -49,7 +49,55 @@ final class ControlPublicResearchWork {
         return validatedFrontier(req,scope,receipts,p);
     }
     private static JSONObject validatedFrontier(JSONObject req,JSONObject scope,JSONArray receipts,JSONObject p)throws Exception{
-        if(!"asterion.control.native-evidence-directed-public-discovery/1".equals(p.opt("schema"))||!req.getString("reviewedScopeSha256").equals(p.opt("reviewedScopeSha256"))||!scope.getString("origin").equals(p.opt("actualOwnerOrigin"))||!Boolean.FALSE.equals(p.opt("newAuthorityGranted"))||!Boolean.FALSE.equals(p.opt("externalEffectsAuthorized"))||p.getJSONArray("actualCompletedObservations").length()!=receipts.length())throw new SecurityException("original native scoped frontier changed");return p;
+        if(!"asterion.control.native-evidence-directed-public-discovery/1".equals(p.opt("schema"))||!req.getString("reviewedScopeSha256").equals(p.opt("reviewedScopeSha256"))||!scope.getString("origin").equals(p.opt("actualOwnerOrigin"))||!scope.getString("originalObjective").equals(p.opt("originalObjective"))||!Boolean.FALSE.equals(p.opt("newAuthorityGranted"))||!Boolean.FALSE.equals(p.opt("externalEffectsAuthorized")))throw new SecurityException("original native scoped frontier changed");
+        JSONArray completed=p.getJSONArray("actualCompletedObservations");
+        if(completed.length()!=receipts.length())throw new SecurityException("original native scoped receipt count changed");
+        for(int i=0;i<receipts.length();i++){
+            JSONObject row=completed.getJSONObject(i),receipt=receipts.getJSONObject(i),payload=receipt.getJSONObject("payload");
+            if(!receipt.getString("payloadSha256").equals(row.opt("actualReceiptSha256"))||!payload.getString("original_url").equals(row.opt("requestedUrl")))throw new SecurityException("original native scoped receipt lineage changed");
+            if(Boolean.TRUE.equals(payload.opt("ok"))&&!payload.getString("content_sha256").equals(row.opt("actualContentSha256")))throw new SecurityException("original native scoped content identity changed");
+            if(Boolean.FALSE.equals(payload.opt("ok"))&&!Objects.equals(payload.opt("reason"),row.opt("actualFailure")))throw new SecurityException("original native scoped failure identity changed");
+        }
+        return p;
+    }
+    private static Object optionalCitation(JSONObject value,String name){return value.isNull(name)?null:value.opt(name);}
+    private record OriginalCapture(String receipt,String url,String revision,String textSha,byte[] utf8,Object citation){}
+    /** The standalone public Work route delivers the actual retained source
+     * witnesses. Checking only the ordered receipt digests cannot establish
+     * that a returned claim's URL, span or original text belongs to them.
+     * Match first actual original captures, retaining every read in the
+     * untouched ledger; aliases are not a second content witness. */
+    static void validateOriginalClaims(JSONObject research,JSONArray observed)throws Exception{
+        java.util.Map<String,OriginalCapture> originals=new java.util.LinkedHashMap<>();
+        for(int i=0;i<observed.length();i++){
+            JSONObject receipt=observed.getJSONObject(i),payload=receipt.getJSONObject("payload");
+            if(!Boolean.TRUE.equals(payload.opt("ok")))continue;
+            String url=payload.getString("source_url"),revision=payload.getString("content_sha256");
+            byte[] text=payload.getString("text").getBytes(java.nio.charset.StandardCharsets.UTF_8);
+            OriginalCapture capture=new OriginalCapture(receipt.getString("payloadSha256"),url,revision,NexusLibraryProtocol.hash(text),text,optionalCitation(payload,"citation_id"));
+            OriginalCapture prior=originals.putIfAbsent(url,capture);
+            if(prior!=null&&(!prior.revision().equals(revision)||!java.util.Arrays.equals(prior.utf8(),text)))throw new SecurityException("Public source changed during capture; select versions explicitly.");
+        }
+        JSONArray rows=research.getJSONArray("sourceRows");if(rows.length()!=originals.size())throw new SecurityException("Original public source inventory changed.");
+        java.util.Map<String,OriginalCapture> byRoot=new java.util.HashMap<>();java.util.Set<String> usedUrls=new java.util.HashSet<>();
+        for(int i=0;i<rows.length();i++){
+            JSONObject row=rows.getJSONObject(i);String root=row.getString("sourceRoot"),url=row.getString("url");OriginalCapture original=originals.get(url);
+            if(original==null||!usedUrls.add(url)||!root.startsWith("crawler-source:")||!original.receipt().equals(row.opt("receiptSha256"))||
+                !original.revision().equals(row.opt("sourceRevision"))||!original.textSha().equals(row.opt("sourceSha256"))||
+                !Objects.equals(original.citation(),optionalCitation(row,"citation"))||byRoot.putIfAbsent(root,original)!=null)throw new SecurityException("Original public source row identity changed.");
+        }
+        JSONArray claims=research.getJSONArray("claims");
+        for(int i=0;i<claims.length();i++){
+            JSONObject claim=claims.getJSONObject(i);OriginalCapture original=byRoot.get(claim.getString("sourceRoot"));
+            if(original==null||!original.receipt().equals(claim.opt("sourceReceiptSha256"))||!original.url().equals(claim.opt("url"))||
+                !original.textSha().equals(claim.opt("sourceTextSha256"))||!Objects.equals(original.citation(),optionalCitation(claim,"citation")))throw new SecurityException("Original public claim citation changed.");
+            JSONArray span=claim.getJSONArray("sourceSpan");if(span.length()!=2)throw new SecurityException("Original public claim byte span changed.");
+            long start=span.getLong(0),end=span.getLong(1);
+            if(start<0||end<=start||end>original.utf8().length)throw new SecurityException("Original public claim byte span changed.");
+            byte[] quoted=claim.getString("originalSpan").getBytes(java.nio.charset.StandardCharsets.UTF_8);
+            if(end-start!=quoted.length)throw new SecurityException("Original public claim is not the captured UTF-8 byte span.");
+            for(int j=0;j<quoted.length;j++)if(original.utf8()[(int)start+j]!=quoted[j])throw new SecurityException("Original public claim is not the captured UTF-8 byte span.");
+        }
     }
     static JSONObject quantum(Context app,JSONObject req,ControlNativeCognition.Kernel call)throws Exception{
         JSONObject scope=validate(app,req),saved=req.optJSONObject("checkpoint"),analysis=null,finalFrontier=null;JSONArray observed=new JSONArray();
@@ -65,7 +113,7 @@ final class ControlPublicResearchWork {
             if(!(phase.equals("source-read-required")||phase.equals("completed")||phase.equals("unavailable")))throw new SecurityException("unknown incremental research stage");
             frontier=validatedFrontier(req,scope,observed,stream.getJSONObject("frontier"));
             if((frontier.getJSONArray("nextCandidates").length()>0)!=phase.equals("source-read-required"))throw new SecurityException("incremental research frontier and phase differ");
-        }else frontier=plan(req,scope,observed,call);
+        }else{frontier=plan(req,scope,observed,call);validate(app,req);}
         if(finalFrontier!=null&&!ControlCognitiveTasks.requestSha256(frontier).equals(ControlCognitiveTasks.requestSha256(finalFrontier)))throw new SecurityException("retained exact discovery result changed");
         JSONArray next=frontier.getJSONArray("nextCandidates");if(next.length()>0){if((!incremental&&analysis!=null)||finalFrontier!=null||!"reviewed-frontier-ready".equals(frontier.opt("state"))||observed.length()>=scope.getInt("maxPages"))throw new SecurityException("invalid public discovery frontier extent");JSONObject candidate=next.getJSONObject(0);String url=candidate.getString("url"),origin=scope.getString("origin");if(!origin.equals(origin(url))||!origin.equals(candidate.opt("origin"))||candidate.getInt("depth")>scope.getInt("maxDepth"))throw new SecurityException("native discovery exceeded reviewed origin or depth");
             // Actual receipt is persisted by the scheduler before the next
@@ -74,9 +122,10 @@ final class ControlPublicResearchWork {
             }catch(SecurityException revoked){throw revoked;}catch(InterruptedException stopped){throw stopped;}catch(Exception unavailable){return suspended(ledger(req,observed,incremental?analysis:null,null),"The existing paired scoped crawler is unavailable. Actual retained reads were not repeated or replaced.");}}
         if(!"frontier-exhausted".equals(frontier.opt("state")))throw new SecurityException("unestablished discovery completion");int successes=0;for(int i=0;i<observed.length();i++)if(observed.getJSONObject(i).getJSONObject("payload").optBoolean("ok"))successes++;
         if(successes==0)return new JSONObject().put("schema","asterion.control.public-discovery-work-task/1").put("state","completed-with-unavailable-sources").put("complete",true).put("objectiveComplete",false).put("discovery",frontier).put("externalEffectsAuthorized",false);
-        if(!incremental&&analysis==null){JSONObject started=call.call(new JSONObject().put("operation","cognition.integration.hybrid_workflow.research_start").put("objective",scope.getString("originalObjective")).put("observations",observed).put("grant",grant));return suspended(ledger(req,observed,started.getJSONObject("checkpoint"),frontier),null);}
-        JSONObject result=incremental?stream.getJSONObject("research"):call.call(new JSONObject().put("operation","cognition.integration.hybrid_workflow.research_advance").put("checkpoint",analysis).put("grant",grant));if("suspended".equals(result.opt("state")))return suspended(ledger(req,observed,result.getJSONObject("checkpoint"),frontier),null).put("blocker",result.opt("blocker"));
+        if(!incremental&&analysis==null){JSONObject started=call.call(new JSONObject().put("operation","cognition.integration.hybrid_workflow.research_start").put("objective",scope.getString("originalObjective")).put("observations",observed).put("grant",grant));validate(app,req);return suspended(ledger(req,observed,started.getJSONObject("checkpoint"),frontier),null);}
+        JSONObject result=incremental?stream.getJSONObject("research"):call.call(new JSONObject().put("operation","cognition.integration.hybrid_workflow.research_advance").put("checkpoint",analysis).put("grant",grant));validate(app,req);if("suspended".equals(result.opt("state")))return suspended(ledger(req,observed,result.getJSONObject("checkpoint"),frontier),null).put("blocker",result.opt("blocker"));
         if(!"asterion.control.hybrid-research-comparison/1".equals(result.opt("schema"))||!"completed".equals(result.opt("state"))||(result.has("originalObjective")&&!scope.getString("originalObjective").equals(result.opt("originalObjective")))||!Boolean.FALSE.equals(result.opt("sourceTruthIndependentlyEstablished"))||!Boolean.FALSE.equals(result.opt("externalEffectsAuthorized")))throw new SecurityException("native original source comparison unavailable");JSONArray digests=result.getJSONArray("sourceReceiptDigests");if(digests.length()!=observed.length())throw new SecurityException("research comparison receipt count changed");for(int i=0;i<digests.length();i++)if(!Objects.equals(digests.getString(i),observed.getJSONObject(i).opt("payloadSha256")))throw new SecurityException("research comparison exact receipt lineage changed");
+        validateOriginalClaims(result,observed);
         return new JSONObject().put("schema","asterion.control.public-discovery-work-task/1").put("state","completed-source-comparison").put("complete",true).put("objectiveComplete",false).put("scopeSha256",req.getString("reviewedScopeSha256")).put("discovery",frontier).put("research",result).put("actualOriginalAcquisitionHistory",incremental?stream.opt("actualOriginalAcquisitionHistory"):JSONObject.NULL).put("lastOriginalMissingPremiseEvaluation",incremental?stream.opt("lastOriginalMissingPremiseEvaluation"):JSONObject.NULL).put("independentSourceTruthEstablished",false).put("crossOriginFetchAuthorized",false).put("externalEffectsAuthorized",false);
     }
 }

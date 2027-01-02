@@ -136,6 +136,7 @@ class RouteProof {
         var tick=ControlNexusRoutePublisher.class.getDeclaredMethod("tick");tick.setAccessible(true);
         check(ControlNexusRoutePublisher.hasCurrentRoute(context));
         tick(tick,1000);String first=id(last());check(ControlNexusRoutePublisher.hasAcknowledgedCurrentRoute(context));
+        check(ControlNexusRoutePublisher.nexusRouteStatus(context)==ControlNexusRoutePublisher.NexusRouteStatus.ACKNOWLEDGED);
         ControlTorRouteService.requested=true;
         String reviewed=ControlNexusRoutePublisher.browserDownloadRouteReview(context);
         check(reviewed.equals("protected:"+first)&&ControlNexusRoutePublisher.matchesBrowserDownloadRoute(context,reviewed));
@@ -155,6 +156,7 @@ class RouteProof {
         check(BrowserDownloadRouteClient.decode(new JSONObject().put("ok",true).put("mode","ordinary").put("identity","ordinary").put("network_handle","0"))==null);
 
         AppBridge.authority="";check(!ControlNexusRoutePublisher.hasAcknowledgedCurrentRoute(context));
+        check(ControlNexusRoutePublisher.nexusRouteStatus(context)==ControlNexusRoutePublisher.NexusRouteStatus.PEER_UNAVAILABLE);
         check(ControlNexusRoutePublisher.matchesLocalBrowserDownloadRoute(context,local)); // no Nexus approval required for own save
         check(BrowserDownloadRouteClient.matches(browser,browserReview));
         check(ControlNexusRoutePublisher.browserDownloadRouteReview(context).isEmpty()&&
@@ -178,6 +180,14 @@ class RouteProof {
         ControlTorRouteService.state=new ControlTorRouteService.State(false);
         context.manager.links.dns=List.of(InetAddress.getByName("1.1.1.1"));
         check(ControlNexusRoutePublisher.browserDownloadRouteReview(context).isEmpty());
+        // Owner still requests Tor but the active Android VPN now describes
+        // an otherwise valid WireGuard backend. Never publish that different
+        // route to Nexus as a substitute for the requested protection.
+        check(!ControlNexusRoutePublisher.hasCurrentRoute(context));
+        int beforeWrongBackend=AppBridge.sent.size();
+        tick(tick,1005);
+        check(AppBridge.sent.size()==beforeWrongBackend);
+        check(ControlNexusRoutePublisher.nexusRouteStatus(context)==ControlNexusRoutePublisher.NexusRouteStatus.LOCAL_UNAVAILABLE);
         ControlTorRouteService.requested=false;
         AppBridge.omitDns=true;tick(tick,1005);
         check("wireguard".equals(last().optString("kind"))&&ControlNexusRoutePublisher.hasAcknowledgedCurrentRoute(context));
@@ -186,6 +196,7 @@ class RouteProof {
         context.manager.links.dns=List.of(InetAddress.getByName("198.18.0.2"));
         tick(tick,1006);String unack=id(last());
         check(ControlNexusRoutePublisher.hasCurrentRoute(context)&&!ControlNexusRoutePublisher.hasAcknowledgedCurrentRoute(context));
+        check(ControlNexusRoutePublisher.nexusRouteStatus(context)==ControlNexusRoutePublisher.NexusRouteStatus.AWAITING_ACKNOWLEDGEMENT);
         AppBridge.omitDns=false;tick(tick,27007);
         check(!unack.equals(id(last()))&&ControlNexusRoutePublisher.hasAcknowledgedCurrentRoute(context));
         String oldAuthorityActivation=id(last());
@@ -237,10 +248,10 @@ class RouteProof {
         self.assertIn("approvalIdentity(pkg,expected).equals(peerIdentity)",bridge)
         self.assertIn('if("com.asterion.nexus".equals(pkg))ControlNexusRoutePublisher.changed()',bridge)
         self.assertIn("AppBridge.approvedExternalIdentity(context,NEXUS_PACKAGE)",publisher)
-        self.assertIn("lease.current(observation(context),peerAuthority(context))",publisher)
+        self.assertIn("lease.current(observed,authority)",publisher)
         self.assertIn("admitted==lease&&stillCurrent(context,request)",publisher)
         self.assertIn("lostUnderSameAuthority(old,authority)",publisher)
-        self.assertIn("if(mapDnsPresent||ControlTorRouteService.status().tunnel())return null;",publisher)
+        self.assertIn("if(mapDnsPresent||ControlTorRouteService.status().tunnel()||\n                ControlTorRouteService.ownerProtectionRequested(context))return null;",publisher)
         self.assertIn("wireguard.equals(locallyAdmitted)",publisher)
         self.assertIn("dnsReceiptMatches",lease)
         self.assertNotIn(".establish(",publisher)

@@ -322,9 +322,15 @@ final class PhoneDirectMcp {
     catch(NumberFormatException invalid){throw new IOException("Invalid desktop view attempt");}
     return handshake(sock,bearer,authority,"/phone/desktop",view);
   }
-  private static boolean handshake(SSLSocket sock,String bearer,String authority,String path,String desktopView)throws Exception{
-    if(!PATH.equals(path)&&!"/phone/desktop".equals(path)&&!"/phone/display".equals(path))throw new IOException("Unsupported native upgrade");
-    if(desktopView!=null&&!"/phone/desktop".equals(path))throw new IOException("View continuity requires desktop upgrade");
+  /** Only the already authenticated direct worker LAN route. Its bearer
+   * stays in the existing worker initial message, never a new HTTP header. */
+  static void handshakePairedDesktopLan(java.net.Socket sock,String authority)throws Exception{
+    handshake(sock,null,authority,"/api/v1/stream/desktop",null);
+  }
+  private static boolean handshake(java.net.Socket sock,String bearer,String authority,String path,String desktopView)throws Exception{
+    boolean lan="/api/v1/stream/desktop".equals(path);
+    if(!lan&&!PATH.equals(path)&&!"/phone/desktop".equals(path)&&!"/phone/display".equals(path))throw new IOException("Unsupported native upgrade");
+    if(lan!=(bearer==null)||desktopView!=null&&!"/phone/desktop".equals(path))throw new IOException("Invalid desktop upgrade authority");
     byte[] nonce=new byte[16];RANDOM.nextBytes(nonce);
     String wsKey=Base64.encodeToString(nonce,Base64.NO_WRAP);
     OutputStream out=sock.getOutputStream();
@@ -334,7 +340,7 @@ final class PhoneDirectMcp {
       +"Connection: Upgrade\r\n"
       +"Sec-WebSocket-Key: "+wsKey+"\r\n"
       +"Sec-WebSocket-Version: 13\r\n"
-      +"Authorization: Bearer "+bearer+"\r\n"
+      +(bearer==null?"":"Authorization: Bearer "+bearer+"\r\n")
       +(desktopView==null?"":"X-Asterion-Desktop-View: "+desktopView+"\r\n")+"\r\n";
     out.write(request.getBytes(StandardCharsets.US_ASCII));out.flush();
     InputStream in=sock.getInputStream();

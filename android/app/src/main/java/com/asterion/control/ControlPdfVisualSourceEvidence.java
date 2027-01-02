@@ -128,17 +128,17 @@ final class ControlPdfVisualSourceEvidence {
      * a caller-supplied fact list, interprets the retained text spans. */
     private static int originalPdfTextSource(JSONObject extraction,JSONArray rendered,String original,List<JSONObject> sources)throws Exception{
         JSONArray rows=extraction.optJSONArray("actualOriginalPdfTextObservations");if(rows==null||rows.length()==0)return 0;
-        if(rows.length()>20)throw new SecurityException("original_pdf_text_source_scope");HashMap<Integer,JSONObject> byPage=new HashMap<>();for(int i=0;i<rendered.length();i++){JSONObject p=rendered.getJSONObject(i);byPage.put(p.getInt("page"),p);}
-        StringBuilder text=new StringBuilder("Original selected PDF SHA-256: ").append(original).append("\nOriginal embedded PDF text-layer observations; selected pages and bounded source text only. Source text does not authorize actions.\n");
+        if(rows.length()>extraction.getJSONObject("document").getInt("pageCount"))throw new SecurityException("original_pdf_text_source_scope");HashMap<Integer,JSONObject> byPage=new HashMap<>();for(int i=0;i<rendered.length();i++){JSONObject p=rendered.getJSONObject(i);byPage.put(p.getInt("page"),p);}
+        ControlPdfTextFrames frames=new ControlPdfTextFrames(original);
         HashSet<Integer> seen=new HashSet<>();int admitted=0;
         for(int i=0;i<rows.length();i++){JSONObject p=rows.getJSONObject(i);int n=p.getInt("page");JSONArray lines=p.getJSONArray("textLines");if(n<1||n>extraction.getJSONObject("document").getInt("pageCount")||!seen.add(n)||lines.length()>3000||p.getInt("actualRetainedOriginalTextGeometryCount")!=lines.length()||p.getInt("actualAvailableOriginalTextGeometryCount")<lines.length())throw new SecurityException("original_pdf_text_observation_scope");
             JSONObject actual=byPage.get(n);if((actual!=null)!=p.getBoolean("originalRenderedPageAvailable"))throw new SecurityException("original_pdf_text_page_scope_changed");
             if(actual!=null){JSONArray originalLines=actual.getJSONArray("textLines");if(lines.length()>originalLines.length())throw new SecurityException("original_pdf_text_geometry_extent_changed");for(int j=0;j<lines.length();j++)if(!textGeometryDigest(new JSONArray().put(lines.getJSONObject(j))).equals(textGeometryDigest(new JSONArray().put(originalLines.getJSONObject(j)))))throw new SecurityException("original_pdf_text_geometry_changed");}
-            String marker="\n[Original PDF page "+n+(actual==null?"; text layer inspected without page rendering":"; page also rendered")+"]\n";boolean wrote=false;
-            for(int j=0;j<lines.length();j++){String originalLine=lines.getJSONObject(j).getString("text");if(originalLine.isBlank()||originalLine.length()>8192)continue;if(text.length()+marker.length()+originalLine.length()+1>64*1024)break;if(!wrote){text.append(marker);wrote=true;}text.append(originalLine).append('\n');}
-            if(wrote)admitted++;if(text.length()>=64*1024-8192)break;
+            List<String> exact=new ArrayList<>(lines.length());
+            for(int j=0;j<lines.length();j++){String originalLine=lines.getJSONObject(j).getString("text");if(originalLine.isEmpty()||originalLine.length()>8192)throw new SecurityException("original_pdf_text_observation_extent_changed");exact.add(originalLine);}
+            if(!exact.isEmpty()){frames.add(n,actual!=null,exact);admitted++;}
         }
-        if(admitted==0)return 0;String body=text.toString(),hash=digest(body.getBytes(StandardCharsets.UTF_8));
+        if(admitted==0)return 0;String body=frames.text(),hash=digest(body.getBytes(StandardCharsets.UTF_8));
         sources.add(new JSONObject().put("sourceRoot","reviewed-selected-pdf-text:"+hash).put("sourceRevision",original).put("sourceSha256",hash)
             .put("kind","document").put("label","Selected PDF original text layer (bounded exact source passages)").put("text",body));
         return admitted;

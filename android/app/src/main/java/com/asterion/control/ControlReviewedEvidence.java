@@ -640,20 +640,35 @@ final class ControlReviewedEvidence {
             if(first>=0&&last>=first&&last<timestamps.length())
                 recordingFact(facts,root,id+":time","recording_trajectory_presentation_interval",new JSONArray().put(root).put(id).put(timestamps.getLong((int)first)).put(timestamps.getLong((int)last)),true);
         }
+        JSONArray workingClock=result.optJSONArray("nativeVisualObjectiveActualWorkingRasterReceipts");
         JSONArray attention=result.optJSONArray("nativeVisualObjectiveSourceAttentionReceipts");if(attention!=null){
-            if(attention.length()>3)throw new SecurityException("recording_source_attention_scope");
+            if(attention.length()>4||workingClock==null)throw new SecurityException("recording_source_attention_scope");
+            boolean terminalSeen=false;
             for(int i=0;i<attention.length();i++){JSONObject window=attention.getJSONObject(i);long n=window.getLong("actualOriginalDecodedTriggerOrdinal");JSONArray actual=window.getJSONArray("actualSelectedHigherDetailWindowFrameReceipts");
                 if("actual-source-appearance-change-attention-candidate".equals(window.optString("sourceAttentionSelectionReason"))&&(window.isNull("actualPreviousLowDetailSourceOrdinal")||window.getLong("actualPreviousLowDetailSourceOrdinal")>=n||!window.optString("actualPreviousLowDetailSourceRasterSha256").matches("[0-9a-f]{64}")))throw new SecurityException("recording_source_attention_comparison_source");
                 if(n<0||n>=timestamps.length()||timestamps.getLong((int)n)!=window.getLong("actualOriginalDecodedTriggerPresentationTimeUs")||
                     !window.getString("actualOriginalLowDetailTriggerRasterSha256").matches("[0-9a-f]{64}")||actual.length()<1||actual.length()>4||
                     !Boolean.TRUE.equals(window.opt("sourceSalienceNotSemanticRelevanceOrPhysicalEventEstablished")))throw new SecurityException("recording_source_attention_receipt");
-                for(int j=0;j<actual.length();j++){JSONObject frame=actual.getJSONObject(j);long ordinal=frame.getLong("originalDecodedFrameOrdinal");
-                    if(ordinal<n||ordinal>=timestamps.length()||timestamps.getLong((int)ordinal)!=frame.getLong("originalPresentationTimeUs")||
-                        !frame.getString("actualSelectedDecodedRasterSha256").matches("[0-9a-f]{64}"))throw new SecurityException("recording_source_attention_original_window_changed");}
+                long priorOrdinal=-1;
+                for(int j=0;j<actual.length();j++){JSONObject frame=actual.getJSONObject(j);long ordinal=frame.getLong("originalDecodedFrameOrdinal");boolean matched=false;
+                    if(ordinal<n||ordinal<=priorOrdinal||ordinal>=timestamps.length()||timestamps.getLong((int)ordinal)!=frame.getLong("originalPresentationTimeUs")||
+                        !frame.getString("actualSelectedDecodedRasterSha256").matches("[a-f0-9]{64}"))throw new SecurityException("recording_source_attention_original_window_changed");
+                    for(int k=0;k<workingClock.length();k++)if(workingClock.getJSONObject(k).toString().equals(frame.toString())){matched=true;break;}
+                    if(!matched)throw new SecurityException("recording_source_attention_working_raster_missing");priorOrdinal=ordinal;}
+                if("actual-original-terminal-source-window".equals(window.optString("sourceAttentionSelectionReason"))){
+                    JSONObject proof=window.optJSONObject("actualTerminalOriginalSourceReobservation");
+                    if(terminalSeen||proof==null||!"asterion.control.exact-terminal-recording-source-reobservation/1".equals(proof.optString("schema"))||!original.equals(proof.optString("actualReopenedOriginalEncodedFileSha256"))||
+                       !Boolean.TRUE.equals(proof.opt("actualReobservedDecoderEndOfStream"))||!Boolean.FALSE.equals(proof.opt("newCaptureOrExternalExecutionAuthorized")))throw new SecurityException("recording_exact_terminal_source_receipt");
+                    terminalSeen=true;JSONArray suffix=proof.getJSONArray("actualReobservedOriginalLowDetailSuffixMatched");
+                    if(suffix.length()<2||suffix.length()>4||n+suffix.length()!=timestamps.length()||priorOrdinal!=timestamps.length()-1)throw new SecurityException("recording_exact_terminal_source_extent");
+                    for(int k=0;k<suffix.length();k++){JSONObject row=suffix.getJSONObject(k);if(row.getLong("originalDecodedFrameOrdinal")!=n+k||row.getLong("originalPresentationTimeUs")!=timestamps.getLong((int)n+k)||
+                        !row.optString("actualFirstPassLowDetailRasterSha256").matches("[a-f0-9]{64}")||row.getInt("actualFirstPassLowDetailWidth")<24||row.getInt("actualFirstPassLowDetailWidth")>112||row.getInt("actualFirstPassLowDetailHeight")<24||row.getInt("actualFirstPassLowDetailHeight")>112||
+                        k==0&&!row.getString("actualFirstPassLowDetailRasterSha256").equals(window.getString("actualOriginalLowDetailTriggerRasterSha256")))throw new SecurityException("recording_exact_terminal_source_suffix_changed");}
+                }else if(window.has("actualTerminalOriginalSourceReobservation"))throw new SecurityException("recording_exact_terminal_source_reason");
                 recordingFact(facts,root,"native-source-attention:"+i,"recording_original_source_attention_window",new JSONArray().put(root).put(window),false);
             }
         }
-        JSONArray workingClock=result.optJSONArray("nativeVisualObjectiveActualWorkingRasterReceipts");if(workingClock!=null){if(workingClock.length()<1||workingClock.length()>16)throw new SecurityException("original_recording_visual_source_clock_scope");long lastOrdinal=-1,lastPts=Long.MIN_VALUE;for(int i=0;i<workingClock.length();i++){JSONObject p=workingClock.getJSONObject(i);long n=p.getLong("originalDecodedFrameOrdinal"),pts=p.getLong("originalPresentationTimeUs");if(n<=lastOrdinal||n<0||n>=timestamps.length()||timestamps.getLong((int)n)!=pts||pts<lastPts||!p.optString("actualSelectedDecodedRasterSha256").matches("[a-f0-9]{64}")||p.getInt("actualSelectedDecodedRasterWidth")<1||p.getInt("actualSelectedDecodedRasterHeight")<1)throw new SecurityException("original_recording_visual_source_clock_changed");lastOrdinal=n;lastPts=pts;}
+        if(workingClock!=null){if(workingClock.length()<1||workingClock.length()>16)throw new SecurityException("original_recording_visual_source_clock_scope");long lastOrdinal=-1,lastPts=Long.MIN_VALUE;for(int i=0;i<workingClock.length();i++){JSONObject p=workingClock.getJSONObject(i);long n=p.getLong("originalDecodedFrameOrdinal"),pts=p.getLong("originalPresentationTimeUs");if(n<=lastOrdinal||n<0||n>=timestamps.length()||timestamps.getLong((int)n)!=pts||pts<lastPts||!p.optString("actualSelectedDecodedRasterSha256").matches("[a-f0-9]{64}")||p.getInt("actualSelectedDecodedRasterWidth")<1||p.getInt("actualSelectedDecodedRasterHeight")<1)throw new SecurityException("original_recording_visual_source_clock_changed");lastOrdinal=n;lastPts=pts;}
             recordingFact(facts,root,"original-native-visual-source-clock","recording_actual_native_visual_working_source_clock",new JSONArray().put(root).put(workingClock),false);
         }
         JSONObject videoText=result.optJSONObject("nativeActualRecordingVisualTextCandidates");

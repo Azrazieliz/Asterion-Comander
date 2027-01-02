@@ -142,6 +142,9 @@ public final class MainActivity extends Activity {
   private long lastRemoteStatusObservation;
   private int currentTab=0;
   private String pendingRemoteSection="desktop";
+  // The primary PC entry always uses the same native owner controls on LAN
+  // or pinned WSS. A legacy embedded PC dashboard is only explicitly chosen.
+  private boolean legacyDesktopRequested;
   private boolean webStarted=false,remoteReady=false,hostRefreshing=false,remoteHostResumed=false;
   private String remoteLoadedOrigin="",remoteLoadedToken="";
   private long remoteLastAttempt=0,remotePageGeneration=0;
@@ -1556,6 +1559,7 @@ public final class MainActivity extends Activity {
     ControlTorRouteService.State state=ControlTorRouteService.status();
     TextView title=t(state.detail(),18,DesignSystem.TEXT,true);wide(privacy,title);gap(privacy,8);
     TextView verification=t("",13,DesignSystem.MUTED,false);wide(privacy,verification);gap(privacy,10);
+    TextView nexusRoute=t("",13,DesignSystem.MUTED,false);wide(privacy,nexusRoute);gap(privacy,10);
     boolean requested=ControlTorRouteService.ownerProtectionRequested(this);
     boolean starting=requested||!"off".equals(state.phase());
     if(starting){
@@ -1591,7 +1595,14 @@ public final class MainActivity extends Activity {
     Runnable refresh=new Runnable(){public void run(){if(destroyed||!page.dialog.isShowing())return;ControlTorRouteService.State now=ControlTorRouteService.status();
       boolean held=ControlTorRouteService.ownerProtectionRequested(MainActivity.this);
       title.setText(held&&"off".equals(now.phase())?"Protection requested; restoration pending. "+now.detail():now.detail());
-      verification.setText("ip_verified".equals(now.phase())&&ControlTorRouteService.verifiedRoute()!=null&&ControlNexusRoutePublisher.hasCurrentRoute(MainActivity.this)?"Observed public exit: "+now.ip()+" · "+now.country()+". "+(now.ipReplaced()?"Direct IP replacement measured. ":"No direct baseline measured during recovery. ")+"DNS/IPv6 leak qualification remains separate.":now.tunnel()?"Android TUN retained; public exit and complete traffic coverage are not yet verified.":"No verified whole-phone public exit or Android traffic hold yet.");handler.postDelayed(this,1500);}};
+      verification.setText("ip_verified".equals(now.phase())&&ControlTorRouteService.verifiedRoute()!=null&&ControlNexusRoutePublisher.hasCurrentRoute(MainActivity.this)?"Observed public exit: "+now.ip()+" · "+now.country()+". "+(now.ipReplaced()?"Direct IP replacement measured. ":"No direct baseline measured during recovery. ")+"DNS/IPv6 leak qualification remains separate.":now.tunnel()?"Android TUN retained; public exit and complete traffic coverage are not yet verified.":"No verified whole-phone public exit or Android traffic hold yet.");
+      nexusRoute.setText(switch(ControlNexusRoutePublisher.nexusRouteStatus(MainActivity.this)){
+        case LOCAL_UNAVAILABLE -> "Nexus Download: no verified current Control protection route.";
+        case PEER_UNAVAILABLE -> "Nexus Download: current approved partner identity unavailable. Review existing partner approval.";
+        case AWAITING_ACKNOWLEDGEMENT -> "Nexus Download: current route not yet acknowledged. Protected Browser download handoff waits for the signed receipt.";
+        case ACKNOWLEDGED -> "Nexus Download: current protected route acknowledged by the approved partner. Actual download traffic has not been measured here.";
+      });
+      handler.postDelayed(this,1500);}};
     page.dialog.setOnDismissListener(d->handler.removeCallbacks(refresh));refresh.run();
   }
   private void beginAccountFreeProtection(){
@@ -2660,6 +2671,11 @@ public final class MainActivity extends Activity {
     page.row("storage","File transfers","Send, receive and check verified file receipts",()->{
       page.dialog.dismiss();showFileTransferWorkspace();
     });
+    if(!useReverseWindowsRoute()&&ControlPrivateVpn.pairedLanStillValid(this)&&
+        !ControlTorRouteService.ownerProtectionRequested(this)&&!ControlTorRouteService.status().tunnel())
+      page.row("monitor","Legacy PC dashboard","Compatibility for older paired LAN workers; native PC is the normal view",()->{
+        page.dialog.dismiss();showRemoteSection("desktop",true);
+      });
     page.show();
   }
   private void showPerformanceWorkspace(){
@@ -2962,7 +2978,7 @@ public final class MainActivity extends Activity {
     });
   }
   private void retryRemoteView(){
-    if("desktop".equals(pendingRemoteSection)&&(useReverseWindowsRoute()||!remoteReady&&!authenticatedNativeRoute().isEmpty())){
+    if("desktop".equals(pendingRemoteSection)&&!legacyDesktopRequested){
       showRemoteSection("desktop");return;
     }
     if(web!=null&&remoteReady&&remoteBindingCurrent()&&web.getVisibility()==View.VISIBLE){
@@ -2970,12 +2986,21 @@ public final class MainActivity extends Activity {
     }else connectRemote(true);
     if(!hostRefreshing)checkHost();
   }
-  private void showRemoteSection(String section){
+  private void showRemoteSection(String section){showRemoteSection(section,false);}
+  private void showRemoteSection(String section,boolean compatibility){
     if(!java.util.Arrays.asList("desktop","android","diagnostics","workflows").contains(section))return;
-    pendingRemoteSection=section;
+    if(compatibility&&(!"desktop".equals(section)||useReverseWindowsRoute()||!ControlPrivateVpn.pairedLanStillValid(this)||
+        ControlTorRouteService.ownerProtectionRequested(this)||ControlTorRouteService.status().tunnel())){
+      toast("The original paired LAN dashboard is unavailable.");return;
+    }
+    pendingRemoteSection=section;legacyDesktopRequested=compatibility;
     lastRemoteStatusObservation=0;
-    if("desktop".equals(section)&&(useReverseWindowsRoute()||!remoteReady&&!authenticatedNativeRoute().isEmpty())){
-      startActivity(new Intent(this,WindowsRemoteActivity.class));return;
+    if("desktop".equals(section)&&!compatibility){
+      if(webStarted||remoteReady)remoteUnavailable("Windows desktop","Open PC for the native paired remote display.");
+      String windows=prefs.getString("token",""),phone=getSharedPreferences("agent",MODE_PRIVATE).getString("token","");
+      if(windows.length()>=32&&phone.length()>=32){startActivity(new Intent(this,WindowsRemoteActivity.class));return;}
+      if(currentTab!=1)show(1);
+      remoteUnavailable("Connect to your PC","Pair Windows and authorize phone remote access before opening PC.");return;
     }
     String name=switch(section){case "desktop"->"Windows";case "android"->"phone";case "workflows"->"workflow studio";default->"incidents";};
     if(screenConnection!=null)screenConnection.setText("Opening "+name+" workspace…");
@@ -4589,8 +4614,18 @@ public final class MainActivity extends Activity {
   }
   private void save(){prefs.edit().putString("url",serverUrl.getText().toString().trim())
     .putString("phoneip",localAddress.getText().toString().trim()).apply();updateHealth();}
+  private boolean legacyDesktopProtectionBlocked(){
+    return legacyDesktopRequested&&"desktop".equals(pendingRemoteSection)&&
+      (ControlTorRouteService.ownerProtectionRequested(this)||ControlTorRouteService.status().tunnel());
+  }
+  private boolean retireProtectedLegacyDesktop(){
+    if(!legacyDesktopProtectionBlocked())return false;
+    legacyDesktopRequested=false;
+    remoteUnavailable("Windows desktop","Protection is requested. Open PC for the native paired display over the secure connection.");
+    return true;
+  }
   private boolean remoteBindingCurrent(){
-    return !remoteLoadedOrigin.isEmpty()&&!remoteLoadedToken.isEmpty()&&
+    return !legacyDesktopProtectionBlocked()&&!remoteLoadedOrigin.isEmpty()&&!remoteLoadedToken.isEmpty()&&
       remoteLoadedOrigin.equals(prefs.getString("url","").replaceAll("/+$",""))&&
       remoteLoadedToken.equals(prefs.getString("token",""))&&ControlPrivateVpn.pairedLanStillValid(this)&&!useReverseWindowsRoute();
   }
@@ -4604,6 +4639,7 @@ public final class MainActivity extends Activity {
     if(screenConnection!=null)screenConnection.setText(heading);
   }
   void suspendChangedPairedLan(){
+    if(retireProtectedLegacyDesktop())return;
     if(useReverseWindowsRoute()){
       if(webStarted||remoteReady)remoteUnavailable("Secure native connection","Open PC for the native Windows display.");
       return;
@@ -4618,7 +4654,20 @@ public final class MainActivity extends Activity {
     if(remoteConnection!=null)remoteConnection.setText("Original paired LAN changed · reconnect VPN before using Windows LAN");
   }
   private void connectRemote(boolean force){
+    if(retireProtectedLegacyDesktop())return;
     String url=prefs.getString("url","").replaceAll("/+$",""),token=prefs.getString("token","");
+    if("desktop".equals(pendingRemoteSection)&&!legacyDesktopRequested){
+      // Do not create a second embedded desktop stream when Screen returns
+      // from native PC. Phone and other explicit compatibility tabs use the
+      // ordinary paired dashboard as before.
+      boolean paired=token.length()>=32&&getSharedPreferences("agent",MODE_PRIVATE).getString("token","").length()>=32;
+      String heading=paired?"Windows desktop":"Connect to your PC";
+      if(webStarted||remoteReady||force||emptyRemote!=null&&emptyRemote.getVisibility()!=View.VISIBLE||
+          remoteHeading!=null&&!heading.contentEquals(remoteHeading.getText()))
+        remoteUnavailable(heading,paired?"Open PC for the native remote display over verified private LAN or pinned secure connection.":
+          "Pair Windows and authorize phone remote access before opening PC.");
+      return;
+    }
     if(useReverseWindowsRoute()&&!url.isEmpty()&&!token.isEmpty()){
       remoteLastAttempt=android.os.SystemClock.elapsedRealtime();
       remoteUnavailable("Secure remote connection","Open PC for the native live Windows display. Other dashboard workspaces still require the private LAN.");return;

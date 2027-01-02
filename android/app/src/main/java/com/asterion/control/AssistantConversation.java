@@ -16,7 +16,7 @@ final class AssistantConversation {
         String nativeProvisionalText="";
         // Host observations stay outside the actual conversational wording,
         // native speech expression, source promotion and later context.
-        String nativeDeliveryWarning="",nativeReferenceHypothesis="";
+        String nativeDeliveryWarning="",nativeReferenceHypothesis="",nativeReviewedEvidenceNote="";
         String displayText(){return "running".equals(state)&&!nativeProvisionalText.isEmpty()?nativeProvisionalText:text;}
         String sourceId="",sourceName="",sourceProject="";
         // An immutable owner objective identity, not copies of task results.
@@ -126,6 +126,14 @@ final class AssistantConversation {
     }
     String title="New conversation",project="General";
     boolean titleCustomized;
+    /** Encrypted immutable source identity for an explicitly edited/retried copy. */
+    ControlForkContinuity.Pin forkOrigin;
+    java.util.List<ControlForkContinuity.Row> forkRows(){return forkRows(messages.size());}
+    java.util.List<ControlForkContinuity.Row> forkRows(int count){
+        java.util.ArrayList<ControlForkContinuity.Row> rows=new java.util.ArrayList<>();
+        for(int i=0;i<Math.min(count,messages.size());i++){Message message=messages.get(i);rows.add(new ControlForkContinuity.Row(message.id,message.role,message.text,message.state));}
+        return java.util.List.copyOf(rows);
+    }
     /** Exact in-memory state observed by a management or draft-discard dialog. */
     record Review(AssistantConversation owner,long revision,long draftVersion) {
         boolean matches(AssistantConversation current) {
@@ -264,14 +272,15 @@ final class AssistantConversation {
         copy.title=title+" · revision";copy.project=project;copy.researchSelection=researchSelection;
         for(Message m:messages){Message cloned=new Message(m.id,m.role,m.text,m.state);
             cloned.sourceId=m.sourceId;cloned.sourceName=m.sourceName;cloned.sourceProject=m.sourceProject;cloned.reviewedSources=m.reviewedSources;
-            cloned.omittedContextMessages=m.omittedContextMessages;cloned.omittedReferenceBlocks=m.omittedReferenceBlocks;cloned.actionRecord=m.actionRecord;cloned.interfaceState=m.interfaceState;cloned.captureComparison=m.captureComparison;cloned.reviewedEvidence=m.reviewedEvidence;cloned.visual=m.visual;cloned.visualEvidence=m.visualEvidence;cloned.nativeVisual=AssistantNativeVisual.restore(m.nativeVisual);cloned.nativePublication=AssistantNativePublication.restore(m.nativePublication);cloned.nativeOutcomePresentation=ControlObjectiveOutcome.restorePresentationSummary(m.nativeOutcomePresentation,m.text);cloned.nativeDeliveryWarning=m.nativeDeliveryWarning;cloned.nativeReferenceHypothesis=m.nativeReferenceHypothesis;cloned.retainedElysiumVoiceText=m.retainedElysiumVoiceText;copy.messages.add(cloned);}
+            cloned.omittedContextMessages=m.omittedContextMessages;cloned.omittedReferenceBlocks=m.omittedReferenceBlocks;cloned.actionRecord=m.actionRecord;cloned.interfaceState=m.interfaceState;cloned.captureComparison=m.captureComparison;cloned.reviewedEvidence=m.reviewedEvidence;cloned.visual=m.visual;cloned.visualEvidence=m.visualEvidence;cloned.nativeVisual=AssistantNativeVisual.restore(m.nativeVisual);cloned.nativePublication=AssistantNativePublication.restore(m.nativePublication);cloned.nativeOutcomePresentation=ControlObjectiveOutcome.restorePresentationSummary(m.nativeOutcomePresentation,m.text);cloned.nativeDeliveryWarning=m.nativeDeliveryWarning;cloned.nativeReferenceHypothesis=m.nativeReferenceHypothesis;cloned.nativeReviewedEvidenceNote=m.nativeReviewedEvidenceNote;cloned.retainedElysiumVoiceText=m.retainedElysiumVoiceText;copy.messages.add(cloned);}
+        copy.forkOrigin=ControlForkContinuity.fork(project,id,copy.id,forkOrigin,copy.forkRows());
         return copy;
     }
     boolean running(){return !messages.isEmpty()&&messages.get(messages.size()-1).state.equals("running");}
     boolean update(long generation,String text,String state){
         if(generation!=revision||!running())return false;
         Message last=messages.get(messages.size()-1);
-        last.text=text;last.nativeProvisionalText="";last.nativeDeliveryWarning="";last.nativeReferenceHypothesis="";last.nativeOutcomePresentation=null;last.nativeActionProposalDigest="";last.nativeSpeechExpression="";last.nativeResponseLanguage="";last.state=state;return true;
+        last.text=text;last.nativeProvisionalText="";last.nativeDeliveryWarning="";last.nativeReferenceHypothesis="";last.nativeReviewedEvidenceNote="";last.nativeOutcomePresentation=null;last.nativeActionProposalDigest="";last.nativeSpeechExpression="";last.nativeResponseLanguage="";last.state=state;return true;
     }
     void recover(){
         for(Message m:messages)if(m.state.equals("running")){m.state="interrupted";m.nativeProvisionalText="";}
@@ -280,17 +289,22 @@ final class AssistantConversation {
     void editFrom(int index,String text){
         if(running()||index<0||index>=messages.size()||!messages.get(index).role.equals("user"))
             throw new IllegalStateException("invalid_edit");
+        if(forkOrigin!=null&&!forkOrigin.current(id,project,forkRows(forkOrigin.prefixCount())))throw new SecurityException("retained_fork_prefix_changed");
         restoreSource(messages.get(index));
         messages.subList(index,messages.size()).clear();
+        forkOrigin=ControlForkContinuity.truncate(forkOrigin,id,project,forkRows());
         revision++;
     }
     String retry(){
         if(running()||messages.size()<2)throw new IllegalStateException("invalid_retry");
         int at=messages.size()-2;
         if(!messages.get(at).role.equals("user"))throw new IllegalStateException("invalid_retry");
+        if(forkOrigin!=null&&!forkOrigin.current(id,project,forkRows(forkOrigin.prefixCount())))throw new SecurityException("retained_fork_prefix_changed");
         restoreSource(messages.get(at));
         String prompt=messages.get(at).text;
-        messages.subList(at,messages.size()).clear();revision++;
+        messages.subList(at,messages.size()).clear();
+        forkOrigin=ControlForkContinuity.truncate(forkOrigin,id,project,forkRows());
+        revision++;
         return prompt;
     }
     List<Message> modelMessages(){

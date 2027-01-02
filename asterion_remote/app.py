@@ -784,6 +784,24 @@ def _serialized_desktop_text_upload(upload,preflight=None,continuation=None):
     finally:_DESKTOP_INPUT_LOCK.release()
 
 
+def _serialized_desktop_clipboard_upload(upload,preflight,continuation):
+    # This route is offered only by an exact bound desktop text stream.
+    # No clipboard read endpoint, REST clipboard mutation or automatic paste.
+    if not _DESKTOP_INPUT_LOCK.acquire(blocking=False):
+        raise HTTPException(429,"Another Windows input is in progress; inspect the desktop before retrying")
+    try:
+        if preflight is not None:preflight()
+        from .windows_clipboard_write import copy_text_chunks
+        from .windows_text_input import capture_focus
+        result=copy_text_chunks(upload.chunks(),expected_focus=upload.focus,observe_focus=capture_focus,
+                                continue_authorized=continuation,before_effect=preflight)
+        receipt=upload.receipt()
+        if result["requested_characters"]!=receipt["requested_characters"]:
+            raise RuntimeError("Windows clipboard extent differs; do not replay automatically")
+        return {"ok":True,**result,**receipt}
+    finally:_DESKTOP_INPUT_LOCK.release()
+
+
 def _serialized_desktop_input(data: DesktopInput, preflight=None,continuation=None):
     # All callers share one dispatch lane. A drag and a key sequence must
     # never interleave merely because they arrived on REST and WSS.
@@ -1071,7 +1089,8 @@ def _desktop_ws_bound_input(payload:dict,preflight,continuation):
 
 
 install_stream(app,_desktop_jpeg,_desktop_ws_input,monitors,desktop_capture_bound=_desktop_bound_jpeg,
-               desktop_input_bound=_desktop_ws_bound_input,desktop_text_upload=_serialized_desktop_text_upload)
+               desktop_input_bound=_desktop_ws_bound_input,desktop_text_upload=_serialized_desktop_text_upload,
+               desktop_clipboard_upload=_serialized_desktop_clipboard_upload)
 
 @app.on_event('shutdown')
 def stop_lan_discovery():

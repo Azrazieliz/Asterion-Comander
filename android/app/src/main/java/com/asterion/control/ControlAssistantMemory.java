@@ -684,6 +684,7 @@ final class ControlAssistantMemory {
                 if("assistant".equals(m.role)){
                     if(!m.nativeDeliveryWarning.isBlank())entry.put("native_delivery_warning",m.nativeDeliveryWarning);
                     if(!m.nativeReferenceHypothesis.isBlank())entry.put("native_reference_hypothesis",m.nativeReferenceHypothesis);
+                    if(m.reviewedEvidence&&!m.nativeReviewedEvidenceNote.isBlank())entry.put("native_reviewed_evidence_note",m.nativeReviewedEvidenceNote);
                 }
                 if(m.retainedGeneratedSource!=null&&"assistant".equals(m.role)){
                     int at=conversation.messages.indexOf(m);if(at>0&&AssistantRetainedGeneratedSource.current(m.retainedGeneratedSource,conversation,conversation.messages.get(at-1),m))
@@ -709,6 +710,12 @@ final class ControlAssistantMemory {
             JSONObject record=new JSONObject().put("title",conversation.title).put("title_customized",conversation.titleCustomized).put("project",conversation.project)
                 .put("pending_source",conversation.pendingSourceId).put("pending_source_name",conversation.pendingSourceName)
                 .put("draft",conversation.draft()).put("prepared_research_reply",conversation.preparedResearchReply).put("messages",messages);
+            if(conversation.forkOrigin!=null){
+                ControlForkContinuity.Pin fork=conversation.forkOrigin;
+                if(!fork.current(conversation.id,conversation.project,conversation.forkRows(fork.prefixCount())))throw new SecurityException("retained_fork_prefix_changed");
+                record.put("fork_origin",new JSONObject().put("schema","asterion.control.exact-visible-fork-prefix/1").put("project",fork.project())
+                    .put("parent",fork.parent()).put("ancestors",new JSONArray(fork.ancestors())).put("prefixCount",fork.prefixCount()).put("prefixDigest",fork.prefixDigest()));
+            }
             JSONObject reviewedContinuation=conversation.reviewedContinuation();
             if(conversation.selectedNativeModel!=null){
                 AssistantProjectSelection.WorkRef model=conversation.selectedNativeModel;
@@ -1252,6 +1259,8 @@ final class ControlAssistantMemory {
                         throw new SecurityException("stored_project_selection_conflict");
                     loaded.captureComparison=m.optBoolean("capture_comparison",false);
                     loaded.reviewedEvidence=m.optBoolean("reviewed_evidence",false);
+                    if("assistant".equals(loaded.role)&&loaded.reviewedEvidence&&m.opt("native_reviewed_evidence_note") instanceof String notes)
+                        loaded.nativeReviewedEvidenceNote=notes;
                     loaded.visual=m.optBoolean("visual",false);
                     loaded.visualEvidence=m.optString("visual_evidence","");
                     if("assistant".equals(loaded.role))loaded.nativeVisual=AssistantNativeVisual.restore(m.optJSONObject("native_visual"));
@@ -1275,6 +1284,15 @@ final class ControlAssistantMemory {
                     if(receipt!=null)out.messages.get(out.messages.size()-1).actionRecord=new AssistantActionRecord(
                         receipt.getString("id"),receipt.getString("package"),receipt.getString("action"),
                         receipt.getString("submission"),receipt.getString("observation"),receipt.optString("data",""));
+                }
+                if(saved.has("fork_origin")){
+                    JSONObject lineage=saved.getJSONObject("fork_origin");
+                    if(lineage.length()!=6||!"asterion.control.exact-visible-fork-prefix/1".equals(lineage.opt("schema")))throw new SecurityException("invalid_retained_fork_origin");
+                    JSONArray encoded=lineage.getJSONArray("ancestors");ArrayList<String> ancestors=new ArrayList<>();
+                    for(int i=0;i<encoded.length();i++)ancestors.add(encoded.getString(i));
+                    ControlForkContinuity.Pin fork=new ControlForkContinuity.Pin(lineage.getString("project"),lineage.getString("parent"),ancestors,lineage.getInt("prefixCount"),lineage.getString("prefixDigest"));
+                    if(!fork.current(out.id,out.project,out.forkRows(fork.prefixCount())))throw new SecurityException("retained_fork_prefix_changed");
+                    out.forkOrigin=fork;
                 }
                 JSONObject reviewedContinuation=null;
                 try{reviewedContinuation=readReviewedContinuation(db,id);}catch(Exception unavailable){/* keep the original conversation recoverable */}
@@ -1716,7 +1734,8 @@ final class ControlAssistantMemory {
                         direct.add(exact);int at=exact.messageIndex();
                         for(int delta:new int[]{-2,2}){
                             int other=at+delta,between=at+delta/2;if(other<0||other>=messages.length()||!eligibleHistoricalOwner(messages,other))continue;
-                            JSONObject middle=messages.getJSONObject(between);if(!"assistant".equals(middle.opt("role"))||!"completed".equals(middle.opt("state"))||middle.optBoolean("visual")||middle.optBoolean("capture_comparison")||middle.has("action_receipt"))continue;
+                            JSONObject middle=messages.getJSONObject(between);if(!ControlForkContinuity.settledOwnerNeighbor(middle.optString("state"),"assistant".equals(middle.opt("role")),
+                                middle.optBoolean("visual"),middle.optBoolean("capture_comparison"),middle.has("action_receipt")))continue;
                             JSONObject owner=messages.getJSONObject(other);String text=owner.getString("text");
                             for(int start=0;start<text.length();){
                                 if(request.isCancelled())throw new InterruptedException("historical_owner_recall_cancelled");
@@ -1734,7 +1753,48 @@ final class ControlAssistantMemory {
         if(!ControlAssistantPreferences.reuseHistory(c))return new HistoricalOwnerSearch(java.util.List.of(),true);
         direct.addAll(adjacent);return new HistoricalOwnerSearch(direct,partial);
     }
+    /** Reopen exactly the owner-selected unchanged pre-edit prefix, not
+     * the parent's latest native context or abandoned later messages. Only
+     * ordinary owner text enters the existing historical source contract. */
+    static HistoricalOwnerSearch retainedForkOwnerEvidence(Context c,String project,String child,ControlForkContinuity.Pin fork,InferenceGate.Request request)throws Exception{
+        if(fork==null||!project.equals(fork.project())||fork.ancestors().contains(child)||!ControlAssistantPreferences.reuseHistory(c)
+            ||BrowserResearchText.PROJECT.equals(project))return new HistoricalOwnerSearch(java.util.List.of(),true);
+        if(fork.prefixCount()==0)return new HistoricalOwnerSearch(java.util.List.of(),false);
+        int remaining=(int)Math.min(Integer.MAX_VALUE,ProjectSourceText.availableHeap()/256L);
+        if(remaining<1)return new HistoricalOwnerSearch(java.util.List.of(),true);
+        ArrayList<HistoricalOwnerPassage> admitted=new ArrayList<>();boolean partial=false;
+        synchronized(LOCK){Database helper=new Database(c.getApplicationContext());try(SQLiteDatabase db=helper.getReadableDatabase();
+            Cursor row=db.rawQuery("SELECT nonce,length(payload) FROM conversation WHERE id=?",new String[]{fork.parent()})){
+            if(!row.moveToFirst()||row.getLong(1)>16L*1024*1024||row.getLong(1)>ProjectSourceText.availableHeap()/8L)
+                return new HistoricalOwnerSearch(java.util.List.of(),true);
+            JSONObject saved=openHistoricalConversation(db,key(),fork.parent(),row.getBlob(0),row.getInt(1));
+            if(!project.equals(saved.optString("project")))throw new SecurityException("retained_fork_parent_scope");
+            JSONArray messages=saved.getJSONArray("messages");
+            if(fork.prefixCount()>messages.length())throw new SecurityException("retained_fork_parent_prefix_missing");
+            ArrayList<ControlForkContinuity.Row> prefix=new ArrayList<>();
+            for(int i=0;i<fork.prefixCount();i++){
+                if(request.isCancelled())throw new InterruptedException("retained_fork_prefix_cancelled");
+                JSONObject original=messages.getJSONObject(i);
+                prefix.add(new ControlForkContinuity.Row(original.getString("id"),original.getString("role"),original.getString("text"),original.getString("state")));
+            }
+            ControlForkContinuity.Prefix selected=ControlForkContinuity.select(fork,child,project,prefix,remaining,
+                i->eligibleHistoricalOwner(messages,i),()->ControlAssistantPreferences.reuseHistory(c),request::isCancelled);
+            partial=selected.partial();
+            for(ControlForkContinuity.Passage part:selected.passages()){
+                if(request.isCancelled())throw new InterruptedException("retained_fork_prefix_cancelled");
+                String sourceDigest=ControlReviewedEvidence.sha(prefix.get(part.index()).text());
+                admitted.add(new HistoricalOwnerPassage(project,fork.parent()+"/"+part.message(),sourceDigest,part.start(),part.end(),
+                    ControlReviewedEvidence.sha(part.text()),part.text(),part.index(),part.complete()));
+            }
+        }finally{helper.close();}}
+        if(!ControlAssistantPreferences.reuseHistory(c))throw new SecurityException("retained_fork_history_revoked");
+        admitted.sort(java.util.Comparator.comparingInt(HistoricalOwnerPassage::messageIndex).thenComparingInt(HistoricalOwnerPassage::start));
+        return new HistoricalOwnerSearch(admitted,partial);
+    }
     static HistoricalOwnerSearch historicalOwnerEvidence(Context c,String project,String currentConversation,String query,InferenceGate.Request request)throws Exception{
+        return historicalOwnerEvidence(c,project,currentConversation,query,request,java.util.Set.of());
+    }
+    static HistoricalOwnerSearch historicalOwnerEvidence(Context c,String project,String currentConversation,String query,InferenceGate.Request request,java.util.Set<String> excludedConversations)throws Exception{
         if(!ControlAssistantPreferences.reuseHistory(c)){clearHistoricalOwnerIndex();return new HistoricalOwnerSearch(java.util.List.of(),false);}
         if(BrowserResearchText.PROJECT.equals(project))return new HistoricalOwnerSearch(java.util.List.of(),false);
         long available=ProjectSourceText.availableHeap();int sourceCharacterBudget=(int)Math.min(Integer.MAX_VALUE,available/256L);if(sourceCharacterBudget<4096)return new HistoricalOwnerSearch(java.util.List.of(),true);
@@ -1743,7 +1803,7 @@ final class ControlAssistantMemory {
         java.util.HashMap<String,HistoricalOwnerMetadata> pins=new java.util.HashMap<>();
         synchronized(LOCK){Database helper=new Database(c.getApplicationContext());SecretKey secret=key();try(SQLiteDatabase db=helper.getWritableDatabase();Cursor cursor=db.rawQuery("SELECT c.id,c.nonce,c.updated_ms,length(c.payload),i.row_pin,i.nonce,i.payload FROM conversation c LEFT JOIN historical_owner_search_index i ON i.id=c.id ORDER BY c.updated_ms DESC,c.id",null)){
             while(cursor.moveToNext()){
-                if(request.isCancelled())throw new InterruptedException("historical_owner_recall_cancelled");String id=cursor.getString(0);if(currentConversation.equals(id))continue;
+                if(request.isCancelled())throw new InterruptedException("historical_owner_recall_cancelled");String id=cursor.getString(0);if(currentConversation.equals(id)||excludedConversations.contains(id))continue;
                 long size=cursor.getLong(3);if(++rowsVisited<0||android.os.SystemClock.elapsedRealtime()>deadline){partial=true;break;}
                 byte[] nonce=cursor.getBlob(1);String rowPin=ControlReviewedEvidence.sha(NexusLibraryProtocol.hash(nonce)+":"+size+":"+cursor.getLong(2));
                 if(!ControlAssistantPreferences.reuseHistory(c)){partial=true;break;}

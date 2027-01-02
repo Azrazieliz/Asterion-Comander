@@ -509,6 +509,161 @@ final class ControlPrivateVpn {
     HttpURLConnection connection=(HttpURLConnection)url.openConnection(java.net.Proxy.NO_PROXY);
     connection.setInstanceFollowRedirects(false);return connection;
   }
+  /** Exact native desktop lease over the already approved private LAN. It
+   * uses only Android's default OS socket route, never protect(), a physical
+   * bind or a new VPN exception. The two-secret challenge authenticates the
+   * worker before its saved bearer or owner input ever crosses this route. */
+  static final class DesktopLanRoute {
+    final String origin,identity,scheme;
+    final InetAddress host;
+    final int port;
+    final Network defaultNetwork;
+    private final LanException exception;
+    private final long generation,underlay;
+    private volatile boolean verified,retired;
+    private DesktopLanRoute(String origin,String identity,String scheme,InetAddress host,int port,
+                            Network defaultNetwork,LanException exception,long generation,long underlay){
+      this.origin=origin;this.identity=identity;this.scheme=scheme;this.host=host;this.port=port;
+      this.defaultNetwork=defaultNetwork;this.exception=exception;this.generation=generation;this.underlay=underlay;
+    }
+    String authority(){String address=host.getHostAddress();return (address.contains(":")?"["+address+"]":address)+":"+port;}
+  }
+  private static DesktopLanRoute desktopLanCandidate(Context c,String origin,String windows,String phone){
+    try{
+      if(TRANSITION.get()||ControlTorRouteService.ownerProtectionRequested(c)||ControlTorRouteService.status().tunnel())return null;
+      SharedPreferences saved=c.getSharedPreferences("control",Context.MODE_PRIVATE);
+      if(!origin.equals(saved.getString("url","").replaceAll("/+$",""))||!windows.equals(saved.getString("token",""))||
+        !phone.equals(existingPhoneToken(c))||windows.length()<32||phone.length()<32)return null;
+      URI uri=URI.create(origin);String host=uri.getHost();
+      if(host==null||uri.getRawUserInfo()!=null||uri.getRawQuery()!=null||uri.getRawFragment()!=null||
+        (uri.getRawPath()!=null&&!uri.getRawPath().isEmpty())||!("http".equals(uri.getScheme())||"https".equals(uri.getScheme()))||
+        uri.getPort()<1||uri.getPort()>65535)return null;
+      if(host.startsWith("[")&&host.endsWith("]"))host=host.substring(1,host.length()-1);
+      if(!host.matches("[0-9a-fA-F:.]+")||host.contains("%"))return null;
+      InetAddress ip=InetAddresses.parseNumericAddress(host);
+      if(!VpnRouteScope.pairedPrivateHost(ip.getAddress()))return null;
+      ConnectivityManager cm=c.getSystemService(ConnectivityManager.class);
+      Network network=cm==null?null:cm.getActiveNetwork();
+      NetworkCapabilities caps=network==null?null:cm.getNetworkCapabilities(network);
+      if(caps==null)return null;
+      String identity=VpnEvidencePolicy.pairingIdentity(windows,phone);
+      if(identity.isEmpty())return null;
+      LanException existing=activeLan;
+      boolean vpn=caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN);
+      if(vpn){
+        // Only the *existing* same-host WireGuard exception is eligible.
+        // The socket remains on Android default routing and lockdown.
+        if(existing==null||!tunnelUp()||caps.getOwnerUid()!=android.os.Process.myUid()||
+          !existing.host.equals(ip)||!existing.origin.equals(origin)||!existing.pairingIdentity.equals(identity)||
+          !pairedLanStillValid(c))return null;
+      }else if(existing!=null||!nativePhysicalFailoverAllowed()||
+          !directlyAttached(cm,network,ip))return null;
+      DesktopLanRoute route=new DesktopLanRoute(origin,identity,uri.getScheme(),ip,uri.getPort(),network,existing,
+          TUNNEL_GENERATION.get(),UNDERLAY_GENERATION.get());
+      return desktopLanCurrentUnchecked(c,route,windows,phone)?route:null;
+    }catch(Exception|LinkageError unavailable){return null;}
+  }
+  static boolean desktopLanPossible(Context c,String origin,String windows,String phone){
+    return desktopLanCandidate(c,origin,windows,phone)!=null;
+  }
+  private static boolean desktopLanCurrentUnchecked(Context c,DesktopLanRoute route,String windows,String phone){
+    if(route==null||route.retired)return false;
+    try{
+      if(TRANSITION.get()||route.generation!=TUNNEL_GENERATION.get()||route.underlay!=UNDERLAY_GENERATION.get()||
+          route.exception!=activeLan||ControlTorRouteService.ownerProtectionRequested(c)||ControlTorRouteService.status().tunnel())return false;
+      SharedPreferences saved=c.getSharedPreferences("control",Context.MODE_PRIVATE);
+      if(!route.origin.equals(saved.getString("url","").replaceAll("/+$",""))||
+          !windows.equals(saved.getString("token",""))||!phone.equals(existingPhoneToken(c))||
+          !route.identity.equals(VpnEvidencePolicy.pairingIdentity(windows,phone)))return false;
+      ConnectivityManager cm=c.getSystemService(ConnectivityManager.class);
+      if(cm==null||!route.defaultNetwork.equals(cm.getActiveNetwork()))return false;
+      NetworkCapabilities caps=cm.getNetworkCapabilities(route.defaultNetwork);
+      if(caps==null)return false;
+      if(route.exception!=null)return caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN)&&
+        caps.getOwnerUid()==android.os.Process.myUid()&&tunnelUp()&&pairedLanStillValid(c)&&activeLan==route.exception;
+      return !caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN)&&nativePhysicalFailoverAllowed()&&
+        directlyAttached(cm,route.defaultNetwork,route.host);
+    }catch(Exception|LinkageError unavailable){return false;}
+  }
+  static boolean desktopLanCurrent(Context c,DesktopLanRoute route,String windows,String phone){
+    if(route==null||!route.verified)return false;
+    boolean current=desktopLanCurrentUnchecked(c,route,windows,phone);
+    if(!current)route.retired=true; // Never revive a live view after a route/pair change.
+    return current;
+  }
+  static DesktopLanRoute reviewDesktopLan(Context c,String origin,String windows,String phone,java.util.function.BooleanSupplier permit)throws Exception{
+    if(!permit.getAsBoolean())return null;
+    DesktopLanRoute route=desktopLanCandidate(c,origin,windows,phone);
+    if(route==null)return null;
+    // Probe the OS-selected local address without transmitting a bearer.
+    String source;
+    try(java.net.DatagramSocket probe=new java.net.DatagramSocket()){
+      probe.connect(route.host,route.port);
+      if(!VpnRouteScope.pairedPrivateHost(probe.getLocalAddress().getAddress()))return null;
+      source=LanRenewalProof.hex(probe.getLocalAddress().getAddress());
+    }
+    if(!permit.getAsBoolean()||!desktopLanCurrentUnchecked(c,route,windows,phone))return null;
+    LanRenewalProof proof=new LanRenewalProof(windows,phone);
+    String nonce=java.util.UUID.randomUUID().toString().replace("-","");
+    JSONObject hello=new JSONObject().put("grant",proof.grant).put("nonce",nonce)
+      .put("proof",proof.sign("hello",source,nonce,""));
+    // The existing hello verifies identity, never confirms a callback move.
+    HttpURLConnection conn=openPairedPc(c,new URL(origin+"/api/v1/pair/renew-address"));
+    try{
+      conn.setInstanceFollowRedirects(false);conn.setConnectTimeout(2500);conn.setReadTimeout(3000);
+      conn.setRequestMethod("POST");conn.setDoOutput(true);conn.setRequestProperty("Content-Type","application/json");
+      byte[] payload=hello.toString().getBytes(StandardCharsets.UTF_8);conn.setFixedLengthStreamingMode(payload.length);
+      if(!permit.getAsBoolean()||!desktopLanCurrentUnchecked(c,route,windows,phone))return null;
+      try(java.io.OutputStream out=conn.getOutputStream()){out.write(payload);}
+      if(conn.getResponseCode()!=200)return null;
+      try(java.io.InputStream in=conn.getInputStream()){
+        byte[] raw=in.readNBytes(1025);if(raw.length>1024)return null;
+        JSONObject evidence=new JSONObject(new String(raw,StandardCharsets.UTF_8));String challenge=evidence.getString("challenge");
+        if(!challenge.matches("[a-f0-9]{32}")||
+          !proof.matches(evidence.getString("proof"),"challenge",source,nonce,challenge))return null;
+      }
+    }finally{conn.disconnect();}
+    if(!permit.getAsBoolean()||!desktopLanCurrentUnchecked(c,route,windows,phone))return null;
+    route.verified=true;return route;
+  }
+  static JSONObject desktopLanInventory(Context c,DesktopLanRoute route,String windows,String phone,java.util.function.BooleanSupplier permit)throws Exception{
+    if(!permit.getAsBoolean()||!desktopLanCurrent(c,route,windows,phone))throw new java.io.IOException("Original authenticated desktop LAN changed");
+    HttpURLConnection conn=openPairedPc(c,new URL(route.origin+"/api/v1/monitors"));
+    try{
+      conn.setConnectTimeout(3500);conn.setReadTimeout(5000);conn.setRequestMethod("GET");
+      conn.setInstanceFollowRedirects(false);conn.setRequestProperty("Authorization","Bearer "+windows);
+      if(!permit.getAsBoolean()||!desktopLanCurrent(c,route,windows,phone)||conn.getResponseCode()!=200)
+        throw new java.io.IOException("Original Windows monitor inventory unavailable");
+      JSONObject body;try(java.io.InputStream in=conn.getInputStream()){
+        byte[] raw=in.readNBytes(65537);if(raw.length>65536)throw new java.io.IOException("Monitor inventory too large");
+        body=new JSONObject(new String(raw,StandardCharsets.UTF_8));
+      }
+      if(!permit.getAsBoolean()||!desktopLanCurrent(c,route,windows,phone))throw new java.io.IOException("Original authenticated desktop LAN changed");
+      return new JSONObject().put("status",200).put("body",body);
+    }finally{conn.disconnect();}
+  }
+  static java.net.Socket openDesktopLanSocket(Context c,DesktopLanRoute route,String windows,String phone,java.util.function.BooleanSupplier permit,
+                                              java.util.function.Consumer<java.net.Socket> opened)throws Exception{
+    if(!permit.getAsBoolean()||!desktopLanCurrent(c,route,windows,phone))throw new java.io.IOException("Original authenticated desktop LAN changed");
+    java.net.Socket socket=new java.net.Socket(java.net.Proxy.NO_PROXY);boolean admitted=false;
+    try{
+      opened.accept(socket); // Exact view can close this connection even during dial.
+      if(!permit.getAsBoolean())throw new java.io.IOException("Original authenticated desktop LAN changed");
+      // Default OS route only; do not bind physical network or bypass VPN.
+      socket.setTcpNoDelay(true);socket.setSoTimeout(6000);
+      socket.connect(new java.net.InetSocketAddress(route.host,route.port),4000);
+      if(!route.host.equals(socket.getInetAddress())||!VpnRouteScope.pairedPrivateHost(socket.getLocalAddress().getAddress())||
+          !permit.getAsBoolean()||!desktopLanCurrent(c,route,windows,phone))throw new java.io.IOException("Original private desktop route changed");
+      if("https".equals(route.scheme)){
+        javax.net.ssl.SSLSocket secure=(javax.net.ssl.SSLSocket)((javax.net.ssl.SSLSocketFactory)javax.net.ssl.SSLSocketFactory.getDefault())
+          .createSocket(socket,route.host.getHostAddress(),route.port,true);
+        socket=secure;opened.accept(socket);javax.net.ssl.SSLParameters parameters=secure.getSSLParameters();
+        parameters.setEndpointIdentificationAlgorithm("HTTPS");secure.setSSLParameters(parameters);secure.startHandshake();
+      }
+      if(!permit.getAsBoolean()||!desktopLanCurrent(c,route,windows,phone))throw new java.io.IOException("Original authenticated desktop LAN changed");
+      admitted=true;return socket;
+    }finally{if(!admitted)try{socket.close();}catch(java.io.IOException ignored){}}
+  }
   private static boolean tunnelUp() throws Exception{
     return backend!=null&&backend.getState(TUNNEL)==Tunnel.State.UP;
   }

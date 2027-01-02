@@ -82,7 +82,7 @@ from .worker_restart_admission import admission as restart_admission
 
 
 def install_stream(app, desktop_capture, desktop_input, desktop_monitors=None, *, desktop_capture_bound=None,
-                   desktop_input_bound=None,desktop_text_upload=None):
+                   desktop_input_bound=None,desktop_text_upload=None,desktop_clipboard_upload=None):
     @app.websocket('/api/v1/stream/{source}')
     async def stream(websocket: WebSocket, source: str):
         if source not in ('desktop', 'phone'):
@@ -137,6 +137,9 @@ def install_stream(app, desktop_capture, desktop_input, desktop_monitors=None, *
         frame_sequence=0
         text_upload=None
         text_upload_id=None
+        text_upload_purpose=None
+        text_upload_scope=None
+        text_upload_clipboard_pair=None
         phone_route_epoch=0
         phone_frame_stamp=None
         phone_frame_tickets={}
@@ -362,7 +365,9 @@ def install_stream(app, desktop_capture, desktop_input, desktop_monitors=None, *
                 return
             if binding is not None:
                 verify_session();await verify_monitor()
-                await report({'type':'stream_binding','monitor':binding,'post_input_frame_v1':True,**({'text_stream_v1':True} if desktop_text_upload is not None else {})})
+                await report({'type':'stream_binding','monitor':binding,'post_input_frame_v1':True,
+                              **({'text_stream_v1':True} if desktop_text_upload is not None else {}),
+                              **({'clipboard_write_v1':True} if desktop_text_upload is not None and desktop_clipboard_upload is not None else {})})
             while not closed.is_set():
                 verify_session()
                 start=time.perf_counter()
@@ -398,7 +403,7 @@ def install_stream(app, desktop_capture, desktop_input, desktop_monitors=None, *
                 await asyncio.sleep(max(.005,interval-(time.perf_counter()-start)))
 
         async def pull_actions():
-            nonlocal last_action,phone_frame_stamp,text_upload,text_upload_id
+            nonlocal last_action,phone_frame_stamp,text_upload,text_upload_id,text_upload_purpose,text_upload_scope,text_upload_clipboard_pair
             while not closed.is_set():
                 request=await websocket.receive_json()
                 if not isinstance(request,dict) or request.get('type')!='input':
@@ -416,6 +421,17 @@ def install_stream(app, desktop_capture, desktop_input, desktop_monitors=None, *
                         if desktop_text_upload is None or binding is None or payload.get('monitor')!=monitor:
                             raise ValueError('Bound text streaming unavailable')
                         if action=='text_stage':
+                            purpose=payload.get('purpose','type')
+                            if purpose not in ('type','clipboard') or purpose=='clipboard' and desktop_clipboard_upload is None:
+                                raise ValueError('Selected text purpose unavailable')
+                            scope=None;clipboard_pair=None
+                            if purpose=='clipboard':
+                                from .windows_clipboard_write import scope_pin
+                                clipboard_pair=load_phone_pairing()
+                                scope=payload.get('scope_pin')
+                                if not clipboard_pair or not isinstance(scope,str) or not secrets.compare_digest(
+                                        scope,scope_pin(ident,clipboard_pair['token'],key)):
+                                    raise HTTPException(409,'Original reviewed clipboard pairing unavailable')
                             if ident in seen_inputs or text_upload is not None:
                                 raise ValueError('Text upload already active')
                             frame=request.get('frame_id')
@@ -427,10 +443,13 @@ def install_stream(app, desktop_capture, desktop_input, desktop_monitors=None, *
                             if type(payload.get('bytes')) is not int or not isinstance(payload.get('sha256'),str):
                                 raise ValueError('Declared text extent and digest required')
                             text_upload=DesktopTextUpload(await asyncio.to_thread(restart_admission.call,"stream_desktop_focus",capture_focus),expected_bytes=payload.get('bytes'),expected_sha=payload.get('sha256'))
-                            text_upload_id=ident
+                            text_upload_id=ident;text_upload_purpose=purpose
+                            text_upload_scope=scope;text_upload_clipboard_pair=clipboard_pair
                         else:
-                            if text_upload is None or text_upload_id!=ident:
+                            if (text_upload is None or text_upload_id!=ident or payload.get('purpose','type')!=text_upload_purpose or
+                                    text_upload_purpose=='clipboard' and payload.get('scope_pin')!=text_upload_scope):
                                 raise ValueError('No matching text upload')
+                            if text_upload_clipboard_pair is not None:require_current_pairing(text_upload_clipboard_pair)
                             data=payload.get('data')
                             if not isinstance(data,str) or len(data)>90000 or type(payload.get('sequence')) is not int:
                                 raise ValueError('Invalid text chunk transport extent')
@@ -439,7 +458,9 @@ def install_stream(app, desktop_capture, desktop_input, desktop_monitors=None, *
                     except Exception as exc:
                         await report({'type':'input_ack','id':ident,'ok':False,'error':str(exc)[:160]})
                         return
-                if source=='desktop' and text_upload is not None and (action!='text_apply' or ident!=text_upload_id):
+                if source=='desktop' and text_upload is not None and (action!='text_apply' or ident!=text_upload_id or
+                        payload.get('purpose','type')!=text_upload_purpose or
+                        text_upload_purpose=='clipboard' and payload.get('scope_pin')!=text_upload_scope):
                     await report({'type':'input_ack','id':ident,'ok':False,'error':'A text upload is staged; no other input was dispatched'})
                     return
                 if ident in seen_inputs:
@@ -483,17 +504,26 @@ def install_stream(app, desktop_capture, desktop_input, desktop_monitors=None, *
                                 if not desktop_admission.input_current(admitted_desktop) or not _frame_current(captured):
                                     raise HTTPException(409,'Displayed frame expired before input dispatch')
                             applying_upload=None
+                            applying_purpose=None
+                            applying_clipboard_pair=None
                             if payload.get('action')=='text_apply':
                                 if text_upload is None or text_upload_id!=ident or desktop_text_upload is None:
                                     raise HTTPException(409,'No original staged text')
                                 applying_upload=text_upload
-                                text_upload=None;text_upload_id=None
+                                applying_purpose=text_upload_purpose
+                                applying_clipboard_pair=text_upload_clipboard_pair
+                                text_upload=None;text_upload_id=None;text_upload_purpose=None
+                                text_upload_scope=None;text_upload_clipboard_pair=None
+                            def continue_text():
+                                verify_session()
+                                if applying_clipboard_pair is not None:require_current_pairing(applying_clipboard_pair)
                             def dispatch_bound():
                                 if applying_upload is not None:
                                     try:
                                         with restart_admission.activity("stream_desktop_input"):
                                             applying_upload.finish()
-                                            return desktop_text_upload(applying_upload,preflight,verify_session)
+                                            apply=desktop_clipboard_upload if applying_purpose=='clipboard' else desktop_text_upload
+                                            return apply(applying_upload,preflight,continue_text)
                                     finally:applying_upload.close()
                                 with restart_admission.activity("stream_desktop_input"):
                                     if desktop_input_bound is not None:
@@ -562,6 +592,12 @@ def install_stream(app, desktop_capture, desktop_input, desktop_monitors=None, *
                     if not isinstance(result,dict) or result.get('ok') is not True:
                         raise ValueError('Device did not confirm the requested input')
                     receipt={k:result[k] for k in ('text_bytes','text_sha256','requested_characters') if k in result} if source=='desktop' and action=='text_apply' else {}
+                    if source=='desktop' and action=='text_apply' and payload.get('purpose','type')=='clipboard':
+                        continue_text()
+                        if result.get('clipboard_write_admitted') is not True or result.get('clipboard_readback_verified') is not False:
+                            raise ValueError('Exact clipboard admission not confirmed')
+                        receipt.update(clipboard_write_admitted=True,clipboard_readback_verified=False,
+                                       clipboard_utf16_units=result.get('clipboard_utf16_units'))
                     ack={'type':'input_ack','id':ident,'ok':True,
                          'device_ms':round((time.perf_counter()-started)*1000,1),**receipt}
                     if admitted_desktop is not None:

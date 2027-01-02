@@ -21,7 +21,7 @@ fn seal(v:Value)->Result<Value,String>{Ok(json!({"body":v,"digest":pin("control.
 #[path="research_revision.rs"]pub mod revision;
 fn source_rows(receipts:&[Value])->Result<(Vec<Value>,Vec<Value>),String>{source_rows_mode(receipts,false)}
 fn source_rows_mode(receipts:&[Value],explicit_versions:bool)->Result<(Vec<Value>,Vec<Value>),String>{
- let mut sources=BTreeMap::new();let mut failures=Vec::new();
+ let mut sources=BTreeMap::<String,Value>::new();let mut failures=Vec::new();
  for wrapper in receipts{let r=wrapper.get("observation").unwrap_or(wrapper);let raw=field(r,"payloadJson")?;
   if r["schema"]!="asterion.control.integration-observation/1"||r["observedOnly"]!=true||r["externalEffectsAuthorized"]!=false||r["generalTruthEstablished"]!=false||!matches!(r["capability"].as_str(),Some("crawler.research"|"crawler.capture"|"crawler.scoped_capture"))||r["payloadSha256"]!=asterion_store::persistence::hash(raw.as_bytes()){
    return Err("E_EVIDENCE: exact actual crawler observation required".into());
@@ -40,7 +40,16 @@ fn source_rows_mode(receipts:&[Value],explicit_versions:bool)->Result<(Vec<Value
     // identical captured original contributes once, not as false agreement;
     // its original receipt remains part of the complete selected ledger.
     let key=field(&row,"sourceRoot")?.to_owned();sources.entry(key).or_insert(row);
-   }else if let Some(old)=sources.insert(url.to_owned(),row.clone()){if old!=row{return Err("E_EVIDENCE: multiple different captures of one URL require explicit selection".into());}}
+   }else if let Some(old)=sources.get(url){
+    // Distinct reviewed requests can redirect within the approved origin
+    // to the very same captured original. Keep its first receipt/citation
+    // stable: the complete receipt ledger still retains every actual read.
+    // Replacing that row would invalidate incremental proof leaves and
+    // imply a second interpretation of identical original bytes.
+    if old["sourceRoot"]!=row["sourceRoot"]||old["sourceRevision"]!=row["sourceRevision"]||old["sourceText"]!=row["sourceText"]{
+        return Err("E_EVIDENCE: multiple different captures of one URL require explicit selection".into());
+    }
+   }else{sources.insert(url.to_owned(),row);}
   }
  }
  if sources.is_empty()||sources.len()>16{return Err("E_SCOPE: native research source extent".into());}
@@ -185,4 +194,32 @@ pub fn selected_document_concept_step_with_checkpoint(q:&Value,cp:&Value,memory:
  let study=document_concept_induction::study(&sources,rows,&state["conceptCursor"],&json!({"work":work,"memoryBytes":available}),cancel)?;let used=study["used"].as_u64().ok_or("E_EVIDENCE: selected document concept work receipt")?;
  if study["done"]==true{let passages=state["passageRecords"].as_array().into_iter().flatten().filter_map(|r|{let source=sources.iter().find(|s|s["sourceRoot"]==r["sourceRoot"]&&s["sourceSha256"]==r["sourceSha256"])?;let a=r["byteStart"].as_u64()? as usize;let b=r["byteEnd"].as_u64()? as usize;let text=source["sourceText"].as_str()?.get(a..b)?;Some(json!({"sourceRoot":r["sourceRoot"],"sourceSha256":r["sourceSha256"],"sourceSpan":[a,b],"originalSpan":text}))}).collect::<Vec<_>>();return Ok(json!({"state":"completed-local-document-concept-acquisition","actualOriginalDocumentPassages":passages,"complete":true,"actualOriginalDocumentSemanticLeaves":rows,"actualGeneralizedDocumentExplanationStudy":study["result"],"actualOriginalDocumentScopeDescriptors":sources.iter().map(|r|json!({"sourceId":r["sourceRoot"],"sourceSha256":r["sourceSha256"],"sourceScopeDigest":r["receiptSha256"],"originalIndependentWitnessSha256s":r["originalIndependentWitnessSha256s"]})).collect::<Vec<_>>(),"sourceTruthIndependentlyEstablished":false,"workThisGrant":used,"externalEffectsAuthorized":false}));}
  state["conceptCursor"]=study["checkpoint"].clone();suspend(state,used,study["blocker"].clone())
+}
+
+#[cfg(test)]
+mod exact_public_redirect_original_tests {
+    use super::*;
+    fn captured(requested:&str,digest:&str,text:&str,citation:&str)->Value{
+        let payload=json!({"ok":true,"original_url":requested,"source_url":"https://research.example/original",
+            "content_sha256":digest,"text":text,"citation_id":citation});
+        let raw=payload.to_string();let receipt_hash=asterion_store::persistence::hash(raw.as_bytes());
+        json!({"schema":"asterion.control.integration-observation/1","capability":"crawler.scoped_capture",
+            "observedOnly":true,"generalTruthEstablished":false,"externalEffectsAuthorized":false,
+            "payloadJson":raw,"payloadSha256":receipt_hash,"payload":payload})
+    }
+    #[test]
+    fn exact_same_final_source_retains_first_receipt_and_distinct_capture_ledger(){
+        let first=captured("https://research.example/a",&"a".repeat(64),"A measured original.","first");
+        let alias=captured("https://research.example/b",&"a".repeat(64),"A measured original.","alias");
+        assert_ne!(first["payloadSha256"],alias["payloadSha256"]);
+        let (original,_)=source_rows(&[first.clone()]).unwrap();
+        let (after,failures)=source_rows(&[first.clone(),alias]).unwrap();
+        assert_eq!(original,after);assert!(failures.is_empty());
+        assert_eq!(after[0]["receiptSha256"],first["payloadSha256"]);
+        assert_eq!(after[0]["citation"],"first");
+        let changed=captured("https://research.example/c",&"b".repeat(64),"A changed original.","changed");
+        assert!(source_rows(&[first.clone(),changed.clone()]).is_err());
+        let(sources,_)=source_rows_mode(&[first,changed],true).unwrap();
+        assert_eq!(sources.len(),2);
+    }
 }

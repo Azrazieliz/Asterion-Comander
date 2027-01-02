@@ -85,7 +85,8 @@ final class ControlNexusRoutePublisher {
             // TUN awaiting fresh proof (including a rotating/recovering
             // circuit) is not evidence that an old WireGuard backend's
             // handshake describes Android's currently selected route.
-            if(mapDnsPresent||ControlTorRouteService.status().tunnel())return null;
+            if(mapDnsPresent||ControlTorRouteService.status().tunnel()||
+                ControlTorRouteService.ownerProtectionRequested(context))return null;
             // WireGuard has its own real userspace backend, independently
             // verified handshake and approved full-route configuration. Never
             // mistake an unrelated generic VPN or a split private-host route
@@ -112,10 +113,22 @@ final class ControlNexusRoutePublisher {
         try{return AppBridge.approvedExternalIdentity(context,NEXUS_PACKAGE);}
         catch(Exception|LinkageError unavailable){return "";}
     }
-    static boolean hasAcknowledgedCurrentRoute(Context context){
+    enum NexusRouteStatus { LOCAL_UNAVAILABLE, PEER_UNAVAILABLE, AWAITING_ACKNOWLEDGEMENT, ACKNOWLEDGED }
+    /** Read-only presentation of the same proof used for dispatch admission.
+     * A current local route and a peer acknowledgement are distinct and
+     * neither proves that a Nexus download has transferred any bytes. */
+    static NexusRouteStatus nexusRouteStatus(Context context){
+        Snapshot observed=observation(context);
+        if(observed==null)return NexusRouteStatus.LOCAL_UNAVAILABLE;
         ControlNexusRouteLease.Activation<Snapshot> lease=admitted;
-        return lease!=null&&lease.current(observation(context),peerAuthority(context))&&
-            lease.acknowledged(SystemClock.elapsedRealtime())&&admitted==lease;
+        String authority=peerAuthority(context);
+        if(authority.isBlank())return NexusRouteStatus.PEER_UNAVAILABLE;
+        return lease!=null&&lease.current(observed,authority)&&
+            lease.acknowledged(SystemClock.elapsedRealtime())&&admitted==lease?
+            NexusRouteStatus.ACKNOWLEDGED:NexusRouteStatus.AWAITING_ACKNOWLEDGEMENT;
+    }
+    static boolean hasAcknowledgedCurrentRoute(Context context){
+        return nexusRouteStatus(context)==NexusRouteStatus.ACKNOWLEDGED;
     }
     /** Browser's local reviewed route is independent of Nexus approval.
      * Null means requested/transitioning protection is not locally verified.

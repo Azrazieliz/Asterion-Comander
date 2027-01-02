@@ -340,6 +340,31 @@ public final class ControlCognitivePresentationHarness {
         require(ControlCognitivePresentation.render(new JSONObject().put("ok",false).put("result",task.opt("result")))==null,
             "A failed response displayed the nested result as successful");
     }
+    private static void publicResearchDelivery()throws Exception{
+        JSONObject positive=new JSONObject().put("factId","a").put("sourceRoot","source-a").put("sourceReceiptSha256","a".repeat(64)).put("url","https://research.example/a").put("sourceSpan",new JSONArray().put(0).put(44)).put("originalSpan","The observation reports a consistent increase.").put("atom",new JSONObject().put("negative",false));
+        JSONObject negative=new JSONObject().put("factId","b").put("sourceRoot","source-b").put("sourceReceiptSha256","b".repeat(64)).put("url","https://research.example/b").put("sourceSpan",new JSONArray().put(0).put(40)).put("originalSpan","The observation reports no such increase.").put("atom",new JSONObject().put("negative",true));
+        JSONObject cluster=new JSONObject().put("sourceAgreementStatus","opposed-source-claims").put("objectiveDirectEvidenceScore",4)
+            .put("sourceTruthEstablished",false).put("sourceIndependenceEstablished",false)
+            .put("affirmedWitnesses",new JSONArray().put(positive)).put("deniedWitnesses",new JSONArray().put(negative));
+        JSONObject evaluation=new JSONObject().put("schema","asterion.control.objective-grounded-research-claim-graph/1").put("state","relevant-source-opposition-retained")
+            .put("originalObjective","Compare observations").put("objectiveTruthEstablished",false).put("fullObjectiveCoverageEstablished",false)
+            .put("actualUnresolvedSourceSegmentCount",3).put("actualFailedSourceCount",1).put("rankedClaimClusters",new JSONArray().put(cluster));
+        JSONObject discovery=new JSONObject().put("originalObjective","Compare observations").put("state","frontier-exhausted").put("sourceTruthIndependentlyEstablished",false)
+            .put("actualCompletedObservations",new JSONArray().put(new JSONObject()).put(new JSONObject()).put(new JSONObject()));
+        JSONObject research=new JSONObject().put("schema","asterion.control.hybrid-research-comparison/1").put("state","completed").put("originalObjective","Compare observations").put("sourceTruthIndependentlyEstablished",false).put("externalEffectsAuthorized",false)
+            .put("claims",new JSONArray().put(positive).put(negative)).put("objectiveEvaluation",evaluation);
+        JSONObject result=new JSONObject().put("schema","asterion.control.public-discovery-work-task/1").put("state","completed-source-comparison").put("complete",true).put("objectiveComplete",false).put("externalEffectsAuthorized",false).put("crossOriginFetchAuthorized",false)
+            .put("discovery",discovery).put("research",research);
+        String full=ControlCognitivePresentation.render(result,1200);
+        require(full.contains(positive.getString("originalSpan"))&&full.contains(negative.getString("originalSpan"))&&full.contains("3 source reads; 1 failed")&&full.contains("3 unresolved source segments")&&full.contains("not established"),"Native source evidence or qualifications were not delivered");
+        String compact=ControlCognitivePresentation.render(new JSONObject().put("result",result),290);
+        require(compact.length()<=290&&compact.contains("opposing")&&!compact.contains("reports:"),"Opposing claims must not be separated by a presentation budget");
+        JSONObject mismatched=new JSONObject().put("factId","b").put("sourceRoot","source-b").put("sourceReceiptSha256","c".repeat(64)).put("url","https://research.example/b").put("sourceSpan",negative.getJSONArray("sourceSpan")).put("originalSpan",negative.getString("originalSpan"));
+        cluster.put("deniedWitnesses",new JSONArray().put(mismatched));
+        require(!ControlCognitivePresentation.render(result,1200).contains("reports:"),"Changed witness identity must not deliver only one side of opposition");
+        result.put("state","completed-with-unavailable-sources");
+        require(ControlCognitivePresentation.render(result,1200).contains("No source body could be captured"),"Failed public source retrieval must be communicated");
+    }
     public static void main(String[] args)throws Exception{
         JSONObject zero=new JSONObject().put("schema","asterion.control.interaction-result/1")
             .put("state","unresolved").put("objectiveComplete",false)
@@ -349,6 +374,7 @@ public final class ControlCognitivePresentationHarness {
         require(reply.state().equals("unresolved")&&reply.text().contains("zero")&&!reply.text().contains("stale"),
             "Undefined division must not read back a stale value or suggest a language failure");
         contradictions();
+        publicResearchDelivery();
         linearColumnIdentity();
         sourcePreviews();
         distinctQueries();

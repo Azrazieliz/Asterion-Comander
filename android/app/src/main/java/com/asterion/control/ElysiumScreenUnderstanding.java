@@ -192,6 +192,11 @@ final class ElysiumScreenUnderstanding {
     }
     static boolean sourcePacketLeaseCurrent(String conversation,String scope){return scope!=null&&scope.equals(CURRENT_SOURCE_CACHE_LEASES.get(conversation));}
     private static final java.util.concurrent.ConcurrentHashMap<String,ElysiumCameraSource.Pin> CURRENT_CAMERA_PHOTOS=new java.util.concurrent.ConcurrentHashMap<>();
+    private static final java.util.concurrent.ConcurrentHashMap<String,String> CURRENT_NATIVE_SCREEN_DETAILS=new java.util.concurrent.ConcurrentHashMap<>();
+    static boolean nativeScreenDetailCurrent(String conversation,JSONObject original)throws Exception{
+        String detail=ElysiumNativeScreenDetail.detailPin(original),current=CURRENT_NATIVE_SCREEN_DETAILS.get(conversation);
+        return detail.isEmpty()?current==null:detail.equals(current);
+    }
     static ElysiumCameraSource.Pin cameraPhotoPin(String conversation){return CURRENT_CAMERA_PHOTOS.get(conversation);}
     private static final java.util.concurrent.ConcurrentHashMap<String,String> CURRENT_NO_SCREEN_FOREGROUND=new java.util.concurrent.ConcurrentHashMap<>();
     private static final java.util.concurrent.ConcurrentHashMap<String,java.util.Set<String>> CURRENT_VISUAL_ATTACHMENT_RECEIPTS=new java.util.concurrent.ConcurrentHashMap<>();
@@ -238,6 +243,9 @@ final class ElysiumScreenUnderstanding {
         private volatile boolean contextualPreviewTurns;
         private final String frameIdentity;
         private byte[] encoded,decodedRaster;
+        private ElysiumNativeScreenDetail.Snapshot nativeDetail;
+        private final HashSet<String> nativeDetailAnalyses=new HashSet<>();
+        private void retireNativeDetail(){if(nativeDetail!=null)nativeDetail.close();nativeDetail=null;nativeDetailAnalyses.clear();CURRENT_NATIVE_SCREEN_DETAILS.remove(conversation());}
         private String decodedRasterPin,sourceCacheScope,activeInvocation;
         private boolean sourceCacheRegistered;
         private volatile long sourceCacheGeneration;
@@ -796,6 +804,7 @@ final class ElysiumScreenUnderstanding {
             this.app=app.getApplicationContext();this.capture=capture;this.foregroundOnly=null;this.foregroundOpened=-1;this.captureSession=captureSession;generation=frame.generation;frozenElapsed=frame.capturedElapsedMs;
             originalWidth=frame.nativeWidth;originalHeight=frame.nativeHeight;expectedWidth=frame.width;expectedHeight=frame.height;
             frameIdentity=UUID.randomUUID().toString();encoded=frame.jpeg.clone();
+            nativeDetail=CaptureService.samePublicationNativeDetail(frame,capture,captureSession);
         }
         private Lease(Context app,BooleanSupplier visible)throws Exception{
             this.app=app.getApplicationContext();capture=null;foregroundOnly=visible;captureSession=-1;generation=-1;foregroundOpened=android.os.SystemClock.elapsedRealtime();frozenElapsed=foregroundOpened;
@@ -855,9 +864,10 @@ final class ElysiumScreenUnderstanding {
         private boolean attachVisualObservation(CaptureService.Frame frame,long session,ControlScreenContext.Session selected,BooleanSupplier cancelled)throws Exception{
             if(frame==null||frame.jpeg==null||frame.jpeg.length==0||frame.jpeg.length>4*1024*1024||frame.capturedElapsedMs<foregroundOpened||session<=0||selected==null||CaptureService.activeSession()!=session||CaptureService.observationSession(frame)!=selected)return false;
             byte[] selectedBytes=frame.jpeg.clone();
-            synchronized(this){if(!anchoredForeground()||!current()||hasVisualObservation()||hasCameraPhoto()||sourceChangeInProgress||cancelled.getAsBoolean()){Arrays.fill(selectedBytes,(byte)0);return false;}
+            ElysiumNativeScreenDetail.Snapshot selectedDetail=CaptureService.samePublicationNativeDetail(frame,selected,session);
+            synchronized(this){if(!anchoredForeground()||!current()||hasVisualObservation()||hasCameraPhoto()||sourceChangeInProgress||cancelled.getAsBoolean()){Arrays.fill(selectedBytes,(byte)0);if(selectedDetail!=null)selectedDetail.close();return false;}
                 sourceChangeInProgress=true;cancelActiveTurn();pendingDialogue=null;sourceGeneration++;captureSession=session;capture=selected;generation=frame.generation;frozenElapsed=frame.capturedElapsedMs;
-                originalWidth=frame.nativeWidth;originalHeight=frame.nativeHeight;expectedWidth=frame.width;expectedHeight=frame.height;encoded=selectedBytes;reviewed=null;
+                originalWidth=frame.nativeWidth;originalHeight=frame.nativeHeight;expectedWidth=frame.width;expectedHeight=frame.height;encoded=selectedBytes;reviewed=null;nativeDetail=selectedDetail;
             }
             BooleanSupplier stop=()->cancelled.getAsBoolean()||!current()||capture!=selected||generation!=frame.generation;
             JSONObject raster=null;boolean committed=false;
@@ -874,7 +884,7 @@ final class ElysiumScreenUnderstanding {
         }
         synchronized void detachVisualObservation(){
             if(!anchoredForeground()||capture==null)return;
-            contextualPreviewTurns=false;cancelActiveTurn();pendingDialogue=null;sourceGeneration++;Set<String> retiring=new HashSet<>();if(reviewed!=null)retiring.add(reviewed.optString("sourceRoot"));
+            contextualPreviewTurns=false;cancelActiveTurn();pendingDialogue=null;sourceGeneration++;retireNativeDetail();Set<String> retiring=new HashSet<>();if(reviewed!=null)retiring.add(reviewed.optString("sourceRoot"));
             retiring.addAll(nativeVisualSources.keySet());retiring.addAll(temporalSources.keySet());retiring.addAll(semanticPairSources.keySet());retiring.addAll(trackingSources.keySet());
             nativeVisualSources.clear();temporalSources.clear();semanticPairSources.clear();pairProjectionRoots.clear();trackingSources.clear();acquiredAnalyses.clear();activeTurnAnalyses.clear();trackingScope=null;previousNativeVisualContext=null;samplingVoicePreview=null;acceptedVoicePreview=null;acceptedVoicePreviewInvocation=null;
             if(encoded!=null){Arrays.fill(encoded,(byte)0);encoded=null;}if(decodedRaster!=null){Arrays.fill(decodedRaster,(byte)0);decodedRaster=null;}decodedRasterPin=null;retireReviewedEndpoint();reviewed=null;
@@ -886,7 +896,7 @@ final class ElysiumScreenUnderstanding {
             try{prunePresenceReceipts();}catch(Exception unavailable){/* native exact retirement remains authoritative */}
         }
         @Override public synchronized void close(){
-            if(closed)return;closed=true;contextualPreviewTurns=false;ordinaryExchange=null;pausedVoiceTextHandoffInvocation=null;if(cameraPin!=null)CURRENT_CAMERA_PHOTOS.remove(conversation(),cameraPin);cameraPin=null;wipeCameraRaster();cameraSources.clear();ElysiumCanonicalHistory.Pin canonical=canonicalOwnerPin;canonicalOwnerPin=null;if(canonical!=null)CURRENT_CANONICAL_OWNER_HISTORY.remove(conversation(),canonical);canonicalOwnerSources.clear();clearSuspendedVoicePresentation();clearCharacterVoices();retireUntranscribedAcousticSources();selectedForegroundInputLanguage=null;if(foregroundOnly!=null){CURRENT_NO_SCREEN_FOREGROUND.remove(conversation());CURRENT_VISUAL_ATTACHMENT_RECEIPTS.remove(conversation());ACTIVE_VISUAL_ATTACHMENT.remove(conversation());visualAttachmentReceipts.clear();activeAttachment=null;foregroundAnchor=null;}cancelActiveTurn();retireSourceCache();retireCharacterKnowledge();CURRENT_PRESENCE_RECEIPTS.remove(conversation());presenceReceipts.clear();CURRENT_INITIATIVE_PREFERENCE.remove(conversation());initiativePreference=null;ElysiumSourceSelectionActivity.retire(sourceSelection);sourceSelection=null;
+            if(closed)return;closed=true;contextualPreviewTurns=false;retireNativeDetail();ordinaryExchange=null;pausedVoiceTextHandoffInvocation=null;if(cameraPin!=null)CURRENT_CAMERA_PHOTOS.remove(conversation(),cameraPin);cameraPin=null;wipeCameraRaster();cameraSources.clear();ElysiumCanonicalHistory.Pin canonical=canonicalOwnerPin;canonicalOwnerPin=null;if(canonical!=null)CURRENT_CANONICAL_OWNER_HISTORY.remove(conversation(),canonical);canonicalOwnerSources.clear();clearSuspendedVoicePresentation();clearCharacterVoices();retireUntranscribedAcousticSources();selectedForegroundInputLanguage=null;if(foregroundOnly!=null){CURRENT_NO_SCREEN_FOREGROUND.remove(conversation());CURRENT_VISUAL_ATTACHMENT_RECEIPTS.remove(conversation());ACTIVE_VISUAL_ATTACHMENT.remove(conversation());visualAttachmentReceipts.clear();activeAttachment=null;foregroundAnchor=null;}cancelActiveTurn();retireSourceCache();retireCharacterKnowledge();CURRENT_PRESENCE_RECEIPTS.remove(conversation());presenceReceipts.clear();CURRENT_INITIATIVE_PREFERENCE.remove(conversation());initiativePreference=null;ElysiumSourceSelectionActivity.retire(sourceSelection);sourceSelection=null;
             if(encoded!=null){Arrays.fill(encoded,(byte)0);encoded=null;}if(decodedRaster!=null){Arrays.fill(decodedRaster,(byte)0);decodedRaster=null;}decodedRasterPin=null;retireReviewedEndpoint();reviewed=null;discourse=null;lastCommittedUtteranceSource=null;temporalSources.clear();nativeVisualSources.clear();utteranceSources.clear();acquiredAnalyses.clear();activeTurnAnalyses.clear();retiredSourceRoots.clear();lastSemanticPreviewElapsed=-1;semanticPairSources.clear();pairProjectionRoots.clear();trackingSources.clear();voiceSources.clear();formingVoice=null;interruptedVoice=null;interruptedNativeFrontier=null;samplingVoicePreview=null;acceptedVoicePreview=null;acceptedVoicePreviewInvocation=null;trackingScope=null;previousNativeVisualContext=null;
         }
         private void check(BooleanSupplier cancelled)throws InterruptedException{
@@ -1184,11 +1194,12 @@ final class ElysiumScreenUnderstanding {
          * needs a previously unobserved mechanism, using the original pixels. */
         private void enrich(String question,BooleanSupplier cancelled)throws Exception{
             String pixelKey=ControlImageMeasurements.exactPixelObjective(question)?"pixel:"+NexusLibraryProtocol.hash(question.getBytes(java.nio.charset.StandardCharsets.UTF_8)):"";
-            JSONObject original;boolean pixel,nativeNeed;Set<String> priorLocal;ControlScreenContext.Session exactCapture;long exactFrozen,exactGeneration;int exactWidth,exactHeight,exactOriginalWidth,exactOriginalHeight;
-            synchronized(this){check(cancelled);original=reviewed;pixel=!pixelKey.isEmpty()&&!acquiredAnalyses.contains(pixelKey);nativeNeed=!acquiredAnalyses.contains(nativeObjectiveKey(question));priorLocal=Set.copyOf(acquiredAnalyses);exactCapture=capture;exactFrozen=frozenElapsed;exactGeneration=generation;exactWidth=expectedWidth;exactHeight=expectedHeight;exactOriginalWidth=originalWidth;exactOriginalHeight=originalHeight;}
+            JSONObject original;boolean pixel,nativeNeed,detailNeed;ElysiumNativeScreenDetail.Snapshot exactDetail;Set<String> priorLocal;ControlScreenContext.Session exactCapture;long exactFrozen,exactGeneration;int exactWidth,exactHeight,exactOriginalWidth,exactOriginalHeight;
+            synchronized(this){check(cancelled);original=reviewed;pixel=!pixelKey.isEmpty()&&!acquiredAnalyses.contains(pixelKey);nativeNeed=!acquiredAnalyses.contains(nativeObjectiveKey(question));priorLocal=Set.copyOf(acquiredAnalyses);exactCapture=capture;exactFrozen=frozenElapsed;exactGeneration=generation;exactWidth=expectedWidth;exactHeight=expectedHeight;exactOriginalWidth=originalWidth;exactOriginalHeight=originalHeight;exactDetail=nativeDetail;
+                detailNeed=sourceCacheRegistered&&exactDetail!=null&&!nativeDetailAnalyses.contains(ElysiumFrozenSourceReobservation.textKey(question));}
             BooleanSupplier exactStop=()->{synchronized(this){return cancelled.getAsBoolean()||!current()||reviewed!=original||capture!=exactCapture||frozenElapsed!=exactFrozen||generation!=exactGeneration;}};
             boolean localNeed=ElysiumFrozenSourceReobservation.needed(original,question,priorLocal);
-            if(!pixel&&!localNeed&&!nativeNeed)return;
+            if(!pixel&&!localNeed&&!nativeNeed&&!detailNeed)return;
             byte[] jpeg=null,rgb=copyDecodedRaster(original.getString("sourceRevision"),exactStop);Bitmap bitmap=null;int[] row=null;
             try{
                 int w=exactWidth,h=exactHeight;
@@ -1201,7 +1212,18 @@ final class ElysiumScreenUnderstanding {
                 JSONObject enriched=new JSONObject(original.toString());Set<String> done=new HashSet<>();
                 if(pixel){var specific=ControlImageMeasurements.inspect(question,exactOriginalWidth,exactOriginalHeight,w,h,rgb,exactStop);addFacts(enriched,ControlImageEvidence.source(hex.toString(),exactOriginalWidth,exactOriginalHeight,w,h,specific));done.add(pixelKey);}
                 if(localNeed){var local=ElysiumFrozenSourceReobservation.observe(enriched,exactOriginalWidth,exactOriginalHeight,w,h,rgb,question,priorLocal,exactStop);done.addAll(local.observed());}
-                if(Math.max(0,sourceBytes(enriched)-sourceBytes(original))>additionalSourceBudget()){enriched=new JSONObject(original.toString());done.clear();}
+                boolean detailAdmitted=false;String detailKey=ElysiumFrozenSourceReobservation.textKey(question),detailPin=null;
+                if(detailNeed){byte[] actualDetail=null;try{
+                    synchronized(this){check(exactStop);if(nativeDetail!=exactDetail)throw new InterruptedException("native screen detail source retired");if(exactDetail.bytes()<=ProjectSourceText.availableHeap()/8)actualDetail=exactDetail.copy();}
+                    if(actualDetail!=null){
+                        JSONObject withDetail=new JSONObject(enriched.toString());
+                        if(ElysiumNativeScreenDetail.observe(withDetail,exactDetail,actualDetail,question,exactStop)&&Math.max(0,sourceBytes(withDetail)-sourceBytes(original))<=additionalSourceBudget()){
+                            detailPin=ElysiumNativeScreenDetail.detailPin(withDetail);enriched=withDetail;detailAdmitted=true;
+                        }
+                    }
+                }catch(InterruptedException stopped){throw stopped;}catch(Exception|OutOfMemoryError unavailable){/* Preserve independently admitted preview facts. */}
+                finally{if(actualDetail!=null)Arrays.fill(actualDetail,(byte)0);}}
+                if(Math.max(0,sourceBytes(enriched)-sourceBytes(original))>additionalSourceBudget()){enriched=new JSONObject(original.toString());done.clear();detailAdmitted=false;}
                 NativeRasterObservation observation=null;
                 if(nativeNeed)try{observation=acquireNativeVisual(rgb,w,h,hex.toString(),question,exactStop);}catch(InterruptedException stopped){throw stopped;}catch(Exception|OutOfMemoryError unavailable){}
                 synchronized(this){
@@ -1211,6 +1233,11 @@ final class ElysiumScreenUnderstanding {
                     // before this point cannot leave orphan native roots in
                     // the still-open foreground session's next turn.
                     try{admitNativeVisual(enriched,observation);}catch(Exception|OutOfMemoryError unavailable){}
+                    if(detailAdmitted){
+                        if(nativeDetail!=exactDetail)throw new InterruptedException("native screen detail source retired");
+                        CURRENT_NATIVE_SCREEN_DETAILS.put(conversation(),detailPin);
+                        nativeDetailAnalyses.add(detailKey);nativeDetailAnalyses.add(ElysiumFrozenSourceReobservation.textKey(question));
+                    }
                     reviewed=enriched;acquiredAnalyses.addAll(done);
                 }
             }finally{if(jpeg!=null)Arrays.fill(jpeg,(byte)0);if(rgb!=null)Arrays.fill(rgb,(byte)0);if(row!=null)Arrays.fill(row,0);if(bitmap!=null)bitmap.recycle();}

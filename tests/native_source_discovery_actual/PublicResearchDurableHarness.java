@@ -5,7 +5,28 @@ public final class PublicResearchDurableHarness{
  static JSONObject call(JSONObject q)throws Exception{if(nativeProcess==null){nativeProcess=new ProcessBuilder(System.getProperty("control.kernel"),"--host-continuation").redirectError(ProcessBuilder.Redirect.INHERIT).start();nativeWrite=new BufferedWriter(new OutputStreamWriter(nativeProcess.getOutputStream()));nativeRead=new BufferedReader(new InputStreamReader(nativeProcess.getInputStream()));}nativeWrite.write(q.toString());nativeWrite.newLine();nativeWrite.flush();String line=nativeRead.readLine();if(line==null)throw new IOException("native closed");JSONObject r=new JSONObject(line);if(!r.optBoolean("ok"))throw new IOException(r.optString("error"));return r.getJSONObject("result");}
  static void restart()throws Exception{if(nativeProcess!=null){nativeWrite.close();nativeProcess.waitFor();nativeProcess=null;}}
  static JSONObject await(ControlCognitiveTasks tasks,String id,java.util.Set<String> statuses)throws Exception{long until=System.nanoTime()+TimeUnit.SECONDS.toNanos(150);while(System.nanoTime()<until){JSONObject task=tasks.task(id);if(statuses.contains(task.optString("status"))&&!task.optBoolean("workerActive"))return task;if("failed".equals(task.optString("status")))throw new AssertionError("actual Work failed "+task);tasks.updateHealth(ControlCognitiveTasksTest.health().put("available_memory_bytes",2L<<30));Thread.sleep(100);}throw new AssertionError("actual Work state not attained "+tasks.task(id));}
+ static void originalClaimLineage()throws Exception{
+  String url="https://research.example/source",root="crawler-source:"+"a".repeat(64),revision="b".repeat(64),first="c".repeat(64),alias="d".repeat(64);
+  String text="é: an actual original.",quote="an actual original.";
+  byte[] bytes=text.getBytes(java.nio.charset.StandardCharsets.UTF_8);int start="é: ".getBytes(java.nio.charset.StandardCharsets.UTF_8).length,end=bytes.length;
+  String textSha=NexusLibraryProtocol.hash(bytes);
+  JSONObject payload=new JSONObject().put("ok",true).put("source_url",url).put("content_sha256",revision).put("text",text);
+  JSONArray observations=new JSONArray().put(new JSONObject().put("payloadSha256",first).put("payload",payload)).put(new JSONObject().put("payloadSha256",alias).put("payload",payload));
+  JSONObject row=new JSONObject().put("sourceRoot",root).put("url",url).put("receiptSha256",first).put("sourceRevision",revision).put("sourceSha256",textSha).put("citation",JSONObject.NULL);
+  JSONObject claim=new JSONObject().put("sourceRoot",root).put("url",url).put("sourceReceiptSha256",first).put("sourceTextSha256",textSha).put("citation",JSONObject.NULL).put("sourceSpan",new JSONArray().put(start).put(end)).put("originalSpan",quote);
+  JSONObject result=new JSONObject().put("sourceRows",new JSONArray().put(row)).put("claims",new JSONArray().put(claim));
+  ControlPublicResearchWork.validateOriginalClaims(result,observations);
+  claim.put("sourceReceiptSha256",alias);
+  boolean rejected=false;try{ControlPublicResearchWork.validateOriginalClaims(result,observations);}catch(SecurityException expected){rejected=true;}if(!rejected)throw new AssertionError("different same-body receipt admitted");
+  claim.put("sourceReceiptSha256",first).put("sourceSpan",new JSONArray().put(start-1).put(end));
+  rejected=false;try{ControlPublicResearchWork.validateOriginalClaims(result,observations);}catch(SecurityException expected){rejected=true;}if(!rejected)throw new AssertionError("changed original UTF-8 start admitted");
+  claim.put("sourceSpan",new JSONArray().put(start).put(end)).put("originalSpan","not actual evidence");
+  rejected=false;try{ControlPublicResearchWork.validateOriginalClaims(result,observations);}catch(SecurityException expected){rejected=true;}if(!rejected)throw new AssertionError("changed original claim admitted");
+  claim.put("originalSpan",quote).put("url","https://research.example/alias");
+  rejected=false;try{ControlPublicResearchWork.validateOriginalClaims(result,observations);}catch(SecurityException expected){rejected=true;}if(!rejected)throw new AssertionError("changed original citation URL admitted");
+ }
  public static void main(String[] args)throws Exception{
+  originalClaimLineage();
   JSONObject scope=ControlPublicResearchWork.scope("Research measured yeast yield and calibration","https://research.example/seed",5,2);JSONObject preview=ControlPublicResearchWork.prepare(APP,scope,PublicResearchDurableHarness::call),request=ControlPublicResearchWork.admit(APP,preview,"General",PublicResearchDurableHarness::call).put("memory_bytes",512L<<20).put("grant",new JSONObject().put("memoryBytes",256L<<20).put("work",20000));
   File directory=Files.createTempDirectory("actual-public-research-work-").toFile();CountDownLatch reached=new CountDownLatch(1),release=new CountDownLatch(1);AtomicBoolean pauseBarrier=new AtomicBoolean(true);
   ControlCognitiveTasks.Handler handler=(r,e)->{JSONObject saved=e.checkpoint().optJSONObject("nativeComputation"),cp=saved==null?null:saved.optJSONObject("checkpoint");if(cp!=null&&cp.getJSONArray("observations").length()==1&&pauseBarrier.compareAndSet(true,false)){reached.countDown();if(!release.await(20,TimeUnit.SECONDS))throw new AssertionError("owner pause barrier");e.checkCancelled();}

@@ -167,14 +167,15 @@ final class AssistantSession {
         AssistantProjectSelection previousReviewed=owner.pendingReviewedSources;
         AssistantProjectSelection previousPinned=owner.pinnedReviewedSources;
         AssistantProjectSelection.WorkRef previousModel=owner.selectedNativeModel;
+        ControlForkContinuity.Pin previousFork=owner.forkOrigin;
         if(title!=null){owner.title=title;owner.titleCustomized=true;}
         if(project!=null&&!project.equals(previousProject)){
-            owner.project=project;owner.pendingSourceId="";owner.pendingSourceName="";owner.researchSelection=null;owner.pendingReviewedSources=null;owner.pinnedReviewedSources=null;owner.selectedNativeModel=null;
+            owner.project=project;owner.pendingSourceId="";owner.pendingSourceName="";owner.researchSelection=null;owner.pendingReviewedSources=null;owner.pinnedReviewedSources=null;owner.selectedNativeModel=null;owner.forkOrigin=null;
         }
         try{ControlAssistantMemory.saveConversation(context,owner);}
         catch(Exception failure){
             owner.title=previousTitle;owner.titleCustomized=previousCustomized;owner.project=previousProject;
-            owner.pendingSourceId=previousSource;owner.pendingSourceName=previousName;owner.researchSelection=previousSelection;owner.pendingReviewedSources=previousReviewed;owner.pinnedReviewedSources=previousPinned;owner.selectedNativeModel=previousModel;
+            owner.pendingSourceId=previousSource;owner.pendingSourceName=previousName;owner.researchSelection=previousSelection;owner.pendingReviewedSources=previousReviewed;owner.pinnedReviewedSources=previousPinned;owner.selectedNativeModel=previousModel;owner.forkOrigin=previousFork;
             return false;
         }
         if(!previousProject.equals(owner.project))clearReviewedContext(owner);
@@ -579,6 +580,11 @@ final class AssistantSession {
         if(!reviewedTurnScope.equals(reviewedScope)){reviewedCognition=null;reviewedValidation=null;reviewedScope="";reviewedResearchMessageId="";reviewedAcquisition=null;reviewedAction=null;}
         final boolean retain=ControlAssistantPreferences.saveHistory(app);
         final boolean automaticRetrieval=ControlAssistantPreferences.reuseHistory(app);
+        final ControlForkContinuity.Pin fork=target.forkOrigin;
+        if(fork!=null&&!fork.current(target.id,target.project,target.forkRows(fork.prefixCount()))){
+            status="The retained pre-edit conversation scope changed. Reopen its original history before sending.";changed();return false;
+        }
+        final java.util.Set<String> forkAncestors=fork==null?java.util.Set.of():java.util.Set.copyOf(fork.ancestors());
         if(!automaticRetrieval&&((reviewedValidation!=null&&reviewedValidation.automatic())||
             ControlReviewedEvidence.hasAutomaticPins(target.reviewedContinuation())))clearReviewedContext(target);
         // Refresh a previous live task-state observation if its underlying
@@ -594,6 +600,11 @@ final class AssistantSession {
         final ControlReviewedEvidence.Validation priorValidation=reviewedValidation;
         final JSONObject savedReviewed=retain&&priorReviewed==null?target.reviewedContinuation():null;
         if(!retain)target.savedReviewedContinuation=null;
+        // The fork's new conversation UUID has no inherited canonical native
+        // context. Only an explicit, retained, reusable original prefix may
+        // restore it as historical owner evidence (not old action authority).
+        final boolean recallForkPrefix=retain&&automaticRetrieval&&fork!=null&&fork.prefixCount()>0&&priorReviewed==null&&savedReviewed==null&&
+            !BrowserResearchText.PROJECT.equals(target.project);
         PendingSourceEvidence waiting=pendingSourceEvidence;
         PendingSourceEvidence followup=consumeDraft&&image==null&&waiting!=null&&waiting.matches(target)&&
             validationSection(prompt)?waiting:null;
@@ -710,9 +721,24 @@ final class AssistantSession {
                 }
                 ControlAssistantMemory.HistoricalOwnerSearch historicalOwner=null;
                 if(automaticLookup){
-                    try{historicalOwner=ControlAssistantMemory.historicalOwnerEvidence(app,project,target.id,admittedPrompt+(historicalRetrievalHint.isBlank()?"":" "+historicalRetrievalHint),request);}
+                    try{historicalOwner=ControlAssistantMemory.historicalOwnerEvidence(app,project,target.id,admittedPrompt+(historicalRetrievalHint.isBlank()?"":" "+historicalRetrievalHint),request,forkAncestors);}
                     catch(InterruptedException stopped){throw stopped;}catch(Exception unavailable){historicalOwner=new ControlAssistantMemory.HistoricalOwnerSearch(java.util.List.of(),true);}
                 }
+                boolean incompleteForkPrefix=false;
+                if(recallForkPrefix){
+                    try{
+                        ControlAssistantMemory.HistoricalOwnerSearch earlier=ControlAssistantMemory.retainedForkOwnerEvidence(app,project,target.id,fork,request);
+                        incompleteForkPrefix=earlier.partial();
+                        // Automatic cross-conversation retrieval excluded
+                        // every abandoned fork ancestor above. Explicit
+                        // prefix evidence is the original, exact exception.
+                        java.util.ArrayList<ControlAssistantMemory.HistoricalOwnerPassage> joined=new java.util.ArrayList<>(earlier.passages());
+                        if(historicalOwner!=null)joined.addAll(historicalOwner.passages());
+                        historicalOwner=new ControlAssistantMemory.HistoricalOwnerSearch(joined,earlier.partial()||historicalOwner!=null&&historicalOwner.partial());
+                    }catch(InterruptedException stopped){throw stopped;}
+                    catch(Exception unavailable){incompleteForkPrefix=true;/* Do not reopen an abandoned parent tail or manufacture a prefix. */}
+                }
+                final boolean forkPrefixIncomplete=incompleteForkPrefix;
                 ControlCognitionRuntime.AutomaticWorkRecall workRecall=null;
                 if(automaticLookup){
                     try{workRecall=ControlCognitionRuntime.get(app).automaticWorkRecall(project,target.id,admittedPrompt,
@@ -909,64 +935,78 @@ final class AssistantSession {
                         boolean stopped=request.isCancelled(),current=validation.current();
                         if(!current){clearReviewedContext(target);target.update(generation,"A reviewed source changed. No source-grounded result was retained.","unresolved");status="Reviewed source unavailable";save(app);changed();return;}
                         ControlCognitivePresentation.Reply shown=reply.forDelivery(stopped);
-                        String answer=shown.text();
+                        String sourceDetails="",deliveryWarning="";
                         if(!stopped){
-                            if(!summary.isEmpty())answer+="\n\n"+summary;
+                            if(!summary.isEmpty()){
+                                sourceDetails=summary;
+                                int firstLine=summary.indexOf('\n');
+                                deliveryWarning=(firstLine<0?summary:summary.substring(0,firstLine))+
+                                    "\nExternal source truth and general image understanding are not independently established.";
+                            }
                             if(!admittedPassages.isEmpty()){
-                                answer+="\n\nProject memory: "+admittedPassages.size()+" relevant original passage(s) retrieved"+
+                                sourceDetails+="\n\nProject memory: "+admittedPassages.size()+" relevant original passage(s) retrieved"+
                                     (searchCoverage.isEmpty()?"":"; initial search: "+searchCoverage)+
                                     (localGapExpanded?"; native evidence-gap search: "+localGapCoverage:"")+
                                     (usedSemanticHints?" (native semantic query hints, exact lexical selection; not complete understanding).":" (lexical selection, not complete understanding).");
                                 for(ControlAssistantMemory.ProjectPassage part:admittedPassages)
-                                    answer+="\n• "+part.name()+" · UTF-16 ["+part.start()+","+part.end()+") · "+part.digest().substring(0,12);
-                            }else if(incompleteRetrieval)answer+="\n\nProject memory retrieval was incomplete this turn.";
-                            if(!localGapExpanded&&java.util.Set.of("bounded/partial","incomplete/damaged","unavailable").contains(localGapCoverage))
-                                answer+="\n\nAdditional local evidence retrieval was incomplete this turn.";
+                                    sourceDetails+="\n• "+part.name()+" · UTF-16 ["+part.start()+","+part.end()+") · "+part.digest().substring(0,12);
+                            }
+                            if(incompleteRetrieval)deliveryWarning+="\nProject memory retrieval was incomplete this turn.";
+                            if(forkPrefixIncomplete)deliveryWarning+="\nSome original pre-edit owner context could not be admitted. The earlier conversation is preserved; its abandoned later turns are excluded from automatic history recall.";
+                            if(java.util.Set.of("bounded/partial","incomplete/damaged","unavailable").contains(localGapCoverage))
+                                deliveryWarning+="\nAdditional local evidence retrieval was incomplete this turn.";
                             if(!admittedAutomaticWork.sources().isEmpty()){
-                                answer+="\n\nRelevant settled Work references:";
+                                sourceDetails+="\n\nRelevant settled Work references:";
                                 for(ControlCognitionRuntime.AutomaticWorkSource workSource:admittedAutomaticWork.sources()){
                                     String label=workSource.name().replaceAll("\\R"," ").replace("```","\\u0060\\u0060\\u0060");
                                     if(label.codePointCount(0,label.length())>160)label=label.substring(0,label.offsetByCodePoints(0,160))+"…";
                                     String root=workSource.admission().evidence().optString("sourceRoot");
                                     String alias=root.matches("reviewed-work:[0-9a-f]{64}")?" (work-"+root.substring("reviewed-work:".length(),"reviewed-work:".length()+12)+")":"";
-                                    answer+="\n• "+label+alias;
+                                    sourceDetails+="\n• "+label+alias;
                                 }
                             }
                             if(!admittedAutomaticWork.statuses().isEmpty()){
-                                answer+="\n\nWork state observed at the indicated time:";
+                                sourceDetails+="\n\nWork state observed at the indicated time:";
                                 for(ControlWorkEvidence.StatusAdmission observed:admittedAutomaticWork.statuses()){
                                     JSONObject item=observed.lease().snapshot();
                                     String label=item.optString("objective","Native Work").replaceAll("\\R"," ").replace("```","\\u0060\\u0060\\u0060");
                                     if(label.codePointCount(0,label.length())>160)label=label.substring(0,label.offsetByCodePoints(0,160))+"…";
                                     String state=item.optString("state"),root=observed.evidence().optString("sourceRoot");
                                     String alias=root.matches("reviewed-work-status:[0-9a-f]{64}")?" (status-"+root.substring("reviewed-work-status:".length(),"reviewed-work-status:".length()+12)+")":"";
-                                    answer+="\n• "+label+" — "+state+alias+" · observed "+java.time.Instant.ofEpochMilli(item.optLong("observedAt")).toString()+
-                                        (observed.lease().stateCurrent()?"":" (state changed after observation)");
+                                    boolean stillCurrent=observed.lease().stateCurrent();
+                                    sourceDetails+="\n• "+label+" — "+state+alias+" · observed "+java.time.Instant.ofEpochMilli(item.optLong("observedAt")).toString()+
+                                        (stillCurrent?"":" (state changed after observation)");
+                                    if(!stillCurrent&&!deliveryWarning.contains("Work state changed after observation."))deliveryWarning+="\nWork state changed after observation.";
                                 }
                             }
                             if(connection!=null){
                                 JSONObject snapshot=connectionSnapshot,state=snapshot.optJSONObject("state");
-                                answer+="\n\nLocal connection observation · "+java.time.Instant.ofEpochMilli(snapshot.optLong("observedAt"))+
+                                boolean stillCurrent=connection.stateCurrent();
+                                sourceDetails+="\n\nLocal connection observation · "+java.time.Instant.ofEpochMilli(snapshot.optLong("observedAt"))+
                                     "\nLocal phone agent: "+state.optString("local_agent_ready","unknown")+
                                     " · Authenticated gateway: "+state.optString("authenticated_gateway_connected","unknown")+
-                                    " · Windows worker: not measured."+(connection.stateCurrent()?"":" (state changed after observation)");
+                                    " · Windows worker: not measured."+(stillCurrent?"":" (state changed after observation)");
+                                if(!stillCurrent)deliveryWarning+="\nConnection state changed after observation.";
                             }
-                            if(incompleteWorkRecall.get())answer+="\n\nWork recall was incomplete this turn.";
-                            if(!measured.isEmpty())answer+="\n\nSource-grounded visual observations and conditional interpretations:\n"+measured;
+                            if(incompleteWorkRecall.get())deliveryWarning+="\nWork recall was incomplete this turn.";
+                            if(!measured.isEmpty())sourceDetails+="\n\nSource-grounded visual observations and conditional interpretations:\n"+measured;
                         }
-                        // A direct, explicitly requested pixel measurement is
-                        // itself a specialist result. General reasoning or a
-                        // combined source objective must still establish its own completion.
-                        String deliveryState=!stopped&&specialistImageOnly&&"completed".equals(measurementState)?"completed":shown.state();
-                        if(!stopped&&specialistImageOnly&&"completed".equals(measurementState))answer=measured+
-                            (nativeReturned&&!summary.isEmpty()?"\n\n"+summary:"");
+                        // Preserve the exact presentable native response. Host
+                        // receipt details are visible separately and never
+                        // become conversational wording or speech identity.
+                        ControlReviewedDeliverySurface.Delivery projection=ControlReviewedDeliverySurface.project(shown,stopped,
+                            specialistImageOnly&&"completed".equals(measurementState),measured,sourceDetails,deliveryWarning);
+                        String answer=projection.text(),deliveryState=projection.state();
                         boolean delivered=target.update(generation,answer,deliveryState);
-                        if(delivered&&!stopped){
+                        if(delivered&&!stopped&&!"cancelled".equals(deliveryState)){
+                            response.nativeReviewedEvidenceNote=projection.sourceDetails();
+                            response.nativeDeliveryWarning=projection.warning();
                             if(retain){if(originalOwnerSourceIdentity!=null)target.associateOriginalOwnerSourceIdentity(response,originalOwnerSourceIdentity);if(originalOwnerCorrectionLanguage!=null)target.associateOriginalOwnerCorrectionLanguage(response,originalOwnerCorrectionLanguage);}
-                            if(!(specialistImageOnly&&"completed".equals(measurementState)))response.associateNativeOutcome(shown,answer);
+                            if(!projection.directMeasurement())response.associateNativeOutcome(shown,answer);
                             if(shown.exactActionProposal()&&!actionDigest.isEmpty())response.nativeActionProposalDigest=actionDigest;
                             response.nativeVisual=nativeVisual;response.nativePublication=AssistantNativePublication.bindToMessage(nativePublication,response);response.nativeWholeProjectProposal=wholeProject;
-                            response.nativeResponseLanguage=answer.equals(nativeSpeechText)?nativeSpeechLanguage:"";response.nativeSpeechExpression=answer.equals(nativeSpeechText)&&nativeSpeechExpression!=null?nativeSpeechExpression:"";
+                            boolean exactSpeech=projection.exactNativeSpeech(shown,nativeSpeechText);
+                            response.nativeResponseLanguage=exactSpeech?nativeSpeechLanguage:"";response.nativeSpeechExpression=exactSpeech&&nativeSpeechExpression!=null?nativeSpeechExpression:"";
                             if(!frameEvidence.isEmpty())response.visualEvidence=frameEvidence;
                             if(nextContext!=null&&nextContext.optJSONObject("knowledge")!=null&&nextContext.optJSONObject("selfModel")!=null){
                                 reviewedCognition=nextContext;reviewedValidation=validation.historicalView();reviewedScope=scope;
@@ -981,7 +1021,7 @@ final class AssistantSession {
                                     reviewedAcquisition=new ReviewedAcquisitionLease(project,target.id,response.id,target.revision,acquisitionRepositories,validation,nextContext,localWorkPlan);
                             }else reviewedResearchMessageId="";
                         }
-                        status=stopped?"Stopped":specialistImageOnly&&"completed".equals(measurementState)?"Image measured locally":shown.settledLabel("Reviewed sources reasoned jointly","Reviewed evidence · objective incomplete");
+                        status=stopped?"Stopped":projection.directMeasurement()?"Image measured locally":shown.settledLabel("Reviewed sources reasoned jointly","Reviewed evidence · objective incomplete");
                         save(app);changed();
                         if(delivered&&!stopped&&retain&&savedCandidate!=null&&exactObservedResult!=null&&persistenceIssue.isEmpty()&&
                             ControlAssistantPreferences.saveHistory(app)&&"completed".equals(deliveryState)){
@@ -1118,7 +1158,8 @@ final class AssistantSession {
                     if(delivered&&!request.isCancelled()&&conversation==target&&project.equals(target.project)){
                         response.nativeReferenceHypothesis=priorReferenceNote.strip();
                         response.nativeDeliveryWarning=((incompleteRetrieval?"Project memory retrieval was incomplete this turn.\n":"")+
-                            (incompleteWorkRecall.get()?"Work recall was incomplete this turn.":"")).strip();
+                            (incompleteWorkRecall.get()?"Work recall was incomplete this turn.\n":"")+
+                            (forkPrefixIncomplete?"Some original pre-edit owner context could not be admitted. The earlier conversation is preserved; its abandoned later turns are excluded from automatic history recall.":"")).strip();
                         if(retain){if(originalOwnerSourceIdentity!=null)target.associateOriginalOwnerSourceIdentity(response,originalOwnerSourceIdentity);if(originalOwnerCorrectionLanguage!=null)target.associateOriginalOwnerCorrectionLanguage(response,originalOwnerCorrectionLanguage);}response.associateNativeOutcome(shown,response.text);if(shown.exactActionProposal())response.nativeActionProposalDigest=actualActionDigest;response.nativeVisual=nativeVisual;response.nativePublication=AssistantNativePublication.bindToMessage(nativePublication,response);response.nativeWholeProjectProposal=wholeProject;if(retain)response.retainedGeneratedSource=AssistantRetainedGeneratedSource.bind(target,source,response,generatedPins);response.nativeResponseLanguage=shown.communicative()&&response.text.equals(nativeSpeechText)?nativeSpeechLanguage:"";response.nativeSpeechExpression=shown.communicative()&&response.text.equals(nativeSpeechText)&&nativeSpeechExpression!=null?nativeSpeechExpression:"";}
                     // Stop can win after native return but before this callback. Do not remember
                     // a turn that the owner never received, or discard history on a contextless reply.

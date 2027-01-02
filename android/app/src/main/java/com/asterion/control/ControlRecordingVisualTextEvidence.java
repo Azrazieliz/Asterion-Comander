@@ -29,7 +29,8 @@ final class ControlRecordingVisualTextEvidence {
         return text!=null&&text.toLowerCase(Locale.ROOT).matches("(?s).*\\b(text|caption|captions|subtitle|subtitles|read|reading|words|writing|screen|sign|signs|label|labels|transcript|ocr|message|messages|meaning)\\b.*");
     }
     private static JSONArray rect(int l,int t,int r,int b)throws Exception{return new JSONArray().put(l).put(t).put(r).put(b);}
-    static JSONObject inspect(List<ControlSourceVisualObjectiveEvidence.Frame> originals,String objective,BooleanSupplier cancelled)throws Exception{
+    static JSONObject inspect(List<ControlSourceVisualObjectiveEvidence.Frame> originals,String objective,BooleanSupplier cancelled)throws Exception{return inspect(originals,objective,-1,cancelled);}
+    static JSONObject inspect(List<ControlSourceVisualObjectiveEvidence.Frame> originals,String objective,long exactPreferredOrdinal,BooleanSupplier cancelled)throws Exception{
         if(originals==null||originals.isEmpty()||objective==null||objective.isBlank())return null;
         final boolean explicit=textObjective(objective);
         int limit=explicit?6:3;
@@ -40,8 +41,14 @@ final class ControlRecordingVisualTextEvidence {
         LinkedHashSet<Integer> inspected=new LinkedHashSet<>();
         int count=Math.min(limit,frames.size());
         for(int i=0;i<count;i++)inspected.add(i*(frames.size()-1)/Math.max(1,count-1));
+        // Retain both actual endpoints and the exact already-admitted focus
+        // frame when present; don't skip it by choosing evenly spaced indices.
+        for(int i=0;i<frames.size();i++)if(frames.get(i).ordinal()==exactPreferredOrdinal&&!inspected.contains(i)){
+            if(inspected.size()>=count){Integer replace=null;for(int j:inspected)if(j!=0&&j!=frames.size()-1){if(replace==null||Math.abs(j-i)<Math.abs(replace-i))replace=j;}if(replace!=null)inspected.remove(replace);}
+            if(inspected.size()<count)inspected.add(i);break;}
+        java.util.TreeSet<Integer> chronological=new java.util.TreeSet<>(inspected);
         JSONArray result=new JSONArray();
-        for(int i:inspected){
+        for(int i:chronological){
             check(cancelled);
             var f=frames.get(i);
             if(f.width()<64||f.height()<24||f.width()>576||f.height()>576||f.rgb().length!=f.width()*f.height()*3||!f.sha().equals(hash(f.rgb())))continue;
