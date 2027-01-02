@@ -36,7 +36,7 @@ class OwnerOnboardingTests(unittest.TestCase):
             "showAppIntegrationActions(pkg,label,provider,approved)",
             '"tracked_apps_v1"', "markTrackedApp(",
             '"Add to my Control apps"', "this::showMyAddedApps",
-            "AppBridge.approveLocally(this,pkg,!approved)"):
+            "AppBridge.approveLocally(this,review)"):
             self.assertIn(required,s)
         self.assertIn("No Asterion native bridge provided",s)
         self.assertIn("cannot be remotely controlled or diagnosed automatically",s)

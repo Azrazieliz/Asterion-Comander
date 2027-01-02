@@ -60,6 +60,15 @@ final class WindowsFilePicker {
     WindowsFilePicker picker=new WindowsFilePicker(owner,worker,current,browse,mode,committed,manual);
     picker.open();
   }
+  static WindowsFilePicker showScoped(Activity owner,Executor worker,BooleanSupplier current,Browse browse,Mode mode,
+                                       Consumer<List<String>> committed){
+    if(!current.getAsBoolean())return null;
+    WindowsFilePicker picker=new WindowsFilePicker(owner,worker,current,browse,mode,committed,null);
+    picker.open();
+    if(picker.dialog.getWindow()!=null)picker.dialog.getWindow().addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE);
+    return picker;
+  }
+  void dismiss(){if(dialog!=null&&dialog.isShowing())dialog.dismiss();}
   private int dp(int value){return DesignSystem.dp(owner,value);}
   private Button button(String text,Runnable run){
     Button b=new Button(owner);b.setAllCaps(false);b.setText(text);b.setOnClickListener(v->run.run());return b;

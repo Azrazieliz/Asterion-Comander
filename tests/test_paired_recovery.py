@@ -144,3 +144,88 @@ class PairedRecovery(unittest.TestCase):
             response = client.post('/api/v1/recovery/start', json={'mode':'auto','request_id':ticket}, headers=headers)
             self.assertEqual(response.status_code, 503)
             launch.assert_not_called()
+
+    def test_scoped_recovery_over_reverse_wss_and_exact_original_receipt(self):
+        import asyncio
+        import httpx
+        from asterion_remote import windows_reverse_rpc
+        ticket="e"*32
+        phone_key=hashlib.sha256(self.phone.encode()).hexdigest()
+        pin=recovery._scope_pin(ticket,"auto",phone_key,self.verifier)
+        data={"mode":"auto","request_id":ticket,"scope_pin":pin}
+        real=httpx.AsyncClient
+        def factory(**kwargs):return real(transport=httpx.ASGITransport(app=self.app),**kwargs)
+        def request(method,path,body=None,bearer=self.windows):
+            return asyncio.run(windows_reverse_rpc.dispatch({"method":method,"path":path,"bearer":bearer,"body":body},authorized=lambda:True))
+        with patch.object(recovery.subprocess,"Popen") as launch,patch.object(windows_reverse_rpc.httpx,"AsyncClient",factory):
+            self.assertEqual(request("GET","/api/v1/recovery/status")["body"]["scope_protocol"],"control-full-repair-scope/1")
+            self.assertEqual(request("POST","/api/v1/recovery/start",{**data,"mode":"force"})["status"],403)
+            self.assertEqual(request("POST","/api/v1/recovery/start",{"mode":"auto","request_id":ticket})["status"],403)
+            phone_bridge.save_pairing({**self.original,"token":"replacement-phone-"*4})
+            self.assertEqual(request("POST","/api/v1/recovery/start",data)["status"],409)
+            launch.assert_not_called();self.assertIsNone(recovery._authority(ticket));self.assertFalse(recovery.REPORT.exists())
+            phone_bridge.save_pairing(self.original)
+            accepted=request("POST","/api/v1/recovery/start",data)
+            self.assertEqual(accepted["status"],202);self.assertEqual(accepted["body"]["id"],ticket);self.assertTrue(accepted["body"]["scope_bound"])
+            launch.assert_called_once()
+            self.assertEqual(launch.call_args.args[0][-2:],["-ExpectedScope",pin])
+            self.assertNotIn(self.phone,recovery._authority_path(ticket).read_text())
+            self.assertNotIn(self.windows,recovery._authority_path(ticket).read_text())
+            self.assertEqual(request("GET","/api/v1/recovery/status?request_id="+ticket,bearer=self.master)["status"],404)
+            self.assertEqual(request("POST","/api/v1/recovery/start",data)["body"]["id"],ticket);launch.assert_called_once()
+            # Detached script replaces the status, not immutable authority.
+            recovery._write({"id":ticket,"mode":"auto","phase":"verified","ok":True,"steps":{},"updated":42.0})
+            self.assertEqual(request("GET","/api/v1/recovery/status?request_id="+ticket)["body"]["phase"],"verified")
+            phone_bridge.save_pairing({**self.original,"token":"replacement-phone-"*4})
+            hidden=request("GET","/api/v1/recovery/status")["body"]
+            self.assertNotIn("id",hidden);self.assertFalse(hidden["admission_blocked"])
+            self.assertEqual(request("GET","/api/v1/recovery/status?request_id="+ticket)["status"],404)
+            phone_bridge.save_pairing(self.original)
+            self.assertEqual(request("GET","/api/v1/recovery/status?request_id="+ticket)["body"]["phase"],"verified")
+
+    def test_scoped_orphan_and_stale_repair_do_not_admit_a_replay(self):
+        import time
+        headers={"Authorization":"Bearer "+self.windows};ticket="f"*32
+        phone_key=hashlib.sha256(self.phone.encode()).hexdigest()
+        pin=recovery._scope_pin(ticket,"auto",phone_key,self.verifier)
+        data={"mode":"auto","request_id":ticket,"scope_pin":pin}
+        recovery._retain_authority({"id":ticket,"mode":"auto","phone_key":phone_key,"worker_key":self.verifier,"scope_pin":pin})
+        with patch.object(recovery.subprocess,"Popen") as launch,TestClient(self.app) as client:
+            unknown=client.get("/api/v1/recovery/status",params={"request_id":ticket},headers=headers)
+            self.assertEqual(unknown.json()["phase"],"outcome_unknown")
+            self.assertEqual(client.post("/api/v1/recovery/start",json=data,headers=headers).json()["phase"],"outcome_unknown")
+            recovery._write({"id":ticket,"mode":"auto","phase":"running","ok":False,"steps":{},"updated":time.time()-300})
+            self.assertEqual(client.get("/api/v1/recovery/status",params={"request_id":ticket},headers=headers).json()["phase"],"stale")
+            next_id="1"*32
+            next_pin=recovery._scope_pin(next_id,"auto",phone_key,self.verifier)
+            self.assertEqual(client.post("/api/v1/recovery/start",headers=headers,json={"mode":"auto","request_id":next_id,"scope_pin":next_pin}).status_code,409)
+            launch.assert_not_called()
+
+    def test_original_force_only_fixed_local_finalizer_can_hold_and_commit_fence(self):
+        from asterion_remote import worker_restart_admission as gate_module
+        ticket="2"*32;phone_key=hashlib.sha256(self.phone.encode()).hexdigest()
+        pin=recovery._scope_pin(ticket,"force",phone_key,self.verifier)
+        data={"mode":"force","request_id":ticket,"scope_pin":pin}
+        owner=gate_module.ProcessIdentity(333,"444")
+        gate=gate_module.RestartAdmission(liveness=lambda identity:True,worker_identity=lambda:gate_module.ProcessIdentity(101,"555"))
+        headers={"Authorization":"Bearer "+self.windows};master={"Authorization":"Bearer "+self.master}
+        body={"request_id":ticket,"scope_pin":pin,"supervisor_pid":333}
+        self.app.add_middleware(gate_module.WorkerAdmissionMiddleware,gate=gate)
+        with patch.object(recovery.subprocess,"Popen") as launch,patch.object(gate_module,"admission",gate),            patch.object(gate_module,"supervisor_identity",return_value=owner),patch.object(gate_module,"activity_probe",return_value=[]),TestClient(self.app) as client:
+            # Unbound legacy force cannot bypass the actual idle fence.
+            self.assertEqual(client.post("/api/v1/recovery/start",json={"mode":"force"},headers=headers).status_code,409)
+            self.assertEqual(client.post("/api/v1/recovery/start",json=data,headers=headers).status_code,202)
+            launch.assert_called_once()
+            self.assertEqual(client.post("/api/v1/recovery/restart-fence/acquire",json=body,headers=master).status_code,403)
+            recovery._write({**recovery._read(),"phase":"restarting"})
+            self.assertEqual(client.post("/api/v1/recovery/restart-fence/acquire",json=body,headers=headers).status_code,403)
+            self.assertEqual(client.post("/api/v1/recovery/restart-fence/acquire",json={**body,"scope_pin":"e"*64},headers=master).status_code,403)
+            held=client.post("/api/v1/recovery/restart-fence/acquire",json=body,headers=master).json()
+            self.assertEqual(held["state"],"held")
+            exact={**body,"lease":held["lease"]}
+            self.assertEqual(client.get("/api/v1/recovery/status",headers=headers).json()["restart_fence"]["state"],"held")
+            self.assertFalse(client.post("/api/v1/recovery/restart-fence/commit",json={**exact,"lease":"e"*32},headers=master).json()["ok"])
+            self.assertEqual(client.post("/api/v1/recovery/restart-fence/commit",json=exact,headers=master).json()["state"],"committed")
+            self.assertFalse(client.post("/api/v1/recovery/restart-fence/release",json=exact,headers=master).json()["ok"])
+            self.assertEqual(client.post("/api/v1/recovery/start",json=data,headers=headers).status_code,503)
+            launch.assert_called_once()

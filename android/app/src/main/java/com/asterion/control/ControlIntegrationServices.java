@@ -19,6 +19,7 @@ final class ControlIntegrationServices {
     private static final String SKILL_DRAFT="/api/v1/v2/intelligence/skills/draft", SKILL_RUN="/api/v1/v2/intelligence/skills/run";
     private static final String NATIVE_DRAFT="/api/v1/v2/intelligence/native-skills/draft", NATIVE_LOAD="/api/v1/v2/intelligence/native-skills/load-approved";
     private static final String ARTIFACT_INSPECT="/api/v1/v2/laboratory/artifacts/inspect",ARTIFACT_GRAPH="/api/v1/v2/laboratory/artifacts/control-flow",ARTIFACT_COMPATIBILITY="/api/v1/v2/laboratory/artifacts/compatibility";
+    private static final String ARTIFACT_INVENTORY="/api/v1/v2/laboratory/artifacts/inventory",ARTIFACT_DEPENDENCIES="/api/v1/v2/laboratory/artifacts/dependency-fit",ARTIFACT_PICKER="/api/v1/phone/file-picker";
     private static final String CATALOG_SCHEMA="asterion.control.integration-catalog/1";
     private static final String OBSERVATION_SCHEMA="asterion.control.integration-observation/1";
     private record Cached(String pairing,WindowsReverseRpc.Session session,long time,JSONObject catalog){}
@@ -38,12 +39,19 @@ final class ControlIntegrationServices {
         if(token(app).length()<32)throw new IOException("Windows worker pairing unavailable");return pairing(app);
     }
     private static JSONObject request(Context app,String path,JSONObject body)throws Exception{
-        if(!Set.of(CATALOG,READ,SKILL_DRAFT,SKILL_RUN,NATIVE_DRAFT,NATIVE_LOAD,ARTIFACT_INSPECT,ARTIFACT_GRAPH,ARTIFACT_COMPATIBILITY).contains(path)||path.equals(CATALOG)!=(body==null))throw new SecurityException("unregistered_worker_service_route");
+        return request(app,path,body,()->true);
+    }
+    private static JSONObject request(Context app,String path,JSONObject body,java.util.function.BooleanSupplier permit)throws Exception{
+        if(!Set.of(CATALOG,READ,SKILL_DRAFT,SKILL_RUN,NATIVE_DRAFT,NATIVE_LOAD,ARTIFACT_INSPECT,ARTIFACT_GRAPH,ARTIFACT_COMPATIBILITY,
+            ARTIFACT_INVENTORY,ARTIFACT_DEPENDENCIES,ARTIFACT_PICKER).contains(path)||path.equals(CATALOG)!=(body==null))throw new SecurityException("unregistered_worker_service_route");
+        if(!permit.getAsBoolean())throw new SecurityException("original_worker_review_retired");
         String bearer=token(app),pin=pairing(app);if(bearer.length()<32)throw new IOException("Windows worker pairing unavailable");
+        if(!permit.getAsBoolean())throw new SecurityException("original_worker_review_retired");
         WindowsReverseRpc.Session reverse=WindowsReverseRpc.currentSession();
         if(reverse!=null){
+            if(!permit.getAsBoolean())throw new SecurityException("original_worker_review_retired");
             JSONObject receipt=WindowsReverseRpc.requestWindows(app,body==null?"GET":"POST",path,bearer,body);
-            if(!pin.equals(pairing(app))||receipt.getInt("status")!=200)throw new IOException("Worker service unavailable or pairing changed");
+            if(!permit.getAsBoolean()||!pin.equals(pairing(app))||receipt.getInt("status")!=200)throw new IOException("Worker service unavailable or pairing changed");
             return receipt.getJSONObject("body");
         }
         // Exactly the same phone-owned paired LAN route as existing workflow
@@ -55,11 +63,13 @@ final class ControlIntegrationServices {
         try{
             conn.setInstanceFollowRedirects(false);conn.setConnectTimeout(4000);conn.setReadTimeout(30000);
             conn.setRequestProperty("Authorization","Bearer "+bearer);
+            if(!permit.getAsBoolean())throw new SecurityException("original_worker_review_retired");
             if(body!=null){conn.setRequestMethod("POST");conn.setDoOutput(true);conn.setRequestProperty("Content-Type","application/json");
-                byte[] raw=body.toString().getBytes(StandardCharsets.UTF_8);try(var stream=conn.getOutputStream()){stream.write(raw);}}
+                byte[] raw=body.toString().getBytes(StandardCharsets.UTF_8);if(!permit.getAsBoolean())throw new SecurityException("original_worker_review_retired");try(var stream=conn.getOutputStream()){stream.write(raw);}}
             int code=conn.getResponseCode();if(code!=200||!pin.equals(pairing(app)))throw new IOException("Worker service returned HTTP "+code+" or changed pairing");
             byte[] data;try(var stream=conn.getInputStream()){data=stream.readNBytes(500001);}
             if(data.length>500000)throw new IOException("Worker integration receipt too large");
+            if(!permit.getAsBoolean()||!pin.equals(pairing(app)))throw new SecurityException("original_worker_review_retired");
             return new JSONObject(new String(data,StandardCharsets.UTF_8));
         }finally{conn.disconnect();}
     }
@@ -67,6 +77,34 @@ final class ControlIntegrationServices {
     static JSONObject artifactInspect(Context app,JSONObject exact)throws Exception{artifactPin(exact);return request(app,ARTIFACT_INSPECT,exact);}
     static JSONObject artifactGraph(Context app,JSONObject exact)throws Exception{artifactPin(new JSONObject().put("path",exact.get("path")).put("expected_sha256",exact.get("expected_sha256")));JSONArray entries=exact.getJSONArray("entry_addresses");if(exact.length()!=6||entries.length()<1||entries.length()>64||exact.getInt("section")<0||exact.getInt("section")>=96||exact.getLong("offset")<0||exact.getLong("offset")>64L*1024*1024||exact.getInt("length")<1||exact.getInt("length")>16384)throw new SecurityException("exact_native_artifact_window_required");return request(app,ARTIFACT_GRAPH,exact);}
     static JSONObject artifactCompatibility(Context app,JSONObject exact)throws Exception{if(exact.length()!=2)throw new SecurityException("exact_reviewed_artifact_pair_required");artifactPin(exact.getJSONObject("left"));artifactPin(exact.getJSONObject("right"));return request(app,ARTIFACT_COMPATIBILITY,exact);}
+    static String artifactReviewScope(Context app)throws Exception{
+        String phone=app.getSharedPreferences("agent",Context.MODE_PRIVATE).getString("token",""),windows=token(app);
+        if(phone.length()<32||windows.length()<32)throw new SecurityException("original_artifact_pairing_unavailable");
+        return NexusLibraryProtocol.hash(("static-artifact-review-scope/1\0"+
+            NexusLibraryProtocol.hash(phone.getBytes(StandardCharsets.UTF_8))+"\0"+
+            NexusLibraryProtocol.hash(windows.getBytes(StandardCharsets.UTF_8))).getBytes(StandardCharsets.UTF_8));
+    }
+    static JSONObject artifactPicker(Context app,JSONObject query,java.util.function.BooleanSupplier permit)throws Exception{
+        if(query==null||query.length()!=(query.has("after")?3:2)||!query.has("path")||!"files".equals(query.opt("mode"))||
+            !(query.isNull("path")||query.opt("path") instanceof String path&&!path.isBlank()&&path.length()<=2048)||
+            query.has("after")&&(query.optJSONObject("after")==null||query.getJSONObject("after").length()!=2||
+            !(query.getJSONObject("after").opt("name") instanceof String name)||name.isEmpty()||name.length()>2048||
+            !(query.getJSONObject("after").opt("directory") instanceof Boolean)))throw new SecurityException("exact_owner_artifact_picker_required");
+        return request(app,ARTIFACT_PICKER,query,permit);
+    }
+    static JSONObject artifactInventory(Context app,String path,String scope,java.util.function.BooleanSupplier permit)throws Exception{
+        if(path==null||path.isBlank()||path.length()>2048||!permit.getAsBoolean()||!scope.equals(artifactReviewScope(app)))throw new SecurityException("original_artifact_review_scope_changed");
+        return request(app,ARTIFACT_INVENTORY,new JSONObject().put("path",path).put("scope_pin",scope),permit);
+    }
+    private static void artifactLocator(JSONObject source)throws Exception{
+        if(source==null||source.length()!=3||!NexusLibraryProtocol.sha(source.optString("locator_sha256")))throw new SecurityException("exact_original_artifact_locator_required");
+        artifactPin(new JSONObject().put("path",source.getString("path")).put("expected_sha256",source.getString("expected_sha256")));
+    }
+    static JSONObject artifactDependencyFit(Context app,JSONObject consumer,JSONObject provider,String scope,java.util.function.BooleanSupplier permit)throws Exception{
+        artifactLocator(consumer);artifactLocator(provider);
+        if(!permit.getAsBoolean()||!scope.equals(artifactReviewScope(app)))throw new SecurityException("original_artifact_review_scope_changed");
+        return request(app,ARTIFACT_DEPENDENCIES,new JSONObject().put("consumer",consumer).put("provider",provider).put("scope_pin",scope),permit);
+    }
     static JSONObject catalog(Context app,boolean fresh)throws Exception{
         String pin=pairing(app);WindowsReverseRpc.Session session=WindowsReverseRpc.currentSession();Cached old=cached;
         if(!fresh&&old!=null&&old.pairing.equals(pin)&&old.session==session&&System.currentTimeMillis()-old.time<60000)

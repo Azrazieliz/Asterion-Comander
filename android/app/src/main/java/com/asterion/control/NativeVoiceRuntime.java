@@ -533,7 +533,7 @@ public final class NativeVoiceRuntime implements AutoCloseable {
         catch (ArithmeticException overflow) { throw new IllegalStateException("E_PROTOCOL: native PCM clock overflow", overflow); }
     }
 
-    private static String canonicalLanguage(String value) {
+    static String canonicalLanguage(String value) {
         if (value == null) return "";
         return switch (value) {
             case "en", "en-US", "en-GB" -> "en";

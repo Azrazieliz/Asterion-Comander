@@ -20,7 +20,7 @@ class VisibleNativeChoices(unittest.TestCase):
     def test_app_approval_rows_are_not_replaced_by_message(self):
         # One scrollable custom panel owns all visible rows and the app header.
         panel=self.app.split("LinearLayout content=v();pad(content,16,12);",1)[1].split(
-            "private void showPartnerKnowledge(",1)[0]
+            "private void showLocalBridgeApprovalReview(",1)[0]
         self.assertNotIn(".setMessage(",panel)
         self.assertIn("wide(content,top)",panel)
         self.assertIn("scroll.addView(content)",panel)
@@ -31,7 +31,7 @@ class VisibleNativeChoices(unittest.TestCase):
         self.assertIn("if(index==1&&!bridge||requiresBridge&&(!bridge||!approved))continue;",panel)
         self.assertIn("dialog.show()",panel)
         self.assertIn("Authorize native bridge",self.app)
-        self.assertIn("AppBridge.approveLocally(this,pkg,!approved)",self.app)
+        self.assertIn("AppBridge.approveLocally(this,review)",self.app)
 
     def test_permission_items_are_displayed_not_hidden(self):
         # The reconstructed permission workspace uses one explicit scrollable
@@ -65,7 +65,7 @@ class VisibleNativeChoices(unittest.TestCase):
 
     def test_approval_confirmation_remains_owner_local(self):
         self.assertIn("if(!bridge)",self.app)
-        self.assertIn("AppBridge.approveLocally(this,pkg,!approved)",self.app)
+        self.assertIn("AppBridge.approveLocally(this,review)",self.app)
         self.assertIn("Authorize native bridge",self.app)
         self.assertIn("Android app settings",self.app)
 

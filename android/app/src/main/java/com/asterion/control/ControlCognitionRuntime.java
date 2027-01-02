@@ -409,6 +409,30 @@ public final class ControlCognitionRuntime {
         return submit(new JSONObject().put("objective","Train and independently assess an owner-selected native communication candidate").put("request",request),true);
     }
     JSONArray reviewedSequenceEvolutionChoices(String project)throws Exception{return tasks.reviewedSequencePredecessorChoices(project);}
+    JSONObject reviewSequenceModel(String project,String conversation,String task,String digest)throws Exception{
+        JSONObject report=tasks.reviewedSequenceModelReport(task,digest,project,conversation),request=report.getJSONObject("reviewedSourceRequest");
+        ControlSequenceWork.verifyRoleSourceMetadata(cognition,request);report.remove("reviewedSourceRequest");
+        if(!tasks.reviewedResultCurrent(task,digest,project,conversation))throw new SecurityException("Original model review withdrawn");return report;
+    }
+    JSONObject reviewOrdinaryDialogueModel(String project,String conversation)throws Exception{
+        JSONObject selected=tasks.reviewedDialogueCandidate(project,conversation,false);
+        if(selected==null)return new JSONObject().put("eligible",false);
+        String task=selected.getString("taskId"),result=selected.getString("resultDigest"),pin=selected.getString("checkpointSha256");
+        JSONObject report=reviewSequenceModel(project,conversation,task,result);
+        if(!pin.equals(report.opt("checkpointSha256")))throw new SecurityException("Original ordinary model selected identity changed");
+        report.put("nativeResidency","not established");
+        try{
+            JSONObject resident=cognitiveQuantum(new JSONObject().put("operation",ControlSequenceWork.PREFIX+"dialogue_candidate_status").put("checkpointSha256",pin));
+            if(pin.equals(resident.opt("checkpointSha256"))&&Boolean.FALSE.equals(resident.opt("externalEffectsAuthorized"))&&resident.opt("actualReadOnlyNativeDialogueInferenceAvailable") instanceof Boolean available){
+                report.put("nativeResidency",available?"this exact read-only candidate was resident at inspection":"this exact candidate was not resident at inspection");
+                if(available&&resident.opt("actualNativeResponseObjective") instanceof String objective)report.put("actualNativeResponseObjective",objective);
+            }
+        }catch(Exception unavailable){/* A failed residency read is not proof of absence. */}
+        JSONObject current=tasks.reviewedDialogueCandidate(project,conversation,false);
+        if(current==null||!task.equals(current.opt("taskId"))||!result.equals(current.opt("resultDigest"))||!pin.equals(current.opt("checkpointSha256"))||!tasks.reviewedResultCurrent(task,result,project,conversation))throw new SecurityException("Ordinary model changed during review");
+        return report.put("eligible",true);
+    }
+
     String submitSequenceEvolutionWork(String project,String language,java.util.List<String> fit,java.util.List<String> selection,java.util.List<String> heldout,String priorTask,String priorDigest)throws Exception{
         return submitSequenceEvolutionWork(project,language,fit,selection,heldout,priorTask,priorDigest,new JSONObject());
     }
@@ -1588,6 +1612,7 @@ public final class ControlCognitionRuntime {
         return submit(specification,corpusAuthority,repositoryAuthority,trialAuthority,hybridAuthority,sourceCompetenceAuthority,false);
     }
     JSONObject privateEvidenceWorkbook(String task,String pin,String selectedScope,JSONArray selected)throws Exception{return ControlPrivateEvidenceWorkbook.prepare(tasks,cognition,task,pin,selectedScope,selected,this::cognitiveQuantum);}
+    JSONObject privateMeasurementPlot(String task,String pin)throws Exception{return ControlMeasurementPlot.prepare(tasks,cognition,task,pin);}
     void verifyPrivateWorkbookOrigin(String task,String pin)throws Exception{ControlPrivateEvidenceWorkbook.current(tasks,cognition,task,pin);}
     JSONObject privatePortableSkillExport(String task,String resultPin)throws Exception{return ControlPrivateLabSkill.portableExport(tasks,cognition,task,resultPin,this::cognitiveQuantum);}
     void verifyPrivatePortableSkillOrigin(String task,String resultPin,String artifactPin)throws Exception{ControlPrivateLabSkill.verifyPortableOrigin(tasks,cognition,task,resultPin,artifactPin);}
@@ -1903,6 +1928,7 @@ public final class ControlCognitionRuntime {
     JSONArray projectCompilerObservationChoices(String priorTask,String priorPin,String alternative)throws Exception{return ControlProjectCompilerContinuation.choices(app,tasks,cognition,priorTask,priorPin,alternative);}
     JSONObject reviewProjectCompilerSearchResume(String taskId,String pin)throws Exception{return ControlProjectCompilerContinuation.reviewResume(app,tasks,cognition,taskId,pin);}
     JSONObject reviewProjectCompilerAdvance(JSONObject choice)throws Exception{return ControlProjectCompilerContinuation.reviewAdvance(app,tasks,cognition,choice);}
+    JSONObject reviewPriorWorkerTest(JSONObject choice)throws Exception{return ControlProjectCompilerContinuation.reviewPriorWorkerTest(app,tasks,cognition,choice);}
     String submitProjectCompilerContinuation(JSONObject scope)throws Exception{JSONObject r=ControlProjectCompilerContinuation.admit(app,tasks,cognition,scope);return submit(new JSONObject().put("objective","Continue exact original project compiler verification").put("request",r),false,false,false,false,false,false,false,false,ReviewedToolAuthority.PROJECT_COMPILER_CONTINUATION);}
     JSONObject reviewWholeProjectGoal(String project,String objective,JSONArray sources,JSONObject selected)throws Exception{return ControlWholeProjectGoal.review(cognition,project,objective,sources,selected);}
     String submitWholeProjectGoal(JSONObject scope)throws Exception{JSONObject r=ControlSourceConstructionCompetence.admit(tasks,cognition,ControlWholeProjectGoal.admit(cognition,scope),scope.getString("objective"),scope.getJSONObject("localBudget").getLong("memoryBytes"),this::cognitiveQuantum);return submit(new JSONObject().put("objective",scope.getString("objective")).put("request",r),false,false,false,false,false,false,false,false,ReviewedToolAuthority.WHOLE_PROJECT_GOAL);}
@@ -1912,6 +1938,9 @@ public final class ControlCognitionRuntime {
     String submitRepositoryAlgorithmExtension(JSONObject scope)throws Exception{JSONObject r=ControlRepositoryAlgorithmExtension.admit(cognition,scope);return submit(new JSONObject().put("objective",scope.getString("objective")).put("request",r),false,false,false,false,false,false,false,false,ReviewedToolAuthority.REPOSITORY_ALGORITHM_EXTENSION);}
     String submitSourceSystemInvention(JSONObject scope)throws Exception{JSONObject r=ControlSourceConstructionCompetence.admit(tasks,cognition,ControlSourceSystemInvention.admit(cognition,scope),scope.getString("objective"),scope.getJSONObject("localBudget").getLong("memoryBytes"),this::cognitiveQuantum);return submit(new JSONObject().put("objective",scope.getString("objective")).put("request",r),false,false,false,false,false,false,false,false,ReviewedToolAuthority.SOURCE_SYSTEM_INVENTION);}
     JSONObject reviewDocumentedCandidateArtifact(String id,String digest)throws Exception{return ControlRepositoryAcquisition.reviewedDocumentedCandidateArtifact(tasks,cognition,id,digest);}
+    JSONObject reviewOriginalSourceComparison(String id,String digest)throws Exception{return ControlReviewedSourceComparison.review(tasks,cognition,id,digest);}
+    boolean originalSourceComparisonCurrent(String id,String digest,String project,String conversation){return tasks.reviewedResultCurrent(id,digest,project,conversation);}
+
     JSONArray differentialRepositoryChoices(String project)throws Exception{return ControlRepositoryDifferentialStudy.choices(cognition,project);}
     JSONObject reviewDifferentialRepository(String project,String objective,JSONObject target,JSONObject reference,boolean independentlyReviewed)throws Exception{return ControlRepositoryDifferentialStudy.review(cognition,project,objective,target,reference,independentlyReviewed);}
     String submitDifferentialRepository(JSONObject scope)throws Exception{JSONObject r=ControlRepositoryDifferentialStudy.admit(cognition,scope);return submit(new JSONObject().put("objective",scope.getString("originalObjective")).put("request",r),false,false,false,false,false,false,false,false,ReviewedToolAuthority.DIFFERENTIAL_REPOSITORY_STUDY);}
@@ -4797,6 +4826,12 @@ public final class ControlCognitionRuntime {
             }
             if(!started)tasks.markReviewedGoalQueueExhausted(id,digest);
         }
+    }
+    /** Same shared Elysium state, projected before crossing into Chat UI.
+     * No conversational text, native result, source file, scheduler action or
+     * private Work payload is returned to the foreground representation. */
+    ElysiumPresenceView.Frame chatPresenceFrame(boolean reuseHistory)throws Exception{
+        return ElysiumPresenceView.project(new JSONObject().put("affect",cognition.presenceAffect(reuseHistory)).put("tasks",tasks.presenceStatusRows()));
     }
     public JSONObject snapshot(){
         try{JSONObject state=cognition.snapshot(),work=tasks.snapshot();JSONArray world=state.optJSONArray("world");if(world==null)world=new JSONArray();

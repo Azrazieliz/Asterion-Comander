@@ -760,9 +760,7 @@ public final class ElysiumOverlayService extends Service {
     private void selectScreenUnderstanding(java.util.List<ControlScreenTranslation.Region> regions,long ticket,ControlScreenTranslation.Pin pin,ElysiumScreenUnderstanding.Lease lease,JSONObject receipt){
         screenVisualLease=lease;
         AssistantConversation originalConversation=AssistantSession.INSTANCE.conversation;
-        screenLanguageScope=ControlAssistantPreferences.reuseHistory(this)&&originalConversation!=null?
-            new ControlCognitionRuntime.ScreenLanguageScope(originalConversation.project,originalConversation.id,
-                ()->ControlAssistantPreferences.reuseHistory(this)&&AssistantSession.INSTANCE.conversation==originalConversation):null;
+        screenLanguageScope=exactScreenLanguageScope(originalConversation);
         ElysiumFloatingCharacter.ReviewedPresentation displayed=floating==null?null:floating.reviewPresentation();
         screenCharacterSelectionEpoch++;screenCharacterPresentation=displayed;
         if(ElysiumCharacterKnowledgeReference.exists(this,displayed)){
@@ -823,9 +821,18 @@ public final class ElysiumOverlayService extends Service {
         }).setNegativeButton("Close",null).create();
         if(!showVisualDialog(choice,ticket,lease))retireScreenTranslation();
     }
+    /** Both visual and ordinary foreground dialogues pin exact immutable
+     * project/conversation identity, not just a mutable Assistant object. */
+    private ControlCognitionRuntime.ScreenLanguageScope exactScreenLanguageScope(AssistantConversation owner){
+        if(owner==null||owner.privateWindows()||AssistantSession.INSTANCE.deletingConversation()||!ControlAssistantPreferences.reuseHistory(this))return null;
+        String project=owner.project,conversation=owner.id;
+        return new ControlCognitionRuntime.ScreenLanguageScope(project,conversation,()->ControlAssistantPreferences.reuseHistory(this)&&AssistantSession.INSTANCE.conversation==owner&&
+            project.equals(owner.project)&&conversation.equals(owner.id)&&!owner.privateWindows()&&!AssistantSession.INSTANCE.deletingConversation());
+    }
     private ElysiumScreenUnderstanding.Engine visualLanguageEngine(){
         final ControlCognitionRuntime.ScreenLanguageScope selected=screenLanguageScope;
         return new ElysiumScreenUnderstanding.Engine(){
+            public boolean canonicalOwnerHistoryAllowed(){return selected!=null&&selected.reuseAllowed().getAsBoolean();}
             public ElysiumCanonicalHistory.Admission canonicalOwnerHistory(String question,java.util.function.BooleanSupplier cancelled)throws Exception{
                 if(selected==null||!selected.reuseAllowed().getAsBoolean()||cancelled.getAsBoolean())return null;
                 return ElysiumCanonicalHistory.open(ElysiumOverlayService.this,selected.project(),selected.conversation(),question,()->cancelled.getAsBoolean()||!selected.reuseAllowed().getAsBoolean());
@@ -974,6 +981,14 @@ public final class ElysiumOverlayService extends Service {
                 });
             }
             if(session.sourceCandidateCurrent()){labels.add("Use generic local voice instead");actions.add(()->session.selectSynthesisCandidate(null));}
+            if(screenLanguageScope!=null&&screenLanguageScope.reuseAllowed().getAsBoolean()&&lease.anchoredForeground()){
+                boolean history=lease.canonicalHistoryEnabled();
+                labels.add(history?"Refresh selected Chat history on next turn":"Use selected Chat history on next turn");actions.add(()->{
+                    if(screenLanguageScope==null||!screenLanguageScope.reuseAllowed().getAsBoolean())return;
+                    session.pauseForSourceChange();if(lease.configureCanonicalHistory(true)){answer.setText("");heard.setText("");retainVoiceExchange.setVisibility(View.GONE);resumeAnalysis.setVisibility(View.GONE);state.setText("Previous Chat evidence retired. Next submitted turn will use the current same selected Chat. Speech stopped; choose Start explicitly.");}
+                });
+                if(history){labels.add("Stop using selected Chat history");actions.add(()->{session.pauseForSourceChange();if(lease.configureCanonicalHistory(false)){answer.setText("");heard.setText("");retainVoiceExchange.setVisibility(View.GONE);resumeAnalysis.setVisibility(View.GONE);state.setText("Selected Chat evidence retired. Live independently reviewed sources remain. Speech stopped; choose Start explicitly.");}});}
+            }
             // A readback selection is not itself authority for dialogue
             // use. The owner explicitly chooses this current source again
             // for the active foreground Elysium conversation.
@@ -1048,6 +1063,14 @@ public final class ElysiumOverlayService extends Service {
                     if(!valid.getAsBoolean())return;String draft=question.getText().toString();
                     if(lease.contextualPreviewTurns(!enabled))questionVisualScreen(ticket,lease,draft);
                 });
+            }
+            if(lease.anchoredForeground()&&screenLanguageScope!=null&&screenLanguageScope.reuseAllowed().getAsBoolean()){
+                boolean history=lease.canonicalHistoryEnabled();
+                labels.add(history?"Refresh selected Chat history on next turn":"Use selected Chat history on next turn");actions.add(()->{
+                    if(!valid.getAsBoolean()||screenLanguageScope==null||!screenLanguageScope.reuseAllowed().getAsBoolean())return;
+                    if(lease.configureCanonicalHistory(true)){Toast.makeText(this,"Previous Chat evidence retired. The next question uses the current same selected Chat.",Toast.LENGTH_SHORT).show();}
+                });
+                if(history){labels.add("Stop using selected Chat history");actions.add(()->{if(valid.getAsBoolean()&&lease.configureCanonicalHistory(false))Toast.makeText(this,"Selected Chat evidence retired; independent live sources remain.",Toast.LENGTH_SHORT).show();});}
             }
             labels.add(lease.hasCharacterKnowledge()?"Replace character Knowledge text":"Select character Knowledge text");
             actions.add(()->chooseCharacterKnowledge(ticket,lease,()->Toast.makeText(this,"Character Knowledge attached to this dialogue.",Toast.LENGTH_SHORT).show()));
@@ -1307,8 +1330,7 @@ public final class ElysiumOverlayService extends Service {
         try{screenDialogue=new ControlScreenTranslation.Dialogue(selected,pin);}
         catch(IllegalArgumentException expired){retireScreenTranslation();return;}
         AssistantConversation current=AssistantSession.INSTANCE.conversation;
-        screenLanguageScope=ControlAssistantPreferences.reuseHistory(this)&&current!=null?
-            new ControlCognitionRuntime.ScreenLanguageScope(current.project,current.id,()->ControlAssistantPreferences.reuseHistory(this)):null;
+        screenLanguageScope=exactScreenLanguageScope(current);
         questionScreenDialogue(ticket,pin);
     }
     private void questionScreenDialogue(long ticket,ControlScreenTranslation.Pin pin){

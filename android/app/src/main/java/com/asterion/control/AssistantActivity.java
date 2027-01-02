@@ -41,6 +41,9 @@ public final class AssistantActivity extends Activity {
     private final Runnable observer=this::render;
     private final ElysiumCharacterPicker landingCharacter=new ElysiumCharacterPicker(this,this::bindLandingCharacter,this::reportLandingCharacter);
     private ImageView landingCharacterImage;
+    private ElysiumPresenceView landingPresence;
+    private ElysiumChatPresence landingLivePresence;
+    private boolean landingPresenceForeground;
     private TextView landingCharacterChoose,landingCharacterClear,landingCharacterInfo;
     private String landingCharacterIssue="";
     private LinearLayout root,body,landingCharacterRow;
@@ -55,7 +58,7 @@ public final class AssistantActivity extends Activity {
     private final AssistantAnswerSpeech answerSpeech=new AssistantAnswerSpeech();
     private final Handler audioUi=new Handler(Looper.getMainLooper());
     private NativeVoiceRuntime nativeReadback;
-    private Runnable unlinkReadbackClip;
+    private Runnable unlinkReadbackClip,unlinkLandingReadback;
     private NativeVoiceTurnPanel nativeVoicePanel;
     private AlertDialog nativeReadbackConsent;
     private TextView answerSpeechButton;
@@ -418,6 +421,11 @@ public final class AssistantActivity extends Activity {
         landingCharacterImage.setScaleType(ImageView.ScaleType.FIT_CENTER);
         landingCharacterImage.setSaveEnabled(false);
         row.addView(landingCharacterImage,new LinearLayout.LayoutParams(dp(54),dp(64)));
+        landingLivePresence=new ElysiumChatPresence(audioUi,this::bindLandingPresenceFrame);
+        landingPresence=new ElysiumPresenceView(this,ElysiumPresenceView.Surface.CHAT);
+        landingPresence.setOnClickListener(v->openNativeConversation());
+        landingPresence.setContentDescription("Elysium, shared native presence. Tap for native conversation.");
+        row.addView(landingPresence,new LinearLayout.LayoutParams(dp(54),dp(64)));
         LinearLayout identity=DesignSystem.vertical(this);identity.setPadding(dp(6),0,dp(6),0);
         identity.addView(label("Elysium",17,text,true));
         landingCharacterInfo=label("",12,muted,false);
@@ -435,10 +443,12 @@ public final class AssistantActivity extends Activity {
     private void reportLandingCharacter(String issue){landingCharacterIssue=issue;bindLandingCharacter();}
     private void bindLandingCharacter(){
         if(landingCharacterImage==null)return;
-        ElysiumCharacter.Selected selected=landingCharacter.selected();
-        android.graphics.Bitmap image=landingCharacter.image();
+        ElysiumRoomPanel.Resident current=landingCharacter.roomResident();
+        ElysiumCharacter.Selected selected=current==null?null:current.selected();
+        android.graphics.Bitmap image=current==null?null:current.pixels();
         boolean shown=selected!=null&&image!=null,busy=landingCharacter.busy();
-        landingCharacterRow.setVisibility(shown||busy||session.conversation.messages.isEmpty()||!landingCharacterIssue.isBlank()?View.VISIBLE:View.GONE);
+        landingCharacterRow.setVisibility(session.conversation.privateWindows()?View.GONE:View.VISIBLE);
+        landingPresence.setVisibility(shown?View.GONE:View.VISIBLE);
         landingCharacterImage.setImageBitmap(shown?image:null);
         landingCharacterImage.setVisibility(shown?View.VISIBLE:View.GONE);
         landingCharacterImage.setContentDescription(shown?"Elysium: "+selected.displayName():null);
@@ -447,7 +457,22 @@ public final class AssistantActivity extends Activity {
         landingCharacterChoose.setEnabled(!busy);
         landingCharacterClear.setVisibility(shown||busy?View.VISIBLE:View.GONE);
         landingCharacterInfo.setText(!landingCharacterIssue.isBlank()?landingCharacterIssue:
-            busy?"Opening the selected Character file…":shown?selected.displayName():"No Character file selected.");
+            busy?"Opening the selected Character file…":shown?selected.displayName():"Shared native presence");
+        syncLandingPresence();
+    }
+    private void syncLandingPresence(){
+        if(landingLivePresence==null)return;
+        AssistantConversation owner=session.conversation;
+        if(!alive||!landingPresenceForeground||owner.privateWindows()||session.deletingConversation()||!chatStartup.attached()){
+            landingLivePresence.stop();return;
+        }
+        ControlCognitionRuntime runtime=chatStartup.attachedRuntime();String project=owner.project,conversation=owner.id;boolean reuse=ControlAssistantPreferences.reuseHistory(this);
+        landingLivePresence.bind(runtime,owner,project,conversation,reuse,
+            ()->alive&&landingPresenceForeground&&session.conversation==owner&&project.equals(owner.project)&&conversation.equals(owner.id)&&
+                !owner.privateWindows()&&!session.deletingConversation()&&runtime==chatStartup.attachedRuntime()&&reuse==ControlAssistantPreferences.reuseHistory(this));
+    }
+    private void bindLandingPresenceFrame(ElysiumPresenceView.Frame frame){
+        if(landingPresence!=null)landingPresence.bindFrame(frame,getSharedPreferences(ElysiumOverlayService.PREFERENCES,MODE_PRIVATE).getBoolean("quiet",false));
     }
     // Independent from session.work: a retained reply can be awaiting this
     // foreground host on that queue. Opening Android Keystore and disk is not UI work.
@@ -529,6 +554,7 @@ public final class AssistantActivity extends Activity {
     private static final java.util.concurrent.atomic.AtomicInteger GENERATED_OFFICE_NEXT=new java.util.concurrent.atomic.AtomicInteger(GENERATED_OFFICE_FIRST);
     private static int allocateGeneratedOfficeRequest(){int code=GENERATED_OFFICE_NEXT.getAndUpdate(v->v<=GENERATED_OFFICE_LAST?v+1:v);if(code>GENERATED_OFFICE_LAST)throw new IllegalStateException("Office review picker exhausted; reopen Control");return code;}
     @Override protected void onStop(){
+        if(landingLivePresence!=null)landingLivePresence.stop();
         if(visualDocumentPreview!=null)visualDocumentPreview.suspend();
         if(generatedOfficeRevision!=null)generatedOfficeRevision.suspendActive();
         if(generatedSkillReview!=null)generatedSkillReview.suspendActive();
@@ -645,7 +671,8 @@ public final class AssistantActivity extends Activity {
         if(session.persistenceIssue.isEmpty())rememberConversation(current);
     }
     private void closeNativeConversation(){
-        if(nativeVoicePanel!=null){nativeVoicePanel.close();nativeVoicePanel=null;}
+        NativeVoiceTurnPanel old=nativeVoicePanel;nativeVoicePanel=null;
+        try{if(old!=null)old.close();}catch(RuntimeException|LinkageError unavailable){/* readback and Activity teardown must still run */}
     }
     private void openNativeConversation(){
         if(session.conversation.privateWindows()){notice("This private discussion does not expose saved Work, sources or actions.");return;}
@@ -654,15 +681,32 @@ public final class AssistantActivity extends Activity {
             notice("Stop the current voice or dictation session first.");return;
         }
         stopAnswerSpeech();closeNativeConversation();
-        nativeVoicePanel=new NativeVoiceTurnPanel(this);
+        // The visible Chat projection uses the same canonical speech/runtime.
+        // A selected local Character does not acquire another Character's voice.
+        nativeVoicePanel=landingCharacter.roomResident()==null?new NativeVoiceTurnPanel(this,landingPresence):
+            new NativeVoiceTurnPanel(this,landingPresence,landingCharacter::roomResident,false);
+    }
+    private volatile boolean rounderHandoffResumed;
+    private volatile long rounderHandoffEpoch;
+    private AlertDialog rounderHandoffOffer;
+    private record SavedRounderDocument(AssistantArtifactExport.Attempt attempt,android.net.Uri uri){}
+    private SavedRounderDocument pendingRounderDocument;
+    @Override protected void onResume(){
+        super.onResume();landingPresenceForeground=true;syncLandingPresence();rounderHandoffResumed=true;
+        SavedRounderDocument pending=pendingRounderDocument;pendingRounderDocument=null;
+        if(pending!=null)offerRounderDocument(pending.attempt(),pending.uri());
+    }
+    private void retireRounderHandoff(){
+        rounderHandoffResumed=false;rounderHandoffEpoch++;pendingRounderDocument=null;
+        if(rounderHandoffOffer!=null){AlertDialog old=rounderHandoffOffer;rounderHandoffOffer=null;old.dismiss();}
     }
     @Override protected void onPause(){
-        closeNativeConversation();stopAnswerSpeech();
+        retireRounderHandoff();landingPresenceForeground=false;if(landingLivePresence!=null)landingLivePresence.stop();closeNativeConversation();stopAnswerSpeech();
         if(dictationAttempt.active()==null||!dictationAttempt.active().system())stopDictation();
         persistDraftOnLeave();super.onPause();
     }
     @Override protected void onDestroy(){
-        closeNativeConversation();chatStartup.stop();alive=false;if(generatedSkillReview!=null){generatedSkillReview.close();generatedSkillReview=null;}if(generatedOfficeRevision!=null){generatedOfficeRevision.close();generatedOfficeRevision=null;}if(visualDocumentPreview!=null){visualDocumentPreview.close();visualDocumentPreview=null;}closeArtifactEditor();activeArtifactEdit=null;landingCharacter.destroy();cancelElysiumCamera(false);discardPendingCamera();sourceIntake.close();cancelTextAttachment();attachmentReader.shutdownNow();
+        retireRounderHandoff();landingPresenceForeground=false;if(landingLivePresence!=null)landingLivePresence.stop();closeNativeConversation();chatStartup.stop();alive=false;if(generatedSkillReview!=null){generatedSkillReview.close();generatedSkillReview=null;}if(generatedOfficeRevision!=null){generatedOfficeRevision.close();generatedOfficeRevision=null;}if(visualDocumentPreview!=null){visualDocumentPreview.close();visualDocumentPreview=null;}closeArtifactEditor();activeArtifactEdit=null;landingCharacter.destroy();cancelElysiumCamera(false);discardPendingCamera();sourceIntake.close();cancelTextAttachment();attachmentReader.shutdownNow();
         stopDictation();session.listeners.remove(observer);
         stopAnswerSpeech();if(speech!=null)speech.shutdown();
         if(ownsPrivateWindowsView&&isFinishing()&&!isChangingConfigurations()&&session.conversation.privateWindows())session.closePrivateWindowsView(session.conversation);super.onDestroy();
@@ -1494,6 +1538,8 @@ public final class AssistantActivity extends Activity {
         answerSpeech.stop();releaseAnswerSpeechUi();
         AlertDialog consent=nativeReadbackConsent;nativeReadbackConsent=null;
         if(consent!=null)consent.dismiss();
+        Runnable resident=unlinkLandingReadback;unlinkLandingReadback=null;
+        if(resident!=null)try{resident.run();}catch(RuntimeException|LinkageError unavailable){}
         Runnable unlink=unlinkReadbackClip;unlinkReadbackClip=null;
         // The lifetime of the optional view cannot prevent real audio teardown.
         if(unlink!=null)try{unlink.run();}catch(RuntimeException|LinkageError unavailable){}
@@ -1537,6 +1583,8 @@ public final class AssistantActivity extends Activity {
         stopAnswerSpeech();
         Object clip=ElysiumOverlayService.selectedReadbackClip();
         ElysiumVoiceCandidate selectedSource=NativeConversationVoiceSource.current(owner);
+        ElysiumRoomPanel.Resident visibleResident=landingCharacter.roomResident();
+        ElysiumCharacter.Selected localResident=visibleResident==null?null:visibleResident.selected();
         boolean sourceWithdrawn=NativeConversationVoiceSource.requiresReview(owner);
         ControlCognitionRuntime.ReadingPin readingPin="ja".equals(language)?ControlCognitionRuntime.selectedReadingPin(this):null;
         android.widget.CheckBox readingChoice=readingPin==null?null:new android.widget.CheckBox(this);
@@ -1566,11 +1614,12 @@ public final class AssistantActivity extends Activity {
                 notice("Selected clip changed or became unavailable. Nothing was played.");return;
             }
             ElysiumVoiceCandidate approvedSource=sourceChoice!=null&&sourceChoice.isChecked()?selectedSource:null;
-            if(approvedSource!=null&&!NativeConversationVoiceSource.matchesSelection(owner,approvedSource)){
+            if(approvedSource!=null&&(!NativeConversationVoiceSource.matchesSelection(owner,approvedSource)||
+                !chatReadbackCharacterCurrent(localResident,approvedSource))){
                 notice("Selected voice source changed or was withdrawn. Nothing was played.");return;
             }
             beginNativeReadback(owner,message,button,revision,content,language,chosen,
-                readingChoice!=null&&readingChoice.isChecked()?readingPin:null,approvedSource);
+                readingChoice!=null&&readingChoice.isChecked()?readingPin:null,approvedSource,localResident);
         };
         builder.setPositiveButton("Read aloud",(d,w)->approved.accept(d,null));
         if(clip!=null)builder.setNeutralButton("Read with clip",(d,w)->approved.accept(d,clip));
@@ -1579,12 +1628,17 @@ public final class AssistantActivity extends Activity {
         prompt.setOnDismissListener(d->{if(nativeReadbackConsent==prompt)nativeReadbackConsent=null;});
         prompt.show();
     }
+    private boolean chatReadbackCharacterCurrent(ElysiumCharacter.Selected selected,ElysiumVoiceCandidate source){
+        if(selected==null||source.characterScope()==null)return true;
+        ElysiumRoomPanel.Resident current=landingCharacter.roomResident();
+        return current!=null&&current.selected().equals(selected)&&NativeVoiceTurnPanel.characterPresentationMatches(current.selected(),source.characterScope());
+    }
     private void beginNativeReadback(AssistantConversation owner,AssistantConversation.Message message,TextView button,
-            long revision,String content,String language,Object clip,ControlCognitionRuntime.ReadingPin readingPin,ElysiumVoiceCandidate approvedSource){
+            long revision,String content,String language,Object clip,ControlCognitionRuntime.ReadingPin readingPin,ElysiumVoiceCandidate approvedSource,ElysiumCharacter.Selected localResident){
         String token=answerSpeech.begin(owner,message,revision);
         String originalProject=owner.project,originalConversation=owner.id;
         try{
-            if(approvedSource!=null&&!NativeConversationVoiceSource.matchesSelection(owner,approvedSource))throw new SecurityException("selected source withdrawn");
+            if(approvedSource!=null&&(!NativeConversationVoiceSource.matchesSelection(owner,approvedSource)||!chatReadbackCharacterCurrent(localResident,approvedSource)))throw new SecurityException("selected source withdrawn or Character mismatch");
             NativeVoiceRuntime created=NativeVoiceControl.readback(this,readingPin,approvedSource,new NativeVoiceRuntime.Listener(){
                 @Override public void recognized(long epoch,NativeVoiceRuntime.Recognition result){/* No input path. */}
                 @Override public void changed(NativeVoiceRuntime.Status status){
@@ -1606,6 +1660,7 @@ public final class AssistantActivity extends Activity {
             nativeReadback=created;
             created.selectVoice(approvedSource==null?"asterion.experimental.formant":approvedSource.voice(),true);
             long turn=created.speak(content,language);
+            if(landingPresence!=null&&!owner.privateWindows())unlinkLandingReadback=landingPresence.bindSpeechPresentation(()->created.presentation(turn));
             if(clip!=null){
                 unlinkReadbackClip=ElysiumOverlayService.linkReadback(clip,created,turn);
                 if(unlinkReadbackClip==null){stopAnswerSpeech();notice("The selected clip could not start. Readback stopped.");return;}
@@ -1618,7 +1673,7 @@ public final class AssistantActivity extends Activity {
                 nativeReadbackSourceCheck=new Runnable(){public void run(){
                     if(!answerSpeech.current(token))return;
                     if(!alive||session.conversation!=owner||owner.revision!=revision||!originalProject.equals(owner.project)||!originalConversation.equals(owner.id)||
-                        !NativeConversationVoiceSource.matchesSelection(owner,approvedSource)){stopAnswerSpeech();notice("Reviewed voice source changed. Readback stopped.");return;}
+                        !NativeConversationVoiceSource.matchesSelection(owner,approvedSource)||!chatReadbackCharacterCurrent(localResident,approvedSource)){stopAnswerSpeech();notice("Reviewed voice source changed. Readback stopped.");return;}
                     if(!audioUi.postDelayed(this,500)){stopAnswerSpeech();notice("Readback source monitoring unavailable.");}
                 }};
                 if(!audioUi.post(nativeReadbackSourceCheck)){stopAnswerSpeech();notice("Readback source monitoring unavailable.");return;}
@@ -2130,6 +2185,8 @@ public final class AssistantActivity extends Activity {
                         if(observed==AssistantArtifactExport.Outcome.VERIFIED&&edited!=null&&edited.current(ownerSession.conversation))
                             edited.markPreserved(attempt.artifact);
                         ownerSession.changed();
+                        if(observed==AssistantArtifactExport.Outcome.VERIFIED&&!attempt.localSkill)
+                            offerRounderDocument(attempt,destination);
                     }
                 });
             });
@@ -2137,6 +2194,38 @@ public final class AssistantActivity extends Activity {
             session.artifactExport.confirmOutcome(attempt,AssistantArtifactExport.Outcome.REFUSED);
             renderArtifactStatus(session.conversation);
         }
+    }
+    private void offerRounderDocument(AssistantArtifactExport.Attempt attempt,android.net.Uri uri){
+        if(!alive||isFinishing()||session.conversation.privateWindows()||!attempt.belongsTo(session.conversation)||
+            !RounderDocumentHandoff.supported(attempt.artifact.filename,attempt.artifact.mime))return;
+        if(!rounderHandoffResumed){pendingRounderDocument=new SavedRounderDocument(attempt,uri);return;}
+        if(!chatStartup.attached()||session.busy())return;
+        final RounderDocumentHandoff.Review review;
+        try{review=RounderDocumentHandoff.inspect(this,uri,attempt.artifact.filename,attempt.artifact.mime,attempt.artifact.size(),attempt.artifact.digest());}
+        catch(Exception unavailable){return;} // Export succeeded independently; no fallback viewer.
+        long epoch=++rounderHandoffEpoch;
+        java.util.function.BooleanSupplier current=()->alive&&rounderHandoffResumed&&epoch==rounderHandoffEpoch&&chatStartup.attached()&&
+            !session.busy()&&!session.conversation.privateWindows()&&attempt.belongsTo(session.conversation);
+        AlertDialog dialog=new AlertDialog.Builder(this).setTitle("Open saved document in Rounder?")
+            .setMessage(review.filename()+" · "+review.bytes()+" verified saved bytes\nSHA-256: "+review.sha256()+
+                "\n\nRounder will receive read access to this one locally saved document, not your conversation or other files. Its own reader/editor controls any further action. Control does not grant write or persistent access.")
+            .setNegativeButton("Keep saved file",(d,w)->{if(epoch==rounderHandoffEpoch)rounderHandoffEpoch++;})
+            .setPositiveButton("Open in approved Rounder",(d,w)->{
+                if(!current.getAsBoolean())return;
+                try{session.artifactExportWork.execute(()->{
+                    try{RounderDocumentHandoff.verify(getApplicationContext(),review,current);
+                        runOnUiThread(()->{
+                            if(!current.getAsBoolean())return;
+                            try{Intent view=RounderDocumentHandoff.launchIntent(this,review,current);rounderHandoffEpoch++;startActivity(view);}
+                            catch(Exception changed){notice("Rounder handoff did not start. The saved document remains unchanged by Control.");}
+                        });
+                    }catch(Exception changed){runOnUiThread(()->{if(current.getAsBoolean())notice("Saved document or approved Rounder changed. No document was handed off.");});}
+                });}catch(java.util.concurrent.RejectedExecutionException unavailable){notice("The saved document handoff could not start.");}
+            }).create();
+        rounderHandoffOffer=dialog;
+        dialog.setOnCancelListener(d->{if(epoch==rounderHandoffEpoch)rounderHandoffEpoch++;});
+        dialog.setOnDismissListener(d->{if(rounderHandoffOffer==dialog)rounderHandoffOffer=null;});
+        dialog.show();if(dialog.getWindow()!=null)dialog.getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
     }
     private void chooseVisionArtifact(){
         if(!idle())return;

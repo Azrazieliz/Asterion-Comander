@@ -65,7 +65,7 @@ final class ElysiumRoomPanel {
     void close(){
         ui.removeCallbacks(tick);closeDialogue();clearBorrow();if(editor!=null){AlertDialog old=editor;editor=null;old.dismiss();}if(window!=null){AlertDialog old=window;window=null;old.dismiss();}content=null;floor=null;layout=null;procedural=null;residentLabel=null;
     }
-    private void closeDialogue(){NativeVoiceTurnPanel old=dialogue;dialogue=null;if(old!=null)old.close();}
+    private void closeDialogue(){NativeVoiceTurnPanel old=dialogue;dialogue=null;try{if(old!=null)old.close();}catch(RuntimeException|LinkageError unavailable){/* room pixels and layout still retire */}}
     private void clearBorrow(){borrowed=null;if(image!=null){image.setImageDrawable(null);image=null;}}
     private int dp(float v){return DesignSystem.dp(owner,v);}
     private TextView control(String label,Runnable action){TextView v=DesignSystem.text(owner,label,14,DesignSystem.TEXT,true);v.setGravity(Gravity.CENTER);v.setMinHeight(dp(48));v.setPadding(dp(8),dp(8),dp(8),dp(8));DesignSystem.clickable(v,owner,DesignSystem.SURFACE2,DesignSystem.EDGE,12);v.setFocusable(true);v.setOnClickListener(t->{if(current())action.run();});return v;}

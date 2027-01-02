@@ -35,6 +35,7 @@ from .control_v2_routes import router as control_v2_router
 from . import workflow_automation
 from .control_ai_routes import router as control_ai_router
 from .recovery import router as recovery_router
+from .worker_restart_admission import WorkerAdmissionMiddleware, admission as restart_admission
 from .browser_crawler import router as browser_crawler_router
 from .owner_apk_delivery import router as owner_apk_delivery_router
 from .pairing import router as pairing_router, start_discovery, stop_discovery, create_code
@@ -58,6 +59,7 @@ _COMMAND_STORE=None
 STATIC = Path(__file__).parent / 'static'
 
 app = FastAPI(title='Asterion Control', version='0.8.0', docs_url='/docs', redoc_url=None)
+app.add_middleware(WorkerAdmissionMiddleware)
 app.mount('/static', StaticFiles(directory=STATIC), name='static')
 app.include_router(phone_router)
 app.include_router(nexus_inspection_router)
@@ -747,7 +749,7 @@ async def desktop_text_stream(request: Request):
         staged=upload
         upload=None
         def apply_staged():
-            try:return _serialized_desktop_text_upload(staged,None,continuation)
+            try:return restart_admission.call("desktop_text_dispatch",_serialized_desktop_text_upload,staged,None,continuation)
             finally:staged.close()
         dispatch=asyncio.create_task(asyncio.to_thread(apply_staged))
         dispatch.add_done_callback(lambda finished:None if finished.cancelled() else finished.exception())

@@ -459,6 +459,44 @@ final class ControlPasswordVault {
             return true;
         }
     }
+    enum RenameResult { RENAMED, UNCHANGED, STALE, TARGET_EXISTS }
+    /** Edit only the account identifier, in the same canonical website or
+     * signed-app scope. Preserve the existing encrypted password without
+     * exposing it to the UI or granting any new Autofill authority. */
+    static RenameResult renameReviewed(Context c,AccountSummary reviewed,String newUsername)throws Exception{
+        if(reviewed==null||newUsername==null||newUsername.isBlank()||newUsername.length()>256)
+            throw new IllegalArgumentException("Invalid username");
+        synchronized(LOCK){
+            requireAccess(c);
+            String origin=storedIdentity(reviewed.origin);
+            if(!origin.equals(reviewed.origin))return RenameResult.STALE;
+            String id=itemKey(origin,reviewed.username),newId=itemKey(origin,newUsername);
+            SharedPreferences prefs=preferences(c);
+            String sealed=prefs.getString(id,null);
+            if(sealed==null||!revision(sealed).equals(reviewed.revision))return RenameResult.STALE;
+            JSONObject value=new JSONObject(decrypt(sealed));
+            if(!origin.equals(value.getString("origin"))||!reviewed.username.equals(value.getString("username")))
+                return RenameResult.STALE;
+            if(newUsername.equals(reviewed.username))return RenameResult.UNCHANGED;
+            // Do not replace another account even if its password happens
+            // to match. An old signer identity is never remapped.
+            if(id.equals(newId)||prefs.contains(newId))return RenameResult.TARGET_EXISTS;
+            value.put("username",newUsername).put("updated_ms",System.currentTimeMillis());
+            String renamed=encrypt(value.toString());
+            requireAccess(c);
+            if(!sealed.equals(prefs.getString(id,null)))return RenameResult.STALE;
+            if(prefs.contains(newId))return RenameResult.TARGET_EXISTS;
+            SharedPreferences.Editor change=prefs.edit().remove(id).putString(newId,renamed);
+            if(!change.commit()){
+                // SharedPreferences can alter process memory before a failed
+                // disk commit. Restore the exact previous sealed record and
+                // remove only the target proven absent under this vault lock.
+                prefs.edit().remove(newId).putString(id,sealed).commit();
+                throw new IllegalStateException("Vault username change not confirmed");
+            }
+            return RenameResult.RENAMED;
+        }
+    }
     /** Local UI only, after a fresh Android credential confirmation. No plaintext file. */
     static byte[] exportEncrypted(Context c,char[] passphrase)throws Exception{
         byte[] plain;

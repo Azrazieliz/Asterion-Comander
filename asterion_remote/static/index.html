@@ -137,16 +137,20 @@
  <div class="workbench-grid">
   <article class="transfer-panel"><div class="sectiontitle"><h4>Saved workflows</h4><button id="wf-new" type="button">New draft</button></div><div id="wf-library" class="wf-library"></div><h4>Execution history</h4><div id="wf-history" class="wf-library"></div></article>
   <article class="transfer-panel"><div class="sectiontitle"><h4>Workflow definition</h4><span id="wf-version" class="notice">New draft</span></div>
+   <p id="wf-typed-record" class="notice" hidden></p>
+   <div id="wf-device-editor">
    <div class="wf-fields"><label>Identifier<input id="wf-id" maxlength="72" placeholder="my-workflow" autocomplete="off"></label><label>Target<select id="wf-device"><option value="pc">Windows</option><option value="phone">Phone</option><option value="mixed">Both devices</option></select></label></div>
    <label>Description<input id="wf-description" maxlength="180" placeholder="What this workflow does"></label>
    <div class="wf-fields"><label>Time budget (seconds)<input id="wf-timeout" type="number" min="2" max="300" value="120"></label><label class="wf-check"><input id="wf-stop" type="checkbox" checked> Stop on failed step</label></div>
    <div class="sectiontitle"><h4>Ordered steps</h4><button id="wf-add" type="button">Add step</button></div><div id="wf-steps"></div>
+   </div>
    <div class="wf-actions"><button id="wf-save" type="button">Save draft</button><button id="wf-reset" type="button">Reload saved version</button></div>
    <div id="wf-approved" class="notice"></div>
-   <details><summary>Exact saved definition and SHA-256</summary><pre id="wf-exact" class="detail-pre"></pre></details>
+   <details id="wf-exact-panel"><summary>Exact saved definition and SHA-256</summary><pre id="wf-exact" class="detail-pre"></pre></details>
    <label>Separate owner approval secret<input id="wf-approval" type="password" autocomplete="off" placeholder="Required for approval or rollback"></label>
    <div class="wf-actions"><button id="wf-approve" type="button">Approve saved version</button><button id="wf-revoke" type="button">Revoke approval</button><button id="wf-run" type="button">Run approved version</button></div>
-   <div class="wf-fields"><label>Historical version<select id="wf-versions"></select></label><button id="wf-rollback" type="button">Restore as new draft</button></div>
+   <div class="wf-fields"><label>Historical version<select id="wf-versions"></select></label><button id="wf-review-version" type="button">Review historical definition</button><button id="wf-rollback" type="button">Restore reviewed version as new draft</button></div>
+   <details id="wf-historical-panel" hidden><summary>Reviewed historical definition and exact SHA-256</summary><pre id="wf-historical-exact" class="detail-pre"></pre></details>
   </article>
  </div>
  <article class="transfer-panel" aria-label="Conditional workflow automation">

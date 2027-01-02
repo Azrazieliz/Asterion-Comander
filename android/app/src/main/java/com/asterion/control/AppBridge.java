@@ -170,7 +170,9 @@ final class AppBridge {
       checkRemotePartner(ctx,original);
       guard.check();
       // The route-specific guard can itself wait or commit a cancellation
-      // claim. Recheck original authority immediately before Binder.
+      // claim. Recheck both the signed local approval and original remote
+      // authority immediately before Binder. Do not hold LOCK across Binder.
+      requireCurrentApproval(ctx,pkg,expected);
       checkRemotePartner(ctx,original);
       Bundle reply=ctx.getContentResolver().call(Uri.parse("content://"+authority(pkg)),method,argument,extras);
       // A late reply from an obsolete approval, transport or installed build is not evidence.
@@ -232,6 +234,15 @@ final class AppBridge {
           .put("owner_approved",false).put("capabilities_available",false)
           .put("requires_local_approval",true).put("reason","signed_partner_local_approval_required"));
     return scopedDiscovery(pkg,capabilities(ctx,pkg,currentApproval(ctx,pkg)));
+  }
+  /** Exact locally reviewed capability read. An updated or reauthorized
+   * successor must not be contacted as a substitute for the reviewed peer. */
+  static JSONObject capabilitiesPinned(Context ctx,String pkg,String peer)throws Exception{
+    PartnerRemoteAuthority.capture(ctx);
+    Approval expected=currentApproval(ctx,pkg);
+    if(peer==null||!peer.equals(approvalIdentity(pkg,expected)))
+      throw new SecurityException("Original reviewed capability approval changed");
+    return scopedDiscovery(pkg,capabilities(ctx,pkg,expected));
   }
   private static JSONObject capabilities(Context ctx,String pkg,Approval expected)throws Exception{
     Bundle arg=new Bundle();
@@ -396,20 +407,100 @@ final class AppBridge {
       if(name.equals(actions.getJSONObject(i).opt("name"))&&++matches>1)return false;
     return matches==1;
   }
-  static JSONObject approveLocally(Context ctx,String pkg,boolean approve)throws Exception{
-    // This function is intentionally NOT accessible through network or MCP commands.
+  private static void requireLocalApprovalScreen(Context ctx){
     if(android.os.Looper.myLooper()!=android.os.Looper.getMainLooper()||
-       MainActivity.foregroundActivity()==null)throw new SecurityException("Local owner screen required");
-    provider(ctx,pkg);
+       MainActivity.foregroundActivity()!=ctx)throw new SecurityException("Exact local owner screen required");
+  }
+  private static PartnerApprovalReview.Installed installedApprovalReview(Context ctx,String pkg)throws Exception{
+    ProviderInfo component=provider(ctx,pkg);
+    if(component.name==null||component.name.isBlank())throw new SecurityException("Provider identity unavailable");
+    PackageInfo installed=ctx.getPackageManager().getPackageInfo(pkg,0);
+    if(installed==null||!pkg.equals(installed.packageName))throw new SecurityException("Installed identity unavailable");
     String fingerprint=signer(ctx,pkg);
+    PackageInfo check=ctx.getPackageManager().getPackageInfo(pkg,0);
+    ProviderInfo current=provider(ctx,pkg);
+    if(check==null||!pkg.equals(check.packageName)||installed.getLongVersionCode()!=check.getLongVersionCode()||
+       installed.lastUpdateTime!=check.lastUpdateTime||!component.name.equals(current.name)||
+       !java.util.Objects.equals(component.authority,current.authority)||!fingerprint.equals(signer(ctx,pkg)))
+      throw new SecurityException("Installed identity changed during review");
+    return new PartnerApprovalReview.Installed(pkg,authority(pkg),component.name,fingerprint,
+      installed.getLongVersionCode(),installed.lastUpdateTime);
+  }
+  private static PartnerApprovalReview.Retained retainedApprovalReview(Context ctx,String pkg){
+    if(pkg==null||!PACKAGE.matcher(pkg).matches())throw new IllegalArgumentException("Invalid package");
+    SharedPreferences p=prefs(ctx);
+    return new PartnerApprovalReview.Retained(pkg,p.getString("approved:"+pkg,""),
+      p.getString("approval_epoch:"+pkg,"legacy"));
+  }
+  static PartnerApprovalReview.Review reviewLocalApproval(Context ctx,String pkg)throws Exception{
+    requireLocalApprovalScreen(ctx);
     synchronized(LOCK){
-      boolean saved=prefs(ctx).edit().putString("approved:"+pkg,approve?fingerprint:"")
-        .putString("approval_epoch:"+pkg,java.util.UUID.randomUUID().toString()).commit();
-      if(!saved)throw new IllegalStateException("Could not persist local owner approval");
+      return new PartnerApprovalReview.Review(installedApprovalReview(ctx,pkg),retainedApprovalReview(ctx,pkg));
+    }
+  }
+  /** Local metadata only. Include retained approvals even for uninstalled or
+   * no-longer-exported providers, without contacting any provider. */
+  static java.util.List<PartnerApprovalReview.Review> retainedLocalApprovals(Context ctx)throws Exception{
+    requireLocalApprovalScreen(ctx);
+    synchronized(LOCK){
+      java.util.ArrayList<PartnerApprovalReview.Review> rows=new java.util.ArrayList<>();
+      for(String key:prefs(ctx).getAll().keySet()){
+        if(!key.startsWith("approved:"))continue;
+        String pkg=key.substring("approved:".length());
+        if(!PACKAGE.matcher(pkg).matches())continue;
+        var retained=retainedApprovalReview(ctx,pkg);
+        if(!retained.exists())continue;
+        PartnerApprovalReview.Installed installed=null;
+        try{installed=installedApprovalReview(ctx,pkg);}catch(Exception unavailable){}
+        rows.add(new PartnerApprovalReview.Review(installed,retained));
+      }
+      rows.sort(java.util.Comparator.comparing(row->row.retained().packageName()));
+      return java.util.List.copyOf(rows);
+    }
+  }
+  private static void writeReviewedApproval(Context ctx,PartnerApprovalReview.Retained old,String pin)throws Exception{
+    SharedPreferences p=prefs(ctx);String pkg=old.packageName();
+    String key="approved:"+pkg,epochKey="approval_epoch:"+pkg;
+    boolean hadPin=p.contains(key),hadEpoch=p.contains(epochKey);
+    if(!p.edit().putString(key,pin).putString(epochKey,java.util.UUID.randomUUID().toString()).commit()){
+      SharedPreferences.Editor restore=p.edit();
+      if(hadPin)restore.putString(key,old.signer());else restore.remove(key);
+      if(hadEpoch)restore.putString(epochKey,old.epoch());else restore.remove(epochKey);
+      restore.commit();
+      throw new IllegalStateException("Local approval change not confirmed");
+    }
+  }
+  static JSONObject approveLocally(Context ctx,PartnerApprovalReview.Review reviewed)throws Exception{
+    // Never accessible through network/MCP. Pin exactly what the owner saw,
+    // not a newly installed signing identity discovered at button press.
+    requireLocalApprovalScreen(ctx);
+    if(reviewed==null||reviewed.installed()==null)throw new SecurityException("Missing local approval review");
+    String pkg=reviewed.installed().packageName();
+    synchronized(LOCK){
+      PartnerApprovalReview.Review actual=new PartnerApprovalReview.Review(
+        installedApprovalReview(ctx,pkg),retainedApprovalReview(ctx,pkg));
+      if(!PartnerApprovalReview.canAuthorize(reviewed,actual))
+        throw new SecurityException("App identity or previous approval changed; review again");
+      requireLocalApprovalScreen(ctx);
+      writeReviewedApproval(ctx,reviewed.retained(),reviewed.installed().signer());
     }
     if("com.asterion.nexus".equals(pkg))ControlNexusRoutePublisher.changed();
-    return new JSONObject().put("package",pkg).put("approved",approve)
-      .put("protocol","asterion.v1");
+    return new JSONObject().put("package",pkg).put("approved",true).put("protocol","asterion.v1");
+  }
+  static JSONObject revokeLocally(Context ctx,PartnerApprovalReview.Retained reviewed)throws Exception{
+    requireLocalApprovalScreen(ctx);
+    if(reviewed==null)throw new SecurityException("Missing retained approval");
+    String pkg=reviewed.packageName();
+    synchronized(LOCK){
+      if(!PartnerApprovalReview.canRevoke(reviewed,retainedApprovalReview(ctx,pkg)))
+        throw new SecurityException("Retained approval changed; review again");
+      requireLocalApprovalScreen(ctx);
+      // Do not require presence of a provider. Exact stored signer and epoch
+      // bind revocation even after removal or signer rotation.
+      writeReviewedApproval(ctx,reviewed,"");
+    }
+    if("com.asterion.nexus".equals(pkg))ControlNexusRoutePublisher.changed();
+    return new JSONObject().put("package",pkg).put("approved",false).put("protocol","asterion.v1");
   }
   static JSONObject invokePinned(Context ctx,JSONObject input)throws Exception{
     if(input.length()!=5||!(input.opt("expected_authority_revision") instanceof String)||
@@ -782,10 +873,78 @@ final class AppBridge {
     return invoke(ctx,input,null,null,0,originalPeerPin);
   }
   /** Query an already submitted operation; no action replay occurs. */
+  /** Local owner receipt browser: current approval only, exact original
+   * journal identity, no Binder call or previous request/result replay. */
+  private static PartnerReceiptJournal.Identity journalIdentity(String pkg,Approval approved){
+    return new PartnerReceiptJournal.Identity(pkg,approved.signer,approved.epoch,approved.version,approved.lastUpdate);
+  }
+  static PartnerReceiptJournal.Page localReceiptPage(Context ctx,String pkg,String peer,String after)throws Exception{
+    if(!ControlSecurityPolicy.canTool(ctx,"control_phone_app_invoke"))throw new SecurityException("Partner receipt review is not permitted");
+    Approval expected=currentApproval(ctx,pkg);
+    if(!peer.equals(approvalIdentity(pkg,expected)))throw new SecurityException("Original partner approval changed");
+    synchronized(LOCK){
+      requireCurrentApproval(ctx,pkg,expected);
+      PartnerReceiptJournal.Page page=PartnerReceiptJournal.page(prefs(ctx).getAll(),journalIdentity(pkg,expected),after);
+      requireCurrentApproval(ctx,pkg,expected);return page;
+    }
+  }
+  static PartnerReceiptJournal.Entry currentLocalReceipt(Context ctx,String pkg,String peer,PartnerReceiptJournal.Entry selected)throws Exception{
+    if(!ControlSecurityPolicy.canTool(ctx,"control_phone_app_invoke")||selected==null)throw new SecurityException("Exact original partner receipt required");
+    Approval cert=currentApproval(ctx,pkg);if(!peer.equals(approvalIdentity(pkg,cert)))throw new SecurityException("Original partner approval changed");
+    synchronized(LOCK){
+      requireCurrentApproval(ctx,pkg,cert);
+      // Final publication checks may run on the foreground thread. Read
+      // only this exact receipt's fields, not another full journal snapshot.
+      SharedPreferences p=prefs(ctx);String id=selected.id();
+      if(!PartnerReceiptJournal.id(id))throw new SecurityException("Original receipt identifier changed");
+      Map<String,Object> fields=new java.util.HashMap<>();
+      for(String key:new String[]{"request:","request_signer:","request_epoch:","request_payload:","typed_contract:","typed_revision:"})
+        fields.put(key+id,p.getString(key+id,""));
+      for(String key:new String[]{"request_version:","request_update:"})fields.put(key+id,p.getLong(key+id,-1));
+      PartnerReceiptJournal.Entry current=PartnerReceiptJournal.entry(fields,journalIdentity(pkg,cert),id);
+      if(!selected.sameRequest(current))throw new SecurityException("Original request journal identity changed");
+      requireCurrentApproval(ctx,pkg,cert);return current;
+    }
+  }
+  static JSONObject recheckLocalReceipt(Context ctx,String pkg,String peer,PartnerReceiptJournal.Entry selected)throws Exception{
+    PartnerReceiptJournal.Entry current=currentLocalReceipt(ctx,pkg,peer,selected);
+    if(!current.statusQueryable())throw new SecurityException("No dispatched original operation is available to query");
+    JSONObject observed=operation(ctx,pkg,current.id(),false,peer);
+    currentLocalReceipt(ctx,pkg,peer,selected);
+    if(!pkg.equals(observed.opt("package"))||!current.id().equals(observed.opt("request_id"))||
+        observed.has("action")&&!current.action().equals(observed.opt("action")))throw new SecurityException("Original provider status identity changed");
+    JSONObject providerReceipt=observed.optJSONObject("result");
+    boolean actualStatus=providerReceipt!=null&&current.id().equals(providerReceipt.opt("request_id"))&&
+        observed.optString("status").equals(providerReceipt.opt("status"));
+    JSONObject result=new JSONObject().put("status",observed.optString("status","outcome_unknown")).put("package",pkg)
+        .put("requestId",current.id()).put("action",current.action()).put("actualProviderStatusObserved",actualStatus)
+        .put("providerReportedOnly",true).put("externalEffectsAuthorized",false);
+    JSONObject typed=observed.optJSONObject("typed_outcome");
+    if(actualStatus&&typed!=null&&"completed".equals(observed.opt("status"))){
+      try{
+        JSONObject contract=PartnerTypedContract.sanitize(new JSONObject(current.typedContract()));
+        String values=typed.getString("typedResultJson");
+        if("asterion.control.typed-partner-observation/1".equals(typed.opt("schema"))&&pkg.equals(typed.opt("package"))&&
+            current.id().equals(typed.opt("requestId"))&&current.action().equals(typed.opt("action"))&&current.payloadSha().equals(typed.opt("originalPayloadSha256"))&&
+            current.typedRevision().equals(typed.opt("authorityRevision"))&&ControlCognitiveTasks.requestSha256(contract).equals(typed.opt("typedContractHostPin"))&&
+            ControlCognitiveTasks.requestSha256(contract).equals(ControlCognitiveTasks.requestSha256(typed.getJSONObject("typedContract")))&&
+            NexusLibraryProtocol.sha(typed.optString("providerReceiptSha256"))&&NexusLibraryProtocol.hash(values.getBytes(StandardCharsets.UTF_8)).equals(typed.opt("typedResultSha256"))&&
+            PartnerTypedContract.accepts(contract.getJSONObject("output"),new JSONObject(values))&&Boolean.TRUE.equals(typed.opt("providerReportedOnly"))&&
+            Boolean.FALSE.equals(typed.opt("independentOutcomeEvidenceEstablished"))&&Boolean.FALSE.equals(typed.opt("externalEffectsAuthorized")))
+          result.put("typedObservation",typed);
+      }catch(Exception changed){/* Status is separate from exact typed result availability. */}
+    }
+    return result;
+  }
   static JSONObject operation(Context ctx,String pkg,String requestId,boolean cancel)throws Exception{
+    return operation(ctx,pkg,requestId,cancel,null);
+  }
+  private static JSONObject operation(Context ctx,String pkg,String requestId,boolean cancel,String originalPeer)throws Exception{
     PartnerRemoteAuthority.capture(ctx);
     if(!REQUEST_ID.matcher(requestId).matches())throw new IllegalArgumentException("Invalid request ID");
     Approval cert=currentApproval(ctx,pkg);
+    if(originalPeer!=null&&(!originalPeer.equals(approvalIdentity(pkg,cert))||cancel||
+        !ControlSecurityPolicy.canTool(ctx,"control_phone_app_invoke")))throw new SecurityException("Original status-only approval changed");
     if(!cert.signer.equals(prefs(ctx).getString("request_signer:"+requestId,"")))
       throw new SecurityException("Original partner receipt signing identity cannot be verified");
     String saved=prefs(ctx).getString("request:"+requestId,"");
@@ -819,6 +978,8 @@ final class AppBridge {
     try{
       Future<Bundle> executing;
       try{executing=submitApproved(ctx,pkg,cert,operation,requestId,extras,()->{
+        if(originalPeer!=null&&(!ControlSecurityPolicy.canTool(ctx,"control_phone_app_invoke")||
+            !originalPeer.equals(approvalIdentity(pkg,cert))))throw new SecurityException("Original status-only approval changed before Binder");
         if(!cancel)return;
         // A queued cancellation is not authorized by stale progress.
         // Another Binder worker may have observed a terminal state while
@@ -905,6 +1066,8 @@ final class AppBridge {
       JSONObject observed=observedResult(cert,pkg,action,requestId,result);
       // A cancellation response is not a typed operation result. Status of
       // an existing exact request may be observed, but never replayed.
+      if(originalPeer!=null&&!ControlSecurityPolicy.canTool(ctx,"control_phone_app_invoke"))
+        throw new SecurityException("Original status-only approval changed before typed observation");
       return cancel?observed:typedObservation(ctx,cert,pkg,action,requestId,result,raw,observed,null);
     }catch(Exception e){
       return new JSONObject().put("ok",false).put("package",pkg)

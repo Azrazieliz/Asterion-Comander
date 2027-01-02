@@ -639,8 +639,12 @@ def start_worker(safe_path):
         if _THREAD is not None and _THREAD.is_alive():return
         _STOP.clear()
         def loop():
+            from .worker_restart_admission import admission
             while not _STOP.is_set():
-                try:tick(safe_path)
+                try:
+                    if admission.enter("workflow_tick"):
+                        try:tick(safe_path)
+                        finally:admission.leave("workflow_tick")
                 except Exception:LOG.warning("Conditional workflow checks deferred")
                 _STOP.wait(5)
         _THREAD=threading.Thread(target=loop,name="asterion-workflow-automation",daemon=True)

@@ -30,7 +30,7 @@ final class WindowsReverseRpc {
   // A phone-originated Windows operation uses the same pinned TLS connection.
   // Never send the Windows bearer to a public or arbitrary HTTP origin.
   static boolean supportsWindowsOperation(String method,String path){
-    if("GET".equals(method))return path.equals("/api/v1/vpn/default-regional")||path.equals("/api/v1/device-health")||path.equals("/api/v1/performance/jobs")||path.equals("/api/v1/monitors")||
+    if("GET".equals(method))return path.equals("/api/v1/recovery/status")||path.matches("/api/v1/recovery/status\\?request_id=[a-f0-9]{32}")||path.equals("/api/v1/vpn/default-regional")||path.equals("/api/v1/device-health")||path.equals("/api/v1/performance/jobs")||path.equals("/api/v1/monitors")||
       path.equals("/api/v1/phone")||path.equals("/api/v1/phone/exports")||
       path.matches("/api/v1/phone/managed-jobs\\?scope=(active|history)(&before=[a-f0-9]{32})?")||
       path.matches("/api/v1/phone/managed-jobs/[a-f0-9]{32}(\\?output=1)?")||
@@ -41,10 +41,10 @@ final class WindowsReverseRpc {
       path.matches("/api/v1/v2/skills/[a-z][a-z0-9_:-]{3,71}/runs\\?limit=100(?:&request_id=phone-workflow-[a-f0-9]{32})?")||
       path.matches("/api/v1/sessions/[a-f0-9]{32}");
     if(!"POST".equals(method))return false;
-    return path.equals("/api/v1/vpn/default-regional")||path.equals("/api/v1/performance/jobs")||
+    return path.equals("/api/v1/recovery/start")||path.equals("/api/v1/vpn/default-regional")||path.equals("/api/v1/performance/jobs")||
       path.matches("/api/v1/phone/managed-jobs/[a-f0-9]{32}/stop")||path.equals("/api/v1/v2/intelligence/read")||path.equals("/api/v1/v2/intelligence/skills/draft")||path.equals("/api/v1/v2/intelligence/skills/run")||
       path.equals("/api/v1/v2/intelligence/native-skills/draft")||path.equals("/api/v1/v2/intelligence/native-skills/load-approved")||
-      path.equals("/api/v1/v2/laboratory/artifacts/inspect")||path.equals("/api/v1/v2/laboratory/artifacts/control-flow")||path.equals("/api/v1/v2/laboratory/artifacts/compatibility")||
+      path.equals("/api/v1/v2/laboratory/artifacts/inspect")||path.equals("/api/v1/v2/laboratory/artifacts/inventory")||path.equals("/api/v1/v2/laboratory/artifacts/dependency-fit")||path.equals("/api/v1/v2/laboratory/artifacts/control-flow")||path.equals("/api/v1/v2/laboratory/artifacts/compatibility")||
       path.equals("/api/v1/phone/windows-ui/observe")||path.equals("/api/v1/phone/windows-ui/action")||
       path.equals("/api/v1/phone/windows-tasks/observe")||path.equals("/api/v1/phone/windows-tasks/action")||
       path.equals("/api/v1/phone/windows-apps/observe")||path.equals("/api/v1/phone/windows-apps/review")||path.equals("/api/v1/phone/windows-apps/activate")||

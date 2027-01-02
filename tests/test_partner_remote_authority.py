@@ -27,6 +27,27 @@ def test_original_partner_scope_survives_discovery_without_successor_token_subst
     assert "PartnerRemoteAuthority.incoming(owner,()->admittedSession(manager,witness)" in direct
     assert "configured==bridgeConfiguration&&serviceRevision==owner.remoteAuthorityRevision()" in git
     assert 'guard.check();' in binder and binder.index('guard.check();')<binder.index('ctx.getContentResolver().call(')
+    final_guard=binder[binder.index('guard.check();'):binder.index('ctx.getContentResolver().call(')]
+    assert 'requireCurrentApproval(ctx,pkg,expected);' in final_guard
+    pinned=bridge[bridge.index("static JSONObject capabilitiesPinned("):bridge.index("private static JSONObject capabilities(Context ctx,String pkg,Approval expected)")]
+    assert pinned.index("peer.equals(approvalIdentity(pkg,expected))")<pinned.index("capabilities(ctx,pkg,expected)")
+    dependency=(SRC/"ControlPartnerDependencyReview.java").read_text()
+    panel=(SRC/"ControlPartnerDependencyPanel.java").read_text()
+    receipt=(SRC/"ControlPartnerReceiptPanel.java").read_text()
+    assert "AppBridge.capabilitiesPinned(owner,pkg,peer)" in dependency
+    assert "AppBridge.capabilities(owner,pkg)" not in dependency
+    assert "from.pack().label(),from.pack().peer()" in panel
+    assert "to.pack().label(),to.pack().peer()" in panel
+    assert 'expected.equals(AppBridge.approvedExternalIdentity(owner,pkg))' in receipt
+    assert "AppBridge.currentLocalReceipt(owner,pkg,peer,selected)" in receipt
+    assert receipt.count("AppBridge.currentLocalReceipt(owner,pkg,peer,entry)")>=3
+    assert 'ControlSecurityPolicy.canTool(owner,"control_phone_app_invoke")' in receipt
+    assert "Observed provider-reported state" in receipt and "Current provider-reported state" not in receipt
+    assert "ControlPartnerDependencyReview.current(owner,a);if(a!=b)ControlPartnerDependencyReview.current(owner,b);" in panel
+    assert "not an atomic provider snapshot" in panel
+    current_receipt=bridge[bridge.index("static PartnerReceiptJournal.Entry currentLocalReceipt("):bridge.index("static JSONObject recheckLocalReceipt(")]
+    assert "PartnerReceiptJournal.entry(fields,journalIdentity(pkg,cert),id)" in current_receipt
+    assert "prefs(ctx).getAll()" not in current_receipt
     files={
         "android/content/Context.java":'''package android.content;
 public class Context {
@@ -58,7 +79,10 @@ public class PartnerRemoteHost {
   static boolean canTool(Context c,String name){return allowed;}
  }
  static final ThreadPoolExecutor CALLS=(ThreadPoolExecutor)Executors.newFixedThreadPool(1);
- static void requireCurrentApproval(Context c,String p,Approval a){}
+ static final AtomicBoolean signerApprovalCurrent=new AtomicBoolean(true);
+ static void requireCurrentApproval(Context c,String p,Approval a){
+  if(!signerApprovalCurrent.get())throw new SecurityException("Original local signer approval revoked");
+ }
  static String authority(String pkg){return pkg;}
 ''' + binder + r'''
  static void require(boolean valid){if(!valid)throw new AssertionError();}
@@ -97,6 +121,11 @@ public class PartnerRemoteHost {
    Future<Bundle> beforeBinder=PartnerRemoteAuthority.incoming(remote,duringGuard::get,
       ()->submitApproved(remote,"fixture",new Approval(),"invoke",null,new Bundle(),()->duringGuard.set(false)));
    denied(beforeBinder);require(remote.calls.get()==1);
+   // Independent local signer approval is revoked inside a guard while
+   // remote bearer remains valid. No obsolete provider may be contacted.
+   Future<Bundle> revokedInGuard=PartnerRemoteAuthority.incoming(remote,()->true,
+      ()->submitApproved(remote,"fixture",new Approval(),"invoke",null,new Bundle(),()->signerApprovalCurrent.set(false)));
+   denied(revokedInGuard);require(remote.calls.get()==1);signerApprovalCurrent.set(true);
    AtomicBoolean resultScope=new AtomicBoolean(true);
    remote.onCall=()->resultScope.set(false);
    Future<Bundle> afterBinder=PartnerRemoteAuthority.incoming(remote,resultScope::get,()->submit(remote));
@@ -108,7 +137,7 @@ public class PartnerRemoteHost {
       return null;
    });
    require(remote.calls.get()==2);
-   System.out.println("Original scope, no missing-scope admission, queued revocation, probe propagation, service epoch, pre-Binder/later receipt and local owner passed");
+   System.out.println("Original scope, no missing-scope admission, queued revocation, probe propagation, service epoch, remote/local guard revocation, later receipt and local owner passed");
   }finally{CALLS.shutdownNow();}
  }
 }

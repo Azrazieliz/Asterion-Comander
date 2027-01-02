@@ -5,6 +5,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.function.BooleanSupplier;
 import org.json.JSONObject;
 
@@ -23,6 +24,24 @@ final class ElysiumCanonicalHistory {
         }
     }
     record Admission(Pin pin,List<JSONObject> sources){Admission{sources=List.copyOf(sources);}}
+    /** Extend the exact same encrypted row with newly relevant passages. A
+     * different row is never merged: corrections need an explicit new review. */
+    static Admission extend(Pin previous,java.util.Collection<JSONObject> retained,Admission incoming,long budget,java.util.function.ToLongFunction<JSONObject> bytes)throws Exception{
+        Pin next=incoming.pin();
+        if(previous!=null&&(!previous.project().equals(next.project())||!previous.conversation().equals(next.conversation())||!previous.rowPin().equals(next.rowPin())))
+            throw new SecurityException("elysium_corrected_canonical_row_requires_review");
+        LinkedHashMap<String,JSONObject> union=new LinkedHashMap<>();Map<String,String> digests=new LinkedHashMap<>();
+        for(JSONObject source:retained){String root=source.getString("sourceRoot");if(previous==null||!previous.matches(source)||union.put(root,source)!=null)throw new SecurityException("elysium_retained_canonical_history_changed");digests.put(root,previous.sourceDigests().get(root));}
+        if(previous!=null&&!digests.equals(previous.sourceDigests()))throw new SecurityException("elysium_retained_canonical_history_incomplete");
+        boolean partial=next.partial();Set<String> seen=new java.util.HashSet<>();
+        for(JSONObject source:incoming.sources()){
+            String root=source.getString("sourceRoot");if(!next.matches(source)||!seen.add(root))throw new SecurityException("elysium_new_canonical_source_changed");String digest=next.sourceDigests().get(root);
+            if(union.containsKey(root)){if(!digest.equals(digests.get(root)))throw new SecurityException("elysium_canonical_source_identity_collision");continue;}
+            long cost=bytes.applyAsLong(source);if(cost<0||cost>budget){partial=true;continue;}budget-=cost;union.put(root,source);digests.put(root,digest);
+        }
+        if(!seen.equals(next.sourceDigests().keySet()))throw new SecurityException("elysium_canonical_source_manifest_incomplete");
+        return new Admission(new Pin(next.project(),next.conversation(),next.rowPin(),digests,partial),new ArrayList<>(union.values()));
+    }
     static Admission open(Context app,String project,String conversation,String question,BooleanSupplier cancelled)throws Exception{
         if(cancelled.getAsBoolean()||!ControlAssistantPreferences.reuseHistory(app))return null;
         var history=ControlAssistantMemory.canonicalOwnerHistory(app,project,conversation,question,cancelled);if(history==null)return null;

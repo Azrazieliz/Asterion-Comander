@@ -168,6 +168,22 @@ public final class ControlCognitiveStore {
      * source and record state without rebuilding unrelated UI/memory views or
      * expressive personality for every cognitive quantum. */
     JSONObject evidenceMetadata()throws Exception{return snapshot(false,false);}
+    /** Shared expressive state only. Never materialize source pages or build
+     * memory/world views for Chat's foreground Elysium projection. */
+    JSONObject presenceAffect(boolean reuseConversationHistory)throws Exception{
+        synchronized(processLock){
+            try(FileChannel channel=FileChannel.open(lockFile,StandardOpenOption.CREATE,StandardOpenOption.WRITE);FileLock ignored=channel.lock()){
+                JSONObject records=liveImage().data.getJSONObject("records");JSONArray experience=new JSONArray();
+                for(String id:keys(records)){
+                    JSONObject row=records.getJSONObject(id);
+                    if(!"experience".equals(row.optString("category"))||!row.optBoolean("active",true))continue;
+                    if(!reuseConversationHistory&&row.optString("scope").startsWith("conversation:"))continue;
+                    experience.put(row);
+                }
+                return ControlAffect.derive(experience,System.currentTimeMillis());
+            }
+        }
+    }
     /** Exact host property metadata for a single project, including
      * superseded rows for idempotent Work publication recovery. Never load
      * unrelated memory records or paged source text for this lookup. */

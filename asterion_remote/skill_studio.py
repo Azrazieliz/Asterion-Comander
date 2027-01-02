@@ -183,23 +183,60 @@ def versions(skill_id:str)->dict:
         finally:db.close()
 
 
-def rollback(skill_id:str,target_version:int,expected_current_sha256:str)->dict:
+def historical_definition(skill_id:str,version:int)->dict:
+    """Return the exact stored historical definition for an owner review.
+
+    This is a read, not rollback, approval, activation or execution. Return
+    the original canonical bytes rather than reserializing the definition.
+    """
+    _valid_id(skill_id)
+    if type(version) is not int or version<1:raise ValueError("invalid_skill_version")
+    with _LOCK:
+        db=_db()
+        try:
+            # Pin the current and historical rows to one SQLite snapshot.
+            db.execute("BEGIN")
+            current=db.execute("SELECT * FROM skills WHERE id=?",(skill_id,)).fetchone()
+            if current is None:raise KeyError(skill_id)
+            if hashlib.sha256(current["definition"].encode("utf8")).hexdigest()!=current["sha256"]:
+                raise ValueError("current_definition_integrity_failed")
+            prior=current if current["version"]==version else db.execute("SELECT * FROM skill_versions WHERE id=? AND version=?",(skill_id,version)).fetchone()
+            if prior is None:raise KeyError(version)
+            raw=prior["definition"]
+            if hashlib.sha256(raw.encode("utf8")).hexdigest()!=prior["sha256"]:raise ValueError("historical_definition_integrity_failed")
+            return {"ok":True,"id":skill_id,"version":version,"sha256":prior["sha256"],"created_ms":prior["created_ms"],
+                    "definition_json":raw,"current_version":current["version"],"current_sha256":current["sha256"],
+                    "review_contract":"exact_historical_definition_v1"}
+        finally:db.close()
+
+
+def rollback(skill_id:str,target_version:int,expected_current_sha256:str,*,
+             expected_current_version:int|None=None,expected_target_sha256:str|None=None)->dict:
     """Copy an intact historical definition into a NEW unapproved draft."""
     _valid_id(skill_id)
     if not isinstance(target_version,int) or target_version<1 or not _SHA.fullmatch(expected_current_sha256):
         raise ValueError("invalid_rollback_request")
+    # Existing owner clients may retain their original SHA-only contract.
+    # The reviewed definition UI always supplies both exact version pins.
+    if (expected_current_version is None)!=(expected_target_sha256 is None) or (expected_current_version is not None and
+        (type(expected_current_version) is not int or expected_current_version<1 or not isinstance(expected_target_sha256,str) or not _SHA.fullmatch(expected_target_sha256))):
+        raise ValueError("invalid_exact_rollback_review")
     with _LOCK:
         db=_db()
         try:
             db.execute("BEGIN IMMEDIATE")
             current=db.execute("SELECT * FROM skills WHERE id=?",(skill_id,)).fetchone()
             if current is None:raise KeyError(skill_id)
-            if current["sha256"]!=expected_current_sha256:raise ValueError("current_definition_changed")
+            if current["sha256"]!=expected_current_sha256 or (expected_current_version is not None and current["version"]!=expected_current_version):
+                raise ValueError("current_definition_changed")
+            if expected_current_version is not None and hashlib.sha256(current["definition"].encode("utf8")).hexdigest()!=current["sha256"]:
+                raise ValueError("current_definition_integrity_failed")
             db.execute("INSERT OR IGNORE INTO skill_versions SELECT id,version,sha256,definition,created_ms FROM skills WHERE id=?",(skill_id,))
             prior=db.execute("SELECT * FROM skill_versions WHERE id=? AND version=?",(skill_id,target_version)).fetchone()
             if prior is None:raise KeyError(target_version)
             digest=hashlib.sha256(prior["definition"].encode("utf8")).hexdigest()
             if digest!=prior["sha256"]:raise ValueError("historical_definition_integrity_failed")
+            if expected_target_sha256 is not None and digest!=expected_target_sha256:raise ValueError("historical_definition_changed")
             doc=json.loads(prior["definition"])
             if doc.get("schema_version")==2 and doc.get("kind")=="service-workflow":
                 from .service_skills import _validate_workflow
@@ -221,23 +258,27 @@ def rollback(skill_id:str,target_version:int,expected_current_sha256:str)->dict:
         finally:db.close()
 
 
-def approve(skill_id:str,expected_sha256:str)->dict:
+def approve(skill_id:str,expected_sha256:str,*,expected_version:int|None=None)->dict:
     """Requires an owner-authorized authenticated Control operation."""
     _valid_id(skill_id)
     if not _SHA.fullmatch(expected_sha256):raise ValueError("invalid_sha256")
+    if expected_version is not None and (type(expected_version) is not int or expected_version<1):raise ValueError("invalid_skill_version")
     with _LOCK:
         db=_db()
         try:
-            entry=db.execute("SELECT sha256,approved_ms FROM skills WHERE id=?",
+            db.execute("BEGIN IMMEDIATE")
+            entry=db.execute("SELECT sha256,approved_ms,version,definition FROM skills WHERE id=?",
                              (skill_id,)).fetchone()
             if not entry:raise KeyError(skill_id)
-            if entry["sha256"]!=expected_sha256:
+            if entry["sha256"]!=expected_sha256 or (expected_version is not None and entry["version"]!=expected_version):
                 raise ValueError("definition_changed_before_approval")
+            if expected_version is not None and hashlib.sha256(entry["definition"].encode("utf8")).hexdigest()!=entry["sha256"]:
+                raise ValueError("skill_definition_integrity_failed")
             db.execute("""UPDATE skills SET state='approved',approved_ms=?
               WHERE id=?""",(max(time.time_ns()//1000000,entry["approved_ms"]+1),skill_id))
+            db.commit()
+            return {"ok":True,"id":skill_id,"state":"approved","version":entry["version"],"sha256":expected_sha256}
         finally:db.close()
-    return {"ok":True,"id":skill_id,"state":"approved",
-            "sha256":expected_sha256}
 
 
 def revoke(skill_id:str)->dict:

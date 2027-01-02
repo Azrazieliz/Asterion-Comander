@@ -282,8 +282,11 @@ public final class MainActivity extends Activity {
     if(b==null&&getIntent().getBooleanExtra("open_public_ip_settings",false))handler.post(this::showVpnDetails);
     String savedRepair=prefs.getString("pending_repair_receipt","");
     if(savedRepair.matches("[a-f0-9]{32}")){
-      fullRepairInProgress=true;
-      followRepair(savedRepair,false);
+      RepairBinding savedBinding=captureRepairBinding();
+      String originalPair=prefs.getString("pending_repair_pair_v1",""),mode=prefs.getString("pending_repair_mode_v1","");
+      if(savedBinding!=null&&!originalPair.isEmpty()&&originalPair.equals(savedBinding.pair())&&repairBindingCurrent(savedBinding)&&validRepairMode(mode)){
+        fullRepairInProgress=true;followRepair(savedRepair,mode,savedBinding,false);
+      }else setPairingFeedback("An earlier repair receipt is retained. Review it from Connections; no operation was repeated.");
     }
     String savedTransfer=prefs.getString("active_transfer_id","");
     if(savedTransfer.matches("[a-f0-9]{32}")){
@@ -2306,89 +2309,179 @@ public final class MainActivity extends Activity {
           wanted?DesignSystem.WARNING:DesignSystem.MUTED);
     }
   }
-  private void fullRepair(boolean force){
-    if(fullRepairInProgress){setPairingFeedback("Recovery already in progress. The existing job is being checked.");return;}
-    if(force){
-      new AlertDialog.Builder(this).setTitle("Force reinitialize Asterion Control?")
-        .setMessage("Recover the Windows worker, direct native WebSocket, phone listener and screen-capture path. Other active Windows jobs will be preserved or the restart will be blocked. Existing pairing, credentials, app data and files are kept. Android may request screen-sharing consent again.")
-        .setPositiveButton("Reinitialize",(d,w)->beginFullRepair(true))
-        .setNegativeButton("Cancel",null).show();
-    }else beginFullRepair(false);
+  // Recovery is the existing owner-directed operation, not a transfer or
+  // a generic Windows command. Original credentials stay process-local.
+  private record RepairBinding(String url,String token,String pair,String phoneKey,long generation){}
+  private static boolean validRepairMode(String mode){return "auto".equals(mode)||"force".equals(mode);}
+  private RepairBinding captureRepairBinding(){
+    try{
+      String url=prefs.getString("url",""),windows=prefs.getString("token",""),phone=getSharedPreferences("agent",MODE_PRIVATE).getString("token","");
+      if(url.isBlank()||windows.length()<32||phone.length()<32)return null;
+      String pair=WindowsFolderWorkspace.pairingTag(url,windows+"\0"+phone);
+      return new RepairBinding(url,windows,pair,NexusLibraryProtocol.hash(phone.getBytes(StandardCharsets.UTF_8)),hostPairingGeneration);
+    }catch(Exception unavailable){return null;}
   }
-  private void beginFullRepair(boolean force){
+  private boolean repairPairCurrent(RepairBinding binding){
+    if(binding==null||destroyed||binding.generation()!=hostPairingGeneration)return false;
+    RepairBinding current=captureRepairBinding();
+    return binding.equals(current);
+  }
+  private boolean repairBindingCurrent(RepairBinding binding){return repairPairCurrent(binding)&&retainedReadEnabled();}
+  static String repairScopePin(String id,String mode,String phoneKey,String workerKey)throws Exception{
+    if(!id.matches("[a-f0-9]{32}")||!validRepairMode(mode)||!phoneKey.matches("[a-f0-9]{64}")||!workerKey.matches("[a-f0-9]{64}"))
+      throw new SecurityException("Invalid original repair admission");
+    return NexusLibraryProtocol.hash(("control-full-repair-scope/1\0"+id+"\0"+mode+"\0"+phoneKey+"\0"+workerKey).getBytes(StandardCharsets.UTF_8));
+  }
+  private JSONObject repairRequest(RepairBinding binding,String path,String method,JSONObject body)throws Exception{
+    if(!repairBindingCurrent(binding)||!WindowsReverseRpc.supportsWindowsOperation(method,path))
+      throw new TransferRequestFailure(403,"Original repair pairing unavailable");
+    boolean mutate="POST".equals(method);
+    if(mutate&&(!"/api/v1/recovery/start".equals(path)||body==null||body.length()!=3||
+        !validRepairMode(body.optString("mode"))||!body.optString("request_id").matches("[a-f0-9]{32}")||
+        !body.optString("scope_pin").matches("[a-f0-9]{64}")||
+        !body.optString("request_id").equals(prefs.getString("pending_repair_receipt",""))||
+        !binding.pair().equals(prefs.getString("pending_repair_pair_v1",""))||
+        !body.optString("mode").equals(prefs.getString("pending_repair_mode_v1",""))))
+      throw new TransferRequestFailure(403,"Exact original repair admission unavailable");
+    if(useReverseWindowsRoute()){
+      if(mutate&&"force".equals(body.optString("mode")))throw new TransferRequestFailure(403,"Force recovery requires verified private LAN");
+      if(authenticatedNativeRoute().isEmpty()||!repairBindingCurrent(binding))throw new TransferRequestFailure(503,"Original native Windows route unavailable");
+      JSONObject receipt=WindowsReverseRpc.requestWindows(this,method,path,binding.token(),body);
+      int code=receipt.getInt("status");JSONObject result=receipt.getJSONObject("body");
+      if(!repairBindingCurrent(binding))throw new TransferRequestFailure(403,"Original repair pairing changed");
+      if(code<200||code>=300)throw new TransferRequestFailure(code,result.optString("detail","Repair request refused"));
+      return result;
+    }
+    if(!ControlPrivateVpn.pairedLanStillValid(this))throw new TransferRequestFailure(503,"Verified private Windows route unavailable");
+    HttpURLConnection conn=ControlPrivateVpn.openPairedPc(this,new URL(binding.url().replaceAll("/+$","")+path));
+    try{
+      conn.setRequestMethod(method);conn.setConnectTimeout(4000);conn.setReadTimeout(9000);conn.setInstanceFollowRedirects(false);
+      conn.setRequestProperty("Authorization","Bearer "+binding.token());
+      if(!repairBindingCurrent(binding)||useReverseWindowsRoute())throw new TransferRequestFailure(403,"Original LAN repair route changed");
+      if(mutate){
+        byte[] bytes=body.toString().getBytes(StandardCharsets.UTF_8);
+        conn.setDoOutput(true);conn.setRequestProperty("Content-Type","application/json");conn.setFixedLengthStreamingMode(bytes.length);
+        if(!repairBindingCurrent(binding)||useReverseWindowsRoute())throw new TransferRequestFailure(403,"Original repair route changed");
+        try(OutputStream out=conn.getOutputStream()){out.write(bytes);}
+      }
+      int code=conn.getResponseCode();JSONObject result=TransferReceiptCodec.read(code<400?conn.getInputStream():conn.getErrorStream());
+      if(!repairBindingCurrent(binding))throw new TransferRequestFailure(403,"Original repair pairing changed");
+      if(code<200||code>=300)throw new TransferRequestFailure(code,result.optString("detail","Repair request refused"));
+      return result;
+    }finally{conn.disconnect();}
+  }
+  private boolean retainRepair(String id,String mode,RepairBinding binding){
+    if(!id.matches("[a-f0-9]{32}")||!validRepairMode(mode)||!repairBindingCurrent(binding))return false;
+    String previous=prefs.getString("pending_repair_receipt","");
+    if(!previous.isEmpty()&&!previous.equals(id))return false;
+    return prefs.edit().putString("pending_repair_receipt",id).putString("pending_repair_mode_v1",mode)
+      .putString("pending_repair_pair_v1",binding.pair()).commit();
+  }
+  private void fullRepair(boolean force){
+    if(fullRepairInProgress){setPairingFeedback("Recovery already in progress. Checking its original receipt.");return;}
+    RepairBinding binding=captureRepairBinding();
     String pending=prefs.getString("pending_repair_receipt","");
     if(pending.matches("[a-f0-9]{32}")){
-      fullRepairInProgress=true;followRepair(pending,force);return;
+      if(binding==null||!repairBindingCurrent(binding)){setPairingFeedback("Reconnect the original paired devices to review the retained repair.");return;}
+      String pair=prefs.getString("pending_repair_pair_v1",""),mode=prefs.getString("pending_repair_mode_v1","");
+      if(!pair.isEmpty()&&(!pair.equals(binding.pair())||!validRepairMode(mode))){
+        setPairingFeedback("Original recovery pairing changed. Retained receipt preserved; no replay.");return;
+      }
+      if(pair.isEmpty()){
+        new AlertDialog.Builder(this).setTitle("Review earlier unbound recovery receipt?")
+          .setMessage("This legacy repair receipt has no recorded original pairing. This action reads its exact ID only; it cannot start another repair.")
+          .setPositiveButton("Check status",(d,w)->{if(repairBindingCurrent(binding)){fullRepairInProgress=true;followRepair(pending,"",binding,true);}})
+          .setNegativeButton("Cancel",null).show();return;
+      }
+      fullRepairInProgress=true;followRepair(pending,mode,binding,false);return;
     }
-    if(prefs.getString("url","").isEmpty()||prefs.getString("token","").isEmpty()){
-      setPairingFeedback("No saved Windows pairing. Discover your existing computer; nothing was reset.");
-      discoverComputer();return;
+    if(binding==null){
+      setPairingFeedback("Saved Windows pairing unavailable. Discover your existing computer; nothing reset.");discoverComputer();return;
     }
-    fullRepairInProgress=true;
-    fullRepairTicket="";
-    setPairingFeedback(force?"Force reinitialize: recovering Windows, native WebSocket and Android…":
-      "Auto-repair: checking Windows, native WebSocket, Android and video…");
-    startAgent();
-    registerPhone();
-    awaitRepairWorker(force,0);
+    if(force){
+      if(useReverseWindowsRoute()||!ControlPrivateVpn.pairedLanStillValid(this)){
+        setPairingFeedback("Force reinitialize requires verified private LAN. Automatic repair and original receipt checks can use the native link.");return;
+      }
+      new AlertDialog.Builder(this).setTitle("Force reinitialize Asterion Control?")
+        .setMessage("Request the existing Windows worker recovery. Existing pairing, credentials, data and files are preserved. Force requires verified private LAN and the worker's existing idle check. Android may request screen-sharing consent again.")
+        .setPositiveButton("Reinitialize",(d,w)->beginFullRepair("force",binding))
+        .setNegativeButton("Cancel",null).show();
+    }else beginFullRepair("auto",binding);
   }
-  private void awaitRepairWorker(boolean force,int attempt){
+  private void beginFullRepair(String mode,RepairBinding binding){
+    if(fullRepairInProgress||!repairPairCurrent(binding)||!prefs.getString("pending_repair_receipt","").isEmpty())return;
+    if("force".equals(mode)&&(useReverseWindowsRoute()||!ControlPrivateVpn.pairedLanStillValid(this))){
+      setPairingFeedback("Original verified LAN route unavailable. No force repair submitted.");return;
+    }
+    fullRepairInProgress=true;fullRepairTicket="";
+    setPairingFeedback("Checking paired Windows, native connection, phone listener and video…");
+    // Preserve the existing explicit owner-started Android recovery path.
+    startAgent();registerPhone();awaitRepairWorker(mode,binding,0);
+  }
+  private void awaitRepairWorker(String mode,RepairBinding binding,int attempt){
     if(destroyed||!fullRepairInProgress)return;
+    if(!repairBindingCurrent(binding)){fullRepairInProgress=false;setPairingFeedback("Original repair pairing or access changed; nothing submitted.");return;}
     io.execute(()->{
-      try{
-        JSONObject current=pcTransferRequest("/api/v1/recovery/status","GET",null);
-        String existing=current.optString("id","");
-        String phase=current.optString("phase","");
-        if(existing.matches("[a-f0-9]{32}")&&("running".equals(phase)||"restarting".equals(phase))){
-          runOnUiThread(()->followRepair(existing,force));return;
-        }
-      }catch(Exception offline){
+      JSONObject current;
+      try{current=repairRequest(binding,"/api/v1/recovery/status","GET",null);}
+      catch(Exception offline){
         runOnUiThread(()->{
           if(destroyed||!fullRepairInProgress)return;
-          if(attempt<15){
-            setPairingFeedback("Waiting for the Windows worker. Phone recovery is active.");
-            handler.postDelayed(()->awaitRepairWorker(force,attempt+1),4000);
-          }else{
-            fullRepairInProgress=false;
-            setPairingFeedback("The Windows worker has not answered. Phone access and the saved pairing are retained.");
-          }
+          if(attempt<15&&repairBindingCurrent(binding)){
+            setPairingFeedback("Waiting for the original Windows worker. Phone recovery active.");
+            handler.postDelayed(()->awaitRepairWorker(mode,binding,attempt+1),4000);
+          }else{fullRepairInProgress=false;setPairingFeedback("Original Windows worker unavailable. No remote repair submitted.");}
         });return;
       }
-      String requestId=java.util.UUID.randomUUID().toString().replace("-","");
-      if(!prefs.edit().putString("pending_repair_receipt",requestId).commit()){
-        runOnUiThread(()->{fullRepairInProgress=false;setPairingFeedback("Could not save a repair receipt on this phone.");});
-        return;
+      if(!"control-full-repair-scope/1".equals(current.optString("scope_protocol"))){
+        runOnUiThread(()->{fullRepairInProgress=false;setPairingFeedback("Windows worker has no exact recovery admission protocol. No new repair submitted.");});return;
       }
-      String ticket=requestId;
+      if(Boolean.TRUE.equals(current.opt("admission_blocked"))){
+        runOnUiThread(()->{fullRepairInProgress=false;setPairingFeedback("An earlier recovery is active or unconfirmed. No new repair submitted.");});return;
+      }
+      String existing=current.optString("id",""),phase=current.optString("phase",""),existingMode=current.optString("mode","");
+      if(existing.matches("[a-f0-9]{32}")&&java.util.Set.of("running","restarting","stale","outcome_unknown").contains(phase)){
+        runOnUiThread(()->{
+          if(destroyed||!fullRepairInProgress)return;
+          if(Boolean.TRUE.equals(current.opt("scope_bound"))&&validRepairMode(existingMode)&&retainRepair(existing,existingMode,binding))
+            followRepair(existing,existingMode,binding,false);
+          else{fullRepairInProgress=false;setPairingFeedback("An earlier repair is active or unconfirmed; no new operation submitted.");}
+        });return;
+      }
+      String id=java.util.UUID.randomUUID().toString().replace("-","");
+      if(!retainRepair(id,mode,binding)){
+        runOnUiThread(()->{fullRepairInProgress=false;setPairingFeedback("Could not retain original repair scope. Nothing submitted.");});return;
+      }
       try{
-        JSONObject job=pcTransferRequest("/api/v1/recovery/start","POST",
-          new JSONObject().put("mode",force?"force":"auto").put("request_id",requestId));
-        String acknowledged=job.getString("id");
-        if(acknowledged.matches("[a-f0-9]{32}"))ticket=acknowledged;
-      }catch(Exception uncertain){
-        // A lost response can follow a successful launch. Only read its receipt.
-      }
-      final String check=ticket;
-      runOnUiThread(()->followRepair(check,force));
+        String workerKey=NexusLibraryProtocol.hash(binding.token().getBytes(StandardCharsets.UTF_8));
+        String pin=repairScopePin(id,mode,binding.phoneKey(),workerKey);
+        JSONObject ack=repairRequest(binding,"/api/v1/recovery/start","POST",new JSONObject().put("mode",mode).put("request_id",id).put("scope_pin",pin));
+        if(!id.equals(ack.optString("id"))||!mode.equals(ack.optString("mode"))||
+            !Boolean.TRUE.equals(ack.opt("scope_bound")))throw new IllegalStateException("Different repair receipt");
+      }catch(Exception uncertain){/* A lost reply can follow an admitted repair. Never issue another start. */}
+      runOnUiThread(()->followRepair(id,mode,binding,false));
     });
   }
-  private void followRepair(String ticket,boolean force){
+  private void followRepair(String ticket,String mode,RepairBinding binding,boolean legacy){
     if(destroyed||!fullRepairInProgress)return;
-    fullRepairTicket=ticket;
-    prefs.edit().putString("pending_repair_receipt",ticket).apply();
-    setPairingFeedback("Checking the Windows repair receipt…");
-    pollFullRepair(ticket,0,force);
+    if(!repairBindingCurrent(binding)||!ticket.equals(prefs.getString("pending_repair_receipt",""))||
+        !legacy&&(!mode.equals(prefs.getString("pending_repair_mode_v1",""))||!binding.pair().equals(prefs.getString("pending_repair_pair_v1","")))){
+      fullRepairInProgress=false;setPairingFeedback("Original recovery monitor unavailable. Receipt retained; no replay.");return;
+    }
+    fullRepairTicket=ticket;setPairingFeedback("Checking original Windows repair receipt…");pollFullRepair(ticket,0,mode,binding,legacy);
   }
-  private void pollFullRepair(String ticket,int attempt,boolean force){
+  private void pollFullRepair(String ticket,int attempt,String mode,RepairBinding binding,boolean legacy){
     if(destroyed||!fullRepairInProgress||!ticket.equals(fullRepairTicket))return;
+    if(!repairBindingCurrent(binding)){
+      fullRepairInProgress=false;setPairingFeedback("Original recovery pairing unavailable. Receipt retained; no replay.");return;
+    }
     io.execute(()->{
-      String phase="running",detail="Waiting for native recovery verification";
+      String phase="running",detail="Waiting for original recovery verification";
       try{
-        JSONObject result=pcTransferRequest("/api/v1/recovery/status?request_id="+ticket,"GET",null);
-        if(!ticket.equals(result.optString("id")))
-          throw new IllegalStateException("Different repair receipt: no replay");
-        phase=result.optString("phase","running");
-        JSONObject steps=result.optJSONObject("steps");
+        JSONObject result=repairRequest(binding,"/api/v1/recovery/status?request_id="+ticket,"GET",null);
+        if(!ticket.equals(result.optString("id"))||!legacy&&(!mode.equals(result.optString("mode"))||!Boolean.TRUE.equals(result.opt("scope_bound"))))
+          throw new IllegalStateException("Different original repair receipt");
+        phase=result.optString("phase","running");JSONObject steps=result.optJSONObject("steps");
         detail="Windows: "+(steps==null?"unchecked":steps.optString("windows_worker","checking"))+
           "\nPhone: "+(steps==null?"unchecked":steps.optString("phone_listener","checking"))+
           "\nControl link: "+(steps==null?"unchecked":steps.optString("control_link","checking"))+
@@ -2396,38 +2489,45 @@ public final class MainActivity extends Activity {
           "\nDirect WebSocket: "+(steps==null?"unchecked":steps.optString("native_websocket","checking"))+
           "\nInput: "+(steps==null?"unchecked":steps.optString("accessibility","checking"))+
           "\nVideo: "+(steps==null?"unchecked":steps.optString("live_video","checking"));
-        if(result.has("error")&&!result.optString("error").isEmpty())
-          detail+="\n"+result.optString("error","");
+        if(result.has("error")&&!result.optString("error").isEmpty())detail+="\n"+result.optString("error","");
+        if("verified".equals(phase)&&!Boolean.TRUE.equals(result.opt("ok"))){phase="outcome_unknown";detail="Recovery completion evidence inconsistent";}
       }catch(TransferRequestFailure e){
-        if(e.status==404&&attempt>=2){phase="unrecorded";detail="Windows has no receipt for this repair.";}
-        else detail="Waiting for the Windows repair receipt";
-      }catch(Exception e){detail="Windows recovery receipt unavailable: "+e.getClass().getSimpleName();}
+        if(e.status==404&&attempt>=2){phase="unrecorded";detail="Original Windows repair receipt unrecorded or unavailable.";}
+        else detail="Waiting for original Windows repair receipt";
+      }catch(Exception unavailable){detail="Original repair receipt unavailable";}
       final String state=phase,summary=detail;
       runOnUiThread(()->{
         if(destroyed||!fullRepairInProgress||!ticket.equals(fullRepairTicket))return;
-        if(!"running".equals(state)&&!"restarting".equals(state))prefs.edit().remove("pending_repair_receipt").apply();
-        if("verified".equals(state)){
+        if(!repairBindingCurrent(binding)){fullRepairInProgress=false;setPairingFeedback("Original pairing changed. Repair receipt retained.");return;}
+        boolean terminal=java.util.Set.of("verified","permission_required","link_verified","partial","failed").contains(state);
+        if(terminal&&ticket.equals(prefs.getString("pending_repair_receipt",""))){
+          prefs.edit().remove("pending_repair_receipt").remove("pending_repair_pair_v1").remove("pending_repair_mode_v1").commit();
+        }
+        if(terminal){
           fullRepairInProgress=false;
-          setPairingFeedback("RECOVERY CHECKS VERIFIED\n"+summary);
-          checkHost();updateConnectionIssue();
-        }else if("permission_required".equals(state)){
-          fullRepairInProgress=false;
-          setPairingFeedback("Windows/phone link verified. Android consent required.\n"+summary);
-          checkHost();updateConnectionIssue();
-        }else if("link_verified".equals(state)){
-          fullRepairInProgress=false;
-          setPairingFeedback("Control link verified. Remaining components not verified.\n"+summary);
-          checkHost();updateConnectionIssue();
-        }else if("partial".equals(state)||"failed".equals(state)||"unrecorded".equals(state)||"stale".equals(state)||attempt>=45){
-          fullRepairInProgress=false;
-          setPairingFeedback("Full repair NOT verified. Pairing preserved.\n"+summary);
-          updateConnectionIssue();
+          String heading="verified".equals(state)?"RECOVERY CHECKS VERIFIED":"permission_required".equals(state)?
+            "Windows/phone link verified. Android consent required.":"link_verified".equals(state)?
+            "Control link verified. Remaining components not verified.":"Full repair NOT verified. Pairing preserved.";
+          setPairingFeedback(heading+"\n"+summary);checkHost();updateConnectionIssue();
+        }else if(java.util.Set.of("unrecorded","stale","outcome_unknown").contains(state)||attempt>=45){
+          fullRepairInProgress=false;setPairingFeedback("Repair outcome unconfirmed. Original receipt retained; no replay. Review from Connections.\n"+summary);updateConnectionIssue();
         }else{
-          setPairingFeedback("Recovering entire native connection ("+(attempt+1)+"/46)\n"+summary);
-          handler.postDelayed(()->pollFullRepair(ticket,attempt+1,force),2000);
+          setPairingFeedback("Checking original recovery ("+(attempt+1)+"/46)\n"+summary);
+          handler.postDelayed(()->pollFullRepair(ticket,attempt+1,mode,binding,legacy),2000);
         }
       });
     });
+  }
+  private void clearRepairMonitor(){
+    if(fullRepairInProgress){toast("Wait for the current repair receipt check");return;}
+    String id=prefs.getString("pending_repair_receipt","");
+    if(!id.matches("[a-f0-9]{32}")){toast("No retained repair monitor");return;}
+    new AlertDialog.Builder(this).setTitle("Clear local recovery monitor?")
+      .setMessage("This forgets the local monitor only. It never cancels, repeats or changes the Windows repair. If a repair remains unconfirmed, check it independently before asking for another.")
+      .setNegativeButton("Keep receipt",null).setPositiveButton("Clear monitor",(d,w)->{
+        if(!fullRepairInProgress&&id.equals(prefs.getString("pending_repair_receipt",""))&&prefs.edit().remove("pending_repair_receipt")
+          .remove("pending_repair_pair_v1").remove("pending_repair_mode_v1").commit())setPairingFeedback("Local monitor cleared. No remote operation was submitted.");
+      }).show();
   }
   private void repairDeviceLink(){
     if(!prefs.getString("token","").isEmpty()&&!prefs.getString("url","").isEmpty()){
@@ -2452,6 +2552,7 @@ public final class MainActivity extends Activity {
     LinearLayout recovery=v();recovery.setVisibility(View.GONE);
     button(summary,"Advanced recovery","settings",false,()->recovery.setVisibility(recovery.getVisibility()==View.VISIBLE?View.GONE:View.VISIBLE));
     button(recovery,"Force reinitialize all components","power",false,()->fullRepair(true));
+    button(recovery,"Clear retained repair monitor","activity",false,this::clearRepairMonitor);
     gap(recovery,6);button(recovery,"Cycle status","check",false,this::showCycleStatus);
     wide(summary,recovery);
     gap(summary,10);pairingFeedback=t("Your phone is the controller. Connect once; the Windows worker follows.",12,DesignSystem.MUTED,false);
@@ -5580,6 +5681,12 @@ public final class MainActivity extends Activity {
             item.setMinHeight(dp(44));filter.addView(item,new android.widget.RadioGroup.LayoutParams(0,-2,1));
           }
           filter.check(allId);wide(layout,filter);
+          final java.util.List<String> partnerPackages=new ArrayList<>(),partnerNames=new ArrayList<>();
+          for(var entry:all)if(Boolean.TRUE.equals(bridged.get(entry.getKey()))){partnerPackages.add(entry.getKey());partnerNames.add(entry.getValue());}
+          if(!partnerPackages.isEmpty()){
+            button(layout,"Review app dependency compatibility","activity",false,()->ControlPartnerDependencyPanel.show(this,io,
+              ()->!destroyed&&foregroundActivity()==this,message->new AlertDialog.Builder(this).setMessage(message).setPositiveButton("Close",null).show(),partnerPackages,partnerNames));gap(layout,8);
+          }
           TextView count=t("",12,DesignSystem.MUTED,false);margin(layout,count,4);gap(layout,8);
           ListView list=new ListView(this);
           list.setDivider(new android.graphics.drawable.ColorDrawable(DesignSystem.EDGE));list.setDividerHeight(dp(1));
@@ -5629,6 +5736,7 @@ public final class MainActivity extends Activity {
           AlertDialog dlg=new AlertDialog.Builder(this)
             .setTitle("Installed applications")
             .setView(layout)
+            .setNeutralButton("Retained approvals",(d,w)->showRetainedBridgeApprovals())
             .setNegativeButton("Close",null).create();
           list.setOnItemClickListener((parent,view,position,id)->{
             if(position<0||position>=shown.size())return;
@@ -5642,8 +5750,13 @@ public final class MainActivity extends Activity {
           layout.setFocusableInTouchMode(true);layout.requestFocus();
         });
       }catch(Exception e){
-        runOnUiThread(()->toast("Unable to load installed app list: "+
-          e.getClass().getSimpleName()));
+        runOnUiThread(()->{
+          if(destroyed||foregroundActivity()!=this)return;
+          new AlertDialog.Builder(this).setTitle("Installed application list unavailable")
+            .setMessage("You can still review and revoke local retained bridge approvals without contacting a partner.")
+            .setPositiveButton("Review retained approvals",(d,w)->showRetainedBridgeApprovals())
+            .setNegativeButton("Close",null).show();
+        });
       }
     });
   }
@@ -5702,23 +5815,7 @@ public final class MainActivity extends Activity {
               })
               .setNegativeButton("Back",(d,w)->
                 showAppIntegrationActions(pkg,label,false,false)).show();
-          }else{
-            new AlertDialog.Builder(this)
-              .setTitle(approved?"Revoke this app's bridge?":"Authorize this app?")
-              .setMessage(partnerMessage(pkg,null,"Application: "+label+"\n"+
-                (approved?"Revoking Control's local approval will disable future native calls.":
-                  !library.isEmpty()?"Control pins the installed signing certificate for supported actions. These can include sending a download request to Nexus.":
-                  "Control pins the exact installed application certificate. Only explicitly supported read-only actions can run on the new v1 bridge.")))
-              .setPositiveButton(approved?"Revoke":"Authorize",(d,w)->{
-                try{
-                  AppBridge.approveLocally(this,pkg,!approved);
-                  toast(approved?"Bridge revoked":"Native bridge authorized");
-                }catch(Exception e){
-                  toast("Approval failed: "+e.getClass().getSimpleName());
-                }
-                showAppBridgeApprovals();
-              }).setNegativeButton("Cancel",null).show();
-          }
+          }else showLocalBridgeApprovalReview(pkg,label,approved,!library.isEmpty());
         }else if(which==2 || (writer&&which==3)){
           String action=writer&&which==3?"models.status":"diagnostics.summary";
           if(!bridge||!approved){
@@ -5763,6 +5860,11 @@ public final class MainActivity extends Activity {
     if(!library.isEmpty())settingRow(content,"storage","Open Assistant for local files",
       "Work → + New work → Import a text source (UTF-8, up to 8 MiB). To save JSON, open a result and choose Export result. You choose each file.",
       ()->{dialog.dismiss();showPhoneAiWork();});
+    if(bridge&&approved)settingRow(content,"activity","Review original request receipts",
+      "Open the local exact request journal; choose one status-only provider read. No request is repeated.",()->{
+        dialog.dismiss();if(!destroyed&&foregroundActivity()==this)
+          ControlPartnerReceiptPanel.show(this,io,()->!destroyed&&foregroundActivity()==this,message->new AlertDialog.Builder(this).setMessage(message).setPositiveButton("Close",null).show(),pkg,label);
+      });
     for(int index=0;index<actions.length;index++){
       final int selected=index;
       boolean requiresBridge=index==2||(writer&&index==3)||index==(writer?7:6);
@@ -5773,6 +5875,70 @@ public final class MainActivity extends Activity {
       });
     }
     dialog.show();fitWorkspace(dialog,640);
+  }
+
+  private void showLocalBridgeApprovalReview(String pkg,String label,boolean expectedApproved,boolean nexus){
+    if(destroyed||foregroundActivity()!=this)return;
+    try{
+      PartnerApprovalReview.Review review=AppBridge.reviewLocalApproval(this,pkg);
+      if(review.approved()!=expectedApproved){toast("Bridge approval changed. Review it again.");showAppBridgeApprovals();return;}
+      if(review.approved()){confirmRetainedBridgeRevocation(review,this::showAppBridgeApprovals);return;}
+      var installed=review.installed();var retained=review.retained();
+      String prior=retained.exists()?"\n\nPrevious stored signer pin: "+retained.displayPin()+
+          "\nAuthorizing replaces that stored approval with the exact current signing identity.":"";
+      new AlertDialog.Builder(this).setTitle("Authorize this exact signed app?")
+        .setMessage(label+"\n"+installed.packageName()+"\nProvider: "+installed.authority()+
+          "\nComponent: "+installed.component()+"\nInstalled version code: "+installed.version()+
+          "\nCurrent APK signing certificate SHA-256 set: "+installed.signer()+prior+"\n\n"+
+          (nexus?"Supported approved operations can include sending download requests to Nexus.":
+            "Only explicitly supported approved partner operations are available; partner and Android permissions still apply.")+
+          "\nThe current signer and installed version must still match when you confirm.")
+        .setPositiveButton("Authorize",(d,w)->{
+          if(destroyed||foregroundActivity()!=this)return;
+          try{AppBridge.approveLocally(this,review);toast("Exact signed bridge authorized");}
+          catch(Exception changed){toast("Approval not confirmed. Review the current app and stored approval again.");}
+          showAppBridgeApprovals();
+        }).setNegativeButton("Cancel",null).show();
+    }catch(Exception unavailable){
+      toast("Current signed provider identity could not be verified. No approval granted.");
+      showAppBridgeApprovals();
+    }
+  }
+  private void showRetainedBridgeApprovals(){
+    if(destroyed||foregroundActivity()!=this)return;
+    OwnerWorkspace page=new OwnerWorkspace(this,"Retained bridge approvals");
+    page.add(page.body,page.text("Existing local signing pins only. No partner is contacted. Revocation is available even if an app or its provider is no longer installed.",13,DesignSystem.MUTED,false));
+    try{
+      var rows=AppBridge.retainedLocalApprovals(this);
+      if(rows.isEmpty())page.add(page.body,page.text("No retained bridge approvals.",14,DesignSystem.MUTED,false));
+      for(PartnerApprovalReview.Review row:rows){
+        String state=row.installed()==null?"Installed provider unavailable":
+          row.approved()?"Current signer matches retained approval":"Current signer differs; retained pin is not approved for this signer";
+        page.row("shield",row.retained().packageName(),state,()->{
+          page.dialog.dismiss();confirmRetainedBridgeRevocation(row,this::showRetainedBridgeApprovals);
+        });
+      }
+    }catch(Exception unavailable){
+      page.add(page.body,page.text("Retained approval inventory could not be verified. No policy was changed.",13,DesignSystem.WARNING,false));
+    }
+    page.topAction("Refresh",()->{page.dialog.dismiss();showRetainedBridgeApprovals();});
+    page.show();
+  }
+  private void confirmRetainedBridgeRevocation(PartnerApprovalReview.Review row,Runnable onReturn){
+    if(destroyed||foregroundActivity()!=this||row==null||!row.retained().exists())return;
+    PartnerApprovalReview.Retained retained=row.retained();
+    String state=row.installed()==null?"Installed provider unavailable; the retained pin can still be removed.":
+        row.approved()?"Current installed signer matches this stored pin.":
+          "Current installed signer does not match this stored pin.";
+    new AlertDialog.Builder(this).setTitle("Revoke retained bridge approval?")
+      .setMessage(retained.packageName()+"\nStored signer SHA-256 set: "+retained.displayPin()+"\n"+state+
+        "\n\nRemove only this local approval. Future Control bridge calls under it will be denied. No app is uninstalled or contacted; work already executing is not automatically cancelled.")
+      .setPositiveButton("Revoke",(d,w)->{
+        if(destroyed||foregroundActivity()!=this)return;
+        try{AppBridge.revokeLocally(this,retained);toast("Retained bridge approval revoked");}
+        catch(Exception changed){toast("Revocation not confirmed. Review current approval again.");}
+        onReturn.run();
+      }).setNegativeButton("Cancel",(d,w)->onReturn.run()).show();
   }
 
   private void showPartnerKnowledge(String pkg,String label,boolean bridge,boolean approved){

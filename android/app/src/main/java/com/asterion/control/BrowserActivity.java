@@ -1541,11 +1541,19 @@ public final class BrowserActivity extends Activity {
         final android.webkit.GeolocationPermissions.Callback location;
         final String[] androidPermissions,webResources;
         final String description;
+        final java.util.Set<BrowserSitePermissionIndex.Device> devices;
         SiteRequest(BrowserTab t,String o,android.webkit.PermissionRequest m,
                 android.webkit.GeolocationPermissions.Callback l,String[] p,String[] w,String d){
             tab=t;origin=o;document=t.committedUrl;epoch=t.navigationEpoch;
             scope=siteDeviceOrigin(o);
             media=m;location=l;androidPermissions=p;webResources=w;description=d;
+            java.util.EnumSet<BrowserSitePermissionIndex.Device> requested=java.util.EnumSet.noneOf(BrowserSitePermissionIndex.Device.class);
+            if(l!=null)requested.add(BrowserSitePermissionIndex.Device.LOCATION);
+            if(w!=null)for(String resource:w){
+                if(android.webkit.PermissionRequest.RESOURCE_AUDIO_CAPTURE.equals(resource))requested.add(BrowserSitePermissionIndex.Device.MICROPHONE);
+                else if(android.webkit.PermissionRequest.RESOURCE_VIDEO_CAPTURE.equals(resource))requested.add(BrowserSitePermissionIndex.Device.CAMERA);
+            }
+            devices=java.util.Collections.unmodifiableSet(requested);
         }
     }
     private static String siteDeviceOrigin(String url){
@@ -1557,9 +1565,17 @@ public final class BrowserActivity extends Activity {
         try{return browserPrefs.getBoolean("site_device_block:"+origin,false);}
         catch(ClassCastException corrupt){return true;}
     }
+    private boolean siteRequestResourcesAllowed(SiteRequest request){
+        try{return BrowserSitePermissionIndex.allowsRequest(browserPrefs.getAll(),request.scope,request.devices);}
+        catch(RuntimeException unavailable){return false;}
+    }
+    private boolean siteResourceBlocked(String origin,BrowserSitePermissionIndex.Device device){
+        try{return BrowserSitePermissionIndex.resourceBlocked(browserPrefs.getAll(),origin,device);}
+        catch(RuntimeException unavailable){return true;}
+    }
     private boolean visibleSite(SiteRequest request){
         BrowserTab tab=request.tab;
-        return !siteDeviceBlocked(request.scope)&&!tab.rendererRecovery&&
+        return !siteDeviceBlocked(request.scope)&&siteRequestResourcesAllowed(request)&&!tab.rendererRecovery&&
             BrowserNavigationPolicy.samePermissionDocument(request.document,currentCommittedPageLink(),
                 request.epoch,tab.navigationEpoch)&&
             ControlSecurityPolicy.canRequestBrowserPermission(request.origin,verifiedActiveHttpsOrigin(),
@@ -1678,16 +1694,21 @@ public final class BrowserActivity extends Activity {
         if(tab.privateProfile==null&&origin!=null){
             boolean blocked=siteDeviceBlocked(origin);
             page.heading("This secure origin");
-            page.row("shield",blocked?"Let this site ask again":"Block device requests from this site",
-                blocked?"Requests still require approval each time":"Block camera, microphone and location requests",()->{
+            page.row("shield",blocked?"Remove all-device block":"Block device requests from this site",
+                blocked?"Individual blocks and each owner approval still apply":"Block camera, microphone and location requests",()->{
                     page.dialog.dismiss();
                     if(!sameSiteReview(tab,url,epoch)){notice("The page changed. Review permissions again.");return;}
                     if(blocked){
                         if(browserPrefs.edit().remove("site_device_block:"+origin).commit())
-                            notice("This site may ask again. No device access was granted.");
+                            notice("All-device block removed. Individual blocks still apply; no access granted.");
                         else notice("Site setting could not be saved.");
                     }else confirmSiteDeviceBlock(tab,url,epoch,origin);
                 });
+        }
+        if(tab.privateProfile==null&&origin!=null){
+            addSiteResourceControls(page,origin,()->sameSiteReview(tab,url,epoch),()->{
+                if(sameSiteReview(tab,url,epoch))showSitePermissions();else showSitePermissionCenter();
+            });
         }
         if(tab.privateProfile==null)page.row("settings","All site permissions","Review and revoke access without reopening a site",()->{
             page.dialog.dismiss();showSitePermissionCenter();
@@ -1743,7 +1764,9 @@ public final class BrowserActivity extends Activity {
             if(origins.isEmpty())page.add(page.body,page.text("No blocked sites or open regular-site permission records.",14,DesignSystem.MUTED,false));
             for(String origin:origins){
                 int holders=siteGrantHolders(origin).values().stream().mapToInt(List::size).sum();
-                String state=(siteDeviceBlocked(origin)?"Requests blocked":"May request each time")+
+                long deviceBlocks=java.util.Arrays.stream(BrowserSitePermissionIndex.Device.values()).filter(device->siteResourceBlocked(origin,device)).count();
+                String state=(siteDeviceBlocked(origin)?"All device requests blocked":deviceBlocks>0?
+                    deviceBlocks+" device type(s) blocked; others may ask":"May request each time")+
                     (holders==0?" · No retained grant holders":" · "+holders+(holders==1?" previously granted tab":" previously granted tabs"));
                 page.row("shield",origin,state,()->{page.dialog.dismiss();showSiteOriginPermissionCenter(origin);});
             }
@@ -1775,18 +1798,21 @@ public final class BrowserActivity extends Activity {
         boolean blocked=siteDeviceBlocked(origin);
         page.heading("Standing policy");
         page.add(page.body,page.text(blocked?"Device requests blocked":"No permanent grant. This site may ask each time.",14,DesignSystem.TEXT,false));
-        page.row("shield",blocked?"Let this site ask again":"Block future device requests",
-            blocked?"Remove the site exception, not an Android permission":"Block camera, microphone and location requests",()->{
+        page.row("shield",blocked?"Remove all-device block":"Block future device requests",
+            blocked?"Individual device blocks still apply":"Block camera, microphone and location requests",()->{
                 if(!reviewPermissionCenterOrigin(origin)||siteDeviceBlocked(origin)!=blocked){
                     page.dialog.dismiss();notice("The site policy changed. Review it again.");showSitePermissionCenter();return;
                 }
                 page.dialog.dismiss();
                 if(blocked){
-                    if(browserPrefs.edit().remove("site_device_block:"+origin).commit())notice("This site may ask again. No device access was granted.");
+                    if(browserPrefs.edit().remove("site_device_block:"+origin).commit())notice("All-device block removed. Individual blocks still apply; no access granted.");
                     else notice("Site setting could not be saved.");
                     showSitePermissionCenter();
                 }else confirmSiteDeviceBlock(origin,()->reviewPermissionCenterOrigin(origin)&&!siteDeviceBlocked(origin),this::showSitePermissionCenter);
             });
+        addSiteResourceControls(page,origin,()->reviewPermissionCenterOrigin(origin),()->{
+            if(reviewPermissionCenterOrigin(origin))showSiteOriginPermissionCenter(origin);else showSitePermissionCenter();
+        });
         page.heading("Previous page grants");
         java.util.Map<BrowserActivity,java.util.List<BrowserTab>> holders=siteGrantHolders(origin);
         java.util.Map<String,Integer> devices=new java.util.TreeMap<>();
@@ -1896,6 +1922,94 @@ public final class BrowserActivity extends Activity {
             }
         }
         return holders;
+    }
+    private static java.util.Map<BrowserActivity,java.util.List<BrowserTab>> siteResourceHolders(
+            String origin,BrowserSitePermissionIndex.Device device){
+        java.util.Map<BrowserActivity,java.util.List<BrowserTab>> holders=new java.util.LinkedHashMap<>();
+        for(BrowserActivity browser:new ArrayList<>(openBrowsers))for(BrowserTab tab:browser.tabs){
+            if(tab.privateProfile!=null)continue;
+            java.util.Set<String> granted=tab.grantedDeviceOrigins.get(origin);
+            if(granted!=null&&granted.contains(device.label))
+                holders.computeIfAbsent(browser,ignored->new ArrayList<>()).add(tab);
+        }
+        return holders;
+    }
+    private void addSiteResourceControls(OwnerWorkspace page,String origin,java.util.function.BooleanSupplier stillReviewed,Runnable onReturn){
+        page.heading("Individual device permissions");
+        boolean blanket=siteDeviceBlocked(origin);
+        for(BrowserSitePermissionIndex.Device device:BrowserSitePermissionIndex.Device.values()){
+            boolean blocked=siteResourceBlocked(origin,device);
+            String state=blanket?(blocked?"All-device and individual blocks":"Blocked by all-device setting"):
+                blocked?"Requests blocked by this site setting":device==BrowserSitePermissionIndex.Device.LOCATION&&locationBlocked()?
+                    "Browser location is off; no site access granted":"May request approval once";
+            page.row("shield",device.label+" · "+state,blocked?"Remove individual block; does not grant access":
+                "Block this device for this site only",()->{
+                    page.dialog.dismiss();
+                    if(!stillReviewed.getAsBoolean()||siteResourceBlocked(origin,device)!=blocked||siteDeviceBlocked(origin)!=blanket){
+                        notice("The site policy changed. Review it again.");onReturn.run();return;
+                    }
+                    if(blocked){
+                        new AlertDialog.Builder(this).setTitle("Remove "+device.label.toLowerCase(java.util.Locale.ROOT)+" block?")
+                            .setMessage(origin+"\nOnly this individual site block is removed. Existing all-device policy, Android permissions and each future owner approval still apply.")
+                            .setPositiveButton("Remove block",(d,w)->{
+                                if(!stillReviewed.getAsBoolean()||!siteResourceBlocked(origin,device)||siteDeviceBlocked(origin)!=blanket){
+                                    notice("The site policy changed. Review it again.");onReturn.run();return;
+                                }
+                                String key=BrowserSitePermissionIndex.resourceKey(origin,device);
+                                if(browserPrefs.edit().remove(key).commit())notice("Individual block removed. No device access was granted.");
+                                else{
+                                    // Restore an effective denial in memory, even
+                                    // when Android's preference commit failed.
+                                    browserPrefs.edit().putBoolean(key,true).commit();
+                                    notice("Change could not be saved; the individual block remains.");
+                                }
+                                onReturn.run();
+                            }).setNegativeButton("Cancel",(d,w)->onReturn.run()).show();
+                    }else confirmSiteResourceChange(origin,device,true,stillReviewed,onReturn);
+                });
+            java.util.Map<BrowserActivity,java.util.List<BrowserTab>> holders=siteResourceHolders(origin,device);
+            int count=holders.values().stream().mapToInt(List::size).sum();
+            if(count>0)page.row("shield","End "+device.label.toLowerCase(java.util.Locale.ROOT)+" page access",
+                count+(count==1?" previously approved tab":" previously approved tabs"),()->{
+                    page.dialog.dismiss();confirmSiteResourceChange(origin,device,false,stillReviewed,onReturn);
+                });
+        }
+    }
+    private void confirmSiteResourceChange(String origin,BrowserSitePermissionIndex.Device device,boolean block,
+            java.util.function.BooleanSupplier stillReviewed,Runnable onReturn){
+        java.util.Map<BrowserActivity,java.util.List<BrowserTab>> reviewed=siteResourceHolders(origin,device);
+        int count=reviewed.values().stream().mapToInt(List::size).sum();
+        boolean expectedBlock=siteResourceBlocked(origin,device);
+        if(!stillReviewed.getAsBoolean()||(block?expectedBlock:count==0)){
+            notice("The site or its grants changed. Review permissions again.");onReturn.run();return;
+        }
+        String label=device.label.toLowerCase(java.util.Locale.ROOT);
+        new AlertDialog.Builder(this).setTitle(block?"Block "+label+" requests?":"End previous "+label+" access?")
+            .setMessage(origin+"\n"+(block?"This site cannot request "+label+". Other device permissions are unchanged.":
+                "Future requests remain subject to the existing site policy.")+
+                (count>0?"\nClose "+count+(count==1?" tab":" tabs")+" that previously received "+label+" access. Unsaved work may be lost.":""))
+            .setPositiveButton(block?"Block device":"Close reviewed tabs",(d,w)->{
+                if(!stillReviewed.getAsBoolean()||siteResourceBlocked(origin,device)!=expectedBlock||
+                    !reviewed.equals(siteResourceHolders(origin,device))){
+                    notice("Site policy or grant holders changed. Review permissions again.");onReturn.run();return;
+                }
+                if(block){
+                    if(!browserPrefs.edit().putBoolean(BrowserSitePermissionIndex.resourceKey(origin,device),true).commit()){
+                        notice("Individual block could not be confirmed as saved.");onReturn.run();return;
+                    }
+                    for(BrowserActivity browser:new ArrayList<>(openBrowsers)){
+                        SiteRequest pending=browser.pendingSiteRequest;
+                        if(pending!=null&&origin.equals(pending.scope)&&pending.devices.contains(device))
+                            browser.finishSiteRequest(pending,false);
+                    }
+                }
+                boolean retired=true;
+                for(java.util.Map.Entry<BrowserActivity,java.util.List<BrowserTab>> holder:reviewed.entrySet())
+                    if(!holder.getKey().retireSiteGrantTabs(holder.getValue()))retired=false;
+                notice(!retired?(block?"Future requests blocked; some reviewed tabs could not be retired.":
+                    "Some reviewed tabs could not be retired."):block?"Individual site requests blocked.":"Reviewed device-grant tabs closed.");
+                onReturn.run();
+            }).setNegativeButton("Cancel",(d,w)->onReturn.run()).show();
     }
     private void confirmSiteDeviceBlock(BrowserTab tab,String url,long epoch,String origin){
         confirmSiteDeviceBlock(origin,()->sameSiteReview(tab,url,epoch)&&!siteDeviceBlocked(origin),()->{});
@@ -4844,12 +4958,60 @@ public final class BrowserActivity extends Activity {
     private void reviewPasswordAccount(ControlPasswordVault.AccountSummary row,
             java.util.function.BooleanSupplier valid,Runnable resume){
         if(!valid.getAsBoolean()){notice("Vault authorization expired");return;}
-        AlertDialog dialog=new AlertDialog.Builder(this).setTitle("Saved login")
-            .setMessage(row.origin()+"\n"+row.username()+"\n\nChange only the saved vault record, or remove it. Website sessions are unaffected.")
-            .setPositiveButton("Edit password",(d,w)->editReviewedPassword(row,valid,resume))
-            .setNeutralButton("Remove",(d,w)->confirmRemoveReviewedPassword(row,valid,resume))
+        LinearLayout details=DesignSystem.vertical(this);details.setPadding(dp(20),dp(10),dp(20),dp(10));
+        add(details,label(row.origin()+"\n"+row.username(),15,DesignSystem.TEXT,true));
+        add(details,label("Change only this saved vault record, or remove it. Website and app sessions are unaffected.",
+            13,DesignSystem.MUTED,false));
+        AlertDialog dialog=new AlertDialog.Builder(this).setTitle("Saved login").setView(details)
             .setNegativeButton("Back",(d,w)->resume.run()).create();
+        add(details,control("Change saved username",()->{
+            dialog.dismiss();editReviewedUsername(row,valid,resume);
+        }));
+        add(details,control("Edit saved password",()->{
+            dialog.dismiss();editReviewedPassword(row,valid,resume);
+        }));
+        add(details,control("Remove saved login",()->{
+            dialog.dismiss();confirmRemoveReviewedPassword(row,valid,resume);
+        }));
         if(dialog.getWindow()!=null)dialog.getWindow().addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE);
+        dialog.show();guardPasswordDialog(dialog,valid);
+    }
+    private void editReviewedUsername(ControlPasswordVault.AccountSummary row,
+            java.util.function.BooleanSupplier valid,Runnable resume){
+        if(!valid.getAsBoolean()){notice("Vault authorization expired");return;}
+        LinearLayout form=DesignSystem.vertical(this);form.setPadding(dp(22),dp(8),dp(22),dp(8));
+        add(form,label("Exact saved scope: "+row.origin()+"\nOnly the account identifier changes. The saved password stays encrypted; no website or app is contacted.",
+            13,DesignSystem.MUTED,false));
+        EditText username=new EditText(this);username.setSingleLine(true);username.setHint("Corrected username or email");
+        username.setInputType(InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS);
+        username.setImeOptions(android.view.inputmethod.EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING);
+        username.setSaveEnabled(false);username.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO);
+        username.setText(row.username());username.setSelection(username.length());add(form,username);
+        AlertDialog dialog=new AlertDialog.Builder(this).setTitle("Change saved username").setView(form)
+            .setPositiveButton("Save",null).setNegativeButton("Cancel",(d,w)->resume.run()).create();
+        if(dialog.getWindow()!=null)dialog.getWindow().addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE);
+        dialog.setOnDismissListener(d->username.setText(""));
+        dialog.setOnShowListener(d->dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{
+            if(!valid.getAsBoolean()){dialog.dismiss();notice("The page or vault authorization changed.");return;}
+            String next=username.getText().toString();
+            if(next.isBlank()||next.length()>256){username.setError("Enter a username or email");return;}
+            try{
+                ControlPasswordVault.RenameResult result=ControlPasswordVault.renameReviewed(this,row,next);
+                if(result==ControlPasswordVault.RenameResult.TARGET_EXISTS){
+                    username.setError("That account already exists here. No login was overwritten.");return;
+                }
+                if(result==ControlPasswordVault.RenameResult.UNCHANGED){
+                    username.setError("Enter a different account identifier.");return;
+                }
+                dialog.dismiss();
+                notice(result==ControlPasswordVault.RenameResult.RENAMED?"Saved username changed. Password and sign-in sessions unchanged.":
+                    "The saved login changed. Review it again.");
+                if(valid.getAsBoolean())resume.run();
+            }catch(Exception unavailable){
+                dialog.dismiss();notice("Username change could not be confirmed. Refresh the vault.");
+                if(valid.getAsBoolean())resume.run();
+            }
+        }));
         dialog.show();guardPasswordDialog(dialog,valid);
     }
     private void confirmRemoveReviewedPassword(ControlPasswordVault.AccountSummary row,

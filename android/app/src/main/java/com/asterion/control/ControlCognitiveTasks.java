@@ -1069,6 +1069,19 @@ public final class ControlCognitiveTasks implements AutoCloseable {
             .put("health",copy(health)).put("persistenceProblem",persistenceProblem).put("persistenceRetryable",retryableWrite);
     }
     public synchronized JSONObject task(String id)throws Exception{return publicTask(requireTask(id));}
+    /** Coarse live Work status only; never copy requests, results or task payloads. */
+    synchronized JSONArray presenceStatusRows()throws Exception{
+        JSONArray rows=new JSONArray();
+        for(JSONObject task:tasks.values()){
+            String status=task.optString("status");
+            if("running".equals(status)&&!active.containsKey(task.getString("id"))&&!persistenceProblem.isEmpty())status="blocked";
+            JSONObject row=new JSONObject().put("status",status);
+            JSONObject reassessment=task.optJSONObject("semanticReassessment");
+            if(reassessment!=null&&Boolean.TRUE.equals(reassessment.opt("reassessmentRequired")))row.put("semanticReassessment",new JSONObject().put("reassessmentRequired",true));
+            rows.put(row);
+        }
+        return rows;
+    }
     synchronized boolean hasAutomaticWork(String project,String conversation,java.util.function.BooleanSupplier cancelled)throws Exception{
         for(JSONObject task:tasks.values()){
             if(cancelled.getAsBoolean())throw new InterruptedException("work_retrieval_cancelled");
@@ -1446,6 +1459,13 @@ public final class ControlCognitiveTasks implements AutoCloseable {
         if(!packed)return selected;
         JSONObject current=reviewedSequencePredecessor(selected.getString("taskId"),selected.getString("resultDigest"),project,true);
         current.put("request",copy(requireTask(selected.getString("taskId")).getJSONObject("request")));return current;
+    }
+    /** Review a compact exact existing predecessor without copying its packed
+     * weights into the UI or opening an assessment/training invocation. */
+    synchronized JSONObject reviewedSequenceModelReport(String id,String digest,String project,String conversation)throws Exception{
+        if(!reviewedResultCurrent(id,digest,project,conversation))throw new SecurityException("Original reviewed model withdrawn");
+        JSONObject descriptor=reviewedSequencePredecessor(id,digest,project,false),task=requireTask(id),request=task.getJSONObject("request");
+        return ControlNativeModelReview.project(descriptor,request,task.getJSONObject("result")).put("reviewedSourceRequest",copy(request));
     }
     synchronized JSONArray reviewedSequencePredecessorChoices(String project)throws Exception{
         JSONArray choices=new JSONArray();

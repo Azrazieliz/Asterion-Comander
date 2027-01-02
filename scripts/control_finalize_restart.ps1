@@ -1,6 +1,7 @@
 # Finalize an explicitly requested force-reinitialize after the originating API job exits.
 # Refuse restarting an in-use worker. No token rotation, clearing, or re-pairing.
-param([ValidatePattern('^[0-9a-f]{32}$')][string]$RepairId)
+param([ValidatePattern('^[0-9a-f]{32}$')][string]$RepairId,
+      [ValidatePattern('^([0-9a-f]{64})?$')][string]$ExpectedScope='')
 $ErrorActionPreference='Stop'
 . (Join-Path $PSScriptRoot 'control_repair_evidence.ps1')
 $state=Join-Path $env:LOCALAPPDATA 'AsterionControl'
@@ -17,15 +18,18 @@ Start-Sleep -Seconds 8
 try{
   $receipt=Get-Content $file -Raw | ConvertFrom-Json
   if($receipt.id -ne $RepairId -or $receipt.mode -ne 'force'){exit 2}
+  $scopeCheck={Assert-ControlRepairAuthority $state $RepairId 'force' $ExpectedScope}
+  & $scopeCheck
   $steps=@{}
   foreach($property in $receipt.steps.PSObject.Properties){$steps[$property.Name]=$property.Value}
   Save-Result 'restarting' $false '' $steps
-  & (Join-Path $PSScriptRoot 'restart_control_worker.ps1') | Out-Null
+  & $scopeCheck
+  & (Join-Path $PSScriptRoot 'restart_control_worker.ps1') -RepairId $RepairId -ExpectedScope $ExpectedScope | Out-Null
   if($LASTEXITCODE -ne 0){throw 'Windows worker restart did not complete'}
   $steps['windows_restart']='executed; verifying'
   Save-Result 'restarting' $false '' $steps
   $token=(Get-Content (Join-Path $state 'control-token.txt') -Raw).Trim()
-  $outcome=Measure-ControlRepairLink $state $token 25
+  $outcome=Measure-ControlRepairLink $state $token 25 $scopeCheck
   foreach($key in $outcome.steps.Keys){$steps[$key]=$outcome.steps[$key]}
   $steps['windows_restart']='completed'
   Save-Result $outcome.phase $outcome.ok $outcome.error $steps

@@ -53,7 +53,7 @@ class Rooms(unittest.TestCase):
         self.assertIn('if(old!=null)old.close();',panel[panel.index('private void closeDialogue()'):panel.index('private void clearBorrow()')])
         self.assertIn('if(dialogue!=null&&dialogue.closed())dialogue=null;',panel)
         self.assertIn('new NativeVoiceTurnPanel(this,resident,characters::roomResident)',activity)
-        self.assertIn('if(!"Presence".equals(selection))closeElysiumRoom();',activity)
+        self.assertIn('if(!"Presence".equals(selection)){closeElysiumRoom();closePresenceVoiceTurn();}',activity)
         self.assertIn('roomResident!=null?"Close · return to room":"Close"',voice)
         self.assertIn('workspacePresence.bindSpeechPresentation(()->exact.presentation(status.epoch()))',voice)
         self.assertIn('boolean closed(){return closed;}',voice)

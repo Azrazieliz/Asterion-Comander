@@ -30,7 +30,7 @@ public class ElysiumPresenceView extends View {
     private float accent,lean,brace,targetLean,targetBrace;
     private float valence=target.valence(),arousal=target.arousal(),curiosity=target.curiosity();
     private float confidence=target.confidence(),openness=target.openness(),attention=target.attention(),work;
-    enum Surface { OVERLAY, WORKSPACE }
+    enum Surface { OVERLAY, WORKSPACE, CHAT }
     private enum WorkStatus {
         UNKNOWN("work status unknown"), AVAILABLE("available"), PAUSED("work paused"), BLOCKED("work blocked"),
         QUEUED("work queued"), RUNNING("attending to active work");
@@ -64,7 +64,7 @@ public class ElysiumPresenceView extends View {
 
     String appearanceDescription(){return "";}
     final void describe(){
-        String action=surface==Surface.WORKSPACE?"open presence controls":"continue your conversation";
+        String action=surface==Surface.WORKSPACE?"open presence controls":surface==Surface.CHAT?"open native conversation":"continue your conversation";
         // The workspace can describe its visible counts. Keep the system overlay
         // at its existing coarse status; never put task details into this label.
         String status=surface==Surface.WORKSPACE?workSummary.accessible():workSummary.status().label;

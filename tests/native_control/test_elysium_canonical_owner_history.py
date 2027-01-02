@@ -89,6 +89,18 @@ class CanonicalOwnerHistoryTests(unittest.TestCase):
                         check(admission.sources().get(1).getString("sourceRoot").startsWith("reviewed-elysium-assistant-history:")&&admission.sources().get(1).getString("text").contains("actualPriorAssistantRoleNotOwnerStatement=true"));
                         JSONObject altered=new JSONObject().put("sourceRoot","reviewed-project:x").put("kind","document").put("text","changed owner statement");
                         check(!admission.pin().matches(altered));
+                        JSONObject later=new JSONObject().put("sourceRoot","reviewed-project:later").put("kind","document").put("text","new relevant original passage");
+                        var incoming=new ElysiumCanonicalHistory.Admission(new ElysiumCanonicalHistory.Pin("Project A","conversation-1","row",Map.of(later.getString("sourceRoot"),ControlCognitiveTasks.requestSha256(later)),true),List.of(later));
+                        var merged=ElysiumCanonicalHistory.extend(admission.pin(),admission.sources(),incoming,1000,source->30L);
+                        check(merged.sources().size()==4&&merged.pin().matches(later)&&merged.pin().matches(admission.sources().get(0)));
+                        var budget=ElysiumCanonicalHistory.extend(admission.pin(),admission.sources(),incoming,0,source->30L);
+                        check(budget.sources().size()==3&&budget.pin().partial()&&!budget.pin().matches(later));
+                        var duplicate=ElysiumCanonicalHistory.extend(merged.pin(),merged.sources(),incoming,0,source->30L);
+                        check(duplicate.sources().size()==4);
+                        var edited=new ElysiumCanonicalHistory.Admission(new ElysiumCanonicalHistory.Pin("Project A","conversation-1","edited",incoming.pin().sourceDigests(),false),incoming.sources());
+                        try{ElysiumCanonicalHistory.extend(merged.pin(),merged.sources(),edited,1000,source->30L);throw new AssertionError();}catch(SecurityException expected){}
+                        var alteredCandidate=new ElysiumCanonicalHistory.Admission(new ElysiumCanonicalHistory.Pin("Project A","conversation-1","row",Map.of(altered.getString("sourceRoot"),ControlCognitiveTasks.requestSha256(altered)),true),List.of(altered));
+                        try{ElysiumCanonicalHistory.extend(admission.pin(),admission.sources(),alteredCandidate,1000,source->30L);throw new AssertionError();}catch(SecurityException expected){}
                         ControlAssistantMemory.currentPin="edited";check(!admission.pin().current(app));
                         try{ElysiumCanonicalHistory.open(app,"Project A","conversation-1","x",()->false);throw new AssertionError();}catch(InterruptedException expected){}
                         ControlAssistantMemory.currentPin="row";ControlAssistantMemory.invalidSource=true;
@@ -115,6 +127,16 @@ class CanonicalOwnerHistoryTests(unittest.TestCase):
         self.assertIn("CURRENT_CANONICAL_OWNER_HISTORY.remove(conversation(),old)",lease)
         self.assertIn("retireSources(canonicalOwnerSources)",lease)
         self.assertIn('refreshCanonicalOwnerHistory("",engine,cancelled,false)',lease)
+        self.assertIn('canonicalHistoryEpoch!=historyEpoch',lease)
+        self.assertIn('old!=null&&!old.rowPin().equals(opened.pin().rowPin())',lease)
+        self.assertIn('ElysiumCanonicalHistory.extend(old,canonicalOwnerSources.values(),opened,additionalSourceBudget()',lease)
+        self.assertIn('old!=null&&(!old.partial()||queryPin.equals(canonicalOwnerQueryPin))',lease)
+        self.assertIn('canonicalOwnerAttempted=!enabled;canonicalOwnerQueryPin=""',lease)
+        overlay=(SRC/"ElysiumOverlayService.java").read_text(encoding="utf-8")
+        self.assertIn('project.equals(owner.project)&&conversation.equals(owner.id)&&!owner.privateWindows()&&!AssistantSession.INSTANCE.deletingConversation()',overlay)
+        self.assertEqual(overlay.count('Refresh selected Chat history on next turn'),2)
+        self.assertIn('session.pauseForSourceChange();if(lease.configureCanonicalHistory(true))',overlay)
+        self.assertEqual(overlay.count('lease.configureCanonicalHistory(false)'),2)
         runtime=(SRC/"ControlCognitionRuntime.java").read_text(encoding="utf-8")
         self.assertIn("ownerHistory&&canonicalOwner.matches(source)",runtime)
         self.assertIn("!roots.containsAll(canonicalOwner.sourceDigests().keySet())",runtime)

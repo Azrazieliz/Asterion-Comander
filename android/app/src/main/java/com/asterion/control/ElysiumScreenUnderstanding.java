@@ -27,6 +27,7 @@ final class ElysiumScreenUnderstanding {
     interface Engine {
         JSONObject ask(JSONObject request,JSONObject context,Set<String> priorTurns,BooleanSupplier cancelled)throws Exception;
         default ElysiumCanonicalHistory.Admission canonicalOwnerHistory(String question,BooleanSupplier cancelled)throws Exception{return null;}
+        default boolean canonicalOwnerHistoryAllowed(){return false;}
         default JSONObject observeLiveDemand(String exact,String acousticHint,JSONObject prior,BooleanSupplier cancelled)throws Exception{return null;}
         default JSONObject observeLiveDemand(String exact,String acousticHint,JSONObject prior,String invocation,String originalSource,String sourcePacketLease,JSONObject existingVoiceWindow,BooleanSupplier cancelled)throws Exception{return observeLiveDemand(exact,acousticHint,prior,cancelled);}
         default JSONObject observeVoicePrefix(NativeVoiceRuntime.ProvisionalHypothesis source,String invocation,JSONObject context,BooleanSupplier cancelled)throws Exception{return null;}
@@ -367,31 +368,47 @@ final class ElysiumScreenUnderstanding {
         }
         private final LinkedHashMap<String,JSONObject> canonicalOwnerSources=new LinkedHashMap<>();
         private ElysiumCanonicalHistory.Pin canonicalOwnerPin;
-        private boolean canonicalOwnerAttempted;
+        private boolean canonicalOwnerAttempted,canonicalHistoryEnabled=true;
+        private String canonicalOwnerQueryPin="";
+        private long canonicalHistoryEpoch;
         private synchronized void retireCanonicalOwnerHistory(){
-            ElysiumCanonicalHistory.Pin old=canonicalOwnerPin;canonicalOwnerPin=null;if(old!=null)CURRENT_CANONICAL_OWNER_HISTORY.remove(conversation(),old);
+            canonicalHistoryEpoch++;ElysiumCanonicalHistory.Pin old=canonicalOwnerPin;canonicalOwnerPin=null;if(old!=null)CURRENT_CANONICAL_OWNER_HISTORY.remove(conversation(),old);
             String before=sourceCacheScope;if(!canonicalOwnerSources.isEmpty())retireSources(canonicalOwnerSources);
             if(before!=null&&sourceCacheScope==null){ // No stale imported meaning on failed native retirement.
                 discourse=null;lastCommittedUtteranceSource=null;utteranceSources.clear();voiceSources.clear();retireUntranscribedAcousticSources();presenceReceipts.clear();CURRENT_PRESENCE_RECEIPTS.remove(conversation());formingVoice=null;interruptedVoice=null;interruptedNativeFrontier=null;previousNativeVisualContext=null;
             }
             try{prunePresenceReceipts();}catch(Exception unavailable){/* exact native retirement remains authoritative */}
         }
-        /** Revalidate the exact selected encrypted row, not all private chat
-         * history. If edited/deleted, retract only the admitted canonical
-         * sources. A newly selected canonical history requires a new opening. */
+        synchronized boolean canonicalHistoryEnabled(){return canonicalHistoryEnabled;}
+        /** Explicit owner source selection, not automatic new history access.
+         * Retire obsolete native roots and pending objectives before re-opening
+         * this same selected encrypted row on the next submitted question. */
+        synchronized boolean configureCanonicalHistory(boolean enabled){
+            if(!anchoredForeground()||!current())return false;
+            cancelActiveTurn();pendingDialogue=null;ordinaryExchange=null;sourceGeneration++;
+            retireCanonicalOwnerHistory();canonicalHistoryEnabled=enabled;canonicalOwnerAttempted=!enabled;canonicalOwnerQueryPin="";
+            return true;
+        }
+        /** Revalidate the exact selected row. For partial retrieval, a later
+         * question can discover omitted passages within that same row and
+         * physical memory allowance, preserving already admitted roots. An
+         * edited row is not silently selected: only owner refresh reopens it. */
         private void refreshCanonicalOwnerHistory(String question,Engine engine,BooleanSupplier cancelled,boolean allowOpen)throws Exception{
-            if(!anchoredForeground())return;ElysiumCanonicalHistory.Pin old;
-            synchronized(this){check(cancelled);old=canonicalOwnerPin;if(old==null&&(!allowOpen||canonicalOwnerAttempted))return;canonicalOwnerAttempted=true;}
-            if(old!=null){boolean valid=false;try{valid=old.current(app);}catch(Exception unavailable){}
-                if(!valid)synchronized(this){if(canonicalOwnerPin==old)retireCanonicalOwnerHistory();}return;}
+            if(!anchoredForeground())return;ElysiumCanonicalHistory.Pin old;long historyEpoch;String queryPin=ControlReviewedEvidence.sha(question);
+            synchronized(this){check(cancelled);old=canonicalOwnerPin;historyEpoch=canonicalHistoryEpoch;if(!canonicalHistoryEnabled){if(old!=null)retireCanonicalOwnerHistory();return;}}
+            if(old!=null){boolean valid=false;try{valid=engine.canonicalOwnerHistoryAllowed()&&old.current(app);}catch(Exception unavailable){}
+                if(!valid){synchronized(this){if(canonicalOwnerPin==old)retireCanonicalOwnerHistory();}return;}}
+            synchronized(this){check(cancelled);if(canonicalHistoryEpoch!=historyEpoch||canonicalOwnerPin!=old||!canonicalHistoryEnabled||!engine.canonicalOwnerHistoryAllowed()||!allowOpen)return;
+                if(old==null&&canonicalOwnerAttempted||old!=null&&(!old.partial()||queryPin.equals(canonicalOwnerQueryPin)))return;
+                canonicalOwnerAttempted=true;canonicalOwnerQueryPin=queryPin;}
             ElysiumCanonicalHistory.Admission opened;
             try{opened=engine.canonicalOwnerHistory(question,cancelled);}catch(InterruptedException stopped){throw stopped;}catch(Exception|OutOfMemoryError unavailable){return;}
             if(opened==null)return;
-            synchronized(this){check(cancelled);if(!opened.pin().current(app))return;
-                long bytes=0;for(JSONObject source:opened.sources())bytes=Math.addExact(bytes,sourceBytes(source));
-                if(bytes>additionalSourceBudget())return;
-                for(JSONObject source:opened.sources())canonicalOwnerSources.put(source.getString("sourceRoot"),source);
-                canonicalOwnerPin=opened.pin();CURRENT_CANONICAL_OWNER_HISTORY.put(conversation(),canonicalOwnerPin);
+            synchronized(this){check(cancelled);if(canonicalHistoryEpoch!=historyEpoch||!canonicalHistoryEnabled||canonicalOwnerPin!=old||!engine.canonicalOwnerHistoryAllowed()||!opened.pin().current(app))return;
+                if(old!=null&&!old.rowPin().equals(opened.pin().rowPin())){retireCanonicalOwnerHistory();return;}
+                var extended=ElysiumCanonicalHistory.extend(old,canonicalOwnerSources.values(),opened,additionalSourceBudget(),this::sourceBytes);
+                canonicalOwnerSources.clear();for(JSONObject source:extended.sources())canonicalOwnerSources.put(source.getString("sourceRoot"),source);
+                canonicalOwnerPin=extended.pin();CURRENT_CANONICAL_OWNER_HISTORY.put(conversation(),canonicalOwnerPin);
             }
         }
         private JSONArray currentReviewedSources()throws Exception{

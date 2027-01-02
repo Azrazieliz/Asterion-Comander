@@ -34,6 +34,28 @@ class PermissionIndexProof {
         expected.remove("https://b.example:8443");
         if(!BrowserSitePermissionIndex.blockedOrigins(settings,origin->
                 origin.matches("https://[a-z.]+(?::[0-9]+)?")).equals(expected))throw new AssertionError("Owner reset not reflected");
+        var camera=BrowserSitePermissionIndex.Device.CAMERA;
+        var microphone=BrowserSitePermissionIndex.Device.MICROPHONE;
+        var location=BrowserSitePermissionIndex.Device.LOCATION;
+        String independent="https://single.example",port="https://single.example:8443";
+        settings.put(BrowserSitePermissionIndex.resourceKey(independent,camera),true);
+        settings.put(BrowserSitePermissionIndex.resourceKey(port,microphone),"corrupt");
+        expected.add(independent);expected.add(port);
+        if(!BrowserSitePermissionIndex.blockedOrigins(settings,origin->
+                origin.matches("https://[a-z.]+(?::[0-9]+)?")).equals(expected))throw new AssertionError("Individual origins not enumerated");
+        if(BrowserSitePermissionIndex.allowsRequest(settings,independent,Set.of(camera)))throw new AssertionError("Camera block lost");
+        if(BrowserSitePermissionIndex.allowsRequest(settings,independent,Set.of(camera,microphone)))throw new AssertionError("Combined request bypass");
+        if(!BrowserSitePermissionIndex.allowsRequest(settings,independent,Set.of(microphone,location)))throw new AssertionError("Unrelated requests blocked");
+        if(!BrowserSitePermissionIndex.allowsRequest(settings,port,Set.of(camera)))throw new AssertionError("Cross-port block");
+        if(BrowserSitePermissionIndex.allowsRequest(settings,port,Set.of(microphone)))throw new AssertionError("Corrupt block weakened");
+        if(BrowserSitePermissionIndex.allowsRequest(settings,"https://a.example",Set.of(location)))throw new AssertionError("Blanket block bypass");
+        if(BrowserSitePermissionIndex.allowsRequest(settings,independent,Set.of()))throw new AssertionError("Empty request accepted");
+        settings.remove(BrowserSitePermissionIndex.resourceKey(independent,camera));
+        if(!BrowserSitePermissionIndex.allowsRequest(settings,independent,Set.of(camera)))throw new AssertionError("Individual reset not reflected");
+        expected.remove(independent);
+        if(!BrowserSitePermissionIndex.blockedOrigins(settings,origin->
+                origin.matches("https://[a-z.]+(?::[0-9]+)?")).equals(expected))throw new AssertionError("Removed individual block retained");
+        System.out.println("12 blanket and individual permission policy checks passed");
     }
 }
 ''')
@@ -60,5 +82,14 @@ class PermissionIndexProof {
         block=s[s.index("private void confirmSiteDeviceBlock("):s.index("private boolean retireSiteGrantTabs(")]
         self.assertLess(block.index('putBoolean("site_device_block:"+origin,true).commit()'),block.index("retireSiteGrantTabs(holder.getValue())"))
         self.assertIn("!stillReviewed.getAsBoolean()||!reviewed.equals",block)
+        self.assertIn("siteRequestResourcesAllowed(request)",s[s.index("private boolean visibleSite("):s.index("private void requestMediaPermission(")])
+        self.assertIn("BrowserSitePermissionIndex.allowsRequest(browserPrefs.getAll(),request.scope,request.devices)",s)
+        selective=s[s.index("private static java.util.Map<BrowserActivity,java.util.List<BrowserTab>> siteResourceHolders("):s.index("private void confirmSiteDeviceBlock(")]
+        self.assertIn("granted.contains(device.label)",selective)
+        self.assertIn("pending.devices.contains(device)",selective)
+        self.assertIn("!reviewed.equals(siteResourceHolders(origin,device))",selective)
+        self.assertLess(selective.index("putBoolean(BrowserSitePermissionIndex.resourceKey(origin,device),true).commit()"),selective.index("retireSiteGrantTabs(holder.getValue())"))
+        self.assertNotIn(".grant(",selective)
+        self.assertNotIn("requestPermissions(",selective)
 
 if __name__=="__main__":unittest.main()

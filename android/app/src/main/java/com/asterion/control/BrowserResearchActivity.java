@@ -25,6 +25,8 @@ public final class BrowserResearchActivity extends Activity {
     private volatile boolean alive=true;
     private JSONArray sources=new JSONArray();
     private final java.util.concurrent.atomic.AtomicLong searchGeneration=new java.util.concurrent.atomic.AtomicLong();
+    private final java.util.concurrent.atomic.AtomicLong revisionGeneration=new java.util.concurrent.atomic.AtomicLong();
+    private static final int REVISION_PAGE=8;
     private static final int SEARCH_PAGE=10;
     private record SearchResult(String query,java.util.List<BrowserResearchSearch.Hit> hits,int scanned,int unavailable){}
     private int dp(int x){return DesignSystem.dp(this,x);}
@@ -54,6 +56,7 @@ public final class BrowserResearchActivity extends Activity {
         attachButton=action("Use in Chat",this::attachToChat);attachButton.setEnabled(false);bar.addView(attachButton,new LinearLayout.LayoutParams(0,-2,1));
         bar.addView(action("Back",this::finish),new LinearLayout.LayoutParams(0,-2,1));root.addView(bar);
         root.addView(action("Search captured evidence",this::searchEvidence));
+        root.addView(action("Compare captured revisions",this::chooseRevisionPair));
         status=label("",13,DesignSystem.MUTED,false);root.addView(status);
         ScrollView scroll=new ScrollView(this);body=DesignSystem.vertical(this);scroll.addView(body);
         root.addView(scroll,new LinearLayout.LayoutParams(-1,0,1));setContentView(root);root.requestApplyInsets();
@@ -324,6 +327,166 @@ public final class BrowserResearchActivity extends Activity {
             });}
         });
     }
+    private boolean revisionCurrent(long generation){
+        return alive&&!isFinishing()&&revisionGeneration.get()==generation;
+    }
+    private void chooseRevisionPair(){
+        JSONArray rows=sources;
+        if(rows.length()<2){status.setText("Pin at least two captures to compare revisions.");return;}
+        String[] names=new String[rows.length()];
+        for(int i=0;i<names.length;i++){
+            JSONObject row=rows.optJSONObject(i);String sha=row.optString("sha256");
+            names[i]=row.optString("name")+" · "+sha.substring(0,Math.min(12,sha.length()));
+        }
+        new AlertDialog.Builder(this).setTitle("Choose earlier capture")
+            .setItems(names,(d,first)->{
+                if(!alive||isFinishing()||first<0||first>=rows.length())return;
+                ArrayList<JSONObject> later=new ArrayList<>();ArrayList<String> labels=new ArrayList<>();
+                for(int i=0;i<rows.length();i++)if(i!=first){later.add(rows.optJSONObject(i));labels.add(names[i]);}
+                new AlertDialog.Builder(this).setTitle("Choose later capture")
+                    .setItems(labels.toArray(new String[0]),(x,which)->{
+                        if(which>=0&&which<later.size())reviewRevisionPair(rows.optJSONObject(first),later.get(which));
+                    }).setNegativeButton("Cancel",null).show();
+            }).setNegativeButton("Cancel",null).show();
+    }
+    private BrowserResearchRevision.Capture readRevision(JSONObject row)throws Exception{
+        String id=row.getString("id"),digest=row.getString("sha256");
+        String raw=ControlAssistantMemory.readProjectSource(this,BrowserResearchText.PROJECT,id);
+        var capture=BrowserResearchRevision.capture(id,digest,raw);
+        if(!ControlAssistantMemory.projectSourceRevisionCurrent(this,BrowserResearchText.PROJECT,id,digest))
+            throw new SecurityException("Capture no longer current");
+        return capture;
+    }
+    private void reviewRevisionPair(JSONObject first,JSONObject second){
+        long generation=revisionGeneration.incrementAndGet();
+        status.setText("Reading exact capture revisions…");
+        io.execute(()->{
+            try{
+                var a=readRevision(first);var b=readRevision(second);
+                runOnUiThread(()->{
+                    if(!revisionCurrent(generation))return;
+                    if(a.time().isAfter(b.time())){
+                        status.setText("The selected earlier capture is newer. Choose the chronological order again.");
+                        chooseRevisionPair();return;
+                    }
+                    String address=a.address().equals(b.address())?
+                        "Same recorded URL path. Query and fragment were removed, so this does not prove identical underlying page state.":
+                        "Recorded addresses differ. This is a comparison of two saved texts, not a confirmed revision history of one page.";
+                    String chronology=a.time().equals(b.time())?"\nBoth capture timestamps are equal; chronology is not established.":"";
+                    new AlertDialog.Builder(this).setTitle("Review captured versions")
+                        .setMessage("Earlier capture\n"+a.provenance()+"\n\nLater capture\n"+b.provenance()+
+                            "\n\n"+address+chronology+"\nOnly retained rendered text will be compared. No live website is consulted.")
+                        .setPositiveButton("Compare retained text",(d,w)->compareRevisions(generation,first,second,a,b))
+                        .setNegativeButton("Cancel",null).show();
+                });
+            }catch(Exception unavailable){runOnUiThread(()->{
+                if(revisionCurrent(generation))status.setText("One or both exact captured revisions are unavailable.");
+            });}
+        });
+    }
+    private void compareRevisions(long generation,JSONObject first,JSONObject second,
+            BrowserResearchRevision.Capture reviewedEarlier,BrowserResearchRevision.Capture reviewedLater){
+        if(!revisionCurrent(generation))return;
+        AlertDialog progress=new AlertDialog.Builder(this).setTitle("Comparing captured text")
+            .setMessage("Aligning exact saved text without opening a website…")
+            .setNegativeButton("Cancel",(d,w)->revisionGeneration.compareAndSet(generation,generation+1)).create();
+        progress.setOnCancelListener(d->revisionGeneration.compareAndSet(generation,generation+1));progress.show();
+        io.execute(()->{
+            try{
+                var a=readRevision(first);var b=readRevision(second);
+                if(!a.equals(reviewedEarlier)||!b.equals(reviewedLater))throw new SecurityException("Reviewed capture changed");
+                var comparison=BrowserResearchRevision.compare(a,b,()->!revisionCurrent(generation));
+                if(!ControlAssistantMemory.projectSourceRevisionCurrent(this,BrowserResearchText.PROJECT,a.id(),a.digest())||
+                    !ControlAssistantMemory.projectSourceRevisionCurrent(this,BrowserResearchText.PROJECT,b.id(),b.digest()))
+                    throw new SecurityException("Capture no longer current");
+                runOnUiThread(()->{
+                    if(!revisionCurrent(generation))return;
+                    progress.dismiss();status.setText("Compared two exact saved captures.");
+                    showRevisionChanges(generation,comparison);
+                });
+            }catch(Exception unavailable){runOnUiThread(()->{
+                if(!revisionCurrent(generation))return;
+                progress.dismiss();status.setText("Captured revisions changed or comparison could not complete.");
+            });}
+        });
+    }
+    private void showRevisionChanges(long generation,BrowserResearchRevision.Comparison comparison){
+        if(!revisionCurrent(generation))return;
+        LinearLayout pane=DesignSystem.vertical(this);pane.setPadding(dp(16),dp(10),dp(16),dp(10));
+        TextView summary=label("",13,DesignSystem.MUTED,false);pane.addView(summary);
+        ScrollView scroll=new ScrollView(this);LinearLayout rows=DesignSystem.vertical(this);scroll.addView(rows);
+        pane.addView(scroll,new LinearLayout.LayoutParams(-1,dp(360)));
+        LinearLayout nav=DesignSystem.horizontal(this);int[] page={0};Runnable[] render={null};
+        TextView back=action("Previous",()->{if(page[0]>0){page[0]--;render[0].run();}});
+        TextView next=action("Next",()->{if((page[0]+1)*REVISION_PAGE<comparison.changes().size()){page[0]++;render[0].run();}});
+        nav.addView(back,new LinearLayout.LayoutParams(0,-2,1));nav.addView(next,new LinearLayout.LayoutParams(0,-2,1));pane.addView(nav);
+        AlertDialog result=new AlertDialog.Builder(this).setTitle("Captured revision differences").setView(pane)
+            .setNeutralButton("Source provenance",null)
+            .setPositiveButton("Close",null).create();
+        // Keep the result open when showing its provenance.
+        result.setOnDismissListener(d->revisionGeneration.compareAndSet(generation,generation+1));
+        render[0]=()->{
+            if(!revisionCurrent(generation))return;
+            int first=page[0]*REVISION_PAGE,last=Math.min(comparison.changes().size(),first+REVISION_PAGE);
+            summary.setText(comparison.changes().size()+" changed region(s) in retained text"+
+                (comparison.groupedAmbiguity()?" · Large ambiguous regions grouped without guessing a minimal edit sequence.":"")+
+                (last>first?"\nShowing "+(first+1)+"–"+last:"")+
+                "\nNot a live website comparison or verification of source claims.");
+            rows.removeAllViews();scroll.scrollTo(0,0);
+            back.setEnabled(first>0);next.setEnabled(last<comparison.changes().size());
+            if(first==last)rows.addView(label("The two retained text bodies are identical. Uncaptured or changed live content was not evaluated.",14,DesignSystem.MUTED,false));
+            for(int i=first;i<last;i++){
+                BrowserResearchRevision.Change change=comparison.changes().get(i);
+                LinearLayout card=DesignSystem.vertical(this);card.setPadding(dp(12),dp(10),dp(12),dp(10));
+                card.setBackground(DesignSystem.shape(this,DesignSystem.SURFACE,DesignSystem.EDGE,12));
+                card.addView(label(change.type()+" · region "+(i+1),16,DesignSystem.TEXT,true));
+                card.addView(label("Earlier ["+change.beforeStart()+","+change.beforeEnd()+") · Later ["+
+                    change.afterStart()+","+change.afterEnd()+")",12,DesignSystem.MUTED,false));
+                card.addView(label("Before: "+revisionPreview(change.before())+"\nAfter: "+revisionPreview(change.after()),14,DesignSystem.TEXT,false));
+                card.addView(action("Read exact changed region",()->showRevisionRegion(generation,comparison,change)));
+                LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,-2);lp.topMargin=dp(8);rows.addView(card,lp);
+            }
+        };
+        result.show();
+        result.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener(v->{
+            if(revisionCurrent(generation))new AlertDialog.Builder(this).setTitle("Exact compared sources")
+                .setMessage("Earlier\n"+comparison.earlier().provenance()+"\n\nLater\n"+comparison.later().provenance())
+                .setPositiveButton("Close",null).show();
+        });
+        render[0].run();
+    }
+    private static String revisionPreview(String value){
+        if(value.isEmpty())return "[No text]";
+        return value.length()<=300?value:BrowserResearchText.completePrefix(value,300)+" […]";
+    }
+    private void showRevisionRegion(long generation,BrowserResearchRevision.Comparison result,BrowserResearchRevision.Change change){
+        if(!revisionCurrent(generation))return;
+        io.execute(()->{
+            try{
+                var a=result.earlier();var b=result.later();
+                if(!a.equals(BrowserResearchRevision.capture(a.id(),a.digest(),
+                        ControlAssistantMemory.readProjectSource(this,BrowserResearchText.PROJECT,a.id())))||
+                    !b.equals(BrowserResearchRevision.capture(b.id(),b.digest(),
+                        ControlAssistantMemory.readProjectSource(this,BrowserResearchText.PROJECT,b.id())))||
+                    !ControlAssistantMemory.projectSourceRevisionCurrent(this,BrowserResearchText.PROJECT,a.id(),a.digest())||
+                    !ControlAssistantMemory.projectSourceRevisionCurrent(this,BrowserResearchText.PROJECT,b.id(),b.digest()))
+                    throw new SecurityException("Captured revision changed");
+                runOnUiThread(()->{
+                    if(!revisionCurrent(generation))return;
+                    TextView text=label("Earlier capture SHA-256: "+a.digest()+"\nExact record UTF-16 ["+
+                        change.beforeStart()+","+change.beforeEnd()+")\n"+(change.before().isEmpty()?"[No text]":change.before())+
+                        "\n\nLater capture SHA-256: "+b.digest()+"\nExact record UTF-16 ["+change.afterStart()+","+
+                        change.afterEnd()+")\n"+(change.after().isEmpty()?"[No text]":change.after()),
+                        14,DesignSystem.TEXT,false);
+                    text.setPadding(dp(16),dp(10),dp(16),dp(10));text.setTextIsSelectable(true);
+                    ScrollView scroll=new ScrollView(this);scroll.addView(text);
+                    new AlertDialog.Builder(this).setTitle("Exact changed region").setView(scroll).setPositiveButton("Close",null).show();
+                });
+            }catch(Exception unavailable){runOnUiThread(()->{
+                if(revisionCurrent(generation))status.setText("One of the captured revisions is no longer available.");
+            });}
+        });
+    }
     private void compare(){
         JSONArray rows=sources;
         if(rows.length()<2){status.setText("Pin at least two sources first.");return;}
@@ -391,5 +554,5 @@ public final class BrowserResearchActivity extends Activity {
         }
         return shifted?key.append('\n').append(verified).toString():verified;
     }
-    @Override public void onDestroy(){alive=false;searchGeneration.incrementAndGet();io.shutdown();super.onDestroy();}
+    @Override public void onDestroy(){alive=false;searchGeneration.incrementAndGet();revisionGeneration.incrementAndGet();io.shutdown();super.onDestroy();}
 }

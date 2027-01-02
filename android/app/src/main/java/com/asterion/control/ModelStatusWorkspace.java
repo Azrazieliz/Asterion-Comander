@@ -31,7 +31,7 @@ final class ModelStatusWorkspace {
                     running[0]=false;if(owner.isDestroyed()||!page.dialog.isShowing())return;
                     page.body.removeAllViews();
                     if(result==null){page.add(page.body,page.text("Native runtime check unavailable",19,DesignSystem.WARNING,true));page.gap(8);page.add(page.body,page.text(reason,13,DesignSystem.MUTED,false));return;}
-                    render(page,result);
+                    render(page,result,executor);
                 });
             });}catch(java.util.concurrent.RejectedExecutionException stopped){running[0]=false;page.body.removeAllViews();page.add(page.body,page.text("Native runtime check unavailable",16,DesignSystem.WARNING,true));}
         };
@@ -43,10 +43,7 @@ final class ModelStatusWorkspace {
     private static String qualification(Boolean value){
         return reported(value,"Qualified","Unverified");
     }
-    private static String shortId(String revision){
-        return revision==null?"Unrecorded":revision.substring(0,12);
-    }
-    private static void render(OwnerWorkspace page,NativeControlKernel.Inspection data){
+    private static void render(OwnerWorkspace page,NativeControlKernel.Inspection data,Executor executor){
         LinearLayout hero=DesignSystem.card(page.owner);
         page.add(hero,page.text("Native kernel responded",22,DesignSystem.TEAL,true));
         TextView detail=page.text("The foundation and cognition checks returned the same WP09 revision.",
@@ -65,9 +62,26 @@ final class ModelStatusWorkspace {
         page.add(page.body,page.text("This check reads runtime reports. It does not record audio or run a device benchmark.",
             13,DesignSystem.MUTED,false));
         page.heading("Build");
-        value(page,"Control revision",shortId(data.revision()));
-        value(page,"WP09 revision",shortId(data.sharedRevision()));
+        value(page,"Control revision",data.revision()==null?"Unrecorded":data.revision());
+        value(page,"WP09 revision",data.sharedRevision()==null?"Unrecorded":data.sharedRevision());
         value(page,"Source identity",reported(data.pinned(),"Pinned","Unpinned"));
+        page.heading("Retained native language model");
+        page.row("activity","Review current project's dialogue model","Exact eligible checkpoint and previous independently measured numerical evidence",()->reviewDialogueModel(page,executor));
+    }
+    private static void reviewDialogueModel(OwnerWorkspace page,Executor executor){
+        AssistantConversation original=AssistantSession.INSTANCE.conversation;
+        if(original==null||original.privateWindows()||BrowserResearchText.PROJECT.equals(original.project)){new android.app.AlertDialog.Builder(page.owner).setMessage("The current transient or private conversation does not expose retained model reviews.").setPositiveButton("Close",null).show();return;}
+        String project=original.project,conversation=original.id;ControlCognitionRuntime runtime=ControlCognitionRuntime.existing();
+        if(runtime==null){new android.app.AlertDialog.Builder(page.owner).setMessage("No current native Work runtime is available to inspect. Open Chat or Work and review again. No model was loaded.").setPositiveButton("Close",null).show();return;}
+        try{executor.execute(()->{
+            String result;try{org.json.JSONObject model=runtime.reviewOrdinaryDialogueModel(project,conversation);result=model.optBoolean("eligible")?ControlNativeModelReview.describe(model):"No currently eligible retained learned dialogue checkpoint in "+project+". This does not establish absence of other local language mechanisms or any previous research candidate.";}
+            catch(Exception unavailable){result="The exact retained model or its source evidence could not be established. No model was loaded or assessed.";}
+            String detail=result;page.owner.runOnUiThread(()->{
+                if(page.owner.isDestroyed()||page.owner.isFinishing()||!page.dialog.isShowing()||AssistantSession.INSTANCE.conversation!=original||!project.equals(original.project)||!conversation.equals(original.id)||ControlCognitionRuntime.existing()!=runtime)return;
+                TextView body=page.text(detail,14,DesignSystem.TEXT,false);body.setTextIsSelectable(true);body.setPadding(page.dp(18),page.dp(12),page.dp(18),page.dp(12));android.widget.ScrollView scroll=new android.widget.ScrollView(page.owner);scroll.addView(body);
+                android.app.AlertDialog review=new android.app.AlertDialog.Builder(page.owner).setTitle("Current eligible learned model · "+project).setView(scroll).setPositiveButton("Close",null).create();review.getWindow().addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE);review.show();
+            });
+        });}catch(java.util.concurrent.RejectedExecutionException stopped){}
     }
     private static void value(OwnerWorkspace page,String title,String value){
         LinearLayout row=DesignSystem.horizontal(page.owner);row.setMinimumHeight(page.dp(48));row.setPadding(page.dp(4),page.dp(8),page.dp(4),page.dp(8));

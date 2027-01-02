@@ -52,6 +52,35 @@ class QualityProof {
         self.assertIn("guardPasswordDialog(page.dialog)",browser)
         self.assertIn("guardPasswordDialog(dialog,this::managePasswordAccountAllowed)",browser)
 
+    def test_username_rename_is_same_scope_exact_revision_without_secret_ui(self):
+        vault=(SRC/"ControlPasswordVault.java").read_text()
+        rename=vault[vault.index("static RenameResult renameReviewed("):vault.index("/** Local UI only, after a fresh Android credential confirmation.")]
+        self.assertIn("String origin=storedIdentity(reviewed.origin)",rename)
+        self.assertIn("itemKey(origin,reviewed.username),newId=itemKey(origin,newUsername)",rename)
+        self.assertIn("!revision(sealed).equals(reviewed.revision)",rename)
+        self.assertIn("!reviewed.username.equals(value.getString(",rename)
+        self.assertIn("value.put(\"username\",newUsername)",rename)
+        self.assertNotIn('.put("password"',rename)
+        self.assertNotIn("appApprovalKey",rename)
+        self.assertNotIn("setAppAutofill",rename)
+        self.assertLess(rename.index("prefs.contains(newId)"),rename.index("encrypt(value.toString())"))
+        self.assertLess(rename.index("if(!sealed.equals(prefs.getString(id,null)))"),rename.index("prefs.edit()"))
+        self.assertIn("prefs.edit().remove(id).putString(newId,renamed)",rename)
+        self.assertIn("prefs.edit().remove(newId).putString(id,sealed).commit()",rename)
+        browser=(SRC/"BrowserActivity.java").read_text()
+        editor=browser[browser.index("private void editReviewedUsername("):browser.index("private void confirmRemoveReviewedPassword(")]
+        self.assertIn("ControlPasswordVault.renameReviewed(this,row,next)",editor)
+        self.assertIn("RenameResult.TARGET_EXISTS",editor)
+        self.assertIn("RenameResult.UNCHANGED",editor)
+        self.assertIn("username.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO)",editor)
+        self.assertIn("username.setSaveEnabled(false)",editor)
+        self.assertIn('dialog.setOnDismissListener(d->username.setText(""))',editor)
+        self.assertIn("FLAG_SECURE",editor)
+        self.assertIn("guardPasswordDialog(dialog,valid)",editor)
+        self.assertNotIn("ControlPasswordVault.accounts(",editor)
+        self.assertNotIn("ControlPasswordVault.appAccounts(",editor)
+        self.assertNotIn("EditText password",editor)
+
     def test_site_vault_uses_reviewed_account_and_insert_only_save(self):
         vault=(SRC/"ControlPasswordVault.java").read_text()
         write=vault[vault.index("static boolean addNew("):vault.index("/** Android's owner-selected")]

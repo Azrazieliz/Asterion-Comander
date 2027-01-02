@@ -16,7 +16,7 @@ from fastapi import APIRouter, Depends, Header, HTTPException, Request
 from pydantic import BaseModel, Field, StrictInt, ConfigDict, model_validator
 
 from .security import require_token
-from . import security_scanner,model_lab,skill_studio,workflow_automation,artifact_inspection
+from . import security_scanner,model_lab,skill_studio,workflow_automation,artifact_inspection,artifact_dependency_report
 from .security import configured_token
 
 router=APIRouter(prefix="/api/v1/v2",dependencies=[Depends(require_token)])
@@ -167,6 +167,51 @@ def inspect_external_artifact(body:ArtifactInspectionRequest):
         raise HTTPException(422,str(exc)[:120]) from exc
     except OSError as exc:
         raise HTTPException(422,type(exc).__name__) from exc
+
+class ArtifactInventoryRequest(BaseModel):
+    model_config=ConfigDict(extra="forbid",strict=True)
+    path:str=Field(min_length=1,max_length=2048)
+    scope_pin:str=Field(pattern=r"^[a-f0-9]{64}$")
+
+
+class ArtifactDependencySource(BaseModel):
+    model_config=ConfigDict(extra="forbid",strict=True)
+    path:str=Field(min_length=1,max_length=2048)
+    expected_sha256:str=Field(pattern=r"^[a-f0-9]{64}$")
+    locator_sha256:str=Field(pattern=r"^[a-f0-9]{64}$")
+
+
+class ArtifactDependencyRequest(BaseModel):
+    model_config=ConfigDict(extra="forbid",strict=True)
+    consumer:ArtifactDependencySource
+    provider:ArtifactDependencySource
+    scope_pin:str=Field(pattern=r"^[a-f0-9]{64}$")
+
+
+@router.post("/laboratory/artifacts/inventory")
+def inventory_selected_artifact(body:ArtifactInventoryRequest,authorization:str|None=Header(default=None)):
+    artifact_dependency_report.require_scope(authorization,body.scope_pin)
+    try:
+        # Owner selects one original local file. The report carries only its
+        # exact content identity and declared metadata, never file bytes.
+        result=artifact_dependency_report.describe(_authorized_path(body.path),body.path,body.scope_pin)
+    except ValueError as exc:raise HTTPException(422,str(exc)[:120]) from exc
+    except OSError as exc:raise HTTPException(422,type(exc).__name__) from exc
+    artifact_dependency_report.require_scope(authorization,body.scope_pin)
+    return result
+
+
+@router.post("/laboratory/artifacts/dependency-fit")
+def compare_selected_artifact_dependency(body:ArtifactDependencyRequest,authorization:str|None=Header(default=None)):
+    artifact_dependency_report.require_scope(authorization,body.scope_pin)
+    try:
+        result=artifact_dependency_report.compare(_authorized_path(body.consumer.path),body.consumer,
+            _authorized_path(body.provider.path),body.provider,body.scope_pin)
+    except ValueError as exc:raise HTTPException(422,str(exc)[:120]) from exc
+    except OSError as exc:raise HTTPException(422,type(exc).__name__) from exc
+    artifact_dependency_report.require_scope(authorization,body.scope_pin)
+    return result
+
 
 class ArtifactCompatibilityRequest(BaseModel):
     left:ArtifactInspectionRequest
@@ -362,6 +407,13 @@ def skill_versions(skill_id:str):
     except ValueError as exc:raise HTTPException(422,str(exc)) from exc
 
 
+@router.get("/skills/{skill_id}/versions/{version}")
+def skill_historical_definition(skill_id:str,version:int):
+    try:return skill_studio.historical_definition(skill_id,version)
+    except KeyError as exc:raise HTTPException(404,"Skill version not found") from exc
+    except ValueError as exc:raise HTTPException(409,str(exc)) from exc
+
+
 @router.get("/skills/{skill_id}/runs")
 def skill_runs(skill_id:str,limit:int=40,request_id:str|None=None):
     try:
@@ -377,25 +429,29 @@ def skill_runs(skill_id:str,limit:int=40,request_id:str|None=None):
 class SkillRollback(BaseModel):
     version:int=Field(ge=1)
     current_sha256:str=Field(pattern=r"^[0-9a-f]{64}$")
+    current_version:StrictInt|None=Field(default=None,ge=1)
+    target_sha256:str|None=Field(default=None,pattern=r"^[0-9a-f]{64}$")
 
 
 @router.post("/skills/{skill_id}/rollback")
 def rollback_skill(skill_id:str,body:SkillRollback,x_owner_approval:str|None=Header(default=None)):
     _owner_approval(x_owner_approval)
-    try:return skill_studio.rollback(skill_id,body.version,body.current_sha256)
+    try:return skill_studio.rollback(skill_id,body.version,body.current_sha256,
+        expected_current_version=body.current_version,expected_target_sha256=body.target_sha256)
     except KeyError as exc:raise HTTPException(404,"Skill version not found") from exc
     except ValueError as exc:raise HTTPException(409,str(exc)) from exc
 
 
 class SkillApproval(BaseModel):
     sha256:str=Field(pattern=r"^[0-9a-f]{64}$")
+    version:StrictInt|None=Field(default=None,ge=1)
 
 
 @router.post("/skills/{skill_id}/approve")
 def approve_skill(skill_id:str,body:SkillApproval,
                   x_owner_approval:str|None=Header(default=None)):
     _owner_approval(x_owner_approval)
-    try:return skill_studio.approve(skill_id,body.sha256)
+    try:return skill_studio.approve(skill_id,body.sha256,expected_version=body.version)
     except KeyError as exc:raise HTTPException(404,"Skill not found") from exc
     except ValueError as exc:raise HTTPException(409,str(exc)) from exc
 

@@ -36,6 +36,7 @@ final class AssistantChatStartup<T> {
     State state(){return state;}
     boolean ready(){return state==State.READY;}
     boolean attached(){return attached!=null;}
+    T attachedRuntime(){return attached;}
 
     void start(){
         if(attempt!=null||attached!=null)return;

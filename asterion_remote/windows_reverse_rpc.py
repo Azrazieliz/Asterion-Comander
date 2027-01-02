@@ -28,6 +28,8 @@ _EXACT = {
     ("GET", "/api/v1/performance/jobs"),
     ("POST", "/api/v1/performance/jobs"),
     ("GET", "/api/v1/monitors"),
+    ("GET", "/api/v1/recovery/status"),
+    ("POST", "/api/v1/recovery/start"),
     ("GET", "/api/v1/phone"),
     ("GET", "/api/v1/phone/exports"),
     ("GET", "/api/v1/v2/skills?limit=100"),
@@ -38,6 +40,8 @@ _EXACT = {
     ("POST", "/api/v1/v2/intelligence/native-skills/draft"),
     ("POST", "/api/v1/v2/intelligence/native-skills/load-approved"),
     ("POST", "/api/v1/v2/laboratory/artifacts/inspect"),
+    ("POST", "/api/v1/v2/laboratory/artifacts/inventory"),
+    ("POST", "/api/v1/v2/laboratory/artifacts/dependency-fit"),
     ("POST", "/api/v1/v2/laboratory/artifacts/control-flow"),
     ("POST", "/api/v1/v2/laboratory/artifacts/compatibility"),
     ("POST", "/api/v1/phone/file-picker"),
@@ -60,6 +64,7 @@ _EXACT = {
 }
 _SCOPED = {
     "GET": (
+        r"/api/v1/recovery/status\?request_id=[a-f0-9]{32}",
         r"/api/v1/phone/file-safety/scans/[a-f0-9]{32}",
         r"/api/v1/phone/managed-jobs\?scope=(?:active|history)(?:&before=[a-f0-9]{32})?",
         r"/api/v1/phone/managed-jobs/[a-f0-9]{32}(?:\?output=1)?",
@@ -120,6 +125,14 @@ async def dispatch(command: Any, *, authorized) -> dict:
         return receipt(401, "Existing Windows pairing credential required")
     if (method == "GET" and body is not None) or (method == "POST" and body is not None and not isinstance(body, dict)):
         return receipt(400, "Invalid Windows operation body")
+    if method=="POST" and path=="/api/v1/recovery/start":
+        # Only the existing automatic, scope-bound repair is reachable over
+        # reverse WSS. Force maintenance retains its previous verified-LAN
+        # route until all active worker classes have a real restart barrier.
+        if (not isinstance(body,dict) or set(body)!={"mode","request_id","scope_pin"} or body["mode"]!="auto"
+                or not isinstance(body["request_id"],str) or not re.fullmatch(r"[a-f0-9]{32}",body["request_id"])
+                or not isinstance(body["scope_pin"],str) or not re.fullmatch(r"[a-f0-9]{64}",body["scope_pin"])):
+            return receipt(403,"Exact original automatic repair scope required; force requires verified LAN")
     if method=="POST" and path.startswith("/api/v1/v2/skills/") and not _bound_workflow_mutation(path,body):
         return receipt(400, "Exact workflow approval and run identity required")
     if method=="POST" and "/partner-status/" in path and body!={}:
@@ -135,6 +148,11 @@ async def dispatch(command: Any, *, authorized) -> dict:
         from pydantic import ValidationError
         try:(Observe if path.endswith("/observe") else Action).model_validate(body)
         except ValidationError:return receipt(400,"Exact Windows semantic request required")
+    if method=="POST" and path in ("/api/v1/v2/laboratory/artifacts/inventory","/api/v1/v2/laboratory/artifacts/dependency-fit"):
+        from .control_v2_routes import ArtifactInventoryRequest,ArtifactDependencyRequest
+        from pydantic import ValidationError
+        try:(ArtifactInventoryRequest if path.endswith("/inventory") else ArtifactDependencyRequest).model_validate(body)
+        except ValidationError:return receipt(400,"Exact owner-reviewed artifact source required")
     if method=="POST" and path in ("/api/v1/phone/windows-tasks/observe","/api/v1/phone/windows-tasks/action"):
         from .windows_desktop_windows import WindowPage,WindowAction
         from pydantic import ValidationError

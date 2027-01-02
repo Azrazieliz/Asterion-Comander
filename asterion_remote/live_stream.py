@@ -78,6 +78,9 @@ def _take_mjpeg_frame(buffer: bytearray) -> bytes | None:
     return frame
 
 
+from .worker_restart_admission import admission as restart_admission
+
+
 def install_stream(app, desktop_capture, desktop_input, desktop_monitors=None, *, desktop_capture_bound=None,
                    desktop_input_bound=None,desktop_text_upload=None):
     @app.websocket('/api/v1/stream/{source}')
@@ -190,7 +193,7 @@ def install_stream(app, desktop_capture, desktop_input, desktop_monitors=None, *
 
         async def verify_monitor():
             if binding is not None:
-                rows=await asyncio.to_thread(desktop_monitors)
+                rows=await asyncio.to_thread(restart_admission.call,"stream_monitors",desktop_monitors)
                 if binding not in rows.get('items',[]):
                     raise HTTPException(409,'Selected Windows monitor changed; reopen the display')
 
@@ -303,7 +306,7 @@ def install_stream(app, desktop_capture, desktop_input, desktop_monitors=None, *
                                 epoch=transport_epoch
                                 admission=phone_admission.capture()
                             try:
-                                response=await asyncio.to_thread(phone_request,'/screen',timeout=5,
+                                response=await asyncio.to_thread(restart_admission.call,'stream_phone_capture',phone_request,'/screen',timeout=5,
                                                                   expected_pairing=phone)
                             except HTTPException as error:
                                 # Authorization denial stays terminal. A read
@@ -366,12 +369,12 @@ def install_stream(app, desktop_capture, desktop_input, desktop_monitors=None, *
                 if binding is not None and desktop_capture_bound is not None:
                     admission=desktop_admission.capture_display()
                     captured=admission[1]
-                    frame=await asyncio.to_thread(desktop_capture_bound,monitor,dict(binding))
+                    frame=await asyncio.to_thread(restart_admission.call,"stream_desktop_capture",desktop_capture_bound,monitor,dict(binding))
                 else:
                     await verify_monitor()
                     admission=desktop_admission.capture_display()
                     captured=admission[1]
-                    frame=await asyncio.to_thread(desktop_capture,monitor)
+                    frame=await asyncio.to_thread(restart_admission.call,"stream_desktop_capture",desktop_capture,monitor)
                 # Revalidate separately after encoding: matching capture
                 # bounds alone cannot establish that the monitor remains bound.
                 await verify_monitor()
@@ -423,7 +426,7 @@ def install_stream(app, desktop_capture, desktop_input, desktop_monitors=None, *
                             from .windows_text_input import capture_focus
                             if type(payload.get('bytes')) is not int or not isinstance(payload.get('sha256'),str):
                                 raise ValueError('Declared text extent and digest required')
-                            text_upload=DesktopTextUpload(await asyncio.to_thread(capture_focus),expected_bytes=payload.get('bytes'),expected_sha=payload.get('sha256'))
+                            text_upload=DesktopTextUpload(await asyncio.to_thread(restart_admission.call,"stream_desktop_focus",capture_focus),expected_bytes=payload.get('bytes'),expected_sha=payload.get('sha256'))
                             text_upload_id=ident
                         else:
                             if text_upload is None or text_upload_id!=ident:
@@ -488,13 +491,15 @@ def install_stream(app, desktop_capture, desktop_input, desktop_monitors=None, *
                             def dispatch_bound():
                                 if applying_upload is not None:
                                     try:
-                                        applying_upload.finish()
-                                        return desktop_text_upload(applying_upload,preflight,verify_session)
+                                        with restart_admission.activity("stream_desktop_input"):
+                                            applying_upload.finish()
+                                            return desktop_text_upload(applying_upload,preflight,verify_session)
                                     finally:applying_upload.close()
-                                if desktop_input_bound is not None:
-                                    return desktop_input_bound(payload,preflight,verify_session)
-                                preflight()
-                                return desktop_input(payload)
+                                with restart_admission.activity("stream_desktop_input"):
+                                    if desktop_input_bound is not None:
+                                        return desktop_input_bound(payload,preflight,verify_session)
+                                    preflight()
+                                    return desktop_input(payload)
                             task=asyncio.create_task(asyncio.to_thread(dispatch_bound))
                             # Shutdown may cancel the waiter repeatedly. The
                             # worker owns its staged file and its exception is
@@ -527,7 +532,7 @@ def install_stream(app, desktop_capture, desktop_input, desktop_monitors=None, *
                                     peer.cancel()
                                     with contextlib.suppress(Exception,asyncio.CancelledError):await peer
                         else:
-                            result=await asyncio.to_thread(desktop_input,payload)
+                            result=await asyncio.to_thread(restart_admission.call,"stream_desktop_input",desktop_input,payload)
                     else:
                         from .phone_bridge import PhoneInput
                         action=PhoneInput(**payload)
@@ -552,7 +557,7 @@ def install_stream(app, desktop_capture, desktop_input, desktop_monitors=None, *
                             phone_dispatched=True
                             return phone_request('/input','POST',action.model_dump(exclude_none=True),9,
                                                  expected_pairing=phone)
-                        result=(await asyncio.to_thread(dispatch_phone_input)).json()
+                        result=(await asyncio.to_thread(restart_admission.call,"stream_phone_input",dispatch_phone_input)).json()
                     verify_session()
                     if not isinstance(result,dict) or result.get('ok') is not True:
                         raise ValueError('Device did not confirm the requested input')

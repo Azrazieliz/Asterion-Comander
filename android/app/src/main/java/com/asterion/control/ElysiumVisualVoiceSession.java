@@ -44,7 +44,7 @@ final class ElysiumVisualVoiceSession implements AutoCloseable {
     private boolean acousticRetryUsed;
     private java.util.List<NativeVoicePrefixUnderstanding.ReviewedLanguageCandidate> reviewedLanguageCandidates=java.util.List.of();
     java.util.List<NativeVoicePrefixUnderstanding.ReviewedLanguageCandidate> reviewedLanguageCandidates(){return reviewedLanguageCandidates;}
-    private void retireReviewedLanguageCandidates(){reviewedLanguageCandidates=java.util.List.of();view.languageAlternatives(false);}
+    private void retireReviewedLanguageCandidates(){reviewedLanguageCandidates=java.util.List.of();presentation(()->view.languageAlternatives(false));}
     String consumeReviewedLanguageCandidate(NativeVoicePrefixUnderstanding.ReviewedLanguageCandidate selected){
         if(closed||runtime!=null||pending!=null||!lease.current()||selected==null||!reviewedLanguageCandidates.contains(selected))return null;
         // The owner chooses editable text, not an accepted acoustic
@@ -526,10 +526,14 @@ final class ElysiumVisualVoiceSession implements AutoCloseable {
         if(pausedReply!=null&&!lease.resumeAvailable()){PausedReply retired=pausedReply;pausedReply=null;view.resumable(false);retired.reply().failed("original_source_checkpoint_revoked");return;}
         ui.postDelayed(monitor,150);
     }
-    private void cancelPending(){
-        dialogueGeneration.incrementAndGet();pausedReply=null;view.resumable(false);Future<?> old=pending;pending=null;if(old!=null)old.cancel(true);retirePendingVoiceReferences();lease.cancelActiveTurn();
+    private static void presentation(Runnable change){try{change.run();}catch(RuntimeException|LinkageError unavailable){/* a detached presentation is not audio authority */}}
+    private void fencePending(){
+        dialogueGeneration.incrementAndGet();pausedReply=null;Future<?> old=pending;pending=null;if(old!=null)old.cancel(true);
     }
-    private void retireArticulation(){Runnable old=unlink;unlink=null;if(old!=null)old.run();}
+    private void cancelPending(){
+        fencePending();try{retirePendingVoiceReferences();}finally{lease.cancelActiveTurn();presentation(()->view.resumable(false));}
+    }
+    private void retireArticulation(){Runnable old=unlink;unlink=null;if(old!=null)presentation(old);}
     void finish(){if(!closed&&runtime!=null)microphone.finish(epoch);}
     /** Capture only the interruption that was actually observed at the
      * foreground device. Both speech and text successors use this same receipt;
@@ -589,31 +593,54 @@ final class ElysiumVisualVoiceSession implements AutoCloseable {
         try{observeOwnerInterruption(runtime);}finally{closeInternal(false);}
         return false;
     }
-    void stop(){retireReviewedLanguageCandidates();stopInternal(true);}
+    void stop(){try{stopInternal(true);}finally{retireReviewedLanguageCandidates();}}
     /** An explicit source selection closes the active microphone and
      * synthesis, but this same foreground conversation retains its already
      * reviewed accepted source receipts and shared native meaning. */
     void pauseForSourceChange(){stopInternal(false);}
     private void stopInternal(boolean retireReviewedSpeech){stopInternal(retireReviewedSpeech,false);}
     private void stopInternal(boolean retireReviewedSpeech,boolean retainPausedCheckpoint){
-        prefixUnderstanding.reset();wakeGate=null;wakeOnlyEpoch=0;ui.removeCallbacks(monitor);view.presencePlan(null);continuity.stop();cancelPending();retireArticulation();
-        NativeVoiceRuntime old=runtime;runtime=null;NativeVoiceMicrophone.TurnCapture oldCapture=capture;capture=null;epoch=0;acceptedAcousticRevision=null;acceptedAcousticRecognition=null;ownerInterruptedEpoch=0;ownerInterruptionWithoutSourceEpoch=0;continuationDeliveryEpoch=0;recoverableAcousticAbstentionEpoch=0;untranscribedObservationEpoch=0;acousticRetryUsed=false;if(oldCapture!=null)oldCapture.retireSourceReceipt();
-        if(retireReviewedSpeech)lease.retireSpeechSources();else if(!retainPausedCheckpoint)lease.discardPendingSpeechInputRetainingReviewedSources();
-        if(old!=null)old.close();if(oldCapture!=null)oldCapture.retireSourceReceipt();
+        // Stop is a physical I/O decision. First fence the host epoch and
+        // pending result, then close device I/O before a native source-cache
+        // retirement or optional UI callback can block it.
+        wakeGate=null;wakeOnlyEpoch=0;ui.removeCallbacks(monitor);continuity.stop();fencePending();
+        NativeVoiceRuntime old=runtime;runtime=null;NativeVoiceMicrophone.TurnCapture oldCapture=capture;capture=null;epoch=0;acceptedAcousticRevision=null;acceptedAcousticRecognition=null;ownerInterruptedEpoch=0;ownerInterruptionWithoutSourceEpoch=0;continuationDeliveryEpoch=0;recoverableAcousticAbstentionEpoch=0;untranscribedObservationEpoch=0;acousticRetryUsed=false;
+        try{
+            if(old!=null){old.close();NativeVoiceRuntime.Status retired=old.status();if(retired.microphoneActive()||retired.microphoneStateUncertain())throw new IllegalStateException("native capture closure not confirmed");}
+        }catch(RuntimeException|LinkageError uncertain){
+            try{microphone.close();}catch(RuntimeException|LinkageError unavailable){}
+            presentation(()->android.widget.Toast.makeText(app,"Native audio closure could not be confirmed. Review Android microphone access.",android.widget.Toast.LENGTH_LONG).show());
+        }finally{
+            try{
+                if(oldCapture!=null)oldCapture.retireSourceReceipt();prefixUnderstanding.reset();retireArticulation();
+                presentation(()->view.presencePlan(null));presentation(()->view.resumable(false));
+            }finally{
+                try{retirePendingVoiceReferences();}finally{
+                    if(retireReviewedSpeech)lease.retireSpeechSources();else if(!retainPausedCheckpoint)lease.discardPendingSpeechInputRetainingReviewedSources();else lease.cancelActiveTurn();
+                }
+            }
+        }
     }
     @Override public void close(){closeInternal(true);}
     void closeForReviewedTextFollowup(){closeInternal(false);}
     private void closeInternal(boolean retireReviewedSpeech){closeInternal(retireReviewedSpeech,false);}
     private void closeInternal(boolean retireReviewedSpeech,boolean retainPausedCheckpoint){
-        if(closed)return;retireReviewedLanguageCandidates();closed=true;prefixUnderstanding.close();stopInternal(retireReviewedSpeech,retainPausedCheckpoint);
-        // A text-mode handoff retains only the selected presentation, never
-        // the microphone, an engine handle or the old candidate's authority.
-        if(!retireReviewedSpeech){
-            ElysiumVoiceCandidate successor=null;
-            try{if(synthesisCandidate!=null&&synthesisCandidate.current())successor=synthesisCandidate.copyForForegroundHandoff();}catch(Exception|OutOfMemoryError unavailable){/* revoked or unavailable source is not carried */}
-            lease.retainVoicePresentation(successor,dialogueReadingPin);
+        if(closed)return;closed=true;
+        try{
+            stopInternal(retireReviewedSpeech,retainPausedCheckpoint);
+            // A text-mode handoff retains only the selected presentation, never
+            // the microphone, an engine handle or the old candidate's authority.
+            if(!retireReviewedSpeech){
+                ElysiumVoiceCandidate successor=null;
+                try{if(synthesisCandidate!=null&&synthesisCandidate.current())successor=synthesisCandidate.copyForForegroundHandoff();}catch(Exception|OutOfMemoryError unavailable){/* revoked or unavailable source is not carried */}
+                lease.retainVoicePresentation(successor,dialogueReadingPin);
+            }
+        }finally{
+            retireReviewedLanguageCandidates();ElysiumVoiceCandidate old=synthesisCandidate;synthesisCandidate=null;dialogueReadingPin=null;
+            try{if(old!=null)old.close();}finally{
+                try{microphone.close();}catch(RuntimeException|LinkageError uncertain){android.widget.Toast.makeText(app,"Microphone closure could not be confirmed. Review Android microphone access.",android.widget.Toast.LENGTH_LONG).show();}
+                finally{try{prefixUnderstanding.close();}finally{ui.removeCallbacksAndMessages(null);work.shutdownNow();}}
+            }
         }
-        if(synthesisCandidate!=null)synthesisCandidate.close();synthesisCandidate=null;dialogueReadingPin=null;ui.removeCallbacksAndMessages(null);work.shutdownNow();
-        try{microphone.close();}catch(RuntimeException uncertain){android.widget.Toast.makeText(app,"Microphone closure could not be confirmed. Review Android microphone access.",android.widget.Toast.LENGTH_LONG).show();}
     }
 }

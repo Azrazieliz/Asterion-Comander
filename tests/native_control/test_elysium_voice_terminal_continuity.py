@@ -58,5 +58,5 @@ class VoiceTerminalContinuity(unittest.TestCase):
         self.assertIn("continuity.claim(",status)
         self.assertIn("interruptedWithoutSource",status)
         self.assertIn("Exact previous delivery evidence was unavailable",status)
-        self.assertIn("void stop(){retireReviewedLanguageCandidates();stopInternal(true);}",text)
+        self.assertIn("void stop(){try{stopInternal(true);}finally{retireReviewedLanguageCandidates();}}",text)
 if __name__=="__main__":unittest.main()

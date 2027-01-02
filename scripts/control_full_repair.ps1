@@ -1,7 +1,8 @@
 # Full-path repair of the EXISTING native Windows worker -> Android agent -> direct WebSocket.
 # No new MCP connector, no device re-pair, no credential rotation, no project cleanup.
 param([ValidateSet('auto','force')][string]$Mode='auto',
-      [ValidatePattern('^[0-9a-f]{32}$')][string]$RepairId)
+      [ValidatePattern('^[0-9a-f]{32}$')][string]$RepairId,
+      [ValidatePattern('^([0-9a-f]{64})?$')][string]$ExpectedScope='')
 $ErrorActionPreference='Stop'
 . (Join-Path $PSScriptRoot 'control_repair_evidence.ps1')
 $root=(Resolve-Path (Join-Path $PSScriptRoot '..')).Path
@@ -17,6 +18,8 @@ function Write-Receipt([string]$phase,[bool]$ok,[string]$error='') {
   Move-Item -LiteralPath $tmp -Destination $report -Force
 }
 try {
+  $scopeCheck={Assert-ControlRepairAuthority $state $RepairId $Mode $ExpectedScope}
+  & $scopeCheck
   $secret=Join-Path $state 'control-token.txt'
   $hostFile=Join-Path $state 'agent-host.txt'
   if(-not(Test-Path $secret) -or -not(Test-Path $hostFile)){
@@ -31,11 +34,12 @@ try {
     if($supervisors.Count -eq 0){
       $runner=Join-Path $PSScriptRoot 'start_windows.ps1'
       if(-not(Test-Path $runner)){throw 'Native Windows worker supervisor not installed'}
+      & $scopeCheck
       Start-Process powershell.exe -ArgumentList @('-NoProfile','-NonInteractive',
         '-ExecutionPolicy','Bypass','-File',('"'+$runner+'"')) -WorkingDirectory $root -WindowStyle Hidden | Out-Null
     }
   }
-  $outcome=Measure-ControlRepairLink $state $token
+  $outcome=Measure-ControlRepairLink $state $token 30 $scopeCheck
   foreach($key in $outcome.steps.Keys){$steps[$key]=$outcome.steps[$key]}
   $steps['existing_update_feed']='preserved'
   $steps['private_fallback']='untouched'
@@ -47,8 +51,10 @@ try {
     if(-not(Test-Path $launcher)){throw 'Safe Windows restart finalizer not present'}
     $steps['windows_restart']='scheduled_only_when_idle'
     Write-Receipt 'restarting' $false
-    Start-Process powershell.exe -ArgumentList @('-NoProfile','-NonInteractive',
-      '-ExecutionPolicy','Bypass','-File',('"'+$launcher+'"'),'-RepairId',$RepairId) `
+    & $scopeCheck
+    $arguments=@('-NoProfile','-NonInteractive','-ExecutionPolicy','Bypass','-File',('"'+$launcher+'"'),'-RepairId',$RepairId)
+    if($ExpectedScope){$arguments+=@('-ExpectedScope',$ExpectedScope)}
+    Start-Process powershell.exe -ArgumentList $arguments `
       -WorkingDirectory $root -WindowStyle Hidden -ErrorAction Stop | Out-Null
     exit 0
   }

@@ -47,7 +47,7 @@ def _pe(data):
         characteristics=struct.unpack_from("<I",table,i*40+36)[0]
         sections.append({"index":i,"virtual_address":va,"virtual_bytes":vsize,"file_offset":rawptr,"file_bytes":rawsize,
                          "characteristics":characteristics})
-    return "PE",{"machine":machine,"bits":64 if magic==0x20b else 32,"flags":flags,"entry_rva":struct.unpack_from("<I",opt,16)[0] if len(opt)>=20 else None},sections
+    return "PE",{"machine":machine,"bits":64 if magic==0x20b else 32,"flags":flags,"endianness":"little","entry_rva":struct.unpack_from("<I",opt,16)[0] if len(opt)>=20 else None},sections
 
 def _elf(data):
     ident=_span(data,0,16)
@@ -72,7 +72,7 @@ def _elf(data):
         _,section_type,section_flags,address,offset,size,link,_,_,entry_size=row
         if section_type not in (0,8) and size:_check_span(data,offset,size)
         sections.append({"index":i,"type":section_type,"flags":section_flags,"virtual_address":address,"file_offset":offset,"logical_bytes":size,"file_bytes":0 if section_type in (0,8) else size,"link":link,"entry_size":entry_size})
-    return "ELF",{"machine":machine,"bits":64 if is64 else 32,"type":kind,"entry":entry,"flags":flags,"segments":phnum},sections
+    return "ELF",{"machine":machine,"bits":64 if is64 else 32,"type":kind,"entry":entry,"flags":flags,"segments":phnum,"endianness":"little" if ident[5]==1 else "big","os_abi":ident[7],"abi_version":ident[8]},sections
 
 def _declared_name(data,offset,limit):
     if offset<0 or limit>len(data) or offset>=limit:
@@ -108,6 +108,9 @@ def _pe_interfaces(data,header,sections):
     count=struct.unpack_from("<I",opt,directory-4)[0]
     if count==0:return out
     if count>(len(opt)-directory)//8:raise ValueError("invalid_pe_directory_count")
+    # Delay-loaded imports are distinct from the ordinary import table.
+    # Record their presence without claiming to have decoded them.
+    out["delay_imports_present"]=count>13 and any(struct.unpack_from("<II",opt,directory+8*13))
     headers_size=struct.unpack_from("<I",opt,60)[0]
     def mapped(rva,length):
         matches=[]
@@ -137,13 +140,16 @@ def _pe_interfaces(data,header,sections):
     rva,length=table(0)
     if length:
         if length<40:raise ValueError("short_pe_export_directory")
-        _,_,_,_,_,base,nfunctions,nnames,functions,names,ordinals=read(rva,"<IIHHIIIIIII")
-        if nnames>nfunctions:raise ValueError("invalid_pe_export_counts")
+        _,_,_,_,module_name,base,nfunctions,nnames,functions,names,ordinals=read(rva,"<IIHHIIIIIII")
+        if module_name:out["declared_module_name"]=name(module_name)
+        # Multiple named aliases can legitimately share one export ordinal.
+        # Validate each name ordinal individually rather than mistaking alias
+        # count for the number of distinct function addresses.
         if nfunctions:
             mapped(functions,4*nfunctions)
         if nnames:
             mapped(names,4*nnames);mapped(ordinals,2*nnames)
-        named=set()
+        named=set();named_rows=0
         for i in range(min(nnames,MAX_TABLE_ROWS)):
             nrva,=read(names+4*i,"<I")
             ordinal,=read(ordinals+2*i,"<H")
@@ -151,11 +157,11 @@ def _pe_interfaces(data,header,sections):
             address,=read(functions+4*ordinal,"<I")
             row={"name":name(nrva),"ordinal":base+ordinal,"rva":address}
             if rva<=address<rva+length:row["forwarded_to"]=name(address)
-            named.add(ordinal)
             if not _append(out,"exports",row):break
+            named.add(ordinal);named_rows+=1
         if nnames>MAX_TABLE_ROWS or nfunctions>MAX_TABLE_ROWS:out["truncated"]=True
         # Do not falsely classify unseen named entries as ordinal-only.
-        if len(named)==nnames:
+        if named_rows==nnames:
             for ordinal in range(min(nfunctions,MAX_TABLE_ROWS)):
                 if ordinal in named:continue
                 address,=read(functions+4*ordinal,"<I")
@@ -202,6 +208,9 @@ def _elf_interfaces(data,header,sections):
     if not sections:
         out["state"]="section_tables_unavailable"
         return out
+    out["dynamic_symbol_table_present"]=any(sec["type"]==11 for sec in sections)
+    out["dynamic_table_present"]=any(sec["type"]==6 for sec in sections)
+    out["symbol_versions_present"]=any(sec["type"] in (0x6ffffffd,0x6ffffffe,0x6fffffff) for sec in sections)
     order="<" if data[5]==1 else ">"
     wide=header["bits"]==64
     def names(section):
@@ -231,6 +240,11 @@ def _elf_interfaces(data,header,sections):
                 tag,value=row
                 if tag==0:break
                 if tag==1 and not _append(out,"dependencies",string(value)):break
+                if tag==14:
+                    soname=string(value)
+                    if "soname" in out and out["soname"]!=soname:raise ValueError("conflicting_elf_soname")
+                    out["soname"]=soname
+                if tag in (0x6ffffff0,0x6ffffffc,0x6ffffffe):out["symbol_versions_present"]=True
             else:
                 if wide:index,info,other,shndx,value,size=row
                 else:index,value,size,info,other,shndx=row
@@ -252,26 +266,58 @@ def _interfaces(data,kind,header,sections):
         # independently verified identity and structural intake available.
         return {"state":"unavailable","coverage":"none","reason":str(error)[:120]}
 
-def _verified_bytes(path:Path,expected_sha256:str):
-    path=Path(path)
-    if path.is_symlink():raise ValueError("symbolic_link_not_admitted")
-    before=path.stat()
-    if not stat.S_ISREG(before.st_mode) or not 1<=before.st_size<=MAX_BYTES:
+def _exact_open_path(file,path):
+    # The descriptor must resolve to the original canonical selected file,
+    # even if a directory is replaced between the allowed-root check and open.
+    expected=os.path.normcase(os.path.abspath(path))
+    if os.name=="nt":
+        import ctypes,msvcrt
+        from ctypes import wintypes
+        kernel=ctypes.WinDLL("kernel32",use_last_error=True)
+        final=kernel.GetFinalPathNameByHandleW
+        final.argtypes=[wintypes.HANDLE,wintypes.LPWSTR,wintypes.DWORD,wintypes.DWORD]
+        final.restype=wintypes.DWORD
+        extent=final(msvcrt.get_osfhandle(file.fileno()),None,0,0)
+        if not 0<extent<=32768:raise ValueError("artifact_open_identity_unavailable")
+        buffer=ctypes.create_unicode_buffer(extent+1)
+        if not 0<final(msvcrt.get_osfhandle(file.fileno()),buffer,len(buffer),0)<len(buffer):
+            raise ValueError("artifact_open_identity_unavailable")
+        def ordinary_name(value):
+            if value.startswith('\\\\?\\UNC\\'):value='\\\\'+value[8:]
+            elif value.startswith('\\\\?\\'):value=value[4:]
+            return os.path.normcase(os.path.normpath(value))
+        if ordinary_name(buffer.value)!=ordinary_name(expected):raise ValueError("artifact_open_path_changed")
+    elif sys.platform.startswith("linux"):
+        actual=os.readlink("/proc/self/fd/"+str(file.fileno()))
+        if os.path.normcase(os.path.normpath(actual))!=expected:raise ValueError("artifact_open_path_changed")
+
+
+def _verified_bytes(path:Path,expected_sha256:str|None):
+    path=Path(os.path.abspath(path))
+    before=path.lstat()
+    def ordinary(info):
+        return stat.S_ISREG(info.st_mode) and not getattr(info,"st_file_attributes",0)&getattr(stat,"FILE_ATTRIBUTE_REPARSE_POINT",0x400)
+    if not ordinary(before) or not 1<=before.st_size<=MAX_BYTES:
         raise ValueError("regular_file_size_budget")
     with path.open("rb") as file:
         opened=os.fstat(file.fileno())
         identity=lambda s:(s.st_dev,s.st_ino,s.st_size,s.st_mtime_ns,s.st_ctime_ns)
         if identity(opened)!=identity(before):raise ValueError("artifact_changed")
+        _exact_open_path(file,path)
         data=file.read(MAX_BYTES+1)
-        if len(data)!=opened.st_size or identity(os.fstat(file.fileno()))!=identity(opened):
-            raise ValueError("artifact_changed")
-    if identity(path.stat())!=identity(before):raise ValueError("artifact_changed")
+        if len(data)!=opened.st_size or identity(os.fstat(file.fileno()))!=identity(opened):raise ValueError("artifact_changed")
+        _exact_open_path(file,path)
+    after=path.lstat()
+    if not ordinary(after) or identity(after)!=identity(before):raise ValueError("artifact_changed")
     digest=hashlib.sha256(data).hexdigest()
-    if not hmac.compare_digest(digest,expected_sha256):raise ValueError("artifact_digest_mismatch")
+    if expected_sha256 is not None and not hmac.compare_digest(digest,expected_sha256):raise ValueError("artifact_digest_mismatch")
     return data,digest
 
 def inspect(path:Path,expected_sha256:str):
     data,digest=_verified_bytes(path,expected_sha256)
+    return _inspect_bytes(data,digest)
+
+def _inspect_bytes(data,digest):
     if data.startswith(b"MZ"):kind,header,rows=_pe(data)
     elif data.startswith(b"\x7fELF"):kind,header,rows=_elf(data)
     elif data.startswith((b"PK\x03\x04",b"PK\x05\x06")):

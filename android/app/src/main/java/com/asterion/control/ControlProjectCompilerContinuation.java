@@ -313,6 +313,17 @@ final class ControlProjectCompilerContinuation {
         if(!"asterion.control.previous-whole-project-compiler-selection/1".equals(payload.opt("schema"))||!Boolean.FALSE.equals(payload.opt("newBuildAuthorized"))||!receipt.equals(payload.opt("receiptSha256"))||!receipt.equals(hash(raw)))throw new SecurityException("Exact prior original worker receipt unavailable.");
         checkedWorkerReceipt(raw,receipt,plan);return new JSONObject().put("receiptSha256",receipt).put("receiptJson",raw);
     }
+    /** Exact already-executed worker observation, opened for owner review
+     * without submitting another native task or passing oracle material to a worker. */
+    static JSONObject reviewPriorWorkerTest(Context app,ControlCognitiveTasks tasks,ControlCognitiveStore store,JSONObject choice)throws Exception{
+        JSONObject review=reviewAdvance(app,tasks,store,choice);String id=review.getString("priorCompilerTask"),pin=review.getString("priorCompilerResultPin"),pair=review.getString("pair"),alternative=review.optString("priorCompilerAlternativeId","");
+        Prior p=prior(tasks,store,id,pin,alternative);JSONObject receipt=readWorkerReceipt(app,pair,p.plan,review.getJSONObject("choice").getString("receiptSha256"));
+        JSONObject plan=checkedPlan(p.plan),worker=new JSONObject(receipt.getString("receiptJson"));
+        JSONObject summary=ControlPriorWorkerTestReview.summarize(worker,plan,review.getJSONObject("choice"));
+        if(!same(review,reviewAdvance(app,tasks,store,choice))||!pair.equals(ControlIntegrationServices.pairedScope(app)))throw new SecurityException("Original reviewed worker receipt withdrawn.");
+        return receipt.put("summary",summary).put("originalPlanSha256",p.plan.getString("planSha256")).put("originalSourceManifestSha256",plan.getString("candidateSourceManifestSha256"))
+            .put("originalTaskId",id).put("originalResultPin",pin).put("reviewScopeDigest",review.getString("reviewDigest"));
+    }
     private static Object pointer(Object value,String path)throws Exception{
         if(path.isEmpty())return value;if(!path.startsWith("/"))throw new SecurityException("Original probe JSON pointer changed.");
         Object at=value;for(String raw:path.substring(1).split("/",-1)){
